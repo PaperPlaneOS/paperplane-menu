@@ -364,6 +364,7 @@ static struct {
 	char resume_system[64]; /* the system's full name under the game's */
 	const struct pp_resume_screen *resume_pic; /* its background, or NULL (pp_ui_resume_picture) */
 	int resume_quiet; /* the picture alone (pp_ui_resume_quiet) */
+	int resume_box;   /* and the Resuming box over it (pp_ui_resume_box) */
 	struct pp_dir *known;
 	int repeating;
 	int settings_open, set_sel, set_top;
@@ -760,7 +761,7 @@ static void artbook_move(int dir)
 
 int pp_ui_animating(void)
 {
-	if (pp_sw_exit_running()) return 1;
+	if (pp_sw_exit_running() || pp_sw_box_running()) return 1;
 	if (pp_sw_active()) { /* Recent games: its slide */
 		g_abm.active = 0;
 		return pp_sw_animating();
@@ -1351,12 +1352,14 @@ static void draw_resume_picture(const struct pp_resume_screen *p, unsigned tint)
 	pp_sw_frame_draw(p, (W - ow) / 2, (H - oh) / 2, ow, oh, tint); /* where switcher.c's zoom ends */
 }
 
-/* Resuming from Recent games before its lines are due (pp_ui_resume_quiet): the frame alone, at full brightness. */
+/* Resuming from Recent games (pp_ui_resume_quiet): the frame alone, at full brightness; once the load is slow, the
+ * Resuming box over it (pp_ui_resume_box, switcher.h). */
 static void draw_resuming(void)
 {
 	pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
 	if (ui.resume_quiet) {
 		draw_resume_picture(ui.resume_pic, 256);
+		if (ui.resume_box) pp_sw_box_draw();
 		return;
 	}
 	draw_resume_picture(ui.resume_pic, RESUME_TINT);
@@ -1971,6 +1974,7 @@ void pp_ui_resuming(const char *title, const char *system)
 }
 void pp_ui_resume_picture(const struct pp_resume_screen *pic) { ui.resume_pic = pic; }
 void pp_ui_resume_quiet(int quiet) { ui.resume_quiet = quiet; }
+void pp_ui_resume_box(int on) { ui.resume_box = on; }
 void pp_ui_switcher_close(void)
 {
 	if (!pp_sw_active()) return;
@@ -1994,7 +1998,14 @@ int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic)
 	pp_ui_switcher_close();
 	return rc;
 }
-void pp_ui_launch_done(void) { ui.launching[0] = 0; ui.resuming = 0; ui.resume_pic = NULL; ui.resume_quiet = 0; }
+void pp_ui_launch_done(void)
+{
+	ui.launching[0] = 0;
+	ui.resuming = 0;
+	ui.resume_pic = NULL;
+	ui.resume_quiet = 0;
+	ui.resume_box = 0;
+}
 void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text ? text : ""); }
 void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }
 void pp_ui_restarting(void) { ui.overlay = OV_POWERING; ui.restarting = 1; }

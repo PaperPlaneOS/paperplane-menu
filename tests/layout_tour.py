@@ -75,7 +75,7 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide", "switcher-zoom", "switcher-fade"}
+               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
@@ -822,13 +822,25 @@ def _switcher_themes(c):
 @scene("switcher-resume")
 def _switcher_resume(c):
     """A on Recent games: the zoom ends on the game's last frame alone, at the size it was shown (resuming); a load
-    past a second brings the Resuming screen's lines over it darkened (resuming-label). Y: the fade, then Starting."""
+    past a second brings the Resuming box over it, the frame still at full brightness (resuming-box). Y: the fade,
+    then Starting."""
     few_systems(c)
     recent_card(c, [("GBA", LONG_GAMES[0], (240, 160, pixel_art(240, 160), (720, 480)))])
-    c.env["FAKE_RA_SLEEP"] = "1.4"  # the stand-in RetroArch's load: past the label's second
-    c.auto += ["resuming", "resuming-label", "starting"]
+    c.env["FAKE_RA_SLEEP"] = "1.4"  # the stand-in RetroArch's load: past the box's second and its fade
+    c.auto += ["resuming", "resuming-box", "starting"]
     return (OPEN + SW_OPEN + "press A\nwaitlog switcher_label\nwaitlog menu_back\n" + SW_OPEN +
             "press Y\nwaitlog menu_back\nquit\n")
+
+
+@scene("switcher-box")
+def _switcher_box(c):
+    """A slow resume, the Resuming box's fade held part way (PP_BOX_FREEZE) over the game's last frame."""
+    few_systems(c)
+    recent_card(c, [("GBA", LONG_GAMES[0], (240, 160, pixel_art(240, 160), (720, 480)))])
+    c.env["PP_BOX_FREEZE"] = "0.2"  # src/features/switcher.c pp_sw_box_draw (eased: 0.49 of it)
+    c.env["FAKE_RA_SLEEP"] = "1.4"
+    c.auto += ["box-fade"]
+    return OPEN + SW_OPEN + "press A\nwaitlog switcher_label\nwaitlog menu_back\nquit\n"
 
 
 @scene("switcher-off")

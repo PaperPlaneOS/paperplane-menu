@@ -10,8 +10,10 @@
 # that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. The game switcher's exit
 # save (0008-game-switcher.patch): with PP_SWITCHER_FRAME every quit writes the auto state and the frame, a resume
 # request wins, hardcore writes the frame alone, savestate_auto_save does not write the state twice, the state loads
-# with PP_RESUME_LOAD. Not a timing test. The GPU read-back, the hold and the Saving screen need a GPU and KMS: not here
-# (null video).
+# with PP_RESUME_LOAD, the state is RetroArch's RZIP at level 1 with its parts' ms in the line, RetroArch's own auto
+# load reads it, the game's sound closes at the save (alsa, alsathread over ALSA's null device). The hold's end for a
+# software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). Not a timing test. The GPU read-back,
+# the hold itself and the Saving screen need a GPU and KMS: not here (null video).
 set -u
 CHIP=${CHIP:-rk3326}
 W=/tmp/raresume
@@ -118,6 +120,14 @@ for case in "gpsp_libretro.so test.gba 240 160" "snes9x_libretro.so test.sfc - -
   LOAD=$STATE TESTLOG=1 run testlog-$2 $W/append $core $rom "PP_RESUME timing"
   grep -q "^PP_RESUME timing file=[0-9]* raw=[0-9]* read_ms=[0-9]* decompress_ms=[0-9]* to_frame_ms=[0-9]* unserialize_ms=[0-9]*$" \
     $W/testlog-$2.log && ok "$2: PP_RESUME_TESTLOG: the load's parts" || { bad "$2: no timing line"; grep PP_RESUME $W/testlog-$2.log; }
+  #    The hold's end for a core that draws in software: its first new frame after the load is the restored game, marked
+  #    after the load's line (on KMS that frame goes up, whatever its colours: why=software).
+  if [ "$fw" != - ]; then
+    LOAD=$STATE TESTLOG=1 run soft-$2 $W/append $core $rom "PP_RESUME frame software"
+    l=$(grep -n "^PP_RESUME load=ok" $W/soft-$2.log | cut -d: -f1); f=$(grep -n "^PP_RESUME frame software after_load_ms=[0-9]*$" $W/soft-$2.log | cut -d: -f1)
+    [ -n "$l" ] && [ -n "$f" ] && [ "$f" -gt "$l" ] && [ "$(grep -c "PP_RESUME frame" $W/soft-$2.log)" = 1 ] \
+      && ok "$2: the first software frame after the load is marked once" || { bad "$2: software frame"; grep PP_RESUME $W/soft-$2.log; }
+  fi
 
   # 4. Auto Load State on, with an .auto in States: the resume state wins, the .auto is not loaded.
   stem=${2%.*}
@@ -184,9 +194,41 @@ case "$r" in
       && ok "switcher: the auto state ($size bytes, compressed) and the frame: $r" || bad "switcher: rc=$rc '$r'" ;;
   *) bad "switcher: '$r' rc=$rc size=$size"; grep PP_SWITCHER $W/sw.log ;;
 esac
-#    It loads as the resume state does (A on Recent games).
+#    The line has the state's parts; the file is RetroArch's RZIP (rzip_stream.c), every chunk a whole zlib stream at
+#    level 1 (its header's FLEVEL 0), together the state's raw size.
+case "$r" in *" ms="[0-9]*" serialize_ms="[0-9]*" compress_ms="[0-9]*" write_ms="[0-9]*" sync_ms="[0-9]*" threads="[1-4]" muted="[01]" screen="*)
+  ok "switcher: the state's parts in the line" ;; *) bad "switcher: no parts in '$r'" ;; esac
+rzip_check() {
+  python3 -I -c 'import struct,sys,zlib
+d=open(sys.argv[1],"rb").read(); raw=int(sys.argv[2])
+assert d[:8]==b"#RZIPv\x01#"
+cs,total=struct.unpack("<IQ",d[8:20]); assert (cs,total)==(131072,raw),(cs,total)
+p,n,lv,k=20,0,set(),0
+while p<len(d):
+    c,=struct.unpack("<I",d[p:p+4]); z=d[p+4:p+4+c]; p+=4+c
+    lv.add(z[1]>>6); o=zlib.decompress(z); assert len(o)==min(cs,raw-n); n+=len(o); k+=1
+assert n==raw and p==len(d) and lv=={0},(n,p,lv)
+print(k)' "$1" "$2"
+}
+raw=$(printf '%s\n' "$r" | sed -n 's/.* raw=\([0-9]*\) .*/\1/p')
+k=$(rzip_check $AUTO "$raw") && ok "switcher: RZIP at level 1, $k chunks, $raw bytes in all" || bad "switcher: not the RZIP expected"
+#    It loads as the resume state does (A on Recent games), and through RetroArch's own auto load.
 LOAD=$AUTO run swload $W/append $core $rom "PP_RESUME load="
 grep -q "^PP_RESUME load=ok" $W/swload.log && ok "switcher: the auto state loads with PP_RESUME_LOAD" || bad "switcher: load"
+run swauto-load "$W/autoload|$W/append" $core $rom "[State] Loading state"
+grep -qF "Loading state \"$AUTO\", $raw bytes." $W/swauto-load.log && grep -qF "$AUTO\" succeeded." $W/swauto-load.log \
+  && ! grep -qiF "failed to load state" $W/swauto-load.log && ok "switcher: RetroArch's own auto load reads it ($raw bytes)" \
+  || { bad "switcher: RetroArch's own auto load"; grep -i "state" $W/swauto-load.log | tail -5; }
+#    The game's sound closed at the save, with each of RetroArch's ALSA drivers (ALSA's null device here).
+printf 'pcm.!default { type null }\n' > /etc/asound.conf
+for drv in alsa alsathread; do
+  printf 'audio_driver = "%s"\n' $drv > $W/snd-$drv
+  rm -f $AUTO
+  SW=$SWF run snd-$drv "$W/append|$W/snd-$drv" $core $rom "PP_TIMING ra_first_frame"
+  case "$(swresult)" in "ok "*" muted=1 screen="*) [ $rc = 0 ] && [ -e $AUTO ] && ok "switcher with $drv: sound closed, saved, rc 0" \
+    || bad "switcher with $drv: rc=$rc";; *) bad "switcher with $drv: '$(swresult)'"; grep -i alsa $W/snd-$drv.log | head -5;; esac
+done
+rm -f /etc/asound.conf
 #    savestate_auto_save on: the same file, written once (RetroArch's own auto save skipped for that quit).
 printf 'savestate_auto_save = "true"\n' > $W/autosave
 rm -f $AUTO
@@ -199,6 +241,9 @@ rm -f $AUTO
 run autosave "$W/autosave|$W/append" $core $rom "PP_TIMING ra_first_frame"
 [ -e $AUTO ] && [ ! -e $W/run/switcher-result ] && grep -qF "Auto save state to" $W/autosave.log \
   && ok "savestate_auto_save alone: upstream's auto state" || bad "savestate_auto_save alone"
+#    Upstream's state (level 6) loads as A loads the switcher's.
+LOAD=$AUTO run autosaveload $W/append $core $rom "PP_RESUME load="
+grep -q "^PP_RESUME load=ok" $W/autosaveload.log && ok "upstream's auto state loads with PP_RESUME_LOAD" || bad "upstream's state: load"
 #    A resume request wins: the resume state alone, no switcher result, no .auto.
 rm -f $AUTO $SWF $STATE
 SW=$SWF run swreq $W/append $core $rom "PP_TIMING ra_first_frame" $STATE

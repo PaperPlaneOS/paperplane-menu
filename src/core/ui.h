@@ -82,8 +82,10 @@ void pp_ui_busy(const char *text);
 void pp_ui_resuming(const char *title, const char *system);
 void pp_ui_resume_picture(const struct pp_resume_screen *pic);
 /* Resuming from Recent games: 1, the picture alone at full brightness, as the zoom ends (switcher.h); 0, the lines
- * over it darkened, as above. */
+ * over it darkened, as above. pp_ui_resume_box: with quiet, the Resuming box over the picture (switcher.h
+ * pp_sw_box_*). */
 void pp_ui_resume_quiet(int quiet);
+void pp_ui_resume_box(int on);
 void pp_ui_launch_done(void);
 void pp_ui_powering_off(void);
 void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */

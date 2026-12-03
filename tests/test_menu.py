@@ -2835,29 +2835,74 @@ class TestSwitcher(Base):
         self.assertEqual(at(679, 509), b"\0\xff\0")
         self.assertEqual(at(680, 510), b"\0\0\0")
 
-    def test_the_resuming_lines_only_after_a_second(self):
-        # A load past SW_LABEL_MS: the Resuming screen's lines, over the picture darkened (RESUME_TINT), from a second
-        # after A. The game's own picture up before then (pp_display_shown): nothing more is drawn, no lines; up before
-        # the zoom's first frame: no frame at all.
+    def box_rect(self):
+        """The Resuming box on the 720x540 panel: "Resuming..." in the body font (12x24) with 16 px either side and 8
+        above and below, centred, 24 px above the bottom (as the Saving label)."""
+        w, h = 11 * 12 + 2 * 16, 24 + 2 * 8
+        return (720 - w) // 2, 540 - 24 - h, w, h
+
+    def test_the_resuming_box_only_after_a_second(self):
+        # A load past SW_LABEL_MS: from a second after A the Resuming box fades in over the picture, which stays at full
+        # brightness (no darkening, no lines); its fade takes SW_FADE_MS, a frame each refresh. The game's own picture
+        # up before the second (pp_display_shown): nothing more is drawn, no box; up before the zoom's first frame: no
+        # frame at all.
         script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
         self.zoom_card()
         out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
-        self.assertGreaterEqual(int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1)), 1000)
-        self.assertIn(" label=1 why=done ", out)
-        panel = self.pixels("resuming-label")
-        self.assertEqual(panel[(5 * 720 + 5) * 4:(5 * 720 + 5) * 4 + 3], b"\0\0\0")
-        g = (0x3F << 2 | 0x3F >> 4) * 77 // 256
-        self.assertEqual(panel[(60 * 720 + 360) * 4:(60 * 720 + 360) * 4 + 3], bytes((0, g, 0)))
-        self.assertNotEqual(self.fb("resuming-label"), self.fb("resuming"))
-        os.remove(os.path.join(self.frames, "resuming-label.fb"))
+        since = int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1))
+        self.assertGreaterEqual(since, 1000)
+        m = re.search(r"switcher_exit kind=zoom frames=\d+ label=1 why=done since_key_ms=(\d+) box_frames=(\d+)\n", out)
+        self.assertTrue(m, out)
+        self.assertGreaterEqual(int(m.group(1)) - since, 150)
+        self.assertGreater(int(m.group(2)), 1)
+        panel, quiet = self.pixels("resuming-box"), self.pixels("resuming")
+        at = lambda p, x, y: p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]
+        bx, by, bw, bh = self.box_rect()
+        bar = bytes((0x2C, 0x23, 0x1C))  # COL_BAR, B G R
+        self.assertEqual((at(panel, bx, by), at(panel, bx + bw - 1, by + bh - 1)), (bar, bar))
+        self.assertEqual((at(panel, bx - 1, by), at(panel, bx, by - 1)), (b"\0\xff\0", b"\0\xff\0"))
+        self.assertTrue(row_has_text(panel, by + 8, by + bh - 8, bar))
+        # Everywhere else the frame as the zoom left it.
+        for y in range(540):
+            row = slice(y * 720 * 4, (y + 1) * 720 * 4)
+            if by <= y < by + bh:
+                self.assertEqual(panel[y * 2880:y * 2880 + bx * 4], quiet[y * 2880:y * 2880 + bx * 4])
+                self.assertEqual(panel[y * 2880 + (bx + bw) * 4:(y + 1) * 2880], quiet[y * 2880 + (bx + bw) * 4:(y + 1) * 2880])
+            else:
+                self.assertEqual(panel[row], quiet[row], y)
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "resuming-label.fb")))
         self.zoom_card()
         out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_FAKE_GAME_SHOWN_MS": "400"})
         self.assertNotIn("switcher_label", out)
-        self.assertRegex(out, r"switcher_exit kind=zoom frames=\d+ label=0 why=shown ")
-        self.assertFalse(os.path.exists(os.path.join(self.frames, "resuming-label.fb")))
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=\d+ label=0 why=shown .* box_frames=0\n")
         self.zoom_card()
         out = self.go(script, env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "0"})
         self.assertRegex(out, r"switcher_exit kind=zoom frames=0 label=0 why=shown ")
+
+    def test_the_box_stops_once_the_game_is_up(self):
+        # The order: RetroArch's picture up while the box fades in (pp_display_shown, 1080 ms after the launch): the
+        # fade stops there, nothing more is drawn, it is never drawn whole; the exit says why. Then the game, alone.
+        script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
+        self.zoom_card()
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_FAKE_GAME_SHOWN_MS": "1080"})
+        m = re.search(r"switcher_exit kind=zoom frames=\d+ label=(\d) why=shown since_key_ms=(\d+) box_frames=(\d+)\n", out)
+        self.assertTrue(m, out)
+        self.assertGreaterEqual(int(m.group(2)), 1080)
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "resuming-box.fb")))
+        self.assertLess(out.index("switcher_exit "), out.index("game_exit "))
+
+    def test_the_box_fade_is_a_blend(self):
+        # Held part way (PP_BOX_FREEZE 0.5, eased 0.875): each byte of the frame is the zoom's last frame and the whole
+        # box mixed at a = 224 / 256: (quiet * (256 - a) + whole * a) / 256; outside the box that is the frame itself.
+        script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
+        self.zoom_card()
+        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        quiet, whole = self.fb("resuming"), self.fb("resuming-box")
+        self.zoom_card()
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_BOX_FREEZE": "0.5"})
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=\d+ label=1 why=ended ")
+        a = int((1 - 0.5 ** 3) * 256 + 0.5)
+        self.assertEqual(self.fb("box-fade"), bytes((q * (256 - a) + w * a) >> 8 for q, w in zip(quiet, whole)))
 
     def test_y_fades_to_black_then_starting(self):
         # Y: the screen fades to black while RetroArch starts (held half way: each pixel at the eased share), then the

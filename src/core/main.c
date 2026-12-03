@@ -139,9 +139,11 @@ static int g_sw_save, g_sw_resume, g_last_rc;
 static char g_sw_frame[40], g_sw_frame_env[760], g_sw_label_env[400];
 static const struct pp_resume_screen *g_sw_pic;
 /* Leaving Recent games for this launch (switcher.h pp_sw_exit_*): 1 the zoom (A), 2 the fade (Y), drawn by run_game's
- * loop while the game starts (switcher_exit_tick); 0 none. g_sw_key_ms: when A or Y was pressed. */
+ * loop while the game starts (switcher_exit_tick); 0 none. g_sw_key_ms: when A or Y was pressed. g_swx: its frames,
+ * the frame after it drawn, the Resuming box started, the box's frames. */
 static int g_sw_exit;
 static uint64_t g_sw_key_ms;
+static struct { int frames, after, label, box; } g_swx;
 
 /* A port (ports.h) runs in its own process group, the pid its id: a stop or kill goes to the whole group
  * (bash, gptokeyb, the game). RetroArch: its one pid, as before. A port has no resume state: a Power hold
@@ -419,7 +421,8 @@ static void anim_end(void)
 	int ex = pp_sw_exit_kind(); /* or the way out of Recent games (one move) */
 	if (pp_testlog) {
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
-		pp_log_event(ex == 1 ? "switcher_zoom" : ex == 2 ? "switcher_fade" : sw ? "switcher_anim" : moves ? "artbook_anim" : "artbook_fadein",
+		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? "switcher_fade" : sw ? "switcher_anim"
+		             : moves ? "artbook_anim" : "artbook_fadein",
 		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
@@ -1866,18 +1869,19 @@ static int resume_late_picture(const struct pp_launch_req *req, uint64_t t_launc
  * (switcher.h) into the menu's KMS buffer, which stays on the CRTC until RetroArch puts up a picture of its own (for A,
  * after its resume hold: the restored game), as resume_late_picture's. Each frame a redraw (redraw_moving: in step
  * with the blank where the card was open at the launch). Then, after the zoom, the Resuming screen's picture alone
- * (pp_ui_resume_quiet: the zoom's last frame) and its lines SW_LABEL_MS after A; after the fade, the Starting screen,
- * as a launch from a list. Nothing is drawn once RetroArch's picture is up (pp_display_shown) or the game has ended.
- * Returns the ms to the next call, or -1 when it is over. */
+ * (pp_ui_resume_quiet: the zoom's last frame), at full brightness, and SW_LABEL_MS after A the Resuming box fading in
+ * over it (pp_ui_resume_box), a frame each refresh; after the fade, the Starting screen, as a launch from a list.
+ * Each frame is drawn only after pp_display_shown has said the menu's buffer is still on the CRTC: nothing is drawn
+ * once RetroArch's picture is up, or once the game has ended. Returns the ms to the next call, or -1 when it is over. */
 #define SW_LABEL_MS 1000
-static struct { int frames, after, label; } g_swx;
 
 static void switcher_exit_end(const char *why)
 {
 	if (!g_sw_exit) return;
 	anim_end(); /* a run cut short: its line, under the exit's name */
-	pp_log_event("switcher_exit", "kind=%s frames=%d label=%d why=%s since_key_ms=%llu", g_sw_exit == 1 ? "zoom" : "fade",
-	             g_swx.frames, g_swx.label, why, (unsigned long long)(pp_now_ms() - g_sw_key_ms));
+	pp_log_event("switcher_exit", "kind=%s frames=%d label=%d why=%s since_key_ms=%llu box_frames=%d",
+	             g_sw_exit == 1 ? "zoom" : "fade", g_swx.frames, g_swx.label, why,
+	             (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
 	pp_sw_exit_end();
 	/* RetroArch's picture is up before the zoom or the fade was over: the screen that follows it goes into the menu's
 	 * buffer, off screen now, so that RetroArch's restore at its exit shows that for the moment before the menu's own
@@ -1908,6 +1912,10 @@ static int switcher_exit_tick(void)
 	}
 	uint64_t now = pp_now_ms(), label_at = g_sw_key_ms + SW_LABEL_MS;
 	if (g_swx.after && (g_sw_exit != 1 || now < label_at)) return g_sw_exit == 1 ? (int)(label_at - now) : -1;
+	if (g_swx.label) { /* the box's next frame, in step with the refresh as the zoom's */
+		uint64_t us = mono_us();
+		if (us + 500 < g_next_frame_us) return (int)((g_next_frame_us - us + 999) / 1000);
+	}
 	if (!pp_display_shown(g_display)) {
 		switcher_exit_end("shown");
 		return -1;
@@ -1920,13 +1928,25 @@ static int switcher_exit_tick(void)
 		if (g_sw_exit == 2) switcher_exit_end("done");
 		return g_sw_exit ? (int)(now < label_at ? label_at - now : 0) : -1;
 	}
-	pp_ui_resume_quiet(0); /* still loading: the lines */
+	if (!g_swx.label) { /* still loading: the Resuming box fades in */
+		g_swx.label = 1;
+		pp_sw_box_start();
+		pp_ui_resume_box(1);
+		pp_log_event("switcher_label", "since_key_ms=%llu", (unsigned long long)(now - g_sw_key_ms));
+	}
+	const int last = !pp_sw_box_running(); /* faded in: this frame draws it whole */
 	redraw();
-	pp_display_snapshot(g_display, "resuming-label"); /* host tests only */
-	g_swx.label = 1;
-	pp_log_event("switcher_label", "since_key_ms=%llu", (unsigned long long)(now - g_sw_key_ms));
-	switcher_exit_end("done");
-	return -1;
+#ifdef PP_HOST
+	if (!g_swx.box && getenv("PP_BOX_FREEZE")) pp_display_snapshot(g_display, "box-fade"); /* the fade held part way */
+#endif
+	g_swx.box++;
+	if (last) {
+		pp_display_snapshot(g_display, "resuming-box"); /* host tests only */
+		switcher_exit_end("done");
+		return -1;
+	}
+	uint64_t us = mono_us();
+	return us >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
 }
 
 /* Back in the menu at the same place: the menu keeps running through the game, with its

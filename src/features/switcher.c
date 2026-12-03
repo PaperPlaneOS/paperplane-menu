@@ -87,6 +87,9 @@ static struct {
 	uint64_t t0;
 } g_exit;
 
+/* The Resuming box's fade (switcher.h pp_sw_box_*): t0 0 when none is under way. */
+static struct { uint64_t t0; } g_box;
+
 static float ease(float t)
 {
 	if (t < 0) t = 0;
@@ -806,6 +809,7 @@ void pp_sw_exit_end(void)
 {
 	free(g_exit.under);
 	memset(&g_exit, 0, sizeof g_exit);
+	g_box.t0 = 0;
 }
 
 void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic)
@@ -976,11 +980,35 @@ int pp_sw_selected(struct pp_recent_entry *e, const struct pp_system **sys, char
 	return 0;
 }
 
+/* A label as RetroArch's Saving screen shows it (SW_SAVE_*): word in the body font on the bar's colour, the margin
+ * either side, SW_SAVE_PAD_Y above and below; its size, and where it goes on this screen: centred, SW_SAVE_GAP px
+ * above the bottom. */
+static void label_place(const char *word, int *w, int *h, int *x, int *y)
+{
+	*w = (int)strlen(word) * pp_font_body.w + 2 * LAY.margin;
+	*h = pp_font_body.h + 2 * SW_SAVE_PAD_Y;
+	*x = (pp_screen.w - *w) / 2;
+	*y = pp_screen.h - SW_SAVE_GAP - *h;
+}
+
+/* The label drawn with the menu's own text code into buf, w x h. */
+static void label_paint(const char *word, pp_px *buf, int w, int h)
+{
+	pp_px *keep = pp_frame;
+	struct pp_screen keep_screen = pp_screen;
+	pp_frame = buf;
+	pp_screen.w = w;
+	pp_screen.h = h;
+	pp_fill(0, 0, w, h, COL_BAR);
+	pp_text(&pp_font_body, LAY.margin, SW_SAVE_PAD_Y, word, COL_TEXT);
+	pp_frame = keep;
+	pp_screen = keep_screen;
+}
+
 int pp_sw_saving_label(const char *path, int *x, int *y)
 {
-	static const char word[] = SW_SAVING;
-	const struct pp_font *f = &pp_font_body;
-	const int w = (int)(sizeof word - 1) * f->w + 2 * LAY.margin, h = f->h + 2 * SW_SAVE_PAD_Y;
+	int w, h;
+	label_place(SW_SAVING, &w, &h, x, y);
 	pp_px *buf = malloc((size_t)w * (size_t)h * sizeof *buf);
 	uint8_t *file = malloc(PP_RESUME_SCREEN_HEAD + (size_t)w * (size_t)h * 2);
 	if (!buf || !file) {
@@ -988,16 +1016,7 @@ int pp_sw_saving_label(const char *path, int *x, int *y)
 		free(file);
 		return -1;
 	}
-	/* Drawn with the menu's own text code into a buffer of the label's size. */
-	pp_px *keep = pp_frame;
-	struct pp_screen keep_screen = pp_screen;
-	pp_frame = buf;
-	pp_screen.w = w;
-	pp_screen.h = h;
-	pp_fill(0, 0, w, h, COL_BAR);
-	pp_text(f, LAY.margin, SW_SAVE_PAD_Y, word, COL_TEXT);
-	pp_frame = keep;
-	pp_screen = keep_screen;
+	label_paint(SW_SAVING, buf, w, h);
 	size_t n = (size_t)w * (size_t)h * 2;
 	uint8_t *p = file;
 	memcpy(p, "PPSC", 4);
@@ -1023,9 +1042,52 @@ int pp_sw_saving_label(const char *path, int *x, int *y)
 	ok = ok && rename(tmp, path) == 0;
 	if (!ok) unlink(tmp);
 	free(file);
-	*x = (pp_screen.w - w) / 2;
-	*y = pp_screen.h - SW_SAVE_GAP - h;
 	return ok ? 0 : -1;
+}
+
+/* Host tests: PP_BOX_FREEZE holds the Resuming box's fade at that point. */
+static const char *box_freeze(void)
+{
+#ifdef PP_HOST
+	return getenv("PP_BOX_FREEZE");
+#else
+	return NULL;
+#endif
+}
+
+void pp_sw_box_start(void)
+{
+	g_box.t0 = pp_now_ms();
+	if (!g_box.t0) g_box.t0 = 1;
+}
+
+int pp_sw_box_running(void)
+{
+	return g_box.t0 && (box_freeze() || pp_now_ms() - g_box.t0 < SW_FADE_MS);
+}
+
+void pp_sw_box_draw(void)
+{
+	int w, h, x, y;
+	label_place(SW_RESUMING, &w, &h, &x, &y);
+	if (x < 0 || y < 0) return;
+	const char *f = box_freeze();
+	float t = !g_box.t0 ? 1 : f ? (float)atof(f) : (float)(pp_now_ms() - g_box.t0) / SW_FADE_MS;
+	const unsigned a = (unsigned)(ease(t) * 256 + 0.5f);
+	pp_px *buf = malloc((size_t)w * (size_t)h * sizeof *buf);
+	if (!buf) return;
+	label_paint(SW_RESUMING, buf, w, h);
+	/* over what is under it at a / 256: each channel (under * (256 - a) + box * a) / 256 */
+	for (int r = 0; r < h; r++) {
+		pp_px *d = pp_frame + (size_t)(y + r) * (size_t)pp_screen.w + x;
+		const pp_px *b = buf + (size_t)r * (size_t)w;
+		for (int c = 0; c < w; c++) {
+			const pp_px u = d[c], v = b[c];
+			d[c] = ((((u & 0xFF00FFu) * (256 - a) + (v & 0xFF00FFu) * a) >> 8) & 0xFF00FFu) |
+			       ((((u & 0xFF00u) * (256 - a) + (v & 0xFF00u) * a) >> 8) & 0xFF00u);
+		}
+	}
+	free(buf);
 }
 
 int pp_sw_layout_check(char *why, size_t whylen)
@@ -1041,5 +1103,8 @@ int pp_sw_layout_check(char *why, size_t whylen)
 	const int label_h = LAY.lh + 2 * SW_SAVE_PAD_Y;
 	PP_LAYOUT_RULE(label_w <= pp_screen.w && label_h + SW_SAVE_GAP <= pp_screen.h,
 	               "Recent games: the Saving label does not fit");
+	const int box_w = (int)(sizeof SW_RESUMING - 1) * pp_font_body.w + 2 * LAY.margin;
+	PP_LAYOUT_RULE(box_w <= pp_screen.w && label_h + SW_SAVE_GAP <= pp_screen.h,
+	               "Recent games: the Resuming box does not fit");
 	return 0;
 }

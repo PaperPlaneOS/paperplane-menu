@@ -23,6 +23,7 @@
  * game), its dimming lifting, while the rest of the screen fades to black and the border fades with it; its last
  * frame is the Resuming screen without its lines (pp_sw_frame_draw at full brightness). Y fades the whole screen to
  * black over SW_FADE_MS. Both run while RetroArch starts (main.c), each frame scaled from the game's frame in memory.
+ * A resume still loading a second after A: the Resuming box fades in over that last frame (pp_sw_box_*).
  *
  * Reading: the list and the frames are read and scaled on a thread of its own (nice 19, idle I/O class), the
  * selected game's first, then outwards, and the neighbours' pictures at the heights the screen asks for; the screen
@@ -56,6 +57,8 @@
 #define SW_SAVING "Saving..."
 #define SW_SAVE_PAD_Y 8
 #define SW_SAVE_GAP 24
+/* The Resuming box (a resume still loading a second after A, main.c): as the Saving label, drawn and placed alike. */
+#define SW_RESUMING "Resuming..."
 
 enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
 
@@ -102,6 +105,13 @@ int pp_sw_exit_running(void);
 void pp_sw_exit_draw(void);
 int pp_sw_exit_kind(void);
 void pp_sw_exit_end(void);
+/* The Resuming box over the game's frame (ui.c's Resuming screen, quiet), fading in over SW_FADE_MS (cubic-out).
+ * pp_sw_box_start: its fade starts now. pp_sw_box_running: started and not faded in yet (host tests: PP_BOX_FREEZE
+ * holds the fade at that point, never over). pp_sw_box_draw: the box over pp_frame, as far as it has faded in; whole
+ * when no fade is under way. pp_sw_exit_end ends the fade. */
+void pp_sw_box_start(void);
+int pp_sw_box_running(void);
+void pp_sw_box_draw(void);
 /* p scaled to w x h at x, y (cut by the screen's sides), each pixel the source pixel under its centre, at tint / 256
  * of its brightness: the switcher's pictures' mapping, and the Resuming screen's (ui.c). */
 void pp_sw_frame_draw(const struct pp_resume_screen *p, int x, int y, int w, int h, unsigned tint);
