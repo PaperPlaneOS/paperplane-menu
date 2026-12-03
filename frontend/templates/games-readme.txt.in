@@ -1,0 +1,88 @@
+PaperPlane game partition. Safe to read and write from a Mac or PC.
+
+Flashing the card erases this partition. Copy your games back afterwards.
+
+Games go in these folders, one per system. The menu makes any that are missing.
+Subfolders are fine. A system with no games does not appear in the menu.
+
+Roms/GBA/     Game Boy Advance (gpSP)            .gba .bin .agb .zip
+Roms/GBC/     Game Boy Color (Gambatte)          .gbc .gb .dmg .zip
+Roms/GB/      Game Boy (Gambatte)                .gb .gbc .dmg .zip
+Roms/SGB/     Super Game Boy (mGBA)              .gb .gbc .sgb .zip
+Roms/NES/     NES (FCEUmm)                       .nes .fds .unf .unif .zip
+Roms/SNES/    Super Nintendo (Snes9x)            .sfc .smc .swc .fig .bs .st .zip
+Roms/N64/     Nintendo 64 (ParaLLEl N64)         .z64 .n64 .v64 .zip
+Roms/MD/      Mega Drive / Genesis (PicoDrive)   .md .gen .smd .bin .68k .sgd .zip
+Roms/SMS/     Master System (PicoDrive)          .sms .zip
+Roms/GG/      Game Gear (PicoDrive)              .gg .zip
+Roms/SG1000/  SG-1000 (PicoDrive)                .sg .sc .zip
+Roms/SEGACD/  Mega-CD / Sega CD (PicoDrive)      .cue .chd .iso .m3u     needs a BIOS
+Roms/32X/     32X (PicoDrive)                    .32x .zip
+Roms/DC/      Dreamcast (Flycast VL)             .chd .cdi .gdi .cue .m3u
+Roms/PS/      PlayStation (PCSX ReARMed)         .cue .chd .pbp .m3u .img .iso .exe
+Roms/PCE/     PC Engine / TurboGrafx-16          .pce .cue .ccd .chd .toc .m3u .zip
+Roms/NGP/     Neo Geo Pocket (RACE)              .ngp .zip
+Roms/NGPC/    Neo Geo Pocket Color (RACE)        .ngc .ngpc .npc .ngp .zip
+Roms/WSC/     WonderSwan and Color (Beetle)      .wsc .ws .pc2 .zip
+Roms/PKM/     Pokemon Mini (PokeMini)            .min .zip
+Roms/PICO8/   PICO-8 carts (fake-08)             .p8 .png
+Roms/PORTS/   Ports (PortMaster)                 .sh
+
+CD games: keep a .cue and its .bin files together. Only the .cue (or .chd, .m3u) is listed.
+Dreamcast .gdi games: keep the .gdi and its track files together.
+Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip
+and PortMaster/PortMaster.sh into Roms/PORTS. Ports keep their settings in Saves/PORTS.
+
+Box art and preview clips, optional, in the game's own folder:
+  Roms/GBA/boxart/<game>.png or .jpg   A picture beside the list.
+  Roms/GBA/video/<game>.mp4            A clip, played when you rest on the game.
+  <game> is the game's file name without its extension:
+    Roms/GBA/Advance Wars (USA).gba  ->  Roms/GBA/boxart/Advance Wars (USA).png
+  Hidden folders also work, used when these have nothing: .media/<game>.png, .videos/<game>.mp4
+  Pictures: PNG or JPEG, about @boxart_size@ is ideal, at most 1000 x 1000 or so.
+  Clips: MP4, H.264 video, 320 x 240 is ideal (480 x 360 at most), 30 fps or less, AAC sound.
+  Settings: "Show game video" (on), "Game video audio" (off).
+
+Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like the system's
+              (Bios/PS/, Bios/SEGACD/, ...), which is used instead when it exists.
+              Mega-CD: bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin (needed).
+              PlayStation: scph1001.bin, scph5501.bin, scph7001.bin and others (optional).
+              PC Engine CD: syscard3.pce (needed for CD games only).
+              Dreamcast: dc_boot.bin and dc_flash.bin in Bios/DC/dc/ (optional).
+              GBA, Super Game Boy, Pokemon Mini: optional; each core has its own.
+Saves/        In-game saves.
+States/       Save states.
+
+PaperPlane/logs/                     Timing and crash logs. boot-NNNNN.txt, one for each boot.
+PaperPlane/settings.txt              What the Settings page sets. Safe to delete.
+PaperPlane/retroarch-append.cfg      RetroArch settings of your own. Empty unless you add to it.
+                                     Read last, so it wins over everything below.
+PaperPlane/retroarch.cfg             Saved by "Save Current Configuration" in RetroArch's menu,
+                                     and read at every game start from then on. Only the
+                                     settings you changed are kept in it. A few settings games
+                                     need are applied again after it (drivers, folders).
+PaperPlane/retroarch/                Overrides, remaps and game options saved from RetroArch's
+                                     menu, loaded by themselves for that core, folder or game.
+                                     Settings, "Reset RetroArch settings" removes this folder
+                                     and retroarch.cfg.
+PaperPlane/core-options.cfg          Core options, written by RetroArch.
+PaperPlane/core-options-SGB.cfg      Super Game Boy's own options.
+PaperPlane/resume/                   The game to go back to at the next start. Safe to delete.
+
+Buttons in the menu:
+  A open or play, B back, L/R a page, L2/R2 next letter. Start: Settings.
+  Volume keys: volume. @hotkey_name@ with the volume keys: brightness.
+  Tap Power: sleep. Press Power again to wake.
+@lid_menu@
+  Hold Power for a second: power off, after asking (Settings can make it power off at once).
+  When the screen has gone off, any key turns it on and does nothing else.
+  Settings has three timers: screen off, then sleep, then Auto power off (off at first).
+  Settings, "RetroArch settings": RetroArch's own menu with no game. Quit it to come back.
+@charger_menu@
+
+Buttons in a game:
+@game_buttons@
+@game_sleep@
+  Hold Power for a second: power off. The game resumes at the next start (Settings, Resume game).
+
+Eject this volume before removing the card.

@@ -1,0 +1,83 @@
+/* PaperPlane menu: the settings, GAMES/PaperPlane/settings.txt. Pure: no I/O.
+ * GPL-2.0-only, see LICENSE. */
+#ifndef PP_SETTINGS_H
+#define PP_SETTINGS_H
+
+#include <stddef.h>
+
+enum pp_power_button { PWR_ASK = 0, PWR_OFF_NOW = 1 };
+enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
+/* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid"
+ * (the grid) or "Art Book Next" (src/features/carousel.h). */
+enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, PP_VIEW_COUNT };
+
+/* Three timers in a chain: screen off after screen_off_s with no key, then suspend to RAM
+ * sleep_after_s later (never while on the charger), then power off once asleep for
+ * sleep_poweroff_s (an RTC alarm set before the suspend). A Power tap sleeps at once. */
+#define PP_SLEEP_NEVER (-1)
+
+struct pp_settings {
+	int volume;           /* 0..20 */
+	int brightness;       /* 1..10 */
+	int screen_off_s;     /* 0 is never */
+	int sleep_after_s;    /* after the screen went off. 0 is at once, PP_SLEEP_NEVER never: then
+	                         nothing suspends, and a Power tap only turns the screen off */
+	int sleep_poweroff_s; /* "Auto power off": 0 is never (the default). Time asleep before
+	                         powering off; 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h or 8 h */
+	int power_button;     /* enum pp_power_button: what holding Power does */
+	int clock;            /* enum pp_clock */
+	int time_zone;        /* an index into pp_zones (tz.h): "Time zone" */
+	int game_video;       /* "Show game video": play a game's clip in the art area. 1 on */
+	int game_video_audio; /* "Game video audio": with its sound. 0 off */
+	int systems_view;     /* enum pp_view: "Theme", the systems page's look */
+	int accent;           /* "Accent colour": an index into pp_themes (theme.h) */
+	int text_size;        /* "Text size": Normal 0 (the device's base step, device_facts.h PP_TEXT_SIZE)
+	                         or Large 1 (one step more) */
+	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Auto power off
+	                         from a game's sleep, save where the game is; the next start goes back there */
+};
+
+#define PP_VOLUME_MAX 20
+#define PP_BRIGHTNESS_MAX 10
+
+void pp_settings_defaults(struct pp_settings *s);
+/* Lines of key=value. A bad or unknown line, or a value out of range, leaves that setting
+ * as it was: a card pulled during a write must not give a black screen or silence. Unknown keys
+ * are dropped on the next write. A sleep_poweroff_s that is not one of the choices moves to the
+ * nearest, a tie to the shorter: 6 h becomes 4 h, 24 h becomes 8 h. */
+void pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
+/* The clock stores time_zone=<IANA name>, one from tz.c's list. */
+/* Resume into game adds resume_game (on | off): a file without it has On. */
+/* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
+ * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
+ * else in it changes. */
+/* The whole file. Returns its length, or -1 if it does not fit. */
+int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
+
+/* The rows of the Settings page that can change. */
+enum pp_setting_id {
+	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME, SET_CLOCK,
+	SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
+	SET_COUNT
+};
+const char *pp_setting_label(enum pp_setting_id id);
+/* The value as shown, for example "1 m". The time zone's shows its offset now (tz.h). */
+void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
+/* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). */
+const char *pp_view_name(int view);
+/* Art Book Next's folder on the image (scripts/make_frontend.py); PP_THEME_DIR on the host. A build without the
+ * theme (PaperPlane's non-commercial parts left out: scripts/frontend.sh PP_NONCOMMERCIAL=0 or PP_ART_BOOK_NEXT=0) has
+ * none. */
+#define PP_ARTBOOK_DIR "/frontend/paperplane/themes/art-book-next"
+/* 1 when that folder is missing: the Theme setting then rounds the two Hangar
+ * values only, and a saved Art Book Next shows as Hangar - List, the screen it gives without its folder. 0 (the
+ * theme offered) until pp_artbook_look. */
+extern int pp_artbook_absent;
+/* Once, after the first frame (main.c): one stat of the folder. On the host without PP_THEME_DIR it changes nothing
+ * (the tests' default: the theme offered). */
+void pp_artbook_look(void);
+const char *pp_view_word(int view);
+/* One step up (dir 1) or down (dir -1), stopping at the ends. Returns 1 if it changed. */
+int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir);
+
+#endif

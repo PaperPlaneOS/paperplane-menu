@@ -1,0 +1,2070 @@
+/* PaperPlane menu: screens. GPL-2.0-only, see LICENSE. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "carousel.h"
+#include "device_facts.h"
+#include "draw.h"
+#include "files_screen.h"
+#include "grid.h"
+#include "hints.h"
+#include "input_test.h"
+#include "keyboard.h"
+#include "layout.h"
+#include "media.h"
+#include "media_proto.h"
+#include "nav.h"
+#include "testlog.h"
+#include "theme.h"
+#include "ui.h"
+#include "ui_colours.h"
+#include "wifi.h"
+#include "wifi_screen.h"
+#include "xfer_screen.h"
+#include "bt.h"
+#include "bt_screen.h"
+#include "ports.h"
+#include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
+
+/* Art Book Next's folder: settings.h PP_ARTBOOK_DIR. */
+#define THEME_DIR PP_ARTBOOK_DIR
+
+/* The shared parts (title bar, footer, list, art area, messages, dialogs) come from the layout,
+ * made once when the display opened (layout.h: 720x540 and 720x480 as before). Short names for
+ * what this file reads most. */
+#define LAY      pp_layout
+#define TITLE_H  (LAY.title.h)
+#define FOOT_H   (LAY.foot.h)
+#define ROW_H    (LAY.row_h)
+#define LIST_Y   (LAY.list.y)
+#define LIST_H   (LAY.list.h)
+#define ROWS     (LAY.rows)
+#define TEXT_X   (LAY.margin)
+#define BODY_CW  (LAY.cw) /* pp_font_body's width: 12, 16 or 24 (steps 1, 2, 3) */
+#define LIST_COLS (LAY.list_cols)
+#define FOOT_COLS (LAY.foot_cols)
+#define HINT_COLS 3 /* Settings' hint line: the info icon (the font's height, two columns) and a column's gap */
+#define STACK_MAX 32
+#define LOW_PERCENT 15
+
+/* The art area, right of the list, in a folder that has media folders (layout.h art: the helper's
+ * largest picture at most, no taller than the list). Elsewhere the list keeps the full width. */
+#define PANE_W   (LAY.art.w)
+#define PANE_H   (LAY.art.h)
+#define PANE_X   (LAY.art.x)
+#define PANE_Y   (LAY.art.y)
+#define SPLIT_W  (LAY.split_w)  /* the list's width beside it */
+
+/* Settings page: label column, then the value (layout.h pp_layout.set), and a hint line for the
+ * selected row above the footer. Shorter rows than a list's. */
+#define SET_ROW_H (LAY.set.row_h)
+#define SET_VALUE_X (LAY.set.value_x)
+#define SET_VALUE_COLS (LAY.set.value_cols)
+/* After the settings, two rows that do something rather than hold a value: RetroArch's own
+ * menu, and putting its settings back. As many rows show as fit, and the page scrolls to the
+ * rest. On an image with Wi-Fi (wifi.h) a "Wi-Fi" row comes first, and opens the Wi-Fi screen;
+ * without, the page is exactly as before. "About" is the last row. */
+#define ROW_RA_MENU  SET_COUNT
+#define ROW_RA_RESET (SET_COUNT + 1)
+#define ROW_WIFI     (SET_COUNT + 2)
+/* "Set time automatically", after "Time zone", on an image whose base sets the time over Wi-Fi
+ * (wifi.h pp_time_auto_available). Saved by PaperPlane, not in settings.txt. */
+#define ROW_TIME_AUTO (SET_COUNT + 3)
+/* "Files" (files_screen.h), after the settings and before the RetroArch rows: the rows that open
+ * something together at the end, and the RetroArch rows still the last two. */
+#define ROW_FILES    (SET_COUNT + 4)
+/* "File transfer" (xfer_screen.h), after Files, on an image whose base has the server
+ * (pp_xfer_available). */
+#define ROW_XFER     (SET_COUNT + 5)
+/* "About": the last row, opening a page of the device's name, the
+ * display, the battery, the memory and the menu's version (they were under the rows before). */
+#define ROW_ABOUT    (SET_COUNT + 6)
+/* "SSH" (wifi.h pp_ssh_available), right after "Wi-Fi", on an image whose base has the server: the
+ * switch, saved by PaperPlane on GAMES, not in settings.txt. The server runs while it and Wi-Fi are on. */
+#define ROW_SSH      (SET_COUNT + 7)
+/* "Input test" (input_test.h): after "Reset RetroArch" and before "About", on every device. */
+#define ROW_INPUT_TEST (SET_COUNT + 8)
+/* "Bluetooth" (bt.h), right after "SSH", on an image with PaperPlane's Bluetooth: Off, Turning on..., On, the
+ * connected controller's name, Off until a restart. A opens the Bluetooth screen. */
+#define ROW_BT       (SET_COUNT + 9)
+/* Its hint: the login (PaperPlane's default), with the address once Wi-Fi
+ * has one. */
+#define SSH_HINT     "User root, password paperplane"
+/* "Resume game"'s hint: the shorter wording, one text everywhere. The longer one, "On reboot resume directly
+ * into the game running on shutdown." (61 columns), fits no hint line the layout rules check below 854 wide;
+ * this one fits every size and text size they check (46 columns at most fit at 640x480). */
+#define RESUME_HINT  "Resume the game running at shutdown"
+/* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it
+ * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
+ * (looked at when Settings opens). */
+#define ROW_PORTMASTER (SET_COUNT + 10)
+#define SET_VISIBLE  (LAY.set.rows) /* 14 at 540 high, 12 at 480: the hint line above the footer */
+
+/* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
+ * text menu (F+Start). */
+#define TXT_CANNOT_READ "Cannot read the GAMES partition."
+#define TXT_NO_GAMES_2 "Copy them to the folders in Roms on GAMES."
+#define TXT_NO_GAMES_3 "README.txt on GAMES lists the folders."
+#define HINT_TEXT_MENU "    F+Start Text menu"
+/* The footer with Start: the text menu's hint only on a device whose F+Start opens it (its fact
+ * PP_CAP_TEXT_MENU, device_facts.h; never on the first frame, whose footer is empty). */
+static const char *start_hints(void)
+{
+	return pp_cap.text_menu ? "Start Settings" HINT_TEXT_MENU "    Power Off" : "Start Settings    Power Off";
+}
+
+enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET };
+
+/* A dialog's title (the title font) of cols columns in width px: at steps 2 and 3, where it does not
+ * fit, the step below's title font (layout.h pp_layout_line_font, provisional). */
+static const struct pp_font *smaller_title(void) { return LAY.step > PP_STEP_1 ? &pp_fonts[LAY.step - 1][1] : &pp_font_title; }
+static const struct pp_font *title_font(int cols, int width)
+{
+	if (LAY.step == PP_STEP_1 || cols * pp_font_title.w <= width) return &pp_font_title;
+	return cols * smaller_title()->w <= width ? smaller_title() : &pp_font_title;
+}
+static int title_fits(const char *what, int width)
+{
+	int cols = (int)strlen(what);
+	if (cols * pp_font_title.w <= width) return 1;
+	if (title_font(cols, width) == &pp_font_title) return 0;
+	pp_layout_note("title in the smaller font: ", what);
+	return 1;
+}
+
+/* The title bar's right side: the percentage, a gap, the battery and a gap before the clock, the
+ * icons as many times their size as the bar is 48 px (layout.h status_scale). */
+#define BATT_W  (29 * LAY.status_scale)
+#define BATT_GAP (6 * LAY.status_scale)
+#define CLOCK_GAP (14 * LAY.status_scale)
+
+/* The texts this file puts in the layout's regions fit them, at the screen's size. */
+static int layout_check(char *why, size_t whylen)
+{
+	/* Every line of this file's hints on one footer line (hints.h pp_hints_fit; at steps 2 and 3,
+	 * where not, in the smaller font: layout.h pp_layout_hints_fit). */
+	static const char *const hints[] = { "A Play    B Back    L/R Page    L2/R2 Letter", "A Open    Start Settings    Power Off",
+	                                     "Start Settings" HINT_TEXT_MENU "    Power Off", "Start Settings    Power Off",
+	                                     "A Open    B Back", "A Reset    B Back", "Left/Right Change    B Back", "B Back",
+	                                     "Hold B  Back", "A Install    B Back" };
+	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
+		PP_LAYOUT_RULE(pp_layout_hints_fit(hints[i]), "the hints do not fit the footer");
+	/* The messages in the middle of the screen. */
+	static const char *const msgs[] = { TXT_CANNOT_READ, "Check the card on a computer.", "Reading the card...", "No games yet.",
+	                                    TXT_NO_GAMES_2, TXT_NO_GAMES_3, "This folder is empty.", "Can't open folder", "Reading... 4294967295",
+	                                    "Restarting...", "Powering off...", "Starting", "Resuming", "Installing PortMaster..." };
+	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
+		PP_LAYOUT_RULE(!msgs[i] || pp_layout_line_fits(msgs[i], (int)strlen(msgs[i]), LAY.w - 2 * TEXT_X), "a message does not fit");
+	/* Every system's name and every screen's title in the title bar beside the most the right side
+	 * shows: "100%", the battery, "12:59 pm" and the Wi-Fi icon's room (draw_title, pp_ui_draw). */
+	const int title_room = LAY.w - 2 * TEXT_X - 8 - (4 + 8 + (pp_chip->bluetooth ? 4 : 2)) * BODY_CW
+	                       - (BATT_GAP + BATT_W + CLOCK_GAP); /* and Bluetooth's, on a chip with it (chip.h) */
+	for (int i = 0; i <= pp_system_count; i++) {
+		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
+		PP_LAYOUT_RULE(title_fits(t, title_room), "a title does not fit the title bar");
+	}
+	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test" };
+	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
+		PP_LAYOUT_RULE(title_fits(titles[i], title_room), "a title does not fit the title bar");
+	if (pp_chip->bluetooth) {
+		PP_LAYOUT_RULE(title_fits("Bluetooth", title_room), "a title does not fit the title bar");
+		/* A controller's toast in the footer, with the longest name it shows (main.c BT_TOAST_NAME). */
+		static const char toast[] = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW... disconnected";
+		PP_LAYOUT_RULE(pp_layout_line_fits(toast, (int)sizeof toast - 1, LAY.foot.w - 2 * TEXT_X), "a controller's toast does not fit the footer");
+	}
+	/* The power dialog's title and hints, the question dialog's (Reset RetroArch settings?). */
+	PP_LAYOUT_RULE(title_fits("Power off?", LAY.power.w - 32) && 28 * BODY_CW + 32 <= LAY.power.w, "the power dialog's text does not fit");
+	static const char what[] = "Saved settings, overrides and remaps go.";
+	PP_LAYOUT_RULE(title_fits("Reset RetroArch settings?", LAY.dialog.w - 32) &&
+	               pp_layout_line_fits(what, (int)sizeof what - 1, LAY.dialog.w - 32) && 14 * BODY_CW + 32 <= LAY.dialog.w,
+	               "the question dialog's text does not fit");
+	return 0;
+}
+
+/* Settings: every label left of the value column; the values that are always the same, whole; the
+ * hints whole on their line. */
+static int settings_check(char *why, size_t whylen)
+{
+	static const char *const rows[] = { "Wi-Fi", "SSH", "Set time automatically", "Files", "File transfer", "Open RetroArch",
+	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster" };
+	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
+	for (int i = 0; i < SET_COUNT; i++)
+		PP_LAYOUT_RULE((int)strlen(pp_setting_label((enum pp_setting_id)i)) <= label_cols, "Settings: a label reaches the values");
+	for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		PP_LAYOUT_RULE((int)strlen(rows[i]) <= label_cols, "Settings: a label reaches the values");
+	if (pp_chip->bluetooth) {
+		PP_LAYOUT_RULE((int)strlen("Bluetooth") <= label_cols, "Settings: a label reaches the values");
+		static const char *const bt_values[] = { "  Off until a restart", "  Turning on..." };
+		for (size_t i = 0; i < sizeof bt_values / sizeof bt_values[0]; i++)
+			PP_LAYOUT_RULE((int)strlen(bt_values[i]) <= SET_VALUE_COLS, "Settings: Bluetooth's value does not fit");
+	}
+	static const char *const values[] = { "< Immediately >", "< Power off >", "< Normal >", "< 12-hour >" };
+	for (size_t i = 0; i < sizeof values / sizeof values[0]; i++)
+		PP_LAYOUT_RULE((int)strlen(values[i]) <= SET_VALUE_COLS, "Settings: a value does not fit");
+	static const char *const hints[] = { "Manage files on the card", "Copy files over Wi-Fi", "Saved settings in use", "Defaults in use",
+	                                     SSH_HINT, "root@255.255.255.255", /* the address alone where the full hint does not fit (Large text) */
+	                                     RESUME_HINT, "Download over Wi-Fi" };
+	PP_LAYOUT_RULE(LAY.lh <= (HINT_COLS - 1) * BODY_CW, "Settings: the info icon reaches its hint");
+	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
+		PP_LAYOUT_RULE((int)strlen(hints[i]) + HINT_COLS <= FOOT_COLS, "Settings: a hint does not fit its line");
+	return 0;
+}
+
+/* About: its labels left of the values; values of 20 columns or more ("212 MB used of 984 MB"
+ * whole); every row with the three long values on two lines each, above the footer. */
+#define ABOUT_ROWS 5
+static int about_check(char *why, size_t whylen)
+{
+	static const char *const labels[ABOUT_ROWS] = { "Device", "Display", "Battery", "Memory", "Menu" };
+	for (int i = 0; i < ABOUT_ROWS; i++)
+		PP_LAYOUT_RULE((int)strlen(labels[i]) < LAY.set.about_label_cols, "About: a label reaches its value");
+	const int cols = FOOT_COLS - LAY.set.about_label_cols;
+	PP_LAYOUT_RULE(cols >= 20 && cols >= (int)strlen("99999 MB used of 99999 MB"), "About: no room for the values");
+	PP_LAYOUT_RULE(LAY.list.y + (ABOUT_ROWS + 3) * LAY.lh + (ABOUT_ROWS - 1) * LAY.set.about_gap <= LAY.foot.y,
+	               "About: its rows do not fit above the footer");
+	return pp_layout_hints_fit("B Back") ? 0 : -1;
+}
+
+/* The carousel theme (Art Book Next, carousel.h cr_layout_check) at this size, Normal (large 0) or Large:
+ * its theme file and fonts from its folder (PP_THEME_DIR, scripts/build_theme.py's out/theme/art-book-next
+ * on the host). */
+static int g_check_large;
+static int carousel_check(char *why, size_t whylen)
+{
+	/* The TV's size (hdmi.h): Art Book Next has no pack of it, and the TV shows Hangar's list (pp_ui_resized). */
+	if (pp_screen.w == 1280 && pp_screen.h == 720) return 0;
+	const char *titles[PP_MAX_SYSTEMS + 1];
+	int n = 0;
+	for (int i = 0; i < pp_system_count && n < PP_MAX_SYSTEMS; i++) titles[n++] = pp_systems[i].title;
+	titles[n++] = "Settings";
+	static const char *const hints[] = { "A Open    Start Settings    Power Off" };
+	return cr_layout_check(pp_env("PP_THEME_DIR", THEME_DIR), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why,
+	                       whylen);
+}
+
+static unsigned g_check_smaller; /* pp_ui_layout_check: Settings drawn a step smaller, not checked in this layout */
+static int description_check(char *why, size_t whylen) { return pp_layout_check(&pp_layout, g_check_smaller, why, whylen); }
+
+/* Settings at pp_layout: its regions and its texts. */
+static int settings_fits(char *why, size_t whylen)
+{
+	return pp_layout_check_screens(&pp_layout, PP_SCREEN_SETTINGS, why, whylen) || settings_check(why, whylen) ? -1 : 0;
+}
+/* Files and File transfer: their regions and texts; they fit at every step. */
+static int files_check(char *why, size_t whylen)
+{
+	if (pp_layout_check_screens(&pp_layout, PP_SCREEN_FILES, why, whylen)) return -1;
+	return pp_fsc_hints_check(why, whylen) || pp_fsc_layout_check(why, whylen) ? -1 : 0;
+}
+static int xfer_check(char *why, size_t whylen)
+{
+	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_xsc_layout_check(why, whylen) ? -1 : 0;
+}
+
+/* Host tests: the layout at the devices' two sizes (the V4's 720x540, the RG SP's 720x480) and at
+ * other sizes, whatever the platform, at each step a device of that size would use: its base step
+ * (Settings > Text size's Normal: step 1, or step 2 at 960 wide and more, as the host's references
+ * take it) and one more (Large), and step 1 everywhere. The layout's own rules and every screen laid
+ * out from it must hold; at Large, Settings may be drawn a step smaller where it does not fit (the
+ * line says so), and must hold there. At the other steps (step 3 below 960 wide) every system's name
+ * whole in the grid, nothing more. */
+int pp_ui_layout_check(void)
+{
+	/* 1280x720: the TV's (hdmi.h), at step 3 there (main.c text_size), the "Large" step of its size here. */
+	static const struct pp_screen sizes[] = { { 720, 540 }, { 720, 480 }, { 640, 480 }, { 720, 720 },
+	                                          { 854, 480 }, { 960, 720 }, { 1024, 768 }, { 1280, 720 } };
+	static int (*const checks[])(char *, size_t) = {
+		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
+		about_check, carousel_check, pp_itest_layout_check,
+		pp_bsc_layout_check,
+	};
+	struct pp_screen keep = pp_screen;
+	struct pp_layout keep_layout = pp_layout;
+	int failed = 0;
+	for (int step = PP_STEP_1; step < PP_STEPS; step++) {
+		for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+			const int base = pp_ui_host_base_step(sizes[i].w, sizes[i].h);
+			int bad = 0;
+			char why[120] = "";
+			pp_screen = sizes[i];
+			pp_fonts_use(step);
+			pp_layout_make(pp_layout_style_for(step), sizes[i].w, sizes[i].h, &pp_layout);
+			if (step > base + 1) { /* no device of this size uses it: only every system's name whole in the grid */
+				if (pp_grid_layout_check(why, sizeof why)) {
+					printf("layout_check %dx%d step %d FAILED %s\n", sizes[i].w, sizes[i].h, step + 1, why);
+					failed = 1;
+				}
+				continue;
+			}
+			g_check_large = step == base + 1; /* Art Book Next's text size: Normal at PaperPlane step, Large one more */
+			/* Settings a step smaller: only at Large (PaperPlane step and one more). */
+			g_check_smaller = step == base + 1 && settings_fits(why, sizeof why) ? PP_SCREEN_SETTINGS : 0;
+			pp_layout_noting = 1;
+			for (size_t k = 0; k < sizeof checks / sizeof checks[0]; k++) {
+				if (checks[k](why, sizeof why) == 0) continue;
+				printf("layout_check %dx%d step %d FAILED %s\n", sizes[i].w, sizes[i].h, step + 1, why);
+				bad = 1;
+			}
+			if (!g_check_smaller && settings_fits(why, sizeof why)) {
+				printf("layout_check %dx%d step %d FAILED %s\n", sizes[i].w, sizes[i].h, step + 1, why);
+				bad = 1;
+			}
+			pp_layout_noting = 0;
+			if (g_check_smaller) { /* Settings at the step below */
+				pp_fonts_use(step - 1);
+				pp_layout_make(pp_layout_style_for(step - 1), sizes[i].w, sizes[i].h, &pp_layout);
+				if (settings_fits(why, sizeof why)) {
+					printf("layout_check %dx%d step %d FAILED Settings at step %d: %s\n", sizes[i].w, sizes[i].h, step + 1, step, why);
+					bad = 1;
+				}
+			}
+			if (!bad)
+				printf("layout_check %dx%d step %d%s ok%s\n", sizes[i].w, sizes[i].h, step + 1,
+				       step == base ? " (Normal)" : step == base + 1 ? " (Large)" : "",
+				       g_check_smaller ? " (Settings at the step below)" : "");
+			failed |= bad;
+		}
+	}
+	g_check_smaller = 0;
+	pp_screen = keep;
+	pp_fonts_use(keep_layout.step);
+	pp_layout = keep_layout;
+	return failed ? -1 : 0;
+}
+
+/* The host's base step for a screen size (the references and screenshots): step 2 from 960 wide,
+ * else step 1. The devices' come from their facts (device_facts.h). */
+int pp_ui_host_base_step(int w, int h)
+{
+	(void)h;
+	return w >= 960 ? PP_STEP_2 : PP_STEP_1;
+}
+
+/* The step in force (the device's base step, one more for Settings > Text size's Large), and whether
+ * Settings is drawn a step smaller at this screen's size (it does not fit). Step 1 until
+ * pp_ui_text_step, so the first frame and everything before it as before. */
+static int g_step = PP_STEP_1;
+static int g_settings_smaller;
+
+static struct {
+	struct pp_dir *stack[STACK_MAX];
+	int depth;         /* 0: the system list */
+	int sys_sel, sys_top;
+	enum overlay overlay;
+	struct pp_battery bat;
+	char clock[16 + 8];  /* the clock's text (16), and room for the padding pp_ui_draw adds */
+	char osd[32 + 8];    /* the same for a message */
+	char banner[160];
+	char launching[256];
+	char busy[64]; /* pp_ui_busy: a screen of one line while the menu waits (Install PortMaster) */
+	int resuming; /* the resume boot's own screen (pp_ui_resuming): no title bar */
+	char resume_system[64]; /* the system's full name under the game's */
+	const struct pp_resume_screen *resume_pic; /* its background, or NULL (pp_ui_resume_picture) */
+	struct pp_dir *known;
+	int repeating;
+	int settings_open, set_sel, set_top;
+	int about_open;    /* Settings > About */
+	char memory_info[64]; /* About's Memory, read when the page opens */
+	struct pp_settings *set; /* bound by main before the first key */
+	char display_info[96];
+	char version_info[96];
+	int theme_known; /* the saved settings are in: the title bar's accent rule shows */
+	uint64_t first_ms; /* when the first frame was drawn: the start's black screen lasts START_BLACK_MS at most */
+	struct pp_wifi_summary wifi; /* the status thread's copy */
+	int time_auto; /* -1 until Settings first opens and reads it */
+	int ssh; /* the same, for "SSH" */
+	int restarting; /* OV_POWERING says "Restarting..." */
+	int toast; /* the banner is a controller's toast (pp_ui_toast) */
+} ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
+
+/* The Settings page's rows: one list for every device, in the order shown, each row only on a device that has it
+ * (row_shown). "Wi-Fi" first, then "SSH" and "Bluetooth"; the settings, with "Auto power off" after "Sleep after
+ * screen off" and "Set time automatically" after "Time zone"; then the rows that open something: Files, File
+ * transfer, Install PortMaster, the two RetroArch rows, Input test, and About last. row_kind(i) is what row i is: a
+ * pp_setting_id or a ROW_* above. */
+static const int g_rows[] = {
+	ROW_WIFI, ROW_SSH, ROW_BT,
+	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
+	SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
+	ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_ABOUT,
+};
+#define ROWS_MAX ((int)(sizeof g_rows / sizeof g_rows[0]))
+
+/* Whether the device has the row. Wi-Fi, SSH, the time and file transfer: on an image whose base has them (wifi.h,
+ * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Auto power off: with rtc1's wake alarm on the
+ * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; Show game video and its audio: with box art and
+ * clips; Files: where the file rules hold. Install PortMaster: with
+ * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
+ * Roms/PORTS/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
+static int row_shown(int kind)
+{
+	switch (kind) {
+	case ROW_WIFI: return pp_wifi_available();
+	case ROW_SSH: return pp_ssh_available();
+	case ROW_TIME_AUTO: return pp_time_auto_available();
+	case ROW_XFER: return pp_xfer_available();
+	case ROW_BT:
+		return pp_bt_available();
+	case SET_SLEEP_POWEROFF: /* the chip's alarm (chip.h): rtc1's when it has one, rtc0's on the RK3326 */
+		if (pp_chip->wake_alarm_rtc1) return pp_autopoweroff_available();
+		return !pp_on_h700();
+	case SET_RESUME_GAME: case ROW_RA_MENU: case ROW_RA_RESET:
+		return 1;
+	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO:
+		return 1;
+	case ROW_FILES:
+		return 1;
+	case ROW_PORTMASTER:
+		return pp_wifi_available() && pp_portmaster_missing() == 1;
+	default: return 1;
+	}
+}
+
+/* The rows shown, in order, into out (ROWS_MAX long); returns how many. */
+static int settings_rows(int *out)
+{
+	int n = 0;
+	for (int i = 0; i < ROWS_MAX; i++)
+		if (row_shown(g_rows[i])) out[n++] = g_rows[i];
+	return n;
+}
+static int set_rows(void)
+{
+	int r[ROWS_MAX];
+	return settings_rows(r);
+}
+static int row_kind(int i)
+{
+	int r[ROWS_MAX];
+	return i >= 0 && i < settings_rows(r) ? r[i] : -1;
+}
+
+#ifdef PP_HOST
+/* Host tests: the rows as the page shows them, in order, when Settings opens (tests read the order per platform).
+ * Hyphenated names, so that no log event's name (input_test, ...) shows in the line. */
+static void log_settings_rows(void)
+{
+	static const struct { int kind; const char *name; } names[] = {
+		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { SET_VOLUME, "volume" },
+		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
+		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
+		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" },
+		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
+		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
+		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
+		{ ROW_INPUT_TEST, "input-test" }, { ROW_ABOUT, "about" },
+	};
+	int r[ROWS_MAX], n = settings_rows(r);
+	char text[400];
+	size_t len = 0;
+	text[0] = 0;
+	for (int i = 0; i < n; i++)
+		for (size_t j = 0; j < sizeof names / sizeof names[0]; j++)
+			if (names[j].kind == r[i] && len < sizeof text)
+				len += (size_t)snprintf(text + len, sizeof text - len, "%s%s", i ? "," : "", names[j].name);
+	pp_log("host settings_rows %s", text);
+}
+#endif
+
+static void read_memory(char *out, size_t len);
+
+static void open_settings(void)
+{
+	ui.settings_open = 1;
+	ui.about_open = 0;
+	ui.set_sel = ui.set_top = 0;
+	/* Once a boot, after the first frame: a small file on GAMES. Toggles keep it up to date. */
+	if (ui.time_auto < 0 && pp_time_auto_available()) ui.time_auto = pp_time_auto_read();
+	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
+	pp_portmaster_check(); /* one stat on GAMES: the Install PortMaster row */
+	pp_bt_row_poll(pp_now_ms(), 1); /* the row's value now (tmpfs), then every PP_BT_ROW_POLL_MS while it shows */
+#ifdef PP_HOST
+	log_settings_rows();
+#endif
+}
+
+/* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
+static int settings_on_show(void)
+{
+	if (pp_bsc_active()) return 0;
+	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_itest_active();
+}
+
+/* What Bluetooth looks like now: the Bluetooth screen's newer reading while it is open. */
+static const struct pp_bt_summary *bt_now(void)
+{
+	static struct pp_bt_summary s;
+	if (!pp_bsc_summary(&s)) pp_bt_row_summary(&s);
+	return &s;
+}
+
+int pp_ui_bt_row_shown(void) { return pp_bt_available() && settings_on_show(); }
+
+/* The layout for the screen on show: the step in force, or the step below for Settings where it does
+ * not fit. Before every key and every frame; lays out only when that changes. */
+static void screen_layout(void)
+{
+	int want = g_settings_smaller && settings_on_show() ? g_step - 1 : g_step;
+	if (pp_layout.step != want) pp_layout_use(want);
+}
+
+int pp_ui_text_step(int step)
+{
+	if (step < PP_STEP_1 || step >= PP_STEPS) step = PP_STEP_1;
+	if (step == g_step) return 0;
+	g_step = step;
+	g_settings_smaller = 0;
+	pp_layout_use(step);
+	if (step > PP_STEP_1) {
+		char why[120];
+		g_settings_smaller = settings_fits(why, sizeof why) != 0;
+	}
+	screen_layout();
+	pp_log_event("text_size", "step=%d settings_smaller=%d", step + 1, g_settings_smaller);
+	return 1;
+}
+
+static int g_on_tv; /* pp_ui_resized: the TV is the output */
+void pp_ui_resized(int step, int tv)
+{
+	g_on_tv = tv;
+	g_step = -1; /* pp_ui_text_step lays out again even at the same step */
+	pp_ui_text_step(step);
+}
+
+/* What Wi-Fi looks like now: the Wi-Fi screen's newer reading while it is open. */
+static const struct pp_wifi_summary *wifi_now(void)
+{
+	static struct pp_wifi_summary s;
+	if (pp_wsc_summary(&s)) return &s;
+	return &ui.wifi;
+}
+
+static struct pp_dir *find_or_new(const char *path, const struct pp_system *sys)
+{
+	for (struct pp_dir *d = ui.known; d; d = d->next_known) {
+		if (!strcmp(d->path, path)) return d;
+	}
+	struct pp_dir *d = pp_dir_new(path, sys);
+	if (d) { d->next_known = ui.known; ui.known = d; }
+	return d;
+}
+
+/* The systems are known, and so are the saved settings: the systems page is never drawn with the
+ * default view or accent first. The worker reads the settings before it looks for systems, so this
+ * costs nothing; only a card that cannot be mounted has none. */
+int pp_ui_systems_known(void)
+{
+	return atomic_load(&pp_startup.systems_ready) &&
+	       (ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED);
+}
+
+/* The system list ends with a Settings row, once the systems are known. */
+static int sys_rows(void)
+{
+	return pp_ui_systems_known() ? pp_startup.n_systems + 1 : 0;
+}
+
+static int view_count(void)
+{
+	if (ui.depth == 0) return sys_rows();
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	return atomic_load(&d->state) == DIR_READY ? (int)d->list.count : 0;
+}
+
+static void clamp(int *sel, int *top, int count)
+{
+	if (count <= 0) { *sel = *top = 0; return; }
+	if (*sel < 0) *sel = 0;
+	if (*sel >= count) *sel = count - 1;
+	if (*sel < *top) *top = *sel;
+	if (*sel >= *top + ROWS) *top = *sel - ROWS + 1;
+	if (*top > count - ROWS) *top = count - ROWS;
+	if (*top < 0) *top = 0;
+}
+
+static void view_cursor(int **sel, int **top)
+{
+	if (ui.depth == 0) { *sel = &ui.sys_sel; *top = &ui.sys_top; }
+	else {
+		struct pp_dir *d = ui.stack[ui.depth - 1];
+		*sel = &d->sel;
+		*top = &d->top;
+	}
+}
+
+static const char *view_name(int i, size_t *shown, int *is_dir)
+{
+	if (ui.depth == 0) {
+		const char *t = i < pp_startup.n_systems ? pp_startup.systems[i]->sys->title : "Settings";
+		*shown = strlen(t);
+		*is_dir = 0;
+		return t;
+	}
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	const struct pp_item *it = &d->list.items[i];
+	*shown = it->shown;
+	*is_dir = (int)it->is_dir;
+	return d->list.pool + it->off;
+}
+
+/* The accent colour, and whether the systems page is a grid. */
+static pp_px accent(void) { return pp_theme_accent(ui.set ? ui.set->accent : PP_THEME_DEFAULT); }
+static int grid_view(void) { return ui.depth == 0 && ui.set && ui.set->systems_view == VIEW_GRID; }
+/* Button names in hints: the accent's tint, once the saved choice is known (as the title bar's
+ * rule); a card that can't be mounted has no settings, so the default's. */
+static pp_px hint_button(void)
+{
+	return ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED ? pp_theme_hint(accent()) : COL_DIM;
+}
+
+static void move_sel(int delta, int wrap)
+{
+	int *sel, *top, n = view_count();
+	if (n <= 0) return;
+	view_cursor(&sel, &top);
+	int v = *sel + delta;
+	if (wrap) {
+		if (*sel == 0 && delta == -1) v = n - 1;
+		else if (*sel == n - 1 && delta == 1) v = 0;
+	}
+	*sel = v;
+	clamp(sel, top, n);
+}
+
+static unsigned char upper(unsigned char c) { return c >= 'a' && c <= 'z' ? (unsigned char)(c - 32) : c; }
+
+/* Next or previous first letter. */
+static void jump_letter(int dir)
+{
+	int *sel, *top, n = view_count();
+	size_t shown;
+	int is_dir;
+	if (n <= 0) return;
+	view_cursor(&sel, &top);
+	unsigned char cur = upper((unsigned char)view_name(*sel, &shown, &is_dir)[0]);
+	int i = *sel;
+	for (i += dir; i >= 0 && i < n; i += dir) {
+		if (upper((unsigned char)view_name(i, &shown, &is_dir)[0]) != cur) break;
+	}
+	if (i < 0) i = 0;
+	if (i >= n) i = n - 1;
+	if (dir < 0 && i > 0) { /* to the first of that letter */
+		unsigned char want = upper((unsigned char)view_name(i, &shown, &is_dir)[0]);
+		while (i > 0 && upper((unsigned char)view_name(i - 1, &shown, &is_dir)[0]) == want) i--;
+	}
+	*sel = i;
+	clamp(sel, top, n);
+}
+
+static void open_dir(struct pp_dir *d)
+{
+	if (!d || ui.depth >= STACK_MAX) return;
+	ui.stack[ui.depth++] = d;
+	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
+}
+
+/* ---- The systems page as Art Book Next (carousel.h) ---- */
+
+/* The carousel theme's folder: Art Book Next's, the only carousel theme. Read only when that theme is chosen.
+ * instant: opened with the settings at boot, so the first screen's pictures show without a fade. */
+static void theme_open(int instant)
+{
+	if (cr_state() != CR_CLOSED || !ui.set || ui.set->systems_view != VIEW_ARTBOOK) return;
+	cr_open(pp_env("PP_THEME_DIR", THEME_DIR), pp_worker_wake_ui, instant);
+}
+
+/* The start: the first frame is black, and so is every frame until the settings are in, for
+ * START_BLACK_MS at most; then each theme's own start: Hangar its "Reading the card..." until the systems are
+ * known, Art Book Next its background and bars (art_waiting). A card that cannot be mounted, a dialog or
+ * Settings end it at once. */
+#define START_BLACK_MS 300
+static int start_black(void)
+{
+	return !ui.theme_known && atomic_load(&pp_startup.card) != CARD_MOUNT_FAILED && ui.depth == 0 && !ui.settings_open &&
+	       ui.overlay == OV_NONE && !ui.launching[0] && pp_now_ms() < ui.first_ms + START_BLACK_MS;
+}
+
+/* Art Book Next chosen, its file not refused, the systems not known yet: its background with the clock and
+ * status bars, in place of Hangar's "Reading the card...". */
+static int art_waiting(void)
+{
+	if (!ui.theme_known || !ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
+	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
+	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING) return 0;
+	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED || pp_ui_systems_known()) return 0;
+	return cr_state() != CR_REFUSED;
+}
+
+/* The carousel screen is up: Art Book Next chosen and its theme file not refused, the systems page shown,
+ * its systems known and some to show. Reading the card, no games and a card that cannot be read keep the
+ * Hangar screens' messages, so the first frame and everything before the systems are known are as with any
+ * theme. A refused theme file: Hangar - List's screen for the rest of the run. */
+static int art_view(void)
+{
+	if (!ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
+	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
+	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING) return 0;
+	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) return 0;
+	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return 0;
+	theme_open(0);
+	return cr_state() != CR_REFUSED;
+}
+
+/* A move of the carousel: started at t0 from `from`, start steps right of rest (carousel.h cr_move). */
+static struct { int active, from; float start; uint64_t t0; int moves; } g_abm;
+static uint64_t g_ab_shown_ms; /* when the screen was first drawn, for the test log's lines */
+static int g_ab_logged_theme, g_ab_logged_screen, g_ab_logged_all;
+
+/* How far the move is, 0..1. Host tests: PP_ABN_FREEZE holds every move at that point (screenshots). */
+static float ab_t(void)
+{
+#ifdef PP_HOST
+	const char *freeze = getenv("PP_ABN_FREEZE");
+	if (freeze) return (float)atof(freeze);
+#endif
+	int ms = cr_move_ms();
+	return ms > 0 ? (float)(pp_now_ms() - g_abm.t0) / (float)ms : 1.0f;
+}
+
+/* Left/Right (L1/R1 the same): one system, round the ends, held or not (a carousel has no end). A key
+ * during a move goes on from where the carousel is, so a held key slides on without a jump, at most the
+ * theme's pile of steps behind. */
+static void artbook_move(int dir)
+{
+	int n = view_count();
+	if (n < 2) return;
+	float left = 0, pile = (float)cr_move_pile();
+	if (g_abm.active) {
+		float t = ab_t();
+		if (t < 1) left = g_abm.start * (1 - cr_ease(t));
+	}
+	g_abm.from = ui.sys_sel;
+	ui.sys_sel = ((ui.sys_sel + dir) % n + n) % n;
+	g_abm.start = left + (float)dir;
+	if (g_abm.start > pile) g_abm.start = pile;
+	if (g_abm.start < -pile) g_abm.start = -pile;
+	g_abm.t0 = pp_now_ms();
+	g_abm.active = cr_move_ms() > 0;
+	g_abm.moves++;
+}
+
+int pp_ui_animating(void)
+{
+	if (!art_view()) { /* another screen: a move left behind stops (a system opened, Settings, a game) */
+		g_abm.active = 0;
+		return 0;
+	}
+	return g_abm.active || cr_fading();
+}
+int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
+
+int pp_ui_theme_settled(void)
+{
+	if (ui.set && ui.set->systems_view == VIEW_ARTBOOK && cr_state() == CR_LOADING) return 0;
+	if (!art_view()) return 1;
+	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
+		struct pp_dir *d = pp_startup.systems[i];
+		if (d->games_asked && atomic_load(&d->games) == GAMES_UNKNOWN) return 0;
+	}
+	return g_ab_logged_all && cr_shown() && !pp_ui_animating(); /* up, so a fade-in has begun */
+}
+
+static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
+{
+	int dir = 0, rows = set_rows();
+	if (pp_wsc_active()) { /* the Wi-Fi screen has every key but Power and F+Start */
+		pp_wsc_key(b, ui.repeating, pp_now_ms());
+		return ACT_NONE;
+	}
+	if (pp_bsc_active()) { /* the Bluetooth screen, the same */
+		if (pp_bsc_key(b, ui.repeating, pp_now_ms())) pp_bt_row_poll(pp_now_ms(), 1); /* back on the row: its value now */
+		return ACT_NONE;
+	}
+	if (pp_fsc_active()) { /* Files, the same */
+		pp_fsc_key(b, ui.repeating, pp_now_ms());
+		return ACT_NONE;
+	}
+	if (pp_xsc_active()) { /* File transfer, the same; A there may hand over to the Wi-Fi screen */
+		if (pp_xsc_key(b, ui.repeating, pp_now_ms()) == XSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (ui.about_open) { /* About: B back to Settings, on its row */
+		if (b == B_B) ui.about_open = 0;
+		return ACT_NONE;
+	}
+	if (pp_itest_active()) return ACT_NONE; /* Input test: main.c gives it its keys (input_test.h) */
+	switch (b) {
+	case B_UP: ui.set_sel = ui.set_sel == 0 ? (ui.repeating ? 0 : rows - 1) : ui.set_sel - 1; break;
+	case B_DOWN: ui.set_sel = ui.set_sel == rows - 1 ? (ui.repeating ? rows - 1 : 0) : ui.set_sel + 1; break;
+	case B_LEFT: case B_L1: dir = -1; break;
+	case B_RIGHT: case B_R1: case B_A: dir = 1; break;
+	case B_B: case B_START: ui.settings_open = 0; break;
+	default: break;
+	}
+	if (ui.set_sel < ui.set_top) ui.set_top = ui.set_sel;
+	if (ui.set_sel >= ui.set_top + SET_VISIBLE) ui.set_top = ui.set_sel - SET_VISIBLE + 1;
+	int kind = row_kind(ui.set_sel);
+	if (kind == ROW_WIFI) {
+		if (b == B_A) pp_wsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_BT) {
+		if (b == B_A) pp_bsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_FILES) {
+		if (b != B_A) return ACT_NONE;
+		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+			pp_ui_banner("Card not ready");
+		else
+			pp_fsc_open(pp_now_ms(), ui.set);
+		return ACT_NONE;
+	}
+	if (kind == ROW_XFER) {
+		if (b != B_A) return ACT_NONE;
+		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+			pp_ui_banner("Card not ready");
+		else
+			pp_xsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_INPUT_TEST) {
+		if (b == B_A) pp_itest_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_PORTMASTER) {
+		if (b != B_A) return ACT_NONE;
+		if (ui.wifi.valid && !ui.wifi.connected) {
+			pp_ui_banner(pp_portmaster_install_text(2));
+			return ACT_NONE;
+		}
+		return ACT_PM_INSTALL;
+	}
+	if (kind == ROW_ABOUT) {
+		if (b == B_A) {
+			read_memory(ui.memory_info, sizeof ui.memory_info);
+			ui.about_open = 1;
+		}
+		return ACT_NONE;
+	}
+	if (kind == ROW_TIME_AUTO) {
+		if (dir && ui.time_auto >= 0 && pp_time_auto_set(!ui.time_auto) == 0) ui.time_auto = !ui.time_auto;
+		return ACT_NONE;
+	}
+	if (kind == ROW_SSH) {
+		if (dir && ui.ssh >= 0 && pp_ssh_set(!ui.ssh) == 0) ui.ssh = !ui.ssh;
+		return ACT_NONE;
+	}
+	if (kind >= SET_COUNT) { /* the RetroArch rows: A only */
+		if (b != B_A) return ACT_NONE;
+		if (kind == ROW_RA_MENU) return ACT_RA_MENU;
+		ui.overlay = OV_RA_RESET;
+		return ACT_NONE;
+	}
+	if (dir && pp_setting_step(ui.set, (enum pp_setting_id)kind, dir)) {
+		*changed = (enum pp_setting_id)kind;
+		return ACT_SETTING;
+	}
+	return ACT_NONE;
+}
+
+enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
+{
+	screen_layout();
+	if (ui.overlay == OV_POWERING) return ACT_NONE;
+	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
+		ui.banner[0] = 0; /* any key clears it, and still acts */
+	}
+	if (ui.overlay == OV_POWER) {
+		if (b == B_A || b == B_POWER) return ACT_POWEROFF;
+		if (b == B_X) return ACT_REBOOT; /* PaperPlane's reboot request (main.c restart), every device */
+		if (b == B_B) ui.overlay = OV_NONE;
+		return ACT_NONE;
+	}
+	if (ui.overlay == OV_RA_RESET) {
+		if (b == B_A) { ui.overlay = OV_NONE; return ACT_RA_RESET; }
+		if (b == B_B) ui.overlay = OV_NONE;
+		return ACT_NONE;
+	}
+	if (pp_cap.text_menu && f_held && b == B_START) return ACT_TEXT_MENU; /* the device's fact (device_facts.h) */
+	if (b == B_POWER) {
+		if (ui.set->power_button == PWR_OFF_NOW) return ACT_POWEROFF;
+		ui.overlay = OV_POWER;
+		return ACT_NONE;
+	}
+	if (ui.settings_open) return settings_key(b, changed);
+	if (b == B_START) {
+		open_settings();
+		return ACT_NONE;
+	}
+	if (art_view()) { /* Art Book Next: a row of systems */
+		int dir = b == B_LEFT || b == B_L1 ? -1 : b == B_RIGHT || b == B_R1 ? 1 : 0;
+		if (dir) {
+			artbook_move(dir);
+			return ACT_NONE;
+		}
+		if (b == B_UP || b == B_DOWN || b == B_L2 || b == B_R2) return ACT_NONE;
+	}
+	if (grid_view()) {
+		int nav = -1, n = view_count();
+		switch (b) {
+		case B_UP: nav = NAV_UP; break;
+		case B_DOWN: nav = NAV_DOWN; break;
+		case B_LEFT: nav = NAV_LEFT; break;
+		case B_RIGHT: nav = NAV_RIGHT; break;
+		case B_L1: nav = NAV_PAGE_UP; break;
+		case B_R1: nav = NAV_PAGE_DOWN; break;
+		default: break;
+		}
+		if (nav >= 0) {
+			if (n > 0) ui.sys_sel = pp_grid_step(ui.sys_sel, n, GRID_COLS, GRID_ROWS, (enum pp_nav)nav, !ui.repeating);
+			return ACT_NONE;
+		}
+	}
+
+	switch (b) {
+	case B_UP: move_sel(-1, !ui.repeating); break;
+	case B_DOWN: move_sel(1, !ui.repeating); break;
+	case B_LEFT: case B_L1: move_sel(-ROWS, 0); break;
+	case B_RIGHT: case B_R1: move_sel(ROWS, 0); break;
+	case B_L2: jump_letter(-1); break;
+	case B_R2: jump_letter(1); break;
+	case B_B:
+		if (ui.depth > 0) ui.depth--;
+		break;
+	case B_A: {
+		if (view_count() <= 0) break;
+		int *sel, *top;
+		view_cursor(&sel, &top);
+		if (ui.depth == 0) {
+			if (*sel >= pp_startup.n_systems) open_settings();
+			else open_dir(pp_startup.systems[*sel]);
+			break;
+		}
+		struct pp_dir *d = ui.stack[ui.depth - 1];
+		const struct pp_item *it = &d->list.items[*sel];
+		const char *name = d->list.pool + it->off;
+		char path[4096];
+		int n = snprintf(path, sizeof path, "%s/%s", d->path, name);
+		if (n <= 0 || (size_t)n >= sizeof path) break;
+		if (it->is_dir) {
+			open_dir(find_or_new(path, d->sys));
+		} else {
+			memcpy(out->rom, path, (size_t)n + 1);
+			out->sys = d->sys;
+			snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, name);
+			return ACT_LAUNCH;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return ACT_NONE;
+}
+
+/* ---- drawing ---- */
+
+/* A lightning bolt, 6 x 9, drawn inside the battery while charging. */
+static const char *const g_bolt[] = {
+	"    ##", "   ## ", "  ##  ", " ##   ", "######", "   ## ", "  ##  ", " ##   ", "##    ",
+};
+
+/* 26 x 14 body and a 3 x 6 tip, at x, y. Returns the width used. */
+static int draw_battery_icon(int x, int y)
+{
+	const struct pp_battery *b = &ui.bat;
+	int plugged = pp_battery_plugged(b);
+	pp_px frame = plugged ? COL_CHARGE : b->percent <= LOW_PERCENT ? COL_LOW : COL_BATT;
+	pp_fill(x, y, 26, 14, frame);
+	pp_fill(x + 2, y + 2, 22, 10, COL_BAR);
+	pp_fill(x + 26, y + 4, 3, 6, frame);
+	int fill = b->percent * 20 / 100;
+	if (b->percent > 0 && fill < 1) fill = 1;
+	pp_fill(x + 3, y + 3, fill, 8, frame);
+	if (b->status == BAT_CHARGING) {
+		for (int r = 0; r < 9; r++) {
+			for (int c = 0; c < 6; c++) {
+				if (g_bolt[r][c] != '#') continue;
+				int px = x + 10 + c;
+				/* Dark on the filled part, light on the empty part: it shows on both. */
+				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? COL_BAR : COL_SELTEXT);
+			}
+		}
+	}
+	return 29;
+}
+
+/* The same, each pixel s x s (the layout's status_scale, more than 1: step 3's title bar). Returns
+ * the width used. */
+static int draw_battery_scaled(int x, int y, int s)
+{
+	const struct pp_battery *b = &ui.bat;
+#define BFILL(dx, dy, w, h, c) pp_fill(x + (dx) * s, y + (dy) * s, (w) * s, (h) * s, c)
+	int plugged = pp_battery_plugged(b);
+	pp_px frame = plugged ? COL_CHARGE : b->percent <= LOW_PERCENT ? COL_LOW : COL_BATT;
+	BFILL(0, 0, 26, 14, frame);
+	BFILL(2, 2, 22, 10, COL_BAR);
+	BFILL(26, 4, 3, 6, frame);
+	int fill = b->percent * 20 / 100;
+	if (b->percent > 0 && fill < 1) fill = 1;
+	BFILL(3, 3, fill, 8, frame);
+	if (b->status == BAT_CHARGING) {
+		for (int r = 0; r < 9; r++) {
+			for (int c = 0; c < 6; c++) {
+				if (g_bolt[r][c] != '#') continue;
+				int px = 10 + c;
+				/* Dark on the filled part, light on the empty part: it shows on both. */
+				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? COL_BAR : COL_SELTEXT);
+			}
+		}
+	}
+#undef BFILL
+	return 29 * s;
+}
+
+/* The Wi-Fi fan, 17 x 14, original drawing: dim while on, solid when connected (wifi.h). */
+static const char *const g_fan[] = {
+	"    #########    ",
+	"  ####     ####  ",
+	" ##           ## ",
+	"##             ##",
+	"     #######     ",
+	"   ####   ####   ",
+	"  ##         ##  ",
+	"                 ",
+	"      #####      ",
+	"     ##   ##     ",
+	"                 ",
+	"       ###       ",
+	"       ###       ",
+	"       ###       ",
+};
+
+static void draw_wifi_icon(enum pp_wifi_icon icon, int x, int y)
+{
+	pp_px c = icon == ICON_CONNECTED ? COL_BATT : COL_THUMB;
+	const int s = LAY.status_scale;
+	for (int r = 0; r < (int)(sizeof g_fan / sizeof g_fan[0]); r++) {
+		for (int i = 0; g_fan[r][i]; i++) {
+			if (g_fan[r][i] == '#') pp_fill(x + i * s, y + r * s, s, s, c);
+		}
+	}
+}
+
+/* The Bluetooth rune, 9 x 14 (the fan's height and stroke), original drawing (no third-party art): the status bar's
+ * icon (bt.h pp_bt_icon_for) in the Wi-Fi fan's dim colour while on, in the charging battery's green (COL_CHARGE,
+ * also the screens' "Connected") while a controller is connected. To the left of the Wi-Fi fan where both show. */
+#define BT_ICON_W 9
+static const char *const g_rune[] = {
+	"   ###   ",
+	"   ####  ",
+	"#  ## ## ",
+	"## ##  ##",
+	" #### ## ",
+	"  #####  ",
+	"   ##    ",
+	"   ##    ",
+	"  #####  ",
+	" #### ## ",
+	"## ##  ##",
+	"#  ## ## ",
+	"   ####  ",
+	"   ###   ",
+};
+
+static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
+{
+	pp_px c = icon == BT_ICON_CONNECTED ? COL_CHARGE : COL_THUMB;
+	const int s = LAY.status_scale;
+	for (int r = 0; r < (int)(sizeof g_rune / sizeof g_rune[0]); r++) {
+		for (int i = 0; g_rune[r][i]; i++) {
+			if (g_rune[r][i] == '#') pp_fill(x + i * s, y + r * s, s, s, c);
+		}
+	}
+}
+
+/* What the status bar shows for Bluetooth: the Settings row's copy, or the Bluetooth screen's newer reading. */
+static enum pp_bt_icon bt_icon(void) { return pp_bt_icon_for(bt_now()); }
+
+/* The status bar's icons: Wi-Fi (when there is one), a gap, the battery; the title bar's own, at its scale. */
+static void ab_icons(int x, int y)
+{
+	const int s = LAY.status_scale;
+	if (bt_icon() != BT_ICON_NONE) { /* Bluetooth first, the same gap */
+		draw_bt_icon(bt_icon(), x, y);
+		x += (BT_ICON_W + 6) * s;
+	}
+	if (pp_wifi_icon_for(wifi_now()) != ICON_NONE) {
+		draw_wifi_icon(pp_wifi_icon_for(wifi_now()), x, y);
+		x += 23 * s;
+	}
+	if (!ui.bat.valid) return;
+	if (s > 1) draw_battery_scaled(x, y, s);
+	else draw_battery_icon(x, y);
+}
+
+/* The clock and status bars (and the help, when hints) as the carousel draws them. status: 24 bytes. */
+static struct cr_chrome ab_chrome(char *status, const char *hints)
+{
+	const int s = LAY.status_scale;
+	/* The status bar: a test boot's mark, the battery's percentage, then the icons. */
+	snprintf(status, 24, "%s%s", pp_testlog ? "TEST" : "", pp_testlog && ui.bat.valid ? "  " : "");
+	if (ui.bat.valid) snprintf(status + strlen(status), 24 - strlen(status), "%d%%", ui.bat.percent);
+	int icons_w = ui.bat.valid ? 29 * s : 0;
+	if (pp_wifi_icon_for(wifi_now()) != ICON_NONE) icons_w += 23 * s;
+	if (bt_icon() != BT_ICON_NONE) icons_w += (BT_ICON_W + 6) * s;
+	struct cr_chrome ch = {
+		.hints = ui.banner[0] ? ui.banner : hints, .message = ui.banner[0] != 0,
+		.clock = ui.osd[0] ? ui.osd : ui.clock, .clock_message = ui.osd[0] != 0,
+		.status = status, .icons_w = icons_w, .icons_h = 14 * s, .icons = icons_w ? ab_icons : NULL,
+	};
+	return ch;
+}
+
+/* Art Book Next while the systems are read: the theme's background, the clock and the status (art_waiting). */
+static void draw_artbook_waiting(void)
+{
+	char status[24];
+	struct cr_chrome ch = ab_chrome(status, "");
+	cr_text_size(ui.set && ui.set->text_size == 1);
+	cr_draw(NULL, 0, 0, NULL, &ch);
+}
+
+/* Art Book Next at boot (worker.h pp_worker_art_in): the worker's background lists wait until the first screen
+ * has its visible pictures in, or until nothing here waits for them (another view, no games, a refused file). */
+static void art_hold_check(void)
+{
+	static int released;
+	if (released || !ui.theme_known) return;
+	int waiting = ui.set && ui.set->systems_view == VIEW_ARTBOOK && cr_state() != CR_REFUSED && !cr_shown() &&
+	              (art_waiting() || art_view());
+	if (waiting) return;
+	released = 1;
+	pp_worker_art_in();
+}
+
+static void draw_artbook(void)
+{
+	if (!g_ab_shown_ms) g_ab_shown_ms = pp_now_ms();
+	cr_text_size(ui.set && ui.set->text_size == 1);
+	struct cr_item it[PP_MAX_SYSTEMS + 1];
+	char counts[PP_MAX_SYSTEMS][24];
+	int n = 0;
+	for (int i = 0; i < pp_startup.n_systems && n < PP_MAX_SYSTEMS; i++, n++) {
+		struct pp_dir *d = pp_startup.systems[i];
+		it[n].title = d->sys->title;
+		it[n].key = d->sys->folder;
+		it[n].count = NULL;
+		/* "1 game", "42 games": the games the list shows here and in the folders under it, not the
+		 * folders. A folder in it: counted by the worker, shown when known. */
+		int games = atomic_load(&d->games);
+		if (atomic_load(&d->state) == DIR_READY && games == GAMES_UNKNOWN && !d->games_asked) pp_worker_count_games(d);
+		if (atomic_load(&d->state) == DIR_READY && games >= 0) {
+			snprintf(counts[n], sizeof counts[n], "%d %s", games, games == 1 ? "game" : "games");
+			it[n].count = counts[n];
+		}
+	}
+	it[n].title = "Settings";
+	it[n].key = NULL; /* the theme's Settings entry */
+	it[n].count = NULL;
+	n++;
+	if (ui.sys_sel >= n) ui.sys_sel = n - 1;
+	if (ui.sys_sel < 0) ui.sys_sel = 0;
+	/* Before the first screen is up the worker holds its lists (art_hold_check): the selected system's is
+	 * asked for, so its count is there with it. */
+	if (!cr_shown() && ui.sys_sel < pp_startup.n_systems) {
+		struct pp_dir *d = pp_startup.systems[ui.sys_sel];
+		int st = atomic_load(&d->state);
+		if (st == DIR_NEW || st == DIR_QUEUED) pp_worker_request(d);
+	}
+	char status[24];
+	struct cr_chrome ch = ab_chrome(status, "A Open    Start Settings    Power Off");
+	if (g_abm.active && ab_t() >= 1
+#ifdef PP_HOST
+	    && !getenv("PP_ABN_FREEZE")
+#endif
+	)
+		g_abm.active = 0;
+	if (g_abm.active) {
+		struct cr_move mv = { g_abm.from, g_abm.start, ab_t() };
+		cr_draw(it, n, ui.sys_sel, &mv, &ch);
+	} else {
+		cr_draw(it, n, ui.sys_sel, NULL, &ch);
+	}
+	/* Test boots: the theme file's read, when this screen first had all it shows, and when every entry's
+	 * pictures were in. */
+	if (cr_state() == CR_READY && !g_ab_logged_theme) {
+		g_ab_logged_theme = 1;
+		if (pp_testlog) pp_log_event("theme_file", "ok=1 read_parse_us=%llu", (unsigned long long)cr_theme_us());
+	}
+	int all, screen = cr_ready(it, n, ui.sys_sel, &all);
+	if (screen && !g_ab_logged_screen && cr_state() == CR_READY) {
+		g_ab_logged_screen = 1;
+		if (pp_testlog) pp_log_event("artbook_screen", "after_ms=%llu", (unsigned long long)(pp_now_ms() - g_ab_shown_ms));
+	}
+	if (all && !g_ab_logged_all && cr_state() == CR_READY) {
+		g_ab_logged_all = 1;
+		struct cr_stats st;
+		cr_stats(&st);
+		if (pp_testlog || st.missing)
+			pp_log_event("artbook_load", "after_ms=%llu load_ms=%.1f items=%d bytes=%zu held=%zu entries=%d missing=%d",
+			             (unsigned long long)(pp_now_ms() - g_ab_shown_ms), st.load_us / 1000.0, st.items, st.item_bytes,
+			             st.held_bytes, n, st.missing);
+	}
+}
+
+/* A refused theme file: said once on a test boot; Hangar - List's screen from then on (art_view). */
+static void theme_refused_log(void)
+{
+	static int said;
+	if (said || cr_state() != CR_REFUSED) return;
+	said = 1;
+	if (pp_testlog) pp_log_event("theme_file", "ok=0 why=\"%s\" read_parse_us=%llu", cr_why(), (unsigned long long)cr_theme_us());
+}
+
+/* A test boot's mark in the title bar (pp_ui_draw): TEST in the body font, MARK_GAP px into a
+ * room of MARK_PAD's columns before the clock: 16 px to the clock or the message, the rest before
+ * it (8 px at step 1, 16 at step 2, 32 at step 3; the title already ends 8 px or more before the room). */
+#define MARK_TEXT "TEST"
+#define MARK_PAD  "      "
+#define MARK_GAP  ((int)(sizeof MARK_PAD - sizeof MARK_TEXT) * BODY_CW - 16)
+
+static void draw_title(const char *text)
+{
+	const struct pp_rect *t = &LAY.title;
+	pp_fill(t->x, t->y, t->w, t->h, COL_BAR);
+	int rx = t->x + t->w - TEXT_X, ty = t->y + LAY.status_text_y;
+	/* From the right: percent, battery, then the clock or a message. */
+	if (ui.bat.valid) {
+		char pct[8];
+		snprintf(pct, sizeof pct, "%d%%", ui.bat.percent);
+		rx -= (int)strlen(pct) * BODY_CW;
+		pp_text(&pp_font_body, rx, ty, pct, COL_DIM);
+		rx -= BATT_GAP + BATT_W;
+		if (LAY.status_scale > 1) draw_battery_scaled(rx, t->y + LAY.status_icon_y, LAY.status_scale);
+		else draw_battery_icon(rx, t->y + LAY.status_icon_y);
+		rx -= CLOCK_GAP;
+	}
+	const char *right = ui.osd[0] ? ui.osd : ui.clock;
+	if (right[0]) {
+		rx -= (int)strlen(right) * BODY_CW;
+		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? COL_WARN : COL_DIM);
+	}
+	int max = (rx - t->x - TEXT_X - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
+	const struct pp_font *tf = &pp_font_title;
+	if (LAY.step != PP_STEP_1) {
+		/* At steps 2 and 3, a title longer than its room in the step below's title font where it fits
+		 * that, centred in the bar (layout.h pp_layout_line_font: provisional). */
+		int cols = (int)pp_utf8_cols(text, strlen(text)), nmax = (rx - t->x - TEXT_X - 8) / smaller_title()->w;
+		if (cols > max && cols <= nmax) {
+			tf = smaller_title();
+			title_y += (pp_font_title.h - tf->h) / 2;
+			max = nmax;
+		}
+	}
+	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), COL_TEXT);
+}
+
+static void draw_center(const char *line1, const char *line2, const char *line3)
+{
+	int y = LAY.msg_y;
+	const char *lines[3] = { line1, line2, line3 };
+	for (int i = 0; i < 3; i++) {
+		if (!lines[i]) continue;
+		int cols = (int)pp_utf8_cols(lines[i], strlen(lines[i]));
+		/* At steps 2 and 3, a message longer than the line in the smaller font (layout.h); a name (the
+		 * game starting) is cut as before. */
+		const struct pp_font *f = &pp_font_body;
+		int max = FOOT_COLS;
+		if (LAY.step != PP_STEP_1 && lines[i] != ui.launching) {
+			f = pp_layout_line_font(cols, LAY.w - 2 * TEXT_X);
+			max = (LAY.w - 2 * TEXT_X) / f->w;
+		}
+		if (cols > max) cols = max;
+		int x = (pp_screen.w - cols * f->w) / 2;
+		pp_text_fit(f, x, y, max, lines[i], strlen(lines[i]), i == 0 ? COL_TEXT : COL_DIM);
+		y += LAY.msg_line_h;
+	}
+}
+
+/* The resume boot's screen: all black, no title bar; centred on the screen, "Resuming"
+ * (body font, grey), the game's name (title font, white; too long: the step below's title font where that fits, as
+ * the title bar does, else cut with "..."), the system's full name (body font, grey). Under them the game's last
+ * frame (RetroArch's, at power-off) at the size the game was shown at (resume.h pp_resume_screen_fit), centred, black
+ * around, darkened to RESUME_TINT / 256 of its brightness so that the grey text reads over a white part. Scaled
+ * nearest-neighbour, each screen pixel the picture's pixel under its centre: sharp, never blurred. */
+#define RESUME_TINT 77 /* 0.30 */
+static void draw_resume_picture(const struct pp_resume_screen *p)
+{
+	if (!p || !p->px || p->w <= 0 || p->h <= 0) return;
+	int W = pp_screen.w, H = pp_screen.h, ow, oh;
+	pp_resume_screen_fit(p, W, H, &ow, &oh);
+	pp_px r5[32], g6[64], b5[32]; /* the tint per channel value, already in place */
+	for (int i = 0; i < 32; i++) {
+		unsigned v = (unsigned)((i << 3) | (i >> 2)) * RESUME_TINT / 256;
+		r5[i] = v << 16;
+		b5[i] = v;
+	}
+	for (int i = 0; i < 64; i++) g6[i] = ((unsigned)((i << 2) | (i >> 4)) * RESUME_TINT / 256) << 8;
+	static uint16_t xs[4096]; /* each column's source column; the screen's width at most */
+	if (ow > (int)(sizeof xs / sizeof xs[0])) return;
+	for (int x = 0; x < ow; x++) xs[x] = (uint16_t)(((long long)x * 2 + 1) * p->w / (2LL * ow));
+	int x0 = (W - ow) / 2, y0 = (H - oh) / 2;
+	for (int y = 0; y < oh; y++) {
+		const uint16_t *src = p->px + (size_t)((((long long)y * 2 + 1) * p->h) / (2LL * oh)) * p->w;
+		pp_px *dst = pp_frame + (size_t)(y0 + y) * W + x0;
+		for (int x = 0; x < ow; x++) {
+			uint16_t c = src[xs[x]];
+			dst[x] = r5[c >> 11] | g6[(c >> 5) & 63] | b5[c & 31];
+		}
+	}
+}
+
+static void draw_resuming(void)
+{
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
+	draw_resume_picture(ui.resume_pic);
+	int room = pp_screen.w - 2 * TEXT_X, body_max = room / pp_font_body.w;
+	const char *name = ui.launching;
+	int cols = (int)pp_utf8_cols(name, strlen(name));
+	const struct pp_font *tf = &pp_font_title;
+	int max = room / tf->w;
+	if (cols > max && LAY.step != PP_STEP_1 && cols <= room / smaller_title()->w) {
+		tf = smaller_title();
+		max = room / tf->w;
+	}
+	int gap = LAY.msg_line_h - pp_font_body.h;
+	if (gap < 0) gap = 0;
+	int block = pp_font_body.h + gap + pp_font_title.h + gap + pp_font_body.h;
+	int y = (pp_screen.h - block) / 2;
+	static const char word[] = "Resuming";
+	pp_text(&pp_font_body, (pp_screen.w - (int)(sizeof word - 1) * pp_font_body.w) / 2, y, word, COL_DIM);
+	y += pp_font_body.h + gap;
+	int shown = cols < max ? cols : max;
+	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), COL_TEXT);
+	y += pp_font_title.h + gap;
+	const char *sys = ui.resume_system;
+	cols = (int)pp_utf8_cols(sys, strlen(sys));
+	shown = cols < body_max ? cols : body_max;
+	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), COL_DIM);
+}
+
+/* Button hints, or a message (never a name, one line). */
+static void draw_footer(const char *hints)
+{
+	const struct pp_rect *f = &LAY.foot;
+	int x = f->x + TEXT_X, y = f->y;
+	pp_fill(f->x, f->y, f->w, f->h, COL_BAR);
+	/* A line longer than the footer: at steps 2 and 3, in the smaller font where it fits that (layout.h). */
+	const struct pp_font *nf = pp_layout_smaller();
+	const int normal_cols = (f->w - 2 * TEXT_X) / nf->w, normal_y = (f->h - nf->h) / 2;
+	if (ui.banner[0]) {
+		const struct pp_font *bf = pp_layout_line_font((int)pp_utf8_cols(ui.banner, strlen(ui.banner)), f->w - 2 * TEXT_X);
+		pp_px banner_col = ui.toast ? COL_TEXT : COL_WARN; /* a controller's toast is news, not a warning */
+		pp_text_fit(bf, x, y + (bf == &pp_font_body ? LAY.foot_text_y : normal_y), bf == &pp_font_body ? FOOT_COLS : normal_cols,
+		            ui.banner, strlen(ui.banner), banner_col);
+		return;
+	}
+	/* One line: where the hints are longer, the gaps between pairs narrower (hints.h). */
+	char line[160];
+	if (!pp_hints_fit(hints, FOOT_COLS, line, sizeof line) && LAY.step != PP_STEP_1) {
+		if (pp_hints_fit(hints, normal_cols, line, sizeof line)) {
+			pp_hints_draw(nf, x, y + normal_y, normal_cols, line, hint_button(), COL_DIM);
+			return;
+		}
+		pp_hints_fit(hints, FOOT_COLS, line, sizeof line);
+	}
+	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), COL_DIM);
+}
+
+/* Whether this folder gets the art area: it has picture folders, or clip folders with clips
+ * switched on. Known from the listing alone, so the layout never changes under the cursor. */
+static int split_view(void)
+{
+	if (ui.depth == 0 || ui.settings_open) return 0;
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	if (atomic_load(&d->state) != DIR_READY || d->list.count == 0) return 0;
+	unsigned m = d->list.media_dirs;
+	return (m & MD_ART_DIRS) || ((m & MD_VIDEO_DIRS) && ui.set && ui.set->game_video);
+}
+
+void pp_ui_art_rect(int *x, int *y, int *w, int *h)
+{
+	*x = PANE_X; *y = PANE_Y; *w = PANE_W; *h = PANE_H;
+}
+
+/* The picture, centred, over the area's colour. */
+void pp_ui_draw_art(void)
+{
+	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, COL_PANE);
+	const struct pp_image *img = pp_media_current();
+	if (!img || img->w > PANE_W || img->h > PANE_H) return;
+	int x0 = PANE_X + (PANE_W - img->w) / 2, y0 = PANE_Y + (PANE_H - img->h) / 2;
+	for (int y = 0; y < img->h; y++) {
+		const pp_px *s = img->px + (size_t)y * img->w;
+		pp_px *d = pp_frame + (size_t)(y0 + y) * pp_screen.w + x0;
+		if (!img->alpha) {
+			for (int x = 0; x < img->w; x++) d[x] = s[x] & 0xFFFFFFu;
+			continue;
+		}
+		for (int x = 0; x < img->w; x++) {
+			unsigned a = s[x] >> 24, b = 255 - a;
+			pp_px p = s[x], q = COL_PANE;
+			unsigned r = (((p >> 16) & 0xFF) * a + ((q >> 16) & 0xFF) * b + 127) / 255;
+			unsigned g = (((p >> 8) & 0xFF) * a + ((q >> 8) & 0xFF) * b + 127) / 255;
+			unsigned bl = ((p & 0xFF) * a + (q & 0xFF) * b + 127) / 255;
+			d[x] = (r << 16) | (g << 8) | bl;
+		}
+	}
+}
+
+static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len)
+{
+	out[0] = 0;
+	if (!rel) return;
+	int n = snprintf(out, len, "%s/%s", d->path, d->media.pool + rel - 1);
+	if (n < 0 || (size_t)n >= len) out[0] = 0;
+}
+
+int pp_ui_media_want(struct pp_media_want *w)
+{
+	w->active = 0;
+	w->dir = NULL;
+	w->index = -1;
+	w->art[0] = w->video[0] = w->near_art[0][0] = w->near_art[1][0] = 0;
+	if (ui.overlay != OV_NONE || ui.launching[0] || !split_view()) return 0;
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	int *sel, *top;
+	view_cursor(&sel, &top);
+	w->active = 1;
+	w->dir = d;
+	w->index = *sel;
+	if (!atomic_load(&d->media_ready) || *sel < 0 || (size_t)*sel >= d->media.count) return 1;
+	media_path(d, d->media.art[*sel], w->art, sizeof w->art);
+	media_path(d, d->media.video[*sel], w->video, sizeof w->video);
+	if (*sel + 1 < (int)d->media.count) media_path(d, d->media.art[*sel + 1], w->near_art[0], sizeof w->near_art[0]);
+	if (*sel > 0) media_path(d, d->media.art[*sel - 1], w->near_art[1], sizeof w->near_art[1]);
+	return 1;
+}
+
+static void draw_list(void)
+{
+	int *sel, *top, n = view_count();
+	view_cursor(&sel, &top);
+	clamp(sel, top, n);
+	int split = split_view();
+	int list_x = LAY.list.x, list_w = split ? SPLIT_W - list_x : LAY.list.w;
+	int list_cols = split ? (list_w - 2 * TEXT_X - LAY.scroll_room) / BODY_CW : LIST_COLS;
+	for (int row = 0; row < ROWS && *top + row < n; row++) {
+		int i = *top + row;
+		size_t shown;
+		int is_dir;
+		const char *name = view_name(i, &shown, &is_dir);
+		int y = LIST_Y + row * ROW_H;
+		pp_px col = COL_TEXT;
+		if (ui.depth == 0 && i == pp_startup.n_systems) col = COL_DIM; /* Settings */
+		if (i == *sel) {
+			pp_fill(list_x, y, list_w - LAY.scroll_room, ROW_H, accent());
+			col = COL_SELTEXT;
+		}
+		int cols = list_cols - (is_dir ? 1 : 0), ty = y + LAY.row_text_y;
+		int cut = i == *sel ? pp_marquee_text(list_x + TEXT_X, ty, cols, name, shown, col, accent())
+		                    : pp_text_fit(&pp_font_body, list_x + TEXT_X, ty, cols, name, shown, col);
+		if (is_dir && !cut) {
+			size_t w = pp_utf8_cols(name, shown);
+			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? COL_SELTEXT : COL_DIM);
+		}
+	}
+	if (n > ROWS) { /* scroll bar */
+		int bar_h = LIST_H * ROWS / n;
+		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
+		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
+		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+	}
+	if (split) pp_ui_draw_art();
+	draw_footer(ui.depth == 0 ? "A Open    Start Settings    Power Off" : "A Play    B Back    L/R Page    L2/R2 Letter");
+}
+
+/* The systems page as icons (grid.c). Same footer as the list. */
+static void draw_grid(void)
+{
+	pp_grid_draw(view_count(), ui.sys_sel, &ui.sys_top, accent());
+	draw_footer("A Open    Start Settings    Power Off");
+}
+
+static void draw_about(void);
+
+/* Settings' hint line: an "i" in a ring, d x d (the body font's height), 1-bit, its strokes a
+ * twelfth of d (2 px at steps 1 and 2, 4 at step 3). */
+static void draw_info_icon(int x, int y, int d, pp_px c)
+{
+	const int t = d / 12 > 1 ? d / 12 : 1, r2o = d * d, r2i = (d - 2 * t) * (d - 2 * t);
+	for (int py = 0; py < d; py++) {
+		for (int px = 0; px < d; px++) {
+			int dx = 2 * px + 1 - d, dy = 2 * py + 1 - d, q = dx * dx + dy * dy; /* in half pixels */
+			if (q <= r2o && q >= r2i) pp_fill(x + px, y + py, 1, 1, c);
+		}
+	}
+	const int sx = x + (d - t) / 2;
+	pp_fill(sx, y + d / 4, t, t, c);                   /* the dot */
+	pp_fill(sx, y + d * 5 / 12, t, d * 3 / 4 - d * 5 / 12, c); /* the stem */
+}
+
+static void draw_settings(void)
+{
+	char value[64], text[128];
+	int nrows = set_rows();
+	if (ui.about_open) {
+		draw_about();
+		return;
+	}
+	if (pp_wsc_active()) { /* the Wi-Fi screen, or its keyboard */
+		draw_title(pp_wsc_title());
+		pp_wsc_draw(accent());
+		draw_footer(pp_wsc_hints());
+		return;
+	}
+	if (pp_bsc_active()) {
+		draw_title(pp_bsc_title());
+		pp_bsc_draw(accent());
+		draw_footer(pp_bsc_hints());
+		return;
+	}
+	if (pp_fsc_active()) { /* Files, or its keyboard */
+		draw_title(pp_fsc_title());
+		pp_fsc_draw(accent());
+		draw_footer(pp_fsc_hints());
+		return;
+	}
+	if (pp_xsc_active()) {
+		draw_title(pp_xsc_title());
+		pp_xsc_draw(accent());
+		draw_footer(pp_xsc_hints());
+		return;
+	}
+	if (pp_itest_active()) {
+		draw_title("Input test");
+		pp_itest_draw(accent());
+		draw_footer("Hold B  Back");
+		return;
+	}
+	draw_title("Settings");
+	/* The selected row shown, also after the text size changed how many rows show. */
+	if (ui.set_sel >= ui.set_top + SET_VISIBLE) ui.set_top = ui.set_sel - SET_VISIBLE + 1;
+	if (ui.set_top > nrows - SET_VISIBLE) ui.set_top = nrows - SET_VISIBLE > 0 ? nrows - SET_VISIBLE : 0;
+	if (ui.set_top > ui.set_sel) ui.set_top = ui.set_sel;
+	for (int r = 0; r < SET_VISIBLE && ui.set_top + r < nrows; r++) {
+		int i = row_kind(ui.set_top + r);
+		int y = LIST_Y + r * SET_ROW_H;
+		int selected = ui.set_top + r == ui.set_sel;
+		pp_px col = selected ? COL_SELTEXT : COL_TEXT;
+		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, accent());
+		if (i == ROW_WIFI) {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, "Wi-Fi", col);
+			pp_wifi_row_value(wifi_now(), value, sizeof value);
+			snprintf(text, sizeof text, "  %s", value);
+		} else if (i == ROW_BT) {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, "Bluetooth", col);
+			/* At most the columns the row shows after its two spaces, so that a "+1" is never cut off. */
+			size_t vcap = SET_VALUE_COLS - 2 + 1 < (int)sizeof value ? (size_t)(SET_VALUE_COLS - 2 + 1) : sizeof value;
+			pp_bt_row_value(bt_now(), value, vcap);
+			snprintf(text, sizeof text, "  %s", value);
+		} else if (i == ROW_TIME_AUTO || i == ROW_SSH) {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_SSH ? "SSH" : "Set time automatically", col);
+			const char *v = (i == ROW_SSH ? ui.ssh == 1 : ui.time_auto) ? "On" : "Off";
+			if (selected) snprintf(text, sizeof text, "< %s >", v);
+			else snprintf(text, sizeof text, "  %s", v);
+		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
+			const char *label = i == ROW_FILES ? "Files" : i == ROW_XFER ? "File transfer" : i == ROW_RA_MENU ? "Open RetroArch"
+			                  : i == ROW_RA_RESET ? "Reset RetroArch" : i == ROW_INPUT_TEST ? "Input test"
+			                  : i == ROW_PORTMASTER ? "Install PortMaster"
+			                  : "About";
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, label, col);
+			continue;
+		} else {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_setting_label((enum pp_setting_id)i), col);
+			pp_setting_value(ui.set, (enum pp_setting_id)i, value, sizeof value);
+			if (selected) snprintf(text, sizeof text, "< %s >", value);
+			else snprintf(text, sizeof text, "  %s", value);
+		}
+		pp_text_fit(&pp_font_body, SET_VALUE_X, y + LAY.set.text_y, SET_VALUE_COLS, text, strlen(text), selected ? COL_SELTEXT : COL_DIM);
+	}
+	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
+		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
+		int bar_y = LIST_Y + (area - bar_h) * ui.set_top / (nrows - SET_VISIBLE);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+	}
+	/* The selected row's hint, dim, above the footer; none for the others. */
+	int kind = row_kind(ui.set_sel);
+	char ssh_hint[96];
+	if (kind == ROW_SSH) {
+		const struct pp_wifi_summary *ws = wifi_now();
+		int iplen = (int)strcspn(ws->ip, "/"); /* the address alone, without a /prefix */
+		if (ws->connected && iplen > 0) {
+			/* Where the full hint does not fit its line (Large text), the address alone; the
+			 * password stays in the hint before Wi-Fi connects. */
+			int n = snprintf(ssh_hint, sizeof ssh_hint, "root@%.*s, password paperplane", iplen, ws->ip);
+			if (n + HINT_COLS > FOOT_COLS) snprintf(ssh_hint, sizeof ssh_hint, "root@%.*s", iplen, ws->ip);
+		} else snprintf(ssh_hint, sizeof ssh_hint, "%s", SSH_HINT);
+	}
+	const char *hint = kind == ROW_FILES ? "Manage files on the card" : kind == ROW_XFER ? "Copy files over Wi-Fi"
+	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? RESUME_HINT
+	                 : kind == ROW_PORTMASTER ? "Download over Wi-Fi"
+	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? "Saved settings in use" : "Defaults in use") : NULL;
+	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
+		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, COL_DIM);
+		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), COL_DIM);
+	}
+	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_ABOUT ||
+	                        kind == ROW_INPUT_TEST
+	                        || kind == ROW_BT
+	                        ? "A Open    B Back" : kind == ROW_RA_RESET ? "A Reset    B Back"
+	            : kind == ROW_PORTMASTER ? "A Install    B Back"
+	            : "Left/Right Change    B Back");
+}
+
+/* About's Memory: MemTotal less MemAvailable of /proc/meminfo, in MB (on the host, the file
+ * $PP_PROC_MEMINFO names, and none without it). */
+static void read_memory(char *out, size_t len)
+{
+#ifdef PP_HOST
+	const char *path = getenv("PP_PROC_MEMINFO");
+#else
+	const char *path = "/proc/meminfo";
+#endif
+	char buf[2048];
+	long long total = -1, avail = -1;
+	FILE *f = path ? fopen(path, "r") : NULL;
+	if (f) {
+		size_t n = fread(buf, 1, sizeof buf - 1, f);
+		buf[n] = 0;
+		fclose(f);
+		const char *t = strstr(buf, "MemTotal:"), *a = strstr(buf, "MemAvailable:");
+		if (t) total = atoll(t + 9);
+		if (a) avail = atoll(a + 13);
+	}
+	if (total > 0 && avail >= 0 && avail <= total)
+		snprintf(out, len, "%lld MB used of %lld MB", (total - avail) / 1024, total / 1024);
+	else
+		snprintf(out, len, "Unknown");
+}
+
+/* One About row: its label, and its value on the line beside it, going on to a second line where it
+ * is longer (broken at its last space that fits, or cut there), cut with "..." where it is longer
+ * still. Returns the y under it. */
+static int about_row(int y, const char *label, const char *value)
+{
+	const int x = TEXT_X + LAY.set.about_label_cols * BODY_CW, cols = FOOT_COLS - LAY.set.about_label_cols;
+	pp_text(&pp_font_body, TEXT_X, y, label, COL_DIM);
+	size_t len = strlen(value);
+	if ((int)pp_utf8_cols(value, len) <= cols) {
+		pp_text(&pp_font_body, x, y, value, COL_TEXT);
+		return y + LAY.lh;
+	}
+	size_t split = 0;
+	for (size_t i = 1; i < len; i++) {
+		if (value[i] == ' ' && (int)pp_utf8_cols(value, i) <= cols) split = i;
+	}
+	const char *rest;
+	if (split) {
+		pp_text_n(&pp_font_body, x, y, cols, value, split, COL_TEXT);
+		rest = value + split + 1;
+	} else {
+		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, COL_TEXT);
+	}
+	pp_text_fit(&pp_font_body, x, y + LAY.lh, cols, rest, len - (size_t)(rest - value), COL_TEXT);
+	return y + 2 * LAY.lh;
+}
+
+/* Settings > About: the device's name, the display, the battery, the memory and the menu's
+ * version. */
+static void draw_about(void)
+{
+	draw_title("About");
+	const struct pp_battery *b = &ui.bat;
+	char bat[96];
+	if (b->valid && b->mv > 0)
+		snprintf(bat, sizeof bat, "%d%%, %d.%02d V", b->percent, b->mv / 1000, (b->mv % 1000) / 10);
+	else if (b->valid)
+		snprintf(bat, sizeof bat, "%d%%", b->percent);
+	else
+		snprintf(bat, sizeof bat, "Unknown");
+	const char *rows[ABOUT_ROWS][2] = { { "Device", pp_cap.device_name }, { "Display", ui.display_info[0] ? ui.display_info : "Unknown" }, { "Battery", bat },
+	                                    { "Memory", ui.memory_info }, { "Menu", ui.version_info } };
+	int y = LIST_Y + LAY.set.text_y;
+	for (int i = 0; i < ABOUT_ROWS; i++) y = about_row(y, rows[i][0], rows[i][1]) + LAY.set.about_gap;
+	draw_footer("B Back");
+}
+
+static void draw_screen(void);
+
+/* Every screen but the first frame. The accent along the bottom of the title bar goes on last,
+ * and only once the saved choice is known, so that it never shows in another colour first.
+ * The first frame (pp_ui_first_frame, drawn before the card is read) has none, and runs none
+ * of this. */
+void pp_ui_draw(void)
+{
+	screen_layout();
+	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
+	if ((ui.launching[0] && ui.resuming) || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
+		draw_screen();
+		art_hold_check();
+		return;
+	}
+	art_hold_check();
+	/* The Wi-Fi icon goes between the battery and the clock. draw_title is the first frame's
+	 * own code and draws neither: two spaces after the clock (or the message shown there)
+	 * leave the room, and the icon is drawn in it afterwards. Nothing changes without one.
+	 * A test boot's mark (testlog.h), the same way: MARK_PAD before the clock (or the message, or
+	 * with neither, in their place) leaves the room, and TEST is drawn in it afterwards, in the
+	 * title's own colour; the title is what gets shorter. Never on the first frame, which runs
+	 * none of this. Nothing changes without the word. */
+	enum pp_wifi_icon icon = pp_wifi_icon_for(wifi_now());
+	int mark = pp_testlog;
+	char clock[sizeof ui.clock], osd[sizeof ui.osd];
+	/* The Bluetooth icon the same way: two more spaces, and it goes left of the Wi-Fi fan (centred between the clock
+	 * and the fan: 13 px each side at step 1), or alone in the fan's place (centred in its 17 px). */
+	enum pp_bt_icon bt = bt_icon();
+	if (icon != ICON_NONE || mark
+	    || bt != BT_ICON_NONE
+	) {
+		const char *pre = mark ? MARK_PAD : "", *post = icon != ICON_NONE ? "  " : "";
+		if (bt != BT_ICON_NONE) post = icon != ICON_NONE ? "    " : "  ";
+		memcpy(clock, ui.clock, sizeof clock);
+		memcpy(osd, ui.osd, sizeof osd);
+		if (ui.osd[0]) snprintf(ui.osd, sizeof ui.osd, "%s%.29s%s", pre, osd, post);
+		else snprintf(ui.clock, sizeof ui.clock, "%s%.13s%s", pre, clock, post);
+	}
+	draw_screen();
+	if (ui.overlay != OV_NONE) pp_marquee_hide(); /* a dialog over the list */
+	if (icon != ICON_NONE || mark
+	    || bt != BT_ICON_NONE
+	) {
+		int rx = LAY.title.x + LAY.title.w - TEXT_X; /* as draw_title counts from the right */
+		if (ui.bat.valid) {
+			char pct[8];
+			snprintf(pct, sizeof pct, "%d%%", ui.bat.percent);
+			rx -= (int)strlen(pct) * BODY_CW + BATT_GAP + BATT_W + CLOCK_GAP;
+		}
+		/* The padded text's start, as draw_title placed it (the mark's room is its first columns). */
+		int text_x = rx - (int)strlen(ui.osd[0] ? ui.osd : ui.clock) * BODY_CW;
+		memcpy(ui.clock, clock, sizeof clock);
+		memcpy(ui.osd, osd, sizeof osd);
+		/* 12 px after the clock, 9 px before the battery (at step 1; scaled with the icons). */
+		if (icon != ICON_NONE) draw_wifi_icon(icon, rx - 12 * LAY.status_scale, LAY.title.y + LAY.status_icon_y);
+		if (bt != BT_ICON_NONE) {
+			const int s = LAY.status_scale, room = icon != ICON_NONE ? 4 * BODY_CW - 12 * s : 17 * s;
+			const int at = icon != ICON_NONE ? rx - 4 * BODY_CW : rx - 12 * s; /* the room's left edge */
+			draw_bt_icon(bt, at + (room - BT_ICON_W * s) / 2, LAY.title.y + LAY.status_icon_y);
+		}
+		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, COL_TEXT);
+	}
+	if (ui.theme_known) pp_fill(LAY.title.x, LAY.title.y + LAY.title.h - LAY.accent_h, LAY.title.w, LAY.accent_h, accent());
+}
+
+void pp_ui_set_wifi(const struct pp_wifi_summary *s) { ui.wifi = *s; }
+
+static void draw_screen(void)
+{
+	char title[300];
+	theme_refused_log();
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, COL_BG);
+
+	if (ui.overlay == OV_POWERING) {
+		draw_title("PaperPlane");
+		draw_center(ui.restarting ? "Restarting..." : "Powering off...", NULL, NULL);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, COL_BAR);
+		return;
+	}
+	if (ui.launching[0] && ui.resuming) {
+		draw_resuming();
+		return;
+	}
+	if (ui.launching[0]) {
+		draw_title("PaperPlane");
+		draw_center("Starting", ui.launching, NULL);
+		return;
+	}
+	if (ui.busy[0]) {
+		draw_title("PaperPlane");
+		draw_center(ui.busy, NULL, NULL);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, COL_BAR);
+		return;
+	}
+	int card = atomic_load(&pp_startup.card);
+	int ready = pp_ui_systems_known();
+
+	if (start_black()) {
+		pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
+		return;
+	}
+	if (ui.settings_open) {
+		draw_settings();
+	} else if (art_view()) {
+		draw_artbook(); /* the whole screen: no title bar, its own clock and status */
+	} else if (art_waiting()) {
+		draw_artbook_waiting();
+	} else if (ui.depth == 0) {
+		draw_title("PaperPlane");
+		if (card == CARD_MOUNT_FAILED) {
+			draw_center(TXT_CANNOT_READ, "Check the card on a computer.", NULL);
+			draw_footer(start_hints());
+		} else if (!ready) {
+			draw_center("Reading the card...", NULL, NULL);
+			draw_footer("");
+		} else if (pp_startup.n_systems == 0) {
+			draw_center("No games yet.", TXT_NO_GAMES_2, TXT_NO_GAMES_3);
+			draw_footer(start_hints());
+		} else if (grid_view()) {
+			draw_grid();
+		} else {
+			draw_list();
+		}
+	} else {
+		struct pp_dir *d = ui.stack[ui.depth - 1];
+		const char *leaf = strrchr(d->path, '/');
+		leaf = leaf ? leaf + 1 : d->path;
+		snprintf(title, sizeof title, "%s", ui.depth == 1 ? d->sys->title : leaf);
+		draw_title(title);
+		switch (atomic_load(&d->state)) {
+		case DIR_READY:
+			if (d->list.count == 0) {
+				draw_center("This folder is empty.", NULL, NULL);
+				draw_footer("B Back");
+			} else {
+				draw_list();
+			}
+			break;
+		case DIR_FAILED:
+			draw_center("Can't open folder", NULL, NULL);
+			draw_footer("B Back");
+			break;
+		default: {
+			char msg[64];
+			unsigned got = atomic_load(&d->progress);
+			if (got) snprintf(msg, sizeof msg, "Reading... %u", got);
+			else snprintf(msg, sizeof msg, "Reading...");
+			draw_center(msg, NULL, NULL);
+			draw_footer("B Back");
+		}
+		}
+	}
+	if (ui.overlay == OV_POWER) {
+		const struct pp_rect *d = &LAY.power;
+		int ty = d->y + LAY.power_row_y[0], hy = d->y + LAY.power_row_y[1];
+		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+		pp_text(&pp_font_title, d->x + (d->w - 10 * pp_font_title.w) / 2, ty, "Power off?", COL_TEXT);
+		static const char power_hints[] = "A Yes     X Restart     B No"; /* the gaps of the line below */
+		_Static_assert(sizeof power_hints - 1 == 28, "layout_check: the power dialog's hints are 28 columns");
+		pp_hints_draw(&pp_font_body, d->x + (d->w - (int)(sizeof power_hints - 1) * BODY_CW) / 2, hy,
+		              (int)(sizeof power_hints - 1), power_hints, hint_button(), COL_DIM);
+	}
+	if (ui.overlay == OV_RA_RESET) {
+		static const char q[] = "Reset RetroArch settings?", what[] = "Saved settings, overrides and remaps go.";
+		const struct pp_rect *d = &LAY.dialog;
+		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+		const struct pp_font *tf = title_font((int)sizeof q - 1, d->w - 32), *lf = pp_layout_line_font((int)sizeof what - 1, d->w - 32);
+		pp_text(tf, d->x + (d->w - (int)(sizeof q - 1) * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, COL_TEXT);
+		pp_text(lf, d->x + (d->w - (int)(sizeof what - 1) * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
+		pp_hints_draw(&pp_font_body, d->x + (d->w - 14 * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], 14, "A Yes     B No",
+		              hint_button(), COL_DIM);
+	}
+}
+
+void pp_ui_first_frame(void)
+{
+	snprintf(ui.display_info, sizeof ui.display_info, "%dx%d", pp_screen.w, pp_screen.h);
+	ui.first_ms = pp_now_ms();
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000); /* black, no text: the settings decide what comes next */
+}
+
+int pp_ui_is_loading(void)
+{
+	if (ui.settings_open) return 0;
+	if (ui.depth == 0) return !pp_ui_systems_known();
+	int st = atomic_load(&ui.stack[ui.depth - 1]->state);
+	return st == DIR_NEW || st == DIR_QUEUED;
+}
+
+void pp_ui_bind_settings(struct pp_settings *s) { ui.set = s; }
+void pp_ui_settings_loaded(void)
+{
+	ui.theme_known = 1;
+	theme_open(1); /* Art Book Next: its theme file read now, on the loader thread, while the card's systems are read */
+}
+int pp_ui_in_settings(void) { return ui.settings_open; }
+int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
+void pp_ui_set_battery(const struct pp_battery *b) { ui.bat = *b; }
+void pp_ui_set_clock(const char *text) { snprintf(ui.clock, sizeof ui.clock, "%s", text); }
+void pp_ui_set_display_info(const char *text) { snprintf(ui.display_info, sizeof ui.display_info, "%s", text); }
+void pp_ui_set_version_info(const char *text) { snprintf(ui.version_info, sizeof ui.version_info, "%s", text); }
+void pp_ui_set_osd(const char *text, uint64_t until_ms) { (void)until_ms; snprintf(ui.osd, sizeof ui.osd, "%s", text); }
+void pp_ui_osd_expired(void) { ui.osd[0] = 0; }
+void pp_ui_banner(const char *text)
+{
+	snprintf(ui.banner, sizeof ui.banner, "%s", text);
+	ui.toast = 0;
+#ifdef PP_HOST
+	pp_log("host banner %s", ui.banner); /* the tests read what the footer says */
+#endif
+}
+void pp_ui_toast(const char *text)
+{
+	pp_ui_banner(text);
+	ui.toast = 1;
+}
+void pp_ui_toast_expired(const char *text)
+{
+	if (ui.toast && !strcmp(ui.banner, text)) ui.banner[0] = 0;
+	ui.toast = 0;
+}
+void pp_ui_launching(const char *title) { snprintf(ui.launching, sizeof ui.launching, "%s", title); }
+void pp_ui_resuming(const char *title, const char *system)
+{
+	pp_ui_launching(title);
+	snprintf(ui.resume_system, sizeof ui.resume_system, "%s", system ? system : "");
+	ui.resuming = 1;
+}
+void pp_ui_resume_picture(const struct pp_resume_screen *pic) { ui.resume_pic = pic; }
+void pp_ui_launch_done(void) { ui.launching[0] = 0; ui.resuming = 0; ui.resume_pic = NULL; }
+void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text ? text : ""); }
+void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }
+void pp_ui_restarting(void) { ui.overlay = OV_POWERING; ui.restarting = 1; }
+void pp_ui_repeating(int repeating) { ui.repeating = repeating; }
+
+/* ---- after Files changed something under Roms ---- */
+
+/* Folders replaced while the worker may still have had them: freed once it is done with them. */
+#define OLD_MAX 64
+static struct pp_dir *g_old[OLD_MAX];
+static int g_n_old;
+
+/* path is top or inside it, by name without case, as FAT. */
+static int under(const char *path, const char *top)
+{
+	size_t n = strlen(top);
+	return strlen(path) >= n && !strncasecmp(path, top, n) && (path[n] == 0 || path[n] == '/');
+}
+
+/* The worker has nothing more to do with d: not queued, not being read, its media index made. */
+static int worker_done(struct pp_dir *d)
+{
+	int st = atomic_load(&d->state);
+	if (d->games_asked && atomic_load(&d->games) == GAMES_UNKNOWN) return 0; /* a count asked for */
+	if (st == DIR_NEW || st == DIR_FAILED) return 1;
+	return st == DIR_READY && (!d->list.media_dirs || atomic_load(&d->media_ready));
+}
+
+static void free_old(void)
+{
+	int k = 0;
+	for (int i = 0; i < g_n_old; i++) {
+		struct pp_dir *d = g_old[i];
+		if (!worker_done(d)) { g_old[k++] = d; continue; }
+		pp_listing_free(&d->list);
+		pp_media_index_free(&d->media);
+		free(d->path);
+		free(d);
+	}
+	g_n_old = k;
+}
+
+static void retire(struct pp_dir *d)
+{
+	for (int i = 0; i < ui.depth; i++) {
+		if (ui.stack[i] == d) return; /* still on screen behind Settings: kept */
+	}
+	if (g_n_old < OLD_MAX) g_old[g_n_old++] = d; /* else left, as before Files: small */
+}
+
+/* A new, unread copy of d in its place: in the known list (by the caller), the stack and the
+ * systems. Its selection stays. */
+static struct pp_dir *renew(struct pp_dir *d)
+{
+	struct pp_dir *n = pp_dir_new(d->path, d->sys);
+	if (!n) return d;
+	n->sel = d->sel;
+	n->top = d->top;
+	n->next_known = d->next_known;
+	for (int i = 0; i < ui.depth; i++) {
+		if (ui.stack[i] == d) ui.stack[i] = n;
+	}
+	for (int i = 0; i < pp_startup.n_systems; i++) {
+		if (pp_startup.systems[i] == d) pp_startup.systems[i] = n;
+	}
+	retire(d);
+	return n;
+}
+
+void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask)
+{
+	char a[4200], b[4200];
+	const char *root = pp_games_root();
+	int renewed = 0;
+	snprintf(a, sizeof a, "%s/%s", root, rel_a);
+	snprintf(b, sizeof b, "%s/%s", root, rel_b && *rel_b ? rel_b : rel_a);
+	free_old();
+	/* Every folder the change is in or under: listed again when next shown. */
+	for (struct pp_dir **p = &ui.known; *p; p = &(*p)->next_known) {
+		struct pp_dir *d = *p;
+		if (under(a, d->path) || under(d->path, a) || under(b, d->path) || under(d->path, b)) {
+			*p = renew(d);
+			renewed++;
+		}
+	}
+	for (int i = 0; i < pp_startup.n_systems; i++) {
+		struct pp_dir *d = pp_startup.systems[i];
+		if (under(a, d->path) || under(d->path, a) || under(b, d->path) || under(d->path, b)) {
+			pp_startup.systems[i] = renew(d);
+			renewed++;
+		}
+	}
+	/* The systems list: a system with its first game appears, one with none left goes. Only
+	 * once the worker has queued the ones it found at the start. */
+	int was_n = pp_startup.n_systems;
+	if (atomic_load(&pp_startup.systems_queued)) {
+		const struct pp_system *was = ui.sys_sel < was_n ? pp_startup.systems[ui.sys_sel]->sys : NULL;
+		struct pp_dir *now[PP_MAX_SYSTEMS];
+		int n = 0;
+		char path[4200];
+		for (int i = 0; i < pp_system_count && i < 32 && n < PP_MAX_SYSTEMS; i++) {
+			if (!(systems_mask & (1u << i))) continue;
+			struct pp_dir *d = NULL;
+			for (int k = 0; k < was_n; k++) {
+				if (pp_startup.systems[k]->sys == &pp_systems[i]) d = pp_startup.systems[k];
+			}
+			if (!d) {
+				snprintf(path, sizeof path, "%s/Roms/%s", root, pp_systems[i].folder);
+				d = pp_dir_new(path, &pp_systems[i]);
+			}
+			if (d) now[n++] = d;
+		}
+		for (int k = 0; k < was_n; k++) {
+			int kept = 0;
+			for (int i = 0; i < n; i++) kept |= now[i] == pp_startup.systems[k];
+			if (!kept) retire(pp_startup.systems[k]);
+		}
+		memcpy(pp_startup.systems, now, (size_t)n * sizeof *now);
+		pp_startup.n_systems = n;
+		int sel = ui.sys_sel >= was_n ? n : ui.sys_sel < n ? ui.sys_sel : n;
+		for (int i = 0; i < n && was; i++) {
+			if (pp_startup.systems[i]->sys == was) sel = i;
+		}
+		ui.sys_sel = sel;
+		if (ui.sys_top > ui.sys_sel) ui.sys_top = ui.sys_sel;
+	}
+	/* Read again now, in the background, the folders the menu keeps ready: the systems, and
+	 * the folders open behind Settings, the deepest last so that it is read first. */
+	for (int i = 0; i < pp_startup.n_systems; i++) {
+		if (atomic_load(&pp_startup.systems[i]->state) == DIR_NEW) pp_worker_request(pp_startup.systems[i]);
+	}
+	for (int i = 0; i < ui.depth; i++) {
+		if (atomic_load(&ui.stack[i]->state) == DIR_NEW) pp_worker_request(ui.stack[i]);
+	}
+	pp_media_forget();
+	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
+}

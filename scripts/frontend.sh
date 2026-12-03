@@ -1,0 +1,94 @@
+#!/bin/sh
+# The menu as a PaperPlane frontend: builds it and packs the folder PaperPlane's image builder reads. PaperPlane's
+# tools/make_image.sh calls this; other frontends have a script with the same two commands.
+#
+#   frontend.sh build quick|full|none
+#       quick  the menu, then RetroArch and the cores from PaperPlane's build cache (built there when the cache
+#              lacks them) and RetroArch's defaults file
+#       full   everything from pinned source: sources, menu, media helper, RetroArch and the cores, the defaults
+#              file, assets and the Art Book Next theme's files (scripts/build_theme.py)
+#       none   nothing built: packs what is in out/ as it is, printing the menu's and RetroArch's dates (the packer
+#              refuses a RetroArch or core its lock does not name)
+#     Then packs (make_frontend.py). The last line of output is FRONTEND_DIR=<the folder for the builder's
+#     --frontend-dir>.
+#
+#   frontend.sh check IMAGE ROOTFS
+#       Checks a built image and the builder's staged root (its --work-dir + /rootfs) as data
+#       (tests/check_frontend.py).
+#
+# Environment: PAPERPLANE_BASE, the PaperPlane checkout (default ../paperplane beside this one).
+# PLATFORM (Makefile): rk3326 (the default; the A10 Mini V4 and the R36S, out/frontend-rk3326) or h700
+# (out/frontend-h700; with DEVICE=rg34xx out/frontend-h700-rg34xx, the same files with the RG34XX's GAMES README).
+# PP_ART_BOOK_NEXT=0 leaves the Art Book Next theme out (CC BY-NC-SA 2.0, non-commercial). PP_NONCOMMERCIAL=0 leaves
+# every non-commercial part out: the theme and the Snes9x, PicoDrive and ParaLLEl N64 cores. By default both are
+# packed, with NONCOMMERCIAL.txt beside the menu naming them.
+# Docker images are paperplane-menu-*, containers pp-menu-*. Nothing is pruned.
+set -eu
+cd "$(dirname "$0")/.."
+
+usage() {
+	sed -n '2,/^set -eu$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+	exit 2
+}
+
+[ $# -ge 1 ] || usage
+CHIP=${PLATFORM:-rk3326}
+case $CHIP in
+rk3326)
+	dev=out/device ra=out/retroarch cores=out/cores
+	[ -z "${DEVICE:-}" ] || { echo "frontend.sh: DEVICE goes with PLATFORM=h700" >&2; exit 2; }
+	folder=out/frontend-rk3326
+	;;
+h700)
+	dev=out/device-h700 ra=out/h700-retroarch cores=out/h700-cores
+	folder=out/frontend-h700${DEVICE:+-$DEVICE}
+	;;
+*)
+	echo "frontend.sh: PLATFORM must be rk3326 (the A10 Mini V4 and the R36S) or h700" >&2
+	exit 2
+	;;
+esac
+case $1 in
+build)
+	[ $# -eq 2 ] || usage
+	case $2 in
+	full)
+		sh scripts/fetch_sources.sh
+		PLATFORM=$CHIP sh scripts/build_menu.sh
+		PLATFORM=$CHIP sh scripts/build_media.sh
+		python3 -I scripts/stage_packages.py --platform "$CHIP"
+		CHIP=$CHIP sh scripts/make_ra_defaults.sh
+		python3 -I scripts/stage_assets.py
+		[ "${PP_ART_BOOK_NEXT:-1}" = 0 ] || [ "${PP_NONCOMMERCIAL:-1}" = 0 ] || python3 -I scripts/build_theme.py
+		;;
+	quick)
+		PLATFORM=$CHIP sh scripts/build_menu.sh
+		python3 -I scripts/stage_packages.py --platform "$CHIP"
+		CHIP=$CHIP sh scripts/make_ra_defaults.sh
+		;;
+	none)
+		printf 'Not rebuilt. In %s/out:\n' "$PWD"
+		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
+		ls "$cores"/*.so | wc -l
+		;;
+	*) usage ;;
+	esac
+	case ${PP_ART_BOOK_NEXT:-1} in
+	0) abn=--no-art-book-next ;;
+	1) abn= ;;
+	*) echo "frontend.sh: PP_ART_BOOK_NEXT must be 0 or 1" >&2; exit 2 ;;
+	esac
+	case ${PP_NONCOMMERCIAL:-1} in
+	0) nc=--no-noncommercial ;;
+	1) nc= ;;
+	*) echo "frontend.sh: PP_NONCOMMERCIAL must be 0 or 1" >&2; exit 2 ;;
+	esac
+	python3 -I scripts/make_frontend.py --platform "$CHIP" ${DEVICE:+--device "$DEVICE"} $abn $nc
+	printf 'FRONTEND_DIR=%s\n' "$PWD/$folder"
+	;;
+check)
+	[ $# -eq 3 ] || usage
+	python3 -I tests/check_frontend.py --folder "$folder" "$2" "$3"
+	;;
+*) usage ;;
+esac

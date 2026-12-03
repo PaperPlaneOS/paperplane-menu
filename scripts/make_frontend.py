@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Assembles a chip's frontend folder for PaperPlane's image builder. Run with:
+python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx]
+
+The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
+the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
+(src/core/systems.h), RetroArch's assets and Art Book Next's files. The overlay: the files rendered from
+frontend/templates with the chip's values (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay:
+the H700's controller profiles) and those every chip takes from frontend/shared/overlay (SHARED). Beside them
+games-readme.txt and frontend.json. No libraries, Mesa or kernel modules: PaperPlane's builder stages those.
+RetroArch and the cores are PaperPlane's packages, staged into out/ by scripts/stage_packages.py and checked here
+against PaperPlane's locks.
+
+  --platform rk3326  the A10 Mini V4 and the R36S (one folder for both), out/frontend-rk3326. The default.
+  --platform h700    the H700 handhelds, out/frontend-h700.
+  --device rg34xx    with --platform h700: out/frontend-h700-rg34xx, the same files with GAMES's README rendered with
+                     the RG34XX's values (frontend/chips/h700.json devices.rg34xx).
+Options for builds other than the shipping one:
+  --no-assets        without RetroArch's assets
+  --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then offers the two Hangar
+                     values only, and a saved Art Book Next shows Hangar - List
+  --no-noncommercial without any non-commercial part (the theme and NONCOMMERCIAL_CORES) and without
+                     NONCOMMERCIAL.txt"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import struct
+import sys
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
+import render_frontend  # noqa: E402  the chip's files from frontend/templates
+import stage_packages  # noqa: E402  RetroArch and the cores: PaperPlane's packages
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The cores' order in a zip, fixed so that the same cores give the same zip (stage_packages.CORES); which cores go in
+# is the chip's list of systems (src/core/systems.h, cores_of).
+CORE_ORDER = stage_packages.CORE_ORDER
+
+
+def cores_of(chip):
+    """The core files of the chip's systems, in CORE_ORDER."""
+    try:
+        return stage_packages.cores_of(chip)
+    except stage_packages.StageError as exc:
+        sys.exit(f"make_frontend: {exc}")
+
+
+# PaperPlane/retroarch-files: where RetroArch's online updater puts what it downloads (retroarch.cfg).
+OTHER_DIRS = ["Bios", "Saves", "States", "PaperPlane", "PaperPlane/logs", "PaperPlane/retroarch-files"]
+
+
+def game_dirs(chip):
+    """The GAMES skeleton: Roms and the chip's system folders (the menu makes any that are missing at its start too)."""
+    return ["Roms"] + ["Roms/" + d for d in chip_systems(chip)] + OTHER_DIRS
+
+
+# The overlay files every chip's folder has, kept in frontend/shared/overlay (PaperPlane's
+# tools/build_busybox_h700.sh reads that folder whole for its start-up test): start.sh (one for every chip:
+# PaperPlane's frontend slot, no library path; the RK3326's /bin/busybox-boot is the builder's link to the full
+# BusyBox), the Ports' RetroArch wrapper at /usr/bin/retroarch and its settings, and the PortMaster installer.
+SHARED_DIR = os.path.join("frontend", "shared", "overlay")
+SHARED = ["frontend/paperplane/start.sh", "frontend/paperplane/pm-install.py", "frontend/paperplane/retroarch-ports.cfg",
+          "usr/bin/retroarch"]
+
+CHIPS = {
+    "rk3326": {
+        "out": "out/frontend-rk3326", "zip": "paperplane-menu-rk3326.zip",
+        "binary": "out/device/pp-menu", "media": "out/device/pp-media",
+        "retroarch": "out/retroarch", "cores": "out/cores",
+        "overlay": None,
+        "headers": ["src/chip/rk3326/kernel_rk3326_mainline.h", "src/chip/mainline/kernel_mainline.h"],
+        "build": {"menu": "sh scripts/build_menu.sh", "media": "sh scripts/build_media.sh",
+                  "packages": "python3 -I scripts/stage_packages.py --platform rk3326"},
+        "status": "Host-checked only: this exact build has not been booted. A10 Mini V4 and R36S on Linux 7.2: the menu, "
+                  "RetroArch and {cores} cores; needs a PaperPlane image with its library set, Mesa and the 7.2 modules. "
+                  "Some cores are non-commercial (NONCOMMERCIAL.txt).",
+        "devices": {},
+    },
+    "h700": {
+        "out": "out/frontend-h700", "zip": "paperplane-menu-h700.zip",
+        "binary": "out/device-h700/pp-menu", "media": "out/device-h700/pp-media",
+        "retroarch": "out/h700-retroarch", "cores": "out/h700-cores",
+        "overlay": "frontend/h700/overlay",
+        "headers": ["src/chip/h700/kernel_h700_mainline.h", "src/chip/mainline/kernel_mainline.h"],
+        "build": {"menu": "PLATFORM=h700 sh scripts/build_menu.sh", "media": "PLATFORM=h700 sh scripts/build_media.sh",
+                  "packages": "python3 -I scripts/stage_packages.py --platform h700"},
+        "status": "Host-checked only: this exact build has not been booted. {model}: the menu, RetroArch and {cores} "
+                  "cores; needs a PaperPlane image with its library set, Mesa and the GPU modules. Some cores are "
+                  "non-commercial (NONCOMMERCIAL.txt).",
+        "model": "RG SP",
+        # --device: an H700 model other than the RG SP: its folder and its GAMES README (the menu binary is the same: the
+        # device's capabilities come from PaperPlane's device facts at run time).
+        "devices": {"rg34xx": {"out": "out/frontend-h700-rg34xx",
+                               "model": "RG34XX"}},
+    },
+}
+EXECUTABLE = ("pp-menu", "pp-media", "retroarch")
+
+
+# The Art Book Next theme: its folder, beside the menu and apart from it (its own licences:
+# CC BY-NC-SA 2.0 art, SIL OFL 1.1 fonts, README.txt in it). Made by scripts/build_theme.py into
+# out/theme/art-book-next; only files whose SHA-256 is pinned in themes/art-book-next.json go in.
+THEME_ARC = "themes/art-book-next/"
+
+
+def theme_files(platform):
+    """{zip name: source path} of the platform's theme files, each checked against its pin."""
+    from build_theme import OUT as THEME_OUT, PINS as THEME_PINS, files_for
+    with open(THEME_PINS) as fh:
+        pins = json.load(fh)["outputs"]
+    files = {}
+    for rel in files_for(platform):
+        path = os.path.join(THEME_OUT, rel)
+        if not os.path.isfile(path):
+            sys.exit(f"make_frontend: missing {path}: python3 -I scripts/build_theme.py")
+        with open(path, "rb") as fh:
+            if hashlib.sha256(fh.read()).hexdigest() != pins.get(rel):
+                sys.exit(f"make_frontend: {path} is not as pinned in themes/art-book-next.json")
+        files[THEME_ARC + rel] = os.path.relpath(path, ROOT)
+    return files
+
+
+# The non-commercial parts go in the default images, with a clear note, and one switch
+# leaves them all out (--no-noncommercial; scripts/frontend.sh PP_NONCOMMERCIAL=0). Each with the reason
+# (THIRD_PARTY.md). Without one of these cores its systems show "No core for this system" at a launch.
+NONCOMMERCIAL_CORES = {
+    "snes9x_libretro.so": "the Snes9x core: its licence allows non-commercial use only",
+    "picodrive_libretro.so": "the PicoDrive core: its licence forbids sale and commercial use",
+    "parallel_n64_libretro.so": "the ParaLLEl N64 core: its Angrylion RDP has no licence, so it is treated as "
+                                "non-commercial",
+}
+NONCOMMERCIAL_THEME = "the Art Book Next theme (themes/art-book-next/): its art is CC BY-NC-SA 2.0"
+# The note, in the zip beside the menu (/frontend/paperplane/NONCOMMERCIAL.txt on the image) when anything above is packed.
+NONCOMMERCIAL_NOTE = "NONCOMMERCIAL.txt"
+
+
+def noncommercial_note(parts):
+    """The note's text for the parts packed (their reasons, in order)."""
+    return ("Non-commercial parts\n\n"
+            "These parts of this image may be used and shared, but not sold or used commercially:\n"
+            + "".join(f"- {p}\n" for p in parts)
+            + "\nAn image without them is built with PP_NONCOMMERCIAL=0 (paperplane-menu, scripts/frontend.sh).\n")
+
+
+def aarch64_elf(path):
+    """'exec' for an AArch64 executable (ET_EXEC), 'dyn' for a PIE or a shared object (ET_DYN),
+    None for anything that is not a 64-bit little-endian AArch64 ELF."""
+    import struct
+    with open(path, "rb") as fh:
+        head = fh.read(64)
+    if len(head) < 64 or head[:4] != b"\x7fELF" or head[4] != 2 or head[5] != 1:
+        return None
+    e_type, e_machine = struct.unpack_from("<HH", head, 16)
+    if e_machine != 183:
+        return None
+    return "exec" if e_type == 2 else "dyn" if e_type == 3 else None
+
+
+def sha_file(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def pack(chip, args, cfg=None, pins=None):
+    """The chip's folder from args (argparse's names); cfg: CHIPS[chip], or a copy with other paths (tests); pins:
+    {"retroarch": sha256, "cores/<file>": sha256} in place of PaperPlane's locks (tests)."""
+    c = dict(cfg or CHIPS[chip])
+    model = c.get("model", "")
+    if args.device:
+        c.update(c["devices"][args.device])
+        model = c["model"]
+    out = os.path.join(ROOT, c["out"])
+
+    def fail(msg):
+        sys.stderr.write(f"make_frontend: {msg}\n")
+        sys.exit(1)
+
+    def check_elf(path):
+        """A static AArch64 executable: ELF64, little-endian, EM_AARCH64, no PT_INTERP."""
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+            fail(f"{path}: not a 64-bit little-endian ELF")
+        e_type, e_machine = struct.unpack_from("<HH", data, 16)
+        if e_type != 2 or e_machine != 183:
+            fail(f"{path}: not an AArch64 executable (type {e_type}, machine {e_machine})")
+        phoff, = struct.unpack_from("<Q", data, 32)
+        phentsize, phnum = struct.unpack_from("<HH", data, 54)
+        for i in range(phnum):
+            if struct.unpack_from("<I", data, phoff + i * phentsize)[0] == 3:
+                fail(f"{path}: dynamically linked (has PT_INTERP)")
+    for h in c["headers"]:
+        with open(os.path.join(ROOT, h)) as fh:
+            if "UNVERIFIED" in fh.read():
+                fail(f"{h} has facts marked UNVERIFIED: not packed until they are read on the device")
+    for key in ("binary", "media"):
+        path = os.path.join(ROOT, c[key])
+        if not os.path.isfile(path):
+            fail(f"missing {path}: {c['build']['menu' if key == 'binary' else 'media']}")
+        check_elf(path)  # static: no library on the root
+    cores = cores_of(chip)
+    no_nc = getattr(args, "no_noncommercial", False)
+    if no_nc:
+        cores = [n for n in cores if n not in NONCOMMERCIAL_CORES]
+    ra_dir = c["retroarch"]
+    files = {"pp-menu": c["binary"], "pp-media": c["media"], "retroarch": os.path.join(ra_dir, "retroarch"),
+             "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg")}
+    files.update({"cores/" + n: os.path.join(c["cores"], n) for n in cores})
+    if not args.no_assets:
+        top = os.path.join(ROOT, "out", "assets")
+        if not os.path.isdir(top):
+            fail(f"missing {top}: python3 -I scripts/stage_assets.py (or --no-assets)")
+        for d, _, names in sorted(os.walk(top)):
+            for n in sorted(names):
+                rel = os.path.relpath(os.path.join(d, n), top)
+                files["assets/" + rel] = os.path.join("out", "assets", rel)
+    with_theme = not getattr(args, "no_art_book_next", False) and not no_nc
+    if with_theme:
+        files.update(theme_files(chip))
+    nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + ([NONCOMMERCIAL_THEME] if with_theme else [])
+    made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
+    # RetroArch and the cores as their locks say, so that a stale RetroArch (an older build, through a link to another
+    # checkout) never ships unnoticed: it would lose the resume states. A core without a lock is refused.
+    if pins is None:
+        try:
+            pins = stage_packages.pins(chip)
+        except stage_packages.StageError as exc:
+            fail(str(exc))
+    for arc, src in files.items():
+        path = os.path.join(ROOT, src)
+        if not os.path.isfile(path):
+            hint = f": {c['build']['packages']}" if arc == "retroarch" or arc.startswith("cores/") else ""
+            fail(f"missing {path}{hint}")
+        if (arc == "retroarch" or arc.startswith("cores/")) and aarch64_elf(path) != "dyn":
+            fail(f"{path}: not a dynamic AArch64 ELF (RetroArch and the cores use PaperPlane's libraries)")
+        if arc.startswith("cores/") and arc not in pins:
+            fail(f"{path} has no lock (PaperPlane's locks/packages/libretro/pins.json)")
+        want = pins.get(arc) if arc.startswith("cores/") or arc == "retroarch" else None
+        if want and sha_file(path) != want:
+            fail(f"{path} is not as its lock says (PaperPlane's locks/packages/"
+                 f"{'retroarch' if arc == 'retroarch' else 'libretro'}/pins.json): stage it again "
+                 f"({c['build']['packages']})")
+    # The chip's rendered files (frontend/templates, frontend/chips/<chip>.json): none may also be a chip or shared file.
+    try:
+        rendered = render_frontend.render(chip, args.device)
+    except (render_frontend.RenderError, OSError, ValueError, KeyError) as exc:
+        fail(f"frontend/templates: {exc}")
+    overlay_src = os.path.join(ROOT, c["overlay"]) if c["overlay"] else None
+    for rel in SHARED + [r[len("overlay/"):] for r in rendered if r.startswith("overlay/")]:
+        if overlay_src and os.path.exists(os.path.join(overlay_src, rel)):
+            fail(f"{c['overlay']}/{rel}: a shared or rendered overlay file has a copy of its own")
+    if os.path.exists(out):
+        shutil.rmtree(out)
+    os.makedirs(os.path.join(out, "release"))
+    if overlay_src:
+        shutil.copytree(overlay_src, os.path.join(out, "overlay"), ignore=shutil.ignore_patterns(".DS_Store"))
+    for rel in SHARED:
+        dst = os.path.join(out, "overlay", rel)
+        if not os.path.exists(dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy(os.path.join(ROOT, SHARED_DIR, rel), dst)
+    for rel, text in rendered.items():
+        dst = os.path.join(out, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(dst, 0o644)
+    zip_path = os.path.join(out, "release", c["zip"])
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
+        for arc, src in list(files.items()) + list(made.items()):
+            info = zipfile.ZipInfo(arc, date_time=(2026, 11, 7, 0, 0, 0))
+            binary = arc in EXECUTABLE
+            info.external_attr = (0o755 if binary else 0o644) << 16
+            if arc in made:
+                z.writestr(info, made[arc])
+                continue
+            with open(os.path.join(ROOT, src), "rb") as fh:
+                z.writestr(info, fh.read())
+    digest = sha_file(zip_path)
+    menu_pins = json.load(open(os.path.join(ROOT, "third_party", "pins.json")))["sources"]
+    try:
+        package_sources = stage_packages.sources(chip)
+    except (stage_packages.StageError, OSError, KeyError, ValueError) as exc:
+        fail(f"RetroArch's and the cores' sources (PaperPlane's packages/): {exc}")
+    spec = {
+        "format": 1,
+        "comment": f"Generated by scripts/make_frontend.py --platform {chip} from the paperplane-menu repository.",
+        "name": "paperplane",
+        "build_prefix": "pp",
+        "overlay": "overlay",
+        "release": {"asset": c["zip"], "cache_path": "release/" + c["zip"], "sha256": digest},
+        "zip_prefix": "",
+        "root_path": "/frontend/paperplane",
+        "files": list(files) + list(made),
+        "game_partition_dirs": game_dirs(chip),
+        # Every suspend calls PaperPlane's ppwifi suspend first and resume after (src/core/main.c suspend_cycle), so
+        # PaperPlane may turn Wi-Fi on in this image.
+        "wifi_sleep_hook": True,
+        # Ports (src/features/ports.h): PaperPlane stages PortMaster's userland (bash, Python, SDL2, the loop and squashfs
+        # modules); PortMaster itself goes on GAMES (Settings > Install PortMaster, overlay pm-install.py).
+        "ports": True,
+        # No U-Boot logo: the menu's first frame is the first picture. Off is also PaperPlane's default; said here so
+        # the image does not depend on it.
+        "logo": "off",
+        "image_status": c["status"].format(model=model, cores=len(cores)),
+        "licence": "Menu and pp-media: GPL-2.0-only; the menu has Project Nayuki's QR Code generator (MIT); pp-media "
+                   "links ffmpeg (LGPL-2.1-or-later), zlib and tinyalsa (BSD-3-Clause). RetroArch: GPL-3.0-or-later. "
+                   "Cores: various, some non-commercial. See THIRD_PARTY.md. The libraries, Mesa and the "
+                   "kernel modules are PaperPlane's (its THIRD_PARTY.md).",
+        # What of the image is non-commercial (NONCOMMERCIAL_CORES, the theme), also in NONCOMMERCIAL.txt on it; empty
+        # in a build with PP_NONCOMMERCIAL=0.
+        "noncommercial": nc_parts,
+        # The menu's own sources (third_party/pins.json), then RetroArch's and the cores' (PaperPlane's packages).
+        "source": {**{name: {"repo": p["repo"], "commit": p["commit"], "licence": p["licence"]}
+                      for name, p in menu_pins.items()}, **package_sources},
+    }
+    with open(os.path.join(out, "frontend.json"), "w") as fh:
+        json.dump(spec, fh, indent=2)
+        fh.write("\n")
+    print("frontend at", out, "zip sha256", digest)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-assets", action="store_true")
+    ap.add_argument("--no-art-book-next", action="store_true")
+    ap.add_argument("--no-noncommercial", action="store_true")
+    ap.add_argument("--platform", choices=sorted(CHIPS), default="rk3326")  # Makefile PLATFORM
+    ap.add_argument("--device", choices=sorted(CHIPS["h700"]["devices"]))  # an H700 model other than the RG SP
+    args = ap.parse_args()
+    if args.device and args.device not in CHIPS[args.platform]["devices"]:
+        ap.error(f"--device {args.device} goes with --platform h700")
+    pack(args.platform, args)
+
+
+if __name__ == "__main__":
+    main()

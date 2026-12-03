@@ -1,0 +1,95 @@
+{
+  "comment": "The RK3326's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): the A10 Mini V4 and the R36S share this chip's folder (the R36S's panel rotation and refresh rate come from the menu's runtime file at each launch). Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
+  "values": {
+    "header": [
+      "# PaperPlane: RetroArch settings. On the read-only root. RetroArch reads, in order: this file,",
+      "# then on GAMES PaperPlane/retroarch.cfg (written by RetroArch's own \"Save Current",
+      "# Configuration\", only once saved), then retroarch-protected.cfg beside this file (only with that",
+      "# saved file), then the menu's runtime file, then PaperPlane/retroarch-append.cfg on GAMES, which",
+      "# can still change anything."
+    ],
+    "refresh_why": ["# Fallback only. The menu writes the refresh rate of the mode on screen into", "# /run/paperplane/retroarch-runtime.cfg, read after this file (61.708 is the stock DTB's)."],
+    "refresh_rate": "61.708",
+    "autoswitch_why": [
+      "# launch, once at start and once at exit."
+    ],
+    "rotation_why": [
+      "# The panel is mounted upside down relative to scanout memory."
+    ],
+    "rotation": "2",
+    "rate_skew_why": ["# A 59.73 Hz game runs about 3.3% fast on the 61.7 Hz panel, resampled to stay in sync:", "# 3.3% is within the 5% skew below."],
+    "buttons_why": ["# ---- Buttons: /dev/input/js0. No udev on this system, so the udev joypad driver sees nothing.", "# Numbers are the joydev order of the keys in PaperPlane's common.sh: BTN_ codes ascending."],
+    "autodetect": "false",
+    "max_users": "1",
+    "autoconfig_cfg": [],
+    "buttons": [
+      ["b", "0"],
+      ["a", "1"],
+      ["x", "2"],
+      ["y", "3"],
+      ["l", "4"],
+      ["r", "5"],
+      ["l2", "6"],
+      ["r2", "7"],
+      ["up", "8"],
+      ["down", "9"],
+      ["left", "10"],
+      ["right", "11"],
+      ["select", "12"],
+      ["start", "13"],
+      ["l3", "14"],
+      ["r3", "15"]
+    ],
+    "sticks_why": ["# Sticks: joydev axes in ABS_ code order, 0 X and 1 Y left, 2 RX and 3 RY right, + right and", "# down (the R36S's odroidgo3-joypad). The V4's joypad has no axes: these read nothing there."],
+    "axes": [
+      ["l_x_plus", "+0"],
+      ["l_x_minus", "-0"],
+      ["l_y_plus", "+1"],
+      ["l_y_minus", "-1"],
+      ["r_x_plus", "+2"],
+      ["r_x_minus", "-2"],
+      ["r_y_plus", "+3"],
+      ["r_y_minus", "-3"]
+    ],
+    "hotkey_why": ["# F is the hotkey. F+Start back to the menu, F+R1 save state, F+L1 load state, F+X RetroArch's", "# menu (RGUI). X is button 2 below; no other hotkey uses it."],
+    "hotkey_btn": "16",
+    "protected_header": [
+      "# PaperPlane: settings that games need on this device, applied again at every launch after the",
+      "# settings saved from RetroArch's menu (GAMES/PaperPlane/retroarch.cfg), so that no choice made",
+      "# there can stop games from starting, showing, sounding, taking the buttons or finding their",
+      "# files. Read only when that saved file exists. Each value is the same as in retroarch.cfg beside",
+      "# this file (a host test checks). PaperPlane/retroarch-append.cfg on GAMES is read after this and",
+      "# can still change any of them, on purpose."
+    ],
+    "display_heading": "the panel's mounting",
+    "buttons_heading": "",
+    "autoconfig_protected": [],
+    "asound_header": [
+      "# PaperPlane. PaperPlane supplies no ALSA configuration."
+    ],
+    "asound_default_why": [
+      "# default: software mixing on the rk817, at settings that have played clean and loud on this",
+      "# device with another frontend. Rate 44100, period 1024.",
+      "# direct: no mixing, for a test of lower latency. To try it, add"
+    ],
+    "asound_env_why": [],
+    "asound_default_slave": [
+      "\tslave.pcm \"pp_mix\""
+    ],
+    "asound_tv": [],
+    "boxart_size": "300 x 416",
+    "hotkey_name": "F",
+    "lid_menu": [],
+    "charger_menu": [
+      "  On the charger it never sleeps: the screen only goes off."
+    ],
+    "game_buttons": [
+      "  F+Start back to the menu. F+R1 save state. F+L1 load state.",
+      "  F+X RetroArch's menu (F+X again, or Resume, to go back to the game). Settings changed there",
+      "  are kept only after Main Menu > Configuration File > Save Current Configuration."
+    ],
+    "game_sleep": [
+      "  Tap Power: sleep, and the game carries on when you wake it (not on the charger)."
+    ]
+  }
+}

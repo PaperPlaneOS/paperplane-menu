@@ -1,0 +1,2113 @@
+#!/usr/bin/env python3
+"""The layout reference: every screen and state the host build can reach, per platform, as raw
+frames, with a manifest of their SHA-256s that every later layout change is checked against.
+
+The host build (src/platform/host/display_fake.c, input_fake.c) is driven through the screens, one menu process a scene;
+each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --png, as a PNG of what the panel shows.
+
+  python3 -I tests/layout_tour.py --check rk3326        # re-render, compare with tests/layout_ref/
+  python3 -I tests/layout_tour.py --check all
+  python3 -I tests/layout_tour.py --update rk3326       # write tests/layout_ref/rk3326.sha256
+  python3 -I tests/layout_tour.py --record              # every reference at once (all, sizes): after an agreed change
+  python3 -I tests/layout_tour.py --check all --ref-rev HEAD   # a change: PNG diffs against the committed screens
+  python3 -I tests/layout_tour.py --tour h700 --out DIR --png [--sheet]
+  python3 -I tests/layout_tour.py --twice h700          # two runs, every frame byte-identical
+  python3 -I tests/layout_tour.py --tour h700 --size 640x480 --only grid --png   # another panel size
+  python3 -I tests/layout_tour.py --tour h700 --size 960x720 --text large --png   # in the Large text size
+  python3 -I tests/layout_tour.py --check sizes         # h700 build: the other sizes, Normal and Large
+  python3 -I tests/layout_tour.py --update sizes        # write tests/layout_ref/h700-<WxH>-<text>.sha256
+
+Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
+unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
+out/layout/<platform>/ with PP_VERSION=layout-ref, so Settings' "Menu" line does not change with the commit.
+Text size: Normal is the device's base step (PP_TEXT_SIZE: 1 below 960 wide, 2 from 960 wide), Large one step more.
+--check sizes and --update sizes run the h700 build at the five sizes no device has in Normal and all seven in Large,
+hashing and deleting each frame; --update sizes also saves its build as out/layout/ref-bin/h700/, the default --ref-bin
+of --check sizes.
+
+On a mismatch --check writes <frame>.new.png, .ref.png and .diff.png (changed pixels in magenta) into --diff-dir
+(default out/layout/diff/<platform>/). The reference frames come from --ref-dir (<platform>/<frame>.fb.gz, as
+--save-ref writes; default out/layout/ref) or --ref-bin (a reference build's pp-menu-host and pp-media-host).
+
+Everything else is pinned: the clock, the battery, the Wi-Fi and file transfer stand-ins, the free space, file dates,
+clips (one colour) and slowed copies; About's Memory reads a stand-in /proc/meminfo. Run with python3 -I."""
+import argparse
+import array
+import concurrent.futures
+import gzip
+import hashlib
+import os
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+REF = os.path.join(HERE, "layout_ref")
+MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
+THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+FAKE_TIME = "1794571200"  # 2026-11-13 12:00:00 UTC
+FILE_TIME = 1794571200 - 86400 * 3 - 3600 * 5 - 60 * 17  # every file's date: 2026-11-10 06:43 UTC
+
+PLATFORMS = {
+    # name: make arguments, frame size, the panel's mounting (tests/frames_to_png.py PLATFORMS)
+    "rk3326": (["PLATFORM=rk3326"], 720, 540, True),
+    "h700": (["PLATFORM=h700"], 720, 480, False),
+    # The R36S V30: the V4's build at 640x480, unrotated, from its kernel words (pp_screen=640x480, pp_rotate=0)
+    # and its name, as PaperPlane's devices/r36s gives them, with PP_CAP_WIFI 0 so the tour also covers a device
+    # without Wi-Fi (devices/r36s itself says 1); the scenes in R36S_SCENES.
+    "r36s": (["PLATFORM=rk3326"], 640, 480, False),
+}
+# The R36S's /etc/paperplane-device, the part the menu reads (src/core/device_facts.h), with PP_CAP_WIFI 0: a device
+# without Wi-Fi at 640x480 (the real R36S file says 1).
+R36S_FACTS = "PP_DEVICE='r36s'\nPP_CAP_WIFI='0'\nPP_DEVICE_NAME='R36S'\n"
+# The scenes the r36s tour runs: its own two (Settings on an image with Wi-Fi, the fact 0), and the shared ones
+# that do not open a Wi-Fi or File transfer screen.
+R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
+               "power-off", "settings-rows",
+               "about", "settings-values", "settings-extremes", "test-mark-wifi", "files-wifi-row",
+               "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
+               "artbook-few", "artbook-test-mark", "artbook-refused", "input-test"}
+
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
+# Stand-in core files: the cores of the chip's systems.
+CORES = chip_cores("rk3326")
+CORES_H700 = chip_cores("h700")
+# A file extension each system accepts, for its stand-in games; the systems are the chip's list, in its order.
+EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
+       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PCE": "pce",
+       "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
+SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326")}
+SYSTEMS_H700 = {s: EXT[s] for s in chip_systems("h700")}
+
+FAKE_RA = """#!/bin/sh
+# Stand-in RetroArch: FAKE_RA_MODE=fail exits 1, anything else exits 0 at once.
+printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
+echo "PP_TIMING ra_main 1000"
+echo "PP_TIMING ra_first_frame 1234"
+case "$FAKE_RA_MODE" in fail) exit 1 ;; esac
+exit 0
+"""
+
+# A stand-in ppwifi that changes nothing unless the scene asks: a command asked for stays asked
+# for ("Turning on...", "Forgetting...") until the screen's own 10 s bound. FAKE_SCAN=done: a scan
+# ends at once with $FAKE_SCAN_FILE's networks. FAKE_CONNECT: what a connection reaches at once:
+# running, associated, ok or failed:<reason>.
+FAKE_PPWIFI = r"""#!/bin/sh
+R=$PP_PPWIFI_RUN
+echo "$*" >>"$R/calls"
+set_f() { printf '%s' "$2" >"$R/f_$1"; }
+get_f() { cat "$R/f_$1" 2>/dev/null; }
+sm() {
+    n=$(cat "$R/gen" 2>/dev/null || echo 1); n=$((n + 1)); echo "$n" >"$R/gen"
+    { echo "gen=$n"
+      for k in wifi link ssid_hex ip connected scan scan_count connect connect_ssid_hex connect_reason; do
+          echo "$k=$(get_f $k)"; done; } >"$R/summary.t" && mv "$R/summary.t" "$R/summary"
+}
+case $1 in
+    scan) if [ "$FAKE_SCAN" = done ]; then cp "$FAKE_SCAN_FILE" "$R/scan_results"; set_f scan done; set_f scan_count 9; sm; fi ;;
+    connect_hex)
+        set_f connect_ssid_hex "$2"; set_f connect_reason ""
+        case "$FAKE_CONNECT" in
+            running) set_f connect running; sm ;;
+            associated) set_f connect associated; set_f link COMPLETED; set_f ssid_hex "$2"; sm ;;
+            ok) set_f connect ok; set_f link COMPLETED; set_f ssid_hex "$2"; set_f ip 192.0.2.20/24; set_f connected 1; sm ;;
+            failed:*) set_f connect failed; set_f connect_reason "${FAKE_CONNECT#failed:}"; sm ;;
+        esac ;;
+esac
+echo "$1" >>"$R/done"
+exit 0
+"""
+FAKE_PPTIME = r"""#!/bin/sh
+if [ "$1" = auto ]; then
+    mkdir -p "$PAPERPLANE_GAMES/PaperPlane/time"
+    case $2 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/time/auto"
+fi
+exit 0
+"""
+# A stand-in ppxfer. start: FAKE_XFER=none does nothing (the screen says Starting... for 8 s),
+# keep leaves the summary the scene wrote, error:<word> refuses, anything else is on, with the
+# password and the QR code's login token. stop: after FAKE_XFER_STOP_S seconds. The summary is replaced whole
+# (written beside it, then renamed), as ppxferd writes it: the screen never reads half of it.
+FAKE_PPXFER = r"""#!/bin/sh
+R=$PP_PPXFER_RUN
+echo "$1" >>"$R/calls"
+case "$1" in
+  start)
+    case "$FAKE_XFER" in
+      none) ;;
+      keep) printf 'k7m2p-x9q4t\n' >"$R/pass"; printf '7m2pq9x4tk3hv8wd\n' >"$R/token" ;;
+      error:*) printf 'state=off\nerror=%s\n' "${FAKE_XFER#error:}" >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
+      *) printf 'k7m2p-x9q4t\n' >"$R/pass"; printf '7m2pq9x4tk3hv8wd\n' >"$R/token"
+         printf 'state=on\npid=1\nurl=http://192.0.2.20/\nip=192.0.2.20\nport=80\nuser=paperplane\nclients=%s\nuploading=0\nuploads=0\n' \
+           "${FAKE_XFER_CLIENTS:-0}" >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
+    esac ;;
+  stop)
+    sleep "${FAKE_XFER_STOP_S:-0}"
+    rm -f "$R/pass" "$R/token"; printf 'state=off\n' >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
+esac
+echo "$1" >>"$R/done"
+exit 0
+"""
+
+
+def hx(text):
+    return text.encode().hex()
+
+
+def scan_line(i, sig, flags, name):
+    return f"02:00:00:00:00:{i:02x}\t2412\t{sig}\t{flags}\t{name}\n"
+
+
+# Strongest first on screen: saved, open, new, more to scroll, SAE only, a name with a tab and
+# non-ASCII bytes, the longest name; a hidden one is left out.
+LONG_SSID = "The Quite Long Network Name 1234"  # 32 bytes, the most a name has
+SCAN = "".join(scan_line(i, *n) for i, n in enumerate([
+    (-40, "[WPA2-PSK-CCMP][ESS]", "Home"), (-50, "[ESS]", "Cafe Free"), (-60, "[WPA2-PSK-CCMP][ESS]", "Neighbour"),
+    (-62, "[WPA2-PSK-CCMP][ESS]", "Four"), (-64, "[WPA2-PSK-CCMP][ESS]", "Five"), (-66, "[ESS]", "Six"),
+    (-68, "[ESS]", "Seven"), (-70, "[WPA2-SAE-CCMP][SAE-H2E][ESS]", "New WPA3"),
+    (-72, "[WPA2-EAP-CCMP][ESS]", "Office"), (-74, "[WEP][ESS]", "Old Router"),
+    (-75, "[ESS]", "Caf\\xc3\\xa9\\tnet \\\"\\xe2\\x98\\x95\\\""),
+    (-85, "[WPA2-PSK-CCMP][ESS]", LONG_SSID), (-30, "[WPA2-PSK-CCMP][ESS]", ""),
+]))
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb" if isinstance(data, bytes) else "w") as fh:
+        fh.write(data)
+
+
+def script_file(path, text):
+    write(path, text)
+    os.chmod(path, 0o755)
+
+
+def png_bytes(w, h, rgba):
+    """A one-colour RGBA PNG."""
+    raw = b"".join(b"\0" + bytes(rgba) * w for _ in range(h))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+# ---- a card, its stand-ins and its environment, for one scene ----
+
+class Card:
+    def __init__(self, plat, tmp, bindir):
+        self.plat, self.tmp, self.bindir = plat, tmp, bindir
+        self.h700 = plat == "h700"
+        self.systems = SYSTEMS_H700 if self.h700 else SYSTEMS
+        self.games = os.path.join(tmp, "games")
+        self.run = os.path.join(tmp, "run")
+        self.frames = os.path.join(tmp, "frames")
+        self.sysfs = os.path.join(tmp, "sys")
+        self.cores = os.path.join(tmp, "cores")
+        for d in (self.games, self.run, self.frames, self.cores):
+            os.makedirs(d, exist_ok=True)
+        # The folders the menu makes on a new card, made here so that their dates are known.
+        for d in ("Bios", "PaperPlane", "Roms", "Saves", "States"):
+            os.makedirs(os.path.join(self.games, d), exist_ok=True)
+        for s in self.systems:
+            os.makedirs(os.path.join(self.games, "Roms", s), exist_ok=True)
+        for c in CORES_H700 if self.h700 else CORES:
+            write(os.path.join(self.cores, c), "")
+        script_file(os.path.join(self.run, "fake-ra"), FAKE_RA)
+        self.env = {
+            "PAPERPLANE_GAMES": self.games, "PAPERPLANE_RUN": self.run,
+            "PAPERPLANE_REQUEST": os.path.join(self.run, "request"), "PP_FRAMES": self.frames,
+            "PP_RETROARCH": os.path.join(self.run, "fake-ra"), "PP_RETROARCH_CFG": "/cfg/retroarch.cfg",
+            "PP_CORES": self.cores, "PP_SYSFS": self.sysfs, "PP_DEVICE_TREE": os.path.join(self.run, "no-device-tree"),
+            "PP_FAKE_TIME": FAKE_TIME, "PP_FAKE_FREE_BYTES": str(12 * 1024 ** 3),
+            "PP_MEDIA_HELPER": os.path.join(bindir, "pp-media-host"),
+        }
+        if base_step() != 1:  # the device's base step (src/core/device_facts.h PP_TEXT_SIZE): the host's override
+            write(os.path.join(tmp, "device-facts"), f"PP_TEXT_SIZE='{base_step()}'\n")
+            self.env["PP_DEVICE_FACTS"] = os.path.join(tmp, "device-facts")
+        if plat == "r36s":  # the kernel's words (the host's: the environment) and the device's facts
+            self.env.update(pp_screen="640x480", pp_rotate="0")
+            write(os.path.join(tmp, "device-facts"), R36S_FACTS)
+            self.env["PP_DEVICE_FACTS"] = os.path.join(tmp, "device-facts")
+        write(os.path.join(tmp, "meminfo"), MEMINFO)
+        self.env["PP_PROC_MEMINFO"] = os.path.join(tmp, "meminfo")
+        if self.h700:
+            write(os.path.join(tmp, "lid"), "0\n")
+            self.env["PP_FAKE_LID"] = os.path.join(tmp, "lid")
+            bl = os.path.join(self.sysfs, "class", "backlight", "backlight")
+            for name, value in (("max_brightness", 2499), ("brightness", 1249), ("bl_power", 0)):
+                write(os.path.join(bl, name), f"{value}\n")
+            # rtc1, as on the device: the Auto power off row (src/chip/h700/sleep_h700.h)
+            write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "since_epoch"), "5000\n")
+            write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
+        self.battery(87, "Discharging")
+        self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
+        self.wifi_on = self.time_on = self.xfer_on = False
+
+    def battery(self, pct, status, plugged=0):
+        """Stand-in power supplies; pct None: no battery at all."""
+        base = os.path.join(self.sysfs, "class", "power_supply")
+        shutil.rmtree(base, ignore_errors=True)
+        if self.h700:
+            if pct is not None:
+                for rel, v in (("battery/type", "Battery"), ("battery/capacity", pct), ("battery/status", status),
+                               ("battery/voltage_now", 3987000)):
+                    write(os.path.join(base, rel), f"{v}\n")
+            write(os.path.join(base, "test-usb", "type"), "USB\n")
+            write(os.path.join(base, "test-usb", "online"), f"{plugged}\n")
+        else:
+            if pct is not None:
+                for rel, v in (("battery/capacity", pct), ("battery/status", status), ("battery/voltage_now", 3987000)):
+                    write(os.path.join(base, rel), f"{v}\n")
+            write(os.path.join(base, "ac", "online"), f"{plugged}\n")
+            write(os.path.join(base, "usb", "online"), "0\n")
+
+    def games_in(self, system, *names, data=b""):
+        for n in names:
+            write(os.path.join(self.games, "Roms", system, n), data)
+
+    def settings(self, text):
+        """settings.txt; in the Large text size with text_size=large (Settings > Text size)."""
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), text + ("text_size=large\n" if TEXT_SIZE == "large" else ""))
+
+    def media(self, name):
+        path = os.path.join(MEDIA, name)
+        if not os.path.exists(path):
+            raise SystemExit(f"{path} missing: run tests/make_test_media.sh")
+        return path
+
+    def wifi(self, time_auto=True, xfer=True, **fields):
+        """PaperPlane's Wi-Fi (and time, file transfer) on the image, its summary as fields."""
+        self.wifi_on, self.time_on, self.xfer_on = True, time_auto, xfer
+        self.wrun = os.path.join(self.tmp, "ppwifi-run")
+        self.xrun = os.path.join(self.tmp, "ppxfer-run")
+        lib = os.path.join(self.tmp, "lib")
+        for d in (self.wrun, self.xrun, lib):
+            os.makedirs(d, exist_ok=True)
+        write(os.path.join(self.tmp, "device.conf"), "PPWIFI_IFACE=wlan0\n")
+        script_file(os.path.join(lib, "ppwifi"), FAKE_PPWIFI)
+        if time_auto:
+            script_file(os.path.join(lib, "pptime"), FAKE_PPTIME)
+            script_file(os.path.join(self.tmp, "ppsntp"), "#!/bin/sh\nexit 0\n")
+            write(os.path.join(self.games, "PaperPlane", "time", "auto"), "1\n")
+        if xfer:
+            script_file(os.path.join(lib, "ppxfer"), FAKE_PPXFER)
+            script_file(os.path.join(self.tmp, "ppxferd"), "#!/bin/sh\nexit 0\n")
+        write(os.path.join(self.tmp, "scan.txt"), SCAN)
+        self.env.update(PP_PPWIFI_CONF=os.path.join(self.tmp, "device.conf"), PP_PPWIFI_RUN=self.wrun,
+                        PAPERPLANE_LIB=lib, FAKE_SCAN_FILE=os.path.join(self.tmp, "scan.txt"), FAKE_SCAN="done",
+                        PP_SNTP=os.path.join(self.tmp, "ppsntp"), PP_PPXFER_RUN=self.xrun,
+                        PP_XFERD=os.path.join(self.tmp, "ppxferd"))
+        self.wstate(**fields)
+        if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
+            self.wifi_on = self.time_on = self.xfer_on = False
+
+    def wstate(self, scan_results=None, saved=None, **fields):
+        base = {"wifi": "off", "link": "DOWN", "ssid_hex": "", "ip": "", "connected": "0", "scan": "idle",
+                "scan_count": "0", "connect": "idle", "connect_ssid_hex": "", "connect_reason": ""}
+        base.update(fields)
+        for k, v in base.items():
+            write(os.path.join(self.wrun, f"f_{k}"), v)
+        write(os.path.join(self.wrun, "gen"), "1\n")
+        write(os.path.join(self.wrun, "summary"), "gen=1\n" + "".join(f"{k}={v}\n" for k, v in base.items()))
+        if scan_results is not None:
+            write(os.path.join(self.wrun, "scan_results"), scan_results)
+        write(os.path.join(self.wrun, "saved"), "".join(hx(s) + "\n" for s in (saved if saved is not None else ["Home"])))
+
+    def ppwifi(self, n, gen=None):
+        """Until the stand-in ppwifi has finished n commands. gen: the summary generation the last one wrote (the
+        scene's files start at 1, each change the stand-in writes adds one): then until the Wi-Fi screen has read it
+        (its host line wifi_screen_host, once per change). A command the stand-in answers with no change (on, off,
+        forget here) leaves the screen as the key left it: nothing more to wait for."""
+        return f"waitlines {n} {self.wrun}/done\n" + (f"waitlog gen={gen} wifi=\n" if gen else "")
+
+    def ppxfer(self, n, on=False, failed=False):
+        """Until the stand-in ppxfer has finished n commands, then until the screen has read what it wrote: on, the
+        screen's own line that it is on with its password and token read; failed, its line that the start failed.
+        Otherwise the stand-in wrote nothing the screen reads (FAKE_XFER=none): it shows "Starting..." from the key on,
+        for XSC_START_MS (8 s), so nothing more to wait for."""
+        done = f"waitlines {n} {self.xrun}/done\n"
+        if on:
+            return done + "waitlog xfer_screen on url=\n"
+        if failed:
+            return done + "waitlog xfer_screen failed error=\n"
+        return done
+
+    def handover(self):
+        """The rk3326 build's own KMS buffer once the first systems screen is up (main.c pp_chip->kms_early, its
+        display_handover line), with About's refresh rate; nothing on the H700's build."""
+        return "waitlog display_handover to=kms\n" if PLATFORMS[self.plat][0] == ["PLATFORM=rk3326"] else ""
+
+    def connected(self, **kw):
+        self.wifi(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1",
+                  scan="done", scan_count="9", scan_results=SCAN, **kw)
+
+    def rows(self):
+        """The Settings page's rows, in order (src/core/ui.c set_rows, row_kind)."""
+        r = ["wifi"] if self.wifi_on else []
+        r += ["volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "clock", "time_zone"]
+        if self.time_on:
+            r.append("time_auto")
+        r += ["game_video", "game_video_audio", "theme", "accent", "text_size", "files"]
+        if self.xfer_on:
+            r.append("xfer")
+        return r + ["ra_menu", "ra_reset", "input_test", "about"]
+
+    def to_row(self, kind):
+        """From the top of Settings to that row."""
+        return "press DOWN\n" * self.rows().index(kind)
+
+    def settings_row(self, kind):
+        """From the systems page (waitall done): Settings open on that row."""
+        return "press START\n" + self.to_row(kind)
+
+    def finish(self):
+        """In the Large text size, settings.txt with it where the scene wrote none. Every file and folder
+        made so far dated FILE_TIME (Files' Info shows dates)."""
+        if TEXT_SIZE == "large" and not os.path.exists(os.path.join(self.games, "PaperPlane", "settings.txt")):
+            self.settings("")
+        for d, dirs, files in os.walk(self.games):
+            for n in dirs + files:
+                p = os.path.join(d, n)
+                if not os.path.islink(p):
+                    os.utime(p, (FILE_TIME, FILE_TIME))
+        os.utime(self.games, (FILE_TIME, FILE_TIME))
+
+
+# ---- the scenes ----
+
+SCENES = []
+
+
+def scene(name, only=None, timeout=60):
+    def reg(fn):
+        SCENES.append((name, fn, only, timeout))
+        return fn
+    return reg
+
+
+def few_systems(c, gba=True):
+    for s in ("GBA", "NES", "SNES", "MD") if gba else ("NES", "SNES", "MD"):
+        c.games_in(s, "Game.%s" % SYSTEMS[s])
+
+
+def all_systems(c):
+    for s, ext in c.systems.items():
+        c.games_in(s, "Game." + ext)
+
+
+HOLD_POWER = "down POWER\nsleep 1100\nup POWER\n"
+# The systems read, and the status thread's first readings in (waitbattery: the title bar's battery and Wi-Fi icon,
+# the Wi-Fi row, and About's refresh rate, which otherwise come and go with the host's timing).
+OPEN = "waitall\nwaitbattery\n"
+
+
+@scene("boot")
+def _boot(c):
+    c.auto.append("first")
+    return "wait\nwaitbattery\nsnap no-games\npress START\nsnap settings\nquit\n"
+
+
+@scene("no-card")
+def _no_card(c):
+    c.env["PP_FAKE_MOUNT_FAIL"] = "1"  # platform_host.c: GAMES cannot be mounted
+    return ("wait\nwaitbattery\nsnap systems\npress START\nsnap settings\n" + c.to_row("files") +
+            "press A\nsnap files-not-ready\npress B\npress B\n" + HOLD_POWER + "snap power\nquit\n")
+
+
+@scene("systems")
+def _systems(c):
+    few_systems(c)
+    return (OPEN + "snap list\npress DOWN\nsnap second\npress UP\npress UP\nsnap settings-row\n"
+            "press DOWN\npress VOLUP\nsnap volume-osd\ndown F\npress VOLUP\nup F\nsnap light-osd\n"
+            "sleep 1700\nsnap osd-gone\n" + HOLD_POWER + "snap power\npress B\nsnap power-closed\nquit\n")
+
+
+@scene("systems-all")
+def _systems_all(c):
+    all_systems(c)
+    return (OPEN + "snap list\npress R1\nsnap page2\npress R1\nsnap page3\npress L1\nsnap page-back\n"
+            "press UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\n"
+            "press UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\n"
+            "snap wrapped\npress R2\nsnap letter\nquit\n")
+
+
+@scene("grid")
+def _grid(c):
+    all_systems(c)
+    c.settings("theme=hangar-grid\n")
+    return (OPEN + "snap page1\npress RIGHT\nsnap right\npress DOWN\nsnap down\npress R1\nsnap page2\n"
+            "press R1\nsnap last-page\npress L1\npress L1\npress LEFT\nsnap wrap-left\n" + HOLD_POWER + "snap power\n"
+            "press B\npress VOLDOWN\nsnap volume-osd\nquit\n")
+
+
+@scene("grid-no-icon")
+def _grid_no_icon(c):
+    all_systems(c)
+    c.settings("theme=hangar-grid\n")
+    c.env["PP_TEST_NO_ICON"] = "GBA"  # the host build's hook (src/features/icons.c): as if GBA had no icon
+    return OPEN + "snap fallback\npress RIGHT\nsnap fallback-unselected\nquit\n"
+
+
+@scene("version-line")
+def _version_line(c):
+    few_systems(c)
+    c.env["PAPERPLANE_BUILD_ID"] = "pp-0123abcd-a-rather-long-image-name-2026-11-17"
+    c.env["pp_dev"] = "1"  # platform_host.c reads the kernel's words from the environment
+    return OPEN + c.handover() + "press START\nsnap settings\n" + c.to_row("about") + "press A\nsnap about\nquit\n"
+
+
+@scene("grid-few")
+def _grid_few(c):
+    # SUPA: a folder from an older GAMES layout; Supafaust is not a system, so it is left off.
+    for s in ("GBA", "GB", "SUPA", "SG1000", "NGPC", "PICO8", "SEGACD"):
+        c.games_in(s, "G." + SYSTEMS.get(s, "sfc"))
+    c.settings("theme=hangar-grid\naccent=teal\n")
+    return OPEN + "snap grid\npress RIGHT\npress RIGHT\nsnap long-label\npress UP\nsnap settings-cell\nquit\n"
+
+
+def artbook_card(c):
+    """Every system with a game, Game Boy Advance with three and Super Nintendo with one (the counts under
+    the logo), in the Art Book Next theme. One of Game Boy Advance's games is in a folder, beside an empty
+    one: the count is the games, not the folders."""
+    all_systems(c)
+    c.games_in("GBA", "Game2.gba", "Hacks/Game3.gba")
+    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty"), exist_ok=True)
+    c.settings("theme=art-book-next\n")
+
+
+THEME_OPEN = OPEN + "waittheme\n"
+
+
+@scene("artbook")
+def _artbook(c):
+    artbook_card(c)
+    n = len(c.systems)
+    return (THEME_OPEN + "snap rest\npress RIGHT\nwaittheme\nsnap right\npress LEFT\npress LEFT\nwaittheme\nsnap wrap-left\n"
+            "press LEFT\nwaittheme\nsnap before-settings\npress RIGHT\npress RIGHT\nwaittheme\nsnap first-again\n"
+            "press UP\npress DOWN\npress L2\npress R2\nwaittheme\nsnap still\n" + "press R1\nwaittheme\n" * (n // 2) +
+            "snap middle\npress A\nwait\nsnap games\npress B\nwaittheme\nsnap back\n" + HOLD_POWER + "snap power\n"
+            "press B\npress VOLUP\nsnap volume-osd\nquit\n")
+
+
+@scene("artbook-n64-dc")
+def _artbook_n64_dc(c):
+    """Nintendo 64 and Dreamcast, on every chip: their own art and logos."""
+    artbook_card(c)
+    keys = list(c.systems)
+    n64, dc = keys.index("N64"), keys.index("DC")
+    return (THEME_OPEN + "press RIGHT\nwaittheme\n" * n64 + "snap n64\n" + "press RIGHT\nwaittheme\n" * (dc - n64) +
+            "snap dc\nquit\n")
+
+
+@scene("artbook-move")
+def _artbook_move(c):
+    artbook_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"  # src/core/ui.c ab_t: every move held half way (eased)
+    return THEME_OPEN + "press RIGHT\nsnap half-right\nquit\n"
+
+
+@scene("artbook-settings")
+def _artbook_settings(c):
+    artbook_card(c)
+    return (THEME_OPEN + "press LEFT\nwaittheme\nsnap settings-entry\npress A\nsnap settings\n" + c.to_row("theme") +
+            "snap theme-row\npress RIGHT\nsnap hangar-list\npress B\nsnap list\npress START\n" + c.to_row("theme") +
+            "press LEFT\npress B\nwaittheme\nsnap again\nquit\n")
+
+
+@scene("artbook-few")
+def _artbook_few(c):
+    c.games_in("SNES", "Game.sfc")
+    c.settings("theme=art-book-next\n")
+    return THEME_OPEN + "snap one\npress RIGHT\nwaittheme\nsnap settings-entry\nquit\n"
+
+
+@scene("artbook-test-mark")
+def _artbook_test_mark(c):
+    artbook_card(c)
+    c.connected()
+    c.battery(100, "Charging", plugged=1)
+    c.env["pp_testlog"] = "1"  # platform_host.c reads the kernel's words from the environment
+    c.env["PP_FAKE_TIME"] = str(int(FAKE_TIME) + 3600 * 12 + 59 * 60)
+    write(os.path.join(c.games, "PaperPlane", "settings.txt"), "theme=art-book-next\nclock=12\n" +
+          ("text_size=large\n" if TEXT_SIZE == "large" else ""))
+    return THEME_OPEN + "snap mark\nquit\n"
+
+
+@scene("artbook-refused")
+def _artbook_refused(c):
+    artbook_card(c)
+    c.env["PP_THEME_DIR"] = os.path.join(c.tmp, "no-theme")  # no theme file: refused, Hangar - List's screen
+    return THEME_OPEN + "snap list\nquit\n"
+
+
+@scene("accents")
+def _accents(c):
+    few_systems(c)
+    snaps = "".join(f"press RIGHT\nsnap accent{i}\n" for i in range(1, 6))
+    return (OPEN + c.settings_row("accent") + "snap accent0\n" + snaps + "press B\nsnap list-violet\n"
+            "press A\nwait\nsnap games-violet\npress B\n" + HOLD_POWER + "snap power-violet\nquit\n")
+
+
+@scene("accent-rose-grid")
+def _accent_rose(c):
+    all_systems(c)
+    c.settings("theme=hangar-grid\naccent=rose\n")
+    return OPEN + "snap grid\npress START\nsnap settings\nquit\n"
+
+
+@scene("clock-12")
+def _clock12(c):
+    few_systems(c)
+    c.settings("clock=12\ntime_zone=Asia/Kolkata\n")
+    return OPEN + "snap list\npress START\n" + c.to_row("clock") + "snap clock-row\n" + "press DOWN\nsnap zone-row\nquit\n"
+
+
+@scene("clock-off")
+def _clock_off(c):
+    few_systems(c)
+    c.settings("clock=off\n")
+    return OPEN + "snap list\npress VOLUP\nsnap volume-osd\nquit\n"
+
+
+for _name, _bat in (("battery-low", (9, "Discharging", 0)), ("battery-charging", (54, "Charging", 1)),
+                    ("battery-full", (100, "Full", 1)), ("battery-plugged", (95, "Not charging", 1)),
+                    ("battery-none", (None, "", 0)), ("battery-charging-low", (5, "Charging", 1)), ("battery-empty", (0, "Discharging", 0))):
+    def _make(bat):
+        def fn(c):
+            few_systems(c)
+            c.battery(*bat)
+            return OPEN + "snap list\npress START\nsnap settings\nquit\n"
+        return fn
+    scene(_name)(_make(_bat))
+
+
+@scene("test-mark")
+def _test_mark(c):
+    few_systems(c)
+    c.env["pp_testlog"] = "1"
+    c.games_in("GBA", "Legend of Zelda, The - The Minish Cap (USA, Europe) (Virtual Console).gba")
+    return OPEN + "snap list\npress VOLUP\nsnap volume-osd\npress A\nwait\nsnap games\npress START\nsnap settings\nquit\n"
+
+
+@scene("test-mark-wifi")
+def _test_mark_wifi(c):
+    few_systems(c)
+    c.env["pp_testlog"] = "1"
+    c.settings("clock=off\n")
+    c.connected()
+    return OPEN + "snap list\nquit\n"
+
+
+LONG_GAMES = [
+    "Advance Wars (USA).gba", "Golden Sun.gba",
+    "Legend of Zelda, The - The Minish Cap (USA, Europe) (Virtual Console) [Rev 1] Translated.gba",
+    "Mario & Luigi - Superstar Saga + Mario Bros. Classic (Europe) (En,Fr,De,Es,It).gba",
+    "Café ☕ Edition (Japan).gba", "pokemon emerald.gba", "Zone of the Enders - The Fist of Mars (USA).gba",
+    "Final Fantasy VI Advance (Europe) (En,Fr,De,Es,It).gba",
+]
+
+
+@scene("games")
+def _games(c):
+    few_systems(c)
+    c.games_in("GBA", *LONG_GAMES)
+    c.games_in("GBA", "Hacks/Pokemon Gaia (Hack).gba", "Hacks/Fire Red Omega.gba",
+               "Hacks/Deep/A Folder Name Far Too Long For The Title Bar To Hold (Translations, 2026)/"
+               "A Rather Long File Name For A Nested Game Title (Rev 2).gba")
+    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty Folder"))
+    # Rows: Empty Folder/, Hacks/, Advance Wars, Cafe, Final Fantasy, Game, Golden Sun, Legend of Zelda,
+    # Mario & Luigi, Metroid 1-6, pokemon emerald, Zone of the Enders: 17, more than a page on both.
+    c.games_in("GBA", *[f"Metroid {i}.gba" for i in range(1, 7)])
+    return (OPEN + "press A\nwait\nsnap list\npress A\nwait\nsnap empty\npress B\n"
+            "press DOWN\nsnap folder\npress A\nwait\nsnap in-folder\npress A\nwait\nsnap deep-parent\n"
+            "press A\nwait\nsnap deep\npress B\npress B\npress B\nsnap back-at-folder\n"
+            "press DOWN\npress DOWN\nsnap utf8\npress DOWN\nsnap final-fantasy\npress DOWN\npress DOWN\npress DOWN\n"
+            "snap long-name\npress DOWN\nsnap long-name2\npress R1\nsnap page\npress R1\nsnap page-end\n"
+            "press L1\nsnap page-up\npress R2\nsnap letter\npress L2\nsnap letter-back\npress UP\npress UP\npress UP\n"
+            "press UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap top\n"
+            "press UP\nsnap wrapped\npress B\nsnap systems-after\nquit\n")
+
+
+@scene("games-many")
+def _games_many(c):
+    few_systems(c)
+    names = [f"{w} {i}.nes" for w in ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel")
+             for i in range(1, 16)]
+    c.games_in("NES", *names)
+    return (OPEN + "press DOWN\npress A\nwait\nsnap top\npress R1\nsnap page2\npress R2\nsnap letter\n"
+            "press R2\npress R2\nsnap letter3\npress L2\nsnap letter-back\npress L1\nsnap page-up\n"
+            "press UP\npress UP\nsnap wrapped\npress DOWN\nsnap top-again\nquit\n")
+
+
+@scene("games-unreadable")
+def _games_unreadable(c):
+    few_systems(c)
+    c.games_in("GBA", "Locked/Game.gba")
+    c.unreadable = os.path.join(c.games, "Roms", "GBA", "Locked")
+    return OPEN + "press A\nwait\npress A\nwait\nsnap cannot-open\nquit\n"
+
+
+@scene("launch")
+def _launch(c):
+    few_systems(c)
+    c.games_in("GBA", *LONG_GAMES[:3])
+    c.auto += ["launching", "back"]
+    return OPEN + "press A\nwait\npress DOWN\npress DOWN\npress A\nwaitlog menu_back\nsnap after\nquit\n"
+
+
+def resume_card(c, system, rom, picture=None):
+    """A card left by a Power hold in a game: the game, its state, the marker, and the screen file
+    (picture: (w, h, pixels RGB565), shown size not known) when given. The core is the stand-in file."""
+    c.games_in(system, rom)
+    folder = os.path.join(c.games, "PaperPlane", "resume")
+    write(os.path.join(folder, "game.state"), "a resume state")
+    core = os.path.join(c.cores, system_cores()[system])
+    marker = {"version": 1, "system": system, "rom": os.path.join(c.games, "Roms", system, rom), "rom_size": 0,
+              "rom_mtime": FILE_TIME, "core": core, "core_size": 0, "core_id": f"mtime:{int(os.stat(core).st_mtime)}",
+              "state": "game.state", "state_size": 14, "why": "hold", "saved_at": FILE_TIME}
+    write(os.path.join(folder, "resume.txt"), "".join(f"{k}={v}\n" for k, v in marker.items()))
+    c.auto += ["launching"]
+    if picture:
+        # PP_FAKE_SCREEN_WAIT: the launch's draw holds for the picture's read (host only), whatever the host's load.
+        c.env["PP_FAKE_SCREEN_WAIT"] = "1"
+        w, h, px = picture
+        with open(os.path.join(folder, "screen"), "wb") as fh:
+            fh.write(b"PPSC" + struct.pack("<HHHHIHHHH", 2, 1, w, h, w * h * 2, 0, 0, 0, 0) + struct.pack(f"<{w * h}H", *px))
+    return "ingame sleep 300\nwaitlog systems_ready\nquit\n"
+
+
+def pixel_art(w, h):
+    """A bright game-like picture, RGB565: sky, sun, hills, a white bar at the top (the text's worst case)."""
+    def c565(r, g, b):
+        return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+    px = []
+    for y in range(h):
+        for x in range(w):
+            if y < h // 12:
+                px.append(c565(248, 248, 248) if (x // 8) % 6 else c565(40, 40, 200))
+            elif (x - w * 3 // 4) ** 2 + (y - h // 4) ** 2 < (h // 10) ** 2:
+                px.append(c565(255, 220, 40))
+            elif y > h * 2 // 3 + (h // 16) * ((x // 20) % 2):
+                px.append(c565(40, 170, 60) if (x // 4 + y // 4) % 5 else c565(120, 80, 40))
+            else:
+                px.append(c565(90 + y // 2, 160 + y // 3, 250))
+    return px
+
+
+@scene("resume")
+def _resume(c):
+    """The resume boot's screen with no picture: "Resuming", a long name, the system."""
+    few_systems(c)
+    return resume_card(c, "GBA", LONG_GAMES[2])
+
+
+@scene("resume-picture")
+def _resume_picture(c):
+    """The resume boot's screen over the game's last frame (no shown size: the largest whole multiple)."""
+    few_systems(c)
+    return resume_card(c, "GBA", LONG_GAMES[0], (160, 120, pixel_art(160, 120)))
+
+
+@scene("launch-fail")
+def _launch_fail(c):
+    few_systems(c)
+    c.env["FAKE_RA_MODE"] = "fail"
+    c.auto += ["back"]
+    return OPEN + "press A\nwait\npress A\nwaitlog menu_back\nsnap error-banner\npress DOWN\nsnap banner-cleared\nquit\n"
+
+
+@scene("launch-no-core")
+def _launch_no_core(c):
+    few_systems(c)
+    os.remove(os.path.join(c.cores, "gpsp_libretro.so"))
+    return OPEN + "press A\nwait\npress A\nsnap no-core\nquit\n"
+
+
+@scene("retroarch")
+def _retroarch(c):
+    few_systems(c)
+    c.auto += ["launching"]
+    # Opening RetroArch and the reset both run in the key's handling: the script reads on once they are done. The 300 ms
+    # after RetroArch lets the worker's post-game writes (the log's copy and flush; no line marks their end) finish before
+    # the reset, which waits at most 3 s for the worker.
+    return (OPEN + c.settings_row("ra_menu") + "snap ra-row\npress A\nsleep 300\nsnap ra-back\n"
+            "press DOWN\nsnap reset-row\npress A\nsnap reset-ask\npress B\nsnap reset-no\npress A\npress A\n"
+            "snap reset-done\nquit\n")
+
+
+@scene("power-over-screens")
+def _power_over(c):
+    files_card(c, wifi=True)
+    return (OPEN + "press START\n" + HOLD_POWER + "snap settings\npress B\npress A\n" + c.ppwifi(1, gen=2) + HOLD_POWER +
+            "snap wifi\npress B\npress B\n" + c.to_row("files") + "press A\nwaitfiles\n" + HOLD_POWER + "snap files\n"
+            "press B\npress Y\npress DOWN\npress DOWN\npress DOWN\npress DOWN\npress DOWN\npress A\n" + HOLD_POWER +
+            "snap keyboard\npress B\nquit\n")
+
+
+@scene("power-off")
+def _power_off(c):
+    few_systems(c)
+    c.auto += ["poweroff"]
+    return OPEN + HOLD_POWER + "press A\nsleep 3000\nquit\n"
+
+
+@scene("restart")
+def _restart(c):
+    few_systems(c)
+    c.auto += ["restart"]
+    return OPEN + HOLD_POWER + "press X\nsleep 3000\nquit\n"
+
+
+@scene("settings-rows")
+def _settings_rows(c):
+    few_systems(c)
+    rows = c.rows()
+    s = OPEN + "press START\nsnap r00\n"
+    for i in range(1, len(rows)):
+        s += f"press DOWN\nsnap r{i:02d}\n"
+    return s + "press DOWN\nsnap wrapped\npress UP\npress B\nsnap closed\nquit\n"
+
+
+@scene("about")
+def _about(c):
+    few_systems(c)
+    c.battery(64, "Charging", plugged=1)
+    return (OPEN + c.handover() + c.settings_row("about") + "snap about-row\npress A\nsnap about\npress DOWN\npress A\nsnap about-keys\n"
+            "press B\nsnap back\npress B\nsnap closed\nquit\n")
+
+
+@scene("input-test")
+def _input_test(c):
+    """Settings > Input test (src/features/input_test.h): the row, the screen, buttons held (the shoulders, the d-pad, the face
+    buttons, the bottom rows), the volume keys and F with a volume key only lighting, a short B only lighting, then B
+    held: back to Settings on the row. On the R36S (r36s) both sticks, from PP_FAKE_STICKS: each at its centre, the
+    left one moved to its top right corner in four reports and the right one to its bottom left, with L3 and R3 held;
+    the trail frozen (PP_ITEST_FREEZE: a report's time is its number times 20 ms)."""
+    few_systems(c)
+    c.env["PP_ITEST_FREEZE"] = "1"
+    sticks = ""
+    if c.plat == "r36s":  # its joypad's range : -1800 to 1800 on both sticks
+        c.env["PP_FAKE_STICKS"] = "-1800,1800,-1800,1800,-1800,1800,-1800,1800"
+        sticks = ("stick L 450 -300\nstick L 900 -800\nstick L 1400 -1300\nstick L 1800 -1800\n"
+                  "stick R -600 500\nstick R -1800 1800\ndown L3\ndown R3\nsnap sticks\nup L3\nup R3\n")
+    return (OPEN + c.settings_row("input_test") + "snap row\npress A\nsnap open\n"
+            "down L2\ndown R1\ndown UP\ndown RIGHT\ndown X\ndown B\nsnap held\nup L2\nup R1\nup UP\nup RIGHT\nup X\nup B\n"
+            "down SELECT\ndown START\ndown VOLUP\nsnap bottom\nup SELECT\nup START\nup VOLUP\n"
+            "down F\ndown VOLDOWN\nsnap f-volume\nup VOLDOWN\nup F\n" + sticks +
+            "press B\nsnap b-short\ndown B\nsleep 1300\nsnap b-held\nup B\npress DOWN\nsnap after\nquit\n")
+
+
+@scene("settings-values")
+def _settings_values(c):
+    few_systems(c)
+    s = OPEN + "press START\n"
+    for kind in ("volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "clock",
+                 "time_zone", "game_video", "game_video_audio", "theme"):
+        s += f"press RIGHT\nsnap {kind}-right\npress LEFT\npress LEFT\nsnap {kind}-left\npress RIGHT\npress DOWN\n"
+    return s + "quit\n"
+
+
+@scene("settings-extremes")
+def _settings_extremes(c):
+    few_systems(c)
+    c.settings("volume=0\nbrightness=10\nscreen_off_s=0\nsleep_after_s=never\nsleep_poweroff_s=28800\npower_button=off\n"
+               "clock=12\ntime_zone=Pacific/Kiritimati\ngame_video=off\ngame_video_audio=on\ntheme=hangar-grid\n"
+               "accent=amber\nresume_game=off\n")
+    return OPEN + "press START\nsnap top\n" + "press DOWN\n" * 11 + "snap lower\nquit\n"
+
+
+@scene("settings-wifi")
+def _settings_wifi(c):
+    few_systems(c)
+    c.connected()
+    return (OPEN + "snap list\npress START\nsnap wifi-row\n" + c.to_row("time_auto") + "snap time-auto\n"
+            "press RIGHT\nsnap time-auto-off\n" + "press DOWN\n" * (c.rows().index("files") - c.rows().index("time_auto")) +
+            "snap files-row\npress DOWN\nsnap xfer-row\npress DOWN\nsnap ra-row\npress DOWN\nsnap reset-row\nquit\n")
+
+
+def no_wifi_rows(c, large):
+    """A device without Wi-Fi (the R36S build with PP_CAP_WIFI 0) on an image with Wi-Fi, time and file transfer, connected: the systems page and
+    every row of Settings, in Normal or Large."""
+    few_systems(c)
+    c.connected()
+    write(os.path.join(c.games, "PaperPlane", "settings.txt"), "text_size=large\n" if large else "text_size=normal\n")
+    rows = c.rows()
+    return (OPEN + "snap list\npress START\nsnap r00\n" + "".join(f"press DOWN\nsnap r{i:02d}\n" for i in range(1, len(rows))) +
+            "quit\n")
+
+
+@scene("settings-no-wifi", only=("r36s",))
+def _settings_no_wifi(c):
+    return no_wifi_rows(c, False)
+
+
+@scene("settings-no-wifi-large", only=("r36s",))
+def _settings_no_wifi_large(c):
+    return no_wifi_rows(c, True)
+
+
+@scene("wifi-off")
+def _wifi_off(c):
+    few_systems(c)
+    c.wifi(wifi="off")
+    return (OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\npress X\nsnap x-off\n"
+            "press DOWN\nsnap down\npress A\n" + c.ppwifi(1) + "snap turning-on\nquit\n")
+
+
+@scene("wifi-no-ppwifi")
+def _wifi_no_ppwifi(c):
+    few_systems(c)
+    c.wifi(wifi="off")
+    os.remove(os.path.join(c.env["PAPERPLANE_LIB"], "ppwifi"))
+    return OPEN + "press START\npress A\nwaitlog wifi_screen open\npress A\nsnap cannot-start\nquit\n"
+
+
+# The Wi-Fi screen's give-up on the host build (src/features/wifi_screen.c PP_WIFI_PEND_MS; 10 s on the device).
+WIFI_PEND_MS = "1500"
+
+# pend: what was asked (wifi_screen.c enum pend: 1 on, 2 off, 3 scan, 4 connect), as its gave_up line says.
+for _name, _setup, _keys, _pend in (
+        ("wifi-on-timeout", dict(wifi="off"), "press A\n", 1),
+        ("wifi-off-timeout", dict(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN),
+         "waitlines 1 {done}\nwaitlog gen=2 wifi=\npress A\n", 2),
+        ("wifi-scan-timeout", dict(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN, env="none"),
+         "press X\n", 3),
+        ("wifi-connect-timeout", dict(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN),
+         "waitlines 1 {done}\nwaitlog gen=2 wifi=\npress DOWN\npress DOWN\npress A\n", 4)):
+    def _make(setup, keys, pend):
+        def fn(c):
+            few_systems(c)
+            st = dict(setup)
+            scan_env = st.pop("env", None)
+            c.wifi(**st)
+            if scan_env:
+                c.env["FAKE_SCAN"] = scan_env
+            # What was asked never shows in ppwifi's files: the screen gives up (after WIFI_PEND_MS here).
+            c.env["PP_WIFI_PEND_MS"] = WIFI_PEND_MS
+            keys_now = keys.format(done=os.path.join(c.wrun, "done"))
+            return (OPEN + "press START\npress A\nwaitlog wifi_screen open\n" + keys_now +
+                    f"waitlog wifi_screen_host gave_up pend={pend} \nsnap gave-up\nquit\n")
+        return fn
+    scene(_name)(_make(_setup, _keys, _pend))
+
+
+@scene("wifi-starting")
+def _wifi_starting(c):
+    few_systems(c)
+    c.wifi(wifi="starting")
+    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+
+
+@scene("wifi-stopping")
+def _wifi_stopping(c):
+    few_systems(c)
+    c.wifi(wifi="stopping")
+    return OPEN + "press START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+
+
+@scene("wifi-stuck")
+def _wifi_stuck(c):
+    few_systems(c)
+    c.wifi(wifi="stuck")
+    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\npress A\nsnap toggle\nquit\n"
+
+
+@scene("wifi-scanning")
+def _wifi_scanning(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="running")
+    c.env["FAKE_SCAN"] = "none"
+    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+
+
+@scene("wifi-none-found")
+def _wifi_none(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_results="")
+    c.env["FAKE_SCAN_FILE"] = os.path.join(c.tmp, "empty-scan.txt")
+    write(c.env["FAKE_SCAN_FILE"], "")
+    return OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress X\n" + c.ppwifi(2, gen=3) + "snap rescanned\nquit\n"
+
+
+@scene("wifi-list")
+def _wifi_list(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+    return (OPEN + "snap list\npress START\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\npress DOWN\nsnap cafe\n"
+            "press R1\nsnap page\npress R1\nsnap end\npress UP\nsnap utf8\npress UP\nsnap wep\npress A\nsnap wep-note\n"
+            "press UP\nsnap eap\npress A\nsnap eap-note\npress UP\nsnap wpa3\npress A\nsnap wpa3-note\n"
+            "press L1\nsnap page-up\npress L1\nsnap top\npress UP\nsnap wrapped\n"
+            "press DOWN\npress DOWN\nsnap home-again\npress Y\nsnap forget-ask\npress B\nsnap forget-no\npress Y\npress A\n" +
+            c.ppwifi(2) + "snap forgetting\npress UP\npress A\n" + c.ppwifi(3) + "snap turning-off\nquit\n")
+
+
+@scene("wifi-connected")
+def _wifi_connected(c):
+    few_systems(c)
+    c.connected()
+    return (OPEN + "snap list\npress START\nsnap settings\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\n"
+            "press A\nsnap already\npress B\nsnap settings-after\npress B\npress A\nwait\nsnap games\nquit\n")
+
+
+@scene("wifi-connected-long")
+def _wifi_connected_long(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="COMPLETED", ssid_hex=hx(LONG_SSID), ip="", connected="0", scan="done", scan_count="9",
+           scan_results=SCAN, saved=["Home", LONG_SSID])
+    return OPEN + "press START\nsnap settings\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\nquit\n"
+
+
+for _name, _outcome in (("wifi-connecting", "running"), ("wifi-associated", "associated"), ("wifi-joined", "ok"),
+                        ("wifi-timeout", "failed:timeout"), ("wifi-no-address", "failed:no_address"),
+                        ("wifi-not-found", "failed:not_found"), ("wifi-refused", "failed:refused"),
+                        ("wifi-reason-off", "failed:wifi_off"), ("wifi-bad-password", "failed:bad_password"),
+                        ("wifi-bad-ssid", "failed:bad_ssid"), ("wifi-cancelled", "failed:cancelled"),
+                        ("wifi-other-failure", "failed:other")):
+    def _make(outcome):
+        def fn(c):
+            few_systems(c)
+            c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+            c.env["FAKE_CONNECT"] = outcome
+            # Cafe Free: open, so A connects at once.
+            return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress A\n" + c.ppwifi(2, gen=3) +
+                    "snap screen\nquit\n")
+        return fn
+    scene(_name)(_make(_outcome))
+
+
+@scene("wifi-wrong-password")
+def _wifi_wrong(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+    c.env["FAKE_CONNECT"] = "failed:wrong_password"
+    # Home: saved, so A connects without asking; wrong password; A again asks for one.
+    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress A\n" + c.ppwifi(2, gen=3) + "snap screen\npress DOWN\npress UP\n"
+            "press A\nsnap keyboard\nquit\n")
+
+
+@scene("keyboard")
+def _keyboard(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+    # Neighbour: PSK, not saved: the keyboard.
+    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\nsnap open\n"
+            "press A\npress RIGHT\npress A\nsnap typed\npress X\nsnap shift\npress A\nsnap shift-typed\n"
+            "press DOWN\npress DOWN\npress DOWN\npress DOWN\nsnap bottom-row\npress RIGHT\nsnap symbols-key\npress A\n"
+            "snap symbols\npress UP\npress A\nsnap symbol-typed\npress L1\npress L1\nsnap cursor-moved\npress Y\n"
+            "snap hidden\npress Y\npress START\nsnap too-short\npress B\nsnap deleted\n"
+            "press RIGHT\npress RIGHT\npress RIGHT\nsnap right-keys\npress SELECT\nsnap cancelled\nquit\n")
+
+
+@scene("keyboard-long")
+def _keyboard_long(c):
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+    # 63 characters, then one more: refused; the field scrolls.
+    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\n" + "press A\n" * 63 +
+            "snap full\npress A\nsnap at-most\npress L1\npress L1\npress L1\nsnap scrolled\nquit\n")
+
+
+@scene("xfer-no-wifi")
+def _xfer_no_wifi(c):
+    few_systems(c)
+    c.wifi(wifi="off")
+    return OPEN + c.settings_row("xfer") + "snap row\npress A\nwaitlog xfer_screen open\nsnap screen\nquit\n"
+
+
+@scene("xfer-starting")
+def _xfer_starting(c):
+    few_systems(c)
+    c.connected()
+    c.env["FAKE_XFER"] = "none"
+    return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1) + "snap screen\nquit\n"
+
+
+@scene("xfer-on")
+def _xfer_on(c):
+    few_systems(c)
+    c.connected()
+    c.env["FAKE_XFER_CLIENTS"] = "1"
+    c.env["FAKE_XFER_STOP_S"] = "3"
+    return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, on=True) + "snap screen\npress B\nwaitlog xfer_cmd word=stop\nsnap stopping\nquit\n"
+
+
+def xfer_keep(c):
+    """The summary the scene writes stays as it is; the password and the login token are there from
+    the start (else the screen may read them before the stand-in has written them, and not again: a
+    race)."""
+    c.env["FAKE_XFER"] = "keep"
+    write(os.path.join(c.xrun, "pass"), "k7m2p-x9q4t\n")
+    write(os.path.join(c.xrun, "token"), "7m2pq9x4tk3hv8wd\n")
+
+
+@scene("xfer-upload")
+def _xfer_upload(c):
+    few_systems(c)
+    c.connected()
+    xfer_keep(c)
+    write(os.path.join(c.xrun, "summary"), "state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\nuploading=1\n"
+          f"upload_name_hex={hx('Pokemon Emerald (Europe).gba')}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
+    return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, on=True) + "snap screen\nquit\n"
+
+
+@scene("xfer-upload-unknown-size")
+def _xfer_upload2(c):
+    few_systems(c)
+    c.connected()
+    xfer_keep(c)
+    name = "A Very Long File Name That Is Being Uploaded Right Now Over Wi-Fi (Europe) (En,Fr,De).zip"
+    write(os.path.join(c.xrun, "summary"), "state=on\nurl=http://192.0.2.200:8080/\nuser=paperplane\nclients=12\n"
+          f"uploading=1\nupload_name_hex={hx(name)}\nupload_done=123456789\nupload_total=0\nuploads=0\n")
+    return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, on=True) + "snap screen\nquit\n"
+
+
+for _name, _err in (("xfer-card-not-ready", "error:no_games"), ("xfer-failed", "error:bind")):
+    def _make(err):
+        def fn(c):
+            few_systems(c)
+            c.connected()
+            c.env["FAKE_XFER"] = err
+            return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, failed=True) + "snap screen\nquit\n"
+        return fn
+    scene(_name)(_make(_err))
+
+
+# ---- Files ----
+
+def files_card(c, wifi=False):
+    few_systems(c)
+    c.games_in("GBA", "Zelda.gba", data=b"z" * 3000)
+    os.makedirs(os.path.join(c.games, "Inbox"), exist_ok=True)
+    if wifi:
+        c.connected()
+
+
+def files_open(c):
+    return OPEN + c.settings_row("files") + "press A\nwaitfiles\n"
+
+
+TO_INBOX = "press DOWN\npress A\nwaitfiles\n"        # from the top, Bios selected
+INBOX_TO_GBA = ("press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\n"  # the top, Inbox; Roms
+                "press DOWN\npress DOWN\npress A\nwaitfiles\n")                       # 32X, GB, GBA
+BIG = 4500000
+
+
+def inbox(c, rel, data=b""):
+    write(os.path.join(c.games, "Inbox", rel), data)
+
+
+@scene("files-browse")
+def _files_browse(c):
+    files_card(c)
+    inbox(c, "Metroid Fusion (USA).gba", b"m" * 1536)
+    inbox(c, "Docs/readme.txt", b"r")
+    inbox(c, "Tiny.txt", b"t" * 5)
+    with open(os.path.join(c.games, "Inbox", "Huge.iso"), "wb") as fh:
+        fh.truncate(99 * 1024 * 1024 + 900 * 1024)  # sparse: "99.9 MB"
+    inbox(c, "A Rather Long File Name For The Files Screen To Cut Short (USA, Europe) (Rev 1).gba", b"x" * 2048)
+    os.symlink("Tiny.txt", os.path.join(c.games, "Inbox", "Link to Tiny"))
+    write(os.path.join(c.games, "PaperPlane", "readme.txt"), "PaperPlane\n")
+    # GAMES: Bios, Inbox, PaperPlane, Roms, Saves, States. Inbox: Docs/, A Rather Long..., Huge.iso,
+    # Link to Tiny, Metroid Fusion (USA).gba, Tiny.txt.
+    return (OPEN + c.settings_row("files") + "snap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX + "snap inbox\n"
+            "press DOWN\nsnap long-name\npress DOWN\nsnap sparse\npress DOWN\nsnap link\npress Y\npress DOWN\npress DOWN\n"
+            "press DOWN\npress DOWN\npress A\nwaitfiles\nsnap link-info\npress B\npress B\nwaitfiles\n"
+            "snap root-back\npress DOWN\npress A\nwaitfiles\nsnap paperplane\npress B\nwaitfiles\n"
+            "press DOWN\npress A\nwaitfiles\nsnap roms\npress R1\nsnap roms-page\npress R1\nsnap roms-end\n"
+            "press L1\npress L1\npress DOWN\npress DOWN\npress A\nwaitfiles\nsnap gba\npress B\nwaitfiles\npress B\n"
+            "waitfiles\npress DOWN\npress A\nwaitfiles\nsnap saves-empty\npress B\nwaitfiles\npress B\nsnap settings\n"
+            "press B\nsnap systems\nquit\n")
+
+
+@scene("files-wifi-row")
+def _files_wifi_row(c):
+    files_card(c, wifi=True)
+    return OPEN + c.settings_row("files") + "snap row\npress A\nwaitfiles\nsnap root\nquit\n"
+
+
+@scene("files-deep")
+def _files_deep(c):
+    files_card(c)
+    rel = "/".join(["A Folder With A Long Name %d" % i for i in range(1, 6)])
+    inbox(c, rel + "/game.gba", b"g")
+    walk = "press A\nwaitfiles\n" * 6
+    return files_open(c) + TO_INBOX + walk + "snap deep-path\npress UP\npress Y\npress DOWN\npress DOWN\npress DOWN\n" \
+        "press DOWN\npress A\nwaitfiles\nsnap deep-info\nquit\n"
+
+
+@scene("files-unreadable")
+def _files_unreadable(c):
+    files_card(c)
+    inbox(c, "Locked/x.gba", b"x")
+    c.unreadable = os.path.join(c.games, "Inbox", "Locked")
+    return (files_open(c) + TO_INBOX + "press Y\n" + "press DOWN\n" * 4 + "press A\nwaitfiles\nsnap info\npress B\n"
+            "press A\nwaitfiles\nsnap cannot-open\nquit\n")
+
+
+@scene("files-actions")
+def _files_actions(c):
+    files_card(c)
+    inbox(c, "a.gba", b"a" * 100)
+    s = files_open(c) + TO_INBOX + "press DOWN\npress Y\nsnap a0\n"
+    for i in range(1, 9):
+        s += f"press DOWN\nsnap a{i}\n"
+    s += "press B\npress B\nwaitfiles\npress DOWN\npress DOWN\npress Y\nsnap roms-actions\npress DOWN\npress DOWN\n" \
+         "press DOWN\npress A\nsnap protected\npress UP\npress UP\npress UP\npress UP\npress Y\nsnap pp-actions\n" \
+         "press B\nquit\n"
+    return s
+
+
+@scene("files-folder-ops")
+def _files_folder_ops(c):
+    files_card(c)
+    script = (files_open(c) + TO_INBOX +
+              "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap kb\n"
+              "press A\npress START\nwaitfiles\nsnap made\n"
+              "press Y\npress DOWN\npress DOWN\npress A\nsnap kb-rename\n"
+              "press B\npress X\npress A\npress START\nwaitfiles\nsnap renamed\n"
+              "press Y\npress DOWN\npress DOWN\npress A\n"
+              "press DOWN\npress LEFT\npress LEFT\npress A\npress START\nsnap bad\npress SELECT\n"
+              "press Y\n" + "press DOWN\n" * 5 + "press A\npress A\npress START\nwaitfiles\n"
+              "snap clash\npress Y\n" + "press DOWN\n" * 5 + "press A\npress START\nsnap empty-name\nquit\n")
+    return script
+
+
+@scene("files-rename-cursor")
+def _files_rename_cursor(c):
+    files_card(c)
+    inbox(c, "Café ☕.gba", b"c")
+    inbox(c, "x" * 251 + ".gba", b"x")  # 255 bytes: the most a name holds
+    inbox(c, "Zelda - A Very Long Name To Make The Field Of The Keyboard Scroll Along (USA, Europe) (Rev 1).gba", b"z")
+    rename = "press Y\npress DOWN\npress DOWN\npress A\n"
+    # Inbox: Café ☕.gba, xxx...x.gba, Zelda - A Very Long Name...
+    return (files_open(c) + TO_INBOX + rename + "snap utf8-end\n" + "press L1\n" * 4 + "snap utf8-moved\n"
+            "press SELECT\npress DOWN\n" + rename + "snap at-most\npress A\nsnap name-too-long\npress SELECT\n"
+            "press DOWN\n" + rename + "snap long-end\n" + "press L1\n" * 40 + "snap long-moved\n" +
+            "press L1\n" * 60 + "snap long-start\npress X\nsnap shift-layer\nquit\n")
+
+
+# Files' slowed copies (PP_FAKE_COPY_DELAY_US): 2 s after each 1 MiB, so a snap of the progress falls within that pause.
+COPY_DELAY_US = "2000000"
+
+
+@scene("files-copy")
+def _files_copy(c):
+    files_card(c)
+    inbox(c, "Metroid.gba", bytes(range(256)) * (BIG // 256))
+    # The snap at the middle of the pause after the first 1 MiB (no line marks that chunk's end): 1 s of margin on
+    # each side.
+    c.env["PP_FAKE_COPY_DELAY_US"] = COPY_DELAY_US
+    return (files_open(c) + TO_INBOX + "press Y\npress A\nsnap chosen\npress Y\nsnap paste-actions\npress B\n" +
+            INBOX_TO_GBA + "snap paste-here\npress START\nsleep 1000\nsnap copying\npress B\nsnap cancelling\n"
+            "waitfiles\nsnap cancelled\nquit\n")
+
+
+@scene("files-copied")
+def _files_copied(c):
+    files_card(c)
+    inbox(c, "Metroid.gba", b"m" * 2000)
+    inbox(c, "Small.gba", b"s" * 5000)
+    with open(os.path.join(c.games, "Inbox", "Big.iso"), "wb") as fh:
+        fh.truncate(4 * 1024 ** 3 + 1)
+    return (files_open(c) + TO_INBOX + "press DOWN\npress Y\npress A\n" + INBOX_TO_GBA + "press START\nwaitfiles\n"
+            "snap copied\npress B\nwaitfiles\npress B\nwaitfiles\npress DOWN\npress A\nwaitfiles\npress Y\npress A\n"
+            "press START\nwaitfiles\nsnap too-big\npress DOWN\npress DOWN\npress Y\npress DOWN\npress DOWN\npress DOWN\n"
+            "press A\npress START\nwaitfiles\nsnap copied-as\npress Y\npress DOWN\npress DOWN\npress DOWN\npress DOWN\n"
+            "press DOWN\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap selection-cleared\nquit\n")
+
+
+@scene("files-no-space")
+def _files_no_space(c):
+    files_card(c)
+    inbox(c, "Small.gba", b"s" * 5000)
+    c.env["PP_FAKE_FREE_BYTES"] = "1000"
+    return files_open(c) + TO_INBOX + "press Y\npress A\npress START\nwaitfiles\nsnap no-space\nquit\n"
+
+
+@scene("files-move-delete")
+def _files_move_delete(c):
+    files_card(c)
+    inbox(c, "Old.gba", b"o" * 10)
+    for rel in ("Dir/x.gba", "Dir/sub/y.gba"):
+        inbox(c, rel, b"x")
+    return (files_open(c) + TO_INBOX + "press DOWN\npress Y\npress DOWN\npress A\nsnap move-chosen\n" + INBOX_TO_GBA +
+            "press START\nwaitfiles\nsnap moved\n"
+            "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask\npress B\nsnap no\n"
+            "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress A\nwaitfiles\nsnap deleted\n"
+            "press B\nwaitfiles\npress B\nwaitfiles\npress UP\npress UP\npress A\nwaitfiles\n"
+            "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask-dir\npress A\nwaitfiles\nsnap dir-gone\n"
+            "press B\nwaitfiles\npress B\nsnap settings\npress B\nsnap systems\nquit\n")
+
+
+@scene("files-protected")
+def _files_protected(c):
+    files_card(c)
+    inbox(c, "x.gba", b"x")
+    return (files_open(c) + "press DOWN\npress DOWN\npress DOWN\npress Y\npress DOWN\npress DOWN\npress DOWN\npress A\n"
+            "snap refused\npress UP\npress UP\npress A\nwaitfiles\nsnap paperplane\npress Y\n" + "press DOWN\n" * 5 +
+            "press A\nsnap pp-refused\npress B\nwaitfiles\npress UP\npress A\nwaitfiles\npress Y\npress A\npress B\n"
+            "waitfiles\npress DOWN\npress A\nwaitfiles\npress START\nwaitfiles\nsnap pp-paste\nquit\n")
+
+
+@scene("files-marks")
+def _files_marks(c):
+    files_card(c)
+    for name, size in (("a.gba", 100), ("b.gba", 200), ("c.gba", 300), ("Dir/x.gba", 10)):
+        inbox(c, name, b"i" * size)
+    c.games_in("GBA", "b.gba", data=b"g" * 5)
+    return (files_open(c) + TO_INBOX + "press SELECT\npress DOWN\npress SELECT\npress DOWN\npress SELECT\n"
+            "snap marked\npress Y\nsnap marked-actions\npress A\nsnap chosen\n" + INBOX_TO_GBA +
+            "press Y\nsnap paste-actions\npress B\npress SELECT\nsnap marked-with-clip\npress SELECT\npress START\n"
+            "waitfiles\nsnap copied\nquit\n")
+
+
+@scene("files-select-all")
+def _files_select_all(c):
+    files_card(c)
+    for name in ("a.gba", "b.gba", "c.gba"):
+        inbox(c, name, b"i" * 10)
+    for d in ("Junk1/in", "Junk2"):
+        os.makedirs(os.path.join(c.games, d))
+    delete = "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\n"
+    return (files_open(c) + TO_INBOX + "press Y\n" + "press DOWN\n" * 7 + "press A\nsnap all\n"
+            "press Y\n" + "press DOWN\n" * 8 + "press A\nsnap cleared\npress B\nwaitfiles\n"
+            "press UP\npress SELECT\npress DOWN\npress DOWN\npress SELECT\npress DOWN\npress SELECT\n" + delete +
+            "snap ask-skipped\npress B\npress Y\npress DOWN\npress A\nsnap move-kept\npress UP\npress UP\npress UP\n"
+            "press SELECT\npress Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask-several\npress A\nwaitfiles\n"
+            "snap deleted-several\nquit\n")
+
+
+@scene("files-batch")
+def _files_batch(c):
+    files_card(c)
+    inbox(c, "1.gba", b"1" * 100)
+    inbox(c, "2.gba", b"2" * BIG)
+    inbox(c, "3.gba", b"3" * 100)
+    c.env["PP_FAKE_COPY_DELAY_US"] = COPY_DELAY_US
+    # 1.gba: one chunk then 2 s, its files_copy line; 2.gba starts then, its first chunk then 2 s: the snap 0.7 s in.
+    return (files_open(c) + TO_INBOX + "press Y\n" + "press DOWN\n" * 7 + "press A\npress Y\npress A\n" + INBOX_TO_GBA +
+            "press START\nwaitlog files_copy path=Inbox/1.gba \nsleep 700\nsnap progress\npress B\nsnap cancelling\n"
+            "waitfiles\nsnap cancelled\nquit\n")
+
+
+@scene("files-info")
+def _files_info(c):
+    files_card(c)
+    c.settings("time_zone=Europe/Paris\nclock=24\n")
+    inbox(c, "Zelda - The Minish Cap.gba", b"z" * 16 * 1024 * 1024)
+    for i in range(30):
+        inbox(c, "Big/sub%d/f%02d.bin" % (i % 3, i), b"b" * (1000 + i))
+    inbox(c, "Notes (read-only).txt", b"n" * 700)
+    os.chmod(os.path.join(c.games, "Inbox", "Notes (read-only).txt"), 0o444)
+    inbox(c, "Small.txt", b"s" * 10)
+    write(os.path.join(c.games, "PaperPlane", "readme.txt"), "PaperPlane\n")
+    info = "press Y\n" + "press DOWN\n" * 4 + "press A\nwaitfiles\n"
+    # Inbox: Big/, Notes (read-only).txt, Small.txt, Zelda. PaperPlane: logs/, readme.txt, settings.txt.
+    return (files_open(c) + TO_INBOX + info + "snap folder\npress B\npress DOWN\n" + info + "snap read-only-file\n"
+            "press B\npress DOWN\n" + info + "snap small\npress B\npress DOWN\n" + info + "snap file\npress B\n"
+            "press B\nwaitfiles\npress DOWN\npress A\nwaitfiles\npress DOWN\n" + info + "snap paperplane-file\n"
+            "press B\npress B\nwaitfiles\npress DOWN\n" + info + "snap protected\nquit\n")
+
+
+@scene("files-info-counting")
+def _files_info_counting(c):
+    files_card(c)
+    c.settings("clock=12\n")
+    for i in range(3):
+        inbox(c, "Big/f%d.bin" % i, b"b")
+    c.env["PP_FAKE_COPY_DELAY_US"] = "25000000"  # 2.5 s an entry
+    info = "press Y\n" + "press DOWN\n" * 4 + "press A\n"
+    return files_open(c) + TO_INBOX + info + "sleep 800\nsnap counting\npress B\nsnap closed\nquit\n"
+
+
+@scene("files-messages")
+def _files_messages(c):
+    files_card(c)
+    inbox(c, "Docs/readme.txt", b"r")
+    inbox(c, "a.gba", b"a")
+    actions = lambda n: "press Y\n" + "press DOWN\n" * n + "press A\n"
+    into = "press A\nwaitfiles\npress START\nwaitfiles\n"
+    return (files_open(c) + TO_INBOX + actions(6) + "snap nothing-to-paste\n" + actions(8) + "snap nothing-selected\n" +
+            "press Y\npress A\n" + into + "snap into-itself\npress B\nwaitfiles\npress DOWN\npress SELECT\n"
+            "snap one-selected\npress Y\nsnap one-selected-actions\npress B\nquit\n")
+
+
+@scene("files-empty-dir")
+def _files_empty_dir(c):
+    files_card(c)
+    return files_open(c) + TO_INBOX + "snap empty\npress Y\nsnap empty-actions\npress DOWN\npress DOWN\npress DOWN\n" \
+        "press DOWN\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap select-all-refused\nquit\n"
+
+
+# ---- box art and clips ----
+
+def media_card(c):
+    few_systems(c, gba=False)
+    gba = os.path.join(c.games, "Roms", "GBA")
+    names = ["Advance Wars", "Golden Sun", "Kirby", "Metroid", "Pokemon Emerald", "Wario Land",
+             "Zelda - The Minish Cap (USA, Europe) (Virtual Console) (Rev 1)"]
+    for n in names:
+        write(os.path.join(gba, n + ".gba"), b"")
+    write(os.path.join(gba, "boxart", "Advance Wars.png"), png_bytes(200, 300, (0xE0, 0x30, 0x20, 0xFF)))
+    shutil.copy(c.media("art-blue.jpg"), os.path.join(gba, "boxart", "Golden Sun.jpg"))
+    shutil.copy(c.media("art-noisy-500x700.png"), os.path.join(gba, "boxart", "Kirby.png"))
+    # Metroid: none. Pokemon Emerald: alpha over the area's colour. Wario Land: wider than tall.
+    shutil.copy(c.media("art-alpha.png"), os.path.join(gba, "boxart", "Pokemon Emerald.png"))
+    shutil.copy(c.media("art-1500x2000.jpg"), os.path.join(gba, "boxart", "Wario Land.jpg"))
+    write(os.path.join(gba, "boxart", "Zelda - The Minish Cap (USA, Europe) (Virtual Console) (Rev 1).png"),
+          png_bytes(400, 220, (0x20, 0xA0, 0x60, 0xFF)))
+    return gba
+
+
+@scene("media-art")
+def _media_art(c):
+    media_card(c)
+    return (OPEN + "press A\nwait\nwaitart\nsnap png\npress DOWN\nwaitart\nsnap jpg\npress DOWN\nwaitart\nsnap big\n"
+            "press DOWN\nsnap none\npress DOWN\nwaitart\nsnap alpha\npress DOWN\nwaitart\nsnap wide-jpg\npress DOWN\nwaitart\nsnap long-name\n"
+            "press START\nsnap settings\npress B\nwaitart\nsnap back\n" + HOLD_POWER + "snap power\nquit\n")
+
+
+@scene("media-clip")
+def _media_clip(c):
+    gba = media_card(c)
+    os.makedirs(os.path.join(gba, "video"))
+    shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Metroid.mp4"))
+    return OPEN + "press A\nwait\npress DOWN\npress DOWN\npress DOWN\nwaitclip\nsnap clip\nquit\n"
+
+
+@scene("media-video-only")
+def _media_video_only(c):
+    few_systems(c, gba=False)
+    gba = os.path.join(c.games, "Roms", "GBA")
+    for n in ("Advance Wars", "Golden Sun"):
+        write(os.path.join(gba, n + ".gba"), b"")
+    os.makedirs(os.path.join(gba, "video"))
+    shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Golden Sun.mp4"))
+    return (OPEN + "press A\nwait\nsleep 1200\nsnap no-clip\npress DOWN\nwaitclip\nsnap clip\npress B\n" +
+            c.settings_row("game_video") + "press LEFT\npress B\npress A\nwait\nsleep 300\nsnap video-off\nquit\n")
+
+
+# ---- running ----
+
+# Scenes that wait long (seconds, about): started first.
+SLOW = {"power-over-screens": 5, "files-batch": 4, "systems": 3, "no-card": 3, "wifi-off-timeout": 2.3,
+        "wifi-connect-timeout": 2.3, "media-video-only": 2.4, "xfer-on": 2.2, "files-copy": 2, "wifi-list": 2,
+        "files-info-counting": 1.9, "wifi-on-timeout": 1.5, "wifi-scan-timeout": 1.5, "media-art": 1.2, "grid": 1.1,
+        "accents": 1.1, "media-clip": 0.9}
+
+def build(plat, outdir, extra=(), src=None):
+    args, *_ = PLATFORMS[plat]
+    common = ["make", "-s", "-C", src or ROOT] + args + [f"HOSTOUT={outdir}", "PP_VERSION=layout-ref"] + list(extra)
+    for target in ("host", "media-host"):
+        r = subprocess.run(common + [target], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"make {target} {' '.join(args)} failed:\n{r.stdout}{r.stderr}")
+
+
+FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
+TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
+# A stand-in /proc/meminfo for About's Memory: 212 MB used of 984 MB.
+MEMINFO = "MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n"
+
+
+def base_step():
+    """The base text size step for the fake display's size (src/core/ui.c pp_ui_host_base_step): 2 from 960
+    wide (a host override for the references and screenshots), else 1."""
+    w = int(FAKE_SIZE.split("x")[0]) if FAKE_SIZE else 720
+    return 2 if w >= 960 else 1
+
+
+def run_menu(argv, timeout, **kw):
+    """subprocess.run(argv, capture_output=True, text=True, timeout=timeout) in a session of its own, as
+    tests/test_menu.py run_menu: a stand-in RetroArch left by a timed-out scene is killed with the group."""
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, **kw)
+
+    def end_group():
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            end_group()
+            out, err = p.communicate()
+            raise subprocess.TimeoutExpired(argv, timeout, out, err)
+    finally:
+        end_group()
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
+def base_env():
+    e = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "USER") if k in os.environ}
+    e.update(ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", MALLOC_ARENA_MAX="1", LANG="C", LC_ALL="C")
+    if FAKE_SIZE:
+        e["PP_FAKE_SIZE"] = FAKE_SIZE
+    e["PP_THEME_DIR"] = THEME_DIR  # Art Book Next's folder (scripts/build_theme.py)
+    return e
+
+
+def snaps_of(script):
+    return [line.split()[1] for line in script.splitlines() if line.startswith("snap ")]
+
+
+def run_scene(plat, name, fn, bindir, outdir, logs=None):
+    """One menu process. Returns (name, {frame: path}, seconds, error or None). logs: its output goes in
+    logs[name]."""
+    tmp = tempfile.mkdtemp(prefix=f"pp-layout-{plat}-{name}-")
+    t0 = time.monotonic()
+    try:
+        c = Card(plat, tmp, bindir)
+        c.unreadable = None
+        script = fn(c)
+        c.finish()
+        if c.unreadable:
+            os.chmod(c.unreadable, 0)
+        path = os.path.join(c.run, "script.txt")
+        write(path, script)
+        env = base_env()
+        env.update(c.env)
+        env["PP_SCRIPT"] = path
+        timeout = dict((n, t) for n, _, _, t in SCENES)[name]
+        err = None
+        try:
+            r = run_menu([os.path.join(bindir, "pp-menu-host")], timeout, env=env, cwd=c.run)
+            log_text = r.stdout + "\n--- stderr ---\n" + r.stderr
+            if r.returncode:
+                err = f"exit {r.returncode}"
+            elif "gave up after" in r.stderr or "not there after" in r.stderr:
+                err = "a script wait gave up"
+        except subprocess.TimeoutExpired as e:
+            log_text = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            err = "timed out"
+        want = snaps_of(script) + c.auto
+        got, missing = {}, []
+        for s in want:
+            src = os.path.join(c.frames, s + ".fb")
+            if not os.path.exists(src):
+                missing.append(s)
+                continue
+            dst = os.path.join(outdir, f"{name}.{s}.fb")
+            shutil.move(src, dst)
+            _, w, h, _ = PLATFORMS[plat]
+            if os.path.getsize(dst) != w * h * 4:
+                missing.append(s + " (wrong size)")
+                continue
+            got[f"{name}.{s}"] = dst
+        if logs is not None:
+            logs[name] = log_text
+        if missing:
+            err = (err + "; " if err else "") + "no frame " + ", ".join(missing)
+        if err:
+            log = os.path.join(outdir, f"{name}.log")
+            write(log, log_text)
+            err += f" (log: {log})"
+        return name, got, time.monotonic() - t0, err
+    finally:
+        for d, dirs, _ in os.walk(tmp):
+            for n in dirs:
+                try:
+                    os.chmod(os.path.join(d, n), 0o755)
+                except OSError:
+                    pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def scenes_for(plat, only=None):
+    def runs(n, plats):
+        if plat == "r36s":
+            return n in R36S_SCENES
+        return plats is None or plat in plats
+    return [(n, fn) for n, fn, plats, _ in SCENES if runs(n, plats) and (not only or n in only)]
+
+
+def tour(plat, outdir, bindir, jobs, only=None):
+    """Every scene of the platform; the frames into outdir. Returns ({frame: path}, {scene: s}, errors)."""
+    os.makedirs(outdir, exist_ok=True)
+    frames, times, errors = {}, {}, []
+    todo = scenes_for(plat, only)
+    # The slowest first (their scripts' waits), so that they do not start last.
+    todo.sort(key=lambda t: -SLOW.get(t[0], 0))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = [ex.submit(run_scene, plat, n, fn, bindir, outdir) for n, fn in todo]
+        for f in concurrent.futures.as_completed(futs):
+            name, got, secs, err = f.result()
+            frames.update(got)
+            times[name] = secs
+            if err:
+                errors.append(f"{name}: {err}")
+    return frames, times, errors
+
+
+def sha(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+MANIFEST = {}  # --manifest: another file than tests/layout_ref/<platform>.sha256
+
+
+def manifest_path(plat):
+    return MANIFEST.get(plat) or os.path.join(REF, plat + ".sha256")
+
+
+def read_manifest(plat):
+    out = {}
+    with open(manifest_path(plat)) as fh:
+        for line in fh:
+            if line.strip() and not line.startswith("#"):
+                h, name = line.split()
+                out[name] = h
+    return out
+
+
+def write_manifest(plat, frames, hashes=None):
+    os.makedirs(REF, exist_ok=True)
+    _, w, h, rot = PLATFORMS[plat]
+    hashes = hashes or {n: sha(p) for n, p in frames.items()}
+    text = (f", base text size step {base_step()}" if base_step() != 1 else "") + \
+        ("" if TEXT_SIZE == "normal" else ", text size Large (settings.txt text_size=large)")
+    with open(manifest_path(plat), "w") as fh:
+        build = f"PLATFORM={plat}" if plat != "r36s" else \
+            "PLATFORM=rk3326 as the R36S (pp_screen=640x480 pp_rotate=0, PP_CAP_WIFI 0: R36S_FACTS)"
+        fh.write(f"# tests/layout_tour.py: SHA-256 of each frame's scanout memory ({w}x{h} XRGB8888"
+                 f"{', rotated 180' if rot else ''}), host build {build}, PP_VERSION=layout-ref{text}.\n")
+        for name in sorted(hashes):
+            fh.write(f"{hashes[name]}  {name}\n")
+
+
+# ---- pictures ----
+
+def load_fb(path):
+    if path.endswith(".gz"):
+        with gzip.open(path, "rb") as fh:
+            return fh.read()
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def to_panel(data, rot):
+    """What the panel shows: on the V4, memory row 0 is the panel's bottom and column 0 its right."""
+    if not rot:
+        return data
+    a = array.array("I", data)
+    a.reverse()
+    return a.tobytes()
+
+
+def write_png(path, data, w, h, rgb=False):
+    """XRGB8888 scanout memory (B, G, R, X bytes) or, rgb=True, RGB bytes, as an RGB PNG."""
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)
+        if rgb:
+            rows += data[y * w * 3:(y + 1) * w * 3]
+            continue
+        row = data[y * w * 4:(y + 1) * w * 4]
+        px = bytearray(w * 3)
+        px[0::3] = row[2::4]
+        px[1::3] = row[1::4]
+        px[2::3] = row[0::4]
+        rows += px
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                 chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+
+
+def diff_image(new, ref, w, h):
+    """RGB: the reference dimmed to a third, every changed pixel magenta. Also the count and box."""
+    a = array.array("I", new)
+    b = array.array("I", ref)
+    out = bytearray(w * h * 3)
+    n, box = 0, [w, h, -1, -1]
+    for i in range(w * h):
+        p = b[i]
+        if (a[i] ^ p) & 0xFFFFFF:
+            out[i * 3:i * 3 + 3] = b"\xff\x00\xff"
+            n += 1
+            x, y = i % w, i // w
+            box = [min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)]
+        else:
+            out[i * 3] = ((p >> 16) & 0xFF) // 3
+            out[i * 3 + 1] = ((p >> 8) & 0xFF) // 3
+            out[i * 3 + 2] = (p & 0xFF) // 3
+    return bytes(out), n, box
+
+
+def sheet(plat, frames, path, cols=6, scale=3):
+    """A contact sheet: every frame at a third of its size, in name order, 4 px apart."""
+    _, w, h, rot = PLATFORMS[plat]
+    names = sorted(frames)
+    tw, th = w // scale, h // scale
+    rows = (len(names) + cols - 1) // cols
+    W, H = cols * (tw + 4) + 4, rows * (th + 4) + 4
+    img = bytearray(b"\x40" * (W * H * 3))
+    for k, name in enumerate(names):
+        p = to_panel(load_fb(frames[name]), rot)
+        ox, oy = 4 + (k % cols) * (tw + 4), 4 + (k // cols) * (th + 4)
+        for y in range(th):
+            src = p[(y * scale) * w * 4:(y * scale + 1) * w * 4]
+            line = bytearray(tw * 3)
+            line[0::3] = src[2::4 * scale][:tw]
+            line[1::3] = src[1::4 * scale][:tw]
+            line[2::3] = src[0::4 * scale][:tw]
+            at = ((oy + y) * W + ox) * 3
+            img[at:at + tw * 3] = line
+    write_png(path, bytes(img), W, H, rgb=True)
+    return names
+
+
+def save_pngs(plat, frames, pngdir):
+    _, w, h, rot = PLATFORMS[plat]
+    os.makedirs(pngdir, exist_ok=True)
+    for name, path in frames.items():
+        write_png(os.path.join(pngdir, name + ".png"), to_panel(load_fb(path), rot), w, h)
+
+
+def html_index(plat, names, pngdir):
+    items = "\n".join(f'<figure><img src="{n}.png" loading="lazy" alt="{n}"><figcaption>{n}</figcaption></figure>'
+                      for n in names)
+    write(os.path.join(pngdir, "index.html"),
+          f"<!doctype html><meta charset=utf-8><title>Layout reference {plat}</title>"
+          "<style>body{background:#222;color:#ddd;font:13px sans-serif;margin:16px}"
+          "figure{display:inline-block;margin:6px}img{width:360px;display:block}</style>"
+          f"<h1>Layout reference: {plat}, {len(names)} frames</h1>\n{items}\n")
+
+
+# ---- commands ----
+
+_tl = threading.local()
+
+
+def say(*parts):
+    """A line of the report: printed, or kept for the platform's turn when platforms run together."""
+    line = " ".join(str(p) for p in parts)
+    buf = getattr(_tl, "buf", None)
+    if buf is None:
+        print(line, flush=True)
+    else:
+        buf.append(line)
+
+
+def bin_dir(plat):
+    return os.path.join(ROOT, "out", "layout", plat)
+
+
+def cmd_tour(plat, args):
+    bindir = bin_dir(plat)
+    t0 = time.monotonic()
+    build(plat, bindir)
+    t_build = time.monotonic() - t0
+    out = os.path.join(args.out, plat) if args.out else os.path.join(ROOT, "out", "layout", "tour", plat)
+    shutil.rmtree(out, ignore_errors=True)
+    t1 = time.monotonic()
+    frames, times, errors = tour(plat, out, bindir, args.jobs, args.only)
+    t_run = time.monotonic() - t1
+    say(f"{plat}: {len(frames)} frames from {len(times)} scenes in {t_run:.1f} s (build {t_build:.1f} s) -> {out}")
+    if args.png:
+        save_pngs(plat, frames, os.path.join(out, "png"))
+        html_index(plat, sorted(frames), os.path.join(out, "png"))
+    if args.sheet:
+        sheet(plat, frames, os.path.join(out, "sheet.png"))
+    if args.save_ref:
+        ref = os.path.join(args.save_ref, plat)
+        shutil.rmtree(ref, ignore_errors=True)
+        os.makedirs(ref)
+        for name, path in frames.items():
+            with open(path, "rb") as fi, gzip.open(os.path.join(ref, name + ".fb.gz"), "wb", 9) as fo:
+                fo.write(fi.read())
+    for e in sorted(errors):
+        say("  ERROR", e)
+    if args.times:
+        for n, s in sorted(times.items(), key=lambda t: -t[1]):
+            say(f"  {s:5.1f} s  {n}")
+    return frames, errors
+
+
+def cmd_update(plat, args):
+    frames, errors = cmd_tour(plat, args)
+    if errors:
+        say(f"{plat}: not written: errors above")
+        return 1
+    write_manifest(plat, frames)
+    say(f"{plat}: wrote {manifest_path(plat)} ({len(frames)} frames)")
+    return 0
+
+
+def layout_rules(plat, bindir):
+    """The layout's rules at both sizes (src/core/ui.c pp_ui_layout_check: what were _Static_asserts while
+    the size was built in). Says each size's line; True if every rule holds."""
+    r = run_menu([os.path.join(bindir, "pp-menu-host")], 60, env=dict(base_env(), PP_LAYOUT_CHECK="1"))
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("layout_check ")]
+    for ln in lines:
+        say(f"{plat}: {ln}")
+    if r.returncode or len(lines) < 2:
+        say(f"{plat}: layout rules FAILED (exit {r.returncode}){chr(10) + r.stderr if r.stderr else ''}")
+        return False
+    return True
+
+
+def cmd_check(plat, args):
+    want = read_manifest(plat)
+    bindir = bin_dir(plat)
+    t0 = time.monotonic()
+    build(plat, bindir)
+    rules_ok = layout_rules(plat, bindir)
+    out = os.path.join(ROOT, "out", "layout", "check", plat)
+    shutil.rmtree(out, ignore_errors=True)
+    frames, times, errors = tour(plat, out, bindir, args.jobs, args.only)
+    got = {n: sha(p) for n, p in frames.items()}
+    only = set(args.only or [])
+    if only:
+        want = {n: h for n, h in want.items() if n.split(".", 1)[0] in only}
+    changed = sorted(n for n in want if n in got and got[n] != want[n])
+    missing = sorted(n for n in want if n not in got)
+    extra = sorted(n for n in got if n not in want)
+    secs = time.monotonic() - t0
+    ok = rules_ok and not (changed or missing or extra or errors)
+    say(f"{plat}: {len(got)} frames, {len(want) - len(changed) - len(missing)} as the reference, "
+          f"{len(changed)} changed, {len(missing)} missing, {len(extra)} new; {secs:.1f} s")
+    for e in sorted(errors):
+        say("  ERROR", e)
+    for n in missing:
+        say("  missing", n)
+    for n in extra:
+        say("  new", n)
+    if changed:
+        report_changes(plat, changed, frames, args)
+    return 0 if ok else 1
+
+
+def ref_bin_of_rev(rev, plat):
+    """--ref-rev: the host build of git revision REV for PLAT (its tree from git archive, read only; built once into
+    out/layout/ref-rev/<rev>/), as a --ref-bin."""
+    import re as _re
+    top = os.path.join(ROOT, "out", "layout", "ref-rev", _re.sub(r"[^A-Za-z0-9._-]", "_", rev))
+    src = os.path.join(top, "src")
+    if not os.path.exists(os.path.join(src, ".unpacked")):
+        shutil.rmtree(src, ignore_errors=True)
+        os.makedirs(src)
+        arc = subprocess.run(["git", "-C", ROOT, "archive", "--format=tar", rev], capture_output=True)
+        if arc.returncode:
+            raise SystemExit(f"--ref-rev {rev}: {arc.stderr.decode(errors='replace')}")
+        subprocess.run(["tar", "-x", "-C", src], input=arc.stdout, check=True)
+        open(os.path.join(src, ".unpacked"), "w").close()
+    out = os.path.join(top, plat)
+    build(plat, os.path.abspath(out), src=src)
+    return out
+
+
+def report_changes(plat, changed, frames, args):
+    _, w, h, rot = PLATFORMS[plat]
+    ddir = args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", plat)
+    shutil.rmtree(ddir, ignore_errors=True)
+    os.makedirs(ddir)
+    refs = {}
+    ref_dir = os.path.join(args.ref_dir, plat) if args.ref_dir else os.path.join(ROOT, "out", "layout", "ref", plat)
+    if args.ref_dir and not os.path.isdir(ref_dir):
+        ref_dir = args.ref_dir
+    if getattr(args, "ref_rev", None) and not args.ref_bin:
+        args.ref_bin = ref_bin_of_rev(args.ref_rev, plat)
+    if args.ref_bin:
+        rdir = os.path.join(ddir, "ref-frames")
+        scenes = sorted({n.split(".", 1)[0] for n in changed})
+        rbin = os.path.join(args.ref_bin, plat) if os.path.isdir(os.path.join(args.ref_bin, plat)) else args.ref_bin
+        got, _, errs = tour(plat, rdir, os.path.abspath(rbin), args.jobs, scenes)
+        refs.update(got)
+        for e in errs:
+            say("  reference ERROR", e)
+    elif os.path.isdir(ref_dir):
+        for n in changed:
+            for ext in (".fb", ".fb.gz"):
+                if os.path.exists(os.path.join(ref_dir, n + ext)):
+                    refs[n] = os.path.join(ref_dir, n + ext)
+    for n in changed:
+        new = load_fb(frames[n])
+        write_png(os.path.join(ddir, n + ".new.png"), to_panel(new, rot), w, h)
+        if n not in refs:
+            say(f"  changed {n}: no reference frame (give --ref-rev HEAD, --ref-dir or --ref-bin)")
+            continue
+        ref = load_fb(refs[n])
+        write_png(os.path.join(ddir, n + ".ref.png"), to_panel(ref, rot), w, h)
+        img, count, box = diff_image(to_panel(new, rot), to_panel(ref, rot), w, h)
+        write_png(os.path.join(ddir, n + ".diff.png"), img, w, h, rgb=True)
+        if count:
+            say(f"  changed {n}: {count} pixels in x {box[0]}-{box[2]}, y {box[1]}-{box[3]} (panel)")
+        else:
+            say(f"  changed {n}: no pixel differs from the reference frame given (its unused fourth bytes, or "
+                "a reference that is not the manifest's)")
+    say(f"  pictures in {ddir}")
+
+
+SIZES = ["720x540", "720x480", "640x480", "720x720", "854x480", "960x720", "1024x768"]
+REF_BIN = os.path.join(ROOT, "out", "layout", "ref-bin")
+
+
+def size_combos(args):
+    """The other sizes' references: the five sizes no device has yet in Normal, all seven in Large;
+    --size and --text pick some."""
+    combos = [(z, "normal") for z in SIZES[2:]] + [(z, "large") for z in SIZES]
+    return [(z, t) for z, t in combos if (not args.size or z == args.size) and (not args.text or t == args.text)]
+
+
+def set_size(plat, size, text):
+    global FAKE_SIZE, TEXT_SIZE
+    sw, sh = (int(v) for v in size.split("x"))
+    mk, _, _, rot = PLATFORMS[plat]
+    PLATFORMS[plat] = (mk, sw, sh, rot)
+    FAKE_SIZE, TEXT_SIZE = size, text
+
+
+def cmd_sizes(args, update):
+    """--check sizes, --update sizes: the h700 build at the other sizes (size_combos), one manifest each
+    (tests/layout_ref/h700-<WxH>-<text>.sha256); frames hashed and deleted one size at a time."""
+    plat = "h700"
+    bindir = bin_dir(plat)
+    t0 = time.monotonic()
+    build(plat, bindir)
+    say(f"sizes: build {time.monotonic() - t0:.1f} s")
+    rules_ok = layout_rules(plat, bindir)
+    rc = 0 if rules_ok else 1
+    ref_bin = args.ref_bin or (REF_BIN if os.path.isdir(os.path.join(REF_BIN, plat)) else None)
+    for size, text in size_combos(args):
+        set_size(plat, size, text)
+        MANIFEST[plat] = os.path.join(REF, f"{plat}-{size}-{text}.sha256")
+        out = os.path.join(ROOT, "out", "layout", "sizes", f"{size}-{text}")
+        shutil.rmtree(out, ignore_errors=True)
+        t1 = time.monotonic()
+        try:
+            frames, times, errors = tour(plat, out, bindir, args.jobs, args.only)
+            got = {n: sha(p) for n, p in frames.items()}
+            secs = time.monotonic() - t1
+            if update:
+                if errors:
+                    for e in sorted(errors):
+                        say("  ERROR", e)
+                    say(f"{plat} {size} {text}: not written: errors above")
+                    rc = 1
+                    continue
+                write_manifest(plat, frames, got)
+                say(f"{plat} {size} {text}: wrote {manifest_path(plat)} ({len(got)} frames); {secs:.1f} s")
+                continue
+            want = read_manifest(plat)
+            if args.only:
+                want = {n: h for n, h in want.items() if n.split(".", 1)[0] in set(args.only)}
+            changed = sorted(n for n in want if n in got and got[n] != want[n])
+            missing = sorted(n for n in want if n not in got)
+            extra = sorted(n for n in got if n not in want)
+            say(f"{plat} {size} {text}: {len(got)} frames, {len(want) - len(changed) - len(missing)} as the reference, "
+                f"{len(changed)} changed, {len(missing)} missing, {len(extra)} new; {secs:.1f} s")
+            for e in sorted(errors):
+                say("  ERROR", e)
+            for n in missing:
+                say("  missing", n)
+            for n in extra:
+                say("  new", n)
+            if changed:
+                sub = argparse.Namespace(**vars(args))
+                sub.ref_bin = ref_bin
+                sub.ref_dir = None
+                sub.diff_dir = os.path.join(args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", "sizes"), f"{size}-{text}")
+                report_changes(plat, changed, frames, sub)
+            if changed or missing or extra or errors:
+                rc = 1
+        finally:
+            shutil.rmtree(out, ignore_errors=True)  # no frames kept (disk)
+            rdir = os.path.join(args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", "sizes"), f"{size}-{text}", "ref-frames")
+            shutil.rmtree(rdir, ignore_errors=True)
+    if update and rc == 0 and not args.only:
+        dst = os.path.join(REF_BIN, plat)
+        shutil.rmtree(dst, ignore_errors=True)
+        os.makedirs(dst)
+        for name in ("pp-menu-host", "pp-media-host"):
+            shutil.copy2(os.path.join(bindir, name), os.path.join(dst, name))
+        say(f"sizes: the reference build saved in {dst}")
+    say(f"sizes: {time.monotonic() - t0:.1f} s")
+    return rc
+
+
+def cmd_timing(plat, args):
+    """Host timing of the tour, as a later comparison point: the build without sanitizers (SAN=), one
+    scene at a time; per scene the menu's CPU time (with its children: the media helper, stand-ins),
+    its log's first frame, key_to_screen and the grid's first draw."""
+    import re
+    import resource
+    bindir = os.path.join(ROOT, "out", "layout", "timing", plat)
+    build(plat, bindir, ["SAN="])
+    out = os.path.join(ROOT, "out", "layout", "timing", plat, "frames")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    rows, t_all = [], time.monotonic()
+    for name, fn in scenes_for(plat, args.only):
+        logs = {}
+        r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        _, got, secs, err = run_scene(plat, name, fn, bindir, out, logs)
+        r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = (r1.ru_utime - r0.ru_utime + r1.ru_stime - r0.ru_stime) * 1000
+        log = logs.get(name, "")
+        ff = re.search(r"first_frame ms_since_start=(\d+)", log)
+        k2s = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=(\S+)", log)
+        grid = re.search(r"grid_first_draw items=\d+ icons_decoded=\d+ decode_us=(\d+) draw_us=(\d+)", log)
+        rows.append((name, len(got), secs, cpu, int(ff.group(1)) if ff else -1,
+                     max((int(m) for m, _, _ in k2s), default=-1), sum(int(k) for _, k, _ in k2s),
+                     f"{grid.group(1)}/{grid.group(2)}" if grid else "-", err))
+    lines = [f"# tests/layout_tour.py --timing {plat}: host build without sanitizers, one scene at a time",
+             f"# {len(rows)} scenes, {sum(r[1] for r in rows)} frames, {time.monotonic() - t_all:.1f} s",
+             "scene                          frames  wall_s  cpu_ms  first_frame_ms  key_to_screen_max_ms  keys  "
+             "grid_decode/draw_us"]
+    for n, f, w, c, ff, k, keys, g, err in rows:
+        lines.append(f"{n:30s} {f:6d} {w:7.2f} {c:7.0f} {ff:15d} {k:21d} {keys:5d}  {g}" + (f"  ERROR {err}" if err else ""))
+    cpu = [r[3] for r in rows]
+    lines.append(f"total cpu_ms {sum(cpu):.0f}, median per scene {sorted(cpu)[len(cpu) // 2]:.0f}; "
+                 f"key_to_screen max over scenes {max(r[5] for r in rows)} ms")
+    text = "\n".join(lines) + "\n"
+    if args.timing_out:
+        write(args.timing_out if len(args.timing_out) and not os.path.isdir(args.timing_out)
+              else os.path.join(args.timing_out, f"timing-{plat}.txt"), text)
+    for line in lines[:2] + lines[-1:]:
+        say(line)
+    return 1 if any(r[-1] for r in rows) else 0
+
+
+def cmd_twice(plat, args):
+    bindir = bin_dir(plat)
+    build(plat, bindir)
+    runs = []
+    for k in range(args.runs):
+        out = os.path.join(ROOT, "out", "layout", f"twice-{k}", plat)
+        shutil.rmtree(out, ignore_errors=True)
+        t0 = time.monotonic()
+        frames, times, errors = tour(plat, out, bindir, args.jobs, args.only)
+        say(f"{plat} run {k + 1}: {len(frames)} frames, {time.monotonic() - t0:.1f} s, {len(errors)} errors")
+        for e in errors:
+            say("  ERROR", e)
+        runs.append({n: sha(p) for n, p in frames.items()})
+    bad = sorted({n for r in runs[1:] for n in set(r) | set(runs[0]) if r.get(n) != runs[0].get(n)})
+    for n in bad:
+        say("  differs between runs:", n)
+    say(f"{plat}: {len(bad)} frames differ between {args.runs} runs")
+    return 1 if bad else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three) or sizes (the others)")
+    g.add_argument("--update", metavar="PLATFORM", help="as --check")
+    g.add_argument("--tour", metavar="PLATFORM")
+    g.add_argument("--twice", metavar="PLATFORM", help="run the tour --runs times and compare")
+    g.add_argument("--timing", metavar="PLATFORM", help="host timing of the tour, without sanitizers, one scene at a time")
+    g.add_argument("--record", action="store_true", help="every reference in one command: --update all, then --update "
+                                                          "sizes, the frames kept as out/layout/ref for --check's pictures")
+    ap.add_argument("--out", help="--tour, --update: the frames go to OUT/<platform> (default out/layout/tour/<platform>)")
+    ap.add_argument("--png", action="store_true", help="--tour: also a panel-view PNG of each frame, and index.html")
+    ap.add_argument("--sheet", action="store_true", help="--tour: also sheet.png, every frame at a third")
+    ap.add_argument("--save-ref", metavar="DIR", help="--tour, --update: also each frame as DIR/<platform>/<frame>.fb.gz "
+                                                      "(--check's --ref-dir default is out/layout/ref/<platform>)")
+    ap.add_argument("--ref-dir", help="--check: reference frames, REF_DIR/<platform>/<frame>.fb or .fb.gz (or REF_DIR/<frame>...)")
+    ap.add_argument("--ref-rev", metavar="REV", help="--check: on a change, the pictures against git revision REV's "
+                                                     "build (git archive; HEAD for what is committed)")
+    ap.add_argument("--ref-bin", help="--check: a reference build's directory, REF_BIN/<platform>/ or REF_BIN/ "
+                                      "(pp-menu-host, pp-media-host)")
+    ap.add_argument("--diff-dir", help="--check: where the pictures of changed frames go")
+    ap.add_argument("--manifest", help="--check, --update: this file instead of tests/layout_ref/<platform>.sha256 "
+                                       "(one platform)")
+    ap.add_argument("--only", type=lambda s: s.split(","), help="scenes, comma-separated")
+    ap.add_argument("--jobs", type=int, default=max(4, min(16, os.cpu_count() or 4)))
+    ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--times", action="store_true", help="each scene's run time")
+    ap.add_argument("--timing-out", metavar="DIR", help="--timing: write DIR/timing-<platform>.txt")
+    ap.add_argument("--size", metavar="WxH", help="--tour: the panel's size instead of the platform's (default out dir "
+                                                 "out/layout/tour-WxH/); --check sizes, --update sizes: that size only")
+    ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
+                                                                 "--check sizes, --update sizes: that one only")
+    args = ap.parse_args()
+    if args.record:
+        # The one command after an agreed change of the screens: every manifest written again, then read as a diff.
+        args.update, args.save_ref = "all", args.save_ref or os.path.join(ROOT, "out", "layout", "ref")
+        rc = 0
+        for p in PLATFORMS:
+            rc |= cmd_update(p, args)
+        args.update = "sizes"
+        rc |= cmd_sizes(args, True)
+        return rc
+    plat_arg = args.check or args.update or args.tour or args.twice or args.timing
+    if plat_arg == "sizes":
+        if not (args.check or args.update):
+            ap.error("sizes: with --check or --update")
+        if args.size and args.size not in SIZES:
+            ap.error(f"--size: one of {', '.join(SIZES)}")
+        return cmd_sizes(args, bool(args.update))
+    if args.text:
+        if not args.tour:
+            ap.error("--text: with --tour or sizes")
+        global TEXT_SIZE
+        TEXT_SIZE = args.text
+    plats = list(PLATFORMS) if plat_arg == "all" else [plat_arg]
+    for p in plats:
+        if p not in PLATFORMS:
+            ap.error(f"unknown platform {p}: rk3326, h700, r36s or all")
+    if args.size:
+        global FAKE_SIZE
+        try:
+            sw, sh = (int(v) for v in args.size.lower().split("x"))
+        except ValueError:
+            ap.error("--size: WxH, as 640x480")
+        if not args.tour:
+            ap.error("--size: with --tour or sizes (the references are at the platforms' own sizes)")
+        FAKE_SIZE = f"{sw}x{sh}"
+        for p in plats:
+            mk, _, _, rot = PLATFORMS[p]
+            PLATFORMS[p] = (mk, sw, sh, rot)
+        if not args.out:
+            args.out = os.path.join(ROOT, "out", "layout", f"tour-{FAKE_SIZE}" + ("" if TEXT_SIZE == "normal" else f"-{TEXT_SIZE}"))
+    if args.manifest:
+        if len(plats) != 1:
+            ap.error("--manifest: one platform")
+        MANIFEST[plats[0]] = os.path.abspath(args.manifest)
+    def one(p):
+        if args.check:
+            return cmd_check(p, args)
+        if args.update:
+            return cmd_update(p, args)
+        if args.twice:
+            return cmd_twice(p, args)
+        if args.timing:
+            return cmd_timing(p, args)
+        _, errors = cmd_tour(p, args)
+        return 1 if errors else 0
+
+    def buffered(p):
+        _tl.buf = []
+        try:
+            return one(p), _tl.buf
+        finally:
+            _tl.buf = None
+
+    t0 = time.monotonic()
+    if len(plats) == 1:
+        return one(plats[0])
+    rc = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(plats)) as ex:  # the platforms side by side
+        for r, lines in ex.map(buffered, plats):
+            rc |= r
+            for line in lines:
+                print(line)
+    print(f"all: {time.monotonic() - t0:.1f} s")
+    return rc
+
+if __name__ == "__main__":
+    sys.exit(main())

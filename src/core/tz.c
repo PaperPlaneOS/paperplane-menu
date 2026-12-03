@@ -1,0 +1,274 @@
+/* PaperPlane menu: time zones (tz.h). GPL-2.0-only, see LICENSE. */
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "tz.h"
+
+/* West to east by standard offset. Each rule is the POSIX TZ footer of the zone's file in
+ * tzdata 2026f (the last line of a TZif version 2+ file), copied as it is. The footer applies
+ * after the file's last listed change; where that change is still to come (only Havana, from
+ * 7 November 2026 on), the time before it is in `before` and `until`. Zones whose rules
+ * are the same have one entry, named after a few places that use it. Labels
+ * are ASCII, at most 18 characters, so "UTC+5:30 " and the label fit the Settings row. */
+#define Z(id, label, posix) { id, label, posix, 0, NULL }
+const struct pp_zone pp_zones[] = {
+	Z("Pacific/Pago_Pago", "Pago Pago", "SST11"),
+	Z("Pacific/Honolulu", "Honolulu", "HST10"),
+	Z("Pacific/Marquesas", "Marquesas", "<-0930>9:30"),
+	Z("America/Anchorage", "Anchorage", "AKST9AKDT,M3.2.0,M11.1.0"),
+	Z("America/Los_Angeles", "Los Angeles", "PST8PDT,M3.2.0,M11.1.0"),
+	Z("America/Denver", "Denver, Edmonton", "MST7MDT,M3.2.0,M11.1.0"),
+	Z("America/Phoenix", "Phoenix", "MST7"),
+	Z("America/Chicago", "Chicago, Winnipeg", "CST6CDT,M3.2.0,M11.1.0"),
+	Z("America/Mexico_City", "Mexico City", "CST6"),
+	Z("America/New_York", "New York, Toronto", "EST5EDT,M3.2.0,M11.1.0"),
+	/* tzdata 2026f: daylight time from 8 March 2026 to 7 November 2027, 05:00 UTC. */
+	{ "America/Havana", "Havana", "CST5CDT,M3.2.0/0,M11.1.0/1", 1825563600LL, "<-04>4" },
+	Z("America/Bogota", "Bogota, Lima", "<-05>5"),
+	Z("America/Halifax", "Halifax", "AST4ADT,M3.2.0,M11.1.0"),
+	Z("America/Caracas", "Caracas, La Paz", "<-04>4"),
+	Z("America/Santiago", "Santiago", "<-04>4<-03>,M9.1.6/24,M4.1.6/24"),
+	Z("America/St_Johns", "St. John's", "NST3:30NDT,M3.2.0,M11.1.0"),
+	Z("America/Sao_Paulo", "Sao Paulo", "<-03>3"),
+	Z("America/Argentina/Buenos_Aires", "Buenos Aires", "<-03>3"),
+	Z("America/Nuuk", "Nuuk", "<-02>2<-01>,M3.5.0/-1,M10.5.0/0"),
+	Z("America/Noronha", "Noronha", "<-02>2"),
+	Z("Atlantic/Azores", "Azores", "<-01>1<+00>,M3.5.0/0,M10.5.0/1"),
+	Z("Atlantic/Cape_Verde", "Cape Verde", "<-01>1"),
+	Z("Etc/UTC", "", "UTC0"),
+	Z("Europe/London", "London, Dublin", "GMT0BST,M3.5.0/1,M10.5.0"),
+	Z("Europe/Lisbon", "Lisbon, Canaries", "WET0WEST,M3.5.0/1,M10.5.0"),
+	Z("Africa/Abidjan", "Accra, Reykjavik", "GMT0"),
+	Z("Africa/Casablanca", "Casablanca", "<+00>0"),
+	Z("Europe/Paris", "Paris, Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"),
+	Z("Africa/Lagos", "Lagos, Algiers", "WAT-1"),
+	Z("Europe/Athens", "Athens, Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"),
+	Z("Africa/Cairo", "Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24"),
+	Z("Africa/Johannesburg", "Johannesburg", "SAST-2"),
+	Z("Asia/Jerusalem", "Jerusalem", "IST-2IDT,M3.4.4/26,M10.5.0"),
+	Z("Asia/Beirut", "Beirut", "EET-2EEST,M3.5.0/0,M10.5.0/0"),
+	Z("Europe/Moscow", "Moscow, Minsk", "MSK-3"),
+	Z("Europe/Istanbul", "Istanbul", "<+03>-3"),
+	Z("Asia/Riyadh", "Riyadh, Baghdad", "<+03>-3"),
+	Z("Africa/Nairobi", "Nairobi", "EAT-3"),
+	Z("Asia/Tehran", "Tehran", "<+0330>-3:30"),
+	Z("Asia/Dubai", "Dubai, Baku", "<+04>-4"),
+	Z("Asia/Kabul", "Kabul", "<+0430>-4:30"),
+	Z("Asia/Karachi", "Karachi", "PKT-5"),
+	Z("Asia/Tashkent", "Tashkent, Almaty", "<+05>-5"),
+	Z("Asia/Kolkata", "India, Sri Lanka", "IST-5:30"),
+	Z("Asia/Kathmandu", "Kathmandu", "<+0545>-5:45"),
+	Z("Asia/Dhaka", "Dhaka", "<+06>-6"),
+	Z("Asia/Yangon", "Yangon", "<+0630>-6:30"),
+	Z("Asia/Bangkok", "Bangkok, Jakarta", "<+07>-7"),
+	Z("Asia/Shanghai", "Beijing, Hong Kong", "CST-8"),
+	Z("Asia/Singapore", "Singapore, Manila", "<+08>-8"),
+	Z("Australia/Perth", "Perth", "AWST-8"),
+	Z("Asia/Tokyo", "Tokyo, Seoul", "JST-9"),
+	Z("Australia/Darwin", "Darwin", "ACST-9:30"),
+	Z("Australia/Adelaide", "Adelaide", "ACST-9:30ACDT,M10.1.0,M4.1.0/3"),
+	Z("Australia/Brisbane", "Brisbane, Guam", "AEST-10"),
+	Z("Australia/Sydney", "Sydney, Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3"),
+	Z("Australia/Lord_Howe", "Lord Howe", "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0"),
+	Z("Pacific/Noumea", "Noumea, Solomons", "<+11>-11"),
+	Z("Pacific/Auckland", "Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3"),
+	Z("Pacific/Fiji", "Fiji", "<+12>-12"),
+	Z("Pacific/Chatham", "Chatham", "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45"),
+	Z("Pacific/Tongatapu", "Tonga, Samoa", "<+13>-13"),
+	Z("Pacific/Kiritimati", "Kiritimati", "<+14>-14"),
+};
+#undef Z
+const int pp_zone_count = (int)(sizeof pp_zones / sizeof pp_zones[0]);
+
+int pp_zone_find(const char *id)
+{
+	for (int i = 0; i < pp_zone_count; i++) {
+		if (!strcmp(pp_zones[i].id, id)) return i;
+	}
+	return -1;
+}
+
+int pp_zone_utc(void)
+{
+	static int utc = -1;
+	if (utc < 0) utc = pp_zone_find("Etc/UTC");
+	return utc;
+}
+
+/* ---- POSIX TZ strings: std offset [dst [offset] [,rule,rule]] ---- */
+
+struct rule {
+	char kind;   /* 'M' month.week.day, 'J' day 1-365 without Feb 29, 'D' day 0-365 */
+	int m, w, d; /* M: month 1-12, week 1-5 (5 the last), day 0 Sunday-6; J and D: the day in d */
+	int time;    /* seconds after local midnight, may be negative or past 24 h */
+};
+
+struct tzrule {
+	int std, dst;  /* seconds east of UTC */
+	int has_dst;
+	struct rule start, end;
+};
+
+static const char *name(const char *p)
+{
+	if (*p == '<') {
+		const char *e = strchr(p, '>');
+		return e && e - p >= 2 ? e + 1 : NULL;
+	}
+	const char *s = p;
+	while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) p++;
+	return p - s >= 3 ? p : NULL;
+}
+
+static const char *num(const char *p, int *v, int max)
+{
+	if (*p < '0' || *p > '9') return NULL;
+	int n = 0;
+	while (*p >= '0' && *p <= '9') {
+		n = n * 10 + (*p++ - '0');
+		if (n > max) return NULL;
+	}
+	*v = n;
+	return p;
+}
+
+/* [+-]hh[:mm[:ss]], hours up to 167 (POSIX's extension for rule times). */
+static const char *hms(const char *p, int *secs)
+{
+	int sign = 1, h = 0, m = 0, s = 0;
+	if (*p == '+' || *p == '-') sign = *p++ == '-' ? -1 : 1;
+	if (!(p = num(p, &h, 167))) return NULL;
+	if (*p == ':') {
+		if (!(p = num(p + 1, &m, 59))) return NULL;
+		if (*p == ':' && !(p = num(p + 1, &s, 59))) return NULL;
+	}
+	*secs = sign * (h * 3600 + m * 60 + s);
+	return p;
+}
+
+static const char *rule(const char *p, struct rule *r)
+{
+	r->time = 7200;
+	if (*p == 'M') {
+		r->kind = 'M';
+		if (!(p = num(p + 1, &r->m, 12)) || r->m < 1 || *p != '.') return NULL;
+		if (!(p = num(p + 1, &r->w, 5)) || r->w < 1 || *p != '.') return NULL;
+		if (!(p = num(p + 1, &r->d, 6))) return NULL;
+	} else if (*p == 'J') {
+		r->kind = 'J';
+		if (!(p = num(p + 1, &r->d, 365)) || r->d < 1) return NULL;
+	} else {
+		r->kind = 'D';
+		if (!(p = num(p, &r->d, 365))) return NULL;
+	}
+	if (*p == '/' && !(p = hms(p + 1, &r->time))) return NULL;
+	return p;
+}
+
+static int parse(const char *p, struct tzrule *z)
+{
+	int off;
+	memset(z, 0, sizeof *z);
+	if (!p || !(p = name(p)) || !(p = hms(p, &off))) return -1;
+	z->std = -off; /* POSIX gives the time to add to local time to get UTC */
+	if (!*p) return 0;
+	if (!(p = name(p))) return -1;
+	z->has_dst = 1;
+	z->dst = z->std + 3600;
+	if (*p && *p != ',') {
+		if (!(p = hms(p, &off))) return -1;
+		z->dst = -off;
+	}
+	if (!*p) { /* no rule: the US one, as glibc and musl take it */
+		z->start = (struct rule){ 'M', 3, 2, 0, 7200 };
+		z->end = (struct rule){ 'M', 11, 1, 0, 7200 };
+		return 0;
+	}
+	if (*p != ',' || !(p = rule(p + 1, &z->start)) || *p != ',' || !(p = rule(p + 1, &z->end)) || *p) return -1;
+	return 0;
+}
+
+static int leap(long long y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+
+/* Days from 1970-01-01 to y-m-d (proleptic Gregorian). */
+static long long days_from_civil(long long y, int m, int d)
+{
+	y -= m <= 2;
+	long long era = (y >= 0 ? y : y - 399) / 400;
+	long long yoe = y - era * 400;
+	long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+	long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+	return era * 146097 + doe - 719468;
+}
+
+static long long year_of(long long days)
+{
+	long long z = days + 719468;
+	long long era = (z >= 0 ? z : z - 146096) / 146097;
+	long long doe = z - era * 146097;
+	long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	long long mp = (5 * doy + 2) / 153;
+	int m = (int)(mp < 10 ? mp + 3 : mp - 9);
+	return yoe + era * 400 + (m <= 2);
+}
+
+/* The rule's day in year y, as days since 1970-01-01. */
+static long long rule_day(const struct rule *r, long long y)
+{
+	static const int mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	long long jan1 = days_from_civil(y, 1, 1);
+	if (r->kind == 'J') return jan1 + r->d - 1 + (leap(y) && r->d >= 60);
+	if (r->kind == 'D') return jan1 + r->d;
+	long long first = days_from_civil(y, r->m, 1);
+	int wday = (int)(((first + 4) % 7 + 7) % 7); /* 1970-01-01 was a Thursday */
+	int day = 1 + (r->d - wday + 7) % 7 + (r->w - 1) * 7;
+	int len = mdays[r->m - 1] + (r->m == 2 && leap(y));
+	while (day > len) day -= 7;
+	return first + day - 1;
+}
+
+int pp_tz_offset(const char *posix, long long utc, int *offset_s)
+{
+	struct tzrule z;
+	*offset_s = 0;
+	if (parse(posix, &z) < 0) return -1;
+	*offset_s = z.std;
+	if (!z.has_dst) return 0;
+	long long local = utc + z.std;
+	long long days = local >= 0 ? local / 86400 : -((-local + 86399) / 86400);
+	long long y = year_of(days);
+	/* The start is in standard time, the end in daylight time (POSIX). */
+	long long start = rule_day(&z.start, y) * 86400 + z.start.time - z.std;
+	long long end = rule_day(&z.end, y) * 86400 + z.end.time - z.dst;
+	int in_dst = start < end ? (utc >= start && utc < end) : !(utc >= end && utc < start);
+	if (in_dst) *offset_s = z.dst;
+	return 0;
+}
+
+const char *pp_zone_rule(int zone, long long utc)
+{
+	if (zone < 0 || zone >= pp_zone_count) zone = pp_zone_utc();
+	const struct pp_zone *z = &pp_zones[zone];
+	return z->before && utc < z->until ? z->before : z->posix;
+}
+
+int pp_zone_offset(int zone, long long utc)
+{
+	int off = 0;
+	pp_tz_offset(pp_zone_rule(zone, utc), utc, &off);
+	return off;
+}
+
+void pp_zone_text(int zone, long long utc, char *out, size_t len)
+{
+	if (zone < 0 || zone >= pp_zone_count) zone = pp_zone_utc();
+	int off = pp_zone_offset(zone, utc);
+	int a = off < 0 ? -off : off;
+	char o[16] = "UTC";
+	if (a % 3600) snprintf(o, sizeof o, "UTC%c%d:%02d", off < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
+	else if (a) snprintf(o, sizeof o, "UTC%c%d", off < 0 ? '-' : '+', a / 3600);
+	if (pp_zones[zone].label[0]) snprintf(out, len, "%s %s", o, pp_zones[zone].label);
+	else snprintf(out, len, "%s", o);
+}

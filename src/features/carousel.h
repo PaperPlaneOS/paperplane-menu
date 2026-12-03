@@ -1,0 +1,75 @@
+/* PaperPlane menu: a carousel systems screen, drawn from a theme folder (Settings > Theme: "Art Book
+ * Next" is the first such theme): the systems' artwork as a row of stripes, the selected
+ * one in the middle with its logo, a line with its name and game count, the clock, the status and the
+ * button help on bars. Everything the look chooses (where, how big, colours, opacities, fonts, the move
+ * and its timing, the files) is the theme file's (themefile.h); this file holds no theme's values. Pure
+ * drawing into pp_frame from a list of entries; the theme file, its pictures and fonts are read on a
+ * thread of its own, so nothing here waits for the card. Nothing here runs before the first frame, or at
+ * all with a Hangar theme. GPL-2.0-only, see LICENSE. */
+#ifndef PP_CAROUSEL_H
+#define PP_CAROUSEL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "pp.h"
+
+struct cr_item {
+	const char *title; /* the system's name, or "Settings" */
+	const char *key;   /* its picture files' name (the system's folder); NULL: the theme's Settings entry */
+	const char *count; /* "3 games", or NULL (not known yet, or nothing to show) */
+};
+
+/* What sits round the carousel. */
+struct cr_chrome {
+	const char *hints;   /* the footer's hints ("A Open    Start Settings    Power Off"), or a message */
+	int message;         /* hints is a message: one colour */
+	const char *clock;   /* the clock, or a message in its place, or "" */
+	int clock_message;   /* clock is a message */
+	const char *status;  /* text in the status bar ("87%", "TEST  87%"), or "" */
+	int icons_w, icons_h;  /* room right of the status text for icons drawn by icons() */
+	void (*icons)(int x, int y);  /* at the room's top left */
+};
+
+/* A move in progress: the selection before it, where the carousel started in steps right of rest (+1
+ * after Right, -1 after Left, further where a key came during a move), and how far it is, 0..1. */
+struct cr_move { int from; float start; float t; };
+
+/* Once a run: the theme folder, and what to call (from the loader thread) when something is in. Starts the
+ * loader on the theme file and its pack (themepack.h; a pack missing or refused refuses the theme). instant: opened at boot, so the first screen's pictures show without a fade. */
+void cr_open(const char *dir, void (*wake)(void), int instant);
+enum { CR_CLOSED, CR_LOADING, CR_READY, CR_REFUSED };
+/* Where the theme file is: not opened, being read, read, or refused (cr_why says why; draw another view). */
+int cr_state(void);
+const char *cr_why(void);
+/* Microseconds the theme file took to read and parse. */
+uint64_t cr_theme_us(void);
+/* The theme's move: its length in ms (0: none), the most steps a held key piles up, and its easing. */
+int cr_move_ms(void);
+int cr_move_pile(void);
+float cr_ease(float t);
+/* The text size: 0 Normal, 1 Large (Settings > Text size). */
+void cr_text_size(int large);
+/* The screen with it[sel] in the middle, at rest (mv NULL) or moving; black while the theme is read; the
+ * background and the clock and status bars only until the first screen's visible stripes are in (cr_shown). */
+void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv, const struct cr_chrome *ch);
+/* 1 when every picture and font sel's screen shows is in (or known missing); *all when every entry's is. */
+int cr_ready(const struct cr_item *it, int n, int sel, int *all);
+/* The first screen is up: its visible stripes were in (before, cr_draw draws the background and bars only;
+ * with n 0, while the systems are not known, the same, and the fonts start loading). */
+int cr_shown(void);
+/* 1 while a picture that has just arrived is still fading in: until a frame has drawn it whole. */
+int cr_fading(void);
+
+/* What loading cost so far: items read from the pack, their bytes, microseconds on the loader thread (the
+ * theme file and the pack's index included), decoded bytes held, and entries with no picture of their own. */
+struct cr_stats { int items; size_t item_bytes; uint64_t load_us; size_t held_bytes; int missing; };
+void cr_stats(struct cr_stats *s);
+
+/* Host tests (ui.c pp_ui_layout_check): the theme file and its fonts read now from the folder (its pack); at w x h in
+ * a text size: the bars, the logo box and the info line apart and on the screen; every title with
+ * " · 9999 games" on one line; the hints and the widest status whole. 0, or -1 and why. */
+int cr_layout_check(const char *dir, int w, int h, int large, const char *const *titles, int ntitles,
+                    const char *const *hints, int nhints, char *why, size_t whylen);
+
+#endif

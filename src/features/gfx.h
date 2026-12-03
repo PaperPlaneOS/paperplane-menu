@@ -1,0 +1,51 @@
+/* PaperPlane menu: drawing for the Art Book Next systems screen (src/features/carousel.h): anti-aliased text from
+ * glyph atlases, premultiplied pictures, translucent bars. Everything draws into pp_frame at the
+ * screen's size (pp.h pp_screen); nothing here runs before the first frame, or at all with a Hangar
+ * theme. The files are made at build time (scripts/build_theme.py; formats in scripts/theme/).
+ * GPL-2.0-only, see LICENSE. */
+#ifndef PP_GFX_H
+#define PP_GFX_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "pp.h"
+
+/* Code points 32..255; anything else draws as '?' ("…" as '.'). */
+#define PP_AA_FIRST 32
+#define PP_AA_COUNT 224
+
+struct pp_aaglyph { uint32_t off; int16_t w, h, bx, by, adv; };
+struct pp_aafont {
+	int px, ascent, descent, line_h;
+	struct pp_aaglyph g[PP_AA_COUNT];
+	uint8_t *cov;     /* coverage, 8 bits a pixel */
+	size_t cov_len;
+};
+
+/* A picture: premultiplied 0xAARRGGBB, w x h, with each row's first and last visible pixel. */
+struct pp_img { int w, h; uint32_t *px; int16_t *span; };
+
+/* A PPFONT1 or PPIMGZ1 item's len bytes (scripts/theme/ppfont.c, ppimg.c; read from the theme's pack,
+ * themepack.h) decoded. 0, or -1 (none, damaged, too big): then nothing is held. b stays the caller's.
+ * Any thread. */
+int pp_aafont_from(struct pp_aafont *f, const uint8_t *b, size_t len);
+void pp_aafont_free(struct pp_aafont *f);
+int pp_img_from(struct pp_img *img, const uint8_t *b, size_t len);
+void pp_img_free(struct pp_img *img);
+
+/* Source-over at (x, y) with an overall opacity 0..256 (256 and 255 both whole). Clipped to the screen. */
+void pp_img_over(const struct pp_img *img, int x, int y, int opacity);
+/* A rectangle of colour c at opacity 0..256 over the frame. */
+void pp_shade(int x, int y, int w, int h, pp_px c, int opacity);
+
+/* Width in pixels of UTF-8 text. */
+int pp_aa_width(const struct pp_aafont *f, const char *s);
+/* Text with its top at y (the font's ascent below it). Opacity 0..256. Returns the end x. */
+int pp_aa_text(const struct pp_aafont *f, int x, int y, const char *s, pp_px c, int opacity);
+/* The same with a soft dark shadow first, for text over pictures. */
+int pp_aa_text_shadow(const struct pp_aafont *f, int x, int y, const char *s, pp_px c, int opacity);
+/* Ends with "..." where wider than max_w. Returns the end x. */
+int pp_aa_text_fit(const struct pp_aafont *f, int x, int y, int max_w, const char *s, pp_px c, int opacity, int shadow);
+
+#endif

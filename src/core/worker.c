@@ -1,0 +1,948 @@
+/* PaperPlane menu: the worker thread. GPL-2.0-only, see LICENSE.
+ *
+ * Starts after the first frame has been drawn, before main opens the input devices, and does,
+ * in order: mount GAMES, read settings, find which systems have games, hardware setup (no card
+ * access), then read every system's folder into memory so that opening one is instant. Nothing
+ * on the input path ever waits for it. */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__linux__) && !defined(PP_HOST)
+#include <sys/syscall.h>
+#endif
+
+#include "condclock.h"
+#include "device_facts.h"
+#include "log_prune.h"
+#include "net_mask.h"
+#include "platform.h"
+#include "theme.h"
+#include "tz.h"
+#include "worker.h"
+#include "readahead.h"
+#include "testlog.h"
+
+struct pp_startup pp_startup;
+
+#define QUEUE_MAX 256
+
+static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t g_done_cv = PTHREAD_COND_INITIALIZER;
+static struct pp_dir *g_queue[QUEUE_MAX];
+static int g_qlen;
+/* Game counts the carousel asked for (pp_worker_count_games): after every folder read. */
+#define COUNT_MAX 64
+static struct pp_dir *g_count[COUNT_MAX];
+static int g_ncount;
+/* pp_worker_art_in: the systems' lists wait for the carousel's first pictures, until g_hold_until (ms). */
+#define ART_HOLD_MS 1000
+static int g_hold;
+static uint64_t g_hold_until, g_hold_t0;
+static int g_paused;
+static int g_flush_wanted;
+static int g_settings_dirty;
+static struct pp_settings g_set;
+static char g_ra_log[256];
+static int g_ra_crashed;
+static int g_copy_wanted;
+static int g_klog_wanted;
+static unsigned g_finish_seq, g_finish_done;
+static int g_wake_fd = -1;
+static int g_crash_no;
+static unsigned g_reset_seq, g_reset_done;
+static int g_reset_result;
+
+const char *pp_games_root(void)
+{
+	return pp_env("PAPERPLANE_GAMES", "/mnt/games");
+}
+
+static void wake_ui(void)
+{
+	char b = 1;
+	if (g_wake_fd >= 0 && write(g_wake_fd, &b, 1) < 0) { /* pipe full: the UI is awake anyway */ }
+}
+
+void pp_worker_wake_ui(void) { wake_ui(); }
+
+struct pp_dir *pp_dir_new(const char *path, const struct pp_system *sys)
+{
+	struct pp_dir *d = calloc(1, sizeof *d);
+	if (!d) return NULL;
+	d->path = strdup(path);
+	d->sys = sys;
+	atomic_store(&d->state, DIR_NEW);
+	atomic_store(&d->games, GAMES_UNKNOWN);
+	return d;
+}
+
+/* Front of the queue. Lower priority entries can fall off the end: they are read on demand. */
+void pp_worker_request(struct pp_dir *d)
+{
+	int expected = DIR_NEW;
+	if (!atomic_compare_exchange_strong(&d->state, &expected, DIR_QUEUED)) {
+		if (expected != DIR_QUEUED) return;
+		/* Already queued: move it up. */
+		pthread_mutex_lock(&g_m);
+		d->wanted = 1;
+		for (int i = 0; i < g_qlen; i++) {
+			if (g_queue[i] == d) {
+				memmove(g_queue + 1, g_queue, (size_t)i * sizeof *g_queue);
+				g_queue[0] = d;
+				break;
+			}
+		}
+		pthread_cond_signal(&g_cv); /* a held queue may go on now */
+		pthread_mutex_unlock(&g_m);
+		return;
+	}
+	pthread_mutex_lock(&g_m);
+	d->wanted = 1;
+	if (g_qlen == QUEUE_MAX) {
+		struct pp_dir *dropped = g_queue[--g_qlen];
+		atomic_store(&dropped->state, DIR_NEW);
+	}
+	memmove(g_queue + 1, g_queue, (size_t)g_qlen * sizeof *g_queue);
+	g_queue[0] = d;
+	g_qlen++;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+/* Back of the queue, for reading ahead. */
+static void queue_background(struct pp_dir *d)
+{
+	int expected = DIR_NEW;
+	if (!atomic_compare_exchange_strong(&d->state, &expected, DIR_QUEUED)) return;
+	pthread_mutex_lock(&g_m);
+	if (g_qlen < QUEUE_MAX) g_queue[g_qlen++] = d;
+	else atomic_store(&d->state, DIR_NEW);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_count_games(struct pp_dir *d)
+{
+	pthread_mutex_lock(&g_m);
+	int known = 0;
+	for (int i = 0; i < g_ncount; i++) known |= g_count[i] == d;
+	if (!known && g_ncount < COUNT_MAX) {
+		g_count[g_ncount++] = d;
+		d->games_asked = 1;
+		pthread_cond_signal(&g_cv);
+	}
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_art_in(void)
+{
+	pthread_mutex_lock(&g_m);
+	if (g_hold) {
+		g_hold = 0;
+		if (pp_testlog) pp_log_event("art_hold", "end=art held_ms=%llu queued=%d", (unsigned long long)(pp_now_ms() - g_hold_t0), g_qlen);
+		pthread_cond_signal(&g_cv);
+	}
+	pthread_mutex_unlock(&g_m);
+}
+
+/* Under g_m: the hold ends by itself at its time. 1 while it holds. */
+static int holding(void)
+{
+	if (g_hold && g_hold_until && pp_now_ms() >= g_hold_until) {
+		g_hold = 0;
+		if (pp_testlog) pp_log_event("art_hold", "end=time held_ms=%llu queued=%d", (unsigned long long)(pp_now_ms() - g_hold_t0), g_qlen);
+	}
+	return g_hold;
+}
+
+void pp_worker_pause(int paused)
+{
+	pthread_mutex_lock(&g_m);
+	g_paused = paused;
+	pthread_cond_broadcast(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+/* Called between directory entries, from the worker. */
+static void pause_check(void)
+{
+	pthread_mutex_lock(&g_m);
+	while (g_paused) pthread_cond_wait(&g_cv, &g_m);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_flush_log(void)
+{
+	pthread_mutex_lock(&g_m);
+	g_flush_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_save_settings(const struct pp_settings *set)
+{
+	pthread_mutex_lock(&g_m);
+	g_settings_dirty = 1;
+	g_set = *set;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_copy_ra_log(const char *src, int crashed)
+{
+	pthread_mutex_lock(&g_m);
+	snprintf(g_ra_log, sizeof g_ra_log, "%s", src);
+	g_ra_crashed = crashed;
+	g_copy_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_save_kernel_log(void)
+{
+	if (!pp_testlog) return; /* test boots only: the kernel log holds the network's and the pad's addresses */
+	pthread_mutex_lock(&g_m);
+	g_klog_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+static pthread_once_t g_clock_once = PTHREAD_ONCE_INIT;
+static void init_done_clock(void)
+{
+	pp_cond_init_clock(&g_done_cv);
+	pp_cond_init_clock(&g_cv); /* the art hold's timed wait (pp_worker_art_in); before the worker starts */
+}
+
+/* On the monotonic clock (condclock.h): a step of the wall clock can't stretch these waits. */
+static void deadline(struct timespec *ts, int timeout_ms)
+{
+	pthread_once(&g_clock_once, init_done_clock);
+	pp_cond_deadline(ts, timeout_ms);
+}
+
+void pp_ra_saved_cfg_path(char *out, size_t len)
+{
+	snprintf(out, len, "%s/PaperPlane/retroarch.cfg", pp_games_root());
+}
+
+void pp_ra_folder_path(char *out, size_t len)
+{
+	snprintf(out, len, "%s/PaperPlane/retroarch", pp_games_root());
+}
+
+int pp_worker_reset_retroarch(int timeout_ms)
+{
+	struct timespec ts;
+	deadline(&ts, timeout_ms);
+	pthread_mutex_lock(&g_m);
+	unsigned want = ++g_reset_seq;
+	pthread_cond_broadcast(&g_cv);
+	while (g_reset_done < want) {
+		if (pthread_cond_timedwait(&g_done_cv, &g_m, &ts) != 0) break;
+	}
+	int r = g_reset_done >= want ? g_reset_result : -2;
+	pthread_mutex_unlock(&g_m);
+	return r;
+}
+
+void pp_worker_finish(int timeout_ms)
+{
+	struct timespec ts;
+	deadline(&ts, timeout_ms);
+	pthread_mutex_lock(&g_m);
+	g_flush_wanted = 1;
+	g_paused = 0;
+	unsigned want = ++g_finish_seq;
+	pthread_cond_broadcast(&g_cv);
+	while (g_finish_done < want) {
+		if (pthread_cond_timedwait(&g_done_cv, &g_m, &ts) != 0) break;
+	}
+	pthread_mutex_unlock(&g_m);
+}
+
+/* ---- on the card ---- */
+
+static void ensure_dir(const char *root, const char *rel)
+{
+	char p[512];
+	snprintf(p, sizeof p, "%s/%s", root, rel);
+	if (mkdir(p, 0755) < 0 && errno != EEXIST) pp_log("mkdir %s: %s", p, strerror(errno));
+}
+
+static int write_file_atomic(const char *path, const char *data, size_t len)
+{
+	char tmp[600];
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) { pp_log("write %s: %s", tmp, strerror(errno)); return -1; }
+	ssize_t n = write(fd, data, len);
+	fsync(fd);
+	close(fd);
+	return n == (ssize_t)len && rename(tmp, path) == 0 ? 0 : -1;
+}
+
+/* Bad or missing lines leave the defaults: see pp_settings_parse(). */
+static void load_settings(const char *root, struct pp_settings *set)
+{
+	char path[512], buf[2048];
+	snprintf(path, sizeof path, "%s/PaperPlane/settings.txt", root);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return;
+	ssize_t n = read(fd, buf, sizeof buf);
+	close(fd);
+	if (n > 0) pp_settings_parse(set, buf, (size_t)n);
+}
+
+static void save_settings(const char *root, const struct pp_settings *set)
+{
+	char path[512], buf[512];
+	snprintf(path, sizeof path, "%s/PaperPlane/settings.txt", root);
+	int n = pp_settings_format(set, buf, sizeof buf);
+	if (n > 0 && write_file_atomic(path, buf, (size_t)n) == 0) pp_log_event("settings_saved", "bytes=%d", n);
+}
+
+/* So that RetroArch settings can be changed from a computer, with no rebuild. */
+static void ensure_append_config(const char *root)
+{
+	static const char text[] =
+		"# Added to RetroArch's settings at every game start. The base settings are on the\n"
+		"# read-only root. Lines here override them. Example:\n"
+		"# audio_latency = \"64\"\n";
+	char path[512];
+	snprintf(path, sizeof path, "%s/PaperPlane/retroarch-append.cfg", root);
+	if (access(path, F_OK) == 0) return;
+	write_file_atomic(path, text, sizeof text - 1);
+}
+
+static void copy_file(const char *src, const char *dst)
+{
+	static char buf[65536];
+	int in = open(src, O_RDONLY | O_CLOEXEC);
+	if (in < 0) return;
+	int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (out < 0) { close(in); return; }
+	ssize_t n;
+	while ((n = read(in, buf, sizeof buf)) > 0) {
+		if (write(out, buf, (size_t)n) != n) break;
+	}
+	fsync(out);
+	close(out);
+	close(in);
+}
+
+static void copy_ra_log(const char *root, const char *src, int crashed)
+{
+	char dst[600];
+	snprintf(dst, sizeof dst, "%s/PaperPlane/logs/retroarch-last.txt", root);
+	copy_file(src, dst);
+	if (crashed) {
+		/* Numbered within the boot, overwriting at 5 so that a crash loop cannot fill GAMES. */
+		snprintf(dst, sizeof dst, "%s/PaperPlane/logs/retroarch-crash-%d.txt", root, g_crash_no % 5);
+		g_crash_no++;
+		copy_file(src, dst);
+	}
+	if (pp_chip->ra_log_keep) {
+		/* Test boots: every game's log, by this boot's number (kernel_rk3326_mainline.h). The log's first flush takes the
+		 * number (log.c next_boot_no), so it runs first here: a resume at power-on starts the game before any flush, and
+		 * boot_count.txt would then still hold the previous boot's number (the game's log written over that boot's).
+		 * This is the worker thread, as every flush. */
+		if (pp_testlog) {
+			static int games;
+			char num[16] = "";
+			pp_log_flush_to_card(root);
+			snprintf(dst, sizeof dst, "%s/PaperPlane/logs/boot_count.txt", root);
+			int fd = open(dst, O_RDONLY | O_CLOEXEC);
+			ssize_t got = fd < 0 ? -1 : read(fd, num, sizeof num - 1);
+			if (fd >= 0) close(fd);
+			num[got > 0 ? got : 0] = 0;
+			if (games < pp_chip->ra_log_keep) games++;
+			snprintf(dst, sizeof dst, "%s/PaperPlane/logs/retroarch-%05ld-%d.txt", root, strtol(num, NULL, 10), games);
+			copy_file(src, dst);
+		}
+	}
+}
+
+/* The kernel's log after a game, on a test boot (pp_worker_save_kernel_log), without network names, MAC or IP
+ * addresses (net_mask.h: the boot record's rules). */
+static void save_kernel_log(const char *root)
+{
+	static char buf[64 * 1024], masked[2 * 64 * 1024];
+	char path[512];
+	int n = pp_kernel_log(buf, sizeof buf);
+	if (n <= 0) return;
+	size_t m = pp_net_mask(buf, (size_t)n, masked, sizeof masked);
+	snprintf(path, sizeof path, "%s/PaperPlane/logs/kernel-after-game.txt", root);
+	write_file_atomic(path, masked, m);
+}
+
+/* Everything under path, then path itself. lstat: a link is removed, never followed (FAT has
+ * none anyway). Counts what went in *removed; returns -1 if anything stayed. */
+static int remove_tree(const char *path, int depth, int *removed)
+{
+	struct stat st;
+	if (lstat(path, &st) < 0) return errno == ENOENT ? 0 : -1;
+	int rc = 0;
+	if (S_ISDIR(st.st_mode)) {
+		DIR *d = depth < 16 ? opendir(path) : NULL;
+		if (!d) return -1;
+		struct dirent *e;
+		char child[1024];
+		while ((e = readdir(d))) {
+			if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+			int n = snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+			if (n < 0 || (size_t)n >= sizeof child) { rc = -1; continue; }
+			if (remove_tree(child, depth + 1, removed) < 0) rc = -1;
+		}
+		closedir(d);
+		if (rmdir(path) < 0) return -1;
+	} else if (unlink(path) < 0) {
+		return -1;
+	}
+	(*removed)++;
+	return rc;
+}
+
+/* "Reset RetroArch settings": the next launch has the root's settings only. */
+static int reset_retroarch(void)
+{
+	char cfg[600], dir[600];
+	int removed = 0, rc = 0;
+	uint64_t t0 = pp_now_ms();
+	pp_ra_saved_cfg_path(cfg, sizeof cfg);
+	pp_ra_folder_path(dir, sizeof dir);
+	if (unlink(cfg) == 0) removed++;
+	else if (errno != ENOENT) { pp_log("reset %s: %s", cfg, strerror(errno)); rc = -1; }
+	if (remove_tree(dir, 0, &removed) < 0) { pp_log("reset %s: not all removed", dir); rc = -1; }
+	sync();
+	pp_log_event("ra_reset", "removed=%d ok=%d ms=%llu", removed, rc == 0, (unsigned long long)(pp_now_ms() - t0));
+	return rc < 0 ? -1 : removed;
+}
+
+/* Which games have a picture or a clip. After the list is out, so that the list comes no
+ * later than without it; only for a folder that has media folders. */
+static void index_media(struct pp_dir *d)
+{
+	uint64_t t0 = pp_now_ms();
+	if (pp_media_index_build(d->path, &d->list, &d->media) < 0) {
+		pp_log("media index %s: no memory", d->path);
+		return;
+	}
+	atomic_store(&d->media_ready, 1);
+	pp_log_event("media_index", "art=%u video=%u dirs=0x%x ms=%llu path=%s", d->media.n_art, d->media.n_video,
+	             d->list.media_dirs, (unsigned long long)(pp_now_ms() - t0), d->path);
+	wake_ui();
+}
+
+static void do_scan(struct pp_dir *d)
+{
+	uint64_t t0 = pp_now_ms();
+	struct pp_listing l;
+	int rc = pp_list_dir(d->path, d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
+	if (rc == 0) {
+		d->list = l;
+		/* The carousel's count, when no folder is in it: its files (folders come first in the list). */
+		if (!l.count || !l.items[0].is_dir) atomic_store(&d->games, (int)(l.count > INT32_MAX ? INT32_MAX : l.count));
+		atomic_store(&d->state, DIR_READY);
+		uint64_t dt = pp_now_ms() - t0;
+		pp_log_event("folder_read", "items=%zu ms=%llu path=%s", l.count, (unsigned long long)dt, d->path);
+		if (l.media_dirs) {
+			wake_ui();
+			index_media(d);
+		}
+	} else {
+		pp_log("cannot read %s: %s", d->path, strerror(errno));
+		atomic_store(&d->state, DIR_FAILED);
+	}
+	wake_ui();
+}
+
+/* A count stops for a folder read asked for, and for a game: it starts again after them. */
+static int count_stop(void)
+{
+	pthread_mutex_lock(&g_m);
+	int stop = g_qlen > 0 || g_paused;
+	pthread_mutex_unlock(&g_m);
+	return stop;
+}
+
+/* d's games: its list's files, then every folder in it read for its games (listing.h pp_count_games). */
+static void do_count(struct pp_dir *d)
+{
+	uint64_t t0 = pp_now_ms();
+	unsigned games = 0, folders = 0;
+	int rc = 0;
+	char path[4096];
+	for (size_t i = 0; i < d->list.count && rc <= 0; i++) {
+		const struct pp_item *it = &d->list.items[i];
+		if (!it->is_dir) { games++; continue; }
+		if (snprintf(path, sizeof path, "%s/%s", d->path, d->list.pool + it->off) >= (int)sizeof path) continue;
+		if (count_stop()) { rc = 1; break; }
+		int r = pp_count_games(path, d->sys ? d->sys->exts : NULL, 1, count_stop, &games, &folders);
+		if (r > 0) rc = 1;
+	}
+	if (rc > 0) { /* again, after what stopped it */
+		pthread_mutex_lock(&g_m);
+		if (g_ncount < COUNT_MAX) g_count[g_ncount++] = d;
+		else atomic_store(&d->games, GAMES_FAILED);
+		pthread_mutex_unlock(&g_m);
+		if (pp_testlog) pp_log_event("games_count_stopped", "folders=%u ms=%llu path=%s", folders,
+		                             (unsigned long long)(pp_now_ms() - t0), d->path);
+		return;
+	}
+	atomic_store(&d->games, (int)(games > INT32_MAX ? INT32_MAX : games));
+	if (pp_testlog) pp_log_event("games_counted", "games=%u folders=%u ms=%llu path=%s", games, folders,
+	                             (unsigned long long)(pp_now_ms() - t0), d->path);
+	wake_ui();
+}
+
+/* The governors and the audio path. Neither reads the card. After the systems are known: the
+ * list on screen should not wait for it. */
+static void hardware_setup(void)
+{
+	uint64_t t0 = pp_now_ms();
+	pp_performance_on();
+	uint64_t t1 = pp_now_ms();
+	pp_audio_setup();
+	pp_log_event("hardware_setup", "performance_ms=%llu audio_ms=%llu",
+	             (unsigned long long)(t1 - t0), (unsigned long long)(pp_now_ms() - t1));
+}
+
+/* Resume into game (resume.h). The marker is read once, with "Resume game" on, right after the
+ * settings: a missing one costs one open() in a folder just read (and one access() at the mount, worker_main). Whatever it says, it is removed and the removal
+ * synced before anything is launched, so a game that hangs the device is not resumed again. A valid one (its system
+ * known; the game, the core and the state as they were) goes to pp_startup for the UI thread's launch. */
+static int g_resume_over, g_resume_scan, g_resume_remove; /* under g_m */
+
+void pp_worker_resume_over(int scan, int remove_state)
+{
+	pthread_mutex_lock(&g_m);
+	if (!g_resume_over) {
+		g_resume_over = 1;
+		g_resume_scan = scan;
+		g_resume_remove = remove_state;
+		pthread_cond_broadcast(&g_cv);
+	}
+	pthread_mutex_unlock(&g_m);
+}
+
+/* ---- the resume boot's screen picture (worker.h pp_resume_screen_*) ----
+ * Read whole into memory on a thread of its own, started at the mount when the marker is there, so the worker's own
+ * steps never wait for it; nice 19 and the idle I/O class (as readahead.c's thread: mq-deadline keeps its pieces
+ * behind any best-effort read, the GPU module's among them), 64 KiB at a time (one piece in flight at most). */
+#define SCREEN_PIECE (64 * 1024)
+static pthread_mutex_t g_scr_m = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int g_scr_state;  /* worker.h: 0 none, 1 reading, 2 valid, 3 not valid */
+static int g_scr_dropped;       /* under g_scr_m: the main thread is done with it */
+static uint16_t *g_scr_buf;     /* under g_scr_m */
+static struct pp_resume_screen g_scr;
+
+static void *screen_main(void *arg)
+{
+	int fd = (int)(intptr_t)arg;
+	sigset_t set; /* the main thread takes the signals */
+	sigfillset(&set);
+	int sync_sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+	for (size_t i = 0; i < sizeof sync_sigs / sizeof sync_sigs[0]; i++) sigdelset(&set, sync_sigs[i]);
+	pthread_sigmask(SIG_BLOCK, &set, NULL);
+	uint64_t t0 = pp_now_ms();
+#if defined(__linux__) && !defined(PP_HOST)
+	setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 19);
+	syscall(SYS_ioprio_set, 1, 0, 3 << 13); /* IOPRIO_WHO_PROCESS, this thread, IOPRIO_CLASS_IDLE (readahead.c) */
+	posix_fadvise(fd, 0, 0, POSIX_FADV_RANDOM); /* exactly the pieces asked for */
+#endif
+#ifdef PP_HOST
+	if (getenv("PP_FAKE_SCREEN_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_SCREEN_MS")) * 1000); /* host tests: a slow read */
+#endif
+	uint8_t head[PP_RESUME_SCREEN_HEAD];
+	struct pp_resume_screen pic = { 0 };
+	struct stat st;
+	uint16_t *buf = NULL;
+	ssize_t got = pread(fd, head, sizeof head, 0);
+	int ok = got > 0 && fstat(fd, &st) == 0 && pp_resume_screen_head(head, (size_t)got, (long long)st.st_size, &pic) == 0;
+	size_t n = ok ? (size_t)pic.w * (size_t)pic.h * 2 : 0;
+	ok = ok && (buf = malloc(n)) != NULL;
+	for (size_t at = 0; ok && at < n;) {
+		size_t want = n - at < SCREEN_PIECE ? n - at : SCREEN_PIECE;
+		ssize_t r = pread(fd, (uint8_t *)buf + at, want, (off_t)(PP_RESUME_SCREEN_HEAD + at));
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) ok = 0;
+		else at += (size_t)r;
+	}
+	close(fd);
+	if (pp_testlog) pp_log_event("resume_screen_read", "ok=%d w=%d h=%d shown=%dx%d in=%dx%d ms=%llu", ok, pic.w, pic.h,
+	                             pic.shown_w, pic.shown_h, pic.scr_w, pic.scr_h, (unsigned long long)(pp_now_ms() - t0));
+	pthread_mutex_lock(&g_scr_m);
+	if (!ok || g_scr_dropped) {
+		free(buf);
+		buf = NULL;
+	}
+	g_scr_buf = buf;
+	g_scr = pic;
+	g_scr.px = buf;
+	atomic_store(&g_scr_state, g_scr_dropped ? 0 : ok ? 2 : 3);
+	pthread_mutex_unlock(&g_scr_m);
+	return NULL;
+}
+
+static void resume_screen_start(int fd)
+{
+	pthread_t t;
+	pthread_attr_t a;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&a, 64 * 1024);
+	atomic_store(&g_scr_state, 1);
+	if (pthread_create(&t, &a, screen_main, (void *)(intptr_t)fd) != 0) {
+		atomic_store(&g_scr_state, 0);
+		close(fd);
+	}
+	pthread_attr_destroy(&a);
+}
+
+int pp_resume_screen_state(void) { return atomic_load(&g_scr_state); }
+
+const struct pp_resume_screen *pp_resume_screen_get(void)
+{
+	return atomic_load(&g_scr_state) == 2 ? &g_scr : NULL;
+}
+
+void pp_resume_screen_drop(void)
+{
+	pthread_mutex_lock(&g_scr_m);
+	g_scr_dropped = 1;
+	free(g_scr_buf);
+	g_scr_buf = NULL;
+	g_scr.px = NULL;
+	if (atomic_load(&g_scr_state) != 1) atomic_store(&g_scr_state, 0); /* still reading: the thread frees it */
+	pthread_mutex_unlock(&g_scr_m);
+}
+
+/* The core a launch of sys uses: main.c find_core's rule (GAMES/PaperPlane/dev/cores first with pp_dev=1). */
+static void resume_core_path(const char *root, const struct pp_system *sys, char *out, size_t len)
+{
+	struct stat st;
+	if (pp_startup.dev) {
+		snprintf(out, len, "%s/PaperPlane/dev/cores/%s", root, sys->core);
+		if (stat(out, &st) == 0) return;
+	}
+	snprintf(out, len, "%s/%s", pp_env("PP_CORES", "/frontend/paperplane/cores"), sys->core);
+}
+
+static int resume_check(const char *root)
+{
+	uint64_t t0 = pp_now_ms();
+	char marker[600], state[600], screen[600], text[6000], core[700], id[80];
+	struct pp_resume *r = &pp_startup.resume_game;
+	const struct pp_system *sys = NULL;
+	const char *why = NULL;
+	struct stat st;
+	long long size;
+	snprintf(marker, sizeof marker, "%s/" PP_RESUME_MARKER, root);
+	snprintf(state, sizeof state, "%s/" PP_RESUME_STATE, root);
+	snprintf(screen, sizeof screen, "%s/" PP_RESUME_SCREEN, root);
+	int fd = open(marker, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		if (pp_testlog) pp_log_event("resume_check", "found=0 ms=%llu", (unsigned long long)(pp_now_ms() - t0));
+		return 0;
+	}
+	ssize_t n = read(fd, text, sizeof text);
+	close(fd);
+	if (n <= 0 || n == (ssize_t)sizeof text || pp_resume_parse(r, text, (size_t)n) != 0) why = "marker";
+	if (!why) {
+		for (int i = 0; i < pp_system_count && !sys; i++)
+			if (!strcmp(pp_systems[i].folder, r->system)) sys = &pp_systems[i];
+		if (!sys) why = "system";
+	}
+	if (!why && (stat(r->rom, &st) != 0 || !S_ISREG(st.st_mode) || (long long)st.st_size != r->rom_size ||
+	             (long long)st.st_mtime != r->rom_mtime))
+		why = "game";
+	if (!why) {
+		resume_core_path(root, sys, core, sizeof core);
+		if (strcmp(core, r->core) || pp_resume_core_id(core, &size, id, sizeof id) != 0 || size != r->core_size ||
+		    strcmp(id, r->core_id))
+			why = "core";
+	}
+	if (!why && r->has_state && (stat(state, &st) != 0 || (long long)st.st_size != r->state_size)) why = "state";
+	/* One-shot: gone before the game starts, whatever it said; the state too when it is not used; the screen
+	 * picture always (its thread reads it from its own descriptor). The picture is dropped with a bad marker, and
+	 * with no state (hardcore at the power-off: the game starts again from its start, so no picture of where it
+	 * was). */
+	unlink(marker);
+	unlink(screen);
+	if (why) unlink(state);
+	pp_resume_sync_games(root);
+	if (why || !r->has_state) pp_resume_screen_drop();
+	if (why) {
+		pp_log_event("resume_skipped", "why=%s ms=%llu", why, (unsigned long long)(pp_now_ms() - t0));
+		return 0;
+	}
+	pp_startup.resume_sys = sys;
+	pp_startup.resume = 1;
+	pp_log_event("resume_found", "system=%s state=%s state_size=%lld why=%s saved_at=%lld ms=%llu rom=%s", r->system,
+	             r->has_state ? "game.state" : "none", r->state_size, r->why, r->saved_at,
+	             (unsigned long long)(pp_now_ms() - t0), r->rom);
+	return 1;
+}
+
+static void *worker_main(void *arg)
+{
+	(void)arg;
+	const char *root = pp_games_root();
+	char path[512];
+	struct pp_settings set;
+	pp_settings_defaults(&set);
+	set.brightness = pp_brightness_get();
+	pp_log_event("worker_start", NULL);
+
+	uint64_t t0 = pp_now_ms();
+	if (pp_mount_games(root) != 0) {
+		atomic_store(&pp_startup.card, CARD_MOUNT_FAILED);
+		pp_log_event("games_mount_failed", "ms=%llu", (unsigned long long)(pp_now_ms() - t0));
+		atomic_store(&pp_startup.systems_ready, 1);
+		wake_ui();
+		hardware_setup();
+		for (;;) pause();
+	}
+	pp_log_event("games_mounted", "ms=%llu", (unsigned long long)(pp_now_ms() - t0));
+	atomic_store(&pp_startup.card, CARD_READY);
+	/* Resume into game: the screen picture's read starts as soon as the marker can be seen, before the settings and
+	 * the marker's checks (dropped below unless the marker is valid and "Resume game" is on). */
+	{
+		char marker[600], screen[600];
+		snprintf(marker, sizeof marker, "%s/" PP_RESUME_MARKER, root);
+		snprintf(screen, sizeof screen, "%s/" PP_RESUME_SCREEN, root);
+		int sfd = access(marker, F_OK) == 0 ? open(screen, O_RDONLY | O_CLOEXEC) : -1;
+		if (sfd >= 0) resume_screen_start(sfd); /* never waited for (main.c run_game) */
+	}
+
+	ensure_dir(root, "PaperPlane");
+	ensure_dir(root, "PaperPlane/logs");
+	ensure_dir(root, "Saves");
+	ensure_dir(root, "States");
+	ensure_dir(root, "Bios");
+	ensure_append_config(root);
+	/* RetroArch's settings saved on GAMES: known now, so that a launch reads nothing for it. */
+	{
+		char cfg[600];
+		pp_ra_saved_cfg_path(cfg, sizeof cfg);
+		atomic_store(&pp_startup.ra_saved, access(cfg, F_OK) == 0);
+	}
+
+	uint64_t t_set = pp_now_ms();
+	load_settings(root, &set);
+	pp_brightness_set(set.brightness);
+	pp_startup.settings = set;
+	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */
+	int resume = set.resume_game && resume_check(root);
+	if (!resume) pp_resume_screen_drop();
+	if (resume) {
+		hardware_setup();
+		pp_volume_set(set.volume);
+		if (pp_cap.gpu_modules) pp_gpu_module_start();
+	}
+	atomic_store(&pp_startup.settings_ready, 1);
+	/* The media helper: GAMES/PaperPlane/dev/pp-media with pp_dev=1 if it is there, else the
+	 * root's. One stat, only with pp_dev. */
+	{
+		struct stat st;
+		snprintf(pp_startup.media_helper, sizeof pp_startup.media_helper, "%s/PaperPlane/dev/pp-media", root);
+		if (!pp_startup.dev || stat(pp_startup.media_helper, &st) != 0)
+			snprintf(pp_startup.media_helper, sizeof pp_startup.media_helper, "%s",
+			         pp_env("PP_MEDIA_HELPER", "/frontend/paperplane/pp-media"));
+		atomic_store(&pp_startup.media_helper_ready, 1);
+	}
+	pp_log_event("settings_loaded", "ms=%llu volume=%d brightness=%d screen_off_s=%d sleep_after_s=%d sleep_poweroff_s=%d power_button=%s game_video=%d game_video_audio=%d theme=%s accent=%s clock=%s time_zone=%s text_size=%s resume_game=%d",
+	             (unsigned long long)(pp_now_ms() - t_set), set.volume, set.brightness, set.screen_off_s,
+	             set.sleep_after_s, set.sleep_poweroff_s, set.power_button == PWR_OFF_NOW ? "off" : "ask",
+	             set.game_video, set.game_video_audio, pp_view_word(set.systems_view),
+	             pp_themes[set.accent].key, set.clock == CLOCK_12 ? "12" : set.clock == CLOCK_OFF ? "off" : "24",
+	             pp_zones[set.time_zone].id, set.text_size ? "large" : "normal", set.resume_game);
+	pp_log_event("ra_config", "saved=%d", atomic_load(&pp_startup.ra_saved));
+	wake_ui();
+
+	/* Resume into game: the rest of the start waits for the game's end (pp_worker_resume_over). */
+	if (resume) {
+		pthread_mutex_lock(&g_m);
+		while (!g_resume_over) pthread_cond_wait(&g_cv, &g_m);
+		int scan = g_resume_scan, remove_state = g_resume_remove;
+		pthread_mutex_unlock(&g_m);
+		if (remove_state) {
+			char state[600];
+			snprintf(state, sizeof state, "%s/" PP_RESUME_STATE, root);
+			if (unlink(state) == 0) pp_log_event("resume_state_removed", NULL);
+		}
+		if (!scan) goto loop; /* the menu powers off now: its log and settings only */
+	}
+
+	/* Art Book Next: the systems' lists wait for the carousel's first pictures (pp_worker_art_in). */
+	if (set.systems_view == VIEW_ARTBOOK) {
+		pthread_mutex_lock(&g_m);
+		g_hold = 1;
+		g_hold_t0 = pp_now_ms();
+		pthread_mutex_unlock(&g_m);
+	}
+#ifdef PP_HOST
+	if (getenv("PP_FAKE_SYSTEMS_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_SYSTEMS_MS")) * 1000); /* host tests: a slow scan */
+#endif
+	/* Which systems have anything to show. Reads only as far as the first game in each. */
+	t0 = pp_now_ms();
+	int missing[PP_MAX_SYSTEMS], n_missing = 0;
+	for (int i = 0; i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++) {
+		const struct pp_system *s = &pp_systems[i];
+		snprintf(path, sizeof path, "%s/Roms/%s", root, s->folder);
+		struct timespec t_sys, t_end;
+		clock_gettime(CLOCK_MONOTONIC, &t_sys);
+		int found = pp_dir_has_visible(path, s->exts);
+		/* Ports' folder (ports.h) is new on the way to the list of systems: its cost, on a test boot only. */
+		if ((s->flags & PP_SYS_F_PORTS) && pp_testlog) {
+			clock_gettime(CLOCK_MONOTONIC, &t_end);
+			long long us = (t_end.tv_sec - t_sys.tv_sec) * 1000000LL + (t_end.tv_nsec - t_sys.tv_nsec) / 1000;
+			pp_log_event("ports_scan", "found=%d us=%lld", found, us);
+		}
+		if (found > 0) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new(path, s);
+		else if (found < 0 && errno == ENOENT) missing[n_missing++] = i;
+	}
+	pthread_mutex_lock(&g_m);
+	if (g_hold) g_hold_until = pp_now_ms() + ART_HOLD_MS;
+	pthread_mutex_unlock(&g_m);
+	atomic_store(&pp_startup.systems_ready, 1);
+	pp_log_event("systems_ready", "count=%d ms=%llu", pp_startup.n_systems, (unsigned long long)(pp_now_ms() - t0));
+	wake_ui();
+
+	/* Folders for systems added since the card was made, so that it is clear where games go.
+	 * Only the missing ones: on later boots this writes nothing. */
+	if (n_missing) {
+		ensure_dir(root, "Roms");
+		for (int i = 0; i < n_missing; i++) {
+			snprintf(path, sizeof path, "Roms/%s", pp_systems[missing[i]].folder);
+			ensure_dir(root, path);
+		}
+		pp_log_event("folders_created", "count=%d", n_missing);
+	}
+
+	for (int i = 0; i < pp_startup.n_systems; i++) queue_background(pp_startup.systems[i]);
+	atomic_store(&pp_startup.systems_queued, 1);
+
+	/* The volume after the audio path: the codec resets it when the path changes (platform.h). Done before the
+	 * game on a resume. */
+	if (!resume) {
+		hardware_setup();
+		pp_volume_set(set.volume);
+	}
+	/* The GPU's module, on a device whose fact names one (PP_GPU_MODULES, device_facts.h), on a
+	 * thread of its own (platform.h): after the list and the sound set-up, so neither waits for it;
+	 * a launch waits for it. */
+	if (pp_cap.gpu_modules && !resume) pp_gpu_module_start();
+	/* The read-ahead for the first game (readahead.h), on a device whose fact says so
+	 * (PP_CAP_READAHEAD): its thread waits for the GPU's module and for the lists below (this
+	 * thread's first wait) before it reads anything. */
+	if (pp_cap.readahead && !resume) pp_readahead_start(); /* after a resumed game its files are read already */
+
+loop:;
+	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not
+	 * while a game starts or runs (paused) and not in the menu's exit (a finish pending): the
+	 * next flush does it, or the next boot. */
+	int pruned = 0;
+	for (;;) {
+		int do_flush, do_save, do_copy, crashed, do_reset, quiet;
+		unsigned reset;
+		struct pp_settings set_copy;
+		unsigned finish;
+		char ra[256];
+		struct pp_dir *d = NULL, *count = NULL;
+
+		pthread_mutex_lock(&g_m);
+		for (;;) {
+			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted) break;
+			if (g_reset_seq != g_reset_done) break;
+			int held = holding();
+			if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) break;
+			if (g_ncount && !g_paused && !held) break;
+			if (g_finish_seq != g_finish_done) break;
+			if (held) { /* the lists wait for the carousel's pictures: so does the read-ahead (card busy) */
+				struct timespec ts;
+				uint64_t now = pp_now_ms();
+				deadline(&ts, g_hold_until > now ? (int)(g_hold_until - now) : ART_HOLD_MS);
+				pthread_cond_timedwait(&g_cv, &g_m, &ts);
+				continue;
+			}
+			if (pp_cap.readahead) pp_readahead_card(0); /* nothing of the menu's on the card now */
+			pthread_cond_wait(&g_cv, &g_m);
+		}
+		if (pp_cap.readahead) pp_readahead_card(1);
+		do_flush = g_flush_wanted; g_flush_wanted = 0;
+		do_save = g_settings_dirty; g_settings_dirty = 0;
+		do_copy = g_copy_wanted; g_copy_wanted = 0;
+		int do_klog = g_klog_wanted; g_klog_wanted = 0;
+		set_copy = g_set; crashed = g_ra_crashed;
+		memcpy(ra, g_ra_log, sizeof ra);
+		finish = g_finish_seq;
+		reset = g_reset_seq;
+		do_reset = reset != g_reset_done;
+		quiet = !g_paused && finish == g_finish_done;
+		if (g_qlen && !g_paused && !do_flush && !do_save && !do_copy && !do_reset && (!holding() || g_queue[0]->wanted)) {
+			d = g_queue[0];
+			memmove(g_queue, g_queue + 1, (size_t)(--g_qlen) * sizeof *g_queue);
+		} else if (g_ncount && !g_qlen && !g_paused && !holding() && !do_flush && !do_save && !do_copy && !do_reset) {
+			count = g_count[0];
+			memmove(g_count, g_count + 1, (size_t)(--g_ncount) * sizeof *g_count);
+		}
+		pthread_mutex_unlock(&g_m);
+
+		if (do_save) save_settings(root, &set_copy);
+		if (do_copy) copy_ra_log(root, ra, crashed);
+		if (do_klog) save_kernel_log(root);
+		if (do_flush && pp_log_flush_to_card(root) == 0 && !pruned && quiet) {
+			pp_log_prune(root);
+			pruned = 1;
+		}
+		if (d) do_scan(d);
+		if (count) do_count(count);
+		if (do_reset) {
+			int r = reset_retroarch();
+			pthread_mutex_lock(&g_m);
+			g_reset_result = r;
+			g_reset_done = reset;
+			pthread_cond_broadcast(&g_done_cv);
+			pthread_mutex_unlock(&g_m);
+		}
+
+		pthread_mutex_lock(&g_m);
+		if (!do_flush && !do_save && !do_copy && !d && !count) { /* nothing was due */ }
+		if (finish != g_finish_done && !g_flush_wanted && !g_settings_dirty && !g_copy_wanted) {
+			g_finish_done = finish;
+			pthread_cond_broadcast(&g_done_cv);
+		}
+		pthread_mutex_unlock(&g_m);
+	}
+	return NULL;
+}
+
+void pp_worker_start(int wake_fd)
+{
+	pthread_once(&g_clock_once, init_done_clock);
+	pthread_t t;
+	pthread_attr_t a;
+	g_wake_fd = wake_fd;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&a, 256 * 1024);
+	if (pthread_create(&t, &a, worker_main, NULL) != 0) {
+		pp_log("cannot start the worker thread");
+		atomic_store(&pp_startup.card, CARD_MOUNT_FAILED);
+		atomic_store(&pp_startup.systems_ready, 1);
+		wake_ui();
+	}
+	pthread_attr_destroy(&a);
+}

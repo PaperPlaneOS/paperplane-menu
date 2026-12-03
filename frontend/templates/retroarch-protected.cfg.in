@@ -1,0 +1,50 @@
+@protected_header@
+
+# ---- Display: KMS, GLES on Mesa's Panfrost, the panel's own mode, @display_heading@
+video_driver = "gl"
+video_context_driver = "kms"
+video_fullscreen = "true"
+video_windowed_fullscreen = "false"
+video_fullscreen_x = "0"
+video_fullscreen_y = "0"
+video_threaded = "false"
+video_rotation = "@rotation@"
+video_autoswitch_refresh_rate = "3"
+# The menu's runtime file, read after this one, has the mode's real rate.
+video_refresh_rate = "@refresh_rate@"
+
+# ---- Sound: the ALSA device of /etc/asound.conf
+audio_driver = "alsa"
+audio_device = ""
+audio_enable = "true"
+audio_out_rate = "44100"
+
+# ---- Buttons: /dev/input/js0, no udev on this system@buttons_heading@
+input_driver = "null"
+input_joypad_driver = "linuxraw"
+input_autodetect_enable = "@autodetect@"
+input_max_users = "@max_users@"
+@autoconfig_protected@
+input_player1_joypad_index = "0"
+
+# ---- Folders. The runtime file, read after this one, sets the BIOS folder and core options
+# file for the system being started.
+libretro_directory = "/frontend/paperplane/cores"
+system_directory = "/mnt/games/Bios"
+savefile_directory = "/mnt/games/Saves"
+savestate_directory = "/mnt/games/States"
+cache_directory = "/tmp"
+core_options_path = "/mnt/games/PaperPlane/core-options.cfg"
+global_core_options = "true"
+sort_savefiles_enable = "false"
+sort_savestates_enable = "false"
+sort_savefiles_by_content_enable = "false"
+sort_savestates_by_content_enable = "false"
+rgui_config_directory = "/mnt/games/PaperPlane/retroarch/config"
+input_remapping_directory = "/mnt/games/PaperPlane/retroarch/remaps"
+
+# ---- How a run ends and what the menu reads from it
+menu_driver = "rgui"
+menu_show_restart_retroarch = "false"
+load_dummy_on_core_shutdown = "false"
+log_to_file = "false"

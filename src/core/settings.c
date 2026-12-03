@@ -1,0 +1,324 @@
+/* PaperPlane menu: settings. GPL-2.0-only, see LICENSE. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <sys/stat.h>
+#include <time.h>
+
+#include "settings.h"
+#include "theme.h"
+#include "tz.h"
+
+/* What Left and Right step through, in order. In the screen and sleep lists "never" comes
+ * last. Auto power off: Never first, then 5 m to 8 h. */
+static const int g_screen_steps[] = { 30, 60, 120, 300, 0 };
+static const int g_sleep_steps[] = { 0, 60, 300, 900, PP_SLEEP_NEVER };
+static const int g_sleep_poweroff_steps[] = { 0, 300, 600, 900, 1800, 3600, 7200, 14400, 28800 };
+#define NSTEPS(a) ((int)(sizeof a / sizeof a[0]))
+
+/* Defaults (Proposed): screen off after 1 min, sleep 1 min after
+ * that. Auto power off Never. */
+void pp_settings_defaults(struct pp_settings *s)
+{
+	s->volume = 14;
+	s->brightness = 5;
+	s->screen_off_s = 60;
+	s->sleep_after_s = 60;
+	s->sleep_poweroff_s = 0;
+	s->power_button = PWR_ASK;
+	s->clock = CLOCK_24;
+	s->time_zone = pp_zone_utc();
+	/* Clips on (Proposed); their sound off, so that browsing stays quiet
+	 * until it is turned on. */
+	s->game_video = 1;
+	s->game_video_audio = 0;
+	/* "Hangar - List" with the Blue accent: the menu's first look. */
+	s->systems_view = VIEW_LIST;
+	s->accent = PP_THEME_DEFAULT;
+	s->text_size = 0; /* Normal: the device's base step (device_facts.h) */
+	s->resume_game = 1;
+}
+
+/* on or off, and nothing else. -1 if neither. */
+static int on_off(const char *v)
+{
+	size_t n = strlen(v);
+	while (n && (v[n - 1] == ' ' || v[n - 1] == '\t' || v[n - 1] == '\r')) n--;
+	if (n == 2 && !strncmp(v, "on", 2)) return 1;
+	if (n == 3 && !strncmp(v, "off", 3)) return 0;
+	return -1;
+}
+
+/* A whole decimal number and nothing else, or 0. */
+static int parse_int(const char *v, long *out)
+{
+	char *end;
+	if (!*v) return 0;
+	long n = strtol(v, &end, 10);
+	while (*end == ' ' || *end == '\t' || *end == '\r') end++;
+	if (*end) return 0;
+	*out = n;
+	return 1;
+}
+
+static int is_word(const char *v, const char *w)
+{
+	size_t n = strlen(w);
+	if (strncmp(v, w, n)) return 0;
+	v += n;
+	while (*v == ' ' || *v == '\t' || *v == '\r') v++;
+	return *v == 0;
+}
+
+/* The nearest Auto power off choice to a time not among them (a hand-edited file). A tie goes to the shorter
+ * time: 6 h becomes 4 h. */
+static int nearest_poweroff(long n)
+{
+	int best = g_sleep_poweroff_steps[1];
+	for (int i = 1; i < NSTEPS(g_sleep_poweroff_steps); i++) {
+		long d = labs(n - g_sleep_poweroff_steps[i]), bd = labs(n - best);
+		if (d < bd) best = g_sleep_poweroff_steps[i];
+	}
+	return best;
+}
+
+/* The Theme setting's words in settings.txt, in enum pp_view's order. */
+static const char *const g_theme_words[PP_VIEW_COUNT] = { "hangar-list", "hangar-grid", "art-book-next" };
+
+static void parse_line(struct pp_settings *s, char *line)
+{
+	char *eq = strchr(line, '=');
+	if (!eq) return;
+	*eq = 0;
+	const char *k = line, *v = eq + 1;
+	long n;
+	while (*v == ' ') v++;
+	if (!strcmp(k, "volume")) {
+		if (parse_int(v, &n) && n >= 0 && n <= PP_VOLUME_MAX) s->volume = (int)n;
+	} else if (!strcmp(k, "brightness")) {
+		if (parse_int(v, &n) && n >= 1 && n <= PP_BRIGHTNESS_MAX) s->brightness = (int)n;
+	} else if (!strcmp(k, "screen_off_s")) {
+		if (parse_int(v, &n) && (n == 0 || (n >= 5 && n <= 86400))) s->screen_off_s = (int)n;
+	} else if (!strcmp(k, "sleep_after_s")) {
+		if (is_word(v, "never")) s->sleep_after_s = PP_SLEEP_NEVER;
+		else if (parse_int(v, &n) && n >= 0 && n <= 86400) s->sleep_after_s = (int)n;
+	} else if (!strcmp(k, "sleep_poweroff_s")) {
+		if (parse_int(v, &n) && n == 0) s->sleep_poweroff_s = 0;
+		else if (parse_int(v, &n) && n >= 60 && n <= 7 * 86400) s->sleep_poweroff_s = nearest_poweroff(n);
+	} else if (!strcmp(k, "power_button")) {
+		if (!strncmp(v, "ask", 3)) s->power_button = PWR_ASK;
+		else if (!strncmp(v, "off", 3)) s->power_button = PWR_OFF_NOW;
+	} else if (!strcmp(k, "clock")) {
+		if (!strncmp(v, "24", 2)) s->clock = CLOCK_24;
+		else if (!strncmp(v, "12", 2)) s->clock = CLOCK_12;
+		else if (!strncmp(v, "off", 3)) s->clock = CLOCK_OFF;
+	} else if (!strcmp(k, "time_zone")) {
+		char id[64];
+		size_t len = strlen(v);
+		while (len && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r')) len--;
+		if (len < sizeof id) {
+			memcpy(id, v, len);
+			id[len] = 0;
+			int z = pp_zone_find(id);
+			if (z >= 0) s->time_zone = z;
+		}
+	} else if (!strcmp(k, "game_video")) {
+		int b = on_off(v);
+		if (b >= 0) s->game_video = b;
+	} else if (!strcmp(k, "game_video_audio")) {
+		int b = on_off(v);
+		if (b >= 0) s->game_video_audio = b;
+	} else if (!strcmp(k, "theme")) {
+		for (int i = 0; i < PP_VIEW_COUNT; i++) {
+			if (is_word(v, g_theme_words[i])) s->systems_view = i;
+		}
+	} else if (!strcmp(k, "accent")) {
+		for (int i = 0; i < PP_THEME_COUNT; i++) {
+			if (is_word(v, pp_themes[i].key)) s->accent = i;
+		}
+	} else if (!strcmp(k, "resume_game")) {
+		int b = on_off(v);
+		if (b >= 0) s->resume_game = b;
+	} else if (!strcmp(k, "text_size")) {
+		if (is_word(v, "normal")) s->text_size = 0;
+		else if (is_word(v, "large")) s->text_size = 1;
+	}
+}
+
+void pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
+{
+	char line[128];
+	size_t at = 0;
+	while (at < len) {
+		size_t end = at;
+		while (end < len && text[end] != '\n') end++;
+		size_t n = end - at;
+		if (n < sizeof line) {
+			memcpy(line, text + at, n);
+			line[n] = 0;
+			if (memchr(line, 0, n) == NULL) parse_line(s, line); /* a NUL inside: damaged */
+		}
+		at = end + 1;
+	}
+}
+
+int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
+{
+	static const char *const clock[] = { "24", "12", "off" };
+	char sleep_after[16];
+	if (s->sleep_after_s < 0) snprintf(sleep_after, sizeof sleep_after, "never");
+	else snprintf(sleep_after, sizeof sleep_after, "%d", s->sleep_after_s);
+	int n = snprintf(out, len,
+		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
+		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n",
+		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
+		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
+		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
+		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
+		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
+		s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off");
+	return n < 0 || (size_t)n >= len ? -1 : n;
+}
+
+/* The labels Settings shows, by pp_setting_id. */
+const char *pp_setting_label(enum pp_setting_id id)
+{
+	static const char *const labels[SET_COUNT] = {
+		"Volume", "Brightness", "Screen off after", "Sleep after screen off", "Auto power off",
+		"Power button (hold)",
+		/* Resume into game (resume.h). */
+		"Resume game",
+		"Clock", "Time zone",
+		"Show game video", "Game video audio",
+		"Theme", "Accent colour",
+		"Text size",
+	};
+	return id < SET_COUNT ? labels[id] : "";
+}
+
+/* The Theme setting's values, as Settings shows them. */
+const char *pp_view_name(int view)
+{
+	static const char *const names[PP_VIEW_COUNT] = { "Hangar - List", "Hangar - Grid", "Art Book Next" };
+	return names[view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST];
+}
+
+int pp_artbook_absent;
+
+void pp_artbook_look(void)
+{
+	const char *dir = getenv("PP_THEME_DIR");
+	struct stat st;
+#ifdef PP_HOST
+	if (!dir || !*dir) return;
+#endif
+	pp_artbook_absent = stat(dir && *dir ? dir : PP_ARTBOOK_DIR, &st) != 0 || !S_ISDIR(st.st_mode);
+}
+
+const char *pp_view_word(int view) { return g_theme_words[view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST]; }
+
+/* 30 s, 1 m, 1 m 30 s, 6 h. */
+static void duration(int s, char *out, size_t len)
+{
+	if (s < 60) snprintf(out, len, "%d s", s);
+	else if (s % 3600 == 0) snprintf(out, len, "%d h", s / 3600);
+	else if (s % 60 == 0) snprintf(out, len, "%d m", s / 60);
+	else snprintf(out, len, "%d m %d s", s / 60, s % 60);
+}
+
+void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len)
+{
+	switch (id) {
+	case SET_VOLUME: snprintf(out, len, "%d", s->volume); break;
+	case SET_BRIGHTNESS: snprintf(out, len, "%d", s->brightness); break;
+	case SET_SCREEN_OFF:
+		if (s->screen_off_s == 0) snprintf(out, len, "Never");
+		else duration(s->screen_off_s, out, len);
+		break;
+	case SET_SLEEP_AFTER:
+		if (s->sleep_after_s < 0) snprintf(out, len, "Never");
+		else if (s->sleep_after_s == 0) snprintf(out, len, "Immediately");
+		else duration(s->sleep_after_s, out, len);
+		break;
+	case SET_SLEEP_POWEROFF:
+		if (s->sleep_poweroff_s == 0) snprintf(out, len, "Never");
+		else duration(s->sleep_poweroff_s, out, len);
+		break;
+	case SET_POWER_BUTTON: snprintf(out, len, "%s", s->power_button == PWR_OFF_NOW ? "Power off" : "Ask first"); break;
+	case SET_CLOCK: snprintf(out, len, "%s", s->clock == CLOCK_12 ? "12-hour" : s->clock == CLOCK_OFF ? "Off" : "24-hour"); break;
+	case SET_RESUME_GAME: snprintf(out, len, "%s", s->resume_game ? "On" : "Off"); break;
+	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? "On" : "Off"); break;
+	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? "On" : "Off"); break;
+	case SET_THEME:
+		snprintf(out, len, "%s", pp_view_name(pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view));
+		break;
+	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? "Large" : "Normal"); break;
+	case SET_ACCENT:
+		snprintf(out, len, "%s", pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name);
+		break;
+	case SET_TIME_ZONE: pp_zone_text(s->time_zone, (long long)time(NULL), out, len); break;
+	default: snprintf(out, len, "?");
+	}
+}
+
+/* Steps through a list whose last entry, never, sorts after everything. A value not in the
+ * list, from a hand-edited file, moves to the nearest listed value in that direction. */
+static int step_list(int *v, const int *steps, int n, int never, int dir)
+{
+	int cur = *v == never ? 1 << 30 : *v;
+	int pick = -1;
+	for (int i = 0; i < n; i++) {
+		int x = steps[i] == never ? 1 << 30 : steps[i];
+		if (dir > 0 && x > cur) { pick = i; break; }
+		if (dir < 0 && x < cur) pick = i;
+	}
+	if (pick < 0) return 0;
+	*v = steps[pick];
+	return 1;
+}
+
+static int step_range(int *v, int lo, int hi, int by, int dir)
+{
+	int n = *v + dir * by;
+	if (n < lo) n = lo;
+	if (n > hi) n = hi;
+	if (n == *v) return 0;
+	*v = n;
+	return 1;
+}
+
+int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
+{
+	switch (id) {
+	case SET_VOLUME: return step_range(&s->volume, 0, PP_VOLUME_MAX, 1, dir);
+	case SET_BRIGHTNESS: return step_range(&s->brightness, 1, PP_BRIGHTNESS_MAX, 1, dir);
+	case SET_SCREEN_OFF: return step_list(&s->screen_off_s, g_screen_steps, NSTEPS(g_screen_steps), 0, dir);
+	case SET_SLEEP_AFTER:
+		return step_list(&s->sleep_after_s, g_sleep_steps, NSTEPS(g_sleep_steps), PP_SLEEP_NEVER, dir);
+	case SET_SLEEP_POWEROFF:
+		/* Never (0) first: no value sorts after the rest. */
+		return step_list(&s->sleep_poweroff_s, g_sleep_poweroff_steps, NSTEPS(g_sleep_poweroff_steps), -1, dir);
+	case SET_POWER_BUTTON: {
+		int n = s->power_button == PWR_ASK ? PWR_OFF_NOW : PWR_ASK;
+		s->power_button = n;
+		return 1;
+	}
+	case SET_CLOCK: s->clock = (s->clock + (dir > 0 ? 1 : 2)) % 3; return 1;
+	case SET_RESUME_GAME: s->resume_game = !s->resume_game; return 1;
+	case SET_GAME_VIDEO: s->game_video = !s->game_video; return 1;
+	case SET_GAME_VIDEO_AUDIO: s->game_video_audio = !s->game_video_audio; return 1;
+	case SET_THEME: { /* round the three, both ways; the two Hangar values without Art Book Next's folder */
+		int n = pp_artbook_absent ? VIEW_ARTBOOK : PP_VIEW_COUNT;
+		int v = pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view;
+		s->systems_view = ((v + (dir > 0 ? 1 : -1)) % n + n) % n;
+		return 1;
+	}
+	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
+	case SET_ACCENT: /* round the presets, both ways */
+		s->accent = ((s->accent + (dir > 0 ? 1 : -1)) % PP_THEME_COUNT + PP_THEME_COUNT) % PP_THEME_COUNT;
+		return 1;
+	case SET_TIME_ZONE: return step_range(&s->time_zone, 0, pp_zone_count - 1, 1, dir); /* west to east */
+	default: return 0;
+	}
+}

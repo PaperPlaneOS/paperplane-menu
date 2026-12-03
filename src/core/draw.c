@@ -1,0 +1,280 @@
+/* PaperPlane menu: software drawing into the frame. GPL-2.0-only, see LICENSE. */
+#include <stdlib.h>
+#include <string.h>
+
+#include "draw.h"
+#include "font_data.h"
+
+const struct pp_font pp_fonts[PP_STEPS][2] = {
+	{ { 12, 24, pp_font_12x24, 1 }, { 16, 32, pp_font_16x32, 1 } },
+	{ { 16, 32, pp_font_16x32, 1 }, { 24, 48, pp_font_12x24, 2 } },
+	{ { 24, 48, pp_font_12x24, 2 }, { 32, 64, pp_font_16x32, 2 } },
+};
+struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1 };
+struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1 };
+
+void pp_fonts_use(int step)
+{
+	if (step < 0 || step >= PP_STEPS) step = PP_STEP_1;
+	pp_font_body = pp_fonts[step][0];
+	pp_font_title = pp_fonts[step][1];
+}
+
+/* The size in locals: a store to the frame (uint32_t) could otherwise be an int's, and the
+ * compiler would read pp_screen again for every pixel. */
+void pp_fill(int x, int y, int w, int h, pp_px c)
+{
+	const int W = pp_screen.w, H = pp_screen.h;
+	if (x < 0) { w += x; x = 0; }
+	if (y < 0) { h += y; y = 0; }
+	if (x + w > W) w = W - x;
+	if (y + h > H) h = H - y;
+	if (w <= 0 || h <= 0) return;
+	pp_px *d = pp_frame + (size_t)y * W + x;
+	for (int row = 0; row < h; row++, d += W)
+		for (int i = 0; i < w; i++) d[i] = c;
+}
+
+/* Typography a filename may hold, mapped onto what the font has. */
+static uint32_t simplify(uint32_t cp)
+{
+	switch (cp) {
+	case 0x2018: case 0x2019: case 0x201A: case 0x2032: return '\'';
+	case 0x201C: case 0x201D: case 0x201E: case 0x2033: return '"';
+	case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: return '-';
+	case 0x2122: return 0xAE; /* no TM glyph */
+	case 0x2026: return '.';
+	case 0xFF01: return '!';
+	case 0xFF1A: return ':';
+	default: return cp;
+	}
+}
+
+uint32_t pp_utf8_next(const char **pp, const char *end)
+{
+	const unsigned char *p = (const unsigned char *)*pp;
+	uint32_t c = *p;
+	int more = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : -1;
+	*pp = (const char *)(p + 1); /* a bad sequence costs one byte and one '?' */
+	if (more == 0) return c;
+	if (more < 0 || (const char *)p + more >= end) return '?';
+	c &= 0x3Fu >> more;
+	for (int i = 1; i <= more; i++) {
+		if ((p[i] & 0xC0) != 0x80) return '?';
+		c = (c << 6) | (p[i] & 0x3F);
+	}
+	*pp = (const char *)(p + more + 1);
+	return c;
+}
+
+static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
+{
+	cp = simplify(cp);
+	if (cp < 32 || cp > 255) cp = '?';
+	const int W = pp_screen.w;
+	if (x < 0 || y < 0 || x + f->w > W || y + f->h > pp_screen.h) return;
+	if (f->scale > 1) {
+		/* A doubled font: each of the glyph's pixels a scale x scale block. */
+		const int s = f->scale, gh = f->h / s, gw = f->w / s;
+		const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
+		for (int row = 0; row < gh; row++) {
+			unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
+			if (!bits) continue;
+			for (int col = 0; col < gw; col++) {
+				if (!(bits & (0x8000u >> col))) continue;
+				pp_px *d = pp_frame + (size_t)(y + row * s) * W + x + col * s;
+				for (int dy = 0; dy < s; dy++, d += W)
+					for (int dx = 0; dx < s; dx++) d[dx] = c;
+			}
+		}
+		return;
+	}
+	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)f->h * 2;
+	for (int row = 0; row < f->h; row++) {
+		unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
+		if (!bits) continue;
+		pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+		for (int col = 0; col < f->w; col++) {
+			if (bits & (0x8000u >> col)) d[col] = c;
+		}
+	}
+}
+
+const char *pp_text_n(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c)
+{
+	const char *end = s + bytes;
+	for (int col = 0; col < max_cols && s < end && *s; col++) {
+		uint32_t cp = pp_utf8_next(&s, end);
+		glyph(f, x + col * f->w, y, cp, c);
+	}
+	return s;
+}
+
+void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c)
+{
+	pp_text_n(f, x, y, pp_screen.w, s, strlen(s), c);
+}
+
+/* A glyph's pixels in x0..x1-1 only. */
+static void glyph_clip(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int x0, int x1)
+{
+	if (x >= x0 && x + f->w <= x1) { glyph(f, x, y, cp, c); return; }
+	if (x + f->w <= x0 || x >= x1) return;
+	cp = simplify(cp);
+	if (cp < 32 || cp > 255) cp = '?';
+	const int W = pp_screen.w, s = f->scale, gh = f->h / s, gw = f->w / s;
+	if (x0 < 0) x0 = 0;
+	if (x1 > W) x1 = W;
+	if (y < 0 || y + f->h > pp_screen.h) return;
+	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
+	for (int row = 0; row < gh; row++) {
+		unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
+		for (int col = 0; bits && col < gw; col++) {
+			if (!(bits & (0x8000u >> col))) continue;
+			for (int dx = 0; dx < s; dx++) {
+				int px = x + col * s + dx;
+				if (px < x0 || px >= x1) continue;
+				for (int dy = 0; dy < s; dy++) pp_frame[(size_t)(y + row * s + dy) * W + px] = c;
+			}
+		}
+	}
+}
+
+void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c)
+{
+	const char *end = s + bytes;
+	for (int gx = x; s < end && *s && gx < x1; gx += f->w) {
+		uint32_t cp = pp_utf8_next(&s, end);
+		glyph_clip(f, gx, y, cp, c, x0, x1);
+	}
+}
+
+size_t pp_utf8_cols(const char *s, size_t bytes)
+{
+	const char *end = s + bytes;
+	size_t n = 0;
+	while (s < end && *s) { pp_utf8_next(&s, end); n++; }
+	return n;
+}
+
+int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c)
+{
+	if (max_cols <= 0) return 1;
+	if (pp_utf8_cols(s, bytes) <= (size_t)max_cols) {
+		pp_text_n(f, x, y, max_cols, s, bytes, c);
+		return 0;
+	}
+	if (max_cols <= 3) { pp_text_n(f, x, y, max_cols, "...", 3, c); return 1; }
+	pp_text_n(f, x, y, max_cols - 3, s, bytes, c);
+	pp_text_n(f, x + (max_cols - 3) * f->w, y, 3, "...", 3, c);
+	return 1;
+}
+
+/* ---- a cut name that scrolls ---- */
+
+#define MQ_REST_MS 1000u    /* still at the start, and at the end */
+#define MQ_COLS_PER_S 4u    /* 48 px a second at step 1, 64 at step 2, 96 at step 3 */
+
+static struct {
+	int armed;               /* a row was drawn cut in the last full frame */
+	int x, y, cols;          /* its text area */
+	struct pp_font f;
+	pp_px fg, bg;
+	char text[512];
+	size_t bytes;
+	int restart;             /* a key since: back to the start */
+	uint64_t t0, now, next;  /* at the start since; the frame's time; the next move */
+	int drawn;               /* what is in pp_frame: -1 cut at the start, else the pixels scrolled */
+} mq;
+
+static uint64_t mq_elapsed(uint64_t now)
+{
+#ifdef PP_HOST
+	const char *v = getenv("PP_FAKE_MARQUEE_MS");
+	if (!v) return 0;
+	if (strcmp(v, "real")) return (uint64_t)strtoull(v, NULL, 10);
+#endif
+	return now - mq.t0;
+}
+
+/* The pixels scrolled at now, -1 at the start (cut with "..."); mq.next, when that changes. */
+static int mq_offset(uint64_t now)
+{
+	const uint64_t over = ((uint64_t)pp_utf8_cols(mq.text, mq.bytes) - (uint64_t)mq.cols) * (uint64_t)mq.f.w;
+	const uint64_t speed = MQ_COLS_PER_S * (uint64_t)mq.f.w, scroll = (over * 1000u + speed - 1) / speed;
+	const uint64_t cycle = 2 * MQ_REST_MS + scroll, e = mq_elapsed(now) % cycle, base = now - e;
+	if (e < MQ_REST_MS) {
+		mq.next = base + MQ_REST_MS;
+		return -1;
+	}
+	if (e < MQ_REST_MS + scroll) {
+		uint64_t px = (e - MQ_REST_MS) * speed / 1000u;
+		mq.next = base + MQ_REST_MS + ((px + 1) * 1000u + speed - 1) / speed;
+		return (int)(px < over ? px : over);
+	}
+	mq.next = base + cycle;
+	return (int)over;
+}
+
+static void mq_draw(int off)
+{
+	pp_fill(mq.x, mq.y, mq.cols * mq.f.w, mq.f.h, mq.bg);
+	if (off < 0) pp_text_fit(&mq.f, mq.x, mq.y, mq.cols, mq.text, mq.bytes, mq.fg);
+	else pp_text_clip(&mq.f, mq.x - off, mq.y, mq.x, mq.x + mq.cols * mq.f.w, mq.text, mq.bytes, mq.fg);
+	mq.drawn = off;
+}
+
+void pp_marquee_begin(uint64_t now)
+{
+	mq.armed = 0;
+	mq.now = now;
+}
+
+int pp_marquee_text(int x, int y, int cols, const char *s, size_t bytes, pp_px fg, pp_px bg)
+{
+	if (cols <= 3 || pp_utf8_cols(s, bytes) <= (size_t)cols) return pp_text_fit(&pp_font_body, x, y, cols, s, bytes, fg);
+	if (bytes >= sizeof mq.text) bytes = sizeof mq.text - 1;
+	if (mq.restart || x != mq.x || y != mq.y || cols != mq.cols || bytes != mq.bytes || pp_font_body.w != mq.f.w ||
+	    memcmp(s, mq.text, bytes)) {
+		memcpy(mq.text, s, bytes);
+		mq.text[bytes] = 0;
+		mq.bytes = bytes;
+		mq.x = x;
+		mq.y = y;
+		mq.cols = cols;
+		mq.t0 = mq.now;
+		mq.restart = 0;
+	}
+	mq.f = pp_font_body;
+	mq.fg = fg;
+	mq.bg = bg;
+	mq.armed = 1;
+	mq_draw(mq_offset(mq.now));
+	return 1;
+}
+
+void pp_marquee_hide(void) { mq.armed = 0; }
+
+void pp_marquee_restart(void) { mq.restart = 1; }
+
+uint64_t pp_marquee_due(void)
+{
+#ifdef PP_HOST
+	const char *v = getenv("PP_FAKE_MARQUEE_MS");
+	if (!v || strcmp(v, "real")) return UINT64_MAX;
+#endif
+	return mq.armed && !mq.restart ? mq.next : UINT64_MAX;
+}
+
+int pp_marquee_step(uint64_t now, int *x, int *y, int *w, int *h)
+{
+	if (!mq.armed || mq.restart || now < mq.next) return 0;
+	int off = mq_offset(now);
+	if (off == mq.drawn) return 0;
+	mq_draw(off);
+	*x = mq.x;
+	*y = mq.y;
+	*w = mq.cols * mq.f.w;
+	*h = mq.f.h;
+	return 1;
+}

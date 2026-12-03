@@ -1,0 +1,3740 @@
+/* PaperPlane menu: start, main loop, game launch. GPL-2.0-only, see LICENSE.
+ *
+ * Order on purpose: the first frame goes out before anything reads the card. Scrolling only
+ * touches memory: the worker thread does every read from the card, the status thread reads
+ * the battery, and a folder that isn't in memory yet shows "Reading..." while the keys stay
+ * live. */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "battery.h"
+#include "device_facts.h"
+#include "display.h"
+#include "draw.h"
+#include "files_screen.h"
+#include "gfx_rows.h"
+#include "idle.h"
+#include "input.h"
+#include "input_test.h"
+#include "layout.h"
+#include "media.h"
+#include "platform.h"
+#include "wifi.h"
+#include "wifi_hook.h"
+#include "xfer_screen.h"
+#include "wifi_screen.h"
+#include "ra_config.h"
+#include "resume.h"
+#include "listing.h"
+#include "settings.h"
+#include "testlog.h"
+#include "tz.h"
+#include "ui.h"
+#include "vsync.h"
+#include "worker.h"
+#include "readahead.h"
+#include "ports.h"
+#include "drm_abi.h"
+#include "hdmi.h"
+#include "sleep_h700.h" /* the H700's rtc1 alarm, and the RG SP's test-only record and loop (chip.h) */
+#ifdef PP_SHADER_CACHE_DIR
+#define SC_ENV 1 /* one more variable for RetroArch: the shader cache's folder (game_environment) */
+#else
+#define SC_ENV 0
+#endif
+
+#ifdef PP_HOST
+#include "input_fake.h"
+#endif
+#include "bt.h"
+#include "bt_screen.h"
+
+/* What differs between the chips here is the chip's table (chip.h), read at run time: a wake in a game the light
+ * first, then the sound's set-up (game_wake_light_first 1: the H700), or the sound first, then the light (0: the
+ * RK3326); Auto power off's alarm on rtc1 (wake_alarm_rtc1); the RG SP's test-only sleep record and loop
+ * (sleep_tests), which need both of those (tests/unit/chip_test.c). */
+
+#ifndef PP_VERSION
+#define PP_VERSION "unknown"
+#endif
+
+#define OSD_MS 1500
+#define SETTINGS_DEBOUNCE_MS 1500
+#define FIRST_FLUSH_DELAY_MS 2000
+#define REPEAT_FIRST_MS 280
+#define REPEAT_MS 70
+#define REPEAT_FAST_AFTER_MS 1200
+#define REPEAT_FAST_MS 28
+/* The volume keys' own repeat while held in the menu (volume, or brightness with F or Menu), on every device: the
+ * first step VOL_REPEAT_FIRST_MS after the press, then one every VOL_REPEAT_MS, with no speed-up, each counted from
+ * when the last step was made. So 8 -> 0 takes about 1.45 s and the whole range (20 steps) about 3.3 s; the
+ * repeat above is much faster. Every other key
+ * keeps the repeat above. The kernel's own repeats (value 2) never step anything (input_evdev.c). In a game a held
+ * volume key repeats the same way (game_volume_key, before run_game). */
+#define VOL_REPEAT_FIRST_MS 400
+#define VOL_REPEAT_MS 150
+static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
+#define POWER_HOLD_IN_GAME_MS 1000
+#define POWER_HOLD_MENU_MS 1000      /* a tap sleeps, a hold is the power action */
+#define IGNORE_POWER_AFTER_WAKE_MS 700
+/* Asked to stop (SIGTERM: Power held, the power-off alarm, or PaperPlane powering off),
+ * RetroArch closes as after F+Start: auto save state if turned on, the game's save, then exit
+ * (drm_ctx check_window, RUNLOOP_TIME_TO_EXIT, retroarch_main_quit). A second
+ * SIGTERM would make it exit(1) at once without saving, so it gets one; after this long it is
+ * killed, so that a hung RetroArch cannot hang the device. */
+#define KILL_AFTER_MS 5000
+/* Resume into game: a stop that saves a resume state gets longer, so that a big state on a slow
+ * card is not killed half written (Proposed; a Dreamcast state is about 27 MB before compression). */
+#define KILL_AFTER_RESUME_MS 20000
+
+#define EXIT_CANNOT_START 78 /* FRONTEND_CANNOT_START in PaperPlane's common.sh */
+
+extern char **environ;
+
+static struct pp_display *g_display;
+static pp_px *g_prev; /* the frame last copied to the panel: pp_screen's size, allocated in main */
+static int g_prev_valid;
+static int g_rot180 = 1; /* the chip's built-in mounting (chip.h rot180), set in main once the chip is found */
+static int g_no_handover;
+static int g_dev; /* pp_dev=1: cores and libraries may also come from GAMES/PaperPlane/dev */
+static char g_display_word[16];
+
+static int g_wake[2], g_sig[2];
+static volatile sig_atomic_t g_got_term;
+
+static struct pp_settings g_set;
+static int g_settings_loaded;
+static int g_kms_early; /* the early hand-over was tried (PP_KMS_EARLY) */
+static uint64_t g_settings_due, g_osd_until;
+static uint64_t g_flush_due, g_clock_due = UINT64_MAX;
+
+static struct pp_idle g_idle;
+static uint64_t g_power_down_at;       /* when Power went down in the menu */
+static uint64_t g_ignore_power_until;  /* the press that woke the device */
+static int g_poweroff_after_game;      /* the game is being stopped to power off: a Power hold, or the power-off alarm */
+static const char *g_poweroff_reason = "asleep"; /* power_off's reason then: hold, or asleep (the alarm) */
+/* Resume into game (resume.h). */
+static const struct pp_launch_req *g_game_req; /* the game run_game runs; NULL: none, or RetroArch's own menu */
+static int g_resume_asked;      /* this stop asked RetroArch for the resume state (stop_to_power_off) */
+static int g_resume_launch;     /* run_game: the resume boot's launch (resume_launch) */
+static char g_resume_load[640]; /* PP_RESUME_LOAD=<state> for that launch (game_environment), or "" */
+
+/* A port (ports.h) runs in its own process group, the pid its id: a stop or kill goes to the whole group
+ * (bash, gptokeyb, the game). RetroArch: its one pid, as before. A port has no resume state: a Power hold
+ * leaves it for the menu, and a plug or unplug only stops it (the output changes in the menu). */
+static pid_t g_game_group;
+static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group : pid, sig); }
+#define REQ_IS_PORT(r) ((r) && ((r)->sys->flags & PP_SYS_F_PORTS))
+/* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
+ * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
+static int g_sleeploop_n, g_sleeploop_gap;
+static int g_sleep_after_files;        /* a Power tap during a Files copy or delete: sleep when it ends */
+static struct pp_battery g_bat;
+static unsigned g_kms_mhz;
+static uint64_t g_last_game_exit; /* 0: no game yet this boot (the GPU module's line, PP_GPU_MODULES) */
+static int g_tv; /* the menu's output is the TV (hdmi.h; the HDMI block below) */
+static int g_snd_tv; /* the sound goes to the TV's card (hdmi_sound_route): the previews, and the games launched now */
+
+static enum pp_btn g_repeat_btn;
+static uint64_t g_repeat_next, g_repeat_since;
+static int g_first_key_done;
+/* Key event read to the frame in scanout memory: what the player's thumb is waiting for. */
+static uint64_t g_lat_max;
+static unsigned g_lat_count;
+static int g_lat_skip; /* that key started a game, a sleep, or woke the screen or the device:
+                          not a screen update */
+static unsigned g_lat_excluded; /* keys left out for that, since the last key_to_screen line */
+
+#ifdef PP_HOST
+/* Host tests only: idle timeouts in milliseconds instead of seconds, so that a test does not
+ * wait minutes. PP_IDLE_MS_PER_S=10 makes "after 1 min" 600 ms. */
+static uint64_t idle_now(void)
+{
+	static long scale = -1;
+	if (scale < 0) scale = atol(pp_env("PP_IDLE_MS_PER_S", "1000"));
+	if (scale <= 0) scale = 1000;
+	return pp_now_ms() * 1000u / (uint64_t)scale;
+}
+static uint64_t idle_to_ms(uint64_t idle_units)
+{
+	long scale = atol(pp_env("PP_IDLE_MS_PER_S", "1000"));
+	if (scale <= 0) scale = 1000;
+	return idle_units == UINT64_MAX ? UINT64_MAX : idle_units * (uint64_t)scale / 1000u + 1;
+}
+#else
+static uint64_t idle_now(void) { return pp_now_ms(); }
+static uint64_t idle_to_ms(uint64_t t) { return t; }
+#endif
+
+/* The key_to_screen line, with the count of keys left out at the end (excluded=): a sleep's key (the Power
+ * tap, whose time spans the Wi-Fi stop and the suspend), the waking Power, a key
+ * that only turned the screen on, a game's launch. */
+static void log_latency(const char *when)
+{
+	if (!g_lat_count) { g_lat_excluded = 0; return; }
+	pp_log_event("key_to_screen", "max_ms=%llu keys=%u at=%s excluded=%u", (unsigned long long)g_lat_max, g_lat_count,
+	             when, g_lat_excluded);
+	g_lat_max = 0;
+	g_lat_count = 0;
+	g_lat_excluded = 0;
+}
+
+static void present(void)
+{
+	const struct pp_scanout *s = pp_display_scanout(g_display);
+	const int W = pp_screen.w, H = pp_screen.h;
+	if (!g_prev_valid) {
+		pp_blit(s, pp_frame, 0, H);
+		memcpy(g_prev, pp_frame, (size_t)W * (size_t)H * sizeof(pp_px));
+		g_prev_valid = 1;
+		return;
+	}
+	/* Comparing rows in normal memory costs less than writing them to scanout memory,
+	 * and a small change makes a small write, which tears less. */
+	for (int y = 0; y < H;) {
+		const size_t row = (size_t)W * sizeof(pp_px);
+		if (!memcmp(&pp_frame[(size_t)y * W], &g_prev[(size_t)y * W], row)) { y++; continue; }
+		int end = y + 1;
+		while (end < H && memcmp(&pp_frame[(size_t)end * W], &g_prev[(size_t)end * W], row))
+			end++;
+		pp_blit(s, pp_frame, y, end);
+		memcpy(&g_prev[(size_t)y * W], &pp_frame[(size_t)y * W], (size_t)(end - y) * row);
+		y = end;
+	}
+}
+
+/* Art Book Next (ui.h pp_ui_animating): while its carousel moves or a picture fades in,
+ * a frame is due 16.667 ms after the last one started (or at once where that has passed), and each is
+ * one whole copy to the panel (gfx_rows.h pp_blit_full: every row changes, so no row compare); the next
+ * still frame copies the whole screen again. A test boot logs each run of such frames once it ends:
+ * moves (0: a fade-in only), frames, frames a second, the drawing's and the copy's milliseconds.
+ * With the panel's vertical blank (vsync.h, below) a moving frame is due at once after the last one's
+ * copy, and waits for the blank after that copy's: one frame each refresh, timed by the panel. */
+static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; } g_anim;
+static uint64_t g_next_frame_us;
+/* A gap this long between moving frames ends a run (the frames came from different moves). */
+#define ANIM_GAP_US 100000
+
+static uint64_t mono_us(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+/* The panel's vertical blank (vsync.h): every copy to the panel after the first key waits for it, then writes the
+ * rows in the order the panel scans them, ahead of the scan. Not before the first key (the start's frames go at once:
+ * no boot-time cost), not for the first frame after the display opened or came back, nor for "Starting" before a
+ * game (g_vsync_skip), nor a second time in one pass of the main loop (a clip frame and a scrolling name together),
+ * nor with the screen off. Where there is no blank to wait for (the ioctl fails), copies go at once.
+ * Any copy waits for the next blank, but a moving frame right after a moving frame's copy follows that
+ * copy's blank: it waits for the one after it, or goes at once if that has passed by less than a quarter
+ * of a refresh (a frame that took 15 ms is shown a little late, not a whole refresh late: no fall to half
+ * the rate); later than that, it waits for the next. */
+static struct pp_vblank g_vbl;   /* the blank the last copy waited for */
+static int g_vbl_valid;
+static uint64_t g_vbl_period_us = 16667; /* measured between blanks; a refresh until then */
+static int g_vsync_pass;         /* a wait in this pass of the main loop */
+static int g_vsync_skip;         /* the next copy goes at once */
+/* A test boot's summary of the copies, one line a second at most while they come (vsync_log). */
+static struct {
+	unsigned copies, late, repeats, nowait;
+	uint64_t first, wait_sum, wait_max, start_max, copy_sum, copy_max, end_max, rows_sum, rows_max;
+} g_vs;
+
+/* Whether this copy waits for a blank (consumes g_vsync_skip). */
+static int vsync_take(void)
+{
+	int skip = g_vsync_skip;
+	g_vsync_skip = 0;
+	if (skip || !g_first_key_done || !g_display || g_idle.screen_off) return 0;
+	if (g_vsync_pass) {
+		g_vs.nowait++;
+		return 0;
+	}
+	return 1;
+}
+
+/* Waits for the blank (above); 1 when the copy that follows now is in step with one. *vbl_at: its time.
+ * moving: a moving frame (redraw_moving), which may follow the last one's blank. */
+static int g_vbl_moving; /* g_vbl was a moving frame's */
+static int vsync_wait_now(uint64_t *vbl_at, int moving)
+{
+	g_vsync_pass = 1;
+	uint64_t t0 = mono_us();
+	int follow = moving && g_vbl_moving && g_vbl_valid && t0 < g_vbl.at_us + 2 * g_vbl_period_us;
+	struct pp_vblank got;
+	int rc = pp_vsync_wait(follow ? &g_vbl : NULL, &got);
+	const char *opened = pp_vsync_opened();
+	if (opened && pp_testlog) pp_log_event("vsync_open", "%s", opened);
+	if (rc < 0) {
+		g_vbl_valid = 0;
+		g_vs.nowait++;
+		return 0;
+	}
+	int late = got.at_us < t0; /* that blank came before the wait began */
+	if (late && mono_us() > got.at_us + g_vbl_period_us / 4) {
+		/* Too far into the scan: the next blank. */
+		g_vs.repeats++;
+		late = 0;
+		if (pp_vsync_wait(NULL, &got) < 0) {
+			g_vbl_valid = 0;
+			g_vs.nowait++;
+			return 0;
+		}
+	}
+	if (g_vbl_valid && got.seq != g_vbl.seq && got.at_us > g_vbl.at_us) {
+		uint64_t p = (got.at_us - g_vbl.at_us) / (got.seq - g_vbl.seq);
+		if (p >= 8000 && p <= 50000) g_vbl_period_us = p;
+	}
+	g_vbl = got;
+	g_vbl_valid = 1;
+	g_vbl_moving = moving;
+	uint64_t w = mono_us() - t0;
+	if (!g_vs.copies) g_vs.first = t0;
+	g_vs.copies++;
+	g_vs.late += (unsigned)late;
+	g_vs.wait_sum += w;
+	if (w > g_vs.wait_max) g_vs.wait_max = w;
+	*vbl_at = got.at_us;
+	return 1;
+}
+
+/* The summary line, on a test boot: copies in step with a blank, of them late (after a passed blank),
+ * repeats (one refresh shown twice), presents after the first key that went without a wait, the waits, the
+ * copies' start and end after their blank, their length, the rows copied, the refresh. */
+static void vsync_log(void)
+{
+	if (!g_vs.copies && !g_vs.nowait) return;
+	if (pp_testlog) {
+		unsigned n = g_vs.copies ? g_vs.copies : 1;
+		pp_log_event("vsync_present",
+		             "copies=%u late=%u repeats=%u nowait=%u wait_avg_ms=%.2f wait_max_ms=%.2f start_max_ms=%.2f copy_avg_ms=%.2f "
+		             "copy_max_ms=%.2f end_max_ms=%.2f rows_avg=%llu rows_max=%llu refresh_ms=%.2f",
+		             g_vs.copies, g_vs.late, g_vs.repeats, g_vs.nowait, g_vs.wait_sum / 1000.0 / n, g_vs.wait_max / 1000.0,
+		             g_vs.start_max / 1000.0, g_vs.copy_sum / 1000.0 / n, g_vs.copy_max / 1000.0, g_vs.end_max / 1000.0,
+		             (unsigned long long)(g_vs.rows_sum / n), (unsigned long long)g_vs.rows_max, g_vbl_period_us / 1000.0);
+	}
+	memset(&g_vs, 0, sizeof g_vs);
+}
+
+/* After a copy that waited: its numbers, and the line once a second. */
+static void vsync_copied(uint64_t vbl_at, uint64_t t_start, uint64_t t_end, int rows)
+{
+	uint64_t start = t_start > vbl_at ? t_start - vbl_at : 0, end = t_end > vbl_at ? t_end - vbl_at : 0, c = t_end - t_start;
+	if (start > g_vs.start_max) g_vs.start_max = start;
+	if (end > g_vs.end_max) g_vs.end_max = end;
+	g_vs.copy_sum += c;
+	if (c > g_vs.copy_max) g_vs.copy_max = c;
+	g_vs.rows_sum += (uint64_t)rows;
+	if ((uint64_t)rows > g_vs.rows_max) g_vs.rows_max = (uint64_t)rows;
+	if (t_end - g_vs.first >= 1000000) vsync_log();
+}
+
+/* Before a game: the card closed (vsync.h), and no blank to follow afterwards. */
+static void vsync_stop(void)
+{
+	vsync_log();
+	pp_vsync_close();
+	g_vbl_valid = 0;
+}
+
+/* A frame after the first (present() above draws the first, and stays as it was): with a wait for the
+ * blank (vsync_take), the rows that changed, found before the wait (none: no wait), copied in the order
+ * the panel scans its memory, row 0 first, which is the frame's last row on a panel mounted upside down
+ * (blit.c); pp_blit writes each run's memory rows in that order too. Without a wait, present(). */
+static void present_frame(void)
+{
+	if (!vsync_take()) {
+		present();
+		return;
+	}
+	const struct pp_scanout *s = pp_display_scanout(g_display);
+	const int W = pp_screen.w, H = pp_screen.h;
+	const size_t row = (size_t)W * sizeof(pp_px);
+	uint64_t vbl_at = 0;
+	if (!g_prev_valid) {
+		int synced = vsync_wait_now(&vbl_at, 0);
+		uint64_t t = mono_us();
+		present(); /* the whole frame: memory rows 0 to H-1 */
+		if (synced) vsync_copied(vbl_at, t, mono_us(), H);
+		return;
+	}
+#define SAME(y) (!memcmp(&pp_frame[(size_t)(y) * W], &g_prev[(size_t)(y) * W], row))
+	int lo = 0, hi = H;
+	while (lo < H && SAME(lo)) lo++;
+	if (lo == H) return;
+	while (SAME(hi - 1)) hi--;
+	int synced = vsync_wait_now(&vbl_at, 0), rows = 0;
+	uint64_t t = mono_us();
+	for (int i = 0; i < hi - lo;) {
+		int y = s->rot180 ? hi - 1 - i : lo + i; /* the next row in scan order */
+		if (SAME(y)) { i++; continue; }
+		int n = 1;
+		while (i + n < hi - lo && !SAME(s->rot180 ? y - n : y + n)) n++;
+		int y0 = s->rot180 ? y - n + 1 : y;
+		pp_blit(s, pp_frame, y0, y0 + n);
+		memcpy(&g_prev[(size_t)y0 * W], &pp_frame[(size_t)y0 * W], (size_t)n * row);
+		rows += n;
+		i += n;
+	}
+#undef SAME
+	if (synced) vsync_copied(vbl_at, t, mono_us(), rows);
+}
+
+/* The run of moving frames is over: its line on a test boot (from its first frame's start to its last
+ * frame's end, so idle time never counts), and a new run next. */
+static void anim_end(void)
+{
+	if (!g_anim.frames) return;
+	vsync_log(); /* the copies' line for the run, before its own */
+	int moves = pp_ui_anim_moves();
+	if (pp_testlog) {
+		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
+		pp_log_event(moves ? "artbook_anim" : "artbook_fadein",
+		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", moves,
+		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
+		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
+	}
+	memset(&g_anim, 0, sizeof g_anim);
+}
+
+static void redraw_moving(void)
+{
+	uint64_t t0 = mono_us();
+	if (g_anim.frames && t0 - g_anim.last > ANIM_GAP_US) anim_end(); /* left open by an earlier stop */
+	if (!g_anim.frames) g_anim.first = t0;
+	pp_ui_draw();
+	uint64_t t1 = mono_us(), vbl_at = 0;
+	int synced = vsync_take() && vsync_wait_now(&vbl_at, 1);
+	uint64_t t1c = synced ? mono_us() : t1;
+	pp_blit_full(pp_display_scanout(g_display), pp_frame);
+	g_prev_valid = 0;
+	uint64_t t2 = mono_us(), d = t1 - t0, c = t2 - t1c;
+	if (synced) vsync_copied(vbl_at, t1c, t2, pp_screen.h);
+	/* In step with the blank: the next frame at once, its copy at the next blank. Otherwise 16.667 ms after
+	 * this one started, as before. */
+	g_next_frame_us = synced ? t2 : t0 + 16667;
+	g_anim.frames++;
+	g_anim.draw_sum += d;
+	g_anim.copy_sum += c;
+	if (d > g_anim.draw_max) g_anim.draw_max = d;
+	if (c > g_anim.copy_max) g_anim.copy_max = c;
+	g_anim.last = t2;
+	if (pp_ui_animating()) return;
+	anim_end();
+}
+
+static void redraw(void)
+{
+	if (pp_ui_animating()) {
+		redraw_moving();
+		return;
+	}
+	anim_end(); /* a run that stopped without its last moving frame (another screen, a sleep) ends here */
+	pp_ui_draw();
+	present_frame();
+}
+
+/* A new clip frame, with nothing else to change. Only the art area is drawn and copied to the
+ * panel, so a clip costs about 270 KB of copying a frame, not the screen. After the blank, as
+ * every copy (present_frame); pp_blit_rect writes memory rows in the scan's order. */
+static void present_rect(int x, int y, int w, int h)
+{
+	uint64_t vbl_at = 0;
+	int synced = vsync_take() && vsync_wait_now(&vbl_at, 0);
+	uint64_t t = synced ? mono_us() : 0;
+	pp_blit_rect(pp_display_scanout(g_display), pp_frame, x, y, x + w, y + h);
+	if (synced) vsync_copied(vbl_at, t, mono_us(), h);
+	for (int r = y; r < y + h; r++)
+		memcpy(&g_prev[(size_t)r * pp_screen.w + x], &pp_frame[(size_t)r * pp_screen.w + x], (size_t)w * sizeof(pp_px));
+}
+
+static void present_art(void)
+{
+	int x, y, w, h;
+	if (!g_prev_valid) { redraw(); return; }
+	pp_ui_art_rect(&x, &y, &w, &h);
+	pp_ui_draw_art();
+	present_rect(x, y, w, h);
+}
+
+/* A cut name scrolling in its row, with nothing else to change. Only its text
+ * area is drawn and copied to the panel. */
+static void present_marquee(uint64_t now)
+{
+	int x, y, w, h;
+	if (g_prev_valid && pp_marquee_step(now, &x, &y, &w, &h)) present_rect(x, y, w, h);
+}
+
+/* What the art area wants, from memory only. Nothing while the screen is off. */
+static void media_sync(uint64_t now)
+{
+	static struct pp_media_want w;
+	pp_ui_media_want(&w);
+	if (g_idle.screen_off || !g_display) w.active = 0;
+	pp_media_want(&w, now);
+}
+
+static void on_signal(int sig)
+{
+	char b = (char)sig;
+	int saved = errno;
+	if (sig == SIGTERM) g_got_term = 1;
+	if (write(g_sig[1], &b, 1) < 0) { /* full: a wake-up is pending anyway */ }
+	errno = saved;
+}
+
+#ifndef PP_HOST
+/* A crash: the text console back first, so PaperPlane's restart messages and its text menu
+ * show, then the default action, so start.sh still sees the signal. */
+static void on_crash(int sig)
+{
+	pp_console_text_from_signal();
+	raise(sig);
+}
+#endif
+
+static int make_pipe(int p[2])
+{
+	if (pipe(p) < 0) return -1;
+	for (int i = 0; i < 2; i++) {
+		fcntl(p[i], F_SETFD, FD_CLOEXEC);
+		fcntl(p[i], F_SETFL, O_NONBLOCK);
+	}
+	return 0;
+}
+
+static void drain(int fd)
+{
+	char buf[64];
+	while (read(fd, buf, sizeof buf) > 0) { /* empty */ }
+}
+
+static void log_base_markers(void)
+{
+	char path[256], t[32];
+	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	const char *names[2] = { "t2", "t3" };
+	for (int i = 0; i < 2; i++) {
+		snprintf(path, sizeof path, "%s/%s", run, names[i]);
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) continue;
+		ssize_t n = read(fd, t, sizeof t - 1);
+		close(fd);
+		if (n <= 0) continue;
+		t[n] = 0;
+		t[strcspn(t, "\n")] = 0;
+		pp_log_event("base_marker", "%s=%s uptime_seconds", names[i], t);
+	}
+}
+
+static void show_osd(const char *fmt, int value)
+{
+	char text[32];
+	snprintf(text, sizeof text, fmt, value);
+	pp_ui_set_osd(text, 0);
+	g_osd_until = pp_now_ms() + OSD_MS;
+}
+
+static void settings_changed(void)
+{
+	g_settings_due = pp_now_ms() + SETTINGS_DEBOUNCE_MS;
+}
+
+/* The clock in the title bar: local time in the time zone set in Settings. The RTC and the system
+ * clock hold UTC; the zone's rule (tz.h) gives
+ * the offset at this moment, daylight time included. No time zone file is read. Before the
+ * clock has been set, the year is far off and no clock is shown. */
+static void update_clock(void)
+{
+	char text[16] = "";
+	struct timespec ts;
+	struct tm tm;
+	g_clock_due = UINT64_MAX;
+	int got = clock_gettime(CLOCK_REALTIME, &ts) == 0;
+#ifdef PP_HOST
+	/* Host tests: a fixed time, so that frames compare equal across a minute boundary. */
+	if (getenv("PP_FAKE_TIME")) { ts.tv_sec = atol(getenv("PP_FAKE_TIME")); ts.tv_nsec = 0; }
+#endif
+	if (g_set.clock != CLOCK_OFF && got) {
+		time_t t = ts.tv_sec + (time_t)pp_zone_offset(g_set.time_zone, (long long)ts.tv_sec);
+		if (gmtime_r(&t, &tm) && tm.tm_year + 1900 >= 2025) {
+			if (g_set.clock == CLOCK_12)
+				snprintf(text, sizeof text, "%d:%02d %s", tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min,
+				         tm.tm_hour < 12 ? "am" : "pm");
+			else
+				snprintf(text, sizeof text, "%02d:%02d", tm.tm_hour, tm.tm_min);
+			g_clock_due = pp_now_ms() + (uint64_t)(60 - tm.tm_sec) * 1000u - (uint64_t)(ts.tv_nsec / 1000000) + 20;
+		}
+	}
+	pp_ui_set_clock(text);
+}
+
+static void update_display_info(void)
+{
+	char text[96];
+	/* The size, and the refresh rate rounded to a whole Hz where it is known. */
+	unsigned mhz = pp_display_refresh_mhz(g_display);
+	if (!mhz) mhz = g_kms_mhz;
+	if (!(pp_on_h700())) {
+		if (!mhz) mhz = pp_status_dt_refresh_mhz();
+	}
+	if (mhz)
+		snprintf(text, sizeof text, "%dx%d, %u Hz", pp_screen.w, pp_screen.h, (mhz + 500) / 1000);
+	else
+		snprintf(text, sizeof text, "%dx%d", pp_screen.w, pp_screen.h);
+	pp_ui_set_display_info(text);
+}
+
+/* Both work during a game too: nothing on screen changes then, only the sound or the light. */
+static void volume_key(enum pp_btn b, int in_game)
+{
+	int dir = b == B_VOLUP ? 1 : -1;
+	if (g_tv && pp_input_is_held(B_F)) return; /* on the TV the brightness keys do nothing, and no OSD */
+	if (g_snd_tv && !pp_input_is_held(B_F)) return; /* the TV's sound: its own volume is Proposed; none here */
+	if (pp_input_is_held(B_F)) {
+		pp_setting_step(&g_set, SET_BRIGHTNESS, dir);
+		pp_brightness_set(g_set.brightness);
+		if (!in_game) show_osd("Light %d", g_set.brightness);
+	} else {
+		pp_setting_step(&g_set, SET_VOLUME, dir);
+		pp_volume_set(g_set.volume);
+		if (!in_game) show_osd("Vol %d", g_set.volume);
+	}
+	settings_changed();
+}
+
+/* The text size step: the device's base step (device_facts.h), one more for Settings > Text size's
+ * Large (step 3 at most). Laid out again, and the art area's pictures (made for its old size)
+ * dropped; the next frame draws it all. */
+static void text_size(int large)
+{
+	int step = pp_cap.text_step + (large ? 1 : 0);
+	if (g_tv) step = PP_STEP_3; /* the TV: the largest fonts, Normal or Large */
+	if (pp_ui_text_step(step < PP_STEPS ? step : PP_STEPS - 1)) pp_media_forget();
+}
+
+static void apply_setting(enum pp_setting_id id)
+{
+	switch (id) {
+	case SET_VOLUME: pp_volume_set(g_set.volume); break;
+	case SET_BRIGHTNESS: pp_brightness_set(g_set.brightness); break;
+	case SET_SCREEN_OFF: case SET_SLEEP_AFTER: pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s); break;
+	case SET_CLOCK: case SET_TIME_ZONE: update_clock(); break;
+	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
+	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
+	default: break;
+	}
+	settings_changed();
+}
+
+static int repeats(enum pp_btn b)
+{
+	switch (b) {
+	case B_UP: case B_DOWN: case B_LEFT: case B_RIGHT:
+	case B_L1: case B_R1: case B_L2: case B_R2:
+	case B_VOLUP: case B_VOLDOWN:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+static const char *ra_log_path(void)
+{
+	static char path[300];
+	snprintf(path, sizeof path, "%s/retroarch.log", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	return path;
+}
+
+/* Reads the markers from RetroArch's patch 0001 (PaperPlane's packages/retroarch/patches), in the log on tmpfs
+ * that is read here anyway. PP_CONFIG_SAVED: RetroArch saved its settings on GAMES, which every
+ * launch from now on reads. */
+#ifdef PP_RA_LOG_LINES
+/* The key lines of RetroArch's log (at most PP_RA_LOG_LINES, kernel_mainline.h): drivers,
+ * GL, sound, errors, the loader's; with pp_testlog only. The whole log is kept on GAMES either way. */
+static int ra_line_wanted(const char *line)
+{
+	static const char *const keys[] = { "[KMS]", "[DRM]", "[EGL]", "[GL] Vendor", "[GL] Version", "[ALSA]", "[ERROR]",
+	                                   "error while loading shared libraries", "PP_EXEC_FAILED", "PP_RESUME" };
+	static const char *const mesa[] = { "MESA", "Mesa", "anfrost", "[GBM]" }; /* Mesa's own lines too (chip.h ra_log_mesa) */
+	for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+		if (strstr(line, keys[i])) return 1;
+	for (size_t i = 0; pp_chip->ra_log_mesa && i < sizeof mesa / sizeof mesa[0]; i++)
+		if (strstr(line, mesa[i])) return 1;
+	return 0;
+}
+#endif
+
+static void log_ra_markers(void)
+{
+	char line[700], saved[600];
+	FILE *f = fopen(ra_log_path(), "r");
+	if (!f) return;
+	pp_ra_saved_cfg_path(saved, sizeof saved);
+#ifdef PP_RA_LOG_LINES
+	int kept = 0, dropped = 0;
+#endif
+	while (fgets(line, sizeof line, f)) {
+		char name[64];
+		unsigned long long ms;
+		if (sscanf(line, "PP_TIMING %63s %llu", name, &ms) == 2)
+			pp_log_event(name, "ms=%llu from_retroarch", ms);
+		else if (pp_ra_saved_line(line, saved)) {
+			atomic_store(&pp_startup.ra_saved, 1);
+			pp_log_event("ra_config_saved", "path=%s", saved);
+		}
+#ifdef PP_RA_LOG_LINES
+		else if (pp_testlog && ra_line_wanted(line)) { /* test logging (kernel_h700_mainline.h) */
+			if (kept == PP_RA_LOG_LINES) { dropped++; continue; }
+			kept++;
+			line[strcspn(line, "\r\n")] = 0;
+			line[300] = 0; /* log.c's lines are 768 bytes */
+			for (char *p = line; *p; p++)
+				if (*p == '\'' || (unsigned char)*p < 32) *p = '?';
+			pp_log_event("ra_log", "line='%s'", line);
+		}
+#endif
+	}
+#ifdef PP_RA_LOG_LINES
+	if (dropped) pp_log_event("ra_log", "dropped=%d", dropped);
+#endif
+	fclose(f);
+}
+
+static void hdmi_lost_kms(void);
+static void hdmi_kms_back(void);
+/* After a game. KMS (the normal case from the first game on): become master again and set
+ * the menu's buffer on the CRTC, whatever the game left. fb0 (only if the hand-over failed): open it
+ * again and ask fbdev to restore itself. Exits for PaperPlane to restart the menu if neither works. */
+static void take_display_back(void)
+{
+	char why[300] = "";
+	uint64_t t0 = pp_now_ms();
+	g_vsync_skip = 1; /* the first frame back goes at once */
+	if (g_display && pp_display_is_kms(g_display)) {
+		int rc = pp_display_take_back(g_display, why, sizeof why);
+		pp_log_event("display_check", "path=kms %s ms=%llu", why, (unsigned long long)(pp_now_ms() - t0));
+		if (rc == 0) { g_prev_valid = 0; return; }
+		/* Not the menu's buffer on screen. One more try after a short wait, then fall back to fb0. */
+		usleep(50000);
+		rc = pp_display_take_back(g_display, why, sizeof why);
+		pp_log_event("display_check", "path=kms retry %s", why);
+		if (rc == 0) { g_prev_valid = 0; return; }
+		hdmi_lost_kms(); /* fb0 is the panel's: the panel's size again */
+		pp_display_close(g_display);
+		g_display = NULL;
+	}
+	g_display = pp_display_open(g_rot180, g_display_word, why, sizeof why);
+	if (!g_display) {
+		pp_log("cannot take the display back: %s", why);
+		pp_worker_finish(1000);
+		pp_console_graphics(0);
+		exit(1); /* PaperPlane restarts the menu, then shows its text menu */
+	}
+	pp_display_restore(g_display);
+	pp_log_event("display_check", "path=%s restore_ms=%llu (not verifiable on fb0)", pp_display_name(g_display),
+	             (unsigned long long)(pp_now_ms() - t0));
+	g_prev_valid = 0;
+}
+
+/* Before the first game: from fb0 to the menu's own KMS buffer, kept for the rest of the session.
+ * Then the game's own CRTC restore at exit puts the menu's buffer back, and since the menu keeps
+ * its DRM fd open the kernel's lastclose, and its fbdev restore, never runs. */
+static void hand_over_to_kms(void)
+{
+	char why[200] = "";
+	if (pp_display_is_kms(g_display) || g_no_handover) return;
+	uint64_t t0 = pp_now_ms();
+	struct pp_display *k = pp_display_open_kms(g_rot180, why, sizeof why);
+	if (!k) {
+		pp_log_event("display_handover", "failed=\"%s\" staying_on=fb0", why);
+		return;
+	}
+	/* Draw first, then put it on screen: the picture never goes black. */
+	pp_blit(pp_display_scanout(k), pp_frame, 0, pp_screen.h);
+	if (pp_display_take_back(k, why, sizeof why) < 0) {
+		pp_log_event("display_handover", "failed %s staying_on=fb0", why);
+		pp_display_close(k);
+		return;
+	}
+	pp_display_close(g_display);
+	g_display = k;
+	g_prev_valid = 0;
+	present();
+	update_display_info(); /* About's refresh rate: the KMS display knows it (fb0 does not) */
+	pp_display_snapshot(g_display, "handover"); /* host tests only */
+	pp_log_event("display_handover", "to=kms %s ms=%llu cards='%s'", why, (unsigned long long)(pp_now_ms() - t0),
+	             pp_display_kms_seen(k));
+	/* A restarted menu must not start on fb0, which may be off screen now. */
+	char path[256];
+	snprintf(path, sizeof path, "%s/paperplane-kms", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (fd >= 0) close(fd);
+	hdmi_kms_back(); /* KMS again after a fall-back to fb0: the HDMI watch on again */
+}
+
+/* ---- HDMI (hdmi.h). One output at a time: with a cable in, the panel's CRTC and light off and the menu and its
+ * games on the TV; out, the panel again. Started after the first systems screen on a device whose card has the
+ * connector (hdmi_start): the KMS hand-over first (so that fbdev never lights the TV itself: it reacts to a hot-plug
+ * only with no DRM master, Linux 7.2 drm_fb_helper.c), then the uevents and the first probe ("on" then
+ * "detect"). ---- */
+static int g_hdmi_fd = -1;       /* the kernel's uevents, once the watch runs */
+static int g_hdmi_started;       /* 1 the watch runs, -1 not now (no connector, no KMS) */
+static int g_hdmi_kms_lost;      /* the watch stopped for a fall-back to fb0 (hdmi_lost_kms): on again with KMS */
+static int g_tv_refused;         /* the cable is in but no mode was taken, or the TV refused it: the panel until an unplug */
+static int g_tv_modes_fresh;     /* the last probe ended with the cable in: the connector's list is the TV's */
+static int g_panel_w, g_panel_h; /* the panel's size, as at the hand-over */
+static struct { int asked, to_tv, resume; } g_switch; /* a game stopped for the output to change (stop_to_switch) */
+static int g_switch_launch;      /* run_game: the game again after that change: 1 from its state, 2 from its start */
+static void hdmi_lid_reset(void);
+/* An unplug that dw-hdmi does not report (no uevent, the cached status still "connected"): only a probe ("detect":
+ * the HPD line read again, an event on a change) finds it. One when the screen comes back (hdmi_recheck: a key after
+ * screen off, the lid opened, a wake; in the menu and in a game), never at boot and never on a timer. */
+static int g_hdmi_recheck_game; /* a recheck started in a game: the game loop takes its end (game_recheck_tick) */
+/* The watch opened before a resume boot's game (hdmi_watch_for_resume) whose first probe ("on" then "detect") has not
+ * run yet: the game loop starts it once the game is up (its state loaded), or the menu after the game; any probe asked
+ * for meanwhile is that first one (hdmi_probe). */
+static int g_hdmi_first_due;
+/* A first probe running in a game: its "on" raises a uevent with a forced status, so the game loop reads the status at
+ * the probe's end instead (game_recheck_tick), as the menu does (hdmi_event). */
+static int g_hdmi_first_in_game;
+static int g_game_loop; /* run_game's loop runs (a game, a port or RetroArch's own menu) */
+static void hdmi_probe(int first);
+
+/* The backlight's calls on the TV (pp_hdmi_tv_set): the TV's picture black, or the frame again. */
+static void tv_dark(int dark)
+{
+	pp_display_dark(g_display, dark);
+	if (!dark) {
+		g_prev_valid = 0;
+		present();
+	}
+}
+
+/* $PAPERPLANE_RUN/output: "tv 1280x720" or "panel 720x480", for PaperPlane's logger and the tests. */
+static void output_file(void)
+{
+	char path[256], text[48];
+	snprintf(path, sizeof path, "%s/output", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	int n = snprintf(text, sizeof text, "%s %dx%d\n", g_tv ? "tv" : "panel", pp_screen.w, pp_screen.h);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return;
+	if (write(fd, text, (size_t)n) != n) { /* the logger reads what is there */ }
+	close(fd);
+}
+
+/* The frame, the copy of the last one and the layout at w x h. 0, or -1 with nothing changed. */
+static int resize_to(int w, int h)
+{
+	pp_px *prev = malloc((size_t)w * (size_t)h * sizeof *prev);
+	if (!prev) return -1;
+	if (pp_screen_resize(w, h) < 0) { free(prev); return -1; }
+	free(g_prev);
+	g_prev = prev;
+	g_prev_valid = 0;
+	return 0;
+}
+
+/* The text step for this output (text_size's rule) laid out at the new size; the art made for the old one dropped. */
+static void relayout(void)
+{
+	int step = g_tv ? PP_STEP_3 : pp_cap.text_step + (g_set.text_size ? 1 : 0);
+	pp_ui_resized(step < PP_STEPS ? step : PP_STEPS - 1, g_tv);
+	pp_media_forget();
+}
+
+/* The sound for the current output: on the TV, once its card is there (pp_hdmi_sound_start), the previews (pp-media
+ * on that card) and the games launched from then on (audio_device pp_hdmi, write_runtime_cfg) go to the TV, and the
+ * speaker is switched off so the codec stays idle; on the panel, or with no TV card, the device's own sound. Never
+ * called while a game runs: its sound stays where it started. */
+static void hdmi_sound_route(const char *why)
+{
+	int card = pp_hdmi_sound_card();
+	int tv = g_tv && card >= 0;
+	if (tv == g_snd_tv) return;
+	g_snd_tv = tv;
+	char spec[16];
+	snprintf(spec, sizeof spec, "%d,0", card);
+	pp_speaker_tv(tv);
+	pp_media_pcm(tv ? spec : NULL);
+	pp_log_event("hdmi_sound", "to=%s card=%d why=%s", tv ? "tv" : "device", card, why);
+}
+
+/* The audio hub's load ended (the wake pipe's "s"): its line once, then the sound for the output now. */
+static void hdmi_sound_done(void)
+{
+	struct pp_hdmi_sound r;
+	if (!pp_hdmi_sound_take(&r)) return;
+	pp_log_event("hdmi_sound_load", "rc_hub=%d rc_card=%d card=%d load_ms=%u ms=%u%s%s%s", r.rc_hub, r.rc_card, r.card,
+	             r.load_ms, r.ms, r.out[0] ? " out='" : "", r.out, r.out[0] ? "'" : "");
+	hdmi_sound_route("load");
+}
+
+/* To the TV: its mode (pp_hdmi_pick), its buffer drawn first, then the panel's light and CRTC off and the TV's lit. */
+static void hdmi_to_tv(const char *why)
+{
+	struct drm_mode_modeinfo modes[64];
+	char text[300] = "";
+	int n = 0;
+	uint64_t t0 = pp_now_ms();
+	int conn = pp_display_tv_modes(g_display, modes, 64, &n);
+	int k = conn == 1 ? pp_hdmi_pick(modes, n) : -1;
+	if (k < 0) {
+		g_tv_refused = 1;
+		pp_log_event("hdmi_mode", "none connection=%d modes=%d why=%s", conn, n, why);
+		return;
+	}
+	struct drm_mode_modeinfo m = modes[k];
+	unsigned mhz = pp_hdmi_mode_mhz(&m);
+	if (pp_display_tv_prepare(g_display, &m, text, sizeof text) < 0) {
+		g_tv_refused = 1;
+		pp_log_event("hdmi_switch", "to=tv failed=\"%s\"", text);
+		return;
+	}
+	if (resize_to(m.hdisplay, m.vdisplay) < 0) {
+		pp_display_panel_prepare(g_display);
+		pp_display_panel_show(g_display, text, sizeof text);
+		g_tv_refused = 1;
+		pp_log_event("hdmi_switch", "to=tv failed=\"out of memory\"");
+		return;
+	}
+	g_tv = 1;
+	relayout();
+	g_vsync_skip = 1;
+	redraw(); /* into the TV's buffer, not shown yet */
+	uint64_t t_drawn = pp_now_ms();
+	pp_backlight_power(0); /* the panel's light, before the hook takes over */
+	if (pp_display_tv_show(g_display, text, sizeof text) < 0) {
+		g_tv = 0;
+		g_tv_refused = 1;
+		resize_to(g_panel_w, g_panel_h);
+		relayout();
+		g_vsync_skip = 1;
+		redraw();
+		if (!g_idle.screen_off) pp_backlight_power(1);
+		pp_log_event("hdmi_switch", "to=tv failed %s", text);
+		return;
+	}
+	pp_hdmi_tv_set(1, tv_dark);
+	vsync_stop();
+	pp_vsync_tv = 1;
+	output_file();
+	hdmi_sound_route("tv");
+	pp_log_event("hdmi_switch", "to=tv mode=%ux%u@%u.%03u pick=%d/%d why=%s draw_ms=%llu %s ms=%llu", m.hdisplay, m.vdisplay,
+	             mhz / 1000, mhz % 1000, k, n, why, (unsigned long long)(t_drawn - t0), text,
+	             (unsigned long long)(pp_now_ms() - t0));
+	pp_display_snapshot(g_display, "tv"); /* host tests only */
+	static int scale_probed;
+	if (pp_testlog && !scale_probed) { /* test boots, once: can a plane be scaled on the TV (display.h)? */
+		char probe[200];
+		uint64_t t1 = pp_now_ms();
+		scale_probed = 1;
+		pp_display_tv_scale_probe(g_display, probe, sizeof probe);
+		pp_log_event("hdmi_scale_probe", "%s ms=%llu", probe, (unsigned long long)(pp_now_ms() - t1));
+	}
+}
+
+/* Back to the panel: its buffer drawn first, then the TV's CRTC off and the panel's lit (a full enable), its light on. */
+static void hdmi_to_panel(const char *why)
+{
+	char text[300] = "";
+	uint64_t t0 = pp_now_ms();
+	pp_hdmi_tv_set(0, NULL);
+	pp_display_panel_prepare(g_display);
+	g_tv = 0;
+	if (resize_to(g_panel_w, g_panel_h) < 0) pp_log_event("hdmi_switch", "to=panel resize=failed");
+	relayout();
+	g_vsync_skip = 1;
+	redraw();
+	uint64_t t_drawn = pp_now_ms();
+	int rc = pp_display_panel_show(g_display, text, sizeof text);
+	vsync_stop();
+	pp_vsync_tv = 0;
+	if (!g_idle.screen_off) {
+		pp_backlight_power(1);
+		pp_brightness_set(g_set.brightness);
+	}
+	hdmi_lid_reset();
+	output_file();
+	hdmi_sound_route("panel");
+	pp_log_event("hdmi_switch", "to=panel rc=%d why=%s draw_ms=%llu %s ms=%llu", rc, why, (unsigned long long)(t_drawn - t0), text,
+	             (unsigned long long)(pp_now_ms() - t0));
+	pp_display_snapshot(g_display, "panel"); /* host tests only */
+}
+
+/* The output for the cable as its status st says (cached: nothing probed here). A cable in with no fresh list: the
+ * probe first ("detect", on its thread), whose end comes back here. A change counts as use: the screen on. */
+static void hdmi_sync_status(int st, const char *why)
+{
+	if (st == 0) {
+		g_tv_modes_fresh = 0;
+		g_tv_refused = 0;
+	}
+	if (st == 0 && g_tv) {
+		pp_idle_input(&g_idle, idle_now());
+		hdmi_to_panel(why);
+	} else if (st == 1 && !g_tv && !g_tv_refused) {
+		if (!g_tv_modes_fresh) {
+			hdmi_probe(0);
+			return;
+		}
+		pp_idle_input(&g_idle, idle_now());
+		hdmi_to_tv(why);
+	}
+}
+
+/* The output for the cable as its status says now. */
+static void hdmi_sync(const char *why) { hdmi_sync_status(pp_hdmi_status(), why); }
+
+/* A probe that has ended: its result taken and its line. 0 when none has ended. */
+static int hdmi_probe_take(struct pp_hdmi_probe *p)
+{
+	if (!pp_hdmi_probe_take(p)) return 0;
+	pp_log_event("hdmi_probe", "first=%d rc_on=%d rc_detect=%d status=%d tries=%d edid=%d ms=%u", p->first, p->rc_on,
+	             p->rc_detect, p->status, p->tries, p->edid, p->ms);
+	g_tv_modes_fresh = p->status == 1;
+	if (p->status == 1) pp_hdmi_sound_start(g_wake[1]); /* the TV's sound card: loaded the first time a cable is in */
+	return 1;
+}
+
+/* A probe that has ended (the thread wrote to the wake pipe): its line, then the output for the status now. */
+static void hdmi_probe_done(void)
+{
+	struct pp_hdmi_probe p;
+	if (!hdmi_probe_take(&p)) return;
+	hdmi_sync("probe");
+}
+
+/* Uevents in the menu: while a probe runs they wait for its end (its "on" raises one with a forced status). */
+static void hdmi_event(void)
+{
+	if (!pp_hdmi_uevent_read(g_hdmi_fd)) return;
+	int st = pp_hdmi_status();
+	pp_log_event("hdmi_event", "status=%d probing=%d tv=%d", st, pp_hdmi_probe_busy(), g_tv);
+	if (pp_hdmi_probe_busy()) return;
+	if (st == 1 && !g_tv) g_tv_modes_fresh = 0; /* a plug: the TV's list is read again */
+	hdmi_sync("event");
+}
+
+/* A recheck (above): "detect" on the probe's thread, unless a probe runs already (it reads the line too). In the menu
+ * its end comes back as any probe's (hdmi_probe_done); in a game the game loop takes it (game_recheck_tick). */
+static void hdmi_recheck(const char *why, int in_game)
+{
+	if (g_hdmi_kms_lost && !in_game) { /* the menu on fb0 after a fall-back (hdmi_lost_kms): KMS again first */
+		hand_over_to_kms(); /* which turns the watch on again (hdmi_kms_back) */
+		return;
+	}
+	if (g_hdmi_started <= 0 || pp_hdmi_probe_busy()) return;
+	pp_log_event("hdmi_recheck", "why=%s in_game=%d tv=%d", why, in_game, g_tv);
+	hdmi_probe(0);
+	g_hdmi_recheck_game = in_game;
+}
+
+/* A probe on its thread (hdmi.h), unless one runs: the first one ("on" then "detect") when first is 1 or while the
+ * watch's first is still due (g_hdmi_first_due: a resume boot's watch); else "detect". */
+static void hdmi_probe(int first)
+{
+	if (pp_hdmi_probe_busy()) return;
+	if (g_hdmi_first_due) {
+		first = 1;
+		g_hdmi_first_due = 0;
+	}
+	if (first && g_game_loop) g_hdmi_first_in_game = 1;
+	pp_hdmi_probe_start(first, g_wake[1]);
+}
+
+/* Once, after the first systems screen (main): on a device whose card has the connector. */
+static void hdmi_start(void)
+{
+	if (g_hdmi_started) return;
+	g_hdmi_started = -1;
+	if (!pp_hdmi_find()) return;
+	uint64_t t0 = pp_now_ms();
+	hand_over_to_kms();
+	if (!pp_display_is_kms(g_display)) {
+		pp_log_event("hdmi_watch", "on=0 why=no_kms");
+		return;
+	}
+	g_panel_w = pp_screen.w;
+	g_panel_h = pp_screen.h;
+	g_hdmi_fd = pp_hdmi_uevent_open();
+	hdmi_probe(1);
+	g_hdmi_started = 1;
+	pp_log_event("hdmi_watch", "on=1 events=%d handover_ms=%llu", g_hdmi_fd >= 0, (unsigned long long)(pp_now_ms() - t0));
+}
+
+/* A resume boot's game runs before the menu's start, so before hdmi_start: without a watch, a cable plugged in
+ * during the resumed game would do nothing until it ended. The launch (run_game, after its KMS hand-over)
+ * opens the watch for it: the uevents only, nothing probed and nothing waited for (a resume boot without a TV is no
+ * slower). Its first probe is due (g_hdmi_first_due): the game loop starts it once the game is up
+ * (hdmi_first_due_now), so a TV already in at the start is found then and the game moves to it as for a plug
+ * (game_hdmi_check); a plug before that is seen by its event. */
+static void hdmi_watch_for_resume(void)
+{
+	if (!pp_hdmi_on() || g_hdmi_started || !pp_hdmi_find() || !pp_display_is_kms(g_display)) return;
+	g_panel_w = pp_screen.w;
+	g_panel_h = pp_screen.h;
+	g_hdmi_fd = pp_hdmi_uevent_open();
+	g_hdmi_started = 1;
+	g_hdmi_first_due = 1;
+	pp_log_event("hdmi_watch", "on=1 events=%d why=resume", g_hdmi_fd >= 0);
+}
+
+/* KMS lost after a game (take_display_back's fall-back to fb0): the panel's size, no TV, no watch. Only on a device with
+ * a TV output (hdmi.h pp_hdmi_on): elsewhere nothing of the TV's code runs, so hdmi_kms_back never acts either. */
+static void hdmi_lost_kms(void)
+{
+	if (!pp_hdmi_on()) return;
+	if (g_tv) {
+		pp_hdmi_tv_set(0, NULL);
+		g_tv = 0;
+		pp_vsync_tv = 0;
+		resize_to(g_panel_w, g_panel_h);
+		relayout();
+		pp_backlight_power(1);
+		hdmi_sound_route("kms_lost");
+	}
+	if (g_hdmi_fd >= 0) close(g_hdmi_fd);
+	g_hdmi_fd = -1;
+	g_hdmi_started = -1;
+	g_hdmi_kms_lost = 1;
+	pp_log_event("hdmi_watch", "on=0 why=kms_lost");
+}
+
+/* KMS again after hdmi_lost_kms: the watch on again and the recheck, so the output follows the cable (a port that
+ * still holds the card at its exit makes the menu fall back to fb0, and without this the watch would stay off for the
+ * rest of the boot). Called by hand_over_to_kms, the one place KMS comes back: before a launch, or at a
+ * recheck point in the menu (hdmi_recheck: a wake, the lid, a key after screen off). */
+static void hdmi_kms_back(void)
+{
+	int in_game = g_game_req != NULL; /* a hand-over before a launch: the game loop takes the recheck's end */
+	if (!g_hdmi_kms_lost || !pp_hdmi_on()) return;
+	g_hdmi_kms_lost = 0;
+	g_tv_modes_fresh = 0;
+	g_tv_refused = 0;
+	g_hdmi_fd = pp_hdmi_uevent_open();
+	g_hdmi_started = 1;
+	pp_log_event("hdmi_watch", "on=1 events=%d why=kms_back in_game=%d", g_hdmi_fd >= 0, in_game);
+	hdmi_recheck("kms_back", in_game);
+}
+
+/* A plug or unplug in a game: Resume game's stop without the power-off. The resume request (whatever the "Resume
+ * game" setting: the state is for the relaunch only), one SIGTERM; after the exit the output changes and the game
+ * starts again from its state (run_game). RetroArch's own menu: it only quits. A plug: the TV's list is read
+ * meanwhile. */
+static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
+{
+	char path[640], target[640];
+	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	g_switch.asked = 1;
+	g_switch.to_tv = to_tv;
+	g_switch.resume = 0;
+	if (g_game_req && !REQ_IS_PORT(g_game_req)) {
+		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
+		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
+		snprintf(path, sizeof path, "%s/resume-result", run);
+		unlink(path);
+		int n = snprintf(target, sizeof target, "%s/" PP_RESUME_STATE "\n", pp_games_root());
+		snprintf(path, sizeof path, "%s/resume-request", run);
+		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			g_switch.resume = write(fd, target, (size_t)n) == n;
+			close(fd);
+		}
+	}
+	pp_log_event("game_stop_switch", "to=%s resume=%d", to_tv ? "tv" : "panel", g_switch.resume);
+	game_signal(pid, SIGTERM);
+	*kill_at = pp_now_ms() + (g_switch.resume ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
+	if (to_tv) hdmi_probe(0);
+}
+
+/* A game launched from a resume state (PP_RESUME_LOAD: a relaunch after a switch, the resume boot) that has not
+ * taken it yet: a stop now would save the game's fresh start over the state (RetroArch's resume patch saves what the
+ * core holds at the quit) or fail before the core's first frame, and the progress would be lost. RetroArch's log
+ * says when the load is over ("PP_RESUME load=ok|failed|hardcore", RetroArch's resume patch, on stderr: the menu's
+ * $PAPERPLANE_RUN/retroarch.log). 1 while it has not, at most SWITCH_DEFER_MS after the launch. */
+#define SWITCH_DEFER_MS 15000
+static uint64_t g_game_t_launch;
+static int g_switch_deferred;
+static int resume_load_pending(void)
+{
+	if (!g_resume_load[0] || pp_now_ms() - g_game_t_launch >= SWITCH_DEFER_MS) return 0;
+	FILE *f = fopen(ra_log_path(), "r");
+	if (!f) return 1;
+	char line[300];
+	int done = 0;
+	while (!done && fgets(line, sizeof line, f)) done = !strncmp(line, "PP_RESUME load=", 15);
+	fclose(f);
+	return !done;
+}
+
+/* The game that just ended reached its first frame: RetroArch's log has its patch 0001's
+ * "PP_TIMING ra_first_frame" (a game stopped before it has no such line, rc 143). No log: taken as started. */
+static int ra_started(void)
+{
+	FILE *f = fopen(ra_log_path(), "r");
+	if (!f) return 1;
+	char line[300];
+	int seen = 0;
+	while (!seen && fgets(line, sizeof line, f)) seen = !strncmp(line, "PP_TIMING ra_first_frame ", 25);
+	fclose(f);
+	return seen;
+}
+
+/* In a game (an event, or after a wake): the cable's status against the output; a change stops the game for it,
+ * once its resume state is in (resume_load_pending; the game loop asks again meanwhile). */
+static void game_hdmi_check(pid_t pid, uint64_t *kill_at, const char *from)
+{
+	if (g_hdmi_started <= 0 || *kill_at) return;
+	int st = pp_hdmi_status();
+	if (st < 0) return;
+	if (st == 0) g_tv_refused = 0;
+	int want = st == 1 && !g_tv_refused;
+	if (!g_switch_deferred) pp_log_event("hdmi_event", "status=%d in_game=1 from=%s tv=%d", st, from, g_tv);
+	if (want == g_tv) { g_switch_deferred = 0; return; }
+	if (resume_load_pending()) {
+		if (!g_switch_deferred) pp_log_event("game_switch_deferred", "why=resume_load");
+		g_switch_deferred = 1;
+		return;
+	}
+	if (g_switch_deferred) pp_log_event("game_switch_deferred", "over_ms=%llu", (unsigned long long)(pp_now_ms() - g_game_t_launch));
+	g_switch_deferred = 0;
+	stop_to_switch(pid, kill_at, want);
+}
+
+/* The game loop: a recheck started in this game (hdmi_recheck) that has ended: its line, then the status against the
+ * output as after an event (a change raises one too; whichever comes first stops the game, once). */
+static void game_recheck_tick(pid_t pid, uint64_t *kill_at)
+{
+	struct pp_hdmi_probe p;
+	if (!g_hdmi_recheck_game || pp_hdmi_probe_busy()) return;
+	g_hdmi_recheck_game = 0;
+	g_hdmi_first_in_game = 0;
+	hdmi_probe_take(&p);
+	game_hdmi_check(pid, kill_at, "recheck");
+}
+
+/* The watch's first probe in a resume boot's game (hdmi_watch_for_resume): due once the game is up, its state loaded
+ * (resume_load_pending) and its first frame out (ra_started): the probe's "on" holds the card's lock for up to half a
+ * second and is not run into RetroArch's start. Both read RetroArch's log: at most every HDMI_FIRST_POLL_MS. */
+#define HDMI_FIRST_POLL_MS 100
+static int hdmi_first_due_now(uint64_t now, uint64_t *next)
+{
+	if (!g_hdmi_first_due || pp_hdmi_probe_busy() || now < *next) return 0;
+	*next = now + HDMI_FIRST_POLL_MS;
+	return !resume_load_pending() && ra_started();
+}
+
+/* After that game's exit, the menu master again: RetroArch's result, then the output for the cable now (the TV's
+ * list waited for, at most 1.5 s). 1 when the game goes on from a state (switch_relaunch); 2 when it had not reached
+ * its first frame and left no state: it starts again from its start (nothing of it is lost). */
+static int switch_after_game(const struct pp_launch_req *req, int rc)
+{
+	char path[640], text[240] = "";
+	struct stat st;
+	long long bytes = -1;
+	int ok = 0, started = ra_started();
+	g_switch.asked = 0;
+	if (g_switch.resume) {
+		snprintf(path, sizeof path, "%s/resume-result", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+		FILE *f = fopen(path, "r");
+		int had = f != NULL;
+		if (f) {
+			if (!fgets(text, sizeof text, f)) text[0] = 0;
+			fclose(f);
+			unlink(path);
+		}
+		text[strcspn(text, "\r\n")] = 0;
+		char *scr = strstr(text, " screen=");
+		if (scr) *scr = 0;
+		snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
+		ok = rc == 0 && sscanf(text, "ok bytes=%lld", &bytes) == 1 && bytes > 0 && stat(path, &st) == 0 &&
+		     (long long)st.st_size == bytes;
+		/* No file: RetroArch wrote no result (a RetroArch without 0003-resume-into-game.patch), not its "none". */
+		pp_log_event("switch_save", "result='%s' rc=%d state=%d started=%d", text[0] ? text : had ? "empty" : "missing", rc,
+		             ok, started);
+		if (!ok) {
+			unlink(path);
+			snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
+			unlink(path);
+		}
+	}
+	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 500);
+	hdmi_probe_done();
+	hdmi_sync("game");
+	if (!req || REQ_IS_PORT(req) || g_got_term || g_poweroff_after_game) return 0;
+	return ok ? 1 : !started ? 2 : 0;
+}
+
+/* Outside a game: the cable's status against the output, one status read. Without it, an unplug in a game whose
+ * relaunch from its state then fails (RetroArch dies without the TV, rc 139) loses the switch: the menu stays on the
+ * absent TV with the panel off, and every launch goes to the TV again.
+ * A probe that ended meanwhile (in the game: nobody took it) is taken first, for its list. A change switches as an
+ * event would (hdmi_sync), but before a launch only a switch that needs no probe (to the panel, or to a TV whose list
+ * is fresh): a probe then would run into the game's start. */
+static void hdmi_check_output(const char *why, int may_probe)
+{
+	struct pp_hdmi_probe p;
+	if (g_hdmi_started <= 0) return;
+	if (!pp_hdmi_probe_busy()) hdmi_probe_take(&p);
+	int st = pp_hdmi_status();
+	if (!may_probe && st == 1 && !g_tv && !g_tv_modes_fresh) return;
+	hdmi_sync_status(st, why);
+}
+
+/* After a game or port the menu did not stop for the output (run_game; switch_after_game takes the ones it did):
+ * hdmi_check_output before the menu draws, unless PaperPlane powers off. A switch that was deferred for the game's
+ * load (game_hdmi_check) is never lost: the output changes now, and when that game ended with an error before its
+ * load was in (RetroArch died without the TV) it starts again from the same state on the new output. 1 then
+ * (switch_relaunch from its state). */
+static int hdmi_after_game(const struct pp_launch_req *req, int rc, int deferred)
+{
+	char path[640];
+	if (g_got_term || g_poweroff_after_game) return 0;
+	int was_tv = g_tv;
+	hdmi_check_output("game_exit", 1);
+	if (!deferred) return 0;
+	snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
+	int again = g_tv != was_tv && req && !REQ_IS_PORT(req) && g_switch_launch == 1 && rc != 0 &&
+	            rc != PP_RESUME_LOAD_FAILED && access(path, F_OK) == 0;
+	pp_log_event("game_switch_deferred", "ended=1 rc=%d to=%s relaunch=%d", rc, g_tv ? "tv" : "panel", again);
+	return again;
+}
+
+static void switch_relaunch(const struct pp_launch_req *req, int fresh);
+#define SWITCH_LAUNCH g_switch_launch
+
+static int is_dir(const char *path)
+{
+	struct stat st;
+	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* The core: GAMES/PaperPlane/dev/cores first with pp_dev=1, then the root's. */
+static int find_core(const struct pp_system *sys, char *out, size_t len)
+{
+	struct stat st;
+	if (g_dev) {
+		snprintf(out, len, "%s/PaperPlane/dev/cores/%s", pp_games_root(), sys->core);
+		if (stat(out, &st) == 0) return 0;
+	}
+	snprintf(out, len, "%s/%s", pp_env("PP_CORES", "/frontend/paperplane/cores"), sys->core);
+	return stat(out, &st) == 0 ? 0 : -1;
+}
+
+/* A system's own core options, written once with what it needs. Later changes, made in RetroArch
+ * or by RetroArch itself, are kept. */
+static void core_options_file(const struct pp_system *sys, char *out, size_t len)
+{
+	snprintf(out, len, "%s/PaperPlane/core-options-%s.cfg", pp_games_root(), sys->folder);
+	if (access(out, F_OK) == 0) return;
+	int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) { pp_log("core options %s: %s", out, strerror(errno)); return; }
+	size_t n = strlen(sys->core_options);
+	if (write(fd, sys->core_options, n) != (ssize_t)n) pp_log("core options %s: short write", out);
+	close(fd);
+}
+
+/* Settings that depend on this boot and this system, read by RetroArch after retroarch.cfg
+ * (and the saved and protected settings) and before GAMES/PaperPlane/retroarch-append.cfg.
+ * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
+#define RUNTIME_CFG_MAX 4096
+/* This launch shares player 1 between the device's gamepad and the first Bluetooth controller (write_runtime_cfg, on
+ * a device with Bluetooth; bt.h PP_BT_PORT_MAP): the game's environment then has PP_RA_PORT_MAP for RetroArch's
+ * 0006-pad-port-map.patch and 0007-pad-hotkey.patch. Set before each launch. */
+static int g_pad_shared;
+
+static const char *write_runtime_cfg(const struct pp_system *sys)
+{
+	static char path[300];
+	char text[RUNTIME_CFG_MAX], dir[600];
+	int n = 0;
+	unsigned mhz = pp_display_refresh_mhz(g_display);
+	if (mhz) g_kms_mhz = mhz;
+	if (mhz)
+		n += snprintf(text + n, sizeof text - (size_t)n, "video_refresh_rate = \"%u.%03u\"\n", mhz / 1000, mhz % 1000);
+	else
+		n += snprintf(text + n, sizeof text - (size_t)n, "# refresh rate unknown on fb0: retroarch.cfg's value stands\n");
+	/* BIOS files: Bios/<system folder>/ if that folder exists, otherwise Bios/. */
+	if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
+	if (!sys || !is_dir(dir)) snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
+	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
+	if (sys && sys->core_options) {
+		core_options_file(sys, dir, sizeof dir);
+		n += snprintf(text + n, sizeof text - (size_t)n, "core_options_path = \"%s\"\n", dir);
+	}
+	/* The system's own RetroArch settings (systems.c: Dreamcast's sound driver). */
+	const char *sys_ra = sys ? pp_system_ra_settings(sys) : NULL;
+	if (sys_ra) n += snprintf(text + n, sizeof text - (size_t)n, "%s", sys_ra);
+	/* RetroArch's own menu with no game: its notifications on, so the Online Updater shows its
+	 * progress and its errors. Games keep retroarch.cfg's "false": the on-screen widgets would
+	 * load their fonts at every game start. A save in this session leaves the key out (the trim
+	 * drops what the runtime file set), so it never reaches a game. */
+	if (!sys) n += snprintf(text + n, sizeof text - (size_t)n, "video_font_enable = \"true\"\n");
+	/* The panel's mounting, as the menu draws it (g_rot180: pp_rotate=0 on the kernel command line). The
+	 * frontend's retroarch.cfg and retroarch-protected.cfg turn the picture for this platform's built-in
+	 * mounting (chip.h rot180: the V4's video_rotation 2); a device whose word says otherwise (the
+	 * R36S: pp_rotate=0) gets its own here, read after both and before retroarch-append.cfg.
+	 * With the built-in mounting nothing is written. */
+	if (g_rot180 != pp_chip->rot180)
+		n += snprintf(text + n, sizeof text - (size_t)n, "video_rotation = \"%d\"\n", g_rot180 ? 2 : 0);
+	/* A device with Bluetooth (bt.h PP_BT_PORT_MAP): the device's gamepad and the first controller both player 1 at
+	 * every launch, whether a controller is connected now or comes later (PP_RA_PORT_MAP in the game's environment),
+	 * and every player's device steers RetroArch's menu (upstream's all_users_control_menu; its default is false).
+	 * With a controller at the launch (its jsN) the menu logs it, and a test boot (pp_testlog) asks RetroArch for its
+	 * debug lines, which name the port and the profile each pad got ("[Autoconf]"); never without a controller. */
+	if (pp_bt_available()) {
+		g_pad_shared = 1;
+		if (n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "all_users_control_menu = \"true\"\n");
+		int js = sys ? pp_bt_pad_js(pp_chip->joypad) : -1;
+		if (js >= 1) {
+			if (pp_testlog && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "frontend_log_level = \"0\"\n");
+			pp_log_event("bt_players", "js=%d player1=shared", js);
+		}
+	}
+	/* On the TV (hdmi.h): RetroArch's KMS context takes the n-th connected connector with modes, the panel first
+	 * (RetroArch 1.22.2 gfx/common/drm_common.c drm_get_connector; the panel's connector is always
+	 * connected, its CRTC off makes no difference), so 2 is the TV's. The menu's TV buffer stays lit on its CRTC at
+	 * the launch, which drm_get_encoder needs (the connector's current encoder). On the panel nothing: as before. */
+	if (g_tv) n += snprintf(text + n, sizeof text - (size_t)n, "video_monitor_index = \"2\"\n");
+	/* The TV's sound (hdmi_sound_route): asound.conf's pp_hdmi (frontend/templates), the TV's card by its id.
+	 * Both of RetroArch's drivers here (alsa, alsathread for Dreamcast) open the name given (RetroArch 1.22.2
+	 * audio/drivers/alsa.c:475, alsathread.c:753). */
+	if (g_snd_tv) n += snprintf(text + n, sizeof text - (size_t)n, "audio_device = \"pp_hdmi\"\n");
+	/* Test boots only: a game on the TV shows RetroArch's own frame rate. */
+	if (g_tv && pp_testlog && sys)
+		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
+	if (n >= (int)sizeof text) return NULL;
+	snprintf(path, sizeof path, "%s/retroarch-runtime.cfg", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return NULL;
+	if (write(fd, text, (size_t)n) != n) { close(fd); return NULL; }
+	close(fd);
+	return path;
+}
+
+/* The environment for the game: the menu's, with TZ set to the time zone chosen in Settings (its POSIX
+ * rule, tz.h), so RetroArch and the cores see local time (screenshot names, the clock in RGUI, games
+ * with a clock) with no zone files on the card; the system clock stays UTC. With pp_dev on and
+ * that folder there, dev/lib goes in front of LD_LIBRARY_PATH. Built before fork, because the
+ * menu has threads and the child may only call async-signal-safe functions before exec. */
+static char **game_environment(void)
+{
+	static char ld[1024], tz[96];
+	char lib[600];
+	int with_ld = 0;
+	snprintf(tz, sizeof tz, "TZ=%s", pp_zone_rule(g_set.time_zone, (long long)time(NULL)));
+	if (g_dev) {
+		snprintf(lib, sizeof lib, "%s/PaperPlane/dev/lib", pp_games_root());
+		if (is_dir(lib)) {
+			const char *old = getenv("LD_LIBRARY_PATH");
+			snprintf(ld, sizeof ld, "LD_LIBRARY_PATH=%s%s%s", lib, old && *old ? ":" : "", old ? old : "");
+			with_ld = 1;
+			pp_log("pp_dev: libraries from %s", lib);
+		}
+	}
+#ifdef PP_SHADER_CACHE_DIR
+	/* Mesa's shader cache on GAMES, once the kernel's random pool is ready (kernel_h700_mainline.h):
+	 * start.sh's two variables that turn it off are left out and its folder is named. */
+	static char cache[640];
+	int with_cache = pp_shader_cache_ready();
+	if (with_cache) snprintf(cache, sizeof cache, "MESA_SHADER_CACHE_DIR=%s/" PP_SHADER_CACHE_DIR, pp_games_root());
+	if (pp_testlog) pp_log_event("shader_cache", "on=%d", with_cache);
+#endif
+	size_t n = 0;
+	while (environ[n]) n++;
+	char **env = calloc(n + 6 + SC_ENV, sizeof *env);
+	if (!env) return environ;
+	size_t k = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (with_ld && !strncmp(environ[i], "LD_LIBRARY_PATH=", 16)) continue;
+		if (!strncmp(environ[i], "TZ=", 3)) continue;
+#ifdef PP_SHADER_CACHE_DIR
+		if (with_cache && (!strncmp(environ[i], "MESA_SHADER_CACHE_DISABLE=", 26) ||
+		                   !strncmp(environ[i], "MESA_DISK_CACHE_MULTI_FILE=", 27) ||
+		                   !strncmp(environ[i], "MESA_SHADER_CACHE_DIR=", 22))) continue;
+#endif
+		if (!strncmp(environ[i], "PP_RESUME_LOAD=", 15) || !strncmp(environ[i], "PP_RESUME_TESTLOG=", 18)) continue;
+		if (!strncmp(environ[i], "PP_RA_PORT_MAP=", 15)) continue;
+		env[k++] = environ[i];
+	}
+	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
+	if (with_ld) env[k++] = ld;
+	env[k++] = tz;
+	if (g_resume_load[0]) { /* the resume boot's launch: RetroArch's resume patch loads it; a test boot logs its parts */
+		env[k++] = g_resume_load;
+		if (pp_testlog) env[k++] = (char *)"PP_RESUME_TESTLOG=1";
+	}
+#ifdef PP_SHADER_CACHE_DIR
+	if (with_cache) env[k++] = cache;
+#endif
+	env[k] = NULL;
+	return env;
+}
+
+static const char *ra_cfg_path(void) { return pp_env("PP_RETROARCH_CFG", "/frontend/paperplane/retroarch.cfg"); }
+
+/* req NULL: RetroArch's own menu with no game (--menu). Built before fork, as the environment. */
+static pid_t spawn_game(const struct pp_launch_req *req, const char *core, const char *runtime_cfg)
+{
+	char append[2400], saved[600], user[600];
+	const char *ra = pp_env("PP_RETROARCH", "/frontend/paperplane/retroarch");
+	const char *cfg = ra_cfg_path();
+	/* RetroArch reads several append files separated by '|', in order (ra_config.h). The saved
+	 * and protected files only once RetroArch has saved settings: known in memory, so nothing
+	 * on the card is looked at here, and with no saved settings the list is as before. */
+	pp_ra_saved_cfg_path(saved, sizeof saved);
+	snprintf(user, sizeof user, "%s/PaperPlane/retroarch-append.cfg", pp_games_root());
+	if (pp_ra_append_chain(append, sizeof append, atomic_load(&pp_startup.ra_saved), saved,
+	                       pp_env("PP_RETROARCH_PROTECTED", "/frontend/paperplane/retroarch-protected.cfg"),
+	                       runtime_cfg, user) < 0)
+		snprintf(append, sizeof append, "%s", user);
+	char **env = game_environment();
+	int log_fd = open(ra_log_path(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	pid_t pid = fork();
+	if (pid == 0) {
+		/* LD_LIBRARY_PATH and MALLOC_ARENA_MAX=1 come from start.sh. */
+		char *argv[] = { (char *)ra, (char *)"--verbose", (char *)"--config", (char *)cfg,
+		                 (char *)"--appendconfig", append, (char *)"-L", (char *)core, req ? (char *)req->rom : NULL, NULL };
+		if (!req) { argv[6] = (char *)"--menu"; argv[7] = NULL; }
+		if (log_fd >= 0) { dup2(log_fd, 1); dup2(log_fd, 2); }
+		execve(ra, argv, env);
+		{
+			/* Only when the exec failed (a launch that works never comes back from execve), every
+			 * device: into RetroArch's log, kept on GAMES, so it says why (write only: the child of a
+			 * process with threads). On the RG SP a test boot also copies it into the menu's log
+			 * (ra_log, PP_RA_LOG_LINES). */
+			char m[40] = "PP_EXEC_FAILED errno=", dig[12];
+			int e = errno, k = 21, nd = 0;
+			do { dig[nd++] = (char)('0' + e % 10); e /= 10; } while (e && nd < 11);
+			while (nd) m[k++] = dig[--nd];
+			m[k++] = '\n';
+			if (write(2, m, (size_t)k) < 0) { /* nothing more to do */ }
+		}
+		_exit(127);
+	}
+	if (env != environ) free(env);
+	if (log_fd >= 0) close(log_fd);
+	return pid;
+}
+
+/* A volume key held in a game: the menu's volume repeat, on every
+ * device: the press steps, then the first repeat VOL_REPEAT_FIRST_MS after it and one every
+ * VOL_REPEAT_MS, each counted from when the last step was made, with no speed-up; nothing on screen
+ * (volume_key's in_game). Its own state, not the menu's g_repeat_btn. Its release stops it, the other
+ * volume key pressed takes over; any Power event, any lid change and any game sleep stop it
+ * (game_repeat_stop), so nothing repeats across a sleep, and it ends with the game. Nothing to do
+ * while no volume key is down: run_game's poll waits as before. */
+static enum pp_btn g_game_rep_btn;
+static uint64_t g_game_rep_next;
+
+static void game_repeat_stop(void) { g_game_rep_btn = BTN_NONE_; }
+
+static void game_volume_key(enum pp_btn b, int pressed)
+{
+	if (pressed) {
+		volume_key(b, 1);
+		g_game_rep_btn = b;
+		g_game_rep_next = pp_now_ms() + VOL_REPEAT_FIRST_MS;
+	} else if (b == g_game_rep_btn) {
+		game_repeat_stop();
+	}
+}
+
+/* The poll's wait for the next step: -1 while no volume key is held. */
+static int game_repeat_wait(uint64_t now)
+{
+	if (!g_game_rep_btn) return -1;
+	return now >= g_game_rep_next ? 0 : (int)(g_game_rep_next - now);
+}
+
+static void game_repeat_tick(void)
+{
+	uint64_t now = pp_now_ms();
+	if (!g_game_rep_btn || now < g_game_rep_next) return;
+	/* A release the reader never saw (events dropped): the key's state decides, one read per step. */
+	if (!pp_input_is_held(g_game_rep_btn)) { game_repeat_stop(); return; }
+	volume_key(g_game_rep_btn, 1);
+	g_game_rep_next = pp_now_ms() + VOL_REPEAT_MS;
+}
+
+/* A port: bash running its script, with the game's environment made a port's (ports.h). */
+static pid_t spawn_port(const struct pp_launch_req *req)
+{
+	pp_ports_prepare();
+	pp_ports_mounts_before(); /* what is mounted now stays (ports.h) */
+	if (pp_hdmi_on()) {
+		/* on the TV: the port's too; the panel's size either way (ports.h) */
+		pp_ports_output(g_tv, g_tv ? g_panel_w : pp_screen.w, g_tv ? g_panel_h : pp_screen.h, g_snd_tv);
+	}
+	char **base = game_environment();
+	char **env = pp_ports_environment(base);
+	pid_t pid = pp_ports_spawn(req->rom, env);
+	if (env != base) free(env);
+	if (base != environ) free(base);
+	return pid;
+}
+
+/* The Ports list after a port or an install (PortMaster adds and removes scripts): Roms/PORTS read
+ * again, and Ports shown or not by whether it has a script now. The other systems as they are. */
+static void ports_list_changed(void)
+{
+	char path[700];
+	unsigned mask = 0;
+	for (int i = 0; i < pp_system_count && i < 32; i++) {
+		if (pp_systems[i].flags & PP_SYS_F_PORTS) {
+			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
+			if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
+			continue;
+		}
+		for (int k = 0; k < pp_startup.n_systems; k++)
+			if (pp_startup.systems[k]->sys == &pp_systems[i]) mask |= 1u << i;
+	}
+	pp_ui_folders_changed("Roms/PORTS", "", mask);
+	pp_portmaster_check();
+}
+
+static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at);
+static void power_off(const char *why);
+
+/* Resume into game. A Power hold in a game (not in RetroArch's own menu with no game), or the
+ * power-off alarm's wake in a game: the screen dark at once (the only cue: the player lets go), then one SIGTERM, so
+ * RetroArch writes the in-game saves as at any stop, and the device powers off once it has ended (run_game). With
+ * "Resume game" on, the request before it: RetroArch (its resume patch) then writes the resume state, synced,
+ * and its result in tmpfs, and gets KILL_AFTER_RESUME_MS. With it off, an old marker goes, so that it never comes
+ * back. A hold mutes the sound after the SIGTERM (not saved); the alarm's wake does not: there a mixer write waits
+ * for the sound card's resume (the RG SP: about 0.8 s, PP_GAME_WAKE_LIGHT_FIRST), which would only delay the stop. */
+static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
+{
+	char path[640], target[640];
+	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	pp_backlight_power(0);
+	g_poweroff_after_game = 1;
+	g_poweroff_reason = reason;
+	g_resume_asked = 0;
+	if (REQ_IS_PORT(g_game_req)) {
+		/* a port: no resume state, no marker (the power-off alarm's wake in a port) */
+	} else if (g_game_req && g_set.resume_game) {
+		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
+		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
+		snprintf(path, sizeof path, "%s/resume-result", run);
+		unlink(path);
+		int n = snprintf(target, sizeof target, "%s/" PP_RESUME_STATE "\n", pp_games_root());
+		snprintf(path, sizeof path, "%s/resume-request", run);
+		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			g_resume_asked = write(fd, target, (size_t)n) == n;
+			close(fd);
+		}
+		if (!g_resume_asked) pp_log("resume: %s: %s", path, strerror(errno));
+	} else if (g_game_req) {
+		snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
+		if (unlink(path) == 0) pp_log_event("resume_marker_removed", "why=off");
+		snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
+		unlink(path); /* the screen picture goes with the marker */
+	}
+	pp_log("asking the game to stop: %s, then power off", !strcmp(reason, "hold") ? "Power held" : "asleep for the power-off time");
+	pp_log_event("game_stop_poweroff", "reason=%s resume=%d", reason, g_resume_asked);
+	game_signal(pid, SIGTERM);
+	*kill_at = pp_now_ms() + (g_resume_asked ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
+	if (!strcmp(reason, "hold")) pp_volume_set(0); /* not saved: the next start sets the saved volume */
+}
+
+/* After that stop: RetroArch's result, and the marker the next start reads. A state ("ok", RetroArch ended with
+ * 0, the file's size as it said) or hardcore ("fresh": the game starts again from its start) gives a marker,
+ * written whole (a .tmp, synced, renamed, GAMES synced); anything else (no game, a core without states, a failed
+ * write, a killed RetroArch) none: the next start is a normal one. Returns 1 with a marker. */
+static int resume_marker(const struct pp_launch_req *req, const char *core, int rc, uint64_t stop_ms)
+{
+	char path[640], tmp[660], text[240] = "", buf[6000];
+	struct pp_resume m;
+	struct stat st;
+	long long bytes = -1;
+	int ok = 0;
+	snprintf(path, sizeof path, "%s/resume-result", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	FILE *f = fopen(path, "r");
+	if (f) {
+		if (!fgets(text, sizeof text, f)) text[0] = 0;
+		fclose(f);
+		unlink(path);
+	}
+	text[strcspn(text, "\r\n")] = 0;
+	/* The screen file's part (RetroArch's resume patch: " screen=<bytes> screen_ms=<ms> screen_from=<how>" after ok):
+	 * a line of its own on a test boot only, never in resume_save's. */
+	char *scr = strstr(text, " screen=");
+	if (scr) {
+		long long sb = 0, sms = 0;
+		char from[24] = "";
+		if (pp_testlog && sscanf(scr, " screen=%lld screen_ms=%lld screen_from=%23s", &sb, &sms, from) >= 2)
+			pp_log_event("resume_screen_saved", "bytes=%lld ms=%lld from=%s", sb, sms, from);
+		*scr = 0;
+	}
+	memset(&m, 0, sizeof m);
+	snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
+	if (rc == 0 && sscanf(text, "ok bytes=%lld", &bytes) == 1 && bytes > 0 && stat(path, &st) == 0 && (long long)st.st_size == bytes) {
+		m.has_state = 1;
+		m.state_size = bytes;
+		ok = 1;
+	} else if (rc == 0 && !strcmp(text, "fresh")) {
+		ok = 1;
+	}
+	if (ok) {
+		snprintf(m.system, sizeof m.system, "%s", req->sys->folder);
+		snprintf(m.rom, sizeof m.rom, "%s", req->rom);
+		snprintf(m.core, sizeof m.core, "%s", core);
+		snprintf(m.why, sizeof m.why, "%s", !strcmp(g_poweroff_reason, "hold") ? "hold" : "autooff");
+		m.saved_at = (long long)time(NULL);
+		ok = stat(req->rom, &st) == 0 && pp_resume_core_id(core, &m.core_size, m.core_id, sizeof m.core_id) == 0;
+		m.rom_size = ok ? (long long)st.st_size : 0;
+		m.rom_mtime = ok ? (long long)st.st_mtime : 0;
+	}
+	int n = ok ? pp_resume_format(&m, buf, sizeof buf) : -1;
+	if (n > 0) {
+		snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
+		snprintf(tmp, sizeof tmp, "%s.tmp", path);
+		int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		ok = fd >= 0 && write(fd, buf, (size_t)n) == n && fsync(fd) == 0;
+		if (fd >= 0) close(fd);
+		ok = ok && rename(tmp, path) == 0;
+		if (!ok) unlink(tmp);
+		pp_resume_sync_games(pp_games_root());
+	} else {
+		ok = 0;
+	}
+	if (!ok) { /* no marker: no screen picture either */
+		snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
+		unlink(path);
+	}
+	pp_log_event("resume_save", "result='%s' rc=%d marker=%d stop_ms=%llu", text[0] ? text : "none", rc, ok,
+	             (unsigned long long)stop_ms);
+	return ok;
+}
+static void game_lid_tick(pid_t pid, uint64_t *power_down_at, uint64_t *kill_at);
+static void game_lid_back(void);
+static void loop_begin(int game);
+static int loop_wait_ms(uint64_t now);
+static void loop_tick(pid_t pid, uint64_t *kill_at);
+static void loop_end(const char *why);
+static void ra_alsa_line(void);
+/* The resume boot's screen picture when it was still being read at the launch's draw (worker.c): drawn once when the
+ * read is over, under the same three lines, into the menu's own KMS buffer, which stays on the CRTC until RetroArch
+ * puts up its own picture (RetroArch's resume patch holds that until the restored game). Plain writes into memory the
+ * menu mapped before the launch, as its every frame on KMS (present()): no ioctl, no master, no mode set, no page
+ * flip. Never on fb0 (closed at the launch), at most once, only while RetroArch runs and not after
+ * RESUME_LATE_MAX_MS. Once RetroArch has put its own picture up, the menu's buffer is off screen: what is drawn there
+ * is not seen, and nothing of RetroArch's is touched. While it is late, each pass of run_game's loop reads an atomic,
+ * at least every RESUME_LATE_POLL_MS. Returns 1 while still waiting. A test boot logs resume_screen_late drawn=1, or
+ * drawn=0 why=late|bad|none|no_kms (and game_ended, run_game). */
+#define RESUME_LATE_POLL_MS 5
+#define RESUME_LATE_MAX_MS 10000
+static int resume_late_picture(const struct pp_launch_req *req, uint64_t t_launch)
+{
+	int st = pp_resume_screen_state();
+	uint64_t since = pp_now_ms() - t_launch;
+	if (st == 1 && since < RESUME_LATE_MAX_MS) return 1;
+	const char *why = st == 1 ? "late" : st == 3 ? "bad" : st != 2 ? "none" : !pp_display_is_kms(g_display) ? "no_kms" : NULL;
+	if (!why) {
+		pp_ui_resuming(req->title, req->sys->title);
+		pp_ui_resume_picture(pp_resume_screen_get());
+		pp_ui_draw();
+		present();
+		pp_display_snapshot(g_display, "resume-late"); /* host tests only */
+		pp_ui_resume_picture(NULL);
+	}
+	pp_resume_screen_drop();
+	if (pp_testlog) pp_log_event("resume_screen_late", "drawn=%d why=%s since_launch_ms=%llu", !why, why ? why : "-",
+	                             (unsigned long long)since);
+	return 0;
+}
+
+/* Back in the menu at the same place: the menu keeps running through the game, with its
+ * lists in memory. It only gives up the display. req NULL: RetroArch's own menu, with no game
+ * ("RetroArch settings"), run and ended the same way. */
+static void run_game(const struct pp_launch_req *req)
+{
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 2];
+	int fds[PP_MAX_INPUT_FDS];
+	struct pp_key_event ev[16];
+	char core[700] = "";
+	/* A port (ports.h): no core, no RetroArch settings, no read-ahead; the same hand-over and loop. */
+	int port = 0;
+	port = req && (req->sys->flags & PP_SYS_F_PORTS);
+
+	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
+	if (req && !port && find_core(req->sys, core, sizeof core) < 0) {
+		char text[160];
+		pp_log_event("game_no_core", "system=%s core=%s", req->sys->folder, req->sys->core);
+		snprintf(text, sizeof text, "No core for this system: %s", req->sys->core);
+		if (!g_resume_launch) pp_ui_banner(text);
+		return;
+	}
+	hdmi_check_output("game_launch", 0); /* never a launch onto an absent TV (hdmi_check_output) */
+	g_game_req = req;
+	g_poweroff_after_game = 0;
+	g_resume_asked = 0;
+	int scr = 0; /* the resume launch's screen picture at its draw: pp_resume_screen_state */
+	if (g_resume_launch) {
+		/* The resume boot's launch (resume_launch): before the menu's start, no theme, no title bar; the text
+		 * size only. "Resuming", the name, the system, over the game's last frame when it is read. Never waited
+		 * for: where the launch waits for the GPU's module anyway (the RG SP, about 87 ms from here), the draw
+		 * waits inside that wait for the picture or the module, whichever comes first; elsewhere at once. Still
+		 * being read: drawn later (resume_late_picture). */
+		text_size(g_set.text_size);
+		if (pp_cap.gpu_modules) {
+			int grc;
+			uint64_t waited;
+			while (pp_resume_screen_state() == 1 && !strcmp(pp_gpu_module_wait(2, &grc, &waited), "timeout")) {}
+		}
+#ifdef PP_HOST
+		/* Host tests only (PP_FAKE_SCREEN_WAIT=1): the draw holds until the read is done (at most 5 s), so a test of
+		 * a read picture (screen=ready or bad) never depends on the host's load. The device never waits here. */
+		if (getenv("PP_FAKE_SCREEN_WAIT"))
+			for (int i = 0; i < 5000 && pp_resume_screen_state() == 1; i++) usleep(1000);
+#endif
+		scr = pp_resume_screen_state();
+		pp_ui_resuming(req->title, req->sys->title);
+		pp_ui_resume_picture(pp_resume_screen_get());
+	} else if (g_switch_launch == 1) {
+		/* The game again after the output changed (switch_relaunch): Resuming, the name, the system, no picture. */
+		pp_ui_resuming(req->title, req->sys->title);
+		pp_ui_resume_picture(NULL);
+	} else {
+		pp_ui_launching(req ? req->title : "RetroArch settings");
+	}
+	g_vsync_skip = 1; /* "Starting" at once: no wait on the way into a game */
+	redraw();
+	pp_display_snapshot(g_display, "launching");
+	int scr_late = g_resume_launch && scr == 1;
+	if (g_resume_launch) {
+		pp_ui_resume_picture(NULL);
+		if (!scr_late) pp_resume_screen_drop();
+	}
+	/* The helper goes first, and is waited for: RetroArch opens the same PCM. */
+	pp_media_shutdown("game");
+	log_latency("game_launch");
+	if (req) {
+		char extra[40] = "";
+		/* A test boot: the screen picture at the draw (ready, late: still being read, bad, none). */
+		if (g_resume_launch && pp_testlog)
+			snprintf(extra, sizeof extra, " resume=1 screen=%s", scr == 2 ? "ready" : scr == 1 ? "late" : scr == 3 ? "bad" : "none");
+		else if (g_resume_launch)
+			snprintf(extra, sizeof extra, " resume=1");
+		else if (g_switch_launch)
+			snprintf(extra, sizeof extra, " switch=1%s output=%s", g_switch_launch == 2 ? " fresh=1" : "", g_tv ? "tv" : "panel");
+		if (port) pp_log_event("port_launch", "script=%s", req->rom);
+		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->folder, core, req->rom, extra);
+	}
+	else pp_log_event("ra_menu_launch", "saved=%d", atomic_load(&pp_startup.ra_saved));
+	if (pp_chip->sleep_tests) {
+		loop_begin(req != NULL); /* the test-only sleep loop: 12 s from here */
+	}
+	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
+	pp_worker_flush_log();
+	pp_worker_pause(1);
+	pp_status_pause(1);
+	pp_performance_on();
+	if (pp_cap.gpu_modules) {
+		/* The GPU's module (platform.h; a device whose fact PP_GPU_MODULES names one): loaded long
+		 * before in practice; waited for, never for long. since_game_exit_ms: the speaker's wait
+		 * (50 ms, kernel patch 2010) comes back after 5 s without sound. */
+		int grc;
+		uint64_t waited;
+		const char *gpu = pp_gpu_module_wait(PP_GPU_WAIT_MS, &grc, &waited);
+		pp_log_event("game_prepare", "gpu=%s gpu_rc=%d gpu_wait_ms=%llu since_game_exit_ms=%lld", gpu, grc,
+		             (unsigned long long)waited, g_last_game_exit ? (long long)(pp_now_ms() - g_last_game_exit) : -1LL);
+	}
+#ifdef PP_GPU_GAME_LOG
+	pp_gpu_game_log("launch"); /* test boots, after the GPU's modules, whose devfreq device it reads (kernel_mainline.h) */
+#endif
+
+	/* On the TV with its sound card still loading (the first minute after the first plug): the game waits for it, at
+	 * most PP_HDMI_SOUND_WAIT_MS, so that its sound goes to the TV. */
+	if (g_tv && pp_hdmi_sound_busy()) {
+		uint64_t t0 = pp_now_ms();
+		int done = pp_hdmi_sound_wait(PP_HDMI_SOUND_WAIT_MS);
+		pp_log_event("game_prepare", "hdmi_sound=%s wait_ms=%llu", done ? "ready" : "timeout",
+		             (unsigned long long)(pp_now_ms() - t0));
+	}
+	hdmi_sound_done();
+	hand_over_to_kms();
+	if (g_resume_launch) hdmi_watch_for_resume(); /* the resumed game's plugs too (above) */
+#ifdef PP_GPU_GAME_LOG
+	pp_gpu_game_log("handover");
+#endif
+	vsync_stop(); /* after the hand-over: its KMS fd keeps the card open, so this close runs no lastclose */
+	g_pad_shared = 0; /* write_runtime_cfg says (a port: never) */
+	const char *runtime_cfg = port ? NULL : write_runtime_cfg(req ? req->sys : NULL);
+	if (pp_display_is_kms(g_display)) {
+		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
+	} else {
+		pp_display_close(g_display);
+		g_display = NULL;
+	}
+	drain(g_sig[0]);
+
+	if (pp_cap.readahead && !port) pp_readahead_stop("launch"); /* the hand-over: the game reads what is left itself (readahead.h) */
+	uint64_t t_launch = pp_now_ms();
+	pid_t pid;
+	g_game_t_launch = t_launch;
+	g_switch_deferred = 0;
+	if (port) pid = spawn_port(req);
+	else pid = spawn_game(req, core, runtime_cfg);
+	if (pid < 0) pp_log("fork: %s", strerror(errno));
+	g_game_group = port && pid > 0 ? pid : 0;
+
+	int status = 0, reaped = pid < 0;
+	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
+	/* Test boots on the H700 only (ports.h). */
+	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
+	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1);
+	game_repeat_stop();
+	g_game_loop = 1;
+	while (!reaped) {
+		if (scr_late) scr_late = resume_late_picture(req, t_launch);
+		int n = 0;
+		pfd[n].fd = g_sig[0]; pfd[n++].events = POLLIN;
+		for (int i = 0; i < nfds; i++) { pfd[n].fd = fds[i]; pfd[n++].events = POLLIN; }
+		int n_in = n, hdmi_i = -1; /* the HDMI uevents after the keys (hdmi.h) */
+		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
+#define GAME_N_IN n_in
+		uint64_t now = pp_now_ms();
+		int timeout = -1;
+		if (power_down_at) timeout = (int)(now >= power_down_at + POWER_HOLD_IN_GAME_MS ? 0 : power_down_at + POWER_HOLD_IN_GAME_MS - now);
+		if (kill_at) timeout = 200;
+		if (g_switch_deferred && (timeout < 0 || timeout > 100)) timeout = 100;
+		if (g_hdmi_recheck_game && (timeout < 0 || timeout > 50)) timeout = 50; /* its end (game_recheck_tick) */
+		if (g_hdmi_first_due && (timeout < 0 || timeout > HDMI_FIRST_POLL_MS)) timeout = HDMI_FIRST_POLL_MS;
+		if (scr_late && (timeout < 0 || timeout > RESUME_LATE_POLL_MS)) timeout = RESUME_LATE_POLL_MS;
+		if (pm_size_at) {
+			int t = now >= pm_size_at ? 0 : (int)(pm_size_at - now);
+			if (timeout < 0 || t < timeout) timeout = t;
+		}
+		if (pp_chip->sleep_tests) {
+			{
+				int t = loop_wait_ms(now); /* the sleep loop, test only: -1 without its word */
+				if (t >= 0 && (timeout < 0 || t < timeout)) timeout = t;
+			}
+		}
+		{
+			int t = game_repeat_wait(now); /* a held volume key's next step: -1 while none is */
+			if (t >= 0 && (timeout < 0 || t < timeout)) timeout = t;
+		}
+#ifdef PP_HOST
+		timeout = 5;
+		{
+			enum pp_btn fb; int fp;
+			while (pp_fake_ingame(&fb, &fp)) {
+				if (vol_key(fb)) game_volume_key(fb, fp);
+				if (fb == B_POWER) game_power(fp, pid, &power_down_at, &kill_at);
+			}
+		}
+#endif
+		/* Never leave this loop with RetroArch still running: a failed poll waits a little and
+		 * goes round, and the stop and kill below still apply. */
+		if (poll(pfd, (nfds_t)n, timeout) < 0) {
+			if (errno != EINTR) usleep(10000);
+			for (int i = 0; i < n; i++) pfd[i].revents = 0;
+		}
+		if (pfd[0].revents & POLLIN) drain(g_sig[0]);
+		if (hdmi_i >= 0 && (pfd[hdmi_i].revents & POLLIN) && pp_hdmi_uevent_read(g_hdmi_fd)) {
+			if (g_hdmi_first_in_game && pp_hdmi_probe_busy()) g_hdmi_recheck_game = 1; /* the status at its end */
+			else game_hdmi_check(pid, &kill_at, "event");
+		} else if (g_switch_deferred) game_hdmi_check(pid, &kill_at, "deferred");
+		game_recheck_tick(pid, &kill_at);
+		if (!kill_at && hdmi_first_due_now(pp_now_ms(), &first_probe_at)) {
+			pp_log_event("hdmi_first_probe", "in_game=1 after_launch_ms=%llu", (unsigned long long)(pp_now_ms() - t_launch));
+			hdmi_probe(1);
+			g_hdmi_recheck_game = 1; /* its end: game_recheck_tick */
+		}
+		for (int i = 1; i < GAME_N_IN; i++) {
+			if (!(pfd[i].revents & POLLIN)) continue;
+			int got = pp_input_read(pfd[i].fd, ev, 16);
+			for (int k = 0; k < got; k++) {
+				if (vol_key(ev[k].btn)) game_volume_key(ev[k].btn, ev[k].pressed);
+				if (ev[k].btn == B_POWER) game_power(ev[k].pressed, pid, &power_down_at, &kill_at);
+			}
+		}
+		{
+			/* The lid (PP_CAP_LID): its events came with the keys, a close sleeps as a Power tap. */
+			if (pp_cap.lid) game_lid_tick(pid, &power_down_at, &kill_at);
+			if (pp_chip->sleep_tests) {
+				loop_tick(pid, &kill_at); /* the sleep loop, test only */
+			}
+		}
+		game_repeat_tick(); /* after the lid and the keys: a sleep or Power has stopped it */
+		now = pp_now_ms();
+		if (pm_size_at && now >= pm_size_at) {
+			pp_ports_pm_size_log(pid, "run");
+			pm_size_at = 0;
+		}
+		if (power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) {
+			power_down_at = 0;
+			if (!kill_at && req && !port) { /* a game: power off (resume into game) */
+				stop_to_power_off(pid, &kill_at, "hold");
+			} else if (!kill_at) { /* RetroArch's own menu, or a port: back to the menu. Already stopping: a second SIGTERM would lose the save */
+				pp_log("asking the game to stop: Power held");
+				game_signal(pid, SIGTERM); /* RetroArch writes the save on the way out */
+				kill_at = now + KILL_AFTER_MS;
+			}
+		}
+		/* PaperPlane signals the whole session at power-off, so RetroArch already has its
+		 * SIGTERM. A second one would make it exit at once, without saving. */
+		if (g_got_term && !kill_at) {
+			if (g_game_group) game_signal(pid, SIGTERM); /* a port's own group is not the session's */
+			kill_at = now + KILL_AFTER_MS;
+		}
+		if (kill_at && !stop_asked) stop_asked = now;
+		if (kill_at && now >= kill_at) {
+			pp_log("game did not stop, killing it");
+			game_signal(pid, SIGKILL);
+			kill_at = now + 60000;
+		}
+		pid_t r = waitpid(pid, &status, WNOHANG);
+		if (r == pid) reaped = 1;
+	}
+	if (scr_late) { /* RetroArch ended while the picture was still being read */
+		pp_resume_screen_drop();
+		if (pp_testlog) pp_log_event("resume_screen_late", "drawn=0 why=game_ended");
+	}
+	game_repeat_stop(); /* nothing of it carries into the menu */
+	g_hdmi_recheck_game = 0; /* a recheck still running: the menu takes its end (hdmi_probe_done) */
+	g_hdmi_first_in_game = 0;
+	g_game_loop = 0;
+	if (pm_size_at && g_game_group) pp_ports_pm_size_log(g_game_group, "ended"); /* what is left of it (ports.h) */
+	if (g_game_group) {
+		/* What the port left running (gptokeyb, a daemon its game started): nothing outlives it. Then what it left
+		 * mounted (a runtime's squashfs, a bind): GAMES free again (ports.h). */
+		pid_t group = g_game_group;
+		pp_ports_group_end(group, stop_asked != 0); /* gone before the display is taken back (ports.h) */
+		g_game_group = 0;
+		pp_ports_mounts_after(group);
+	}
+
+	uint64_t t_exit = pp_now_ms();
+	g_last_game_exit = t_exit;
+	int rc = pid < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status)
+	                     : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+	/* How long RetroArch took to close after it was asked: on the device, the time its saves took. */
+	if (stop_asked)
+		pp_log_event("game_stop", "after_ms=%llu killed=%d", (unsigned long long)(t_exit - stop_asked),
+		             WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+	pp_log_event(port ? "port_exit" : "game_exit", "rc=%d ran_ms=%llu", rc, (unsigned long long)(t_exit - t_launch));
+#ifdef PP_GPU_GAME_LOG
+	pp_gpu_game_log("exit");
+#endif
+	if (!port) log_ra_markers();
+	else if (pp_on_h700() && pp_testlog && req) pp_ports_log_sdl_lines(req->rom); /* H700 test boots: SDL's frame lines (ports.h) */
+	if (pp_chip->sleep_tests) {
+		loop_end("game_exit"); /* the sleep loop, test only */
+		ra_alsa_line();
+	}
+	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
+	g_resume_asked = 0;
+	g_game_req = NULL;
+	if (g_resume_launch) {
+		/* The resumed game has ended: the worker goes on with the start (no scan before a power-off), and the
+		 * state goes unless a new one has taken its place (a power-off's marker, or a stop for the output: the game
+		 * goes on from it on the new output, switch_relaunch). A state RetroArch could not load: the menu, silently. */
+		if (rc == PP_RESUME_LOAD_FAILED) pp_log_event("resume_failed", "why=load");
+		pp_worker_resume_over(!g_poweroff_after_game, !marker && !(g_switch.asked && g_switch.resume));
+	}
+
+	pp_ui_launch_done();
+	uint64_t t_back = pp_now_ms();
+	take_display_back();
+	uint64_t t_drawn = pp_now_ms();
+	/* The game stopped for the output (stop_to_switch): the output changed now, and the game again after the rest. A
+	 * stop the menu asked for is never shown as an error, whatever RetroArch's exit code. Any other end: the output
+	 * for the cable now, a deferred switch included (hdmi_after_game); a game started again then shows no error. */
+	int switch_asked = g_switch.asked, deferred = g_switch_deferred;
+	g_switch_deferred = 0;
+	int relaunch = switch_asked ? switch_after_game(req, rc) : hdmi_after_game(req, rc, deferred);
+#define RELAUNCH relaunch
+#define SWITCH_ASKED switch_asked
+	pp_brightness_set(g_set.brightness); /* in case anything turned the light down */
+	/* A power-off asked for by PaperPlane: no redraw. The resume boot's game: the menu's start draws next (main); a
+	 * state RetroArch could not load is not an error to show. */
+	/* A port's script often ends with its last command's status: only bash's own failures (126, 127) and a signal not
+	 * asked for are errors there; a quit (SIGTERM, SIGKILL, SIGINT: gptokeyb's hotkey+Start) is not (ports.h). */
+	int failed = !port ? rc != 0 : pp_ports_exit_failed(status, stop_asked != 0);
+#define GAME_FAILED failed
+	if (!g_got_term && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
+	    !((g_resume_launch || SWITCH_LAUNCH) && rc == PP_RESUME_LOAD_FAILED)) {
+		char text[160];
+		snprintf(text, sizeof text, "The game stopped with an error (%d). See PaperPlane/logs.", rc);
+		pp_ui_banner(text);
+	}
+#undef GAME_FAILED
+	if (g_resume_launch || !g_got_term) update_display_info();
+	if (!g_resume_launch && !g_got_term && !RELAUNCH) redraw();
+	pp_log_event("menu_back", "ms_since_exit=%llu take_back_ms=%llu draw_ms=%llu display=%s",
+	             (unsigned long long)(pp_now_ms() - t_exit), (unsigned long long)(t_drawn - t_back),
+	             (unsigned long long)(pp_now_ms() - t_drawn), pp_display_name(g_display));
+	pp_display_snapshot(g_display, "back");
+
+	pp_input_flush();
+	if (pp_cap.lid) game_lid_back(); /* after the flush: a lid closed now is the menu's to act on (lid_tick) */
+	g_repeat_btn = BTN_NONE_;
+	g_lat_skip = 1;
+	pp_idle_input(&g_idle, idle_now()); /* the game had the buttons: idle starts again now */
+	pp_status_pause(0);
+	pp_worker_pause(0);
+	if (!port) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's output is on GAMES already */
+	pp_worker_save_kernel_log();
+	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
+	pp_worker_flush_log();
+	if (g_poweroff_after_game) power_off(g_poweroff_reason);
+	if (relaunch) switch_relaunch(req, relaunch == 2);
+}
+
+/* The game again on the new output, from the state it saved, behind the Resuming screen; the state (and RetroArch's
+ * screen file) removed after it unless a power-off's marker now names it. fresh: no state (stopped before its first
+ * frame): from its start, behind the Starting screen. */
+static void switch_relaunch(const struct pp_launch_req *req, int fresh)
+{
+	static struct pp_launch_req again;
+	char path[640];
+	if (req != &again) again = *req;
+	if (fresh) g_resume_load[0] = 0;
+	else snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
+	pp_log_event("game_relaunch", "system=%s to=%s%s", again.sys->folder, g_tv ? "tv" : "panel", fresh ? " fresh=1" : "");
+	g_switch_launch = fresh ? 2 : 1;
+	int resumed = g_resume_launch; /* a resume boot's game moved to the TV: this launch is a switch's, not that boot's */
+	g_resume_launch = 0;
+	run_game(&again);
+	g_resume_launch = resumed;
+	g_switch_launch = 0;
+	g_resume_load[0] = 0;
+	snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
+	if (access(path, F_OK) != 0) {
+		snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
+		unlink(path);
+		snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
+		unlink(path);
+	}
+}
+
+/* Resume into game: the resume boot. The worker found a valid marker (worker.c resume_check) and
+ * set up the sound; the settings are in g_set. The game is launched at once, before the menu's own start (no
+ * theme; the launch screen with "Resuming" and the game's name as the list shows it), with PP_RESUME_LOAD naming
+ * the state (none in hardcore: the game starts fresh). The menu's start runs after the game (main). */
+static void resume_launch(void)
+{
+	static struct pp_launch_req req;
+	const struct pp_resume *m = &pp_startup.resume_game;
+	const char *base = strrchr(m->rom, '/');
+	base = base ? base + 1 : m->rom;
+	snprintf(req.rom, sizeof req.rom, "%s", m->rom);
+	snprintf(req.title, sizeof req.title, "%.*s", (int)pp_name_shown(base), base); /* as the list shows it */
+	req.sys = pp_startup.resume_sys;
+	g_resume_load[0] = 0;
+	if (m->has_state) snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
+	pp_log_event("resume_launch", "system=%s state=%d", m->system, m->has_state);
+	g_resume_launch = 1;
+	run_game(&req);
+	g_resume_launch = 0;
+	g_resume_load[0] = 0;
+	pp_resume_screen_drop(); /* when run_game gave up before the draw */
+	pp_worker_resume_over(1, 1); /* when run_game gave up before the game (no core): the start goes on */
+}
+
+static void finish(const char *request)
+{
+	vsync_log();
+	if (pp_cap.readahead) pp_readahead_stop("exit");
+	/* The file transfer first (its uploads under way removed by the server), then Files: a copy
+	 * stops and its partial file goes, well inside PaperPlane's 2 s. */
+	pp_xsc_stop("exit", XSC_STOP_MS);
+	pp_fsc_abort(1000);
+	pp_media_shutdown("exit");
+	pp_ports_mounts_exit(); /* PaperPlane unmounts GAMES next: nothing of a port's left on it (ports.h) */
+	if (pp_chip->sleep_tests) {
+		pp_loop_files_stop(1000); /* the sleep loop, test only: its files synced and closed; nothing without a loop */
+	}
+	if (g_settings_due) pp_worker_save_settings(&g_set);
+	log_latency("menu_exit");
+	pp_log_event("menu_exit", "request=%s", request ? request : "none");
+	pp_worker_finish(1500);
+	pp_console_graphics(0); /* PaperPlane writes to tty1 next, and its text menu is fbcon */
+	if (request) pp_request(request);
+	exit(0);
+}
+
+static void power_off(const char *why)
+{
+	pp_log_event("power_off", "reason=%s", why);
+	pp_ui_powering_off();
+	redraw();
+#ifdef PP_HOST
+	pp_display_snapshot(g_display, "poweroff"); /* host tests: the last screen */
+#endif
+	finish("poweroff");
+}
+
+/* X in the power dialog (every device): PaperPlane's reboot request, after "Restarting..." as
+ * power_off. */
+static void restart(const char *why)
+{
+	pp_log_event("restart", "reason=%s", why);
+	pp_ui_restarting();
+	redraw();
+#ifdef PP_HOST
+	pp_display_snapshot(g_display, "restart"); /* host tests: the last screen */
+#endif
+	finish("reboot");
+}
+
+static void screen_on(const char *why)
+{
+	pp_backlight_power(1);
+	pp_brightness_set(g_set.brightness);
+	pp_log_event("screen_on", "reason=%s", why);
+}
+
+enum sleep_result { SLEEP_REFUSED, SLEEP_WOKE, SLEEP_ALARM };
+
+/* ---- The lid (input.h), on a device whose fact says it has one (PP_CAP_LID, device_facts.h): shared
+ * code, and idle without the fact (no node is taken for the lid, so no event, no state, no line),
+ * in the menu and in a game (game_lid_tick, below). */
+
+/* The lid as the menu last acted on it (lid_tick): 1 closed. Put right after every sleep
+ * (lid_sync), whatever started it and whatever woke it: during a sleep the kernel reports the
+ * lid's opening, and the flush after the wake drops that event, so without this a quick second
+ * close would look like no change and do nothing (every other close). */
+static int g_lid_closed;
+
+/* An event a flush dropped (input.h): logged, never acted on. */
+static int g_lid_drops;    /* events flushes have dropped: the sleep loop tells a lid wake by them */
+void pp_lid_dropped(int value)
+{
+	g_lid_drops++;
+	if (pp_testlog) pp_log_event("lid_event", "value=%d g_lid=%d acted=none flushed=1", value, g_lid_closed);
+}
+
+/* Back on the panel (hdmi_to_panel): the lid as open, so that one still closed now acts as any close (lid_tick). */
+static void hdmi_lid_reset(void) { g_lid_closed = 0; }
+
+static void lid_sync(void)
+{
+	int before = g_lid_closed, after = pp_lid_state(); /* -1: no lid switch, or no answer */
+	if (after >= 0) g_lid_closed = after;
+	if (pp_testlog) pp_log_event("lid_sync", "before=%d after=%d", before, after); /* the read is the fix's */
+}
+
+/* rtc0's seconds asleep in the last sleep that was not refused (-1 unknown): lid_resleep's count. */
+static long long g_last_asleep_s = -1;
+
+/* ---- The sleep's lines, every device: sleep_enter right after the light goes off, with plugged= and
+ * status= (one battery read: on the charger, pp_battery_plugged, and the battery's status word,
+ * pp_battery_status_name); sleep_woke owed from the write's return until the picture is back
+ * (woke_log), with its own battery read then, so the wake's picture never waits for it. A wake with
+ * nothing to draw (the lid still closed, the alarm's) logs it at once, a game's wake once its light
+ * and sound are back. The RG SP's test-boot record (pp_testlog=1: wakeup sources, suspend counts,
+ * pm_wakeup_irq, the battery's voltage and current, the ARM counter, rtc1, woke_ms=: sleep_h700.h;
+ * the keys are a format contract with PaperPlane's record tools) is that platform's only, never in
+ * another platform's binary: there the lines are the same with the word or without. */
+static struct {
+	int pending;
+	const char *by;
+	long long asleep_s;
+	int plugged; /* on the charger at the wake, read for the alarm's wake (-1: read when logged) */
+	const char *status; /* the battery's status then (pp_battery_status_name) */
+	/* The record's (test boots): rtc1 at the return, and the return's own moment in woke_ms= (menu
+	 * clock) and woke_cnt= (the ARM counter); gpu: the GPU's wait (gpu_rec). */
+	long long rtc1;
+	int have_rtc1;
+	uint64_t ms;
+	char cnt[24];
+	char gpu[64];
+} g_woke;
+/* No GPU job in flight at the write of mem (kernel_h700_mainline.h): g_sleep_game, the game a game's
+ * sleep is for (game_sleep; 0 in the menu), is stopped for each write (suspend_once), and the GPU's
+ * runtime PM waited on; g_gpu_state and g_gpu_wait_ms, the last wait's answer and length. */
+static pid_t g_sleep_game;
+static char g_gpu_state[16] = "-";
+static int g_gpu_wait_ms;
+/* The test boot's keys for it, after the line's others: " gpu_pm=<state> gpu_idle_ms=<ms>". */
+static void gpu_rec(char *out, size_t len)
+{
+	out[0] = 0;
+	snprintf(out, len, " gpu_pm=%s gpu_idle_ms=%d", g_gpu_state, g_gpu_wait_ms);
+}
+static int g_wifi_was_on;      /* Wi-Fi was on or starting as the sleep began (battery.h's watch) */
+static long long g_alarm_rtc1; /* the alarm armed on rtc1 now (rtc1 seconds); 0: none */
+static int g_alarm_poweroff;   /* that alarm is Auto power off's: its wake powers off */
+/* The sleep under way is the loop's (game_loop_round): its own rtc1 alarm LOOP_ALARM_S ahead, never
+ * Auto power off's (not armed, and its wake never powers off); g_loop_alarm_rc: that alarm's arming
+ * failed (-errno). LOOP_ALARM_S: rtc1 counts whole seconds, so an alarm armed s ahead comes s-1 to s
+ * seconds later; the suspend normally begins about 0.1 s after the arming (Wi-Fi not joined), and
+ * right before the write of mem the alarm is armed again if fewer than LOOP_ALARM_MIN_S of rtc1's
+ * seconds are left, so it is never already past when the unit suspends. */
+#define LOOP_ALARM_S 5
+#define LOOP_ALARM_MIN_S 3
+static int g_loop_sleep, g_loop_alarm_rc;
+/* The marks around the write of mem and after the
+ * wake work (the loop's block below). */
+static uint64_t loop_mark_before(void);
+static void loop_mark_after(uint64_t sync_ms);
+static void loop_mark_wake(const char *at, long long audio_ms);
+
+/* Before a sleep (a run of lid re-sleeps counts as one): was Wi-Fi on or starting, as the status
+ * thread last read it (no file read here)? After the wake the status thread then watches the
+ * summary closely while ppwifi brings it back (pp_status_wifi_watch); with Wi-Fi off, nothing. */
+static void wifi_note_before_sleep(void)
+{
+	struct pp_wifi_summary w;
+	pp_wifi_status_get(&w);
+	g_wifi_was_on = pp_wifi_available() && (w.wifi == WIFI_ON || w.wifi == WIFI_STARTING);
+}
+
+/* ppwifi resume, then the status thread's close watch if Wi-Fi was on before the sleep. After every
+ * sleep, in the menu (enter_sleep) and in a game (game_sleep, at the end of its wake), also a refused
+ * one; never after the Auto power off alarm (power off instead). In a game the status thread is
+ * paused: its watch starts when the game ends, so the icon is right in the menu. Never on a device
+ * without Wi-Fi (the fact PP_CAP_WIFI 0, device_facts.h), as pp_wifi_suspend before the sleep. */
+static void wifi_resume_watched(void)
+{
+	if (pp_cap.wifi) pp_wifi_resume();
+	if (g_wifi_was_on) pp_status_wifi_watch();
+	g_wifi_was_on = 0;
+	pp_bt_resume(); /* after every sleep pp_bt_suspend told ppbt of: ppbt resume, not waited for (bt.h) */
+}
+
+/* ---- THE CHARGER RULE: the one place that says which sleeps the charger still keeps from happening
+ * (why: "button" a Power tap in the menu, "lid" the lid in the menu, "game" a Power tap in a game,
+ * "game_lid" the lid in a game, "idle" the timed sleep after the screen went off).
+ * A device that does not sleep on the charger (the fact PP_CAP_SLEEP_ON_CHARGER 0, device_facts.h:
+ * the V4) never sleeps there, only its screen goes off (why: an instant wake
+ * while plugged, the battery indicator kept up to date, and whether its power chip charges in suspend
+ * is Unknown). One that does (1: the RG SP): every sleep a person asks for, the lid or a Power tap,
+ * in the menu or in a game, happens on the charger too, and Auto power off waits there
+ * (suspend_cycle); the idle timers' sleep still waits while on the charger. "Sleep after screen off"
+ * at Never gates every sleep, on the charger or not (checked elsewhere). */
+static int charger_keeps_awake(const char *why)
+{
+	return !pp_cap.sleep_on_charger || !strcmp(why, "idle");
+}
+
+/* On the charger now (pp_battery_plugged: a supply online, or the battery charging, full or not charging), read
+ * from sysfs at once: the sleep lines' plugged= and a game's gate; with status, the battery's status
+ * word as the battery reading has it (charging, discharging, full, not_charging, unknown). */
+static int plug_read(const char **status)
+{
+	struct pp_battery b;
+	pp_battery_read(pp_env("PP_SYSFS", "/sys"), &b);
+	if (status) *status = pp_battery_status_name(b.status);
+	return pp_battery_plugged(&b);
+}
+
+static int plugged_now(void) { return plug_read(NULL); }
+
+static void woke_log(void)
+{
+	if (!g_woke.pending) return;
+	g_woke.pending = 0;
+	int armed = g_alarm_rtc1 != 0;
+	if (g_alarm_rtc1) { /* a wake before it: nothing left to fire */
+		pp_rtc1_wakealarm(0);
+		g_alarm_rtc1 = 0;
+	}
+	/* plugged=: on the charger at the wake (read here, after the picture, unless the alarm's wake
+	 * already read it), always logged: whether the battery charges asleep and what a plug does. */
+	const char *status = g_woke.status;
+	int plugged = g_woke.plugged >= 0 ? g_woke.plugged : plug_read(&status);
+	if (pp_chip->sleep_tests) {
+		if (pp_testlog) { /* the RG SP's record: the reads below with the word only */
+			char src[320], irq[24], bat[128], st[192], cnt[24], rtc1[24];
+			pp_wakeup_after(src, sizeof src);
+			pp_wake_irq(irq, sizeof irq);
+			pp_sleep_battery(bat, sizeof bat);
+			pp_sleep_stats(st, sizeof st, 1, 0);
+			if (g_woke.have_rtc1) snprintf(rtc1, sizeof rtc1, "%lld", g_woke.rtc1);
+			else snprintf(rtc1, sizeof rtc1, "%s", armed ? "?" : "-");
+			pp_log_event("sleep_woke", "by=%s asleep_s=%lld wake_src=%s wake_irq=%s %s %s cnt=%s woke_ms=%llu woke_cnt=%s rtc1=%s plugged=%d status=%s%s",
+			             g_woke.by, g_woke.asleep_s, src, irq, bat, st, pp_cnt_text(cnt, sizeof cnt),
+			             (unsigned long long)g_woke.ms, g_woke.cnt, rtc1, plugged, status, g_woke.gpu);
+			return;
+		}
+	}
+	pp_log_event("sleep_woke", "by=%s asleep_s=%lld plugged=%d status=%s", g_woke.by, g_woke.asleep_s, plugged, status);
+}
+
+/* Suspend to RAM (pp_sleep) with Auto power off's wake alarm sleep_poweroff_s ahead: a wake at or after that time is
+ * the alarm's (SLEEP_ALARM: the caller powers off), any earlier wake clears it. Times come from the RTC, since
+ * CLOCK_MONOTONIC stops during suspend. Nothing here reads the card: the first card access after a wake may stall for
+ * the SD re-init, and the worker takes that. The V4 arms rtc0 and clears it right after the return. The RG SP's rtc0
+ * (the PCF8563) cannot wake the unit (kernel_h700_mainline.h), so the alarm goes on rtc1, armed and judged by rtc1's
+ * own time (not the wall clock) and cleared once sleep_woke is written; if it never fires the unit stays asleep until
+ * Power or the lid. The test-only sleep loop arms its own rtc1 alarm. Asleep seconds are rtc0's on both.
+ * sleep_woke's label: alarm by the RTC time; power if the input queues, emptied just before the suspend, hold a Power
+ * event from after it began, or Power is down (the kernel reports the waking press during the resume: Hardware
+ * verified on the V4); other otherwise. It changes nothing that follows. The lid's state is put right after the return
+ * (lid_sync). suspend_cycle below adds Auto power off's rule on the charger. */
+static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
+{
+	woke_log(); /* the last wake's, if nothing has written it yet */
+	if (pp_cap.readahead) pp_readahead_sleep(1); /* held, not stopped: nothing of it near the card's suspend and resume */
+	long long rtc0 = 0, rtc1 = 0, alarm_shown = 0;
+	int have0 = pp_rtc_now(&rtc0) == 0;
+	long long r1 = 0;
+	int have_r1 = 0, apo = 0;
+	const char *alarm_on = "none";
+	if (pp_chip->wake_alarm_rtc1) { /* Auto power off's alarm on rtc1 (chip.h, sleep_h700.h) */
+		pp_rtc_wakealarm(0); /* rtc0: no alarm on this platform (a no-op) */
+		g_alarm_rtc1 = 0;
+		g_alarm_poweroff = 0;
+		apo = !g_loop_sleep && g_set.sleep_poweroff_s > 0 && pp_autopoweroff_available();
+		g_loop_alarm_rc = 0;
+		if (g_loop_sleep) { /* the RG SP's test-only loop (chip.h sleep_tests: its word read only there) */
+			have_r1 = pp_rtc1_now(&r1) == 0;
+			int rc = have_r1 ? pp_rtc1_wakealarm(r1 + LOOP_ALARM_S) : -ENODATA;
+			if (rc == 0) {
+				g_alarm_rtc1 = alarm_shown = r1 + LOOP_ALARM_S;
+				alarm_on = "rtc1";
+			} else {
+				g_loop_alarm_rc = rc; /* sleeps anyway: Power wakes it, and the loop ends (alarm_failed) */
+			}
+		} else if (apo) {
+			have_r1 = pp_rtc1_now(&r1) == 0;
+			int s = g_set.sleep_poweroff_s;
+			int rc = have_r1 ? pp_rtc1_wakealarm(r1 + s) : -ENODATA;
+			if (rc == 0) {
+				g_alarm_rtc1 = alarm_shown = r1 + s;
+				g_alarm_poweroff = 1;
+				alarm_on = "rtc1";
+			} else {
+				pp_autopoweroff_refused(rc); /* sleeps anyway, with no power-off */
+			}
+		}
+	} else if (g_set.sleep_poweroff_s > 0 && have0) { /* rtc0's alarm (platform.h) */
+		alarm_shown = rtc0 + g_set.sleep_poweroff_s;
+		if (pp_rtc_wakealarm(alarm_shown) < 0) alarm_shown = 0; /* sleeps anyway, with no power-off */
+	} else {
+		pp_rtc_wakealarm(0); /* none left from an earlier sleep */
+	}
+	/* Dark at once: the Wi-Fi stop below can take seconds. pp_sleep turns it off again (a no-op), and
+	 * every caller sets the screen after: on after a wake (and in a game after a refused sleep), off
+	 * after a refused menu sleep and at the power-off alarm. Only the backlight: the display itself,
+	 * KMS included, is left as it is. Then the battery's read and the line. */
+	pp_backlight_power(0);
+	const char *status;
+	int plugged = plug_read(&status);
+	if (pp_chip->sleep_tests && pp_testlog) { /* the RG SP's record */
+		char bat[128], st[96], cnt[24], r1t[24];
+		pp_sleep_battery(bat, sizeof bat);
+		pp_sleep_stats(st, sizeof st, 0, 0);
+		if (have_r1) snprintf(r1t, sizeof r1t, "%lld", r1);
+		else snprintf(r1t, sizeof r1t, "%s", apo ? "?" : "-");
+		pp_log_event("sleep_enter", "reason=%s poweroff_after_s=%d alarm_rtc=%lld rtc=%lld %s %s cnt=%s alarm_on=%s rtc1=%s alarm_then=%s plugged=%d status=%s",
+		             why, g_set.sleep_poweroff_s, alarm_shown, rtc0, bat, st, pp_cnt_text(cnt, sizeof cnt), alarm_on, r1t,
+		             !g_alarm_rtc1 ? "-" : g_alarm_poweroff ? "poweroff" : "wake", plugged, status);
+	} else
+		pp_log_event("sleep_enter", "reason=%s poweroff_after_s=%d alarm_rtc=%lld rtc=%lld plugged=%d status=%s", why,
+		             g_set.sleep_poweroff_s, alarm_shown, rtc0, plugged, status);
+	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
+	pp_worker_flush_log();
+	pp_input_flush(); /* what is there now is from before the sleep; a wake would drop it too */
+	pp_media_shutdown("sleep"); /* no clip or PCM across a suspend; the art stays cached */
+	/* The file transfer stops before Wi-Fi (an upload under way is removed by the server), and its
+	 * screen closes: after the wake the menu is back in Settings. */
+	pp_xsc_stop("sleep", XSC_STOP_MS);
+	/* Wi-Fi fully off first (PaperPlane's ppwifi), with the screen already dark. Its status is
+	 * logged; the sleep goes ahead either way, since staying awake with the screen off is worse. Not on a
+	 * device without Wi-Fi (PP_CAP_WIFI 0): ppwifi is never started there. */
+	if (pp_cap.wifi) pp_wifi_suspend();
+	/* While Bluetooth is on: fully off before the write, waited for (bounded, bt.h); its line on the card too. */
+	if (pp_bt_suspend()) pp_worker_flush_log();
+	if (pp_chip->sleep_tests) {
+		/* pp_sleep syncs first: done here, so that the wakeup sources are read right before the write
+		 * of mem (its own sync then has nothing to write). */
+		sync();
+		if (g_loop_sleep && g_alarm_rtc1) { /* never an alarm already past (LOOP_ALARM_MIN_S) */
+			long long x;
+			if (pp_rtc1_now(&x) == 0 && x + LOOP_ALARM_MIN_S > g_alarm_rtc1 && pp_rtc1_wakealarm(x + LOOP_ALARM_S) == 0)
+				g_alarm_rtc1 = x + LOOP_ALARM_S;
+		}
+		if (pp_testlog) pp_wakeup_before();
+	}
+	uint64_t mark_ms = g_loop_sleep ? loop_mark_before() : 0; /* the loop, test only: on the card before the write */
+	/* No GPU job in flight at the write (kernel_h700_mainline.h): a game stopped, then the GPU's runtime
+	 * PM waited on, at most PP_GPU_IDLE_WAIT_MS; the game goes on right after the write's return. */
+	g_gpu_wait_ms = pp_gpu_idle_wait(g_sleep_game, g_gpu_state, sizeof g_gpu_state);
+	uint64_t t0 = pp_now_ms();
+	int ok = pp_sleep();
+	uint64_t t_ret = pp_now_ms();
+	char wcnt[24] = "-";
+	if (pp_chip->sleep_tests && pp_testlog) pp_cnt_text(wcnt, sizeof wcnt);
+	if (g_sleep_game != 0) kill(g_sleep_game, SIGCONT); /* a port: its group (game_sleep) */
+	if (g_loop_sleep) loop_mark_after(mark_ms); /* the loop, test only: the light as the kernel left it; queued */
+	*took_ms = t_ret - t0;
+	int power = ok && (pp_input_flush_saw(B_POWER) || pp_input_is_held(B_POWER));
+	int have1 = pp_rtc_now(&rtc1) == 0;
+	long long r1_after = 0;
+	int have_r1a = 0;
+	if (pp_chip->wake_alarm_rtc1) have_r1a = g_alarm_rtc1 && pp_rtc1_now(&r1_after) == 0; /* the SoC's RTC: no bus to wait for */
+	else if (alarm_shown) pp_rtc_wakealarm(0);
+	if (!ok) {
+		if (g_alarm_rtc1) {
+			pp_rtc1_wakealarm(0);
+			g_alarm_rtc1 = 0;
+		}
+		g_alarm_poweroff = 0;
+		if (pp_chip->sleep_tests && pp_testlog) { /* the RG SP's record */
+			char st[192], cnt[24], gpu[64];
+			pp_sleep_stats(st, sizeof st, 1, 1);
+			gpu_rec(gpu, sizeof gpu);
+			pp_log_event("sleep_failed", "reason=%s %s cnt=%s%s", why, st, pp_cnt_text(cnt, sizeof cnt), gpu);
+		} else
+			pp_log_event("sleep_failed", "reason=%s", why);
+		if (pp_cap.lid) lid_sync();
+		return SLEEP_REFUSED;
+	}
+	int by_alarm, poweroff;
+	if (pp_chip->wake_alarm_rtc1) {
+		/* At or past the alarm by rtc1's own time: its wake. rtc1 unread: an ordinary wake. */
+		by_alarm = have_r1a && r1_after >= g_alarm_rtc1;
+		poweroff = by_alarm && g_alarm_poweroff;
+		g_alarm_poweroff = 0;
+		if (pp_chip->sleep_tests) {
+			g_woke.rtc1 = r1_after;
+			g_woke.have_rtc1 = have_r1a;
+			g_woke.ms = t_ret;
+			snprintf(g_woke.cnt, sizeof g_woke.cnt, "%s", wcnt);
+			gpu_rec(g_woke.gpu, sizeof g_woke.gpu);
+		}
+	} else {
+		/* At or past the alarm by rtc0's time: its wake, which powers off. */
+		by_alarm = alarm_shown && have1 && rtc1 >= alarm_shown;
+		poweroff = by_alarm;
+	}
+	g_woke.by = by_alarm ? "alarm" : power ? "power" : "other";
+	g_woke.asleep_s = g_last_asleep_s = have0 && have1 ? rtc1 - rtc0 : -1LL;
+	g_woke.plugged = -1;
+	g_woke.status = "unknown";
+	g_woke.pending = 1;
+	if (pp_cap.lid) lid_sync();
+	return poweroff ? SLEEP_ALARM : SLEEP_WOKE;
+}
+
+/* A sleep, with Auto power off's rule on the charger. A device that sleeps on the charger
+ * (PP_CAP_SLEEP_ON_CHARGER, charger_keeps_awake: the RG SP) never powers off while charging: the
+ * alarm is armed as for any sleep, and its wake powers off only off the charger. On the charger the
+ * unit goes back to sleep at once with the alarm armed again (a game stays frozen, the screen off):
+ * power_off_deferred. A charger pulled during the sleep: the next alarm's wake powers off (asking a
+ * game to stop first), or, if the unplug itself wakes the unit, that wake is an ordinary one. One that
+ * does not (the V4): the alarm's wake powers off, as it always has. */
+static enum sleep_result suspend_cycle(const char *why, uint64_t *took_ms)
+{
+	enum sleep_result r = suspend_once(why, took_ms);
+	while (pp_cap.sleep_on_charger && r == SLEEP_ALARM && (g_woke.plugged = plug_read(&g_woke.status)) == 1) {
+		woke_log();
+		pp_log_event("power_off_deferred", "reason=charging");
+		r = suspend_once(why, took_ms);
+	}
+	return r;
+}
+
+
+/* A sleep that lasted this long or more (rtc0's seconds) was a real one: the give-up count below
+ * starts again after it. Shorter ones are the "wake that never ends" the count is there for. */
+#define REAL_SLEEP_S 5
+
+/* Woken with the lid still closed, in the menu or a game, whatever started the sleep and whatever
+ * woke it (Power, the charger's plug or unplug, anything not the alarm): asleep again at once, the
+ * screen still off, as reason why. A sleep the kernel refused with the lid closed (a wakeup event
+ * during the suspend, such as a plug) is tried again the same way (`lid still_closed refused=1`),
+ * so the unit is not left awake in a closed lid. Ten in a row are given up (`still_closed
+ * giving_up=10`), so that a wake that never ends cannot keep it going; a wake after a real sleep
+ * (REAL_SLEEP_S) starts the count again, so wakes far apart (a plug, later an unplug) never add up.
+ * Returns 1 if given up. */
+static int g_lid_resleeps; /* lid_resleep's sleeps, a running count (the sleep loop tells a lid wake by them) */
+static int lid_resleep(enum sleep_result *r, uint64_t *took, const char *why)
+{
+	for (int quick = 0; (*r == SLEEP_WOKE || *r == SLEEP_REFUSED) && pp_lid_read() == 1;) {
+		int refused = *r == SLEEP_REFUSED;
+		quick = !refused && g_last_asleep_s >= REAL_SLEEP_S ? 1 : quick + 1;
+		if (quick > 10) {
+			pp_log_event("lid", "still_closed giving_up=10");
+			return 1;
+		}
+		woke_log(); /* nothing to draw: this wake's line now, before the next sleep's */
+		if (refused) pp_log_event("lid", "still_closed refused=1");
+		else pp_log_event("lid", "still_closed");
+		g_lid_resleeps++;
+		*r = suspend_cycle(why, took);
+	}
+	return 0;
+}
+
+/* Sleep from the menu. After a wake: backlight, mixer and display back (the menu's buffer set on
+ * the CRTC again on KMS), the waking Power press and release dropped, and a full redraw, so
+ * nothing the kernel or fbcon did to the screen during the resume stays. After the alarm:
+ * power off with the screen still off. Returns 1 if the device slept. If the kernel refused,
+ * the screen stays off as the fallback, and any key turns it on. */
+static int enter_sleep(const char *why)
+{
+	g_repeat_btn = BTN_NONE_;
+	g_power_down_at = 0;
+	g_lat_skip = 1; /* the key that slept, if a key did: its time is the sleep's */
+	uint64_t took = 0;
+	wifi_note_before_sleep();
+	enum sleep_result r = suspend_cycle(why, &took);
+	if (pp_cap.lid && lid_resleep(&r, &took, "lid")) r = SLEEP_REFUSED; /* given up: as a refused sleep, the screen off */
+	if (r != SLEEP_WOKE) woke_log(); /* a run given up, or the alarm: no picture follows */
+	if (r == SLEEP_REFUSED) {
+		pp_log_event("sleep_fallback", "screen_off");
+		pp_backlight_power(0);
+		pp_idle_sleep_failed(&g_idle);
+		wifi_resume_watched();
+		if (pp_cap.readahead) pp_readahead_sleep(0); /* awake after all, the screen off */
+		return 0;
+	}
+	uint64_t t1 = pp_now_ms();
+	pp_input_flush();
+	g_ignore_power_until = pp_now_ms() + IGNORE_POWER_AFTER_WAKE_MS;
+	if (r == SLEEP_ALARM) power_off("asleep"); /* does not return */
+	pp_audio_setup();
+	pp_volume_set(g_set.volume);
+	if (pp_display_is_kms(g_display)) take_display_back();
+	g_prev_valid = 0;
+	g_vsync_skip = 1; /* the first frame after a wake goes at once */
+	screen_on("wake");
+	pp_idle_input(&g_idle, idle_now());
+	redraw();
+	{
+		/* The picture is back: restore_ms now (and on the RG SP's test boots redraw_cnt), then
+		 * sleep_woke with its battery read (woke_log), then the line. CLOCK_MONOTONIC stops during
+		 * suspend, so monotonic_ms is the time to suspend and resume, not the time asleep
+		 * (sleep_woke has that, from the RTC). */
+		uint64_t restore = pp_now_ms() - t1;
+		char rcnt[24] = "-";
+		if (pp_chip->sleep_tests && pp_testlog) pp_cnt_text(rcnt, sizeof rcnt);
+		woke_log();
+		if (pp_chip->sleep_tests && pp_testlog)
+			pp_log_event("sleep_wake", "monotonic_ms=%llu restore_ms=%llu redraw_cnt=%s", (unsigned long long)took,
+			             (unsigned long long)restore, rcnt);
+		else
+			pp_log_event("sleep_wake", "monotonic_ms=%llu restore_ms=%llu", (unsigned long long)took, (unsigned long long)restore);
+	}
+	update_clock();
+	wifi_resume_watched(); /* after the redraw: ppwifi returns at once and works detached */
+	if (pp_cap.readahead) pp_readahead_sleep(0); /* the read-ahead carries on where it was (readahead.h) */
+	if (g_hdmi_started > 0) hdmi_sync("wake"); /* a cable in or out while asleep: the output follows it */
+	hdmi_recheck("wake", 0); /* and one the kernel did not report: after the picture */
+	return 1;
+}
+
+/* A Power tap or the timer. With "Sleep after screen off" set to never, or on the charger where the
+ * charger rule says so (charger_keeps_awake: always on a device that does not sleep there), only the
+ * screen goes off; the sleep count then runs as after the timer. */
+static void sleep_or_screen_off(const char *why)
+{
+	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake(why); /* the charger rule */
+	if (g_set.sleep_after_s >= 0 && !charging) {
+		if (pp_fsc_busy()) {
+			/* Files is copying or deleting: the screen goes dark now, the sleep comes when it
+			 * ends (the main loop). A key before then turns the screen on and calls it off. */
+			g_repeat_btn = BTN_NONE_;
+			g_power_down_at = 0;
+			g_lat_skip = 1;
+			g_sleep_after_files = 1;
+			pp_backlight_power(0);
+			pp_idle_screen_off_now(&g_idle, idle_now());
+			pp_log_event("sleep_deferred", "reason=%s until=files_done", why);
+			return;
+		}
+		enter_sleep(why);
+		return;
+	}
+	g_repeat_btn = BTN_NONE_;
+	g_power_down_at = 0;
+	if (!g_idle.screen_off) pp_backlight_power(0);
+	pp_idle_screen_off_now(&g_idle, idle_now());
+	pp_log_event("screen_off", "reason=%s no_sleep=%s", why, charging ? "charging" : "never");
+}
+
+/* The lid as an input switch (input.h), on a device whose fact says it has one (PP_CAP_LID; then
+ * input_evdev.c takes the node with SW_LID, and none on a model without a lid: nothing here acts). Closed: sleep now, or
+ * with "Sleep after" at never only the screen off, as a Power tap does (the charger: its rule,
+ * charger_keeps_awake). Opened: the screen on, if it is off. */
+static void lid_change(int closed)
+{
+	g_lid_closed = closed;
+	if (g_tv) { /* on the TV the lid does nothing: a docked handheld with its lid shut */
+		pp_log_event("lid", "%s tv=1", closed ? "closed" : "open");
+		if (!closed) hdmi_recheck("lid", 0); /* the lid opened */
+		return;
+	}
+	pp_log_event("lid", "%s", closed ? "closed" : "open");
+	if (closed) {
+		sleep_or_screen_off("lid");
+	} else if (g_idle.screen_off) {
+		pp_idle_input(&g_idle, idle_now());
+		screen_on("lid");
+		hdmi_recheck("lid", 0); /* the screen back */
+	}
+}
+
+static void lid_tick(void)
+{
+	/* Every event, in order, logged before it is acted on (g_lid: the state before it). */
+	for (int v; (v = pp_input_lid_event()) >= 0;) {
+		int closed = v != 0, was = g_lid_closed;
+		if (pp_testlog)
+			pp_log_event("lid_event", "value=%d g_lid=%d acted=%s", v, was,
+			             closed == was ? "none" : closed ? "sleep" : g_idle.screen_off ? "screen_on" : "none");
+		if (closed != was) lid_change(closed);
+	}
+	/* A change known only from the kernel's answer (a flush after a game dropped its events). */
+	int closed = pp_input_lid_closed();
+	if (closed != g_lid_closed) lid_change(closed);
+}
+
+static int g_game_sleep_lid; /* the game sleep below is the lid's (game_lid_change), not a Power tap's */
+static int g_game_dark;      /* in a game: re-sleeps given up with the lid closed, the light off until it opens */
+static enum sleep_result g_game_sleep_r; /* the last game sleep's result (the sleep loop) */
+static void loop_interrupted(const char *why);
+
+/* What keeps a game's sleep from happening (game_sleep), for the lid (lid 1) or a Power tap:
+ * "never" ("Sleep after screen off" at Never), "charging" (on the charger, where the charger rule says
+ * so: a device that does not sleep on the charger, PP_CAP_SLEEP_ON_CHARGER 0), or NULL. The battery is
+ * read only where the charger could keep it awake, before Never is looked at, as the V4 always did. */
+static const char *game_sleep_gate(int lid)
+{
+	int charging = charger_keeps_awake(lid ? "game_lid" : "game") && plugged_now();
+	if (g_set.sleep_after_s < 0) return "never";
+	return charging ? "charging" : NULL;
+}
+
+/* After a game's wake, in the device's order (PP_GAME_WAKE_LIGHT_FIRST): the light, unless re-sleeps
+ * were given up with the lid closed (it stays off until the lid opens, as the menu's screen does:
+ * game_lid_change). */
+static void game_wake_light(void)
+{
+	if (g_game_dark) return;
+	pp_backlight_power(1);
+	pp_brightness_set(g_set.brightness);
+}
+
+/* A Power tap during a game: the same suspend. RetroArch is frozen with everything else and
+ * carries on after the wake (on the H700 also stopped for the write of mem, so that no GPU job is in
+ * flight then: PP_GPU_RUNTIME_STATUS, kernel_h700_mainline.h); its ALSA driver recovers the suspended PCM (snd_pcm_recover on
+ * -ESTRPIPE, in the pinned RetroArch). The game keeps the display: the
+ * kernel's resume puts its last frame back. With sleep set to
+ * never, or on the charger where the charger rule says so, the tap does nothing in a game. After
+ * the power-off alarm the game is asked to stop, so it saves, and the menu powers off once it has.
+ * After a wake, the device's order (PP_GAME_WAKE_LIGHT_FIRST): the V4 sets up the sound, then the
+ * light; the RG SP the light first, as the menu's own wake, because the mixer writes wait for the
+ * sound card's resume, which with the game's stream open powers the speaker path first.
+ * Then sleep_woke (woke_log), then game_wake, then
+ * ppwifi resume (wifi_resume_watched), while the game runs. */
+static void game_sleep(pid_t pid, uint64_t *kill_at)
+{
+	game_repeat_stop(); /* nothing repeats across a sleep: its key's release is flushed */
+#ifdef PP_NO_GAME_SLEEP
+	/* Not yet on this platform (pp.h): the tap does nothing; a hold still stops the game. */
+	(void)pid;
+	(void)kill_at;
+	pp_log_event("game_sleep_skipped", "reason=later");
+	return;
+#endif
+	/* by=: what asked for it, a Power tap or the lid (game_lid_change), on a device with a lid. The
+	 * sleep loop's own sleeps (test only) are not gated: the word asks for them. */
+	const char *gate = g_loop_sleep ? NULL : game_sleep_gate(g_game_sleep_lid);
+	if (gate) {
+		if (pp_cap.lid) pp_log_event("game_sleep_skipped", "reason=%s by=%s", gate, g_game_sleep_lid ? "lid" : "power");
+		else pp_log_event("game_sleep_skipped", "reason=%s", gate);
+		return;
+	}
+	uint64_t took = 0;
+	wifi_note_before_sleep();
+	g_sleep_game = g_game_group ? -g_game_group : pid; /* stopped for each write of mem, below (suspend_once); a port: its group */
+	/* The lid's sleep in a game is told apart in its line by its reason, game_lid (a Power tap's:
+	 * game, as before); the sleep is the same. */
+	enum sleep_result r = suspend_cycle(g_loop_sleep ? "game_loop" : g_game_sleep_lid ? "game_lid" : "game", &took);
+	int gave_up = pp_cap.lid && lid_resleep(&r, &took, "game_lid"); /* RetroArch stays frozen until a wake with the lid open */
+	g_sleep_game = 0;
+	g_game_sleep_r = r;
+	pp_input_flush();
+	g_ignore_power_until = pp_now_ms() + IGNORE_POWER_AFTER_WAKE_MS;
+	if (r == SLEEP_ALARM) {
+		woke_log();
+		if (g_game_req) {
+			stop_to_power_off(pid, kill_at, "asleep"); /* resume into game: the same stop as a Power hold */
+		} else { /* RetroArch's own menu */
+			pp_log("asking the game to stop: asleep for the power-off time");
+			g_poweroff_after_game = 1;
+			g_poweroff_reason = "asleep";
+			game_signal(pid, SIGTERM);
+			*kill_at = pp_now_ms() + KILL_AFTER_MS;
+		}
+		return; /* screen stays off */
+	}
+	g_game_dark = gave_up;
+	char cnt[24] = "-"; /* the RG SP's record (chip.h sleep_tests) */
+	uint64_t t_audio = 0;
+	if (pp_chip->game_wake_light_first) {
+		game_wake_light();
+		if (pp_chip->sleep_tests && pp_testlog) pp_cnt_text(cnt, sizeof cnt); /* the light is back */
+		t_audio = pp_now_ms();
+	}
+	if (r == SLEEP_WOKE) {
+		pp_audio_setup();
+		pp_volume_set(g_set.volume);
+	}
+	uint64_t audio_ms = pp_now_ms() - t_audio;
+	if (g_loop_sleep) loop_mark_wake("after_audio", (long long)audio_ms); /* the loop, test only: queued, no wait */
+	if (!(pp_chip->game_wake_light_first)) {
+		game_wake_light();
+	}
+	if (pp_cap.readahead) pp_readahead_sleep(0); /* stopped for good by the launch already: nothing */
+	woke_log();
+	if (pp_chip->sleep_tests && pp_testlog) /* the RG SP's record */
+		pp_log_event("game_wake", "slept=%d monotonic_ms=%llu cnt=%s audio_ms=%llu", r == SLEEP_WOKE, (unsigned long long)took,
+		             cnt, (unsigned long long)audio_ms);
+	else
+		pp_log_event("game_wake", "slept=%d monotonic_ms=%llu", r == SLEEP_WOKE, (unsigned long long)took);
+	if (pp_chip->sleep_tests) {
+		if (g_loop_sleep) loop_mark_wake("wake_done", -1); /* the loop, test only: the wake work done; queued */
+		if (!g_loop_sleep) loop_interrupted(g_game_sleep_lid ? "woke_lid" : "woke_power"); /* the sleep loop is over */
+	}
+	/* Wi-Fi last, once the game's picture and sound are back: Wi-Fi comes back while the game runs,
+	 * for RetroAchievements and Syncthing. The menu's own resume: ppwifi returns at once and works
+	 * detached, reniced. */
+	wifi_resume_watched();
+	game_hdmi_check(pid, kill_at, "wake"); /* a cable in or out while asleep: the output follows it */
+	if (!*kill_at) hdmi_recheck("wake", 1); /* and one the kernel did not report */
+}
+
+/* Power in a game: a tap sleeps, a hold of POWER_HOLD_IN_GAME_MS stops the game (the loop). */
+static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
+{
+	game_repeat_stop(); /* a held volume key steps no more */
+	if (pp_now_ms() < g_ignore_power_until) { *power_down_at = 0; return; }
+	if (pressed) { *power_down_at = pp_now_ms(); return; }
+	int tap = *power_down_at && !*kill_at;
+	*power_down_at = 0;
+	if (tap) game_sleep(pid, kill_at);
+}
+
+/* The lid during a game, on a device whose fact says it has one
+ * (PP_CAP_LID; run_game calls game_lid_tick and game_lid_back only then): a close is the Power tap's
+ * game sleep (game_sleep: sleep_enter reason=game_lid), by its rules: with "Sleep after screen off"
+ * at Never, or on the charger where the charger rule says so, it is skipped (game_sleep_skipped
+ * reason=<never|charging> by=lid) and the game carries on; nothing while the game is being stopped,
+ * as for a tap. An opening does nothing, except turn the light back on after re-sleeps given up with
+ * the lid closed. The state is kept in g_lid_closed, as the menu's (put right after every sleep by
+ * lid_sync), so a bounce sleeps once: the events behind the close are dropped by the sleep's flush
+ * (logged), and the wake reads the kernel's answer. */
+static void game_lid_change(int closed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
+{
+	g_lid_closed = closed;
+	game_repeat_stop(); /* a held volume key steps no more */
+	if (g_tv) { /* on the TV the lid does nothing */
+		pp_log_event("lid", "%s tv=1 in_game=1", closed ? "closed" : "open");
+		if (!closed && !*kill_at) hdmi_recheck("lid", 1); /* the lid opened */
+		return;
+	}
+	if (closed && !*kill_at) {
+		if (!game_sleep_gate(1)) *power_down_at = 0; /* Power held as it closed: no hold after the wake (its release is flushed) */
+		g_game_sleep_lid = 1;
+		game_sleep(pid, kill_at);
+		g_game_sleep_lid = 0;
+	} else if (!closed && g_game_dark) {
+		g_game_dark = 0;
+		screen_on("lid");
+		if (!*kill_at) hdmi_recheck("lid", 1); /* the screen back */
+	}
+}
+
+static void game_lid_tick(pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
+{
+	/* Every event, in order, logged before it is acted on (g_lid: the state before it), as lid_tick. */
+	for (int v; (v = pp_input_lid_event()) >= 0;) {
+		int closed = v != 0, was = g_lid_closed;
+		if (pp_testlog)
+			pp_log_event("lid_event", "value=%d g_lid=%d acted=%s", v, was,
+			             closed == was ? "none"
+			             : !closed ? (g_game_dark ? "screen_on" : "none")
+			             : *kill_at ? "none" : game_sleep_gate(1) ? "skipped" : "game_sleep");
+		if (closed != was) game_lid_change(closed, pid, power_down_at, kill_at);
+	}
+	/* A change known only from the kernel's answer (a flush around a sleep dropped its events). */
+	int closed = pp_input_lid_closed();
+	if (closed != g_lid_closed) game_lid_change(closed, pid, power_down_at, kill_at);
+}
+
+/* The game's end. The light back on if the game left it off (unless the power-off alarm's stop:
+ * the screen stays off). The lid's remembered state "open", as the menu's screen is lit again: a lid
+ * still closed now is acted on at once by the menu's loop as any close (lid_tick: sleep, or on the
+ * charger or at Never the screen off), as when a game ignored the lid; one open, nothing. */
+static void game_lid_back(void)
+{
+	if (g_game_dark && !g_poweroff_after_game) pp_backlight_power(1);
+	g_game_dark = 0;
+	g_lid_closed = 0;
+}
+
+
+/* ---- The sleep loop and the sound probe, test only: pp_sleeploop=<1..200> with pp_testlog=1; nothing of it otherwise.
+ * 12 s after a game's game_launch, each round: probe pre, a game sleep (reason game_loop) woken by rtc1's alarm
+ * LOOP_ALARM_S ahead, the usual wake work, probes post1 and post2 (1 and 2 s after the return), the round's line, then
+ * play on for the round's gap (pp_sleeploop_gap ms, else the cycle g_loop_gaps) and go round. It ends after n rounds,
+ * at the game's end, at a wake by anything but the alarm, at an ordinary sleep of the game's, if rtc1 cannot be read or
+ * armed, or at the first stalled wake (dma_moved=0 at post2: why=stalled); after a stall or a full loop no further loop
+ * starts in this boot. At 12 s and 13 s after every game's launch (5 s and 6 s on a later game that runs no loop), two
+ * probes and a game_snd line.
+ * The loop's two files (sleep_h700.h): the marks before_mem (synced before the write of mem), after_mem, after_audio
+ * and wake_done (queued: nothing in this thread waits for the card from the write's return to the end of the wake
+ * work); every snd_probe line in the data file, none in the log; sync_ms= on the wake line, dropped= on the end
+ * line. */
+#define LOOP_START_MS 12000
+#define GAME_SND_LATER_MS 5000  /* game_snd's first probe on a game that runs no loop */
+#define GAME_SND_SECOND_MS 1000 /* game_snd's second probe after its first */
+static const int g_loop_gaps[4] = { 2000, 3000, 5000, 10000 };
+static struct {
+	int on, started;  /* armed for this game; its start line written */
+	int i, stage;     /* the round; 0 next round at `at`, 1 post1 at `at`, 2 post2 at `at` */
+	uint64_t at, woke;
+	const char *by;
+	int rounds, stalls;
+	struct pp_snd_probe p1;
+	uint64_t sync_ms; /* the round's before_mem (the queue written out, the mark written and synced) */
+} g_loop;
+static int g_loop_over;  /* a loop stalled or ran all its rounds this boot: no further loop */
+static int g_loop_games; /* games started this boot with the words (game_snd n=) */
+static struct {
+	int on, stage;    /* stage 0: first probe at `at`; 1: the second and the line at `at` */
+	uint64_t at, launch, a_ms; /* the launch, the first probe's ms after it (at_ms=) */
+	struct pp_snd_probe a;
+} g_gsnd;
+
+static void loop_begin(int game)
+{
+	memset(&g_loop, 0, sizeof g_loop);
+	memset(&g_gsnd, 0, sizeof g_gsnd);
+	if (!g_sleeploop_n || !pp_testlog || !game) return;
+	uint64_t start = g_loop_over ? GAME_SND_LATER_MS : LOOP_START_MS; /* 5 s on a game with no loop */
+#ifdef PP_HOST
+	if (!g_loop_over && getenv("PP_FAKE_LOOP_START_MS")) start = (uint64_t)atoi(getenv("PP_FAKE_LOOP_START_MS")); /* host tests */
+#endif
+	g_loop_games++;
+	g_gsnd.on = 1;
+	g_gsnd.launch = pp_now_ms();
+	g_gsnd.at = g_gsnd.launch + start;
+	if (g_loop_over) return;
+	g_loop.on = 1;
+	g_loop.at = g_gsnd.at + GAME_SND_SECOND_MS; /* game_snd first (loop_tick) */
+}
+
+static int loop_wait_ms(uint64_t now)
+{
+	int t = -1;
+	if (g_gsnd.on) t = now >= g_gsnd.at ? 0 : (int)(g_gsnd.at - now);
+	if (g_loop.on) {
+		int l = now >= g_loop.at ? 0 : (int)(g_loop.at - now);
+		if (t < 0 || l < t) t = l;
+	}
+	return t;
+}
+
+static void num_or_dash(char *out, size_t len, long long v)
+{
+	if (v < 0) snprintf(out, len, "-");
+	else snprintf(out, len, "%lld", v);
+}
+
+static void loop_probe(const char *at, struct pp_snd_probe *out)
+{
+	struct pp_snd_probe p;
+	char hw[24], ap[24], dma[24];
+	pp_snd_probe_read(&p);
+	num_or_dash(hw, sizeof hw, p.hw_ptr);
+	num_or_dash(ap, sizeof ap, p.appl_ptr);
+	num_or_dash(dma, sizeof dma, p.dma_irq);
+	/* Into the loop's data file (queued), not the log */
+	pp_loop_line(PP_LOOP_DATA, "snd_probe", "i=%d at=%s state=%s hw_ptr=%s appl_ptr=%s dma_irq=%s spk=%s dac=%s plugged=%d",
+	             g_loop.i, at, p.state, hw, ap, dma, p.spk, p.dac, plugged_now());
+	if (out) *out = p;
+}
+
+/* The marks file (sleep_h700.h). before_mem: here, after the queue is written out and the data
+ * file synced (the round's pre lines are on the card before the unit sleeps), written and synced; its
+ * time and counter right before its write. The ms it all took (the wake line's sync_ms=). */
+static uint64_t loop_mark_before(void)
+{
+	uint64_t t = pp_now_ms();
+	char cnt[24];
+	pp_loop_files_drain();
+	pp_cnt_text(cnt, sizeof cnt);
+	pp_loop_mark_write("i=%d at=before_mem cnt=%s", g_loop.i, cnt);
+	return pp_now_ms() - t;
+}
+
+/* Right after the write of mem returned (refused or not), before the menu touches the light:
+ * bl_power as the kernel left it (0: its resume lit the backlight) and the ARM counter, taken now;
+ * the line queued for the writer thread, which touches no file for PP_LOOP_CARD_HOLDOFF_MS from here. */
+static void loop_mark_after(uint64_t sync_ms)
+{
+	char bl[24], cnt[24];
+	g_loop.sync_ms = sync_ms;
+	pp_loop_files_hold(); /* the writer touches no file for PP_LOOP_CARD_HOLDOFF_MS from now */
+	num_or_dash(bl, sizeof bl, pp_backlight_power_read());
+	pp_cnt_text(cnt, sizeof cnt);
+	pp_loop_line(PP_LOOP_MARKS, "mark", "i=%d at=after_mem bl_power=%s cnt=%s", g_loop.i, bl, cnt);
+}
+
+/* after_audio (the wake's sound set-up has returned: audio_ms= as game_wake's) and wake_done (the wake
+ * work is over, game_wake logged): taken now, queued. */
+static void loop_mark_wake(const char *at, long long audio_ms)
+{
+	char cnt[24];
+	pp_cnt_text(cnt, sizeof cnt);
+	if (audio_ms >= 0) pp_loop_line(PP_LOOP_MARKS, "mark", "i=%d at=%s cnt=%s audio_ms=%lld", g_loop.i, at, cnt, audio_ms);
+	else pp_loop_line(PP_LOOP_MARKS, "mark", "i=%d at=%s cnt=%s", g_loop.i, at, cnt);
+}
+
+/* 12 s and 13 s after a game's game_launch, two probes (no lines of their own) and one line. */
+static void game_snd_tick(void)
+{
+	if (!g_gsnd.on || pp_now_ms() < g_gsnd.at) return;
+	if (g_gsnd.stage == 0) {
+		g_gsnd.a_ms = pp_now_ms() - g_gsnd.launch;
+		pp_snd_probe_read(&g_gsnd.a);
+		g_gsnd.stage = 1;
+		g_gsnd.at += GAME_SND_SECOND_MS;
+		return;
+	}
+	struct pp_snd_probe b, *a = &g_gsnd.a;
+	uint64_t b_ms = pp_now_ms() - g_gsnd.launch;
+	pp_snd_probe_read(&b);
+	g_gsnd.on = 0;
+	char h0[24], h1[24], d0[24], d1[24], mv[4], dm[4];
+	num_or_dash(h0, sizeof h0, a->hw_ptr);
+	num_or_dash(h1, sizeof h1, b.hw_ptr);
+	num_or_dash(d0, sizeof d0, a->dma_irq);
+	num_or_dash(d1, sizeof d1, b.dma_irq);
+	num_or_dash(mv, sizeof mv, a->hw_ptr >= 0 && b.hw_ptr >= 0 ? b.hw_ptr > a->hw_ptr : -1);
+	num_or_dash(dm, sizeof dm, a->dma_irq >= 0 && b.dma_irq >= 0 ? b.dma_irq > a->dma_irq : -1);
+	pp_log_event("game_snd", "n=%d state=%s hw_ptr=%s,%s dma_irq=%s,%s moved=%s dma_moved=%s at_ms=%llu,%llu", g_loop_games,
+	             b.state, h0, h1, d0, d1, mv, dm, (unsigned long long)g_gsnd.a_ms, (unsigned long long)b_ms);
+}
+
+static void loop_end(const char *why)
+{
+	if (!g_loop.on) return;
+	g_loop.on = 0;
+	if (!g_loop.started) return;
+	pp_log_event("sleeploop", "end rounds=%d stalls=%d why=%s dropped=%d", g_loop.rounds, g_loop.stalls, why,
+	             pp_loop_files_dropped());
+	pp_loop_files_close(); /* synced and closed by the writer thread, no wait */
+}
+
+/* An ordinary sleep of the game's (a Power tap, the lid) after the loop began: over, after its wake. */
+static void loop_interrupted(const char *why)
+{
+	if (g_loop.on && g_loop.started) loop_end(why);
+}
+
+static void loop_tick(pid_t pid, uint64_t *kill_at)
+{
+	if (*kill_at) return;
+	if (g_gsnd.on) { /* before the loop's first round */
+		game_snd_tick();
+		return;
+	}
+	if (!g_loop.on || pp_now_ms() < g_loop.at) return;
+	if (g_loop.stage == 0) {
+		long long r1;
+		if (!g_loop.started) {
+			char gaps[48];
+			g_loop.started = 1;
+			pp_loop_files_open(pp_games_root()); /* the writer thread (once) and the loop's files */
+			if (g_sleeploop_gap) snprintf(gaps, sizeof gaps, "%d", g_sleeploop_gap);
+			else snprintf(gaps, sizeof gaps, "%d,%d,%d,%d", g_loop_gaps[0], g_loop_gaps[1], g_loop_gaps[2], g_loop_gaps[3]);
+			pp_log_event("sleeploop", "start n=%d alarm_s=%d gaps_ms=%s", g_sleeploop_n, LOOP_ALARM_S, gaps);
+		}
+		if (pp_rtc1_now(&r1) != 0) { /* no alarm can be armed: no sleep that only Power could end */
+			loop_end("alarm_failed");
+			return;
+		}
+		g_loop.i++;
+		loop_probe("pre", NULL);
+		int drops = g_lid_drops, resleeps = g_lid_resleeps;
+		g_loop_sleep = 1;
+		game_sleep(pid, kill_at);
+		g_loop_sleep = 0;
+		int refused = g_game_sleep_r == SLEEP_REFUSED;
+		g_loop.by = refused ? "other" : g_lid_resleeps != resleeps || g_lid_drops != drops ? "lid" : g_woke.by;
+		g_loop.woke = refused ? pp_now_ms() : g_woke.ms;
+		g_loop.stage = 1;
+		g_loop.at = g_loop.woke + 1000;
+		return;
+	}
+	if (g_loop.stage == 1) {
+		loop_probe("post1", &g_loop.p1);
+		g_loop.stage = 2;
+		g_loop.at = g_loop.woke + 2000;
+		return;
+	}
+	struct pp_snd_probe p2;
+	char gap[16], moved[4], dma[4];
+	loop_probe("post2", &p2);
+	int mv = g_loop.p1.hw_ptr >= 0 && p2.hw_ptr >= 0 ? p2.hw_ptr > g_loop.p1.hw_ptr : -1;
+	int dm = g_loop.p1.dma_irq >= 0 && p2.dma_irq >= 0 ? p2.dma_irq > g_loop.p1.dma_irq : -1;
+	/* No DMA interrupt between post1 and post2 while the PCM is open (a state at both) */
+	int stalled = dm == 0 && strcmp(g_loop.p1.state, "-") && strcmp(p2.state, "-");
+	int last = stalled || strcmp(g_loop.by, "alarm") || g_loop_alarm_rc || g_loop.i >= g_sleeploop_n;
+	int g = g_sleeploop_gap ? g_sleeploop_gap : g_loop_gaps[(g_loop.i - 1) % 4];
+	if (last) snprintf(gap, sizeof gap, "-");
+	else snprintf(gap, sizeof gap, "%d", g);
+	num_or_dash(moved, sizeof moved, mv);
+	num_or_dash(dma, sizeof dma, dm);
+	pp_log_event("sleeploop", "wake i=%d by=%s gap_ms=%s moved=%s dma_moved=%s sync_ms=%llu", g_loop.i, g_loop.by, gap, moved,
+	             dma, (unsigned long long)g_loop.sync_ms);
+	g_loop.rounds++;
+	if (mv == 0) g_loop.stalls++;
+	if (stalled) { /* the first stalled wake ends it, and no loop starts again this boot */
+		g_loop_over = 1;
+		loop_end("stalled");
+	} else if (g_loop_alarm_rc) {
+		loop_end("alarm_failed");
+	} else if (strcmp(g_loop.by, "alarm")) {
+		char why[24];
+		snprintf(why, sizeof why, "woke_%s", g_loop.by);
+		loop_end(why);
+	} else if (last) {
+		g_loop_over = 1; /* all rounds done, no loop again this boot */
+		loop_end("done");
+	} else {
+		g_loop.stage = 0;
+		g_loop.at = g_loop.woke + (uint64_t)g;
+	}
+}
+
+/* Test only (with pp_testlog=1, after every game): RetroArch's ALSA lines in its log this
+ * run, counted (the lines are rate-limited: lines, not events): "recover where=" (and of them those
+ * with state=SUSPENDED), "wait timeout", "gave up". Zeros when there are none or no log. */
+static void ra_alsa_line(void)
+{
+	if (!pp_testlog) return;
+	int rec = 0, rec_s = 0, to = 0, gu = 0;
+	char line[700];
+	FILE *f = fopen(ra_log_path(), "r");
+	if (f) {
+		while (fgets(line, sizeof line, f)) {
+			const char *p = strstr(line, "[ALSA] PaperPlane: ");
+			if (!p) continue;
+			p += 19;
+			if (!strncmp(p, "recover where=", 14)) {
+				rec++;
+				if (strstr(p, " state=SUSPENDED ")) rec_s++;
+			} else if (!strncmp(p, "wait timeout", 12)) {
+				to++;
+			} else if (!strncmp(p, "gave up", 7)) {
+				gu++;
+			}
+		}
+		fclose(f);
+	}
+	pp_log_event("ra_alsa", "recovers=%d timeouts=%d gave_up=%d recovers_suspended=%d", rec, to, gu, rec_s);
+}
+
+/* "RetroArch settings": only once the card is in, since that is where anything saved goes. */
+static void open_retroarch_menu(void)
+{
+	if (!atomic_load(&pp_startup.settings_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
+		pp_ui_banner("The card is not ready: RetroArch's menu needs GAMES.");
+		return;
+	}
+	run_game(NULL);
+}
+
+/* "Reset RetroArch settings", once confirmed: the next launch has the root's settings. */
+static void reset_retroarch(void)
+{
+	int r = pp_worker_reset_retroarch(3000);
+	if (r >= 0) atomic_store(&pp_startup.ra_saved, 0);
+	pp_ui_banner(r >= 0 ? "RetroArch settings are back to the defaults."
+	             : r == -2 ? "The card did not answer. Try the reset again."
+	             : "Some of PaperPlane/retroarch could not be removed. See the log.");
+}
+
+/* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/PORTS
+ * while the menu shows that it is installing. Keys do nothing meanwhile but a Power hold, which stops
+ * it (SIGTERM to its group, SIGKILL after KILL_AFTER_MS), as in a game; PaperPlane's own stop does
+ * the same. Then the result in the banner, and Ports in the list once it has its first script. */
+static void install_portmaster(void)
+{
+	if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
+		pp_ui_banner("Card not ready");
+		return;
+	}
+	pid_t pid = pp_portmaster_install_start();
+	if (pid < 0) {
+		pp_ui_banner(pp_portmaster_install_text(-1));
+		return;
+	}
+	pp_ui_busy("Installing PortMaster...");
+	redraw();
+	uint64_t t0 = pp_now_ms(), power_down_at = 0, kill_at = 0;
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 1];
+	int fds[PP_MAX_INPUT_FDS];
+	struct pp_key_event ev[16];
+	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1), status = 0;
+	pp_log_event("portmaster_install", "start");
+	while (waitpid(pid, &status, WNOHANG) != pid) {
+		int n = 0;
+		pfd[n].fd = g_sig[0]; pfd[n++].events = POLLIN;
+		for (int i = 0; i < nfds; i++) { pfd[n].fd = fds[i]; pfd[n++].events = POLLIN; }
+		if (poll(pfd, (nfds_t)n, 200) < 0) {
+			if (errno != EINTR) usleep(10000);
+			for (int i = 0; i < n; i++) pfd[i].revents = 0;
+		}
+		if (pfd[0].revents & POLLIN) drain(g_sig[0]);
+		for (int i = 1; i < n; i++) {
+			if (!(pfd[i].revents & POLLIN)) continue;
+			int got = pp_input_read(pfd[i].fd, ev, 16);
+			for (int k = 0; k < got; k++)
+				if (ev[k].btn == B_POWER) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
+		}
+		uint64_t now = pp_now_ms();
+		if (!kill_at && ((power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) || g_got_term)) {
+			pp_log("portmaster install: stopping it");
+			kill(-pid, SIGTERM);
+			kill_at = now + KILL_AFTER_MS;
+		}
+		if (kill_at && now >= kill_at) {
+			kill(-pid, SIGKILL);
+			kill_at = now + 60000;
+		}
+	}
+	kill(-pid, SIGKILL); /* anything it left */
+	int rc = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+	pp_log_event("portmaster_install", "rc=%d ms=%llu stopped=%d", rc, (unsigned long long)(pp_now_ms() - t0), kill_at != 0);
+	pp_input_flush();
+	pp_ui_busy(NULL);
+	if (g_got_term) return;
+	pp_ui_banner(kill_at ? "Install stopped" : pp_portmaster_install_text(rc));
+	ports_list_changed();
+	redraw();
+}
+
+static void handle_press(enum pp_btn b, int repeat)
+{
+	struct pp_launch_req req;
+	enum pp_setting_id changed = SET_COUNT;
+	if (!g_first_key_done && !repeat) {
+		g_first_key_done = 1;
+		pp_mark("first_input");
+		pp_log_event("first_key", "btn=%d", (int)b);
+	}
+	pp_marquee_restart(); /* a repeat too (draw.h) */
+	if (b == B_VOLUP || b == B_VOLDOWN) { volume_key(b, 0); return; }
+	pp_ui_repeating(repeat);
+	enum pp_action act = pp_ui_key(b, pp_input_is_held(B_F), &req, &changed);
+	if (act == ACT_LAUNCH) run_game(&req);
+	else if (act == ACT_POWEROFF) power_off("button");
+	else if (act == ACT_REBOOT) restart("button");
+	else if (act == ACT_TEXT_MENU) finish("menu");
+	else if (act == ACT_SETTING) apply_setting(changed);
+	else if (act == ACT_RA_MENU) open_retroarch_menu();
+	else if (act == ACT_RA_RESET) reset_retroarch();
+	else if (act == ACT_PM_INSTALL) install_portmaster();
+}
+
+static void handle_key(const struct pp_key_event *e)
+{
+	pp_marquee_restart(); /* any key: a scrolling name back to its start (draw.h) */
+	if (e->btn == B_POWER && pp_now_ms() < g_ignore_power_until) {
+		g_lat_skip = 1; /* the press that woke the device */
+		return;
+	}
+	/* Power: a tap sleeps, a hold is the usual power action. With the screen off, Power
+	 * only turns it on, as any key does. */
+	if (e->btn == B_POWER && !pp_ui_power_asking() && !g_idle.screen_off) {
+		if (e->pressed) {
+			pp_idle_input(&g_idle, idle_now());
+			g_power_down_at = pp_now_ms();
+		} else if (g_power_down_at) {
+			g_power_down_at = 0;
+			sleep_or_screen_off("button");
+		}
+		return;
+	}
+	/* Settings > Input test (input_test.h): every key but Power, pressed or let go, only lights there (no volume,
+	 * no light, no repeat); the power dialog over it has its keys as anywhere. */
+	int itest = pp_itest_active() && pp_itest_takes(e->btn) && !pp_ui_power_asking();
+	if (e->pressed) {
+		/* A key while the screen is off only turns it on. */
+		if (pp_idle_input(&g_idle, idle_now()) == IDLE_SCREEN_ON) {
+			if (g_sleep_after_files) pp_log_event("sleep_deferred", "cancelled_by=key");
+			g_sleep_after_files = 0;
+			screen_on("key");
+			hdmi_recheck("key", 0); /* an unplug the kernel did not report while the screen was off */
+			g_repeat_btn = BTN_NONE_;
+			g_lat_skip = 1;
+			return;
+		}
+		if (itest) {
+			g_repeat_btn = BTN_NONE_;
+			pp_itest_key(e->btn, 1, pp_now_ms());
+			return;
+		}
+		handle_press(e->btn, 0);
+		if (repeats(e->btn)) {
+			g_repeat_btn = e->btn;
+			g_repeat_since = pp_now_ms();
+			g_repeat_next = g_repeat_since + (vol_key(e->btn) ? VOL_REPEAT_FIRST_MS : REPEAT_FIRST_MS);
+		}
+	} else if (itest) {
+		pp_itest_key(e->btn, 0, pp_now_ms());
+	} else if (e->btn == g_repeat_btn) {
+		g_repeat_btn = BTN_NONE_;
+	}
+}
+
+/* A controller's node made or removed (input.h): the toast "<name> connected" or "<name> disconnected" in the
+ * footer, for BT_TOAST_MS or until a key; a removed controller's held button repeats no more. Its name as the
+ * kernel gives it, cut to BT_TOAST_NAME bytes; never logged. */
+#define BT_TOAST_MS 3000
+#define BT_TOAST_NAME 32
+static uint64_t g_toast_until;
+static char g_toast[BT_TOAST_NAME + 24];
+
+void pp_input_pad_changed(const char *name, int connected)
+{
+	if (!connected) g_repeat_btn = BTN_NONE_;
+	size_t n = strlen(name);
+	snprintf(g_toast, sizeof g_toast, "%.*s%s %s", n > BT_TOAST_NAME ? BT_TOAST_NAME - 3 : (int)n, name,
+	         n > BT_TOAST_NAME ? "..." : "", connected ? "connected" : "disconnected");
+	pp_ui_toast(g_toast);
+	g_toast_until = pp_now_ms() + BT_TOAST_MS;
+	pp_log_event("controller", "connected=%d", connected);
+	pp_bt_row_watch(pp_now_ms()); /* the status bar's Bluetooth icon: ppbt's count follows the node (bt.h) */
+}
+
+/* PaperPlane's Wi-Fi, as the status thread read it (wifi.h). */
+static void take_wifi(void)
+{
+	struct pp_wifi_summary w;
+	pp_wifi_status_get(&w);
+#ifdef PP_HOST
+	{ /* host tests only (script waitlog): the state the title bar and the Settings row now show, once per change */
+		static int last_w = -1, last_c = -1;
+		if (w.wifi != last_w || w.connected != last_c) pp_log_event("wifi_shown_host", "wifi=%d connected=%d", w.wifi, w.connected);
+		last_w = w.wifi, last_c = w.connected;
+	}
+#endif
+	pp_ui_set_wifi(&w);
+}
+
+/* Battery and charger. Plugging or pulling the charger restarts the idle clock. */
+static int take_battery(void)
+{
+	struct pp_battery b;
+	pp_status_get(&b);
+	if (pp_battery_same(&b, &g_bat) && b.mv == g_bat.mv) return 0;
+	if (g_bat.valid && pp_battery_plugged(&b) != pp_battery_plugged(&g_bat)) pp_idle_touch(&g_idle, idle_now());
+	g_bat = b;
+	pp_ui_set_battery(&b);
+	return 1;
+}
+
+#ifdef PP_HOST
+/* The script's waitbattery (input_fake.c): once the status thread's first pass is done, what it read is
+ * taken now, as the wake byte it sent would have it taken (the battery, the Wi-Fi summary, and About's size and
+ * refresh rate: the status thread reads the panel's rate before its first reading), so a snap after it has them
+ * all. 0 until then. */
+int pp_host_battery_taken(void)
+{
+	if (!pp_status_read_host()) return 0;
+	take_battery();
+	if (pp_wifi_available()) take_wifi();
+	update_display_info();
+	return 1;
+}
+#endif
+
+static void idle_tick(void)
+{
+	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake("idle"); /* the charger rule: always waits */
+	enum pp_idle_action a = pp_idle_tick(&g_idle, idle_now(), charging);
+	if (a == IDLE_SCREEN_OFF) {
+		pp_log_event("screen_off", "after_s=%d", g_set.screen_off_s);
+		pp_backlight_power(0);
+		a = pp_idle_tick(&g_idle, idle_now(), charging); /* "Immediately" sleeps now */
+	}
+	if (a == IDLE_SLEEP) enter_sleep("idle");
+}
+
+/* The status bar's Bluetooth icon after a change (bt.h pp_bt_row_watch), also with the screen off, so that it is right
+ * when the screen comes back; not while the Bluetooth screen is open, which reads ppbt's files itself. */
+static int bt_icon_watch(uint64_t now) { return !pp_bsc_active() && pp_bt_row_watching(now); }
+
+static int next_timeout(uint64_t now)
+{
+	uint64_t next = g_clock_due;
+	uint64_t idle = idle_to_ms(pp_idle_next_ms(&g_idle, idle_now(), pp_battery_plugged(&g_bat) && charger_keeps_awake("idle")));
+	if (!g_settings_loaded) idle = UINT64_MAX;
+	if (idle < next) next = idle;
+	if (g_repeat_btn && g_repeat_next < next) next = g_repeat_next;
+	if (g_power_down_at && g_power_down_at + POWER_HOLD_MENU_MS < next) next = g_power_down_at + POWER_HOLD_MENU_MS;
+	if (g_settings_due && g_settings_due < next) next = g_settings_due;
+	if (g_osd_until && g_osd_until < next) next = g_osd_until;
+	if (g_flush_due && g_flush_due < next) next = g_flush_due;
+	if (pp_ui_is_loading() && now + 100 < next) next = now + 100;
+	if (!g_idle.screen_off && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */
+	int media = pp_media_timeout(now);
+	if (media >= 0 && now + (uint64_t)media < next) next = now + (uint64_t)media;
+	int wsc = g_idle.screen_off ? -1 : pp_wsc_timeout(now); /* the Wi-Fi screen reads ppwifi's files while shown */
+	if (wsc >= 0 && now + (uint64_t)wsc < next) next = now + (uint64_t)wsc;
+	int bsc = g_idle.screen_off ? -1 : pp_bsc_timeout(now); /* the Bluetooth screen reads ppbt's files while shown */
+	if (bsc >= 0 && now + (uint64_t)bsc < next) next = now + (uint64_t)bsc;
+	if (!g_idle.screen_off && pp_ui_bt_row_shown() && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
+	if (bt_icon_watch(now) && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
+	if (g_toast_until && g_toast_until < next) next = g_toast_until;
+	int fsc = pp_fsc_timeout(now); /* Files: the progress, and the end of what it runs */
+	if (fsc >= 0 && now + (uint64_t)fsc < next) next = now + (uint64_t)fsc;
+	int xsc = pp_xsc_timeout(now); /* File transfer: the server's files, while it is open */
+	if (xsc >= 0 && now + (uint64_t)xsc < next) next = now + (uint64_t)xsc;
+	int its = pp_itest_timeout(now, g_idle.screen_off); /* Input test: B's hold, a moving stick's next frame */
+	if (its >= 0 && now + (uint64_t)its < next) next = now + (uint64_t)its;
+	if (!g_idle.screen_off && pp_ui_animating()) { /* Art Book Next: the next frame of a move or a fade-in */
+		uint64_t u = mono_us(), due = g_next_frame_us > u ? now + (g_next_frame_us - u) / 1000 : now;
+		if (due < next) next = due;
+	}
+	if (next == UINT64_MAX) return -1;
+	return next <= now ? 0 : next - now > 60000 ? 60000 : (int)(next - now);
+}
+
+
+int main(void)
+{
+	uint64_t t_start = pp_now_ms();
+	char why[300] = "", word[16];
+
+	/* The chip (chip.h): one read of the device tree's compatible, in memory, before anything that differs by chip.
+	 * Then its built-in panel, mounting and device facts (the file is read after the first frame). */
+	int chip_known = pp_chip_find();
+	pp_facts_default(&pp_cap);
+	g_rot180 = pp_chip->rot180;
+	pp_panel.w = pp_chip->panel_w;
+	pp_panel.h = pp_chip->panel_h;
+
+#ifdef PP_HOST
+	if (getenv("PP_LAYOUT_CHECK")) return pp_ui_layout_check() < 0; /* host tests (tests/layout_tour.py) */
+#endif
+	/* In memory, no card access. */
+	if (pp_cmdline_word("pp_rotate", word, sizeof word) && !strcmp(word, "0")) g_rot180 = 0;
+	if (!pp_cmdline_word("pp_display", g_display_word, sizeof g_display_word)) g_display_word[0] = 0;
+	if (pp_cmdline_word("pp_handover", word, sizeof word) && !strcmp(word, "0")) g_no_handover = 1;
+	/* The panel's size (pp.h pp_panel): pp_screen=WxH, else (no word, or one pp_panel_parse refuses) the
+	 * built-in one. Logged after the first frame. */
+	char screen_word[24];
+	int screen_given = pp_cmdline_word("pp_screen", screen_word, sizeof screen_word);
+	int screen_used = screen_given && pp_panel_parse(screen_word, &pp_panel.w, &pp_panel.h) == 0;
+	{
+		/* Restarted after the hand-over: fb0 may not be on screen any more. tmpfs, no card. */
+		char path[256];
+		snprintf(path, sizeof path, "%s/paperplane-kms", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+		if (access(path, F_OK) == 0) snprintf(g_display_word, sizeof g_display_word, "kms");
+	}
+
+	/* The display first: it gives the screen's size (pp.h pp_screen), which the first frame is drawn at. */
+	g_display = pp_display_open(g_rot180, g_display_word, why, sizeof why);
+	if (g_display && !(g_prev = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *g_prev))) {
+		pp_display_close(g_display);
+		g_display = NULL;
+		snprintf(why, sizeof why, "out of memory");
+	}
+	if (!g_display) {
+		if (screen_given)
+			pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
+		pp_log_event("display_failed", "%s", why);
+		pp_cannot_start(why);
+		return EXIT_CANNOT_START;
+	}
+	pp_ui_first_frame();
+	present();
+	uint64_t t_first = pp_now_ms();
+
+	pp_mark("menu_first_draw");
+	pp_log_event("frontend_start", "at_ms=%llu", (unsigned long long)t_start);
+	pp_log_event("first_frame", "ms_since_start=%llu display=%s rot180=%d",
+	             (unsigned long long)(t_first - t_start), pp_display_name(g_display), g_rot180);
+	pp_display_snapshot(g_display, "first");
+	if (screen_given)
+		pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
+	/* A size no device has run (the V4's 720x540 and the RG SP's 720x480 have). */
+	if (pp_screen.w != 720 || (pp_screen.h != 540 && pp_screen.h != 480))
+		pp_log_event("screen_untested", "size=%dx%d", pp_screen.w, pp_screen.h);
+
+	/* Everything below is after the first frame. */
+	pp_settings_defaults(&g_set);
+	pp_ui_bind_settings(&g_set);
+	g_dev = pp_cmdline_word("pp_dev", word, sizeof word) && !strcmp(word, "1");
+	pp_startup.dev = g_dev;
+	if (pp_chip->hwtest) {
+		pp_hwtest_init(t_first); /* pp_hwtest=1 and pp_testlog=1 (kernel_h700_mainline.h, testlog.h): before any thread starts */
+	} else {
+		pp_testlog_init(); /* pp_testlog=1, a test boot (testlog.h): after the first frame, before any thread starts */
+	}
+	if (pp_chip->sleep_tests) {
+		g_sleeploop_n = pp_sleeploop_word();
+		if (g_sleeploop_n) g_sleeploop_gap = pp_sleeploop_gap_word(); /* read only with the loop's word */
+	}
+	if (pp_testlog || !chip_known) /* a test boot's line, or an unknown chip's (the RK3326's values kept) */
+		pp_log_event("chip", "name=%s known=%d compatible='%s'", pp_chip->name, chip_known, pp_chip_seen());
+	pp_facts_read(); /* the device's facts (device_facts.h): after the first frame, before any thread starts */
+	pp_artbook_look(); /* Art Book Next's folder there or not (settings.h): the Theme setting's values */
+	if (pp_cap.text_step != PP_STEP_1) text_size(0); /* the device's base step, until the settings say */
+	{
+		char ver[96];
+		const char *build = pp_env("PAPERPLANE_BUILD_ID", "");
+		snprintf(ver, sizeof ver, "%s%s%s%s", PP_VERSION, *build ? ", image " : "", build, g_dev ? ", pp_dev" : "");
+		pp_ui_set_version_info(ver);
+		pp_log_event("menu_version", "version=%s dev=%d", PP_VERSION, g_dev);
+	}
+
+	if (make_pipe(g_wake) < 0 || make_pipe(g_sig) < 0) {
+		pp_log("pipe: %s", strerror(errno));
+		return 1;
+	}
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = on_signal;
+	sa.sa_flags = SA_RESTART;
+	sigaction(SIGCHLD, &sa, NULL);
+	sigaction(SIGTERM, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
+
+	/* For the patch in RetroArch: a save of the root's settings goes to GAMES. Before any thread
+	 * starts; RetroArch inherits it. In memory only. */
+	{
+		char saved[600];
+		pp_ra_saved_cfg_path(saved, sizeof saved);
+		setenv("PP_RA_CONFIG_FROM", ra_cfg_path(), 1);
+		setenv("PP_RA_CONFIG_SAVE", saved, 1);
+		/* The trim after a save keeps only what differs from this file (the patch's
+		 * pp_trim_saved_config). */
+		setenv("PP_RA_CONFIG_DEFAULTS", pp_env("PP_RETROARCH_DEFAULTS", "/frontend/paperplane/retroarch-defaults.cfg"), 1);
+	}
+	/* Before the input devices: opening them takes 22-47 ms, and the worker has the card during
+	 * that wait. */
+	pp_worker_start(g_wake[1]);
+
+	int ndev = pp_input_open();
+	pp_log_event("input_ready", "devices=%d ms_since_start=%llu", ndev, (unsigned long long)(pp_now_ms() - t_start));
+	log_base_markers();
+
+	pp_status_start(g_wake[1]);
+	pp_log_event("threads_started", "ms_since_start=%llu", (unsigned long long)(pp_now_ms() - t_start));
+
+	uint64_t now = pp_now_ms();
+	pp_idle_init(&g_idle, idle_now(), g_set.screen_off_s, g_set.sleep_after_s);
+
+	/* fbcon off the screen: it would repaint fb0 over the menu after a resume. */
+	pp_log_event("console", "mode=graphics rc=%d", pp_console_graphics(1));
+#ifndef PP_HOST
+	{
+		struct sigaction crash;
+		memset(&crash, 0, sizeof crash);
+		crash.sa_handler = on_crash;
+		crash.sa_flags = SA_RESETHAND;
+		int sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+		for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) sigaction(sigs[i], &crash, NULL);
+	}
+#endif
+
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 4];
+	int fds[PP_MAX_INPUT_FDS];
+	struct pp_key_event ev[32];
+	int systems_seen = 0;
+
+	for (;;) {
+		int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 0);
+		int n = 0;
+		pfd[n].fd = g_wake[0]; pfd[n++].events = POLLIN;
+		pfd[n].fd = g_sig[0]; pfd[n++].events = POLLIN;
+		for (int i = 0; i < nfds; i++) { pfd[n].fd = fds[i]; pfd[n++].events = POLLIN; }
+		int n_keys = n, media_fd = pp_media_fd(); /* the helper's lines, last */
+		int hdmi_i = -1; /* the HDMI uevents, between the keys and the helper */
+		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
+		if (media_fd >= 0) { pfd[n].fd = media_fd; pfd[n++].events = POLLIN; }
+
+		now = pp_now_ms();
+		int timeout = next_timeout(now);
+#ifdef PP_HOST
+		if (pp_fake_active() && (timeout > 5 || timeout < 0)) timeout = 5;
+#endif
+		if (poll(pfd, (nfds_t)n, timeout) < 0 && errno != EINTR) {
+			pp_log("poll: %s", strerror(errno));
+			return 1;
+		}
+		if (pfd[0].revents & POLLIN) drain(g_wake[0]);
+		g_vsync_pass = 0;
+		if (g_vs.copies && mono_us() - g_vs.first >= 1000000) vsync_log(); /* the copies' line, once a second at most */
+		if (pfd[1].revents & POLLIN) drain(g_sig[0]);
+		if (g_got_term) finish(NULL);
+
+		int dirty = pp_ui_is_loading();
+		if (!g_settings_loaded && atomic_load(&pp_startup.settings_ready)) {
+			g_settings_loaded = 1;
+			g_set = pp_startup.settings;
+			if (pp_startup.resume) resume_launch(); /* the menu's start below runs after the game */
+			text_size(g_set.text_size);
+			pp_ui_settings_loaded();
+			pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s);
+			pp_media_configure(g_set.game_video, g_set.game_video_audio);
+			update_clock();
+			dirty = 1;
+		}
+		if (!systems_seen && atomic_load(&pp_startup.systems_ready)) {
+			systems_seen = 1;
+			dirty = 1;
+			g_flush_due = pp_now_ms() + FIRST_FLUSH_DELAY_MS;
+			pp_bt_boot(); /* Bluetooth left on at the last power-off: on again, in the background (bt.h) */
+		}
+		if (pfd[0].revents & POLLIN) { /* a folder, a battery or Wi-Fi reading, or the settings */
+			dirty = 1;
+			if (pp_status_clock_set()) update_clock(); /* set by PaperPlane's time sync */
+			take_battery();
+			if (pp_wifi_available()) take_wifi();
+			update_display_info();
+		}
+
+		uint64_t t_key = 0;
+		for (int i = 2; i < n_keys; i++) {
+			/* With controllers that come and go (input.h) a removed node too: pp_input_read closes it. */
+			if (!(pfd[i].revents & (pp_input_watching() ? (POLLIN | POLLHUP | POLLERR) : POLLIN))) continue;
+			int got = pp_input_read(pfd[i].fd, ev, 32);
+			if (got && !t_key) t_key = pp_now_ms();
+			for (int k = 0; k < got; k++) { handle_key(&ev[k]); dirty = 1; }
+		}
+		if (g_hdmi_started > 0) {
+			if (hdmi_i >= 0 && (pfd[hdmi_i].revents & POLLIN)) hdmi_event();
+			hdmi_probe_done(); /* the probe's end comes through the wake pipe */
+			hdmi_sound_done(); /* and the TV's sound card's */
+		}
+		if (g_settings_loaded && pp_cap.lid) lid_tick(); /* its events came with the keys (PP_CAP_LID) */
+#ifdef PP_HOST
+		{
+			struct pp_key_event fe;
+			int snap = 0;
+			char snap_name[64];
+			while (pp_fake_next(&fe, &snap, snap_name, sizeof snap_name)) {
+				if (snap) { redraw(); pp_display_snapshot(g_display, snap_name); snap = 0; continue; }
+				if (!t_key) t_key = pp_now_ms(); /* scripted keys count in key_to_screen too */
+				handle_key(&fe);
+				media_sync(pp_now_ms()); /* as after a real key, before anything is drawn */
+				dirty = 1;
+			}
+			if (pp_fake_quit()) finish(NULL);
+		}
+#endif
+		now = pp_now_ms();
+		if (g_repeat_btn && pp_itest_active()) g_repeat_btn = BTN_NONE_; /* held when Input test opened: it repeats nothing */
+		if (g_repeat_btn && now >= g_repeat_next) {
+			handle_press(g_repeat_btn, 1);
+			now = pp_now_ms();
+			if (vol_key(g_repeat_btn)) g_repeat_next = now + VOL_REPEAT_MS;
+			else g_repeat_next = now + (now - g_repeat_since > REPEAT_FAST_AFTER_MS ? REPEAT_FAST_MS : REPEAT_MS);
+			dirty = 1;
+		}
+		if (g_power_down_at && now >= g_power_down_at + POWER_HOLD_MENU_MS) {
+			g_power_down_at = 0; /* held: the power action, as with sleep off */
+			handle_press(B_POWER, 0);
+			dirty = 1;
+		}
+		if (g_settings_due && now >= g_settings_due) {
+			pp_worker_save_settings(&g_set);
+			g_settings_due = 0;
+		}
+		if (g_osd_until && now >= g_osd_until) {
+			pp_ui_osd_expired();
+			g_osd_until = 0;
+			dirty = 1;
+		}
+		if (now >= g_clock_due) {
+			update_clock();
+			dirty = 1;
+		}
+		if (g_flush_due && now >= g_flush_due) {
+			pp_worker_flush_log();
+			g_flush_due = 0;
+		}
+		/* A Files copy or delete counts as use: no screen-off, sleep or power-off timer runs
+		 * while it does; they count from its end. */
+		if (pp_fsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
+		/* File transfer open: the same, for as long as it is. */
+		if (pp_xsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
+		if (pp_fsc_busy() || pp_xsc_active()) pp_idle_touch(&g_idle, idle_now());
+		else if (g_sleep_after_files) {
+			g_sleep_after_files = 0;
+			if (g_idle.screen_off) enter_sleep("button_after_files");
+			dirty = 1;
+		} else if (g_settings_loaded) idle_tick();
+		if (!g_idle.screen_off && pp_wsc_poll(pp_now_ms())) dirty = 1;
+		if (!g_idle.screen_off && pp_bsc_poll(pp_now_ms())) dirty = 1;
+		if (!g_idle.screen_off && pp_ui_bt_row_shown() && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the Settings row */
+		else if (bt_icon_watch(pp_now_ms()) && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the status bar's icon */
+		pp_bt_reap();
+		if (g_toast_until && pp_now_ms() >= g_toast_until) {
+			g_toast_until = 0;
+			pp_ui_toast_expired(g_toast);
+			dirty = 1;
+		}
+		{
+			int it = pp_itest_poll(pp_now_ms()); /* Input test (input_test.h): 0 while closed */
+			if ((it & ITEST_REDRAW) && !g_idle.screen_off) dirty = 1;
+			if ((it & ITEST_USED) && !g_idle.screen_off) pp_idle_touch(&g_idle, idle_now()); /* a stick moved */
+		}
+		pp_wifi_reap();
+		/* Media last: the selection is final for this pass. A frame never waits for a key. */
+		int media = 0;
+		if (media_fd >= 0 && (pfd[n - 1].revents & (POLLIN | POLLHUP | POLLERR))) media = pp_media_read();
+		now = pp_now_ms();
+		media_sync(now);
+		pp_media_tick(now);
+		if (media & PP_MEDIA_REDRAW) dirty = 1;
+		if (!g_idle.screen_off && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
+		if (dirty) redraw();
+		else {
+			if (media & PP_MEDIA_FRAME) present_art();
+			if (!g_idle.screen_off) present_marquee(pp_now_ms());
+		}
+		/* The HDMI watch, once the first systems screen is up (hdmi_start): never before, so the start is as before. */
+		if (pp_hdmi_on() && !g_hdmi_started && systems_seen && g_settings_loaded) hdmi_start(); /* a device with a TV output (hdmi.h) */
+		else if (g_hdmi_first_due && g_hdmi_started > 0 && systems_seen && g_settings_loaded) hdmi_probe(1); /* a resume boot's watch */
+		if (pp_chip->kms_early) {
+			/* fb0 is not the screen on this kernel (kernel_rk3326_mainline.h PP_KMS_EARLY): the menu's KMS buffer once the first
+			 * systems screen is up, as before a game; the blank's own fd opened again after it, as after a game. */
+			if (!g_kms_early && systems_seen && g_settings_loaded) {
+				g_kms_early = 1;
+				hand_over_to_kms();
+				if (pp_display_is_kms(g_display)) vsync_stop();
+			}
+		}
+		if (t_key && !g_lat_skip) {
+			uint64_t dt = pp_now_ms() - t_key;
+			if (dt > g_lat_max) g_lat_max = dt;
+			g_lat_count++;
+		} else if (t_key) {
+			g_lat_excluded++;
+		}
+		g_lat_skip = 0;
+	}
+}

@@ -1,0 +1,107 @@
+/* PaperPlane menu: what the menu can run. GPL-2.0-only, see LICENSE.
+ *
+ * Extensions are a subset of each core's own valid_extensions (the pinned
+ * source in third_party/pins.json), plus zip for cartridges, which RetroArch unpacks.
+ * CD systems leave out .bin: a .cue names its .bin tracks, and listing both would show
+ * every game twice. */
+#include <stddef.h>
+#include "listing.h"
+#include "systems.h"
+
+static const char *const ex_gba[]  = { "gba", "bin", "agb", "zip", NULL };
+static const char *const ex_gb[]   = { "gb", "gbc", "dmg", "zip", NULL };
+static const char *const ex_sgb[]  = { "gb", "gbc", "sgb", "zip", NULL };
+static const char *const ex_nes[]  = { "nes", "fds", "unf", "unif", "zip", NULL };
+static const char *const ex_snes[] = { "sfc", "smc", "swc", "fig", "bs", "st", "zip", NULL };
+static const char *const ex_md[]   = { "md", "gen", "smd", "bin", "68k", "sgd", "zip", NULL };
+static const char *const ex_sms[]  = { "sms", "zip", NULL };
+static const char *const ex_gg[]   = { "gg", "zip", NULL };
+static const char *const ex_sg[]   = { "sg", "sc", "zip", NULL };
+static const char *const ex_scd[]  = { "cue", "chd", "iso", "m3u", NULL };
+static const char *const ex_32x[]  = { "32x", "zip", NULL };
+static const char *const ex_ps[]   = { "cue", "chd", "pbp", "m3u", "img", "mdf", "toc", "cbn", "iso", "exe", NULL };
+static const char *const ex_pce[]  = { "pce", "cue", "ccd", "chd", "toc", "m3u", "zip", NULL };
+static const char *const ex_ngp[]  = { "ngp", "zip", NULL };
+static const char *const ex_ngpc[] = { "ngc", "ngpc", "npc", "ngp", "zip", NULL };
+static const char *const ex_wsc[]  = { "wsc", "ws", "pc2", "zip", NULL };
+static const char *const ex_pkm[]  = { "min", "zip", NULL };
+static const char *const ex_p8[]   = { "p8", "png", NULL };
+
+/* mGBA's option names and values: its src/platform/libretro/libretro_core_options.h. */
+static const char sgb_options[] =
+	"mgba_gb_model = \"Super Game Boy\"\n"
+	"mgba_sgb_borders = \"ON\"\n";
+
+/* Every row ends with its flags (systems.h; 0 but for Ports). */
+#define PP_SYS_NO_FLAGS , 0
+/* The one table of every system: a row each, PP_SYS_<folder>. A chip's list (systems.h) picks its rows, in
+ * its order on screen. A row that is not in every chip's list keeps its extensions and options in the
+ * row itself, so a chip without it has nothing of it. */
+#define PP_SYS_GBA    { "GBA",    "Game Boy Advance",            "gpsp_libretro.so",               ex_gba,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GBC    { "GBC",    "Game Boy Color",              "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GB     { "GB",     "Game Boy",                    "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SGB    { "SGB",    "Super Game Boy",              "mgba_libretro.so",               ex_sgb,  sgb_options PP_SYS_NO_FLAGS }
+#define PP_SYS_NES    { "NES",    "Nintendo (NES)",              "fceumm_libretro.so",             ex_nes,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SNES   { "SNES",   "Super Nintendo",              "snes9x_libretro.so",             ex_snes, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_MD     { "MD",     "Mega Drive",                  "picodrive_libretro.so",          ex_md,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SMS    { "SMS",    "Master System",               "picodrive_libretro.so",          ex_sms,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GG     { "GG",     "Game Gear",                   "picodrive_libretro.so",          ex_gg,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SG1000 { "SG1000", "SG-1000",                     "picodrive_libretro.so",          ex_sg,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SEGACD { "SEGACD", "Mega-CD / Sega CD",           "picodrive_libretro.so",          ex_scd,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_32X    { "32X",    "32X",                         "picodrive_libretro.so",          ex_32x,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PS     { "PS",     "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PCE    { "PCE",    "PC Engine",                   "mednafen_pce_fast_libretro.so",  ex_pce,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_NGP    { "NGP",    "Neo Geo Pocket",              "race_libretro.so",               ex_ngp,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_NGPC   { "NGPC",   "Neo Geo Color",               "race_libretro.so",               ex_ngpc, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_WSC    { "WSC",    "WSC",                         "mednafen_wswan_libretro.so",     ex_wsc,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PKM    { "PKM",    "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL PP_SYS_NO_FLAGS }
+/* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a
+ * folder (PortMaster's and the ports' own: listing.h PP_EXT_NO_DIRS). */
+#define PP_SYS_PORTS  { "PORTS",  "Ports",                       NULL, \
+	(const char *const[]){ PP_EXT_NO_DIRS, "sh", NULL }, NULL, PP_SYS_F_PORTS }
+/* Nintendo 64 and Dreamcast, with settings tested on the H700, written once into the system's own
+ * options file, so a change made in RetroArch is kept. Names and values: ParaLLEl N64's
+ * libretro/libretro_core_options.h (CORE_NAME "parallel-n64") and Flycast VL's
+ * core/libretro/libretro_core_options.h (CORE_OPTION_NAME "reicast"), at their pins. N64's screen size
+ * is 640x480 on both chips (tested on the H700 and on the R36S). */
+#define PP_N64_SCREENSIZE "640x480"
+#define PP_SYS_N64    { "N64",    "Nintendo 64",                 "parallel_n64_libretro.so", \
+	(const char *const[]){ "z64", "n64", "v64", "zip", NULL }, \
+	"parallel-n64-gfxplugin = \"gln64\"\n" \
+	"parallel-n64-screensize = \"" PP_N64_SCREENSIZE "\"\n" \
+	"parallel-n64-gfxplugin-accuracy = \"veryhigh\"\n" \
+	"parallel-n64-pak1 = \"memory\"\n" PP_SYS_NO_FLAGS }
+/* Dreamcast's language: English, on every chip. With the core's "Default" a fresh flash, or the HLE BIOS's,
+ * keeps language 0, Japanese (core/hw/holly/sb_mem.cpp FixUpFlash at the pin writes the option's language only
+ * when one is chosen). Written with the other lines the first time the system's options file is made: a card
+ * that already has one keeps what it says. */
+#define PP_DC_LANGUAGE "reicast_language = \"English\"\n"
+#define PP_SYS_DC     { "DC",     "Dreamcast",                   "flycastvl_libretro.so", \
+	(const char *const[]){ "chd", "cdi", "gdi", "cue", "m3u", NULL }, \
+	"reicast_synchronous_rendering = \"disabled\"\n" \
+	"reicast_enable_dsp = \"disabled\"\n" \
+	"reicast_anisotropic_filtering = \"off\"\n" \
+	"reicast_cable_type = \"TV (Composite)\"\n" \
+	PP_DC_LANGUAGE PP_SYS_NO_FLAGS }
+
+/* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
+#define PP_SYS_ROW(name) PP_SYS_##name,
+const struct pp_system pp_systems[] = {
+	PP_CHIP_SYSTEMS(PP_SYS_ROW)
+};
+const int pp_system_count = (int)(sizeof pp_systems / sizeof pp_systems[0]);
+#define PP_SYS_FOLDER(name) #name,
+const char *const pp_system_folders[] = { PP_CHIP_SYSTEMS(PP_SYS_FOLDER) NULL };
+
+#include <string.h>
+/* RetroArch settings of one system's games (systems.h). Dreamcast, on every chip: the threaded ALSA driver, as
+ * knulli has it (Flycast VL's emulation thread hands its sound to RetroArch, and with "alsa" it waits in the
+ * blocking ALSA write; alsathread's own thread writes instead), with 0004-alsathread-recover.patch in every chip's
+ * RetroArch. Its sleep and wake: tests/run_h700_ra_alsa_sleep.sh, thread-* cases (the H700's model).
+ * audio_latency stays retroarch.cfg's. */
+const char *pp_system_ra_settings(const struct pp_system *sys)
+{
+	if (!strcmp(sys->folder, "DC")) return "audio_driver = \"alsathread\"\n";
+	return NULL;
+}

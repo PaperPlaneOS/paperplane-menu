@@ -1,0 +1,633 @@
+/* PaperPlane menu: the display through /dev/fb0 or a KMS dumb buffer, by raw ioctl (no libdrm).
+ * GPL-2.0-only, see LICENSE.
+ *
+ * fb0, the DRM driver's fbdev emulation, is the default: it is on screen when the frontend starts (the text menu draws
+ * through it), and drawing needs open, two ioctls and mmap, with no master and no mode set. When the last DRM client
+ * closes, the kernel puts fbdev back on screen, so after a game fb0 shows the menu's last frame at once.
+ * The KMS backend is the fallback when fb0 is unusable, or the first choice with the kernel word pp_display=kms; it is
+ * also the RK3326's display from the first systems screen on (PP_KMS_EARLY) and the TV's (hdmi.h). */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <linux/fb.h>
+
+#include "display.h"
+#include "drm_abi.h"
+#include <time.h>
+
+struct pp_display {
+	const char *name;
+	int fd;
+	void *map;
+	size_t maplen;
+	struct pp_scanout scanout;
+	/* KMS only */
+	uint32_t fb_id, handle, crtc_id, conn_id;
+	struct drm_mode_modeinfo mode;
+	char seen[96]; /* every card's driver, as found when this one was opened */
+	/* The output not in use (display.h, the TV): the panel's while the TV is, the TV's while it is being given up.
+	 * The fields above are always the output drawn to and set by kms_set, so the take-back, the refresh rate and
+	 * the release before a game work unchanged on either. */
+	struct pp_kms_out {
+		uint32_t fb_id, handle, crtc_id, conn_id;
+		struct drm_mode_modeinfo mode;
+		void *map;
+		size_t maplen;
+		struct pp_scanout scanout;
+		const char *name;
+	} other;
+	int tv, have_other;
+	uint8_t *dark; /* pp_display_dark: the target while dark */
+};
+
+const char *pp_display_kms_seen(const struct pp_display *d) { return d ? d->seen : ""; }
+
+const char *pp_display_name(const struct pp_display *d) { return d->name; }
+const struct pp_scanout *pp_display_scanout(const struct pp_display *d) { return &d->scanout; }
+void pp_display_snapshot(const struct pp_display *d, const char *name) { (void)d; (void)name; }
+
+static void fail(char *why, size_t len, const char *what)
+{
+	snprintf(why, len, "%s: %s", what, strerror(errno));
+}
+
+/* The size a display must have to be taken: the screen's once a display has opened (fb0 again
+ * after a game, KMS for the hand-over), before that the panel's (pp.h pp_panel: this platform's
+ * PP_PANEL_W, or the kernel command line's pp_screen=WxH). The size is not built into the layout:
+ * fb0 is DRM's fbdev emulation on both chips, and with an external display on at boot its size is
+ * the smallest of the displays' (Linux 7.2 drm_fb_helper.c:1481-1483), so fb0's
+ * size alone does not say it is the panel's. */
+static void wanted_size(int *w, int *h)
+{
+	*w = pp_screen.w ? pp_screen.w : pp_panel.w;
+	*h = pp_screen.w ? pp_screen.h : pp_panel.h;
+}
+
+static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
+{
+	struct fb_var_screeninfo var;
+	struct fb_fix_screeninfo fix;
+	int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+	if (fd < 0) { fail(why, whylen, "open /dev/fb0"); return NULL; }
+	if (ioctl(fd, FBIOGET_VSCREENINFO, &var) < 0 || ioctl(fd, FBIOGET_FSCREENINFO, &fix) < 0) {
+		fail(why, whylen, "fb0 info");
+		goto out;
+	}
+	int want_w, want_h;
+	wanted_size(&want_w, &want_h);
+	if (var.xres != (unsigned)want_w || var.yres != (unsigned)want_h) {
+		snprintf(why, whylen, "fb0 is %ux%u, not %dx%d", var.xres, var.yres, want_w, want_h);
+		goto out;
+	}
+	enum pp_fmt fmt;
+	if (var.bits_per_pixel == 32 && var.red.offset == 16 && var.blue.offset == 0) fmt = PP_FMT_XRGB8888;
+	else if (var.bits_per_pixel == 32 && var.red.offset == 0 && var.blue.offset == 16) fmt = PP_FMT_XBGR8888;
+	else if (var.bits_per_pixel == 16) fmt = PP_FMT_RGB565;
+	else {
+		snprintf(why, whylen, "fb0 format bpp=%u red=%u blue=%u", var.bits_per_pixel, var.red.offset, var.blue.offset);
+		goto out;
+	}
+	size_t len = fix.smem_len ? fix.smem_len : (size_t)fix.line_length * var.yres_virtual;
+	/* Write only: scanout memory is uncached for reads, and nothing here reads it. */
+	void *map = mmap(NULL, len, PROT_WRITE, MAP_SHARED, fd, 0);
+	if (map == MAP_FAILED) { fail(why, whylen, "mmap fb0"); goto out; }
+
+	struct pp_display *d = calloc(1, sizeof *d);
+	if (!d || pp_screen_set((int)var.xres, (int)var.yres) < 0) {
+		free(d);
+		munmap(map, len);
+		snprintf(why, whylen, "out of memory");
+		goto out;
+	}
+	d->name = "fb0";
+	d->fd = fd;
+	d->map = map;
+	d->maplen = len;
+	d->scanout.base = (uint8_t *)map + (size_t)var.yoffset * fix.line_length
+	                  + (size_t)var.xoffset * (var.bits_per_pixel / 8);
+	d->scanout.stride = fix.line_length;
+	d->scanout.fmt = fmt;
+	d->scanout.rot180 = rot180;
+	return d;
+out:
+	close(fd);
+	return NULL;
+}
+
+/* A connector type the built-in panel can have (include/uapi/drm/drm_mode.h, Linux 4.4 and 7.2):
+ * the V4's MIPI DSI panel is DRM_MODE_CONNECTOR_DSI (the vendor 4.4 kernel's
+ * drivers/gpu/drm/rockchip/dw-mipi-dsi.c:1645-1647), the RG SP's panel on the TCON's RGB output is
+ * DRM_MODE_CONNECTOR_Unknown (Linux 7.2 drivers/gpu/drm/sun4i/sun4i_rgb.c:223-225), and its HDMI is
+ * DRM_MODE_CONNECTOR_HDMIA (bridge/synopsys/dw-hdmi.c:2599-2601). Never HDMI, DisplayPort, DVI,
+ * VGA, TV or a virtual connector, even when one is connected. */
+static int builtin_type(uint32_t type)
+{
+	return type == 0 /* Unknown */ || type == 7 /* LVDS */ || type == 14 /* eDP */ || type == 16 /* DSI */
+	       || type == 17 /* DPI */;
+}
+
+/* The first connected built-in connector (builtin_type) with a mode of the size wanted
+ * (wanted_size), and its CRTC. The mode is the one on screen if it has that size, so that taking
+ * over is a plane change and not a modeset; otherwise the connector's preferred mode of that
+ * size, otherwise its first. Both panels are the first connector their card lists: the V4's
+ * card has no other output (its device tree's LVDS and RGB are disabled, rk3326-a10mini-v4-linux.dtb),
+ * and on the RG SP the panel's TCON binds before HDMI (as ROCKNIX's boot log
+ * shows), and connectors join the card's list in the order made (Linux 7.2 drm_connector.c:
+ * 333-345 and 364-376), presumably the order GETRESOURCES gives them. So this
+ * picks the connector the rule without builtin_type picked. */
+static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_mode_modeinfo *mode_out,
+                    char *why, size_t whylen)
+{
+	uint32_t conns[8], crtcs[8];
+	struct drm_mode_card_res res;
+	struct drm_mode_modeinfo modes[16];
+	struct drm_mode_get_connector conn;
+	int want_w, want_h;
+	wanted_size(&want_w, &want_h);
+
+	memset(&res, 0, sizeof res);
+	res.connector_id_ptr = (uintptr_t)conns;
+	res.crtc_id_ptr = (uintptr_t)crtcs;
+	res.count_connectors = 8;
+	res.count_crtcs = 8;
+	if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) { fail(why, whylen, "GETRESOURCES"); return -1; }
+
+	for (uint32_t i = 0; i < res.count_connectors && i < 8; i++) {
+		memset(&conn, 0, sizeof conn);
+		conn.connector_id = conns[i];
+		conn.modes_ptr = (uintptr_t)modes;
+		conn.count_modes = 16;
+		if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &conn) < 0) continue;
+		if (conn.connection != 1 || !conn.count_modes) continue; /* 1 is connected */
+		if (!builtin_type(conn.connector_type)) continue;
+		uint32_t n = conn.count_modes < 16 ? conn.count_modes : 16;
+		int pick = -1;
+		for (uint32_t m = 0; m < n; m++) {
+			if (modes[m].hdisplay != want_w || modes[m].vdisplay != want_h) continue;
+			if (pick < 0 || (modes[m].type & DRM_MODE_TYPE_PREFERRED)) pick = (int)m;
+		}
+		if (pick < 0) continue;
+		uint32_t crtc_id = 0;
+		if (conn.encoder_id) {
+			struct drm_mode_get_encoder enc;
+			memset(&enc, 0, sizeof enc);
+			enc.encoder_id = conn.encoder_id;
+			if (ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &enc) == 0) crtc_id = enc.crtc_id;
+		}
+		if (!crtc_id && res.count_crtcs) crtc_id = crtcs[0];
+		if (!crtc_id) { snprintf(why, whylen, "no CRTC"); return -1; }
+		*mode_out = modes[pick];
+		struct drm_mode_crtc cur;
+		memset(&cur, 0, sizeof cur);
+		cur.crtc_id = crtc_id;
+		if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &cur) == 0 && cur.mode_valid
+		    && cur.mode.hdisplay == want_w && cur.mode.vdisplay == want_h)
+			*mode_out = cur.mode;
+		*conn_out = conns[i];
+		*crtc_out = crtc_id;
+		return 0;
+	}
+	snprintf(why, whylen, "no connected %dx%d connector", want_w, want_h);
+	return -1;
+}
+
+static int kms_set(struct pp_display *d)
+{
+	struct drm_mode_crtc set;
+	memset(&set, 0, sizeof set);
+	set.crtc_id = d->crtc_id;
+	set.fb_id = d->fb_id;
+	set.set_connectors_ptr = (uintptr_t)&d->conn_id;
+	set.count_connectors = 1;
+	set.mode = d->mode;
+	set.mode_valid = 1;
+	return ioctl(d->fd, DRM_IOCTL_MODE_SETCRTC, &set);
+}
+
+struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
+{
+#ifdef PP_NO_KMS
+	/* A device whose card0 is not its display (pp.h): fb0 only. */
+	snprintf(why, whylen, "no KMS on this platform");
+	return NULL;
+#endif
+	struct pp_display *d = calloc(1, sizeof *d);
+	if (!d) { snprintf(why, whylen, "out of memory"); return NULL; }
+	/* The display's card by its driver's name (pp.h): the GPU's card may come first. */
+	d->fd = pp_drm_open_by_driver(pp_chip->kms_driver, d->seen, sizeof d->seen);
+	if (d->fd < 0) {
+		snprintf(why, whylen, "no %s card (%s)", pp_chip->kms_driver, d->seen[0] ? d->seen : "none");
+		free(d);
+		return NULL;
+	}
+	/* The first opener is master. If not (another client is), SETCRTC below fails. */
+	if (kms_find(d->fd, &d->conn_id, &d->crtc_id, &d->mode, why, whylen) < 0) goto out;
+
+	struct drm_mode_create_dumb cd;
+	memset(&cd, 0, sizeof cd);
+	cd.width = d->mode.hdisplay;
+	cd.height = d->mode.vdisplay;
+	cd.bpp = 32;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd) < 0) { fail(why, whylen, "CREATE_DUMB"); goto out; }
+	d->handle = cd.handle;
+
+	struct drm_mode_fb_cmd addfb;
+	memset(&addfb, 0, sizeof addfb);
+	addfb.width = d->mode.hdisplay;
+	addfb.height = d->mode.vdisplay;
+	addfb.pitch = cd.pitch;
+	addfb.bpp = 32;
+	addfb.depth = 24;
+	addfb.handle = cd.handle;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_ADDFB, &addfb) < 0) { fail(why, whylen, "ADDFB"); goto out; }
+	d->fb_id = addfb.fb_id;
+
+	struct drm_mode_map_dumb md;
+	memset(&md, 0, sizeof md);
+	md.handle = cd.handle;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_MAP_DUMB, &md) < 0) { fail(why, whylen, "MAP_DUMB"); goto out; }
+	void *map = mmap(NULL, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, d->fd, (off_t)md.offset);
+	if (map == MAP_FAILED) { fail(why, whylen, "mmap dumb"); goto out; }
+	d->map = map;
+	d->maplen = cd.size;
+	if (pp_screen_set(d->mode.hdisplay, d->mode.vdisplay) < 0) { snprintf(why, whylen, "out of memory"); goto out; }
+	d->name = "kms";
+	d->scanout.base = map;
+	d->scanout.stride = cd.pitch;
+	d->scanout.fmt = PP_FMT_XRGB8888;
+	d->scanout.rot180 = rot180;
+	/* Not on screen yet: the caller draws, then calls pp_display_take_back(). That keeps
+	 * the old picture up until the menu's is complete. */
+	return d;
+out:
+	pp_display_close(d);
+	return NULL;
+}
+
+int pp_display_is_kms(const struct pp_display *d) { return d && d->fb_id != 0; }
+
+unsigned pp_display_refresh_mhz(const struct pp_display *d)
+{
+	if (!pp_display_is_kms(d) || !d->mode.htotal || !d->mode.vtotal) return 0;
+	return (unsigned)((uint64_t)d->mode.clock * 1000000u / ((uint64_t)d->mode.htotal * d->mode.vtotal));
+}
+
+int pp_display_release_for_game(struct pp_display *d)
+{
+	if (!pp_display_is_kms(d)) return 0;
+	return ioctl(d->fd, DRM_IOCTL_DROP_MASTER, 0);
+}
+
+int pp_display_take_back(struct pp_display *d, char *report, size_t len)
+{
+	struct drm_mode_crtc before, after;
+	int master = ioctl(d->fd, DRM_IOCTL_SET_MASTER, 0);
+	int master_err = master < 0 ? errno : 0;
+	memset(&before, 0, sizeof before);
+	before.crtc_id = d->crtc_id;
+	int got = ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &before);
+	/* Always set, even if the CRTC shows the menu's buffer: SETCRTC also makes the CRTC active,
+	 * which a client may have left off. Same mode, so no modeset when it is already on. */
+	int set = kms_set(d);
+	int set_err = set < 0 ? errno : 0;
+	memset(&after, 0, sizeof after);
+	after.crtc_id = d->crtc_id;
+	ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &after);
+	int ok = after.fb_id == d->fb_id && after.mode_valid;
+	snprintf(report, len, "master=%s found_fb=%u found_mode_valid=%u%s setcrtc=%s crtc_fb=%u ours=%u mode=%ux%u@%u.%03u ok=%d",
+	         master == 0 ? "ok" : strerror(master_err), got == 0 ? before.fb_id : 0, got == 0 ? before.mode_valid : 0,
+	         before.fb_id == d->fb_id ? "(ours)" : "", set == 0 ? "ok" : strerror(set_err),
+	         after.fb_id, d->fb_id, d->mode.hdisplay, d->mode.vdisplay,
+	         pp_display_refresh_mhz(d) / 1000, pp_display_refresh_mhz(d) % 1000, ok);
+	return ok ? 0 : -1;
+}
+
+/* KMS as the only display: on screen at once, black until the first frame is drawn. */
+static struct pp_display *open_kms_shown(int rot180, char *why, size_t whylen)
+{
+	char report[300];
+	struct pp_display *d = pp_display_open_kms(rot180, why, whylen);
+	if (!d) return NULL;
+	if (pp_display_take_back(d, report, sizeof report) < 0) {
+		snprintf(why, whylen, "KMS: %s", report);
+		pp_display_close(d);
+		return NULL;
+	}
+	return d;
+}
+
+/* After a game. If the last DRM client's picture is somehow still up, this puts fbdev back
+ * (rockchip_fbdev_blank). Not on the boot path: the restore can wait for a vblank, and at boot
+ * fb0 is already on screen. fbcon only redraws if it was blanked, and consoleblank=0 keeps it
+ * from that, so the menu's frame in fb0 stays. */
+void pp_display_restore(struct pp_display *d)
+{
+	if (d->fb_id) return; /* KMS: the menu's SETCRTC already did it */
+	if (ioctl(d->fd, FBIOBLANK, FB_BLANK_UNBLANK) < 0) { /* not fatal */ }
+}
+
+struct pp_display *pp_display_open(int rot180, const char *which, char *why, size_t whylen)
+{
+	char first[120] = "", second[120] = "";
+	int kms_first = which && !strcmp(which, "kms");
+	struct pp_display *d = kms_first ? open_kms_shown(rot180, first, sizeof first)
+	                                 : open_fb(rot180, first, sizeof first);
+	if (d) return d;
+	d = kms_first ? open_fb(rot180, second, sizeof second) : open_kms_shown(rot180, second, sizeof second);
+	if (d) return d;
+	snprintf(why, whylen, "%s; %s", first, second);
+	return NULL;
+}
+
+static void out_swap(struct pp_display *d)
+{
+	struct pp_kms_out cur = { d->fb_id, d->handle, d->crtc_id, d->conn_id, d->mode, d->map, d->maplen, d->scanout, d->name };
+	d->fb_id = d->other.fb_id;
+	d->handle = d->other.handle;
+	d->crtc_id = d->other.crtc_id;
+	d->conn_id = d->other.conn_id;
+	d->mode = d->other.mode;
+	d->map = d->other.map;
+	d->maplen = d->other.maplen;
+	d->scanout = d->other.scanout;
+	d->name = d->other.name;
+	d->other = cur;
+}
+
+static void out_free(int fd, struct pp_kms_out *o)
+{
+	if (o->map) munmap(o->map, o->maplen);
+	if (o->fb_id) ioctl(fd, DRM_IOCTL_MODE_RMFB, &o->fb_id);
+	if (o->handle) {
+		struct drm_mode_destroy_dumb dd;
+		memset(&dd, 0, sizeof dd);
+		dd.handle = o->handle;
+		ioctl(fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dd);
+	}
+	memset(o, 0, sizeof *o);
+}
+
+static int crtc_off(int fd, uint32_t crtc)
+{
+	struct drm_mode_crtc c;
+	memset(&c, 0, sizeof c);
+	c.crtc_id = crtc;
+	return ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &c);
+}
+
+static uint64_t now_ms_mono(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+int pp_display_on_tv(const struct pp_display *d) { return d && d->tv; }
+
+/* The HDMI connector (DRM_MODE_CONNECTOR_HDMIA, dw-hdmi.c:2599-2601) with its modes and encoders. */
+static int hdmi_conn(int fd, struct drm_mode_get_connector *out, struct drm_mode_modeinfo *modes, int max,
+                     uint32_t *encs, int max_encs)
+{
+	uint32_t conns[8];
+	struct drm_mode_card_res res;
+	memset(&res, 0, sizeof res);
+	res.connector_id_ptr = (uintptr_t)conns;
+	res.count_connectors = 8;
+	if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) return -1;
+	for (uint32_t i = 0; i < res.count_connectors && i < 8; i++) {
+		memset(out, 0, sizeof *out);
+		out->connector_id = conns[i];
+		out->modes_ptr = (uintptr_t)modes;
+		out->count_modes = (uint32_t)max; /* not 0: never a probe (Linux 7.2 drm_connector.c:3374) */
+		out->encoders_ptr = (uintptr_t)encs;
+		out->count_encoders = (uint32_t)max_encs;
+		if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, out) < 0) continue;
+		if (out->connector_type == 11) return 0;
+	}
+	errno = ENOENT;
+	return -1;
+}
+
+int pp_display_tv_modes(struct pp_display *d, struct drm_mode_modeinfo *modes, int max, int *n)
+{
+	struct drm_mode_get_connector c;
+	uint32_t encs[4];
+	*n = 0;
+	if (!pp_display_is_kms(d) || max < 1 || hdmi_conn(d->fd, &c, modes, max, encs, 4) < 0) return -1;
+	*n = c.count_modes <= (uint32_t)max ? (int)c.count_modes : 0; /* the kernel copies them only when all fit */
+	return c.connection == 1;
+}
+
+int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *m, char *why, size_t len)
+{
+	struct drm_mode_get_connector c;
+	struct drm_mode_modeinfo modes[1];
+	uint32_t encs[4], crtcs[8];
+	if (!pp_display_is_kms(d) || d->tv || d->have_other) { snprintf(why, len, "not on the panel's KMS buffer"); return -1; }
+	pp_display_dark(d, 0);
+	/* count_modes 1 with a buffer of one: no probe; the list itself is not wanted here. */
+	if (hdmi_conn(d->fd, &c, modes, 1, encs, 4) < 0) { fail(why, len, "no HDMI connector"); return -1; }
+	struct drm_mode_card_res res;
+	memset(&res, 0, sizeof res);
+	res.crtc_id_ptr = (uintptr_t)crtcs;
+	res.count_crtcs = 8;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) { fail(why, len, "GETRESOURCES"); return -1; }
+	/* A CRTC the HDMI encoder can drive that is not the panel's (the TCON TV's). */
+	uint32_t crtc = 0;
+	for (uint32_t e = 0; e < c.count_encoders && e < 4 && !crtc; e++) {
+		struct drm_mode_get_encoder enc;
+		memset(&enc, 0, sizeof enc);
+		enc.encoder_id = encs[e];
+		if (ioctl(d->fd, DRM_IOCTL_MODE_GETENCODER, &enc) < 0) continue;
+		for (uint32_t k = 0; k < res.count_crtcs && k < 8; k++)
+			if ((enc.possible_crtcs & (1u << k)) && crtcs[k] != d->crtc_id) { crtc = crtcs[k]; break; }
+	}
+	if (!crtc) { snprintf(why, len, "no CRTC for HDMI"); return -1; }
+	struct drm_mode_create_dumb cd;
+	memset(&cd, 0, sizeof cd);
+	cd.width = m->hdisplay;
+	cd.height = m->vdisplay;
+	cd.bpp = 32;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd) < 0) { fail(why, len, "CREATE_DUMB"); return -1; }
+	struct pp_kms_out tv;
+	memset(&tv, 0, sizeof tv);
+	tv.handle = cd.handle;
+	struct drm_mode_fb_cmd addfb;
+	memset(&addfb, 0, sizeof addfb);
+	addfb.width = m->hdisplay;
+	addfb.height = m->vdisplay;
+	addfb.pitch = cd.pitch;
+	addfb.bpp = 32;
+	addfb.depth = 24;
+	addfb.handle = cd.handle;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_ADDFB, &addfb) < 0) { fail(why, len, "ADDFB"); out_free(d->fd, &tv); return -1; }
+	tv.fb_id = addfb.fb_id;
+	struct drm_mode_map_dumb md;
+	memset(&md, 0, sizeof md);
+	md.handle = cd.handle;
+	void *map = MAP_FAILED;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_MAP_DUMB, &md) == 0)
+		map = mmap(NULL, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, d->fd, (off_t)md.offset);
+	if (map == MAP_FAILED) { fail(why, len, "map dumb"); out_free(d->fd, &tv); return -1; }
+	tv.map = map;
+	tv.maplen = cd.size;
+	tv.crtc_id = crtc;
+	tv.conn_id = c.connector_id;
+	tv.mode = *m;
+	tv.scanout.base = map;
+	tv.scanout.stride = cd.pitch;
+	tv.scanout.fmt = PP_FMT_XRGB8888;
+	tv.scanout.rot180 = 0; /* a TV is never mounted upside down */
+	tv.name = "tv";
+	d->other = tv;
+	out_swap(d); /* the TV's the target, the panel's in other */
+	d->tv = 1;
+	d->have_other = 1;
+	return 0;
+}
+
+int pp_display_tv_show(struct pp_display *d, char *report, size_t len)
+{
+	uint64_t t0 = now_ms_mono();
+	int off = crtc_off(d->fd, d->other.crtc_id);
+	int off_err = off < 0 ? errno : 0;
+	uint64_t t1 = now_ms_mono();
+	int on = kms_set(d);
+	int on_err = on < 0 ? errno : 0;
+	uint64_t t2 = now_ms_mono();
+	snprintf(report, len, "panel_off=%s panel_off_ms=%llu tv_on=%s tv_on_ms=%llu crtc=%u conn=%u mode=%ux%u@%u",
+	         off == 0 ? "ok" : strerror(off_err), (unsigned long long)(t1 - t0), on == 0 ? "ok" : strerror(on_err),
+	         (unsigned long long)(t2 - t1), d->crtc_id, d->conn_id, d->mode.hdisplay, d->mode.vdisplay, pp_display_refresh_mhz(d));
+	if (on == 0) return 0;
+	/* The TV refused: the panel back as it was, the TV's buffer gone. */
+	crtc_off(d->fd, d->crtc_id);
+	out_swap(d);
+	d->tv = 0;
+	kms_set(d);
+	out_free(d->fd, &d->other);
+	d->have_other = 0;
+	return -1;
+}
+
+void pp_display_panel_prepare(struct pp_display *d)
+{
+	if (!d || !d->tv) return;
+	pp_display_dark(d, 0);
+	out_swap(d); /* the panel's the target, the TV's in other (still lit) */
+	d->tv = 0;
+}
+
+int pp_display_panel_show(struct pp_display *d, char *report, size_t len)
+{
+	uint64_t t0 = now_ms_mono();
+	int off = d->have_other ? crtc_off(d->fd, d->other.crtc_id) : 0;
+	int off_err = off < 0 ? errno : 0;
+	uint64_t t1 = now_ms_mono();
+	int on = kms_set(d); /* the panel's CRTC was off: a full enable (the panel's prepare and enable) */
+	int on_err = on < 0 ? errno : 0;
+	uint64_t t2 = now_ms_mono();
+	if (d->have_other) out_free(d->fd, &d->other);
+	d->have_other = 0;
+	snprintf(report, len, "tv_off=%s tv_off_ms=%llu panel_on=%s panel_on_ms=%llu", off == 0 ? "ok" : strerror(off_err),
+	         (unsigned long long)(t1 - t0), on == 0 ? "ok" : strerror(on_err), (unsigned long long)(t2 - t1));
+	return on == 0 ? 0 : -1;
+}
+
+/* The plane ioctls (include/uapi/drm/drm.h, drm_mode.h; Linux 7.2), here only for the test boots' probe. */
+struct pp_plane_res { uint64_t plane_id_ptr; uint32_t count_planes; };
+struct pp_get_plane { uint32_t plane_id, crtc_id, fb_id, possible_crtcs, gamma_size, count_format_types; uint64_t format_type_ptr; };
+struct pp_set_plane {
+	uint32_t plane_id, crtc_id, fb_id, flags;
+	int32_t crtc_x, crtc_y;
+	uint32_t crtc_w, crtc_h, src_x, src_y, src_h, src_w; /* 16.16; h before w, as the kernel's */
+};
+#define PP_IOCTL_GETPLANERESOURCES _IOWR('d', 0xB5, struct pp_plane_res)
+#define PP_IOCTL_GETPLANE          _IOWR('d', 0xB6, struct pp_get_plane)
+#define PP_IOCTL_SETPLANE          _IOWR('d', 0xB7, struct pp_set_plane)
+
+static int plane_set(int fd, uint32_t plane, uint32_t crtc, uint32_t fb, uint32_t w, uint32_t h)
+{
+	struct pp_set_plane sp;
+	memset(&sp, 0, sizeof sp);
+	sp.plane_id = plane;
+	sp.crtc_id = fb ? crtc : 0;
+	sp.fb_id = fb;
+	sp.crtc_w = w;
+	sp.crtc_h = h;
+	sp.src_w = 720u << 16;
+	sp.src_h = 480u << 16;
+	return ioctl(fd, PP_IOCTL_SETPLANE, &sp) < 0 ? -errno : 0;
+}
+
+void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
+{
+	uint32_t planes[16], crtcs[8];
+	struct pp_plane_res pr;
+	memset(&pr, 0, sizeof pr);
+	pr.plane_id_ptr = (uintptr_t)planes;
+	pr.count_planes = 16;
+	struct drm_mode_card_res res;
+	memset(&res, 0, sizeof res);
+	res.crtc_id_ptr = (uintptr_t)crtcs;
+	res.count_crtcs = 8;
+	if (!d || !d->tv || d->mode.hdisplay < 1080 || d->mode.vdisplay < 720) { snprintf(report, len, "skipped"); return; }
+	if (ioctl(d->fd, PP_IOCTL_GETPLANERESOURCES, &pr) < 0 || ioctl(d->fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) {
+		snprintf(report, len, "error=%s", strerror(errno));
+		return;
+	}
+	int idx = -1;
+	for (uint32_t k = 0; k < res.count_crtcs && k < 8; k++)
+		if (crtcs[k] == d->crtc_id) idx = (int)k;
+	size_t used = (size_t)snprintf(report, len, "planes=%u", pr.count_planes);
+	for (uint32_t i = 0; i < pr.count_planes && i < 16 && idx >= 0 && used < len; i++) {
+		struct pp_get_plane gp;
+		memset(&gp, 0, sizeof gp);
+		gp.plane_id = planes[i];
+		if (ioctl(d->fd, PP_IOCTL_GETPLANE, &gp) < 0 || !(gp.possible_crtcs & (1u << idx)) || gp.fb_id) continue;
+		int plain = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 720, 480);
+		if (plain == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0);
+		int scaled = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 1080, 720);
+		if (scaled == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0);
+		used += (size_t)snprintf(report + used, len - used, " p%u=%d/%d", gp.plane_id, plain, scaled);
+	}
+}
+
+void pp_display_dark(struct pp_display *d, int dark)
+{
+	if (!d || !d->map) return;
+	if (dark && !d->dark) {
+		size_t n = d->scanout.stride * d->mode.vdisplay;
+		uint8_t *b = calloc(1, n ? n : 1);
+		if (!b) return;
+		memset(d->map, 0, d->maplen); /* black: XRGB8888, its X byte ignored */
+		d->dark = b;
+		d->scanout.base = b;
+	} else if (!dark && d->dark) {
+		d->scanout.base = d->map;
+		free(d->dark);
+		d->dark = NULL;
+	}
+}
+
+void pp_display_close(struct pp_display *d)
+{
+	if (!d) return;
+	if (d->have_other) out_free(d->fd, &d->other);
+	free(d->dark);
+	if (d->map) munmap(d->map, d->maplen);
+	if (d->fb_id) ioctl(d->fd, DRM_IOCTL_MODE_RMFB, &d->fb_id);
+	d->fb_id = 0;
+	if (d->handle) {
+		struct drm_mode_destroy_dumb dd;
+		memset(&dd, 0, sizeof dd);
+		dd.handle = d->handle;
+		ioctl(d->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dd);
+	}
+	if (d->fd >= 0) close(d->fd);
+	free(d);
+}

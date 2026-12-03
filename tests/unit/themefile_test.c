@@ -1,0 +1,136 @@
+/* Unit tests: themefile. GPL-2.0-only, see LICENSE. */
+#include "themefile.h"
+#include "unit.h"
+
+/* A carousel theme's file (src/features/themefile.h). The shipped one, then each kind of refusal. */
+static char *read_whole(const char *path, size_t *len)
+{
+	FILE *f = fopen(path, "rb");
+	if (!f) return NULL;
+	static char buf[65536];
+	*len = fread(buf, 1, sizeof buf - 1, f);
+	fclose(f);
+	buf[*len] = 0;
+	return buf;
+}
+
+static int tf_try(const char *text, char *why)
+{
+	struct tf_theme t;
+	return tf_parse(&t, text, strlen(text), why, 120);
+}
+
+void test_themefile(void)
+{
+	struct tf_theme t;
+	char why[120] = "", path[512];
+	size_t len = 0;
+	snprintf(path, sizeof path, "%s/themes/art-book-next/theme.txt", getenv("PP_SRC_ROOT") ? getenv("PP_SRC_ROOT") : ".");
+	char *good = read_whole(path, &len);
+	CHECK(good != NULL);
+	if (!good) return;
+	CHECK_EQ(tf_parse(&t, good, len, why, sizeof why), 0);
+	if (why[0]) fprintf(stderr, "theme.txt: %s\n", why);
+	CHECK_EQ(t.shapes, 7);
+	CHECK_EQ(t.g[TF_FORMAT], 1);
+	CHECK_EQ(t.g[TF_BAR_COLOUR], 0x111111);
+	CHECK_EQ(t.g[TF_BAR_OPACITY], 933300);
+	CHECK_EQ(t.g[TF_MOVE_KIND], TF_MOVE_MIX);
+	CHECK_EQ(t.g[TF_MOVE_MS], 220);
+	CHECK_STR(t.s[TF_FILES_ART], "art/{h}/{key}.ppz");
+	CHECK_STR(t.s[TF_FILES_PACK], "{w}x{h}.pack");
+	CHECK_STR(t.s[TF_FONT_FACE + TF_ROLE_NAME], "logo");
+	/* Shapes: the nearest wins; a shape's own value, else [all]'s. */
+	const struct tf_shape *sh = tf_shape_for(&t, 720, 540);
+	CHECK(sh && sh->w == 4 && sh->h == 3 && sh->v[TF_VISIBLE] == 4150000 && sh->v[TF_INFO_Y] == 700000);
+	sh = tf_shape_for(&t, 720, 720);
+	CHECK(sh && sh->w == 1 && sh->v[TF_INFO_Y] == 733300 && sh->v[TF_LOGO_H] == 400000);
+	CHECK(tf_shape_for(&t, 720, 480)->w == 3 && tf_shape_for(&t, 854, 480)->w == 16 && tf_shape_for(&t, 854, 480)->h == 9);
+	CHECK(tf_shape_for(&t, 640, 480)->w == 4 && tf_shape_for(&t, 1024, 768)->w == 4 && tf_shape_for(&t, 960, 720)->w == 4);
+	/* Sizes: millionths of the screen, rounded. */
+	CHECK_EQ(tf_of(t.g[TF_FONT_SIZE + TF_ROLE_HELP], 540), 20);
+	CHECK_EQ(tf_of(tf_shape_for(&t, 720, 540)->v[TF_CLOCK_X], 720), 26); /* 0.0359375 of 720: 25.9 */
+	/* File names. */
+	char out[64];
+	CHECK_EQ(tf_path("art/{h}/{key}.ppz", 720, 540, "GBA", NULL, 0, out, sizeof out), 0); CHECK_STR(out, "art/540/GBA.ppz");
+	CHECK_EQ(tf_path("fonts/{face}-{px}.ppf", 0, 0, NULL, "light", 25, out, sizeof out), 0); CHECK_STR(out, "fonts/light-25.ppf");
+	CHECK_EQ(tf_path("logo/{w}x{h}/{key}.ppz", 1024, 768, "SEGACD", NULL, 0, out, 12), -1); /* too long: refused */
+	/* The same file with one line changed: each kind of bad value refused, the reason says the line. */
+	static const char *const bad[][2] = {
+		{ "move.ms = 220", "move.ms = 2001" },              /* out of range */
+		{ "move.ms = 220", "move.ms = 2.5" },               /* a whole number */
+		{ "move.ms = 220", "move.ms = -1" },                /* no sign */
+		{ "bar.opacity = 0.9333", "bar.opacity = 1.5" },    /* a fraction over 1 */
+		{ "bar.opacity = 0.9333", "bar.opacity = 0.1234567891" }, /* ten decimals */
+		{ "bar.opacity = 0.9333", "bar.opacity = .5" },
+		{ "bar.opacity = 0.9333", "bar.opacity = 0.5x" },
+		{ "bar.opacity = 0.9333", "bar.opacity =" },
+		{ "bar.colour = 111111", "bar.colour = 11111" },     /* a colour */
+		{ "bar.colour = 111111", "bar.colour = 11111g" },
+		{ "move.kind = mix", "move.kind = spin" },           /* a word not in the list */
+		{ "font.help.face = medium", "font.help.face = ../x" }, /* a name */
+		{ "files.art = art/{h}/{key}.ppz", "files.art = ../{key}.ppz" },   /* a pattern going up */
+		{ "files.art = art/{h}/{key}.ppz", "files.art = /etc/{key}" },     /* absolute */
+		{ "files.art = art/{h}/{key}.ppz", "files.art = art/{x}/{key}" },  /* an unknown field */
+		{ "files.art = art/{h}/{key}.ppz", "files.art = art/%s/{key}" },
+		{ "files.pack = {w}x{h}.pack", "files.pack = ../{w}x{h}.pack" },
+		{ "files.pack = {w}x{h}.pack", "# files.pack gone" },       /* the pack named nowhere */
+		{ "format = 1", "format = 2" },
+		{ "shapes = 7", "shapes = 6" },                      /* sections other than it says */
+		{ "stripes.visible = 4.15", "stripes.visible = 0.2" },
+		{ "move.pile = 3", "mov.pile = 3" },                 /* an unknown key */
+		{ "move.pile = 3", "move.pile = 3\nmove.pile = 3" },  /* twice */
+		{ "move.pile = 3", "move.pile 3" },                  /* no '=' */
+		{ "[shape 3:2]", "[shape 3:0]" },                    /* a bad shape */
+		{ "[shape 3:2]", "[shape 4:3]" },                    /* a shape twice */
+		{ "[shape 3:2]", "[shapes 3:2]" },                   /* an unknown section */
+		{ "[shape 3:2]", "[shape 3:2]\nmove.ms = 100" },      /* a per-theme key in a shape */
+		{ "\n[all]\n", "\n# no all\n" },                     /* a key before [all] */
+		{ "help.margin = 0.0125", "# help.margin gone" },    /* a per-shape key missing everywhere */
+		{ "text.colour = ffffff", "# text.colour gone" },    /* a per-theme key missing */
+		{ "background = 000000", "background = 000000\t\x01" }, /* not text */
+	};
+	static char copy[TF_MAX_BYTES + 64];
+	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		const char *at = strstr(good, bad[i][0]);
+		CHECK(at != NULL);
+		if (!at) continue;
+		size_t pre = (size_t)(at - good), oldn = strlen(bad[i][0]), newn = strlen(bad[i][1]);
+		if (pre + newn + (len - pre - oldn) >= sizeof copy) { CHECK(0); continue; }
+		memcpy(copy, good, pre);
+		memcpy(copy + pre, bad[i][1], newn);
+		memcpy(copy + pre + newn, at + oldn, len - pre - oldn);
+		copy[pre + newn + len - pre - oldn] = 0;
+		why[0] = 0;
+		int r = tf_try(copy, why);
+		CHECK_EQ(r, -1);
+		if (r == 0) fprintf(stderr, "theme.txt not refused with: %s\n", bad[i][1]);
+		CHECK(why[0] != 0);
+		CHECK(tf_parse(&t, copy, strlen(copy), why, sizeof why) == -1 && t.shapes == 0 && t.g[TF_MOVE_MS] == 0); /* cleared */
+	}
+	/* Cut short anywhere: refused. */
+	for (size_t cut = 0; cut < len; cut++) CHECK_EQ(tf_parse(&t, good, cut, why, sizeof why), -1);
+	/* A NUL inside, a line over the limit, a file over the limit. */
+	memcpy(copy, good, len);
+	copy[10] = 0;
+	CHECK_EQ(tf_parse(&t, copy, len, why, sizeof why), -1);
+	memset(copy, '#', TF_MAX_LINE + 1);
+	copy[TF_MAX_LINE + 1] = '\n';
+	CHECK_EQ(tf_parse(&t, copy, TF_MAX_LINE + 2, why, sizeof why), -1);
+	memset(copy, '\n', TF_MAX_BYTES + 1);
+	CHECK_EQ(tf_parse(&t, copy, TF_MAX_BYTES + 1, why, sizeof why), -1);
+	CHECK(strstr(why, "bytes") != NULL);
+	/* Empty, and a file that is not there. */
+	CHECK_EQ(tf_parse(&t, "", 0, why, sizeof why), -1);
+	CHECK_EQ(tf_load(&t, "/nonexistent/theme.txt", why, sizeof why), -1);
+	/* A file over the limit on disk: read no further than the limit plus one. */
+	snprintf(path, sizeof path, "%s/pp-unit-huge-theme.txt", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+	FILE *f = fopen(path, "wb");
+	CHECK(f != NULL);
+	if (f) {
+		for (int i = 0; i < 4096; i++) fputs("# padding padding padding padding padding padding padding\n", f);
+		fclose(f);
+		CHECK_EQ(tf_load(&t, path, why, sizeof why), -1);
+		unlink(path);
+	}
+}

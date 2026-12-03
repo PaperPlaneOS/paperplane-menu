@@ -1,0 +1,56 @@
+/* PaperPlane menu: software drawing into the frame. GPL-2.0-only, see LICENSE. */
+#ifndef PP_DRAW_H
+#define PP_DRAW_H
+
+#include "pp.h"
+
+struct pp_font {
+	int w, h;            /* a character's cell as drawn */
+	const uint8_t *bits; /* cp 32..255, 2 bytes per row, MSB is the left pixel; h / scale rows of w / scale */
+	int scale;           /* each pixel of bits drawn scale x scale */
+};
+/* The text size steps: step 1, body 12 x 24 and title 16 x 32 (Spleen); step 2, body 16 x 32 and title 24 x 48
+ * (Spleen's 12 x 24 doubled); step 3, body 24 x 48 (12 x 24 doubled) and title 32 x 64 (16 x 32 doubled). The
+ * device's base step (device_facts.h) is Settings > Text size's Normal; the step above it is Large.
+ * [step][0] body, [step][1] title. */
+enum { PP_STEP_1, PP_STEP_2, PP_STEP_3, PP_STEPS };
+extern const struct pp_font pp_fonts[PP_STEPS][2];
+/* The fonts in force: step 1's from the start (the first frame and everything before it), another
+ * step's after pp_fonts_use. Drawing on the main thread only. */
+extern struct pp_font pp_font_body, pp_font_title;
+void pp_fonts_use(int step);
+
+/* pp_screen.w x pp_screen.h pixels, row by row (screen.c: allocated when the display opens). */
+extern pp_px *pp_frame;
+
+void pp_fill(int x, int y, int w, int h, pp_px c);
+/* Draws up to max_cols characters of UTF-8 text, no ellipsis. Returns where it stopped. */
+const char *pp_text_n(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c);
+void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c);
+/* Ends with "..." if it does not fit in max_cols. Returns 1 if it was cut. */
+int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c);
+/* Draws the text from x (left of x0 where it starts further left), only its pixels in x0..x1-1. */
+void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c);
+size_t pp_utf8_cols(const char *s, size_t bytes);
+
+/* A selected list row's name too long for its room (games, Files, Wi-Fi networks).
+ * It shows cut as pp_text_fit does; after a second on it the name scrolls left a few columns a
+ * second, rests a second at its end, comes back to the start, rests a second, and again. One row at
+ * a time: the one drawn in the last full frame.
+ *   pp_marquee_begin: a full frame starts at now; no row scrolls unless drawn again in it.
+ *   pp_marquee_text: as pp_text_fit in the body font, on the row's colour bg; a cut name scrolls.
+ *   pp_marquee_hide: something covers the row in this frame (a dialog): it stays still.
+ *   pp_marquee_restart: a key: the name goes back to the start and waits a second again.
+ *   pp_marquee_due: when the name next moves, UINT64_MAX when it does not.
+ *   pp_marquee_step: at now, redraws only the name's area in pp_frame where it moved, and says where
+ *   (1), or 0. Host: still at the start unless PP_FAKE_MARQUEE_MS gives a time on it, or is "real". */
+void pp_marquee_begin(uint64_t now);
+int pp_marquee_text(int x, int y, int cols, const char *s, size_t bytes, pp_px fg, pp_px bg);
+void pp_marquee_hide(void);
+void pp_marquee_restart(void);
+uint64_t pp_marquee_due(void);
+int pp_marquee_step(uint64_t now, int *x, int *y, int *w, int *h);
+/* Next code point. Bad bytes come back as '?', one byte at a time. */
+uint32_t pp_utf8_next(const char **p, const char *end);
+
+#endif

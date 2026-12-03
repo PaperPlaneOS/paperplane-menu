@@ -1,0 +1,34 @@
+# Changelog
+
+What changed in the PaperPlane menu, newest first.
+
+## Unreleased
+
+### Added
+- **One menu for every device.** One `pp-menu` binary runs on the A10 Mini V4, the R36S V30, the RG SP and the
+  RG34XX. The chip is found from the device tree before the first frame, and the device's facts file says what the
+  device has (lid, jack, Wi-Fi, HDMI, Bluetooth); Settings shows only those.
+- **Bluetooth controllers** on the H700 devices: Settings > Bluetooth (on and off, scan, pair, forget). A controller
+  drives the menu as soon as it connects and shares player 1 with the built-in gamepad in games; Home opens
+  RetroArch's menu, Home+Start returns to the menu.
+- **HDMI** on the H700 devices: the menu, games and sound move to the TV when it is connected.
+- **Ports** (PortMaster) on every device.
+- **Resume into game:** quitting a game saves its state, and the next launch restores it, with the last frame on
+  screen until the game is back.
+- **Input test:** Settings > Input test shows every button and stick the device has, lit while held.
+- **Themes:** Settings > Theme: Hangar - List (the default), Hangar - Grid, or Art Book Next, a carousel of the
+  systems' artwork.
+- **Files:** Settings > Files, a file manager for `GAMES`: copy, move, rename, delete and new folder, several items at
+  once, with progress and cancel.
+- **Wi-Fi:** a status icon and Settings > Wi-Fi (networks in range, connect with an on-screen keyboard, forget).
+- **File transfer:** `GAMES` over Wi-Fi in any browser or over WebDAV, with a QR code that logs the browser in.
+- **SSH:** Settings > SSH (after Wi-Fi), off by default.
+- **Clock:** Settings > Time zone (68 zones with their daylight-time rules) and Set time automatically over Wi-Fi.
+- **RetroArch's menu and settings:** F+X opens RGUI in a game; Settings > Open RetroArch and Reset RetroArch. Saved
+  settings live on `GAMES`; the settings games need on the device are applied after them.
+- **Box art and video previews** beside the games, with optional preview sound.
+- **System icons** (original artwork), a grid view and accent colours.
+- **Sleep:** screen off, sleep and power off after idle timers; a Power tap sleeps.
+- **Battery** level and charging in the status bar.
+- **Logs:** one log per boot on `GAMES/PaperPlane/logs/`, the newest 100 kept. On test boots the kernel's log after
+  each game is kept too, without network names or addresses.

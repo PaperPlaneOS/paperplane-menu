@@ -1,0 +1,145 @@
+# Art Book Next, for PaperPlane's Theme setting: what the menu's carousel screen draws (src/features/carousel.c) and
+# what scripts/build_theme.py makes. Data only. Values from the ES-DE theme's theme.xml, colors.xml and
+# aspect-ratio-*.xml by anthonycaccese (CC BY-NC-SA 2.0, README.txt); the lines marked "menu's" are PaperPlane's.
+#
+# Format (src/features/themefile.h): "key = value" lines; [all] holds every key, and the per-screen-shape keys as a
+# default; [shape W:H] holds per-shape keys only. Numbers are fractions of the screen (x, w, right, pad_x,
+# margin, gap: of its width; y, h, bottom, pad_y, size: of its height) unless the key says ms or steps.
+# The nearest shape to the screen's wins. Colours rrggbb. Unknown keys, repeats and values out of range
+# make the whole file refused: the menu then draws Hangar - List.
+
+[all]
+format = 1
+# How many [shape] sections follow: a file cut short is refused.
+shapes = 7
+background = 000000
+# The carousel: the systems' artwork pictures, as tall as the screen; the slant is in the pictures.
+stripe.opacity = 1
+stripe.opacity_other = 0.5
+stripe.fade_in_ms = 150
+# The move: mix (the carousel slides and the logo cross-fades) or cut; menu's timings.
+move.kind = mix
+move.ease = cubic-out
+move.ms = 220
+move.pile = 3
+# Bars behind the clock, the status and the help: 111111ee.
+bar.colour = 111111
+bar.opacity = 0.9333
+text.colour = ffffff
+help.text_colour = 999999
+help.button_colour = ffffff
+help.message_colour = f2c14e
+name.shadow = 0.55
+# Fonts: the face (file name part) and size at Text size Normal and Large (menu's sizes).
+font.help.face = medium
+font.help.size = 0.0375
+font.help.size_large = 0.05
+font.status.face = light
+font.status.size = 0.03333
+font.status.size_large = 0.04583
+font.info.face = light
+font.info.size = 0.04583
+font.info.size_large = 0.05417
+font.name.face = logo
+font.name.size = 0.08333
+font.name.size_large = 0.1
+# The pack in this folder for the screen's size ({w} {h}), one file, and the names of the pictures and fonts in
+# it: {key} the system's folder, {face} {px} a font's (src/features/themepack.h).
+files.pack = {w}x{h}.pack
+files.art = art/{h}/{key}.ppz
+files.logo = logo/{w}x{h}/{key}.ppz
+files.font = fonts/{face}-{px}.ppf
+files.fallback = _default
+files.settings = _settings
+# Made at build time: the artwork as tall as the screen, at systemArtColor ffffffdd's opacity.
+art.fit = height
+art.opacity = 0.8667
+# Defaults for every shape: the logo in the middle; the clock, status and help on the theme's 480-high
+# design pixels (clock 23, 23; status centred on 30; help bottom 450); menu's name and count line and gaps.
+logo.x = 0.5
+logo.y = 0.5
+clock.y = 0.04791667
+clock.pad_y = 0.01666667
+status.y = 0.0625
+status.pad_y = 0.01041667
+status.gap = 0.0094
+help.x = 0.5
+help.bottom = 0.9375
+help.pad_y = 0.01458333
+help.margin = 0.0125
+info.y = 0.7
+info.pad_x = 0.0219
+info.pad_y = 0.0125
+info.margin = 0.0125
+
+[shape 1:1]
+stripes.visible = 3.1
+# 0.4 high, not the theme's 0.5: room for the menu's name and count line.
+logo.w = 0.7
+logo.h = 0.4
+info.y = 0.7333
+clock.x = 0.04791667
+clock.pad_x = 0.01458333
+status.right = 0.95833333
+status.pad_x = 0.01458333
+help.pad_x = 0.02083333
+
+[shape 8:7]
+stripes.visible = 3.55
+logo.w = 0.65
+logo.h = 0.4
+clock.x = 0.04189435
+clock.pad_x = 0.0109375
+status.right = 0.96875
+status.pad_x = 0.0109375
+help.pad_x = 0.015625
+
+[shape 5:4]
+stripes.visible = 3.85
+logo.w = 0.65
+logo.h = 0.35
+clock.x = 0.03833333
+clock.pad_x = 0.0109375
+status.right = 0.96875
+status.pad_x = 0.0109375
+help.pad_x = 0.015625
+
+[shape 4:3]
+stripes.visible = 4.15
+logo.w = 0.65
+logo.h = 0.35
+clock.x = 0.0359375
+clock.pad_x = 0.0109375
+status.right = 0.96875
+status.pad_x = 0.0109375
+help.pad_x = 0.015625
+
+[shape 3:2]
+stripes.visible = 4.65
+logo.w = 0.6
+logo.h = 0.35
+clock.x = 0.03194444
+clock.pad_x = 0.00972222
+status.right = 0.97222222
+status.pad_x = 0.00972222
+help.pad_x = 0.01388889
+
+[shape 16:10]
+stripes.visible = 4.95
+logo.w = 0.55
+logo.h = 0.35
+clock.x = 0.02994792
+clock.pad_x = 0.00911458
+status.right = 0.97395833
+status.pad_x = 0.00911458
+help.pad_x = 0.01302083
+
+[shape 16:9]
+stripes.visible = 5.5
+logo.w = 0.5
+logo.h = 0.35
+clock.x = 0.02696366
+clock.pad_x = 0.00820633
+status.right = 0.97655334
+status.pad_x = 0.00820633
+help.pad_x = 0.01172333

@@ -1,0 +1,28 @@
+/* PaperPlane menu: which game in a folder has box art or a clip. GPL-2.0-only, see LICENSE.
+ *
+ * Built by the worker after a folder is listed, from the folder's media folders only
+ * (pp_listing.media_dirs): one directory read each, no per-game stat. A game's name is its
+ * file name without the extension, compared in any case, as FAT does. In order, the first
+ * that exists wins:
+ *   picture: boxart/<game>.png, boxart/<game>.jpg, boxart/<game>.jpeg, .media/<game>.png
+ *   clip:    video/<game>.mp4, .videos/<game>.mp4
+ * (two common conventions, both in the game's own folder). */
+#ifndef PP_MEDIA_INDEX_H
+#define PP_MEDIA_INDEX_H
+
+#include "listing.h"
+
+struct pp_media_index {
+	uint32_t *art;   /* per item of the listing: 1 + offset in pool of the path relative to the
+	                    folder, 0 for none */
+	uint32_t *video;
+	char *pool;
+	size_t count;    /* the listing's count */
+	unsigned n_art, n_video;
+};
+
+/* dir is the folder that was listed; l its listing. 0, or -1 with nothing kept (no memory). */
+int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out);
+void pp_media_index_free(struct pp_media_index *ix);
+
+#endif

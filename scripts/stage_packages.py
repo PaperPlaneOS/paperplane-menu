@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""RetroArch and the libretro cores of a chip from PaperPlane's build cache into this repository's out/, where the
+packer (scripts/make_frontend.py), scripts/make_ra_defaults.sh and the tests take them. Run with:
+python3 -I scripts/stage_packages.py [--platform rk3326|h700] [--only retroarch|cores]
+
+They are PaperPlane's packages (its packages/retroarch, packages/libretro-*), built per chip by its tools/pkg.py. Each
+output is copied into out/ (an APFS clone), built first when the cache lacks it, and refused unless it is as its lock
+in PaperPlane's locks/ says:
+  --platform rk3326  out/retroarch/retroarch and out/cores/*.so (the A10 Mini V4 and the R36S; the default)
+  --platform h700    out/h700-retroarch/retroarch and out/h700-cores/*.so (every H700 handheld)
+The cores are those of the chip's systems (src/core/systems.h). Environment: PAPERPLANE_BASE (default ../paperplane),
+and PaperPlane's PP_CACHE, PP_DL and PP_OFFLINE."""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from systems_list import chip_cores  # noqa: E402  the chips' lists (src/core/systems.h)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = os.path.abspath(os.environ.get("PAPERPLANE_BASE") or os.path.join(ROOT, "..", "paperplane"))
+# Where each chip's RetroArch and cores go in out/ (the folders the packer and the tests read).
+OUT = {"rk3326": ("out/retroarch", "out/cores"), "h700": ("out/h700-retroarch", "out/h700-cores")}
+# Each core file and PaperPlane's package that builds it, in the order the packer puts them in a zip.
+CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libretro-gambatte"),
+         ("fceumm_libretro.so", "libretro-fceumm"), ("snes9x_libretro.so", "libretro-snes9x"),
+         ("pcsx_rearmed_libretro.so", "libretro-pcsx-rearmed"), ("picodrive_libretro.so", "libretro-picodrive"),
+         ("mgba_libretro.so", "libretro-mgba"), ("mednafen_pce_fast_libretro.so", "libretro-beetle-pce-fast"),
+         ("race_libretro.so", "libretro-race"), ("fake08_libretro.so", "libretro-fake08"),
+         ("pokemini_libretro.so", "libretro-pokemini"), ("mednafen_wswan_libretro.so", "libretro-beetle-wswan"),
+         ("parallel_n64_libretro.so", "libretro-parallel-n64"), ("flycastvl_libretro.so", "libretro-flycastvl")]
+CORE_ORDER = [f for f, _ in CORES]
+CORE_PACKAGE = dict(CORES)
+
+
+class StageError(Exception):
+    pass
+
+
+def pkg():
+    """PaperPlane's tools/pkg.py, imported from PAPERPLANE_BASE."""
+    tools = os.path.join(BASE, "tools")
+    if not os.path.isfile(os.path.join(tools, "pkg.py")):
+        raise StageError(f"no PaperPlane checkout at {BASE} (PAPERPLANE_BASE): its tools/pkg.py builds RetroArch and "
+                         "the cores")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import pkg as module  # noqa: E402
+    return module
+
+
+def cores_of(chip):
+    """The core files of the chip's systems, in CORE_ORDER."""
+    need = chip_cores(chip)
+    unknown = [c for c in need if c not in CORE_PACKAGE]
+    if unknown:
+        raise StageError(f"{unknown}: no PaperPlane package for these cores (stage_packages.py CORES)")
+    return [c for c in CORE_ORDER if c in need]
+
+
+def wanted(chip, only=None):
+    """[(the file's name in out/, PaperPlane's target, its output)] for the chip."""
+    ra_dir, cores_dir = OUT[chip]
+    out = []
+    if only in (None, "retroarch"):
+        out.append((os.path.join(ra_dir, "retroarch"), f"retroarch:{chip}", "retroarch"))
+    if only in (None, "cores"):
+        out += [(os.path.join(cores_dir, c), f"{CORE_PACKAGE[c]}:{chip}", c) for c in cores_of(chip)]
+    return out
+
+
+def pins(chip):
+    """{"retroarch": sha256, "cores/<file>": sha256} for the chip: PaperPlane's locks (the packer's check)."""
+    p = pkg()
+    out = {}
+    for rel, target, output in wanted(chip):
+        lock = p.locks(target, BASE).get(output)
+        if not lock:
+            raise StageError(f"{target} {output}: no lock in PaperPlane's locks/")
+        out["retroarch" if output == "retroarch" else "cores/" + output] = lock[0]
+    return out
+
+
+def sources(chip):
+    """{name: {repo, commit, licence}} of the packages' sources, for frontend.json "source": RetroArch's, then each
+    core's (and its submodules'), by the names the menu's pins had."""
+    import json
+    out = {}
+    targets = ["retroarch"] + [CORE_PACKAGE[c] for c in cores_of(chip)]
+    for name in targets:
+        with open(os.path.join(BASE, "packages", name, "package.json")) as fh:
+            recipe = json.load(fh)
+        for s in recipe.get("sources") or [recipe["source"]]:
+            key = "retroarch" if name == "retroarch" else s["name"]
+            out[key] = {"repo": s["repo"], "commit": s["commit"], "licence": s.get("licence", recipe["licence"])}
+    return out
+
+
+def clone(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    tmp = dst + ".pp-new"
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    if sys.platform == "darwin" and subprocess.run(["cp", "-c", src, tmp], capture_output=True).returncode == 0:
+        pass
+    else:
+        shutil.copyfile(src, tmp)
+    os.chmod(tmp, 0o755 if os.path.basename(dst) == "retroarch" else 0o644)
+    os.replace(tmp, dst)
+
+
+def stage(chip, only=None):
+    p = pkg()
+    for rel, target, output in wanted(chip, only):
+        try:
+            entry = p.ensure(target, BASE)
+            bad = p.check_locks(target, entry, BASE)
+        except (p.PkgError, p.sdk.SdkError, p.fetch.FetchError) as exc:
+            raise StageError(f"{target}: {exc}") from None
+        if bad:
+            raise StageError("; ".join(bad))
+        clone(os.path.join(entry, output), os.path.join(ROOT, rel))
+        print(f"{rel} {target} {os.path.basename(entry)[:12]}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--platform", choices=sorted(OUT), default="rk3326")
+    ap.add_argument("--only", choices=("retroarch", "cores"))
+    args = ap.parse_args()
+    try:
+        stage(args.platform, args.only)
+    except StageError as exc:
+        sys.exit(f"stage_packages: {exc}")
+
+
+if __name__ == "__main__":
+    main()

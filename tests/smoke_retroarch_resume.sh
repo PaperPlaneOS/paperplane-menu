@@ -1,0 +1,169 @@
+#!/bin/sh
+# Runs inside the shared build environment (scripts/trixie_env.sh; see tests/run_smoke_retroarch_resume.sh): the
+# real, patched RetroArch (PaperPlane's packages/retroarch/patches/0003-resume-into-game.patch) of one chip (CHIP=rk3326 or h700) with null
+# video and audio, the chip's real retroarch.cfg and retroarch-protected.cfg, real cores and GAMES at /mnt/games as on
+# the device (the container is thrown away). Checks the resume state: the menu's request then SIGTERM writes it
+# (compressed or not, as savestate_file_compression says), the screen file (the core's own frame, version 2 header)
+# and the result; a plain SIGTERM writes nothing; a launch with PP_RESUME_LOAD loads it after the first frame, also
+# with Auto Load State on and an .auto there, and logs the load's parts only with PP_RESUME_TESTLOG=1; a bad or missing
+# file ends RetroArch with 75 before anything is written; RetroArch's own menu gives "none"; a request into a folder
+# that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. Not a timing test. The
+# GPU read-back and the hold need a GPU and KMS: not here (null video).
+set -u
+CHIP=${CHIP:-rk3326}
+W=/tmp/raresume
+rm -rf $W /mnt/games; mkdir -p $W/run /mnt/games/PaperPlane/resume /mnt/games/Saves /mnt/games/States /mnt/games/Bios
+mkdir -p /frontend/paperplane/cores
+cd $W
+python3 -I /repo/tests/make_test_roms.py $W/roms >/dev/null
+export PAPERPLANE_RUN=$W/run
+
+# PaperPlane's Mesa and glvnd's run-time libraries (mounted by the runner): RetroArch's libraries, as on every chip's root.
+tar -xzf /mesa/mesa-install.tar.gz -C / && cp -a /mesa/glvnd/usr/. /usr/ && ldconfig
+if [ "$CHIP" = h700 ]; then
+  BIN=/repo/out/h700-retroarch/retroarch; CORES=/repo/out/h700-cores; OVL=/repo/out/frontend-files/h700/overlay/frontend/paperplane
+else
+  BIN=/repo/out/retroarch/retroarch; CORES=/repo/out/cores; OVL=/repo/out/frontend-files/rk3326/overlay/frontend/paperplane
+fi
+cp $BIN /frontend/paperplane/retroarch; RA=/frontend/paperplane/retroarch
+mkdir -p $W/root
+BASE=$W/root/retroarch.cfg
+cp $OVL/retroarch.cfg $BASE
+cp $OVL/retroarch-protected.cfg $W/root/retroarch-protected.cfg
+printf 'video_driver = "null"\nvideo_context_driver = ""\naudio_driver = "null"\n' > $W/append
+STATE=/mnt/games/PaperPlane/resume/game.state
+SCREEN=/mnt/games/PaperPlane/resume/screen
+fail=0
+ok() { echo "OK   $*"; }
+bad() { echo "FAIL $*"; fail=1; }
+
+# upto LOG TEXT: until RetroArch ($pid) has logged TEXT; fails if it ends first or after 60 s.
+upto() {
+  i=0
+  while ! grep -qF "$2" "$1"; do
+    if ! kill -0 $pid 2>/dev/null || [ $i -ge 1200 ]; then grep -qF "$2" "$1"; return; fi
+    sleep 0.05; i=$((i + 1))
+  done
+}
+# run NAME APPEND CORE ROM UP [request]: RetroArch until it has logged UP (the line the step's checks need), then
+# SIGTERM, after the menu's request when asked; with LOAD=<file> set before it, the launch has PP_RESUME_LOAD=<file>,
+# with TESTLOG=1 PP_RESUME_TESTLOG=1 (that run only).
+run() {
+  name=$1 app=$2 r_core=$3 r_rom=$4 r_up=$5 req=${6:-}
+  rm -f $W/run/resume-result $W/$name.log
+  if [ "$r_rom" = menu ]; then set -- --menu; else set -- -L "$r_core" "$r_rom"; fi
+  if [ -n "${LOAD:-}" ]; then export PP_RESUME_LOAD=$LOAD; else unset PP_RESUME_LOAD; fi
+  if [ -n "${TESTLOG:-}" ]; then export PP_RESUME_TESTLOG=1; else unset PP_RESUME_TESTLOG; fi
+  LOAD= TESTLOG=
+  $RA --verbose --config $BASE --appendconfig "$W/root/retroarch-protected.cfg|$app" "$@" > $W/$name.log 2>&1 &
+  pid=$!
+  upto $W/$name.log "$r_up" || bad "$name: no '$r_up' before SIGTERM"
+  [ -n "$req" ] && printf '%s\n' "$req" > $W/run/resume-request
+  kill -TERM $pid 2>/dev/null; wait $pid; rc=$?
+}
+result() { cat $W/run/resume-result 2>/dev/null; }
+# The screen file's header as "<version> <format> <w> <h> <shown w> <shown h>", or "bad" when its size does not match.
+screen_head() {
+  python3 -I -c 'import struct,sys
+d=open(sys.argv[1],"rb").read()
+m,v,f,w,h,n,sw,sh,_,_=struct.unpack("<4sHHHHIHHHH",d[:24])
+print("%d %d %d %d %d %d"%(v,f,w,h,sw,sh) if m==b"PPSC" and n==w*h*2 and len(d)==24+n else "bad")' "$1" 2>/dev/null || echo none
+}
+
+# The core's frame size (FCEUmm without the overscan lines); "-": none here (Snes9x leaves its frame out with null
+# video: the screen is then "none" and no file is written).
+for case in "gpsp_libretro.so test.gba 240 160" "snes9x_libretro.so test.sfc - -" "gambatte_libretro.so test.gb 160 144" \
+            "fceumm_libretro.so test.nes 256 224"; do
+  set -- $case; core=$CORES/$1; rom=$W/roms/$2; fw=$3; fh=$4
+  # Running: the first frame, or for the core with none here its game loaded (the core's geometry line).
+  running="PP_TIMING ra_first_frame"; [ "$fw" = - ] && running="[Core] Geometry:"
+  rm -f $STATE $STATE.tmp $SCREEN
+
+  # 1. A plain SIGTERM (F+Start, a normal stop): no result, no state.
+  run plain-$2 $W/append $core $rom "$running"
+  [ $rc = 0 ] && [ ! -e $W/run/resume-result ] && [ ! -e $STATE ] && ! grep -q PP_RESUME $W/plain-$2.log \
+    && ok "$2: plain SIGTERM writes nothing (rc 0)" || bad "$2: plain SIGTERM rc=$rc result='$(result)'"
+
+  # 2. The request, then SIGTERM: the state (compressed by default) and the result.
+  run save-$2 $W/append $core $rom "$running" $STATE
+  r=$(result)
+  case "$r" in
+    "ok bytes="*) size=$(stat -c %s $STATE 2>/dev/null || echo 0)
+      [ "$r" != "${r#ok bytes=$size }" ] && [ $rc = 0 ] && [ ! -e $STATE.tmp ] && [ ! -e $W/run/resume-request ] \
+        && ok "$2: request + SIGTERM: $r, rc 0" || bad "$2: state size $size against '$r', rc=$rc" ;;
+    *) bad "$2: request + SIGTERM gave '$r' rc=$rc"; tail -5 $W/save-$2.log ;;
+  esac
+  grep -q "^PP_RESUME save=ok bytes=" $W/save-$2.log && ok "$2: PP_RESUME save line in the log" || bad "$2: no save line"
+  head -c 4 $STATE | grep -q '#RZI' && ok "$2: compressed (savestate_file_compression default)" || bad "$2: not RZIP"
+  #    The screen: the core's own frame at its own size (null video: no viewport, so no shown size).
+  sh_=$(screen_head $SCREEN)
+  if [ "$fw" = - ]; then
+    [ "$sh_" = none ] && [ "$r" != "${r%screen=0 screen_ms=*screen_from=none}" ] && ok "$2: no frame, no screen file" \
+      || bad "$2: screen '$sh_', result '$r'"
+  else
+    [ "$sh_" = "2 1 $fw $fh 0 0" ] && [ "$r" != "${r%screen_from=core}" ] && [ ! -e $SCREEN.tmp ] \
+      && ok "$2: screen file ${fw}x$fh, from the core ($sh_)" || bad "$2: screen '$sh_', result '$r'"
+  fi
+  [ -z "$(ls /mnt/games/States)" ] && ok "$2: nothing in States (the user's slots untouched)" || bad "$2: States has $(ls /mnt/games/States)"
+
+  # 3. The load: after the first frame, and SIGTERM after it ends RetroArch normally.
+  LOAD=$STATE run load-$2 $W/append $core $rom "PP_RESUME load="
+  grep -q "^PP_RESUME load=ok bytes=[0-9]* frames=1 " $W/load-$2.log && [ $rc = 0 ] && ! grep -q "PP_RESUME timing" $W/load-$2.log \
+    && ok "$2: $(grep -o 'PP_RESUME load=.*' $W/load-$2.log), rc 0" || { bad "$2: load rc=$rc"; grep PP_RESUME $W/load-$2.log; }
+  #    A test boot's launch (PP_RESUME_TESTLOG=1): the load's parts too.
+  LOAD=$STATE TESTLOG=1 run testlog-$2 $W/append $core $rom "PP_RESUME timing"
+  grep -q "^PP_RESUME timing file=[0-9]* raw=[0-9]* read_ms=[0-9]* decompress_ms=[0-9]* to_frame_ms=[0-9]* unserialize_ms=[0-9]*$" \
+    $W/testlog-$2.log && ok "$2: PP_RESUME_TESTLOG: the load's parts" || { bad "$2: no timing line"; grep PP_RESUME $W/testlog-$2.log; }
+
+  # 4. Auto Load State on, with an .auto in States: the resume state wins, the .auto is not loaded.
+  stem=${2%.*}
+  cp $STATE /mnt/games/States/$stem.state.auto
+  printf 'savestate_auto_load = "true"\n' > $W/autoload
+  LOAD=$STATE run auto-$2 "$W/autoload|$W/append" $core $rom "PP_RESUME load="
+  grep -q "^PP_RESUME load=ok" $W/auto-$2.log && ! grep -qF "Found auto save state in" $W/auto-$2.log \
+    && ok "$2: Auto Load State on: the resume state, not the .auto" || { bad "$2: auto load"; grep -F -e "auto save state" -e PP_RESUME $W/auto-$2.log | head; }
+  #    Without PP_RESUME_LOAD the .auto loads as before.
+  run autoonly-$2 "$W/autoload|$W/append" $core $rom "$running"
+  grep -qF "Found auto save state in" $W/autoonly-$2.log && ! grep -q PP_RESUME $W/autoonly-$2.log \
+    && ok "$2: Auto Load State alone loads the .auto, as upstream" || bad "$2: .auto alone not loaded"
+  rm -f /mnt/games/States/$stem.state.auto
+
+  # 5. Uncompressed when savestate_file_compression is off: the file is the state as it is.
+  printf 'savestate_file_compression = "false"\n' > $W/nocomp
+  run raw-$2 "$W/nocomp|$W/append" $core $rom "$running" $STATE
+  r=$(result); size=$(stat -c %s $STATE 2>/dev/null || echo 0)
+  [ "$r" != "${r#ok bytes=$size raw=$size }" ] && ok "$2: uncompressed: $r" || bad "$2: uncompressed '$r' size $size"
+  LOAD=$STATE run rawload-$2 $W/append $core $rom "PP_RESUME load="
+  grep -q "^PP_RESUME load=ok" $W/rawload-$2.log && ok "$2: an uncompressed state loads" || bad "$2: uncompressed load"
+done
+core=$CORES/gpsp_libretro.so; rom=$W/roms/test.gba
+
+# 6. A state that is not one, a missing file: 75 at once, nothing written.
+head -c 4096 /dev/urandom > $W/junk.state
+LOAD=$W/junk.state run junk $W/append $core $rom "PP_RESUME load="
+[ $rc = 75 ] && grep -q "^PP_RESUME load=failed why=state" $W/junk.log && ok "a bad state: rc 75, load=failed why=state" \
+  || { bad "bad state rc=$rc"; grep PP_RESUME $W/junk.log; }
+LOAD=$W/none.state run missing $W/append $core $rom "PP_RESUME load="
+[ $rc = 75 ] && grep -q "^PP_RESUME load=failed why=read" $W/missing.log && ok "a missing state: rc 75, load=failed why=read" \
+  || { bad "missing state rc=$rc"; grep PP_RESUME $W/missing.log; }
+
+# 7. RetroArch's own menu with no game: "none", no file.
+rm -f $STATE $SCREEN
+run menu $W/append "" menu "PP_TIMING ra_first_frame" $STATE
+[ "$(result)" = none ] && [ ! -e $STATE ] && [ ! -e $SCREEN ] && [ $rc = 0 ] && ok "--menu: none, no state, no screen, rc 0" \
+  || bad "--menu: '$(result)' rc=$rc"
+
+# 8. A folder that is not there: failed, no .tmp, RetroArch still ends normally.
+run nodir $W/append $core $rom "PP_TIMING ra_first_frame" /mnt/games/PaperPlane/nowhere/game.state
+case "$(result)" in failed*) [ ! -e /mnt/games/PaperPlane/nowhere ] && [ $rc = 0 ] && ok "no folder: $(result), rc 0" || bad "no folder rc=$rc";;
+  *) bad "no folder: '$(result)'";; esac
+
+# 9. Hardcore in the settings: no load, the game starts fresh.
+run save2 $W/append $core $rom "PP_TIMING ra_first_frame" $STATE
+printf 'cheevos_enable = "true"\ncheevos_hardcore_mode_enable = "true"\n' > $W/hardcore
+LOAD=$STATE run hard "$W/hardcore|$W/append" $core $rom "PP_RESUME load="
+grep -q "^PP_RESUME load=hardcore" $W/hard.log && ! grep -q "load=ok" $W/hard.log && [ $rc = 0 ] \
+  && ok "hardcore in the settings: load=hardcore, no load" || { bad "hardcore rc=$rc"; grep PP_RESUME $W/hard.log; }
+
+[ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
+exit $fail

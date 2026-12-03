@@ -1,0 +1,14 @@
+# Build output, sources fetched at build time, finished images
+/out/
+*.img
+*.img.sha256
+*.o
+.DS_Store
+# Never in git
+*.gba
+*.gb
+*.gbc
+*.nes
+*.zip
+*.bin
+__pycache__/

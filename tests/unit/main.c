@@ -1,0 +1,46 @@
+/* Unit tests: runs every module's tests in order (unit.h). GPL-2.0-only, see LICENSE. */
+#include "pp.h"
+#include "unit.h"
+
+int g_fail, g_checks;
+
+int main(void)
+{
+	test_stick();
+	test_input_test();
+	test_panel_and_wifi_fact(); /* before the screen is set: pp_panel as built in */
+	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0); /* the RK3326 (chip.c's default): 720x540 */
+	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0 && pp_screen_set(720, 480) < 0); /* set once */
+	test_settings();
+	test_settings_video();
+	test_resume();
+	test_resume_screen();
+	test_idle();
+	test_battery();
+	test_media_index();
+	test_settings_view_accent();
+	test_settings_theme();
+	test_themefile();
+	test_themepack();
+	test_themes();
+	test_hints();
+	test_grid_nav();
+	test_icons();
+	test_ra_config();
+	test_wifi_parse();
+	test_bt_parse();
+	test_keyboard();
+	test_log_prune();
+	test_tz();
+	test_fileops();
+	test_xfer();
+	test_testlog();
+	test_ports_exit();
+	test_ports_env_size();
+	test_port_mounts();
+	test_device_facts();
+	test_chip_tables();
+	test_net_mask();
+	printf("%d checks, %d failed\n", g_checks, g_fail);
+	return g_fail ? 1 : 0;
+}

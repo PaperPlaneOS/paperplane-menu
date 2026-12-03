@@ -1,0 +1,114 @@
+/* PaperPlane menu: everything slow, off the input path. GPL-2.0-only, see LICENSE. */
+#ifndef PP_WORKER_H
+#define PP_WORKER_H
+
+#include <stdatomic.h>
+#include "listing.h"
+#include "media_index.h"
+#include "resume.h"
+#include "settings.h"
+#include "systems.h"
+
+enum pp_dir_state { DIR_NEW, DIR_QUEUED, DIR_READY, DIR_FAILED };
+
+/* One folder. The worker writes list and then state. The UI thread reads list only after
+ * it sees DIR_READY, and it alone uses sel and top. */
+struct pp_dir {
+	char *path;
+	const struct pp_system *sys;
+	atomic_int state;
+	atomic_uint progress;
+	struct pp_listing list;
+	/* After DIR_READY, and only if list.media_dirs: the worker writes media, then sets
+	 * media_ready. The UI reads media only after it sees media_ready. */
+	atomic_int media_ready;
+	struct pp_media_index media;
+	/* The Art Book Next carousel's count: the games the list shows here and in the
+	 * folders under it, folders not counted. GAMES_UNKNOWN until known: set with DIR_READY when the
+	 * folder holds no folder (from the list, no read), else by the worker once the UI asks for it
+	 * (pp_worker_count_games); GAMES_FAILED when it could not be read. games_asked: UI thread. */
+	atomic_int games;
+	int games_asked;
+	int wanted; /* under the worker's lock: asked for by the UI (pp_worker_request), read even while the art waits */
+	int sel, top;
+	struct pp_dir *next_known; /* UI thread: every folder seen so far */
+};
+#define GAMES_UNKNOWN (-1)
+#define GAMES_FAILED (-2)
+
+enum pp_card_state { CARD_UNKNOWN, CARD_MOUNT_FAILED, CARD_READY };
+
+struct pp_startup {
+	atomic_int card;             /* enum pp_card_state */
+	atomic_int systems_ready;    /* then the two below may be read */
+	struct pp_dir *systems[PP_MAX_SYSTEMS];
+	int n_systems;
+	atomic_int settings_ready;   /* then settings may be read */
+	struct pp_settings settings;
+	int dev;                     /* pp_dev=1, set by main before the worker starts */
+	/* The media helper's path, found by the worker (GAMES/PaperPlane/dev/pp-media first with
+	 * pp_dev=1), so that the UI thread never touches the card for it. */
+	atomic_int media_helper_ready;
+	char media_helper[600];
+	/* GAMES/PaperPlane/retroarch.cfg exists (settings saved from RetroArch's own menu). Set by
+	 * the worker before settings_ready; then by the UI thread from RetroArch's log after a run,
+	 * and to 0 by a reset. Read at launch, so that the launch never touches the card for it. */
+	atomic_int ra_saved;
+	/* The worker has queued the systems found at the start for reading: from then on only the
+	 * UI thread touches systems and n_systems (Files changes them, ui.h pp_ui_folders_changed). */
+	atomic_int systems_queued;
+	/* Resume into game (resume.h): with "Resume game" on and a valid marker (removed by then), the
+	 * worker sets these before settings_ready, sets up the sound and the governors, and waits for
+	 * pp_worker_resume_over before it reads the systems. The UI thread then launches that game first. */
+	int resume;                         /* 1: launch resume_game now */
+	struct pp_resume resume_game;
+	const struct pp_system *resume_sys;
+};
+extern struct pp_startup pp_startup;
+
+/* wake_fd gets a byte whenever the UI should look again. */
+void pp_worker_start(int wake_fd);
+/* A byte on that fd, from any thread: the Files screen's thread when an operation ends. */
+void pp_worker_wake_ui(void);
+struct pp_dir *pp_dir_new(const char *path, const struct pp_system *sys);
+/* Front of the queue: the user is waiting for it. */
+void pp_worker_request(struct pp_dir *d);
+/* The UI thread: count d's games (d->games), after every folder read and only while no game runs; a
+ * folder read asked for meanwhile goes first and the count starts again after it. d is DIR_READY. */
+void pp_worker_count_games(struct pp_dir *d);
+/* Art Book Next at boot: the worker holds its reading of the systems' lists (and so the game counts and the
+ * read-ahead after them) until the carousel's first screen has its visible pictures in, so that they have the
+ * card to themselves; a list the UI asks for is read at once. Set by the worker when the settings say Art Book
+ * Next; ended by the UI (any thread) with this, or after ART_HOLD_MS from the systems' discovery. Never with Hangar. */
+void pp_worker_art_in(void);
+/* The resumed game has ended (any thread, any number of times: the first counts): the worker goes on with its
+ * start, reading the systems (scan 1) or not (scan 0: the menu powers off now), and removes the state it was
+ * launched with (remove_state 1; 0 when a new one has been saved in its place). */
+void pp_worker_resume_over(int scan, int remove_state);
+/* The resume boot's screen picture (resume.h PP_RESUME_SCREEN), read on a thread of its own from the moment GAMES is
+ * mounted and the marker is there (nice 19, idle I/O class), never waited for; dropped unless the marker is valid and
+ * keeps a state (resume_check), so it is only ever drawn with its own marker. pp_resume_screen_state: 0 none, 1 still
+ * reading, 2 read and valid, 3 read and not valid. pp_resume_screen_get: the picture once 2, else NULL; valid until
+ * pp_resume_screen_drop (any thread), which frees it, or has the reading thread free it when it ends. */
+int pp_resume_screen_state(void);
+const struct pp_resume_screen *pp_resume_screen_get(void);
+void pp_resume_screen_drop(void);
+/* While a game runs the worker does not read the card. */
+void pp_worker_pause(int paused);
+void pp_worker_flush_log(void);
+/* Blocks until the log and settings are on the card, or timeout. For power-off. */
+void pp_worker_finish(int timeout_ms);
+void pp_worker_save_settings(const struct pp_settings *s);
+void pp_worker_copy_ra_log(const char *src, int crashed);
+/* The kernel ring buffer, to PaperPlane/logs/kernel-after-game.txt, masked (net_mask.h); on a test boot only. */
+void pp_worker_save_kernel_log(void);
+const char *pp_games_root(void);
+/* RetroArch's saved settings on GAMES: PaperPlane/retroarch.cfg, and the folder of its overrides
+ * and remaps, PaperPlane/retroarch. */
+void pp_ra_saved_cfg_path(char *out, size_t len);
+void pp_ra_folder_path(char *out, size_t len);
+/* Removes both, on the worker, and waits for it. Returns the number of files and folders
+ * removed, -1 if something could not be removed, -2 if the worker did not finish in time. */
+int pp_worker_reset_retroarch(int timeout_ms);
+
+#endif

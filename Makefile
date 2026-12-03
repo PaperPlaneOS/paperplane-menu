@@ -1,0 +1,202 @@
+# PaperPlane menu. GPL-2.0-only, see LICENSE.
+# host: the menu with a fake display and scripted buttons, for the host tests. unit: the pure parts, tested on the host.
+# device: run scripts/build_menu.sh, which calls `make device` inside the Alpine image.
+#
+# One pp-menu for every chip: the chip is found at run time (src/core/chip.h), and each chip's code (src/chip/<chip>/)
+# is in every binary and runs on its chip only; what differs between devices is their facts file
+# (src/core/device_facts.h). Every folder of src/ is on the include path (INC): a file includes another by its name.
+# PLATFORM picks only the host build's chip ($PP_CHIP overrides it) and the output folders; the device binary is the
+# same for both:
+#   rk3326   the A10 Mini V4 and the R36S: out/device/ and out/host/. The default.
+#   h700     the Anbernic H700 handhelds: out/device-h700/ and out/host-h700/ (the names the scripts
+#            and tests read; the binaries take any size).
+PLATFORM ?= rk3326
+CHIP_SRC = src/core/chip.c src/chip/mainline/kernel_mainline.c src/chip/rk3326/chip_rk3326.c src/chip/rk3326/kernel_rk3326_mainline.c \
+  src/chip/h700/chip_h700.c src/chip/h700/kernel_h700_mainline.c src/chip/h700/readahead.c src/chip/h700/sleep_h700.c \
+  src/features/bt.c src/features/bt_screen.c src/chip/h700/hdmi_h700.c src/features/ports.c src/features/port_mounts.c
+CHIP_HOOKS = src/core/chip_hooks.c
+PLAT_SRC_DEVICE = $(CHIP_SRC) $(CHIP_HOOKS)
+PLAT_SRC_HOST = $(CHIP_SRC) $(CHIP_HOOKS)
+# The chip tables, for the unit tests and the checks that link only some of the code.
+CHIP_TABLES = src/core/chip.c src/chip/rk3326/chip_rk3326.c src/chip/h700/chip_h700.c
+# One CPU flag for the menu on both chips: the H700's Cortex-A53 (CPU part 0xd03 in /proc/cpuinfo);
+# the RK3326's Cortex-A35 runs the same ARMv8.0-A code (with CRC, as both flags set). The media helper (below) stays
+# one build per chip, with the chip's own flag (MEDIA_MCPU).
+MCPU = -mcpu=cortex-a53
+ifeq ($(PLATFORM),rk3326)
+HOST_CHIP = -DPP_HOST_CHIP=pp_chip_rk3326
+DEVOUT = out/device
+HOSTOUT ?= out/host
+MEDIA_MCPU = -mcpu=cortex-a35
+else ifeq ($(PLATFORM),h700)
+HOST_CHIP = -DPP_HOST_CHIP=pp_chip_h700
+DEVOUT = out/device-$(PLATFORM)
+HOSTOUT ?= out/host-$(PLATFORM)
+MEDIA_MCPU = -mcpu=cortex-a53
+else
+$(error PLATFORM must be rk3326 (the A10 Mini V4 and the R36S) or h700)
+endif
+# testlog.c: the test boot's word, pp_testlog=1 (src/core/testlog.h), every platform; read after the first frame.
+# device_facts.c: the device's facts file (src/core/device_facts.h), every platform; read after the first frame.
+SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/blit.c src/core/listing.c src/core/worker.c src/core/systems.c src/core/log.c \
+  src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c
+# The media index and the clips, linked last: the code the first frame runs
+# keeps its place at the front of the binary, and none of this is read from the card before it is
+# first used.
+SRC_MEDIA = src/features/media_index.c src/features/media.c
+# The systems grid, the icons and the accent presets, after that. List view
+# and the first frame never run the grid or the icons.
+SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c
+# Button hints in two colours (src/core/hints.h): every footer after the first frame, whose footer is
+# an empty bar.
+SRC_HINTS = src/core/hints.c
+# RetroArch's menu and settings (src/features/ra_config.h), after that.
+SRC_RA = src/features/ra_config.c
+# PaperPlane's Wi-Fi (src/features/wifi.h): the summary and commands, the Wi-Fi screen, the on-screen
+# keyboard, then the sleep hook (src/features/wifi_hook.h), last: never run before the first frame.
+SRC_WIFI = src/features/wifi.c src/features/wifi_screen.c src/features/keyboard.c
+# PaperPlane's file transfer (src/features/xfer_screen.h): its screen and the QR code of the address, after
+# Wi-Fi: never run before the first frame.
+SRC_XFER = src/features/xfer.c src/features/xfer_screen.c src/features/qrcodegen.c
+# The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
+# once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
+# test boot (src/features/net_mask.h): the worker, after a game.
+SRC_LOGS = src/features/log_prune.c src/features/net_mask.c
+# Files (src/features/files_screen.h, src/features/fileops.h), last: its thread starts the first time the screen
+# opens, never at the menu's start.
+SRC_FILES = src/features/fileops.c src/features/files_screen.c
+# Resume into game (src/features/resume.h): the marker and the core's identity, read by the worker after the
+# settings and written after a game that powers off: never before the first frame.
+SRC_RESUME = src/features/resume.c
+# The Art Book Next theme, last of all: the carousel systems screen, its theme file's parser, its
+# pack's reader, its drawing and its LZ4 decoder. Only that theme runs any of it, never before the first frame.
+SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
+# The panel's vertical blank (src/core/vsync.h), after that: its card is opened at the first wait, after the first key.
+SRC_VSYNC = src/core/vsync.c
+# Settings > Input test (src/features/input_test.h), last: only that screen runs it, never before the first frame.
+SRC_ITEST = src/features/input_test.c
+SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
+  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_ITEST)
+SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
+  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_ITEST)
+# tests/unit/: one file a module (unit.h).
+UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
+  tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
+  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
+  tests/unit/chip_test.c tests/unit/net_mask_test.c
+SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c \
+  src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/systems.c src/features/ra_config.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
+  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
+  src/features/port_mounts.c src/features/net_mask.c
+HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
+# src/'s folders on the include path (above).
+INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \
+  -Isrc/chip/h700
+
+WARN = -Wall -Wextra -Wno-unused-parameter
+# The commit the menu is built from, shown in Settings and logged. scripts/build_menu.sh
+# passes it, since the build container has no git.
+PP_VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+VER = -DPP_VERSION='"$(PP_VERSION)"'
+
+SAN ?= -fsanitize=address,undefined
+
+$(HOSTOUT)/pp-menu-host: $(SRC_HOST) $(HDR)
+	mkdir -p $(HOSTOUT)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) $(HOST_CHIP) $(INC) -DPP_HOST -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_HOST)
+
+host: $(HOSTOUT)/pp-menu-host
+
+# With the RK3326 as the chip (chip.c's default): its battery files, device tree and built-in facts are what the tests
+# check.
+$(HOSTOUT)/pp-unit: $(SRC_UNIT) $(HDR) tests/unit/unit.h
+	mkdir -p $(HOSTOUT)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(INC) -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_UNIT) $(CHIP_TABLES) -lm
+
+unit: $(HOSTOUT)/pp-unit
+	@[ "$(PLATFORM)" = rk3326 ] || { echo "make unit: rk3326 only (its battery and device tree tests are the RK3326's)"; exit 1; }
+	$(HOSTOUT)/pp-unit
+
+# Static with musl: no loader, no libraries to read from the card. -Wl,-z,norelro and
+# no PIE keep the kernel's work at exec down to mapping one file.
+device:
+	mkdir -p $(DEVOUT)
+	$(CC) -std=gnu11 -Os $(MCPU) $(WARN) $(VER) $(INC) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
+	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-menu $(SRC_DEVICE)
+
+.PHONY: host device shim unit
+
+# arm64 Linux only (tests/run_tests_linux.sh): the carousel's NEON row loops against the C ones, and its
+# whole-frame copy against blit.c's.
+gfx-check:
+	mkdir -p out/gfx-check
+	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/hints.c \
+	  $(CHIP_TABLES)
+	out/gfx-check/gfx-check
+
+# The real device sources on any arm64 Linux, through tests/device_shim.c (Linux 7.2's answers; modprobe is /bin/true).
+# Test only.
+shim:
+	@[ "$(PLATFORM)" = rk3326 ] || { echo "make shim: rk3326 only so far (tests/device_shim.c answers as its kernel)"; exit 1; }
+	mkdir -p out/shim
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(VER) $(INC) -DPP_MODPROBE='"/bin/true"' -static -pthread -Wl,--wrap=open \
+	  -Wl,--wrap=ioctl -Wl,--wrap=mount \
+	  -o out/shim/pp-menu-shim $(SRC_DEVICE) tests/device_shim.c
+
+# PLATFORM=h700's device code (key table, lid switch, headphone jack and the speaker, backlight
+# class, the five mixer writes and the test mode's lines and tone, fb0 for the first frame, the KMS
+# card by its driver's name with two DRM devices, the hand-over's ioctls, the GPU module's load and
+# wait with a stand-in modprobe, js0's map, the read-ahead with short waits and a slow stand-in
+# card) against a stand-in kernel, tests/h700_mainline_check.c. Linux only, test only:
+# tests/run_tests_linux.sh runs it.
+H700M_DEF = -DPP_MODPROBE='"/tmp/pp-h700m-modprobe"' \
+  -DPP_RA_CHUNK=16384 -DPP_RA_TEST_DELAY_US=1000
+h700-mainline-check:
+	mkdir -p out/h700-check
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(H700M_DEF) $(INC) -static -pthread -Wl,--wrap=open -Wl,--wrap=ioctl -Wl,--wrap=opendir \
+	  -Wl,--wrap=inotify_add_watch \
+	  -o out/h700-check/h700-mainline-check tests/h700_mainline_check.c src/platform/linux/input_evdev.c src/chip/mainline/kernel_mainline.c src/chip/h700/kernel_h700_mainline.c \
+	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/draw.c src/core/blit.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
+  src/chip/h700/hdmi_h700.c $(CHIP_TABLES) $(CHIP_HOOKS)
+	out/h700-check/h700-mainline-check
+
+.PHONY: h700-mainline-check
+
+# The media helper, pp-media. Device: run scripts/build_media.sh, which builds
+# ffmpeg and tinyalsa into out/ and calls `make media` inside PaperPlane's musl SDK, set media.
+# media-host: for host tests only, against an installed ffmpeg (FF_HOST, Homebrew's on a Mac).
+# That ffmpeg is never shipped; this build has no PCM, so sound is reported unavailable. With the
+# sanitizers ($(SAN)), as pp-menu-host: a use of freed memory fails the tests at once, where the
+# device's musl build only hangs now and then (the sound thread's struct after a failed open).
+# One source and one sound path for every platform (the PCM opened on the sound thread, fades,
+# silence fill, a stop that never waits; the "P" warm-up only where the menu sends it, the device
+# fact PP_CAP_SPEAKER_WARMUP: not the V4). Its test-boot lines are logged only with pp_testlog=1
+# (src/helper/pp_media.c says which). PLATFORM=h700: for the Cortex-A53, against ffmpeg and
+# tinyalsa built for it from the same pinned archives (scripts/build_media.sh: out/ffmpeg-a53,
+# out/tinyalsa-a53), into out/device-h700/pp-media.
+MEDIA_SRC = src/helper/pp_media.c
+ifeq ($(PLATFORM),h700)
+MEDIA_OUT = $(DEVOUT)
+FF ?= out/ffmpeg-a53
+TA ?= out/tinyalsa-a53
+else
+MEDIA_OUT = out/device
+FF ?= out/ffmpeg
+TA ?= out/tinyalsa
+endif
+FF_HOST ?= /opt/homebrew/opt/ffmpeg
+FF_LIBS = -lavformat -lavcodec -lswscale -lswresample -lavutil
+
+media:
+	mkdir -p $(MEDIA_OUT)
+	$(CC) -std=gnu11 -O2 $(MEDIA_MCPU) $(WARN) $(VER) -DPP_MEDIA_TINYALSA -I$(FF)/include -I$(TA)/include \
+	  -static -no-pie -fno-pie -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-z,norelro \
+	  -Wl,--build-id=none -s -pthread -o $(MEDIA_OUT)/pp-media $(MEDIA_SRC) -L$(FF)/lib -L$(TA)/lib $(FF_LIBS) -ltinyalsa -lz -lm
+
+$(HOSTOUT)/pp-media-host: $(MEDIA_SRC) src/features/media_proto.h
+	mkdir -p $(HOSTOUT)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) -I$(FF_HOST)/include -pthread -o $@ $(MEDIA_SRC) -L$(FF_HOST)/lib $(FF_LIBS)
+
+media-host: $(HOSTOUT)/pp-media-host
+
+.PHONY: media media-host

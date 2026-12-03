@@ -1,0 +1,106 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/logo-dark.svg">
+    <img src=".github/readme/logo-light.svg" alt="PaperPlane menu" height="64">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#box-art-and-video-previews">Box art and video</a> &nbsp;·&nbsp;
+  <a href="#build">Build</a> &nbsp;·&nbsp;
+  <a href="#test">Test</a>
+</p>
+
+The game menu of PaperPlane, a fast-booting custom firmware for small Linux handhelds. It is a static C program that
+lists systems and games and launches them in RetroArch. One `pp-menu` binary runs on every PaperPlane device: it
+detects the chip at start-up, and Settings shows only what the device has. PaperPlane
+(`../paperplane`) builds the images. Changes are listed in `CHANGELOG.md`.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src=".github/readme/screenshots/hangar-grid.png" alt="Hangar - Grid theme"></td>
+    <td><img src=".github/readme/screenshots/art-book-next.png" alt="Art Book Next theme"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/readme/screenshots/settings.png" alt="Settings"></td>
+    <td><img src=".github/readme/screenshots/game-list.png" alt="Game list with box art"></td>
+  </tr>
+</table>
+
+## Features
+
+| Feature | Where |
+| --- | --- |
+| Systems and games lists, list or grid, accent colours | Main screen, Settings |
+| Themes: Hangar - List, Hangar - Grid, Art Book Next | Settings > Theme |
+| Box art and video previews | Files beside the games on `GAMES` |
+| Resume into game; RetroArch's menu with F+X | In a game |
+| File manager, Wi-Fi, SSH, file transfer, time zone, input test | Settings |
+| Bluetooth controllers and HDMI output | Allwinner H700 devices |
+| Ports (PortMaster) | Every device |
+
+## Technical overview
+
+- **Program:** C, one static binary linked against musl, about 600 KB.
+- **Drawing:** software rendering with NEON to the framebuffer or KMS; no GPU needed.
+- **Media:** box art and video previews are decoded by `pp-media`, a separate helper built on FFmpeg 8.0's
+  decoders, so the menu stays small.
+- **Response:** under 30 ms from a key press to the screen, and back in the menu about 25 ms after a game exits
+  (A10 Mini V4).
+
+## Box art and video previews
+
+Files go beside the games on `GAMES`, named after the game's file without its extension:
+
+| What | Where | Example for `Roms/GBA/Advance Wars (USA).gba` |
+| --- | --- | --- |
+| Box art | `boxart/<game>.png` or `.jpg` | `Roms/GBA/boxart/Advance Wars (USA).png` |
+| Preview clip | `video/<game>.mp4` | `Roms/GBA/video/Advance Wars (USA).mp4` |
+
+`.media/` and `.videos/` are used when `boxart/` and `video/` have no file. Pictures: PNG or JPEG, best under about
+1000 pixels a side. Clips: MP4 with H.264 video (Main or Baseline profile) and AAC audio; 320 x 240 at up to 30 fps
+is recommended. Settings: "Show game video" (on by default) and "Game video audio" (off by default).
+
+Settings are saved in `GAMES/PaperPlane/settings.txt`, RetroArch's in `GAMES/PaperPlane/retroarch.cfg`, and a log
+of each boot in `GAMES/PaperPlane/logs/` (the newest 100 are kept).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `src/` | The menu and `pp-media`, the box art and clip decoder |
+| `art/icons/` | Source of the system icons |
+| `themes/` | Theme data |
+| `frontend/` | Files installed with the menu: start script, RetroArch configuration templates |
+| `third_party/` | Pinned upstream sources (`pins.json`) |
+| `scripts/` | Build scripts |
+| `tests/` | Host tests |
+
+## Build
+
+Requirements: as in PaperPlane's `README.md`, with PaperPlane's checkout beside this one (`../paperplane`, or set
+`PAPERPLANE_BASE`). Images are built from PaperPlane: `tools/make_image.sh --device <name> paperplane` runs this
+repository's `scripts/frontend.sh` and sets everything it needs. Output goes to `out/`.
+
+Run directly, `scripts/frontend.sh build` and the RetroArch tests need PaperPlane's Mesa and glvnd builds, given by
+settings with no default: `MESA_TARBALL` (Mesa install tarball), `GLVND_DIR` (glvnd run-time files) and
+`GL_BUILD_DIR` (glvnd build files); some package tests also need `GAMES_LIBS` (the games library set's `root/`) and
+`MESA_INSTALL` (Mesa install tree). A script that needs one stops and names it.
+
+## Test
+
+```sh
+sh tests/run_suites.sh --tier fast
+sh tests/run_suites.sh --tier full
+```
+
+The full tier needs the five settings above. Run it on its own, not beside a build or another test run.
+
+## Licence
+
+The menu is licensed under GPL-2.0-only; see `LICENSE`. Third-party components, including RetroArch and the cores,
+are listed in `THIRD_PARTY.md`. The Snes9x, PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for
+non-commercial use only; `PP_NONCOMMERCIAL=0 sh scripts/frontend.sh build quick` builds without them.

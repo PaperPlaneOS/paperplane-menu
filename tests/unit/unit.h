@@ -1,0 +1,69 @@
+/* The menu's unit tests (make unit): one file a module, tests/unit/<module>_test.c, each test a function
+ * test_<what>(void) that main.c runs in its order. CHECK, CHECK_EQ and CHECK_STR count a check and print a failed one
+ * with its file and line; main.c prints the count and exits 1 when any failed. helpers.c: stand-in files under a
+ * folder (g_dir). With the RK3326 as the chip (chip.c's default). GPL-2.0-only, see LICENSE. */
+#ifndef PP_UNIT_H
+#define PP_UNIT_H
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+extern int g_fail, g_checks;
+#define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; fprintf(stderr, "%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #c); } } while (0)
+#define CHECK_EQ(a, b) do { long long a_ = (long long)(a), b_ = (long long)(b); g_checks++; \
+	if (a_ != b_) { g_fail++; fprintf(stderr, "%s:%d: %s = %lld, want %lld\n", __FILE__, __LINE__, #a, a_, b_); } } while (0)
+#define CHECK_STR(a, b) do { g_checks++; if (strcmp((a), (b))) { g_fail++; \
+	fprintf(stderr, "%s:%d: \"%s\", want \"%s\"\n", __FILE__, __LINE__, (a), (b)); } } while (0)
+
+/* The frame's bytes at the screen's size (main sets the V4's, as the display would). */
+#define FRAME_BYTES ((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *pp_frame)
+
+/* helpers.c: files under g_dir, the folder a test stands in for /sys or GAMES with (its folders made as needed). */
+extern char g_dir[256];
+void put(const char *rel, const char *text, size_t len);
+void puts_(const char *rel, const char *text);
+void be32(const char *rel, uint32_t v); /* 4 bytes, big-endian, as a device tree's cells */
+struct pp_settings;
+void parse(struct pp_settings *s, const char *text); /* pp_settings_parse of a string */
+
+/* The tests, in main.c's order. */
+void test_stick(void);
+void test_input_test(void);
+void test_panel_and_wifi_fact(void);
+void test_settings(void);
+void test_settings_video(void);
+void test_resume(void);
+void test_resume_screen(void);
+void test_idle(void);
+void test_battery(void);
+void test_media_index(void);
+void test_settings_view_accent(void);
+void test_settings_theme(void);
+void test_themefile(void);
+void test_themepack(void);
+void test_themes(void);
+void test_hints(void);
+void test_grid_nav(void);
+void test_icons(void);
+void test_ra_config(void);
+void test_wifi_parse(void);
+void test_bt_parse(void);
+void test_keyboard(void);
+void test_log_prune(void);
+void test_tz(void);
+void test_fileops(void);
+void test_xfer(void);
+void test_testlog(void);
+void test_ports_exit(void);
+void test_ports_env_size(void);
+void test_port_mounts(void);
+void test_device_facts(void);
+void test_chip_tables(void);
+void test_net_mask(void);
+
+#endif

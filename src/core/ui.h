@@ -1,0 +1,107 @@
+/* PaperPlane menu: screens. Draws into pp_frame. No I/O except reading worker results.
+ * GPL-2.0-only, see LICENSE. */
+#ifndef PP_UI_H
+#define PP_UI_H
+
+#include "battery.h"
+#include "media.h"
+#include "media_proto.h"
+#include "pp.h"
+#include "settings.h"
+#include "wifi.h"
+#include "worker.h"
+
+/* ACT_RA_MENU: start RetroArch with no game, in its own menu. ACT_RA_RESET: "Reset RetroArch
+ * settings" confirmed. ACT_REBOOT: X in the power dialog. */
+enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
+                 ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
+};
+
+struct pp_launch_req {
+	char rom[4096];
+	const struct pp_system *sys;
+	char title[256];
+};
+
+void pp_ui_first_frame(void);
+/* The settings the Settings page shows and changes. Owned by the caller, same thread. */
+void pp_ui_bind_settings(struct pp_settings *s);
+/* The bound settings now hold the saved file (or its defaults if there is none): from here
+ * on the accent shows in the title bar too. */
+void pp_ui_settings_loaded(void);
+/* The text size step (draw.h PP_STEP_*: the device's base step, one more for Settings > Text size's
+ * Large): its fonts and layout from the next key or frame; Settings, where it does not fit at this
+ * step and size, drawn a step smaller (layout.h PP_SCREEN_SETTINGS). Never before the first frame,
+ * which is step 1's. Nothing happens for the step in force: returns 1 if the step changed. */
+int pp_ui_text_step(int step);
+/* The screen's size changed (main.c, the TV or the panel again): the fonts and layout of this step at the new size,
+ * whatever the step was (pp_ui_text_step's work, done again). tv: the output is the TV, where Art Book Next has no
+ * pack of its size (scripts/build_theme.py SIZES): the systems page is Hangar's list there (Proposed). */
+void pp_ui_resized(int step, int tv);
+/* The host's base step for a screen size (tests/layout_tour.py's references; pp_ui_layout_check). */
+int pp_ui_host_base_step(int w, int h);
+/* The systems page can be drawn: systems and settings both known (or the card failed). */
+int pp_ui_systems_known(void);
+/* Handles one press (or repeat). Returns what the main loop should do. ACT_SETTING: the
+ * setting in *changed was changed in the bound struct, for the caller to apply and save. */
+enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed);
+/* Redraws pp_frame from the state. Cheap: no I/O. */
+void pp_ui_draw(void);
+void pp_ui_set_battery(const struct pp_battery *b);
+/* PaperPlane's Wi-Fi summary from the status thread: the status bar's icon, the Settings row. */
+void pp_ui_set_wifi(const struct pp_wifi_summary *s);
+/* "14:05", or "" for no clock. */
+void pp_ui_set_clock(const char *text);
+/* Lines for the information part of the Settings page. */
+void pp_ui_set_display_info(const char *text);
+void pp_ui_set_version_info(const char *text);
+void pp_ui_set_osd(const char *text, uint64_t until_ms);
+void pp_ui_osd_expired(void);
+void pp_ui_banner(const char *text);
+/* A controller's toast (main.c, input.h pp_input_hotplug): a banner in the text colour; pp_ui_toast_expired takes it away
+ * if it is still that one. pp_ui_bt_row_shown (PP_BLUETOOTH): the Settings page shows its rows on an image with
+ * Bluetooth, so the Bluetooth row's value is read again (bt.h pp_bt_row_poll). */
+void pp_ui_toast(const char *text);
+void pp_ui_toast_expired(const char *text);
+int pp_ui_bt_row_shown(void);
+void pp_ui_launching(const char *title);
+/* A screen of one line while something runs that the menu waits for (Install PortMaster); NULL ends it. */
+void pp_ui_busy(const char *text);
+/* The resume boot's launch: its own screen, all black, no title bar: "Resuming", the game's name (title font), the
+ * system's full name, centred, over the game's last frame (pp_ui_resume_picture, NULL for none) darkened. */
+void pp_ui_resuming(const char *title, const char *system);
+void pp_ui_resume_picture(const struct pp_resume_screen *pic);
+void pp_ui_launch_done(void);
+void pp_ui_powering_off(void);
+void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */
+int pp_ui_is_loading(void);
+int pp_ui_in_settings(void);
+int pp_ui_power_asking(void); /* the "Power off?" question is up */
+void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */
+/* What the art area should show now, from memory only: active 0 when there is no art area
+ * on screen. Returns w->active. */
+int pp_ui_media_want(struct pp_media_want *w);
+/* The art area is the layout's (layout.h pp_layout.art): pictures and clips are asked for at its
+ * size (media.c). Draws only the art area into pp_frame, and where it is, for a new clip frame. */
+void pp_ui_draw_art(void);
+void pp_ui_art_rect(int *x, int *y, int *w, int *h);
+/* Files changed something under Roms: rel_a where the item was, rel_b where it is now (paths
+ * relative to GAMES; rel_b may be ""). Every folder of the menu's that it is in or under is
+ * listed again, with its box art and clips; systems_mask (bit i: pp_systems[i] has a game to
+ * show) gives the systems list. The decoded pictures are dropped (media.h pp_media_forget). */
+void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask);
+
+/* Art Book Next (carousel.h): a move or a fade-in is on screen, so frames are due every
+ * 16.7 ms (main.c); the moves since the last call (the test log's line); the screen has every picture
+ * and font it shows, is up and nothing moves (host scripts' waittheme; 1 when the screen is not shown). */
+int pp_ui_animating(void);
+int pp_ui_anim_moves(void);
+int pp_ui_theme_settled(void);
+
+/* Host tests: the layout's rules and every screen's at 720x540, 720x480 and the sizes to come, at the
+ * steps used there, one line each on stdout ("layout_check 720x540 step 1 (Normal) ok", "layout_check
+ * 640x480 step 2 (Large) ok (Settings at the step below)"), and a layout_note line for each text drawn
+ * in the smaller font. 0, or -1 if a rule does not hold. */
+int pp_ui_layout_check(void);
+
+#endif

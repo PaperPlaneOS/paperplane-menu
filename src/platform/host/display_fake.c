@@ -1,0 +1,225 @@
+/* PaperPlane menu: fake display for host tests. Holds scanout memory in RAM and writes it
+ * to <PP_FRAMES>/<name>.fb on request. Its size: PP_FAKE_SIZE=<w>x<h>, by default the panel's
+ * (pp.h pp_panel: the platform's PP_PANEL_W, or pp_screen=WxH, the environment's on the host).
+ * GPL-2.0-only, see LICENSE. */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "display.h"
+
+struct pp_display {
+	struct pp_scanout scanout;
+	uint8_t *mem;
+	int kms;
+	/* The TV (display.h): its own memory at its size while it is the output; the panel's kept. */
+	int tv;
+	unsigned tv_mhz;
+	uint8_t *panel_mem, *tv_mem, *dark;
+	struct pp_scanout panel;
+};
+
+static uint8_t *g_panel_memory; /* survives close, as fb0 does */
+
+const char *pp_display_name(const struct pp_display *d) { return d->kms ? "fake-kms" : "fake"; }
+const struct pp_scanout *pp_display_scanout(const struct pp_display *d) { return &d->scanout; }
+
+struct pp_display *pp_display_open(int rot180, const char *which, char *why, size_t whylen)
+{
+	(void)which;
+	if (getenv("PP_FAKE_DISPLAY_FAIL")) {
+		snprintf(why, whylen, "fake display told to fail");
+		return NULL;
+	}
+	int w = pp_panel.w, h = pp_panel.h;
+	const char *size = getenv("PP_FAKE_SIZE");
+	if (size && sscanf(size, "%dx%d", &w, &h) != 2) w = h = 0;
+	if (pp_screen_set(w, h) < 0) {
+		snprintf(why, whylen, "fake display: size %dx%d refused (screen %dx%d)", w, h, pp_screen.w, pp_screen.h);
+		return NULL;
+	}
+	if (!g_panel_memory) g_panel_memory = calloc((size_t)w * (size_t)h, 4);
+	struct pp_display *d = calloc(1, sizeof *d);
+	if (!d || !g_panel_memory) {
+		free(d);
+		snprintf(why, whylen, "out of memory");
+		return NULL;
+	}
+	d->mem = g_panel_memory;
+	d->scanout.base = d->mem;
+	d->scanout.stride = (size_t)w * 4;
+	d->scanout.fmt = PP_FMT_XRGB8888;
+	d->scanout.rot180 = rot180;
+	return d;
+}
+
+void pp_display_restore(struct pp_display *d) { (void)d; }
+
+struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
+{
+	if (getenv("PP_FAKE_KMS_FAIL")) {
+		snprintf(why, whylen, "fake KMS told to fail");
+		return NULL;
+	}
+	struct pp_display *d = pp_display_open(rot180, NULL, why, whylen);
+	if (!d) return NULL;
+	d->kms = 1;
+	/* PP_FAKE_KMS_OWN_MEMORY=1: a buffer of its own, black, as on the device (its frame then shows what the hand-over
+	 * copied into it); by default the panel memory fb0 uses. Never freed: host tests only. */
+	if (getenv("PP_FAKE_KMS_OWN_MEMORY")) {
+		uint8_t *mem = calloc((size_t)pp_screen.w * (size_t)pp_screen.h, 4);
+		if (mem) d->mem = d->scanout.base = mem;
+	}
+	return d;
+}
+int pp_display_is_kms(const struct pp_display *d) { return d && d->kms; }
+unsigned pp_display_refresh_mhz(const struct pp_display *d) { return d && d->tv ? d->tv_mhz : d && d->kms ? 59999 : 0; }
+int pp_display_release_for_game(struct pp_display *d) { (void)d; return 0; }
+/* PP_FAKE_TAKE_BACK_FAIL: the calls (counted from 1, the hand-over's included) that fail, as a comma list ("2,3": a
+ * game's exit and its retry, as when a port still holds the card). */
+int pp_display_take_back(struct pp_display *d, char *report, size_t len)
+{
+	static int calls;
+	char list[64], *tok, *save = NULL;
+	const char *f = getenv("PP_FAKE_TAKE_BACK_FAIL");
+	calls++;
+	snprintf(list, sizeof list, ",%s,", f ? f : "");
+	for (tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save))
+		if (atoi(tok) == calls) {
+			snprintf(report, len, "fake master=Resource busy ok=0");
+			return -1;
+		}
+	snprintf(report, len, "fake ok=1");
+	return 0;
+}
+void pp_display_close(struct pp_display *d) { free(d); }
+
+#include "drm_abi.h"
+#include "hdmi.h"
+/* PP_FAKE_HDMI_MODES: the TV's modes, "WxH@mHz" separated by commas, an "i" after the size for an interlaced one
+ * ("1920x1080i@60000"); unset: 1280x720@60000 and 640x480@59940. PP_FAKE_TV_FAIL=1: the TV's CRTC refuses. */
+int pp_display_tv_modes(struct pp_display *d, struct drm_mode_modeinfo *modes, int max, int *n)
+{
+	const char *s = getenv("PP_FAKE_HDMI_MODES");
+	if (!s) s = "1280x720@60000,640x480@59940";
+	/* The connector's edid file there and empty: the kernel's 5 modes without EDID (drm_add_modes_noedid up to
+	 * 1024x768; 640x480@59.940 its 5th). */
+	char path[220];
+	snprintf(path, sizeof path, "%s/class/drm/card0-HDMI-A-1/edid", pp_env("PP_SYSFS", "/sys"));
+	FILE *ef = fopen(path, "r");
+	if (ef) {
+		if (fgetc(ef) == EOF) s = "1024x768@60004,800x600@60317,800x600@56250,848x480@60000,640x480@59940";
+		fclose(ef);
+	}
+	*n = 0;
+	if (!pp_display_is_kms(d)) return -1;
+	while (*s && *n < max) {
+		char *e;
+		unsigned long w = strtoul(s, &e, 10);
+		if (*e != 'x') break;
+		unsigned long h = strtoul(e + 1, &e, 10);
+		int il = *e == 'i';
+		if (il) e++;
+		if (*e != '@') break;
+		unsigned long mhz = strtoul(e + 1, &e, 10);
+		struct drm_mode_modeinfo *m = &modes[(*n)++];
+		memset(m, 0, sizeof *m);
+		m->hdisplay = (uint16_t)w;
+		m->vdisplay = (uint16_t)h;
+		m->htotal = 1000;
+		m->vtotal = 1000; /* the rate in mHz is the clock in kHz */
+		m->clock = (uint32_t)mhz;
+		m->flags = il ? 1u << 4 : 0;
+		if (*e != ',') break;
+		s = e + 1;
+	}
+	return pp_hdmi_status() == 1;
+}
+
+int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *m, char *why, size_t len)
+{
+	if (!pp_display_is_kms(d) || d->tv) { snprintf(why, len, "not on the panel's KMS buffer"); return -1; }
+	pp_display_dark(d, 0);
+	uint8_t *mem = calloc((size_t)m->hdisplay * m->vdisplay, 4);
+	if (!mem) { snprintf(why, len, "out of memory"); return -1; }
+	d->panel_mem = d->mem;
+	d->panel = d->scanout;
+	d->tv_mem = d->mem = mem;
+	d->scanout.base = mem;
+	d->scanout.stride = (size_t)m->hdisplay * 4;
+	d->scanout.rot180 = 0;
+	d->tv_mhz = pp_hdmi_mode_mhz(m);
+	d->tv = 1;
+	return 0;
+}
+
+int pp_display_tv_show(struct pp_display *d, char *report, size_t len)
+{
+	if (getenv("PP_FAKE_TV_FAIL")) {
+		snprintf(report, len, "fake tv_on=refused");
+		d->mem = d->panel_mem;
+		d->scanout = d->panel;
+		free(d->tv_mem);
+		d->tv_mem = NULL;
+		d->tv = 0;
+		return -1;
+	}
+	snprintf(report, len, "fake tv_on=ok");
+	return 0;
+}
+
+void pp_display_panel_prepare(struct pp_display *d)
+{
+	if (!d || !d->tv) return;
+	pp_display_dark(d, 0);
+	d->mem = d->panel_mem;
+	d->scanout = d->panel;
+	d->tv = 0;
+}
+
+int pp_display_panel_show(struct pp_display *d, char *report, size_t len)
+{
+	free(d->tv_mem);
+	d->tv_mem = NULL;
+	snprintf(report, len, "fake panel_on=ok");
+	return 0;
+}
+
+int pp_display_on_tv(const struct pp_display *d) { return d && d->tv; }
+
+void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
+{
+	snprintf(report, len, d && d->tv ? "fake" : "skipped");
+}
+
+void pp_display_dark(struct pp_display *d, int dark)
+{
+	if (!d) return;
+	size_t n = (size_t)pp_screen.w * (size_t)pp_screen.h * 4;
+	if (dark && !d->dark) {
+		uint8_t *b = calloc(1, n);
+		if (!b) return;
+		memset(d->mem, 0, n);
+		d->dark = b;
+		d->scanout.base = b;
+	} else if (!dark && d->dark) {
+		d->scanout.base = d->mem;
+		free(d->dark);
+		d->dark = NULL;
+	}
+}
+const char *pp_display_kms_seen(const struct pp_display *d) { return d && d->kms ? "fake" : ""; }
+
+void pp_display_snapshot(const struct pp_display *d, const char *name)
+{
+	char path[1024];
+	const char *dir = getenv("PP_FRAMES");
+	if (!dir || !d) return;
+	snprintf(path, sizeof path, "%s/%s.fb", dir, name);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0) return;
+	if (write(fd, d->mem, (size_t)pp_screen.w * (size_t)pp_screen.h * 4) < 0) { /* test fails on the missing frame */ }
+	close(fd);
+}

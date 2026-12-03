@@ -1,0 +1,172 @@
+/* PaperPlane menu: timing and event log. GPL-2.0-only, see LICENSE.
+ *
+ * Every line goes to stdout at once. PaperPlane sends a frontend's stdout to
+ * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into the boot record on
+ * BOOT. Lines also collect in memory, and the worker copies them to
+ * GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records. */
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "pp.h"
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_buf[256 * 1024];
+static size_t g_used;
+static size_t g_written;
+static int g_boot_no = -1;
+
+uint64_t pp_now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+const char *pp_env(const char *name, const char *fallback)
+{
+	const char *v = getenv(name);
+	return v && *v ? v : fallback;
+}
+
+static void emit(const char *line, size_t n)
+{
+	if (write(1, line, n) < 0) { /* stdout gone: the buffer still has it */ }
+	pthread_mutex_lock(&g_lock);
+	if (g_used + n <= sizeof g_buf) {
+		memcpy(g_buf + g_used, line, n);
+		g_used += n;
+	}
+	pthread_mutex_unlock(&g_lock);
+}
+
+void pp_log(const char *fmt, ...)
+{
+	char line[768];
+	va_list ap;
+	int n = snprintf(line, sizeof line, "%llu note ", (unsigned long long)pp_now_ms());
+	va_start(ap, fmt);
+	int m = vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
+	va_end(ap);
+	if (m < 0) return;
+	n += m >= (int)sizeof line - n - 1 ? (int)sizeof line - n - 2 : m;
+	line[n++] = '\n';
+	emit(line, (size_t)n);
+}
+
+void pp_log_event(const char *event, const char *fmt, ...)
+{
+	char line[768];
+	va_list ap;
+	int n = snprintf(line, sizeof line, "%llu %s", (unsigned long long)pp_now_ms(), event);
+	if (fmt && *fmt) {
+		line[n++] = ' ';
+		va_start(ap, fmt);
+		int m = vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
+		va_end(ap);
+		if (m > 0) n += m >= (int)sizeof line - n - 1 ? (int)sizeof line - n - 2 : m;
+	}
+	line[n++] = '\n';
+	emit(line, (size_t)n);
+}
+
+/* The next number from logs/boot_count.txt. Empty or damaged, as after a pulled card,
+ * counts as 0: a number is reused, nothing breaks. */
+static int next_boot_no(const char *dir)
+{
+	char path[512], buf[32];
+	int no = 0;
+	snprintf(path, sizeof path, "%s/boot_count.txt", dir);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		ssize_t n = read(fd, buf, sizeof buf - 1);
+		close(fd);
+		if (n > 0) { buf[n] = 0; no = atoi(buf); }
+	}
+	no = no < 0 || no > 99998 ? 0 : no;
+	no++;
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd >= 0) {
+		int n = snprintf(buf, sizeof buf, "%d\n", no);
+		if (write(fd, buf, (size_t)n) < 0) { /* next boot reuses a number */ }
+		close(fd);
+	}
+	return no;
+}
+
+/* On this platform one flush at a time, and the boot number under the same lock (the test-only markers are
+ * flushed from the main thread; the sleep loop's files take the number: pp_log_boot_no). */
+static int flush_to_card(const char *games_root);
+static pthread_mutex_t g_flush_lock = PTHREAD_MUTEX_INITIALIZER;
+int pp_log_flush_to_card(const char *games_root)
+{
+	pthread_mutex_lock(&g_flush_lock);
+	int rc = flush_to_card(games_root);
+	pthread_mutex_unlock(&g_flush_lock);
+	return rc;
+}
+static int flush_to_card(const char *games_root)
+{
+	static char copy[sizeof g_buf];
+	char dir[400], path[512];
+	size_t used;
+
+	snprintf(dir, sizeof dir, "%s/PaperPlane/logs", games_root);
+	if (g_boot_no < 0) g_boot_no = next_boot_no(dir);
+	pthread_mutex_lock(&g_lock);
+	used = g_used;
+	memcpy(copy, g_buf, used);
+	pthread_mutex_unlock(&g_lock);
+	if (used == g_written) return 0;
+
+	/* Appended, not rewritten: a pulled card keeps what was already flushed. */
+	snprintf(path, sizeof path, "%s/boot-%05d.txt", dir, g_boot_no);
+	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	if (fd < 0) return -1;
+	ssize_t n = write(fd, copy + g_written, used - g_written);
+	if (n > 0) g_written += (size_t)n;
+	fsync(fd);
+	close(fd);
+	return n < 0 ? -1 : 0;
+}
+
+/* The test-only sleep loop's files (sleep_h700.h) take the log's number: its first flush's, or, if no flush has
+ * run yet, the next one, taken here. Their writer thread asks, never the main thread. */
+int pp_log_boot_no(const char *games_root)
+{
+	pthread_mutex_lock(&g_flush_lock);
+	if (g_boot_no < 0) {
+		char dir[400];
+		snprintf(dir, sizeof dir, "%s/PaperPlane/logs", games_root);
+		g_boot_no = next_boot_no(dir);
+	}
+	int n = g_boot_no;
+	pthread_mutex_unlock(&g_flush_lock);
+	return n;
+}
+
+#ifdef PP_HOST
+/* Host tests only (src/platform/host/input_fake.c, the script's "waitlog TEXT"): 1 once TEXT is in what has been
+ * logged from byte *from on, and *from then just past it, so that waits in a row each want a later line. */
+int pp_log_host_seen(const char *text, size_t *from)
+{
+	size_t n = strlen(text);
+	int found = 0;
+	pthread_mutex_lock(&g_lock);
+	for (size_t i = *from; n && i + n <= g_used; i++) {
+		if (!memcmp(g_buf + i, text, n)) {
+			*from = i + n;
+			found = 1;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+#endif

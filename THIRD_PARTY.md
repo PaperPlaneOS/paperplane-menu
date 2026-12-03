@@ -1,0 +1,63 @@
+# Third-party components
+
+The PaperPlane menu and its media helper are licensed under GPL-2.0-only; see `LICENSE`. Third-party components
+keep their own licences. `third_party/pins.json` pins the menu's own sources; PaperPlane's package recipes pin
+RetroArch and the cores.
+
+The Snes9x, PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for non-commercial use only. They are
+listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
+
+## Menu and media helper
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| musl | MIT | https://musl.libc.org |
+| QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
+| Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |
+| LZ4 block decoder | BSD-2-Clause | https://github.com/lcdyk0517/Clone-u-boot |
+| FFmpeg 8.0, decoders only | LGPL-2.1-or-later | https://ffmpeg.org |
+| zlib | Zlib | https://zlib.net |
+| tinyalsa | BSD-3-Clause | https://github.com/tinyalsa/tinyalsa |
+| PortMaster `libgl` configuration | MIT | https://github.com/PortsMaster/PortMaster-GUI |
+
+## RetroArch
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| RetroArch 1.22 | GPL-3.0-or-later | https://github.com/libretro/RetroArch |
+| Code built into RetroArch: libretro-common, BearSSL, rcheevos, glslang, SPIRV-Cross, stb, dr_libs, ibxm, libFLAC, LZMA SDK, Zstandard, libchdr, zlib | MIT, BSD-3-Clause, Apache-2.0, Zlib, public domain and others listed in each component | https://github.com/libretro/RetroArch |
+| RetroArch assets: icons and fonts | CC-BY-4.0; fonts OFL-1.1, Apache-2.0, Bitstream-Vera and M+ licences | https://github.com/libretro/retroarch-assets |
+| Joypad profiles | MIT | https://github.com/libretro/retroarch-joypad-autoconfig |
+
+## libretro cores
+
+| Core | Licence | Source |
+| --- | --- | --- |
+| gpSP | GPL-2.0-or-later | https://github.com/libretro/gpsp |
+| Gambatte | GPL-2.0-only | https://github.com/libretro/gambatte-libretro |
+| FCEUmm | GPL-2.0-or-later | https://github.com/libretro/libretro-fceumm |
+| Snes9x | Snes9x licence, non-commercial | https://github.com/libretro/snes9x |
+| PCSX ReARMed | GPL-2.0 | https://github.com/libretro/pcsx_rearmed |
+| PicoDrive | PicoDrive licence, non-commercial | https://github.com/irixxxx/picodrive |
+| mGBA | MPL-2.0 | https://github.com/libretro/mgba |
+| Beetle PCE Fast | GPL-2.0-or-later | https://github.com/libretro/beetle-pce-fast-libretro |
+| RACE | GPL-2.0-or-later | https://github.com/libretro/race |
+| fake-08 | MIT | https://github.com/jtothebell/fake-08 |
+| PokeMini | GPL-3.0-or-later | https://github.com/libretro/PokeMini |
+| Beetle WonderSwan | GPL-2.0-or-later | https://github.com/libretro/beetle-wswan-libretro |
+| ParaLLEl N64 | GPL-2.0; Angrylion RDP: No licence stated | https://github.com/libretro/parallel-n64 |
+| Flycast VL | GPL-2.0 | https://github.com/libretro/flycast |
+
+## Art Book Next theme
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| Art Book Next for ES-DE, by Anthony Caccese (adapted) | CC-BY-NC-SA-2.0 | https://github.com/anthonycaccese/art-book-next-es-de |
+| Mulish and Changa One fonts | OFL-1.1 | https://github.com/googlefonts/mulish, https://github.com/google/fonts |
+
+Included with the permission of its author. Credits for the theme's artwork and fonts are listed in
+`themes/art-book-next/README.txt`.
+
+## Build tools
+
+Not installed on the device: Homebrew's FFmpeg, for test media, and LZ4, for the theme's pictures.

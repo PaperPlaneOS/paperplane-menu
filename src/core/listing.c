@@ -1,0 +1,212 @@
+/* PaperPlane menu: reading and sorting a folder. GPL-2.0-only, see LICENSE.
+ *
+ * vfat gives the type in d_type without a stat (fs/fat/dir.c), so a listing of thousands
+ * of files is one getdents stream with no per-file reads. */
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "listing.h"
+
+#define MAX_ITEMS 200000u
+
+static const char *ext_of(const char *name)
+{
+	const char *dot = strrchr(name, '.');
+	return (dot && dot != name && dot[1]) ? dot + 1 : NULL;
+}
+
+size_t pp_name_shown(const char *name)
+{
+	const char *ext = ext_of(name);
+	return ext ? (size_t)(ext - 1 - name) : strlen(name);
+}
+
+unsigned pp_media_dir_kind(const char *name)
+{
+	if (!strcasecmp(name, "boxart")) return MD_BOXART;
+	if (!strcasecmp(name, "video")) return MD_VIDEO;
+	if (!strcasecmp(name, ".media")) return MD_MEDIA;
+	if (!strcasecmp(name, ".videos")) return MD_VIDEOS;
+	return 0;
+}
+
+int pp_name_visible(const char *name, int is_dir, const char *const *exts)
+{
+	if (name[0] == '.' || name[0] == 0) return 0; /* ".", "..", hidden, and macOS "._x" */
+	if (is_dir) {
+		if (exts && exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS)) return 0; /* a list of files only (Ports) */
+		/* What a Mac or a PC leaves on a card, and the menu's own media folders */
+		return strcmp(name, "System Volume Information") && strcmp(name, "__MACOSX") && !pp_media_dir_kind(name);
+	}
+	if (!exts) return 1;
+	if (exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS)) exts++; /* folders were answered above: none */
+	const char *e = ext_of(name);
+	if (!e) return 0;
+	for (; *exts; exts++) {
+		if (!strcasecmp(e, *exts)) return 1;
+	}
+	return 0;
+}
+
+int pp_name_cmp(const char *a, const char *b)
+{
+	const unsigned char *x = (const unsigned char *)a, *y = (const unsigned char *)b;
+	for (;;) {
+		if (isdigit(*x) && isdigit(*y)) {
+			const unsigned char *xs = x, *ys = y;
+			while (*xs == '0') xs++;
+			while (*ys == '0') ys++;
+			const unsigned char *xe = xs, *ye = ys;
+			while (isdigit(*xe)) xe++;
+			while (isdigit(*ye)) ye++;
+			if (xe - xs != ye - ys) return (xe - xs) < (ye - ys) ? -1 : 1;
+			for (; xs < xe; xs++, ys++) {
+				if (*xs != *ys) return *xs < *ys ? -1 : 1;
+			}
+			x = xe;
+			y = ye;
+			continue;
+		}
+		int cx = tolower(*x), cy = tolower(*y);
+		if (cx != cy) return cx < cy ? -1 : 1;
+		if (!*x) return 0;
+		x++;
+		y++;
+	}
+}
+
+/* qsort takes no context argument, and qsort_r is not in every libc the menu is built with. Only the worker sorts. */
+static _Thread_local const char *t_pool;
+
+static int item_cmp(const void *pa, const void *pb)
+{
+	const struct pp_item *a = pa, *b = pb;
+	if (a->is_dir != b->is_dir) return a->is_dir ? -1 : 1;
+	return pp_name_cmp(t_pool + a->off, t_pool + b->off);
+}
+
+static int entry_is_dir(DIR *d, const struct dirent *e)
+{
+	if (e->d_type == DT_DIR) return 1;
+	if (e->d_type != DT_UNKNOWN && e->d_type != DT_LNK) return 0;
+	struct stat st;
+	if (fstatat(dirfd(d), e->d_name, &st, 0) < 0) return 0;
+	return S_ISDIR(st.st_mode);
+}
+
+int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
+                atomic_uint *progress, void (*pause_check)(void))
+{
+	struct pp_listing l = { NULL, 0, NULL, 0 };
+	size_t item_cap = 256, pool_cap = 16384, pool_used = 0;
+	DIR *d = opendir(path);
+	if (!d) return -1;
+	l.items = malloc(item_cap * sizeof *l.items);
+	l.pool = malloc(pool_cap);
+	if (!l.items || !l.pool) goto oom;
+
+	struct dirent *e;
+	unsigned seen = 0;
+	while ((e = readdir(d))) {
+		if ((++seen & 0xFF) == 0 && pause_check) pause_check();
+		int is_dir = entry_is_dir(d, e);
+		if (is_dir) l.media_dirs |= pp_media_dir_kind(e->d_name); /* no extra read: it is in this stream */
+		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
+		if (l.count >= MAX_ITEMS) break;
+		size_t len = strlen(e->d_name);
+		if (l.count == item_cap) {
+			item_cap *= 2;
+			void *n = realloc(l.items, item_cap * sizeof *l.items);
+			if (!n) goto oom;
+			l.items = n;
+		}
+		if (pool_used + len + 1 > pool_cap) {
+			while (pool_used + len + 1 > pool_cap) pool_cap *= 2;
+			void *n = realloc(l.pool, pool_cap);
+			if (!n) goto oom;
+			l.pool = n;
+		}
+		memcpy(l.pool + pool_used, e->d_name, len + 1);
+		struct pp_item *it = &l.items[l.count++];
+		it->off = (uint32_t)pool_used;
+		it->is_dir = (uint32_t)is_dir;
+		it->shown = (uint32_t)(is_dir ? len : pp_name_shown(l.pool + pool_used));
+		pool_used += len + 1;
+		if (progress && (l.count & 0xFF) == 0) atomic_store(progress, (unsigned)l.count);
+	}
+	closedir(d);
+	t_pool = l.pool;
+	qsort(l.items, l.count, sizeof *l.items, item_cmp);
+	if (progress) atomic_store(progress, (unsigned)l.count);
+	*out = l;
+	return 0;
+oom:
+	closedir(d);
+	free(l.items);
+	free(l.pool);
+	errno = ENOMEM;
+	return -1;
+}
+
+int pp_dir_has_visible(const char *path, const char *const *exts)
+{
+	DIR *d = opendir(path);
+	if (!d) return -1;
+	struct dirent *e;
+	int found = 0;
+	while (!found && (e = readdir(d))) {
+		found = pp_name_visible(e->d_name, entry_is_dir(d, e), exts);
+	}
+	closedir(d);
+	return found;
+}
+
+/* pp_count_games in path[0..len), one buffer for every depth: a folder's name is added after len and
+ * cut off again. */
+static int count_in(char *path, size_t len, size_t cap, const char *const *exts, int depth, int (*stop)(void),
+                    unsigned *games, unsigned *folders)
+{
+	if (depth > PP_COUNT_DEPTH_MAX) return 0;
+	DIR *d = opendir(path);
+	if (!d) return -1;
+	(*folders)++;
+	struct dirent *e;
+	unsigned seen = 0;
+	int rc = 0;
+	while ((e = readdir(d))) {
+		if ((++seen & 0x3F) == 0 && stop && stop()) { rc = 1; break; }
+		int is_dir = entry_is_dir(d, e);
+		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
+		if (!is_dir) { (*games)++; continue; }
+		size_t n = strlen(e->d_name);
+		if (len + 1 + n + 1 > cap) continue; /* a path longer than any list opens */
+		path[len] = '/';
+		memcpy(path + len + 1, e->d_name, n + 1);
+		int r = count_in(path, len + 1 + n, cap, exts, depth + 1, stop, games, folders);
+		path[len] = 0;
+		if (r > 0 || (stop && stop())) { rc = 1; break; }
+	}
+	closedir(d);
+	return rc;
+}
+
+int pp_count_games(const char *path, const char *const *exts, int depth, int (*stop)(void),
+                   unsigned *games, unsigned *folders)
+{
+	char buf[4096];
+	size_t len = strlen(path);
+	if (len >= sizeof buf) { errno = ENAMETOOLONG; return -1; }
+	memcpy(buf, path, len + 1);
+	return count_in(buf, len, sizeof buf, exts, depth, stop, games, folders);
+}
+
+void pp_listing_free(struct pp_listing *l)
+{
+	free(l->items);
+	free(l->pool);
+	memset(l, 0, sizeof *l);
+}

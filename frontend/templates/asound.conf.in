@@ -1,0 +1,28 @@
+@asound_header@
+#
+@asound_default_why@
+# audio_device = "direct"  to PaperPlane/retroarch-append.cfg on GAMES.
+@asound_env_why@
+pcm.!default {
+	type plug
+@asound_default_slave@
+}
+pcm.pp_mix {
+	type dmix
+	ipc_key 7281
+	slave {
+		pcm "hw:0,0"
+		rate 44100
+		period_size 1024
+		buffer_size 8192
+	}
+}
+pcm.direct {
+	type plug
+	slave.pcm "hw:0,0"
+}
+@asound_tv@
+ctl.!default {
+	type hw
+	card 0
+}

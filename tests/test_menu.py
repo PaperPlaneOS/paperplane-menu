@@ -1,0 +1,5438 @@
+#!/usr/bin/env python3
+"""Host tests of the menu: folder listing, long names, empty cases, launch and return.
+
+Runs out/host/pp-menu-host with a fake display, scripted buttons and a stand-in RetroArch.
+Frames go to out/test-frames as PNG, seen as the panel would show them.
+Run with: python3 -I tests/test_menu.py"""
+import concurrent.futures
+import os
+import re
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+BIN = os.environ.get("PP_MENU_BIN", os.path.join(ROOT, "out", "host", "pp-menu-host"))
+FRAMES = os.environ.get("PP_TEST_FRAMES", os.path.join(ROOT, "out", "test-frames"))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import exec_cache  # noqa: E402  stand-ins written once and linked (macOS's first-exec check)
+import frames_to_png  # noqa: E402
+
+
+def end_group(p):
+    """SIGKILLs what is left of the process group of p, started with start_new_session=True."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def stalled(p, word, ms):
+    """Reads p's output; at the first line with word, stops p for ms (a machine too busy to run it), then on."""
+    lines = []
+    for ln in p.stdout:
+        lines.append(ln)
+        if word and word in ln:
+            os.kill(p.pid, signal.SIGSTOP)
+            time.sleep(ms / 1000)
+            os.kill(p.pid, signal.SIGCONT)
+            word = None
+    return "".join(lines)
+
+
+# A script's event wait that reached its time limit (src/platform/host/input_fake.c): the event never came.
+GAVE_UP = re.compile(r"^script: .*(?:gave up after|not there after) .*$", re.M)
+
+
+class MenuTimeout(subprocess.TimeoutExpired):
+    """A menu run past its time limit: the message ends with the script's last line on stderr (input_fake.c's
+    "script: ..."), which names the wait that had not ended, if any."""
+
+    def __str__(self):
+        err = self.stderr or ""
+        if isinstance(err, bytes):
+            err = err.decode(errors="replace")
+        last = [ln for ln in err.splitlines() if ln.startswith("script: ")]
+        return super().__str__() + (f" (last script line on stderr: {last[-1]})" if last else "")
+
+
+def run_menu(argv, timeout, stall=None, **kw):
+    """subprocess.run(argv, capture_output=True, text=True, timeout=timeout) in a session of its own.
+    RetroArch runs in the menu's process group: after a timeout or a crash mid-game the stand-in
+    RetroArch would be left running. Whatever is left of the group is killed when the run ends.
+    stall (word, ms): the menu stopped for ms at its first output line with word (stalled)."""
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, **kw)
+    try:
+        try:
+            if stall:
+                pool = concurrent.futures.ThreadPoolExecutor(2)
+                fo, fe = pool.submit(stalled, p, *stall), pool.submit(p.stderr.read)
+                pool.shutdown(wait=False)
+                try:
+                    p.wait(timeout=timeout)
+                finally:
+                    if p.returncode is None:
+                        end_group(p)  # the readers end with the pipes
+                    out, err = fo.result(), fe.result()
+            else:
+                out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            end_group(p)
+            if not stall:
+                out, err = p.communicate()
+            raise MenuTimeout(argv, timeout, out, err)
+    finally:
+        end_group(p)
+    gave_up = GAVE_UP.search(err or "")
+    if gave_up:
+        raise AssertionError(f"a script wait gave up ({gave_up.group(0)}):\n{out}\n--- stderr ---\n{err}")
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+FAKE_RA = """#!/bin/sh
+# Stand-in for RetroArch. Records its arguments and environment, then acts on $FAKE_RA_MODE.
+printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
+env > "$PAPERPLANE_RUN/ra-env"
+echo "PP_TIMING ra_main 1000"
+# 0003-resume-into-game.patch's part. At a quit with the menu's request: the state (FAKE_RESUME_RESULT=ok, the default),
+# with FAKE_SCREEN_FILE the screen file beside it, or that result as it is (fresh, unsupported, none, failed why=x), in
+# the result file and the log.
+resume_quit() {
+  [ -f "$PAPERPLANE_RUN/resume-request" ] || return 0
+  t=$(cat "$PAPERPLANE_RUN/resume-request"); rm -f "$PAPERPLANE_RUN/resume-request"
+  r=${FAKE_RESUME_RESULT:-ok}
+  sc=" screen=0 screen_ms=0 screen_from=none"
+  if [ -n "$FAKE_SCREEN_FILE" ] && [ "$r" = ok ]; then
+    cp "$FAKE_SCREEN_FILE" "$(dirname "$t")/screen" && sc=" screen=$(wc -c < "$FAKE_SCREEN_FILE" | tr -d ' ') screen_ms=1 screen_from=core"
+  fi
+  if [ "$r" = ok ]; then printf 'a resume state' > "$t.tmp" && mv "$t.tmp" "$t" && r="ok bytes=$(wc -c < "$t" | tr -d ' ') raw=14 ms=1$sc"; fi
+  echo "resume $r" >> "$PAPERPLANE_RUN/ra-args"
+  echo "$r" > "$PAPERPLANE_RUN/resume-result"; echo "PP_RESUME save=$r"
+}
+# Up: the game's first "ingame" line waits for this file (PP_FAKE_GAME_UP, src/platform/host/input_fake.c), the mode's TERM
+# trap set first (the same trap as its case below). A new script's first run on macOS can take from 15 ms to over 1.5 s: a
+# stop asked for before this found no trap. quit (slowterm, baseterm) is set before the trap: a stop that comes before
+# the mode's loop is kept.
+quit=0
+case "$FAKE_RA_MODE" in
+  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit 0' TERM ;;
+  ignore) trap '' TERM ;;
+  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; quit=1' TERM ;;
+  baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM ;;
+esac
+[ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
+# At the start, with PP_RESUME_LOAD: the state loads, or (FAKE_RESUME_LOAD=fail, or no file) RetroArch ends with 75.
+if [ -n "$PP_RESUME_LOAD" ]; then
+  echo "load $PP_RESUME_LOAD" >> "$PAPERPLANE_RUN/ra-args"
+  if [ "${FAKE_RESUME_LOAD:-ok}" = fail ] || [ ! -f "$PP_RESUME_LOAD" ]; then echo "PP_RESUME load=failed why=read"; exit 75; fi
+  echo "PP_RESUME load=ok bytes=14 frames=1 ms=1"
+fi
+echo "PP_TIMING ra_first_frame 1234"
+case "$FAKE_RA_MODE" in
+  crash) kill -SEGV $$ ;;
+  fail) exit 1 ;;
+  # RetroArch's key lines on the RG SP (its ra_log, test boots only): never the V4's.
+  errlog) echo "[ERROR] stand-in error line"; echo "[KMS] stand-in driver line"; exit 0 ;;
+  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit 0' TERM; i=0; while [ $i -lt ${FAKE_RA_WAIT:-400} ]; do sleep 0.02; i=$((i+1)); done; exit 5 ;;
+  ignore) trap '' TERM; while :; do sleep 0.02; done ;;
+  # RetroArch's own menu: "Save Current Configuration", sent to GAMES by the patch.
+  save) printf 'saved_by = "fake"\n' > "$PP_RA_CONFIG_SAVE"; echo "PP_CONFIG_SAVED $PP_RA_CONFIG_SAVE"; exit 0 ;;
+  # Takes a while to close after SIGTERM, as a big save state would; counts every SIGTERM.
+  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; quit=1' TERM; i=0
+    while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
+    i=0; while [ $i -lt 75 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
+  # PaperPlane powering off: the whole session gets SIGTERM, the menu and RetroArch alike.
+  baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM; sleep 0.3; kill -TERM $PPID $$
+    i=0; while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
+    i=0; while [ $i -lt 25 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
+  *) sleep 0.05; exit 0 ;;
+esac
+"""
+
+
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from systems_list import chip_cores, chip_systems  # noqa: E402  the rk3326's list of systems (src/core/systems.h)
+
+CORES = chip_cores("rk3326")  # stand-in core files, one per core of the chip's systems
+# One folder per system of the chip's list, in its order, with an extension each accepts (src/core/systems.c).
+EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
+       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PCE": "pce",
+       "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8"}
+# The game systems of the chip's list. Ports (last on it since Linux 7.2) shows only with a script in Roms/PORTS, which
+# these cards do not have: tests/test_rk3326_ports.py and test_ports.py have Ports.
+SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326") if s != "PORTS"}
+
+
+def battery(sysfs, pct, status, ac=0, mv=3987000):
+    """Stand-in /sys/class/power_supply, as Linux 7.2's rk817 driver gives it on this device: no AC
+    supply, so ac is the charger's online (rk817-charger, type USB)."""
+    for rel, value in (("battery/capacity", pct), ("battery/status", status), ("battery/voltage_avg", mv),
+                       ("rk817-charger/online", ac)):
+        path = os.path.join(sysfs, "class", "power_supply", rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(f"{value}\n")
+
+
+class Menu:
+    def __init__(self, games, run, frames, cores, sysfs):
+        self.games, self.run, self.frames, self.cores, self.sysfs = games, run, frames, cores, sysfs
+
+    def go(self, script, env=None, timeout=30, stall=None):
+        path = os.path.join(self.run, "script.txt")
+        with open(path, "w") as fh:
+            fh.write(script)
+        up = os.path.join(self.run, "ra-up")
+        if os.path.exists(up):
+            os.remove(up)  # FAKE_RA's, of an earlier run
+        e = dict(os.environ)
+        e.update(PAPERPLANE_GAMES=self.games, PAPERPLANE_RUN=self.run, PAPERPLANE_REQUEST=os.path.join(self.run, "request"),
+                 PP_SCRIPT=path, PP_FRAMES=self.frames, PP_RETROARCH=os.path.join(self.run, "fake-ra"),
+                 PP_RETROARCH_CFG="/cfg/retroarch.cfg", PP_CORES=self.cores, PP_SYSFS=self.sysfs,
+                 PP_DEVICE_TREE=os.path.join(self.run, "no-device-tree"),
+                 ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", MALLOC_ARENA_MAX="1",
+                 PP_FAKE_TIME="1794571200",  # 2026-11-13 12:00 UTC: frames do not change with the minute
+                 LD_LIBRARY_PATH="/usr/lib/aarch64-linux-gnu")
+        try:
+            with open(os.path.join(self.run, "fake-ra")) as fh:
+                if fh.read() == FAKE_RA:  # FAKE_RA writes it; a test's own stand-in may not
+                    e["PP_FAKE_GAME_UP"] = up
+        except OSError:
+            pass
+        e.update(env or {})
+        return run_menu([BIN], timeout, stall=stall, env=e, cwd=self.run)
+
+
+def touch(path, data=b""):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="pp-menu-test-")
+        self.games = os.path.join(self.tmp, "games")
+        self.run_dir = os.path.join(self.tmp, "run")
+        self.frames = os.path.join(self.tmp, "frames")
+        self.cores = os.path.join(self.tmp, "cores")
+        self.sysfs = os.path.join(self.tmp, "sys")
+        for d in (self.games, self.run_dir, self.frames, FRAMES, self.cores):
+            os.makedirs(d, exist_ok=True)
+        for c in CORES:
+            open(os.path.join(self.cores, c), "w").close()
+        battery(self.sysfs, 87, "Discharging")
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA)
+        self.menu = Menu(self.games, self.run_dir, self.frames, self.cores, self.sysfs)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def keep(self, name, png):
+        """Saves a frame to out/test-frames, as the panel shows it."""
+        fb = os.path.join(self.frames, name + ".fb")
+        frames_to_png.write_png(os.path.join(FRAMES, png + ".png"), frames_to_png.to_panel(frames_to_png.load(fb)))
+
+    def pixels(self, name):
+        return frames_to_png.to_panel(frames_to_png.load(os.path.join(self.frames, name + ".fb")))
+
+
+def row_has_text(panel, y0, y1, bg):
+    """Any pixel in these panel rows differing from the background colour."""
+    for y in range(y0, y1):
+        row = panel[y * 720 * 4:(y + 1) * 720 * 4]
+        if any(row[i:i + 3] != bg for i in range(0, 720 * 4, 4 * 7)):
+            return True
+    return False
+
+
+class TestListing(Base):
+    def test_first_frame_before_card(self):
+        """The first frame appears even when the card cannot be read."""
+        r = self.menu.go("snap afterfail\nquit\n", env={"PP_FAKE_MOUNT_FAIL": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(" first_frame ", r.stdout)
+        self.keep("first", "01-first-frame")
+        self.keep("afterfail", "02-mount-failed")
+        order = [line.split()[1] for line in r.stdout.splitlines()]
+        self.assertLess(order.index("first_frame"), order.index("games_mount_failed"))
+
+    def test_rotation(self):
+        """The title is at the top of the panel, so at the bottom of memory."""
+        self.menu.go("waitall\nsnap a\nquit\n")  # after the settings: the start before them is black
+        panel = self.pixels("a")
+        title_bar = panel[10 * 720 * 4 + 3 * 4:10 * 720 * 4 + 3 * 4 + 3]
+        foot_bar = panel[530 * 720 * 4 + 3 * 4:530 * 720 * 4 + 3 * 4 + 3]
+        self.assertEqual(title_bar, bytes((0x2C, 0x23, 0x1C)))  # B, G, R of COL_BAR
+        self.assertEqual(foot_bar, bytes((0x2C, 0x23, 0x1C)))
+        # Title text starts near the left of the panel, not the right.
+        def text_at(x0, x1, y0=8, y1=40):
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    if panel[(y * 720 + x) * 4 + 1] > 0x80:
+                        return True
+            return False
+        self.assertTrue(text_at(16, 200))
+        self.assertFalse(text_at(300, 540))  # the clock and battery are further right
+
+    def test_no_games(self):
+        r = self.menu.go("wait\nsnap nogames\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("systems_ready count=0", r.stdout)
+        self.keep("nogames", "03-no-games")
+
+    def test_empty_system_folder_is_hidden(self):
+        os.makedirs(os.path.join(self.games, "Roms", "GBA"))
+        touch(os.path.join(self.games, "Roms", "GB", "readme.txt"))
+        touch(os.path.join(self.games, "Roms", "NES", "._ghost.nes"))
+        touch(os.path.join(self.games, "Roms", "GBC", "Real Game.gbc"))
+        r = self.menu.go("wait\nsnap sys\nquit\n")
+        self.assertIn("systems_ready count=1", r.stdout)
+
+    def test_empty_subfolder_and_filter(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "Game.gba"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Game.srm"))
+        touch(os.path.join(self.games, "Roms", "GBA", "._Game.gba"))
+        os.makedirs(os.path.join(self.games, "Roms", "GBA", "Empty Folder"))
+        r = self.menu.go("wait\nwaitall\npress A\nwait\nsnap list\npress A\nwait\nsnap empty\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"folder_read items=2 ")  # the folder and Game.gba
+        self.keep("list", "04-folder-first")
+        self.keep("empty", "05-empty-folder")
+
+    def test_long_names(self):
+        d = os.path.join(self.games, "Roms", "GBA")
+        touch(os.path.join(d, "A" * 180 + ".gba"))
+        touch(os.path.join(d, "Legend of Zelda, The - The Minish Cap (USA, Europe) (Virtual Console) [Rev 1] (Unl) (Beta 3) Translated.gba"))
+        touch(os.path.join(d, "Pokémon – Café ポケモン café.gba"))
+        touch(os.path.join(d, "short.gba"))
+        r = self.menu.go("wait\nwaitall\npress A\nwait\nsnap long1\npress DOWN\nsnap long2\npress DOWN\nsnap long3\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("long1", "06-long-name-cut")
+        self.keep("long2", "07-long-name-2")
+        self.keep("long3", "08-utf8")
+
+    def test_thousands_of_files(self):
+        d = os.path.join(self.games, "Roms", "GBA")
+        os.makedirs(d)
+        for i in range(5000):
+            open(os.path.join(d, f"Game {i:05d} of a big collection (USA).gba"), "w").close()
+        touch(os.path.join(self.games, "Roms", "NES", "One.nes"))
+        script = ["waitall", "press A", "wait", "snap big-top"]
+        script += ["press R1"] * 200 + ["press DOWN"] * 50 + ["snap big-mid", "press R2", "snap big-letter", "press UP", "press UP"]
+        script += ["snap big-left", "press B", "snap big-back", "press A", "snap big-again", "quit"]
+        r = self.menu.go("\n".join(script) + "\n", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"folder_read items=5000 ms=\d+ ")
+        self.keep("big-top", "09-5000-top")
+        self.keep("big-mid", "10-5000-scrolled")
+        # Coming back to the same folder keeps the same place.
+        self.assertEqual(self.pixels("big-left"), self.pixels("big-again"))
+        self.keep("big-again", "11-5000-reentered")
+
+    def test_natural_sort_and_folders_first(self):
+        d = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Game 10.gba", "Game 2.gba", "game 1.gba", "Zed.gba"):
+            touch(os.path.join(d, n))
+        os.makedirs(os.path.join(d, "Zzz Folder"))
+        r = self.menu.go("waitall\npress A\nwait\nsnap sorted\nquit\n")
+        self.assertEqual(r.returncode, 0)
+        self.keep("sorted", "12-sorted")
+
+    def test_hold_repeats_and_does_not_wrap(self):
+        d = os.path.join(self.games, "Roms", "GBA")
+        for i in range(8):
+            touch(os.path.join(d, f"Game {i}.gba"))
+        r = self.menu.go("waitall\npress A\nwait\ndown DOWN\nsleep 900\nup DOWN\nsnap held\nquit\n")
+        self.assertEqual(r.returncode, 0)
+        self.keep("held", "13-held-down-stops-at-end")
+
+
+class TestLaunch(Base):
+    def setUp(self):
+        super().setUp()
+        d = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Advance Wars (USA).gba", "Zelda.gba", "Metroid.gba"):
+            touch(os.path.join(d, n))
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def test_launch_and_return_same_place(self):
+        script = "waitall\npress A\nwait\npress DOWN\nsnap before\npress A\nsnap after\nquit\n"
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        for name in ("first_frame", "input_ready", "game_launch", "game_exit", "ra_main", "ra_first_frame", "menu_back"):
+            self.assertIn(name, ev, r.stdout)
+        self.assertLess(ev.index("game_launch"), ev.index("game_exit"))
+        self.assertLess(ev.index("game_exit"), ev.index("menu_back"))
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            args = fh.read().split("\n")
+        self.assertEqual(args[:3], ["--verbose", "--config", "/cfg/retroarch.cfg"])
+        self.assertIn(os.path.join(self.cores, "gpsp_libretro.so"), args)
+        self.assertIn(os.path.join(self.games, "Roms", "GBA", "Metroid.gba"), args)
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            env = fh.read()
+        self.assertIn("MALLOC_ARENA_MAX=1", env)
+        # No Bluetooth on this device: RetroArch's players and its menu as upstream (no shared player 1, bt.h).
+        self.assertNotIn("PP_RA_PORT_MAP", env)
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            self.assertNotIn("all_users_control_menu", fh.read())
+        # Same place: pixel for pixel, the same screen.
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        self.keep("before", "20-before-game")
+        self.keep("launching", "21-launching")
+        self.keep("after", "22-back-from-game")
+        # On the card, for the Mac.
+        logs = os.path.join(self.games, "PaperPlane", "logs")
+        names = os.listdir(logs)
+        self.assertIn("boot-00001.txt", names)
+        self.assertIn("retroarch-last.txt", names)
+        with open(os.path.join(logs, "boot-00001.txt")) as fh:
+            text = fh.read()
+        self.assertIn(" menu_back ", text)
+        self.assertIn("ra_first_frame", text)
+
+    def test_the_kernel_log_after_a_game_only_on_a_test_boot_and_masked(self):
+        """kernel-after-game.txt: the kernel's log after a game holds the access point's, the device's and the pad's
+        addresses. It is kept on a test boot only, masked by PaperPlane's record rules (src/features/net_mask.c; every
+        rule's cases in tests/unit/net_mask_test.c). Stand-in values only."""
+        klog = os.path.join(self.tmp, "klog.txt")
+        with open(klog, "w") as fh:
+            fh.write("<6>[   12.5] wlan0: authenticate with 02:00:00:aa:bb:01\n"
+                     "<6>[    5.0] usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f\n"
+                     "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = 10:22:33:44:55:66\n"
+                     "<6>[    9.0] lease of 192.0.2.20 from fe80::1\n")
+        path = os.path.join(self.games, "PaperPlane", "logs", "kernel-after-game.txt")
+        script = "waitall\npress A\nwait\npress A\nsnap back\nquit\n"
+        r = self.menu.go(script, env={"PP_FAKE_KERNEL_LOG": klog})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("menu_back", self.events(r.stdout))
+        self.assertFalse(os.path.exists(path), "a plain boot writes none")
+        r = self.menu.go(script, env={"PP_FAKE_KERNEL_LOG": klog, "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("menu_back", self.events(r.stdout))
+        with open(path) as fh:
+            self.assertEqual(fh.read(), "<6>[   12.5] wlan0: authenticate with <mac>\n"
+                                        "<6>[    5.0] usb 1-1: RTL8188FU MAC: <mac>\n"
+                                        "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = <mac>\n"
+                                        "<6>[    9.0] lease of <ip> from <ip>\n")
+
+    def test_ten_launches_in_a_row(self):
+        script = "waitall\npress A\nwait\n" + "press A\npress DOWN\n" * 10 + "snap end\nquit\n"
+        r = self.menu.go(script, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.events(r.stdout).count("game_exit"), 10)
+        self.assertEqual(self.events(r.stdout).count("menu_back"), 10)
+
+    def test_crash_shows_message_and_keeps_running(self):
+        script = "waitall\npress A\nwait\npress A\nsnap crashed\npress DOWN\nsnap cleared\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "crash"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("game_exit rc=139", r.stdout)
+        self.keep("crashed", "23-game-crashed")
+        self.assertNotEqual(self.pixels("crashed"), self.pixels("cleared"))
+        logs = os.path.join(self.games, "PaperPlane", "logs")
+        self.assertIn("retroarch-crash-0.txt", os.listdir(logs))
+
+    def test_missing_runner(self):
+        script = "waitall\npress A\nwait\npress A\nsnap failed\nquit\n"
+        r = self.menu.go(script, env={"PP_RETROARCH": "/nonexistent/retroarch"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("game_exit rc=127", r.stdout)
+
+    def test_power_hold_stops_a_game_that_runs(self):
+        script = "waitall\npress A\nwait\npress A\ningame down POWER\nsnap after\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("Power held", r.stdout)
+        self.assertIn("game_exit rc=0", r.stdout)
+
+    def test_volume_during_game(self):
+        script = "waitall\npress A\nwait\npress A\ningame down VOLUP\ningame up VOLUP\nsnap after\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host volume level=15 raw=215", r.stdout)
+
+
+class TestKeys(Base):
+    def test_volume_mapping_and_saved(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        os.makedirs(os.path.join(self.games, "PaperPlane"))
+        touch(os.path.join(self.games, "PaperPlane", "settings.txt"), b"volume=1\nbrightness=3\n")
+        r = self.menu.go("wait\npress VOLDOWN\nsnap v\npress VOLDOWN\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host volume level=1 raw=103", r.stdout)  # applied at start
+        self.assertIn("host volume level=0 raw=0", r.stdout)
+        # One save, SETTINGS_DEBOUNCE_MS (1500 ms, src/core/main.c) after the last change, before the exit's own.
+        saved = ms_lines(r.stdout, " settings_saved ")
+        self.assertEqual(len(saved), 1, r.stdout)
+        self.assertGreaterEqual(saved[0] - ms_lines(r.stdout, "host volume level=0 raw=0")[-1], 1500)
+        self.assertLess(saved[0], ms_lines(r.stdout, " menu_exit ")[0])
+        self.keep("v", "30-volume-osd")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
+                                        "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
+                                        "text_size=normal\nresume_game=on\n")
+
+    def test_brightness_never_zero(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        script = "wait\ndown F\n" + "press VOLDOWN\n" * 15 + "up F\nsnap b\nquit\n"
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host brightness 1", r.stdout)
+        self.assertNotIn("host brightness 0", r.stdout)
+
+    def test_bad_settings_file(self):
+        os.makedirs(os.path.join(self.games, "PaperPlane"))
+        touch(os.path.join(self.games, "PaperPlane", "settings.txt"), b"\xff\x00garbage\nvolume=999\nbrightness=-4\n")
+        r = self.menu.go("wait\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host volume level=14", r.stdout)
+
+    def test_poweroff_and_text_menu_requests(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # A hold of 1 s is the power action; a tap sleeps.
+        r = self.menu.go("wait\ndown POWER\nsleep 1100\nup POWER\nsnap ask\npress B\nsnap cancelled\n"
+                         "down POWER\nsleep 1100\nup POWER\npress A\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("ask", "31-power-off")
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+        os.unlink(os.path.join(self.run_dir, "request"))
+        # F+Start asks for the text menu on a device whose facts have it (PP_CAP_TEXT_MENU 1; off on every device,
+        # TestDeviceFacts).
+        facts = os.path.join(self.tmp, "paperplane-device")
+        with open(facts, "w") as fh:
+            fh.write("PP_CAP_TEXT_MENU='1'\n")
+        r = self.menu.go("wait\ndown F\npress START\n", env={"PP_DEVICE_FACTS": facts})
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "menu")
+
+    def test_display_failure_uses_the_base_fallback(self):
+        r = self.menu.go("quit\n", env={"PP_FAKE_DISPLAY_FAIL": "1"})
+        self.assertEqual(r.returncode, 78, r.stdout)
+        self.assertIn("host cannot_start", r.stdout)
+
+
+def settings_file(games, text):
+    os.makedirs(os.path.join(games, "PaperPlane"), exist_ok=True)
+    with open(os.path.join(games, "PaperPlane", "settings.txt"), "w") as fh:
+        fh.write(text)
+
+
+class TestSystemsSettingsAndPower(Base):
+    """Battery, all systems, Settings, idle."""
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def test_new_work_is_after_the_first_frame(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.menu.go("wait\nwaitlog battery_first\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ev = self.events(r.stdout)
+        first = ev.index("first_frame")
+        for name in ("battery_first", "settings_loaded", "systems_ready", "panel_dt_refresh", "menu_version",
+                     "threads_started"):
+            self.assertGreater(ev.index(name), first, name)
+        self.assertIn("battery_first pct=87 status=discharging ac=-1 usb=0 mv=3987", r.stdout)
+
+    def test_worker_order_at_the_start(self):
+        """The systems are found before the governors and the audio path are set up, and the volume
+        is set after the audio path, which resets it."""
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.menu.go("waitall\nwaitlog host volume level=\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ev = self.events(r.stdout)
+        order = [ev.index(name) for name in ("first_frame", "worker_start", "games_mounted", "settings_loaded",
+                                             "systems_ready", "hardware_setup")]
+        self.assertEqual(order, sorted(order), ev)
+        self.assertEqual(ev.count("hardware_setup"), 1)
+        out = r.stdout
+        self.assertLess(out.index("systems_ready"), out.index("host performance_on"))
+        self.assertLess(out.index("host performance_on"), out.index("host audio_setup"))
+        self.assertLess(out.index("host audio_setup"), out.index("host volume level="))
+
+    def test_every_system_listed_and_folders_made(self):
+        for folder, ext in SYSTEMS.items():
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{ext}"))
+        os.makedirs(os.path.join(self.games, "Roms", "PORTS"))  # the chip's folder too; no script: not listed
+        touch(os.path.join(self.games, "Roms", "PS", "Disc.bin"))  # a .cue's track: not listed
+        script = ("waitall\nsnap all-top\n" + "press DOWN\n" * (len(SYSTEMS) + 1) +
+                  "snap all-bottom\npress A\nsnap settings-from-list\nquit\n")
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"systems_ready count={len(SYSTEMS)}", r.stdout)
+        self.assertNotIn("folders_created", r.stdout)
+        self.assertRegex(r.stdout, r"folder_read items=1 ms=\d+ path=\S+/Roms/PS\n")
+        self.keep("all-top", "50-all-systems-top")
+        self.keep("all-bottom", "51-all-systems-settings-row")
+        self.keep("settings-from-list", "52-settings")
+        # An empty card gets every folder, once.
+        shutil.rmtree(os.path.join(self.games, "Roms"))
+        r = self.menu.go("wait\nwaitlog folders_created\nquit\n")
+        self.assertIn(f"folders_created count={len(chip_systems('rk3326'))}", r.stdout)  # Ports' folder too
+        self.assertEqual(sorted(os.listdir(os.path.join(self.games, "Roms"))), sorted(chip_systems("rk3326")))
+        r = self.menu.go("wait\nwaitlog hardware_setup\nquit\n")  # logged after folders_created would be (worker.c)
+        self.assertNotIn("folders_created", r.stdout)
+
+    def test_settings_page_changes_and_saves(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        script = ("wait\npress START\nsnap s0\n"
+                  "press LEFT\n"                    # volume 13
+                  "press DOWN\npress RIGHT\n"       # brightness 6
+                  "press DOWN\npress RIGHT\n"       # screen off after 2 m
+                  "press DOWN\npress LEFT\n"        # sleep after screen off: immediately
+                  "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: Never, 5 m ... 8 h, then it stops
+                  "press DOWN\npress A\n"           # power button: at once
+                  "press DOWN\n"                    # resume game: left On
+                  "press DOWN\npress RIGHT\n"       # clock 12-hour
+                  "press DOWN\n" + "press RIGHT\n" * 21 +  # time zone: UTC, then 21 east, India
+                  "snap s1\npress B\nsnap s2\nwaitlog settings_saved\nquit\n")
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host volume level=13", r.stdout)
+        self.assertIn("host brightness 6", r.stdout)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
+                                        "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
+                                        "text_size=normal\nresume_game=on\n")
+        self.keep("s0", "53-settings-defaults")
+        self.keep("s1", "54-settings-changed")
+        self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
+        # Settings come back on the next start.
+        r = self.menu.go("wait\npress START\nsnap s3\nquit\n")
+        self.assertIn("settings_loaded ms=", r.stdout)
+        self.assertIn("screen_off_s=120 sleep_after_s=0 sleep_poweroff_s=28800 power_button=off", r.stdout)
+
+    def test_power_button_at_once(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "power_button=off\n")
+        r = self.menu.go("wait\nwaitlog hardware_setup\ndown POWER\nsleep 1100\nup POWER\nsleep 2000\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("power_off reason=button", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+
+    def test_battery_states_on_screen(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        for name, args in (("60-battery-87", (87, "Discharging")), ("61-battery-charging", (42, "Charging", 1)),
+                           ("62-battery-low", (9, "Discharging")), ("63-battery-full", (100, "Full", 1))):
+            battery(self.sysfs, *args)
+            settings_file(self.games, "clock=off\n")
+            r = self.menu.go("wait\nwaitbattery\nsnap b\npress START\nsnap s\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.keep("b", name)
+            self.keep("s", name + "-settings")
+        self.assertIn("battery_first pct=100 status=full ac=-1 usb=1", r.stdout)  # 7.2: the charger is rk817-charger (USB)
+
+    def test_battery_updates_while_running(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "clock=off\n")
+        flag = os.path.join(self.run_dir, "plugged")
+        # The status thread reads every 5 s. Plug in after the first reading.
+        script = "wait\nwaitbattery\nsnap before\nwaitlog battery pct=88\nwaitbattery\nsnap after\nquit\n"
+        import threading
+        t = threading.Timer(1.0, lambda: battery(self.sysfs, 88, "Charging", 1))
+        t.start()
+        r = self.menu.go(script, timeout=40)
+        t.join()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("battery pct=88 status=charging ac=-1 usb=1", r.stdout)
+        self.assertNotEqual(self.pixels("before"), self.pixels("after"))
+        self.keep("after", "64-battery-plugged-in-live")
+        self.assertFalse(os.path.exists(flag))
+
+    def test_screen_off_then_any_key_wakes_and_does_nothing_else(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=never\n")
+        # 10 ms a second: off after 150 ms.
+        r = self.menu.go("wait\nsnap on\nwaitlog screen_off after_s=15\npress A\nsnap woke\nwaitlog screen_on reason=key\n"
+                         "press A\nsnap opened\nquit\n",
+                         env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("screen_off after_s=15", out)
+        self.assertIn("host backlight off", out)
+        self.assertIn("screen_on reason=key", out)
+        self.assertLess(out.index("host backlight off"), out.index("host backlight on"))
+        self.assertEqual(self.pixels("on"), self.pixels("woke"))  # the waking A opened nothing
+        self.assertNotEqual(self.pixels("woke"), self.pixels("opened"))
+        self.assertNotIn("power_off", out)
+        self.assertNotIn("host sleep", out)  # sleep after screen off: never
+
+    def test_power_tap_sleeps_by_default_and_hold_asks(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # Sleep on by default, Auto power off set to 4 h here. A tap: sleep, then everything
+        # restored and the waking key dropped.
+        settings_file(self.games, "sleep_poweroff_s=14400\n")
+        r = self.menu.go("wait\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\n"
+                         "sleep 800\n"  # within 700 ms of a wake, Power is dropped as the waking press
+                         "down POWER\nsleep 1300\nup POWER\nsnap held\npress B\nquit\n",
+                         env={"PP_FAKE_SLEEP": "1", "PP_FAKE_RTC": "1794096000"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertRegex(out, r"sleep_enter reason=button poweroff_after_s=14400 alarm_rtc=\d+ rtc=\d+")
+        enter = re.search(r"alarm_rtc=(\d+) rtc=(\d+)", out)
+        self.assertEqual(int(enter.group(1)) - int(enter.group(2)), 14400)
+        self.assertIn(f"host wakealarm {enter.group(1)}", out)
+        self.assertIn("host sleep", out)
+        woke = out[out.index("host sleep"):]
+        # PaperPlane's Wi-Fi hook: off before the suspend, back after the redraw.
+        self.assertLess(out.index("sleep_enter"), out.index("host wifi suspend"))
+        self.assertLess(out.index("host wifi suspend"), out.index("host sleep"))
+        # The screen goes dark before the Wi-Fi stop, which can take seconds; sleep_enter right after the
+        # light goes off (the same place as on the RG SP).
+        self.assertIn("host backlight off", out[:out.index("sleep_enter")])
+        self.assertNotIn("host backlight on", out[out.index("sleep_enter"):out.index("host sleep")])
+        self.assertLess(woke.index("host backlight on"), woke.index("screen_on reason=wake"))
+        self.assertLess(woke.index("screen_on reason=wake"), woke.index("host wifi resume"))
+        self.assertEqual(out.count("host wifi suspend"), 1)
+        self.assertEqual(out.count("host wifi resume"), 1)
+        self.assertIn("host wakealarm 0", woke)  # a Power wake clears the alarm
+        self.assertIn("sleep_woke by=power", woke)  # the Power press left in the queue
+        self.assertIn("sleep_wake monotonic_ms=", out)
+        self.assertIn("host audio_setup", woke)
+        self.assertIn("screen_on reason=wake", out)
+        self.assertNotIn("power_off", out)
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        # A hold is the power action as usual: the question.
+        self.assertNotEqual(self.pixels("before"), self.pixels("held"))
+        self.assertEqual(out.count("sleep_enter"), 1, woke)
+        self.keep("held", "57-sleep-on-hold-power")
+
+    def test_alarm_wake_powers_off_with_the_screen_off(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_poweroff_s=3600\n")
+        r = self.menu.go("wait\npress POWER\nsleep 2000\nquit\n", env={"PP_FAKE_SLEEP": "alarm"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("poweroff_after_s=3600", out)
+        self.assertRegex(out, r"sleep_woke by=alarm asleep_s=36\d\d")
+        self.assertIn("power_off reason=asleep", out)
+        after = out[out.index("host sleep"):]
+        self.assertIn("host wifi suspend", out)
+        self.assertNotIn("host wifi resume", out)  # straight to the power-off
+        self.assertNotIn("host backlight on", after)
+        self.assertNotIn("screen_on", after)
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+        with open(os.path.join(self.games, "PaperPlane", "logs", "boot-00001.txt")) as fh:
+            self.assertIn("power_off reason=asleep", fh.read())
+
+    def test_power_off_never_clears_any_alarm(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_poweroff_s=0\n")
+        r = self.menu.go("wait\npress POWER\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "alarm"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("sleep_enter reason=button poweroff_after_s=0 alarm_rtc=0", out)
+        self.assertLess(out.index("host wakealarm 0"), out.index("host sleep"))
+        self.assertIn("sleep_woke by=other", out)  # no alarm set, no key in the queue
+        self.assertNotIn("power_off", out)
+
+    def test_wake_with_no_power_event_is_other_and_acts_as_power(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_poweroff_s=3600\n")
+        r = self.menu.go("wait\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\nquit\n",
+                         env={"PP_FAKE_SLEEP": "other"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("sleep_woke by=other", out)  # not the alarm's time, no Power in the queue
+        woke = out[out.index("host sleep"):]
+        self.assertIn("host wakealarm 0", woke)
+        self.assertIn("screen_on reason=wake", woke)
+        self.assertNotIn("power_off", out)
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+
+    def test_sleep_never_makes_a_tap_turn_the_screen_off(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_after_s=never\n")
+        r = self.menu.go("wait\nsnap on\npress POWER\nwaitlog screen_off reason=button\npress A\nsnap woke\nquit\n",
+                         env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screen_off reason=button no_sleep=never", r.stdout)
+        self.assertNotIn("host sleep", r.stdout)
+        self.assertIn("screen_on reason=key", r.stdout)
+        self.assertEqual(self.pixels("on"), self.pixels("woke"))
+
+    def test_sleep_refused_falls_back_to_screen_off(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
+        r = self.menu.go("wait\nwaitlog sleep_fallback\npress A\nwaitlog screen_on reason=key\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sleep_enter reason=idle", r.stdout)
+        self.assertIn("sleep_failed reason=idle", r.stdout)
+        self.assertIn("sleep_fallback screen_off", r.stdout)
+        self.assertEqual(r.stdout.count("sleep_enter"), 1)  # no retry loop
+        out = r.stdout
+        # The idle timer's light off, then the sleep's, then sleep_enter (after the light goes off).
+        self.assertEqual(out[out.index("screen_off after_s=15"):out.index("sleep_enter")].count("host backlight off"), 2)
+        self.assertNotIn("host backlight on", out[out.index("sleep_enter"):out.index("host wifi resume")])
+        self.assertIn("screen_on reason=key", r.stdout)
+
+    def test_chain_screen_off_then_sleep(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "screen_off_s=30\nsleep_after_s=60\n")
+        # 10 ms a second: screen off after 300 ms, sleep 600 ms later.
+        r = self.menu.go("wait\nwaitlog sleep_wake\nquit\n", env={"PP_IDLE_MS_PER_S": "10", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("screen_off after_s=30", out)
+        self.assertIn("sleep_enter reason=idle", out)
+        self.assertLess(out.index("screen_off after_s=30"), out.index("sleep_enter reason=idle"))
+        self.assertIn("screen_on reason=wake", out)
+        # The screen-off's light off, then the sleep's, then sleep_enter (after the light goes off).
+        self.assertEqual(out[out.index("screen_off after_s=30"):out.index("sleep_enter reason=idle")].count("host backlight off"), 2)
+        t_off = float(re.search(r"^(\S+) screen_off after_s=30", out, re.M).group(1))
+        t_sleep = float(re.search(r"^(\S+) sleep_enter reason=idle", out, re.M).group(1))
+        self.assertGreater(t_sleep - t_off, 0.5, out)
+
+    def test_key_to_screen_leaves_out_the_sleep_key(self):
+        # The Power tap's time spans the Wi-Fi stop and the suspend, so key_to_screen would count it as slow.
+        # Each "sleep 50" ends the main loop's turn, so each key gets a frame of its own and is counted: the
+        # script's lines up to the next wait otherwise run in one turn (main.c).
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.menu.go("wait\npress DOWN\nsleep 50\npress POWER\nwaitlog sleep_wake\nsleep 50\npress DOWN\nsleep 50\n"
+                         "press UP\nsleep 50\nquit\n",
+                         env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WIFI_SUSPEND_MS": "900"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sleep_woke by=power", r.stdout)
+        m = re.search(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit excluded=(\d+)\n", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertLess(int(m.group(1)), 900, "the sleep's key (its 900 ms Wi-Fi stop) is not a screen update")
+        self.assertGreaterEqual(int(m.group(2)), 3)
+        self.assertGreaterEqual(int(m.group(3)), 1)
+
+    def test_no_sleep_while_charging(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        battery(self.sysfs, 50, "Charging", 1)
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
+        r = self.menu.go("wait\nsleep 1500\nquit\n", env={"PP_IDLE_MS_PER_S": "1", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screen_off after_s=15", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        self.assertNotIn("power_off", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "request")))
+        # A Power tap on the charger only turns the screen off.
+        settings_file(self.games, "screen_off_s=0\n")
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertIn("screen_off reason=button no_sleep=charging", r.stdout)
+        self.assertNotIn("host sleep", r.stdout)
+
+    def test_idle_clock_restarts_after_a_game(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "screen_off_s=300\nsleep_after_s=never\n")
+        # 3 ms a second: screen off after 900 ms. The stand-in game runs 8 s, much longer.
+        r = self.menu.go("wait\npress A\nwait\npress A\nsleep 300\nquit\n",
+                         env={"PP_IDLE_MS_PER_S": "3", "FAKE_RA_MODE": "wait"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_exit", r.stdout)
+        self.assertNotIn("screen_off after", r.stdout)
+
+    def test_console_in_graphics_mode_while_the_menu_runs(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.menu.go("wait\nwaitlog console mode=graphics\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("console mode=graphics rc=0", out)
+        self.assertLess(out.index("first_frame"), out.index("host console graphics"))
+        self.assertLess(out.index("menu_exit"), out.index("host console text"))
+
+    def test_power_tap_in_a_game_sleeps_and_the_game_goes_on(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        script = ("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                  "ingame down POWER\nsnap after\nquit\n")
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("sleep_enter reason=game", out)
+        self.assertIn("sleep_woke by=power", out)
+        self.assertIn("game_wake slept=1", out)
+        woke = out[out.index("game_wake"):]
+        self.assertLess(out.index("sleep_enter reason=game"), out.index(" game_exit "))
+        self.assertIn("host audio_setup", out[out.index("sleep_enter reason=game"):out.index("game_wake")])
+        self.assertIn("host backlight on", out[out.index("host sleep"):out.index("game_wake")])
+        self.assertIn("Power held", woke)  # the hold after the wake stops the game and powers off (resume into game)
+        self.assertIn("game_exit rc=0", out)
+        self.assertNotIn("power_off", out[:out.index("Power held")])
+        self.assertIn("power_off reason=hold", woke)
+        # Wi-Fi back while the game runs: last, after the wake's own steps.
+        self.assertLess(out.index("host wifi suspend"), out.index("host sleep"))
+        self.assertIn("host backlight off", out[out.index("game_launch"):out.index("sleep_enter reason=game")])  # light off first
+        self.assertLess(out.index("game_wake"), out.index("host wifi resume"))
+        self.assertLess(out.index("host wifi resume"), out.index(" game_exit "))
+        self.assertNotIn("host audio_setup", out[out.index("host wifi resume"):out.index(" game_exit ")])
+        self.assertNotIn("host backlight on", out[out.index("host wifi resume"):out.index(" game_exit ")])
+        self.assertEqual(out.count("host wifi resume"), 1)
+
+    def test_refused_sleep_in_a_game_turns_the_screen_back_on(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # No PP_FAKE_SLEEP: the host's pp_sleep refuses, as a kernel that won't suspend would.
+        script = ("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                  "ingame down POWER\nquit\n")
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("sleep_failed reason=game", out)
+        self.assertIn("game_wake slept=0", out)
+        self.assertIn("host backlight off", out[out.index("game_launch"):out.index("sleep_enter reason=game")])  # light off first
+        self.assertIn("host backlight on", out[out.index("sleep_failed"):out.index("game_wake")])
+        # A refused sleep too: Wi-Fi back after the wake's steps, while the game runs.
+        self.assertLess(out.index("game_wake slept=0"), out.index("host wifi resume"))
+        self.assertLess(out.index("host wifi resume"), out.index(" game_exit "))
+        self.assertEqual(out.count("host wifi resume"), 1)
+
+    def test_alarm_during_a_game_stops_it_then_powers_off(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_poweroff_s=300\n")
+        script = "waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\nsleep 3000\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "alarm"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("sleep_woke by=alarm", out)
+        self.assertIn("asking the game to stop: asleep", out)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn("got-term", fh.read())  # SIGTERM, so RetroArch saves
+        self.assertLess(out.index(" game_exit "), out.index("power_off reason=asleep"))
+        self.assertNotIn("host wifi resume", out)
+        self.assertNotIn("host backlight on", out[out.index("host sleep"):])
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+
+    def test_power_tap_in_a_game_on_the_charger_does_nothing(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        battery(self.sysfs, 50, "Charging", 1)
+        script = "waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame down POWER\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_sleep_skipped reason=charging", r.stdout)
+        self.assertNotIn("host sleep", r.stdout)
+        self.assertIn("Power held", r.stdout)
+
+    def test_runtime_settings_for_each_system(self):
+        touch(os.path.join(self.games, "Roms", "SGB", "Pocket.gb"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Adv.gba"))
+        os.makedirs(os.path.join(self.games, "Bios", "SGB"))
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            cfg = fh.read()
+        opts = os.path.join(self.games, "PaperPlane", "core-options-SGB.cfg")
+        self.assertIn(f'system_directory = "{self.games}/Bios/SGB"', cfg)
+        self.assertIn(f'core_options_path = "{opts}"', cfg)
+        with open(opts) as fh:
+            self.assertEqual(fh.read(), 'mgba_gb_model = "Super Game Boy"\nmgba_sgb_borders = "ON"\n')
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn(os.path.join(self.cores, "mgba_libretro.so"), fh.read())
+        # The user's own changes to that file are kept.
+        with open(opts, "a") as fh:
+            fh.write('mgba_frameskip = "1"\n')
+        r = self.menu.go("waitall\npress A\nwait\npress A\nquit\n")
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            cfg = fh.read()
+        self.assertIn(f'system_directory = "{self.games}/Bios"\n', cfg)  # GBA: no Bios/GBA folder
+        self.assertNotIn("core_options_path", cfg)
+        self.assertNotIn("video_font_enable", cfg)  # a game keeps retroarch.cfg's: no notifications
+        with open(opts) as fh:
+            self.assertIn("mgba_frameskip", fh.read())
+
+    def test_nintendo_64_and_dreamcast_with_their_settings(self):
+        """On the rk3326's list: Nintendo 64 (ParaLLEl N64) above Dreamcast (Flycast VL), each
+        with its own options file written once: the H700's settings, N64 at 640x480 on both chips;
+        Dreamcast in English and on RetroArch's threaded ALSA driver, as on the H700."""
+        touch(os.path.join(self.games, "Roms", "N64", "Game.z64"))
+        touch(os.path.join(self.games, "Roms", "DC", "Game.gdi"))
+        for system, core, opts_text, script in (
+                ("N64", "parallel_n64_libretro.so",
+                 'parallel-n64-gfxplugin = "gln64"\nparallel-n64-screensize = "640x480"\n'
+                 'parallel-n64-gfxplugin-accuracy = "veryhigh"\nparallel-n64-pak1 = "memory"\n',
+                 "waitall\npress A\nwait\npress A\nquit\n"),
+                ("DC", "flycastvl_libretro.so",
+                 'reicast_synchronous_rendering = "disabled"\nreicast_enable_dsp = "disabled"\n'
+                 'reicast_anisotropic_filtering = "off"\nreicast_cable_type = "TV (Composite)"\n'
+                 'reicast_language = "English"\n',
+                 "waitall\npress DOWN\npress A\nwait\npress A\nquit\n")):
+            r = self.menu.go(script)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+                cfg = fh.read()
+            opts = os.path.join(self.games, "PaperPlane", f"core-options-{system}.cfg")
+            self.assertIn(f'core_options_path = "{opts}"', cfg)
+            with open(opts) as fh:
+                self.assertEqual(fh.read(), opts_text)
+            with open(os.path.join(self.run_dir, "ra-args")) as fh:
+                args = fh.read()
+            self.assertIn(os.path.join(self.cores, core), args)
+            self.assertIn(os.path.join(self.games, "Roms", system), args)
+            self.assertEqual(cfg.count('audio_driver = "alsathread"\n'), 1 if system == "DC" else 0)
+
+    def test_missing_core_says_so(self):
+        touch(os.path.join(self.games, "Roms", "PS", "Game.chd"))
+        os.unlink(os.path.join(self.cores, "pcsx_rearmed_libretro.so"))
+        r = self.menu.go("waitall\npress A\nwait\npress A\nsnap nocore\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("game_no_core system=PS core=pcsx_rearmed_libretro.so", r.stdout)
+        self.assertNotIn("game_launch", r.stdout)
+        self.keep("nocore", "55-missing-core")
+
+    def test_dev_folder_cores_and_libraries(self):
+        touch(os.path.join(self.games, "Roms", "NES", "Game.nes"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Game.gba"))
+        dev = os.path.join(self.games, "PaperPlane", "dev")
+        touch(os.path.join(dev, "cores", "fceumm_libretro.so"))
+        os.makedirs(os.path.join(dev, "lib"))
+        os.unlink(os.path.join(self.cores, "fceumm_libretro.so"))
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n", env={"pp_dev": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("menu_version version=", r.stdout)
+        self.assertIn("dev=1", r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn(os.path.join(dev, "cores", "fceumm_libretro.so"), fh.read())
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            env = fh.read()
+        self.assertIn("LD_LIBRARY_PATH=" + os.path.join(dev, "lib") + ":/usr/lib/aarch64-linux-gnu", env)
+        # A core that is only on the root still comes from the root.
+        r = self.menu.go("waitall\npress A\nwait\npress A\nquit\n", env={"pp_dev": "1"})
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn(os.path.join(self.cores, "gpsp_libretro.so"), fh.read())
+        # Without the word, the dev folder is not used.
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n")
+        self.assertIn("game_no_core system=NES", r.stdout)
+
+    def test_clock_on_and_off(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "clock=24\n")
+        self.menu.go("wait\nwaitbattery\nsnap c24\nquit\n")
+        settings_file(self.games, "clock=off\n")
+        self.menu.go("wait\nwaitbattery\nsnap coff\nquit\n")
+        self.keep("c24", "56-clock-24")
+        self.assertNotEqual(self.pixels("c24")[:720 * 48 * 4], self.pixels("coff")[:720 * 48 * 4])
+
+
+# ---- Box art and clips ----
+
+HELPER = os.environ.get("PP_MEDIA_BIN", os.path.join(ROOT, "out", "host", "pp-media-host"))
+MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
+PANE = (412, 57, 300, 416)  # x, y, w, h: ui.c's art area
+COL_PANE = (0x2C, 0x23, 0x1C)  # COL_BAR as B, G, R
+# A stand-in helper that dies on its first picture, for the crash test.
+CRASHING_HELPER = """#!/bin/sh
+echo "R crashing"
+while read -r line; do
+  case "$line" in A*) kill -SEGV $$ ;; esac
+done
+"""
+# Wraps the real helper, so that a stand-in RetroArch can check it has gone.
+WRAP_HELPER = """#!/bin/sh
+echo $$ > "$PAPERPLANE_RUN/media.pid"
+exec "{helper}" "$@"
+"""
+# RetroArch stand-in that records whether the helper was still alive when the game started.
+FAKE_RA_CHECKS_HELPER = """#!/bin/sh
+if [ -f "$PAPERPLANE_RUN/media.pid" ] && kill -0 "$(cat "$PAPERPLANE_RUN/media.pid")" 2>/dev/null; then
+  echo alive > "$PAPERPLANE_RUN/helper-at-launch"
+else
+  echo gone > "$PAPERPLANE_RUN/helper-at-launch"
+fi
+sleep 0.05
+exit 0
+"""
+
+
+def png(path, w, h, rgba):
+    """A one-colour PNG, written here so that the test knows every pixel."""
+    raw = b"".join(b"\0" + bytes(rgba) * w for _ in range(h))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+                 chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
+class TestMedia(Base):
+    def setUp(self):
+        super().setUp()
+        self.gba = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Advance Wars.gba", "Golden Sun.gba", "Metroid.gba", "Zelda.gba"):
+            touch(os.path.join(self.gba, n))
+        wrap = os.path.join(self.run_dir, "helper")
+        with open(wrap, "w") as fh:
+            fh.write(WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
+        os.chmod(wrap, 0o755)
+        self.env = {"PP_MEDIA_HELPER": wrap}
+
+    def go(self, script, env=None, timeout=30):
+        e = dict(self.env)
+        e.update(env or {})
+        return self.menu.go(script, env=e, timeout=timeout)
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def times(self, stdout, event):
+        return [int(line.split()[0]) for line in stdout.splitlines()
+                if len(line.split()) > 1 and line.split()[1] == event]
+
+    def px(self, name, x, y):
+        p = self.pixels(name)
+        i = (y * 720 + x) * 4
+        return tuple(p[i:i + 3])
+
+    def media(self, name):
+        path = os.path.join(MEDIA, name)
+        if not os.path.exists(path):
+            self.skipTest(f"{path} missing: run tests/make_test_media.sh")
+        return path
+
+    def settings(self, text):
+        touch(os.path.join(self.games, "PaperPlane", "settings.txt"), text.encode())
+
+    # The order of the list is: Advance Wars, Golden Sun, Metroid, Zelda.
+
+    def test_art_png_jpg_hidden_folders_and_layout(self):
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 200, 300, (0xE0, 0x30, 0x20, 0xFF))
+        shutil.copy(self.media("art-blue.jpg"), os.path.join(self.gba, "boxart", "Golden Sun.jpg"))
+        r = self.go("waitall\npress A\nwait\nwaitart\nsnap aw\npress DOWN\nwaitart\nsnap gs\npress DOWN\nsleep 300\n"
+                    "snap none\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("aw", "70-art-png")
+        self.keep("gs", "71-art-jpg")
+        self.keep("none", "72-art-none")
+        # 200 x 300 fits 300 x 416 as 277 x 416, centred: red in the middle, the area's colour at its edge.
+        # The area at y 70 (the one-line footer leaves the list 452 px; the area centred on it).
+        self.assertEqual(self.px("aw", 412 + 150, 70 + 208), (0x20, 0x30, 0xE0))
+        self.assertEqual(self.px("aw", 413, 71), COL_PANE)
+        b, g, rr = self.px("gs", 412 + 150, 70 + 208)  # JPEG: near 0x2040E0
+        self.assertTrue(b > 0xC0 and rr < 0x40 and abs(g - 0x40) < 0x20, (b, g, rr))
+        # No art for Metroid: the empty area.
+        self.assertEqual(self.px("none", 412 + 150, 70 + 208), COL_PANE)
+        # The boxart folder is not a game.
+        self.assertIn("folder_read items=4 ", r.stdout)
+        self.assertRegex(r.stdout, r"media_index art=2 video=0 dirs=0x1 ")
+        self.assertIn("art_first decode_ms=", r.stdout)
+
+    def test_fallback_order_and_alpha(self):
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 100, 100, (0xE0, 0x30, 0x20, 0xFF))
+        png(os.path.join(self.gba, ".media", "Advance Wars.png"), 100, 100, (0x20, 0xE0, 0x30, 0xFF))  # .media wins
+        png(os.path.join(self.gba, ".media", "Golden Sun.png"), 100, 100, (0xFF, 0xFF, 0xFF, 0x80))   # half see-through
+        r = self.go("waitall\npress A\nwait\nwaitart\nsnap aw\npress DOWN\nwaitart\nsnap gs\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.px("aw", 412 + 150, 57 + 208), (0x20, 0x30, 0xE0))
+        # White at alpha 128 over the area's colour (the scaler may round alpha by one).
+        want = tuple((0xFF * 128 + c * 127 + 127) // 255 for c in COL_PANE)
+        got = self.px("gs", 412 + 150, 57 + 208)
+        self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, want)), (got, want))
+        self.keep("gs", "73-art-hidden-alpha")
+
+    def test_no_media_folders_no_art_area_and_no_helper(self):
+        r = self.go("waitall\npress A\nwait\nsleep 1200\nsnap list\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("media_helper_start", r.stdout)
+        self.assertNotIn("media_index", r.stdout)
+        # Same screen as without media: the list's highlight runs to the right edge.
+        self.assertEqual(self.px("list", 600, 52 + 5), (0xB8, 0x5F, 0x2B))
+
+    def test_nothing_media_before_the_first_frame(self):
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 20, 20, (1, 2, 3, 255))
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        r = self.go("waitall\npress A\nwait\nwaitart\nwaitclip\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        first = ev.index("first_frame")
+        media_events = [i for i, e in enumerate(ev) if e.startswith(("media", "art_", "video_"))]
+        self.assertTrue(media_events, r.stdout)
+        self.assertGreater(min(media_events), first)
+        # The helper waits for a game list with media in it: after the folders are known.
+        self.assertGreater(ev.index("media_helper_start"), ev.index("systems_ready"))
+        # And in the source: main() up to the first frame names nothing of box art or clips.
+        src = open(os.path.join(ROOT, "src", "core", "main.c")).read()
+        prelude = src[src.index("int main(void)"):src.index("uint64_t t_first = pp_now_ms();")]
+        for word in ("media", "video", "art", "helper"):
+            self.assertNotIn(word, prelude.lower().replace("start", ""), word)
+        ui = open(os.path.join(ROOT, "src", "core", "ui.c")).read()
+        ff = ui[ui.index("void pp_ui_first_frame(void)"):]
+        ff = ff[:ff.index("}\n") + 2]
+        self.assertNotIn("art", ff.replace("start", ""))
+        self.assertNotIn("media", ff)
+
+    def test_dwell_cancel_and_quick_scroll(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        for n in ("Advance Wars", "Golden Sun", "Metroid", "Zelda"):
+            shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", n + ".mp4"))
+        # Through all four at 150 ms a step: no clip starts. Then rest on Zelda: it starts after
+        # the dwell. Then Up: it stops at once.
+        script = ("waitall\npress A\nwait\nsleep 150\n" + "press DOWN\nsleep 150\n" * 3 +
+                  "waitclip\nsnap clip\npress UP\nsnap after\nwaitlog video_stats gen=1\nquit\n")
+        r = self.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("clip", "74-clip-playing")
+        asks = [line for line in r.stdout.splitlines() if " video_ask " in line]
+        self.assertEqual(len(asks), 1, r.stdout)
+        self.assertIn("Zelda.mp4", asks[0])
+        ask_at = self.times(r.stdout, "video_ask")[0]
+        self.assertIn("video_first_frame", r.stdout)
+        self.assertRegex(r.stdout, r"video_open \d+ 300 225 3000 h264 none off")
+        # The clip's picture is in the area: testsrc2 is colourful, not the area's colour.
+        self.assertNotEqual(self.px("clip", 412 + 150, 57 + 208), COL_PANE)
+        # Stopped on the key: the helper's stats say why, and the area is empty again.
+        self.assertRegex(r.stdout, r"video_stats gen=1 shown=\d+ .*why=stop")
+        self.assertEqual(self.px("after", 412 + 150, 57 + 208), COL_PANE)
+        stop_at = [int(line.split()[0]) for line in r.stdout.splitlines() if " video_stats " in line][0]
+        self.assertGreaterEqual(stop_at, ask_at)
+        # Four games rested on, four dwells started, three cancelled by the next key.
+        self.assertEqual(r.stdout.count(" video_armed "), 5, r.stdout)
+
+    def test_dwell_is_800_ms_after_the_last_key(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Golden Sun.mp4"))
+        r = self.go("waitall\npress A\nwait\nsleep 200\npress DOWN\nwaitclip\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ask = self.times(r.stdout, "video_ask")[0]
+        key = self.times(r.stdout, "video_armed")[-1]
+        # The dwell's 800 ms is a lower bound only (load only lengthens it).
+        self.assertGreaterEqual(ask - key, 800)
+
+    def test_helper_gone_before_the_game_and_back_after(self):
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 20, 20, (1, 2, 3, 255))
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA_CHECKS_HELPER)
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress A\nwait\nwaitclip\nsnap back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        self.assertLess(ev.index("media_helper_stopped"), ev.index("game_launch"))
+        self.assertIn("media_helper_stopped why=game", r.stdout)
+        with open(os.path.join(self.run_dir, "helper-at-launch")) as fh:
+            self.assertEqual(fh.read().strip(), "gone")
+        # After the game: started again, and the clip plays again after the dwell.
+        self.assertEqual(r.stdout.count("media_helper_start "), 2, r.stdout)
+        self.assertEqual(r.stdout.count(" video_ask "), 2, r.stdout)
+        self.assertLess(ev.index("menu_back"), len(ev) - 1 - ev[::-1].index("video_ask"))
+
+    def test_sleep_stops_the_helper_and_the_clip_comes_back(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress POWER\nwaitlog sleep_wake\nwaitclip\nquit\n",
+                    env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertLess(out.index("media_helper_stopped why=sleep"), out.index("host sleep"))
+        self.assertLess(out.index("host sleep"), out.rindex(" video_ask "))
+        self.assertEqual(out.count(" video_ask "), 2, out)
+
+    def test_video_off_and_audio_on(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        self.settings("game_video=off\n")
+        r = self.go("waitall\npress A\nwait\nsleep 1300\nsnap off\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("video_ask", r.stdout)
+        self.assertNotIn("media_helper_start", r.stdout)
+        # Only clips here, and clips are off: no art area at all.
+        self.assertEqual(self.px("off", 600, 52 + 5), (0xB8, 0x5F, 0x2B))
+        self.settings("game_video=on\ngame_video_audio=on\n")
+        r = self.go("waitall\npress A\nwait\nwaitclip\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"video_ask gen=1 audio=1 ")
+        # This host build has no PCM: the clip plays silent and says why. The PCM is opened on the
+        # sound thread (every device, the V4 included): the picture
+        # starts with its sound "on", the open's failure is the sound thread's line.
+        self.assertRegex(r.stdout, r"video_open \d+ 300 225 3000 h264 aac on")
+        self.assertRegex(r.stdout, r"audio_open gen=1 card=\d+ device=\d+ ms=\d+ error=(no_pcm_in_this_build|pcm_\S+)")
+        self.assertRegex(r.stdout, r"audio_stats gen=1 writes=0 frames=0 .*dead=1 ")
+
+    def test_settings_page_switches(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        # Up from the top goes round past About, Input test, the two RetroArch rows, Files and Text size to "Show game video".
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\n" + "press UP\n" * 10 +
+                    "snap page\npress RIGHT\npress B\nsleep 1300\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("page", "75-settings-video")
+        self.assertEqual(r.stdout.count(" video_ask "), 1, r.stdout)  # off now: not again
+        self.assertRegex(r.stdout, r"video_stats gen=1 .*why=stop")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("game_video=off\n", fh.read())
+
+    def test_unsupported_and_damaged_files(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        os.makedirs(os.path.join(self.gba, "boxart"))
+        shutil.copy(self.media("art-truncated.png"), os.path.join(self.gba, "boxart", "Advance Wars.png"))
+        shutil.copy(self.media("art-text.png"), os.path.join(self.gba, "boxart", "Golden Sun.png"))
+        with open(os.path.join(self.gba, "video", "Advance Wars.mp4"), "wb") as fh:
+            fh.write(b"\0" * 5000)
+        if os.path.exists(os.path.join(MEDIA, "clip-hevc.mp4")):
+            shutil.copy(os.path.join(MEDIA, "clip-hevc.mp4"), os.path.join(self.gba, "video", "Golden Sun.mp4"))
+        # Golden Sun's clip: its first frame, or its end where the helper has no HEVC decoder (a line with gen=2 after
+        # its ask either way).
+        r = self.go("waitall\npress A\nwait\nwaitlog video_end gen=1\npress DOWN\nwaitlog video_ask gen=2\nwaitlog gen=2 \n"
+                    "snap gs\npress DOWN\nwait\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("art_none why=damaged", r.stdout)
+        self.assertIn("art_none why=not_png_or_jpeg", r.stdout)
+        self.assertRegex(r.stdout, r"video_end gen=1 why=(open|probe)_")
+        if os.path.exists(os.path.join(MEDIA, "clip-hevc.mp4")) and "device" in HELPER:
+            # The helper's FFmpeg build has no HEVC decoder. A host ffmpeg may have one, and then it plays.
+            self.assertIn("video_end gen=2 why=no_supported_video", r.stdout)
+        self.assertNotIn("media_helper_exit", r.stdout)  # refused, not crashed
+        if "device" in HELPER:
+            self.assertEqual(self.px("gs", 412 + 150, 57 + 208), COL_PANE)
+
+    def test_helper_crash_and_missing(self):
+        crash = os.path.join(self.run_dir, "crashing-helper")
+        with open(crash, "w") as fh:
+            fh.write(CRASHING_HELPER)
+        os.chmod(crash, 0o755)
+        for n in ("Advance Wars", "Golden Sun", "Metroid", "Zelda"):
+            png(os.path.join(self.gba, "boxart", n + ".png"), 10, 10, (1, 2, 3, 255))
+        r = self.go("waitall\npress A\nwait\nwaitlog media_disabled crashes=3\n" + "press DOWN\n" * 3 + "press A\nquit\n",
+                    env={"PP_MEDIA_HELPER": crash})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("media_helper_exit status=signal_11", r.stdout)
+        self.assertIn("media_disabled crashes=3", r.stdout)
+        self.assertEqual(r.stdout.count("media_helper_start "), 3)
+        self.assertIn("game_launch", r.stdout)  # the menu carried on
+        r = self.go("waitall\npress A\nwait\nwaitlog media_helper_missing\npress A\nquit\n",
+                    env={"PP_MEDIA_HELPER": "/nonexistent/pp-media"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("media_helper_missing path=/nonexistent/pp-media", r.stdout)
+        self.assertIn("game_launch", r.stdout)
+
+    def test_list_keeps_up_while_a_clip_plays(self):
+        for i in range(60):
+            touch(os.path.join(self.gba, f"Game {i:02d}.gba"))
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-640x480.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        r = self.go("waitall\npress A\nwait\nwaitclip\nsleep 500\n" + "press DOWN\nsleep 30\n" * 30 + "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        m = re.findall(r"key_to_screen max_ms=(\d+)", r.stdout)
+        self.assertTrue(m, r.stdout)
+        # A host figure, printed, not pass or fail: about 50 ms or less on a quiet host.
+        print(f"\nkey_to_screen max_ms while a clip plays: {max(int(x) for x in m)}", file=sys.stderr)
+
+
+
+    # ---- Preview sound: what the log shows, and recovery (PP_MEDIA_FAKE_PCM keeps time by
+    # sleeping, in both the host and the device build of the helper). ----
+
+    # The helper's test-boot lines (src/helper/pp_media.c): only with pp_testlog=1.
+    # audio_warm: the warm-up's, never on the V4 (its menu sends no "P": PP_CAP_SPEAKER_WARMUP = 0).
+    TEST_BOOT_LINES = ("audio_mixer", "audio_first_write", "audio_start", "audio_probe", "audio_not_playing",
+                       "audio_kernel_status", "audio_kernel_hw_params", "audio_kernel_log", "audio_warm")
+    TONE_STEP = 600  # the test clip's 440 Hz tone (about 1/8 of full scale) moves at most ~260 a frame
+
+    def audio_clip(self, fake, play_ms=3300, testlog=False, env=None):
+        os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        self.settings("game_video=on\ngame_video_audio=on\n")
+        env = dict(env or {})
+        if fake is not None:
+            env["PP_MEDIA_FAKE_PCM"] = fake
+        if testlog:
+            env["pp_testlog"] = "1"
+        # The stop's totals: the picture's, then the sound's (it fades out after); a sound that never opened has
+        # logged its totals already.
+        stats = "waitlog video_stats gen=1\n" + ("waitlog audio_stats gen=1\n" if fake is not None else "")
+        r = self.go(f"waitall\npress A\nwait\nwaitclip\nsleep {play_ms}\npress DOWN\n{stats}quit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def played_clip(self, play_ms, env=None):
+        """A clip with sound through the V4's menu and helper on the fake PCM, which keeps what it
+        played (PP_MEDIA_FAKE_PCM_DUMP: raw S16 stereo); a key stops it. The log and the left channel."""
+        import array
+        dump = os.path.join(self.run_dir, "played.raw")
+        out = self.audio_clip("1", play_ms=play_ms, env=dict(env or {}, PP_MEDIA_FAKE_PCM_DUMP=dump))
+        with open(dump, "rb") as fh:
+            return out, array.array("h", fh.read())[0::2]
+
+    @staticmethod
+    def max_step(left):
+        """The largest jump between two frames: a cut from the tone's peak would be about 4000."""
+        return max((abs(left[i] - left[i - 1]) for i in range(1, len(left))), default=0)
+
+    def field(self, out, event, name):
+        m = re.search(rf" {event} .*\b{name}=(-?\d+)", out)
+        self.assertTrue(m, f"{event} {name}= missing:\n{out}")
+        return int(m.group(1))
+
+    def test_audio_logs_open_writes_probes_and_totals(self):
+        out = self.audio_clip("1", testlog=True)  # the writes and probes are test-boot lines
+        # The menu checks the mixer before it asks for a clip with sound.
+        self.assertLess(out.index("host audio_ensure why=clip"), out.index(" video_ask gen=1 audio=1 "))
+        self.assertRegex(out, r"video_open 1 300 225 3000 h264 aac on")
+        # The open is the sound thread's (every device, the V4 included); no
+        # warm-up on the V4 (warm=0, and no audio_warm line even on a test boot). The fake PCM's line
+        # has no silence= (a real PCM's has: tests/run_h700_media_alsa.sh).
+        self.assertRegex(out, re.compile(r"audio_open gen=1 fake=1 rate=44100 channels=2 format=S16_LE buffer=4096 "
+                                         r"start=2048 ms=\d+ in=aac/44100/\dch/\w+ warm=0$", re.M))
+        self.assertNotIn("audio_warm", out)
+        self.assertRegex(out, r"audio_start gen=1 queued=2048 rc=0")
+        self.assertRegex(out, r"audio_first_write gen=1 frames=\d+ ms=\d+")
+        self.assertRegex(out, r"audio_probe gen=1 after_ms=1\d\d\d ")
+        self.assertRegex(out, r"audio_probe gen=1 after_ms=3\d\d\d ")
+        self.assertEqual(self.field(out, "audio_probe", "errors"), 0)
+        self.assertGreater(self.field(out, "audio_probe", "writes"), 10)
+        self.assertGreater(self.field(out, "audio_probe", "peak"), 1000)  # a 440 Hz sine, not silence
+        # The stream runs, and the writes keep to real time.
+        self.assertRegex(out, r"audio_kernel_status gen=1 fake=1 state=RUNNING ")
+        self.assertNotIn("audio_not_playing", out)
+        for m in re.finditer(r"audio_probe gen=1 after_ms=(\d+) writes=\d+ frames=(\d+) ", out):
+            ms, frames = int(m.group(1)), int(m.group(2))
+            self.assertLess(frames, ms * 44.1 + 44100 * 0.25, (ms, frames))  # at most the clip time plus the buffer
+        # The totals when the key stops it: about as much sound as the clip played.
+        self.assertRegex(out, re.compile(r"audio_stats gen=1 .*why=stop open_ms=\d+ cold=0 warm=0 late_ms=\d+ fade=rewind$", re.M))
+        played = self.field(out, "audio_stats", "played_ms")
+        self.assertTrue(2500 < played < 5500, played)
+        self.assertEqual(self.field(out, "audio_stats", "errors"), 0)
+        self.assertEqual(self.field(out, "audio_stats", "dead"), 0)
+
+    def test_audio_stop_fades_out(self):
+        """The V4's stop: what is queued taken back, the same frames faded to 0 over 10 ms, then zeros
+        (fade=rewind); no edge anywhere in what the PCM played."""
+        out, left = self.played_clip(1500)
+        self.assertRegex(out, re.compile(r"audio_stats gen=1 .*why=stop .*fade=rewind$", re.M))
+        self.assertGreater(len(left), 44100)  # about 1.5 s of it
+        self.assertLess(self.max_step(left), self.TONE_STEP)
+        self.assertGreater(max(abs(x) for x in left[-44100 // 2:]), 2000)  # the tone, up to the stop
+        self.assertLess(max(abs(x) for x in left[-200:]), 300)  # and faded at the end
+
+    def test_audio_loop_seam_fades(self):
+        """Through the clip's end (6 s) into its next loop: the seam fades out and in, no edge."""
+        out, left = self.played_clip(7000)
+        self.assertEqual(self.field(out, "video_stats", "loops"), 1)
+        self.assertGreater(len(left), 44100 * 6)
+        self.assertGreater(max(abs(x) for x in left), 2000)  # the tone, not silence
+        self.assertLess(self.max_step(left), self.TONE_STEP)
+
+    def test_audio_running_dry_ramps_to_0_and_the_restart_fades_in(self):
+        """No sound decoded for 2.5 s (PP_MEDIA_TEST_AUDIO_GAP) while the writer runs: the ring and the
+        PCM run dry. A 5 ms ramp to 0 before the underrun, a fade-in after it: no edge."""
+        out, left = self.played_clip(4500, env={"PP_MEDIA_TEST_AUDIO_GAP": "500:2500"})
+        self.assertGreaterEqual(self.field(out, "audio_stats", "starved"), 1)
+        self.assertGreaterEqual(self.field(out, "audio_stats", "xruns"), 1)
+        self.assertGreater(max(abs(x) for x in left), 2000)  # the tone, not silence
+        self.assertLess(self.max_step(left), self.TONE_STEP)
+
+    def test_audio_off_no_mixer_check(self):
+        os.makedirs(os.path.join(self.gba, "video"))
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        r = self.go("waitall\npress A\nwait\nwaitclip\nquit\n", env={"PP_MEDIA_FAKE_PCM": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(" video_ask gen=1 audio=0 ", r.stdout)
+        self.assertNotIn("audio_ensure", r.stdout)
+        self.assertNotIn("audio_open", r.stdout)
+
+    def test_audio_pcm_that_never_plays_is_reported(self):
+        # The stale appl_ptr fault (pp_media.c): every write taken at once, appl_ptr set back before each, the
+        # stream never started. Frames "written" run far ahead of real time, and the log says so.
+        out = self.audio_clip("rewind", play_ms=1500, testlog=True)  # a test-boot line, as its probe
+        self.assertRegex(out, r"audio_kernel_status gen=1 fake=1 state=PREPARED hw_ptr=0 appl_ptr=\d{1,4}\b")
+        self.assertRegex(out, r"audio_not_playing gen=1 frames=\d+ most=\d+")
+        frames = self.field(out, "audio_probe", "frames")
+        self.assertGreater(frames, 44100 * 1.2)  # more than 1 s of sound in about 1 s
+
+    def test_the_helper_gets_the_test_word_only_with_it(self):
+        """The helper's test-boot lines (and the reads behind them) only with pp_testlog=1, told in
+        the helper's own environment (PP_MEDIA_TESTLOG=1); a game never gets it. On the host the
+        PCM is the fake one (no kernel lines) or none (the mixer line, then no sound)."""
+        wrap = os.path.join(self.run_dir, "env-helper")
+        with open(wrap, "w") as fh:
+            fh.write(f'#!/bin/sh\nenv > "$PAPERPLANE_RUN/media.env"\nexec "{os.path.abspath(HELPER)}" "$@"\n')
+        os.chmod(wrap, 0o755)
+        self.env["PP_MEDIA_HELPER"] = wrap
+        media_env = os.path.join(self.run_dir, "media.env")
+        # Without the word: none of them, with the fake PCM that never plays (audio_not_playing's
+        # fault), and with no PCM (the mixer is read before the open, which fails: no totals).
+        for fake, every_boot in (("rewind", ("audio_open gen=1 fake=1", "audio_stats gen=1", "video_stats gen=1")),
+                                 (None, ("audio_open gen=1 card=", "video_stats gen=1"))):
+            out = self.audio_clip(fake, play_ms=1500)
+            with open(media_env) as fh:
+                self.assertNotIn("PP_MEDIA_TESTLOG", fh.read())
+            for word in self.TEST_BOOT_LINES:
+                self.assertNotIn(word, out, (fake, word))
+            for word in every_boot:
+                self.assertIn(word, out, (fake, word))
+        # With it: the same clips log them (the kernel's are the real PCM's: on a device only).
+        out = self.audio_clip(None, play_ms=300, testlog=True)
+        with open(media_env) as fh:
+            self.assertIn("PP_MEDIA_TESTLOG=1\n", fh.read())
+        self.assertRegex(out, r"audio_mixer gen=1 card=\d+ ")
+        self.assertLess(out.index(" audio_mixer gen=1 "), out.index(" audio_open gen=1 "))
+        out = self.audio_clip("rewind", play_ms=1500, testlog=True)
+        for word in ("audio_first_write gen=1", "audio_probe gen=1", "audio_not_playing gen=1", "audio_kernel_status gen=1"):
+            self.assertIn(word, out)
+        out = self.audio_clip("1", play_ms=1500, testlog=True)
+        self.assertIn("audio_start gen=1", out)
+        # The menu's own environment, and so a game's (FAKE_RA records it), never has it.
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress A\nwait\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(" game_launch ", r.stdout)
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            self.assertNotIn("PP_MEDIA_TESTLOG", fh.read())
+
+    def test_audio_write_errors_recover(self):
+        out = self.audio_clip("fail:2-7", play_ms=1500)
+        self.assertRegex(out, r"audio_write_error gen=1 n=1 in_a_row=1 rc=-5 ")
+        self.assertIn("audio_write_error gen=1 n=5 ", out)
+        self.assertNotIn("audio_write_error gen=1 n=6 ", out)  # the first five, then one in 50
+        self.assertIn("audio_recover gen=1 how=prepare rc=0", out)
+        self.assertIn("audio_recover gen=1 how=reopen rc=0", out)
+        self.assertNotIn("audio_off", out)
+        self.assertEqual(self.field(out, "audio_stats", "errors"), 6)
+        self.assertEqual(self.field(out, "audio_stats", "recovered"), 2)
+        self.assertGreater(self.field(out, "audio_stats", "frames"), 20000)  # playing again after the reopen
+
+    def test_audio_given_up_clip_goes_on(self):
+        out = self.audio_clip("dead", play_ms=2000)
+        self.assertIn("audio_off gen=1 why=write_errors errors=10", out)
+        self.assertEqual(self.field(out, "audio_stats", "dead"), 1)
+        self.assertEqual(self.field(out, "audio_stats", "frames"), 0)
+        # The picture carries on at full rate without its sound.
+        self.assertGreater(self.field(out, "video_stats", "shown"), 50)
+        self.assertNotIn("media_helper_exit", out)
+
+    def test_helper_stderr_reaches_the_log(self):
+        talker = os.path.join(self.run_dir, "talking-helper")
+        with open(talker, "w") as fh:
+            fh.write('#!/bin/sh\necho "R talker"\necho "pp-media: something on stderr" >&2\n'
+                     'echo "l also a line" >&2\nwhile read -r line; do :; done\n')
+        os.chmod(talker, 0o755)
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 10, 10, (1, 2, 3, 255))
+        # The helper's lines as events (a fixed 500 ms is too short beside an image build). A stderr line logged
+        # before the ready line only makes the second wait give up after 20 s; the checks below still decide.
+        r = self.go("waitall\npress A\nwait\nwaitlog media_helper_ready\nwaitlog also a line\nquit\n",
+                    env={"PP_MEDIA_HELPER": talker})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("media_helper_ready ms=", r.stdout)
+        self.assertIn("media_stderr pp-media: something on stderr", r.stdout)
+        self.assertIn(" also a line", r.stdout)  # an "l" line is a log line, from either stream
+
+
+# The first frame as the fake display stores it: black, no text (the settings decide what comes next: Hangar's
+# "Reading the card...", or Art Book Next's background and bars); drawing it is one fill.
+FIRST_FRAME_SHA256 = "2e842802bccef91cabd2671b83639739256aa5cda053b8f72b52d63c433a700c"
+# The first frame is checked by its pixels (FIRST_FRAME_SHA256), the word check before it
+# (test_first_frame_names_nothing_of_the_grid) and its time on test boots; not by hashes of its source text,
+# which a comment edit would break.
+# theme.c, in panel byte order (B, G, R).
+ACCENTS = {"blue": 0x2B5FB8, "teal": 0x0F766E, "green": 0x15803D, "amber": 0xB45309, "rose": 0xBE123C,
+           "violet": 0x6D28D9}
+# theme.c's tints for button names in hints (the accent mixed towards white, 4.5:1 on the bar).
+HINTS = {"blue": 0x6A8FCD, "teal": 0x4B9892, "green": 0x50A06E, "amber": 0xC77E47, "rose": 0xD8708A,
+         "violet": 0xA77EE8}
+BAR = (0x2C, 0x23, 0x1C)
+# grid.c: 4 x 3 cells of 178 x 152 from y 50; a selected cell is filled from 4, 3 inside it.
+CELL_W, CELL_H, GRID_Y = 178, 152, 50
+ORDER = list(SYSTEMS)  # src/core/systems.c's order
+
+
+def bgr(rgb):
+    return (rgb & 0xFF, (rgb >> 8) & 0xFF, rgb >> 16)
+
+
+def source(*parts):
+    with open(os.path.join(ROOT, *parts)) as fh:
+        return fh.read()
+
+
+def src_file(name):
+    """A source file's path by its name, in whichever of src/'s folders it is (core/, features/, chip/h700/, ...)."""
+    found = [os.path.join(d, name) for d, _, names in os.walk(os.path.join(ROOT, "src")) if name in names]
+    if len(found) != 1:
+        raise FileNotFoundError(f"src/**/{name}: {len(found)} found")
+    return found[0]
+
+
+class TestIconsGridAndAccents(Base):
+    """System icons, list or grid, accent colours."""
+
+    def setUp(self):
+        super().setUp()
+        for folder, ext in SYSTEMS.items():
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{ext}"))
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def px(self, name, x, y):
+        p = self.pixels(name)
+        i = (y * 720 + x) * 4
+        return tuple(p[i:i + 3])
+
+    def cell_px(self, name, k):
+        """A pixel just inside the k-th cell on screen, where a selection fills it."""
+        return self.px(name, (k % 4) * CELL_W + 8, GRID_Y + (k // 4) * CELL_H + 6)
+
+    def launched(self, script, settings="theme=hangar-grid\n", env=None):
+        """Runs the script, then opens the selected system and plays its game: which one was it?"""
+        settings_file(self.games, settings)
+        r = self.menu.go("waitall\n" + script + "press A\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        m = re.search(r" game_launch system=(\S+) ", r.stdout)
+        self.assertTrue(m, r.stdout)
+        return m.group(1), r
+
+    def test_first_frame_names_nothing_of_the_grid(self):
+        # Nothing of the grid, icons or themes is named before the first frame.
+        src = source("src", "core", "main.c")
+        prelude = src[src.index("int main(void)"):src.index("uint64_t t_first = pp_now_ms();")]
+        for word in ("grid", "icon", "theme", "accent", "systems_view"):
+            self.assertNotIn(word, prelude.lower(), word)
+
+    def test_first_frame_is_the_same_in_every_setting(self):
+        """The first frame is drawn before the card is read: no setting can change it."""
+        import hashlib
+        for text in ("", "theme=hangar-grid\naccent=rose\n", "accent=violet\n"):
+            settings_file(self.games, text)
+            r = self.menu.go("waitall\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(self.frames, "first.fb"), "rb") as fh:
+                self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), FIRST_FRAME_SHA256, text)
+            # Before the first frame only the start is logged, as before.
+            lines = r.stdout.splitlines()
+            at = [i for i, line in enumerate(lines) if " first_frame " in line][0]
+            self.assertEqual([line.split()[1] for line in lines[:at]], ["note", "frontend_start"], lines[:at])
+            self.assertIn("host mark menu_first_draw", lines[0])
+
+    def test_list_mode_runs_nothing_of_the_grid(self):
+        # The default: list. A whole session (a system, a game, back, Settings): no grid drawn,
+        # so no icon decoded either (pp_icon_get is only called from grid.c).
+        r = self.menu.go("waitall\nsnap list\npress A\nwait\npress A\nwaitlog menu_back\npress B\npress START\nsnap set\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("theme=hangar-list accent=blue", r.stdout)
+        self.assertNotIn("grid_", r.stdout)
+        self.assertIn("game_launch system=GBA", r.stdout)
+        # The list as before, with the accent rule under the title.
+        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["blue"]))
+        self.assertEqual(self.px("list", 100, 46), bgr(ACCENTS["blue"]))
+        self.keep("list", "80-list-default")
+        self.keep("set", "81-settings-view-accent")
+        self.assertNotIn("pp_icon_", source("src", "core", "ui.c"))
+
+    def test_icons_are_generated_from_the_source_art(self):
+        """src/features/icons_data.h is exactly what art/icons/icons.py makes: the art is reproducible."""
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "art", "icons", "icons.py"), "--check"],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # Every system in src/core/systems.c has its own icon in the generated table.
+        data = source("src", "features", "icons_data.h")
+        for folder in SYSTEMS:
+            self.assertIn(f'{{ "{folder}", ', data)
+
+    def test_grid_first_draw_is_after_the_systems(self):
+        settings_file(self.games, "theme=hangar-grid\n")
+        r = self.menu.go("waitall\nsnap grid\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        self.assertLess(ev.index("first_frame"), ev.index("settings_loaded"))
+        self.assertLess(ev.index("systems_ready"), ev.index("grid_first_draw"))
+        self.assertEqual(ev.count("grid_first_draw"), 1)
+        # The first screen of the grid: 12 cells, 12 icons decoded, none missing.
+        self.assertRegex(r.stdout, r"grid_first_draw items=%d icons_decoded=12 decode_us=\d+ draw_us=\d+ missing=0"
+                         % (len(SYSTEMS) + 1))
+        self.assertEqual(self.cell_px("grid", 0), bgr(ACCENTS["blue"]))
+        self.assertEqual(self.cell_px("grid", 1), (0x19, 0x14, 0x10))  # the background
+        self.keep("grid", "82-grid-top")
+
+    def test_grid_moves_wrap_and_pages(self):
+        cases = [
+            ("press RIGHT\n", "GBC"),
+            ("press LEFT\npress LEFT\n", "PICO8"),          # round from the first to Settings, then back one
+            # 21 systems and Settings (rk3326): rows 0-3, ..., 16-19, 20-21.
+            ("press UP\npress UP\n", "NGP"),                # round to the last row (20-21), then up a row
+            ("press DOWN\npress DOWN\npress RIGHT\n", "GG"),
+            ("press DOWN\n" * 6 + "press RIGHT\n", "GBC"),  # 0 4 8 12 16 20, round to 0, then 1
+            ("press DOWN\n" * 5 + "press RIGHT\n" * 2, "GBA"),  # Right from the last item (21): round to 0
+            ("press R1\npress R1\npress L1\npress RIGHT\n", "SG1000"),  # 12, 21 (stops), 9, 10
+            ("press R2\n", "SGB"),                           # next letter: Super Game Boy
+            # Held: the press moves, the repeats stop at the start instead of going round (as the list).
+            ("press RIGHT\npress RIGHT\ndown LEFT\nsleep 700\nup LEFT\n", "GBA"),
+            ("press RIGHT\npress RIGHT\npress RIGHT\npress RIGHT\npress UP\n", "GBA"),
+        ]
+        for script, want in cases:
+            got, _ = self.launched(script)
+            self.assertEqual(got, want, script)
+
+    def test_grid_page_shows_the_selection(self):
+        settings_file(self.games, "theme=hangar-grid\naccent=green\n")
+        r = self.menu.go("waitall\npress R1\nsnap p1\npress R1\nsnap p2\npress DOWN\nsnap wrap\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        green = bgr(ACCENTS["green"])
+        # 12 is on screen as the first cell of the third row shown (rows 1-3, from item 4).
+        self.assertEqual(self.cell_px("p1", 8), green)
+        # 21 (Settings, after 21 systems): rows 4-6, from item 12, so it is the tenth cell.
+        self.assertEqual(self.cell_px("p2", 9), green)
+        self.assertEqual(self.cell_px("wrap", 1), green)  # Down from it: round to the top row, its column
+        self.keep("p2", "83-grid-last-page")
+
+    def test_icon_missing_falls_back(self):
+        settings_file(self.games, "theme=hangar-grid\n")
+        r = self.menu.go("waitall\npress RIGHT\nsnap normal\nquit\n")
+        normal = self.pixels("normal")
+        got, r = self.launched("press RIGHT\nsnap missing\n", env={"PP_TEST_NO_ICON": "GBA"})
+        self.assertEqual(got, "GBC")
+        self.assertIn("missing=1", r.stdout)
+        missing = self.pixels("missing")
+        self.assertNotEqual(normal, missing)
+
+        def icon_rows(p, cell):
+            x0, y0 = (cell % 4) * CELL_W + (CELL_W - 64) // 2, GRID_Y + 14
+            return [p[((y0 + y) * 720 + x0) * 4:((y0 + y) * 720 + x0 + 64) * 4] for y in range(64)]
+        self.assertNotEqual(icon_rows(normal, 0), icon_rows(missing, 0))  # the cartridge instead
+        self.assertEqual(icon_rows(normal, 1), icon_rows(missing, 1))     # the others as they were
+        self.assertTrue(any(any(b > 0x80 for b in row[1::4]) for row in icon_rows(missing, 0)))  # drawn
+        self.keep("missing", "84-grid-icon-fallback")
+
+    def test_every_preset_on_every_accent_use(self):
+        for key, rgb in ACCENTS.items():
+            want = bgr(rgb)
+            settings_file(self.games, f"accent={key}\n")
+            r = self.menu.go("waitall\nsnap list\npress A\nwait\nsnap games\npress B\npress START\npress DOWN\n"
+                             "snap set\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f"accent={key}", r.stdout)
+            settings_file(self.games, f"accent={key}\ntheme=hangar-grid\n")
+            r = self.menu.go("waitall\npress RIGHT\nsnap grid\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.px("list", 600, 52 + 5), want, key)      # systems list highlight
+            self.assertEqual(self.px("games", 600, 52 + 5), want, key)     # a game list's highlight
+            self.assertEqual(self.px("set", 600, 52 + 27 + 3), want, key)  # Settings, second row
+            self.assertEqual(self.cell_px("grid", 1), want, key)           # the grid's selection
+            for name in ("list", "games", "set", "grid"):
+                self.assertEqual(self.px(name, 360, 46), want, (key, name))  # the title bar's rule
+                self.assertEqual(self.px(name, 360, 10), BAR, (key, name))   # the bar itself: fixed
+                if key != "blue":  # nothing left in the blue accent
+                    p, blue = self.pixels(name), bytes(bgr(ACCENTS["blue"]))
+                    self.assertFalse(any(p[i:i + 3] == blue for i in range(0, len(p), 4)), (key, name))
+            if key == "rose":
+                self.keep("grid", "85-grid-rose")
+                self.keep("set", "86-settings-rose")
+
+    def test_accent_never_shows_in_another_colour(self):
+        """The rule appears only once the settings are in: it is never blue first, then rose."""
+        settings_file(self.games, "accent=rose\n")
+        r = self.menu.go("snap a\nsnap b\nsnap c\nwait\nsnap d\nwaitall\nsnap e\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ("first", "a", "b", "c", "d", "e"):  # black before the settings are in
+            self.assertIn(self.px(name, 360, 46), ((0, 0, 0), BAR, bgr(ACCENTS["rose"])), name)
+        self.assertEqual(self.px("first", 360, 46), (0, 0, 0))
+        self.assertEqual(self.px("e", 360, 46), bgr(ACCENTS["rose"]))
+
+    def test_view_and_accent_from_the_settings_page(self):
+        # Settings: Up seven times from the top goes round, past About, the two RetroArch rows, Files,
+        # Text size and Accent colour, to "Theme"; then down to "Accent colour".
+        script = ("waitall\nsnap list\npress START\n" + "press UP\n" * 8 + "press RIGHT\npress DOWN\npress RIGHT\n"
+                  "snap set\npress B\nsnap grid\nwaitlog settings_saved\nquit\n")
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        teal = bgr(ACCENTS["teal"])
+        self.assertEqual(self.px("set", 360, 46), teal)  # at once
+        self.assertEqual(self.cell_px("grid", 0), teal)
+        self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\n"))
+        self.keep("set", "87-settings-view-accent-changed")
+        # And back to the list: the same list as at the start, in teal.
+        r = self.menu.go("waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nsnap back\nquit\n")
+        self.assertEqual(self.px("back", 600, 52 + 5), teal)
+
+    def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
+        """A build without Art Book Next (no folder) leaves it out of Settings > Theme: Left from Hangar - List goes
+        round to Hangar - Grid, not to Art Book Next. With the folder, it is listed."""
+        theme_up = "waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
+        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEME_DIR, "theme=art-book-next\n")):
+            settings_file(self.games, "theme=hangar-list\n")
+            r = self.menu.go(theme_up, env={"PP_THEME_DIR": folder})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+                self.assertIn(want, fh.read(), folder)
+
+    def test_text_size_from_the_settings_page_and_the_device(self):
+        """Settings > Text size: Large, one step more than the device's base step, lays
+        out again at once (the title bar 64 high instead of 48) and is saved. The device's PP_TEXT_SIZE is
+        its base step (Normal). The first frame is step 1's either way."""
+        import hashlib
+        def first_frame():
+            with open(os.path.join(self.frames, "first.fb"), "rb") as fh:
+                return hashlib.sha256(fh.read()).hexdigest()
+        def saved():
+            with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+                return fh.read()
+        # Up five times from the top goes round, past About, the two RetroArch rows and Files, to "Text size".
+        r = self.menu.go("waitall\nsnap list\npress START\n" + "press UP\n" * 6 + "press RIGHT\nsnap set\npress B\n"
+                         "snap large\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
+        self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
+        self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\n"), saved())
+        self.keep("set", "88-settings-text-size")
+        self.keep("large", "89-list-large")
+        # The next start: its first frame step 1's, then Large once the settings are in.
+        r = self.menu.go("waitall\nsnap again\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(first_frame(), FIRST_FRAME_SHA256)
+        self.assertEqual(self.px("again", 360, 56), BAR)
+        # Back to Normal from the page: laid out as before at once.
+        r = self.menu.go("waitall\npress START\n" + "press UP\n" * 6 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.pixels("normal"), self.pixels("list"))
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\n"), saved())
+        # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
+        settings_file(self.games, "volume=5\n")
+        facts = os.path.join(self.menu.run, "device-facts")
+        with open(facts, "w") as fh:
+            fh.write("PP_TEXT_SIZE='2'\n")
+        r = self.menu.go("waitall\nsnap dev\npress VOLUP\nwaitlog settings_saved\nquit\n", env={"PP_DEVICE_FACTS": facts})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(first_frame(), FIRST_FRAME_SHA256)
+        self.assertIn("text_size=normal", r.stdout)  # settings_loaded
+        self.assertIn(" text_size step=2 ", r.stdout)
+        self.assertEqual(self.px("dev", 360, 56), BAR)
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\n"), saved())
+
+    def test_about_page(self):
+        """Settings > About: the last row; A opens the page (its Memory read then),
+        B goes back to Settings on the About row."""
+        meminfo = os.path.join(self.menu.run, "meminfo")
+        with open(meminfo, "w") as fh:
+            fh.write("MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n")
+        r = self.menu.go("waitall\npress START\npress UP\nsnap row\npress A\nsnap about\npress A\nsnap still\n"
+                         "press B\nsnap back\nquit\n", env={"PP_PROC_MEMINFO": meminfo})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.pixels("back"), self.pixels("row"))
+        self.assertNotEqual(self.pixels("about"), self.pixels("row"))
+        self.assertEqual(self.pixels("still"), self.pixels("about"))  # A does nothing there
+        self.keep("about", "90-about")
+
+    def test_sleep_and_wake_in_grid(self):
+        settings_file(self.games, "theme=hangar-grid\naccent=amber\n")
+        r = self.menu.go("waitall\npress DOWN\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\nsleep 800\n"
+                         "press RIGHT\nsnap moved\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("host sleep", r.stdout)
+        self.assertIn("screen_on reason=wake", r.stdout)
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        self.assertEqual(self.cell_px("moved", 5), bgr(ACCENTS["amber"]))
+
+    def test_launch_and_return_cost_in_both_views(self):
+        """Host numbers for the launch and the way back, list against grid."""
+        results = {}
+        for view in ("list", "grid"):
+            settings_file(self.games, f"theme=hangar-{view}\n")
+            r = self.menu.go("waitall\npress A\nwait\n" + "press A\nwaitlog menu_back\n" * 5 + "quit\n")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            backs = [int(m) for m in re.findall(r"menu_back ms_since_exit=\d+ take_back_ms=\d+ draw_ms=(\d+)", r.stdout)]
+            self.assertEqual(len(backs), 5, r.stdout)
+            results[view] = backs
+            # The game list is drawn on the way back in both views: the grid is never drawn there.
+            self.assertLessEqual(r.stdout.count("grid_first_draw"), 1)
+        # A host figure, printed, not pass or fail: about 50 ms or less on a quiet host.
+        print(f"\nmenu_back draw_ms list={results['list']} grid={results['grid']}", file=sys.stderr)
+
+
+def rendered(chip, device=None):
+    """The chip's files rendered from frontend/templates (scripts/render_frontend.py), in out/frontend-files/."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import render_frontend
+    return render_frontend.write(chip, device)
+
+
+CFG_DIR = os.path.join(rendered("rk3326"), "overlay", "frontend", "paperplane")
+
+
+class TestInputTest(Base):
+    """Settings > Input test (src/features/input_test.h): the row before About, every button lit while held,
+    B held a second to leave, the volume keys and F with them only lighting, Power as anywhere, the sticks from
+    PP_FAKE_STICKS (src/platform/host/input_fake.c), and a test boot's lines."""
+    ROW = "waitall\npress START\npress UP\npress UP\n"  # Settings, round to About (the last row), then Input test
+    STICKS = {"PP_FAKE_STICKS": "-1800,1800,-1800,1800,-1800,1800,-1800,1800", "PP_ITEST_FREEZE": "1"}
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+
+    def test_row_screen_and_hold_b_to_leave(self):
+        r = self.menu.go(self.ROW + "snap row\npress A\nsnap open\npress A\nsnap a-short\ndown A\nsnap a-held\nup A\n"
+                         "press B\nsnap b-short\ndown B\nsleep 600\nsnap b-600\nsleep 600\nsnap b-1200\nup B\n"
+                         "snap back\npress DOWN\nsnap about\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotEqual(self.pixels("open"), self.pixels("row"))
+        self.assertEqual(self.pixels("a-short"), self.pixels("open"))   # pressed and let go: as it was
+        self.assertNotEqual(self.pixels("a-held"), self.pixels("open"))  # lit while held
+        self.assertEqual(self.pixels("b-short"), self.pixels("open"))   # a short B only lights
+        self.assertNotEqual(self.pixels("b-600"), self.pixels("open"))   # held, lit, still open
+        self.assertNotEqual(self.pixels("b-600"), self.pixels("row"))
+        self.assertEqual(self.pixels("b-1200"), self.pixels("row"))     # a second: back to Settings on its row
+        self.assertEqual(self.pixels("back"), self.pixels("row"))       # B's release does nothing there
+        self.assertNotEqual(self.pixels("about"), self.pixels("row"))   # About after it
+        self.keep("row", "92-input-test-row")
+        self.keep("a-held", "93-input-test")
+
+    def test_volume_and_light_keys_only_light(self):
+        """No volume or light change while it is open (the level saved is the one before it, plus the press after it);
+        as before once it is closed."""
+        settings_file(self.games, "volume=10\nbrightness=5\n")
+        r = self.menu.go(self.ROW + "press A\nsnap open\ndown VOLUP\nsnap vol\nsleep 700\nup VOLUP\npress VOLUP\n"
+                         "press VOLDOWN\ndown F\npress VOLUP\npress VOLDOWN\nsnap f\nup F\nsleep 1700\n"
+                         "down B\nsleep 1100\nup B\npress VOLUP\nwaitlog settings_saved\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        inside = out[out.index("input_test_open"):out.index("input_test_close")]
+        self.assertNotIn("host volume", inside)
+        self.assertNotIn("host brightness", inside)
+        self.assertEqual(inside.count("input_test_key btn=VolUp down=1"), 3)
+        self.assertIn("input_test_key btn=F down=1", inside)
+        self.assertNotEqual(self.pixels("vol"), self.pixels("open"))
+        self.assertNotEqual(self.pixels("f"), self.pixels("open"))  # F still held
+        after = out[out.index("input_test_close"):]
+        self.assertIn("host volume level=11", after)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertTrue(fh.read().startswith("volume=11\nbrightness=5\n"))
+
+    def test_power_tap_sleeps_hold_asks_and_a_wake_lets_go(self):
+        r = self.menu.go(self.ROW + "press A\nsnap open\ndown L1\nsnap held\npress POWER\nwaitlog sleep_wake\nsnap woke\nsleep 800\n"
+                         "down POWER\nsleep 1300\nup POWER\nsnap asked\npress B\nsnap closed\nquit\n",
+                         env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("sleep_enter reason=button", r.stdout)
+        self.assertIn("host sleep", r.stdout)
+        self.assertNotEqual(self.pixels("held"), self.pixels("open"))
+        self.assertEqual(self.pixels("woke"), self.pixels("open"))   # the sleep let go of L1: still open, nothing lit
+        self.assertNotEqual(self.pixels("asked"), self.pixels("open"))  # the power dialog over it
+        self.assertEqual(self.pixels("closed"), self.pixels("open"))  # B closed the dialog, not the screen
+        self.assertNotIn("power_off", r.stdout)
+
+    def test_sticks_l3_r3_and_the_test_log(self):
+        env = dict(self.STICKS, pp_testlog="1")
+        r = self.menu.go(self.ROW + "press A\nsnap centred\nstick L 1800 0\nsnap right\nstick L 0 0\nstick R 0 -1800\n"
+                         "down L3\nsnap l3\nup L3\npress R3\nwaitlog input_test_stick stick=right\nstick R 0 0\ndown B\nsleep 1100\n"
+                         "up B\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("input_test_open sticks=2 left=-1800..1800,-1800..1800 right=-1800..1800,-1800..1800 select=1 f=1 "
+                      "start=1 l3=1 r3=1 vol_up=1 vol_down=1", out)
+        for line in ("input_test_key btn=L3 down=1", "input_test_key btn=L3 down=0", "input_test_key btn=R3 down=1",
+                     "input_test_key btn=R3 down=0", "input_test_key btn=B down=1",
+                     "input_test_stick stick=left x_min=0 x_max=1800 y_min=0 y_max=0 events=4",
+                     "input_test_stick stick=right x_min=0 x_max=0 y_min=-1800 y_max=0 events=2", "input_test_close by=hold_b"):
+            self.assertIn(line, out)
+        self.assertEqual(out.count("input_test_stick stick=right"), 2)  # the second at the close
+        # At least ITEST_LOG_MS (1 s, input_test.h) after the screen opened: the first stick event, just after the open,
+        # starts that window.
+        self.assertGreaterEqual(ms_lines(out, "input_test_stick stick=right")[0] - ms_lines(out, " input_test_open ")[0], 1000)
+        self.assertNotEqual(self.pixels("right"), self.pixels("centred"))
+        self.assertNotEqual(self.pixels("l3"), self.pixels("centred"))
+        self.keep("right", "94-input-test-sticks")
+
+    def test_no_sticks_no_l3_r3_and_no_lines_without_the_word(self):
+        r = self.menu.go(self.ROW + "press A\nsnap open\npress L3\nsnap l3\nstick L 1800 0\nsnap stick\n"
+                         "down B\nsleep 1100\nup B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("input_test", r.stdout)
+        self.assertEqual(self.pixels("l3"), self.pixels("open"))     # no L3 without a left stick
+        self.assertEqual(self.pixels("stick"), self.pixels("open"))  # no stick: nothing to move
+        r = self.menu.go(self.ROW + "press A\nquit\n", env={"pp_testlog": "1"})
+        self.assertIn("input_test_open sticks=0 ", r.stdout)
+        self.assertIn(" l3=0 r3=0 ", r.stdout)
+
+    def test_a_device_without_volume_keys(self):
+        r = self.menu.go(self.ROW + "press A\nsnap open\nquit\n", env={"PP_FAKE_NO_BUTTONS": "VOLUP,VOLDOWN"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.menu.go(self.ROW + "press A\nsnap all\nquit\n")
+        self.assertNotEqual(self.pixels("open"), self.pixels("all"))
+
+
+def read_cfg(path):
+    """RetroArch's key = "value" lines, in order."""
+    out = {}
+    with open(path) as fh:
+        for line in fh:
+            m = re.match(r'^\s*([a-z0-9_]+)\s*=\s*"(.*)"\s*$', line)
+            if m:
+                out[m.group(1)] = m.group(2)
+    return out
+
+
+# The protected settings, in the order of frontend/templates/retroarch-protected.cfg.in.
+PROTECTED = ["video_driver", "video_context_driver", "video_fullscreen", "video_windowed_fullscreen",
+             "video_fullscreen_x", "video_fullscreen_y", "video_threaded", "video_rotation",
+             "video_autoswitch_refresh_rate", "video_refresh_rate", "audio_driver", "audio_device", "audio_enable",
+             "audio_out_rate", "input_driver", "input_joypad_driver", "input_autodetect_enable", "input_max_users",
+             "input_player1_joypad_index", "libretro_directory", "system_directory", "savefile_directory",
+             "savestate_directory", "cache_directory", "core_options_path", "global_core_options",
+             "sort_savefiles_enable", "sort_savestates_enable", "sort_savefiles_by_content_enable",
+             "sort_savestates_by_content_enable", "rgui_config_directory", "input_remapping_directory",
+             "menu_driver", "menu_show_restart_retroarch", "load_dummy_on_core_shutdown", "log_to_file"]
+
+
+class TestRetroArchSettings(Base):
+    """RetroArch's own menu, its saved settings, the protected ones, reset, and how a run ends."""
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def args(self):
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            return fh.read().split("\n")
+
+    def append_list(self):
+        a = self.args()
+        return a[a.index("--appendconfig") + 1].split("|")
+
+    def saved(self):
+        return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
+
+    def protected(self):
+        return os.path.join(self.run_dir, "protected.cfg")
+
+    def go(self, script, env=None, **kw):
+        e = {"PP_RETROARCH_PROTECTED": self.protected()}
+        e.update(env or {})
+        return self.menu.go(script, env=e, **kw)
+
+    def test_hotkey_f_x_and_no_clash(self):
+        cfg = read_cfg(os.path.join(CFG_DIR, "retroarch.cfg"))
+        self.assertEqual(cfg["input_enable_hotkey_btn"], "16")  # F
+        self.assertEqual(cfg["input_player1_x_btn"], "2")
+        self.assertEqual(cfg["input_menu_toggle_btn"], cfg["input_player1_x_btn"])
+        self.assertEqual(cfg["input_menu_toggle_gamepad_combo"], "0")
+        hotkeys = {k: v for k, v in cfg.items() if k.startswith("input_") and k.endswith("_btn")
+                   and not k.startswith("input_player") and k != "input_enable_hotkey_btn" and v != "nul"}
+        self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_save_state_btn": "5",
+                                   "input_load_state_btn": "4", "input_menu_toggle_btn": "2"})
+        self.assertEqual(len(set(hotkeys.values())), len(hotkeys))  # no two on one button
+        self.assertEqual(cfg["menu_driver"], "rgui")
+        # Auto save and load state stay off, and the quit cost: nothing saved at quit
+        # unless the user asks.
+        for key in ("savestate_auto_save", "savestate_auto_load", "config_save_on_exit"):
+            self.assertEqual(cfg[key], "false", key)
+        # RetroArch's own defaults: automatic overrides, remaps, shader
+        # presets and game options on, looked for under GAMES/PaperPlane/retroarch.
+        for key in ("auto_overrides_enable", "auto_remaps_enable", "auto_shaders_enable", "game_specific_options"):
+            self.assertEqual(cfg[key], "true", key)
+        self.assertEqual(cfg["rgui_config_directory"], "/mnt/games/PaperPlane/retroarch/config")
+        self.assertEqual(cfg["input_remapping_directory"], "/mnt/games/PaperPlane/retroarch/remaps")
+
+    def test_protected_list_and_values(self):
+        base = read_cfg(os.path.join(CFG_DIR, "retroarch.cfg"))
+        prot = read_cfg(os.path.join(CFG_DIR, "retroarch-protected.cfg"))
+        self.assertEqual(list(prot), PROTECTED)
+        for k, v in prot.items():
+            self.assertEqual(base.get(k), v, k)  # the same as the root's: protecting changes nothing
+        for k in ("savestate_auto_save", "savestate_auto_load", "config_save_on_exit", "video_shader_enable",
+                  "input_enable_hotkey_btn", "input_exit_emulator_btn", "input_menu_toggle_btn"):
+            self.assertNotIn(k, prot)  # the user's choices
+
+    def test_no_saved_settings_launch_is_as_before(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.go("waitall\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("ra_config saved=0", r.stdout)
+        a = self.args()
+        user = os.path.join(self.games, "PaperPlane", "retroarch-append.cfg")
+        # Exactly the arguments of a launch without saved settings: nothing more is read.
+        self.assertEqual(a[:9], ["--verbose", "--config", "/cfg/retroarch.cfg", "--appendconfig",
+                                 os.path.join(self.run_dir, "retroarch-runtime.cfg") + "|" + user, "-L",
+                                 os.path.join(self.cores, "gpsp_libretro.so"),
+                                 os.path.join(self.games, "Roms", "GBA", "G.gba"), ""])
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            env = fh.read()
+        self.assertIn("PP_RA_CONFIG_FROM=/cfg/retroarch.cfg\n", env)
+        self.assertIn(f"PP_RA_CONFIG_SAVE={self.saved()}\n", env)
+        self.assertIn("PP_RA_CONFIG_DEFAULTS=/frontend/paperplane/retroarch-defaults.cfg\n", env)
+        self.assertFalse(os.path.exists(self.saved()))
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "retroarch")))
+
+    def test_settings_rows_and_retroarch_menu(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # Up from the top goes round to "About", then "Reset RetroArch", then "Open RetroArch".
+        r = self.go("waitall\npress START\nsnap top\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwait\nsnap back\n"
+                    "press DOWN\nsnap reset_row\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        for name in ("ra_menu_launch", "game_exit", "menu_back"):
+            self.assertIn(name, ev, r.stdout)
+        self.assertNotIn("game_launch", ev)
+        a = self.args()
+        self.assertEqual(a[:4], ["--verbose", "--config", "/cfg/retroarch.cfg", "--appendconfig"])
+        self.assertEqual(a[5], "--menu")
+        self.assertNotIn("-L", a)
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            runtime = fh.read()
+        self.assertIn(f'system_directory = "{self.games}/Bios"\n', runtime)
+        self.assertNotIn("core_options_path", runtime)
+        # Notifications on for this session only (the Online Updater's progress and errors).
+        self.assertIn('video_font_enable = "true"\n', runtime)
+        # Back on the same Settings row, with nothing else changed. (The display line below the
+        # rows now has the refresh rate the game's start read.)
+        rows = 720 * 4 * (52 + 12 * 27)
+        self.assertEqual(self.pixels("row")[:rows], self.pixels("back")[:rows])
+        self.assertNotEqual(self.pixels("top"), self.pixels("row"))
+        self.keep("top", "90-settings-top")
+        self.keep("row", "91-settings-retroarch")
+        self.keep("reset_row", "92-settings-reset-row")
+
+    def test_card_not_ready_no_retroarch_menu(self):
+        r = self.go("snap x\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nsnap y\nquit\n",
+                    env={"PP_FAKE_MOUNT_FAIL": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("ra_menu_launch", r.stdout)
+
+    def test_first_save_then_every_launch_reads_it(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwait\npress DOWN\nsnap saved\npress B\n"
+                    "press A\nwait\npress A\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "save"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(f"ra_config_saved path={self.saved()}", r.stdout)
+        self.assertTrue(os.path.exists(self.saved()))
+        # The game after it: saved, then protected, then runtime, then the user's append file.
+        self.assertEqual(self.append_list(), [self.saved(), self.protected(),
+                                              os.path.join(self.run_dir, "retroarch-runtime.cfg"),
+                                              os.path.join(self.games, "PaperPlane", "retroarch-append.cfg")])
+        self.keep("saved", "93-settings-saved-in-use")
+        # And after a restart, from the card.
+        r = self.go("waitall\npress A\nwait\npress A\nquit\n")
+        self.assertIn("ra_config saved=1", r.stdout)
+        self.assertEqual(self.append_list()[:2], [self.saved(), self.protected()])
+
+    def test_a_marker_for_another_file_is_not_taken(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        ra = os.path.join(self.run_dir, "fake-ra")
+        with open(ra) as fh:
+            text = fh.read()
+        exec_cache.install(ra, text.replace('echo "PP_TIMING ra_main 1000"', 'echo "PP_CONFIG_SAVED /elsewhere/my.cfg"\necho "PP_TIMING ra_main 1000"'))
+        r = self.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("ra_config_saved", r.stdout)
+        self.assertEqual(len(self.append_list()), 2)
+
+    def test_reset_asks_then_removes_everything(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        touch(self.saved(), b'video_driver = "vulkan"\n')
+        folder = os.path.join(self.games, "PaperPlane", "retroarch")
+        touch(os.path.join(folder, "config", "gpSP", "gpSP.cfg"), b"x")
+        touch(os.path.join(folder, "config", "gpSP", "G.cfg"), b"x")
+        touch(os.path.join(folder, "remaps", "gpSP", "gpSP.rmp"), b"x")
+        keep = os.path.join(self.games, "PaperPlane", "retroarch-append.cfg")
+        settings_file(self.games, "volume=12\n")
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\nsnap row\npress A\nsnap ask\npress B\nsnap cancelled\n"
+                    "press A\npress A\nsnap done\npress B\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("ra_config saved=1", r.stdout)
+        self.assertEqual(r.stdout.count(" ra_reset "), 1, r.stdout)  # B said no the first time
+        self.assertIn("ra_reset removed=9 ok=1", r.stdout)  # retroarch.cfg, 3 files, 5 folders
+        self.assertFalse(os.path.exists(self.saved()))
+        self.assertFalse(os.path.exists(folder))
+        self.assertTrue(os.path.exists(keep))  # the user's own file stays
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertEqual(fh.read(), "volume=12\n")  # the menu's own settings stay
+        self.assertEqual(len(self.append_list()), 2)  # the next game: the defaults
+        self.assertNotEqual(self.pixels("row"), self.pixels("ask"))
+        self.assertEqual(self.pixels("row"), self.pixels("cancelled"))
+        self.keep("ask", "94-reset-ask")
+        self.keep("done", "95-reset-done")
+
+    def test_power_hold_one_sigterm_and_logged(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # Held, let go, held again while RetroArch is still saving: still one SIGTERM.
+        script = ("waitall\npress A\nwait\npress A\ningame down POWER\ningame sleep 1100\n"
+                  "ingame up POWER\ningame down POWER\ningame sleep 1100\ningame up POWER\nsleep 2500\nquit\n")
+        r = self.go(script, env={"FAKE_RA_MODE": "slowterm"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count("asking the game to stop: Power held"), 1, r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertEqual(fh.read().count("got-term"), 1)
+        self.assertIn("game_exit rc=0", r.stdout)
+        self.assertRegex(r.stdout, r" game_stop after_ms=\d+ killed=0")
+
+    def test_hung_retroarch_is_killed_after_5_s(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "resume_game=off\n")  # no resume state asked for: the 5 s stop (TestResume: 20 s)
+        r = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 7000\nquit\n",
+                    env={"FAKE_RA_MODE": "ignore"}, timeout=40)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game did not stop, killing it", r.stdout)
+        m = re.search(r" game_stop after_ms=(\d+) killed=1", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertGreaterEqual(int(m.group(1)), 5000)
+        self.assertIn("game_exit rc=137", r.stdout)
+        # The upper bound as logic, not a clock: the stop's limit is KILL_AFTER_MS, 5 s, the shutdown's
+        # wait for a game (PaperPlane shutdown.sh GAME_STOP_TRIES), and below the resume path's 20 s.
+        with open(os.path.join(ROOT, "src", "core", "main.c")) as fh:
+            src = fh.read()
+        consts = dict(re.findall(r"^#define (KILL_AFTER_(?:RESUME_)?MS) (\d+)$", src, re.M))
+        self.assertEqual(consts.get("KILL_AFTER_MS"), "5000", consts)
+        self.assertLess(int(consts["KILL_AFTER_MS"]), int(consts["KILL_AFTER_RESUME_MS"]))
+
+    def test_base_power_off_during_a_game_sends_no_second_sigterm(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.go("waitall\npress A\nwait\npress A\nsleep 3000\nquit\n", env={"FAKE_RA_MODE": "baseterm"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertEqual(fh.read().count("got-term"), 1)
+        self.assertIn("game_exit rc=0", r.stdout)
+        self.assertRegex(r.stdout, r" game_stop after_ms=\d+ killed=0")
+        self.assertIn("menu_exit", r.stdout)
+
+    def test_alarm_stop_is_graceful_and_logged(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "sleep_poweroff_s=300\n")
+        script = "waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\nsleep 3000\nquit\n"
+        r = self.go(script, env={"FAKE_RA_MODE": "slowterm", "PP_FAKE_SLEEP": "alarm"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertEqual(fh.read().count("got-term"), 1)
+        self.assertRegex(r.stdout, r" game_stop after_ms=\d+ killed=0")
+        self.assertLess(r.stdout.index("game_exit rc=0"), r.stdout.index("power_off reason=asleep"))
+
+    def test_power_hold_stops_retroarch_menu_too(self):
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
+                    "waitlog game_exit rc=\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("ra_menu_launch", r.stdout)
+        self.assertIn("game_exit rc=0", r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn("got-term", fh.read())
+
+
+class TestResume(Base):
+    """Resume into game: a Power hold in a game, or Auto power
+    off from a game's sleep, saves a resume state through RetroArch (the stand-in plays 0003-resume-into-game.patch's
+    part) and powers off; the next start goes straight back into that game; every failure is a normal start."""
+    HOLD = "waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n"
+    # The menu after a start, a resumed game's included: every system read, nothing loading, the title bar's battery in.
+    AFTER = "waitall\nwait\nwaitbattery\n"
+    ROM = "Metroid (USA).gba"
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", self.ROM), b"rom bytes")
+        self.marker = os.path.join(self.games, "PaperPlane", "resume", "resume.txt")
+        self.state = os.path.join(self.games, "PaperPlane", "resume", "game.state")
+
+    def ra_args(self):
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            return fh.read()
+
+    def ra_env(self):
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            return fh.read()
+
+    @staticmethod
+    def resume_events(out):
+        """The resume lines of a run's log (resume_found, resume_skipped, resume_launch, ...): their event names."""
+        return [w[1] for w in (line.split() for line in out.splitlines()) if len(w) > 1 and w[1].startswith("resume_")]
+
+    def keys(self):
+        with open(self.marker) as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines())
+
+    def hold(self, env=None, settings=None):
+        if settings is not None:
+            settings_file(self.games, settings)
+        e = {"FAKE_RA_MODE": "wait"}
+        e.update(env or {})
+        r = self.menu.go(self.HOLD, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def boot(self, script=AFTER + "snap after\nquit\n", env=None):
+        r = self.menu.go(script, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def test_hold_saves_dark_and_powers_off(self):
+        out = self.hold()
+        self.assertIn("game_stop_poweroff reason=hold resume=1", out)
+        # Dark at the hold, before the stop, then muted; the light never comes back.
+        stop = out.index("game_stop_poweroff")
+        self.assertIn("host backlight off", out[out.index("game_launch"):stop])
+        self.assertIn("host volume level=0", out[stop:out.index(" game_exit ")])
+        self.assertNotIn("host backlight on", out[stop:])
+        self.assertIn("resume ok", self.ra_args())  # the request reached RetroArch, one SIGTERM
+        self.assertEqual(self.ra_args().count("got-term"), 1)
+        self.assertRegex(out, r"resume_save result='ok bytes=14 raw=14 ms=1' rc=0 marker=1 stop_ms=\d+")
+        self.assertLess(out.index("game_exit rc=0"), out.index("resume_save"))
+        self.assertLess(out.index("resume_save"), out.index("power_off reason=hold"))
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+        k = self.keys()
+        rom = os.path.join(self.games, "Roms", "GBA", self.ROM)
+        st = os.stat(rom)
+        self.assertEqual((k["version"], k["system"], k["rom"], k["rom_size"], k["rom_mtime"]),
+                         ("1", "GBA", rom, str(st.st_size), str(int(st.st_mtime))))
+        self.assertEqual((k["core"], k["core_size"]), (os.path.join(self.cores, "gpsp_libretro.so"), "0"))
+        self.assertTrue(k["core_id"].startswith("mtime:"))  # the stand-in core is no ELF file
+        self.assertEqual((k["state"], k["state_size"], k["why"]), ("game.state", "14", "hold"))
+        self.assertEqual(os.path.getsize(self.state), 14)
+        self.assertFalse(os.path.exists(self.marker + ".tmp"))
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "resume-result")))
+
+    def test_next_start_goes_straight_back_into_the_game(self):
+        self.hold()
+        os.remove(os.path.join(self.frames, "launching.fb"))  # the first run's "Starting"
+        out = self.boot("ingame sleep 300\n" + self.AFTER + "snap after\nquit\n")
+        with open(os.path.join(self.frames, "after.fb"), "rb") as fh:
+            resumed = fh.read()
+        ev = [line.split()[1] for line in out.splitlines() if len(line.split()) > 1]
+        self.assertIn("resume_found system=GBA state=game.state state_size=14 why=hold", out)
+        self.assertIn("load " + self.state, self.ra_args())
+        self.assertIn("PP_RESUME_LOAD=" + self.state, self.ra_env())
+        self.assertRegex(out, r"game_launch system=GBA core=\S+gpsp_libretro.so rom=.+ resume=1\n")  # nothing more: no test boot
+        self.assertNotIn("PP_RESUME_TESTLOG", self.ra_env())
+        self.assertNotIn("resume_screen", out)
+        # Before the menu's own start: no systems read, no sound set-up twice; the Resuming screen, no title bar.
+        self.assertLess(ev.index("resume_found"), ev.index("resume_launch"))
+        self.assertLess(ev.index("game_exit"), ev.index("systems_ready"))
+        self.assertLess(out.index("host audio_setup"), out.index("game_launch"))
+        self.assertEqual(ev.count("hardware_setup"), 1)
+        panel = self.pixels("launching")
+        self.assertFalse(row_has_text(panel, 0, 60, b"\0\0\0"))  # black where the title bar would be
+        self.assertTrue(row_has_text(panel, 200, 340, b"\0\0\0"))  # the three lines in the middle
+        # One-shot: the marker went before the game, the state after it; the menu as on any start.
+        self.assertLess(out.index("resume_found"), out.index("game_launch"))
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertIn("resume_state_removed", out)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertNotIn("power_off", out)
+        self.assertNotIn("host banner", out)
+        # The menu after it: the same screen as a start with no resume.
+        out2 = self.boot()
+        self.assertEqual(self.resume_events(out2), [])
+        with open(os.path.join(self.frames, "after.fb"), "rb") as fh:
+            self.assertEqual(resumed, fh.read())
+
+    def test_a_hold_in_the_resumed_game_saves_again(self):
+        self.hold()
+        out = self.boot("ingame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        self.assertIn("resume=1", out)
+        self.assertIn("power_off reason=hold", out)
+        self.assertNotIn("systems_ready", out)  # straight to the power-off: the systems are not read
+        self.assertNotIn("resume_state_removed", out)  # the new state stays
+        self.assertTrue(os.path.exists(self.marker))
+        self.assertEqual(os.path.getsize(self.state), 14)
+        self.assertIn("menu_exit", out)
+        self.assertRegex(out, r"resume_save result='ok bytes=14")
+
+    def test_resume_game_off(self):
+        # A marker left from before: removed at the hold, with no state asked for; still a power-off.
+        self.hold()
+        out = self.hold(settings="resume_game=off\n")
+        self.assertIn("game_stop_poweroff reason=hold resume=0", out)
+        self.assertIn("resume_marker_removed why=off", out)
+        self.assertNotIn("resume ok", self.ra_args())
+        self.assertEqual(self.ra_args().count("got-term"), 1)  # RetroArch writes the in-game saves
+        self.assertIn("power_off reason=hold", out)
+        self.assertNotIn("resume_save", out)
+        self.assertFalse(os.path.exists(self.marker))
+        # Off at the start: nothing is read.
+        out = self.boot()
+        self.assertEqual(self.resume_events(out), [])
+        self.assertIn("resume_game=0", out)
+
+    def test_off_at_the_start_reads_nothing(self):
+        self.hold()
+        settings_file(self.games, "resume_game=off\n")
+        out = self.boot()
+        self.assertEqual(self.resume_events(out), [])
+        self.assertTrue(os.path.exists(self.marker))  # not even opened
+
+    def test_normal_quit_and_the_base_s_sigterm_write_nothing(self):
+        r = self.menu.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")  # the game ends by itself (F+Start)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.resume_events(r.stdout), [])
+        self.assertNotIn("PP_RESUME", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "resume-request")))
+        r = self.menu.go("waitall\npress A\nwait\npress A\nsleep 3000\nquit\n", env={"FAKE_RA_MODE": "baseterm"})
+        self.assertNotIn("resume_save", r.stdout)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "resume")))
+
+    def test_hold_in_retroarch_s_own_menu_is_unchanged(self):
+        r = self.menu.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
+                         "waitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        self.assertIn("ra_menu_launch", r.stdout)
+        self.assertNotIn("power_off", r.stdout)
+        self.assertNotIn("game_stop_poweroff", r.stdout)
+        self.assertNotIn("resume ok", self.ra_args())
+        self.assertIn("menu_back", r.stdout)
+
+    def test_auto_power_off_in_a_game_saves_then_powers_off(self):
+        settings_file(self.games, "sleep_poweroff_s=300\n")
+        script = "waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\nsleep 3000\nquit\n"
+        r = self.menu.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "alarm"})
+        out = r.stdout
+        self.assertIn("sleep_woke by=alarm", out)
+        self.assertIn("game_stop_poweroff reason=asleep resume=1", out)
+        self.assertLess(out.index("resume_save"), out.index("power_off reason=asleep"))
+        self.assertNotIn("host backlight on", out[out.index("host sleep"):])
+        self.assertNotIn("host volume level=0", out)  # no mixer write at the alarm's wake
+        self.assertEqual(self.keys()["why"], "autooff")
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n")
+        self.assertIn("resume_found system=GBA state=game.state state_size=14 why=autooff", out)
+
+    def test_hardcore_starts_the_game_fresh(self):
+        out = self.hold(env={"FAKE_RESUME_RESULT": "fresh"})
+        self.assertIn("resume_save result='fresh' rc=0 marker=1", out)
+        self.assertEqual((self.keys()["state"], self.keys()["state_size"]), ("none", "0"))
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n")
+        self.assertIn("resume_found system=GBA state=none", out)
+        self.assertIn("resume=1", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertNotIn("load ", self.ra_args())
+
+    def test_no_marker_without_a_state(self):
+        for result in ("unsupported", "none", "failed why=nospace"):
+            out = self.hold(env={"FAKE_RESUME_RESULT": result})
+            self.assertIn(f"resume_save result='{result}' rc=0 marker=0", out)
+            self.assertIn("power_off reason=hold", out)
+            self.assertFalse(os.path.exists(self.marker), result)
+            out = self.boot()
+            self.assertNotIn("resume_launch", out)
+            self.assertNotIn("resume_skipped", out)
+
+    def test_every_change_falls_back_to_the_menu_silently(self):
+        rom = os.path.join(self.games, "Roms", "GBA", self.ROM)
+        core = os.path.join(self.cores, "gpsp_libretro.so")
+        cases = [("game", lambda: touch(rom, b"other rom bytes!")),
+                 ("game", lambda: os.remove(rom)),
+                 ("core", lambda: touch(core, b"a new build of the core")),
+                 ("state", lambda: touch(self.state, b"cut")),
+                 ("state", lambda: os.remove(self.state)),
+                 ("marker", lambda: touch(self.marker, b"version=1\nsystem=GBA\n")),
+                 ("system", lambda: touch(self.marker, open(self.marker, "rb").read().replace(b"system=GBA", b"system=XYZ")))]
+        for why, change in cases:
+            touch(rom, b"rom bytes")
+            touch(core)
+            self.hold()
+            change()
+            out = self.boot()
+            self.assertIn(f"resume_skipped why={why}", out, why)
+            self.assertNotIn("resume_launch", out)
+            self.assertNotIn("game_launch", out)
+            self.assertFalse(os.path.exists(self.marker), why)
+            self.assertFalse(os.path.exists(self.state), why)
+            self.assertIn("systems_ready", out)
+            self.assertNotIn("host banner", out)
+
+    def test_a_state_retroarch_cannot_load_gives_the_menu(self):
+        self.hold()
+        out = self.boot("ingame sleep 300\n" + self.AFTER + "snap after\nquit\n", env={"FAKE_RESUME_LOAD": "fail"})
+        self.assertIn("game_exit rc=75", out)
+        self.assertIn("resume_failed why=load", out)
+        self.assertNotIn("host banner", out)
+        self.assertIn("systems_ready", out)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_a_crash_in_the_resumed_game_is_not_resumed_again(self):
+        self.hold()
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "crash"})
+        self.assertIn("game_exit rc=139", out)
+        self.assertIn("host banner The game stopped with an error (139)", out)
+        out = self.boot()
+        self.assertEqual(self.resume_events(out), [])
+
+    def test_a_retroarch_that_never_stops_is_killed_after_20_s_with_no_marker(self):
+        r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 22000\nquit\n",
+                         env={"FAKE_RA_MODE": "ignore"}, timeout=60)
+        m = re.search(r" game_stop after_ms=(\d+) killed=1", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertGreaterEqual(int(m.group(1)), 20000)
+        self.assertIn("resume_save result='none' rc=137 marker=0", r.stdout)
+        self.assertIn("power_off reason=hold", r.stdout)
+        self.assertFalse(os.path.exists(self.marker))
+
+    # The screen file (0003-resume-into-game.patch): a 4x2 picture shown at 640x480 in an unknown video size.
+    PIC = [0xF800, 0x07E0, 0x001F, 0xFFFF, 0xFFE0, 0x07FF, 0xF81F, 0x0000]
+
+    def screen_file(self, data=None):
+        path = os.path.join(self.tmp, "screen")
+        if data is None:
+            data = b"PPSC" + struct.pack("<HHHHIHHHH", 2, 1, 4, 2, 16, 640, 480, 0, 0) + struct.pack("<8H", *self.PIC)
+        touch(path, data)
+        return path
+
+    @staticmethod
+    def tinted(c):
+        """A picture pixel as the Resuming screen draws it: RGB565 widened to 8 bits, at 77/256 (ui.c RESUME_TINT)."""
+        r, g, b = c >> 11, (c >> 5) & 63, c & 31
+        return bytes(v * 77 // 256 for v in ((b << 3) | (b >> 2), (g << 2) | (g >> 4), (r << 3) | (r >> 2)))
+
+    def test_the_screen_picture_under_the_resuming_screen(self):
+        self.hold(env={"FAKE_SCREEN_FILE": self.screen_file()})
+        screen = os.path.join(self.games, "PaperPlane", "resume", "screen")
+        self.assertTrue(os.path.exists(screen))
+        # PP_FAKE_KMS_OWN_MEMORY: the KMS buffer of the hand-over is a buffer of its own, as on the device.
+        # PP_FAKE_SCREEN_WAIT: the launch's draw holds for the read (host only), so the picture is in whatever the load.
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n",
+                        env={"pp_testlog": "1", "PP_FAKE_KMS_OWN_MEMORY": "1", "PP_FAKE_SCREEN_WAIT": "1"})
+        self.assertIn("resume_screen_read ok=1 w=4 h=2 shown=640x480 in=0x0", out)
+        self.assertRegex(out, r"game_launch .* resume=1 screen=ready\n")
+        self.assertIn("PP_RESUME_TESTLOG=1", self.ra_env())
+        self.assertFalse(os.path.exists(screen))  # removed with the marker
+        # 640x480 centred on 720x540 (x 40, y 30): each picture pixel a 160x240 block, nearest, darkened.
+        panel = self.pixels("launching")
+        for i, (x, y) in enumerate(((60, 40), (220, 40), (380, 40), (540, 40), (60, 500), (220, 500), (380, 500), (659, 509))):
+            self.assertEqual(panel[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3], self.tinted(self.PIC[i]), (x, y))
+        self.assertEqual(panel[(20 * 720 + 20) * 4:(20 * 720 + 20) * 4 + 3], b"\0\0\0")  # black around it
+        # The fb0 -> KMS hand-over before RetroArch copies that frame, picture and all, into the KMS buffer.
+        self.assertLess(out.index("game_launch"), out.index("display_handover to=kms"))
+        self.assertEqual(self.pixels("handover"), panel)
+
+    def test_a_picture_that_is_not_one_is_not_drawn(self):
+        good = self.screen_file()
+        with open(good, "rb") as fh:
+            data = fh.read()
+        self.hold()
+        os.remove(os.path.join(self.frames, "launching.fb"))
+        self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n")
+        plain = self.pixels("launching")
+        for bad in (data[:-1], data.replace(b"PPSC\x02", b"PPSC\x01"), data[:24]):  # cut, an older version, no pixels
+            self.hold(env={"FAKE_SCREEN_FILE": self.screen_file(bad)})
+            out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"pp_testlog": "1", "PP_FAKE_SCREEN_WAIT": "1"})
+            self.assertIn("resume_screen_read ok=0", out)
+            self.assertRegex(out, r"game_launch .* resume=1 screen=bad\n")
+            self.assertEqual(self.pixels("launching"), plain)
+
+    def test_a_late_picture_is_drawn_while_retroarch_starts(self):
+        # Still being read at the launch's draw (PP_FAKE_SCREEN_MS: a slow read): drawn when it is in, once, while
+        # RetroArch runs.
+        self.hold(env={"FAKE_SCREEN_FILE": self.screen_file()})
+        e = {"pp_testlog": "1", "PP_FAKE_SCREEN_MS": "300", "FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "60",
+             "PP_FAKE_KMS_OWN_MEMORY": "1"}
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env=e)
+        self.assertRegex(out, r"game_launch .* resume=1 screen=late\n")
+        at = (40 * 720 + 60) * 4
+        self.assertEqual(self.pixels("handover")[at:at + 3], b"\0\0\0")  # the hand-over: the text only
+        self.assertLess(out.index("display_handover to=kms"), out.index("resume_screen_late"))
+        self.assertRegex(out, r"resume_screen_late drawn=1 why=- since_launch_ms=\d+")
+        self.assertLess(out.index("resume_screen_late"), out.index(" game_exit "))
+        self.assertEqual(self.pixels("resume-late")[(40 * 720 + 60) * 4:(40 * 720 + 60) * 4 + 3], self.tinted(self.PIC[0]))
+        self.assertEqual(out.count("resume_screen_late"), 1)
+        os.remove(os.path.join(self.frames, "resume-late.fb"))
+        # The game over before the picture is in: never drawn.
+        self.hold(env={"FAKE_SCREEN_FILE": self.screen_file()})
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env=dict(e, PP_FAKE_SCREEN_MS="1200", FAKE_RA_WAIT="10"))
+        self.assertIn("resume_screen_late drawn=0 why=game_ended", out)
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "resume-late.fb")))
+
+    def test_no_picture_without_a_state_or_a_valid_marker(self):
+        # Hardcore at the power-off ("fresh": the game starts again from its start), a marker that does not match:
+        # a screen file there is never drawn, and goes with the marker.
+        screen = os.path.join(self.games, "PaperPlane", "resume", "screen")
+        for env, change, line, script in (({"FAKE_RESUME_RESULT": "fresh"}, None, "screen=none", "ingame sleep 300\n"),
+                                          ({}, lambda: os.remove(self.state), "resume_skipped why=state", "")):
+            self.hold(env=env)
+            shutil.copy(self.screen_file(), screen)
+            if change:
+                change()
+            out = self.boot(script + self.AFTER + "quit\n", env={"pp_testlog": "1"})
+            self.assertIn(line, out)
+            self.assertNotIn("screen=ready", out)
+            self.assertFalse(os.path.exists(screen))
+
+
+# A stand-in for PaperPlane's ppwifi (its system/lib/paperplane/ppwifi): each
+# command returns at once and changes run/ppwifi's files a little later, as the real one does.
+# Fields live in f_<key> files; every change rewrites summary whole. FAKE_WRONG_HEX: that
+# network fails with wrong_password unless the password is FAKE_RIGHT_PSK.
+FAKE_PPWIFI = r"""#!/bin/sh
+R=$PP_PPWIFI_RUN
+set_f() { printf '%s' "$2" >"$R/f_$1"; }
+get_f() { cat "$R/f_$1" 2>/dev/null; }
+sm() {
+    n=$(cat "$R/gen" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$R/gen"
+    { echo "gen=$n"
+      for k in wifi link ssid_hex ip connected scan scan_count connect connect_ssid_hex connect_reason; do
+          echo "$k=$(get_f $k)"; done; } >"$R/summary.t" && mv "$R/summary.t" "$R/summary"
+}
+case $1 in
+    on) echo on >>"$R/calls"
+        ( sleep 0.2; set_f wifi starting; sm; sleep "${FAKE_ON_S:-0.5}"; set_f wifi on; set_f link SCANNING; sm ) & ;;
+    off) echo off >>"$R/calls"
+        ( sleep 0.2; set_f wifi stopping; sm; sleep 0.4; set_f wifi off; set_f link DOWN; set_f ip ""
+          set_f ssid_hex ""; set_f connected 0; sm ) & ;;
+    scan) echo scan >>"$R/calls"
+        ( set_f scan running; sm; sleep "${FAKE_SCAN_S:-0.6}"; cp "$FAKE_SCAN_FILE" "$R/scan_results"
+          set_f scan done; set_f scan_count 6; sm ) & ;;
+    connect_hex) echo "connect_hex $2 psk=${3:+set} len=${#3}" >>"$R/calls"
+        ( set_f connect running; set_f connect_ssid_hex "$2"; set_f connect_reason ""; sm; sleep "${FAKE_CONNECT_S:-0.8}"
+          if [ "$2" = "${FAKE_WRONG_HEX:-}" ] && [ "$3" != "${FAKE_RIGHT_PSK:-}" ]; then
+              set_f connect failed; set_f connect_reason wrong_password; sm
+          else
+              set_f connect associated; set_f link COMPLETED; set_f ssid_hex "$2"; set_f connected 0; set_f ip ""; sm
+              sleep 0.4; set_f ip 192.0.2.20/24; set_f connected 1; set_f connect ok; sm
+              grep -qx "$2" "$R/saved" 2>/dev/null || echo "$2" >>"$R/saved"
+          fi ) & ;;
+    forget_hex) echo "forget_hex $2" >>"$R/calls"
+        ( sleep 0.3; grep -vx "$2" "$R/saved" >"$R/saved.t"; mv "$R/saved.t" "$R/saved"
+          if [ "$(get_f ssid_hex)" = "$2" ]; then set_f link DISCONNECTED; set_f ssid_hex ""; set_f connected 0; set_f ip ""; sm; fi ) & ;;
+esac
+exit 0
+"""
+
+# Strongest first on screen: Home (saved), Cafe Free (open), Neighbour (new, PSK), New WPA3
+# (SAE only), a name with a tab and non-ASCII bytes, a long name; a hidden one is left out.
+LONG_NAME = "The Quite Long Network Name 1234"  # 32 bytes, the most a name has
+SCAN = "".join(f"02:00:00:00:00:0{i}\t2412\t{sig}\t{flags}\t{name}\n" for i, (sig, flags, name) in enumerate([
+    (-40, "[WPA2-PSK-CCMP][ESS]", "Home"),
+    (-50, "[ESS]", "Cafe Free"),
+    (-60, "[WPA2-PSK-CCMP][ESS]", "Neighbour"),
+    (-70, "[WPA2-SAE-CCMP][SAE-H2E][ESS]", "New WPA3"),
+    (-75, "[ESS]", "Caf\\xc3\\xa9\\tnet \\\"\\xe2\\x98\\x95\\\""),
+    (-85, "[WPA2-PSK-CCMP][ESS]", LONG_NAME),
+    (-30, "[WPA2-PSK-CCMP][ESS]", ""),
+]))
+
+
+def hx(text):
+    return text.encode().hex()
+
+
+class WifiCase(Base):
+    """A stand-in ppwifi and helpers for the Wi-Fi tests; no tests of its own."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        self.wrun = os.path.join(self.tmp, "ppwifi-run")
+        self.wlib = os.path.join(self.tmp, "a10lib")
+        os.makedirs(self.wrun)
+        os.makedirs(self.wlib)
+        self.conf = os.path.join(self.tmp, "device.conf")
+        with open(self.conf, "w") as fh:
+            fh.write("PPWIFI_IFACE=wlan0\n")
+        with open(os.path.join(self.wlib, "ppwifi"), "w") as fh:
+            fh.write(FAKE_PPWIFI)
+        os.chmod(os.path.join(self.wlib, "ppwifi"), 0o755)
+        self.scan_file = os.path.join(self.tmp, "scan.txt")
+        with open(self.scan_file, "w") as fh:
+            fh.write(SCAN)
+        self.env = {"PP_PPWIFI_CONF": self.conf, "PP_PPWIFI_RUN": self.wrun, "PAPERPLANE_LIB": self.wlib,
+                    "FAKE_SCAN_FILE": self.scan_file}
+
+    def state(self, **fields):
+        """Writes the stand-in's fields and the summary, as ppwifi would have left them."""
+        base = {"wifi": "off", "link": "DOWN", "ssid_hex": "", "ip": "", "connected": "0", "scan": "idle",
+                "scan_count": "0", "connect": "idle", "connect_ssid_hex": "", "connect_reason": ""}
+        base.update(fields)
+        for k, v in base.items():
+            with open(os.path.join(self.wrun, f"f_{k}"), "w") as fh:
+                fh.write(v)
+        with open(os.path.join(self.wrun, "summary"), "w") as fh:
+            fh.write("gen=1\n" + "".join(f"{k}={v}\n" for k, v in base.items()))
+
+    def calls(self):
+        p = os.path.join(self.wrun, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def go(self, script, env=None, timeout=60):
+        e = dict(self.env)
+        e.update(env or {})
+        return self.menu.go(script, env=e, timeout=timeout)
+
+    def px(self, name, x, y):
+        p = self.pixels(name)
+        i = (y * 720 + x) * 4
+        return tuple(p[i:i + 3])
+
+
+
+class TestWifi(WifiCase):
+    """PaperPlane's Wi-Fi in the menu (src/features/wifi.h, src/features/wifi_screen.h, src/features/keyboard.h): the status
+    bar's icon, the Settings row, the Wi-Fi screen and the keyboard, with a stand-in ppwifi."""
+
+    # The icon's dot (wifi_screen.c g_fan, rows 11-13, columns 7-9) at its place by the battery:
+    # 720 - 16 - "87%" - 6 - 29 - 14 - 12, then column 8, row 12.
+    ICON_DOT = (720 - 16 - 36 - 49 - 12 + 8, 17 + 12)
+
+    def test_status_bar_icon_off_on_connected_and_no_wifi(self):
+        settings_file(self.games, "clock=24\n")
+        shots = {}
+        for name, fields in (("off", {"wifi": "off"}), ("on", {"wifi": "on", "link": "SCANNING"}),
+                             ("connected", {"wifi": "on", "link": "COMPLETED", "ssid_hex": hx("Home"),
+                                            "ip": "192.0.2.20/24", "connected": "1"}),
+                             ("starting", {"wifi": "starting"})):
+            self.state(**fields)
+            r = self.go("wait\nwaitbattery\nsnap s\nquit\n")  # the status thread's first readings: battery and Wi-Fi
+            self.assertEqual(r.returncode, 0, r.stderr)
+            shots[name] = self.pixels("s")
+            self.keep("s", f"wifi-01-statusbar-{name}")
+            if name != "off":  # off: the clock is drawn there, as on an image without Wi-Fi (below)
+                dot = self.px("s", *self.ICON_DOT)
+                want = {"on": bgr(0x4A5563), "starting": bgr(0x4A5563), "connected": bgr(0xC8CDD3)}[name]
+                self.assertEqual(dot, want, name)
+        # No Wi-Fi in the image: the same pixels as Wi-Fi off, and no file of it is read.
+        os.remove(self.conf)
+        self.state(wifi="on", connected="1", link="COMPLETED", ip="192.0.2.20/24")
+        r = self.go("wait\nwaitbattery\nsnap s\npress START\nsnap set\npress A\nwaitlog host volume level=15\nquit\n")
+        self.assertEqual(self.pixels("s"), shots["off"])
+        self.assertNotIn("wifi_", r.stdout)
+        self.assertIn("host volume level=15", r.stdout, "the first Settings row is Volume again")
+        # Only the title bar differs between off and on.
+        off, on = shots["off"], shots["on"]
+        rows = [y for y in range(540) if off[y * 2880:(y + 1) * 2880] != on[y * 2880:(y + 1) * 2880]]
+        self.assertTrue(rows and min(rows) >= 0 and max(rows) < 48, rows)
+
+    def test_icon_follows_the_summary_on_the_status_timer(self):
+        settings_file(self.games, "clock=off\n")
+        self.state(wifi="off")
+        import threading
+        t = threading.Timer(1.0, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"),
+                                                       ip="192.0.2.20/24", connected="1"))
+        t.start()
+        r = self.go("wait\nwaitbattery\nsnap before\nsleep 6000\nsnap after\nquit\n", timeout=40)
+        t.join()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.px("before", *self.ICON_DOT), BAR)
+        self.assertEqual(self.px("after", *self.ICON_DOT), bgr(0xC8CDD3))
+        self.assertEqual(self.calls(), [], "reading the state starts nothing")
+
+    def test_the_screen_gives_up_after_10_s(self):
+        """What was asked shows for 10 s at most when ppwifi's files never catch up (wifi_screen.c PEND_MS); the
+        layout tour's give-up scenes use a shorter limit (PP_WIFI_PEND_MS, host builds only)."""
+        self.state(wifi="off")
+        with open(os.path.join(self.wlib, "ppwifi"), "w") as fh:  # takes the call and changes no file
+            fh.write('#!/bin/sh\necho "$1" >>"$PP_PPWIFI_RUN/calls"\n')
+        r = self.go("wait\npress START\npress A\nwaitlog wifi_screen open\npress A\nwaitlog wifi_screen_host gave_up\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        m = re.search(r"wifi_screen_host gave_up pend=1 after_ms=(\d+)", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertTrue(10000 < int(m.group(1)) < 11500, m.group(1))
+        self.assertEqual(self.calls(), ["on"])
+
+    def test_settings_row(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Café ☕"), ip="192.0.2.20/24", connected="1")
+        r = self.go("wait\npress START\nsnap set\npress DOWN\nsnap vol\npress A\nwaitlog host volume level=15\npress UP\n"
+                    "press A\nwaitlog wifi_screen open\nwaitlog networks=0 scan=1\nsnap screen\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("set", "wifi-02-settings-row-connected")
+        self.assertIn("host volume level=15", r.stdout, "Volume is the second row now")
+        self.assertIn("wifi_screen open", r.stdout)
+        self.keep("screen", "wifi-04-screen-opened-connected")
+        self.state(wifi="off")
+        self.go("wait\npress START\nsnap set\nquit\n")
+        self.keep("set", "wifi-03-settings-row-off")
+
+    def test_wifi_screen_on_scan_connect_wrong_password_forget(self):
+        settings_file(self.games, "clock=off\n")
+        self.state(wifi="off")
+        wrong = hx("Neighbour")
+        script = (
+            "wait\npress START\npress A\nwaitlog wifi_screen open\nsnap off\n"
+            "press A\nsnap turning-on\n"         # Turning on... at once
+            "waitlog scan=1 connect=0\nsnap scanning\n"       # on: a scan by itself
+            # The screen's own state (host log wifi_screen_host): the list in, then connected, not a fixed wait.
+            "waitlog scan=2 connect=0\nsnap list\n"
+            "press DOWN\npress DOWN\npress A\nsnap connecting\n"   # Cafe Free: open, at once
+            "waitlog connect=3 connected=1\nsnap connected\n"
+            "press DOWN\npress A\nsnap kb\n"    # Neighbour: new and secured: the keyboard
+            "press X\nsnap kb-shift\npress X\n"
+            "press DOWN\npress DOWN\npress DOWN\npress RIGHT\npress A\nsnap kb-symbols\npress A\n"
+            "press UP\npress UP\npress UP\n" + "press A\n" * 8 +
+            "press L1\npress L1\npress L1\nsnap kb-cursor\npress Y\nsnap kb-cursor-hidden\npress Y\n"
+            "press R1\npress R1\npress R1\n"
+            "press Y\nsnap kb-hidden\npress Y\n"
+            "press START\nsnap wrong-connecting\nwaitlog connect=4\nsnap wrong\n"
+            "press A\nsnap kb-again\npress SELECT\n"       # wrong password: A asks again
+            "press UP\npress Y\nsnap forget\npress A\nwaitlog connect=4 connected=0\nsnap forgotten\n"  # Cafe Free gone, unsaved
+            "press DOWN\npress DOWN\npress A\nsnap wpa3\n"
+            "press DOWN\nsnap odd-name\npress DOWN\nsnap long-name\n"
+            "press B\nsnap settings\npress B\nwaitlog wifi_screen close\nquit\n")
+        r = self.go(script, env={"FAKE_WRONG_HEX": wrong, "FAKE_SCAN_S": "1.5"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        for snap, png in (("off", "wifi-10-screen-off"), ("turning-on", "wifi-11-turning-on"), ("scanning", "wifi-12-scanning"),
+                          ("list", "wifi-13-list"), ("connecting", "wifi-14-connecting"),
+                          ("connected", "wifi-15-connected"), ("kb", "wifi-20-keyboard"), ("kb-shift", "wifi-21-keyboard-shift"),
+                          ("kb-symbols", "wifi-22-keyboard-symbols"), ("kb-hidden", "wifi-23-keyboard-password-hidden"),
+                          ("kb-cursor", "wifi-24-keyboard-cursor"), ("kb-cursor-hidden", "wifi-25-keyboard-cursor-hidden"),
+                          ("wrong", "wifi-16-wrong-password"), ("forget", "wifi-17-forget-dialog"),
+                          ("wpa3", "wifi-18-wpa3-not-supported"), ("odd-name", "wifi-19-odd-name-selected"),
+                          ("long-name", "wifi-19-long-name-selected")):
+            self.keep(snap, png)
+        calls = self.calls()
+        self.assertEqual(calls[:2], ["on", "scan"], calls)
+        self.assertIn(f"connect_hex {hx('Cafe Free')} psk= len=0", calls)
+        self.assertIn(f"connect_hex {wrong} psk=set len=8", calls)
+        self.assertIn(f"forget_hex {hx('Cafe Free')}", calls)
+        self.assertFalse(any(hx("New WPA3") in c for c in calls), "WPA3 only: never tried")
+        self.assertFalse(any(c.startswith("connect_hex " + hx("Home")) for c in calls))
+        # Logged without the password (typed "qqqqqqqq", or capitals) and without the network's name, in any form.
+        self.assertIn("wifi_cmd word=connect_hex ssid=set psk=set", out)
+        self.assertIn("wifi_cmd word=forget_hex ssid=set", out)
+        self.assertNotIn("qqqqqqqq", out.lower())
+        for name in ("Cafe Free", "Home", "Neighbour"):
+            self.assertNotIn(hx(name), out.lower())
+        self.assertNotIn("Cafe Free", out)
+        # What each step showed.
+        for a, b in (("off", "turning-on"), ("turning-on", "scanning"), ("scanning", "list"), ("list", "connecting"),
+                     ("connecting", "connected"), ("kb", "kb-shift"), ("kb", "kb-symbols"), ("wrong-connecting", "wrong"),
+                     ("forget", "forgotten"), ("connected", "wpa3"), ("kb-cursor", "kb-cursor-hidden"),
+                     ("kb-cursor-hidden", "kb-hidden")):
+            self.assertNotEqual(self.pixels(a), self.pixels(b), f"{a} -> {b}")
+        self.assertEqual(self.pixels("kb"), self.pixels("kb-again"), "the same empty keyboard again")
+        # The connected network's name and address in green, the forget dialog's panel.
+        self.assertEqual(self.px("connected", 16 + 2, 90 + 12) in (bgr(0x4CC36A), BAR, (0x19, 0x14, 0x10)), True)
+        self.assertEqual(self.px("forget", 110, 213), BAR)  # the dialog at y 203
+        self.assertIn("wifi_screen close", out)
+
+    def test_wifi_screen_when_stuck(self):
+        # PaperPlane's state=stuck: a process would not end, so nothing loads again this boot.
+        # Settings says "Off until a restart"; the screen says "Wi-Fi error. Restart to use
+        # Wi-Fi", and A changes nothing.
+        settings_file(self.games, "clock=off\n")
+        self.state(wifi="stuck")
+        script = ("wait\nwaitbattery\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap stuck\n"
+                  "press A\nsleep 300\nsnap stuck-a\npress B\nwaitlog wifi_screen close\nquit\n")
+        r = self.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("settings", "wifi-26-settings-stuck")
+        self.keep("stuck", "wifi-27-screen-stuck")
+        calls = self.calls()
+        self.assertNotIn("on", calls)
+        self.assertNotIn("off", calls)
+        self.assertEqual(self.pixels("stuck"), self.pixels("stuck-a"), "A: the same message")
+        self.assertNotEqual(self.pixels("settings"), self.pixels("stuck"))
+
+    def test_key_presses_never_wait_for_ppwifi(self):
+        # A slow ppwifi (its jobs take seconds) changes nothing for the keys.
+        self.state(wifi="off")
+        script = "wait\npress START\npress A\n" + "press A\npress DOWN\npress UP\n" * 6 + "sleep 300\nquit\n"
+        r = self.go(script, env={"FAKE_ON_S": "5"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit excluded=(\d+)", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertLess(int(m[-1][0]), 5000, m)  # never ppwifi's 5 s job
+
+    def test_sleep_with_the_screen_open_and_key_to_screen(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1",
+                   scan="done", scan_count="6")
+        shutil.copy(self.scan_file, os.path.join(self.wrun, "scan_results"))
+        with open(os.path.join(self.wrun, "saved"), "w") as fh:
+            fh.write(hx("Home") + "\n")
+        # As on the device: the Wi-Fi stop comes before the suspend (about 2.2 s connected in runs 2
+        # to 4; about 0.8-1.0 s expected with PaperPlane's 0.3 s wpa_supplicant wait).
+        # The screen's own scan at its open: running, then done, before the snap. The "sleep 50" after the wake ends the
+        # main loop's turn, so the Power tap's frame is counted as left out (main.c) before the quit.
+        script = ("wait\npress START\npress A\nwaitlog scan=1\nwaitlog scan=2\npress DOWN\nsnap before\npress POWER\n"
+                  "waitlog host wifi resume\nsleep 50\nsnap after\npress DOWN\nsnap moved\nquit\n")
+        r = self.go(script, env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WIFI_SUSPEND_MS": "900"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("sleep_woke by=power", out)
+        self.assertLess(out.index("host wifi suspend"), out.index("host sleep"))
+        self.assertGreater(out.index("host wifi resume"), out.index("sleep_woke"))
+        self.assertNotIn("wifi_screen close", out, "the screen stays open across the sleep")
+        self.assertEqual(self.pixels("before"), self.pixels("after"), "after the wake: the same screen")
+        self.assertNotEqual(self.pixels("after"), self.pixels("moved"), "and it still answers the keys")
+        # The Power tap is measured across the Wi-Fi stop and the suspend: left out now.
+        m = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit excluded=(\d+)", out)
+        self.assertTrue(m, out)
+        self.assertLess(int(m[-1][0]), 400, m)
+        self.assertGreaterEqual(int(m[-1][2]), 1, m)
+
+
+class TestLogPrune(Base):
+    """The menu's own log rotation: GAMES/PaperPlane/logs keeps the newest 100 boot-NNNNN.txt."""
+
+    OTHERS = ("boot_count.txt", "kernel-after-game.txt", "retroarch-last.txt", "retroarch-crash-0.txt",
+              "boot-00005.txt.tmp", "notes.txt")
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "Zelda.gba"))
+        self.logs = os.path.join(self.games, "PaperPlane", "logs")
+        for i in range(1, 131):
+            touch(os.path.join(self.logs, f"boot-{i:05d}.txt"), b"old\n")
+        for name in self.OTHERS:
+            touch(os.path.join(self.logs, name), b"keep\n")
+        with open(os.path.join(self.logs, "boot_count.txt"), "w") as fh:
+            fh.write("130\n")
+
+    def boots(self):
+        return sorted(int(n[5:10]) for n in os.listdir(self.logs) if re.fullmatch(r"boot-\d{5}\.txt", n))
+
+    def test_after_the_first_flush_the_newest_100_stay(self):
+        # The first flush comes 2 s after the systems are known; the prune follows it on the worker.
+        r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"\d+ log_prune removed=31 keep=100 current=131 ms=\d+\n")
+        # FIRST_FLUSH_DELAY_MS (2 s, src/core/main.c) after the systems are known, at the earliest.
+        self.assertGreaterEqual(ms_lines(r.stdout, " log_prune ")[0] - ms_lines(r.stdout, " systems_ready ")[0], 2000)
+        boots = self.boots()
+        self.assertEqual(len(boots), 100)
+        self.assertEqual(boots[0], 32)
+        self.assertEqual(boots[-1], 131, "this boot's own file")
+        for name in self.OTHERS:
+            self.assertTrue(os.path.exists(os.path.join(self.logs, name)), name)
+        with open(os.path.join(self.logs, "boot-00131.txt")) as fh:
+            self.assertIn("first_frame", fh.read())
+        # The prune comes after the first frame and after this boot's file was written.
+        ev = [l.split()[1] for l in r.stdout.splitlines() if len(l.split()) > 1]
+        self.assertLess(ev.index("first_frame"), ev.index("log_prune"))
+        # Once per boot.
+        self.assertEqual(ev.count("log_prune"), 1)
+
+    def test_not_in_the_menu_s_exit(self):
+        r = self.menu.go("waitall\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("log_prune", r.stdout)
+        self.assertEqual(len(self.boots()), 131, "the next boot does it")
+
+    def test_not_while_a_game_starts(self):
+        # A launch before the first flush: its flush writes the file, the prune waits for a later one.
+        script = "waitall\npress A\nwait\npress A\nwaitlog log_prune\nquit\n"
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("game_launch", out)
+        self.assertIn("log_prune removed=31", out)
+        self.assertGreater(out.index("log_prune"), out.index(" game_exit "))
+        self.assertEqual(len(self.boots()), 100)
+
+
+# A stand-in for PaperPlane's pptime (its system/lib/paperplane/pptime): records
+# each command and saves "auto" on GAMES as the real one does.
+# As FAKE_PPSSH: the call logged after its work.
+FAKE_PPTIME = r"""#!/bin/sh
+if [ "$1" = auto ]; then
+    mkdir -p "$PAPERPLANE_GAMES/PaperPlane/time"
+    case $2 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/time/auto"
+fi
+echo "$*" >>"$PP_PPWIFI_RUN/time-calls"
+exit 0
+"""
+
+
+class TestClock(Base):
+    """The clock: local time from the zone's rule, TZ for RetroArch, and
+    "Set time automatically" with a stand-in pptime."""
+
+    def test_title_bar_clock_is_local_time(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        frames = {}
+        # PP_FAKE_TIME is 2026-11-13 12:00 UTC: 12:00 in UTC, 17:30 in India, 07:00 in New York.
+        for zone in ("Etc/UTC", "Asia/Kolkata", "America/New_York"):
+            settings_file(self.games, f"time_zone={zone}\n")
+            # waitbattery: the title bar's battery is read after the first frame; without it a snap can come first.
+            r = self.menu.go("waitall\nwaitbattery\nsnap t\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f"time_zone={zone}", r.stdout)
+            frames[zone] = self.pixels("t")[:720 * 40 * 4]  # the title bar
+            if zone == "Asia/Kolkata":
+                self.keep("t", "80-clock-india")
+        self.assertNotEqual(frames["Etc/UTC"], frames["Asia/Kolkata"])
+        self.assertNotEqual(frames["Asia/Kolkata"], frames["America/New_York"])
+        # The same zone gives the same frame.
+        settings_file(self.games, "time_zone=Asia/Kolkata\n")
+        self.menu.go("waitall\nwaitbattery\nsnap t\nquit\n")
+        again = self.pixels("t")[:720 * 40 * 4]
+        self.assertEqual(again, frames["Asia/Kolkata"])
+
+    def test_retroarch_gets_the_zone_as_tz(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "time_zone=Europe/Paris\n")
+        r = self.menu.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env={"TZ": "EST5"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            env = fh.read().splitlines()
+        self.assertEqual([l for l in env if l.startswith("TZ=")], ["TZ=CET-1CEST,M3.5.0,M10.5.0/3"])
+        self.assertIn("MALLOC_ARENA_MAX=1", env)
+
+    def test_time_zone_row_steps_west_to_east(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        # Settings: Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
+        # Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 8 + "snap z0\npress LEFT\nsnap z1\n" + \
+                 "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("z0", "81-settings-time-zone")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ntime_zone=Europe/London\n", fh.read())
+        self.assertNotEqual(self.pixels("z0"), self.pixels("z1"))
+
+
+class TestTimeAuto(WifiCase):
+    """ "Set time automatically", on an image whose base sets the time (pptime and ppsntp)."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.wlib, "pptime"), "w") as fh:
+            fh.write(FAKE_PPTIME)
+        os.chmod(os.path.join(self.wlib, "pptime"), 0o755)
+        self.sntp = os.path.join(self.tmp, "ppsntp")
+        with open(self.sntp, "w") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        os.chmod(self.sntp, 0o755)
+        self.env["PP_SNTP"] = self.sntp
+        self.state()
+
+    def waitcalls(self, n):
+        """A script line: until the stand-in pptime has been called n times in all (it runs apart
+        from the menu, so a fixed sleep can be too short on a loaded machine)."""
+        return "waitlines %d %s\n" % (n, os.path.join(self.wrun, "time-calls"))
+
+    def time_calls(self):
+        p = os.path.join(self.wrun, "time-calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    # Rows: Wi-Fi, Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
+    # Clock, Time zone, then "Set time automatically" (row 10).
+    TO_ROW = "press DOWN\n" * 10
+
+    def test_row_after_time_zone_on_by_default_and_toggles(self):
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
+                    "snap off\npress A\n" + self.waitcalls(2) + "snap on2\npress B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.time_calls(), ["auto off", "auto on"])
+        self.assertIn("time_cmd auto=off", r.stdout)
+        self.assertIn("time_cmd auto=on", r.stdout)
+        self.keep("on", "82-settings-set-time-automatically")
+        self.assertNotEqual(self.pixels("on"), self.pixels("off"))
+        self.assertEqual(self.pixels("on"), self.pixels("on2"))
+        # Not in settings.txt: PaperPlane keeps it.
+        p = os.path.join(self.games, "PaperPlane", "settings.txt")
+        if os.path.exists(p):
+            with open(p) as fh:
+                self.assertNotIn("auto", fh.read())
+
+    def test_saved_off_shows_off(self):
+        d = os.path.join(self.games, "PaperPlane", "time")
+        os.makedirs(d)
+        with open(os.path.join(d, "auto"), "w") as fh:
+            fh.write("0\n")
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "snap off\npress A\n" + self.waitcalls(1) + "snap on\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.time_calls(), ["auto on"])
+        self.assertNotEqual(self.pixels("on"), self.pixels("off"))
+
+    def test_no_row_without_the_sntp_client(self):
+        os.remove(self.sntp)
+        # Row 10 is then the next setting ("Show game video"): A there changes it, no pptime call.
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "press A\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.time_calls(), [])
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("game_video=off", fh.read())
+
+# A stand-in for PaperPlane's ppssh (its system/lib/paperplane/ppssh): records each
+# command and saves the switch on GAMES as the real one does.
+# The call is logged after its work (the saved choice), so a test that waits for the line finds the file written
+# (otherwise a loaded host can read "1" for an off whose line is there and whose write is not yet).
+FAKE_PPSSH = r"""#!/bin/sh
+case $1 in
+    on|off)
+        mkdir -p "$PAPERPLANE_GAMES/PaperPlane/ssh"
+        case $1 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/ssh/enabled" ;;
+esac
+echo "$*" >>"$PP_PPWIFI_RUN/ssh-calls"
+exit 0
+"""
+
+
+class TestSsh(WifiCase):
+    """ "SSH" after "Wi-Fi", on an image whose base has the server (ppssh and dropbear)."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.wlib, "ppssh"), "w") as fh:
+            fh.write(FAKE_PPSSH)
+        os.chmod(os.path.join(self.wlib, "ppssh"), 0o755)
+        self.dropbear = os.path.join(self.tmp, "dropbear")
+        with open(self.dropbear, "w") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        os.chmod(self.dropbear, 0o755)
+        self.env["PP_DROPBEAR"] = self.dropbear
+        self.state()
+
+    def waitcalls(self, n):
+        return "waitlines %d %s\n" % (n, os.path.join(self.wrun, "ssh-calls"))
+
+    def ssh_calls(self):
+        p = os.path.join(self.wrun, "ssh-calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    # Rows: Wi-Fi, then SSH (row 1).
+    TO_ROW = "press DOWN\n"
+
+    def test_row_after_wifi_off_by_default_and_toggles(self):
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "snap off\npress RIGHT\n" + self.waitcalls(1) +
+                    "snap on\npress A\n" + self.waitcalls(2) + "snap off2\npress B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.ssh_calls(), ["on", "off"])
+        self.assertIn("ssh_cmd on", r.stdout)
+        self.assertIn("ssh_cmd off", r.stdout)
+        self.keep("off", "83-settings-ssh-off")
+        self.keep("on", "84-settings-ssh-on")
+        self.assertNotEqual(self.pixels("on"), self.pixels("off"))
+        self.assertEqual(self.pixels("off"), self.pixels("off2"))
+        with open(os.path.join(self.games, "PaperPlane", "ssh", "enabled")) as fh:
+            self.assertEqual(fh.read(), "0\n")
+        # Not in settings.txt: PaperPlane keeps it.
+        p = os.path.join(self.games, "PaperPlane", "settings.txt")
+        if os.path.exists(p):
+            with open(p) as fh:
+                self.assertNotIn("ssh", fh.read())
+
+    def test_saved_on_shows_on_and_the_address_once_connected(self):
+        d = os.path.join(self.games, "PaperPlane", "ssh")
+        os.makedirs(d)
+        with open(os.path.join(d, "enabled"), "w") as fh:
+            fh.write("1\n")
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        r = self.go("waitall\nwaitbattery\npress START\n" + self.TO_ROW + "snap at\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("at", "85-settings-ssh-address")
+        self.assertEqual(self.ssh_calls(), [])
+        self.assertNotEqual(self.pixels("on"), self.pixels("at"))
+
+    def test_no_row_without_dropbear(self):
+        os.remove(self.dropbear)
+        # Row 1 is then Volume: Right there changes it, no ppssh call.
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "press RIGHT\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.ssh_calls(), [])
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("volume=15", fh.read())
+
+
+# The Settings page's rows in order, as each platform shows them (src/core/ui.c g_rows and row_shown: one list for every
+# device; the host build logs them when Settings opens). V4_ROWS: this platform's (the A10 Mini V4 and the R36S on 4.4,
+# and rkml's on 7.2) with everything of Wi-Fi an image can hold; each row in brackets shows only with its feature.
+V4_SETTINGS = ["volume", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game", "clock",
+               "time-zone", "[time-auto]", "game-video", "game-video-audio", "theme", "accent", "text-size", "files",
+               "[xfer]", "ra-menu", "ra-reset", "input-test", "about"]
+
+
+def settings_rows(stdout):
+    """The rows the host build logged at the last opening of Settings."""
+    lines = [l for l in stdout.splitlines() if " host settings_rows " in l]
+    return lines[-1].split(" host settings_rows ", 1)[1].split(",") if lines else None
+
+
+def rows_with(template, *features):
+    """The template's rows with the bracketed ones that have a feature named."""
+    return [r.strip("[]") for r in template if not r.startswith("[") or r.strip("[]") in features]
+
+
+class TestSettingsRows(WifiCase):
+    """The V4's order (src/core/ui.c): Wi-Fi, SSH, the settings with Set time automatically after Time zone, Files, File
+    transfer, the RetroArch rows, Input test, About; each Wi-Fi row only on an image that has it."""
+
+    def go_rows(self, env=None):
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return settings_rows(r.stdout)
+
+    def test_without_wifi(self):
+        self.assertEqual(self.go_rows({"PP_PPWIFI_CONF": os.path.join(self.tmp, "no-such.conf")}),
+                         rows_with(V4_SETTINGS))
+
+    def test_wifi_only(self):
+        self.assertEqual(self.go_rows(), ["wifi"] + rows_with(V4_SETTINGS))
+
+    def test_everything(self):
+        for name, text in (("pptime", FAKE_PPTIME), ("ppxfer", FAKE_PPXFER), ("ppssh", FAKE_PPSSH)):
+            with open(os.path.join(self.wlib, name), "w") as fh:
+                fh.write(text)
+            os.chmod(os.path.join(self.wlib, name), 0o755)
+        for name in ("ppsntp", "ppxferd", "dropbear"):
+            with open(os.path.join(self.tmp, name), "w") as fh:
+                fh.write("#!/bin/sh\nexit 0\n")
+            os.chmod(os.path.join(self.tmp, name), 0o755)
+        xrun = os.path.join(self.tmp, "ppxfer-run")
+        os.makedirs(xrun)
+        env = {"PP_SNTP": os.path.join(self.tmp, "ppsntp"), "PP_XFERD": os.path.join(self.tmp, "ppxferd"),
+               "PP_DROPBEAR": os.path.join(self.tmp, "dropbear"), "PP_PPXFER_RUN": xrun}
+        self.state()
+        self.assertEqual(self.go_rows(env), ["wifi", "ssh"] + rows_with(V4_SETTINGS, "time-auto", "xfer"))
+
+
+# Files (src/features/files_screen.h, src/features/fileops.h). The Settings rows without Wi-Fi: the
+# thirteen settings, Files, "Open RetroArch", "Reset RetroArch", "About"; up from the top goes round
+# to the last, so four ups reach Files. GAMES at the top, in order: Bios, Inbox (the
+# tests'), PaperPlane, Roms, Saves, States; Roms holds every system's folder (folders_created).
+FILES_OPEN = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n"
+TO_INBOX = "press DOWN\npress A\nwaitfiles\n"                      # from the top, Bios selected
+# Roms/ in Files: the chip's system folders (the menu makes them all), by name (fileops' order, as in Python
+# for these names: 32X, DC, GB, GBA, ...).
+ROMS_ROWS = sorted(chip_systems("rk3326"), key=str.lower)
+
+
+def roms_to(folder):
+    """From Roms/'s first row to a system folder's row."""
+    return "press DOWN\n" * ROMS_ROWS.index(folder)
+
+
+INBOX_TO_GBA = ("press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\n" +   # the top, Inbox; Roms
+                roms_to("GBA") + "press A\nwaitfiles\n")
+FILES_LIST_Y, FILES_ROW_H = 88, 34
+BIG = 4500000  # bytes: five chunks of 1 MiB, so a slowed copy takes a while
+
+
+class TestFiles(Base):
+    """The Files screen: browse GAMES, copy, move, rename, delete, new folder; the rules."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "Zelda.gba"), b"z" * 3000)
+        self.inbox = os.path.join(self.games, "Inbox")
+        os.makedirs(self.inbox)
+        self.gba = os.path.join(self.games, "Roms", "GBA")
+        self.env = {"PP_FAKE_FREE_BYTES": str(12 * 1024 ** 3)}
+
+    def go(self, script, env=None, timeout=60):
+        e = dict(self.env)
+        e.update(env or {})
+        r = self.menu.go(script, env=e, timeout=timeout)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r
+
+    def px(self, name, x, y):
+        p = self.pixels(name)
+        i = (y * 720 + x) * 4
+        return tuple(p[i:i + 3])
+
+    def selected_row(self, name):
+        """Which row of the list has the highlight, or None."""
+        for row in range(11):
+            if self.px(name, 600, FILES_LIST_Y + row * FILES_ROW_H + 3) == bgr(ACCENTS["blue"]):
+                return row
+        return None
+
+    def warned(self, name):
+        """The footer shows a note, in the warning colour."""
+        p, want = self.pixels(name), bytes(bgr(0xF2C14E))
+        return any(p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] == want for y in range(495, 525) for x in range(16, 400))
+
+    def banners(self, out):
+        """What the footer said, in order (the host build logs each message)."""
+        return [line.split(" host banner ", 1)[1] for line in out.splitlines() if " host banner " in line]
+
+    def leftovers(self):
+        """The temporary names anywhere on GAMES, and the journal."""
+        found = []
+        for d, dirs, files in os.walk(self.games):
+            found += [os.path.join(d, n) for n in dirs + files if n.startswith(".pp-")]
+        if os.path.exists(os.path.join(self.games, "PaperPlane", "files-temp.txt")):
+            found.append("files-temp.txt")
+        return found
+
+    def test_row_browse_sizes_free_space_and_back(self):
+        touch(os.path.join(self.inbox, "Metroid Fusion (USA).gba"), b"m" * 1536)
+        touch(os.path.join(self.inbox, "Docs", "readme.txt"), b"r")
+        script = ("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX +
+                  "snap inbox\npress B\nwaitfiles\nsnap root2\npress DOWN\npress DOWN\npress A\nwaitfiles\nsnap roms\n" +
+                  roms_to("GBA") + "press A\nwaitfiles\nsnap gba\npress B\nwaitfiles\npress B\nwaitfiles\n"
+                  "press B\nsnap settings\npress B\nsnap systems\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertIn("files_screen open", out)
+        self.assertIn("files_screen close", out)
+        for snap, png in (("row", "files-01-settings-row"), ("root", "files-02-games"), ("inbox", "files-03-folder-sizes"),
+                          ("roms", "files-04-roms-protected"), ("gba", "files-05-gba")):
+            self.keep(snap, png)
+        self.assertEqual(self.selected_row("root"), 0)
+        self.assertEqual(self.selected_row("root2"), 1, "back on the folder it came from")
+        self.assertEqual(self.selected_row("roms"), 0)
+        self.assertEqual(self.selected_row("gba"), 0)
+        self.assertNotEqual(self.pixels("root"), self.pixels("inbox"))
+        # Closed: Settings with Files still selected, then the systems.
+        self.assertEqual(self.pixels("row")[:720 * 4 * 470], self.pixels("settings")[:720 * 4 * 470])
+        # The free space line: text at the right of the path line.
+        self.assertTrue(row_has_text(self.pixels("root"), 56, 76, bytes(bgr(0x101419))))
+
+    def test_nothing_runs_at_start_and_launch_is_untouched(self):
+        # A session that never opens Files: nothing of it is logged, nothing read.
+        r = self.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\npress START\nsnap s\nquit\n")
+        self.assertNotIn("files_", r.stdout)
+        self.assertIn("game_launch system=GBA", r.stdout)
+        # Not named before the first frame, nor on a game's way in or out.
+        src = source("src", "core", "main.c")
+        prelude = src[src.index("int main(void)"):src.index("uint64_t t_first = pp_now_ms();")]
+        self.assertNotIn("fsc", prelude)
+        run_game = src[src.index("static void run_game("):src.index("static void finish(")]
+        self.assertNotIn("fsc", run_game)
+        self.assertNotIn("files", run_game.lower())
+
+    def test_new_folder_rename_case_only_bad_name_and_clash(self):
+        script = (FILES_OPEN + TO_INBOX +
+                  "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap kb\n"                     # New folder
+                  "press A\npress START\nwaitfiles\nsnap made\n"                                 # "q"
+                  "press Y\npress DOWN\npress DOWN\npress A\nsnap kb-rename\n"                   # Rename: "q" there
+                  "press B\npress X\npress A\npress START\nwaitfiles\nsnap renamed\n"            # "Q": case only
+                  "press Y\npress DOWN\npress DOWN\npress A\n"
+                  "press DOWN\npress LEFT\npress LEFT\npress A\npress START\nsnap bad\npress SELECT\n"   # "Q.": refused
+                  "press Y\n" + "press DOWN\n" * 5 + "press A\npress A\npress START\nwaitfiles\n"
+                  "snap clash\nquit\n")                                                          # "q" again: clash
+        r = self.go(script)
+        out = r.stdout
+        self.assertEqual(os.listdir(self.inbox), ["Q"])
+        self.assertIn("files_mkdir path=Inbox/q", out)
+        self.assertIn("files_rename path=Inbox/q to=Q case_only=1", out)
+        self.assertEqual(out.count("files_mkdir"), 1, "the clash made nothing")
+        self.assertEqual(self.banners(out), ["Folder created", "Renamed", "Name already in use"])
+        self.assertEqual(self.leftovers(), [])
+        for snap, png in (("kb", "files-10-new-folder-keyboard"), ("made", "files-11-folder-made"),
+                          ("kb-rename", "files-12-rename-keyboard"), ("renamed", "files-13-renamed-case-only"),
+                          ("bad", "files-14-name-fat-refuses"), ("clash", "files-15-name-clash")):
+            self.keep(snap, png)
+        self.assertNotEqual(self.pixels("made"), self.pixels("renamed"))
+        self.assertNotEqual(self.pixels("renamed"), self.pixels("clash"), "the clash is reported")
+        self.assertTrue(self.warned("clash"))
+
+    def test_copy_with_progress_then_cancel(self):
+        data = bytes(range(256)) * (BIG // 256)
+        touch(os.path.join(self.inbox, "Metroid.gba"), data)
+        script = (FILES_OPEN + TO_INBOX + "press Y\npress A\nsnap clip\n" + INBOX_TO_GBA +
+                  "press START\nsleep 500\nsnap copying\nwaitfiles\nsnap copied\n"
+                  "press START\nsleep 500\npress B\nsnap cancelling\nwaitfiles\nsnap cancelled\nquit\n")
+        r = self.go(script, env={"PP_FAKE_COPY_DELAY_US": "300000"})
+        out = r.stdout
+        with open(os.path.join(self.gba, "Metroid.gba"), "rb") as fh:
+            self.assertEqual(fh.read(), data)
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "Metroid (2).gba")))
+        self.assertTrue(os.path.exists(os.path.join(self.inbox, "Metroid.gba")), "a copy leaves the original")
+        self.assertEqual(self.leftovers(), [])
+        self.assertRegex(out, r"files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d files=1 ms=\d+ "
+                              r"result=ok" % len(data))
+        self.assertIn("files_cancel job=copy", out)
+        self.assertRegex(out, r"files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid \(2\).gba bytes=\d+ files=1 "
+                              r"ms=\d+ result=cancelled")
+        self.assertEqual(self.px("copying", 110, 200), BAR, "the progress panel")
+        self.assertNotEqual(self.pixels("copying"), self.pixels("copied"))
+        self.assertEqual(self.banners(out), ["Copy Metroid.gba", "Copied", "Copy cancelled"])
+        for snap, png in (("clip", "files-20-copy-chosen"), ("copying", "files-21-copy-progress"),
+                          ("copied", "files-22-copied"), ("cancelling", "files-23-cancelling"),
+                          ("cancelled", "files-24-copy-cancelled")):
+            self.keep(snap, png)
+        # The keys stayed quick while it copied.
+        m = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit", out)
+        self.assertTrue(m, out)
+        self.assertLess(int(m[-1][0]), 300, m)  # no key waited for one of the copy's 300 ms pieces
+
+    def test_game_list_box_art_and_systems_follow_a_copy(self):
+        touch(os.path.join(self.inbox, "Metroid.gba"), b"m" * 2000)
+        touch(os.path.join(self.inbox, "boxart", "Metroid.png"), b"not really a png")
+        touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
+        # Into GBA, whose list the menu has open behind Settings: the game, then its box art.
+        # Inbox: boxart/, Mario.nes, Metroid.gba. Back at the top from GBA, Roms is selected.
+        script = ("waitall\npress A\nwait\nsnap before\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n" +
+                  TO_INBOX + "press DOWN\npress DOWN\npress Y\npress A\n" + INBOX_TO_GBA + "press START\nwaitfiles\n"
+                  "press B\nwaitfiles\npress B\nwaitfiles\npress UP\npress UP\npress A\nwaitfiles\n"
+                  "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\n" +   # the popup starts on Paste: round to Copy
+                  INBOX_TO_GBA + "press START\nwaitfiles\n"
+                  "press B\nwaitfiles\npress B\nwaitfiles\npress B\npress B\nwait\nwaitlog media_helper_missing\nsnap after\n"
+                  "press A\nwaitlog menu_back\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertIn("files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba", out)
+        self.assertIn("files_copy path=Inbox/boxart to=Roms/GBA name=boxart", out)
+        lists = [i for i, l in enumerate(out.splitlines()) if " files_lists " in l]
+        self.assertEqual(len(lists), 2, out)
+        lines = out.splitlines()
+        after = "\n".join(lines[lists[0]:])
+        self.assertRegex(after, r"folder_read items=2 ms=\d+ path=\S+/Roms/GBA\n")
+        self.assertRegex("\n".join(lines[lists[1]:]), r"media_index art=1 video=0 dirs=0x1 ms=\d+ path=\S+/Roms/GBA")
+        self.assertNotEqual(self.pixels("before"), self.pixels("after"))
+        self.keep("after", "files-30-game-list-after-copy")
+        # The new game is first in the list, where the selection stayed: A plays it.
+        self.assertRegex(out, r"game_launch system=GBA core=\S+ rom=\S+/Roms/GBA/Metroid.gba")
+
+    def test_a_new_system_appears_and_an_emptied_one_goes(self):
+        touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
+        # Mario into Roms/NES (its row in Roms/): NES joins the systems list.
+        script = (FILES_OPEN + TO_INBOX + "press Y\npress DOWN\npress A\n"
+                  "press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\n" + roms_to("NES") +
+                  "press A\nwaitfiles\npress START\nwaitfiles\npress B\nwaitfiles\npress B\nwaitfiles\npress B\npress B\n"
+                  "waitall\nsnap systems\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_move path=Inbox/Mario.nes to=Roms/NES", r.stdout)
+        self.assertIn("files_lists renewed=0 systems=2 was=1", r.stdout)
+        self.keep("systems", "files-31-systems-after-move")
+        # Zelda deleted from GBA: GBA, with nothing left, goes.
+        script = (FILES_OPEN + "press DOWN\npress DOWN\npress DOWN\npress A\nwaitfiles\n" + roms_to("GBA") + "press A\n"
+                  "waitfiles\npress Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress A\nwaitfiles\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_delete path=Roms/GBA/Zelda.gba items=1", r.stdout)
+        self.assertIn("files_lists renewed=1 systems=1 was=2", r.stdout)
+
+    def test_move_and_delete_with_confirmation(self):
+        touch(os.path.join(self.inbox, "Old.gba"), b"o" * 10)
+        for rel in ("Dir/x.gba", "Dir/sub/y.gba"):
+            touch(os.path.join(self.inbox, rel), b"x")
+        script = (FILES_OPEN + TO_INBOX + "press DOWN\npress Y\npress DOWN\npress A\n" + INBOX_TO_GBA +
+                  "press START\nwaitfiles\nsnap moved\n"
+                  "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask\npress B\nsnap no\n"
+                  "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress A\nwaitfiles\nsnap deleted\n"
+                  "press B\nwaitfiles\npress B\nwaitfiles\npress UP\npress UP\npress A\nwaitfiles\n"
+                  "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask-dir\npress A\nwaitfiles\nsnap dir-gone\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertIn("files_move path=Inbox/Old.gba to=Roms/GBA", out)
+        self.assertIn("files_delete path=Roms/GBA/Old.gba items=1", out)
+        self.assertRegex(out, r"files_delete path=Inbox/Dir items=4 ms=\d+ result=ok")
+        self.assertEqual(out.count("files_delete"), 2, "B said no the first time")
+        self.assertEqual(self.banners(out), ["Move Old.gba", "Moved", "Deleted", "Deleted"])
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "Old.gba")))
+        self.assertFalse(os.path.exists(os.path.join(self.inbox, "Old.gba")))
+        self.assertEqual(os.listdir(self.inbox), [])
+        self.assertTrue(os.path.exists(os.path.join(self.gba, "Zelda.gba")))
+        self.assertEqual(self.px("ask", 110, 245), BAR)  # the question, sized to what it says
+        self.assertNotEqual(self.pixels("moved"), self.pixels("ask"))
+        for snap, png in (("moved", "files-40-moved"), ("ask", "files-41-delete-ask"), ("deleted", "files-42-deleted"),
+                          ("ask-dir", "files-43-delete-folder-ask"), ("dir-gone", "files-44-folder-deleted")):
+            self.keep(snap, png)
+
+    def test_protected_folders_are_refused(self):
+        touch(os.path.join(self.inbox, "x.gba"), b"x")
+        script = (FILES_OPEN + "press DOWN\npress DOWN\npress DOWN\npress Y\nsnap roms-actions\n"   # Roms
+                  "press DOWN\npress DOWN\npress DOWN\npress A\nsnap roms-refused\n"                # Delete
+                  "press DOWN\npress Y\npress DOWN\npress DOWN\npress A\nsnap saves-refused\n"      # Saves: Rename
+                  "press UP\npress A\nwaitfiles\npress DOWN\npress DOWN\npress Y\npress DOWN\npress A\n"  # Roms/GBA: Move
+                  "press B\nwaitfiles\npress UP\npress A\nwaitfiles\nsnap paperplane\n"            # PaperPlane
+                  "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap pp-refused\n"            # New folder
+                  "press B\nwaitfiles\npress UP\npress A\nwaitfiles\npress Y\npress A\npress B\nwaitfiles\n"  # copy x.gba
+                  "press DOWN\npress A\nwaitfiles\npress START\nwaitfiles\nsnap pp-paste\nquit\n")       # into PaperPlane
+        r = self.go(script)
+        out = r.stdout
+        for word in ("files_mkdir", "files_move", "files_delete", "files_rename", "files_copy"):
+            self.assertNotIn(word, out)
+        for d in ("Roms", "Saves", "Roms/GBA", "PaperPlane"):
+            self.assertTrue(os.path.isdir(os.path.join(self.games, d)), d)
+        self.assertEqual(os.listdir(self.inbox), ["x.gba"])
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "x.gba")))
+        self.assertEqual(self.px("saves-refused", 110, 180), self.px("roms-refused", 110, 180), "no keyboard")
+        self.assertEqual(self.banners(out), ["Protected item", "Protected item", "Protected item", "Read-only folder",
+                                             "Copy x.gba", "Read-only folder"])
+        for snap in ("roms-refused", "saves-refused", "pp-refused", "pp-paste"):
+            self.assertTrue(self.warned(snap), snap)
+        self.assertFalse(self.warned("roms-actions"))
+        for snap, png in (("roms-actions", "files-50-roms-actions"), ("roms-refused", "files-51-protected-refused"),
+                          ("paperplane", "files-52-paperplane-read-only"), ("pp-paste", "files-53-paste-refused")):
+            self.keep(snap, png)
+
+    def test_fat_limits_too_big_no_space_and_copy_beside(self):
+        with open(os.path.join(self.inbox, "Big.iso"), "wb") as fh:
+            fh.truncate(4 * 1024 ** 3 + 1)  # sparse: one byte over what FAT32 holds
+        touch(os.path.join(self.inbox, "Small.gba"), b"s" * 5000)
+        script = (FILES_OPEN + TO_INBOX + "press Y\npress A\npress START\nwaitfiles\nsnap toobig\n"
+                  "press DOWN\npress Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress START\nwaitfiles\nsnap beside\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_copy path=Inbox/Small.gba to=Inbox name=Small (2).gba", r.stdout)
+        self.assertNotIn("name=Big.iso", r.stdout)
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Big.iso", "Small (2).gba", "Small.gba"])
+        self.keep("toobig", "files-60-over-4-gb")
+        self.assertTrue(self.warned("toobig"))
+        self.assertEqual(self.banners(r.stdout), ["Copy Big.iso", "File too large (max 4 GB)", "Copy Small.gba",
+                                                  "Copied as Small (2).gba"])
+        # Not enough free space: refused before anything is written.
+        # Big.iso, "Small (2).gba" (a space sorts before the dot), Small.gba.
+        script = FILES_OPEN + TO_INBOX + "press DOWN\npress DOWN\npress Y\npress A\npress START\nwaitfiles\nsnap nospace\nquit\n"
+        r = self.go(script, env={"PP_FAKE_FREE_BYTES": "1000"})
+        self.assertIn("files_copy path=Inbox/Small.gba need=", r.stdout)
+        self.assertIn("result=no_space", r.stdout)
+        self.assertEqual(self.banners(r.stdout)[-1], "Not enough space")
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Big.iso", "Small (2).gba", "Small.gba"])
+        self.keep("nospace", "files-61-no-space")
+        # The card filling up during a copy: the partial file goes.
+        r = self.go(script, env={"PP_FAKE_WRITE_FAIL_AFTER": "100"})
+        self.assertIn("result=failed", r.stdout)
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Big.iso", "Small (2).gba", "Small.gba"])
+        self.assertEqual(self.leftovers(), [])
+
+    def copy_big_script(self, after):
+        touch(os.path.join(self.inbox, "Metroid.gba"), b"m" * BIG)
+        return FILES_OPEN + TO_INBOX + "press Y\npress A\n" + INBOX_TO_GBA + "press START\nsleep 400\n" + after
+
+    def test_power_tap_during_a_copy_sleeps_after_it(self):
+        r = self.go(self.copy_big_script("press POWER\nwaitlog sleep_deferred reason=button\nsnap dark\nwaitfiles\n"
+                                          "waitlog sleep_wake\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_SLEEP": "1"})
+        out = r.stdout
+        self.assertIn("sleep_deferred reason=button until=files_done", out)
+        copied = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d" % BIG)
+        self.assertLess(out.index("sleep_deferred"), copied)
+        self.assertNotIn("host sleep", out[:copied], "no sleep while it copies")
+        self.assertLess(out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d" % BIG),
+                        out.index("sleep_enter reason=button_after_files"))
+        self.assertIn("sleep_woke by=power", out)
+        self.assertEqual(os.path.getsize(os.path.join(self.gba, "Metroid.gba")), BIG)
+        # A key while it is dark: the screen comes back and the sleep is called off.
+        os.remove(os.path.join(self.gba, "Metroid.gba"))
+        r = self.go(self.copy_big_script("press POWER\nwaitlog sleep_deferred reason=button\npress A\nwaitfiles\nsleep 300\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_SLEEP": "1"})
+        self.assertIn("sleep_deferred cancelled_by=key", r.stdout)
+        self.assertIn("screen_on reason=key", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        self.assertNotIn("files_cancel", r.stdout, "the waking A did nothing else")
+
+    def test_idle_timers_wait_for_a_copy(self):
+        settings_file(self.games, "screen_off_s=30\nsleep_after_s=never\n")
+        # 10 ms a second: the screen would go off 300 ms after the last key; the copy takes about 1.5 s.
+        r = self.go(self.copy_big_script("waitfiles\nwaitlog screen_off after_s=30\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_IDLE_MS_PER_S": "10"})
+        out = r.stdout
+        done = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA")
+        self.assertIn("screen_off after_s=30", out)
+        self.assertLess(done, out.index("screen_off after_s=30"), "not before the copy ended")
+
+    def test_power_off_during_a_copy_removes_the_partial_file(self):
+        out = self.term_during(self.copy_big_script("sleep 8000\nquit\n"))
+        m = re.search(r"files_abort job=copy stopped=1 result=cancelled waited_ms=(\d+)", out)
+        self.assertTrue(m, out)
+        # Stopped and cancelled (the line above): the copy did not run to its end.
+        self.assertLess(out.index("files_abort"), out.index("menu_exit"))
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "Metroid.gba")))
+        self.assertEqual(self.leftovers(), [])
+
+    def term_during(self, script):
+        """Runs the script, and SIGTERMs the menu as PaperPlane's shutdown.sh would, once a copy
+        has its temporary file in GBA. Returns the log."""
+        import signal
+        import threading
+        import time
+        path = os.path.join(self.run_dir, "script.txt")
+        with open(path, "w") as fh:
+            fh.write(script)
+        e = dict(os.environ)
+        e.update(PAPERPLANE_GAMES=self.games, PAPERPLANE_RUN=self.run_dir, PAPERPLANE_REQUEST=os.path.join(self.run_dir, "request"),
+                 PP_SCRIPT=path, PP_FRAMES=self.frames, PP_RETROARCH=os.path.join(self.run_dir, "fake-ra"),
+                 PP_CORES=self.cores, PP_SYSFS=self.sysfs, PP_DEVICE_TREE=os.path.join(self.run_dir, "x"),
+                 ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", PP_FAKE_TIME="1794571200",
+                 PP_FAKE_COPY_DELAY_US="300000", PP_FAKE_FREE_BYTES=str(12 * 1024 ** 3))
+        p = subprocess.Popen([BIN], env=e, cwd=self.run_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             start_new_session=True)
+        # As PaperPlane's shutdown.sh: SIGTERM once the copy is under way.
+        def term():
+            for _ in range(400):
+                if any(n.startswith(".pp-tmp-") for n in os.listdir(self.gba)):
+                    break
+                time.sleep(0.02)
+            time.sleep(0.4)
+            p.send_signal(signal.SIGTERM)
+        t = threading.Thread(target=term)
+        t.start()
+        try:
+            out, err = p.communicate(timeout=30)
+        finally:
+            t.join()
+            end_group(p)
+        self.assertEqual(p.returncode, 0, err + out)
+        return out
+
+    # ---- The keyboard's cursor, marks and several items at once, Info ----
+
+    def test_keyboard_cursor_in_rename(self):
+        touch(os.path.join(self.inbox, "Zelda.gba"), b"z")
+        rename = "press Y\npress DOWN\npress DOWN\npress A\n"
+        script = (FILES_OPEN + TO_INBOX + rename + "snap kb-end\n" + "press L1\n" * 4 + "snap kb-moved\n"
+                  "press A\nsnap kb-typed\n"                  # 'q' (the key the keyboard opens on) at the cursor
+                  "press B\npress B\nsnap kb-deleted\n"       # the q, then the a before it
+                  "press START\nwaitfiles\nsnap renamed\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_rename path=Inbox/Zelda.gba to=Zeld.gba", r.stdout)
+        self.assertEqual(os.listdir(self.inbox), ["Zeld.gba"])
+        for a, b in (("kb-end", "kb-moved"), ("kb-moved", "kb-typed"), ("kb-typed", "kb-deleted")):
+            self.assertNotEqual(self.pixels(a), self.pixels(b), f"{a} -> {b}")
+        # UTF-8: a whole character at a time. "Café ☕.gba": before ".gba", delete the cup;
+        # back over the space, delete the e-acute.
+        touch(os.path.join(self.inbox, "Café ☕.gba"), b"c")
+        script = (FILES_OPEN + TO_INBOX + rename + "press L1\n" * 4 + "snap kb-utf8\npress B\npress L1\npress B\n"
+                  "snap kb-utf8-deleted\npress START\nwaitfiles\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_rename path=Inbox/Café ☕.gba to=Caf .gba", r.stdout)
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Caf .gba", "Zeld.gba"])
+        for snap, png in (("kb-end", "files-70-rename-cursor-at-end"), ("kb-moved", "files-71-rename-cursor-moved"),
+                          ("kb-typed", "files-72-rename-typed-at-cursor"), ("kb-deleted", "files-73-rename-deleted-at-cursor"),
+                          ("kb-utf8", "files-74-rename-cursor-utf8")):
+            self.keep(snap, png)
+
+    def test_marks_copy_move_delete_several(self):
+        for name, size in (("a.gba", 100), ("b.gba", 200), ("c.gba", 300), ("Dir/x.gba", 10)):
+            touch(os.path.join(self.inbox, name), b"i" * size)
+        touch(os.path.join(self.gba, "b.gba"), b"g" * 5)
+        # Inbox: Dir/, a.gba, b.gba, c.gba. Mark Dir, a and b; copy them into GBA, where b.gba is.
+        script = (FILES_OPEN + TO_INBOX + "snap before\npress DOWN\npress DOWN\nsnap before-b\npress UP\npress UP\n"
+                  "press SELECT\npress DOWN\npress SELECT\npress DOWN\npress SELECT\n"
+                  "snap marked\npress Y\nsnap marked-actions\npress A\nsnap chosen\n" + INBOX_TO_GBA +
+                  "press Y\nsnap paste-actions\npress B\npress START\nwaitfiles\nsnap copied\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertRegex(out, r"files_batch op=copy items=3 done=3 renamed=1 refused=0 untouched=0 bytes=310 ms=\d+ result=ok")
+        self.assertIn("files_copy path=Inbox/b.gba to=Roms/GBA name=b (2).gba bytes=200", out)
+        self.assertIn("host banner 3 copied (1 renamed)\n", out, "the count of renamed copies, nothing fixed")
+        for name, size in (("a.gba", 100), ("b (2).gba", 200), ("b.gba", 5), ("Dir/x.gba", 10)):
+            self.assertEqual(os.path.getsize(os.path.join(self.gba, name)), size, name)
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Dir", "a.gba", "b.gba", "c.gba"], "a copy leaves them")
+        self.assertIn("files_lists renewed=", out)
+        self.assertEqual(self.banners(out), ["Copy 3 items", "3 copied (1 renamed)"])
+        self.assertTrue(self.warned("copied"))
+        self.assertNotEqual(self.pixels("before"), self.pixels("marked"))
+        self.assertEqual(self.selected_row("marked"), 2, "Select marks; the selection stays")
+        # Chosen: the marks go, and the list looks as before them (the note aside).
+        self.assertEqual(self.pixels("before-b")[:720 * 4 * 480], self.pixels("chosen")[:720 * 4 * 480])
+        for snap, png in (("marked", "files-75-marked"), ("marked-actions", "files-76-marked-actions"),
+                          ("chosen", "files-77-copy-chosen-several"), ("paste-actions", "files-78-paste-several"),
+                          ("copied", "files-79-copied-several")):
+            self.keep(snap, png)
+
+        # Move a and c into Zmove, where an a.gba is: c moves, a is refused, the rest of the
+        # summary says so. Select all and Clear selection on the way.
+        touch(os.path.join(self.games, "Zmove", "a.gba"), b"z")
+        script = (FILES_OPEN + TO_INBOX + "snap before\npress Y\n" + "press DOWN\n" * 7 + "press A\nsnap all\n"
+                  "press Y\n" + "press DOWN\n" * 8 + "press A\nsnap cleared\n"
+                  "press DOWN\npress SELECT\npress DOWN\npress DOWN\npress SELECT\npress Y\npress DOWN\npress A\n"
+                  "press B\nwaitfiles\npress UP\npress UP\npress A\nwaitfiles\npress START\nwaitfiles\nsnap moved\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertIn("files_batch_skip path=Inbox/a.gba why=name_taken", out)
+        self.assertRegex(out, r"files_batch op=move items=2 done=1 renamed=0 refused=1 untouched=0 bytes=0 ms=\d+ result=ok")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.games, "Zmove"))), ["a.gba", "c.gba"])
+        self.assertEqual(sorted(os.listdir(self.inbox)), ["Dir", "a.gba", "b.gba"])
+        self.assertEqual(os.path.getsize(os.path.join(self.games, "Zmove", "a.gba")), 1, "never overwritten")
+        self.assertEqual(self.banners(out), ["Move 2 items", "1 moved. Skipped: 1 (Name taken)"])
+        self.assertTrue(self.warned("moved"))
+        self.assertNotEqual(self.pixels("before"), self.pixels("all"))
+        self.assertEqual(self.pixels("before"), self.pixels("cleared"))
+        self.keep("all", "files-80-select-all")
+        self.keep("moved", "files-81-moved-one-refused")
+
+        # At the top: Bios (protected) and two free folders marked. Delete asks once for the two
+        # it can delete and says Bios stays; Move with only protected ones marked is refused.
+        for d in ("Junk1/in", "Junk2"):
+            os.makedirs(os.path.join(self.games, d))
+        # Bios, Inbox, Junk1, Junk2, PaperPlane, Roms, ...
+        delete = "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\n"
+        script = (FILES_OPEN + "press SELECT\npress DOWN\npress DOWN\npress SELECT\npress DOWN\npress SELECT\n" + delete +
+                  "snap ask\npress B\nsnap no\n" + delete + "press A\nwaitfiles\nsnap deleted\n"
+                  "press SELECT\npress Y\npress DOWN\nsnap protected-actions\npress A\nsnap move-refused\n"
+                  "press UP\npress UP\npress SELECT\npress Y\npress DOWN\npress A\nsnap move-kept\n"   # Inbox too
+                  "press DOWN\npress A\nwaitfiles\npress START\nwaitfiles\nsnap pp-refused\nquit\n")   # into PaperPlane
+        r = self.go(script)
+        out = r.stdout
+        self.assertRegex(out, r"files_batch op=delete items=2 done=2 renamed=0 refused=0 untouched=0 bytes=0 ms=\d+ result=ok")
+        self.assertEqual(out.count("files_batch "), 1, "B said no the first time")
+        self.assertIn("files_delete path=Junk1 items=2", out)
+        for d in ("Junk1", "Junk2"):
+            self.assertFalse(os.path.exists(os.path.join(self.games, d)), d)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Bios")))
+        # Roms and Inbox marked: Move takes Inbox alone; PaperPlane takes nothing.
+        self.assertNotIn("files_move", out)
+        self.assertTrue(os.path.isdir(self.inbox))
+        self.assertEqual(self.banners(out), ["2 deleted", "Protected item", "Move Inbox. Skipped: 1 (Protected)",
+                                             "Read-only folder"])
+        self.assertEqual(self.px("ask", 110, 213), BAR)  # the dialog at y 203
+        self.assertTrue(self.warned("deleted"))
+        self.assertTrue(self.warned("move-refused"))
+        self.assertTrue(self.warned("move-kept"))
+        self.assertTrue(self.warned("pp-refused"))
+        for snap, png in (("ask", "files-82-delete-several-ask"), ("deleted", "files-83-deleted-several"),
+                          ("protected-actions", "files-84-protected-marked-actions"),
+                          ("move-kept", "files-85-move-protected-kept")):
+            self.keep(snap, png)
+
+    def batch_script(self, after):
+        """1.gba (small), 2.gba (big, five slowed chunks), 3.gba: all marked, copied into GBA."""
+        touch(os.path.join(self.inbox, "1.gba"), b"1" * 100)
+        touch(os.path.join(self.inbox, "2.gba"), b"2" * BIG)
+        touch(os.path.join(self.inbox, "3.gba"), b"3" * 100)
+        return (FILES_OPEN + TO_INBOX + "press Y\n" + "press DOWN\n" * 7 + "press A\npress Y\npress A\n" + INBOX_TO_GBA +
+                "press START\n" + after)
+
+    def test_cancel_in_the_middle_of_a_batch(self):
+        # 1.gba takes one slowed chunk (0.3 s), 2.gba five: once the first is done, the second is under way.
+        r = self.go(self.batch_script("waitlog files_copy path=Inbox/1.gba\nsnap progress\npress B\nsnap cancelling\nwaitfiles\n"
+                                      "snap cancelled\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000"})
+        out = r.stdout
+        self.assertIn("files_cancel job=copy", out)
+        self.assertRegex(out, r"files_batch op=copy items=3 done=1 renamed=0 refused=0 untouched=2 bytes=\d+ ms=\d+ "
+                              r"result=cancelled")
+        self.assertRegex(out, r"files_copy path=Inbox/2.gba to=Roms/GBA name=2.gba bytes=\d+ files=1 ms=\d+ result=cancelled")
+        self.assertEqual(os.path.getsize(os.path.join(self.gba, "1.gba")), 100, "the item done stays")
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "2.gba")), "the partial one goes")
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "3.gba")), "the rest never starts")
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(self.px("progress", 110, 200), BAR, "the progress panel")
+        self.assertTrue(self.warned("cancelled"))
+        self.assertEqual(self.banners(out), ["Copy 3 items", "Cancelled. 1 of 3 copied"])
+        for snap, png in (("progress", "files-86-batch-progress"), ("cancelling", "files-87-batch-cancelling"),
+                          ("cancelled", "files-88-batch-cancelled")):
+            self.keep(snap, png)
+
+    def test_power_tap_and_power_off_during_a_batch(self):
+        r = self.go(self.batch_script("sleep 600\npress POWER\nwaitlog sleep_deferred reason=button\nwaitfiles\n"
+                                      "waitlog sleep_wake\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_SLEEP": "1"})
+        out = r.stdout
+        done = out.index("files_batch op=copy items=3 done=3")
+        self.assertLess(out.index("sleep_deferred reason=button until=files_done"), done)
+        self.assertNotIn("host sleep", out[:done], "no sleep while it copies")
+        self.assertLess(done, out.index("sleep_enter reason=button_after_files"))
+        for n in ("1.gba", "2.gba", "3.gba"):
+            os.remove(os.path.join(self.gba, n))
+        # PaperPlane's power-off during the batch: stopped within the bound of one file.
+        out = self.term_during(self.batch_script("sleep 8000\nquit\n"))
+        m = re.search(r"files_abort job=batch stopped=1 result=cancelled waited_ms=(\d+)", out)
+        self.assertTrue(m, out)
+        # Stopped and cancelled (the line above): the copy did not run to its end.
+        self.assertLess(out.index("files_abort"), out.index("menu_exit"))
+        self.assertFalse(os.path.exists(os.path.join(self.gba, "3.gba")))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_info_on_a_file_a_big_folder_and_a_protected_one(self):
+        settings_file(self.games, "time_zone=Europe/Paris\nclock=24\n")
+        game = os.path.join(self.inbox, "Zelda - The Minish Cap.gba")
+        touch(game, b"z" * 16 * 1024 * 1024)
+        os.utime(game, (1794571200, 1794571200))  # 2026-11-13 12:00 UTC: 13:00 in Paris
+        for i in range(30):
+            touch(os.path.join(self.inbox, "Big", "sub%d" % (i % 3), "f%02d.bin" % i), b"b" * (1000 + i))
+        info = "press Y\n" + "press DOWN\n" * 4 + "press A\n"
+        # Inbox: Big/, the game. Slowed (30 ms an entry): the count shows as it goes; B closes it.
+        script = (FILES_OPEN + TO_INBOX + info + "sleep 400\nsnap counting\npress B\nsnap closed\nwaitfiles\n"
+                  "press DOWN\n" + info + "waitfiles\nsnap file\npress B\nquit\n")
+        r = self.go(script, env={"PP_FAKE_COPY_DELAY_US": "300000"})
+        out = r.stdout
+        self.assertRegex(out, r"files_info path=Inbox/Big kind=folder bytes=\d+ files=\d+ dirs=\d+ ms=\d+ result=cancelled")
+        self.assertRegex(out, r"files_info path=Inbox/Zelda - The Minish Cap.gba kind=file bytes=16777216 files=0 dirs=0 "
+                              r"ms=\d+ result=ok")
+        self.assertEqual(self.px("counting", 70, 200), BAR, "the Info panel")
+        self.assertNotEqual(self.px("closed", 70, 200), BAR, "closed at once")
+        # Not slowed: the whole count; then Roms, protected.
+        script = (FILES_OPEN + TO_INBOX + info + "waitfiles\nsnap folder\npress B\npress B\nwaitfiles\n"
+                  "press DOWN\npress DOWN\n" + info + "waitfiles\nsnap protected\nquit\n")
+        r = self.go(script)
+        out = r.stdout
+        self.assertRegex(out, r"files_info path=Inbox/Big kind=folder bytes=%d files=30 dirs=3 ms=\d+ result=ok"
+                         % sum(1000 + i for i in range(30)))
+        self.assertRegex(out, r"files_info path=Roms kind=folder bytes=\d+ files=\d+ dirs=\d+ ms=\d+ result=ok")
+        self.assertNotIn("files_copy", out)
+        self.assertNotIn("files_lists", out, "Info changes nothing")
+        for a, b in (("counting", "folder"), ("folder", "protected")):
+            self.assertNotEqual(self.pixels(a), self.pixels(b), f"{a} -> {b}")
+        for snap, png in (("counting", "files-89-info-counting"), ("folder", "files-90-info-folder"),
+                          ("file", "files-91-info-file"), ("protected", "files-92-info-protected")):
+            self.keep(snap, png)
+
+    def test_short_messages_for_paste_and_deselect(self):
+        """The wording for nothing to paste, nothing selected, a selection cleared."""
+        touch(os.path.join(self.inbox, "a.gba"), b"a")
+        actions = lambda n: "press Y\n" + "press DOWN\n" * n + "press A\n"
+        script = (FILES_OPEN + TO_INBOX + actions(6) + actions(8) +   # Paste here, Deselect all: nothing
+                  actions(0) + "press SELECT\nsnap selected\n" +         # Copy a.gba, then a.gba selected
+                  "press Y\nsnap selected-actions\npress B\n" +
+                  "press Y\npress DOWN\npress DOWN\npress A\nsnap cleared\nquit\n")  # opens on Paste here: Deselect all
+        r = self.go(script)
+        self.assertEqual(self.banners(r.stdout), ["Nothing to paste", "Nothing selected", "Copy a.gba",
+                                                  "Selection cleared"])
+        self.assertNotEqual(self.pixels("selected"), self.pixels("cleared"))
+        for snap, png in (("selected", "files-93-one-selected"), ("selected-actions", "files-94-selected-actions")):
+            self.keep(snap, png)
+
+    def test_folder_into_itself_says_copy_or_move(self):
+        """A folder pasted into itself: "Can't copy..." for a copy, "Can't move..." for a move; in a
+        batch the skip reason is "Into itself" for both."""
+        touch(os.path.join(self.inbox, "Docs", "readme.txt"), b"r")
+        touch(os.path.join(self.inbox, "a.gba"), b"a")
+        into = "press A\nwaitfiles\npress START\nwaitfiles\n"     # open Docs, paste there
+        r = self.go(FILES_OPEN + TO_INBOX + "press Y\npress A\n" + into + "snap copy\nquit\n")
+        self.assertEqual(self.banners(r.stdout), ["Copy Docs", "Can't copy a folder into itself"])
+        self.keep("copy", "files-97-copy-into-itself")
+        r = self.go(FILES_OPEN + TO_INBOX + "press Y\npress DOWN\npress A\n" + into + "snap move\nquit\n")
+        self.assertEqual(self.banners(r.stdout), ["Move Docs", "Can't move a folder into itself"])
+        r = self.go(FILES_OPEN + TO_INBOX + "press SELECT\npress DOWN\npress SELECT\npress UP\npress Y\npress A\n" +
+                    into + "quit\n")
+        self.assertEqual(self.banners(r.stdout), ["Copy 2 items", "1 copied. Skipped: 1 (Into itself)"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.inbox, "Docs"))), ["a.gba", "readme.txt"])
+        self.assertEqual(self.leftovers(), [])
+
+    def ask_rows(self, name):
+        """The delete question's panel (its top rule at x 110) and the rows of text in it: top and
+        bottom of the panel, then (first, last) of each run of rows with text."""
+        p, thumb, bar = self.pixels(name), bytes(bgr(0x4A5563)), bytes(bgr(0x1C232C))
+        at = lambda x, y: p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]
+        top = next(y for y in range(100, 400) if at(110, y) == thumb)
+        bottom = next(y for y in range(top + 2, 480) if at(110, y) != bar)
+        runs, prev = [], False
+        for y in range(top + 2, bottom):
+            ink = any(at(x, y) != bar for x in range(110, 610))
+            if ink and not prev:
+                runs.append([y, y])
+            elif ink:
+                runs[-1][1] = y
+            prev = ink
+        return top, bottom, runs
+
+    def test_delete_question_sized_to_what_it_says(self):
+        """The question, "Skipped: 1 (Protected)" only when a protected item is left out, then the
+        buttons: no empty band where the line would be, the same gaps either way, centred."""
+        for n in ("a.gba", "b.gba"):
+            touch(os.path.join(self.inbox, n), b"a")
+        delete = "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\n"
+        script = (FILES_OPEN + "press SELECT\npress DOWN\npress SELECT\n" + delete + "snap ask\npress B\n"   # Bios, Inbox
+                  "press Y\n" + "press DOWN\n" * 8 + "press A\npress A\nwaitfiles\n"                       # Deselect all
+                  "press SELECT\npress DOWN\npress SELECT\n" + delete + "snap short\npress B\nquit\n")    # a.gba, b.gba
+        r = self.go(script)
+        self.assertNotIn("files_delete", r.stdout)
+        self.assertTrue(os.path.isdir(self.inbox))
+        p, warn = self.pixels("ask"), bytes(bgr(0xF2C14E))
+        self.assertTrue(any(p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] == warn
+                            for y in range(245, 269) for x in range(100, 620)), "Skipped: 1 (Protected)")
+        top, bottom, runs = self.ask_rows("ask")
+        self.assertEqual((top, bottom), (203, 353), "as the other questions")  # the one-line footer
+        self.assertEqual(len(runs), 3, runs)
+        gaps = [runs[0][0] - top - 2] + [b[0] - a[1] - 1 for a, b in zip(runs, runs[1:])] + [bottom - runs[-1][1] - 1]
+        # "Delete 2 items?" (both titles without descenders): no line, the buttons in its place.
+        stop, sbottom, sruns = self.ask_rows("short")
+        self.assertEqual(len(sruns), 2, sruns)
+        self.assertEqual(sbottom - stop, 108)
+        self.assertLessEqual(abs((stop + sbottom) - (top + bottom)), 1, "centred as before")
+        sgaps = [sruns[0][0] - stop - 2, sruns[1][0] - sruns[0][1] - 1, sbottom - sruns[1][1] - 1]
+        self.assertEqual(sgaps[0], gaps[0], (gaps, sgaps))
+        self.assertEqual(sgaps[2], gaps[3], (gaps, sgaps))
+        self.assertLessEqual(max(sgaps[1:2] + gaps[1:3]) - min(sgaps[1:2] + gaps[1:3]), 4, (gaps, sgaps))
+        q = self.pixels("short")
+        self.assertFalse(any(q[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] == warn
+                             for y in range(stop, sbottom) for x in range(100, 620)), "no Skipped line")
+        self.keep("ask", "files-95-delete-one-protected-skipped")
+        self.keep("short", "files-96-delete-no-skipped-line")
+
+    # ---- Footers' button names in the accent colour, menu-wide ----
+
+    def footer_colours(self, name, c0, c1, x=16, y=512, bg=BAR):  # the footer's text at 508 + 4
+        """The colours of the text in columns c0 to c1 (exclusive) of a hint line at x, y."""
+        p, seen = self.pixels(name), set()
+        for yy in range(y, y + 24):
+            for xx in range(x + c0 * 12, x + c1 * 12):
+                c = tuple(p[(yy * 720 + xx) * 4:(yy * 720 + xx) * 4 + 3])
+                if c != bg:
+                    seen.add(c)
+        return seen
+
+    def test_footer_button_names_in_the_accent(self):
+        """Button names in a lighter tint of the accent (theme.c: 4.5:1 or more on the footer bar),
+        the actions grey; the highlight keeps the accent itself."""
+        dim = bgr(0x8A94A0)
+        settings_file(self.games, "accent=blue\n")
+        self.go("waitall\nsnap systems\nquit\n")
+        blue = bgr(HINTS["blue"])
+        # "A Open    Start Settings    Power Off"
+        for c0, c1, want in ((0, 1, blue), (2, 6, dim), (10, 15, blue), (16, 24, dim), (28, 33, blue), (34, 37, dim)):
+            self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
+        self.assertEqual(self.px("systems", 600, 52 + 5), bgr(ACCENTS["blue"]), "the highlight: the accent")
+        self.keep("systems", "footer-00-blue-systems")
+        settings_file(self.games, "accent=rose\n")
+        self.go("waitall\nsnap systems\npress START\nsnap settings\nquit\n")
+        rose = bgr(HINTS["rose"])
+        for c0, c1, want in ((0, 1, rose), (2, 6, dim), (10, 15, rose), (16, 24, dim), (28, 33, rose), (34, 37, dim)):
+            self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
+        # Settings: "Left/Right Change    B Back"
+        for c0, c1, want in ((0, 10, rose), (11, 17, dim), (21, 22, rose), (23, 27, dim)):
+            self.assertEqual(self.footer_colours("settings", c0, c1), {want}, (c0, c1))
+        self.keep("systems", "footer-01-rose-systems")
+        self.keep("settings", "footer-02-rose-settings")
+        # Files in violet: a count first (all grey), then the buttons; the delete question's
+        # "A Yes     B No" the same; the keyboard's "L1 R1 Cursor" line.
+        settings_file(self.games, "accent=violet\n")
+        for n in ("a.gba", "b.gba"):
+            touch(os.path.join(self.inbox, n), b"x")
+        r = self.go(FILES_OPEN + TO_INBOX + "press SELECT\npress DOWN\npress SELECT\nsnap files\n"
+                    "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask\npress B\n"
+                    "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap kb\npress SELECT\nquit\n")
+        violet = bgr(HINTS["violet"])
+        # "2 selected    Select Mark    Y Actions    B Back"
+        for c0, c1, want in ((0, 10, dim), (14, 20, violet), (21, 25, dim), (29, 30, violet), (31, 38, dim),
+                             (42, 43, violet), (44, 48, dim)):
+            self.assertEqual(self.footer_colours("files", c0, c1), {want}, (c0, c1))
+        ask_x, ask_y = 100 + (520 - 14 * 12) // 2, 278 - 106 // 2 + 60  # the question without a line, centred on 278
+        for c0, c1, want in ((0, 1, violet), (2, 5, dim), (10, 11, violet), (12, 14, dim)):
+            self.assertEqual(self.footer_colours("ask", c0, c1, x=ask_x, y=ask_y), {want}, (c0, c1))
+        # "L1 R1 Cursor", at the right of the line under the text field (y 139: the
+        # one-line footer leaves room, so the keyboard's keys grow and it is centred between the bars).
+        for c0, c1, want in ((0, 2, violet), (3, 5, violet), (6, 12, dim)):
+            self.assertEqual(self.footer_colours("kb", c0, c1, x=16 + 688 - 12 * 12, y=139, bg=bgr(0x101419)),
+                             {want}, (c0, c1))
+        self.assertNotIn("files_delete", r.stdout)
+        self.keep("files", "footer-03-violet-files-selected")
+        self.keep("ask", "footer-04-violet-delete-ask")
+        self.keep("kb", "footer-05-violet-keyboard")
+
+    def test_every_footer_fits_720_px(self):
+        """Every hint line in the sources, with the widest values put in, fits the footer's 57
+        columns ((720 - 2 * 16) / 12) uncut, so the two-tone drawing never meets a cut."""
+        button = r"(?:A|B|X|Y|Start|Select|Left/Right|L1|L/R|F\+Start|%d)"
+        found = []
+        for name in ("ui.c", "files_screen.c", "wifi_screen.c", "keyboard.c"):
+            for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', source(src_file(name))):
+                if re.match(button + r" [A-Za-z]", lit) and ("  " in lit or lit.startswith("B ")):
+                    found.append(lit.replace("%d", "9999").replace("%s", "B Close"))
+        self.assertGreater(len(found), 20, found)
+        for text in found:
+            self.assertLessEqual(len(text), 57, text)
+
+    def test_stale_temporary_files_go_when_files_opens(self):
+        touch(os.path.join(self.inbox, ".pp-tmp-0000abcd", "part.gba"), b"p")
+        touch(os.path.join(self.games, "PaperPlane", "files-temp.txt"), b"copy\tInbox/.pp-tmp-0000abcd\n")
+        r = self.go("waitall\nsleep 300\nquit\n")
+        self.assertTrue(os.path.exists(os.path.join(self.inbox, ".pp-tmp-0000abcd")), "not at the menu's start")
+        self.assertNotIn("files_", r.stdout)
+        r = self.go(FILES_OPEN + "quit\n")
+        self.assertIn("files_cleanup removed=Inbox/.pp-tmp-0000abcd result=ok", r.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+
+# File transfer (src/features/xfer_screen.h, src/features/xfer.h). A stand-in for PaperPlane's ppxfer:
+# start writes the summary, the password and the QR code's login token as PaperPlane would (no token
+# with FAKE_XFER_NO_TOKEN, as a PaperPlane build without it); stop writes state=off; each call is a line in calls. The summary
+# is replaced whole (written beside it, then renamed), as ppxferd writes it: the screen never reads half of it.
+XFER_TOKEN = "7m2pq9x4tk3hv8wd"
+FAKE_PPXFER = r"""#!/bin/sh
+R=$PP_PPXFER_RUN
+echo "$1" >>"$R/calls"
+case "$1" in
+  start)
+    [ -n "$FAKE_XFER_ERROR" ] && { printf 'state=off\nerror=%s\n' "$FAKE_XFER_ERROR" >"$R/summary.t"; mv "$R/summary.t" "$R/summary"; exit 1; }
+    printf 'k7m2p-x9q4t\n' >"$R/pass"
+    [ -n "$FAKE_XFER_NO_TOKEN" ] || printf '7m2pq9x4tk3hv8wd\n' >"$R/token"
+    printf 'state=on\npid=1\nurl=http://192.0.2.20/\nip=192.0.2.20\nport=80\nuser=paperplane\nclients=%s\nuploading=0\nuploads=0\n' \
+      "${FAKE_XFER_CLIENTS:-0}" >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
+  stop)
+    sleep "${FAKE_XFER_STOP_S:-0}"
+    rm -f "$R/pass" "$R/token"; printf 'state=off\n' >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
+esac
+exit 0
+"""
+
+
+def qr_texts(png):
+    """The text of each QR code in a picture, read by Apple's Core Image (tests/qr_decode.swift), or
+    None where that reader is not there (not macOS)."""
+    if sys.platform != "darwin" or not shutil.which("swift"):
+        return None
+    r = subprocess.run(["swift", os.path.join(HERE, "qr_decode.swift"), png], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        raise AssertionError("qr_decode.swift: " + r.stderr[-2000:])
+    return r.stdout.splitlines()
+
+
+# The screen open (XFER_OPEN), and the server on (XFER_ON), each waited for by its log line (the script's waitlog), not
+# for a fixed time: under load the stand-in's start came after a 400 ms wait.
+XFER_OPEN = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog xfer_screen open\n"
+XFER_ON = XFER_OPEN + "waitlog xfer_screen on url=\n"
+
+
+class TestXfer(WifiCase):
+    """The File transfer screen, with stand-ins for ppwifi and ppxfer."""
+
+    def setUp(self):
+        super().setUp()
+        self.xrun = os.path.join(self.tmp, "ppxfer-run")
+        os.makedirs(self.xrun)
+        with open(os.path.join(self.wlib, "ppxfer"), "w") as fh:
+            fh.write(FAKE_PPXFER)
+        os.chmod(os.path.join(self.wlib, "ppxfer"), 0o755)
+        xferd = os.path.join(self.tmp, "ppxferd")
+        with open(xferd, "w") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(xferd, 0o755)
+        self.env.update(PP_PPXFER_RUN=self.xrun, PP_XFERD=xferd)
+
+    def xcalls(self):
+        p = os.path.join(self.xrun, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def write_summary(self, text):
+        with open(os.path.join(self.xrun, "summary"), "w") as fh:
+            fh.write(text)
+
+    def test_row_only_with_the_server(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap xfer-row\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("xfer-row", "70-xfer-settings-row")
+        os.remove(os.path.join(self.wlib, "ppxfer"))
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nsleep 300\nquit\n")
+        self.assertNotIn("xfer_screen open", r.stdout)
+
+    def test_open_starts_shows_and_back_stops(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "snap xfer-on\npress B\nwaitlog xfer_cmd word=stop\nwaitlog xfer_screen close\nsnap xfer-closed\nquit\n",
+                    env={"FAKE_XFER_CLIENTS": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("xfer_screen open wifi_connected=1", out)
+        self.assertIn("xfer_cmd word=start", out)
+        self.assertIn("xfer_screen on url=set token=1", out)
+        # No address and no network name in the log: it is copied into the boot record.
+        for detail in ("192.0.2.20", "486f6d65", "Home"):
+            self.assertNotIn(detail, out + r.stderr)
+        self.assertIn("xfer_cmd word=stop", out)
+        self.assertRegex(out, r"xfer_screen close why=back uploads=0 clients_max=1")
+        self.assertEqual(self.xcalls(), ["start", "stop"])
+        self.assertNotIn("k7m2p-x9q4t", out + r.stderr)
+        self.assertNotIn(XFER_TOKEN, out + r.stderr)
+        self.keep("xfer-on", "71-xfer-on")
+        # The QR code is the address and the login token: a phone that scans it is logged in.
+        texts = qr_texts(os.path.join(FRAMES, "71-xfer-on.png"))
+        if texts is not None:
+            self.assertEqual(texts, ["http://192.0.2.20/?k=" + XFER_TOKEN])
+        # The QR code: dark and light modules inside its white box, top right.
+        px = self.pixels("xfer-on")
+        box = [px[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] for y in range(60, 276, 3) for x in range(488, 704, 3)]
+        self.assertIn(b"\xff\xff\xff", box)
+        self.assertIn(b"\x00\x00\x00", box)
+
+    def test_progress_of_an_upload(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "snap xfer-idle\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        name = "Pokemon Emerald (Europe).gba".encode().hex()
+        self.write_summary("state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\nuploading=1\n"
+                           f"upload_name_hex={name}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
+        with open(os.path.join(self.wlib, "ppxfer"), "w") as fh:  # start leaves this summary as it is
+            fh.write("#!/bin/sh\necho \"$1\" >>\"$PP_PPXFER_RUN/calls\"\nprintf 'k7m2p-x9q4t\\n' >\"$PP_PPXFER_RUN/pass\"\n"
+                     f"printf '{XFER_TOKEN}\\n' >\"$PP_PPXFER_RUN/token\"\n")
+        r = self.go(XFER_ON + "snap xfer-upload\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("xfer-upload", "72-xfer-upload")
+        texts = qr_texts(os.path.join(FRAMES, "72-xfer-upload.png"))
+        if texts is not None:
+            self.assertEqual(texts, ["http://192.0.2.20/?k=" + XFER_TOKEN])
+
+    def test_without_a_token_the_qr_code_is_the_address(self):
+        """A base without the login token (or a token not of its form): the QR code of the address
+        alone, as before; the browser then asks for the user and password."""
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "snap xfer-no-token\nquit\n", env={"FAKE_XFER_NO_TOKEN": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("xfer_screen on url=set token=0", r.stdout)
+        self.keep("xfer-no-token", "75-xfer-no-token")
+        texts = qr_texts(os.path.join(FRAMES, "75-xfer-no-token.png"))
+        if texts is not None:
+            self.assertEqual(texts, ["http://192.0.2.20/"])
+
+    def test_without_wifi_offers_the_wifi_screen(self):
+        self.state(wifi="off")
+        r = self.go(XFER_OPEN + "snap xfer-nowifi\npress A\nwaitlog wifi_screen open\nsnap xfer-to-wifi\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("xfer_screen open wifi_connected=0", r.stdout)
+        self.assertIn("xfer_screen close why=wifi_screen", r.stdout)
+        self.assertNotIn("xfer_cmd word=start", r.stdout)
+        self.assertEqual(self.xcalls(), [])
+        self.keep("xfer-nowifi", "73-xfer-no-wifi")
+
+    def test_refused_start_says_why(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        # Until the screen has read the stand-in's refusal, so a slow start of the stand-in (a loaded host) cannot let B
+        # come first.
+        r = self.go(XFER_OPEN + "waitlog xfer_screen failed\nsnap xfer-failed\npress B\nwaitlog xfer_screen close\nquit\n",
+                    env={"FAKE_XFER_ERROR": "no_games"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("xfer_screen failed error=no_games", r.stdout)
+        self.keep("xfer-failed", "74-xfer-card-not-ready")
+
+    def test_idle_timers_held_while_open(self):
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=never\n")
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "sleep 800\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        close = out.index("xfer_screen close")
+        self.assertNotIn("screen_off after_s", out[:close])
+        self.assertIn("screen_off after_s=15", out[close:])
+
+    def test_sleep_stops_it_first(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "press POWER\nwaitlog host wifi suspend\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("xfer_screen close why=sleep", out)
+        self.assertLess(out.index("xfer_screen close why=sleep"), out.index("host wifi suspend"))
+        self.assertEqual(self.xcalls(), ["start", "stop"])
+
+    def test_menu_exit_stops_it(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        r = self.go(XFER_ON + "down POWER\nsleep 1500\nup POWER\npress A\nsleep 300\nquit\n")
+        self.assertIn("xfer_cmd word=start", r.stdout)
+        if "menu_exit" in r.stdout:
+            self.assertLess(r.stdout.index("xfer_screen close why=exit"), r.stdout.index("menu_exit"))
+
+
+class TestVendored(unittest.TestCase):
+    """Files copied unchanged from a pinned source (third_party/pins.json "vendored")."""
+
+    def test_hashes(self):
+        import hashlib
+        import json
+        with open(os.path.join(ROOT, "third_party", "pins.json")) as fh:
+            pins = json.load(fh)["sources"]
+        n = 0
+        for name, p in pins.items():
+            for rel, want in p.get("vendored", {}).items():
+                with open(os.path.join(ROOT, rel), "rb") as fh:
+                    self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), want, f"{rel} ({name}) changed")
+                n += 1
+        self.assertGreaterEqual(n, 2)
+
+
+class TestSystemLists(unittest.TestCase):
+    """One table of every system (src/core/systems.c) and one list per chip (src/core/systems.h): everything that depends
+    on the set of systems follows the chip's list (scripts/systems_list.py)."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import systems_list
+        self.sl = systems_list
+
+    def test_every_listed_system_has_a_row_and_an_icon(self):
+        sys.path.insert(0, os.path.join(ROOT, "art", "icons"))
+        import icons
+        keys = [k for k, _fn in icons.ICONS]
+        rows = list(self.sl.system_cores()) + self.sl.core_less()
+        for chip in self.sl.CHIPS:
+            for s in self.sl.chip_systems(chip):
+                self.assertIn(s, rows, chip)
+                self.assertIn(s, keys, chip)
+
+    def test_the_games_readme_rows_are_the_chips_list(self):
+        """Every chip's README (rendered from frontend/templates/games-readme.txt.in) lists its systems, Ports last
+        (the RK3326's has the H700's two lines: Ports on every device)."""
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx")):
+            with open(os.path.join(rendered(chip, device), "games-readme.txt")) as fh:
+                rows = re.findall(r"^Roms/(\w+)/ ", fh.read(), re.M)
+            self.assertEqual(rows, self.sl.chip_systems(chip), (chip, device))
+
+    def test_the_rg34xx_readme_is_the_rg_sps_without_the_lid(self):
+        """The RG34XX's GAMES README (make_frontend.py --device rg34xx): the RG SP's with two changes (the lid line
+        dropped, the game's sleep line without the lid), and nothing else."""
+        with open(os.path.join(rendered("h700"), "games-readme.txt")) as fh:
+            sp = fh.read().splitlines()
+        with open(os.path.join(rendered("h700", "rg34xx"), "games-readme.txt")) as fh:
+            rg34 = fh.read().splitlines()
+        want = [l.replace("Tap Power or close the lid: sleep, and the game", "Tap Power: sleep, and the game")
+                for l in sp if l != "  Close the lid: sleep. Open it to wake."]
+        self.assertEqual(rg34, want)
+        self.assertEqual(len(sp) - len(rg34), 1)
+        self.assertNotIn("lid", "\n".join(rg34))
+
+    def test_the_lists(self):
+        """Nintendo 64 after Super Nintendo and Dreamcast after 32X, with their two cores, on both chips (the V4, the
+        R36S and the H700 devices): both chips list the same systems, Ports (no core) last."""
+        rk = self.sl.chip_systems("rk3326")
+        self.assertEqual(rk, ["GBA", "GBC", "GB", "SGB", "NES", "SNES", "N64", "MD", "SMS", "GG", "SG1000", "SEGACD",
+                              "32X", "DC", "PS", "PCE", "NGP", "NGPC", "WSC", "PKM", "PICO8", "PORTS"])
+        self.assertEqual(self.sl.chip_systems("h700"), rk)
+        self.assertEqual(self.sl.core_less(), ["PORTS"])
+        self.assertEqual(self.sl.chip_cores("h700"), self.sl.chip_cores("rk3326"))
+        self.assertIn("parallel_n64_libretro.so", self.sl.chip_cores("rk3326"))
+        self.assertIn("flycastvl_libretro.so", self.sl.chip_cores("rk3326"))
+        with open(BIN, "rb") as fh:  # the host's rk3326 build: N64 at 640x480, as on the H700
+            blob = fh.read()
+        self.assertIn(b'parallel-n64-screensize = "640x480"', blob)
+        self.assertNotIn(b'parallel-n64-screensize = "320x240"', blob)
+
+
+class TestFileopsPin(unittest.TestCase):
+    """src/features/fileops.c and .h are PaperPlane's (src/features/fileops.pin, scripts/sync_fileops.sh): they must be
+    the copies the pin names. With PAPERPLANE_BASE set to a PaperPlane checkout, also PaperPlane's files at
+    the pinned commit, and PaperPlane's current ones (a newer PaperPlane commit means: sync)."""
+
+    @staticmethod
+    def pin():
+        out = {}
+        with open(os.path.join(ROOT, "src", "features", "fileops.pin")) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    out[k] = v
+        return out
+
+    @staticmethod
+    def sha(data):
+        import hashlib
+        return hashlib.sha256(data).hexdigest()
+
+    def test_copies_are_the_pinned_ones(self):
+        pin = self.pin()
+        for n in ("fileops.c", "fileops.h"):
+            with open(src_file(n), "rb") as fh:
+                self.assertEqual(self.sha(fh.read()), pin.get(n),
+                                 f"src/features/{n} differs from src/features/fileops.pin: change it in PaperPlane, then scripts/sync_fileops.sh")
+
+    @unittest.skipUnless(os.environ.get("PAPERPLANE_BASE"), "set PAPERPLANE_BASE to a PaperPlane checkout")
+    def test_copies_are_the_bases(self):
+        base, pin = os.environ["PAPERPLANE_BASE"], self.pin()
+        for n in ("fileops.c", "fileops.h"):
+            with open(os.path.join(base, "tools", "xfer", n), "rb") as fh:
+                self.assertEqual(self.sha(fh.read()), pin[n], f"PaperPlane's {n} is newer: scripts/sync_fileops.sh")
+
+
+class TestDeviceFactsDefault(unittest.TestCase):
+    """src/core/device_facts_default.h, the built-in facts, is what PaperPlane's device data gives
+    (scripts/gen_device_facts.py --check). With PAPERPLANE_BASE set to a PaperPlane checkout."""
+
+    @unittest.skipUnless(os.environ.get("PAPERPLANE_BASE"), "set PAPERPLANE_BASE to a PaperPlane checkout")
+    def test_the_built_in_facts_are_the_data(self):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "gen_device_facts.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    @unittest.skipUnless(os.environ.get("PAPERPLANE_BASE"), "set PAPERPLANE_BASE to a PaperPlane checkout")
+    def test_a_stale_header_stops_the_check_and_is_not_rewritten(self):
+        # The build checks the tracked header and never rewrites it (scripts/build_menu.sh):
+        # a copy of the generator beside a changed header exits 1, says what to run, and leaves it.
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "scripts"))
+            os.makedirs(os.path.join(tmp, "src", "core"))
+            shutil.copy(os.path.join(ROOT, "scripts", "gen_device_facts.py"), os.path.join(tmp, "scripts"))
+            with open(os.path.join(ROOT, "src", "core", "device_facts_default.h")) as fh:
+                stale = fh.read().replace(".lid = 1", ".lid = 0", 1)
+            header = os.path.join(tmp, "src", "core", "device_facts_default.h")
+            with open(header, "w") as fh:
+                fh.write(stale)
+            r = subprocess.run([sys.executable, "-I", os.path.join(tmp, "scripts", "gen_device_facts.py"), "--check"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("is not what PaperPlane's device data gives: run python3 -I scripts/gen_device_facts.py",
+                          r.stderr)
+            with open(header) as fh:
+                self.assertEqual(fh.read(), stale)
+
+    def test_the_build_checks_and_never_writes_the_header(self):
+        with open(os.path.join(ROOT, "scripts", "build_menu.sh")) as fh:
+            calls = [line for line in fh if "gen_device_facts.py" in line and not line.startswith("#")]
+        self.assertEqual(calls, ["PAPERPLANE_BASE=$BASE python3 -I scripts/gen_device_facts.py --check\n"])
+
+    def test_one_definition_per_chip(self):
+        """One table a chip (one pp-menu: device_facts.c picks by chip.h pp_chip)."""
+        with open(os.path.join(ROOT, "src", "core", "device_facts_default.h")) as fh:
+            text = fh.read()
+        self.assertEqual(text.count("#define PP_FACTS_DEFAULT_RK3326 "), 1)
+        self.assertEqual(text.count("#define PP_FACTS_DEFAULT_H700 "), 1)
+        for name in ("kernel_h700_mainline.h", "kernel_rk3326_mainline.h", "device_facts.c"):
+            with open(src_file(name)) as fh:
+                self.assertNotIn("#define PP_FACTS_DEFAULT", fh.read(), name)
+
+
+# The title bar's TEST mark (src/core/ui.c pp_ui_draw): from the right, 16 px, the percent, 6 px, the
+# battery's 29, 14 px, then the clock or the message with the Wi-Fi icon's two columns after it, and
+# the mark's six columns before it: TEST 8 px into them, 16 px before the clock.
+COL_TEXT, COL_DIM = 0xE8EAED, 0x8A94A0
+TITLE_ROWS = range(0, 45)  # the bar, without the accent's line along its bottom
+
+
+def mark_x(pct_cols, right_cols, wifi):
+    """The mark's left edge, for a percent of pct_cols columns and right_cols columns of clock or message."""
+    rx = 720 - 16 - (pct_cols * 12 + 6 + 29 + 14)
+    return rx - (6 + right_cols + (2 if wifi else 0)) * 12 + 8
+
+
+def columns(panel, x0, x1, width=720):
+    """The colours in the title bar's rows between columns x0 and x1."""
+    seen = set()
+    for y in TITLE_ROWS:
+        for x in range(max(x0, 0), x1):
+            i = (y * width + x) * 4
+            seen.add(tuple(panel[i:i + 3]))
+    return seen
+
+
+class TestTestBoot(WifiCase):
+    """A test boot, pp_testlog=1 (src/core/testlog.h): read once after the first frame, one line, and the
+    title bar's TEST mark from the next redraw on. Nothing else changes on the V4."""
+
+    LONG = "A Very Long Folder Name For The Title Bar"
+    SCRIPT = ("waitall\nwaitbattery\nsnap main\npress START\nsnap set\npress START\npress A\nwait\npress A\nwait\n"
+              "snap long\npress B\npress B\npress VOLDOWN\nsnap osd\nquit\n")
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", self.LONG, "Inside.gba"))
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+
+    def events(self, stdout):
+        return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
+
+    def check_mark(self, name, right_cols, wifi=True):
+        """TEST in the title's colour at its place; nothing but the bar in the 16 px before it and the
+        16 px after it (so the title, cut where it must be, ends before it)."""
+        p = self.pixels(name)
+        x = mark_x(3, right_cols, wifi)
+        self.assertIn(bgr(COL_TEXT), columns(p, x, x + 48), name)
+        self.assertEqual(columns(p, x - 16, x) | columns(p, x + 48, x + 64), {BAR}, name)
+        return p, x
+
+    def test_the_word_is_read_after_the_first_frame_and_logged_once(self):
+        r = self.go("waitall\nwaitlog hardware_setup\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ev = self.events(r.stdout)
+        self.assertEqual(ev.count("testlog"), 1)
+        self.assertIn(" testlog on=1\n", r.stdout)
+        self.assertLess(ev.index("first_frame"), ev.index("testlog"))
+        self.assertLess(ev.index("testlog"), ev.index("threads_started"))
+        for word in (None, "0", "10", "yes", ""):
+            env = {} if word is None else {"pp_testlog": word}
+            r = self.go("waitall\nwaitlog hardware_setup\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("testlog", r.stdout, word)
+
+    def test_never_on_the_first_frame_then_only_the_title_bar_differs(self):
+        shots = {}
+        for word, tag in (("1", "mark"), (None, "nomark")):
+            settings_file(self.games, "clock=24\n")  # each run the same (VOLDOWN saves the volume)
+            r = self.go(self.SCRIPT, env={"pp_testlog": word} if word else {})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            shots[tag] = {n: self.pixels(n) for n in ("first", "main", "set", "long", "osd")}
+            for snap, png in (("main", "main"), ("set", "settings"), ("long", "longtitle"), ("osd", "message")):
+                self.keep(snap, f"testboot-v4-{png}-{tag}")
+        self.assertEqual(shots["mark"]["first"], shots["nomark"]["first"])
+        for n in ("main", "set", "long", "osd"):
+            a, b = shots["mark"][n], shots["nomark"][n]
+            rows = [y for y in range(540) if a[y * 2880:(y + 1) * 2880] != b[y * 2880:(y + 1) * 2880]]
+            self.assertTrue(rows and max(rows) < 48, (n, rows))
+
+    def test_beside_the_clock_or_the_message_and_the_long_title_shorter(self):
+        settings_file(self.games, "clock=24\n")
+        r = self.go(self.SCRIPT, env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for n in ("main", "set", "long"):
+            p, x = self.check_mark(n, len("12:00"))
+            self.assertIn(bgr(COL_DIM), columns(p, x + 64, x + 64 + 5 * 12), n)  # the clock after the gap
+        p, x = self.check_mark("osd", len("Vol 14"))
+        self.assertIn(bgr(0xF2C14E), columns(p, x + 64, x + 64 + 6 * 12))  # the message, in COL_WARN
+        p, x = self.check_mark("long", len("12:00"))
+        self.assertIn(bgr(COL_TEXT), columns(p, 16, x - 16))  # the title, cut ("...") before the gap
+
+    def test_with_the_clock_off_the_mark_takes_its_place(self):
+        settings_file(self.games, "clock=off\n")
+        for word, tag in (("1", "mark"), (None, "nomark")):
+            r = self.go("waitall\nwaitbattery\nsnap main\npress A\nwait\npress A\nwait\nsnap long\nquit\n",
+                        env={"pp_testlog": word} if word else {})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.keep("main", f"testboot-v4-clockoff-{tag}")
+            self.keep("long", f"testboot-v4-clockoff-longtitle-{tag}")
+            if word:
+                for n in ("main", "long"):
+                    self.check_mark(n, 0)
+
+    def test_without_wifi_the_same_less_the_icons_columns(self):
+        os.remove(self.conf)  # no Wi-Fi in the image
+        settings_file(self.games, "clock=24\n")
+        r = self.go("waitall\nwaitbattery\nsnap main\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.check_mark("main", len("12:00"), wifi=False)
+
+
+
+# The facts file PaperPlane's builder writes for the V4 (from devices/a10mini-v4/device.json, as image/common.py
+# writes it: PP_KEY='value' lines). The menu reads the six PP_CAP_* keys, PP_GPU_MODULES and PP_RECORD_SUPPLIES
+# (src/core/device_facts.h).
+V4_FACTS = """# Written by tools/build_image.py from devices/a10mini-v4/device.json. common.sh device_facts sources it
+# after the first frame; values only, each checked against its key's pattern.
+PP_DEVICE='a10mini-v4'
+PP_TITLE='A10 MINI V4'
+PP_INPUT_JOYPAD='GO-Super Gamepad'
+PP_INPUT_POWER='rk8xx_pwrkey'
+PP_KEY_SELECT='704'
+PP_KEY_START='705'
+PP_RESTART_WORD='Rebooting'
+PP_CAP_SDTUNE='1'
+PP_SEQ_DIR=''
+PP_RECORD_DEVFREQ='dmc ff400000.gpu'
+PP_RECORD_LIBPATH=''
+PP_RECORD_SUPPLIES='battery/capacity battery/status battery/voltage_now usb/online ac/online'
+PP_RECORD_ALWAYS=''
+PP_GPU_MODULES=''
+PP_CAP_LID='0'
+PP_CAP_JACK_SPEAKER='0'
+PP_CAP_SLEEP_ON_CHARGER='0'
+PP_CAP_READAHEAD='0'
+PP_CAP_SPEAKER_WARMUP='0'
+PP_CAP_TEXT_MENU='0'
+"""
+
+
+class TestDeviceFacts(Base):
+    """The device's facts (src/core/device_facts.h), read after the first frame; on the host from the file
+    $PP_DEVICE_FACTS names (no file without it). A missing file, a missing key or a bad value is the V4's built-in
+    value, so the V4 keeps its built-in behaviour whatever the file."""
+
+    def facts(self, text):
+        path = os.path.join(self.tmp, "paperplane-device")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return {"PP_DEVICE_FACTS": path}
+
+    def request(self):
+        path = os.path.join(self.run_dir, "request")
+        if not os.path.exists(path):
+            return None
+        with open(path) as fh:
+            text = fh.read().strip()
+        os.unlink(path)
+        return text
+
+    def test_no_file_a_missing_key_or_a_bad_line_is_the_v4s_value(self):
+        """The V4's values: no text menu (F+Start asks for nothing and the no-games screen has no hint) and no other
+        capability, with no file, a missing file, the V4's file, and files whose keys are missing or bad."""
+        cases = {
+            "unset": {},
+            "missing": {"PP_DEVICE_FACTS": os.path.join(self.tmp, "no-such-file")},
+            "v4": self.facts(V4_FACTS),
+        }
+        bad = ("PP_CAP_TEXT_MENU=0\nPP_CAP_TEXT_MENU='2'\nPP_CAP_TEXT_MENU='0' \n PP_CAP_TEXT_MENU='0'\n"
+               "PP_CAP_TEXT_MENU=\"0\"\nexport PP_CAP_TEXT_MENU='0'\nPP_CAP_LID='yes'\nPP_CAP_JACK_SPEAKER='1'x\n"
+               "PP_RECORD_SUPPLIES='battery'\nPP_GPU_MODULES='Panfrost'\ngarbage\n")
+        frames = {}
+        for name, env in list(cases.items()) + [("bad", None), ("empty", None)]:
+            if name == "bad":
+                env = self.facts(bad)
+            elif name == "empty":
+                env = self.facts("")
+            # waitbattery: the title bar's battery and clock come after the first frame; without it a snap can come
+            # first under load, and the frames differ there only (COL_BAR against COL_DIM).
+            r = self.menu.go("wait\nwaitbattery\nsnap nogames\ndown F\npress START\nup F\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, name + r.stderr)
+            self.assertEqual(self.request(), None, name)
+            for word in ("jack ", "lid", "readahead", "gpu_module", "game_prepare", "speaker_switch", "power_supplies"):
+                self.assertNotIn(" " + word, r.stdout, name)
+            with open(os.path.join(self.frames, "nogames.fb"), "rb") as fh:
+                frames[name] = fh.read()
+        for name in frames:
+            self.assertEqual(frames[name], frames["unset"], name)
+
+    def test_text_menu_on_and_off(self):
+        """PP_CAP_TEXT_MENU 1: F+Start asks for the text menu and the hint shows; 0 (every device's, built in):
+        F+Start asks for nothing and the hint goes."""
+        r = self.menu.go("wait\nsnap with\ndown F\npress START\n", env=self.facts(V4_FACTS + "PP_CAP_TEXT_MENU='1'\n"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.request(), "menu")
+        r = self.menu.go("wait\nsnap without\ndown F\npress START\nup F\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("menu_exit request=none", r.stdout)
+        self.assertNotEqual(self.pixels("with"), self.pixels("without"))
+        self.assertEqual(self.request(), None)
+
+    def test_the_jack_node_never_switches_the_speaker(self):
+        """The V4 has a headphone jack node (event1). With PP_CAP_JACK_SPEAKER 0 (built in, or the V4's
+        file) the jack is never looked at: no jack line, no speaker line, nothing written to a mixer.
+        With the fact at 1 the shared input code sees the jack, and still nothing is written: the V4's
+        chip never writes Speaker Switch (src/core/chip_hooks.c: pp_jack_changed is the H700's only)."""
+        mixer = os.path.join(self.tmp, "mixer")
+        # The two "sleep 100": windows in which nothing may be written (no positive line on the V4).
+        script = "wait\nwaitlog hardware_setup\njack 0\nsleep 100\njack 1\nsleep 100\nquit\n"
+        for env in ({}, self.facts(V4_FACTS), self.facts(V4_FACTS + "PP_CAP_JACK_SPEAKER='0'\n")):
+            env = dict(env, PP_FAKE_JACK="1", PP_FAKE_MIXER=mixer)
+            r = self.menu.go(script, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn(" jack ", r.stdout)
+            self.assertNotIn("speaker_switch", r.stdout)
+            self.assertFalse(os.path.exists(mixer))
+        r = self.menu.go(script, env=dict(self.facts(V4_FACTS + "PP_CAP_JACK_SPEAKER='1'\n"), PP_FAKE_JACK="1",
+                                          PP_FAKE_MIXER=mixer))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l.split(" ", 1)[1] for l in r.stdout.splitlines() if " jack " in l],
+                         ["jack headphones=1", "jack headphones=0", "jack headphones=1"])
+        self.assertNotIn("speaker_switch", r.stdout)
+        self.assertFalse(os.path.exists(mixer))
+
+    def test_the_lid_is_shared_and_off_without_its_fact(self):
+        """The lid's code is in the V4's binary too, and idle without PP_CAP_LID: a closed lid does
+        nothing. With the fact (never on a V4: it has no lid) a close sleeps as on the RG SP; here the
+        host's sleep is refused, so the re-sleeps are given up after ten and the screen stays off."""
+        lid = os.path.join(self.tmp, "lid")
+        with open(lid, "w") as fh:
+            fh.write("0\n")
+        r = self.menu.go("wait\nlid 1\nsleep 300\nquit\n", env=dict(self.facts(V4_FACTS), PP_FAKE_LID=lid))  # nothing within 300 ms
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(" lid", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        with open(lid, "w") as fh:
+            fh.write("0\n")
+        r = self.menu.go("wait\nlid 1\nwaitlog sleep_fallback\nquit\n",
+                         env=dict(self.facts(V4_FACTS + "PP_CAP_LID='1'\n"), PP_FAKE_LID=lid))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(" lid closed\n", r.stdout)
+        self.assertIn("sleep_enter reason=lid ", r.stdout)
+        self.assertIn(" lid still_closed refused=1\n", r.stdout)
+        self.assertIn(" lid still_closed giving_up=10\n", r.stdout)
+        self.assertIn("sleep_fallback screen_off", r.stdout)
+
+
+
+def setting_value(games, key):
+    """A value from the saved settings file, as an int."""
+    with open(os.path.join(games, "PaperPlane", "settings.txt")) as fh:
+        for line in fh:
+            if line.startswith(key + "="):
+                return int(line.split("=", 1)[1])
+    return None
+
+
+def ms_lines(out, text):
+    """The menu clock's ms (the line's first word) of every line holding text."""
+    return [int(l.split()[0]) for l in out.splitlines() if text in l]
+
+
+class TestRestart(Base):
+    """Restart in the power dialog, on the V4 too, as on the RG SP: "A Yes     X Restart     B No", and
+    "Restarting..." on screen as "Powering off..." is."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+
+    def test_x_in_the_power_dialog_restarts(self):
+        settings_file(self.games, "volume=9\n")
+        r = self.menu.go("wait\npress VOLUP\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress X\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("restart reason=button", out)
+        self.assertNotIn("power_off reason=", out)
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "reboot")  # PaperPlane's frontend request, as boot.sh reads it
+        self.assertLess(out.index("menu_exit request=reboot"), out.index("host request reboot"))
+        self.assertEqual(setting_value(self.games, "volume"), 10)  # the settings saved first, as for a power-off
+        self.keep("power", "31b-power-off-with-restart")
+        self.keep("restart", "31c-restarting")
+        with open(BIN, "rb") as fh:
+            data = fh.read()
+        self.assertIn(b"A Yes     X Restart     B No\0", data)
+        self.assertIn(b"Restarting...\0", data)
+        self.assertIn(b"Power off?\0", data)
+        # The hint line centred by its own length in the dialog (x 120-600): as much bar left as right.
+        p = self.pixels("power")
+        bar = tuple(p[(185 * 720 + 125) * 4:(185 * 720 + 125) * 4 + 3])
+        cols = [x for x in range(120, 600) for y in range(244, 272)
+                if tuple(p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]) != bar]
+        self.assertTrue(cols)
+        self.assertLessEqual(abs((min(cols) - 120) - (600 - 1 - max(cols))), 8, (min(cols), max(cols)))
+        # As the power-off screen: "Restarting..." where "Powering off..." is, nothing else differs.
+        r = self.menu.go("wait\ndown POWER\nsleep 1100\nup POWER\npress A\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(self.pixels("restart"), self.pixels("poweroff"))
+
+    def test_b_still_closes_the_dialog_and_a_still_powers_off(self):
+        r = self.menu.go("wait\nwaitlog hardware_setup\ndown POWER\nsleep 1100\nup POWER\npress B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("restart reason", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "request")))
+        r = self.menu.go("wait\nwaitlog hardware_setup\ndown POWER\nsleep 1100\nup POWER\npress A\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "poweroff")
+        self.assertNotIn("restart reason", r.stdout)
+
+
+class TestVolumeRepeat(Base):
+    """A held volume key, on the V4 too (src/core/main.c
+    VOL_REPEAT_FIRST_MS, VOL_REPEAT_MS): the first step 400 ms after the press, then one every 150 ms,
+    no speed-up; every other key keeps 280 ms, then 70 ms, 28 ms after 1.2 s. The scripted holds stay
+    clear of the step times, and a late loop can only make fewer steps, never more."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+
+    def hold(self, key, ms, start, with_f=False, before=""):
+        settings_file(self.games, start)
+        # After the start's own volume set (worker.c, after the audio path), which a key before it would lose.
+        r = self.menu.go("wait\nwaitlog host volume level=\n" + before + ("down F\n" if with_f else "") +
+                         f"down {key}\nsleep {ms}\nup {key}\n" + ("up F\n" if with_f else "") + "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def test_the_first_step_only_after_400_ms(self):
+        self.hold("VOLDOWN", 340, "volume=20\n")  # the other keys' repeat steps at 280 ms
+        self.assertEqual(setting_value(self.games, "volume"), 19)
+
+    def test_then_one_step_every_150_ms(self):
+        # The press, then 400, 550, 700, 850 and 1000 ms: 6 steps.
+        self.hold("VOLDOWN", 1075, "volume=20\n")
+        self.assertIn(setting_value(self.games, "volume"), (14, 15))
+
+    def test_no_speed_up_on_a_long_hold(self):
+        # 2.48 s: the press and 15 repeats, 16 steps.
+        self.hold("VOLDOWN", 2480, "volume=20\n")
+        self.assertIn(setting_value(self.games, "volume"), (4, 5))
+        self.hold("VOLUP", 1075, "volume=0\n")
+        self.assertIn(setting_value(self.games, "volume"), (5, 6))
+
+    def test_brightness_with_f_at_the_same_pace(self):
+        # F + Volume down from 10: the press, then 400 and 550 ms: 3 steps.
+        self.hold("VOLDOWN", 625, "brightness=10\n", with_f=True)
+        self.assertIn(setting_value(self.games, "brightness"), (7, 8))
+
+    def test_other_keys_keep_their_own_pace(self):
+        # Right held on Settings' Volume row: the press, then 280, 350, ... 700 ms: 8 steps; at the
+        # volume keys' pace no more than 3 could come in that time.
+        self.hold("RIGHT", 715, "volume=0\n", before="press START\n")
+        self.assertGreaterEqual(setting_value(self.games, "volume"), 6)
+
+
+
+class TestVolumeRepeatInGame(Base):
+    """A held volume key in a game repeats as in the menu (src/core/main.c
+    game_volume_key): the press, then 400 ms, then every 150 ms, with nothing on screen. Its release, a
+    Power event or a sleep stops it; the other volume key takes over. The level is read from the saved
+    settings; a late loop can only make fewer steps, never more, so the counts are ranges."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+
+    def game(self, body, start, env=None):
+        settings_file(self.games, start)
+        e = {"FAKE_RA_MODE": "wait"}
+        e.update(env or {})
+        r = self.menu.go("waitall\npress A\nwait\npress A\n" + body + "ingame down POWER\nquit\n", env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_exit rc=0", r.stdout)
+        return r
+
+    def test_a_press_is_one_step(self):
+        self.game("ingame down VOLDOWN\ningame up VOLDOWN\n", "volume=20\n")
+        self.assertEqual(setting_value(self.games, "volume"), 19)
+        self.game("ingame down VOLDOWN\ningame sleep 340\ningame up VOLDOWN\n", "volume=20\n")  # before 400 ms
+        self.assertEqual(setting_value(self.games, "volume"), 19)
+
+    def test_held_steps_at_400_ms_then_every_150_ms_and_release_stops_it(self):
+        # 1.5 s: the press, then 400, 550, ... 1450 ms: 9 steps; 0.7 s more after the release: none.
+        r = self.game("ingame down VOLDOWN\ningame sleep 1500\ningame up VOLDOWN\ningame sleep 700\n", "volume=20\n")
+        self.assertIn(setting_value(self.games, "volume"), range(11, 15))  # 6 to 9 steps
+        self.assertNotIn("Vol ", r.stdout)
+
+    def test_brightness_with_f_at_the_same_pace(self):
+        # F + Volume down from 10: the press, then 400 and 550 ms: 3 steps.
+        self.game("ingame down F\ningame down VOLDOWN\ningame sleep 625\ningame up VOLDOWN\ningame up F\n",
+                  "brightness=10\n")
+        self.assertIn(setting_value(self.games, "brightness"), (7, 8))
+
+    def test_the_other_volume_key_takes_over(self):
+        # Down from 10: the press, 400 ms (8); then Up: the press, 400, 550, ... 1000 ms (14); Down, still
+        # held, steps no more, and its release does nothing.
+        self.game("ingame down VOLDOWN\ningame sleep 475\ningame down VOLUP\ningame sleep 1075\ningame up VOLUP\n"
+                  "ingame sleep 400\ningame up VOLDOWN\n", "volume=10\n")
+        self.assertIn(setting_value(self.games, "volume"), (12, 13, 14))
+
+    def test_a_power_tap_stops_it_across_the_sleep(self):
+        # The press, 400 and 550 ms (17), then a Power tap: the game sleeps and wakes; the key still
+        # down for 1 s after the wake steps no more.
+        r = self.game("ingame down VOLDOWN\ningame sleep 625\ningame down POWER\ningame up POWER\ningame sleep 1000\n"
+                      "ingame up VOLDOWN\n", "volume=20\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertIn("game_wake slept=1", r.stdout)
+        self.assertIn(setting_value(self.games, "volume"), (17, 18))
+
+
+class TestWifiFastUpdate(WifiCase):
+    """The status bar's Wi-Fi icon without the 5 s lag, on the V4 too (src/core/battery.h):
+    the summary alone every 0.5 s while Wi-Fi is on and not yet connected (at most 30 s), and closely
+    for 3 s after ppwifi is asked to bring it back (a wake with Wi-Fi on, the Wi-Fi screen's on);
+    nothing extra while it is off or connected. "host wifi_fast_read" counts those reads. The RG SP's
+    wifi_icon line (its test-boot record) is never logged on the V4, with pp_testlog=1 or without."""
+
+    def fast(self, out):
+        return ms_lines(out, "host wifi_fast_read")
+
+    def test_on_and_not_connected_noticed_within_half_a_second(self):
+        settings_file(self.games, "clock=off\n")
+        self.state(wifi="on", link="SCANNING", connected="0")
+        import threading
+        t = threading.Timer(1.2, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"),
+                                                       ip="192.0.2.20/24", connected="1"))
+        t.start()
+        try:
+            # Until the menu has taken the connected summary in (host line wifi_shown_host), then a short window for
+            # the fast reads to stop.
+            r = self.go("wait\nwaitlog wifi_shown_host wifi=2 connected=1\nsnap s\nsleep 400\nquit\n",
+                        env={"pp_testlog": "1"})
+        finally:
+            t.cancel()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertEqual(self.px("s", *TestWifi.ICON_DOT), bgr(0xC8CDD3))
+        fast = self.fast(out)
+        first = ms_lines(out, "battery_first ")[0]
+        self.assertLess(ms_lines(out, "wifi_shown_host wifi=2 connected=1")[0] - first, 5000, "connected before the 5 s reading")
+        self.assertGreaterEqual(len(fast), 2, out)
+        self.assertLess(max(fast) - first, 5000, fast)  # connected: back to the 5 s readings
+        self.assertNotIn("wifi_icon", out)
+
+    def test_nothing_extra_while_off_or_connected(self):
+        for fields in ({"wifi": "off"}, {"wifi": "on", "link": "COMPLETED", "ssid_hex": hx("Home"), "ip": "192.0.2.20/24",
+                                         "connected": "1"}):
+            self.state(**fields)
+            r = self.go("wait\nsleep 2000\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.fast(r.stdout), [], fields)
+
+    def test_no_wifi_in_the_image_nothing(self):
+        os.remove(self.conf)
+        self.state(wifi="on", connected="0")
+        r = self.go("wait\npress POWER\nwaitsleep 1\nsleep 1500\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.fast(r.stdout), [])
+
+    def test_at_most_the_bound_then_the_5_s_readings(self):
+        self.state(wifi="on", link="SCANNING", connected="0")
+        r = self.go("wait\nsleep 3000\nquit\n", env={"PP_WIFI_FAST_FOR_MS": "1000"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        fast = self.fast(r.stdout)
+        first = ms_lines(r.stdout, "battery_first ")[0]
+        self.assertGreaterEqual(len(fast), 1)
+        self.assertEqual([m for m in fast if m - first > 1300], [], fast)
+
+    def test_watched_after_a_wake_with_wifi_on_not_with_it_off(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        script = "wait\nwaitbattery\npress POWER\nwaitsleep 1\nsleep 4500\nquit\n"  # Wi-Fi on known before the sleep
+        r = self.go(script, env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        resume = ms_lines(out, "host wifi resume")[0]
+        fast = self.fast(out)
+        self.assertEqual([m for m in fast if m < resume], [])
+        self.assertGreaterEqual(len(fast), 5, out)  # now, then every 0.5 s for 3 s
+        self.assertLessEqual(len(fast), 8)
+        self.state(wifi="off")
+        r = self.go(script, env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.fast(r.stdout), [])
+
+    def test_watched_after_a_game_that_slept(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        # The game ends by itself after 2.4 s (a hold now powers off: resume into game).
+        r = self.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                    "sleep 3000\nquit\n", env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "120", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        resume = ms_lines(out, "host wifi resume")[0]
+        self.assertGreaterEqual(resume, ms_lines(out, "game_wake")[0])  # while the game runs, after its wake
+        self.assertLessEqual(resume, ms_lines(out, " game_exit ")[0])
+        self.assertLess(out.index("game_wake"), out.index("host wifi resume"))
+        self.assertLess(out.index("host wifi resume"), out.index(" game_exit "))
+        fast = self.fast(out)
+        self.assertGreaterEqual(len(fast), 2, out)
+        self.assertEqual([m for m in fast if m < ms_lines(out, " game_exit ")[0]], [])  # nothing read during the game
+
+    def test_not_watched_after_a_game_that_slept_with_wifi_off(self):
+        """Wi-Fi off before a game's sleep: ppwifi resume still runs (PaperPlane's contract: after every
+        suspend; it brings back only what suspend turned off), and the status thread does not watch."""
+        self.state(wifi="off")
+        r = self.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                    "ingame down POWER\nsleep 1500\nquit\n", env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertLess(out.index("game_wake"), out.index("host wifi resume"))
+        self.assertLess(out.index("host wifi resume"), out.index(" game_exit "))
+        self.assertEqual(self.fast(out), [])
+
+    def test_the_wifi_screens_on_watches(self):
+        settings_file(self.games, "clock=off\n")
+        self.state(wifi="off")
+        r = self.go("wait\npress START\npress A\nwaitlog wifi_screen open\npress A\nwaitlog host wifi_fast_read\n"
+                    "waitlog host wifi_fast_read\npress B\npress B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("on", self.calls())
+        self.assertGreaterEqual(len(self.fast(r.stdout)), 2, r.stdout)
+
+
+class TestSleepLines(Base):
+    """sleep_enter and sleep_woke with plugged= and status= on the V4 too, in the RG SP's
+    places: sleep_enter right after the light goes off, sleep_woke once the
+    wake's picture is back (in a game: once its sound and light are back), each with its own battery
+    read. The RG SP's test-boot record (wakeup sources, suspend counts, the ARM counter, rtc1, woke_ms,
+    redraw_cnt, audio_ms, wifi_icon) is not the RK3326's: with pp_testlog=1 the lines are the same. (RetroArch's ra_log
+    lines on a test boot are both 7.2 chips': TestSleepLines.test_retroarchs_lines_in_the_menus_log_on_a_test_boot_only.)"""
+
+    RECORD = ("wake_src=", "wake_irq=", "suspend_success=", "capacity=", "cnt=", "woke_ms=", "woke_cnt=", "rtc1=",
+              "alarm_on=", "alarm_then=", "redraw_cnt=", "wifi_icon", "power_supplies")
+    # (game_wake's audio_ms=: by its regex; hardware_setup's audio_ms= is the V4's own)
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+
+    def order(self, out, *texts):
+        """Each text found after the one before it."""
+        at = 0
+        for t in texts:
+            i = out.find(t, at)
+            self.assertGreaterEqual(i, 0, f"{t!r} after {at}: {out}")
+            at = i + len(t)
+
+    def test_in_the_menu(self):
+        for word in (None, "1"):
+            env = {"PP_FAKE_SLEEP": "1"}
+            if word:
+                env["pp_testlog"] = word
+            r = self.menu.go("wait\npress POWER\nwaitsleep 1\nwaitlog host wifi resume\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = r.stdout
+            self.assertRegex(out, r"sleep_enter reason=button poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging\n")
+            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging\n")
+            self.assertRegex(out, r"sleep_wake monotonic_ms=\d+ restore_ms=\d+\n")
+            self.order(out, "host backlight off", "sleep_enter", "host wifi suspend", "host sleep", "host backlight on",
+                       "screen_on reason=wake", "sleep_woke", "sleep_wake", "host wifi resume")
+            # The light goes off first, then the line (the RG SP's place); the line after the picture.
+            self.assertIn("host backlight off", out[:out.index("sleep_enter")])
+            self.assertNotIn("host backlight off", out[out.index("sleep_enter"):out.index("host sleep")])
+            self.assertLess(out.index("screen_on reason=wake"), out.index("sleep_woke"))
+            for key in self.RECORD:
+                self.assertNotIn(key, out, word)
+
+    def test_the_status_word_and_the_alarm(self):
+        # "Unknown": a status word that is neither the charger's nor "Discharging" ("Not charging" is on the charger:
+        # battery.c pp_battery_plugged).
+        battery(self.sysfs, 50, "Unknown")
+        settings_file(self.games, "sleep_poweroff_s=3600\n")
+        r = self.menu.go("wait\npress POWER\nsleep 2000\nquit\n", env={"PP_FAKE_SLEEP": "alarm"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertRegex(out, r"sleep_enter reason=button poweroff_after_s=3600 alarm_rtc=\d+ rtc=\d+ plugged=0 status=unknown\n")
+        self.assertRegex(out, r"sleep_woke by=alarm asleep_s=36\d\d plugged=0 status=unknown\n")
+        self.order(out, "sleep_woke by=alarm", "power_off reason=asleep")
+        self.assertNotIn("screen_on", out[out.index("host sleep"):])
+
+    def test_a_refused_sleep_has_no_sleep_woke(self):
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
+        r = self.menu.go("wait\nwaitlog sleep_fallback\npress A\nwaitlog screen_on reason=key\nquit\n",
+                         env={"PP_IDLE_MS_PER_S": "10", "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"sleep_enter reason=idle .* plugged=0 status=discharging\n")
+        self.assertIn("sleep_failed reason=idle\n", r.stdout)
+        self.assertNotIn("sleep_woke", r.stdout)
+
+    def test_in_a_game_the_sound_then_the_light_then_the_line(self):
+        """The V4 keeps its wake order in a game (light first is the RG SP's only)."""
+        for word in (None, "1"):
+            env = {"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"}
+            if word:
+                env["pp_testlog"] = word
+            r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                             "ingame down POWER\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            out = r.stdout
+            self.assertRegex(out, r"sleep_enter reason=game poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging\n")
+            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging\n")
+            self.assertRegex(out, r"game_wake slept=1 monotonic_ms=\d+\n")
+            woke = out[out.index("host sleep"):]
+            self.order(woke, "host audio_setup", "host backlight on", "sleep_woke", "game_wake")
+            for key in self.RECORD:
+                self.assertNotIn(key, out, word)
+
+    def test_retroarchs_lines_in_the_menus_log_on_a_test_boot_only(self):
+        """RetroArch's wanted lines as ra_log on a test boot (kernel_mainline.h PP_RA_LOG_LINES, both 7.2 chips), none
+        without the word."""
+        for word, want in ((None, False), ("1", True)):
+            env = {"FAKE_RA_MODE": "errlog"}
+            if word:
+                env["pp_testlog"] = word
+            r = self.menu.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertEqual(" ra_log line='[ERROR] stand-in error line'" in r.stdout, want, r.stdout)
+
+
+class TestChargerFact(Base):
+    """The charger rule (src/core/main.c charger_keeps_awake) by the device's fact PP_CAP_SLEEP_ON_CHARGER:
+    the V4's 0 (built in, or its file) as before, every sleep but the idle timers' waits on the charger
+    and Auto power off's wake powers off whatever the charger; at 1 (the RG SP's) a Power tap sleeps on
+    the charger, in the menu and in a game, and Auto power off waits there."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        self.plug = os.path.join(self.sysfs, "class", "power_supply", "rk817-charger", "online")
+
+    def facts(self, charger):
+        path = os.path.join(self.tmp, "paperplane-device")
+        with open(path, "w") as fh:
+            fh.write(V4_FACTS + f"PP_CAP_SLEEP_ON_CHARGER='{charger}'\n")
+        return {"PP_DEVICE_FACTS": path}
+
+    def test_off_a_tap_on_the_charger_turns_the_screen_off(self):
+        battery(self.sysfs, 50, "Charging", 1)
+        for env in ({}, self.facts(0)):
+            r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button\nquit\n", env=dict(env, PP_FAKE_SLEEP="1"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("screen_off reason=button no_sleep=charging", r.stdout)
+            self.assertNotIn("host sleep", r.stdout)
+            r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame down POWER\nquit\n",
+                             env=dict(env, FAKE_RA_MODE="wait", PP_FAKE_SLEEP="1"))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn("game_sleep_skipped reason=charging\n", r.stdout)  # no by=: the V4 has no lid
+            self.assertNotIn("host sleep", r.stdout)
+
+    def test_off_not_charging_with_the_charger_offline_is_on_the_charger(self):
+        """On the V4, a charger plugged in while the menu runs gives "Not charging" and
+        rk817-charger/online stays 0 (Linux 7.2's plug-in interrupt never fires). That is on the charger: the V4's tap
+        turns only the screen off, and a game's sleep is skipped."""
+        battery(self.sysfs, 75, "Not charging", 0, 4015000)
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screen_off reason=button no_sleep=charging", r.stdout)
+        self.assertNotIn("host sleep", r.stdout)
+        r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame down POWER\nquit\n",
+                         env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_sleep_skipped reason=charging\n", r.stdout)
+
+    def test_off_the_alarm_powers_off_on_the_charger(self):
+        settings_file(self.games, "sleep_poweroff_s=300\n")
+        r = self.menu.go("wait\npress POWER\nsleep 2000\nquit\n", env={"PP_FAKE_SLEEP": "alarm/u1", "PP_FAKE_PLUG_FILE": self.plug})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"sleep_woke by=alarm asleep_s=\d+ plugged=1 status=discharging\n")
+        self.assertIn("power_off reason=asleep", r.stdout)
+        self.assertNotIn("power_off_deferred", r.stdout)
+
+    def test_on_a_tap_sleeps_on_the_charger_and_the_timers_still_wait(self):
+        battery(self.sysfs, 50, "Charging", 1)
+        env = self.facts(1)
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env=dict(env, PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"sleep_enter reason=button .* plugged=1 status=charging\n")
+        self.assertIn("screen_on reason=wake", r.stdout)
+        self.assertNotIn("screen_off reason", r.stdout)
+        r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\ningame sleep 900\n"
+                         "ingame down POWER\nquit\n", env=dict(env, FAKE_RA_MODE="wait", PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"sleep_enter reason=game .* plugged=1 status=charging\n")
+        self.assertIn("game_wake slept=1 ", r.stdout)
+        self.assertNotIn("game_sleep_skipped", r.stdout)
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
+        r = self.menu.go("wait\nsleep 1500\nquit\n", env=dict(env, PP_IDLE_MS_PER_S="1", PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screen_off after_s=15", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        settings_file(self.games, "sleep_after_s=never\n")
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button\nquit\n", env=dict(env, PP_FAKE_SLEEP="1"))
+        self.assertIn("screen_off reason=button no_sleep=never", r.stdout)
+
+    def test_on_the_alarm_waits_on_the_charger(self):
+        settings_file(self.games, "sleep_poweroff_s=300\n")
+        r = self.menu.go("wait\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\nquit\n",
+                         env=dict(self.facts(1), PP_FAKE_SLEEP="alarm/u1,1", PP_FAKE_PLUG_FILE=self.plug))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertRegex(out, r"sleep_woke by=alarm asleep_s=\d+ plugged=1 status=discharging\n")
+        at = [out.index(t) for t in ("sleep_woke by=alarm", "power_off_deferred reason=charging", "screen_on reason=wake",
+                                     "sleep_woke by=power")]
+        self.assertEqual(at, sorted(at))
+        self.assertEqual(out.count("sleep_enter reason=button"), 2)
+        self.assertNotIn("power_off reason", out)
+
+
+class TestLidInAGameFact(Base):
+    """The lid in a game by the device's fact PP_CAP_LID (shared code): the V4's 0
+    (it has no lid) acts on nothing; at 1 (never on a V4) a close in a game sleeps as a Power tap, by
+    the V4's wake order (the sound, then the light); here the host's lid stays closed, so the re-sleeps
+    are given up after ten with the light off until the lid opens."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        self.lid = os.path.join(self.tmp, "lid")
+        with open(self.lid, "w") as fh:
+            fh.write("0\n")
+
+    def facts(self, lid):
+        path = os.path.join(self.tmp, "paperplane-device")
+        with open(path, "w") as fh:
+            fh.write(V4_FACTS + f"PP_CAP_LID='{lid}'\n")
+        return {"PP_DEVICE_FACTS": path, "PP_FAKE_LID": self.lid}
+
+    @staticmethod
+    def script(after_close):
+        """The lid closed in a game, then after_close, then opened; then Power held stops the game."""
+        return ("waitall\npress A\nwait\npress A\ningame lid 1\n" + after_close + "ingame lid 0\n"
+                "ingame sleep 900\ningame down POWER\nsleep 500\nquit\n")
+
+    def test_off_nothing(self):
+        # A window in which nothing may happen: the V4's fact has no lid.
+        r = self.menu.go(self.script("ingame sleep 300\n"), env=dict(self.facts(0), FAKE_RA_MODE="wait", PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        self.assertNotIn(" lid", r.stdout)
+        self.assertIn("game_exit rc=0", r.stdout)
+
+    def test_on_a_close_sleeps_the_game(self):
+        r = self.menu.go(self.script("ingame waitlog lid still_closed giving_up=10\n"),
+                         env=dict(self.facts(1), FAKE_RA_MODE="wait", PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertRegex(out, r"sleep_enter reason=game_lid .* plugged=0 status=discharging\n")
+        self.assertIn("lid still_closed giving_up=10", out)
+        self.assertIn("game_wake slept=1 ", out)
+        dark = out[out.index("giving_up=10"):out.index("game_wake")]
+        self.assertIn("host audio_setup", dark)
+        self.assertNotIn("host backlight on", dark)  # the light stays off with the lid closed
+        self.assertIn("screen_on reason=lid", out[out.index("game_wake"):])
+        settings_file(self.games, "sleep_after_s=never\n")
+        with open(self.lid, "w") as fh:
+            fh.write("0\n")
+        r = self.menu.go(self.script("ingame waitlog game_sleep_skipped\n"), env=dict(self.facts(1), FAKE_RA_MODE="wait",
+                                                                                     PP_FAKE_SLEEP="1"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_sleep_skipped reason=never by=lid\n", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+
+
+class TestR36S(WifiCase):
+    """The R36S V30 on the V4's rk3326 build: pp_screen=640x480 and pp_rotate=0 on the kernel command line
+    (the host's: the environment), and the device fact PP_CAP_WIFI 0 (src/core/device_facts.h)."""
+
+    R36S = {"pp_screen": "640x480", "pp_rotate": "0"}
+
+    def setUp(self):
+        super().setUp()
+        # Everything of Wi-Fi an image can hold: ppwifi, the time (pptime, ppsntp) and the file transfer.
+        for name, text in (("pptime", FAKE_PPTIME), ("ppxfer", FAKE_PPXFER)):
+            with open(os.path.join(self.wlib, name), "w") as fh:
+                fh.write(text)
+            os.chmod(os.path.join(self.wlib, name), 0o755)
+        for name in ("ppsntp", "ppxferd"):
+            with open(os.path.join(self.tmp, name), "w") as fh:
+                fh.write("#!/bin/sh\nexit 0\n")
+            os.chmod(os.path.join(self.tmp, name), 0o755)
+        self.xrun = os.path.join(self.tmp, "ppxfer-run")
+        os.makedirs(self.xrun)
+        self.env.update(PP_SNTP=os.path.join(self.tmp, "ppsntp"), PP_XFERD=os.path.join(self.tmp, "ppxferd"),
+                        PP_PPXFER_RUN=self.xrun)
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+
+    def facts(self, wifi):
+        path = os.path.join(self.tmp, f"facts-{wifi}")
+        with open(path, "w") as fh:
+            fh.write(f"PP_DEVICE='r36s'\nPP_CAP_WIFI='{wifi}'\nPP_DEVICE_NAME='R36S'\n")
+        return path
+
+    def frames_of(self, script, env):
+        r = self.go(script, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = {}
+        for name in sorted(os.listdir(self.frames)):
+            with open(os.path.join(self.frames, name), "rb") as fh:
+                out[name] = fh.read()
+            os.remove(os.path.join(self.frames, name))
+        return out, r
+
+    def test_screen_word_and_rotation_on_the_host(self):
+        r = self.go("wait\nsnap s\nquit\n", env=dict(self.R36S, PP_DEVICE_FACTS=self.facts(0)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("first_frame ms_since_start=", r.stdout)
+        self.assertIn(" rot180=0\n", r.stdout)
+        self.assertIn("screen_word pp_screen=640x480 used=1 panel=640x480", r.stdout)
+        self.assertEqual(os.path.getsize(os.path.join(self.frames, "first.fb")), 640 * 480 * 4)
+        with open(os.path.join(self.frames, "s.fb"), "rb") as fh:
+            scan = fh.read()
+        self.assertEqual(scan[10 * 2560 + 12:10 * 2560 + 15], bytes(BAR))  # unrotated: the title bar at the top
+
+    def test_settings_without_wifi_at_640x480_normal_and_large(self):
+        """PP_CAP_WIFI 0 on an image with Wi-Fi, time and file transfer: the systems page and every row of
+        Settings are the same pixels as on an image without any of them, in Normal and Large; with the
+        fact 1 they differ (the Wi-Fi icon and rows)."""
+        script = "waitall\nwaitlog display_handover to=kms\nwaitbattery\nsnap systems\npress START\nsnap set-00\n" + "".join(
+            f"press DOWN\nsnap set-{i:02d}\n" for i in range(1, 18)) + "quit\n"
+        no_wifi_image = {"PP_PPWIFI_CONF": os.path.join(self.tmp, "no-such.conf")}
+        for text in ("normal", "large"):
+            settings_file(self.games, f"clock=24\ntext_size={text}\n")
+            hidden, r = self.frames_of(script, dict(self.R36S, PP_DEVICE_FACTS=self.facts(0)))
+            for word in ("Wi-Fi", "wifi_", "xfer", "time_auto"):
+                self.assertNotIn(word, r.stdout, text)
+            self.assertEqual(self.calls(), [], "ppwifi never started")
+            plain, _ = self.frames_of(script, dict(self.R36S, **no_wifi_image))
+            self.assertEqual(sorted(hidden), sorted(plain))
+            self.assertEqual(len(hidden), 21, sorted(hidden))  # first, the early hand-over's, systems, 18 Settings frames
+            for name in hidden:
+                self.assertEqual(len(hidden[name]), 640 * 480 * 4, name)
+                if name == "handover.fb":
+                    continue  # the hand-over's moment is the host's: with or without the first battery reading
+                self.assertEqual(hidden[name], plain[name], f"{text} {name}")
+            shown, _ = self.frames_of(script, dict(self.R36S, PP_DEVICE_FACTS=self.facts(1)))
+            self.assertNotEqual(shown["systems.fb"], hidden["systems.fb"], text)  # the status bar's icon
+            self.assertNotEqual(shown["set-00.fb"], hidden["set-00.fb"], text)    # the Wi-Fi row first
+
+    def test_sleep_never_starts_ppwifi(self):
+        settings_file(self.games, "sleep_poweroff_s=14400\n")
+        r = self.go("waitall\npress POWER\nwaitlog sleep_wake\nquit\n",
+                    env=dict(self.R36S, PP_DEVICE_FACTS=self.facts(0), PP_FAKE_SLEEP="1", PP_FAKE_RTC="1794096000"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("host sleep", r.stdout)
+        self.assertIn("screen_on reason=wake", r.stdout)
+        self.assertNotIn("host wifi", r.stdout)
+        self.assertEqual(self.calls(), [])
+        # The same on an image with Wi-Fi and the fact 1 (the V4): suspend and resume, as before.
+        r = self.go("waitall\npress POWER\nwaitlog host wifi resume\nquit\n",
+                    env={"PP_FAKE_SLEEP": "1", "PP_FAKE_RTC": "1794096000"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("host wifi suspend"), 1)
+        self.assertEqual(r.stdout.count("host wifi resume"), 1)
+
+    def runtime(self):
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            return fh.read()
+
+    def test_retroarch_rotation_follows_the_menu(self):
+        """The V4 (no word): the runtime file has no video_rotation, so retroarch.cfg's and
+        retroarch-protected.cfg's 2 stands, as before. pp_rotate=0: video_rotation 0 in the runtime
+        file, for a game and for RetroArch's own menu, before the user's retroarch-append.cfg."""
+        launch = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+        ra_menu = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n"
+        for script in (launch, ra_menu):
+            r = self.go(script)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertNotIn("video_rotation", self.runtime())
+            r = self.go(script, env=dict(self.R36S, PP_DEVICE_FACTS=self.facts(0)))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn('\nvideo_rotation = "0"\n', self.runtime())
+            with open(os.path.join(self.run_dir, "ra-args")) as fh:
+                args = fh.read()
+            runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
+            self.assertIn(runtime + "|" + self.games + "/PaperPlane/retroarch-append.cfg", args)
+        # pp_rotate=0 alone (no pp_screen) is enough: the menu's own decision.
+        r = self.go(launch, env={"pp_rotate": "0"})
+        self.assertIn('video_rotation = "0"', self.runtime())
+        # The V4's own files keep 2.
+        for name in ("retroarch.cfg", "retroarch-protected.cfg"):
+            cfg = read_cfg(os.path.join(CFG_DIR, name))
+            self.assertEqual(cfg["video_rotation"], "2", name)
+
+
+THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+
+
+class TestTheme(Base):
+    """Settings > Theme, and the Art Book Next carousel from its theme folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(os.path.isfile(os.path.join(THEME_DIR, "theme.txt")), "run python3 -I scripts/build_theme.py")
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Second.gba"))
+        self.env = {"PP_THEME_DIR": THEME_DIR}
+
+    def go(self, script, env=None, timeout=30, stall=None):
+        e = dict(self.env)
+        e.update(env or {})
+        r = self.menu.go(script, env=e, timeout=timeout, stall=stall)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r
+
+    def launched(self, r):
+        m = re.search(r" game_launch system=(\S+) ", r.stdout)
+        self.assertTrue(m, r.stdout)
+        return m.group(1)
+
+    def bad_theme(self, change):
+        """A copy of the theme's folder with theme.txt changed by change(text)."""
+        d = os.path.join(self.tmp, "theme")
+        shutil.copytree(THEME_DIR, d)
+        path = os.path.join(d, "theme.txt")
+        with open(path) as fh:
+            text = fh.read()
+        with open(path, "w") as fh:
+            fh.write(change(text))
+        return d
+
+    def test_first_frame_and_its_log_are_the_same_with_art_book(self):
+        import hashlib
+        settings_file(self.games, "theme=art-book-next\n")
+        r = self.go("waitall\nwaittheme\nquit\n", env={"pp_testlog": "1"})
+        with open(os.path.join(self.frames, "first.fb"), "rb") as fh:
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), FIRST_FRAME_SHA256)
+        lines = r.stdout.splitlines()
+        events = [ln.split()[1] for ln in lines if len(ln.split()) > 1]
+        at = events.index("first_frame")
+        self.assertEqual(events[:at], ["note", "frontend_start"])
+        # The theme file is read after the settings, never before the first frame.
+        self.assertGreater(events.index("theme_file"), events.index("settings_loaded"))
+        self.assertIn("theme=art-book-next", r.stdout)
+        self.assertRegex(r.stdout, r" theme_file ok=1 read_parse_us=\d+")
+        self.assertRegex(r.stdout, r" artbook_screen after_ms=\d+")
+        self.assertRegex(r.stdout, r" artbook_load after_ms=\d+ load_ms=[\d.]+ items=\d+ bytes=\d+ held=\d+ entries=4 missing=0")
+        # The pictures and fonts from one pack for the screen's size (src/features/themepack.h): its open and index read once.
+        self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=1 items=\d+ bytes=\d+ open_read_us=\d+")
+        self.assertEqual(len(re.findall(r" artbook_pack ", r.stdout)), 1)
+        self.assertNotIn("artbook_file kind=art", r.stdout)
+
+    def test_hangar_runs_nothing_of_the_theme(self):
+        for text in ("", "theme=hangar-grid\n"):
+            settings_file(self.games, text)
+            r = self.go("waitall\nwaittheme\nsnap s\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env={"pp_testlog": "1"})
+            for word in ("theme_file", "artbook_"):
+                self.assertNotIn(word, r.stdout, text)
+            self.assertEqual(self.launched(r), "GBA")
+
+    def test_keys_open_and_launch(self):
+        settings_file(self.games, "theme=art-book-next\n")
+        # Right: the next system; Left from the first goes round to Settings; Up/Down do nothing.
+        r = self.go("waitall\nwaittheme\npress DOWN\npress UP\npress RIGHT\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.launched(r), "NES")
+        r = self.go("waitall\nwaittheme\npress R1\npress R1\npress L1\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.launched(r), "NES")
+        r = self.go("waitall\nwaittheme\npress LEFT\nwaittheme\npress A\nsnap set\npress B\nwaittheme\nsnap back\n"
+                    "press RIGHT\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.launched(r), "GBA")  # Settings, then round to the first
+        # B from a game list: the carousel again, on the same system.
+        r = self.go("waitall\nwaittheme\npress RIGHT\npress RIGHT\nwaittheme\nsnap before\npress A\nwait\npress B\nwaittheme\n"
+                    "snap after\nquit\n")
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+
+    def test_moves_are_logged_on_a_test_boot(self):
+        settings_file(self.games, "theme=art-book-next\n")
+        r = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\npress LEFT\npress LEFT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
+        runs = re.findall(r" artbook_anim moves=(\d+) frames=(\d+) fps=([\d.]+)", r.stdout)
+        self.assertTrue(runs, r.stdout)
+        self.assertEqual(sum(int(m) for m, _, _ in runs), 3)
+        self.assertTrue(all(int(f) >= 2 for _, f, _ in runs), runs)
+        # Without the word: none of these lines.
+        r = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\nquit\n")
+        for word in ("artbook_anim", "artbook_screen", "theme_file"):
+            self.assertNotIn(word, r.stdout)
+
+    VSYNC = {"PP_FAKE_VSYNC_US": "16667"}  # the host's stand-in blank (src/core/vsync.c), 60 Hz
+
+    def test_moving_frames_follow_the_vertical_blank(self):
+        """Each copy after the first key waits for the panel's blank; a moving frame is drawn at once after the last
+        copy and copied at the next blank, so one frame each refresh. The card is opened at the first key's copy, never
+        before; the pixels are those without a blank."""
+        settings_file(self.games, "theme=art-book-next\n")
+        script = "waitall\nwaittheme\npress RIGHT\nwaittheme\npress LEFT\npress LEFT\nwaittheme\nsnap rest\nquit\n"
+        r = self.go(script, env=dict(self.VSYNC, pp_testlog="1"))
+        out = r.stdout
+        self.assertIn(" vsync_open card=fake crtc_index=0 ", out)
+        self.assertLess(out.index(" first_key "), out.index(" vsync_open "))
+        self.assertEqual(out.count(" vsync_open "), 1)
+        runs = [(int(n), float(w)) for n, w in re.findall(r" artbook_anim moves=\d+ frames=(\d+) fps=[\d.]+ wall_ms=([\d.]+)", out)]
+        self.assertTrue(runs, out)
+        # One frame each refresh at most (16.667 ms pacing gave 62-66 fps on cards): n frames span n - 1 refreshes.
+        self.assertTrue(all(w >= (n - 1) * 16.667 - 1 for n, w in runs), runs)
+        lines = re.findall(r" vsync_present copies=(\d+) late=(\d+) repeats=(\d+) nowait=(\d+) wait_avg_ms=[\d.]+ "
+                           r"wait_max_ms=[\d.]+ start_max_ms=([\d.]+) copy_avg_ms=[\d.]+ copy_max_ms=[\d.]+ "
+                           r"end_max_ms=[\d.]+ rows_avg=\d+ rows_max=(\d+) refresh_ms=([\d.]+)", out)
+        self.assertTrue(lines, out)
+        self.assertGreaterEqual(sum(int(c) for c, *_ in lines), 6)
+        self.assertTrue(all(abs(float(ref) - 16.67) < 0.05 for *_, ref in lines), lines)
+        self.assertIn(str(540), [rows for *_, rows, _ in lines])  # whole frames while moving
+        # Without the test word: no line of it; the pixels as without a blank.
+        r = self.go(script, env=self.VSYNC)
+        self.assertNotIn("vsync_", r.stdout)
+        with_blank = self.pixels("rest")
+        self.go(script)
+        self.assertEqual(self.pixels("rest"), with_blank)
+
+    def test_the_list_waits_for_the_blank_and_copies_only_changed_rows(self):
+        """Hangar too: a key's frame waits for the blank, copies the changed rows only, in the panel's scan order
+        (memory row 0 first: the frame's bottom on the V4's upside-down panel); the same pixels as without."""
+        settings_file(self.games, "theme=hangar-list\n")
+        script = "waitall\npress DOWN\npress A\nwait\npress DOWN\nsnap list\nquit\n"
+        r = self.go(script, env=dict(self.VSYNC, pp_testlog="1"))
+        rows = [int(n) for n in re.findall(r" vsync_present copies=[1-9]\d* .* rows_max=(\d+) ", r.stdout)]
+        self.assertTrue(rows, r.stdout)
+        self.assertTrue(all(0 < n <= 540 for n in rows), rows)
+        self.go(script, env=self.VSYNC)
+        with_blank = self.pixels("list")
+        self.go(script)
+        self.assertEqual(self.pixels("list"), with_blank)
+
+    def test_a_bad_theme_file_gives_the_list(self):
+        settings_file(self.games, "theme=art-book-next\n")
+        r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\npress DOWN\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
+                    env={"PP_THEME_DIR": os.path.join(self.tmp, "none")})
+        self.assertEqual(self.launched(r), "NES")  # the list's keys
+        hangar = self.pixels("list")
+        settings_file(self.games, "theme=hangar-list\n")
+        self.go("waitall\nwaitbattery\nsnap list\nquit\n")
+        self.assertEqual(self.pixels("list"), hangar)
+        self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
+        hangar = self.pixels("list")  # with the test mark, as the cases below
+        settings_file(self.games, "theme=art-book-next\n")
+        cases = {
+            "out of range": lambda t: t.replace("move.ms = 220", "move.ms = 99999"),
+            "unknown key": lambda t: t.replace("move.pile = 3", "move.piles = 3"),
+            "cut short": lambda t: t[:len(t) // 2],
+            "huge": lambda t: t + "#" * 70 + "\n" * 1 + ("# " + "x" * 60 + "\n") * 400,
+            "not text": lambda t: t.replace("format = 1", "format = 1\x00"),
+        }
+        for name, change in cases.items():
+            d = self.bad_theme(change)
+            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEME_DIR": d, "pp_testlog": "1"})
+            self.assertRegex(r.stdout, r' theme_file ok=0 why="[^"]+"', name)
+            self.assertNotIn("artbook_screen", r.stdout, name)
+            self.assertEqual(self.pixels("list"), hangar, name)  # Hangar - List's screen
+            shutil.rmtree(d)
+        # The pack (src/features/themepack.h): missing, or damaged in its header or index, refuses the theme the same way.
+        packs = {
+            "no pack": None,
+            "not a pack": lambda b: b"X" + b[1:],
+            "cut short": lambda b: b[:len(b) // 2],
+            "longer": lambda b: b + b"\0",
+            "an item out of place": lambda b: b[:16 + 56] + bytes([b[16 + 56] ^ 1]) + b[16 + 57:],
+            "a bad name": lambda b: b[:16] + b" " + b[17:],
+        }
+        for name, change in packs.items():
+            d = self.bad_theme(lambda t: t)
+            path = os.path.join(d, "720x540.pack")
+            if change is None:
+                os.remove(path)
+            else:
+                with open(path, "rb") as fh:
+                    data = fh.read()
+                with open(path, "wb") as fh:
+                    fh.write(change(data))
+            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEME_DIR": d, "pp_testlog": "1"})
+            self.assertRegex(r.stdout, r' theme_file ok=0 why="pack 720x540\.pack: [^"]+"', name)
+            self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=0 ", name)
+            self.assertNotIn("artbook_screen", r.stdout, name)
+            self.assertEqual(self.pixels("list"), hangar, name)
+            shutil.rmtree(d)
+
+    def test_theme_setting_changes_and_is_saved(self):
+        settings_file(self.games, "theme=hangar-grid\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
+                    "quit\n", env={"pp_testlog": "1"})
+        self.assertIn("theme=hangar-grid", r.stdout)  # the file's grid
+        self.assertRegex(r.stdout, r" theme_file ok=1")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            text = fh.read()
+        self.assertIn("\ntheme=art-book-next\n", text)
+
+    def at(self, name, x, y):
+        p = self.pixels(name)
+        return tuple(p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3])
+
+    def test_the_start_is_black_then_each_themes_own(self):
+        """The first frame is black, no text, and so is the screen until the settings are in (at most 300 ms); then
+        Hangar shows "Reading the card..." until the systems are known, Art Book Next its background with the clock
+        and status bars, then its stripes."""
+        settings_file(self.games, "theme=hangar-list\n")
+        self.go("snap early\nsleep 450\nsnap late\nwaitall\nsnap list\nquit\n", env={"PP_FAKE_MOUNT_MS": "900"})
+        first = self.pixels("first")
+        self.assertEqual(set(first[i] for i in range(len(first)) if i % 4 != 3), {0})  # all black
+        self.assertEqual(self.pixels("early"), self.pixels("first"))   # no settings yet, under 300 ms
+        self.assertEqual(self.at("late", 360, 20), (0x2C, 0x23, 0x1C))  # 300 ms without settings: Hangar's title bar
+        self.assertNotEqual(self.pixels("late"), self.pixels("list"))  # "Reading the card...", then the list
+        # Art Book Next, the systems slow to come: its background and bars, then the stripes; never Hangar's screens.
+        settings_file(self.games, "theme=art-book-next\n")
+        r = self.go("sleep 250\nsnap waiting\nwaitall\nwaittheme\nsnap art\nquit\n",
+                    env={"PP_FAKE_SYSTEMS_MS": "600", "pp_testlog": "1"})
+        self.assertEqual(self.at("waiting", 360, 20), (0, 0, 0))        # no title bar
+        self.assertEqual(self.at("waiting", 360, 270), (0, 0, 0))       # no stripes, no "Reading the card..."
+        self.assertNotEqual(self.at("waiting", 40, 32), (0, 0, 0))      # the clock's bar
+        self.assertNotEqual(self.at("art", 360, 270), (0, 0, 0))        # the stripes
+        lines = r.stdout.splitlines()
+        events = [ln.split()[1] for ln in lines if len(ln.split()) > 1]
+        # The theme file and the fonts are read before the systems are known (the bars' text), the art after.
+        fonts = [i for i, ln in enumerate(lines) if " artbook_item kind=font " in ln]
+        self.assertLess(events.index("settings_loaded"), fonts[0] if fonts else -1, r.stdout)
+        self.assertLess(fonts[0], events.index("systems_ready"), r.stdout)
+        self.assertRegex(r.stdout, r" artbook_item kind=art name=GBA ok=1 bytes=\d+ read_us=\d+ decode_us=\d+")
+        self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=1")
+        self.assertRegex(r.stdout, r" art_hold end=art held_ms=\d+")
+        self.assertNotIn("artbook_fadein", r.stdout)  # at boot the first screen's pictures come in at once
+
+    def test_a_theme_chosen_in_settings_fades_in_and_runs_end_with_their_moves(self):
+        """Chosen in Settings, the pictures fade in (instant=0), a run of their own; an artbook_anim line covers its own
+        move only, never the idle time before the next (otherwise a line can say wall_ms 49602 for 35 frames, as seen
+        on the R36S and the RG SP). test_a_fade_ends_on_a_whole_frame_however_late: the same with the menu stalled
+        through the fade."""
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+                    "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
+        self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
+        runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
+        # The fade: a run of its own before the first key (waittheme waits for the screen and the fade's last frame,
+        # one that draws every picture whole, however late it comes: a loaded machine), then one run each move.
+        self.assertEqual(runs[-2:], ["anim", "anim"], runs)
+        self.assertTrue(runs[:-2] and set(runs[:-2]) == {"fadein"}, runs)
+        walls = [float(w) for w in re.findall(r" artbook_anim moves=\d+ frames=\d+ fps=[\d.]+ wall_ms=([\d.]+)", r.stdout)]
+        self.assertTrue(walls, r.stdout)
+        self.assertTrue(all(w < 1000 for w in walls), walls)
+        self.assertNotIn("art_hold", r.stdout)  # Hangar at boot: the worker never held its lists
+
+    def test_a_fade_ends_on_a_whole_frame_however_late(self):
+        """A loaded machine (a full suite run): the menu got no time from its first screen until after the
+        150 ms fade. The fade still ends on a frame of its own, every picture whole, so it has its run and line (the
+        frames before the stop, if any, are its too)."""
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+                    "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
+        self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
+        runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
+        # The fade's run(s) then the move's: under load the fade can end in more than one run of its own (as the test
+        # above allows), never inside the move's.
+        kinds = [k for k, _ in runs]
+        self.assertEqual(kinds[-1:], ["anim"], runs)
+        self.assertTrue(kinds[:-1] and set(kinds[:-1]) == {"fadein"}, runs)
+
+    def test_the_count_is_the_games_in_every_folder_not_the_folders(self):
+        """"N games" counts the games the lists show, in the system's folder and every folder under it; folders,
+        media folders, hidden names and other files are not counted. A system without folders is counted from its
+        list (no line); one with folders by the worker (a line on a test boot), never on the keys' path."""
+        roms = os.path.join(self.games, "Roms")
+        for rel in ("GBA/Hacks/A.gba", "GBA/Hacks/B.zip", "GBA/Hacks/notes.txt", "GBA/Hacks/boxart/A.png",
+                    "GBA/Hacks/.hidden.gba", "GBA/Hacks/Deeper/C.gba", "NES/Disks/readme.txt"):
+            touch(os.path.join(roms, rel))
+        os.makedirs(os.path.join(roms, "GBA", "Empty"))
+        settings_file(self.games, "theme=art-book-next\n")
+        r = self.go("waitall\nwaittheme\nsnap counted\nquit\n", env={"pp_testlog": "1"})
+        counted = {os.path.basename(p): (int(g), int(f)) for g, f, p in
+                   re.findall(r" games_counted games=(\d+) folders=(\d+) ms=\d+ path=(\S+)", r.stdout)}
+        self.assertEqual(counted, {"GBA": (5, 3), "NES": (1, 1)}, r.stdout)  # 2 + A, B, C; Hacks, Deeper, Empty
+        # The count is the frame's only change: GBA's count with its folders, as with the same games and none.
+        shutil.rmtree(os.path.join(roms, "NES", "Disks"))
+        shutil.rmtree(os.path.join(roms, "GBA", "Empty"))
+        hacks = os.path.join(roms, "GBA", "Hacks")
+        for name in ("A.gba", "B.zip", "Deeper/C.gba"):
+            os.rename(os.path.join(hacks, name), os.path.join(roms, "GBA", os.path.basename(name)))
+        shutil.rmtree(hacks)
+        r = self.go("waitall\nwaittheme\nsnap flat\nquit\n", env={"pp_testlog": "1"})
+        self.assertNotIn("games_counted", r.stdout)
+        self.assertEqual(self.pixels("flat"), self.pixels("counted"))
+        # Hangar: nothing counted.
+        os.makedirs(os.path.join(roms, "GBA", "Empty"))
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go("waitall\nwaittheme\nquit\n", env={"pp_testlog": "1"})
+        self.assertNotIn("games_counted", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

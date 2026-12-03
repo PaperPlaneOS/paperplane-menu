@@ -1,0 +1,383 @@
+{
+ "j": 24,
+ "prepare": [
+  {
+   "name": "build-theme",
+   "argv": [
+    "python3",
+    "-I",
+    "scripts/build_theme.py"
+   ],
+   "tier": "fast"
+  },
+  {
+   "name": "build-host",
+   "argv": [
+    "sh",
+    "-c",
+    "make host media-host && make unit"
+   ],
+   "tier": "fast"
+  },
+  {
+   "name": "build-host-h700",
+   "argv": [
+    "make",
+    "PLATFORM=h700",
+    "host",
+    "media-host"
+   ],
+   "tier": "fast"
+  },
+  {
+   "name": "build-linux",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "build"
+   ],
+   "tier": "full"
+  }
+ ],
+ "jobs": [
+  {
+   "name": "test_menu",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_menu.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "shards": 10,
+   "split": "tests",
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_h700",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_h700.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "shards": 16,
+   "split": "tests",
+   "fast_shards": 12,
+   "layer": "behaviour",
+   "exclude": [
+    "TestVolumeRepeat"
+   ]
+  },
+  {
+   "name": "test_h700_timing",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_h700.py",
+    "TestVolumeRepeat"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "unittest": true,
+   "alone": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_rk3326",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_rk3326.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_rk3326_ports",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_rk3326_ports.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_start_sh",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_start_sh.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_h700_package",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_h700_package.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_ports",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_ports.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "shards": 2,
+   "split": "classes",
+   "layer": "behaviour"
+  },
+  {
+   "name": "test_tz",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_tz.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.1",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "0",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.2",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "1",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.3",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "2",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.4",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "3",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.5",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "4",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-menu.6",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "menu",
+    "5",
+    "6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}",
+    "PP_SUITE_TIMES": "{out}/times.json"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-device",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "device"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "linux-checks",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "checks"
+   ],
+   "tier": "fast",
+   "layer": "unit"
+  },
+  {
+   "name": "smoke-cores",
+   "argv": [
+    "sh",
+    "tests/run_smoke_cores.sh"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "smoke-ra-settings",
+   "argv": [
+    "sh",
+    "tests/run_smoke_retroarch_settings.sh"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "smoke-ra-resume-rk3326",
+   "argv": [
+    "sh",
+    "tests/run_smoke_retroarch_resume.sh",
+    "rk3326"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "smoke-ra-resume-h700",
+   "argv": [
+    "sh",
+    "tests/run_smoke_retroarch_resume.sh",
+    "h700"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "smoke-ra-pads-h700",
+   "argv": [
+    "sh",
+    "tests/run_smoke_retroarch_pads.sh",
+    "h700"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "smoke-ra-pads-rk3326",
+   "argv": [
+    "sh",
+    "tests/run_smoke_retroarch_pads.sh",
+    "rk3326"
+   ],
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "package",
+   "argv": [
+    "sh",
+    "-c",
+    "for f in out/frontend-rk3326 out/frontend-h700 out/frontend-h700-rg34xx; do python3 -I tests/check_frontend.py --package $f || exit 1; done"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "layer": "behaviour"
+  },
+  {
+   "name": "layout_ref",
+   "argv": [
+    "sh",
+    "-c",
+    "python3 -I tests/layout_tour.py --check all && python3 -I tests/layout_tour.py --check sizes"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "layer": "golden",
+   "slots": 4
+  }
+ ]
+}

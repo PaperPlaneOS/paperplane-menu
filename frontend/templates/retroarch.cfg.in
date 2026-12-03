@@ -1,0 +1,123 @@
+@header@
+
+# ---- Display: KMS, GLES on Mesa's Panfrost
+video_driver = "gl"
+video_context_driver = "kms"
+video_fullscreen = "true"
+video_windowed_fullscreen = "false"
+# The mode on screen, whatever it is: KMS keeps the menu's mode.
+video_fullscreen_x = "0"
+video_fullscreen_y = "0"
+video_threaded = "false"
+video_vsync = "true"
+video_swap_interval = "1"
+video_hard_sync = "false"
+video_frame_delay = "0"
+@refresh_why@
+video_refresh_rate = "@refresh_rate@"
+# Never change the display mode for a game: that reinitialised video and audio twice per
+@autoswitch_why@
+video_autoswitch_refresh_rate = "3"
+@rotation_why@
+video_rotation = "@rotation@"
+video_aspect_ratio_auto = "true"
+video_scale_integer = "false"
+video_smooth = "false"
+video_shader_enable = "false"
+video_font_enable = "false"
+fps_show = "false"
+
+# ---- Sound: 48 ms asked for; the ALSA device in /etc/asound.conf sets the real floor.
+@rate_skew_why@
+audio_driver = "alsa"
+audio_device = ""
+audio_enable = "true"
+audio_out_rate = "44100"
+audio_latency = "48"
+audio_sync = "true"
+audio_rate_control = "true"
+audio_rate_control_delta = "0.005"
+audio_max_timing_skew = "0.05"
+audio_resampler = "sinc"
+audio_resampler_quality = "1"
+
+@buttons_why@
+input_driver = "null"
+input_joypad_driver = "linuxraw"
+input_autodetect_enable = "@autodetect@"
+input_max_users = "@max_users@"
+@autoconfig_cfg@
+input_player1_joypad_index = "0"
+@buttons@
+@sticks_why@
+@axes@
+@hotkey_why@
+input_enable_hotkey_btn = "@hotkey_btn@"
+input_exit_emulator_btn = "@start_btn@"
+input_save_state_btn = "@r_btn@"
+input_load_state_btn = "@l_btn@"
+quit_press_twice = "false"
+input_menu_toggle_btn = "@x_btn@"
+input_menu_toggle_gamepad_combo = "0"
+menu_driver = "rgui"
+# Restart would start RetroArch again without these settings, with no buttons.
+menu_show_restart_retroarch = "false"
+pause_nonactive = "false"
+
+# ---- Folders: everything writable is on GAMES or tmpfs. The root is read-only.
+libretro_directory = "/frontend/paperplane/cores"
+system_directory = "/mnt/games/Bios"
+savefile_directory = "/mnt/games/Saves"
+savestate_directory = "/mnt/games/States"
+cache_directory = "/tmp"
+core_options_path = "/mnt/games/PaperPlane/core-options.cfg"
+global_core_options = "true"
+sort_savefiles_enable = "false"
+sort_savestates_enable = "false"
+sort_savefiles_by_content_enable = "false"
+sort_savestates_by_content_enable = "false"
+# Where RGUI saves core, folder and game overrides, game and folder core options, new configs
+# and remaps: kept on GAMES, removed by the menu's "Reset RetroArch settings". RetroArch looks
+# for them there at each launch (automatic overrides, remaps, shader presets and game options
+# are on, as upstream has them).
+rgui_config_directory = "/mnt/games/PaperPlane/retroarch/config"
+input_remapping_directory = "/mnt/games/PaperPlane/retroarch/remaps"
+
+# ---- Nothing extra, nothing written that isn't asked for
+midi_driver = "null"
+gamemode_enable = "false"
+# RGUI's "Save Current Configuration" saves; quitting does not. Saving at every quit would write
+# the whole configuration to the card each time a game ends.
+config_save_on_exit = "false"
+# The log goes to stderr, which the menu keeps as PaperPlane/logs/retroarch-last.txt.
+log_to_file = "false"
+load_dummy_on_core_shutdown = "false"
+core_set_supports_no_game_enable = "false"
+history_list_enable = "false"
+core_info_cache_enable = "false"
+content_runtime_log = "false"
+content_runtime_log_aggregate = "false"
+# RetroArch's own defaults: RetroArch behaves as upstream unless PaperPlane needs otherwise.
+# Written so that the saved settings never need to hold them.
+auto_overrides_enable = "true"
+auto_remaps_enable = "true"
+auto_shaders_enable = "true"
+game_specific_options = "true"
+savestate_auto_save = "false"
+savestate_auto_load = "false"
+savestate_thumbnail_enable = "false"
+# In-game saves reach the card each minute too, not only on exit. Nothing is written if the
+# save hasn't changed.
+autosave_interval = "60"
+
+# ---- RetroArch's features. Ozone, XMB and the on-screen widgets
+# draw with the assets on the root. What the online updater downloads goes to GAMES, beside the
+# saved settings, and "Reset RetroArch settings" leaves it there.
+assets_directory = "/frontend/paperplane/assets"
+video_shader_dir = "/mnt/games/PaperPlane/retroarch-files/shaders"
+thumbnails_directory = "/mnt/games/PaperPlane/retroarch-files/thumbnails"
+cheat_database_path = "/mnt/games/PaperPlane/retroarch-files/cheats"
+content_database_path = "/mnt/games/PaperPlane/retroarch-files/database/rdb"
+cursor_directory = "/mnt/games/PaperPlane/retroarch-files/database/cursors"
+overlay_directory = "/mnt/games/PaperPlane/retroarch-files/overlays"
+core_assets_directory = "/mnt/games/PaperPlane/retroarch-files/downloads"

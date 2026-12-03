@@ -1,0 +1,442 @@
+/* PaperPlane menu: PaperPlane's Bluetooth, as the menu sees it (bt.h). GPL-2.0-only, see LICENSE. */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "bt.h"
+#include "device_facts.h"
+#include "pp.h"
+
+extern char **environ;
+
+/* ---- pure ---- */
+
+static int hexval(char c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	return -1;
+}
+
+int pp_bt_name_from_hex(const char *hex, size_t len, struct pp_bt_name *out)
+{
+	memset(out, 0, sizeof *out);
+	if (len % 2) return -1;
+	for (size_t i = 0; i < len; i += 2) {
+		int hi = hexval(hex[i]), lo = hexval(hex[i + 1]);
+		if (hi < 0 || lo < 0) { memset(out, 0, sizeof *out); return -1; }
+		if (out->len < PP_BT_NAME_MAX) out->b[out->len++] = (uint8_t)(hi << 4 | lo);
+	}
+	return 0;
+}
+
+size_t pp_bt_name_text(const struct pp_bt_name *n, char *out, size_t cap)
+{
+	size_t k = (size_t)n->len < cap - 1 ? (size_t)n->len : cap - 1;
+	for (size_t i = 0; i < k; i++) out[i] = n->b[i] ? (char)n->b[i] : '?';
+	out[k] = 0;
+	return k;
+}
+
+static void copy_word(char *dst, size_t cap, const char *v, size_t n)
+{
+	if (n >= cap) n = cap - 1;
+	memcpy(dst, v, n);
+	dst[n] = 0;
+}
+
+static int to_int(const char *v, size_t n, int fallback)
+{
+	char b[16];
+	if (n == 0 || n >= sizeof b) return fallback;
+	memcpy(b, v, n);
+	b[n] = 0;
+	char *end;
+	long x = strtol(b, &end, 10);
+	return *end ? fallback : (int)x;
+}
+
+#define K(name) (kn == sizeof name - 1 && !memcmp(k, name, kn))
+#define V(word) (vn == sizeof word - 1 && !memcmp(v, word, vn))
+
+int pp_bt_parse_summary(const char *text, size_t len, struct pp_bt_summary *s)
+{
+	memset(s, 0, sizeof *s);
+	s->valid = 1;
+	const char *p = text, *end = text + len;
+	while (p < end) {
+		const char *nl = memchr(p, '\n', (size_t)(end - p));
+		const char *le = nl ? nl : end;
+		const char *eq = memchr(p, '=', (size_t)(le - p));
+		if (eq) {
+			const char *k = p, *v = eq + 1;
+			size_t kn = (size_t)(eq - p), vn = (size_t)(le - eq - 1);
+			if (K("gen")) copy_word(s->gen, sizeof s->gen, v, vn);
+			else if (K("bt")) s->bt = V("on") ? BT_ON : V("starting") ? BT_STARTING : V("stopping") ? BT_STOPPING
+			                          : V("stuck") ? BT_STUCK : BT_OFF;
+			else if (K("scan")) s->scan = V("running") ? BT_SCAN_RUNNING : V("done") ? BT_SCAN_DONE : V("failed") ? BT_SCAN_FAILED
+			                              : BT_SCAN_IDLE;
+			else if (K("found")) s->found = to_int(v, vn, 0);
+			else if (K("op")) s->op = V("pair") ? BT_OP_PAIR : V("connect") ? BT_OP_CONNECT : V("disconnect") ? BT_OP_DISCONNECT
+			                          : V("forget") ? BT_OP_FORGET : BT_OP_NONE;
+			else if (K("op_id")) copy_word(s->op_id, sizeof s->op_id, v, vn);
+			else if (K("op_state")) s->op_state = V("running") ? BT_OPS_RUNNING : V("ok") ? BT_OPS_OK : V("failed") ? BT_OPS_FAILED
+			                                      : BT_OPS_IDLE;
+			else if (K("op_reason")) copy_word(s->op_reason, sizeof s->op_reason, v, vn);
+			else if (K("paired")) s->paired = to_int(v, vn, 0);
+			else if (K("connected")) s->connected = to_int(v, vn, 0);
+			else if (K("input")) s->input = to_int(v, vn, 0);
+			else if (K("connected_name_hex")) pp_bt_name_from_hex(v, vn, &s->connected_name);
+		}
+		p = nl ? nl + 1 : end;
+	}
+	/* What ppbt guarantees anyway: nothing is connected unless Bluetooth is on. */
+	if (s->bt != BT_ON) { s->connected = s->input = 0; s->connected_name.len = 0; }
+	return 0;
+}
+
+/* One line of the devices file: words "key=value" separated by one space. */
+static int parse_dev(const char *p, const char *le, struct pp_bt_dev *d)
+{
+	memset(d, 0, sizeof *d);
+	while (p < le) {
+		const char *sp = memchr(p, ' ', (size_t)(le - p));
+		const char *we = sp ? sp : le;
+		const char *eq = memchr(p, '=', (size_t)(we - p));
+		if (eq) {
+			const char *k = p, *v = eq + 1;
+			size_t kn = (size_t)(eq - p), vn = (size_t)(we - eq - 1);
+			if (K("id")) copy_word(d->id, sizeof d->id, v, vn);
+			else if (K("kind")) d->kind = V("pad") ? BT_KIND_PAD : V("other") ? BT_KIND_OTHER : BT_KIND_UNKNOWN;
+			else if (K("paired")) d->paired = V("1");
+			else if (K("connected")) d->connected = V("1");
+			else if (K("input")) d->input = V("1");
+			else if (K("bearer")) d->le = V("le");
+			else if (K("name_hex")) pp_bt_name_from_hex(v, vn, &d->name);
+		}
+		p = sp ? sp + 1 : le;
+	}
+	/* d<N>: the word ppbt's commands take (it refuses anything else). */
+	if (d->id[0] != 'd' || !d->id[1]) return -1;
+	for (const char *c = d->id + 1; *c; c++)
+		if (*c < '0' || *c > '9') return -1;
+	return 0;
+}
+
+#undef K
+#undef V
+
+int pp_bt_parse_devices(const char *text, size_t len, struct pp_bt_dev *out, int max)
+{
+	int n = 0;
+	const char *p = text, *end = text + len;
+	while (p < end && n < max) {
+		const char *nl = memchr(p, '\n', (size_t)(end - p));
+		const char *le = nl ? nl : end;
+		if (le > p && parse_dev(p, le, &out[n]) == 0) n++;
+		p = nl ? nl + 1 : end;
+	}
+	return n;
+}
+
+static int list_rank(const struct pp_bt_dev *d)
+{
+	return d->kind == BT_KIND_PAD ? 0 : d->paired ? 1 : 2;
+}
+
+int pp_bt_screen_list(struct pp_bt_dev *devs, int n)
+{
+	static struct pp_bt_dev kept[PP_BT_DEVS];
+	int k = 0;
+	if (n > PP_BT_DEVS) n = PP_BT_DEVS;
+	for (int r = 0; r < 3; r++) /* stable: ppbt's order within each rank */
+		for (int i = 0; i < n; i++) {
+			const struct pp_bt_dev *d = &devs[i];
+			if (list_rank(d) != r) continue;
+			if (!d->paired && (d->kind == BT_KIND_OTHER || d->name.len == 0)) continue;
+			kept[k++] = *d;
+		}
+	for (int i = 0; i < k; i++) devs[i] = kept[i];
+	return k;
+}
+
+void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len)
+{
+	if (!s->valid || s->bt == BT_OFF || s->bt == BT_STOPPING) { snprintf(out, len, "Off"); return; }
+	if (s->bt == BT_STARTING) { snprintf(out, len, "Turning on..."); return; }
+	if (s->bt == BT_STUCK) { snprintf(out, len, "Off until a restart"); return; }
+	if (s->input > 0 && s->connected_name.len) {
+		/* " +N" always shows: the name is cut to leave room for it (len: what the row can show, plus the NUL). */
+		char more[16] = "";
+		if (s->input > 1) snprintf(more, sizeof more, " +%d", s->input - 1);
+		size_t m = strlen(more);
+		if (len <= m + 1) { snprintf(out, len, "%s", more + 1); return; }
+		size_t k = pp_bt_name_text(&s->connected_name, out, len - m);
+		memcpy(out + k, more, m + 1);
+		return;
+	}
+	snprintf(out, len, "On");
+}
+
+enum pp_bt_icon pp_bt_icon_for(const struct pp_bt_summary *s)
+{
+	if (!s->valid) return BT_ICON_NONE;
+	if (s->bt == BT_ON) return s->input > 0 ? BT_ICON_CONNECTED : BT_ICON_ON;
+	return s->bt == BT_STARTING ? BT_ICON_ON : BT_ICON_NONE;
+}
+
+/* ---- files and commands ---- */
+
+static const char *run_dir(void) { return pp_env("PP_PPBT_RUN", "/run/ppbt"); }
+
+int pp_bt_available(void)
+{
+	static int known = -1; /* the UI thread only */
+	/* A device with Bluetooth (its fact PP_CAP_BLUETOOTH) on a chip with its code (chip.h), and an image with ppbt. */
+	if (known < 0)
+		known = pp_chip->bluetooth && pp_cap.bluetooth && access(pp_env("PP_PPBT_CONF", "/etc/ppbt/device.conf"), F_OK) == 0;
+	return known;
+}
+
+/* The whole small file, or -1. tmpfs: no card access. */
+static ssize_t read_small(const char *dir, const char *name, char *buf, size_t cap)
+{
+	char path[600];
+	snprintf(path, sizeof path, "%s/%s", dir, name);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return -1;
+	size_t got = 0;
+	while (got < cap - 1) {
+		ssize_t r = read(fd, buf + got, cap - 1 - got);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) break;
+		got += (size_t)r;
+	}
+	close(fd);
+	buf[got] = 0;
+	return (ssize_t)got;
+}
+
+int pp_bt_read_summary(struct pp_bt_summary *s)
+{
+	struct pp_bt_summary n;
+	char buf[1024];
+	memset(&n, 0, sizeof n);
+	ssize_t got = pp_bt_available() ? read_small(run_dir(), "summary", buf, sizeof buf) : -1;
+	if (got >= 0) pp_bt_parse_summary(buf, (size_t)got, &n);
+	int changed = memcmp(&n, s, sizeof n) != 0;
+	*s = n;
+	return changed;
+}
+
+int pp_bt_read_devices(struct pp_bt_dev *out, int max)
+{
+	static char buf[PP_BT_DEVS * 640];
+	if (!pp_bt_available()) return 0;
+	ssize_t got = read_small(run_dir(), "devices", buf, sizeof buf);
+	if (got < 0) return 0;
+	return pp_bt_parse_devices(buf, (size_t)got, out, max);
+}
+
+#define MAX_CHILDREN 8
+static pid_t g_children[MAX_CHILDREN];
+
+void pp_bt_reap(void)
+{
+	for (int i = 0; i < MAX_CHILDREN; i++) {
+		if (g_children[i] > 0 && waitpid(g_children[i], NULL, WNOHANG) != 0) g_children[i] = 0;
+	}
+}
+
+/* "ppbt WORD [ARG]", not waited for. Returns posix_spawn's error, 0 when it started; *pid its pid. */
+static int spawn_ppbt(const char *word, const char *arg, pid_t *out)
+{
+	pp_bt_reap();
+	char path[300];
+	snprintf(path, sizeof path, "%s/ppbt", pp_env("PAPERPLANE_LIB", "/lib/paperplane"));
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
+	char *argv[] = { path, (char *)word, (char *)arg, NULL };
+	pid_t pid;
+	int err = posix_spawn(&pid, path, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (err) return err;
+	if (out) *out = pid;
+	for (int i = 0; i < MAX_CHILDREN; i++) {
+		if (g_children[i] <= 0) { g_children[i] = pid; return 0; }
+	}
+	return 0; /* untracked: reaped by nobody until the menu exits; ppbt returns at once */
+}
+
+static void row_watch_used(uint64_t now); /* below, with the row's copy */
+
+int pp_bt_command(const char *word, const char *arg)
+{
+	if (!pp_bt_available()) return -1;
+	int err = spawn_ppbt(word, arg, NULL);
+	if (err) {
+		pp_log_event("bt_cmd", "word=%s spawn=%s", word, strerror(err));
+		return -1;
+	}
+	pp_log_event("bt_cmd", "word=%s%s%s", word, arg ? " id=" : "", arg ? arg : ""); /* an id, never a name */
+	row_watch_used(pp_now_ms());
+	return 0;
+}
+
+static struct pp_bt_summary g_row;
+static uint64_t g_row_next;
+static int g_used;                         /* a command started, or a summary seen, this boot */
+static uint64_t g_watch_until, g_watch_end; /* the icon's reads (bt.h pp_bt_row_watch) */
+
+int pp_bt_row_poll(uint64_t now, int force)
+{
+	if (!pp_bt_available() || (!force && now < g_row_next)) return 0;
+	g_row_next = now + PP_BT_ROW_POLL_MS;
+	struct pp_bt_summary old = g_row;
+	pp_bt_read_summary(&g_row);
+	if (g_row.valid) g_used = 1;
+	/* A watch goes on while what it waits for is under way, within its bound. */
+	if (now < g_watch_until && (g_row.bt == BT_STARTING || g_row.bt == BT_STOPPING || g_row.connected != g_row.input)) {
+		uint64_t more = now + 2 * PP_BT_ROW_POLL_MS;
+		if (more > g_watch_end) more = g_watch_end;
+		if (more > g_watch_until) g_watch_until = more;
+	}
+	char a[PP_BT_NAME_MAX + 1], b[PP_BT_NAME_MAX + 1];
+	pp_bt_row_value(&old, a, sizeof a);
+	pp_bt_row_value(&g_row, b, sizeof b);
+#ifdef PP_HOST
+	/* host tests only (script waitlog): the row's value or the status bar's icon changed (never the name) */
+	if (strcmp(a, b) != 0 || pp_bt_icon_for(&old) != pp_bt_icon_for(&g_row))
+		pp_log_event("bt_row_host", "icon=%d bt=%d input=%d", (int)pp_bt_icon_for(&g_row), g_row.bt, g_row.input);
+#endif
+	return strcmp(a, b) != 0 || pp_bt_icon_for(&old) != pp_bt_icon_for(&g_row);
+}
+
+void pp_bt_row_summary(struct pp_bt_summary *out) { *out = g_row; }
+
+void pp_bt_row_watch(uint64_t now)
+{
+	if (!g_used || !pp_bt_available()) return;
+	g_watch_until = now + PP_BT_WATCH_MS;
+	g_watch_end = now + PP_BT_WATCH_MAX_MS;
+	g_row_next = now; /* the first read at once */
+}
+
+/* A command started: Bluetooth is used this boot, and what it changes is watched for. */
+static void row_watch_used(uint64_t now)
+{
+	g_used = 1;
+	pp_bt_row_watch(now);
+}
+
+int pp_bt_row_watching(uint64_t now) { return now < g_watch_until; }
+
+/* ---- the sleep hook ---- */
+
+static int g_suspended;
+
+static uint64_t mono_ms(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+}
+
+int pp_bt_suspend(void)
+{
+	/* g_suspended stays set over a run of sleeps (a lid re-sleep calls this again with Bluetooth already off): the
+	 * resume after the last wake is still owed. */
+	if (!pp_bt_available()) return 0;
+	struct pp_bt_summary s;
+	memset(&s, 0, sizeof s);
+	pp_bt_read_summary(&s);
+	/* Off, or never used this boot: nothing in the kernel to stop. Stopping: a person's off under way, which the
+	 * suspend waits for, so that nothing of Bluetooth is left at the write of mem. */
+	if (s.bt != BT_ON && s.bt != BT_STARTING && s.bt != BT_STOPPING) return 0;
+	uint64_t t0 = mono_ms();
+	pid_t pid = -1;
+	int err = spawn_ppbt("suspend", NULL, &pid), rc = -1, done = 0;
+	if (!err) {
+		while (mono_ms() - t0 < PP_BT_SUSPEND_WAIT_MS) {
+			int st;
+			pid_t r = waitpid(pid, &st, WNOHANG);
+			if (r == pid) { done = 1; rc = WIFEXITED(st) ? WEXITSTATUS(st) : -1; break; }
+			if (r < 0) break;
+			usleep(5000);
+		}
+		if (done)
+			for (int i = 0; i < MAX_CHILDREN; i++)
+				if (g_children[i] == pid) g_children[i] = 0;
+	}
+	if (!err) g_suspended = 1;
+	pp_log_event("bt_hook", "suspend rc=%d waited_ms=%llu%s%s", rc, (unsigned long long)(mono_ms() - t0), done || err ? "" : " gave_up=1",
+	             err ? " spawn=failed" : "");
+	return 1;
+}
+
+void pp_bt_resume(void)
+{
+	if (!g_suspended) return;
+	g_suspended = 0;
+	int rc = pp_bt_command("resume", NULL);
+	pp_log_event("bt_hook", "resume rc=%d", rc);
+}
+
+/* ---- RetroArch's players ---- */
+
+int pp_bt_pad_js(const char *builtin)
+{
+	char dir[300];
+	snprintf(dir, sizeof dir, "%s/class/input", pp_env("PP_SYSFS", "/sys"));
+	DIR *d = opendir(dir);
+	if (!d) return -1;
+	int best = -1;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		if (strncmp(e->d_name, "js", 2) || !e->d_name[2]) continue;
+		char *end;
+		long n = strtol(e->d_name + 2, &end, 10);
+		if (*end || n < 0 || n > 31) continue;
+		char path[600], name[128];
+		snprintf(path, sizeof path, "%s/%s/device/name", dir, e->d_name);
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) continue;
+		ssize_t r = read(fd, name, sizeof name - 1);
+		close(fd);
+		if (r <= 0) continue;
+		name[r] = 0;
+		name[strcspn(name, "\n")] = 0;
+		if (!strcmp(name, builtin)) continue;
+		if (best < 0 || n < best) best = (int)n;
+	}
+	closedir(d);
+	return best;
+}
+
+/* ---- Bluetooth left on ---- */
+
+void pp_bt_boot(void)
+{
+	static int done;
+	if (done || !pp_bt_available()) return;
+	done = 1;
+	char path[600], c = '0';
+	snprintf(path, sizeof path, "%s/PaperPlane/bluetooth/enabled", pp_env("PAPERPLANE_GAMES", "/mnt/games")); /* pp_games_root */
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		if (read(fd, &c, 1) != 1) c = '0';
+		close(fd);
+	}
+	if (c != '1') return;
+	int rc = pp_bt_command("boot", NULL);
+	pp_log_event("bt_boot", "rc=%d", rc);
+}

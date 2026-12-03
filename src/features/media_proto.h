@@ -1,0 +1,39 @@
+/* PaperPlane menu and its media helper, pp-media: what they say to each other. GPL-2.0-only, see LICENSE.
+ *
+ * The menu starts pp-media the first time something needs decoding, never before the first frame. Pictures arrive in
+ * a shared file on tmpfs ($PAPERPLANE_RUN/pp-media.shm) of MEDIA_SLOTS slots; a line on a pipe says which slot holds
+ * what, and the slot is the menu's until it sends "K <slot>" back, so a slot is never written while the menu reads it.
+ *
+ * Menu to helper, one line each:
+ *   A <id> <w> <h> <urgent>\t<path>   a picture, scaled to fit w x h (aspect kept). urgent 1
+ *                                     goes first in the queue, 0 last
+ *   X                                 forget every picture not started yet
+ *   V <gen> <w> <h> <audio>\t<path>   play a clip, looped, scaled to fit w x h. Replaces any clip playing
+ *   P <gen>                           open and prepare the PCM ahead of clip gen (PP_CAP_SPEAKER_WARMUP)
+ *   S <gen>                           stop the clip (sound stops at once: the PCM is dropped)
+ *   K <slot>                          the menu is done with that slot
+ *   Q                                 exit
+ * Helper to menu:
+ *   R <version>                       ready
+ *   a <id> <slot> <w> <h> <alpha> <ms>   picture in slot, 0xAARRGGBB words, w*h of them.
+ *                                     alpha 1 if any pixel is not opaque. ms: decode time
+ *   a <id> - 0 0 0 <ms> <reason>      no picture (missing, unsupported, damaged)
+ *   i <gen> <w> <h> <fps_x100> <vcodec> <acodec> <sound>   a clip opened (sound: on, off,
+ *                                     none in the file, or why the PCM failed)
+ *   v <gen> <slot> <w> <h> <n>        frame n of the clip in slot
+ *   e <gen> <reason>                  the clip stopped by itself (cannot open, no video ...)
+ *   l <text>                          a line for the menu's log
+ * The helper's stderr goes into the same pipe; a line that is not one of these is logged as
+ * media_stderr. */
+#ifndef PP_MEDIA_PROTO_H
+#define PP_MEDIA_PROTO_H
+
+#define MEDIA_SLOTS 3
+/* The largest picture a slot holds: the art area of the game list (ui.c), 4 bytes a pixel. */
+#define MEDIA_MAX_W 300
+#define MEDIA_MAX_H 416
+#define MEDIA_SLOT_BYTES (MEDIA_MAX_W * MEDIA_MAX_H * 4)
+#define MEDIA_SHM_BYTES (MEDIA_SLOTS * MEDIA_SLOT_BYTES)
+#define MEDIA_LINE_MAX 4600
+
+#endif
