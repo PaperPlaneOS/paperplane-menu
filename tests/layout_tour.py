@@ -75,7 +75,7 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide"}
+               "switcher-slide", "switcher-zoom", "switcher-fade"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
@@ -90,11 +90,12 @@ SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326")}
 SYSTEMS_H700 = {s: EXT[s] for s in chip_systems("h700")}
 
 FAKE_RA = """#!/bin/sh
-# Stand-in RetroArch: FAKE_RA_MODE=fail exits 1, anything else exits 0 at once.
+# Stand-in RetroArch: FAKE_RA_MODE=fail exits 1, anything else exits 0, after FAKE_RA_SLEEP seconds if set.
 printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 echo "PP_TIMING ra_main 1000"
 echo "PP_TIMING ra_first_frame 1234"
 case "$FAKE_RA_MODE" in fail) exit 1 ;; esac
+[ -z "$FAKE_RA_SLEEP" ] || sleep "$FAKE_RA_SLEEP"
 exit 0
 """
 
@@ -820,11 +821,14 @@ def _switcher_themes(c):
 
 @scene("switcher-resume")
 def _switcher_resume(c):
-    """A on Recent games: the Resuming screen over the game's last frame, at the size it was shown."""
+    """A on Recent games: the zoom ends on the game's last frame alone, at the size it was shown (resuming); a load
+    past a second brings the Resuming screen's lines over it darkened (resuming-label). Y: the fade, then Starting."""
     few_systems(c)
     recent_card(c, [("GBA", LONG_GAMES[0], (240, 160, pixel_art(240, 160), (720, 480)))])
-    c.auto += ["launching"]
-    return OPEN + SW_OPEN + "press A\nwaitlog menu_back\nquit\n"
+    c.env["FAKE_RA_SLEEP"] = "1.4"  # the stand-in RetroArch's load: past the label's second
+    c.auto += ["resuming", "resuming-label", "starting"]
+    return (OPEN + SW_OPEN + "press A\nwaitlog switcher_label\nwaitlog menu_back\n" + SW_OPEN +
+            "press Y\nwaitlog menu_back\nquit\n")
 
 
 @scene("switcher-off")
@@ -863,6 +867,29 @@ def _switcher_slide(c):
     recent_card(c, SW_GAMES)
     c.env["PP_ABN_FREEZE"] = "0.25"  # src/features/switcher.c slide_off: every slide held there (eased: 0.58 of it)
     return OPEN + SW_OPEN + "press RIGHT\nwaitswitcher\nsnap half-right\nquit\n"
+
+
+@scene("switcher-zoom")
+def _switcher_zoom(c):
+    """A on Recent games, the zoom held half way (PP_ABN_FREEZE): the picture between its place and the Resuming
+    screen's, its border, the bars, the name lines and the neighbour part faded."""
+    few_systems(c)
+    recent_card(c, SW_GAMES)
+    c.env["PP_ABN_FREEZE"] = "0.2"  # src/features/switcher.c exit_t (eased: 0.49 of it)
+    c.env["FAKE_RA_SLEEP"] = "0.3"
+    c.auto += ["zoom"]
+    return OPEN + SW_OPEN + "press A\nwaitlog menu_back\nquit\n"
+
+
+@scene("switcher-fade")
+def _switcher_fade(c):
+    """Y on Recent games, the fade to black held half way (PP_ABN_FREEZE)."""
+    few_systems(c)
+    recent_card(c, SW_GAMES)
+    c.env["PP_ABN_FREEZE"] = "0.2"
+    c.env["FAKE_RA_SLEEP"] = "0.3"
+    c.auto += ["fade"]
+    return OPEN + SW_OPEN + "press Y\nwaitlog menu_back\nquit\n"
 
 
 @scene("launch-fail")

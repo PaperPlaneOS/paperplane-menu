@@ -18,6 +18,12 @@
  * the selected-size copy in memory (nearest pixel). The name and its line change at the slide's midpoint. A move
  * during a slide goes on from where the row is, at most SW_SLIDE_PILE items behind.
  *
+ * Leaving for a game: A zooms the selected picture over SW_ZOOM_MS (cubic-out) from its place to the place and size
+ * the Resuming screen draws the game's frame at (resume.h pp_resume_screen_fit, centred: where RetroArch shows the
+ * game), its dimming lifting, while the rest of the screen fades to black and the border fades with it; its last
+ * frame is the Resuming screen without its lines (pp_sw_frame_draw at full brightness). Y fades the whole screen to
+ * black over SW_FADE_MS. Both run while RetroArch starts (main.c), each frame scaled from the game's frame in memory.
+ *
  * Reading: the list and the frames are read and scaled on a thread of its own (nice 19, idle I/O class), the
  * selected game's first, then outwards, and the neighbours' pictures at the heights the screen asks for; the screen
  * draws what is ready (a game whose frame is not: a box of the bar's colour). The thread also writes X's removals.
@@ -40,6 +46,8 @@
 #define SW_SIDE_TINT 102 /* 0.40 */
 #define SW_SLIDE_MS 180
 #define SW_SLIDE_PILE 3
+#define SW_ZOOM_MS 250
+#define SW_FADE_MS 150
 #define SW_TITLE "Recent games"
 #define SW_HINTS "A Resume    Y Restart    X Remove    B Back"
 #define SW_EMPTY "No recent games"
@@ -79,6 +87,24 @@ int pp_sw_anim_moves(void);
 /* Host tests: Recent games is open with its list and every frame read, every picture it shows made, and nothing
  * sliding (PP_ABN_FREEZE: a slide held part way counts as still). */
 int pp_sw_settled(void);
+/* Leaving for a game (main.c, ui.c). pp_sw_exit_hold, at A or Y with Recent games still open: the row held where it
+ * is; zoom (A) with pic (the game's frame, the caller's until pp_sw_exit_end) leaves the selected picture out of the
+ * next draw. The caller then draws the screen into a buffer of the screen's size and hands it to pp_sw_exit_take,
+ * which keeps it (freed by pp_sw_exit_end) and notes where the picture starts; -1 when nothing is held. Then Recent
+ * games closes. pp_sw_exit_start: the clock starts (the first frame). pp_sw_exit_running: started and not over (host
+ * tests: PP_ABN_FREEZE holds it at that point, never over); 0 too when the screen's size has changed since the hold.
+ * pp_sw_exit_draw: the frame now into pp_frame. pp_sw_exit_kind: 1 zoom, 2 fade, 0 none (or the screen's size has
+ * changed since the hold). */
+void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic);
+int pp_sw_exit_take(pp_px *under, pp_px accent);
+void pp_sw_exit_start(void);
+int pp_sw_exit_running(void);
+void pp_sw_exit_draw(void);
+int pp_sw_exit_kind(void);
+void pp_sw_exit_end(void);
+/* p scaled to w x h at x, y (cut by the screen's sides), each pixel the source pixel under its centre, at tint / 256
+ * of its brightness: the switcher's pictures' mapping, and the Resuming screen's (ui.c). */
+void pp_sw_frame_draw(const struct pp_resume_screen *p, int x, int y, int w, int h, unsigned tint);
 /* Host tests: its regions and texts at the layout in force. 0, or -1 and why. */
 int pp_sw_layout_check(char *why, size_t whylen);
 

@@ -4330,6 +4330,35 @@ class TestHdmi(Sleepy):
         self.assertLess(out.index("first_frame"), out.index("hdmi_switch to=tv"))
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
+    def test_the_switcher_zoom_on_the_tv(self):
+        """A in Recent games on the TV: the zoom starts on Recent games as it was (held at 0) and ends on the Resuming
+        screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 shown
+        scaled to the TV's height."""
+        self.cable(True)
+        rom = os.path.join(self.games, "Roms", "GBA", "Game.gba")
+        state = os.path.join(self.games, "States", "Game.state.auto")
+        folder = os.path.join(self.games, "PaperPlane", "recent")
+        write(rom, "")
+        write(state, "a state")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "game.screen"), "wb") as fh:
+            fh.write(b"PPSC" + struct.pack("<HHHHIHHHH", 2, 1, 16, 12, 16 * 12 * 2, 720, 480, 720, 480) +
+                     struct.pack("<H", 0x07E0) * (16 * 12))
+        write(os.path.join(folder, "recent.txt"),
+              f"version=1\ngame={rom}\nsystem=GBA\nstate={state}\nframe=game.screen\nplayed_at=1794571200\n")
+        script = self.UP_TV + "press F\nwaitswitcher\nsnap open\npress A\nwaitlog menu_back\nquit\n"
+        self.hgo(script, env={"PP_ABN_FREEZE": "0"})
+        self.assertEqual(len(self.tv_frame("zoom")), TV_W * TV_H * 4)
+        self.assertEqual(self.tv_frame("zoom"), self.tv_frame("open"))
+        self.hgo(script, env={"PP_ABN_FREEZE": "1"})
+        last = self.tv_frame("zoom")
+        out = self.hgo(script, env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "30"})
+        self.assertIn("switcher_exit kind=zoom ", out)
+        self.assertEqual(last, self.tv_frame("resuming"))
+        row = last[360 * TV_W * 4:361 * TV_W * 4]
+        px = lambda x: row[x * 4:x * 4 + 3]
+        self.assertEqual((px(99), px(100), px(1179), px(1180)), (bytes(3), b"\0\xff\0", b"\0\xff\0", bytes(3)))
+
     def test_the_tv_has_the_panels_light_off(self):
         self.cable(True)
         self.hgo(self.UP_TV + "quit\n")

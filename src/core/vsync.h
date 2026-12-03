@@ -27,6 +27,8 @@ struct pp_vblank { unsigned seq; uint64_t at_us; };
 int pp_vsync_wait(const struct pp_vblank *after, struct pp_vblank *got);
 /* Closes the card before a game (the kernel's lastclose, above); the next wait opens it again. */
 void pp_vsync_close(void);
+/* The card is open and waits work: a wait now opens nothing. */
+int pp_vsync_is_open(void);
 /* The TV is the output (hdmi.h): the next open waits on the HDMI connector's CRTC, not the panel's (main.c closes the
  * card at each switch, so the next wait opens it again). */
 extern int pp_vsync_tv;

@@ -30,6 +30,9 @@ unsigned pp_display_refresh_mhz(const struct pp_display *d);
 /* KMS: drop DRM master and keep the fd, the buffer and the mapping, so that the game can
  * become master and no lastclose happens while the menu runs. fb0: nothing to keep. */
 int pp_display_release_for_game(struct pp_display *d);
+/* KMS, while a game runs: 1 while the CRTC still shows the menu's buffer (the game has put up no picture of its own
+ * yet), 0 once it shows another. 1 on fb0 or when the CRTC cannot be read. */
+int pp_display_shown(const struct pp_display *d);
 /* KMS: become master again and put the menu's buffer on the CRTC with SETCRTC, whatever the game
  * left there. Writes what it saw and did into report, for the log. 0 when the CRTC shows the menu's
  * buffer afterwards. */

@@ -363,6 +363,7 @@ static struct {
 	int resuming; /* the resume boot's own screen (pp_ui_resuming): no title bar */
 	char resume_system[64]; /* the system's full name under the game's */
 	const struct pp_resume_screen *resume_pic; /* its background, or NULL (pp_ui_resume_picture) */
+	int resume_quiet; /* the picture alone (pp_ui_resume_quiet) */
 	struct pp_dir *known;
 	int repeating;
 	int settings_open, set_sel, set_top;
@@ -759,6 +760,7 @@ static void artbook_move(int dir)
 
 int pp_ui_animating(void)
 {
+	if (pp_sw_exit_running()) return 1;
 	if (pp_sw_active()) { /* Recent games: its slide */
 		g_abm.active = 0;
 		return pp_sw_animating();
@@ -1341,36 +1343,23 @@ static void draw_center(const char *line1, const char *line2, const char *line3)
  * around, darkened to RESUME_TINT / 256 of its brightness so that the grey text reads over a white part. Scaled
  * nearest-neighbour, each screen pixel the picture's pixel under its centre: sharp, never blurred. */
 #define RESUME_TINT 77 /* 0.30 */
-static void draw_resume_picture(const struct pp_resume_screen *p)
+static void draw_resume_picture(const struct pp_resume_screen *p, unsigned tint)
 {
 	if (!p || !p->px || p->w <= 0 || p->h <= 0) return;
 	int W = pp_screen.w, H = pp_screen.h, ow, oh;
 	pp_resume_screen_fit(p, W, H, &ow, &oh);
-	pp_px r5[32], g6[64], b5[32]; /* the tint per channel value, already in place */
-	for (int i = 0; i < 32; i++) {
-		unsigned v = (unsigned)((i << 3) | (i >> 2)) * RESUME_TINT / 256;
-		r5[i] = v << 16;
-		b5[i] = v;
-	}
-	for (int i = 0; i < 64; i++) g6[i] = ((unsigned)((i << 2) | (i >> 4)) * RESUME_TINT / 256) << 8;
-	static uint16_t xs[4096]; /* each column's source column; the screen's width at most */
-	if (ow > (int)(sizeof xs / sizeof xs[0])) return;
-	for (int x = 0; x < ow; x++) xs[x] = (uint16_t)(((long long)x * 2 + 1) * p->w / (2LL * ow));
-	int x0 = (W - ow) / 2, y0 = (H - oh) / 2;
-	for (int y = 0; y < oh; y++) {
-		const uint16_t *src = p->px + (size_t)((((long long)y * 2 + 1) * p->h) / (2LL * oh)) * p->w;
-		pp_px *dst = pp_frame + (size_t)(y0 + y) * W + x0;
-		for (int x = 0; x < ow; x++) {
-			uint16_t c = src[xs[x]];
-			dst[x] = r5[c >> 11] | g6[(c >> 5) & 63] | b5[c & 31];
-		}
-	}
+	pp_sw_frame_draw(p, (W - ow) / 2, (H - oh) / 2, ow, oh, tint); /* where switcher.c's zoom ends */
 }
 
+/* Resuming from Recent games before its lines are due (pp_ui_resume_quiet): the frame alone, at full brightness. */
 static void draw_resuming(void)
 {
 	pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
-	draw_resume_picture(ui.resume_pic);
+	if (ui.resume_quiet) {
+		draw_resume_picture(ui.resume_pic, 256);
+		return;
+	}
+	draw_resume_picture(ui.resume_pic, RESUME_TINT);
 	int room = pp_screen.w - 2 * TEXT_X, body_max = room / pp_font_body.w;
 	const char *name = ui.launching;
 	int cols = (int)pp_utf8_cols(name, strlen(name));
@@ -1752,6 +1741,10 @@ static void draw_screen(void);
 void pp_ui_draw(void)
 {
 	screen_layout();
+	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
+		pp_sw_exit_draw();
+		return;
+	}
 	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
 	if ((ui.launching[0] && ui.resuming) || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
 		draw_screen();
@@ -1977,13 +1970,31 @@ void pp_ui_resuming(const char *title, const char *system)
 	ui.resuming = 1;
 }
 void pp_ui_resume_picture(const struct pp_resume_screen *pic) { ui.resume_pic = pic; }
+void pp_ui_resume_quiet(int quiet) { ui.resume_quiet = quiet; }
 void pp_ui_switcher_close(void)
 {
 	if (!pp_sw_active()) return;
 	pp_sw_close();
 	pp_log_event("switcher_close", "why=launch");
 }
-void pp_ui_launch_done(void) { ui.launching[0] = 0; ui.resuming = 0; ui.resume_pic = NULL; }
+int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic)
+{
+	int rc = -1;
+	if (pp_sw_active()) {
+		/* The screen as it is, the selected picture left out for a zoom, drawn into a buffer of its own. */
+		pp_sw_exit_hold(zoom, pic);
+		pp_px *under = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *under), *keep = pp_frame;
+		if (under) {
+			pp_frame = under;
+			pp_ui_draw();
+			pp_frame = keep;
+		}
+		rc = pp_sw_exit_take(under, accent());
+	}
+	pp_ui_switcher_close();
+	return rc;
+}
+void pp_ui_launch_done(void) { ui.launching[0] = 0; ui.resuming = 0; ui.resume_pic = NULL; ui.resume_quiet = 0; }
 void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text ? text : ""); }
 void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }
 void pp_ui_restarting(void) { ui.overlay = OV_POWERING; ui.restarting = 1; }

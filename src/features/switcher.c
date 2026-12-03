@@ -72,6 +72,21 @@ static int g_order[PP_RECENT_MAX], g_count, g_sel, g_ordered;
 /* The slide: at t0 the row stood `start` items short of g_sel; it eases to it over SW_SLIDE_MS. */
 static struct { int active; float start; uint64_t t0; int moves; } g_slide;
 
+struct sw_rect { int x, y, w, h; };
+
+/* Leaving for a game (switcher.h pp_sw_exit_*). held: the row stays at off until the screen under the picture is
+ * drawn; hide: that draw leaves the selected picture out. */
+static struct {
+	int held, hide, kind; /* kind: 1 zoom, 2 fade */
+	float off;
+	const struct pp_resume_screen *pic;
+	pp_px *under, accent;
+	int w, h;
+	struct sw_rect from, to;
+	unsigned from_tint;
+	uint64_t t0;
+} g_exit;
+
 static float ease(float t)
 {
 	if (t < 0) t = 0;
@@ -93,6 +108,7 @@ static const char *freeze(void)
 /* How far the row is short of the selection now, in items; 0 at rest. A slide that has ended stops here. */
 static float slide_off(void)
 {
+	if (g_exit.held) return g_exit.off;
 	if (!g_slide.active) return 0;
 	const char *f = freeze();
 	float t = f ? (float)atof(f) : (float)(pp_now_ms() - g_slide.t0) / SW_SLIDE_MS;
@@ -603,8 +619,6 @@ static int ask_sides(void)
 /* A neighbour's width at height h: its picture's aspect, 4:3 while it has none. */
 static int nb_w(const struct sw_item *it, int h) { return atomic_load(&it->pic) == 1 ? side_w(it, h) : h * 4 / 3; }
 
-struct sw_rect { int x, y, w, h; };
-
 /* The row at rest with order[c] selected: r[2 + d] is where order[c + d] goes (|d| <= 2), *ny the name's line.
  * The selected picture centred, its block between the bars; d = +-1 a neighbour SW_SIDE_GAP px past the border, 3/4
  * of its height, centred on it; d = +-2 past that, and never on the screen, where a slide brings the next one from. */
@@ -663,18 +677,14 @@ static void draw_item(int k, struct sw_rect r, float a, pp_px accent)
 	}
 }
 
-void pp_sw_draw(pp_px accent)
+/* An item on show: order[k] in r, a its share of being selected. */
+struct sw_drawn { int k; float a; struct sw_rect r; };
+
+/* The items on show now, order[c0 - 1 .. c0 + 2], the least selected first (so that the selected one's border is on
+ * top); *s the row's place in items (g_sel at rest; during a slide, between the layouts at c0 and c0 + 1), *ny the
+ * name's line. Returns how many. */
+static int row_now(struct sw_drawn d[4], float *s_out, int *ny)
 {
-	if (listed() < 0) return; /* the list is being read: the bars alone, for a moment */
-	const int W = pp_screen.w, cw = pp_font_body.w, lh = LAY.lh;
-	if (!g_count) {
-		static const char msg[] = SW_EMPTY;
-		const int y = LAY.title.h + (LAY.foot.y - LAY.title.h - lh) / 2;
-		pp_text(&pp_font_body, (W - (int)(sizeof msg - 1) * cw) / 2, y, msg, COL_DIM);
-		return;
-	}
-	ask_sides();
-	/* The row's place s, in items: g_sel at rest; during a slide, between the layouts at c0 and c0 + 1. */
 	float s = (float)g_sel - slide_off();
 	if (s < 0) s = 0;
 	if (s > (float)(g_count - 1)) s = (float)(g_count - 1);
@@ -684,8 +694,6 @@ void pp_sw_draw(pp_px accent)
 	int ny_a, ny_b = 0;
 	row_at(c0, a, &ny_a);
 	if (f > 0) row_at(c0 + 1, b, &ny_b);
-	/* order[c0 - 1 .. c0 + 2]: the least selected first, so that the selected one's border is on top. */
-	struct { int k; float a; struct sw_rect r; } d[4];
 	int n = 0;
 	for (int k = c0 - 1; k <= c0 + 2; k++) {
 		if (k < 0 || k >= g_count) continue;
@@ -701,10 +709,31 @@ void pp_sw_draw(pp_px accent)
 		d[i].a = sel < 0 ? 0 : sel;
 		d[i].r = r;
 	}
-	for (int i = 0; i < n; i++) draw_item(d[i].k, d[i].r, d[i].a, accent);
+	*s_out = s;
+	*ny = f > 0 ? lerp(ny_a, ny_b, f) : ny_a;
+	return n;
+}
+
+void pp_sw_draw(pp_px accent)
+{
+	if (listed() < 0) return; /* the list is being read: the bars alone, for a moment */
+	const int W = pp_screen.w, cw = pp_font_body.w, lh = LAY.lh;
+	if (!g_count) {
+		static const char msg[] = SW_EMPTY;
+		const int y = LAY.title.h + (LAY.foot.y - LAY.title.h - lh) / 2;
+		pp_text(&pp_font_body, (W - (int)(sizeof msg - 1) * cw) / 2, y, msg, COL_DIM);
+		return;
+	}
+	ask_sides();
+	struct sw_drawn d[4];
+	float s;
+	int ny;
+	const int n = row_now(d, &s, &ny);
+	for (int i = 0; i < n; i++)
+		if (!(g_exit.hide && d[i].k == g_sel)) draw_item(d[i].k, d[i].r, d[i].a, accent);
 	/* The name, cut to the picture's width; the system and the place, whole where the line allows. Both change at
 	 * the slide's midpoint. */
-	const int m = (int)(s + 0.5f), ny = f > 0 ? lerp(ny_a, ny_b, f) : ny_a;
+	const int m = (int)(s + 0.5f);
 	const struct sw_item *it = &g_s->items[g_order[m]];
 	int pw, ph;
 	sel_size(it, &pw, &ph);
@@ -716,6 +745,207 @@ void pp_sw_draw(pp_px accent)
 	len = (int)pp_utf8_cols(line, strlen(line));
 	shown = len < LAY.foot_cols ? len : LAY.foot_cols;
 	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny + lh + SW_LINE_GAP, LAY.foot_cols, line, strlen(line), COL_DIM);
+}
+
+/* Scaled up, a source row and a source pixel serve several on the screen: a row the one above repeats is copied from
+ * it, and a wider row converts each source pixel once. */
+void pp_sw_frame_draw(const struct pp_resume_screen *p, int x, int y, int w, int h, unsigned tint)
+{
+	static uint32_t *xs;
+	static pp_px *conv;
+	static int xs_n, conv_n;
+	const int W = pp_screen.w, H = pp_screen.h;
+	if (!p || !p->px || p->w <= 0 || p->h <= 0 || w < 1 || h < 1) return;
+	int c0 = x < 0 ? -x : 0, c1 = x + w > W ? W - x : w, r0 = y < 0 ? -y : 0, r1 = y + h > H ? H - y : h;
+	if (c1 <= c0 || r1 <= r0) return;
+	if (xs_n < c1 - c0) {
+		uint32_t *nx = realloc(xs, (size_t)W * sizeof *xs);
+		if (!nx) return;
+		xs = nx;
+		xs_n = W;
+	}
+	const struct sw_lut *t = lut(tint);
+	const int n = c1 - c0;
+	for (int c = 0; c < n; c++) xs[c] = (uint32_t)(((long long)(c + c0) * 2 + 1) * p->w / (2LL * w));
+	const uint32_t s0 = xs[0], sn = xs[n - 1] + 1 - s0; /* the source columns used */
+	int once = (int)sn < n;
+	if (once && conv_n < (int)sn) {
+		pp_px *nc = realloc(conv, (size_t)sn * sizeof *conv);
+		if (nc) {
+			conv = nc;
+			conv_n = (int)sn;
+		} else {
+			once = 0;
+		}
+	}
+	const uint16_t *last = NULL;
+	for (int r = r0; r < r1; r++) {
+		const uint16_t *src = p->px + (size_t)((((long long)r * 2 + 1) * p->h) / (2LL * h)) * (size_t)p->w;
+		pp_px *dst = pp_frame + (size_t)(y + r) * (size_t)W + x + c0;
+		if (src == last) {
+			memcpy(dst, dst - W, (size_t)n * sizeof *dst);
+			continue;
+		}
+		last = src;
+		if (once) {
+			for (uint32_t c = 0; c < sn; c++) {
+				uint16_t v = src[s0 + c];
+				conv[c] = t->r[v >> 11] | t->g[(v >> 5) & 63] | t->b[v & 31];
+			}
+			for (int c = 0; c < n; c++) dst[c] = conv[xs[c] - s0];
+			continue;
+		}
+		for (int c = 0; c < n; c++) {
+			uint16_t v = src[xs[c]];
+			dst[c] = t->r[v >> 11] | t->g[(v >> 5) & 63] | t->b[v & 31];
+		}
+	}
+}
+
+void pp_sw_exit_end(void)
+{
+	free(g_exit.under);
+	memset(&g_exit, 0, sizeof g_exit);
+}
+
+void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic)
+{
+	pp_sw_exit_end();
+	if (!g_s || listed() <= 0 || !g_count) return;
+	g_exit.off = slide_off();
+	g_exit.held = 1;
+	g_exit.kind = zoom ? 1 : 2;
+	if (!zoom || !pic || !pic->px) return;
+	g_exit.pic = pic;
+	g_exit.hide = 1;
+	/* Where the selected picture is drawn now; off the screen during a fast slide: its place at rest. */
+	struct sw_drawn d[4];
+	float s;
+	int ny, found = 0;
+	const int n = row_now(d, &s, &ny);
+	for (int i = 0; i < n; i++)
+		if (d[i].k == g_sel) {
+			g_exit.from = d[i].r;
+			g_exit.from_tint = SW_SIDE_TINT + (unsigned)((256 - SW_SIDE_TINT) * d[i].a + 0.5f);
+			found = 1;
+		}
+	if (!found) {
+		struct sw_rect r[5];
+		row_at(g_sel, r, &ny);
+		g_exit.from = r[2];
+		g_exit.from_tint = 256;
+	}
+}
+
+int pp_sw_exit_take(pp_px *under, pp_px accent)
+{
+	if (!g_exit.held || !under) {
+		free(under);
+		pp_sw_exit_end();
+		return -1;
+	}
+	g_exit.held = 0;
+	g_exit.under = under;
+	g_exit.accent = accent;
+	g_exit.w = pp_screen.w;
+	g_exit.h = pp_screen.h;
+	if (g_exit.hide) {
+		int ow, oh;
+		pp_resume_screen_fit(g_exit.pic, g_exit.w, g_exit.h, &ow, &oh);
+		g_exit.to = (struct sw_rect){ (g_exit.w - ow) / 2, (g_exit.h - oh) / 2, ow, oh };
+	}
+	return 0;
+}
+
+void pp_sw_exit_start(void)
+{
+	if (g_exit.under) g_exit.t0 = pp_now_ms();
+}
+
+int pp_sw_exit_kind(void)
+{
+	return g_exit.under && g_exit.w == pp_screen.w && g_exit.h == pp_screen.h ? g_exit.kind : 0;
+}
+
+/* How far it is, 0..1 (held by PP_ABN_FREEZE on the host). */
+static float exit_t(void)
+{
+	const char *f = freeze();
+	if (f) return (float)atof(f);
+	return (float)(pp_now_ms() - g_exit.t0) / (g_exit.kind == 1 ? SW_ZOOM_MS : SW_FADE_MS);
+}
+
+int pp_sw_exit_running(void)
+{
+	if (!g_exit.under || !g_exit.t0 || g_exit.w != pp_screen.w || g_exit.h != pp_screen.h) return 0;
+	return freeze() || exit_t() < 1;
+}
+
+/* c at k / 256 of its brightness. */
+static pp_px dim(pp_px c, unsigned k)
+{
+	return ((((c & 0xFF00FFu) * k) >> 8) & 0xFF00FFu) | ((((c & 0xFF00u) * k) >> 8) & 0xFF00u);
+}
+
+/* Row y of the held screen, columns [x0, x1), at k / 256 into pp_frame: two pixels a step, each channel in a 16-bit lane
+ * of its own (255 * 256 fits), as dim(). */
+static void dim_run(int y, int x0, int x1, unsigned k)
+{
+	const size_t at = (size_t)y * (size_t)g_exit.w;
+	const pp_px *src = g_exit.under + at;
+	pp_px *dst = pp_frame + at;
+	if (x1 <= x0) return;
+	if (k >= 256) {
+		memcpy(dst + x0, src + x0, (size_t)(x1 - x0) * sizeof *dst);
+		return;
+	}
+	if (!k) {
+		memset(dst + x0, 0, (size_t)(x1 - x0) * sizeof *dst);
+		return;
+	}
+	int x = x0;
+	for (; x + 1 < x1; x += 2) {
+		uint64_t v, rb, g;
+		memcpy(&v, src + x, sizeof v);
+		rb = (((v & 0x00FF00FF00FF00FFull) * k) >> 8) & 0x00FF00FF00FF00FFull;
+		g = (((v >> 8) & 0x000000FF000000FFull) * k) & 0x0000FF000000FF00ull;
+		v = rb | g;
+		memcpy(dst + x, &v, sizeof v);
+	}
+	if (x < x1) dst[x] = dim(src[x], k);
+}
+
+void pp_sw_exit_draw(void)
+{
+	if (!g_exit.under) return;
+	const int W = g_exit.w, H = g_exit.h, B = SW_BORDER;
+	const float e = ease(exit_t());
+	const unsigned k = (unsigned)((1 - e) * 256 + 0.5f);
+	struct sw_rect r = { 0, 0, 0, 0 };
+	if (g_exit.hide) {
+		const struct sw_rect a = g_exit.from, b = g_exit.to;
+		r = (struct sw_rect){ lerp(a.x, b.x, e), lerp(a.y, b.y, e), lerp(a.w, b.w, e), lerp(a.h, b.h, e) };
+	}
+	/* The screen under the picture fades to black; the picture's own pixels are drawn over, so skipped here. */
+	const int px0 = r.x < 0 ? 0 : r.x > W ? W : r.x, px1 = r.x + r.w < 0 ? 0 : r.x + r.w > W ? W : r.x + r.w;
+	for (int y = 0; y < H; y++) {
+		if (y >= r.y && y < r.y + r.h && px1 > px0) {
+			dim_run(y, 0, px0, k);
+			dim_run(y, px1, W, k);
+		} else {
+			dim_run(y, 0, W, k);
+		}
+	}
+	if (!g_exit.hide) return;
+	if (k) { /* the border, fading with the rest */
+		const pp_px c = dim(g_exit.accent, k);
+		pp_fill(r.x - B, r.y - B, r.w + 2 * B, B, c);
+		pp_fill(r.x - B, r.y + r.h, r.w + 2 * B, B, c);
+		pp_fill(r.x - B, r.y, B, r.h, c);
+		pp_fill(r.x + r.w, r.y, B, r.h, c);
+	}
+	const unsigned tint = g_exit.from_tint + (unsigned)((float)(256 - g_exit.from_tint) * e + 0.5f);
+	pp_sw_frame_draw(g_exit.pic, r.x, r.y, r.w, r.h, tint);
 }
 
 int pp_sw_settled(void)

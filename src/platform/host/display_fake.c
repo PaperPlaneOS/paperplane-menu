@@ -76,7 +76,16 @@ struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
 }
 int pp_display_is_kms(const struct pp_display *d) { return d && d->kms; }
 unsigned pp_display_refresh_mhz(const struct pp_display *d) { return d && d->tv ? d->tv_mhz : d && d->kms ? 59999 : 0; }
-int pp_display_release_for_game(struct pp_display *d) { (void)d; return 0; }
+/* PP_FAKE_GAME_SHOWN_MS: the game's own picture goes up that many ms after the release (pp_display_shown); unset:
+ * never. */
+static uint64_t g_released_at;
+int pp_display_release_for_game(struct pp_display *d) { (void)d; g_released_at = pp_now_ms(); return 0; }
+int pp_display_shown(const struct pp_display *d)
+{
+	const char *ms = getenv("PP_FAKE_GAME_SHOWN_MS");
+	if (!pp_display_is_kms(d) || !ms || !g_released_at) return 1;
+	return pp_now_ms() < g_released_at + (uint64_t)atoll(ms);
+}
 /* PP_FAKE_TAKE_BACK_FAIL: the calls (counted from 1, the hand-over's included) that fail, as a comma list ("2,3": a
  * game's exit and its retry, as when a port still holds the card). */
 int pp_display_take_back(struct pp_display *d, char *report, size_t len)

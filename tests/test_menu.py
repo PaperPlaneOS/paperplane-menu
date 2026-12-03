@@ -174,7 +174,8 @@ case "$FAKE_RA_MODE" in
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM; sleep 0.3; kill -TERM $PPID $$
     i=0; while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
     i=0; while [ $i -lt 25 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
-  *) sleep 0.05; switcher_quit; exit 0 ;;
+  # FAKE_RA_SLEEP: seconds it runs (0.05 by default).
+  *) sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; exit 0 ;;
 esac
 """
 
@@ -2786,15 +2787,94 @@ class TestSwitcher(Base):
         self.assertIn("load " + self.state, self.ra_args())
         self.assertRegex(out, r"game_launch system=GBA .* switcher=1\n")
         self.assertIn("switcher_close why=launch", out)
-        # The Resuming screen over the frame: no title bar, the picture darkened (RESUME_TINT) behind the lines.
-        panel = self.pixels("launching")
-        self.assertEqual(panel[(5 * 720 + 5) * 4:(5 * 720 + 5) * 4 + 3], b"\0\0\0")
-        g = (0x3F << 2 | 0x3F >> 4) * 77 // 256
-        self.assertEqual(panel[(60 * 720 + 360) * 4:(60 * 720 + 360) * 4 + 3], bytes((0, g, 0)))
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
         self.assertIn("switcher_launch system=GBA resume=0 fresh=restart", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         self.assertNotIn("load ", self.ra_args())
+
+    def fb(self, name):
+        """A frame as scanout memory."""
+        return frames_to_png.load(os.path.join(self.frames, name + ".fb"))
+
+    def zoom_card(self):
+        """Two games, the first with a frame shown at 640x480 (written again before each run: a game's exit replaces
+        it)."""
+        self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))),
+                  ("Next.gba", os.path.join(self.games, "States", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
+
+    def test_a_zooms_while_retroarch_starts(self):
+        # RetroArch starts at A, nothing drawn before it: the zoom held part way (PP_ABN_FREEZE: never over) does not
+        # hold the game back, and its frames come after the launch. Held at 0 it is Recent games as it was on screen;
+        # held at 1 it is the Resuming screen's frame as drawn once the zoom is over: the picture alone, at full
+        # brightness, where RetroArch shows the game.
+        script = self.OPEN + "snap open\npress A\nwaitlog menu_back\nquit\n"
+        self.zoom_card()
+        out = self.go(script, env={"PP_ABN_FREEZE": "0.5", "pp_testlog": "1"})
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=[1-9]\d* label=0 why=ended ")
+        self.assertRegex(out, r"switcher_zoom moves=1 frames=[1-9]")
+        self.assertLess(out.index("switcher_launch "), out.index("game_launch system="))
+        self.assertLess(out.index("game_launch system="), out.index("switcher_zoom "))
+        self.assertNotIn("launching.fb", os.listdir(self.frames))
+        self.assertNotEqual(self.fb("zoom"), self.fb("open"))
+        self.zoom_card()
+        self.go(script, env={"PP_ABN_FREEZE": "0"})
+        self.assertEqual(self.fb("zoom"), self.fb("open"))
+        self.zoom_card()
+        self.go(script, env={"PP_ABN_FREEZE": "1"})
+        last = self.fb("zoom")
+        self.zoom_card()
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6"})
+        self.assertIn("switcher_exit kind=zoom ", out)
+        self.assertEqual(last, self.fb("resuming"))
+        # 640x480 shown on 720x540: 640x480 at (40, 30), black around; the picture undimmed, no lines.
+        panel = self.pixels("resuming")
+        at = lambda x, y: panel[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]
+        self.assertEqual(at(39, 270), b"\0\0\0")
+        self.assertEqual(at(40, 30), b"\0\xff\0")
+        self.assertEqual(at(360, 270), b"\0\xff\0")
+        self.assertEqual(at(679, 509), b"\0\xff\0")
+        self.assertEqual(at(680, 510), b"\0\0\0")
+
+    def test_the_resuming_lines_only_after_a_second(self):
+        # A load past SW_LABEL_MS: the Resuming screen's lines, over the picture darkened (RESUME_TINT), from a second
+        # after A. The game's own picture up before then (pp_display_shown): nothing more is drawn, no lines; up before
+        # the zoom's first frame: no frame at all.
+        script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
+        self.zoom_card()
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.assertGreaterEqual(int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1)), 1000)
+        self.assertIn(" label=1 why=done ", out)
+        panel = self.pixels("resuming-label")
+        self.assertEqual(panel[(5 * 720 + 5) * 4:(5 * 720 + 5) * 4 + 3], b"\0\0\0")
+        g = (0x3F << 2 | 0x3F >> 4) * 77 // 256
+        self.assertEqual(panel[(60 * 720 + 360) * 4:(60 * 720 + 360) * 4 + 3], bytes((0, g, 0)))
+        self.assertNotEqual(self.fb("resuming-label"), self.fb("resuming"))
+        os.remove(os.path.join(self.frames, "resuming-label.fb"))
+        self.zoom_card()
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_FAKE_GAME_SHOWN_MS": "400"})
+        self.assertNotIn("switcher_label", out)
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=\d+ label=0 why=shown ")
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "resuming-label.fb")))
+        self.zoom_card()
+        out = self.go(script, env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "0"})
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=0 label=0 why=shown ")
+
+    def test_y_fades_to_black_then_starting(self):
+        # Y: the screen fades to black while RetroArch starts (held half way: each pixel at the eased share), then the
+        # Starting screen of a launch from a list; the game fresh.
+        self.zoom_card()
+        out = self.go(self.OPEN + "snap open\npress Y\nwaitlog menu_back\nquit\n", env={"PP_ABN_FREEZE": "0.5"})
+        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
+        self.assertLess(out.index("game_launch system="), out.index("switcher_exit "))
+        k = int((1 - (1 - 0.5 ** 3)) * 256 + 0.5)
+        self.assertEqual(self.fb("fade"), bytes(b * k >> 8 for b in self.fb("open")))
+        self.zoom_card()
+        out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6"})
+        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=done ")
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        panel = self.pixels("starting")
+        bg = panel[(300 * 720 + 5) * 4:(300 * 720 + 5) * 4 + 3]
+        self.assertTrue(row_has_text(panel, 200, 340, bg))  # "Starting" and the name
 
     def test_a_state_that_does_not_load_starts_the_game_fresh(self):
         self.card((self.ROM, self.state, ppsc(16, 12)))

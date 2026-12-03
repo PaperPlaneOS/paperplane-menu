@@ -52,6 +52,9 @@ enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out,
 int pp_ui_f_released(void);
 /* Recent games closed (a launch from it). */
 void pp_ui_switcher_close(void);
+/* Recent games closed for a game, its way out held for main.c's game loop (switcher.h pp_sw_exit_*): zoom (A, with
+ * pic: the game's frame, the caller's until pp_sw_exit_end) or the fade (Y). 0, or -1 when there is none to show. */
+int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic);
 /* Redraws pp_frame from the state. Cheap: no I/O. */
 void pp_ui_draw(void);
 void pp_ui_set_battery(const struct pp_battery *b);
@@ -78,6 +81,9 @@ void pp_ui_busy(const char *text);
  * system's full name, centred, over the game's last frame (pp_ui_resume_picture, NULL for none) darkened. */
 void pp_ui_resuming(const char *title, const char *system);
 void pp_ui_resume_picture(const struct pp_resume_screen *pic);
+/* Resuming from Recent games: 1, the picture alone at full brightness, as the zoom ends (switcher.h); 0, the lines
+ * over it darkened, as above. */
+void pp_ui_resume_quiet(int quiet);
 void pp_ui_launch_done(void);
 void pp_ui_powering_off(void);
 void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */

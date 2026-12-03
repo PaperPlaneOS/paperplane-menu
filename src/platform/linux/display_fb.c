@@ -283,6 +283,16 @@ int pp_display_release_for_game(struct pp_display *d)
 	return ioctl(d->fd, DRM_IOCTL_DROP_MASTER, 0);
 }
 
+int pp_display_shown(const struct pp_display *d)
+{
+	struct drm_mode_crtc c;
+	if (!pp_display_is_kms(d)) return 1;
+	memset(&c, 0, sizeof c);
+	c.crtc_id = d->crtc_id;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &c) < 0) return 1;
+	return c.fb_id == d->fb_id;
+}
+
 int pp_display_take_back(struct pp_display *d, char *report, size_t len)
 {
 	struct drm_mode_crtc before, after;

@@ -148,6 +148,8 @@ int pp_vsync_wait(const struct pp_vblank *after, struct pp_vblank *got)
 }
 #endif
 
+int pp_vsync_is_open(void) { return g_fd >= 0 && !g_off; }
+
 void pp_vsync_close(void)
 {
 #ifndef PP_HOST
