@@ -123,10 +123,10 @@ for a; do game=$a; done
 switcher_quit() {
   [ -n "$PP_SWITCHER_FRAME" ] || return 0
   r=${FAKE_SWITCHER_RESULT:-ok}
-  sc="screen=0 screen_from=none saving=0"
+  sc="screen=0 screen_from=none saving=0 label_ms=-1"
   case "$r" in ok|fresh|unsupported)
     if [ -n "$FAKE_SWITCHER_FRAME" ]; then
-      cp "$FAKE_SWITCHER_FRAME" "$PP_SWITCHER_FRAME" && sc="screen=$(wc -c < "$PP_SWITCHER_FRAME" | tr -d ' ') screen_from=core saving=1"
+      cp "$FAKE_SWITCHER_FRAME" "$PP_SWITCHER_FRAME" && sc="screen=$(wc -c < "$PP_SWITCHER_FRAME" | tr -d ' ') screen_from=core saving=0 label_ms=-1"
     fi ;;
   esac
   if [ "$r" = ok ]; then
@@ -2659,7 +2659,7 @@ class TestSwitcher(Base):
         frame = env["PP_SWITCHER_FRAME"]
         self.assertTrue(frame.startswith(self.recent + "/") and frame.endswith(".screen"), frame)
         self.assertIn("switcher ok", self.ra_switcher())
-        self.assertRegex(out, r"switcher_save result='ok bytes=16 raw=16 ms=1 screen=\d+ screen_from=core saving=1' rc=0")
+        self.assertRegex(out, r"switcher_save result='ok bytes=16 raw=16 ms=1 screen=\d+ screen_from=core saving=0 label_ms=-1' rc=0")
         [e] = self.entries()
         self.assertEqual((e["game"], e["system"], e["state"], e["frame"]), (self.rom, "GBA", self.state, os.path.basename(frame)))
         with open(frame, "rb") as fh, open(self.frame, "rb") as src:
@@ -2904,6 +2904,34 @@ class TestSwitcher(Base):
         a = int((1 - 0.5 ** 3) * 256 + 0.5)
         self.assertEqual(self.fb("box-fade"), bytes((q * (256 - a) + w * a) >> 8 for q, w in zip(quiet, whole)))
 
+    def test_after_the_game_the_menu_not_the_launch_frame(self):
+        # RetroArch's CRTC restore at its exit puts the menu's buffer on screen before the menu draws ("restored": the
+        # buffer at the take-back). Once the game's picture is up (pp_display_shown) the menu has drawn its screen after
+        # the game there: after a resumed game the first frame is the menu's new one, never the zoom's picture (the
+        # last save's frame); after a launch from a list, never Starting.
+        body = slice(60 * 720 * 4, 540 * 720 * 4)  # under the title bar (its clock)
+        self.zoom_card()
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n",
+                      env={"FAKE_RA_SLEEP": "0.8", "PP_FAKE_GAME_SHOWN_MS": "400"})
+        self.assertRegex(out, r"switcher_exit kind=zoom frames=[1-9]\d* label=0 why=shown since_key_ms=(4\d\d|5\d\d) ")
+        restored = self.fb("restored")
+        self.assertNotEqual(restored, self.fb("resuming"))
+        self.assertEqual(restored[body], self.fb("back")[body])
+        self.assertEqual(self.fb("game-up"), restored)
+        # Up while the zoom still runs: the same.
+        self.zoom_card()
+        self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "100"})
+        self.assertEqual(self.fb("restored")[body], self.fb("back")[body])
+        # A launch from a list.
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "100"})
+        self.assertNotEqual(self.fb("restored"), self.fb("launching"))
+        self.assertEqual(self.fb("restored")[body], self.fb("back")[body])
+        # The game's picture never up: the buffer is what was on screen all along, nothing is drawn into it.
+        os.remove(os.path.join(self.frames, "game-up.fb"))
+        self.go(self.PLAY + "quit\n", env={"FAKE_RA_SLEEP": "0.3"})
+        self.assertEqual(self.fb("restored"), self.fb("launching"))
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "game-up.fb")))
+
     def test_y_fades_to_black_then_starting(self):
         # Y: the screen fades to black while RetroArch starts (held half way: each pixel at the eased share), then the
         # Starting screen of a launch from a list; the game fresh.
@@ -2934,7 +2962,7 @@ class TestSwitcher(Base):
     def test_no_state_starts_fresh(self):
         # Hardcore: the frame alone; A starts the game fresh. A state the user deleted: the same.
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "fresh", "FAKE_SWITCHER_FRAME": self.frame})
-        self.assertRegex(out, r"switcher_save result='fresh screen=\d+ screen_from=core saving=1' rc=0")
+        self.assertRegex(out, r"switcher_save result='fresh screen=\d+ screen_from=core saving=0 label_ms=-1' rc=0")
         [e] = self.entries()
         self.assertEqual(e["state"], "none")
         self.assertNotEqual(e["frame"], "none")

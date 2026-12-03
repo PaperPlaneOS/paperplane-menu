@@ -100,6 +100,8 @@ int pp_display_take_back(struct pp_display *d, char *report, size_t len)
 			snprintf(report, len, "fake master=Resource busy ok=0");
 			return -1;
 		}
+	/* After a game: the buffer as RetroArch's CRTC restore puts it back on screen, before the menu draws ("restored"). */
+	if (g_released_at) pp_display_snapshot(d, "restored");
 	snprintf(report, len, "fake ok=1");
 	return 0;
 }

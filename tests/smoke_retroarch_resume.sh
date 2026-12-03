@@ -11,9 +11,11 @@
 # save (0008-game-switcher.patch): with PP_SWITCHER_FRAME every quit writes the auto state and the frame, a resume
 # request wins, hardcore writes the frame alone, savestate_auto_save does not write the state twice, the state loads
 # with PP_RESUME_LOAD, the state is RetroArch's RZIP at level 1 with its parts' ms in the line, RetroArch's own auto
-# load reads it, the game's sound closes at the save (alsa, alsathread over ALSA's null device). The hold's end for a
-# software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). Not a timing test. The GPU read-back,
-# the hold itself and the Saving screen need a GPU and KMS: not here (null video).
+# load reads it, the game's sound closes at the save (alsa, alsathread over ALSA's null device), also while a core's own
+# thread pushes sound without a pause (tests/ra_thread_core.c, as Flycast's), the Saving screen is due only for a save
+# still running after 500 ms (label_ms; PP_SWITCHER_TEST_MS makes a save that slow, on a test run only). The hold's end
+# for a software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). Not a timing test. The GPU
+# read-back, the hold itself and the Saving screen's drawing need a GPU and KMS: not here (null video).
 set -u
 CHIP=${CHIP:-rk3326}
 W=/tmp/raresume
@@ -188,7 +190,7 @@ rm -f $AUTO $SWF
 SW=$SWF run sw $W/append $core $rom "PP_TIMING ra_first_frame"
 r=$(swresult); size=$(stat -c %s $AUTO 2>/dev/null || echo 0)
 case "$r" in
-  "ok bytes=$size raw="*" screen_from=core saving=0 state=$AUTO")
+  "ok bytes=$size raw="*" screen_from=core saving=0 label_ms=-1 state=$AUTO")
     [ $rc = 0 ] && [ ! -e $AUTO.tmp ] && [ ! -e $SWF.tmp ] && [ "$(screen_head $SWF)" = "2 1 240 160 0 0" ] \
       && head -c 4 $AUTO | grep -q '#RZI' && grep -q "^PP_SWITCHER save=ok bytes=" $W/sw.log \
       && ok "switcher: the auto state ($size bytes, compressed) and the frame: $r" || bad "switcher: rc=$rc '$r'" ;;
@@ -228,7 +230,38 @@ for drv in alsa alsathread; do
   case "$(swresult)" in "ok "*" muted=1 screen="*) [ $rc = 0 ] && [ -e $AUTO ] && ok "switcher with $drv: sound closed, saved, rc 0" \
     || bad "switcher with $drv: rc=$rc";; *) bad "switcher with $drv: '$(swresult)'"; grep -i alsa $W/snd-$drv.log | head -5;; esac
 done
+#    A core whose own thread pushes sound without a pause (as Flycast's emulation thread): every push turned away and
+#    the ones under way finished before the driver closes; RetroArch ends normally, the state saved. Five quits each.
+gcc -O2 -shared -fPIC -pthread -o $W/thread_libretro.so /repo/tests/ra_thread_core.c && printf 'game' > $W/roms/test.thr \
+  || bad "the thread test core does not build"
+THR_AUTO=/mnt/games/States/test.state.auto
+for drv in alsa alsathread; do
+  n=0
+  for k in 1 2 3 4 5; do
+    rm -f $THR_AUTO
+    SW=$SWF run thr-$drv-$k "$W/append|$W/snd-$drv" $W/thread_libretro.so $W/roms/test.thr "PP_TIMING ra_first_frame"
+    case "$(swresult)" in "ok "*" muted=1 screen="*) [ $rc = 0 ] && [ -e $THR_AUTO ] && n=$((n + 1)) ;; esac
+    [ $rc = 0 ] && [ -e $THR_AUTO ] || { echo "     thr-$drv-$k: rc=$rc '$(swresult)'"; tail -3 $W/thr-$drv-$k.log; }
+  done
+  [ $n = 5 ] && ok "switcher with $drv and a core's own thread pushing sound: 5 of 5 muted, saved, rc 0" \
+    || bad "switcher with $drv and a core's own thread pushing sound: $n of 5"
+done
 rm -f /etc/asound.conf
+#    The Saving screen is due only for a save still running after 500 ms: never for a quick one (above: label_ms=-1); for
+#    one made slow (PP_SWITCHER_TEST_MS, read only on a test run) at 500 ms, while the save goes on. Null video: not
+#    drawn (saving=0).
+rm -f $AUTO
+export PP_SWITCHER_TEST_MS=900
+TESTLOG=1 SW=$SWF run swslow $W/append $core $rom "PP_TIMING ra_first_frame"
+r=$(swresult)
+ms=$(printf '%s\n' "$r" | sed -n 's/.* ms=\([0-9]*\) .*/\1/p'); lab=$(printf '%s\n' "$r" | sed -n 's/.* label_ms=\([0-9-]*\) .*/\1/p')
+case "$r" in "ok "*" saving=0 label_ms="*" state=$AUTO") [ $rc = 0 ] && [ "${ms:-0}" -ge 900 ] && [ "${lab:--1}" -ge 500 ] \
+  && [ "$lab" -lt 700 ] && ok "switcher, a slow save: the Saving screen due at $lab ms, the save $ms ms" \
+  || bad "switcher, a slow save: rc=$rc '$r'";; *) bad "switcher, a slow save: '$r'";; esac
+SW=$SWF run swslow-off $W/append $core $rom "PP_TIMING ra_first_frame"
+case "$(swresult)" in "ok "*" label_ms=-1 state=$AUTO") ok "switcher: PP_SWITCHER_TEST_MS without a test run does nothing" ;;
+  *) bad "switcher: PP_SWITCHER_TEST_MS outside a test run: '$(swresult)'";; esac
+unset PP_SWITCHER_TEST_MS
 #    savestate_auto_save on: the same file, written once (RetroArch's own auto save skipped for that quit).
 printf 'savestate_auto_save = "true"\n' > $W/autosave
 rm -f $AUTO

@@ -4330,10 +4330,8 @@ class TestHdmi(Sleepy):
         self.assertLess(out.index("first_frame"), out.index("hdmi_switch to=tv"))
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
-    def test_the_switcher_zoom_on_the_tv(self):
-        """A in Recent games on the TV: the zoom starts on Recent games as it was (held at 0) and ends on the Resuming
-        screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 shown
-        scaled to the TV's height."""
+    def switcher_card_on_tv(self):
+        """A cable in, and one GBA game in Recent games with a state and a 720x480 frame."""
         self.cable(True)
         rom = os.path.join(self.games, "Roms", "GBA", "Game.gba")
         state = os.path.join(self.games, "States", "Game.state.auto")
@@ -4346,6 +4344,12 @@ class TestHdmi(Sleepy):
                      struct.pack("<H", 0x07E0) * (16 * 12))
         write(os.path.join(folder, "recent.txt"),
               f"version=1\ngame={rom}\nsystem=GBA\nstate={state}\nframe=game.screen\nplayed_at=1794571200\n")
+
+    def test_the_switcher_zoom_on_the_tv(self):
+        """A in Recent games on the TV: the zoom starts on Recent games as it was (held at 0) and ends on the Resuming
+        screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 shown
+        scaled to the TV's height."""
+        self.switcher_card_on_tv()
         script = self.UP_TV + "press F\nwaitswitcher\nsnap open\npress A\nwaitlog menu_back\nquit\n"
         self.hgo(script, env={"PP_ABN_FREEZE": "0"})
         self.assertEqual(len(self.tv_frame("zoom")), TV_W * TV_H * 4)
@@ -4358,6 +4362,20 @@ class TestHdmi(Sleepy):
         row = last[360 * TV_W * 4:361 * TV_W * 4]
         px = lambda x: row[x * 4:x * 4 + 3]
         self.assertEqual((px(99), px(100), px(1179), px(1180)), (bytes(3), b"\0\xff\0", b"\0\xff\0", bytes(3)))
+
+    def test_after_a_game_on_the_tv_the_menu_not_the_launch_frame(self):
+        """On the TV as on the panel: once the game's picture is up the menu's screen after the game is in the TV's
+        buffer, so RetroArch's restore at its exit shows that ("restored"), never the zoom's picture (the frame's green
+        at the TV's centre)."""
+        self.switcher_card_on_tv()
+        script = self.UP_TV + "press F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
+        self.hgo(script, env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "40", "FAKE_RA_END_RC": "0", "PP_FAKE_GAME_SHOWN_MS": "400"})
+        restored = self.tv_frame("restored")
+        self.assertEqual(len(restored), TV_W * TV_H * 4)
+        centre = (360 * TV_W + 640) * 4
+        self.assertNotEqual(restored[centre:centre + 3], b"\0\xff\0")
+        body = slice(100 * TV_W * 4, TV_H * TV_W * 4)  # under the title bar (its clock)
+        self.assertEqual(restored[body], self.tv_frame("back")[body])
 
     def test_the_tv_has_the_panels_light_off(self):
         self.cable(True)

@@ -1875,6 +1875,48 @@ static int resume_late_picture(const struct pp_launch_req *req, uint64_t t_launc
  * once RetroArch's picture is up, or once the game has ended. Returns the ms to the next call, or -1 when it is over. */
 #define SW_LABEL_MS 1000
 
+/* After the launch, once the game's own picture is up (pp_display_shown: the menu's buffer off the CRTC), the menu's
+ * screen as it will be after the game is drawn once into that buffer. RetroArch's CRTC restore at its exit puts the
+ * buffer back on screen before the menu takes the display back (take_display_back), so that moment shows the menu,
+ * never the launch's last frame (Starting, the zoom's picture, the Resuming box). Checked every GAME_UP_POLL_MS for
+ * GAME_UP_MAX_MS after the launch; KMS only (fb0 is closed through the game), and not for the resume boot's launch (the
+ * menu's start draws after that game). */
+#define GAME_UP_POLL_MS 50
+#define GAME_UP_MAX_MS 30000
+static int g_up_watch;
+static uint64_t g_up_next;
+
+static void game_up_draw(void)
+{
+	g_up_watch = 0;
+	pp_ui_launch_done();
+	pp_ui_draw();
+	g_prev_valid = 0;
+	present();
+	pp_display_snapshot(g_display, "game-up"); /* host tests only */
+}
+
+static void switcher_exit_end(const char *why);
+/* Returns the ms to the next call, or -1 when the watch is over or the zoom's or the fade's frames check it themselves.
+ * Leaving Recent games, the game up ends that (switcher_exit_end "shown", which draws the screen). */
+static int game_up_tick(uint64_t t_launch)
+{
+	if (!g_up_watch || (g_sw_exit && pp_sw_exit_running())) return -1;
+	uint64_t now = pp_now_ms();
+	if (now - t_launch >= GAME_UP_MAX_MS) {
+		g_up_watch = 0;
+		return -1;
+	}
+	if (now < g_up_next) return (int)(g_up_next - now);
+	if (pp_display_shown(g_display)) {
+		g_up_next = now + GAME_UP_POLL_MS;
+		return GAME_UP_POLL_MS;
+	}
+	if (g_sw_exit) switcher_exit_end("shown");
+	else game_up_draw();
+	return -1;
+}
+
 static void switcher_exit_end(const char *why)
 {
 	if (!g_sw_exit) return;
@@ -1883,15 +1925,10 @@ static void switcher_exit_end(const char *why)
 	             g_sw_exit == 1 ? "zoom" : "fade", g_swx.frames, g_swx.label, why,
 	             (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
 	pp_sw_exit_end();
-	/* RetroArch's picture is up before the zoom or the fade was over: the screen that follows it goes into the menu's
-	 * buffer, off screen now, so that RetroArch's restore at its exit shows that for the moment before the menu's own
-	 * frame, not a frame part way. */
-	if (!g_swx.after && !strcmp(why, "shown")) {
-		pp_ui_draw();
-		present();
-	}
 	g_sw_exit = 0;
 	vsync_stop();
+	/* RetroArch's picture is up: the menu's screen after the game into the menu's buffer, off screen now. */
+	if (!strcmp(why, "shown") && g_up_watch) game_up_draw();
 }
 
 static int switcher_exit_tick(void)
@@ -2112,6 +2149,8 @@ static void run_game(const struct pp_launch_req *req)
 	if (port) pid = spawn_port(req);
 	else pid = spawn_game(req, core, runtime_cfg);
 	if (pid < 0) pp_log("fork: %s", strerror(errno));
+	g_up_watch = pid > 0 && pp_display_is_kms(g_display) && !g_resume_launch;
+	g_up_next = 0;
 	memset(&g_swx, 0, sizeof g_swx);
 	if (g_sw_exit && pid > 0) pp_sw_exit_start();
 	else switcher_exit_end("no_game");
@@ -2166,6 +2205,10 @@ static void run_game(const struct pp_launch_req *req)
 #endif
 		if (g_sw_exit) { /* leaving Recent games: its next frame */
 			int t = switcher_exit_tick();
+			if (t >= 0 && (timeout < 0 || t < timeout)) timeout = t;
+		}
+		{
+			int t = game_up_tick(t_launch); /* the game's picture up: the menu's screen after it, off screen */
 			if (t >= 0 && (timeout < 0 || t < timeout)) timeout = t;
 		}
 		/* Never leave this loop with RetroArch still running: a failed poll waits a little and
@@ -2236,6 +2279,7 @@ static void run_game(const struct pp_launch_req *req)
 		if (pp_testlog) pp_log_event("resume_screen_late", "drawn=0 why=game_ended");
 	}
 	switcher_exit_end("ended");
+	g_up_watch = 0;
 	g_vsync_in_game = 0;
 	game_repeat_stop(); /* nothing of it carries into the menu */
 	g_hdmi_recheck_game = 0; /* a recheck still running: the menu takes its end (hdmi_probe_done) */
