@@ -73,7 +73,9 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
-               "artbook-few", "artbook-test-mark", "artbook-refused", "input-test"}
+               "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
+               "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
+               "switcher-slide"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
@@ -353,7 +355,8 @@ class Card:
     def rows(self):
         """The Settings page's rows, in order (src/core/ui.c set_rows, row_kind)."""
         r = ["wifi"] if self.wifi_on else []
-        r += ["volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "clock", "time_zone"]
+        r += ["volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "game_switcher",
+              "clock", "time_zone"]
         if self.time_on:
             r.append("time_auto")
         r += ["game_video", "game_video_audio", "theme", "accent", "text_size", "files"]
@@ -717,6 +720,151 @@ def _resume_picture(c):
     return resume_card(c, "GBA", LONG_GAMES[0], (160, 120, pixel_art(160, 120)))
 
 
+def frame_file(path, w, h, px, shown=(0, 0), screen=(0, 0)):
+    """A frame file as RetroArch's resume and switcher patches write it (src/features/resume.h: PPSC, version 2)."""
+    with open(path, "wb") as fh:
+        fh.write(b"PPSC" + struct.pack("<HHHHIHHHH", 2, 1, w, h, w * h * 2, shown[0], shown[1], screen[0], screen[1]) +
+                 struct.pack(f"<{w * h}H", *px))
+
+
+def tinted(px, r, g, b):
+    """pixel_art's picture with each channel scaled (r, g, b out of 8): another game's frame."""
+    out = []
+    for v in px:
+        out.append(((((v >> 11) & 31) * r // 8) << 11) | ((((v >> 5) & 63) * g // 8) << 5) | ((v & 31) * b // 8))
+    return out
+
+
+def recent_card(c, games):
+    """Recent games (src/features/recent.h): games as (system, rom, frame) newest first, frame (w, h, pixels, shown) or
+    None; each game's rom, its auto state in States and its frame under PaperPlane/recent."""
+    folder = os.path.join(c.games, "PaperPlane", "recent")
+    os.makedirs(folder, exist_ok=True)
+    text = "version=1\n"
+    for i, (system, rom, frame) in enumerate(games):
+        c.games_in(system, rom)
+        path = os.path.join(c.games, "Roms", system, rom)
+        stem = os.path.splitext(rom)[0]
+        state = os.path.join(c.games, "States", stem + ".state.auto")
+        write(state, "a state")
+        name = "none"
+        if frame:
+            name = "%016x.screen" % fnv1a(path)
+            w, h, px, shown = frame
+            frame_file(os.path.join(folder, name), w, h, px, shown)
+        text += f"game={path}\nsystem={system}\nstate={state}\nframe={name}\nplayed_at={FILE_TIME - i}\n"
+    write(os.path.join(folder, "recent.txt"), text)
+
+
+def fnv1a(text):
+    h = 0xcbf29ce484222325
+    for b in text.encode():
+        h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+SW_OPEN = "press F\nwaitswitcher\n"  # Fn/Menu let go: Recent games, every picture in
+
+
+@scene("switcher")
+def _switcher(c):
+    """Recent games (src/features/switcher.h): Fn/Menu alone opens it on the newest game; Right and Left move (a
+    neighbour each side in the middle); X takes a game off; B closes; Fn/Menu again closes. F held with a volume key
+    (the light) opens nothing."""
+    few_systems(c)
+    art = pixel_art(240, 160)
+    recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, art, (0, 0))),
+                    ("SNES", "Chrono Trigger (USA).sfc", (256, 224, tinted(pixel_art(256, 224), 8, 5, 3), (640, 480))),
+                    ("MD", "Sonic the Hedgehog (USA, Europe).md", (320, 224, tinted(pixel_art(320, 224), 3, 6, 8), (0, 0))),
+                    ("NES", "Kirby's Adventure (USA).nes", (256, 240, tinted(pixel_art(256, 240), 8, 8, 2), (0, 0)))])
+    return (OPEN + "down F\npress VOLUP\nup F\nsnap f-with-volume\nsleep 1700\n" + SW_OPEN + "snap first\npress RIGHT\n"
+            "waitswitcher\nsnap second\npress RIGHT\nwaitswitcher\nsnap third\npress RIGHT\npress RIGHT\nwaitswitcher\nsnap last\n"
+            "press LEFT\npress X\nwaitlog switcher_remove\nwaitswitcher\nsnap removed\npress B\nsnap closed\n" + SW_OPEN +
+            "snap again\npress F\nsnap f-closed\nquit\n")
+
+
+@scene("switcher-4x3")
+def _switcher_4x3(c):
+    """A game shown at 4:3 from a frame of another shape (its shown size decides), and one shown smaller than the
+    box (never larger than it was)."""
+    few_systems(c)
+    recent_card(c, [("SNES", "Super Metroid (Japan, USA).sfc", (256, 224, pixel_art(256, 224), (640, 480))),
+                    ("GBA", "Small.gba", (240, 160, tinted(pixel_art(240, 160), 4, 8, 8), (240, 160)))])
+    return OPEN + SW_OPEN + "snap wide\npress RIGHT\nwaitswitcher\nsnap small\nquit\n"
+
+
+@scene("switcher-long")
+def _switcher_long(c):
+    """A long name, cut with "..." to the picture's width; a game with no frame (a box of the bar's colour)."""
+    few_systems(c)
+    recent_card(c, [("GBA", LONG_GAMES[2], (240, 160, pixel_art(240, 160), (0, 0))), ("GBA", LONG_GAMES[3], None)])
+    return OPEN + SW_OPEN + "snap long\npress RIGHT\nwaitswitcher\nsnap no-frame\nquit\n"
+
+
+@scene("switcher-empty")
+def _switcher_empty(c):
+    """No recent games yet."""
+    few_systems(c)
+    return OPEN + SW_OPEN + "snap empty\npress B\nquit\n"
+
+
+@scene("switcher-themes")
+def _switcher_themes(c):
+    """Opened from the other home screens: Hangar - Grid, then Art Book Next."""
+    artbook_card(c)
+    c.settings("theme=hangar-grid\n")
+    recent_card(c, [("GBA", "Game2.gba", (240, 160, pixel_art(240, 160), (0, 0)))])
+    return (OPEN + SW_OPEN + "snap grid\npress B\npress START\n" + c.to_row("theme") + "press RIGHT\npress B\n"
+            "waittheme\n" + SW_OPEN + "snap artbook\npress B\nwaittheme\nsnap artbook-back\nquit\n")
+
+
+@scene("switcher-resume")
+def _switcher_resume(c):
+    """A on Recent games: the Resuming screen over the game's last frame, at the size it was shown."""
+    few_systems(c)
+    recent_card(c, [("GBA", LONG_GAMES[0], (240, 160, pixel_art(240, 160), (720, 480)))])
+    c.auto += ["launching"]
+    return OPEN + SW_OPEN + "press A\nwaitlog menu_back\nquit\n"
+
+
+@scene("switcher-off")
+def _switcher_off(c):
+    """Game switcher Off: Fn/Menu opens nothing."""
+    few_systems(c)
+    c.settings("game_switcher=off\n")
+    recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0)))])
+    return OPEN + "press F\nsleep 200\nsnap off\nquit\n"
+
+
+SW_GAMES = [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0))),
+            ("SNES", "Chrono Trigger (USA).sfc", (256, 224, tinted(pixel_art(256, 224), 8, 5, 3), (640, 480))),
+            ("MD", "Sonic the Hedgehog (USA, Europe).md", (320, 224, tinted(pixel_art(320, 224), 3, 6, 8), (0, 0)))]
+
+
+@scene("switcher-game-list")
+def _switcher_game_list(c):
+    """Opened from a system's game list, scrolled with the cursor part way down: B closes it on the same list, cursor
+    and scroll; a game started from it comes back to that list. F held with a volume key (the light) opens nothing
+    there."""
+    few_systems(c)
+    c.games_in("GBA", *LONG_GAMES)
+    c.games_in("GBA", *[f"Metroid {i}.gba" for i in range(1, 7)])
+    recent_card(c, SW_GAMES)
+    return (OPEN + "press A\nwait\n" + "press DOWN\n" * 14 + "snap list\ndown F\npress VOLUP\nup F\nsleep 1700\n" +
+            SW_OPEN + "snap open\npress B\nsnap closed\n" + SW_OPEN + "press A\nwaitlog menu_back\nsnap back\nquit\n")
+
+
+@scene("switcher-slide")
+def _switcher_slide(c):
+    """Right from the newest game, the slide held past half way (PP_ABN_FREEZE): the incoming picture grown
+    part way from a neighbour's size, the outgoing one shrunk, each border part faded, the new name (it changes at
+    the midpoint)."""
+    few_systems(c)
+    recent_card(c, SW_GAMES)
+    c.env["PP_ABN_FREEZE"] = "0.25"  # src/features/switcher.c slide_off: every slide held there (eased: 0.58 of it)
+    return OPEN + SW_OPEN + "press RIGHT\nwaitswitcher\nsnap half-right\nquit\n"
+
+
 @scene("launch-fail")
 def _launch_fail(c):
     few_systems(c)
@@ -810,8 +958,8 @@ def _input_test(c):
 def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"
-    for kind in ("volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "clock",
-                 "time_zone", "game_video", "game_video_audio", "theme"):
+    for kind in ("volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game",
+                 "game_switcher", "clock", "time_zone", "game_video", "game_video_audio", "theme"):
         s += f"press RIGHT\nsnap {kind}-right\npress LEFT\npress LEFT\nsnap {kind}-left\npress RIGHT\npress DOWN\n"
     return s + "quit\n"
 

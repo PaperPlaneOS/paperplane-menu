@@ -35,6 +35,8 @@
 #include "wifi_screen.h"
 #include "ra_config.h"
 #include "resume.h"
+#include "recent.h"
+#include "switcher.h"
 #include "listing.h"
 #include "settings.h"
 #include "testlog.h"
@@ -94,7 +96,8 @@ static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
  * killed, so that a hung RetroArch cannot hang the device. */
 #define KILL_AFTER_MS 5000
 /* Resume into game: a stop that saves a resume state gets longer, so that a big state on a slow
- * card is not killed half written (Proposed; a Dreamcast state is about 27 MB before compression). */
+ * card is not killed half written (a Dreamcast state is about 27 MB before compression). The game
+ * switcher's exit save (g_sw_save) gets the same. */
 #define KILL_AFTER_RESUME_MS 20000
 
 #define EXIT_CANNOT_START 78 /* FRONTEND_CANNOT_START in PaperPlane's common.sh */
@@ -127,7 +130,14 @@ static const char *g_poweroff_reason = "asleep"; /* power_off's reason then: hol
 static const struct pp_launch_req *g_game_req; /* the game run_game runs; NULL: none, or RetroArch's own menu */
 static int g_resume_asked;      /* this stop asked RetroArch for the resume state (stop_to_power_off) */
 static int g_resume_launch;     /* run_game: the resume boot's launch (resume_launch) */
-static char g_resume_load[640]; /* PP_RESUME_LOAD=<state> for that launch (game_environment), or "" */
+static char g_resume_load[4200]; /* PP_RESUME_LOAD=<state> for that launch (game_environment), or "" */
+/* The game switcher (switcher.h, recent.h). g_sw_save: this launch saves at its exit, RetroArch's
+ * 0008-game-switcher.patch, by PP_SWITCHER_FRAME and PP_SWITCHER_LABEL in its environment (switcher_prepare).
+ * g_sw_resume: a launch from Recent games with the game's state (PP_RESUME_LOAD), behind the Resuming screen over
+ * g_sw_pic. g_last_rc: the last game's exit code. */
+static int g_sw_save, g_sw_resume, g_last_rc;
+static char g_sw_frame[40], g_sw_frame_env[760], g_sw_label_env[400];
+static const struct pp_resume_screen *g_sw_pic;
 
 /* A port (ports.h) runs in its own process group, the pid its id: a stop or kill goes to the whole group
  * (bash, gptokeyb, the game). RetroArch: its one pid, as before. A port has no resume state: a Power hold
@@ -213,11 +223,12 @@ static void present(void)
 	}
 }
 
-/* Art Book Next (ui.h pp_ui_animating): while its carousel moves or a picture fades in,
- * a frame is due 16.667 ms after the last one started (or at once where that has passed), and each is
+/* Art Book Next and Recent games (ui.h pp_ui_animating): while the carousel moves, a picture fades in or the
+ * switcher's row slides, a frame is due 16.667 ms after the last one started (or at once where that has passed), and each is
  * one whole copy to the panel (gfx_rows.h pp_blit_full: every row changes, so no row compare); the next
  * still frame copies the whole screen again. A test boot logs each run of such frames once it ends:
- * moves (0: a fade-in only), frames, frames a second, the drawing's and the copy's milliseconds.
+ * moves (0: a fade-in only), frames, frames a second, the drawing's and the copy's milliseconds (switcher_anim for
+ * the switcher's, artbook_anim and artbook_fadein for Art Book Next's).
  * With the panel's vertical blank (vsync.h, below) a moving frame is due at once after the last one's
  * copy, and waits for the blank after that copy's: one frame each refresh, timed by the panel. */
 static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; } g_anim;
@@ -398,11 +409,11 @@ static void anim_end(void)
 {
 	if (!g_anim.frames) return;
 	vsync_log(); /* the copies' line for the run, before its own */
-	int moves = pp_ui_anim_moves();
+	int sw = pp_sw_anim_moves(), moves = pp_ui_anim_moves(); /* Recent games' slides, or Art Book Next's moves */
 	if (pp_testlog) {
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
-		pp_log_event(moves ? "artbook_anim" : "artbook_fadein",
-		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", moves,
+		pp_log_event(sw ? "switcher_anim" : moves ? "artbook_anim" : "artbook_fadein",
+		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
 	}
@@ -1156,7 +1167,7 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 	}
 	pp_log_event("game_stop_switch", "to=%s resume=%d", to_tv ? "tv" : "panel", g_switch.resume);
 	game_signal(pid, SIGTERM);
-	*kill_at = pp_now_ms() + (g_switch.resume ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
+	*kill_at = pp_now_ms() + (g_switch.resume || g_sw_save ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
 	if (to_tv) hdmi_probe(0);
 }
 
@@ -1455,7 +1466,7 @@ static char **game_environment(void)
 #endif
 	size_t n = 0;
 	while (environ[n]) n++;
-	char **env = calloc(n + 6 + SC_ENV, sizeof *env);
+	char **env = calloc(n + 8 + SC_ENV, sizeof *env);
 	if (!env) return environ;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -1468,6 +1479,7 @@ static char **game_environment(void)
 #endif
 		if (!strncmp(environ[i], "PP_RESUME_LOAD=", 15) || !strncmp(environ[i], "PP_RESUME_TESTLOG=", 18)) continue;
 		if (!strncmp(environ[i], "PP_RA_PORT_MAP=", 15)) continue;
+		if (!strncmp(environ[i], "PP_SWITCHER_", 12)) continue;
 		env[k++] = environ[i];
 	}
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
@@ -1476,6 +1488,10 @@ static char **game_environment(void)
 	if (g_resume_load[0]) { /* the resume boot's launch: RetroArch's resume patch loads it; a test boot logs its parts */
 		env[k++] = g_resume_load;
 		if (pp_testlog) env[k++] = (char *)"PP_RESUME_TESTLOG=1";
+	}
+	if (g_sw_save) { /* the game switcher's exit save (switcher_prepare) */
+		env[k++] = g_sw_frame_env;
+		if (g_sw_label_env[0]) env[k++] = g_sw_label_env;
 	}
 #ifdef PP_SHADER_CACHE_DIR
 	if (with_cache) env[k++] = cache;
@@ -1648,7 +1664,7 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 	pp_log("asking the game to stop: %s, then power off", !strcmp(reason, "hold") ? "Power held" : "asleep for the power-off time");
 	pp_log_event("game_stop_poweroff", "reason=%s resume=%d", reason, g_resume_asked);
 	game_signal(pid, SIGTERM);
-	*kill_at = pp_now_ms() + (g_resume_asked ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
+	*kill_at = pp_now_ms() + (g_resume_asked || g_sw_save ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
 	if (!strcmp(reason, "hold")) pp_volume_set(0); /* not saved: the next start sets the saved volume */
 }
 
@@ -1721,6 +1737,86 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 	             (unsigned long long)stop_ms);
 	return ok;
 }
+/* The game switcher's exit save for this launch (switcher.h): with "Game switcher" on, a game (never a port or
+ * RetroArch's own menu) gets PP_SWITCHER_FRAME, the frame file's path under GAMES/PaperPlane/recent, and
+ * PP_SWITCHER_LABEL, the Saving label drawn now at this screen's layout (tmpfs), so that RetroArch saves its auto
+ * state and last frame at its quit (0008-game-switcher.patch). An old result goes first. */
+static void switcher_prepare(const struct pp_launch_req *req)
+{
+	char dir[700], label[300], path[300];
+	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	int x, y;
+	g_sw_save = 0;
+	if (!req || REQ_IS_PORT(req) || !g_set.game_switcher) return;
+	snprintf(dir, sizeof dir, "%s/" PP_RECENT_DIR, pp_games_root());
+	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+		pp_log("switcher: %s: %s", dir, strerror(errno));
+		return;
+	}
+	pp_recent_frame_name(req->rom, g_sw_frame, sizeof g_sw_frame);
+	snprintf(g_sw_frame_env, sizeof g_sw_frame_env, "PP_SWITCHER_FRAME=%s/%s", dir, g_sw_frame);
+	snprintf(label, sizeof label, "%s/saving-label", run);
+	g_sw_label_env[0] = 0;
+	if (pp_sw_saving_label(label, &x, &y) == 0)
+		snprintf(g_sw_label_env, sizeof g_sw_label_env, "PP_SWITCHER_LABEL=%d,%d,%s", x, y, label);
+	snprintf(path, sizeof path, "%s/switcher-result", run);
+	unlink(path);
+	g_sw_save = 1;
+}
+
+/* After that game: RetroArch's result, and the game at the front of Recent games (recent.h). "ok" with the state as
+ * big as it said: the state and the frame; "fresh" (hardcore) or "unsupported": the frame alone, the game starts
+ * fresh from the list; "failed": the game's entry as it was, at the front; no result (a resume request's stop, a
+ * killed or crashed RetroArch) or "none" (no game): nothing changes. A frame RetroArch did not write goes. */
+static void switcher_after_game(const struct pp_launch_req *req, int rc)
+{
+	static char text[4400];
+	static struct pp_recent_entry e;
+	static struct pp_recent list;
+	char path[700];
+	struct stat st;
+	const char *root = pp_games_root(), *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	long long bytes = -1, screen = 0;
+	g_sw_save = 0;
+	text[0] = 0;
+	snprintf(path, sizeof path, "%s/switcher-result", run);
+	FILE *f = fopen(path, "r");
+	if (f) {
+		if (!fgets(text, sizeof text, f)) text[0] = 0;
+		fclose(f);
+		unlink(path);
+	}
+	text[strcspn(text, "\r\n")] = 0;
+	memset(&e, 0, sizeof e);
+	char *state = strstr(text, " state=");
+	if (state) {
+		snprintf(e.state, sizeof e.state, "%s", state + 7);
+		*state = 0; /* the log's line without the path */
+	}
+	const char *scr = strstr(text, " screen=");
+	if (scr) screen = atoll(scr + 8);
+	int ok = !strncmp(text, "ok ", 3) && sscanf(text, "ok bytes=%lld", &bytes) == 1 && e.state[0] == '/' &&
+	         stat(e.state, &st) == 0 && (long long)st.st_size == bytes;
+	int fresh = !strncmp(text, "fresh ", 6) || !strncmp(text, "unsupported ", 12);
+	int failed = !ok && !fresh && text[0] && strcmp(text, "none");
+	pp_log_event("switcher_save", "result='%s' rc=%d", text[0] ? text : "missing", rc);
+	if (!ok && !fresh && !failed) return;
+	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR "/%s", root, g_sw_frame);
+	if (failed) { /* the entry as it was, moved to the front */
+		int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
+		if (i < 0) return;
+		e = list.e[i];
+	} else {
+		if (!ok) e.state[0] = 0;
+		if (screen > 0) snprintf(e.frame, sizeof e.frame, "%s", g_sw_frame);
+		else unlink(path);
+		snprintf(e.rom, sizeof e.rom, "%s", req->rom);
+		snprintf(e.system, sizeof e.system, "%s", req->sys->folder);
+	}
+	e.played_at = (long long)time(NULL);
+	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
+}
+
 static void game_lid_tick(pid_t pid, uint64_t *power_down_at, uint64_t *kill_at);
 static void game_lid_back(void);
 static void loop_begin(int game);
@@ -1810,6 +1906,10 @@ static void run_game(const struct pp_launch_req *req)
 		/* The game again after the output changed (switch_relaunch): Resuming, the name, the system, no picture. */
 		pp_ui_resuming(req->title, req->sys->title);
 		pp_ui_resume_picture(NULL);
+	} else if (g_sw_resume) {
+		/* A from Recent games (switcher_launch): Resuming, the name, the system, over the game's last frame. */
+		pp_ui_resuming(req->title, req->sys->title);
+		pp_ui_resume_picture(g_sw_pic);
 	} else {
 		pp_ui_launching(req ? req->title : "RetroArch settings");
 	}
@@ -1821,6 +1921,8 @@ static void run_game(const struct pp_launch_req *req)
 		pp_ui_resume_picture(NULL);
 		if (!scr_late) pp_resume_screen_drop();
 	}
+	if (g_sw_resume) pp_ui_resume_picture(NULL);
+	switcher_prepare(req);
 	/* The helper goes first, and is waited for: RetroArch opens the same PCM. */
 	pp_media_shutdown("game");
 	log_latency("game_launch");
@@ -1833,6 +1935,8 @@ static void run_game(const struct pp_launch_req *req)
 			snprintf(extra, sizeof extra, " resume=1");
 		else if (g_switch_launch)
 			snprintf(extra, sizeof extra, " switch=1%s output=%s", g_switch_launch == 2 ? " fresh=1" : "", g_tv ? "tv" : "panel");
+		else if (g_sw_resume)
+			snprintf(extra, sizeof extra, " switcher=1");
 		if (port) pp_log_event("port_launch", "script=%s", req->rom);
 		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->folder, core, req->rom, extra);
 	}
@@ -1993,7 +2097,7 @@ static void run_game(const struct pp_launch_req *req)
 		 * SIGTERM. A second one would make it exit at once, without saving. */
 		if (g_got_term && !kill_at) {
 			if (g_game_group) game_signal(pid, SIGTERM); /* a port's own group is not the session's */
-			kill_at = now + KILL_AFTER_MS;
+			kill_at = now + KILL_AFTER_MS; /* PaperPlane's shutdown waits as long for a game (shutdown.sh), save or not */
 		}
 		if (kill_at && !stop_asked) stop_asked = now;
 		if (kill_at && now >= kill_at) {
@@ -2042,6 +2146,9 @@ static void run_game(const struct pp_launch_req *req)
 	}
 	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
 	g_resume_asked = 0;
+	g_last_rc = rc;
+	int sw_save = g_sw_save; /* the list after the redraw: switcher_after_game */
+	g_sw_save = 0;
 	g_game_req = NULL;
 	if (g_resume_launch) {
 		/* The resumed game has ended: the worker goes on with the start (no scan before a power-off), and the
@@ -2071,18 +2178,20 @@ static void run_game(const struct pp_launch_req *req)
 	int failed = !port ? rc != 0 : pp_ports_exit_failed(status, stop_asked != 0);
 #define GAME_FAILED failed
 	if (!g_got_term && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
-	    !((g_resume_launch || SWITCH_LAUNCH) && rc == PP_RESUME_LOAD_FAILED)) {
+	    !((g_resume_launch || SWITCH_LAUNCH || g_sw_resume) && rc == PP_RESUME_LOAD_FAILED)) {
 		char text[160];
 		snprintf(text, sizeof text, "The game stopped with an error (%d). See PaperPlane/logs.", rc);
 		pp_ui_banner(text);
 	}
 #undef GAME_FAILED
 	if (g_resume_launch || !g_got_term) update_display_info();
-	if (!g_resume_launch && !g_got_term && !RELAUNCH) redraw();
+	/* A from Recent games whose state did not load: the game starts fresh at once (switcher_launch), no menu between. */
+	if (!g_resume_launch && !g_got_term && !RELAUNCH && !(g_sw_resume && rc == PP_RESUME_LOAD_FAILED)) redraw();
 	pp_log_event("menu_back", "ms_since_exit=%llu take_back_ms=%llu draw_ms=%llu display=%s",
 	             (unsigned long long)(pp_now_ms() - t_exit), (unsigned long long)(t_drawn - t_back),
 	             (unsigned long long)(pp_now_ms() - t_drawn), pp_display_name(g_display));
 	pp_display_snapshot(g_display, "back");
+	if (sw_save) switcher_after_game(req, rc);
 
 	pp_input_flush();
 	if (pp_cap.lid) game_lid_back(); /* after the flush: a lid closed now is the menu's to act on (lid_tick) */
@@ -3232,6 +3341,38 @@ static void install_portmaster(void)
 	redraw();
 }
 
+/* A or Y on Recent games (switcher.h): the selected game, A from its auto state (RetroArch's resume load and hold,
+ * PP_RESUME_LOAD) behind the Resuming screen over its last frame, Y or a game with no state fresh. A state that does
+ * not load (RetroArch's PP_RESUME_LOAD_FAILED: the core changed, a damaged file) starts the game fresh at once,
+ * logged. Recent games closes first; back in the menu, the home screen. */
+static void switcher_launch(struct pp_launch_req *req, int resume)
+{
+	static struct pp_recent_entry e;
+	struct pp_resume_screen pic = { 0 };
+	const struct pp_system *sys;
+	char title[256];
+	int have = pp_sw_selected(&e, &sys, title, sizeof title, resume ? &pic : NULL) == 0;
+	pp_ui_switcher_close();
+	if (!have) return;
+	const char *why = !resume ? "restart" : !e.state[0] ? "no_state" : access(e.state, F_OK) != 0 ? "state_missing" : NULL;
+	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", req->sys->folder, !why, why ? " fresh=" : "", why ? why : "");
+	if (!why) {
+		snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s", e.state);
+		g_sw_resume = 1;
+		g_sw_pic = pic.px ? &pic : NULL;
+	}
+	run_game(req);
+	int failed = g_sw_resume && g_last_rc == PP_RESUME_LOAD_FAILED;
+	g_sw_resume = 0;
+	g_sw_pic = NULL;
+	g_resume_load[0] = 0;
+	if (resume) free((void *)pic.px);
+	if (failed && !g_got_term && !g_poweroff_after_game) {
+		pp_log_event("switcher_load_failed", "system=%s", req->sys->folder);
+		run_game(req);
+	}
+}
+
 static void handle_press(enum pp_btn b, int repeat)
 {
 	struct pp_launch_req req;
@@ -3253,11 +3394,17 @@ static void handle_press(enum pp_btn b, int repeat)
 	else if (act == ACT_RA_MENU) open_retroarch_menu();
 	else if (act == ACT_RA_RESET) reset_retroarch();
 	else if (act == ACT_PM_INSTALL) install_portmaster();
+	else if (act == ACT_SW_RESUME || act == ACT_SW_RESTART) switcher_launch(&req, act == ACT_SW_RESUME);
 }
+
+/* Fn/Menu (B_F) is also a modifier (F+Vol, F+Start): it acts alone only when let go with no other key pressed since
+ * it went down (pp_ui_f_released). */
+static int g_f_alone;
 
 static void handle_key(const struct pp_key_event *e)
 {
 	pp_marquee_restart(); /* any key: a scrolling name back to its start (draw.h) */
+	if (e->pressed && e->btn != B_F) g_f_alone = 0;
 	if (e->btn == B_POWER && pp_now_ms() < g_ignore_power_until) {
 		g_lat_skip = 1; /* the press that woke the device */
 		return;
@@ -3277,6 +3424,11 @@ static void handle_key(const struct pp_key_event *e)
 	/* Settings > Input test (input_test.h): every key but Power, pressed or let go, only lights there (no volume,
 	 * no light, no repeat); the power dialog over it has its keys as anywhere. */
 	int itest = pp_itest_active() && pp_itest_takes(e->btn) && !pp_ui_power_asking();
+	if (!e->pressed && e->btn == B_F && g_f_alone) {
+		g_f_alone = 0;
+		pp_ui_f_released();
+		return;
+	}
 	if (e->pressed) {
 		/* A key while the screen is off only turns it on. */
 		if (pp_idle_input(&g_idle, idle_now()) == IDLE_SCREEN_ON) {
@@ -3293,6 +3445,7 @@ static void handle_key(const struct pp_key_event *e)
 			pp_itest_key(e->btn, 1, pp_now_ms());
 			return;
 		}
+		if (e->btn == B_F) g_f_alone = 1;
 		handle_press(e->btn, 0);
 		if (repeats(e->btn)) {
 			g_repeat_btn = e->btn;

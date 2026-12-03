@@ -724,7 +724,7 @@ class TestResumeH700(Base):
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\n"))
 
 
 class TestDeviceFacts(Base):
@@ -2334,23 +2334,23 @@ class TestWifi(WifiBase):
 
     def test_rows_in_the_v4_places(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        r = self.wgo("waitall\npress START\nsnap top\n" + "press DOWN\n" * 8 + "snap time\n" + "press DOWN\n" * 7 +
+        r = self.wgo("waitall\npress START\nsnap top\n" + "press DOWN\n" * 9 + "snap time\n" + "press DOWN\n" * 7 +
                      "snap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         for snap, png in (("top", "30-settings-wifi-row"), ("time", "31-settings-time-auto-row"),
                           ("xfer", "32-settings-xfer-row"), ("ra", "33-settings-ra-row-after-xfer"),
                           ("files", "files-00-settings-row-with-wifi")):
             self.keep(snap, png)
-        # Row by row: Wi-Fi, the eight settings to Time zone, Set time automatically, Show game video,
-        # Game video audio, Systems view, Accent, Text size, Files, File transfer, RetroArch settings, Reset: 19,
+        # Row by row: Wi-Fi, the nine settings to Time zone, Set time automatically, Show game video,
+        # Game video audio, Systems view, Accent, Text size, Files, File transfer, RetroArch settings, Reset: 20,
         # the selection's place tells.
         with open(BIN, "rb") as fh:
             data = fh.read()
         for text in (b"Wi-Fi\0", b"Set time automatically\0", b"File transfer\0", b"Files\0"):
             self.assertIn(text, data)
-        # A opens the row under the cursor: the Wi-Fi screen on row 0, Files on row 15, the transfer
-        # screen on row 16.
-        r = self.wgo("waitall\npress START\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press DOWN\n" * 15 +
+        # A opens the row under the cursor: the Wi-Fi screen on row 0, Files on row 16, the transfer
+        # screen on row 17.
+        r = self.wgo("waitall\npress START\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press DOWN\n" * 16 +
                      "press A\nwaitfiles\npress B\npress DOWN\npress A\nwaitlog xfer_screen on \nsnap xfer-on\npress B\n"
                      "waitlog xfer_screen close\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2392,7 +2392,7 @@ class TestWifi(WifiBase):
               "printf 'k7m2p-x9q4t\\n' >\"$PP_PPXFER_RUN/pass\"\n")
         write(os.path.join(self.xrun, "summary"), "state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\n"
               f"uploading=1\nupload_name_hex={name}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
-        r = self.wgo("waitall\npress START\n" + "press DOWN\n" * 16 + "press A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
+        r = self.wgo("waitall\npress START\n" + "press DOWN\n" * 17 + "press A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("upload", "42-xfer-upload")
         px = self.frame("upload")
@@ -3440,7 +3440,7 @@ class TestMedia(Base):
         self.assertEqual(self.px("after", x + w // 2, y + h // 2), BAR)
 
     def test_the_two_rows_in_the_v4_places(self):
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 8 + "snap rows\npress DOWN\nsnap rows2\n"
+        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 9 + "snap rows\npress DOWN\nsnap rows2\n"
                      "press RIGHT\nquit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("rows", "media-05-settings-rows")
@@ -3451,10 +3451,10 @@ class TestMedia(Base):
         self.assertIn("game_video=on\n", text)
 
     def test_row_order(self):
-        """Volume ... Power button, Resume game, Clock, Time zone, Show game video, Game video audio, Systems view, Accent, Files, the
+        """Volume ... Power button, Resume game, Game switcher, Clock, Time zone, Show game video, Game video audio, Systems view, Accent, Files, the
         RetroArch rows (no Wi-Fi or rtc1 here): the selection on each row, read from the settings each
         toggles."""
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 9 + "press RIGHT\npress DOWN\npress RIGHT\n"
                      "quit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:

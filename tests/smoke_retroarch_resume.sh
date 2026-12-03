@@ -7,8 +7,11 @@
 # and the result; a plain SIGTERM writes nothing; a launch with PP_RESUME_LOAD loads it after the first frame, also
 # with Auto Load State on and an .auto there, and logs the load's parts only with PP_RESUME_TESTLOG=1; a bad or missing
 # file ends RetroArch with 75 before anything is written; RetroArch's own menu gives "none"; a request into a folder
-# that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. Not a timing test. The
-# GPU read-back and the hold need a GPU and KMS: not here (null video).
+# that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. The game switcher's exit
+# save (0008-game-switcher.patch): with PP_SWITCHER_FRAME every quit writes the auto state and the frame, a resume
+# request wins, hardcore writes the frame alone, savestate_auto_save does not write the state twice, the state loads
+# with PP_RESUME_LOAD. Not a timing test. The GPU read-back, the hold and the Saving screen need a GPU and KMS: not here
+# (null video).
 set -u
 CHIP=${CHIP:-rk3326}
 W=/tmp/raresume
@@ -47,14 +50,15 @@ upto() {
 }
 # run NAME APPEND CORE ROM UP [request]: RetroArch until it has logged UP (the line the step's checks need), then
 # SIGTERM, after the menu's request when asked; with LOAD=<file> set before it, the launch has PP_RESUME_LOAD=<file>,
-# with TESTLOG=1 PP_RESUME_TESTLOG=1 (that run only).
+# with TESTLOG=1 PP_RESUME_TESTLOG=1 (that run only), with SW=<file> PP_SWITCHER_FRAME=<file> (that run only).
 run() {
   name=$1 app=$2 r_core=$3 r_rom=$4 r_up=$5 req=${6:-}
-  rm -f $W/run/resume-result $W/$name.log
+  rm -f $W/run/resume-result $W/run/switcher-result $W/$name.log
   if [ "$r_rom" = menu ]; then set -- --menu; else set -- -L "$r_core" "$r_rom"; fi
   if [ -n "${LOAD:-}" ]; then export PP_RESUME_LOAD=$LOAD; else unset PP_RESUME_LOAD; fi
   if [ -n "${TESTLOG:-}" ]; then export PP_RESUME_TESTLOG=1; else unset PP_RESUME_TESTLOG; fi
-  LOAD= TESTLOG=
+  if [ -n "${SW:-}" ]; then export PP_SWITCHER_FRAME=$SW; else unset PP_SWITCHER_FRAME; fi
+  LOAD= TESTLOG= SW=
   $RA --verbose --config $BASE --appendconfig "$W/root/retroarch-protected.cfg|$app" "$@" > $W/$name.log 2>&1 &
   pid=$!
   upto $W/$name.log "$r_up" || bad "$name: no '$r_up' before SIGTERM"
@@ -164,6 +168,56 @@ printf 'cheevos_enable = "true"\ncheevos_hardcore_mode_enable = "true"\n' > $W/h
 LOAD=$STATE run hard "$W/hardcore|$W/append" $core $rom "PP_RESUME load="
 grep -q "^PP_RESUME load=hardcore" $W/hard.log && ! grep -q "load=ok" $W/hard.log && [ $rc = 0 ] \
   && ok "hardcore in the settings: load=hardcore, no load" || { bad "hardcore rc=$rc"; grep PP_RESUME $W/hard.log; }
+
+# 10. The game switcher's exit save: the auto state where savestate_auto_save puts it, then the frame; the result.
+SWF=/mnt/games/PaperPlane/recent/game.screen
+AUTO=/mnt/games/States/test.state.auto
+mkdir -p /mnt/games/PaperPlane/recent
+swresult() { cat $W/run/switcher-result 2>/dev/null; }
+rm -f $AUTO $SWF
+SW=$SWF run sw $W/append $core $rom "PP_TIMING ra_first_frame"
+r=$(swresult); size=$(stat -c %s $AUTO 2>/dev/null || echo 0)
+case "$r" in
+  "ok bytes=$size raw="*" screen_from=core saving=0 state=$AUTO")
+    [ $rc = 0 ] && [ ! -e $AUTO.tmp ] && [ ! -e $SWF.tmp ] && [ "$(screen_head $SWF)" = "2 1 240 160 0 0" ] \
+      && head -c 4 $AUTO | grep -q '#RZI' && grep -q "^PP_SWITCHER save=ok bytes=" $W/sw.log \
+      && ok "switcher: the auto state ($size bytes, compressed) and the frame: $r" || bad "switcher: rc=$rc '$r'" ;;
+  *) bad "switcher: '$r' rc=$rc size=$size"; grep PP_SWITCHER $W/sw.log ;;
+esac
+#    It loads as the resume state does (A on Recent games).
+LOAD=$AUTO run swload $W/append $core $rom "PP_RESUME load="
+grep -q "^PP_RESUME load=ok" $W/swload.log && ok "switcher: the auto state loads with PP_RESUME_LOAD" || bad "switcher: load"
+#    savestate_auto_save on: the same file, written once (RetroArch's own auto save skipped for that quit).
+printf 'savestate_auto_save = "true"\n' > $W/autosave
+rm -f $AUTO
+SW=$SWF run swauto "$W/autosave|$W/append" $core $rom "PP_TIMING ra_first_frame"
+case "$(swresult)" in "ok "*) [ -e $AUTO ] && ! grep -qF "Auto save state to" $W/swauto.log \
+  && ok "switcher with savestate_auto_save: one write" || bad "switcher with savestate_auto_save";;
+  *) bad "switcher with savestate_auto_save: '$(swresult)'";; esac
+#    Without the variable, savestate_auto_save alone writes the .auto as upstream.
+rm -f $AUTO
+run autosave "$W/autosave|$W/append" $core $rom "PP_TIMING ra_first_frame"
+[ -e $AUTO ] && [ ! -e $W/run/switcher-result ] && grep -qF "Auto save state to" $W/autosave.log \
+  && ok "savestate_auto_save alone: upstream's auto state" || bad "savestate_auto_save alone"
+#    A resume request wins: the resume state alone, no switcher result, no .auto.
+rm -f $AUTO $SWF $STATE
+SW=$SWF run swreq $W/append $core $rom "PP_TIMING ra_first_frame" $STATE
+case "$(result)" in "ok bytes="*) [ ! -e $W/run/switcher-result ] && [ ! -e $AUTO ] && [ ! -e $SWF ] \
+  && ok "switcher with a resume request: the resume state alone" || bad "switcher with a resume request";;
+  *) bad "switcher with a resume request: '$(result)'";; esac
+#    Hardcore in the settings: no achievements session here (no network), so RetroArch still allows states and the
+#    state is saved; A on it (PP_RESUME_LOAD with hardcore in the settings) starts the game fresh. An active session's
+#    "fresh" (the frame alone) needs a login: the menu's tests cover its handling.
+rm -f $AUTO
+SW=$SWF run swhard "$W/hardcore|$W/append" $core $rom "PP_TIMING ra_first_frame"
+r=$(swresult)
+LOAD=$AUTO run swhardload "$W/hardcore|$W/append" $core $rom "PP_RESUME load="
+case "$r" in "ok "*|"fresh screen="*) grep -q "^PP_RESUME load=hardcore" $W/swhardload.log \
+  && ok "switcher in hardcore: ${r%% *}, and A starts fresh (load=hardcore)" || bad "switcher in hardcore: load";;
+  *) bad "switcher in hardcore: '$r'";; esac
+#    RetroArch's own menu: none.
+SW=$SWF run swmenu $W/append "" menu "PP_TIMING ra_first_frame"
+[ "$(swresult)" = none ] && [ $rc = 0 ] && ok "switcher in --menu: none" || bad "switcher in --menu: '$(swresult)'"
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
 exit $fail

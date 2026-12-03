@@ -68,6 +68,9 @@ SRC_FILES = src/features/fileops.c src/features/files_screen.c
 # Resume into game (src/features/resume.h): the marker and the core's identity, read by the worker after the
 # settings and written after a game that powers off: never before the first frame.
 SRC_RESUME = src/features/resume.c
+# The game switcher (src/features/switcher.h, recent.h): Recent games and its list, after a game and on Fn/Menu: never
+# before the first frame.
+SRC_SWITCHER = src/features/recent.c src/features/switcher.c
 # The Art Book Next theme, last of all: the carousel systems screen, its theme file's parser, its
 # pack's reader, its drawing and its LZ4 decoder. Only that theme runs any of it, never before the first frame.
 SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
@@ -76,18 +79,20 @@ SRC_VSYNC = src/core/vsync.c
 # Settings > Input test (src/features/input_test.h), last: only that screen runs it, never before the first frame.
 SRC_ITEST = src/features/input_test.c
 SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_ITEST)
+  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
+  $(SRC_ITEST)
 SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_ITEST)
+  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
+  $(SRC_ITEST)
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
-  tests/unit/chip_test.c tests/unit/net_mask_test.c
+  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/recent_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/systems.c src/features/ra_config.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
-  src/features/port_mounts.c src/features/net_mask.c
+  src/features/port_mounts.c src/features/net_mask.c src/features/recent.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).
 INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \

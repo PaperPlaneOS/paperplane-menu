@@ -29,7 +29,7 @@ void test_settings(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-	               "text_size=normal\nresume_game=on\n");
+	               "text_size=normal\nresume_game=on\ngame_switcher=on\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -235,7 +235,7 @@ void test_settings_view_accent(void)
 	const char *older_out = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
-	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\n");
+	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
 		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {

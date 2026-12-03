@@ -1,0 +1,85 @@
+/* PaperPlane menu: the game switcher, Recent games. Fn/Menu on a home screen or a system's game list opens it (ui.c):
+ * a row of the recently played games (recent.h), newest first, each with the frame it exited on. A resumes the
+ * selected game from its auto state, Y starts it fresh, X takes it off the list (its state stays), B or Fn/Menu
+ * closes (the screen under it as it was), Left/Right move. GPL-2.0-only, see LICENSE.
+ *
+ * Layout, from the menu's layout in force (title bar, footer, body font): the selected picture fits a box as wide as
+ * 60 % of the screen (76 % where the screen is narrower than 4:3) and as tall as the room between the title bar and
+ * the two text lines under it allows (SW_TOP_PAD above the block and below it); the game's aspect (its shown size's,
+ * where known), never larger than it was shown on this screen; a SW_BORDER px accent border. Its neighbours: 3/4 of
+ * its height, their own aspect, at SW_SIDE_TINT / 256 of their brightness, SW_SIDE_GAP px from the border, cut by the
+ * screen's sides.
+ * Under it the name (cut with "..." to the picture's width) and "<system>  <n>/<total>" in grey; the block centred
+ * between the bars.
+ *
+ * Moving: the row slides over SW_SLIDE_MS (cubic-out, as Art Book Next's moves). Each picture's place, size, border
+ * and dimming follow the row's position between the two layouts: the incoming one grows from a neighbour's size to
+ * the selected size and brightens, its border fading in, while the outgoing one does the opposite; each frame scales
+ * the selected-size copy in memory (nearest pixel). The name and its line change at the slide's midpoint. A move
+ * during a slide goes on from where the row is, at most SW_SLIDE_PILE items behind.
+ *
+ * Reading: the list and the frames are read and scaled on a thread of its own (nice 19, idle I/O class), the
+ * selected game's first, then outwards, and the neighbours' pictures at the heights the screen asks for; the screen
+ * draws what is ready (a game whose frame is not: a box of the bar's colour). The thread also writes X's removals.
+ * Closing hands the session to the thread, which frees it. */
+#ifndef PP_SWITCHER_H
+#define PP_SWITCHER_H
+
+#include <stddef.h>
+
+#include "pp.h"
+#include "recent.h"
+#include "resume.h"
+#include "systems.h"
+
+#define SW_TOP_PAD 20
+#define SW_BORDER 3
+#define SW_NAME_GAP 14
+#define SW_LINE_GAP 4
+#define SW_SIDE_GAP 24
+#define SW_SIDE_TINT 102 /* 0.40 */
+#define SW_SLIDE_MS 180
+#define SW_SLIDE_PILE 3
+#define SW_TITLE "Recent games"
+#define SW_HINTS "A Resume    Y Restart    X Remove    B Back"
+#define SW_EMPTY "No recent games"
+/* The Saving label (RetroArch's Saving screen): the body font, the margin either side, SW_SAVE_PAD_Y above and below,
+ * centred, SW_SAVE_GAP px above the screen's bottom. */
+#define SW_SAVING "Saving..."
+#define SW_SAVE_PAD_Y 8
+#define SW_SAVE_GAP 24
+
+enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
+
+/* Opens it: the list read from GAMES (root) on the session's thread; wake is called whenever something new is ready
+ * to draw. pp_sw_close: closed, its pictures freed once the thread is done. */
+void pp_sw_open(const char *root, void (*wake)(void));
+void pp_sw_close(void);
+int pp_sw_active(void);
+enum pp_sw_act pp_sw_key(enum pp_btn b);
+/* Between the title bar and the footer, in pp_frame. */
+void pp_sw_draw(pp_px accent);
+const char *pp_sw_hints(void);
+/* The selected game, for a launch: its entry, its system, its name as shown and a copy of its frame (frame->px
+ * allocated, the caller frees it; NULL when there is none; frame NULL: no copy). 0, or -1 when no game is selected. */
+int pp_sw_selected(struct pp_recent_entry *e, const struct pp_system **sys, char *title, size_t tlen,
+                   struct pp_resume_screen *frame);
+/* The selected picture's box at the layout in force, the screen w x h (the rule above). */
+void pp_sw_box(int w, int h, int *bw, int *bh);
+/* The picture's size in the box: the game's aspect, at most the size it was shown at on a w x h screen. A NULL p: a
+ * 4:3 box. */
+void pp_sw_fit(const struct pp_resume_screen *p, int w, int h, int bw, int bh, int *pw, int *ph);
+/* RetroArch's Saving label: SW_SAVING drawn at the layout in force, written to path as a frame file (resume.h's
+ * format: RGB565; its screen size this screen's), and where it goes on this screen. 0 or -1. */
+int pp_sw_saving_label(const char *path, int *x, int *y);
+/* A slide is under way: a frame is due (ui.h pp_ui_animating). */
+int pp_sw_animating(void);
+/* The moves since the last call (main.c's test log of a run of moving frames). */
+int pp_sw_anim_moves(void);
+/* Host tests: Recent games is open with its list and every frame read, every picture it shows made, and nothing
+ * sliding (PP_ABN_FREEZE: a slide held part way counts as still). */
+int pp_sw_settled(void);
+/* Host tests: its regions and texts at the layout in force. 0, or -1 and why. */
+int pp_sw_layout_check(char *why, size_t whylen);
+
+#endif

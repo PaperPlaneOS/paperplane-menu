@@ -68,10 +68,12 @@ PaperPlane/retroarch/                Overrides, remaps and game options saved fr
 PaperPlane/core-options.cfg          Core options, written by RetroArch.
 PaperPlane/core-options-SGB.cfg      Super Game Boy's own options.
 PaperPlane/resume/                   The game to go back to at the next start. Safe to delete.
+PaperPlane/recent/                   Recent games: the list and each game's last frame. Safe to delete.
 
 Buttons in the menu:
   A open or play, B back, L/R a page, L2/R2 next letter. Start: Settings.
   Volume keys: volume. @hotkey_name@ with the volume keys: brightness.
+  @hotkey_name@ alone: Recent games (Settings, Game switcher).
   Tap Power: sleep. Press Power again to wake.
 @lid_menu@
   Hold Power for a second: power off, after asking (Settings can make it power off at once).

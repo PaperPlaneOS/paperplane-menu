@@ -15,6 +15,7 @@ int main(void)
 	test_settings_video();
 	test_resume();
 	test_resume_screen();
+	test_recent();
 	test_idle();
 	test_battery();
 	test_media_index();

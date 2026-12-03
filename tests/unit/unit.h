@@ -39,6 +39,7 @@ void test_settings(void);
 void test_settings_video(void);
 void test_resume(void);
 void test_resume_screen(void);
+void test_recent(void);
 void test_idle(void);
 void test_battery(void);
 void test_media_index(void);

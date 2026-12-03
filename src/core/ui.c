@@ -27,6 +27,7 @@
 #include "bt_screen.h"
 #include "ports.h"
 #include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
+#include "switcher.h"
 
 /* Art Book Next's folder: settings.h PP_ARTBOOK_DIR. */
 #define THEME_DIR PP_ARTBOOK_DIR
@@ -165,7 +166,7 @@ static int layout_check(char *why, size_t whylen)
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
 		PP_LAYOUT_RULE(title_fits(t, title_room), "a title does not fit the title bar");
 	}
-	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test" };
+	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test", SW_TITLE };
 	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
 		PP_LAYOUT_RULE(title_fits(titles[i], title_room), "a title does not fit the title bar");
 	if (pp_chip->bluetooth) {
@@ -277,7 +278,7 @@ int pp_ui_layout_check(void)
 	                                          { 854, 480 }, { 960, 720 }, { 1024, 768 }, { 1280, 720 } };
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
-		about_check, carousel_check, pp_itest_layout_check,
+		about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
 		pp_bsc_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
@@ -381,14 +382,14 @@ static struct {
 
 /* The Settings page's rows: one list for every device, in the order shown, each row only on a device that has it
  * (row_shown). "Wi-Fi" first, then "SSH" and "Bluetooth"; the settings, with "Auto power off" after "Sleep after
- * screen off" and "Set time automatically" after "Time zone"; then the rows that open something: Files, File
- * transfer, Install PortMaster, the two RetroArch rows, Input test, and About last. row_kind(i) is what row i is: a
- * pp_setting_id or a ROW_* above. */
+ * screen off", "Game switcher" after "Resume game" and "Set time automatically" after "Time zone"; then the rows that
+ * open something: Files, File transfer, Install PortMaster, the two RetroArch rows, Input test, and About last.
+ * row_kind(i) is what row i is: a pp_setting_id or a ROW_* above. */
 static const int g_rows[] = {
 	ROW_WIFI, ROW_SSH, ROW_BT,
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
-	SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
-	ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_ABOUT,
+	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT,
+	SET_TEXT_SIZE, ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_ABOUT,
 };
 #define ROWS_MAX ((int)(sizeof g_rows / sizeof g_rows[0]))
 
@@ -410,7 +411,7 @@ static int row_shown(int kind)
 	case SET_SLEEP_POWEROFF: /* the chip's alarm (chip.h): rtc1's when it has one, rtc0's on the RK3326 */
 		if (pp_chip->wake_alarm_rtc1) return pp_autopoweroff_available();
 		return !pp_on_h700();
-	case SET_RESUME_GAME: case ROW_RA_MENU: case ROW_RA_RESET:
+	case SET_RESUME_GAME: case SET_GAME_SWITCHER: case ROW_RA_MENU: case ROW_RA_RESET:
 		return 1;
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO:
 		return 1;
@@ -450,6 +451,7 @@ static void log_settings_rows(void)
 		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { SET_VOLUME, "volume" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
+		{ SET_GAME_SWITCHER, "game-switcher" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
@@ -529,6 +531,10 @@ int pp_ui_text_step(int step)
 static int g_on_tv; /* pp_ui_resized: the TV is the output */
 void pp_ui_resized(int step, int tv)
 {
+	if (pp_sw_active()) { /* its pictures were scaled for the other screen */
+		pp_sw_close();
+		pp_log_event("switcher_close", "why=resized");
+	}
 	g_on_tv = tv;
 	g_step = -1; /* pp_ui_text_step lays out again even at the same step */
 	pp_ui_text_step(step);
@@ -693,7 +699,7 @@ static int art_waiting(void)
 {
 	if (!ui.theme_known || !ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
 	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
-	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING) return 0;
+	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED || pp_ui_systems_known()) return 0;
 	return cr_state() != CR_REFUSED;
 }
@@ -706,7 +712,7 @@ static int art_view(void)
 {
 	if (!ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
 	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
-	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING) return 0;
+	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) return 0;
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return 0;
 	theme_open(0);
@@ -753,6 +759,10 @@ static void artbook_move(int dir)
 
 int pp_ui_animating(void)
 {
+	if (pp_sw_active()) { /* Recent games: its slide */
+		g_abm.active = 0;
+		return pp_sw_animating();
+	}
 	if (!art_view()) { /* another screen: a move left behind stops (a system opened, Settings, a game) */
 		g_abm.active = 0;
 		return 0;
@@ -895,6 +905,22 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		ui.overlay = OV_POWER;
 		return ACT_NONE;
 	}
+	if (pp_sw_active()) {
+		enum pp_sw_act a = pp_sw_key(b);
+		if (a == SW_CLOSE) {
+			pp_sw_close();
+			pp_log_event("switcher_close", "why=b");
+		} else if (a == SW_RESUME || a == SW_RESTART) {
+			static struct pp_recent_entry e;
+			const struct pp_system *sys;
+			if (pp_sw_selected(&e, &sys, out->title, sizeof out->title, NULL) == 0) {
+				snprintf(out->rom, sizeof out->rom, "%s", e.rom);
+				out->sys = sys;
+				return a == SW_RESUME ? ACT_SW_RESUME : ACT_SW_RESTART;
+			}
+		}
+		return ACT_NONE;
+	}
 	if (ui.settings_open) return settings_key(b, changed);
 	if (b == B_START) {
 		open_settings();
@@ -964,6 +990,23 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		break;
 	}
 	return ACT_NONE;
+}
+
+int pp_ui_f_released(void)
+{
+	screen_layout();
+	if (pp_sw_active()) {
+		pp_sw_close();
+		pp_log_event("switcher_close", "why=f");
+		return 1;
+	}
+	/* A home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings in.
+	 * The screen under it stays as it is: closing shows it again, and a game started from it comes back to it. */
+	if (!ui.theme_known || !ui.set || !ui.set->game_switcher) return 0;
+	if (ui.settings_open || ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return 0;
+	ui.banner[0] = 0;
+	pp_sw_open(pp_games_root(), pp_worker_wake_ui);
+	return pp_sw_active();
 }
 
 /* ---- drawing ---- */
@@ -1436,7 +1479,7 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->dir = NULL;
 	w->index = -1;
 	w->art[0] = w->video[0] = w->near_art[0][0] = w->near_art[1][0] = 0;
-	if (ui.overlay != OV_NONE || ui.launching[0] || !split_view()) return 0;
+	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active() || !split_view()) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	int *sel, *top;
 	view_cursor(&sel, &top);
@@ -1802,7 +1845,11 @@ static void draw_screen(void)
 		pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
 		return;
 	}
-	if (ui.settings_open) {
+	if (pp_sw_active()) {
+		draw_title(SW_TITLE);
+		pp_sw_draw(accent());
+		draw_footer(pp_sw_hints());
+	} else if (ui.settings_open) {
 		draw_settings();
 	} else if (art_view()) {
 		draw_artbook(); /* the whole screen: no title bar, its own clock and status */
@@ -1930,6 +1977,12 @@ void pp_ui_resuming(const char *title, const char *system)
 	ui.resuming = 1;
 }
 void pp_ui_resume_picture(const struct pp_resume_screen *pic) { ui.resume_pic = pic; }
+void pp_ui_switcher_close(void)
+{
+	if (!pp_sw_active()) return;
+	pp_sw_close();
+	pp_log_event("switcher_close", "why=launch");
+}
 void pp_ui_launch_done(void) { ui.launching[0] = 0; ui.resuming = 0; ui.resume_pic = NULL; }
 void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text ? text : ""); }
 void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }

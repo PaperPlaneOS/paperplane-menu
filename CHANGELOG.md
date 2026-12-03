@@ -15,6 +15,9 @@ What changed in the PaperPlane menu, newest first.
 - **Ports** (PortMaster) on every device.
 - **Resume into game:** quitting a game saves its state, and the next launch restores it, with the last frame on
   screen until the game is back.
+- **Game switcher:** Fn/Menu on a home screen or a game list opens Recent games, the last 20 games played with the
+  frame each exited on: A resumes, Y restarts, X removes, Left/Right slide between them. Every game's exit saves its
+  state for it (Settings > Game switcher, on by default; off keeps exits fast).
 - **Input test:** Settings > Input test shows every button and stick the device has, lit while held.
 - **Themes:** Settings > Theme: Hangar - List (the default), Hangar - Grid, or Art Book Next, a carousel of the
   systems' artwork.

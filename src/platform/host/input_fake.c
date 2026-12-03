@@ -8,6 +8,7 @@
  *   waitart             until the art area shows a picture or a clip frame
  *   waitclip            until a clip frame is on screen
  *   waitfiles           until the Files screen has nothing running
+ *   waitswitcher        until Recent games is open with its list, frames and pictures in (switcher.h)
  *   waittheme           until the Art Book Next screen has every picture and font in and nothing moves
  *                       (at once when that screen is not shown)
  *   waitlines N PATH    until the file PATH (relative to the working directory or absolute) has
@@ -60,6 +61,7 @@
 #include "input_fake.h"
 #include "media.h"
 #include "platform.h"
+#include "switcher.h"
 #include "ui.h"
 #include "worker.h"
 
@@ -315,6 +317,11 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 	}
 	if (!strcmp(a, "waittheme")) { /* Art Book Next: every picture and font in, nothing moving (ui.h) */
 		if (!pp_ui_theme_settled()) return 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
+	if (!strcmp(a, "waitswitcher")) { /* Recent games: its list, frames and pictures in (switcher.h) */
+		if (!pp_sw_settled()) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}

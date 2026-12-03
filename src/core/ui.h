@@ -15,6 +15,7 @@
  * settings" confirmed. ACT_REBOOT: X in the power dialog. */
 enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
                  ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
+                 ACT_SW_RESUME, ACT_SW_RESTART, /* A and Y on Recent games (switcher.h): the game in *out */
 };
 
 struct pp_launch_req {
@@ -45,6 +46,12 @@ int pp_ui_systems_known(void);
 /* Handles one press (or repeat). Returns what the main loop should do. ACT_SETTING: the
  * setting in *changed was changed in the bound struct, for the caller to apply and save. */
 enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed);
+/* Fn/Menu let go with no other key pressed while it was held (main.c): on a home screen or a system's game list with
+ * "Game switcher" on, Recent games opens over it (switcher.h); on Recent games, it closes. Returns 1 when either
+ * happened. */
+int pp_ui_f_released(void);
+/* Recent games closed (a launch from it). */
+void pp_ui_switcher_close(void);
 /* Redraws pp_frame from the state. Cheap: no I/O. */
 void pp_ui_draw(void);
 void pp_ui_set_battery(const struct pp_battery *b);
@@ -91,8 +98,8 @@ void pp_ui_art_rect(int *x, int *y, int *w, int *h);
  * show) gives the systems list. The decoded pictures are dropped (media.h pp_media_forget). */
 void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask);
 
-/* Art Book Next (carousel.h): a move or a fade-in is on screen, so frames are due every
- * 16.7 ms (main.c); the moves since the last call (the test log's line); the screen has every picture
+/* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
+ * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture
  * and font it shows, is up and nothing moves (host scripts' waittheme; 1 when the screen is not shown). */
 int pp_ui_animating(void);
 int pp_ui_anim_moves(void);

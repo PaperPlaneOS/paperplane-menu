@@ -38,6 +38,7 @@ detects the chip at start-up, and Settings shows only what the device has. Paper
 | Themes: Hangar - List, Hangar - Grid, Art Book Next | Settings > Theme |
 | Box art and video previews | Files beside the games on `GAMES` |
 | Resume into game; RetroArch's menu with F+X | In a game |
+| Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list |
 | File manager, Wi-Fi, SSH, file transfer, time zone, input test | Settings |
 | Bluetooth controllers and HDMI output | Allwinner H700 devices |
 | Ports (PortMaster) | Every device |

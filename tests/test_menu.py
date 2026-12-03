@@ -116,15 +116,37 @@ resume_quit() {
   echo "resume $r" >> "$PAPERPLANE_RUN/ra-args"
   echo "$r" > "$PAPERPLANE_RUN/resume-result"; echo "PP_RESUME save=$r"
 }
+# 0008-game-switcher.patch's part. At a quit with PP_SWITCHER_FRAME and no resume request: the auto state in States
+# (FAKE_SWITCHER_RESULT=ok, the default) and, with FAKE_SWITCHER_FRAME, that frame file at the path; or that result as it
+# is (fresh and unsupported with the frame too; none, failed why=x), in the result file, the log and ra-switcher.
+for a; do game=$a; done
+switcher_quit() {
+  [ -n "$PP_SWITCHER_FRAME" ] || return 0
+  r=${FAKE_SWITCHER_RESULT:-ok}
+  sc="screen=0 screen_from=none saving=0"
+  case "$r" in ok|fresh|unsupported)
+    if [ -n "$FAKE_SWITCHER_FRAME" ]; then
+      cp "$FAKE_SWITCHER_FRAME" "$PP_SWITCHER_FRAME" && sc="screen=$(wc -c < "$PP_SWITCHER_FRAME" | tr -d ' ') screen_from=core saving=1"
+    fi ;;
+  esac
+  if [ "$r" = ok ]; then
+    st="$PAPERPLANE_GAMES/States/$(basename "$game" | sed 's/[.][^.]*$//').state.auto"
+    mkdir -p "$PAPERPLANE_GAMES/States" && printf 'a switcher state' > "$st"
+    r="ok bytes=16 raw=16 ms=1 $sc state=$st"
+  elif [ "$r" = fresh ] || [ "$r" = unsupported ]; then r="$r $sc"; fi
+  echo "switcher $r" >> "$PAPERPLANE_RUN/ra-switcher"
+  echo "$r" > "$PAPERPLANE_RUN/switcher-result"; echo "PP_SWITCHER save=$r"
+}
+quit_saves() { if [ -f "$PAPERPLANE_RUN/resume-request" ]; then resume_quit; else switcher_quit; fi; }
 # Up: the game's first "ingame" line waits for this file (PP_FAKE_GAME_UP, src/platform/host/input_fake.c), the mode's TERM
 # trap set first (the same trap as its case below). A new script's first run on macOS can take from 15 ms to over 1.5 s: a
 # stop asked for before this found no trap. quit (slowterm, baseterm) is set before the trap: a stop that comes before
 # the mode's loop is kept.
 quit=0
 case "$FAKE_RA_MODE" in
-  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit 0' TERM ;;
+  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; exit 0' TERM ;;
   ignore) trap '' TERM ;;
-  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; quit=1' TERM ;;
+  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; quit=1' TERM ;;
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM ;;
 esac
 [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
@@ -140,19 +162,19 @@ case "$FAKE_RA_MODE" in
   fail) exit 1 ;;
   # RetroArch's key lines on the RG SP (its ra_log, test boots only): never the V4's.
   errlog) echo "[ERROR] stand-in error line"; echo "[KMS] stand-in driver line"; exit 0 ;;
-  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit 0' TERM; i=0; while [ $i -lt ${FAKE_RA_WAIT:-400} ]; do sleep 0.02; i=$((i+1)); done; exit 5 ;;
+  wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; exit 0' TERM; i=0; while [ $i -lt ${FAKE_RA_WAIT:-400} ]; do sleep 0.02; i=$((i+1)); done; exit 5 ;;
   ignore) trap '' TERM; while :; do sleep 0.02; done ;;
   # RetroArch's own menu: "Save Current Configuration", sent to GAMES by the patch.
   save) printf 'saved_by = "fake"\n' > "$PP_RA_CONFIG_SAVE"; echo "PP_CONFIG_SAVED $PP_RA_CONFIG_SAVE"; exit 0 ;;
   # Takes a while to close after SIGTERM, as a big save state would; counts every SIGTERM.
-  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; quit=1' TERM; i=0
+  slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; quit=1' TERM; i=0
     while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
     i=0; while [ $i -lt 75 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
   # PaperPlane powering off: the whole session gets SIGTERM, the menu and RetroArch alike.
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM; sleep 0.3; kill -TERM $PPID $$
     i=0; while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
     i=0; while [ $i -lt 25 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
-  *) sleep 0.05; exit 0 ;;
+  *) sleep 0.05; switcher_quit; exit 0 ;;
 esac
 """
 
@@ -481,7 +503,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
                                         "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -595,6 +617,7 @@ class TestSystemsSettingsAndPower(Base):
                   "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: Never, 5 m ... 8 h, then it stops
                   "press DOWN\npress A\n"           # power button: at once
                   "press DOWN\n"                    # resume game: left On
+                  "press DOWN\n"                    # game switcher: left On
                   "press DOWN\npress RIGHT\n"       # clock 12-hour
                   "press DOWN\n" + "press RIGHT\n" * 21 +  # time zone: UTC, then 21 east, India
                   "snap s1\npress B\nsnap s2\nwaitlog settings_saved\nquit\n")
@@ -605,7 +628,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1746,7 +1769,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), teal)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
         r = self.menu.go("waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1781,7 +1804,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1793,7 +1816,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\n" + "press UP\n" * 6 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -1805,7 +1828,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -2164,7 +2187,8 @@ class TestRetroArchSettings(Base):
 
     def test_hung_retroarch_is_killed_after_5_s(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        settings_file(self.games, "resume_game=off\n")  # no resume state asked for: the 5 s stop (TestResume: 20 s)
+        # No resume state and no switcher save asked for: the 5 s stop (TestResume and TestSwitcher: 20 s).
+        settings_file(self.games, "resume_game=off\ngame_switcher=off\n")
         r = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 7000\nquit\n",
                     env={"FAKE_RA_MODE": "ignore"}, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2554,6 +2578,292 @@ class TestResume(Base):
 # command returns at once and changes run/ppwifi's files a little later, as the real one does.
 # Fields live in f_<key> files; every change rewrites summary whole. FAKE_WRONG_HEX: that
 # network fails with wrong_password unless the password is FAKE_RIGHT_PSK.
+def ppsc(w, h, colour=0x07E0, shown=(0, 0)):
+    """A frame file as RetroArch's resume and switcher patches write it (src/features/resume.h: PPSC, version 2)."""
+    return (b"PPSC" + struct.pack("<HHHHIHHHH", 2, 1, w, h, w * h * 2, shown[0], shown[1], 0, 0) +
+            struct.pack("<H", colour) * (w * h))
+
+
+class TestSwitcher(Base):
+    """The game switcher (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
+    through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
+    home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
+    slide; Off saves nothing and opens nothing."""
+    ROM = "Metroid (USA).gba"
+    PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"  # the first game of the first system, ended by itself
+    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+
+    def setUp(self):
+        super().setUp()
+        self.rom = os.path.join(self.games, "Roms", "GBA", self.ROM)
+        touch(self.rom, b"rom bytes")
+        self.recent = os.path.join(self.games, "PaperPlane", "recent")
+        self.list = os.path.join(self.recent, "recent.txt")
+        self.state = os.path.join(self.games, "States", "Metroid (USA).state.auto")
+        self.frame = os.path.join(self.tmp, "frame.screen")
+        touch(self.frame, ppsc(16, 12))
+
+    def go(self, script, env=None, timeout=30):
+        r = self.menu.go(script, env=env, timeout=timeout)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def ra_env(self):
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines() if "=" in line)
+
+    def ra_args(self):
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            return fh.read()
+
+    def ra_switcher(self):
+        """The stand-in's switcher saves, one line each."""
+        try:
+            with open(os.path.join(self.run_dir, "ra-switcher")) as fh:
+                return fh.read()
+        except FileNotFoundError:
+            return ""
+
+    def entries(self):
+        """recent.txt's entries, newest first, as dicts."""
+        out = []
+        with open(self.list) as fh:
+            lines = fh.read().splitlines()
+        self.assertEqual(lines[0], "version=1")
+        for line in lines[1:]:
+            k, v = line.split("=", 1)
+            if k == "game":
+                out.append({})
+            out[-1][k] = v
+        return out
+
+    def card(self, *games):
+        """recent.txt with these (rom, state or None, frame bytes or None) GBA games, newest first."""
+        text = "version=1\n"
+        for i, (rom, state, frame) in enumerate(games):
+            path = os.path.join(self.games, "Roms", "GBA", rom)
+            touch(path, b"rom")
+            name = "none"
+            if frame is not None:
+                name = f"frame{i}.screen"
+                touch(os.path.join(self.recent, name), frame)
+            if state:
+                touch(state, b"a state")
+            text += f"game={path}\nsystem=GBA\nstate={state or 'none'}\nframe={name}\nplayed_at={1794571200 - i}\n"
+        touch(self.list, text.encode())
+
+    def test_every_exit_saves_the_state_and_the_frame(self):
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
+        env = self.ra_env()
+        frame = env["PP_SWITCHER_FRAME"]
+        self.assertTrue(frame.startswith(self.recent + "/") and frame.endswith(".screen"), frame)
+        self.assertIn("switcher ok", self.ra_switcher())
+        self.assertRegex(out, r"switcher_save result='ok bytes=16 raw=16 ms=1 screen=\d+ screen_from=core saving=1' rc=0")
+        [e] = self.entries()
+        self.assertEqual((e["game"], e["system"], e["state"], e["frame"]), (self.rom, "GBA", self.state, os.path.basename(frame)))
+        with open(frame, "rb") as fh, open(self.frame, "rb") as src:
+            self.assertEqual(fh.read(), src.read())
+        self.assertFalse(os.path.exists(self.list + ".tmp"))
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "switcher-result")))
+        # The Saving label: "Saving..." in the body font on the bar's colour, centred, 24 px above the screen's bottom.
+        x, y, label = env["PP_SWITCHER_LABEL"].split(",", 2)
+        with open(label, "rb") as fh:
+            d = fh.read()
+        m, v, f, w, h, n, sw_, sh_, scr_w, scr_h = struct.unpack("<4sHHHHIHHHH", d[:24])
+        self.assertEqual((m, v, f, w, h, n, len(d)), (b"PPSC", 2, 1, 9 * 12 + 32, 24 + 16, w * h * 2, 24 + w * h * 2))
+        self.assertEqual((int(x), int(y)), ((scr_w - w) // 2, scr_h - 24 - h))
+        self.assertEqual((scr_w, scr_h), (720, 540))
+        bar = ((0x1C >> 3) << 11) | ((0x23 >> 2) << 5) | (0x2C >> 3)
+        self.assertEqual(struct.unpack("<H", d[24:26])[0], bar)
+        # The same game again: one entry, at the front; another game in front of it; newest first.
+        other = os.path.join(self.games, "Roms", "GBA", "Zelda.gba")
+        touch(other, b"rom")
+        self.go("waitall\npress A\nwait\npress DOWN\npress A\nwaitlog menu_back\nquit\n")
+        self.go(self.PLAY + "quit\n")
+        self.assertEqual([e["game"] for e in self.entries()], [self.rom, other])
+        self.assertEqual(self.entries()[0]["frame"], "none")  # no frame this time: the old one went
+        self.assertFalse(os.path.exists(frame))
+
+    def test_retroarch_s_own_menu_and_ports_save_nothing(self):
+        out = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n")
+        self.assertIn("ra_menu_launch", out)
+        self.assertNotIn("PP_SWITCHER_FRAME", self.ra_env())
+        self.assertNotIn("switcher_save", out)
+        self.assertFalse(os.path.exists(self.list))
+
+    def test_fn_alone_opens_and_closes_it(self):
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        # F with a volume key (the light), F with Start: a modifier, nothing opens. F alone opens; F again closes.
+        out = self.go("waitall\nwait\ndown F\npress VOLUP\nup F\ndown F\npress UP\nup F\nsleep 200\nsnap no\npress F\n"
+                      "waitswitcher\nsnap open\npress F\nsleep 100\nsnap closed\nquit\n")
+        self.assertEqual(out.count("switcher_open"), 1, out)
+        self.assertIn("switcher_close why=f", out)
+        self.assertIn("switcher_read games=1 frames=1", out)
+        self.assertNotEqual(self.pixels("no"), self.pixels("open"))
+        self.assertEqual(self.pixels("no")[60 * 720 * 4:400 * 720 * 4], self.pixels("closed")[60 * 720 * 4:400 * 720 * 4])
+        # Not in Settings; B closes it.
+        out = self.go("waitall\nwait\npress START\npress F\nsleep 100\npress B\npress F\nwaitswitcher\npress B\nsleep 100\nquit\n")
+        self.assertEqual(out.count("switcher_open"), 1, out)
+        self.assertIn("switcher_close why=b", out)
+
+    def game_list(self, n=20):
+        """GBA with n more games than the switcher's: more than a screen of them."""
+        for i in range(n):
+            touch(os.path.join(self.games, "Roms", "GBA", f"Game {i:02}.gba"), b"rom")
+
+    def test_a_game_list_opens_it_and_gets_it_back(self):
+        # Fn/Menu alone in a system's game list, scrolled with the cursor part way down: Recent games over it. B, or
+        # Fn/Menu again, closes it on the same list, cursor and scroll; a game started from it comes back to that list.
+        self.game_list()
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        body = slice(60 * 720 * 4, 540 * 720 * 4)  # under the title bar (its clock)
+        out = self.go("waitall\nwait\npress A\nwait\n" + "press DOWN\n" * 16 + "press UP\nsleep 100\nsnap list\npress F\n"
+                      "waitswitcher\nsnap open\npress B\nsleep 100\nsnap b\npress F\nwaitswitcher\npress F\nsleep 100\nsnap f\n"
+                      "press F\nwaitswitcher\npress A\nwaitlog menu_back\nsleep 100\nsnap back\nquit\n")
+        self.assertEqual(out.count("switcher_open"), 3, out)
+        self.assertIn("switcher_close why=b", out)
+        self.assertIn("switcher_close why=f", out)
+        self.assertIn("switcher_launch system=GBA resume=1", out)
+        self.assertRegex(out, r"game_launch system=GBA .*rom=" + re.escape(self.rom) + r" switcher=1\n")
+        listed = self.pixels("list")[body]
+        self.assertNotEqual(self.pixels("open")[body], listed)
+        for name in ("b", "f", "back"):
+            self.assertEqual(self.pixels(name)[body], listed, name)
+
+    def test_fn_combos_in_a_game_list_stay_as_they_were(self):
+        # In a game list F is a modifier as before: F with a volume key sets the light, F with Up moves the cursor,
+        # and neither opens Recent games; F with Start asks for the text menu where the device has one.
+        self.game_list()
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        facts = os.path.join(self.tmp, "paperplane-device")
+        with open(facts, "w") as fh:
+            fh.write("PP_CAP_TEXT_MENU='1'\n")
+        body = slice(60 * 720 * 4, 540 * 720 * 4)
+        out = self.go("waitall\nwait\npress A\nwait\npress DOWN\npress DOWN\nsleep 100\nsnap before\ndown F\npress VOLUP\nup F\n"
+                      "down F\npress UP\nup F\nsleep 200\nsnap after\npress UP\nsleep 100\nsnap up\ndown F\npress START\n",
+                      env={"PP_DEVICE_FACTS": facts})
+        self.assertNotIn("switcher_open", out)
+        self.assertIn("host brightness", out)
+        self.assertNotEqual(self.pixels("after")[body], self.pixels("before")[body])  # the cursor moved up one
+        with open(os.path.join(self.run_dir, "request")) as fh:
+            self.assertEqual(fh.read().strip(), "menu")
+
+    def test_left_right_slide_and_chain(self):
+        # Right and Left slide (a run of moving frames, its test-log line); held Right chains to the last game, at the
+        # same frame as stepping there one press at a time; Left at the first game does nothing.
+        games = [(f"G{i}.gba", os.path.join(self.games, "States", f"G{i}.state.auto"), ppsc(16, 12, colour=0x1F << i))
+                 for i in range(4)]
+        self.card(*games)
+        out = self.go(self.OPEN + "press LEFT\nsleep 300\ndown RIGHT\nsleep 900\nup RIGHT\nwaitswitcher\nsnap held\n"
+                      "press LEFT\npress LEFT\npress LEFT\nwaitswitcher\nsnap first\npress RIGHT\nwaitswitcher\npress RIGHT\n"
+                      "waitswitcher\npress RIGHT\nwaitswitcher\nsnap stepped\nquit\n", env={"pp_testlog": "1"})
+        runs = [(int(m), int(f)) for m, f in re.findall(r"switcher_anim moves=(\d+) frames=(\d+)", out)]
+        self.assertEqual(sum(m for m, _ in runs), 9, out)  # 3 held, 3 Left, 3 Right: nothing for the first Left
+        self.assertTrue(all(f > m for m, f in runs), out)
+        body = slice(60 * 720 * 4, 540 * 720 * 4)
+        self.assertEqual(self.pixels("held")[body], self.pixels("stepped")[body])
+        self.assertNotEqual(self.pixels("held")[body], self.pixels("first")[body])
+
+    def test_off_saves_nothing_and_opens_nothing(self):
+        self.card(("Kept.gba", None, None))
+        with open(self.list, "rb") as fh:
+            before = fh.read()
+        settings_file(self.games, "game_switcher=off\n")
+        out = self.go(self.PLAY + "press F\nsleep 200\nquit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
+        self.assertIn("game_switcher=0", out)
+        self.assertFalse([k for k in self.ra_env() if k.startswith("PP_SWITCHER")])
+        self.assertEqual(self.ra_switcher(), "")
+        self.assertNotIn("switcher_", out)
+        self.assertFalse(os.path.exists(self.state))
+        with open(self.list, "rb") as fh:
+            self.assertEqual(fh.read(), before)  # kept on the card, not shown
+
+    def test_a_resumes_from_the_state_y_restarts(self):
+        self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))))
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertIn("switcher_launch system=GBA resume=1", out)
+        self.assertIn("PP_RESUME_LOAD=" + self.state, "PP_RESUME_LOAD=" + self.ra_env().get("PP_RESUME_LOAD", ""))
+        self.assertIn("load " + self.state, self.ra_args())
+        self.assertRegex(out, r"game_launch system=GBA .* switcher=1\n")
+        self.assertIn("switcher_close why=launch", out)
+        # The Resuming screen over the frame: no title bar, the picture darkened (RESUME_TINT) behind the lines.
+        panel = self.pixels("launching")
+        self.assertEqual(panel[(5 * 720 + 5) * 4:(5 * 720 + 5) * 4 + 3], b"\0\0\0")
+        g = (0x3F << 2 | 0x3F >> 4) * 77 // 256
+        self.assertEqual(panel[(60 * 720 + 360) * 4:(60 * 720 + 360) * 4 + 3], bytes((0, g, 0)))
+        out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
+        self.assertIn("switcher_launch system=GBA resume=0 fresh=restart", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertNotIn("load ", self.ra_args())
+
+    def test_a_state_that_does_not_load_starts_the_game_fresh(self):
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nwaitlog menu_back\nquit\n", env={"FAKE_RESUME_LOAD": "fail"})
+        self.assertIn("game_exit rc=75", out)
+        self.assertIn("switcher_load_failed system=GBA", out)
+        self.assertEqual(out.count(" game_launch system="), 2)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())  # the second launch: fresh
+        self.assertNotIn("host banner", out)
+        self.assertLess(out.index("switcher_load_failed"), out.rindex("game_launch"))
+
+    def test_no_state_starts_fresh(self):
+        # Hardcore: the frame alone; A starts the game fresh. A state the user deleted: the same.
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "fresh", "FAKE_SWITCHER_FRAME": self.frame})
+        self.assertRegex(out, r"switcher_save result='fresh screen=\d+ screen_from=core saving=1' rc=0")
+        [e] = self.entries()
+        self.assertEqual(e["state"], "none")
+        self.assertNotEqual(e["frame"], "none")
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_SWITCHER_RESULT": "fresh"})
+        self.assertIn("switcher_launch system=GBA resume=0 fresh=no_state", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.card((self.ROM, self.state, None))
+        os.remove(self.state)
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_SWITCHER_RESULT": "none"})
+        self.assertIn("switcher_launch system=GBA resume=0 fresh=state_missing", out)
+
+    def test_x_takes_a_game_off_and_keeps_its_state(self):
+        other = os.path.join(self.games, "States", "Other.state.auto")
+        self.card((self.ROM, self.state, ppsc(16, 12)), ("Other.gba", other, ppsc(8, 8)))
+        frame0 = os.path.join(self.recent, "frame0.screen")
+        out = self.go(self.OPEN + "press X\nwaitlog switcher_remove\nwaitswitcher\nsnap after\npress B\nquit\n")
+        self.assertIn("switcher_remove ok=1", out)
+        self.assertEqual([e["game"] for e in self.entries()], [os.path.join(self.games, "Roms", "GBA", "Other.gba")])
+        self.assertFalse(os.path.exists(frame0))
+        self.assertTrue(os.path.exists(self.state))
+
+    def test_a_failed_save_keeps_the_entry_and_none_changes_nothing(self):
+        other = os.path.join(self.games, "States", "Zelda.state.auto")
+        self.card(("Zelda.gba", other, ppsc(8, 8)), (self.ROM, self.state, ppsc(16, 12)))
+        before = self.entries()
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "none"})  # Metroid is the first game listed
+        self.assertIn("switcher_save result='none' rc=0", out)
+        self.assertEqual(self.entries(), before)
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "failed why=nospace saving=1"})
+        after = self.entries()
+        self.assertEqual(after[0]["game"], self.rom)  # the old entry, moved to the front
+        self.assertEqual((after[0]["state"], after[0]["frame"]), (self.state, "frame1.screen"))
+        self.assertEqual(after[1]["game"], before[0]["game"])
+
+    def test_a_power_hold_without_resume_saves_with_the_longer_stop(self):
+        settings_file(self.games, "resume_game=off\n")
+        out = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        self.assertIn("game_stop_poweroff reason=hold resume=0", out)
+        self.assertIn("switcher ok", self.ra_switcher())
+        self.assertLess(out.index("switcher_save result='ok"), out.index("power_off reason=hold"))
+        self.assertEqual(self.entries()[0]["game"], self.rom)
+        # The limit as logic: g_sw_save gives the stop KILL_AFTER_RESUME_MS (20 s), as a resume state's.
+        with open(os.path.join(ROOT, "src", "core", "main.c")) as fh:
+            src = fh.read()
+        self.assertIn("(g_resume_asked || g_sw_save ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS)", src)
+        # With Resume game on, the resume state alone: no switcher save at that stop.
+        settings_file(self.games, "")
+        os.remove(os.path.join(self.run_dir, "ra-switcher"))
+        out = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        self.assertIn("resume ok", self.ra_args())
+        self.assertNotIn("switcher ok", self.ra_switcher())
+        self.assertIn("switcher_save result='missing'", out)
+
+
 FAKE_PPWIFI = r"""#!/bin/sh
 R=$PP_PPWIFI_RUN
 set_f() { printf '%s' "$2" >"$R/f_$1"; }
@@ -2964,8 +3274,8 @@ class TestClock(Base):
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # Settings: Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
-        # Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 8 + "snap z0\npress LEFT\nsnap z1\n" + \
+        # Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 9 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -3003,8 +3313,8 @@ class TestTimeAuto(WifiCase):
             return fh.read().splitlines()
 
     # Rows: Wi-Fi, Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
-    # Clock, Time zone, then "Set time automatically" (row 10).
-    TO_ROW = "press DOWN\n" * 10
+    # Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
+    TO_ROW = "press DOWN\n" * 11
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -3034,7 +3344,7 @@ class TestTimeAuto(WifiCase):
 
     def test_no_row_without_the_sntp_client(self):
         os.remove(self.sntp)
-        # Row 10 is then the next setting ("Show game video"): A there changes it, no pptime call.
+        # Row 11 is then the next setting ("Show game video"): A there changes it, no pptime call.
         r = self.go("waitall\npress START\n" + self.TO_ROW + "press A\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.time_calls(), [])
@@ -3130,8 +3440,8 @@ class TestSsh(WifiCase):
 # The Settings page's rows in order, as each platform shows them (src/core/ui.c g_rows and row_shown: one list for every
 # device; the host build logs them when Settings opens). V4_ROWS: this platform's (the A10 Mini V4 and the R36S on 4.4,
 # and rkml's on 7.2) with everything of Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["volume", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game", "clock",
-               "time-zone", "[time-auto]", "game-video", "game-video-audio", "theme", "accent", "text-size", "files",
+V4_SETTINGS = ["volume", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
+               "game-switcher", "clock", "time-zone", "[time-auto]", "game-video", "game-video-audio", "theme", "accent", "text-size", "files",
                "[xfer]", "ra-menu", "ra-reset", "input-test", "about"]
 
 
@@ -5327,7 +5637,7 @@ class TestTheme(Base):
 
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
                     "quit\n", env={"pp_testlog": "1"})
         self.assertIn("theme=hangar-grid", r.stdout)  # the file's grid
         self.assertRegex(r.stdout, r" theme_file ok=1")
@@ -5375,7 +5685,7 @@ class TestTheme(Base):
         on the R36S and the RG SP). test_a_fade_ends_on_a_whole_frame_however_late: the same with the menu stalled
         through the fade."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
@@ -5393,7 +5703,7 @@ class TestTheme(Base):
         150 ms fade. The fade still ends on a frame of its own, every picture whole, so it has its run and line (the
         frames before the stop, if any, are its too)."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 11 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
