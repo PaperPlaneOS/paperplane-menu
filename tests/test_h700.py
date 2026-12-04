@@ -276,7 +276,7 @@ class TestScreens(Base):
                     "press A\nwait\nsnap games\npress DOWN\npress DOWN\npress DOWN\nsnap longname\n"
                     "press UP\npress UP\npress UP\nsnap folder\npress A\nwait\nsnap empty\npress B\n"
                     "press DOWN\npress A\nsnap back\npress B\n"
-                    "press START\nsnap settings\npress UP\nsnap settings-last\npress DOWN\npress DOWN\n"
+                    "press START\nsnap settings\npress UP\nsnap settings-last\npress DOWN\npress DOWN\npress DOWN\n"
                     "press RIGHT\nsnap settings-changed\npress B\n"
                     "down F\npress VOLUP\nup F\nsnap light\nwaitlog settings_saved\n"
                     "down POWER\nsleep 1100\nup POWER\nsnap power\npress B\nquit\n")
@@ -724,10 +724,10 @@ class TestResumeH700(Base):
                          bytes((0, 0, 255 * 77 // 256)))  # the top left pixel, red, darkened: BGRX
 
     def test_the_row_after_power_button(self):
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\nwaitlog settings_saved\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\n"))
 
 
 class TestDeviceFacts(Base):
@@ -1290,7 +1290,7 @@ class TestAutoPowerOff(Sleepy):
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
         # Volume, Brightness, Screen off after, Sleep after screen off, Auto power off: the fifth row.
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 4 + "snap row\npress RIGHT\nsnap five\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("row", "43-settings-auto-power-off")
         self.keep("five", "44-settings-auto-power-off-5m")
@@ -1301,7 +1301,7 @@ class TestAutoPowerOff(Sleepy):
         got = []
         self.settings("")
         for n in range(1, 10):
-            r = self.go("waitall\npress START\n" + "press DOWN\n" * 4 + "press RIGHT\n" * n + "quit\n")
+            r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\n" * n + "quit\n")
             got.append(int(self.saved().split("sleep_poweroff_s=")[1].split()[0]))
             self.settings("")
         self.assertEqual(got, [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 28800])
@@ -1309,7 +1309,7 @@ class TestAutoPowerOff(Sleepy):
     def test_rtc1_missing_the_row_is_hidden_and_nothing_armed(self):
         shutil.rmtree(self.rtc1)
         self.settings("sleep_poweroff_s=300\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 4 + "press RIGHT\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("power_button=off\n", self.saved())  # the fifth row is Power button (hold)
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
@@ -1326,7 +1326,7 @@ class TestAutoPowerOff(Sleepy):
         os.makedirs(os.path.join(self.rtc1, "wakealarm"))  # there, but no write goes in
         self.settings("sleep_poweroff_s=300\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nsleep 800\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\n"
-                    "press START\n" + "press DOWN\n" * 4 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+                    "press START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertEqual(out.count("autopoweroff available=0 reason=refused rc="), 1)
@@ -2337,23 +2337,23 @@ class TestWifi(WifiBase):
 
     def test_rows_in_the_v4_places(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        r = self.wgo("waitall\npress START\nsnap top\n" + "press DOWN\n" * 9 + "snap time\n" + "press DOWN\n" * 7 +
+        r = self.wgo("waitall\npress START\nsnap top\n" + "press DOWN\n" * 10 + "snap time\n" + "press DOWN\n" * 7 +
                      "snap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         for snap, png in (("top", "30-settings-wifi-row"), ("time", "31-settings-time-auto-row"),
                           ("xfer", "32-settings-xfer-row"), ("ra", "33-settings-ra-row-after-xfer"),
                           ("files", "files-00-settings-row-with-wifi")):
             self.keep(snap, png)
-        # Row by row: Wi-Fi, the nine settings to Time zone, Set time automatically, Show game video,
-        # Game video audio, Systems view, Accent, Text size, Files, File transfer, RetroArch settings, Reset: 20,
+        # Row by row: Wi-Fi, the ten settings to Time zone, Set time automatically, Show game video,
+        # Game video audio, Systems view, Accent, Text size, Files, File transfer, RetroArch settings, Reset: 21,
         # the selection's place tells.
         with open(BIN, "rb") as fh:
             data = fh.read()
         for text in (b"Wi-Fi\0", b"Set time automatically\0", b"File transfer\0", b"Files\0"):
             self.assertIn(text, data)
-        # A opens the row under the cursor: the Wi-Fi screen on row 0, Files on row 16, the transfer
-        # screen on row 17.
-        r = self.wgo("waitall\npress START\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press DOWN\n" * 16 +
+        # A opens the row under the cursor: the Wi-Fi screen on row 0, Files on row 17, the transfer
+        # screen on row 18.
+        r = self.wgo("waitall\npress START\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press DOWN\n" * 17 +
                      "press A\nwaitfiles\npress B\npress DOWN\npress A\nwaitlog xfer_screen on \nsnap xfer-on\npress B\n"
                      "waitlog xfer_screen close\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2395,7 +2395,7 @@ class TestWifi(WifiBase):
               "printf 'k7m2p-x9q4t\\n' >\"$PP_PPXFER_RUN/pass\"\n")
         write(os.path.join(self.xrun, "summary"), "state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\n"
               f"uploading=1\nupload_name_hex={name}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
-        r = self.wgo("waitall\npress START\n" + "press DOWN\n" * 17 + "press A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
+        r = self.wgo("waitall\npress START\n" + "press DOWN\n" * 18 + "press A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("upload", "42-xfer-upload")
         px = self.frame("upload")
@@ -3443,7 +3443,7 @@ class TestMedia(Base):
         self.assertEqual(self.px("after", x + w // 2, y + h // 2), BAR)
 
     def test_the_two_rows_in_the_v4_places(self):
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 9 + "snap rows\npress DOWN\nsnap rows2\n"
+        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 10 + "snap rows\npress DOWN\nsnap rows2\n"
                      "press RIGHT\nquit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("rows", "media-05-settings-rows")
@@ -3457,7 +3457,7 @@ class TestMedia(Base):
         """Volume ... Power button, Resume game, Game switcher, Clock, Time zone, Show game video, Game video audio, Systems view, Accent, Files, the
         RetroArch rows (no Wi-Fi or rtc1 here): the selection on each row, read from the settings each
         toggles."""
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 9 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 10 + "press RIGHT\npress DOWN\npress RIGHT\n"
                      "quit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -3497,6 +3497,20 @@ class TestMedia(Base):
         self.assertRegex(out, r"audio_stats gen=1 .*why=stop open_ms=\d+ cold=1 warm=1 late_ms=\d+ fade=rewind")
         # The host's helper starts in ~50 ms (its libraries); the V4's in 28 ms: the open may end a
         # little after the ask, and the sound joins in step.
+
+    def test_no_warm_up_while_the_button_sounds_keep_the_speaker_up(self):
+        """Button sounds on (src/features/uisound.h, its model PCM): A's sound has the speaker up, so no P at the dwell's
+        start (it would take the device from the next key's sound); the keys' device is closed before the clip with
+        sound is asked for, and the clip opens the PCM itself (warm=0)."""
+        self.clip("Advance Wars")
+        self.sound_on()
+        r = self.mgo("waitall\npress A\nwait\nwaitclip\nwaitlog audio_open gen=1\npress DOWN\nwaitlog audio_stats gen=1\nquit\n",
+                     env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertNotIn("audio_warm", out)
+        self.assertRegex(out, r"audio_open gen=1 fake=1 .* warm=0")
+        self.assertLess(self.at(out, " uisound_close why=clip "), self.at(out, " video_ask gen=1 audio=1 "), out)
 
     def test_no_warm_up_without_its_fact(self):
         """PP_CAP_SPEAKER_WARMUP 0 (src/core/device_facts.h): no P at the dwell's start, so the helper

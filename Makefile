@@ -40,10 +40,9 @@ endif
 # device_facts.c: the device's facts file (src/core/device_facts.h), every platform; read after the first frame.
 SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/blit.c src/core/listing.c src/core/worker.c src/core/systems.c src/core/log.c \
   src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c
-# The media index and the clips, linked last: the code the first frame runs
-# keeps its place at the front of the binary, and none of this is read from the card before it is
-# first used.
-SRC_MEDIA = src/features/media_index.c src/features/media.c
+# The media index, the clips and the button sounds (src/features/uisound.h), linked last: the code the first frame
+# runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
+SRC_MEDIA = src/features/media_index.c src/features/media.c src/features/uisound.c
 # The systems grid, the icons and the accent presets, after that. List view
 # and the first frame never run the grid or the icons.
 SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c

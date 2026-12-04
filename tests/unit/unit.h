@@ -37,6 +37,7 @@ void test_input_test(void);
 void test_panel_and_wifi_fact(void);
 void test_settings(void);
 void test_settings_video(void);
+void test_settings_button_sounds(void);
 void test_resume(void);
 void test_resume_screen(void);
 void test_recent(void);

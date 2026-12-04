@@ -37,6 +37,8 @@ struct pp_settings {
 	                         from a game's sleep, save where the game is; the next start goes back there */
 	int game_switcher;    /* "Game switcher": 1 on (the default). Every game's exit saves its state and last frame,
 	                         and Fn/Menu on a home screen opens Recent games (recent.h). 0: neither */
+	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
+	                         (uisound.h); 0: the menu never opens the sound device for them */
 };
 
 #define PP_VOLUME_MAX 20
@@ -51,6 +53,7 @@ void pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
+/* Button sounds add button_sounds (on | off): a file without it has On. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
@@ -61,7 +64,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
-	SET_COUNT
+	SET_BUTTON_SOUNDS, SET_COUNT
 };
 const char *pp_setting_label(enum pp_setting_id id);
 /* The value as shown, for example "1 m". The time zone's shows its offset now (tz.h). */

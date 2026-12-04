@@ -93,6 +93,10 @@ int pp_ui_is_loading(void);
 int pp_ui_in_settings(void);
 int pp_ui_power_asking(void); /* the "Power off?" question is up */
 void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */
+/* For the button sounds (main.c): a value that changes when a key moves a selection, opens or closes a screen or a
+ * dialog, or toggles a row the page keeps (Set time automatically, SSH); 0 while a screen with its own keys is open
+ * (Wi-Fi, Bluetooth, Files, File transfer, Input test, Recent games), whose moves it does not see. */
+unsigned long long pp_ui_nav_sig(void);
 /* What the art area should show now, from memory only: active 0 when there is no art area
  * on screen. Returns w->active. */
 int pp_ui_media_want(struct pp_media_want *w);

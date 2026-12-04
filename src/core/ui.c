@@ -1,4 +1,5 @@
 /* PaperPlane menu: screens. GPL-2.0-only, see LICENSE. */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -383,13 +384,13 @@ static struct {
 } ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
 /* The Settings page's rows: one list for every device, in the order shown, each row only on a device that has it
- * (row_shown). "Wi-Fi" first, then "SSH" and "Bluetooth"; the settings, with "Auto power off" after "Sleep after
+ * (row_shown). "Wi-Fi" first, then "SSH" and "Bluetooth"; the settings, with "Button sounds" after "Volume", "Auto power off" after "Sleep after
  * screen off", "Game switcher" after "Resume game" and "Set time automatically" after "Time zone"; then the rows that
  * open something: Files, File transfer, Install PortMaster, the two RetroArch rows, Input test, and About last.
  * row_kind(i) is what row i is: a pp_setting_id or a ROW_* above. */
 static const int g_rows[] = {
 	ROW_WIFI, ROW_SSH, ROW_BT,
-	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
+	SET_VOLUME, SET_BUTTON_SOUNDS, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT,
 	SET_TEXT_SIZE, ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_ABOUT,
 };
@@ -451,6 +452,7 @@ static void log_settings_rows(void)
 {
 	static const struct { int kind; const char *name; } names[] = {
 		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { SET_VOLUME, "volume" },
+		{ SET_BUTTON_SOUNDS, "button-sounds" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
 		{ SET_GAME_SWITCHER, "game-switcher" },
@@ -2010,6 +2012,29 @@ void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text
 void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }
 void pp_ui_restarting(void) { ui.overlay = OV_POWERING; ui.restarting = 1; }
 void pp_ui_repeating(int repeating) { ui.repeating = repeating; }
+
+/* FNV-1a over the state a key can move. */
+static unsigned long long sig_mix(unsigned long long h, long long v)
+{
+	for (int i = 0; i < 8; i++) {
+		h ^= (unsigned long long)((v >> (8 * i)) & 0xff);
+		h *= 1099511628211ull;
+	}
+	return h;
+}
+
+unsigned long long pp_ui_nav_sig(void)
+{
+	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_itest_active() || pp_sw_active())
+		return 0;
+	int *sel = &ui.sys_sel, *top = &ui.sys_top;
+	if (ui.depth > 0) view_cursor(&sel, &top);
+	long long v[] = { ui.overlay, ui.settings_open, ui.about_open, ui.set_sel, ui.time_auto, ui.ssh, ui.depth,
+	                  ui.sys_sel, *sel, ui.depth > 0 ? (long long)(uintptr_t)ui.stack[ui.depth - 1] : 0 };
+	unsigned long long h = 1469598103934665603ull;
+	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = sig_mix(h, v[i]);
+	return h ? h : 1;
+}
 
 /* ---- after Files changed something under Roms ---- */
 

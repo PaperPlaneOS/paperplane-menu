@@ -507,7 +507,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
                                         "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -615,6 +615,7 @@ class TestSystemsSettingsAndPower(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
                   "press LEFT\n"                    # volume 13
+                  "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # brightness 6
                   "press DOWN\npress RIGHT\n"       # screen off after 2 m
                   "press DOWN\npress LEFT\n"        # sleep after screen off: immediately
@@ -632,7 +633,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1773,7 +1774,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), teal)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
         r = self.menu.go("waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1808,7 +1809,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1820,7 +1821,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\n" + "press UP\n" * 6 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -1832,7 +1833,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -3429,9 +3430,9 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
-        # Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 9 + "snap z0\npress LEFT\nsnap z1\n" + \
+        # Settings: Volume, Button sounds, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume
+        # game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -3468,9 +3469,9 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # Rows: Wi-Fi, Volume, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume game,
-    # Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
-    TO_ROW = "press DOWN\n" * 11
+    # Rows: Wi-Fi, Volume, Button sounds, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume
+    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 12).
+    TO_ROW = "press DOWN\n" * 12
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -3596,7 +3597,7 @@ class TestSsh(WifiCase):
 # The Settings page's rows in order, as each platform shows them (src/core/ui.c g_rows and row_shown: one list for every
 # device; the host build logs them when Settings opens). V4_ROWS: this platform's (the A10 Mini V4 and the R36S on 4.4,
 # and rkml's on 7.2) with everything of Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["volume", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
+V4_SETTINGS = ["volume", "button-sounds", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
                "game-switcher", "clock", "time-zone", "[time-auto]", "game-video", "game-video-audio", "theme", "accent", "text-size", "files",
                "[xfer]", "ra-menu", "ra-reset", "input-test", "about"]
 
@@ -5802,7 +5803,7 @@ class TestTheme(Base):
 
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
                     "quit\n", env={"pp_testlog": "1"})
         self.assertIn("theme=hangar-grid", r.stdout)  # the file's grid
         self.assertRegex(r.stdout, r" theme_file ok=1")
@@ -5850,7 +5851,7 @@ class TestTheme(Base):
         on the R36S and the RG SP). test_a_fade_ends_on_a_whole_frame_however_late: the same with the menu stalled
         through the fade."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
@@ -5868,7 +5869,7 @@ class TestTheme(Base):
         150 ms fade. The fade still ends on a frame of its own, every picture whole, so it has its run and line (the
         frames before the stop, if any, are its too)."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 12 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
@@ -5907,6 +5908,169 @@ class TestTheme(Base):
         settings_file(self.games, "theme=hangar-list\n")
         r = self.go("waitall\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertNotIn("games_counted", r.stdout)
+
+
+class TestButtonSounds(Base):
+    """Button sounds (src/features/uisound.h) on the menu's model of the kernel's PCM (PP_UISOUND_FAKE_PCM=1: it keeps
+    time, logs each operation as uisound_fake op=..., keeps $PAPERPLANE_RUN/uisound-pcm-open while open). The list is
+    TestMedia's: Advance Wars, Golden Sun, Metroid, Zelda, with its media helper."""
+
+    MARKER = "uisound-pcm-open"
+
+    def setUp(self):
+        super().setUp()
+        self.gba = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Advance Wars.gba", "Golden Sun.gba", "Metroid.gba", "Zelda.gba"):
+            touch(os.path.join(self.gba, n))
+        wrap = os.path.join(self.run_dir, "helper")
+        with open(wrap, "w") as fh:
+            fh.write(WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
+        os.chmod(wrap, 0o755)
+
+    def go(self, script, env=None, timeout=30):
+        e = {"PP_MEDIA_HELPER": os.path.join(self.run_dir, "helper"), "PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"}
+        e.update(env or {})
+        return self.menu.go(script, env=e, timeout=timeout)
+
+    events = TestMedia.events
+    media = TestMedia.media
+    settings = TestMedia.settings
+
+    @staticmethod
+    def fake(stdout, op=None):
+        """The model's operations in order, as (op, rest of the line)."""
+        out = []
+        for ln in stdout.splitlines():
+            m = re.search(r" uisound_fake op=(\S+)\s*(.*)$", ln)
+            if m and (op is None or m.group(1) == op):
+                out.append((m.group(1), m.group(2)))
+        return out
+
+    def sounds(self, stdout):
+        return [re.search(r"name=(\S+)", rest).group(1) for _, rest in self.fake(stdout, "sound")]
+
+    def test_samples_made_here_short_soft_and_ending_at_zero(self):
+        """The samples are scripts/make_sounds.py's output, unedited; each is under 60 ms, at most -12 dBFS, starts
+        and ends at zero (no step where a stream starts or stops)."""
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "make_sounds.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(ROOT, "src", "features", "uisound_data.h")) as fh:
+            text = fh.read()
+        arrays = dict((m.group(1), [int(v) for v in m.group(2).replace("\n", " ").replace("\t", " ").split(",") if v.strip()])
+                      for m in re.finditer(r"pp_snd_(\w+)\[\d+\] = \{(.*?)\};", text, re.S))
+        self.assertEqual(sorted(arrays), ["back", "bump", "confirm", "move"])
+        for name, a in arrays.items():
+            self.assertLess(len(a), 44100 * 60 // 1000, name)
+            self.assertLessEqual(max(abs(v) for v in a), int(32767 * 10 ** (-12 / 20)), name)
+            self.assertEqual(a[0], 0, name)
+            self.assertEqual(a[-1], 0, name)
+
+    def test_each_kind_once_a_hold_knocks_once_and_the_output_ends_at_zero(self):
+        """A opens Golden Sun's system (confirm); DOWN held from the top ticks to the last game and knocks once there
+        however long it is held; B goes back. What the model played starts and ends at zero."""
+        dump = os.path.join(self.run_dir, "ui.raw")
+        r = self.go("waitall\npress A\nwait\nsleep 200\ndown DOWN\nsleep 1500\nup DOWN\nsleep 200\npress B\nsleep 300\n"
+                    "quit\n", env={"PP_UISOUND_FAKE_DUMP": dump})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.sounds(r.stdout), ["confirm", "move", "move", "move", "bump", "back"], r.stdout)
+        self.assertEqual(len(self.fake(r.stdout, "open")), 1, r.stdout)  # kept open between sounds
+        self.assertIn("uisound_close why=exit played=6 dropped=0 busy=0", r.stdout)
+        import array
+        with open(dump, "rb") as fh:
+            left = array.array("h", fh.read())[0::2]
+        self.assertGreater(len(left), 4000)
+        self.assertEqual(left[0], 0)
+        self.assertEqual(set(left[-100:]), {0})  # the stream stops in its zero tail
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, self.MARKER)))
+
+    def test_closed_after_a_rest(self):
+        r = self.go("waitall\npress A\nwait\nsleep 600\npress DOWN\nsleep 600\nquit\n", env={"PP_UISOUND_IDLE_MS": "200"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count("uisound_close why=idle"), 2, r.stdout)
+        self.assertEqual(len(self.fake(r.stdout, "open")), 2, r.stdout)
+
+    def test_off_opens_nothing(self):
+        """Button sounds Off: the sound device is never opened by the menu, through keys, a game and back."""
+        self.settings("button_sounds=off\n")
+        r = self.go("waitall\npress A\nwait\npress DOWN\npress UP\nsleep 100\npress A\nwait\npress DOWN\npress B\n"
+                    "sleep 200\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_exit", r.stdout)
+        self.assertNotIn("uisound", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, self.MARKER)))
+
+    def test_volume_0_is_silent(self):
+        """At volume 0 nothing is opened; up to 1 the keys sound; down to 0 the device closes at once."""
+        self.settings("volume=0\n")
+        r = self.go("waitall\npress A\nwait\npress DOWN\nsleep 100\npress VOLUP\npress DOWN\nsleep 100\npress VOLDOWN\n"
+                    "waitlog uisound_close\npress DOWN\nsleep 100\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.sounds(r.stdout), ["move"], r.stdout)
+        self.assertIn("uisound_close why=volume_0", r.stdout)
+
+    def test_the_setting_row_turns_them_off_and_on(self):
+        """Settings: "Button sounds" right after "Volume". Turning it off is silent and closes the device; turning it
+        on sounds. Saved in settings.txt."""
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\npress DOWN\nsleep 100\npress A\n"
+                    "waitlog uisound_close\nsnap off\npress DOWN\npress UP\nsleep 100\npress A\nsleep 200\n"
+                    "waitlog settings_saved\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("volume") + 1], "button-sounds", rows)
+        self.assertEqual(self.sounds(r.stdout), ["move", "confirm"], r.stdout)
+        self.assertIn("uisound_close why=off", r.stdout)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("button_sounds=on\n", fh.read())
+        self.keep("off", "79-button-sounds-off")
+
+    def test_device_free_before_the_game_starts_without_a_wait(self):
+        """The stand-in RetroArch looks for the open device at its start: never there. The launch's release of a
+        device still playing the A cuts it at once; an A on a closed device opens nothing (here an open would take
+        400 ms)."""
+        ra = os.path.join(self.run_dir, "fake-ra")
+        os.remove(ra)
+        with open(ra, "w") as fh:
+            fh.write('#!/bin/sh\nif [ -e "$PAPERPLANE_RUN/%s" ]; then echo held >> "$PAPERPLANE_RUN/ra-pcm"; '
+                     'else echo free >> "$PAPERPLANE_RUN/ra-pcm"; fi\nexit 0\n' % self.MARKER)
+        os.chmod(ra, 0o755)
+        # Warm: keys just played (the open done), then A starts Golden Sun. Cold: after the rest, A starts it with the
+        # device closed.
+        r = self.go("waitall\npress A\nwait\nsleep 600\npress DOWN\nsleep 30\npress A\nwait\nsleep 400\npress A\nwait\n"
+                    "sleep 100\nquit\n", env={"PP_UISOUND_IDLE_MS": "200", "PP_UISOUND_FAKE_PREPARE_MS": "400"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "ra-pcm")) as fh:
+            self.assertEqual(fh.read(), "free\nfree\n")
+        waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
+        self.assertEqual(len(waits), 1, r.stdout)  # the cold launch had nothing to release
+        self.assertLess(waits[0], 50000, r.stdout)  # never the 400 ms of an open
+        self.assertIn("uisound_close why=game", r.stdout)
+        self.assertEqual(len(self.fake(r.stdout, "open")), 1, r.stdout)  # the keys' only, none at the A
+        self.assertEqual(self.events(r.stdout).count("game_launch"), 2)
+
+    def test_closed_before_a_sleep(self):
+        r = self.go("waitall\npress A\nwait\npress DOWN\nsleep 50\npress POWER\nwaitsleep 1\nsleep 300\nquit\n",
+                    env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("uisound_close why=sleep", out)
+        self.assertLess(out.index("uisound_close why=sleep"), out.index("host sleep"))
+
+    @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
+    def test_a_preview_sound_has_the_device_first(self):
+        """Game video audio On: before the clip with sound is asked for, the keys' device is closed, and no key
+        sound opens it while the clip plays."""
+        os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
+        shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        self.settings("game_video=on\ngame_video_audio=on\n")
+        r = self.go("waitall\npress A\nwait\nwaitclip\nsleep 500\npress START\nsleep 300\nquit\n",
+                    env={"PP_MEDIA_FAKE_PCM": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        ask = out.index(" video_ask ")
+        self.assertIn("audio=1", out[ask:ask + 200])
+        self.assertLess(out.index("uisound_close why=clip"), ask, out)
+        self.assertEqual(len(self.fake(out[ask:], "open")), 0, out)
 
 
 if __name__ == "__main__":
