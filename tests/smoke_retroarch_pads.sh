@@ -8,11 +8,12 @@
 # device's gamepad (js0) and the first controller (js1) both player 1 (both pressing at once: player 1 has both; the
 # controller steers RetroArch's menu, all_users_control_menu), at the start, when the controller comes later
 # (a resume launch, the pad turned on), and after it goes (linuxraw's disconnect then nameless connect: the pad off,
-# Bluetooth off for a sleep with RetroArch stopped meanwhile); the hotkeys from either device (Menu+Start, Menu+R1 on
+# Bluetooth off for a sleep with RetroArch stopped meanwhile); the hotkeys from either device (Menu+Start, Menu+L2, Menu+R2 and Menu+Right on
 # the device; Home+Start on the controller); a second controller player 2; the user's remap file still wins; without
 # the variable RetroArch is upstream's (the controller player 2, its Home+Start nothing). Then the RG40XXH's
 # retroarch.cfg with its gamepad, H700 Gamepad: the D-pad after L3 and R3, the hotkeys, and both sticks as the
-# core's analog input. Not a timing test.
+# core's analog input. The hotkeys: Settings > Hotkeys' defaults (Menu+L2 save, Menu+R2 load, Menu+Right the slot), and
+# the saved settings the tab writes. Not a timing test.
 set -u
 CHIP=${CHIP:-h700}
 W=/tmp/rapads
@@ -75,12 +76,13 @@ waitlog() {
   i=0; while [ $i -lt $((${2:-10} * 10)) ]; do grep -qE "$1" $LOG && return 0; sleep 0.1; i=$((i + 1)); done; return 1
 }
 # start NAME [map]: RetroArch with the test core, the variable as the menu sets it unless map is "-". ROOT: the
-# folder of retroarch.cfg and retroarch-protected.cfg (the RG SP's unless set).
+# folder of retroarch.cfg and retroarch-protected.cfg (the RG SP's unless set). SAVED: the saved settings on GAMES,
+# first in the list as the menu puts them (ra_config.h), when set.
 start() {
   LOG=$W/$1.log
   if [ "${2:-}" = - ]; then unset PP_RA_PORT_MAP; else export PP_RA_PORT_MAP=0,0,1,2; fi
   PP_FAKE_JS=$D LD_PRELOAD=$W/js_shim.so $RA --verbose --config ${ROOT:-$W/root}/retroarch.cfg \
-    --appendconfig "${ROOT:-$W/root}/retroarch-protected.cfg|$W/runtime|$W/append" -L $W/pads_libretro.so $W/test.pads > $LOG 2>&1 &
+    --appendconfig "${SAVED:+$SAVED|}${ROOT:-$W/root}/retroarch-protected.cfg|$W/runtime|$W/append" -L $W/pads_libretro.so $W/test.pads > $LOG 2>&1 &
   pid=$!
   waitlog '^PADS ' 60 || { bad "$1: the core did not start"; tail -20 $LOG; }
 }
@@ -89,7 +91,7 @@ ended() { i=0; while [ $i -lt 50 ]; do kill -0 $pid 2>/dev/null || { wait $pid; 
 stop() { kill -TERM $pid 2>/dev/null; wait $pid 2>/dev/null; }
 reset_pads() { for n in 0 1 2 3; do gone $n; done; }
 A=256 # RETRO_DEVICE_ID_JOYPAD_A's bit
-# The device's gamepad: A 1, Start 9, Menu 10 (the hotkey), R1 5 (retroarch.cfg). The Pro Controller: A 1, Start 10,
+# The device's gamepad: A 1, Start 9, Menu 10 (the hotkey), L2 6, R2 7, Right 14 (retroarch.cfg). The Pro Controller: A 1, Start 10,
 # Home 11 (menu toggle and hotkey: its profile in autoconfig/linuxraw).
 
 # 1. A game started with the controller on: both are player 1.
@@ -123,15 +125,49 @@ btn 1 1 1; r=$(last); btn 1 1 0
 [ "$r" = "p1=$A p2=0" ] && ok "controller's Home closes RetroArch's menu, its A player 1 ($r)" || bad "controller's Home did not close the menu: $r"
 stop
 
-# 2. The device's Menu+Start with the controller on; Menu+R1 saves a state.
+# 2. The device's hotkeys (retroarch.cfg's, Settings > Hotkeys' defaults), the controller on: Menu+L2 saves a state,
+#    Menu+Right the next slot (Menu+L2 then saves to slot 1), Menu+R2 loads it (the core's state back), Menu+Start ends
+#    RetroArch. RG SP: L2 6, R2 7, Right 14.
 reset_pads; pad 0 gpio-keys-gamepad; pad 1 "Pro Controller"
 rm -f /mnt/games/States/*
 start menu-keys
-hot 0 10 1; tap 0 5; hot 0 10 0
-i=0; while ! ls /mnt/games/States | grep -q '^test\.state' && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
-ls /mnt/games/States | grep -q '^test\.state' && ok "device's Menu+R1 saves a state" || bad "device's Menu+R1: no state ($(ls /mnt/games/States))"
+hot 0 10 1; tap 0 6; hot 0 10 0
+i=0; while ! ls /mnt/games/States | grep -qx 'test\.state' && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+ls /mnt/games/States | grep -qx 'test\.state' && ok "device's Menu+L2 saves a state" || bad "device's Menu+L2: no state ($(ls /mnt/games/States))"
+hot 0 10 1; tap 0 14; tap 0 6; hot 0 10 0
+i=0; while ! ls /mnt/games/States | grep -qx 'test\.state1' && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+ls /mnt/games/States | grep -qx 'test\.state1' && ok "device's Menu+Right, Menu+L2: slot 1" || bad "device's Menu+Right: no slot 1 state ($(ls /mnt/games/States))"
+hot 0 10 1; tap 0 7; hot 0 10 0
+waitlog '^UNSERIALIZE' 10 && ok "device's Menu+R2 loads the state" || bad "device's Menu+R2: no load"
 hot 0 10 1; hot 0 9 1
 ended && ok "device's Menu+Start ends RetroArch" || { bad "device's Menu+Start did nothing"; stop; }
+
+# 2b. The saved settings as Settings > Hotkeys writes them (src/features/hotkeys.h): the hotkey button Select (8) and
+#     Save state on Y (2). RetroArch uses them: Select+Y saves, Select+Start ends it; Menu+Start does nothing.
+reset_pads; pad 0 gpio-keys-gamepad
+rm -f /mnt/games/States/*
+printf 'input_enable_hotkey_btn = "8"\ninput_save_state_btn = "2"\ninput_fps_toggle_btn = "10"\n' > /mnt/games/PaperPlane/retroarch.cfg
+SAVED=/mnt/games/PaperPlane/retroarch.cfg start saved-hotkeys
+hot 0 8 1; tap 0 2; hot 0 8 0
+i=0; while ! ls /mnt/games/States | grep -qx 'test\.state' && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+ls /mnt/games/States | grep -qx 'test\.state' && ok "saved settings: Select+Y saves a state" || bad "saved settings: Select+Y: no state"
+hot 0 10 1; hot 0 9 1; hot 0 9 0; hot 0 10 0; sleep 1
+kill -0 $pid 2>/dev/null && ok "saved settings: Menu+Start ends nothing" || bad "saved settings: Menu+Start ended it"
+hot 0 8 1; hot 0 9 1
+ended && ok "saved settings: Select+Start ends RetroArch" || { bad "saved settings: Select+Start did nothing"; stop; }
+rm -f /mnt/games/PaperPlane/retroarch.cfg
+
+# 2c. A Bluetooth controller and the hotkeys: Settings > Hotkeys' buttons are the device's gamepad's (user 1's binds in
+#     retroarch.cfg); a controller has its profile's, Home (RetroArch's menu) and Home+Start. Home with its L2 (7) or
+#     its R1 (6, the number Save state has on the device) saves nothing; Home+Start still ends RetroArch.
+reset_pads; pad 0 gpio-keys-gamepad; pad 1 "Pro Controller"
+rm -f /mnt/games/States/*
+start pad-hotkeys
+hot 1 11 1; tap 1 7; tap 1 6; hot 1 11 0; sleep 1
+ls /mnt/games/States | grep -q 'test\.state' && bad "controller's Home+L2 or Home+R1 saved a state" \
+  || ok "controller's Home+L2, Home+R1: no state (the device's buttons only)"
+hot 1 11 1; hot 1 10 1
+ended && ok "controller's Home+Start ends RetroArch" || { bad "controller's Home+Start did nothing"; stop; }
 
 # 3. Started without the controller (a resume launch before Bluetooth, the pad off): it comes later and is player 1.
 reset_pads; pad 0 gpio-keys-gamepad
@@ -223,6 +259,10 @@ waitlog '^STICKS lx=[1-9][0-9]* ly=[1-9][0-9]* rx=[1-9][0-9]* ry=-[1-9][0-9]*$' 
   && ok "RG40XXH: both sticks are the core's analog input ($(grep '^STICKS ' $LOG | tail -1))" \
   || bad "RG40XXH: sticks: $(grep '^STICKS ' $LOG | tail -1)"
 for a in 0 1 2 3; do event 0 $a 0 2; done
+rm -f /mnt/games/States/*
+hot 0 10 1; tap 0 16; tap 0 6; hot 0 10 0  # Menu+Right (16 here), Menu+L2: slot 1
+i=0; while ! ls /mnt/games/States | grep -qx 'test\.state1' && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+ls /mnt/games/States | grep -qx 'test\.state1' && ok "RG40XXH: Menu+Right, Menu+L2: slot 1" || bad "RG40XXH: no slot 1 state ($(ls /mnt/games/States))"
 hot 0 10 1; hot 0 9 1
 ended && ok "RG40XXH: Menu+Start ends RetroArch" || { bad "RG40XXH: Menu+Start did nothing"; stop; }
 

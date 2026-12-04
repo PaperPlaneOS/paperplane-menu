@@ -486,7 +486,8 @@ class TestAutoconfig(unittest.TestCase):
             sp = cfg(RA_CFG)
             axes = {k for k in h7 if k.endswith("_axis")}
             self.assertEqual({k for k in set(h7) | set(sp) if h7.get(k) != sp.get(k)},
-                             {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes)
+                             {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes |
+                             {"input_state_slot_decrease_btn", "input_state_slot_increase_btn"})  # Menu+Left/Right: its D-pad
             self.assertEqual(cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend",
                                               "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
@@ -556,7 +557,8 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual(set(h7) - set(v4), {"joypad_autoconfig_dir", "notification_show_autoconfig"})
         differ = {k for k in h7 if k in v4 and h7[k] != v4[k]}
         self.assertEqual(differ, {"video_refresh_rate", "video_rotation", "input_autodetect_enable", "input_max_users",
-                                  "input_enable_hotkey_btn",
+                                  "input_enable_hotkey_btn", "input_fps_toggle_btn", "input_state_slot_decrease_btn",
+                                  "input_state_slot_increase_btn",
                                   "input_exit_emulator_btn", "input_menu_toggle_btn", "input_player1_x_btn",
                                   "input_player1_y_btn", "input_player1_up_btn", "input_player1_down_btn",
                                   "input_player1_left_btn", "input_player1_right_btn", "input_player1_select_btn",
@@ -589,7 +591,10 @@ class TestRetroArchSettings(unittest.TestCase):
                 "input_player1_up_btn": "B_UP", "input_player1_down_btn": "B_DOWN",
                 "input_player1_left_btn": "B_LEFT", "input_player1_right_btn": "B_RIGHT",
                 "input_enable_hotkey_btn": "B_F", "input_exit_emulator_btn": "B_START",
-                "input_menu_toggle_btn": "B_X", "input_save_state_btn": "B_R1", "input_load_state_btn": "B_L1"}
+                "input_menu_toggle_btn": "B_X", "input_save_state_btn": "B_L2", "input_load_state_btn": "B_R2",
+                "input_hold_fast_forward_btn": "B_R1", "input_toggle_fast_forward_btn": "B_L1",
+                "input_state_slot_decrease_btn": "B_LEFT", "input_state_slot_increase_btn": "B_RIGHT",
+                "input_fps_toggle_btn": "B_Y"}
         for key, btn in want.items():
             self.assertEqual(h7[key], str(number[btn]), key)
         # The printed X sends 308 and Y 307: X is button 3, Y button 2.

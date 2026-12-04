@@ -120,7 +120,7 @@ timeout 10 $RA --config $W/cfg --appendconfig $W/append -L "$CORES/no_such_core.
 echo "missing core rc=$?"
 
 # The real button path: linuxraw on a stand-in /dev/input/js0, with the numbers and hotkeys in
-# the real settings. F+R1 must write a save state, and F+Start must end RetroArch with rc 0.
+# the real settings. F+L2 must write a save state, and F+Start must end RetroArch with rc 0.
 sed -i '/input_joypad_driver/d' $W/append
 rm -rf /dev/input; mkdir -p /dev/input; mkfifo /dev/input/js0
 python3 -I - "$W/hotkey.log" <<'PY' &
@@ -141,7 +141,7 @@ while time.monotonic() < end:
 else:
     sys.exit("pad: no first frame in " + sys.argv[1])  # no buttons: the checks that need them fail
 btn(16, 1); time.sleep(0.4)     # F down
-btn(5, 1); time.sleep(0.2); btn(5, 0); time.sleep(0.6)    # F+R1: save state
+btn(6, 1); time.sleep(0.2); btn(6, 0); time.sleep(0.6)    # F+L2: save state
 btn(13, 1); time.sleep(0.2); btn(13, 0); time.sleep(0.2)  # F+Start: quit
 btn(16, 0)
 time.sleep(60)  # the pad stays open until RetroArch has ended (stopped below)

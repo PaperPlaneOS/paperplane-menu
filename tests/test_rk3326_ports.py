@@ -114,7 +114,9 @@ class TestRk3326SettingsRows(tp.TestSettingsRows):
         write(os.path.join(self.tmp, "ppbt-device.conf"), "")
         rows = self.rows({"PP_DROPBEAR": os.path.join(self.tmp, "dropbear"),
                           "PP_PPBT_CONF": os.path.join(self.tmp, "ppbt-device.conf")})
-        self.assertEqual(rows, ["wifi", "ssh"] + self.expected()[1:])  # no Bluetooth on this platform
+        want = self.expected()
+        want.insert(want.index("wifi") + 1, "ssh")  # no Bluetooth on this platform
+        self.assertEqual(rows, want)
 
 if __name__ == "__main__":
     unittest.main()

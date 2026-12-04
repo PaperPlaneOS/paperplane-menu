@@ -38,7 +38,7 @@ void test_bt_parse(void)
 	pp_bt_row_value(&s, v, sizeof v);
 	CHECK_STR(v, "Off");
 	static const struct { const char *bt; const char *row; } rows[] = {
-		{ "starting", "Turning on..." }, { "on", "On" }, { "stopping", "Off" }, { "stuck", "Off until a restart" }, { "nonsense", "Off" },
+		{ "starting", "Turning on..." }, { "on", "On" }, { "stopping", "Off" }, { "stuck", "Restart needed" }, { "nonsense", "Off" },
 	};
 	for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
 		char line[48];

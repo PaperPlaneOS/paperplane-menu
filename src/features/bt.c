@@ -172,7 +172,7 @@ void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len)
 {
 	if (!s->valid || s->bt == BT_OFF || s->bt == BT_STOPPING) { snprintf(out, len, "Off"); return; }
 	if (s->bt == BT_STARTING) { snprintf(out, len, "Turning on..."); return; }
-	if (s->bt == BT_STUCK) { snprintf(out, len, "Off until a restart"); return; }
+	if (s->bt == BT_STUCK) { snprintf(out, len, "Restart needed"); return; }
 	if (s->input > 0 && s->connected_name.len) {
 		/* " +N" always shows: the name is cut to leave room for it (len: what the row can show, plus the NUL). */
 		char more[16] = "";

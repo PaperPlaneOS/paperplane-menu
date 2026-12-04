@@ -1423,11 +1423,6 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	/* The system's own RetroArch settings (systems.c: Dreamcast's sound driver). */
 	const char *sys_ra = sys ? pp_system_ra_settings(sys) : NULL;
 	if (sys_ra) n += snprintf(text + n, sizeof text - (size_t)n, "%s", sys_ra);
-	/* RetroArch's own menu with no game: its notifications on, so the Online Updater shows its
-	 * progress and its errors. Games keep retroarch.cfg's "false": the on-screen widgets would
-	 * load their fonts at every game start. A save in this session leaves the key out (the trim
-	 * drops what the runtime file set), so it never reaches a game. */
-	if (!sys) n += snprintf(text + n, sizeof text - (size_t)n, "video_font_enable = \"true\"\n");
 	/* The panel's mounting, as the menu draws it (g_rot180: pp_rotate=0 on the kernel command line). The
 	 * frontend's retroarch.cfg and retroarch-protected.cfg turn the picture for this platform's built-in
 	 * mounting (chip.h rot180: the V4's video_rotation 2); a device whose word says otherwise (the

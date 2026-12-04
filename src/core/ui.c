@@ -28,6 +28,7 @@
 #include "ports.h"
 #include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
+#include "hotkeys.h"
 
 /* Art Book Next's folder: settings.h PP_ARTBOOK_DIR. */
 #define THEME_DIR PP_ARTBOOK_DIR
@@ -63,6 +64,7 @@
 #define SET_ROW_H (LAY.set.row_h)
 #define SET_VALUE_X (LAY.set.value_x)
 #define SET_VALUE_COLS (LAY.set.value_cols)
+#define SET_LIST_Y (LAY.set.list_y) /* the rows, under the tab bar */
 /* After the settings, two rows that do something rather than hold a value: RetroArch's own
  * menu, and putting its settings back. As many rows show as fit, and the page scrolls to the
  * rest. On an image with Wi-Fi (wifi.h) a "Wi-Fi" row comes first, and opens the Wi-Fi screen;
@@ -88,7 +90,7 @@
 /* "Input test" (input_test.h): after "Reset RetroArch" and before "About", on every device. */
 #define ROW_INPUT_TEST (SET_COUNT + 8)
 /* "Bluetooth" (bt.h), right after "SSH", on an image with PaperPlane's Bluetooth: Off, Turning on..., On, the
- * connected controller's name, Off until a restart. A opens the Bluetooth screen. */
+ * connected controller's name, Restart needed. A opens the Bluetooth screen. */
 #define ROW_BT       (SET_COUNT + 9)
 /* Its hint: the login (PaperPlane's default), with the address once Wi-Fi
  * has one. */
@@ -101,7 +103,10 @@
  * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
  * (looked at when Settings opens). */
 #define ROW_PORTMASTER (SET_COUNT + 10)
-#define SET_VISIBLE  (LAY.set.rows) /* 14 at 540 high, 12 at 480: the hint line above the footer */
+/* Settings > Hotkeys' rows (hotkeys.h): one a hotkey, PP_HK_* in order, then "Reset to defaults". */
+#define ROW_HK(hk)   (SET_COUNT + 11 + (hk))
+#define ROW_HK_RESET ROW_HK(PP_HK_COUNT)
+#define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
  * text menu (F+Start). */
@@ -116,7 +121,8 @@ static const char *start_hints(void)
 	return pp_cap.text_menu ? "Start Settings" HINT_TEXT_MENU "    Power Off" : "Start Settings    Power Off";
 }
 
-enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET };
+/* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
+enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET };
 
 /* A dialog's title (the title font) of cols columns in width px: at steps 2 and 3, where it does not
  * fit, the step below's title font (layout.h pp_layout_line_font, provisional). */
@@ -149,6 +155,7 @@ static int layout_check(char *why, size_t whylen)
 	static const char *const hints[] = { "A Play    B Back    L/R Page    L2/R2 Letter", "A Open    Start Settings    Power Off",
 	                                     "Start Settings" HINT_TEXT_MENU "    Power Off", "Start Settings    Power Off",
 	                                     "A Open    B Back", "A Reset    B Back", "Left/Right Change    B Back", "B Back",
+	                                     "A Change    X Clear    B Back", "A Change    B Back",
 	                                     "Hold B  Back", "A Install    B Back" };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(hints[i]), "the hints do not fit the footer");
@@ -189,15 +196,33 @@ static int layout_check(char *why, size_t whylen)
 static int settings_check(char *why, size_t whylen)
 {
 	static const char *const rows[] = { "Wi-Fi", "SSH", "Set time automatically", "Files", "File transfer", "Open RetroArch",
-	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster" };
+	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster", "Reset to defaults" };
 	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
 	for (int i = 0; i < SET_COUNT; i++)
 		PP_LAYOUT_RULE((int)strlen(pp_setting_label((enum pp_setting_id)i)) <= label_cols, "Settings: a label reaches the values");
 	for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
 		PP_LAYOUT_RULE((int)strlen(rows[i]) <= label_cols, "Settings: a label reaches the values");
+	for (int i = 0; i < PP_HK_COUNT; i++)
+		PP_LAYOUT_RULE((int)strlen(pp_hk_label((enum pp_hk)i)) <= label_cols, "Settings: a label reaches the values");
+	/* Hotkeys' values (the longest names), the hint line's combination, the dialogs and the footer's messages. */
+	static const char *const hk_values[] = { "  Not set", "  Select", "  Other" };
+	for (size_t i = 0; i < sizeof hk_values / sizeof hk_values[0]; i++)
+		PP_LAYOUT_RULE((int)strlen(hk_values[i]) <= SET_VALUE_COLS, "Settings: a hotkey's value does not fit");
+	PP_LAYOUT_RULE((int)strlen("Select + Select") + HINT_COLS <= FOOT_COLS, "Settings: a hint does not fit its line");
+	static const char *const hk_titles[] = { "Fast forward (toggle)", "Select in use", "Reset hotkeys?" };
+	static const char *const hk_lines[] = { "Press a button", "Used by Fast forward (toggle)", "All hotkeys go back to their defaults." };
+	for (size_t i = 0; i < 3; i++)
+		PP_LAYOUT_RULE(title_fits(hk_titles[i], LAY.dialog.w - 32) &&
+		               pp_layout_line_fits(hk_lines[i], (int)strlen(hk_lines[i]), LAY.dialog.w - 32) &&
+		               18 * BODY_CW + 32 <= LAY.dialog.w, "Settings: a Hotkeys dialog's text does not fit");
+	static const char *const hk_msgs[] = { "Menu is the hotkey button", "Set in retroarch-append.cfg" };
+	for (size_t i = 0; i < 2; i++)
+		PP_LAYOUT_RULE(pp_layout_line_fits(hk_msgs[i], (int)strlen(hk_msgs[i]), LAY.foot.w - 2 * TEXT_X), "Settings: a message does not fit the footer");
+	/* The tab bar: L1, R1 and at least the widest name between them (the names shift, layout.h). */
+	PP_LAYOUT_RULE((2 * 3 + (int)strlen("Appearance") + 2) * BODY_CW <= LAY.w - 2 * TEXT_X, "Settings: the tab bar has no room");
 	if (pp_chip->bluetooth) {
 		PP_LAYOUT_RULE((int)strlen("Bluetooth") <= label_cols, "Settings: a label reaches the values");
-		static const char *const bt_values[] = { "  Off until a restart", "  Turning on..." };
+		static const char *const bt_values[] = { "  Restart needed", "  Turning on..." };
 		for (size_t i = 0; i < sizeof bt_values / sizeof bt_values[0]; i++)
 			PP_LAYOUT_RULE((int)strlen(bt_values[i]) <= SET_VALUE_COLS, "Settings: Bluetooth's value does not fit");
 	}
@@ -367,7 +392,15 @@ static struct {
 	int resume_box;   /* and the Resuming box over it (pp_ui_resume_box) */
 	struct pp_dir *known;
 	int repeating;
-	int settings_open, set_sel, set_top;
+	int settings_open;
+	int set_tab;                 /* the tab on show (enum set_tab) */
+	int tab_sel[5], tab_top[5];  /* each tab's selected row and first row shown, while Settings stays open */
+	/* Settings > Hotkeys: the files' values (hotkeys.h), read when Settings opens and each time the tab is entered;
+	 * hk_ok 0 when the root's retroarch.cfg could not be read (no Hotkeys tab). hk_row: the hotkey being changed,
+	 * hk_btn the button pressed for it and hk_other the hotkey that has that button (OV_HK_CONFLICT). */
+	struct pp_hk_set hk;
+	struct pp_hk_pad hk_pad;
+	int hk_ok, hk_row, hk_btn, hk_other;
 	int about_open;    /* Settings > About */
 	char memory_info[64]; /* About's Memory, read when the page opens */
 	struct pp_settings *set; /* bound by main before the first key */
@@ -382,18 +415,30 @@ static struct {
 	int toast; /* the banner is a controller's toast (pp_ui_toast) */
 } ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
-/* The Settings page's rows: one list for every device, in the order shown, each row only on a device that has it
- * (row_shown). "Wi-Fi" first, then "SSH" and "Bluetooth"; the settings, with "Auto power off" after "Sleep after
- * screen off", "Game switcher" after "Resume game" and "Set time automatically" after "Time zone"; then the rows that
- * open something: Files, File transfer, Install PortMaster, the two RetroArch rows, Input test, and About last.
- * row_kind(i) is what row i is: a pp_setting_id or a ROW_* above. */
-static const int g_rows[] = {
-	ROW_WIFI, ROW_SSH, ROW_BT,
-	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
-	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT,
-	SET_TEXT_SIZE, ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_ABOUT,
+/* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
+ * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
+ * "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume game", "Set time automatically" after
+ * "Time zone", and About last. Appearance: the systems page's look and its game video. Network: Wi-Fi, Bluetooth,
+ * SSH. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i of the
+ * tab on show is: a pp_setting_id or a ROW_* above. */
+enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
+static const char *const g_tab_names[TAB_COUNT] = { "General", "Appearance", "Network", "Hotkeys", "Apps" };
+#define ROW_END (-1)
+static const int g_tab_rows[TAB_COUNT][PP_HK_COUNT + 2] = {
+	/* "Button sounds" (another change) goes after Brightness. */
+	{ SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
+	  SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, ROW_ABOUT, ROW_END },
+	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
+	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_END },
+	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
+	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
+	  ROW_HK(PP_HK_QUIT), ROW_HK_RESET, ROW_END },
+	{ ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
 };
-#define ROWS_MAX ((int)(sizeof g_rows / sizeof g_rows[0]))
+#define ROWS_MAX (PP_HK_COUNT + 2)
+_Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selected row for each tab");
+#define SET_SEL (ui.tab_sel[ui.set_tab])
+#define SET_TOP (ui.tab_top[ui.set_tab])
 
 /* Whether the device has the row. Wi-Fi, SSH, the time and file transfer: on an image whose base has them (wifi.h,
  * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Auto power off: with rtc1's wake alarm on the
@@ -421,18 +466,21 @@ static int row_shown(int kind)
 		return 1;
 	case ROW_PORTMASTER:
 		return pp_wifi_available() && pp_portmaster_missing() == 1;
-	default: return 1;
+	default:
+		if (kind >= ROW_HK(0) && kind <= ROW_HK_RESET) return ui.hk_ok; /* RetroArch's root settings read */
+		return 1;
 	}
 }
 
-/* The rows shown, in order, into out (ROWS_MAX long); returns how many. */
-static int settings_rows(int *out)
+/* A tab's rows shown, in order, into out (ROWS_MAX long); returns how many. */
+static int tab_rows(int tab, int *out)
 {
 	int n = 0;
-	for (int i = 0; i < ROWS_MAX; i++)
-		if (row_shown(g_rows[i])) out[n++] = g_rows[i];
+	for (int i = 0; i < ROWS_MAX && g_tab_rows[tab][i] != ROW_END; i++)
+		if (row_shown(g_tab_rows[tab][i])) out[n++] = g_tab_rows[tab][i];
 	return n;
 }
+static int settings_rows(int *out) { return tab_rows(ui.set_tab, out); }
 static int set_rows(void)
 {
 	int r[ROWS_MAX];
@@ -459,17 +507,54 @@ static void log_settings_rows(void)
 		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { ROW_ABOUT, "about" },
+		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
+		{ ROW_HK(PP_HK_SAVE), "hk-save" }, { ROW_HK(PP_HK_LOAD), "hk-load" }, { ROW_HK(PP_HK_SLOT_MINUS), "hk-slot-minus" },
+		{ ROW_HK(PP_HK_SLOT_PLUS), "hk-slot-plus" }, { ROW_HK(PP_HK_FPS), "hk-fps" }, { ROW_HK(PP_HK_SCREENSHOT), "hk-screenshot" },
+		{ ROW_HK(PP_HK_MENU), "hk-menu" }, { ROW_HK(PP_HK_QUIT), "hk-quit" }, { ROW_HK_RESET, "hk-reset" },
 	};
-	int r[ROWS_MAX], n = settings_rows(r);
-	char text[400];
+	static const char *const tabs[TAB_COUNT] = { "tab-general", "tab-appearance", "tab-network", "tab-hotkeys", "tab-apps" };
+	char text[800];
 	size_t len = 0;
 	text[0] = 0;
-	for (int i = 0; i < n; i++)
-		for (size_t j = 0; j < sizeof names / sizeof names[0]; j++)
-			if (names[j].kind == r[i] && len < sizeof text)
-				len += (size_t)snprintf(text + len, sizeof text - len, "%s%s", i ? "," : "", names[j].name);
+	/* Every tab shown, its name first ("tab-general"), then its rows. */
+	for (int t = 0; t < TAB_COUNT; t++) {
+		int r[ROWS_MAX], n = tab_rows(t, r);
+		if (!n) continue;
+		len += (size_t)snprintf(text + len, sizeof text - len, "%s%s", len ? "," : "", tabs[t]);
+		for (int i = 0; i < n; i++)
+			for (size_t j = 0; j < sizeof names / sizeof names[0]; j++)
+				if (names[j].kind == r[i] && len < sizeof text)
+					len += (size_t)snprintf(text + len, sizeof text - len, ",%s", names[j].name);
+	}
 	pp_log("host settings_rows %s", text);
 }
+#endif
+
+/* Settings > Hotkeys: the values from RetroArch's files, and whether the device has a button (input.h). */
+static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
+static void hk_load(void) { ui.hk_ok = pp_hk_load(&ui.hk, &ui.hk_pad, hk_has) == 0; }
+
+/* The tabs shown (a row or more), the next one from tab in dir (wrapping round unless wrap is 0: then tab itself at
+ * the ends). */
+static int tab_shown(int tab)
+{
+	int r[ROWS_MAX];
+	return tab_rows(tab, r) > 0;
+}
+static int tab_step(int tab, int dir, int wrap)
+{
+	for (int i = 1; i < TAB_COUNT; i++) {
+		int t = tab + dir * i;
+		if (t < 0 || t >= TAB_COUNT) {
+			if (!wrap) return tab;
+			t = (t + TAB_COUNT) % TAB_COUNT;
+		}
+		if (tab_shown(t)) return t;
+	}
+	return tab;
+}
+#ifdef PP_HOST
+static void log_tab(void) { pp_log("host settings_tab %s", g_tab_names[ui.set_tab]); }
 #endif
 
 static void read_memory(char *out, size_t len);
@@ -478,7 +563,10 @@ static void open_settings(void)
 {
 	ui.settings_open = 1;
 	ui.about_open = 0;
-	ui.set_sel = ui.set_top = 0;
+	ui.set_tab = TAB_GENERAL; /* opens on General's first row; each tab's row kept while Settings stays open */
+	memset(ui.tab_sel, 0, sizeof ui.tab_sel);
+	memset(ui.tab_top, 0, sizeof ui.tab_top);
+	hk_load(); /* three small files: whether the Hotkeys tab shows */
 	/* Once a boot, after the first frame: a small file on GAMES. Toggles keep it up to date. */
 	if (ui.time_auto < 0 && pp_time_auto_available()) ui.time_auto = pp_time_auto_read();
 	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
@@ -785,6 +873,113 @@ int pp_ui_theme_settled(void)
 	return g_ab_logged_all && cr_shown() && !pp_ui_animating(); /* up, so a fade-in has begun */
 }
 
+/* Settings > Hotkeys: the changed hotkeys (bit hk) to RetroArch's saved settings; on a failure the files' values
+ * again and "Card not ready". */
+static void hk_store(unsigned changed)
+{
+	if (!changed) return;
+	if (pp_hk_store(&ui.hk, &ui.hk_pad, changed) == 0) {
+		atomic_store(&pp_startup.ra_saved, 1); /* the next launch reads the saved file (ra_config.h) */
+		return;
+	}
+	pp_ui_banner("Card not ready");
+	hk_load();
+}
+
+/* Whether hk can be changed here: not when retroarch-append.cfg sets it (it wins), nor without the card. */
+static int hk_changeable(int hk)
+{
+	if (ui.hk.locked & 1u << hk) {
+		pp_ui_banner("Set in retroarch-append.cfg");
+		return 0;
+	}
+	if (atomic_load(&pp_startup.card) != CARD_READY) {
+		pp_ui_banner("Card not ready");
+		return 0;
+	}
+	return 1;
+}
+
+/* A key on a Hotkeys row: A changes it (OV_HK_CAPTURE), X clears an action's, A on Reset to defaults asks. */
+static void hk_key(int kind, enum pp_btn b)
+{
+	if (kind == ROW_HK_RESET) {
+		if (b == B_A) ui.overlay = OV_HK_RESET;
+		return;
+	}
+	int hk = kind - ROW_HK(0);
+	if (b == B_A && hk_changeable(hk)) {
+		ui.hk_row = hk;
+		ui.overlay = OV_HK_CAPTURE;
+	} else if (b == B_X && hk != PP_HK_HOTKEY && ui.hk.value[hk] != PP_HK_NOT_SET && hk_changeable(hk)) {
+		ui.hk.value[hk] = PP_HK_NOT_SET;
+		hk_store(1u << hk);
+	}
+}
+
+/* OV_HK_CAPTURE: B cancels; a button of the device's gamepad (one RetroArch has a number for) is the hotkey's. The
+ * hotkey button can't be an action's too; a button another hotkey has asks (OV_HK_CONFLICT). Power and the volume
+ * keys are not RetroArch's: Power closes it and acts as anywhere, the volume keys never get here (main.c). */
+static int hk_capture_key(enum pp_btn b)
+{
+	if (b == B_POWER) {
+		ui.overlay = OV_NONE;
+		return 0;
+	}
+	if (b == B_B) {
+		ui.overlay = OV_NONE;
+		return 1;
+	}
+	if ((int)b <= BTN_NONE_ || (int)b >= PP_BTN_ALL || ui.hk_pad.num[b] < 0) return 1;
+	int hk = ui.hk_row;
+	ui.overlay = OV_NONE;
+	if (hk != PP_HK_HOTKEY && (int)b == ui.hk.value[PP_HK_HOTKEY]) {
+		char text[64];
+		snprintf(text, sizeof text, "%s is the hotkey button", pp_hk_value_name(b));
+		pp_ui_banner(text);
+		return 1;
+	}
+	if (ui.hk.value[hk] == (int)b) return 1;
+	int other = pp_hk_user(&ui.hk, b, hk);
+	if (other >= 0) {
+		if (!hk_changeable(other)) return 1;
+		ui.hk_btn = b;
+		ui.hk_other = other;
+		ui.overlay = OV_HK_CONFLICT;
+		return 1;
+	}
+	ui.hk.value[hk] = b;
+	hk_store(1u << hk);
+	return 1;
+}
+
+/* OV_HK_CONFLICT: A swaps (the other hotkey takes this one's old button, or none), B leaves both. OV_HK_RESET: A puts
+ * every hotkey that can change back to the root's. */
+static void hk_dialog_key(enum pp_btn b)
+{
+	if (b != B_A) {
+		if (b == B_B) ui.overlay = OV_NONE;
+		return;
+	}
+	if (ui.overlay == OV_HK_CONFLICT) {
+		int old = ui.hk.value[ui.hk_row];
+		ui.hk.value[ui.hk_other] = old >= 0 ? old : PP_HK_NOT_SET;
+		ui.hk.value[ui.hk_row] = ui.hk_btn;
+		ui.overlay = OV_NONE;
+		hk_store(1u << ui.hk_row | 1u << ui.hk_other);
+		return;
+	}
+	unsigned changed = 0;
+	for (int k = 0; k < PP_HK_COUNT; k++)
+		if (!(ui.hk.locked & 1u << k) && ui.hk.value[k] != ui.hk.dflt[k]) {
+			ui.hk.value[k] = ui.hk.dflt[k];
+			changed |= 1u << k;
+		}
+	ui.overlay = OV_NONE;
+	if (atomic_load(&pp_startup.card) != CARD_READY) pp_ui_banner("Card not ready");
+	else hk_store(changed);
+}
+
 static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 {
 	int dir = 0, rows = set_rows();
@@ -810,16 +1005,32 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (pp_itest_active()) return ACT_NONE; /* Input test: main.c gives it its keys (input_test.h) */
 	switch (b) {
-	case B_UP: ui.set_sel = ui.set_sel == 0 ? (ui.repeating ? 0 : rows - 1) : ui.set_sel - 1; break;
-	case B_DOWN: ui.set_sel = ui.set_sel == rows - 1 ? (ui.repeating ? rows - 1 : 0) : ui.set_sel + 1; break;
-	case B_LEFT: case B_L1: dir = -1; break;
-	case B_RIGHT: case B_R1: case B_A: dir = 1; break;
+	case B_UP: SET_SEL = SET_SEL == 0 ? (ui.repeating ? 0 : rows - 1) : SET_SEL - 1; break;
+	case B_DOWN: SET_SEL = SET_SEL == rows - 1 ? (ui.repeating ? rows - 1 : 0) : SET_SEL + 1; break;
+	case B_L1: case B_R1: { /* the next tab, round from the last to the first (not while held) */
+		int t = tab_step(ui.set_tab, b == B_L1 ? -1 : 1, !ui.repeating);
+		if (t != ui.set_tab) {
+			ui.set_tab = t;
+			if (t == TAB_HOTKEYS) hk_load(); /* changed in RetroArch's menu since: shown now */
+			if (!tab_shown(ui.set_tab)) ui.set_tab = TAB_GENERAL; /* its root file gone (never on an image) */
+#ifdef PP_HOST
+			log_tab();
+#endif
+		}
+		return ACT_NONE;
+	}
+	case B_LEFT: dir = -1; break;
+	case B_RIGHT: case B_A: dir = 1; break;
 	case B_B: case B_START: ui.settings_open = 0; break;
 	default: break;
 	}
-	if (ui.set_sel < ui.set_top) ui.set_top = ui.set_sel;
-	if (ui.set_sel >= ui.set_top + SET_VISIBLE) ui.set_top = ui.set_sel - SET_VISIBLE + 1;
-	int kind = row_kind(ui.set_sel);
+	if (SET_SEL < SET_TOP) SET_TOP = SET_SEL;
+	if (SET_SEL >= SET_TOP + SET_VISIBLE) SET_TOP = SET_SEL - SET_VISIBLE + 1;
+	int kind = row_kind(SET_SEL);
+	if (kind >= ROW_HK(0) && kind <= ROW_HK_RESET) {
+		hk_key(kind, b);
+		return ACT_NONE;
+	}
 	if (kind == ROW_WIFI) {
 		if (b == B_A) pp_wsc_open(pp_now_ms());
 		return ACT_NONE;
@@ -900,6 +1111,11 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	if (ui.overlay == OV_RA_RESET) {
 		if (b == B_A) { ui.overlay = OV_NONE; return ACT_RA_RESET; }
 		if (b == B_B) ui.overlay = OV_NONE;
+		return ACT_NONE;
+	}
+	if (ui.overlay == OV_HK_CAPTURE && hk_capture_key(b)) return ACT_NONE;
+	if (ui.overlay == OV_HK_CONFLICT || ui.overlay == OV_HK_RESET) {
+		hk_dialog_key(b);
 		return ACT_NONE;
 	}
 	if (pp_cap.text_menu && f_held && b == B_START) return ACT_TEXT_MENU; /* the device's fact (device_facts.h) */
@@ -1549,6 +1765,58 @@ static void draw_info_icon(int x, int y, int d, pp_px c)
 	pp_fill(sx, y + d * 5 / 12, t, d * 3 / 4 - d * 5 / 12, c); /* the stem */
 }
 
+/* Settings' tab bar (layout.h pp_layout.set): the tabs' names in a row, the one on show in the text colour over an
+ * accent rule as high as the title bar's, the others dim; L1 and R1 at its ends in the hint colour, the names between
+ * them. Where they do not fit, they shift so that the tab on show is in the middle (as far as the ends allow), and a
+ * name cut at an edge fades out over two columns, so that it does not read as a word. */
+static void draw_tab_bar(void)
+{
+	const int y0 = LAY.set.tab_y, h = LAY.set.tab_h, ty = y0 + LAY.set.tab_text_y, cw = BODY_CW;
+	pp_fill(0, y0 + h - 1, pp_screen.w, 1, COL_BAR); /* the bar's bottom edge */
+	pp_px hb = hint_button();
+	pp_text(&pp_font_body, TEXT_X, ty, "L1", hb);
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - 2 * cw, ty, "R1", hb);
+	const int x0 = TEXT_X + 3 * cw, x1 = pp_screen.w - TEXT_X - 3 * cw, room = x1 - x0;
+	const int pad = cw * 3 / 4; /* each side of a name */
+	int total = 0, at[TAB_COUNT], w[TAB_COUNT];
+	for (int i = 0; i < TAB_COUNT; i++) {
+		at[i] = total;
+		w[i] = tab_shown(i) ? (int)strlen(g_tab_names[i]) * cw + 2 * pad : 0;
+		total += w[i];
+	}
+	const int cur = ui.set_tab;
+	int off;
+	if (total <= room) off = -(room - total) / 2; /* centred between L1 and R1 */
+	else {
+		off = at[cur] + w[cur] / 2 - room / 2;
+		if (off < 0) off = 0;
+		if (off > total - room) off = total - room;
+	}
+	for (int i = 0; i < TAB_COUNT; i++) {
+		int x = x0 + at[i] - off;
+		if (!w[i] || x + w[i] <= x0 || x >= x1) continue;
+		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, g_tab_names[i], strlen(g_tab_names[i]), i == cur ? COL_TEXT : COL_DIM);
+		if (i == cur) {
+			int ux = x > x0 ? x : x0, ux1 = x + w[i] < x1 ? x + w[i] : x1;
+			pp_fill(ux, y0 + h - LAY.accent_h, ux1 - ux, LAY.accent_h, accent());
+		}
+	}
+	if (total <= room) return;
+	const int fw = 2 * cw;
+	for (int side = 0; side < 2; side++) {
+		if (side == 0 ? off <= 0 : off >= total - room) continue;
+		for (int y = y0; y < y0 + h - 1; y++)
+			for (int i = 0; i < fw; i++) {
+				int x = side == 0 ? x0 + i : x1 - 1 - i, t = 256 * i / fw; /* t: 0 at the edge */
+				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = COL_BG;
+				unsigned r = (((bg >> 16) & 255) * (256 - t) + ((c >> 16) & 255) * t) >> 8;
+				unsigned g = (((bg >> 8) & 255) * (256 - t) + ((c >> 8) & 255) * t) >> 8;
+				unsigned bl = ((bg & 255) * (256 - t) + (c & 255) * t) >> 8;
+				*p = (pp_px)(r << 16 | g << 8 | bl);
+			}
+	}
+}
+
 static void draw_settings(void)
 {
 	char value[64], text[128];
@@ -1588,17 +1856,28 @@ static void draw_settings(void)
 		return;
 	}
 	draw_title("Settings");
+	draw_tab_bar();
 	/* The selected row shown, also after the text size changed how many rows show. */
-	if (ui.set_sel >= ui.set_top + SET_VISIBLE) ui.set_top = ui.set_sel - SET_VISIBLE + 1;
-	if (ui.set_top > nrows - SET_VISIBLE) ui.set_top = nrows - SET_VISIBLE > 0 ? nrows - SET_VISIBLE : 0;
-	if (ui.set_top > ui.set_sel) ui.set_top = ui.set_sel;
-	for (int r = 0; r < SET_VISIBLE && ui.set_top + r < nrows; r++) {
-		int i = row_kind(ui.set_top + r);
-		int y = LIST_Y + r * SET_ROW_H;
-		int selected = ui.set_top + r == ui.set_sel;
+	if (SET_SEL >= nrows) SET_SEL = nrows > 0 ? nrows - 1 : 0; /* a row gone since (Install PortMaster) */
+	if (SET_SEL >= SET_TOP + SET_VISIBLE) SET_TOP = SET_SEL - SET_VISIBLE + 1;
+	if (SET_TOP > nrows - SET_VISIBLE) SET_TOP = nrows - SET_VISIBLE > 0 ? nrows - SET_VISIBLE : 0;
+	if (SET_TOP > SET_SEL) SET_TOP = SET_SEL;
+	for (int r = 0; r < SET_VISIBLE && SET_TOP + r < nrows; r++) {
+		int i = row_kind(SET_TOP + r);
+		int y = SET_LIST_Y + r * SET_ROW_H;
+		int selected = SET_TOP + r == SET_SEL;
 		pp_px col = selected ? COL_SELTEXT : COL_TEXT;
+		pp_px vcol = selected ? COL_SELTEXT : COL_DIM;
 		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, accent());
-		if (i == ROW_WIFI) {
+		if (i >= ROW_HK(0) && i < ROW_HK_RESET) { /* a hotkey: its button, Not set or Other (dimmer) */
+			int v = ui.hk.value[i - ROW_HK(0)];
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_hk_label((enum pp_hk)(i - ROW_HK(0))), col);
+			snprintf(text, sizeof text, "  %s", pp_hk_value_name(v));
+			if (v < 0 && !selected) vcol = COL_THUMB;
+		} else if (i == ROW_HK_RESET) {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, "Reset to defaults", col);
+			continue;
+		} else if (i == ROW_WIFI) {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, "Wi-Fi", col);
 			pp_wifi_row_value(wifi_now(), value, sizeof value);
 			snprintf(text, sizeof text, "  %s", value);
@@ -1626,16 +1905,21 @@ static void draw_settings(void)
 			if (selected) snprintf(text, sizeof text, "< %s >", value);
 			else snprintf(text, sizeof text, "  %s", value);
 		}
-		pp_text_fit(&pp_font_body, SET_VALUE_X, y + LAY.set.text_y, SET_VALUE_COLS, text, strlen(text), selected ? COL_SELTEXT : COL_DIM);
+		pp_text_fit(&pp_font_body, SET_VALUE_X, y + LAY.set.text_y, SET_VALUE_COLS, text, strlen(text), vcol);
 	}
 	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
 		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
-		int bar_y = LIST_Y + (area - bar_h) * ui.set_top / (nrows - SET_VISIBLE);
+		int bar_y = SET_LIST_Y + (area - bar_h) * SET_TOP / (nrows - SET_VISIBLE);
 		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
 	}
 	/* The selected row's hint, dim, above the footer; none for the others. */
-	int kind = row_kind(ui.set_sel);
-	char ssh_hint[96];
+	int kind = row_kind(SET_SEL);
+	char ssh_hint[96], hk_hint[64];
+	if (kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET) { /* an action with a button: the whole combination */
+		int v = ui.hk.value[kind - ROW_HK(0)], h = ui.hk.value[PP_HK_HOTKEY];
+		if (v >= 0 && h >= 0) snprintf(hk_hint, sizeof hk_hint, "%s + %s", pp_hk_value_name(h), pp_hk_value_name(v));
+		else hk_hint[0] = 0;
+	}
 	if (kind == ROW_SSH) {
 		const struct pp_wifi_summary *ws = wifi_now();
 		int iplen = (int)strcspn(ws->ip, "/"); /* the address alone, without a /prefix */
@@ -1649,7 +1933,8 @@ static void draw_settings(void)
 	const char *hint = kind == ROW_FILES ? "Manage files on the card" : kind == ROW_XFER ? "Copy files over Wi-Fi"
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? RESUME_HINT
 	                 : kind == ROW_PORTMASTER ? "Download over Wi-Fi"
-	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? "Saved settings in use" : "Defaults in use") : NULL;
+	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? "Saved settings in use" : "Defaults in use")
+	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint : NULL;
 	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
 		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, COL_DIM);
 		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), COL_DIM);
@@ -1659,6 +1944,8 @@ static void draw_settings(void)
 	                        || kind == ROW_BT
 	                        ? "A Open    B Back" : kind == ROW_RA_RESET ? "A Reset    B Back"
 	            : kind == ROW_PORTMASTER ? "A Install    B Back"
+	            : kind == ROW_HK(PP_HK_HOTKEY) ? "A Change    B Back" : kind == ROW_HK_RESET ? "A Reset    B Back"
+	            : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET ? "A Change    X Clear    B Back"
 	            : "Left/Right Change    B Back");
 }
 
@@ -1807,6 +2094,18 @@ void pp_ui_draw(void)
 
 void pp_ui_set_wifi(const struct pp_wifi_summary *s) { ui.wifi = *s; }
 
+/* The question dialog (layout.h pp_layout.dialog): a question in the title font, a line, the hints, centred. */
+static void draw_question(const char *q, const char *what, const char *hints)
+{
+	const struct pp_rect *d = &LAY.dialog;
+	const int qn = (int)strlen(q), wn = (int)strlen(what), hn = (int)strlen(hints);
+	pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+	const struct pp_font *tf = title_font(qn, d->w - 32), *lf = pp_layout_line_font(wn, d->w - 32);
+	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, COL_TEXT);
+	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), COL_DIM);
+}
+
 static void draw_screen(void)
 {
 	char title[300];
@@ -1906,16 +2205,15 @@ static void draw_screen(void)
 		pp_hints_draw(&pp_font_body, d->x + (d->w - (int)(sizeof power_hints - 1) * BODY_CW) / 2, hy,
 		              (int)(sizeof power_hints - 1), power_hints, hint_button(), COL_DIM);
 	}
-	if (ui.overlay == OV_RA_RESET) {
-		static const char q[] = "Reset RetroArch settings?", what[] = "Saved settings, overrides and remaps go.";
-		const struct pp_rect *d = &LAY.dialog;
-		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
-		const struct pp_font *tf = title_font((int)sizeof q - 1, d->w - 32), *lf = pp_layout_line_font((int)sizeof what - 1, d->w - 32);
-		pp_text(tf, d->x + (d->w - (int)(sizeof q - 1) * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, COL_TEXT);
-		pp_text(lf, d->x + (d->w - (int)(sizeof what - 1) * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
-		pp_hints_draw(&pp_font_body, d->x + (d->w - 14 * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], 14, "A Yes     B No",
-		              hint_button(), COL_DIM);
+	if (ui.overlay == OV_RA_RESET) draw_question("Reset RetroArch settings?", "Saved settings, overrides and remaps go.", "A Yes     B No");
+	if (ui.overlay == OV_HK_CAPTURE) draw_question(pp_hk_label((enum pp_hk)ui.hk_row), "Press a button", "B Cancel");
+	if (ui.overlay == OV_HK_CONFLICT) {
+		char q[48], what[64];
+		snprintf(q, sizeof q, "%s in use", pp_hk_value_name(ui.hk_btn));
+		snprintf(what, sizeof what, "Used by %s", pp_hk_label((enum pp_hk)ui.hk_other));
+		draw_question(q, what, "A Swap    B Cancel");
 	}
+	if (ui.overlay == OV_HK_RESET) draw_question("Reset hotkeys?", "All hotkeys go back to their defaults.", "A Yes     B No");
 }
 
 void pp_ui_first_frame(void)

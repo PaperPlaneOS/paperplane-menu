@@ -97,7 +97,14 @@ void retro_run(void)
 }
 size_t retro_serialize_size(void) { return sizeof state; }
 bool retro_serialize(void *data, size_t size) { if (size < sizeof state) return false; memcpy(data, state, sizeof state); return true; }
-bool retro_unserialize(const void *data, size_t size) { if (size < sizeof state) return false; memcpy(state, data, sizeof state); return true; }
+/* A load (the load state hotkey): one line, so the test sees it. */
+bool retro_unserialize(const void *data, size_t size)
+{
+	if (size < sizeof state) return false;
+	memcpy(state, data, sizeof state);
+	fprintf(stderr, "UNSERIALIZE\n");
+	return true;
+}
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned index, bool enabled, const char *code) { (void)index; (void)enabled; (void)code; }
 bool retro_load_game(const struct retro_game_info *game)

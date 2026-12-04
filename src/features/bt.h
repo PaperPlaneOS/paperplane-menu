@@ -70,11 +70,11 @@ int pp_bt_name_from_hex(const char *hex, size_t len, struct pp_bt_name *out);
 /* A name as text to draw: its bytes, a NUL as '?' (the font shows other bad bytes as '?'). Returns its length. */
 size_t pp_bt_name_text(const struct pp_bt_name *n, char *out, size_t cap);
 /* The Settings row's value: "Off", "Turning on...", "On", the connected controller's name ("<name> +1" with two
- * connected, "+N" with more; the name cut so that it fits len - 1 bytes), "Off until a restart". */
+ * connected, "+N" with more; the name cut so that it fits len - 1 bytes), "Restart needed" (stuck off until a restart). */
 void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len);
 /* The status bar's icon (ui.c draw_bt_icon): none while off; the icon while on, also while turning on (the switch
  * took, as the row's "Turning on..."); green while a controller is connected (its input there, as the row's name).
- * None while turning off (the row says "Off" then) and when off until a restart. */
+ * None while turning off (the row says "Off" then) and when stuck off until a restart ("Restart needed"). */
 enum pp_bt_icon { BT_ICON_NONE, BT_ICON_ON, BT_ICON_CONNECTED };
 enum pp_bt_icon pp_bt_icon_for(const struct pp_bt_summary *s);
 

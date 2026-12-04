@@ -58,7 +58,13 @@
     ],
     "sticks_why": [],
     "axes": [],
-    "hotkey_why": ["# Menu is the hotkey, as F on the V4. Menu+Start back to the menu, Menu+R1 save state, Menu+L1", "# load state, Menu+X RetroArch's menu (RGUI). X is button 3 above; no other hotkey uses it."],
+    "hotkey_why": [
+      "# Menu is the hotkey, as F on the V4. With it held: Start back to the menu, R1 fast forward while held, L1 fast",
+      "# forward on or off, L2 save state, R2 load state, Left and Right the state slot, Y the FPS, X RetroArch's",
+      "# menu (RGUI); Screenshot has no button. The menu's Settings > Hotkeys changes them in the saved settings",
+      "# on GAMES. A device without L2 and R2 (scripts/render_frontend.py): save and load state on R1 and L1, no",
+      "# fast forward."
+    ],
     "hotkey_btn": "10",
     "protected_header": [
       "# PaperPlane: settings that games need on this device (the RG SP, platform h700), applied again",
@@ -130,7 +136,9 @@
       "  On the charger the timers only turn the screen off."
     ],
     "game_buttons": [
-      "  Menu+Start back to the menu. Menu+R1 save state. Menu+L1 load state.",
+      "  Menu+Start back to the menu. Menu+L2 save state. Menu+R2 load state.",
+      "  Menu+R1 fast forward (hold). Menu+L1 fast forward on or off. Menu+Left/Right state slot.",
+      "  Menu+Y FPS on or off. Settings, Hotkeys changes these buttons.",
       "  Menu+X RetroArch's menu (Menu+X again, or Resume, to go back to the game). Settings changed",
       "  there are kept only after Main Menu > Configuration File > Save Current Configuration."
     ],
