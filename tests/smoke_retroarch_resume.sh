@@ -60,7 +60,8 @@ upto() {
 }
 # run NAME APPEND CORE ROM UP [request]: RetroArch until it has logged UP (the line the step's checks need), then
 # SIGTERM, after the menu's request when asked; with LOAD=<file> set before it, the launch has PP_RESUME_LOAD=<file>,
-# with TESTLOG=1 PP_RESUME_TESTLOG=1 (that run only), with SW=<file> PP_SWITCHER_FRAME=<file> (that run only).
+# with TESTLOG=1 PP_RESUME_TESTLOG=1 (that run only), with SW=<file> PP_SWITCHER_FRAME=<file> (that run only); with
+# AFTER=<seconds> the SIGTERM that long after UP (that run only).
 run() {
   name=$1 app=$2 r_core=$3 r_rom=$4 r_up=$5 req=${6:-}
   rm -f $W/run/resume-result $W/run/switcher-result $W/$name.log
@@ -68,10 +69,11 @@ run() {
   if [ -n "${LOAD:-}" ]; then export PP_RESUME_LOAD=$LOAD; else unset PP_RESUME_LOAD; fi
   if [ -n "${TESTLOG:-}" ]; then export PP_RESUME_TESTLOG=1; else unset PP_RESUME_TESTLOG; fi
   if [ -n "${SW:-}" ]; then export PP_SWITCHER_FRAME=$SW; else unset PP_SWITCHER_FRAME; fi
-  LOAD= TESTLOG= SW=
+  after=${AFTER:-}; LOAD= TESTLOG= SW= AFTER=
   $RA --verbose --config $BASE --appendconfig "$W/root/retroarch-protected.cfg|$app" "$@" > $W/$name.log 2>&1 &
   pid=$!
   upto $W/$name.log "$r_up" || bad "$name: no '$r_up' before SIGTERM"
+  [ -z "$after" ] || sleep $after
   [ -n "$req" ] && printf '%s\n' "$req" > $W/run/resume-request
   kill -TERM $pid 2>/dev/null; wait $pid; rc=$?
 }
@@ -342,9 +344,11 @@ case "$(result)" in "failed why=open saving=0 muted="*" label_ms=-1") [ ! -e /mn
 
 # 12. PSP: PaperPlane's PPSSPP for this chip with its files in the system folder as on the image (the menu's
 #     pp_system_dir), on the test program tests/make_test_roms.py writes (null video: PPSSPP's software renderer). The
-#     files are read and nothing is written among them; the switcher's save, five times (state and frame, RZIP at level
-#     1, the line's sizes and parts said: the state's size and the save's time on this computer); the state loads; the
-#     resume request's save and its load.
+#     files are read and nothing is written among them; the switcher's save, five times, once the game has booted
+#     (its modules started, then half a second: state and frame, RZIP at level 1, the line's sizes and parts said: the
+#     state's size and the save's time on this computer); the state loads; the resume request's save and its load. A
+#     quit at the first frame, while the game may still be booting (PPSSPP saves nothing then): RetroArch ends normally
+#     (packages/libretro-ppsspp/patches/0001-unload-during-boot.patch), five times.
 mkdir -p /frontend/paperplane/system && tar -xf $SYSF -C /frontend/paperplane/system
 printf 'system_directory = "/frontend/paperplane/system"\n' > $W/psp
 core=$CORES/ppsspp_libretro.so; rom=$W/roms/test.elf
@@ -352,7 +356,7 @@ touch $W/psp-mark
 n=0
 for k in 1 2 3 4 5; do
   rm -f $AUTO $SWF
-  SW=$SWF run psp-sw-$k "$W/psp|$W/append" $core $rom "PP_TIMING ra_first_frame"
+  AFTER=0.5 SW=$SWF run psp-sw-$k "$W/psp|$W/append" $core $rom "Starting modules"
   r=$(swresult); size=$(stat -c %s $AUTO 2>/dev/null || echo 0)
   echo "     PSP switcher save $k: $r"
   case "$r" in "ok bytes=$size raw="*" screen_from=core saving=0 label_ms=-1 state=$AUTO")
@@ -371,11 +375,18 @@ LOAD=$AUTO run psp-load "$W/psp|$W/append" $core $rom "PP_RESUME load="
 grep -q "^PP_RESUME load=ok" $W/psp-load.log && [ $rc = 0 ] && ok "PSP: $(grep -o 'PP_RESUME load=.*' $W/psp-load.log)" \
   || { bad "PSP: load rc=$rc"; grep PP_RESUME $W/psp-load.log; }
 rm -f $STATE
-run psp-req "$W/psp|$W/append" $core $rom "PP_TIMING ra_first_frame" $STATE
+AFTER=0.5 run psp-req "$W/psp|$W/append" $core $rom "Starting modules" $STATE
 case "$(result)" in "ok bytes="*) [ $rc = 0 ] && ok "PSP: the resume request's save: $(result)" || bad "PSP: resume request rc=$rc";;
   *) bad "PSP: resume request: '$(result)'";; esac
 LOAD=$STATE run psp-reqload "$W/psp|$W/append" $core $rom "PP_RESUME load="
 grep -q "^PP_RESUME load=ok" $W/psp-reqload.log && ok "PSP: the resume state loads" || bad "PSP: the resume state's load"
+n=0
+for k in 1 2 3 4 5; do
+  SW=$SWF run psp-early-$k "$W/psp|$W/append" $core $rom "PP_TIMING ra_first_frame"
+  case "$(swresult)" in "ok "*|"failed why=serialize "*) [ $rc = 0 ] && n=$((n + 1)) ;; esac
+  [ $rc = 0 ] || { echo "     psp-early-$k: rc=$rc '$(swresult)'"; tail -3 $W/psp-early-$k.log; }
+done
+[ $n = 5 ] && ok "PSP: a quit at the first frame ends RetroArch normally, 5 of 5" || bad "PSP: a quit at the first frame, $n of 5"
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
 exit $fail
