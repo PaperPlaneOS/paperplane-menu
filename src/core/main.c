@@ -42,6 +42,7 @@
 #include "testlog.h"
 #include "tz.h"
 #include "ui.h"
+#include "uisound.h"
 #include "vsync.h"
 #include "worker.h"
 #include "readahead.h"
@@ -631,6 +632,7 @@ static void volume_key(enum pp_btn b, int in_game)
 	} else {
 		pp_setting_step(&g_set, SET_VOLUME, dir);
 		pp_volume_set(g_set.volume);
+		pp_uisound_configure(g_set.button_sounds, g_set.volume);
 		if (!in_game) show_osd("Vol %d", g_set.volume);
 	}
 	settings_changed();
@@ -657,6 +659,7 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
 	default: break;
 	}
+	pp_uisound_configure(g_set.button_sounds, g_set.volume); /* the setting, or the volume (0 is silent) */
 	settings_changed();
 }
 
@@ -892,6 +895,7 @@ static void hdmi_sound_route(const char *why)
 	snprintf(spec, sizeof spec, "%d,0", card);
 	pp_speaker_tv(tv);
 	pp_media_pcm(tv ? spec : NULL);
+	pp_uisound_pcm(tv ? spec : NULL);
 	pp_log_event("hdmi_sound", "to=%s card=%d why=%s", tv ? "tv" : "device", card, why);
 }
 
@@ -2085,7 +2089,9 @@ static void run_game(const struct pp_launch_req *req)
 	}
 	if (g_sw_resume && !g_sw_exit) pp_ui_resume_picture(NULL);
 	switcher_prepare(req);
-	/* The helper goes first, and is waited for: RetroArch opens the same PCM. */
+	/* The button sounds give the PCM up too (a sound playing ends first), checked again right before the game starts.
+	 * The helper goes first, and is waited for: RetroArch opens the same PCM. */
+	pp_uisound_release_begin("game");
 	pp_media_shutdown("game");
 	log_latency("game_launch");
 	if (req) {
@@ -2164,6 +2170,8 @@ static void run_game(const struct pp_launch_req *req)
 	drain(g_sig[0]);
 
 	if (pp_cap.readahead && !port) pp_readahead_stop("launch"); /* the hand-over: the game reads what is left itself (readahead.h) */
+	/* The PCM free before the game opens it: closed by now unless a sound was still playing, then cut (no wait). */
+	pp_uisound_release("game", 0);
 	uint64_t t_launch = pp_now_ms();
 	pid_t pid;
 	g_game_t_launch = t_launch;
@@ -2453,6 +2461,9 @@ static void resume_launch(void)
 	pp_worker_resume_over(1, 1); /* when run_game gave up before the game (no core): the start goes on */
 }
 
+/* At the menu's exit (power-off, restart, the text menu): the confirming key's sound (32 ms and its tail) may end. */
+#define UISOUND_EXIT_GRACE_MS 100
+
 static void finish(const char *request)
 {
 	vsync_log();
@@ -2462,6 +2473,7 @@ static void finish(const char *request)
 	pp_xsc_stop("exit", XSC_STOP_MS);
 	pp_fsc_abort(1000);
 	pp_media_shutdown("exit");
+	pp_uisound_release("exit", UISOUND_EXIT_GRACE_MS); /* the A of Power off or Restart plays to its end */
 	pp_ports_mounts_exit(); /* PaperPlane unmounts GAMES next: nothing of a port's left on it (ports.h) */
 	if (pp_chip->sleep_tests) {
 		pp_loop_files_stop(1000); /* the sleep loop, test only: its files synced and closed; nothing without a loop */
@@ -2750,6 +2762,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	pp_worker_flush_log();
 	pp_input_flush(); /* what is there now is from before the sleep; a wake would drop it too */
 	pp_media_shutdown("sleep"); /* no clip or PCM across a suspend; the art stays cached */
+	pp_uisound_release("sleep", 0);
 	/* The file transfer stops before Wi-Fi (an upload under way is removed by the server), and its
 	 * screen closes: after the wake the menu is back in Settings. */
 	pp_xsc_stop("sleep", XSC_STOP_MS);
@@ -3576,6 +3589,40 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	}
 }
 
+/* The held key that has already knocked at its list's end: one knock a hold, not one a repeat. */
+static enum pp_btn g_bump_btn = BTN_NONE_;
+
+/* The key's sound (uisound.h), from what it did: before and after are pp_ui_nav_sig around the key (0: a screen with
+ * its own keys, whose moves are not seen: every key there counts as acting). A and B sound when they act; a move key
+ * ticks when the selection or a setting moved, and knocks once a hold when it could not. Volume, Power, Start, Select
+ * and Fn/Menu make no sound. */
+static void button_sound(enum pp_btn b, int repeat, enum pp_action act, unsigned long long before,
+                         unsigned long long after)
+{
+	int acted = before == 0 || before != after || act != ACT_NONE;
+	if (!repeat) g_bump_btn = BTN_NONE_;
+	/* A that starts a game: only on a device already open. A first open would power the speaker up for 32 ms
+	 * just before the game's own open, and the launch would wait for it at the hand-over (pp_uisound_release). */
+	int launch = act == ACT_LAUNCH || act == ACT_RA_MENU || act == ACT_SW_RESUME || act == ACT_SW_RESTART;
+	switch (b) {
+	case B_A:
+		if (launch) pp_uisound_play_warm(PP_SND_CONFIRM);
+		else if (acted) pp_uisound_play(PP_SND_CONFIRM);
+		break;
+	case B_B: if (acted) pp_uisound_play(PP_SND_BACK); break;
+	case B_UP: case B_DOWN: case B_LEFT: case B_RIGHT: case B_L1: case B_R1: case B_L2: case B_R2:
+		if (acted) {
+			g_bump_btn = BTN_NONE_;
+			pp_uisound_play(PP_SND_MOVE);
+		} else if (g_bump_btn != b) {
+			g_bump_btn = b;
+			pp_uisound_play(PP_SND_BUMP);
+		}
+		break;
+	default: break;
+	}
+}
+
 static void handle_press(enum pp_btn b, int repeat)
 {
 	struct pp_launch_req req;
@@ -3588,12 +3635,20 @@ static void handle_press(enum pp_btn b, int repeat)
 	pp_marquee_restart(); /* a repeat too (draw.h) */
 	if (b == B_VOLUP || b == B_VOLDOWN) { volume_key(b, 0); return; }
 	pp_ui_repeating(repeat);
+	unsigned long long sig = pp_ui_nav_sig();
 	enum pp_action act = pp_ui_key(b, pp_input_is_held(B_F), &req, &changed);
+	/* The sound is asked for before the action, which may be a game; a setting first, so that turning Button sounds
+	 * on sounds and turning it off does not. */
+	if (act == ACT_SETTING) {
+		apply_setting(changed);
+		button_sound(b, repeat, act, sig, pp_ui_nav_sig());
+		return;
+	}
+	button_sound(b, repeat, act, sig, pp_ui_nav_sig());
 	if (act == ACT_LAUNCH) run_game(&req);
 	else if (act == ACT_POWEROFF) power_off("button");
 	else if (act == ACT_REBOOT) restart("button");
 	else if (act == ACT_TEXT_MENU) finish("menu");
-	else if (act == ACT_SETTING) apply_setting(changed);
 	else if (act == ACT_RA_MENU) open_retroarch_menu();
 	else if (act == ACT_RA_RESET) reset_retroarch();
 	else if (act == ACT_PM_INSTALL) install_portmaster();
@@ -3966,6 +4021,7 @@ int main(void)
 			pp_ui_settings_loaded();
 			pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s);
 			pp_media_configure(g_set.game_video, g_set.game_video_audio);
+			pp_uisound_configure(g_set.button_sounds, g_set.volume);
 			update_clock();
 			dirty = 1;
 		}

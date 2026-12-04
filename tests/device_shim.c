@@ -1,7 +1,8 @@
 /* Test only. Linked into a build of the real device sources of PLATFORM=rk3326 (display_fb.c, input_evdev.c,
  * platform_linux.c, kernel_mainline.c, ...) with -Wl,--wrap, so that those run on any arm64 Linux. Stands in for
  * Linux 7.2's answers on fb0, the KMS card (the "rockchip" driver), the input nodes, the ALSA control node (the
- * rk817 codec's 7.2 controls), sysfs and mount(2); modprobe is /bin/true (Makefile shim).
+ * rk817 codec's 7.2 controls), the codec's playback PCM (the button sounds, uisound.c), sysfs and mount(2); modprobe is
+ * /bin/true (Makefile shim).
  * The answers follow the kernel's source and what the devices report. This shows that the menu uses those
  * interfaces as intended. It cannot show the kernel behaves as assumed. GPL-2.0-only, see LICENSE. */
 #include <errno.h>
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 #include <sound/asound.h>
 #include "../src/core/drm_abi.h"
@@ -24,7 +26,7 @@
 int __real_open(const char *path, int flags, ...);
 int __real_ioctl(int fd, int req, ...);
 
-enum kind { K_NONE, K_FB, K_CTL, K_DRM, K_TTY, K_EV0, K_EV1, K_EV2, K_EV3 };
+enum kind { K_NONE, K_FB, K_CTL, K_DRM, K_TTY, K_PCM, K_EV0, K_EV1, K_EV2, K_EV3 };
 static enum kind g_kind[1024];
 
 static const char *shim_dir(void)
@@ -85,6 +87,15 @@ int __wrap_open(const char *path, int flags, ...)
 		use = real;
 		k = K_CTL;
 		flags |= O_CREAT;
+		mode = 0644;
+	} else if (!strcmp(path, "/dev/snd/pcmC0D0p")) {
+		/* PP_SHIM_PCM_BUSY: another program has the stream, as the kernel answers a non-blocking open. */
+		if (getenv("PP_SHIM_PCM_BUSY")) { errno = EBUSY; return -1; }
+		snprintf(real, sizeof real, "%s/pcm", shim_dir());
+		use = real;
+		k = K_PCM;
+		shim_log("pcm open nonblock=%d\n", (flags & O_NONBLOCK) != 0);
+		flags = O_RDWR | O_CREAT | O_CLOEXEC;
 		mode = 0644;
 	} else if (!strncmp(path, "/sys/", 5)) {
 		snprintf(real, sizeof real, "%s%s", shim_dir(), path);
@@ -154,6 +165,132 @@ static int ctl_ioctl(unsigned req, void *arg)
 		struct snd_ctl_elem_value *v = arg;
 		if (v->id.numid == 2) shim_log("mixer path %s\n", g_paths[v->value.enumerated.item[0] % 2]);
 		else shim_log("mixer volume %ld %ld\n", v->value.integer.value[0], v->value.integer.value[1]);
+		return 0;
+	}
+	errno = EINVAL;
+	return -1;
+}
+
+/* The codec's playback PCM as Linux 7.2's ALSA core answers the button sounds' ioctls: the hardware parameters refined
+ * to S16_LE stereo at 44100 Hz, 1024-frame periods, 4 of them (what the codec's constraints allow, sun4i-codec.c and
+ * rk817_codec.c); the ring played in real time once started; an underrun is -EPIPE. Everything written
+ * goes to pcm.raw (S16 stereo), so a test sees what would have played. */
+#define PCM_PERIOD 1024u
+#define PCM_BUFFER (4u * PCM_PERIOD)
+static struct { int state; unsigned long long appl, hw_base; struct timespec t0; } g_pcm; /* state: 0 setup 1 prepared 2 running */
+
+static unsigned long long pcm_hw(void)
+{
+	if (g_pcm.state != 2) return g_pcm.hw_base;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	unsigned long long us = (unsigned long long)(now.tv_sec - g_pcm.t0.tv_sec) * 1000000ull +
+	                        (unsigned long long)((now.tv_nsec - g_pcm.t0.tv_nsec) / 1000);
+	unsigned long long hw = g_pcm.hw_base + us * 44100ull / 1000000ull;
+	if (hw >= g_pcm.appl) {
+		hw = g_pcm.appl;
+		g_pcm.state = 3;
+		g_pcm.hw_base = hw;
+		shim_log("pcm underrun\n");
+	}
+	return hw;
+}
+
+static int interval_has(const struct snd_pcm_hw_params *p, int n, unsigned v)
+{
+	const struct snd_interval *i = &p->intervals[n - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL];
+	return i->min <= v && v <= i->max;
+}
+
+static int mask_has(const struct snd_pcm_hw_params *p, int n, unsigned bit)
+{
+	return (p->masks[n - SNDRV_PCM_HW_PARAM_FIRST_MASK].bits[bit >> 5] >> (bit & 31)) & 1;
+}
+
+static void interval_fix(struct snd_pcm_hw_params *p, int n, unsigned v)
+{
+	struct snd_interval *i = &p->intervals[n - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL];
+	memset(i, 0, sizeof *i);
+	i->min = i->max = v;
+	i->integer = 1;
+}
+
+static int pcm_ioctl(int fd, unsigned req, void *arg)
+{
+	if (req == SNDRV_PCM_IOCTL_HW_PARAMS) {
+		struct snd_pcm_hw_params *p = arg;
+		int ok = mask_has(p, SNDRV_PCM_HW_PARAM_ACCESS, SNDRV_PCM_ACCESS_RW_INTERLEAVED) &&
+		         mask_has(p, SNDRV_PCM_HW_PARAM_FORMAT, SNDRV_PCM_FORMAT_S16_LE) &&
+		         interval_has(p, SNDRV_PCM_HW_PARAM_CHANNELS, 2) && interval_has(p, SNDRV_PCM_HW_PARAM_RATE, 44100) &&
+		         interval_has(p, SNDRV_PCM_HW_PARAM_PERIODS, 4) && interval_has(p, SNDRV_PCM_HW_PARAM_PERIOD_SIZE, PCM_PERIOD);
+		if (!ok) { shim_log("pcm hw_params refused\n"); errno = EINVAL; return -1; }
+		interval_fix(p, SNDRV_PCM_HW_PARAM_CHANNELS, 2);
+		interval_fix(p, SNDRV_PCM_HW_PARAM_RATE, 44100);
+		interval_fix(p, SNDRV_PCM_HW_PARAM_PERIODS, 4);
+		interval_fix(p, SNDRV_PCM_HW_PARAM_PERIOD_SIZE, PCM_PERIOD);
+		interval_fix(p, SNDRV_PCM_HW_PARAM_BUFFER_SIZE, PCM_BUFFER);
+		g_pcm.state = 0;
+		shim_log("pcm hw_params period=%u buffer=%u\n", PCM_PERIOD, PCM_BUFFER);
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_SW_PARAMS) {
+		struct snd_pcm_sw_params *w = arg;
+		if (w->silence_size > PCM_BUFFER || w->silence_threshold > PCM_BUFFER) { errno = EINVAL; return -1; }
+		w->boundary = PCM_BUFFER;
+		while (w->boundary * 2 <= 0x7fffffffUL - PCM_BUFFER) w->boundary *= 2;
+		shim_log("pcm sw_params start=%lu stop=%lu silence=%lu avail_min=%lu\n", w->start_threshold, w->stop_threshold,
+		         w->silence_size, w->avail_min);
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_PREPARE) {
+		g_pcm.state = 1;
+		g_pcm.appl = g_pcm.hw_base = 0;
+		shim_log("pcm prepare\n");
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_START) {
+		if (g_pcm.state != 1 || !g_pcm.appl) { errno = EBADFD; return -1; }
+		g_pcm.state = 2;
+		clock_gettime(CLOCK_MONOTONIC, &g_pcm.t0);
+		shim_log("pcm start queued=%llu\n", g_pcm.appl);
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_WRITEI_FRAMES) {
+		struct snd_xferi *x = arg;
+		unsigned long long hw = pcm_hw();
+		if (g_pcm.state == 3) { errno = EPIPE; return -1; }
+		if (g_pcm.state == 0) { errno = EBADFD; return -1; }
+		unsigned long long room = PCM_BUFFER - (g_pcm.appl - hw);
+		if (!room) { errno = EAGAIN; return -1; }
+		unsigned long n = x->frames < room ? x->frames : (unsigned long)room;
+		if (write(fd, x->buf, n * 4) < 0) { errno = EIO; return -1; }
+		g_pcm.appl += n;
+		x->result = (snd_pcm_sframes_t)n;
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_DELAY) {
+		unsigned long long hw = pcm_hw();
+		if (g_pcm.state == 3) { errno = EPIPE; return -1; }
+		*(snd_pcm_sframes_t *)arg = (snd_pcm_sframes_t)(g_pcm.appl - hw);
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_REWIND) {
+		snd_pcm_uframes_t *v = arg;
+		unsigned long long hw = pcm_hw();
+		if (*v > g_pcm.appl - hw) *v = (snd_pcm_uframes_t)(g_pcm.appl - hw);
+		g_pcm.appl -= *v;
+		/* What pcm.raw holds past the new appl was taken back: cut it off, so the file is what plays. */
+		off_t end = lseek(fd, 0, SEEK_END);
+		if (end >= (off_t)(*v * 4) && ftruncate(fd, end - (off_t)(*v * 4)) == 0) lseek(fd, 0, SEEK_END);
+		shim_log("pcm rewind %lu\n", (unsigned long)*v);
+		return 0;
+	}
+	if (req == SNDRV_PCM_IOCTL_DROP) {
+		unsigned long long hw = pcm_hw();
+		shim_log("pcm drop played=%llu queued=%llu\n", hw, g_pcm.appl - hw);
+		off_t end = lseek(fd, 0, SEEK_END), cut = (off_t)((g_pcm.appl - hw) * 4); /* never played */
+		if (end >= cut && ftruncate(fd, end - cut) == 0) lseek(fd, 0, SEEK_END);
+		g_pcm.state = 0;
 		return 0;
 	}
 	errno = EINVAL;
@@ -283,6 +420,7 @@ int __wrap_ioctl(int fd, int req_, ...)
 		if (req == FBIOBLANK) { shim_log("fbioblank %ld\n", (long)arg); return 0; }
 	}
 	if (k == K_CTL) return ctl_ioctl(req, arg);
+	if (k == K_PCM) return pcm_ioctl(fd, req, arg);
 	if (k == K_TTY) {
 		if (req == KDSETMODE) { shim_log("kdsetmode %ld\n", (long)arg); return 0; }
 		errno = ENOTTY;

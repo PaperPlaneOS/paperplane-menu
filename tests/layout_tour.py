@@ -356,7 +356,7 @@ class Card:
     def rows(self):
         """The Settings page's rows, in order (src/core/ui.c set_rows, row_kind)."""
         r = ["wifi"] if self.wifi_on else []
-        r += ["volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "game_switcher",
+        r += ["volume", "button_sounds", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "game_switcher",
               "clock", "time_zone"]
         if self.time_on:
             r.append("time_auto")
@@ -997,7 +997,7 @@ def _input_test(c):
 def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"
-    for kind in ("volume", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game",
+    for kind in ("volume", "button_sounds", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game",
                  "game_switcher", "clock", "time_zone", "game_video", "game_video_audio", "theme"):
         s += f"press RIGHT\nsnap {kind}-right\npress LEFT\npress LEFT\nsnap {kind}-left\npress RIGHT\npress DOWN\n"
     return s + "quit\n"
@@ -1008,8 +1008,8 @@ def _settings_extremes(c):
     few_systems(c)
     c.settings("volume=0\nbrightness=10\nscreen_off_s=0\nsleep_after_s=never\nsleep_poweroff_s=28800\npower_button=off\n"
                "clock=12\ntime_zone=Pacific/Kiritimati\ngame_video=off\ngame_video_audio=on\ntheme=hangar-grid\n"
-               "accent=amber\nresume_game=off\n")
-    return OPEN + "press START\nsnap top\n" + "press DOWN\n" * 11 + "snap lower\nquit\n"
+               "accent=amber\nresume_game=off\nbutton_sounds=off\n")
+    return OPEN + "press START\nsnap top\n" + "press DOWN\n" * 12 + "snap lower\nquit\n"
 
 
 @scene("settings-wifi")

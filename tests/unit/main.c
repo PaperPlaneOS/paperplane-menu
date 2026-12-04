@@ -13,6 +13,7 @@ int main(void)
 	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0 && pp_screen_set(720, 480) < 0); /* set once */
 	test_settings();
 	test_settings_video();
+	test_settings_button_sounds();
 	test_resume();
 	test_resume_screen();
 	test_recent();

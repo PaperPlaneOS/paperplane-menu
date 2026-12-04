@@ -18,6 +18,7 @@
 #include "media_proto.h"
 #include "platform.h"
 #include "ui.h"
+#include "uisound.h"
 #include "worker.h"
 #include "testlog.h" /* pp_testlog: the helper's test-boot lines (helper_ensure) */
 
@@ -87,6 +88,16 @@ static void close_fds(void)
 	g_rlen = 0;
 }
 
+/* 1 from the moment a clip with sound is due until it stops: the button sounds keep off the PCM (uisound.h), whose
+ * one stream the helper's clip takes. */
+static int g_snd_hold;
+static void sound_hold(int on)
+{
+	if (on == g_snd_hold) return;
+	g_snd_hold = on;
+	pp_uisound_clip(on);
+}
+
 /* After the helper has gone, whatever the reason. */
 static void lost(int status, int asked)
 {
@@ -101,6 +112,7 @@ static void lost(int status, int asked)
 		if (crashed) snprintf(g_bad_video, sizeof g_bad_video, "%s", g_cur.video);
 		g_vstate = crashed ? V_FAILED : V_IDLE;
 	}
+	sound_hold(0); /* its PCM closed with it */
 	if (crashed && ++g_crashes >= CRASH_LIMIT) {
 		g_disabled = 1;
 		pp_log_event("media_disabled", "crashes=%d", g_crashes);
@@ -126,6 +138,7 @@ void pp_media_shutdown(const char *why)
 		lost(status, 1);
 	}
 	g_vstate = V_IDLE;
+	sound_hold(0);
 	g_have_cur = 0; /* the next want starts afresh */
 	memset(&g_cur, 0, sizeof g_cur);
 }
@@ -292,6 +305,7 @@ static void stop_clip(void)
 {
 	if (g_vstate == V_ASKED || g_vstate == V_PLAYING) say("S %d", g_gen);
 	g_vstate = V_IDLE;
+	sound_hold(0);
 }
 
 void pp_media_configure(int video_on, int audio_on)
@@ -344,8 +358,10 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 #endif
 		/* With sound on, on a device whose fact says so (PP_CAP_SPEAKER_WARMUP, device_facts.h): the
 		 * helper opens the sound device now, so that the speaker's power-up falls in the wait
-		 * (kernel_h700_mainline.h). Starts the helper if it is not running. */
-		if (pp_cap.speaker_warmup && g_audio_on && helper_ensure() == 0) say("P %d", g_gen + 1);
+		 * (kernel_h700_mainline.h). Starts the helper if it is not running. Not while the button sounds keep the
+		 * speaker up (uisound.h): the key's own sound has powered it up, and the device stays theirs until the
+		 * clip is due. */
+		if (pp_cap.speaker_warmup && g_audio_on && !pp_uisound_speaker_warm() && helper_ensure() == 0) say("P %d", g_gen + 1);
 	}
 }
 
@@ -354,6 +370,11 @@ void pp_media_tick(uint64_t now)
 	if (!g_have_cur || !g_cur.active) return;
 	if (g_cur.art[0] && !find_art(g_cur.art)) ask_art(g_cur.art, 1, now);
 	if (g_vstate == V_ARMED && now >= g_dwell_at && path_ok(g_cur.video) && helper_ensure() == 0) {
+		/* With sound: the button sounds give the PCM up first (a sound playing ends); looked at again shortly. */
+		if (g_audio_on) {
+			sound_hold(1);
+			if (!pp_uisound_closed()) return;
+		}
 		g_gen++;
 		/* The speaker path and volume as the games have them, in case something changed them
 		 * since the menu set them: a few ioctls, logged as audio_check. */
@@ -371,6 +392,7 @@ int pp_media_timeout(uint64_t now)
 	int t = -1;
 	if (g_vstate == V_ARMED) t = now >= g_dwell_at ? 0 : (int)(g_dwell_at - now);
 	if (g_vstate == V_ARMED && g_pid <= 0 && now >= g_dwell_at) t = 100; /* waiting for the worker */
+	if (g_vstate == V_ARMED && g_snd_hold && now >= g_dwell_at && !pp_uisound_closed()) t = 5; /* the sounds' PCM */
 	if (g_cur.art[0] && !find_art(g_cur.art) && !g_disabled && (t < 0 || t > 100)) t = 100;
 	return t;
 }
@@ -459,6 +481,7 @@ static int on_line(char *line)
 		pp_log_event("video_end", "gen=%d why=%s", id, word);
 		if (id == g_gen && (g_vstate == V_ASKED || g_vstate == V_PLAYING)) {
 			g_vstate = V_FAILED;
+			sound_hold(0);
 			return PP_MEDIA_REDRAW; /* the art again */
 		}
 		return 0;

@@ -476,6 +476,55 @@ class Device(unittest.TestCase):
         self.assertIn("display=fb0 rot180=1", log)
         self.assertIn("screen_word pp_screen=640x48O used=0 panel=0x0", log)
 
+    def test_button_sounds_through_the_pcm(self):
+        """Button sounds (src/features/uisound.c) on the codec's PCM, as the stand-in kernel answers: opened non-blocking,
+        set up as tinyalsa sets up the media helper's PCM, prepared, written, started, and stopped after each sound's
+        zero tail; what played starts and ends at zero; the device is closed when the game starts; a key while
+        another program holds the device opens nothing and the menu goes on."""
+        self.start()
+        self.wait_for("input_ready devices=3")
+        self.wait_for("systems_ready count=1")
+        self.wait_for("display_handover to=kms")
+        self.press(2, BTN_A)  # into GBA: A's sound
+        self.wait_for("pcm drop", source=self.calls)
+        self.press(2, DPAD_DOWN)  # a move's tick
+        end = time.time() + 5
+        while self.calls().count("pcm drop") < 2 and time.time() < end:
+            time.sleep(0.01)
+        calls = self.calls()
+        order = [calls.index(w) for w in ("pcm open nonblock=1", "pcm hw_params period=1024 buffer=4096",
+                                          "pcm sw_params start=4096 stop=4096 silence=4096 avail_min=1024",
+                                          "pcm prepare", "pcm start queued=", "pcm drop")]
+        self.assertEqual(order, sorted(order), calls)
+        self.assertEqual(calls.count("pcm open"), 1, calls)  # kept open between the two sounds
+        self.assertNotIn("pcm hw_params refused", calls)
+        self.assertNotIn("uisound_error", self.log())
+        with open(os.path.join(self.shim, "pcm"), "rb") as fh:
+            played = fh.read()
+        left = struct.unpack("<%dh" % (len(played) // 2), played)[0::2]
+        self.assertGreater(len(left), 2000)
+        self.assertEqual(left[0], 0)
+        self.assertEqual(set(left[-100:]), {0})
+        self.assertGreater(max(abs(v) for v in left), 1000)
+        # A game: the menu's PCM is closed before it starts.
+        self.press(2, BTN_A)
+        self.wait_for("ra_first_frame")
+        self.assertFalse([p for p in self.open_files() if p.endswith("/shim/pcm")], self.open_files())
+        self.wait_for("menu_back", timeout=5)
+        # Another program has the device: the key's sound is dropped after its wait, nothing else changes.
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(timeout=5), 0)
+        os.unlink(os.path.join(self.shim, "calls.log"))
+        self.start(PP_SHIM_PCM_BUSY="1")
+        self.wait_for("systems_ready count=1")
+        self.press(2, BTN_A)
+        self.wait_for("folder_read items=2")
+        time.sleep(0.4)
+        self.assertNotIn("pcm open", self.calls())
+        self.assertNotIn("uisound_error", self.log())
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(timeout=5), 0)
+
     def test_sigterm_flushes_and_exits(self):
         self.start()
         self.wait_for("systems_ready")

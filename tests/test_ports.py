@@ -488,7 +488,7 @@ def settings_rows(stdout):
 class TestSettingsRows(Ports, WifiBase):
     """The Settings page's order on this platform (src/core/ui.c g_rows, row_shown), on an image with Wi-Fi, the time, file
     transfer and the PortMaster installer: "Install PortMaster" after File transfer while PortMaster.sh is missing."""
-    WITH_PM = ["wifi", "volume", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
+    WITH_PM = ["wifi", "volume", "button-sounds", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
                "game-switcher", "clock", "time-zone", "time-auto", "game-video", "game-video-audio", "theme", "accent", "text-size",
                "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test", "about"]
 
