@@ -189,8 +189,8 @@ from systems_list import chip_cores, chip_systems  # noqa: E402  the rk3326's li
 CORES = chip_cores("rk3326")  # stand-in core files, one per core of the chip's systems
 # One folder per system of the chip's list, in its order, with an extension each accepts (src/core/systems.c).
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
-       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PCE": "pce",
-       "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8"}
+       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
+       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8"}
 # The game systems of the chip's list. Ports (last on it since Linux 7.2) shows only with a script in Roms/PORTS, which
 # these cards do not have: tests/test_rk3326_ports.py and test_ports.py have Ports.
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326") if s != "PORTS"}
@@ -1005,6 +1005,36 @@ class TestSystemsSettingsAndPower(Base):
             self.assertIn(os.path.join(self.games, "Roms", system), args)
             self.assertEqual(cfg.count('audio_driver = "alsathread"\n'), 1 if system == "DC" else 0)
 
+    def test_psp_with_its_settings_and_its_files(self):
+        """PSP (PPSSPP), on the rk3326's list as on the H700's: .cso .chd .iso .pbp listed, not .elf, .prx or .zip; its
+        own options file written once with PaperPlane's settings, kept after a change; RetroArch's system folder is the
+        image's PPSSPP files (systems.c pp_system_dir), even with a Bios/PSP folder; RetroArch's own sound driver."""
+        for name in ("A.elf", "B.prx", "C.zip", "D.cso", "E.chd", "F.iso", "G.pbp"):
+            touch(os.path.join(self.games, "Roms", "PSP", name))
+        os.makedirs(os.path.join(self.games, "Bios", "PSP"))
+        opts = os.path.join(self.games, "PaperPlane", "core-options-PSP.cfg")
+        want = ('ppsspp_internal_resolution = "480x272"\nppsspp_cpu_core = "JIT"\nppsspp_fast_memory = "enabled"\n'
+                'ppsspp_auto_frameskip = "enabled"\nppsspp_frameskip = "1"\nppsspp_lazy_texture_caching = "enabled"\n'
+                'ppsspp_skip_gpu_readbacks = "enabled"\nppsspp_spline_quality = "Low"\n'
+                'ppsspp_texture_anisotropic_filtering = "disabled"\n')
+        for game, keys in (("D.cso", ""), ("G.pbp", "press DOWN\n" * 3)):
+            r = self.menu.go("waitall\npress A\nwait\n" + keys + "press A\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(os.path.join(self.run_dir, "ra-args")) as fh:
+                args = fh.read()
+            self.assertIn(os.path.join(self.cores, "ppsspp_libretro.so"), args)
+            self.assertIn(os.path.join(self.games, "Roms", "PSP", game), args)
+            with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+                cfg = fh.read()
+            self.assertIn('system_directory = "/frontend/paperplane/system"\n', cfg)
+            self.assertIn(f'core_options_path = "{opts}"', cfg)
+            self.assertNotIn("audio_driver", cfg)
+            with open(opts) as fh:
+                self.assertEqual(fh.read(), want)
+            want = want.replace('"Low"', '"High"')  # a change made in RetroArch's menu: kept at the next launch
+            with open(opts, "w") as fh:
+                fh.write(want)
+
     def test_missing_core_says_so(self):
         touch(os.path.join(self.games, "Roms", "PS", "Game.chd"))
         os.unlink(os.path.join(self.cores, "pcsx_rearmed_libretro.so"))
@@ -1682,12 +1712,12 @@ class TestIconsGridAndAccents(Base):
         cases = [
             ("press RIGHT\n", "GBC"),
             ("press LEFT\npress LEFT\n", "PICO8"),          # round from the first to Settings, then back one
-            # 21 systems and Settings (rk3326): rows 0-3, ..., 16-19, 20-21.
-            ("press UP\npress UP\n", "NGP"),                # round to the last row (20-21), then up a row
+            # 22 systems and Settings (rk3326): rows 0-3, ..., 16-19, 20-22.
+            ("press UP\npress UP\n", "PCE"),                # round to the last row (20-22), then up a row
             ("press DOWN\npress DOWN\npress RIGHT\n", "GG"),
             ("press DOWN\n" * 6 + "press RIGHT\n", "GBC"),  # 0 4 8 12 16 20, round to 0, then 1
-            ("press DOWN\n" * 5 + "press RIGHT\n" * 2, "GBA"),  # Right from the last item (21): round to 0
-            ("press R1\npress R1\npress L1\npress RIGHT\n", "SG1000"),  # 12, 21 (stops), 9, 10
+            ("press DOWN\n" * 5 + "press RIGHT\n" * 3, "GBA"),  # Right from the last item (22): round to 0
+            ("press R1\npress R1\npress L1\npress RIGHT\n", "SEGACD"),  # 12, 22 (stops), 10, 11
             ("press R2\n", "SGB"),                           # next letter: Super Game Boy
             # Held: the press moves, the repeats stop at the start instead of going round (as the list).
             ("press RIGHT\npress RIGHT\ndown LEFT\nsleep 700\nup LEFT\n", "GBA"),
@@ -1704,9 +1734,9 @@ class TestIconsGridAndAccents(Base):
         green = bgr(ACCENTS["green"])
         # 12 is on screen as the first cell of the third row shown (rows 1-3, from item 4).
         self.assertEqual(self.cell_px("p1", 8), green)
-        # 21 (Settings, after 21 systems): rows 4-6, from item 12, so it is the tenth cell.
-        self.assertEqual(self.cell_px("p2", 9), green)
-        self.assertEqual(self.cell_px("wrap", 1), green)  # Down from it: round to the top row, its column
+        # 22 (Settings, after 22 systems): rows 4-6, from item 12, so it is the eleventh cell.
+        self.assertEqual(self.cell_px("p2", 10), green)
+        self.assertEqual(self.cell_px("wrap", 2), green)  # Down from it: round to the top row, its column
         self.keep("p2", "83-grid-last-page")
 
     def test_icon_missing_falls_back(self):
@@ -4750,12 +4780,13 @@ class TestSystemLists(unittest.TestCase):
         R36S and the H700 devices): both chips list the same systems, Ports (no core) last."""
         rk = self.sl.chip_systems("rk3326")
         self.assertEqual(rk, ["GBA", "GBC", "GB", "SGB", "NES", "SNES", "N64", "MD", "SMS", "GG", "SG1000", "SEGACD",
-                              "32X", "DC", "PS", "PCE", "NGP", "NGPC", "WSC", "PKM", "PICO8", "PORTS"])
+                              "32X", "DC", "PS", "PSP", "PCE", "NGP", "NGPC", "WSC", "PKM", "PICO8", "PORTS"])
         self.assertEqual(self.sl.chip_systems("h700"), rk)
         self.assertEqual(self.sl.core_less(), ["PORTS"])
         self.assertEqual(self.sl.chip_cores("h700"), self.sl.chip_cores("rk3326"))
         self.assertIn("parallel_n64_libretro.so", self.sl.chip_cores("rk3326"))
         self.assertIn("flycastvl_libretro.so", self.sl.chip_cores("rk3326"))
+        self.assertIn("ppsspp_libretro.so", self.sl.chip_cores("rk3326"))
         with open(BIN, "rb") as fh:  # the host's rk3326 build: N64 at 640x480, as on the H700
             blob = fh.read()
         self.assertIn(b'parallel-n64-screensize = "640x480"', blob)

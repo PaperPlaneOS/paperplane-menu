@@ -38,8 +38,8 @@ BREW = "/opt/homebrew/opt"
 # The menu's system folder (src/core/systems.c) -> the theme's system name (its artwork and logo file names).
 THEIRS = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "sgb", "NES": "nes", "SNES": "snes", "N64": "n64",
           "MD": "megadrive", "SMS": "mastersystem", "GG": "gamegear", "SG1000": "sg-1000", "SEGACD": "megacd",
-          "32X": "sega32x", "DC": "dreamcast", "PS": "psx", "PCE": "pcengine", "NGP": "ngp", "NGPC": "ngpc",
-          "WSC": "wonderswancolor", "PKM": "pokemini", "PICO8": "pico8", "PORTS": "ports"}
+          "32X": "sega32x", "DC": "dreamcast", "PS": "psx", "PSP": "psp", "PCE": "pcengine", "NGP": "ngp",
+          "NGPC": "ngpc", "WSC": "wonderswancolor", "PKM": "pokemini", "PICO8": "pico8", "PORTS": "ports"}
 # The Settings entry's artwork (theme.txt files.settings) is the theme's "tools"; the fallback entry's
 # (files.fallback) the theme's "_default".
 EXTRA_THEIRS = {"files.settings": "tools", "files.fallback": "_default"}

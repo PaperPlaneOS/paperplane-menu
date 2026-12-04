@@ -1416,9 +1416,12 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "video_refresh_rate = \"%u.%03u\"\n", mhz / 1000, mhz % 1000);
 	else
 		n += snprintf(text + n, sizeof text - (size_t)n, "# refresh rate unknown on fb0: retroarch.cfg's value stands\n");
-	/* BIOS files: Bios/<system folder>/ if that folder exists, otherwise Bios/. */
-	if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
-	if (!sys || !is_dir(dir)) snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
+	/* BIOS files: Bios/<system folder>/ if that folder exists, otherwise Bios/; a system with files of its own on the
+	 * image (systems.c pp_system_dir: PSP's PPSSPP files) gets that folder. */
+	const char *own = sys ? pp_system_dir(sys) : NULL;
+	if (own) snprintf(dir, sizeof dir, "%s", own);
+	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
+	if (!own && (!sys || !is_dir(dir))) snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
 	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
 	if (sys && sys->core_options) {
 		core_options_file(sys, dir, sizeof dir);

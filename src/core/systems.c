@@ -6,6 +6,7 @@
  * every game twice. */
 #include <stddef.h>
 #include "listing.h"
+#include "pp.h"
 #include "systems.h"
 
 static const char *const ex_gba[]  = { "gba", "bin", "agb", "zip", NULL };
@@ -85,6 +86,24 @@ static const char sgb_options[] =
 	"reicast_cable_type = \"TV (Composite)\"\n" \
 	PP_DC_LANGUAGE PP_SYS_NO_FLAGS }
 
+/* PSP, on every chip: PPSSPP with its emulated resolution (1x), its JIT and fast memory (its defaults, written so the
+ * file says them), and the speed settings ROCKNIX gives PPSSPP's libretro core on its handhelds (its RK3566
+ * retroarch-core-options.cfg; none for its RK3326 or H700): frames skipped only when the game falls behind (auto
+ * frameskip, which a frameskip of 1 turns on), textures checked lazily, no GPU read-backs, low spline quality, no
+ * anisotropic filtering.
+ * Names and values: PPSSPP's libretro/libretro_core_options.h at the pin. Written once, as for Nintendo 64. */
+#define PP_SYS_PSP    { "PSP",    "PSP",                         "ppsspp_libretro.so", \
+	(const char *const[]){ "iso", "cso", "chd", "pbp", NULL }, \
+	"ppsspp_internal_resolution = \"480x272\"\n" \
+	"ppsspp_cpu_core = \"JIT\"\n" \
+	"ppsspp_fast_memory = \"enabled\"\n" \
+	"ppsspp_auto_frameskip = \"enabled\"\n" \
+	"ppsspp_frameskip = \"1\"\n" \
+	"ppsspp_lazy_texture_caching = \"enabled\"\n" \
+	"ppsspp_skip_gpu_readbacks = \"enabled\"\n" \
+	"ppsspp_spline_quality = \"Low\"\n" \
+	"ppsspp_texture_anisotropic_filtering = \"disabled\"\n" PP_SYS_NO_FLAGS }
+
 /* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
 #define PP_SYS_ROW(name) PP_SYS_##name,
 const struct pp_system pp_systems[] = {
@@ -103,5 +122,15 @@ const char *const pp_system_folders[] = { PP_CHIP_SYSTEMS(PP_SYS_FOLDER) NULL };
 const char *pp_system_ra_settings(const struct pp_system *sys)
 {
 	if (!strcmp(sys->folder, "DC")) return "audio_driver = \"alsathread\"\n";
+	return NULL;
+}
+
+/* RetroArch's system folder for one system's games (systems.h), or NULL for the BIOS folder. PSP: the image's PPSSPP
+ * files (/frontend/paperplane/system/PPSSPP: PaperPlane's libretro-ppsspp ppsspp-system.tar, packed by
+ * scripts/make_frontend.py), which PPSSPP reads from the system folder's PPSSPP/ (libretro/libretro.cpp at the pin);
+ * it needs no BIOS and writes nothing there. */
+const char *pp_system_dir(const struct pp_system *sys)
+{
+	if (!strcmp(sys->folder, "PSP")) return pp_env("PP_SYSTEM_FILES", "/frontend/paperplane/system");
 	return NULL;
 }

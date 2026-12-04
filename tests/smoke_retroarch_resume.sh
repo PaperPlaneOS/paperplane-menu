@@ -17,7 +17,8 @@
 # for a software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). One save for every quit that
 # saves: the resume request's (the menu's switch of output and its power-off) is the switcher's save too: RZIP at level
 # 1 with its parts in the line, the sound closed, the Saving screen due after 500 ms only with the request's label line,
-# the screen file beside the state, a frame only with a state. Not a timing test. The GPU
+# the screen file beside the state, a frame only with a state. PSP (PPSSPP) with its files in the system folder: the
+# switcher's save and the resume request's, and their loads (the save's sizes and parts said). Not a timing test. The GPU
 # read-back, the hold itself and the Saving screen's drawing need a GPU and KMS: not here (null video).
 set -u
 CHIP=${CHIP:-rk3326}
@@ -32,8 +33,10 @@ export PAPERPLANE_RUN=$W/run
 tar -xzf /mesa/mesa-install.tar.gz -C / && cp -a /mesa/glvnd/usr/. /usr/ && ldconfig
 if [ "$CHIP" = h700 ]; then
   BIN=/repo/out/h700-retroarch/retroarch; CORES=/repo/out/h700-cores; OVL=/repo/out/frontend-files/h700/overlay/frontend/paperplane
+  SYSF=/repo/out/h700-system-files/ppsspp-system.tar
 else
   BIN=/repo/out/retroarch/retroarch; CORES=/repo/out/cores; OVL=/repo/out/frontend-files/rk3326/overlay/frontend/paperplane
+  SYSF=/repo/out/system-files/ppsspp-system.tar
 fi
 cp $BIN /frontend/paperplane/retroarch; RA=/frontend/paperplane/retroarch
 mkdir -p $W/root
@@ -336,6 +339,43 @@ run reqfail $W/append $core $rom "PP_TIMING ra_first_frame" /mnt/games/PaperPlan
 case "$(result)" in "failed why=open saving=0 muted="*" label_ms=-1") [ ! -e /mnt/games/PaperPlane/nowhere ] \
   && ok "resume request, no folder: $(result)" || bad "resume request, no folder: a file was written" ;;
   *) bad "resume request, no folder: '$(result)'";; esac
+
+# 12. PSP: PaperPlane's PPSSPP for this chip with its files in the system folder as on the image (the menu's
+#     pp_system_dir), on the test program tests/make_test_roms.py writes (null video: PPSSPP's software renderer). The
+#     files are read and nothing is written among them; the switcher's save, five times (state and frame, RZIP at level
+#     1, the line's sizes and parts said: the state's size and the save's time on this computer); the state loads; the
+#     resume request's save and its load.
+mkdir -p /frontend/paperplane/system && tar -xf $SYSF -C /frontend/paperplane/system
+printf 'system_directory = "/frontend/paperplane/system"\n' > $W/psp
+core=$CORES/ppsspp_libretro.so; rom=$W/roms/test.elf
+touch $W/psp-mark
+n=0
+for k in 1 2 3 4 5; do
+  rm -f $AUTO $SWF
+  SW=$SWF run psp-sw-$k "$W/psp|$W/append" $core $rom "PP_TIMING ra_first_frame"
+  r=$(swresult); size=$(stat -c %s $AUTO 2>/dev/null || echo 0)
+  echo "     PSP switcher save $k: $r"
+  case "$r" in "ok bytes=$size raw="*" screen_from=core saving=0 label_ms=-1 state=$AUTO")
+    [ $rc = 0 ] && head -c 4 $AUTO | grep -q '#RZI' && [ "$(screen_head $SWF)" != bad ] && n=$((n + 1)) ;; esac
+done
+[ $n = 5 ] && ok "PSP: the switcher's save, 5 of 5 (state, frame, rc 0)" || bad "PSP: the switcher's save, $n of 5"
+grep -q 'OpenCFile(/frontend/paperplane/system/PPSSPP/compat.ini).*: ok' $W/psp-sw-1.log \
+  && grep -q 'OpenCFile(/frontend/paperplane/system/PPSSPP/ppge_atlas.zim).*: ok' $W/psp-sw-1.log \
+  && ! grep -q 'Core system files missing' $W/psp-sw-1.log \
+  && ok "PSP: PPSSPP reads its files from the system folder" || bad "PSP: its files not read from the system folder"
+[ -z "$(find /frontend/paperplane/system -newer $W/psp-mark)" ] && ok "PSP: nothing written in the system folder" \
+  || bad "PSP: written in the system folder: $(find /frontend/paperplane/system -newer $W/psp-mark | head -3)"
+raw=$(printf '%s\n' "$r" | sed -n 's/.* raw=\([0-9]*\) .*/\1/p')
+k=$(rzip_check $AUTO "$raw") && ok "PSP: RZIP at level 1, $k chunks, $raw bytes in all" || bad "PSP: not the RZIP expected"
+LOAD=$AUTO run psp-load "$W/psp|$W/append" $core $rom "PP_RESUME load="
+grep -q "^PP_RESUME load=ok" $W/psp-load.log && [ $rc = 0 ] && ok "PSP: $(grep -o 'PP_RESUME load=.*' $W/psp-load.log)" \
+  || { bad "PSP: load rc=$rc"; grep PP_RESUME $W/psp-load.log; }
+rm -f $STATE
+run psp-req "$W/psp|$W/append" $core $rom "PP_TIMING ra_first_frame" $STATE
+case "$(result)" in "ok bytes="*) [ $rc = 0 ] && ok "PSP: the resume request's save: $(result)" || bad "PSP: resume request rc=$rc";;
+  *) bad "PSP: resume request: '$(result)'";; esac
+LOAD=$STATE run psp-reqload "$W/psp|$W/append" $core $rom "PP_RESUME load="
+grep -q "^PP_RESUME load=ok" $W/psp-reqload.log && ok "PSP: the resume state loads" || bad "PSP: the resume state's load"
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
 exit $fail

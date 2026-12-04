@@ -72,7 +72,8 @@ R36S_FACTS = "PP_DEVICE='r36s'\nPP_CAP_WIFI='0'\nPP_DEVICE_NAME='R36S'\n"
 R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "test-mark-wifi", "files-wifi-row",
-               "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
+               "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
+               "artbook-settings",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
                "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "hotkeys"}
@@ -85,8 +86,8 @@ CORES = chip_cores("rk3326")
 CORES_H700 = chip_cores("h700")
 # A file extension each system accepts, for its stand-in games; the systems are the chip's list, in its order.
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
-       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PCE": "pce",
-       "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
+       "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
+       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326")}
 SYSTEMS_H700 = {s: EXT[s] for s in chip_systems("h700")}
 
@@ -535,6 +536,13 @@ def _artbook_n64_dc(c):
     n64, dc = keys.index("N64"), keys.index("DC")
     return (THEME_OPEN + "press RIGHT\nwaittheme\n" * n64 + "snap n64\n" + "press RIGHT\nwaittheme\n" * (dc - n64) +
             "snap dc\nquit\n")
+
+
+@scene("artbook-psp")
+def _artbook_psp(c):
+    """PSP, on every chip: its own art and logo."""
+    artbook_card(c)
+    return THEME_OPEN + "press RIGHT\nwaittheme\n" * list(c.systems).index("PSP") + "snap psp\nquit\n"
 
 
 @scene("artbook-move")

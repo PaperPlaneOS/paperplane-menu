@@ -94,10 +94,15 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(s["files"][4:4 + len(CORES)], ["cores/" + c for c in CORES])
         rest = s["files"][4 + len(CORES):]
         # RetroArch's assets, then Art Book Next's folder with its theme file and licences, then the note naming the
-        # non-commercial parts.
+        # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar).
         assets = [f for f in rest if f.startswith("assets/")]
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
-        self.assertTrue(assets and themes and rest == assets + themes + ["NONCOMMERCIAL.txt"], rest[:3])
+        system = [f for f in rest if f.startswith("system/PPSSPP/")]
+        self.assertTrue(assets and themes and system and rest == assets + themes + ["NONCOMMERCIAL.txt"] + system,
+                        rest[:3])
+        for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "vfpu/vfpu_sin_lut8192.dat", "lang/en_US.ini",
+                  "LICENSE.TXT"):
+            self.assertIn("system/PPSSPP/" + f, system)
         for f in ("theme.txt", "README.txt", "OFL-Mulish.txt", "OFL-ChangaOne.txt"):
             self.assertIn("themes/art-book-next/" + f, themes)
         self.assertIs(s["wifi_sleep_hook"], True)  # Wi-Fi compiled in: ppwifi suspend/resume around every sleep
@@ -106,12 +111,13 @@ class TestFolder(unittest.TestCase):
         self.assertIn("retroarch", s["source"])
         # The media helper's sources, pinned: ffmpeg and tinyalsa (third_party/pins.json).
         self.assertEqual({k: s["source"][k]["licence"][:3] for k in ("ffmpeg", "tinyalsa")}, {"ffmpeg": "LGP", "tinyalsa": "BSD"})
-        # Nintendo 64 and Dreamcast: their pins, and their folders after Super Nintendo and 32X.
-        self.assertEqual({k: s["source"][k]["commit"][:7] for k in ("parallel_n64", "flycastvl")},
-                         {"parallel_n64": "7c5fcd0", "flycastvl": "4a913e0"})
+        # Nintendo 64, Dreamcast and PSP: their pins, and their folders after Super Nintendo, 32X and PS.
+        self.assertEqual({k: s["source"][k]["commit"][:7] for k in ("parallel_n64", "flycastvl", "ppsspp")},
+                         {"parallel_n64": "7c5fcd0", "flycastvl": "4a913e0", "ppsspp": "fa50bb1"})
         dirs = s["game_partition_dirs"]
         self.assertEqual(dirs[dirs.index("Roms/SNES") + 1], "Roms/N64")
         self.assertEqual(dirs[dirs.index("Roms/32X") + 1], "Roms/DC")
+        self.assertEqual(dirs[dirs.index("Roms/PS") + 1], "Roms/PSP")
         self.assertIn("pp-media", s["licence"])
         self.assertEqual(sorted(tree_hashes(os.path.join(FOLDER, "overlay"))),
                          ["etc/asound.conf"] + sorted("frontend/paperplane/autoconfig/" + p for p in AUTOCONFIG) +
@@ -144,7 +150,7 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("17 ELF (15 dynamic)", r.stdout)  # pp-menu and pp-media static; ParaLLEl N64 and Flycast VL added
+        self.assertIn("18 ELF (16 dynamic)", r.stdout)  # pp-menu and pp-media static; ParaLLEl N64, Flycast VL, PPSSPP
 
     def test_the_same_binary_packs_the_same(self):
         before = tree_hashes(FOLDER)
@@ -701,15 +707,20 @@ class TestRetroArchFromPaperPlane(unittest.TestCase):
             self.skipTest("set PAPERPLANE_BASE to a PaperPlane checkout")
         for chip in ("rk3326", "h700"):
             want = sp.wanted(chip)
-            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip))
+            # RetroArch, the cores, then the files for RetroArch's system folder (PPSSPP's) from the same packages.
+            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip) + ["ppsspp-system.tar"])
+            self.assertEqual(want[-1][1], f"libretro-ppsspp:{chip}")
             for _rel, target, output in want:
                 name = target.split(":")[0]
                 with open(os.path.join(BASE, "packages", name, "package.json")) as fh:
                     recipe = json.load(fh)
-                self.assertEqual(recipe["build"]["outputs"], [output], target)
+                self.assertEqual(recipe["build"]["outputs"],
+                                 ["ppsspp_libretro.so", "ppsspp-system.tar"] if name == "libretro-ppsspp" else [output],
+                                 target)
                 self.assertEqual(sorted(recipe["build"]["chips"]), ["h700", "rk3326"], target)
             pins = sp.pins(chip)
-            self.assertEqual(sorted(pins), sorted(["retroarch"] + ["cores/" + c for c in sp.cores_of(chip)]))
+            self.assertEqual(sorted(pins), sorted(["retroarch"] + ["cores/" + c for c in sp.cores_of(chip)]
+                                                  + ["system-files/ppsspp-system.tar"]))
             self.assertTrue(set(sp.sources(chip)) >= {"retroarch", "gpsp", "picodrive_libchdr"})
 
 

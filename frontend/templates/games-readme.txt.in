@@ -20,6 +20,7 @@ Roms/SEGACD/  Mega-CD / Sega CD (PicoDrive)      .cue .chd .iso .m3u     needs a
 Roms/32X/     32X (PicoDrive)                    .32x .zip
 Roms/DC/      Dreamcast (Flycast VL)             .chd .cdi .gdi .cue .m3u
 Roms/PS/      PlayStation (PCSX ReARMed)         .cue .chd .pbp .m3u .img .iso .exe
+Roms/PSP/     PlayStation Portable (PPSSPP)      .iso .cso .chd .pbp
 Roms/PCE/     PC Engine / TurboGrafx-16          .pce .cue .ccd .chd .toc .m3u .zip
 Roms/NGP/     Neo Geo Pocket (RACE)              .ngp .zip
 Roms/NGPC/    Neo Geo Pocket Color (RACE)        .ngc .ngpc .npc .ngp .zip

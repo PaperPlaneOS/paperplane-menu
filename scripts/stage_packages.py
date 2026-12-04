@@ -8,6 +8,7 @@ output is copied into out/ (an APFS clone), built first when the cache lacks it,
 in PaperPlane's locks/ says:
   --platform rk3326  out/retroarch/retroarch and out/cores/*.so (the A10 Mini V4 and the R36S; the default)
   --platform h700    out/h700-retroarch/retroarch and out/h700-cores/*.so (every H700 handheld)
+with a core's files for RetroArch's system folder (SYSTEM_FILES: PPSSPP's) in out/system-files or out/h700-system-files.
 The cores are those of the chip's systems (src/core/systems.h). Environment: PAPERPLANE_BASE (default ../paperplane),
 and PaperPlane's PP_CACHE, PP_DL and PP_OFFLINE."""
 import argparse
@@ -30,9 +31,14 @@ CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libret
          ("mgba_libretro.so", "libretro-mgba"), ("mednafen_pce_fast_libretro.so", "libretro-beetle-pce-fast"),
          ("race_libretro.so", "libretro-race"), ("fake08_libretro.so", "libretro-fake08"),
          ("pokemini_libretro.so", "libretro-pokemini"), ("mednafen_wswan_libretro.so", "libretro-beetle-wswan"),
-         ("parallel_n64_libretro.so", "libretro-parallel-n64"), ("flycastvl_libretro.so", "libretro-flycastvl")]
+         ("parallel_n64_libretro.so", "libretro-parallel-n64"), ("flycastvl_libretro.so", "libretro-flycastvl"),
+         ("ppsspp_libretro.so", "libretro-ppsspp")]
 CORE_ORDER = [f for f, _ in CORES]
 CORE_PACKAGE = dict(CORES)
+# A core's files for RetroArch's system folder, from its package: the archive, staged into the chip's SYSTEM_OUT, whose
+# files the packer puts under system/ (/frontend/paperplane/system on the image; the menu's systems.c pp_system_dir).
+SYSTEM_FILES = {"ppsspp_libretro.so": "ppsspp-system.tar"}
+SYSTEM_OUT = {"rk3326": "out/system-files", "h700": "out/h700-system-files"}
 
 
 class StageError(Exception):
@@ -68,18 +74,29 @@ def wanted(chip, only=None):
         out.append((os.path.join(ra_dir, "retroarch"), f"retroarch:{chip}", "retroarch"))
     if only in (None, "cores"):
         out += [(os.path.join(cores_dir, c), f"{CORE_PACKAGE[c]}:{chip}", c) for c in cores_of(chip)]
+        out += [(os.path.join(SYSTEM_OUT[chip], SYSTEM_FILES[c]), f"{CORE_PACKAGE[c]}:{chip}", SYSTEM_FILES[c])
+                for c in cores_of(chip) if c in SYSTEM_FILES]
     return out
 
 
+def system_archives(chip):
+    """[(the archive's path in out/, its core)] for the chip's cores that have files for the system folder."""
+    return [(os.path.join(SYSTEM_OUT[chip], SYSTEM_FILES[c]), c) for c in cores_of(chip) if c in SYSTEM_FILES]
+
+
 def pins(chip):
-    """{"retroarch": sha256, "cores/<file>": sha256} for the chip: PaperPlane's locks (the packer's check)."""
+    """{"retroarch": sha256, "cores/<file>": sha256, "system-files/<archive>": sha256} for the chip: PaperPlane's locks
+    (the packer's check)."""
     p = pkg()
     out = {}
     for rel, target, output in wanted(chip):
         lock = p.locks(target, BASE).get(output)
         if not lock:
             raise StageError(f"{target} {output}: no lock in PaperPlane's locks/")
-        out["retroarch" if output == "retroarch" else "cores/" + output] = lock[0]
+        if output == "retroarch":
+            out["retroarch"] = lock[0]
+        else:
+            out[("system-files/" if output in SYSTEM_FILES.values() else "cores/") + output] = lock[0]
     return out
 
 

@@ -123,3 +123,21 @@ write("test.p8", b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua_
 # Mega-CD: a cue sheet. With no BIOS the core must refuse it cleanly.
 write("test.cue", b'FILE "test-track.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
 write("test-track.bin", bytearray(2352 * 16))
+
+# PSP: an ELF executable (PPSSPP's Core/ELF/ElfReader.cpp checks: ELF32, little-endian, MIPS) whose code branches to
+# itself, with its module information (Core/HLE/sceKernelModule.cpp reads .rodata.sceModuleInfo) and no imports.
+# Sections at 0x230: none, .rodata.sceModuleInfo, .shstrtab.
+BASE = 0x08804000  # the start of user memory, where a PSP executable loads
+SH = 0x230
+psp = bytearray(SH + 3 * 40)
+shstr = b"\0.rodata.sceModuleInfo\0.shstrtab\0"
+struct.pack_into("<4sBBBB8xHHIIIIIHHHHHH", psp, 0, b"\x7fELF", 1, 1, 1, 0, 2, 8, 1, BASE, 52, SH, 0x10a23001, 52, 32,
+                 1, 40, 3, 2)
+struct.pack_into("<IIIIIIII", psp, 52, 1, 0x100, BASE, BASE, 0x100, 0x100, 7, 0x10)  # one PT_LOAD
+struct.pack_into("<II", psp, 0x100, 0x1000FFFF, 0)  # b .; nop
+end = BASE + 0x100
+struct.pack_into("<HH28sIIIII", psp, 0x180, 0, 0x0101, b"PPTEST", 0, end, end, end, end)
+psp[0x200:0x200 + len(shstr)] = shstr
+struct.pack_into("<IIIIIIIIII", psp, SH + 40, 1, 1, 2, BASE + 0x80, 0x180, 52, 0, 0, 4, 0)
+struct.pack_into("<IIIIIIIIII", psp, SH + 80, 23, 3, 0, 0, 0x200, len(shstr), 0, 0, 1, 0)
+write("test.elf", psp)

@@ -4,12 +4,12 @@ python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx|rg
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
-(src/core/systems.h), RetroArch's assets and Art Book Next's files. The overlay: the files rendered from
-frontend/templates with the chip's values (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay:
-the H700's controller profiles) and those every chip takes from frontend/shared/overlay (SHARED). Beside them
-games-readme.txt and frontend.json. No libraries, Mesa or kernel modules: PaperPlane's builder stages those.
-RetroArch and the cores are PaperPlane's packages, staged into out/ by scripts/stage_packages.py and checked here
-against PaperPlane's locks.
+(src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), RetroArch's assets and
+Art Book Next's files. The overlay: the files rendered from frontend/templates with the chip's values
+(scripts/render_frontend.py), the chip's own files (frontend/h700/overlay: the H700's controller profiles) and those
+every chip takes from frontend/shared/overlay (SHARED). Beside them games-readme.txt and frontend.json. No libraries,
+Mesa or kernel modules: PaperPlane's builder stages those. RetroArch and the cores are PaperPlane's packages, staged into
+out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
 
   --platform rk3326  the A10 Mini V4 and the R36S (one folder for both), out/frontend-rk3326. The default.
   --platform h700    the H700 handhelds, out/frontend-h700.
@@ -31,6 +31,7 @@ import os
 import shutil
 import struct
 import sys
+import tarfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -252,6 +253,26 @@ def pack(chip, args, cfg=None, pins=None):
             fail(f"{path} is not as its lock says (PaperPlane's locks/packages/"
                  f"{'retroarch' if arc == 'retroarch' else 'libretro'}/pins.json): stage it again "
                  f"({c['build']['packages']})")
+    # A core's files for RetroArch's system folder (stage_packages.SYSTEM_FILES: PPSSPP's), from its archive as its lock
+    # says, under system/ (/frontend/paperplane/system: the menu's systems.c pp_system_dir). Plain files only.
+    for rel, core in stage_packages.system_archives(chip):
+        if core not in cores:
+            continue
+        path, key = os.path.join(ROOT, rel), "system-files/" + os.path.basename(rel)
+        if not os.path.isfile(path):
+            fail(f"missing {path}: {c['build']['packages']}")
+        if key not in pins:
+            fail(f"{path} has no lock (PaperPlane's locks/packages/libretro/pins.json)")
+        if sha_file(path) != pins[key]:
+            fail(f"{path} is not as its lock says (PaperPlane's locks/packages/libretro/pins.json): stage it again "
+                 f"({c['build']['packages']})")
+        with tarfile.open(path) as t:
+            for m in t.getmembers():
+                if m.isdir():
+                    continue
+                if not m.isfile() or m.name.startswith("/") or ".." in m.name.split("/"):
+                    fail(f"{path}: {m.name}: not a plain file in a folder of its own")
+                made["system/" + m.name] = t.extractfile(m).read()
     # The chip's rendered files (frontend/templates, frontend/chips/<chip>.json): none may also be a chip or shared file.
     try:
         rendered = render_frontend.render(chip, args.device)

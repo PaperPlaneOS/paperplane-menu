@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 python3 -I scripts/render_frontend.py --platform rk3326 >/dev/null
 . scripts/trixie_env.sh
 mesa_ready >/dev/null
-docker run --rm --name pp-menu-smoke --platform linux/arm64 --pull=never --network none -v "$PWD":/repo:ro \
+# --shm-size: PPSSPP keeps the PSP's memory in a /dev/shm file (Docker's own is 64 MB; the device's is a tmpfs of half its
+# memory, PaperPlane's boot.sh).
+docker run --rm --name pp-menu-smoke --shm-size 256m --platform linux/arm64 --pull=never --network none -v "$PWD":/repo:ro \
   -v "$MESA_TARBALL":/mesa/mesa-install.tar.gz:ro $GLVND_MOUNTS "$TRIXIE_IMG" \
   sh /repo/tests/smoke_cores.sh

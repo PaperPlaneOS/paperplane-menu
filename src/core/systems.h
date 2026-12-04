@@ -21,12 +21,12 @@ struct pp_system {
  * list (pp_systems), the icons compiled in (src/features/icons_data.h), the cores and GAMES folders packed
  * (scripts/make_frontend.py), the games README, the tests (scripts/systems_list.py reads these lines) and the folders
  * Files and the file transfer keep (pp_system_folders). Adding a system to a chip is one edit here, with its core build
- * and tests. Both lists name the same systems, Ports (PortMaster's games, ports.h) last; Nintendo 64 and Dreamcast use
- * cores built for each chip (PaperPlane's libretro-* packages). A setting can still differ per chip (systems.c). */
+ * and tests. Both lists name the same systems, Ports (PortMaster's games, ports.h) last; Nintendo 64, Dreamcast and PSP
+ * use cores built for each chip (PaperPlane's libretro-* packages). A setting can still differ per chip (systems.c). */
 #define PP_SYSTEMS_RK3326(X) X(GBA) X(GBC) X(GB) X(SGB) X(NES) X(SNES) X(N64) X(MD) X(SMS) X(GG) X(SG1000) \
-	X(SEGACD) X(32X) X(DC) X(PS) X(PCE) X(NGP) X(NGPC) X(WSC) X(PKM) X(PICO8) X(PORTS)
+	X(SEGACD) X(32X) X(DC) X(PS) X(PSP) X(PCE) X(NGP) X(NGPC) X(WSC) X(PKM) X(PICO8) X(PORTS)
 #define PP_SYSTEMS_H700(X) X(GBA) X(GBC) X(GB) X(SGB) X(NES) X(SNES) X(N64) X(MD) X(SMS) X(GG) X(SG1000) \
-	X(SEGACD) X(32X) X(DC) X(PS) X(PCE) X(NGP) X(NGPC) X(WSC) X(PKM) X(PICO8) X(PORTS)
+	X(SEGACD) X(32X) X(DC) X(PS) X(PSP) X(PCE) X(NGP) X(NGPC) X(WSC) X(PKM) X(PICO8) X(PORTS)
 
 /* One pp-menu for every chip: the binary has one list, so the chips' lists must be the same
  * (tests/test_h700_package.py TestOneMenu checks); a device's own selection would narrow it at run time. PP_CHIP_RK3326:
@@ -44,6 +44,10 @@ extern const char *const pp_system_folders[];
  * retroarch-append.cfg; a save from RetroArch's menu never keeps them (the trim drops what a later file sets).
  * systems.c. */
 const char *pp_system_ra_settings(const struct pp_system *sys);
+
+/* RetroArch's system folder for this system's games, or NULL: then Bios/<folder>/ if that folder exists, else Bios/
+ * (main.c write_runtime_cfg). systems.c. */
+const char *pp_system_dir(const struct pp_system *sys);
 
 #define PP_MAX_SYSTEMS 32
 

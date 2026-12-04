@@ -264,6 +264,15 @@ def ps():
              cut(rrect(41, 41, 57, 44, 1))])
 
 
+def psp():
+    # A wide handheld with a wide screen: a d-pad over a small stick on the left, four buttons on the right.
+    return ([add(capsule(17, 32, 47, 32, 15)),
+             cut(rrect(19.5, 23, 44.5, 41, 1.5)),
+             cut(circle(10.5, 39, 2.6)), add(circle(10.5, 39, 1.2))]
+            + dpad(10.5, 27.5, 8.5, 3.2)
+            + buttons([(53, 24), (53, 33), (48.5, 28.5), (57.5, 28.5)], 1.9))
+
+
 def pce():
     # A game card: a label and gold contacts at the bottom, a corner cut off.
     return ([add(rrect(13, 6, 51, 58, 4)), cut(poly([(41, 5), (52, 5), (52, 16)])),
@@ -360,7 +369,7 @@ def shift(shape, dx, dy):
 ICONS = [
     ("GBA", gba), ("GBC", gbc), ("GB", gb), ("SGB", sgb), ("NES", nes), ("SNES", snes), ("N64", n64),
     ("MD", md), ("SMS", sms), ("GG", gg), ("SG1000", sg1000), ("SEGACD", segacd),
-    ("32X", x32), ("DC", dc), ("PS", ps), ("PCE", pce), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("PKM", pkm),
+    ("32X", x32), ("DC", dc), ("PS", ps), ("PSP", psp), ("PCE", pce), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("PKM", pkm),
     ("PICO8", pico8), ("PORTS", ports_icon), ("_settings", settings_icon), ("_fallback", fallback),
 ]
 

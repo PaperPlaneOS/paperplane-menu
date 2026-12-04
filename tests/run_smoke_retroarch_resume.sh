@@ -12,7 +12,10 @@ mesa_ready >/dev/null
 rc=0
 case ${1:-} in '' | rk3326 | h700) ;; *) echo "usage: $0 [rk3326|h700]" >&2; exit 2 ;; esac
 for chip in ${1:-rk3326 h700}; do
-  docker run --rm --name "pp-menu-ra-resume-$chip-$$" --platform linux/arm64 --pull=never --network none -e CHIP=$chip \
+  # --shm-size: PPSSPP keeps the PSP's memory in a /dev/shm file (Docker's own is 64 MB; the device's is a tmpfs of half
+  # its memory, PaperPlane's boot.sh).
+  docker run --rm --name "pp-menu-ra-resume-$chip-$$" --shm-size 256m --platform linux/arm64 --pull=never --network none \
+    -e CHIP=$chip \
     -v "$PWD":/repo:ro -v "$MESA_TARBALL":/mesa/mesa-install.tar.gz:ro $GLVND_MOUNTS "$TRIXIE_IMG" \
     sh /repo/tests/smoke_retroarch_resume.sh || rc=1
 done
