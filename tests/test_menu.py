@@ -3376,7 +3376,7 @@ class TestWifi(WifiCase):
 
     def test_wifi_screen_when_stuck(self):
         # PaperPlane's state=stuck: a process would not end, so nothing loads again this boot.
-        # Settings says "Off until a restart"; the screen says "Wi-Fi error. Restart to use
+        # Settings says "Restart needed"; the screen says "Wi-Fi error. Restart to use
         # Wi-Fi", and A changes nothing.
         settings_file(self.games, "clock=off\n")
         self.state(wifi="stuck")

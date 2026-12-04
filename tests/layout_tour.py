@@ -1163,7 +1163,8 @@ def _wifi_stopping(c):
 def _wifi_stuck(c):
     few_systems(c)
     c.wifi(wifi="stuck")
-    return OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\npress A\nsnap toggle\nquit\n"
+    return (OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "snap row\npress A\nwaitlog wifi_screen open\n"
+            "snap screen\npress A\nsnap toggle\nquit\n")
 
 
 @scene("wifi-scanning")

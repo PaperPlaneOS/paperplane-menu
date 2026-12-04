@@ -161,7 +161,7 @@ void pp_wifi_row_value(const struct pp_wifi_summary *s, char *out, size_t len)
 	if (!s->valid || s->wifi == WIFI_OFF) { snprintf(out, len, "Off"); return; }
 	if (s->wifi == WIFI_STARTING) { snprintf(out, len, "Turning on..."); return; }
 	if (s->wifi == WIFI_STOPPING) { snprintf(out, len, "Turning off..."); return; }
-	if (s->wifi == WIFI_STUCK) { snprintf(out, len, "Off until a restart"); return; }
+	if (s->wifi == WIFI_STUCK) { snprintf(out, len, "Restart needed"); return; }
 	if (s->connected && s->ssid.len) { name_text(&s->ssid, out, len); return; }
 	snprintf(out, len, "On");
 }
