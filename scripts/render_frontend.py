@@ -117,6 +117,14 @@ def write(chip, device=None, out=None):
     for rel, text in render(chip, device).items():
         path = os.path.join(out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        # The same text already there: left as it is. Test jobs running at once render the same files, and a container
+        # reading one through Docker's file sharing can find no file while it is being replaced.
+        try:
+            with open(path, encoding="utf-8") as fh:
+                if fh.read() == text and os.stat(path).st_mode & 0o777 == 0o644:
+                    continue
+        except OSError:
+            pass
         # A temporary name of its own: test jobs running at once render the same files.
         fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".pp-new", dir=os.path.dirname(path))
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
