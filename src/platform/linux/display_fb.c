@@ -57,11 +57,12 @@ static void fail(char *why, size_t len, const char *what)
 }
 
 /* The size a display must have to be taken: the screen's once a display has opened (fb0 again
- * after a game, KMS for the hand-over), before that the panel's (pp.h pp_panel: this platform's
- * PP_PANEL_W, or the kernel command line's pp_screen=WxH). The size is not built into the layout:
- * fb0 is DRM's fbdev emulation on both chips, and with an external display on at boot its size is
- * the smallest of the displays' (Linux 7.2 drm_fb_helper.c:1481-1483), so fb0's
- * size alone does not say it is the panel's. */
+ * after a game, KMS for the hand-over), before that the panel's (pp.h pp_panel: the kernel command line's
+ * pp_screen=WxH). The size is not built into the layout: fb0 is DRM's fbdev emulation on both chips, and
+ * with an external display on at boot its size is the smallest of the displays' (Linux 7.2
+ * drm_fb_helper.c:1481-1483), so fb0's size alone does not say it is the panel's. 0 x 0
+ * (an image without the word): any size, fb0's as it is, or the built-in connector's mode on screen, else its
+ * preferred one (main.c logs it). */
 static void wanted_size(int *w, int *h)
 {
 	*w = pp_screen.w ? pp_screen.w : pp_panel.w;
@@ -80,7 +81,7 @@ static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
 	}
 	int want_w, want_h;
 	wanted_size(&want_w, &want_h);
-	if (var.xres != (unsigned)want_w || var.yres != (unsigned)want_h) {
+	if (want_w && (var.xres != (unsigned)want_w || var.yres != (unsigned)want_h)) {
 		snprintf(why, whylen, "fb0 is %ux%u, not %dx%d", var.xres, var.yres, want_w, want_h);
 		goto out;
 	}
@@ -168,7 +169,7 @@ static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_m
 		uint32_t n = conn.count_modes < 16 ? conn.count_modes : 16;
 		int pick = -1;
 		for (uint32_t m = 0; m < n; m++) {
-			if (modes[m].hdisplay != want_w || modes[m].vdisplay != want_h) continue;
+			if (want_w && (modes[m].hdisplay != want_w || modes[m].vdisplay != want_h)) continue;
 			if (pick < 0 || (modes[m].type & DRM_MODE_TYPE_PREFERRED)) pick = (int)m;
 		}
 		if (pick < 0) continue;
@@ -186,13 +187,14 @@ static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_m
 		memset(&cur, 0, sizeof cur);
 		cur.crtc_id = crtc_id;
 		if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &cur) == 0 && cur.mode_valid
-		    && cur.mode.hdisplay == want_w && cur.mode.vdisplay == want_h)
+		    && (!want_w || (cur.mode.hdisplay == want_w && cur.mode.vdisplay == want_h)))
 			*mode_out = cur.mode;
 		*conn_out = conns[i];
 		*crtc_out = crtc_id;
 		return 0;
 	}
-	snprintf(why, whylen, "no connected %dx%d connector", want_w, want_h);
+	if (want_w) snprintf(why, whylen, "no connected %dx%d connector", want_w, want_h);
+	else snprintf(why, whylen, "no connected built-in connector");
 	return -1;
 }
 

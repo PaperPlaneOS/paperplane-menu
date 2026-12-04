@@ -1419,7 +1419,7 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	if (pp_bt_available()) {
 		g_pad_shared = 1;
 		if (n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "all_users_control_menu = \"true\"\n");
-		int js = sys ? pp_bt_pad_js(pp_chip->joypad) : -1;
+		int js = sys ? pp_bt_pad_js(pp_cap.joypad) : -1;
 		if (js >= 1) {
 			if (pp_testlog && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "frontend_log_level = \"0\"\n");
 			pp_log_event("bt_players", "js=%d player1=shared", js);
@@ -3758,12 +3758,19 @@ int main(void)
 	char why[300] = "", word[16];
 
 	/* The chip (chip.h): one read of the device tree's compatible, in memory, before anything that differs by chip.
-	 * Then its built-in panel, mounting and device facts (the file is read after the first frame). */
+	 * Then its built-in mounting and device facts (the file is read after the first frame). */
 	int chip_known = pp_chip_find();
 	pp_facts_default(&pp_cap);
 	g_rot180 = pp_chip->rot180;
+#ifdef PP_HOST
+	/* The fake display's size without pp_screen (PP_FAKE_SIZE): the chip's stand-in (chip.h). */
 	pp_panel.w = pp_chip->panel_w;
 	pp_panel.h = pp_chip->panel_h;
+#else
+	/* On a device no size is assumed: the image's kernel command line gives it (pp_screen=WxH, required device data in
+	 * PaperPlane). Without it the display's own size is taken (display_fb.c wanted_size), and logged below. */
+	pp_panel.w = pp_panel.h = 0;
+#endif
 
 #ifdef PP_HOST
 	if (getenv("PP_LAYOUT_CHECK")) return pp_ui_layout_check() < 0; /* host tests (tests/layout_tour.py) */
@@ -3772,8 +3779,8 @@ int main(void)
 	if (pp_cmdline_word("pp_rotate", word, sizeof word) && !strcmp(word, "0")) g_rot180 = 0;
 	if (!pp_cmdline_word("pp_display", g_display_word, sizeof g_display_word)) g_display_word[0] = 0;
 	if (pp_cmdline_word("pp_handover", word, sizeof word) && !strcmp(word, "0")) g_no_handover = 1;
-	/* The panel's size (pp.h pp_panel): pp_screen=WxH, else (no word, or one pp_panel_parse refuses) the
-	 * built-in one. Logged after the first frame. */
+	/* The panel's size (pp.h pp_panel): pp_screen=WxH; with no word, or one pp_panel_parse refuses, none on a device
+	 * (the display's own) and the stand-in on the host. Logged after the first frame. */
 	char screen_word[24];
 	int screen_given = pp_cmdline_word("pp_screen", screen_word, sizeof screen_word);
 	int screen_used = screen_given && pp_panel_parse(screen_word, &pp_panel.w, &pp_panel.h) == 0;
@@ -3809,6 +3816,10 @@ int main(void)
 	pp_display_snapshot(g_display, "first");
 	if (screen_given)
 		pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
+#ifndef PP_HOST
+	else /* an image without the word: the size was the display's own, not the device data's */
+		pp_log_event("screen_word", "pp_screen=none used=0 display=%dx%d", pp_screen.w, pp_screen.h);
+#endif
 	/* A size no device has run (the V4's 720x540 and the RG SP's 720x480 have). */
 	if (pp_screen.w != 720 || (pp_screen.h != 540 && pp_screen.h != 480))
 		pp_log_event("screen_untested", "size=%dx%d", pp_screen.w, pp_screen.h);

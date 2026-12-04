@@ -399,6 +399,7 @@ AUTOCONFIG = {
     "linuxraw/Sony_DualSense_Wireless_Controller.cfg": "b7b21b0a37ad8d5e52a25781743413cfd81972b70cb86744415b7d8ed7895545",
     "linuxraw/Xbox_Wireless_Controller.cfg": "cc6fe6444637d6ef7a83d1585f54df1d871d6ab7f43f159b8657df4abca7bb0d",
     "linuxraw/gpio-keys-gamepad.cfg": None,  # PaperPlane's
+    "linuxraw/H700_Gamepad.cfg": None,  # PaperPlane's (the RG40XXH's gamepad)
 }
 UPSTREAM_NAMES = {"linuxraw/8BitDo_Pro_3.cfg": "linuxraw/8BitDo 8BitDo Pro 3.cfg",
                   "linuxraw/Nintendo_Switch_Pro_Controller.cfg": "linuxraw/Nintendo Switch Pro Controller.cfg",
@@ -451,6 +452,43 @@ class TestAutoconfig(unittest.TestCase):
         # player 1 (bt.h PP_BT_PORT_MAP).
         self.assertEqual(ours, {k.replace("input_player1_", "input_"): v for k, v in h7.items()
                                 if k.startswith("input_player1_") and k.endswith("_btn")})
+
+    def test_the_rg40xxh_profile_is_its_retroarch_cfgs_player_1(self):
+        """The RG40XXH's gamepad ("H700 Gamepad", ROCKNIX's joypad driver): its profile has player 1's buttons and the
+        sticks' axes as the RG40XXH's retroarch.cfg has them, and no hotkeys."""
+        ours = cfg(os.path.join(AUTOCONFIG_DIR, "linuxraw", "H700_Gamepad.cfg"))
+        h7 = cfg(os.path.join(render_frontend.write("h700", "rg40xxh"), "overlay", "frontend", "paperplane",
+                              "retroarch.cfg"))
+        self.assertEqual((ours.pop("input_driver"), ours.pop("input_device")), ("linuxraw", "H700 Gamepad"))
+        self.assertEqual(ours, {k.replace("input_player1_", "input_"): v for k, v in h7.items()
+                                if k.startswith("input_player1_") and (k.endswith("_btn") or k.endswith("_axis"))})
+
+    def test_the_rg40xxh_buttons_are_joydevs_order_of_its_codes(self):
+        """The RG40XXH's gamepad sends the RG SP's codes (the menu's table, src/chip/h700/kernel_h700_mainline.h: the
+        printed X 308, Y 307) plus L3 317 and R3 318 (its key list: 304 305 307 308 310-318
+        544-547; axes ABS_X, ABS_Y, ABS_RX, ABS_RY). retroarch.cfg binds joydev's numbers of them, the D-pad after L3
+        and R3; Menu 316 stays the hotkey; the axes are the four in ABS_ code order. The RG SP's file is unchanged."""
+        codes = [304, 305, 307, 308, 310, 311, 312, 313, 314, 315, 316, 317, 318, 544, 545, 546, 547]
+        n = joydev_numbers(codes)
+        label = {"b": 304, "a": 305, "y": 307, "x": 308, "l": 310, "r": 311, "l2": 312, "r2": 313, "select": 314,
+                 "start": 315, "l3": 317, "r3": 318, "up": 544, "down": 545, "left": 546, "right": 547}
+        for device in ("rg40xxh", "rg40xxh-lpddr3"):
+            h7 = cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
+                                  "retroarch.cfg"))
+            self.assertEqual({k: v for k, v in h7.items() if k.startswith("input_player1_") and k.endswith("_btn")},
+                             {f"input_player1_{name}_btn": str(n[code]) for name, code in label.items()}, device)
+            self.assertEqual(h7["input_enable_hotkey_btn"], str(n[316]))
+            self.assertEqual((h7["input_menu_toggle_btn"], h7["input_exit_emulator_btn"]), (str(n[308]), str(n[315])))
+            self.assertEqual({k: v for k, v in h7.items() if k.endswith("_axis")},
+                             {f"input_player1_{s}_{d}_axis": f"{'+' if d == 'plus' else '-'}{i}"
+                              for i, s in enumerate(("l_x", "l_y", "r_x", "r_y")) for d in ("plus", "minus")})
+            # Everything else as the RG SP's: only the D-pad's numbers differ, L3, R3 and the axes are added.
+            sp = cfg(RA_CFG)
+            axes = {k for k in h7 if k.endswith("_axis")}
+            self.assertEqual({k for k in set(h7) | set(sp) if h7.get(k) != sp.get(k)},
+                             {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes)
+            self.assertEqual(cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend",
+                                              "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
     def test_the_pro_controller_profile_is_joydevs_order_of_hid_nintendo(self):
         """A Bluetooth pad in PC mode is a "Pro Controller" (its keys 304, 305, 307-318,
@@ -538,7 +576,8 @@ class TestRetroArchSettings(unittest.TestCase):
             header = fh.read()
         table = header[header.index("#define PP_KEY_MAP"):header.index("#define PP_KEY_A")]
         pairs = [(int(c), b) for c, b in re.findall(r"\{ (\d+), (B_\w+) \}", table)]
-        pad = [(c, b) for c, b in pairs if c >= 0x100]  # the gamepad's: volume and Power are keys below BTN_MISC
+        # The RG SP's gamepad's: volume and Power are keys below BTN_MISC; it has no L3 or R3 (the RG40XXH's: below).
+        pad = [(c, b) for c, b in pairs if c >= 0x100 and b not in ("B_L3", "B_R3")]
         codes = sorted(c for c, _ in pad if c >= 0x120) + sorted(c for c, _ in pad if c < 0x120)
         number = {b: codes.index(c) for c, b in pad}
         self.assertEqual(len(codes), 15)
@@ -608,7 +647,8 @@ class TestTemplates(unittest.TestCase):
     chip's values (scripts/render_frontend.py); no copy kept by hand per chip or device."""
 
     def test_every_chip_and_device_renders_every_file(self):
-        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx")):
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
+                             ("h700", "rg40xxh-lpddr3")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():

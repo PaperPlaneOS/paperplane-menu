@@ -6,6 +6,7 @@ set -eu
 cd "$(dirname "$0")/.."
 # The chip's retroarch.cfg and retroarch-protected.cfg, rendered from frontend/templates into out/frontend-files/.
 python3 -I scripts/render_frontend.py --platform h700 >/dev/null
+python3 -I scripts/render_frontend.py --platform h700 --device rg40xxh >/dev/null
 . scripts/trixie_env.sh
 mesa_ready >/dev/null
 rc=0

@@ -416,17 +416,16 @@ class Device(unittest.TestCase):
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
             fh.write("root=/dev/mmcblk0p2 rootwait ro frontend=paperplane " + words + "\n")
 
-    def test_640x480_panel_without_the_word_cannot_start(self):
-        """A 640x480 panel without pp_screen: the menu expects the V4's 720x540 on fb0 and from KMS, finds neither, and
-        stops with its reason."""
+    def test_640x480_panel_without_the_word_takes_the_displays_size(self):
+        """A 640x480 panel without pp_screen (an image older than the required size, or another frontend's): no size
+        is assumed, so fb0 is taken at its own 640x480, and the log says the word was missing."""
         self.r36s_panel("pp_rotate=0")
         self.start(PP_SHIM_PANEL="640x480")
-        self.assertEqual(self.proc.wait(timeout=5), 78, self.log())
-        with open(os.path.join(self.run_dir, "frontend_reason")) as fh:
-            reason = fh.read()
-        self.assertIn("fb0 is 640x480, not 720x540", reason)
-        self.assertIn("no connected 720x540 connector", reason)
-        self.assertNotIn("screen_word", self.log())
+        self.wait_for("first_frame")
+        self.wait_for("systems_ready")
+        log = self.log()
+        self.assertIn("display=fb0 rot180=0", log)
+        self.assertIn("screen_word pp_screen=none used=0 display=640x480", log)
 
     def test_640x480_panel_with_the_word(self):
         """pp_screen=640x480 and pp_rotate=0: fb0 taken at 640x480 unrotated, the hand-over finds the
@@ -467,14 +466,15 @@ class Device(unittest.TestCase):
         self.assertIn("no connected 640x480 connector", reason)
         self.assertIn("screen_word pp_screen=640x480 used=1 panel=640x480", self.log())
 
-    def test_malformed_screen_word_is_the_built_in_size(self):
+    def test_malformed_screen_word_is_the_displays_size(self):
+        """A word pp_panel_parse refuses is no size: fb0 is taken at its own 720x540, as without the word."""
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
             fh.write("root=/dev/mmcblk0p2 pp_screen=640x48O\n")
         self.start()
         self.wait_for("systems_ready")
         log = self.log()
         self.assertIn("display=fb0 rot180=1", log)
-        self.assertIn("screen_word pp_screen=640x48O used=0 panel=720x540", log)
+        self.assertIn("screen_word pp_screen=640x48O used=0 panel=0x0", log)
 
     def test_sigterm_flushes_and_exits(self):
         self.start()

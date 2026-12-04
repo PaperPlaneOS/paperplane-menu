@@ -1,5 +1,5 @@
 {
-  "comment": "The H700's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): every H700 handheld (the RG SP; the RG34XX with its device values below). Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
+  "comment": "The H700's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): every H700 handheld (the RG SP; the RG34XX and the RG40XXH with their device values below). Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
   "values": {
     "header": [
       "# PaperPlane: RetroArch settings for the RG SP (platform h700). On the read-only",
@@ -147,6 +147,67 @@
           "  Tap Power: sleep, and the game carries on when you wake it."
         ]
       }
+    },
+    "rg40xxh": {
+      "comment": "The RG40XXH: no lid (its GAMES README); its gamepad, H700 Gamepad (ROCKNIX's joypad driver, PaperPlane's kernel patch 2018), adds L3, R3 and two sticks, so joydev numbers the D-pad after them (player 1's buttons and the sticks' axes below; its profile autoconfig/linuxraw/H700_Gamepad.cfg).",
+      "values": {
+        "buttons_why": [
+          "# ---- Buttons: /dev/input/js0 (H700 Gamepad, ROCKNIX's joypad driver). No udev on this system,",
+          "# so the udev joypad driver sees nothing. Numbers are joydev's order of the gamepad's key codes,",
+          "# ascending (Linux 7.2 drivers/input/joydev.c:953-965), from the codes its device tree gives (the",
+          "# RG SP's pins and codes plus L3 and R3):",
+          "# B 304, A 305, Y 307, X 308, L1 310, R1 311, L2 312, R2 313, Select 314, Start 315, Menu 316,",
+          "# L3 317, R3 318, Up 544, Down 545, Left 546, Right 547.",
+          "# Bluetooth controllers: RetroArch's autodetect on, as upstream has it, with the profiles in",
+          "# /frontend/paperplane/autoconfig/linuxraw/ (upstream's for the common pads, retroarch-joypad-autoconfig",
+          "# 0a675f2e, MIT; PaperPlane's for this gamepad, the same numbers as below). The device's gamepad is js0",
+          "# (there from boot), a controller the next jsN. At a game's launch the menu maps the first controller to",
+          "# player 1 too (PP_RA_PORT_MAP=0,0,1,2: both drive player 1) and a second one to player 2:",
+          "# up to 4 users, 3 players. RetroArch's \"configured in port\" notices stay off: with autodetect on",
+          "# it would show one for this gamepad at every launch (they are new text on the game's screen)."
+        ],
+        "buttons": [
+          ["b", "0"],
+          ["a", "1"],
+          ["y", "2"],
+          ["x", "3"],
+          ["l", "4"],
+          ["r", "5"],
+          ["l2", "6"],
+          ["r2", "7"],
+          ["select", "8"],
+          ["start", "9"],
+          ["l3", "11"],
+          ["r3", "12"],
+          ["up", "13"],
+          ["down", "14"],
+          ["left", "15"],
+          ["right", "16"]
+        ],
+        "sticks_why": [
+          "# Sticks: joydev axes in ABS_ code order, 0 X and 1 Y left, 2 RX and 3 RY right (the node's axes",
+          "# ABS_X, ABS_Y, ABS_RX, ABS_RY, -1800..1800), + right and down as the device tree inverts them",
+          "# (ROCKNIX's tree and its profile for this gamepad)."
+        ],
+        "axes": [
+          ["l_x_plus", "+0"],
+          ["l_x_minus", "-0"],
+          ["l_y_plus", "+1"],
+          ["l_y_minus", "-1"],
+          ["r_x_plus", "+2"],
+          ["r_x_minus", "-2"],
+          ["r_y_plus", "+3"],
+          ["r_y_minus", "-3"]
+        ],
+        "lid_menu": [],
+        "game_sleep": [
+          "  Tap Power: sleep, and the game carries on when you wake it."
+        ]
+      }
+    },
+    "rg40xxh-lpddr3": {
+      "comment": "The RG40XXH with LPDDR3 memory (PaperPlane's devices/rg40xxh-lpddr3): the same frontend as the RG40XXH.",
+      "same_as": "rg40xxh"
     }
   }
 }

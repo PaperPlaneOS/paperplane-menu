@@ -19,7 +19,7 @@ void test_chip_tables(void)
 		int a = 0;
 		for (int k = 0; k < c->nkeys; k++) a |= c->keys[k].code == c->key_a && c->keys[k].btn == B_A;
 		CHECK(a);
-		CHECK(c->kms_driver && c->gpu_device && c->joypad && c->f_name);
+		CHECK(c->kms_driver && c->gpu_device && c->f_name);
 		CHECK(c->bat_capacity && c->bat_status && c->bat_voltage && c->bat_usb_online);
 		CHECK(c->panel_w >= 320 && c->panel_h >= 240);
 	}
@@ -31,8 +31,10 @@ void test_chip_tables(void)
 	struct pp_facts f;
 	pp_facts_default(&f);
 	CHECK(!f.hdmi && !f.bluetooth && !pp_input_hotplug());
+	CHECK(!strcmp(f.joypad, "GO-Super Gamepad")); /* the device's own gamepad: a fact, the built-in device's name */
 	pp_chip = &pp_chip_h700;
 	pp_facts_default(&f);
 	CHECK(f.hdmi && f.bluetooth && f.lid);
+	CHECK(!strcmp(f.joypad, "gpio-keys-gamepad"));
 	pp_chip = &pp_chip_rk3326;
 }

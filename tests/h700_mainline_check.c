@@ -1026,6 +1026,37 @@ static void check_hotplug_decided_once(void)
 	node_file(5, 0);
 }
 
+/* The device's own gamepad is the node named by the device's fact PP_INPUT_JOYPAD (device_facts.h joypad), whatever
+ * its name: here the controller's node stands for a model's own gamepad with sticks (the RG40XXH's "H700 Gamepad"). It
+ * is no controller (no toast, controller=0), takes the chip's table (the printed X 308, L3 317, R3 318) and its left
+ * stick is the D-pad. */
+static void check_own_pad_by_fact(void)
+{
+	snprintf(pp_cap.joypad, sizeof pp_cap.joypad, "Pro Controller");
+	CHECK(pp_input_open() == 5);
+	node_file(5, 1);
+	CHECK(watch_pass() >= 1);
+	/* No toast for it; the one controller counted is event4, gpio-keys-gamepad, which the fact does not name here. */
+	CHECK(!g_pad_told[0] && pp_input_pads() == 1);
+	CHECK(has("input_node added=event5 controller=0\n"));
+	struct pp_key_event ev[8];
+	struct node *own = &g_node[5];
+	static const struct { int code; enum pp_btn btn; } keys[] = {
+		{ 305, B_A }, { 304, B_B }, { 308, B_X }, { 307, B_Y }, { 316, B_F }, { 317, B_L3 }, { 318, B_R3 },
+	};
+	for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+		int n = feed(own, EV_KEY, keys[i].code, 1, ev, 8);
+		CHECK(n == 1 && ev[0].btn == keys[i].btn && ev[0].pressed);
+		if (n != 1 || ev[0].btn != keys[i].btn) fprintf(stderr, "  own gamepad code %d\n", keys[i].code);
+		feed(own, EV_KEY, keys[i].code, 0, ev, 8);
+	}
+	int n = feed(own, EV_ABS, ABS_Y, 32767, ev, 8);
+	CHECK(n == 1 && ev[0].btn == B_DOWN && ev[0].pressed);
+	feed(own, EV_ABS, ABS_Y, 0, ev, 8);
+	CHECK(pp_input_has(B_L3) && pp_input_has(B_R3));
+	node_file(5, 0);
+}
+
 static void check_input(void)
 {
 	/* pek, the headphone jack, volume, lid and gamepad. */
@@ -1061,7 +1092,7 @@ static void check_input(void)
 	CHECK(n == 1 && ev[0].btn == B_POWER);
 	n = feed(pad, EV_ABS, ABS_HAT0Y, -1, ev, 8); /* no hat on this kernel: nothing */
 	CHECK(n == 0);
-	n = feed(pad, EV_KEY, 317, 1, ev, 8); /* a code not in the table */
+	n = feed(pad, EV_KEY, 309, 1, ev, 8); /* a code not in the table */
 	CHECK(n == 0);
 
 	/* The lid's events: no key, the state follows, and every event waits for main.c in order. */
@@ -1157,8 +1188,8 @@ static void check_hwtest_keys(void)
 		int n = feed(&g_node[4], EV_KEY, 305, 1, ev, 8);
 		CHECK(n == 1 && ev[0].btn == B_A);
 		CHECK(has("key_raw dev='gpio-keys-gamepad' type=1 code=305 value=1\n"));
-		n = feed(&g_node[4], EV_KEY, 317, 1, ev, 8); /* not in the table: logged, no key */
-		CHECK(n == 0 && has("key_raw dev='gpio-keys-gamepad' type=1 code=317 value=1\n"));
+		n = feed(&g_node[4], EV_KEY, 309, 1, ev, 8); /* not in the table: logged, no key */
+		CHECK(n == 0 && has("key_raw dev='gpio-keys-gamepad' type=1 code=309 value=1\n"));
 		n = feed(&g_node[2], EV_KEY, 115, 2, ev, 8); /* the kernel's repeat: logged, ignored */
 		CHECK(n == 0 && has("key_raw dev='gpio-keys-volume' type=1 code=115 value=2\n"));
 		feed(&g_node[0], EV_KEY, 116, 0, ev, 8);
@@ -1867,6 +1898,21 @@ static void check_display(void)
 		pp_display_close(d);
 	}
 	CHECK(g_drm_opens == 0); /* the first frame: nothing of DRM */
+}
+
+/* The panel's size is the image's word (pp.h pp_panel, pp_screen=WxH): fb0 of another size is refused; with no word
+ * (0 x 0) no size is assumed and fb0's own is taken. In a child: the screen's size is set once a process. */
+static void check_display_size_word(void)
+{
+	char why[300] = "";
+	set_cards("sun4i-drm", "panfrost");
+	pp_panel.w = 640;
+	pp_panel.h = 480; /* the RG40XXH's word on the RG SP's 720x480 fb0 */
+	CHECK(pp_display_open(0, NULL, why, sizeof why) == NULL && strstr(why, "fb0 is 720x480, not 640x480"));
+	pp_panel.w = pp_panel.h = 0; /* no word */
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d != NULL && pp_screen.w == 720 && pp_screen.h == 480);
+	if (d) pp_display_close(d);
 }
 
 /* The hand-over (main.c hand_over_to_kms, run_game, take_display_back) on the display found by its
@@ -2728,6 +2774,7 @@ int main(void)
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
 	CHECK(child(check_hotplug_decided_once)); /* the watch kept whatever the facts file says later */
+	CHECK(child(check_own_pad_by_fact)); /* the device's own gamepad by its name in the facts */
 	check_input();
 	check_light_sound_cpu();
 	check_volume_table();
@@ -2735,6 +2782,7 @@ int main(void)
 	check_readahead_children();
 	check_gpu_children();
 	check_sound();
+	CHECK(child(check_display_size_word)); /* the panel's size from the image, or the display's own */
 	check_display();
 	check_kms();
 	check_hdmi();

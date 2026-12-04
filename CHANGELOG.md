@@ -5,13 +5,15 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
-- **One menu for every device.** One `pp-menu` binary runs on the A10 Mini V4, the R36S V30, the RG SP and the
-  RG34XX. The chip is found from the device tree before the first frame, and the device's facts file says what the
-  device has (lid, jack, Wi-Fi, HDMI, Bluetooth); Settings shows only those.
+- **One menu for every device.** One `pp-menu` binary runs on the A10 Mini V4, the R36S V30, the RG SP, the
+  RG34XX and the RG40XXH. The chip is found from the device tree before the first frame, and the device's facts file
+  says what the device has (lid, jack, Wi-Fi, HDMI, Bluetooth); Settings shows only those.
 - **Bluetooth controllers** on the H700 devices: Settings > Bluetooth (on and off, scan, pair, forget). A controller
   drives the menu as soon as it connects and shares player 1 with the built-in gamepad in games; Home opens
   RetroArch's menu, Home+Start returns to the menu.
 - **HDMI** on the H700 devices: the menu, games and sound move to the TV when it is connected.
+- **RG40XXH sticks:** the left stick moves the menu, Input test shows both sticks, L3 and R3, and games get both
+  sticks as analog input.
 - **Ports** (PortMaster) on every device.
 - **Resume into game:** quitting a game saves its state, and the next launch restores it, with the last frame on
   screen until the game is back.

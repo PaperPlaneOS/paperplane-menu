@@ -82,6 +82,20 @@ static int set_name(char *out, const char *v, size_t n)
 	return 1;
 }
 
+/* PaperPlane's pattern: [A-Za-z0-9_][A-Za-z0-9 _.,:+-]{0,63}; empty is not set (the built-in name stays). */
+static int set_joypad(char *out, const char *v, size_t n)
+{
+	if (n < 1 || n > 64 || n >= sizeof pp_cap.joypad) return 0;
+	for (size_t i = 0; i < n; i++) {
+		char c = v[i];
+		int word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+		if (!word && (i == 0 || !strchr(" .,:+-", c))) return 0;
+	}
+	memcpy(out, v, n);
+	out[n] = 0;
+	return 1;
+}
+
 static int set_words(int *out, const char *v, size_t n, int supplies)
 {
 	if (!words_ok(v, n, supplies)) return 0;
@@ -111,6 +125,7 @@ static int apply(struct pp_facts *f, const char *line, size_t len)
 	if (KEY("PP_CAP_BLUETOOTH")) return set_flag(&f->bluetooth, v, n);
 	if (KEY("PP_TEXT_SIZE")) return set_text_step(&f->text_step, v, n);
 	if (KEY("PP_DEVICE_NAME")) return set_name(f->device_name, v, n);
+	if (KEY("PP_INPUT_JOYPAD")) return set_joypad(f->joypad, v, n);
 	if (KEY("PP_GPU_MODULES")) return set_words(&f->gpu_modules, v, n, 0);
 	if (KEY("PP_RECORD_SUPPLIES")) return set_words(&f->record_supplies, v, n, 1);
 #undef KEY

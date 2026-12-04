@@ -11,7 +11,7 @@
 #define SCREEN_MAX 4096
 
 struct pp_screen pp_screen;
-struct pp_screen pp_panel = { 720, 540 }; /* the chip's, from main.c (pp.h) */
+struct pp_screen pp_panel; /* pp_screen=WxH, set by main.c (pp.h); 0 x 0: no size known */
 pp_px *pp_frame;
 
 /* One side of pp_screen=WxH: 1 to 4 digits, no leading zero, lo to SCREEN_MAX; *end after it. -1 if not. */

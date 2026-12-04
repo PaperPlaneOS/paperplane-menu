@@ -1,5 +1,5 @@
-/* PaperPlane menu: the H700's table (chip.h): the Anbernic RG SP and RG34XX on PaperPlane's Linux 7.2. Each value's
- * evidence is in kernel_h700_mainline.h. GPL-2.0-only, see LICENSE. */
+/* PaperPlane menu: the H700's table (chip.h): the Anbernic RG SP, RG34XX and RG40XXH on PaperPlane's Linux 7.2. Each
+ * value's evidence is in kernel_h700_mainline.h. GPL-2.0-only, see LICENSE. */
 #include "chip.h"
 #include "input.h"
 #include "kernel_h700_mainline.h"
@@ -18,8 +18,7 @@ const struct pp_chip pp_chip_h700 = {
 	.keys = g_keys, .nkeys = (int)(sizeof g_keys / sizeof g_keys[0]),
 	.key_a = PP_KEY_A,
 	.f_name = PP_F_NAME,
-	.thumbs = 0,
-	.joypad = PP_INPUT_JOYPAD,
+	.thumbs = 1, /* L3 and R3, on a model with sticks */
 	.hwtest = PP_HWTEST_MODE,
 	.gpu_device = PP_GPU_DEVICE,
 	.ra_log_keep = 0,

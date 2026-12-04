@@ -11,8 +11,8 @@
 #include "ui_colours.h"
 
 /* The button mapped to B_F by its printed name: the chip's (chip.h f_name: "F" on the V4 and the R36S, "Menu" on the
- * H700s). Whether the chip's key map has L3 and R3 (chip.h thumbs: the RK3326's table; the H700's has neither): the
- * layout check's widest row. */
+ * H700s). Whether the chip's key map has L3 and R3 (chip.h thumbs: both chips' tables; of the H700s only the RG40XXH
+ * sends them): the layout check's widest row. */
 #define PP_F_NAME (pp_chip->f_name)
 #define CHECK_THUMBS (pp_chip->thumbs)
 
@@ -314,7 +314,10 @@ static int lay_out(struct itest_lay *L, const int on[2], const int vcols[2], con
 		if (on[k]) col_min[k] = (cols_of(k_stick_caption[k]) > vcols[k] ? cols_of(k_stick_caption[k]) : vcols[k]) * cw;
 	const int col_max = (room_w - cw) / 2;
 	PP_LAYOUT_RULE(col_min[0] <= col_max && col_min[1] <= col_max, "Input test: a stick's values do not fit");
-	const int dmax = 5 * lh < col_max ? 5 * lh : col_max, dwant = 4 * lh < dmax ? 4 * lh : dmax, dmin = 2 * lh;
+	/* The circles' size: 4 lines wanted, at most 5; at least 1.5 lines, the size two button rows leave at 640x480 in
+	 * the Large text size with sticks (the RG40XXH's Menu label keeps its bottom row from merging). The largest that
+	 * fits is taken, so any size that fitted 2 lines keeps its layout. */
+	const int dmax = 5 * lh < col_max ? 5 * lh : col_max, dwant = 4 * lh < dmax ? 4 * lh : dmax, dmin = lh + lh / 2;
 	const int pmax = cell + gy, pmin = (cell + gy + 1) / 2;
 	int best = -1, best_d = -1, best_p = 0;
 	const int G0 = nsticks ? lh / 2 : lh; /* the rows apart: without sticks there is room for a line */

@@ -52,7 +52,8 @@ def initializer(facts: dict) -> str:
             f"\t                       .gpu_modules = {1 if gpu else 0} /* \"{gpu}\" */, "
             f".record_supplies = {1 if supplies else 0} /* \"{supplies}\" */, \\\n"
             f"\t                       .text_step = {int(facts['PP_TEXT_SIZE']) - 1} /* \"{facts['PP_TEXT_SIZE']}\" */, "
-            f".device_name = {c_string(facts['PP_DEVICE_NAME'])} }}")
+            f".device_name = {c_string(facts['PP_DEVICE_NAME'])}, \\\n"
+            f"\t                       .joypad = {c_string(facts['PP_INPUT_JOYPAD'])} }}")
 
 
 def header(found: dict) -> str:

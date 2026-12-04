@@ -1,6 +1,6 @@
 /* PaperPlane menu: fake display for host tests. Holds scanout memory in RAM and writes it
  * to <PP_FRAMES>/<name>.fb on request. Its size: PP_FAKE_SIZE=<w>x<h>, by default the panel's
- * (pp.h pp_panel: the platform's PP_PANEL_W, or pp_screen=WxH, the environment's on the host).
+ * (pp.h pp_panel: pp_screen=WxH, the environment's on the host, else the chip's stand-in, chip.h panel_w).
  * GPL-2.0-only, see LICENSE. */
 #include <fcntl.h>
 #include <stdio.h>

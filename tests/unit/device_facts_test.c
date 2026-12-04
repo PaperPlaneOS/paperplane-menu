@@ -141,6 +141,27 @@ void test_device_facts(void)
 		CHECK_STR(f.device_name, "A10 Mini V4");
 	}
 
+	/* The device's own gamepad's name: [A-Za-z0-9_][A-Za-z0-9 _.,:+-]{0,63}; empty or anything else keeps the
+	 * built-in one. */
+	CHECK_STR(d.joypad, "GO-Super Gamepad");
+	f = d;
+	CHECK_EQ(pp_facts_parse("PP_INPUT_JOYPAD='H700 Gamepad'\n", &f), 1);
+	CHECK_STR(f.joypad, "H700 Gamepad");
+	CHECK_EQ(pp_facts_parse("PP_INPUT_JOYPAD='gpio-keys-gamepad'\n", &f), 1);
+	CHECK_STR(f.joypad, "gpio-keys-gamepad");
+	CHECK_EQ(pp_facts_parse("PP_INPUT_JOYPAD='_0123456789012345678901234567890123456789012345678901234567890:X'\n", &f), 1);
+	CHECK_EQ((int)strlen(f.joypad), 64);
+	static const char *const bad_pad[] = { "PP_INPUT_JOYPAD=''", "PP_INPUT_JOYPAD=' pad'", "PP_INPUT_JOYPAD='-pad'",
+	                                       "PP_INPUT_JOYPAD='_0123456789012345678901234567890123456789012345678901234567890:XY'",
+	                                       "PP_INPUT_JOYPAD='pad/1'", "PP_INPUT_JOYPAD='pad(1)'", "PP_INPUT_JOYPAD=pad" };
+	for (size_t i = 0; i < sizeof bad_pad / sizeof bad_pad[0]; i++) {
+		char text[128];
+		snprintf(text, sizeof text, "%s\n", bad_pad[i]);
+		f = d;
+		CHECK_EQ(pp_facts_parse(text, &f), 0);
+		CHECK_STR(f.joypad, "GO-Super Gamepad");
+	}
+
 	/* The supplies by their type (the RG SP's way) when the fact gives none: the battery and a USB
 	 * supply found by their type files, under any name. The fixed names are not read then. */
 	char dir[300], prev[256];
@@ -174,12 +195,12 @@ void test_device_facts(void)
 	snprintf(g_dir, sizeof g_dir, "%s", prev);
 }
 
-/* pp_screen=WxH (pp.h pp_panel_parse): the panel's size before the display opens; anything else leaves
- * the built-in one. Then PP_CAP_WIFI 0: no Wi-Fi whatever the image holds (wifi.h pp_wifi_available). */
+/* pp_screen=WxH (pp.h pp_panel_parse): the panel's size before the display opens; anything else is refused and
+ * sets nothing. Then PP_CAP_WIFI 0: no Wi-Fi whatever the image holds (wifi.h pp_wifi_available). */
 void test_panel_and_wifi_fact(void)
 {
-	CHECK_EQ(pp_panel.w, pp_chip_rk3326.panel_w); /* the V4's 720x540 until main reads the word */
-	CHECK_EQ(pp_panel.h, pp_chip_rk3326.panel_h);
+	CHECK_EQ(pp_panel.w, 0); /* no size assumed until main sets it (the word, or the host's stand-in) */
+	CHECK_EQ(pp_panel.h, 0);
 	static const struct { const char *s; int w, h; } good[] = {
 		{ "640x480", 640, 480 }, { "720x540", 720, 540 }, { "320x240", 320, 240 }, { "4096x4096", 4096, 4096 },
 		{ "1024x768", 1024, 768 }, { "480x640", 480, 640 },

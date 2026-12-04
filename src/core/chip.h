@@ -20,7 +20,7 @@ struct pp_chip {
 	const char *name;          /* "rk3326", "h700": the chip line after the first frame */
 	const char *compatible;    /* the device tree's root compatible this chip's devices end with */
 	/* Before the first frame. */
-	int panel_w, panel_h;      /* the panel this chip's devices have been seen with (pp.h pp_panel, without pp_screen=) */
+	int panel_w, panel_h;      /* the host build's stand-in panel without pp_screen= (pp.h pp_panel); never a device's */
 	int rot180;                /* the built-in panel's mounting as the menu draws it: 1 a half turn (the V4's) */
 	uint32_t fb_alpha;         /* the alpha byte written in every pixel (blit.c, gfx_rows.c) */
 	const char *kms_driver;    /* the display's DRM driver (kernel_mainline.h pp_drm_open_by_driver) */
@@ -31,7 +31,6 @@ struct pp_chip {
 	int key_a;                 /* the A button's code: a node with it is the joypad */
 	const char *f_name;        /* the button mapped to B_F, by its printed name (Settings > Input test) */
 	int thumbs;                /* the table has L3 and R3 (Input test's widest row) */
-	const char *joypad;        /* the device's own gamepad's name (hot-plugged controllers, RetroArch's players) */
 	int hwtest;                /* the test mode pp_hwtest=1 (kernel_h700_mainline.h) */
 	/* Games and sleep. */
 	const char *gpu_device;    /* the GPU's platform device (kernel_mainline.h) */

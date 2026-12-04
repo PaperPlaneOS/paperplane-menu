@@ -29,10 +29,10 @@
 #define MAP_N (pp_chip->nkeys)
 #define PP_KEY_A (pp_chip->key_a)
 
-/* Controllers that come and go (input.h pp_input_hotplug): every gamepad node but the device's own
- * (chip.h joypad, by its name) takes the standard gamepad codes, by position (Linux's input-event-codes.h,
- * BTN_SOUTH..BTN_THUMBR; hid-nintendo's Pro Controller sends them so: Linux 7.2
- * drivers/hid/hid-nintendo.c procon_button_mappings, and its key list): A the east
+/* Controllers that come and go (input.h pp_input_hotplug): every gamepad node but the device's own (by its name, the
+ * device's fact PP_INPUT_JOYPAD: device_facts.h joypad) takes the standard gamepad codes, by position (Linux's
+ * input-event-codes.h, BTN_SOUTH..BTN_THUMBR; hid-nintendo's Pro Controller sends them so: Linux 7.2
+ * drivers/hid/hid-nintendo.c procon_button_mappings): A the east
  * button 305, B the south 304, X the north 307, Y the west 308, Select 314, Start 315, Home (BTN_MODE 316) the
  * device's Menu (B_F), the sticks' presses for Input test. Its D-pad: a hat (ABS_HAT0X/Y) or these four codes; its
  * left stick as the D-pad (stick.h), as the device's own. The device's table (g_map, above, with X and Y swapped as
@@ -323,7 +323,7 @@ static int open_node(const char *node, int hot)
 	if (ioctl(fd, EVIOCGNAME(sizeof dv->kname - 1), dv->kname) < 0) dv->kname[0] = 0;
 	dv->kname[sizeof dv->kname - 1] = 0;
 	/* A controller: a gamepad's south button (BTN_SOUTH, BTN_GAMEPAD) on a node that is not the device's own. */
-	dv->std = (int)TEST_BIT(dv->keys, 304) && strcmp(dv->kname, pp_chip->joypad) != 0;
+	dv->std = (int)TEST_BIT(dv->keys, 304) && strcmp(dv->kname, pp_cap.joypad) != 0;
 	int n, known = 0;
 	const struct keymap *m = dev_map(dv, &n);
 	for (int i = 0; i < n; i++) known += (int)TEST_BIT(dv->keys, m[i].code);

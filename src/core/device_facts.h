@@ -36,6 +36,10 @@ struct pp_facts {
 	                         PP_STEP_*): Settings > Text size's Normal, its Large one more. Step 1 until
 	                         the read, so the first frame is step 1's on every device */
 	char device_name[41]; /* PP_DEVICE_NAME: the name Settings > About shows ("A10 Mini V4") */
+	char joypad[65];      /* PP_INPUT_JOYPAD: the device's own gamepad's input name ("gpio-keys-gamepad" on the RG SP,
+	                         "H700 Gamepad" on the RG40XXH): the node that takes the chip's key table, never a
+	                         controller's (input_evdev.c), and RetroArch's player 1 (main.c). Read before the input
+	                         nodes are opened. An empty value is ignored (the built-in name stays). */
 	/* The two word lists the menu needs only as "any" or "none" (their words are PaperPlane's record's):
 	 * gpu_modules: PP_GPU_MODULES names a module, so the GPU's module (this platform's: platform.h) is
 	 * loaded after the first frame and a launch waits for it; 0 with "". record_supplies:

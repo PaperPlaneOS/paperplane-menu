@@ -16,16 +16,17 @@ typedef uint32_t pp_px; /* 0x00RRGGBB, the layout of DRM XRGB8888 */
  * then the same for the whole run. Everything that lays out or draws reads it, and runs after
  * the display has opened.
  *
- * The chip's panel_w x panel_h (chip.h) is the size of the panel its devices have been seen with, the built-in
- * pp_panel below. The display backends take no other size than pp_panel's (display_fb.c: an fb0 of
- * another size can be fbdev's size shared with an external display; KMS then finds the built-in
- * panel), and the fake display starts with it (display_fake.c, PP_FAKE_SIZE). */
+ * The panel's size is the device's: pp_panel below, from the kernel command line's pp_screen=WxH. The display
+ * backends take no other size than pp_panel's when it is known (display_fb.c: an fb0 of another size can be fbdev's
+ * size shared with an external display; KMS then finds the built-in panel), and the fake display starts with it
+ * (display_fake.c, PP_FAKE_SIZE). */
 struct pp_screen { int w, h; };
 extern struct pp_screen pp_screen;
-/* The panel's size the display backends take before a display has opened (display_fb.c wanted_size, the
- * fake display's default): the chip's panel_w x panel_h (set by main.c once the chip is known), unless the kernel
- * command line's pp_screen=WxH gives another (main.c reads it before the display opens; the R36S's boot.ini gives
- * pp_screen=640x480). */
+/* The panel's size the display backends take before a display has opened (display_fb.c wanted_size, the fake
+ * display's default): the kernel command line's pp_screen=WxH (main.c reads it before the display opens; PaperPlane
+ * writes it on every image from the device data: 720x540 on the V4, 640x480 on the R36S and the RG40XXH, 720x480 on
+ * the RG SP and the RG34XX). Without the word: 0 x 0 on a device, no size assumed (the display's own is taken and
+ * logged), and on the host the chip's stand-in panel_w x panel_h (chip.h). */
 extern struct pp_screen pp_panel;
 /* "WxH" as pp_screen= gives it: decimal, no sign or leading zero, a lower-case x, W 320 to 4096 and H 240
  * to 4096. 0 with *w, *h set, or -1 (malformed or out of range: nothing set). In memory only. */

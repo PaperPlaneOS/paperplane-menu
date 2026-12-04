@@ -23,8 +23,8 @@ const struct pp_chip pp_chip_rk3326 = {
 	.id = PP_CHIP_ID_RK3326,
 	.name = "rk3326",
 	.compatible = "rockchip,rk3326", /* the last of every RK3326 tree's root compatible (PaperPlane's chips/rk3326/kernel/dts) */
-	/* The V4's panel, 720x540, and its mounting, a half turn (the R36S's boot.ini says pp_rotate=0); fb0 written with
-	 * the alpha byte 0. */
+	/* The host build's stand-in panel, the V4's 720x540 (a device's image gives pp_screen=WxH), and its mounting, a
+	 * half turn (the R36S's boot.ini says pp_rotate=0); fb0 written with the alpha byte 0. */
 	.panel_w = 720, .panel_h = 540,
 	.rot180 = 1,
 	.fb_alpha = 0,
@@ -34,7 +34,6 @@ const struct pp_chip pp_chip_rk3326 = {
 	.key_a = 305, /* BTN_EAST, the A button */
 	.f_name = "F", /* the V4's and the R36S's: the button printed F */
 	.thumbs = 1,
-	.joypad = "GO-Super Gamepad", /* PaperPlane's devices' PP_INPUT_JOYPAD (chips/rk3326/chip.json input.joypad) */
 	.hwtest = 0,
 	.gpu_device = PP_GPU_DEVICE,
 	.ra_log_keep = PP_RA_LOG_KEEP,

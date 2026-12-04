@@ -4595,7 +4595,7 @@ class TestSystemLists(unittest.TestCase):
     def test_the_games_readme_rows_are_the_chips_list(self):
         """Every chip's README (rendered from frontend/templates/games-readme.txt.in) lists its systems, Ports last
         (the RK3326's has the H700's two lines: Ports on every device)."""
-        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx")):
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh")):
             with open(os.path.join(rendered(chip, device), "games-readme.txt")) as fh:
                 rows = re.findall(r"^Roms/(\w+)/ ", fh.read(), re.M)
             self.assertEqual(rows, self.sl.chip_systems(chip), (chip, device))
@@ -4612,6 +4612,15 @@ class TestSystemLists(unittest.TestCase):
         self.assertEqual(rg34, want)
         self.assertEqual(len(sp) - len(rg34), 1)
         self.assertNotIn("lid", "\n".join(rg34))
+
+    def test_the_rg40xxh_readme_is_the_rg34xxs(self):
+        """The RG40XXH has no lid either: its GAMES README is the RG34XX's, for both of PaperPlane's RG40XXH devices
+        (the LPDDR3 one takes the RG40XXH's files, same_as)."""
+        with open(os.path.join(rendered("h700", "rg34xx"), "games-readme.txt")) as fh:
+            rg34 = fh.read()
+        for device in ("rg40xxh", "rg40xxh-lpddr3"):
+            with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
+                self.assertEqual(fh.read(), rg34, device)
 
     def test_the_lists(self):
         """Nintendo 64 after Super Nintendo and Dreamcast after 32X, with their two cores, on both chips (the V4, the

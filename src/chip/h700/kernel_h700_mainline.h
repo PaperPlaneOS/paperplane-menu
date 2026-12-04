@@ -10,8 +10,9 @@
 
 /* ---- the panel ---- */
 
-/* The menu reads the screen's size when the display opens (pp.h pp_screen). The panel this platform has, for the
- * display backends' check (pp.h): 720x480 (fbset geometry 720 480 720 960 32 on the RG SP). */
+/* The menu reads the screen's size when the display opens (pp.h pp_screen); a device's image says which size to take
+ * (pp_screen=WxH: the RG SP's and the RG34XX's 720x480, the RG40XXH's 640x480). PP_PANEL_W and PP_PANEL_H are only
+ * the host build's stand-in (chip.h panel_w): the RG SP's 720x480. */
 #define PP_PANEL_W 720
 #define PP_PANEL_H 480
 
@@ -119,7 +120,14 @@
 	{ 305, B_A }, { 304, B_B }, { 308, B_X }, { 307, B_Y }, \
 	{ 310, B_L1 }, { 311, B_R1 }, { 312, B_L2 }, { 313, B_R2 }, \
 	{ 314, B_SELECT }, { 315, B_START }, { 316, B_F }, \
-	{ 115, B_VOLUP }, { 114, B_VOLDOWN }, { 116, B_POWER },
+	{ 115, B_VOLUP }, { 114, B_VOLDOWN }, { 116, B_POWER }, \
+	{ 317, B_L3 }, { 318, B_R3 },
+/* L3 and R3 (pressing a stick), BTN_THUMBL and BTN_THUMBR: only on a model with sticks. The RG40XXH's gamepad is
+ * ROCKNIX's rocknix-singleadc-joypad driver ("H700 Gamepad", PaperPlane's kernel patch 2018), its buttons on the RG
+ * SP's pins with the same codes plus these two (PE8, PE9) and four stick axes, ABS_X, ABS_Y, ABS_RX, ABS_RY,
+ * -1800..1800. Its left
+ * stick moves the menu as the D-pad (stick.h); Input test shows both sticks, L3 and R3 (input_test.h). Not on the RG
+ * SP or the RG34XX, whose gamepad registers neither code. */
 /* The A button's code, BTN_EAST, as on the V4: a node with it is the joypad (input.h). */
 #define PP_KEY_A 305
 /* The button the table maps to B_F, by the name printed on it: Settings > Input test's label (input_test.h). */
@@ -130,11 +138,10 @@
 /* Nodes made and removed while the menu runs: input_evdev.c watches /dev/input (inotify) and opens a controller's
  * node when it appears, closes it when it goes (input.h pp_input_pad_changed: the toasts), with the standard
  * gamepad table (input_evdev.c g_std). The table above stays on the device's own nodes: the gamepad by its name,
- * PP_INPUT_JOYPAD (the value of PaperPlane's devices/rg-sp and rg34xx device.json fact of that name, built in: the
- * nodes are opened before the facts file is read; event2 on the RG SP), and
- * the nodes without a gamepad's buttons (volume, Power, lid, jack). On a device whose fact PP_CAP_BLUETOOTH is 1
- * (input.h pp_input_hotplug). */
-#define PP_INPUT_JOYPAD "gpio-keys-gamepad"
+ * the device's fact PP_INPUT_JOYPAD (device_facts.h joypad; read before the nodes are opened): gpio-keys-gamepad on
+ * the RG SP and the RG34XX, H700 Gamepad on the RG40XXH;
+ * and the nodes without a gamepad's buttons (volume, Power, lid, jack). On a device whose fact
+ * PP_CAP_BLUETOOTH is 1 (input.h pp_input_hotplug). */
 /* PaperPlane's Bluetooth for controllers (bt.h, bt_screen.h): the Settings row, the
  * screen, the sleep hook, Bluetooth left on at the last power-off. PP_BLUETOOTH: this chip has the code (chip.h
  * bluetooth); shown on a device whose fact PP_CAP_BLUETOOTH is 1 and an image that has it (/etc/ppbt/device.conf). */

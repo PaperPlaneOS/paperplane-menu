@@ -1,6 +1,7 @@
 /* PaperPlane menu tests: a libretro core that shows which buttons players 1 and 2 hold (tests/smoke_retroarch_pads.sh).
  * Each frame it reads both players' joypads as a bit mask and, when either changed (and on its first frame), writes
- * "PADS p1=<mask> p2=<mask>" to stderr. It saves a 4-byte state, so RetroArch's save state hotkey has something to
+ * "PADS p1=<mask> p2=<mask>" to stderr; and player 1's two sticks, "STICKS lx=<x> ly=<y> rx=<x> ry=<y>" when one
+ * changed. It saves a 4-byte state, so RetroArch's save state hotkey has something to
  * write. No game needed. GPL-2.0-only, see LICENSE. The libretro API's few values it uses, as libretro.h has them
  * (API version 1). */
 #include <stdbool.h>
@@ -11,6 +12,7 @@
 
 #define RETRO_API_VERSION 1
 #define RETRO_DEVICE_JOYPAD 1
+#define RETRO_DEVICE_ANALOG 5
 #define RETRO_DEVICE_ID_JOYPAD_MASK 256
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME 18
@@ -36,6 +38,7 @@ static retro_input_state_t state_cb;
 static uint16_t frame[16 * 16];
 static int16_t silence[2 * 800];
 static int last1 = -1, last2 = -1;
+static int last_sticks[4];
 static uint8_t state[4];
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
@@ -80,6 +83,14 @@ void retro_run(void)
 		fflush(stderr);
 		last1 = p1;
 		last2 = p2;
+	}
+	/* RETRO_DEVICE_INDEX_ANALOG_LEFT 0 and RIGHT 1, RETRO_DEVICE_ID_ANALOG_X 0 and Y 1. */
+	int sticks[4];
+	for (int i = 0; i < 4; i++) sticks[i] = state_cb(0, RETRO_DEVICE_ANALOG, (unsigned)(i / 2), (unsigned)(i % 2));
+	if (memcmp(sticks, last_sticks, sizeof sticks)) {
+		fprintf(stderr, "STICKS lx=%d ly=%d rx=%d ry=%d\n", sticks[0], sticks[1], sticks[2], sticks[3]);
+		fflush(stderr);
+		memcpy(last_sticks, sticks, sizeof sticks);
 	}
 	video_cb(frame, 16, 16, 32);
 	audio_cb(silence, 800);
