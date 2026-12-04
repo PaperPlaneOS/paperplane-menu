@@ -1,7 +1,7 @@
 /* PaperPlane menu: the Bluetooth screen (bt_screen.h). GPL-2.0-only, see LICENSE.
  *
  * Its wording: the switch row "Bluetooth" On/Off, the status line ("Turning on...", "Turning off...", "Scanning...",
- * "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect.", "Off until a restart"), the
+ * "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect.", "Restart needed"), the
  * empty list's "Put the controller in pairing mode.", the dialog "Forget <name>?" with "It goes from the paired
  * devices.", the footer "A Pair  X Scan  Y Forget  B Back", and the rows' tags "Connected" and "Paired". Anything else
  * it might say is left unsaid. */
@@ -51,7 +51,7 @@ int pp_bsc_layout_check(char *why, size_t whylen)
 	PP_LAYOUT_RULE(NAME_COLS >= 16, "Bluetooth: no room for a controller's name");
 	/* The status lines and the empty list's message, whole (at steps 2 and 3, in the smaller font where not in the
 	 * body font: layout.h pp_layout_line_fits). */
-	static const char *const msgs[] = { EMPTY, "Off until a restart", "Turning on...", "Turning off...", "Scanning...",
+	static const char *const msgs[] = { EMPTY, "Restart needed", "Turning on...", "Turning off...", "Scanning...",
 	                                    "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect." };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_line_fits(msgs[i], (int)strlen(msgs[i]), pp_screen.w - 2 * TEXT_X), "Bluetooth: a message does not fit");
@@ -244,7 +244,7 @@ static int shown_on(void)
 
 static void toggle(uint64_t now)
 {
-	if (s.sum.bt == BT_STUCK) return; /* the status line says it: off until a restart */
+	if (s.sum.bt == BT_STUCK) return; /* the status line says it: "Restart needed" */
 	int on = shown_on();
 	s.target[0] = 0;
 	s.ok_at = 0;
@@ -312,7 +312,7 @@ const char *pp_bsc_hints(void) { return s.forget_ask ? "" : HINTS; }
 static const char *status_line(int *warn)
 {
 	*warn = 0;
-	if (s.sum.bt == BT_STUCK) { *warn = 1; return "Off until a restart"; }
+	if (s.sum.bt == BT_STUCK) { *warn = 1; return "Restart needed"; }
 	if (s.pend == PEND_ON || (s.sum.bt == BT_STARTING && s.pend != PEND_OFF)) return "Turning on...";
 	if (s.pend == PEND_OFF || s.sum.bt == BT_STOPPING) return "Turning off...";
 	if (!bt_on()) return "";

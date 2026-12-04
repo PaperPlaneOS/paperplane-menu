@@ -448,7 +448,7 @@ exit ${FAKE_PY_RC:-0}
         return e
 
     # Settings from the top, round to the bottom: About, Input test, Reset RetroArch, Open RetroArch, Install PortMaster.
-    TO_ROW = "press START\npress UP\npress UP\npress UP\npress UP\npress UP\n"
+    TO_ROW = "press START\npress L1\npress UP\npress UP\npress UP\npress UP\n"
 
     def test_the_row_installs_and_ports_shows(self):
         self.games_in("GBA", "Game.gba")
@@ -480,17 +480,24 @@ exit ${FAKE_PY_RC:-0}
 
 
 def settings_rows(stdout):
-    """The Settings rows the host build logged at the last opening of Settings (src/core/ui.c, one list for every device)."""
+    """The Settings tabs and rows the host build logged at the last opening of Settings (src/core/ui.c g_tab_rows: each tab
+    shown as "tab-<name>", then its rows), the Hotkeys tab left out (its own tests: test_menu.TestHotkeys)."""
     lines = [l for l in stdout.splitlines() if " host settings_rows " in l]
-    return lines[-1].split(" host settings_rows ", 1)[1].split(",") if lines else None
+    if not lines:
+        return None
+    rows = lines[-1].split(" host settings_rows ", 1)[1].split(",")
+    return [r for r in rows if r != "tab-hotkeys" and not r.startswith("hk-")]
 
 
 class TestSettingsRows(Ports, WifiBase):
-    """The Settings page's order on this platform (src/core/ui.c g_rows, row_shown), on an image with Wi-Fi, the time, file
-    transfer and the PortMaster installer: "Install PortMaster" after File transfer while PortMaster.sh is missing."""
-    WITH_PM = ["wifi", "volume", "button-sounds", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
-               "game-switcher", "clock", "time-zone", "time-auto", "game-video", "game-video-audio", "theme", "accent", "text-size",
-               "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test", "about"]
+    """The Settings page's tabs and order on this platform (src/core/ui.c g_tab_rows, row_shown), on an image with Wi-Fi,
+    the time, file transfer and the PortMaster installer: "Install PortMaster" after File transfer while PortMaster.sh is
+    missing."""
+    WITH_PM = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+               "resume-game", "game-switcher", "clock", "time-zone", "time-auto", "about",
+               "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
+               "tab-network", "wifi",
+               "tab-apps", "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test"]
 
     def rows(self, extra=None, rtc1=True):
         if rtc1:  # Auto power off's wake alarm (sleep_h700.c pp_autopoweroff_available)
@@ -529,7 +536,9 @@ class TestSettingsRows(Ports, WifiBase):
         rows = self.rows({"PP_DROPBEAR": os.path.join(self.tmp, "dropbear"),
                           "PP_PPBT_CONF": os.path.join(self.tmp, "ppbt-device.conf"),
                           "PP_PPBT_RUN": os.path.join(self.tmp, "ppbt-run")})
-        self.assertEqual(rows, ["wifi", "ssh", "bt"] + self.expected()[1:])
+        want = self.expected()
+        want[want.index("wifi") + 1:want.index("wifi") + 1] = ["bt", "ssh"]
+        self.assertEqual(rows, want)
 
     def test_no_auto_power_off_without_rtc1(self):
         self.games_in("GBA", "Game.gba")
@@ -538,7 +547,7 @@ class TestSettingsRows(Ports, WifiBase):
     def test_no_install_row_without_wifi(self):
         self.games_in("GBA", "Game.gba")
         rows = self.rows({"PP_PPWIFI_CONF": os.path.join(self.tmp, "no-such.conf")})
-        self.assertEqual(rows, [k for k in self.expected(portmaster=False) if k not in ("wifi", "time-auto", "xfer")])
+        self.assertEqual(rows, [k for k in self.expected(portmaster=False) if k not in ("tab-network", "wifi", "time-auto", "xfer")])
 
 
 class TvPorts(Ports):

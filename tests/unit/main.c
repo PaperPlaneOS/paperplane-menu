@@ -29,6 +29,7 @@ int main(void)
 	test_grid_nav();
 	test_icons();
 	test_ra_config();
+	test_hotkeys();
 	test_wifi_parse();
 	test_bt_parse();
 	test_keyboard();

@@ -61,6 +61,7 @@ struct pp_layout_style {
 	int set_value_min;   /* the longest value that is always the same, "< Immediately >" */
 	int set_value_num, set_value_den;  /* the values from this share of the width where that is more */
 	int set_hint_gap;    /* the rows to the hint line over the footer */
+	int set_tab_pad;     /* the tab bar under the title bar: above and below its line, then the accent rule */
 	int about_label_cols;  /* About: Device, Display, Battery, Memory, Menu, and their values after them */
 	/* The Wi-Fi screen: the switch, the network and its address, a status line, then the networks
 	 * from the fourth row. */
@@ -177,7 +178,11 @@ struct pp_layout {
 	 * its line going on to a second. Values at 720x540 (720x480). */
 	struct {
 		int row_h, text_y;     /* 27, 2 */
-		int rows;              /* rows shown at most: 14 (12) */
+		/* The tab bar (General, Appearance, ...): under the title bar, its line tab_pad down, the current
+		 * tab's accent rule at its bottom; the rows from list_y, a list's gap under it. */
+		int tab_y, tab_h, tab_text_y;  /* 48, 39, 6 */
+		int list_y;            /* 91 */
+		int rows;              /* rows shown at most: 13 (11) */
 		int value_x, value_cols;  /* 328, 31 at 720 wide; 292, 27 at 640 (the longest label decides) */
 		int hint_y;            /* the hint line: 454 (394) */
 		int about_label_cols;  /* 10 */

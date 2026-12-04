@@ -1,0 +1,65 @@
+/* PaperPlane menu: Settings > Hotkeys, RetroArch's hotkeys as its settings files hold them. GPL-2.0-only, see LICENSE.
+ *
+ * Every hotkey is the hotkey button held, then the action's button. The values live in RetroArch's own files, read
+ * in RetroArch's order: the root's retroarch.cfg (the image's defaults), the saved settings on GAMES
+ * (PaperPlane/retroarch.cfg, which RetroArch's "Save Current Configuration" writes) and retroarch-append.cfg on
+ * GAMES, which wins over both. The menu writes only the saved settings, and only the lines of the hotkeys it changes:
+ * a change made in RetroArch's menu and saved there shows here, and a change made here is what RetroArch reads at the
+ * next launch. A file of the menu's own would not do: RetroArch's save keeps out of the saved file every key another
+ * file in its list sets (PaperPlane's RetroArch patch 0001), so its own hotkey changes would be lost.
+ *
+ * A button is RetroArch's joypad number on the device's gamepad: the root's input_player1_<name>_btn lines give each
+ * button's, and its input_enable_hotkey_btn F's (Menu on the H700 handhelds). The parsing and the new file's text are
+ * pure; pp_hk_load and pp_hk_store do the I/O. */
+#ifndef PP_HOTKEYS_H
+#define PP_HOTKEYS_H
+
+#include <stddef.h>
+
+#include "input.h"
+
+/* Settings > Hotkeys' rows, in order: the hotkey button, then the actions. */
+enum pp_hk {
+	PP_HK_HOTKEY, PP_HK_FF_HOLD, PP_HK_FF_TOGGLE, PP_HK_SAVE, PP_HK_LOAD, PP_HK_SLOT_MINUS, PP_HK_SLOT_PLUS, PP_HK_FPS,
+	PP_HK_SCREENSHOT, PP_HK_MENU, PP_HK_QUIT,
+	PP_HK_COUNT
+};
+/* A value: a button (enum pp_btn, B_L3 and B_R3 included), or one of these. */
+#define PP_HK_NOT_SET (-1) /* "nul" or nothing: no button */
+#define PP_HK_OTHER   (-2) /* a bind the menu can't show: a stick, a hat, a mouse button, a number not on the device */
+
+const char *pp_hk_label(enum pp_hk hk);   /* "Save state" */
+const char *pp_hk_key(enum pp_hk hk);     /* RetroArch's name, "save_state" (input_save_state_btn) */
+/* A value as shown: "L2", "Not set", "Other"; F by its printed name (chip.h f_name). */
+const char *pp_hk_value_name(int value);
+
+/* The device's buttons: RetroArch's joypad number of each, -1 for a button it has none for. */
+struct pp_hk_pad { int num[PP_BTN_ALL]; };
+void pp_hk_pad_parse(struct pp_hk_pad *pad, const char *root);
+int pp_hk_pad_button(const struct pp_hk_pad *pad, long num); /* the button with that number, or PP_HK_OTHER */
+
+struct pp_hk_set {
+	int value[PP_HK_COUNT];  /* what RetroArch uses at the next launch */
+	int dflt[PP_HK_COUNT];   /* the root's: Reset to defaults */
+	unsigned locked;         /* bit hk: retroarch-append.cfg sets it, so a change here would not be used */
+	unsigned root_extra;     /* bit hk: the root sets its _axis or _mbtn (no PaperPlane root does): a change writes them "nul" */
+};
+/* From the files' texts, NULL for a file that is not there. has: whether the device has a button (input.h
+ * pp_input_has; NULL: every button in the pad). */
+void pp_hk_read(struct pp_hk_set *s, const struct pp_hk_pad *pad, const char *root, const char *saved, const char *append,
+                int (*has)(int btn));
+/* The saved file's new text in a malloc'd string: every line of saved (NULL: none) but the lines of the hotkeys in
+ * changed (bit hk) and of no others, then for each of those a line where its value differs from the root's
+ * (Not set: "nul"). An Other value is never written: its lines stay. NULL when out of memory. */
+char *pp_hk_merge(const char *saved, const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed);
+/* The hotkey other than self that has button btn, or -1. */
+int pp_hk_user(const struct pp_hk_set *s, int btn, int self);
+
+/* I/O: the three files (paths: the root's from $PP_RETROARCH_CFG, else /frontend/paperplane/retroarch.cfg; the
+ * others on GAMES). pp_hk_load: 0, or -1 when the root's can't be read (the tab then shows nothing to change).
+ * pp_hk_store: writes the saved file (beside it, fsync'd, renamed) with s's values for the hotkeys in changed;
+ * 0 or -1. */
+int pp_hk_load(struct pp_hk_set *s, struct pp_hk_pad *pad, int (*has)(int btn));
+int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed);
+
+#endif

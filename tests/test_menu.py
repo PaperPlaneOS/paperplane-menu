@@ -615,8 +615,8 @@ class TestSystemsSettingsAndPower(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
                   "press LEFT\n"                    # volume 13
-                  "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # brightness 6
+                  "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # screen off after 2 m
                   "press DOWN\npress LEFT\n"        # sleep after screen off: immediately
                   "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: Never, 5 m ... 8 h, then it stops
@@ -1287,8 +1287,8 @@ class TestMedia(Base):
     def test_settings_page_switches(self):
         os.makedirs(os.path.join(self.gba, "video"))
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
-        # Up from the top goes round past About, Input test, the two RetroArch rows, Files and Text size to "Show game video".
-        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\n" + "press UP\n" * 10 +
+        # Appearance (R1): Theme, Accent colour, Text size, then "Show game video".
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 3 +
                     "snap page\npress RIGHT\npress B\nsleep 1300\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("page", "75-settings-video")
@@ -1740,7 +1740,7 @@ class TestIconsGridAndAccents(Base):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(self.px("list", 600, 52 + 5), want, key)      # systems list highlight
             self.assertEqual(self.px("games", 600, 52 + 5), want, key)     # a game list's highlight
-            self.assertEqual(self.px("set", 600, 52 + 27 + 3), want, key)  # Settings, second row
+            self.assertEqual(self.px("set", 600, 91 + 27 + 3), want, key)  # Settings, second row (under the tab bar)
             self.assertEqual(self.cell_px("grid", 1), want, key)           # the grid's selection
             for name in ("list", "games", "set", "grid"):
                 self.assertEqual(self.px(name, 360, 46), want, (key, name))  # the title bar's rule
@@ -1763,9 +1763,8 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.px("e", 360, 46), bgr(ACCENTS["rose"]))
 
     def test_view_and_accent_from_the_settings_page(self):
-        # Settings: Up seven times from the top goes round, past About, the two RetroArch rows, Files,
-        # Text size and Accent colour, to "Theme"; then down to "Accent colour".
-        script = ("waitall\nsnap list\npress START\n" + "press UP\n" * 8 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        # Settings > Appearance (R1): "Theme" first, then down to "Accent colour".
+        script = ("waitall\nsnap list\npress START\npress R1\n" + "press RIGHT\npress DOWN\npress RIGHT\n"
                   "snap set\npress B\nsnap grid\nwaitlog settings_saved\nquit\n")
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -1777,13 +1776,13 @@ class TestIconsGridAndAccents(Base):
             self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
-        r = self.menu.go("waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nsnap back\nquit\n")
+        r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
         self.assertEqual(self.px("back", 600, 52 + 5), teal)
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
         """A build without Art Book Next (no folder) leaves it out of Settings > Theme: Left from Hangar - List goes
         round to Hangar - Grid, not to Art Book Next. With the folder, it is listed."""
-        theme_up = "waitall\npress START\n" + "press UP\n" * 8 + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
+        theme_up = "waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
         for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEME_DIR, "theme=art-book-next\n")):
             settings_file(self.games, "theme=hangar-list\n")
             r = self.menu.go(theme_up, env={"PP_THEME_DIR": folder})
@@ -1802,8 +1801,8 @@ class TestIconsGridAndAccents(Base):
         def saved():
             with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
                 return fh.read()
-        # Up five times from the top goes round, past About, the two RetroArch rows and Files, to "Text size".
-        r = self.menu.go("waitall\nsnap list\npress START\n" + "press UP\n" * 6 + "press RIGHT\nsnap set\npress B\n"
+        # Settings > Appearance (R1): Theme, Accent colour, then "Text size".
+        r = self.menu.go("waitall\nsnap list\npress START\npress R1\n" + "press DOWN\n" * 2 + "press RIGHT\nsnap set\npress B\n"
                          "snap large\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
@@ -1818,7 +1817,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(first_frame(), FIRST_FRAME_SHA256)
         self.assertEqual(self.px("again", 360, 56), BAR)
         # Back to Normal from the page: laid out as before at once.
-        r = self.menu.go("waitall\npress START\n" + "press UP\n" * 6 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
+        r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 2 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
         self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n"), saved())
@@ -1886,10 +1885,10 @@ CFG_DIR = os.path.join(rendered("rk3326"), "overlay", "frontend", "paperplane")
 
 
 class TestInputTest(Base):
-    """Settings > Input test (src/features/input_test.h): the row before About, every button lit while held,
+    """Settings > Input test (src/features/input_test.h): the last row of Apps, every button lit while held,
     B held a second to leave, the volume keys and F with them only lighting, Power as anywhere, the sticks from
     PP_FAKE_STICKS (src/platform/host/input_fake.c), and a test boot's lines."""
-    ROW = "waitall\npress START\npress UP\npress UP\n"  # Settings, round to About (the last row), then Input test
+    ROW = "waitall\npress START\npress L1\npress UP\n"  # Settings, round to About (the last row), then Input test
     STICKS = {"PP_FAKE_STICKS": "-1800,1800,-1800,1800,-1800,1800,-1800,1800", "PP_ITEST_FREEZE": "1"}
 
     def setUp(self):
@@ -2010,6 +2009,108 @@ PROTECTED = ["video_driver", "video_context_driver", "video_fullscreen", "video_
              "menu_driver", "menu_show_restart_retroarch", "load_dummy_on_core_shutdown", "log_to_file"]
 
 
+class TestHotkeys(Base):
+    """Settings > Hotkeys (src/features/hotkeys.h): RetroArch's hotkeys read from its files when Settings opens and when
+    the tab is entered, each change written to the saved settings on GAMES as RetroArch's own save would hold it (only
+    the changed hotkeys' lines; a value equal to the root's as no line); A, a button: changed; a button another hotkey
+    has: asked, A swaps; the hotkey button refused for an action; B cancels; X clears; Reset to defaults; a hotkey
+    retroarch-append.cfg sets is shown and not changed. The V4's root file (CFG_DIR): F the hotkey button, Select 12,
+    Y 3, R1 5, L2 6."""
+    # General, Appearance, then Hotkeys (no Wi-Fi here): its rows as hotkeys.h orders them.
+    TAB = "waitall\npress START\npress R1\npress R1\n"
+    SAVE = TAB + "press DOWN\n" * 3  # Save state
+
+    def saved(self):
+        return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
+
+    def put(self, path, text):
+        touch(path, text.encode())
+
+    def text(self):
+        with open(self.saved()) as fh:
+            return fh.read()
+
+    def go(self, script, env=None):
+        e = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        e.update(env or {})
+        r = self.menu.go(script + "quit\n", env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r
+
+    def test_the_tab_and_its_rows(self):
+        r = self.go(self.TAB + "snap tab\n")
+        self.assertIn("host settings_tab Hotkeys", r.stdout)
+        rows = [l for l in r.stdout.splitlines() if " host settings_rows " in l][-1].split(" host settings_rows ", 1)[1]
+        self.assertIn(",tab-hotkeys,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
+                      "hk-screenshot,hk-menu,hk-quit,hk-reset,tab-apps,", rows)
+        self.assertEqual(r.stdout.count(" hotkeys_read saved=0 locked=0"), 2)  # Settings opened, the tab entered
+        self.keep("tab", "hotkeys-01-tab")
+
+    def test_a_button_writes_only_its_line(self):
+        self.put(self.saved(), '# mine\nvideo_smooth = "true"\ninput_save_state_btn = "3"\n')
+        r = self.go(self.SAVE + "snap row\npress A\nsnap capture\npress SELECT\nwaitlog hotkeys_saved\nsnap done\n")
+        self.assertEqual(self.text(), '# mine\nvideo_smooth = "true"\ninput_save_state_btn = "12"\n')
+        self.assertIn("hotkeys_saved changed=8 ", r.stdout)
+        self.keep("capture", "hotkeys-02-capture")
+        # The default again: no line at all.
+        self.go(self.SAVE + "press A\npress L2\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), '# mine\nvideo_smooth = "true"\n')
+
+    def test_a_new_saved_file_is_read_by_the_next_launch(self):
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        self.go(self.SAVE + "press A\npress SELECT\nwaitlog hotkeys_saved\npress B\npress B\npress A\nwait\npress A\n"
+                "waitlog menu_back\n")
+        self.assertEqual(self.text(), 'input_save_state_btn = "12"\n')
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            a = fh.read().split("\n")
+        self.assertEqual(a[a.index("--appendconfig") + 1].split("|")[0], self.saved())
+
+    def test_a_button_in_use_asks_and_swaps(self):
+        r = self.go(self.SAVE + "press A\npress R1\nsnap ask\npress B\nsnap kept\npress A\npress R1\npress A\n"
+                    "waitlog hotkeys_saved\nsnap swapped\n")
+        self.assertEqual(self.text(), 'input_hold_fast_forward_btn = "6"\ninput_save_state_btn = "5"\n')
+        self.assertEqual(r.stdout.count(" hotkeys_saved "), 1)  # B left both as they were
+        self.keep("ask", "hotkeys-03-in-use")
+        # The hotkey button: Start (Quit game's) asks too; swapped, Quit game is F+... F.
+        self.go(self.TAB + "press A\npress START\npress A\nwaitlog hotkeys_saved\n")
+        self.assertIn('input_enable_hotkey_btn = "13"\ninput_exit_emulator_btn = "16"\n', self.text())
+
+    def test_b_cancels_and_the_hotkey_button_is_refused(self):
+        r = self.go(self.SAVE + "press A\npress B\npress A\npress F\nsnap refused\n")
+        self.assertFalse(os.path.exists(self.saved()))
+        self.assertIn("host banner F is the hotkey button", r.stdout)
+        self.keep("refused", "hotkeys-04-refused")
+
+    def test_x_clears_and_reset_puts_the_defaults_back(self):
+        self.put(self.saved(), 'audio_latency = "64"\n')
+        self.go(self.SAVE + "press X\nwaitlog hotkeys_saved\nsnap cleared\n")
+        self.assertEqual(self.text(), 'audio_latency = "64"\ninput_save_state_btn = "nul"\n')
+        self.keep("cleared", "hotkeys-05-cleared")
+        # X on the hotkey button does nothing (it can't be cleared).
+        r = self.go(self.TAB + "press X\nsleep 200\n")
+        self.assertNotIn("hotkeys_saved", r.stdout)
+        r = self.go(self.TAB + "press UP\nsnap reset-row\npress A\nsnap ask\npress B\npress A\npress A\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'audio_latency = "64"\n')
+        self.keep("ask", "hotkeys-06-reset")
+
+    def test_what_the_tab_cant_show_and_retroarch_append_cfg(self):
+        self.put(self.saved(), 'input_state_slot_decrease_axis = "+3"\ninput_fps_toggle_btn = "40"\n')
+        self.put(os.path.join(self.games, "PaperPlane", "retroarch-append.cfg"), 'input_load_state_btn = "nul"\n')
+        r = self.go(self.SAVE + "press DOWN\nsnap other\npress A\npress X\nsleep 200\n")
+        self.assertIn("hotkeys_read saved=1 locked=16", r.stdout)
+        self.assertIn("host banner Set in retroarch-append.cfg", r.stdout)
+        self.assertNotIn("hotkeys_saved", r.stdout)
+        self.keep("other", "hotkeys-07-other-and-locked")
+        # A new button for a stick's bind: the stick's line goes, the button's is written.
+        self.go(self.SAVE + "press DOWN\npress DOWN\npress A\npress SELECT\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'input_fps_toggle_btn = "40"\ninput_state_slot_decrease_btn = "12"\n')
+
+    def test_without_the_root_file_no_tab(self):
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\n", env={"PP_RETROARCH_CFG": "/cfg/retroarch.cfg"})
+        self.assertIn("hotkeys_read root=none", r.stdout)
+        self.assertNotIn("tab-hotkeys", r.stdout)
+
+
 class TestRetroArchSettings(Base):
     """RetroArch's own menu, its saved settings, the protected ones, reset, and how a run ends."""
 
@@ -2043,8 +2144,15 @@ class TestRetroArchSettings(Base):
         self.assertEqual(cfg["input_menu_toggle_gamepad_combo"], "0")
         hotkeys = {k: v for k, v in cfg.items() if k.startswith("input_") and k.endswith("_btn")
                    and not k.startswith("input_player") and k != "input_enable_hotkey_btn" and v != "nul"}
-        self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_save_state_btn": "5",
-                                   "input_load_state_btn": "4", "input_menu_toggle_btn": "2"})
+        # F held: Start, R1 fast forward (hold), L1 fast forward on or off, L2 save, R2 load, Left/Right the state slot,
+        # Y the FPS, X RetroArch's menu (Settings > Hotkeys' defaults, src/features/hotkeys.h).
+        self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_hold_fast_forward_btn": "5",
+                                   "input_toggle_fast_forward_btn": "4", "input_save_state_btn": "6",
+                                   "input_load_state_btn": "7", "input_state_slot_decrease_btn": "10",
+                                   "input_state_slot_increase_btn": "11", "input_fps_toggle_btn": "3",
+                                   "input_menu_toggle_btn": "2"})
+        self.assertEqual(cfg["input_screenshot_btn"], "nul")
+        self.assertEqual(cfg["video_font_enable"], "true")  # notifications, as upstream: the hotkeys' messages
         self.assertEqual(len(set(hotkeys.values())), len(hotkeys))  # no two on one button
         self.assertEqual(cfg["menu_driver"], "rgui")
         # Auto save and load state stay off, and the quit cost: nothing saved at quit
@@ -2090,8 +2198,9 @@ class TestRetroArchSettings(Base):
 
     def test_settings_rows_and_retroarch_menu(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Up from the top goes round to "About", then "Reset RetroArch", then "Open RetroArch".
-        r = self.go("waitall\npress START\nsnap top\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwait\nsnap back\n"
+        # Apps (L1 from General goes round to it): up from the top goes round to "Input test", then "Reset RetroArch",
+        # then "Open RetroArch".
+        r = self.go("waitall\npress START\nsnap top\npress L1\npress UP\npress UP\npress UP\nsnap row\npress A\nwait\nsnap back\n"
                     "press DOWN\nsnap reset_row\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         ev = self.events(r.stdout)
@@ -2106,8 +2215,8 @@ class TestRetroArchSettings(Base):
             runtime = fh.read()
         self.assertIn(f'system_directory = "{self.games}/Bios"\n', runtime)
         self.assertNotIn("core_options_path", runtime)
-        # Notifications on for this session only (the Online Updater's progress and errors).
-        self.assertIn('video_font_enable = "true"\n', runtime)
+        # Notifications: retroarch.cfg's (on, as upstream), for games and RetroArch's own menu alike.
+        self.assertNotIn("video_font_enable", runtime)
         # Back on the same Settings row, with nothing else changed. (The display line below the
         # rows now has the refresh rate the game's start read.)
         rows = 720 * 4 * (52 + 12 * 27)
@@ -2118,14 +2227,14 @@ class TestRetroArchSettings(Base):
         self.keep("reset_row", "92-settings-reset-row")
 
     def test_card_not_ready_no_retroarch_menu(self):
-        r = self.go("snap x\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nsnap y\nquit\n",
+        r = self.go("snap x\npress START\npress L1\npress UP\npress UP\npress UP\npress A\nsnap y\nquit\n",
                     env={"PP_FAKE_MOUNT_FAIL": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("ra_menu_launch", r.stdout)
 
     def test_first_save_then_every_launch_reads_it(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwait\npress DOWN\nsnap saved\npress B\n"
+        r = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress A\nwait\npress DOWN\nsnap saved\npress B\n"
                     "press A\nwait\npress A\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "save"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn(f"ra_config_saved path={self.saved()}", r.stdout)
@@ -2160,7 +2269,7 @@ class TestRetroArchSettings(Base):
         touch(os.path.join(folder, "remaps", "gpSP", "gpSP.rmp"), b"x")
         keep = os.path.join(self.games, "PaperPlane", "retroarch-append.cfg")
         settings_file(self.games, "volume=12\n")
-        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\nsnap row\npress A\nsnap ask\npress B\nsnap cancelled\n"
+        r = self.go("waitall\npress START\npress L1\npress UP\npress UP\nsnap row\npress A\nsnap ask\npress B\nsnap cancelled\n"
                     "press A\npress A\nsnap done\npress B\npress A\nwait\npress A\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("ra_config saved=1", r.stdout)
@@ -2232,7 +2341,7 @@ class TestRetroArchSettings(Base):
         self.assertLess(r.stdout.index("game_exit rc=0"), r.stdout.index("power_off reason=asleep"))
 
     def test_power_hold_stops_retroarch_menu_too(self):
-        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
+        r = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
                     "waitlog game_exit rc=\nquit\n", env={"FAKE_RA_MODE": "wait"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("ra_menu_launch", r.stdout)
@@ -2395,7 +2504,7 @@ class TestResume(Base):
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "resume")))
 
     def test_hold_in_retroarch_s_own_menu_is_unchanged(self):
-        r = self.menu.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
+        r = self.menu.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress A\ningame down POWER\n"
                          "waitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "wait"})
         self.assertIn("ra_menu_launch", r.stdout)
         self.assertNotIn("power_off", r.stdout)
@@ -2690,7 +2799,7 @@ class TestSwitcher(Base):
         self.assertFalse(os.path.exists(frame))
 
     def test_retroarch_s_own_menu_and_ports_save_nothing(self):
-        out = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n")
+        out = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n")
         self.assertIn("ra_menu_launch", out)
         self.assertNotIn("PP_SWITCHER_FRAME", self.ra_env())
         self.assertNotIn("switcher_save", out)
@@ -3182,7 +3291,7 @@ class TestWifi(WifiCase):
         self.state(wifi="off")
         with open(os.path.join(self.wlib, "ppwifi"), "w") as fh:  # takes the call and changes no file
             fh.write('#!/bin/sh\necho "$1" >>"$PP_PPWIFI_RUN/calls"\n')
-        r = self.go("wait\npress START\npress A\nwaitlog wifi_screen open\npress A\nwaitlog wifi_screen_host gave_up\nquit\n")
+        r = self.go("wait\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen open\npress A\nwaitlog wifi_screen_host gave_up\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         m = re.search(r"wifi_screen_host gave_up pend=1 after_ms=(\d+)", r.stdout)
         self.assertTrue(m, r.stdout)
@@ -3191,11 +3300,11 @@ class TestWifi(WifiCase):
 
     def test_settings_row(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Café ☕"), ip="192.0.2.20/24", connected="1")
-        r = self.go("wait\npress START\nsnap set\npress DOWN\nsnap vol\npress A\nwaitlog host volume level=15\npress UP\n"
-                    "press A\nwaitlog wifi_screen open\nwaitlog networks=0 scan=1\nsnap screen\nquit\n")
+        r = self.go("wait\npress START\npress R1\npress R1\nsnap set\npress L1\npress L1\nsnap vol\npress A\n"
+                    "waitlog host volume level=15\npress R1\npress R1\npress A\nwaitlog wifi_screen open\nwaitlog networks=0 scan=1\nsnap screen\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("set", "wifi-02-settings-row-connected")
-        self.assertIn("host volume level=15", r.stdout, "Volume is the second row now")
+        self.assertIn("host volume level=15", r.stdout, "Volume is General's first row")
         self.assertIn("wifi_screen open", r.stdout)
         self.keep("screen", "wifi-04-screen-opened-connected")
         self.state(wifi="off")
@@ -3207,7 +3316,7 @@ class TestWifi(WifiCase):
         self.state(wifi="off")
         wrong = hx("Neighbour")
         script = (
-            "wait\npress START\npress A\nwaitlog wifi_screen open\nsnap off\n"
+            "wait\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen open\nsnap off\n"
             "press A\nsnap turning-on\n"         # Turning on... at once
             "waitlog scan=1 connect=0\nsnap scanning\n"       # on: a scan by itself
             # The screen's own state (host log wifi_screen_host): the list in, then connected, not a fixed wait.
@@ -3271,7 +3380,7 @@ class TestWifi(WifiCase):
         # Wi-Fi", and A changes nothing.
         settings_file(self.games, "clock=off\n")
         self.state(wifi="stuck")
-        script = ("wait\nwaitbattery\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap stuck\n"
+        script = ("wait\nwaitbattery\npress START\npress R1\npress R1\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap stuck\n"
                   "press A\nsleep 300\nsnap stuck-a\npress B\nwaitlog wifi_screen close\nquit\n")
         r = self.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -3286,7 +3395,7 @@ class TestWifi(WifiCase):
     def test_key_presses_never_wait_for_ppwifi(self):
         # A slow ppwifi (its jobs take seconds) changes nothing for the keys.
         self.state(wifi="off")
-        script = "wait\npress START\npress A\n" + "press A\npress DOWN\npress UP\n" * 6 + "sleep 300\nquit\n"
+        script = "wait\npress START\npress R1\npress R1\npress A\n" + "press A\npress DOWN\npress UP\n" * 6 + "sleep 300\nquit\n"
         r = self.go(script, env={"FAKE_ON_S": "5"})
         self.assertEqual(r.returncode, 0, r.stderr)
         m = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit excluded=(\d+)", r.stdout)
@@ -3303,7 +3412,7 @@ class TestWifi(WifiCase):
         # to 4; about 0.8-1.0 s expected with PaperPlane's 0.3 s wpa_supplicant wait).
         # The screen's own scan at its open: running, then done, before the snap. The "sleep 50" after the wake ends the
         # main loop's turn, so the Power tap's frame is counted as left out (main.c) before the quit.
-        script = ("wait\npress START\npress A\nwaitlog scan=1\nwaitlog scan=2\npress DOWN\nsnap before\npress POWER\n"
+        script = ("wait\npress START\npress R1\npress R1\npress A\nwaitlog scan=1\nwaitlog scan=2\npress DOWN\nsnap before\npress POWER\n"
                   "waitlog host wifi resume\nsleep 50\nsnap after\npress DOWN\nsnap moved\nquit\n")
         r = self.go(script, env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WIFI_SUSPEND_MS": "900"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -3430,7 +3539,7 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Button sounds, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume
+        # Settings: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
         # game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
         script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
@@ -3469,9 +3578,9 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # Rows: Wi-Fi, Volume, Button sounds, Brightness, Screen off, Sleep after, Auto power off, Power button, Resume
-    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 12).
-    TO_ROW = "press DOWN\n" * 12
+    # General: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume game,
+    # Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
+    TO_ROW = "press DOWN\n" * 11
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -3501,8 +3610,9 @@ class TestTimeAuto(WifiCase):
 
     def test_no_row_without_the_sntp_client(self):
         os.remove(self.sntp)
-        # Row 11 is then the next setting ("Show game video"): A there changes it, no pptime call.
-        r = self.go("waitall\npress START\n" + self.TO_ROW + "press A\nwaitlog settings_saved\nquit\n")
+        # General's last row is then About; Appearance's "Show game video" (R1, then down 3): A there changes it, no
+        # pptime call.
+        r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press A\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.time_calls(), [])
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -3548,8 +3658,8 @@ class TestSsh(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # Rows: Wi-Fi, then SSH (row 1).
-    TO_ROW = "press DOWN\n"
+    # Network (General, Appearance, then it): Wi-Fi, then SSH (row 1).
+    TO_ROW = "press R1\npress R1\npress DOWN\n"
 
     def test_row_after_wifi_off_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap off\npress RIGHT\n" + self.waitcalls(1) +
@@ -3586,26 +3696,33 @@ class TestSsh(WifiCase):
 
     def test_no_row_without_dropbear(self):
         os.remove(self.dropbear)
-        # Row 1 is then Volume: Right there changes it, no ppssh call.
-        r = self.go("waitall\npress START\n" + self.TO_ROW + "press RIGHT\nwaitlog settings_saved\nquit\n")
+        # Network then has Wi-Fi alone; General's Volume: Right there changes it, no ppssh call.
+        r = self.go("waitall\npress START\npress R1\npress R1\npress DOWN\npress L1\npress L1\npress RIGHT\n"
+                    "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.ssh_calls(), [])
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertIn("volume=15", fh.read())
 
 
-# The Settings page's rows in order, as each platform shows them (src/core/ui.c g_rows and row_shown: one list for every
-# device; the host build logs them when Settings opens). V4_ROWS: this platform's (the A10 Mini V4 and the R36S on 4.4,
-# and rkml's on 7.2) with everything of Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["volume", "button-sounds", "brightness", "screen-off", "sleep-after", "auto-off", "power-button", "resume-game",
-               "game-switcher", "clock", "time-zone", "[time-auto]", "game-video", "game-video-audio", "theme", "accent", "text-size", "files",
-               "[xfer]", "ra-menu", "ra-reset", "input-test", "about"]
+# The Settings page's tabs and rows in order, as each platform shows them (src/core/ui.c g_tab_rows and row_shown: one
+# list for every device; the host build logs them when Settings opens, each tab as "tab-<name>" before its rows; the Hotkeys
+# tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
+# Wi-Fi an image can hold; each row in brackets shows only with its feature.
+V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "about",
+               "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
+               "[tab-network]", "[wifi]", "[ssh]",
+               "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
 
 
 def settings_rows(stdout):
-    """The rows the host build logged at the last opening of Settings."""
+    """The tabs and rows the host build logged at the last opening of Settings, the Hotkeys tab left out."""
     lines = [l for l in stdout.splitlines() if " host settings_rows " in l]
-    return lines[-1].split(" host settings_rows ", 1)[1].split(",") if lines else None
+    if not lines:
+        return None
+    rows = lines[-1].split(" host settings_rows ", 1)[1].split(",")
+    return [r for r in rows if r != "tab-hotkeys" and not r.startswith("hk-")]
 
 
 def rows_with(template, *features):
@@ -3614,8 +3731,9 @@ def rows_with(template, *features):
 
 
 class TestSettingsRows(WifiCase):
-    """The V4's order (src/core/ui.c): Wi-Fi, SSH, the settings with Set time automatically after Time zone, Files, File
-    transfer, the RetroArch rows, Input test, About; each Wi-Fi row only on an image that has it."""
+    """The V4's tabs and order (src/core/ui.c): General with Set time automatically after Time zone and About last,
+    Appearance, Network (Wi-Fi, SSH), Apps (Files, File transfer, the RetroArch rows, Input test); each Wi-Fi row only on
+    an image that has it, and Network only with a row."""
 
     def go_rows(self, env=None):
         r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n", env=env)
@@ -3627,7 +3745,7 @@ class TestSettingsRows(WifiCase):
                          rows_with(V4_SETTINGS))
 
     def test_wifi_only(self):
-        self.assertEqual(self.go_rows(), ["wifi"] + rows_with(V4_SETTINGS))
+        self.assertEqual(self.go_rows(), rows_with(V4_SETTINGS, "tab-network", "wifi"))
 
     def test_everything(self):
         for name, text in (("pptime", FAKE_PPTIME), ("ppxfer", FAKE_PPXFER), ("ppssh", FAKE_PPSSH)):
@@ -3643,14 +3761,14 @@ class TestSettingsRows(WifiCase):
         env = {"PP_SNTP": os.path.join(self.tmp, "ppsntp"), "PP_XFERD": os.path.join(self.tmp, "ppxferd"),
                "PP_DROPBEAR": os.path.join(self.tmp, "dropbear"), "PP_PPXFER_RUN": xrun}
         self.state()
-        self.assertEqual(self.go_rows(env), ["wifi", "ssh"] + rows_with(V4_SETTINGS, "time-auto", "xfer"))
+        self.assertEqual(self.go_rows(env), rows_with(V4_SETTINGS, "tab-network", "wifi", "ssh", "time-auto", "xfer"))
 
 
-# Files (src/features/files_screen.h, src/features/fileops.h). The Settings rows without Wi-Fi: the
-# thirteen settings, Files, "Open RetroArch", "Reset RetroArch", "About"; up from the top goes round
-# to the last, so four ups reach Files. GAMES at the top, in order: Bios, Inbox (the
+# Files (src/features/files_screen.h, src/features/fileops.h). Settings > Apps (L1 from General goes round to it)
+# without Wi-Fi: Files, "Open RetroArch", "Reset RetroArch", "Input test"; up from the top goes round to the last, so
+# four ups reach Files. GAMES at the top, in order: Bios, Inbox (the
 # tests'), PaperPlane, Roms, Saves, States; Roms holds every system's folder (folders_created).
-FILES_OPEN = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n"
+FILES_OPEN = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n"
 TO_INBOX = "press DOWN\npress A\nwaitfiles\n"                      # from the top, Bios selected
 # Roms/ in Files: the chip's system folders (the menu makes them all), by name (fileops' order, as in Python
 # for these names: 32X, DC, GB, GBA, ...).
@@ -3719,7 +3837,7 @@ class TestFiles(Base):
     def test_row_browse_sizes_free_space_and_back(self):
         touch(os.path.join(self.inbox, "Metroid Fusion (USA).gba"), b"m" * 1536)
         touch(os.path.join(self.inbox, "Docs", "readme.txt"), b"r")
-        script = ("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX +
+        script = ("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX +
                   "snap inbox\npress B\nwaitfiles\nsnap root2\npress DOWN\npress DOWN\npress A\nwaitfiles\nsnap roms\n" +
                   roms_to("GBA") + "press A\nwaitfiles\nsnap gba\npress B\nwaitfiles\npress B\nwaitfiles\n"
                   "press B\nsnap settings\npress B\nsnap systems\nquit\n")
@@ -3815,7 +3933,7 @@ class TestFiles(Base):
         touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
         # Into GBA, whose list the menu has open behind Settings: the game, then its box art.
         # Inbox: boxart/, Mario.nes, Metroid.gba. Back at the top from GBA, Roms is selected.
-        script = ("waitall\npress A\nwait\nsnap before\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n" +
+        script = ("waitall\npress A\nwait\nsnap before\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n" +
                   TO_INBOX + "press DOWN\npress DOWN\npress Y\npress A\n" + INBOX_TO_GBA + "press START\nwaitfiles\n"
                   "press B\nwaitfiles\npress B\nwaitfiles\npress UP\npress UP\npress A\nwaitfiles\n"
                   "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\n" +   # the popup starts on Paste: round to Copy
@@ -4416,7 +4534,7 @@ def qr_texts(png):
 
 # The screen open (XFER_OPEN), and the server on (XFER_ON), each waited for by its log line (the script's waitlog), not
 # for a fixed time: under load the stand-in's start came after a 400 ms wait.
-XFER_OPEN = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog xfer_screen open\n"
+XFER_OPEN = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog xfer_screen open\n"
 XFER_ON = XFER_OPEN + "waitlog xfer_screen on url=\n"
 
 
@@ -4449,11 +4567,11 @@ class TestXfer(WifiCase):
 
     def test_row_only_with_the_server(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap xfer-row\nquit\n")
+        r = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\nsnap xfer-row\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("xfer-row", "70-xfer-settings-row")
         os.remove(os.path.join(self.wlib, "ppxfer"))
-        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nsleep 300\nquit\n")
+        r = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nsleep 300\nquit\n")
         self.assertNotIn("xfer_screen open", r.stdout)
 
     def test_open_starts_shows_and_back_stops(self):
@@ -5241,7 +5359,7 @@ class TestWifiFastUpdate(WifiCase):
     def test_the_wifi_screens_on_watches(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="off")
-        r = self.go("wait\npress START\npress A\nwaitlog wifi_screen open\npress A\nwaitlog host wifi_fast_read\n"
+        r = self.go("wait\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen open\npress A\nwaitlog host wifi_fast_read\n"
                     "waitlog host wifi_fast_read\npress B\npress B\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("on", self.calls())
@@ -5588,7 +5706,7 @@ class TestR36S(WifiCase):
         retroarch-protected.cfg's 2 stands, as before. pp_rotate=0: video_rotation 0 in the runtime
         file, for a game and for RetroArch's own menu, before the user's retroarch-append.cfg."""
         launch = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
-        ra_menu = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n"
+        ra_menu = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress A\nwaitlog menu_back\nquit\n"
         for script in (launch, ra_menu):
             r = self.go(script)
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -5803,7 +5921,7 @@ class TestTheme(Base):
 
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
+        r = self.go("waitall\npress START\npress R1\n" + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
                     "quit\n", env={"pp_testlog": "1"})
         self.assertIn("theme=hangar-grid", r.stdout)  # the file's grid
         self.assertRegex(r.stdout, r" theme_file ok=1")
@@ -5851,7 +5969,7 @@ class TestTheme(Base):
         on the R36S and the RG SP). test_a_fade_ends_on_a_whole_frame_however_late: the same with the menu stalled
         through the fade."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
@@ -5869,7 +5987,7 @@ class TestTheme(Base):
         150 ms fade. The fade still ends on a frame of its own, every picture whole, so it has its run and line (the
         frames before the stop, if any, are its too)."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 13 + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
@@ -6010,15 +6128,15 @@ class TestButtonSounds(Base):
         self.assertIn("uisound_close why=volume_0", r.stdout)
 
     def test_the_setting_row_turns_them_off_and_on(self):
-        """Settings: "Button sounds" right after "Volume". Turning it off is silent and closes the device; turning it
-        on sounds. Saved in settings.txt."""
-        r = self.go("waitall\npress START\nwaitlog host settings_rows\npress DOWN\nsleep 100\npress A\n"
+        """Settings > General: "Button sounds" right after "Brightness". Turning it off is silent and closes the device;
+        turning it on sounds. Saved in settings.txt."""
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\npress DOWN\npress DOWN\nsleep 100\npress A\n"
                     "waitlog uisound_close\nsnap off\npress DOWN\npress UP\nsleep 100\npress A\nsleep 200\n"
                     "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         rows = settings_rows(r.stdout)
-        self.assertEqual(rows[rows.index("volume") + 1], "button-sounds", rows)
-        self.assertEqual(self.sounds(r.stdout), ["move", "confirm"], r.stdout)
+        self.assertEqual(rows[rows.index("brightness") + 1], "button-sounds", rows)
+        self.assertEqual(self.sounds(r.stdout), ["move", "move", "confirm"], r.stdout)
         self.assertIn("uisound_close why=off", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertIn("button_sounds=on\n", fh.read())

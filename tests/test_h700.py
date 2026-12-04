@@ -276,7 +276,7 @@ class TestScreens(Base):
                     "press A\nwait\nsnap games\npress DOWN\npress DOWN\npress DOWN\nsnap longname\n"
                     "press UP\npress UP\npress UP\nsnap folder\npress A\nwait\nsnap empty\npress B\n"
                     "press DOWN\npress A\nsnap back\npress B\n"
-                    "press START\nsnap settings\npress UP\nsnap settings-last\npress DOWN\npress DOWN\npress DOWN\n"
+                    "press START\nsnap settings\npress UP\nsnap settings-last\npress DOWN\npress DOWN\n"
                     "press RIGHT\nsnap settings-changed\npress B\n"
                     "down F\npress VOLUP\nup F\nsnap light\nwaitlog settings_saved\n"
                     "down POWER\nsleep 1100\nup POWER\nsnap power\npress B\nquit\n")
@@ -602,15 +602,16 @@ class TestGames(Base):
         self.assertIn("volume=15", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
 
     def test_the_retroarch_rows(self):
-        """Settings ends with the V4's two RetroArch rows, Input test and About; "Open RetroArch" runs RetroArch's own menu."""
+        """Settings > Apps ends with the V4's two RetroArch rows and Input test; "Open RetroArch" runs RetroArch's own menu."""
         self.games_in("GBA", "Game.gba")
-        r = self.go("wait\nwaitall\npress START\npress UP\npress UP\npress UP\nsnap reset-row\npress UP\nsnap ra-row\npress A\n"
+        r = self.go("wait\nwaitall\npress START\npress L1\npress UP\npress UP\nsnap reset-row\npress UP\nsnap ra-row\npress A\n"
                     "snap back\npress DOWN\npress A\nsnap reset\npress B\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("ra_menu_launch saved=0", r.stdout)
         args = read(os.path.join(self.run_dir, "ra-args")).split("\n")
         self.assertEqual(args[5:7], ["--menu", ""])
-        self.assertIn('video_font_enable = "true"', read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
+        # Notifications are retroarch.cfg's (on, as upstream): the runtime file leaves them alone.
+        self.assertNotIn("video_font_enable", read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
         for name, png in (("ra-row", "21-settings-retroarch-row"), ("reset-row", "22-settings-reset-row"),
                           ("reset", "23-reset-dialog")):
             self.keep(name, png)
@@ -2337,23 +2338,23 @@ class TestWifi(WifiBase):
 
     def test_rows_in_the_v4_places(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        r = self.wgo("waitall\npress START\nsnap top\n" + "press DOWN\n" * 10 + "snap time\n" + "press DOWN\n" * 7 +
-                     "snap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
+        # Network (R1 twice): Wi-Fi; back to General (L1 twice): Time zone, then Apps (L1 from General goes round).
+        r = self.wgo("waitall\npress START\npress R1\npress R1\nsnap top\npress L1\npress L1\n" + "press DOWN\n" * 9 +
+                     "snap time\npress L1\nsnap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         for snap, png in (("top", "30-settings-wifi-row"), ("time", "31-settings-time-auto-row"),
                           ("xfer", "32-settings-xfer-row"), ("ra", "33-settings-ra-row-after-xfer"),
                           ("files", "files-00-settings-row-with-wifi")):
             self.keep(snap, png)
-        # Row by row: Wi-Fi, the ten settings to Time zone, Set time automatically, Show game video,
-        # Game video audio, Systems view, Accent, Text size, Files, File transfer, RetroArch settings, Reset: 21,
-        # the selection's place tells.
+        # Row by row: Wi-Fi on Network; General's settings to Time zone, then Set time automatically; Apps' Files, File
+        # transfer, the RetroArch rows: the selection's place tells.
         with open(BIN, "rb") as fh:
             data = fh.read()
         for text in (b"Wi-Fi\0", b"Set time automatically\0", b"File transfer\0", b"Files\0"):
             self.assertIn(text, data)
-        # A opens the row under the cursor: the Wi-Fi screen on row 0, Files on row 17, the transfer
-        # screen on row 18.
-        r = self.wgo("waitall\npress START\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press DOWN\n" * 17 +
+        # A opens the row under the cursor: the Wi-Fi screen on Network, Files and the transfer screen on Apps (from Network,
+        # L1 to Appearance, General, then round to Apps).
+        r = self.wgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen_host\nsnap wifi\npress B\n" + "press L1\n" * 3 +
                      "press A\nwaitfiles\npress B\npress DOWN\npress A\nwaitlog xfer_screen on \nsnap xfer-on\npress B\n"
                      "waitlog xfer_screen close\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2365,7 +2366,7 @@ class TestWifi(WifiBase):
 
     def test_no_wifi_in_the_image_no_rows(self):
         os.remove(os.path.join(self.tmp, "device.conf"))
-        r = self.wgo("waitall\npress START\npress A\nsnap s\nquit\n")
+        r = self.wgo("waitall\npress START\npress R1\npress R1\npress A\nsnap s\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("wifi_", r.stdout)
         self.assertNotIn("wifi_screen open", r.stdout)
@@ -2373,7 +2374,7 @@ class TestWifi(WifiBase):
     def test_screens_fit_720x480(self):
         self.state(wifi="off")
         # The screen's own state (host log wifi_screen_host): off, then the scan running, then the list in.
-        script = ("waitall\npress START\npress A\nwaitlog wifi_screen_host networks=0 scan=0\nsnap off\npress A\n"
+        script = ("waitall\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen_host networks=0 scan=0\nsnap off\npress A\n"
                   "waitlog wifi_screen_host networks=0 scan=1\nsnap scanning\nwaitlog wifi_screen_host networks=9 scan=2\n"
                   "snap list\n" + "press DOWN\n" * 9 + "snap list-end\n" + "press UP\n" * 6 + "press A\nsnap kb\n"
                   "press X\nsnap kb-shift\npress SELECT\npress B\nwaitlog wifi_screen close\nsnap settings\nquit\n")
@@ -2395,7 +2396,7 @@ class TestWifi(WifiBase):
               "printf 'k7m2p-x9q4t\\n' >\"$PP_PPXFER_RUN/pass\"\n")
         write(os.path.join(self.xrun, "summary"), "state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\n"
               f"uploading=1\nupload_name_hex={name}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
-        r = self.wgo("waitall\npress START\n" + "press DOWN\n" * 18 + "press A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
+        r = self.wgo("waitall\npress START\npress L1\npress DOWN\npress A\nwaitlog xfer_screen on \nsnap upload\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("upload", "42-xfer-upload")
         px = self.frame("upload")
@@ -2521,11 +2522,11 @@ class TestWifiIcon(WifiBase):
 
 # Files (src/features/files_screen.h, src/features/fileops.h), fitted to
 # 720x480: 9 rows in the list (11 at 540), the actions' box between the title bar
-# and the footer; every other panel as on the V4. The Settings rows here without Wi-Fi or rtc1:
-# the twelve settings, Files, "Open RetroArch", "Reset RetroArch", "About"; up from the top goes
-# round to the last, so four ups reach Files, as on the V4. GAMES at the top, in order: Bios, Inbox
+# and the footer; every other panel as on the V4. Settings > Apps here without Wi-Fi
+# (L1 from General goes round to it): Files, "Open RetroArch", "Reset RetroArch", "Input test"; up from the top
+# goes round to the last, so four ups reach Files, as on the V4. GAMES at the top, in order: Bios, Inbox
 # (the tests'), PaperPlane, Roms, Saves, States; Roms holds every system's folder.
-FILES_OPEN = "waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n"
+FILES_OPEN = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n"
 TO_INBOX = "press DOWN\npress A\nwaitfiles\n"                      # from the top, Bios selected
 # Roms/ in Files: the chip's system folders (the menu makes them all), by name (fileops' order, as in Python
 # for these names: 32X, DC, GB, GBA, ...).
@@ -2681,7 +2682,7 @@ class TestFiles(Base):
         touch(os.path.join(self.inbox, "Metroid Fusion (USA).gba"), b"m" * 1536)
         touch(os.path.join(self.inbox, "Docs", "readme.txt"), b"r")
         os.makedirs(os.path.join(self.inbox, "Empty"))
-        script = ("waitall\npress START\npress UP\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX +
+        script = ("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\nsnap row\npress A\nwaitfiles\nsnap root\n" + TO_INBOX +
                   "snap inbox\npress DOWN\npress A\nwaitfiles\nsnap empty\npress B\nwaitfiles\npress B\nwaitfiles\nsnap root2\n"
                   "press DOWN\npress DOWN\npress A\nwaitfiles\nsnap roms\n" + "press DOWN\n" * 12 + "snap roms-scrolled\n"
                   "press RIGHT\nsnap roms-page\npress B\nwaitfiles\npress A\nwaitfiles\n"
@@ -3443,7 +3444,7 @@ class TestMedia(Base):
         self.assertEqual(self.px("after", x + w // 2, y + h // 2), BAR)
 
     def test_the_two_rows_in_the_v4_places(self):
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 10 + "snap rows\npress DOWN\nsnap rows2\n"
+        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "snap rows\npress DOWN\nsnap rows2\n"
                      "press RIGHT\nquit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("rows", "media-05-settings-rows")
@@ -3454,10 +3455,9 @@ class TestMedia(Base):
         self.assertIn("game_video=on\n", text)
 
     def test_row_order(self):
-        """Volume ... Power button, Resume game, Game switcher, Clock, Time zone, Show game video, Game video audio, Systems view, Accent, Files, the
-        RetroArch rows (no Wi-Fi or rtc1 here): the selection on each row, read from the settings each
-        toggles."""
-        r = self.mgo("waitall\npress START\n" + "press DOWN\n" * 10 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        """Appearance: Theme, Accent colour, Text size, Show game video, Game video audio: the selection on each row, read
+        from the settings each toggles."""
+        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press RIGHT\npress DOWN\npress RIGHT\n"
                      "quit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -3617,7 +3617,7 @@ class TestMedia(Base):
         beside one; back in the list it comes again after the dwell."""
         self.clip("Advance Wars")
         self.sound_on()
-        r = self.mgo("waitall\npress A\nwait\nwaitclip\nwaitlog audio_open gen=1\npress START\npress UP\npress UP\npress UP\npress UP\n"
+        r = self.mgo("waitall\npress A\nwait\nwaitclip\nwaitlog audio_open gen=1\npress START\npress L1\npress UP\npress UP\npress UP\n"
                      "press UP\npress A\nwaitfiles\npress B\nwaitfiles\npress B\nwaitclip\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
@@ -3858,7 +3858,7 @@ class TestBluetooth(BtBase):
         # and the screen's reads of the stand-in's later answers (host line bt_screen_host, once per change: the list
         # in while the scan runs, an operation's end: op 1 pair, 4 forget; op_state 2 ok, 3 failed).
         r = self.bgo(
-            "waitall\npress START\nsnap row-off\npress A\nwaitlog bt_screen open\nsnap off\npress A\nsnap turning-on\n"
+            "waitall\npress START\npress R1\npress R1\nsnap row-off\npress A\nwaitlog bt_screen open\nsnap off\npress A\nsnap turning-on\n"
             "waitlog bt_cmd word=scan\nsnap scanning\nwaitlog bt_screen_host bt=2 scan=1 n=3 \nsnap list\n"
             "press DOWN\npress DOWN\npress DOWN\npress DOWN\npress DOWN\npress A\nwaitlog bt_cmd word=pair id=d1\nsnap pairing\n"
             "waitlog op=1 op_state=2 \nsnap connecting\n"
@@ -3912,7 +3912,7 @@ class TestBluetooth(BtBase):
                              ("two", {"bt": "on", "paired": "2", "connected": "2", "input": "2", "connected_name_hex": name}),
                              ("link-only", {"bt": "on", "paired": "1", "connected": "1", "input": "0", "connected_name_hex": ""})):
             self.summary(**fields)
-            r = self.bgo("waitall\npress START\nsnap row\nquit\n")  # read as Settings opens (ui.c)
+            r = self.bgo("waitall\npress START\npress R1\npress R1\nsnap row\nquit\n")  # read as Settings opens (ui.c)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.keep("row", f"bt-2{('starting', 'stuck', 'named', 'on', 'two', 'link-only').index(case)}-settings-row-{case}")
             rows[case] = self.frame("row")
@@ -3925,20 +3925,20 @@ class TestBluetooth(BtBase):
         only a link up and no input (a pairing's link): "Connected" only with its input. A connect that fails:
         "Could not connect."."""
         self.bt_files(paired=["d1"])
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\nsnap paired\nquit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap paired\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("paired", "bt-30-paired-tag")
         paired = self.frame("paired")
         self.bt_files(paired=["d1"], linked=["d1"])
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\nsnap linked\nquit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap linked\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.frame("linked"), paired)  # a link without the input: still "Paired"
         self.bt_files(paired=["d1"], connected=["d1"])
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\nsnap connected\nquit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap connected\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotEqual(self.frame("connected"), paired)
         self.bt_files(paired=["d1"])
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\npress DOWN\npress A\nwaitlog bt_cmd word=connect id=d1\n"
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\npress DOWN\npress A\nwaitlog bt_cmd word=connect id=d1\n"
                      "snap connecting\nwaitlog op=2 op_state=3 \nsnap failed\n" + self.wait_calls(2) + "quit\n",
                      env={"FAKE_BT_CONNECT_FAIL": "1"})  # bt_screen_host: the connect (op 2) failed (op_state 3)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -3948,7 +3948,7 @@ class TestBluetooth(BtBase):
 
     def test_turning_off(self):
         self.bt_files()
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\npress A\nwaitlog bt_cmd word=off\nsnap turning-off\n"
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\npress A\nwaitlog bt_cmd word=off\nsnap turning-off\n"
                      "waitlog bt_screen_host bt=0 \nsnap off\n"
                      + self.wait_calls(2) + "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -3958,27 +3958,27 @@ class TestBluetooth(BtBase):
 
     def test_stuck_screen_and_the_switch_does_nothing(self):
         self.summary(bt="stuck")
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\npress A\nsleep 300\nsnap stuck\nquit\n")  # 300: no call may come
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\npress A\nsleep 300\nsnap stuck\nquit\n")  # 300: no call may come
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("stuck", "bt-16-off-until-a-restart")
         self.assertEqual(self.calls(), [])
 
     def test_empty_list_says_pairing_mode(self):
         self.summary(bt="on", scan="done")
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\nsnap empty\n" + self.wait_calls(1) + "quit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap empty\n" + self.wait_calls(1) + "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("empty", "bt-17-empty-list")
         self.assertEqual(self.calls(1), ["scan"])  # open with Bluetooth on: a scan
 
     def test_leaving_the_screen_stops_a_scan(self):
         self.summary(bt="on", scan="running")
-        r = self.bgo("waitall\npress START\npress A\nwaitlog bt_screen open\npress B\nwaitlog bt_screen close\n" + self.wait_calls(1) + "quit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\npress B\nwaitlog bt_screen close\n" + self.wait_calls(1) + "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls(1), ["scan_stop"])  # running already: no second scan, and stopped at B
 
     def test_no_bluetooth_in_the_image_no_row(self):
         os.remove(self.conf)
-        r = self.bgo("waitall\npress START\npress A\nsnap s\nquit\n")
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nsnap s\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("bt_", r.stdout)
         self.assertEqual(self.calls(), [])
@@ -4199,7 +4199,7 @@ class TestBluetoothIcon(BtBase):
         """Turned off on the Bluetooth screen and left at once: the icon goes as the row says Off."""
         self.bt_files()
         # The off's end comes from the stand-in, read on the row's poll: its host line bt_row_host, icon 0.
-        r = self.bgo("waitall\npress START\nsnap row\npress A\nwaitlog bt_screen open\npress A\nwaitlog bt_cmd word=off\npress B\n"
+        r = self.bgo("waitall\npress START\npress R1\npress R1\nsnap row\npress A\nwaitlog bt_screen open\npress A\nwaitlog bt_cmd word=off\npress B\n"
                      "waitlog bt_screen close\nwaitlog bt_row_host icon=0 \npress B\nsnap list\n" + self.wait_calls(2) + "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.shows(self.frame("row")), "on")
@@ -4648,7 +4648,7 @@ class TestHdmi(Sleepy):
 
     def test_retroarchs_own_menu_only_quits(self):
         self.cable(True)
-        out = self.hgo(self.UP_TV + "press START\npress UP\npress UP\nquit\n")
+        out = self.hgo(self.UP_TV + "press START\npress L1\npress UP\nquit\n")
         self.assertIn("hdmi_switch to=tv", out)
 
     def test_the_lid_does_nothing_on_the_tv(self):

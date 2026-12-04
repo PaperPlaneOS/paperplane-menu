@@ -171,10 +171,10 @@ global_core_options = "false"
 CFG
 grep -q 'savestate_directory = "/tmp/rasmoke/wrong"' $SAVED || bad "test setup: sed"
 CHAIN="$SAVED|$PROT|$W/append"
-pad $W/prot.log "16+ w0.3 5+ 5- w0.8 13+ 13- 16-"
+pad $W/prot.log "16+ w0.3 6+ 6- w0.8 13+ 13- 16-"
 timeout 15 $RA --verbose --config $BASE --appendconfig "$CHAIN" -L $CORE $ROM > $W/prot.log 2>&1
 rc=$?; unpad
-[ -e /mnt/games/States/test.state ] && ok "F+R1 state in the protected folder (/mnt/games/States)" || bad "no state in /mnt/games/States"
+[ -e /mnt/games/States/test.state ] && ok "F+L2 state in the protected folder (/mnt/games/States)" || bad "no state in /mnt/games/States"
 [ -e $W/wrong ] && bad "the saved folder was used" || ok "the saved (bad) folder was not used"
 # global_core_options false would make RetroArch make <config folder>/gpSP/ for per-core options.
 [ -e /mnt/games/PaperPlane/retroarch ] && bad "PaperPlane/retroarch made at launch" || ok "nothing made in PaperPlane/retroarch at launch (global_core_options protected)"

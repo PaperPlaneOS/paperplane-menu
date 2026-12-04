@@ -5,6 +5,12 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
+- **Settings in tabs:** General, Appearance, Network, Hotkeys and Apps; L1 and R1 switch tabs.
+- **Hotkeys:** Settings > Hotkeys sets RetroArch's hotkeys: the hotkey button (Menu, or F), fast forward (hold and
+  toggle), save and load state, state slot, FPS, screenshot, RetroArch's menu and quit. A button already in use asks
+  to swap. The values are RetroArch's own saved settings, so a change saved in RetroArch's menu shows there too. New
+  defaults, with Menu or F held: L2 save state, R2 load state, R1 fast forward. RetroArch's on-screen notifications
+  are on, as upstream has them.
 - **One menu for every device.** One `pp-menu` binary runs on the A10 Mini V4, the R36S V30, the RG SP, the
   RG34XX and the RG40XXH. The chip is found from the device tree before the first frame, and the device's facts file
   says what the device has (lid, jack, Wi-Fi, HDMI, Bluetooth); Settings shows only those.

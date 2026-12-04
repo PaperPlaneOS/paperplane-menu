@@ -42,6 +42,7 @@ const struct pp_layout_style pp_layout_style_default = {
 	.set_value_min = 15,
 	.set_value_num = 456, .set_value_den = 1000, /* 328 at 720 wide */
 	.set_hint_gap = 5,
+	.set_tab_pad = 6,
 	.about_label_cols = 10,
 	.wifi_info_gap = 4,
 	.kb_w = 688,
@@ -115,6 +116,7 @@ const struct pp_layout_style pp_layout_style_step2 = {
 	.set_value_min = 15,
 	.set_value_num = 456, .set_value_den = 1000,
 	.set_hint_gap = 5,
+	.set_tab_pad = 6,
 	.about_label_cols = 10,
 	.wifi_info_gap = 4,
 	.kb_w = 688,
@@ -184,6 +186,7 @@ const struct pp_layout_style pp_layout_style_step3 = {
 	.set_value_min = 15,
 	.set_value_num = 456, .set_value_den = 1000,
 	.set_hint_gap = 5,
+	.set_tab_pad = 6,
 	.about_label_cols = 10,
 	.wifi_info_gap = 4,
 	.kb_w = 920,         /* "Cancel": 6 columns of 24 px in its key */
@@ -356,15 +359,20 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->power = centred_x(w, below_title + (between - st->power_h) / 2, st->power_w, st->power_h, st->margin);
 	for (int i = 0; i < 2; i++) l->power_row_y[i] = st->power_row_dy[i];
 
-	/* Settings: the hint line just above the footer (a list's gap from it), as many rows as leave
-	 * set_hint_gap above it, from the list's top. The values from set_value_num / set_value_den of
+	/* Settings: the tab bar under the title bar (a body line set_tab_pad from each side, then the accent rule's
+	 * height for the current tab's rule); the hint line just above the footer (a list's gap from it), as many rows
+	 * as leave set_hint_gap above it, from a list's gap under the tab bar. The values from set_value_num / set_value_den of
 	 * the width (rounded), never nearer the margin than the longest label's end; as many columns as
 	 * reach the right margin. About: its labels and values from the list's top, a row's pitch apart. */
 	int list_end = l->list.y + l->list.h;
 	l->set.row_h = lh + st->set_row_pad;
 	l->set.text_y = (st->set_row_pad + 1) / 2;
 	l->set.hint_y = l->foot.y - st->list_gap - lh;
-	l->set.rows = (l->set.hint_y - st->set_hint_gap - l->list.y) / l->set.row_h;
+	l->set.tab_y = l->title.y + l->title.h;
+	l->set.tab_text_y = st->set_tab_pad;
+	l->set.tab_h = lh + 2 * st->set_tab_pad + st->accent_h;
+	l->set.list_y = l->set.tab_y + l->set.tab_h + st->list_gap;
+	l->set.rows = (l->set.hint_y - st->set_hint_gap - l->set.list_y) / l->set.row_h;
 	l->set.value_x = max_i(st->margin + st->set_label_min * cw,
 	                       (w * st->set_value_num + st->set_value_den / 2) / st->set_value_den);
 	l->set.value_cols = (w - st->margin - l->set.value_x) / cw;
@@ -674,7 +682,7 @@ int pp_layout_check_screens(const struct pp_layout *l, unsigned screens, char *w
 	(void)list_end;
 	if (screens & PP_SCREEN_SETTINGS) {
 		/* Settings: rows, then the hint line above the footer; text inside a row; a value column. */
-		RULE(l->set.rows >= 5 && l->list.y + l->set.rows * l->set.row_h + st->set_hint_gap <= l->set.hint_y &&
+		RULE(l->set.rows >= 5 && l->set.list_y + l->set.rows * l->set.row_h + st->set_hint_gap <= l->set.hint_y &&
 		     l->set.hint_y + lh <= l->foot.y, "Settings: the rows and the hint line do not fit above the footer");
 		RULE(l->set.text_y >= 0 && l->set.text_y + lh <= l->set.row_h, "Settings: a row's text does not fit");
 		RULE(l->set.value_x > l->margin && l->set.value_cols >= st->set_value_min &&

@@ -24,7 +24,8 @@ video_aspect_ratio_auto = "true"
 video_scale_integer = "false"
 video_smooth = "false"
 video_shader_enable = "false"
-video_font_enable = "false"
+# On-screen notifications on, as upstream: save and load state, the state slot, fast forward, the FPS.
+video_font_enable = "true"
 fps_show = "false"
 
 # ---- Sound: 48 ms asked for; the ALSA device in /etc/asound.conf sets the real floor.
@@ -53,11 +54,8 @@ input_player1_joypad_index = "0"
 @axes@
 @hotkey_why@
 input_enable_hotkey_btn = "@hotkey_btn@"
-input_exit_emulator_btn = "@start_btn@"
-input_save_state_btn = "@r_btn@"
-input_load_state_btn = "@l_btn@"
+@hotkeys@
 quit_press_twice = "false"
-input_menu_toggle_btn = "@x_btn@"
 input_menu_toggle_gamepad_combo = "0"
 menu_driver = "rgui"
 # Restart would start RetroArch again without these settings, with no buttons.

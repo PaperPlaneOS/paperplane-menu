@@ -75,9 +75,10 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-move", "artbook-settings",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box"}
+               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "hotkeys"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import render_frontend  # noqa: E402  the chips' retroarch.cfg: Settings > Hotkeys reads it
 from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
 # Stand-in core files: the cores of the chip's systems.
 CORES = chip_cores("rk3326")
@@ -161,6 +162,20 @@ exit 0
 """
 
 
+_ROOT_CFG = {}
+_ROOT_CFG_LOCK = threading.Lock()
+
+
+def root_cfg(plat):
+    """The platform's root retroarch.cfg, rendered once a run (scripts/render_frontend.py): Settings > Hotkeys' values and
+    buttons."""
+    chip = "h700" if plat == "h700" else "rk3326"
+    with _ROOT_CFG_LOCK:
+        if chip not in _ROOT_CFG:
+            _ROOT_CFG[chip] = os.path.join(render_frontend.write(chip), "overlay", "frontend", "paperplane", "retroarch.cfg")
+        return _ROOT_CFG[chip]
+
+
 def hx(text):
     return text.encode().hex()
 
@@ -228,7 +243,7 @@ class Card:
         self.env = {
             "PAPERPLANE_GAMES": self.games, "PAPERPLANE_RUN": self.run,
             "PAPERPLANE_REQUEST": os.path.join(self.run, "request"), "PP_FRAMES": self.frames,
-            "PP_RETROARCH": os.path.join(self.run, "fake-ra"), "PP_RETROARCH_CFG": "/cfg/retroarch.cfg",
+            "PP_RETROARCH": os.path.join(self.run, "fake-ra"), "PP_RETROARCH_CFG": root_cfg(plat),
             "PP_CORES": self.cores, "PP_SYSFS": self.sysfs, "PP_DEVICE_TREE": os.path.join(self.run, "no-device-tree"),
             "PP_FAKE_TIME": FAKE_TIME, "PP_FAKE_FREE_BYTES": str(12 * 1024 ** 3),
             "PP_MEDIA_HELPER": os.path.join(bindir, "pp-media-host"),
@@ -353,21 +368,28 @@ class Card:
         self.wifi(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1",
                   scan="done", scan_count="9", scan_results=SCAN, **kw)
 
-    def rows(self):
-        """The Settings page's rows, in order (src/core/ui.c set_rows, row_kind)."""
-        r = ["wifi"] if self.wifi_on else []
-        r += ["volume", "button_sounds", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game", "game_switcher",
-              "clock", "time_zone"]
-        if self.time_on:
-            r.append("time_auto")
-        r += ["game_video", "game_video_audio", "theme", "accent", "text_size", "files"]
-        if self.xfer_on:
-            r.append("xfer")
-        return r + ["ra_menu", "ra_reset", "input_test", "about"]
+    def tabs(self):
+        """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
+        general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+                   "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + ["about"]
+        t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
+        if self.wifi_on:
+            t.append(("network", ["wifi"]))
+        t.append(("hotkeys", HOTKEY_ROWS))
+        t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + ["ra_menu", "ra_reset", "input_test"]))
+        return t
 
-    def to_row(self, kind):
-        """From the top of Settings to that row."""
-        return "press DOWN\n" * self.rows().index(kind)
+    def rows(self):
+        """Every row of every tab, in order."""
+        return [r for _, rows in self.tabs() for r in rows]
+
+    def to_row(self, kind, tab="general"):
+        """From the first row of a tab (General: Settings just opened) to that row: R1 to its tab, then down."""
+        names = [n for n, _ in self.tabs()]
+        for i, (name, rows) in enumerate(self.tabs()):
+            if kind in rows:
+                return "press R1\n" * ((i - names.index(tab)) % len(names)) + "press DOWN\n" * rows.index(kind)
+        raise KeyError(kind)
 
     def settings_row(self, kind):
         """From the systems page (waitall done): Settings open on that row."""
@@ -409,6 +431,9 @@ def all_systems(c):
 
 
 HOLD_POWER = "down POWER\nsleep 1100\nup POWER\n"
+# Settings > Hotkeys' rows (src/features/hotkeys.h), then Reset to defaults.
+HOTKEY_ROWS = ["hk_hotkey", "hk_ff_hold", "hk_ff_toggle", "hk_save", "hk_load", "hk_slot_minus", "hk_slot_plus", "hk_fps",
+               "hk_screenshot", "hk_menu", "hk_quit", "hk_reset"]
 # The systems read, and the status thread's first readings in (waitbattery: the title bar's battery and Wi-Fi icon,
 # the Wi-Fi row, and About's refresh rate, which otherwise come and go with the host's timing).
 OPEN = "waitall\nwaitbattery\n"
@@ -934,8 +959,8 @@ def _retroarch(c):
 @scene("power-over-screens")
 def _power_over(c):
     files_card(c, wifi=True)
-    return (OPEN + "press START\n" + HOLD_POWER + "snap settings\npress B\npress A\n" + c.ppwifi(1, gen=2) + HOLD_POWER +
-            "snap wifi\npress B\npress B\n" + c.to_row("files") + "press A\nwaitfiles\n" + HOLD_POWER + "snap files\n"
+    return (OPEN + "press START\n" + HOLD_POWER + "snap settings\npress B\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) +
+            HOLD_POWER + "snap wifi\npress B\npress B\n" + c.to_row("files", "network") + "press A\nwaitfiles\n" + HOLD_POWER + "snap files\n"
             "press B\npress Y\npress DOWN\npress DOWN\npress DOWN\npress DOWN\npress DOWN\npress A\n" + HOLD_POWER +
             "snap keyboard\npress B\nquit\n")
 
@@ -954,14 +979,20 @@ def _restart(c):
     return OPEN + HOLD_POWER + "press X\nsleep 3000\nquit\n"
 
 
+def tab_snaps(c):
+    """Every tab's rows from Settings just opened, one frame each (<tab>-NN), the tab's last row down to its first
+    again (<tab>-wrapped), then R1 to the next tab."""
+    s = ""
+    for name, rows in c.tabs():
+        s += f"snap {name}-00\n" + "".join(f"press DOWN\nsnap {name}-{i:02d}\n" for i in range(1, len(rows)))
+        s += f"press DOWN\nsnap {name}-wrapped\npress R1\n"
+    return s
+
+
 @scene("settings-rows")
 def _settings_rows(c):
     few_systems(c)
-    rows = c.rows()
-    s = OPEN + "press START\nsnap r00\n"
-    for i in range(1, len(rows)):
-        s += f"press DOWN\nsnap r{i:02d}\n"
-    return s + "press DOWN\nsnap wrapped\npress UP\npress B\nsnap closed\nquit\n"
+    return OPEN + "press START\n" + tab_snaps(c) + "snap general-again\npress L1\nsnap apps-by-l1\npress B\nsnap closed\nquit\n"
 
 
 @scene("about")
@@ -997,9 +1028,13 @@ def _input_test(c):
 def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"
-    for kind in ("volume", "button_sounds", "brightness", "screen_off", "sleep_after", "auto_off", "power_button", "resume_game",
-                 "game_switcher", "clock", "time_zone", "game_video", "game_video_audio", "theme"):
-        s += f"press RIGHT\nsnap {kind}-right\npress LEFT\npress LEFT\nsnap {kind}-left\npress RIGHT\npress DOWN\n"
+    one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
+    for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+                 "resume_game", "game_switcher", "clock", "time_zone"):
+        s += one.format(kind)
+    s += "press R1\n" + one.format("theme") + "press DOWN\npress DOWN\n"  # Appearance: Theme, then Show game video
+    for kind in ("game_video", "game_video_audio"):
+        s += one.format(kind)
     return s + "quit\n"
 
 
@@ -1009,16 +1044,40 @@ def _settings_extremes(c):
     c.settings("volume=0\nbrightness=10\nscreen_off_s=0\nsleep_after_s=never\nsleep_poweroff_s=28800\npower_button=off\n"
                "clock=12\ntime_zone=Pacific/Kiritimati\ngame_video=off\ngame_video_audio=on\ntheme=hangar-grid\n"
                "accent=amber\nresume_game=off\nbutton_sounds=off\n")
-    return OPEN + "press START\nsnap top\n" + "press DOWN\n" * 12 + "snap lower\nquit\n"
+    general = c.tabs()[0][1]
+    return (OPEN + "press START\nsnap top\n" + "press DOWN\n" * (len(general) - 1) + "snap lower\n" + "press R1\nsnap appearance\n"
+            "quit\n")
+
+
+@scene("hotkeys")
+def _hotkeys(c):
+    """Settings > Hotkeys (src/features/hotkeys.h): the tab, a capture cancelled, R1 for Save state (Fast forward
+    (hold)'s: asked, swapped), the hotkey button refused for an action, a clear, then Reset to defaults asked and done."""
+    few_systems(c)
+    return (OPEN + c.settings_row("hk_save") + "snap row\npress A\nsnap capture\npress B\nsnap cancelled\n"
+            "press A\npress R1\nsnap conflict\npress A\nsnap swapped\npress A\npress F\nsnap refused\n"
+            "press X\nsnap cleared\n" + "press DOWN\n" * (len(HOTKEY_ROWS) - 1 - HOTKEY_ROWS.index("hk_save")) +
+            "snap reset-row\npress A\nsnap reset-ask\npress A\nsnap reset-done\nquit\n")
+
+
+@scene("hotkeys-other")
+def _hotkeys_other(c):
+    """Values the tab can't show (a stick, a number the device has not) and one retroarch-append.cfg sets: shown,
+    and refused."""
+    few_systems(c)
+    write(os.path.join(c.games, "PaperPlane", "retroarch.cfg"),
+          'input_state_slot_decrease_axis = "+3"\ninput_fps_toggle_btn = "40"\ninput_screenshot_btn = "nul"\n')
+    write(os.path.join(c.games, "PaperPlane", "retroarch-append.cfg"), 'input_load_state_btn = "nul"\n')
+    return (OPEN + c.settings_row("hk_slot_minus") + "snap other\n" + "press UP\nsnap locked-row\npress A\nsnap locked\nquit\n")
 
 
 @scene("settings-wifi")
 def _settings_wifi(c):
     few_systems(c)
     c.connected()
-    return (OPEN + "snap list\npress START\nsnap wifi-row\n" + c.to_row("time_auto") + "snap time-auto\n"
-            "press RIGHT\nsnap time-auto-off\n" + "press DOWN\n" * (c.rows().index("files") - c.rows().index("time_auto")) +
-            "snap files-row\npress DOWN\nsnap xfer-row\npress DOWN\nsnap ra-row\npress DOWN\nsnap reset-row\nquit\n")
+    return (OPEN + "snap list\npress START\n" + c.to_row("wifi") + "snap wifi-row\npress L1\npress L1\n" + c.to_row("time_auto") +
+            "snap time-auto\npress RIGHT\nsnap time-auto-off\npress L1\n" + c.to_row("files", "network") + "snap files-row\n"
+            "press DOWN\nsnap xfer-row\npress DOWN\nsnap ra-row\npress DOWN\nsnap reset-row\nquit\n")
 
 
 def no_wifi_rows(c, large):
@@ -1027,9 +1086,8 @@ def no_wifi_rows(c, large):
     few_systems(c)
     c.connected()
     write(os.path.join(c.games, "PaperPlane", "settings.txt"), "text_size=large\n" if large else "text_size=normal\n")
-    rows = c.rows()
-    return (OPEN + "snap list\npress START\nsnap r00\n" + "".join(f"press DOWN\nsnap r{i:02d}\n" for i in range(1, len(rows))) +
-            "quit\n")
+    c.wifi_on = c.time_on = c.xfer_on = False  # the rows the device shows: none of Wi-Fi's
+    return OPEN + "snap list\npress START\n" + tab_snaps(c) + "quit\n"
 
 
 @scene("settings-no-wifi", only=("r36s",))
@@ -1046,7 +1104,7 @@ def _settings_no_wifi_large(c):
 def _wifi_off(c):
     few_systems(c)
     c.wifi(wifi="off")
-    return (OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\npress X\nsnap x-off\n"
+    return (OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\npress X\nsnap x-off\n"
             "press DOWN\nsnap down\npress A\n" + c.ppwifi(1) + "snap turning-on\nquit\n")
 
 
@@ -1055,7 +1113,7 @@ def _wifi_no_ppwifi(c):
     few_systems(c)
     c.wifi(wifi="off")
     os.remove(os.path.join(c.env["PAPERPLANE_LIB"], "ppwifi"))
-    return OPEN + "press START\npress A\nwaitlog wifi_screen open\npress A\nsnap cannot-start\nquit\n"
+    return OPEN + "press START\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\npress A\nsnap cannot-start\nquit\n"
 
 
 # The Wi-Fi screen's give-up on the host build (src/features/wifi_screen.c PP_WIFI_PEND_MS; 10 s on the device).
@@ -1081,7 +1139,7 @@ for _name, _setup, _keys, _pend in (
             # What was asked never shows in ppwifi's files: the screen gives up (after WIFI_PEND_MS here).
             c.env["PP_WIFI_PEND_MS"] = WIFI_PEND_MS
             keys_now = keys.format(done=os.path.join(c.wrun, "done"))
-            return (OPEN + "press START\npress A\nwaitlog wifi_screen open\n" + keys_now +
+            return (OPEN + "press START\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\n" + keys_now +
                     f"waitlog wifi_screen_host gave_up pend={pend} \nsnap gave-up\nquit\n")
         return fn
     scene(_name)(_make(_setup, _keys, _pend))
@@ -1091,21 +1149,21 @@ for _name, _setup, _keys, _pend in (
 def _wifi_starting(c):
     few_systems(c)
     c.wifi(wifi="starting")
-    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+    return OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
 
 
 @scene("wifi-stopping")
 def _wifi_stopping(c):
     few_systems(c)
     c.wifi(wifi="stopping")
-    return OPEN + "press START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+    return OPEN + "press START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
 
 
 @scene("wifi-stuck")
 def _wifi_stuck(c):
     few_systems(c)
     c.wifi(wifi="stuck")
-    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\npress A\nsnap toggle\nquit\n"
+    return OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\npress A\nsnap toggle\nquit\n"
 
 
 @scene("wifi-scanning")
@@ -1113,7 +1171,7 @@ def _wifi_scanning(c):
     few_systems(c)
     c.wifi(wifi="on", link="SCANNING", scan="running")
     c.env["FAKE_SCAN"] = "none"
-    return OPEN + "snap list\npress START\nsnap settings\npress A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
+    return OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\nwaitlog wifi_screen open\nsnap screen\nquit\n"
 
 
 @scene("wifi-none-found")
@@ -1122,14 +1180,14 @@ def _wifi_none(c):
     c.wifi(wifi="on", link="SCANNING", scan="done", scan_results="")
     c.env["FAKE_SCAN_FILE"] = os.path.join(c.tmp, "empty-scan.txt")
     write(c.env["FAKE_SCAN_FILE"], "")
-    return OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress X\n" + c.ppwifi(2, gen=3) + "snap rescanned\nquit\n"
+    return OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "snap screen\npress X\n" + c.ppwifi(2, gen=3) + "snap rescanned\nquit\n"
 
 
 @scene("wifi-list")
 def _wifi_list(c):
     few_systems(c)
     c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
-    return (OPEN + "snap list\npress START\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\npress DOWN\nsnap cafe\n"
+    return (OPEN + "snap list\npress START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\npress DOWN\nsnap cafe\n"
             "press R1\nsnap page\npress R1\nsnap end\npress UP\nsnap utf8\npress UP\nsnap wep\npress A\nsnap wep-note\n"
             "press UP\nsnap eap\npress A\nsnap eap-note\npress UP\nsnap wpa3\npress A\nsnap wpa3-note\n"
             "press L1\nsnap page-up\npress L1\nsnap top\npress UP\nsnap wrapped\n"
@@ -1141,7 +1199,7 @@ def _wifi_list(c):
 def _wifi_connected(c):
     few_systems(c)
     c.connected()
-    return (OPEN + "snap list\npress START\nsnap settings\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\n"
+    return (OPEN + "snap list\npress START\nsnap settings\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "snap screen\npress DOWN\nsnap home\n"
             "press A\nsnap already\npress B\nsnap settings-after\npress B\npress A\nwait\nsnap games\nquit\n")
 
 
@@ -1150,7 +1208,7 @@ def _wifi_connected_long(c):
     few_systems(c)
     c.wifi(wifi="on", link="COMPLETED", ssid_hex=hx(LONG_SSID), ip="", connected="0", scan="done", scan_count="9",
            scan_results=SCAN, saved=["Home", LONG_SSID])
-    return OPEN + "press START\nsnap settings\npress A\n" + c.ppwifi(1, gen=2) + "snap screen\nquit\n"
+    return OPEN + "press START\nsnap settings\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "snap screen\nquit\n"
 
 
 for _name, _outcome in (("wifi-connecting", "running"), ("wifi-associated", "associated"), ("wifi-joined", "ok"),
@@ -1165,7 +1223,7 @@ for _name, _outcome in (("wifi-connecting", "running"), ("wifi-associated", "ass
             c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
             c.env["FAKE_CONNECT"] = outcome
             # Cafe Free: open, so A connects at once.
-            return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress A\n" + c.ppwifi(2, gen=3) +
+            return (OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress A\n" + c.ppwifi(2, gen=3) +
                     "snap screen\nquit\n")
         return fn
     scene(_name)(_make(_outcome))
@@ -1177,7 +1235,7 @@ def _wifi_wrong(c):
     c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
     c.env["FAKE_CONNECT"] = "failed:wrong_password"
     # Home: saved, so A connects without asking; wrong password; A again asks for one.
-    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress A\n" + c.ppwifi(2, gen=3) + "snap screen\npress DOWN\npress UP\n"
+    return (OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress A\n" + c.ppwifi(2, gen=3) + "snap screen\npress DOWN\npress UP\n"
             "press A\nsnap keyboard\nquit\n")
 
 
@@ -1186,7 +1244,7 @@ def _keyboard(c):
     few_systems(c)
     c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
     # Neighbour: PSK, not saved: the keyboard.
-    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\nsnap open\n"
+    return (OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\nsnap open\n"
             "press A\npress RIGHT\npress A\nsnap typed\npress X\nsnap shift\npress A\nsnap shift-typed\n"
             "press DOWN\npress DOWN\npress DOWN\npress DOWN\nsnap bottom-row\npress RIGHT\nsnap symbols-key\npress A\n"
             "snap symbols\npress UP\npress A\nsnap symbol-typed\npress L1\npress L1\nsnap cursor-moved\npress Y\n"
@@ -1199,7 +1257,7 @@ def _keyboard_long(c):
     few_systems(c)
     c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
     # 63 characters, then one more: refused; the field scrolls.
-    return (OPEN + "press START\npress A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\n" + "press A\n" * 63 +
+    return (OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\n" + "press A\n" * 63 +
             "snap full\npress A\nsnap at-most\npress L1\npress L1\npress L1\nsnap scrolled\nquit\n")
 
 
