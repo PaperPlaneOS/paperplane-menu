@@ -101,12 +101,15 @@ FAKE_RA = """#!/bin/sh
 printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 env > "$PAPERPLANE_RUN/ra-env"
 echo "PP_TIMING ra_main 1000"
-# 0003-resume-into-game.patch's part. At a quit with the menu's request: the state (FAKE_RESUME_RESULT=ok, the default),
+# 0003-resume-into-game.patch's part (saved as 0008-game-switcher.patch saves). At a quit with the menu's request (its
+# first line the state's path; its second line, the Saving label's, or none, appended to ra-requests): the state (FAKE_RESUME_RESULT=ok, the default),
 # with FAKE_SCREEN_FILE the screen file beside it, or that result as it is (fresh, unsupported, none, failed why=x), in
 # the result file and the log.
 resume_quit() {
   [ -f "$PAPERPLANE_RUN/resume-request" ] || return 0
-  t=$(cat "$PAPERPLANE_RUN/resume-request"); rm -f "$PAPERPLANE_RUN/resume-request"
+  t=$(head -n 1 "$PAPERPLANE_RUN/resume-request"); lab=$(sed -n 2p "$PAPERPLANE_RUN/resume-request")
+  rm -f "$PAPERPLANE_RUN/resume-request"
+  echo "request ${lab:-none}" >> "$PAPERPLANE_RUN/ra-requests"
   r=${FAKE_RESUME_RESULT:-ok}
   sc=" screen=0 screen_ms=0 screen_from=none"
   if [ -n "$FAKE_SCREEN_FILE" ] && [ "$r" = ok ]; then
@@ -3014,7 +3017,7 @@ class TestSwitcher(Base):
         out = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
         self.assertIn("resume ok", self.ra_args())
         self.assertNotIn("switcher ok", self.ra_switcher())
-        self.assertIn("switcher_save result='missing'", out)
+        self.assertIn("switcher_save result='resume_request'", out)
 
 
 FAKE_PPWIFI = r"""#!/bin/sh

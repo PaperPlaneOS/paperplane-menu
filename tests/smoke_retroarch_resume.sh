@@ -14,7 +14,10 @@
 # load reads it, the game's sound closes at the save (alsa, alsathread over ALSA's null device), also while a core's own
 # thread pushes sound without a pause (tests/ra_thread_core.c, as Flycast's), the Saving screen is due only for a save
 # still running after 500 ms (label_ms; PP_SWITCHER_TEST_MS makes a save that slow, on a test run only). The hold's end
-# for a software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). Not a timing test. The GPU
+# for a software core: its first new frame after the load is marked (PP_RESUME_TESTLOG). One save for every quit that
+# saves: the resume request's (the menu's switch of output and its power-off) is the switcher's save too: RZIP at level
+# 1 with its parts in the line, the sound closed, the Saving screen due after 500 ms only with the request's label line,
+# the screen file beside the state, a frame only with a state. Not a timing test. The GPU
 # read-back, the hold itself and the Saving screen's drawing need a GPU and KMS: not here (null video).
 set -u
 CHIP=${CHIP:-rk3326}
@@ -296,6 +299,43 @@ case "$r" in "ok "*|"fresh screen="*) grep -q "^PP_RESUME load=hardcore" $W/swha
 #    RetroArch's own menu: none.
 SW=$SWF run swmenu $W/append "" menu "PP_TIMING ra_first_frame"
 [ "$(swresult)" = none ] && [ $rc = 0 ] && ok "switcher in --menu: none" || bad "switcher in --menu: '$(swresult)'"
+
+# 11. The resume request on the same save (the menu's switch of output, its power-off): the state is RetroArch's RZIP
+#     at level 1 with the parts in the line, the screen file beside it, and it loads (step 3 loads it for each core).
+rm -f $STATE $SCREEN
+run req1 $W/append $core $rom "PP_TIMING ra_first_frame" $STATE
+r=$(result); size=$(stat -c %s $STATE 2>/dev/null || echo 0)
+case "$r" in "ok bytes=$size raw="*" ms="[0-9]*" serialize_ms="[0-9]*" compress_ms="[0-9]*" write_ms="[0-9]*" sync_ms="[0-9]*" threads="[1-4]" muted="[01]" saving=0 label_ms=-1 screen="*" screen_ms="[0-9]*" screen_from=core")
+  [ "$(screen_head $SCREEN)" = "2 1 240 160 0 0" ] && ok "resume request: the shared save's line: $r" || bad "resume request: screen";;
+  *) bad "resume request: '$r'";; esac
+raw=$(printf '%s\n' "$r" | sed -n 's/.* raw=\([0-9]*\) .*/\1/p')
+k=$(rzip_check $STATE "$raw") && ok "resume request: RZIP at level 1, $k chunks" || bad "resume request: not the RZIP expected"
+#     The sound closed at the save, as the switcher's (alsa, alsathread over ALSA's null device).
+printf 'pcm.!default { type null }\n' > /etc/asound.conf
+for drv in alsa alsathread; do
+  run reqsnd-$drv "$W/append|$W/snd-$drv" $core $rom "PP_TIMING ra_first_frame" $STATE
+  case "$(result)" in "ok "*" muted=1 saving=0 "*) [ $rc = 0 ] && ok "resume request with $drv: sound closed, saved" \
+    || bad "resume request with $drv: rc=$rc";; *) bad "resume request with $drv: '$(result)'";; esac
+done
+rm -f /etc/asound.conf
+#     The Saving screen: due at 500 ms for a slow save when the request names a label (its second line), never without
+#     one; the state's path is still the first line. Null video: not drawn.
+export PP_SWITCHER_TEST_MS=900
+rm -f $STATE
+TESTLOG=1 run reqslow $W/append $core $rom "PP_TIMING ra_first_frame" "$(printf '%s\nlabel=10,400,%s' $STATE $W/none.label)"
+r=$(result); lab=$(printf '%s\n' "$r" | sed -n 's/.* label_ms=\([0-9-]*\) .*/\1/p')
+case "$r" in "ok bytes="*" saving=0 label_ms="*) [ -e $STATE ] && [ "${lab:--1}" -ge 500 ] && [ "$lab" -lt 700 ] \
+  && ok "resume request with a label, a slow save: the Saving screen due at $lab ms" || bad "resume request with a label: '$r'";;
+  *) bad "resume request with a label: '$r'";; esac
+TESTLOG=1 run reqslow2 $W/append $core $rom "PP_TIMING ra_first_frame" $STATE
+case "$(result)" in "ok "*" saving=0 label_ms=-1 "*) ok "resume request without a label, a slow save: no Saving screen" ;;
+  *) bad "resume request without a label: '$(result)'";; esac
+unset PP_SWITCHER_TEST_MS
+#     A state that cannot be written: the failed line with the save's fields, and no screen file.
+run reqfail $W/append $core $rom "PP_TIMING ra_first_frame" /mnt/games/PaperPlane/nowhere/game.state
+case "$(result)" in "failed why=open saving=0 muted="*" label_ms=-1") [ ! -e /mnt/games/PaperPlane/nowhere ] \
+  && ok "resume request, no folder: $(result)" || bad "resume request, no folder: a file was written" ;;
+  *) bad "resume request, no folder: '$(result)'";; esac
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
 exit $fail

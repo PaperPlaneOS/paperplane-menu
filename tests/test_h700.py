@@ -76,12 +76,15 @@ case "$FAKE_RA_LOG" in
     ;;
 esac
 # 0003-resume-into-game.patch's part, as test_menu.py's stand-in, with FAKE_RESUME=1 only: the state and the result at a
-# quit with the menu's request, and with FAKE_SCREEN_FILE the screen file beside it. Without it RetroArch writes no
+# quit with the menu's request (the state's path on its first line; its second line, the Saving label's, or none,
+# appended to ra-requests), and with FAKE_SCREEN_FILE the screen file beside it. Without it RetroArch writes no
 # state (as for a core without states): a Power hold still powers off, and the next run of the test is a normal start.
 # PP_RESUME_LOAD noted at the start.
 resume_quit() {
   [ "${FAKE_RESUME:-0}" = 1 ] && [ -f "$PAPERPLANE_RUN/resume-request" ] || return 0
-  t=$(cat "$PAPERPLANE_RUN/resume-request"); rm -f "$PAPERPLANE_RUN/resume-request"
+  t=$(head -n 1 "$PAPERPLANE_RUN/resume-request"); lab=$(sed -n 2p "$PAPERPLANE_RUN/resume-request")
+  rm -f "$PAPERPLANE_RUN/resume-request"
+  echo "request ${lab:-none}" >> "$PAPERPLANE_RUN/ra-requests"
   [ -n "$FAKE_SCREEN_FILE" ] && cp "$FAKE_SCREEN_FILE" "$(dirname "$t")/screen"
   printf 'a resume state' > "$t.tmp" && mv "$t.tmp" "$t"
   echo "resume ok" >> "$PAPERPLANE_RUN/ra-args"
@@ -4550,6 +4553,45 @@ class TestHdmi(Sleepy):
         self.assertIn("hdmi_recheck why=lid in_game=1 tv=1\n", out)
         self.assertIn("game_stop_switch to=panel resume=1", out)
         self.assertNotIn("sleep_enter", out)
+
+    def test_the_saving_label_follows_the_screen_showing_the_game(self):
+        """A plug in a game on the panel: the request names the Saving label drawn at the panel's layout (the panel
+        shows the game until the switch); an unplug: none (the TV is gone)."""
+        self.games_in("GBA", "Game.gba")
+        out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\ningame waitlog game_relaunch\ningame sleep 300\n"
+                       "ingame hdmi 0\ningame sleep 3000\nquit\n",
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1", "FAKE_RA_WAIT": "2000", "FAKE_RA_RESUMED_WAIT": "60",
+                            "FAKE_RA_END_RC": "0"})
+        self.assertIn("game_stop_switch to=tv resume=1 label=1\n", out)
+        self.assertIn("game_stop_switch to=panel resume=1 label=0\n", out)
+        lab = os.path.join(self.run_dir, "saving-label")
+        reqs = read(os.path.join(self.run_dir, "ra-requests")).splitlines()
+        self.assertEqual(len(reqs), 2, reqs)
+        self.assertRegex(reqs[0], r"^request label=\d+,\d+," + re.escape(lab) + "$")  # the plug's stop
+        self.assertEqual(reqs[1], "request none")  # the unplug's
+        with open(lab, "rb") as fh:
+            head = fh.read(24)
+        self.assertEqual(head[:4], b"PPSC")
+        self.assertEqual(struct.unpack("<HH", head[20:24]), (W, H))  # drawn at the panel's layout
+
+    def test_a_power_hold_on_the_tv_saves_with_the_saving_label(self):
+        """Power held in a game: the same save; the Saving label only on the TV, which still shows the game (the
+        panel's light goes off at the hold)."""
+        self.games_in("GBA", "Game.gba")
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "press A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n",
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1"})
+        self.assertIn("game_stop_poweroff reason=hold resume=1 label=1\n", out)
+        self.assertRegex(read(os.path.join(self.run_dir, "ra-requests")), r"^request label=\d+,\d+,\S+/saving-label\n$")
+        with open(os.path.join(self.run_dir, "saving-label"), "rb") as fh:
+            self.assertEqual(struct.unpack("<HH", fh.read(24)[20:24]), (TV_W, TV_H))  # drawn at the TV's layout
+        os.remove(os.path.join(self.run_dir, "ra-requests"))
+        self.cable(False)
+        os.remove(os.path.join(self.games, "PaperPlane", "resume", "resume.txt"))  # no resume boot next
+        out = self.hgo(self.UP + "press A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n",
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1"})
+        self.assertIn("game_stop_poweroff reason=hold resume=1 label=0\n", out)
+        self.assertEqual(read(os.path.join(self.run_dir, "ra-requests")), "request none\n")
 
     def test_a_switch_before_the_games_first_frame_starts_it_again(self):
         """A game started on a TV whose unplug the kernel missed. RetroArch's own probe raises the

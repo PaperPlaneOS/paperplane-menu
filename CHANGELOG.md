@@ -11,12 +11,13 @@ What changed in the PaperPlane menu, newest first.
 - **Bluetooth controllers** on the H700 devices: Settings > Bluetooth (on and off, scan, pair, forget). A controller
   drives the menu as soon as it connects and shares player 1 with the built-in gamepad in games; Home opens
   RetroArch's menu, Home+Start returns to the menu.
-- **HDMI** on the H700 devices: the menu, games and sound move to the TV when it is connected.
+- **HDMI** on the H700 devices: the menu, games and sound move to the TV when it is connected, and back to the
+  device when it is unplugged. The game saves for the move as the game switcher's exit save does.
 - **RG40XXH sticks:** the left stick moves the menu, Input test shows both sticks, L3 and R3, and games get both
   sticks as analog input.
 - **Ports** (PortMaster) on every device.
 - **Resume into game:** quitting a game saves its state, and the next launch restores it, with the last frame on
-  screen until the game is back.
+  screen until the game is back. The power-off's save is the game switcher's exit save.
 - **Game switcher:** Fn/Menu on a home screen or a game list opens Recent games, the last 20 games played with the
   frame each exited on: A resumes, Y restarts, X removes, Left/Right slide between them. A zooms the picture to where
   the game appears while it loads; Y fades to black. Every game's exit saves its state for it (Settings > Game

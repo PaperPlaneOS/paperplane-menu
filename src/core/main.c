@@ -822,7 +822,9 @@ static int g_switch_launch;      /* run_game: the game again after that change: 
 static void hdmi_lid_reset(void);
 /* An unplug that dw-hdmi does not report (no uevent, the cached status still "connected"): only a probe ("detect":
  * the HPD line read again, an event on a change) finds it. One when the screen comes back (hdmi_recheck: a key after
- * screen off, the lid opened, a wake; in the menu and in a game), never at boot and never on a timer. */
+ * screen off, the lid opened, a wake; in the menu and in a game), never at boot and never on a timer. On kernel h1
+ * with patch 2019 dw-hdmi no longer stays forced after the first probe's "on" and "detect", which masked its RX_SENSE
+ * interrupts and lost unplugs whose HPD interrupt still saw RX_SENSE high; the recheck stays for any other miss. */
 static int g_hdmi_recheck_game; /* a recheck started in a game: the game loop takes its end (game_recheck_tick) */
 /* The watch opened before a resume boot's game (hdmi_watch_for_resume) whose first probe ("on" then "detect") has not
  * run yet: the game loop starts it once the game is up (its state loaded), or the menu after the game; any probe asked
@@ -1151,14 +1153,40 @@ static void hdmi_kms_back(void)
 	hdmi_recheck("kms_back", in_game);
 }
 
+/* The resume request RetroArch reads at the quit (0003-resume-into-game.patch, saved by 0008-game-switcher.patch): the
+ * state's path; with label, a second line naming the Saving label drawn now at this screen's layout
+ * (pp_sw_saving_label), for a save on a screen that can be seen. 1 when written; *labelled: the label line is in. */
+static int resume_request(const char *run, int label, int *labelled)
+{
+	char path[640], text[1400], lab[300];
+	int x, y;
+	*labelled = 0;
+	int n = snprintf(text, sizeof text, "%s/" PP_RESUME_STATE "\n", pp_games_root());
+	snprintf(lab, sizeof lab, "%s/saving-label", run);
+	if (label && n > 0 && (size_t)n < sizeof text && pp_sw_saving_label(lab, &x, &y) == 0) {
+		int k = snprintf(text + n, sizeof text - (size_t)n, "label=%d,%d,%s\n", x, y, lab);
+		if (k > 0 && (size_t)(n + k) < sizeof text) {
+			n += k;
+			*labelled = 1;
+		}
+	}
+	snprintf(path, sizeof path, "%s/resume-request", run);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return 0;
+	int ok = n > 0 && write(fd, text, (size_t)n) == n;
+	close(fd);
+	return ok;
+}
+
 /* A plug or unplug in a game: Resume game's stop without the power-off. The resume request (whatever the "Resume
  * game" setting: the state is for the relaunch only), one SIGTERM; after the exit the output changes and the game
  * starts again from its state (run_game). RetroArch's own menu: it only quits. A plug: the TV's list is read
  * meanwhile. */
 static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 {
-	char path[640], target[640];
+	char path[640];
 	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	int label = 0;
 	g_switch.asked = 1;
 	g_switch.to_tv = to_tv;
 	g_switch.resume = 0;
@@ -1167,15 +1195,11 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
 		snprintf(path, sizeof path, "%s/resume-result", run);
 		unlink(path);
-		int n = snprintf(target, sizeof target, "%s/" PP_RESUME_STATE "\n", pp_games_root());
-		snprintf(path, sizeof path, "%s/resume-request", run);
-		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-		if (fd >= 0) {
-			g_switch.resume = write(fd, target, (size_t)n) == n;
-			close(fd);
-		}
+		/* The Saving label on the panel, which shows the game until the switch to the TV; none for an unplug: the TV
+		 * is gone and the panel stays off until the game has ended. */
+		g_switch.resume = resume_request(run, to_tv, &label);
 	}
-	pp_log_event("game_stop_switch", "to=%s resume=%d", to_tv ? "tv" : "panel", g_switch.resume);
+	pp_log_event("game_stop_switch", "to=%s resume=%d label=%d", to_tv ? "tv" : "panel", g_switch.resume, label);
 	game_signal(pid, SIGTERM);
 	*kill_at = pp_now_ms() + (g_switch.resume || g_sw_save ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
 	if (to_tv) hdmi_probe(0);
@@ -1644,8 +1668,9 @@ static void power_off(const char *why);
  * for the sound card's resume (the RG SP: about 0.8 s, PP_GAME_WAKE_LIGHT_FIRST), which would only delay the stop. */
 static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 {
-	char path[640], target[640];
+	char path[640];
 	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
+	int label = 0;
 	pp_backlight_power(0);
 	g_poweroff_after_game = 1;
 	g_poweroff_reason = reason;
@@ -1657,14 +1682,10 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
 		snprintf(path, sizeof path, "%s/resume-result", run);
 		unlink(path);
-		int n = snprintf(target, sizeof target, "%s/" PP_RESUME_STATE "\n", pp_games_root());
-		snprintf(path, sizeof path, "%s/resume-request", run);
-		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-		if (fd >= 0) {
-			g_resume_asked = write(fd, target, (size_t)n) == n;
-			close(fd);
-		}
-		if (!g_resume_asked) pp_log("resume: %s: %s", path, strerror(errno));
+		/* The Saving label only where the game is still seen: Power held on the TV (the panel's light is off now, and
+		 * the power-off alarm's wake lights nothing). */
+		g_resume_asked = resume_request(run, g_tv && !strcmp(reason, "hold"), &label);
+		if (!g_resume_asked) pp_log("resume: %s/resume-request: %s", run, strerror(errno));
 	} else if (g_game_req) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
 		if (unlink(path) == 0) pp_log_event("resume_marker_removed", "why=off");
@@ -1672,7 +1693,7 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 		unlink(path); /* the screen picture goes with the marker */
 	}
 	pp_log("asking the game to stop: %s, then power off", !strcmp(reason, "hold") ? "Power held" : "asleep for the power-off time");
-	pp_log_event("game_stop_poweroff", "reason=%s resume=%d", reason, g_resume_asked);
+	pp_log_event("game_stop_poweroff", "reason=%s resume=%d label=%d", reason, g_resume_asked, label);
 	game_signal(pid, SIGTERM);
 	*kill_at = pp_now_ms() + (g_resume_asked || g_sw_save ? KILL_AFTER_RESUME_MS : KILL_AFTER_MS);
 	if (!strcmp(reason, "hold")) pp_volume_set(0); /* not saved: the next start sets the saved volume */
@@ -1776,9 +1797,10 @@ static void switcher_prepare(const struct pp_launch_req *req)
 
 /* After that game: RetroArch's result, and the game at the front of Recent games (recent.h). "ok" with the state as
  * big as it said: the state and the frame; "fresh" (hardcore) or "unsupported": the frame alone, the game starts
- * fresh from the list; "failed": the game's entry as it was, at the front; no result (a resume request's stop, a
- * killed or crashed RetroArch) or "none" (no game): nothing changes. A frame RetroArch did not write goes. */
-static void switcher_after_game(const struct pp_launch_req *req, int rc)
+ * fresh from the list; "failed": the game's entry as it was, at the front; no result (a resume request's stop, logged
+ * as "resume_request": the game goes on from that state, a switch's relaunch or the resume boot, and its own exit
+ * updates the list; a killed or crashed RetroArch) or "none" (no game): nothing changes. A frame RetroArch did not write goes. */
+static void switcher_after_game(const struct pp_launch_req *req, int rc, int resume_stop)
 {
 	static char text[4400];
 	static struct pp_recent_entry e;
@@ -1809,7 +1831,7 @@ static void switcher_after_game(const struct pp_launch_req *req, int rc)
 	         stat(e.state, &st) == 0 && (long long)st.st_size == bytes;
 	int fresh = !strncmp(text, "fresh ", 6) || !strncmp(text, "unsupported ", 12);
 	int failed = !ok && !fresh && text[0] && strcmp(text, "none");
-	pp_log_event("switcher_save", "result='%s' rc=%d", text[0] ? text : "missing", rc);
+	pp_log_event("switcher_save", "result='%s' rc=%d", text[0] ? text : resume_stop ? "resume_request" : "missing", rc);
 	if (!ok && !fresh && !failed) return;
 	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR "/%s", root, g_sw_frame);
 	if (failed) { /* the entry as it was, moved to the front */
@@ -2313,6 +2335,9 @@ static void run_game(const struct pp_launch_req *req)
 		loop_end("game_exit"); /* the sleep loop, test only */
 		ra_alsa_line();
 	}
+	/* A stop with a resume request (a power-off, a switch of output): RetroArch saved the resume state, not the
+	 * switcher's (switcher_after_game). */
+	int resume_stop = g_resume_asked || (g_switch.asked && g_switch.resume);
 	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
 	g_resume_asked = 0;
 	g_last_rc = rc;
@@ -2360,7 +2385,7 @@ static void run_game(const struct pp_launch_req *req)
 	             (unsigned long long)(pp_now_ms() - t_exit), (unsigned long long)(t_drawn - t_back),
 	             (unsigned long long)(pp_now_ms() - t_drawn), pp_display_name(g_display));
 	pp_display_snapshot(g_display, "back");
-	if (sw_save) switcher_after_game(req, rc);
+	if (sw_save) switcher_after_game(req, rc, resume_stop);
 
 	pp_input_flush();
 	if (pp_cap.lid) game_lid_back(); /* after the flush: a lid closed now is the menu's to act on (lid_tick) */
