@@ -2153,6 +2153,7 @@ class TestRetroArchSettings(Base):
                                    "input_menu_toggle_btn": "2"})
         self.assertEqual(cfg["input_screenshot_btn"], "nul")
         self.assertEqual(cfg["video_font_enable"], "true")  # notifications, as upstream: the hotkeys' messages
+        self.assertEqual(cfg["menu_show_load_content_animation"], "false")  # but no animation at a game's start
         self.assertEqual(len(set(hotkeys.values())), len(hotkeys))  # no two on one button
         self.assertEqual(cfg["menu_driver"], "rgui")
         # Auto save and load state stay off, and the quit cost: nothing saved at quit

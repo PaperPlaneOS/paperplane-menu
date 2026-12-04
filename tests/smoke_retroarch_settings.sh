@@ -130,6 +130,8 @@ PP_RA_CONFIG_SAVE=$FULL PP_RA_CONFIG_DEFAULTS= $RA --verbose --config $BASE --ap
 pid=$!; term $W/full.log
 [ "$(wc -l < $FULL)" -gt 3000 ] && ok "no defaults file: full save ($(wc -l < $FULL) lines), as before" || bad "full save $(wc -l < $FULL) lines"
 grep -q "PP_CONFIG_TRIM" $W/full.log && bad "trim ran with no defaults file" || ok "no trim without a defaults file"
+grep -qx 'menu_show_load_content_animation = "false"' $FULL && grep -qx 'video_font_enable = "true"' $FULL \
+  && ok "notifications on, no load animation (as RetroArch holds them)" || bad "notifications or load animation not as retroarch.cfg sets them"
 sed -i 's|^video_scale_integer = .*|video_scale_integer = "true"|' $FULL
 cp $FULL $W/full-changed.cfg
 cp $FULL $SAVED

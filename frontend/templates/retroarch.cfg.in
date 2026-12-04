@@ -26,6 +26,8 @@ video_smooth = "false"
 video_shader_enable = "false"
 # On-screen notifications on, as upstream: save and load state, the state slot, fast forward, the FPS.
 video_font_enable = "true"
+# Without the game's name and icon animated over the start of every game.
+menu_show_load_content_animation = "false"
 fps_show = "false"
 
 # ---- Sound: 48 ms asked for; the ALSA device in /etc/asound.conf sets the real floor.
