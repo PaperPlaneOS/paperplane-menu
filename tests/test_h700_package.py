@@ -95,13 +95,25 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(s["files"][4:4 + len(CORES)], ["cores/" + c for c in CORES])
         rest = s["files"][4 + len(CORES):]
         # RetroArch's assets, then Art Book Next's folder with its theme file and licences, then the note naming the
-        # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar).
+        # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
+        # standalone PPSSPP (PaperPlane's ppsspp-standalone.tar, src/features/psp_sa.h).
         assets = [f for f in rest if f.startswith("assets/")]
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
+        standalone = [f for f in rest if f.startswith("ppsspp/")]
         # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note.
-        self.assertTrue(assets and themes and system and
-                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack"] + system, rest[:3])
+        self.assertTrue(assets and themes and system and standalone and
+                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack"] + system
+                        + standalone, rest[:3])
+        for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
+                  "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
+            self.assertIn("ppsspp/" + f, standalone)
+        # What the libretro core's system files have is read from there (its patch 0002), never packed twice; no web
+        # debugger or upload page, no VR list, no controller database of its own.
+        for f in standalone:
+            self.assertFalse(re.match(r"ppsspp/assets/(compat\.ini|knownfuncs\.ini|langregion\.ini|ppge_atlas\.|redump\.csv|"
+                                      r"infra-dns\.json|adhoc-servers\.json|lang/|flash0/|debugger/|upload/|compatvr\.ini|"
+                                      r"gamecontrollerdb\.txt)", f), f)
         for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "lang/en_US.ini", "LICENSE.TXT"):
             self.assertIn("system/PPSSPP/" + f, system)
         self.assertFalse([f for f in system if f.startswith("system/PPSSPP/vfpu/")])  # no VFPU table files: the core computes them
@@ -125,7 +137,10 @@ class TestFolder(unittest.TestCase):
                          ["etc/asound.conf"] + sorted("frontend/paperplane/autoconfig/" + p for p in AUTOCONFIG) +
                          ["frontend/paperplane/pm-install.py", "frontend/paperplane/retroarch-ports.cfg",
                           "frontend/paperplane/retroarch-protected.cfg",
-                          "frontend/paperplane/retroarch.cfg", "frontend/paperplane/start.sh", "usr/bin/retroarch"])
+                          "frontend/paperplane/retroarch.cfg", "frontend/paperplane/run-ppsspp.sh",
+                          "frontend/paperplane/start.sh", "usr/bin/retroarch"])
+        overlay = tree_hashes(os.path.join(FOLDER, "overlay"))
+        self.assertEqual(overlay["frontend/paperplane/run-ppsspp.sh"][1], 0o755)  # the launcher (psp_sa.h)
         # Ports (src/features/ports.h): PaperPlane stages PortMaster's userland; the Ports folder is on GAMES, last of Roms.
         self.assertIs(s["ports"], True)
         self.assertEqual(dirs[dirs.index("Roms/PICO8") + 1], "Roms/PORTS")
@@ -141,7 +156,7 @@ class TestFolder(unittest.TestCase):
             with open(os.path.join(ROOT, "out", "h700-retroarch", "retroarch"), "rb") as ra:
                 self.assertEqual(z.read("retroarch"), ra.read())
             for name in s["files"]:
-                mode = 0o755 if name in ("pp-menu", "pp-media", "retroarch") else 0o644
+                mode = 0o755 if name in ("pp-menu", "pp-media", "retroarch", "ppsspp/PPSSPPSDL") else 0o644
                 self.assertEqual((z.getinfo(name).external_attr >> 16) & 0o777, mode, name)
 
     def test_its_elfs_link_against_paperplanes_libraries_and_mesa(self):
@@ -152,7 +167,8 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("18 ELF (16 dynamic)", r.stdout)  # pp-menu and pp-media static; ParaLLEl N64, Flycast VL, PPSSPP
+        # pp-menu and pp-media static; ParaLLEl N64, Flycast VL, PPSSPP; standalone PPSSPP's program.
+        self.assertIn("19 ELF (17 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
         """theme-previews/720x480.pack: the three themes' pictures, each a PPIMGZ1 at the picker's size there
@@ -729,9 +745,12 @@ class TestRetroArchFromPaperPlane(unittest.TestCase):
             self.skipTest("set PAPERPLANE_BASE to a PaperPlane checkout")
         for chip in ("rk3326", "h700"):
             want = sp.wanted(chip)
-            # RetroArch, the cores, then the files for RetroArch's system folder (PPSSPP's) from the same packages.
-            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip) + ["ppsspp-system.tar"])
-            self.assertEqual(want[-1][1], f"libretro-ppsspp:{chip}")
+            # RetroArch, the cores, then the files for RetroArch's system folder (PPSSPP's) from the same packages, then
+            # standalone PPSSPP (its own package).
+            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip) + ["ppsspp-system.tar",
+                                                                                       "ppsspp-standalone.tar"])
+            self.assertEqual(want[-2][1], f"libretro-ppsspp:{chip}")
+            self.assertEqual(want[-1][1], f"ppsspp-standalone:{chip}")
             for _rel, target, output in want:
                 name = target.split(":")[0]
                 with open(os.path.join(BASE, "packages", name, "package.json")) as fh:
@@ -742,8 +761,9 @@ class TestRetroArchFromPaperPlane(unittest.TestCase):
                 self.assertEqual(sorted(recipe["build"]["chips"]), ["h700", "rk3326"], target)
             pins = sp.pins(chip)
             self.assertEqual(sorted(pins), sorted(["retroarch"] + ["cores/" + c for c in sp.cores_of(chip)]
-                                                  + ["system-files/ppsspp-system.tar"]))
-            self.assertTrue(set(sp.sources(chip)) >= {"retroarch", "gpsp", "picodrive_libchdr"})
+                                                  + ["system-files/ppsspp-system.tar",
+                                                     "standalone/ppsspp-standalone.tar"]))
+            self.assertTrue(set(sp.sources(chip)) >= {"retroarch", "gpsp", "picodrive_libchdr", "sdl3", "ppsspp_nanosvg"})
 
 
 if __name__ == "__main__":

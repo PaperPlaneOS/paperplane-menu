@@ -52,6 +52,12 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 | Code built into PPSSPP: glslang, SPIRV-Cross, libchdr, Zstandard, zlib, LZMA SDK, libpng, libzip, Snappy, Lua, rcheevos, armips, cpu_features, RapidJSON, libretro-common, Basis Universal, libkirk, xBRZ, aemu_postoffice and others in its `ext/` | MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, libpng, GPL-3.0-or-later (libkirk, aemu_postoffice), GPL (xBRZ) and others listed in each component | https://github.com/hrydgard/ppsspp |
 | PPSSPP's system files (`system/PPSSPP`): game fixes, dialog languages and font, VFPU tables, game list | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp |
 | PPSSPP's PSP fonts (`system/PPSSPP/flash0/font`) | No licence stated: in PPSSPP's repository, made by its contributors with pgftool from fonts it does not name | https://github.com/hrydgard/ppsspp |
+| Standalone PPSSPP (`ppsspp/PPSSPPSDL`: master at ad7d2994573f with PaperPlane's patches, PaperPlane's `packages/ppsspp-standalone`) | GPL-2.0-or-later; with its libkirk (GPL-3.0-or-later), xBRZ (GPL) and aemu_postoffice (GPL-3.0-or-later) the program as built is GPL-3.0-or-later | https://github.com/hrydgard/ppsspp |
+| Code built into standalone PPSSPP: its copy of FFmpeg 3.0.2's parts (`ext/ffmpeg`, without FFmpeg's GPL parts) | LGPL-2.1-or-later | https://github.com/hrydgard/ppsspp |
+| Code built into standalone PPSSPP: the core's `ext/` components above (without libretro-common) and nanosvg | As for the core; nanosvg Zlib | https://github.com/hrydgard/ppsspp, https://github.com/hrydgard/nanosvg |
+| SDL 3.4.22, linked into standalone PPSSPP (with PaperPlane's patches) | Zlib | https://github.com/libsdl-org/SDL |
+| Standalone PPSSPP's files (`ppsspp/assets`): UI atlases and pictures, shaders, sounds, themes | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp |
+| Fonts in standalone PPSSPP's files: Roboto, Inconsolata | Apache-2.0 (Roboto), OFL-1.1 (Inconsolata) | https://github.com/hrydgard/ppsspp |
 
 ## Art Book Next theme
 

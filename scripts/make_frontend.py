@@ -4,8 +4,8 @@ python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx|rg
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
-(src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), RetroArch's assets and
-Art Book Next's files. The overlay: the files rendered from frontend/templates with the chip's values
+(src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
+emulators (PPSSPP's, under ppsspp/), RetroArch's assets and Art Book Next's files. The overlay: the files rendered from frontend/templates with the chip's values
 (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay: the H700's controller profiles) and those
 every chip takes from frontend/shared/overlay (SHARED). Beside them games-readme.txt and frontend.json. No libraries,
 Mesa or kernel modules: PaperPlane's builder stages those. RetroArch and the cores are PaperPlane's packages, staged into
@@ -66,10 +66,11 @@ def game_dirs(chip):
 # The overlay files every chip's folder has, kept in frontend/shared/overlay (PaperPlane's
 # tools/build_busybox_h700.sh reads that folder whole for its start-up test): start.sh (one for every chip:
 # PaperPlane's frontend slot, no library path; the RK3326's /bin/busybox-boot is the builder's link to the full
-# BusyBox), the Ports' RetroArch wrapper at /usr/bin/retroarch and its settings, and the PortMaster installer.
+# BusyBox), the Ports' RetroArch wrapper at /usr/bin/retroarch and its settings, the PortMaster installer, and the
+# launcher of standalone PPSSPP (src/features/psp_sa.h).
 SHARED_DIR = os.path.join("frontend", "shared", "overlay")
 SHARED = ["frontend/paperplane/start.sh", "frontend/paperplane/pm-install.py", "frontend/paperplane/retroarch-ports.cfg",
-          "usr/bin/retroarch"]
+          "usr/bin/retroarch", "frontend/paperplane/run-ppsspp.sh"]
 
 CHIPS = {
     "rk3326": {
@@ -109,6 +110,16 @@ CHIPS = {
     },
 }
 EXECUTABLE = ("pp-menu", "pp-media", "retroarch")
+
+
+def aarch64_elf_bytes(head):
+    """aarch64_elf for a file's first bytes."""
+    if len(head) < 64 or head[:4] != b"\x7fELF" or head[4] != 2 or head[5] != 1:
+        return None
+    e_type, e_machine = struct.unpack_from("<HH", head, 16)
+    if e_machine != 183:
+        return None
+    return "exec" if e_type == 2 else "dyn" if e_type == 3 else None
 
 
 # The Art Book Next theme: its folder, beside the menu and apart from it (its own licences:
@@ -162,15 +173,8 @@ def noncommercial_note(parts):
 def aarch64_elf(path):
     """'exec' for an AArch64 executable (ET_EXEC), 'dyn' for a PIE or a shared object (ET_DYN),
     None for anything that is not a 64-bit little-endian AArch64 ELF."""
-    import struct
     with open(path, "rb") as fh:
-        head = fh.read(64)
-    if len(head) < 64 or head[:4] != b"\x7fELF" or head[4] != 2 or head[5] != 1:
-        return None
-    e_type, e_machine = struct.unpack_from("<HH", head, 16)
-    if e_machine != 183:
-        return None
-    return "exec" if e_type == 2 else "dyn" if e_type == 3 else None
+        return aarch64_elf_bytes(fh.read(64))
 
 
 def sha_file(path):
@@ -236,6 +240,7 @@ def pack(chip, args, cfg=None, pins=None):
         files.update(theme_files(chip))
     nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + ([NONCOMMERCIAL_THEME] if with_theme else [])
     made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
+    executable = set(EXECUTABLE)  # and the standalone emulators' programs (below)
     # The first start's theme picker's previews (scripts/build_previews.py): one pack per screen size of the frontend's
     # devices, with Art Book Next's when the theme is packed.
     themes = [t for t in build_previews.THEMES if with_theme or t != "art-book-next"]
@@ -282,6 +287,27 @@ def pack(chip, args, cfg=None, pins=None):
                 if not m.isfile() or m.name.startswith("/") or ".." in m.name.split("/"):
                     fail(f"{path}: {m.name}: not a plain file in a folder of its own")
                 made["system/" + m.name] = t.extractfile(m).read()
+    # A system's standalone emulator (stage_packages.STANDALONE: PPSSPP's), from its archive as its lock says, under its
+    # folder (ppsspp/: /frontend/paperplane/ppsspp, the menu's psp_sa.h). Plain files only; its program executable.
+    for rel, folder, program in stage_packages.standalone_archives(chip):
+        path, key = os.path.join(ROOT, rel), "standalone/" + os.path.basename(rel)
+        if not os.path.isfile(path):
+            fail(f"missing {path}: {c['build']['packages']}")
+        if key not in pins:
+            fail(f"{path} has no lock (PaperPlane's locks/packages/ppsspp-standalone/pins.json)")
+        if sha_file(path) != pins[key]:
+            fail(f"{path} is not as its lock says (PaperPlane's locks/packages/ppsspp-standalone/pins.json): stage it "
+                 f"again ({c['build']['packages']})")
+        with tarfile.open(path) as t:
+            for m in t.getmembers():
+                if m.isdir():
+                    continue
+                if not m.isfile() or m.name.startswith("/") or ".." in m.name.split("/"):
+                    fail(f"{path}: {m.name}: not a plain file in a folder of its own")
+                made[folder + m.name] = t.extractfile(m).read()
+        if program not in made or aarch64_elf_bytes(made[program]) != "dyn":
+            fail(f"{path}: no dynamic AArch64 program {program[len(folder):]}")
+        executable.add(program)
     # The chip's rendered files (frontend/templates, frontend/chips/<chip>.json): none may also be a chip or shared file.
     try:
         rendered = render_frontend.render(chip, args.device)
@@ -311,7 +337,7 @@ def pack(chip, args, cfg=None, pins=None):
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
         for arc, src in list(files.items()) + list(made.items()):
             info = zipfile.ZipInfo(arc, date_time=(2026, 11, 7, 0, 0, 0))
-            binary = arc in EXECUTABLE
+            binary = arc in executable
             info.external_attr = (0o755 if binary else 0o644) << 16
             if arc in made:
                 z.writestr(info, made[arc])

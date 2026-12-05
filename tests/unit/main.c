@@ -14,6 +14,7 @@ int main(void)
 	test_settings();
 	test_settings_video();
 	test_settings_button_sounds();
+	test_settings_psp_emulator();
 	test_resume();
 	test_resume_screen();
 	test_recent();

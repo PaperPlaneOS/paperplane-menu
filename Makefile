@@ -70,6 +70,8 @@ SRC_RESUME = src/features/resume.c
 # The game switcher (src/features/switcher.h, recent.h): Recent games and its list, after a game and on Fn/Menu: never
 # before the first frame.
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c
+# Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.
+SRC_PSP = src/features/psp_sa.c
 # The Art Book Next theme, last of all: the carousel systems screen, its theme file's parser, its
 # pack's reader, its drawing and its LZ4 decoder. Only that theme runs any of it, never before the first frame.
 SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
@@ -80,10 +82,10 @@ SRC_ITEST = src/features/input_test.c
 # The first start's theme picker (src/features/theme_picker.h), after that: only a start without a saved theme runs it.
 SRC_PICKER = src/features/theme_picker.c
 SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
+  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
+  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/theme_test.c tests/unit/hints_test.c \

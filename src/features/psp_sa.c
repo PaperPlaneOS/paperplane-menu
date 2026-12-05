@@ -1,0 +1,59 @@
+/* PaperPlane menu: standalone PPSSPP (psp_sa.h). GPL-2.0-only, see LICENSE. */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "pp.h"
+#include "psp_sa.h"
+
+static int g_available = -1;
+
+int pp_psp_sa_available(void)
+{
+	if (g_available < 0) {
+		char path[600];
+		struct stat st;
+		snprintf(path, sizeof path, "%s/PPSSPPSDL", pp_env("PP_PSP_DIR", PP_PSP_SA_DIR));
+		g_available = stat(path, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR);
+	}
+	return g_available;
+}
+
+pid_t pp_psp_sa_spawn(const char *rom, char **env, const char *turn)
+{
+	static char *const sh = "/bin/sh";
+	const char *launcher = pp_env("PP_PSP_LAUNCHER", PP_PSP_SA_LAUNCHER);
+	size_t n = 0;
+	while (env[n]) n++;
+	char **own = calloc(n + 2, sizeof *own);
+	if (!own) return -1;
+	size_t k = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (!strncmp(env[i], "MALLOC_ARENA_MAX=", 17) || !strncmp(env[i], "SDL_KMSDRM_ROTATION=", 20)) continue;
+		own[k++] = env[i];
+	}
+	if (turn) own[k++] = (char *)turn;
+	own[k] = NULL;
+	pid_t pid = fork();
+	if (pid == 0) {
+		/* The child of a process with threads: only async-signal-safe calls until execve. */
+		setpgid(0, 0);
+		struct sigaction dfl;
+		memset(&dfl, 0, sizeof dfl);
+		dfl.sa_handler = SIG_DFL;
+		sigaction(SIGPIPE, &dfl, NULL); /* the menu ignores it */
+		int null_fd = open("/dev/null", O_RDONLY);
+		if (null_fd >= 0) dup2(null_fd, 0);
+		char *argv[] = { sh, (char *)launcher, (char *)rom, NULL };
+		execve(sh, argv, own);
+		_exit(127);
+	}
+	if (pid > 0) setpgid(pid, pid); /* set on both sides: the group exists before the menu signals it */
+	free(own);
+	return pid;
+}

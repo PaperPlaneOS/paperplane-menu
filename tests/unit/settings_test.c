@@ -29,7 +29,7 @@ void test_settings(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\n");
+	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=retroarch\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -236,7 +236,7 @@ void test_settings_view_accent(void)
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
 	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\n");
+	                                   "button_sounds=on\npsp_emulator=retroarch\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
 		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {
@@ -385,4 +385,35 @@ void test_settings_button_sounds(void)
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, 1)); CHECK_EQ(s.button_sounds, 1);
 	pp_setting_value(&s, SET_BUTTON_SOUNDS, v, sizeof v); CHECK_STR(v, "On");
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, -1)); CHECK_EQ(s.button_sounds, 0);
+}
+
+/* Settings > PSP emulator (psp_sa.h): RetroArch by default and for a file from before; the word kept through a write
+ * and a read; the row after "Game switcher"; Left and Right flip it. */
+void test_settings_psp_emulator(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[32];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
+	parse(&s, "volume=3\nbutton_sounds=off\n"); /* a file from before: RetroArch */
+	CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
+	parse(&s, "psp_emulator=standalone\n");
+	CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
+	parse(&s, "psp_emulator=fast\n"); /* not a value: left as it was */
+	CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nbutton_sounds=off\npsp_emulator=standalone\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK_EQ(t.psp_emulator, PSP_STANDALONE);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	parse(&s, "psp_emulator=retroarch\n");
+	CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
+	CHECK_STR(pp_setting_label(SET_PSP_EMULATOR), "PSP emulator");
+	CHECK_EQ(SET_PSP_EMULATOR, SET_GAME_SWITCHER + 1);
+	pp_setting_value(&s, SET_PSP_EMULATOR, v, sizeof v); CHECK_STR(v, "RetroArch");
+	CHECK(pp_setting_step(&s, SET_PSP_EMULATOR, 1)); CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
+	pp_setting_value(&s, SET_PSP_EMULATOR, v, sizeof v); CHECK_STR(v, "Standalone");
+	CHECK(pp_setting_step(&s, SET_PSP_EMULATOR, -1)); CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
+	CHECK(pp_setting_step(&s, SET_PSP_EMULATOR, -1)); CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
 }

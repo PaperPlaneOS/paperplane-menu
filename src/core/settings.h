@@ -10,6 +10,9 @@ enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
 /* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid"
  * (the grid) or "Art Book Next" (src/features/carousel.h). */
 enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, PP_VIEW_COUNT };
+/* Settings > PSP emulator: "RetroArch" (PPSSPP's libretro core, the default) or "Standalone" (PPSSPP's own program,
+ * src/features/psp_sa.h). */
+enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
 
 /* Three timers in a chain: screen off after screen_off_s with no key, then suspend to RAM
  * sleep_after_s later (never while on the charger), then power off once asleep for
@@ -39,6 +42,7 @@ struct pp_settings {
 	                         and Fn/Menu on a home screen opens Recent games (recent.h). 0: neither */
 	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
 	                         (uisound.h); 0: the menu never opens the sound device for them */
+	int psp_emulator;     /* enum pp_psp_emulator: "PSP emulator", what runs a PSP game (psp_sa.h) */
 };
 
 #define PP_VOLUME_MAX 20
@@ -57,6 +61,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
+/* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has RetroArch. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
@@ -66,7 +71,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 /* The rows of the Settings page that can change. */
 enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
-	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
+	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_COUNT
 };
 const char *pp_setting_label(enum pp_setting_id id);

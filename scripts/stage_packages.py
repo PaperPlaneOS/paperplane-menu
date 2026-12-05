@@ -8,7 +8,9 @@ output is copied into out/ (an APFS clone), built first when the cache lacks it,
 in PaperPlane's locks/ says:
   --platform rk3326  out/retroarch/retroarch and out/cores/*.so (the A10 Mini V4 and the R36S; the default)
   --platform h700    out/h700-retroarch/retroarch and out/h700-cores/*.so (every H700 handheld)
-with a core's files for RetroArch's system folder (SYSTEM_FILES: PPSSPP's) in out/system-files or out/h700-system-files.
+with a core's files for RetroArch's system folder (SYSTEM_FILES: PPSSPP's) in out/system-files or out/h700-system-files,
+and a system's standalone emulator (STANDALONE: PPSSPP's, PaperPlane's ppsspp-standalone) in out/standalone or
+out/h700-standalone.
 The cores are those of the chip's systems (src/core/systems.h). Environment: PAPERPLANE_BASE (default ../paperplane),
 and PaperPlane's PP_CACHE, PP_DL and PP_OFFLINE."""
 import argparse
@@ -39,6 +41,11 @@ CORE_PACKAGE = dict(CORES)
 # files the packer puts under system/ (/frontend/paperplane/system on the image; the menu's systems.c pp_system_dir).
 SYSTEM_FILES = {"ppsspp_libretro.so": "ppsspp-system.tar"}
 SYSTEM_OUT = {"rk3326": "out/system-files", "h700": "out/h700-system-files"}
+# A system's standalone emulator, by the core of that system: its package and its archive, staged into the chip's
+# STANDALONE_OUT, whose files the packer puts under its folder (ppsspp/: /frontend/paperplane/ppsspp on the image; the
+# menu's src/features/psp_sa.h). The program in it is executable.
+STANDALONE = {"ppsspp_libretro.so": ("ppsspp-standalone", "ppsspp-standalone.tar", "ppsspp/", "ppsspp/PPSSPPSDL")}
+STANDALONE_OUT = {"rk3326": "out/standalone", "h700": "out/h700-standalone"}
 
 
 class StageError(Exception):
@@ -76,7 +83,16 @@ def wanted(chip, only=None):
         out += [(os.path.join(cores_dir, c), f"{CORE_PACKAGE[c]}:{chip}", c) for c in cores_of(chip)]
         out += [(os.path.join(SYSTEM_OUT[chip], SYSTEM_FILES[c]), f"{CORE_PACKAGE[c]}:{chip}", SYSTEM_FILES[c])
                 for c in cores_of(chip) if c in SYSTEM_FILES]
+        out += [(os.path.join(STANDALONE_OUT[chip], STANDALONE[c][1]), f"{STANDALONE[c][0]}:{chip}", STANDALONE[c][1])
+                for c in cores_of(chip) if c in STANDALONE]
     return out
+
+
+def standalone_archives(chip):
+    """[(the archive's path in out/, its folder in the zip, its program's path in the zip)] for the chip's systems that
+    have a standalone emulator."""
+    return [(os.path.join(STANDALONE_OUT[chip], STANDALONE[c][1]), STANDALONE[c][2], STANDALONE[c][3])
+            for c in cores_of(chip) if c in STANDALONE]
 
 
 def system_archives(chip):
@@ -85,8 +101,8 @@ def system_archives(chip):
 
 
 def pins(chip):
-    """{"retroarch": sha256, "cores/<file>": sha256, "system-files/<archive>": sha256} for the chip: PaperPlane's locks
-    (the packer's check)."""
+    """{"retroarch": sha256, "cores/<file>": sha256, "system-files/<archive>": sha256, "standalone/<archive>": sha256} for
+    the chip: PaperPlane's locks (the packer's check)."""
     p = pkg()
     out = {}
     for rel, target, output in wanted(chip):
@@ -95,6 +111,8 @@ def pins(chip):
             raise StageError(f"{target} {output}: no lock in PaperPlane's locks/")
         if output == "retroarch":
             out["retroarch"] = lock[0]
+        elif output in [v[1] for v in STANDALONE.values()]:
+            out["standalone/" + output] = lock[0]
         else:
             out[("system-files/" if output in SYSTEM_FILES.values() else "cores/") + output] = lock[0]
     return out
@@ -105,7 +123,8 @@ def sources(chip):
     core's (and its submodules'), by the names the menu's pins had."""
     import json
     out = {}
-    targets = ["retroarch"] + [CORE_PACKAGE[c] for c in cores_of(chip)]
+    targets = ["retroarch"] + [CORE_PACKAGE[c] for c in cores_of(chip)] + [STANDALONE[c][0] for c in cores_of(chip)
+                                                                            if c in STANDALONE]
     for name in targets:
         with open(os.path.join(BASE, "packages", name, "package.json")) as fh:
             recipe = json.load(fh)

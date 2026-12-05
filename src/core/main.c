@@ -47,6 +47,7 @@
 #include "worker.h"
 #include "readahead.h"
 #include "ports.h"
+#include "psp_sa.h"
 #include "drm_abi.h"
 #include "hdmi.h"
 #include "sleep_h700.h" /* the H700's rtc1 alarm, and the RG SP's test-only record and loop (chip.h) */
@@ -152,6 +153,10 @@ static struct { int frames, after, label, box; } g_swx;
 static pid_t g_game_group;
 static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group : pid, sig); }
 #define REQ_IS_PORT(r) ((r) && ((r)->sys->flags & PP_SYS_F_PORTS))
+/* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port, and as
+ * for a port no resume state, no game switcher save and no relaunch after a switch of output. */
+static int g_game_sa;
+#define REQ_NOT_RA(r) (REQ_IS_PORT(r) || g_game_sa)
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
 static int g_sleeploop_n, g_sleeploop_gap;
@@ -1202,7 +1207,7 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 	g_switch.asked = 1;
 	g_switch.to_tv = to_tv;
 	g_switch.resume = 0;
-	if (g_game_req && !REQ_IS_PORT(g_game_req)) {
+	if (g_game_req && !REQ_NOT_RA(g_game_req)) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
 		snprintf(path, sizeof path, "%s/resume-result", run);
@@ -1331,7 +1336,7 @@ static int switch_after_game(const struct pp_launch_req *req, int rc)
 	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 500);
 	hdmi_probe_done();
 	hdmi_sync("game");
-	if (!req || REQ_IS_PORT(req) || g_got_term || g_poweroff_after_game) return 0;
+	if (!req || REQ_NOT_RA(req) || g_got_term || g_poweroff_after_game) return 0;
 	return ok ? 1 : !started ? 2 : 0;
 }
 
@@ -1364,7 +1369,7 @@ static int hdmi_after_game(const struct pp_launch_req *req, int rc, int deferred
 	hdmi_check_output("game_exit", 1);
 	if (!deferred) return 0;
 	snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
-	int again = g_tv != was_tv && req && !REQ_IS_PORT(req) && g_switch_launch == 1 && rc != 0 &&
+	int again = g_tv != was_tv && req && !REQ_NOT_RA(req) && g_switch_launch == 1 && rc != 0 &&
 	            rc != PP_RESUME_LOAD_FAILED && access(path, F_OK) == 0;
 	pp_log_event("game_switch_deferred", "ended=1 rc=%d to=%s relaunch=%d", rc, g_tv ? "tv" : "panel", again);
 	return again;
@@ -1647,6 +1652,28 @@ static pid_t spawn_port(const struct pp_launch_req *req)
 	return pid;
 }
 
+/* Settings > PSP emulator at Standalone (psp_sa.h): this launch in standalone PPSSPP. Only a PSP game started from its
+ * list or from Recent games without a state, on an image with the program, while the menu's picture and sound are on
+ * the device: a resumed game's state is RetroArch's, and the TV is RetroArch's (psp_sa.h). */
+static int psp_sa_wanted(const struct pp_launch_req *req)
+{
+	if (!req || strcmp(req->sys->folder, "PSP") || g_set.psp_emulator != PSP_STANDALONE || !pp_psp_sa_available())
+		return 0;
+	const char *why = g_resume_launch || g_switch_launch || g_sw_resume ? "resume" : g_tv || g_snd_tv ? "tv" : NULL;
+	if (why) pp_log_event("psp_standalone", "used=0 why=%s", why);
+	return !why;
+}
+
+/* The launcher with the game, in its own process group, with the game's environment; the panel's turn for SDL where it
+ * is mounted upside down (chip.h rot180_env, the menu's own turn: g_rot180). */
+static pid_t spawn_sa(const struct pp_launch_req *req)
+{
+	char **env = game_environment();
+	pid_t pid = pp_psp_sa_spawn(req->rom, env, pp_chip->rot180_env && g_rot180 ? pp_chip->rot180_env : NULL);
+	if (env != environ) free(env);
+	return pid;
+}
+
 /* The Ports list after a port or an install (PortMaster adds and removes scripts): Roms/PORTS read
  * again, and Ports shown or not by whether it has a script now. The other systems as they are. */
 static void ports_list_changed(void)
@@ -1685,8 +1712,8 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 	g_poweroff_after_game = 1;
 	g_poweroff_reason = reason;
 	g_resume_asked = 0;
-	if (REQ_IS_PORT(g_game_req)) {
-		/* a port: no resume state, no marker (the power-off alarm's wake in a port) */
+	if (REQ_NOT_RA(g_game_req)) {
+		/* a port or a standalone PSP game: no resume state, no marker (the power-off alarm's wake in a port) */
 	} else if (g_game_req && g_set.resume_game) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
@@ -1788,7 +1815,7 @@ static void switcher_prepare(const struct pp_launch_req *req)
 	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
 	int x, y;
 	g_sw_save = 0;
-	if (!req || REQ_IS_PORT(req) || !g_set.game_switcher) return;
+	if (!req || REQ_NOT_RA(req) || !g_set.game_switcher) return;
 	snprintf(dir, sizeof dir, "%s/" PP_RECENT_DIR, pp_games_root());
 	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
 		pp_log("switcher: %s: %s", dir, strerror(errno));
@@ -2027,12 +2054,15 @@ static void run_game(const struct pp_launch_req *req)
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[16];
 	char core[700] = "";
-	/* A port (ports.h): no core, no RetroArch settings, no read-ahead; the same hand-over and loop. */
+	/* A port (ports.h): no core, no RetroArch settings, no read-ahead; the same hand-over and loop. A standalone PSP
+	 * game (psp_sa.h): no core and no RetroArch settings either, and its own process group as a port's. */
 	int port = 0;
 	port = req && (req->sys->flags & PP_SYS_F_PORTS);
+	const int sa = g_game_sa = psp_sa_wanted(req);
+	const int own = port || sa;
 
 	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
-	if (req && !port && find_core(req->sys, core, sizeof core) < 0) {
+	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
 		char text[160];
 		pp_log_event("game_no_core", "system=%s core=%s", req->sys->folder, req->sys->core);
 		snprintf(text, sizeof text, "No core for this system: %s", req->sys->core);
@@ -2112,6 +2142,7 @@ static void run_game(const struct pp_launch_req *req)
 		else if (g_sw_resume)
 			snprintf(extra, sizeof extra, " switcher=1");
 		if (port) pp_log_event("port_launch", "script=%s", req->rom);
+		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s", req->sys->folder, req->rom);
 		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->folder, core, req->rom, extra);
 	}
 	else pp_log_event("ra_menu_launch", "saved=%d", atomic_load(&pp_startup.ra_saved));
@@ -2166,8 +2197,8 @@ static void run_game(const struct pp_launch_req *req)
 	 * open then could take master before RetroArch's own open. */
 	if (!g_sw_exit) vsync_stop();
 	g_vsync_in_game = 1;
-	g_pad_shared = 0; /* write_runtime_cfg says (a port: never) */
-	const char *runtime_cfg = port ? NULL : write_runtime_cfg(req ? req->sys : NULL);
+	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
+	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
 	} else {
@@ -2184,6 +2215,7 @@ static void run_game(const struct pp_launch_req *req)
 	g_game_t_launch = t_launch;
 	g_switch_deferred = 0;
 	if (port) pid = spawn_port(req);
+	else if (sa) pid = spawn_sa(req);
 	else pid = spawn_game(req, core, runtime_cfg);
 	if (pid < 0) pp_log("fork: %s", strerror(errno));
 	g_up_watch = pid > 0 && pp_display_is_kms(g_display) && !g_resume_launch;
@@ -2191,7 +2223,7 @@ static void run_game(const struct pp_launch_req *req)
 	memset(&g_swx, 0, sizeof g_swx);
 	if (g_sw_exit && pid > 0) pp_sw_exit_start();
 	else switcher_exit_end("no_game");
-	g_game_group = port && pid > 0 ? pid : 0;
+	g_game_group = own && pid > 0 ? pid : 0;
 
 	int status = 0, reaped = pid < 0;
 	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
@@ -2329,7 +2361,7 @@ static void run_game(const struct pp_launch_req *req)
 		pid_t group = g_game_group;
 		pp_ports_group_end(group, stop_asked != 0); /* gone before the display is taken back (ports.h) */
 		g_game_group = 0;
-		pp_ports_mounts_after(group);
+		if (port) pp_ports_mounts_after(group);
 	}
 
 	uint64_t t_exit = pp_now_ms();
@@ -2345,8 +2377,8 @@ static void run_game(const struct pp_launch_req *req)
 	pp_gpu_game_log("exit");
 #endif
 	pp_gpu_game_top(0); /* what pp_gpu_game_top(1) changed, put back (kernel_mainline.h) */
-	if (!port) log_ra_markers();
-	else if (pp_on_h700() && pp_testlog && req) pp_ports_log_sdl_lines(req->rom); /* H700 test boots: SDL's frame lines (ports.h) */
+	if (!own) log_ra_markers();
+	else if (port && pp_on_h700() && pp_testlog) pp_ports_log_sdl_lines(req->rom); /* H700 test boots: SDL's frame lines (ports.h) */
 	if (pp_chip->sleep_tests) {
 		loop_end("game_exit"); /* the sleep loop, test only */
 		ra_alsa_line();
@@ -2385,7 +2417,9 @@ static void run_game(const struct pp_launch_req *req)
 	 * state RetroArch could not load is not an error to show. */
 	/* A port's script often ends with its last command's status: only bash's own failures (126, 127) and a signal not
 	 * asked for are errors there; a quit (SIGTERM, SIGKILL, SIGINT: gptokeyb's hotkey+Start) is not (ports.h). */
-	int failed = !port ? rc != 0 : pp_ports_exit_failed(status, stop_asked != 0);
+	/* A standalone game: the launcher's exit code is PPSSPP's (124 after its watchdog); a stop the menu asked for is no
+	 * error there either. */
+	int failed = port ? pp_ports_exit_failed(status, stop_asked != 0) : sa ? rc != 0 && !stop_asked : rc != 0;
 #define GAME_FAILED failed
 	if (!g_got_term && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
 	    !((g_resume_launch || SWITCH_LAUNCH || g_sw_resume) && rc == PP_RESUME_LOAD_FAILED)) {
@@ -2410,7 +2444,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_idle_input(&g_idle, idle_now()); /* the game had the buttons: idle starts again now */
 	pp_status_pause(0);
 	pp_worker_pause(0);
-	if (!port) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's output is on GAMES already */
+	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	pp_worker_save_kernel_log();
 	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
 	pp_worker_flush_log();

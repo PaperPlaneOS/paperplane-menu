@@ -28,6 +28,7 @@
 #include "bt.h"
 #include "bt_screen.h"
 #include "ports.h"
+#include "psp_sa.h"
 #include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
 #include "hotkeys.h"
@@ -421,16 +422,17 @@ static struct {
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume
- * game", "Set time automatically" after "Time zone", and About last. Appearance: the systems page's look and its game
+ * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", and About last. Appearance: the systems page's look and its game
  * video. Network: Wi-Fi, Bluetooth, SSH. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
 static const char *const g_tab_names[TAB_COUNT] = { "General", "Appearance", "Network", "Hotkeys", "Apps" };
 #define ROW_END (-1)
-#define ROWS_MAX 14 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 15 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
-	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, ROW_ABOUT, ROW_END },
+	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
+	  ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
@@ -445,7 +447,7 @@ _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selecte
 
 /* Whether the device has the row. Wi-Fi, SSH, the time and file transfer: on an image whose base has them (wifi.h,
  * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Auto power off: with rtc1's wake alarm on the
- * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; Show game video and its audio: with box art and
+ * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show game video and its audio: with box art and
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
  * Roms/PORTS/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
@@ -463,6 +465,8 @@ static int row_shown(int kind)
 		return !pp_on_h700();
 	case SET_RESUME_GAME: case SET_GAME_SWITCHER: case ROW_RA_MENU: case ROW_RA_RESET:
 		return 1;
+	case SET_PSP_EMULATOR: /* an image with standalone PPSSPP (psp_sa.h) */
+		return pp_psp_sa_available();
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO:
 		return 1;
 	case ROW_FILES:
@@ -505,7 +509,7 @@ static void log_settings_rows(void)
 		{ SET_BUTTON_SOUNDS, "button-sounds" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
-		{ SET_GAME_SWITCHER, "game-switcher" },
+		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },

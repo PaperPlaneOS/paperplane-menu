@@ -40,6 +40,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->resume_game = 1;
 	s->game_switcher = 1;
 	s->button_sounds = 1;
+	s->psp_emulator = PSP_RETROARCH;
 }
 
 /* on or off, and nothing else. -1 if neither. */
@@ -152,6 +153,9 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "button_sounds")) {
 		int b = on_off(v);
 		if (b >= 0) s->button_sounds = b;
+	} else if (!strcmp(k, "psp_emulator")) {
+		if (is_word(v, "retroarch")) s->psp_emulator = PSP_RETROARCH;
+		else if (is_word(v, "standalone")) s->psp_emulator = PSP_STANDALONE;
 	} else if (!strcmp(k, "text_size")) {
 		if (is_word(v, "normal")) s->text_size = 0;
 		else if (is_word(v, "large")) s->text_size = 1;
@@ -187,14 +191,15 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n"
-		"game_switcher=%s\nbutton_sounds=%s\n",
+		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n",
 		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
 		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
 		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
 		s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
-		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off");
+		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
+		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch");
 	return n < 0 || (size_t)n >= len ? -1 : n;
 }
 
@@ -206,6 +211,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		"Power button (hold)",
 		/* Resume into game (resume.h). */
 		"Resume game", "Game switcher",
+		"PSP emulator",
 		"Clock", "Time zone",
 		"Show game video", "Game video audio",
 		"Theme", "Accent colour",
@@ -267,6 +273,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_CLOCK: snprintf(out, len, "%s", s->clock == CLOCK_12 ? "12-hour" : s->clock == CLOCK_OFF ? "Off" : "24-hour"); break;
 	case SET_RESUME_GAME: snprintf(out, len, "%s", s->resume_game ? "On" : "Off"); break;
 	case SET_GAME_SWITCHER: snprintf(out, len, "%s", s->game_switcher ? "On" : "Off"); break;
+	case SET_PSP_EMULATOR: snprintf(out, len, "%s", s->psp_emulator == PSP_STANDALONE ? "Standalone" : "RetroArch"); break;
 	case SET_BUTTON_SOUNDS: snprintf(out, len, "%s", s->button_sounds ? "On" : "Off"); break;
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? "On" : "Off"); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? "On" : "Off"); break;
@@ -327,6 +334,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_CLOCK: s->clock = (s->clock + (dir > 0 ? 1 : 2)) % 3; return 1;
 	case SET_RESUME_GAME: s->resume_game = !s->resume_game; return 1;
 	case SET_GAME_SWITCHER: s->game_switcher = !s->game_switcher; return 1;
+	case SET_PSP_EMULATOR: s->psp_emulator = s->psp_emulator == PSP_STANDALONE ? PSP_RETROARCH : PSP_STANDALONE; return 1;
 	case SET_BUTTON_SOUNDS: s->button_sounds = !s->button_sounds; return 1;
 	case SET_GAME_VIDEO: s->game_video = !s->game_video; return 1;
 	case SET_GAME_VIDEO_AUDIO: s->game_video_audio = !s->game_video_audio; return 1;
