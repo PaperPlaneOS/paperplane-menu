@@ -4727,13 +4727,16 @@ class TestHdmi(Sleepy):
         tv_write_png(os.path.join(TOUR, "hdmi-art-book-next-on-tv.png"), self.tv_frame("tv"))
 
     def picker_previews(self):
-        """The theme picker's previews for the RG SP's 720x480 (scripts/build_previews.py, drawn by this build), in a
-        folder for PP_THEME_PREVIEWS."""
+        """The theme picker's previews for the RG SP's 720x480 as the build makes them (python3 -I
+        scripts/build_previews.py --platform h700, the suites' build-theme step), in a folder for PP_THEME_PREVIEWS."""
         import build_previews
+        screens = os.path.join(ROOT, "out", "previews", "h700", "screens")
+        if not os.path.isdir(os.path.join(screens, "720x480")):
+            self.skipTest("run python3 -I scripts/build_previews.py --platform h700")
         top = os.path.join(self.tmp, "previews")
-        build_previews.make("h700", True, ["720x480"], os.path.join(top, "screens"), BIN, quiet=True)
+        os.makedirs(top)
         with open(os.path.join(top, "720x480.pack"), "wb") as fh:
-            fh.write(build_previews.pack_bytes("h700", "720x480", build_previews.THEMES, os.path.join(top, "screens")))
+            fh.write(build_previews.pack_bytes("h700", "720x480", build_previews.THEMES, screens))
         return {"PP_THEME_PREVIEWS": top, "PP_THEME_DIR": os.path.join(ROOT, "out", "theme", "art-book-next")}
 
     def test_the_theme_picker_on_the_tv(self):

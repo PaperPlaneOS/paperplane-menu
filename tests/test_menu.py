@@ -5771,14 +5771,18 @@ class TestThemePicker(Base):
 
     @classmethod
     def setUpClass(cls):
+        """The previews as the build makes them (python3 -I scripts/build_previews.py --platform rk3326, the suites'
+        build-theme step: its picture tool is the Mac's, so the Linux run takes them as made), packed with and without
+        Art Book Next's."""
         import build_previews
+        screens = os.path.join(ROOT, "out", "previews", "rk3326", "screens")
+        if not os.path.isdir(os.path.join(screens, cls.SIZE)):
+            raise unittest.SkipTest("run python3 -I scripts/build_previews.py --platform rk3326")
         cls.top = tempfile.mkdtemp(prefix="pp-menu-previews-")
-        build_previews.make("rk3326", True, [cls.SIZE], os.path.join(cls.top, "screens"), BIN, quiet=True)
         cls.packs = {}
         for name, themes in (("all", build_previews.THEMES), ("hangar", build_previews.THEMES[1:])):
             d = os.path.join(cls.top, name)
-            touch(os.path.join(d, cls.SIZE + ".pack"),
-                  build_previews.pack_bytes("rk3326", cls.SIZE, themes, os.path.join(cls.top, "screens")))
+            touch(os.path.join(d, cls.SIZE + ".pack"), build_previews.pack_bytes("rk3326", cls.SIZE, themes, screens))
             cls.packs[name] = d
 
     @classmethod
