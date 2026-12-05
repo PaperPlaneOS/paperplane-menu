@@ -101,6 +101,8 @@ FAKE_RA = """#!/bin/sh
 printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 env > "$PAPERPLANE_RUN/ra-env"
 echo "PP_TIMING ra_main 1000"
+# 0009-alsa-stream-figures.patch's line, with FAKE_RA_AUDIO set.
+[ -z "${FAKE_RA_AUDIO:-}" ] || echo "PP_AUDIO $FAKE_RA_AUDIO"
 # 0003-resume-into-game.patch's part (saved as 0008-game-switcher.patch saves). At a quit with the menu's request (its
 # first line the state's path; its second line, the Saving label's, or none, appended to ra-requests): the state (FAKE_RESUME_RESULT=ok, the default),
 # with FAKE_SCREEN_FILE the screen file beside it, or that result as it is (fresh, unsupported, none, failed why=x), in
@@ -1004,11 +1006,13 @@ class TestSystemsSettingsAndPower(Base):
             self.assertIn(os.path.join(self.cores, core), args)
             self.assertIn(os.path.join(self.games, "Roms", system), args)
             self.assertEqual(cfg.count('audio_driver = "alsathread"\n'), 1 if system == "DC" else 0)
+            self.assertNotIn("audio_latency", cfg)  # PSP's only
 
     def test_psp_with_its_settings_and_its_files(self):
         """PSP (PPSSPP), on the rk3326's list as on the H700's: .cso .chd .iso .pbp listed, not .elf, .prx or .zip; its
         own options file written once with PaperPlane's settings, kept after a change; RetroArch's system folder is the
-        image's PPSSPP files (systems.c pp_system_dir), even with a Bios/PSP folder; RetroArch's own sound driver."""
+        image's PPSSPP files (systems.c pp_system_dir), even with a Bios/PSP folder; RetroArch's own sound driver with a
+        128 ms buffer (no other system gets one). RetroArch's line on its sound stream comes into the menu's log."""
         for name in ("A.elf", "B.prx", "C.zip", "D.cso", "E.chd", "F.iso", "G.pbp"):
             touch(os.path.join(self.games, "Roms", "PSP", name))
         os.makedirs(os.path.join(self.games, "Bios", "PSP"))
@@ -1017,8 +1021,9 @@ class TestSystemsSettingsAndPower(Base):
                 'ppsspp_auto_frameskip = "enabled"\nppsspp_frameskip = "1"\nppsspp_lazy_texture_caching = "enabled"\n'
                 'ppsspp_skip_gpu_readbacks = "enabled"\nppsspp_spline_quality = "Low"\n'
                 'ppsspp_texture_anisotropic_filtering = "disabled"\n')
+        figures = "driver=alsa ms=60000 frames=2600000 hz=44100 xruns=3 events=3 wait_ms=41000 buffer=6144 period=1024"
         for game, keys in (("D.cso", ""), ("G.pbp", "press DOWN\n" * 3)):
-            r = self.menu.go("waitall\npress A\nwait\n" + keys + "press A\nquit\n")
+            r = self.menu.go("waitall\npress A\nwait\n" + keys + "press A\nquit\n", env={"FAKE_RA_AUDIO": figures})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             with open(os.path.join(self.run_dir, "ra-args")) as fh:
                 args = fh.read()
@@ -1029,6 +1034,9 @@ class TestSystemsSettingsAndPower(Base):
             self.assertIn('system_directory = "/frontend/paperplane/system"\n', cfg)
             self.assertIn(f'core_options_path = "{opts}"', cfg)
             self.assertNotIn("audio_driver", cfg)
+            self.assertEqual(cfg.count("audio_latency"), 1)
+            self.assertIn('audio_latency = "128"\n', cfg)
+            self.assertIn(" game_audio " + figures + "\n", r.stdout)
             with open(opts) as fh:
                 self.assertEqual(fh.read(), want)
             want = want.replace('"Low"', '"High"')  # a change made in RetroArch's menu: kept at the next launch

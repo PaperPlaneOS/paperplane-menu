@@ -238,6 +238,11 @@ for drv in alsa alsathread; do
   case "$(swresult)" in "ok "*" muted=1 screen="*) [ $rc = 0 ] && [ -e $AUTO ] && ok "switcher with $drv: sound closed, saved, rc 0" \
     || bad "switcher with $drv: rc=$rc";; *) bad "switcher with $drv: '$(swresult)'"; grep -i alsa $W/snd-$drv.log | head -5;; esac
 done
+#    The alsa driver's line on its stream when it closes (0009-alsa-stream-figures.patch), which the menu copies as
+#    game_audio: written frames, at the stream's rate.
+grep -qE '^PP_AUDIO driver=alsa ms=[0-9]+ frames=[1-9][0-9]* hz=[1-9][0-9]* xruns=[0-9]+ events=[0-9]+ wait_ms=[0-9]+ buffer=[1-9][0-9]* period=[1-9][0-9]*$' \
+  $W/snd-alsa.log && ok "alsa: the stream's figures at its close ($(grep '^PP_AUDIO' $W/snd-alsa.log | head -1))" \
+  || { bad "alsa: no PP_AUDIO line"; grep -i 'PP_AUDIO\|alsa' $W/snd-alsa.log | tail -5; }
 #    A core whose own thread pushes sound without a pause (as Flycast's emulation thread): every push turned away and
 #    the ones under way finished before the driver closes; RetroArch ends normally, the state saved. Five quits each.
 gcc -O2 -shared -fPIC -pthread -o $W/thread_libretro.so /repo/tests/ra_thread_core.c && printf 'game' > $W/roms/test.thr \

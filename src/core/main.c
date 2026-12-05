@@ -718,6 +718,11 @@ static void log_ra_markers(void)
 		unsigned long long ms;
 		if (sscanf(line, "PP_TIMING %63s %llu", name, &ms) == 2)
 			pp_log_event(name, "ms=%llu from_retroarch", ms);
+		else if (!strncmp(line, "PP_AUDIO ", 9)) { /* RetroArch's patch 0009: the game's sound stream, as it closed */
+			line[strcspn(line, "\r\n")] = 0;
+			line[300] = 0;
+			pp_log_event("game_audio", "%s", line + 9);
+		}
 		else if (pp_ra_saved_line(line, saved)) {
 			atomic_store(&pp_startup.ra_saved, 1);
 			pp_log_event("ra_config_saved", "path=%s", saved);
