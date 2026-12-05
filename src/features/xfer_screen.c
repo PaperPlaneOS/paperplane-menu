@@ -477,3 +477,9 @@ void pp_xsc_draw(pp_px accent)
 		}
 	}
 }
+
+int pp_xsc_nav(long long *v)
+{
+	v[0] = x.phase;
+	return 1;
+}

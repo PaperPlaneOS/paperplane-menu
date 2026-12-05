@@ -45,6 +45,8 @@ void pp_kb_set_text(struct pp_kb *kb, const char *text);
 /* The text is wiped (passwords). */
 void pp_kb_clear(struct pp_kb *kb);
 enum pp_kb_result pp_kb_key(struct pp_kb *kb, enum pp_btn b, int repeating);
+/* The key selection, the text and its cursor and the layer as one number: a key that changes none leaves it. */
+long long pp_kb_nav(const struct pp_kb *kb);
 /* The key under the cursor: its character (0 for a special key) and which special key. */
 int pp_kb_current(const struct pp_kb *kb, int *special);
 /* The characters of a row in the current layer (rows 0-3), for drawing and tests. */

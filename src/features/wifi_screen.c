@@ -547,3 +547,13 @@ void pp_wsc_draw(pp_px accent)
 		              pp_theme_hint(accent), COL_DIM);
 	}
 }
+
+int pp_wsc_nav(long long *v)
+{
+	v[0] = w.sel;
+	v[1] = w.pend;
+	v[2] = w.forget_ask;
+	v[3] = w.kb_open;
+	v[4] = w.kb_open ? pp_kb_nav(&w.kb) : 0;
+	return 5;
+}

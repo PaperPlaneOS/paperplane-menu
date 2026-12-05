@@ -1351,3 +1351,13 @@ void pp_fsc_draw(pp_px accent)
 	if (s.mode != M_BROWSE || (s.busy && (s.job == JOB_COPY || s.job == JOB_DELETE || s.job == JOB_BATCH)))
 		pp_marquee_hide(); /* a box over the rows */
 }
+
+int pp_fsc_nav(long long *v)
+{
+	v[0] = s.mode;
+	v[1] = s.sel;
+	v[2] = s.act_sel;
+	v[3] = s.busy;
+	v[4] = s.mode == M_KB ? pp_kb_nav(&s.kb) : 0;
+	return 5;
+}

@@ -67,6 +67,9 @@ enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
 void pp_sw_open(const char *root, void (*wake)(void));
 void pp_sw_close(void);
 int pp_sw_active(void);
+/* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;
+ * their count. */
+int pp_sw_nav(long long *v);
 enum pp_sw_act pp_sw_key(enum pp_btn b);
 /* Between the title bar and the footer, in pp_frame. */
 void pp_sw_draw(pp_px accent);

@@ -17,6 +17,9 @@
 
 void pp_bsc_open(uint64_t now);
 int pp_bsc_active(void);
+/* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;
+ * their count. */
+int pp_bsc_nav(long long *v);
 /* One press. Returns 1 when the screen closed: back to Settings. */
 int pp_bsc_key(enum pp_btn b, int repeating, uint64_t now);
 /* Reads ppbt's files when its timer is due. Returns 1 if anything shown changed. */

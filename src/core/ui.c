@@ -2525,6 +2525,21 @@ unsigned long long pp_ui_nav_sig(void)
 	return h ? h : 1;
 }
 
+unsigned long long pp_ui_move_sig(void)
+{
+	long long v[PP_NAV_MAX + 1];
+	int n = 0;
+	if (pp_sw_active()) { v[0] = 1; n = 1 + pp_sw_nav(v + 1); }
+	else if (pp_wsc_active()) { v[0] = 2; n = 1 + pp_wsc_nav(v + 1); }
+	else if (pp_bsc_active()) { v[0] = 3; n = 1 + pp_bsc_nav(v + 1); }
+	else if (pp_fsc_active()) { v[0] = 4; n = 1 + pp_fsc_nav(v + 1); }
+	else if (pp_xsc_active()) { v[0] = 5; n = 1 + pp_xsc_nav(v + 1); }
+	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
+	unsigned long long h = 1469598103934665603ull;
+	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);
+	return h ? h : 1;
+}
+
 /* ---- after Files changed something under Roms ---- */
 
 /* Folders replaced while the worker may still have had them: freed once it is done with them. */

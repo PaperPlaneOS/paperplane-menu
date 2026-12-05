@@ -20,6 +20,9 @@ struct pp_settings;
 /* set: the time zone and clock, for the dates Info shows; kept, not copied. */
 void pp_fsc_open(uint64_t now, const struct pp_settings *set);
 int pp_fsc_active(void);
+/* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;
+ * their count. */
+int pp_fsc_nav(long long *v);
 /* One press. Returns 1 when the screen closed: back to Settings. */
 int pp_fsc_key(enum pp_btn b, int repeating, uint64_t now);
 /* Takes a finished operation's results. Returns 1 if anything shown changed: a result, or the

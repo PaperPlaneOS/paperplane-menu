@@ -102,6 +102,9 @@ void pp_ui_repeating(int repeating); /* a held key does not wrap round the list 
  * dialog, or toggles a row the page keeps (Set time automatically, SSH); 0 while a screen with its own keys is open
  * (Wi-Fi, Bluetooth, Files, File transfer, Input test, Recent games), whose moves it does not see. */
 unsigned long long pp_ui_nav_sig(void);
+/* The same for the move keys, which also see the moves of the screens with their own keys (their pp_*_nav: Recent
+ * games, Wi-Fi, Bluetooth, Files, File transfer), so a held key ticks only when something moved there too. */
+unsigned long long pp_ui_move_sig(void);
 /* What the art area should show now, from memory only: active 0 when there is no art area
  * on screen. Returns w->active. */
 int pp_ui_media_want(struct pp_media_want *w);

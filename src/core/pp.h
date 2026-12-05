@@ -12,6 +12,9 @@
 
 typedef uint32_t pp_px; /* 0x00RRGGBB, the layout of DRM XRGB8888 */
 
+/* The most values a screen with its own keys gives for what its keys can move (its pp_*_nav; ui.h pp_ui_move_sig). */
+#define PP_NAV_MAX 8
+
 /* The screen's size in pixels, read from the display when it opens (screen.c): 0 x 0 before,
  * then the same for the whole run. Everything that lays out or draws reads it, and runs after
  * the display has opened.

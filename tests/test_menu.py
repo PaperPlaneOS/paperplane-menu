@@ -6431,6 +6431,30 @@ class TestButtonSounds(Base):
         self.assertLess(waits[1], 150000, r.stdout)
         self.assertNotIn("timeout=1", r.stdout)
 
+    def test_recent_games_tick_only_when_the_selection_moves_and_knock_once_at_the_end(self):
+        """Recent games with four games: Right held from the first ticks three times (one a move, in step with the
+        slide) and knocks once at the last however long it is held; Left held back the same; Up does nothing there:
+        one knock."""
+        sw = TestSwitcher.card.__get__(self)
+        self.recent = os.path.join(self.games, "PaperPlane", "recent")
+        self.list = os.path.join(self.recent, "recent.txt")
+        sw(*[(n, None, None) for n in ("A.gba", "B.gba", "C.gba", "D.gba")])
+        r = self.go(TestSwitcher.OPEN + "down RIGHT\nsleep 1500\nup RIGHT\nsleep 100\ndown LEFT\nsleep 1500\nup LEFT\n"
+                    "sleep 100\npress UP\nsleep 200\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("switcher_open", r.stdout)
+        self.assertEqual(self.sounds(r.stdout), ["move"] * 3 + ["bump"] + ["move"] * 3 + ["bump"] * 2, r.stdout)
+
+    def test_files_ticks_only_when_the_selection_moves(self):
+        """Files (a screen with its own keys): DOWN held from the top of the card's top folder ticks once a row and
+        knocks once at the last row."""
+        r = self.go(FILES_OPEN + "sleep 100\ndown DOWN\nsleep 2500\nup DOWN\nsleep 200\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        snd = self.sounds(r.stdout)
+        snd = snd[len(snd) - snd[::-1].index("confirm"):]  # after the A that opened Files
+        self.assertGreater(snd.count("move"), 0, r.stdout)
+        self.assertEqual(snd, ["move"] * snd.count("move") + ["bump"], r.stdout)
+
     def test_closed_before_a_sleep(self):
         r = self.go("waitall\npress A\nwait\npress DOWN\nsleep 50\npress POWER\nwaitsleep 1\nsleep 300\nquit\n",
                     env={"PP_FAKE_SLEEP": "1"})

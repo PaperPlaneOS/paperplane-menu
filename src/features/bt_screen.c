@@ -400,3 +400,11 @@ void pp_bsc_draw(pp_px accent)
 		              pp_theme_hint(accent), COL_DIM);
 	}
 }
+
+int pp_bsc_nav(long long *v)
+{
+	v[0] = s.sel;
+	v[1] = s.pend;
+	v[2] = s.forget_ask;
+	return 3;
+}

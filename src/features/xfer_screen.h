@@ -30,6 +30,9 @@ int pp_xfer_available(void);
 enum { XSC_KEEP = 0, XSC_CLOSED, XSC_OPEN_WIFI };
 void pp_xsc_open(uint64_t now);
 int pp_xsc_active(void);
+/* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;
+ * their count. */
+int pp_xsc_nav(long long *v);
 /* One press: XSC_KEEP, XSC_CLOSED (back to Settings), or XSC_OPEN_WIFI (closed: open the Wi-Fi
  * screen). */
 int pp_xsc_key(enum pp_btn b, int repeating, uint64_t now);

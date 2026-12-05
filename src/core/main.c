@@ -3607,13 +3607,15 @@ static void sounds_front(void)
 static enum pp_btn g_bump_btn = BTN_NONE_;
 
 /* The key's sound (uisound.h), from what it did: before and after are pp_ui_nav_sig around the key (0: a screen with
- * its own keys, whose moves are not seen: every key there counts as acting). A and B sound when they act; a move key
- * ticks when the selection or a setting moved, and knocks once a hold when it could not. Volume, Power, Start, Select
- * and Fn/Menu make no sound. */
+ * its own keys, whose A and B are not seen: every A or B there counts as acting), move_before and move_after
+ * pp_ui_move_sig (which sees those screens' moves too). A and B sound when they act; a move key ticks when the
+ * selection or a setting moved, and knocks once a hold when it could not. Volume, Power, Start, Select and Fn/Menu
+ * make no sound. */
 static void button_sound(enum pp_btn b, int repeat, enum pp_action act, unsigned long long before,
-                         unsigned long long after)
+                         unsigned long long after, unsigned long long move_before, unsigned long long move_after)
 {
 	int acted = before == 0 || before != after || act != ACT_NONE;
+	int moved = move_before == 0 || move_before != move_after || act != ACT_NONE;
 	if (!repeat) g_bump_btn = BTN_NONE_;
 	/* A that starts a game: only on a device already open. A first open would power the speaker up for 32 ms
 	 * just before the game's own open, and the launch would wait for it at the hand-over (pp_uisound_release). */
@@ -3625,7 +3627,7 @@ static void button_sound(enum pp_btn b, int repeat, enum pp_action act, unsigned
 		break;
 	case B_B: if (acted) pp_uisound_play(PP_SND_BACK); break;
 	case B_UP: case B_DOWN: case B_LEFT: case B_RIGHT: case B_L1: case B_R1: case B_L2: case B_R2:
-		if (acted) {
+		if (moved) {
 			g_bump_btn = BTN_NONE_;
 			pp_uisound_play(PP_SND_MOVE);
 		} else if (g_bump_btn != b) {
@@ -3649,16 +3651,16 @@ static void handle_press(enum pp_btn b, int repeat)
 	pp_marquee_restart(); /* a repeat too (draw.h) */
 	if (b == B_VOLUP || b == B_VOLDOWN) { volume_key(b, 0); return; }
 	pp_ui_repeating(repeat);
-	unsigned long long sig = pp_ui_nav_sig();
+	unsigned long long sig = pp_ui_nav_sig(), msig = pp_ui_move_sig();
 	enum pp_action act = pp_ui_key(b, pp_input_is_held(B_F), &req, &changed);
 	/* The sound is asked for before the action, which may be a game; a setting first, so that turning Button sounds
 	 * on sounds and turning it off does not. */
 	if (act == ACT_SETTING) {
 		apply_setting(changed);
-		button_sound(b, repeat, act, sig, pp_ui_nav_sig());
+		button_sound(b, repeat, act, sig, pp_ui_nav_sig(), msig, pp_ui_move_sig());
 		return;
 	}
-	button_sound(b, repeat, act, sig, pp_ui_nav_sig());
+	button_sound(b, repeat, act, sig, pp_ui_nav_sig(), msig, pp_ui_move_sig());
 	if (act == ACT_LAUNCH) run_game(&req);
 	else if (act == ACT_POWEROFF) power_off("button");
 	else if (act == ACT_REBOOT) restart("button");

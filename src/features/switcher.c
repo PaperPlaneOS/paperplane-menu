@@ -1108,3 +1108,10 @@ int pp_sw_layout_check(char *why, size_t whylen)
 	               "Recent games: the Resuming box does not fit");
 	return 0;
 }
+
+int pp_sw_nav(long long *v)
+{
+	v[0] = g_sel;
+	v[1] = g_count;
+	return 2;
+}

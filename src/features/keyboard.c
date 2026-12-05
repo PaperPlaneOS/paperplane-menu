@@ -381,3 +381,11 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 		}
 	}
 }
+
+long long pp_kb_nav(const struct pp_kb *kb)
+{
+	unsigned long long h = 1469598103934665603ull;
+	long long v[] = { kb->row, kb->col, kb->cur, kb->len, kb->view, kb->shift, kb->symbols, kb->hidden };
+	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = (h ^ (unsigned long long)v[i]) * 1099511628211ull;
+	return (long long)h;
+}
