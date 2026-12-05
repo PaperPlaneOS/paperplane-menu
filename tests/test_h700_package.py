@@ -303,7 +303,8 @@ class TestFolder(unittest.TestCase):
             home = os.path.join(stage, spec["root_path"].lstrip("/"))
             elfs = {rel: elf_deps.parse_file(os.path.join(home, rel)) for rel in spec["files"]}
             elfs = {rel: info for rel, info in elfs.items() if info is not None}
-            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "retroarch"} | {"cores/" + c for c in CORES})
+            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "retroarch", "ppsspp/PPSSPPSDL"} | {"cores/" + c for c in CORES})
+            self.assertEqual(os.stat(os.path.join(home, "ppsspp", "PPSSPPSDL")).st_mode & 0o777, 0o755)
             self.assertEqual({info.get("machine") for info in elfs.values()}, {"AArch64"})
             self.assertEqual([rel for rel in spec["files"] if "/lib/" in rel], [])
             # The builder's library set and Mesa, as its --libs stages them, with glvnd's set when PaperPlane has it
