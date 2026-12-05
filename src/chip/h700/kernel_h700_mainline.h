@@ -304,6 +304,15 @@ uint64_t pp_h700_first_frame_ms(void);
  * power-up takes effect when the prepare returns (up to about 50 ms, Proposed from the source).
  * The "P" warm-up only with the device's fact PP_CAP_SPEAKER_WARMUP (device_facts.h; 1 here, built in below). */
 
+/* ---- button sounds ---- */
+
+/* The silence before the first button sound after the speaker powered up (uisound.h): the PCM's prepare already
+ * waits 50 ms after the amplifier's enable GPIO (kernel patch 2010); the vendor's kernel waits 100 ms on every H700
+ * model (pa_pin_msleep_0 = <100> in the RG SP, RG35XX SP, RG34XX and RG40XX H trees of knulli's vendor-kernel
+ * image). 60 ms more starts the sound 110 ms after the enable. The RG SP's amplifier is up within 50 ms;
+ * the RG40XXH's start-up time is not known. */
+#define PP_SOUND_LEAD_MS 60
+
 /* ---- CPU and wake alarm ---- */
 
 /* CPU frequency is left to the kernel: nothing written. rtc0 is the PCF8563 and rtc1 the SoC's RTC (sun6i-rtc

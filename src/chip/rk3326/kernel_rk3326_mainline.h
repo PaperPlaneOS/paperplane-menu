@@ -122,6 +122,13 @@ int pp_sound_modules(void);
  * (only the Headphones pin follows the jack), so HP plays whether a jack is in or not.
  * ROCKNIX's R36S quirk file sets the same: DEVICE_PLAYBACK_PATH_SPK="HP". */
 #define PP_AUDIO_PATH_CTL "Playback Mux"
+/* The silence before the first button sound after the codec's path powered up (uisound.h). Linux 7.2's rk817 codec
+ * waits nowhere when DAPM powers the DAC, the charge pump and the headphone stages up, and the
+ * external amplifier behind them has an unknown start-up time; the vendor 4.4 tree of the A10 Mini V4 gives the codec
+ * spk-mute-delay-ms = <50> (used there only with an amplifier GPIO, which this board lacks). 100 ms:
+ * twice the vendor's wait, for the charge pump's settling on top. Without it the first sound after a
+ * power-up can come late or not at all on the A10 Mini V4. */
+#define PP_SOUND_LEAD_MS 100
 #define PP_AUDIO_PATH_ITEM "HP"
 #define PP_AUDIO_VOLUME_CTL "Master Playback Volume"
 /* The menu's 0-20 level as a register value, on the curve the menu had under the vendor 4.4 kernel, so a level sounds

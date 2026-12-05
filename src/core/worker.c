@@ -841,6 +841,7 @@ static void *worker_main(void *arg)
 		hardware_setup();
 		pp_volume_set(set.volume);
 	}
+	atomic_store(&pp_startup.audio_ready, 1);
 	/* The GPU's module, on a device whose fact names one (PP_GPU_MODULES, device_facts.h), on a
 	 * thread of its own (platform.h): after the list and the sound set-up, so neither waits for it;
 	 * a launch waits for it. */

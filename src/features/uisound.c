@@ -2,13 +2,15 @@
  *
  * The PCM: S16 stereo at 44100 Hz, periods of 1024 frames, 4 of them (the media helper's settings, which play on the
  * codecs of both chips and on the H700's TV card), the kernel filling played regions with silence. Opened non-blocking
- * (a device another program holds answers EBUSY at once). Between sounds the stream is stopped (DROP) and prepared
- * again, so no DMA runs while nothing plays, and the codec's path stays up while the device is open.
+ * (a device another program holds answers EBUSY at once). On the device's own codec the stream is stopped (DROP) and
+ * prepared again between sounds, so no DMA runs while nothing plays, and the codec's path stays up while the device
+ * is open. On the TV's card it runs on between sounds, fed with silence, so the TV keeps its sound on.
  *
  * A sound is mixed into a timeline of frames counted from the stream's prepare (ring, mono), then written from there.
  * Every sound is followed by TAIL frames of zeros, and the stream is stopped only once those play, so the output
  * starts and ends at zero. A sound that comes while one plays is mixed in: what is queued beyond AHEAD frames past
- * the DMA's position is taken back (SNDRV_PCM_IOCTL_REWIND) and written again with both. */
+ * the DMA's position is taken back (SNDRV_PCM_IOCTL_REWIND) and written again with both. The first sound after an
+ * open that powered the speaker up starts no earlier than the chip's lead (chip.h sound_lead_ms) after the open. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -42,7 +44,11 @@
 #define AHEAD 512      /* a sound mixed into one playing starts this far past the DMA (11.6 ms) */
 #define TAIL 1024      /* zeros written after the last sound (23 ms) */
 #define DONE_PAST 512  /* the stream is stopped once this much of the tail has played (11.6 ms) */
-#define IDLE_MS 10000  /* the device is closed this long after the last sound */
+#define IDLE_MS 10000  /* the device is closed this long after the last sound, unless the menu keeps it (front) */
+#define KEEP_LOW 2048  /* the TV's running stream is topped up with silence once fewer frames than this are queued */
+#define RETRY_BUSY_MS 250   /* a device kept for the menu that another program holds: tried again this often */
+#define RETRY_ERR_MS 5000   /* and one that failed otherwise */
+#define COLD_MS 40     /* an open at least this slow powered the speaker up (the H700's 50 ms wait in the prepare) */
 #define BUSY_MS 150    /* a sound waits this long for a device another program holds, then is dropped */
 #define QMAX 8
 #define RELEASE_WAIT_MS 300 /* pp_uisound_release's bound: the thread's longest step is an open's speaker power-up */
@@ -61,6 +67,8 @@ static pthread_cond_t g_done = PTHREAD_COND_INITIALIZER; /* from it: a release f
 static int g_thread;                 /* started */
 static int g_on, g_volume;           /* pp_uisound_configure */
 static int g_clip;                   /* pp_uisound_clip */
+static int g_front;                  /* pp_uisound_front: the device kept open while the menu is in front */
+static int g_opening;                /* the thread is opening the device for the menu (no sound asked yet) */
 static char g_spec[24];              /* pp_uisound_pcm */
 static unsigned g_spec_gen;
 static struct { enum pp_snd s; uint64_t at; int warm; } g_q[QMAX];
@@ -72,6 +80,7 @@ static int g_is_open;                /* the thread has the device open */
 static int g_busy;                   /* the thread is playing a batch of sounds (it may be opening the device) */
 static uint64_t g_closed_at;         /* when the thread last closed the device (pp_now_ms), 0 never */
 #define WARM_AFTER_MS 4000           /* the codec's 5 s pmdown_time, less a margin */
+static int g_cold;                   /* the speaker is down for sure (after a sleep): the next open is cold */
 
 static uint64_t now_us(void)
 {
@@ -378,9 +387,13 @@ static void pcm_close(struct pcm *p)
 static struct {
 	struct pcm pcm;
 	int open, running, closing;
+	int keep;                      /* the TV's card: the stream runs on with silence between sounds */
 	unsigned long long appl, end;  /* frames since the prepare: written; past the last sound */
 	int32_t ring[RING];
 	uint64_t idle_at;
+	uint64_t lead_until;           /* after a cold open: no sound starts before this (pp_now_ms), 0 none */
+	unsigned long long floor;      /* the frame the lead ends at: no sound of this stream starts before it */
+	uint64_t retry_at;             /* a kept device's next open (pp_now_ms), after a failed one */
 	unsigned played, dropped, busy;
 	char spec[24];
 	unsigned spec_gen;
@@ -401,6 +414,7 @@ static void dev_close(const char *why)
 	if (E.running) pcm_drop(&E.pcm);
 	pcm_close(&E.pcm);
 	E.open = E.running = E.closing = 0;
+	E.lead_until = 0;
 	if (pp_testlog) pp_log_event("uisound_close", "why=%s played=%u dropped=%u busy=%u", why, E.played, E.dropped, E.busy);
 	E.played = E.dropped = E.busy = 0;
 	publish_open(0);
@@ -413,25 +427,40 @@ static void spec_parse(const char *spec, unsigned *card, unsigned *device)
 	if (spec && *spec) sscanf(spec, "%u,%u", card, device);
 }
 
-static int dev_open(void)
+/* why: "key" (a sound asked for it) or "front" (kept for the menu). A cold open (the device's speaker path down: never
+ * opened, closed more than WARM_AFTER_MS ago, after a sleep, or an open slow enough to have powered it up) holds the
+ * first sound back for the chip's lead. */
+static int dev_open(const char *why)
 {
-	char why[96] = "";
+	char reason[96] = "";
 	spec_parse(E.spec, &E.pcm.card, &E.pcm.device);
+	pthread_mutex_lock(&g_m);
 	uint64_t t0 = pp_now_ms();
-	int rc = pcm_open(&E.pcm, why, sizeof why);
+	int cold = g_cold || !g_closed_at || t0 - g_closed_at >= WARM_AFTER_MS;
+	int keep = E.spec[0] != 0 && g_front && g_on && g_volume > 0 && !g_clip;
+	pthread_mutex_unlock(&g_m);
+	int rc = pcm_open(&E.pcm, reason, sizeof reason);
 	if (rc < 0) {
 		if (rc != -EBUSY && !E.err_logged) { /* once a run: a key a second must not fill the log */
-			pp_log_event("uisound_error", "pcm=%u,%u why=%s", E.pcm.card, E.pcm.device, why);
+			pp_log_event("uisound_error", "pcm=%u,%u why=%s", E.pcm.card, E.pcm.device, reason);
 			E.err_logged = 1;
 		}
 		return rc;
 	}
+	uint64_t t1 = pp_now_ms();
 	E.open = 1;
 	E.running = E.closing = 0;
-	E.appl = E.end = 0;
+	E.appl = E.end = E.floor = 0;
+	E.keep = keep;
+	if (t1 - t0 >= COLD_MS) cold = 1;
+	E.lead_until = cold && !E.keep && pp_chip->sound_lead_ms > 0 ? t1 + (uint64_t)pp_chip->sound_lead_ms : 0;
 	if (pp_testlog)
-		pp_log_event("uisound_open", "pcm=%u,%u ms=%llu buffer=%lu period=%lu", E.pcm.card, E.pcm.device,
-		             (unsigned long long)(pp_now_ms() - t0), E.pcm.buffer, E.pcm.period);
+		pp_log_event("uisound_open", "pcm=%u,%u why=%s ms=%llu buffer=%lu period=%lu cold=%d lead_ms=%d", E.pcm.card,
+		             E.pcm.device, why, (unsigned long long)(t1 - t0), E.pcm.buffer, E.pcm.period, cold,
+		             E.lead_until ? pp_chip->sound_lead_ms : 0);
+	pthread_mutex_lock(&g_m);
+	g_cold = 0;
+	pthread_mutex_unlock(&g_m);
 	publish_open(1);
 	return 0;
 }
@@ -441,7 +470,7 @@ static void dev_reset(void)
 {
 	if (E.running) pcm_drop(&E.pcm);
 	E.running = 0;
-	E.appl = E.end = 0;
+	E.appl = E.end = E.floor = 0;
 	if (pcm_prepare(&E.pcm) < 0) dev_close("prepare_failed");
 }
 
@@ -469,9 +498,16 @@ static void mix(enum pp_snd s)
 			E.appl -= pcm_rewind(&E.pcm, (unsigned long)(E.appl - (unsigned long long)hw - AHEAD));
 			pos = E.appl;
 		}
+	} else if (!E.appl && E.lead_until) { /* the first sound after a cold open: silence until the lead is over */
+		uint64_t now = pp_now_ms();
+		if (now < E.lead_until) E.floor = (E.lead_until - now) * RATE / 1000;
+		E.lead_until = 0;
 	}
+	if (pos < E.floor) pos = E.floor;
+	/* Frames from the first one not written and past the last sound up to this one's end: zeros (a lead, or the
+	 * silence the TV's stream had there), then the sound added in. */
 	unsigned long long hi = pos + g_snd[s].n;
-	for (unsigned long long f = E.end; f < hi; f++) E.ring[f % RING] = 0;
+	for (unsigned long long f = E.end > E.appl ? E.end : E.appl; f < hi; f++) E.ring[f % RING] = 0;
 	for (unsigned i = 0; i < g_snd[s].n; i++) E.ring[(pos + i) % RING] += g_snd[s].s[i];
 	if (hi > E.end) E.end = hi;
 	E.played++;
@@ -481,12 +517,19 @@ static void mix(enum pp_snd s)
 #endif
 }
 
-/* Writes what is due (the sounds, then TAIL zeros), as far as there is room; starts the stream. */
+/* Writes what is due (the sounds, then TAIL zeros; on the TV silence up to a full buffer), as far as there is room;
+ * starts the stream. */
 static void feed(void)
 {
 	int16_t buf[256 * 2];
-	if (!E.end) return; /* no sound since the prepare */
-	unsigned long long target = E.end + TAIL;
+	unsigned long long target = E.end ? E.end + TAIL : 0;
+	if (E.keep) {
+		long long hw = dev_hw();
+		if (hw < 0 && !E.open) return;
+		if (hw < 0) hw = (long long)E.appl;
+		if ((unsigned long long)hw + E.pcm.buffer > target) target = (unsigned long long)hw + E.pcm.buffer;
+	}
+	if (!target) return; /* no sound since the prepare */
 	while (E.open && E.appl < target) {
 		unsigned long n = (unsigned long)(target - E.appl);
 		if (n > 256) n = 256;
@@ -521,17 +564,30 @@ static uint64_t idle_ms(void)
 	return IDLE_MS;
 }
 
-/* Milliseconds until the thread has something to do on its own, -1 for nothing. */
+/* Under g_m: the menu wants the device open now (in front, sounds on, no preview's sound holding it). */
+static int want_open(void) { return g_front && g_on && g_volume > 0 && !g_clip; }
+
+/* Milliseconds until the thread has something to do on its own, -1 for nothing. Under g_m. */
 static int next_ms(uint64_t now)
 {
-	if (!E.open) return -1;
-	if (E.running) { /* under g_m: reads only, so nothing here closes the device */
+	if (!E.open) {
+		if (!want_open()) return -1;
+		return E.retry_at > now ? (int)(E.retry_at - now) : 0;
+	}
+	if (E.running) { /* reads only, so nothing here closes the device */
 		long d = pcm_delay(&E.pcm);
 		if (d < 0 || (unsigned long long)d > E.appl) return 0;
-		unsigned long long hw = E.appl - (unsigned long long)d, due = E.end + DONE_PAST;
+		unsigned long long hw = E.appl - (unsigned long long)d;
+		if (E.keep) { /* topped up once fewer than KEEP_LOW frames are queued */
+			if ((unsigned long)d < KEEP_LOW || E.appl < E.end + TAIL) return 1;
+			return (int)(((unsigned long)d - KEEP_LOW) * 1000 / RATE) + 1;
+		}
+		unsigned long long due = E.end + DONE_PAST;
 		if (hw >= due || E.appl < E.end + TAIL) return 1;
 		return (int)((due - hw) * 1000 / RATE) + 1;
 	}
+	if (E.keep) return 5; /* the TV's stream did not start: tried again */
+	if (want_open()) return -1; /* kept open for the menu: no idle close */
 	return E.idle_at > now ? (int)(E.idle_at - now) : 0;
 }
 
@@ -566,11 +622,15 @@ static void *uisound_main(void *arg)
 		if (g_spec_gen != E.spec_gen) {
 			E.spec_gen = g_spec_gen;
 			snprintf(E.spec, sizeof E.spec, "%s", g_spec);
+			E.retry_at = 0;
 			pthread_mutex_unlock(&g_m);
 			dev_close("output");
 			pthread_mutex_lock(&g_m);
 		}
+		int keep_open = want_open();
 		pthread_mutex_unlock(&g_m);
+		/* The TV's stream runs on only while the device is kept and no release is under way. */
+		E.keep = E.open && E.spec[0] && keep_open && !E.closing && !rel;
 
 		for (int i = 0; i < n; i++) {
 			if (!allowed || E.closing || (q[i].warm && !E.open)) {
@@ -585,7 +645,7 @@ static void *uisound_main(void *arg)
 				pthread_mutex_unlock(&g_m);
 				if (stop) break;
 				if (!clip) {
-					int rc = dev_open();
+					int rc = dev_open("key");
 					if (rc == 0 || rc != -EBUSY) break;
 				}
 				if (pp_now_ms() >= q[i].at + BUSY_MS) break;
@@ -601,17 +661,33 @@ static void *uisound_main(void *arg)
 
 		if (rel == 2 || (rel == 1 && !E.running)) dev_close(why);
 		else if (rel == 1) E.closing = 1;
-		if (E.open && E.running) {
+		if (E.open && E.running && !E.keep) {
 			long long hw = dev_hw();
 			if (hw >= 0 && (unsigned long long)hw >= E.end + DONE_PAST && E.appl >= E.end + TAIL) {
 				dev_reset();
 				E.idle_at = pp_now_ms() + idle_ms();
 			}
 		}
-		if (E.open && !E.running && E.closing) dev_close(why[0] ? why : "release");
-		if (E.open && !E.running && pp_now_ms() >= E.idle_at && E.idle_at) dev_close("idle");
+		if (E.open && E.closing && !E.running) dev_close(why[0] ? why : "release");
+		if (E.open && !E.running && !keep_open && E.idle_at && pp_now_ms() >= E.idle_at) dev_close("idle");
 		if (E.open && !E.running && !E.idle_at) E.idle_at = pp_now_ms() + idle_ms();
 		if (!E.open) E.idle_at = 0;
+
+		/* Kept for the menu: opened ahead of any key, so the first key's sound finds the speaker up. */
+		if (!E.open && keep_open && !rel && pp_now_ms() >= E.retry_at) {
+			/* Decided and marked under the lock, so a release either comes first (no longer kept) or waits for the
+			 * open to end (pp_uisound_release sees g_opening) and closes it in the next pass. */
+			pthread_mutex_lock(&g_m);
+			int go = want_open() && !g_rel;
+			g_opening = go;
+			pthread_mutex_unlock(&g_m);
+			int rc = go ? dev_open("front") : 0;
+			pthread_mutex_lock(&g_m);
+			g_opening = 0;
+			pthread_mutex_unlock(&g_m);
+			E.retry_at = rc == 0 ? 0 : pp_now_ms() + (rc == -EBUSY ? RETRY_BUSY_MS : RETRY_ERR_MS);
+			if (rc == 0 && E.keep) feed();
+		}
 
 		pthread_mutex_lock(&g_m);
 		g_busy = 0;
@@ -629,6 +705,30 @@ static void *uisound_main(void *arg)
 }
 
 /* ---- the UI thread's side ---- */
+/* Under g_m: the thread, started once (detached). 0 if it could not be. */
+static int ensure_thread(void)
+{
+	if (g_thread) return 1;
+	pthread_t t;
+	pthread_attr_t a;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&a, 128 * 1024);
+	if (pthread_create(&t, &a, uisound_main, NULL) == 0) g_thread = 1;
+	pthread_attr_destroy(&a);
+	return g_thread;
+}
+
+/* Host builds: nothing runs without the model of the PCM (other host tests see no thread and no line). */
+static int engine_enabled(void)
+{
+#ifdef PP_HOST
+	return getenv("PP_UISOUND_FAKE_PCM") != NULL;
+#else
+	return 1;
+#endif
+}
+
 /* mode 1: the sounds asked for so far still play, then the device closes; 2: closed now, queued sounds dropped. */
 static void ask_release(int mode, const char *why)
 {
@@ -645,7 +745,24 @@ void pp_uisound_configure(int on, int volume)
 	g_on = on;
 	g_volume = volume;
 	if (g_thread && (!on || volume <= 0)) ask_release(2, on ? "volume_0" : "off");
+	else if (want_open() && engine_enabled() && ensure_thread()) pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
+}
+
+void pp_uisound_front(int front)
+{
+	pthread_mutex_lock(&g_m);
+	g_front = front;
+	if (want_open() && engine_enabled() && ensure_thread()) pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+int pp_uisound_kept(void)
+{
+	pthread_mutex_lock(&g_m);
+	int kept = g_front;
+	pthread_mutex_unlock(&g_m);
+	return kept;
 }
 
 void pp_uisound_pcm(const char *spec)
@@ -661,27 +778,11 @@ void pp_uisound_pcm(const char *spec)
 
 static void play(enum pp_snd s, int warm)
 {
-	if ((unsigned)s >= PP_SND_COUNT) return;
-#ifdef PP_HOST
-	if (!getenv("PP_UISOUND_FAKE_PCM")) return; /* host tests without the model: no thread, nothing logged */
-#endif
+	if ((unsigned)s >= PP_SND_COUNT || !engine_enabled()) return;
 	pthread_mutex_lock(&g_m);
-	if (!g_on || g_volume <= 0 || (warm && !g_is_open)) {
+	if (!g_on || g_volume <= 0 || (warm && !g_is_open) || !ensure_thread()) {
 		pthread_mutex_unlock(&g_m);
 		return;
-	}
-	if (!g_thread) {
-		pthread_t t;
-		pthread_attr_t a;
-		pthread_attr_init(&a);
-		pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-		pthread_attr_setstacksize(&a, 128 * 1024);
-		if (pthread_create(&t, &a, uisound_main, NULL) == 0) g_thread = 1;
-		pthread_attr_destroy(&a);
-		if (!g_thread) {
-			pthread_mutex_unlock(&g_m);
-			return;
-		}
 	}
 	if (g_qn < QMAX) {
 		g_q[g_qn].s = s;
@@ -699,6 +800,7 @@ void pp_uisound_play_warm(enum pp_snd s) { play(s, 1); }
 void pp_uisound_release_begin(const char *why)
 {
 	pthread_mutex_lock(&g_m);
+	g_front = 0;
 	if (g_thread) ask_release(1, why);
 	pthread_mutex_unlock(&g_m);
 }
@@ -719,7 +821,9 @@ static int wait_release(unsigned want, int ms)
 void pp_uisound_release(const char *why, int grace_ms)
 {
 	pthread_mutex_lock(&g_m);
-	if (!g_thread || (!g_is_open && !g_rel && !g_qn && !g_busy && g_rel_done == g_rel_asked)) {
+	g_front = 0;
+	if (!strcmp(why, "sleep")) g_cold = 1; /* the codec powers its paths down in a system sleep */
+	if (!g_thread || (!g_is_open && !g_opening && !g_rel && !g_qn && !g_busy && g_rel_done == g_rel_asked)) {
 		pthread_mutex_unlock(&g_m);
 		return;
 	}
@@ -746,6 +850,7 @@ void pp_uisound_clip(int holds)
 	if (holds != g_clip) {
 		g_clip = holds;
 		if (holds && g_thread) ask_release(1, "clip");
+		else if (g_thread) pthread_cond_signal(&g_cv); /* kept for the menu: opened again */
 	}
 	pthread_mutex_unlock(&g_m);
 }
@@ -753,7 +858,7 @@ void pp_uisound_clip(int holds)
 int pp_uisound_closed(void)
 {
 	pthread_mutex_lock(&g_m);
-	int closed = !g_is_open;
+	int closed = !g_is_open && !g_opening;
 	pthread_mutex_unlock(&g_m);
 	return closed;
 }
@@ -761,7 +866,7 @@ int pp_uisound_closed(void)
 int pp_uisound_speaker_warm(void)
 {
 	pthread_mutex_lock(&g_m);
-	int warm = g_is_open || g_busy || g_qn || (g_closed_at && pp_now_ms() - g_closed_at < WARM_AFTER_MS);
+	int warm = g_is_open || g_opening || g_busy || g_qn || (g_closed_at && pp_now_ms() - g_closed_at < WARM_AFTER_MS);
 	pthread_mutex_unlock(&g_m);
 	return warm;
 }

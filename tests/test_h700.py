@@ -5018,6 +5018,26 @@ class TestHdmi(Sleepy):
         self.assertIn("0", sp)
         self.assertRegex(out, r"speaker_switch on=0 why=tv rc=0 ")
 
+    def test_button_sounds_keep_the_tvs_stream_running(self):
+        """Button sounds on (src/features/uisound.h, its model PCM): on the TV's card the stream starts as soon as the
+        sound moves there and runs on with silence between sounds (no stop, no underrun over a second), so the TV keeps
+        its sound on; a key's sound is mixed into it. Unplugged: closed, and the device's codec opened again."""
+        self.games_in("GBA", "Game.gba")
+        self.cable(True)
+        env = self.sound_rig()
+        env.update({"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        out = self.hgo("wait\nwaitall\nwaitlog hdmi_sound to=tv\nwaitlog uisound_open pcm=1,0\nsleep 500\npress DOWN\n"
+                       "sleep 1000\nhdmi 0\nwaitlog hdmi_sound to=device\nwaitlog uisound_open pcm=0,0\nsleep 100\nquit\n",
+                       env=env)
+        tv = out[out.index(" uisound_open pcm=1,0 why=front "):out.index("hdmi_sound to=device")]
+        self.assertIn("uisound_fake op=start", tv)
+        self.assertEqual(tv.count("uisound_fake op=start"), 1, out)  # started once, never stopped and restarted
+        self.assertNotIn("uisound_fake op=drop", tv)
+        self.assertIn("op=sound name=move", tv)
+        back = out[out.index("hdmi_sound to=device"):]
+        self.assertIn("uisound_close why=output", back)
+        self.assertIn("uisound_open pcm=0,0 why=front", back)
+
     def test_without_the_modules_the_sound_stays_on_the_device(self):
         """The default kernel has no audio hub: the picture on the TV, the sound on the device, the volume keys as
         always."""

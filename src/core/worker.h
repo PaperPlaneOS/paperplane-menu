@@ -58,6 +58,9 @@ struct pp_startup {
 	/* The worker has queued the systems found at the start for reading: from then on only the
 	 * UI thread touches systems and n_systems (Files changes them, ui.h pp_ui_folders_changed). */
 	atomic_int systems_queued;
+	/* The worker's sound set-up (hardware_setup and the volume) is done: from then on the button sounds may keep their
+	 * device open (uisound.h pp_uisound_front). */
+	atomic_int audio_ready;
 	/* Resume into game (resume.h): with "Resume game" on and a valid marker (removed by then), the
 	 * worker sets these before settings_ready, sets up the sound and the governors, and waits for
 	 * pp_worker_resume_over before it reads the systems. The UI thread then launches that game first. */

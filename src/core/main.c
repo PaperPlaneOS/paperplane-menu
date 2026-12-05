@@ -3590,6 +3590,19 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	}
 }
 
+/* The button sounds' device (uisound.h) kept open while the menu is in front with the screen on, from the end of the
+ * menu's start (after the first frame, the settings and the worker's sound set-up), so a first key finds the speaker
+ * up; given up when the screen goes off. A game, a sleep and the exit give it up themselves, and the next pass of the
+ * main loop after them keeps it again. Sounds Off or volume 0: nothing is opened (pp_uisound_configure). */
+static void sounds_front(void)
+{
+	if (!g_settings_loaded || !atomic_load(&pp_startup.audio_ready)) return;
+	int front = !g_idle.screen_off;
+	if (front == pp_uisound_kept()) return;
+	if (front) pp_uisound_front(1);
+	else pp_uisound_release_begin("screen_off");
+}
+
 /* The held key that has already knocked at its list's end: one knock a hold, not one a repeat. */
 static enum pp_btn g_bump_btn = BTN_NONE_;
 
@@ -4055,6 +4068,7 @@ int main(void)
 			hdmi_sound_done(); /* and the TV's sound card's */
 		}
 		if (g_settings_loaded && pp_cap.lid) lid_tick(); /* its events came with the keys (PP_CAP_LID) */
+		sounds_front();
 #ifdef PP_HOST
 		{
 			struct pp_key_event fe;

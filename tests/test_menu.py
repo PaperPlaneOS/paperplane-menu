@@ -6286,11 +6286,73 @@ class TestButtonSounds(Base):
         self.assertEqual(set(left[-100:]), {0})  # the stream stops in its zero tail
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, self.MARKER)))
 
-    def test_closed_after_a_rest(self):
-        r = self.go("waitall\npress A\nwait\nsleep 600\npress DOWN\nsleep 600\nquit\n", env={"PP_UISOUND_IDLE_MS": "200"})
+    def opens(self, stdout):
+        """The engine's opens in order, as (why, cold, lead_ms)."""
+        return [(m.group(1), int(m.group(2)), int(m.group(3)))
+                for m in re.finditer(r" uisound_open pcm=\S+ why=(\S+) ms=\d+ buffer=\d+ period=\d+ cold=(\d) lead_ms=(\d+)",
+                                     stdout)]
+
+    def test_kept_open_from_the_menus_start_after_the_first_frame_and_the_sound_set_up(self):
+        """With sounds on the device opens without a key, once the first frame is up and the worker's sound set-up is
+        done (the boot's own steps first), and stays open over a rest far longer than the idle close."""
+        r = self.go("waitall\nwaitlog uisound_open\nsleep 600\npress DOWN\nsleep 200\nquit\n",
+                    env={"PP_UISOUND_IDLE_MS": "200"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(r.stdout.count("uisound_close why=idle"), 2, r.stdout)
-        self.assertEqual(len(self.fake(r.stdout, "open")), 2, r.stdout)
+        out = r.stdout
+        self.assertEqual(self.opens(out)[0][0], "front", out)
+        opened = out.index(" uisound_open ")
+        self.assertLess(out.index("host mark menu_first_draw"), opened)
+        self.assertLess(out.index(" first_frame "), opened)
+        self.assertLess(out.index(" hardware_setup "), opened)
+        self.assertLess(out.index(" settings_loaded "), opened)
+        self.assertEqual(len(self.fake(out, "open")), 1, out)
+        self.assertNotIn("uisound_close why=idle", out)
+        self.assertEqual(self.sounds(out), ["move"], out)
+        self.assertEqual(self.fake(out, "sound")[0][1], "name=move at=0", out)  # long after the open: no lead
+
+    def test_a_key_during_the_open_sounds_late_after_the_lead_not_never(self):
+        """A key while the speaker powers up (here a 300 ms open) is not dropped: its sound waits for the open and, the
+        open being cold, the chip's lead (RK3326 100 ms: 4410 frames of silence first)."""
+        r = self.go("wait\npress DOWN\nsleep 700\nquit\n", env={"PP_UISOUND_FAKE_PREPARE_MS": "300"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertEqual([o[1:] for o in self.opens(out)], [(1, 100)], out)  # the key's or the menu's start's
+        snd = self.fake(out, "sound")
+        self.assertEqual(len(snd), 1, out)
+        at = int(re.search(r"at=(\d+)", snd[0][1]).group(1))
+        self.assertGreater(at, 4410 * 8 // 10, out)  # most of the lead left: the key came during the open
+        self.assertLessEqual(at, 4410, out)
+
+    def test_released_at_screen_off_and_a_sleep_kept_again_after(self):
+        """Screen off (a Power tap with sleep at never) closes the device; the key that turns the screen on opens it
+        again. A sleep closes it before the suspend; after the wake it opens again, cold (the codec slept)."""
+        self.settings("sleep_after_s=never\n")
+        r = self.go("waitall\nwaitlog uisound_open\npress POWER\nwaitlog uisound_close why=screen_off\nsleep 200\n"
+                    "press A\nwaitlog screen_on reason=key\nsleep 300\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        off = out.index("uisound_close why=screen_off")
+        self.assertNotIn("uisound_open", out[off:out.index("screen_on reason=key")])
+        self.assertEqual([o[0] for o in self.opens(out)], ["front", "front"], out)
+        self.assertEqual(self.sounds(out), [], out)  # the waking key only turns the screen on
+
+        self.settings("")
+        r = self.go("waitall\nwaitlog uisound_open\npress POWER\nwaitsleep 1\nsleep 400\nquit\n",
+                    env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertLess(out.index("uisound_close why=sleep"), out.index("host sleep"))
+        after = out[out.index("host sleep"):]
+        self.assertIn("uisound_open pcm=0,0 why=front", after)
+        self.assertEqual(self.opens(after)[0][1], 1, out)  # cold: the lead for the first sound
+
+    def test_kept_again_after_a_game(self):
+        r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\nsleep 100\npress A\nwait\nsleep 300\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        back = out.index(" menu_back ")
+        self.assertLess(out.index("uisound_close why=game"), out.index(" game_exit "))
+        self.assertIn("uisound_open pcm=0,0 why=front", out[back:])
 
     def test_off_opens_nothing(self):
         """Button sounds Off: the sound device is never opened by the menu, through keys, a game and back."""
@@ -6327,28 +6389,47 @@ class TestButtonSounds(Base):
         self.keep("off", "79-button-sounds-off")
 
     def test_device_free_before_the_game_starts_without_a_wait(self):
-        """The stand-in RetroArch looks for the open device at its start: never there. The launch's release of a
-        device still playing the A cuts it at once; an A on a closed device opens nothing (here an open would take
-        400 ms)."""
+        """The stand-in RetroArch looks for the open device at its start: never there. The launch's release of the
+        device kept open (the A still playing) cuts it at once; the A that starts the game sounds on it."""
         ra = os.path.join(self.run_dir, "fake-ra")
         os.remove(ra)
         with open(ra, "w") as fh:
             fh.write('#!/bin/sh\nif [ -e "$PAPERPLANE_RUN/%s" ]; then echo held >> "$PAPERPLANE_RUN/ra-pcm"; '
                      'else echo free >> "$PAPERPLANE_RUN/ra-pcm"; fi\nexit 0\n' % self.MARKER)
         os.chmod(ra, 0o755)
-        # Warm: keys just played (the open done), then A starts Golden Sun. Cold: after the rest, A starts it with the
-        # device closed.
-        r = self.go("waitall\npress A\nwait\nsleep 600\npress DOWN\nsleep 30\npress A\nwait\nsleep 400\npress A\nwait\n"
-                    "sleep 100\nquit\n", env={"PP_UISOUND_IDLE_MS": "200", "PP_UISOUND_FAKE_PREPARE_MS": "400"})
+        r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\nsleep 200\npress DOWN\nsleep 30\npress A\nwait\n"
+                    "waitlog why=front\nsleep 100\npress A\nwait\nsleep 100\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.run_dir, "ra-pcm")) as fh:
             self.assertEqual(fh.read(), "free\nfree\n")
         waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
-        self.assertEqual(len(waits), 1, r.stdout)  # the cold launch had nothing to release
-        self.assertLess(waits[0], 50000, r.stdout)  # never the 400 ms of an open
-        self.assertIn("uisound_close why=game", r.stdout)
-        self.assertEqual(len(self.fake(r.stdout, "open")), 1, r.stdout)  # the keys' only, none at the A
+        self.assertEqual(len(waits), 2, r.stdout)
+        for w in waits:
+            self.assertLess(w, 50000, r.stdout)
+        self.assertEqual(r.stdout.count("uisound_close why=game"), 2, r.stdout)
+        self.assertEqual(self.sounds(r.stdout).count("confirm"), 3, r.stdout)  # the system's A and both launches'
         self.assertEqual(self.events(r.stdout).count("game_launch"), 2)
+
+    def test_a_launch_during_an_open_waits_only_for_it(self):
+        """A game started while the kept device is still opening (here a 150 ms open, after a game): the A does not sound, and the
+        launch's release waits for the open to end and closes it, so RetroArch finds the device free."""
+        ra = os.path.join(self.run_dir, "fake-ra")
+        os.remove(ra)
+        with open(ra, "w") as fh:
+            fh.write('#!/bin/sh\nif [ -e "$PAPERPLANE_RUN/%s" ]; then echo held >> "$PAPERPLANE_RUN/ra-pcm"; '
+                     'else echo free >> "$PAPERPLANE_RUN/ra-pcm"; fi\nexit 0\n' % self.MARKER)
+        os.chmod(ra, 0o755)
+        r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\npress A\nwait\nsleep 30\npress A\nwait\nsleep 300\n"
+                    "quit\n", env={"PP_UISOUND_FAKE_PREPARE_MS": "150"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "ra-pcm")) as fh:
+            self.assertEqual(fh.read(), "free\nfree\n")
+        self.assertEqual(self.sounds(r.stdout).count("confirm"), 2, r.stdout)  # the system's A and the first launch's
+        waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
+        self.assertEqual(len(waits), 2, r.stdout)
+        self.assertGreater(waits[1], 50000, r.stdout)  # the open under way, waited for
+        self.assertLess(waits[1], 150000, r.stdout)
+        self.assertNotIn("timeout=1", r.stdout)
 
     def test_closed_before_a_sleep(self):
         r = self.go("waitall\npress A\nwait\npress DOWN\nsleep 50\npress POWER\nwaitsleep 1\nsleep 300\nquit\n",
@@ -6361,7 +6442,7 @@ class TestButtonSounds(Base):
     @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
     def test_a_preview_sound_has_the_device_first(self):
         """Game video audio On: before the clip with sound is asked for, the keys' device is closed, and no key
-        sound opens it while the clip plays."""
+        sound opens it while the clip plays; after the clip it is kept open again."""
         os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
         self.settings("game_video=on\ngame_video_audio=on\n")
@@ -6372,7 +6453,9 @@ class TestButtonSounds(Base):
         ask = out.index(" video_ask ")
         self.assertIn("audio=1", out[ask:ask + 200])
         self.assertLess(out.index("uisound_close why=clip"), ask, out)
-        self.assertEqual(len(self.fake(out[ask:], "open")), 0, out)
+        stop = out.index("host settings_rows")  # START: the clip stops
+        self.assertEqual(len(self.fake(out[ask:stop], "open")), 0, out)
+        self.assertIn("uisound_open pcm=0,0 why=front", out[stop:])  # kept again once the clip is stopped
 
 
 if __name__ == "__main__":

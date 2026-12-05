@@ -28,6 +28,7 @@ const struct pp_chip pp_chip_h700 = {
 	.sleep_tests = PP_SLEEP_TESTS,
 	.hdmi = PP_HDMI,
 	.bluetooth = PP_BLUETOOTH,
+	.sound_lead_ms = PP_SOUND_LEAD_MS,
 	.rot180_env = NULL,
 	/* The power supply class's usual files, read only when the device's fact PP_RECORD_SUPPLIES lists fixed files (the
 	 * RG SP's and the RG34XX's is empty: the supplies by their type, battery.c). */

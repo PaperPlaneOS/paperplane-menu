@@ -43,6 +43,7 @@ const struct pp_chip pp_chip_rk3326 = {
 	.sleep_tests = 0,
 	.hdmi = 0,
 	.bluetooth = 0,
+	.sound_lead_ms = PP_SOUND_LEAD_MS,
 	.rot180_env = PP_PORTS_ROT180_ENV,
 	.bat_capacity = PP_BAT_CAPACITY, .bat_status = PP_BAT_STATUS, .bat_voltage = PP_BAT_VOLTAGE,
 	.bat_usb_online = PP_BAT_USB_ONLINE, .bat_ac_online = NULL,
