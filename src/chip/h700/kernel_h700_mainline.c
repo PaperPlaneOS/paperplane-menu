@@ -915,6 +915,48 @@ void pp_h700_gpu_game_log(const char *at)
 	             gov[0] ? gov : "-", freq, temp, states[0] ? states : "-", trans);
 }
 
+/* The governor a heavy system's game changed, to put back at its exit; empty when nothing was changed
+ * (kernel_h700_mainline.h). */
+static char g_gpu_gov_was[32];
+
+/* Writes text into the GPU's devfreq file name (no O_CREAT: no device, no file). 0 or -errno. */
+static int gpu_devfreq_write(const char *name, const char *text)
+{
+	char path[300];
+	gpu_devfreq_path(path, sizeof path, name);
+	int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
+	if (fd < 0) return -errno;
+	size_t n = strlen(text);
+	int rc = write(fd, text, n) == (ssize_t)n ? 0 : -errno;
+	close(fd);
+	return rc;
+}
+
+void pp_h700_gpu_game_top(int on)
+{
+	char path[300], gov[32], line[40];
+	if (!on) {
+		if (!g_gpu_gov_was[0]) return;
+		snprintf(line, sizeof line, "%s\n", g_gpu_gov_was);
+		int rc = gpu_devfreq_write("governor", line);
+		if (pp_testlog) pp_log_event("gpu_top", "on=0 governor=%s rc=%d", g_gpu_gov_was, rc);
+		g_gpu_gov_was[0] = 0;
+		return;
+	}
+	if (g_gpu_gov_was[0]) return;
+	gpu_devfreq_path(path, sizeof path, "governor");
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return; /* no GPU table in the device tree: no devfreq device */
+	ssize_t got = read(fd, gov, sizeof gov - 1);
+	close(fd);
+	gov[got > 0 ? got : 0] = 0;
+	gov[strcspn(gov, "\n")] = 0;
+	if (!gov[0] || !strcmp(gov, "performance")) return;
+	int rc = gpu_devfreq_write("governor", "performance\n");
+	if (pp_testlog) pp_log_event("gpu_top", "on=1 was=%s rc=%d", gov, rc);
+	if (rc == 0) snprintf(g_gpu_gov_was, sizeof g_gpu_gov_was, "%s", gov);
+}
+
 /* ---- js0 in test mode (kernel_h700_mainline.h) ---- */
 
 void pp_h700_js0_log(void)

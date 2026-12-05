@@ -93,7 +93,8 @@ static const char sgb_options[] =
  * deposterizing or anisotropic filtering, PPSSPP's automatic texture filtering, and no frame shown twice.
  * Skip buffer effects stays one of the core's options in RetroArch's menu, for the system or a single game.
  * Names and values: PPSSPP's libretro/libretro_core_options.h at the pin. Written once, as for Nintendo 64: a file
- * from an older core keeps its lines, and the core ignores the options it no longer has. */
+ * from an older core keeps its lines, and the core ignores the options it no longer has. The GPU at its top clock
+ * while a game runs (PP_SYS_F_GPU_TOP). */
 #define PP_SYS_PSP    { "PSP",    "PSP",                         "ppsspp_libretro.so", \
 	(const char *const[]){ "iso", "cso", "chd", "pbp", NULL }, \
 	"ppsspp_internal_resolution = \"480x272\"\n" \
@@ -109,7 +110,7 @@ static const char sgb_options[] =
 	"ppsspp_texture_deposterize = \"disabled\"\n" \
 	"ppsspp_texture_anisotropic_filtering = \"disabled\"\n" \
 	"ppsspp_texture_filtering = \"Auto\"\n" \
-	"ppsspp_frame_duplication = \"disabled\"\n" PP_SYS_NO_FLAGS }
+	"ppsspp_frame_duplication = \"disabled\"\n", PP_SYS_F_GPU_TOP }
 
 /* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
 #define PP_SYS_ROW(name) PP_SYS_##name,

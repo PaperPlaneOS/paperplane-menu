@@ -72,6 +72,17 @@ void pp_chip_gpu_after(void);
 #define PP_GPU_GAME_LOG 1
 void pp_gpu_game_log(const char *at);
 
+/* ---- the GPU's clock in a heavy system's game ---- */
+
+/* pp_gpu_game_top(1): run_game (main.c), for a system with PP_SYS_F_GPU_TOP (systems.h), once the GPU's modules are
+ * ready and before pp_gpu_game_log("launch"); pp_gpu_game_top(0) after every game's exit, after its "exit" line, which
+ * puts back what (1) changed (nothing when it changed nothing), also after RetroArch crashed. Each chip's own:
+ *   H700    the GPU's devfreq governor to "performance" (its top step) for the game, the one it had put back after
+ *           (kernel_h700_mainline.h).
+ *   RK3326  nothing: the GPU's and the memory's governors are "performance" for every game and the menu already
+ *           (kernel_rk3326_mainline.h, platform.h pp_performance_on). */
+void pp_gpu_game_top(int on);
+
 /* ---- the GPU before a sleep ---- */
 
 /* Panfrost refuses a system sleep while a GPU job is in flight: its suspend (pm_runtime_force_suspend) returns

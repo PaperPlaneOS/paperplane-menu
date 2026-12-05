@@ -54,6 +54,8 @@ FAKE_RA = """#!/bin/sh
 echo $$ > "$PAPERPLANE_RUN/ra-pid"  # first: the H700's stop for the write of mem may come early (TestGpuBeforeSleep)
 printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 env > "$PAPERPLANE_RUN/ra-env"
+# The GPU's governor while the game runs, when the stand-in /sys has the GPU's devfreq device (TestScreens' GPU tests).
+cat "$PP_SYSFS/class/devfreq/1800000.gpu/governor" > "$PAPERPLANE_RUN/ra-gpu-governor" 2>/dev/null || true
 echo "PP_TIMING ra_main 1000"
 case "$FAKE_RA_LOG" in
   first-card)
@@ -443,6 +445,43 @@ class TestGames(Base):
         self.assertLess(out.index("game_prepare gpu=ready "), on)
         self.assertLess(on, out.index("display_handover "))
         self.assertLess(out.index("game_exit "), off)
+
+    def test_psp_runs_with_the_gpu_at_its_top_step(self):
+        """Kernel_h700_mainline.h: a PSP game (PP_SYS_F_GPU_TOP) runs with the governor "performance", set after the
+        GPU's module and before the launch's gpu_clock line, and the one read put back after the exit's; a GBA game
+        leaves it alone (test_the_gpus_clock_is_logged_around_a_game_on_test_boots)."""
+        base = self.gpu_devfreq()
+        self.games_in("PSP", "Game.iso")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("game_launch system=PSP ", r.stdout)
+        self.assertEqual(read(os.path.join(self.run_dir, "ra-gpu-governor")), "performance\n")
+        self.assertEqual(read(os.path.join(base, "governor")), "simple_ondemand\n")
+        out = r.stdout
+        on, off = out.index("gpu_top on=1 was=simple_ondemand rc=0\n"), out.index("gpu_top on=0 governor=simple_ondemand rc=0\n")
+        self.assertLess(out.index("game_prepare gpu=ready "), on)
+        self.assertLess(on, out.index("gpu_clock game=1 governor=performance "))
+        self.assertLess(out.index("gpu_clock game=0 governor=performance "), off)
+
+    def test_psp_crash_puts_the_governor_back(self):
+        """RetroArch ending with a crash (rc 139): the governor is put back all the same."""
+        base = self.gpu_devfreq()
+        self.games_in("PSP", "Game.iso")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
+                    env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "5", "FAKE_RA_END_RC": "139"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("game_exit rc=139 ", r.stdout)
+        self.assertEqual(read(os.path.join(self.run_dir, "ra-gpu-governor")), "performance\n")
+        self.assertEqual(read(os.path.join(base, "governor")), "simple_ondemand\n")
+
+    def test_psp_with_the_governor_already_at_performance_writes_nothing(self):
+        base = self.gpu_devfreq()
+        write(os.path.join(base, "governor"), "performance\n")
+        self.games_in("PSP", "Game.iso")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("gpu_top", r.stdout)
+        self.assertEqual(read(os.path.join(base, "governor")), "performance\n")
 
     def test_no_gpu_table_nothing_logged(self):
         self.games_in("GBA", "Game.gba")

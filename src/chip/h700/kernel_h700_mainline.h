@@ -74,12 +74,17 @@
 /* With a GPU table in the device tree (PaperPlane's H700 table, 420-696 MHz, in the RG SP's default tree),
  * Panfrost adds a devfreq device for the GPU, /sys/class/devfreq/1800000.gpu, with its own
  * governor, simple_ondemand (drivers/gpu/drm/panfrost/panfrost_devfreq.c; the name is the GPU's platform
- * device, drivers/devfreq/devfreq.c; Linux 7.2). The menu leaves it as it is: nothing is
- * written. PP_GPU_GAME_LOG (kernel_mainline.h): at=launch and at=exit each log one line (nothing at
+ * device, drivers/devfreq/devfreq.c; Linux 7.2). The menu leaves it as it is, but for a heavy
+ * system's game (below). PP_GPU_GAME_LOG (kernel_mainline.h): at=launch and at=exit each log one line (nothing at
  * at=handover), gpu_clock game=<1|0> governor=<name> cur_freq=<Hz or -1> gpu_temp=<the gpu-thermal zone
  * in millidegrees C, or -1> time_ms=<MHz>:<ms>,... trans=<n or -1>: the time at each step and the number
  * of changes since boot (devfreq's trans_stat; the difference between a game's two lines is that game's).
- * Without the table there is no such device and nothing is logged. */
+ * Without the table there is no such device and nothing is logged.
+ * A heavy system's game (systems.h PP_SYS_F_GPU_TOP: PSP) runs with the governor "performance", which holds the GPU at
+ * the table's top step, 696 MHz (kernel_mainline.h pp_gpu_game_top): set at the launch; the governor it had is put
+ * back at the game's exit, also after RetroArch crashed. With no device (no table), or the governor already
+ * "performance", nothing is written. A test boot logs gpu_top on=1 was=<governor> rc=<0 or -errno> at the launch and
+ * gpu_top on=0 governor=<governor> rc= at the exit. */
 
 /* ---- the GPU before a sleep, the shader cache ---- */
 

@@ -10,11 +10,13 @@ struct pp_system {
 	/* Core options this system needs, or NULL. When set, the system gets its own options
 	 * file, PaperPlane/core-options-<folder>.cfg, written with these lines the first time. */
 	const char *core_options;
-	/* PP_SYS_F_PORTS: not a RetroArch system but Ports (ports.h): core NULL, each entry a script bash runs. A row
-	 * without it has 0. */
+	/* PP_SYS_F_PORTS: not a RetroArch system but Ports (ports.h): core NULL, each entry a script bash runs.
+	 * PP_SYS_F_GPU_TOP: the GPU at its top clock while one of its games runs (kernel_mainline.h pp_gpu_game_top). A row
+	 * without either has 0. */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
+#define PP_SYS_F_GPU_TOP 2u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's

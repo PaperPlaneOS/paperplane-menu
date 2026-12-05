@@ -2133,6 +2133,7 @@ static void run_game(const struct pp_launch_req *req)
 		pp_log_event("game_prepare", "gpu=%s gpu_rc=%d gpu_wait_ms=%llu since_game_exit_ms=%lld", gpu, grc,
 		             (unsigned long long)waited, g_last_game_exit ? (long long)(pp_now_ms() - g_last_game_exit) : -1LL);
 	}
+	if (req && req->sys && (req->sys->flags & PP_SYS_F_GPU_TOP)) pp_gpu_game_top(1); /* kernel_mainline.h */
 #ifdef PP_GPU_GAME_LOG
 	pp_gpu_game_log("launch"); /* test boots, after the GPU's modules, whose devfreq device it reads (kernel_mainline.h) */
 #endif
@@ -2343,6 +2344,7 @@ static void run_game(const struct pp_launch_req *req)
 #ifdef PP_GPU_GAME_LOG
 	pp_gpu_game_log("exit");
 #endif
+	pp_gpu_game_top(0); /* what pp_gpu_game_top(1) changed, put back (kernel_mainline.h) */
 	if (!port) log_ra_markers();
 	else if (pp_on_h700() && pp_testlog && req) pp_ports_log_sdl_lines(req->rom); /* H700 test boots: SDL's frame lines (ports.h) */
 	if (pp_chip->sleep_tests) {
