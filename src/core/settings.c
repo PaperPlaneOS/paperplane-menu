@@ -88,10 +88,11 @@ static int nearest_poweroff(long n)
 /* The Theme setting's words in settings.txt, in enum pp_view's order. */
 static const char *const g_theme_words[PP_VIEW_COUNT] = { "hangar-list", "hangar-grid", "art-book-next" };
 
-static void parse_line(struct pp_settings *s, char *line)
+static int parse_line(struct pp_settings *s, char *line)
 {
+	int read = 0;
 	char *eq = strchr(line, '=');
-	if (!eq) return;
+	if (!eq) return 0;
 	*eq = 0;
 	const char *k = line, *v = eq + 1;
 	long n;
@@ -133,7 +134,10 @@ static void parse_line(struct pp_settings *s, char *line)
 		if (b >= 0) s->game_video_audio = b;
 	} else if (!strcmp(k, "theme")) {
 		for (int i = 0; i < PP_VIEW_COUNT; i++) {
-			if (is_word(v, g_theme_words[i])) s->systems_view = i;
+			if (is_word(v, g_theme_words[i])) {
+				s->systems_view = i;
+				read |= PP_READ_THEME;
+			}
 		}
 	} else if (!strcmp(k, "accent")) {
 		for (int i = 0; i < PP_THEME_COUNT; i++) {
@@ -152,12 +156,14 @@ static void parse_line(struct pp_settings *s, char *line)
 		if (is_word(v, "normal")) s->text_size = 0;
 		else if (is_word(v, "large")) s->text_size = 1;
 	}
+	return read;
 }
 
-void pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
+int pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 {
 	char line[128];
 	size_t at = 0;
+	int read = 0;
 	while (at < len) {
 		size_t end = at;
 		while (end < len && text[end] != '\n') end++;
@@ -165,10 +171,11 @@ void pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 		if (n < sizeof line) {
 			memcpy(line, text + at, n);
 			line[n] = 0;
-			if (memchr(line, 0, n) == NULL) parse_line(s, line); /* a NUL inside: damaged */
+			if (memchr(line, 0, n) == NULL) read |= parse_line(s, line); /* a NUL inside: damaged */
 		}
 		at = end + 1;
 	}
+	return read;
 }
 
 int pp_settings_format(const struct pp_settings *s, char *out, size_t len)

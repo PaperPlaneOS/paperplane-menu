@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Makes the first start's theme picker's previews (src/features/theme_picker.h): the home screen in each built-in
+theme, drawn by the menu itself (its host build, src/platform/host) at each screen size the platform's frontends ship,
+with made-up content (every system of the chip with a stand-in game, Game Boy Advance with 24; no box art), then fitted
+to the picker's size for that screen (the menu's own sum: PP_PICKER_SIZE) and written as the menu's picture file
+(PPIMGZ1, scripts/theme/ppimg.c). Build tool only: it runs on the Mac with the host's compiler and Homebrew's libpng and
+liblz4 (as scripts/build_theme.py). Run with python3 -I.
+
+  python3 -I scripts/build_previews.py --platform rk3326|h700 [--no-art-book-next]
+
+Writes out/previews/<platform>/<W>x<H>/<theme>.ppz (and <theme>.png, the screen as drawn, to look at). Art Book Next's
+needs its folder (out/theme/art-book-next, scripts/build_theme.py); --no-art-book-next leaves it out.
+scripts/make_frontend.py packs a frontend's sizes (SCREENS) into theme-previews/<W>x<H>.pack (pack_bytes)."""
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from systems_list import chip_systems, chip_cores, system_ext  # noqa: E402
+
+OUT = os.path.join(ROOT, "out", "previews")
+THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # scripts/build_theme.py
+PPIMG = os.path.join(ROOT, "out", "theme-tools", "ppimg")
+# The screen sizes each frontend ships previews for (scripts/make_frontend.py --platform, --device): its devices' panels
+# (PaperPlane's devices/<name>/device.json display). The RK3326's one frontend serves the A10 Mini V4 and the R36S.
+SCREENS = {
+    "rk3326": {None: ["720x540", "640x480"]},
+    "h700": {None: ["720x480"], "rg34xx": ["720x480"], "rg40xxh": ["640x480"], "rg40xxh-lpddr3": ["640x480"]},
+}
+# The themes, by their word in settings.txt (src/core/settings.c): the picker's items.
+THEMES = ["art-book-next", "hangar-grid", "hangar-list"]
+FAKE_TIME = "1794571200"  # 2026-11-13 12:00 UTC: the clock shows 12:00
+PACK_MAGIC, PACK_NAME = b"PPPACK1\0", 56  # src/features/themepack.h
+
+
+def fail(msg):
+    sys.exit(f"build_previews: {msg}")
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb" if isinstance(data, bytes) else "w") as fh:
+        fh.write(data)
+
+
+def sizes_of(platform):
+    return sorted({s for v in SCREENS[platform].values() for s in v})
+
+
+def png(path, xrgb, w, h):
+    """XRGB8888 (B, G, R, X bytes) as an RGB PNG."""
+    rows = bytearray()
+    for y in range(h):
+        row = xrgb[y * w * 4:(y + 1) * w * 4]
+        px = bytearray(w * 3)
+        px[0::3], px[1::3], px[2::3] = row[2::4], row[1::4], row[0::4]
+        rows += b"\0" + px
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    write(path, b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+          chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+
+
+def build_host(platform):
+    """The menu's host build for the platform, without the sanitizers (a build step, not a test)."""
+    bindir = os.path.join(OUT, platform, "bin")
+    r = subprocess.run(["make", "-s", "-C", ROOT, f"PLATFORM={platform}", f"HOSTOUT={bindir}", "PP_VERSION=previews",
+                        "SAN=", "host"], capture_output=True, text=True)
+    if r.returncode:
+        fail(f"make host PLATFORM={platform} failed:\n{r.stdout}{r.stderr}")
+    return os.path.join(bindir, "pp-menu-host")
+
+
+def preview_size(menu, size):
+    r = subprocess.run([menu], env={"PP_PICKER_SIZE": size, "PATH": os.environ.get("PATH", "")}, capture_output=True,
+                       text=True, timeout=30)
+    words = r.stdout.split()
+    if r.returncode or len(words) != 3 or words[0] != "picker_preview" or words[1] != size:
+        fail(f"PP_PICKER_SIZE={size}: {r.stdout}{r.stderr}")
+    return tuple(int(v) for v in words[2].split("x"))
+
+
+def render(menu, platform, size, theme):
+    """The home screen in the theme at the size: the frame's XRGB8888 bytes, unrotated (pp_rotate=0)."""
+    w, h = (int(v) for v in size.split("x"))
+    tmp = tempfile.mkdtemp(prefix="pp-previews-")
+    try:
+        games, run, frames, cores, sysfs = (os.path.join(tmp, d) for d in ("games", "run", "frames", "cores", "sys"))
+        for d in (run, frames, cores):
+            os.makedirs(d)
+        ext = system_ext()
+        for s in chip_systems(platform):
+            write(os.path.join(games, "Roms", s, "Game." + ext[s]), b"")
+        for i in range(2, 25):
+            write(os.path.join(games, "Roms", "GBA", "Game%02d.%s" % (i, ext["GBA"])), b"")
+        write(os.path.join(games, "PaperPlane", "settings.txt"), f"theme={theme}\n")
+        for c in chip_cores(platform):
+            write(os.path.join(cores, c), b"")
+        bat = os.path.join(sysfs, "class", "power_supply")
+        for rel, v in (("battery/type", "Battery"), ("battery/capacity", 87), ("battery/status", "Discharging"),
+                       ("battery/voltage_now", 3987000)):
+            write(os.path.join(bat, rel), f"{v}\n")
+        write(os.path.join(bat, "usb", "type"), "USB\n")
+        write(os.path.join(bat, "usb", "online"), "0\n")
+        write(os.path.join(bat, "ac", "online"), "0\n")
+        if platform == "h700":
+            bl = os.path.join(sysfs, "class", "backlight", "backlight")
+            for name, value in (("max_brightness", 2499), ("brightness", 1249), ("bl_power", 0)):
+                write(os.path.join(bl, name), f"{value}\n")
+            write(os.path.join(tmp, "lid"), "0\n")
+        wait = "waitall\nwaitbattery\n" + ("waittheme\n" if theme == "art-book-next" else "")
+        write(os.path.join(run, "script.txt"), wait + "snap home\nquit\n")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp, "LANG": "C", "LC_ALL": "C", "TZ": "UTC",
+               "ASAN_OPTIONS": "detect_leaks=0",  # a tests' build (tests/layout_tour.py) has the sanitizers
+               "PAPERPLANE_GAMES": games, "PAPERPLANE_RUN": run, "PAPERPLANE_REQUEST": os.path.join(run, "request"),
+               "PP_FRAMES": frames, "PP_SCRIPT": os.path.join(run, "script.txt"), "PP_FAKE_SIZE": size,
+               "PP_FAKE_TIME": FAKE_TIME, "PP_CORES": cores, "PP_SYSFS": sysfs,
+               "PP_DEVICE_TREE": os.path.join(run, "no-device-tree"), "PP_THEME_DIR": THEME_DIR,
+               "PP_RETROARCH": "/nonexistent", "pp_rotate": "0", "pp_screen": size}
+        if platform == "h700":
+            env["PP_FAKE_LID"] = os.path.join(tmp, "lid")
+        r = subprocess.run([menu], env=env, cwd=run, capture_output=True, text=True, timeout=60)
+        frame = os.path.join(frames, "home.fb")
+        if r.returncode or not os.path.exists(frame) or "gave up after" in r.stderr:
+            fail(f"{platform} {size} {theme}: no frame (exit {r.returncode})\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+        with open(frame, "rb") as fh:
+            data = fh.read()
+        if len(data) != w * h * 4:
+            fail(f"{platform} {size} {theme}: a frame of {len(data)} bytes")
+        return data
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def make(platform, art_book_next, sizes=None, out=None, menu=None, quiet=False):
+    """The previews of the sizes (default: the platform's frontends') into out/<W>x<H>/ (default
+    out/previews/<platform>/screens), drawn by menu (default: a host build made here)."""
+    if not os.path.exists(PPIMG):
+        import build_theme
+        build_theme.tools()
+    if art_book_next and not os.path.isdir(THEME_DIR):
+        fail(f"no {THEME_DIR}: python3 -I scripts/build_theme.py (or --no-art-book-next)")
+    menu = menu or build_host(platform)
+    themes = [t for t in THEMES if art_book_next or t != "art-book-next"]
+    out = out or os.path.join(OUT, platform, "screens")
+    if sizes is None:
+        shutil.rmtree(out, ignore_errors=True)
+    for size in sizes or sizes_of(platform):
+        w, h = (int(v) for v in size.split("x"))
+        pw, ph = preview_size(menu, size)
+        d = os.path.join(out, size)
+        shutil.rmtree(d, ignore_errors=True)
+        for t in themes:
+            shot = os.path.join(d, t + ".png")
+            png(shot, render(menu, platform, size, t), w, h)
+            r = subprocess.run([PPIMG, shot, os.path.join(d, t + ".ppz"), str(pw), str(ph), "255"], capture_output=True,
+                               text=True)
+            if r.returncode:
+                fail(f"ppimg {shot}: {r.stderr}")
+        if not quiet:
+            print(f"build_previews: {platform} {size}: {', '.join(themes)} at {pw}x{ph}")
+
+
+def pack_bytes(platform, size, themes, top=None):
+    """The w x h pack (src/features/themepack.h) of the themes' previews, in the order given, from top/<W>x<H>/
+    (default out/previews/<platform>/screens)."""
+    blobs = []
+    for t in themes:
+        path = os.path.join(top or os.path.join(OUT, platform, "screens"), size, t + ".ppz")
+        if not os.path.isfile(path):
+            fail(f"missing {path}: python3 -I scripts/build_previews.py --platform {platform}")
+        with open(path, "rb") as fh:
+            blobs.append((t, fh.read()))
+    at = 16 + 64 * len(blobs)
+    index = b""
+    for t, b in blobs:
+        index += t.encode().ljust(PACK_NAME, b"\0") + struct.pack("<II", at, len(b))
+        at += len(b)
+    return PACK_MAGIC + struct.pack("<II", len(blobs), at) + index + b"".join(b for _, b in blobs)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--platform", choices=sorted(SCREENS), required=True)
+    ap.add_argument("--no-art-book-next", action="store_true", help="no Art Book Next preview (a build without it)")
+    args = ap.parse_args()
+    make(args.platform, not args.no_art_book_next)
+
+
+if __name__ == "__main__":
+    main()

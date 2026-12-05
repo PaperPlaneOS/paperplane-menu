@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -98,8 +99,9 @@ class TestFolder(unittest.TestCase):
         assets = [f for f in rest if f.startswith("assets/")]
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
-        self.assertTrue(assets and themes and system and rest == assets + themes + ["NONCOMMERCIAL.txt"] + system,
-                        rest[:3])
+        # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note.
+        self.assertTrue(assets and themes and system and
+                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack"] + system, rest[:3])
         for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "vfpu/vfpu_sin_lut8192.dat", "lang/en_US.ini",
                   "LICENSE.TXT"):
             self.assertIn("system/PPSSPP/" + f, system)
@@ -151,6 +153,26 @@ class TestFolder(unittest.TestCase):
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("18 ELF (16 dynamic)", r.stdout)  # pp-menu and pp-media static; ParaLLEl N64, Flycast VL, PPSSPP
+
+    def test_the_theme_pickers_previews(self):
+        """theme-previews/720x480.pack: the three themes' pictures, each a PPIMGZ1 at the picker's size there
+        (PP_PICKER_SIZE: 206x137)."""
+        import zipfile
+        from build_theme import read_pack
+        with zipfile.ZipFile(os.path.join(FOLDER, "release", "paperplane-menu-h700.zip")) as z:
+            data = z.read("theme-previews/720x480.pack")
+        tmp = tempfile.mkdtemp(prefix="pp-h700-previews-")
+        try:
+            path = os.path.join(tmp, "p.pack")
+            with open(path, "wb") as fh:
+                fh.write(data)
+            items = read_pack(path)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(list(items), ["art-book-next", "hangar-grid", "hangar-list"])
+        for name, b in items.items():
+            self.assertEqual(b[:8], b"PPIMGZ1\0", name)
+            self.assertEqual(struct.unpack_from("<II", b, 8), (206, 137), name)
 
     def test_the_same_binary_packs_the_same(self):
         before = tree_hashes(FOLDER)

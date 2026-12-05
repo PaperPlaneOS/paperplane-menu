@@ -77,12 +77,14 @@ SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themep
 SRC_VSYNC = src/core/vsync.c
 # Settings > Input test (src/features/input_test.h), last: only that screen runs it, never before the first frame.
 SRC_ITEST = src/features/input_test.c
+# The first start's theme picker (src/features/theme_picker.h), after that: only a start without a saved theme runs it.
+SRC_PICKER = src/features/theme_picker.c
 SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
   $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
-  $(SRC_ITEST)
+  $(SRC_ITEST) $(SRC_PICKER)
 SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
   $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SWITCHER) \
-  $(SRC_ITEST)
+  $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \

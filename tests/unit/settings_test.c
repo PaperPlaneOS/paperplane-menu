@@ -339,6 +339,29 @@ void test_settings_theme(void)
 	CHECK_STR(pp_view_word(VIEW_ARTBOOK), "art-book-next");
 }
 
+/* PP_READ_THEME: a theme line with one of the three words only (the first start's theme picker, theme_picker.h). */
+void test_settings_theme_saved(void)
+{
+	struct pp_settings s;
+	char buf[512];
+	pp_settings_defaults(&s);
+	CHECK_EQ(pp_settings_parse(&s, "", 0), 0);
+	const char *t = "volume=10\naccent=teal\ntext_size=large\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0); /* a file without a theme line */
+	t = "theme=art-book\ntheme=\ntheme=Hangar-grid\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0); /* none of the words */
+	t = "volume=3\ntheme=hangar-list\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
+	t = "theme=art-book-next\r\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
+	CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	/* Every written file has its theme line. */
+	pp_settings_defaults(&s);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0);
+	CHECK_EQ(pp_settings_parse(&s, buf, (size_t)n), PP_READ_THEME);
+}
+
 /* Button sounds (src/features/uisound.h): On by default and for a file from before; on | off; the row's text. */
 void test_settings_button_sounds(void)
 {

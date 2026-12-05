@@ -292,16 +292,16 @@ static int write_file_atomic(const char *path, const char *data, size_t len)
 	return n == (ssize_t)len && rename(tmp, path) == 0 ? 0 : -1;
 }
 
-/* Bad or missing lines leave the defaults: see pp_settings_parse(). */
-static void load_settings(const char *root, struct pp_settings *set)
+/* Bad or missing lines leave the defaults: see pp_settings_parse(). Returns its PP_READ_* bits (0 without a file). */
+static int load_settings(const char *root, struct pp_settings *set)
 {
 	char path[512], buf[2048];
 	snprintf(path, sizeof path, "%s/PaperPlane/settings.txt", root);
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return;
+	if (fd < 0) return 0;
 	ssize_t n = read(fd, buf, sizeof buf);
 	close(fd);
-	if (n > 0) pp_settings_parse(set, buf, (size_t)n);
+	return n > 0 ? pp_settings_parse(set, buf, (size_t)n) : 0;
 }
 
 static void save_settings(const char *root, const struct pp_settings *set)
@@ -740,7 +740,7 @@ static void *worker_main(void *arg)
 	}
 
 	uint64_t t_set = pp_now_ms();
-	load_settings(root, &set);
+	pp_startup.theme_saved = (load_settings(root, &set) & PP_READ_THEME) != 0;
 	pp_brightness_set(set.brightness);
 	pp_startup.settings = set;
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */

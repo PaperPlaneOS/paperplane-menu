@@ -73,13 +73,14 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
-               "artbook-settings",
+               "artbook-settings", "first-boot", "first-boot-two",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
                "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "hotkeys"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import render_frontend  # noqa: E402  the chips' retroarch.cfg: Settings > Hotkeys reads it
+import build_previews  # noqa: E402  the theme picker's previews
 from systems_list import chip_cores, chip_systems, system_cores  # noqa: E402  the chips' lists (src/core/systems.h)
 # Stand-in core files: the cores of the chip's systems.
 CORES = chip_cores("rk3326")
@@ -515,6 +516,57 @@ def artbook_card(c):
 
 
 THEME_OPEN = OPEN + "waittheme\n"
+
+_previews_lock = threading.Lock()
+_previews = {}
+_previews_top = []
+
+
+def _previews_dir():
+    """This run's own folder for the previews (runs side by side do not share one); removed at the end."""
+    if not _previews_top:
+        import atexit
+        _previews_top.append(tempfile.mkdtemp(prefix="pp-layout-previews-"))
+        atexit.register(shutil.rmtree, _previews_top[0], True)
+    return _previews_top[0]
+
+
+def previews(c, art_book_next=True):
+    """The theme picker's previews for the card's platform at the tour's size (scripts/build_previews.py, drawn by
+    this tour's own build), packed into a folder of their own for PP_THEME_PREVIEWS: with Art Book Next's or without.
+    Made once a run for each platform and size (_previews_dir)."""
+    _, w, h, _ = PLATFORMS[c.plat]
+    size, chip = f"{w}x{h}", "h700" if c.h700 else "rk3326"
+    key = (c.plat, size, art_book_next)
+    with _previews_lock:
+        if key not in _previews:
+            top = os.path.join(_previews_dir(), c.plat)
+            if not any(k[:2] == key[:2] for k in _previews):
+                build_previews.make(chip, True, [size], top, os.path.join(c.bindir, "pp-menu-host"), quiet=True)
+            d = os.path.join(top, "packs-" + ("all" if art_book_next else "hangar"))
+            themes = [t for t in build_previews.THEMES if art_book_next or t != "art-book-next"]
+            write(os.path.join(d, size + ".pack"), build_previews.pack_bytes(chip, size, themes, top))
+            _previews[key] = d
+    c.env["PP_THEME_PREVIEWS"] = _previews[key]
+
+
+@scene("first-boot")
+def _first_boot(c):
+    """The first start (no settings file): the theme picker with Hangar - Grid selected; Right to Hangar - List, Left
+    twice to Art Book Next; the power dialog over it; A: Art Book Next's home screen."""
+    all_systems(c)
+    previews(c)
+    return (OPEN + "snap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nsnap artbook\n" + HOLD_POWER +
+            "snap power\npress B\npress A\nwaittheme\nsnap home\nquit\n")
+
+
+@scene("first-boot-two")
+def _first_boot_two(c):
+    """An image without Art Book Next: the two Hangar themes; A on Hangar - Grid gives its home screen."""
+    all_systems(c)
+    previews(c, art_book_next=False)
+    c.env["PP_THEME_DIR"] = os.path.join(c.tmp, "no-theme")  # the folder missing (settings.h pp_artbook_absent)
+    return OPEN + "snap picker\npress A\nsnap home\nquit\n"
 
 
 @scene("artbook")

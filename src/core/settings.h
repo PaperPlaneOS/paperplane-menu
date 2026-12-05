@@ -49,7 +49,10 @@ void pp_settings_defaults(struct pp_settings *s);
  * as it was: a card pulled during a write must not give a black screen or silence. Unknown keys
  * are dropped on the next write. A sleep_poweroff_s that is not one of the choices moves to the
  * nearest, a tie to the shorter: 6 h becomes 4 h, 24 h becomes 8 h. */
-void pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
+int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
+/* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with one of the three words (the
+ * first start's theme picker shows without one: theme_picker.h). */
+#define PP_READ_THEME 1
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */

@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
 import render_frontend  # noqa: E402  the chip's files from frontend/templates
 import stage_packages  # noqa: E402  RetroArch and the cores: PaperPlane's packages
+import build_previews  # noqa: E402  the theme picker's previews
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The cores' order in a zip, fixed so that the same cores give the same zip (stage_packages.CORES); which cores go in
@@ -114,6 +115,8 @@ EXECUTABLE = ("pp-menu", "pp-media", "retroarch")
 # CC BY-NC-SA 2.0 art, SIL OFL 1.1 fonts, README.txt in it). Made by scripts/build_theme.py into
 # out/theme/art-book-next; only files whose SHA-256 is pinned in themes/art-book-next.json go in.
 THEME_ARC = "themes/art-book-next/"
+# The theme picker's previews (src/features/theme_picker.h PP_PREVIEW_DIR).
+PREVIEW_ARC = "theme-previews/"
 
 
 def theme_files(platform):
@@ -142,7 +145,8 @@ NONCOMMERCIAL_CORES = {
     "parallel_n64_libretro.so": "the ParaLLEl N64 core: its Angrylion RDP has no licence, so it is treated as "
                                 "non-commercial",
 }
-NONCOMMERCIAL_THEME = "the Art Book Next theme (themes/art-book-next/): its art is CC BY-NC-SA 2.0"
+NONCOMMERCIAL_THEME = ("the Art Book Next theme (themes/art-book-next/, and its preview in theme-previews/): its art is "
+                       "CC BY-NC-SA 2.0")
 # The note, in the zip beside the menu (/frontend/paperplane/NONCOMMERCIAL.txt on the image) when anything above is packed.
 NONCOMMERCIAL_NOTE = "NONCOMMERCIAL.txt"
 
@@ -232,6 +236,11 @@ def pack(chip, args, cfg=None, pins=None):
         files.update(theme_files(chip))
     nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + ([NONCOMMERCIAL_THEME] if with_theme else [])
     made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
+    # The first start's theme picker's previews (scripts/build_previews.py): one pack per screen size of the frontend's
+    # devices, with Art Book Next's when the theme is packed.
+    themes = [t for t in build_previews.THEMES if with_theme or t != "art-book-next"]
+    for size in build_previews.SCREENS[chip][args.device]:
+        made[f"{PREVIEW_ARC}{size}.pack"] = build_previews.pack_bytes(chip, size, themes)
     # RetroArch and the cores as their locks say, so that a stale RetroArch (an older build, through a link to another
     # checkout) never ships unnoticed: it would lose the resume states. A core without a lock is refused.
     if pins is None:

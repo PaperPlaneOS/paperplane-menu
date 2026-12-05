@@ -39,6 +39,11 @@ int pp_ui_text_step(int step);
  * whatever the step was (pp_ui_text_step's work, done again). tv: the output is the TV, where Art Book Next has no
  * pack of its size (scripts/build_theme.py SIZES): the systems page is Hangar's list there (Proposed). */
 void pp_ui_resized(int step, int tv);
+/* The first start's theme picker (theme_picker.h), host only: the previews' size for a "WxH" screen at its base step,
+ * printed as "picker_preview WxH PWxPH" (scripts/build_previews.py makes them at it). 0, or 2 for a bad size. */
+int pp_ui_picker_size_query(const char *size);
+/* The theme picker is the screen (until a theme is taken). */
+int pp_ui_picker_on(void);
 /* The host's base step for a screen size (tests/layout_tour.py's references; pp_ui_layout_check). */
 int pp_ui_host_base_step(int w, int h);
 /* The systems page can be drawn: systems and settings both known (or the card failed). */

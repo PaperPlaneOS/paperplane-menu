@@ -43,8 +43,9 @@ struct pp_startup {
 	atomic_int systems_ready;    /* then the two below may be read */
 	struct pp_dir *systems[PP_MAX_SYSTEMS];
 	int n_systems;
-	atomic_int settings_ready;   /* then settings may be read */
+	atomic_int settings_ready;   /* then settings and theme_saved may be read */
 	struct pp_settings settings;
+	int theme_saved;             /* the file had a theme line (settings.h PP_READ_THEME); 0: the theme picker shows */
 	int dev;                     /* pp_dev=1, set by main before the worker starts */
 	/* The media helper's path, found by the worker (GAMES/PaperPlane/dev/pp-media first with
 	 * pp_dev=1), so that the UI thread never touches the card for it. */

@@ -5762,6 +5762,154 @@ class TestR36S(WifiCase):
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
 
 
+class TestThemePicker(Base):
+    """The first start's theme picker (src/features/theme_picker.h): on a start whose settings have no theme line, "Choose
+    a theme" before the home screen, with the previews scripts/build_previews.py makes (drawn here by this build, at
+    720x540), Hangar - Grid selected; Left and Right move, A takes the theme and saves it."""
+
+    SIZE = "720x540"
+
+    @classmethod
+    def setUpClass(cls):
+        import build_previews
+        cls.top = tempfile.mkdtemp(prefix="pp-menu-previews-")
+        build_previews.make("rk3326", True, [cls.SIZE], os.path.join(cls.top, "screens"), BIN, quiet=True)
+        cls.packs = {}
+        for name, themes in (("all", build_previews.THEMES), ("hangar", build_previews.THEMES[1:])):
+            d = os.path.join(cls.top, name)
+            touch(os.path.join(d, cls.SIZE + ".pack"),
+                  build_previews.pack_bytes("rk3326", cls.SIZE, themes, os.path.join(cls.top, "screens")))
+            cls.packs[name] = d
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.top, ignore_errors=True)
+
+    def setUp(self):
+        super().setUp()
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        self.settings_path = os.path.join(self.games, "PaperPlane", "settings.txt")
+
+    def go(self, script, pack="all", env=None):
+        e = {"PP_THEME_DIR": THEME_DIR, "PP_THEME_PREVIEWS": self.packs[pack] if pack else os.path.join(self.tmp, "none")}
+        e.update(env or {})
+        r = self.menu.go(script, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r
+
+    def saved(self):
+        with open(self.settings_path) as fh:
+            return fh.read()
+
+    def test_the_first_start_shows_it_with_hangar_grid_selected(self):
+        """No settings file: the picker, three themes with a picture each, Hangar - Grid selected; the home screen is
+        not drawn under it."""
+        self.assertFalse(os.path.exists(self.settings_path))
+        r = self.go("waitall\nsnap picker\nquit\n")
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=3 pictures=3 selected=hangar-grid load_ms=\d+\n")
+        self.keep("picker", "theme-picker-01-first-start")
+        home = self.go("waitall\nsnap home\nquit\n", env={"PP_THEME_PREVIEWS": os.path.join(self.tmp, "none")})
+        self.assertNotEqual(self.pixels("picker"), self.pixels("home"))
+
+    def test_a_saves_the_theme_and_opens_its_home_screen(self):
+        """A on Hangar - Grid: the grid at once, as a start with that theme saved draws it, and theme=hangar-grid in
+        the settings file; the next start shows no picker."""
+        r = self.go("waitall\npress A\nsnap picked\nquit\n")
+        self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)
+        self.assertIn("theme=hangar-grid\n", self.saved())
+        picked = self.pixels("picked")
+        r = self.go("waitall\nsnap again\nquit\n")
+        self.assertNotIn("theme_picker", r.stdout)
+        self.assertEqual(self.pixels("again"), picked)
+
+    def test_art_book_next_is_ready_when_taken(self):
+        """Left to Art Book Next, whose files are read while it is selected; A: its screen, as a start with it saved
+        draws it."""
+        r = self.go("waitall\npress LEFT\nwaittheme\npress A\nwaittheme\nsnap picked\nquit\n", env={"pp_testlog": "1"})
+        self.assertIn(" theme_picked theme=art-book-next\n", r.stdout)
+        self.assertIn("theme=art-book-next\n", self.saved())
+        # The theme file was read before A (the pre-load), not after it.
+        self.assertLess(r.stdout.index(" artbook_file kind=theme "), r.stdout.index(" theme_picked "))
+        picked = self.pixels("picked")
+        self.keep("picked", "theme-picker-02-art-book-next-taken")
+        self.go("waitall\nwaittheme\nsnap again\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(self.pixels("again"), picked)
+
+    def test_hangar_list_and_round_the_ends(self):
+        """Right from Hangar - Grid: Hangar - List; Left three times goes round to it again; A takes it."""
+        r = self.go("waitall\npress RIGHT\nsnap a\npress LEFT\npress LEFT\npress LEFT\nsnap b\npress A\nquit\n")
+        self.assertEqual(self.pixels("a"), self.pixels("b"))
+        self.assertIn(" theme_picked theme=hangar-list\n", r.stdout)
+        self.assertIn("theme=hangar-list\n", self.saved())
+
+    def test_other_keys_do_nothing(self):
+        """B, Up, Down, X, Y, L1, R1, L2, R2, Select and Start change nothing: no theme taken, no Settings."""
+        keys = "".join(f"press {k}\n" for k in ("B", "UP", "DOWN", "X", "Y", "L1", "R1", "L2", "R2", "SELECT", "START"))
+        r = self.go("waitall\nsnap before\n" + keys + "snap after\nquit\n")
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        self.assertNotIn("theme_picked", r.stdout)
+        self.assertNotIn("theme=", self.saved() if os.path.exists(self.settings_path) else "")
+
+    def test_power_asks_over_it_as_usual(self):
+        """Power held: the usual dialog over the picker; B closes it and the picker is as it was."""
+        r = self.go("waitall\nsnap before\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress B\nsnap after\nquit\n")
+        self.assertNotEqual(self.pixels("before"), self.pixels("power"))
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        self.keep("power", "theme-picker-03-power")
+        self.assertNotIn("theme_picked", r.stdout)
+
+    def test_a_settings_file_without_a_theme_line(self):
+        """A settings file from before Theme (no theme line): the picker, once; its other settings kept."""
+        touch(self.settings_path, b"volume=7\naccent=teal\n")
+        r = self.go("waitall\npress A\nquit\n")
+        self.assertIn(" theme_picker shown=1 ", r.stdout)
+        text = self.saved()
+        self.assertIn("theme=hangar-grid\n", text)
+        self.assertIn("volume=7\n", text)
+        self.assertIn("accent=teal\n", text)
+
+    def test_nothing_is_saved_before_a_theme_is_taken(self):
+        """The volume changed on the picker is not saved on its own (a file then would have a theme line and the picker
+        would not come back); A saves it with the theme."""
+        self.go("waitall\npress VOLUP\nsleep 1700\nquit\n")
+        self.assertFalse(os.path.exists(self.settings_path))
+        r = self.go("waitall\nquit\n")
+        self.assertIn(" theme_picker shown=1 ", r.stdout)
+        self.go("waitall\npress VOLDOWN\npress A\nquit\n")
+        self.assertIn("theme=hangar-grid\n", self.saved())
+        self.assertIn("volume=13\n", self.saved())  # 14, the default, one step down
+
+    def test_a_saved_theme_reads_nothing_for_it(self):
+        """A start with a theme saved: no picker and nothing read for it (no line, not even a refused pack's)."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        r = self.go("waitall\nsnap home\nquit\n", pack=None)
+        self.assertNotIn("theme_picker", r.stdout)
+        # Where the previews are missing, the first start says so: that line is what an attempt would leave.
+        os.remove(self.settings_path)
+        r = self.go("waitall\nquit\n", pack=None)
+        self.assertIn(' theme_picker shown=0 why="720x540.pack: cannot open"\n', r.stdout)
+
+    def test_without_art_book_next_the_two_hangar_themes(self):
+        """An image without Art Book Next's folder: the two Hangar themes, Hangar - Grid selected; Right, A: Hangar -
+        List."""
+        r = self.go("waitall\nsnap two\npress RIGHT\npress RIGHT\npress A\nquit\n", pack="hangar",
+                    env={"PP_THEME_DIR": os.path.join(self.tmp, "no-theme")})
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=2 pictures=2 selected=hangar-grid ")
+        self.keep("two", "theme-picker-04-without-art-book-next")
+        self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)  # Right twice: round to it again
+
+    def test_button_sounds_as_elsewhere(self):
+        """A move sounds, A confirms, B and Up (nothing to do) do not move: B is silent, Up bumps."""
+        r = self.go("waitall\npress RIGHT\npress B\npress UP\npress A\nquit\n",
+                    env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        names = [re.search(r"name=(\S+)", m.group(1)).group(1)
+                 for m in re.finditer(r" uisound_fake op=sound\s*(.*)$", r.stdout, re.M)]
+        self.assertEqual(names, ["move", "bump", "confirm"], r.stdout)
+
+
 class TestTheme(Base):
     """Settings > Theme, and the Art Book Next carousel from its theme folder."""
 

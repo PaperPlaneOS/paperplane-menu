@@ -63,6 +63,9 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 Included with the permission of its author. Credits for the theme's artwork and fonts are listed in
 `themes/art-book-next/README.txt`.
 
+The first start's theme picker shows the menu's own drawing of this theme's home screen (`theme-previews/`, made by
+`scripts/build_previews.py`); it holds the theme's artwork and is left out with it.
+
 ## Build tools
 
 Not installed on the device: Homebrew's FFmpeg, for test media, and LZ4, for the theme's pictures.

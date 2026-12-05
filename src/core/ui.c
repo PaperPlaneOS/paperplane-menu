@@ -19,6 +19,7 @@
 #include "nav.h"
 #include "testlog.h"
 #include "theme.h"
+#include "theme_picker.h"
 #include "ui.h"
 #include "ui_colours.h"
 #include "wifi.h"
@@ -271,6 +272,7 @@ static int carousel_check(char *why, size_t whylen)
 	                       whylen);
 }
 
+static int picker_check(char *why, size_t whylen); /* the first start's theme picker */
 static unsigned g_check_smaller; /* pp_ui_layout_check: Settings drawn a step smaller, not checked in this layout */
 static int description_check(char *why, size_t whylen) { return pp_layout_check(&pp_layout, g_check_smaller, why, whylen); }
 
@@ -305,7 +307,7 @@ int pp_ui_layout_check(void)
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
-		pp_bsc_layout_check,
+		pp_bsc_layout_check, picker_check,
 	};
 	struct pp_screen keep = pp_screen;
 	struct pp_layout keep_layout = pp_layout;
@@ -764,6 +766,180 @@ static void open_dir(struct pp_dir *d)
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
 
+/* ---- The first start's theme picker (theme_picker.h) ---- */
+
+/* On: the picker is the screen, before the home screen. n themes, view[] in the order shown (Art Book Next when its
+ * folder is there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews were made
+ * for (the panel's), their shape on any screen. */
+static struct { int on, sel, n, view[TPK_MAX], aw, ah, ready; } g_pick; /* ready: Art Book Next's first screen in */
+#define PICK_TITLE "Choose a theme"
+#define PICK_HINTS "A Select"
+
+/* Where the picker's parts go at pp_layout, for previews of shape aw:ah: three columns (two without Art Book Next)
+ * between the margins, a margin apart; in each a box (the selection's accent fill) with the preview and the theme's
+ * name under it, its padding half a column. The previews as wide as the columns allow, lower where the room between
+ * the bars is not tall enough; the row centred between the bars. Always laid out for three columns, so that two sit
+ * where two of the three would. */
+struct pick_geo { int x0, y0, box_w, box_h, gap, pad, pw, ph, name_h; };
+static struct pick_geo pick_geometry(int n, int aw, int ah)
+{
+	struct pick_geo g;
+	const int W = pp_screen.w, top = TITLE_H, bottom = LAY.foot.y, M = TEXT_X;
+	g.gap = M;
+	g.pad = BODY_CW / 2;
+	g.name_h = pp_font_body.h;
+	g.box_w = (W - 2 * M - 2 * g.gap) / 3;
+	g.pw = g.box_w - 2 * g.pad;
+	g.ph = aw > 0 && ah > 0 ? g.pw * ah / aw : g.pw * 3 / 4;
+	const int room = bottom - top - 2 * M;
+	if (3 * g.pad + g.ph + g.name_h > room) {
+		g.ph = room - 3 * g.pad - g.name_h;
+		g.pw = aw > 0 && ah > 0 ? g.ph * aw / ah : g.ph * 4 / 3;
+		g.box_w = g.pw + 2 * g.pad;
+	}
+	g.box_h = 3 * g.pad + g.ph + g.name_h;
+	g.x0 = (W - n * g.box_w - (n - 1) * g.gap) / 2;
+	g.y0 = top + (bottom - top - g.box_h) / 2;
+	return g;
+}
+
+int pp_ui_picker_size_query(const char *size)
+{
+	int w, h;
+	if (pp_panel_parse(size, &w, &h)) return 2;
+	struct pp_screen keep = pp_screen;
+	struct pp_layout keep_layout = pp_layout;
+	const int step = pp_ui_host_base_step(w, h);
+	pp_screen.w = w;
+	pp_screen.h = h;
+	pp_fonts_use(step);
+	pp_layout_make(pp_layout_style_for(step), w, h, &pp_layout);
+	struct pick_geo g = pick_geometry(TPK_MAX, w, h);
+	printf("picker_preview %dx%d %dx%d\n", w, h, g.pw, g.ph);
+	pp_screen = keep;
+	pp_fonts_use(keep_layout.step);
+	pp_layout = keep_layout;
+	return 0;
+}
+
+/* Host tests: the picker at this size and step, for previews of the screen's shape and, on the TV's size, of the
+ * devices' (3:2, 4:3): inside the room between the bars, the boxes apart, every theme's name whole in the body font
+ * or the one a step smaller. */
+static int picker_check(char *why, size_t whylen)
+{
+	static const int shapes[][2] = { { 0, 0 }, { 3, 2 }, { 4, 3 } };
+	const int tv = pp_screen.w == 1280 && pp_screen.h == 720;
+	for (int k = 0; k < (tv ? 3 : 1); k++) {
+		int aw = k ? shapes[k][0] : pp_screen.w, ah = k ? shapes[k][1] : pp_screen.h;
+		struct pick_geo g = pick_geometry(TPK_MAX, aw, ah);
+		PP_LAYOUT_RULE(g.x0 >= 0 && g.y0 >= TITLE_H && g.y0 + g.box_h <= LAY.foot.y, "theme picker: boxes outside the room");
+		PP_LAYOUT_RULE(g.pw >= pp_screen.w / 5 && g.ph > 0, "theme picker: previews too small");
+		for (int v = 0; v < PP_VIEW_COUNT; v++) {
+			const char *name = pp_view_name(v);
+			int cols = (int)strlen(name), room = g.box_w - 2 * g.pad;
+			const struct pp_font *f = pp_layout_line_font(cols, room);
+			if (cols * f->w > room) {
+				snprintf(why, whylen, "theme picker: \"%s\" does not fit its box", name);
+				return -1;
+			}
+			if (f != &pp_font_body) pp_layout_note("smaller font: theme picker ", name);
+		}
+	}
+	return 0;
+}
+
+int pp_ui_picker_on(void) { return g_pick.on; }
+
+static void picker_open(void)
+{
+	char why[120];
+	int n = 0;
+	if (!pp_artbook_absent) g_pick.view[n++] = VIEW_ARTBOOK;
+	g_pick.view[n++] = VIEW_GRID;
+	g_pick.view[n++] = VIEW_LIST;
+	/* The panel's previews: the TV shows them larger (tpk_fitted). */
+	struct pp_screen size = g_on_tv && pp_panel.w > 0 ? pp_panel : pp_screen;
+	uint64_t t0 = pp_now_ms();
+	if (tpk_load(pp_env("PP_THEME_PREVIEWS", PP_PREVIEW_DIR), size.w, size.h, g_pick.view, n, why, sizeof why)) {
+		pp_log_event("theme_picker", "shown=0 why=\"%s\"", why);
+		return;
+	}
+	g_pick.on = 1;
+	g_pick.n = n;
+	g_pick.sel = n - 2; /* Hangar - Grid */
+	g_pick.aw = size.w;
+	g_pick.ah = size.h;
+	int pictures = 0;
+	for (int i = 0; i < n; i++) pictures += tpk_picture(i) != NULL;
+	pp_log_event("theme_picker", "shown=1 themes=%d pictures=%d selected=%s load_ms=%llu", n, pictures,
+	             pp_view_word(g_pick.view[g_pick.sel]), (unsigned long long)(pp_now_ms() - t0));
+}
+
+/* Left and Right move, round the ends on a press (a held key stops at them); A takes the theme. Nothing else does
+ * anything here (Power, the volume and Fn/Menu's own keys are taken before). */
+static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
+{
+	if (b == B_LEFT || b == B_RIGHT) {
+		int s = g_pick.sel + (b == B_LEFT ? -1 : 1);
+		if (s < 0 || s >= g_pick.n) {
+			if (ui.repeating) return ACT_NONE;
+			s = (s + g_pick.n) % g_pick.n;
+		}
+		g_pick.sel = s;
+		return ACT_NONE;
+	}
+	if (b != B_A) return ACT_NONE;
+	ui.set->systems_view = g_pick.view[g_pick.sel];
+	g_pick.on = 0;
+	tpk_free();
+	pp_log_event("theme_picked", "theme=%s", pp_view_word(ui.set->systems_view));
+	*changed = SET_THEME; /* saved with the other settings (main.c) */
+	return ACT_SETTING;
+}
+
+static int artbook_items(struct cr_item *it, char counts[][24]);
+
+/* While Art Book Next is selected: its theme file, fonts and the first screen's pictures read now, so that its screen
+ * is up at once after A. Not on the TV, where it has no pack (pp_ui_resized). */
+static void picker_preload(void)
+{
+	g_pick.ready = 0;
+	if (g_on_tv || g_pick.view[g_pick.sel] != VIEW_ARTBOOK) return;
+	cr_open(pp_env("PP_THEME_DIR", THEME_DIR), pp_worker_wake_ui, 1);
+	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return;
+	struct cr_item it[PP_MAX_SYSTEMS + 1];
+	char counts[PP_MAX_SYSTEMS][24];
+	int n = artbook_items(it, counts), all;
+	cr_text_size(ui.set && ui.set->text_size == 1);
+	g_pick.ready = cr_ready(it, n, 0, &all);
+}
+
+static void draw_title(const char *text);
+static void draw_footer(const char *hints);
+
+static void draw_picker(void)
+{
+	draw_title(PICK_TITLE);
+	struct pick_geo g = pick_geometry(g_pick.n, g_pick.aw, g_pick.ah);
+	for (int i = 0; i < g_pick.n; i++) {
+		const int x = g.x0 + i * (g.box_w + g.gap), y = g.y0, sel = i == g_pick.sel;
+		if (sel) pp_fill(x, y, g.box_w, g.box_h, accent());
+		const struct pp_img *p = tpk_fitted(i, g.pw, g.ph);
+		int pw = p ? p->w : g.pw, ph = p ? p->h : g.ph;
+		int px = x + (g.box_w - pw) / 2, py = y + g.pad + (g.ph - ph) / 2;
+		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, COL_THUMB); /* an edge, so that a dark preview stands off */
+		if (p) pp_img_over(p, px, py, 256);
+		else pp_fill(px, py, pw, ph, COL_BAR);
+		const char *name = pp_view_name(g_pick.view[i]);
+		int cols = (int)strlen(name), room = g.box_w - 2 * g.pad;
+		const struct pp_font *f = pp_layout_line_font(cols, room);
+		pp_text(f, x + (g.box_w - cols * f->w) / 2, y + 2 * g.pad + g.ph + (g.name_h - f->h) / 2, name,
+		        sel ? COL_SELTEXT : COL_TEXT);
+	}
+	draw_footer(PICK_HINTS);
+	picker_preload();
+}
+
 /* ---- The systems page as Art Book Next (carousel.h) ---- */
 
 /* The carousel theme's folder: Art Book Next's, the only carousel theme. Read only when that theme is chosen.
@@ -866,6 +1042,8 @@ int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
 
 int pp_ui_theme_settled(void)
 {
+	if (g_pick.on) /* the picker: Art Book Next's first screen in while it is selected (picker_preload) */
+		return g_on_tv || g_pick.view[g_pick.sel] != VIEW_ARTBOOK || cr_state() == CR_REFUSED || g_pick.ready;
 	if (ui.set && ui.set->systems_view == VIEW_ARTBOOK && cr_state() == CR_LOADING) return 0;
 	if (!art_view()) return 1;
 	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
@@ -1126,6 +1304,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		ui.overlay = OV_POWER;
 		return ACT_NONE;
 	}
+	if (g_pick.on) return picker_key(b, changed);
 	if (pp_sw_active()) {
 		enum pp_sw_act a = pp_sw_key(b);
 		if (a == SW_CLOSE) {
@@ -1223,7 +1402,7 @@ int pp_ui_f_released(void)
 	}
 	/* A home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings in.
 	 * The screen under it stays as it is: closing shows it again, and a game started from it comes back to it. */
-	if (!ui.theme_known || !ui.set || !ui.set->game_switcher) return 0;
+	if (!ui.theme_known || !ui.set || !ui.set->game_switcher || g_pick.on) return 0;
 	if (ui.settings_open || ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return 0;
 	ui.banner[0] = 0;
 	pp_sw_open(pp_games_root(), pp_worker_wake_ui);
@@ -1411,12 +1590,10 @@ static void art_hold_check(void)
 	pp_worker_art_in();
 }
 
-static void draw_artbook(void)
+/* The carousel's entries: each system with a game, its count once known (the worker counts a listed folder's), then
+ * Settings. Returns how many. */
+static int artbook_items(struct cr_item *it, char counts[][24])
 {
-	if (!g_ab_shown_ms) g_ab_shown_ms = pp_now_ms();
-	cr_text_size(ui.set && ui.set->text_size == 1);
-	struct cr_item it[PP_MAX_SYSTEMS + 1];
-	char counts[PP_MAX_SYSTEMS][24];
 	int n = 0;
 	for (int i = 0; i < pp_startup.n_systems && n < PP_MAX_SYSTEMS; i++, n++) {
 		struct pp_dir *d = pp_startup.systems[i];
@@ -1436,6 +1613,16 @@ static void draw_artbook(void)
 	it[n].key = NULL; /* the theme's Settings entry */
 	it[n].count = NULL;
 	n++;
+	return n;
+}
+
+static void draw_artbook(void)
+{
+	if (!g_ab_shown_ms) g_ab_shown_ms = pp_now_ms();
+	cr_text_size(ui.set && ui.set->text_size == 1);
+	struct cr_item it[PP_MAX_SYSTEMS + 1];
+	char counts[PP_MAX_SYSTEMS][24];
+	int n = artbook_items(it, counts);
 	if (ui.sys_sel >= n) ui.sys_sel = n - 1;
 	if (ui.sys_sel < 0) ui.sys_sel = 0;
 	/* Before the first screen is up the worker holds its lists (art_hold_check): the selected system's is
@@ -2142,7 +2329,9 @@ static void draw_screen(void)
 		pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
 		return;
 	}
-	if (pp_sw_active()) {
+	if (g_pick.on) {
+		draw_picker();
+	} else if (pp_sw_active()) {
 		draw_title(SW_TITLE);
 		pp_sw_draw(accent());
 		draw_footer(pp_sw_hints());
@@ -2227,7 +2416,7 @@ void pp_ui_first_frame(void)
 
 int pp_ui_is_loading(void)
 {
-	if (ui.settings_open) return 0;
+	if (ui.settings_open || g_pick.on) return 0;
 	if (ui.depth == 0) return !pp_ui_systems_known();
 	int st = atomic_load(&ui.stack[ui.depth - 1]->state);
 	return st == DIR_NEW || st == DIR_QUEUED;
@@ -2237,6 +2426,7 @@ void pp_ui_bind_settings(struct pp_settings *s) { ui.set = s; }
 void pp_ui_settings_loaded(void)
 {
 	ui.theme_known = 1;
+	if (!pp_startup.theme_saved) picker_open(); /* the first start, or a settings file without a theme line */
 	theme_open(1); /* Art Book Next: its theme file read now, on the loader thread, while the card's systems are read */
 }
 int pp_ui_in_settings(void) { return ui.settings_open; }
@@ -2328,7 +2518,8 @@ unsigned long long pp_ui_nav_sig(void)
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
 	long long v[] = { ui.overlay, ui.settings_open, ui.about_open, ui.set_tab, SET_SEL, ui.time_auto, ui.ssh,
-	                  ui.depth, ui.sys_sel, *sel, ui.depth > 0 ? (long long)(uintptr_t)ui.stack[ui.depth - 1] : 0 };
+	                  ui.depth, ui.sys_sel, *sel, ui.depth > 0 ? (long long)(uintptr_t)ui.stack[ui.depth - 1] : 0,
+	                  g_pick.on, g_pick.sel };
 	unsigned long long h = 1469598103934665603ull;
 	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = sig_mix(h, v[i]);
 	return h ? h : 1;

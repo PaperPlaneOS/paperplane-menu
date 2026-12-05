@@ -4,9 +4,9 @@
   {
    "name": "build-theme",
    "argv": [
-    "python3",
-    "-I",
-    "scripts/build_theme.py"
+    "sh",
+    "-c",
+    "python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
    ],
    "tier": "fast"
   },

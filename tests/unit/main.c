@@ -22,6 +22,7 @@ int main(void)
 	test_media_index();
 	test_settings_view_accent();
 	test_settings_theme();
+	test_settings_theme_saved();
 	test_themefile();
 	test_themepack();
 	test_themes();

@@ -35,7 +35,7 @@ detects the chip at start-up, and Settings shows only what the device has. Paper
 | Feature | Where |
 | --- | --- |
 | Systems and games lists, list or grid, accent colours | Main screen, Settings |
-| Themes: Hangar - List, Hangar - Grid, Art Book Next | Settings > Theme |
+| Themes: Hangar - List, Hangar - Grid, Art Book Next | The first start, then Settings > Theme |
 | Box art and video previews | Files beside the games on `GAMES` |
 | Resume into game; RetroArch's menu with F+X | In a game |
 | RetroArch's hotkeys: save and load state, fast forward, state slot, FPS | Settings > Hotkeys |

@@ -4,9 +4,9 @@
 #
 #   frontend.sh build quick|full|none
 #       quick  the menu, then RetroArch and the cores from PaperPlane's build cache (built there when the cache
-#              lacks them) and RetroArch's defaults file
+#              lacks them), RetroArch's defaults file and the theme picker's previews (scripts/build_previews.py)
 #       full   everything from pinned source: sources, menu, media helper, RetroArch and the cores, the defaults
-#              file, assets and the Art Book Next theme's files (scripts/build_theme.py)
+#              file, assets, the Art Book Next theme's files (scripts/build_theme.py) and the theme picker's previews
 #       none   nothing built: packs what is in out/ as it is, printing the menu's and RetroArch's dates (the packer
 #              refuses a RetroArch or core its lock does not name)
 #     Then packs (make_frontend.py). The last line of output is FRONTEND_DIR=<the folder for the builder's
@@ -52,28 +52,6 @@ esac
 case $1 in
 build)
 	[ $# -eq 2 ] || usage
-	case $2 in
-	full)
-		sh scripts/fetch_sources.sh
-		PLATFORM=$CHIP sh scripts/build_menu.sh
-		PLATFORM=$CHIP sh scripts/build_media.sh
-		python3 -I scripts/stage_packages.py --platform "$CHIP"
-		CHIP=$CHIP sh scripts/make_ra_defaults.sh
-		python3 -I scripts/stage_assets.py
-		[ "${PP_ART_BOOK_NEXT:-1}" = 0 ] || [ "${PP_NONCOMMERCIAL:-1}" = 0 ] || python3 -I scripts/build_theme.py
-		;;
-	quick)
-		PLATFORM=$CHIP sh scripts/build_menu.sh
-		python3 -I scripts/stage_packages.py --platform "$CHIP"
-		CHIP=$CHIP sh scripts/make_ra_defaults.sh
-		;;
-	none)
-		printf 'Not rebuilt. In %s/out:\n' "$PWD"
-		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
-		ls "$cores"/*.so | wc -l
-		;;
-	*) usage ;;
-	esac
 	case ${PP_ART_BOOK_NEXT:-1} in
 	0) abn=--no-art-book-next ;;
 	1) abn= ;;
@@ -83,6 +61,33 @@ build)
 	0) nc=--no-noncommercial ;;
 	1) nc= ;;
 	*) echo "frontend.sh: PP_NONCOMMERCIAL must be 0 or 1" >&2; exit 2 ;;
+	esac
+	# The previews without Art Book Next's when the theme is left out.
+	pv=$abn
+	[ -n "$nc" ] && pv=--no-art-book-next
+	case $2 in
+	full)
+		sh scripts/fetch_sources.sh
+		PLATFORM=$CHIP sh scripts/build_menu.sh
+		PLATFORM=$CHIP sh scripts/build_media.sh
+		python3 -I scripts/stage_packages.py --platform "$CHIP"
+		CHIP=$CHIP sh scripts/make_ra_defaults.sh
+		python3 -I scripts/stage_assets.py
+		[ "${PP_ART_BOOK_NEXT:-1}" = 0 ] || [ "${PP_NONCOMMERCIAL:-1}" = 0 ] || python3 -I scripts/build_theme.py
+		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
+		;;
+	quick)
+		PLATFORM=$CHIP sh scripts/build_menu.sh
+		python3 -I scripts/stage_packages.py --platform "$CHIP"
+		CHIP=$CHIP sh scripts/make_ra_defaults.sh
+		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
+		;;
+	none)
+		printf 'Not rebuilt. In %s/out:\n' "$PWD"
+		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
+		ls "$cores"/*.so | wc -l
+		;;
+	*) usage ;;
 	esac
 	python3 -I scripts/make_frontend.py --platform "$CHIP" ${DEVICE:+--device "$DEVICE"} $abn $nc
 	printf 'FRONTEND_DIR=%s\n' "$PWD/$folder"

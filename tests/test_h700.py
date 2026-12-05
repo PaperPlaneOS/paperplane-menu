@@ -4726,6 +4726,36 @@ class TestHdmi(Sleepy):
         self.assertEqual(len(self.tv_frame("panel")), W * H * 4)
         tv_write_png(os.path.join(TOUR, "hdmi-art-book-next-on-tv.png"), self.tv_frame("tv"))
 
+    def picker_previews(self):
+        """The theme picker's previews for the RG SP's 720x480 (scripts/build_previews.py, drawn by this build), in a
+        folder for PP_THEME_PREVIEWS."""
+        import build_previews
+        top = os.path.join(self.tmp, "previews")
+        build_previews.make("h700", True, ["720x480"], os.path.join(top, "screens"), BIN, quiet=True)
+        with open(os.path.join(top, "720x480.pack"), "wb") as fh:
+            fh.write(build_previews.pack_bytes("h700", "720x480", build_previews.THEMES, os.path.join(top, "screens")))
+        return {"PP_THEME_PREVIEWS": top, "PP_THEME_DIR": os.path.join(ROOT, "out", "theme", "art-book-next")}
+
+    def test_the_theme_picker_on_the_tv(self):
+        """A first start with a cable in: the picker on the panel, then on the TV with the panel's previews larger;
+        Left to Art Book Next reads nothing there (it has no pack at the TV's size); A takes it and saves it; back on
+        the panel its carousel shows."""
+        self.cable(True)
+        self.games_in("GBA", "Game.gba")
+        out = self.hgo(self.UP_TV + "snap tv\npress LEFT\nsnap tv-artbook\npress A\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
+                       "waittheme\nsnap panel\nquit\n", env=self.picker_previews())
+        self.assertRegex(out, r" theme_picker shown=1 themes=3 pictures=3 selected=hangar-grid ")
+        self.assertLess(out.index(" theme_picker "), out.index("hdmi_switch to=tv"))
+        self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)
+        self.assertIn(" theme_picked theme=art-book-next\n", out)
+        self.assertIn("theme=art-book-next\n", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
+        self.assertEqual(len(self.tv_frame("panel")), W * H * 4)
+        self.assertNotIn("theme_file ok=0", out)
+        tv_write_png(os.path.join(TOUR, "hdmi-theme-picker-on-tv.png"), self.tv_frame("tv"))
+        tv_write_png(os.path.join(TOUR, "hdmi-theme-picker-art-book-next-on-tv.png"), self.tv_frame("tv-artbook"))
+        frames_to_png.write_png(os.path.join(TOUR, "hdmi-theme-picker-then-panel.png"),
+                                frames_to_png.to_panel(frames_to_png.load(os.path.join(self.frames, "panel.fb"))))
+
     # ---- The TV's EDID waited for; a switch after a resume load ----
 
     def test_a_plug_before_the_tvs_edid_waits_for_it(self):

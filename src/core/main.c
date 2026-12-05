@@ -571,6 +571,9 @@ static void show_osd(const char *fmt, int value)
 
 static void settings_changed(void)
 {
+	/* Nothing is saved while the theme picker is up: a file written then would have a theme line (the default's), and
+	 * the picker would not come back at the next start. A theme taken there saves everything (ui.h pp_ui_picker_on). */
+	if (pp_ui_picker_on()) return;
 	g_settings_due = pp_now_ms() + SETTINGS_DEBOUNCE_MS;
 }
 
@@ -3852,6 +3855,7 @@ int main(void)
 
 #ifdef PP_HOST
 	if (getenv("PP_LAYOUT_CHECK")) return pp_ui_layout_check() < 0; /* host tests (tests/layout_tour.py) */
+	if (getenv("PP_PICKER_SIZE")) return pp_ui_picker_size_query(getenv("PP_PICKER_SIZE")); /* scripts/build_previews.py */
 #endif
 	/* In memory, no card access. */
 	if (pp_cmdline_word("pp_rotate", word, sizeof word) && !strcmp(word, "0")) g_rot180 = 0;

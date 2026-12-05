@@ -6,6 +6,7 @@ Read as text, nothing compiled. Import it with this folder on sys.path.
   system_cores()          {folder: core file name} for every row of the table that has a core
   chip_cores("h700")      the core files that chip's systems use, each once, in list order
   core_less()             the rows with no core (NULL): Ports, whose entries are scripts (src/features/ports.h)
+  system_ext()            {folder: its first file extension} for every row of the table
 """
 import os
 import re
@@ -56,4 +57,21 @@ def chip_cores(chip):
             raise SystemExit(f"src/core/systems.h: {s} in the {chip} list has no row in src/core/systems.c")
         if cores[s] not in out:
             out.append(cores[s])
+    return out
+
+
+def system_ext():
+    """{folder: the first extension of its row's list}: an ex_<name> array, or a list written in the row."""
+    text = _read(os.path.join("src", "core", "systems.c")).replace("\\\n", " ")
+    arrays = dict(re.findall(r'static const char \*const (ex_\w+)\[\]\s*=\s*\{\s*"([^"]+)"', text))
+    out = {}
+    for folder, rest in re.findall(r'^#define PP_SYS_\w+\s+\{ "(\w+)",(.*)$', text, re.M):
+        m = re.search(r'\b(ex_\w+)\b', rest)
+        if m and m.group(1) in arrays:
+            out[folder] = arrays[m.group(1)]
+            continue
+        m = re.search(r'\(const char \*const\[\]\)\{[^}]*?"([^"]+)"', rest)
+        if not m:
+            raise SystemExit(f"src/core/systems.c: no extension found for {folder}")
+        out[folder] = m.group(1)
     return out
