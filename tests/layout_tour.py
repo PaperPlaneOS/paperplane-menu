@@ -139,8 +139,9 @@ fi
 exit 0
 """
 # A stand-in ppxfer. start: FAKE_XFER=none does nothing (the screen says Starting... for 8 s),
-# keep leaves the summary the scene wrote, error:<word> refuses, anything else is on, with the
-# password and the QR code's login token. stop: after FAKE_XFER_STOP_S seconds. The summary is replaced whole
+# keep leaves the summary, the password and the token the scene wrote (xfer_keep: the summary already says on, so the
+# screen may read them at once; rewriting them here could be read half done), error:<word> refuses, anything else is
+# on, with the password and the QR code's login token. stop: after FAKE_XFER_STOP_S seconds. The summary is replaced whole
 # (written beside it, then renamed), as ppxferd writes it: the screen never reads half of it.
 FAKE_PPXFER = r"""#!/bin/sh
 R=$PP_PPXFER_RUN
@@ -149,7 +150,7 @@ case "$1" in
   start)
     case "$FAKE_XFER" in
       none) ;;
-      keep) printf 'k7m2p-x9q4t\n' >"$R/pass"; printf '7m2pq9x4tk3hv8wd\n' >"$R/token" ;;
+      keep) ;;
       error:*) printf 'state=off\nerror=%s\n' "${FAKE_XFER#error:}" >"$R/summary.t"; mv "$R/summary.t" "$R/summary" ;;
       *) printf 'k7m2p-x9q4t\n' >"$R/pass"; printf '7m2pq9x4tk3hv8wd\n' >"$R/token"
          printf 'state=on\npid=1\nurl=http://192.0.2.20/\nip=192.0.2.20\nport=80\nuser=paperplane\nclients=%s\nuploading=0\nuploads=0\n' \
