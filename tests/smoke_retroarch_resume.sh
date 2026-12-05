@@ -353,7 +353,10 @@ case "$(result)" in "failed why=open saving=0 muted="*" label_ms=-1") [ ! -e /mn
 #     (its modules started, then half a second: state and frame, RZIP at level 1, the line's sizes and parts said: the
 #     state's size and the save's time on this computer); the state loads; the resume request's save and its load. A
 #     quit at the first frame, while the game may still be booting (PPSSPP saves nothing then): RetroArch ends normally
-#     (packages/libretro-ppsspp/patches/0001-unload-during-boot.patch), five times.
+#     (PPSSPP's retro_unload_game waits for the boot), five times. Skip buffer effects as the user's choice: an options
+#     file from the older core (with options PPSSPP no longer has) and the effects skipped: the game boots and ends
+#     normally, and RetroArch writes the value back at the end (the core has the option) with the older lines kept; a
+#     game's own options file (RetroArch's config/PPSSPP/<game>.opt) is the one used, and keeps its value.
 mkdir -p /frontend/paperplane/system && tar -xf $SYSF -C /frontend/paperplane/system
 printf 'system_directory = "/frontend/paperplane/system"\n' > $W/psp
 core=$CORES/ppsspp_libretro.so; rom=$W/roms/test.elf
@@ -392,6 +395,24 @@ for k in 1 2 3 4 5; do
   [ $rc = 0 ] || { echo "     psp-early-$k: rc=$rc '$(swresult)'"; tail -3 $W/psp-early-$k.log; }
 done
 [ $n = 5 ] && ok "PSP: a quit at the first frame ends RetroArch normally, 5 of 5" || bad "PSP: a quit at the first frame, $n of 5"
+OPTS=/mnt/games/PaperPlane/core-options-PSP.cfg
+printf '%s\n' 'ppsspp_internal_resolution = "480x272"' 'ppsspp_cpu_core = "JIT"' 'ppsspp_lazy_texture_caching = "enabled"' \
+  'ppsspp_spline_quality = "Low"' 'ppsspp_gpu_hardware_transform = "enabled"' 'ppsspp_skip_buffer_effects = "enabled"' > $OPTS
+printf 'system_directory = "/frontend/paperplane/system"\ncore_options_path = "%s"\n' $OPTS > $W/psp-opts
+run psp-opts "$W/psp-opts|$W/append" $core $rom "Starting modules"
+[ $rc = 0 ] && grep -qF "Saved core options file to \"$OPTS\"" $W/psp-opts.log \
+  && grep -qx 'ppsspp_skip_buffer_effects = "enabled"' $OPTS && grep -qx 'ppsspp_spline_quality = "Low"' $OPTS \
+  && ok "PSP: an older core's options file: the game runs, skip buffer effects kept, the older lines kept" \
+  || { bad "PSP: an older core's options file: rc=$rc"; cat $OPTS; tail -3 $W/psp-opts.log; }
+GAME=/mnt/games/PaperPlane/retroarch/config/PPSSPP/test.opt
+mkdir -p ${GAME%/*} && printf 'ppsspp_skip_buffer_effects = "enabled"\n' > $GAME
+sed -i 's/^ppsspp_skip_buffer_effects = .*/ppsspp_skip_buffer_effects = "disabled"/' $OPTS
+run psp-game-opts "$W/psp-opts|$W/append" $core $rom "Starting modules"
+[ $rc = 0 ] && grep -F "$GAME" $W/psp-game-opts.log | grep -q 'Game-specific core options found at' \
+  && grep -qx 'ppsspp_skip_buffer_effects = "enabled"' $GAME && grep -qx 'ppsspp_skip_buffer_effects = "disabled"' $OPTS \
+  && ok "PSP: a game's own options file is used and keeps skip buffer effects" \
+  || { bad "PSP: a game's own options file: rc=$rc"; grep -F 'core options' $W/psp-game-opts.log; cat $GAME; }
+rm -f $GAME $OPTS
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"
 exit $fail

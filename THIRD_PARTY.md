@@ -47,9 +47,9 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 | Beetle WonderSwan | GPL-2.0-or-later | https://github.com/libretro/beetle-wswan-libretro |
 | ParaLLEl N64 | GPL-2.0; Angrylion RDP: No licence stated | https://github.com/libretro/parallel-n64 |
 | Flycast VL | GPL-2.0 | https://github.com/libretro/flycast |
-| PPSSPP 1.20.4 | GPL-2.0-or-later; with its libkirk (GPL-3.0-or-later) and xBRZ (GPL) the core as built is GPL-3.0-or-later; PSPSDK parts BSD-3-Clause | https://github.com/hrydgard/ppsspp |
-| Code built into PPSSPP: its FFmpeg 3.0.2 (decoders, demuxers and frame-dump encoders, without its GPL parts) | LGPL-2.1-or-later | https://github.com/hrydgard/ppsspp-ffmpeg |
-| Code built into PPSSPP: glslang, SPIRV-Cross, libchdr, Zstandard, zlib, LZMA SDK, libpng, libzip, Snappy, Lua, rcheevos, armips, Basis Universal, libkirk, xBRZ and others in its `ext/` | MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, libpng, GPL-3.0-or-later (libkirk), GPL (xBRZ) and others listed in each component | https://github.com/hrydgard/ppsspp |
+| PPSSPP (master at ad7d2994573f) | GPL-2.0-or-later; with its libkirk (GPL-3.0-or-later), xBRZ (GPL) and aemu_postoffice (GPL-3.0-or-later) the core as built is GPL-3.0-or-later; PSPSDK parts BSD-3-Clause | https://github.com/hrydgard/ppsspp |
+| Code built into PPSSPP: its copy of FFmpeg 3.0.2's parts (`ext/ffmpeg`: decoders, demuxers and frame-dump encoders, without FFmpeg's GPL parts) | LGPL-2.1-or-later | https://github.com/hrydgard/ppsspp |
+| Code built into PPSSPP: glslang, SPIRV-Cross, libchdr, Zstandard, zlib, LZMA SDK, libpng, libzip, Snappy, Lua, rcheevos, armips, cpu_features, RapidJSON, libretro-common, Basis Universal, libkirk, xBRZ, aemu_postoffice and others in its `ext/` | MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, libpng, GPL-3.0-or-later (libkirk, aemu_postoffice), GPL (xBRZ) and others listed in each component | https://github.com/hrydgard/ppsspp |
 | PPSSPP's system files (`system/PPSSPP`): game fixes, dialog languages and font, VFPU tables, game list | GPL-2.0-or-later | https://github.com/hrydgard/ppsspp |
 | PPSSPP's PSP fonts (`system/PPSSPP/flash0/font`) | No licence stated: in PPSSPP's repository, made by its contributors with pgftool from fonts it does not name | https://github.com/hrydgard/ppsspp |
 

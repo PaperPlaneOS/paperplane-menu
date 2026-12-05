@@ -102,9 +102,9 @@ class TestFolder(unittest.TestCase):
         # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note.
         self.assertTrue(assets and themes and system and
                         rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack"] + system, rest[:3])
-        for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "vfpu/vfpu_sin_lut8192.dat", "lang/en_US.ini",
-                  "LICENSE.TXT"):
+        for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "lang/en_US.ini", "LICENSE.TXT"):
             self.assertIn("system/PPSSPP/" + f, system)
+        self.assertFalse([f for f in system if f.startswith("system/PPSSPP/vfpu/")])  # no VFPU table files: the core computes them
         for f in ("theme.txt", "README.txt", "OFL-Mulish.txt", "OFL-ChangaOne.txt"):
             self.assertIn("themes/art-book-next/" + f, themes)
         self.assertIs(s["wifi_sleep_hook"], True)  # Wi-Fi compiled in: ppwifi suspend/resume around every sleep
@@ -115,7 +115,7 @@ class TestFolder(unittest.TestCase):
         self.assertEqual({k: s["source"][k]["licence"][:3] for k in ("ffmpeg", "tinyalsa")}, {"ffmpeg": "LGP", "tinyalsa": "BSD"})
         # Nintendo 64, Dreamcast and PSP: their pins, and their folders after Super Nintendo, 32X and PS.
         self.assertEqual({k: s["source"][k]["commit"][:7] for k in ("parallel_n64", "flycastvl", "ppsspp")},
-                         {"parallel_n64": "7c5fcd0", "flycastvl": "4a913e0", "ppsspp": "fa50bb1"})
+                         {"parallel_n64": "7c5fcd0", "flycastvl": "4a913e0", "ppsspp": "ad7d299"})
         dirs = s["game_partition_dirs"]
         self.assertEqual(dirs[dirs.index("Roms/SNES") + 1], "Roms/N64")
         self.assertEqual(dirs[dirs.index("Roms/32X") + 1], "Roms/DC")

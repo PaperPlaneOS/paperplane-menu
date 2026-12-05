@@ -87,11 +87,13 @@ static const char sgb_options[] =
 	PP_DC_LANGUAGE PP_SYS_NO_FLAGS }
 
 /* PSP, on every chip: PPSSPP with its emulated resolution (1x), its JIT and fast memory (its defaults, written so the
- * file says them), and the speed settings ROCKNIX gives PPSSPP's libretro core on its handhelds (its RK3566
- * retroarch-core-options.cfg; none for its RK3326 or H700): frames skipped only when the game falls behind (auto
- * frameskip, which a frameskip of 1 turns on), textures checked lazily, no GPU read-backs, low spline quality, no
- * anisotropic filtering.
- * Names and values: PPSSPP's libretro/libretro_core_options.h at the pin. Written once, as for Nintendo 64. */
+ * file says them), and speed settings: frames skipped only when the game falls behind (auto frameskip, which a
+ * frameskip of 1 turns on, counted in frames), buffer effects drawn (PPSSPP's default: many games need them, and with
+ * them skipped PPSSPP turns auto frameskip off) at a lower resolution, no GPU read-backs, no texture scaling,
+ * deposterizing or anisotropic filtering, PPSSPP's automatic texture filtering, and no frame shown twice.
+ * Skip buffer effects stays one of the core's options in RetroArch's menu, for the system or a single game.
+ * Names and values: PPSSPP's libretro/libretro_core_options.h at the pin. Written once, as for Nintendo 64: a file
+ * from an older core keeps its lines, and the core ignores the options it no longer has. */
 #define PP_SYS_PSP    { "PSP",    "PSP",                         "ppsspp_libretro.so", \
 	(const char *const[]){ "iso", "cso", "chd", "pbp", NULL }, \
 	"ppsspp_internal_resolution = \"480x272\"\n" \
@@ -99,10 +101,15 @@ static const char sgb_options[] =
 	"ppsspp_fast_memory = \"enabled\"\n" \
 	"ppsspp_auto_frameskip = \"enabled\"\n" \
 	"ppsspp_frameskip = \"1\"\n" \
-	"ppsspp_lazy_texture_caching = \"enabled\"\n" \
+	"ppsspp_frameskiptype = \"Number of frames\"\n" \
+	"ppsspp_skip_buffer_effects = \"disabled\"\n" \
+	"ppsspp_lower_resolution_for_effects = \"Aggressive\"\n" \
 	"ppsspp_skip_gpu_readbacks = \"enabled\"\n" \
-	"ppsspp_spline_quality = \"Low\"\n" \
-	"ppsspp_texture_anisotropic_filtering = \"disabled\"\n" PP_SYS_NO_FLAGS }
+	"ppsspp_texture_scaling_level = \"disabled\"\n" \
+	"ppsspp_texture_deposterize = \"disabled\"\n" \
+	"ppsspp_texture_anisotropic_filtering = \"disabled\"\n" \
+	"ppsspp_texture_filtering = \"Auto\"\n" \
+	"ppsspp_frame_duplication = \"disabled\"\n" PP_SYS_NO_FLAGS }
 
 /* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
 #define PP_SYS_ROW(name) PP_SYS_##name,

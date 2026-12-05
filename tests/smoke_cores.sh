@@ -101,7 +101,7 @@ run_one fake08_libretro.so test.p8
 # pp_system_dir); null video: its software renderer. Its JIT is on (PPSSPP's default; ppsspp_cpu_core).
 tar -xf /repo/out/system-files/ppsspp-system.tar -C $W/bios
 run_one ppsspp_libretro.so test.elf
-grep -E 'PPSSPP 1\.|Module PPTEST|Using .* backend|Core system files' $W/log.txt | head -4
+grep -E 'PPSSPP v?1\.|Module PPTEST|Using .* backend|Core system files' $W/log.txt | head -4
 # mGBA, the Super Game Boy core. A Game Boy file for it would need the boot logo bytes, which
 # this repository does not carry, so it runs the GBA test program: the core loads and runs.
 # The SGB model option is not exercised here.

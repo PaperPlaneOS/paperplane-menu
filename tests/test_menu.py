@@ -1017,10 +1017,7 @@ class TestSystemsSettingsAndPower(Base):
             touch(os.path.join(self.games, "Roms", "PSP", name))
         os.makedirs(os.path.join(self.games, "Bios", "PSP"))
         opts = os.path.join(self.games, "PaperPlane", "core-options-PSP.cfg")
-        want = ('ppsspp_internal_resolution = "480x272"\nppsspp_cpu_core = "JIT"\nppsspp_fast_memory = "enabled"\n'
-                'ppsspp_auto_frameskip = "enabled"\nppsspp_frameskip = "1"\nppsspp_lazy_texture_caching = "enabled"\n'
-                'ppsspp_skip_gpu_readbacks = "enabled"\nppsspp_spline_quality = "Low"\n'
-                'ppsspp_texture_anisotropic_filtering = "disabled"\n')
+        want = self.PSP_OPTIONS
         figures = "driver=alsa ms=60000 frames=2600000 hz=44100 xruns=3 events=3 wait_ms=41000 buffer=6144 period=1024"
         for game, keys in (("D.cso", ""), ("G.pbp", "press DOWN\n" * 3)):
             r = self.menu.go("waitall\npress A\nwait\n" + keys + "press A\nquit\n", env={"FAKE_RA_AUDIO": figures})
@@ -1039,9 +1036,50 @@ class TestSystemsSettingsAndPower(Base):
             self.assertIn(" game_audio " + figures + "\n", r.stdout)
             with open(opts) as fh:
                 self.assertEqual(fh.read(), want)
-            want = want.replace('"Low"', '"High"')  # a change made in RetroArch's menu: kept at the next launch
+            # A change made in RetroArch's menu: kept at the next launch.
+            want = want.replace('ppsspp_skip_buffer_effects = "disabled"', 'ppsspp_skip_buffer_effects = "enabled"')
             with open(opts, "w") as fh:
                 fh.write(want)
+
+    # PSP's options file as the menu writes it (systems.c PP_SYS_PSP): buffer effects drawn.
+    PSP_OPTIONS = ('ppsspp_internal_resolution = "480x272"\nppsspp_cpu_core = "JIT"\nppsspp_fast_memory = "enabled"\n'
+                   'ppsspp_auto_frameskip = "enabled"\nppsspp_frameskip = "1"\nppsspp_frameskiptype = "Number of frames"\n'
+                   'ppsspp_skip_buffer_effects = "disabled"\nppsspp_lower_resolution_for_effects = "Aggressive"\n'
+                   'ppsspp_skip_gpu_readbacks = "enabled"\nppsspp_texture_scaling_level = "disabled"\n'
+                   'ppsspp_texture_deposterize = "disabled"\nppsspp_texture_anisotropic_filtering = "disabled"\n'
+                   'ppsspp_texture_filtering = "Auto"\nppsspp_frame_duplication = "disabled"\n')
+
+    def test_psp_skip_buffer_effects_stays_the_users_choice(self):
+        """Skip buffer effects is the user's to turn on, for PSP or for one game, in RetroArch's menu: the system's
+        options file a card already has (here an older core's, with options PPSSPP no longer has) and a game's own
+        options file (RetroArch's config/PPSSPP/<game>.opt, which wins over the system's) are left as they are, and
+        nothing the launch writes for RetroArch (the runtime settings, retroarch-append.cfg) sets a PPSSPP option."""
+        touch(os.path.join(self.games, "Roms", "PSP", "F.iso"))
+        opts = os.path.join(self.games, "PaperPlane", "core-options-PSP.cfg")
+        older = ('ppsspp_internal_resolution = "480x272"\nppsspp_cpu_core = "JIT"\nppsspp_fast_memory = "enabled"\n'
+                 'ppsspp_auto_frameskip = "enabled"\nppsspp_frameskip = "1"\nppsspp_lazy_texture_caching = "enabled"\n'
+                 'ppsspp_skip_gpu_readbacks = "enabled"\nppsspp_spline_quality = "Low"\n'
+                 'ppsspp_texture_anisotropic_filtering = "disabled"\nppsspp_skip_buffer_effects = "enabled"\n')
+        game = os.path.join(self.games, "PaperPlane", "retroarch", "config", "PPSSPP", "F.opt")
+        game_text = 'ppsspp_skip_buffer_effects = "enabled"\nppsspp_frameskip = "disabled"\n'
+        touch(opts, older.encode())
+        touch(game, game_text.encode())
+        for _ in range(2):
+            r = self.menu.go("waitall\npress A\nwait\npress A\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn("game_launch system=PSP ", r.stdout)
+            with open(opts) as fh:
+                self.assertEqual(fh.read(), older)
+            with open(game) as fh:
+                self.assertEqual(fh.read(), game_text)
+            with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+                cfg = fh.read()
+            self.assertIn(f'core_options_path = "{opts}"', cfg)
+            self.assertNotIn("ppsspp_", cfg)
+            append = os.path.join(self.games, "PaperPlane", "retroarch-append.cfg")
+            if os.path.exists(append):
+                with open(append) as fh:
+                    self.assertNotIn("ppsspp_", fh.read())
 
     def test_missing_core_says_so(self):
         touch(os.path.join(self.games, "Roms", "PS", "Game.chd"))
