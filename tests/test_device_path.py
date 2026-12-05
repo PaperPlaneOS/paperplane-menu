@@ -22,6 +22,8 @@ FRAMES = os.environ.get("PP_TEST_FRAMES", "/tmp/frames")
 FAKE_RA = """#!/bin/sh
 printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 env > "$PAPERPLANE_RUN/ra-env"
+# The menu's open files while the game runs (the menu forks and execs RetroArch: it is the parent).
+ls -l /proc/$PPID/fd > "$PAPERPLANE_RUN/ra-menu-fds" 2>/dev/null
 echo "PP_TIMING ra_first_frame 2222"
 # What the hardware showed: the game's framebuffer left on the CRTC.
 [ -n "$PP_SHIM_DIR" ] && echo 99 > "$PP_SHIM_DIR/crtc_fb_override"
@@ -506,10 +508,14 @@ class Device(unittest.TestCase):
         self.assertEqual(left[0], 0)
         self.assertEqual(set(left[-100:]), {0})
         self.assertGreater(max(abs(v) for v in left), 1000)
-        # A game: the menu's PCM is closed before it starts.
+        # A game: the menu's PCM is closed before it starts (the menu's files as the game saw them: back in the menu
+        # after the game, the device is opened again).
         self.press(2, BTN_A)
         self.wait_for("ra_first_frame")
-        self.assertFalse([p for p in self.open_files() if p.endswith("/shim/pcm")], self.open_files())
+        with open(os.path.join(self.run_dir, "ra-menu-fds")) as fh:
+            fds = fh.read()
+        self.assertIn(" -> ", fds)  # the listing was read
+        self.assertNotIn("/shim/pcm", fds)
         self.wait_for("menu_back", timeout=5)
         # Another program has the device: the key's sound is dropped after its wait, nothing else changes.
         self.proc.terminate()
