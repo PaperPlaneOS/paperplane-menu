@@ -285,6 +285,7 @@
    },
    "tier": "fast",
    "unittest": true,
+   "lock": "frontend-h700",
    "layer": "behaviour",
    "limit": 180,
    "uses": [
@@ -630,6 +631,7 @@
     "PAPERPLANE_BASE": "{base}"
    },
    "tier": "full",
+   "lock": "frontend-h700",
    "layer": "behaviour",
    "limit": 120,
    "needs": [
