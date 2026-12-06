@@ -6,12 +6,13 @@
 # environment (scripts/trixie_env.sh).
 set -eu
 cd "$(dirname "$0")/.."
+[ -f "${1:-out/frontend-h700}/frontend.json" ] || { echo "FAIL not built: ${1:-out/frontend-h700}/frontend.json (PLATFORM=h700 sh scripts/frontend.sh build quick)"; exit 1; }
 FOLDER=$(cd "${1:-out/frontend-h700}" && pwd)
 BASE=${PAPERPLANE_BASE:-$(cd .. && pwd)/paperplane}
 RES=${RES:-out/smoke-h700-frontend}
-: "${GAMES_LIBS:?PaperPlane's games library set (its root/; README.md, \"Build\")}"
-: "${MESA_INSTALL:?PaperPlane's Mesa install tree (README.md, \"Build\")}"
-: "${GLVND_DIR:?PaperPlane's glvnd run-time set (README.md, \"Build\")}"
+for v in GAMES_LIBS MESA_INSTALL GLVND_DIR; do
+  eval "[ -n \"\${$v:-}\" ]" || { echo "set $v: PaperPlane's games library set, Mesa install tree and glvnd run-time set (README.md, \"Build\")" >&2; exit 2; }
+done
 . scripts/trixie_env.sh
 IMG=$TRIXIE_IMG
 docker image inspect "$IMG" >/dev/null 2>&1 || { echo "no $IMG: scripts/make_ra_defaults.sh makes it"; exit 1; }
