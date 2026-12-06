@@ -13,8 +13,8 @@
 </p>
 
 The game menu of PaperPlane, a fast-booting custom firmware for small Linux handhelds. It is a static C program that
-lists systems and games and launches them in RetroArch. One `pp-menu` binary runs on every PaperPlane device: it
-detects the chip at start-up, and Settings shows only what the device has. PaperPlane
+lists systems and games and launches them in RetroArch, and PSP games in standalone PPSSPP. One `pp-menu` binary runs
+on every PaperPlane device: it detects the chip at start-up, and Settings shows only what the device has. PaperPlane
 (`../paperplane`) builds the images. Changes are listed in `CHANGELOG.md`.
 
 ## Screenshots
@@ -40,6 +40,7 @@ detects the chip at start-up, and Settings shows only what the device has. Paper
 | Resume into game; RetroArch's menu with F+X | In a game |
 | RetroArch's hotkeys: save and load state, fast forward, state slot, FPS | Settings > Hotkeys |
 | Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list |
+| PSP games in standalone PPSSPP (the default) or RetroArch | Settings > PSP emulator |
 | File manager, Wi-Fi, SSH, file transfer, time zone, input test | Settings |
 | Bluetooth controllers and HDMI output | Allwinner H700 devices |
 | Ports (PortMaster) | Every device |

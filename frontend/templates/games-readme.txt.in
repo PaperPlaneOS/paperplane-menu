@@ -33,6 +33,7 @@ CD games: keep a .cue and its .bin files together. Only the .cue (or .chd, .m3u)
 Dreamcast .gdi games: keep the .gdi and its track files together.
 Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip
 and PortMaster/PortMaster.sh into Roms/PORTS. Ports keep their settings in Saves/PORTS.
+PSP: standalone PPSSPP (Settings, PSP emulator). @hotkey_name@+X: its menu. Its settings: Saves/PSP/SYSTEM.
 
 Box art and preview clips, optional, in the game's own folder:
   Roms/GBA/boxart/<game>.png or .jpg   A picture beside the list.
