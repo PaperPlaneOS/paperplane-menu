@@ -283,7 +283,7 @@ class Card:
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
         self.battery(87, "Discharging")
         self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
-        self.wifi_on = self.time_on = self.xfer_on = self.net_on = False
+        self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = False
 
     def battery(self, pct, status, plugged=0):
         """Stand-in power supplies; pct None: no battery at all."""
@@ -343,14 +343,21 @@ class Card:
         if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
             self.wifi_on = self.time_on = self.xfer_on = False
 
-    def netapps(self, ts=None, sync=None):
+    def netapps(self, ts=None, sync=None, ssh=False):
         """PaperPlane's Tailscale and Syncthing on the image (after wifi()): stand-in ppts and ppsync that only save
         their switches (FAKE_NETAPP), their programs, and their run folders. ts: tailscaled's summary (backend, name, address) and with
         "url" its sign-in link, as a running Tailscale leaves them; sync: ppsync's screen file, as a running Syncthing
         leaves it (pid 4243). Each switch on GAMES on when its service is given. /proc is a stand-in: the pid files
-        name processes that are not there."""
+        name processes that are not there. ssh: PaperPlane's SSH server on the image too, switched on (its row after
+        Wi-Fi's)."""
         self.net_on = self.wifi_on
         lib = self.env["PAPERPLANE_LIB"]
+        if ssh and self.wifi_on:
+            self.ssh_on = True
+            script_file(os.path.join(lib, "ppssh"), "#!/bin/sh\nexit 0\n")
+            script_file(os.path.join(self.tmp, "dropbear"), "#!/bin/sh\nexit 0\n")
+            self.env["PP_DROPBEAR"] = os.path.join(self.tmp, "dropbear")
+            write(os.path.join(self.games, "PaperPlane", "ssh", "enabled"), "1\n")
         proc = os.path.join(self.tmp, "proc")
         for n in ("ppts", "ppsync", "ppnet"):
             script_file(os.path.join(lib, n), FAKE_NETAPP)
@@ -422,7 +429,7 @@ class Card:
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
-            t.append(("network", ["wifi"] + (["tailscale", "syncthing"] if self.net_on else [])))
+            t.append(("network", ["wifi"] + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + ["ra_menu", "ra_reset", "input_test"]))
         return t
@@ -1469,6 +1476,16 @@ def _netapps_rows(c):
               sync=net_screen("syncing", devices=NET_DEVICES))
     return (OPEN + "press START\n" + c.to_row("tailscale") + "waitlog netapp_rows_host tailscale=On syncthing=Syncing... hint=1\n"
             "snap tailscale\npress DOWN\nsnap syncthing\nquit\n")
+
+
+@scene("netapps-rows-ssh")
+def _netapps_rows_ssh(c):
+    """Settings > Network with SSH on and Tailscale connected: the hint is the SSH login at the tailnet address, or the
+    address alone where that does not fit."""
+    few_systems(c)
+    c.connected()
+    c.netapps(ts={"backend": "Running", "name": "paperplane-rg-sp", "address": "100.101.102.103"}, ssh=True)
+    return OPEN + "press START\n" + c.to_row("tailscale") + "waitlog tailscale_hint_host form=ssh\nsnap tailscale\nquit\n"
 
 
 @scene("tailscale-sign-in")

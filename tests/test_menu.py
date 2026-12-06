@@ -4141,6 +4141,39 @@ class TestNetappScreens(NetappsCase):
         self.assertNotIn("100.101.102.103", r.stdout + r.stderr)  # the tailnet's address on the screen, never in the log
         self.assertNotEqual(self.pixels("sign-in"), self.pixels("hint"))
 
+    def test_the_tailnet_hint_says_how_to_log_in_while_ssh_is_on(self):
+        """With SSH on, the connected Tailscale row's hint is the SSH login at the tailnet address, the address alone
+        where that does not fit (Large text), as SSH's own row; with SSH off, the name and address; none when not
+        connected. Network then has Wi-Fi, SSH, Tailscale and Syncthing."""
+        with open(os.path.join(self.wlib, "ppssh"), "w") as fh:
+            fh.write(FAKE_PPSSH)
+        os.chmod(os.path.join(self.wlib, "ppssh"), 0o755)
+        dropbear = os.path.join(self.tmp, "dropbear")
+        with open(dropbear, "w") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        os.chmod(dropbear, 0o755)
+        self.env["PP_DROPBEAR"] = dropbear
+        os.makedirs(os.path.join(self.games, "PaperPlane", "ssh"))
+        with open(os.path.join(self.games, "PaperPlane", "ssh", "enabled"), "w") as fh:
+            fh.write("1\n")
+        to_ts = self.TO_TS + "press DOWN\n"
+        self.ts_running("NeedsLogin")
+        r = self.run_ok(to_ts + "waitlog netapp_rows_host tailscale=Sign in\nwaitlog tailscale_hint_host form=none\n")
+        self.ts_summary("Running", "100.101.102.103")
+        r = self.run_ok(to_ts + "waitlog tailscale_hint_host form=ssh\nsnap ssh\n")
+        self.keep("ssh", "122a-settings-tailscale-hint-ssh")
+        self.assertNotIn("100.101.102.103", r.stdout + r.stderr)
+        # SSH off (its row, one up): the name and address.
+        r = self.run_ok(to_ts + "waitlog tailscale_hint_host form=ssh\npress UP\npress LEFT\npress DOWN\n"
+                        "waitlog tailscale_hint_host form=name\nsnap name\n")
+        self.assertNotEqual(self.pixels("ssh"), self.pixels("name"))
+        # Large text: the login does not fit, the address alone.
+        with open(os.path.join(self.games, "PaperPlane", "ssh", "enabled"), "w") as fh:
+            fh.write("1\n")
+        settings_file(self.games, "text_size=large\n")
+        self.run_ok(to_ts + "waitlog tailscale_hint_host form=ssh-short\nsnap short\n")
+        self.keep("short", "122b-settings-tailscale-hint-ssh-large")
+
     def test_tailscale_switch_and_wifi_off_offers_the_wifi_screen(self):
         self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, on=0, line="", rows=1, frows=0) + "snap off\npress RIGHT\n" +
                     self.shows(page=0, on=1, line="Starting...", rows=1, frows=0) + "snap on\n")

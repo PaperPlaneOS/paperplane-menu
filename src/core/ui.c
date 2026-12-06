@@ -2175,7 +2175,29 @@ static void draw_settings(void)
 		} else snprintf(ssh_hint, sizeof ssh_hint, "%s", SSH_HINT);
 	}
 	net_hint[0] = 0;
-	if (kind == ROW_TAILSCALE) pp_nsc_row_hint(PP_NET_TAILSCALE, net_hint, sizeof net_hint);
+	if (kind == ROW_TAILSCALE) {
+		/* Connected with SSH on: how to log in over the tailnet, the address alone where that does not fit (Large
+		 * text), as the SSH row's hint; connected with SSH off: the device's name and address; otherwise none. */
+		const char *ts_ip = pp_nsc_ts_address(), *form = "none";
+		if (ts_ip && ui.ssh == 1) {
+			int n = snprintf(net_hint, sizeof net_hint, "root@%s, password paperplane", ts_ip);
+			form = "ssh";
+			if (n + HINT_COLS > FOOT_COLS) {
+				snprintf(net_hint, sizeof net_hint, "root@%s", ts_ip);
+				form = "ssh-short";
+			}
+		} else {
+			pp_nsc_row_hint(PP_NET_TAILSCALE, net_hint, sizeof net_hint);
+			if (net_hint[0]) form = "name";
+		}
+#ifdef PP_HOST
+		static const char *logged; /* host tests only: which form shows, once a change, never the address */
+		if (form != logged) pp_log_event("tailscale_hint_host", "form=%s", form);
+		logged = form;
+#else
+		(void)form;
+#endif
+	}
 	const char *hint = kind == ROW_FILES ? "Manage files on the card" : kind == ROW_XFER ? "Copy files over Wi-Fi"
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? RESUME_HINT
 	                 : kind == ROW_PORTMASTER ? "Download over Wi-Fi"

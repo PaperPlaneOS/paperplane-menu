@@ -1029,6 +1029,14 @@ void pp_nsc_row_value(enum pp_netapp app, char *out, size_t len)
 	else snprintf(out, len, "On");
 }
 
+const char *pp_nsc_ts_address(void)
+{
+	return g_row.enabled[PP_NET_TAILSCALE] && g_row.ts.state == PP_NS_ON && !strcmp(g_row.ts.backend, "Running") &&
+	               g_row.ts.address[0]
+	           ? g_row.ts.address
+	           : NULL;
+}
+
 void pp_nsc_row_hint(enum pp_netapp app, char *out, size_t len)
 {
 	out[0] = 0;

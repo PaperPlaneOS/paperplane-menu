@@ -57,6 +57,8 @@ void pp_nsc_close(void);
 int pp_nsc_row_poll(uint64_t now, int force);
 void pp_nsc_row_value(enum pp_netapp app, char *out, size_t len);
 void pp_nsc_row_hint(enum pp_netapp app, char *out, size_t len);
+/* Tailscale's tailnet address while it is connected (the rows' last poll), else NULL. */
+const char *pp_nsc_ts_address(void);
 
 /* Host tests: these screens' layout rules at the screen's size (ui.c pp_ui_layout_check). */
 int pp_nsc_layout_check(char *why, size_t whylen);
