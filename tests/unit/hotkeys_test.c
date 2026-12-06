@@ -16,6 +16,7 @@ static const char ROOT[] =
 	"input_menu_toggle_btn = \"3\"\ninput_exit_emulator_btn = \"9\"\n";
 
 static int no_r2(int btn) { return btn != B_R2; }
+static void test_hotkeys_ppsspp(void);
 
 void test_hotkeys(void)
 {
@@ -109,4 +110,88 @@ void test_hotkeys(void)
 	free(t);
 	CHECK_STR(pp_hk_label(PP_HK_FF_TOGGLE), "Fast forward (toggle)");
 	CHECK_STR(pp_hk_key(PP_HK_SLOT_MINUS), "state_slot_decrease");
+	test_hotkeys_ppsspp();
+}
+
+/* Standalone PPSSPP's controls.ini (hotkeys.h): PPSSPP's names and codes, a file made whole, the file read back as the
+ * menu's values, and a merge that keeps what it does not write. */
+static void test_hotkeys_ppsspp(void)
+{
+	struct pp_hk_pad pad;
+	struct pp_hk_set s;
+	int v[PP_HK_COUNT];
+	pp_hk_pad_parse(&pad, ROOT);
+	pp_hk_read(&s, &pad, ROOT, NULL, NULL, NULL);
+	CHECK_STR(pp_hk_ppsspp_action(PP_HK_QUIT), "Exit App");
+	CHECK_STR(pp_hk_ppsspp_action(PP_HK_FF_TOGGLE), "SpeedToggle");
+	CHECK(pp_hk_ppsspp_action(PP_HK_FPS) == NULL);    /* PPSSPP has no FPS toggle */
+	CHECK(pp_hk_ppsspp_action(PP_HK_HOTKEY) == NULL); /* the combinations have it */
+	CHECK_EQ(pp_hk_ppsspp_code(B_A), 189);
+	CHECK_EQ(pp_hk_ppsspp_code(B_X), 191);
+	CHECK_EQ(pp_hk_ppsspp_code(B_L2), 4034);
+	CHECK_EQ(pp_hk_ppsspp_code(B_F), 4);
+
+	/* A new file: the PSP's buttons, the left stick, the hotkeys with the hotkey button; the right stick on request. */
+	char *t = pp_hk_ppsspp_merge(NULL, &s, 0, 0);
+	CHECK_STR(t, "[ControlMapping]\nUp = 10-19\nDown = 10-20\nLeft = 10-21\nRight = 10-22\nCircle = 10-189\nCross = 10-190\n"
+	             "Square = 10-188\nTriangle = 10-191\nStart = 10-197\nSelect = 10-196\nL = 10-193\nR = 10-192\n"
+	             "An.Up = 10-4003\nAn.Down = 10-4002\nAn.Left = 10-4001\nAn.Right = 10-4000\n"
+	             "Fast-forward = 10-4:10-192\nSpeedToggle = 10-4:10-193\nSave State = 10-4:10-4034\n"
+	             "Load State = 10-4:10-4036\nPrevious Slot = 10-4:10-21\nNext Slot = 10-4:10-22\nScreenshot = \n"
+	             "Pause = 10-4:10-191\nExit App = 10-4:10-197\n");
+	for (int k = 0; k < PP_HK_COUNT; k++) v[k] = -9;
+	pp_hk_ppsspp_read(v, t, B_F);
+	for (int k = 0; k < PP_HK_COUNT; k++)
+		CHECK_EQ(v[k], pp_hk_ppsspp_action((enum pp_hk)k) ? s.value[k] : -9);
+	free(t);
+	t = pp_hk_ppsspp_merge(NULL, &s, 0, 1);
+	CHECK(strstr(t, "An.Right = 10-4000\nRightAn.Up = 10-4029\nRightAn.Down = 10-4028\nRightAn.Left = 10-4023\n"
+	                "RightAn.Right = 10-4022\n") == NULL); /* after the hotkeys */
+	CHECK(strstr(t, "Exit App = 10-4:10-197\nRightAn.Up = 10-4029\nRightAn.Down = 10-4028\nRightAn.Left = 10-4023\n"
+	                "RightAn.Right = 10-4022\n") != NULL);
+	free(t);
+
+	/* PPSSPP's own file (it writes every name, empty ones too, and other devices' mappings): read as the menu's values.
+	 * The other order of a combination, a keyboard mapping first, no line, a lone button, another modifier. */
+	const char *ini = "[ControlMapping]\nUp = 10-19\nCircle = 10-189,1-62\nExit App = 10-197:10-4\n"
+	                  "Save State = 1-131,10-4:10-196\nLoad State = \nPause = 10-191\nFast-forward = 10-196:10-192\n"
+	                  "Screenshot = 10-4:10-999\nRightAn.Up = \n[Other]\nNext Slot = 10-4:10-22\n";
+	pp_hk_ppsspp_read(v, ini, B_F);
+	CHECK_EQ(v[PP_HK_QUIT], B_START);
+	CHECK_EQ(v[PP_HK_SAVE], B_SELECT);
+	CHECK_EQ(v[PP_HK_LOAD], PP_HK_NOT_SET);
+	CHECK_EQ(v[PP_HK_MENU], PP_HK_OTHER);       /* no hotkey button */
+	CHECK_EQ(v[PP_HK_FF_HOLD], PP_HK_OTHER);    /* another modifier */
+	CHECK_EQ(v[PP_HK_SCREENSHOT], PP_HK_OTHER); /* a code no button has */
+	CHECK_EQ(v[PP_HK_SLOT_PLUS], PP_HK_NOT_SET); /* only in another section: no line */
+	CHECK_EQ(v[PP_HK_FPS], -9);                 /* untouched */
+	/* With no hotkey button, a lone button is the action's. */
+	pp_hk_ppsspp_read(v, ini, PP_HK_NOT_SET);
+	CHECK_EQ(v[PP_HK_MENU], B_X);
+	CHECK_EQ(v[PP_HK_QUIT], PP_HK_OTHER);
+
+	/* A merge: only the changed actions' lines are new (after the section's header), the rest as it was; the second
+	 * stick's empty line filled. An Other value keeps its line. */
+	s.value[PP_HK_SAVE] = B_SELECT;
+	s.value[PP_HK_MENU] = PP_HK_OTHER;
+	t = pp_hk_ppsspp_merge(ini, &s, 1u << PP_HK_SAVE | 1u << PP_HK_MENU, 1);
+	CHECK_STR(t, "[ControlMapping]\nSave State = 10-4:10-196\nRightAn.Up = 10-4029\nRightAn.Down = 10-4028\n"
+	             "RightAn.Left = 10-4023\nRightAn.Right = 10-4022\nUp = 10-19\nCircle = 10-189,1-62\n"
+	             "Exit App = 10-197:10-4\nLoad State = \nPause = 10-191\nFast-forward = 10-196:10-192\n"
+	             "Screenshot = 10-4:10-999\n[Other]\nNext Slot = 10-4:10-22\n");
+	free(t);
+	/* A new hotkey button: every action's line again; no hotkey button, the buttons alone. */
+	pp_hk_read(&s, &pad, ROOT, NULL, NULL, NULL);
+	s.value[PP_HK_HOTKEY] = B_SELECT;
+	t = pp_hk_ppsspp_merge("[ControlMapping]\nExit App = 10-4:10-197\n", &s, 1u << PP_HK_HOTKEY, 0);
+	CHECK(strstr(t, "Exit App = 10-196:10-197\n") && strstr(t, "Pause = 10-196:10-191\n") && !strstr(t, "10-4:"));
+	free(t);
+	s.value[PP_HK_HOTKEY] = PP_HK_NOT_SET;
+	t = pp_hk_ppsspp_merge("[ControlMapping]\n", &s, 1u << PP_HK_QUIT, 0);
+	CHECK_STR(t, "[ControlMapping]\nExit App = 10-197\n");
+	free(t);
+	/* A file with no such section: one at its end. */
+	t = pp_hk_ppsspp_merge("[Other]\nx = 1\n", &s, 1u << PP_HK_QUIT, 0);
+	CHECK_STR(t, "[Other]\nx = 1\n[ControlMapping]\nExit App = 10-197\n");
+	free(t);
 }

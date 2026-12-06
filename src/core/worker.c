@@ -25,7 +25,9 @@
 #include "device_facts.h"
 #include "log_prune.h"
 #include "net_mask.h"
+#include "hotkeys.h"
 #include "platform.h"
+#include "psp_sa.h"
 #include "theme.h"
 #include "tz.h"
 #include "worker.h"
@@ -204,6 +206,18 @@ void pp_worker_copy_ra_log(const char *src, int crashed)
 	snprintf(g_ra_log, sizeof g_ra_log, "%s", src);
 	g_ra_crashed = crashed;
 	g_copy_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+static int g_hk_wanted, g_hk_from, g_hk_right; /* under g_m */
+
+void pp_worker_hotkeys(int from_ppsspp, int right_stick)
+{
+	pthread_mutex_lock(&g_m);
+	g_hk_wanted = 1;
+	g_hk_from = from_ppsspp;
+	g_hk_right = right_stick;
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
 }
@@ -669,6 +683,8 @@ static int resume_check(const char *root)
 		why = "game";
 	if (!why) {
 		resume_core_path(root, sys, core, sizeof core);
+		/* A state standalone PPSSPP wrote: its program is the core (psp_sa.h; resumed there, whatever the setting). */
+		if (!strcmp(sys->folder, "PSP") && pp_psp_sa_is_program(r->core)) pp_psp_sa_program(core, sizeof core);
 		if (strcmp(core, r->core) || pp_resume_core_id(core, &size, id, sizeof id) != 0 || size != r->core_size ||
 		    strcmp(id, r->core_id))
 			why = "core";
@@ -866,7 +882,7 @@ loop:;
 
 		pthread_mutex_lock(&g_m);
 		for (;;) {
-			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted) break;
+			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted) break;
 			if (g_reset_seq != g_reset_done) break;
 			int held = holding();
 			if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) break;
@@ -887,6 +903,8 @@ loop:;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
 		do_copy = g_copy_wanted; g_copy_wanted = 0;
 		int do_klog = g_klog_wanted; g_klog_wanted = 0;
+		int do_hk = g_hk_wanted, hk_from = g_hk_from, hk_right = g_hk_right;
+		g_hk_wanted = 0;
 		set_copy = g_set; crashed = g_ra_crashed;
 		memcpy(ra, g_ra_log, sizeof ra);
 		finish = g_finish_seq;
@@ -905,6 +923,8 @@ loop:;
 		if (do_save) save_settings(root, &set_copy);
 		if (do_copy) copy_ra_log(root, ra, crashed);
 		if (do_klog) save_kernel_log(root);
+		/* The buttons the device lacks are not asked here (the input list is the menu thread's): NULL, every one. */
+		if (do_hk) pp_hk_sync(hk_from, 0, NULL, hk_right);
 		if (do_flush && pp_log_flush_to_card(root) == 0 && !pruned && quiet) {
 			pp_log_prune(root);
 			pruned = 1;
@@ -922,7 +942,7 @@ loop:;
 
 		pthread_mutex_lock(&g_m);
 		if (!do_flush && !do_save && !do_copy && !d && !count) { /* nothing was due */ }
-		if (finish != g_finish_done && !g_flush_wanted && !g_settings_dirty && !g_copy_wanted) {
+		if (finish != g_finish_done && !g_flush_wanted && !g_settings_dirty && !g_copy_wanted && !g_hk_wanted) {
 			g_finish_done = finish;
 			pthread_cond_broadcast(&g_done_cv);
 		}

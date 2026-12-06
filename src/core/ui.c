@@ -538,9 +538,15 @@ static void log_settings_rows(void)
 }
 #endif
 
-/* Settings > Hotkeys: the values from RetroArch's files, and whether the device has a button (input.h). */
+/* Settings > Hotkeys: the values from RetroArch's files, and whether the device has a button (input.h). With standalone
+ * PPSSPP on the image, its controls.ini then takes RetroArch's values (hotkeys.h: a change made in PPSSPP came back
+ * after its game; anything else that differs is RetroArch's to say). */
 static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
-static void hk_load(void) { ui.hk_ok = pp_hk_load(&ui.hk, &ui.hk_pad, hk_has) == 0; }
+static void hk_load(void)
+{
+	ui.hk_ok = pp_hk_load(&ui.hk, &ui.hk_pad, hk_has) == 0;
+	if (ui.hk_ok && pp_psp_sa_available()) pp_hk_sync(0, 1, hk_has, pp_psp_sa_right_stick());
+}
 
 /* The tabs shown (a row or more), the next one from tab in dir (wrapping round unless wrap is 0: then tab itself at
  * the ends). */
@@ -1057,14 +1063,14 @@ int pp_ui_theme_settled(void)
 	return g_ab_logged_all && cr_shown() && !pp_ui_animating(); /* up, so a fade-in has begun */
 }
 
-/* Settings > Hotkeys: the changed hotkeys (bit hk) to RetroArch's saved settings; on a failure the files' values
- * again and "Card not ready". */
+/* Settings > Hotkeys: the changed hotkeys (bit hk) to RetroArch's saved settings, and to standalone PPSSPP's controls
+ * when the image has it; on a failure the files' values again and "Card not ready". */
 static void hk_store(unsigned changed)
 {
 	if (!changed) return;
 	if (pp_hk_store(&ui.hk, &ui.hk_pad, changed) == 0) {
 		atomic_store(&pp_startup.ra_saved, 1); /* the next launch reads the saved file (ra_config.h) */
-		return;
+		if (!pp_psp_sa_available() || pp_hk_ppsspp_store(&ui.hk, changed, pp_psp_sa_right_stick()) == 0) return;
 	}
 	pp_ui_banner("Card not ready");
 	hk_load();

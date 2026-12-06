@@ -7,15 +7,15 @@
 #
 # The game starts at once (no PPSSPP game list), and leaving it ends PPSSPP (--pause-menu-exit): the menu comes back.
 # The memory stick is GAMES/Saves, as the libretro core's: PSP/SAVEDATA is shared, PPSSPP's own files are in
-# Saves/PSP/SYSTEM. Its ppsspp.ini and controls.ini there are written only when missing, so what is changed in
-# PPSSPP's own settings stays:
-#   ppsspp.ini: the libretro core's speed settings (the menu's systems.c PP_SYS_PSP): 1x, JIT, fast memory, auto
-#     frameskip, buffer effects drawn at a lower resolution, no GPU read-backs, no texture scaling, deposterizing or
-#     anisotropic filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question.
-#   controls.ini: the device's pad as SDL names its buttons by their printed labels (the image's controller line,
-#     SDL_GAMECONTROLLERCONFIG_FILE): the PSP's buttons in the PSP's places, the left stick the analog stick; with
-#     Menu (F on the RK3326) held, as RetroArch's hotkeys: Start quits, X opens PPSSPP's menu, L2 saves a state, R2
-#     loads it, R1 fast-forwards while held.
+# Saves/PSP/SYSTEM. Its ppsspp.ini there is written only when missing, so what is changed in PPSSPP's own settings
+# stays: the libretro core's speed settings (the menu's systems.c PP_SYS_PSP): 1x, JIT, fast memory, auto frameskip,
+# buffer effects drawn at a lower resolution, no GPU read-backs, no texture scaling, deposterizing or anisotropic
+# filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question. Its
+# controls.ini is the menu's (src/features/hotkeys.h: the PSP's buttons, the sticks and Settings > Hotkeys' hotkeys).
+#
+# Saves and resumes are PPSSPP's and the menu's (PaperPlane's ppsspp-standalone patch 0008, src/features/psp_sa.h):
+# what the menu puts in the environment (PP_SWITCHER_FRAME, PP_SWITCHER_LABEL, PP_RESUME_LOAD) goes through as it
+# is, and a quit (Menu+Start, the menu's SIGTERM) saves before PPSSPP ends.
 #
 # Log: PaperPlane/logs/ppsspp.txt (the previous run's in ppsspp.1.txt): the start, PPSSPP's own output, the first frame
 # and the end. Watchdog: PPSSPP counts its frames in $PP_PSP_BEAT (PaperPlane's patch 0007); no first frame within
@@ -72,37 +72,6 @@ RenderDuplicateFrames = False
 EOF
   log "wrote ppsspp.ini"
 fi
-# Pad 0 is device 10; button codes are PPSSPP's for SDL's buttons (SDL/SDLJoystick.cpp: a 189, b 190, x 191, y 188,
-# rightshoulder 192, leftshoulder 193, back 196, start 197, guide 4); an axis is 4000 + 2 x its number, + 1 for the
-# minus side (left stick 0 and 1, right stick 11 and 14, L2 17, R2 18). "A:B" is a combination.
-if [ ! -f "$SYS/controls.ini" ]; then
-  cat > "$SYS/controls.ini" <<EOF
-[ControlMapping]
-Up = 10-19
-Down = 10-20
-Left = 10-21
-Right = 10-22
-Circle = 10-189
-Cross = 10-190
-Square = 10-188
-Triangle = 10-191
-Start = 10-197
-Select = 10-196
-L = 10-193
-R = 10-192
-An.Up = 10-4003
-An.Down = 10-4002
-An.Left = 10-4001
-An.Right = 10-4000
-Exit App = 10-4:10-197
-Pause = 10-4:10-191
-Save State = 10-4:10-4034
-Load State = 10-4:10-4036
-Fast-forward = 10-4:10-192
-EOF
-  log "wrote controls.ini"
-fi
-
 rm -f "$BEAT" "$WD"
 export PP_PSP_BEAT="$BEAT" SDL_VIDEO_DRIVER=kmsdrm SDL_AUDIO_DRIVER=alsa
 cd "$D" || { log "end rc=127 why=no_program"; exit 127; }
@@ -139,8 +108,8 @@ log "pid=$pid"
 ) &
 wd=$!
 
-# The menu's stop (a Power hold, a TV plugged in or out) signals the whole group: PPSSPP quits on its own SIGTERM, and
-# this waits for it.
+# The menu's stop (a Power hold, a TV plugged in or out) signals the whole group: PPSSPP quits on its own SIGTERM (after
+# the save the menu asked for), and this waits for it.
 trap ':' TERM INT
 while :; do
   wait "$pid"

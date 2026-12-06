@@ -10,7 +10,8 @@
  *
  * A button is RetroArch's joypad number on the device's gamepad: the root's input_player1_<name>_btn lines give each
  * button's, and its input_enable_hotkey_btn F's (Menu on the H700 handhelds). The parsing and the new file's text are
- * pure; pp_hk_load and pp_hk_store do the I/O. */
+ * pure; pp_hk_load and pp_hk_store do the I/O, one at a time (a lock: the worker syncs after a game). Standalone
+ * PPSSPP's controls.ini has the same hotkeys (below). */
 #ifndef PP_HOTKEYS_H
 #define PP_HOTKEYS_H
 
@@ -61,5 +62,32 @@ int pp_hk_user(const struct pp_hk_set *s, int btn, int self);
  * 0 or -1. */
 int pp_hk_load(struct pp_hk_set *s, struct pp_hk_pad *pad, int (*has)(int btn));
 int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed);
+
+/* ---- Standalone PPSSPP's controls (psp_sa.h): Saves/PSP/SYSTEM/controls.ini on GAMES, its [ControlMapping].
+ * Each action PPSSPP has is the same hotkey as RetroArch's: the hotkey button held, then the action's button, a
+ * combination of the device's pad, "10-<hotkey's code>:10-<button's code>" (PPSSPP's codes for SDL's buttons, its
+ * axis numbers for L2 and R2; with no hotkey button, the button alone, as RetroArch's hotkeys then are). Fast forward
+ * (toggle) is PPSSPP's SpeedToggle (its alternative speed, unlimited unless set), RetroArch menu its pause menu; Show
+ * FPS has none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
+ * menu's to create: the PSP's buttons by their places, the left stick the analog stick, on a device with a right
+ * stick that stick PPSSPP's second stick (games patched for one: the camera), then the hotkeys. The menu keeps the two
+ * in step: a change on the Hotkeys tab goes to both; RetroArch's values go to PPSSPP's file when the tab is entered
+ * and after a RetroArch game (RetroArch's own menu may have saved new ones); PPSSPP's own changes go to RetroArch's
+ * saved settings after a standalone game. */
+const char *pp_hk_ppsspp_action(enum pp_hk hk); /* "Save State", or NULL */
+int pp_hk_ppsspp_code(int btn);                 /* a button's code, or -1 */
+/* The file's values as the menu's (a button, Not set or Other) for each action PPSSPP has, read with hotkey as the
+ * hotkey button; the others' left as they are in value. */
+void pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey);
+/* The file's new text, malloc'd (NULL when out of memory). ini NULL: the whole file, made new. Else every line as it
+ * was, but the lines of the changed actions (bit hk; PP_HK_HOTKEY's bit: every action's) and, with right_stick, the
+ * second stick's empty ones, which are written again with s's values (an Other value: its line stays). */
+char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned changed, int right_stick);
+/* I/O (with the program on the image). pp_hk_ppsspp_store: the file with s's values for the changed hotkeys, made
+ * whole where it is missing. pp_hk_sync: from_ppsspp 1 (after a standalone game): the file's values that differ from
+ * RetroArch's into RetroArch's saved settings (a hotkey retroarch-append.cfg sets excepted); 0: RetroArch's values into
+ * the file (create 0: only when it is there). 0, or -1 when a file could not be read or written. */
+int pp_hk_ppsspp_store(const struct pp_hk_set *s, unsigned changed, int right_stick);
+int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick);
 
 #endif

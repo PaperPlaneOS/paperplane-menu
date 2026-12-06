@@ -24,6 +24,7 @@
 #include "files_screen.h"
 #include "gfx_rows.h"
 #include "idle.h"
+#include "hotkeys.h"
 #include "input.h"
 #include "input_test.h"
 #include "layout.h"
@@ -153,9 +154,11 @@ static struct { int frames, after, label, box; } g_swx;
 static pid_t g_game_group;
 static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group : pid, sig); }
 #define REQ_IS_PORT(r) ((r) && ((r)->sys->flags & PP_SYS_F_PORTS))
-/* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port, and as
- * for a port no resume state, no game switcher save and no relaunch after a switch of output. */
-static int g_game_sa;
+/* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port; saved
+ * and resumed as a RetroArch game (the same requests and results), but not stopped for a resume state nor relaunched
+ * at a switch of output (REQ_NOT_RA). g_load_sa: the state this launch loads (g_resume_load) is standalone PPSSPP's
+ * (set by resume_launch and switcher_launch). */
+static int g_game_sa, g_load_sa;
 #define REQ_NOT_RA(r) (REQ_IS_PORT(r) || g_game_sa)
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
@@ -1233,6 +1236,11 @@ static int g_switch_deferred;
 static int resume_load_pending(void)
 {
 	if (!g_resume_load[0] || pp_now_ms() - g_game_t_launch >= SWITCH_DEFER_MS) return 0;
+	if (g_game_sa) { /* standalone PPSSPP: $PAPERPLANE_RUN/ppsspp-resume once the load is over (its patch 0008) */
+		char path[640];
+		snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+		return access(path, F_OK) != 0;
+	}
 	FILE *f = fopen(ra_log_path(), "r");
 	if (!f) return 1;
 	char line[300];
@@ -1246,6 +1254,11 @@ static int resume_load_pending(void)
  * "PP_TIMING ra_first_frame" (a game stopped before it has no such line, rc 143). No log: taken as started. */
 static int ra_started(void)
 {
+	if (g_game_sa) { /* standalone PPSSPP: its frame beat, written at its first frame (the launcher's watchdog's) */
+		char path[640];
+		snprintf(path, sizeof path, "%s/ppsspp-beat", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+		return access(path, F_OK) == 0;
+	}
 	FILE *f = fopen(ra_log_path(), "r");
 	if (!f) return 1;
 	char line[300];
@@ -1652,22 +1665,33 @@ static pid_t spawn_port(const struct pp_launch_req *req)
 	return pid;
 }
 
-/* Settings > PSP emulator at Standalone (psp_sa.h): this launch in standalone PPSSPP. Only a PSP game started from its
- * list or from Recent games without a state, on an image with the program, while the menu's picture and sound are on
- * the device: a resumed game's state is RetroArch's, and the TV is RetroArch's (psp_sa.h). */
+/* This launch of a PSP game in standalone PPSSPP (psp_sa.h), on an image with the program: a launch from a state (the
+ * resume boot, A on Recent games) in the emulator that wrote it, any other one (a list, Y on Recent games, a game with
+ * no state) as Settings > PSP emulator says. Never on the TV (its picture and sound are RetroArch's), nor for a game
+ * started again after a switch of output (only RetroArch's games are). */
 static int psp_sa_wanted(const struct pp_launch_req *req)
 {
-	if (!req || strcmp(req->sys->folder, "PSP") || g_set.psp_emulator != PSP_STANDALONE || !pp_psp_sa_available())
-		return 0;
-	const char *why = g_resume_launch || g_switch_launch || g_sw_resume ? "resume" : g_tv || g_snd_tv ? "tv" : NULL;
+	if (!req || strcmp(req->sys->folder, "PSP")) return 0;
+	int want = g_resume_load[0] ? g_load_sa : g_set.psp_emulator == PSP_STANDALONE;
+	if (!want || !pp_psp_sa_available()) return 0;
+	const char *why = g_switch_launch ? "switch" : g_tv || g_snd_tv ? "tv" : NULL;
 	if (why) pp_log_event("psp_standalone", "used=0 why=%s", why);
 	return !why;
 }
 
+static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
+
 /* The launcher with the game, in its own process group, with the game's environment; the panel's turn for SDL where it
- * is mounted upside down (chip.h rot180_env, the menu's own turn: g_rot180). */
+ * is mounted upside down (chip.h rot180_env, the menu's own turn: g_rot180). PPSSPP's controls (hotkeys.h), made with
+ * RetroArch's hotkeys where the file is missing (the first standalone game); standalone PPSSPP's load result of an
+ * earlier game removed (resume_load_pending). */
 static pid_t spawn_sa(const struct pp_launch_req *req)
 {
+	char path[640];
+	snprintf(path, sizeof path, "%s/Saves/PSP/SYSTEM/controls.ini", pp_games_root());
+	if (access(path, F_OK) != 0) pp_hk_sync(0, 1, hk_has, pp_psp_sa_right_stick());
+	snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	unlink(path);
 	char **env = game_environment();
 	pid_t pid = pp_psp_sa_spawn(req->rom, env, pp_chip->rot180_env && g_rot180 ? pp_chip->rot180_env : NULL);
 	if (env != environ) free(env);
@@ -1712,8 +1736,8 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 	g_poweroff_after_game = 1;
 	g_poweroff_reason = reason;
 	g_resume_asked = 0;
-	if (REQ_NOT_RA(g_game_req)) {
-		/* a port or a standalone PSP game: no resume state, no marker (the power-off alarm's wake in a port) */
+	if (REQ_IS_PORT(g_game_req)) {
+		/* a port: no resume state, no marker (the power-off alarm's wake in a port) */
 	} else if (g_game_req && g_set.resume_game) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
@@ -1805,17 +1829,18 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 	             (unsigned long long)stop_ms);
 	return ok;
 }
-/* The game switcher's exit save for this launch (switcher.h): with "Game switcher" on, a game (never a port or
- * RetroArch's own menu) gets PP_SWITCHER_FRAME, the frame file's path under GAMES/PaperPlane/recent, and
- * PP_SWITCHER_LABEL, the Saving label drawn now at this screen's layout (tmpfs), so that RetroArch saves its auto
- * state and last frame at its quit (0008-game-switcher.patch). An old result goes first. */
+/* The game switcher's exit save for this launch (switcher.h): with "Game switcher" on, a game (RetroArch's or
+ * standalone PPSSPP's; never a port or RetroArch's own menu) gets PP_SWITCHER_FRAME, the frame file's path under
+ * GAMES/PaperPlane/recent, and PP_SWITCHER_LABEL, the Saving label drawn now at this screen's layout (tmpfs), so that
+ * the emulator saves its auto state and last frame at its quit (RetroArch's 0008-game-switcher.patch, standalone
+ * PPSSPP's patch 0008). An old result goes first. */
 static void switcher_prepare(const struct pp_launch_req *req)
 {
 	char dir[700], label[300], path[300];
 	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
 	int x, y;
 	g_sw_save = 0;
-	if (!req || REQ_NOT_RA(req) || !g_set.game_switcher) return;
+	if (!req || REQ_IS_PORT(req) || !g_set.game_switcher) return;
 	snprintf(dir, sizeof dir, "%s/" PP_RECENT_DIR, pp_games_root());
 	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
 		pp_log("switcher: %s: %s", dir, strerror(errno));
@@ -1881,6 +1906,7 @@ static void switcher_after_game(const struct pp_launch_req *req, int rc, int res
 		else unlink(path);
 		snprintf(e.rom, sizeof e.rom, "%s", req->rom);
 		snprintf(e.system, sizeof e.system, "%s", req->sys->folder);
+		e.standalone = ok && g_game_sa; /* its state is standalone PPSSPP's: A resumes it there */
 	}
 	e.played_at = (long long)time(NULL);
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
@@ -2060,6 +2086,7 @@ static void run_game(const struct pp_launch_req *req)
 	port = req && (req->sys->flags & PP_SYS_F_PORTS);
 	const int sa = g_game_sa = psp_sa_wanted(req);
 	const int own = port || sa;
+	if (sa) pp_psp_sa_program(core, sizeof core); /* the resume marker's core: the program (psp_sa.h) */
 
 	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
 	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
@@ -2142,7 +2169,7 @@ static void run_game(const struct pp_launch_req *req)
 		else if (g_sw_resume)
 			snprintf(extra, sizeof extra, " switcher=1");
 		if (port) pp_log_event("port_launch", "script=%s", req->rom);
-		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s", req->sys->folder, req->rom);
+		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s%s", req->sys->folder, req->rom, extra);
 		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->folder, core, req->rom, extra);
 	}
 	else pp_log_event("ra_menu_launch", "saved=%d", atomic_load(&pp_startup.ra_saved));
@@ -2445,6 +2472,9 @@ static void run_game(const struct pp_launch_req *req)
 	pp_status_pause(0);
 	pp_worker_pause(0);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
+	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
+	 * its own menu), its values into PPSSPP's file, when it is there. */
+	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());
 	pp_worker_save_kernel_log();
 	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
 	pp_worker_flush_log();
@@ -2494,11 +2524,14 @@ static void resume_launch(void)
 	req.sys = pp_startup.resume_sys;
 	g_resume_load[0] = 0;
 	if (m->has_state) snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
+	/* A state standalone PPSSPP wrote (its program the marker's core): resumed there. */
+	g_load_sa = m->has_state && !strcmp(m->system, "PSP") && pp_psp_sa_is_program(m->core);
 	pp_log_event("resume_launch", "system=%s state=%d", m->system, m->has_state);
 	g_resume_launch = 1;
 	run_game(&req);
 	g_resume_launch = 0;
 	g_resume_load[0] = 0;
+	g_load_sa = 0;
 	pp_resume_screen_drop(); /* when run_game gave up before the draw */
 	pp_worker_resume_over(1, 1); /* when run_game gave up before the game (no core): the start goes on */
 }
@@ -3603,7 +3636,11 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	g_sw_key_ms = pp_now_ms();
 	anim_end(); /* a slide's run of frames ends at the key */
 	int have = pp_sw_selected(&e, &sys, title, sizeof title, resume ? &pic : NULL) == 0;
-	const char *why = !have ? "" : !resume ? "restart" : !e.state[0] ? "no_state" : access(e.state, F_OK) != 0 ? "state_missing" : NULL;
+	/* A standalone PPSSPP state where that emulator is not there now (the program not on the image, the menu on the TV):
+	 * the game starts fresh, as for a state that does not load. */
+	const int sa_gone = e.standalone && (!pp_psp_sa_available() || g_tv || g_snd_tv);
+	const char *why = !have ? "" : !resume ? "restart" : !e.state[0] ? "no_state"
+	                : access(e.state, F_OK) != 0 ? "state_missing" : sa_gone ? "emulator" : NULL;
 	/* The way out: the zoom into the Resuming screen for a resume, else the fade (a fresh start). */
 	g_sw_exit = pp_ui_switcher_leave(!why, pic.px ? &pic : NULL) == 0 ? (!why ? 1 : 2) : 0;
 	if (!have) {
@@ -3614,10 +3651,12 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", req->sys->folder, !why, why ? " fresh=" : "", why ? why : "");
 	if (!why) {
 		snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s", e.state);
+		g_load_sa = e.standalone;
 		g_sw_resume = 1;
 		g_sw_pic = pic.px ? &pic : NULL;
 	}
 	run_game(req);
+	g_load_sa = 0;
 	pp_sw_exit_end(); /* not drawn: no game started */
 	g_sw_exit = 0;
 	int failed = g_sw_resume && g_last_rc == PP_RESUME_LOAD_FAILED;
@@ -4088,6 +4127,9 @@ int main(void)
 			dirty = 1;
 			g_flush_due = pp_now_ms() + FIRST_FLUSH_DELAY_MS;
 			pp_bt_boot(); /* Bluetooth left on at the last power-off: on again, in the background (bt.h) */
+			/* PPSSPP's controls with RetroArch's hotkeys (hotkeys.h), in the background: a file from before (an earlier
+			 * image's, or one a power cut left behind) never brings stale hotkeys back into RetroArch's. */
+			if (pp_psp_sa_available()) pp_worker_hotkeys(0, pp_psp_sa_right_stick());
 		}
 		if (pfd[0].revents & POLLIN) { /* a folder, a battery or Wi-Fi reading, or the settings */
 			dirty = 1;

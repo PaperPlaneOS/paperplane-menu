@@ -7,8 +7,12 @@ What changed in the PaperPlane menu, newest first.
 ### Added
 - **PSP emulator:** Settings > PSP emulator runs PSP games in RetroArch (PPSSPP's core, the default) or Standalone
   (PPSSPP's own program, with its own menu: Menu+X). A standalone game starts at once and returns to the menu when it
-  is left (Menu+Start); Menu+L2 and Menu+R2 save and load a state, Menu+R1 fast-forwards. It has no resume, Recent
-  games entry or TV output yet: on the TV, and for a resumed game, PSP games run in RetroArch.
+  is left (Menu+Start). It is saved and resumed as a RetroArch game: quitting saves it into Recent games, a Power hold
+  or Auto power off saves it for the next start (Resuming over its last frame until it is back), and a state resumes
+  in the emulator that wrote it. Settings > Hotkeys sets its hotkeys too, and a hotkey changed in PPSSPP's own screen
+  comes back to Settings > Hotkeys and RetroArch. Bluetooth controllers keep the PSP's buttons in their places; a
+  right stick (RG40XXH, R36S) is PPSSPP's second stick. It has no TV output yet: on the TV, PSP games run in
+  RetroArch.
 - **Settings in tabs:** General, Appearance, Network, Hotkeys and Apps; L1 and R1 switch tabs.
 - **Hotkeys:** Settings > Hotkeys sets RetroArch's hotkeys: the hotkey button (Menu, or F), fast forward (hold and
   toggle), save and load state, state slot, FPS, screenshot, RetroArch's menu and quit. A button already in use asks

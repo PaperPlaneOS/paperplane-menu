@@ -8,17 +8,37 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "input.h"
 #include "pp.h"
 #include "psp_sa.h"
 
 static int g_available = -1;
+
+void pp_psp_sa_program(char *out, size_t len)
+{
+	snprintf(out, len, "%s/PPSSPPSDL", pp_env("PP_PSP_DIR", PP_PSP_SA_DIR));
+}
+
+int pp_psp_sa_is_program(const char *path)
+{
+	char p[600];
+	pp_psp_sa_program(p, sizeof p);
+	return path && !strcmp(path, p);
+}
+
+int pp_psp_sa_right_stick(void)
+{
+	struct pp_input_stick st[2];
+	pp_input_sticks(st);
+	return st[1].present;
+}
 
 int pp_psp_sa_available(void)
 {
 	if (g_available < 0) {
 		char path[600];
 		struct stat st;
-		snprintf(path, sizeof path, "%s/PPSSPPSDL", pp_env("PP_PSP_DIR", PP_PSP_SA_DIR));
+		pp_psp_sa_program(path, sizeof path);
 		g_available = stat(path, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR);
 	}
 	return g_available;

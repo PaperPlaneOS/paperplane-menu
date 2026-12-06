@@ -106,6 +106,9 @@ void pp_worker_save_settings(const struct pp_settings *s);
 void pp_worker_copy_ra_log(const char *src, int crashed);
 /* The kernel ring buffer, to PaperPlane/logs/kernel-after-game.txt, masked (net_mask.h); on a test boot only. */
 void pp_worker_save_kernel_log(void);
+/* After a game, with standalone PPSSPP on the image: the hotkeys in step (hotkeys.h pp_hk_sync; from_ppsspp after a
+ * standalone game), right_stick as the menu's thread found it. */
+void pp_worker_hotkeys(int from_ppsspp, int right_stick);
 const char *pp_games_root(void);
 /* RetroArch's saved settings on GAMES: PaperPlane/retroarch.cfg, and the folder of its overrides
  * and remaps, PaperPlane/retroarch. */

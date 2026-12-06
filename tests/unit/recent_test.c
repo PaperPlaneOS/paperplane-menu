@@ -69,6 +69,22 @@ void test_recent(void)
 		CHECK_STR(g_m.e[i].state, g_l.e[i].state); CHECK_STR(g_m.e[i].frame, g_l.e[i].frame);
 		CHECK_EQ(g_m.e[i].played_at, g_l.e[i].played_at);
 	}
+	/* A state standalone PPSSPP wrote: its line after the frame's, read back; any other value: the entry left out. */
+	g_l.e[1].standalone = 1;
+	n = pp_recent_format(&g_l, buf, sizeof buf);
+	CHECK(strstr(buf, "state=none\nframe=none\nemulator=standalone\nplayed_at=1794571202\n") != NULL);
+	CHECK_EQ(pp_recent_parse(&g_m, buf, (size_t)n), 0);
+	CHECK_EQ(g_m.n, 2);
+	CHECK_EQ(g_m.e[0].standalone, 0);
+	CHECK_EQ(g_m.e[1].standalone, 1);
+	g_l.e[1].standalone = 0;
+	snprintf(want, sizeof want, "version=1\ngame=/r/a\nsystem=PSP\nstate=/s/a\nframe=none\nemulator=other\nplayed_at=1\n"
+	         "game=/r/b\nsystem=PSP\nstate=/s/b\nframe=none\nemulator=standalone\nemulator=standalone\nplayed_at=1\n"
+	         "game=/r/c\nsystem=PSP\nstate=/s/c\nframe=none\nplayed_at=1\nemulator=standalone\n");
+	CHECK_EQ(pp_recent_parse(&g_m, want, strlen(want)), 0);
+	CHECK_EQ(g_m.n, 1);
+	CHECK_STR(g_m.e[0].rom, "/r/c");
+	CHECK_EQ(g_m.e[0].standalone, 1);
 	/* CRLF lines, an unknown key, keys in another order, blank lines: the same. */
 	snprintf(want, sizeof want, "version=1\r\n\r\ngame=/r/a.gba\r\nlater=1\r\nplayed_at=5\r\nframe=none\r\nsystem=GBA\r\nstate=none\r\n");
 	CHECK_EQ(pp_recent_parse(&g_m, want, strlen(want)), 0);

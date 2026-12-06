@@ -19,10 +19,12 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import exec_cache  # noqa: E402  stand-ins written once and linked (macOS's first-exec check)
 import test_h700  # noqa: E402
-from test_h700 import Base, read, write  # noqa: E402
-from test_menu import run_menu  # noqa: E402
+from test_h700 import Base, read, read_bytes, write  # noqa: E402
+from test_menu import ppsc, rendered, run_menu  # noqa: E402
 
 LAUNCHER = os.path.join(ROOT, "frontend", "shared", "overlay", "frontend", "paperplane", "run-ppsspp.sh")
+# The H700's root retroarch.cfg (its joypad numbers and default hotkeys: Menu 10, Start 9, X 3, Select 8, L2 6).
+H700_CFG = os.path.join(rendered("h700"), "overlay", "frontend", "paperplane", "retroarch.cfg")
 RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "host", "pp-menu-host"))
 # A stand-in PPSSPPSDL: records what it got, is up for the script's "ingame" lines, then acts on FAKE_PSP_MODE:
 #   quit     a frame, then ends by itself with 0 (Menu+Start, or the game left from PPSSPP's menu)
@@ -30,6 +32,11 @@ RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "hos
 #   noframe  no frame at all, and SIGTERM ignored (a PPSSPP stuck before its first frame)
 #   stall    one frame, then none; SIGTERM ends it
 #   crash    a frame, then SIGSEGV
+# It plays PaperPlane's ppsspp-standalone patch 0008: PP_RESUME_LOAD loads (FAKE_PSP_LOAD=fail or no file: exit 75), and a
+# quit (the end of quit, run's SIGTERM) saves for the menu's request (resume-request: the state there, FAKE_PSP_FRAME as
+# "screen" beside it) or for the game switcher (PP_SWITCHER_FRAME: the auto state in the memory stick's PPSSPP_STATE,
+# FAKE_PSP_FRAME at that path), with the results in the menu's files. At its end PPSSPP writes its controls:
+# FAKE_PSP_CONTROLS, "<name> = <value>", is a line the player changed in PPSSPP's own screen.
 FAKE_PPSSPP = r"""#!/bin/sh
 out="$PAPERPLANE_RUN/ppsspp"
 mkdir -p "$out"
@@ -39,10 +46,43 @@ pwd > "$out/cwd"
 echo "$$" > "$out/pid"
 ps -o pgid= -p $$ | tr -d ' ' > "$out/pgid"
 echo "PPSSPP stand-in up"
+for a; do case $a in --memstick=*) ms=${a#--memstick=} ;; esac; game=$a; done
 beat() { printf '%10u\n' "$1" > "$PP_PSP_BEAT"; }
+quit_saves() {
+  if [ -f "$PAPERPLANE_RUN/resume-request" ]; then
+    t=$(head -n 1 "$PAPERPLANE_RUN/resume-request"); rm -f "$PAPERPLANE_RUN/resume-request" "$(dirname "$t")/screen"
+    sc=" screen=0 screen_ms=0 screen_from=none"
+    if [ -n "$FAKE_PSP_FRAME" ]; then
+      cp "$FAKE_PSP_FRAME" "$(dirname "$t")/screen" && sc=" screen=$(wc -c < "$FAKE_PSP_FRAME" | tr -d ' ') screen_ms=1 screen_from=gpu"
+    fi
+    printf 'a ppsspp state' > "$t.tmp" && mv "$t.tmp" "$t"
+    r="ok bytes=14 raw=14 ms=1 serialize_ms=0 compress_ms=0 write_ms=0 sync_ms=0 threads=1 muted=1 saving=0 label_ms=-1$sc"
+    echo "resume $r" >> "$out/saves"; echo "$r" > "$PAPERPLANE_RUN/resume-result"; echo "PP_RESUME save=$r"
+  elif [ -n "$PP_SWITCHER_FRAME" ]; then
+    st="$ms/PSP/PPSSPP_STATE/$(basename "$game" | sed 's/[.][^.]*$//').auto.ppst"
+    mkdir -p "$ms/PSP/PPSSPP_STATE" && printf 'a ppsspp state' > "$st"
+    sc="screen=0 screen_from=none"
+    if [ -n "$FAKE_PSP_FRAME" ]; then
+      cp "$FAKE_PSP_FRAME" "$PP_SWITCHER_FRAME" && sc="screen=$(wc -c < "$FAKE_PSP_FRAME" | tr -d ' ') screen_from=gpu"
+    fi
+    r="ok bytes=14 raw=14 ms=1 serialize_ms=0 compress_ms=0 write_ms=0 sync_ms=0 threads=1 muted=1 saving=0 label_ms=-1 $sc state=$st"
+    echo "switcher $r" >> "$out/saves"; echo "$r" > "$PAPERPLANE_RUN/switcher-result"; echo "PP_SWITCHER save=$r"
+  fi
+  if [ -n "$FAKE_PSP_CONTROLS" ]; then
+    c="$ms/PSP/SYSTEM/controls.ini"
+    grep -v "^${FAKE_PSP_CONTROLS%% = *} = " "$c" > "$c.new"; printf '%s\n' "$FAKE_PSP_CONTROLS" >> "$c.new"; mv "$c.new" "$c"
+  fi
+}
+if [ -n "$PP_RESUME_LOAD" ]; then
+  echo "load $PP_RESUME_LOAD" >> "$out/args"
+  if [ "${FAKE_PSP_LOAD:-ok}" = fail ] || [ ! -f "$PP_RESUME_LOAD" ]; then
+    echo "PP_RESUME load=failed why=state"; echo load=failed > "$PAPERPLANE_RUN/ppsspp-resume"; exit 75
+  fi
+  echo "PP_RESUME load=ok ms=1"; echo load=ok > "$PAPERPLANE_RUN/ppsspp-resume"
+fi
 case "${FAKE_PSP_MODE:-quit}" in
-  quit) beat 1; [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 0.3; exit 0 ;;
-  run) trap 'echo got-term >> "$out/args"; exit 0' TERM
+  quit) beat 1; [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 0.3; quit_saves; exit 0 ;;
+  run) trap 'echo got-term >> "$out/args"; quit_saves; exit 0' TERM
     [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
     i=0; while :; do i=$((i + 1)); beat $i; sleep 0.1; done ;;
   noframe) trap 'echo ignored-term >> "$out/args"' TERM
@@ -55,6 +95,12 @@ case "${FAKE_PSP_MODE:-quit}" in
 esac
 """
 LAUNCH = "wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+
+
+def write_bytes(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
 
 
 class Psp(Base):
@@ -71,7 +117,7 @@ class Psp(Base):
         self.system = os.path.join(self.games, "Saves", "PSP", "SYSTEM")
 
     def env(self, extra=None):
-        e = {"PP_PSP_DIR": self.psp, "PP_PSP_LAUNCHER": LAUNCHER}
+        e = {"PP_PSP_DIR": self.psp, "PP_PSP_LAUNCHER": LAUNCHER, "PP_RETROARCH_CFG": H700_CFG}
         e.update(extra or {})
         return super().env(e)
 
@@ -135,8 +181,8 @@ class TestPspLaunch(Psp):
 
     def test_standalone_runs_the_game_at_once_and_comes_back(self):
         """The launcher in its own group with the game: PPSSPP with the game, leaving it ends PPSSPP; the memory stick
-        on GAMES; the game's environment without MALLOC_ARENA_MAX; no RetroArch, no game switcher save, no Recent
-        games entry; the GPU at its top clock as for the core; a quit is no error."""
+        on GAMES; the game's environment without MALLOC_ARENA_MAX, with the game switcher's save asked for; no
+        RetroArch; a quit is no error."""
         self.standalone()
         r = self.go(LAUNCH, env={"MALLOC_ARENA_MAX": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -148,21 +194,22 @@ class TestPspLaunch(Psp):
         self.assertEqual(os.path.realpath(read(os.path.join(self.out, "cwd")).strip()), os.path.realpath(self.psp))
         env = self.penv()
         self.assertNotIn("MALLOC_ARENA_MAX", env)
-        self.assertFalse([k for k in env if k.startswith("PP_SWITCHER_")])
+        self.assertTrue(env["PP_SWITCHER_FRAME"].startswith(os.path.join(self.games, "PaperPlane", "recent") + "/"))
+        self.assertIn("PP_SWITCHER_LABEL", env)
+        self.assertNotIn("PP_RESUME_LOAD", env)
         self.assertNotIn("SDL_KMSDRM_ROTATION", env)  # the H700: no turned panel
         self.assertEqual((env["SDL_VIDEO_DRIVER"], env["SDL_AUDIO_DRIVER"]), ("kmsdrm", "alsa"))
         self.assertEqual(env["PP_PSP_BEAT"], os.path.join(self.run_dir, "ppsspp-beat"))
         self.assertEqual(env["TZ"], env["TZ"])  # the game's environment (main.c game_environment)
         # Its own process group (a stop reaches the launcher, PPSSPP and anything they started).
         self.assertNotEqual(read(os.path.join(self.out, "pgid")).strip(), str(os.getpgid(0)))
-        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "recent")))
         log = self.log()
         self.assertIn("launcher start game=%s\n" % self.rom, log)
         self.assertIn("PPSSPP stand-in up\n", log)
         self.assertRegex(log, r"launcher end rc=0 why=exit frames=1\n")
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp-beat")))
 
-    def test_settings_and_controls_written_once(self):
+    def test_settings_written_once(self):
         self.standalone()
         r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -173,20 +220,13 @@ class TestPspLaunch(Psp):
                      "TexDeposterize = False", "AnisotropyLevel = 0", "TextureFiltering = 1",
                      "RenderDuplicateFrames = False"):
             self.assertIn(line + "\n", ini)
-        controls = read(os.path.join(self.system, "controls.ini"))
-        # Menu (SDL's guide, 4) held: Start quits, X opens PPSSPP's menu, L2 saves, R2 loads, R1 fast-forwards.
-        for line in ("Exit App = 10-4:10-197", "Pause = 10-4:10-191", "Save State = 10-4:10-4034",
-                     "Load State = 10-4:10-4036", "Fast-forward = 10-4:10-192", "Circle = 10-189", "Cross = 10-190"):
-            self.assertIn(line + "\n", controls)
         self.assertIn("launcher wrote ppsspp.ini", self.log())
-        # What the player changes in PPSSPP stays: the files are never written again.
+        # What the player changes in PPSSPP stays: the file is never written again.
         write(os.path.join(self.system, "ppsspp.ini"), "[Graphics]\nInternalResolution = 2\n")
-        write(os.path.join(self.system, "controls.ini"), "[ControlMapping]\nExit App = 10-4:10-196\n")
         write(os.path.join(self.system, "FailedGraphicsBackends.txt"), "OPENGL\n")
         r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(read(os.path.join(self.system, "ppsspp.ini")), "[Graphics]\nInternalResolution = 2\n")
-        self.assertEqual(read(os.path.join(self.system, "controls.ini")), "[ControlMapping]\nExit App = 10-4:10-196\n")
         self.assertNotIn("launcher wrote", self.log())
         # A start cut off by a power-off leaves OpenGL listed as failed; the launcher clears it.
         self.assertFalse(os.path.exists(os.path.join(self.system, "FailedGraphicsBackends.txt")))
@@ -199,18 +239,212 @@ class TestPspLaunch(Psp):
         self.assertRegex(r.stdout, r" game_exit rc=139 ")
         self.assertIn("host banner The game stopped with an error (139). See PaperPlane/logs.", r.stdout)
 
-    def test_power_held_closes_it_then_powers_off_without_a_resume_state(self):
-        self.standalone()
-        r = self.go("wait\nwaitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n",
-                    env={"FAKE_PSP_MODE": "run"})
+    def test_game_switcher_off_a_quit_is_a_quit(self):
+        self.settings("psp_emulator=standalone\ngame_switcher=off\n")
+        r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_stop_poweroff reason=hold resume=0", r.stdout)
-        self.assertIn("power_off reason=hold", r.stdout)
+        self.assertFalse([k for k in self.penv() if k.startswith("PP_SWITCHER_")])
+        self.assertFalse(os.path.exists(os.path.join(self.out, "saves")))
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")))
+
+
+class TestPspSaves(Psp):
+    """Saved and resumed as a RetroArch game (psp_sa.h): a quit saves into Recent games (the stand-in plays PaperPlane's
+    ppsspp-standalone patch 0008), a Power hold saves the resume state, and a state resumes in the emulator that wrote
+    it, whatever the setting; one that does not load starts the game fresh."""
+    HOLD = "wait\nwaitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n"
+    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+
+    def setUp(self):
+        super().setUp()
+        self.frame = os.path.join(self.tmp, "frame.screen")
+        write_bytes(self.frame, ppsc(16, 12, shown=(640, 363)))
+        self.list = os.path.join(self.games, "PaperPlane", "recent", "recent.txt")
+        self.auto = os.path.join(self.games, "Saves", "PSP", "PPSSPP_STATE", "Game.auto.ppst")
+        self.marker = os.path.join(self.games, "PaperPlane", "resume", "resume.txt")
+        self.state = os.path.join(self.games, "PaperPlane", "resume", "game.state")
+
+    def entries(self):
+        out = []
+        for line in read(self.list).splitlines()[1:]:
+            k, v = line.split("=", 1)
+            if k == "game":
+                out.append({})
+            out[-1][k] = v
+        return out
+
+    def card(self, standalone, state=True):
+        """recent.txt with the game, its state by the emulator named, and a frame."""
+        st = self.auto if standalone else os.path.join(self.games, "States", "Game.state.auto")
+        if state:
+            write(st, "a state")
+        write_bytes(os.path.join(self.games, "PaperPlane", "recent", "f.screen"), ppsc(16, 12))
+        write(self.list, "version=1\ngame=%s\nsystem=PSP\nstate=%s\nframe=f.screen\n%splayed_at=1794571200\n"
+              % (self.rom, st, "emulator=standalone\n" if standalone else ""))
+        return st
+
+    def test_a_quit_saves_into_recent_games(self):
+        self.standalone()
+        r = self.go(LAUNCH, env={"FAKE_PSP_FRAME": self.frame})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        frame = self.penv()["PP_SWITCHER_FRAME"]
+        self.assertRegex(r.stdout, r"switcher_save result='ok bytes=14 raw=14 ms=1 .* screen=\d+ screen_from=gpu' rc=0")
+        [e] = self.entries()
+        self.assertEqual((e["game"], e["system"], e["state"], e["frame"], e["emulator"]),
+                         (self.rom, "PSP", self.auto, os.path.basename(frame), "standalone"))
+        self.assertEqual(read_bytes(frame), read_bytes(self.frame))
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "switcher-result")))
+
+    def test_power_held_saves_the_resume_state_and_the_next_start_resumes_it_standalone(self):
+        self.standalone()
+        r = self.go(self.HOLD, env={"FAKE_PSP_MODE": "run", "FAKE_PSP_FRAME": self.frame})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_stop_poweroff reason=hold resume=1 label=0", r.stdout)
         self.assertIn("got-term", self.args())
-        self.assertRegex(r.stdout, r" game_exit rc=0 ")
+        self.assertRegex(r.stdout, r"resume_save result='ok bytes=14 raw=14 ms=1 .*' rc=0 marker=1 stop_ms=\d+")
+        self.assertLess(r.stdout.index("resume_save"), r.stdout.index("power_off reason=hold"))
         self.assertNotIn("host banner", r.stdout)
-        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "resume", "resume.txt")))
-        self.assertRegex(self.log(), r"launcher end rc=0 why=exit frames=\d+\n")
+        k = dict(line.split("=", 1) for line in read(self.marker).splitlines())
+        self.assertEqual((k["system"], k["rom"], k["core"], k["state"], k["why"]),
+                         ("PSP", self.rom, os.path.join(self.psp, "PPSSPPSDL"), "game.state", "hold"))
+        self.assertEqual(read(self.state), "a ppsspp state")
+        self.assertEqual(read_bytes(os.path.join(self.games, "PaperPlane", "resume", "screen")), read_bytes(self.frame))
+        # The next start, with the setting back at RetroArch: the state is standalone PPSSPP's, so it resumes there.
+        self.settings("psp_emulator=retroarch\n")
+        r = self.go("ingame sleep 300\nwaitall\nwait\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("resume_found system=PSP state=game.state state_size=14 why=hold", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone rom=%s resume=1 " % re.escape(self.rom))
+        self.assertIn("load " + self.state, self.args())
+        self.assertEqual(self.penv()["PP_RESUME_LOAD"], self.state)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
+        self.assertIn("resume_state_removed", r.stdout)
+
+    def test_without_the_program_a_standalone_resume_state_is_not_used(self):
+        self.standalone()
+        r = self.go(self.HOLD, env={"FAKE_PSP_MODE": "run"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        os.remove(os.path.join(self.psp, "PPSSPPSDL"))
+        r = self.go("waitall\nwait\nquit\n")
+        self.assertIn("resume_skipped why=core", r.stdout)
+        self.assertNotIn("game_launch", r.stdout)
+
+    def test_recent_games_a_resumes_in_the_emulator_that_wrote_the_state(self):
+        st = self.card(standalone=True)
+        r = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")  # the setting: RetroArch
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("switcher_launch system=PSP resume=1", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone rom=\S+ switcher=1\n")
+        self.assertEqual(self.penv()["PP_RESUME_LOAD"], st)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
+        [e] = self.entries()  # saved again at its quit, still standalone PPSSPP's
+        self.assertEqual((e["state"], e.get("emulator")), (self.auto, "standalone"))
+        # A RetroArch state with the setting at Standalone: RetroArch.
+        st = self.card(standalone=False)
+        self.standalone()
+        r = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP core=\S+ppsspp_libretro.so rom=\S+ switcher=1\n")
+        self.assertIn("PP_RESUME_LOAD=" + st, read(os.path.join(self.run_dir, "ra-env")))
+
+    def test_recent_games_y_restarts_as_the_setting_says_and_x_removes(self):
+        self.card(standalone=True)
+        r = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")  # the setting: RetroArch
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("switcher_launch system=PSP resume=0 fresh=restart", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP core=\S+ppsspp_libretro.so ")
+        self.assertNotIn("PP_RESUME_LOAD", read(os.path.join(self.run_dir, "ra-env")))
+        self.card(standalone=True)
+        r = self.go(self.OPEN + "press X\nwaitlog switcher_remove\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.entries(), [])
+        self.assertTrue(os.path.exists(self.auto))  # the state stays: the user's
+
+    def test_a_state_that_does_not_load_starts_the_game_fresh(self):
+        self.card(standalone=True)
+        r = self.go(self.OPEN + "press A\nwaitlog switcher_load_failed\nwaitlog menu_back\nquit\n",
+                    env={"FAKE_PSP_LOAD": "fail"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r" game_exit rc=75 ")
+        self.assertNotIn("host banner", r.stdout)
+        # Fresh: no load, the setting's emulator (RetroArch).
+        self.assertRegex(r.stdout, r"switcher_load_failed system=PSP\n(.*\n)*.*game_launch system=PSP core=")
+
+
+class TestPspHotkeys(Psp):
+    """Settings > Hotkeys and standalone PPSSPP's controls.ini (hotkeys.h): the menu makes the file with RetroArch's
+    hotkeys (the hotkey button carried over), keeps the two in step both ways, and gives a device's right stick to
+    PPSSPP's second stick."""
+    CONTROLS = "[ControlMapping]\n"
+
+    def saved(self):
+        return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
+
+    def controls(self):
+        return read(os.path.join(self.system, "controls.ini"))
+
+    def test_the_first_standalone_game_makes_the_file_with_retroarchs_hotkeys(self):
+        self.standalone()
+        write(self.saved(), 'input_save_state_btn = "8"\n')  # Save state on Select
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        c = self.controls()
+        for line in ("Up = 10-19", "Circle = 10-189", "Cross = 10-190", "Square = 10-188", "Triangle = 10-191",
+                     "L = 10-193", "R = 10-192", "An.Up = 10-4003", "Exit App = 10-4:10-197", "Pause = 10-4:10-191",
+                     "Save State = 10-4:10-196", "Load State = 10-4:10-4036", "Fast-forward = 10-4:10-192",
+                     "SpeedToggle = 10-4:10-193", "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22", "Screenshot = "):
+            self.assertIn(line + "\n", c)
+        self.assertNotIn("RightAn", c)  # no right stick here
+        self.assertLess(r.stdout.index("hotkeys_sync from=retroarch"), r.stdout.index(" game_exit "))
+
+    def test_a_right_stick_is_ppssps_second_stick(self):
+        self.standalone()
+        r = self.go(LAUNCH, env={"PP_FAKE_STICKS": "-1800,1800,-1800,1800,-1800,1800,-1800,1800"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        c = self.controls()
+        for line in ("RightAn.Up = 10-4029", "RightAn.Down = 10-4028", "RightAn.Left = 10-4023", "RightAn.Right = 10-4022"):
+            self.assertIn(line + "\n", c)
+
+    def test_a_change_in_ppsspp_reaches_retroarch(self):
+        self.standalone()
+        r = self.go(LAUNCH + "", env={"FAKE_PSP_CONTROLS": "Load State = 10-4:10-188"})  # Menu+Y
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        r = self.go("waitall\nwait\nquit\n")  # the worker's sync ran after the game
+        self.assertIn('input_load_state_btn = "2"\n', read(self.saved()))  # Y on the H700
+        self.assertIn("Load State = 10-4:10-188\n", self.controls())
+
+    def test_a_file_from_before_takes_retroarchs_hotkeys_at_the_start(self):
+        """An earlier image's file (the launcher's, without the slots, the toggle and the screenshot; PPSSPP has
+        written every name since, empty ones too): the start gives it RetroArch's, so the game's end takes nothing
+        stale back into RetroArch's settings."""
+        self.standalone()
+        write(os.path.join(self.system, "controls.ini"),
+              "[ControlMapping]\nUp = 10-19\nCircle = 10-189\nExit App = 10-4:10-197\nPause = 10-4:10-191\n"
+              "Save State = 10-4:10-4034\nLoad State = 10-4:10-4036\nFast-forward = 10-4:10-192\nSpeedToggle = \n"
+              "Previous Slot = \nNext Slot = \nScreenshot = \nRightAn.Up = \n")
+        r = self.go("waitall\nwaitlog hotkeys_sync\n" + LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("hotkeys_sync from=retroarch changed=%d wrote=1 ok=1" % (1 << 2 | 1 << 5 | 1 << 6),
+                      r.stdout)
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 ", r.stdout)
+        c = self.controls()
+        self.assertIn("SpeedToggle = 10-4:10-193\n", c)
+        self.assertIn("Previous Slot = 10-4:10-21\n", c)
+        self.assertIn("Up = 10-19\nCircle = 10-189\n", c)  # the rest as it was
+        self.assertFalse(os.path.exists(self.saved()))  # RetroArch's settings untouched
+
+    def test_a_retroarch_change_reaches_ppsspp(self):
+        self.standalone()
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("Pause = 10-4:10-191\n", self.controls())
+        # RetroArch's own menu saved a new one; the next RetroArch game is followed by the sync.
+        write(self.saved(), 'input_menu_toggle_btn = "8"\n')
+        self.settings("psp_emulator=retroarch\n")
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync\nquit\n"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("hotkeys_sync from=retroarch changed=%d wrote=1 ok=1" % (1 << 9), r.stdout)
+        self.assertIn("Pause = 10-4:10-196\n", self.controls())
 
 
 class TestPspWatchdog(Psp):
@@ -263,6 +497,21 @@ class TestPspTv(test_h700.TestHdmi):
         out = self.hgo(self.UP_TV + "press A\nwait\npress A\nwaitlog menu_back\nquit\n")
         self.assertIn("psp_standalone used=0 why=tv", out)
         self.assertRegex(out, r"game_launch system=PSP core=\S+/ppsspp_libretro.so ")
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp", "args")))
+
+    def test_on_the_tv_a_standalone_state_starts_the_game_fresh_in_retroarch(self):
+        """A on a Recent games entry whose state standalone PPSSPP wrote: RetroArch can't load it, so the game starts fresh
+        there, as for a state that does not load."""
+        rom = os.path.join(self.games, "Roms", "PSP", "Game.iso")
+        st = os.path.join(self.games, "Saves", "PSP", "PPSSPP_STATE", "Game.auto.ppst")
+        write(st, "a state")
+        write(os.path.join(self.games, "PaperPlane", "recent", "recent.txt"),
+              "version=1\ngame=%s\nsystem=PSP\nstate=%s\nframe=none\nemulator=standalone\nplayed_at=1794571200\n" % (rom, st))
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "press F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n")
+        self.assertIn("switcher_launch system=PSP resume=0 fresh=emulator", out)
+        self.assertRegex(out, r"game_launch system=PSP core=\S+/ppsspp_libretro.so ")
+        self.assertNotIn("PP_RESUME_LOAD", read(os.path.join(self.run_dir, "ra-env")))
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp", "args")))
 
     def test_a_plug_stops_it_back_to_the_menu(self):
