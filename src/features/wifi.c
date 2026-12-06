@@ -333,6 +333,11 @@ static int spawn_base(const char *prog, const char *word, const char *arg1, cons
 	return 0; /* untracked: reaped by nobody until the menu exits; the command returns at once */
 }
 
+int pp_base_command(const char *prog, const char *word, const char *arg1)
+{
+	return spawn_base(prog, word, arg1, NULL);
+}
+
 int pp_wifi_command(const char *word, const char *arg1, const char *arg2)
 {
 	if (!pp_wifi_available()) return -1;

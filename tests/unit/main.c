@@ -35,6 +35,7 @@ int main(void)
 	test_ra_config();
 	test_hotkeys();
 	test_wifi_parse();
+	test_netapps();
 	test_bt_parse();
 	test_keyboard();
 	test_log_prune();

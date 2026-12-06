@@ -93,6 +93,10 @@ void pp_wifi_reap(void);
 int pp_wifi_status_poll(void);
 void pp_wifi_status_get(struct pp_wifi_summary *out);
 
+/* One of PaperPlane's commands in /lib/paperplane (PROG WORD [ARG1]), not waited for: each returns at once, and is
+ * reaped with the Wi-Fi commands. Returns posix_spawn's error, 0 when it started. */
+int pp_base_command(const char *prog, const char *word, const char *arg1);
+
 /* ---- PaperPlane's clock: its pptime ---- */
 /* The image sets the time over Wi-Fi: Wi-Fi, /lib/paperplane/pptime and /usr/sbin/ppsntp are
  * there. Looked at once, then remembered. Settings shows "Set time automatically" only then. */

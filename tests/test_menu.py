@@ -3864,6 +3864,138 @@ def rows_with(template, *features):
     return [r.strip("[]") for r in template if not r.startswith("[") or r.strip("[]") in features]
 
 
+FAKE_PPNET = r"""#!/bin/sh
+echo "$0 $*" | sed 's|.*/||' >>"$PP_PPWIFI_RUN/net-calls"
+case ${0##*/}:$1 in
+    ppts:on|ppts:off) d=tailscale ;;
+    ppsync:on|ppsync:off) d=sync ;;
+    *) exit 0 ;;
+esac
+mkdir -p "$PAPERPLANE_GAMES/PaperPlane/$d"
+case $1 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/$d/enabled"
+exit 0
+"""
+
+# A game that writes, while it runs, the state letter (ps: T stopped) of each pid in $FAKE_WATCH, then quits.
+FAKE_RA_WATCH = r"""#!/bin/sh
+for p in $FAKE_WATCH; do ps -o stat= -p "$p" | cut -c1; done >"$PAPERPLANE_RUN/watched"
+cp "$PP_PPNET_RUN/held" "$PAPERPLANE_RUN/held-seen" 2>/dev/null
+exit 0
+"""
+
+
+class TestNetapps(WifiCase):
+    """PaperPlane's Tailscale and Syncthing around a game (src/features/netapps.h): the hold, SIGSTOP and SIGCONT to
+    each running service's process group, and "ppnet release" after the game; with stand-in services (sleeping
+    processes in their own sessions) and a stand-in /proc."""
+
+    def setUp(self):
+        super().setUp()
+        for n in ("ppnet", "ppts", "ppsync"):
+            exec_cache.install(os.path.join(self.wlib, n), FAKE_PPNET)
+        for n in ("tailscaled", "syncthing"):
+            exec_cache.install(os.path.join(self.tmp, n), "#!/bin/sh\nexit 0\n")
+        self.proc = os.path.join(self.tmp, "proc")
+        self.runs = {d: os.path.join(self.tmp, "run-" + d) for d in ("ppnet", "ppts", "ppsync")}
+        for d in self.runs.values():
+            os.makedirs(d)
+        self.env.update(PP_TAILSCALED=os.path.join(self.tmp, "tailscaled"),
+                        PP_SYNCTHING=os.path.join(self.tmp, "syncthing"), PP_PROC=self.proc,
+                        PP_PPNET_RUN=self.runs["ppnet"], PP_PPTS_RUN=self.runs["ppts"],
+                        PP_PPSYNC_RUN=self.runs["ppsync"])
+        self.procs = []
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA_WATCH)
+        self.state()
+
+    def tearDown(self):
+        for p in self.procs:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait()
+        super().tearDown()
+
+    def service(self, run, comm):
+        """A stand-in service: a process in a session of its own, its pid file, and its /proc stat naming comm."""
+        p = subprocess.Popen(["sleep", "600"], start_new_session=True)
+        self.procs.append(p)
+        with open(os.path.join(self.runs[run], "pid"), "w") as fh:
+            fh.write(f"{p.pid}\n")
+        os.makedirs(os.path.join(self.proc, str(p.pid)), exist_ok=True)
+        with open(os.path.join(self.proc, str(p.pid), "stat"), "w") as fh:
+            fh.write(f"{p.pid} ({comm}) S 1 {p.pid} {p.pid} 0 -1\n")
+        return p.pid
+
+    def net_calls(self):
+        p = os.path.join(self.wrun, "net-calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def play(self, env=None, calls=0):
+        """A game started and ended; then, with calls, until the stand-ins have that many lines (the menu's process
+        group ends with the run)."""
+        wait = f"waitlines {calls} {os.path.join(self.wrun, 'net-calls')}\n" if calls else "sleep 300\n"
+        r = self.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\n" + wait + "quit\n", env=dict(env or {}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def state_of(self, pid):
+        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1]
+
+    def test_frozen_for_the_game_then_continued_and_released(self):
+        ts, st = self.service("ppts", "tailscaled"), self.service("ppsync", "syncthing")
+        r = self.play({"FAKE_WATCH": f"{ts} {st}"}, calls=1)
+        with open(os.path.join(self.run_dir, "watched")) as fh:
+            self.assertEqual(fh.read().split(), ["T", "T"])
+        with open(os.path.join(self.run_dir, "held-seen")) as fh:
+            self.assertTrue(fh.read().strip().isdigit())
+        self.assertEqual([self.state_of(ts), self.state_of(st)], ["S", "S"])
+        self.assertFalse(os.path.exists(os.path.join(self.runs["ppnet"], "held")))
+        self.assertIn("netapps_hold held=1 tailscale=1 syncthing=1", r.stdout)
+        self.assertIn("netapps_release tailscale=1 syncthing=1 release=started", r.stdout)
+        self.assertEqual(self.net_calls(), ["ppnet release"])
+        # The hold is in place before the game starts, and gone before the menu is back.
+        out = r.stdout.splitlines()
+        hold = next(i for i, l in enumerate(out) if " netapps_hold " in l)
+        launch = next(i for i, l in enumerate(out) if " game_launch " in l)
+        back = next(i for i, l in enumerate(out) if " menu_back " in l)
+        release = next(i for i, l in enumerate(out) if " netapps_release " in l)
+        self.assertLess(launch, hold)
+        self.assertLess(back, release)
+
+    def test_a_pid_file_of_another_program_is_left_alone(self):
+        other = self.service("ppsync", "bash")
+        self.play({"FAKE_WATCH": f"{other}"})
+        with open(os.path.join(self.run_dir, "watched")) as fh:
+            self.assertEqual(fh.read().split(), ["S"])
+        self.assertEqual(self.net_calls(), [])
+
+    def test_nothing_running_and_nothing_waiting_runs_nothing(self):
+        r = self.play()
+        self.assertNotIn("netapps_hold", r.stdout)
+        self.assertNotIn("netapps_release", r.stdout)
+        self.assertEqual(self.net_calls(), [])
+        with open(os.path.join(self.run_dir, "held-seen")) as fh:
+            self.assertTrue(fh.read().strip().isdigit())  # held all the same: a start during the game waits
+
+    def test_a_start_held_back_during_the_game_is_released(self):
+        os.makedirs(os.path.join(self.runs["ppnet"], "pending"))
+        open(os.path.join(self.runs["ppnet"], "pending", "sync"), "w").close()
+        r = self.play(calls=1)
+        self.assertIn("netapps_release tailscale=0 syncthing=0 release=started", r.stdout)
+        self.assertEqual(self.net_calls(), ["ppnet release"])
+
+    def test_no_hold_without_the_services_in_the_image(self):
+        self.service("ppsync", "syncthing")
+        r = self.play({"PP_SYNCTHING": os.path.join(self.tmp, "none"), "PP_TAILSCALED": os.path.join(self.tmp, "none")})
+        self.assertNotIn("netapps_", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "held-seen")))
+
+
+
 class TestSettingsRows(WifiCase):
     """The V4's tabs and order (src/core/ui.c): General with Set time automatically after Time zone and About last,
     Appearance, Network (Wi-Fi, SSH), Apps (Files, File transfer, the RetroArch rows, Input test); each Wi-Fi row only on

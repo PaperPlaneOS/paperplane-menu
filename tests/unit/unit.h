@@ -59,6 +59,7 @@ void test_icons(void);
 void test_ra_config(void);
 void test_hotkeys(void);
 void test_wifi_parse(void);
+void test_netapps(void);
 void test_bt_parse(void);
 void test_keyboard(void);
 void test_log_prune(void);

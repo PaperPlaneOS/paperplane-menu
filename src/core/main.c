@@ -29,6 +29,7 @@
 #include "input_test.h"
 #include "layout.h"
 #include "media.h"
+#include "netapps.h"
 #include "platform.h"
 #include "wifi.h"
 #include "wifi_hook.h"
@@ -2266,6 +2267,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (pp_cap.readahead && !port) pp_readahead_stop("launch"); /* the hand-over: the game reads what is left itself (readahead.h) */
 	/* The PCM free before the game opens it: closed by now unless a sound was still playing, then cut (no wait). */
 	pp_uisound_release("game", 0);
+	pp_netapps_hold(); /* Tailscale and Syncthing still for the whole game (netapps.h) */
 	uint64_t t_launch = pp_now_ms();
 	pid_t pid;
 	g_game_t_launch = t_launch;
@@ -2500,6 +2502,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_idle_input(&g_idle, idle_now()); /* the game had the buttons: idle starts again now */
 	pp_status_pause(0);
 	pp_worker_pause(0);
+	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
 	 * its own menu), its values into PPSSPP's file, when it is there. */
