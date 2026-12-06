@@ -355,11 +355,11 @@ void test_settings_theme_saved(void)
 	t = "theme=art-book-next\r\n";
 	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
 	CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
-	/* Every written file has its theme line. */
+	/* Every written file has its theme line, and its psp_emulator line. */
 	pp_settings_defaults(&s);
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0);
-	CHECK_EQ(pp_settings_parse(&s, buf, (size_t)n), PP_READ_THEME);
+	CHECK_EQ(pp_settings_parse(&s, buf, (size_t)n), PP_READ_THEME | PP_READ_PSP_EMULATOR);
 }
 
 /* Button sounds (src/features/uisound.h): On by default and for a file from before; on | off; the row's text. */
@@ -387,17 +387,19 @@ void test_settings_button_sounds(void)
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, -1)); CHECK_EQ(s.button_sounds, 0);
 }
 
-/* Settings > PSP emulator (psp_sa.h): RetroArch by default and for a file from before; the word kept through a write
- * and a read; the row after "Game switcher"; Left and Right flip it. */
+/* Settings > PSP emulator (psp_sa.h): Standalone by default (a new file), RetroArch for a file without the line (from
+ * before the setting); the word kept through a write and a read; the row after "Game switcher"; Left and Right flip
+ * it. */
 void test_settings_psp_emulator(void)
 {
 	struct pp_settings s, t;
 	char buf[1024], v[32];
 	pp_settings_defaults(&s);
+	CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
+	const char *old = "volume=3\nbutton_sounds=off\n"; /* a file from before: RetroArch */
+	CHECK_EQ(pp_settings_parse(&s, old, strlen(old)) & PP_READ_PSP_EMULATOR, 0);
 	CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
-	parse(&s, "volume=3\nbutton_sounds=off\n"); /* a file from before: RetroArch */
-	CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
-	parse(&s, "psp_emulator=standalone\n");
+	CHECK_EQ(pp_settings_parse(&s, "psp_emulator=standalone\n", 24), PP_READ_PSP_EMULATOR);
 	CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
 	parse(&s, "psp_emulator=fast\n"); /* not a value: left as it was */
 	CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
@@ -416,4 +418,7 @@ void test_settings_psp_emulator(void)
 	pp_setting_value(&s, SET_PSP_EMULATOR, v, sizeof v); CHECK_STR(v, "Standalone");
 	CHECK(pp_setting_step(&s, SET_PSP_EMULATOR, -1)); CHECK_EQ(s.psp_emulator, PSP_RETROARCH);
 	CHECK(pp_setting_step(&s, SET_PSP_EMULATOR, -1)); CHECK_EQ(s.psp_emulator, PSP_STANDALONE);
+	pp_settings_defaults(&t);
+	parse(&t, "volume=3\npsp_emulator=\n"); /* the line damaged: the default, as any setting's bad line */
+	CHECK_EQ(t.psp_emulator, PSP_STANDALONE);
 }

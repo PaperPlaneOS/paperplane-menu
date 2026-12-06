@@ -10,8 +10,8 @@ enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
 /* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid"
  * (the grid) or "Art Book Next" (src/features/carousel.h). */
 enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, PP_VIEW_COUNT };
-/* Settings > PSP emulator: "RetroArch" (PPSSPP's libretro core, the default) or "Standalone" (PPSSPP's own program,
- * src/features/psp_sa.h). */
+/* Settings > PSP emulator: "Standalone" (PPSSPP's own program, src/features/psp_sa.h; the default) or "RetroArch"
+ * (PPSSPP's libretro core). An image without the program hides the row and runs PSP games in RetroArch. */
 enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
 
 /* Three timers in a chain: screen off after screen_off_s with no key, then suspend to RAM
@@ -55,13 +55,16 @@ void pp_settings_defaults(struct pp_settings *s);
  * nearest, a tie to the shorter: 6 h becomes 4 h, 24 h becomes 8 h. */
 int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with one of the three words (the
- * first start's theme picker shows without one: theme_picker.h). */
+ * first start's theme picker shows without one: theme_picker.h). PP_READ_PSP_EMULATOR: a psp_emulator line, whatever
+ * its value. */
 #define PP_READ_THEME 1
+#define PP_READ_PSP_EMULATOR 2
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
-/* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has RetroArch. */
+/* PSP emulator adds psp_emulator (retroarch | standalone): Standalone by default, so for a new file, but a file without
+ * the line has RetroArch, the emulator such a card's PSP games ran in. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
