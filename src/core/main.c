@@ -154,12 +154,12 @@ static struct { int frames, after, label, box; } g_swx;
 static pid_t g_game_group;
 static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group : pid, sig); }
 #define REQ_IS_PORT(r) ((r) && ((r)->sys->flags & PP_SYS_F_PORTS))
-/* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port; saved
- * and resumed as a RetroArch game (the same requests and results), but not stopped for a resume state nor relaunched
- * at a switch of output (REQ_NOT_RA). g_load_sa: the state this launch loads (g_resume_load) is standalone PPSSPP's
- * (set by resume_launch and switcher_launch). */
+/* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port; saved,
+ * resumed and moved between the panel and the TV as a RetroArch game (the same requests and results). g_load_sa: this
+ * launch is standalone PPSSPP's whatever the setting: the state it loads (g_resume_load) is that emulator's (set by
+ * resume_launch and switcher_launch), or it is a standalone game started again after a switch of output
+ * (switch_relaunch). */
 static int g_game_sa, g_load_sa;
-#define REQ_NOT_RA(r) (REQ_IS_PORT(r) || g_game_sa)
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
 static int g_sleeploop_n, g_sleeploop_gap;
@@ -1210,7 +1210,7 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 	g_switch.asked = 1;
 	g_switch.to_tv = to_tv;
 	g_switch.resume = 0;
-	if (g_game_req && !REQ_NOT_RA(g_game_req)) {
+	if (g_game_req && !REQ_IS_PORT(g_game_req)) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
 		snprintf(path, sizeof path, "%s/resume-result", run);
@@ -1254,7 +1254,7 @@ static int resume_load_pending(void)
  * "PP_TIMING ra_first_frame" (a game stopped before it has no such line, rc 143). No log: taken as started. */
 static int ra_started(void)
 {
-	if (g_game_sa) { /* standalone PPSSPP: its frame beat, written at its first frame (the launcher's watchdog's) */
+	if (g_game_sa) { /* standalone PPSSPP: its frame beat, written at its first frame and kept after its end (run-ppsspp.sh) */
 		char path[640];
 		snprintf(path, sizeof path, "%s/ppsspp-beat", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 		return access(path, F_OK) == 0;
@@ -1349,7 +1349,7 @@ static int switch_after_game(const struct pp_launch_req *req, int rc)
 	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 500);
 	hdmi_probe_done();
 	hdmi_sync("game");
-	if (!req || REQ_NOT_RA(req) || g_got_term || g_poweroff_after_game) return 0;
+	if (!req || REQ_IS_PORT(req) || g_got_term || g_poweroff_after_game) return 0;
 	return ok ? 1 : !started ? 2 : 0;
 }
 
@@ -1382,7 +1382,7 @@ static int hdmi_after_game(const struct pp_launch_req *req, int rc, int deferred
 	hdmi_check_output("game_exit", 1);
 	if (!deferred) return 0;
 	snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
-	int again = g_tv != was_tv && req && !REQ_NOT_RA(req) && g_switch_launch == 1 && rc != 0 &&
+	int again = g_tv != was_tv && req && !REQ_IS_PORT(req) && g_switch_launch == 1 && rc != 0 &&
 	            rc != PP_RESUME_LOAD_FAILED && access(path, F_OK) == 0;
 	pp_log_event("game_switch_deferred", "ended=1 rc=%d to=%s relaunch=%d", rc, g_tv ? "tv" : "panel", again);
 	return again;
@@ -1666,33 +1666,40 @@ static pid_t spawn_port(const struct pp_launch_req *req)
 }
 
 /* This launch of a PSP game in standalone PPSSPP (psp_sa.h), on an image with the program: a launch from a state (the
- * resume boot, A on Recent games) in the emulator that wrote it, any other one (a list, Y on Recent games, a game with
- * no state) as Settings > PSP emulator says. Never on the TV (its picture and sound are RetroArch's), nor for a game
- * started again after a switch of output (only RetroArch's games are). */
+ * resume boot, A on Recent games) in the emulator that wrote it, a game started again after a switch of output in the
+ * emulator it ran in, any other one (a list, Y on Recent games, a game with no state) as Settings > PSP emulator says.
+ * On the panel and on the TV alike. */
 static int psp_sa_wanted(const struct pp_launch_req *req)
 {
 	if (!req || strcmp(req->sys->folder, "PSP")) return 0;
-	int want = g_resume_load[0] ? g_load_sa : g_set.psp_emulator == PSP_STANDALONE;
-	if (!want || !pp_psp_sa_available()) return 0;
-	const char *why = g_switch_launch ? "switch" : g_tv || g_snd_tv ? "tv" : NULL;
-	if (why) pp_log_event("psp_standalone", "used=0 why=%s", why);
-	return !why;
+	int want = g_resume_load[0] || g_switch_launch ? g_load_sa : g_set.psp_emulator == PSP_STANDALONE;
+	return want && pp_psp_sa_available();
 }
 
 static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
 
-/* The launcher with the game, in its own process group, with the game's environment; the panel's turn for SDL where it
- * is mounted upside down (chip.h rot180_env, the menu's own turn: g_rot180). PPSSPP's controls (hotkeys.h), made with
- * RetroArch's hotkeys where the file is missing (the first standalone game), and kept as the game starts with them;
- * standalone PPSSPP's load result of an earlier game removed (resume_load_pending). */
+/* The launcher with the game, in its own process group, with the game's environment and the output's (psp_sa.h
+ * pp_psp_sa_spawn): the panel's turn for SDL where it is mounted upside down (chip.h rot180_env, the menu's own turn:
+ * g_rot180); on the TV its connector first in SDL's displays, and its sound while the TV plays it (hdmi_sound_route).
+ * PPSSPP's controls (hotkeys.h), made with RetroArch's hotkeys where the file is missing (the first standalone game),
+ * and kept as the game starts with them; standalone PPSSPP's load result and frame beat of an earlier game removed
+ * (resume_load_pending, ra_started). */
 static pid_t spawn_sa(const struct pp_launch_req *req)
 {
 	char path[640];
+	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
 	pp_hk_ppsspp_before_game(hk_has, pp_psp_sa_right_stick());
-	snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	snprintf(path, sizeof path, "%s/ppsspp-resume", run);
 	unlink(path);
+	snprintf(path, sizeof path, "%s/ppsspp-beat", run);
+	unlink(path);
+	struct pp_psp_sa_output out = {
+		.turn = pp_chip->rot180_env && g_rot180 ? pp_chip->rot180_env : NULL,
+		.tv = g_tv,
+		.sound_tv = g_snd_tv,
+	};
 	char **env = game_environment();
-	pid_t pid = pp_psp_sa_spawn(req->rom, env, pp_chip->rot180_env && g_rot180 ? pp_chip->rot180_env : NULL);
+	pid_t pid = pp_psp_sa_spawn(req->rom, env, &out);
 	if (env != environ) free(env);
 	return pid;
 }
@@ -2488,7 +2495,9 @@ static void switch_relaunch(const struct pp_launch_req *req, int fresh)
 {
 	static struct pp_launch_req again;
 	char path[640];
+	int load_sa = g_load_sa;
 	if (req != &again) again = *req;
+	g_load_sa = g_game_sa; /* in the emulator it ran in: standalone PPSSPP's state resumes there (psp_sa_wanted) */
 	if (fresh) g_resume_load[0] = 0;
 	else snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
 	pp_log_event("game_relaunch", "system=%s to=%s%s", again.sys->folder, g_tv ? "tv" : "panel", fresh ? " fresh=1" : "");
@@ -2499,6 +2508,7 @@ static void switch_relaunch(const struct pp_launch_req *req, int fresh)
 	g_resume_launch = resumed;
 	g_switch_launch = 0;
 	g_resume_load[0] = 0;
+	g_load_sa = load_sa;
 	snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
 	if (access(path, F_OK) != 0) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
@@ -3635,9 +3645,9 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	g_sw_key_ms = pp_now_ms();
 	anim_end(); /* a slide's run of frames ends at the key */
 	int have = pp_sw_selected(&e, &sys, title, sizeof title, resume ? &pic : NULL) == 0;
-	/* A standalone PPSSPP state where that emulator is not there now (the program not on the image, the menu on the TV):
-	 * the game starts fresh, as for a state that does not load. */
-	const int sa_gone = e.standalone && (!pp_psp_sa_available() || g_tv || g_snd_tv);
+	/* A standalone PPSSPP state where that emulator is not on the image: the game starts fresh, as for a state that does
+	 * not load. */
+	const int sa_gone = e.standalone && !pp_psp_sa_available();
 	const char *why = !have ? "" : !resume ? "restart" : !e.state[0] ? "no_state"
 	                : access(e.state, F_OK) != 0 ? "state_missing" : sa_gone ? "emulator" : NULL;
 	/* The way out: the zoom into the Resuming screen for a resume, else the fade (a fresh start). */

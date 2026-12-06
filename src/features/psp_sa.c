@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "hdmi.h"
 #include "input.h"
 #include "pp.h"
 #include "psp_sa.h"
@@ -44,20 +45,33 @@ int pp_psp_sa_available(void)
 	return g_available;
 }
 
-pid_t pp_psp_sa_spawn(const char *rom, char **env, const char *turn)
+/* The variables pp_psp_sa_spawn sets from its output (psp_sa.h), left out of the game's environment first. */
+static const char *const g_output_vars[] = { "SDL_KMSDRM_ROTATION=", "SDL_VIDEO_DISPLAY_PRIORITY=",
+                                             "SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=" };
+
+static int output_var(const char *e)
+{
+	for (size_t i = 0; i < sizeof g_output_vars / sizeof g_output_vars[0]; i++)
+		if (!strncmp(e, g_output_vars[i], strlen(g_output_vars[i]))) return 1;
+	return 0;
+}
+
+pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output *out)
 {
 	static char *const sh = "/bin/sh";
 	const char *launcher = pp_env("PP_PSP_LAUNCHER", PP_PSP_SA_LAUNCHER);
 	size_t n = 0;
 	while (env[n]) n++;
-	char **own = calloc(n + 2, sizeof *own);
+	char **own = calloc(n + 4, sizeof *own);
 	if (!own) return -1;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
-		if (!strncmp(env[i], "MALLOC_ARENA_MAX=", 17) || !strncmp(env[i], "SDL_KMSDRM_ROTATION=", 20)) continue;
+		if (!strncmp(env[i], "MALLOC_ARENA_MAX=", 17) || output_var(env[i])) continue;
 		own[k++] = env[i];
 	}
-	if (turn) own[k++] = (char *)turn;
+	if (out && out->turn) own[k++] = (char *)out->turn;
+	if (out && out->tv) own[k++] = (char *)"SDL_VIDEO_DISPLAY_PRIORITY=" PP_HDMI_CONNECTOR;
+	if (out && out->sound_tv) own[k++] = (char *)"SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=pp_hdmi";
 	own[k] = NULL;
 	pid_t pid = fork();
 	if (pid == 0) {

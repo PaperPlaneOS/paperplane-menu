@@ -22,8 +22,10 @@
 # Log: PaperPlane/logs/ppsspp.txt (the previous run's in ppsspp.1.txt): the start, PPSSPP's own output, the first frame
 # and the end. Watchdog: PPSSPP counts its frames in $PP_PSP_BEAT (PaperPlane's patch 0007); no first frame within
 # PP_PSP_FIRST_FRAME_S awake seconds, or no new frame for PP_PSP_STALL_S, ends it (SIGTERM, then SIGKILL 3 s later:
-# SDL turns SIGTERM into a quit event, which a stuck main thread never reads). A sleep does not count. The exit code
-# is PPSSPP's, or 124 after the watchdog.
+# SDL turns SIGTERM into a quit event, which a stuck main thread never reads). A sleep does not count. The beat stays
+# after the end: the menu reads it to know whether the game showed a frame (a game stopped for a TV plugged in or out
+# with no state saved starts again from its start only when it had shown none). The exit code is PPSSPP's, or 124
+# after the watchdog.
 G=${PAPERPLANE_GAMES:-/mnt/games}
 D=${PP_PSP_DIR:-/frontend/paperplane/ppsspp}
 RUN=${PAPERPLANE_RUN:-/run/paperplane}
@@ -129,6 +131,6 @@ if [ -f "$WD" ]; then
 fi
 log "end rc=$rc why=$why frames=$(tr -d ' \n' < "$BEAT" 2>/dev/null)"
 exec 3>&-
-rm -f "$BEAT" "$WD"
+rm -f "$WD"
 sync "$LOG" 2>/dev/null || sync
 exit "$rc"

@@ -2,8 +2,9 @@
 """Standalone PPSSPP (src/features/psp_sa.h) on the host builds: Settings > PSP emulator (shown only with the program,
 after "Game switcher", RetroArch by default, kept in settings.txt), a PSP game's launch with each value (RetroArch with
 PPSSPP's core, or the launcher frontend/shared/overlay/frontend/paperplane/run-ppsspp.sh with a stand-in PPSSPPSDL),
-what the launcher writes once and passes on, the quit, the menu's stops (Power held, a TV plugged in) and the launcher's
-watchdog; RetroArch on the TV; on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
+what the launcher writes once and passes on, the quit, the menu's stops (Power held) and the launcher's watchdog; on the
+TV (its connector and sound for SDL) and a TV plugged in or out (saved, then started again from that state on the new
+output); on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
 
   make host PLATFORM=h700 && make host
   python3 -I tests/test_psp_standalone.py
@@ -26,10 +27,12 @@ LAUNCHER = os.path.join(ROOT, "frontend", "shared", "overlay", "frontend", "pape
 # The H700's root retroarch.cfg (its joypad numbers and default hotkeys: Menu 10, Start 9, X 3, Select 8, L2 6).
 H700_CFG = os.path.join(rendered("h700"), "overlay", "frontend", "paperplane", "retroarch.cfg")
 RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "host", "pp-menu-host"))
-# A stand-in PPSSPPSDL: records what it got, is up for the script's "ingame" lines, then acts on FAKE_PSP_MODE:
+# A stand-in PPSSPPSDL: records what it got, is up for the script's "ingame" lines, then acts on FAKE_PSP_MODE (a list
+# "a,b,...": the test's first run takes the first, the second run the second, and so on, the last for every later run):
 #   quit     a frame, then ends by itself with 0 (Menu+Start, or the game left from PPSSPP's menu)
 #   run      frames until SIGTERM, then ends with 0 (SDL's quit event)
 #   noframe  no frame at all, and SIGTERM ignored (a PPSSPP stuck before its first frame)
+#   blank    no frame at all; SIGTERM ends it with 0, nothing saved (a PPSSPP stopped while it starts)
 #   stall    one frame, then none; SIGTERM ends it
 #   crash    a frame, then SIGSEGV
 # It plays PaperPlane's ppsspp-standalone patch 0008: PP_RESUME_LOAD loads (FAKE_PSP_LOAD=fail or no file: exit 75), and a
@@ -41,6 +44,9 @@ RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "hos
 FAKE_PPSSPP = r"""#!/bin/sh
 out="$PAPERPLANE_RUN/ppsspp"
 mkdir -p "$out"
+runs=$(($(cat "$out/runs" 2>/dev/null || echo 0) + 1)); echo "$runs" > "$out/runs"
+modes=${FAKE_PSP_MODE:-quit},; i=0
+while [ -n "$modes" ]; do mode=${modes%%,*}; modes=${modes#*,}; i=$((i + 1)); [ "$i" -ge "$runs" ] && break; done
 printf '%s\n' "$@" > "$out/args"
 env > "$out/env"
 pwd > "$out/cwd"
@@ -86,12 +92,15 @@ if [ -n "$PP_RESUME_LOAD" ]; then
   fi
   echo "PP_RESUME load=ok ms=1"; echo load=ok > "$PAPERPLANE_RUN/ppsspp-resume"
 fi
-case "${FAKE_PSP_MODE:-quit}" in
+case "$mode" in
   quit) beat 1; [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 0.3; quit_saves; exit 0 ;;
   run) trap 'echo got-term >> "$out/args"; quit_saves; exit 0' TERM
     [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
     i=0; while :; do i=$((i + 1)); beat $i; sleep 0.1; done ;;
   noframe) trap 'echo ignored-term >> "$out/args"' TERM
+    [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
+    while :; do sleep 0.1; done ;;
+  blank) trap 'echo got-term >> "$out/args"; exit 0' TERM
     [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
     while :; do sleep 0.1; done ;;
   stall) trap 'echo got-term >> "$out/args"; exit 0' TERM
@@ -190,7 +199,8 @@ class TestPspLaunch(Psp):
         on GAMES; the game's environment without MALLOC_ARENA_MAX, with the game switcher's save asked for; no
         RetroArch; a quit is no error."""
         self.standalone()
-        r = self.go(LAUNCH, env={"MALLOC_ARENA_MAX": "1"})
+        r = self.go(LAUNCH, env={"MALLOC_ARENA_MAX": "1", "SDL_VIDEO_DISPLAY_PRIORITY": "DSI-1",
+                                 "SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE": "hw:0"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
         self.assertRegex(r.stdout, r" game_exit rc=0 ")
@@ -204,6 +214,8 @@ class TestPspLaunch(Psp):
         self.assertIn("PP_SWITCHER_LABEL", env)
         self.assertNotIn("PP_RESUME_LOAD", env)
         self.assertNotIn("SDL_KMSDRM_ROTATION", env)  # the H700: no turned panel
+        self.assertNotIn("SDL_VIDEO_DISPLAY_PRIORITY", env)  # the panel: SDL's own display order
+        self.assertNotIn("SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE", env)  # the device's sound: ALSA's default
         self.assertEqual((env["SDL_VIDEO_DRIVER"], env["SDL_AUDIO_DRIVER"]), ("kmsdrm", "alsa"))
         self.assertEqual(env["PP_PSP_BEAT"], os.path.join(self.run_dir, "ppsspp-beat"))
         self.assertEqual(env["TZ"], env["TZ"])  # the game's environment (main.c game_environment)
@@ -213,7 +225,8 @@ class TestPspLaunch(Psp):
         self.assertIn("launcher start game=%s\n" % self.rom, log)
         self.assertIn("PPSSPP stand-in up\n", log)
         self.assertRegex(log, r"launcher end rc=0 why=exit frames=1\n")
-        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp-beat")))
+        # The frame beat stays for the menu (whether the game showed a frame), until the next launch removes it.
+        self.assertTrue(os.path.exists(os.path.join(self.run_dir, "ppsspp-beat")))
 
     def test_settings_written_once(self):
         self.standalone()
@@ -569,8 +582,10 @@ class TestPspWatchdog(Psp):
 
 
 class TestPspTv(test_h700.TestHdmi):
-    """With the menu on the TV a PSP game runs in RetroArch whatever the setting; a TV plugged in during a standalone
-    game stops it back to the menu, which then moves to the TV (no relaunch)."""
+    """Standalone PPSSPP on the TV as on the panel (psp_sa.h): SDL takes the TV's connector first and, while the TV plays
+    the sound, the TV's PCM; a TV plugged in or out saves the game and starts it again from that state on the new output
+    behind the Resuming screen, in standalone PPSSPP as it ran, whatever the setting, as a RetroArch game; a Recent games
+    entry it saved resumes in it on the TV too."""
 
     def setUp(self):
         super().setUp()
@@ -578,43 +593,137 @@ class TestPspTv(test_h700.TestHdmi):
         os.makedirs(self.psp)
         exec_cache.install(os.path.join(self.psp, "PPSSPPSDL"), FAKE_PPSSPP)
         self.games_in("PSP", "Game.iso")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "psp_emulator=standalone\n")
+        self.rom = os.path.join(self.games, "Roms", "PSP", "Game.iso")
+        self.settings("psp_emulator=standalone\n")
+
+    def settings(self, text):
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), text)
 
     def env(self, extra=None):
         e = {"PP_PSP_DIR": self.psp, "PP_PSP_LAUNCHER": LAUNCHER}
         e.update(extra or {})
         return super().env(e)
 
-    def test_on_the_tv_retroarch(self):
-        self.cable(True)
-        out = self.hgo(self.UP_TV + "press A\nwait\npress A\nwaitlog menu_back\nquit\n")
-        self.assertIn("psp_standalone used=0 why=tv", out)
-        self.assertRegex(out, r"game_launch system=PSP core=\S+/ppsspp_libretro.so ")
-        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp", "args")))
+    def args(self):
+        """The last run's arguments (and its load line)."""
+        return read(os.path.join(self.run_dir, "ppsspp", "args")).splitlines()
 
-    def test_on_the_tv_a_standalone_state_starts_the_game_fresh_in_retroarch(self):
-        """A on a Recent games entry whose state standalone PPSSPP wrote: RetroArch can't load it, so the game starts fresh
-        there, as for a state that does not load."""
-        rom = os.path.join(self.games, "Roms", "PSP", "Game.iso")
+    def penv(self):
+        """The last run's environment."""
+        return dict(line.split("=", 1) for line in read(os.path.join(self.run_dir, "ppsspp", "env")).splitlines()
+                    if "=" in line)
+
+    def state(self):
+        return os.path.join(self.games, "PaperPlane", "resume", "game.state")
+
+    def recent_standalone(self):
         st = os.path.join(self.games, "Saves", "PSP", "PPSSPP_STATE", "Game.auto.ppst")
         write(st, "a state")
         write(os.path.join(self.games, "PaperPlane", "recent", "recent.txt"),
-              "version=1\ngame=%s\nsystem=PSP\nstate=%s\nframe=none\nemulator=standalone\nplayed_at=1794571200\n" % (rom, st))
+              "version=1\ngame=%s\nsystem=PSP\nstate=%s\nframe=none\nemulator=standalone\nplayed_at=1794571200\n"
+              % (self.rom, st))
+        return st
+
+    def test_on_the_tv_its_connector_and_its_sound(self):
+        self.cable(True)
+        out = self.hgo("wait\nwaitall\nwaitlog hdmi_sound to=tv\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
+                       env=self.sound_rig())
+        self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, out)
+        env = self.penv()
+        self.assertEqual(env["SDL_VIDEO_DISPLAY_PRIORITY"], "HDMI-A-1")
+        self.assertEqual(env["SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE"], "pp_hdmi")  # RetroArch's audio_device there
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
+        self.assertNotIn("host banner", out)
+
+    def test_on_the_tv_with_no_sound_card_there_the_devices_sound(self):
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "press A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertIn("game_launch system=PSP emulator=standalone", out)
+        env = self.penv()
+        self.assertEqual(env["SDL_VIDEO_DISPLAY_PRIORITY"], "HDMI-A-1")
+        self.assertNotIn("SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE", env)
+
+    def test_on_the_tv_a_standalone_state_resumes_in_standalone(self):
+        st = self.recent_standalone()
+        self.settings("psp_emulator=retroarch\n")
         self.cable(True)
         out = self.hgo(self.UP_TV + "press F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n")
-        self.assertIn("switcher_launch system=PSP resume=0 fresh=emulator", out)
-        self.assertRegex(out, r"game_launch system=PSP core=\S+/ppsspp_libretro.so ")
-        self.assertNotIn("PP_RESUME_LOAD", read(os.path.join(self.run_dir, "ra-env")))
-        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ppsspp", "args")))
+        self.assertIn("switcher_launch system=PSP resume=1", out)
+        self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=\S+ switcher=1\n")
+        self.assertEqual(self.penv()["PP_RESUME_LOAD"], st)
+        self.assertEqual(self.penv()["SDL_VIDEO_DISPLAY_PRIORITY"], "HDMI-A-1")
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
 
-    def test_a_plug_stops_it_back_to_the_menu(self):
-        out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\nwaitlog hdmi_switch to=tv\nquit\n",
-                       env={"FAKE_PSP_MODE": "run"})
-        self.assertIn("game_launch system=PSP emulator=standalone", out)
-        self.assertIn("game_stop_switch to=tv resume=0 label=0", out)
-        self.assertNotIn("game_relaunch", out)
+    def switched(self, out, to):
+        """A game stopped for the output: saved, then started again from that state on the new output in standalone
+        PPSSPP; the state gone after that game."""
+        ev = [l.split()[0] for l in test_h700.events_of(out, "game_launch", "game_stop_switch", "game_exit", "switch_save",
+                                                         "hdmi_switch", "game_relaunch")]
+        self.assertIn("game_stop_switch to=%s resume=1" % to, out)
+        self.assertRegex(out, r"switch_save result='ok bytes=14 raw=14 [^']*' rc=0 state=1 started=1\n")
+        self.assertIn("game_relaunch system=PSP to=%s\n" % to, out)
+        self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=%s switch=1 output=%s\n"
+                         % (re.escape(self.rom), to))
+        self.assertIn("load " + self.state(), self.args())
+        self.assertEqual(self.penv()["PP_RESUME_LOAD"], self.state())
+        self.assertFalse(os.path.exists(self.state()))
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
         self.assertNotIn("host banner", out)
-        self.assertIn("got-term", read(os.path.join(self.run_dir, "ppsspp", "args")))
+        self.assertNotIn("power_off", out)
+        return ev
+
+    def test_a_plug_saves_it_and_it_goes_on_on_the_tv(self):
+        out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
+                       env={"FAKE_PSP_MODE": "run,quit"})
+        ev = self.switched(out, "tv")
+        self.assertEqual(ev, ["game_launch", "game_stop_switch", "game_exit", "switch_save", "hdmi_switch",
+                              "game_relaunch", "game_launch", "game_exit"], out)
+        self.assertRegex(out, r"hdmi_switch to=tv mode=1280x720@60\.000 .* why=probe ")
+        self.assertEqual(self.penv()["SDL_VIDEO_DISPLAY_PRIORITY"], "HDMI-A-1")
+
+    def test_an_unplug_saves_it_and_it_goes_on_on_the_panel(self):
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "press A\nwait\npress A\ningame hdmi 0\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
+                       env={"FAKE_PSP_MODE": "run,quit"})
+        ev = self.switched(out, "panel")
+        self.assertEqual(ev, ["hdmi_switch", "game_launch", "game_stop_switch", "game_exit", "switch_save", "hdmi_switch",
+                              "game_relaunch", "game_launch", "game_exit"], out)
+        self.assertNotIn("SDL_VIDEO_DISPLAY_PRIORITY", self.penv())
+
+    def test_a_plug_before_its_first_frame_starts_it_again_in_standalone(self):
+        """Nothing saved and no frame shown (stopped while it started): the game from its start on the TV, still in
+        standalone PPSSPP, here a Recent games entry's state resumed there with the setting at RetroArch."""
+        self.recent_standalone()
+        self.settings("psp_emulator=retroarch\n")
+        out = self.hgo(self.UP + "press F\nwaitswitcher\npress A\ningame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
+                       env={"FAKE_PSP_MODE": "blank,quit"})
+        self.assertIn("game_stop_switch to=tv resume=1", out)
+        self.assertIn("switch_save result='missing' rc=0 state=0 started=0\n", out)
+        self.assertIn("game_relaunch system=PSP to=tv fresh=1\n", out)
+        self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=\S+ switch=1 fresh=1 output=tv\n")
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
+        self.assertNotIn("host banner", out)
+
+    def test_a_resume_boot_moves_to_the_tv_in_standalone(self):
+        """A Power hold in a standalone game, a TV in at the next start: the game resumes on the panel as before, then
+        the watch's first probe finds the TV and the game goes on there from a new state, in standalone PPSSPP."""
+        out = self.hgo(self.UP + "press A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n",
+                       env={"FAKE_PSP_MODE": "run"})
+        self.assertIn("power_off reason=hold", out)
+        self.assertTrue(os.path.exists(self.state()))
+        self.settings("psp_emulator=retroarch\n")
+        self.cable(True)
+        out = self.hgo("waitlog game_relaunch\nwaitlog menu_back\nquit\n", env={"FAKE_PSP_MODE": "run,run,quit"})
+        self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=\S+ resume=1 screen=\S+\n")
+        self.assertRegex(out, r"hdmi_first_probe in_game=1 after_launch_ms=\d+\n")
+        self.assertIn("game_stop_switch to=tv resume=1", out)
+        self.assertIn("game_relaunch system=PSP to=tv\n", out)
+        self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=\S+ switch=1 output=tv\n")
+        self.assertIn("load " + self.state(), self.args())
+        self.assertEqual(self.penv()["SDL_VIDEO_DISPLAY_PRIORITY"], "HDMI-A-1")
+        self.assertFalse(os.path.exists(self.state()))
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "resume", "resume.txt")))
 
 
 # TestHdmi's own tests run in test_h700.py, not again here.

@@ -12,9 +12,9 @@
  * so the resume boot and Recent games take it as they take RetroArch's. Its states are its own (PPSSPP's file, not
  * RetroArch's): a state resumes in the emulator that wrote it, whatever the setting (the resume marker's core is the
  * program, a Recent games entry says emulator=standalone). Settings > Hotkeys writes PPSSPP's controls.ini too
- * (hotkeys.h). Not part of it: the TV. With the menu's picture or sound on the TV, a PSP game runs in RetroArch (a
- * standalone state then starts the game fresh there, as a state that does not load), and a TV plugged in or out stops
- * a standalone game back to the menu. Main.c run_game decides per launch (psp_sa_wanted). */
+ * (hotkeys.h). On the TV as on the panel (pp_psp_sa_spawn's output): a TV plugged in or out saves the game and starts
+ * it again from that state on the new output, behind the Resuming screen, as a RetroArch game. Main.c run_game decides
+ * per launch (psp_sa_wanted). */
 #ifndef PP_PSP_SA_H
 #define PP_PSP_SA_H
 
@@ -35,10 +35,21 @@ int pp_psp_sa_is_program(const char *path);
  * stick (hotkeys.h). The menu's thread. */
 int pp_psp_sa_right_stick(void);
 
+/* Where the game is shown and heard (main.c spawn_sa). turn: "SDL_KMSDRM_ROTATION=180" for a panel mounted upside down
+ * (PaperPlane's ppsspp-standalone patch 0002), or NULL. tv 1 while the menu's picture is on the TV: SDL3 puts the TV's
+ * connector first in its displays (SDL_VIDEO_DISPLAY_PRIORITY, upstream's KMSDRM_SortDisplays; the display's name is
+ * Linux's, libdrm's drmModeGetConnectorTypeName and the type's number: PP_HDMI_CONNECTOR), and PPSSPP takes the first
+ * display's mode for its window and opens it there (SDLMain.cpp: displayIDs[0], SDL_WINDOWPOS_UNDEFINED_DISPLAY(0)):
+ * the TV's mode the menu left lit, so no mode change on the TV, and PPSSPP lays its picture out at that size itself
+ * (its internal resolution as on the panel, ppsspp.ini's). sound_tv 1 while the TV plays the sound: SDL's default ALSA
+ * device is pp_hdmi, the PCM RetroArch's audio_device names on the TV (main.c write_runtime_cfg). */
+struct pp_psp_sa_output {
+	const char *turn;
+	int tv, sound_tv;
+};
 /* The launcher for rom in a process group of its own (the pid is the group's id), stdin /dev/null, its output into the
  * menu's log; env is the game's environment (NULL-terminated, built before fork), without MALLOC_ARENA_MAX (start.sh's,
- * for gpSP; PPSSPP's threads allocate in parallel) and with turn ("SDL_KMSDRM_ROTATION=180" for a panel mounted upside
- * down, PaperPlane's ppsspp-standalone patch 0002) when not NULL. The pid, or -1. */
-pid_t pp_psp_sa_spawn(const char *rom, char **env, const char *turn);
+ * for gpSP; PPSSPP's threads allocate in parallel) and with out's variables (above). The pid, or -1. */
+pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output *out);
 
 #endif
