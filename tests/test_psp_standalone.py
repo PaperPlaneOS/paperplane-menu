@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Standalone PPSSPP (src/features/psp_sa.h) on the host builds: Settings > PSP emulator (shown only with the program,
-after "Game switcher", Standalone by default and RetroArch for a settings file from before, kept in settings.txt), a PSP game's launch with each value (RetroArch with
+after "Game switcher", Standalone by default and for a settings file without the line, kept in settings.txt), a PSP game's launch with each value (RetroArch with
 PPSSPP's core, or the launcher frontend/shared/overlay/frontend/paperplane/run-ppsspp.sh with a stand-in PPSSPPSDL),
 what the launcher writes once and passes on, the quit, the menu's stops (Power held) and the launcher's watchdog; on the
 TV (its connector and sound for SDL) and a TV plugged in or out (saved, then started again from that state on the new
@@ -199,9 +199,9 @@ class TestPspEmulatorRow(Psp):
 
 
 class TestPspLaunch(Psp):
-    def test_standalone_by_default_retroarch_for_a_settings_file_from_before(self):
-        """A new card (no settings file): Standalone, written so at the first save. A settings file from before the
-        setting (no psp_emulator line): RetroArch, as that card's PSP games ran, and written so."""
+    def test_standalone_by_default_and_for_a_settings_file_without_the_line(self):
+        """A new card (no settings file): Standalone, written so at the first save. A settings file without a
+        psp_emulator line: Standalone too, and written so."""
         r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
@@ -213,11 +213,11 @@ class TestPspLaunch(Psp):
         os.remove(os.path.join(self.out, "args"))
         r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_launch system=PSP core=%s/ppsspp_libretro.so rom=%s" % (self.cores, self.rom), r.stdout)
-        self.assertFalse(self.ran())
+        self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
         r = self.go("wait\nwaitall\npress VOLUP\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("psp_emulator=retroarch\n", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
+        self.assertIn("psp_emulator=standalone\n", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
 
     def test_standalone_runs_the_game_at_once_and_comes_back(self):
         """The launcher in its own group with the game: PPSSPP with the game, leaving it ends PPSSPP; the memory stick

@@ -154,7 +154,6 @@ static int parse_line(struct pp_settings *s, char *line)
 		int b = on_off(v);
 		if (b >= 0) s->button_sounds = b;
 	} else if (!strcmp(k, "psp_emulator")) {
-		read |= PP_READ_PSP_EMULATOR;
 		if (is_word(v, "retroarch")) s->psp_emulator = PSP_RETROARCH;
 		else if (is_word(v, "standalone")) s->psp_emulator = PSP_STANDALONE;
 	} else if (!strcmp(k, "text_size")) {
@@ -180,8 +179,6 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 		}
 		at = end + 1;
 	}
-	/* A file without the line (settings.h): RetroArch, as before the setting's default changed. */
-	if (!(read & PP_READ_PSP_EMULATOR)) s->psp_emulator = PSP_RETROARCH;
 	return read;
 }
 

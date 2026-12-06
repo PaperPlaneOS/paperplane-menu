@@ -55,16 +55,13 @@ void pp_settings_defaults(struct pp_settings *s);
  * nearest, a tie to the shorter: 6 h becomes 4 h, 24 h becomes 8 h. */
 int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with one of the three words (the
- * first start's theme picker shows without one: theme_picker.h). PP_READ_PSP_EMULATOR: a psp_emulator line, whatever
- * its value. */
+ * first start's theme picker shows without one: theme_picker.h). */
 #define PP_READ_THEME 1
-#define PP_READ_PSP_EMULATOR 2
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
-/* PSP emulator adds psp_emulator (retroarch | standalone): Standalone by default, so for a new file, but a file without
- * the line has RetroArch, the emulator such a card's PSP games ran in. */
+/* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
