@@ -1063,18 +1063,19 @@ int pp_ui_theme_settled(void)
 	return g_ab_logged_all && cr_shown() && !pp_ui_animating(); /* up, so a fade-in has begun */
 }
 
-/* Settings > Hotkeys: the changed hotkeys (bit hk) to RetroArch's saved settings, and to standalone PPSSPP's controls
- * when the image has it; on a failure the files' values again and "Card not ready". */
-static void hk_store(unsigned changed)
+/* Settings > Hotkeys: the changed hotkeys (bit hk) to RetroArch's saved settings, and those in ppsspp to standalone
+ * PPSSPP's controls when the image has it; on a failure the files' values again and "Card not ready". */
+static void hk_store_to(unsigned changed, unsigned ppsspp)
 {
-	if (!changed) return;
-	if (pp_hk_store(&ui.hk, &ui.hk_pad, changed) == 0) {
-		atomic_store(&pp_startup.ra_saved, 1); /* the next launch reads the saved file (ra_config.h) */
-		if (!pp_psp_sa_available() || pp_hk_ppsspp_store(&ui.hk, changed, pp_psp_sa_right_stick()) == 0) return;
+	if (!changed && !ppsspp) return;
+	if (!changed || pp_hk_store(&ui.hk, &ui.hk_pad, changed) == 0) {
+		if (changed) atomic_store(&pp_startup.ra_saved, 1); /* the next launch reads the saved file (ra_config.h) */
+		if (!pp_psp_sa_available() || pp_hk_ppsspp_store(&ui.hk, ppsspp, pp_psp_sa_right_stick()) == 0) return;
 	}
 	pp_ui_banner("Card not ready");
 	hk_load();
 }
+static void hk_store(unsigned changed) { hk_store_to(changed, changed); }
 
 /* Whether hk can be changed here: not when retroarch-append.cfg sets it (it wins), nor without the card. */
 static int hk_changeable(int hk)
@@ -1159,15 +1160,19 @@ static void hk_dialog_key(enum pp_btn b)
 		hk_store(1u << ui.hk_row | 1u << ui.hk_other);
 		return;
 	}
-	unsigned changed = 0;
-	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (!(ui.hk.locked & 1u << k) && ui.hk.value[k] != ui.hk.dflt[k]) {
+	/* PPSSPP's file gets every action that can change, whatever it held. */
+	unsigned changed = 0, all = 0;
+	for (int k = 0; k < PP_HK_COUNT; k++) {
+		if (ui.hk.locked & 1u << k) continue;
+		all |= 1u << k;
+		if (ui.hk.value[k] != ui.hk.dflt[k]) {
 			ui.hk.value[k] = ui.hk.dflt[k];
 			changed |= 1u << k;
 		}
+	}
 	ui.overlay = OV_NONE;
 	if (atomic_load(&pp_startup.card) != CARD_READY) pp_ui_banner("Card not ready");
-	else hk_store(changed);
+	else hk_store_to(changed, all & ~(1u << PP_HK_HOTKEY));
 }
 
 static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)

@@ -76,18 +76,30 @@ int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned
  * saved settings after a standalone game. */
 const char *pp_hk_ppsspp_action(enum pp_hk hk); /* "Save State", or NULL */
 int pp_hk_ppsspp_code(int btn);                 /* a button's code, or -1 */
-/* The file's values as the menu's (a button, Not set or Other) for each action PPSSPP has, read with hotkey as the
- * hotkey button; the others' left as they are in value. */
-void pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey);
+/* The file is read as PPSSPP reads it (its IniFile: a byte order mark, CR line ends, the first [ControlMapping] and a
+ * key's first line in it, names in any case). pp_hk_ppsspp_read: the file's values as the menu's (a button, Not set or
+ * Other) for each action PPSSPP has, read with hotkey as the hotkey button, the others' left as they are in value; 0,
+ * or -1 (value untouched) when PPSSPP reads no controls from it (no [ControlMapping] with a setting: PPSSPP then takes
+ * its own defaults). pp_hk_ppsspp_diff: the actions (bit hk) whose value differs between two texts of the file, 0
+ * when either is such a file. */
+int pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey);
+unsigned pp_hk_ppsspp_diff(const char *before, const char *after, int hotkey);
 /* The file's new text, malloc'd (NULL when out of memory). ini NULL: the whole file, made new. Else every line as it
  * was, but the lines of the changed actions (bit hk; PP_HK_HOTKEY's bit: every action's) and, with right_stick, the
- * second stick's empty ones, which are written again with s's values (an Other value: its line stays). */
+ * second stick's empty ones, which are written again with s's values (an Other value: its line stays), and the lines
+ * PPSSPP never reads (a second [ControlMapping], a key's second line), which go. A file PPSSPP reads no controls from
+ * gets its [ControlMapping] whole, as a new file's. */
 char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned changed, int right_stick);
 /* I/O (with the program on the image). pp_hk_ppsspp_store: the file with s's values for the changed hotkeys, made
- * whole where it is missing. pp_hk_sync: from_ppsspp 1 (after a standalone game): the file's values that differ from
- * RetroArch's into RetroArch's saved settings (a hotkey retroarch-append.cfg sets excepted); 0: RetroArch's values into
- * the file (create 0: only when it is there). 0, or -1 when a file could not be read or written. */
+ * whole where it is missing. pp_hk_ppsspp_before_game: before a standalone game, the file made where it is missing
+ * (RetroArch's hotkeys) and its text kept for the sync after the game. pp_hk_sync: from_ppsspp 1 (after a standalone
+ * game): the values of the actions whose line the game changed (PPSSPP writes the whole file at every end) into
+ * RetroArch's saved settings, where they differ from RetroArch's (a hotkey retroarch-append.cfg sets excepted); nothing
+ * from a file PPSSPP reads no controls from (it gets RetroArch's), nor without the text from the game's start; 0:
+ * RetroArch's values into the file (create 0: only when it is there). 0, or -1 when a file could not be read or
+ * written. */
 int pp_hk_ppsspp_store(const struct pp_hk_set *s, unsigned changed, int right_stick);
+void pp_hk_ppsspp_before_game(int (*has)(int btn), int right_stick);
 int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick);
 
 #endif

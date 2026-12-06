@@ -35,8 +35,9 @@ RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "hos
 # It plays PaperPlane's ppsspp-standalone patch 0008: PP_RESUME_LOAD loads (FAKE_PSP_LOAD=fail or no file: exit 75), and a
 # quit (the end of quit, run's SIGTERM) saves for the menu's request (resume-request: the state there, FAKE_PSP_FRAME as
 # "screen" beside it) or for the game switcher (PP_SWITCHER_FRAME: the auto state in the memory stick's PPSSPP_STATE,
-# FAKE_PSP_FRAME at that path), with the results in the menu's files. At its end PPSSPP writes its controls:
-# FAKE_PSP_CONTROLS, "<name> = <value>", is a line the player changed in PPSSPP's own screen.
+# FAKE_PSP_FRAME at that path), with the results in the menu's files. At its end PPSSPP writes its controls as its
+# IniFile's Save does (a UTF-8 byte order mark first, unmapped actions left out): FAKE_PSP_CONTROLS, "<name> = <value>",
+# is a line the player changed in PPSSPP's own screen; FAKE_PSP_CONTROLS_FILE a file whose text it writes instead.
 FAKE_PPSSPP = r"""#!/bin/sh
 out="$PAPERPLANE_RUN/ppsspp"
 mkdir -p "$out"
@@ -68,9 +69,14 @@ quit_saves() {
     r="ok bytes=14 raw=14 ms=1 serialize_ms=0 compress_ms=0 write_ms=0 sync_ms=0 threads=1 muted=1 saving=0 label_ms=-1 $sc state=$st"
     echo "switcher $r" >> "$out/saves"; echo "$r" > "$PAPERPLANE_RUN/switcher-result"; echo "PP_SWITCHER save=$r"
   fi
-  if [ -n "$FAKE_PSP_CONTROLS" ]; then
-    c="$ms/PSP/SYSTEM/controls.ini"
-    grep -v "^${FAKE_PSP_CONTROLS%% = *} = " "$c" > "$c.new"; printf '%s\n' "$FAKE_PSP_CONTROLS" >> "$c.new"; mv "$c.new" "$c"
+  c="$ms/PSP/SYSTEM/controls.ini"
+  if [ -n "$FAKE_PSP_CONTROLS_FILE" ]; then
+    cp "$FAKE_PSP_CONTROLS_FILE" "$c"
+  elif [ -f "$c" ]; then
+    if [ "$(head -c 3 "$c" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then tail -c +4 "$c" > "$c.body"; else cp "$c" "$c.body"; fi
+    { printf '\357\273\277'; grep -v ' = $' "$c.body" | grep -v "^${FAKE_PSP_CONTROLS%% = *} = "
+      [ -z "$FAKE_PSP_CONTROLS" ] || printf '%s\n' "$FAKE_PSP_CONTROLS"; } > "$c.new"
+    rm -f "$c.body"; mv "$c.new" "$c"
   fi
 }
 if [ -n "$PP_RESUME_LOAD" ]; then
@@ -376,26 +382,31 @@ class TestPspHotkeys(Psp):
     hotkeys (the hotkey button carried over), keeps the two in step both ways, and gives a device's right stick to
     PPSSPP's second stick."""
     CONTROLS = "[ControlMapping]\n"
+    HOTKEYS_TAB = 2  # Settings' tabs: General, Appearance, Hotkeys
 
     def saved(self):
         return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
 
     def controls(self):
-        return read(os.path.join(self.system, "controls.ini"))
+        return read_bytes(os.path.join(self.system, "controls.ini")).decode()
 
     def test_the_first_standalone_game_makes_the_file_with_retroarchs_hotkeys(self):
         self.standalone()
         write(self.saved(), 'input_save_state_btn = "8"\n')  # Save state on Select
-        r = self.go(LAUNCH)
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         c = self.controls()
         for line in ("Up = 10-19", "Circle = 10-189", "Cross = 10-190", "Square = 10-188", "Triangle = 10-191",
                      "L = 10-193", "R = 10-192", "An.Up = 10-4003", "Exit App = 10-4:10-197", "Pause = 10-4:10-191",
                      "Save State = 10-4:10-196", "Load State = 10-4:10-4036", "Fast-forward = 10-4:10-192",
-                     "SpeedToggle = 10-4:10-193", "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22", "Screenshot = "):
+                     "SpeedToggle = 10-4:10-193", "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22"):
             self.assertIn(line + "\n", c)
         self.assertNotIn("RightAn", c)  # no right stick here
         self.assertLess(r.stdout.index("hotkeys_sync from=retroarch"), r.stdout.index(" game_exit "))
+        # PPSSPP's own save of the file (the mark, Screenshot's empty line left out) takes nothing back.
+        self.assertTrue(c.startswith("\ufeff[ControlMapping]\n"), c[:40])
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)
+        self.assertEqual(read(self.saved()), 'input_save_state_btn = "8"\n')
 
     def test_a_right_stick_is_ppssps_second_stick(self):
         self.standalone()
@@ -407,11 +418,73 @@ class TestPspHotkeys(Psp):
 
     def test_a_change_in_ppsspp_reaches_retroarch(self):
         self.standalone()
-        r = self.go(LAUNCH + "", env={"FAKE_PSP_CONTROLS": "Load State = 10-4:10-188"})  # Menu+Y
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"),
+                    env={"FAKE_PSP_CONTROLS": "Load State = 10-4:10-188"})  # Menu+Y
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        r = self.go("waitall\nwait\nquit\n")  # the worker's sync ran after the game
-        self.assertIn('input_load_state_btn = "2"\n', read(self.saved()))  # Y on the H700
+        self.assertIn("hotkeys_sync from=ppsspp changed=%d wrote=0 ok=1\n" % (1 << 4), r.stdout)
+        self.assertEqual(read(self.saved()), 'input_load_state_btn = "2"\n')  # Y on the H700, nothing else
         self.assertIn("Load State = 10-4:10-188\n", self.controls())
+
+    def test_ppssps_save_of_the_file_takes_nothing_back(self):
+        """PPSSPP writes the whole file at every end (a byte order mark first, empty lines left out), changed or not:
+        game after game, nothing of it reaches RetroArch's settings, and the Hotkeys tab reads it."""
+        self.standalone()
+        for _ in range(2):
+            r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)
+            self.assertTrue(self.controls().startswith("\ufeff[ControlMapping]\n"))
+        self.assertFalse(os.path.exists(self.saved()))
+        r = self.go("waitall\nwaitlog hotkeys_sync\nquit\n")  # the start's sync, RetroArch's into the file
+        self.assertIn("hotkeys_sync from=retroarch changed=0 wrote=0 ok=1\n", r.stdout)
+        self.assertEqual(self.controls().count("[ControlMapping]"), 1)
+
+    def test_a_file_ppsspp_reads_no_controls_from_is_not_taken(self):
+        """A file without a [ControlMapping] that has a setting (PPSSPP would take its own defaults) says nothing of the
+        hotkeys: RetroArch's stay, and the file gets them, its other lines kept."""
+        self.standalone()
+        other = os.path.join(self.tmp, "other.ini")
+        write_bytes(other, b"\xef\xbb\xbf[Other]\r\nx = 1\r\n[ControlMapping]\r\n")
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"),
+                    env={"FAKE_PSP_CONTROLS_FILE": other})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=1 ok=1 skip=unreadable\n", r.stdout)
+        self.assertFalse(os.path.exists(self.saved()))
+        c = self.controls()
+        self.assertTrue(c.startswith("\ufeff[Other]\r\nx = 1\r\n[ControlMapping]\nUp = 10-19\n"), c[:60])
+        self.assertIn("Exit App = 10-4:10-197\n", c)
+        self.assertEqual(c.count("[ControlMapping]"), 1)
+
+    def test_the_hotkeys_of_a_card_an_earlier_menu_cleared_reset_to_defaults(self):
+        """An earlier menu read PPSSPP's file (its byte order mark) as every action unmapped, cleared RetroArch's
+        hotkeys and gave the file a second [ControlMapping] (tests/ppsspp_controls/card-*). Nothing guesses the old
+        values back: RetroArch's (cleared) go into the file, one section; Settings > Hotkeys > Reset to defaults puts
+        the defaults into both, and the next standalone game takes nothing back."""
+        fixtures = os.path.join(HERE, "ppsspp_controls")
+        write_bytes(self.saved(), read_bytes(os.path.join(fixtures, "card-retroarch.cfg")))
+        write_bytes(os.path.join(self.system, "controls.ini"), read_bytes(os.path.join(fixtures, "card-two-sections.ini")))
+        self.standalone()
+        r = self.go("waitall\nwaitlog hotkeys_sync\nquit\n")
+        self.assertIn("hotkeys_sync from=retroarch changed=1662 wrote=1 ok=1\n", r.stdout)
+        c = self.controls()
+        self.assertEqual(c.count("[ControlMapping]"), 1)
+        self.assertIn("Exit App = \n", c)
+        # Settings, the tabs to Hotkeys, its last row (Reset to defaults), A, A.
+        r = self.go("waitall\npress START\n" + "press R1\n" * self.HOTKEYS_TAB +
+                    "waitlog settings_tab Hotkeys\npress UP\npress A\npress A\nwaitlog hotkeys_ppsspp\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("hotkeys_saved changed=1662 ", r.stdout)
+        self.assertEqual(read(self.saved()), "")
+        c = self.controls()
+        self.assertTrue(c.startswith("\ufeff[ControlMapping]\n"))
+        self.assertEqual(c.count("[ControlMapping]"), 1)
+        for line in ("Exit App = 10-4:10-197", "Pause = 10-4:10-191", "Save State = 10-4:10-4034",
+                     "Load State = 10-4:10-4036", "Fast-forward = 10-4:10-192", "SpeedToggle = 10-4:10-193",
+                     "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22", "Up = 10-19", "RightAn.Up = 10-4029"):
+            self.assertEqual(c.count(line + "\n"), 1, line)
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)
+        self.assertEqual(read(self.saved()), "")
 
     def test_a_file_from_before_takes_retroarchs_hotkeys_at_the_start(self):
         """An earlier image's file (the launcher's, without the slots, the toggle and the screenshot; PPSSPP has

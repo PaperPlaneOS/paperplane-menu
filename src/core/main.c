@@ -1683,13 +1683,12 @@ static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
 
 /* The launcher with the game, in its own process group, with the game's environment; the panel's turn for SDL where it
  * is mounted upside down (chip.h rot180_env, the menu's own turn: g_rot180). PPSSPP's controls (hotkeys.h), made with
- * RetroArch's hotkeys where the file is missing (the first standalone game); standalone PPSSPP's load result of an
- * earlier game removed (resume_load_pending). */
+ * RetroArch's hotkeys where the file is missing (the first standalone game), and kept as the game starts with them;
+ * standalone PPSSPP's load result of an earlier game removed (resume_load_pending). */
 static pid_t spawn_sa(const struct pp_launch_req *req)
 {
 	char path[640];
-	snprintf(path, sizeof path, "%s/Saves/PSP/SYSTEM/controls.ini", pp_games_root());
-	if (access(path, F_OK) != 0) pp_hk_sync(0, 1, hk_has, pp_psp_sa_right_stick());
+	pp_hk_ppsspp_before_game(hk_has, pp_psp_sa_right_stick());
 	snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 	unlink(path);
 	char **env = game_environment();

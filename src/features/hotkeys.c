@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -425,41 +426,146 @@ static int pp_value(const char *v, long hk)
 	return PP_HK_OTHER;
 }
 
-/* The ini's lines: each line's section ("" before the first), key and value (".ini" spacing, "Key = value"). */
-static int ini_line(const char **p, const char **line, size_t *ll, char *sect, size_t slen, char *key, size_t klen,
-                    char *val, size_t vlen)
+/* The file as PPSSPP's IniFile reads it (its Common/Data/Format/IniFile.cpp): a UTF-8 byte order mark at the start of a
+ * line and a CR at its end are not part of the line (PPSSPP's Save starts the file with the mark); a line starting with
+ * '[' that has a ']' is a section's header; any other line, the spaces round it left out, is a setting unless it starts
+ * with ';' or '#' or has no key before its '=' ('#' before the '=' makes it none, "\#" is a '#'). Key and value lose
+ * the spaces round them, the value ends at a '#' that is not "\#" (unless it is all in double quotes) and loses its
+ * double quotes. Section and key names match in any case. PPSSPP reads only the first [ControlMapping], and in it each
+ * key's first line; any other lines stay in the file unread (its Save writes them back as they were). */
+#define INI_KEY 96
+#define INI_VAL 512
+struct ini_scan {
+	const char *p; /* the next line */
+	int cms;       /* the [ControlMapping] headers so far */
+	int cm;        /* the current section: 0 another (or none yet), 1 the first [ControlMapping], 2 a later one */
+};
+struct ini_line {
+	const char *text; /* the line as in the file, without its '\n' */
+	size_t len;
+	int cm;           /* the section it belongs to (struct ini_scan) */
+	int header;       /* a section's header */
+	char key[INI_KEY]; /* "" when the line is no setting */
+	char val[INI_VAL];
+};
+
+static int ini_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+/* a..e into out (at most n - 1 chars), "\#" as '#'. 0 when it does not fit. */
+static int ini_copy(char *out, size_t n, const char *a, const char *e)
 {
-	if (!next_line(p, line, ll, key, klen, val, vlen)) return 0;
-	const char *a = *line, *end = *line + *ll;
-	while (a < end && (*a == ' ' || *a == '\t')) a++;
-	if (a < end && *a == '[') {
-		const char *c = memchr(a, ']', (size_t)(end - a));
-		size_t n = c ? (size_t)(c - a - 1) : 0;
-		if (n >= slen) n = slen - 1;
-		memcpy(sect, a + 1, n);
-		sect[n] = 0;
-		key[0] = 0;
+	size_t o = 0;
+	for (; a < e; a++) {
+		if (*a == '\\' && a + 1 < e && a[1] == '#') a++;
+		if (o + 1 >= n) return 0;
+		out[o++] = *a;
 	}
+	out[o] = 0;
 	return 1;
 }
 
-void pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey)
+static int ini_next(struct ini_scan *sc, struct ini_line *l)
 {
-	char sect[64] = "", key[96], val[512];
-	const char *p = ini, *line;
-	size_t ll;
-	long hk = hotkey >= 0 ? pp_hk_ppsspp_code(hotkey) : -1;
-	int seen[PP_HK_COUNT] = { 0 };
-	while (ini_line(&p, &line, &ll, sect, sizeof sect, key, sizeof key, val, sizeof val)) {
-		if (strcmp(sect, "ControlMapping") || !key[0]) continue;
-		for (int k = 0; k < PP_HK_COUNT; k++) {
-			if (!g_pp_actions[k] || strcmp(key, g_pp_actions[k]) || seen[k]) continue;
-			value[k] = pp_value(val, hk);
-			seen[k] = 1;
-		}
+	const char *s = sc->p;
+	if (!s || !*s) return 0;
+	const char *nl = strchr(s, '\n');
+	size_t n = nl ? (size_t)(nl - s) : strlen(s);
+	sc->p = nl ? nl + 1 : s + n;
+	l->text = s;
+	l->len = n;
+	l->header = 0;
+	l->key[0] = l->val[0] = 0;
+	const char *a = s, *e = s + n;
+	if (e - a >= 3 && !memcmp(a, "\xEF\xBB\xBF", 3)) a += 3;
+	if (e > a && e[-1] == '\r') e--;
+	const char *c = a < e && *a == '[' ? memchr(a, ']', (size_t)(e - a)) : NULL;
+	if (c) {
+		l->header = 1;
+		int named = c - a - 1 == 14 && !strncasecmp(a + 1, "ControlMapping", 14);
+		sc->cm = named ? (++sc->cms == 1 ? 1 : 2) : 0;
+		l->cm = sc->cm;
+		return 1;
 	}
+	l->cm = sc->cm;
+	while (a < e && ini_space(*a)) a++;
+	while (e > a && ini_space(e[-1])) e--;
+	if (e - a < 2 || *a == ';' || *a == '#') return 1;
+	const char *q = a;
+	while (q < e && *q != '=') {
+		if (*q == '#' && (q == a || q[-1] != '\\')) return 1; /* commented out before the '=' */
+		q++;
+	}
+	if (q == e || q == a) return 1;
+	const char *ke = q;
+	while (ke > a && ini_space(ke[-1])) ke--;
+	const char *v = q + 1, *ve = e;
+	while (v < ve && ini_space(*v)) v++;
+	if (!(ve - v >= 2 && *v == '"' && ve[-1] == '"')) {
+		for (const char *h = v; h < ve; h++)
+			if (*h == '#' && (h == q + 1 || h[-1] != '\\')) {
+				ve = h;
+				break;
+			}
+		while (ve > v && ini_space(ve[-1])) ve--;
+	}
+	if (ve - v >= 2 && *v == '"' && ve[-1] == '"') {
+		v++;
+		ve--;
+	}
+	if (!ini_copy(l->key, sizeof l->key, a, ke)) {
+		l->key[0] = 0;
+		return 1;
+	}
+	if (!ini_copy(l->val, sizeof l->val, v, ve)) snprintf(l->val, sizeof l->val, "?"); /* too long: read as Other */
+	return 1;
+}
+
+/* What PPSSPP reads of the actions: whether the first [ControlMapping] is there with a setting in it, and each
+ * action's value there ("" without a line: PPSSPP's Save leaves an unmapped action out). */
+struct pp_cm {
+	int ok;
+	char val[PP_HK_COUNT][INI_VAL];
+};
+
+static void cm_parse(const char *ini, struct pp_cm *cm)
+{
+	struct ini_scan sc = { ini, 0, 0 };
+	struct ini_line l;
+	int seen[PP_HK_COUNT] = { 0 };
+	memset(cm, 0, sizeof *cm);
+	while (ini_next(&sc, &l)) {
+		if (l.cm != 1 || !l.key[0]) continue;
+		cm->ok = 1;
+		for (int k = 0; k < PP_HK_COUNT; k++)
+			if (g_pp_actions[k] && !seen[k] && !strcasecmp(l.key, g_pp_actions[k])) {
+				snprintf(cm->val[k], sizeof cm->val[k], "%s", l.val);
+				seen[k] = 1;
+			}
+	}
+}
+
+int pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey)
+{
+	struct pp_cm cm;
+	cm_parse(ini, &cm);
+	if (!cm.ok) return -1;
+	long hk = hotkey >= 0 ? pp_hk_ppsspp_code(hotkey) : -1;
 	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (g_pp_actions[k] && !seen[k]) value[k] = PP_HK_NOT_SET; /* no line: PPSSPP has it unmapped */
+		if (g_pp_actions[k]) value[k] = pp_value(cm.val[k], hk);
+	return 0;
+}
+
+unsigned pp_hk_ppsspp_diff(const char *before, const char *after, int hotkey)
+{
+	struct pp_cm a, b;
+	cm_parse(before, &a);
+	cm_parse(after, &b);
+	if (!a.ok || !b.ok) return 0;
+	long hk = hotkey >= 0 ? pp_hk_ppsspp_code(hotkey) : -1;
+	unsigned diff = 0;
+	for (int k = 0; k < PP_HK_COUNT; k++)
+		if (g_pp_actions[k] && pp_value(a.val[k], hk) != pp_value(b.val[k], hk)) diff |= 1u << k;
+	return diff;
 }
 
 /* An action's line for value v, the hotkey button hk: NULL for a value PPSSPP can't have (Other, a button without a
@@ -473,22 +579,43 @@ static int pp_action_line(char *out, size_t len, int k, int v, int hk)
 	return snprintf(out, len, "%s = 10-%d\n", g_pp_actions[k], code);
 }
 
+/* Whether the first [ControlMapping]'s line l repeats a key of an earlier line of it, from the section's first line
+ * (first) on: PPSSPP never reads it. */
+static int cm_repeat(const char *first, const struct ini_line *l)
+{
+	struct ini_scan sc = { first, 1, 1 };
+	struct ini_line e;
+	while (sc.p < l->text && ini_next(&sc, &e))
+		if (e.key[0] && e.text < l->text && !strcasecmp(e.key, l->key)) return 1;
+	return 0;
+}
+
 char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned changed, int right_stick)
 {
+	struct pp_cm cm;
+	if (ini) cm_parse(ini, &cm);
+	/* A file without a [ControlMapping] that PPSSPP reads settings from: that section is written whole, as in a new
+	 * file (PPSSPP would otherwise take its own defaults, or every PSP button the file leaves out as unmapped). */
+	const int whole = !ini || !cm.ok;
 	size_t cap = (ini ? strlen(ini) : 0) + sizeof PP_BASE + 64 + PP_HK_COUNT * 64 + 4 * 64;
-	char *out = malloc(cap), sect[64] = "", key[96], val[512], add[PP_HK_COUNT * 64 + 4 * 64 + 1];
+	char *out = malloc(cap), add[PP_HK_COUNT * 64 + 4 * 64 + 1];
 	if (!out) return NULL;
 	const int hk = s->value[PP_HK_HOTKEY];
-	unsigned write = ini ? changed : ~0u;
+	unsigned write = whole ? ~0u : changed;
 	if (write & 1u << PP_HK_HOTKEY) write = ~0u;
-	/* The second stick's lines: written where the file has none, or none with a value. */
+	struct ini_scan sc;
+	struct ini_line l;
+	/* The second stick's lines: written where the section has none, or none with a value. */
 	int right_have[4] = { 0 };
-	if (ini && right_stick) {
-		const char *p = ini, *line;
-		size_t ll;
-		while (ini_line(&p, &line, &ll, sect, sizeof sect, key, sizeof key, val, sizeof val))
+	if (!whole && right_stick) {
+		sc = (struct ini_scan){ ini, 0, 0 };
+		int seen[4] = { 0 };
+		while (ini_next(&sc, &l))
 			for (int i = 0; i < 4; i++)
-				if (!strcmp(sect, "ControlMapping") && !strcmp(key, g_pp_right[i].key) && val[0]) right_have[i] = 1;
+				if (l.cm == 1 && l.key[0] && !seen[i] && !strcasecmp(l.key, g_pp_right[i].key)) {
+					seen[i] = 1;
+					right_have[i] = l.val[0] != 0;
+				}
 	}
 	/* The new lines. */
 	size_t an = 0;
@@ -497,7 +624,7 @@ char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned ch
 	for (int k = 0; k < PP_HK_COUNT; k++) {
 		if (!g_pp_actions[k] || !(write & 1u << k)) continue;
 		int n = pp_action_line(add + an, sizeof add - an, k, s->value[k], hk);
-		if (n <= 0 && !ini) n = pp_action_line(add + an, sizeof add - an, k, s->dflt[k], s->dflt[PP_HK_HOTKEY]);
+		if (n <= 0 && whole) n = pp_action_line(add + an, sizeof add - an, k, s->dflt[k], s->dflt[PP_HK_HOTKEY]);
 		if (n > 0) {
 			an += (size_t)n;
 			drop |= 1u << k;
@@ -508,34 +635,36 @@ char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned ch
 			an += (size_t)snprintf(add + an, sizeof add - an, "%s = %s\n", g_pp_right[i].key, g_pp_right[i].value);
 	size_t n = 0;
 	if (!ini) {
-		n = (size_t)snprintf(out, cap, "[ControlMapping]\n%s%s", PP_BASE, add);
+		snprintf(out, cap, "[ControlMapping]\n%s%s", PP_BASE, add);
 		return out;
 	}
-	/* Every line as it was, but those replaced; the new ones after the section's header (a section of its own at the
-	 * end when the file has none). */
-	const char *p = ini, *line;
-	size_t ll;
+	/* Every line as it was but those replaced, the new ones right after the first [ControlMapping]'s header. Lines
+	 * PPSSPP never reads go: a later [ControlMapping] (its header and lines), a key's second line in the first; when
+	 * the section is written whole, every [ControlMapping] line, the section then at the end. */
+	const char *first = NULL;
 	int placed = 0;
-	sect[0] = 0;
-	while (ini_line(&p, &line, &ll, sect, sizeof sect, key, sizeof key, val, sizeof val)) {
-		int skip = 0;
-		if (!strcmp(sect, "ControlMapping") && key[0]) {
+	sc = (struct ini_scan){ ini, 0, 0 };
+	while (ini_next(&sc, &l)) {
+		int skip = l.cm == 2 || (whole && l.cm == 1);
+		if (!skip && l.cm == 1 && l.key[0]) {
 			for (int k = 0; k < PP_HK_COUNT; k++)
-				if ((drop & 1u << k) && !strcmp(key, g_pp_actions[k])) skip = 1;
+				if ((drop & 1u << k) && !strcasecmp(l.key, g_pp_actions[k])) skip = 1;
 			for (int i = 0; right_stick && i < 4; i++)
-				if (!right_have[i] && !strcmp(key, g_pp_right[i].key)) skip = 1;
+				if (!right_have[i] && !strcasecmp(l.key, g_pp_right[i].key)) skip = 1;
+			skip = skip || cm_repeat(first, &l);
 		}
 		if (skip) continue;
-		memcpy(out + n, line, ll);
-		n += ll;
+		memcpy(out + n, l.text, l.len);
+		n += l.len;
 		out[n++] = '\n';
-		if (!placed && !key[0] && !strcmp(sect, "ControlMapping")) {
+		if (!placed && l.header && l.cm == 1) {
 			memcpy(out + n, add, an);
 			n += an;
 			placed = 1;
+			first = sc.p;
 		}
 	}
-	if (!placed && an) n += (size_t)snprintf(out + n, cap - n, "[ControlMapping]\n%s", add);
+	if (!placed) n += (size_t)snprintf(out + n, cap - n, "[ControlMapping]\n%s%s", PP_BASE, add);
 	out[n] = 0;
 	return out;
 }
@@ -585,6 +714,10 @@ int pp_hk_ppsspp_store(const struct pp_hk_set *s, unsigned changed, int right_st
 	return r < 0 ? -1 : 0;
 }
 
+/* The file's text when the last standalone game started (pp_hk_ppsspp_before_game), NULL when none: what the game's
+ * end compares with. Under g_files. */
+static char *g_before;
+
 int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick)
 {
 	static struct pp_hk_set s;
@@ -592,7 +725,10 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 	char path[600];
 	int saved = 0, p[PP_HK_COUNT], wrote = 0, r = 0;
 	unsigned changed = 0;
+	const char *skip = NULL;
 	pthread_mutex_lock(&g_files);
+	char *before = from_ppsspp ? g_before : NULL;
+	if (from_ppsspp) g_before = NULL;
 	if (load_files(&s, &pad, has, &saved) < 0) {
 		/* No RetroArch to follow: a missing file is still made, with the image's usual hotkeys (Menu or F with Start
 		 * quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot). */
@@ -608,37 +744,58 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 			w = ppsspp_write(&s, 0, right_stick, 1);
 		}
 		pthread_mutex_unlock(&g_files);
+		free(before);
 		pp_log_event("hotkeys_sync", "root=none wrote=%d", w > 0);
 		return -1;
 	}
 	controls_path(path, sizeof path);
 	char *ini = slurp(path);
 	memcpy(p, s.value, sizeof p);
-	if (ini) pp_hk_ppsspp_read(p, ini, s.value[PP_HK_HOTKEY]);
-	for (int k = 0; k < PP_HK_COUNT; k++) {
-		if (!g_pp_actions[k] || p[k] == s.value[k]) continue;
-		if (from_ppsspp && ini) {
-			/* PPSSPP's own: only a value RetroArch can have, and not a hotkey retroarch-append.cfg sets. */
+	/* A file PPSSPP reads no controls from (no [ControlMapping] with a setting) says nothing of the hotkeys: RetroArch's
+	 * are written into it whole, and nothing comes back from it. */
+	int readable = ini && pp_hk_ppsspp_read(p, ini, s.value[PP_HK_HOTKEY]) == 0;
+	if (from_ppsspp) {
+		/* PPSSPP writes the whole file at its end, whether or not its controls were changed: only the actions whose
+		 * line differs from the file the game started with are its own changes. */
+		unsigned mine = 0;
+		if (!ini) skip = "no-file";
+		else if (!readable) skip = "unreadable";
+		else if (!before) skip = "no-start-file";
+		else mine = pp_hk_ppsspp_diff(before, ini, s.value[PP_HK_HOTKEY]);
+		for (int k = 0; k < PP_HK_COUNT; k++) {
+			if (!(mine & 1u << k) || p[k] == s.value[k]) continue;
+			/* Only a value RetroArch can have, and not a hotkey retroarch-append.cfg sets. */
 			if (p[k] == PP_HK_OTHER || (s.locked & 1u << k) || (p[k] >= 0 && p[k] == s.value[PP_HK_HOTKEY])) continue;
 			s.value[k] = p[k];
 			changed |= 1u << k;
-		} else if (s.value[k] != PP_HK_OTHER) {
-			changed |= 1u << k;
 		}
-	}
-	if (from_ppsspp && ini) {
 		if (changed) r = store_saved(&s, &pad, changed);
-		int w = r == 0 ? ppsspp_write(&s, 0, right_stick, 0) : 0; /* the second stick's lines, where missing */
+		/* The second stick's lines where missing, lines PPSSPP never reads gone; an unreadable file RetroArch's. */
+		int w = r == 0 && ini ? ppsspp_write(&s, 0, right_stick, 0) : 0;
 		wrote = w > 0;
 		if (w < 0) r = -1;
 	} else {
+		for (int k = 0; k < PP_HK_COUNT; k++)
+			if (g_pp_actions[k] && p[k] != s.value[k] && s.value[k] != PP_HK_OTHER) changed |= 1u << k;
 		int w = ppsspp_write(&s, changed, right_stick, create);
 		wrote = w > 0;
 		if (w < 0) r = -1;
 	}
 	free(ini);
+	free(before);
 	pthread_mutex_unlock(&g_files);
-	pp_log_event("hotkeys_sync", "from=%s changed=%u wrote=%d ok=%d", from_ppsspp ? "ppsspp" : "retroarch", changed, wrote,
-	             r == 0);
+	pp_log_event("hotkeys_sync", "from=%s changed=%u wrote=%d ok=%d%s%s", from_ppsspp ? "ppsspp" : "retroarch", changed,
+	             wrote, r == 0, skip ? " skip=" : "", skip ? skip : "");
 	return r;
+}
+
+void pp_hk_ppsspp_before_game(int (*has)(int btn), int right_stick)
+{
+	char path[600];
+	controls_path(path, sizeof path);
+	if (access(path, F_OK) != 0) pp_hk_sync(0, 1, has, right_stick);
+	pthread_mutex_lock(&g_files);
+	free(g_before);
+	g_before = slurp(path);
+	pthread_mutex_unlock(&g_files);
 }
