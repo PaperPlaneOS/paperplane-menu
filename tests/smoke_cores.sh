@@ -4,6 +4,24 @@
 # core loads, the gpSP JIT runs, exit works, the save path works and the timing markers
 # appear. It does not touch KMS, the GPU or ALSA: those need the device.
 set -u
+# need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
+need() {
+  _need=0
+  for _f; do [ -e "$_f" ] || { echo "FAIL not built: $_f"; _need=1; }; done
+  [ $_need = 0 ] || { echo "SMOKE-FAILED"; exit 1; }
+}
+# started LOG: RetroArch got as far as its main() (its PP_TIMING ra_main line in LOG). If not, no check after this
+# can pass: the script stops here with the log's end, instead of waiting out every check's timeout.
+started() {
+  grep -q 'PP_TIMING ra_main' "$1" && return 0
+  echo "FAIL RetroArch did not start ($1): the remaining checks were not run"; tail -20 "$1"
+  [ -z "${pid:-}" ] || kill -9 $pid 2>/dev/null
+  echo "SMOKE-FAILED"; exit 1
+}
+RA=/repo/out/retroarch/retroarch
+CORES=${CORES:-/repo/out/cores}
+need $RA $CORES/gpsp_libretro.so /repo/out/system-files/ppsspp-system.tar \
+  /repo/out/frontend-files/rk3326/overlay/frontend/paperplane/retroarch.cfg
 W=/tmp/smoke
 rm -rf $W; mkdir -p $W/saves $W/states $W/bios
 cd $W
@@ -33,8 +51,6 @@ with zipfile.ZipFile(d + "/zipped.zip", "w") as z:
     z.write(d + "/test.gba", "zipped.gba")
 PY
 
-RA=/repo/out/retroarch/retroarch
-CORES=${CORES:-/repo/out/cores}
 fail=0
 
 printf 'video_refresh_rate = "59.999"\n' > $W/runtime
@@ -54,7 +70,7 @@ run_one() { # core rom [noframe]
   # Up: its first frame, or for a core that sends none (noframe, below) its game loaded (the core's geometry line).
   # Then it must still be running half a second later.
   up="PP_TIMING ra_first_frame"; [ "${3:-}" = noframe ] && up="[Core] Geometry:"
-  upto "$log" "$up" || { echo "FAIL $1: no '$up' in its log"; fail=1; }
+  upto "$log" "$up" || { started "$log"; echo "FAIL $1: no '$up' in its log"; fail=1; }
   sleep 0.5
   if ! kill -0 $pid 2>/dev/null; then
     wait $pid; rc=$?

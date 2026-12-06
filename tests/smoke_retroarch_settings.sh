@@ -7,6 +7,24 @@
 # append file still wins over both; SIGTERM ends RetroArch normally, auto save state included,
 # also with RGUI open; RetroArch's own menu with no game.
 set -u
+# need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
+need() {
+  _need=0
+  for _f; do [ -e "$_f" ] || { echo "FAIL not built: $_f"; _need=1; }; done
+  [ $_need = 0 ] || { echo "RA-SETTINGS-SMOKE-FAILED"; exit 1; }
+}
+# started LOG: RetroArch got as far as its main() (its PP_TIMING ra_main line in LOG). If not, no check after this
+# can pass: the script stops here with the log's end, instead of waiting out every check's timeout.
+started() {
+  grep -q 'PP_TIMING ra_main' "$1" && return 0
+  echo "FAIL RetroArch did not start ($1): the remaining checks were not run"; tail -20 "$1"
+  [ -z "${pid:-}" ] || kill -9 $pid 2>/dev/null
+  echo "RA-SETTINGS-SMOKE-FAILED"; exit 1
+}
+[ -n "${RA:-}" ] || need /repo/out/retroarch/retroarch
+need /repo/out/cores/gpsp_libretro.so /repo/out/retroarch/retroarch-defaults.cfg \
+  /repo/out/frontend-files/rk3326/overlay/frontend/paperplane/retroarch.cfg \
+  /repo/out/frontend-files/rk3326/overlay/frontend/paperplane/retroarch-protected.cfg
 W=/tmp/rasmoke
 rm -rf $W /mnt/games; mkdir -p $W /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Bios
 # The cores folder retroarch.cfg names, as on the device (RetroArch replaces a missing one).
@@ -83,7 +101,7 @@ upto() {
 }
 # term LOG [TEXT]: SIGTERM to RetroArch once it has logged TEXT (default: its first frame); rc is its exit code.
 term() {
-  upto "$1" "${2:-PP_TIMING ra_first_frame}" || bad "$(basename $1 .log): no '${2:-PP_TIMING ra_first_frame}' before SIGTERM"
+  upto "$1" "${2:-PP_TIMING ra_first_frame}" || { started "$1"; bad "$(basename $1 .log): no '${2:-PP_TIMING ra_first_frame}' before SIGTERM"; }
   kill -TERM $pid; wait $pid; rc=$?
 }
 
@@ -93,6 +111,7 @@ term() {
 pad $W/fx.log "16+ w0.3 2+ 2- 16- w1.0 16+ w0.3 13+ 13- 16-"
 timeout 15 $RA --verbose --config $BASE --appendconfig "$W/append" -L $CORE $ROM > $W/fx.log 2>&1
 rc=$?; unpad
+started $W/fx.log
 grep -q "PP_TIMING ra_menu_open" $W/fx.log && ok "F+X opened RetroArch's menu" || bad "F+X: no ra_menu_open"
 [ $rc = 0 ] && ok "F+Start from RGUI quit, rc 0" || { bad "F+Start from RGUI rc=$rc"; tail -5 $W/fx.log; }
 grep -q "PP_CONFIG_SAVED" $W/fx.log && bad "a config was saved without being asked" || ok "nothing saved at quit by default"

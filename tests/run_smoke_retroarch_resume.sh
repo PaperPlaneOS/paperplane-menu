@@ -8,9 +8,15 @@ cd "$(dirname "$0")/.."
 python3 -I scripts/render_frontend.py --platform rk3326 >/dev/null
 python3 -I scripts/render_frontend.py --platform h700 >/dev/null
 . scripts/trixie_env.sh
+case ${1:-} in '' | rk3326 | h700) ;; *) echo "usage: $0 [rk3326|h700]" >&2; exit 2 ;; esac
+for chip in ${1:-rk3326 h700}; do
+  case $chip in
+  rk3326) built out/retroarch/retroarch out/cores/gpsp_libretro.so out/system-files/ppsspp-system.tar ;;
+  h700) built out/h700-retroarch/retroarch out/h700-cores/gpsp_libretro.so out/h700-system-files/ppsspp-system.tar ;;
+  esac
+done
 mesa_ready >/dev/null
 rc=0
-case ${1:-} in '' | rk3326 | h700) ;; *) echo "usage: $0 [rk3326|h700]" >&2; exit 2 ;; esac
 for chip in ${1:-rk3326 h700}; do
   # --shm-size: PPSSPP keeps the PSP's memory in a /dev/shm file (Docker's own is 64 MB; the device's is a tmpfs of half
   # its memory, PaperPlane's boot.sh).

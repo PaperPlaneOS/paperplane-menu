@@ -16,6 +16,12 @@
 # the saved settings the tab writes. Not a timing test.
 set -u
 CHIP=${CHIP:-h700}
+# need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
+need() {
+  _need=0
+  for _f; do [ -e "$_f" ] || { echo "FAIL not built: $_f"; _need=1; }; done
+  [ $_need = 0 ] || { echo "FAILED (${CHIP})"; exit 1; }
+}
 W=/tmp/rapads
 D=$W/dev
 rm -rf $W /mnt/games; mkdir -p $W/run $D/names /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Bios
@@ -27,6 +33,7 @@ OVL=/repo/frontend/h700/overlay/frontend/paperplane
 # retroarch.cfg and retroarch-protected.cfg: rendered from frontend/templates (run_smoke_retroarch_pads.sh renders them).
 FILES=/repo/out/frontend-files/h700/overlay/frontend/paperplane
 FILES40=/repo/out/frontend-files/h700-rg40xxh/overlay/frontend/paperplane
+need $BIN $FILES/retroarch.cfg $FILES/retroarch-protected.cfg $FILES40/retroarch.cfg $FILES40/retroarch-protected.cfg
 cp $BIN /frontend/paperplane/retroarch; RA=/frontend/paperplane/retroarch
 rm -rf /frontend/paperplane/autoconfig && cp -R $OVL/autoconfig /frontend/paperplane/autoconfig
 gcc -O1 -shared -fPIC -o $W/js_shim.so /repo/tests/ra_pads/js_shim.c -ldl || exit 1
@@ -84,7 +91,16 @@ start() {
   PP_FAKE_JS=$D LD_PRELOAD=$W/js_shim.so $RA --verbose --config ${ROOT:-$W/root}/retroarch.cfg \
     --appendconfig "${SAVED:+$SAVED|}${ROOT:-$W/root}/retroarch-protected.cfg|$W/runtime|$W/append" -L $W/pads_libretro.so $W/test.pads > $LOG 2>&1 &
   pid=$!
-  waitlog '^PADS ' 60 || { bad "$1: the core did not start"; tail -20 $LOG; }
+  # Until the core's first line; RetroArch ending first, or no line in 60 s: every check after this would wait out
+  # its own timeout, so the script stops here.
+  i=0
+  while ! grep -q '^PADS ' $LOG; do
+    if ! kill -0 $pid 2>/dev/null || [ $i -ge 600 ]; then
+      bad "$1: the core did not start: the remaining checks were not run"; tail -20 $LOG; kill -9 $pid 2>/dev/null
+      echo "FAILED ($CHIP)"; exit 1
+    fi
+    sleep 0.1; i=$((i + 1))
+  done
 }
 # ended: RetroArch ended by itself within 5 s (a hotkey's exit).
 ended() { i=0; while [ $i -lt 50 ]; do kill -0 $pid 2>/dev/null || { wait $pid; return 0; }; sleep 0.1; i=$((i + 1)); done; return 1; }

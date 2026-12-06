@@ -50,6 +50,16 @@ print(hashlib.sha256(("\n".join(out) + "\n").encode()).hexdigest())
 PY
 }
 
+# built FILE...: every file is there; else a FAIL line for each missing one, and the script stops (exit 1). The tests that
+# run a built program check it before they start anything; tests/suites.json ("inputs") has the commands that build them.
+built() {
+  _built=0
+  for _f; do
+    [ -e "$_f" ] || { echo "FAIL not built: $_f (tests/suites.json \"inputs\" has the command that builds it)"; _built=1; }
+  done
+  [ $_built = 0 ] || exit 1
+}
+
 # The Mesa and glvnd's two trees, checked (one set for both chips).
 mesa_ready() {
   [ -n "$MESA_TARBALL" ] && [ -n "$GLVND_DIR" ] && [ -n "$GL_BUILD_DIR" ] \

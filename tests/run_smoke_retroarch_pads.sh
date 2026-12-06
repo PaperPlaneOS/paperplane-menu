@@ -8,9 +8,12 @@ cd "$(dirname "$0")/.."
 python3 -I scripts/render_frontend.py --platform h700 >/dev/null
 python3 -I scripts/render_frontend.py --platform h700 --device rg40xxh >/dev/null
 . scripts/trixie_env.sh
+case ${1:-} in '' | rk3326 | h700) ;; *) echo "usage: $0 [rk3326|h700]" >&2; exit 2 ;; esac
+for chip in ${1:-h700 rk3326}; do
+  if [ $chip = h700 ]; then built out/h700-retroarch/retroarch; else built out/retroarch/retroarch; fi
+done
 mesa_ready >/dev/null
 rc=0
-case ${1:-} in '' | rk3326 | h700) ;; *) echo "usage: $0 [rk3326|h700]" >&2; exit 2 ;; esac
 for chip in ${1:-h700 rk3326}; do
   docker run --rm --name "pp-menu-ra-pads-$chip-$$" --platform linux/arm64 --pull=never --network none -e CHIP=$chip \
     -v "$PWD":/repo:ro -v "$MESA_TARBALL":/mesa/mesa-install.tar.gz:ro $GLVND_MOUNTS "$TRIXIE_IMG" \

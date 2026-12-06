@@ -1,5 +1,114 @@
 {
  "j": 24,
+ "inputs": {
+  "testmedia": {
+   "paths": [
+    "out/testmedia/clip-320x240.mp4",
+    "out/testmedia/clip-green.mp4",
+    "out/testmedia/art-480x640.png",
+    "out/testmedia/art-blue.jpg",
+    "out/testmedia/art-text.png"
+   ],
+   "build": "sh tests/make_test_media.sh"
+  },
+  "rk3326-packages": {
+   "paths": [
+    "out/retroarch/retroarch",
+    "out/cores/gpsp_libretro.so",
+    "out/cores/ppsspp_libretro.so",
+    "out/system-files/ppsspp-system.tar",
+    "out/standalone/ppsspp-standalone.tar"
+   ],
+   "build": "python3 -I scripts/stage_packages.py --platform rk3326"
+  },
+  "rk3326-ra-defaults": {
+   "paths": [
+    "out/retroarch/retroarch-defaults.cfg"
+   ],
+   "build": "CHIP=rk3326 sh scripts/make_ra_defaults.sh"
+  },
+  "h700-packages": {
+   "paths": [
+    "out/h700-retroarch/retroarch",
+    "out/h700-cores/gpsp_libretro.so",
+    "out/h700-cores/ppsspp_libretro.so",
+    "out/h700-system-files/ppsspp-system.tar",
+    "out/h700-standalone/ppsspp-standalone.tar"
+   ],
+   "build": "python3 -I scripts/stage_packages.py --platform h700"
+  },
+  "h700-ra-defaults": {
+   "paths": [
+    "out/h700-retroarch/retroarch-defaults.cfg"
+   ],
+   "build": "CHIP=h700 sh scripts/make_ra_defaults.sh"
+  },
+  "rk3326-media": {
+   "paths": [
+    "out/device/pp-media"
+   ],
+   "build": "sh scripts/fetch_sources.sh && PLATFORM=rk3326 sh scripts/build_media.sh"
+  },
+  "h700-media": {
+   "paths": [
+    "out/device-h700/pp-media"
+   ],
+   "build": "sh scripts/fetch_sources.sh && PLATFORM=h700 sh scripts/build_media.sh"
+  },
+  "assets": {
+   "paths": [
+    "out/assets/ozone/regular.ttf"
+   ],
+   "build": "sh scripts/fetch_sources.sh && python3 -I scripts/stage_assets.py"
+  },
+  "rk3326-frontend": {
+   "paths": [
+    "out/device/pp-menu",
+    "out/frontend-rk3326/frontend.json"
+   ],
+   "build": "PLATFORM=rk3326 sh scripts/frontend.sh build quick (after rk3326-media and assets)"
+  },
+  "h700-frontends": {
+   "paths": [
+    "out/device-h700/pp-menu",
+    "out/frontend-h700/frontend.json",
+    "out/frontend-h700-rg34xx/frontend.json",
+    "out/frontend-h700-rg40xxh/frontend.json",
+    "out/frontend-h700-rg40xxh-lpddr3/frontend.json"
+   ],
+   "build": "PLATFORM=h700 sh scripts/frontend.sh build quick (after h700-media and assets), then for each of rg34xx rg40xxh rg40xxh-lpddr3: PLATFORM=h700 DEVICE=<it> sh scripts/frontend.sh build none"
+  },
+  "mesa": {
+   "paths": [
+    "$MESA_TARBALL",
+    "$GLVND_DIR/root",
+    "$GL_BUILD_DIR/root"
+   ],
+   "build": "PaperPlane's Mesa install and glvnd trees (its tools/build_mesa.sh and tools/fetch_debian_set.sh): set MESA_TARBALL, GLVND_DIR and GL_BUILD_DIR (README.md, \"Build\")"
+  },
+  "library-trees": {
+   "paths": [
+    "$GAMES_LIBS",
+    "$MESA_INSTALL",
+    "$GLVND_DIR/root"
+   ],
+   "build": "PaperPlane's library set and Mesa install trees: set GAMES_LIBS, MESA_INSTALL and GLVND_DIR (README.md, \"Build\")"
+  }
+ },
+ "outputs": [
+  "out/host",
+  "out/host-h700",
+  "out/host-musl",
+  "out/shim",
+  "out/theme",
+  "out/theme-tmp",
+  "out/theme-tools",
+  "out/previews",
+  "out/frontend-files",
+  "out/layout",
+  "out/test-frames",
+  "out/tour-h700"
+ ],
  "prepare": [
   {
    "name": "build-theme",
@@ -8,7 +117,8 @@
     "-c",
     "python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
    ],
-   "tier": "fast"
+   "tier": "fast",
+   "limit": 600
   },
   {
    "name": "build-host",
@@ -17,7 +127,8 @@
     "-c",
     "make host media-host && make unit"
    ],
-   "tier": "fast"
+   "tier": "fast",
+   "limit": 600
   },
   {
    "name": "build-host-h700",
@@ -27,7 +138,8 @@
     "host",
     "media-host"
    ],
-   "tier": "fast"
+   "tier": "fast",
+   "limit": 600
   },
   {
    "name": "build-linux",
@@ -36,7 +148,12 @@
     "tests/run_tests_linux.sh",
     "build"
    ],
-   "tier": "full"
+   "tier": "full",
+   "limit": 1800,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   }
  ],
  "jobs": [
@@ -54,7 +171,11 @@
    "unittest": true,
    "shards": 10,
    "split": "tests",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 360,
+   "uses": [
+    "testmedia"
+   ]
   },
   {
    "name": "test_h700",
@@ -74,6 +195,10 @@
    "layer": "behaviour",
    "exclude": [
     "TestVolumeRepeat"
+   ],
+   "limit": 300,
+   "uses": [
+    "testmedia"
    ]
   },
   {
@@ -90,7 +215,11 @@
    "tier": "full",
    "unittest": true,
    "alone": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "testmedia"
+   ]
   },
   {
    "name": "test_rk3326",
@@ -104,7 +233,12 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "rk3326-packages",
+    "testmedia"
+   ]
   },
   {
    "name": "test_rk3326_ports",
@@ -118,7 +252,11 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "testmedia"
+   ]
   },
   {
    "name": "test_start_sh",
@@ -132,7 +270,8 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120
   },
   {
    "name": "test_h700_package",
@@ -146,7 +285,17 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 180,
+   "uses": [
+    "h700-media",
+    "h700-packages",
+    "h700-ra-defaults",
+    "assets",
+    "h700-frontends",
+    "rk3326-frontend",
+    "library-trees"
+   ]
   },
   {
    "name": "test_ports",
@@ -162,7 +311,11 @@
    "unittest": true,
    "shards": 2,
    "split": "classes",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "testmedia"
+   ]
   },
   {
    "name": "test_psp_standalone",
@@ -176,7 +329,11 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 180,
+   "uses": [
+    "testmedia"
+   ]
   },
   {
    "name": "test_tz",
@@ -190,7 +347,20 @@
    },
    "tier": "fast",
    "unittest": true,
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120
+  },
+  {
+   "name": "test_suites",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_suites.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "unit",
+   "limit": 60
   },
   {
    "name": "linux-menu.1",
@@ -206,7 +376,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-menu.2",
@@ -222,7 +397,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-menu.3",
@@ -238,7 +418,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-menu.4",
@@ -254,7 +439,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-menu.5",
@@ -270,7 +460,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-menu.6",
@@ -286,7 +481,12 @@
     "PP_SUITE_TIMES": "{out}/times.json"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 400,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-device",
@@ -296,7 +496,12 @@
     "device"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "linux-checks",
@@ -306,7 +511,12 @@
     "checks"
    ],
    "tier": "fast",
-   "layer": "unit"
+   "layer": "unit",
+   "limit": 180,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
   },
   {
    "name": "smoke-cores",
@@ -315,7 +525,12 @@
     "tests/run_smoke_cores.sh"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 240,
+   "needs": [
+    "rk3326-packages",
+    "mesa"
+   ]
   },
   {
    "name": "smoke-ra-settings",
@@ -324,7 +539,13 @@
     "tests/run_smoke_retroarch_settings.sh"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "rk3326-packages",
+    "rk3326-ra-defaults",
+    "mesa"
+   ]
   },
   {
    "name": "smoke-ra-resume-rk3326",
@@ -334,7 +555,15 @@
     "rk3326"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "rk3326-packages",
+    "mesa"
+   ],
+   "uses": [
+    "h700-packages"
+   ]
   },
   {
    "name": "smoke-ra-resume-h700",
@@ -344,7 +573,15 @@
     "h700"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "h700-packages",
+    "mesa"
+   ],
+   "uses": [
+    "rk3326-packages"
+   ]
   },
   {
    "name": "smoke-ra-pads-h700",
@@ -354,7 +591,15 @@
     "h700"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 150,
+   "needs": [
+    "h700-packages",
+    "mesa"
+   ],
+   "uses": [
+    "rk3326-packages"
+   ]
   },
   {
    "name": "smoke-ra-pads-rk3326",
@@ -364,7 +609,15 @@
     "rk3326"
    ],
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 150,
+   "needs": [
+    "rk3326-packages",
+    "mesa"
+   ],
+   "uses": [
+    "h700-packages"
+   ]
   },
   {
    "name": "package",
@@ -377,7 +630,12 @@
     "PAPERPLANE_BASE": "{base}"
    },
    "tier": "full",
-   "layer": "behaviour"
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "rk3326-frontend",
+    "h700-frontends"
+   ]
   },
   {
    "name": "layout_ref",
@@ -391,7 +649,11 @@
    },
    "tier": "full",
    "layer": "golden",
-   "slots": 4
+   "slots": 4,
+   "limit": 400,
+   "needs": [
+    "testmedia"
+   ]
   }
  ]
 }

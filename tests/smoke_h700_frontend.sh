@@ -24,6 +24,7 @@ W=/tmp/smoke
 # The folder as PaperPlane's builder stages it (run_smoke_h700_frontend.sh unpacks the zip on the
 # host: this image's Python is the minimal one): the zip's files under the root path, the overlay.
 cp -R /stage/. /
+[ -f $FE/retroarch ] || { echo "FAIL not built: $FE/retroarch (the folder has no RetroArch)"; exit 1; }
 echo "$(find $FE -type f | wc -l) files under $FE"
 grep -q 'pcm "hw:0,0"' /etc/asound.conf && echo "asound.conf from the overlay"
 

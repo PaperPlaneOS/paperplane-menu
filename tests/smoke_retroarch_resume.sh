@@ -22,6 +22,20 @@
 # read-back, the hold itself and the Saving screen's drawing need a GPU and KMS: not here (null video).
 set -u
 CHIP=${CHIP:-rk3326}
+# need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
+need() {
+  _need=0
+  for _f; do [ -e "$_f" ] || { echo "FAIL not built: $_f"; _need=1; }; done
+  [ $_need = 0 ] || { echo "RA-RESUME-SMOKE-FAILED ${CHIP}"; exit 1; }
+}
+# started LOG: RetroArch got as far as its main() (its PP_TIMING ra_main line in LOG). If not, no check after this
+# can pass: the script stops here with the log's end, instead of waiting out every check's timeout.
+started() {
+  grep -q 'PP_TIMING ra_main' "$1" && return 0
+  echo "FAIL RetroArch did not start ($1): the remaining checks were not run"; tail -20 "$1"
+  [ -z "${pid:-}" ] || kill -9 $pid 2>/dev/null
+  echo "RA-RESUME-SMOKE-FAILED ${CHIP}"; exit 1
+}
 W=/tmp/raresume
 rm -rf $W /mnt/games; mkdir -p $W/run /mnt/games/PaperPlane/resume /mnt/games/Saves /mnt/games/States /mnt/games/Bios
 mkdir -p /frontend/paperplane/cores
@@ -38,6 +52,7 @@ else
   BIN=/repo/out/retroarch/retroarch; CORES=/repo/out/cores; OVL=/repo/out/frontend-files/rk3326/overlay/frontend/paperplane
   SYSF=/repo/out/system-files/ppsspp-system.tar
 fi
+need $BIN $CORES/gpsp_libretro.so $SYSF $OVL/retroarch.cfg $OVL/retroarch-protected.cfg
 cp $BIN /frontend/paperplane/retroarch; RA=/frontend/paperplane/retroarch
 mkdir -p $W/root
 BASE=$W/root/retroarch.cfg
@@ -72,7 +87,7 @@ run() {
   after=${AFTER:-}; LOAD= TESTLOG= SW= AFTER=
   $RA --verbose --config $BASE --appendconfig "$W/root/retroarch-protected.cfg|$app" "$@" > $W/$name.log 2>&1 &
   pid=$!
-  upto $W/$name.log "$r_up" || bad "$name: no '$r_up' before SIGTERM"
+  upto $W/$name.log "$r_up" || { started $W/$name.log; bad "$name: no '$r_up' before SIGTERM"; }
   [ -z "$after" ] || sleep $after
   [ -n "$req" ] && printf '%s\n' "$req" > $W/run/resume-request
   kill -TERM $pid 2>/dev/null; wait $pid; rc=$?
