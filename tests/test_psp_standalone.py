@@ -224,7 +224,7 @@ class TestPspLaunch(Psp):
                      "GraphicsBackend = 0 (OPENGL)", "InternalResolution = 1", "FrameSkip = 1", "AutoFrameSkip = True",
                      "SkipBufferEffects = False", "BloomHack = 3", "SkipGPUReadbackMode = 1", "TexScalingLevel = 1",
                      "TexDeposterize = False", "AnisotropyLevel = 0", "TextureFiltering = 1",
-                     "RenderDuplicateFrames = False"):
+                     "RenderDuplicateFrames = False", "[Control]\nAllowMappingCombos = True"):
             self.assertIn(line + "\n", ini)
         self.assertIn("launcher wrote ppsspp.ini", self.log())
         # What the player changes in PPSSPP stays: the file is never written again.
@@ -421,9 +421,29 @@ class TestPspHotkeys(Psp):
         r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"),
                     env={"FAKE_PSP_CONTROLS": "Load State = 10-4:10-188"})  # Menu+Y
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("hotkeys_sync from=ppsspp changed=%d wrote=0 ok=1\n" % (1 << 4), r.stdout)
-        self.assertEqual(read(self.saved()), 'input_load_state_btn = "2"\n')  # Y on the H700, nothing else
+        # Y on the H700 (2) was Show FPS's: it takes Load state's old R2 (7), as on the Hotkeys tab.
+        self.assertIn("hotkeys_sync from=ppsspp changed=%d wrote=0 ok=1\n" % (1 << 4 | 1 << 7), r.stdout)
+        self.assertEqual(read(self.saved()), 'input_load_state_btn = "2"\ninput_fps_toggle_btn = "7"\n')
         self.assertIn("Load State = 10-4:10-188\n", self.controls())
+
+    def test_a_button_another_hotkey_has_swaps_the_two(self):
+        """PPSSPP's own mapping gives Fast-forward Menu+L1, SpeedToggle's (tests/ppsspp_controls/combo-mapped.ini):
+        the two swap as on the Hotkeys tab, in RetroArch's settings and in PPSSPP's file, so no button has two
+        hotkeys."""
+        self.standalone()
+        card = os.path.join(HERE, "ppsspp_controls", "combo-mapped.ini")
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"),
+                    env={"FAKE_PSP_CONTROLS_FILE": card})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("hotkeys_sync from=ppsspp changed=%d wrote=1 ok=1\n" % (1 << 1 | 1 << 2), r.stdout)
+        # L1 and R1 on the H700: 4 and 5.
+        self.assertEqual(read(self.saved()), 'input_hold_fast_forward_btn = "4"\ninput_toggle_fast_forward_btn = "5"\n')
+        c = self.controls()
+        self.assertEqual(c.count("Fast-forward = 10-4:10-193\n"), 1)
+        self.assertEqual(c.count("SpeedToggle = 10-4:10-192\n"), 1)
+        self.assertNotIn("SpeedToggle = 10-4:10-193", c)
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)
 
     def test_ppssps_save_of_the_file_takes_nothing_back(self):
         """PPSSPP writes the whole file at every end (a byte order mark first, empty lines left out), changed or not:

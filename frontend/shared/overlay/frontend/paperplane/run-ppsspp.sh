@@ -10,8 +10,10 @@
 # Saves/PSP/SYSTEM. Its ppsspp.ini there is written only when missing, so what is changed in PPSSPP's own settings
 # stays: the libretro core's speed settings (the menu's systems.c PP_SYS_PSP): 1x, JIT, fast memory, auto frameskip,
 # buffer effects drawn at a lower resolution, no GPU read-backs, no texture scaling, deposterizing or anisotropic
-# filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question. Its
-# controls.ini is the menu's (src/features/hotkeys.h: the PSP's buttons, the sticks and Settings > Hotkeys' hotkeys).
+# filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question; combinations
+# allowed in PPSSPP's control mapping (the hotkeys are combinations: a hotkey is mapped there as the hotkey button
+# held with another). Its controls.ini is the menu's (src/features/hotkeys.h: the PSP's buttons, the sticks and
+# Settings > Hotkeys' hotkeys).
 #
 # Saves and resumes are PPSSPP's and the menu's (PaperPlane's ppsspp-standalone patch 0008, src/features/psp_sa.h):
 # what the menu puts in the environment (PP_SWITCHER_FRAME, PP_SWITCHER_LABEL, PP_RESUME_LOAD) goes through as it
@@ -69,6 +71,8 @@ TexDeposterize = False
 AnisotropyLevel = 0
 TextureFiltering = 1
 RenderDuplicateFrames = False
+[Control]
+AllowMappingCombos = True
 EOF
   log "wrote ppsspp.ini"
 fi

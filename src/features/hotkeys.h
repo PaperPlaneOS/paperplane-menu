@@ -94,7 +94,8 @@ char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned ch
  * whole where it is missing. pp_hk_ppsspp_before_game: before a standalone game, the file made where it is missing
  * (RetroArch's hotkeys) and its text kept for the sync after the game. pp_hk_sync: from_ppsspp 1 (after a standalone
  * game): the values of the actions whose line the game changed (PPSSPP writes the whole file at every end) into
- * RetroArch's saved settings, where they differ from RetroArch's (a hotkey retroarch-append.cfg sets excepted); nothing
+ * RetroArch's saved settings, where they differ from RetroArch's (a hotkey retroarch-append.cfg sets excepted; a
+ * button another hotkey has swaps the two, as the Hotkeys tab does, in both files); nothing
  * from a file PPSSPP reads no controls from (it gets RetroArch's), nor without the text from the game's start; 0:
  * RetroArch's values into the file (create 0: only when it is there). 0, or -1 when a file could not be read or
  * written. */

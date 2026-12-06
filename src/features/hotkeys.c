@@ -762,16 +762,27 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 		else if (!readable) skip = "unreadable";
 		else if (!before) skip = "no-start-file";
 		else mine = pp_hk_ppsspp_diff(before, ini, s.value[PP_HK_HOTKEY]);
+		unsigned swapped = 0;
 		for (int k = 0; k < PP_HK_COUNT; k++) {
 			if (!(mine & 1u << k) || p[k] == s.value[k]) continue;
 			/* Only a value RetroArch can have, and not a hotkey retroarch-append.cfg sets. */
 			if (p[k] == PP_HK_OTHER || (s.locked & 1u << k) || (p[k] >= 0 && p[k] == s.value[PP_HK_HOTKEY])) continue;
+			/* A button another hotkey has: the two swap, as on the Hotkeys tab (the other takes this one's old button,
+			 * or none), so no two hotkeys share a button; kept out when the other is retroarch-append.cfg's. */
+			int other = pp_hk_user(&s, p[k], k);
+			if (other >= 0 && (s.locked & 1u << other)) continue;
+			if (other >= 0) {
+				s.value[other] = s.value[k] >= 0 ? s.value[k] : PP_HK_NOT_SET;
+				changed |= 1u << other;
+				swapped |= 1u << other;
+			}
 			s.value[k] = p[k];
 			changed |= 1u << k;
 		}
 		if (changed) r = store_saved(&s, &pad, changed);
-		/* The second stick's lines where missing, lines PPSSPP never reads gone; an unreadable file RetroArch's. */
-		int w = r == 0 && ini ? ppsspp_write(&s, 0, right_stick, 0) : 0;
+		/* The swapped actions' lines, the second stick's lines where missing, lines PPSSPP never reads gone; an
+		 * unreadable file RetroArch's. */
+		int w = r == 0 && ini ? ppsspp_write(&s, swapped, right_stick, 0) : 0;
 		wrote = w > 0;
 		if (w < 0) r = -1;
 	} else {
