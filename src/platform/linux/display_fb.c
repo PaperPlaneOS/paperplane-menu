@@ -136,7 +136,7 @@ static int builtin_type(uint32_t type)
  * (wanted_size), and its CRTC. The mode is the one on screen if it has that size, so that taking
  * over is a plane change and not a modeset; otherwise the connector's preferred mode of that
  * size, otherwise its first. Both panels are the first connector their card lists: the V4's
- * card has no other output (its device tree's LVDS and RGB are disabled, rk3326-a10mini-v4-linux.dtb),
+ * card has no other output (its device tree's LVDS is disabled and it has no RGB, rk3326-pp-a10mini-v4-g7.dtb),
  * and on the RG SP the panel's TCON binds before HDMI (as ROCKNIX's boot log
  * shows), and connectors join the card's list in the order made (Linux 7.2 drm_connector.c:
  * 333-345 and 364-376), presumably the order GETRESOURCES gives them. So this

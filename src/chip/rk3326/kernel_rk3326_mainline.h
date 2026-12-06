@@ -83,7 +83,7 @@ int pp_sound_modules(void);
  * gamepad_line, from the device data: "GO-Super Gamepad", bus 0x19, 484b:1100 version 0x100, the
  * V4's). */
 /* The panel's mounting for a port: SDL draws the panel's way up, so on a panel mounted upside down (the V4's built-in
- * mounting, as the menu draws it: no pp_rotate=0 on the command line; the R36S's boot.ini says pp_rotate=0) the port's
+ * mounting, as the menu draws it: no pp_rotate=0 on the command line; the R36S's command line has pp_rotate=0) the port's
  * environment gets PaperPlane's SDL hint for the turn (its packages/sdl2/patches/0007). */
 #define PP_PORTS_ROT180_ENV "SDL_KMSDRM_ROTATION=180"
 

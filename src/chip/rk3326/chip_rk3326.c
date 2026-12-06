@@ -24,7 +24,7 @@ const struct pp_chip pp_chip_rk3326 = {
 	.name = "rk3326",
 	.compatible = "rockchip,rk3326", /* the last of every RK3326 tree's root compatible (PaperPlane's chips/rk3326/kernel/dts) */
 	/* The host build's stand-in panel, the V4's 720x540 (a device's image gives pp_screen=WxH), and its mounting, a
-	 * half turn (the R36S's boot.ini says pp_rotate=0); fb0 written with the alpha byte 0. */
+	 * half turn (the R36S's command line has pp_rotate=0); fb0 written with the alpha byte 0. */
 	.panel_w = 720, .panel_h = 540,
 	.rot180 = 1,
 	.fb_alpha = 0,

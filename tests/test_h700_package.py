@@ -279,10 +279,9 @@ class TestFolder(unittest.TestCase):
     def test_paperplanes_loader_takes_it(self):
         sys.path.insert(0, BASE)  # PaperPlane's image builder: image/common.py, image/boot/
         from image import common as c
-        from image.boot import bootini as b
         spec, folder = c.load_frontend(FOLDER)
         self.assertEqual(os.path.realpath(folder), os.path.realpath(FOLDER))
-        self.assertEqual(b.choose_logo(None, spec), (False, "frontend.json"))
+        self.assertEqual(spec["logo"], "off")
         self.assertEqual(c.check_game_dirs(spec["game_partition_dirs"]), spec["game_partition_dirs"])
         stage = tempfile.mkdtemp(prefix="pp-h700-stage-")
         try:

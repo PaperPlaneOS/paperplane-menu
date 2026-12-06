@@ -186,7 +186,7 @@ static int dt_u32(const char *dir, const char *name, uint32_t *v)
 }
 
 /* display-timings under the DSI panel, as in PaperPlane's DTBs (dtc of
- * rk3326-a10mini-v4-linux.dtb and rk3326-a10mini-v4-60-hz.dtb): native-mode names a child
+ * rk3326-pp-a10mini-v4-g7.dtb and the 4.4 trees before it): native-mode names a child
  * by phandle, and the child has clock-frequency and the porches. */
 unsigned pp_dt_refresh_mhz(const char *dt_root)
 {
