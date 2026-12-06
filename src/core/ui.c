@@ -32,6 +32,8 @@
 #include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
 #include "hotkeys.h"
+#include "netapps.h"
+#include "netapps_screen.h"
 
 /* Art Book Next's folder: settings.h PP_ARTBOOK_DIR. */
 #define THEME_DIR PP_ARTBOOK_DIR
@@ -109,6 +111,10 @@
 /* Settings > Hotkeys' rows (hotkeys.h): one a hotkey, PP_HK_* in order, then "Reset to defaults". */
 #define ROW_HK(hk)   (SET_COUNT + 11 + (hk))
 #define ROW_HK_RESET ROW_HK(PP_HK_COUNT)
+/* "Tailscale" and "Syncthing" (netapps_screen.h), after "SSH", on an image with PaperPlane's service: Off, On, Sign in
+ * (Tailscale) or Syncing... (Syncthing). A opens the service's screen. */
+#define ROW_TAILSCALE (ROW_HK_RESET + 1)
+#define ROW_SYNCTHING (ROW_HK_RESET + 2)
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -176,7 +182,8 @@ static int layout_check(char *why, size_t whylen)
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
 		PP_LAYOUT_RULE(title_fits(t, title_room), "a title does not fit the title bar");
 	}
-	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test", SW_TITLE };
+	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test", SW_TITLE,
+	                                      "Tailscale", "Syncthing", "Folders", "Devices", "Device ID", "Web page" };
 	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
 		PP_LAYOUT_RULE(title_fits(titles[i], title_room), "a title does not fit the title bar");
 	if (pp_chip->bluetooth) {
@@ -199,7 +206,8 @@ static int layout_check(char *why, size_t whylen)
 static int settings_check(char *why, size_t whylen)
 {
 	static const char *const rows[] = { "Wi-Fi", "SSH", "Set time automatically", "Files", "File transfer", "Open RetroArch",
-	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster", "Reset to defaults" };
+	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster", "Reset to defaults",
+	                                    "Tailscale", "Syncthing" };
 	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
 	for (int i = 0; i < SET_COUNT; i++)
 		PP_LAYOUT_RULE((int)strlen(pp_setting_label((enum pp_setting_id)i)) <= label_cols, "Settings: a label reaches the values");
@@ -229,7 +237,7 @@ static int settings_check(char *why, size_t whylen)
 		for (size_t i = 0; i < sizeof bt_values / sizeof bt_values[0]; i++)
 			PP_LAYOUT_RULE((int)strlen(bt_values[i]) <= SET_VALUE_COLS, "Settings: Bluetooth's value does not fit");
 	}
-	static const char *const values[] = { "< Immediately >", "< Power off >", "< Normal >", "< 12-hour >" };
+	static const char *const values[] = { "< Immediately >", "< Power off >", "< Normal >", "< 12-hour >", "  Syncing...", "  Sign in" };
 	for (size_t i = 0; i < sizeof values / sizeof values[0]; i++)
 		PP_LAYOUT_RULE((int)strlen(values[i]) <= SET_VALUE_COLS, "Settings: a value does not fit");
 	static const char *const hints[] = { "Manage files on the card", "Copy files over Wi-Fi", "Saved settings in use", "Defaults in use",
@@ -308,7 +316,7 @@ int pp_ui_layout_check(void)
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
-		pp_bsc_layout_check, picker_check,
+		pp_bsc_layout_check, picker_check, pp_nsc_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
 	struct pp_layout keep_layout = pp_layout;
@@ -423,7 +431,7 @@ static struct {
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume
  * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", and About last. Appearance: the systems page's look and its game
- * video. Network: Wi-Fi, Bluetooth, SSH. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
+ * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
 static const char *const g_tab_names[TAB_COUNT] = { "General", "Appearance", "Network", "Hotkeys", "Apps" };
@@ -434,7 +442,7 @@ static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
-	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_END },
+	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
 	  ROW_HK(PP_HK_QUIT), ROW_HK_RESET, ROW_END },
@@ -456,6 +464,8 @@ static int row_shown(int kind)
 	switch (kind) {
 	case ROW_WIFI: return pp_wifi_available();
 	case ROW_SSH: return pp_ssh_available();
+	case ROW_TAILSCALE: return pp_netapp_available(PP_NET_TAILSCALE);
+	case ROW_SYNCTHING: return pp_netapp_available(PP_NET_SYNCTHING);
 	case ROW_TIME_AUTO: return pp_time_auto_available();
 	case ROW_XFER: return pp_xfer_available();
 	case ROW_BT:
@@ -505,7 +515,8 @@ static int row_kind(int i)
 static void log_settings_rows(void)
 {
 	static const struct { int kind; const char *name; } names[] = {
-		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { SET_VOLUME, "volume" },
+		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { ROW_TAILSCALE, "tailscale" }, { ROW_SYNCTHING, "syncthing" },
+		{ SET_VOLUME, "volume" },
 		{ SET_BUTTON_SOUNDS, "button-sounds" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
@@ -586,6 +597,9 @@ static void open_settings(void)
 	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
 	pp_portmaster_check(); /* one stat on GAMES: the Install PortMaster row */
 	pp_bt_row_poll(pp_now_ms(), 1); /* the row's value now (tmpfs), then every PP_BT_ROW_POLL_MS while it shows */
+	/* The network services' rows: their switches (two small files on GAMES) and run files, then every
+	 * NSC_ROW_POLL_MS while Network shows. */
+	if (pp_netapp_available(PP_NET_TAILSCALE) || pp_netapp_available(PP_NET_SYNCTHING)) pp_nsc_row_poll(pp_now_ms(), 1);
 #ifdef PP_HOST
 	log_settings_rows();
 #endif
@@ -594,7 +608,7 @@ static void open_settings(void)
 /* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
 static int settings_on_show(void)
 {
-	if (pp_bsc_active()) return 0;
+	if (pp_bsc_active() || pp_nsc_active()) return 0;
 	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_itest_active();
 }
 
@@ -607,6 +621,12 @@ static const struct pp_bt_summary *bt_now(void)
 }
 
 int pp_ui_bt_row_shown(void) { return pp_bt_available() && settings_on_show(); }
+
+int pp_ui_net_rows_shown(void)
+{
+	return (pp_netapp_available(PP_NET_TAILSCALE) || pp_netapp_available(PP_NET_SYNCTHING)) && settings_on_show() &&
+	       ui.set_tab == TAB_NETWORK;
+}
 
 /* The layout for the screen on show: the step in force, or the step below for Settings where it does
  * not fit. Before every key and every frame; lays out only when that changes. */
@@ -1194,6 +1214,12 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (pp_xsc_key(b, ui.repeating, pp_now_ms()) == XSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
 		return ACT_NONE;
 	}
+	if (pp_nsc_active()) { /* Tailscale and Syncthing, the same; back on the row: its value now */
+		int r = pp_nsc_key(b, ui.repeating, pp_now_ms());
+		if (r == NSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
+		if (r != NSC_KEEP) pp_nsc_row_poll(pp_now_ms(), 1);
+		return ACT_NONE;
+	}
 	if (ui.about_open) { /* About: B back to Settings, on its row */
 		if (b == B_B) ui.about_open = 0;
 		return ACT_NONE;
@@ -1232,6 +1258,10 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (kind == ROW_BT) {
 		if (b == B_A) pp_bsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_TAILSCALE || kind == ROW_SYNCTHING) {
+		if (b == B_A) pp_nsc_open(kind == ROW_TAILSCALE ? PP_NET_TAILSCALE : PP_NET_SYNCTHING, pp_now_ms());
 		return ACT_NONE;
 	}
 	if (kind == ROW_FILES) {
@@ -2053,6 +2083,12 @@ static void draw_settings(void)
 		draw_footer(pp_xsc_hints());
 		return;
 	}
+	if (pp_nsc_active()) {
+		draw_title(pp_nsc_title());
+		pp_nsc_draw(accent());
+		draw_footer(pp_nsc_hints());
+		return;
+	}
 	if (pp_itest_active()) {
 		draw_title("Input test");
 		pp_itest_draw(accent());
@@ -2091,6 +2127,10 @@ static void draw_settings(void)
 			size_t vcap = SET_VALUE_COLS - 2 + 1 < (int)sizeof value ? (size_t)(SET_VALUE_COLS - 2 + 1) : sizeof value;
 			pp_bt_row_value(bt_now(), value, vcap);
 			snprintf(text, sizeof text, "  %s", value);
+		} else if (i == ROW_TAILSCALE || i == ROW_SYNCTHING) {
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_TAILSCALE ? "Tailscale" : "Syncthing", col);
+			pp_nsc_row_value(i == ROW_TAILSCALE ? PP_NET_TAILSCALE : PP_NET_SYNCTHING, value, sizeof value);
+			snprintf(text, sizeof text, "  %s", value);
 		} else if (i == ROW_TIME_AUTO || i == ROW_SSH) {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_SSH ? "SSH" : "Set time automatically", col);
 			const char *v = (i == ROW_SSH ? ui.ssh == 1 : ui.time_auto) ? "On" : "Off";
@@ -2118,7 +2158,7 @@ static void draw_settings(void)
 	}
 	/* The selected row's hint, dim, above the footer; none for the others. */
 	int kind = row_kind(SET_SEL);
-	char ssh_hint[96], hk_hint[64];
+	char ssh_hint[96], hk_hint[64], net_hint[96];
 	if (kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET) { /* an action with a button: the whole combination */
 		int v = ui.hk.value[kind - ROW_HK(0)], h = ui.hk.value[PP_HK_HOTKEY];
 		if (v >= 0 && h >= 0) snprintf(hk_hint, sizeof hk_hint, "%s + %s", pp_hk_value_name(h), pp_hk_value_name(v));
@@ -2134,18 +2174,21 @@ static void draw_settings(void)
 			if (n + HINT_COLS > FOOT_COLS) snprintf(ssh_hint, sizeof ssh_hint, "root@%.*s", iplen, ws->ip);
 		} else snprintf(ssh_hint, sizeof ssh_hint, "%s", SSH_HINT);
 	}
+	net_hint[0] = 0;
+	if (kind == ROW_TAILSCALE) pp_nsc_row_hint(PP_NET_TAILSCALE, net_hint, sizeof net_hint);
 	const char *hint = kind == ROW_FILES ? "Manage files on the card" : kind == ROW_XFER ? "Copy files over Wi-Fi"
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? RESUME_HINT
 	                 : kind == ROW_PORTMASTER ? "Download over Wi-Fi"
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? "Saved settings in use" : "Defaults in use")
-	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint : NULL;
+	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
+	                 : net_hint[0] ? net_hint : NULL;
 	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
 		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, COL_DIM);
 		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), COL_DIM);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_ABOUT ||
 	                        kind == ROW_INPUT_TEST
-	                        || kind == ROW_BT
+	                        || kind == ROW_BT || kind == ROW_TAILSCALE || kind == ROW_SYNCTHING
 	                        ? "A Open    B Back" : kind == ROW_RA_RESET ? "A Reset    B Back"
 	            : kind == ROW_PORTMASTER ? "A Install    B Back"
 	            : kind == ROW_HK(PP_HK_HOTKEY) ? "A Change    B Back" : kind == ROW_HK_RESET ? "A Reset    B Back"
@@ -2528,7 +2571,8 @@ static unsigned long long sig_mix(unsigned long long h, long long v)
 
 unsigned long long pp_ui_nav_sig(void)
 {
-	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_itest_active() || pp_sw_active())
+	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_nsc_active() || pp_itest_active() ||
+	    pp_sw_active())
 		return 0;
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
@@ -2549,6 +2593,7 @@ unsigned long long pp_ui_move_sig(void)
 	else if (pp_bsc_active()) { v[0] = 3; n = 1 + pp_bsc_nav(v + 1); }
 	else if (pp_fsc_active()) { v[0] = 4; n = 1 + pp_fsc_nav(v + 1); }
 	else if (pp_xsc_active()) { v[0] = 5; n = 1 + pp_xsc_nav(v + 1); }
+	else if (pp_nsc_active()) { v[0] = 6; n = 1 + pp_nsc_nav(v + 1); }
 	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
 	unsigned long long h = 1469598103934665603ull;
 	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);

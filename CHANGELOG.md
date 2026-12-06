@@ -5,6 +5,10 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
+- **Tailscale and Syncthing:** Settings > Network > Tailscale signs in with a QR code and shows the handheld's name
+  and address on the tailnet. Settings > Network > Syncthing has Sync now, Folders (Saves, States and Screenshots,
+  every folder Syncthing has, and the folders other devices offer), Devices (pair, forget, this device's ID) and the
+  web page's address. Both are off until switched on, and paused during games.
 - **PSP emulator:** Settings > PSP emulator runs PSP games in Standalone (PPSSPP's own program, the default; its
   menu: Menu+X) or RetroArch. Standalone games save and resume like RetroArch games, appear in Recent games, follow
   the Hotkeys tab, and move between the device and the TV mid-game.

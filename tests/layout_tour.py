@@ -165,6 +165,18 @@ exit 0
 """
 
 
+# A stand-in ppts and ppsync: "on" and "off" save the switch on GAMES, as PaperPlane's do; nothing else changes.
+FAKE_NETAPP = r"""#!/bin/sh
+case ${0##*/}:$1 in
+    ppts:on|ppts:off) d=tailscale ;;
+    ppsync:on|ppsync:off) d=sync ;;
+    *) exit 0 ;;
+esac
+mkdir -p "$PAPERPLANE_GAMES/PaperPlane/$d"
+case $1 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/$d/enabled"
+"""
+
+
 _ROOT_CFG = {}
 _ROOT_CFG_LOCK = threading.Lock()
 
@@ -271,7 +283,7 @@ class Card:
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
         self.battery(87, "Discharging")
         self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
-        self.wifi_on = self.time_on = self.xfer_on = False
+        self.wifi_on = self.time_on = self.xfer_on = self.net_on = False
 
     def battery(self, pct, status, plugged=0):
         """Stand-in power supplies; pct None: no battery at all."""
@@ -331,6 +343,39 @@ class Card:
         if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
             self.wifi_on = self.time_on = self.xfer_on = False
 
+    def netapps(self, ts=None, sync=None):
+        """PaperPlane's Tailscale and Syncthing on the image (after wifi()): stand-in ppts and ppsync that only save
+        their switches (FAKE_NETAPP), their programs, and their run folders. ts: tailscaled's summary (backend, name, address) and with
+        "url" its sign-in link, as a running Tailscale leaves them; sync: ppsync's screen file, as a running Syncthing
+        leaves it (pid 4243). Each switch on GAMES on when its service is given. /proc is a stand-in: the pid files
+        name processes that are not there."""
+        self.net_on = self.wifi_on
+        lib = self.env["PAPERPLANE_LIB"]
+        proc = os.path.join(self.tmp, "proc")
+        for n in ("ppts", "ppsync", "ppnet"):
+            script_file(os.path.join(lib, n), FAKE_NETAPP)
+        for n in ("tailscaled", "syncthing"):
+            script_file(os.path.join(self.tmp, n), "#!/bin/sh\nexit 0\n")
+        runs = {d: os.path.join(self.tmp, "run-" + d) for d in ("ppnet", "ppts", "ppsync")}
+        for d in runs.values():
+            os.makedirs(d, exist_ok=True)
+        self.env.update(PP_TAILSCALED=os.path.join(self.tmp, "tailscaled"), PP_SYNCTHING=os.path.join(self.tmp, "syncthing"),
+                        PP_PROC=proc, PP_PPNET_RUN=runs["ppnet"], PP_PPTS_RUN=runs["ppts"], PP_PPSYNC_RUN=runs["ppsync"])
+        for key, pid, comm, games in (("ppts", 4242, "tailscaled", "tailscale"), ("ppsync", 4243, "syncthing", "sync")):
+            item = ts if key == "ppts" else sync
+            if item is None:
+                continue
+            write(os.path.join(proc, str(pid), "stat"), f"{pid} ({comm}) S 1 {pid} {pid} 0 -1\n")
+            write(os.path.join(runs[key], "pid"), f"{pid}\n")
+            write(os.path.join(runs[key], "state"), "on\n")
+            write(os.path.join(self.games, "PaperPlane", games, "enabled"), "1\n")
+            if key == "ppts":
+                write(os.path.join(runs[key], "summary"), "".join(f"{k}={item.get(k, '')}\n" for k in ("backend", "name", "address")))
+                if item.get("url"):
+                    write(os.path.join(runs[key], "login_url"), item["url"] + "\n")
+            else:
+                write(os.path.join(runs[key], "screen"), item)
+
     def wstate(self, scan_results=None, saved=None, **fields):
         base = {"wifi": "off", "link": "DOWN", "ssid_hex": "", "ip": "", "connected": "0", "scan": "idle",
                 "scan_count": "0", "connect": "idle", "connect_ssid_hex": "", "connect_reason": ""}
@@ -377,7 +422,7 @@ class Card:
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
-            t.append(("network", ["wifi"]))
+            t.append(("network", ["wifi"] + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + ["ra_menu", "ra_reset", "input_test"]))
         return t
@@ -1386,6 +1431,113 @@ for _name, _err in (("xfer-card-not-ready", "error:no_games"), ("xfer-failed", "
             return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, failed=True) + "snap screen\nquit\n"
         return fn
     scene(_name)(_make(_err))
+
+
+# ---- Tailscale and Syncthing ----
+
+NET_LOGIN = "https://login.tailscale.com/a/1a2b3c4d5e6f"
+NET_MAC = "MACBOOK-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
+NET_ME = "ABCDEFG-HIJKLMN-OPQRSTU-VWXYZ23-4567ABC-DEFGHIJ-KLMNOPQ-RSTUVWX"
+
+
+def net_screen(status="uptodate", folders=(), offers=(), devices=(), asking=()):
+    """ppsync's screen file (PaperPlane's system/lib/paperplane/ppsync cmd_screen) of the stand-in Syncthing (pid 4243)."""
+    lines = ["pid=4243", f"me={NET_ME}", "name=paperplane-rg-sp", "user=paperplane", f"status={status}"]
+    for kind, items in (("folder", folders), ("offer", offers), ("device", devices), ("asking", asking)):
+        lines += [kind + "\t" + "\t".join(i) for i in items]
+    return "\n".join(lines) + "\n"
+
+
+NET_FOLDERS = [("paperplane-saves", "1", "Saves", "Saves"), ("roms", "0", "Roms (all of them, from the computer)", "Roms")]
+NET_OFFERS = [("gba", NET_MAC, "Roms-GBA", "MacBook"), ("shots", NET_MAC, "A Very Long Folder Name Offered By The Computer", "MacBook")]
+NET_DEVICES = [(NET_MAC, "1", "MacBook"), ("RG34XXA-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG", "0", "RG34XX")]
+NET_ASKING = [("PIXEL88-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG", "Pixel 8")]
+
+
+def net_shows(page, line, rows):
+    """Until the screen has read what the scene wrote (netapps_screen.c's host line: its page, status and rows)."""
+    return f"waitlog netapp_screen_host page={page} on=1 pend=-1 line={line} rows={rows}\n"
+
+
+@scene("netapps-rows")
+def _netapps_rows(c):
+    """Settings > Network with both: Tailscale signed in (its name and address in the hint), Syncthing syncing; then
+    Tailscale waiting for a sign-in."""
+    few_systems(c)
+    c.connected()
+    c.netapps(ts={"backend": "Running", "name": "paperplane-rg-sp", "address": "100.101.102.103"},
+              sync=net_screen("syncing", devices=NET_DEVICES))
+    return (OPEN + "press START\n" + c.to_row("tailscale") + "waitlog netapp_rows_host tailscale=On syncthing=Syncing... hint=1\n"
+            "snap tailscale\npress DOWN\nsnap syncthing\nquit\n")
+
+
+@scene("tailscale-sign-in")
+def _tailscale_sign_in(c):
+    few_systems(c)
+    c.connected()
+    c.netapps(ts={"backend": "NeedsLogin", "name": "paperplane-rg-sp", "url": NET_LOGIN})
+    return (OPEN + "press START\n" + c.to_row("tailscale") + "waitlog netapp_rows_host tailscale=Sign in\nsnap row\npress A\n" +
+            net_shows(0, "Not signed in", 1) + "snap screen\nquit\n")
+
+
+@scene("tailscale-connected")
+def _tailscale_connected(c):
+    few_systems(c)
+    c.connected()
+    c.netapps(ts={"backend": "Running", "name": "paperplane-rg-sp", "address": "100.101.102.103"})
+    return (OPEN + "press START\n" + c.to_row("tailscale") + "press A\n" + net_shows(0, "Connected", 1) + "snap screen\npress X\n"
+            "snap sign-out\nquit\n")
+
+
+@scene("tailscale-states")
+def _tailscale_states(c):
+    """Off, then on with Wi-Fi off (a stand-in ppts that changes nothing: the switch shows what was asked)."""
+    few_systems(c)
+    c.wifi(wifi="on", link="SCANNING")
+    c.netapps()
+    return (OPEN + "press START\n" + c.to_row("tailscale") + "snap row\npress A\nwaitlog netapp_screen open\nsnap off\npress RIGHT\n"
+            "waitlog line=Wi-Fi not connected\nsnap no-wifi\nquit\n")
+
+
+@scene("tailscale-waiting")
+def _tailscale_waiting(c):
+    few_systems(c)
+    c.connected()
+    c.netapps(ts={"backend": "NeedsMachineAuth", "name": "paperplane-rg-sp"})
+    return OPEN + "press START\n" + c.to_row("tailscale") + "press A\n" + net_shows(0, "Waiting for approval", 1) + "snap screen\nquit\n"
+
+
+@scene("syncthing")
+def _syncthing(c):
+    """The Syncthing screen, then Folders (the usual ones, a folder of the computer's, offers), Accept's question."""
+    few_systems(c)
+    c.connected()
+    c.netapps(sync=net_screen(folders=NET_FOLDERS, offers=NET_OFFERS, devices=NET_DEVICES, asking=NET_ASKING))
+    return (OPEN + "press START\n" + c.to_row("syncthing") + "press A\n" + net_shows(1, "Up to date", 5) + "snap main\npress DOWN\n"
+            "snap sync-now\npress DOWN\npress A\n" + net_shows(2, "Up to date", 6) + "snap folders\npress UP\nsnap offer\npress A\n"
+            "snap accept\npress B\npress B\npress DOWN\npress A\n" + net_shows(3, "Up to date", 3) + "snap devices\npress UP\n"
+            "snap asking\npress A\nsnap pair\npress B\npress DOWN\npress Y\nsnap forget\npress B\npress X\n" +
+            net_shows(4, "Up to date", 1) + "snap device-id\npress B\npress B\npress DOWN\npress A\n" + net_shows(5, "Up to date", 1) +
+            "snap web\nquit\n")
+
+
+@scene("syncthing-states")
+def _syncthing_states(c):
+    """Off; no devices with Devices' empty list."""
+    few_systems(c)
+    c.connected()
+    c.netapps(sync=net_screen("nodevices"))
+    write(os.path.join(c.games, "PaperPlane", "sync", "enabled"), "0\n")
+    return (OPEN + "press START\n" + c.to_row("syncthing") + "snap row\npress A\nwaitlog netapp_screen open\nsnap off\nquit\n")
+
+
+@scene("syncthing-no-devices")
+def _syncthing_no_devices(c):
+    few_systems(c)
+    c.connected()
+    c.netapps(sync=net_screen("nodevices"))
+    return (OPEN + "press START\n" + c.to_row("syncthing") + "press A\n" + net_shows(1, "No devices", 5) + "snap main\npress DOWN\n"
+            "press DOWN\npress DOWN\npress A\n" + net_shows(3, "No devices", 0) + "snap devices\nquit\n")
 
 
 # ---- Files ----

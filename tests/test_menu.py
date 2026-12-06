@@ -3846,7 +3846,7 @@ class TestSsh(WifiCase):
 V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "about",
                "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
-               "[tab-network]", "[wifi]", "[ssh]",
+               "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
 
 
@@ -3884,15 +3884,15 @@ exit 0
 """
 
 
-class TestNetapps(WifiCase):
-    """PaperPlane's Tailscale and Syncthing around a game (src/features/netapps.h): the hold, SIGSTOP and SIGCONT to
-    each running service's process group, and "ppnet release" after the game; with stand-in services (sleeping
-    processes in their own sessions) and a stand-in /proc."""
+class NetappsCase(WifiCase):
+    """Stand-in ppts, ppsync and ppnet (FAKE_PPNET), their programs, run folders and a stand-in /proc; no tests of its
+    own."""
+    FAKE = None  # the stand-in scripts' text: FAKE_PPNET by default
 
     def setUp(self):
         super().setUp()
         for n in ("ppnet", "ppts", "ppsync"):
-            exec_cache.install(os.path.join(self.wlib, n), FAKE_PPNET)
+            exec_cache.install(os.path.join(self.wlib, n), self.FAKE or FAKE_PPNET)
         for n in ("tailscaled", "syncthing"):
             exec_cache.install(os.path.join(self.tmp, n), "#!/bin/sh\nexit 0\n")
         self.proc = os.path.join(self.tmp, "proc")
@@ -3904,7 +3904,6 @@ class TestNetapps(WifiCase):
                         PP_PPNET_RUN=self.runs["ppnet"], PP_PPTS_RUN=self.runs["ppts"],
                         PP_PPSYNC_RUN=self.runs["ppsync"])
         self.procs = []
-        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA_WATCH)
         self.state()
 
     def tearDown(self):
@@ -3933,6 +3932,16 @@ class TestNetapps(WifiCase):
             return []
         with open(p) as fh:
             return fh.read().splitlines()
+
+
+class TestNetapps(NetappsCase):
+    """PaperPlane's Tailscale and Syncthing around a game (src/features/netapps.h): the hold, SIGSTOP and SIGCONT to
+    each running service's process group, and "ppnet release" after the game; with stand-in services (sleeping
+    processes in their own sessions) and a stand-in /proc."""
+
+    def setUp(self):
+        super().setUp()
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA_WATCH)
 
     def play(self, env=None, calls=0):
         """A game started and ended; then, with calls, until the stand-ins have that many lines (the menu's process
@@ -3996,6 +4005,308 @@ class TestNetapps(WifiCase):
 
 
 
+# Stand-in ppts and ppsync for the screens (src/features/netapps_screen.h): each call in net-calls, then what PaperPlane's
+# would leave in the files the screens read, from FAKE_NET_DIR: on/off save the switch; ppts login copies login_url,
+# refresh ts-summary, logout says NeedsLogin; ppsync screen copies screen, act WORD (after FAKE_ACT_S seconds) runs
+# hook-WORD if there is one and makes after-WORD the screen file, scan takes FAKE_SCAN_S seconds. Each copied file is
+# replaced whole (written beside it, then renamed), as PaperPlane's are. Each call's word in net-done when it ends, and
+# each act's in net-acts.
+FAKE_NETSVC = r"""#!/bin/sh
+me=${0##*/}
+echo "$me $*" >>"$PP_PPWIFI_RUN/net-calls"
+put() { cp "$1" "$2.t" && mv "$2.t" "$2"; }
+F=$FAKE_NET_DIR
+case $me:$1 in
+    ppts:on|ppts:off|ppsync:on|ppsync:off)
+        d=tailscale; [ "$me" = ppsync ] && d=sync
+        mkdir -p "$PAPERPLANE_GAMES/PaperPlane/$d"
+        case $1 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/$d/enabled" ;;
+    ppts:login) [ -f "$F/login_url" ] && put "$F/login_url" "$PP_PPTS_RUN/login_url" ;;
+    ppts:logout) printf 'backend=NeedsLogin\nname=paperplane-rg-sp\naddress=\n' >"$F/ts-summary"; put "$F/ts-summary" "$PP_PPTS_RUN/summary" ;;
+    ppts:refresh) [ -f "$F/ts-summary" ] && put "$F/ts-summary" "$PP_PPTS_RUN/summary" ;;
+    ppsync:screen) [ -f "$F/screen" ] && put "$F/screen" "$PP_PPSYNC_RUN/screen" ;;
+    ppsync:act)
+        sleep "${FAKE_ACT_S:-0}"
+        [ -x "$F/hook-$2" ] && "$F/hook-$2"
+        if [ -f "$F/after-$2" ]; then cp "$F/after-$2" "$F/screen"; put "$F/screen" "$PP_PPSYNC_RUN/screen"; fi
+        echo "$2" >>"$PP_PPWIFI_RUN/net-acts" ;;
+    ppsync:scan) sleep "${FAKE_SCAN_S:-0}" ;;
+esac
+echo "$me $1" >>"$PP_PPWIFI_RUN/net-done"
+exit 0
+"""
+
+LOGIN_URL = "https://login.tailscale.com/a/1a2b3c4d5e6f"
+MAC = "MACBOOK-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
+PIXEL = "PIXEL88-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
+ME = "ABCDEFG-HIJKLMN-OPQRSTU-VWXYZ23-4567ABC-DEFGHIJ-KLMNOPQ-RSTUVWX"
+
+
+def sync_screen(pid, status="uptodate", folders=(), offers=(), devices=(), asking=()):
+    """A screen file as ppsync screen writes it (PaperPlane's system/lib/paperplane/ppsync cmd_screen)."""
+    lines = [f"pid={pid}", f"me={ME}", "name=paperplane-v4", "user=paperplane", f"status={status}"]
+    lines += ["folder\t" + "\t".join(f) for f in folders]
+    lines += ["offer\t" + "\t".join(o) for o in offers]
+    lines += ["device\t" + "\t".join(d) for d in devices]
+    lines += ["asking\t" + "\t".join(a) for a in asking]
+    return "\n".join(lines) + "\n"
+
+
+class TestNetappScreens(NetappsCase):
+    """Settings > Network's Tailscale and Syncthing (src/features/netapps_screen.h) with stand-in services: the rows'
+    values, the Tailscale screen (sign-in link and QR code, connected, sign-out), the Syncthing screen and its Folders,
+    Devices, Device ID and Web page. Network on this platform: Wi-Fi, then Tailscale and Syncthing (no SSH here). Each
+    change's stand-in takes 0.3 s, so the screen's poll sees it under way (act=1) and then done (act=0)."""
+    FAKE = FAKE_NETSVC
+    TO_TS = "press START\npress R1\npress R1\npress DOWN\n"
+    TO_SYNC = TO_TS + "press DOWN\n"
+
+    def setUp(self):
+        super().setUp()
+        self.fake = os.path.join(self.tmp, "fake-net")
+        os.makedirs(self.fake)
+        self.env.update(FAKE_NET_DIR=self.fake, FAKE_ACT_S="0.3")
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+
+    def put(self, name, text, where=None):
+        with open(os.path.join(where or self.fake, name), "w") as fh:
+            fh.write(text)
+
+    def switch(self, app, on):
+        d = os.path.join(self.games, "PaperPlane", "tailscale" if app == "ts" else "sync")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "enabled"), "w") as fh:
+            fh.write("1\n" if on else "0\n")
+
+    def ts_running(self, backend, address="", url=False):
+        pid = self.service("ppts", "tailscaled")
+        self.put("state", "on\n", self.runs["ppts"])
+        self.ts_summary(backend, address)
+        self.put("login_url", LOGIN_URL + "\n")
+        if url:
+            self.put("login_url", LOGIN_URL + "\n", self.runs["ppts"])
+        self.switch("ts", 1)
+        return pid
+
+    def ts_summary(self, backend, address=""):
+        """What tailscaled says now (the run folder's summary) and at the next refresh."""
+        summary = f"backend={backend}\nname=paperplane-v4\naddress={address}\n"
+        self.put("summary", summary, self.runs["ppts"])
+        self.put("ts-summary", summary)
+
+    def sync_running(self, **screen):
+        pid = self.service("ppsync", "syncthing")
+        self.put("state", "on\n", self.runs["ppsync"])
+        self.put("screen", sync_screen(pid, **screen))
+        self.put("screen", sync_screen(pid, **screen), self.runs["ppsync"])
+        self.switch("sync", 1)
+        return pid
+
+    @staticmethod
+    def shows(page=1, on=1, line="Up to date", rows=None, frows=3, drows=0, act=0, link=0):
+        """Until the screen's host line says it shows this (netapps_screen.c read_files: one line a change). rows: the
+        page's selectable rows, by default the Syncthing screen's 5, Folders' and Devices' own, 1 elsewhere."""
+        if rows is None:
+            rows = {1: 5, 2: frows, 3: drows}.get(page, 1)
+        return (f"waitlog netapp_screen_host page={page} on={on} pend=-1 line={line} rows={rows} frows={frows} drows={drows} "
+                f"act={act} link={link} ask=0\n")
+
+    def run_ok(self, script, env=None):
+        r = self.go("waitall\nwaitbattery\n" + script + "quit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout[-3000:])
+        return r
+
+    def rows_lines(self, out):
+        return [l.split(" netapp_rows_host ", 1)[1] for l in out.splitlines() if " netapp_rows_host " in l]
+
+    def test_rows_off_by_default_after_ssh_s_place_and_their_footer(self):
+        r = self.run_ok(self.TO_TS + "waitlog netapp_rows_host\nsnap row\n")
+        self.assertEqual(self.rows_lines(r.stdout)[-1], "tailscale=Off syncthing=Off hint=0")
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("tab-network"):rows.index("tab-network") + 4], ["tab-network", "wifi", "tailscale", "syncthing"])
+        self.assertEqual(self.net_calls(), [])  # nothing runs while both are off
+        self.keep("row", "120-settings-tailscale-off")
+
+    def test_rows_say_sign_in_syncing_and_the_tailnet_hint(self):
+        self.ts_running("NeedsLogin")
+        self.sync_running(status="syncing", devices=[(MAC, "1", "MacBook")])
+        done = f"waitlines 2 {os.path.join(self.wrun, 'net-done')}\n"  # ppts refresh and ppsync screen, asked at once
+        self.run_ok(self.TO_TS + "waitlog netapp_rows_host tailscale=Sign in syncthing=Syncing...\nsnap sign-in\n" + done)
+        self.keep("sign-in", "121-settings-tailscale-sign-in")
+        self.ts_summary("Running", "100.101.102.103")
+        r = self.run_ok(self.TO_TS + "waitlog netapp_rows_host tailscale=On syncthing=Syncing... hint=1\nsnap hint\n")
+        self.keep("hint", "122-settings-tailscale-hint")
+        self.assertIn("ppts refresh", self.net_calls())
+        self.assertIn("ppsync screen", self.net_calls())
+        self.assertNotIn("100.101.102.103", r.stdout + r.stderr)  # the tailnet's address on the screen, never in the log
+        self.assertNotEqual(self.pixels("sign-in"), self.pixels("hint"))
+
+    def test_tailscale_switch_and_wifi_off_offers_the_wifi_screen(self):
+        self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, on=0, line="", rows=1, frows=0) + "snap off\npress RIGHT\n" +
+                    self.shows(page=0, on=1, line="Starting...", rows=1, frows=0) + "snap on\n")
+        self.assertEqual(self.net_calls(), ["ppts on"])
+        with open(os.path.join(self.games, "PaperPlane", "tailscale", "enabled")) as fh:
+            self.assertEqual(fh.read(), "1\n")
+        self.keep("off", "123-tailscale-off")
+        self.state(wifi="on", link="SCANNING")
+        r = self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line="Wi-Fi not connected", rows=1, frows=0) +
+                        "snap no-wifi\npress A\nwaitlog wifi_screen\n")
+        self.keep("no-wifi", "124-tailscale-no-wifi")
+        self.assertIn("netapp_screen close app=tailscale", r.stdout)
+
+    def test_tailscale_sign_in_link_then_connected_and_sign_out(self):
+        self.ts_running("NeedsLogin", url=True)
+        r = self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line="Not signed in", rows=1, frows=0, link=1) +
+                        f"waitlines 1 {os.path.join(self.wrun, 'net-done')}\nsnap sign-in\n")
+        calls = self.net_calls()
+        self.assertIn("ppts login", calls)  # a new link each time the screen opens while not signed in
+        self.assertIn("ppts refresh", calls)
+        self.keep("sign-in", "125-tailscale-sign-in")
+        texts = qr_texts(os.path.join(FRAMES, "125-tailscale-sign-in.png"))
+        if texts is not None:
+            self.assertEqual(texts, [LOGIN_URL])
+        self.assertNotIn("1a2b3c4d5e6f", r.stdout + r.stderr)  # the link never in the log
+        self.ts_summary("Running", "100.101.102.103")
+        os.remove(os.path.join(self.runs["ppts"], "login_url"))
+        os.remove(os.path.join(self.wrun, "net-calls"))
+        self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line="Connected", rows=1, frows=0) + "snap connected\npress X\n"
+                    "sleep 100\nsnap ask\npress B\npress X\npress A\n" +
+                    self.shows(page=0, line="Not signed in", rows=1, frows=0, link=1) + "snap signed-out\n")
+        calls = self.net_calls()
+        self.assertIn("ppts logout", calls)
+        self.assertNotIn("ppts login", calls[:calls.index("ppts logout")])  # signed in: no link asked for
+        self.assertIn("ppts login", calls[calls.index("ppts logout"):])  # then a new one
+        self.keep("connected", "126-tailscale-connected")
+        self.keep("ask", "127-tailscale-sign-out")
+        self.assertNotEqual(self.pixels("connected"), self.pixels("ask"))
+
+    def test_tailscale_waiting_for_approval_and_failures(self):
+        self.ts_running("NeedsMachineAuth")
+        self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line="Waiting for approval", rows=1, frows=0) + "snap waiting\n")
+        self.keep("waiting", "128-tailscale-waiting")
+        for f in ("pid", "summary"):
+            os.remove(os.path.join(self.runs["ppts"], f))
+        self.put("state", "failed\n", self.runs["ppts"])
+        for error, line in (("no_games", "Card not ready"), ("exited", "Can't start Tailscale")):
+            self.put("error", error + "\n", self.runs["ppts"])
+            self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line=line, rows=1, frows=0))
+        self.put("state", "pending\n", self.runs["ppts"])  # a game held its start
+        self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line="Starting...", rows=1, frows=0))
+
+    def test_syncthing_main_screen_rows_and_sync_now(self):
+        self.sync_running(folders=[("paperplane-saves", "1", "Saves", "Saves")], offers=[("roms", MAC, "Roms-GBA", "MacBook")],
+                          devices=[(MAC, "1", "MacBook")])
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(frows=4, drows=1) + "snap main\npress DOWN\npress A\n" +
+                    self.shows(line="Syncing...", frows=4, drows=1) + "snap syncing\n" + self.shows(frows=4, drows=1),
+                    env={"FAKE_SCAN_S": "1"})
+        self.assertIn("ppsync scan sync_now", self.net_calls())
+        self.keep("main", "129-syncthing")
+        self.keep("syncing", "130-syncthing-syncing")
+        # Off: the rows go; the switch saved.
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(frows=4, drows=1) + "press LEFT\n" +
+                    self.shows(on=0, line="", rows=1, frows=4, drows=1) + "snap off\n")
+        self.assertIn("ppsync off", self.net_calls())
+        self.keep("off", "131-syncthing-off")
+        for word, line in (("nodevices", "No devices"), ("notconnected", "Not connected")):
+            self.sync_running(status=word)
+            self.run_ok(self.TO_SYNC + "press A\n" + self.shows(line=line))
+
+    def test_folders_switch_accept_and_decline(self):
+        offers = [("roms", MAC, "Roms-GBA", "MacBook"), ("pics", MAC, "Pictures", "MacBook")]
+        dev = [(MAC, "1", "MacBook")]
+        saves, states, roms = ("paperplane-saves", "1", "Saves", "Saves"), ("paperplane-states", "1", "States", "States"), \
+            ("roms", "1", "Roms-GBA", "Roms-GBA")
+        pid = self.sync_running(folders=[saves], offers=offers, devices=dev)
+        # After each change, what ppsync would write.
+        self.put("after-usual", sync_screen(pid, folders=[saves, states], offers=offers, devices=dev))
+        self.put("after-accept", sync_screen(pid, folders=[saves, states, roms], offers=offers[1:], devices=dev))
+        self.put("after-decline", sync_screen(pid, folders=[saves, states, roms], devices=dev))
+        # Saves, States, Screenshots, then the offers by label: Pictures, Roms-GBA; once accepted, Roms-GBA among the
+        # folders.
+        r = self.run_ok(self.TO_SYNC + "press A\n" + self.shows(frows=5, drows=1) + "press DOWN\npress DOWN\nsnap folders-row\npress A\n" +
+                        self.shows(page=2, frows=5, drows=1) + "snap folders\npress DOWN\npress RIGHT\nsnap states-on\n" +
+                        self.shows(page=2, frows=5, drows=1, act=1) + self.shows(page=2, frows=5, drows=1) +
+                        "press DOWN\npress DOWN\npress DOWN\nsnap offer\npress A\nsleep 100\nsnap accept-ask\npress A\n" +
+                        self.shows(page=2, frows=5, drows=1, act=1) + self.shows(page=2, frows=5, drows=1) +
+                        "press Y\n" + self.shows(page=2, frows=4, drows=1, act=1) + self.shows(page=2, frows=4, drows=1) +
+                        "snap after\npress B\n" + self.shows(frows=4, drows=1))
+        calls = self.net_calls()
+        self.assertIn("ppsync act usual States", calls)
+        self.assertIn(f"ppsync act accept roms {MAC}", calls)
+        self.assertIn(f"ppsync act decline pics {MAC}", calls)
+        self.assertIn("netapp_cmd app=ppsync word=act change=usual", r.stdout)
+        self.assertNotIn(MAC, r.stdout + r.stderr)  # IDs and names never in the log
+        self.assertNotIn("MacBook", r.stdout + r.stderr)
+        for snap, png in (("folders", "132-syncthing-folders"), ("states-on", "133-syncthing-folder-on"),
+                          ("accept-ask", "134-syncthing-accept"), ("after", "135-syncthing-folders-after")):
+            self.keep(snap, png)
+        self.assertNotEqual(self.pixels("offer"), self.pixels("accept-ask"))
+        self.assertNotEqual(self.pixels("folders"), self.pixels("states-on"))  # the switch shows at once
+
+    def test_quick_changes_wait_their_turn(self):
+        dev = [(MAC, "1", "MacBook")]
+        pid = self.sync_running(folders=[("paperplane-saves", "1", "Saves", "Saves")], devices=dev)
+        self.put("after-folder-off", sync_screen(pid, folders=[("paperplane-saves", "0", "Saves", "Saves")], devices=dev))
+        # Saves off, then on, then States and Screenshots made, each before the last ended: all four, in order.
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(drows=1) + "press DOWN\npress DOWN\npress A\n" + self.shows(page=2, drows=1) +
+                    "press LEFT\npress RIGHT\npress DOWN\npress A\npress DOWN\npress A\n" +
+                    f"waitlines 4 {os.path.join(self.wrun, 'net-acts')}\n")
+        self.assertEqual([c for c in self.net_calls() if c.startswith("ppsync act")],
+                         ["ppsync act folder-off paperplane-saves", "ppsync act folder-on paperplane-saves", "ppsync act usual States",
+                          "ppsync act usual Screenshots"])
+
+    def test_devices_pair_forget_and_the_device_id(self):
+        pid = self.sync_running(status="notconnected", devices=[(MAC, "0", "MacBook")], asking=[(PIXEL, "Pixel 8")])
+        self.put("after-pair", sync_screen(pid, devices=[(MAC, "0", "MacBook"), (PIXEL, "1", "Pixel 8")]))
+        self.put("after-forget", sync_screen(pid, devices=[(PIXEL, "1", "Pixel 8")]))
+        r = self.run_ok(self.TO_SYNC + "press A\n" + self.shows(line="Not connected", drows=2) + "press DOWN\npress DOWN\npress DOWN\n"
+                        "snap devices-row\npress A\n" + self.shows(page=3, line="Not connected", drows=2) + "snap devices\npress DOWN\n"
+                        "press A\nsleep 100\nsnap pair-ask\npress A\n" + self.shows(page=3, drows=2, act=1, line="Not connected") +
+                        self.shows(page=3, drows=2) + "press UP\npress Y\nsleep 100\nsnap forget-ask\npress A\n" +
+                        self.shows(page=3, drows=1, act=1) + self.shows(page=3, drows=1) + "press X\n" +
+                        self.shows(page=4, rows=1, drows=1) + "snap device-id\npress B\n" + self.shows(page=3, drows=1))
+        calls = self.net_calls()
+        self.assertIn(f"ppsync act pair {PIXEL}", calls)
+        self.assertIn(f"ppsync act forget {MAC}", calls)
+        for snap, png in (("devices", "136-syncthing-devices"), ("pair-ask", "137-syncthing-pair"),
+                          ("forget-ask", "138-syncthing-forget"), ("device-id", "139-syncthing-device-id")):
+            self.keep(snap, png)
+        texts = qr_texts(os.path.join(FRAMES, "139-syncthing-device-id.png"))
+        if texts is not None:
+            self.assertEqual(texts, [ME])
+        self.assertNotIn(PIXEL, r.stdout + r.stderr)
+
+    def test_no_devices_says_so(self):
+        self.sync_running(status="nodevices")
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(line="No devices") + "press DOWN\npress DOWN\npress DOWN\npress A\n" +
+                    self.shows(page=3, line="No devices") + "snap none\n")
+        self.keep("none", "140-syncthing-no-devices")
+
+    def test_web_page_and_wifi_off(self):
+        self.sync_running(devices=[(MAC, "1", "MacBook")])
+        r = self.run_ok(self.TO_SYNC + "press A\n" + self.shows(drows=1) + "press UP\npress A\n" + self.shows(page=5, rows=1, drows=1) +
+                        "snap web\n")
+        self.keep("web", "141-syncthing-web-page")
+        texts = qr_texts(os.path.join(FRAMES, "141-syncthing-web-page.png"))
+        if texts is not None:
+            self.assertEqual(texts, ["https://192.0.2.20:8384"])
+        self.assertNotIn("192.0.2.20", r.stdout + r.stderr)
+        # Without Wi-Fi: the Syncthing screen says so, its rows hidden, and A opens the Wi-Fi screen.
+        self.state(wifi="on", link="SCANNING")
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(line="Wi-Fi not connected", rows=1, drows=1) + "snap no-wifi\npress A\n"
+                    "waitlog wifi_screen\n")
+        self.keep("no-wifi", "142-syncthing-no-wifi")
+
+    def test_a_page_closes_when_syncthing_stops(self):
+        self.sync_running(folders=[("paperplane-saves", "1", "Saves", "Saves")], devices=[(MAC, "1", "MacBook")])
+        # Folders open; a change's stand-in then leaves the files of a Syncthing that stopped (as at a Wi-Fi drop): back
+        # on the Syncthing screen, which says what it waits for.
+        self.put("hook-folder-off", f"#!/bin/sh\nrm -f '{self.runs['ppsync']}/pid'\necho off >'{self.runs['ppsync']}/state'\n")
+        os.chmod(os.path.join(self.fake, "hook-folder-off"), 0o755)
+        self.run_ok(self.TO_SYNC + "press A\n" + self.shows(drows=1) + "press DOWN\npress DOWN\npress A\n" + self.shows(page=2, drows=1) +
+                    "press LEFT\n" + self.shows(line="Starting...", rows=1, frows=3, drows=0))
+
+
 class TestSettingsRows(WifiCase):
     """The V4's tabs and order (src/core/ui.c): General with Set time automatically after Time zone and About last,
     Appearance, Network (Wi-Fi, SSH), Apps (Files, File transfer, the RetroArch rows, Input test); each Wi-Fi row only on
@@ -4026,8 +4337,14 @@ class TestSettingsRows(WifiCase):
         os.makedirs(xrun)
         env = {"PP_SNTP": os.path.join(self.tmp, "ppsntp"), "PP_XFERD": os.path.join(self.tmp, "ppxferd"),
                "PP_DROPBEAR": os.path.join(self.tmp, "dropbear"), "PP_PPXFER_RUN": xrun}
+        for name in ("ppts", "ppsync"):
+            exec_cache.install(os.path.join(self.wlib, name), FAKE_PPNET)
+        for name in ("tailscaled", "syncthing"):
+            exec_cache.install(os.path.join(self.tmp, name), "#!/bin/sh\nexit 0\n")
+        env.update(PP_TAILSCALED=os.path.join(self.tmp, "tailscaled"), PP_SYNCTHING=os.path.join(self.tmp, "syncthing"))
         self.state()
-        self.assertEqual(self.go_rows(env), rows_with(V4_SETTINGS, "tab-network", "wifi", "ssh", "time-auto", "xfer"))
+        self.assertEqual(self.go_rows(env), rows_with(V4_SETTINGS, "tab-network", "wifi", "ssh", "tailscale", "syncthing", "time-auto",
+                                                      "xfer"))
 
 
 # Files (src/features/files_screen.h, src/features/fileops.h). Settings > Apps (L1 from General goes round to it)

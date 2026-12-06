@@ -57,9 +57,9 @@ SRC_WIFI = src/features/wifi.c src/features/wifi_screen.c src/features/keyboard.
 # PaperPlane's file transfer (src/features/xfer_screen.h): its screen and the QR code of the address, after
 # Wi-Fi: never run before the first frame.
 SRC_XFER = src/features/xfer.c src/features/xfer_screen.c src/features/qrcodegen.c
-# PaperPlane's network services (src/features/netapps.h): their switches, and their freeze around each game: never run
-# before the first frame.
-SRC_NET = src/features/netapps.c
+# PaperPlane's network services (src/features/netapps.h): their switches, their freeze around each game, and their
+# screens in Settings (src/features/netapps_screen.h): never run before the first frame.
+SRC_NET = src/features/netapps.c src/features/netapps_screen.c
 # The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
 # test boot (src/features/net_mask.h): the worker, after a game.

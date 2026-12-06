@@ -79,6 +79,8 @@ void pp_ui_banner(const char *text);
 void pp_ui_toast(const char *text);
 void pp_ui_toast_expired(const char *text);
 int pp_ui_bt_row_shown(void);
+/* Settings > Network shows the Tailscale and Syncthing rows (netapps_screen.h pp_nsc_row_poll while it does). */
+int pp_ui_net_rows_shown(void);
 void pp_ui_launching(const char *title);
 /* A screen of one line while something runs that the menu waits for (Install PortMaster); NULL ends it. */
 void pp_ui_busy(const char *text);

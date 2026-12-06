@@ -30,6 +30,7 @@
 #include "layout.h"
 #include "media.h"
 #include "netapps.h"
+#include "netapps_screen.h"
 #include "platform.h"
 #include "wifi.h"
 #include "wifi_hook.h"
@@ -3945,6 +3946,9 @@ static int next_timeout(uint64_t now)
 	if (wsc >= 0 && now + (uint64_t)wsc < next) next = now + (uint64_t)wsc;
 	int bsc = g_idle.screen_off ? -1 : pp_bsc_timeout(now); /* the Bluetooth screen reads ppbt's files while shown */
 	if (bsc >= 0 && now + (uint64_t)bsc < next) next = now + (uint64_t)bsc;
+	int nsc = g_idle.screen_off ? -1 : pp_nsc_timeout(now); /* Tailscale and Syncthing: their files while shown */
+	if (nsc >= 0 && now + (uint64_t)nsc < next) next = now + (uint64_t)nsc;
+	if (!g_idle.screen_off && pp_ui_net_rows_shown() && now + NSC_ROW_POLL_MS < next) next = now + NSC_ROW_POLL_MS;
 	if (!g_idle.screen_off && pp_ui_bt_row_shown() && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (bt_icon_watch(now) && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (g_toast_until && g_toast_until < next) next = g_toast_until;
@@ -4248,6 +4252,9 @@ int main(void)
 		} else if (g_settings_loaded) idle_tick();
 		if (!g_idle.screen_off && pp_wsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_bsc_poll(pp_now_ms())) dirty = 1;
+		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;
+		if (!g_idle.screen_off && pp_ui_net_rows_shown() && pp_nsc_row_poll(pp_now_ms(), 0)) dirty = 1; /* their Settings rows */
+		pp_netapps_reap();
 		if (!g_idle.screen_off && pp_ui_bt_row_shown() && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the Settings row */
 		else if (bt_icon_watch(pp_now_ms()) && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the status bar's icon */
 		pp_bt_reap();
