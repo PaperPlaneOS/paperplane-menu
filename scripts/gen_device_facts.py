@@ -48,7 +48,9 @@ def initializer(facts: dict) -> str:
     """PP_FACTS_DEFAULT's value, as src/core/device_facts.c's parser would set it from these facts."""
     flags = ", ".join(f".{field} = {1 if facts[key] == '1' else 0}" for field, key in FLAGS)
     gpu, supplies = facts["PP_GPU_MODULES"], facts["PP_RECORD_SUPPLIES"]
-    return (f"{{ {flags}, \\\n"
+    # The sticks: -1 (as many as the joypad reports) whatever the built-in device's data says, so a device whose file
+    # has no value, and a host test without a file, keep the joypad's report (device_facts.h sticks).
+    return (f"{{ {flags}, .sticks = -1, \\\n"
             f"\t                       .gpu_modules = {1 if gpu else 0} /* \"{gpu}\" */, "
             f".record_supplies = {1 if supplies else 0} /* \"{supplies}\" */, \\\n"
             f"\t                       .text_step = {int(facts['PP_TEXT_SIZE']) - 1} /* \"{facts['PP_TEXT_SIZE']}\" */, "

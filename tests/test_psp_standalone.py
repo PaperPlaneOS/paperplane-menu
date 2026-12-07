@@ -457,6 +457,18 @@ class TestPspHotkeys(Psp):
         for line in ("RightAn.Up = 10-4029", "RightAn.Down = 10-4028", "RightAn.Left = 10-4023", "RightAn.Right = 10-4022"):
             self.assertIn(line + "\n", c)
 
+    def test_a_one_stick_device_gives_ppsspp_one_stick(self):
+        """A device with one stick (fact PP_CAP_STICKS 1, the RG40XX V's) whose joypad also reports a right stick's
+        axes: PPSSPP gets no second stick."""
+        self.standalone()
+        facts = os.path.join(self.tmp, "paperplane-device")
+        with open(facts, "w") as fh:
+            fh.write("PP_CAP_STICKS='1'\n")
+        r = self.go(LAUNCH, env={"PP_FAKE_STICKS": "-1800,1800,-1800,1800,-1800,1800,-1800,1800",
+                                 "PP_DEVICE_FACTS": facts})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("RightAn", self.controls())
+
     def test_a_change_in_ppsspp_reaches_retroarch(self):
         self.standalone()
         r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"),

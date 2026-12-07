@@ -31,8 +31,8 @@ int pp_psp_sa_available(void);
 /* The program's path (the resume marker's core for a standalone state), and whether path is it. */
 void pp_psp_sa_program(char *out, size_t len);
 int pp_psp_sa_is_program(const char *path);
-/* 1 when the device's joypad has a right stick now (input.h pp_input_sticks): PPSSPP's controls give it the second
- * stick (hotkeys.h). The menu's thread. */
+/* 1 when the device's joypad has a right stick now and the device has one (input.h pp_input_sticks): PPSSPP's controls
+ * give it the second stick (hotkeys.h). The menu's thread. */
 int pp_psp_sa_right_stick(void);
 
 /* Where the game is shown and heard (main.c spawn_sa). turn: "SDL_KMSDRM_ROTATION=180" for a panel mounted upside down

@@ -4,9 +4,10 @@
  * Layout: L2 L1 and R1 R2 at the top, the d-pad on the left, X Y A B in a diamond on the right, the sticks' row, a row
  * of Select, F (PP_F_NAME), Start, L3 and R3, and a row of Vol + and Vol -; a button lights in the accent colour while
  * held. What shows is asked of the device when the screen opens (input.h): Select, F, Start and the volume keys only
- * where a node reports their codes (pp_input_has), a stick where the joypad reports both its axes (pp_input_sticks),
- * L3 and R3 only with their stick (the V4's joypad registers both codes and has no sticks). A row with nothing in it is
- * left out.
+ * where a node reports their codes (pp_input_has), a stick where the joypad reports both its axes and the device has
+ * it (pp_input_sticks: no more sticks than the device's fact PP_CAP_STICKS), L3 and R3 only with their stick (the V4's
+ * joypad registers both codes and has no sticks), on a one-stick device both with its stick. A row with nothing in it
+ * is left out.
  *
  * Sticks: a circle per stick with a dot at the raw position, each axis mapped from its reported minimum to its maximum
  * (no scaling, no deadzone), a trail that fades in ITEST_TRAIL_MS and the raw values under it. While the screen is open

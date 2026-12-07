@@ -21,6 +21,7 @@ void test_device_facts(void)
 	CHECK_EQ(d.gpu_modules, 1);     /* "panfrost gpu_sched drm_shmem_helper" */
 	CHECK_EQ(d.record_supplies, 1); /* the four fixed files of 7.2 */
 	CHECK_EQ(d.text_step, 0);       /* "1" */
+	CHECK_EQ(d.sticks, -1);         /* as many as the joypad reports, whatever the built-in device's data */
 	CHECK_STR(d.device_name, "A10 Mini V4");
 	CHECK(!memcmp(&pp_cap, &d, sizeof d));
 	CHECK(!pp_supplies_by_type());
@@ -123,6 +124,24 @@ void test_device_facts(void)
 	}
 	CHECK_EQ(pp_facts_parse("PP_TEXT_SIZE='2'\nPP_TEXT_SIZE='1'\n", &f), 2);
 	CHECK_EQ(f.text_step, 0);
+
+	/* The analog sticks: 0 to 4; "" (no value in the device data) and anything else leave the value. */
+	f = d;
+	for (int n = 0; n <= 4; n++) {
+		char text[32];
+		snprintf(text, sizeof text, "PP_CAP_STICKS='%d'\n", n);
+		CHECK_EQ(pp_facts_parse(text, &f), 1);
+		CHECK_EQ(f.sticks, n);
+	}
+	static const char *const bad_sticks[] = { "PP_CAP_STICKS=''", "PP_CAP_STICKS='5'", "PP_CAP_STICKS='-1'",
+	                                          "PP_CAP_STICKS='01'", "PP_CAP_STICKS='one'", "PP_CAP_STICKS=1" };
+	for (size_t i = 0; i < sizeof bad_sticks / sizeof bad_sticks[0]; i++) {
+		char text[64];
+		snprintf(text, sizeof text, "%s\n", bad_sticks[i]);
+		f = d;
+		CHECK_EQ(pp_facts_parse(text, &f), 0);
+		CHECK_EQ(f.sticks, -1);
+	}
 
 	/* The device's name (Settings > About): [A-Za-z0-9][A-Za-z0-9 .+-]{0,39}, nothing else. */
 	f = d;

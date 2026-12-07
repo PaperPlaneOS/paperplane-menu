@@ -8,12 +8,12 @@
 #define PP_DEVICE_FACTS_DEFAULT_H
 
 /* The h700 chip: PaperPlane's devices/rg-sp (Anbernic RG SP). */
-#define PP_FACTS_DEFAULT_H700 { .lid = 1, .jack_speaker = 1, .sleep_on_charger = 1, .readahead = 1, .speaker_warmup = 1, .text_menu = 0, .wifi = 1, .hdmi = 1, .bluetooth = 1, \
+#define PP_FACTS_DEFAULT_H700 { .lid = 1, .jack_speaker = 1, .sleep_on_charger = 1, .readahead = 1, .speaker_warmup = 1, .text_menu = 0, .wifi = 1, .hdmi = 1, .bluetooth = 1, .sticks = -1, \
 	                       .gpu_modules = 1 /* "panfrost gpu_sched drm_shmem_helper" */, .record_supplies = 0 /* "" */, \
 	                       .text_step = 0 /* "1" */, .device_name = "Anbernic RG SP", \
 	                       .joypad = "gpio-keys-gamepad" }
 /* The rk3326 chip: PaperPlane's devices/a10mini-v4 (A10 Mini V4). */
-#define PP_FACTS_DEFAULT_RK3326 { .lid = 0, .jack_speaker = 0, .sleep_on_charger = 0, .readahead = 0, .speaker_warmup = 0, .text_menu = 0, .wifi = 1, .hdmi = 0, .bluetooth = 0, \
+#define PP_FACTS_DEFAULT_RK3326 { .lid = 0, .jack_speaker = 0, .sleep_on_charger = 0, .readahead = 0, .speaker_warmup = 0, .text_menu = 0, .wifi = 1, .hdmi = 0, .bluetooth = 0, .sticks = -1, \
 	                       .gpu_modules = 1 /* "panfrost gpu_sched drm_shmem_helper" */, .record_supplies = 1 /* "battery/capacity battery/status battery/voltage_avg rk817-charger/online" */, \
 	                       .text_step = 0 /* "1" */, .device_name = "A10 Mini V4", \
 	                       .joypad = "GO-Super Gamepad" }

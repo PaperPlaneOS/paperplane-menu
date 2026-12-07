@@ -128,7 +128,8 @@ void pp_itest_open(uint64_t now)
 	static const enum pp_btn bottom[] = { B_SELECT, B_F, B_START, B_VOLUP, B_VOLDOWN };
 	for (size_t i = 0; i < sizeof bottom / sizeof bottom[0]; i++) g.shown[bottom[i]] = pp_input_has(bottom[i]);
 	g.shown[B_L3] = g.st[0].present && pp_input_has(B_L3);
-	g.shown[B_R3] = g.st[1].present && pp_input_has(B_R3);
+	/* R3 with the right stick; a one-stick device's R3 key (device_facts.h sticks 1) with its one stick. */
+	g.shown[B_R3] = (g.st[1].present || (pp_cap.sticks == 1 && g.st[0].present)) && pp_input_has(B_R3);
 	for (int k = 0; k < 2; k++) {
 		g.use_at[k][0] = g.st[k].value[0];
 		g.use_at[k][1] = g.st[k].value[1];

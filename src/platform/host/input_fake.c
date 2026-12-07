@@ -123,9 +123,8 @@ static void sticks_read(void)
 int pp_input_sticks(struct pp_input_stick out[2])
 {
 	sticks_read();
-	out[0] = g_sticks[0];
-	out[1] = g_sticks[1];
-	return g_sticks[0].present + g_sticks[1].present;
+	for (int k = 0; k < 2; k++) out[k] = pp_input_stick_allowed(k) ? g_sticks[k] : (struct pp_input_stick){ 0 };
+	return out[0].present + out[1].present;
 }
 
 int pp_input_has(enum pp_btn b)
@@ -160,7 +159,7 @@ static void fake_stick(const char *line)
 	if (!g_sticks[k].present) return;
 	g_sticks[k].value[0] = x;
 	g_sticks[k].value[1] = y;
-	if (!g_sink) return;
+	if (!g_sink || !pp_input_stick_allowed(k)) return; /* as the kernel's node: a stick the device lacks reaches no sink */
 	g_sink(k ? PP_AXIS_RX : PP_AXIS_LX, x);
 	g_sink(k ? PP_AXIS_RY : PP_AXIS_LY, y);
 	g_sink(PP_AXIS_SYNC, 0);

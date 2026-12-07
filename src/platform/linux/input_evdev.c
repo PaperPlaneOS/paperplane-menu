@@ -230,8 +230,8 @@ int pp_input_sticks(struct pp_input_stick out[2])
 		dv->raw = 0;
 		memset(abs, 0, sizeof abs);
 		if (!dv->is_joypad || ioctl(dv->fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) continue;
-		if (!out[0].present && stick_ask(dv->fd, abs, ABS_X, ABS_Y, &out[0])) dv->raw |= 1;
-		if (!out[1].present && stick_ask(dv->fd, abs, ABS_RX, ABS_RY, &out[1])) dv->raw |= 2;
+		if (!out[0].present && pp_input_stick_allowed(0) && stick_ask(dv->fd, abs, ABS_X, ABS_Y, &out[0])) dv->raw |= 1;
+		if (!out[1].present && pp_input_stick_allowed(1) && stick_ask(dv->fd, abs, ABS_RX, ABS_RY, &out[1])) dv->raw |= 2;
 	}
 	return out[0].present + out[1].present;
 }

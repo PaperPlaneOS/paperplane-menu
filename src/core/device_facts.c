@@ -60,6 +60,14 @@ static int set_flag(int *out, const char *v, size_t n)
 	return 1;
 }
 
+/* PaperPlane's pattern: "" (not given: the value stays) or 0 to 4. */
+static int set_sticks(int *out, const char *v, size_t n)
+{
+	if (n != 1 || v[0] < '0' || v[0] > '4') return 0;
+	*out = v[0] - '0';
+	return 1;
+}
+
 /* PaperPlane's pattern: 1, 2 or 3 (the step's index 0, 1, 2). */
 static int set_text_step(int *out, const char *v, size_t n)
 {
@@ -123,6 +131,7 @@ static int apply(struct pp_facts *f, const char *line, size_t len)
 	if (KEY("PP_CAP_WIFI")) return set_flag(&f->wifi, v, n);
 	if (KEY("PP_CAP_HDMI")) return set_flag(&f->hdmi, v, n);
 	if (KEY("PP_CAP_BLUETOOTH")) return set_flag(&f->bluetooth, v, n);
+	if (KEY("PP_CAP_STICKS")) return set_sticks(&f->sticks, v, n);
 	if (KEY("PP_TEXT_SIZE")) return set_text_step(&f->text_step, v, n);
 	if (KEY("PP_DEVICE_NAME")) return set_name(f->device_name, v, n);
 	if (KEY("PP_INPUT_JOYPAD")) return set_joypad(f->joypad, v, n);

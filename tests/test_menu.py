@@ -2080,6 +2080,44 @@ class TestInputTest(Base):
         self.assertIn("input_test_open sticks=0 ", r.stdout)
         self.assertIn(" l3=0 r3=0 ", r.stdout)
 
+    def facts(self, sticks):
+        path = os.path.join(self.tmp, f"paperplane-device-{sticks}")
+        with open(path, "w") as fh:
+            fh.write(f"PP_CAP_STICKS='{sticks}'\n")
+        return {"PP_DEVICE_FACTS": path}
+
+    def test_a_one_stick_device_shows_its_stick_l3_and_r3(self):
+        """A device with one stick (fact PP_CAP_STICKS 1, the RG40XX V's) whose joypad also reports a right stick's
+        axes (ROCKNIX's tree for it): the left stick only, L3 and R3 with it, the right axes reach nothing. With the
+        fact 2, and with none, both sticks as before; with 0, none."""
+        env = dict(self.STICKS, pp_testlog="1")
+        script = (self.ROW + "press A\nsnap open\nstick R 0 -1800\nsnap right\nstick R 0 0\nstick L 1800 0\n"
+                  "press R3\nsleep 1100\ndown B\nsleep 1100\nup B\nquit\n")
+        lines, frames = {}, {}
+        for name, facts in (("one", self.facts(1)), ("two", self.facts(2)), ("none", {}), ("zero", self.facts(0))):
+            r = self.menu.go(script, env=dict(env, **facts))
+            self.assertEqual(r.returncode, 0, name + r.stderr + r.stdout)
+            lines[name] = [l.split(" ", 1)[1] for l in r.stdout.splitlines() if " input_test_" in l]
+            frames[name] = {snap: self.pixels(snap) for snap in ("open", "right")}
+            if name == "one":
+                self.keep("open", "95-input-test-one-stick")
+        self.assertIn("input_test_open sticks=1 left=-1800..1800,-1800..1800 right=0..0,0..0 select=1 f=1 start=1 "
+                      "l3=1 r3=1 vol_up=1 vol_down=1", lines["one"])
+        self.assertIn("input_test_key btn=R3 down=1", lines["one"])
+        self.assertFalse([l for l in lines["one"] if "stick=right" in l], lines["one"])
+        self.assertIn("input_test_stick stick=left x_min=0 x_max=1800 y_min=0 y_max=0 events=2", lines["one"])
+        self.assertEqual(lines["two"], lines["none"])
+        self.assertIn("input_test_open sticks=2 left=-1800..1800,-1800..1800 right=-1800..1800,-1800..1800 select=1 "
+                      "f=1 start=1 l3=1 r3=1 vol_up=1 vol_down=1", lines["two"])
+        self.assertTrue([l for l in lines["two"] if "stick=right" in l], lines["two"])
+        self.assertIn("input_test_open sticks=0 left=0..0,0..0 right=0..0,0..0 select=1 f=1 start=1 l3=0 r3=0 vol_up=1 "
+                      "vol_down=1", lines["zero"])
+        frame = lambda name, snap: frames[name][snap]
+        self.assertEqual(frame("two", "open"), frame("none", "open"))
+        self.assertNotEqual(frame("one", "open"), frame("two", "open"))
+        self.assertEqual(frame("one", "right"), frame("one", "open"))  # the right axes move nothing there
+        self.assertNotEqual(frame("two", "right"), frame("two", "open"))
+
     def test_a_device_without_volume_keys(self):
         r = self.menu.go(self.ROW + "press A\nsnap open\nquit\n", env={"PP_FAKE_NO_BUTTONS": "VOLUP,VOLDOWN"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

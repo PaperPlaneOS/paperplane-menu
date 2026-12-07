@@ -32,6 +32,10 @@ struct pp_facts {
 	int bluetooth;        /* PP_CAP_BLUETOOTH: Bluetooth controllers (bt.h), on a chip with its code (chip.h
 	                         bluetooth); shown only on an image with PaperPlane's Bluetooth (pp_bt_available),
 	                         as before. Controllers that come and go (input.h) are watched only then. */
+	int sticks;           /* PP_CAP_STICKS '0'..'4': the analog sticks the device has; the menu takes no more of the
+	                         joypad's (input.h pp_input_sticks: Settings > Input test, PPSSPP's sticks), so a joypad
+	                         that reports a right stick's axes on a one-stick device shows one. -1, built in and with
+	                         no value: as many as the joypad reports, as before. */
 	int text_step;        /* PP_TEXT_SIZE '1', '2' or '3': PaperPlane text size step, index 0, 1 or 2 (draw.h
 	                         PP_STEP_*): Settings > Text size's Normal, its Large one more. Step 1 until
 	                         the read, so the first frame is step 1's on every device */

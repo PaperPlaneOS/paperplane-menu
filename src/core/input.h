@@ -64,7 +64,8 @@ int pp_lid_state(void);
  * code a device tree registers for a button the device does not have counts too).
  * pp_input_sticks: the joypad's sticks, asked of the kernel now: [0] the left (ABS_X, ABS_Y), [1] the
  * right (ABS_RX, ABS_RY), each present when both its axes are there with a usable range (stick.h
- * pp_stick_axis_ok), with their reported minimum, maximum and value now. Returns how many are present.
+ * pp_stick_axis_ok) and the device has that stick (pp_input_stick_allowed), with their reported minimum, maximum
+ * and value now. Returns how many are present.
  * pp_input_axis_sink: while set, every axis event of a stick that is present goes to it as the kernel
  * gave it (PP_AXIS_LX..PP_AXIS_RY, the value), and so does the end of each report of that node
  * (PP_AXIS_SYNC); the left stick then moves nothing (stick.h). Set to NULL again: the left stick is the
@@ -75,6 +76,9 @@ struct pp_input_stick { int present; int min[2], max[2], value[2]; /* [0] X, [1]
 typedef void (*pp_axis_sink)(int axis, int value);
 int pp_input_has(enum pp_btn btn);
 int pp_input_sticks(struct pp_input_stick out[2]);
+/* Stick k (0 the left, 1 the right) on this device: within the device's fact PP_CAP_STICKS (device_facts.h; a
+ * one-stick device whose joypad also reports a right stick's axes has the left one only), or any stick without it. */
+static inline int pp_input_stick_allowed(int k) { return pp_cap.sticks < 0 || k < pp_cap.sticks; }
 void pp_input_axis_sink(pp_axis_sink fn);
 unsigned pp_input_flushes(void);
 
