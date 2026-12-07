@@ -536,11 +536,11 @@ class TestAutoconfig(unittest.TestCase):
                                           "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
     def test_the_other_models_retroarch_cfg(self):
-        """The RG35XX Plus's is the RG SP's (gpio-keys, no sticks)."""
+        """The RG35XX Plus's and RG35XX SP's are the RG SP's (gpio-keys, no sticks)."""
         def ra(device):
             return cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
                                     "retroarch.cfg"))
-        for device in ("rg35xx-plus",):
+        for device in ("rg35xx-plus", "rg35xx-sp",):
             self.assertEqual(ra(device), cfg(RA_CFG), device)
 
     def test_a_like_names_a_device_without_one(self):
@@ -717,7 +717,7 @@ class TestTemplates(unittest.TestCase):
 
     def test_every_chip_and_device_renders_every_file(self):
         for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
-                             ("h700", "rg35xx-plus")):
+                             ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():

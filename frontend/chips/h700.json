@@ -217,6 +217,10 @@
       "comment": "The RG35XX Plus: no lid and no sticks, as the RG34XX.",
       "like": "rg34xx",
       "values": {}
+    },
+    "rg35xx-sp": {
+      "comment": "The RG35XX SP: a lid and no sticks, as the RG SP (the chip's values).",
+      "values": {}
     }
   }
 }
