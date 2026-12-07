@@ -535,6 +535,26 @@ class TestAutoconfig(unittest.TestCase):
         self.assertEqual(cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend",
                                           "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
+    def test_the_other_models_retroarch_cfg(self):
+        """The RG35XX Plus's is the RG SP's (gpio-keys, no sticks)."""
+        def ra(device):
+            return cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
+                                    "retroarch.cfg"))
+        for device in ("rg35xx-plus",):
+            self.assertEqual(ra(device), cfg(RA_CFG), device)
+
+    def test_a_like_names_a_device_without_one(self):
+        import unittest.mock as um
+        real = json.load
+        def fake(fh):
+            doc = real(fh)
+            if "devices" in doc and "rg35xx-plus" in doc["devices"]:
+                doc["devices"]["rg34xx"]["like"] = "rg40xxh"
+            return doc
+        with um.patch.object(render_frontend.json, "load", fake):
+            with self.assertRaisesRegex(render_frontend.RenderError, "rg35xx-plus: like names 'rg34xx'"):
+                render_frontend.values("h700", "rg35xx-plus")
+
     def test_the_pro_controller_profile_is_joydevs_order_of_hid_nintendo(self):
         """A Bluetooth pad in PC mode is a "Pro Controller" (its keys 304, 305, 307-318,
         axes X, Y, RX, RY, HAT0X, HAT0Y); hid-nintendo's procon table (Linux 7.2 drivers/hid/hid-nintendo.c) puts A on
@@ -696,7 +716,8 @@ class TestTemplates(unittest.TestCase):
     chip's values (scripts/render_frontend.py); no copy kept by hand per chip or device."""
 
     def test_every_chip_and_device_renders_every_file(self):
-        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh")):
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
+                             ("h700", "rg35xx-plus")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():

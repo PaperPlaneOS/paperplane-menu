@@ -73,9 +73,10 @@
     "out/device-h700/pp-menu",
     "out/frontend-h700/frontend.json",
     "out/frontend-h700-rg34xx/frontend.json",
-    "out/frontend-h700-rg40xxh/frontend.json"
+    "out/frontend-h700-rg40xxh/frontend.json",
+    "out/frontend-h700-rg35xx-plus/frontend.json"
    ],
-   "build": "PLATFORM=h700 sh scripts/frontend.sh build quick (after h700-media and assets), then for each of rg34xx rg40xxh: PLATFORM=h700 DEVICE=<it> sh scripts/frontend.sh build none"
+   "build": "PLATFORM=h700 sh scripts/frontend.sh build quick (after h700-media and assets), then for each of rg34xx rg40xxh rg35xx-plus: PLATFORM=h700 DEVICE=<it> sh scripts/frontend.sh build none"
   },
   "mesa": {
    "paths": [
@@ -624,7 +625,7 @@
    "argv": [
     "sh",
     "-c",
-    "for f in out/frontend-rk3326 out/frontend-h700 out/frontend-h700-rg34xx out/frontend-h700-rg40xxh; do python3 -I tests/check_frontend.py --package $f || exit 1; done"
+    "for f in out/frontend-rk3326 out/frontend-h700 out/frontend-h700-rg34xx out/frontend-h700-rg40xxh out/frontend-h700-rg35xx-plus; do python3 -I tests/check_frontend.py --package $f || exit 1; done"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"

@@ -5371,7 +5371,8 @@ class TestSystemLists(unittest.TestCase):
     def test_the_games_readme_rows_are_the_chips_list(self):
         """Every chip's README (rendered from frontend/templates/games-readme.txt.in) lists its systems, Ports last
         (the RK3326's has the H700's two lines: Ports on every device)."""
-        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh")):
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
+                             ("h700", "rg35xx-plus")):
             with open(os.path.join(rendered(chip, device), "games-readme.txt")) as fh:
                 rows = re.findall(r"^Roms/(\w+)/ ", fh.read(), re.M)
             self.assertEqual(rows, self.sl.chip_systems(chip), (chip, device))
@@ -5388,6 +5389,14 @@ class TestSystemLists(unittest.TestCase):
         self.assertEqual(rg34, want)
         self.assertEqual(len(sp) - len(rg34), 1)
         self.assertNotIn("lid", "\n".join(rg34))
+
+    def test_the_other_models_readmes(self):
+        """The RG35XX Plus has no lid: the RG34XX's README."""
+        def text(device=None):
+            with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
+                return fh.read()
+        rg34 = text("rg34xx")
+        self.assertEqual(text("rg35xx-plus"), rg34)
 
     def test_the_rg40xxh_readme_is_the_rg34xxs(self):
         """The RG40XXH has no lid either: its GAMES README is the RG34XX's."""

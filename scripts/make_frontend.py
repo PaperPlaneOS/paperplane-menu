@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Assembles a chip's frontend folder for PaperPlane's image builder. Run with:
-python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh]
+python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
@@ -17,6 +17,8 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
                      the RG34XX's values (frontend/chips/h700.json devices.rg34xx).
   --device rg40xxh   with --platform h700: out/frontend-h700-rg40xxh, with the RG40XXH's values (devices.rg40xxh:
                      GAMES's README, and retroarch.cfg's buttons and sticks for its gamepad).
+  --device NAME      the other H700 models the same way (rg35xx-plus):
+                     out/frontend-h700-NAME with devices.NAME's values.
 Options for builds other than the shipping one:
   --no-assets        without RetroArch's assets
   --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then offers the two Hangar
@@ -102,7 +104,9 @@ CHIPS = {
         "devices": {"rg34xx": {"out": "out/frontend-h700-rg34xx",
                                "model": "RG34XX"},
                     "rg40xxh": {"out": "out/frontend-h700-rg40xxh",
-                                "model": "RG40XXH"}},
+                                "model": "RG40XXH"},
+                    "rg35xx-plus": {"out": "out/frontend-h700-rg35xx-plus",
+                                    "model": "RG35XX Plus"}},
     },
 }
 EXECUTABLE = ("pp-menu", "pp-media", "retroarch")

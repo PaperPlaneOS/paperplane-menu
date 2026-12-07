@@ -1,5 +1,5 @@
 {
-  "comment": "The H700's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): every H700 handheld (the RG SP; the RG34XX and the RG40XXH with their device values below). Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
+  "comment": "The H700's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): every H700 handheld (the RG SP; the other models with their device values below). Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
   "values": {
     "header": [
       "# PaperPlane: RetroArch settings for the RG SP (platform h700). On the read-only",
@@ -212,6 +212,11 @@
           "  Tap Power: sleep, and the game carries on when you wake it."
         ]
       }
+    },
+    "rg35xx-plus": {
+      "comment": "The RG35XX Plus: no lid and no sticks, as the RG34XX.",
+      "like": "rg34xx",
+      "values": {}
     }
   }
 }

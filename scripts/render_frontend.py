@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A chip's frontend files from the templates: frontend/templates/*.in with the chip's values
 (frontend/chips/<chip>.json, a device's own values over them under "devices"). Run with:
-python3 -I scripts/render_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh] [--out DIR]
+python3 -I scripts/render_frontend.py [--platform rk3326|h700] [--device NAME] [--out DIR]
 
 Files (TEMPLATES): retroarch.cfg, retroarch-protected.cfg, etc/asound.conf and GAMES's README.txt (games-readme.txt).
 The packer (scripts/make_frontend.py) renders them into the chip's folder; make_ra_defaults.sh and the tests take them
@@ -31,7 +31,8 @@ class RenderError(Exception):
 
 
 def values(chip, device=None):
-    """The chip's values with the device's over them, and the ones made from them."""
+    """The chip's values with the device's over them, and the ones made from them. A device with "like" takes that
+    device's values first (one level: the device it names has no "like" of its own), then its own."""
     with open(os.path.join(ROOT, "frontend", "chips", chip + ".json")) as fh:
         doc = json.load(fh)
     v = dict(doc["values"])
@@ -39,6 +40,12 @@ def values(chip, device=None):
         devices = doc.get("devices", {})
         if device not in devices:
             raise RenderError(f"frontend/chips/{chip}.json has no device {device}")
+        like = devices[device].get("like")
+        if like is not None:
+            if like not in devices or "like" in devices[like]:
+                raise RenderError(f"frontend/chips/{chip}.json: {device}: like names {like!r}, which must be a device "
+                                  "with no like of its own")
+            v.update(devices[like]["values"])
         v.update(devices[device]["values"])
     for name, number in v.get("buttons", []):
         v[f"{name}_btn"] = number
