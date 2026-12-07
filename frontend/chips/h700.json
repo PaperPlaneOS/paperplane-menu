@@ -221,6 +221,23 @@
     "rg35xx-sp": {
       "comment": "The RG35XX SP: a lid and no sticks, as the RG SP (the chip's values).",
       "values": {}
+    },
+    "rg40xxv": {
+      "comment": "The RG40XX V: the RG40XXH's gamepad (H700 Gamepad, the same buttons with L3 and R3) with one stick, the left. Its joypad node reports four axes as ROCKNIX's does (the driver names axes by index); 2 RX and 3 RY read the multiplexer's unused inputs, so player 1 binds the left stick only.",
+      "like": "rg40xxh",
+      "values": {
+        "sticks_why": [
+          "# Stick: joydev axes in ABS_ code order, 0 X and 1 Y, the one stick (the node's axes ABS_X, ABS_Y,",
+          "# -1800..1800), + right and down as the device tree inverts them (ROCKNIX's tree). The node also",
+          "# reports 2 RX and 3 RY, the multiplexer's inputs no stick uses: no bind here."
+        ],
+        "axes": [
+          ["l_x_plus", "+0"],
+          ["l_x_minus", "-0"],
+          ["l_y_plus", "+1"],
+          ["l_y_minus", "-1"]
+        ]
+      }
     }
   }
 }

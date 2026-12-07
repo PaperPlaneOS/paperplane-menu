@@ -536,10 +536,18 @@ class TestAutoconfig(unittest.TestCase):
                                           "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
     def test_the_other_models_retroarch_cfg(self):
-        """The RG35XX Plus's and RG35XX SP's are the RG SP's (gpio-keys, no sticks)."""
+        """The RG40XX V's retroarch.cfg is the RG40XXH's with the left stick's axes only (one stick; the node's RX and RY
+        are bound nowhere here). The RG35XX Plus's and RG35XX SP's are the RG SP's (gpio-keys, no sticks)."""
         def ra(device):
             return cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
                                     "retroarch.cfg"))
+        h = ra("rg40xxh")
+        v = ra("rg40xxv")
+        self.assertEqual({k: v[k] for k in v if k.endswith("_axis")},
+                         {f"input_player1_{s}_{d}_axis": f"{'+' if d == 'plus' else '-'}{i}"
+                          for i, s in enumerate(("l_x", "l_y")) for d in ("plus", "minus")})
+        self.assertEqual({k: x for k, x in v.items() if not k.endswith("_axis")},
+                         {k: x for k, x in h.items() if not k.endswith("_axis")})
         for device in ("rg35xx-plus", "rg35xx-sp",):
             self.assertEqual(ra(device), cfg(RA_CFG), device)
 
@@ -717,7 +725,7 @@ class TestTemplates(unittest.TestCase):
 
     def test_every_chip_and_device_renders_every_file(self):
         for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
-                             ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp")):
+                             ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp"), ("h700", "rg40xxv")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():
