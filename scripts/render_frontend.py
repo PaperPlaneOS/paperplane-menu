@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A chip's frontend files from the templates: frontend/templates/*.in with the chip's values
 (frontend/chips/<chip>.json, a device's own values over them under "devices"). Run with:
-python3 -I scripts/render_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh|rg40xxh-lpddr3] [--out DIR]
+python3 -I scripts/render_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh] [--out DIR]
 
 Files (TEMPLATES): retroarch.cfg, retroarch-protected.cfg, etc/asound.conf and GAMES's README.txt (games-readme.txt).
 The packer (scripts/make_frontend.py) renders them into the chip's folder; make_ra_defaults.sh and the tests take them
@@ -39,13 +39,7 @@ def values(chip, device=None):
         devices = doc.get("devices", {})
         if device not in devices:
             raise RenderError(f"frontend/chips/{chip}.json has no device {device}")
-        # A device whose frontend is another's (same_as: the RG40XXH's LPDDR3 units) takes that device's values.
-        entry = devices[device]
-        if "same_as" in entry:
-            entry = devices.get(entry["same_as"])
-            if not entry or "same_as" in entry:
-                raise RenderError(f"frontend/chips/{chip}.json: {device}: same_as names no device with values")
-        v.update(entry["values"])
+        v.update(devices[device]["values"])
     for name, number in v.get("buttons", []):
         v[f"{name}_btn"] = number
     v["hotkeys"] = hotkey_lines(v)

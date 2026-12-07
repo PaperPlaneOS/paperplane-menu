@@ -212,10 +212,6 @@
           "  Tap Power: sleep, and the game carries on when you wake it."
         ]
       }
-    },
-    "rg40xxh-lpddr3": {
-      "comment": "The RG40XXH with LPDDR3 memory (PaperPlane's devices/rg40xxh-lpddr3): the same frontend as the RG40XXH.",
-      "same_as": "rg40xxh"
     }
   }
 }

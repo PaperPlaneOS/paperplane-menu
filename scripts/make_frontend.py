@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Assembles a chip's frontend folder for PaperPlane's image builder. Run with:
-python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh|rg40xxh-lpddr3]
+python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device rg34xx|rg40xxh]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
@@ -16,8 +16,7 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
   --device rg34xx    with --platform h700: out/frontend-h700-rg34xx, the same files with GAMES's README rendered with
                      the RG34XX's values (frontend/chips/h700.json devices.rg34xx).
   --device rg40xxh   with --platform h700: out/frontend-h700-rg40xxh, with the RG40XXH's values (devices.rg40xxh:
-                     GAMES's README, and retroarch.cfg's buttons and sticks for its gamepad); rg40xxh-lpddr3 the same
-                     files in out/frontend-h700-rg40xxh-lpddr3.
+                     GAMES's README, and retroarch.cfg's buttons and sticks for its gamepad).
 Options for builds other than the shipping one:
   --no-assets        without RetroArch's assets
   --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then offers the two Hangar
@@ -103,10 +102,7 @@ CHIPS = {
         "devices": {"rg34xx": {"out": "out/frontend-h700-rg34xx",
                                "model": "RG34XX"},
                     "rg40xxh": {"out": "out/frontend-h700-rg40xxh",
-                                "model": "RG40XXH"},
-                    # PaperPlane's LPDDR3 RG40XXH (its own device for its loader): the RG40XXH's files.
-                    "rg40xxh-lpddr3": {"out": "out/frontend-h700-rg40xxh-lpddr3",
-                                       "model": "RG40XXH"}},
+                                "model": "RG40XXH"}},
     },
 }
 EXECUTABLE = ("pp-menu", "pp-media", "retroarch")

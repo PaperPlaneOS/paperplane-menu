@@ -516,24 +516,24 @@ class TestAutoconfig(unittest.TestCase):
         n = joydev_numbers(codes)
         label = {"b": 304, "a": 305, "y": 307, "x": 308, "l": 310, "r": 311, "l2": 312, "r2": 313, "select": 314,
                  "start": 315, "l3": 317, "r3": 318, "up": 544, "down": 545, "left": 546, "right": 547}
-        for device in ("rg40xxh", "rg40xxh-lpddr3"):
-            h7 = cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
-                                  "retroarch.cfg"))
-            self.assertEqual({k: v for k, v in h7.items() if k.startswith("input_player1_") and k.endswith("_btn")},
-                             {f"input_player1_{name}_btn": str(n[code]) for name, code in label.items()}, device)
-            self.assertEqual(h7["input_enable_hotkey_btn"], str(n[316]))
-            self.assertEqual((h7["input_menu_toggle_btn"], h7["input_exit_emulator_btn"]), (str(n[308]), str(n[315])))
-            self.assertEqual({k: v for k, v in h7.items() if k.endswith("_axis")},
-                             {f"input_player1_{s}_{d}_axis": f"{'+' if d == 'plus' else '-'}{i}"
-                              for i, s in enumerate(("l_x", "l_y", "r_x", "r_y")) for d in ("plus", "minus")})
-            # Everything else as the RG SP's: only the D-pad's numbers differ, L3, R3 and the axes are added.
-            sp = cfg(RA_CFG)
-            axes = {k for k in h7 if k.endswith("_axis")}
-            self.assertEqual({k for k in set(h7) | set(sp) if h7.get(k) != sp.get(k)},
-                             {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes |
-                             {"input_state_slot_decrease_btn", "input_state_slot_increase_btn"})  # Menu+Left/Right: its D-pad
-            self.assertEqual(cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend",
-                                              "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
+        device = "rg40xxh"
+        h7 = cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend", "paperplane",
+                              "retroarch.cfg"))
+        self.assertEqual({k: v for k, v in h7.items() if k.startswith("input_player1_") and k.endswith("_btn")},
+                         {f"input_player1_{name}_btn": str(n[code]) for name, code in label.items()})
+        self.assertEqual(h7["input_enable_hotkey_btn"], str(n[316]))
+        self.assertEqual((h7["input_menu_toggle_btn"], h7["input_exit_emulator_btn"]), (str(n[308]), str(n[315])))
+        self.assertEqual({k: v for k, v in h7.items() if k.endswith("_axis")},
+                         {f"input_player1_{s}_{d}_axis": f"{'+' if d == 'plus' else '-'}{i}"
+                          for i, s in enumerate(("l_x", "l_y", "r_x", "r_y")) for d in ("plus", "minus")})
+        # Everything else as the RG SP's: only the D-pad's numbers differ, L3, R3 and the axes are added.
+        sp = cfg(RA_CFG)
+        axes = {k for k in h7 if k.endswith("_axis")}
+        self.assertEqual({k for k in set(h7) | set(sp) if h7.get(k) != sp.get(k)},
+                         {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes |
+                         {"input_state_slot_decrease_btn", "input_state_slot_increase_btn"})  # Menu+Left/Right: its D-pad
+        self.assertEqual(cfg(os.path.join(render_frontend.write("h700", device), "overlay", "frontend",
+                                          "paperplane", "retroarch-protected.cfg")), cfg(RA_PROTECTED))
 
     def test_the_pro_controller_profile_is_joydevs_order_of_hid_nintendo(self):
         """A Bluetooth pad in PC mode is a "Pro Controller" (its keys 304, 305, 307-318,
@@ -696,8 +696,7 @@ class TestTemplates(unittest.TestCase):
     chip's values (scripts/render_frontend.py); no copy kept by hand per chip or device."""
 
     def test_every_chip_and_device_renders_every_file(self):
-        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
-                             ("h700", "rg40xxh-lpddr3")):
+        for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():

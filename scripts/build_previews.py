@@ -31,7 +31,7 @@ PPIMG = os.path.join(ROOT, "out", "theme-tools", "ppimg")
 # (PaperPlane's devices/<name>/device.json display). The RK3326's one frontend serves the A10 Mini V4 and the R36S.
 SCREENS = {
     "rk3326": {None: ["720x540", "640x480"]},
-    "h700": {None: ["720x480"], "rg34xx": ["720x480"], "rg40xxh": ["640x480"], "rg40xxh-lpddr3": ["640x480"]},
+    "h700": {None: ["720x480"], "rg34xx": ["720x480"], "rg40xxh": ["640x480"]},
 }
 # The themes, by their word in settings.txt (src/core/settings.c): the picker's items.
 THEMES = ["art-book-next", "hangar-grid", "hangar-list"]

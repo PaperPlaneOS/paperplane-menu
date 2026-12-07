@@ -5352,13 +5352,11 @@ class TestSystemLists(unittest.TestCase):
         self.assertNotIn("lid", "\n".join(rg34))
 
     def test_the_rg40xxh_readme_is_the_rg34xxs(self):
-        """The RG40XXH has no lid either: its GAMES README is the RG34XX's, for both of PaperPlane's RG40XXH devices
-        (the LPDDR3 one takes the RG40XXH's files, same_as)."""
+        """The RG40XXH has no lid either: its GAMES README is the RG34XX's."""
         with open(os.path.join(rendered("h700", "rg34xx"), "games-readme.txt")) as fh:
             rg34 = fh.read()
-        for device in ("rg40xxh", "rg40xxh-lpddr3"):
-            with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
-                self.assertEqual(fh.read(), rg34, device)
+        with open(os.path.join(rendered("h700", "rg40xxh"), "games-readme.txt")) as fh:
+            self.assertEqual(fh.read(), rg34)
 
     def test_the_lists(self):
         """Nintendo 64 after Super Nintendo and Dreamcast after 32X, with their two cores, on both chips (the V4, the
