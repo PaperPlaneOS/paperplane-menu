@@ -111,10 +111,15 @@ int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *ou
 
 	struct dirent *e;
 	unsigned seen = 0;
+	int ports = exts && exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS);
 	while ((e = readdir(d))) {
 		if ((++seen & 0xFF) == 0 && pause_check) pause_check();
 		int is_dir = entry_is_dir(d, e);
-		if (is_dir) l.media_dirs |= pp_media_dir_kind(e->d_name); /* no extra read: it is in this stream */
+		if (is_dir) { /* no extra read: it is in this stream */
+			unsigned kind = pp_media_dir_kind(e->d_name);
+			l.media_dirs |= kind;
+			if (ports && pp_name_visible(e->d_name, 1, NULL)) l.media_dirs |= MD_PORT_DIRS; /* a folder other lists show */
+		}
 		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
 		if (l.count >= MAX_ITEMS) break;
 		size_t len = strlen(e->d_name);

@@ -6,7 +6,8 @@
  * that exists wins:
  *   picture: boxart/<game>.png, boxart/<game>.jpg, boxart/<game>.jpeg, .media/<game>.png
  *   clip:    video/<game>.mp4, .videos/<game>.mp4
- * (two common conventions, both in the game's own folder). */
+ * (two common conventions, both in the game's own folder). In the Ports folder (MD_PORT_DIRS), a script none of
+ * these has a picture for gets its port's own (port_art.h). */
 #ifndef PP_MEDIA_INDEX_H
 #define PP_MEDIA_INDEX_H
 

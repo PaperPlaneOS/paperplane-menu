@@ -42,7 +42,7 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
   src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c
 # The media index, the clips and the button sounds (src/features/uisound.h), linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
-SRC_MEDIA = src/features/media_index.c src/features/media.c src/features/uisound.c
+SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/uisound.c
 # The systems grid, the icons and the accent presets, after that. List view
 # and the first frame never run the grid or the icons.
 SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c
@@ -94,11 +94,11 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
   $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
-UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
+UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c
-SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c \
+SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c

@@ -1872,6 +1872,28 @@ def _media_video_only(c):
             c.settings_row("game_video") + "press LEFT\npress B\npress A\nwait\nsleep 300\nsnap video-off\nquit\n")
 
 
+@scene("media-ports")
+def _media_ports(c):
+    """Ports: each script's picture from its port's folder (src/features/port_art.h), the user's box art first."""
+    ports = os.path.join(c.games, "Roms", "PORTS")
+    for n in ("Cover Port", "Mine", "No Picture", "Shot Port"):
+        write(os.path.join(ports, n + ".sh"), "#!/bin/bash\n")
+
+    def port(folder, script, image):
+        write(os.path.join(ports, folder, "port.json"),
+              '{"version": 4, "items": ["%s", "%s/"], "attr": {"image": %s}}' % (script, folder, image))
+    port("coverport", "Cover Port.sh", '{"screenshot": "screenshot.png", "covers": ["cover.png"]}')
+    write(os.path.join(ports, "coverport", "cover.png"), png_bytes(200, 300, (0x40, 0xB0, 0x50, 0xFF)))
+    write(os.path.join(ports, "coverport", "screenshot.png"), png_bytes(320, 240, (0xE0, 0x30, 0x20, 0xFF)))
+    port("mine", "Mine.sh", '{"screenshot": "screenshot.png", "covers": []}')
+    write(os.path.join(ports, "mine", "screenshot.png"), png_bytes(320, 240, (0xE0, 0x30, 0x20, 0xFF)))
+    write(os.path.join(ports, "boxart", "Mine.png"), png_bytes(180, 260, (0xE0, 0xC0, 0x20, 0xFF)))
+    port("shotport", "Shot Port.sh", '{"screenshot": "screenshot.jpg", "cover": null}')
+    shutil.copy(c.media("art-blue.jpg"), os.path.join(ports, "shotport", "screenshot.jpg"))
+    return (OPEN + "press A\nwait\nwaitart\nsnap cover\npress DOWN\nwaitart\nsnap boxart\npress DOWN\nsnap none\n"
+            "press DOWN\nwaitart\nsnap screenshot\nquit\n")
+
+
 # ---- running ----
 
 # Scenes that wait long (seconds, about): started first.

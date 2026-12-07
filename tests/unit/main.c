@@ -23,6 +23,9 @@ int main(void)
 	test_idle();
 	test_battery();
 	test_media_index();
+	test_port_json();
+	test_port_gameinfo();
+	test_port_art();
 	test_settings_view_accent();
 	test_settings_theme();
 	test_settings_theme_saved();

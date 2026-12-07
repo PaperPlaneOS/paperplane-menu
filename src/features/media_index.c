@@ -6,6 +6,7 @@
 #include <strings.h>
 
 #include "media_index.h"
+#include "port_art.h"
 
 #define MAX_MEDIA 200000u
 
@@ -36,9 +37,10 @@ struct buf {
 	size_t used, cap;
 };
 
+/* a/c, or a alone when c is NULL. */
 static long buf_add(struct buf *b, const char *a, const char *c)
 {
-	size_t la = strlen(a), lc = strlen(c), need = la + 1 + lc + 1;
+	size_t la = strlen(a), lc = c ? strlen(c) : 0, need = la + (c ? 1 + lc : 0) + 1;
 	if (b->used + need > b->cap) {
 		size_t cap = b->cap ? b->cap : 4096;
 		while (b->used + need > cap) cap *= 2;
@@ -49,10 +51,30 @@ static long buf_add(struct buf *b, const char *a, const char *c)
 	}
 	long at = (long)b->used;
 	memcpy(b->p + b->used, a, la);
-	b->p[b->used + la] = '/';
-	memcpy(b->p + b->used + la + 1, c, lc + 1);
+	if (c) {
+		b->p[b->used + la] = '/';
+		memcpy(b->p + b->used + la + 1, c, lc + 1);
+	} else {
+		b->p[b->used + la] = 0;
+	}
 	b->used += need;
 	return at;
+}
+
+/* port_art.h's pictures, into the pool and the art column. */
+struct port_found {
+	struct buf *pool;
+	struct pp_media_index *ix;
+};
+
+static int port_found(void *ctx, size_t item, const char *rel)
+{
+	struct port_found *pf = ctx;
+	long at = buf_add(pf->pool, rel, NULL);
+	if (at < 0) return -1;
+	pf->ix->art[item] = (uint32_t)at + 1;
+	pf->ix->n_art++;
+	return 0;
 }
 
 /* Case-insensitive, then rank: equal names sort together, the winner first. */
@@ -166,6 +188,13 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 	}
 	free(lists[0].c);
 	free(lists[1].c);
+	lists[0].c = lists[1].c = NULL;
+	/* Ports: the scripts without a picture of the user's get their port's own (port_art.h). The candidates above
+	 * point into the pool, so this comes after them: the pool may move now. */
+	if (l->media_dirs & MD_PORT_DIRS) {
+		struct port_found pf = { &pool, out };
+		if (pp_port_art_find(dir, l, out->art, port_found, &pf) < 0) goto oom;
+	}
 	out->pool = pool.p;
 	return 0;
 oom:
