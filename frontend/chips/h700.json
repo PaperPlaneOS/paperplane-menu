@@ -238,6 +238,13 @@
           ["l_y_minus", "-1"]
         ]
       }
+    },
+    "rgcubexx": {
+      "comment": "The RG CubeXX: the RG40XXH's gamepad and two sticks (all four axes inverted in its tree, as the RG40XXH's); a 720x720 screen, so the GAMES README's picture size is the box the theme draws there (out of the 720x720 layout).",
+      "like": "rg40xxh",
+      "values": {
+        "boxart_size": "300 x 416"
+      }
     }
   }
 }
