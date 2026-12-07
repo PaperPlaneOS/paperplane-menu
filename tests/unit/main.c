@@ -18,6 +18,11 @@ int main(void)
 	test_resume();
 	test_resume_screen();
 	test_recent();
+	test_saves_dirs();
+	test_saves_layout_move();
+	test_saves_layout_cut();
+	test_options_keep();
+	test_cards_seed();
 	test_idle();
 	test_battery();
 	test_media_index();

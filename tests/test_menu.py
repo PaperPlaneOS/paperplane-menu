@@ -121,10 +121,24 @@ resume_quit() {
   echo "resume $r" >> "$PAPERPLANE_RUN/ra-args"
   echo "$r" > "$PAPERPLANE_RUN/resume-result"; echo "PP_RESUME save=$r"
 }
-# 0008-game-switcher.patch's part. At a quit with PP_SWITCHER_FRAME and no resume request: the auto state in States
-# (FAKE_SWITCHER_RESULT=ok, the default) and, with FAKE_SWITCHER_FRAME, that frame file at the path; or that result as it
-# is (fresh and unsupported with the frame too; none, failed why=x), in the result file, the log and ra-switcher.
+# 0008-game-switcher.patch's part. At a quit with PP_SWITCHER_FRAME and no resume request: the auto state in the state
+# folder (FAKE_SWITCHER_RESULT=ok, the default) and, with FAKE_SWITCHER_FRAME, that frame file at the path; or that
+# result as it is (fresh and unsupported with the frame too; none, failed why=x), in the result file, the log and
+# ra-switcher. The state folder as RetroArch takes it: savestate_directory from the last --appendconfig file that names
+# a folder there (the menu's runtime file: States/<system>), else GAMES/States.
 for a; do game=$a; done
+sdir="$PAPERPLANE_GAMES/States"; prev=
+for a; do
+  if [ "$prev" = --appendconfig ]; then
+    rest=$a
+    while [ -n "$rest" ]; do
+      f=${rest%%|*}; if [ "$f" = "$rest" ]; then rest=; else rest=${rest#*|}; fi
+      v=$(sed -n 's/^savestate_directory = "\\(.*\\)"$/\\1/p' "$f" 2>/dev/null | tail -n 1)
+      if [ -n "$v" ] && [ -d "$v" ]; then sdir=$v; fi
+    done
+  fi
+  prev=$a
+done
 switcher_quit() {
   [ -n "$PP_SWITCHER_FRAME" ] || return 0
   r=${FAKE_SWITCHER_RESULT:-ok}
@@ -135,8 +149,8 @@ switcher_quit() {
     fi ;;
   esac
   if [ "$r" = ok ]; then
-    st="$PAPERPLANE_GAMES/States/$(basename "$game" | sed 's/[.][^.]*$//').state.auto"
-    mkdir -p "$PAPERPLANE_GAMES/States" && printf 'a switcher state' > "$st"
+    st="$sdir/$(basename "$game" | sed 's/[.][^.]*$//').state.auto"
+    mkdir -p "$sdir" && printf 'a switcher state' > "$st"
     r="ok bytes=16 raw=16 ms=1 $sc state=$st"
   elif [ "$r" = fresh ] || [ "$r" = unsupported ]; then r="$r $sc"; fi
   echo "switcher $r" >> "$PAPERPLANE_RUN/ra-switcher"
@@ -961,6 +975,11 @@ class TestSystemsSettingsAndPower(Base):
         opts = os.path.join(self.games, "PaperPlane", "core-options-SGB.cfg")
         self.assertIn(f'system_directory = "{self.games}/Bios/SGB"', cfg)
         self.assertIn(f'core_options_path = "{opts}"', cfg)
+        # Saves and states in the system's own folders (saves_layout.h), made at the launch.
+        self.assertIn(f'savefile_directory = "{self.games}/Saves/SGB"\nsavestate_directory = "{self.games}/States/SGB"\n',
+                      cfg)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Saves", "SGB")))
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "States", "SGB")))
         with open(opts) as fh:
             self.assertEqual(fh.read(), 'mgba_gb_model = "Super Game Boy"\nmgba_sgb_borders = "ON"\n')
         with open(os.path.join(self.run_dir, "ra-args")) as fh:
@@ -972,6 +991,8 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
             cfg = fh.read()
         self.assertIn(f'system_directory = "{self.games}/Bios"\n', cfg)  # GBA: no Bios/GBA folder
+        self.assertIn(f'savefile_directory = "{self.games}/Saves/GBA"\nsavestate_directory = "{self.games}/States/GBA"\n',
+                      cfg)
         self.assertNotIn("core_options_path", cfg)
         self.assertNotIn("video_font_enable", cfg)  # a game keeps retroarch.cfg's: no notifications
         with open(opts) as fh:
@@ -991,7 +1012,7 @@ class TestSystemsSettingsAndPower(Base):
                 ("DC", "flycastvl_libretro.so",
                  'reicast_synchronous_rendering = "disabled"\nreicast_enable_dsp = "disabled"\n'
                  'reicast_anisotropic_filtering = "off"\nreicast_cable_type = "TV (Composite)"\n'
-                 'reicast_language = "English"\n',
+                 'reicast_language = "English"\nreicast_per_content_vmus = "All VMUs"\n',
                  "waitall\npress DOWN\npress A\nwait\npress A\nquit\n")):
             r = self.menu.go(script)
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -1030,6 +1051,10 @@ class TestSystemsSettingsAndPower(Base):
                 cfg = fh.read()
             self.assertIn('system_directory = "/frontend/paperplane/system"\n', cfg)
             self.assertIn(f'core_options_path = "{opts}"', cfg)
+            # PSP's saves at Saves itself, PPSSPP's memory stick root (Saves/PSP/SAVEDATA); its states in States/PSP.
+            self.assertIn(f'savefile_directory = "{self.games}/Saves"\nsavestate_directory = "{self.games}/States/PSP"\n',
+                          cfg)
+            self.assertFalse(os.path.exists(os.path.join(self.games, "Saves", "PSP", "PSP")))
             self.assertNotIn("audio_driver", cfg)
             self.assertEqual(cfg.count("audio_latency"), 1)
             self.assertIn('audio_latency = "128"\n', cfg)
@@ -2079,7 +2104,7 @@ PROTECTED = ["video_driver", "video_context_driver", "video_fullscreen", "video_
              "video_autoswitch_refresh_rate", "video_refresh_rate", "audio_driver", "audio_device", "audio_enable",
              "audio_out_rate", "input_driver", "input_joypad_driver", "input_autodetect_enable", "input_max_users",
              "input_player1_joypad_index", "libretro_directory", "system_directory", "savefile_directory",
-             "savestate_directory", "cache_directory", "core_options_path", "global_core_options",
+             "savestate_directory", "screenshot_directory", "cache_directory", "core_options_path", "global_core_options",
              "sort_savefiles_enable", "sort_savestates_enable", "sort_savefiles_by_content_enable",
              "sort_savestates_by_content_enable", "rgui_config_directory", "input_remapping_directory",
              "menu_driver", "menu_show_restart_retroarch", "load_dummy_on_core_shutdown", "log_to_file"]
@@ -2292,6 +2317,10 @@ class TestRetroArchSettings(Base):
             runtime = fh.read()
         self.assertIn(f'system_directory = "{self.games}/Bios"\n', runtime)
         self.assertNotIn("core_options_path", runtime)
+        # No game: retroarch.cfg's Saves and States (saves_layout.h); the screenshots' folder made.
+        self.assertNotIn("savefile_directory", runtime)
+        self.assertNotIn("savestate_directory", runtime)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Screenshots")))
         # Notifications: retroarch.cfg's (on, as upstream), for games and RetroArch's own menu alike.
         self.assertNotIn("video_font_enable", runtime)
         # Back on the same Settings row, with nothing else changed. (The display line below the
@@ -2790,7 +2819,7 @@ class TestSwitcher(Base):
         touch(self.rom, b"rom bytes")
         self.recent = os.path.join(self.games, "PaperPlane", "recent")
         self.list = os.path.join(self.recent, "recent.txt")
-        self.state = os.path.join(self.games, "States", "Metroid (USA).state.auto")
+        self.state = os.path.join(self.games, "States", "GBA", "Metroid (USA).state.auto")
         self.frame = os.path.join(self.tmp, "frame.screen")
         touch(self.frame, ppsc(16, 12))
 
@@ -2942,7 +2971,7 @@ class TestSwitcher(Base):
     def test_left_right_slide_and_chain(self):
         # Right and Left slide (a run of moving frames, its test-log line); held Right chains to the last game, at the
         # same frame as stepping there one press at a time; Left at the first game does nothing.
-        games = [(f"G{i}.gba", os.path.join(self.games, "States", f"G{i}.state.auto"), ppsc(16, 12, colour=0x1F << i))
+        games = [(f"G{i}.gba", os.path.join(self.games, "States", "GBA", f"G{i}.state.auto"), ppsc(16, 12, colour=0x1F << i))
                  for i in range(4)]
         self.card(*games)
         out = self.go(self.OPEN + "press LEFT\nsleep 300\ndown RIGHT\nsleep 900\nup RIGHT\nwaitswitcher\nsnap held\n"
@@ -2982,6 +3011,55 @@ class TestSwitcher(Base):
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         self.assertNotIn("load ", self.ra_args())
 
+    def test_dreamcast_exit_state_in_its_folder_and_a_resumes_it(self):
+        """A Dreamcast game (an .m3u) on the RK3326 (one player: A1): its card a copy of the shared Bios/DC/dc card, named
+        after the playlist, in Saves/DC; its exit state in States/DC, named in Recent games; A resumes from it, and
+        the card is not copied again."""
+        m3u = os.path.join(self.games, "Roms", "DC", "Shenmue", "Shenmue.m3u")
+        touch(m3u, b"Shenmue (Disc 1).chd\n")
+        touch(os.path.join(self.games, "Bios", "DC", "dc", "vmu_save_A1.bin"), b"shared card")
+        dc = "waitall\npress DOWN\npress A\nwait\npress A\nwait\npress A\nwaitlog menu_back\n"  # DC, Shenmue/, the .m3u
+        out = self.go(dc + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
+        self.assertIn(m3u, self.ra_args())
+        self.assertIn("dc_cards_seeded count=1", out)
+        with open(os.path.join(self.games, "Saves", "DC", "Shenmue.A1.bin"), "rb") as fh:
+            self.assertEqual(fh.read(), b"shared card")
+        state = os.path.join(self.games, "States", "DC", "Shenmue.state.auto")
+        self.assertTrue(os.path.exists(state))
+        e = self.entries()[0]
+        self.assertEqual((e["game"], e["system"], e["state"]), (m3u, "DC", state))
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertIn("switcher_launch system=DC resume=1", out)
+        self.assertIn("load " + state, self.ra_args())
+        self.assertNotIn("dc_cards_seeded", out)
+
+    def test_a_card_from_the_earlier_layout_resumes_from_the_moved_state(self):
+        """A card whose saves and states are at the top of Saves/ and States/ (saves_layout.h): at the start they move
+        into the system's folders, the list names the moved state, A resumes from it, and the launch names the
+        system's folders. The next start moves nothing."""
+        old = os.path.join(self.games, "States", "Metroid (USA).state.auto")
+        save = os.path.join(self.games, "Saves", "Metroid (USA).srm")
+        touch(save, b"sram")
+        self.card((self.ROM, old, ppsc(16, 12)))
+        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertRegex(out, r"saves_layout done=1 moved=2 copied=0 kept=0 failed=0 recent=1 ms=\d+\n")
+        self.assertFalse(os.path.exists(old) or os.path.exists(save))
+        with open(os.path.join(self.games, "Saves", "GBA", "Metroid (USA).srm"), "rb") as fh:
+            self.assertEqual(fh.read(), b"sram")
+        self.assertIn("switcher_launch system=GBA resume=1", out)
+        self.assertIn("load " + self.state, self.ra_args())
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            cfg = fh.read()
+        self.assertIn(f'savefile_directory = "{self.games}/Saves/GBA"\nsavestate_directory = "{self.games}/States/GBA"\n',
+                      cfg)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Screenshots")))
+        with open(os.path.join(self.games, "PaperPlane", "saves-layout.txt")) as fh:
+            self.assertEqual(fh.read(), "version=1\n")
+        touch(old, b"put back by hand")
+        out = self.go(self.OPEN + "quit\n")
+        self.assertNotIn("saves_layout", out)
+        self.assertTrue(os.path.exists(old))
+
     def fb(self, name):
         """A frame as scanout memory."""
         return frames_to_png.load(os.path.join(self.frames, name + ".fb"))
@@ -2990,7 +3068,7 @@ class TestSwitcher(Base):
         """Two games, the first with a frame shown at 640x480 (written again before each run: a game's exit replaces
         it)."""
         self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))),
-                  ("Next.gba", os.path.join(self.games, "States", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
+                  ("Next.gba", os.path.join(self.games, "States", "GBA", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
 
     def test_a_zooms_while_retroarch_starts(self):
         # RetroArch starts at A, nothing drawn before it: the zoom held part way (PP_ABN_FREEZE: never over) does not
@@ -3165,7 +3243,7 @@ class TestSwitcher(Base):
         self.assertIn("switcher_launch system=GBA resume=0 fresh=state_missing", out)
 
     def test_x_takes_a_game_off_and_keeps_its_state(self):
-        other = os.path.join(self.games, "States", "Other.state.auto")
+        other = os.path.join(self.games, "States", "GBA", "Other.state.auto")
         self.card((self.ROM, self.state, ppsc(16, 12)), ("Other.gba", other, ppsc(8, 8)))
         frame0 = os.path.join(self.recent, "frame0.screen")
         out = self.go(self.OPEN + "press X\nwaitlog switcher_remove\nwaitswitcher\nsnap after\npress B\nquit\n")
@@ -3175,7 +3253,7 @@ class TestSwitcher(Base):
         self.assertTrue(os.path.exists(self.state))
 
     def test_a_failed_save_keeps_the_entry_and_none_changes_nothing(self):
-        other = os.path.join(self.games, "States", "Zelda.state.auto")
+        other = os.path.join(self.games, "States", "GBA", "Zelda.state.auto")
         self.card(("Zelda.gba", other, ppsc(8, 8)), (self.ROM, self.state, ppsc(16, 12)))
         before = self.entries()
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "none"})  # Metroid is the first game listed

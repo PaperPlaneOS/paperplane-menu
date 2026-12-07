@@ -195,14 +195,15 @@ static void test_fileops_rules(void)
 
 	/* Protection, without case as FAT. */
 	CHECK_EQ(pp_fo_protection(""), FO_KEEP);
-	static const char *const keep[] = { "Roms", "roms", "ROMS", "Bios", "Saves", "States", "Roms/GBA", "ROMS/gba",
+	static const char *const keep[] = { "Roms", "roms", "ROMS", "Bios", "Saves", "States", "Screenshots", "screenshots",
+	                                    "Roms/GBA", "ROMS/gba",
 	                                    "Roms/PICO8", "Roms/SEGACD", NULL };
 	for (int i = 0; keep[i]; i++) CHECK_EQ(pp_fo_protection(keep[i]), FO_KEEP);
 	static const char *const ro[] = { "PaperPlane", "paperplane", "PaperPlane/logs", "PaperPlane/settings.txt",
 	                                  "PAPERPLANE/wifi/x", NULL };
 	for (int i = 0; ro[i]; i++) CHECK_EQ(pp_fo_protection(ro[i]), FO_READONLY);
 	static const char *const free_[] = { "Roms/GBA/x.gba", "Roms/GBA/sub", "Roms/Other", "Roms/GBA2", "PaperPlaneX",
-	                                     "Bios/gba_bios.bin", "Saves/x.srm", "Music", "README.txt", NULL };
+	                                     "Bios/gba_bios.bin", "Saves/x.srm", "Saves/GBA", "States/GBA", "Screenshots/x.png", "Music", "README.txt", NULL };
 	for (int i = 0; free_[i]; i++) CHECK_EQ(pp_fo_protection(free_[i]), FO_FREE);
 	CHECK(!pp_fo_can_change(""));
 	CHECK(!pp_fo_can_change("Roms"));

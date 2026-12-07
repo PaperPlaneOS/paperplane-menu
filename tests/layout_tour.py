@@ -236,7 +236,7 @@ class Card:
         for d in (self.games, self.run, self.frames, self.cores):
             os.makedirs(d, exist_ok=True)
         # The folders the menu makes on a new card, made here so that their dates are known.
-        for d in ("Bios", "PaperPlane", "Roms", "Saves", "States"):
+        for d in ("Bios", "PaperPlane", "Roms", "Saves", "Screenshots", "States"):
             os.makedirs(os.path.join(self.games, d), exist_ok=True)
         for s in self.systems:
             os.makedirs(os.path.join(self.games, "Roms", s), exist_ok=True)
@@ -832,7 +832,7 @@ def recent_card(c, games):
         c.games_in(system, rom)
         path = os.path.join(c.games, "Roms", system, rom)
         stem = os.path.splitext(rom)[0]
-        state = os.path.join(c.games, "States", stem + ".state.auto")
+        state = os.path.join(c.games, "States", system, stem + ".state.auto")
         write(state, "a state")
         name = "none"
         if frame:

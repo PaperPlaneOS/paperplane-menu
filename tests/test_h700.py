@@ -550,7 +550,7 @@ class TestGames(Base):
                    'parallel-n64-gfxplugin-accuracy = "veryhigh"\nparallel-n64-pak1 = "memory"\n')
     DC_OPTIONS = ('reicast_synchronous_rendering = "disabled"\nreicast_enable_dsp = "disabled"\n'
                   'reicast_anisotropic_filtering = "off"\nreicast_cable_type = "TV (Composite)"\n'
-                  'reicast_language = "English"\n')
+                  'reicast_language = "English"\nreicast_per_content_vmus = "All VMUs"\n')
 
     def n64_and_dc_card(self):
         for system, name in (("SNES", "Game.sfc"), ("N64", "Game.z64"), ("32X", "Game.32x"), ("DC", "Game.gdi"),
@@ -596,6 +596,37 @@ class TestGames(Base):
         self.assertIn("game_launch system=DC core=", r.stdout)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
 
+    def test_dreamcast_cards_per_game_from_the_shared_ones(self):
+        """Dreamcast's memory cards per game in Saves/DC (src/core/systems.c PP_DC_CARDS): an options file from before
+        gets the line, the user's other lines kept, and a value changed in RetroArch is put back at the next launch.
+        The first launch copies each shared card there is (the H700's four players: A1 to D1) to the game's own name,
+        the shared cards untouched; a later launch copies nothing and keeps what the game wrote."""
+        self.n64_and_dc_card()
+        opts = os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")
+        before = self.DC_OPTIONS.replace('reicast_per_content_vmus = "All VMUs"\n', "").replace(
+            'reicast_enable_dsp = "disabled"', 'reicast_enable_dsp = "enabled"')
+        write(opts, before)
+        shared = os.path.join(self.games, "Bios", "DC", "dc")
+        for port in ("A1", "B1", "C1", "D1"):
+            write(os.path.join(shared, "vmu_save_%s.bin" % port), "card " + port)
+        script = "wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\npress A\nquit\n"
+        r, args, runtime = self.launched(script)
+        self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
+        saves = os.path.join(self.games, "Saves", "DC")
+        self.assertIn('savefile_directory = "%s"\n' % saves, runtime)
+        self.assertIn('savestate_directory = "%s/States/DC"\n' % self.games, runtime)
+        for port in ("A1", "B1", "C1", "D1"):
+            self.assertEqual(read(os.path.join(saves, "Game.%s.bin" % port)), "card " + port)
+            self.assertEqual(read(os.path.join(shared, "vmu_save_%s.bin" % port)), "card " + port)
+        self.assertIn("dc_cards_seeded count=4", r.stdout)
+        write(os.path.join(saves, "Game.A1.bin"), "saved in the game")
+        write(opts, read(opts).replace('"All VMUs"', '"disabled"'))
+        r, args, runtime = self.launched(script)
+        self.assertNotIn("dc_cards_seeded", r.stdout)
+        self.assertEqual(read(os.path.join(saves, "Game.A1.bin")), "saved in the game")
+        self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
+        self.assertEqual(sorted(n for n in os.listdir(saves) if n.startswith(".")), [])
+
     def test_dreamcast_settings_on_a_new_card(self):
         """A Dreamcast game on a card without its options file: written with PaperPlane's settings, the language
         English; RetroArch's threaded ALSA driver for this game only, in the launch's runtime file
@@ -609,6 +640,8 @@ class TestGames(Base):
         self.assertEqual(runtime.count("audio_driver"), 1)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
         self.assertNotIn("audio_latency", runtime)
+        self.assertNotIn("dc_cards_seeded", r.stdout)  # no shared card: the core makes a new, empty one
+        self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "DC")), [])
 
     def test_no_core_for_a_system(self):
         self.games_in("GBA", "Game.gba")
@@ -4390,7 +4423,7 @@ class TestHdmi(Sleepy):
         """A cable in, and one GBA game in Recent games with a state and a 720x480 frame."""
         self.cable(True)
         rom = os.path.join(self.games, "Roms", "GBA", "Game.gba")
-        state = os.path.join(self.games, "States", "Game.state.auto")
+        state = os.path.join(self.games, "States", "GBA", "Game.state.auto")
         folder = os.path.join(self.games, "PaperPlane", "recent")
         write(rom, "")
         write(state, "a state")

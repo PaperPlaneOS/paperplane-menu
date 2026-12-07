@@ -52,8 +52,9 @@ Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like 
               PC Engine CD: syscard3.pce (needed for CD games only).
               Dreamcast: dc_boot.bin and dc_flash.bin in Bios/DC/dc/ (optional).
               GBA, Super Game Boy, Pokemon Mini: optional; each core has its own.
-Saves/        In-game saves.
-States/       Save states.
+Saves/        In-game saves, a folder per system (Saves/GBA/, ...).
+States/       Save states, a folder per system.
+Screenshots/  Screenshots.
 
 PaperPlane/logs/                     Timing and crash logs. boot-NNNNN.txt, one for each boot.
 PaperPlane/settings.txt              What the Settings page sets. Safe to delete.

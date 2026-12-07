@@ -5,8 +5,8 @@
 # RGUI's "Save Current Configuration"). Those four lines are then set back to retroarch.cfg's values, so the file is
 # what a save on the device writes when nothing was changed. Checked: the same bytes from --menu and from a
 # game, and with another HOME. The folders retroarch.cfg names exist, as on the device: RetroArch replaces a missing
-# cores, saves or states folder by its own default when it loads the settings, which would put those three in every
-# saved file. PaperPlane's Mesa and glvnd's run-time libraries (libEGL.so.1, libGLESv2.so.2) at /, as on the roots.
+# cores, saves or states folder by its own default, and empties a missing screenshots folder, when it loads the
+# settings, which would put those four in every saved file. PaperPlane's Mesa and glvnd's run-time libraries (libEGL.so.1, libGLESv2.so.2) at /, as on the roots.
 set -eu
 : "${CHIP:?}"
 tar -xzf /mesa/mesa-install.tar.gz -C /
@@ -14,7 +14,7 @@ cp -a /mesa/glvnd/usr/. /usr/
 ldconfig
 W=/tmp/radef
 rm -rf $W /frontend /run/user/0 /mnt/games
-mkdir -p $W /frontend/paperplane/cores /run/user/0 /mnt/games/Bios /mnt/games/Saves /mnt/games/States /mnt/games/PaperPlane
+mkdir -p $W /frontend/paperplane/cores /run/user/0 /mnt/games/Bios /mnt/games/Saves /mnt/games/States /mnt/games/Screenshots /mnt/games/PaperPlane
 cp /out/retroarch /frontend/paperplane/retroarch
 cp /in/retroarch.cfg /frontend/paperplane/retroarch.cfg
 printf 'video_driver = "null"\nvideo_context_driver = ""\naudio_driver = "null"\nconfig_save_on_exit = "true"\n' > $W/gen.cfg

@@ -272,7 +272,9 @@ class Device(unittest.TestCase):
         runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
         self.assertIn(runtime + "|" + self.games + "/PaperPlane/retroarch-append.cfg", args)
         with open(runtime) as fh:
-            self.assertEqual(fh.read(), f'video_refresh_rate = "61.708"\nsystem_directory = "{self.games}/Bios"\n')
+            self.assertEqual(fh.read(), f'video_refresh_rate = "61.708"\nsystem_directory = "{self.games}/Bios"\n'
+                                        f'savefile_directory = "{self.games}/Saves/GBA"\n'
+                                        f'savestate_directory = "{self.games}/States/GBA"\n')
         # Battery from the real sysfs paths, after the first frame.
         self.assertIn("battery_first pct=42 status=discharging ac=-1 usb=0 mv=3712", log)  # 7.2: no AC supply
         self.assertLess(log.index("first_frame"), log.index("battery_first"))

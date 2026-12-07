@@ -319,7 +319,7 @@ class TestPspSaves(Psp):
 
     def card(self, standalone, state=True):
         """recent.txt with the game, its state by the emulator named, and a frame."""
-        st = self.auto if standalone else os.path.join(self.games, "States", "Game.state.auto")
+        st = self.auto if standalone else os.path.join(self.games, "States", "PSP", "Game.state.auto")
         if state:
             write(st, "a state")
         write_bytes(os.path.join(self.games, "PaperPlane", "recent", "f.screen"), ppsc(16, 12))

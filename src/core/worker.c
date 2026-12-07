@@ -32,6 +32,7 @@
 #include "tz.h"
 #include "worker.h"
 #include "readahead.h"
+#include "saves_layout.h"
 #include "testlog.h"
 
 struct pp_startup pp_startup;
@@ -748,6 +749,16 @@ static void *worker_main(void *arg)
 	ensure_dir(root, "States");
 	ensure_dir(root, "Bios");
 	ensure_append_config(root);
+	/* Saves and states by system (saves_layout.h): the earlier layout's files moved once per card, before the
+	 * settings, so before any game, the resume boot's included, can start. Later starts: one look-up. */
+	{
+		struct pp_saves_layout_result r;
+		uint64_t t_move = pp_now_ms();
+		int rc = pp_saves_layout_move(root, pp_systems, pp_system_count, &r);
+		if (r.ran)
+			pp_log_event("saves_layout", "done=%d moved=%d copied=%d kept=%d failed=%d recent=%d ms=%llu", rc == 0,
+			             r.moved, r.copied, r.kept, r.failed, r.recent, (unsigned long long)(pp_now_ms() - t_move));
+	}
 	/* RetroArch's settings saved on GAMES: known now, so that a launch reads nothing for it. */
 	{
 		char cfg[600];

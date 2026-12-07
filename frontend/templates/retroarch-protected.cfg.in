@@ -27,12 +27,13 @@ input_max_users = "@max_users@"
 @autoconfig_protected@
 input_player1_joypad_index = "0"
 
-# ---- Folders. The runtime file, read after this one, sets the BIOS folder and core options
-# file for the system being started.
+# ---- Folders. The runtime file, read after this one, sets the BIOS folder, the save and state
+# folders and the core options file for the system being started.
 libretro_directory = "/frontend/paperplane/cores"
 system_directory = "/mnt/games/Bios"
 savefile_directory = "/mnt/games/Saves"
 savestate_directory = "/mnt/games/States"
+screenshot_directory = "/mnt/games/Screenshots"
 cache_directory = "/tmp"
 core_options_path = "/mnt/games/PaperPlane/core-options.cfg"
 global_core_options = "true"

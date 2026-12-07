@@ -11,12 +11,14 @@ struct pp_system {
 	 * file, PaperPlane/core-options-<folder>.cfg, written with these lines the first time. */
 	const char *core_options;
 	/* PP_SYS_F_PORTS: not a RetroArch system but Ports (ports.h): core NULL, each entry a script bash runs.
-	 * PP_SYS_F_GPU_TOP: the GPU at its top clock while one of its games runs (kernel_mainline.h pp_gpu_game_top). A row
-	 * without either has 0. */
+	 * PP_SYS_F_GPU_TOP: the GPU at its top clock while one of its games runs (kernel_mainline.h pp_gpu_game_top).
+	 * PP_SYS_F_GAME_CARDS: Dreamcast's memory cards, one set per game in the save folder, each new one seeded from the
+	 * shared card at the launch (saves_layout.h pp_cards_seed; systems.c PP_DC_CARDS). A row without any has 0. */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
 #define PP_SYS_F_GPU_TOP 2u
+#define PP_SYS_F_GAME_CARDS 4u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's
@@ -50,6 +52,16 @@ const char *pp_system_ra_settings(const struct pp_system *sys);
 /* RetroArch's system folder for this system's games, or NULL: then Bios/<folder>/ if that folder exists, else Bios/
  * (main.c write_runtime_cfg). systems.c. */
 const char *pp_system_dir(const struct pp_system *sys);
+
+/* 1 when RetroArch's save folder for this system's games is GAMES/Saves itself rather than Saves/<folder>/
+ * (saves_layout.h): PSP, whose core keeps its memory stick there. systems.c. */
+int pp_system_saves_at_root(const struct pp_system *sys);
+
+/* A line of core_options this system's options file must always have, or NULL: added to a file written before it,
+ * and put back when RetroArch has changed it (main.c core_options_file, saves_layout.h pp_options_keep). Dreamcast:
+ * its memory cards per game in its save folder (systems.c PP_DC_CARDS); its launch then seeds each new card from the
+ * shared one (saves_layout.h pp_cards_seed). systems.c. */
+const char *pp_system_kept_option(const struct pp_system *sys);
 
 #define PP_MAX_SYSTEMS 32
 

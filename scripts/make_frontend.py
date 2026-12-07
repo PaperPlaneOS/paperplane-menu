@@ -55,7 +55,7 @@ def cores_of(chip):
 
 
 # PaperPlane/retroarch-files: where RetroArch's online updater puts what it downloads (retroarch.cfg).
-OTHER_DIRS = ["Bios", "Saves", "States", "PaperPlane", "PaperPlane/logs", "PaperPlane/retroarch-files"]
+OTHER_DIRS = ["Bios", "Saves", "States", "Screenshots", "PaperPlane", "PaperPlane/logs", "PaperPlane/retroarch-files"]
 
 
 def game_dirs(chip):

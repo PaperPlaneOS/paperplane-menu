@@ -37,6 +37,7 @@
 #include "ra_config.h"
 #include "resume.h"
 #include "recent.h"
+#include "saves_layout.h"
 #include "switcher.h"
 #include "listing.h"
 #include "settings.h"
@@ -1410,11 +1411,16 @@ static int find_core(const struct pp_system *sys, char *out, size_t len)
 }
 
 /* A system's own core options, written once with what it needs. Later changes, made in RetroArch
- * or by RetroArch itself, are kept. */
+ * or by RetroArch itself, are kept, but for the one line the system always keeps (systems.h
+ * pp_system_kept_option), added to a file from before and put back after a change. */
 static void core_options_file(const struct pp_system *sys, char *out, size_t len)
 {
 	snprintf(out, len, "%s/PaperPlane/core-options-%s.cfg", pp_games_root(), sys->folder);
-	if (access(out, F_OK) == 0) return;
+	if (access(out, F_OK) == 0) {
+		const char *kept = pp_system_kept_option(sys);
+		if (kept && pp_options_keep(out, kept) < 0) pp_log("core options %s: %s", out, strerror(errno));
+		return;
+	}
 	int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0) { pp_log("core options %s: %s", out, strerror(errno)); return; }
 	size_t n = strlen(sys->core_options);
@@ -1431,7 +1437,7 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
  * 0006-pad-port-map.patch and 0007-pad-hotkey.patch. Set before each launch. */
 static int g_pad_shared;
 
-static const char *write_runtime_cfg(const struct pp_system *sys)
+static const char *write_runtime_cfg(const struct pp_system *sys, const char *rom)
 {
 	static char path[300];
 	char text[RUNTIME_CFG_MAX], dir[600];
@@ -1449,6 +1455,25 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
 	if (!own && (!sys || !is_dir(dir))) snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
 	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
+	/* Saves and states: the system's own folders (saves_layout.h), made now if missing; RetroArch's own menu with no
+	 * game keeps retroarch.cfg's. The screenshots' folder is made for either. */
+	{
+		char saves[600], states[600];
+		if (pp_saves_dirs(pp_games_root(), sys, saves, sizeof saves, states, sizeof states) == 0) {
+			n += snprintf(text + n, sizeof text - (size_t)n, "savefile_directory = \"%s\"\nsavestate_directory = \"%s\"\n",
+			              saves, states);
+			/* Dreamcast's cards per game: each new one a copy of the shared card in the system folder (dir), or
+			 * else in Bios/ itself, where Flycast keeps dc/ when it was given Bios/: on vfat, a Bios/dc made that
+			 * way is also Bios/DC (names without case), and from then on dir. */
+			if (rom && (sys->flags & PP_SYS_F_GAME_CARDS)) {
+				char bios[600];
+				snprintf(bios, sizeof bios, "%s/Bios", pp_games_root());
+				const char *const from[] = { dir, strcmp(dir, bios) ? bios : NULL, NULL };
+				int c = pp_cards_seed(saves, from, rom);
+				if (c) pp_log_event("dc_cards_seeded", "count=%d", c);
+			}
+		}
+	}
 	if (sys && sys->core_options) {
 		core_options_file(sys, dir, sizeof dir);
 		n += snprintf(text + n, sizeof text - (size_t)n, "core_options_path = \"%s\"\n", dir);
@@ -2231,7 +2256,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (!g_sw_exit) vsync_stop();
 	g_vsync_in_game = 1;
 	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
-	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
+	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL, req ? req->rom : NULL);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
 	} else {
