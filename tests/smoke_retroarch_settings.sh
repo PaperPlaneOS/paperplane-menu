@@ -26,7 +26,7 @@ need /repo/out/cores/gpsp_libretro.so /repo/out/retroarch/retroarch-defaults.cfg
   /repo/out/frontend-files/rk3326/overlay/frontend/paperplane/retroarch.cfg \
   /repo/out/frontend-files/rk3326/overlay/frontend/paperplane/retroarch-protected.cfg
 W=/tmp/rasmoke
-rm -rf $W /mnt/games; mkdir -p $W /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Bios
+rm -rf $W /mnt/games; mkdir -p $W /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Screenshots /mnt/games/Bios
 # The cores folder retroarch.cfg names, as on the device (RetroArch replaces a missing one).
 mkdir -p /frontend/paperplane/cores
 cd $W

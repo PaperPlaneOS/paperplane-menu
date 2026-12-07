@@ -18,7 +18,7 @@ LD=/ref/libs/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1
 FE=/frontend/paperplane
 fail=0
 rm -rf /frontend /mnt/games /run/user/0 /tmp/smoke
-mkdir -p $FE /mnt/games/Bios /mnt/games/Saves /mnt/games/States /mnt/games/PaperPlane /run/user/0 /tmp/smoke
+mkdir -p $FE /mnt/games/Bios /mnt/games/Saves /mnt/games/States /mnt/games/Screenshots /mnt/games/PaperPlane /run/user/0 /tmp/smoke
 W=/tmp/smoke
 
 # The folder as PaperPlane's builder stages it (run_smoke_h700_frontend.sh unpacks the zip on the

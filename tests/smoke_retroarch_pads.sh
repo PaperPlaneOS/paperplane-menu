@@ -24,7 +24,7 @@ need() {
 }
 W=/tmp/rapads
 D=$W/dev
-rm -rf $W /mnt/games; mkdir -p $W/run $D/names /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Bios
+rm -rf $W /mnt/games; mkdir -p $W/run $D/names /mnt/games/PaperPlane /mnt/games/Saves /mnt/games/States /mnt/games/Screenshots /mnt/games/Bios
 mkdir -p /frontend/paperplane/cores
 tar -xzf /mesa/mesa-install.tar.gz -C / && cp -a /mesa/glvnd/usr/. /usr/ && ldconfig
 if [ "$CHIP" = h700 ]; then BIN=/repo/out/h700-retroarch/retroarch; else BIN=/repo/out/retroarch/retroarch; fi

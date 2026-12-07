@@ -38,7 +38,7 @@ started() {
   echo "RA-RESUME-SMOKE-FAILED ${CHIP}"; exit 1
 }
 W=/tmp/raresume
-rm -rf $W /mnt/games; mkdir -p $W/run /mnt/games/PaperPlane/resume /mnt/games/Saves /mnt/games/States /mnt/games/Bios
+rm -rf $W /mnt/games; mkdir -p $W/run /mnt/games/PaperPlane/resume /mnt/games/Saves /mnt/games/States /mnt/games/Screenshots /mnt/games/Bios
 mkdir -p /frontend/paperplane/cores
 cd $W
 python3 -I /repo/tests/make_test_roms.py $W/roms >/dev/null
