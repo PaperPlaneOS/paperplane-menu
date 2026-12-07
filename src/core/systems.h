@@ -12,13 +12,18 @@ struct pp_system {
 	const char *core_options;
 	/* PP_SYS_F_PORTS: not a RetroArch system but Ports (ports.h): core NULL, each entry a script bash runs.
 	 * PP_SYS_F_GPU_TOP: the GPU at its top clock while one of its games runs (kernel_mainline.h pp_gpu_game_top).
-	 * PP_SYS_F_GAME_CARDS: Dreamcast's memory cards, one set per game in the save folder, each new one seeded from the
-	 * shared card at the launch (saves_layout.h pp_cards_seed; systems.c PP_DC_CARDS). A row without any has 0. */
+	 * PP_SYS_F_GAME_CARDS: Dreamcast's memory cards, one set per game in the save folder (systems.c PP_DC_CARDS, the
+	 * line its options file keeps: pp_system_kept_option).
+	 * PP_SYS_F_BIOS_FOLDER: RetroArch's system folder is always Bios/<folder>, made when missing (main.c
+	 * write_runtime_cfg), never Bios/: its core keeps its files in a folder of its own under the system folder
+	 * (Flycast VL: dc/), and on vfat, whose names have no case, a Bios/dc made with Bios/ as the system folder would
+	 * then be taken for Bios/DC. A row without any has 0. */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
 #define PP_SYS_F_GPU_TOP 2u
 #define PP_SYS_F_GAME_CARDS 4u
+#define PP_SYS_F_BIOS_FOLDER 8u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's
@@ -59,8 +64,7 @@ int pp_system_saves_at_root(const struct pp_system *sys);
 
 /* A line of core_options this system's options file must always have, or NULL: added to a file written before it,
  * and put back when RetroArch has changed it (main.c core_options_file, saves_layout.h pp_options_keep). Dreamcast:
- * its memory cards per game in its save folder (systems.c PP_DC_CARDS); its launch then seeds each new card from the
- * shared one (saves_layout.h pp_cards_seed). systems.c. */
+ * its memory cards per game in its save folder (systems.c PP_DC_CARDS). systems.c. */
 const char *pp_system_kept_option(const struct pp_system *sys);
 
 #define PP_MAX_SYSTEMS 32

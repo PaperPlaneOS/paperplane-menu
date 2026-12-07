@@ -3012,18 +3012,23 @@ class TestSwitcher(Base):
         self.assertNotIn("load ", self.ra_args())
 
     def test_dreamcast_exit_state_in_its_folder_and_a_resumes_it(self):
-        """A Dreamcast game (an .m3u) on the RK3326 (one player: A1): its card a copy of the shared Bios/DC/dc card, named
-        after the playlist, in Saves/DC; its exit state in States/DC, named in Recent games; A resumes from it, and
-        the card is not copied again."""
+        """A Dreamcast game (an .m3u) on a card with no Bios/DC: the launch makes Bios/DC and names it as the system
+        folder (systems.h PP_SYS_F_BIOS_FOLDER), its saves in Saves/DC and states in States/DC; nothing is copied
+        into Saves/DC (each game's card is the core's own, new). Its exit state is named in Recent games, A resumes
+        from it, and that launch has the same system folder."""
         m3u = os.path.join(self.games, "Roms", "DC", "Shenmue", "Shenmue.m3u")
         touch(m3u, b"Shenmue (Disc 1).chd\n")
-        touch(os.path.join(self.games, "Bios", "DC", "dc", "vmu_save_A1.bin"), b"shared card")
+        self.assertFalse(os.path.exists(os.path.join(self.games, "Bios", "DC")))
         dc = "waitall\npress DOWN\npress A\nwait\npress A\nwait\npress A\nwaitlog menu_back\n"  # DC, Shenmue/, the .m3u
-        out = self.go(dc + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
+        self.go(dc + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
         self.assertIn(m3u, self.ra_args())
-        self.assertIn("dc_cards_seeded count=1", out)
-        with open(os.path.join(self.games, "Saves", "DC", "Shenmue.A1.bin"), "rb") as fh:
-            self.assertEqual(fh.read(), b"shared card")
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            first = fh.read()
+        self.assertIn(f'system_directory = "{self.games}/Bios/DC"\n', first)
+        self.assertIn(f'savefile_directory = "{self.games}/Saves/DC"\nsavestate_directory = "{self.games}/States/DC"\n',
+                      first)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Bios", "DC")))
+        self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "DC")), [])
         state = os.path.join(self.games, "States", "DC", "Shenmue.state.auto")
         self.assertTrue(os.path.exists(state))
         e = self.entries()[0]
@@ -3031,34 +3036,8 @@ class TestSwitcher(Base):
         out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
         self.assertIn("switcher_launch system=DC resume=1", out)
         self.assertIn("load " + state, self.ra_args())
-        self.assertNotIn("dc_cards_seeded", out)
-
-    def test_a_card_from_the_earlier_layout_resumes_from_the_moved_state(self):
-        """A card whose saves and states are at the top of Saves/ and States/ (saves_layout.h): at the start they move
-        into the system's folders, the list names the moved state, A resumes from it, and the launch names the
-        system's folders. The next start moves nothing."""
-        old = os.path.join(self.games, "States", "Metroid (USA).state.auto")
-        save = os.path.join(self.games, "Saves", "Metroid (USA).srm")
-        touch(save, b"sram")
-        self.card((self.ROM, old, ppsc(16, 12)))
-        out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
-        self.assertRegex(out, r"saves_layout done=1 moved=2 copied=0 kept=0 failed=0 recent=1 ms=\d+\n")
-        self.assertFalse(os.path.exists(old) or os.path.exists(save))
-        with open(os.path.join(self.games, "Saves", "GBA", "Metroid (USA).srm"), "rb") as fh:
-            self.assertEqual(fh.read(), b"sram")
-        self.assertIn("switcher_launch system=GBA resume=1", out)
-        self.assertIn("load " + self.state, self.ra_args())
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
-            cfg = fh.read()
-        self.assertIn(f'savefile_directory = "{self.games}/Saves/GBA"\nsavestate_directory = "{self.games}/States/GBA"\n',
-                      cfg)
-        self.assertTrue(os.path.isdir(os.path.join(self.games, "Screenshots")))
-        with open(os.path.join(self.games, "PaperPlane", "saves-layout.txt")) as fh:
-            self.assertEqual(fh.read(), "version=1\n")
-        touch(old, b"put back by hand")
-        out = self.go(self.OPEN + "quit\n")
-        self.assertNotIn("saves_layout", out)
-        self.assertTrue(os.path.exists(old))
+            self.assertEqual(fh.read(), first)
 
     def fb(self, name):
         """A frame as scanout memory."""

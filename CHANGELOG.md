@@ -49,4 +49,4 @@ What changed in the PaperPlane menu, newest first.
 - **Logs:** one log per boot on `GAMES/PaperPlane/logs/`, the newest 100 kept. On test boots the kernel's log after
   each game is kept too, without network names or addresses.
 - **Saves by system:** saves and states in a folder per system (`Saves/GBA/`, `States/GBA/`), screenshots in
-  `Screenshots/`. Saves and states already on the card move there at the first start.
+  `Screenshots/`.

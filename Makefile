@@ -67,8 +67,8 @@ SRC_FILES = src/features/fileops.c src/features/files_screen.c
 # Resume into game (src/features/resume.h): the marker and the core's identity, read by the worker after the
 # settings and written after a game that powers off: never before the first frame.
 SRC_RESUME = src/features/resume.c
-# Saves and states by system (src/features/saves_layout.h): the worker's one move per card after mounting GAMES, and
-# each launch's folders: never before the first frame.
+# Saves and states by system (src/features/saves_layout.h): each launch's folders and the options line a system keeps:
+# never before the first frame.
 SRC_SAVES = src/features/saves_layout.c
 # The game switcher (src/features/switcher.h, recent.h): Recent games and its list, after a game and on Fn/Menu: never
 # before the first frame.
@@ -122,7 +122,7 @@ host: $(HOSTOUT)/pp-menu-host
 # check.
 $(HOSTOUT)/pp-unit: $(SRC_UNIT) $(HDR) tests/unit/unit.h
 	mkdir -p $(HOSTOUT)
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(INC) -DPP_FO_TEST_HOOKS -DPP_SAVES_TEST_HOOKS -pthread -o $@ $(SRC_UNIT) $(CHIP_TABLES) -lm
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(INC) -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_UNIT) $(CHIP_TABLES) -lm
 
 unit: $(HOSTOUT)/pp-unit
 	@[ "$(PLATFORM)" = rk3326 ] || { echo "make unit: rk3326 only (its battery and device tree tests are the RK3326's)"; exit 1; }

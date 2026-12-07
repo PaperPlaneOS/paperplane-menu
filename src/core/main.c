@@ -1437,7 +1437,7 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
  * 0006-pad-port-map.patch and 0007-pad-hotkey.patch. Set before each launch. */
 static int g_pad_shared;
 
-static const char *write_runtime_cfg(const struct pp_system *sys, const char *rom)
+static const char *write_runtime_cfg(const struct pp_system *sys)
 {
 	static char path[300];
 	char text[RUNTIME_CFG_MAX], dir[600];
@@ -1449,30 +1449,28 @@ static const char *write_runtime_cfg(const struct pp_system *sys, const char *ro
 	else
 		n += snprintf(text + n, sizeof text - (size_t)n, "# refresh rate unknown on fb0: retroarch.cfg's value stands\n");
 	/* BIOS files: Bios/<system folder>/ if that folder exists, otherwise Bios/; a system with files of its own on the
-	 * image (systems.c pp_system_dir: PSP's PPSSPP files) gets that folder. */
+	 * image (systems.c pp_system_dir: PSP's PPSSPP files) gets that folder; a system whose core keeps its files in a
+	 * folder of its own under the system folder (PP_SYS_F_BIOS_FOLDER: Dreamcast's dc/) always Bios/<system folder>/,
+	 * made when missing. */
 	const char *own = sys ? pp_system_dir(sys) : NULL;
 	if (own) snprintf(dir, sizeof dir, "%s", own);
 	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
-	if (!own && (!sys || !is_dir(dir))) snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
+	if (!own && sys && (sys->flags & PP_SYS_F_BIOS_FOLDER)) {
+		char bios[600];
+		snprintf(bios, sizeof bios, "%s/Bios", pp_games_root());
+		if (mkdir(bios, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", bios, strerror(errno));
+		if (mkdir(dir, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", dir, strerror(errno));
+	} else if (!own && (!sys || !is_dir(dir))) {
+		snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
+	}
 	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
 	/* Saves and states: the system's own folders (saves_layout.h), made now if missing; RetroArch's own menu with no
 	 * game keeps retroarch.cfg's. The screenshots' folder is made for either. */
 	{
 		char saves[600], states[600];
-		if (pp_saves_dirs(pp_games_root(), sys, saves, sizeof saves, states, sizeof states) == 0) {
+		if (pp_saves_dirs(pp_games_root(), sys, saves, sizeof saves, states, sizeof states) == 0)
 			n += snprintf(text + n, sizeof text - (size_t)n, "savefile_directory = \"%s\"\nsavestate_directory = \"%s\"\n",
 			              saves, states);
-			/* Dreamcast's cards per game: each new one a copy of the shared card in the system folder (dir), or
-			 * else in Bios/ itself, where Flycast keeps dc/ when it was given Bios/: on vfat, a Bios/dc made that
-			 * way is also Bios/DC (names without case), and from then on dir. */
-			if (rom && (sys->flags & PP_SYS_F_GAME_CARDS)) {
-				char bios[600];
-				snprintf(bios, sizeof bios, "%s/Bios", pp_games_root());
-				const char *const from[] = { dir, strcmp(dir, bios) ? bios : NULL, NULL };
-				int c = pp_cards_seed(saves, from, rom);
-				if (c) pp_log_event("dc_cards_seeded", "count=%d", c);
-			}
-		}
 	}
 	if (sys && sys->core_options) {
 		core_options_file(sys, dir, sizeof dir);
@@ -2256,7 +2254,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (!g_sw_exit) vsync_stop();
 	g_vsync_in_game = 1;
 	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
-	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL, req ? req->rom : NULL);
+	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
 	} else {

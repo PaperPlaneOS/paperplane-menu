@@ -81,9 +81,10 @@ static const char sgb_options[] =
 /* Dreamcast's memory cards: one set per game, <game>.A1.bin ... D1.bin in the save folder (Saves/DC), the content's
  * name being the launched file's without its extension (an .m3u's for a playlist), in place of the shared
  * <system folder>/dc/vmu_save_A1.bin ... (Flycast VL's reicast_per_content_vmus, core/stdclass.cpp
- * get_writable_vmu_path at the pin). A line every options file keeps (pp_system_kept_option): a file from before
- * gets it, and a change made in RetroArch is put back at the next launch. Each new card starts as a copy of the
- * shared one (saves_layout.h pp_cards_seed). */
+ * get_writable_vmu_path at the pin). A new card starts formatted and empty (the core's own). A line every options
+ * file keeps (pp_system_kept_option): a file from before gets it, and a change made in RetroArch is put back at the
+ * next launch. The system folder is always Bios/DC (PP_SYS_F_BIOS_FOLDER), so the BIOS, flash and shared files are
+ * in Bios/DC/dc/, as the games README says. */
 #define PP_DC_CARDS "reicast_per_content_vmus = \"All VMUs\"\n"
 #define PP_SYS_DC     { "DC",     "Dreamcast",                   "flycastvl_libretro.so", \
 	(const char *const[]){ "chd", "cdi", "gdi", "cue", "m3u", NULL }, \
@@ -92,7 +93,7 @@ static const char sgb_options[] =
 	"reicast_anisotropic_filtering = \"off\"\n" \
 	"reicast_cable_type = \"TV (Composite)\"\n" \
 	PP_DC_LANGUAGE \
-	PP_DC_CARDS, PP_SYS_F_GAME_CARDS }
+	PP_DC_CARDS, PP_SYS_F_GAME_CARDS | PP_SYS_F_BIOS_FOLDER }
 
 /* PSP, on every chip: PPSSPP with its emulated resolution (1x), its JIT and fast memory (its defaults, written so the
  * file says them), and speed settings: frames skipped only when the game falls behind (auto frameskip, which a

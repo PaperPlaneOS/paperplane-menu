@@ -596,36 +596,32 @@ class TestGames(Base):
         self.assertIn("game_launch system=DC core=", r.stdout)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
 
-    def test_dreamcast_cards_per_game_from_the_shared_ones(self):
+    def test_dreamcast_cards_per_game_and_its_system_folder(self):
         """Dreamcast's memory cards per game in Saves/DC (src/core/systems.c PP_DC_CARDS): an options file from before
         gets the line, the user's other lines kept, and a value changed in RetroArch is put back at the next launch.
-        The first launch copies each shared card there is (the H700's four players: A1 to D1) to the game's own name,
-        the shared cards untouched; a later launch copies nothing and keeps what the game wrote."""
+        Nothing is copied into Saves/DC (each game's cards are the core's own, new); the shared cards stay. The system
+        folder is Bios/DC, where the BIOS is (Bios/DC/dc/dc_boot.bin), at the first launch and the next."""
         self.n64_and_dc_card()
         opts = os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")
         before = self.DC_OPTIONS.replace('reicast_per_content_vmus = "All VMUs"\n', "").replace(
             'reicast_enable_dsp = "disabled"', 'reicast_enable_dsp = "enabled"')
         write(opts, before)
         shared = os.path.join(self.games, "Bios", "DC", "dc")
-        for port in ("A1", "B1", "C1", "D1"):
-            write(os.path.join(shared, "vmu_save_%s.bin" % port), "card " + port)
+        write(os.path.join(shared, "dc_boot.bin"), "bios")
+        write(os.path.join(shared, "vmu_save_A1.bin"), "card A1")
         script = "wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\npress A\nquit\n"
-        r, args, runtime = self.launched(script)
+        r, args, first = self.launched(script)
         self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
         saves = os.path.join(self.games, "Saves", "DC")
-        self.assertIn('savefile_directory = "%s"\n' % saves, runtime)
-        self.assertIn('savestate_directory = "%s/States/DC"\n' % self.games, runtime)
-        for port in ("A1", "B1", "C1", "D1"):
-            self.assertEqual(read(os.path.join(saves, "Game.%s.bin" % port)), "card " + port)
-            self.assertEqual(read(os.path.join(shared, "vmu_save_%s.bin" % port)), "card " + port)
-        self.assertIn("dc_cards_seeded count=4", r.stdout)
-        write(os.path.join(saves, "Game.A1.bin"), "saved in the game")
+        self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, first)
+        self.assertIn('savefile_directory = "%s"\n' % saves, first)
+        self.assertIn('savestate_directory = "%s/States/DC"\n' % self.games, first)
+        self.assertEqual(os.listdir(saves), [])
+        self.assertEqual(sorted(os.listdir(shared)), ["dc_boot.bin", "vmu_save_A1.bin"])
         write(opts, read(opts).replace('"All VMUs"', '"disabled"'))
         r, args, runtime = self.launched(script)
-        self.assertNotIn("dc_cards_seeded", r.stdout)
-        self.assertEqual(read(os.path.join(saves, "Game.A1.bin")), "saved in the game")
         self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
-        self.assertEqual(sorted(n for n in os.listdir(saves) if n.startswith(".")), [])
+        self.assertEqual(runtime, first)
 
     def test_dreamcast_settings_on_a_new_card(self):
         """A Dreamcast game on a card without its options file: written with PaperPlane's settings, the language
@@ -640,8 +636,11 @@ class TestGames(Base):
         self.assertEqual(runtime.count("audio_driver"), 1)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
         self.assertNotIn("audio_latency", runtime)
-        self.assertNotIn("dc_cards_seeded", r.stdout)  # no shared card: the core makes a new, empty one
         self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "DC")), [])
+        # No Bios/DC on the card: made, and the system folder all the same (never Bios/, whose dc/ would be Bios/DC's
+        # on vfat).
+        self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, runtime)
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Bios", "DC")))
 
     def test_no_core_for_a_system(self):
         self.games_in("GBA", "Game.gba")
