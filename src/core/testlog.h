@@ -17,9 +17,9 @@
 /* 1 on a test boot, from pp_testlog_init (or h700's pp_hwtest_init) on; 0 before. */
 extern int pp_testlog;
 /* The same read gives two more words, set at the same time (on the host from the environment's words of the same
- * names). pp_ignore_power=1, a test image's word for power-cut tests: the menu ignores the Power key everywhere (no
- * sleep, no power dialog, no hold that powers off or stops a game), so a long hold reaches the power chip; with it,
- * one line ignore_power on=1. pp_bc=, PaperPlane's boot control word on a start after an update (trial or fallback,
+ * names). pp_ignore_power=1, a test image's word for power-cut tests: while an update installs, Power does not even
+ * turn an unlit screen on (main.c handle_key; Power does nothing else then on any image), so a long hold reaches the
+ * power chip; everywhere else Power works as usual. With it, one line ignore_power on=1. pp_bc=, PaperPlane's boot control word on a start after an update (trial or fallback,
  * update_screen.h's notice): its value, "" on a normal start. */
 extern int pp_ignore_power;
 extern char pp_boot_control[16];

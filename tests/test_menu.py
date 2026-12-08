@@ -5586,18 +5586,25 @@ class TestUpdate(Base):
         self.assertNotIn("host banner", r.stdout)
 
     def test_ignore_power_word(self):
-        """pp_ignore_power=1: a Power tap does not sleep, a hold neither asks nor powers off, in a game a hold does not stop
-        it; only with the word."""
+        """pp_ignore_power=1: outside an install Power works as on any image (a tap sleeps, a hold powers off); while an
+        update installs it does nothing, as on any image. Logged once, only with the word."""
         settings_file(self.games, "power_button=off\n")
-        script = ("wait\npress POWER\nsleep 300\ndown POWER\nsleep 1300\nup POWER\nsleep 300\npress A\nwait\npress A\n"
-                  "ingame down POWER\ningame sleep 1300\ningame up POWER\nquit\n")
-        r = self.go(script, env={"pp_ignore_power": "1", "PP_FAKE_SLEEP": "1", "FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "120"})
+        word = {"pp_ignore_power": "1", "PP_FAKE_SLEEP": "1"}
+        r = self.go("wait\nwaitbattery\npress POWER\nwaitlog sleep_enter reason=button\nquit\n", env=word)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        out = r.stdout
-        self.assertIn("ignore_power on=1", out)
-        for word in ("sleep_enter", "screen_off reason", "power_off", "Power held"):
-            self.assertNotIn(word, out)
-        self.assertIsNone(self.request())
+        self.assertIn("ignore_power on=1", r.stdout)
+        r = self.go("wait\ndown POWER\nsleep 1300\nup POWER\nsleep 300\n", env=word)
+        self.assertIn("power_off", r.stdout)
+        self.assertEqual(self.request(), "poweroff")
+        os.unlink(os.path.join(self.run_dir, "request"))
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_progress_host percent=60\n"
+                    "press POWER\ndown POWER\nsleep 1300\nup POWER\nsleep 200\n",
+                    env=dict(self.found(), FAKE_UPDATE_HOLD="installing", **word))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("restart reason=update", r.stdout)
+        for w in ("sleep_enter", "screen_off reason", "power_off"):
+            self.assertNotIn(w, r.stdout)
+        self.assertEqual(self.request(), "reboot")
         r = self.go("wait\ndown POWER\nsleep 1300\nup POWER\nsleep 300\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertNotIn("ignore_power", r.stdout)
         self.assertIn("power_off", r.stdout)

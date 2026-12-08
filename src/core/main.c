@@ -3271,7 +3271,7 @@ static void game_sleep(pid_t pid, uint64_t *kill_at)
 static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
 {
 	game_repeat_stop(); /* a held volume key steps no more */
-	if (pp_ignore_power || pp_now_ms() < g_ignore_power_until) { *power_down_at = 0; return; } /* testlog.h */
+	if (pp_now_ms() < g_ignore_power_until) { *power_down_at = 0; return; }
 	if (pressed) { *power_down_at = pp_now_ms(); return; }
 	int tap = *power_down_at && !*kill_at;
 	*power_down_at = 0;
@@ -3657,7 +3657,7 @@ static void install_portmaster(void)
 			if (!(pfd[i].revents & POLLIN)) continue;
 			int got = pp_input_read(pfd[i].fd, ev, 16);
 			for (int k = 0; k < got; k++)
-				if (ev[k].btn == B_POWER && !pp_ignore_power) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
+				if (ev[k].btn == B_POWER) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
 		}
 		uint64_t now = pp_now_ms();
 		if (!kill_at && ((power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) || g_got_term)) {
@@ -3821,9 +3821,10 @@ static void handle_key(const struct pp_key_event *e)
 		g_lat_skip = 1; /* the press that woke the device */
 		return;
 	}
-	/* Power does nothing: on a test image with pp_ignore_power=1 (testlog.h), so that a long hold reaches the power
-	 * chip; and while an update installs (update_screen.h), except that it turns an unlit screen on as any key does. */
-	if (e->btn == B_POWER && (pp_ignore_power || (pp_usc_busy() && !g_idle.screen_off))) {
+	/* Power does nothing while an update installs (update_screen.h), except that it turns an unlit screen on as any key
+	 * does; on a test image with pp_ignore_power=1 (testlog.h) not even that, so that a long hold reaches the power
+	 * chip. */
+	if (e->btn == B_POWER && pp_usc_busy() && (pp_ignore_power || !g_idle.screen_off)) {
 		g_lat_skip = 1;
 		return;
 	}
