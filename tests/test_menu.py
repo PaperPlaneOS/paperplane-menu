@@ -443,6 +443,24 @@ class TestLaunch(Base):
         self.assertIn(" menu_back ", text)
         self.assertIn("ra_first_frame", text)
 
+    def test_games_synced_once_after_each_game_with_the_menu_back(self):
+        """One sync of GAMES (worker games_sync) per game, after the menu is drawn again and after the worker's other
+        steps of the game's end (the log's flush). Its log line is a test boot's only."""
+        script = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nwait\npress A\nwaitlog menu_back\nwaitlog games_sync\nquit\n"
+        r = self.menu.go(script, env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        ev = self.events(r.stdout)
+        self.assertEqual(ev.count("game_exit"), 2)
+        self.assertEqual(ev.count("games_sync"), 2, r.stdout)
+        exits = [i for i, e in enumerate(ev) if e == "menu_back"]
+        syncs = [i for i, e in enumerate(ev) if e == "games_sync"]
+        self.assertLess(exits[0], syncs[0])
+        self.assertLess(exits[1], syncs[1])
+        self.assertRegex(r.stdout, r"(?m) games_sync ms=\d+$")
+        r = self.menu.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("games_sync", r.stdout, "the line is a test boot's only")
+
     def test_the_kernel_log_after_a_game_only_on_a_test_boot_and_masked(self):
         """kernel-after-game.txt: the kernel's log after a game holds the access point's, the device's and the pad's
         addresses. It is kept on a test boot only, masked by PaperPlane's record rules (src/features/net_mask.c; every

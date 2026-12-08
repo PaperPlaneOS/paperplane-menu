@@ -59,6 +59,7 @@ static char g_ra_log[256];
 static int g_ra_crashed;
 static int g_copy_wanted;
 static int g_klog_wanted;
+static int g_sync_wanted;
 static unsigned g_finish_seq, g_finish_done;
 static int g_wake_fd = -1;
 static int g_crash_no;
@@ -231,6 +232,14 @@ void pp_worker_save_kernel_log(void)
 	pthread_mutex_unlock(&g_m);
 }
 
+void pp_worker_sync_games(void)
+{
+	pthread_mutex_lock(&g_m);
+	g_sync_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
 static pthread_once_t g_clock_once = PTHREAD_ONCE_INIT;
 static void init_done_clock(void)
 {
@@ -353,6 +362,16 @@ static void copy_file(const char *src, const char *dst)
 	fsync(out);
 	close(out);
 	close(in);
+}
+
+/* What a game left in the page cache on GAMES (RetroArch's saves, states, settings and the switcher's state; PPSSPP's
+ * saves and settings; a port's files), written to the card with one syncfs (pp_worker_sync_games). Without it they
+ * reach the card at the kernel's write-back, up to about 30 s later. */
+static void sync_games(const char *root)
+{
+	uint64_t t0 = pp_now_ms();
+	pp_resume_sync_games(root);
+	if (pp_testlog) pp_log_event("games_sync", "ms=%llu", (unsigned long long)(pp_now_ms() - t0));
 }
 
 static void copy_ra_log(const char *root, const char *src, int crashed)
@@ -882,7 +901,7 @@ loop:;
 
 		pthread_mutex_lock(&g_m);
 		for (;;) {
-			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted) break;
+			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted) break;
 			if (g_reset_seq != g_reset_done) break;
 			int held = holding();
 			if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) break;
@@ -903,6 +922,7 @@ loop:;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
 		do_copy = g_copy_wanted; g_copy_wanted = 0;
 		int do_klog = g_klog_wanted; g_klog_wanted = 0;
+		int do_sync = g_sync_wanted; g_sync_wanted = 0;
 		int do_hk = g_hk_wanted, hk_from = g_hk_from, hk_right = g_hk_right;
 		g_hk_wanted = 0;
 		set_copy = g_set; crashed = g_ra_crashed;
@@ -929,6 +949,8 @@ loop:;
 			pp_log_prune(root);
 			pruned = 1;
 		}
+		/* Last in the pass: what the steps above wrote is on the card with the game's files. */
+		if (do_sync) sync_games(root);
 		if (d) do_scan(d);
 		if (count) do_count(count);
 		if (do_reset) {

@@ -167,6 +167,15 @@ class TestPortLaunch(Ports):
         self.assertEqual(r.stdout.count("ports_prepare "), 1)
         self.assertEqual(r.stdout.count("port_exit rc=0"), 2)
 
+    def test_games_synced_after_a_port(self):
+        # One sync of GAMES after the port ends, with the menu drawn again (test boot: its log line).
+        self.port("Game.sh", "exit 0\n")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nwaitlog games_sync\nquit\n",
+                    env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count(" games_sync ms="), 1, r.stdout)
+        self.assertLess(r.stdout.index(" menu_back "), r.stdout.index(" games_sync "))
+
     def test_a_script_status_is_no_error_but_bash_failing_is(self):
         self.port("Game.sh", "exit 3\n")
         r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")

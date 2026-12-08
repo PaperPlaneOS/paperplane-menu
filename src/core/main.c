@@ -2514,6 +2514,9 @@ static void run_game(const struct pp_launch_req *req)
 	pp_worker_save_kernel_log();
 	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
 	pp_worker_flush_log();
+	/* The game's saves and states on the card now rather than at the kernel's write-back; a power-off syncs at its
+	 * GAMES unmount. */
+	if (!g_poweroff_after_game) pp_worker_sync_games();
 	if (g_poweroff_after_game) power_off(g_poweroff_reason);
 	if (relaunch) switch_relaunch(req, relaunch == 2);
 }

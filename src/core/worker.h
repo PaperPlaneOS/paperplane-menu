@@ -109,6 +109,9 @@ void pp_worker_save_kernel_log(void);
 /* After a game, with standalone PPSSPP on the image: the hotkeys in step (hotkeys.h pp_hk_sync; from_ppsspp after a
  * standalone game), right_stick as the menu's thread found it. */
 void pp_worker_hotkeys(int from_ppsspp, int right_stick);
+/* After a game, a port or standalone PPSSPP has ended and the menu is drawn again: GAMES synced to the card (syncfs),
+ * after the worker's other steps already asked for. The log line games_sync ms= on a test boot only. */
+void pp_worker_sync_games(void);
 const char *pp_games_root(void);
 /* RetroArch's saved settings on GAMES: PaperPlane/retroarch.cfg, and the folder of its overrides
  * and remaps, PaperPlane/retroarch. */
