@@ -2890,6 +2890,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	/* The file transfer stops before Wi-Fi (an upload under way is removed by the server), and its
 	 * screen closes: after the wake the menu is back in Settings. */
 	pp_xsc_stop("sleep", XSC_STOP_MS);
+	pp_usc_sleep(); /* an update's online check or download ends before Wi-Fi does; the next Download resumes */
 	/* Wi-Fi fully off first (PaperPlane's ppwifi), with the screen already dark. Its status is
 	 * logged; the sleep goes ahead either way, since staying awake with the screen off is worse. Not on a
 	 * device without Wi-Fi (PP_CAP_WIFI 0): ppwifi is never started there. */
@@ -4277,14 +4278,15 @@ int main(void)
 		if (pp_fsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
 		/* File transfer open: the same, for as long as it is. */
 		if (pp_xsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
-		/* Update: ppupdate's output; an install holds the timers as Files does, and ends in a restart. */
+		/* Update: ppupdate's output; an install, an online check or a download holds the timers as Files does; an install
+		 * ends in a restart. */
 		{
 			int upd = pp_usc_poll(pp_now_ms());
 			if ((upd & USC_REDRAW) && !g_idle.screen_off) dirty = 1;
 			if (upd & USC_RESTART) update_restart();
 		}
 		if (pp_usc_notice_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
-		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_busy()) pp_idle_touch(&g_idle, idle_now());
+		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_holds_idle()) pp_idle_touch(&g_idle, idle_now());
 		else if (g_sleep_after_files) {
 			g_sleep_after_files = 0;
 			if (g_idle.screen_off) enter_sleep("button_after_files");

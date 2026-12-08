@@ -5334,17 +5334,47 @@ class TestXfer(WifiCase):
 
 # A stand-in for PaperPlane's ppupdate (src/features/update.h): each call's arguments, one line, each ended by "|", in
 # $PAPERPLANE_RUN/update-calls. check: after the frame $FAKE_UPDATE_CHECK_HOLD is snapped (if set), the line
-# $FAKE_UPDATE_CHECK (default none), exit $FAKE_UPDATE_CHECK_RC. install: a message on stderr with $FAKE_UPDATE_MSG, the
-# progress lines $FAKE_UPDATE_PROGRESS (default 0 30 60), after the frame $FAKE_UPDATE_HOLD is snapped (if set) the line
-# $FAKE_UPDATE_RESULT (default ready; "-": none), exit $FAKE_UPDATE_RC.
+# $FAKE_UPDATE_CHECK (default none; once a download is done, the file found), exit $FAKE_UPDATE_CHECK_RC. install: a
+# message on stderr with $FAKE_UPDATE_MSG, the progress lines $FAKE_UPDATE_PROGRESS (default 0 30 60), after the frame
+# $FAKE_UPDATE_HOLD is snapped (if set) the line $FAKE_UPDATE_RESULT (default ready; "-": none), exit $FAKE_UPDATE_RC.
+# online: after the frame $FAKE_ONLINE_HOLD, the line $FAKE_ONLINE (default current; "-": none), exit $FAKE_ONLINE_RC. download: a
+# partial file in GAMES/Update grown by 4 bytes, the progress lines $FAKE_DL_PROGRESS (default 0 45), after the frame
+# $FAKE_DL_HOLD the result $FAKE_DL_RESULT (default done: the file renamed into place, progress 100, done PATH; "-":
+# none), exit $FAKE_DL_RC (default 2). With $FAKE_ONLINE_TERM (online) or $FAKE_DL_TERM (download) set, it waits after
+# the hold until SIGTERM, then writes its word to $PAPERPLANE_RUN/update-term and ends by the signal, as ppupdate does.
 FAKE_PPUPDATE = r"""#!/bin/sh
 for a; do printf '%s|' "$a"; done >>"$PAPERPLANE_RUN/update-calls"; echo >>"$PAPERPLANE_RUN/update-calls"
 hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
+until_term() {
+    [ -n "$2" ] || return 0
+    trap "echo $1 >>\"\$PAPERPLANE_RUN/update-term\"; trap - TERM; kill -TERM \$\$" TERM
+    i=0; while [ $i -lt 1000 ]; do sleep 0.02; i=$((i+1)); done
+}
+name=paperplane-a10-mini-v4-2026.12.3.update
 case $1 in
 check)
     hold "$FAKE_UPDATE_CHECK_HOLD"
+    if [ -e "$2/Update/$name" ]; then echo "found 2026.12.3 $2/Update/$name"; exit 0; fi
     echo "${FAKE_UPDATE_CHECK:-none}"
     exit "${FAKE_UPDATE_CHECK_RC:-0}" ;;
+online)
+    hold "$FAKE_ONLINE_HOLD"
+    until_term online "$FAKE_ONLINE_TERM"
+    r=${FAKE_ONLINE:-current}
+    [ "$r" = - ] || echo "$r"
+    exit "${FAKE_ONLINE_RC:-0}" ;;
+download)
+    mkdir -p "$2/Update"
+    printf 'part' >>"$2/Update/.partial-$name"
+    for w in ${FAKE_DL_PROGRESS-0 45}; do echo "progress $w"; done
+    hold "$FAKE_DL_HOLD"
+    until_term download "$FAKE_DL_TERM"
+    r=${FAKE_DL_RESULT:-done}
+    if [ "$r" = done ]; then
+        mv "$2/Update/.partial-$name" "$2/Update/$name"; echo "progress 100"; echo "done $2/Update/$name"; exit 0
+    fi
+    [ "$r" = - ] || echo "$r"
+    exit "${FAKE_DL_RC:-2}" ;;
 install)
     [ -z "$FAKE_UPDATE_MSG" ] || echo "ppupdate: $FAKE_UPDATE_MSG" >&2
     for w in ${FAKE_UPDATE_PROGRESS-0 30 60}; do echo "progress $w"; done
@@ -5434,6 +5464,24 @@ class TestUpdate(Base):
             self.keep(name, f"96-update-{name}")
         self.assertEqual(frames["odd"], self.pixels("none"))  # an answer in no known form: No update file
         self.assertEqual(len({frames[k] for k in ("found", "invalid", "device")} | {self.pixels("none")}), 4)
+
+    def test_checking_up_to_date_and_reflash(self):
+        """Checking... while the check runs; current says Up to date; reflash (check or install) says the reflash
+        message. Without Wi-Fi no X in the footer."""
+        r = self.go(UPDATE_OPEN + "waitlog update_cmd word=check\nsleep 150\nsnap checking\nwaitlog update_check result=\n"
+                    "sleep 150\nquit\n", env={"FAKE_UPDATE_CHECK_HOLD": "checking", "FAKE_UPDATE_CHECK": "current"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        shows = re.findall(r"update_shows_host text=(.*?) hints=(.*)", r.stdout)
+        self.assertEqual(shows, [("Checking...", "B Back"), ("Up to date", "B Back")])
+        self.assertIn("update_check result=current version=- rc=0", r.stdout)
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=\nsleep 150\nquit\n",
+                    env={"FAKE_UPDATE_CHECK": "reflash", "FAKE_UPDATE_CHECK_RC": "2"})
+        self.assertIn("update_check result=reflash version=- rc=2", r.stdout)
+        self.assertIn("update_shows_host text=Not for this device hints=B Back", r.stdout)
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_install result=error\nsleep 150\n"
+                    "quit\n", env=dict(self.found(), FAKE_UPDATE_RESULT="error reflash", FAKE_UPDATE_RC="2"))
+        self.assertIn("update_install result=error error=reflash", r.stdout)
+        self.assertIn("update_shows_host text=Not for this device hints=B Back", r.stdout)
 
     def test_install_progress_then_restart(self):
         """A on the file found: ppupdate install with the path as one argument (spaces kept), its progress shown, keys and
@@ -5553,6 +5601,199 @@ class TestUpdate(Base):
         r = self.go("wait\ndown POWER\nsleep 1300\nup POWER\nsleep 300\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertNotIn("ignore_power", r.stdout)
         self.assertIn("power_off", r.stdout)
+
+
+class TestUpdateOnline(WifiCase):
+    """Settings > Update's check over the network and its download (src/features/update_screen.h), with stand-ins for
+    ppupdate, ppwifi and curl: the X action only with Wi-Fi and curl, Wi-Fi off or not connected, every answer of
+    ppupdate online and download, the progress, B and a sleep stopping either (SIGTERM, the partial kept)."""
+
+    AVAILABLE = "available 2026.12.3 187654321"
+    NAME = "paperplane-a10-mini-v4-2026.12.3.update"
+    X_HINTS = "X Check for updates    B Back"
+
+    def setUp(self):
+        super().setUp()
+        self.fake = os.path.join(self.tmp, "ppupdate")
+        exec_cache.install(self.fake, FAKE_PPUPDATE)
+        self.curl = os.path.join(self.tmp, "curl")
+        exec_cache.install(self.curl, "#!/bin/sh\nexit 0\n")
+        self.release = os.path.join(self.tmp, "paperplane-release")
+        with open(self.release, "w") as fh:
+            fh.write(RELEASE)
+        self.env.update(PP_PPUPDATE=self.fake, PP_PAPERPLANE_RELEASE=self.release, PP_CURL=self.curl)
+        self.connected()
+
+    def connected(self):
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+
+    def calls(self):
+        try:
+            with open(os.path.join(self.run_dir, "update-calls")) as fh:
+                return [l.rstrip("|").split("|") for l in fh.read().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def terms(self):
+        try:
+            with open(os.path.join(self.run_dir, "update-term")) as fh:
+                return fh.read().split()
+        except FileNotFoundError:
+            return []
+
+    def shows(self, out):
+        """What the screen said, in order: (text, hints)."""
+        return [tuple(m) for m in re.findall(r"update_shows_host text=(.*?) hints=(.*)", out)]
+
+    def online(self, line, keys="", env=None):
+        e = {"FAKE_ONLINE": line}
+        e.update(env or {})
+        return self.go(UPDATE_OPEN + "waitlog update_check result=\npress X\nwaitlog update_online result=\nsleep 150\n" + keys +
+                       "quit\n", env=e)
+
+    def test_check_for_updates_only_with_wifi_and_curl(self):
+        """With Wi-Fi and curl X is in the footer; without curl, or on an image without Wi-Fi, it is not, and X runs
+        nothing."""
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\nsleep 150\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.shows(r.stdout)[-1], ("No update file", self.X_HINTS))
+        for env in ({"PP_CURL": self.curl + "-none"}, {"PP_PPWIFI_CONF": self.conf + "-none"}):
+            os.remove(os.path.join(self.run_dir, "update-calls"))
+            r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nsleep 400\nsnap screen\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertEqual(self.shows(r.stdout), [("Checking...", "B Back"), ("No update file", "B Back")])
+            self.assertEqual(self.calls(), [["check", self.games]])
+            self.assertNotIn("update_online", r.stdout)
+
+    def test_wifi_off_and_not_connected(self):
+        """X with Wi-Fi off says so and runs nothing; on but not connected: Can't connect."""
+        self.state(wifi="off")
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_online refused\nsleep 150\n"
+                    "snap off\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("update_online refused why=wifi_off", r.stdout)
+        self.assertEqual(self.shows(r.stdout)[-1], ("Wi-Fi is off", self.X_HINTS))
+        self.keep("off", "96-update-wifi-off")
+        self.state(wifi="on", link="SCANNING", connected="0")
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_online refused\nsleep 150\nquit\n")
+        self.assertIn("update_online refused why=not_connected", r.stdout)
+        self.assertEqual(self.shows(r.stdout)[-1], ("Can't connect", self.X_HINTS))
+        self.assertEqual([c[0] for c in self.calls()], ["check", "check"])
+
+    def test_each_online_answer(self):
+        """Checking... while ppupdate online runs (B Cancel), then each answer's message."""
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=\npress X\nwaitlog update_cmd word=online\nsleep 150\n"
+                    "snap online\nwaitlog update_online result=\nsleep 150\nsnap available\nquit\n",
+                    env={"FAKE_ONLINE": self.AVAILABLE, "FAKE_ONLINE_HOLD": "online"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.calls(), [["check", self.games], ["online", self.games]])
+        self.assertEqual(self.shows(r.stdout)[-2:], [("Checking...", "B Cancel"),
+                                                      ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS)])
+        self.assertRegex(r.stdout, r"update_online result=available version=2026.12.3 rc=0 ms=\d+")
+        self.keep("online", "96-update-online-checking")
+        self.keep("available", "96-update-available")
+        for line, rc, word, text in (("current", "0", "current", "Up to date"), ("error connect", "2", "connect", "Can't connect"),
+                                     ("error invalid", "2", "invalid", "Update file not valid"),
+                                     ("error reflash", "2", "reflash", "Not for this device"),
+                                     ("something else", "0", "unknown", "Can't connect"), ("-", "1", "unknown", "Can't connect")):
+            r = self.online(line, "snap screen\n", env={"FAKE_ONLINE_RC": rc})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn(f"update_online result={word} ", r.stdout)
+            self.assertEqual(self.shows(r.stdout)[-1], (text, self.X_HINTS))
+            if word == "current":
+                self.keep("screen", "96-update-up-to-date")
+            if word == "connect":
+                self.keep("screen", "96-update-cant-connect")
+
+    def test_online_current_keeps_the_file_found(self):
+        """Nothing newer over the network while a newer file is on GAMES: that file stays on offer."""
+        found = f"found 2026.12.2 {self.games}/Update/paperplane-a10-mini-v4-2026.12.2.update"
+        r = self.online("current", env={"FAKE_UPDATE_CHECK": found})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.shows(r.stdout)[-1], ("Update file found \u00b7 2026.12.2", "A Install    " + self.X_HINTS))
+
+    def test_download_then_the_file_found(self):
+        """A Download: its progress with the bar (B Cancel), then the check again finds the file: Install."""
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 150\nsnap downloading\n"
+                        "waitlog update_check result=found\nsleep 150\nsnap found\n", env={"FAKE_DL_HOLD": "downloading"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        g = self.games
+        self.assertEqual(self.calls(), [["check", g], ["online", g], ["download", g], ["check", g]])
+        self.assertIn("update_download start version=2026.12.3", r.stdout)
+        self.assertRegex(r.stdout, r"update_download result=done error=- rc=0 progress=100 ms=\d+")
+        shows = self.shows(r.stdout)
+        self.assertIn(("Downloading... 45%", "B Cancel"), shows)
+        self.assertEqual(shows[-1], ("Update file found \u00b7 2026.12.3", "A Install    " + self.X_HINTS))
+        self.assertTrue(os.path.exists(os.path.join(g, "Update", self.NAME)))
+        self.keep("downloading", "96-update-downloading")
+
+    def test_download_answers(self):
+        """Each way a download ends without the file: its message."""
+        for result, rc, text in (("error nospace", "2", "Not enough space on GAMES"), ("error connect", "2", "Can't connect"),
+                                 ("error invalid", "2", "Update file not valid"), ("error reflash", "2", "Not for this device"),
+                                 ("error failed", "3", "Update not installed"), ("-", "3", "Update not installed"),
+                                 ("current", "0", "Up to date")):
+            os.makedirs(os.path.join(self.games, "Update"), exist_ok=True)
+            for f in os.listdir(os.path.join(self.games, "Update")):
+                os.remove(os.path.join(self.games, "Update", f))
+            r = self.online(self.AVAILABLE, "press A\nwaitlog update_download result=\nsleep 150\nsnap screen\n",
+                            env={"FAKE_DL_RESULT": result, "FAKE_DL_RC": rc})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertEqual(self.shows(r.stdout)[-1], (text, self.X_HINTS), result)
+            self.assertEqual(self.calls()[-1][0], "download")
+            os.remove(os.path.join(self.run_dir, "update-calls"))
+            if result == "error nospace":
+                self.keep("screen", "96-update-no-space")
+
+    def test_b_stops_them(self):
+        """B during the online check or the download: SIGTERM, the partial file kept, the screen back as before; the next
+        Download starts again."""
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_cmd word=online\nsleep 300\n"
+                    "press B\nwaitlog update_online stopped\nsleep 150\nquit\n", env={"FAKE_ONLINE_TERM": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"update_online stopped why=back progress=0 waited_ms=\d+ killed=0")
+        self.assertEqual(self.terms(), ["online"])
+        self.assertEqual(self.shows(r.stdout)[-1], ("No update file", self.X_HINTS))
+        partial = os.path.join(self.games, "Update", ".partial-" + self.NAME)
+        os.remove(os.path.join(self.run_dir, "update-calls"))
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\npress B\n"
+                        "waitlog update_download stopped\nsleep 150\npress A\nwaitlog update_progress_host percent=45\n"
+                        "sleep 300\npress B\nwaitlog update_download stopped\nsleep 150\n", env={"FAKE_DL_TERM": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"update_download stopped why=back progress=45 waited_ms=\d+ killed=0")
+        self.assertEqual(self.terms(), ["online", "download", "download"])
+        self.assertEqual([c[0] for c in self.calls()], ["check", "online", "download", "download"])
+        with open(partial) as fh:
+            self.assertEqual(fh.read(), "partpart")  # kept, and grown by the second
+        self.assertEqual(self.shows(r.stdout)[-1], ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS))
+        self.assertNotIn("update_screen close why=back", r.stdout)
+
+    def test_sleep_and_power_off_stop_a_download(self):
+        """Power is not held back: a sleep stops the download first (the screen back on Download after the wake), and
+        powering off stops it at the menu's end."""
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\npress POWER\n"
+                        "waitlog sleep_wake\nsleep 300\n", env={"FAKE_DL_TERM": "1", "PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("update_download stopped why=sleep", out)
+        self.assertLess(out.index("update_download stopped why=sleep"), out.index("sleep_wake"))
+        self.assertEqual(self.terms(), ["download"])
+        self.assertEqual(self.shows(out)[-1], ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS))
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\ndown POWER\nsleep 1300\n"
+                        "up POWER\nsleep 300\n", env={"FAKE_DL_TERM": "1", "PP_FAKE_SLEEP": "1"})
+        self.assertIn("update_download stopped why=exit", r.stdout)
+        self.assertLess(r.stdout.index("update_download stopped why=exit"), r.stdout.index("menu_exit"))
+        self.assertEqual(self.terms(), ["download", "download"])
+
+    def test_idle_timers_held_while_downloading(self):
+        """The screen-off timer does not run while a download runs (10 ms a second: off after 600 ms otherwise)."""
+        settings_file(self.games, "screen_off_s=60\nsleep_after_s=never\n")
+        env = {"FAKE_DL_TERM": "1", "PP_IDLE_MS_PER_S": "10"}
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 1500\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("screen_off after_s", r.stdout)
+        r = self.online(self.AVAILABLE, "sleep 1500\n", env=env)
+        self.assertIn("screen_off after_s=60", r.stdout)
 
 
 class TestVendored(unittest.TestCase):

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "update.h"
+#include "wifi.h"
 
 /* The line without its trailing newline and CR: its length. */
 static size_t line_len(const char *s)
@@ -29,6 +30,8 @@ int pp_upd_parse_check(const char *line, struct pp_upd_found *out)
 	if (is(line, n, "none")) return UPD_CHECK_NONE;
 	if (is(line, n, "invalid")) return UPD_CHECK_INVALID;
 	if (is(line, n, "device")) return UPD_CHECK_DEVICE;
+	if (is(line, n, "current")) return UPD_CHECK_CURRENT;
+	if (is(line, n, "reflash")) return UPD_CHECK_REFLASH;
 	if (n < 6 || memcmp(line, "found ", 6)) return UPD_CHECK_UNKNOWN;
 	const char *v = line + 6, *end = line + n;
 	const char *sp = memchr(v, ' ', (size_t)(end - v));
@@ -42,28 +45,124 @@ int pp_upd_parse_check(const char *line, struct pp_upd_found *out)
 	return UPD_CHECK_FOUND;
 }
 
+/* "progress N" with N 0-100: 1 and *value, else 0. */
+static int progress(const char *line, size_t n, int *value)
+{
+	if (n <= 9 || memcmp(line, "progress ", 9)) return 0;
+	int v = 0;
+	for (size_t i = 9; i < n; i++) {
+		if (line[i] < '0' || line[i] > '9' || i > 11) return 0;
+		v = v * 10 + (line[i] - '0');
+	}
+	if (v > 100) return 0;
+	*value = v;
+	return 1;
+}
+
 int pp_upd_parse_install_line(const char *line, int *value)
 {
 	size_t n = line_len(line);
 	if (is(line, n, "ready")) return UPD_LINE_READY;
-	if (n > 9 && !memcmp(line, "progress ", 9)) {
-		int v = 0;
-		for (size_t i = 9; i < n; i++) {
-			if (line[i] < '0' || line[i] > '9' || i > 11) return UPD_LINE_OTHER;
-			v = v * 10 + (line[i] - '0');
-		}
-		if (v > 100) return UPD_LINE_OTHER;
-		*value = v;
-		return UPD_LINE_PROGRESS;
-	}
+	if (progress(line, n, value)) return UPD_LINE_PROGRESS;
 	if (n >= 6 && !memcmp(line, "error ", 6)) {
 		const char *w = line + 6;
 		size_t wn = n - 6;
 		*value = is(w, wn, "invalid") ? UPD_ERR_INVALID : is(w, wn, "device") ? UPD_ERR_DEVICE
-		       : is(w, wn, "none") ? UPD_ERR_NONE : UPD_ERR_FAILED;
+		       : is(w, wn, "reflash") ? UPD_ERR_REFLASH : is(w, wn, "none") ? UPD_ERR_NONE : UPD_ERR_FAILED;
 		return UPD_LINE_ERROR;
 	}
 	return UPD_LINE_OTHER;
+}
+
+int pp_upd_parse_online(const char *line, char version[PP_UPD_VERSION_MAX])
+{
+	size_t n = line_len(line);
+	version[0] = 0;
+	if (is(line, n, "current")) return UPD_ONLINE_CURRENT;
+	if (is(line, n, "error connect")) return UPD_ONLINE_CONNECT;
+	if (is(line, n, "error invalid")) return UPD_ONLINE_INVALID;
+	if (is(line, n, "error reflash")) return UPD_ONLINE_REFLASH;
+	if (n < 10 || memcmp(line, "available ", 10)) return UPD_ONLINE_UNKNOWN;
+	const char *v = line + 10, *end = line + n;
+	const char *sp = memchr(v, ' ', (size_t)(end - v));
+	if (!sp) return UPD_ONLINE_UNKNOWN;
+	size_t vn = (size_t)(sp - v), bn = (size_t)(end - sp - 1);
+	if (!word_ok(v, vn, PP_UPD_VERSION_MAX) || !bn || bn > 19) return UPD_ONLINE_UNKNOWN;
+	for (size_t i = 0; i < bn; i++)
+		if (sp[1 + i] < '0' || sp[1 + i] > '9') return UPD_ONLINE_UNKNOWN;
+	memcpy(version, v, vn);
+	version[vn] = 0;
+	return UPD_ONLINE_AVAILABLE;
+}
+
+int pp_upd_parse_download_line(const char *line, int *value)
+{
+	size_t n = line_len(line);
+	if (progress(line, n, value)) return UPD_DL_PROGRESS;
+	if (is(line, n, "current")) return UPD_DL_CURRENT;
+	if (n > 5 && !memcmp(line, "done ", 5)) return UPD_DL_DONE;
+	if (n >= 6 && !memcmp(line, "error ", 6)) {
+		const char *w = line + 6;
+		size_t wn = n - 6;
+		*value = is(w, wn, "connect") ? UPD_DL_CONNECT : is(w, wn, "nospace") ? UPD_DL_NOSPACE
+		       : is(w, wn, "invalid") ? UPD_DL_INVALID : is(w, wn, "reflash") ? UPD_DL_REFLASH : UPD_DL_FAILED;
+		return UPD_DL_ERROR;
+	}
+	return UPD_DL_OTHER;
+}
+
+int pp_upd_check_msg(int check)
+{
+	switch (check) {
+	case UPD_CHECK_FOUND: return UPD_MSG_FOUND;
+	case UPD_CHECK_CURRENT: return UPD_MSG_CURRENT;
+	case UPD_CHECK_INVALID: return UPD_MSG_INVALID;
+	case UPD_CHECK_DEVICE: return UPD_MSG_DEVICE;
+	case UPD_CHECK_REFLASH: return UPD_MSG_REFLASH;
+	default: return UPD_MSG_NO_FILE; /* none, or no known answer */
+	}
+}
+
+int pp_upd_install_msg(int error)
+{
+	switch (error) {
+	case UPD_ERR_INVALID: return UPD_MSG_INVALID;
+	case UPD_ERR_DEVICE: return UPD_MSG_DEVICE;
+	case UPD_ERR_REFLASH: return UPD_MSG_REFLASH;
+	case UPD_ERR_NONE: return UPD_MSG_NO_FILE;
+	default: return UPD_MSG_FAILED;
+	}
+}
+
+int pp_upd_online_msg(int online)
+{
+	switch (online) {
+	case UPD_ONLINE_AVAILABLE: return UPD_MSG_AVAILABLE;
+	case UPD_ONLINE_CURRENT: return UPD_MSG_CURRENT;
+	case UPD_ONLINE_INVALID: return UPD_MSG_INVALID;
+	case UPD_ONLINE_REFLASH: return UPD_MSG_REFLASH;
+	default: return UPD_MSG_CONNECT; /* connect, or no known answer */
+	}
+}
+
+int pp_upd_download_msg(int line, int error)
+{
+	if (line == UPD_DL_DONE) return UPD_MSG_RECHECK;
+	if (line == UPD_DL_CURRENT) return UPD_MSG_CURRENT;
+	if (line != UPD_DL_ERROR) return UPD_MSG_FAILED; /* ended without a result */
+	switch (error) {
+	case UPD_DL_CONNECT: return UPD_MSG_CONNECT;
+	case UPD_DL_NOSPACE: return UPD_MSG_NOSPACE;
+	case UPD_DL_INVALID: return UPD_MSG_INVALID;
+	case UPD_DL_REFLASH: return UPD_MSG_REFLASH;
+	default: return UPD_MSG_FAILED;
+	}
+}
+
+int pp_upd_wifi_msg(const struct pp_wifi_summary *w)
+{
+	if (!w->valid || w->wifi != WIFI_ON) return UPD_MSG_WIFI_OFF;
+	return w->connected ? UPD_MSG_GO : UPD_MSG_CONNECT;
 }
 
 int pp_upd_release_version(const char *text, size_t len, char *out, size_t cap)
