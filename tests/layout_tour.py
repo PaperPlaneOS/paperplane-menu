@@ -102,6 +102,21 @@ case "$FAKE_RA_MODE" in fail) exit 1 ;; esac
 exit 0
 """
 
+# A stand-in for PaperPlane's ppupdate (src/features/update.h), as tests/test_menu.py's: check waits for the frame
+# $FAKE_UPDATE_CHECK_HOLD to be snapped (if set), then says $FAKE_UPDATE_CHECK; install gives progress 0, 30 and 60, waits
+# for the frame $FAKE_UPDATE_HOLD (if set), then says $FAKE_UPDATE_RESULT (default ready).
+FAKE_PPUPDATE = r"""#!/bin/sh
+hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
+case $1 in
+check) hold "$FAKE_UPDATE_CHECK_HOLD"; echo "${FAKE_UPDATE_CHECK:-none}"; exit 0 ;;
+install) for w in 0 30 60; do echo "progress $w"; done; hold "$FAKE_UPDATE_HOLD"; echo "${FAKE_UPDATE_RESULT:-ready}"
+    case ${FAKE_UPDATE_RESULT:-ready} in ready) exit 0 ;; *) exit 3 ;; esac ;;
+esac
+exit 1
+"""
+UPDATE_RELEASE = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
+UPDATE_FOUND = "found 2026.12.2 /mnt/games/Update/paperplane-rg35xx-sp-2026.12.2.update"
+
 # A stand-in ppwifi that changes nothing unless the scene asks: a command asked for stays asked
 # for ("Turning on...", "Forgetting...") until the screen's own 10 s bound. FAKE_SCAN=done: a scan
 # ends at once with $FAKE_SCAN_FILE's networks. FAKE_CONNECT: what a connection reaches at once:
@@ -283,7 +298,7 @@ class Card:
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
         self.battery(87, "Discharging")
         self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
-        self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = False
+        self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = False
 
     def battery(self, pct, status, plugged=0):
         """Stand-in power supplies; pct None: no battery at all."""
@@ -342,6 +357,16 @@ class Card:
         self.wstate(**fields)
         if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
             self.wifi_on = self.time_on = self.xfer_on = False
+
+    def update(self, check="none", release=True):
+        """PaperPlane's ppupdate on the image (a stand-in, FAKE_PPUPDATE) whose check answers check, and its release file
+        (About's Version) unless release is False."""
+        self.update_on = True
+        script_file(os.path.join(self.tmp, "ppupdate"), FAKE_PPUPDATE)
+        self.env.update(PP_PPUPDATE=os.path.join(self.tmp, "ppupdate"), FAKE_UPDATE_CHECK=check)
+        if release:
+            write(os.path.join(self.tmp, "paperplane-release"), UPDATE_RELEASE)
+            self.env["PP_PAPERPLANE_RELEASE"] = os.path.join(self.tmp, "paperplane-release")
 
     def netapps(self, ts=None, sync=None, ssh=False):
         """PaperPlane's Tailscale and Syncthing on the image (after wifi()): stand-in ppts and ppsync that only save
@@ -426,7 +451,8 @@ class Card:
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
         general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
-                   "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + ["about"]
+                   "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
+                  (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
@@ -1373,6 +1399,90 @@ def _keyboard_long(c):
     # 63 characters, then one more: refused; the field scrolls.
     return (OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "press DOWN\npress DOWN\npress DOWN\npress A\n" + "press A\n" * 63 +
             "snap full\npress A\nsnap at-most\npress L1\npress L1\npress L1\nsnap scrolled\nquit\n")
+
+
+@scene("update")
+def _update(c):
+    """Settings > Update (src/features/update_screen.h): the row, the screen while the check runs (nothing yet), then
+    No update file; B back on the row."""
+    few_systems(c)
+    c.update()
+    c.env["FAKE_UPDATE_CHECK_HOLD"] = "checking"
+    return (OPEN + c.handover() + c.settings_row("update") + "snap row\npress A\nwaitlog update_cmd word=check\nsnap checking\n"
+            "waitlog update_check result=\nsnap none\npress B\nwaitlog update_screen close\nsnap back\nquit\n")
+
+
+def update_scene(c, check, keys=""):
+    few_systems(c)
+    c.update(check)
+    return OPEN + c.handover() + c.settings_row("update") + "press A\nwaitlog update_check result=\n" + keys
+
+
+@scene("update-found")
+def _update_found(c):
+    return update_scene(c, UPDATE_FOUND, "snap screen\nquit\n")
+
+
+@scene("update-invalid")
+def _update_invalid(c):
+    return update_scene(c, "invalid", "snap screen\nquit\n")
+
+
+@scene("update-device")
+def _update_device(c):
+    return update_scene(c, "device", "snap screen\nquit\n")
+
+
+@scene("update-battery")
+def _update_battery(c):
+    """A on the file found, below 30 % and not on the charger: the battery line under it."""
+    c.battery(29, "Discharging")
+    return update_scene(c, UPDATE_FOUND, "press A\nwaitlog update_install refused\nsnap screen\nquit\n")
+
+
+@scene("update-install")
+def _update_install(c):
+    """A on the file found: Installing... 60% while ppupdate runs, then Restarting (main.c's last frame, restart)."""
+    c.env["FAKE_UPDATE_HOLD"] = "installing"
+    c.auto.append("restart")
+    return update_scene(c, UPDATE_FOUND, "press A\nwaitlog update_progress_host percent=60\nsnap installing\n"
+                        "waitlog restart reason=update\n")
+
+
+@scene("update-failed")
+def _update_failed(c):
+    c.env["FAKE_UPDATE_RESULT"] = "error failed"
+    return update_scene(c, UPDATE_FOUND, "press A\nwaitlog update_install result=\nsnap screen\nquit\n")
+
+
+@scene("update-notice")
+def _update_notice(c):
+    """The start after an update (the kernel word pp_bc=trial, boot.sh's result file): Updated to VERSION in the footer
+    until a key."""
+    few_systems(c)
+    c.update()
+    c.env["pp_bc"] = "trial"
+    write(os.path.join(c.run, "bootctl"), "result=ok action=good valid=1 copy=9 good=4 trial=0 tries=0 last=passed seq=5\nexit 0\n")
+    # The notice is put up in the main loop's first pass, before the rk3326 build's hand-over at its end.
+    return OPEN + "waitlog update_notice kind=\n" + c.handover() + "snap notice\npress DOWN\nsnap gone\nquit\n"
+
+
+@scene("update-notice-fallback")
+def _update_notice_fallback(c):
+    """The start after a failed trial (pp_bc=fallback): Update not installed, in the warning colour."""
+    few_systems(c)
+    c.update()
+    c.env["pp_bc"] = "fallback"
+    write(os.path.join(c.run, "bootctl"), "result=ok action=failed valid=1 copy=8 good=2 trial=0 tries=0 last=failed seq=6\nexit 0\n")
+    return OPEN + "waitlog update_notice kind=\n" + c.handover() + "snap notice\nquit\n"
+
+
+@scene("about-version")
+def _about_version(c):
+    """About on an image with PaperPlane's release file: Version after Device."""
+    few_systems(c)
+    c.update()
+    return OPEN + c.handover() + c.settings_row("about") + "press A\nsnap about\nquit\n"
 
 
 @scene("xfer-no-wifi")
