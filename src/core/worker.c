@@ -303,7 +303,7 @@ static int write_file_atomic(const char *path, const char *data, size_t len)
 	ssize_t n = write(fd, data, len);
 	fsync(fd);
 	close(fd);
-	return n == (ssize_t)len && rename(tmp, path) == 0 ? 0 : -1;
+	return n == (ssize_t)len && pp_rename_synced(tmp, path) == 0 ? 0 : -1;
 }
 
 /* Bad or missing lines leave the defaults: see pp_settings_parse(). Returns its PP_READ_* bits (0 without a file). */

@@ -68,4 +68,10 @@ int pp_log_flush_to_card(const char *games_root); /* worker thread only (PLATFOR
  * slot. PP_* exist for host tests. */
 const char *pp_env(const char *name, const char *fallback);
 
+/* rename(from, to) for a file or folder that must survive a power cut, then to itself and the folder that holds it
+ * written to the card. On vfat the new directory entry has no cluster and size 0 until the renamed inode is written
+ * back (up to about 30 s later): a sync of the file before the rename or of the folder after it does not fill it in,
+ * and a cut meanwhile leaves an empty entry where both the old and the new contents were. 0, or -1 with errno. */
+int pp_rename_synced(const char *from, const char *to);
+
 #endif

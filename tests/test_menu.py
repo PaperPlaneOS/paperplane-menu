@@ -997,6 +997,13 @@ class TestSystemsSettingsAndPower(Base):
         self.assertNotIn("video_font_enable", cfg)  # a game keeps retroarch.cfg's: no notifications
         with open(opts) as fh:
             self.assertIn("mgba_frameskip", fh.read())
+        # An empty file (a power cut before a new file's write-back leaves one on FAT) is written again.
+        with open(opts, "w"):
+            pass
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(opts) as fh:
+            self.assertEqual(fh.read(), 'mgba_gb_model = "Super Game Boy"\nmgba_sgb_borders = "ON"\n')
 
     def test_nintendo_64_and_dreamcast_with_their_settings(self):
         """On the rk3326's list: Nintendo 64 (ParaLLEl N64) above Dreamcast (Flycast VL), each

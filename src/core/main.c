@@ -1415,11 +1415,13 @@ static int find_core(const struct pp_system *sys, char *out, size_t len)
 
 /* A system's own core options, written once with what it needs. Later changes, made in RetroArch
  * or by RetroArch itself, are kept, but for the one line the system always keeps (systems.h
- * pp_system_kept_option), added to a file from before and put back after a change. */
+ * pp_system_kept_option), added to a file from before and put back after a change. An empty file is written again:
+ * a power cut before a new file's delayed write-back leaves it empty on vfat. */
 static void core_options_file(const struct pp_system *sys, char *out, size_t len)
 {
+	struct stat st;
 	snprintf(out, len, "%s/PaperPlane/core-options-%s.cfg", pp_games_root(), sys->folder);
-	if (access(out, F_OK) == 0) {
+	if (stat(out, &st) == 0 && st.st_size > 0) {
 		const char *kept = pp_system_kept_option(sys);
 		if (kept && pp_options_keep(out, kept) < 0) pp_log("core options %s: %s", out, strerror(errno));
 		return;

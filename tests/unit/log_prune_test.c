@@ -1,5 +1,8 @@
 /* Unit tests: log_prune. GPL-2.0-only, see LICENSE. */
+#include <errno.h>
+
 #include "log_prune.h"
+#include "pp.h"
 #include "unit.h"
 
 static int in_dir(const char *rel)
@@ -72,4 +75,33 @@ void test_log_prune(void)
 	CHECK(in_dir("logs/boot-00052.txt"));
 	CHECK_EQ(count_logs(), 100);
 	for (int i = 0; others[i]; i++) CHECK(in_dir(others[i]));
+}
+
+/* pp_rename_synced (pp.h): renames a file over another and a folder, then syncs them; a failed rename is -1 with errno. */
+void test_rename_synced(void)
+{
+	char dir[96], a[160], b[160], sub[160], moved[160], got[16] = "";
+	snprintf(dir, sizeof dir, "/tmp/pp-unit-rename-%d", (int)getpid());
+	CHECK(mkdir(dir, 0755) == 0);
+	snprintf(a, sizeof a, "%s/new.tmp", dir);
+	snprintf(b, sizeof b, "%s/settings.txt", dir);
+	FILE *f = fopen(a, "w");
+	if (f) { fputs("new", f); fclose(f); }
+	f = fopen(b, "w");
+	if (f) { fputs("old", f); fclose(f); }
+	CHECK_EQ(pp_rename_synced(a, b), 0);
+	CHECK(access(a, F_OK) != 0);
+	f = fopen(b, "r");
+	if (f) { CHECK(fgets(got, sizeof got, f) != NULL); fclose(f); }
+	CHECK_STR(got, "new");
+	errno = 0;
+	CHECK_EQ(pp_rename_synced(a, b), -1);
+	CHECK_EQ(errno, ENOENT);
+	snprintf(sub, sizeof sub, "%s/folder", dir);
+	snprintf(moved, sizeof moved, "%s/renamed", dir);
+	CHECK(mkdir(sub, 0755) == 0);
+	CHECK_EQ(pp_rename_synced(sub, moved), 0);
+	struct stat st;
+	CHECK(stat(moved, &st) == 0 && S_ISDIR(st.st_mode));
+	CHECK(rmdir(moved) == 0 && unlink(b) == 0 && rmdir(dir) == 0);
 }

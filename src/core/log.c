@@ -4,6 +4,7 @@
  * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into the boot record on
  * BOOT. Lines also collect in memory, and the worker copies them to
  * GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records. */
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -33,6 +34,28 @@ const char *pp_env(const char *name, const char *fallback)
 {
 	const char *v = getenv(name);
 	return v && *v ? v : fallback;
+}
+
+static int sync_path(const char *path)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return -1;
+	int r = fsync(fd);
+	int e = errno;
+	close(fd);
+	errno = e;
+	return r;
+}
+
+int pp_rename_synced(const char *from, const char *to)
+{
+	char dir[1024];
+	const char *slash = strrchr(to, '/');
+	if (rename(from, to) < 0) return -1;
+	if (!slash) snprintf(dir, sizeof dir, ".");
+	else if ((size_t)(slash - to) >= sizeof dir) { errno = ENAMETOOLONG; return -1; }
+	else snprintf(dir, sizeof dir, "%.*s", slash == to ? 1 : (int)(slash - to), to);
+	return sync_path(to) < 0 || sync_path(dir) < 0 ? -1 : 0;
 }
 
 static void emit(const char *line, size_t n)

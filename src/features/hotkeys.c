@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "chip.h"
+#include "pp.h"
 #include "hotkeys.h"
 
 static const char *const g_labels[PP_HK_COUNT] = {
@@ -294,7 +295,7 @@ int pp_hk_load(struct pp_hk_set *s, struct pp_hk_pad *pad, int (*has)(int btn))
 	return 0;
 }
 
-/* text to path: beside it (.tmp), fsync'd, renamed, the folder fsync'd so that the rename survives a power cut. */
+/* text to path: beside it (.tmp), fsync'd, renamed so that it survives a power cut (pp_rename_synced). */
 static int write_whole(const char *path, const char *text)
 {
 	char tmp[640];
@@ -304,17 +305,9 @@ static int write_whole(const char *path, const char *text)
 	if (fd >= 0) {
 		ok = write(fd, text, len) == (ssize_t)len && fsync(fd) == 0;
 		ok = close(fd) == 0 && ok;
-		ok = ok && rename(tmp, path) == 0;
+		ok = ok && pp_rename_synced(tmp, path) == 0;
 	}
 	if (!ok) unlink(tmp);
-	if (ok) {
-		char dir[600];
-		snprintf(dir, sizeof dir, "%s", path);
-		char *slash = strrchr(dir, '/');
-		if (slash) *slash = 0;
-		int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-		if (dfd >= 0) { fsync(dfd); close(dfd); }
-	}
 	return ok;
 }
 

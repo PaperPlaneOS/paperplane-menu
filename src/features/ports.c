@@ -325,7 +325,7 @@ static int write_file_sync(const char *path, const char *data, size_t len)
 	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0 || write(fd, data, len) != (ssize_t)len || fsync(fd) != 0) rc = -errno;
 	if (fd >= 0) close(fd);
-	if (!rc && rename(tmp, path) != 0) rc = -errno;
+	if (!rc && pp_rename_synced(tmp, path) != 0) rc = -errno;
 	if (rc) unlink(tmp);
 	return rc;
 }
@@ -397,11 +397,8 @@ static void ports_controls(const struct port_pad *list, int n_pads)
 		mkdir(keep_dir, 0755);
 		snprintf(keep_dir, sizeof keep_dir, "%s/PaperPlane/ports", pp_games_root());
 		mkdir(keep_dir, 0755);
-		kept = rename(path, keep) == 0 ? 1 : -errno;
-		if (kept == 1) {
-			sync_dir(keep_dir);
-			sync_dir(dir);
-		}
+		kept = pp_rename_synced(path, keep) == 0 ? 1 : -errno;
+		if (kept == 1) sync_dir(dir); /* the entry's removal from PortMaster's folder */
 	}
 	if (kept < 0) {
 		/* Not set aside (it stays PortMaster's): left alone, so it is never lost. */
@@ -476,7 +473,6 @@ static void ports_libgl_file(void)
 	free(have);
 	if (same) return;
 	int rc = write_file_sync(path, ports_libgl, len);
-	if (!rc) sync_dir(dir);
 	pp_log_event("ports_libgl", "written=%d rc=%d was_bytes=%lld", !rc, rc, (long long)got);
 }
 

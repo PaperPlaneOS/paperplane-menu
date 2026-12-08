@@ -47,7 +47,8 @@ log "start game=$game"
 
 # A start cut off by a power-off leaves OpenGL listed as failed, and the next start would not try it.
 rm -f "$SYS/FailedGraphicsBackends.txt"
-if [ ! -f "$SYS/ppsspp.ini" ]; then
+# Empty is written again too: a power cut before a new file's delayed write-back leaves it empty on FAT.
+if [ ! -s "$SYS/ppsspp.ini" ]; then
   cat > "$SYS/ppsspp.ini" <<EOF
 [General]
 FirstRun = False

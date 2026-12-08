@@ -66,6 +66,7 @@ void test_netapps(void);
 void test_bt_parse(void);
 void test_keyboard(void);
 void test_log_prune(void);
+void test_rename_synced(void);
 void test_tz(void);
 void test_fileops(void);
 void test_xfer(void);

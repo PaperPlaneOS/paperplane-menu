@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "pp.h"
 #include "recent.h"
 
 int pp_recent_format(const struct pp_recent *l, char *out, size_t len)
@@ -192,15 +193,9 @@ static int save(const char *root, const struct pp_recent *l)
 	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int ok = fd >= 0 && write(fd, text, (size_t)n) == n && fsync(fd) == 0;
 	if (fd >= 0 && close(fd) != 0) ok = 0;
-	ok = ok && rename(tmp, path) == 0;
+	ok = ok && pp_rename_synced(tmp, path) == 0;
 	if (!ok) unlink(tmp);
 	free(text);
-	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR, root);
-	fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (fd >= 0) {
-		fsync(fd);
-		close(fd);
-	}
 	return ok ? 0 : -1;
 }
 

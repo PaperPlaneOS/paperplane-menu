@@ -275,6 +275,12 @@ class TestPspLaunch(Psp):
         # A start cut off by a power-off leaves OpenGL listed as failed; the launcher clears it.
         self.assertFalse(os.path.exists(os.path.join(self.system, "FailedGraphicsBackends.txt")))
         self.assertTrue(os.path.exists(os.path.join(self.games, "PaperPlane", "logs", "ppsspp.1.txt")))
+        # An empty file (a power cut before a new file's write-back leaves one on FAT) is written again.
+        write(os.path.join(self.system, "ppsspp.ini"), "")
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("GraphicsBackend = 0 (OPENGL)\n", read(os.path.join(self.system, "ppsspp.ini")))
+        self.assertIn("launcher wrote ppsspp.ini", self.log())
 
     def test_a_crash_is_an_error(self):
         self.standalone()

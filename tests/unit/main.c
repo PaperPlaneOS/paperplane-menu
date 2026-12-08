@@ -42,6 +42,7 @@ int main(void)
 	test_bt_parse();
 	test_keyboard();
 	test_log_prune();
+	test_rename_synced();
 	test_tz();
 	test_fileops();
 	test_xfer();

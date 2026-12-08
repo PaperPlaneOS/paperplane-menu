@@ -112,6 +112,6 @@ int pp_options_keep(const char *path, const char *line)
 	ok = ok && write(fd, out, o) == (ssize_t)o && fsync(fd) == 0;
 	if (fd >= 0) close(fd);
 	free(out);
-	if (!ok || rename(tmp, path) != 0) { unlink(tmp); return -1; }
+	if (!ok || pp_rename_synced(tmp, path) != 0) { unlink(tmp); return -1; }
 	return 1;
 }
