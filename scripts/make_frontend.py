@@ -17,7 +17,7 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
                      the RG34XX's values (frontend/chips/h700.json devices.rg34xx).
   --device rg40xxh   with --platform h700: out/frontend-h700-rg40xxh, with the RG40XXH's values (devices.rg40xxh:
                      GAMES's README, and retroarch.cfg's buttons and sticks for its gamepad).
-  --device NAME      the other H700 models the same way (rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx):
+  --device NAME      the other H700 models the same way (rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h):
                      out/frontend-h700-NAME with devices.NAME's values.
 Options for builds other than the shipping one:
   --no-assets        without RetroArch's assets
@@ -112,7 +112,9 @@ CHIPS = {
                     "rg40xxv": {"out": "out/frontend-h700-rg40xxv",
                                 "model": "RG40XX V"},
                     "rgcubexx": {"out": "out/frontend-h700-rgcubexx",
-                                 "model": "RG CubeXX"}},
+                                 "model": "RG CubeXX"},
+                    "rg35xx-h": {"out": "out/frontend-h700-rg35xx-h",
+                                 "model": "RG35XX H"}},
     },
 }
 EXECUTABLE = ("pp-menu", "pp-media", "retroarch")

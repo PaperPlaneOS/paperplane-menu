@@ -5372,7 +5372,8 @@ class TestSystemLists(unittest.TestCase):
         """Every chip's README (rendered from frontend/templates/games-readme.txt.in) lists its systems, Ports last
         (the RK3326's has the H700's two lines: Ports on every device)."""
         for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
-                             ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp"), ("h700", "rg40xxv"), ("h700", "rgcubexx")):
+                             ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp"), ("h700", "rg40xxv"), ("h700", "rgcubexx"),
+                             ("h700", "rg35xx-h")):
             with open(os.path.join(rendered(chip, device), "games-readme.txt")) as fh:
                 rows = re.findall(r"^Roms/(\w+)/ ", fh.read(), re.M)
             self.assertEqual(rows, self.sl.chip_systems(chip), (chip, device))
@@ -5391,14 +5392,15 @@ class TestSystemLists(unittest.TestCase):
         self.assertNotIn("lid", "\n".join(rg34))
 
     def test_the_other_models_readmes(self):
-        """The RG35XX Plus and the RG40XX V have no lid: the RG34XX's README. The RG35XX SP has a lid: the RG SP's. The
-        RG CubeXX's is the RG34XX's with the picture size of its 720x720 layout's box."""
+        """The RG35XX Plus, the RG40XX V and the RG35XX H have no lid: the RG34XX's README. The RG35XX SP has a lid:
+        the RG SP's. The RG CubeXX's is the RG34XX's with the picture size of its 720x720 layout's box."""
         def text(device=None):
             with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
                 return fh.read()
         rg34 = text("rg34xx")
         self.assertEqual(text("rg35xx-plus"), rg34)
         self.assertEqual(text("rg40xxv"), rg34)
+        self.assertEqual(text("rg35xx-h"), rg34)
         self.assertEqual(text("rg35xx-sp"), text())
         self.assertEqual(text("rgcubexx"), rg34.replace("about 300 x 392 is ideal", "about 300 x 416 is ideal"))
         self.assertNotEqual(text("rgcubexx"), rg34)
