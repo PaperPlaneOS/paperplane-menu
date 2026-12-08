@@ -5502,11 +5502,11 @@ class TestUpdate(Base):
         r = self.go(UPDATE_OPEN + "waitlog update_check result=\nsleep 150\nquit\n",
                     env={"FAKE_UPDATE_CHECK": "reflash", "FAKE_UPDATE_CHECK_RC": "2"})
         self.assertIn("update_check result=reflash version=- rc=2", r.stdout)
-        self.assertIn("update_shows_host text=Not for this device hints=B Back", r.stdout)
+        self.assertIn("update_shows_host text=Reflash needed hints=B Back", r.stdout)
         r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_install result=error\nsleep 150\n"
                     "quit\n", env=dict(self.found(), FAKE_UPDATE_RESULT="error reflash", FAKE_UPDATE_RC="2"))
         self.assertIn("update_install result=error error=reflash", r.stdout)
-        self.assertIn("update_shows_host text=Not for this device hints=B Back", r.stdout)
+        self.assertIn("update_shows_host text=Reflash needed hints=B Back", r.stdout)
 
     def test_install_progress_then_restart(self):
         """A on the file found: ppupdate install with the path as one argument (spaces kept), its progress shown, keys and
@@ -5726,7 +5726,7 @@ class TestUpdateOnline(WifiCase):
         self.keep("available", "96-update-available")
         for line, rc, word, text in (("current", "0", "current", "Up to date"), ("error connect", "2", "connect", "Can't connect"),
                                      ("error invalid", "2", "invalid", "Update file not valid"),
-                                     ("error reflash", "2", "reflash", "Not for this device"),
+                                     ("error reflash", "2", "reflash", "Reflash needed"),
                                      ("something else", "0", "unknown", "Can't connect"), ("-", "1", "unknown", "Can't connect")):
             r = self.online(line, "snap screen\n", env={"FAKE_ONLINE_RC": rc})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -5762,7 +5762,7 @@ class TestUpdateOnline(WifiCase):
     def test_download_answers(self):
         """Each way a download ends without the file: its message."""
         for result, rc, text in (("error nospace", "2", "Not enough space on GAMES"), ("error connect", "2", "Can't connect"),
-                                 ("error invalid", "2", "Update file not valid"), ("error reflash", "2", "Not for this device"),
+                                 ("error invalid", "2", "Update file not valid"), ("error reflash", "2", "Reflash needed"),
                                  ("error failed", "3", "Update not installed"), ("-", "3", "Update not installed"),
                                  ("current", "0", "Up to date")):
             os.makedirs(os.path.join(self.games, "Update"), exist_ok=True)

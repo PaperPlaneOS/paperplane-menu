@@ -36,7 +36,7 @@ extern char **environ;
 #define TXT_DEVICE "Not for this device"
 /* Every "reflash" result (check, install, online, download): the update is for this device, but the card needs a new
  * image. */
-#define TXT_REFLASH "Not for this device"
+#define TXT_REFLASH "Reflash needed"
 #define TXT_FAILED "Update not installed"
 #define TXT_BATTERY "Battery low: connect the charger"
 #define TXT_INSTALLING "Installing... "
