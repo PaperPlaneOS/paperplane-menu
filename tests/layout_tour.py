@@ -104,18 +104,23 @@ exit 0
 
 # A stand-in for PaperPlane's ppupdate (src/features/update.h), as tests/test_menu.py's: check waits for the frame
 # $FAKE_UPDATE_CHECK_HOLD to be snapped (if set), then says $FAKE_UPDATE_CHECK; install gives progress 0, 30 and 60, waits
-# for the frame $FAKE_UPDATE_HOLD (if set), then says $FAKE_UPDATE_RESULT (default ready).
+# for the frame $FAKE_UPDATE_HOLD (if set), then says $FAKE_UPDATE_RESULT (default ready). online waits for the frame
+# $FAKE_ONLINE_HOLD (if set), then says $FAKE_ONLINE (default current); download gives progress 0 and 45, waits for the
+# frame $FAKE_DL_HOLD (if set), then says $FAKE_DL_RESULT (default error failed).
 FAKE_PPUPDATE = r"""#!/bin/sh
 hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
 case $1 in
 check) hold "$FAKE_UPDATE_CHECK_HOLD"; echo "${FAKE_UPDATE_CHECK:-none}"; exit 0 ;;
 install) for w in 0 30 60; do echo "progress $w"; done; hold "$FAKE_UPDATE_HOLD"; echo "${FAKE_UPDATE_RESULT:-ready}"
     case ${FAKE_UPDATE_RESULT:-ready} in ready) exit 0 ;; *) exit 3 ;; esac ;;
+online) hold "$FAKE_ONLINE_HOLD"; echo "${FAKE_ONLINE:-current}"; exit 0 ;;
+download) for w in 0 45; do echo "progress $w"; done; hold "$FAKE_DL_HOLD"; echo "${FAKE_DL_RESULT:-error failed}"; exit 2 ;;
 esac
 exit 1
 """
 UPDATE_RELEASE = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
 UPDATE_FOUND = "found 2026.12.2 /mnt/games/Update/paperplane-rg35xx-sp-2026.12.2.update"
+UPDATE_AVAILABLE = "available 2026.12.3 187654321"
 
 # A stand-in ppwifi that changes nothing unless the scene asks: a command asked for stays asked
 # for ("Turning on...", "Forgetting...") until the screen's own 10 s bound. FAKE_SCAN=done: a scan
@@ -358,12 +363,16 @@ class Card:
         if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
             self.wifi_on = self.time_on = self.xfer_on = False
 
-    def update(self, check="none", release=True):
+    def update(self, check="none", release=True, curl=False):
         """PaperPlane's ppupdate on the image (a stand-in, FAKE_PPUPDATE) whose check answers check, and its release file
-        (About's Version) unless release is False."""
+        (About's Version) unless release is False. curl: PaperPlane's download program too (a stand-in), so that with
+        Wi-Fi the Update screen offers the check over the network."""
         self.update_on = True
         script_file(os.path.join(self.tmp, "ppupdate"), FAKE_PPUPDATE)
         self.env.update(PP_PPUPDATE=os.path.join(self.tmp, "ppupdate"), FAKE_UPDATE_CHECK=check)
+        if curl:
+            script_file(os.path.join(self.tmp, "curl"), "#!/bin/sh\nexit 0\n")
+            self.env["PP_CURL"] = os.path.join(self.tmp, "curl")
         if release:
             write(os.path.join(self.tmp, "paperplane-release"), UPDATE_RELEASE)
             self.env["PP_PAPERPLANE_RELEASE"] = os.path.join(self.tmp, "paperplane-release")
@@ -1453,6 +1462,61 @@ def _update_install(c):
 def _update_failed(c):
     c.env["FAKE_UPDATE_RESULT"] = "error failed"
     return update_scene(c, UPDATE_FOUND, "press A\nwaitlog update_install result=\nsnap screen\nquit\n")
+
+
+@scene("update-current")
+def _update_current(c):
+    """The check: a file for this device, none newer."""
+    return update_scene(c, "current", "snap screen\nquit\n")
+
+
+def online_scene(c, check="none", keys="", wifi=None, **env):
+    """The Update screen on an image with Wi-Fi (connected unless wifi says otherwise) and curl: the check's answer,
+    then keys."""
+    few_systems(c)
+    c.wifi(**(wifi or {"wifi": "on", "link": "COMPLETED", "ssid_hex": hx("Home"), "ip": "192.0.2.20/24", "connected": "1"}))
+    c.update(check, curl=True)
+    c.env.update(env)
+    return OPEN + c.handover() + c.settings_row("update") + "press A\nwaitlog update_check result=\n" + keys
+
+
+@scene("update-online")
+def _update_online(c):
+    """Check for updates on X (the footer), Checking... while ppupdate online runs (B Cancel), then Update available
+    with Download; the file found with Install and X."""
+    return online_scene(c, keys="snap none\npress X\nwaitlog update_cmd word=online\nsnap checking\n"
+                        "waitlog update_online result=\nsnap available\nquit\n", FAKE_ONLINE=UPDATE_AVAILABLE,
+                        FAKE_ONLINE_HOLD="checking")
+
+
+@scene("update-online-found")
+def _update_online_found(c):
+    return online_scene(c, UPDATE_FOUND, "snap screen\nquit\n")
+
+
+@scene("update-online-current")
+def _update_online_current(c):
+    return online_scene(c, keys="press X\nwaitlog update_online result=\nsnap screen\nquit\n")
+
+
+@scene("update-online-connect")
+def _update_online_connect(c):
+    """ppupdate online could not reach the server: Can't connect."""
+    return online_scene(c, keys="press X\nwaitlog update_online result=\nsnap screen\nquit\n", FAKE_ONLINE="error connect")
+
+
+@scene("update-wifi-off")
+def _update_wifi_off(c):
+    """X with Wi-Fi off: nothing runs."""
+    return online_scene(c, keys="press X\nwaitlog update_online refused\nsnap screen\nquit\n", wifi={"wifi": "off"})
+
+
+@scene("update-download")
+def _update_download(c):
+    """A on Update available: Downloading... 45% with the bar (B Cancel), then Not enough space on GAMES."""
+    return online_scene(c, keys="press X\nwaitlog update_online result=\npress A\nwaitlog update_progress_host percent=45\n"
+                        "snap downloading\nwaitlog update_download result=\nsnap nospace\nquit\n", FAKE_ONLINE=UPDATE_AVAILABLE,
+                        FAKE_DL_HOLD="downloading", FAKE_DL_RESULT="error nospace")
 
 
 @scene("update-notice")
