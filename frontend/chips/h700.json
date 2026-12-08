@@ -255,6 +255,18 @@
       "comment": "The RG35XX Pro: no lid; the RG40XXH's gamepad (H700 Gamepad, the same buttons with L3 and R3) and two sticks. Its tree inverts only the left stick's axes, as ROCKNIX's does, for the RG40XXH's directions (+ right and down): the same retroarch.cfg.",
       "like": "rg40xxh",
       "values": {}
+    },
+    "rg34xx-sp": {
+      "comment": "The RG34XX SP: the RG40XXH's gamepad (H700 Gamepad, the same buttons with L3 and R3) and two sticks, all four axes inverted in its tree as the RG40XXH's; and a lid, so its GAMES README's lid lines are the chip's (the RG SP's).",
+      "like": "rg40xxh",
+      "values": {
+        "lid_menu": [
+          "  Close the lid: sleep. Open it to wake."
+        ],
+        "game_sleep": [
+          "  Tap Power or close the lid: sleep, and the game carries on when you wake it."
+        ]
+      }
     }
   }
 }

@@ -20,7 +20,8 @@
 # PLATFORM (Makefile): rk3326 (the default; the A10 Mini V4 and the R36S, out/frontend-rk3326) or h700
 # (out/frontend-h700; with DEVICE=rg34xx out/frontend-h700-rg34xx, the same files with the RG34XX's GAMES README;
 # DEVICE=rg40xxh: the RG40XXH's GAMES README and retroarch.cfg buttons and sticks; the other models, rg35xx-plus,
-# rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h and rg35xx-pro, the same way with their values in frontend/chips/h700.json).
+# rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro and rg34xx-sp, the same way with their values in
+# frontend/chips/h700.json).
 # PP_ART_BOOK_NEXT=0 leaves the Art Book Next theme out (CC BY-NC-SA 2.0, non-commercial). PP_NONCOMMERCIAL=0 leaves
 # every non-commercial part out: the theme and the Snes9x, PicoDrive and ParaLLEl N64 cores. By default both are
 # packed, with NONCOMMERCIAL.txt beside the menu naming them.

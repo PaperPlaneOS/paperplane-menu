@@ -5373,7 +5373,7 @@ class TestSystemLists(unittest.TestCase):
         (the RK3326's has the H700's two lines: Ports on every device)."""
         for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
                              ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp"), ("h700", "rg40xxv"), ("h700", "rgcubexx"),
-                             ("h700", "rg35xx-h"), ("h700", "rg35xx-pro")):
+                             ("h700", "rg35xx-h"), ("h700", "rg35xx-pro"), ("h700", "rg34xx-sp")):
             with open(os.path.join(rendered(chip, device), "games-readme.txt")) as fh:
                 rows = re.findall(r"^Roms/(\w+)/ ", fh.read(), re.M)
             self.assertEqual(rows, self.sl.chip_systems(chip), (chip, device))
@@ -5393,8 +5393,8 @@ class TestSystemLists(unittest.TestCase):
 
     def test_the_other_models_readmes(self):
         """The RG35XX Plus, the RG40XX V, the RG35XX H and the RG35XX Pro have no lid: the RG34XX's README. The
-        RG35XX SP has a lid: the RG SP's. The RG CubeXX's is the RG34XX's with the picture size of its 720x720
-        layout's box."""
+        RG35XX SP and the RG34XX SP have a lid: the RG SP's. The RG CubeXX's is the RG34XX's with the picture size of
+        its 720x720 layout's box."""
         def text(device=None):
             with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
                 return fh.read()
@@ -5404,6 +5404,7 @@ class TestSystemLists(unittest.TestCase):
         self.assertEqual(text("rg35xx-h"), rg34)
         self.assertEqual(text("rg35xx-pro"), rg34)
         self.assertEqual(text("rg35xx-sp"), text())
+        self.assertEqual(text("rg34xx-sp"), text())
         self.assertEqual(text("rgcubexx"), rg34.replace("about 300 x 392 is ideal", "about 300 x 416 is ideal"))
         self.assertNotEqual(text("rgcubexx"), rg34)
 
