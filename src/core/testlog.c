@@ -1,5 +1,6 @@
 /* PaperPlane menu: a test boot, on every platform (testlog.h). GPL-2.0-only, see LICENSE. */
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -8,6 +9,8 @@
 #include "testlog.h"
 
 int pp_testlog;
+int pp_ignore_power;
+char pp_boot_control[16];
 
 int pp_cmdline_is_1(const char *line, const char *key)
 {
@@ -26,11 +29,45 @@ int pp_cmdline_is_1(const char *line, const char *key)
 
 int pp_testlog_parse(const char *line) { return pp_cmdline_is_1(line, "pp_testlog="); }
 
+int pp_cmdline_value(const char *line, const char *key, char *out, size_t len)
+{
+	int found = 0;
+	size_t k = strlen(key);
+	const char *p = line;
+	out[0] = 0;
+	while (p && *p) {
+		while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+		const char *w = p;
+		while (*p && *p != ' ' && *p != '\t' && *p != '\n') p++;
+		size_t n = (size_t)(p - w);
+		if (n >= k && !strncmp(w, key, k)) {
+			size_t v = n - k < len - 1 ? n - k : len - 1;
+			memcpy(out, w + k, v);
+			out[v] = 0;
+			found = 1;
+		}
+	}
+	return found;
+}
+
+#ifndef PP_HOST
+/* The other words of the same line: pp_ignore_power=1 (a test image's) and pp_bc= (a start after an update). */
+static void other_words(const char *line)
+{
+	pp_ignore_power = pp_cmdline_is_1(line, "pp_ignore_power=");
+	pp_cmdline_value(line, "pp_bc=", pp_boot_control, sizeof pp_boot_control);
+}
+#endif
+
 const char *pp_testlog_read(void)
 {
 #ifdef PP_HOST
 	const char *v = getenv("pp_testlog"); /* platform_host.c's pp_cmdline_word: the environment */
 	pp_testlog = v && !strcmp(v, "1");
+	v = getenv("pp_ignore_power");
+	pp_ignore_power = v && !strcmp(v, "1");
+	v = getenv("pp_bc");
+	snprintf(pp_boot_control, sizeof pp_boot_control, "%s", v ? v : "");
 	return NULL;
 #else
 	static char line[4096];
@@ -39,6 +76,7 @@ const char *pp_testlog_read(void)
 	if (fd >= 0) close(fd);
 	line[n > 0 ? n : 0] = 0;
 	pp_testlog = pp_testlog_parse(line);
+	other_words(line);
 	return line;
 #endif
 }
@@ -46,6 +84,7 @@ const char *pp_testlog_read(void)
 void pp_testlog_note(void)
 {
 	if (pp_testlog) pp_log_event("testlog", "on=1");
+	if (pp_ignore_power) pp_log_event("ignore_power", "on=1");
 }
 
 void pp_testlog_init(void)

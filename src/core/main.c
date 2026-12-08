@@ -35,6 +35,7 @@
 #include "wifi.h"
 #include "wifi_hook.h"
 #include "xfer_screen.h"
+#include "update_screen.h"
 #include "wifi_screen.h"
 #include "ra_config.h"
 #include "resume.h"
@@ -2582,6 +2583,7 @@ static void finish(const char *request)
 	/* The file transfer first (its uploads under way removed by the server), then Files: a copy
 	 * stops and its partial file goes, well inside PaperPlane's 2 s. */
 	pp_xsc_stop("exit", XSC_STOP_MS);
+	pp_usc_stop("exit");
 	pp_fsc_abort(1000);
 	pp_media_shutdown("exit");
 	pp_uisound_release("exit", UISOUND_EXIT_GRACE_MS); /* the A of Power off or Restart plays to its end */
@@ -2607,6 +2609,17 @@ static void power_off(const char *why)
 	pp_display_snapshot(g_display, "poweroff"); /* host tests: the last screen */
 #endif
 	finish("poweroff");
+}
+
+/* An update installed (update_screen.h): PaperPlane's reboot request, with the Update screen's Restarting on show. */
+static void update_restart(void)
+{
+	pp_log_event("restart", "reason=update");
+	redraw();
+#ifdef PP_HOST
+	pp_display_snapshot(g_display, "restart"); /* host tests: the last screen */
+#endif
+	finish("reboot");
 }
 
 /* X in the power dialog (every device): PaperPlane's reboot request, after "Restarting..." as
@@ -3069,6 +3082,14 @@ static int enter_sleep(const char *why)
 static void sleep_or_screen_off(const char *why)
 {
 	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake(why); /* the charger rule */
+	if (pp_usc_busy()) { /* an update installing: the screen goes dark (the lid), never a sleep */
+		g_repeat_btn = BTN_NONE_;
+		g_power_down_at = 0;
+		if (!g_idle.screen_off) pp_backlight_power(0);
+		pp_idle_screen_off_now(&g_idle, idle_now());
+		pp_log_event("screen_off", "reason=%s no_sleep=update", why);
+		return;
+	}
 	if (g_set.sleep_after_s >= 0 && !charging) {
 		if (pp_fsc_busy()) {
 			/* Files is copying or deleting: the screen goes dark now, the sleep comes when it
@@ -3249,7 +3270,7 @@ static void game_sleep(pid_t pid, uint64_t *kill_at)
 static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
 {
 	game_repeat_stop(); /* a held volume key steps no more */
-	if (pp_now_ms() < g_ignore_power_until) { *power_down_at = 0; return; }
+	if (pp_ignore_power || pp_now_ms() < g_ignore_power_until) { *power_down_at = 0; return; } /* testlog.h */
 	if (pressed) { *power_down_at = pp_now_ms(); return; }
 	int tap = *power_down_at && !*kill_at;
 	*power_down_at = 0;
@@ -3635,7 +3656,7 @@ static void install_portmaster(void)
 			if (!(pfd[i].revents & POLLIN)) continue;
 			int got = pp_input_read(pfd[i].fd, ev, 16);
 			for (int k = 0; k < got; k++)
-				if (ev[k].btn == B_POWER) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
+				if (ev[k].btn == B_POWER && !pp_ignore_power) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
 		}
 		uint64_t now = pp_now_ms();
 		if (!kill_at && ((power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) || g_got_term)) {
@@ -3799,6 +3820,12 @@ static void handle_key(const struct pp_key_event *e)
 		g_lat_skip = 1; /* the press that woke the device */
 		return;
 	}
+	/* Power does nothing: on a test image with pp_ignore_power=1 (testlog.h), so that a long hold reaches the power
+	 * chip; and while an update installs (update_screen.h), except that it turns an unlit screen on as any key does. */
+	if (e->btn == B_POWER && (pp_ignore_power || (pp_usc_busy() && !g_idle.screen_off))) {
+		g_lat_skip = 1;
+		return;
+	}
 	/* Power: a tap sleeps, a hold is the usual power action. With the screen off, Power
 	 * only turns it on, as any key does. */
 	if (e->btn == B_POWER && !pp_ui_power_asking() && !g_idle.screen_off) {
@@ -3956,6 +3983,10 @@ static int next_timeout(uint64_t now)
 	if (fsc >= 0 && now + (uint64_t)fsc < next) next = now + (uint64_t)fsc;
 	int xsc = pp_xsc_timeout(now); /* File transfer: the server's files, while it is open */
 	if (xsc >= 0 && now + (uint64_t)xsc < next) next = now + (uint64_t)xsc;
+	int usc = pp_usc_timeout(now); /* Update: ppupdate's output, while it runs */
+	if (usc >= 0 && now + (uint64_t)usc < next) next = now + (uint64_t)usc;
+	int unt = pp_usc_notice_timeout(now); /* a start after an update: its notice, while it waits */
+	if (unt >= 0 && now + (uint64_t)unt < next) next = now + (uint64_t)unt;
 	int its = pp_itest_timeout(now, g_idle.screen_off); /* Input test: B's hold, a moving stick's next frame */
 	if (its >= 0 && now + (uint64_t)its < next) next = now + (uint64_t)its;
 	if (!g_idle.screen_off && pp_ui_animating()) { /* Art Book Next: the next frame of a move or a fade-in */
@@ -4050,6 +4081,8 @@ int main(void)
 	} else {
 		pp_testlog_init(); /* pp_testlog=1, a test boot (testlog.h): after the first frame, before any thread starts */
 	}
+	/* A start after an update (pp_bc=, read just now with the test words): its notice, once PaperPlane's result is in. */
+	if (pp_boot_control[0]) pp_usc_notice_start(pp_now_ms());
 	if (pp_chip->sleep_tests) {
 		g_sleeploop_n = pp_sleeploop_word();
 		if (g_sleeploop_n) g_sleeploop_gap = pp_sleeploop_gap_word(); /* read only with the loop's word */
@@ -4244,7 +4277,14 @@ int main(void)
 		if (pp_fsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
 		/* File transfer open: the same, for as long as it is. */
 		if (pp_xsc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
-		if (pp_fsc_busy() || pp_xsc_active()) pp_idle_touch(&g_idle, idle_now());
+		/* Update: ppupdate's output; an install holds the timers as Files does, and ends in a restart. */
+		{
+			int upd = pp_usc_poll(pp_now_ms());
+			if ((upd & USC_REDRAW) && !g_idle.screen_off) dirty = 1;
+			if (upd & USC_RESTART) update_restart();
+		}
+		if (pp_usc_notice_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
+		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_busy()) pp_idle_touch(&g_idle, idle_now());
 		else if (g_sleep_after_files) {
 			g_sleep_after_files = 0;
 			if (g_idle.screen_off) enter_sleep("button_after_files");

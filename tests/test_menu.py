@@ -5332,6 +5332,229 @@ class TestXfer(WifiCase):
             self.assertLess(r.stdout.index("xfer_screen close why=exit"), r.stdout.index("menu_exit"))
 
 
+# A stand-in for PaperPlane's ppupdate (src/features/update.h): each call's arguments, one line, each ended by "|", in
+# $PAPERPLANE_RUN/update-calls. check: after the frame $FAKE_UPDATE_CHECK_HOLD is snapped (if set), the line
+# $FAKE_UPDATE_CHECK (default none), exit $FAKE_UPDATE_CHECK_RC. install: a message on stderr with $FAKE_UPDATE_MSG, the
+# progress lines $FAKE_UPDATE_PROGRESS (default 0 30 60), after the frame $FAKE_UPDATE_HOLD is snapped (if set) the line
+# $FAKE_UPDATE_RESULT (default ready; "-": none), exit $FAKE_UPDATE_RC.
+FAKE_PPUPDATE = r"""#!/bin/sh
+for a; do printf '%s|' "$a"; done >>"$PAPERPLANE_RUN/update-calls"; echo >>"$PAPERPLANE_RUN/update-calls"
+hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
+case $1 in
+check)
+    hold "$FAKE_UPDATE_CHECK_HOLD"
+    echo "${FAKE_UPDATE_CHECK:-none}"
+    exit "${FAKE_UPDATE_CHECK_RC:-0}" ;;
+install)
+    [ -z "$FAKE_UPDATE_MSG" ] || echo "ppupdate: $FAKE_UPDATE_MSG" >&2
+    for w in ${FAKE_UPDATE_PROGRESS-0 30 60}; do echo "progress $w"; done
+    hold "$FAKE_UPDATE_HOLD"
+    r=${FAKE_UPDATE_RESULT:-ready}
+    [ "$r" = - ] || echo "$r"
+    exit "${FAKE_UPDATE_RC:-0}" ;;
+esac
+exit 1
+"""
+RELEASE = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=a10-mini-v4\nCHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\n"
+# Settings > Update from the systems page: General opens on its first row, Up goes round to About, Up again to Update.
+UPDATE_OPEN = "waitall\npress START\npress UP\npress UP\npress A\n"
+BOOTCTL_GOOD = "result=ok action=good valid=1 copy=9 good=4 trial=0 tries=0 last=passed seq=5\nexit 0\n"
+BOOTCTL_FAILED = "result=ok action=failed valid=1 copy=8 good=2 trial=0 tries=0 last=failed seq=6\nexit 0\n"
+
+
+class TestUpdate(Base):
+    """Settings > Update with a stand-in ppupdate (src/features/update_screen.h), About's Version, the notice after an
+    update, and the test word pp_ignore_power=1."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        self.fake = os.path.join(self.tmp, "ppupdate")
+        exec_cache.install(self.fake, FAKE_PPUPDATE)
+        self.release = os.path.join(self.tmp, "paperplane-release")
+        with open(self.release, "w") as fh:
+            fh.write(RELEASE)
+        self.env = {"PP_PPUPDATE": self.fake, "PP_PAPERPLANE_RELEASE": self.release}
+        self.file = os.path.join(self.games, "Update", "paperplane-a10-mini-v4 2026.12.2 (1).update")
+
+    def go(self, script, env=None, timeout=60):
+        e = dict(self.env)
+        e.update(env or {})
+        return self.menu.go(script, env=e, timeout=timeout)
+
+    def calls(self):
+        try:
+            with open(os.path.join(self.run_dir, "update-calls")) as fh:
+                return [l.rstrip("|").split("|") for l in fh.read().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def request(self):
+        try:
+            with open(os.path.join(self.run_dir, "request")) as fh:
+                return fh.read().strip()
+        except FileNotFoundError:
+            return None
+
+    def found(self):
+        return {"FAKE_UPDATE_CHECK": f"found 2026.12.2 {self.file}"}
+
+    def test_row_only_with_ppupdate_before_about(self):
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("about") - 1], "update")
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n", env={"PP_PPUPDATE": self.fake + "-none"})
+        self.assertNotIn("update", settings_rows(r.stdout))
+
+    def test_each_check_result_and_back(self):
+        """The check runs at each opening, the menu drawing meanwhile (an empty body until it answers); each answer has its
+        message; B goes back to Settings on the row."""
+        r = self.go("waitall\npress START\npress UP\npress UP\nsnap row\npress A\nwaitlog update_cmd word=check\n"
+                    "snap checking\nwaitlog update_check result=none\nsnap none\npress B\nwaitlog update_screen close why=back\n"
+                    "snap back\nquit\n", env={"FAKE_UPDATE_CHECK_HOLD": "checking"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.calls(), [["check", self.games]])
+        self.assertEqual(self.pixels("back"), self.pixels("row"))
+        self.assertNotEqual(self.pixels("checking"), self.pixels("none"))
+        self.keep("row", "96-update-row")
+        self.keep("checking", "96-update-checking")
+        self.keep("none", "96-update-none")
+        frames = {}
+        for name, line, result in (("found", f"found 2026.12.2 {self.file}", "found version=2026.12.2"),
+                                   ("invalid", "invalid", "invalid"), ("device", "device", "device"),
+                                   ("odd", "something else", "unknown")):
+            r = self.go(UPDATE_OPEN + f"waitlog update_check result={result}\nsnap {name}\npress A\nsleep 300\n"
+                        f"snap {name}-a\nquit\n", env={"FAKE_UPDATE_CHECK": line,
+                                                         "FAKE_UPDATE_CHECK_RC": "0" if name in ("found", "odd") else "2"})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            frames[name] = self.pixels(name)
+            if name != "found":  # A does nothing there
+                self.assertEqual(self.pixels(name + "-a"), frames[name])
+            self.keep(name, f"96-update-{name}")
+        self.assertEqual(frames["odd"], self.pixels("none"))  # an answer in no known form: No update file
+        self.assertEqual(len({frames[k] for k in ("found", "invalid", "device")} | {self.pixels("none")}), 4)
+
+    def test_install_progress_then_restart(self):
+        """A on the file found: ppupdate install with the path as one argument (spaces kept), its progress shown, keys and
+        Power doing nothing meanwhile, then Restarting and PaperPlane's reboot request."""
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_progress_host percent=60\n"
+                    "press B\npress START\npress POWER\ndown POWER\nsleep 1100\nup POWER\nsleep 200\nsnap installing\n",
+                    env=dict(self.found(), FAKE_UPDATE_HOLD="installing", FAKE_UPDATE_MSG="slot 4: written"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertEqual(self.calls(), [["check", self.games], ["install", self.file]])
+        self.assertIn("update_install start version=2026.12.2", out)
+        self.assertIn("update_msg slot 4: written", out)
+        self.assertRegex(out, r"update_install result=ready version=2026.12.2 ms=\d+")
+        self.assertIn("restart reason=update", out)
+        self.assertEqual(self.request(), "reboot")
+        for word in ("update_screen close", "sleep_enter", "screen_off reason", "power_off"):
+            self.assertNotIn(word, out)
+        self.assertLess(out.index("update_progress_host percent=60"), out.index("restart reason=update"))
+        self.assertNotEqual(self.pixels("installing"), self.pixels("restart"))
+        self.keep("installing", "96-update-installing")
+        self.keep("restart", "96-update-restarting")
+
+    def test_install_errors(self):
+        """Each way an install ends without ready: its message, and the screen can be left again."""
+        cases = (("error invalid", "2", "invalid"), ("error device", "2", "device"), ("error none", "2", "none"),
+                 ("error failed", "3", "failed"), ("-", "3", "end"), ("ready", "1", "end"))
+        for result, rc, word in cases:
+            r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_install result=error\n"
+                        "snap after\npress B\nwaitlog update_screen close why=back\nquit\n",
+                        env=dict(self.found(), FAKE_UPDATE_RESULT=result, FAKE_UPDATE_RC=rc))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn(f"update_install result=error error={word}", r.stdout)
+            self.assertNotIn("restart", r.stdout)
+            self.assertIsNone(self.request())
+            if result == "error failed":
+                self.keep("after", "96-update-failed")
+
+    def test_battery_rule(self):
+        """Below 30 % and not on the charger: the battery line, nothing run; on the charger the install starts."""
+        battery(self.sysfs, 29, "Discharging")
+        r = self.go(UPDATE_OPEN + "waitbattery\nwaitlog update_check result=found\npress A\nwaitlog update_install refused\n"
+                    "snap low\nquit\n", env=self.found())
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("update_install refused why=battery percent=29 valid=1 plugged=0", r.stdout)
+        self.assertEqual([c[0] for c in self.calls()], ["check"])
+        self.keep("low", "96-update-battery-low")
+        os.remove(os.path.join(self.run_dir, "update-calls"))
+        battery(self.sysfs, 29, "Charging", ac=1)
+        r = self.go(UPDATE_OPEN + "waitbattery\nwaitlog update_check result=found\npress A\nwaitlog update_install result=\nquit\n",
+                    env=dict(self.found(), FAKE_UPDATE_RESULT="error failed", FAKE_UPDATE_RC="3"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual([c[0] for c in self.calls()], ["check", "install"])
+
+    def test_about_version_row(self):
+        """About: Version from the release file, read when the page opens; without the file no such row."""
+        script = "waitall\nwaitbattery\npress START\npress UP\npress A\nsnap about\nquit\n"
+        r = self.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with_version = self.pixels("about")
+        self.keep("about", "96-about-version")
+        r = self.go(script, env={"PP_PAPERPLANE_RELEASE": self.release + "-none"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotEqual(self.pixels("about"), with_version)
+
+    def write_bootctl(self, text):
+        with open(os.path.join(self.run_dir, "bootctl"), "w") as fh:
+            fh.write(text)
+
+    def test_notice_after_an_update_once(self):
+        """A start with pp_bc=: the notice once PaperPlane's result is there, once a boot; a normal start reads nothing."""
+        self.write_bootctl(BOOTCTL_GOOD)
+        r = self.go("waitall\nwaitlog update_notice kind=\nsnap notice\npress DOWN\nsnap gone\nquit\n", env={"pp_bc": "trial"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("update_notice wait bc=trial", r.stdout)
+        self.assertIn("update_notice kind=updated version=2026.12.1", r.stdout)
+        self.assertIn("host banner Updated to 2026.12.1", r.stdout)
+        self.assertNotEqual(self.pixels("notice"), self.pixels("gone"))
+        self.keep("notice", "96-update-notice-updated")
+        # The menu started again in the same boot: no second notice.
+        r = self.go("waitall\nsleep 600\nquit\n", env={"pp_bc": "trial"})
+        self.assertNotIn("update_notice", r.stdout)
+        self.assertNotIn("host banner", r.stdout)
+        os.remove(os.path.join(self.run_dir, "update-notice"))
+        self.write_bootctl(BOOTCTL_FAILED)
+        r = self.go("waitall\nwaitlog update_notice kind=\nsnap notice\nquit\n", env={"pp_bc": "fallback"})
+        self.assertIn("update_notice kind=not_installed", r.stdout)
+        self.assertIn("host banner Update not installed", r.stdout)
+        self.keep("notice", "96-update-notice-not-installed")
+        # A normal start: nothing of it, whatever the run folder holds.
+        os.remove(os.path.join(self.run_dir, "update-notice"))
+        r = self.go("waitall\nsleep 600\nquit\n")
+        self.assertNotIn("update_notice", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "update-notice")))
+
+    def test_notice_waits_for_the_result(self):
+        """The result file comes after the first frame (boot.sh): the menu waits for it, and a refusal shows nothing."""
+        r = self.go("waitall\nwaitlog update_notice wait\nsleep 400\nsnap before\nquit\n", env={"pp_bc": "trial"})
+        self.assertNotIn("update_notice kind=", r.stdout)
+        self.write_bootctl("result=refused action=good valid=1 copy=8 good=2 trial=0 tries=0 last=none seq=4\nexit 2\n")
+        r = self.go("waitall\nwaitlog update_notice none\nquit\n", env={"pp_bc": "trial"})
+        self.assertIn("update_notice none why=result", r.stdout)
+        self.assertNotIn("host banner", r.stdout)
+
+    def test_ignore_power_word(self):
+        """pp_ignore_power=1: a Power tap does not sleep, a hold neither asks nor powers off, in a game a hold does not stop
+        it; only with the word."""
+        settings_file(self.games, "power_button=off\n")
+        script = ("wait\npress POWER\nsleep 300\ndown POWER\nsleep 1300\nup POWER\nsleep 300\npress A\nwait\npress A\n"
+                  "ingame down POWER\ningame sleep 1300\ningame up POWER\nquit\n")
+        r = self.go(script, env={"pp_ignore_power": "1", "PP_FAKE_SLEEP": "1", "FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "120"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("ignore_power on=1", out)
+        for word in ("sleep_enter", "screen_off reason", "power_off", "Power held"):
+            self.assertNotIn(word, out)
+        self.assertIsNone(self.request())
+        r = self.go("wait\ndown POWER\nsleep 1300\nup POWER\nsleep 300\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertNotIn("ignore_power", r.stdout)
+        self.assertIn("power_off", r.stdout)
+
+
 class TestVendored(unittest.TestCase):
     """Files copied unchanged from a pinned source (third_party/pins.json "vendored")."""
 

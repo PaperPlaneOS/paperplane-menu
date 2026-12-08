@@ -5,6 +5,8 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
+- **Update:** Settings > Update installs a new PaperPlane from an update file in `GAMES/Update`, with its progress,
+  then restarts; the next start says whether it was installed. About shows PaperPlane's version.
 - **Tailscale and Syncthing:** Settings > Network > Tailscale signs in with a QR code and shows the handheld's name
   and address on the tailnet (with SSH on, the SSH login at that address). Settings > Network > Syncthing has Sync now, Folders (Saves, States and Screenshots,
   every folder Syncthing has, and the folders other devices offer), Devices (pair, forget, this device's ID) and the

@@ -46,6 +46,7 @@ int main(void)
 	test_fileops();
 	test_xfer();
 	test_testlog();
+	test_update();
 	test_ports_exit();
 	test_ports_env_size();
 	test_port_mounts();

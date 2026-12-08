@@ -70,6 +70,7 @@ void test_tz(void);
 void test_fileops(void);
 void test_xfer(void);
 void test_testlog(void);
+void test_update(void);
 void test_ports_exit(void);
 void test_ports_env_size(void);
 void test_port_mounts(void);

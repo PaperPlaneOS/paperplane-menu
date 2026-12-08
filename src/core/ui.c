@@ -25,6 +25,7 @@
 #include "wifi.h"
 #include "wifi_screen.h"
 #include "xfer_screen.h"
+#include "update_screen.h"
 #include "bt.h"
 #include "bt_screen.h"
 #include "ports.h"
@@ -115,6 +116,8 @@
  * (Tailscale) or Syncing... (Syncthing). A opens the service's screen. */
 #define ROW_TAILSCALE (ROW_HK_RESET + 1)
 #define ROW_SYNCTHING (ROW_HK_RESET + 2)
+/* "Update" (update_screen.h), before "About", on an image with PaperPlane's ppupdate: A opens the Update screen. */
+#define ROW_UPDATE    (ROW_HK_RESET + 3)
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -182,7 +185,7 @@ static int layout_check(char *why, size_t whylen)
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
 		PP_LAYOUT_RULE(title_fits(t, title_room), "a title does not fit the title bar");
 	}
-	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "About", "Input test", SW_TITLE,
+	static const char *const titles[] = { "Settings", "Wi-Fi", "Files", "File transfer", "Update", "About", "Input test", SW_TITLE,
 	                                      "Tailscale", "Syncthing", "Folders", "Devices", "Device ID", "Web page" };
 	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
 		PP_LAYOUT_RULE(title_fits(titles[i], title_room), "a title does not fit the title bar");
@@ -207,7 +210,7 @@ static int settings_check(char *why, size_t whylen)
 {
 	static const char *const rows[] = { "Wi-Fi", "SSH", "Set time automatically", "Files", "File transfer", "Open RetroArch",
 	                                    "Reset RetroArch", "Input test", "About", "Install PortMaster", "Reset to defaults",
-	                                    "Tailscale", "Syncthing" };
+	                                    "Tailscale", "Syncthing", "Update" };
 	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
 	for (int i = 0; i < SET_COUNT; i++)
 		PP_LAYOUT_RULE((int)strlen(pp_setting_label((enum pp_setting_id)i)) <= label_cols, "Settings: a label reaches the values");
@@ -250,11 +253,12 @@ static int settings_check(char *why, size_t whylen)
 }
 
 /* About: its labels left of the values; values of 20 columns or more ("212 MB used of 984 MB"
- * whole); every row with the three long values on two lines each, above the footer. */
-#define ABOUT_ROWS 5
+ * whole); every row with the three long values on two lines each, above the footer. Version only on an image with
+ * PaperPlane's release file. */
+#define ABOUT_ROWS 6
 static int about_check(char *why, size_t whylen)
 {
-	static const char *const labels[ABOUT_ROWS] = { "Device", "Display", "Battery", "Memory", "Menu" };
+	static const char *const labels[ABOUT_ROWS] = { "Device", "Version", "Display", "Battery", "Memory", "Menu" };
 	for (int i = 0; i < ABOUT_ROWS; i++)
 		PP_LAYOUT_RULE((int)strlen(labels[i]) < LAY.set.about_label_cols, "About: a label reaches its value");
 	const int cols = FOOT_COLS - LAY.set.about_label_cols;
@@ -300,6 +304,11 @@ static int xfer_check(char *why, size_t whylen)
 {
 	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_xsc_layout_check(why, whylen) ? -1 : 0;
 }
+/* Update: its lines at File transfer's message line (layout.h xfer.msg_y). */
+static int update_check(char *why, size_t whylen)
+{
+	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_usc_layout_check(why, whylen) ? -1 : 0;
+}
 
 /* Host tests: the layout at the devices' two sizes (the V4's 720x540, the RG SP's 720x480) and at
  * other sizes, whatever the platform, at each step a device of that size would use: its base step
@@ -315,7 +324,7 @@ int pp_ui_layout_check(void)
 	                                          { 854, 480 }, { 960, 720 }, { 1024, 768 }, { 1280, 720 } };
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
-		about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
+		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
 		pp_bsc_layout_check, picker_check, pp_nsc_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
@@ -415,6 +424,7 @@ static struct {
 	int hk_ok, hk_row, hk_btn, hk_other;
 	int about_open;    /* Settings > About */
 	char memory_info[64]; /* About's Memory, read when the page opens */
+	char release_version[32]; /* About's Version (update_screen.h), read when the page opens; empty: no such row */
 	struct pp_settings *set; /* bound by main before the first key */
 	char display_info[96];
 	char version_info[96];
@@ -430,17 +440,17 @@ static struct {
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume
- * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", and About last. Appearance: the systems page's look and its game
+ * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", Update before About, and About last. Appearance: the systems page's look and its game
  * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
 static const char *const g_tab_names[TAB_COUNT] = { "General", "Appearance", "Network", "Hotkeys", "Apps" };
 #define ROW_END (-1)
-#define ROWS_MAX 15 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 16 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
-	  ROW_ABOUT, ROW_END },
+	  ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
@@ -468,6 +478,7 @@ static int row_shown(int kind)
 	case ROW_SYNCTHING: return pp_netapp_available(PP_NET_SYNCTHING);
 	case ROW_TIME_AUTO: return pp_time_auto_available();
 	case ROW_XFER: return pp_xfer_available();
+	case ROW_UPDATE: return pp_update_available();
 	case ROW_BT:
 		return pp_bt_available();
 	case SET_SLEEP_POWEROFF: /* the chip's alarm (chip.h): rtc1's when it has one, rtc0's on the RK3326 */
@@ -525,7 +536,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
-		{ ROW_INPUT_TEST, "input-test" }, { ROW_ABOUT, "about" },
+		{ ROW_INPUT_TEST, "input-test" }, { ROW_UPDATE, "update" }, { ROW_ABOUT, "about" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
 		{ ROW_HK(PP_HK_SAVE), "hk-save" }, { ROW_HK(PP_HK_LOAD), "hk-load" }, { ROW_HK(PP_HK_SLOT_MINUS), "hk-slot-minus" },
 		{ ROW_HK(PP_HK_SLOT_PLUS), "hk-slot-plus" }, { ROW_HK(PP_HK_FPS), "hk-fps" }, { ROW_HK(PP_HK_SCREENSHOT), "hk-screenshot" },
@@ -609,7 +620,8 @@ static void open_settings(void)
 static int settings_on_show(void)
 {
 	if (pp_bsc_active() || pp_nsc_active()) return 0;
-	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_itest_active();
+	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_usc_active() &&
+	       !pp_itest_active();
 }
 
 /* What Bluetooth looks like now: the Bluetooth screen's newer reading while it is open. */
@@ -1220,6 +1232,10 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (r != NSC_KEEP) pp_nsc_row_poll(pp_now_ms(), 1);
 		return ACT_NONE;
 	}
+	if (pp_usc_active()) { /* Update: every key but Power and F+Start; none while it installs */
+		pp_usc_key(b, &ui.bat, pp_now_ms());
+		return ACT_NONE;
+	}
 	if (ui.about_open) { /* About: B back to Settings, on its row */
 		if (b == B_B) ui.about_open = 0;
 		return ACT_NONE;
@@ -1292,9 +1308,14 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		}
 		return ACT_PM_INSTALL;
 	}
+	if (kind == ROW_UPDATE) {
+		if (b == B_A) pp_usc_open(pp_now_ms());
+		return ACT_NONE;
+	}
 	if (kind == ROW_ABOUT) {
 		if (b == B_A) {
 			read_memory(ui.memory_info, sizeof ui.memory_info);
+			pp_update_release_version(ui.release_version, sizeof ui.release_version); /* none: no Version row */
 			ui.about_open = 1;
 		}
 		return ACT_NONE;
@@ -1323,7 +1344,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
 {
 	screen_layout();
-	if (ui.overlay == OV_POWERING) return ACT_NONE;
+	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
 	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
 		ui.banner[0] = 0; /* any key clears it, and still acts */
 	}
@@ -2083,6 +2104,12 @@ static void draw_settings(void)
 		draw_footer(pp_xsc_hints());
 		return;
 	}
+	if (pp_usc_active()) {
+		draw_title(pp_usc_title());
+		pp_usc_draw(accent());
+		draw_footer(pp_usc_hints());
+		return;
+	}
 	if (pp_nsc_active()) {
 		draw_title(pp_nsc_title());
 		pp_nsc_draw(accent());
@@ -2139,7 +2166,7 @@ static void draw_settings(void)
 		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
 			const char *label = i == ROW_FILES ? "Files" : i == ROW_XFER ? "File transfer" : i == ROW_RA_MENU ? "Open RetroArch"
 			                  : i == ROW_RA_RESET ? "Reset RetroArch" : i == ROW_INPUT_TEST ? "Input test"
-			                  : i == ROW_PORTMASTER ? "Install PortMaster"
+			                  : i == ROW_PORTMASTER ? "Install PortMaster" : i == ROW_UPDATE ? "Update"
 			                  : "About";
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, label, col);
 			continue;
@@ -2208,7 +2235,7 @@ static void draw_settings(void)
 		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, COL_DIM);
 		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), COL_DIM);
 	}
-	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_ABOUT ||
+	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
 	                        kind == ROW_INPUT_TEST
 	                        || kind == ROW_BT || kind == ROW_TAILSCALE || kind == ROW_SYNCTHING
 	                        ? "A Open    B Back" : kind == ROW_RA_RESET ? "A Reset    B Back"
@@ -2271,8 +2298,8 @@ static int about_row(int y, const char *label, const char *value)
 	return y + 2 * LAY.lh;
 }
 
-/* Settings > About: the device's name, the display, the battery, the memory and the menu's
- * version. */
+/* Settings > About: the device's name, PaperPlane's version (on an image with its release file), the display, the
+ * battery, the memory and the menu's version. */
 static void draw_about(void)
 {
 	draw_title("About");
@@ -2284,10 +2311,14 @@ static void draw_about(void)
 		snprintf(bat, sizeof bat, "%d%%", b->percent);
 	else
 		snprintf(bat, sizeof bat, "Unknown");
-	const char *rows[ABOUT_ROWS][2] = { { "Device", pp_cap.device_name }, { "Display", ui.display_info[0] ? ui.display_info : "Unknown" }, { "Battery", bat },
+	const char *rows[ABOUT_ROWS][2] = { { "Device", pp_cap.device_name }, { "Version", ui.release_version },
+	                                    { "Display", ui.display_info[0] ? ui.display_info : "Unknown" }, { "Battery", bat },
 	                                    { "Memory", ui.memory_info }, { "Menu", ui.version_info } };
 	int y = LIST_Y + LAY.set.text_y;
-	for (int i = 0; i < ABOUT_ROWS; i++) y = about_row(y, rows[i][0], rows[i][1]) + LAY.set.about_gap;
+	for (int i = 0; i < ABOUT_ROWS; i++) {
+		if (!rows[i][1][0] && i == 1) continue; /* no release file: no Version row */
+		y = about_row(y, rows[i][0], rows[i][1]) + LAY.set.about_gap;
+	}
 	draw_footer("B Back");
 }
 
@@ -2593,8 +2624,8 @@ static unsigned long long sig_mix(unsigned long long h, long long v)
 
 unsigned long long pp_ui_nav_sig(void)
 {
-	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_nsc_active() || pp_itest_active() ||
-	    pp_sw_active())
+	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_usc_active() || pp_nsc_active() ||
+	    pp_itest_active() || pp_sw_active())
 		return 0;
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
@@ -2616,6 +2647,7 @@ unsigned long long pp_ui_move_sig(void)
 	else if (pp_fsc_active()) { v[0] = 4; n = 1 + pp_fsc_nav(v + 1); }
 	else if (pp_xsc_active()) { v[0] = 5; n = 1 + pp_xsc_nav(v + 1); }
 	else if (pp_nsc_active()) { v[0] = 6; n = 1 + pp_nsc_nav(v + 1); }
+	else if (pp_usc_active()) { v[0] = 7; n = 1 + pp_usc_nav(v + 1); }
 	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
 	unsigned long long h = 1469598103934665603ull;
 	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);
