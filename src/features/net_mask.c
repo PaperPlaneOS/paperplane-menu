@@ -1,9 +1,10 @@
 /* PaperPlane menu: network details masked in a log written to GAMES (net_mask.h). GPL-2.0-only, see LICENSE.
  *
  * The rules of PaperPlane's boot-record.sh mask_net, in the same order: a line's own rules first (the name's line, the
- * key=value addresses and names, the quoted names, MAC and IPv4 addresses), then IPv6 over that, as its sed does (an
- * IPv4 address inside an IPv6 one is masked first). Its own file, linked with the logs' code (Makefile SRC_LOGS): run
- * by the worker after a game, never before the first frame. */
+ * RK3326 kernel's pp_sdtune= word, which holds the SD card's CID, the key=value addresses and names, the quoted names,
+ * MAC and IPv4 addresses), then IPv6 over that, as its sed does (an IPv4 address inside an IPv6 one is masked first).
+ * Its own file, linked with the logs' code (Makefile SRC_LOGS): run by the worker after a game, never before the first
+ * frame. */
 #include <string.h>
 
 #include "net_mask.h"
@@ -66,6 +67,18 @@ static size_t key_value(const char *s, size_t len, size_t i, const char **key)
 		return j;
 	}
 	return 0;
+}
+
+/* pp_sdtune=<value> (the SD tuning cache's word on the kernel command line), not part of a longer word and with a
+ * value: the end of the value (a space), or 0. */
+static size_t sdtune_at(const char *s, size_t len, size_t i)
+{
+	if (i > 0 && (is_alnum(s[i - 1]) || s[i - 1] == '_')) return 0;
+	if (!starts(s, len, i, "pp_sdtune=")) return 0;
+	size_t j = i + 10;
+	if (j >= len || is_space(s[j])) return 0;
+	while (j < len && !is_space(s[j])) j++;
+	return j;
 }
 
 /* Six hex pairs with ':' or '-' between: its length (17), or 0. */
@@ -164,6 +177,11 @@ static void stage1(const char *s, size_t len, struct w *w)
 		if (starts(s, len, i, "ssid=\"") && (q = last_of(s, len, i + 6, '"')) >= 0) {
 			puts_(w, "ssid=\"<ssid>\"");
 			i = (size_t)q + 1;
+			continue;
+		}
+		if ((j = sdtune_at(s, len, i))) {
+			puts_(w, "pp_sdtune=set");
+			i = j;
 			continue;
 		}
 		if ((j = key_value(s, len, i, &key))) {
