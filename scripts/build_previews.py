@@ -32,7 +32,8 @@ PPIMG = os.path.join(ROOT, "out", "theme-tools", "ppimg")
 SCREENS = {
     "rk3326": {None: ["720x540", "640x480"]},
     "h700": {None: ["720x480"], "rg34xx": ["720x480"], "rg40xxh": ["640x480"], "rg35xx-plus": ["640x480"],
-             "rg35xx-sp": ["640x480"], "rg40xxv": ["640x480"], "rgcubexx": ["720x720"], "rg35xx-h": ["640x480"]},
+             "rg35xx-sp": ["640x480"], "rg40xxv": ["640x480"], "rgcubexx": ["720x720"], "rg35xx-h": ["640x480"],
+             "rg35xx-pro": ["640x480"]},
 }
 # The themes, by their word in settings.txt (src/core/settings.c): the picker's items.
 THEMES = ["art-book-next", "hangar-grid", "hangar-list"]

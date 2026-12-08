@@ -250,6 +250,11 @@
       "comment": "The RG35XX H: no lid; the RG40XXH's gamepad (H700 Gamepad, the same buttons with L3 and R3) and two sticks. Its tree inverts only the left stick's axes, as ROCKNIX's does, for the RG40XXH's directions (+ right and down): the same retroarch.cfg.",
       "like": "rg40xxh",
       "values": {}
+    },
+    "rg35xx-pro": {
+      "comment": "The RG35XX Pro: no lid; the RG40XXH's gamepad (H700 Gamepad, the same buttons with L3 and R3) and two sticks. Its tree inverts only the left stick's axes, as ROCKNIX's does, for the RG40XXH's directions (+ right and down): the same retroarch.cfg.",
+      "like": "rg40xxh",
+      "values": {}
     }
   }
 }
