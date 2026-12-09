@@ -31,7 +31,7 @@ void test_hints(void)
 	hints_cells("L1 R1 Cursor  3 selected  Power Off  Start Paste here", 57, c);
 	CHECK_EQ(c[0], 1); CHECK_EQ(c[3], 1); CHECK_EQ(c[6], 2);
 	CHECK_EQ(c[14], 2); CHECK_EQ(c[16], 2);           /* "3 selected" */
-	CHECK_EQ(c[26], 1); CHECK_EQ(c[32], 2);           /* "Power Off" */
+	CHECK_EQ(c[26], 2); CHECK_EQ(c[32], 2);           /* "Power Off": no hint names Power any more */
 	CHECK_EQ(c[37], 1); CHECK_EQ(c[43], 2); CHECK_EQ(c[49], 2); /* "Start Paste here": "here" too */
 	/* Recent games' button, F or Menu: a button as a pair's first word only. */
 	CHECK(pp_hints_word_is_button("Menu", 4, 1)); CHECK(pp_hints_word_is_button("F", 1, 1));
@@ -46,7 +46,7 @@ void test_hints(void)
 	hints_cells("Hold B  Back", 57, c);
 	CHECK_EQ(c[0], 1); CHECK_EQ(c[3], 1); CHECK_EQ(c[4], 0); CHECK_EQ(c[5], 1); CHECK_EQ(c[8], 2); CHECK_EQ(c[11], 2);
 	/* Exactly the pixels pp_text_fit draws, cut or not: only the colours differ. */
-	static const char *const lines[] = { "A Open    Start Settings    Power Off", "A Yes     B No",
+	static const char *const lines[] = { "A Open    Start Settings    Menu Recent", "A Yes     B No",
 	                                     "A Type  B Del  Start Done  Select Cancel  X Shift  Y Show",
 	                                     "Left/Right Change    B Back", "Cancelling...", "" };
 	static pp_px want[720 * 24]; /* the V4's width: main sets the screen */

@@ -17,7 +17,7 @@
 #include "draw.h"
 
 /* Whether the n bytes at s are one of the menu's button names: A, B, X, Y, Select, Start, L1, R1,
- * L2, R2, L/R, L2/R2, Left/Right, Up/Down, Power, F+Start, and Hold, for a held button ("Hold B"); the last three
+ * L2, R2, L/R, L2/R2, Left/Right, Up/Down, F+Start, and Hold, for a held button ("Hold B"); the last three
  * also as the language in force reads them (one word each: "Izq./Der.", "Mantener"). */
 int pp_hints_is_button(const char *s, size_t n);
 /* The same for a word of a hint line, first when it is its pair's first word: also F or Menu there (the names printed

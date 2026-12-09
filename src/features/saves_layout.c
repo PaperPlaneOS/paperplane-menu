@@ -41,6 +41,18 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, si
 	return is_dir(saves) && is_dir(states) ? 0 : -1;
 }
 
+int pp_exit_state_path(const char *root, const struct pp_system *sys, const char *rom, int standalone, char *out,
+                       size_t len)
+{
+	const char *name = strrchr(rom, '/');
+	name = name ? name + 1 : rom;
+	const char *dot = strrchr(name, '.');
+	const int stem = dot && dot > name ? (int)(dot - name) : (int)strlen(name);
+	const int n = standalone ? snprintf(out, len, "%s/Saves/PSP/PPSSPP_STATE/%.*s.auto.ppst", root, stem, name)
+	                         : snprintf(out, len, "%s/States/%s/%.*s.state.auto", root, sys->folder, stem, name);
+	return n > 0 && (size_t)n < len ? 0 : -1;
+}
+
 /* ---- options files ---- */
 
 /* The key of a "key = value" line: its length, or 0. */

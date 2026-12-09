@@ -140,8 +140,9 @@
 #define RECENT_HINT N_("Recent")
 static const char *home_hints(const char *hints);
 static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? START_TEXT_MENU_HINTS : START_HINTS); }
-/* The game list's footer. */
+/* The game list's footer; the Ports list's, without Y (a port has no state to start without). */
 #define LIST_HINTS N_("A Play    Y Restart    L/R Page    L2/R2 Letter")
+#define PORTS_LIST_HINTS N_("A Play    L/R Page    L2/R2 Letter")
 
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
 enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET };
@@ -209,7 +210,7 @@ static int layout_check(char *why, size_t whylen)
 {
 	/* Every line of this file's hints on one footer line (hints.h pp_hints_fit; at steps 2 and 3,
 	 * where not, in the smaller font: layout.h pp_layout_hints_fit). */
-	static const char *const hints[] = { LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
+	static const char *const hints[] = { LIST_HINTS, PORTS_LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
 	                                     N_("A Change    X Clear    B Back"), N_("A Change    B Back"),
 	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
@@ -1643,8 +1644,9 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		break;
 	case B_A:
 	case B_Y: {
-		/* Y: only on a game in a list (a folder, the systems page: nothing). */
-		if (view_count() <= 0 || (b == B_Y && ui.depth == 0)) break;
+		/* Y: only on a game in a list (a folder, the systems page, the Ports list: nothing). */
+		if (view_count() <= 0 || (b == B_Y && (ui.depth == 0 || (ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS))))
+			break;
 		int *sel, *top;
 		view_cursor(&sel, &top);
 		if (ui.depth == 0) {
@@ -2221,7 +2223,9 @@ static void draw_list(void)
 		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
 	}
 	if (split) pp_ui_draw_art();
-	draw_footer(ui.depth == 0 ? home_hints(HOME_HINTS) : pp_tr(LIST_HINTS));
+	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
+	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
+	                                                                  : pp_tr(LIST_HINTS));
 }
 
 /* The systems page as icons (grid.c). Same footer as the list. */

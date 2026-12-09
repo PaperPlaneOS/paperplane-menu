@@ -523,7 +523,8 @@ static void info(const struct cr_item *item, int op)
 }
 
 /* Hints wider than max px in f (NULL: the bitmap font): the gaps between pairs narrower, as on the footer line
- * (hints.h pp_hints_fit), until they fit or every gap is two spaces. The line to draw: hints itself, or buf. */
+ * (hints.h pp_hints_fit), until they fit or every gap is two spaces (the narrowest, still too wide: drawn cut). The
+ * line to draw: hints itself, or buf. */
 static const char *help_fit(const struct pp_aafont *f, const char *hints, int max, char *buf, size_t len)
 {
 #define HELP_W(t) (f ? pp_aa_width(f, t) : (int)pp_utf8_cols(t, strlen(t)) * pp_font_body.w)
@@ -531,7 +532,7 @@ static const char *help_fit(const struct pp_aafont *f, const char *hints, int ma
 	for (int cols = (int)pp_utf8_cols(hints, strlen(hints)) - 1; cols > 0; cols--) {
 		int fits = pp_hints_fit(hints, cols, buf, len);
 		if (HELP_W(buf) <= max) return buf;
-		if (!fits) break; /* every gap at two spaces */
+		if (!fits) return buf; /* every gap at two spaces */
 	}
 	return hints;
 #undef HELP_W
@@ -544,13 +545,13 @@ static void help(const struct cr_chrome *ch)
 	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP, ch->hints);
 	const int max = pp_screen.w - 2 * padx - 2 * X(TF_HELP_MARGIN);
 	char fitted[256];
-	const char *hints = ch->message ? ch->hints : help_fit(font(TF_ROLE_HELP), ch->hints, max, fitted, sizeof fitted);
+	const struct pp_aafont *f = font_for(TF_ROLE_HELP, ch->hints); /* the font it is drawn in (NULL: the bitmap font) */
+	const char *hints = ch->message ? ch->hints : help_fit(f, ch->hints, max, fitted, sizeof fitted);
 	int w = text_w(TF_ROLE_HELP, hints);
 	if (w > max) w = max;
 	int x = X(TF_HELP_X) - w / 2, y = Y(TF_HELP_BOTTOM) - pady - h;
 	if (x < padx) x = padx;
 	bar(x - padx, y - pady, w + 2 * padx, h + 2 * pady, 256);
-	const struct pp_aafont *f = font_for(TF_ROLE_HELP, ch->hints);
 	if (ch->message || !f) {
 		text(TF_ROLE_HELP, x, y, max, hints, (pp_px)g_t.g[ch->message ? TF_HELP_MESSAGE_COLOUR : TF_HELP_TEXT_COLOUR], 256, 0);
 		return;

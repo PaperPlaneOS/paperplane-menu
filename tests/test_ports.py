@@ -103,6 +103,14 @@ class TestPortsList(Ports):
         self.assertNotIn("game_launch", r.stdout)
         self.assertRegex(r.stdout, r"ports_scan found=1 us=\d+")
 
+    def test_y_on_a_port_does_nothing(self):
+        """A port has no state to start without: Y in the Ports list starts nothing (its footer has no Y)."""
+        self.port("Alpha.sh", "echo alpha > \"$PAPERPLANE_RUN/ran\"\n")
+        r = self.go("wait\nwaitall\npress A\nwait\npress Y\nsleep 300\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("port_launch", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ran")))
+
     def test_a_folder_alone_does_not_show_ports(self):
         write(os.path.join(self.ports, "PortMaster", "PortMaster.sh"), "#!/bin/bash\n")
         r = self.go("wait\nwaitall\nquit\n")

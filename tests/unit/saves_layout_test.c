@@ -49,6 +49,15 @@ void test_saves_dirs(void)
 	mkdir(g_dir, 0755);
 	CHECK_EQ(pp_saves_dirs(g_dir, sys_named("GBA"), saves, sizeof saves, states, sizeof states), 0);
 	snprintf(want, sizeof want, "%s/Saves/GBA", g_dir); CHECK_STR(saves, want);
+	/* The exit save's path, each emulator's; nothing made for it. */
+	char exit_state[600];
+	CHECK_EQ(pp_exit_state_path("/g", sys_named("GBA"), "/g/Roms/GBA/Sub/Metroid (USA).gba", 0, exit_state, sizeof exit_state), 0);
+	CHECK_STR(exit_state, "/g/States/GBA/Metroid (USA).state.auto");
+	CHECK_EQ(pp_exit_state_path("/g", sys_named("PSP"), "/g/Roms/PSP/Game.iso", 1, exit_state, sizeof exit_state), 0);
+	CHECK_STR(exit_state, "/g/Saves/PSP/PPSSPP_STATE/Game.auto.ppst");
+	CHECK_EQ(pp_exit_state_path("/g", sys_named("GBA"), "/g/Roms/GBA/.hidden", 0, exit_state, sizeof exit_state), 0);
+	CHECK_STR(exit_state, "/g/States/GBA/.hidden.state.auto");
+	CHECK_EQ(pp_exit_state_path("/g", sys_named("GBA"), "/g/Roms/GBA/Game.gba", 0, exit_state, 10), -1);
 	snprintf(want, sizeof want, "%s/States/GBA", g_dir); CHECK_STR(states, want);
 	CHECK(is_dir_("Saves/GBA") && is_dir_("States/GBA") && is_dir_("Screenshots"));
 	CHECK_EQ(pp_saves_dirs(g_dir, sys_named("PSP"), saves, sizeof saves, states, sizeof states), 0);

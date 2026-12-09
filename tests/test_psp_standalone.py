@@ -418,7 +418,7 @@ class TestPspSaves(Psp):
         self.retroarch()
         r = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("switcher_launch system=PSP resume=0 fresh=restart", r.stdout)
+        self.assertIn("switcher_launch system=PSP resume=0 why=restart", r.stdout)
         self.assertRegex(r.stdout, r"game_launch system=PSP core=\S+ppsspp_libretro.so ")
         self.assertNotIn("PP_RESUME_LOAD", read(os.path.join(self.run_dir, "ra-env")))
         self.card(standalone=True)
@@ -457,6 +457,17 @@ class TestPspSaves(Psp):
         self.assertIn("list_resume system=PSP emulator=standalone", r.stdout)
         self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone ")
         self.assertEqual(self.penv().get("PP_RESUME_LOAD"), self.auto)
+
+    def test_recent_games_a_without_a_state_leaves_it_to_ppsspp(self):
+        """A on Recent games with no exit save there: PPSSPP's own start (its newest numbered state), as the list's A."""
+        self.card(standalone=True, state=False)
+        self.standalone()
+        r = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("switcher_launch system=PSP resume=0 why=state_missing", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone ")
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+        self.assertNotIn("PP_FRESH_START", self.penv())
 
     def test_a_on_the_list_without_an_exit_save_leaves_it_to_ppsspp(self):
         self.standalone()

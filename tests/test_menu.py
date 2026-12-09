@@ -3103,6 +3103,15 @@ class TestSwitcher(Base):
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")
 
+    def test_a_recent_games_entry_without_a_state_decides_for_the_list(self):
+        """An entry with no state (hardcore, a core without states) is trusted: an older .auto on the card is not loaded
+        from the list, as from Recent games."""
+        self.card((self.ROM, None, ppsc(16, 12)))
+        touch(self.state, b"older state")
+        out = self.go(self.PLAY + "quit\n")
+        self.assertNotIn("list_resume", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+
     def test_a_on_the_list_without_an_exit_save_is_a_plain_start(self):
         out = self.go(self.PLAY + "quit\n")
         self.assertNotIn("list_resume", out)
@@ -3129,7 +3138,7 @@ class TestSwitcher(Base):
         self.assertIn("switcher_close why=launch", out)
         self.assertNotIn("PP_FRESH_START", self.ra_env())
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
-        self.assertIn("switcher_launch system=GBA resume=0 fresh=restart", out)
+        self.assertIn("switcher_launch system=GBA resume=0 why=restart", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         self.assertNotIn("load ", self.ra_args())
         self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")  # the game from its start (the list's Y too)
@@ -3405,6 +3414,11 @@ class TestSwitcher(Base):
         self.zoom_card()
         self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
         self.assertEqual(self.ra_env().get("PP_FADE_IN_MS"), "250")
+        # The list's A from the exit save: RetroArch holds the picture until the restored game; no fade-in either.
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        self.go(self.PLAY + "quit\n")
+        self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), self.state)
+        self.assertNotIn("PP_FADE_IN_MS", self.ra_env())
 
     def test_a_state_that_does_not_load_starts_the_game_fresh(self):
         self.card((self.ROM, self.state, ppsc(16, 12)))
@@ -3416,20 +3430,21 @@ class TestSwitcher(Base):
         self.assertNotIn("host banner", out)
         self.assertLess(out.index("switcher_load_failed"), out.rindex("game_launch"))
 
-    def test_no_state_starts_fresh(self):
-        # Hardcore: the frame alone; A starts the game fresh. A state the user deleted: the same.
+    def test_no_state_is_a_plain_start(self):
+        # Hardcore: the frame alone; A starts the game as the emulator does. A state the user deleted: the same.
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "fresh", "FAKE_SWITCHER_FRAME": self.frame})
         self.assertRegex(out, r"switcher_save result='fresh screen=\d+ screen_from=core saving=0 label_ms=-1' rc=0")
         [e] = self.entries()
         self.assertEqual(e["state"], "none")
         self.assertNotEqual(e["frame"], "none")
         out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_SWITCHER_RESULT": "fresh"})
-        self.assertIn("switcher_launch system=GBA resume=0 fresh=no_state", out)
+        self.assertIn("switcher_launch system=GBA resume=0 why=no_state", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertNotIn("PP_FRESH_START", self.ra_env())  # the emulator's own start, as the list's A
         self.card((self.ROM, self.state, None))
         os.remove(self.state)
         out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_SWITCHER_RESULT": "none"})
-        self.assertIn("switcher_launch system=GBA resume=0 fresh=state_missing", out)
+        self.assertIn("switcher_launch system=GBA resume=0 why=state_missing", out)
 
     def test_x_takes_a_game_off_and_keeps_its_state(self):
         other = os.path.join(self.games, "States", "GBA", "Other.state.auto")
@@ -5365,6 +5380,14 @@ class TestFiles(Base):
                 if c != bg:
                     seen.add(c)
         return seen
+
+    def test_recent_games_hint_only_while_it_can_open(self):
+        """The home footer's "F Recent" (Recent games' button, chip.h f_name) only with Game switcher on."""
+        self.go("waitall\nsnap systems\nquit\n")
+        self.assertTrue(self.footer_colours("systems", 28, 36))  # "F Recent"
+        settings_file(self.games, "game_switcher=off\n")
+        self.go("waitall\nsnap systems\nquit\n")
+        self.assertEqual(self.footer_colours("systems", 26, 40), set())  # "A Open    Start Settings" alone
 
     def test_footer_button_names_in_the_accent(self):
         """Button names in a lighter tint of the accent (theme.c: 4.5:1 or more on the footer bar),

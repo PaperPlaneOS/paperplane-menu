@@ -18,6 +18,14 @@
  * folder (then neither is named, and retroarch.cfg's stand). sys NULL: only Screenshots, and -1. */
 int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, size_t slen, char *states, size_t stlen);
 
+/* The exit save a quit of rom (a game of sys) writes, the game switcher's auto state, named by rom's file name without
+ * its extension, <name>: RetroArch's GAMES/States/<system>/<name>.state.auto (its savestate name with ".auto",
+ * RetroArch's 0008-game-switcher.patch; retroarch.cfg keeps States flat per system), standalone PPSSPP's
+ * GAMES/Saves/PSP/PPSSPP_STATE/<name>.auto.ppst (PaperPlane's ppsspp-standalone patch 0008; its memory stick is
+ * GAMES/Saves, run-ppsspp.sh). The path into out only: nothing is looked at or made. 0, or -1 when it does not fit. */
+int pp_exit_state_path(const char *root, const struct pp_system *sys, const char *rom, int standalone, char *out,
+                       size_t len);
+
 /* An options file (RetroArch's key = "value" lines) with this line (systems.h pp_system_kept_option): when the file
  * has no line of that key, or one with another value, every line of that key goes and the line is added at the end
  * (a temporary file, flushed, renamed). 1 when the file changed, 0 when it already had the line, -1 on an error. */

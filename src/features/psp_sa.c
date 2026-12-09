@@ -27,16 +27,6 @@ int pp_psp_sa_is_program(const char *path)
 	return path && !strcmp(path, p);
 }
 
-int pp_psp_sa_exit_state(const char *games, const char *rom, char *out, size_t len)
-{
-	const char *name = strrchr(rom, '/');
-	name = name ? name + 1 : rom;
-	const char *dot = strrchr(name, '.');
-	int stem = dot && dot > name ? (int)(dot - name) : (int)strlen(name);
-	int n = snprintf(out, len, "%s/Saves/PSP/PPSSPP_STATE/%.*s.auto.ppst", games, stem, name);
-	return n > 0 && (size_t)n < len && access(out, F_OK) == 0 ? 0 : -1;
-}
-
 int pp_psp_sa_right_stick(void)
 {
 	struct pp_input_stick st[2];

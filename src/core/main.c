@@ -140,15 +140,12 @@ static const struct pp_launch_req *g_game_req; /* the game run_game runs; NULL: 
 static int g_resume_asked;      /* this stop asked RetroArch for the resume state (stop_to_power_off) */
 static int g_resume_launch;     /* run_game: the resume boot's launch (resume_launch) */
 static char g_resume_load[4200]; /* PP_RESUME_LOAD=<state> for that launch (game_environment), or "" */
-/* This launch starts the game from its start (Y on a game list or on Recent games, a Recent games game with no state
- * to resume, a game whose exit save did not load): no state loaded. RetroArch loads none unasked (retroarch.cfg's
+/* This launch starts the game from its start (Y on a game list or on Recent games, a game whose exit save did not
+ * load: launch_from_state): no state loaded. RetroArch loads none unasked (retroarch.cfg's
  * savestate_auto_load is off); standalone PPSSPP gets PP_FRESH_START=1, which skips its own auto load of the newest
  * numbered state (run-ppsspp.sh, PaperPlane's ppsspp-standalone patch 0013). Kept for a relaunch after an output
  * change (switch_relaunch), which runs inside the launch. */
 static int g_fresh_start;
-/* A on a game in a list with its exit save: that state loads (PP_RESUME_LOAD), as A on Recent games loads it
- * (list_launch). */
-static int g_list_resume;
 /* The game switcher (switcher.h, recent.h). g_sw_save: this launch saves at its exit, RetroArch's
  * 0008-game-switcher.patch, by PP_SWITCHER_FRAME and PP_SWITCHER_LABEL in its environment (switcher_prepare).
  * g_sw_resume: a launch from Recent games with the game's state (PP_RESUME_LOAD), behind the Resuming screen over
@@ -183,7 +180,7 @@ static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group 
 /* A PSP game in standalone PPSSPP (psp_sa.h), set by run_game for the launch: its own process group as a port; saved,
  * resumed and moved between the panel and the TV as a RetroArch game (the same requests and results). g_load_sa: this
  * launch is standalone PPSSPP's whatever the setting: the state it loads (g_resume_load) is that emulator's (set by
- * resume_launch and switcher_launch), or it is a standalone game started again after a switch of output
+ * resume_launch and launch_from_state), or it is a standalone game started again after a switch of output
  * (switch_relaunch). */
 static int g_game_sa, g_load_sa;
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
@@ -1727,8 +1724,9 @@ static pid_t spawn_port(const struct pp_launch_req *req)
 }
 
 /* This launch of a PSP game in standalone PPSSPP (psp_sa.h), on an image with the program: a launch from a state (the
- * resume boot, A on Recent games) in the emulator that wrote it, a game started again after a switch of output in the
- * emulator it ran in, any other one (a list, Y on Recent games, a game with no state) as Settings > PSP emulator says.
+ * resume boot, A on a list or on Recent games with an exit save) in the emulator that wrote it, a game started again
+ * after a switch of output in the emulator it ran in, any other one (Y, a game with no state) as Settings > PSP
+ * emulator says.
  * On the panel and on the TV alike. */
 static int psp_sa_wanted(const struct pp_launch_req *req)
 {
@@ -2241,8 +2239,10 @@ static void run_game(const struct pp_launch_req *req)
 	int fade = !g_sw_exit && !g_resume_launch && !g_switch_launch && !g_sw_resume;
 	/* N64, Dreamcast, PSP: the Starting screen fades in with the fade to black (g_launch_slow). */
 	const int slow = req && (req->sys->flags & PP_SYS_F_SLOW_START);
-	/* A RetroArch game after a start that ends in black fades in (PP_GAME_FADE_IN_MS); not after the Resuming screen. */
-	g_fade_in = req && !own && !g_resume_launch && !g_switch_launch && !g_sw_resume;
+	/* A RetroArch game after a start that ends in black fades in (PP_GAME_FADE_IN_MS); not after the Resuming screen, and
+	 * not from a state (PP_RESUME_LOAD: RetroArch holds the picture until the restored game, which has no blank first
+	 * frames to hide, and the fade's clock would run out during the hold). */
+	g_fade_in = req && !own && !g_resume_launch && !g_switch_launch && !g_sw_resume && !g_resume_load[0];
 	if (!g_sw_exit && !fade) {
 		g_vsync_skip = 1; /* "Resuming" at once: no wait on the way into a game */
 		redraw();
@@ -2578,16 +2578,16 @@ static void run_game(const struct pp_launch_req *req)
 	int failed = port ? pp_ports_exit_failed(status, stop_asked != 0) : sa ? rc != 0 && !stop_asked : rc != 0;
 #define GAME_FAILED failed
 	if (!g_got_term && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
-	    !((g_resume_launch || SWITCH_LAUNCH || g_sw_resume || g_list_resume) && rc == PP_RESUME_LOAD_FAILED)) {
+	    !(g_resume_load[0] && rc == PP_RESUME_LOAD_FAILED)) {
 		char text[160];
 		snprintf(text, sizeof text, T("The game stopped with an error (%d). See PaperPlane/logs."), rc);
 		pp_ui_banner(text);
 	}
 #undef GAME_FAILED
 	if (g_resume_launch || !g_got_term) update_display_info();
-	/* A from Recent games or a list whose state did not load: the game starts again at once (switcher_launch,
-	 * list_launch), no menu between. */
-	if (!g_resume_launch && !g_got_term && !RELAUNCH && !((g_sw_resume || g_list_resume) && rc == PP_RESUME_LOAD_FAILED))
+	/* A game from Recent games or a list whose state did not load: it starts again at once (launch_from_state), no menu
+	 * between. */
+	if (!g_resume_launch && !g_got_term && !RELAUNCH && !(g_resume_load[0] && !SWITCH_LAUNCH && rc == PP_RESUME_LOAD_FAILED))
 		redraw();
 	pp_log_event("menu_back", "ms_since_exit=%llu take_back_ms=%llu draw_ms=%llu display=%s",
 	             (unsigned long long)(pp_now_ms() - t_exit), (unsigned long long)(t_drawn - t_back),
@@ -3789,11 +3789,36 @@ static void install_portmaster(void)
 	redraw();
 }
 
-/* The exit save A on a game in a list resumes (list_launch): Recent games' entry for the game when it names one that is
- * there (in standalone PPSSPP only on an image with it), else the file the emulator this launch would use writes at
- * the game's quit: RetroArch's <the system's States folder>/<the file name without its extension>.state.auto (its
- * savestate name with ".auto": RetroArch's 0008-game-switcher.patch; retroarch.cfg keeps States flat per system),
- * standalone PPSSPP's psp_sa.h pp_psp_sa_exit_state. 1 with the path in out and *sa 1 for standalone PPSSPP's; 0: none. */
+/* A game from a state (A on a list or on Recent games): PP_RESUME_LOAD=state in the emulator that wrote it (sa: standalone
+ * PPSSPP), which holds its picture until the game is restored. A state that does not load (exit code
+ * PP_RESUME_LOAD_FAILED: the core changed, a damaged file) starts the game again at once from its start, logged as
+ * failed_event, with no error shown and no menu between (run_game). Recent games' way into the game, if any, is over
+ * after the first start. */
+static void launch_from_state(const struct pp_launch_req *req, const char *state, int sa, const char *failed_event)
+{
+	snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s", state);
+	g_load_sa = sa;
+	run_game(req);
+	const int failed = g_last_rc == PP_RESUME_LOAD_FAILED;
+	g_resume_load[0] = 0;
+	g_load_sa = 0;
+	pp_sw_exit_end(); /* not drawn: no game started */
+	g_sw_exit = 0;
+	g_sw_resume = 0;
+	g_sw_pic = NULL;
+	if (failed && !g_got_term && !g_poweroff_after_game) {
+		pp_log_event(failed_event, "system=%s", req->sys->folder);
+		g_fresh_start = 1;
+		run_game(req);
+		g_fresh_start = 0;
+	}
+}
+
+/* The exit save A on a game in a list resumes (list_launch), as A on Recent games: when Recent games has an entry for
+ * the game, the entry decides (its state when it names one that is there, standalone PPSSPP's only on an image with
+ * it; none for an entry without one: hardcore, a core without states); with no entry (taken off with X, pushed out of
+ * the list), the file the emulator this launch would use writes there (saves_layout.h pp_exit_state_path). 1 with the
+ * path in out and *sa 1 for standalone PPSSPP's; 0: none. */
 static int list_exit_state(const struct pp_launch_req *req, char *out, size_t len, int *sa)
 {
 	static struct pp_recent list;
@@ -3801,55 +3826,35 @@ static int list_exit_state(const struct pp_launch_req *req, char *out, size_t le
 	*sa = 0;
 	if (REQ_IS_PORT(req)) return 0;
 	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
-	if (i >= 0 && list.e[i].state[0] && (!list.e[i].standalone || pp_psp_sa_available()) &&
-	    access(list.e[i].state, F_OK) == 0) {
-		snprintf(out, len, "%s", list.e[i].state);
-		*sa = list.e[i].standalone;
+	if (i >= 0) {
+		const struct pp_recent_entry *e = &list.e[i];
+		if (!e->state[0] || (e->standalone && !pp_psp_sa_available()) || access(e->state, F_OK) != 0) return 0;
+		snprintf(out, len, "%s", e->state);
+		*sa = e->standalone;
 		return 1;
 	}
 	*sa = psp_sa_wanted(req);
-	if (*sa) return pp_psp_sa_exit_state(root, req->rom, out, len) == 0;
-	char saves[600], states[600];
-	if (pp_saves_dirs(root, req->sys, saves, sizeof saves, states, sizeof states) != 0) return 0;
-	const char *name = strrchr(req->rom, '/');
-	name = name ? name + 1 : req->rom;
-	const char *dot = strrchr(name, '.');
-	const int stem = dot && dot > name ? (int)(dot - name) : (int)strlen(name);
-	const int n = snprintf(out, len, "%s/%.*s.state.auto", states, stem, name);
-	return n > 0 && (size_t)n < len && access(out, F_OK) == 0;
+	return pp_exit_state_path(root, req->sys, req->rom, *sa, out, len) == 0 && access(out, F_OK) == 0;
 }
 
-/* A on a game in a list: with its exit save (list_exit_state), that state through PP_RESUME_LOAD in the emulator that
- * wrote it, as A on Recent games (the emulator holds its picture until the game is restored). Without one, a plain
- * start (standalone PPSSPP: its own auto load of the newest numbered state, run-ppsspp.sh). A state that does not load
- * (exit code PP_RESUME_LOAD_FAILED) starts the game again at once from its start, logged, with no error shown. */
+/* A on a game in a list: its exit save (list_exit_state) through launch_from_state, as A on Recent games; without one,
+ * the emulator's own start (standalone PPSSPP: its auto load of the newest numbered state, run-ppsspp.sh). */
 static void list_launch(const struct pp_launch_req *req)
 {
 	static char state[4096];
 	int sa;
-	if (list_exit_state(req, state, sizeof state, &sa)) {
-		snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s", state);
-		g_load_sa = sa;
-		g_list_resume = 1;
-		pp_log_event("list_resume", "system=%s emulator=%s", req->sys->folder, sa ? "standalone" : "retroarch");
-	}
-	run_game(req);
-	const int failed = g_list_resume && g_last_rc == PP_RESUME_LOAD_FAILED;
-	g_list_resume = 0;
-	g_resume_load[0] = 0;
-	g_load_sa = 0;
-	if (failed && !g_got_term && !g_poweroff_after_game) {
-		pp_log_event("list_resume_failed", "system=%s", req->sys->folder);
-		g_fresh_start = 1;
+	if (!list_exit_state(req, state, sizeof state, &sa)) {
 		run_game(req);
-		g_fresh_start = 0;
+		return;
 	}
+	pp_log_event("list_resume", "system=%s emulator=%s", req->sys->folder, sa ? "standalone" : "retroarch");
+	launch_from_state(req, state, sa, "list_resume_failed");
 }
 
-/* A or Y on Recent games (switcher.h): the selected game, A from its auto state (RetroArch's resume load and hold,
- * PP_RESUME_LOAD) behind the Resuming screen over its last frame, Y or a game with no state fresh. A state that does
- * not load (RetroArch's PP_RESUME_LOAD_FAILED: the core changed, a damaged file) starts the game fresh at once,
- * logged. Recent games closes first; back in the menu, the home screen. */
+/* A or Y on Recent games (switcher.h): the selected game. A with its exit save there: launch_from_state, behind the
+ * Resuming screen over its last frame; A without one (an entry with no state, a state gone, a standalone PPSSPP state
+ * on an image without that emulator): the emulator's own start, as A on a list. Y: from its start (g_fresh_start).
+ * Recent games closes first; back in the menu, the home screen. */
 static void switcher_launch(struct pp_launch_req *req, int resume)
 {
 	static struct pp_recent_entry e;
@@ -3859,41 +3864,29 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	g_sw_key_ms = pp_now_ms();
 	anim_end(); /* a slide's run of frames ends at the key */
 	int have = pp_sw_selected(&e, &sys, title, sizeof title, resume ? &pic : NULL) == 0;
-	/* A standalone PPSSPP state where that emulator is not on the image: the game starts fresh, as for a state that does
-	 * not load. */
 	const int sa_gone = e.standalone && !pp_psp_sa_available();
 	const char *why = !have ? "" : !resume ? "restart" : !e.state[0] ? "no_state"
 	                : access(e.state, F_OK) != 0 ? "state_missing" : sa_gone ? "emulator" : NULL;
-	/* The way out: the zoom into the Resuming screen for a resume, else the fade (a fresh start). */
+	/* The way out: the zoom into the Resuming screen for a resume, else the fade. */
 	g_sw_exit = pp_ui_switcher_leave(!why, pic.px ? &pic : NULL) == 0 ? (!why ? 1 : 2) : 0;
 	if (!have) {
 		pp_sw_exit_end();
 		g_sw_exit = 0;
 		return;
 	}
-	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", req->sys->folder, !why, why ? " fresh=" : "", why ? why : "");
-	g_fresh_start = why != NULL;
+	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", req->sys->folder, !why, why ? " why=" : "", why ? why : "");
 	if (!why) {
-		snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s", e.state);
-		g_load_sa = e.standalone;
 		g_sw_resume = 1;
 		g_sw_pic = pic.px ? &pic : NULL;
-	}
-	run_game(req);
-	g_load_sa = 0;
-	pp_sw_exit_end(); /* not drawn: no game started */
-	g_sw_exit = 0;
-	int failed = g_sw_resume && g_last_rc == PP_RESUME_LOAD_FAILED;
-	g_sw_resume = 0;
-	g_sw_pic = NULL;
-	g_resume_load[0] = 0;
-	if (resume) free((void *)pic.px);
-	if (failed && !g_got_term && !g_poweroff_after_game) {
-		pp_log_event("switcher_load_failed", "system=%s", req->sys->folder);
-		g_fresh_start = 1; /* never PPSSPP's own auto load either */
+		launch_from_state(req, e.state, e.standalone, "switcher_load_failed");
+	} else {
+		g_fresh_start = !resume;
 		run_game(req);
+		g_fresh_start = 0;
+		pp_sw_exit_end(); /* not drawn: no game started */
+		g_sw_exit = 0;
 	}
-	g_fresh_start = 0;
+	if (resume) free((void *)pic.px);
 }
 
 /* The button sounds' device (uisound.h) kept open while the menu is in front with the screen on, from the end of the

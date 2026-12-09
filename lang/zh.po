@@ -527,6 +527,10 @@ msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
 msgstr "A 开始    Y 重新开始    L/R 翻页    L2/R2 字母"
 
 #: src/core/ui.c
+msgid "A Play    L/R Page    L2/R2 Letter"
+msgstr "A 开始    L/R 翻页    L2/R2 字母"
+
+#: src/core/ui.c
 msgid "General"
 msgstr "通用"
 

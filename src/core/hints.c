@@ -6,7 +6,7 @@
 #include "lang.h"
 
 static const char *const g_buttons[] = { "A", "B", "X", "Y", "Select", "Start", "L1", "R1", "L2", "R2", "L/R",
-                                         "L2/R2", "Left/Right", "Up/Down", "Power", "F+Start",
+                                         "L2/R2", "Left/Right", "Up/Down", "F+Start",
                                          "Hold" /* before a button: "Hold B" (Settings > Input test) */ };
 
 /* The names printed on the button that opens Recent games (chip.h f_name): words too ("F+Start Menu texto"), so a

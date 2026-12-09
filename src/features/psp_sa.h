@@ -34,10 +34,6 @@ int pp_psp_sa_is_program(const char *path);
 /* 1 when the device's joypad has a right stick now and the device has one (input.h pp_input_sticks): PPSSPP's controls
  * give it the second stick (hotkeys.h). The menu's thread. */
 int pp_psp_sa_right_stick(void);
-/* Standalone PPSSPP's exit save of rom, the game switcher's auto state (PaperPlane's ppsspp-standalone patch 0008): in
- * the memory stick's state folder (GAMES/Saves, run-ppsspp.sh), PSP/PPSSPP_STATE/<rom's file name without its
- * extension>.auto.ppst, games the GAMES root. Its path into out; 0 when the file is there, -1 when not. */
-int pp_psp_sa_exit_state(const char *games, const char *rom, char *out, size_t len);
 
 /* Where the game is shown and heard (main.c spawn_sa). turn: "SDL_KMSDRM_ROTATION=180" for a panel mounted upside down
  * (PaperPlane's ppsspp-standalone patch 0002), or NULL. tv 1 while the menu's picture is on the TV: SDL3 puts the TV's

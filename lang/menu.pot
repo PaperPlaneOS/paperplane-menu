@@ -525,6 +525,10 @@ msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
 msgstr ""
 
 #: src/core/ui.c
+msgid "A Play    L/R Page    L2/R2 Letter"
+msgstr ""
+
+#: src/core/ui.c
 msgid "General"
 msgstr ""
 
