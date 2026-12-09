@@ -2147,9 +2147,9 @@ class TestVolumeRepeat(Base):
         self.assertIn(setting(self.games, "brightness"), (7, 8))
 
     def test_other_keys_keep_their_own_pace(self):
-        # Right held on Settings' Volume row: the press, then 280, 350, ... 700 ms: 8 steps; at the
-        # volume keys' pace no more than 3 could come in that time.
-        self.hold("RIGHT", 715, "volume=0\n", before="press START\n")
+        # Right held on Settings' Volume row (under Language): the press, then 280, 350, ... 700 ms: 8 steps; at
+        # the volume keys' pace no more than 3 could come in that time.
+        self.hold("RIGHT", 715, "volume=0\n", before="press START\npress DOWN\n")
         self.assertGreaterEqual(setting(self.games, "volume"), 6)
 
     def game(self, body, start, env=None):
