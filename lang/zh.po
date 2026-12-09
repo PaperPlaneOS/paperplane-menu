@@ -101,16 +101,16 @@ msgid "Brightness"
 msgstr "亮度"
 
 #: src/core/settings.c
-msgid "Screen off after"
-msgstr "自动熄屏"
+msgid "Screen off delay"
+msgstr "熄屏延时"
 
 #: src/core/settings.c
-msgid "Sleep after screen off"
-msgstr "熄屏后休眠"
+msgid "Sleep delay"
+msgstr "休眠延时"
 
 #: src/core/settings.c
-msgid "Auto power off"
-msgstr "自动关机"
+msgid "Power off delay"
+msgstr "关机延时"
 
 #: src/core/settings.c
 msgid "Power button (hold)"
@@ -501,6 +501,22 @@ msgstr "用户：root，密码：paperplane"
 #: src/core/ui.c
 msgid "Resume the game running at shutdown"
 msgstr "开机时继续关机前的游戏"
+
+#: src/core/ui.c
+msgid "Counts from the last button press"
+msgstr "从最后一次按键开始计时"
+
+#: src/core/ui.c
+msgid "Counts from the screen turning off"
+msgstr "从屏幕熄灭时开始计时"
+
+#: src/core/ui.c
+msgid "Needs a Screen off delay"
+msgstr "需先设置熄屏延时"
+
+#: src/core/ui.c
+msgid "Counts from the device going to sleep"
+msgstr "从设备休眠时开始计时"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

@@ -237,7 +237,7 @@ int pp_rtc1_wakealarm(long long at)
 	return write_trunc(path, buf);
 }
 
-/* ---- Auto power off on rtc1 ---- */
+/* ---- Power off delay on rtc1 ---- */
 
 /* -1 not looked at yet, 0 no (logged once), 1 yes. The UI thread (Settings) and the main loop's
  * sleep both ask; both are the main thread. */

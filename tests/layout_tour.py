@@ -82,7 +82,7 @@ R36S_FACTS = "PP_DEVICE='r36s'\nPP_CAP_WIFI='0'\nPP_DEVICE_NAME='R36S'\n"
 # that do not open a Wi-Fi or File transfer screen.
 R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
-               "about", "settings-values", "settings-extremes", "test-mark-wifi", "files-wifi-row",
+               "about", "settings-values", "settings-extremes", "settings-locked", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
                "artbook-settings", "first-boot", "first-boot-two",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
@@ -309,7 +309,7 @@ class Card:
             bl = os.path.join(self.sysfs, "class", "backlight", "backlight")
             for name, value in (("max_brightness", 2499), ("brightness", 1249), ("bl_power", 0)):
                 write(os.path.join(bl, name), f"{value}\n")
-            # rtc1, as on the device: the Auto power off row (src/chip/h700/sleep_h700.h)
+            # rtc1, as on the device: the Power off delay row (src/chip/h700/sleep_h700.h)
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "since_epoch"), "5000\n")
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
         self.battery(87, "Discharging")
@@ -1283,6 +1283,17 @@ def _settings_extremes(c):
     general = c.tabs()[0][1]
     return (OPEN + "press START\nsnap top\n" + "press DOWN\n" * (len(general) - 1) + "snap lower\n" + "press R1\nsnap appearance\n"
             "quit\n")
+
+
+@scene("settings-locked")
+def _settings_locked(c):
+    """A row that cannot act (src/core/settings.h pp_setting_locked): Screen off delay at Never dims Sleep delay (a
+    dimmed Never, no arrows, its hint what it needs, B Back alone), and Right on it changes nothing; Power off delay is
+    not dimmed; a time on Screen off delay brings Sleep delay's value back, with its own hint."""
+    few_systems(c)
+    c.settings("screen_off_s=0\nsleep_after_s=300\nsleep_poweroff_s=3600\n")
+    return (OPEN + c.settings_row("sleep_after") + "snap sleep-locked\npress RIGHT\nsnap sleep-right\npress DOWN\n"
+            "snap poweroff\npress UP\npress UP\npress LEFT\nsnap screen-off-5m\npress DOWN\nsnap sleep-back\nquit\n")
 
 
 @scene("hotkeys")

@@ -16,7 +16,7 @@ void test_settings(void)
 	CHECK_EQ(s.brightness, 7);
 	CHECK_EQ(s.screen_off_s, 120);
 	CHECK_EQ(s.sleep_after_s, 60);
-	CHECK_EQ(s.sleep_poweroff_s, 900);   /* Auto power off: 15 m */
+	CHECK_EQ(s.sleep_poweroff_s, 900);   /* Power off delay: 15 m */
 	CHECK_EQ(s.power_button, PWR_OFF_NOW);
 
 	/* The first file format (volume and brightness only) still reads. */
@@ -81,7 +81,7 @@ void test_settings(void)
 	parse(&s, "time_zone=Asia/Kathmandu\nsleep_poweroff_s=1800");
 	CHECK_STR(pp_zones[s.time_zone].id, "Asia/Kathmandu");
 	CHECK_EQ(s.sleep_poweroff_s, 1800);
-	/* Times from before Auto power off go to the nearest choice, a tie to the shorter. */
+	/* Times not among Power off delay's choices go to the nearest one, a tie to the shorter. */
 	static const int from[][2] = { { 3600, 3600 }, { 21600, 14400 }, { 86400, 28800 }, { 7 * 86400, 28800 },
 		{ 60, 300 }, { 450, 300 }, { 451, 600 }, { 5400, 3600 }, { 5401, 7200 }, { 20000, 14400 }, { 21601, 28800 } };
 	for (size_t i = 0; i < sizeof from / sizeof from[0]; i++) {
@@ -115,7 +115,7 @@ void test_settings(void)
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, 1)); CHECK_EQ(s.screen_off_s, 60);
 	s.screen_off_s = 45;
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, -1)); CHECK_EQ(s.screen_off_s, 30);
-	/* Sleep after screen off: immediately, 1, 5, 15 m, stopping at the ends. */
+	/* Sleep delay: immediately, 1, 5, 15 m, stopping at the ends. */
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 0);
 	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 0);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 60);
@@ -124,7 +124,7 @@ void test_settings(void)
 	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 900);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 300);
 	s.sleep_after_s = 900;
-	/* Auto power off: Never, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h. */
+	/* Power off delay: Never, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h. */
 	CHECK_EQ(s.sleep_poweroff_s, 900);
 	s.sleep_poweroff_s = 0;
 	CHECK(!pp_setting_step(&s, SET_SLEEP_POWEROFF, -1)); CHECK_EQ(s.sleep_poweroff_s, 0);
@@ -157,9 +157,9 @@ void test_settings(void)
 
 	/* What the page shows. */
 	pp_settings_defaults(&s);
-	CHECK_STR(pp_setting_label(SET_SCREEN_OFF), "Screen off after");
-	CHECK_STR(pp_setting_label(SET_SLEEP_AFTER), "Sleep after screen off");
-	CHECK_STR(pp_setting_label(SET_SLEEP_POWEROFF), "Auto power off");
+	CHECK_STR(pp_setting_label(SET_SCREEN_OFF), "Screen off delay");
+	CHECK_STR(pp_setting_label(SET_SLEEP_AFTER), "Sleep delay");
+	CHECK_STR(pp_setting_label(SET_SLEEP_POWEROFF), "Power off delay");
 	pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "2 m");
 	pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "1 m");
 	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "15 m");
@@ -574,4 +574,45 @@ void test_settings_psp_emulator(void)
 	pp_settings_defaults(&t);
 	parse(&t, "volume=3\npsp_emulator=\n"); /* the line damaged: the default, as any setting's bad line */
 	CHECK_EQ(t.psp_emulator, PSP_STANDALONE);
+}
+
+/* Sleep delay while Screen off delay is Never: shown as a dimmed Never and not stepped, its own value kept for when
+ * Screen off delay gets a time again. Power off delay is never dimmed: any sleep starts it. */
+void test_settings_locked_timers(void)
+{
+	struct pp_settings s;
+	char v[64];
+	pp_settings_defaults(&s);
+	for (int i = 0; i < SET_COUNT; i++) CHECK(!pp_setting_locked(&s, (enum pp_setting_id)i)); /* the defaults: none */
+	s.sleep_after_s = 300;
+	s.sleep_poweroff_s = 3600;
+	s.screen_off_s = 0;
+	CHECK(!pp_setting_locked(&s, SET_SCREEN_OFF));
+	CHECK(pp_setting_locked(&s, SET_SLEEP_AFTER));
+	CHECK(!pp_setting_locked(&s, SET_SLEEP_POWEROFF));
+	pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "Never");
+	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "1 h");
+	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, 1));
+	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, -1));
+	CHECK_EQ(s.sleep_after_s, 300);
+	CHECK(pp_setting_step(&s, SET_SLEEP_POWEROFF, 1)); CHECK_EQ(s.sleep_poweroff_s, 7200);
+	/* Saved and read back as they were. */
+	{
+		char buf[1024];
+		struct pp_settings t;
+		CHECK(pp_settings_format(&s, buf, sizeof buf) > 0);
+		pp_settings_defaults(&t);
+		pp_settings_parse(&t, buf, strlen(buf));
+		CHECK_EQ(t.screen_off_s, 0);
+		CHECK_EQ(t.sleep_after_s, 300);
+	}
+	/* A time again: its value back, and it steps. */
+	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, -1)); CHECK_EQ(s.screen_off_s, 300);
+	CHECK(!pp_setting_locked(&s, SET_SLEEP_AFTER));
+	pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "5 m");
+	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 900);
+	/* Power off delay's own Never shows as itself, and steps. */
+	s.sleep_poweroff_s = 0;
+	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "Never");
+	CHECK(pp_setting_step(&s, SET_SLEEP_POWEROFF, 1)); CHECK_EQ(s.sleep_poweroff_s, 300);
 }

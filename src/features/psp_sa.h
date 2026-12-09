@@ -7,7 +7,7 @@
  * ends a PPSSPP that shows no frame (its watchdog). The menu runs it as a game, in its own process group like a port.
  *
  * Saved and resumed as a RetroArch game: PaperPlane's ppsspp-standalone patch 0008 takes the same requests as
- * RetroArch's patches 0003 and 0008 (the resume request at a Power hold or Auto power off, PP_SWITCHER_FRAME for the
+ * RetroArch's patches 0003 and 0008 (the resume request at a Power hold or Power off delay, PP_SWITCHER_FRAME for the
  * game switcher's exit save, PP_RESUME_LOAD with its hold until the restored game) and writes the same result files,
  * so the resume boot and Recent games take it as they take RetroArch's. Its states are its own (PPSSPP's file, not
  * RetroArch's): a state resumes in the emulator that wrote it, whatever the setting (the resume marker's core is the

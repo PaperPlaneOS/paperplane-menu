@@ -521,7 +521,7 @@ class TestSettingsRows(Ports, WifiBase):
                "tab-apps", "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test"]
 
     def rows(self, extra=None, rtc1=True):
-        if rtc1:  # Auto power off's wake alarm (sleep_h700.c pp_autopoweroff_available)
+        if rtc1:  # Power off delay's wake alarm (sleep_h700.c pp_autopoweroff_available)
             for name in ("wakealarm", "since_epoch"):
                 write(os.path.join(self.sysfs, "class", "rtc", "rtc1", name), "")
         python = os.path.join(self.tmp, "fake-python")

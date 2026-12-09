@@ -76,10 +76,11 @@ What changed in the PaperPlane menu, newest first.
   settings live on `GAMES`; the settings games need on the device are applied after them.
 - **Box art and video previews** beside the games, with optional preview sound.
 - **System icons** (original artwork), a grid view and accent colours.
-- **Sleep:** screen off, sleep and power off after idle timers; a Power tap or a lid close always sleeps (Sleep after
-  screen off: Immediately, 1, 5 or 15 m, no Never; it times only the sleep after the timer's screen off). On a device
-  that does not sleep on the charger (A10 Mini V4, R36S) a tap there only turns the screen off, and pulling the
-  charger then sleeps at once.
+- **Sleep:** screen off, sleep and power off after idle timers (Settings > General: Screen off delay, Sleep delay,
+  Power off delay); a Power tap or a lid close always sleeps. Sleep delay (Immediately, 1, 5 or 15 m) times only the
+  sleep after the timer's screen off; with Screen off delay at Never it shows a dimmed Never and cannot be changed,
+  its own value coming back with a time on Screen off delay. On a device that does not sleep on the charger (A10 Mini
+  V4, R36S) a tap there only turns the screen off, and pulling the charger then sleeps at once.
 - **Battery** level and charging in the status bar.
 - **Logs:** one log per boot on `GAMES/PaperPlane/logs/`, the newest 100 kept. On test boots the kernel's log after
   each game is kept too, without network names or addresses.

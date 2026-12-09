@@ -12,6 +12,7 @@ int main(void)
 	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0); /* the RK3326 (chip.c's default): 720x540 */
 	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0 && pp_screen_set(720, 480) < 0); /* set once */
 	test_settings();
+	test_settings_locked_timers();
 	test_settings_video();
 	test_settings_button_sounds();
 	test_settings_psp_emulator();

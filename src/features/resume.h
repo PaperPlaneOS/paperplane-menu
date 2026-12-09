@@ -1,6 +1,6 @@
 /* PaperPlane menu: resume into game. The marker GAMES/PaperPlane/resume/resume.txt, written by
  * the menu once RetroArch has saved the resume state (its resume patch, PaperPlane's 0003) at a Power hold or
- * at Auto power off in a game, read and removed at the next start. GPL-2.0-only, see LICENSE. */
+ * at Power off delay in a game, read and removed at the next start. GPL-2.0-only, see LICENSE. */
 #ifndef PP_RESUME_H
 #define PP_RESUME_H
 
@@ -33,7 +33,7 @@ struct pp_resume {
 	char core_id[80];     /* the core's GNU build id in hex ("build:<hex>"), or "mtime:<seconds>" without one */
 	int has_state;        /* state=game.state: 1; state=none (hardcore: the game starts fresh): 0 */
 	long long state_size; /* the state file's size, when has_state */
-	char why[16];         /* what powered off: hold (Power held) or autooff (Auto power off) */
+	char why[16];         /* what powered off: hold (Power held) or autooff (Power off delay) */
 	long long saved_at;   /* the clock's seconds then (logged only) */
 };
 

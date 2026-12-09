@@ -101,16 +101,16 @@ msgid "Brightness"
 msgstr "Brillo"
 
 #: src/core/settings.c
-msgid "Screen off after"
+msgid "Screen off delay"
 msgstr "Apagar pantalla tras"
 
 #: src/core/settings.c
-msgid "Sleep after screen off"
-msgstr "Suspender tras apagado"
+msgid "Sleep delay"
+msgstr "Suspender tras"
 
 #: src/core/settings.c
-msgid "Auto power off"
-msgstr "Apagado automático"
+msgid "Power off delay"
+msgstr "Apagar tras"
 
 #: src/core/settings.c
 msgid "Power button (hold)"
@@ -501,6 +501,22 @@ msgstr "Usuario root, contraseña paperplane"
 #: src/core/ui.c
 msgid "Resume the game running at shutdown"
 msgstr "Reanudar el juego abierto al apagar"
+
+#: src/core/ui.c
+msgid "Counts from the last button press"
+msgstr "Cuenta desde el último botón pulsado"
+
+#: src/core/ui.c
+msgid "Counts from the screen turning off"
+msgstr "Cuenta desde que se apaga la pantalla"
+
+#: src/core/ui.c
+msgid "Needs a Screen off delay"
+msgstr "Requiere que la pantalla se apague"
+
+#: src/core/ui.c
+msgid "Counts from the device going to sleep"
+msgstr "Cuenta desde que el equipo se suspende"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

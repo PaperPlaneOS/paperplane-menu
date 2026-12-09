@@ -57,7 +57,7 @@ struct pp_layout_style {
 
 	/* Settings, and its About page. */
 	int set_row_pad;     /* a row: the body font and this much */
-	int set_label_min;   /* the longest label, "Sleep after screen off": the values at least after it */
+	int set_label_min;   /* the longest labels, "Set time automatically": the values at least after it */
 	int set_value_min;   /* the longest value that is always the same, "< Immediately >" */
 	int set_value_num, set_value_den;  /* the values from this share of the width where that is more */
 	int set_hint_gap;    /* the rows to the hint line over the footer */

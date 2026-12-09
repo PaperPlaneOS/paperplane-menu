@@ -36,6 +36,7 @@ void test_stick(void);
 void test_input_test(void);
 void test_panel_and_wifi_fact(void);
 void test_settings(void);
+void test_settings_locked_timers(void);
 void test_settings_video(void);
 void test_settings_button_sounds(void);
 void test_settings_diag_logs(void);

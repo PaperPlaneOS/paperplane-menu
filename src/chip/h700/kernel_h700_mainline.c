@@ -994,5 +994,5 @@ void pp_h700_js0_log(void)
 /* Left to the kernel: nothing written. */
 void pp_h700_performance_on(void) { }
 
-/* rtc0: no alarm, it cannot wake the unit; Auto power off uses rtc1 (kernel_h700_mainline.h). */
+/* rtc0: no alarm, it cannot wake the unit; Power off delay uses rtc1 (kernel_h700_mainline.h). */
 int pp_h700_rtc_wakealarm(long long at) { return at ? -1 : 0; }

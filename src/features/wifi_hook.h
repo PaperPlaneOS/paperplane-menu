@@ -12,7 +12,7 @@
  * everything is off. */
 #define PP_WIFI_SUSPEND_WAIT_MS 15000
 int pp_wifi_suspend(void);
-/* After every suspend, also when the kernel refused the sleep, but not after the Auto power off
+/* After every suspend, also when the kernel refused the sleep, but not after the Power off delay
  * alarm: in the menu once it draws again, in a game once the game's wake is done (the game runs on). ppwifi returns at once and brings Wi-Fi back detached,
  * only if suspend turned it off. */
 void pp_wifi_resume(void);

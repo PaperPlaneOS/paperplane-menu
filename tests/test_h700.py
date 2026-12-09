@@ -1352,7 +1352,7 @@ class TestSleepRecord(Sleepy):
 
 
 class TestAutoPowerOff(Sleepy):
-    """Auto power off on rtc1, the SoC's RTC (src/chip/h700/sleep_h700.h): the V4's row and values, armed
+    """Power off delay on rtc1, the SoC's RTC (src/chip/h700/sleep_h700.h): the V4's row and values, armed
     relative to rtc1's own time, its wake powers off."""
 
     def alarm_file(self):
@@ -1365,7 +1365,7 @@ class TestAutoPowerOff(Sleepy):
         return read(os.path.join(self.games, "PaperPlane", "settings.txt"))
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
-        # Volume, Brightness, Button sounds, Screen off after, Sleep after screen off, Auto power off: down 5.
+        # Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay: down 5.
         self.settings("sleep_poweroff_s=0\n")
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1463,7 +1463,7 @@ class TestAutoPowerOff(Sleepy):
 
 class TestGameSleep(Sleepy):
     """Sleep in a game, on for everyone, by the V4's rules: not on the charger where the charger rule says so;
-    "Sleep after screen off" times only the menu's sleep after its timer's screen off."""
+    "Sleep delay" times only the menu's sleep after its timer's screen off."""
 
     SCRIPT = ("wait\nwaitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\n"
               "ingame sleep 900\ningame down POWER\nsnap after\nquit\n")  # Power is ignored 0.7 s after a wake
@@ -1734,7 +1734,7 @@ class TestLidInGame(Sleepy):
         self.assertGreaterEqual(int(re.search(r"game_exit rc=0 ran_ms=(\d+)", out).group(1)), 3000)
 
     def test_with_the_longest_sleep_delay_the_close_sleeps_at_once(self):
-        """Sleep after screen off times only the menu's timers: a close in a game sleeps at once."""
+        """Sleep delay times only the menu's timers: a close in a game sleeps at once."""
         out = self.play("ingame lid 1\ningame lid 0\n", env={"PP_FAKE_SLEEP": "1"}, settings="sleep_after_s=900\n")
         self.assertEqual(out.count("sleep_enter reason=game_lid "), 1)
         self.assertIn("game_wake slept=1 ", out)
@@ -1810,7 +1810,7 @@ class TestLidInGame(Sleepy):
 class TestCharger(Sleepy):
     """Sleep on the charger: every sleep a person asks for, the
     lid or a Power tap, in the menu or in a game, happens on the charger too; the idle timers' sleep
-    still waits there; Auto power off waits while on the charger;
+    still waits there; Power off delay waits while on the charger;
     sleep_enter and sleep_woke say plugged=; a wake with the lid closed sleeps again."""
 
     LAUNCH = TestLidInGame.LAUNCH
@@ -1885,7 +1885,7 @@ class TestCharger(Sleepy):
         self.assertRegex(out, r"sleep_enter reason=idle .* plugged=0 status=\w+\n")
 
     def test_the_sleep_delay_gates_neither_the_lid_nor_the_tap(self):
-        """Sleep after screen off times only the timers' sleep: on the charger a tap and a close sleep at once, in the
+        """Sleep delay times only the timers' sleep: on the charger a tap and a close sleep at once, in the
         menu and in a game."""
         longest = "sleep_after_s=900\n"
         out = self.run_script("wait\npress POWER\nwaitlog sleep_wake\nsleep 800\nlid 1\nwaitlog sleep_enter reason=lid \nquit\n",
@@ -1973,7 +1973,7 @@ class TestCharger(Sleepy):
 class TestChargerAndLidFactsOff(Sleepy):
     """The charger rule and the lid in a game are shared code with a fact each: with PP_CAP_SLEEP_ON_CHARGER 0 this
     platform acts on the charger as the V4 does (a tap or the lid only turns the screen off, a game's sleep is
-    skipped, Auto power off's wake powers off on the charger); with PP_CAP_LID 0 a lid in a game does nothing. At the
+    skipped, Power off delay's wake powers off on the charger); with PP_CAP_LID 0 a lid in a game does nothing. At the
     built-in values (1, 1): TestCharger and TestLidInGame, unchanged."""
 
     LAUNCH = TestLidInGame.LAUNCH

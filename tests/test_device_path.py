@@ -338,7 +338,7 @@ class Device(unittest.TestCase):
         with open(os.path.join(rtc, "wakealarm"), "w") as fh:
             fh.write("")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "a") as fh:
-            fh.write("sleep_poweroff_s=21600\n")  # from before Auto power off: 4 h now
+            fh.write("sleep_poweroff_s=21600\n")  # from before Power off delay: 4 h now
         self.start(PP_SHIM_WAKE_POWER="1")
         self.wait_for("folder_read items=2")
         self.wait_for("kdsetmode 1", source=self.calls)  # KD_GRAPHICS on tty1

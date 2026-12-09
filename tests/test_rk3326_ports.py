@@ -99,8 +99,8 @@ class TestRk3326Ports(tp.Ports):
 
 @unittest.skipUnless(os.path.exists(ML_BIN), "no rk3326 host build (make host)")
 class TestRk3326SettingsRows(tp.TestSettingsRows):
-    """The H700's order and rows (src/core/ui.c, one list), with this platform's differences: Auto power off always (rtc0's
-    alarm), no Bluetooth. "Install PortMaster" after File transfer, as on the H700."""
+    """The H700's order and rows (src/core/ui.c, one list), with this platform's differences: Power off delay always
+    (rtc0's alarm), no Bluetooth. "Install PortMaster" after File transfer, as on the H700."""
 
     def test_no_auto_power_off_without_rtc1(self):
         self.games_in("GBA", "Game.gba")

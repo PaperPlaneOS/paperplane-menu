@@ -34,7 +34,7 @@ void pp_wakeup_after(char *out, size_t len);
  * wakeup interrupt recorded), "absent" with no file (kernels without CONFIG_PM_SLEEP_DEBUG). */
 void pp_wake_irq(char *out, size_t len);
 
-/* Auto power off on this platform: rtc1, the SoC's RTC, the only one that can wake the unit (rtc0,
+/* Power off delay on this platform: rtc1, the SoC's RTC, the only one that can wake the unit (rtc0,
  * the PCF8563, has no interrupt line: kernel_h700_mainline.h). 1 if rtc1's wakealarm and
  * since_epoch are there, looked at once (after the first frame: the first Settings page or the
  * first sleep with the setting on); 0 otherwise, with one line, and then the row is hidden and no

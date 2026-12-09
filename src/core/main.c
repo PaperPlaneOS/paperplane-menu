@@ -72,7 +72,7 @@
 
 /* What differs between the chips here is the chip's table (chip.h), read at run time: a wake in a game the light
  * first, then the sound's set-up (game_wake_light_first 1: the H700), or the sound first, then the light (0: the
- * RK3326); Auto power off's alarm on rtc1 (wake_alarm_rtc1); the RG SP's test-only sleep record and loop
+ * RK3326); Power off delay's alarm on rtc1 (wake_alarm_rtc1); the RG SP's test-only sleep record and loop
  * (sleep_tests), which need both of those (tests/unit/chip_test.c). */
 
 #ifndef PP_VERSION
@@ -2826,9 +2826,9 @@ static void gpu_rec(char *out, size_t len)
 }
 static int g_wifi_was_on;      /* Wi-Fi was on or starting as the sleep began (battery.h's watch) */
 static long long g_alarm_rtc1; /* the alarm armed on rtc1 now (rtc1 seconds); 0: none */
-static int g_alarm_poweroff;   /* that alarm is Auto power off's: its wake powers off */
+static int g_alarm_poweroff;   /* that alarm is Power off delay's: its wake powers off */
 /* The sleep under way is the loop's (game_loop_round): its own rtc1 alarm LOOP_ALARM_S ahead, never
- * Auto power off's (not armed, and its wake never powers off); g_loop_alarm_rc: that alarm's arming
+ * Power off delay's (not armed, and its wake never powers off); g_loop_alarm_rc: that alarm's arming
  * failed (-errno). LOOP_ALARM_S: rtc1 counts whole seconds, so an alarm armed s ahead comes s-1 to s
  * seconds later; the suspend normally begins about 0.1 s after the arming (Wi-Fi not joined), and
  * right before the write of mem the alarm is armed again if fewer than LOOP_ALARM_MIN_S of rtc1's
@@ -2854,7 +2854,7 @@ static void wifi_note_before_sleep(void)
 
 /* ppwifi resume, then the status thread's close watch if Wi-Fi was on before the sleep. After every
  * sleep, in the menu (enter_sleep) and in a game (game_sleep, at the end of its wake), also a refused
- * one; never after the Auto power off alarm (power off instead). In a game the status thread is
+ * one; never after the Power off delay alarm (power off instead). In a game the status thread is
  * paused: its watch starts when the game ends, so the icon is right in the menu. Never on a device
  * without Wi-Fi (the fact PP_CAP_WIFI 0, device_facts.h), as pp_wifi_suspend before the sleep. */
 static void wifi_resume_watched(void)
@@ -2872,9 +2872,9 @@ static void wifi_resume_watched(void)
  * A device that does not sleep on the charger (the fact PP_CAP_SLEEP_ON_CHARGER 0, device_facts.h:
  * the V4) never sleeps there, only its screen goes off (why: an instant wake
  * while plugged, the battery indicator kept up to date, and whether its power chip charges in suspend
- * is Unknown); in the menu, the charger pulled while that screen is still off sleeps at once. One that does (1:
+ * is not known); in the menu, the charger pulled while that screen is still off sleeps at once. One that does (1:
  * the RG SP): every sleep a person asks for, the lid or a Power tap,
- * in the menu or in a game, happens on the charger too, and Auto power off waits there
+ * in the menu or in a game, happens on the charger too, and Power off delay waits there
  * (suspend_cycle); the idle timers' sleep still waits while on the charger. */
 static int charger_keeps_awake(const char *why)
 {
@@ -2925,7 +2925,7 @@ static void woke_log(void)
 	pp_log_event("sleep_woke", "by=%s asleep_s=%lld plugged=%d status=%s", g_woke.by, g_woke.asleep_s, plugged, status);
 }
 
-/* Suspend to RAM (pp_sleep) with Auto power off's wake alarm sleep_poweroff_s ahead: a wake at or after that time is
+/* Suspend to RAM (pp_sleep) with Power off delay's wake alarm sleep_poweroff_s ahead: a wake at or after that time is
  * the alarm's (SLEEP_ALARM: the caller powers off), any earlier wake clears it. Times come from the RTC, since
  * CLOCK_MONOTONIC stops during suspend. Nothing here reads the card: the first card access after a wake may stall for
  * the SD re-init, and the worker takes that. The V4 arms rtc0 and clears it right after the return. The RG SP's rtc0
@@ -2933,9 +2933,9 @@ static void woke_log(void)
  * own time (not the wall clock) and cleared once sleep_woke is written; if it never fires the unit stays asleep until
  * Power or the lid. The test-only sleep loop arms its own rtc1 alarm. Asleep seconds are rtc0's on both.
  * sleep_woke's label: alarm by the RTC time; power if the input queues, emptied just before the suspend, hold a Power
- * event from after it began, or Power is down (the kernel reports the waking press during the resume: Hardware
- * verified on the V4); other otherwise. It changes nothing that follows. The lid's state is put right after the return
- * (lid_sync). suspend_cycle below adds Auto power off's rule on the charger. */
+ * event from after it began, or Power is down (the kernel reports the waking press during the resume);
+ * other otherwise. It changes nothing that follows. The lid's state is put right after the return
+ * (lid_sync). suspend_cycle below adds Power off delay's rule on the charger. */
 static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 {
 	woke_log(); /* the last wake's, if nothing has written it yet */
@@ -2945,7 +2945,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	long long r1 = 0;
 	int have_r1 = 0, apo = 0;
 	const char *alarm_on = "none";
-	if (pp_chip->wake_alarm_rtc1) { /* Auto power off's alarm on rtc1 (chip.h, sleep_h700.h) */
+	if (pp_chip->wake_alarm_rtc1) { /* Power off delay's alarm on rtc1 (chip.h, sleep_h700.h) */
 		pp_rtc_wakealarm(0); /* rtc0: no alarm on this platform (a no-op) */
 		g_alarm_rtc1 = 0;
 		g_alarm_poweroff = 0;
@@ -3084,7 +3084,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	return poweroff ? SLEEP_ALARM : SLEEP_WOKE;
 }
 
-/* A sleep, with Auto power off's rule on the charger. A device that sleeps on the charger
+/* A sleep, with Power off delay's rule on the charger. A device that sleeps on the charger
  * (PP_CAP_SLEEP_ON_CHARGER, charger_keeps_awake: the RG SP) never powers off while charging: the
  * alarm is armed as for any sleep, and its wake powers off only off the charger. On the charger the
  * unit goes back to sleep at once with the alarm armed again (a game stays frozen, the screen off):

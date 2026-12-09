@@ -13,7 +13,7 @@
 #include "tz.h"
 
 /* What Left and Right step through, in order. In the screen list "never" (0) comes last; the sleep list has no
- * never. Auto power off: Never first, then 5 m to 8 h. */
+ * never. Power off delay: Never first, then 5 m to 8 h. */
 static const int g_screen_steps[] = { 30, 60, 120, 300, 0 };
 static const int g_sleep_steps[] = { 0, 60, 300, 900 };
 static const int g_sleep_poweroff_steps[] = { 0, 300, 600, 900, 1800, 3600, 7200, 14400, 28800 };
@@ -79,7 +79,7 @@ static int is_word(const char *v, const char *w)
 	return *v == 0;
 }
 
-/* The nearest Auto power off choice to a time not among them (a hand-edited file). A tie goes to the shorter
+/* The nearest Power off delay choice to a time not among them (a hand-edited file). A tie goes to the shorter
  * time: 6 h becomes 4 h. */
 static int nearest_poweroff(long n)
 {
@@ -227,7 +227,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 const char *pp_setting_label(enum pp_setting_id id)
 {
 	static const char *const labels[SET_COUNT] = {
-		N_("Volume"), N_("Brightness"), N_("Screen off after"), N_("Sleep after screen off"), N_("Auto power off"),
+		N_("Volume"), N_("Brightness"), N_("Screen off delay"), N_("Sleep delay"), N_("Power off delay"),
 		N_("Power button (hold)"),
 		/* Resume into game (resume.h). */
 		N_("Resume game"), N_("Game switcher"),
@@ -273,8 +273,20 @@ static void duration(int s, char *out, size_t len)
 	else snprintf(out, len, T("%d m %d s"), s / 60, s % 60);
 }
 
+int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id)
+{
+	switch (id) {
+	case SET_SLEEP_AFTER: return s->screen_off_s == 0;
+	default: return 0;
+	}
+}
+
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len)
 {
+	if (pp_setting_locked(s, id)) {
+		snprintf(out, len, "%s", T("Never"));
+		return;
+	}
 	switch (id) {
 	case SET_VOLUME: snprintf(out, len, "%d", s->volume); break;
 	case SET_BRIGHTNESS: snprintf(out, len, "%d", s->brightness); break;
@@ -353,6 +365,7 @@ static int step_range(int *v, int lo, int hi, int by, int dir)
 
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 {
+	if (pp_setting_locked(s, id)) return 0;
 	switch (id) {
 	case SET_VOLUME: return step_range(&s->volume, 0, PP_VOLUME_MAX, 1, dir);
 	case SET_BRIGHTNESS: return step_range(&s->brightness, 1, PP_BRIGHTNESS_MAX, 1, dir);

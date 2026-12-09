@@ -654,9 +654,9 @@ class TestSystemsSettingsAndPower(Base):
                   "press LEFT\n"                    # volume 13
                   "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
-                  "press DOWN\npress RIGHT\n"       # screen off after 5 m
-                  "press DOWN\npress LEFT\n"        # sleep after screen off: immediately
-                  "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: 15 m ... 8 h, then it stops
+                  "press DOWN\npress RIGHT\n"       # Screen off delay: 5 m
+                  "press DOWN\npress LEFT\n"        # Sleep delay: immediately
+                  "press DOWN\n" + "press RIGHT\n" * 9 +  # Power off delay: 15 m ... 8 h, then it stops
                   "press DOWN\npress A\n"           # power button: ask first
                   "press DOWN\n"                    # resume game: left On
                   "press DOWN\n"                    # game switcher: left On
@@ -734,11 +734,11 @@ class TestSystemsSettingsAndPower(Base):
         self.assertEqual(self.pixels("on"), self.pixels("woke"))  # the waking A opened nothing
         self.assertNotEqual(self.pixels("woke"), self.pixels("opened"))
         self.assertNotIn("power_off", out)
-        self.assertNotIn("host sleep", out)  # sleep after screen off: 15 m, past the test
+        self.assertNotIn("host sleep", out)  # Sleep delay: 15 m, past the test
 
     def test_power_tap_sleeps_by_default_and_hold_asks(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Sleep on by default, Auto power off set to 4 h here. A tap: sleep, then everything
+        # Sleep on by default, Power off delay set to 4 h here. A tap: sleep, then everything
         # restored and the waking key dropped.
         settings_file(self.games, "sleep_poweroff_s=14400\npower_button=ask\n")
         r = self.menu.go("wait\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\n"
@@ -821,7 +821,7 @@ class TestSystemsSettingsAndPower(Base):
         self.assertEqual(self.pixels("before"), self.pixels("after"))
 
     def test_the_longest_sleep_delay_a_tap_sleeps_at_once(self):
-        """Sleep after screen off times only the sleep after the timer's screen off: a Power tap sleeps at once."""
+        """Sleep delay times only the sleep after the timer's screen off: a Power tap sleeps at once."""
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "sleep_after_s=900\n")
         r = self.menu.go("wait\nsnap on\npress POWER\nwaitlog sleep_wake\nsnap woke\nquit\n", env={"PP_FAKE_SLEEP": "1"})
@@ -897,7 +897,7 @@ class TestSystemsSettingsAndPower(Base):
 
     def test_a_tap_on_the_charger_sleeps_once_unplugged(self):
         """A device that does not sleep on the charger (the V4): a Power tap there turns the screen off; the charger
-        pulled while it is still off sleeps at once, whatever Sleep after screen off says. A screen the timer turned
+        pulled while it is still off sleeps at once, whatever Sleep delay says. A screen the timer turned
         off on the charger keeps the timer's rule: the sleep count from the unplug."""
         import threading
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -912,7 +912,7 @@ class TestSystemsSettingsAndPower(Base):
         out = r.stdout
         self.assertLess(out.index("battery pct=50 status=discharging"), out.index("sleep_enter reason=unplug"))
         self.assertIn("host sleep", out)
-        # The timer's screen off on the charger: unplugged, Sleep after screen off (3 s here) counts from then.
+        # The timer's screen off on the charger: unplugged, Sleep delay (3 s here) counts from then.
         settings_file(self.games, "screen_off_s=15\nsleep_after_s=300\n")
         battery(self.sysfs, 50, "Charging", 1)
         t = threading.Timer(1.0, lambda: battery(self.sysfs, 50, "Discharging", 0))
@@ -4098,7 +4098,7 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button,
+        # Settings: Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay, Power button,
         # Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
         script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
@@ -4137,7 +4137,7 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # General: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
+    # General: Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay, Power button, Resume
     # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
     TO_ROW = "press DOWN\n" * 11
 
@@ -7006,8 +7006,8 @@ class TestSleepLines(Base):
 class TestChargerFact(Base):
     """The charger rule (src/core/main.c charger_keeps_awake) by the device's fact PP_CAP_SLEEP_ON_CHARGER:
     the V4's 0 (built in, or its file) as before, every sleep but the idle timers' waits on the charger
-    and Auto power off's wake powers off whatever the charger; at 1 (the RG SP's) a Power tap sleeps on
-    the charger, in the menu and in a game, and Auto power off waits there."""
+    and Power off delay's wake powers off whatever the charger; at 1 (the RG SP's) a Power tap sleeps on
+    the charger, in the menu and in a game, and Power off delay waits there."""
 
     def setUp(self):
         super().setUp()

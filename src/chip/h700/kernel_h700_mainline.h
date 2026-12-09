@@ -99,11 +99,11 @@
  * (kernel_mainline.h). An exec that fails writes PP_EXEC_FAILED errno=<n> there first, on every device. */
 /* Sleep in a game, by the V4's rules (main.c game_sleep): a Power tap sleeps the unit and the game carries on after
  * the wake; not on the charger where the charger rule says so (game_sleep_skipped); a
- * hold still stops the game; a wake by Auto power off's alarm stops the game and powers off. The menu has dropped KMS
+ * hold still stops the game; a wake by Power off delay's alarm stops the game and powers off. The menu has dropped KMS
  * master and does not touch the display, so the kernel's DRM resume restores RetroArch's frame; its PCM is suspended
  * and recovered (PaperPlane's 0002-alsa-recover.patch). Unlike the V4: Panfrost is a module; after a headphone change
  * while asleep the speaker's power-up waits 50 ms (kernel patch 2010) holding DAPM, so RetroArch's PCM recovery waits
- * that long; Auto power off's alarm is on rtc1. The lid in a game: main.c game_lid_change (PP_CAP_LID). */
+ * that long; Power off delay's alarm is on rtc1. The lid in a game: main.c game_lid_change (PP_CAP_LID). */
 /* After a wake in a game the light first, then the sound (main.c game_sleep): this platform's order;
  * the V4 keeps the sound first. */
 #define PP_GAME_WAKE_LIGHT_FIRST 1
@@ -322,12 +322,12 @@ uint64_t pp_h700_first_frame_ms(void);
 
 /* CPU frequency is left to the kernel: nothing written. rtc0 is the PCF8563 and rtc1 the SoC's RTC (sun6i-rtc
  * 7000000.rtc). rtc0 has no interrupt in the device tree, so its alarm cannot wake the unit;
- * rtc1's can. rtc1 takes alarms, keeps counting while asleep and its alarm wakes the unit
- * from sleep. So pp_rtc_wakealarm (rtc0) refuses any alarm, and Auto power off arms rtc1,
+ * rtc1's can. rtc1 takes alarms, keeps counting while asleep and its alarm wakes the unit.
+ * So pp_rtc_wakealarm (rtc0) refuses any alarm, and Power off delay arms rtc1,
  * relative to rtc1's own time; if the alarm never fires, the unit stays asleep. The test-only sleep loop
  * (pp_sleeploop, sleep_h700.h) arms rtc1 for its own wakes.
  * PP_WAKE_ALARM_RTC1 (chip.h wake_alarm_rtc1): the shared code (main.c suspend_once and woke_log, ui.c's Settings
- * rows) arms, judges and clears Auto power off's alarm on rtc1, and shows its row only when rtc1's wakealarm exists.
+ * rows) arms, judges and clears Power off delay's alarm on rtc1, and shows its row only when rtc1's wakealarm exists.
  * Without it (the RK3326, platform_linux.c) the alarm is rtc0's, armed at rtc0's time and cleared right after the
  * return. */
 #define PP_WAKE_ALARM_RTC1 1

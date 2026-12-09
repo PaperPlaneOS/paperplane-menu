@@ -37,7 +37,7 @@ struct pp_chip {
 	int ra_log_keep;           /* test boots: every game's RetroArch log kept, at most this many a boot; 0 none */
 	int ra_log_mesa;           /* test boots: the ra_log lines carry Mesa's too */
 	int game_wake_light_first; /* after a wake in a game the light first, then the sound */
-	int wake_alarm_rtc1;       /* Auto power off's alarm on rtc1 (sleep_h700.h); 0: rtc0, platform.h */
+	int wake_alarm_rtc1;       /* Power off delay's alarm on rtc1 (sleep_h700.h); 0: rtc0, platform.h */
 	int sleep_tests;           /* the RG SP's test-only sleep record and loop (sleep_h700.h):
 	                              on test boots or with their own words only */
 	int hdmi;                  /* the TV output's code (hdmi.h); the device's fact PP_CAP_HDMI says whether it runs */

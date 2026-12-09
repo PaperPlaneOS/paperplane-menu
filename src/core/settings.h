@@ -23,7 +23,7 @@ struct pp_settings {
 	int screen_off_s;     /* 0 is never */
 	int sleep_after_s;    /* after the screen went off by screen_off_s: 0 at once, 1 m (the default), 5 m or 15 m. A
 	                         Power tap or the lid sleeps at once */
-	int sleep_poweroff_s; /* "Auto power off": 0 is never. Time asleep before powering off; 5 m, 10 m,
+	int sleep_poweroff_s; /* "Power off delay": 0 is never. Time asleep before powering off; 5 m, 10 m,
 	                         15 m (the default), 30 m, 1 h, 2 h, 4 h or 8 h */
 	int power_button;     /* enum pp_power_button: what holding Power does */
 	int clock;            /* enum pp_clock */
@@ -37,7 +37,7 @@ struct pp_settings {
 	int font;             /* "Font": enum pp_font_id (cellfont.h), Classic (Spleen) by default */
 	int text_size;        /* "Text size": Normal 0 (the device's base step, device_facts.h PP_TEXT_SIZE)
 	                         or Large 1 (one step more) */
-	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Auto power off
+	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Power off delay's alarm
 	                         from a game's sleep, save where the game is; the next start goes back there */
 	int game_switcher;    /* "Game switcher": 1 on (the default): Fn/Menu on a home screen opens Recent games (recent.h).
 	                         0: Recent games and its hint hidden; every game's exit saves its state and last frame
@@ -92,6 +92,11 @@ enum pp_setting_id {
  * offset now (tz.h); the language's is its own name. */
 const char *pp_setting_label(enum pp_setting_id id);
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
+/* 1 for a row that cannot act, by another row: Sleep delay while Screen off delay is Never (its count starts at the
+ * timer's screen off; a Power tap or the lid sleeps at once anyway). Power off delay is never dimmed: any sleep starts
+ * it. Settings shows the row dimmed, its value as "Never" (pp_setting_value), and it does not step (pp_setting_step);
+ * its own value stays as it was and shows again when that row has a time. */
+int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
 /* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). */
 const char *pp_view_name(int view);
 /* Art Book Next's folder on the image (scripts/make_frontend.py); PP_THEME_DIR on the host. A build without the
@@ -106,7 +111,7 @@ extern int pp_artbook_absent;
  * (the tests' default: the theme offered). */
 void pp_artbook_look(void);
 const char *pp_view_word(int view);
-/* One step up (dir 1) or down (dir -1), stopping at the ends. Returns 1 if it changed. */
+/* One step up (dir 1) or down (dir -1), stopping at the ends; none on a locked row. Returns 1 if it changed. */
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir);
 
 #endif

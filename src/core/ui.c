@@ -32,7 +32,7 @@
 #include "bt_screen.h"
 #include "ports.h"
 #include "psp_sa.h"
-#include "sleep_h700.h" /* Auto power off's row: rtc1 (kernel_h700_mainline.h) */
+#include "sleep_h700.h" /* Power off delay's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
 #include "hotkeys.h"
 #include "netapps.h"
@@ -107,6 +107,11 @@
  * into the game running on shutdown." (61 columns), fits no hint line the layout rules check below 854 wide;
  * this one fits every size and text size they check (46 columns at most fit at 640x480). */
 #define RESUME_HINT  N_("Resume the game running at shutdown")
+/* The timer rows' hints: when each one counts from, or what a dimmed one needs (settings.h pp_setting_locked). */
+#define HINT_FROM_KEY         N_("Counts from the last button press")
+#define HINT_FROM_SCREEN_OFF  N_("Counts from the screen turning off")
+#define HINT_NEEDS_SCREEN_OFF N_("Needs a Screen off delay")
+#define HINT_FROM_SLEEP       N_("Counts from the device going to sleep")
 /* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it
  * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
  * (looked at when Settings opens). */
@@ -356,7 +361,8 @@ static int settings_check(char *why, size_t whylen)
 	char root_hint[96];
 	snprintf(root_hint, sizeof root_hint, T("root@%s, password paperplane"), "100.100.100.100");
 	static const char *const hints[] = { N_("Manage files on the card"), N_("Copy files over Wi-Fi"), N_("Saved settings in use"),
-	                                     N_("Defaults in use"), SSH_HINT, RESUME_HINT, N_("Download over Wi-Fi") };
+	                                     N_("Defaults in use"), SSH_HINT, RESUME_HINT, N_("Download over Wi-Fi"), HINT_FROM_KEY,
+	                                     HINT_FROM_SCREEN_OFF, HINT_NEEDS_SCREEN_OFF, HINT_FROM_SLEEP };
 	PP_LAYOUT_RULE(LAY.lh <= (HINT_COLS - 1) * BODY_CW, "Settings: the info icon reaches its hint");
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
@@ -585,7 +591,7 @@ static const char *home_hints(const char *hints)
 
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
- * "Button sounds" after "Brightness", "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume
+ * "Button sounds" after "Brightness", then the timers in the order they come, "Game switcher" after "Resume
  * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look and its game
  * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
@@ -608,7 +614,7 @@ _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selecte
 #define SET_TOP (ui.tab_top[ui.set_tab])
 
 /* Whether the device has the row. Wi-Fi, SSH, the time and file transfer: on an image whose base has them (wifi.h,
- * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Auto power off: with rtc1's wake alarm on the
+ * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Power off delay: with rtc1's wake alarm on the
  * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show game video and its audio: with box art and
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
@@ -2408,7 +2414,10 @@ static void draw_settings(void)
 		} else {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_setting_label((enum pp_setting_id)i), col);
 			pp_setting_value(ui.set, (enum pp_setting_id)i, value, sizeof value);
-			if (selected) snprintf(text, sizeof text, "< %s >", value);
+			if (pp_setting_locked(ui.set, (enum pp_setting_id)i)) { /* its step cannot come: dimmed, no arrows */
+				snprintf(text, sizeof text, "  %s", value);
+				if (!selected) vcol = PAL.thumb;
+			} else if (selected) snprintf(text, sizeof text, "< %s >", value);
 			else snprintf(text, sizeof text, "  %s", value);
 		}
 		pp_text_fit(&pp_font_body, SET_VALUE_X, y + LAY.set.text_y, SET_VALUE_COLS, text, strlen(text), vcol);
@@ -2460,8 +2469,11 @@ static void draw_settings(void)
 		(void)form;
 #endif
 	}
+	const char *timer = kind == SET_SCREEN_OFF ? HINT_FROM_KEY : kind == SET_SLEEP_POWEROFF ? HINT_FROM_SLEEP
+	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
+	                  : NULL;
 	const char *hint = kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
-	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT)
+	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : timer ? pp_tr(timer)
 	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi")
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
 	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
@@ -2477,6 +2489,7 @@ static void draw_settings(void)
 	            : kind == ROW_PORTMASTER ? T("A Install    B Back")
 	            : kind == ROW_HK(PP_HK_HOTKEY) ? T("A Change    B Back") : kind == ROW_HK_RESET ? T("A Reset    B Back")
 	            : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET ? T("A Change    X Clear    B Back")
+	            : kind >= 0 && kind < SET_COUNT && pp_setting_locked(ui.set, (enum pp_setting_id)kind) ? T("B Back")
 	            : T("Left/Right Change    B Back"));
 }
 
