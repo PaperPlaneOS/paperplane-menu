@@ -274,6 +274,7 @@ class TestScreens(Base):
                                           "SMS": "sms", "GG": "gg", "PCE": "pce", "PS": "chd", "NGP": "ngp",
                                           "WSC": "wsc", "PKM": "min", "PICO8": "p8"}[s])
         os.makedirs(os.path.join(self.games, "Roms", "GBA", "Empty"))
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "power_button=ask\n")  # the dialog's frame
         r = self.go("wait\nwaitall\nsnap systems\n"
                     "press A\nwait\nsnap games\npress DOWN\npress DOWN\npress DOWN\nsnap longname\n"
                     "press UP\npress UP\npress UP\nsnap folder\npress A\nwait\nsnap empty\npress B\n"
@@ -290,8 +291,8 @@ class TestScreens(Base):
                           ("settings-last", "12-settings-last-row"), ("settings-changed", "13-settings-changed"),
                           ("light", "14-brightness-osd"), ("power", "15-power-off-dialog")):
             self.keep(name, png)
-        # Menu + volume up (after 6 in Settings): brightness 7, as F on the V4, in the class's own range.
-        self.assertEqual(self.bl_value("brightness"), BL_MAX * 7 // 10)
+        # Menu + volume up (after 8 in Settings): brightness 9, as F on the V4, in the class's own range.
+        self.assertEqual(self.bl_value("brightness"), BL_MAX * 9 // 10)
         self.assertIn("game_launch system=GBA core=%s/gpsp_libretro.so rom=%s/Roms/GBA/Advance Wars (USA).gba"
                       % (self.cores, self.games), r.stdout)
 
@@ -669,7 +670,7 @@ class TestGames(Base):
                     "ingame down F\ningame down VOLUP\ningame up VOLUP\ningame up F\n"
                     "ingame down POWER\nquit\n", env={"FAKE_RA_MODE": "wait"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.bl_value("brightness"), BL_MAX * 6 // 10)
+        self.assertEqual(self.bl_value("brightness"), BL_MAX * 8 // 10)
         self.assertIn("volume=15", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
 
     def test_the_retroarch_rows(self):
@@ -875,6 +876,7 @@ class TestPower(Base):
     def test_x_in_the_power_dialog_restarts(self):
         """X asks PaperPlane for a reboot after the settings are saved, with "Restarting..." on screen as
         "Powering off..." is."""
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "power_button=ask\n")
         r = self.go("wait\npress VOLUP\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress X\nquit\n")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(read(self.request), "reboot\n")  # PaperPlane's frontend_request, as boot.sh reads it
@@ -897,6 +899,7 @@ class TestPower(Base):
         self.assertEqual(self.pixel(a, 3, H - 10), BAR)
 
     def test_b_still_closes_the_dialog_and_a_still_powers_off(self):
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "power_button=ask\n")
         r = self.go("wait\ndown POWER\nsleep 1100\nup POWER\npress B\nquit\n")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(self.request))
@@ -915,7 +918,7 @@ class TestPower(Base):
         r = self.go("wait\nwaitlog hwtest on=1\ndown F\npress VOLUP\nup F\nwaitlog light_set\nsnap t\nquit\n", env={"pp_hwtest": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("hwtest on=1", r.stdout)
-        self.assertIn("light_set level=6 raw=%d\n" % (BL_MAX * 6 // 10), r.stdout)
+        self.assertIn("light_set level=8 raw=%d\n" % (BL_MAX * 8 // 10), r.stdout)
         self.assertLess(r.stdout.index("first_frame "), r.stdout.index("hwtest on=1"))  # after the first frame
         r2 = self.go("wait\ndown F\npress VOLUP\nup F\nsnap t2\nquit\n", env={"pp_hwtest": "0"})
         self.assertNotIn("light_set", r2.stdout)
@@ -1314,6 +1317,7 @@ class TestSleepRecord(Sleepy):
     ? or - where a value is missing or does not apply."""
 
     def test_keys_and_the_wake_source(self):
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=0\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n",
                     env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WAKEUP": "wakeup0"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1362,20 +1366,21 @@ class TestAutoPowerOff(Sleepy):
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
         # Language, Volume, Brightness, Button sounds, Screen off after, Sleep after screen off, Auto power off: down 6.
+        self.settings("sleep_poweroff_s=0\n")
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("row", "43-settings-auto-power-off")
         self.keep("five", "44-settings-auto-power-off-5m")
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
-        self.assertIn("power_button=ask\n", self.saved())
+        self.assertIn("power_button=off\n", self.saved())  # the default, untouched
         self.assertNotIn("autopoweroff", r.stdout)
         # Every value, as the V4 steps them: Never, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h, then it stays.
         got = []
-        self.settings("")
+        self.settings("sleep_poweroff_s=0\n")
         for n in range(1, 10):
             r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\n" * n + "quit\n")
             got.append(int(self.saved().split("sleep_poweroff_s=")[1].split()[0]))
-            self.settings("")
+            self.settings("sleep_poweroff_s=0\n")
         self.assertEqual(got, [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 28800])
 
     def test_rtc1_missing_the_row_is_hidden_and_nothing_armed(self):
@@ -1383,7 +1388,7 @@ class TestAutoPowerOff(Sleepy):
         self.settings("sleep_poweroff_s=300\n")
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("power_button=off\n", self.saved())  # down 6 is then Power button (hold)
+        self.assertIn("power_button=ask\n", self.saved())  # down 6 is then Power button (hold), Right from Power off
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
         self.assertEqual(r.stdout.count("autopoweroff available=0 reason=no_rtc1 rc="), 1)
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"})
@@ -1405,7 +1410,7 @@ class TestAutoPowerOff(Sleepy):
         self.assertEqual(len(events_of(out, "sleep_enter")), 2)
         for line in events_of(out, "sleep_enter"):
             self.assertRegex(line, r"alarm_rtc=0 .* alarm_on=none rtc1=(\d+|-) alarm_then=- plugged=0 status=\w+$")
-        self.assertIn("power_button=off\n", self.saved())  # the row hidden from then on
+        self.assertIn("power_button=ask\n", self.saved())  # the row hidden from then on
 
     def test_its_wake_powers_off(self):
         self.settings("sleep_poweroff_s=300\n")
@@ -1433,6 +1438,7 @@ class TestAutoPowerOff(Sleepy):
         self.assertEqual(self.alarm_file(), "0")
 
     def test_never_arms_nothing(self):
+        self.settings("sleep_poweroff_s=0\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"poweroff_after_s=0 alarm_rtc=0 .* alarm_on=none rtc1=- alarm_then=- plugged=0 status=\w+\n")
@@ -1658,7 +1664,7 @@ class TestLidInGame(Sleepy):
         self.assertIn("got-term", read(os.path.join(self.run_dir, "ra-args")))  # stopped by the hold, not before
 
     def test_closed_sleeps_the_game_and_opening_wakes_it(self):
-        out = self.play("ingame lid 1\n", env={"PP_FAKE_SLEEP": "lid", "PP_FAKE_WAKEUP": "wakeup1"})
+        out = self.play("ingame lid 1\n", env={"PP_FAKE_SLEEP": "lid", "PP_FAKE_WAKEUP": "wakeup1"}, settings="sleep_poweroff_s=0\n")
         ev = events_of(out, "game_launch", "lid_event", "sleep_enter", "lid_sync", "sleep_woke", "game_wake",
                        "game_exit", "lid", "game_sleep_skipped")
         flat = "\n".join(ev)
@@ -1703,7 +1709,7 @@ class TestLidInGame(Sleepy):
         self.assertLess(out.index("game_wake slept=1 "), lit)
         self.assertIn("note host h700_audio_setup", out[given_up:lit])  # the sound set up as after any wake
         self.assertNotIn("light_set", out[given_up:lit])  # dark while closed
-        self.assertRegex(out[lit:out.index("game_exit ")], r"light_set level=5 .*\n.*screen_on reason=lid\n")
+        self.assertRegex(out[lit:out.index("game_exit ")], r"light_set level=7 .*\n.*screen_on reason=lid\n")
         self.assertEqual(self.bl_value("bl_power"), 4)  # dark again: the hold that ends the game powers off (resume into game)
         self.assert_menu_left_alone(out)
 
@@ -1844,7 +1850,8 @@ class TestCharger(Sleepy):
         return r.stdout
 
     def test_lid_in_a_game_sleeps(self):
-        out = self.run_script(self.LAUNCH + "ingame lid 1\n" + self.HOLD, env={"PP_FAKE_SLEEP": "lid"}, game=True)
+        out = self.run_script(self.LAUNCH + "ingame lid 1\n" + self.HOLD, env={"PP_FAKE_SLEEP": "lid"}, game=True,
+                              settings="sleep_poweroff_s=0\n")
         self.assertIn("lid_event value=1 g_lid=0 acted=game_sleep", out)
         self.assertRegex(out, r"sleep_enter reason=game_lid .* alarm_then=- plugged=1 status=\w+\n")
         self.assertRegex(out, r"sleep_woke by=other .* rtc1=- plugged=1 status=\w+ gpu_pm=- gpu_idle_ms=\d+\n")
@@ -2211,6 +2218,7 @@ class TestTestLog(Sleepy):
             self.assertNotIn(word, out)
 
     def test_a_plain_boot_and_sleep(self):
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=0\n")
         path = os.path.join(self.tmp, "mixer")
         # The mixer's writes (the start's, then each wake's): without the word their lines are not logged.
         r = self.go(f"wait\nwaitlines 1 {path}\npress POWER\nwaitsleep 1\nwaitlines 2 {path}\nlid 1\nwaitsleep 2\n"
@@ -2264,6 +2272,7 @@ class TestTestLog(Sleepy):
 
     def test_a_game_with_its_sleep(self):
         self.games_in("GBA", "Game.gba")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=0\n")
         r = self.go(TestGameSleep.SCRIPT, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1", "FAKE_RA_LOG": "first-card"},
                     timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2278,6 +2287,7 @@ class TestTestLog(Sleepy):
         """A plain boot: the lid's sleep in a game has the V4's keys, its reason game_lid; a re-sleep
         and a skip on the charger log as always; nothing else is new."""
         self.games_in("GBA", "Game.gba")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=0\n")
         script = TestLidInGame.LAUNCH + "ingame lid 1\n" + TestLidInGame.HOLD
         r = self.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1,lid"}, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2615,7 +2625,7 @@ INBOX_TO_GBA = ("press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\
                 roms_to("GBA") + "press A\nwaitfiles\n")
 FILES_LIST_Y, FILES_ROW_H, FILES_ROWS = 88, 34, 10  # 10 rows: the one-line footer leaves room
 BIG = 4500000  # bytes: five chunks of 1 MiB, so a slowed copy takes a while
-ACCENT_BLUE = (0xB8, 0x5F, 0x2B)  # B, G, R of the blue accent (theme.c), the highlight
+ACCENT = (0x3D, 0x80, 0x15)  # B, G, R of the default accent, Green (theme.c), the highlight
 WARN = (0x4E, 0xC1, 0xF2)         # B, G, R of COL_WARN 0xF2C14E
 THUMB = (0x63, 0x55, 0x4A)        # B, G, R of COL_THUMB 0x4A5563
 
@@ -2724,7 +2734,7 @@ class TestFiles(Base):
 
     def selected_row(self, name):
         for row in range(FILES_ROWS):
-            if self.px(name, 600, FILES_LIST_Y + row * FILES_ROW_H + 3) == ACCENT_BLUE:
+            if self.px(name, 600, FILES_LIST_Y + row * FILES_ROW_H + 3) == ACCENT:
                 return row
         return None
 
@@ -3510,7 +3520,7 @@ class TestMedia(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         x, y, w, h = PANE
         self.keep("clip", "media-03-clip-frame")
-        self.assertRegex(r.stdout, r"video_open 1 300 225 3000 h264 none off")  # 4:3 fits as 300 x 225
+        self.assertRegex(r.stdout, r"video_open 1 300 225 3000 h264 aac on")  # 4:3 fits as 300 x 225
         self.assertNotEqual(self.px("clip", x + w // 2, y + h // 2), BAR)
         self.assertEqual(self.px("clip", x + w // 2, y + 10), BAR)  # (366 - 225) / 2 above it
         self.assertRegex(r.stdout, r"video_stats gen=1 shown=\d+ dropped=\d+ .*why=stop")
@@ -3524,7 +3534,7 @@ class TestMedia(Base):
         self.keep("rows2", "media-06-settings-audio-row")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             text = fh.read()
-        self.assertIn("game_video_audio=on\n", text)  # the row after "Show game video"
+        self.assertIn("game_video_audio=off\n", text)  # the row after "Show game video", Right from On
         self.assertIn("game_video=on\n", text)
 
     def test_row_order(self):
@@ -3536,7 +3546,7 @@ class TestMedia(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             text = fh.read()
         self.assertIn("game_video=off\n", text)
-        self.assertIn("game_video_audio=on\n", text)
+        self.assertIn("game_video_audio=off\n", text)
 
     def test_nothing_before_the_first_frame(self):
         png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 20, 20, (1, 2, 3, 255))
@@ -4416,7 +4426,7 @@ class TestHdmi(Sleepy):
         self.assertEqual(len(self.tv_frame("onpanel")), W * H * 4)
         self.assertEqual(self.output(), "panel 720x480")
         self.assertEqual(self.bl_value("bl_power"), 0)
-        self.assertEqual(self.bl_value("brightness"), BL_MAX * 5 // 10)
+        self.assertEqual(self.bl_value("brightness"), BL_MAX * 7 // 10)
         self.assertLess(out.index("first_frame"), out.index("hdmi_switch to=tv"))
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
@@ -4769,7 +4779,7 @@ class TestHdmi(Sleepy):
     def test_brightness_keys_do_nothing_on_the_tv(self):
         self.cable(True)
         out = self.hgo(self.UP_TV + "down F\npress VOLUP\nup F\nsnap light\nquit\n")
-        self.assertEqual(self.bl_value("brightness"), BL_START)
+        self.assertEqual(self.bl_value("brightness"), BL_MAX * 7 // 10)  # the default level, set on the settings' load
         self.assertNotIn("Light", out)
         self.assertEqual(self.bl_value("bl_power"), 4)
 
@@ -5172,6 +5182,7 @@ class TestHdmi(Sleepy):
         self.cable(True)
         self.games_in("GBA", "Advance Wars (USA).gba", "Golden Sun.gba")
         self.games_in("SNES", "Game.sfc")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "power_button=ask\n")  # the dialog's frame
         out = self.hgo(self.UP_TV + "snap systems\npress A\nwait\nsnap games\npress B\npress START\nsnap settings\n"
                        "press B\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress B\nquit\n")
         for name in ("systems", "games", "settings", "power"):

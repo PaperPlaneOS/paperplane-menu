@@ -12,25 +12,25 @@ void test_settings(void)
 	char buf[512], v[64];
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.volume, 14);
-	CHECK_EQ(s.brightness, 5);
-	CHECK_EQ(s.screen_off_s, 60);
-	CHECK_EQ(s.sleep_after_s, 60);       /* sleep is on by default now that it works */
-	CHECK_EQ(s.sleep_poweroff_s, 0);     /* Auto power off: Never */
-	CHECK_EQ(s.power_button, PWR_ASK);
+	CHECK_EQ(s.brightness, 7);
+	CHECK_EQ(s.screen_off_s, 120);
+	CHECK_EQ(s.sleep_after_s, 60);
+	CHECK_EQ(s.sleep_poweroff_s, 900);   /* Auto power off: 15 m */
+	CHECK_EQ(s.power_button, PWR_OFF_NOW);
 
 	/* The first file format (volume and brightness only) still reads. */
 	parse(&s, "volume=0\nbrightness=3\n");
 	CHECK_EQ(s.volume, 0);
 	CHECK_EQ(s.brightness, 3);
-	CHECK_EQ(s.screen_off_s, 60);
+	CHECK_EQ(s.screen_off_s, 120);
 
 	/* Round trip, with both kinds of never. */
 	s.screen_off_s = 300; s.sleep_after_s = PP_SLEEP_NEVER; s.sleep_poweroff_s = 0; s.power_button = PWR_OFF_NOW;
 	s.clock = CLOCK_12; s.time_zone = pp_zone_find("Asia/Kolkata");
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
-	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\n"
-	               "background=charcoal\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
+	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
+	               "background=charcoal\naccent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
 	               "diagnostic_logs=off\nlanguage=en\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
@@ -57,18 +57,18 @@ void test_settings(void)
 	          "sleep_after_s=86401\nsleep_poweroff_s=59\nsleep_poweroff_s=-5\npower_button=maybe\n"
 	          "clock=25\nvolume=12abc\nvolume=\n=5\nnonsense\nfuture_key=1\n");
 	CHECK_EQ(s.volume, 14);
-	CHECK_EQ(s.brightness, 5);
-	CHECK_EQ(s.screen_off_s, 60);
+	CHECK_EQ(s.brightness, 7);
+	CHECK_EQ(s.screen_off_s, 120);
 	CHECK_EQ(s.sleep_after_s, 60);
-	CHECK_EQ(s.sleep_poweroff_s, 0);
-	CHECK_EQ(s.power_button, PWR_ASK);
+	CHECK_EQ(s.sleep_poweroff_s, 900);
+	CHECK_EQ(s.power_button, PWR_OFF_NOW);
 	CHECK_EQ(s.clock, CLOCK_24);
 	CHECK_EQ(s.time_zone, pp_zone_utc());
 	/* A NUL in a line (a card pulled mid-write) drops that line only. */
 	const char damaged[] = "volume=3\nbright\0ness=9\nscreen_off_s=30\r\n";
 	pp_settings_parse(&s, damaged, sizeof damaged - 1);
 	CHECK_EQ(s.volume, 3);
-	CHECK_EQ(s.brightness, 5);
+	CHECK_EQ(s.brightness, 7);
 	CHECK_EQ(s.screen_off_s, 30);
 	/* No newline at the end, spaces after '=', a line too long to be a setting. */
 	char longline[300];
@@ -100,6 +100,7 @@ void test_settings(void)
 
 	/* Stepping: screen 30 s, 1, 2, 5 m, never. */
 	pp_settings_defaults(&s);
+	s.screen_off_s = 60;
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, 1)); CHECK_EQ(s.screen_off_s, 120);
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, 1)); CHECK_EQ(s.screen_off_s, 300);
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, 1)); CHECK_EQ(s.screen_off_s, 0);
@@ -121,7 +122,8 @@ void test_settings(void)
 	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, PP_SLEEP_NEVER);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 900);
 	/* Auto power off: Never, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h. */
-	CHECK_EQ(s.sleep_poweroff_s, 0);
+	CHECK_EQ(s.sleep_poweroff_s, 900);
+	s.sleep_poweroff_s = 0;
 	CHECK(!pp_setting_step(&s, SET_SLEEP_POWEROFF, -1)); CHECK_EQ(s.sleep_poweroff_s, 0);
 	{
 		static const int want[] = { 300, 600, 900, 1800, 3600, 7200, 14400, 28800 };
@@ -137,8 +139,8 @@ void test_settings(void)
 	CHECK(!pp_setting_step(&s, SET_VOLUME, 1));
 	s.brightness = 1;
 	CHECK(!pp_setting_step(&s, SET_BRIGHTNESS, -1)); CHECK_EQ(s.brightness, 1);
-	CHECK(pp_setting_step(&s, SET_POWER_BUTTON, 1)); CHECK_EQ(s.power_button, PWR_OFF_NOW);
-	CHECK(pp_setting_step(&s, SET_POWER_BUTTON, -1)); CHECK_EQ(s.power_button, PWR_ASK);
+	CHECK(pp_setting_step(&s, SET_POWER_BUTTON, 1)); CHECK_EQ(s.power_button, PWR_ASK);
+	CHECK(pp_setting_step(&s, SET_POWER_BUTTON, -1)); CHECK_EQ(s.power_button, PWR_OFF_NOW);
 	CHECK(pp_setting_step(&s, SET_CLOCK, 1)); CHECK_EQ(s.clock, CLOCK_12);
 	CHECK(pp_setting_step(&s, SET_CLOCK, -1)); CHECK_EQ(s.clock, CLOCK_24);
 	CHECK(pp_setting_step(&s, SET_CLOCK, -1)); CHECK_EQ(s.clock, CLOCK_OFF);
@@ -155,9 +157,11 @@ void test_settings(void)
 	CHECK_STR(pp_setting_label(SET_SCREEN_OFF), "Screen off after");
 	CHECK_STR(pp_setting_label(SET_SLEEP_AFTER), "Sleep after screen off");
 	CHECK_STR(pp_setting_label(SET_SLEEP_POWEROFF), "Auto power off");
-	pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "1 m");
+	pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "2 m");
 	pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "1 m");
-	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "Never");
+	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "15 m");
+	pp_setting_value(&s, SET_POWER_BUTTON, v, sizeof v); CHECK_STR(v, "Power off");
+	s.power_button = PWR_ASK;
 	s.screen_off_s = 30; pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "30 s");
 	s.screen_off_s = 0; pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "Never");
 	s.screen_off_s = 90; pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "1 m 30 s");
@@ -184,14 +188,14 @@ void test_settings_video(void)
 	char buf[512], v[64];
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.game_video, 1);       /* on by default */
-	CHECK_EQ(s.game_video_audio, 0); /* quiet until asked for */
+	CHECK_EQ(s.game_video_audio, 1); /* on by default */
 	/* A settings file without the two video switches, word for word: everything kept, the two at their
 	 * defaults. */
 	parse(&s, "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	          "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\n");
 	CHECK_EQ(s.volume, 9); CHECK_EQ(s.brightness, 7); CHECK_EQ(s.screen_off_s, 120); CHECK_EQ(s.sleep_after_s, 300);
 	CHECK_EQ(s.sleep_poweroff_s, 3600); CHECK_EQ(s.power_button, PWR_OFF_NOW); CHECK_EQ(s.clock, CLOCK_12);
-	CHECK_STR(pp_zones[s.time_zone].id, "Asia/Kolkata"); CHECK_EQ(s.game_video, 1); CHECK_EQ(s.game_video_audio, 0);
+	CHECK_STR(pp_zones[s.time_zone].id, "Asia/Kolkata"); CHECK_EQ(s.game_video, 1); CHECK_EQ(s.game_video_audio, 1);
 	/* Round trip, both ways round. */
 	s.game_video = 0; s.game_video_audio = 1;
 	int n = pp_settings_format(&s, buf, sizeof buf);
@@ -202,7 +206,7 @@ void test_settings_video(void)
 	/* Only on and off; anything else leaves it. */
 	pp_settings_defaults(&s);
 	parse(&s, "game_video=yes\ngame_video_audio=1\ngame_video=\ngame_video_audio=onn\n");
-	CHECK_EQ(s.game_video, 1); CHECK_EQ(s.game_video_audio, 0);
+	CHECK_EQ(s.game_video, 1); CHECK_EQ(s.game_video_audio, 1);
 	parse(&s, "game_video=off \r\ngame_video_audio=on\r\n");
 	CHECK_EQ(s.game_video, 0); CHECK_EQ(s.game_video_audio, 1);
 	/* The page: the labels, On and Off, a press flips it. */
@@ -210,10 +214,10 @@ void test_settings_video(void)
 	CHECK_STR(pp_setting_label(SET_GAME_VIDEO_AUDIO), "Game video audio");
 	pp_settings_defaults(&s);
 	pp_setting_value(&s, SET_GAME_VIDEO, v, sizeof v); CHECK_STR(v, "On");
-	pp_setting_value(&s, SET_GAME_VIDEO_AUDIO, v, sizeof v); CHECK_STR(v, "Off");
+	pp_setting_value(&s, SET_GAME_VIDEO_AUDIO, v, sizeof v); CHECK_STR(v, "On");
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, 1)); CHECK_EQ(s.game_video, 0);
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, -1)); CHECK_EQ(s.game_video, 1);
-	CHECK(pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1)); CHECK_EQ(s.game_video_audio, 1);
+	CHECK(pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1)); CHECK_EQ(s.game_video_audio, 0);
 }
 
 /* Theme and Accent colour. */
@@ -224,7 +228,7 @@ void test_settings_view_accent(void)
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.systems_view, VIEW_LIST); /* the first frame and the systems page as before */
 	CHECK_EQ(s.accent, PP_THEME_DEFAULT);
-	CHECK_EQ(pp_theme_accent(s.accent), 0x2B5FB8); /* the first highlight colour, unchanged */
+	CHECK_EQ(pp_theme_accent(s.accent), 0x15803D); /* Green */
 	/* A settings file without Theme and Accent colour, word for word: everything kept, the two at their
 	 * defaults. */
 	const char *older = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
@@ -237,7 +241,7 @@ void test_settings_view_accent(void)
 	const char *older_out = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
-	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
+	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
@@ -260,7 +264,7 @@ void test_settings_view_accent(void)
 	CHECK_STR(pp_setting_label(SET_ACCENT), "Accent colour");
 	pp_settings_defaults(&s);
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
-	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Blue");
+	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Green");
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - Grid");
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_LIST);
@@ -269,13 +273,13 @@ void test_settings_view_accent(void)
 	for (int i = 1; i <= PP_THEME_COUNT; i++) {
 		CHECK(pp_setting_step(&s, SET_ACCENT, 1));
 		pp_setting_value(&s, SET_ACCENT, v, sizeof v);
-		CHECK_STR(v, names[i % PP_THEME_COUNT]);
+		CHECK_STR(v, names[(PP_THEME_DEFAULT + i) % PP_THEME_COUNT]);
 	}
-	CHECK(pp_setting_step(&s, SET_ACCENT, -1)); CHECK_EQ(s.accent, PP_THEME_COUNT - 1);
+	CHECK(pp_setting_step(&s, SET_ACCENT, -1)); CHECK_EQ(s.accent, PP_THEME_DEFAULT - 1);
 	/* An index out of range (never from a file) shows and saves as the default. */
 	s.accent = 99;
-	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Blue");
-	CHECK_EQ(pp_theme_accent(99), 0x2B5FB8); CHECK_EQ(pp_theme_accent(-1), 0x2B5FB8);
+	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Green");
+	CHECK_EQ(pp_theme_accent(99), 0x15803D); CHECK_EQ(pp_theme_accent(-1), 0x15803D);
 
 	/* Background: Charcoal by default; every palette's key round trips; unknown words leave it; the row goes round the
 	 * six both ways and shows each palette's name. */

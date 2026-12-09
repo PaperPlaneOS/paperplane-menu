@@ -25,13 +25,13 @@ struct pp_settings {
 	int screen_off_s;     /* 0 is never */
 	int sleep_after_s;    /* after the screen went off. 0 is at once, PP_SLEEP_NEVER never: then
 	                         nothing suspends, and a Power tap only turns the screen off */
-	int sleep_poweroff_s; /* "Auto power off": 0 is never (the default). Time asleep before
-	                         powering off; 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h or 8 h */
+	int sleep_poweroff_s; /* "Auto power off": 0 is never. Time asleep before powering off; 5 m, 10 m,
+	                         15 m (the default), 30 m, 1 h, 2 h, 4 h or 8 h */
 	int power_button;     /* enum pp_power_button: what holding Power does */
 	int clock;            /* enum pp_clock */
 	int time_zone;        /* an index into pp_zones (tz.h): "Time zone" */
 	int game_video;       /* "Show game video": play a game's clip in the art area. 1 on */
-	int game_video_audio; /* "Game video audio": with its sound. 0 off */
+	int game_video_audio; /* "Game video audio": with its sound. 1 on (the default) */
 	int systems_view;     /* enum pp_view: "Theme", the systems page's look */
 	int background;       /* "Background": an index into pp_palettes (theme.h), the palette of every colour but the
 	                         accent's */

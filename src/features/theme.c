@@ -2,7 +2,7 @@
 #include "lang.h"
 #include "theme.h"
 
-/* Blue is the default highlight, the menu's first colour. The others are dark enough for white
+/* Green is the default highlight (PP_THEME_DEFAULT). Every preset is dark enough for white
  * text (contrast 4.5:1 or more, checked in tests/unit/theme_test.c) and bright enough to stand
  * out on every background. */
 const struct pp_theme pp_themes[PP_THEME_COUNT] = {

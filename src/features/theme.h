@@ -17,7 +17,7 @@ struct pp_theme {
 };
 
 #define PP_THEME_COUNT 6
-#define PP_THEME_DEFAULT 0 /* Blue: the highlight's default colour */
+#define PP_THEME_DEFAULT 2 /* Green: the highlight's default colour */
 extern const struct pp_theme pp_themes[PP_THEME_COUNT];
 
 /* A background's palette. Text colours have a contrast of at least 4.5:1 on both bg and bar, icons at least 3:1 on

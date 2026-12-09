@@ -761,7 +761,6 @@ static void *worker_main(void *arg)
 	char path[512];
 	struct pp_settings set;
 	pp_settings_defaults(&set);
-	set.brightness = pp_brightness_get();
 	pp_log_event("worker_start", NULL);
 
 	uint64_t t0 = pp_now_ms();

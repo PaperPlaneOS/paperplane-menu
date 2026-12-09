@@ -43,7 +43,7 @@ Box art and preview clips, optional, in the game's own folder:
   Hidden folders also work, used when these have nothing: .media/<game>.png, .videos/<game>.mp4
   Pictures: PNG or JPEG, about @boxart_size@ is ideal, at most 1000 x 1000 or so.
   Clips: MP4, H.264 video, 320 x 240 is ideal (480 x 360 at most), 30 fps or less, AAC sound.
-  Settings: "Show game video" (on), "Game video audio" (off).
+  Settings: "Show game video" (on), "Game video audio" (on).
 
 Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like the system's
               (Bios/PS/, Bios/SEGACD/, ...), which is used instead when it exists.
@@ -93,9 +93,9 @@ Buttons in the menu:
   @hotkey_name@ alone: Recent games (Settings, Game switcher).
   Tap Power: sleep. Press Power again to wake.
 @lid_menu@
-  Hold Power for a second: power off, after asking (Settings can make it power off at once).
+  Hold Power for a second: power off (Settings can make it ask first).
   When the screen has gone off, any key turns it on and does nothing else.
-  Settings has three timers: screen off, then sleep, then Auto power off (off at first).
+  Settings has three timers: screen off, then sleep, then Auto power off (15 m at first).
   Settings, "RetroArch settings": RetroArch's own menu with no game. Quit it to come back.
 @charger_menu@
 

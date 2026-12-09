@@ -197,6 +197,8 @@ class Device(unittest.TestCase):
         frames_to_png.write_png(os.path.join(FRAMES, name + ".png"), self.panel())
 
     def test_whole_path(self):
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "a") as fh:
+            fh.write("power_button=ask\n")  # the power dialog below
         self.start()
         self.wait_for("first_frame")
         self.wait_for("input_ready devices=3")  # the headphone node has no buttons
@@ -236,7 +238,7 @@ class Device(unittest.TestCase):
         self.press(3, KEY_VOLUP)
         os.unlink(os.path.join(self.shim, "held"))
         with open(os.path.join(self.shim, "sys/class/backlight/backlight/brightness")) as fh:
-            self.assertEqual(fh.read(), "96\n")
+            self.assertEqual(fh.read(), "128\n")  # level 8 of 10 (the default 7, one up) of 160
         self.press(3, KEY_VOLUP)
         self.wait_for(f"mixer volume {raw(15)} {raw(15)}", source=self.calls)
         time.sleep(1.7)  # the volume message goes away

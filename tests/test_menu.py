@@ -541,8 +541,8 @@ class TestKeys(Base):
         self.assertLess(saved[0], ms_lines(r.stdout, " menu_exit ")[0])
         self.keep("v", "30-volume-osd")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
-                                        "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\nbackground=charcoal\naccent=blue\n"
+            self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=120\nsleep_after_s=60\nsleep_poweroff_s=900\n"
+                                        "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
                                         "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
 
     def test_brightness_never_zero(self):
@@ -563,6 +563,7 @@ class TestKeys(Base):
     def test_poweroff_and_text_menu_requests(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # A hold of 1 s is the power action; a tap sleeps.
+        settings_file(self.games, "power_button=ask\n")
         r = self.menu.go("wait\ndown POWER\nsleep 1100\nup POWER\nsnap ask\npress B\nsnap cancelled\n"
                          "down POWER\nsleep 1100\nup POWER\npress A\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -651,12 +652,12 @@ class TestSystemsSettingsAndPower(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
                   "press DOWN\npress LEFT\n"       # past Language; volume 13
-                  "press DOWN\npress RIGHT\n"       # brightness 6
+                  "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
-                  "press DOWN\npress RIGHT\n"       # screen off after 2 m
+                  "press DOWN\npress RIGHT\n"       # screen off after 5 m
                   "press DOWN\npress LEFT\n"        # sleep after screen off: immediately
-                  "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: Never, 5 m ... 8 h, then it stops
-                  "press DOWN\npress A\n"           # power button: at once
+                  "press DOWN\n" + "press RIGHT\n" * 9 +  # auto power off: 15 m ... 8 h, then it stops
+                  "press DOWN\npress A\n"           # power button: ask first
                   "press DOWN\n"                    # resume game: left On
                   "press DOWN\n"                    # game switcher: left On
                   "press DOWN\npress RIGHT\n"       # clock 12-hour
@@ -665,10 +666,10 @@ class TestSystemsSettingsAndPower(Base):
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("host volume level=13", r.stdout)
-        self.assertIn("host brightness 6", r.stdout)
+        self.assertIn("host brightness 8", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
-                                        "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\nbackground=charcoal\naccent=blue\n"
+            self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=300\nsleep_after_s=0\n"
+                                        "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
                                         "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
@@ -676,7 +677,7 @@ class TestSystemsSettingsAndPower(Base):
         # Settings come back on the next start.
         r = self.menu.go("wait\npress START\nsnap s3\nquit\n")
         self.assertIn("settings_loaded ms=", r.stdout)
-        self.assertIn("screen_off_s=120 sleep_after_s=0 sleep_poweroff_s=28800 power_button=off", r.stdout)
+        self.assertIn("screen_off_s=300 sleep_after_s=0 sleep_poweroff_s=28800 power_button=ask", r.stdout)
 
     def test_power_button_at_once(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -739,7 +740,7 @@ class TestSystemsSettingsAndPower(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # Sleep on by default, Auto power off set to 4 h here. A tap: sleep, then everything
         # restored and the waking key dropped.
-        settings_file(self.games, "sleep_poweroff_s=14400\n")
+        settings_file(self.games, "sleep_poweroff_s=14400\npower_button=ask\n")
         r = self.menu.go("wait\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\n"
                          "sleep 800\n"  # within 700 ms of a wake, Power is dropped as the waking press
                          "down POWER\nsleep 1300\nup POWER\nsnap held\npress B\nquit\n",
@@ -1300,7 +1301,7 @@ class TestMedia(Base):
         self.assertNotIn("media_helper_start", r.stdout)
         self.assertNotIn("media_index", r.stdout)
         # Same screen as without media: the list's highlight runs to the right edge.
-        self.assertEqual(self.px("list", 600, 52 + 5), (0xB8, 0x5F, 0x2B))
+        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["green"]))
 
     def test_nothing_media_before_the_first_frame(self):
         png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 20, 20, (1, 2, 3, 255))
@@ -1342,7 +1343,7 @@ class TestMedia(Base):
         self.assertIn("Zelda.mp4", asks[0])
         ask_at = self.times(r.stdout, "video_ask")[0]
         self.assertIn("video_first_frame", r.stdout)
-        self.assertRegex(r.stdout, r"video_open \d+ 300 225 3000 h264 none off")
+        self.assertRegex(r.stdout, r"video_open \d+ 300 225 3000 h264 aac on")
         # The clip's picture is in the area: testsrc2 is colourful, not the area's colour.
         self.assertNotEqual(self.px("clip", 412 + 150, 57 + 208), COL_PANE)
         # Stopped on the key: the helper's stats say why, and the area is empty again.
@@ -1400,7 +1401,7 @@ class TestMedia(Base):
         self.assertNotIn("video_ask", r.stdout)
         self.assertNotIn("media_helper_start", r.stdout)
         # Only clips here, and clips are off: no art area at all.
-        self.assertEqual(self.px("off", 600, 52 + 5), (0xB8, 0x5F, 0x2B))
+        self.assertEqual(self.px("off", 600, 52 + 5), bgr(ACCENTS["green"]))
         self.settings("game_video=on\ngame_video_audio=on\n")
         r = self.go("waitall\npress A\nwait\nwaitclip\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -1588,6 +1589,7 @@ class TestMedia(Base):
     def test_audio_off_no_mixer_check(self):
         os.makedirs(os.path.join(self.gba, "video"))
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
+        self.settings("game_video_audio=off\n")
         r = self.go("waitall\npress A\nwait\nwaitclip\nquit\n", env={"PP_MEDIA_FAKE_PCM": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn(" video_ask gen=1 audio=0 ", r.stdout)
@@ -1771,12 +1773,12 @@ class TestIconsGridAndAccents(Base):
         # so no icon decoded either (pp_icon_get is only called from grid.c).
         r = self.menu.go("waitall\nsnap list\npress A\nwait\npress A\nwaitlog menu_back\npress B\npress START\nsnap set\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("theme=hangar-list background=charcoal accent=blue", r.stdout)
+        self.assertIn("theme=hangar-list background=charcoal accent=green", r.stdout)
         self.assertNotIn("grid_", r.stdout)
         self.assertIn("game_launch system=GBA", r.stdout)
         # The list as before, with the accent rule under the title.
-        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["blue"]))
-        self.assertEqual(self.px("list", 100, 46), bgr(ACCENTS["blue"]))
+        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["green"]))
+        self.assertEqual(self.px("list", 100, 46), bgr(ACCENTS["green"]))
         self.keep("list", "80-list-default")
         self.keep("set", "81-settings-view-accent")
         self.assertNotIn("pp_icon_", source("src", "core", "ui.c"))
@@ -1802,7 +1804,7 @@ class TestIconsGridAndAccents(Base):
         # The first screen of the grid: 12 cells, 12 icons decoded, none missing.
         self.assertRegex(r.stdout, r"grid_first_draw items=%d icons_decoded=12 decode_us=\d+ draw_us=\d+ missing=0"
                          % (len(SYSTEMS) + 1))
-        self.assertEqual(self.cell_px("grid", 0), bgr(ACCENTS["blue"]))
+        self.assertEqual(self.cell_px("grid", 0), bgr(ACCENTS["green"]))
         self.assertEqual(self.cell_px("grid", 1), (0x19, 0x14, 0x10))  # the background
         self.keep("grid", "82-grid-top")
 
@@ -1873,9 +1875,9 @@ class TestIconsGridAndAccents(Base):
             for name in ("list", "games", "set", "grid"):
                 self.assertEqual(self.px(name, 360, 46), want, (key, name))  # the title bar's rule
                 self.assertEqual(self.px(name, 360, 10), BAR, (key, name))   # the bar itself: fixed
-                if key != "blue":  # nothing left in the blue accent
-                    p, blue = self.pixels(name), bytes(bgr(ACCENTS["blue"]))
-                    self.assertFalse(any(p[i:i + 3] == blue for i in range(0, len(p), 4)), (key, name))
+                if key != "green":  # nothing left in the default accent
+                    p, green = self.pixels(name), bytes(bgr(ACCENTS["green"]))
+                    self.assertFalse(any(p[i:i + 3] == green for i in range(0, len(p), 4)), (key, name))
             if key == "rose":
                 self.keep("grid", "85-grid-rose")
                 self.keep("set", "86-settings-rose")
@@ -1911,10 +1913,10 @@ class TestIconsGridAndAccents(Base):
         for name in ("set", "black"):
             self.assertEqual(self.common(name), (0, 0, 0), name)
             self.assertEqual(self.px(name, 360, 10), bgr(0x15181C), name)  # the title bar
-            self.assertEqual(self.px(name, 360, 46), bgr(ACCENTS["blue"]), name)  # its accent rule
+            self.assertEqual(self.px(name, 360, 46), bgr(ACCENTS["green"]), name)  # its accent rule
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertIn("\ntheme=hangar-list\nbackground=black\naccent=blue\n", fh.read())
-        settings_file(self.games, "background=white\n")
+            self.assertIn("\ntheme=hangar-list\nbackground=black\naccent=green\n", fh.read())
+        settings_file(self.games, "background=white\npower_button=ask\n")  # Ask first: the power dialog
         r = self.menu.go("waitall\nsnap list\npress A\nwait\nsnap games\npress B\npress START\nsnap set\n"
                          "down POWER\nsleep 1100\nup POWER\nsnap power\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -1924,7 +1926,7 @@ class TestIconsGridAndAccents(Base):
             self.assertEqual(self.px(name, 360, 10), bgr(0xECEEF1), name)
             self.assertTrue(self.has_colour(name, 0x1B1F24), name)  # dark text
             self.assertFalse(self.has_colour(name, 0xE8EAED), name)  # none of the dark palette's text
-        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["blue"]))  # the highlight
+        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["green"]))  # the highlight
 
     def test_view_and_accent_from_the_settings_page(self):
         # Settings > Appearance (R1): "Theme" first, then down past "Background" to "Accent colour".
@@ -1932,16 +1934,16 @@ class TestIconsGridAndAccents(Base):
                   "snap set\npress B\nsnap grid\nwaitlog settings_saved\nquit\n")
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        teal = bgr(ACCENTS["teal"])
-        self.assertEqual(self.px("set", 360, 46), teal)  # at once
-        self.assertEqual(self.cell_px("grid", 0), teal)
+        amber = bgr(ACCENTS["amber"])
+        self.assertEqual(self.px("set", 360, 46), amber)  # at once
+        self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
         self.keep("set", "87-settings-view-accent-changed")
-        # And back to the list: the same list as at the start, in teal.
+        # And back to the list: the same list as at the start, in amber.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
-        self.assertEqual(self.px("back", 600, 52 + 5), teal)
+        self.assertEqual(self.px("back", 600, 52 + 5), amber)
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
         """A build without Art Book Next (no folder) leaves it out of Settings > Theme: Left from Hangar - List goes
@@ -1972,7 +1974,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1984,7 +1986,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2098,6 +2100,7 @@ class TestInputTest(Base):
             self.assertTrue(fh.read().startswith("volume=11\nbrightness=5\n"))
 
     def test_power_tap_sleeps_hold_asks_and_a_wake_lets_go(self):
+        settings_file(self.games, "power_button=ask\n")
         r = self.menu.go(self.ROW + "press A\nsnap open\ndown L1\nsnap held\npress POWER\nwaitlog sleep_wake\nsnap woke\nsleep 800\n"
                          "down POWER\nsleep 1300\nup POWER\nsnap asked\npress B\nsnap closed\nquit\n",
                          env={"PP_FAKE_SLEEP": "1"})
@@ -4816,7 +4819,7 @@ class TestFiles(Base):
     def selected_row(self, name):
         """Which row of the list has the highlight, or None."""
         for row in range(11):
-            if self.px(name, 600, FILES_LIST_Y + row * FILES_ROW_H + 3) == bgr(ACCENTS["blue"]):
+            if self.px(name, 600, FILES_LIST_Y + row * FILES_ROW_H + 3) == bgr(ACCENTS["green"]):
                 return row
         return None
 
@@ -6614,7 +6617,7 @@ class TestRestart(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
 
     def test_x_in_the_power_dialog_restarts(self):
-        settings_file(self.games, "volume=9\n")
+        settings_file(self.games, "volume=9\npower_button=ask\n")
         r = self.menu.go("wait\npress VOLUP\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress X\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
@@ -6644,6 +6647,7 @@ class TestRestart(Base):
         self.assertNotEqual(self.pixels("restart"), self.pixels("poweroff"))
 
     def test_b_still_closes_the_dialog_and_a_still_powers_off(self):
+        settings_file(self.games, "power_button=ask\n")
         r = self.menu.go("wait\nwaitlog hardware_setup\ndown POWER\nsleep 1100\nup POWER\npress B\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("restart reason", r.stdout)
@@ -6892,6 +6896,7 @@ class TestSleepLines(Base):
             at = i + len(t)
 
     def test_in_the_menu(self):
+        settings_file(self.games, "sleep_poweroff_s=0\n")
         for word in (None, "1"):
             env = {"PP_FAKE_SLEEP": "1"}
             if word:
@@ -6935,6 +6940,7 @@ class TestSleepLines(Base):
 
     def test_in_a_game_the_sound_then_the_light_then_the_line(self):
         """The V4 keeps its wake order in a game (light first is the RG SP's only)."""
+        settings_file(self.games, "sleep_poweroff_s=0\n")
         for word in (None, "1"):
             env = {"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"}
             if word:
@@ -7332,7 +7338,8 @@ class TestThemePicker(PickerCase):
         self.assertNotIn("theme=", self.saved() if os.path.exists(self.settings_path) else "")
 
     def test_power_asks_over_it_as_usual(self):
-        """Power held: the usual dialog over the picker; B closes it and the picker is as it was."""
+        """Power held with Ask first: the usual dialog over the picker; B closes it and the picker is as it was."""
+        touch(self.settings_path, b"power_button=ask\n")
         r = self.go("waitall\nsnap before\ndown POWER\nsleep 1100\nup POWER\nsnap power\npress B\nsnap after\nquit\n")
         self.assertNotEqual(self.pixels("before"), self.pixels("power"))
         self.assertEqual(self.pixels("before"), self.pixels("after"))

@@ -65,7 +65,7 @@ Files go beside the games on `GAMES`, named after the game's file without its ex
 
 `.media/` and `.videos/` are used when `boxart/` and `video/` have no file. Pictures: PNG or JPEG, best under about
 1000 pixels a side. Clips: MP4 with H.264 video (Main or Baseline profile) and AAC audio; 320 x 240 at up to 30 fps
-is recommended. Settings: "Show game video" (on by default) and "Game video audio" (off by default).
+is recommended. Settings: "Show game video" and "Game video audio", both on by default.
 
 Settings are saved in `GAMES/PaperPlane/settings.txt`, RetroArch's in `GAMES/PaperPlane/retroarch.cfg`, and a log
 of each boot in `GAMES/PaperPlane/logs/` (the newest 100 are kept).

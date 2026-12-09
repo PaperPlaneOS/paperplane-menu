@@ -18,23 +18,22 @@ static const int g_sleep_steps[] = { 0, 60, 300, 900, PP_SLEEP_NEVER };
 static const int g_sleep_poweroff_steps[] = { 0, 300, 600, 900, 1800, 3600, 7200, 14400, 28800 };
 #define NSTEPS(a) ((int)(sizeof a / sizeof a[0]))
 
-/* Defaults (Proposed): screen off after 1 min, sleep 1 min after
- * that. Auto power off Never. */
+/* Defaults: brightness 7 of 10, screen off after 2 min, sleep 1 min after that, power off after 15 min asleep,
+ * holding Power powers off at once. */
 void pp_settings_defaults(struct pp_settings *s)
 {
 	s->volume = 14;
-	s->brightness = 5;
-	s->screen_off_s = 60;
+	s->brightness = 7;
+	s->screen_off_s = 120;
 	s->sleep_after_s = 60;
-	s->sleep_poweroff_s = 0;
-	s->power_button = PWR_ASK;
+	s->sleep_poweroff_s = 900;
+	s->power_button = PWR_OFF_NOW;
 	s->clock = CLOCK_24;
 	s->time_zone = pp_zone_utc();
-	/* Clips on (Proposed); their sound off, so that browsing stays quiet
-	 * until it is turned on. */
+	/* Clips on, with their sound. */
 	s->game_video = 1;
-	s->game_video_audio = 0;
-	/* "Hangar - List" with the Blue accent: the menu's first look. */
+	s->game_video_audio = 1;
+	/* "Hangar - List" with the Green accent: the menu's first look. */
 	s->systems_view = VIEW_LIST;
 	s->background = PP_BG_DEFAULT;
 	s->accent = PP_THEME_DEFAULT;

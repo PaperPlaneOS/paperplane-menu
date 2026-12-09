@@ -308,6 +308,7 @@ class Card:
         self.battery(87, "Discharging")
         self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
         self.first_start = False  # a scene of the first start: no settings file (--lang writes none)
+        self.power_ask = False    # Power button (hold) Ask first: the power dialog (finish adds it to settings.txt)
         if LANG:
             self.env["PP_LANG_DIR"] = LANG_DIR
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
@@ -517,9 +518,15 @@ class Card:
     def finish(self):
         """In the Large text size, settings.txt with it where the scene wrote none. Every file and folder
         made so far dated FILE_TIME (Files' Info shows dates)."""
-        if (TEXT_SIZE == "large" or (LANG and not self.first_start)) and \
-                not os.path.exists(os.path.join(self.games, "PaperPlane", "settings.txt")):
+        path = os.path.join(self.games, "PaperPlane", "settings.txt")
+        if (TEXT_SIZE == "large" or (LANG and not self.first_start)) and not os.path.exists(path):
             self.settings("theme=hangar-list\n" if LANG else "")
+        if self.power_ask:
+            old = ""
+            if os.path.exists(path):
+                with open(path) as fh:
+                    old = fh.read()
+            write(path, old + "power_button=ask\n")
         for d, dirs, files in os.walk(self.games):
             for n in dirs + files:
                 p = os.path.join(d, n)
@@ -573,11 +580,12 @@ def _boot(c):
 def _no_card(c):
     c.env["PP_FAKE_MOUNT_FAIL"] = "1"  # platform_host.c: GAMES cannot be mounted
     return ("wait\nwaitbattery\nsnap systems\npress START\nsnap settings\n" + c.to_row("files") +
-            "press A\nsnap files-not-ready\npress B\npress B\n" + HOLD_POWER + "snap power\nquit\n")
+            "press A\nsnap files-not-ready\nquit\n")
 
 
 @scene("systems")
 def _systems(c):
+    c.power_ask = True
     few_systems(c)
     return (OPEN + "snap list\npress DOWN\nsnap second\npress UP\npress UP\nsnap settings-row\n"
             "press DOWN\npress VOLUP\nsnap volume-osd\ndown F\npress VOLUP\nup F\nsnap light-osd\n"
@@ -595,6 +603,7 @@ def _systems_all(c):
 
 @scene("grid")
 def _grid(c):
+    c.power_ask = True
     all_systems(c)
     c.settings("theme=hangar-grid\n")
     return (OPEN + "snap page1\npress RIGHT\nsnap right\npress DOWN\nsnap down\npress R1\nsnap page2\n"
@@ -674,9 +683,10 @@ def previews(c, art_book_next=True):
 
 @scene("first-boot")
 def _first_boot(c):
-    """The first start (no settings file): the language list, English selected, then Down to Español and Up again; A:
+    """The first start (a settings file with no language or theme line, Ask first for the power dialog): the language list, English selected, then Down to Español and Up again; A:
     the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Art Book Next; the power dialog
     over it; A: Art Book Next's home screen."""
+    c.power_ask = True
     all_systems(c)
     previews(c)
     c.env["PP_LANG_DIR"] = LANG_DIR
@@ -697,6 +707,7 @@ def _first_boot_two(c):
 
 @scene("artbook")
 def _artbook(c):
+    c.power_ask = True
     artbook_card(c)
     n = len(c.systems)
     return (THEME_OPEN + "snap rest\npress RIGHT\nwaittheme\nsnap right\npress LEFT\npress LEFT\nwaittheme\nsnap wrap-left\n"
@@ -765,6 +776,7 @@ def _artbook_refused(c):
 
 @scene("accents")
 def _accents(c):
+    c.power_ask = True
     few_systems(c)
     snaps = "".join(f"press RIGHT\nsnap accent{i}\n" for i in range(1, 6))
     return (OPEN + c.settings_row("accent") + "snap accent0\n" + snaps + "press B\nsnap list-violet\n"
@@ -778,6 +790,7 @@ def background_scene(key):
         few_systems(c)
         c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
         c.settings(f"background={key}\n")
+        c.power_ask = True
         return (OPEN + "snap home\npress A\nwait\nsnap games\npress B\n" + HOLD_POWER + "snap power\npress B\n"
                 "press START\nsnap settings\npress R1\nsnap appearance\npress L1\n" + c.to_row("wifi") + "press A\n" +
                 c.ppwifi(1, gen=2) + "snap wifi\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap keyboard\nquit\n")
@@ -1170,6 +1183,7 @@ def _retroarch(c):
 
 @scene("power-over-screens")
 def _power_over(c):
+    c.power_ask = True
     files_card(c, wifi=True)
     return (OPEN + "press START\n" + HOLD_POWER + "snap settings\npress B\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) +
             HOLD_POWER + "snap wifi\npress B\npress B\n" + c.to_row("files", "network") + "press A\nwaitfiles\n" + HOLD_POWER + "snap files\n"
@@ -1179,6 +1193,7 @@ def _power_over(c):
 
 @scene("power-off")
 def _power_off(c):
+    c.power_ask = True
     few_systems(c)
     c.auto += ["poweroff"]
     return OPEN + HOLD_POWER + "press A\nsleep 3000\nquit\n"
@@ -1186,6 +1201,7 @@ def _power_off(c):
 
 @scene("restart")
 def _restart(c):
+    c.power_ask = True
     few_systems(c)
     c.auto += ["restart"]
     return OPEN + HOLD_POWER + "press X\nsleep 3000\nquit\n"
@@ -2145,6 +2161,7 @@ def media_card(c):
 
 @scene("media-art")
 def _media_art(c):
+    c.power_ask = True
     media_card(c)
     return (OPEN + "press A\nwait\nwaitart\nsnap png\npress DOWN\nwaitart\nsnap jpg\npress DOWN\nwaitart\nsnap big\n"
             "press DOWN\nsnap none\npress DOWN\nwaitart\nsnap alpha\npress DOWN\nwaitart\nsnap wide-jpg\npress DOWN\nwaitart\nsnap long-name\n"
