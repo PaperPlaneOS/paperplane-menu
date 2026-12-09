@@ -20,6 +20,7 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --tour r36s --font rounded --only systems --png   # in a cell font
   python3 -I tests/layout_tour.py --check fonts         # h700 build, each cell font: FONT_SCENES at every size, Normal
                                                         # and Large (tests/layout_ref/h700-font-<font>.sha256)
+  python3 -I tests/layout_tour.py --check fonts --part 2/4   # the second of four shares of the fonts' combinations
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -38,6 +39,7 @@ clips (one colour) and slowed copies; About's Memory reads a stand-in /proc/memi
 import argparse
 import array
 import concurrent.futures
+import fcntl
 import gzip
 import hashlib
 import os
@@ -2225,12 +2227,17 @@ SLOW = {"power-over-screens": 5, "files-batch": 4, "systems": 3, "no-card": 3, "
         "accents": 1.1, "media-clip": 0.9}
 
 def build(plat, outdir, extra=(), src=None):
+    """The host build into outdir. Runs at the same time (the suites' parts) build one outdir in turn, under a lock
+    file beside it: the first builds, the others find nothing to do."""
     args, *_ = PLATFORMS[plat]
     common = ["make", "-s", "-C", src or ROOT] + args + [f"HOSTOUT={outdir}", "PP_VERSION=layout-ref"] + list(extra)
-    for target in ("host", "media-host"):
-        r = subprocess.run(common + [target], capture_output=True, text=True)
-        if r.returncode:
-            raise SystemExit(f"make {target} {' '.join(args)} failed:\n{r.stdout}{r.stderr}")
+    os.makedirs(os.path.dirname(os.path.abspath(outdir)), exist_ok=True)
+    with open(os.path.abspath(outdir) + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for target in ("host", "media-host"):
+            r = subprocess.run(common + [target], capture_output=True, text=True)
+            if r.returncode:
+                raise SystemExit(f"make {target} {' '.join(args)} failed:\n{r.stdout}{r.stderr}")
 
 
 FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
@@ -2384,6 +2391,10 @@ KEEP_ENGLISH = {"PaperPlane", "Wi-Fi", "Bluetooth", "Tailscale", "Syncthing", "S
 
 # Scenes in English by design: no card (no settings to read the language from) and the first start (English taken).
 UNTRANSLATED_SCENES = {"no-card", "first-boot"}
+# The start's text while the settings are not read yet (src/core/ui.c start_black: black for START_BLACK_MS at most,
+# then Hangar's start), in English by design: left out until a text in the scene's language has been drawn. On a busy
+# host the settings can come after START_BLACK_MS.
+START_TEXTS = {"Reading the card..."}
 
 
 def pseudo(text):
@@ -2464,15 +2475,17 @@ def cmd_untranslated(plat, args):
         for f in sorted(os.listdir(TEXT_TRACE)):
             if f[:-4] in UNTRANSLATED_SCENES:
                 continue
+            in_language = False  # a text not in English drawn yet (the trace keeps the order of first draws)
             with open(os.path.join(TEXT_TRACE, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh.read().split("\n"):
                     t = line.strip()
                     if not t or t in KEEP_ENGLISH:
                         continue
-                    for rx, english in pats:
-                        if rx.match(t):
-                            found.setdefault(t, set()).add(f"{f[:-4]} <{english}>")
-                            break
+                    english = next((e for rx, e in pats if rx.match(t)), None)
+                    if english is None:
+                        in_language = in_language or len(re.findall(r"[^\W\d_]", t)) >= 2
+                    elif in_language or t not in START_TEXTS:
+                        found.setdefault(t, set()).add(f"{f[:-4]} <{english}>")
         for t, scenes in sorted(found.items()):
             say(f"  English on screen: {t!r} ({', '.join(sorted(scenes))})")
         for e in sorted(errors):
@@ -2790,11 +2803,25 @@ SIZES = ["720x540", "720x480", "640x480", "720x720", "854x480", "960x720", "1024
 REF_BIN = os.path.join(ROOT, "out", "layout", "ref-bin")
 
 
+def part_of(items, part):
+    """--part K/N: every Nth of items from the Kth (1-based), so N runs with K = 1..N cover items once between them;
+    None: all of them."""
+    if not part:
+        return list(items)
+    k, n = part
+    return list(items)[k - 1::n]
+
+
+def part_note(args):
+    return f" (part {args.part[0]}/{args.part[1]})" if args.part else ""
+
+
 def size_combos(args):
     """The other sizes' references: the five sizes no device has yet in Normal, all seven in Large;
-    --size and --text pick some."""
+    --size and --text pick some, --part shares them out."""
     combos = [(z, "normal") for z in SIZES[2:]] + [(z, "large") for z in SIZES]
-    return [(z, t) for z, t in combos if (not args.size or z == args.size) and (not args.text or t == args.text)]
+    return part_of([(z, t) for z, t in combos if (not args.size or z == args.size) and (not args.text or t == args.text)],
+                   args.part)
 
 
 def set_size(plat, size, text):
@@ -2869,7 +2896,7 @@ def cmd_sizes(args, update):
         for name in ("pp-menu-host", "pp-media-host"):
             shutil.copy2(os.path.join(bindir, name), os.path.join(dst, name))
         say(f"sizes: the reference build saved in {dst}")
-    say(f"sizes: {time.monotonic() - t0:.1f} s")
+    say(f"sizes{part_note(args)}: {time.monotonic() - t0:.1f} s")
     return rc
 
 
@@ -2884,14 +2911,27 @@ FONT_SCENES = ["systems", "grid", "games", "games-many", "settings-rows", "setti
 def cmd_fonts(args, update):
     """--check fonts, --update fonts: the h700 build with settings.txt font=<font>, FONT_SCENES at FONT_SIZES in Normal
     and Large, one manifest a font (tests/layout_ref/h700-font-<font>.sha256, frames named <WxH>-<text>/<frame>);
-    frames hashed and deleted one size at a time. --font: that font only."""
+    frames hashed and deleted one size at a time. --font: that font only; --part: a share of the (font, size, text)
+    combinations, each font's missing frames looked for among its combinations in the share."""
     global FONT
     plat = "h700"
     bindir = bin_dir(plat)
     t0 = time.monotonic()
     build(plat, bindir)
     rc = 0
-    for font in [args.font] if args.font else CELL_FONTS:
+    fonts = [args.font] if args.font else CELL_FONTS
+    every = [(f, z, t) for f in fonts for z in FONT_SIZES for t in ("normal", "large")
+             if not (args.size and z != args.size) and not (args.text and t != args.text)]
+    combos = part_of(every, args.part)
+    for font in fonts:
+        mine = [(z, t) for f, z, t in combos if f == font]
+        if not mine:
+            continue
+        # The manifest's frames this run answers for: its combinations', and those of no combination (a size no
+        # longer in FONT_SIZES) in the share that holds the font's first combination.
+        ours = {f"{z}-{t}" for z, t in mine}
+        known = {f"{z}-{t}" for f, z, t in every if f == font}
+        strays = next(f"{z}-{t}" for f, z, t in every if f == font) in ours
         FONT = font
         path = os.path.join(REF, f"{plat}-font-{font}.sha256")
         want, got = {}, {}
@@ -2902,33 +2942,30 @@ def cmd_fonts(args, update):
                         h, name = line.split()
                         want[name] = h
         bad_font = False
-        for size in FONT_SIZES:
-            for text in ("normal", "large"):
-                if (args.size and size != args.size) or (args.text and text != args.text):
+        for size, text in mine:
+            set_size(plat, size, text)
+            out = os.path.join(ROOT, "out", "layout", "fonts", f"{font}-{size}-{text}")
+            shutil.rmtree(out, ignore_errors=True)
+            try:
+                frames, _, errors = tour(plat, out, bindir, args.jobs, args.only or FONT_SCENES)
+                for e in sorted(errors):
+                    say("  ERROR", e)
+                if errors:
+                    bad_font = True
+                combo = {f"{size}-{text}/{n}": sha(fp) for n, fp in frames.items()}
+                got.update(combo)
+                if update:
                     continue
-                set_size(plat, size, text)
-                out = os.path.join(ROOT, "out", "layout", "fonts", f"{font}-{size}-{text}")
-                shutil.rmtree(out, ignore_errors=True)
-                try:
-                    frames, _, errors = tour(plat, out, bindir, args.jobs, args.only or FONT_SCENES)
-                    for e in sorted(errors):
-                        say("  ERROR", e)
-                    if errors:
+                _, w, h, rot = PLATFORMS[plat]
+                for n in sorted(combo):
+                    if want.get(n) != combo[n]:
                         bad_font = True
-                    combo = {f"{size}-{text}/{n}": sha(fp) for n, fp in frames.items()}
-                    got.update(combo)
-                    if update:
-                        continue
-                    _, w, h, rot = PLATFORMS[plat]
-                    for n in sorted(combo):
-                        if want.get(n) != combo[n]:
-                            bad_font = True
-                            say("  changed" if n in want else "  new", f"{font} {n}")
-                            ddir = os.path.join(args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", "fonts"), font)
-                            os.makedirs(os.path.join(ddir, f"{size}-{text}"), exist_ok=True)
-                            write_png(os.path.join(ddir, n + ".new.png"), to_panel(load_fb(frames[n.split("/", 1)[1]]), rot), w, h)
-                finally:
-                    shutil.rmtree(out, ignore_errors=True)  # no frames kept (disk)
+                        say("  changed" if n in want else "  new", f"{font} {n}")
+                        ddir = os.path.join(args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", "fonts"), font)
+                        os.makedirs(os.path.join(ddir, f"{size}-{text}"), exist_ok=True)
+                        write_png(os.path.join(ddir, n + ".new.png"), to_panel(load_fb(frames[n.split("/", 1)[1]]), rot), w, h)
+            finally:
+                shutil.rmtree(out, ignore_errors=True)  # no frames kept (disk)
         if update:
             if bad_font:
                 say(f"{plat} font {font}: not written: errors above")
@@ -2942,13 +2979,14 @@ def cmd_fonts(args, update):
             say(f"{plat} font {font}: wrote {path} ({len(got)} frames)")
             continue
         if not (args.only or args.size or args.text):
-            for n in sorted(set(want) - set(got)):
+            for n in sorted(n for n in set(want) - set(got)
+                            if n.split("/", 1)[0] in ours or (strays and n.split("/", 1)[0] not in known)):
                 bad_font = True
                 say("  missing", f"{font} {n}")
-        say(f"{plat} font {font}: {len(got)} frames, {'differs' if bad_font else 'as the reference'}")
+        say(f"{plat} font {font}{part_note(args)}: {len(got)} frames, {'differs' if bad_font else 'as the reference'}")
         rc |= 1 if bad_font else 0
     FONT = None
-    say(f"fonts: {time.monotonic() - t0:.1f} s")
+    say(f"fonts{part_note(args)}: {time.monotonic() - t0:.1f} s")
     return rc
 
 
@@ -3042,6 +3080,8 @@ def main():
     ap.add_argument("--manifest", help="--check, --update: this file instead of tests/layout_ref/<platform>.sha256 "
                                        "(one platform)")
     ap.add_argument("--only", type=lambda s: s.split(","), help="scenes, comma-separated")
+    ap.add_argument("--part", metavar="K/N", help="--check sizes, --check fonts: the Kth of N shares of the "
+                    "combinations (size, text size; font): N runs, K = 1 to N, check each once")
     ap.add_argument("--jobs", type=int, default=max(4, min(16, os.cpu_count() or 4)))
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--times", action="store_true", help="each scene's run time")
@@ -3066,6 +3106,13 @@ def main():
         rc |= cmd_sizes(args, True)
         return rc
     plat_arg = args.check or args.update or args.tour or args.twice or args.timing or args.untranslated
+    if args.part:
+        m = re.fullmatch(r"([0-9]+)/([0-9]+)", args.part)
+        if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+            ap.error("--part: K/N, 1 <= K <= N")
+        if args.check not in ("sizes", "fonts"):
+            ap.error("--part: with --check sizes or --check fonts")
+        args.part = (int(m.group(1)), int(m.group(2)))
     if plat_arg == "sizes":
         if not (args.check or args.update):
             ap.error("sizes: with --check or --update")

@@ -142,6 +142,19 @@ class SuiteInputs(unittest.TestCase):
         for item in spec.get("prepare", []) + spec["jobs"]:
             self.assertIsInstance(item.get("limit"), (int, float), item["name"])
 
+    def test_the_layout_shares_cover_every_combination_once(self):
+        """--check sizes and --check fonts run whole in one job, or in shares (tests/layout_tour.py --part K/N) whose
+        jobs hold every K from 1 to N of one N."""
+        argvs = [" ".join(j["argv"]) for j in load()["jobs"]]
+        for what in ("sizes", "fonts"):
+            parts = sorted((int(k), int(n)) for a in argvs for k, n in re.findall(rf"--check {what} --part (\d+)/(\d+)", a))
+            whole = sum(len(re.findall(rf"--check {what}\b(?! --part)", a)) for a in argvs)
+            if parts:
+                n = parts[0][1]
+                self.assertEqual((parts, whole), ([(k, n) for k in range(1, n + 1)], 0), what)
+            else:
+                self.assertEqual(whole, 1, what)
+
     def test_the_scan_finds_the_ways_scripts_name_out_paths(self):
         self.assertEqual(out_paths('cp /repo/out/retroarch/retroarch x; a=$out/args; "$PWD":/repo -v x/out/y\n'
                                    'ls out/frontend-h700${DEVICE:+-x} out/host-$P os.path.join(ROOT, "out", "cores")'),
