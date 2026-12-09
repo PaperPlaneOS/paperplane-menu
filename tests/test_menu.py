@@ -7535,7 +7535,9 @@ class TestTheme(Base):
             touch(os.path.join(roms, rel))
         os.makedirs(os.path.join(roms, "GBA", "Empty"))
         settings_file(self.games, "theme=art-book-next\n")
-        r = self.go("waitall\nwaittheme\nsnap counted\nquit\n", env={"pp_testlog": "1"})
+        # The worker's counts can land after the screen is in: the snap waits for both, then for the screen again.
+        r = self.go("waitall\nwaittheme\nwaitlog games_counted games=5\nwaitlog games_counted games=1\nwaittheme\n"
+                    "snap counted\nquit\n", env={"pp_testlog": "1"})
         counted = {os.path.basename(p): (int(g), int(f)) for g, f, p in
                    re.findall(r" games_counted games=(\d+) folders=(\d+) ms=\d+ path=(\S+)", r.stdout)}
         self.assertEqual(counted, {"GBA": (5, 3), "NES": (1, 1)}, r.stdout)  # 2 + A, B, C; Hacks, Deeper, Empty
