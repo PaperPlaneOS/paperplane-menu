@@ -7773,8 +7773,13 @@ class TestButtonSounds(Base):
         self.assertEqual(self.sounds(r.stdout).count("confirm"), 2, r.stdout)  # the system's A and the first launch's
         waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
         self.assertEqual(len(waits), 2, r.stdout)
-        self.assertGreater(waits[1], 50000, r.stdout)  # the open under way, waited for
+        # The open under way, waited for to its end: the release ends with it. How much of the 150 ms is left depends on
+        # how soon the script's key comes after the game, which a loaded host delays.
+        self.assertGreater(waits[1], 1000, r.stdout)
         self.assertLess(waits[1], 150000, r.stdout)
+        opened = [int(t) for t in re.findall(r"(\d+) uisound_open pcm=\S+ why=front ", r.stdout)]
+        released = int(re.findall(r"(\d+) uisound_release why=game wait_us=", r.stdout)[1])
+        self.assertTrue([t for t in opened if 0 <= released - t <= 2], r.stdout)
         self.assertNotIn("timeout=1", r.stdout)
 
     def test_recent_games_tick_only_when_the_selection_moves_and_knock_once_at_the_end(self):
