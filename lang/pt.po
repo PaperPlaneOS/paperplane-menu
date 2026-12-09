@@ -177,6 +177,14 @@ msgid "Language"
 msgstr "Idioma"
 
 #: src/core/settings.c
+msgid "Screensaver sound"
+msgstr "Som do protetor de tela"
+
+#: src/core/settings.c
+msgid "Screensaver delay"
+msgstr "Protetor de tela após"
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr "%d s"
@@ -517,6 +525,18 @@ msgstr "Precisa que a tela desligue"
 #: src/core/ui.c
 msgid "Counts from the device going to sleep"
 msgstr "Conta desde que o aparelho suspende"
+
+#: src/core/ui.c
+msgid "Counts from the screensaver's start"
+msgstr "Conta desde o início do protetor de tela"
+
+#: src/core/ui.c
+msgid "Volume of the screensaver's clips"
+msgstr "Volume dos clipes do protetor de tela"
+
+#: src/core/ui.c
+msgid "Needs a Screensaver delay"
+msgstr "Precisa do protetor de tela ativado"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

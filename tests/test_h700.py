@@ -797,10 +797,10 @@ class TestResumeH700(Base):
                          bytes((0, 0, 255 * 77 // 256)))  # the top left pixel, red, darkened: BGRX
 
     def test_the_row_after_power_button(self):
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nwaitlog settings_saved\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"))
 
 
 class TestDeviceFacts(Base):
@@ -1365,9 +1365,10 @@ class TestAutoPowerOff(Sleepy):
         return read(os.path.join(self.games, "PaperPlane", "settings.txt"))
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
-        # Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay: down 5.
+        # Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep delay, Power off
+        # delay: down 7.
         self.settings("sleep_poweroff_s=0\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "snap row\npress RIGHT\nsnap five\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("row", "43-settings-auto-power-off")
         self.keep("five", "44-settings-auto-power-off-5m")
@@ -1378,7 +1379,7 @@ class TestAutoPowerOff(Sleepy):
         got = []
         self.settings("sleep_poweroff_s=0\n")
         for n in range(1, 10):
-            r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\n" * n + "quit\n")
+            r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\n" * n + "quit\n")
             got.append(int(self.saved().split("sleep_poweroff_s=")[1].split()[0]))
             self.settings("sleep_poweroff_s=0\n")
         self.assertEqual(got, [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 28800])
@@ -1386,9 +1387,9 @@ class TestAutoPowerOff(Sleepy):
     def test_rtc1_missing_the_row_is_hidden_and_nothing_armed(self):
         shutil.rmtree(self.rtc1)
         self.settings("sleep_poweroff_s=300\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("power_button=ask\n", self.saved())  # down 5 is then Power button (hold), Right from Power off
+        self.assertIn("power_button=ask\n", self.saved())  # down 7 is then Power button (hold), Right from Power off
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
         self.assertEqual(r.stdout.count("autopoweroff available=0 reason=no_rtc1 rc="), 1)
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"})
@@ -1403,7 +1404,7 @@ class TestAutoPowerOff(Sleepy):
         os.makedirs(os.path.join(self.rtc1, "wakealarm"))  # there, but no write goes in
         self.settings("sleep_poweroff_s=300\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nsleep 800\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\n"
-                    "press START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+                    "press START\n" + "press DOWN\n" * 7 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertEqual(out.count("autopoweroff available=0 reason=refused rc="), 1)
@@ -3115,7 +3116,7 @@ class TestFiles(Base):
 
 HELPER = os.environ.get("PP_MEDIA_BIN", os.path.join(ROOT, "out", "host-h700", "pp-media-host"))
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
-SLOT_BYTES = 300 * 416 * 4  # media_proto.h: three slots of MEDIA_MAX_W x MEDIA_MAX_H
+SLOT_BYTES = 1280 * 768 * 4  # media_proto.h: three slots of MEDIA_FRAME_MAX_W x MEDIA_FRAME_MAX_H
 PANE = (720 - 8 - 300, 48 + 4, 300, 480 - 48 - 32 - 8)  # x, y, w, h: ui.c's art area at 480 lines (one-line footer)
 TONE_STEP = 600  # the test clips' 440 Hz tone (amplitude about 1/8 of full scale) moves at most ~260 a frame
 
@@ -3235,7 +3236,7 @@ class TestMediaHelperSound(unittest.TestCase):
         when the PCM is ready, the sound the picture has passed dropped."""
         h = self.helper(PP_MEDIA_FAKE_PREPARE_MS="700")
         t0 = h.now()
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t_frame, _ = h.wait("l video_first_frame gen=1 ")
         t_start, _ = h.wait("l audio_start gen=1 ")
         self.assertLess(t_frame - t0, 700, h.text())          # the picture: no 700 ms in it
@@ -3259,13 +3260,13 @@ class TestMediaHelperSound(unittest.TestCase):
         _, warm = h.wait("l audio_warm gen=1 ")
         self.assertEqual(fields(warm)["cold"], "1", warm)
         self.assertGreaterEqual(int(fields(warm)["ms"]), 53, warm)
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         _, line = h.wait("l audio_open gen=1 ")
         self.assertEqual(fields(line)["warm"], "1", line)
         h.say("S 1")
         _, stats = h.wait("l audio_stats gen=1 ")
         self.assertEqual((fields(stats)["cold"], fields(stats)["warm"]), ("1", "1"), stats)
-        h.say("V 2 300 366 1\t" + self.clip)  # the speaker still up: a warm open
+        h.say("V 2 300 366 1 0 100\t" + self.clip)  # the speaker still up: a warm open
         h.wait("l audio_start gen=2 ")
         h.say("S 2")
         _, stats = h.wait("l audio_stats gen=2 ")
@@ -3282,7 +3283,7 @@ class TestMediaHelperSound(unittest.TestCase):
         self.assertGreaterEqual(int(fields(warm)["ms"]), 700)
         self.time_sleep_until(h, t0 + 800)
         t_ask = h.now()
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t_start, _ = h.wait("l audio_start gen=1 ")
         self.assertLess(t_start - t_ask, 700, h.text())  # warm: no 700 ms power-up in it
         _, line = h.wait("l audio_open gen=1 ")
@@ -3302,6 +3303,31 @@ class TestMediaHelperSound(unittest.TestCase):
         while h.now() < t:
             time.sleep(0.01)
 
+    def test_screensaver_clip_volume_once_and_full_size(self):
+        """The screensaver's clips (src/features/screensaver.h): volume percent of the file's sound (25: a quarter of
+        the peak), played once to its end ("e <gen> ended", no loop), scaled to the whole screen, and the 'v' line's
+        count of frames left out."""
+        h = self.helper()
+        peaks = {}
+        for gen, volume in ((1, 100), (2, 25)):
+            h.say(f"V {gen} 300 366 1 0 {volume}\t" + self.clip)
+            h.wait(f"l audio_start gen={gen} ")
+            self.time_sleep_until(h, h.now() + 1200)
+            h.say(f"S {gen}")
+            _, stats = h.wait(f"l audio_stats gen={gen} ")
+            peaks[volume] = int(fields(stats)["peak"])
+        self.assertGreater(peaks[100], 1000, h.text())
+        self.assertAlmostEqual(peaks[25] / peaks[100], 0.25, delta=0.03)
+        green = media_file(self, "clip-green.mp4")  # 3 s, no sound
+        h.say("V 3 720 540 0 1 100\t" + green)
+        _, opened = h.wait("i 3 ")
+        self.assertEqual(opened.split()[2:4], ["720", "540"], opened)  # 320 x 240 to fit 720 x 540
+        _, frame = h.wait("v 3 ")
+        self.assertEqual(len(frame.split()), 7, frame)  # v gen slot w h n dropped
+        t_end, _ = h.wait("e 3 ended", timeout=8)
+        _, stats = h.wait("l video_stats gen=3 ")
+        self.assertEqual((fields(stats)["loops"], fields(stats)["why"]), ("0", "ended"), stats)
+
     def test_an_unused_warm_up_is_closed_after_2_s(self):
         h = self.helper()
         t0 = h.now()
@@ -3313,7 +3339,7 @@ class TestMediaHelperSound(unittest.TestCase):
         self.assertFalse(h.has("l audio_open"), h.text())  # a warm-up alone logs no open line
         self.assertFalse(h.has("l audio_stats"), h.text())
         # Closed: a clip opens the PCM afresh (not "pcm_busy").
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         _, line = h.wait("l audio_open gen=1 ")
         self.assertNotIn("error=", line)
         self.assertEqual(fields(line)["warm"], "0")
@@ -3323,10 +3349,10 @@ class TestMediaHelperSound(unittest.TestCase):
         the first's close on its own thread (never refused), and its picture does not wait."""
         h = self.helper(PP_MEDIA_FAKE_PREPARE_MS="700")
         t0 = h.now()
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         self.time_sleep_until(h, t0 + 200)
         h.say("S 1")
-        h.say("V 2 300 366 1\t" + self.clip)
+        h.say("V 2 300 366 1 0 100\t" + self.clip)
         t_frame, _ = h.wait("l video_first_frame gen=2 ")
         self.assertLess(t_frame - t0, 700, h.text())  # not after the first clip's 700 ms close
         _, line = h.wait("l audio_open gen=2 ")
@@ -3340,7 +3366,7 @@ class TestMediaHelperSound(unittest.TestCase):
         zeros. What the fake PCM played has no edge anywhere (the tone moves about 260 a frame;
         a cut from its peak would be about 4000)."""
         h = self.helper()
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t, _ = h.wait("l audio_start gen=1 ")
         self.time_sleep_until(h, t + 1500)
         h.say("S 1")
@@ -3357,7 +3383,7 @@ class TestMediaHelperSound(unittest.TestCase):
     def test_loop_seam_fades(self):
         """Through the clip's end (6 s) into its next loop: the seam fades out and in."""
         h = self.helper()
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t, _ = h.wait("l audio_start gen=1 ")
         self.time_sleep_until(h, t + 7000)
         h.say("S 1")
@@ -3372,7 +3398,7 @@ class TestMediaHelperSound(unittest.TestCase):
         """No sound decoded for 2.5 s (PP_MEDIA_TEST_AUDIO_GAP) while the writer runs: the ring (1 s)
         and the PCM run dry. A 5 ms ramp to 0 before the underrun, a fade-in after it: no edge."""
         h = self.helper(PP_MEDIA_TEST_AUDIO_GAP="500:2500")
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t, _ = h.wait("l audio_start gen=1 ")
         self.time_sleep_until(h, t + 4500)
         h.say("S 1")
@@ -3385,7 +3411,7 @@ class TestMediaHelperSound(unittest.TestCase):
         h = self.helper(PP_MEDIA_TESTLOG=None, PP_MEDIA_FAKE_PREPARE_MS="300")
         h.say("P 1")
         self.time_sleep_until(h, h.now() + 800)
-        h.say("V 1 300 366 1\t" + self.clip)
+        h.say("V 1 300 366 1 0 100\t" + self.clip)
         t, _ = h.wait("l video_first_frame gen=1 ")
         self.time_sleep_until(h, t + 3300)
         h.say("S 1")

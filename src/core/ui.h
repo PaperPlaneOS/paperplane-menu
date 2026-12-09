@@ -104,6 +104,10 @@ void pp_ui_launch_done(void);
 void pp_ui_powering_off(void);
 void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */
 int pp_ui_is_loading(void);
+/* A screen the screensaver may cover (screensaver.h), so that a key brings it back as it was: the systems page in any
+ * theme, a game list, Recent games or the Settings page itself, with nothing over it, nothing moving or loading.
+ * Never the first start's lists, a launch, a dialog or a screen Settings opened (Wi-Fi, Files, Update, ...). */
+int pp_ui_calm(void);
 int pp_ui_in_settings(void);
 int pp_ui_power_asking(void); /* the "Power off?" question is up */
 void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */

@@ -8,7 +8,10 @@
  *   A <id> <w> <h> <urgent>\t<path>   a picture, scaled to fit w x h (aspect kept). urgent 1
  *                                     goes first in the queue, 0 last
  *   X                                 forget every picture not started yet
- *   V <gen> <w> <h> <audio>\t<path>   play a clip, looped, scaled to fit w x h. Replaces any clip playing
+ *   V <gen> <w> <h> <audio> <once> <volume>\t<path>
+ *                                     play a clip scaled to fit w x h, with its sound (audio 1) at volume percent of
+ *                                     the file's, looped (once 0), or played once (once 1): then "e <gen> ended" at
+ *                                     its end. Replaces any clip playing
  *   P <gen>                           open and prepare the PCM ahead of clip gen (PP_CAP_SPEAKER_WARMUP)
  *   S <gen>                           stop the clip (sound stops at once: the PCM is dropped)
  *   K <slot>                          the menu is done with that slot
@@ -20,7 +23,7 @@
  *   a <id> - 0 0 0 <ms> <reason>      no picture (missing, unsupported, damaged)
  *   i <gen> <w> <h> <fps_x100> <vcodec> <acodec> <sound>   a clip opened (sound: on, off,
  *                                     none in the file, or why the PCM failed)
- *   v <gen> <slot> <w> <h> <n>        frame n of the clip in slot
+ *   v <gen> <slot> <w> <h> <n> <dropped>   frame n of the clip in slot; dropped: its frames left out so far, late
  *   e <gen> <reason>                  the clip stopped by itself (cannot open, no video ...)
  *   l <text>                          a line for the menu's log
  * The helper's stderr goes into the same pipe; a line that is not one of these is logged as
@@ -29,10 +32,14 @@
 #define PP_MEDIA_PROTO_H
 
 #define MEDIA_SLOTS 3
-/* The largest picture a slot holds: the art area of the game list (ui.c), 4 bytes a pixel. */
+/* The largest picture: the art area of the game list (ui.c), 4 bytes a pixel. */
 #define MEDIA_MAX_W 300
 #define MEDIA_MAX_H 416
-#define MEDIA_SLOT_BYTES (MEDIA_MAX_W * MEDIA_MAX_H * 4)
+/* The largest clip frame: the screensaver's (screensaver.h), the whole screen at the largest sizes the layout knows
+ * (1280 x 720, 1024 x 768). A slot holds one. The file is on tmpfs: only the pages a frame writes take memory. */
+#define MEDIA_FRAME_MAX_W 1280
+#define MEDIA_FRAME_MAX_H 768
+#define MEDIA_SLOT_BYTES (MEDIA_FRAME_MAX_W * MEDIA_FRAME_MAX_H * 4)
 #define MEDIA_SHM_BYTES (MEDIA_SLOTS * MEDIA_SLOT_BYTES)
 #define MEDIA_LINE_MAX 4600
 

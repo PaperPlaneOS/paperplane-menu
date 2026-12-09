@@ -94,8 +94,11 @@ Buttons in the menu:
   Tap Power: sleep. Press Power again to wake.
 @lid_menu@
   Hold Power for a second: power off (Settings can make it ask first).
+  Screensaver: after Screensaver delay (5 m at first) with no key, the games' clips play full
+  screen. A plays the game shown, any other key goes back. Its sound: Screensaver sound.
   When the screen has gone off, any key turns it on and does nothing else.
-  Settings has three timers: screen off, then sleep, then Auto power off (15 m at first).
+  Settings has three more timers: Screen off delay (counted from the screensaver's start when
+  it plays), then Sleep delay, then Power off delay (15 m at first).
   Settings, "RetroArch settings": RetroArch's own menu with no game. Quit it to come back.
 @charger_menu@
 

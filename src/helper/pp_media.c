@@ -142,11 +142,11 @@ static const char *errtext(int err)
 	return buf;
 }
 
-/* Scaled to fit w x h with the aspect kept, at least 1 x 1. */
+/* Scaled to fit w x h with the aspect kept, at least 1 x 1 and at most a slot's frame. */
 static void fit(int sw, int sh, int maxw, int maxh, int *ow, int *oh)
 {
-	if (maxw > MEDIA_MAX_W) maxw = MEDIA_MAX_W;
-	if (maxh > MEDIA_MAX_H) maxh = MEDIA_MAX_H;
+	if (maxw > MEDIA_FRAME_MAX_W) maxw = MEDIA_FRAME_MAX_W;
+	if (maxh > MEDIA_FRAME_MAX_H) maxh = MEDIA_FRAME_MAX_H;
 	if (sw <= 0 || sh <= 0 || maxw <= 0 || maxh <= 0) { *ow = *oh = 1; return; }
 	long long a = (long long)maxw * sh, b = (long long)maxh * sw;
 	if (a <= b) { /* width decides */
@@ -220,7 +220,7 @@ static int decode_picture(const char *path, int maxw, int maxh, uint32_t *dst, i
 	if (err >= 0) err = avcodec_receive_frame(c, f);
 	if (err < 0) { snprintf(why, whylen, "damaged"); goto out; }
 	if (f->width <= 0 || f->height <= 0) { snprintf(why, whylen, "no_size"); goto out; }
-	fit(f->width, f->height, maxw, maxh, ow, oh);
+	fit(f->width, f->height, maxw < MEDIA_MAX_W ? maxw : MEDIA_MAX_W, maxh < MEDIA_MAX_H ? maxh : MEDIA_MAX_H, ow, oh);
 	/* Area averaging when shrinking, which most box art needs; bicubic when growing. */
 	int flags = (*ow < f->width) ? SWS_AREA : SWS_BICUBIC;
 	sws = sws_getContext(f->width, f->height, (enum AVPixelFormat)f->format, *ow, *oh, AV_PIX_FMT_BGRA, flags,
@@ -1413,6 +1413,8 @@ struct clip {
 	AVPacket *pkt;
 	struct pktq vq, aq;
 	int have_frame, eof, draining, loops;
+	int once;   /* played once: its end stops it (no loop) */
+	int volume; /* its sound, percent of the file's */
 	int ow, oh;
 	double tb_ms, frame_ms;
 	int64_t pts0;
@@ -1457,11 +1459,13 @@ static int threads_for_video(void)
 }
 
 /* Opens a clip. Returns 0, or -1 with why set. sound is what the 'i' line says about sound. */
-static int clip_open(struct clip *c, int gen, const char *path, int maxw, int maxh, int want_audio, char *why,
-                     size_t whylen, char *sound, size_t soundlen)
+static int clip_open(struct clip *c, int gen, const char *path, int maxw, int maxh, int want_audio, int once, int volume,
+                     char *why, size_t whylen, char *sound, size_t soundlen)
 {
 	memset(c, 0, sizeof *c);
 	c->gen = gen;
+	c->once = once;
+	c->volume = volume < 0 ? 0 : volume > 100 ? 100 : volume;
 	c->maxw = maxw;
 	c->maxh = maxh;
 	c->vs = c->as = -1;
@@ -1599,6 +1603,8 @@ static void decode_audio(struct clip *c)
 		while (avcodec_receive_frame(c->ac, c->aframe) == 0) {
 			uint8_t *o[1] = { (uint8_t *)out };
 			int got = swr_convert(c->swr, o, 4096, (const uint8_t **)c->aframe->extended_data, c->aframe->nb_samples);
+			if (got > 0 && c->volume < 100)
+				for (int i = 0; i < got * 2; i++) out[i] = (int16_t)(out[i] * c->volume / 100);
 			if (got > 0) audio_push(c->audio, out, (size_t)got);
 			else if (got < 0 && ++c->adec_errors <= 3) say("l audio_decode_error gen=%d n=%u resample=%.60s", c->gen, c->adec_errors, errtext(got));
 			av_frame_unref(c->aframe);
@@ -1607,7 +1613,7 @@ static void decode_audio(struct clip *c)
 }
 
 /* The next decoded frame into c->frame. 1 when there is one, 0 when more input is needed,
- * -1 at the end of the clip after a failed rewind or a decoder error. */
+ * -1 at the end of the clip (played once, or a failed rewind) or a decoder error. */
 static int next_frame(struct clip *c)
 {
 	for (;;) {
@@ -1628,7 +1634,7 @@ static int next_frame(struct clip *c)
 			return 0;
 		}
 		if (r == AVERROR_EOF) {
-			if (clip_rewind(c) < 0) return -1;
+			if (c->once || clip_rewind(c) < 0) return -1;
 			fill_queues(c);
 			continue;
 		}
@@ -1691,7 +1697,7 @@ static int clip_step(struct clip *c, int *stopped)
 	c->last_due = due;
 	c->since_anchor++;
 	g_slot_busy[s] = 1;
-	say("v %d %d %d %d %u", c->gen, s, c->ow, c->oh, c->shown);
+	say("v %d %d %d %d %u %u", c->gen, s, c->ow, c->oh, c->shown, c->dropped);
 	if (c->shown == 0) say("l video_first_frame gen=%d ms_since_open=%llu", c->gen, (unsigned long long)(now_ms() - c->opened_at));
 	if (c->shown == 0 && c->audio) audio_clock(c->audio, now_ms());
 	c->shown++;
@@ -1756,16 +1762,18 @@ static void command(char *line)
 		for (int i = 0; i < g_art_n; i++) say("a %d - 0 0 0 0 dropped", g_art[i].id);
 		g_art_n = 0;
 		break;
-	case 'V':
-		if (sscanf(line + 1, "%d %d %d %d", &a, &b, &c, &d) == 4 && *path) {
+	case 'V': {
+		int once, volume;
+		if (sscanf(line + 1, "%d %d %d %d %d %d", &a, &b, &c, &d, &once, &volume) == 6 && *path) {
 			char why[128] = "", sound[64] = "";
 			clip_close(&g_clip, "replaced");
-			if (clip_open(&g_clip, a, path, b, c, d, why, sizeof why, sound, sizeof sound) < 0) {
+			if (clip_open(&g_clip, a, path, b, c, d, once, volume, why, sizeof why, sound, sizeof sound) < 0) {
 				say("e %d %s", a, why);
 				clip_close(&g_clip, NULL);
 			}
 		}
 		break;
+	}
 	case 'S':
 		if (sscanf(line + 1, "%d", &a) == 1 && g_clip.active && g_clip.gen == a) clip_close(&g_clip, "stop");
 		break;
@@ -1875,7 +1883,7 @@ static int cli_bench(int argc, char **argv)
 	struct rusage r0, r1;
 	getrusage(RUSAGE_SELF, &r0);
 	uint64_t t0 = now_us();
-	if (clip_open(c, 1, argv[2], atoi(argv[3]), atoi(argv[4]), 0, why, sizeof why, sound, sizeof sound) < 0) {
+	if (clip_open(c, 1, argv[2], atoi(argv[3]), atoi(argv[4]), 0, 0, 100, why, sizeof why, sound, sizeof sound) < 0) {
 		printf("fail %s\n", why);
 		return 1;
 	}

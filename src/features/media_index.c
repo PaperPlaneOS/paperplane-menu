@@ -214,3 +214,11 @@ void pp_media_index_free(struct pp_media_index *ix)
 	free(ix->pool);
 	memset(ix, 0, sizeof *ix);
 }
+
+void pp_media_index_path(const struct pp_media_index *ix, const char *dir, uint32_t rel, char *out, size_t len)
+{
+	out[0] = 0;
+	if (!rel) return;
+	int n = snprintf(out, len, "%s/%s", dir, ix->pool + rel - 1);
+	if (n < 0 || (size_t)n >= len) out[0] = 0;
+}

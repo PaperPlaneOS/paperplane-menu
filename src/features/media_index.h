@@ -25,5 +25,8 @@ struct pp_media_index {
 /* dir is the folder that was listed; l its listing. 0, or -1 with nothing kept (no memory). */
 int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out);
 void pp_media_index_free(struct pp_media_index *ix);
+/* The full path of an item's picture or clip in the folder dir, rel an art[] or video[] value of its index ix, into out
+ * (len bytes): "" for none, or when it does not fit. */
+void pp_media_index_path(const struct pp_media_index *ix, const char *dir, uint32_t rel, char *out, size_t len);
 
 #endif

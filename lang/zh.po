@@ -177,6 +177,14 @@ msgid "Language"
 msgstr "语言"
 
 #: src/core/settings.c
+msgid "Screensaver sound"
+msgstr "屏保声音"
+
+#: src/core/settings.c
+msgid "Screensaver delay"
+msgstr "屏保延时"
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr "%d秒"
@@ -517,6 +525,18 @@ msgstr "需先设置熄屏延时"
 #: src/core/ui.c
 msgid "Counts from the device going to sleep"
 msgstr "从设备休眠时开始计时"
+
+#: src/core/ui.c
+msgid "Counts from the screensaver's start"
+msgstr "从屏保开始时计时"
+
+#: src/core/ui.c
+msgid "Volume of the screensaver's clips"
+msgstr "屏保视频的音量"
+
+#: src/core/ui.c
+msgid "Needs a Screensaver delay"
+msgstr "需先设置屏保延时"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

@@ -37,6 +37,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Systems and games lists, list or grid, accent colours, dark or light backgrounds | Main screen, Settings |
 | Themes: Hangar - List, Hangar - Grid, Art Book Next | The first start, then Settings > Theme |
 | Box art and video previews | Files beside the games on `GAMES` |
+| Screensaver: the games' clips full screen after a delay with no key; A plays the game shown | Settings > General |
 | Resume into game; RetroArch's menu with F+X | In a game |
 | RetroArch's hotkeys: save and load state, fast forward, state slot, FPS | Settings > Hotkeys |
 | Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list |
@@ -65,7 +66,9 @@ Files go beside the games on `GAMES`, named after the game's file without its ex
 
 `.media/` and `.videos/` are used when `boxart/` and `video/` have no file. Pictures: PNG or JPEG, best under about
 1000 pixels a side. Clips: MP4 with H.264 video (Main or Baseline profile) and AAC audio; 320 x 240 at up to 30 fps
-is recommended. Settings: "Show game video" and "Game video audio", both on by default.
+is recommended. Settings: "Show game video" and "Game video audio", both on by default. The screensaver plays the
+same clips, from each system's own folder, full screen (Settings: "Screensaver delay", 5 m by default, and
+"Screensaver sound", Off by default).
 
 Settings are saved in `GAMES/PaperPlane/settings.txt`, RetroArch's in `GAMES/PaperPlane/retroarch.cfg`, and a log
 of each boot in `GAMES/PaperPlane/logs/` (the newest 100 are kept).

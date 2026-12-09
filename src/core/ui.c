@@ -32,6 +32,7 @@
 #include "bt_screen.h"
 #include "ports.h"
 #include "psp_sa.h"
+#include "screensaver.h"
 #include "sleep_h700.h" /* Power off delay's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
 #include "hotkeys.h"
@@ -107,11 +108,15 @@
  * into the game running on shutdown." (61 columns), fits no hint line the layout rules check below 854 wide;
  * this one fits every size and text size they check (46 columns at most fit at 640x480). */
 #define RESUME_HINT  N_("Resume the game running at shutdown")
-/* The timer rows' hints: when each one counts from, or what a dimmed one needs (settings.h pp_setting_locked). */
+/* The timer rows' hints: when each one counts from (Screen off delay from the screensaver's start while it has a
+ * delay), or what a dimmed one needs (settings.h pp_setting_locked); the screensaver sound's, what it is. */
 #define HINT_FROM_KEY         N_("Counts from the last button press")
 #define HINT_FROM_SCREEN_OFF  N_("Counts from the screen turning off")
 #define HINT_NEEDS_SCREEN_OFF N_("Needs a Screen off delay")
 #define HINT_FROM_SLEEP       N_("Counts from the device going to sleep")
+#define HINT_FROM_SAVER       N_("Counts from the screensaver's start")
+#define HINT_SAVER_SOUND      N_("Volume of the screensaver's clips")
+#define HINT_NEEDS_SAVER      N_("Needs a Screensaver delay")
 /* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it
  * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
  * (looked at when Settings opens). */
@@ -362,7 +367,8 @@ static int settings_check(char *why, size_t whylen)
 	snprintf(root_hint, sizeof root_hint, T("root@%s, password paperplane"), "100.100.100.100");
 	static const char *const hints[] = { N_("Manage files on the card"), N_("Copy files over Wi-Fi"), N_("Saved settings in use"),
 	                                     N_("Defaults in use"), SSH_HINT, RESUME_HINT, N_("Download over Wi-Fi"), HINT_FROM_KEY,
-	                                     HINT_FROM_SCREEN_OFF, HINT_NEEDS_SCREEN_OFF, HINT_FROM_SLEEP };
+	                                     HINT_FROM_SCREEN_OFF, HINT_NEEDS_SCREEN_OFF, HINT_FROM_SLEEP, HINT_FROM_SAVER,
+	                                     HINT_SAVER_SOUND, HINT_NEEDS_SAVER };
 	PP_LAYOUT_RULE(LAY.lh <= (HINT_COLS - 1) * BODY_CW, "Settings: the info icon reaches its hint");
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
@@ -591,14 +597,14 @@ static const char *home_hints(const char *hints)
 
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
- * "Button sounds" after "Brightness", then the timers in the order they come, "Game switcher" after "Resume
+ * "Button sounds" after "Brightness", then the screensaver's sound and the timers in the order they come, "Game switcher" after "Resume
  * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look and its game
  * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
-#define ROWS_MAX 18 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 20 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
-	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
+	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_LANGUAGE, SET_DIAG_LOGS, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
@@ -678,7 +684,7 @@ static void log_settings_rows(void)
 	static const struct { int kind; const char *name; } names[] = {
 		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { ROW_TAILSCALE, "tailscale" }, { ROW_SYNCTHING, "syncthing" },
 		{ SET_LANGUAGE, "language" }, { SET_VOLUME, "volume" },
-		{ SET_BUTTON_SOUNDS, "button-sounds" },
+		{ SET_BUTTON_SOUNDS, "button-sounds" }, { SET_SCREENSAVER_SOUND, "screensaver-sound" }, { SET_SCREENSAVER, "screensaver" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
@@ -694,7 +700,7 @@ static void log_settings_rows(void)
 		{ ROW_HK(PP_HK_MENU), "hk-menu" }, { ROW_HK(PP_HK_QUIT), "hk-quit" }, { ROW_HK_RESET, "hk-reset" },
 	};
 	static const char *const tabs[TAB_COUNT] = { "tab-general", "tab-appearance", "tab-network", "tab-hotkeys", "tab-apps" };
-	char text[800];
+	char text[1024];
 	size_t len = 0;
 	text[0] = 0;
 	/* Every tab shown, its name first ("tab-general"), then its rows. */
@@ -2168,10 +2174,7 @@ void pp_ui_draw_art(void)
 
 static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len)
 {
-	out[0] = 0;
-	if (!rel) return;
-	int n = snprintf(out, len, "%s/%s", d->path, d->media.pool + rel - 1);
-	if (n < 0 || (size_t)n >= len) out[0] = 0;
+	pp_media_index_path(&d->media, d->path, rel, out, len);
 }
 
 int pp_ui_media_want(struct pp_media_want *w)
@@ -2180,6 +2183,7 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->dir = NULL;
 	w->index = -1;
 	w->art[0] = w->video[0] = w->near_art[0][0] = w->near_art[1][0] = 0;
+	w->saver = w->box_w = w->box_h = w->volume = 0;
 	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active() || !split_view()) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	int *sel, *top;
@@ -2469,7 +2473,9 @@ static void draw_settings(void)
 		(void)form;
 #endif
 	}
-	const char *timer = kind == SET_SCREEN_OFF ? HINT_FROM_KEY : kind == SET_SLEEP_POWEROFF ? HINT_FROM_SLEEP
+	const char *timer = kind == SET_SCREEN_OFF ? (ui.set->screensaver_s ? HINT_FROM_SAVER : HINT_FROM_KEY)
+	                  : kind == SET_SCREENSAVER ? HINT_FROM_KEY : kind == SET_SLEEP_POWEROFF ? HINT_FROM_SLEEP
+	                  : kind == SET_SCREENSAVER_SOUND ? (pp_setting_locked(ui.set, SET_SCREENSAVER_SOUND) ? HINT_NEEDS_SAVER : HINT_SAVER_SOUND)
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
 	const char *hint = kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
@@ -2793,6 +2799,14 @@ int pp_ui_is_loading(void)
 	return st == DIR_NEW || st == DIR_QUEUED;
 }
 
+int pp_ui_calm(void)
+{
+	if (!ui.theme_known || !pp_ui_systems_known() || g_pick.on || g_lpick.on) return 0;
+	if (ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0] || ui.resuming || pp_ui_is_loading() || pp_ui_animating())
+		return 0;
+	return !ui.settings_open || settings_on_show();
+}
+
 void pp_ui_bind_settings(struct pp_settings *s) { ui.set = s; }
 void pp_ui_settings_loaded(void)
 {
@@ -2989,6 +3003,7 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	snprintf(a, sizeof a, "%s/%s", root, rel_a);
 	snprintf(b, sizeof b, "%s/%s", root, rel_b && *rel_b ? rel_b : rel_a);
 	free_old();
+	pp_saver_forget(); /* its clips' folders are renewed below */
 	/* Every folder the change is in or under: listed again when next shown. */
 	for (struct pp_dir **p = &ui.known; *p; p = &(*p)->next_known) {
 		struct pp_dir *d = *p;

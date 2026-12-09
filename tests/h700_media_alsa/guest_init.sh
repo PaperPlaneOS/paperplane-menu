@@ -10,7 +10,7 @@ mkdir -p /tmp; mount -t tmpfs tmp /tmp
 for m in soundcore snd snd-timer snd-pcm; do insmod /mod/$m.ko || echo "GUEST insmod $m failed"; done
 insmod /mod/snd-aloop.ko pcm_substreams=1 || echo "GUEST insmod snd-aloop failed"
 echo "GUEST kernel $(uname -r); cards: $(head -1 /proc/asound/cards)"
-dd if=/dev/zero of=/tmp/pp-media.shm bs=1248000 count=0 seek=3 2>/dev/null
+dd if=/dev/zero of=/tmp/pp-media.shm bs=3932160 count=0 seek=3 2>/dev/null
 mkfifo /tmp/in
 # The helper's lines: logged, and each frame's slot given back as the menu does.
 ( PP_MEDIA_TESTLOG=1 /h/pp-media --serve /tmp/pp-media.shm < /tmp/in 2>&1 | while read -r l; do
@@ -31,9 +31,9 @@ echo "P 1" >&3; feed 3
 /h/capture hw:0,1,0 12 > /tmp/capture.txt 2>&1 &
 cap=$!
 feed 5
-echo "V 1 300 366 1${TAB}/clip.mp4" >&3; feed 30
+echo "V 1 300 366 1 0 100${TAB}/clip.mp4" >&3; feed 30
 echo "S 1" >&3; feed 15
-echo "V 2 300 366 1${TAB}/clip.mp4" >&3; feed 20
+echo "V 2 300 366 1 0 100${TAB}/clip.mp4" >&3; feed 20
 echo "S 2" >&3; feed 15
 echo "Q" >&3
 wait $cap

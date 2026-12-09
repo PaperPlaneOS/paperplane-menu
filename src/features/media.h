@@ -27,6 +27,10 @@ struct pp_media_want {
 	char art[PP_MEDIA_PATH];    /* full paths, "" for none */
 	char video[PP_MEDIA_PATH];
 	char near_art[2][PP_MEDIA_PATH]; /* the entries above and below, decoded after it */
+	/* saver 1: the screensaver's clip (screensaver.h), not the art area's: asked for at once (no dwell), played once
+	 * to its end (pp_media_ended), scaled to fit box_w x box_h, whatever "Show game video" and "Game video audio" say,
+	 * its sound at volume percent of the file's (0: none). Unused with saver 0. */
+	int saver, box_w, box_h, volume;
 };
 
 enum { PP_MEDIA_REDRAW = 1, PP_MEDIA_FRAME = 2 };
@@ -48,6 +52,11 @@ int pp_media_fd(void);
 int pp_media_read(void);
 /* 1 while a clip's frames are on screen. */
 int pp_media_playing(void);
+/* The screensaver's clip has stopped by itself (its end, or it could not play): 1, with *played 1 when it showed a
+ * frame. 0 while it plays or waits, and for the art area's clips. */
+int pp_media_ended(int *played);
+/* 0 when no clip can play this session: the helper is missing, or has crashed too often. */
+int pp_media_available(void);
 /* What the art area shows: the clip's frame, else the entry's art, else NULL. */
 const struct pp_image *pp_media_current(void);
 /* Files changed something under Roms: every decoded picture is dropped, and a clip the helper

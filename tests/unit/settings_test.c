@@ -32,7 +32,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\n");
+	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -243,7 +243,8 @@ void test_settings_view_accent(void)
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
 	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n");
+	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\n"
+	                                   "screensaver_sound=0\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
 		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {
@@ -615,4 +616,71 @@ void test_settings_locked_timers(void)
 	s.sleep_poweroff_s = 0;
 	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "Never");
 	CHECK(pp_setting_step(&s, SET_SLEEP_POWEROFF, 1)); CHECK_EQ(s.sleep_poweroff_s, 300);
+}
+
+/* Screensaver delay and Screensaver sound: their keys, defaults, values and steps; the sound dimmed while the delay is
+ * Off, its value kept. */
+void test_settings_screensaver(void)
+{
+	struct pp_settings s;
+	char buf[1024], v[64];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.screensaver_s, 300);
+	CHECK_EQ(s.screensaver_sound, 0);
+	CHECK_STR(pp_setting_label(SET_SCREENSAVER), "Screensaver delay");
+	CHECK_STR(pp_setting_label(SET_SCREENSAVER_SOUND), "Screensaver sound");
+	pp_setting_value(&s, SET_SCREENSAVER, v, sizeof v); CHECK_STR(v, "5 m");
+	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "Off");
+	/* In the file, and read back; a file without them has the defaults. */
+	s.screensaver_s = 600;
+	s.screensaver_sound = 2;
+	CHECK(pp_settings_format(&s, buf, sizeof buf) > 0);
+	CHECK(strstr(buf, "screensaver_s=600\n") != NULL);
+	CHECK(strstr(buf, "screensaver_sound=2\n") != NULL);
+	{
+		struct pp_settings t;
+		pp_settings_defaults(&t);
+		pp_settings_parse(&t, buf, strlen(buf));
+		CHECK_EQ(t.screensaver_s, 600);
+		CHECK_EQ(t.screensaver_sound, 2);
+		pp_settings_defaults(&t);
+		parse(&t, "volume=3\n");
+		CHECK_EQ(t.screensaver_s, 300);
+		CHECK_EQ(t.screensaver_sound, 0);
+		parse(&t, "screensaver_s=0\nscreensaver_sound=3\n");
+		CHECK_EQ(t.screensaver_s, 0);
+		CHECK_EQ(t.screensaver_sound, 3);
+		parse(&t, "screensaver_s=-5\nscreensaver_sound=4\n"); /* out of range: left as they were */
+		CHECK_EQ(t.screensaver_s, 0);
+		CHECK_EQ(t.screensaver_sound, 3);
+	}
+	/* Delay: Off, 1 m, 2 m, 5 m, 10 m, stopping at the ends. */
+	s.screensaver_s = 0;
+	pp_setting_value(&s, SET_SCREENSAVER, v, sizeof v); CHECK_STR(v, "Off");
+	CHECK(!pp_setting_step(&s, SET_SCREENSAVER, -1));
+	{
+		static const int want[] = { 60, 120, 300, 600 };
+		for (size_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+			CHECK(pp_setting_step(&s, SET_SCREENSAVER, 1)); CHECK_EQ(s.screensaver_s, want[i]);
+		}
+	}
+	CHECK(!pp_setting_step(&s, SET_SCREENSAVER, 1));
+	pp_setting_value(&s, SET_SCREENSAVER, v, sizeof v); CHECK_STR(v, "10 m");
+	/* Sound: Off, 1, 2, 3, stopping at the ends. */
+	s.screensaver_sound = 0;
+	CHECK(!pp_setting_step(&s, SET_SCREENSAVER_SOUND, -1));
+	CHECK(pp_setting_step(&s, SET_SCREENSAVER_SOUND, 1)); pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "1");
+	CHECK(pp_setting_step(&s, SET_SCREENSAVER_SOUND, 1));
+	CHECK(pp_setting_step(&s, SET_SCREENSAVER_SOUND, 1)); pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
+	CHECK(!pp_setting_step(&s, SET_SCREENSAVER_SOUND, 1));
+	/* Delay Off: the sound shows a dimmed Off, does not step, and keeps its 3. */
+	s.screensaver_s = 0;
+	CHECK(pp_setting_locked(&s, SET_SCREENSAVER_SOUND));
+	CHECK(!pp_setting_locked(&s, SET_SCREENSAVER));
+	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "Off");
+	CHECK(!pp_setting_step(&s, SET_SCREENSAVER_SOUND, -1));
+	CHECK_EQ(s.screensaver_sound, 3);
+	CHECK(pp_setting_step(&s, SET_SCREENSAVER, 1));
+	CHECK(!pp_setting_locked(&s, SET_SCREENSAVER_SOUND));
+	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
 }

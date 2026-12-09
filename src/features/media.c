@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "device_facts.h"
+#include "diag_logs.h"
 #include "layout.h"
 #include "media.h"
 #include "media_proto.h"
@@ -58,9 +59,14 @@ static int g_have_cur;
 enum vstate { V_IDLE, V_ARMED, V_ASKED, V_PLAYING, V_FAILED };
 static int g_vstate, g_gen;
 static uint64_t g_dwell_at;
-static pp_px g_frame_px[MEDIA_MAX_W * MEDIA_MAX_H];
+static pp_px g_frame_px[MEDIA_FRAME_MAX_W * MEDIA_FRAME_MAX_H];
 static struct pp_image g_frame = { 0, 0, 0, g_frame_px };
 static char g_bad_video[PP_MEDIA_PATH]; /* the helper died on it: not tried again this session */
+/* The clip asked for (gen g_gen): its frames on screen, the first's and the last's time, the helper's count of frames
+ * it left out and the file's frame rate (the 'i' line), for the screensaver's line with Diagnostic logs on
+ * (clip_stats). */
+static struct { unsigned frames, dropped, fps_x100; uint64_t first_ms, last_ms; int w, h; } g_clip;
+static int g_played; /* the clip asked for has shown a frame (pp_media_ended) */
 
 static struct { unsigned shown, none, total_ms, max_ms; int first_done; } g_stats;
 static char g_pcm[24]; /* pp_media_pcm: "card,device" for the helper, "" its default (the codec) */
@@ -73,6 +79,21 @@ static void log_stats(const char *when)
 	memset(&g_stats, 0, sizeof g_stats);
 	g_stats.first_done = 1;
 }
+
+/* Diagnostic logs on (diag_logs.h): how a screensaver clip played, once it has stopped. */
+static void clip_stats(const char *why)
+{
+	if (g_cur.saver && pp_diag_on()) {
+		uint64_t span = g_clip.last_ms - g_clip.first_ms;
+		pp_log_event("screensaver_clip", "shown=%u dropped=%u fps=%.1f clip_fps=%.1f size=%dx%d why=%s", g_clip.frames,
+		             g_clip.dropped, g_clip.frames > 1 && span ? (g_clip.frames - 1) * 1000.0 / (double)span : 0.0,
+		             g_clip.fps_x100 / 100.0, g_clip.w, g_clip.h, why);
+	}
+	memset(&g_clip, 0, sizeof g_clip);
+}
+
+/* The clip's loudness: the screensaver's own, else "Game video audio"'s. */
+static int clip_volume(void) { return g_cur.saver ? g_cur.volume : g_audio_on ? 100 : 0; }
 
 static void forget_pending(void)
 {
@@ -111,6 +132,7 @@ static void lost(int status, int asked)
 	if (g_vstate == V_ASKED || g_vstate == V_PLAYING) {
 		if (crashed) snprintf(g_bad_video, sizeof g_bad_video, "%s", g_cur.video);
 		g_vstate = crashed ? V_FAILED : V_IDLE;
+		clip_stats(crashed ? "helper" : "stop");
 	}
 	sound_hold(0); /* its PCM closed with it */
 	if (crashed && ++g_crashes >= CRASH_LIMIT) {
@@ -303,7 +325,10 @@ static void ask_art(const char *path, int urgent, uint64_t now)
 
 static void stop_clip(void)
 {
-	if (g_vstate == V_ASKED || g_vstate == V_PLAYING) say("S %d", g_gen);
+	if (g_vstate == V_ASKED || g_vstate == V_PLAYING) {
+		say("S %d", g_gen);
+		clip_stats("stop");
+	}
 	g_vstate = V_IDLE;
 	sound_hold(0);
 }
@@ -334,7 +359,7 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 {
 	if (g_have_cur && w->active == g_cur.active &&
 	    (!w->active || (w->dir == g_cur.dir && w->index == g_cur.index && !strcmp(w->art, g_cur.art) &&
-	                    !strcmp(w->video, g_cur.video))))
+	                    !strcmp(w->video, g_cur.video) && w->box_w == g_cur.box_w && w->box_h == g_cur.box_h)))
 		return;
 	stop_clip();
 	g_cur = *w;
@@ -350,6 +375,13 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 		}
 	}
 	for (int i = 0; i < 2; i++) if (w->near_art[i][0]) ask_art(w->near_art[i], 0, now);
+	if (w->saver) { /* at once; a clip that cannot be asked for has ended for the screensaver */
+		int ok = path_ok(w->video) && strcmp(w->video, g_bad_video) && !g_disabled;
+		g_vstate = ok ? V_ARMED : V_FAILED;
+		g_played = 0;
+		g_dwell_at = now;
+		return;
+	}
 	if (w->video[0] && g_video_on && strcmp(w->video, g_bad_video) && !g_disabled) {
 		g_vstate = V_ARMED;
 		g_dwell_at = now + PP_MEDIA_DWELL_MS;
@@ -368,20 +400,25 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 void pp_media_tick(uint64_t now)
 {
 	if (!g_have_cur || !g_cur.active) return;
+	if (g_cur.saver && g_vstate == V_ARMED && g_disabled) g_vstate = V_FAILED; /* the helper cannot run: no clip */
 	if (g_cur.art[0] && !find_art(g_cur.art)) ask_art(g_cur.art, 1, now);
 	if (g_vstate == V_ARMED && now >= g_dwell_at && path_ok(g_cur.video) && helper_ensure() == 0) {
+		const int volume = clip_volume();
 		/* With sound: the button sounds give the PCM up first (a sound playing ends); looked at again shortly. */
-		if (g_audio_on) {
+		if (volume) {
 			sound_hold(1);
 			if (!pp_uisound_closed()) return;
 		}
 		g_gen++;
 		/* The speaker path and volume as the games have them, in case something changed them
 		 * since the menu set them: a few ioctls, logged as audio_check. */
-		if (g_audio_on) pp_audio_ensure("clip");
-		if (say("V %d %d %d %d\t%s", g_gen, pp_layout.art.w, pp_layout.art.h, g_audio_on, g_cur.video) == 0) {
+		if (volume) pp_audio_ensure("clip");
+		const int w = g_cur.saver ? g_cur.box_w : pp_layout.art.w, h = g_cur.saver ? g_cur.box_h : pp_layout.art.h;
+		if (say("V %d %d %d %d %d %d\t%s", g_gen, w, h, volume > 0, g_cur.saver, volume, g_cur.video) == 0) {
 			g_vstate = V_ASKED;
-			pp_log_event("video_ask", "gen=%d audio=%d path=%s", g_gen, g_audio_on, g_cur.video);
+			g_played = 0;
+			memset(&g_clip, 0, sizeof g_clip);
+			pp_log_event("video_ask", "gen=%d audio=%d volume=%d path=%s", g_gen, volume > 0, volume, g_cur.video);
 		}
 	}
 }
@@ -393,6 +430,7 @@ int pp_media_timeout(uint64_t now)
 	if (g_vstate == V_ARMED) t = now >= g_dwell_at ? 0 : (int)(g_dwell_at - now);
 	if (g_vstate == V_ARMED && g_pid <= 0 && now >= g_dwell_at) t = 100; /* waiting for the worker */
 	if (g_vstate == V_ARMED && g_snd_hold && now >= g_dwell_at && !pp_uisound_closed()) t = 5; /* the sounds' PCM */
+	if (g_cur.saver) return t; /* no picture */
 	if (g_cur.art[0] && !find_art(g_cur.art) && !g_disabled && (t < 0 || t > 100)) t = 100;
 	return t;
 }
@@ -404,9 +442,9 @@ static void copy_slot(int slot, pp_px *dst, int w, int h)
 	memcpy(dst, g_shm + (size_t)slot * MEDIA_SLOT_BYTES, (size_t)w * (size_t)h * sizeof *dst);
 }
 
-static int valid_slot(int s, int w, int h)
+static int valid_slot(int s, int w, int h, int maxw, int maxh)
 {
-	return s >= 0 && s < MEDIA_SLOTS && w > 0 && h > 0 && w <= MEDIA_MAX_W && h <= MEDIA_MAX_H;
+	return s >= 0 && s < MEDIA_SLOTS && w > 0 && h > 0 && w <= maxw && h <= maxh;
 }
 
 static int on_line(char *line)
@@ -435,7 +473,7 @@ static int on_line(char *line)
 			return g_have_cur && !strcmp(a->path, g_cur.art) ? PP_MEDIA_REDRAW : 0;
 		}
 		slot = atoi(word);
-		if (!valid_slot(slot, w, h)) return 0;
+		if (!valid_slot(slot, w, h, MEDIA_MAX_W, MEDIA_MAX_H)) return 0;
 		if (a) {
 			a->img.px = malloc((size_t)w * (size_t)h * sizeof(pp_px));
 			if (a->img.px) {
@@ -460,10 +498,19 @@ static int on_line(char *line)
 		if (g_stats.shown + g_stats.none >= STATS_EVERY) log_stats("count");
 		return g_have_cur && !strcmp(a->path, g_cur.art) ? PP_MEDIA_REDRAW : 0;
 	}
-	case 'v':
-		if (sscanf(line + 1, "%d %d %d %d %d", &id, &slot, &w, &h, &n) != 5 || !valid_slot(slot, w, h)) return 0;
+	case 'v': {
+		unsigned dropped;
+		if (sscanf(line + 1, "%d %d %d %d %d %u", &id, &slot, &w, &h, &n, &dropped) != 6 ||
+		    !valid_slot(slot, w, h, MEDIA_FRAME_MAX_W, MEDIA_FRAME_MAX_H))
+			return 0;
 		if (id == g_gen && (g_vstate == V_ASKED || g_vstate == V_PLAYING) && g_have_cur && g_cur.active) {
 			copy_slot(slot, g_frame_px, w, h);
+			g_played = 1;
+			g_clip.last_ms = pp_now_ms();
+			if (!g_clip.frames++) g_clip.first_ms = g_clip.last_ms;
+			g_clip.dropped = dropped;
+			g_clip.w = w;
+			g_clip.h = h;
 			int first = g_vstate == V_ASKED || g_frame.w != w || g_frame.h != h;
 			g_frame.w = w;
 			g_frame.h = h;
@@ -473,7 +520,9 @@ static int on_line(char *line)
 		}
 		say("K %d", slot);
 		return 0;
+	}
 	case 'i':
+		if (sscanf(line + 1, "%d %*d %*d %u", &id, &g_clip.fps_x100) != 2 || id != g_gen) g_clip.fps_x100 = 0;
 		pp_log_event("video_open", "%s", line + 2);
 		return 0;
 	case 'e':
@@ -482,7 +531,8 @@ static int on_line(char *line)
 		if (id == g_gen && (g_vstate == V_ASKED || g_vstate == V_PLAYING)) {
 			g_vstate = V_FAILED;
 			sound_hold(0);
-			return PP_MEDIA_REDRAW; /* the art again */
+			clip_stats(word);
+			return PP_MEDIA_REDRAW; /* the art again, or the screensaver's next clip */
 		}
 		return 0;
 	case 'l':
@@ -533,6 +583,15 @@ int pp_media_read(void)
 }
 
 int pp_media_playing(void) { return g_have_cur && g_cur.active && g_vstate == V_PLAYING && g_frame.w; }
+
+int pp_media_ended(int *played)
+{
+	if (!g_have_cur || !g_cur.active || !g_cur.saver || g_vstate != V_FAILED) return 0;
+	*played = g_played;
+	return 1;
+}
+
+int pp_media_available(void) { return !g_disabled; }
 
 const struct pp_image *pp_media_current(void)
 {

@@ -175,6 +175,14 @@ msgid "Language"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Screensaver sound"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Screensaver delay"
+msgstr ""
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr ""
@@ -192,6 +200,11 @@ msgstr ""
 #: src/core/settings.c
 #, c-format
 msgid "%d m %d s"
+msgstr ""
+
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Off"
 msgstr ""
 
 #: src/core/settings.c
@@ -212,11 +225,6 @@ msgstr ""
 
 #: src/core/settings.c
 msgid "12-hour"
-msgstr ""
-
-#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
-msgid "Off"
 msgstr ""
 
 #: src/core/settings.c
@@ -514,6 +522,18 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "Counts from the device going to sleep"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Counts from the screensaver's start"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Volume of the screensaver's clips"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Needs a Screensaver delay"
 msgstr ""
 
 #: src/core/ui.c

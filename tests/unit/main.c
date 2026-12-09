@@ -13,6 +13,7 @@ int main(void)
 	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0 && pp_screen_set(720, 480) < 0); /* set once */
 	test_settings();
 	test_settings_locked_timers();
+	test_settings_screensaver();
 	test_settings_video();
 	test_settings_button_sounds();
 	test_settings_psp_emulator();
@@ -23,6 +24,7 @@ int main(void)
 	test_saves_dirs();
 	test_options_keep();
 	test_idle();
+	test_idle_saver();
 	test_battery();
 	test_media_index();
 	test_port_json();

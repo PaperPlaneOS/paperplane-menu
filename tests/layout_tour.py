@@ -82,7 +82,7 @@ R36S_FACTS = "PP_DEVICE='r36s'\nPP_CAP_WIFI='0'\nPP_DEVICE_NAME='R36S'\n"
 # that do not open a Wi-Fi or File transfer screen.
 R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
-               "about", "settings-values", "settings-extremes", "settings-locked", "test-mark-wifi", "files-wifi-row",
+               "about", "settings-values", "settings-extremes", "settings-locked", "screensaver", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
                "artbook-settings", "first-boot", "first-boot-two",
                "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
@@ -496,7 +496,8 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+        general = ["volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
+                   "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["language", "diag_logs"] + (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio"])]
@@ -1264,7 +1265,8 @@ def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"  # Volume, the first row
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
-    for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+    for kind in ("volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
+                 "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
         s += one.format(kind)
     s += "press R1\n" + one.format("theme") + "press DOWN\n" + one.format("font")  # Appearance: Theme, Background, Accent colour, Font
@@ -1287,12 +1289,15 @@ def _settings_extremes(c):
 
 @scene("settings-locked")
 def _settings_locked(c):
-    """A row that cannot act (src/core/settings.h pp_setting_locked): Screen off delay at Never dims Sleep delay (a
-    dimmed Never, no arrows, its hint what it needs, B Back alone), and Right on it changes nothing; Power off delay is
-    not dimmed; a time on Screen off delay brings Sleep delay's value back, with its own hint."""
+    """Rows that cannot act (src/core/settings.h pp_setting_locked): Screensaver delay at Off dims Screensaver sound (a
+    dimmed Off, its hint what it needs), Right on it changes nothing, and a time on the delay brings its value back;
+    Screen off delay at Never dims Sleep delay (a dimmed Never, no arrows, its hint what it needs, B Back alone);
+    Power off delay is not dimmed; a time on Screen off delay brings Sleep delay's value back, with its own hint."""
     few_systems(c)
-    c.settings("screen_off_s=0\nsleep_after_s=300\nsleep_poweroff_s=3600\n")
-    return (OPEN + c.settings_row("sleep_after") + "snap sleep-locked\npress RIGHT\nsnap sleep-right\npress DOWN\n"
+    c.settings("screen_off_s=0\nsleep_after_s=300\nsleep_poweroff_s=3600\nscreensaver_s=0\nscreensaver_sound=2\n")
+    return (OPEN + c.settings_row("screensaver_sound") + "snap sound-locked\npress RIGHT\npress DOWN\npress RIGHT\n"
+            "snap sound-back\npress UP\nsnap sound-2\npress DOWN\npress DOWN\npress DOWN\n"
+            "snap sleep-locked\npress RIGHT\nsnap sleep-right\npress DOWN\n"
             "snap poweroff\npress UP\npress UP\npress LEFT\nsnap screen-off-5m\npress DOWN\nsnap sleep-back\nquit\n")
 
 
@@ -2193,6 +2198,22 @@ def _media_clip(c):
     os.makedirs(os.path.join(gba, "video"))
     shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Metroid.mp4"))
     return OPEN + "press A\nwait\npress DOWN\npress DOWN\npress DOWN\nwaitclip\nsnap clip\nquit\n"
+
+
+@scene("screensaver")
+def _screensaver(c):
+    """The screensaver (src/features/screensaver.h): a game's clip (one colour) full screen, its name and system over
+    the bottom, after Screensaver delay (5 s, at 100 ms a second); a key other than A closes it, back on the screen
+    it covered as it was."""
+    few_systems(c, gba=False)
+    gba = os.path.join(c.games, "Roms", "GBA")
+    write(os.path.join(gba, "Golden Sun.gba"), b"")
+    os.makedirs(os.path.join(gba, "video"))
+    shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Golden Sun.mp4"))
+    c.settings("screensaver_s=5\nscreen_off_s=0\n")
+    c.env["PP_IDLE_MS_PER_S"] = "100"
+    # B does nothing on the systems page: the delay counts from it, after the start's own timing.
+    return OPEN + "press B\nsnap home\nwaitlog screensaver_start\nwaitclip\nsnap clip\npress DOWN\nsnap closed\nquit\n"
 
 
 @scene("media-video-only")

@@ -543,7 +543,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=120\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -654,9 +654,11 @@ class TestSystemsSettingsAndPower(Base):
                   "press LEFT\n"                    # volume 13
                   "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
-                  "press DOWN\npress RIGHT\n"       # Screen off delay: 5 m
-                  "press DOWN\npress LEFT\n"        # Sleep delay: immediately
-                  "press DOWN\n" + "press RIGHT\n" * 9 +  # Power off delay: 15 m ... 8 h, then it stops
+                  "press DOWN\npress RIGHT\n"       # screensaver sound 1
+                  "press DOWN\npress LEFT\n"        # screensaver delay 2 m
+                  "press DOWN\npress RIGHT\n"       # screen off delay 5 m
+                  "press DOWN\npress LEFT\n"        # sleep delay: immediately
+                  "press DOWN\n" + "press RIGHT\n" * 9 +  # power off delay: 15 m ... 8 h, then it stops
                   "press DOWN\npress A\n"           # power button: ask first
                   "press DOWN\n"                    # resume game: left On
                   "press DOWN\n"                    # game switcher: left On
@@ -670,7 +672,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=300\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=1\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1749,6 +1751,205 @@ def src_file(name):
     return found[0]
 
 
+class TestScreensaver(Base):
+    """Settings > General > Screensaver delay and Screensaver sound (src/features/screensaver.h): after the delay with no
+    key, the game clips on the card full screen, each played to its end; A starts the game on show as A in its list
+    does, any other key closes it and does nothing else; Screen off delay counts from its start. Without clips, or over a
+    screen it may not cover, the timers are as with Screensaver delay Off. Sleep delay is at its longest (15 m) where a
+    test runs into the screen off, so that the screen off is the last timer it meets."""
+
+    def setUp(self):
+        super().setUp()
+        self.gba = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Advance Wars.gba", "Golden Sun.gba"):
+            touch(os.path.join(self.gba, n))
+        wrap = os.path.join(self.run_dir, "helper")
+        with open(wrap, "w") as fh:
+            fh.write(WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
+        os.chmod(wrap, 0o755)
+        self.env = {"PP_MEDIA_HELPER": wrap, "PP_IDLE_MS_PER_S": "100"}
+
+    def clip(self, game, name="clip-green.mp4"):
+        path = os.path.join(MEDIA, name)
+        if not os.path.exists(path):
+            self.skipTest(f"{path} missing: run tests/make_test_media.sh")
+        os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
+        shutil.copy(path, os.path.join(self.gba, "video", game + ".mp4"))
+
+    def go(self, script, env=None, timeout=30):
+        e = dict(self.env)
+        e.update(env or {})
+        return self.menu.go(script, env=e, timeout=timeout)
+
+    def at(self, out, event):
+        """The time of the first line of event (its first word after the time)."""
+        for line in out.splitlines():
+            w = line.split()
+            if len(w) > 1 and w[1] == event:
+                return int(w[0])
+        self.fail(f"no {event} in:\n{out}")
+
+    def test_full_screen_after_the_delay_and_another_key_closes_it(self):
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=10\nscreen_off_s=0\n")
+        # B does nothing on the systems page: the delay (1 s here) counts from it.
+        r = self.go("waitall\npress B\nsnap home\nwaitlog screensaver_start\nwaitclip\nsnap saver\npress DOWN\nsnap after\n"
+                    "sleep 300\nsnap later\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("screensaver_start after_s=10 clips=1", out)
+        self.assertRegex(out, r"video_ask gen=1 audio=0 volume=0 path=\S*/Roms/GBA/video/Advance Wars.mp4")
+        self.assertRegex(out, r"video_open 1 720 540 ")  # 320 x 240 to the whole 720 x 540
+        # The clip's green at the centre and near the top; the name band over the bottom.
+        p = self.pixels("saver")
+        for x, y in ((360, 270), (10, 10)):
+            i = (y * 720 + x) * 4
+            b, g, rr = p[i:i + 3]
+            self.assertTrue(g > 0xA0 and rr < 0x50 and b < 0x70, (x, y, b, g, rr))
+        self.assertTrue(row_has_text(p, 540 - 30, 540, bytes(p[(530 * 720 + 360) * 4:(530 * 720 + 360) * 4 + 3])))
+        self.keep("saver", "90-screensaver")
+        # DOWN closed it and did nothing else: the systems page as it was, Settings not selected.
+        self.assertIn("screensaver_end why=key launch=0", out)
+        self.assertEqual(self.pixels("home"), self.pixels("after"))
+        self.assertEqual(self.pixels("home"), self.pixels("later"))
+        self.assertNotIn("game_launch", out)
+        self.assertNotIn("screensaver_clip", out)  # Diagnostic logs off: no measurement line
+
+    def ra_env(self):
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines() if "=" in line)
+
+    def test_a_starts_the_game_on_show_as_its_list_does(self):
+        """A on the screensaver as A on the game in its list (main.c list_launch): its exit save resumed (list_resume),
+        the key's confirm sound on the device kept open, and the key as the launch's (first_key, since_key_ms)."""
+        self.clip("Golden Sun")
+        state = os.path.join(self.games, "States", "GBA", "Golden Sun.state.auto")
+        touch(state, b"state")
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
+        r = self.go("waitall\nwaitlog uisound_open\nwaitlog screensaver_start\nwaitclip\npress A\nwaitlog game_exit\nwait\n"
+                    "quit\n", env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("screensaver_end why=key launch=1", out)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            args = fh.read().splitlines()
+        self.assertIn(os.path.join(self.gba, "Golden Sun.gba"), args)
+        self.assertIn("load " + state, args)
+        self.assertIn("list_resume system=GBA emulator=retroarch", out)
+        self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), state)
+        sounds = re.findall(r" uisound_fake op=sound .*name=(\S+)", out)
+        self.assertEqual(sounds, ["confirm"], out)
+        self.assertLess(self.at(out, "screensaver_start"), self.at(out, "first_key"))
+        since = int(re.search(r" game_spawn since_key_ms=(-?\d+)", out).group(1))
+        self.assertTrue(0 <= since < 5000, out)
+
+    def test_a_over_recent_games_closes_it_as_a_launch_from_it_does(self):
+        """Recent games under the screensaver: A closes it before the game, so the menu comes back without it."""
+        rom = os.path.join(self.gba, "Golden Sun.gba")
+        self.clip("Golden Sun")
+        recent = os.path.join(self.games, "PaperPlane", "recent")
+        touch(os.path.join(recent, "recent.txt"), (f"version=1\ngame={rom}\nsystem=GBA\nstate=none\nframe=none\n"
+                                                   "played_at=1794571200\n").encode())
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
+        r = self.go("waitall\nwait\nsnap home\npress F\nwaitswitcher\nwaitlog screensaver_start\nwaitclip\npress A\n"
+                    "waitlog game_exit\nwait\nsnap back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("switcher_open", out)
+        self.assertIn("screensaver_end why=key launch=1", out)
+        self.assertLess(out.index("switcher_close why=launch"), out.index(" game_launch "))
+        self.assertEqual(self.pixels("home"), self.pixels("back"))
+
+    def test_clip_frames_wait_for_the_blank_before_any_key(self):
+        """The screensaver may be the first thing to play after the start, with no key yet: its copies wait for the
+        panel's blank as after a key; the start's frames before it still go at once (no card opened for it)."""
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
+        r = self.go("waitall\nwaitlog screensaver_start\nwaitclip\nsleep 300\npress B\nquit\n",
+                    env={"PP_FAKE_VSYNC_US": "16667", "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertLess(self.at(out, "screensaver_start"), self.at(out, "vsync_open"))
+        self.assertLess(out.index(" vsync_open "), out.index(" first_key "))
+        # The copies' first line, at B: the screensaver's frames, each after a blank.
+        self.assertGreater(int(re.search(r" vsync_present copies=(\d+) ", out).group(1)), 1, out)
+
+    def test_no_clips_never_starts_and_screen_off_counts_from_the_key(self):
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=15\nsleep_after_s=900\n")
+        r = self.go("waitall\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("screensaver_start", r.stdout)
+        self.assertNotIn("media_helper_start", r.stdout)
+
+    def test_screen_off_counts_from_its_start(self):
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=10\nscreen_off_s=15\nsleep_after_s=900\ndiagnostic_logs=on\n")
+        r = self.go("waitall\npress B\nwaitlog screensaver_start\nwaitlog screen_off after_s=15\npress B\nsnap woke\n"
+                    "waitlog screen_on reason=key\nquit\n", timeout=40)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        start, off = self.at(out, "screensaver_start"), self.at(out, "screen_off")
+        self.assertGreaterEqual(off - start, 1450, out)  # 15 s at 100 ms a second, from the screensaver's start
+        self.assertGreaterEqual(start - self.at(out, "first_key"), 950, out)
+        # The screen off ended it; the waking key only turned the screen on: the systems page, no screensaver.
+        self.assertIn("screensaver_end why=screen_off", out)
+        self.assertNotIn("screensaver_end why=key", out)
+        self.assertNotIn("sleep_enter", out)
+        # Diagnostic logs on: how the clip played, once it stopped.
+        self.assertRegex(out, r"screensaver_clip shown=[1-9][0-9]* dropped=[0-9]+ fps=[0-9.]+ clip_fps=30.0 size=720x540 why=stop")
+
+    def test_off_screen_off_counts_from_the_key(self):
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=0\nscreen_off_s=15\nsleep_after_s=900\n")
+        r = self.go("waitall\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("screensaver_start", r.stdout)
+
+    def test_not_over_a_screen_it_may_not_cover(self):
+        """Settings > About (a screen Settings opened): the screen goes off from the last key, no screensaver."""
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=15\nsleep_after_s=900\n")
+        # Up from General's first row: its last, About.
+        r = self.go("waitall\npress START\npress UP\npress A\nwaitlog screen_off after_s=15\nquit\n",
+                    env={"PP_IDLE_MS_PER_S": "10"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("screensaver_start", r.stdout)
+
+    def test_next_clip_when_one_ends_never_the_same_twice_in_a_row(self):
+        self.clip("Advance Wars")
+        self.clip("Golden Sun")
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
+        r = self.go("waitall\nwaitlog screensaver_start\nwaitlog video_end gen=1 why=ended\nwaitlog video_ask gen=2\n"
+                    "waitlog video_end gen=2 why=ended\nwaitlog video_ask gen=3\npress B\nquit\n", timeout=40)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        asks = re.findall(r"video_ask gen=(\d) audio=0 volume=0 path=\S*/video/(.*)\.mp4", r.stdout)
+        self.assertEqual([g for g, _ in asks[:3]], ["1", "2", "3"], r.stdout)
+        games = [n for _, n in asks[:3]]
+        self.assertNotEqual(games[0], games[1])
+        self.assertNotEqual(games[1], games[2])
+
+    def test_power_tap_sleeps_as_anywhere(self):
+        self.clip("Advance Wars")
+        settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
+        r = self.go("waitall\nwait\nsnap home\nwaitlog screensaver_start\nwaitclip\npress POWER\nwaitlog sleep_wake\n"
+                    "sleep 200\nsnap woke\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("screensaver_end why=power", r.stdout)
+        self.assertIn("sleep_enter reason=button", r.stdout)
+        self.assertNotIn("game_launch", r.stdout)
+        self.assertEqual(self.pixels("home"), self.pixels("woke"))  # the systems page again, no screensaver
+
+    def test_sound_at_its_own_setting(self):
+        """Screensaver sound with "Game video audio" off: its clips with sound, 1, 2 and 3 at 25, 50 and 100 % of the
+        file's loudness (screensaver.h PP_SAVER_VOLUMES)."""
+        self.clip("Advance Wars", "clip-320x240.mp4")
+        for sound, volume in ((1, 25), (2, 50), (3, 100)):
+            settings_file(self.games, f"screensaver_s=5\nscreen_off_s=0\nscreensaver_sound={sound}\ngame_video_audio=off\n")
+            r = self.go("waitall\nwaitlog screensaver_start\nwaitclip\npress B\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn(f"video_ask gen=1 audio=1 volume={volume} ", r.stdout)
+
+
 class TestIconsGridAndAccents(Base):
     """System icons, list or grid, accent colours."""
 
@@ -1971,7 +2172,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in amber.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -2006,7 +2207,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2018,7 +2219,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2030,7 +2231,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -4098,9 +4299,10 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay, Power button,
-        # Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
+        # Settings: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep
+        # delay, Power off delay, Power button, Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi
+        # row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 12 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -4137,9 +4339,9 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # General: Volume, Brightness, Button sounds, Screen off delay, Sleep delay, Power off delay, Power button, Resume
-    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
-    TO_ROW = "press DOWN\n" * 11
+    # General: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep delay,
+    # Power off delay, Power button, Resume game, Game switcher, Clock, Time zone, then "Set time automatically" (row 13).
+    TO_ROW = "press DOWN\n" * 13
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -4268,7 +4470,7 @@ class TestSsh(WifiCase):
 # list for every device; the host build logs them when Settings opens, each tab as "tab-<name>" before its rows; the Hotkeys
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screensaver-sound", "screensaver", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
                "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",

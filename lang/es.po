@@ -177,6 +177,14 @@ msgid "Language"
 msgstr "Idioma"
 
 #: src/core/settings.c
+msgid "Screensaver sound"
+msgstr "Sonido salvapantallas"
+
+#: src/core/settings.c
+msgid "Screensaver delay"
+msgstr "Salvapantallas tras"
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr "%d s"
@@ -517,6 +525,18 @@ msgstr "Requiere que la pantalla se apague"
 #: src/core/ui.c
 msgid "Counts from the device going to sleep"
 msgstr "Cuenta desde que el equipo se suspende"
+
+#: src/core/ui.c
+msgid "Counts from the screensaver's start"
+msgstr "Cuenta desde que inicia el salvapantallas"
+
+#: src/core/ui.c
+msgid "Volume of the screensaver's clips"
+msgstr "Volumen de los clips del salvapantallas"
+
+#: src/core/ui.c
+msgid "Needs a Screensaver delay"
+msgstr "Requiere activar el salvapantallas"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

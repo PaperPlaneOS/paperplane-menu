@@ -43,6 +43,7 @@
 #include "resume.h"
 #include "recent.h"
 #include "saves_layout.h"
+#include "screensaver.h"
 #include "switcher.h"
 #include "listing.h"
 #include "settings.h"
@@ -200,6 +201,9 @@ static int g_snd_tv; /* the sound goes to the TV's card (hdmi_sound_route): the 
 static enum pp_btn g_repeat_btn;
 static uint64_t g_repeat_next, g_repeat_since;
 static int g_first_key_done;
+/* Copies to the panel may wait for the blank (vsync_take): set at the first key, or when the screensaver starts before
+ * any key (its clips play full screen, so it needs the wait as much as any moving frame). */
+static int g_vsync_ok;
 /* Key event read to the frame in scanout memory: what the player's thumb is waiting for. */
 static uint64_t g_lat_max;
 static unsigned g_lat_count;
@@ -285,11 +289,12 @@ static uint64_t mono_us(void)
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-/* The panel's vertical blank (vsync.h): every copy to the panel after the first key waits for it, then writes the
- * rows in the order the panel scans them, ahead of the scan. Not before the first key (the start's frames go at once:
- * no boot-time cost), not for the first frame after the display opened or came back, nor for "Starting" before a
- * game (g_vsync_skip), nor a second time in one pass of the main loop (a clip frame and a scrolling name together),
- * nor with the screen off. Where there is no blank to wait for (the ioctl fails), copies go at once.
+/* The panel's vertical blank (vsync.h): every copy to the panel after the first key or the screensaver's start
+ * (g_vsync_ok) waits for it, then writes the rows in the order the panel scans them, ahead of the scan. Not before
+ * either (the start's frames go at once: no boot-time cost), not for the first frame after the display opened or came
+ * back, nor for "Starting" before a game (g_vsync_skip), nor a second time in one pass of the main loop (a clip frame
+ * and a scrolling name together), nor with the screen off. Where there is no blank to wait for (the ioctl fails),
+ * copies go at once.
  * Any copy waits for the next blank, but a moving frame right after a moving frame's copy follows that
  * copy's blank: it waits for the one after it, or goes at once if that has passed by less than a quarter
  * of a refresh (a frame that took 15 ms is shown a little late, not a whole refresh late: no fall to half
@@ -311,7 +316,7 @@ static int vsync_take(void)
 {
 	int skip = g_vsync_skip;
 	g_vsync_skip = 0;
-	if (skip || !g_first_key_done || !g_display || g_idle.screen_off) return 0;
+	if (skip || !g_vsync_ok || !g_display || g_idle.screen_off) return 0;
 	if (g_vsync_in_game && !pp_vsync_is_open()) return 0;
 	if (g_vsync_pass) {
 		g_vs.nowait++;
@@ -494,6 +499,12 @@ static void redraw_moving(void)
 
 static void redraw(void)
 {
+	if (g_idle.saver) { /* the screensaver: the whole screen (screensaver.h) */
+		anim_end();
+		pp_saver_draw();
+		present_frame();
+		return;
+	}
 	if (pp_ui_animating()) {
 		redraw_moving();
 		return;
@@ -521,8 +532,13 @@ static void present_art(void)
 {
 	int x, y, w, h;
 	if (!g_prev_valid) { redraw(); return; }
-	pp_ui_art_rect(&x, &y, &w, &h);
-	pp_ui_draw_art();
+	if (g_idle.saver) {
+		pp_saver_draw_frame();
+		pp_saver_rect(&x, &y, &w, &h);
+	} else {
+		pp_ui_art_rect(&x, &y, &w, &h);
+		pp_ui_draw_art();
+	}
 	present_rect(x, y, w, h);
 }
 
@@ -534,11 +550,12 @@ static void present_marquee(uint64_t now)
 	if (g_prev_valid && pp_marquee_step(now, &x, &y, &w, &h)) present_rect(x, y, w, h);
 }
 
-/* What the art area wants, from memory only. Nothing while the screen is off. */
+/* What the art area wants, or the screensaver, from memory only. Nothing while the screen is off. */
 static void media_sync(uint64_t now)
 {
 	static struct pp_media_want w;
-	pp_ui_media_want(&w);
+	if (g_idle.saver) pp_saver_want(&w, g_set.screensaver_sound);
+	else pp_ui_media_want(&w);
 	if (g_idle.screen_off || !g_display) w.active = 0;
 	pp_media_want(&w, now);
 }
@@ -692,7 +709,9 @@ static void apply_setting(enum pp_setting_id id)
 	switch (id) {
 	case SET_VOLUME: pp_volume_set(g_set.volume); break;
 	case SET_BRIGHTNESS: pp_brightness_set(g_set.brightness); break;
-	case SET_SCREEN_OFF: case SET_SLEEP_AFTER: pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s); break;
+	case SET_SCREEN_OFF: case SET_SLEEP_AFTER: case SET_SCREENSAVER:
+		pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
+		break;
 	case SET_CLOCK: case SET_TIME_ZONE: update_clock(); break;
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
@@ -1052,6 +1071,14 @@ static void hdmi_to_panel(const char *why)
 	pp_display_snapshot(g_display, "panel"); /* host tests only */
 }
 
+/* The screensaver ends without a key (screensaver.h), for why: its line. Nothing when it does not show. */
+static void saver_end(const char *why)
+{
+	if (!g_idle.saver) return;
+	pp_idle_saver_end(&g_idle);
+	pp_log_event("screensaver_end", "why=%s", why);
+}
+
 /* The output for the cable as its status st says (cached: nothing probed here). A cable in with no fresh list: the
  * probe first ("detect", on its thread), whose end comes back here. A change counts as use: the screen on. */
 static void hdmi_sync_status(int st, const char *why)
@@ -1061,6 +1088,7 @@ static void hdmi_sync_status(int st, const char *why)
 		g_tv_refused = 0;
 	}
 	if (st == 0 && g_tv) {
+		saver_end("hdmi");
 		pp_idle_input(&g_idle, idle_now());
 		hdmi_to_panel(why);
 	} else if (st == 1 && !g_tv && !g_tv_refused) {
@@ -1068,6 +1096,7 @@ static void hdmi_sync_status(int st, const char *why)
 			hdmi_probe(0);
 			return;
 		}
+		saver_end("hdmi");
 		pp_idle_input(&g_idle, idle_now());
 		hdmi_to_tv(why);
 	}
@@ -3198,6 +3227,7 @@ static int enter_sleep(const char *why)
  * the timer. */
 static void sleep_or_screen_off(const char *why)
 {
+	saver_end(why); /* a lid close (a Power tap has ended it at its press) */
 	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake(why); /* the charger rule */
 	if (pp_usc_busy()) { /* an update installing: the screen goes dark (the lid), never a sleep */
 		g_repeat_btn = BTN_NONE_;
@@ -3942,16 +3972,24 @@ static void button_sound(enum pp_btn b, int repeat, enum pp_action act, unsigned
 	}
 }
 
+/* A key went down (handle_press, saver_key): its time, for the launch it may start (run_game's since_key_ms, the
+ * Starting label's time), and the first key's mark. */
+static void key_down(enum pp_btn b, int repeat)
+{
+	g_press_ms = pp_now_ms();
+	if (!g_first_key_done && !repeat) {
+		g_first_key_done = 1;
+		g_vsync_ok = 1;
+		pp_mark("first_input");
+		pp_log_event("first_key", "btn=%d", (int)b);
+	}
+}
+
 static void handle_press(enum pp_btn b, int repeat)
 {
 	struct pp_launch_req req;
 	enum pp_setting_id changed = SET_COUNT;
-	g_press_ms = pp_now_ms();
-	if (!g_first_key_done && !repeat) {
-		g_first_key_done = 1;
-		pp_mark("first_input");
-		pp_log_event("first_key", "btn=%d", (int)b);
-	}
+	key_down(b, repeat);
 	pp_marquee_restart(); /* a repeat too (draw.h) */
 	if (b == B_VOLUP || b == B_VOLDOWN) { volume_key(b, 0); return; }
 	pp_ui_repeating(repeat);
@@ -3980,6 +4018,24 @@ static void handle_press(enum pp_btn b, int repeat)
 	else if (act == ACT_SW_RESUME || act == ACT_SW_RESTART) switcher_launch(&req, act == ACT_SW_RESUME);
 }
 
+/* A key while the screensaver showed (it has ended: idle.h IDLE_SAVER_OFF): A starts its game as A in the game's list
+ * does, with that key's time, sound (button_sound, as for ACT_LAUNCH) and launch (list_launch); Recent games, when it
+ * was under the screensaver, closes first, as for a launch from it. Any other key does nothing more. Power never comes
+ * here (handle_key). */
+static void saver_key(enum pp_btn b)
+{
+	struct pp_launch_req req;
+	key_down(b, 0);
+	g_repeat_btn = BTN_NONE_;
+	g_lat_skip = 1;
+	int launch = b == B_A && pp_saver_game(&req) == 0;
+	pp_log_event("screensaver_end", "why=key launch=%d", launch);
+	if (!launch) return;
+	pp_ui_switcher_close();
+	button_sound(b, 0, ACT_LAUNCH, 0, 0, 0, 0);
+	list_launch(&req);
+}
+
 /* Fn/Menu (B_F) is also a modifier (F+Vol, F+Start): it acts alone only when let go with no other key pressed since
  * it went down (pp_ui_f_released). */
 static int g_f_alone;
@@ -4003,6 +4059,7 @@ static void handle_key(const struct pp_key_event *e)
 	 * only turns it on, as any key does. */
 	if (e->btn == B_POWER && !pp_ui_power_asking() && !g_idle.screen_off) {
 		if (e->pressed) {
+			saver_end("power");
 			pp_idle_input(&g_idle, idle_now());
 			g_power_down_at = pp_now_ms();
 		} else if (g_power_down_at) {
@@ -4020,8 +4077,13 @@ static void handle_key(const struct pp_key_event *e)
 		return;
 	}
 	if (e->pressed) {
-		/* A key while the screen is off only turns it on. */
-		if (pp_idle_input(&g_idle, idle_now()) == IDLE_SCREEN_ON) {
+		/* A key while the screen is off only turns it on; one while the screensaver shows is its (saver_key). */
+		enum pp_idle_action ia = pp_idle_input(&g_idle, idle_now());
+		if (ia == IDLE_SAVER_OFF) {
+			saver_key(e->btn);
+			return;
+		}
+		if (ia == IDLE_SCREEN_ON) {
 			if (g_sleep_after_files) pp_log_event("sleep_deferred", "cancelled_by=key");
 			g_sleep_after_files = 0;
 			screen_on("key");
@@ -4115,14 +4177,28 @@ int pp_host_battery_taken(void)
 }
 #endif
 
+/* The screensaver may start now (idle.h saver_ok): Screensaver delay set, a clip it can play, a screen it may cover. */
+static int saver_ok(void) { return g_set.screensaver_s && pp_ui_calm() && pp_saver_clips() > 0; }
+
 static void idle_tick(void)
 {
 	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake("idle"); /* the charger rule: always waits */
-	enum pp_idle_action a = pp_idle_tick(&g_idle, idle_now(), charging);
+	const int saver = g_idle.saver;
+	enum pp_idle_action a = pp_idle_tick(&g_idle, idle_now(), charging, saver_ok());
+	if (a == IDLE_SAVER_ON) {
+		if (pp_saver_start() < 0) pp_idle_saver_end(&g_idle);
+		else {
+			g_vsync_ok = 1;
+			pp_log_event("screensaver_start", "after_s=%d clips=%d", g_set.screensaver_s, pp_saver_clips());
+		}
+		redraw();
+		return;
+	}
 	if (a == IDLE_SCREEN_OFF) {
+		if (saver) pp_log_event("screensaver_end", "why=screen_off");
 		pp_log_event("screen_off", "after_s=%d", g_set.screen_off_s);
 		pp_backlight_power(0);
-		a = pp_idle_tick(&g_idle, idle_now(), charging); /* "Immediately" sleeps now */
+		a = pp_idle_tick(&g_idle, idle_now(), charging, 0); /* "Immediately" sleeps now */
 	}
 	if (a == IDLE_SLEEP) enter_sleep("idle");
 }
@@ -4134,7 +4210,8 @@ static int bt_icon_watch(uint64_t now) { return !pp_bsc_active() && pp_bt_row_wa
 static int next_timeout(uint64_t now)
 {
 	uint64_t next = g_clock_due;
-	uint64_t idle = idle_to_ms(pp_idle_next_ms(&g_idle, idle_now(), pp_battery_plugged(&g_bat) && charger_keeps_awake("idle")));
+	uint64_t idle = idle_to_ms(pp_idle_next_ms(&g_idle, idle_now(), pp_battery_plugged(&g_bat) && charger_keeps_awake("idle"),
+	                                           saver_ok()));
 	if (!g_settings_loaded) idle = UINT64_MAX;
 	if (idle < next) next = idle;
 	if (g_repeat_btn && g_repeat_next < next) next = g_repeat_next;
@@ -4143,7 +4220,7 @@ static int next_timeout(uint64_t now)
 	if (g_osd_until && g_osd_until < next) next = g_osd_until;
 	if (g_flush_due && g_flush_due < next) next = g_flush_due;
 	if (pp_ui_is_loading() && now + 100 < next) next = now + 100;
-	if (!g_idle.screen_off && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */
+	if (!g_idle.screen_off && !g_idle.saver && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */
 	int media = pp_media_timeout(now);
 	if (media >= 0 && now + (uint64_t)media < next) next = now + (uint64_t)media;
 	int wsc = g_idle.screen_off ? -1 : pp_wsc_timeout(now); /* the Wi-Fi screen reads ppwifi's files while shown */
@@ -4166,7 +4243,7 @@ static int next_timeout(uint64_t now)
 	if (unt >= 0 && now + (uint64_t)unt < next) next = now + (uint64_t)unt;
 	int its = pp_itest_timeout(now, g_idle.screen_off); /* Input test: B's hold, a moving stick's next frame */
 	if (its >= 0 && now + (uint64_t)its < next) next = now + (uint64_t)its;
-	if (!g_idle.screen_off && pp_ui_animating()) { /* Art Book Next: the next frame of a move or a fade-in */
+	if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating()) { /* Art Book Next: the next frame of a move or a fade-in */
 		uint64_t u = mono_us(), due = g_next_frame_us > u ? now + (g_next_frame_us - u) / 1000 : now;
 		if (due < next) next = due;
 	}
@@ -4312,7 +4389,7 @@ int main(void)
 	pp_log_event("threads_started", "ms_since_start=%llu", (unsigned long long)(pp_now_ms() - t_start));
 
 	uint64_t now = pp_now_ms();
-	pp_idle_init(&g_idle, idle_now(), g_set.screen_off_s, g_set.sleep_after_s);
+	pp_idle_init(&g_idle, idle_now(), g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
 
 	/* fbcon off the screen: it would repaint fb0 over the menu after a resume. */
 	pp_log_event("console", "mode=graphics rc=%d", pp_console_graphics(1));
@@ -4366,7 +4443,7 @@ int main(void)
 			if (pp_startup.resume) resume_launch(); /* the menu's start below runs after the game */
 			text_size(g_set.text_size);
 			pp_ui_settings_loaded();
-			pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s);
+			pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
 			pp_media_configure(g_set.game_video, g_set.game_video_audio);
 			pp_uisound_configure(g_set.button_sounds, g_set.volume);
 			update_clock();
@@ -4502,15 +4579,23 @@ int main(void)
 		/* Media last: the selection is final for this pass. A frame never waits for a key. */
 		int media = 0;
 		if (media_fd >= 0 && (pfd[n - 1].revents & (POLLIN | POLLHUP | POLLERR))) media = pp_media_read();
+		{ /* the screensaver's clip has ended: the next, or none left (it ends as if it had not started) */
+			int played;
+			if (g_idle.saver && pp_media_ended(&played) && pp_saver_next(played) < 0) {
+				pp_idle_saver_end(&g_idle);
+				pp_log_event("screensaver_end", "why=no_clip");
+				dirty = 1;
+			}
+		}
 		now = pp_now_ms();
 		media_sync(now);
 		pp_media_tick(now);
 		if (media & PP_MEDIA_REDRAW) dirty = 1;
-		if (!g_idle.screen_off && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
+		if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
 		if (dirty) redraw();
 		else {
 			if (media & PP_MEDIA_FRAME) present_art();
-			if (!g_idle.screen_off) present_marquee(pp_now_ms());
+			if (!g_idle.screen_off && !g_idle.saver) present_marquee(pp_now_ms());
 		}
 		/* The HDMI watch, once the first systems screen is up (hdmi_start): never before, so the start is as before. */
 		if (pp_hdmi_on() && !g_hdmi_started && systems_seen && g_settings_loaded) hdmi_start(); /* a device with a TV output (hdmi.h) */

@@ -48,10 +48,15 @@ struct pp_settings {
 	int diag_logs;        /* "Diagnostic logs": 0 off (the default). On: the full boot record and the last games' logs
 	                         on GAMES, local only (diag_logs.h) */
 	int language;         /* "Language": enum pp_lang (lang.h), English by default */
+	int screensaver_s;    /* "Screensaver delay": 0 Off; 1 m, 2 m, 5 m (the default) or 10 m with no key before the game
+	                         clips play full screen (screensaver.h). Screen off delay then counts from its start */
+	int screensaver_sound; /* "Screensaver sound": 0 Off (the default), 1 to 3 louder each, 3 as loud as the game list's
+	                          clips (screensaver.h PP_SAVER_VOLUMES) */
 };
 
 #define PP_VOLUME_MAX 20
 #define PP_BRIGHTNESS_MAX 10
+#define PP_SAVER_SOUND_MAX 3
 
 void pp_settings_defaults(struct pp_settings *s);
 /* Lines of key=value. A bad or unknown line, or a value out of range, leaves that setting
@@ -74,6 +79,8 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Font adds font (classic | rounded | recursive | ubuntu | departure: cellfont.h pp_font_infos' words): a file without
  * it has Classic. */
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
+/* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 5 m and
+ * Off. */
 /* Backgrounds add background (a palette's key, theme.h): a file without it has Charcoal. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
@@ -86,16 +93,17 @@ enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
-	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_COUNT
+	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_COUNT
 };
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
  * offset now (tz.h); the language's is its own name. */
 const char *pp_setting_label(enum pp_setting_id id);
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
 /* 1 for a row that cannot act, by another row: Sleep delay while Screen off delay is Never (its count starts at the
- * timer's screen off; a Power tap or the lid sleeps at once anyway). Power off delay is never dimmed: any sleep starts
- * it. Settings shows the row dimmed, its value as "Never" (pp_setting_value), and it does not step (pp_setting_step);
- * its own value stays as it was and shows again when that row has a time. */
+ * timer's screen off; a Power tap or the lid sleeps at once anyway), Screensaver sound while Screensaver delay is Off.
+ * Power off delay is never dimmed: any sleep starts it. Settings shows the row dimmed, its value as "Never" (the
+ * sound's as "Off": pp_setting_value), and it does not step (pp_setting_step); its own value stays as it was and shows
+ * again when that row has a time. */
 int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
 /* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). */
 const char *pp_view_name(int view);
