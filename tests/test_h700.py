@@ -799,7 +799,7 @@ class TestResumeH700(Base):
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"))
 
 
 class TestDeviceFacts(Base):
@@ -1751,8 +1751,9 @@ class TestLidInGame(Sleepy):
         out = r.stdout
         self.assertIn("game_sleep_skipped reason=never by=lid", out)
         back = self.after_exit(out)
-        # The worker's first flush after the game (worker.c: the log rotation) may log its line between.
-        self.assertRegex(back, r"lid closed\n(?:\d+ log_prune [^\n]*\n)?.*screen_off reason=lid no_sleep=never\n")
+        # The worker's steps after the game (worker.c: the log rotation at its first flush, then the GAMES sync, whose
+        # line is a test boot's) may log their lines between.
+        self.assertRegex(back, r"lid closed\n(?:\d+ (?:log_prune|games_sync) [^\n]*\n)*.*screen_off reason=lid no_sleep=never\n")
         self.assertNotIn("flushed=1", out)
         self.assertNotIn("note host sleep", out)
 
@@ -1767,8 +1768,9 @@ class TestLidInGame(Sleepy):
         out = r.stdout
         self.assertIn("lid still_closed giving_up=10", out[:out.index("game_exit ")])
         back = self.after_exit(out)
-        # The worker's first flush after the game (worker.c: the log rotation) may log its line between.
-        self.assertRegex(back, r"lid closed\n(?:\d+ log_prune [^\n]*\n)?.*sleep_enter reason=lid ")
+        # The worker's steps after the game (worker.c: the log rotation at its first flush, then the GAMES sync, whose
+        # line is a test boot's) may log their lines between.
+        self.assertRegex(back, r"lid closed\n(?:\d+ (?:log_prune|games_sync) [^\n]*\n)*.*sleep_enter reason=lid ")
 
     def test_sleep_at_never_skipped_as_the_tap_the_menu_turns_the_screen_off(self):
         out = self.play("ingame lid 1\ningame waitlog game_sleep_skipped reason=never by=lid\ningame lid 0\n",
