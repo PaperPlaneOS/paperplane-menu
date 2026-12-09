@@ -24,7 +24,7 @@ WHERE = {
     "src/core/main.c": "Messages (footer), volume/light", "src/core/hints.c": "Footer button words",
     "src/core/tz.c": "Settings > Time zone", "src/features/files_screen.c": "Files", "src/features/fileops.c": "Files messages",
     "src/features/xfer_screen.c": "File transfer", "src/features/keyboard.c": "Keyboard", "src/features/wifi_screen.c": "Wi-Fi",
-    "src/features/bt_screen.c": "Bluetooth", "src/features/netapps_screen.c": "Tailscale / Syncthing",
+    "src/features/bt.c": "Settings > Network (Bluetooth row)", "src/features/bt_screen.c": "Bluetooth", "src/features/netapps_screen.c": "Tailscale / Syncthing",
     "src/features/update_screen.c": "Update", "src/features/hotkeys.c": "Settings > Hotkeys",
     "src/features/ports.c": "Settings > Install PortMaster", "src/features/input_test.c": "Input test",
     "src/features/switcher.c": "Recent games", "src/features/switcher.h": "Recent games", "src/features/grid.c": "Home (grid)",

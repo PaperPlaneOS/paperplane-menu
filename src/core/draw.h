@@ -36,6 +36,13 @@ void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const c
  * once the menu has a font for it. pp_text_cols: of a NUL-terminated string. */
 size_t pp_utf8_cols(const char *s, size_t bytes);
 size_t pp_text_cols(const char *s);
+/* Host tests: each distinct text drawn, once, as a line of the file PP_TEXT_TRACE names (tests/layout_tour.py
+ * --untranslated). Not in a device build. */
+#ifdef PP_HOST
+void pp_text_trace(const char *s, size_t bytes);
+#else
+#define pp_text_trace(s, bytes) ((void)0)
+#endif
 
 /* A selected list row's name too long for its room (games, Files, Wi-Fi networks).
  * It shows cut as pp_text_fit does; after a second on it the name scrolls left a few columns a

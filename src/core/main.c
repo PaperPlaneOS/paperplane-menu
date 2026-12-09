@@ -4375,7 +4375,10 @@ int main(void)
 			if ((upd & USC_REDRAW) && !g_idle.screen_off) dirty = 1;
 			if (upd & USC_RESTART) update_restart();
 		}
-		if (pp_usc_notice_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
+		/* The notice in the language in force: once the settings (and their catalogue) are in, or the card failed. */
+		if ((g_settings_loaded || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) && pp_usc_notice_poll(pp_now_ms()) &&
+		    !g_idle.screen_off)
+			dirty = 1;
 		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_holds_idle()) pp_idle_touch(&g_idle, idle_now());
 		else if (g_sleep_after_files) {
 			g_sleep_after_files = 0;

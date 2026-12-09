@@ -16,6 +16,7 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --tour h700 --size 960x720 --text large --png   # in the Large text size
   python3 -I tests/layout_tour.py --check sizes         # h700 build: the other sizes, Normal and Large
   python3 -I tests/layout_tour.py --update sizes        # write tests/layout_ref/h700-<WxH>-<text>.sha256
+  python3 -I tests/layout_tour.py --untranslated all    # every scene in a stand-in language: no text past the catalogue
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -37,6 +38,7 @@ import concurrent.futures
 import gzip
 import hashlib
 import os
+import re
 import shutil
 import signal
 import struct
@@ -307,7 +309,7 @@ class Card:
         self.first_start = False  # a scene of the first start: no settings file (--lang writes none)
         if LANG:
             self.env["PP_LANG_DIR"] = LANG_DIR
-        self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = False
+        self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
 
     def battery(self, pct, status, plugged=0):
         """Stand-in power supplies; pct None: no battery at all."""
@@ -367,6 +369,27 @@ class Card:
         self.wstate(**fields)
         if self.plat == "r36s":  # PP_CAP_WIFI 0: none of it shows, whatever the image holds
             self.wifi_on = self.time_on = self.xfer_on = False
+
+    def bluetooth(self, bt="off", scan="idle", devices=(), **fields):
+        """PaperPlane's Bluetooth on the image (after wifi(): Settings > Network): /etc/ppbt/device.conf, ppbt's run
+        folder with its summary (bt, scan and fields such as input, connected_name_hex) and its devices file (devices:
+        (id, kind, paired, input, name) each), and a stand-in ppbt that does nothing (src/features/bt.h)."""
+        self.bt_on = True
+        run = os.path.join(self.tmp, "ppbt-run")
+        os.makedirs(run, exist_ok=True)
+        write(os.path.join(self.tmp, "ppbt-device.conf"), "PPBT_RADIO_MODULE=hci_uart\n")
+        script_file(os.path.join(self.env["PAPERPLANE_LIB"], "ppbt"), "#!/bin/sh\nexit 0\n")
+        summary = {"gen": "7", "bt": bt, "scan": scan, "found": str(len(devices)), "op": "none", "op_id": "",
+                   "op_state": "idle", "op_reason": "", "paired": str(sum(1 for d in devices if d[2])),
+                   "connected": str(sum(1 for d in devices if d[3])), "input": "0", "connected_name_hex": ""}
+        summary.update(fields)
+        write(os.path.join(run, "summary"), "".join(f"{k}={v}\n" for k, v in summary.items()))
+        write(os.path.join(run, "devices"), "".join(
+            f"id={i} kind={k} paired={int(p)} connected={int(n)} input={int(n)} bearer=classic name_hex={hx(name)}\n"
+            for i, k, p, n, name in devices))
+        self.env.update(PP_PPBT_CONF=os.path.join(self.tmp, "ppbt-device.conf"), PP_PPBT_RUN=run)
+        if self.plat != "h700":  # a chip without PaperPlane's Bluetooth: none of it shows
+            self.bt_on = False
 
     def update(self, check="none", release=True, curl=False):
         """PaperPlane's ppupdate on the image (a stand-in, FAKE_PPUPDATE) whose check answers check, and its release file
@@ -469,7 +492,7 @@ class Card:
                   ["diag_logs"] + (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
-            t.append(("network", ["wifi"] + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
+            t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + ["ra_menu", "ra_reset", "input_test"]))
         return t
@@ -724,8 +747,7 @@ def _artbook_test_mark(c):
     c.battery(100, "Charging", plugged=1)
     c.env["pp_testlog"] = "1"  # platform_host.c reads the kernel's words from the environment
     c.env["PP_FAKE_TIME"] = str(int(FAKE_TIME) + 3600 * 12 + 59 * 60)
-    write(os.path.join(c.games, "PaperPlane", "settings.txt"), "theme=art-book-next\nclock=12\n" +
-          ("text_size=large\n" if TEXT_SIZE == "large" else ""))
+    c.settings("theme=art-book-next\nclock=12\n")
     return THEME_OPEN + "snap mark\nquit\n"
 
 
@@ -1245,7 +1267,8 @@ def no_wifi_rows(c, large):
     every row of Settings, in Normal or Large."""
     few_systems(c)
     c.connected()
-    write(os.path.join(c.games, "PaperPlane", "settings.txt"), "text_size=large\n" if large else "text_size=normal\n")
+    write(os.path.join(c.games, "PaperPlane", "settings.txt"), ("text_size=large\n" if large else "text_size=normal\n") +
+          (f"language={LANG}\n" if LANG else ""))
     c.wifi_on = c.time_on = c.xfer_on = False  # the rows the device shows: none of Wi-Fi's
     return OPEN + "snap list\npress START\n" + tab_snaps(c) + "quit\n"
 
@@ -1650,6 +1673,66 @@ NET_ASKING = [("PIXEL88-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
 def net_shows(page, line, rows):
     """Until the screen has read what the scene wrote (netapps_screen.c's host line: its page, status and rows)."""
     return f"waitlog netapp_screen_host page={page} on=1 pend=-1 line={line} rows={rows}\n"
+
+
+# The stand-in ppbt's devices (bt.h): a connected pad, a paired pad, an LE advert with no class, a phone (not listed).
+BT_DEVICES = (("d1", "pad", True, True, "Pro Controller"), ("d4", "pad", True, False, "Busy Pad"),
+              ("d3", "unknown", False, False, "IINE GAMEPAD"), ("d2", "other", False, False, "Neighbour Phone"))
+
+
+def bt_row(c, **summary):
+    few_systems(c)
+    c.connected()
+    c.bluetooth(**summary)
+    return OPEN + c.settings_row("bt") + "snap row\nquit\n"
+
+
+@scene("bluetooth-row-off", only=("h700",))
+def _bluetooth_row_off(c):
+    """Settings > Network's Bluetooth row, Bluetooth off."""
+    return bt_row(c)
+
+
+@scene("bluetooth-row-starting", only=("h700",))
+def _bluetooth_row_starting(c):
+    return bt_row(c, bt="starting")
+
+
+@scene("bluetooth-row-on", only=("h700",))
+def _bluetooth_row_on(c):
+    return bt_row(c, bt="on")
+
+
+@scene("bluetooth-row-stuck", only=("h700",))
+def _bluetooth_row_stuck(c):
+    """Off until a restart (ppbt's bt=stuck)."""
+    return bt_row(c, bt="stuck")
+
+
+@scene("bluetooth-row-connected", only=("h700",))
+def _bluetooth_row_connected(c):
+    """Two controllers connected: the first's name and +1."""
+    return bt_row(c, bt="on", devices=BT_DEVICES[:1], input="2", connected_name_hex=hx("Pro Controller"))
+
+
+@scene("bluetooth", only=("h700",))
+def _bluetooth(c):
+    """The Bluetooth screen, on and scanning: the switch, the connected pad, the paired one, the advert; Y on the
+    paired pad: Forget's question."""
+    few_systems(c)
+    c.connected()
+    c.bluetooth(bt="on", scan="running", devices=BT_DEVICES, input="1", connected_name_hex=hx("Pro Controller"))
+    return (OPEN + c.settings_row("bt") + "press A\nsnap list\npress DOWN\npress DOWN\npress Y\nsnap forget\npress B\n"
+            "quit\n")
+
+
+@scene("bluetooth-off", only=("h700",))
+def _bluetooth_off(c):
+    """The Bluetooth screen with Bluetooth off."""
+    few_systems(c)
+    c.connected()
+    c.bluetooth()
+    return OPEN + c.settings_row("bt") + "press A\nsnap off\nquit\n"
 
 
 @scene("netapps-rows")
@@ -2100,6 +2183,7 @@ def build(plat, outdir, extra=(), src=None):
 FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
 TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
 LANG = None  # --lang: the menu's language (settings.txt language=; src/core/lang.h), the catalogues from LANG_DIR
+TEXT_TRACE = None  # --untranslated: each scene's drawn texts into TEXT_TRACE/<scene>.txt (src/core/draw.h pp_text_trace)
 # A stand-in /proc/meminfo for About's Memory: 212 MB used of 984 MB.
 MEMINFO = "MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n"
 
@@ -2163,6 +2247,8 @@ def run_scene(plat, name, fn, bindir, outdir, logs=None):
         env = base_env()
         env.update(c.env)
         env["PP_SCRIPT"] = path
+        if TEXT_TRACE:
+            env["PP_TEXT_TRACE"] = os.path.join(TEXT_TRACE, name + ".txt")
         timeout = dict((n, t) for n, _, _, t in SCENES)[name]
         err = None
         try:
@@ -2232,6 +2318,104 @@ def tour(plat, outdir, bindir, jobs, only=None):
             if err:
                 errors.append(f"{name}: {err}")
     return frames, times, errors
+
+
+# Words drawn as they are in every language (DESIGN.md: names stay untranslated): product and service names, the
+# systems' and the stand-ins' names (games, files, networks, devices), button names.
+KEEP_ENGLISH = {"PaperPlane", "Wi-Fi", "Bluetooth", "Tailscale", "Syncthing", "SSH", "RetroArch", "PortMaster", "PPSSPP",
+                "Start", "Select", "Menu", "Power", "Home", "Volume"}
+
+
+# Scenes in English by design: no card (no settings to read the language from) and the first start (English taken).
+UNTRANSLATED_SCENES = {"no-card", "first-boot"}
+
+
+def pseudo(text):
+    """text with the case of each ASCII letter swapped outside its printf conversions: as wide as the English, the
+    same conversions (src/core/lang.c accepts it), and never the English itself."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import lang_mo  # noqa: E402
+    sys.path.pop(0)
+    out, at = [], 0
+    for m in lang_mo.CONV.finditer(text):
+        out.append(text[at:m.start()].swapcase())
+        out.append(m.group(0))
+        at = m.end()
+    out.append(text[at:].swapcase())
+    return "".join(out)
+
+
+def english_patterns():
+    """[(regex, English)] for every text of lang/menu.pot that has letters: the whole drawn line, its conversions
+    matching anything."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import lang_mo  # noqa: E402
+    sys.path.pop(0)
+    pats = []
+    for e in lang_mo.parse(lang_mo.POT):
+        for text in (e["msgid"], e["msgid_plural"]):
+            letters = len(re.findall(r"[A-Za-z]", lang_mo.CONV.sub("", text or "")))
+            # A text that is mostly a name filled in ("%s of %s") would match the names themselves: left out.
+            if not text or letters < 2 or ("%" in text and letters < 4):
+                continue
+            parts, at = [], 0
+            for m in lang_mo.CONV.finditer(text):
+                parts.append(re.escape(text[at:m.start()]))
+                kind = m.group(6)
+                parts.append("%" if kind == "%" else r"-?[0-9]+" if kind in "diu" else r"[0-9a-fA-F]+" if kind in "xX"
+                             else r"-?[0-9.]+" if kind in "fFeEgG" else "." if kind == "c" else ".*")
+                at = m.end()
+            parts.append(re.escape(text[at:]))
+            pats.append((re.compile("".join(parts) + r"\Z", re.S), text))
+    return pats
+
+
+def cmd_untranslated(plat, args):
+    """Every scene of the platform in a stand-in Spanish whose every text is its English with each letter's case
+    swapped (pseudo): a drawn line that is still a text of the template, as in English, came past the catalogue.
+    Lines that are names (KEEP_ENGLISH, the systems', the stand-ins') are left out. 1 if any is found."""
+    global LANG, LANG_DIR, TEXT_TRACE
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import lang_mo  # noqa: E402
+    sys.path.pop(0)
+    work = tempfile.mkdtemp(prefix=f"pp-untranslated-{plat}-")
+    try:
+        entries = lang_mo.parse(os.path.join(lang_mo.LANG_DIR, "es.po"))
+        for e in entries:
+            if e["msgid"] == "" and e["msgctxt"] is None:
+                continue
+            e["msgstr"] = [pseudo(e["msgid"])] + ([pseudo(e["msgid_plural"])] if e["msgid_plural"] else [])
+        os.makedirs(os.path.join(work, "lang"))
+        with open(os.path.join(work, "lang", "es.mo"), "wb") as fh:
+            fh.write(lang_mo.mo_bytes(entries))
+        os.makedirs(os.path.join(work, "text"))
+        LANG, LANG_DIR, TEXT_TRACE = "es", os.path.join(work, "lang"), os.path.join(work, "text")
+        bindir = bin_dir(plat)
+        build(plat, bindir)
+        t0 = time.monotonic()
+        frames, _times, errors = tour(plat, os.path.join(work, "frames"), bindir, args.jobs, args.only)
+        pats = english_patterns()
+        found = {}
+        for f in sorted(os.listdir(TEXT_TRACE)):
+            if f[:-4] in UNTRANSLATED_SCENES:
+                continue
+            with open(os.path.join(TEXT_TRACE, f), encoding="utf-8", errors="replace") as fh:
+                for line in fh.read().split("\n"):
+                    t = line.strip()
+                    if not t or t in KEEP_ENGLISH:
+                        continue
+                    for rx, english in pats:
+                        if rx.match(t):
+                            found.setdefault(t, set()).add(f"{f[:-4]} <{english}>")
+                            break
+        for t, scenes in sorted(found.items()):
+            say(f"  English on screen: {t!r} ({', '.join(sorted(scenes))})")
+        for e in sorted(errors):
+            say("  ERROR", e)
+        say(f"{plat}: {len(frames)} frames, {len(found)} texts drawn past the catalogue; {time.monotonic() - t0:.1f} s")
+        return 1 if found or errors else 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def sha(path):
@@ -2694,6 +2878,8 @@ def main():
     g.add_argument("--update", metavar="PLATFORM", help="as --check")
     g.add_argument("--tour", metavar="PLATFORM")
     g.add_argument("--twice", metavar="PLATFORM", help="run the tour --runs times and compare")
+    g.add_argument("--untranslated", metavar="PLATFORM", help="every scene in a stand-in language: fails on a text "
+                   "drawn past the catalogue (rk3326, h700, r36s or all)")
     g.add_argument("--timing", metavar="PLATFORM", help="host timing of the tour, without sanitizers, one scene at a time")
     g.add_argument("--record", action="store_true", help="every reference in one command: --update all, then --update "
                                                           "sizes, the frames kept as out/layout/ref for --check's pictures")
@@ -2731,7 +2917,7 @@ def main():
         args.update = "sizes"
         rc |= cmd_sizes(args, True)
         return rc
-    plat_arg = args.check or args.update or args.tour or args.twice or args.timing
+    plat_arg = args.check or args.update or args.tour or args.twice or args.timing or args.untranslated
     if plat_arg == "sizes":
         if not (args.check or args.update):
             ap.error("sizes: with --check or --update")
@@ -2779,6 +2965,8 @@ def main():
             return cmd_twice(p, args)
         if args.timing:
             return cmd_timing(p, args)
+        if args.untranslated:
+            return cmd_untranslated(p, args)
         _, errors = cmd_tour(p, args)
         return 1 if errors else 0
 
@@ -2790,8 +2978,8 @@ def main():
             _tl.buf = None
 
     t0 = time.monotonic()
-    if len(plats) == 1:
-        return one(plats[0])
+    if len(plats) == 1 or args.untranslated:  # --untranslated: one stand-in catalogue at a time (LANG_DIR)
+        return max(one(p) for p in plats)
     rc = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(plats)) as ex:  # the platforms side by side
         for r, lines in ex.map(buffered, plats):

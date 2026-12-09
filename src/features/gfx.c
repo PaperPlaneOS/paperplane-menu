@@ -160,6 +160,7 @@ static void glyph(const struct pp_aafont *f, int x, int base, uint32_t cp, uint3
 int pp_aa_text(const struct pp_aafont *f, int x, int y, const char *s, pp_px c, int opacity)
 {
 	if (opacity <= 0) return x + pp_aa_width(f, s);
+	pp_text_trace(s, strlen(s));
 	unsigned op = op8(opacity);
 	const char *end = s + strlen(s);
 	int base = y + f->ascent;

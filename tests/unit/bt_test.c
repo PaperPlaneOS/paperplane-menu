@@ -15,27 +15,27 @@ void test_bt_parse(void)
 	CHECK(s.paired == 1 && s.connected == 1 && s.input == 1 && s.connected_name.len == 14 &&
 	      !memcmp(s.connected_name.b, "Pro Controller", 14));
 	char v[64];
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "Pro Controller");
 	/* Two controllers with their input ("<first name> +1"), three; the "+1" kept when the name is cut. */
 	s.input = 2;
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "Pro Controller +1");
 	s.input = 3;
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "Pro Controller +2");
 	s.input = 2;
-	pp_bt_row_value(&s, v, 12); /* 11 bytes and the NUL */
+	pp_bt_row_value(&s, v, sizeof v, 12); /* 11 bytes and the NUL */
 	CHECK_STR(v, "Pro Cont +1");
 	/* A link without the controller's input (a pairing's link): not shown as connected. */
 	t = "bt=on\npaired=1\nconnected=1\ninput=0\nconnected_name_hex=\n";
 	pp_bt_parse_summary(t, strlen(t), &s);
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "On");
 	t = "bt=off\nconnected=1\ninput=1\nconnected_name_hex=41\n"; /* nothing connected unless on */
 	pp_bt_parse_summary(t, strlen(t), &s);
 	CHECK(s.bt == BT_OFF && s.connected == 0 && s.input == 0 && s.connected_name.len == 0);
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "Off");
 	static const struct { const char *bt; const char *row; } rows[] = {
 		{ "starting", "Turning on..." }, { "on", "On" }, { "stopping", "Off" }, { "stuck", "Restart needed" }, { "nonsense", "Off" },
@@ -44,11 +44,11 @@ void test_bt_parse(void)
 		char line[48];
 		snprintf(line, sizeof line, "bt=%s\n", rows[i].bt);
 		pp_bt_parse_summary(line, strlen(line), &s);
-		pp_bt_row_value(&s, v, sizeof v);
+		pp_bt_row_value(&s, v, sizeof v, sizeof v);
 		CHECK_STR(v, rows[i].row);
 	}
 	memset(&s, 0, sizeof s); /* no file: off */
-	pp_bt_row_value(&s, v, sizeof v);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
 	CHECK_STR(v, "Off");
 	CHECK_EQ(pp_bt_icon_for(&s), BT_ICON_NONE);
 	/* The status bar's icon: on, also turning on; green only with a controller's input. */

@@ -861,7 +861,7 @@ static void view_cursor(int **sel, int **top)
 static const char *view_name(int i, size_t *shown, int *is_dir)
 {
 	if (ui.depth == 0) {
-		const char *t = i < pp_startup.n_systems ? pp_startup.systems[i]->sys->title : "Settings";
+		const char *t = i < pp_startup.n_systems ? pp_startup.systems[i]->sys->title : T("Settings");
 		*shown = strlen(t);
 		*is_dir = 0;
 		return t;
@@ -1884,7 +1884,7 @@ static void draw_artbook(void)
 		if (st == DIR_NEW || st == DIR_QUEUED) pp_worker_request(d);
 	}
 	char status[24];
-	struct cr_chrome ch = ab_chrome(status, "A Open    Start Settings    Power Off");
+	struct cr_chrome ch = ab_chrome(status, T("A Open    Start Settings    Power Off"));
 	if (g_abm.active && ab_t() >= 1
 #ifdef PP_HOST
 	    && !getenv("PP_ABN_FREEZE")
@@ -2351,7 +2351,7 @@ static void draw_settings(void)
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, "Bluetooth", col);
 			/* At most the columns the row shows after its two spaces, so that a "+1" is never cut off. */
 			size_t vcap = SET_VALUE_COLS - 2 + 1 < (int)sizeof value ? (size_t)(SET_VALUE_COLS - 2 + 1) : sizeof value;
-			pp_bt_row_value(bt_now(), value, vcap);
+			pp_bt_row_value(bt_now(), value, sizeof value, vcap);
 			snprintf(text, sizeof text, "  %s", value);
 		} else if (i == ROW_TAILSCALE || i == ROW_SYNCTHING) {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_TAILSCALE ? "Tailscale" : "Syncthing", col);

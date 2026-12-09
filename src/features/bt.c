@@ -12,6 +12,7 @@
 
 #include "bt.h"
 #include "device_facts.h"
+#include "lang.h"
 #include "pp.h"
 
 extern char **environ;
@@ -168,11 +169,12 @@ int pp_bt_screen_list(struct pp_bt_dev *devs, int n)
 	return k;
 }
 
-void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len)
+void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len, size_t name_len)
 {
-	if (!s->valid || s->bt == BT_OFF || s->bt == BT_STOPPING) { snprintf(out, len, "Off"); return; }
-	if (s->bt == BT_STARTING) { snprintf(out, len, "Turning on..."); return; }
-	if (s->bt == BT_STUCK) { snprintf(out, len, "Restart needed"); return; }
+	if (!s->valid || s->bt == BT_OFF || s->bt == BT_STOPPING) { snprintf(out, len, "%s", T("Off")); return; }
+	if (s->bt == BT_STARTING) { snprintf(out, len, "%s", T("Turning on...")); return; }
+	if (s->bt == BT_STUCK) { snprintf(out, len, "%s", T("Restart needed")); return; }
+	if (name_len < len) len = name_len;
 	if (s->input > 0 && s->connected_name.len) {
 		/* " +N" always shows: the name is cut to leave room for it (len: what the row can show, plus the NUL). */
 		char more[16] = "";
@@ -183,7 +185,7 @@ void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len)
 		memcpy(out + k, more, m + 1);
 		return;
 	}
-	snprintf(out, len, "On");
+	snprintf(out, len, "%s", T("On"));
 }
 
 enum pp_bt_icon pp_bt_icon_for(const struct pp_bt_summary *s)
@@ -311,8 +313,8 @@ int pp_bt_row_poll(uint64_t now, int force)
 		if (more > g_watch_until) g_watch_until = more;
 	}
 	char a[PP_BT_NAME_MAX + 1], b[PP_BT_NAME_MAX + 1];
-	pp_bt_row_value(&old, a, sizeof a);
-	pp_bt_row_value(&g_row, b, sizeof b);
+	pp_bt_row_value(&old, a, sizeof a, sizeof a);
+	pp_bt_row_value(&g_row, b, sizeof b, sizeof b);
 #ifdef PP_HOST
 	/* host tests only (script waitlog): the row's value or the status bar's icon changed (never the name) */
 	if (strcmp(a, b) != 0 || pp_bt_icon_for(&old) != pp_bt_icon_for(&g_row))

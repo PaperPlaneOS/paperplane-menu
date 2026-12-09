@@ -1,6 +1,12 @@
 /* PaperPlane menu: software drawing into the frame. GPL-2.0-only, see LICENSE. */
 #include <stdlib.h>
 #include <string.h>
+#ifdef PP_HOST
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <unistd.h>
+#endif
 
 #include "draw.h"
 #include "font_data.h"
@@ -100,8 +106,43 @@ static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
 	}
 }
 
+#ifdef PP_HOST
+void pp_text_trace(const char *s, size_t bytes)
+{
+	static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+	static int fd = -2;
+	static uint64_t seen[8192];
+	size_t n = strnlen(s, bytes);
+	if (n == 0 || n > 400) return;
+	uint64_t h = 1469598103934665603ull; /* FNV-1a, 0 kept for an empty slot */
+	for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 1099511628211ull;
+	if (!h) h = 1;
+	pthread_mutex_lock(&m);
+	if (fd == -2) {
+		const char *path = getenv("PP_TEXT_TRACE");
+		fd = path && *path ? open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644) : -1;
+	}
+	size_t k = (size_t)h & 8191;
+	int fresh = 0;
+	if (fd >= 0) {
+		for (size_t probe = 0; probe < 8192; probe++, k = (k + 1) & 8191) {
+			if (seen[k] == h) break;
+			if (!seen[k]) { seen[k] = h; fresh = 1; break; }
+		}
+	}
+	if (fresh) {
+		char line[402];
+		memcpy(line, s, n);
+		line[n] = '\n';
+		if (write(fd, line, n + 1) < 0) { /* a test's file: nothing to do on a failed write */ }
+	}
+	pthread_mutex_unlock(&m);
+}
+#endif
+
 const char *pp_text_n(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c)
 {
+	pp_text_trace(s, bytes);
 	const char *end = s + bytes;
 	for (int col = 0; col < max_cols && s < end && *s; col++) {
 		uint32_t cp = pp_utf8_next(&s, end);
@@ -142,6 +183,7 @@ static void glyph_clip(const struct pp_font *f, int x, int y, uint32_t cp, pp_px
 
 void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c)
 {
+	pp_text_trace(s, bytes);
 	const char *end = s + bytes;
 	for (int gx = x; s < end && *s && gx < x1; gx += f->w) {
 		uint32_t cp = pp_utf8_next(&s, end);

@@ -204,8 +204,8 @@ msgstr ""
 msgid "12-hour"
 msgstr ""
 
-#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr ""
 
@@ -213,8 +213,8 @@ msgstr ""
 msgid "24-hour"
 msgstr ""
 
-#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr ""
 
@@ -752,11 +752,11 @@ msgstr ""
 msgid "Set in retroarch-append.cfg"
 msgstr ""
 
-#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
 msgid "Restart needed"
 msgstr ""
 
-#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
 msgid "Turning on..."
 msgstr ""
 

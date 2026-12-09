@@ -206,8 +206,8 @@ msgstr "Perguntar"
 msgid "12-hour"
 msgstr "12 horas"
 
-#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr "Desligado"
 
@@ -215,8 +215,8 @@ msgstr "Desligado"
 msgid "24-hour"
 msgstr "24 horas"
 
-#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr "Ligado"
 
@@ -754,11 +754,11 @@ msgstr "%s é o botão de atalho"
 msgid "Set in retroarch-append.cfg"
 msgstr "Definido em retroarch-append.cfg"
 
-#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
 msgid "Restart needed"
 msgstr "Reinício necessário"
 
-#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
 msgid "Turning on..."
 msgstr "Ligando..."
 
