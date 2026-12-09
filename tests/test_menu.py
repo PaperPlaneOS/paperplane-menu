@@ -3895,7 +3895,8 @@ class TestDiagLogs(Base):
 
     def test_on_the_run_file_and_each_game_s_logs(self):
         self.settings("diagnostic_logs=on\n")
-        r = self.go(self.GAMES)
+        # The worker copies the second game's log after menu_back: waited for, not left to the 300 ms.
+        r = self.go(self.GAMES.replace("sleep 300\n", "waitlog diag_game_log emulator=retroarch game=2\nsleep 300\n"))
         with open(self.diag) as fh:
             self.assertEqual(fh.read(), "1\n", "the menu log's number: boot-00001.txt")
         self.assertIn("boot-00001.txt", os.listdir(self.logs))
