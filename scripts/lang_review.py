@@ -9,9 +9,11 @@ Max columns: the narrowest room the layout rules give the text at Normal text si
 (default out/host and out/host-h700); "-" where no rule checks the text whole (a name-length line, a text with a number
 filled in). Writes OUT_DIR/<code>.tsv."""
 import os
+import pty
 import re
 import subprocess
 import sys
+import termios
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -32,15 +34,41 @@ WHERE = {
 }
 
 
+def run_lines(argv, env, timeout):
+    """argv's stdout, on a terminal of its own: stdio then writes each printf'd line whole, so the menu's log lines
+    (src/core/log.c: written to stdout at once) fall between the rooms' lines, never inside one as with a pipe."""
+    master, slave = pty.openpty()
+    attrs = termios.tcgetattr(slave)
+    attrs[1] &= ~termios.OPOST  # "\n" as it is, not "\r\n"
+    termios.tcsetattr(slave, termios.TCSANOW, attrs)
+    p = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.DEVNULL)
+    os.close(slave)
+    chunks = []
+    try:
+        while True:
+            try:
+                data = os.read(master, 1 << 16)
+            except OSError:  # EIO: the terminal's last writer is gone (Linux)
+                break
+            if not data:
+                break
+            chunks.append(data)
+        p.wait(timeout=timeout)
+    finally:
+        os.close(master)
+        if p.poll() is None:
+            p.kill()
+    return b"".join(chunks).decode("utf-8", errors="replace").splitlines()
+
+
 def rooms(binaries):
     """{text: narrowest room at Normal} over the binaries, every language."""
     out = {}
     for b in binaries:
         env = dict(os.environ, PP_LAYOUT_CHECK="1", PP_LAYOUT_ROOMS="1", PP_LANG_DIR=os.path.join(ROOT, "out", "lang"),
                    PP_THEME_DIR=os.path.join(ROOT, "out", "theme", "art-book-next"))
-        r = subprocess.run([b], env=env, capture_output=True, text=True, timeout=300)
         pending = []
-        for line in r.stdout.splitlines():
+        for line in run_lines([b], env, 300):
             if line.startswith("layout_room "):
                 cols, _, text = line[len("layout_room "):].partition("\t")
                 pending.append((text, int(cols)))
