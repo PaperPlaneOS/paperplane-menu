@@ -1824,6 +1824,33 @@ static void draw_resume_picture(const struct pp_resume_screen *p, unsigned tint)
 	pp_sw_frame_draw(p, (W - ow) / 2, (H - oh) / 2, ow, oh, tint); /* where switcher.c's zoom ends */
 }
 
+/* Centred on the screen: word (body font, grey), name (title font, white; too long: the step below's title font where
+ * that fits, as the title bar does, else cut with "..."), and sys (body font, grey) when not NULL. */
+static void draw_word_and_name(const char *word, const char *name, const char *sys)
+{
+	int room = pp_screen.w - 2 * TEXT_X, body_max = room / pp_font_body.w;
+	int cols = (int)pp_utf8_cols(name, strlen(name));
+	const struct pp_font *tf = &pp_font_title;
+	int max = room / tf->w;
+	if (cols > max && LAY.step != PP_STEP_1 && cols <= room / smaller_title()->w) {
+		tf = smaller_title();
+		max = room / tf->w;
+	}
+	int gap = LAY.msg_line_h - pp_font_body.h;
+	if (gap < 0) gap = 0;
+	int block = pp_font_body.h + gap + pp_font_title.h + (sys ? gap + pp_font_body.h : 0);
+	int y = (pp_screen.h - block) / 2;
+	pp_text(&pp_font_body, (pp_screen.w - (int)strlen(word) * pp_font_body.w) / 2, y, word, COL_DIM);
+	y += pp_font_body.h + gap;
+	int shown = cols < max ? cols : max;
+	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), COL_TEXT);
+	if (!sys) return;
+	y += pp_font_title.h + gap;
+	cols = (int)pp_utf8_cols(sys, strlen(sys));
+	shown = cols < body_max ? cols : body_max;
+	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), COL_DIM);
+}
+
 /* Resuming from Recent games (pp_ui_resume_quiet): the frame alone, at full brightness; once the load is slow, the
  * Resuming box over it (pp_ui_resume_box, switcher.h). */
 static void draw_resuming(void)
@@ -1835,29 +1862,15 @@ static void draw_resuming(void)
 		return;
 	}
 	draw_resume_picture(ui.resume_pic, RESUME_TINT);
-	int room = pp_screen.w - 2 * TEXT_X, body_max = room / pp_font_body.w;
-	const char *name = ui.launching;
-	int cols = (int)pp_utf8_cols(name, strlen(name));
-	const struct pp_font *tf = &pp_font_title;
-	int max = room / tf->w;
-	if (cols > max && LAY.step != PP_STEP_1 && cols <= room / smaller_title()->w) {
-		tf = smaller_title();
-		max = room / tf->w;
-	}
-	int gap = LAY.msg_line_h - pp_font_body.h;
-	if (gap < 0) gap = 0;
-	int block = pp_font_body.h + gap + pp_font_title.h + gap + pp_font_body.h;
-	int y = (pp_screen.h - block) / 2;
-	static const char word[] = "Resuming";
-	pp_text(&pp_font_body, (pp_screen.w - (int)(sizeof word - 1) * pp_font_body.w) / 2, y, word, COL_DIM);
-	y += pp_font_body.h + gap;
-	int shown = cols < max ? cols : max;
-	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), COL_TEXT);
-	y += pp_font_title.h + gap;
-	const char *sys = ui.resume_system;
-	cols = (int)pp_utf8_cols(sys, strlen(sys));
-	shown = cols < body_max ? cols : body_max;
-	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), COL_DIM);
+	draw_word_and_name("Resuming", ui.launching, ui.resume_system);
+}
+
+/* A launch's Starting screen (pp_ui_launching): all black, no title bar, no theme; centred, "Starting" (body font,
+ * grey) and the game's name (title font, white), as the resume boot's screen without its picture and system. */
+static void draw_starting(void)
+{
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
+	draw_word_and_name("Starting", ui.launching, NULL);
 }
 
 /* Button hints, or a message (never a name, one line). */
@@ -2349,7 +2362,7 @@ void pp_ui_draw(void)
 		return;
 	}
 	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
-	if ((ui.launching[0] && ui.resuming) || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
+	if (ui.launching[0] || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
 		draw_screen();
 		art_hold_check();
 		return;
@@ -2436,8 +2449,7 @@ static void draw_screen(void)
 		return;
 	}
 	if (ui.launching[0]) {
-		draw_title("PaperPlane");
-		draw_center("Starting", ui.launching, NULL);
+		draw_starting();
 		return;
 	}
 	if (ui.busy[0]) {

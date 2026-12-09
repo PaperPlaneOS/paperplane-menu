@@ -108,10 +108,14 @@ int pp_sw_exit_running(void);
 void pp_sw_exit_draw(void);
 int pp_sw_exit_kind(void);
 void pp_sw_exit_end(void);
-/* A fade to black over SW_FADE_MS from a screen the caller drew (a launch from a list, main.c): under, of the screen's
- * size, is kept as pp_sw_exit_take keeps it (freed by pp_sw_exit_end); then pp_sw_exit_start and the rest as above, kind
- * 2. -1 (under freed) when there is none. */
-int pp_sw_exit_fade_from(pp_px *under);
+/* A fade over SW_FADE_MS from a screen the caller drew (a launch from a list, main.c): under, of the screen's size, is
+ * kept as pp_sw_exit_take keeps it (freed by pp_sw_exit_end); then pp_sw_exit_start and the rest as above, kind 2. It
+ * fades to black, or with over (of the screen's size, kept and freed alike; NULL for none) to that picture: a
+ * cross-fade. -1 (both freed) when there is no under. */
+int pp_sw_exit_fade_from(pp_px *under, pp_px *over);
+/* The fade's picture to end on (as pp_sw_exit_fade_from's over) for a fade already held (Y on Recent games); freed at
+ * once when no fade is held. */
+void pp_sw_exit_over(pp_px *over);
 /* The Resuming box over the game's frame (ui.c's Resuming screen, quiet), fading in over SW_FADE_MS (cubic-out).
  * pp_sw_box_start: its fade starts now. pp_sw_box_running: started and not faded in yet (host tests: PP_BOX_FREEZE
  * holds the fade at that point, never over). pp_sw_box_draw: the box over pp_frame, as far as it has faded in; whole

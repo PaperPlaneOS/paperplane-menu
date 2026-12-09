@@ -2609,6 +2609,7 @@ class TestResume(Base):
         self.assertIn("PP_RESUME_LOAD=" + self.state, self.ra_env())
         self.assertRegex(out, r"game_launch system=GBA core=\S+gpsp_libretro.so rom=.+ resume=1\n")  # nothing more: no test boot
         self.assertNotIn("PP_RESUME_TESTLOG", self.ra_env())
+        self.assertNotIn("PP_FADE_IN_MS", self.ra_env())  # the Resuming screen goes on into the game: no fade-in
         self.assertNotIn("resume_screen", out)
         # Before the menu's own start: no systems read, no sound set-up twice; the Resuming screen, no title bar.
         self.assertLess(ev.index("resume_found"), ev.index("resume_launch"))
@@ -3313,6 +3314,44 @@ class TestSwitcher(Base):
         out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_FAKE_GAME_SHOWN_MS": "400"})
         self.assertNotIn("launch_label", out)
         self.assertRegex(out, r"launch_fade kind=fade frames=\d+ label=0 why=shown .* box_frames=0\n")
+
+    def n64_card(self):
+        """The card with one Nintendo 64 game alone (a system slow to start, PP_SYS_F_SLOW_START)."""
+        os.remove(self.rom)
+        touch(os.path.join(self.games, "Roms", "N64", "Banjo-Kazooie.z64"), b"rom bytes")
+
+    def test_a_slow_system_crosses_into_starting_at_once(self):
+        # N64: the list fades while the Starting screen fades in (held half way: each byte the list's and the Starting
+        # screen's at the eased shares); at the fade's end the Starting screen whole, plain black with no title bar,
+        # and nothing more until the game: no label a second later.
+        self.n64_card()
+        script = "waitall\npress A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=done ")
+        self.assertNotIn("launch_label", out)
+        self.assertLess(out.index("game_spawn "), out.index("launch_fade "))
+        self.assertEqual(self.ra_env().get("PP_FADE_IN_MS"), "250")
+        panel = self.pixels("launching")
+        self.assertFalse(row_has_text(panel, 0, 60, b"\0\0\0"))  # black where the title bar would be
+        self.assertTrue(row_has_text(panel, 200, 340, b"\0\0\0"))  # "Starting" and the name
+        starting = self.fb("launching")
+        out = self.go(script, env={"FAKE_RA_SLEEP": "0.6", "PP_ABN_FREEZE": "0.5"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=ended ")
+        k = int((1 - (1 - 0.5 ** 3)) * 256 + 0.5)
+        self.assertEqual(self.fb("fade"), bytes((u * k + o * (256 - k)) >> 8 for u, o in zip(self.fb("list"), starting)))
+
+    def test_the_game_fades_in_only_after_a_start_in_black(self):
+        # RetroArch's fade-in (PP_FADE_IN_MS, patch 0010): after a list's launch and Y, not after A's zoom into the
+        # game's picture, whose resume picks up from it.
+        self.go(self.PLAY + "quit\n")
+        self.assertEqual(self.ra_env().get("PP_FADE_IN_MS"), "250")
+        self.zoom_card()
+        self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n")
+        self.assertIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertNotIn("PP_FADE_IN_MS", self.ra_env())
+        self.zoom_card()
+        self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.ra_env().get("PP_FADE_IN_MS"), "250")
 
     def test_a_state_that_does_not_load_starts_the_game_fresh(self):
         self.card((self.ROM, self.state, ppsc(16, 12)))

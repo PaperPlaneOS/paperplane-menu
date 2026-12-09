@@ -146,6 +146,7 @@ class TestPortLaunch(Ports):
         self.assertIn("PATH=/usr/bin:/bin:/usr/sbin:/sbin", env)
         self.assertFalse([e for e in env if e.startswith("MALLOC_ARENA_MAX=")])
         self.assertFalse([e for e in env if e.startswith("LIBGL_")])  # gl4es is PortMaster's choice (libgl_PaperPlane.txt)
+        self.assertFalse([e for e in env if e.startswith("PP_FADE_IN_MS=")])  # RetroArch's fade-in alone
         self.assertIn("TZ=UTC0", env)
         self.assertFalse([e for e in env if e.startswith("PP_RA_PORT_MAP=")])  # RetroArch's shared player 1: games only
         self.assertEqual(read(os.path.join(out, "pgid")).strip(), read(os.path.join(out, "pid")).strip())

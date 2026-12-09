@@ -237,6 +237,7 @@ class TestPspLaunch(Psp):
         self.assertEqual(os.path.realpath(read(os.path.join(self.out, "cwd")).strip()), os.path.realpath(self.psp))
         env = self.penv()
         self.assertNotIn("MALLOC_ARENA_MAX", env)
+        self.assertNotIn("PP_FADE_IN_MS", env)  # RetroArch's fade-in alone
         self.assertTrue(env["PP_SWITCHER_FRAME"].startswith(os.path.join(self.games, "PaperPlane", "recent") + "/"))
         self.assertIn("PP_SWITCHER_LABEL", env)
         self.assertNotIn("PP_RESUME_LOAD", env)

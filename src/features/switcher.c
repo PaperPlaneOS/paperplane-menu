@@ -81,6 +81,8 @@ static struct {
 	float off;
 	const struct pp_resume_screen *pic;
 	pp_px *under, accent;
+	pp_px *over; /* a fade's end other than black (pp_sw_exit_fade_from), rows over_y0..over_y1-1 not black */
+	int over_y0, over_y1;
 	int w, h;
 	struct sw_rect from, to;
 	unsigned from_tint;
@@ -808,6 +810,7 @@ void pp_sw_frame_draw(const struct pp_resume_screen *p, int x, int y, int w, int
 void pp_sw_exit_end(void)
 {
 	free(g_exit.under);
+	free(g_exit.over);
 	memset(&g_exit, 0, sizeof g_exit);
 	g_box.t0 = 0;
 }
@@ -861,15 +864,46 @@ int pp_sw_exit_take(pp_px *under, pp_px accent)
 	return 0;
 }
 
-int pp_sw_exit_fade_from(pp_px *under)
+int pp_sw_exit_fade_from(pp_px *under, pp_px *over)
 {
 	pp_sw_exit_end();
-	if (!under) return -1;
+	if (!under) {
+		free(over);
+		return -1;
+	}
 	g_exit.kind = 2;
 	g_exit.under = under;
 	g_exit.w = pp_screen.w;
 	g_exit.h = pp_screen.h;
+	pp_sw_exit_over(over);
 	return 0;
+}
+
+void pp_sw_exit_over(pp_px *over)
+{
+	free(g_exit.over);
+	g_exit.over = NULL;
+	if (over && (g_exit.kind != 2 || !g_exit.under)) {
+		free(over);
+		return;
+	}
+	if (over) {
+		const size_t W = (size_t)g_exit.w;
+		int y0 = 0, y1 = g_exit.h;
+		for (; y0 < y1; y0++) {
+			size_t x = 0;
+			while (x < W && !(over[(size_t)y0 * W + x] & 0xFFFFFFu)) x++;
+			if (x < W) break;
+		}
+		for (; y1 > y0; y1--) {
+			size_t x = 0;
+			while (x < W && !(over[(size_t)(y1 - 1) * W + x] & 0xFFFFFFu)) x++;
+			if (x < W) break;
+		}
+		g_exit.over = over;
+		g_exit.over_y0 = y0;
+		g_exit.over_y1 = y1;
+	}
 }
 
 void pp_sw_exit_start(void)
@@ -940,6 +974,21 @@ void pp_sw_exit_draw(void)
 	if (g_exit.hide) {
 		const struct sw_rect a = g_exit.from, b = g_exit.to;
 		r = (struct sw_rect){ lerp(a.x, b.x, e), lerp(a.y, b.y, e), lerp(a.w, b.w, e), lerp(a.h, b.h, e) };
+	}
+	if (g_exit.over) { /* to a picture of its own: each pixel (under * k + over * (256 - k)) / 256 */
+		const unsigned j = 256 - k;
+		for (int y = 0; y < H; y++) {
+			if (y < g_exit.over_y0 || y >= g_exit.over_y1) {
+				dim_run(y, 0, W, k);
+				continue;
+			}
+			const pp_px *u = g_exit.under + (size_t)y * (size_t)W, *v = g_exit.over + (size_t)y * (size_t)W;
+			pp_px *d = pp_frame + (size_t)y * (size_t)W;
+			for (int x = 0; x < W; x++)
+				d[x] = ((((u[x] & 0xFF00FFu) * k + (v[x] & 0xFF00FFu) * j) >> 8) & 0xFF00FFu) |
+				       ((((u[x] & 0xFF00u) * k + (v[x] & 0xFF00u) * j) >> 8) & 0xFF00u);
+		}
+		return;
 	}
 	/* The screen under the picture fades to black; the picture's own pixels are drawn over, so skipped here. */
 	const int px0 = r.x < 0 ? 0 : r.x > W ? W : r.x, px1 = r.x + r.w < 0 ? 0 : r.x + r.w > W ? W : r.x + r.w;

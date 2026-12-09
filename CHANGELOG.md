@@ -39,9 +39,10 @@ What changed in the PaperPlane menu, newest first.
   frame each exited on: A resumes, Y restarts, X removes, Left/Right slide between them. A zooms the picture to where
   the game appears while it loads; Y fades to black. Every game's exit saves its state for it (Settings > Game
   switcher, on by default; off keeps exits fast).
-- **Starting a game:** the screen fades to black while the game starts, with no wait added; "Starting" and the
-  game's name fade in only when the game takes more than a second. The same for ports, standalone PSP games,
-  RetroArch's own menu, and Y in Recent games.
+- **Starting a game:** the screen fades to black while the game starts, with no wait added, and the game fades in
+  from black over its first quarter second. "Starting" and the game's name, on black, fade in only when the game
+  takes more than a second; for Nintendo 64, Dreamcast and PSP games at once, as the screen fades. The same for
+  ports, standalone PSP games, RetroArch's own menu, and Y in Recent games (the fade-in in RetroArch only).
 - **Input test:** Settings > Input test shows every button and stick the device has, lit while held.
 - **Themes:** Settings > Theme: Hangar - List (the default), Hangar - Grid, or Art Book Next, a carousel of the
   systems' artwork.

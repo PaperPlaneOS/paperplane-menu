@@ -4453,6 +4453,31 @@ class TestHdmi(Sleepy):
         px = lambda x: row[x * 4:x * 4 + 3]
         self.assertEqual((px(99), px(100), px(1179), px(1180)), (bytes(3), b"\0\xff\0", b"\0\xff\0", bytes(3)))
 
+    def test_a_launch_from_a_list_on_the_tv(self):
+        """On the TV as on the panel: the list fades to black at the TV's size (held half way), a start past a second
+        shows the plain Starting screen at the TV's size (black, no title bar), and RetroArch is asked to fade the game
+        in. Once the game's picture is up, the menu after the game is in the TV's buffer."""
+        self.cable(True)
+        write(os.path.join(self.games, "Roms", "GBA", "Game.gba"), "")
+        script = self.UP_TV + "press A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
+        self.hgo(script, env={"PP_ABN_FREEZE": "0.5"})
+        k = int((1 - (1 - 0.5 ** 3)) * 256 + 0.5)
+        self.assertEqual(len(self.tv_frame("fade")), TV_W * TV_H * 4)
+        rgb = lambda f: bytes(b for i, b in enumerate(f) if i % 4 != 3)  # the scanout's fourth byte is not colour
+        self.assertEqual(rgb(self.tv_frame("fade")), bytes(b * k >> 8 for b in rgb(self.tv_frame("list"))))
+        out = self.hgo(script, env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "80"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=1 why=done ")
+        starting = self.tv_frame("launching")
+        self.assertEqual(len(starting), TV_W * TV_H * 4)
+        self.assertEqual(set(rgb(starting[:100 * TV_W * 4])), {0})  # black where the title bar would be
+        self.assertNotEqual(set(rgb(starting[300 * TV_W * 4:420 * TV_W * 4])), {0})  # the two lines
+        self.assertIn("PP_FADE_IN_MS=250", read(os.path.join(self.run_dir, "ra-env")))
+        out = self.hgo(script, env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "40", "FAKE_RA_END_RC": "0",
+                                    "PP_FAKE_GAME_SHOWN_MS": "400"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=shown ")
+        body = slice(100 * TV_W * 4, TV_H * TV_W * 4)
+        self.assertEqual(self.tv_frame("restored")[body], self.tv_frame("back")[body])
+
     def test_after_a_game_on_the_tv_the_menu_not_the_launch_frame(self):
         """On the TV as on the panel: once the game's picture is up the menu's screen after the game is in the TV's
         buffer, so RetroArch's restore at its exit shows that ("restored"), never the zoom's picture (the frame's green

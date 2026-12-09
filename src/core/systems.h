@@ -17,13 +17,16 @@ struct pp_system {
 	 * PP_SYS_F_BIOS_FOLDER: RetroArch's system folder is always Bios/<folder>, made when missing (main.c
 	 * write_runtime_cfg), never Bios/: its core keeps its files in a folder of its own under the system folder
 	 * (Flycast VL: dc/), and on vfat, whose names have no case, a Bios/dc made with Bios/ as the system folder would
-	 * then be taken for Bios/DC. A row without any has 0. */
+	 * then be taken for Bios/DC.
+	 * PP_SYS_F_SLOW_START: its games take a second or more to start (Nintendo 64, Dreamcast, PSP): the launch's Starting
+	 * screen fades in with the fade to black, not a second after the key (main.c run_game). A row without any has 0. */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
 #define PP_SYS_F_GPU_TOP 2u
 #define PP_SYS_F_GAME_CARDS 4u
 #define PP_SYS_F_BIOS_FOLDER 8u
+#define PP_SYS_F_SLOW_START 16u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's

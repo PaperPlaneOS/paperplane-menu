@@ -152,6 +152,15 @@ static const struct pp_resume_screen *g_sw_pic;
  * (handle_press), 0 once a launch has taken it. */
 static int g_sw_exit, g_launch_fade;
 static uint64_t g_sw_key_ms, g_press_ms;
+/* g_launch_slow: the fade is a cross-fade into the Starting screen, drawn whole at its end (a system whose games are
+ * slow to start, PP_SYS_F_SLOW_START), not black with the Starting screen a second after the key. */
+static int g_launch_slow;
+/* RetroArch's game fades in from black over its first PP_GAME_FADE_IN_MS (patch 0010, PP_FADE_IN_MS in its
+ * environment) after a start that ended in black: a fade or the Starting screen, never the Resuming screen, whose
+ * picture goes on into the game's. It hides the blank frames many cores show first (the GBA's white, the NES's and the
+ * PC Engine's grey). The brightness rises as the square of the time, so those first frames stay nearly black. */
+#define PP_GAME_FADE_IN_MS "250"
+static int g_fade_in;
 static struct { int frames, after, label, box; } g_swx;
 
 /* A port (ports.h) runs in its own process group, the pid its id: a stop or kill goes to the whole group
@@ -1559,7 +1568,7 @@ static char **game_environment(void)
 #endif
 	size_t n = 0;
 	while (environ[n]) n++;
-	char **env = calloc(n + 8 + SC_ENV, sizeof *env);
+	char **env = calloc(n + 9 + SC_ENV, sizeof *env);
 	if (!env) return environ;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -1573,8 +1582,10 @@ static char **game_environment(void)
 		if (!strncmp(environ[i], "PP_RESUME_LOAD=", 15) || !strncmp(environ[i], "PP_RESUME_TESTLOG=", 18)) continue;
 		if (!strncmp(environ[i], "PP_RA_PORT_MAP=", 15)) continue;
 		if (!strncmp(environ[i], "PP_SWITCHER_", 12)) continue;
+		if (!strncmp(environ[i], "PP_FADE_IN_MS=", 14)) continue;
 		env[k++] = environ[i];
 	}
+	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
 	if (with_ld) env[k++] = ld;
 	env[k++] = tz;
@@ -1993,8 +2004,10 @@ static int resume_late_picture(const struct pp_launch_req *req, uint64_t t_launc
  * with the blank where the card was open at the launch). Then, after the zoom, the Resuming screen's picture alone
  * (pp_ui_resume_quiet: the zoom's last frame), at full brightness, and SW_LABEL_MS after A the Resuming box fading in
  * over it (pp_ui_resume_box), a frame each refresh; after the fade, black (pp_ui_launch_dark), and SW_LABEL_MS after
- * the key the Starting screen fading in from black over SW_FADE_MS, a frame each refresh. A game up within SW_LABEL_MS
- * is never preceded by a label. The game starts before the first frame is drawn: nothing here is in its way.
+ * the key the Starting screen fading in from black over SW_FADE_MS, a frame each refresh; for a system slow to start
+ * (g_launch_slow) the fade crosses into the Starting screen instead, drawn whole at its end. Otherwise a game up
+ * within SW_LABEL_MS is never preceded by a label. The game starts before the first frame is drawn: nothing here is in
+ * its way.
  * Each frame is drawn only after pp_display_shown has said the menu's buffer is still on the CRTC: nothing is drawn
  * once RetroArch's picture is up, or once the game has ended. Returns the ms to the next call, or -1 when it is over. */
 #define SW_LABEL_MS 1000
@@ -2049,7 +2062,7 @@ static void switcher_exit_end(const char *why)
 	             g_sw_exit == 1 ? "zoom" : "fade", g_swx.frames, g_swx.label, why,
 	             (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
 	pp_sw_exit_end();
-	g_sw_exit = g_launch_fade = 0;
+	g_sw_exit = g_launch_fade = g_launch_slow = 0;
 	vsync_stop();
 	/* RetroArch's picture is up: the menu's screen after the game into the menu's buffer, off screen now. */
 	if (!strcmp(why, "shown") && g_up_watch) game_up_draw();
@@ -2082,11 +2095,16 @@ static int switcher_exit_tick(void)
 		return -1;
 	}
 	g_vsync_pass = 0;
-	if (!g_swx.after) { /* the zoom's last frame, or the fade's: black */
+	if (!g_swx.after) { /* the zoom's last frame, or the fade's: black, or the Starting screen it crossed into */
 		g_swx.after = 1;
-		if (g_sw_exit == 2) pp_ui_launch_dark(1);
+		if (g_sw_exit == 2 && !g_launch_slow) pp_ui_launch_dark(1);
 		redraw();
-		pp_display_snapshot(g_display, g_sw_exit == 1 ? "resuming" : "faded"); /* host tests only */
+		pp_display_snapshot(g_display, g_sw_exit == 1 ? "resuming" : !g_launch_slow ? "faded"
+		                               : g_launch_fade ? "launching" : "starting"); /* host tests only */
+		if (g_launch_slow) {
+			switcher_exit_end("done");
+			return -1;
+		}
 		return (int)(now < label_at ? label_at - now : 0);
 	}
 	if (!g_swx.label) { /* still loading: the Resuming box, or the Starting screen, fades in */
@@ -2110,6 +2128,18 @@ static int switcher_exit_tick(void)
 	}
 	uint64_t us = mono_us();
 	return us >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
+}
+
+/* The Starting screen (ui.c, the launch's title set) drawn into a buffer of the screen's size, for a fade to end on;
+ * NULL when there is no room. */
+static pp_px *starting_picture(void)
+{
+	pp_px *buf = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *buf), *keep = pp_frame;
+	if (!buf) return NULL;
+	pp_frame = buf;
+	pp_ui_draw();
+	pp_frame = keep;
+	return buf;
 }
 
 /* Back in the menu at the same place: the menu keeps running through the game, with its
@@ -2189,6 +2219,10 @@ static void run_game(const struct pp_launch_req *req)
 	 * fades to black as Y's fade, on KMS (decided after the hand-over below). The resume boot's launch and the game again
 	 * after an output change: their Resuming screen at once. */
 	int fade = !g_sw_exit && !g_resume_launch && !g_switch_launch && !g_sw_resume;
+	/* N64, Dreamcast, PSP: the Starting screen fades in with the fade to black (g_launch_slow). */
+	const int slow = req && (req->sys->flags & PP_SYS_F_SLOW_START);
+	/* A RetroArch game after a start that ends in black fades in (PP_GAME_FADE_IN_MS); not after the Resuming screen. */
+	g_fade_in = req && !own && !g_resume_launch && !g_switch_launch && !g_sw_resume;
 	if (!g_sw_exit && !fade) {
 		g_vsync_skip = 1; /* "Resuming" at once: no wait on the way into a game */
 		redraw();
@@ -2295,6 +2329,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (port) pid = spawn_port(req);
 	else if (sa) pid = spawn_sa(req);
 	else pid = spawn_game(req, core, runtime_cfg);
+	g_fade_in = 0;
 	if (pid < 0) pp_log("fork: %s", strerror(errno));
 	/* The menu's key-to-start time: nothing is drawn between the key and here on KMS. -1: no key asked for it. */
 	pp_log_event("game_spawn", "since_key_ms=%lld", key_ms ? (long long)(pp_now_ms() - key_ms) : -1LL);
@@ -2307,9 +2342,10 @@ static void run_game(const struct pp_launch_req *req)
 		const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
 		pp_px *under = malloc(px * sizeof *under);
 		if (under) memcpy(under, pp_frame, px * sizeof *under);
-		if (pp_sw_exit_fade_from(under) == 0) {
+		if (pp_sw_exit_fade_from(under, slow && under ? starting_picture() : NULL) == 0) {
 			g_sw_exit = 2;
 			g_launch_fade = 1;
+			g_launch_slow = slow;
 			g_sw_key_ms = key_ms ? key_ms : t_launch; /* a launch after a state that did not load: from now */
 		} else {
 			redraw(); /* no room for it: the Starting screen, as before */
@@ -2317,6 +2353,9 @@ static void run_game(const struct pp_launch_req *req)
 		}
 	} else if (fade) {
 		vsync_stop();
+	} else if (g_sw_exit == 2 && slow && pid > 0) { /* Y on Recent games: into the Starting screen as well */
+		pp_sw_exit_over(starting_picture());
+		g_launch_slow = 1;
 	}
 	if (g_sw_exit && pid > 0) pp_sw_exit_start();
 	else switcher_exit_end("no_game");
