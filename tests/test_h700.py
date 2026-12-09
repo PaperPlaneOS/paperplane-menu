@@ -285,7 +285,7 @@ class TestScreens(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         for name, png in (("systems", "04-systems-list"), ("games", "05-game-list"),
                           ("longname", "06-game-long-name"), ("folder", "07-folder-selected"),
-                          ("empty", "08-empty-folder"), ("launching", "09-launching"),
+                          ("empty", "08-empty-folder"), ("fade", "09-launch-fade"),
                           ("back", "10-back-from-game"), ("settings", "11-settings"),
                           ("settings-last", "12-settings-last-row"), ("settings-changed", "13-settings-changed"),
                           ("light", "14-brightness-osd"), ("power", "15-power-off-dialog")):

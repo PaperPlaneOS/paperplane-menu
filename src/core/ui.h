@@ -82,6 +82,9 @@ int pp_ui_bt_row_shown(void);
 /* Settings > Network shows the Tailscale and Syncthing rows (netapps_screen.h pp_nsc_row_poll while it does). */
 int pp_ui_net_rows_shown(void);
 void pp_ui_launching(const char *title);
+/* The Starting screen of a launch faded from a list (main.c): 1 all black (the fade's end), 2 fading in from black on the
+ * Resuming box's clock (switcher.h pp_sw_box_*), 0 drawn whole. Ended by pp_ui_launch_done. */
+void pp_ui_launch_dark(int dark);
 /* A screen of one line while something runs that the menu waits for (Install PortMaster); NULL ends it. */
 void pp_ui_busy(const char *text);
 /* The resume boot's launch: its own screen, all black, no title bar: "Resuming", the game's name (title font), the

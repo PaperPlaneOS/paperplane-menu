@@ -134,6 +134,9 @@ class TestPortLaunch(Ports):
                     env={"MALLOC_ARENA_MAX": "1", "PATH": "/bin:/usr/bin", "HOME": "/run/user/0",
                          "PP_RA_PORT_MAP": "0,0,1,2"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        # As a game's launch: the port starts, then the list fades to black while it does.
+        self.assertLess(r.stdout.index("port_launch "), r.stdout.index("game_spawn since_key_ms="))
+        self.assertRegex(r.stdout, r"launch_fade kind=fade frames=\d+ label=\d why=\w+ ")
         out = os.path.join(self.run_dir, "port")
         script = os.path.join(self.ports, "Game.sh")
         self.assertEqual(read(os.path.join(out, "args")), script + "\n")

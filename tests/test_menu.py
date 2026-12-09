@@ -431,7 +431,7 @@ class TestLaunch(Base):
         # Same place: pixel for pixel, the same screen.
         self.assertEqual(self.pixels("before"), self.pixels("after"))
         self.keep("before", "20-before-game")
-        self.keep("launching", "21-launching")
+        self.keep("fade", "21-fade")
         self.keep("after", "22-back-from-game")
         # On the card, for the Mac.
         logs = os.path.join(self.games, "PaperPlane", "logs")
@@ -2372,6 +2372,10 @@ class TestRetroArchSettings(Base):
         for name in ("ra_menu_launch", "game_exit", "menu_back"):
             self.assertIn(name, ev, r.stdout)
         self.assertNotIn("game_launch", ev)
+        # As a game's launch: RetroArch starts, then Settings fades to black while it does.
+        self.assertRegex(r.stdout, r"game_spawn since_key_ms=\d+\n")
+        self.assertRegex(r.stdout, r"launch_fade kind=fade frames=\d+ label=0 why=ended ")
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "launching.fb")))
         a = self.args()
         self.assertEqual(a[:4], ["--verbose", "--config", "/cfg/retroarch.cfg", "--appendconfig"])
         self.assertEqual(a[5], "--menu")
@@ -2594,7 +2598,8 @@ class TestResume(Base):
 
     def test_next_start_goes_straight_back_into_the_game(self):
         self.hold()
-        os.remove(os.path.join(self.frames, "launching.fb"))  # the first run's "Starting"
+        if os.path.exists(os.path.join(self.frames, "launching.fb")):
+            os.remove(os.path.join(self.frames, "launching.fb"))  # the first run's Starting, if it came
         out = self.boot("ingame sleep 300\n" + self.AFTER + "snap after\nquit\n")
         with open(os.path.join(self.frames, "after.fb"), "rb") as fh:
             resumed = fh.read()
@@ -2809,7 +2814,8 @@ class TestResume(Base):
         with open(good, "rb") as fh:
             data = fh.read()
         self.hold()
-        os.remove(os.path.join(self.frames, "launching.fb"))
+        if os.path.exists(os.path.join(self.frames, "launching.fb")):
+            os.remove(os.path.join(self.frames, "launching.fb"))
         self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n")
         plain = self.pixels("launching")
         for bad in (data[:-1], data.replace(b"PPSC\x02", b"PPSC\x01"), data[:24]):  # cut, an older version, no pixels
@@ -3232,19 +3238,21 @@ class TestSwitcher(Base):
         self.zoom_card()
         self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "100"})
         self.assertEqual(self.fb("restored")[body], self.fb("back")[body])
-        # A launch from a list.
+        # A launch from a list: up during its fade.
         out = self.go(self.PLAY + "quit\n", env={"FAKE_RA_SLEEP": "0.6", "PP_FAKE_GAME_SHOWN_MS": "100"})
-        self.assertNotEqual(self.fb("restored"), self.fb("launching"))
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=shown ")
+        self.assertNotEqual(self.fb("restored"), self.fb("fade"))
         self.assertEqual(self.fb("restored")[body], self.fb("back")[body])
-        # The game's picture never up: the buffer is what was on screen all along, nothing is drawn into it.
+        # The game's picture never up: the buffer is what was on screen last, the fade's end, nothing drawn after it.
         os.remove(os.path.join(self.frames, "game-up.fb"))
         self.go(self.PLAY + "quit\n", env={"FAKE_RA_SLEEP": "0.3"})
-        self.assertEqual(self.fb("restored"), self.fb("launching"))
+        self.assertEqual(self.fb("restored"), self.fb("faded"))
+        self.assertEqual(set(self.fb("faded")), {0})
         self.assertFalse(os.path.exists(os.path.join(self.frames, "game-up.fb")))
 
     def test_y_fades_to_black_then_starting(self):
-        # Y: the screen fades to black while RetroArch starts (held half way: each pixel at the eased share), then the
-        # Starting screen of a launch from a list; the game fresh.
+        # Y: the screen fades to black while RetroArch starts (held half way: each pixel at the eased share), black to
+        # the second after Y, then the Starting screen as a launch from a list's; the game fresh.
         self.zoom_card()
         out = self.go(self.OPEN + "snap open\npress Y\nwaitlog menu_back\nquit\n", env={"PP_ABN_FREEZE": "0.5"})
         self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
@@ -3253,11 +3261,58 @@ class TestSwitcher(Base):
         self.assertEqual(self.fb("fade"), bytes(b * k >> 8 for b in self.fb("open")))
         self.zoom_card()
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6"})
-        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=done ")
+        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
+        self.assertNotIn("switcher_label", out)
+        self.assertEqual(set(self.fb("faded")), {0})
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "starting.fb")))
+        self.zoom_card()
+        out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "1.6"})
+        self.assertGreaterEqual(int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1)), 1000)
+        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=1 why=done ")
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         panel = self.pixels("starting")
         bg = panel[(300 * 720 + 5) * 4:(300 * 720 + 5) * 4 + 3]
         self.assertTrue(row_has_text(panel, 200, 340, bg))  # "Starting" and the name
+
+    def test_a_launch_from_a_list_fades_while_retroarch_starts(self):
+        # A from a list: nothing drawn between the key and RetroArch's start (game_spawn, the menu's own time from the
+        # key); then the screen as it was fades to black (held half way: each pixel at the eased share, as Y's fade).
+        out = self.go("waitall\npress A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n",
+                      env={"PP_ABN_FREEZE": "0.5", "pp_testlog": "1"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=ended ")
+        self.assertRegex(out, r"launch_anim moves=1 frames=[1-9]")
+        self.assertRegex(out, r"game_spawn since_key_ms=\d+\n")
+        self.assertLess(out.index("game_launch system="), out.index("game_spawn "))
+        self.assertLess(out.index("game_spawn "), out.index("launch_anim "))
+        self.assertNotIn("switcher_exit", out)  # a list's launch, not Recent games'
+        self.assertFalse(os.path.exists(os.path.join(self.frames, "launching.fb")))
+        k = int((1 - (1 - 0.5 ** 3)) * 256 + 0.5)
+        self.assertEqual(self.fb("fade"), bytes(b * k >> 8 for b in self.fb("list")))
+
+    def test_a_slow_start_shows_starting_after_a_second(self):
+        # A start past SW_LABEL_MS: black after the fade, then from a second after A the Starting screen fades in from
+        # black (held part way: each byte the whole screen's at the eased share), a frame each refresh, and stays.
+        script = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.assertEqual(set(self.fb("faded")), {0})
+        since = int(re.search(r"launch_label since_key_ms=(\d+)", out).group(1))
+        self.assertGreaterEqual(since, 1000)
+        m = re.search(r"launch_fade kind=fade frames=\d+ label=1 why=done since_key_ms=(\d+) box_frames=(\d+)\n", out)
+        self.assertTrue(m, out)
+        self.assertGreaterEqual(int(m.group(1)) - since, 150)
+        self.assertGreater(int(m.group(2)), 1)
+        whole = self.fb("launching")
+        panel = self.pixels("launching")
+        bg = panel[(300 * 720 + 5) * 4:(300 * 720 + 5) * 4 + 3]
+        self.assertTrue(row_has_text(panel, 200, 340, bg))  # "Starting" and the name
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_BOX_FREEZE": "0.5"})
+        self.assertRegex(out, r"launch_fade kind=fade frames=\d+ label=1 why=ended ")
+        a = int((1 - 0.5 ** 3) * 256 + 0.5)
+        self.assertEqual(self.fb("box-fade"), bytes(w * a >> 8 for w in whole))
+        # The game up before the second: no label, nothing more drawn.
+        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_FAKE_GAME_SHOWN_MS": "400"})
+        self.assertNotIn("launch_label", out)
+        self.assertRegex(out, r"launch_fade kind=fade frames=\d+ label=0 why=shown .* box_frames=0\n")
 
     def test_a_state_that_does_not_load_starts_the_game_fresh(self):
         self.card((self.ROM, self.state, ppsc(16, 12)))

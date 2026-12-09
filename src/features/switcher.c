@@ -861,6 +861,17 @@ int pp_sw_exit_take(pp_px *under, pp_px accent)
 	return 0;
 }
 
+int pp_sw_exit_fade_from(pp_px *under)
+{
+	pp_sw_exit_end();
+	if (!under) return -1;
+	g_exit.kind = 2;
+	g_exit.under = under;
+	g_exit.w = pp_screen.w;
+	g_exit.h = pp_screen.h;
+	return 0;
+}
+
 void pp_sw_exit_start(void)
 {
 	if (g_exit.under) g_exit.t0 = pp_now_ms();
@@ -1066,14 +1077,31 @@ int pp_sw_box_running(void)
 	return g_box.t0 && (box_freeze() || pp_now_ms() - g_box.t0 < SW_FADE_MS);
 }
 
+/* The box's share now, 0..256 (cubic-out over SW_FADE_MS; held by PP_BOX_FREEZE on the host). */
+static unsigned box_alpha(void)
+{
+	const char *f = box_freeze();
+	float t = !g_box.t0 ? 1 : f ? (float)atof(f) : (float)(pp_now_ms() - g_box.t0) / SW_FADE_MS;
+	return (unsigned)(ease(t) * 256 + 0.5f);
+}
+
+void pp_sw_box_fade_screen(void)
+{
+	const unsigned a = box_alpha();
+	const int W = pp_screen.w;
+	if (a >= 256) return;
+	for (int y = 0; y < pp_screen.h; y++) {
+		pp_px *row = pp_frame + (size_t)y * (size_t)W;
+		for (int x = 0; x < W; x++) row[x] = dim(row[x], a);
+	}
+}
+
 void pp_sw_box_draw(void)
 {
 	int w, h, x, y;
 	label_place(SW_RESUMING, &w, &h, &x, &y);
 	if (x < 0 || y < 0) return;
-	const char *f = box_freeze();
-	float t = !g_box.t0 ? 1 : f ? (float)atof(f) : (float)(pp_now_ms() - g_box.t0) / SW_FADE_MS;
-	const unsigned a = (unsigned)(ease(t) * 256 + 0.5f);
+	const unsigned a = box_alpha();
 	pp_px *buf = malloc((size_t)w * (size_t)h * sizeof *buf);
 	if (!buf) return;
 	label_paint(SW_RESUMING, buf, w, h);

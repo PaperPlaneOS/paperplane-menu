@@ -108,6 +108,10 @@ int pp_sw_exit_running(void);
 void pp_sw_exit_draw(void);
 int pp_sw_exit_kind(void);
 void pp_sw_exit_end(void);
+/* A fade to black over SW_FADE_MS from a screen the caller drew (a launch from a list, main.c): under, of the screen's
+ * size, is kept as pp_sw_exit_take keeps it (freed by pp_sw_exit_end); then pp_sw_exit_start and the rest as above, kind
+ * 2. -1 (under freed) when there is none. */
+int pp_sw_exit_fade_from(pp_px *under);
 /* The Resuming box over the game's frame (ui.c's Resuming screen, quiet), fading in over SW_FADE_MS (cubic-out).
  * pp_sw_box_start: its fade starts now. pp_sw_box_running: started and not faded in yet (host tests: PP_BOX_FREEZE
  * holds the fade at that point, never over). pp_sw_box_draw: the box over pp_frame, as far as it has faded in; whole
@@ -115,6 +119,8 @@ void pp_sw_exit_end(void);
 void pp_sw_box_start(void);
 int pp_sw_box_running(void);
 void pp_sw_box_draw(void);
+/* The Starting screen in pp_frame fading in from black on the box's clock: each pixel at the box's share. */
+void pp_sw_box_fade_screen(void);
 /* p scaled to w x h at x, y (cut by the screen's sides), each pixel the source pixel under its centre, at tint / 256
  * of its brightness: the switcher's pictures' mapping, and the Resuming screen's (ui.c). */
 void pp_sw_frame_draw(const struct pp_resume_screen *p, int x, int y, int w, int h, unsigned tint);

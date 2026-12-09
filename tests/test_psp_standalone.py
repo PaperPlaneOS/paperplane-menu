@@ -228,6 +228,8 @@ class TestPspLaunch(Psp):
                                  "SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE": "hw:0"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
+        self.assertRegex(r.stdout, r"game_spawn since_key_ms=\d+\n")
+        self.assertRegex(r.stdout, r"launch_fade kind=fade frames=\d+ label=\d why=\w+ ")  # as RetroArch's start
         self.assertRegex(r.stdout, r" game_exit rc=0 ")
         self.assertNotIn("host banner", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))

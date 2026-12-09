@@ -411,6 +411,7 @@ static struct {
 	const struct pp_resume_screen *resume_pic; /* its background, or NULL (pp_ui_resume_picture) */
 	int resume_quiet; /* the picture alone (pp_ui_resume_quiet) */
 	int resume_box;   /* and the Resuming box over it (pp_ui_resume_box) */
+	int launch_dark;  /* the Starting screen black or fading in (pp_ui_launch_dark) */
 	struct pp_dir *known;
 	int repeating;
 	int settings_open;
@@ -2335,6 +2336,18 @@ void pp_ui_draw(void)
 		pp_sw_exit_draw();
 		return;
 	}
+	if (ui.launching[0] && !ui.resuming && ui.launch_dark) { /* after a launch's fade: black, or Starting fading in */
+		const int dark = ui.launch_dark;
+		if (dark == 1) {
+			pp_fill(0, 0, pp_screen.w, pp_screen.h, 0x000000);
+			return;
+		}
+		ui.launch_dark = 0;
+		pp_ui_draw();
+		ui.launch_dark = dark;
+		pp_sw_box_fade_screen();
+		return;
+	}
 	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
 	if ((ui.launching[0] && ui.resuming) || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
 		draw_screen();
@@ -2576,6 +2589,7 @@ void pp_ui_resuming(const char *title, const char *system)
 void pp_ui_resume_picture(const struct pp_resume_screen *pic) { ui.resume_pic = pic; }
 void pp_ui_resume_quiet(int quiet) { ui.resume_quiet = quiet; }
 void pp_ui_resume_box(int on) { ui.resume_box = on; }
+void pp_ui_launch_dark(int dark) { ui.launch_dark = dark; }
 void pp_ui_switcher_close(void)
 {
 	if (!pp_sw_active()) return;
@@ -2606,6 +2620,7 @@ void pp_ui_launch_done(void)
 	ui.resume_pic = NULL;
 	ui.resume_quiet = 0;
 	ui.resume_box = 0;
+	ui.launch_dark = 0;
 }
 void pp_ui_busy(const char *text) { snprintf(ui.busy, sizeof ui.busy, "%s", text ? text : ""); }
 void pp_ui_powering_off(void) { ui.overlay = OV_POWERING; }

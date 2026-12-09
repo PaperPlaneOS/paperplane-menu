@@ -838,6 +838,7 @@ def _launch(c):
     few_systems(c)
     c.games_in("GBA", *LONG_GAMES[:3])
     c.auto += ["launching", "back"]
+    c.env["FAKE_RA_SLEEP"] = "1.4"  # the stand-in RetroArch's load: past the second, the Starting screen whole
     return OPEN + "press A\nwait\npress DOWN\npress DOWN\npress A\nwaitlog menu_back\nsnap after\nquit\n"
 
 
@@ -1096,6 +1097,7 @@ def _launch_no_core(c):
 def _retroarch(c):
     few_systems(c)
     c.auto += ["launching"]
+    c.env["FAKE_RA_SLEEP"] = "1.4"  # RetroArch's menu up after the second: the Starting screen whole
     # Opening RetroArch and the reset both run in the key's handling: the script reads on once they are done. The 300 ms
     # after RetroArch lets the worker's post-game writes (the log's copy and flush; no line marks their end) finish before
     # the reset, which waits at most 3 s for the worker.
