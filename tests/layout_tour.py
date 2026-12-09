@@ -489,9 +489,9 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["language", "volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+        general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
-                  ["diag_logs"] + (["update"] if self.update_on else []) + ["about"]
+                  ["language", "diag_logs"] + (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "background", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
@@ -1255,7 +1255,7 @@ def _input_test(c):
 @scene("settings-values")
 def _settings_values(c):
     few_systems(c)
-    s = OPEN + "press START\npress DOWN\n"  # past Language
+    s = OPEN + "press START\n"  # Volume, the first row
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
     for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):

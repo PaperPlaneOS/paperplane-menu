@@ -651,7 +651,7 @@ class TestSystemsSettingsAndPower(Base):
     def test_settings_page_changes_and_saves(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
-                  "press DOWN\npress LEFT\n"       # past Language; volume 13
+                  "press LEFT\n"                    # volume 13
                   "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # screen off after 5 m
@@ -3673,10 +3673,10 @@ class TestWifi(WifiCase):
         # No Wi-Fi in the image: the same pixels as Wi-Fi off, and no file of it is read.
         os.remove(self.conf)
         self.state(wifi="on", connected="1", link="COMPLETED", ip="192.0.2.20/24")
-        r = self.go("wait\nwaitbattery\nsnap s\npress START\nsnap set\npress DOWN\npress A\nwaitlog host volume level=15\nquit\n")
+        r = self.go("wait\nwaitbattery\nsnap s\npress START\nsnap set\npress A\nwaitlog host volume level=15\nquit\n")
         self.assertEqual(self.pixels("s"), shots["off"])
         self.assertNotIn("wifi_", r.stdout)
-        self.assertIn("host volume level=15", r.stdout, "General's Volume row, after Language")
+        self.assertIn("host volume level=15", r.stdout, "General's first row, Volume")
         # Only the title bar differs between off and on.
         off, on = shots["off"], shots["on"]
         rows = [y for y in range(540) if off[y * 2880:(y + 1) * 2880] != on[y * 2880:(y + 1) * 2880]]
@@ -3711,11 +3711,11 @@ class TestWifi(WifiCase):
 
     def test_settings_row(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Café ☕"), ip="192.0.2.20/24", connected="1")
-        r = self.go("wait\npress START\npress R1\npress R1\nsnap set\npress L1\npress L1\nsnap vol\npress DOWN\npress A\n"
+        r = self.go("wait\npress START\npress R1\npress R1\nsnap set\npress L1\npress L1\nsnap vol\npress A\n"
                     "waitlog host volume level=15\npress R1\npress R1\npress A\nwaitlog wifi_screen open\nwaitlog networks=0 scan=1\nsnap screen\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("set", "wifi-02-settings-row-connected")
-        self.assertIn("host volume level=15", r.stdout, "Volume is General's row after Language")
+        self.assertIn("host volume level=15", r.stdout, "Volume is General's first row")
         self.assertIn("wifi_screen open", r.stdout)
         self.keep("screen", "wifi-04-screen-opened-connected")
         self.state(wifi="off")
@@ -3921,7 +3921,8 @@ class TestDiagLogs(Base):
                     "waitlog diag_logs on=1\nsnap on\nwaitlog settings_saved\npress RIGHT\nwaitlog diag_logs on=0\n"
                     "press RIGHT\nwaitlog diag_logs on=1\nquit\n")
         rows = settings_rows(r.stdout)
-        self.assertEqual(rows[rows.index("time-zone") + 1], "diag-logs", rows)
+        self.assertEqual(rows[rows.index("time-zone") + 1], "language", rows)
+        self.assertEqual(rows[rows.index("language") + 1], "diag-logs", rows)
         self.assertEqual(rows[rows.index("diag-logs") + 1], "about", rows)
         self.assertRegex(r.stdout, r" diag_logs on=1 wake_rc=0\n")
         # Woken each time it is turned on: the record now (PaperPlane's logger.sh wake).
@@ -4064,9 +4065,9 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Language, Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button,
+        # Settings: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button,
         # Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 11 + "snap z0\npress LEFT\nsnap z1\n" + \
+        script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -4103,9 +4104,9 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # General: Language, Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
-    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 12).
-    TO_ROW = "press DOWN\n" * 12
+    # General: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
+    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
+    TO_ROW = "press DOWN\n" * 11
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -4221,8 +4222,8 @@ class TestSsh(WifiCase):
 
     def test_no_row_without_dropbear(self):
         os.remove(self.dropbear)
-        # Network then has Wi-Fi alone; General's Volume (after Language): Right there changes it, no ppssh call.
-        r = self.go("waitall\npress START\npress R1\npress R1\npress DOWN\npress L1\npress L1\npress DOWN\npress RIGHT\n"
+        # Network then has Wi-Fi alone; General's Volume (its first row): Right there changes it, no ppssh call.
+        r = self.go("waitall\npress START\npress R1\npress R1\npress DOWN\npress L1\npress L1\npress RIGHT\n"
                     "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.ssh_calls(), [])
@@ -4234,8 +4235,8 @@ class TestSsh(WifiCase):
 # list for every device; the host build logs them when Settings opens, each tab as "tab-<name>" before its rows; the Hotkeys
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["tab-general", "language", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
-               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "diag-logs", "about",
+V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
                "tab-appearance", "theme", "background", "accent", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
@@ -6699,9 +6700,9 @@ class TestVolumeRepeat(Base):
         self.assertIn(setting_value(self.games, "brightness"), (7, 8))
 
     def test_other_keys_keep_their_own_pace(self):
-        # Right held on Settings' Volume row (after Language): the press, then 280, 350, ... 700 ms: 8 steps; at the
+        # Right held on Settings' Volume row (the first): the press, then 280, 350, ... 700 ms: 8 steps; at the
         # volume keys' pace no more than 3 could come in that time.
-        self.hold("RIGHT", 715, "volume=0\n", before="press START\npress DOWN\n")
+        self.hold("RIGHT", 715, "volume=0\n", before="press START\n")
         self.assertGreaterEqual(setting_value(self.games, "volume"), 6)
 
 
@@ -7547,10 +7548,12 @@ class TestLanguages(PickerCase):
         self.assertEqual(sorted(want - set(have)), [])
 
     def test_settings_row_changes_the_language_at_once(self):
-        """Settings > General's first row: Right gives Español and the page in Spanish at once, Right again Português,
-        Left twice English; the choice is saved."""
+        """Settings > General's Language row (above Diagnostic logs): Right gives Español and the page in Spanish at once,
+        Right again Português, Left twice English; the choice is saved."""
         touch(self.settings_path, b"theme=hangar-list\n")
-        r = self.golang("waitall\npress START\nsnap en\npress RIGHT\nsnap es\npress RIGHT\nsnap pt\npress LEFT\n"
+        general = rows_with(V4_SETTINGS)[1:]
+        down = "press DOWN\n" * general[:general.index("tab-appearance")].index("language")
+        r = self.golang("waitall\npress START\n" + down + "snap en\npress RIGHT\nsnap es\npress RIGHT\nsnap pt\npress LEFT\n"
                         "press LEFT\nsnap en2\npress RIGHT\nsleep 1700\nquit\n")
         self.assertIn(" language lang=es read=1 ", r.stdout)
         self.assertIn(" language lang=pt read=1 ", r.stdout)
@@ -8028,13 +8031,13 @@ class TestButtonSounds(Base):
     def test_the_setting_row_turns_them_off_and_on(self):
         """Settings > General: "Button sounds" right after "Brightness". Turning it off is silent and closes the device;
         turning it on sounds. Saved in settings.txt."""
-        r = self.go("waitall\npress START\nwaitlog host settings_rows\n" + "press DOWN\n" * 3 + "sleep 100\npress A\n"
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\n" + "press DOWN\n" * 2 + "sleep 100\npress A\n"
                     "waitlog uisound_close\nsnap off\npress DOWN\npress UP\nsleep 100\npress A\nsleep 200\n"
                     "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         rows = settings_rows(r.stdout)
         self.assertEqual(rows[rows.index("brightness") + 1], "button-sounds", rows)
-        self.assertEqual(self.sounds(r.stdout), ["move"] * 3 + ["confirm"], r.stdout)
+        self.assertEqual(self.sounds(r.stdout), ["move"] * 2 + ["confirm"], r.stdout)
         self.assertIn("uisound_close why=off", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertIn("button_sounds=on\n", fh.read())
