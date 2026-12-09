@@ -101,10 +101,11 @@ class TestFolder(unittest.TestCase):
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
         standalone = [f for f in rest if f.startswith("ppsspp/")]
-        # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note.
+        # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note, then
+        # the menu's catalogues (src/core/lang.h PP_LANG_DIR).
         self.assertTrue(assets and themes and system and standalone and
-                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack"] + system
-                        + standalone, rest[:3])
+                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack", "lang/es.mo",
+                                                   "lang/pt.mo"] + system + standalone, rest[:3])
         for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
                   "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
             self.assertIn("ppsspp/" + f, standalone)

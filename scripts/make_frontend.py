@@ -41,6 +41,7 @@ from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/
 import render_frontend  # noqa: E402  the chip's files from frontend/templates
 import stage_packages  # noqa: E402  RetroArch and the cores: PaperPlane's packages
 import build_previews  # noqa: E402  the theme picker's previews
+import lang_mo  # noqa: E402  the menu's catalogues
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The cores' order in a zip, fixed so that the same cores give the same zip (stage_packages.CORES); which cores go in
@@ -141,6 +142,8 @@ def aarch64_elf_bytes(head):
 THEME_ARC = "themes/art-book-next/"
 # The theme picker's previews (src/features/theme_picker.h PP_PREVIEW_DIR).
 PREVIEW_ARC = "theme-previews/"
+# The menu's catalogues (src/core/lang.h PP_LANG_DIR), from lang/*.po (scripts/lang_mo.py).
+LANG_ARC = "lang/"
 
 
 def theme_files(platform):
@@ -259,6 +262,12 @@ def pack(chip, args, cfg=None, pins=None):
     themes = [t for t in build_previews.THEMES if with_theme or t != "art-book-next"]
     for size in build_previews.SCREENS[chip][args.device]:
         made[f"{PREVIEW_ARC}{size}.pack"] = build_previews.pack_bytes(chip, size, themes)
+    # The menu's catalogues (src/core/lang.h PP_LANG_DIR): lang/<code>.po, checked against the template, as MO files.
+    for code in lang_mo.LANGS:
+        try:
+            made[f"{LANG_ARC}{code}.mo"] = lang_mo.catalogue(code)
+        except (OSError, lang_mo.PoError) as exc:
+            fail(f"lang/{code}.po: {exc}")
     # RetroArch and the cores as their locks say, so that a stale RetroArch (an older build, through a link to another
     # checkout) never ships unnoticed: it would lose the resume states. A core without a lock is refused.
     if pins is None:

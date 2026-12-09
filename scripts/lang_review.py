@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""A review table per language for a native speaker: English | translation | where it shows | max columns, one row per
+text of lang/menu.pot, as lang/<code>.po has it. Run with python3 -I:
+
+  python3 -I scripts/lang_review.py OUT_DIR [HOST_BINARY ...]
+
+Max columns: the narrowest room the layout rules give the text at Normal text size over every screen size they check
+(src/core/ui.c pp_ui_layout_check with PP_LAYOUT_ROOMS: "layout_room <cols>\\t<text>"), from each host binary given
+(default out/host and out/host-h700); "-" where no rule checks the text whole (a name-length line, a text with a number
+filled in). Writes OUT_DIR/<code>.tsv."""
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import lang_mo  # noqa: E402
+
+# Where a source file's texts show.
+WHERE = {
+    "src/core/ui.c": "Home, Settings, About, dialogs, first start", "src/core/settings.c": "Settings values",
+    "src/core/main.c": "Messages (footer), volume/light", "src/core/hints.c": "Footer button words",
+    "src/core/tz.c": "Settings > Time zone", "src/features/files_screen.c": "Files", "src/features/fileops.c": "Files messages",
+    "src/features/xfer_screen.c": "File transfer", "src/features/keyboard.c": "Keyboard", "src/features/wifi_screen.c": "Wi-Fi",
+    "src/features/bt_screen.c": "Bluetooth", "src/features/netapps_screen.c": "Tailscale / Syncthing",
+    "src/features/update_screen.c": "Update", "src/features/hotkeys.c": "Settings > Hotkeys",
+    "src/features/ports.c": "Settings > Install PortMaster", "src/features/input_test.c": "Input test",
+    "src/features/switcher.c": "Recent games", "src/features/switcher.h": "Recent games", "src/features/grid.c": "Home (grid)",
+    "src/features/carousel.c": "Home (Art Book Next)", "src/features/theme.c": "Settings > Accent colour",
+}
+
+
+def rooms(binaries):
+    """{text: narrowest room at Normal} over the binaries, every language."""
+    out = {}
+    for b in binaries:
+        env = dict(os.environ, PP_LAYOUT_CHECK="1", PP_LAYOUT_ROOMS="1", PP_LANG_DIR=os.path.join(ROOT, "out", "lang"),
+                   PP_THEME_DIR=os.path.join(ROOT, "out", "theme", "art-book-next"))
+        r = subprocess.run([b], env=env, capture_output=True, text=True, timeout=300)
+        pending = []
+        for line in r.stdout.splitlines():
+            if line.startswith("layout_room "):
+                cols, _, text = line[len("layout_room "):].partition("\t")
+                pending.append((text, int(cols)))
+            elif line.startswith("layout_check "):
+                if "(Normal)" in line:
+                    for text, cols in pending:
+                        out[text] = min(out.get(text, cols), cols)
+                pending = []
+    return out
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    out_dir = sys.argv[1]
+    binaries = sys.argv[2:] or [os.path.join(ROOT, "out", "host", "pp-menu-host"),
+                                os.path.join(ROOT, "out", "host-h700", "pp-menu-host")]
+    room = rooms(binaries)
+    os.makedirs(out_dir, exist_ok=True)
+    for code in lang_mo.LANGS:
+        po = lang_mo.parse(os.path.join(ROOT, "lang", code + ".po"))
+        lines = ["English\ttranslation\twhere it shows\tmax columns\tcontext"]
+        for e in po:
+            if e["msgid"] == "" and e["msgctxt"] is None:
+                continue
+            where = "; ".join(dict.fromkeys(WHERE.get(r, r) for r in e["refs"]))
+            forms = [(e["msgid"], e["msgstr"][0])]
+            if e["msgid_plural"]:
+                forms.append((e["msgid_plural"], e["msgstr"][1]))
+            for en, tr in forms:
+                cols = room.get(tr, room.get(en))
+                cell = lambda s: s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+                lines.append("\t".join([cell(en), cell(tr), where, str(cols) if cols is not None else "-",
+                                        e["msgctxt"] or ""]))
+        with open(os.path.join(out_dir, code + ".tsv"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        print(f"lang_review: {os.path.join(out_dir, code + '.tsv')} ({len(lines) - 1} rows)")
+
+
+if __name__ == "__main__":
+    main()

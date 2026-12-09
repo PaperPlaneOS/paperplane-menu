@@ -5,6 +5,10 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
+- **Languages:** English, Español (Latin America) and Português (Brasil). The first start lists the languages before
+  the theme picker, each in its own name; Settings > General > Language changes it at once. English reads nothing
+  extra at start; another language reads one small catalogue (`/frontend/paperplane/lang/<code>.mo`) before the first
+  screen with text. Game, file, folder and system names and button names stay as they are.
 - **Update:** Settings > Update installs a new PaperPlane from an update file in `GAMES/Update`, with its progress,
   then restarts; the next start says whether it was installed. About shows PaperPlane's version. With Wi-Fi, Check
   for updates (X) looks for a newer PaperPlane online, and Download (A) brings it to `GAMES/Update` with its

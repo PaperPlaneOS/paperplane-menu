@@ -1,0 +1,2009 @@
+# The PaperPlane menu's texts in Brazilian Portuguese. GPL-2.0-only, see LICENSE.
+# Draft: to be reviewed by a native speaker.
+
+msgid ""
+msgstr ""
+"Language: pt_BR\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/core/hints.c
+msgid "Left/Right"
+msgstr "Esq./Dir."
+
+#: src/core/hints.c
+msgid "Up/Down"
+msgstr "Cima/Baixo"
+
+#: src/core/hints.c
+msgid "Hold"
+msgstr "Segurar"
+
+#: src/core/main.c src/core/ui.c src/features/files_screen.c
+msgid "am"
+msgstr "AM"
+
+#: src/core/main.c src/core/ui.c src/features/files_screen.c
+msgid "pm"
+msgstr "PM"
+
+#: src/core/main.c
+#, c-format
+msgid "Light %d"
+msgstr "Brilho %d"
+
+#: src/core/main.c
+#, c-format
+msgid "Vol %d"
+msgstr "Vol %d"
+
+#: src/core/main.c
+#, c-format
+msgid "No core for this system: %s"
+msgstr "Sem núcleo para este sistema: %s"
+
+#: src/core/main.c
+msgid "RetroArch settings"
+msgstr "Ajustes do RetroArch"
+
+#: src/core/main.c
+#, c-format
+msgid "The game stopped with an error (%d). See PaperPlane/logs."
+msgstr "O jogo parou com um erro (%d). Veja PaperPlane/logs."
+
+#: src/core/main.c
+msgid "The card is not ready: RetroArch's menu needs GAMES."
+msgstr "O cartão não está pronto: o menu do RetroArch precisa do GAMES."
+
+#: src/core/main.c
+msgid "RetroArch settings are back to the defaults."
+msgstr "Ajustes do RetroArch redefinidos."
+
+#: src/core/main.c
+msgid "The card did not answer. Try the reset again."
+msgstr "O cartão não respondeu. Tente redefinir de novo."
+
+#: src/core/main.c
+msgid "Some of PaperPlane/retroarch could not be removed. See the log."
+msgstr "Parte de PaperPlane/retroarch não pôde ser removida. Veja o log."
+
+#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Card not ready"
+msgstr "Cartão não está pronto"
+
+#: src/core/main.c src/core/ui.c
+msgid "Installing PortMaster..."
+msgstr "Instalando PortMaster..."
+
+#: src/core/main.c
+msgid "Install stopped"
+msgstr "Instalação interrompida"
+
+#: src/core/main.c src/core/ui.c
+#, c-format
+msgid "%s connected"
+msgstr "%s conectado"
+
+#: src/core/main.c src/core/ui.c
+#, c-format
+msgid "%s disconnected"
+msgstr "%s desconectado"
+
+#: src/core/settings.c
+msgid "Volume"
+msgstr "Volume"
+
+#: src/core/settings.c
+msgid "Brightness"
+msgstr "Brilho"
+
+#: src/core/settings.c
+msgid "Screen off after"
+msgstr "Desligar tela após"
+
+#: src/core/settings.c
+msgid "Sleep after screen off"
+msgstr "Suspender após apagar"
+
+#: src/core/settings.c
+msgid "Auto power off"
+msgstr "Desligamento automático"
+
+#: src/core/settings.c
+msgid "Power button (hold)"
+msgstr "Botão Power (segurar)"
+
+#: src/core/settings.c
+msgid "Resume game"
+msgstr "Retomar jogo"
+
+#: src/core/settings.c
+msgid "Game switcher"
+msgstr "Alternador de jogos"
+
+#: src/core/settings.c
+msgid "PSP emulator"
+msgstr "Emulador de PSP"
+
+#: src/core/settings.c
+msgid "Clock"
+msgstr "Relógio"
+
+#: src/core/settings.c
+msgid "Time zone"
+msgstr "Fuso horário"
+
+#: src/core/settings.c
+msgid "Show game video"
+msgstr "Mostrar vídeo do jogo"
+
+#: src/core/settings.c
+msgid "Game video audio"
+msgstr "Áudio do vídeo do jogo"
+
+#: src/core/settings.c
+msgid "Theme"
+msgstr "Tema"
+
+#: src/core/settings.c
+msgid "Accent colour"
+msgstr "Cor de destaque"
+
+#: src/core/settings.c
+msgid "Text size"
+msgstr "Tamanho do texto"
+
+#: src/core/settings.c
+msgid "Button sounds"
+msgstr "Sons dos botões"
+
+#: src/core/settings.c
+msgid "Diagnostic logs"
+msgstr "Logs de diagnóstico"
+
+#: src/core/settings.c src/core/ui.c
+msgid "Language"
+msgstr "Idioma"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d s"
+msgstr "%d s"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d h"
+msgstr "%d h"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d m"
+msgstr "%d min"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d m %d s"
+msgstr "%d min %d s"
+
+#: src/core/settings.c
+msgid "Never"
+msgstr "Nunca"
+
+#: src/core/settings.c
+msgid "Immediately"
+msgstr "Imediatamente"
+
+#: src/core/settings.c
+msgid "Power off"
+msgstr "Desligar"
+
+#: src/core/settings.c
+msgid "Ask first"
+msgstr "Perguntar"
+
+#: src/core/settings.c
+msgid "12-hour"
+msgstr "12 horas"
+
+#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
+#: src/features/wifi_screen.c
+msgid "Off"
+msgstr "Desligado"
+
+#: src/core/settings.c
+msgid "24-hour"
+msgstr "24 horas"
+
+#: src/core/settings.c src/core/ui.c src/features/bt_screen.c src/features/netapps_screen.c
+#: src/features/wifi_screen.c
+msgid "On"
+msgstr "Ligado"
+
+#: src/core/settings.c
+msgid "Standalone"
+msgstr "Independente"
+
+#: src/core/settings.c
+msgid "Large"
+msgstr "Grande"
+
+#: src/core/settings.c
+msgid "Normal"
+msgstr "Normal"
+
+#: src/core/tz.c
+msgid "Pago Pago"
+msgstr "Pago Pago"
+
+#: src/core/tz.c
+msgid "Honolulu"
+msgstr "Honolulu"
+
+#: src/core/tz.c
+msgid "Marquesas"
+msgstr "Marquesas"
+
+#: src/core/tz.c
+msgid "Anchorage"
+msgstr "Anchorage"
+
+#: src/core/tz.c
+msgid "Los Angeles"
+msgstr "Los Angeles"
+
+#: src/core/tz.c
+msgid "Denver, Edmonton"
+msgstr "Denver, Edmonton"
+
+#: src/core/tz.c
+msgid "Phoenix"
+msgstr "Phoenix"
+
+#: src/core/tz.c
+msgid "Chicago, Winnipeg"
+msgstr "Chicago, Winnipeg"
+
+#: src/core/tz.c
+msgid "Mexico City"
+msgstr "Cidade do México"
+
+#: src/core/tz.c
+msgid "New York, Toronto"
+msgstr "Nova York, Toronto"
+
+#: src/core/tz.c
+msgid "Havana"
+msgstr "Havana"
+
+#: src/core/tz.c
+msgid "Bogota, Lima"
+msgstr "Bogotá, Lima"
+
+#: src/core/tz.c
+msgid "Halifax"
+msgstr "Halifax"
+
+#: src/core/tz.c
+msgid "Caracas, La Paz"
+msgstr "Caracas, La Paz"
+
+#: src/core/tz.c
+msgid "Santiago"
+msgstr "Santiago"
+
+#: src/core/tz.c
+msgid "St. John's"
+msgstr "St. John's"
+
+#: src/core/tz.c
+msgid "Sao Paulo"
+msgstr "São Paulo"
+
+#: src/core/tz.c
+msgid "Buenos Aires"
+msgstr "Buenos Aires"
+
+#: src/core/tz.c
+msgid "Nuuk"
+msgstr "Nuuk"
+
+#: src/core/tz.c
+msgid "Noronha"
+msgstr "Noronha"
+
+#: src/core/tz.c
+msgid "Azores"
+msgstr "Açores"
+
+#: src/core/tz.c
+msgid "Cape Verde"
+msgstr "Cabo Verde"
+
+#: src/core/tz.c
+msgid "London, Dublin"
+msgstr "Londres, Dublin"
+
+#: src/core/tz.c
+msgid "Lisbon, Canaries"
+msgstr "Lisboa, Canárias"
+
+#: src/core/tz.c
+msgid "Accra, Reykjavik"
+msgstr "Acra, Reykjavik"
+
+#: src/core/tz.c
+msgid "Casablanca"
+msgstr "Casablanca"
+
+#: src/core/tz.c
+msgid "Paris, Berlin"
+msgstr "Paris, Berlim"
+
+#: src/core/tz.c
+msgid "Lagos, Algiers"
+msgstr "Lagos, Argel"
+
+#: src/core/tz.c
+msgid "Athens, Helsinki"
+msgstr "Atenas, Helsinque"
+
+#: src/core/tz.c
+msgid "Cairo"
+msgstr "Cairo"
+
+#: src/core/tz.c
+msgid "Johannesburg"
+msgstr "Joanesburgo"
+
+#: src/core/tz.c
+msgid "Jerusalem"
+msgstr "Jerusalém"
+
+#: src/core/tz.c
+msgid "Beirut"
+msgstr "Beirute"
+
+#: src/core/tz.c
+msgid "Moscow, Minsk"
+msgstr "Moscou, Minsk"
+
+#: src/core/tz.c
+msgid "Istanbul"
+msgstr "Istambul"
+
+#: src/core/tz.c
+msgid "Riyadh, Baghdad"
+msgstr "Riad, Bagdá"
+
+#: src/core/tz.c
+msgid "Nairobi"
+msgstr "Nairóbi"
+
+#: src/core/tz.c
+msgid "Tehran"
+msgstr "Teerã"
+
+#: src/core/tz.c
+msgid "Dubai, Baku"
+msgstr "Dubai, Baku"
+
+#: src/core/tz.c
+msgid "Kabul"
+msgstr "Cabul"
+
+#: src/core/tz.c
+msgid "Karachi"
+msgstr "Karachi"
+
+#: src/core/tz.c
+msgid "Tashkent, Almaty"
+msgstr "Tashkent, Almaty"
+
+#: src/core/tz.c
+msgid "India, Sri Lanka"
+msgstr "Índia, Sri Lanka"
+
+#: src/core/tz.c
+msgid "Kathmandu"
+msgstr "Katmandu"
+
+#: src/core/tz.c
+msgid "Dhaka"
+msgstr "Daca"
+
+#: src/core/tz.c
+msgid "Yangon"
+msgstr "Yangon"
+
+#: src/core/tz.c
+msgid "Bangkok, Jakarta"
+msgstr "Bangcoc, Jacarta"
+
+#: src/core/tz.c
+msgid "Beijing, Hong Kong"
+msgstr "Pequim, Hong Kong"
+
+#: src/core/tz.c
+msgid "Singapore, Manila"
+msgstr "Singapura, Manila"
+
+#: src/core/tz.c
+msgid "Perth"
+msgstr "Perth"
+
+#: src/core/tz.c
+msgid "Tokyo, Seoul"
+msgstr "Tóquio, Seul"
+
+#: src/core/tz.c
+msgid "Darwin"
+msgstr "Darwin"
+
+#: src/core/tz.c
+msgid "Adelaide"
+msgstr "Adelaide"
+
+#: src/core/tz.c
+msgid "Brisbane, Guam"
+msgstr "Brisbane, Guam"
+
+#: src/core/tz.c
+msgid "Sydney, Melbourne"
+msgstr "Sydney, Melbourne"
+
+#: src/core/tz.c
+msgid "Lord Howe"
+msgstr "Lord Howe"
+
+#: src/core/tz.c
+msgid "Noumea, Solomons"
+msgstr "Nouméa, Salomão"
+
+#: src/core/tz.c
+msgid "Auckland"
+msgstr "Auckland"
+
+#: src/core/tz.c
+msgid "Fiji"
+msgstr "Fiji"
+
+#: src/core/tz.c
+msgid "Chatham"
+msgstr "Chatham"
+
+#: src/core/tz.c
+msgid "Tonga, Samoa"
+msgstr "Tonga, Samoa"
+
+#: src/core/tz.c
+msgid "Kiritimati"
+msgstr "Kiritimati"
+
+#: src/core/ui.c
+msgid "User root, password paperplane"
+msgstr "Usuário root, senha paperplane"
+
+#: src/core/ui.c
+msgid "Resume the game running at shutdown"
+msgstr "Retomar o jogo aberto ao desligar"
+
+#: src/core/ui.c
+msgid "Copy them to the folders in Roms on GAMES."
+msgstr "Copie-os para as pastas em Roms no GAMES."
+
+#: src/core/ui.c
+msgid "README.txt on GAMES lists the folders."
+msgstr "O README.txt no GAMES lista as pastas."
+
+#: src/core/ui.c
+msgid "Choose a theme"
+msgstr "Escolha um tema"
+
+#: src/core/ui.c
+msgid "A Select"
+msgstr "A Escolher"
+
+#: src/core/ui.c
+msgid "Start Settings    F+Start Text menu    Power Off"
+msgstr "Start Ajustes    F+Start Menu texto    Power Desligar"
+
+#: src/core/ui.c
+msgid "Start Settings    Power Off"
+msgstr "Start Ajustes    Power Desligar"
+
+#: src/core/ui.c
+msgid "General"
+msgstr "Geral"
+
+#: src/core/ui.c
+msgid "Appearance"
+msgstr "Aparência"
+
+#: src/core/ui.c
+msgid "Network"
+msgstr "Rede"
+
+#: src/core/ui.c
+msgid "Hotkeys"
+msgstr "Atalhos"
+
+#: src/core/ui.c
+msgid "Apps"
+msgstr "Apps"
+
+#: src/core/ui.c
+msgid "Device"
+msgstr "Aparelho"
+
+#: src/core/ui.c
+msgid "Version"
+msgstr "Versão"
+
+#: src/core/ui.c
+msgid "Display"
+msgstr "Tela"
+
+#: src/core/ui.c
+msgid "Battery"
+msgstr "Bateria"
+
+#: src/core/ui.c
+msgid "Memory"
+msgstr "Memória"
+
+#: src/core/ui.c
+msgid "Menu"
+msgstr "Menu"
+
+#: src/core/ui.c
+msgid "A Play    B Back    L/R Page    L2/R2 Letter"
+msgstr "A Jogar    B Voltar    L/R Página    L2/R2 Letra"
+
+#: src/core/ui.c
+msgid "A Open    Start Settings    Power Off"
+msgstr "A Abrir   Start Ajustes   Power Desligar"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "A Open    B Back"
+msgstr "A Abrir    B Voltar"
+
+#: src/core/ui.c
+msgid "A Reset    B Back"
+msgstr "A Redefinir    B Voltar"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Left/Right Change    B Back"
+msgstr "Esq./Dir. Alterar    B Voltar"
+
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/switcher.c
+#: src/features/update_screen.c src/features/xfer_screen.c
+msgid "B Back"
+msgstr "B Voltar"
+
+#: src/core/ui.c
+msgid "A Change    X Clear    B Back"
+msgstr "A Alterar    X Limpar    B Voltar"
+
+#: src/core/ui.c
+msgid "A Change    B Back"
+msgstr "A Alterar    B Voltar"
+
+#: src/core/ui.c
+msgid "Hold B  Back"
+msgstr "Segurar B  Voltar"
+
+#: src/core/ui.c src/features/update_screen.c
+msgid "A Install    B Back"
+msgstr "A Instalar    B Voltar"
+
+#: src/core/ui.c
+msgid "Reading the card..."
+msgstr "Lendo o cartão..."
+
+#: src/core/ui.c
+msgid "No games yet."
+msgstr "Ainda não há jogos."
+
+#: src/core/ui.c
+msgid "This folder is empty."
+msgstr "Esta pasta está vazia."
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Can't open folder"
+msgstr "Não é possível abrir a pasta"
+
+#: src/core/ui.c
+#, c-format
+msgid "Reading... %u"
+msgstr "Lendo... %u"
+
+#: src/core/ui.c
+msgid "Restarting..."
+msgstr "Reiniciando..."
+
+#: src/core/ui.c
+msgid "Powering off..."
+msgstr "Desligando..."
+
+#: src/core/ui.c
+msgid "Starting"
+msgstr "Iniciando"
+
+#: src/core/ui.c
+msgid "Resuming"
+msgstr "Retomando"
+
+#: src/core/ui.c src/features/grid.c
+msgid "Settings"
+msgstr "Ajustes"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Files"
+msgstr "Arquivos"
+
+#: src/core/ui.c src/features/xfer_screen.c
+msgid "File transfer"
+msgstr "Transferência"
+
+#: src/core/ui.c src/features/update_screen.c
+msgid "Update"
+msgstr "Atualização"
+
+#: src/core/ui.c
+msgid "About"
+msgstr "Sobre"
+
+#: src/core/ui.c
+msgid "Input test"
+msgstr "Teste de botões"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Folders"
+msgstr "Pastas"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Devices"
+msgstr "Dispositivos"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Device ID"
+msgstr "ID do dispositivo"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Web page"
+msgstr "Página web"
+
+#: src/core/ui.c
+msgid "Power off?"
+msgstr "Desligar?"
+
+#: src/core/ui.c
+msgid "A Yes     X Restart     B No"
+msgstr "A Sim   X Reiniciar   B Não"
+
+#: src/core/ui.c
+msgid "Reset RetroArch settings?"
+msgstr "Redefinir o RetroArch?"
+
+#: src/core/ui.c
+msgid "Saved settings, overrides and remaps go."
+msgstr "Apaga ajustes, overrides e remaps."
+
+#: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
+#: src/features/wifi_screen.c
+msgid "A Yes     B No"
+msgstr "A Sim     B Não"
+
+#: src/core/ui.c
+msgid "Set time automatically"
+msgstr "Hora automática"
+
+#: src/core/ui.c
+msgid "Open RetroArch"
+msgstr "Abrir RetroArch"
+
+#: src/core/ui.c
+msgid "Reset RetroArch"
+msgstr "Redefinir RetroArch"
+
+#: src/core/ui.c
+msgid "Install PortMaster"
+msgstr "Instalar PortMaster"
+
+#: src/core/ui.c
+msgid "Reset to defaults"
+msgstr "Restaurar padrões"
+
+#: src/core/ui.c
+#, c-format
+msgid "%s in use"
+msgstr "%s em uso"
+
+#: src/core/ui.c
+#, c-format
+msgid "Used by %s"
+msgstr "Usado por %s"
+
+#: src/core/ui.c
+msgid "Reset hotkeys?"
+msgstr "Redefinir atalhos?"
+
+#: src/core/ui.c
+msgid "Press a button"
+msgstr "Pressione um botão"
+
+#: src/core/ui.c
+msgid "All hotkeys go back to their defaults."
+msgstr "Todos os atalhos voltam ao padrão."
+
+#: src/core/ui.c src/features/files_screen.c src/features/update_screen.c
+msgid "B Cancel"
+msgstr "B Cancelar"
+
+#: src/core/ui.c
+msgid "A Swap    B Cancel"
+msgstr "A Trocar    B Cancelar"
+
+#: src/core/ui.c
+#, c-format
+msgid "%s is the hotkey button"
+msgstr "%s é o botão de atalho"
+
+#: src/core/ui.c
+msgid "Set in retroarch-append.cfg"
+msgstr "Definido em retroarch-append.cfg"
+
+#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Restart needed"
+msgstr "Reinício necessário"
+
+#: src/core/ui.c src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Turning on..."
+msgstr "Ligando..."
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Syncing..."
+msgstr "Sincronizando..."
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Sign in"
+msgstr "Entrar"
+
+#: src/core/ui.c
+#, c-format
+msgid "root@%s, password paperplane"
+msgstr "root@%s, senha paperplane"
+
+#: src/core/ui.c
+msgid "Manage files on the card"
+msgstr "Gerenciar arquivos do cartão"
+
+#: src/core/ui.c
+msgid "Copy files over Wi-Fi"
+msgstr "Copiar arquivos via Wi-Fi"
+
+#: src/core/ui.c
+msgid "Saved settings in use"
+msgstr "Usando configurações salvas"
+
+#: src/core/ui.c
+msgid "Defaults in use"
+msgstr "Usando padrões"
+
+#: src/core/ui.c
+msgid "Download over Wi-Fi"
+msgstr "Baixar via Wi-Fi"
+
+#: src/core/ui.c
+#, c-format
+msgid "%lld MB used of %lld MB"
+msgstr "%lld MB usados de %lld MB"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Unknown"
+msgstr "Desconhecido"
+
+#: src/core/ui.c src/features/carousel.c
+#, c-format
+msgid "%d game"
+msgid_plural "%d games"
+msgstr[0] "%d jogo"
+msgstr[1] "%d jogos"
+
+#: src/core/ui.c
+#, c-format
+msgid "root@%.*s, password paperplane"
+msgstr "root@%.*s, senha paperplane"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Reading..."
+msgstr "Lendo..."
+
+#: src/features/bt_screen.c
+msgid "A Pair  X Scan  Y Forget  B Back"
+msgstr "A Parear  X Buscar  Y Esquecer  B Voltar"
+
+#: src/features/bt_screen.c
+msgid "Put the controller in pairing mode."
+msgstr "Coloque o controle no modo de pareamento."
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "It goes from the paired devices."
+msgstr "Deixa de estar pareado."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Turning off..."
+msgstr "Desligando..."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Scanning..."
+msgstr "Buscando..."
+
+#: src/features/bt_screen.c
+msgid "Pairing..."
+msgstr "Pareando..."
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "Connecting..."
+msgstr "Conectando..."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Connected."
+msgstr "Conectado."
+
+#: src/features/bt_screen.c
+msgid "Could not pair."
+msgstr "Não foi possível parear."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Could not connect."
+msgstr "Não foi possível conectar."
+
+#: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Connected"
+msgstr "Conectado"
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "Paired"
+msgstr "Pareado"
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+#, c-format
+msgid "Forget %.*s?"
+msgstr "Esquecer %.*s?"
+
+#: src/features/carousel.c
+#, c-format
+msgid "%s · %s"
+msgstr "%s · %s"
+
+#: src/features/fileops.c
+msgid "Enter a name"
+msgstr "Digite um nome"
+
+#: src/features/fileops.c
+msgid "Invalid name"
+msgstr "Nome inválido"
+
+#: src/features/fileops.c
+msgid "Can't contain \" * / : < > ? \\ |"
+msgstr "Não pode conter \" * / : < > ? \\ |"
+
+#: src/features/fileops.c
+msgid "Can't end with a dot or space"
+msgstr "Não pode terminar com ponto ou espaço"
+
+#: src/features/fileops.c src/features/keyboard.c
+msgid "Name too long"
+msgstr "Nome muito longo"
+
+#: src/features/fileops.c src/features/keyboard.c
+msgid "Done"
+msgstr "OK"
+
+#: src/features/fileops.c
+msgid "Cancelled"
+msgstr "Cancelado"
+
+#: src/features/fileops.c
+msgid "Invalid location"
+msgstr "Local inválido"
+
+#: src/features/fileops.c src/features/files_screen.c
+msgid "Protected item"
+msgstr "Item protegido"
+
+#: src/features/fileops.c
+msgid "Name already in use"
+msgstr "Nome já em uso"
+
+#: src/features/fileops.c
+msgid "Item not found"
+msgstr "Item não encontrado"
+
+#: src/features/fileops.c
+msgid "Not a folder"
+msgstr "Não é uma pasta"
+
+#: src/features/fileops.c
+msgid "Not enough space"
+msgstr "Espaço insuficiente"
+
+#: src/features/fileops.c
+msgid "File too large (max 4 GB)"
+msgstr "Arquivo grande demais (máx. 4 GB)"
+
+#: src/features/fileops.c
+msgid "Can't move a folder into itself"
+msgstr "Não é possível mover uma pasta para dentro dela mesma"
+
+#: src/features/fileops.c
+msgid "Already in this folder"
+msgstr "Já está nesta pasta"
+
+#: src/features/fileops.c
+msgid "Unsupported file type"
+msgstr "Tipo de arquivo não suportado"
+
+#: src/features/fileops.c
+msgid "Path too long"
+msgstr "Caminho muito longo"
+
+#: src/features/fileops.c
+msgid "Card error"
+msgstr "Erro no cartão"
+
+#: src/features/fileops.c
+msgid "Something went wrong"
+msgstr "Algo deu errado"
+
+#: src/features/fileops.c
+msgid "Can't copy a folder into itself"
+msgstr "Não é possível copiar uma pasta para dentro dela mesma"
+
+#: src/features/fileops.c src/features/files_screen.c
+msgid "Protected"
+msgstr "Protegido"
+
+#: src/features/fileops.c
+msgid "Name taken"
+msgstr "Nome em uso"
+
+#: src/features/fileops.c
+msgid "Not found"
+msgstr "Não encontrado"
+
+#: src/features/fileops.c
+msgid "No space"
+msgstr "Sem espaço"
+
+#: src/features/fileops.c
+msgid "Too large"
+msgstr "Grande demais"
+
+#: src/features/fileops.c
+msgid "Into itself"
+msgstr "Nela mesma"
+
+#: src/features/fileops.c
+msgid "Same folder"
+msgstr "Mesma pasta"
+
+#: src/features/fileops.c
+msgid "Unsupported"
+msgstr "Não suportado"
+
+#: src/features/fileops.c
+msgid "Error"
+msgstr "Erro"
+
+#: src/features/files_screen.c
+msgid "Copy"
+msgstr "Copiar"
+
+#: src/features/files_screen.c
+msgid "Move"
+msgstr "Mover"
+
+#: src/features/files_screen.c
+msgid "Rename"
+msgstr "Renomear"
+
+#: src/features/files_screen.c
+msgid "Delete"
+msgstr "Excluir"
+
+#: src/features/files_screen.c
+msgid "Info"
+msgstr "Informações"
+
+#: src/features/files_screen.c
+msgid "New folder"
+msgstr "Nova pasta"
+
+#: src/features/files_screen.c
+msgid "Paste here"
+msgstr "Colar aqui"
+
+#: src/features/files_screen.c
+msgid "Select all"
+msgstr "Marcar tudo"
+
+#: src/features/files_screen.c
+msgid "Deselect all"
+msgstr "Desmarcar"
+
+#: src/features/files_screen.c
+msgid "Can't open Files"
+msgstr "Não é possível abrir Arquivos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Skipped: %u"
+msgstr "Ignorados: %u"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Skipped: %u (%s)"
+msgstr "Ignorados: %u (%s)"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "two sentences"
+msgid "%s. %s"
+msgstr "%s. %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Cancelled. %u of %zu copied"
+msgstr "Cancelado. %u de %zu copiados"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Stopped. %u of %zu moved"
+msgstr "Interrompido. %u de %zu movidos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Stopped. %u of %zu deleted"
+msgstr "Interrompido. %u de %zu excluídos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu copied"
+msgstr "%u de %zu copiados"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu moved"
+msgstr "%u de %zu movidos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu deleted"
+msgstr "%u de %zu excluídos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u copied (%u renamed)"
+msgid_plural "%u copied (%u renamed)"
+msgstr[0] "%u copiado (%u renomeado)"
+msgstr[1] "%u copiados (%u renomeados)"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u copied"
+msgid_plural "%u copied"
+msgstr[0] "%u copiado"
+msgstr[1] "%u copiados"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u moved"
+msgid_plural "%u moved"
+msgstr[0] "%u movido"
+msgstr[1] "%u movidos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u deleted"
+msgid_plural "%u deleted"
+msgstr[0] "%u excluído"
+msgstr[1] "%u excluídos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copied as %s"
+msgstr "Copiado como %s"
+
+#: src/features/files_screen.c
+msgid "Copied"
+msgstr "Copiado"
+
+#: src/features/files_screen.c
+msgid "Moved"
+msgstr "Movido"
+
+#: src/features/files_screen.c
+msgid "Renamed"
+msgstr "Renomeado"
+
+#: src/features/files_screen.c
+msgid "Deleted"
+msgstr "Excluído"
+
+#: src/features/files_screen.c
+msgid "Folder created"
+msgstr "Pasta criada"
+
+#: src/features/files_screen.c
+msgid "Copy cancelled"
+msgstr "Cópia cancelada"
+
+#: src/features/files_screen.c
+msgid "Delete stopped"
+msgstr "Exclusão interrompida"
+
+#: src/features/files_screen.c
+msgid "Read-only folder"
+msgstr "Pasta somente leitura"
+
+#: src/features/files_screen.c
+msgid "Nothing selected"
+msgstr "Nada selecionado"
+
+#: src/features/files_screen.c
+msgid "Nothing to paste"
+msgstr "Nada para colar"
+
+#: src/features/files_screen.c
+msgid "This folder is empty"
+msgstr "Esta pasta está vazia"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Rename %s"
+msgstr "Renomear %s"
+
+#: src/features/files_screen.c
+msgid "Not enough memory"
+msgstr "Memória insuficiente"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copy %s"
+msgstr "Copiar %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Move %s"
+msgstr "Mover %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copy %zu item"
+msgid_plural "Copy %zu items"
+msgstr[0] "Copiar %zu item"
+msgstr[1] "Copiar %zu itens"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Move %zu item"
+msgid_plural "Move %zu items"
+msgstr[0] "Mover %zu item"
+msgstr[1] "Mover %zu itens"
+
+#: src/features/files_screen.c
+msgid "Selection cleared"
+msgstr "Seleção limpa"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected    Start Paste    Y Actions    %s"
+msgid_plural "%d selected    Start Paste    Y Actions    %s"
+msgstr[0] "%d selecionado    Start Colar    Y Ações    %s"
+msgstr[1] "%d selecionados    Start Colar    Y Ações    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected    Select Mark    Y Actions    %s"
+msgid_plural "%d selected    Select Mark    Y Actions    %s"
+msgstr[0] "%d selecionado    Select Marcar    Y Ações    %s"
+msgstr[1] "%d selecionados    Select Marcar    Y Ações    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Start Paste    Select Mark    Y Actions    %s"
+msgstr "Start Colar    Select Marcar    Y Ações    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "A Open    Select Mark    Y Actions    %s"
+msgstr "A Abrir    Select Marcar    Y Ações    %s"
+
+#: src/features/files_screen.c
+msgid "B Close"
+msgstr "B Fechar"
+
+#: src/features/files_screen.c
+msgid "Cancelling..."
+msgstr "Cancelando..."
+
+#: src/features/files_screen.c
+msgid "A Choose    B Close"
+msgstr "A Escolher    B Fechar"
+
+#: src/features/files_screen.c
+msgid "Link"
+msgstr "Link"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected"
+msgid_plural "%d selected"
+msgstr[0] "%d selecionado"
+msgstr[1] "%d selecionados"
+
+#: src/features/files_screen.c
+msgid "Type"
+msgstr "Tipo"
+
+#: src/features/files_screen.c
+msgid "Size"
+msgstr "Tamanho"
+
+#: src/features/files_screen.c
+msgid "Contains"
+msgstr "Contém"
+
+#: src/features/files_screen.c
+msgid "Modified"
+msgstr "Alterado"
+
+#: src/features/files_screen.c
+msgid "Where"
+msgstr "Local"
+
+#: src/features/files_screen.c
+msgid "Status"
+msgstr "Estado"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s free"
+msgstr "%s livres"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Delete %zu item?"
+msgid_plural "Delete %zu items?"
+msgstr[0] "Excluir %zu item?"
+msgstr[1] "Excluir %zu itens?"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copying %zu item"
+msgid_plural "Copying %zu items"
+msgstr[0] "Copiando %zu item"
+msgstr[1] "Copiando %zu itens"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Moving %zu item"
+msgid_plural "Moving %zu items"
+msgstr[0] "Movendo %zu item"
+msgstr[1] "Movendo %zu itens"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Deleting %zu item"
+msgid_plural "Deleting %zu items"
+msgstr[0] "Excluindo %zu item"
+msgstr[1] "Excluindo %zu itens"
+
+#: src/features/files_screen.c
+msgid "Copying"
+msgstr "Copiando"
+
+#: src/features/files_screen.c
+msgid "Deleting"
+msgstr "Excluindo"
+
+#: src/features/files_screen.c src/features/xfer_screen.c
+msgid "Stopping..."
+msgstr "Parando..."
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Item %u of %u: "
+msgstr "Item %u de %u: "
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%llu of %llu files and folders"
+msgstr "%llu de %llu arquivos e pastas"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%llu of %llu moved"
+msgstr "%llu de %llu movidos"
+
+#: src/features/files_screen.c src/features/xfer_screen.c
+#, c-format
+msgid "%s of %s"
+msgstr "%s de %s"
+
+#: src/features/files_screen.c
+msgid "Checking free space..."
+msgstr "Verificando espaço livre..."
+
+#: src/features/files_screen.c
+msgid "Counting..."
+msgstr "Contando..."
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s (%s bytes)"
+msgstr "%s (%s bytes)"
+
+#: src/features/files_screen.c
+msgid "Read-only"
+msgstr "Somente leitura"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%zu item"
+msgid_plural "%zu items"
+msgstr[0] "%zu item"
+msgstr[1] "%zu itens"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Delete %s?"
+msgstr "Excluir %s?"
+
+#: src/features/files_screen.c
+msgid "Folder"
+msgstr "Pasta"
+
+#: src/features/files_screen.c
+msgid "File"
+msgstr "Arquivo"
+
+#: src/features/files_screen.c src/features/hotkeys.c
+msgid "Other"
+msgstr "Outro"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s (incomplete)"
+msgstr "%s (incompleto)"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Counting... %s"
+msgstr "Contando... %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s file"
+msgid_plural "%s files"
+msgstr[0] "%s arquivo"
+msgstr[1] "%s arquivos"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s folder"
+msgid_plural "%s folders"
+msgstr[0] "%s pasta"
+msgstr[1] "%s pastas"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u other"
+msgid_plural "%u other"
+msgstr[0] "%u outro"
+msgstr[1] "%u outros"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "list"
+msgid "%s, %s, %s"
+msgstr "%s, %s, %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "list"
+msgid "%s, %s"
+msgstr "%s, %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s  (Read-only)"
+msgstr "%s  (Somente leitura)"
+
+#: src/features/hotkeys.c
+msgid "Hotkey button"
+msgstr "Botão de atalho"
+
+#: src/features/hotkeys.c
+msgid "Fast forward (hold)"
+msgstr "Acelerar (segurar)"
+
+#: src/features/hotkeys.c
+msgid "Fast forward (toggle)"
+msgstr "Acelerar (alternar)"
+
+#: src/features/hotkeys.c
+msgid "Save state"
+msgstr "Salvar estado"
+
+#: src/features/hotkeys.c
+msgid "Load state"
+msgstr "Carregar estado"
+
+#: src/features/hotkeys.c
+msgid "State slot -"
+msgstr "Slot de estado -"
+
+#: src/features/hotkeys.c
+msgid "State slot +"
+msgstr "Slot de estado +"
+
+#: src/features/hotkeys.c
+msgid "Show FPS"
+msgstr "Mostrar FPS"
+
+#: src/features/hotkeys.c
+msgid "Screenshot"
+msgstr "Captura de tela"
+
+#: src/features/hotkeys.c
+msgid "RetroArch menu"
+msgstr "Menu do RetroArch"
+
+#: src/features/hotkeys.c
+msgid "Quit game"
+msgstr "Sair do jogo"
+
+#: src/features/hotkeys.c
+msgid "Up"
+msgstr "Cima"
+
+#: src/features/hotkeys.c
+msgid "Down"
+msgstr "Baixo"
+
+#: src/features/hotkeys.c
+msgid "Left"
+msgstr "Esquerda"
+
+#: src/features/hotkeys.c
+msgid "Right"
+msgstr "Direita"
+
+#: src/features/hotkeys.c
+msgid "Not set"
+msgstr "Não definido"
+
+#: src/features/input_test.c
+msgid "Left stick"
+msgstr "Analógico esquerdo"
+
+#: src/features/input_test.c
+msgid "Right stick"
+msgstr "Analógico direito"
+
+#: src/features/input_test.c
+msgid "Vol +"
+msgstr "Vol +"
+
+#: src/features/input_test.c
+msgid "Vol -"
+msgstr "Vol -"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "At most %d character"
+msgid_plural "At most %d characters"
+msgstr[0] "No máximo %d caractere"
+msgstr[1] "No máximo %d caracteres"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "At least %d characters"
+msgid_plural "At least %d characters"
+msgstr[0] "No mínimo %d caractere"
+msgstr[1] "No mínimo %d caracteres"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift"
+msgstr "A Teclar  B Apagar  Start OK  Select Sair  X Shift"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift  Y Show"
+msgstr "A Teclar  B Apagar  Start OK  Select Sair  X Shift  Y Mostrar"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift  Y Hide"
+msgstr "A Teclar  B Apagar  Start OK  Select Sair  X Shift  Y Ocultar"
+
+#: src/features/keyboard.c
+msgid "Shift"
+msgstr "Shift"
+
+#: src/features/keyboard.c
+msgid "Space"
+msgstr "Espaço"
+
+#: src/features/keyboard.c
+msgid "Del"
+msgstr "Apagar"
+
+#: src/features/keyboard.c
+msgid "Show"
+msgstr "Mostrar"
+
+#: src/features/keyboard.c
+msgid "Hide"
+msgstr "Ocultar"
+
+#: src/features/keyboard.c
+msgid "Cancel"
+msgstr "Sair"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "%d to %d character"
+msgid_plural "%d to %d characters"
+msgstr[0] "De %d a %d caractere"
+msgstr[1] "De %d a %d caracteres"
+
+#: src/features/keyboard.c
+msgid "L1 R1 Cursor"
+msgstr "L1 R1 Cursor"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "A Open Wi-Fi    B Back"
+msgstr "A Abrir Wi-Fi    B Voltar"
+
+#: src/features/netapps_screen.c
+msgid "X Sign out    B Back"
+msgstr "X Sair    B Voltar"
+
+#: src/features/netapps_screen.c
+msgid "A Sync    B Back"
+msgstr "A Sincronizar    B Voltar"
+
+#: src/features/netapps_screen.c
+msgid "A Accept    Y Decline    B Back"
+msgstr "A Aceitar    Y Recusar    B Voltar"
+
+#: src/features/netapps_screen.c
+msgid "A Pair  X Show ID  Y Forget  B Back"
+msgstr "A Parear  X Mostrar ID  Y Esquecer  B Voltar"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Starting..."
+msgstr "Iniciando..."
+
+#: src/features/netapps_screen.c
+msgid "Not signed in"
+msgstr "Sem login"
+
+#: src/features/netapps_screen.c
+msgid "Waiting for approval"
+msgstr "Aguardando aprovação"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Wi-Fi not connected"
+msgstr "Wi-Fi não conectado"
+
+#: src/features/netapps_screen.c
+msgid "Can't start Tailscale"
+msgstr "Não é possível iniciar o Tailscale"
+
+#: src/features/netapps_screen.c src/features/update_screen.c
+msgid "Up to date"
+msgstr "Atualizado"
+
+#: src/features/netapps_screen.c
+msgid "No devices"
+msgstr "Nenhum dispositivo"
+
+#: src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Not connected"
+msgstr "Não conectado"
+
+#: src/features/netapps_screen.c
+msgid "Can't start Syncthing"
+msgstr "Não é possível iniciar o Syncthing"
+
+#: src/features/netapps_screen.c
+msgctxt "folder"
+msgid "On"
+msgstr "Sim"
+
+#: src/features/netapps_screen.c
+msgctxt "folder"
+msgid "Off"
+msgstr "Não"
+
+#: src/features/netapps_screen.c
+msgid "Scan to sign in"
+msgstr "Escaneie para entrar"
+
+#: src/features/netapps_screen.c
+msgid "Name"
+msgstr "Nome"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Address"
+msgstr "Endereço"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "%d new"
+msgid_plural "%d new"
+msgstr[0] "%d novo"
+msgstr[1] "%d novos"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "%d connected"
+msgid_plural "%d connected"
+msgstr[0] "%d conectado"
+msgstr[1] "%d conectados"
+
+#: src/features/netapps_screen.c
+msgid "New"
+msgstr "Novo"
+
+#: src/features/netapps_screen.c
+msgid "Sign out of Tailscale?"
+msgstr "Sair do Tailscale?"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "User"
+msgstr "Usuário"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Sync %s from %s?"
+msgstr "Sincronizar %s de %s?"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Pair %s?"
+msgstr "Parear %s?"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Forget %s?"
+msgstr "Esquecer %s?"
+
+#: src/features/netapps_screen.c
+msgid "Sync now"
+msgstr "Sincronizar agora"
+
+#: src/features/ports.c
+msgid "PortMaster installed"
+msgstr "PortMaster instalado"
+
+#: src/features/ports.c
+msgid "Install failed (No Wi-Fi)"
+msgstr "Falha ao instalar (Sem Wi-Fi)"
+
+#: src/features/ports.c
+msgid "Install failed (Download)"
+msgstr "Falha ao instalar (Download)"
+
+#: src/features/ports.c
+msgid "Install failed (No space)"
+msgstr "Falha ao instalar (Sem espaço)"
+
+#: src/features/ports.c
+msgid "Install failed"
+msgstr "Falha ao instalar"
+
+#: src/features/switcher.h
+msgid "Recent games"
+msgstr "Jogos recentes"
+
+#: src/features/switcher.h
+msgid "A Resume    Y Restart    X Remove    B Back"
+msgstr "A Retomar    Y Reiniciar    X Remover    B Voltar"
+
+#: src/features/switcher.h
+msgid "No recent games"
+msgstr "Nenhum jogo recente"
+
+#: src/features/switcher.h
+msgid "Saving..."
+msgstr "Salvando..."
+
+#: src/features/switcher.h
+msgid "Resuming..."
+msgstr "Retomando..."
+
+#: src/features/theme.c
+msgid "Blue"
+msgstr "Azul"
+
+#: src/features/theme.c
+msgid "Teal"
+msgstr "Turquesa"
+
+#: src/features/theme.c
+msgid "Green"
+msgstr "Verde"
+
+#: src/features/theme.c
+msgid "Amber"
+msgstr "Âmbar"
+
+#: src/features/theme.c
+msgid "Rose"
+msgstr "Rosa"
+
+#: src/features/theme.c
+msgid "Violet"
+msgstr "Violeta"
+
+#: src/features/update_screen.c
+msgid "Checking..."
+msgstr "Verificando..."
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Update file found · %s"
+msgstr "Atualização encontrada · %s"
+
+#: src/features/update_screen.c
+msgid "No update file"
+msgstr "Nenhum arquivo de atualização"
+
+#: src/features/update_screen.c
+msgid "Update file not valid"
+msgstr "Arquivo de atualização inválido"
+
+#: src/features/update_screen.c
+msgid "Not for this device"
+msgstr "Não é para este dispositivo"
+
+#: src/features/update_screen.c
+msgid "Reflash needed"
+msgstr "É preciso regravar o cartão"
+
+#: src/features/update_screen.c
+msgid "Update not installed"
+msgstr "Atualização não instalada"
+
+#: src/features/update_screen.c
+msgid "Battery low: connect the charger"
+msgstr "Bateria fraca: conecte o carregador"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Installing... %d%%"
+msgstr "Instalando... %d%%"
+
+#: src/features/update_screen.c
+msgid "Restarting"
+msgstr "Reiniciando"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Updated to %s"
+msgstr "Atualizado para %s"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Update available · %s"
+msgstr "Atualização disponível · %s"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Downloading... %d%%"
+msgstr "Baixando... %d%%"
+
+#: src/features/update_screen.c
+msgid "Wi-Fi is off"
+msgstr "Wi-Fi desligado"
+
+#: src/features/update_screen.c
+msgid "Can't connect"
+msgstr "Não é possível conectar"
+
+#: src/features/update_screen.c
+msgid "Not enough space on GAMES"
+msgstr "Espaço insuficiente no GAMES"
+
+#: src/features/update_screen.c
+msgid "X Check for updates    B Back"
+msgstr "X Procurar atualizações    B Voltar"
+
+#: src/features/update_screen.c
+msgid "A Install    X Check for updates    B Back"
+msgstr "A Instalar    X Procurar atualizações    B Voltar"
+
+#: src/features/update_screen.c
+msgid "A Download    B Back"
+msgstr "A Baixar    B Voltar"
+
+#: src/features/update_screen.c
+msgid "A Download    X Check for updates    B Back"
+msgstr "A Baixar    X Procurar atualizações    B Voltar"
+
+#: src/features/wifi_screen.c
+msgid "It goes from the saved networks."
+msgstr "Será removida das redes salvas."
+
+#: src/features/wifi_screen.c
+msgid "Wrong password."
+msgstr "Senha incorreta."
+
+#: src/features/wifi_screen.c
+msgid "Network not found."
+msgstr "Rede não encontrada."
+
+#: src/features/wifi_screen.c
+msgid "No address (DHCP)."
+msgstr "Sem endereço (DHCP)."
+
+#: src/features/wifi_screen.c
+msgid "The network refused the connection."
+msgstr "A rede recusou a conexão."
+
+#: src/features/wifi_screen.c
+msgid "Could not connect: no answer in time."
+msgstr "Não foi possível conectar: sem resposta a tempo."
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi is off."
+msgstr "O Wi-Fi está desligado."
+
+#: src/features/wifi_screen.c
+msgid "The password must be 8 to 63 characters."
+msgstr "A senha deve ter de 8 a 63 caracteres."
+
+#: src/features/wifi_screen.c
+msgid "This network's name can't be used."
+msgstr "O nome desta rede não pode ser usado."
+
+#: src/features/wifi_screen.c
+msgid "Connecting was interrupted."
+msgstr "A conexão foi interrompida."
+
+#: src/features/wifi_screen.c
+msgid "WPA3-only networks are not supported."
+msgstr "Redes somente WPA3 não são compatíveis."
+
+#: src/features/wifi_screen.c
+msgid "Enterprise (802.1X) networks are not supported."
+msgstr "Redes corporativas (802.1X) não são compatíveis."
+
+#: src/features/wifi_screen.c
+msgid "WEP networks are not supported."
+msgstr "Redes WEP não são compatíveis."
+
+#: src/features/wifi_screen.c
+msgid "This network's security is not supported."
+msgstr "A segurança desta rede não é compatível."
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi did not turn on. See the boot log."
+msgstr "O Wi-Fi não ligou. Veja o log de inicialização."
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi did not turn off."
+msgstr "O Wi-Fi não desligou."
+
+#: src/features/wifi_screen.c
+msgid "The scan did not start."
+msgstr "A busca não começou."
+
+#: src/features/wifi_screen.c
+msgid "ppwifi did not answer."
+msgstr "O ppwifi não respondeu."
+
+#: src/features/wifi_screen.c
+msgid "No address"
+msgstr "Sem endereço"
+
+#: src/features/wifi_screen.c
+msgid "Not supported"
+msgstr "Não suportado"
+
+#: src/features/wifi_screen.c
+msgid "Connecting"
+msgstr "Conectando"
+
+#: src/features/wifi_screen.c
+msgid "Saved"
+msgstr "Salva"
+
+#: src/features/wifi_screen.c
+msgid "Turn Wi-Fi on to see the networks in range."
+msgstr "Ative o Wi-Fi para ver as redes próximas."
+
+#: src/features/wifi_screen.c
+msgid "Looking for networks..."
+msgstr "Procurando redes..."
+
+#: src/features/wifi_screen.c
+msgid "No networks found. X looks again."
+msgstr "Nenhuma rede encontrada. X busca de novo."
+
+#: src/features/wifi_screen.c
+msgid "Could not start ppwifi. See PaperPlane/logs."
+msgstr "O ppwifi não iniciou. Veja PaperPlane/logs."
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi error. Restart to use Wi-Fi"
+msgstr "Erro no Wi-Fi. Reinicie para usar o Wi-Fi"
+
+#: src/features/wifi_screen.c
+msgid "Already connected."
+msgstr "Já conectado."
+
+#: src/features/wifi_screen.c
+msgid "Getting an address..."
+msgstr "Obtendo endereço..."
+
+#: src/features/wifi_screen.c
+msgid "Forgetting..."
+msgstr "Esquecendo..."
+
+#: src/features/wifi_screen.c
+msgid "A Connect    X Rescan    Y Forget    B Back"
+msgstr "A Conectar    X Buscar    Y Esquecer    B Voltar"
+
+#: src/features/wifi_screen.c
+msgid "A Connect    X Rescan    B Back"
+msgstr "A Conectar    X Buscar    B Voltar"
+
+#: src/features/wifi_screen.c
+msgid "A Switch off    X Rescan    B Back"
+msgstr "A Desligar    X Buscar    B Voltar"
+
+#: src/features/wifi_screen.c
+msgid "A Switch off    B Back"
+msgstr "A Desligar    B Voltar"
+
+#: src/features/wifi_screen.c
+msgid "A Switch on    B Back"
+msgstr "A Ligar    B Voltar"
+
+#: src/features/wifi_screen.c
+#, c-format
+msgid "Password for %s"
+msgstr "Senha de %s"
+
+#: src/features/wifi_screen.c
+#, c-format
+msgid "Connecting to %s..."
+msgstr "Conectando a %s..."
+
+#: src/features/xfer_screen.c
+msgid "Password"
+msgstr "Senha"
+
+#: src/features/xfer_screen.c
+msgid "Can't start file transfer"
+msgstr "Não é possível iniciar"
+
+#: src/features/xfer_screen.c
+msgid "Receiving "
+msgstr "Recebendo "
+
+#: src/features/xfer_screen.c
+#, c-format
+msgid "Connected: %d"
+msgstr "Conectados: %d"
+
+#: src/features/xfer_screen.c
+#, c-format
+msgid "Received: %u"
+msgstr "Recebidos: %u"
