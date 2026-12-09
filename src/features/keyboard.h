@@ -34,10 +34,11 @@ struct pp_kb {
 	int hidden;
 	int shift, symbols;
 	int row, col;
-	char msg[64]; /* why the last key did nothing, until the next key */
+	char msg[128]; /* why the last key did nothing, until the next key: in the language in force */
 };
 
-/* Text starts empty; the key selection on 'q' (row 1), Shift and symbols off, a password shown. */
+/* Text starts empty; the key selection on 'q' (row 1), Shift and symbols off, a password shown. title: as shown, in the
+ * language in force (the caller's T()). */
 void pp_kb_open(struct pp_kb *kb, const char *title, int min_len, int max_len, int password);
 /* Text to start from, as for a rename: cut at the maximum, at a character's start. The cursor
  * goes to its end. */

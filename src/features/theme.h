@@ -11,7 +11,7 @@
 
 struct pp_theme {
 	const char *key;  /* in settings.txt: accent=<key> */
-	const char *name; /* on the Settings page */
+	const char *name; /* on the Settings page, in English (lang.h: pp_tr where drawn) */
 	pp_px accent;     /* white text on it has a contrast of at least 4.5:1 (tests/unit/theme_test.c) */
 	pp_px hint;       /* button names in hints: the accent mixed towards white, at least 4.5:1 on
 	                   * the footer bar (tests/unit/theme_test.c) */

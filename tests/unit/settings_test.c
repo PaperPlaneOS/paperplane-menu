@@ -1,5 +1,6 @@
 /* Unit tests: settings. GPL-2.0-only, see LICENSE. */
 #include "idle.h"
+#include "lang.h"
 #include "settings.h"
 #include "theme.h"
 #include "tz.h"
@@ -30,7 +31,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
 	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\n");
+	               "diagnostic_logs=off\nlanguage=en\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -237,7 +238,7 @@ void test_settings_view_accent(void)
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
 	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n");
+	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
 		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {
@@ -360,7 +361,41 @@ void test_settings_theme_saved(void)
 	pp_settings_defaults(&s);
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0);
-	CHECK_EQ(pp_settings_parse(&s, buf, (size_t)n), PP_READ_THEME);
+	CHECK_EQ(pp_settings_parse(&s, buf, (size_t)n), PP_READ_THEME | PP_READ_LANGUAGE);
+}
+
+/* Language (lang.h): English by default and for a file without the line; en | es | pt; an unknown code leaves it; the
+ * row rounds the languages; the value is the language's own name; a written file has its line. */
+void test_settings_language(void)
+{
+	struct pp_settings s;
+	char buf[512], v[64];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.language, PP_LANG_EN);
+	const char *t = "volume=3\ntheme=hangar-list\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
+	CHECK_EQ(s.language, PP_LANG_EN);
+	t = "language=es\r\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_LANGUAGE);
+	CHECK_EQ(s.language, PP_LANG_ES);
+	t = "language=zz\nlanguage=\nlanguage=ES\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0);
+	CHECK_EQ(s.language, PP_LANG_ES);
+	pp_setting_value(&s, SET_LANGUAGE, v, sizeof v);
+	CHECK_STR(v, "Español");
+	CHECK(pp_setting_step(&s, SET_LANGUAGE, 1)); CHECK_EQ(s.language, PP_LANG_PT);
+	CHECK(pp_setting_step(&s, SET_LANGUAGE, 1)); CHECK_EQ(s.language, PP_LANG_EN);
+	CHECK(pp_setting_step(&s, SET_LANGUAGE, -1)); CHECK_EQ(s.language, PP_LANG_PT);
+	CHECK_STR(pp_setting_label(SET_LANGUAGE), "Language");
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nlanguage=pt\n"));
+	struct pp_settings back;
+	pp_settings_defaults(&back);
+	CHECK_EQ(pp_settings_parse(&back, buf, (size_t)n), PP_READ_THEME | PP_READ_LANGUAGE);
+	CHECK(!memcmp(&s, &back, sizeof s));
+	/* The clock's default is 24-hour whatever the language: choosing one never changes a setting. */
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.clock, CLOCK_24);
 }
 
 /* Button sounds (src/features/uisound.h): On by default and for a file from before; on | off; the row's text. */

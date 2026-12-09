@@ -35,6 +35,9 @@ int pp_lang_find(const char *code);
 /* The catalogues' folder on the image (scripts/make_frontend.py); PP_LANG_DIR on the host. */
 #define PP_LANG_DIR "/frontend/paperplane/lang"
 
+/* Whether lang's catalogue is on the image (English: always). One access() a language: the first start's language
+ * list (ui.c) shows only on an image with another language. */
+int pp_lang_available(int lang);
 /* The language in force (enum pp_lang): English until pp_lang_use. */
 int pp_lang_current(void);
 /* Makes lang the language in force: English at once; another its catalogue, read now from PP_LANG_DIR the first time.
@@ -66,7 +69,9 @@ int pp_mo_open(struct pp_mo *mo, const char *data, size_t size, int lang);
 const char *pp_mo_find(const struct pp_mo *mo, const char *key, int plural, unsigned long n);
 /* Whether a and b have the same printf conversions for the same arguments (b may number them: %2$s). */
 int pp_fmt_same(const char *a, const char *b);
-/* Test-only: the catalogue in force set directly (NULL: English). */
+/* The catalogue in force (NULL: English), and setting it directly (tests, and the host's layout rules comparing a
+ * text with its English). */
+const struct pp_mo *pp_lang_catalogue(void);
 void pp_lang_set_catalogue(const struct pp_mo *mo, int lang);
 
 #endif

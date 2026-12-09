@@ -27,6 +27,7 @@
 #include "hotkeys.h"
 #include "input.h"
 #include "input_test.h"
+#include "lang.h"
 #include "layout.h"
 #include "media.h"
 #include "netapps.h"
@@ -584,6 +585,7 @@ static void log_base_markers(void)
 	}
 }
 
+static void show_osd(const char *fmt, int value) __attribute__((format(printf, 1, 0)));
 static void show_osd(const char *fmt, int value)
 {
 	char text[32];
@@ -620,7 +622,7 @@ static void update_clock(void)
 		if (gmtime_r(&t, &tm) && tm.tm_year + 1900 >= 2025) {
 			if (g_set.clock == CLOCK_12)
 				snprintf(text, sizeof text, "%d:%02d %s", tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min,
-				         tm.tm_hour < 12 ? "am" : "pm");
+				         tm.tm_hour < 12 ? T("am") : T("pm"));
 			else
 				snprintf(text, sizeof text, "%02d:%02d", tm.tm_hour, tm.tm_min);
 			g_clock_due = pp_now_ms() + (uint64_t)(60 - tm.tm_sec) * 1000u - (uint64_t)(ts.tv_nsec / 1000000) + 20;
@@ -654,12 +656,12 @@ static void volume_key(enum pp_btn b, int in_game)
 	if (pp_input_is_held(B_F)) {
 		pp_setting_step(&g_set, SET_BRIGHTNESS, dir);
 		pp_brightness_set(g_set.brightness);
-		if (!in_game) show_osd("Light %d", g_set.brightness);
+		if (!in_game) show_osd(T("Light %d"), g_set.brightness);
 	} else {
 		pp_setting_step(&g_set, SET_VOLUME, dir);
 		pp_volume_set(g_set.volume);
 		pp_uisound_configure(g_set.button_sounds, g_set.volume);
-		if (!in_game) show_osd("Vol %d", g_set.volume);
+		if (!in_game) show_osd(T("Vol %d"), g_set.volume);
 	}
 	settings_changed();
 }
@@ -684,6 +686,11 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
 	case SET_DIAG_LOGS: pp_worker_diag_logs(g_set.diag_logs); break;
+	case SET_LANGUAGE: /* at once: the catalogue, the layout's text rules (Settings a step smaller), the clock's words */
+		pp_lang_use(g_set.language);
+		pp_ui_language_changed();
+		update_clock();
+		break;
 	default: break;
 	}
 	pp_uisound_configure(g_set.button_sounds, g_set.volume); /* the setting, or the volume (0 is silent) */
@@ -2163,7 +2170,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
 		char text[160];
 		pp_log_event("game_no_core", "system=%s core=%s", req->sys->folder, req->sys->core);
-		snprintf(text, sizeof text, "No core for this system: %s", req->sys->core);
+		snprintf(text, sizeof text, T("No core for this system: %s"), req->sys->core);
 		if (!g_resume_launch) pp_ui_banner(text);
 		return;
 	}
@@ -2202,7 +2209,7 @@ static void run_game(const struct pp_launch_req *req)
 		pp_ui_resuming(req->title, req->sys->title);
 		pp_ui_resume_picture(g_sw_pic);
 	} else {
-		pp_ui_launching(req ? req->title : "RetroArch settings");
+		pp_ui_launching(req ? req->title : T("RetroArch settings"));
 	}
 	/* The key's time: the label's clock for a fade (switcher_exit_tick) and the launch's line after the start. A launch
 	 * no key asked for (the resume boot's, the game again after an output change) has none. */
@@ -2560,7 +2567,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (!g_got_term && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
 	    !((g_resume_launch || SWITCH_LAUNCH || g_sw_resume) && rc == PP_RESUME_LOAD_FAILED)) {
 		char text[160];
-		snprintf(text, sizeof text, "The game stopped with an error (%d). See PaperPlane/logs.", rc);
+		snprintf(text, sizeof text, T("The game stopped with an error (%d). See PaperPlane/logs."), rc);
 		pp_ui_banner(text);
 	}
 #undef GAME_FAILED
@@ -3685,7 +3692,7 @@ static void ra_alsa_line(void)
 static void open_retroarch_menu(void)
 {
 	if (!atomic_load(&pp_startup.settings_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
-		pp_ui_banner("The card is not ready: RetroArch's menu needs GAMES.");
+		pp_ui_banner(T("The card is not ready: RetroArch's menu needs GAMES."));
 		return;
 	}
 	run_game(NULL);
@@ -3696,9 +3703,9 @@ static void reset_retroarch(void)
 {
 	int r = pp_worker_reset_retroarch(3000);
 	if (r >= 0) atomic_store(&pp_startup.ra_saved, 0);
-	pp_ui_banner(r >= 0 ? "RetroArch settings are back to the defaults."
-	             : r == -2 ? "The card did not answer. Try the reset again."
-	             : "Some of PaperPlane/retroarch could not be removed. See the log.");
+	pp_ui_banner(r >= 0 ? T("RetroArch settings are back to the defaults.")
+	             : r == -2 ? T("The card did not answer. Try the reset again.")
+	             : T("Some of PaperPlane/retroarch could not be removed. See the log."));
 }
 
 /* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/PORTS
@@ -3708,7 +3715,7 @@ static void reset_retroarch(void)
 static void install_portmaster(void)
 {
 	if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
-		pp_ui_banner("Card not ready");
+		pp_ui_banner(T("Card not ready"));
 		return;
 	}
 	pid_t pid = pp_portmaster_install_start();
@@ -3716,7 +3723,7 @@ static void install_portmaster(void)
 		pp_ui_banner(pp_portmaster_install_text(-1));
 		return;
 	}
-	pp_ui_busy("Installing PortMaster...");
+	pp_ui_busy(T("Installing PortMaster..."));
 	redraw();
 	uint64_t t0 = pp_now_ms(), power_down_at = 0, kill_at = 0;
 	struct pollfd pfd[PP_MAX_INPUT_FDS + 1];
@@ -3756,7 +3763,7 @@ static void install_portmaster(void)
 	pp_input_flush();
 	pp_ui_busy(NULL);
 	if (g_got_term) return;
-	pp_ui_banner(kill_at ? "Install stopped" : pp_portmaster_install_text(rc));
+	pp_ui_banner(kill_at ? T("Install stopped") : pp_portmaster_install_text(rc));
 	ports_list_changed();
 	redraw();
 }
@@ -3965,14 +3972,15 @@ static void handle_key(const struct pp_key_event *e)
 #define BT_TOAST_MS 3000
 #define BT_TOAST_NAME 32
 static uint64_t g_toast_until;
-static char g_toast[BT_TOAST_NAME + 24];
+static char g_toast[BT_TOAST_NAME + 96];
 
 void pp_input_pad_changed(const char *name, int connected)
 {
 	if (!connected) g_repeat_btn = BTN_NONE_;
 	size_t n = strlen(name);
-	snprintf(g_toast, sizeof g_toast, "%.*s%s %s", n > BT_TOAST_NAME ? BT_TOAST_NAME - 3 : (int)n, name,
-	         n > BT_TOAST_NAME ? "..." : "", connected ? "connected" : "disconnected");
+	char shown[BT_TOAST_NAME + 1];
+	snprintf(shown, sizeof shown, "%.*s%s", n > BT_TOAST_NAME ? BT_TOAST_NAME - 3 : (int)n, name, n > BT_TOAST_NAME ? "..." : "");
+	snprintf(g_toast, sizeof g_toast, connected ? T("%s connected") : T("%s disconnected"), shown);
 	pp_ui_toast(g_toast);
 	g_toast_until = pp_now_ms() + BT_TOAST_MS;
 	pp_log_event("controller", "connected=%d", connected);

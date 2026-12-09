@@ -11,6 +11,7 @@
 
 #include "draw.h"
 #include "hints.h"
+#include "lang.h"
 #include "layout.h"
 #include "qrcodegen.h"
 #include "systems.h"
@@ -47,15 +48,26 @@ int pp_xsc_layout_check(char *why, size_t whylen)
 {
 	PP_LAYOUT_RULE(QR_Y + QR_BOX <= LINE_Y && LINE_Y + LAY.xfer.upload_dy + LAY.xfer.size_dy + pp_font_body.h <= FOOT_Y,
 	               "File transfer: the upload's lines reach the footer");
-	/* The longest address, whole, beside a QR code of it and the login token with modules 3 px or more. */
-	PP_LAYOUT_RULE((int)strlen(LONGEST_URL) - 1 <= LEFT_COLS, "File transfer: no room for the address");
+	/* The longest address, whole, beside a QR code of it and the login token with modules 3 px or more; the
+	 * values' labels above them. */
+	PP_LAYOUT_RULE((int)pp_text_cols(LONGEST_URL) - 1 <= LEFT_COLS, "File transfer: no room for the address");
+	static const char *const labels[] = { N_("Address"), N_("User"), N_("Password") };
+	for (size_t i = 0; i < sizeof labels / sizeof labels[0]; i++)
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(labels[i]), LEFT_COLS), "File transfer: a label does not fit");
 	_Static_assert(sizeof LONGEST_QR == sizeof LONGEST_URL + 3 + PP_XFER_TOKEN_LEN, "LONGEST_QR: the token's length");
 	uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], tmp[sizeof qr];
 	PP_LAYOUT_RULE(qrcodegen_encodeText(LONGEST_QR, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true) &&
 	               QR_BOX / (qrcodegen_getSize(qr) + 8) >= 3, "File transfer: the QR code is too small");
-	/* The messages and hints. */
-	PP_LAYOUT_RULE((int)strlen("Can't start file transfer") * pp_font_title.w <= pp_screen.w - 2 * TEXT_X &&
-	               pp_layout_hints_fit("A Open Wi-Fi    B Back"), "File transfer: a message does not fit");
+	/* The messages, in the title font, and the hints. */
+	static const char *const msgs[] = { N_("Can't start file transfer"), N_("Card not ready"), N_("Wi-Fi not connected"),
+	                                    N_("Starting..."), N_("Stopping...") };
+	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(msgs[i]), (pp_screen.w - 2 * TEXT_X) / pp_font_title.w),
+		               "File transfer: a message does not fit");
+	PP_LAYOUT_RULE(pp_layout_hints_fit(T("A Open Wi-Fi    B Back")) && pp_layout_hints_fit(T("B Back")),
+	               "File transfer: a message does not fit");
+	/* The upload's line: 8 columns or more of its name after "Receiving ". */
+	PP_LAYOUT_RULE((int)pp_text_cols(T("Receiving ")) + 8 <= (pp_screen.w - 2 * TEXT_X) / CW, "File transfer: no room for the upload's name");
 	return 0;
 }
 
@@ -68,7 +80,7 @@ static struct {
 	struct pp_xfer_summary sum;
 	char pass[24];
 	char token[PP_XFER_TOKEN_LEN + 1]; /* the QR code's login token, or empty */
-	char failed[64];
+	const char *failed;                /* why it failed: English (N_), translated where drawn */
 	uint64_t next_poll, start_at, stop_deadline;
 	pid_t stopper;
 	char qr_for[128];                  /* what the QR code says: the address and the token */
@@ -205,7 +217,7 @@ static void start(uint64_t now)
 	reap();
 	g_starter = spawn_ppxfer("start");
 	x.phase = g_starter > 0 ? XS_STARTING : XS_FAILED;
-	if (g_starter <= 0) snprintf(x.failed, sizeof x.failed, "Can't start file transfer");
+	if (g_starter <= 0) x.failed = N_("Can't start file transfer");
 	x.start_at = now;
 	x.next_poll = now + 150;
 }
@@ -215,7 +227,7 @@ void pp_xsc_open(uint64_t now)
 	memset(&x.sum, 0, sizeof x.sum);
 	x.open = 1;
 	forget_secrets();
-	x.failed[0] = 0;
+	x.failed = NULL;
 	x.max_clients = 0;
 	pp_wifi_read_summary(&x.wifi);
 	pp_log_event("xfer_screen", "open wifi_connected=%d", x.wifi.connected);
@@ -261,8 +273,7 @@ static void set_failed(const char *error)
 		return;
 	}
 	x.phase = XS_FAILED;
-	snprintf(x.failed, sizeof x.failed, "%s",
-	         !strcmp(error, "no_games") ? "Card not ready" : "Can't start file transfer");
+	x.failed = !strcmp(error, "no_games") ? N_("Card not ready") : N_("Can't start file transfer");
 	pp_log_event("xfer_screen", "failed error=%s", error[0] ? error : "unknown");
 }
 
@@ -357,13 +368,13 @@ void pp_xsc_stop(const char *why, int timeout_ms)
 	forget_secrets();
 }
 
-const char *pp_xsc_title(void) { return "File transfer"; }
+const char *pp_xsc_title(void) { return T("File transfer"); }
 
 const char *pp_xsc_hints(void)
 {
 	if (x.phase == XS_STOPPING) return "";
-	if (x.phase == XS_NO_WIFI) return "A Open Wi-Fi    B Back";
-	return "B Back";
+	if (x.phase == XS_NO_WIFI) return T("A Open Wi-Fi    B Back");
+	return T("B Back");
 }
 
 /* ---- drawing ---- */
@@ -425,40 +436,42 @@ void pp_xsc_draw(pp_px accent)
 	char text[320], a[24], b[24];
 	switch (x.phase) {
 	case XS_NO_WIFI:
-		centred(&pp_font_title, LAY.xfer.msg_y, "Wi-Fi not connected", COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), COL_TEXT);
 		return;
 	case XS_STARTING:
-		centred(&pp_font_title, LAY.xfer.msg_y, "Starting...", COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Starting..."), COL_TEXT);
 		return;
 	case XS_STOPPING:
-		centred(&pp_font_title, LAY.xfer.msg_y, "Stopping...", COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), COL_TEXT);
 		return;
 	case XS_FAILED:
-		centred(&pp_font_title, LAY.xfer.msg_y, x.failed, COL_WARN);
+		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", COL_WARN);
 		return;
 	default:
 		break;
 	}
 	/* Address, user and password, large, and the QR code of the address beside them. */
 	address(text, sizeof text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y, "Address", COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), COL_DIM);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), COL_TEXT);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, "User", COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), COL_DIM);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), COL_TEXT);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, "Password", COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), COL_DIM);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.pass, strlen(x.pass), pp_theme_hint(accent));
 	draw_qr();
 	pp_fill(TEXT_X, LINE_Y, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB);
 	/* Who is there, and what is coming in. */
-	snprintf(text, sizeof text, "Connected: %d", x.sum.clients);
+	snprintf(text, sizeof text, T("Connected: %d"), x.sum.clients);
 	pp_text(&pp_font_body, TEXT_X, LINE_Y + LAY.xfer.status_dy, text, COL_TEXT);
 	if (x.sum.uploads) {
-		snprintf(text, sizeof text, "Received: %u", x.sum.uploads);
-		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(text) * CW, LINE_Y + LAY.xfer.status_dy, text, COL_DIM);
+		snprintf(text, sizeof text, T("Received: %u"), x.sum.uploads);
+		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, LINE_Y + LAY.xfer.status_dy, text, COL_DIM);
 	}
 	if (x.sum.uploading) {
-		int y = LINE_Y + LAY.xfer.upload_dy, k = snprintf(text, sizeof text, "Receiving ");
-		pp_text(&pp_font_body, TEXT_X, y, text, COL_TEXT);
+		/* "Receiving " and the name after it, dimmed. */
+		const char *receiving = T("Receiving ");
+		int y = LINE_Y + LAY.xfer.upload_dy, k = (int)pp_text_cols(receiving);
+		pp_text(&pp_font_body, TEXT_X, y, receiving, COL_TEXT);
 		pp_text_fit(&pp_font_body, TEXT_X + k * CW, y, (pp_screen.w - 2 * TEXT_X) / CW - k, x.sum.upload_name,
 		            strlen(x.sum.upload_name), COL_DIM);
 		int bar_w = pp_screen.w - 2 * TEXT_X;
@@ -468,10 +481,10 @@ void pp_xsc_draw(pp_px accent)
 			unsigned long long t = x.sum.upload_total, d = x.sum.upload_done > t ? t : x.sum.upload_done;
 			pp_fill(TEXT_X, y + LAY.xfer.bar_dy, (int)((unsigned long long)bar_w * d / t), LAY.xfer.bar_h, accent);
 			fmt_size(t, b, sizeof b);
-			snprintf(text, sizeof text, "%s of %s", a, b);
+			snprintf(text, sizeof text, T("%s of %s"), a, b);
 			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, text, COL_DIM);
 			snprintf(text, sizeof text, "%llu%%", d * 100 / t);
-			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(text) * CW, y + LAY.xfer.size_dy, text, COL_DIM);
+			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, y + LAY.xfer.size_dy, text, COL_DIM);
 		} else {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, a, COL_DIM);
 		}

@@ -3,15 +3,23 @@
 #include <string.h>
 
 #include "hints.h"
+#include "lang.h"
 
 static const char *const g_buttons[] = { "A", "B", "X", "Y", "Select", "Start", "L1", "R1", "L2", "R2", "L/R",
                                          "L2/R2", "Left/Right", "Up/Down", "Power", "F+Start",
                                          "Hold" /* before a button: "Hold B" (Settings > Input test) */ };
 
+/* The words of a button that a language translates: as they read in the language in force (lang.h). */
+static const char *const g_button_words[] = { N_("Left/Right"), N_("Up/Down"), N_("Hold") };
+
 int pp_hints_is_button(const char *s, size_t n)
 {
 	for (size_t i = 0; i < sizeof g_buttons / sizeof g_buttons[0]; i++) {
 		if (strlen(g_buttons[i]) == n && !memcmp(g_buttons[i], s, n)) return 1;
+	}
+	for (size_t i = 0; i < sizeof g_button_words / sizeof g_button_words[0]; i++) {
+		const char *w = pp_tr(g_button_words[i]);
+		if (w != g_button_words[i] && strlen(w) == n && !memcmp(w, s, n)) return 1;
 	}
 	return 0;
 }

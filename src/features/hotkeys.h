@@ -29,9 +29,9 @@ enum pp_hk {
 #define PP_HK_NOT_SET (-1) /* "nul" or nothing: no button */
 #define PP_HK_OTHER   (-2) /* a bind the menu can't show: a stick, a hat, a mouse button, a number not on the device */
 
-const char *pp_hk_label(enum pp_hk hk);   /* "Save state" */
+const char *pp_hk_label(enum pp_hk hk);   /* "Save state", in the language in force */
 const char *pp_hk_key(enum pp_hk hk);     /* RetroArch's name, "save_state" (input_save_state_btn) */
-/* A value as shown: "L2", "Not set", "Other"; F by its printed name (chip.h f_name). */
+/* A value as shown, in the language in force: "L2", "Not set", "Other"; F by its printed name (chip.h f_name). */
 const char *pp_hk_value_name(int value);
 
 /* The device's buttons: RetroArch's joypad number of each, -1 for a button it has none for. */

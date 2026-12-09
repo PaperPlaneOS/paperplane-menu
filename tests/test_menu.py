@@ -541,7 +541,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
                                         "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -648,7 +648,7 @@ class TestSystemsSettingsAndPower(Base):
     def test_settings_page_changes_and_saves(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
-                  "press LEFT\n"                    # volume 13
+                  "press DOWN\npress LEFT\n"       # past Language; volume 13
                   "press DOWN\npress RIGHT\n"       # brightness 6
                   "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # screen off after 2 m
@@ -667,7 +667,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1899,7 +1899,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), teal)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1934,7 +1934,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1946,7 +1946,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 2 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -1958,7 +1958,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -3553,10 +3553,10 @@ class TestWifi(WifiCase):
         # No Wi-Fi in the image: the same pixels as Wi-Fi off, and no file of it is read.
         os.remove(self.conf)
         self.state(wifi="on", connected="1", link="COMPLETED", ip="192.0.2.20/24")
-        r = self.go("wait\nwaitbattery\nsnap s\npress START\nsnap set\npress A\nwaitlog host volume level=15\nquit\n")
+        r = self.go("wait\nwaitbattery\nsnap s\npress START\nsnap set\npress DOWN\npress A\nwaitlog host volume level=15\nquit\n")
         self.assertEqual(self.pixels("s"), shots["off"])
         self.assertNotIn("wifi_", r.stdout)
-        self.assertIn("host volume level=15", r.stdout, "the first Settings row is Volume again")
+        self.assertIn("host volume level=15", r.stdout, "General's Volume row, after Language")
         # Only the title bar differs between off and on.
         off, on = shots["off"], shots["on"]
         rows = [y for y in range(540) if off[y * 2880:(y + 1) * 2880] != on[y * 2880:(y + 1) * 2880]]
@@ -3591,11 +3591,11 @@ class TestWifi(WifiCase):
 
     def test_settings_row(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Café ☕"), ip="192.0.2.20/24", connected="1")
-        r = self.go("wait\npress START\npress R1\npress R1\nsnap set\npress L1\npress L1\nsnap vol\npress A\n"
+        r = self.go("wait\npress START\npress R1\npress R1\nsnap set\npress L1\npress L1\nsnap vol\npress DOWN\npress A\n"
                     "waitlog host volume level=15\npress R1\npress R1\npress A\nwaitlog wifi_screen open\nwaitlog networks=0 scan=1\nsnap screen\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("set", "wifi-02-settings-row-connected")
-        self.assertIn("host volume level=15", r.stdout, "Volume is General's first row")
+        self.assertIn("host volume level=15", r.stdout, "Volume is General's row after Language")
         self.assertIn("wifi_screen open", r.stdout)
         self.keep("screen", "wifi-04-screen-opened-connected")
         self.state(wifi="off")
@@ -3944,9 +3944,9 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
-        # game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 10 + "snap z0\npress LEFT\nsnap z1\n" + \
+        # Settings: Language, Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button,
+        # Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 11 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -3983,9 +3983,9 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # General: Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume game,
-    # Game switcher, Clock, Time zone, then "Set time automatically" (row 11).
-    TO_ROW = "press DOWN\n" * 11
+    # General: Language, Volume, Brightness, Button sounds, Screen off, Sleep after, Auto power off, Power button, Resume
+    # game, Game switcher, Clock, Time zone, then "Set time automatically" (row 12).
+    TO_ROW = "press DOWN\n" * 12
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -4101,8 +4101,8 @@ class TestSsh(WifiCase):
 
     def test_no_row_without_dropbear(self):
         os.remove(self.dropbear)
-        # Network then has Wi-Fi alone; General's Volume: Right there changes it, no ppssh call.
-        r = self.go("waitall\npress START\npress R1\npress R1\npress DOWN\npress L1\npress L1\npress RIGHT\n"
+        # Network then has Wi-Fi alone; General's Volume (after Language): Right there changes it, no ppssh call.
+        r = self.go("waitall\npress START\npress R1\npress R1\npress DOWN\npress L1\npress L1\npress DOWN\npress RIGHT\n"
                     "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.ssh_calls(), [])
@@ -4114,7 +4114,7 @@ class TestSsh(WifiCase):
 # list for every device; the host build logs them when Settings opens, each tab as "tab-<name>" before its rows; the Hotkeys
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+V4_SETTINGS = ["tab-general", "language", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "diag-logs", "about",
                "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
@@ -6570,9 +6570,9 @@ class TestVolumeRepeat(Base):
         self.assertIn(setting_value(self.games, "brightness"), (7, 8))
 
     def test_other_keys_keep_their_own_pace(self):
-        # Right held on Settings' Volume row: the press, then 280, 350, ... 700 ms: 8 steps; at the
+        # Right held on Settings' Volume row (after Language): the press, then 280, 350, ... 700 ms: 8 steps; at the
         # volume keys' pace no more than 3 could come in that time.
-        self.hold("RIGHT", 715, "volume=0\n", before="press START\n")
+        self.hold("RIGHT", 715, "volume=0\n", before="press START\npress DOWN\n")
         self.assertGreaterEqual(setting_value(self.games, "volume"), 6)
 
 
@@ -7106,10 +7106,9 @@ class TestR36S(WifiCase):
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
 
 
-class TestThemePicker(Base):
-    """The first start's theme picker (src/features/theme_picker.h): on a start whose settings have no theme line, "Choose
-    a theme" before the home screen, with the previews scripts/build_previews.py makes (drawn here by this build, at
-    720x540), Hangar - Grid selected; Left and Right move, A takes the theme and saves it."""
+class PickerCase(Base):
+    """A card for the first start's screens: three systems, the theme picker's previews (packed with and without Art Book
+    Next's) and its settings file's path."""
 
     SIZE = "720x540"
 
@@ -7151,6 +7150,12 @@ class TestThemePicker(Base):
     def saved(self):
         with open(self.settings_path) as fh:
             return fh.read()
+
+
+class TestThemePicker(PickerCase):
+    """The first start's theme picker (src/features/theme_picker.h): on a start whose settings have no theme line, "Choose
+    a theme" before the home screen, with the previews scripts/build_previews.py makes (drawn here by this build, at
+    720x540), Hangar - Grid selected; Left and Right move, A takes the theme and saves it."""
 
     def test_the_first_start_shows_it_with_hangar_grid_selected(self):
         """No settings file: the picker, three themes with a picture each, Hangar - Grid selected; the home screen is
@@ -7256,6 +7261,120 @@ class TestThemePicker(Base):
         names = [re.search(r"name=(\S+)", m.group(1)).group(1)
                  for m in re.finditer(r" uisound_fake op=sound\s*(.*)$", r.stdout, re.M)]
         self.assertEqual(names, ["move", "bump", "confirm"], r.stdout)
+
+
+LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang)
+
+
+class TestLanguages(PickerCase):
+    """The menu's language (src/core/lang.h): English reads no catalogue; another language's catalogue is read before
+    the first screen with text; the first start lists the languages before the theme picker; Settings > General's
+    Language row changes it at once; the catalogues match the template and fit every screen (tests/layout_tour.py runs
+    the layout rules per language)."""
+
+    def setUp(self):
+        super().setUp()
+        for code in ("es", "pt"):
+            self.assertTrue(os.path.isfile(os.path.join(LANG_DIR, code + ".mo")), "run make lang")
+
+    def golang(self, script, env=None, pack="all"):
+        e = {"PP_LANG_DIR": LANG_DIR}
+        e.update(env or {})
+        return self.go(script, pack=pack, env=e)
+
+    def test_template_and_catalogues_are_complete(self):
+        """lang/menu.pot is what src/ gives; every catalogue has every text, no stray one, the same printf
+        conversions and the language's plural forms (scripts/lang_mo.py --check)."""
+        for argv in (["scripts/lang_pot.py", "--check"], ["scripts/lang_mo.py", "--check"]):
+            r = subprocess.run([sys.executable, "-I"] + argv, cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_english_reads_no_catalogue(self):
+        """English, saved or by default: no catalogue is opened (lang.c logs every read, refused or not)."""
+        touch(self.settings_path, b"theme=hangar-list\nlanguage=en\n")
+        r = self.golang("waitall\nsnap home\npress START\nsnap settings\nquit\n")
+        self.assertNotIn(" language ", r.stdout)
+        touch(self.settings_path, b"theme=hangar-list\n")
+        r = self.golang("waitall\nsnap home2\nquit\n")
+        self.assertNotIn(" language ", r.stdout)
+        self.assertEqual(self.pixels("home"), self.pixels("home2"))
+
+    def test_another_language_is_read_before_the_first_screen(self):
+        """Spanish saved: its catalogue read once, before the settings are handed to the screens; the home screen's
+        footer differs from English's."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        self.golang("waitall\nsnap en\nquit\n")
+        touch(self.settings_path, b"theme=hangar-list\nlanguage=es\n")
+        r = self.golang("waitall\nsnap es\nquit\n")
+        self.assertEqual(len(re.findall(r" language lang=es read=1 bytes=\d+ entries=\d+ ms=\d+\n", r.stdout)), 1, r.stdout)
+        self.assertLess(r.stdout.index(" language lang=es read=1"), r.stdout.index(" settings_loaded "))
+        self.assertNotEqual(self.pixels("en"), self.pixels("es"))
+        self.keep("es", "language-01-home-es")
+
+    def test_a_missing_catalogue_shows_english(self):
+        """Portuguese saved but no catalogue on the image: English, the setting kept."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        self.golang("waitall\nsnap en\nquit\n")
+        touch(self.settings_path, b"theme=hangar-list\nlanguage=pt\n")
+        r = self.golang("waitall\nsnap pt\nquit\n", env={"PP_LANG_DIR": os.path.join(self.tmp, "none")})
+        self.assertIn(" language lang=pt failed=unreadable\n", r.stdout)
+        self.assertEqual(self.pixels("en"), self.pixels("pt"))
+        self.assertIn("language=pt\n", self.saved())
+
+    def test_first_start_lists_the_languages_then_the_themes(self):
+        """No settings file: the language list (English selected) before the theme picker; Down shows the list in
+        Spanish at once; A takes Spanish and opens the picker in Spanish; nothing is saved until the theme is taken,
+        then both are."""
+        self.assertFalse(os.path.exists(self.settings_path))
+        r = self.golang("waitall\nsnap list\npress DOWN\nsnap list-es\npress A\nsnap picker-es\nsleep 1700\nquit\n")
+        self.assertIn(" language_list shown=1 languages=3\n", r.stdout)
+        self.assertIn(" language_picked lang=es\n", r.stdout)
+        self.assertLess(r.stdout.index(" language_list "), r.stdout.index(" theme_picker shown=1 "))
+        self.assertNotEqual(self.pixels("list"), self.pixels("list-es"))
+        self.keep("list", "language-02-first-start")
+        self.keep("list-es", "language-03-first-start-es")
+        self.keep("picker-es", "language-04-theme-picker-es")
+        self.assertFalse(os.path.exists(self.settings_path))
+        r = self.golang("waitall\nsnap again\npress DOWN\npress A\npress A\nquit\n")
+        self.assertEqual(self.pixels("again"), self.pixels("list"))
+        text = self.saved()
+        self.assertIn("language=es\n", text)
+        self.assertIn("theme=hangar-grid\n", text)
+        r = self.golang("waitall\nquit\n")
+        self.assertNotIn("language_list", r.stdout)
+        self.assertNotIn("theme_picker", r.stdout)
+
+    def test_english_taken_on_the_list_gives_the_english_picker(self):
+        """A on English: the theme picker as a start with a language line and no theme line shows it."""
+        r = self.golang("waitall\npress A\nsnap picker\nquit\n")
+        self.assertIn(" language_picked lang=en\n", r.stdout)
+        touch(self.settings_path, b"language=en\n")
+        r = self.golang("waitall\nsnap direct\nquit\n")
+        self.assertNotIn("language_list", r.stdout)
+        self.assertEqual(self.pixels("picker"), self.pixels("direct"))
+
+    def test_an_image_with_english_only_lists_none(self):
+        """No catalogue on the image: no list, the theme picker at once."""
+        r = self.go("waitall\nquit\n", env={"PP_LANG_DIR": os.path.join(self.tmp, "none")})
+        self.assertIn(" language_list shown=0\n", r.stdout)
+        self.assertIn(" theme_picker shown=1 ", r.stdout)
+
+    def test_settings_row_changes_the_language_at_once(self):
+        """Settings > General's first row: Right gives Español and the page in Spanish at once, Right again Português,
+        Left twice English; the choice is saved."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        r = self.golang("waitall\npress START\nsnap en\npress RIGHT\nsnap es\npress RIGHT\nsnap pt\npress LEFT\n"
+                        "press LEFT\nsnap en2\npress RIGHT\nsleep 1700\nquit\n")
+        self.assertIn(" language lang=es read=1 ", r.stdout)
+        self.assertIn(" language lang=pt read=1 ", r.stdout)
+        self.assertIn(" language lang=en\n", r.stdout)
+        self.assertIn(" language lang=es read=0\n", r.stdout)  # kept from the first time
+        self.assertNotEqual(self.pixels("en"), self.pixels("es"))
+        self.assertNotEqual(self.pixels("es"), self.pixels("pt"))
+        self.assertEqual(self.pixels("en"), self.pixels("en2"))
+        self.keep("es", "language-05-settings-es")
+        self.keep("pt", "language-06-settings-pt")
+        self.assertIn("language=es\n", self.saved())
 
 
 class TestTheme(Base):
@@ -7722,13 +7841,13 @@ class TestButtonSounds(Base):
     def test_the_setting_row_turns_them_off_and_on(self):
         """Settings > General: "Button sounds" right after "Brightness". Turning it off is silent and closes the device;
         turning it on sounds. Saved in settings.txt."""
-        r = self.go("waitall\npress START\nwaitlog host settings_rows\npress DOWN\npress DOWN\nsleep 100\npress A\n"
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\n" + "press DOWN\n" * 3 + "sleep 100\npress A\n"
                     "waitlog uisound_close\nsnap off\npress DOWN\npress UP\nsleep 100\npress A\nsleep 200\n"
                     "waitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         rows = settings_rows(r.stdout)
         self.assertEqual(rows[rows.index("brightness") + 1], "button-sounds", rows)
-        self.assertEqual(self.sounds(r.stdout), ["move", "move", "confirm"], r.stdout)
+        self.assertEqual(self.sounds(r.stdout), ["move"] * 3 + ["confirm"], r.stdout)
         self.assertIn("uisound_close why=off", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertIn("button_sounds=on\n", fh.read())

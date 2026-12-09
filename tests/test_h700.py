@@ -278,7 +278,7 @@ class TestScreens(Base):
                     "press A\nwait\nsnap games\npress DOWN\npress DOWN\npress DOWN\nsnap longname\n"
                     "press UP\npress UP\npress UP\nsnap folder\npress A\nwait\nsnap empty\npress B\n"
                     "press DOWN\npress A\nsnap back\npress B\n"
-                    "press START\nsnap settings\npress UP\nsnap settings-last\npress DOWN\npress DOWN\n"
+                    "press START\nsnap settings\npress UP\nsnap settings-last\n" + "press DOWN\n" * 3 +  # round to Language, then Brightness
                     "press RIGHT\nsnap settings-changed\npress B\n"
                     "down F\npress VOLUP\nup F\nsnap light\nwaitlog settings_saved\n"
                     "down POWER\nsleep 1100\nup POWER\nsnap power\npress B\nquit\n")
@@ -796,10 +796,10 @@ class TestResumeH700(Base):
                          bytes((0, 0, 255 * 77 // 256)))  # the top left pixel, red, darkened: BGRX
 
     def test_the_row_after_power_button(self):
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nwaitlog settings_saved\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
 
 
 class TestDeviceFacts(Base):
@@ -1361,8 +1361,8 @@ class TestAutoPowerOff(Sleepy):
         return read(os.path.join(self.games, "PaperPlane", "settings.txt"))
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
-        # Volume, Brightness, Screen off after, Sleep after screen off, Auto power off: the fifth row.
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "snap row\npress RIGHT\nsnap five\nquit\n")
+        # Language, Volume, Brightness, Button sounds, Screen off after, Sleep after screen off, Auto power off: down 6.
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("row", "43-settings-auto-power-off")
         self.keep("five", "44-settings-auto-power-off-5m")
@@ -1373,7 +1373,7 @@ class TestAutoPowerOff(Sleepy):
         got = []
         self.settings("")
         for n in range(1, 10):
-            r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\n" * n + "quit\n")
+            r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\n" * n + "quit\n")
             got.append(int(self.saved().split("sleep_poweroff_s=")[1].split()[0]))
             self.settings("")
         self.assertEqual(got, [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 28800])
@@ -1381,9 +1381,9 @@ class TestAutoPowerOff(Sleepy):
     def test_rtc1_missing_the_row_is_hidden_and_nothing_armed(self):
         shutil.rmtree(self.rtc1)
         self.settings("sleep_poweroff_s=300\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n")
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 6 + "press RIGHT\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("power_button=off\n", self.saved())  # the fifth row is Power button (hold)
+        self.assertIn("power_button=off\n", self.saved())  # down 6 is then Power button (hold)
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
         self.assertEqual(r.stdout.count("autopoweroff available=0 reason=no_rtc1 rc="), 1)
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"})
@@ -1398,7 +1398,7 @@ class TestAutoPowerOff(Sleepy):
         os.makedirs(os.path.join(self.rtc1, "wakealarm"))  # there, but no write goes in
         self.settings("sleep_poweroff_s=300\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nsleep 800\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\n"
-                    "press START\n" + "press DOWN\n" * 5 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+                    "press START\n" + "press DOWN\n" * 6 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertEqual(out.count("autopoweroff available=0 reason=refused rc="), 1)

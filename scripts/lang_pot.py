@@ -45,18 +45,29 @@ def tokens(text):
             i += 1
             continue
         if bol and c == "#":  # a preprocessor line, with its continuations; a #define's body may hold markers
-            j = i
+            j, start_line = i, line
             while j < n and text[j] != "\n":
                 if text[j] == "\\" and j + 1 < n and text[j + 1] == "\n":
                     j += 2
                     line += 1
                     continue
+                if text.startswith("/*", j):  # a comment, possibly over several lines: part of the line
+                    k = text.find("*/", j + 2)
+                    if k < 0:
+                        raise PotError(f"line {line}: an unclosed comment")
+                    line += text.count("\n", j, k)
+                    j = k + 2
+                    continue
+                if text.startswith("//", j):
+                    while j < n and text[j] != "\n":
+                        j += 1
+                    break
                 j += 1
-            body = text[i:j]
+            body = re.sub(r"/\*.*?\*/", " ", text[i:j], flags=re.S)
             m = re.match(r"#\s*define\s+\w+(\([^)]*\))?", body)
             if m:  # a #define's body: its tokens, at their line
                 for t in tokens(body[m.end():].replace("\\\n", " \n")):
-                    yield t[0], t[1], line - body.count("\n") + t[2] - 1
+                    yield t[0], t[1], start_line + t[2] - 1
             i = j
             continue
         bol = False
@@ -174,7 +185,11 @@ def extract(src=SRC):
             rel = os.path.relpath(path, src)
             if rel in SKIP:
                 continue
-            for e in entries_of(path, os.path.join("src", rel)):
+            try:
+                found = entries_of(path, os.path.join("src", rel))
+            except PotError as exc:
+                raise PotError(f"src/{rel}: {exc}") from None
+            for e in found:
                 key = (e.get("msgctxt"), e["msgid"])
                 if key not in merged:
                     merged[key] = {"msgctxt": e.get("msgctxt"), "msgid": e["msgid"], "msgid_plural": e.get("msgid_plural"),

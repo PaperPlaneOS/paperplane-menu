@@ -14,6 +14,7 @@
 #include "files_screen.h"
 #include "hints.h"
 #include "keyboard.h"
+#include "lang.h"
 #include "layout.h"
 #include "listing.h"
 #include "settings.h"
@@ -59,9 +60,8 @@ enum mode { M_BROWSE, M_ACTIONS, M_CONFIRM, M_KB, M_INFO };
 /* Copy, Move and Delete act on the marked items when there are any, else on the selected one;
  * Rename and Info on the selected one. */
 enum act { A_COPY, A_MOVE, A_RENAME, A_DELETE, A_INFO, A_NEWDIR, A_PASTE, A_MARK_ALL, A_UNMARK, A_COUNT };
-static const char *const g_act_label[A_COUNT] = { "Copy", "Move", "Rename", "Delete", "Info", "New folder", "Paste here",
-                                                  "Select all", "Deselect all" };
-static const char *const g_op_verb[] = { "copied", "moved", "deleted" };
+static const char *const g_act_label[A_COUNT] = { N_("Copy"), N_("Move"), N_("Rename"), N_("Delete"), N_("Info"),
+                                                  N_("New folder"), N_("Paste here"), N_("Select all"), N_("Deselect all") };
 
 /* ---- the thread: everything that touches the card ---- */
 
@@ -402,8 +402,7 @@ static void post_batch(int op, const char *dir, struct names *names, const char 
 	pthread_mutex_unlock(&g_m);
 	memset(names, 0, sizeof *names);
 	s.op = op;
-	post(JOB_BATCH, dir, to, "", 0);
-	snprintf(s.job_name, sizeof s.job_name, "%zu items", s.job_names.count);
+	post(JOB_BATCH, dir, to, "", 0); /* the progress's title says how many: draw_progress */
 }
 
 /* A new folder shown: the old list goes, "Reading..." until the new one comes. */
@@ -431,7 +430,7 @@ void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 	memset(&s, 0, sizeof s);
 	s.set = set;
 	if (start_thread() < 0) {
-		pp_ui_banner("Can't open Files");
+		pp_ui_banner(T("Can't open Files"));
 		pp_log("files: cannot start the thread");
 		return;
 	}
@@ -449,29 +448,45 @@ int pp_fsc_busy(void) { return s.busy; }
 /* "Skipped: 2 (Name taken)", or "Skipped: 2" when the reasons differ. */
 static void skipped_text(unsigned n, int why, int mixed, char *out, size_t len)
 {
-	if (mixed) snprintf(out, len, "Skipped: %u", n);
-	else snprintf(out, len, "Skipped: %u (%s)", n, pp_fo_errshort(why));
+	if (mixed) snprintf(out, len, T("Skipped: %u"), n);
+	else snprintf(out, len, T("Skipped: %u (%s)"), n, pp_tr(pp_fo_errshort(why)));
+}
+
+/* Two sentences in one note: "3 copied. Skipped: 1 (Protected)". */
+static void sentences(char *out, size_t len, const char *first, const char *second)
+{
+	snprintf(out, len, TC("two sentences", "%s. %s"), first, second);
 }
 
 /* The end of a batch: how many, how many skipped and why, or why it stopped. */
 static void batch_note(const struct pp_fo_report *r)
 {
-	char text[200], skip[64];
+	char text[200], first[160], skip[96];
 	size_t n = s.job_names.count;
-	const char *verb = g_op_verb[s.op];
-	const char *why = s.op == FO_OP_COPY ? pp_fo_strerror_copy(r->stop) : pp_fo_strerror(r->stop);
+	unsigned done = r->done;
+	const char *why = pp_tr(s.op == FO_OP_COPY ? pp_fo_strerror_copy(r->stop) : pp_fo_strerror(r->stop));
 	if (r->stop == FO_CANCELLED) {
-		snprintf(text, sizeof text, "%s %u of %zu %s", s.op == FO_OP_COPY ? "Cancelled." : "Stopped.", r->done, n, verb);
+		if (s.op == FO_OP_COPY) snprintf(text, sizeof text, T("Cancelled. %u of %zu copied"), done, n);
+		else if (s.op == FO_OP_MOVE) snprintf(text, sizeof text, T("Stopped. %u of %zu moved"), done, n);
+		else snprintf(text, sizeof text, T("Stopped. %u of %zu deleted"), done, n);
 	} else if (r->stop != FO_OK && !r->done && !r->refused) {
 		snprintf(text, sizeof text, "%s", why); /* nothing tried: no space, or where to */
 	} else if (r->stop != FO_OK) {
-		snprintf(text, sizeof text, "%u of %zu %s. %s", r->done, n, verb, why);
+		if (s.op == FO_OP_COPY) snprintf(first, sizeof first, T("%u of %zu copied"), done, n);
+		else if (s.op == FO_OP_MOVE) snprintf(first, sizeof first, T("%u of %zu moved"), done, n);
+		else snprintf(first, sizeof first, T("%u of %zu deleted"), done, n);
+		sentences(text, sizeof text, first, why);
 	} else {
-		int k = r->renamed ? snprintf(text, sizeof text, "%u copied (%u renamed)", r->done, r->renamed)
-		                   : snprintf(text, sizeof text, "%u %s", r->done, verb);
-		if (r->refused && k > 0 && (size_t)k < sizeof text) {
+		/* English has one form for any count; other languages may not. */
+		if (r->renamed) snprintf(first, sizeof first, TN("%u copied (%u renamed)", "%u copied (%u renamed)", done), done, r->renamed);
+		else if (s.op == FO_OP_COPY) snprintf(first, sizeof first, TN("%u copied", "%u copied", done), done);
+		else if (s.op == FO_OP_MOVE) snprintf(first, sizeof first, TN("%u moved", "%u moved", done), done);
+		else snprintf(first, sizeof first, TN("%u deleted", "%u deleted", done), done);
+		if (r->refused) {
 			skipped_text(r->refused, r->first_refusal, r->mixed, skip, sizeof skip);
-			snprintf(text + k, sizeof text - (size_t)k, ". %s", skip);
+			sentences(text, sizeof text, first, skip);
+		} else {
+			snprintf(text, sizeof text, "%s", first);
 		}
 	}
 	pp_ui_banner(text);
@@ -481,26 +496,26 @@ static void result_note(int job, int err, const char *made)
 {
 	char text[160];
 	if (job == JOB_LIST) {
-		if (err != FO_OK) pp_ui_banner(pp_fo_strerror(err));
+		if (err != FO_OK) pp_ui_banner(pp_tr(pp_fo_strerror(err)));
 		return;
 	}
 	if (err == FO_OK) {
 		switch (job) {
 		case JOB_COPY:
-			if (strcmp(made, pp_fo_base(s.job_a))) snprintf(text, sizeof text, "Copied as %s", made);
-			else snprintf(text, sizeof text, "Copied");
+			if (strcmp(made, pp_fo_base(s.job_a))) snprintf(text, sizeof text, T("Copied as %s"), made);
+			else snprintf(text, sizeof text, "%s", T("Copied"));
 			break;
-		case JOB_MOVE: snprintf(text, sizeof text, "Moved"); break;
-		case JOB_RENAME: snprintf(text, sizeof text, "Renamed"); break;
-		case JOB_DELETE: snprintf(text, sizeof text, "Deleted"); break;
-		default: snprintf(text, sizeof text, "Folder created"); break;
+		case JOB_MOVE: snprintf(text, sizeof text, "%s", T("Moved")); break;
+		case JOB_RENAME: snprintf(text, sizeof text, "%s", T("Renamed")); break;
+		case JOB_DELETE: snprintf(text, sizeof text, "%s", T("Deleted")); break;
+		default: snprintf(text, sizeof text, "%s", T("Folder created")); break;
 		}
 	} else if (err == FO_CANCELLED && job == JOB_COPY) {
-		snprintf(text, sizeof text, "Copy cancelled");
+		snprintf(text, sizeof text, "%s", T("Copy cancelled"));
 	} else if (err == FO_CANCELLED && job == JOB_DELETE) {
-		snprintf(text, sizeof text, "Delete stopped");
+		snprintf(text, sizeof text, "%s", T("Delete stopped"));
 	} else {
-		snprintf(text, sizeof text, "%s", job == JOB_COPY ? pp_fo_strerror_copy(err) : pp_fo_strerror(err));
+		snprintf(text, sizeof text, "%s", pp_tr(job == JOB_COPY ? pp_fo_strerror_copy(err) : pp_fo_strerror(err)));
 	}
 	pp_ui_banner(text);
 }
@@ -621,7 +636,7 @@ void pp_fsc_abort(int timeout_ms)
 static const char *protection_note(const char *rel)
 {
 	if (pp_fo_can_change(rel)) return NULL;
-	return pp_fo_protection(rel) == FO_READONLY ? "Read-only folder" : "Protected item";
+	return pp_fo_protection(rel) == FO_READONLY ? T("Read-only folder") : T("Protected item");
 }
 
 /* What Copy, Move or Delete act on: the marked items, in the list's order, or the selected one.
@@ -652,26 +667,26 @@ static const char *refused(int a)
 	int have = selected_rel(rel, sizeof rel) == 0;
 	switch (a) {
 	case A_COPY:
-		return have || s.nmarks ? NULL : "Nothing selected";
+		return have || s.nmarks ? NULL : T("Nothing selected");
 	case A_MOVE: case A_DELETE:
 		if (s.nmarks) {
 			/* Marked: refused only if every one of them is protected. */
 			for (size_t i = 0; i < count(); i++) {
 				if (s.mark[i] && join(s.cwd, item_name(i), rel, sizeof rel) == 0 && pp_fo_can_change(rel)) return NULL;
 			}
-			return pp_fo_within(s.cwd, "PaperPlane") ? "Read-only folder" : "Protected item";
+			return pp_fo_within(s.cwd, "PaperPlane") ? T("Read-only folder") : T("Protected item");
 		}
 		/* fall through */
 	case A_RENAME:
-		if (!have) return "Nothing selected";
+		if (!have) return T("Nothing selected");
 		return protection_note(rel);
-	case A_INFO: return have ? NULL : "Nothing selected";
-	case A_NEWDIR: return pp_fo_can_write_in(s.cwd) ? NULL : "Read-only folder";
+	case A_INFO: return have ? NULL : T("Nothing selected");
+	case A_NEWDIR: return pp_fo_can_write_in(s.cwd) ? NULL : T("Read-only folder");
 	case A_PASTE:
-		if (!s.clip) return "Nothing to paste";
-		return pp_fo_can_write_in(s.cwd) ? NULL : "Read-only folder";
-	case A_MARK_ALL: return count() ? NULL : "This folder is empty";
-	case A_UNMARK: return s.nmarks || s.clip ? NULL : "Nothing selected";
+		if (!s.clip) return T("Nothing to paste");
+		return pp_fo_can_write_in(s.cwd) ? NULL : T("Read-only folder");
+	case A_MARK_ALL: return count() ? NULL : T("This folder is empty");
+	case A_UNMARK: return s.nmarks || s.clip ? NULL : T("Nothing selected");
 	}
 	return NULL;
 }
@@ -683,11 +698,11 @@ static void open_kb(int act)
 	s.kb_act = act;
 	if (act == A_RENAME) {
 		const char *name = pp_fo_base(s.target);
-		snprintf(title, sizeof title, "Rename %s", name);
+		snprintf(title, sizeof title, T("Rename %s"), name);
 		pp_kb_open(&s.kb, title, 1, PP_FO_NAME_MAX, 0);
 		pp_kb_set_text(&s.kb, name);
 	} else {
-		pp_kb_open(&s.kb, "New folder", 1, PP_FO_NAME_MAX, 0);
+		pp_kb_open(&s.kb, T("New folder"), 1, PP_FO_NAME_MAX, 0);
 	}
 }
 
@@ -696,9 +711,9 @@ static void paste(void)
 	const char *why = refused(A_PASTE);
 	if (why) { pp_ui_banner(why); return; }
 	if (s.clip_names.count > 1) {
-		if (s.clip == A_MOVE + 1 && !strcasecmp(s.clip_dir, s.cwd)) { pp_ui_banner(pp_fo_strerror(FO_SAME_PLACE)); return; }
+		if (s.clip == A_MOVE + 1 && !strcasecmp(s.clip_dir, s.cwd)) { pp_ui_banner(pp_tr(pp_fo_strerror(FO_SAME_PLACE))); return; }
 		struct names n;
-		if (names_dup(&s.clip_names, &n) < 0) { pp_ui_banner("Not enough memory"); return; }
+		if (names_dup(&s.clip_names, &n) < 0) { pp_ui_banner(T("Not enough memory")); return; }
 		post_batch(s.clip == A_COPY + 1 ? FO_OP_COPY : FO_OP_MOVE, s.clip_dir, &n, s.cwd);
 		return;
 	}
@@ -709,7 +724,7 @@ static void paste(void)
 static void mark_all(void)
 {
 	if (!count()) return;
-	if (!s.mark && !(s.mark = calloc(count(), 1))) { pp_ui_banner("Not enough memory"); return; }
+	if (!s.mark && !(s.mark = calloc(count(), 1))) { pp_ui_banner(T("Not enough memory")); return; }
 	memset(s.mark, 1, count());
 	s.nmarks = (int)count();
 }
@@ -717,7 +732,7 @@ static void mark_all(void)
 static void toggle_mark(void)
 {
 	if (!count() || s.sel < 0 || (size_t)s.sel >= count()) return;
-	if (!s.mark && !(s.mark = calloc(count(), 1))) { pp_ui_banner("Not enough memory"); return; }
+	if (!s.mark && !(s.mark = calloc(count(), 1))) { pp_ui_banner(T("Not enough memory")); return; }
 	s.mark[s.sel] = !s.mark[s.sel];
 	s.nmarks += s.mark[s.sel] ? 1 : -1;
 	if (!s.nmarks) marks_clear();
@@ -726,22 +741,24 @@ static void toggle_mark(void)
 /* Copy or Move: remember what to paste, one item or the marked ones. */
 static void choose(int a)
 {
-	char text[160];
+	char text[160], first[160];
 	struct names n;
 	unsigned kept;
-	if (collect(a, &n, &kept) < 0) { pp_ui_banner("Not enough memory"); return; }
-	if (!n.count) { pp_ui_banner(refused(a) ? refused(a) : "Nothing selected"); return; }
+	if (collect(a, &n, &kept) < 0) { pp_ui_banner(T("Not enough memory")); return; }
+	if (!n.count) { pp_ui_banner(refused(a) ? refused(a) : T("Nothing selected")); return; }
 	names_free(&s.clip_names);
 	s.clip = a + 1;
 	snprintf(s.clip_dir, sizeof s.clip_dir, "%s", s.cwd);
 	join(s.cwd, n.p, s.clip_rel, sizeof s.clip_rel);
-	const char *verb = a == A_COPY ? "Copy" : "Move";
-	int k = n.count == 1 ? snprintf(text, sizeof text, "%s %s", verb, n.p)
-	                     : snprintf(text, sizeof text, "%s %zu items", verb, n.count);
-	if (kept && k > 0 && (size_t)k < sizeof text) {
-		char skip[64];
+	if (n.count == 1) snprintf(first, sizeof first, a == A_COPY ? T("Copy %s") : T("Move %s"), n.p);
+	else if (a == A_COPY) snprintf(first, sizeof first, TN("Copy %zu item", "Copy %zu items", n.count), n.count);
+	else snprintf(first, sizeof first, TN("Move %zu item", "Move %zu items", n.count), n.count);
+	if (kept) {
+		char skip[96];
 		skipped_text(kept, FO_PROTECTED, 0, skip, sizeof skip);
-		snprintf(text + k, sizeof text - (size_t)k, ". %s", skip);
+		sentences(text, sizeof text, first, skip);
+	} else {
+		snprintf(text, sizeof text, "%s", first);
 	}
 	s.clip_names = n;
 	marks_clear();
@@ -765,7 +782,7 @@ static void do_action(int a)
 		break;
 	case A_DELETE:
 		names_free(&s.del);
-		if (collect(a, &s.del, &s.del_kept) < 0) { pp_ui_banner("Not enough memory"); break; }
+		if (collect(a, &s.del, &s.del_kept) < 0) { pp_ui_banner(T("Not enough memory")); break; }
 		if (!s.del.count) break;
 		if (s.del.count == 1) {
 			join(s.cwd, s.del.p, s.target, sizeof s.target);
@@ -794,7 +811,7 @@ static void do_action(int a)
 		mark_all();
 		break;
 	case A_UNMARK:
-		if (s.clip) pp_ui_banner("Selection cleared");
+		if (s.clip) pp_ui_banner(T("Selection cleared"));
 		marks_clear();
 		s.clip = 0;
 		names_free(&s.clip_names);
@@ -808,7 +825,7 @@ static void kb_key(enum pp_btn b, int repeating)
 	if (r == KB_CANCEL) { s.mode = M_BROWSE; pp_kb_clear(&s.kb); return; }
 	if (r != KB_DONE) return;
 	enum pp_fo_name why = pp_fo_name_check(s.kb.text);
-	if (why != NAME_OK) { snprintf(s.kb.msg, sizeof s.kb.msg, "%s", pp_fo_name_problem(why)); return; }
+	if (why != NAME_OK) { snprintf(s.kb.msg, sizeof s.kb.msg, "%s", pp_tr(pp_fo_name_problem(why))); return; }
 	s.mode = M_BROWSE;
 	snprintf(s.want_sel, sizeof s.want_sel, "%s", s.kb.text);
 	if (s.kb_act == A_RENAME) post(JOB_RENAME, s.target, NULL, s.kb.text, 0);
@@ -874,7 +891,7 @@ int pp_fsc_key(enum pp_btn b, int repeating, uint64_t now)
 	case B_A:
 		if (n && s.list.e[s.sel].kind == FO_KIND_DIR) {
 			if (selected_rel(rel, sizeof rel) == 0) go(rel, NULL);
-			else pp_ui_banner(pp_fo_strerror(FO_TOO_DEEP));
+			else pp_ui_banner(pp_tr(pp_fo_strerror(FO_TOO_DEEP)));
 		}
 		break;
 	case B_B:
@@ -924,7 +941,7 @@ static void fmt_size(uint64_t n, char *out, size_t len)
 
 const char *pp_fsc_title(void)
 {
-	return s.mode == M_KB ? s.kb.title : "Files";
+	return s.mode == M_KB ? s.kb.title : T("Files");
 }
 
 /* 12345678 as "12,345,678". */
@@ -939,41 +956,45 @@ static void fmt_count(unsigned long long n, char *out, size_t len)
 	out[o] = 0;
 }
 
-/* The list's hints: with marks, something to paste, or neither. */
+/* The list's hints: with marks, something to paste, or neither. back: "B Back" or "B Close", translated. */
 static const char *list_hints(char *text, size_t len, int nmarks, int clip, const char *back)
 {
-	if (nmarks && clip) snprintf(text, len, "%d selected    Start Paste    Y Actions    %s", nmarks, back);
-	else if (nmarks) snprintf(text, len, "%d selected    Select Mark    Y Actions    %s", nmarks, back);
-	else if (clip) snprintf(text, len, "Start Paste    Select Mark    Y Actions    %s", back);
-	else snprintf(text, len, "A Open    Select Mark    Y Actions    %s", back);
+	if (nmarks && clip)
+		snprintf(text, len, TN("%d selected    Start Paste    Y Actions    %s", "%d selected    Start Paste    Y Actions    %s",
+		                       (unsigned long)nmarks), nmarks, back);
+	else if (nmarks)
+		snprintf(text, len, TN("%d selected    Select Mark    Y Actions    %s", "%d selected    Select Mark    Y Actions    %s",
+		                       (unsigned long)nmarks), nmarks, back);
+	else if (clip) snprintf(text, len, T("Start Paste    Select Mark    Y Actions    %s"), back);
+	else snprintf(text, len, T("A Open    Select Mark    Y Actions    %s"), back);
 	return text;
 }
 
 int pp_fsc_hints_check(char *why, size_t whylen)
 {
 	/* Every line of hints on one footer line (hints.h pp_hints_fit; layout.h pp_layout_hints_fit), with 999 marks at most. */
-	static const char *const fixed[] = { "B Close", "Cancelling...", "B Cancel", "A Choose    B Close" };
+	static const char *const fixed[] = { N_("B Close"), N_("Cancelling..."), N_("B Cancel"), N_("A Choose    B Close") };
 	for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
-		PP_LAYOUT_RULE(pp_layout_hints_fit(fixed[i]), "Files: the hints do not fit the footer");
-	char text[96];
+		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(fixed[i])), "Files: the hints do not fit the footer");
+	char text[160];
 	for (int k = 0; k < 8; k++)
-		PP_LAYOUT_RULE(pp_layout_hints_fit(list_hints(text, sizeof text, k & 1 ? 999 : 0, k & 2, k & 4 ? "B Close" : "B Back")),
+		PP_LAYOUT_RULE(pp_layout_hints_fit(list_hints(text, sizeof text, k & 1 ? 999 : 0, k & 2, k & 4 ? T("B Close") : T("B Back"))),
 		               "Files: the hints do not fit the footer");
 	return 0;
 }
 
 const char *pp_fsc_hints(void)
 {
-	static char text[96];
+	static char text[160];
 	if (s.mode == M_KB) return pp_kb_hints(&s.kb);
-	if (s.mode == M_INFO) return "B Close";
+	if (s.mode == M_INFO) return T("B Close");
 	if (s.busy) {
 		if (s.job != JOB_COPY && s.job != JOB_DELETE && s.job != JOB_BATCH) return "";
-		return s.cancel_asked ? "Cancelling..." : "B Cancel";
+		return s.cancel_asked ? T("Cancelling...") : T("B Cancel");
 	}
 	if (s.mode == M_CONFIRM) return "";
-	if (s.mode == M_ACTIONS) return "A Choose    B Close";
-	return list_hints(text, sizeof text, s.nmarks, s.clip, *s.cwd ? "B Back" : "B Close");
+	if (s.mode == M_ACTIONS) return T("A Choose    B Close");
+	return list_hints(text, sizeof text, s.nmarks, s.clip, *s.cwd ? T("B Back") : T("B Close"));
 }
 
 /* A tick for a marked row: two strokes, 3 px thick, 15 wide and 11 high from 1 px below y (TICK_W, TICK_H). */
@@ -992,7 +1013,7 @@ static void centre(const char *text, int y, pp_px c)
 
 static void draw_rows(pp_px accent)
 {
-	char rel[REL], tag[24];
+	char rel[REL], tag[48];
 	for (int r = 0; r < ROWS && s.top + r < (int)s.list.count; r++) {
 		int i = s.top + r, y = LIST_Y + r * ROW_H, sel = i == s.sel;
 		const struct pp_fo_entry *e = &s.list.e[i];
@@ -1007,10 +1028,10 @@ static void draw_rows(pp_px accent)
 		if (dir && !cut) pp_text(&pp_font_body, NAME_X + (int)pp_utf8_cols(name, strlen(name)) * CW, ty, "/", dim);
 		tag[0] = 0;
 		if (join(s.cwd, name, rel, sizeof rel) == 0 && pp_fo_protection(rel) != FO_FREE && !pp_fo_within(s.cwd, "PaperPlane"))
-			snprintf(tag, sizeof tag, "Protected");
+			snprintf(tag, sizeof tag, "%s", T("Protected"));
 		else if (e->kind == FO_KIND_FILE) fmt_size(e->size, tag, sizeof tag);
-		else if (e->kind == FO_KIND_OTHER) snprintf(tag, sizeof tag, "Link");
-		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)strlen(tag) * CW, ty, tag, dim);
+		else if (e->kind == FO_KIND_OTHER) snprintf(tag, sizeof tag, "%s", T("Link"));
+		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, ty, tag, dim);
 	}
 	int n = (int)s.list.count;
 	if (n > ROWS) {
@@ -1033,7 +1054,7 @@ static void panel(int y, int h) { box(PANEL_X, y, PANEL_W, h); }
 /* What the marked items are, for a panel's first line. */
 static void marked_text(char *out, size_t len)
 {
-	snprintf(out, len, "%d selected", s.nmarks);
+	snprintf(out, len, TN("%d selected", "%d selected", (unsigned long)s.nmarks), s.nmarks);
 }
 
 /* The actions box (layout.h pp_layout.files.actions): what they act on in the title row, then a
@@ -1043,15 +1064,42 @@ static void marked_text(char *out, size_t len)
 #define ACT_SEL_X  (ACT.x + LAY.files.sel_inset)
 #define ACT_SEL_W  (ACT.w - 2 * LAY.files.sel_inset)
 #define ACT_TEXT_X (ACT.x + TEXT_X + LAY.files.sel_inset)
-#define ACT_LABEL_COLS 12 /* "Deselect all", the longest of g_act_label (pp_fsc_layout_check) */
+#define ACT_LABEL_COLS 12 /* "Deselect all", the longest of g_act_label in English (pp_fsc_layout_check) */
 #define ACT_PASTE_X (ACT_TEXT_X + ACT_LABEL_COLS * CW)
 #define ACT_PASTE_COLS ((ACT.x + ACT.w - TEXT_X - ACT_PASTE_X) / CW) /* 28 */
 
 /* The Info box (layout.h pp_layout.files.info): a title, then a label and a value a row. */
 #define INFO       (LAY.files.info)
 #define INFO_LABEL_X (INFO.x + TEXT_X)
-#define INFO_VAL  (INFO_LABEL_X + LAY.files.info_label_cols * CW)
+#define INFO_VAL  (INFO_LABEL_X + info_label_cols() * CW)
 #define INFO_COLS ((INFO.x + INFO.w - TEXT_X - INFO_VAL) / CW) /* 37 */
+
+/* Info's rows: Contains only for a folder, Status only for a protected or read-only item. */
+enum { IL_TYPE, IL_SIZE, IL_CONTAINS, IL_MODIFIED, IL_WHERE, IL_STATUS, IL_COUNT };
+static const char *const g_info_label[IL_COUNT] = { N_("Type"), N_("Size"), N_("Contains"), N_("Modified"), N_("Where"),
+                                                    N_("Status") };
+
+/* The labels' column: the style's (layout.h files_info_label_cols), or the longest label in the language in force and
+ * a space where that is wider. */
+static int info_label_cols(void)
+{
+	int cols = LAY.files.info_label_cols;
+	for (int i = 0; i < IL_COUNT; i++) {
+		int c = (int)pp_text_cols(pp_tr(g_info_label[i])) + 1;
+		if (c > cols) cols = c;
+	}
+	return cols;
+}
+
+/* A date as the clock shows it: "2026-11-10 14:05", or with 12 hours "2026-11-10 2:05 pm". */
+static void fmt_tm(const struct tm *tm, int hours12, char *out, size_t len)
+{
+	if (hours12)
+		snprintf(out, len, "%04d-%02d-%02d %d:%02d %s", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
+		         tm->tm_hour % 12 ? tm->tm_hour % 12 : 12, tm->tm_min, tm->tm_hour < 12 ? T("am") : T("pm"));
+	else
+		snprintf(out, len, "%04d-%02d-%02d %02d:%02d", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min);
+}
 
 int pp_fsc_layout_check(char *why, size_t whylen)
 {
@@ -1059,51 +1107,78 @@ int pp_fsc_layout_check(char *why, size_t whylen)
 	PP_LAYOUT_RULE(NAME_COLS >= 20, "Files: no room for names");
 	PP_LAYOUT_RULE(TICK_DY >= 0 && TICK_DY + 1 + TICK_H <= ROW_H && 1 + TICK_W <= MARK_W, "Files: a mark's tick does not fit");
 	PP_LAYOUT_RULE(LAY.row_text_y >= 0 && LAY.row_text_y + LAY.lh <= ROW_H, "Files: a row's text does not fit");
+	PP_LAYOUT_RULE(pp_layout_cols_fit(T("Protected"), TAG_COLS) && pp_layout_cols_fit(T("Link"), TAG_COLS),
+	               "Files: a row's tag does not fit its column");
+	char t[200], u[240];
 	/* The path line: the free space and 20 columns of the path beside it. */
-	PP_LAYOUT_RULE((int)strlen("1023.9 GB free") + 2 + 20 <= TEXT_COLS, "Files: no room for the path");
-	static const char *const msgs[] = { "Reading...", "Can't open folder", "This folder is empty" };
+	snprintf(t, sizeof t, T("%s free"), "1023.9 GB");
+	PP_LAYOUT_RULE((int)pp_text_cols(t) + 2 + 20 <= TEXT_COLS, "Files: no room for the path");
+	static const char *const msgs[] = { N_("Reading..."), N_("Can't open folder"), N_("This folder is empty") };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
-		PP_LAYOUT_RULE((int)strlen(msgs[i]) <= TEXT_COLS, "Files: a message does not fit");
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(msgs[i]), TEXT_COLS), "Files: a message does not fit");
 	/* The actions: every row in the box, every label in its column, 8 columns or more for what
 	 * Paste brings; 20 columns for what they act on. */
 	PP_LAYOUT_RULE(LAY.files.actions_row_y + A_COUNT * LAY.files.act_pitch + LAY.files.actions_line_y <= ACT.h,
 	               "Files: the actions do not fit their box");
 	for (int a = 0; a < A_COUNT; a++)
-		PP_LAYOUT_RULE((int)strlen(g_act_label[a]) <= ACT_LABEL_COLS, "Files: an action's label reaches what Paste brings");
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(g_act_label[a]), ACT_LABEL_COLS), "Files: an action's label reaches what Paste brings");
 	PP_LAYOUT_RULE(ACT_PASTE_COLS >= 8 && ACT_TEXT_X + ACT_LABEL_COLS * CW <= ACT_SEL_X + ACT_SEL_W &&
 	               PANEL_COLS >= 20 && ACT.w == PANEL_W && ACT.x == PANEL_X, "Files: the actions box has no room");
 	/* The Delete question (the question dialog): 30 title-font columns or fewer of its name, its
 	 * line and its hints whole. */
-	PP_LAYOUT_RULE(PANEL_TITLE_COLS >= 20 && (int)strlen("Delete 99999 items?") <= PANEL_TITLE_COLS &&
-	               (int)strlen("Skipped: 99999 (Protected)") <= PANEL_COLS && (int)strlen("A Yes     B No") <= PANEL_COLS,
-	               "Files: the Delete question's text does not fit");
-	/* Progress: its title, "Item 999 of 999: " and 8 columns of the name, the bar, the longest
-	 * line with the percentage right of it (at steps 2 and 3, in the smaller font where not in the
-	 * body font: layout.h pp_layout_line_fits). */
+	snprintf(t, sizeof t, TN("Delete %zu item?", "Delete %zu items?", 99999), (size_t)99999);
+	skipped_text(99999, FO_PROTECTED, 0, u, sizeof u);
+	PP_LAYOUT_RULE(PANEL_TITLE_COLS >= 20 && pp_layout_cols_fit(t, PANEL_TITLE_COLS) && pp_layout_cols_fit(u, PANEL_COLS) &&
+	               pp_layout_cols_fit(T("A Yes     B No"), PANEL_COLS), "Files: the Delete question's text does not fit");
+	/* Progress: its title, "Item 999 of 999: " and 8 columns of the name, the bar, each line with the
+	 * percentage right of it (at steps 2 and 3, in the smaller font where not in the body font:
+	 * layout.h pp_layout_line_fits). */
 	const struct pp_rect *p = &LAY.files.progress;
-	static const char longest[] = "999999 of 999999 files and folders 100%";
-	PP_LAYOUT_RULE(p->x == PANEL_X && p->w == PANEL_W && (int)strlen("Deleting 99999 items") <= PANEL_TITLE_COLS &&
-	               (int)strlen("Item 999 of 999: ") + 8 <= PANEL_COLS &&
-	               pp_layout_line_fits(longest, (int)sizeof longest - 1, PANEL_W - 2 * TEXT_X),
-	               "Files: the progress box's text does not fit");
-	/* Info: the labels in their column; a size in bytes, a date and a status whole; 20 title-font
-	 * columns of the name. */
-	static const char *const labels[] = { "Type", "Size", "Contains", "Modified", "Where", "Status" };
-	for (size_t i = 0; i < sizeof labels / sizeof labels[0]; i++)
-		PP_LAYOUT_RULE((int)strlen(labels[i]) < LAY.files.info_label_cols, "Files: an Info label reaches its value");
-	PP_LAYOUT_RULE(LAY.files.info_row_y + (int)(sizeof labels / sizeof labels[0]) * LAY.files.info_pitch + LAY.dialog_row_y[0] <= INFO.h,
+	PP_LAYOUT_RULE(p->x == PANEL_X && p->w == PANEL_W, "Files: the progress box's text does not fit");
+	for (int i = 0; i < 3; i++) {
+		snprintf(t, sizeof t, i == 0 ? TN("Copying %zu item", "Copying %zu items", 99999) : i == 1 ? TN("Moving %zu item", "Moving %zu items", 99999)
+		                                                                               : TN("Deleting %zu item", "Deleting %zu items", 99999),
+		         (size_t)99999);
+		PP_LAYOUT_RULE(pp_layout_cols_fit(t, PANEL_TITLE_COLS), "Files: the progress box's text does not fit");
+	}
+	static const char *const titles[] = { N_("Copying"), N_("Deleting"), N_("Cancelling..."), N_("Stopping...") };
+	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(titles[i]), PANEL_TITLE_COLS), "Files: the progress box's text does not fit");
+	snprintf(t, sizeof t, T("Item %u of %u: "), 999u, 999u);
+	PP_LAYOUT_RULE((int)pp_text_cols(t) + 8 <= PANEL_COLS, "Files: the progress box's text does not fit");
+	for (int i = 0; i < 5; i++) {
+		if (i == 0) snprintf(t, sizeof t, T("%llu of %llu files and folders"), 999999ull, 999999ull);
+		else if (i == 1) snprintf(t, sizeof t, T("%llu of %llu moved"), 999999ull, 999999ull);
+		else if (i == 2) snprintf(t, sizeof t, T("%s of %s"), "1023.9 MB", "1023.9 MB");
+		else snprintf(t, sizeof t, "%s", i == 3 ? T("Checking free space...") : T("Counting..."));
+		snprintf(u, sizeof u, "%s 100%%", t);
+		PP_LAYOUT_RULE(pp_layout_line_fits(u, (int)pp_text_cols(u), PANEL_W - 2 * TEXT_X), "Files: the progress box's text does not fit");
+	}
+	/* Info: the labels in their column (info_label_cols: always, by its width); a size in bytes, a
+	 * date and a status whole; 20 title-font columns of the name. */
+	for (int i = 0; i < IL_COUNT; i++)
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(g_info_label[i]), info_label_cols() - 1), "Files: an Info label reaches its value");
+	PP_LAYOUT_RULE(LAY.files.info_row_y + IL_COUNT * LAY.files.info_pitch + LAY.dialog_row_y[0] <= INFO.h,
 	               "Files: the Info box's rows do not fit");
 	/* The largest size whole where the box is its style's width; where the screen is narrower (the
-	 * box as wide as it allows), a long value is cut, a date whole. */
-	PP_LAYOUT_RULE(((int)strlen("1023.9 GB (1,099,511,627,776 bytes)") <= INFO_COLS || INFO.w == pp_screen.w - 2 * TEXT_X) &&
-	               (int)strlen("2026-11-10 12:43 pm") <= INFO_COLS && INFO_COLS >= 24 &&
+	 * box as wide as it allows), a long value is cut, a date whole (12 hours: am and pm). */
+	snprintf(t, sizeof t, T("%s (%s bytes)"), "1023.9 GB", "1,099,511,627,776");
+	struct tm am = { .tm_year = 126, .tm_mon = 10, .tm_mday = 10, .tm_hour = 0, .tm_min = 43 }, pm = am;
+	pm.tm_hour = 12;
+	PP_LAYOUT_RULE(((int)pp_text_cols(t) <= INFO_COLS || INFO.w == pp_screen.w - 2 * TEXT_X) && INFO_COLS >= 24 &&
 	               (INFO.w - 2 * TEXT_X) / pp_font_title.w >= 20, "Files: the Info box's text does not fit");
+	fmt_tm(&am, 1, t, sizeof t);
+	fmt_tm(&pm, 1, u, sizeof u);
+	PP_LAYOUT_RULE(pp_layout_cols_fit(t, INFO_COLS) && pp_layout_cols_fit(u, INFO_COLS), "Files: the Info box's text does not fit");
+	static const char *const status[] = { N_("Protected"), N_("Read-only") };
+	for (size_t i = 0; i < sizeof status / sizeof status[0]; i++)
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(status[i]), INFO_COLS), "Files: the Info box's text does not fit");
 	return 0;
 }
 
 static void draw_actions(pp_px accent)
 {
-	char rel[REL], marked[32];
+	char rel[REL], marked[64];
 	int y0 = ACT.y;
 	panel(y0, ACT.h);
 	const char *what = selected_rel(rel, sizeof rel) == 0 ? pp_fo_base(rel) : (*s.cwd ? pp_fo_base(s.cwd) : "GAMES");
@@ -1115,12 +1190,12 @@ static void draw_actions(pp_px accent)
 	for (int a = 0; a < A_COUNT; a++) {
 		int y = y0 + LAY.files.actions_row_y + a * LAY.files.act_pitch, sel = a == s.act_sel, off = refused(a) != NULL;
 		if (sel) pp_fill(ACT_SEL_X, y, ACT_SEL_W, LAY.files.act_pitch, accent);
-		pp_text(&pp_font_body, ACT_TEXT_X, y + LAY.files.act_text_y, g_act_label[a], sel ? COL_SELTEXT : off ? COL_THUMB : COL_TEXT);
+		pp_text(&pp_font_body, ACT_TEXT_X, y + LAY.files.act_text_y, pp_tr(g_act_label[a]), sel ? COL_SELTEXT : off ? COL_THUMB : COL_TEXT);
 		if (a == A_PASTE && s.clip) {
-			char items[32];
+			char items[64];
 			const char *c = pp_fo_base(s.clip_rel);
 			if (s.clip_names.count > 1) {
-				snprintf(items, sizeof items, "%zu items", s.clip_names.count);
+				snprintf(items, sizeof items, TN("%zu item", "%zu items", s.clip_names.count), s.clip_names.count);
 				c = items;
 			}
 			pp_text_fit(&pp_font_body, ACT_PASTE_X, y + LAY.files.act_text_y, ACT_PASTE_COLS, c, strlen(c), sel ? COL_SELTEXT : COL_DIM);
@@ -1135,25 +1210,25 @@ static void draw_actions(pp_px accent)
  * dialog's centre line (layout.h pp_layout.dialog: between the bars). */
 static void draw_confirm(pp_px accent)
 {
-	char text[300], kept[64];
+	char text[300], kept[96];
 	const char *name = pp_fo_base(s.target);
 	int many = s.del.count > 1, line = s.del_kept != 0;
 	const struct pp_rect *d = &LAY.dialog;
 	const int drop = line ? 0 : LAY.files.confirm_drop;
 	int h = d->h - drop, y0 = d->y + d->h / 2 - h / 2;
 	panel(y0, h);
-	if (many) snprintf(text, sizeof text, "Delete %zu items?", s.del.count);
-	else snprintf(text, sizeof text, "Delete %s?", name);
+	if (many) snprintf(text, sizeof text, TN("Delete %zu item?", "Delete %zu items?", s.del.count), s.del.count);
+	else snprintf(text, sizeof text, T("Delete %s?"), name);
 	int cols = (int)pp_utf8_cols(text, strlen(text));
 	if (cols > PANEL_TITLE_COLS) cols = PANEL_TITLE_COLS;
 	pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, y0 + LAY.dialog_row_y[0], PANEL_TITLE_COLS, text,
 	            strlen(text), COL_TEXT);
 	if (line) { /* protected items left out, even when one is left to delete */
 		skipped_text(s.del_kept, FO_PROTECTED, 0, kept, sizeof kept);
-		pp_text(&pp_font_body, d->x + (d->w - (int)strlen(kept) * CW) / 2, y0 + LAY.dialog_row_y[1], kept, COL_WARN);
+		pp_text(&pp_font_body, d->x + (d->w - (int)pp_text_cols(kept) * CW) / 2, y0 + LAY.dialog_row_y[1], kept, COL_WARN);
 	}
-	static const char yes_no[] = "A Yes     B No";
-	const int yn = (int)sizeof yes_no - 1;
+	const char *yes_no = T("A Yes     B No");
+	const int yn = (int)pp_text_cols(yes_no);
 	pp_hints_draw(&pp_font_body, d->x + (d->w - yn * CW) / 2, y0 + LAY.dialog_row_y[2] - drop, yn, yes_no, pp_theme_hint(accent), COL_DIM);
 }
 
@@ -1166,18 +1241,21 @@ static void draw_progress(pp_px accent)
 	int copy = s.job == JOB_COPY || (s.job == JOB_BATCH && s.op == FO_OP_COPY);
 	int move = s.job == JOB_BATCH && s.op == FO_OP_MOVE;
 	box(pr->x, y0, pr->w, pr->h);
-	char title[64];
-	const char *verb = copy ? (s.cancel_asked ? "Cancelling..." : "Copying")
-	                        : move ? (s.cancel_asked ? "Stopping..." : "Moving") : (s.cancel_asked ? "Stopping..." : "Deleting");
-	if (s.job == JOB_BATCH && !s.cancel_asked) snprintf(title, sizeof title, "%s %s", verb, s.job_name);
-	else snprintf(title, sizeof title, "%s", verb);
+	char title[96];
+	size_t n = s.job_names.count;
+	if (s.cancel_asked) snprintf(title, sizeof title, "%s", copy ? T("Cancelling...") : T("Stopping..."));
+	else if (s.job != JOB_BATCH) snprintf(title, sizeof title, "%s", copy ? T("Copying") : T("Deleting"));
+	else if (copy) snprintf(title, sizeof title, TN("Copying %zu item", "Copying %zu items", n), n);
+	else if (move) snprintf(title, sizeof title, TN("Moving %zu item", "Moving %zu items", n), n);
+	else snprintf(title, sizeof title, TN("Deleting %zu item", "Deleting %zu items", n), n);
 	pp_text(&pp_font_title, x, y0 + LAY.dialog_row_y[0], title, COL_TEXT);
 	if (s.job == JOB_BATCH) {
 		/* Which item, and its name. */
 		unsigned at = atomic_load(&g_prog.batch_at), of = atomic_load(&g_prog.batch_count);
 		if (at) {
 			const char *name = names_at(&s.job_names, at - 1);
-			int k = snprintf(line, sizeof line, "Item %u of %u: ", at, of);
+			snprintf(line, sizeof line, T("Item %u of %u: "), at, of);
+			int k = (int)pp_text_cols(line);
 			pp_text(&pp_font_body, x, y0 + LAY.dialog_row_y[1], line, COL_TEXT);
 			pp_text_fit(&pp_font_body, x + k * CW, y0 + LAY.dialog_row_y[1], PANEL_COLS - k, name, strlen(name), COL_DIM);
 		}
@@ -1189,14 +1267,14 @@ static void draw_progress(pp_px accent)
 		total = atomic_load(&g_prog.bytes_total);
 		fmt_size(done, a, sizeof a);
 		fmt_size(total, b, sizeof b);
-		if (total) snprintf(line, sizeof line, "%s of %s", a, b);
-		else snprintf(line, sizeof line, "Checking free space...");
+		if (total) snprintf(line, sizeof line, T("%s of %s"), a, b);
+		else snprintf(line, sizeof line, "%s", T("Checking free space..."));
 	} else {
 		done = atomic_load(&g_prog.items_done);
 		total = atomic_load(&g_prog.items_total);
-		if (total && move) snprintf(line, sizeof line, "%llu of %llu moved", done, total);
-		else if (total) snprintf(line, sizeof line, "%llu of %llu files and folders", done, total);
-		else snprintf(line, sizeof line, "Counting...");
+		if (total && move) snprintf(line, sizeof line, T("%llu of %llu moved"), done, total);
+		else if (total) snprintf(line, sizeof line, T("%llu of %llu files and folders"), done, total);
+		else snprintf(line, sizeof line, "%s", T("Counting..."));
 	}
 	int bar_w = pr->w - 2 * TEXT_X, fill = total ? (int)((double)bar_w * (double)(done > total ? total : done) / (double)total) : 0;
 	int bar_y = y0 + LAY.files.bar_y, line_y = y0 + LAY.files.progress_line_y;
@@ -1205,9 +1283,9 @@ static void draw_progress(pp_px accent)
 	a[0] = 0;
 	if (total) snprintf(a, sizeof a, "%d%%", (int)(100.0 * (double)(done > total ? total : done) / (double)total));
 	/* At steps 2 and 3, a line that does not fit with the percentage in the smaller font (layout.h). */
-	const struct pp_font *lf = pp_layout_line_font((int)strlen(line) + 1 + (int)strlen(a), bar_w);
+	const struct pp_font *lf = pp_layout_line_font((int)pp_text_cols(line) + 1 + (int)pp_text_cols(a), bar_w);
 	pp_text(lf, x, line_y, line, COL_TEXT);
-	if (total) pp_text(lf, x + bar_w - (int)strlen(a) * lf->w, line_y, a, COL_DIM);
+	if (total) pp_text(lf, x + bar_w - (int)pp_text_cols(a) * lf->w, line_y, a, COL_DIM);
 }
 
 /* Roms/<a system's folder>, or anything in one: that system. */
@@ -1228,12 +1306,8 @@ static void fmt_date(long long t, char *out, size_t len)
 	int zone = s.set ? s.set->time_zone : pp_zone_utc();
 	time_t local = (time_t)(t + pp_zone_offset(zone, t));
 	struct tm tm;
-	if (!gmtime_r(&local, &tm)) { snprintf(out, len, "Unknown"); return; }
-	if (s.set && s.set->clock == CLOCK_12)
-		snprintf(out, len, "%04d-%02d-%02d %d:%02d %s", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-		         tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min, tm.tm_hour < 12 ? "am" : "pm");
-	else
-		snprintf(out, len, "%04d-%02d-%02d %02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+	if (!gmtime_r(&local, &tm)) { snprintf(out, len, "%s", T("Unknown")); return; }
+	fmt_tm(&tm, s.set && s.set->clock == CLOCK_12, out, len);
 }
 
 static void info_row(int y, const char *label, const char *value, pp_px c)
@@ -1257,13 +1331,13 @@ static void draw_info(void)
 	pp_text_fit(&pp_font_title, INFO_LABEL_X, y0 + LAY.dialog_row_y[0], (INFO.w - 2 * TEXT_X) / pp_font_title.w, name, strlen(name),
 	            COL_TEXT);
 	int y = y0 + LAY.files.info_row_y;
-	if (!s.info_ready) { info_row(y, "", "Reading...", COL_TEXT); return; }
-	if (s.info_err != FO_OK) { info_row(y, "", pp_fo_strerror(s.info_err), COL_WARN); return; }
+	if (!s.info_ready) { info_row(y, "", T("Reading..."), COL_TEXT); return; }
+	if (s.info_err != FO_OK) { info_row(y, "", pp_tr(pp_fo_strerror(s.info_err)), COL_WARN); return; }
 	const struct pp_system *sys = system_of(s.target);
-	const char *kind = s.info.kind == FO_KIND_DIR ? "Folder" : s.info.kind == FO_KIND_FILE ? "File" : "Other";
+	const char *kind = s.info.kind == FO_KIND_DIR ? T("Folder") : s.info.kind == FO_KIND_FILE ? T("File") : T("Other");
 	if (sys) snprintf(v, sizeof v, "%s (%s)", kind, sys->title);
 	else snprintf(v, sizeof v, "%s", kind);
-	info_row(y, "Type", v, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_TYPE]), v, COL_TEXT);
 	y += LAY.files.info_pitch;
 	if (s.info.kind == FO_KIND_DIR) {
 		unsigned long long bytes = atomic_load(&g_tally.bytes);
@@ -1272,32 +1346,40 @@ static void draw_info(void)
 		fmt_count(bytes, b, sizeof b);
 		int counting = !s.info_done;
 		if (s.info_done && s.info_count_err != FO_OK) {
-			snprintf(v, sizeof v, "%s (incomplete)", a);
-			info_row(y, "Size", v, COL_WARN);
+			snprintf(v, sizeof v, T("%s (incomplete)"), a);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_WARN);
 		} else if (counting) {
-			snprintf(v, sizeof v, "Counting... %s", a);
-			info_row(y, "Size", v, COL_TEXT);
+			snprintf(v, sizeof v, T("Counting... %s"), a);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
 		} else {
 			if (bytes < 1024) snprintf(v, sizeof v, "%s", a);
-			else snprintf(v, sizeof v, "%s (%s bytes)", a, b);
-			info_row(y, "Size", v, COL_TEXT);
+			else snprintf(v, sizeof v, T("%s (%s bytes)"), a, b);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
 		}
 		y += LAY.files.info_pitch;
+		/* "1,234 files, 5 folders" and ", 2 other": each count with its own plural. */
+		char fs[64], ds[64], os[48];
 		fmt_count(files, b, sizeof b);
 		fmt_count(dirs, c, sizeof c);
-		int k = snprintf(v, sizeof v, "%s file%s, %s folder%s", b, files == 1 ? "" : "s", c, dirs == 1 ? "" : "s");
-		if (other && k > 0 && (size_t)k < sizeof v) snprintf(v + k, sizeof v - (size_t)k, ", %u other", other);
-		info_row(y, "Contains", v, COL_TEXT);
+		snprintf(fs, sizeof fs, TN("%s file", "%s files", files), b);
+		snprintf(ds, sizeof ds, TN("%s folder", "%s folders", dirs), c);
+		if (other) {
+			snprintf(os, sizeof os, TN("%u other", "%u other", other), other);
+			snprintf(v, sizeof v, TC("list", "%s, %s, %s"), fs, ds, os);
+		} else {
+			snprintf(v, sizeof v, TC("list", "%s, %s"), fs, ds);
+		}
+		info_row(y, pp_tr(g_info_label[IL_CONTAINS]), v, COL_TEXT);
 	} else {
 		fmt_size(s.info.size, a, sizeof a);
 		fmt_count(s.info.size, b, sizeof b);
 		if (s.info.size < 1024) snprintf(v, sizeof v, "%s", a);
-		else snprintf(v, sizeof v, "%s (%s bytes)", a, b);
-		info_row(y, "Size", v, COL_TEXT);
+		else snprintf(v, sizeof v, T("%s (%s bytes)"), a, b);
+		info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
 	}
 	y += LAY.files.info_pitch;
 	fmt_date(s.info.mtime, v, sizeof v);
-	info_row(y, "Modified", v, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_MODIFIED]), v, COL_TEXT);
 	y += LAY.files.info_pitch;
 	/* Where: the folder it is in, its end in view. */
 	char dir[REL];
@@ -1308,24 +1390,26 @@ static void draw_info(void)
 		p++;
 		while (((unsigned char)*p & 0xC0) == 0x80) p++;
 	}
-	info_row(y, "Where", p, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_WHERE]), p, COL_TEXT);
 	y += LAY.files.info_pitch;
-	if (status) info_row(y, "Status", prot == FO_KEEP ? "Protected" : "Read-only", prot != FO_FREE ? COL_WARN : COL_TEXT);
+	if (status)
+		info_row(y, pp_tr(g_info_label[IL_STATUS]), prot == FO_KEEP ? T("Protected") : T("Read-only"), prot != FO_FREE ? COL_WARN : COL_TEXT);
 }
 
 void pp_fsc_draw(pp_px accent)
 {
-	char path[REL + 16], free_text[40], size[24];
+	char where[REL + 8], path[REL + 72], free_text[64], size[24];
 	if (s.mode == M_KB) { pp_kb_draw(&s.kb, accent); return; }
 	/* Where: GAMES and the folder, and the free space on the right. */
 	free_text[0] = 0;
 	if (s.have_space) {
 		fmt_size(s.avail, size, sizeof size);
-		snprintf(free_text, sizeof free_text, "%s free", size);
+		snprintf(free_text, sizeof free_text, T("%s free"), size);
 	}
-	int free_cols = (int)strlen(free_text);
-	snprintf(path, sizeof path, "GAMES%s%s%s", *s.cwd ? "/" : "", s.cwd,
-	         pp_fo_within(s.cwd, "PaperPlane") && *s.cwd ? "  (Read-only)" : "");
+	int free_cols = (int)pp_text_cols(free_text);
+	snprintf(where, sizeof where, "GAMES%s%s", *s.cwd ? "/" : "", s.cwd);
+	if (pp_fo_within(s.cwd, "PaperPlane") && *s.cwd) snprintf(path, sizeof path, T("%s  (Read-only)"), where);
+	else snprintf(path, sizeof path, "%s", where);
 	/* The end of a long path matters most: cut from the front. */
 	int max = TEXT_COLS - free_cols - 2;
 	const char *p = path;
@@ -1337,10 +1421,10 @@ void pp_fsc_draw(pp_px accent)
 	pp_text(&pp_font_body, pp_screen.w - TEXT_X - free_cols * CW, PATH_Y, free_text, COL_DIM);
 	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB); /* the rule, as Wi-Fi's */
 	if (!s.have_list) {
-		if (s.busy && s.job == JOB_LIST) centre("Reading...", LAY.files.msg_y, COL_TEXT);
-		else centre("Can't open folder", LAY.files.msg_y, COL_TEXT);
+		if (s.busy && s.job == JOB_LIST) centre(T("Reading..."), LAY.files.msg_y, COL_TEXT);
+		else centre(T("Can't open folder"), LAY.files.msg_y, COL_TEXT);
 	} else if (!s.list.count) {
-		centre("This folder is empty", LAY.files.msg_y, COL_TEXT);
+		centre(T("This folder is empty"), LAY.files.msg_y, COL_TEXT);
 	} else {
 		draw_rows(accent);
 	}

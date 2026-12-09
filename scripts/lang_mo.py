@@ -132,12 +132,18 @@ def conversions(s):
         pos, _flags, width, prec, length, conv = m.groups()
         if conv == "%":
             continue
-        if conv == "n" or width == "*" or prec == "*":
+        if conv == "n":
             return None
         is_num = pos is not None
         if numbered is not None and numbered != is_num:
             return None
         numbered = is_num
+        for star in (width, prec):  # a '*' width or precision: an int argument before the conversion
+            if star == "*":
+                if is_num:
+                    return None
+                out[n] = ("", "d")
+                n += 1
         at = int(pos) - 1 if is_num else n
         kind = {"i": "d", "o": "u", "x": "u", "X": "u", "F": "f", "e": "f", "E": "f", "g": "f", "G": "f", "a": "f",
                 "A": "f"}.get(conv, conv)
@@ -159,7 +165,7 @@ def check(code, po_entries, pot_entries):
         faults.append(f"{code}: Plural-Forms is not {rule!r}")
     nforms = int(re.search(r"nplurals=(\d+)", rule).group(1))
     have = {(e["msgctxt"], e["msgid"]): e for e in po_entries if e["msgid"] != "" or e["msgctxt"] is not None}
-    want = {(e["msgctxt"], e["msgid"]): e for e in pot_entries}
+    want = {(e["msgctxt"], e["msgid"]): e for e in pot_entries if e["msgid"] != "" or e["msgctxt"] is not None}
     for key in want:
         if key not in have:
             faults.append(f"{code}: missing {key[1]!r}" + (f" (context {key[0]!r})" if key[0] else ""))

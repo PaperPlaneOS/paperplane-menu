@@ -33,7 +33,7 @@ void pp_wsc_draw(pp_px accent);
 /* The newest summary the screen has read (only while it is open). */
 int pp_wsc_summary(struct pp_wifi_summary *out);
 
-/* The Settings row's value: "Off", "Turning on...", "On", or the network's name. */
+/* The Settings row's value, in the language in force: "Off", "Turning on...", "On", or the network's name. */
 void pp_wifi_row_value(const struct pp_wifi_summary *s, char *out, size_t len);
 
 /* Host tests: this screen's layout rules at the screen's size (ui.c pp_ui_layout_check). */

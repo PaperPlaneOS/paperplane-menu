@@ -20,6 +20,7 @@
 
 #include "draw.h"
 #include "hints.h"
+#include "lang.h"
 #include "layout.h"
 #include "netapps_screen.h"
 #include "qrcodegen.h"
@@ -51,8 +52,8 @@
 #define VALUES_Y  (LAY.xfer.values_y)
 /* A question's title, title-font columns: 30, fewer where the dialog is narrower (steps 2 and 3). */
 #define ASK_COLS  ((LAY.dialog.w - 32) / pp_font_title.w < 30 ? (LAY.dialog.w - 32) / pp_font_title.w : 30)
-#define YES_NO    "A Yes     B No"
-#define FORGET_WHAT "It goes from the paired devices."
+#define YES_NO    N_("A Yes     B No")
+#define FORGET_WHAT N_("It goes from the paired devices.")
 #define SYNC_ROWS 4 /* Sync now, Folders, Devices, Web page */
 #define LOGIN_AGAIN_MS 30000
 #define CHANGES_MAX 8
@@ -67,12 +68,13 @@
 static const char *const g_usual[] = { "Saves", "States", "Screenshots" };
 #define USUAL_COUNT 3
 
-static const char *const g_footers[] = { "Left/Right Change    B Back", "A Open Wi-Fi    B Back", "X Sign out    B Back", "B Back",
-                                         "A Sync    B Back", "A Open    B Back", "A Accept    Y Decline    B Back",
-                                         "A Pair  X Show ID  Y Forget  B Back" };
-static const char *const g_status[] = { "Starting...", "Connecting...", "Connected", "Not signed in", "Waiting for approval",
-                                        "Wi-Fi not connected", "Card not ready", "Can't start Tailscale", "Up to date",
-                                        "Syncing...", "No devices", "Not connected", "Can't start Syncthing" };
+static const char *const g_footers[] = { N_("Left/Right Change    B Back"), N_("A Open Wi-Fi    B Back"),
+                                         N_("X Sign out    B Back"), N_("B Back"), N_("A Sync    B Back"), N_("A Open    B Back"),
+                                         N_("A Accept    Y Decline    B Back"), N_("A Pair  X Show ID  Y Forget  B Back") };
+static const char *const g_status[] = { N_("Starting..."), N_("Connecting..."), N_("Connected"), N_("Not signed in"),
+                                        N_("Waiting for approval"), N_("Wi-Fi not connected"), N_("Card not ready"),
+                                        N_("Can't start Tailscale"), N_("Up to date"), N_("Syncing..."), N_("No devices"),
+                                        N_("Not connected"), N_("Can't start Syncthing") };
 
 /* The side of Tailscale's QR code: File transfer's, or less where it would reach the footer. */
 static int ts_qr_side(void)
@@ -90,35 +92,59 @@ static int qr_fits(const char *text, int side)
 	       side / (qrcodegen_getSize(qr) + 8) >= 3;
 }
 
+/* A folder's switch in the tag column: its own words ("folder"), shorter in some languages than Settings' On and Off. */
+#define FOLDER_ON TC("folder", "On")
+#define FOLDER_OFF TC("folder", "Off")
+
+/* The widest of a folder switch's values, "< Off >", in columns. */
+static int switch_cols(void)
+{
+	int on = (int)pp_text_cols(FOLDER_ON), off = (int)pp_text_cols(FOLDER_OFF);
+	return 4 + (on > off ? on : off);
+}
+
 int pp_nsc_layout_check(char *why, size_t whylen)
 {
 	const int cols = (pp_screen.w - 2 * TEXT_X) / CW;
 	PP_LAYOUT_RULE(BODY_Y + SYNC_ROWS * ROW_H <= FOOT_Y, "Syncthing: its rows reach the footer");
 	PP_LAYOUT_RULE(STATUS_Y + LAY.lh <= BODY_Y - 5, "Tailscale: the status line reaches what is under it");
-	PP_LAYOUT_RULE((int)strlen("Tailscale") + 2 + (int)strlen("< Off >") <= cols, "Tailscale: the switch row does not fit");
+	PP_LAYOUT_RULE((int)strlen("Tailscale") + 2 + switch_cols() <= cols, "Tailscale: the switch row does not fit");
 	for (size_t i = 0; i < sizeof g_status / sizeof g_status[0]; i++)
-		PP_LAYOUT_RULE(pp_layout_line_fits(g_status[i], (int)strlen(g_status[i]), pp_screen.w - 2 * TEXT_X),
+		PP_LAYOUT_RULE(pp_layout_line_fits(pp_tr(g_status[i]), (int)pp_text_cols(pp_tr(g_status[i])), pp_screen.w - 2 * TEXT_X),
 		               "Tailscale: a status line does not fit");
-	/* The sign-in: its link's first part beside the code, the code readable. */
-	PP_LAYOUT_RULE(ts_left_cols() >= (int)strlen(LINK_HEAD) && qr_fits(LONGEST_LOGIN, ts_qr_side()),
-	               "Tailscale: no room for the sign-in");
-	PP_LAYOUT_RULE((int)strlen("Syncthing") + 2 + (int)strlen("Up to date") <= cols && (int)strlen("Devices  99 connected") <= cols,
+	/* The sign-in: its line and its link's first part beside the code, the code readable; the name and the address. */
+	PP_LAYOUT_RULE(ts_left_cols() >= (int)strlen(LINK_HEAD) && pp_layout_cols_fit(T("Scan to sign in"), ts_left_cols()) &&
+	               qr_fits(LONGEST_LOGIN, ts_qr_side()), "Tailscale: no room for the sign-in");
+	PP_LAYOUT_RULE((int)pp_text_cols(T("Name")) + 2 <= 10 &&
+	               (int)pp_text_cols(T("Address")) + 2 + (int)strlen("255.255.255.255") <= cols, "Tailscale: a row does not fit");
+	char n_new[64], n_connected[64];
+	snprintf(n_new, sizeof n_new, TN("%d new", "%d new", 99), 99);
+	snprintf(n_connected, sizeof n_connected, TN("%d connected", "%d connected", 99), 99);
+	const int count = pp_text_cols(n_new) > pp_text_cols(n_connected) ? (int)pp_text_cols(n_new) : (int)pp_text_cols(n_connected);
+	PP_LAYOUT_RULE((int)strlen("Syncthing") + 2 + (int)pp_text_cols(T("Up to date")) <= cols &&
+	               (int)pp_text_cols(T("Devices")) + 2 + count <= cols && (int)pp_text_cols(T("Folders")) + 2 + count <= cols,
 	               "Syncthing: a row does not fit");
 	PP_LAYOUT_RULE(LIST_ROWS >= 3 && NAME_COLS >= 16, "Folders: no room for a name");
-	PP_LAYOUT_RULE(pp_layout_line_fits("No devices", 10, pp_screen.w - 2 * TEXT_X), "Devices: a message does not fit");
+	PP_LAYOUT_RULE(switch_cols() <= TAG_COLS && pp_layout_cols_fit(T("New"), TAG_COLS) &&
+	               pp_layout_cols_fit(T("Connected"), TAG_COLS) && pp_layout_cols_fit(T("Paired"), TAG_COLS),
+	               "Folders: a value does not fit");
+	PP_LAYOUT_RULE(pp_layout_line_fits(T("No devices"), (int)pp_text_cols(T("No devices")), pp_screen.w - 2 * TEXT_X),
+	               "Devices: a message does not fit");
 	/* The questions: 30 title-font columns (20 at steps 2 and 3), the second line, the answers. */
 	const struct pp_rect *d = &LAY.dialog;
 	PP_LAYOUT_RULE(ASK_COLS >= (LAY.step == PP_STEP_1 ? 30 : 20) && ASK_COLS * pp_font_title.w + 32 <= d->w &&
-	               (int)strlen("Sign out of Tailscale?") <= ASK_COLS && 14 * CW + 32 <= d->w &&
-	               pp_layout_line_fits(FORGET_WHAT, (int)sizeof FORGET_WHAT - 1, d->w - 32),
+	               pp_layout_cols_fit(T("Sign out of Tailscale?"), ASK_COLS) && (int)pp_text_cols(pp_tr(YES_NO)) * CW + 32 <= d->w &&
+	               pp_layout_line_fits(pp_tr(FORGET_WHAT), (int)pp_text_cols(pp_tr(FORGET_WHAT)), d->w - 32),
 	               "Tailscale: a question does not fit");
 	/* Device ID and Web page: the values beside a readable code. */
 	PP_LAYOUT_RULE((int)strlen(LONGEST_WEB) <= LAY.xfer.text_cols && qr_fits(LONGEST_WEB, QR_BOX) && qr_fits(LONGEST_ID, QR_BOX) &&
-	               (int)strlen("ABCDEFG-HIJKLMN-") * CW <= QR_X - TEXT_X, "Web page: no room for the address");
+	               (int)strlen("ABCDEFG-HIJKLMN-") * CW <= QR_X - TEXT_X && pp_layout_cols_fit(T("Address"), LAY.xfer.text_cols) &&
+	               pp_layout_cols_fit(T("User"), LAY.xfer.text_cols), "Web page: no room for the address");
 	PP_LAYOUT_RULE(VALUES_Y + LAY.lh * 6 <= FOOT_Y, "Device ID: its lines reach the footer");
-	PP_LAYOUT_RULE((int)strlen("Wi-Fi not connected") * pp_font_title.w <= pp_screen.w - 2 * TEXT_X, "Web page: a message does not fit");
+	PP_LAYOUT_RULE((int)pp_text_cols(T("Wi-Fi not connected")) * pp_font_title.w <= pp_screen.w - 2 * TEXT_X,
+	               "Web page: a message does not fit");
 	for (size_t i = 0; i < sizeof g_footers / sizeof g_footers[0]; i++)
-		PP_LAYOUT_RULE(pp_layout_hints_fit(g_footers[i]), "Tailscale: the hints do not fit the footer");
+		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(g_footers[i])), "Tailscale: the hints do not fit the footer");
 	return 0;
 }
 
@@ -187,39 +213,41 @@ static enum ts_view ts_view(void)
 	return TV_CONNECTING;
 }
 
-/* Syncthing's status line, or "" (*warn 1 for a failure). */
+/* Syncthing's status line in English (draw_status translates it; the host tests' log has it as it is), or "" (*warn 1
+ * for a failure). */
 static const char *sync_line(int *warn)
 {
 	*warn = 0;
 	if (!shown_on()) return "";
-	if (!n.wifi.connected) return "Wi-Fi not connected";
+	if (!n.wifi.connected) return N_("Wi-Fi not connected");
 	if (n.sy.state == PP_NS_FAILED) {
 		*warn = 1;
-		return strcmp(n.sy.error, "no_games") ? "Can't start Syncthing" : "Card not ready";
+		return strcmp(n.sy.error, "no_games") ? N_("Can't start Syncthing") : N_("Card not ready");
 	}
-	if (!sync_ready()) return "Starting...";
-	if (n.scan_pid > 0) return "Syncing...";
+	if (!sync_ready()) return N_("Starting...");
+	if (n.scan_pid > 0) return N_("Syncing...");
 	switch (n.sy.screen.status) {
-	case PP_SYNC_NODEVICES: return "No devices";
-	case PP_SYNC_NOTCONNECTED: return "Not connected";
-	case PP_SYNC_SYNCING: return "Syncing...";
-	case PP_SYNC_UPTODATE: return "Up to date";
-	default: return "Starting...";
+	case PP_SYNC_NODEVICES: return N_("No devices");
+	case PP_SYNC_NOTCONNECTED: return N_("Not connected");
+	case PP_SYNC_SYNCING: return N_("Syncing...");
+	case PP_SYNC_UPTODATE: return N_("Up to date");
+	default: return N_("Starting...");
 	}
 }
 
+/* Tailscale's, as Syncthing's. */
 static const char *ts_line(int *warn)
 {
 	*warn = 0;
 	switch (ts_view()) {
-	case TV_WIFI_OFF: return "Wi-Fi not connected";
-	case TV_CARD: *warn = 1; return "Card not ready";
-	case TV_FAILED: *warn = 1; return "Can't start Tailscale";
-	case TV_STARTING: return "Starting...";
-	case TV_CONNECTING: return "Connecting...";
-	case TV_SIGN_IN: return "Not signed in";
-	case TV_WAITING: return "Waiting for approval";
-	case TV_CONNECTED: return "Connected";
+	case TV_WIFI_OFF: return N_("Wi-Fi not connected");
+	case TV_CARD: *warn = 1; return N_("Card not ready");
+	case TV_FAILED: *warn = 1; return N_("Can't start Tailscale");
+	case TV_STARTING: return N_("Starting...");
+	case TV_CONNECTING: return N_("Connecting...");
+	case TV_SIGN_IN: return N_("Not signed in");
+	case TV_WAITING: return N_("Waiting for approval");
+	case TV_CONNECTED: return N_("Connected");
 	default: return "";
 	}
 }
@@ -684,8 +712,8 @@ int pp_nsc_key(enum pp_btn b, int repeating, uint64_t now)
 
 const char *pp_nsc_title(void)
 {
-	static const char *const titles[] = { "Tailscale", "Syncthing", "Folders", "Devices", "Device ID", "Web page" };
-	return titles[n.page];
+	static const char *const titles[] = { "Tailscale", "Syncthing", N_("Folders"), N_("Devices"), N_("Device ID"), N_("Web page") };
+	return n.page == PG_TS || n.page == PG_SYNC ? titles[n.page] : pp_tr(titles[n.page]);
 }
 
 const char *pp_nsc_hints(void)
@@ -694,19 +722,20 @@ const char *pp_nsc_hints(void)
 	switch (n.page) {
 	case PG_TS:
 		switch (ts_view()) {
-		case TV_WIFI_OFF: return "A Open Wi-Fi    B Back";
-		case TV_CONNECTED: return "X Sign out    B Back";
-		case TV_WAITING: return "B Back";
-		default: return "Left/Right Change    B Back";
+		case TV_WIFI_OFF: return T("A Open Wi-Fi    B Back");
+		case TV_CONNECTED: return T("X Sign out    B Back");
+		case TV_WAITING: return T("B Back");
+		default: return T("Left/Right Change    B Back");
 		}
 	case PG_SYNC:
-		if (n.sel == 0) return shown_on() && !n.wifi.connected ? "A Open Wi-Fi    B Back" : "Left/Right Change    B Back";
-		return n.sel == 1 ? "A Sync    B Back" : "A Open    B Back";
+		if (n.sel == 0) return shown_on() && !n.wifi.connected ? T("A Open Wi-Fi    B Back") : T("Left/Right Change    B Back");
+		return n.sel == 1 ? T("A Sync    B Back") : T("A Open    B Back");
 	case PG_FOLDERS:
-		return n.sel < n.nfrows && n.frows[n.sel].kind == FR_OFFER ? "A Accept    Y Decline    B Back" : "Left/Right Change    B Back";
-	case PG_DEVICES: return "A Pair  X Show ID  Y Forget  B Back";
-	case PG_WEB: return n.wifi.connected ? "B Back" : "A Open Wi-Fi    B Back";
-	default: return "B Back";
+		return n.sel < n.nfrows && n.frows[n.sel].kind == FR_OFFER ? T("A Accept    Y Decline    B Back")
+		                                                            : T("Left/Right Change    B Back");
+	case PG_DEVICES: return T("A Pair  X Show ID  Y Forget  B Back");
+	case PG_WEB: return n.wifi.connected ? T("B Back") : T("A Open Wi-Fi    B Back");
+	default: return T("B Back");
 	}
 }
 
@@ -726,17 +755,18 @@ static void draw_row(int y, const char *label, size_t label_bytes, int label_col
 
 static void draw_switch(const char *label, pp_px accent, int sel)
 {
-	char text[16];
+	char text[48];
 	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, accent);
 	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, label, sel ? COL_SELTEXT : COL_TEXT);
-	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? "On" : "Off");
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? COL_SELTEXT : COL_DIM);
+	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? COL_SELTEXT : COL_DIM);
 }
 
 static void draw_status(const char *line, int warn)
 {
 	if (!line[0]) return;
-	const struct pp_font *f = pp_layout_line_font((int)strlen(line), pp_screen.w - 2 * TEXT_X);
+	line = pp_tr(line);
+	const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(line), pp_screen.w - 2 * TEXT_X);
 	pp_text(f, TEXT_X, STATUS_Y, line, warn ? COL_WARN : COL_TEXT);
 }
 
@@ -771,10 +801,10 @@ static void draw_ask(pp_px accent)
 	char title[PP_SYNC_TEXT * 2 + 32];
 	const char *what = NULL;
 	switch (n.ask) {
-	case ASK_SIGN_OUT: snprintf(title, sizeof title, "Sign out of Tailscale?"); break;
-	case ASK_ACCEPT: snprintf(title, sizeof title, "Sync %s from %s?", n.ask_name, n.ask_from); break;
-	case ASK_PAIR: snprintf(title, sizeof title, "Pair %s?", n.ask_name); break;
-	case ASK_FORGET: snprintf(title, sizeof title, "Forget %s?", n.ask_name); what = FORGET_WHAT; break;
+	case ASK_SIGN_OUT: snprintf(title, sizeof title, "%s", T("Sign out of Tailscale?")); break;
+	case ASK_ACCEPT: snprintf(title, sizeof title, T("Sync %s from %s?"), n.ask_name, n.ask_from); break;
+	case ASK_PAIR: snprintf(title, sizeof title, T("Pair %s?"), n.ask_name); break;
+	case ASK_FORGET: snprintf(title, sizeof title, T("Forget %s?"), n.ask_name); what = pp_tr(FORGET_WHAT); break;
 	default: return;
 	}
 	const struct pp_rect *d = &LAY.dialog;
@@ -785,10 +815,14 @@ static void draw_ask(pp_px accent)
 	pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], ASK_COLS, title, strlen(title),
 	            COL_TEXT);
 	if (what) {
-		const struct pp_font *lf = pp_layout_line_font((int)strlen(what), d->w - 32);
-		pp_text(lf, d->x + (d->w - (int)strlen(what) * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
+		const int what_cols = (int)pp_text_cols(what);
+		const struct pp_font *lf = pp_layout_line_font(what_cols, d->w - 32);
+		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
 	}
-	pp_hints_draw(&pp_font_body, d->x + (d->w - 14 * CW) / 2, d->y + LAY.dialog_row_y[2], 14, YES_NO, pp_theme_hint(accent), COL_DIM);
+	const char *yes_no = pp_tr(YES_NO);
+	const int yn_cols = (int)pp_text_cols(yes_no);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no, pp_theme_hint(accent),
+	              COL_DIM);
 }
 
 static void draw_ts(pp_px accent)
@@ -800,7 +834,7 @@ static void draw_ts(pp_px accent)
 	if (v == TV_SIGN_IN && n.ts.login_url[0]) {
 		int side = ts_qr_side(), cols = ts_left_cols(), y = BODY_Y + LAY.row_text_y;
 		const char *link = n.ts.login_url + strlen("https://");
-		pp_text(&pp_font_body, TEXT_X, y, "Scan to sign in", COL_TEXT);
+		pp_text(&pp_font_body, TEXT_X, y, T("Scan to sign in"), COL_TEXT);
 		y += 2 * LAY.lh;
 		const char *tail = strstr(link, "/a/");
 		if ((int)strlen(link) <= cols || !tail) {
@@ -813,12 +847,12 @@ static void draw_ts(pp_px accent)
 	} else if (v == TV_CONNECTED || v == TV_WAITING) {
 		const int cols = (pp_screen.w - 2 * TEXT_X) / CW;
 		const char *name = n.ts.name;
-		pp_text(&pp_font_body, TEXT_X, BODY_Y + LAY.row_text_y, "Name", COL_TEXT);
+		pp_text(&pp_font_body, TEXT_X, BODY_Y + LAY.row_text_y, T("Name"), COL_TEXT);
 		int nc = (int)pp_utf8_cols(name, strlen(name));
 		if (nc > cols - 10) nc = cols - 10;
 		pp_text_fit(&pp_font_body, pp_screen.w - TEXT_X - nc * CW, BODY_Y + LAY.row_text_y, nc, name, strlen(name), COL_DIM);
 		if (v == TV_CONNECTED && n.ts.address[0]) {
-			pp_text(&pp_font_body, TEXT_X, BODY_Y + ROW_H + LAY.row_text_y, "Address", COL_TEXT);
+			pp_text(&pp_font_body, TEXT_X, BODY_Y + ROW_H + LAY.row_text_y, T("Address"), COL_TEXT);
 			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(n.ts.address) * CW, BODY_Y + ROW_H + LAY.row_text_y, n.ts.address, COL_DIM);
 		}
 	}
@@ -836,10 +870,10 @@ static void sync_values(char *folders, char *devices, size_t cap)
 	}
 	for (int i = 0; i < scr()->ndevices; i++) connected += scr()->devices[i].connected;
 	folders[0] = devices[0] = 0;
-	if (offers) snprintf(folders, cap, "%d new", offers);
+	if (offers) snprintf(folders, cap, TN("%d new", "%d new", offers), offers);
 	else if (on) snprintf(folders, cap, "%d", on);
-	if (scr()->nasking) snprintf(devices, cap, "%d new", scr()->nasking);
-	else if (connected) snprintf(devices, cap, "%d connected", connected);
+	if (scr()->nasking) snprintf(devices, cap, TN("%d new", "%d new", scr()->nasking), scr()->nasking);
+	else if (connected) snprintf(devices, cap, TN("%d connected", "%d connected", connected), connected);
 }
 
 static void draw_sync(pp_px accent)
@@ -848,12 +882,14 @@ static void draw_sync(pp_px accent)
 	draw_switch("Syncthing", accent, n.sel == 0);
 	draw_status(sync_line(&warn), warn);
 	if (page_rows() <= 1) return;
-	char fv[24], dv[24];
+	char fv[64], dv[64];
 	sync_values(fv, dv, sizeof fv);
-	static const char *const labels[SYNC_ROWS] = { "Sync now", "Folders", "Devices", "Web page" };
+	static const char *const labels[SYNC_ROWS] = { N_("Sync now"), N_("Folders"), N_("Devices"), N_("Web page") };
 	const char *values[SYNC_ROWS] = { "", fv, dv, "" };
-	for (int r = 0; r < SYNC_ROWS; r++)
-		draw_row(BODY_Y + r * ROW_H, labels[r], strlen(labels[r]), NAME_COLS, values[r], n.sel == r + 1, accent, COL_DIM);
+	for (int r = 0; r < SYNC_ROWS; r++) {
+		const char *label = pp_tr(labels[r]);
+		draw_row(BODY_Y + r * ROW_H, label, strlen(label), NAME_COLS, values[r], n.sel == r + 1, accent, COL_DIM);
+	}
 }
 
 static void draw_scroll(int rows)
@@ -867,7 +903,7 @@ static void draw_scroll(int rows)
 
 static void draw_folders(pp_px accent)
 {
-	char value[16];
+	char value[48];
 	for (int r = 0; r < LIST_ROWS && n.top + r < n.nfrows; r++) {
 		const struct frow *f = &n.frows[n.top + r];
 		int sel = n.sel == n.top + r, on;
@@ -876,8 +912,8 @@ static void draw_folders(pp_px accent)
 		if (f->kind == FR_OFFER) {
 			const struct pp_sync_offer *o = &scr()->offers[f->idx];
 			label = o->label;
-			if (hidden("accept", o->folder, o->device)) snprintf(value, sizeof value, sel ? "< On >" : "On");
-			else snprintf(value, sizeof value, "New");
+			if (hidden("accept", o->folder, o->device)) snprintf(value, sizeof value, sel ? "< %s >" : "%s", FOLDER_ON);
+			else snprintf(value, sizeof value, "%s", T("New"));
 		} else {
 			if (f->kind == FR_USUAL) {
 				label = g_usual[f->idx];
@@ -887,7 +923,7 @@ static void draw_folders(pp_px accent)
 				label = d->label;
 				on = folder_on(d);
 			}
-			snprintf(value, sizeof value, sel ? "< %s >" : "%s", on ? "On" : "Off");
+			snprintf(value, sizeof value, sel ? "< %s >" : "%s", on ? FOLDER_ON : FOLDER_OFF);
 		}
 		draw_row(LIST_Y + r * ROW_H, label, strlen(label), NAME_COLS, value, sel, accent, vcol);
 	}
@@ -897,15 +933,17 @@ static void draw_folders(pp_px accent)
 static void draw_devices(pp_px accent)
 {
 	if (!n.ndrows) {
-		const struct pp_font *f = pp_layout_line_font(10, pp_screen.w - 2 * TEXT_X);
-		centred(f, LAY.msg_y, "No devices", COL_DIM);
+		const char *msg = T("No devices");
+		const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(msg), pp_screen.w - 2 * TEXT_X);
+		centred(f, LAY.msg_y, msg, COL_DIM);
 		return;
 	}
 	for (int r = 0; r < LIST_ROWS && n.top + r < n.ndrows; r++) {
 		const struct drow *d = &n.drows[n.top + r];
 		const struct pp_sync_device *dev = d->asking ? &scr()->asking[d->idx] : &scr()->devices[d->idx];
 		int sel = n.sel == n.top + r;
-		const char *tag = d->asking ? (hidden("pair", dev->id, NULL) ? "Paired" : "New") : dev->connected ? "Connected" : "Paired";
+		const char *tag = d->asking ? (hidden("pair", dev->id, NULL) ? T("Paired") : T("New"))
+		                  : dev->connected ? T("Connected") : T("Paired");
 		draw_row(LIST_Y + r * ROW_H, dev->name, strlen(dev->name), NAME_COLS, tag, sel, accent,
 		         !d->asking && dev->connected ? COL_CHARGE : COL_DIM);
 	}
@@ -931,15 +969,15 @@ static void draw_web(void)
 {
 	char addr[80];
 	if (!n.wifi.connected) {
-		centred(&pp_font_title, LAY.xfer.msg_y, "Wi-Fi not connected", COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), COL_TEXT);
 		return;
 	}
 	int iplen = (int)strcspn(n.wifi.ip, "/");
 	snprintf(addr, sizeof addr, "https://%.*s:%d", iplen, n.wifi.ip, GUI_PORT);
 	const char *user = scr()->user[0] ? scr()->user : "paperplane";
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y, "Address", COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), COL_DIM);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LAY.xfer.text_cols, addr, strlen(addr), COL_TEXT);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, "User", COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), COL_DIM);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, user, strlen(user), COL_TEXT);
 	draw_qr(addr, QR_X, QR_Y, QR_BOX);
 }
@@ -978,6 +1016,16 @@ static struct {
 	long refresh_pid[PP_NET_COUNT];
 } g_row;
 
+/* A row's value in English (the host tests' log has it so). */
+static const char *row_word(enum pp_netapp app)
+{
+	if ((unsigned)app >= PP_NET_COUNT || !g_row.enabled[app]) return N_("Off");
+	if (app == PP_NET_TAILSCALE && g_row.ts.state == PP_NS_ON && !strcmp(g_row.ts.backend, "NeedsLogin")) return N_("Sign in");
+	if (app == PP_NET_SYNCTHING && g_row.sy.state == PP_NS_ON && g_row.sy.screen.valid && g_row.sy.screen.status == PP_SYNC_SYNCING)
+		return N_("Syncing...");
+	return N_("On");
+}
+
 int pp_nsc_row_poll(uint64_t now, int force)
 {
 	if (!force && now < g_row.next_read) return 0;
@@ -1012,22 +1060,14 @@ int pp_nsc_row_poll(uint64_t now, int force)
 	changed = changed || strcmp(hint, hint_before) != 0;
 #ifdef PP_HOST
 	if (changed || force) { /* host tests only (script waitlog): the rows' values as shown, and whether a hint shows */
-		char v[2][64];
-		for (int a = 0; a < PP_NET_COUNT; a++) pp_nsc_row_value((enum pp_netapp)a, v[a], sizeof v[a]);
-		pp_log_event("netapp_rows_host", "tailscale=%s syncthing=%s hint=%d", v[0], v[1], hint[0] != 0);
+		pp_log_event("netapp_rows_host", "tailscale=%s syncthing=%s hint=%d", row_word(PP_NET_TAILSCALE), row_word(PP_NET_SYNCTHING),
+		             hint[0] != 0);
 	}
 #endif
 	return changed;
 }
 
-void pp_nsc_row_value(enum pp_netapp app, char *out, size_t len)
-{
-	if ((unsigned)app >= PP_NET_COUNT || !g_row.enabled[app]) { snprintf(out, len, "Off"); return; }
-	if (app == PP_NET_TAILSCALE && g_row.ts.state == PP_NS_ON && !strcmp(g_row.ts.backend, "NeedsLogin")) snprintf(out, len, "Sign in");
-	else if (app == PP_NET_SYNCTHING && g_row.sy.state == PP_NS_ON && g_row.sy.screen.valid && g_row.sy.screen.status == PP_SYNC_SYNCING)
-		snprintf(out, len, "Syncing...");
-	else snprintf(out, len, "On");
-}
+void pp_nsc_row_value(enum pp_netapp app, char *out, size_t len) { snprintf(out, len, "%s", pp_tr(row_word(app))); }
 
 const char *pp_nsc_ts_address(void)
 {

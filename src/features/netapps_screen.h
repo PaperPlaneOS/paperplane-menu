@@ -51,9 +51,9 @@ void pp_nsc_close(void);
 
 /* The Settings rows. pp_nsc_row_poll reads the files (force: now, with the switches on GAMES; else every
  * NSC_ROW_POLL_MS) and, in the polls that are not forced (main.c: while the rows show), asks the services for fresh
- * ones every NSC_ROW_REFRESH_MS, the first at once; returns 1 when a row's value or hint changed. Value: "Off",
- * "On", "Sign in" (Tailscale on, not signed in), "Syncing..." (Syncthing). Hint: Tailscale's name and address while
- * connected, else empty. */
+ * ones every NSC_ROW_REFRESH_MS, the first at once; returns 1 when a row's value or hint changed. Value, in the
+ * language in force: "Off", "On", "Sign in" (Tailscale on, not signed in), "Syncing..." (Syncthing). Hint: Tailscale's
+ * name and address while connected, else empty. */
 int pp_nsc_row_poll(uint64_t now, int force);
 void pp_nsc_row_value(enum pp_netapp app, char *out, size_t len);
 void pp_nsc_row_hint(enum pp_netapp app, char *out, size_t len);

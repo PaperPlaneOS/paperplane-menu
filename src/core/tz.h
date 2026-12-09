@@ -33,8 +33,10 @@ const char *pp_zone_rule(int zone, long long utc);
 /* Seconds east of UTC that the rule gives at the UTC time utc. Returns 0 for a string it can
  * read, -1 for one it can't (the offset is then 0: UTC). */
 int pp_tz_offset(const char *posix, long long utc, int *offset_s);
-/* The offset at utc, then the label: "UTC+1 Paris, Berlin", "UTC+5:30 India, Sri Lanka", "UTC". */
+/* The offset at utc, then the label (English): "UTC+1 Paris, Berlin", "UTC+5:30 India, Sri Lanka", "UTC".
+ * pp_zone_offset_text: the offset alone ("UTC+1", "UTC"). Settings shows the label translated (settings.c). */
 void pp_zone_text(int zone, long long utc, char *out, size_t len);
+void pp_zone_offset_text(int zone, long long utc, char *out, size_t len);
 /* Seconds east of UTC for a zone index; an index out of range is UTC. */
 int pp_zone_offset(int zone, long long utc);
 

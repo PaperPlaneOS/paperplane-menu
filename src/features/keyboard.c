@@ -6,6 +6,7 @@
 #include "draw.h"
 #include "hints.h"
 #include "keyboard.h"
+#include "lang.h"
 #include "layout.h"
 #include "theme.h"
 #include "ui_colours.h"
@@ -35,9 +36,10 @@ static const char *const g_layers[3][4] = {
 #define FIELD_PAD 12 /* the field's text from its sides */
 
 /* The bottom row's keys: their shares of the keyboard's width, 688 in all (at step 1 the widths at
- * its widest, 688 px at 720 wide); each key in proportion (bottom_x). At steps 2 and 3, the labels'
+ * its widest, 688 px at 720 wide); each key in proportion (bottom_x_of). At steps 2 and 3, the labels'
  * share is larger (Cancel's 6 columns of 16 px in its key at 640 wide, of 24 px at step 3), Space's
- * smaller. */
+ * smaller. The table fits the English labels; a language whose labels do not fit it gets widths of
+ * its own (bottom_widths). */
 static const int g_bottom_special[] = { KS_SHIFT, KS_SYMBOLS, KS_SPACE, KS_DELETE, KS_SHOW, KS_CANCEL, KS_DONE };
 static const int g_bottom_w[PP_STEPS][7] = {
 	{ 96, 96, 160, 80, 80, 88, 88 },
@@ -46,12 +48,66 @@ static const int g_bottom_w[PP_STEPS][7] = {
 };
 #define BOTTOM_KEYS ((int)(sizeof g_bottom_special / sizeof g_bottom_special[0]))
 #define BOTTOM_W  688 /* the widths' sum */
+#define BOTTOM_SPACE 2 /* Space's place in the row: the first to give up width */
+#define LABEL_PAD 4 /* a label's room in its key: the key less 2 px each side */
 
-/* The left edge of the bottom row's key i (i == BOTTOM_KEYS: the row's right edge). */
-static int bottom_x(int i)
+static const char *special_label(const struct pp_kb *kb, int sp);
+
+/* The columns of key i's longest label in the language in force: Show or Hide, #+= or abc. */
+static int label_cols(int i)
+{
+	static const struct pp_kb states[2] = { { .password = 1 }, { .password = 1, .hidden = 1, .symbols = 1 } };
+	int cols = 0;
+	for (int k = 0; k < 2; k++) {
+		int c = (int)pp_text_cols(special_label(&states[k], g_bottom_special[i]));
+		if (c > cols) cols = c;
+	}
+	return cols;
+}
+
+/* The bottom row's widths (688 in all) at the step in force: the table's while every label fits its key, as the
+ * English labels do. Otherwise each key too narrow for its label grows to what its label needs at any position (its
+ * pixels and LABEL_PAD in 688ths of the field), taken from Space first, then from the key with the most to spare,
+ * none below its own label's need. 0, or -1 when the labels need more than the row: the table's widths then. */
+static int bottom_widths(int *w)
+{
+	const int *t = g_bottom_w[pp_layout.step];
+	int need[BOTTOM_KEYS], fits = 1, at = 0;
+	for (int i = 0; i < BOTTOM_KEYS; i++) {
+		int px = label_cols(i) * CW + LABEL_PAD, x0 = KB_X + at * KB_W / BOTTOM_W;
+		at += t[i];
+		w[i] = t[i];
+		need[i] = (px * BOTTOM_W + KB_W - 1) / KB_W;
+		if (KB_X + at * KB_W / BOTTOM_W - x0 < px) fits = 0;
+	}
+	if (fits) return 0;
+	int extra = 0;
+	for (int i = 0; i < BOTTOM_KEYS; i++) {
+		if (w[i] < need[i]) { extra += need[i] - w[i]; w[i] = need[i]; }
+	}
+	int give = w[BOTTOM_SPACE] - need[BOTTOM_SPACE];
+	if (give > extra) give = extra;
+	if (give > 0) { w[BOTTOM_SPACE] -= give; extra -= give; }
+	while (extra > 0) {
+		int best = -1;
+		for (int i = 0; i < BOTTOM_KEYS; i++) {
+			if (w[i] > need[i] && (best < 0 || w[i] - need[i] > w[best] - need[best])) best = i;
+		}
+		if (best < 0) {
+			memcpy(w, t, sizeof need);
+			return -1;
+		}
+		w[best]--;
+		extra--;
+	}
+	return 0;
+}
+
+/* The left edge of the bottom row's key i (i == BOTTOM_KEYS: the row's right edge), with the widths w. */
+static int bottom_x_of(const int *w, int i)
 {
 	int at = 0;
-	for (int k = 0; k < i; k++) at += g_bottom_w[pp_layout.step][k];
+	for (int k = 0; k < i; k++) at += w[k];
 	return KB_X + at * KB_W / BOTTOM_W;
 }
 
@@ -70,12 +126,16 @@ int pp_kb_layout_check(char *why, size_t whylen)
 		for (int r = 0; r < 4; r++)
 			PP_LAYOUT_RULE((int)strlen(pp_kb_row_chars(&kb, r)) <= KB.cols, "keyboard: a row has more keys than the layout");
 	}
-	PP_LAYOUT_RULE(KB.cols * KEY_W <= KB_W && bottom_x(BOTTOM_KEYS) <= KB_X + KB_W && KB.rows == PP_KB_ROWS,
+	/* The bottom row's widths in the language in force: 688 in all, each label inside its key (the
+	 * longest of its labels: Show or Hide, #+= or abc). */
+	int w[BOTTOM_KEYS], sum = 0;
+	PP_LAYOUT_RULE(bottom_widths(w) == 0, "keyboard: the bottom row's labels need more than its width");
+	for (int i = 0; i < BOTTOM_KEYS; i++) sum += w[i];
+	PP_LAYOUT_RULE(sum == BOTTOM_W, "keyboard: the bottom row's widths");
+	PP_LAYOUT_RULE(KB.cols * KEY_W <= KB_W && bottom_x_of(w, BOTTOM_KEYS) <= KB_X + KB_W && KB.rows == PP_KB_ROWS,
 	               "keyboard: the keys do not fit");
-	static const char *const labels[] = { "Shift", "#+=", "Space", "Del", "Hide", "Cancel", "Done" };
-	_Static_assert(sizeof labels / sizeof labels[0] == BOTTOM_KEYS, "keyboard: a label for each bottom key");
 	for (int i = 0; i < BOTTOM_KEYS; i++)
-		PP_LAYOUT_RULE((int)strlen(labels[i]) * CW <= bottom_x(i + 1) - bottom_x(i) - 4, "keyboard: a key's label does not fit");
+		PP_LAYOUT_RULE(label_cols(i) * CW <= bottom_x_of(w, i + 1) - bottom_x_of(w, i) - LABEL_PAD, "keyboard: a key's label does not fit");
 	/* The field: the count at its widest ("255/255"), and text beside it. */
 	struct pp_kb kb = { .max_len = PP_KB_MAX };
 	PP_LAYOUT_RULE(pp_kb_field_cols(&kb) >= 20, "keyboard: no room for text in the field");
@@ -102,8 +162,10 @@ static int row_keys(const struct pp_kb *kb, int row)
 static void key_rect(int row, int col, int *x, int *w)
 {
 	if (row < 4) { *x = KB_X + col * KEY_W; *w = KEY_W; return; }
-	*x = bottom_x(col);
-	*w = bottom_x(col + 1) - *x;
+	int bw[BOTTOM_KEYS];
+	bottom_widths(bw);
+	*x = bottom_x_of(bw, col);
+	*w = bottom_x_of(bw, col + 1) - *x;
 }
 
 /* Character boundaries are where pp_utf8_next steps, from the start: a bad byte is a character
@@ -134,7 +196,7 @@ int pp_kb_field_cols(const struct pp_kb *kb)
 {
 	char count[24];
 	snprintf(count, sizeof count, "%d/%d", kb->max_len, kb->max_len);
-	return (KB_W - FIELD_PAD - (int)strlen(count) * CW - 24) / CW;
+	return (KB_W - FIELD_PAD - (int)pp_text_cols(count) * CW - 24) / CW;
 }
 
 /* The first character shown: the cursor always in view with room for its bar, and as much
@@ -194,8 +256,9 @@ static void type_char(struct pp_kb *kb, int c)
 	if (c < 32 || c > 126) return;
 	if (kb->len >= kb->max_len) {
 		/* A name (Files), or a password (Wi-Fi). */
-		if (kb->password) snprintf(kb->msg, sizeof kb->msg, "At most %d characters", kb->max_len);
-		else snprintf(kb->msg, sizeof kb->msg, "Name too long");
+		if (kb->password)
+			snprintf(kb->msg, sizeof kb->msg, TN("At most %d character", "At most %d characters", (unsigned long)kb->max_len), kb->max_len);
+		else snprintf(kb->msg, sizeof kb->msg, "%s", T("Name too long"));
 		return;
 	}
 	memmove(kb->text + kb->cur + 1, kb->text + kb->cur, (size_t)(kb->len - kb->cur));
@@ -237,7 +300,12 @@ static void toggle_shift(struct pp_kb *kb)
 
 static enum pp_kb_result done(struct pp_kb *kb)
 {
-	if (kb->len < kb->min_len) { snprintf(kb->msg, sizeof kb->msg, "At least %d characters", kb->min_len); return KB_NONE; }
+	/* English says "characters" for 1 too (a name: "At least 1 characters"); other languages have their own forms. */
+	if (kb->len < kb->min_len) {
+		snprintf(kb->msg, sizeof kb->msg, TN("At least %d characters", "At least %d characters", (unsigned long)kb->min_len),
+		         kb->min_len);
+		return KB_NONE;
+	}
 	return KB_DONE;
 }
 
@@ -297,12 +365,12 @@ enum pp_kb_result pp_kb_key(struct pp_kb *kb, enum pp_btn b, int repeating)
 
 const char *pp_kb_hints(const struct pp_kb *kb)
 {
-	static const char base[] = "A Type  B Del  Start Done  Select Cancel  X Shift";
+	const char *base = T("A Type  B Del  Start Done  Select Cancel  X Shift");
 	if (!kb->password) return base;
 	/* A password's Y Hide or Y Show, where the line still fits the footer (not at 640 wide; at steps
 	 * 2 and 3, in the font the footer draws it in: layout.h pp_layout_hints_fit). */
-	const char *all = kb->hidden ? "A Type  B Del  Start Done  Select Cancel  X Shift  Y Show"
-	                             : "A Type  B Del  Start Done  Select Cancel  X Shift  Y Hide";
+	const char *all = kb->hidden ? T("A Type  B Del  Start Done  Select Cancel  X Shift  Y Show")
+	                             : T("A Type  B Del  Start Done  Select Cancel  X Shift  Y Hide");
 	return pp_hints_fit(all, pp_layout.foot_cols, NULL, 0) || (pp_layout.step != PP_STEP_1 &&
 	       pp_hints_fit(base, pp_layout.foot_cols, NULL, 0) == 0 && pp_layout_hints_fit(all)) ? all : base;
 }
@@ -310,13 +378,13 @@ const char *pp_kb_hints(const struct pp_kb *kb)
 static const char *special_label(const struct pp_kb *kb, int sp)
 {
 	switch (sp) {
-	case KS_SHIFT: return "Shift";
-	case KS_SYMBOLS: return kb->symbols ? "abc" : "#+=";
-	case KS_SPACE: return "Space";
-	case KS_DELETE: return "Del";
-	case KS_SHOW: return kb->password ? (kb->hidden ? "Show" : "Hide") : "";
-	case KS_CANCEL: return "Cancel";
-	case KS_DONE: return "Done";
+	case KS_SHIFT: return T("Shift");
+	case KS_SYMBOLS: return kb->symbols ? "abc" : "#+="; /* the layers' own characters: not words */
+	case KS_SPACE: return T("Space");
+	case KS_DELETE: return T("Del");
+	case KS_SHOW: return kb->password ? (kb->hidden ? T("Show") : T("Hide")) : "";
+	case KS_CANCEL: return T("Cancel");
+	case KS_DONE: return T("Done");
 	default: return "";
 	}
 }
@@ -328,7 +396,7 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 	 * password is a '*' for each character. */
 	pp_fill(KB_X, FIELD_Y, KB_W, FIELD_H, COL_BAR);
 	snprintf(count, sizeof count, "%d/%d", kb->len, kb->max_len);
-	int count_x = KB_X + KB_W - FIELD_PAD - (int)strlen(count) * CW;
+	int count_x = KB_X + KB_W - FIELD_PAD - (int)pp_text_cols(count) * CW;
 	int cols = pp_kb_field_cols(kb);
 	int n, at = chars(kb, kb->view, kb->cur);
 	if (kb->password && kb->hidden) {
@@ -348,16 +416,16 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 	int msg_cols = 0;
 	if (kb->msg[0]) {
 		pp_text(&pp_font_body, KB_X, MSG_Y, kb->msg, COL_WARN);
-		msg_cols = (int)strlen(kb->msg);
+		msg_cols = (int)pp_text_cols(kb->msg);
 	} else if (kb->min_len > 0) {
-		char lim[64];
-		snprintf(lim, sizeof lim, "%d to %d characters", kb->min_len, kb->max_len);
+		char lim[96];
+		snprintf(lim, sizeof lim, TN("%d to %d character", "%d to %d characters", (unsigned long)kb->max_len), kb->min_len, kb->max_len);
 		pp_text(&pp_font_body, KB_X, MSG_Y, lim, COL_DIM);
-		msg_cols = (int)strlen(lim);
+		msg_cols = (int)pp_text_cols(lim);
 	}
 	/* The cursor's buttons: the footer has no room left for them. */
-	static const char cursor_hint[] = "L1 R1 Cursor";
-	int hint_cols = (int)sizeof cursor_hint - 1;
+	const char *cursor_hint = T("L1 R1 Cursor");
+	int hint_cols = (int)pp_text_cols(cursor_hint);
 	if (msg_cols + 2 + hint_cols <= KB_W / CW)
 		pp_hints_draw(&pp_font_body, KB_X + KB_W - hint_cols * CW, MSG_Y, hint_cols, cursor_hint, pp_theme_hint(accent), COL_DIM);
 	for (int r = 0; r < PP_KB_ROWS; r++) {
@@ -376,7 +444,7 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 				pp_text(&pp_font_body, x + (w - CW) / 2, y + KB.key_text_y, ch, col);
 			} else {
 				const char *l = special_label(kb, sp);
-				pp_text(&pp_font_body, x + (w - (int)strlen(l) * CW) / 2, y + KB.key_text_y, l, sel || on ? COL_SELTEXT : col);
+				pp_text(&pp_font_body, x + (w - (int)pp_text_cols(l) * CW) / 2, y + KB.key_text_y, l, sel || on ? COL_SELTEXT : col);
 			}
 		}
 	}

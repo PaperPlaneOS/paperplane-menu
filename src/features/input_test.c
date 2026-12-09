@@ -6,6 +6,7 @@
 #include "draw.h"
 #include "input.h"
 #include "input_test.h"
+#include "lang.h"
 #include "layout.h"
 #include "testlog.h"
 #include "ui_colours.h"
@@ -42,7 +43,7 @@ static struct {
 
 int pp_itest_active(void) { return g.open; }
 
-static const char *const k_stick_caption[2] = { "Left stick", "Right stick" };
+static const char *const k_stick_caption[2] = { N_("Left stick"), N_("Right stick") }; /* pp_tr where used */
 
 /* Log names, one word each (test boots). */
 static const char *log_name(enum pp_btn b)
@@ -245,12 +246,12 @@ static const char *bottom_label(enum pp_btn b)
 	if (b == B_START) return "Start";
 	if (b == B_L3) return "L3";
 	if (b == B_R3) return "R3";
-	if (b == B_VOLUP) return "Vol +";
-	if (b == B_VOLDOWN) return "Vol -"; /* drawn with a minus sign (draw_minus) */
+	if (b == B_VOLUP) return T("Vol +");
+	if (b == B_VOLDOWN) return T("Vol -"); /* its last '-' drawn as a minus sign (draw_label) */
 	return "";
 }
 
-static int cols_of(const char *s) { return (int)strlen(s); }
+static int cols_of(const char *s) { return (int)pp_text_cols(s); }
 /* A button's box: its label and half a column each side. */
 static int box_w(const char *label) { return (cols_of(label) + 1) * LAY.cw; }
 
@@ -312,7 +313,10 @@ static int lay_out(struct itest_lay *L, const int on[2], const int vcols[2], con
 	 * width; at most half the room less a column, so that two leave a column between them. */
 	int col_min[2] = { 0, 0 };
 	for (int k = 0; k < 2; k++)
-		if (on[k]) col_min[k] = (cols_of(k_stick_caption[k]) > vcols[k] ? cols_of(k_stick_caption[k]) : vcols[k]) * cw;
+		if (on[k]) {
+			const int cap = cols_of(pp_tr(k_stick_caption[k]));
+			col_min[k] = (cap > vcols[k] ? cap : vcols[k]) * cw;
+		}
 	const int col_max = (room_w - cw) / 2;
 	PP_LAYOUT_RULE(col_min[0] <= col_max && col_min[1] <= col_max, "Input test: a stick's values do not fit");
 	/* The circles' size: 4 lines wanted, at most 5; at least 1.5 lines, the size two button rows leave at 640x480 in
@@ -519,9 +523,10 @@ static void draw_label(const struct box *b, const char *s, int lit)
 {
 	pp_px c = lit ? COL_SELTEXT : COL_TEXT;
 	int n = cols_of(s), x = b->x + (b->w - n * LAY.cw) / 2, y = b->y + (b->h - LAY.lh) / 2;
-	if (!strcmp(s, "Vol -")) {
-		pp_text(&pp_font_body, x, y, "Vol ", c);
-		draw_minus(x + 4 * LAY.cw, y, c);
+	size_t len = strlen(s);
+	if (len > 1 && s[len - 1] == '-') { /* Vol -: the text, then the minus sign in the last column */
+		pp_text_n(&pp_font_body, x, y, n - 1, s, len - 1, c);
+		draw_minus(x + (n - 1) * LAY.cw, y, c);
 		return;
 	}
 	pp_text(&pp_font_body, x, y, s, c);
@@ -531,7 +536,7 @@ static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t 
 {
 	const struct pp_input_stick *s = &g.st[k];
 	const int cw = LAY.cw, r = L->d / 2, cx = L->stick[k].cx, cy = L->stick[k].circle_y + r;
-	const char *cap = k_stick_caption[k];
+	const char *cap = pp_tr(k_stick_caption[k]);
 	pp_text(&pp_font_body, cx - cols_of(cap) * cw / 2, L->stick[k].cap_y, cap, COL_DIM);
 	const int ring = LAY.lh / 12 > 2 ? LAY.lh / 12 : 2, dot = r / 8 > 3 ? r / 8 : 3, rin = r - ring - dot;
 	disc(cx, cy, r, COL_THUMB);

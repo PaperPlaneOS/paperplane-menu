@@ -486,7 +486,7 @@ enum pp_sw_act pp_sw_key(enum pp_btn b)
 	return SW_NONE;
 }
 
-const char *pp_sw_hints(void) { return listed() > 0 && g_count ? SW_HINTS : "B Back"; }
+const char *pp_sw_hints(void) { return listed() > 0 && g_count ? pp_tr(SW_HINTS) : T("B Back"); }
 
 /* RGB565 to the frame's colour, times tint / 256, per channel. Slot 0 keeps 256; a slide asks for up to three
  * others a frame. */
@@ -724,9 +724,9 @@ void pp_sw_draw(pp_px accent)
 	if (listed() < 0) return; /* the list is being read: the bars alone, for a moment */
 	const int W = pp_screen.w, cw = pp_font_body.w, lh = LAY.lh;
 	if (!g_count) {
-		static const char msg[] = SW_EMPTY;
+		const char *msg = pp_tr(SW_EMPTY);
 		const int y = LAY.title.h + (LAY.foot.y - LAY.title.h - lh) / 2;
-		pp_text(&pp_font_body, (W - (int)(sizeof msg - 1) * cw) / 2, y, msg, COL_DIM);
+		pp_text(&pp_font_body, (W - (int)pp_text_cols(msg) * cw) / 2, y, msg, COL_DIM);
 		return;
 	}
 	ask_sides();
@@ -1042,10 +1042,10 @@ int pp_sw_selected(struct pp_recent_entry *e, const struct pp_system **sys, char
 
 /* A label as RetroArch's Saving screen shows it (SW_SAVE_*): word in the body font on the bar's colour, the margin
  * either side, SW_SAVE_PAD_Y above and below; its size, and where it goes on this screen: centred, SW_SAVE_GAP px
- * above the bottom. */
+ * above the bottom. word is in the language in force. */
 static void label_place(const char *word, int *w, int *h, int *x, int *y)
 {
-	*w = (int)strlen(word) * pp_font_body.w + 2 * LAY.margin;
+	*w = (int)pp_text_cols(word) * pp_font_body.w + 2 * LAY.margin;
 	*h = pp_font_body.h + 2 * SW_SAVE_PAD_Y;
 	*x = (pp_screen.w - *w) / 2;
 	*y = pp_screen.h - SW_SAVE_GAP - *h;
@@ -1068,7 +1068,8 @@ static void label_paint(const char *word, pp_px *buf, int w, int h)
 int pp_sw_saving_label(const char *path, int *x, int *y)
 {
 	int w, h;
-	label_place(SW_SAVING, &w, &h, x, y);
+	const char *saving = pp_tr(SW_SAVING);
+	label_place(saving, &w, &h, x, y);
 	pp_px *buf = malloc((size_t)w * (size_t)h * sizeof *buf);
 	uint8_t *file = malloc(PP_RESUME_SCREEN_HEAD + (size_t)w * (size_t)h * 2);
 	if (!buf || !file) {
@@ -1076,7 +1077,7 @@ int pp_sw_saving_label(const char *path, int *x, int *y)
 		free(file);
 		return -1;
 	}
-	label_paint(SW_SAVING, buf, w, h);
+	label_paint(saving, buf, w, h);
 	size_t n = (size_t)w * (size_t)h * 2;
 	uint8_t *p = file;
 	memcpy(p, "PPSC", 4);
@@ -1148,12 +1149,13 @@ void pp_sw_box_fade_screen(void)
 void pp_sw_box_draw(void)
 {
 	int w, h, x, y;
-	label_place(SW_RESUMING, &w, &h, &x, &y);
+	const char *resuming = pp_tr(SW_RESUMING);
+	label_place(resuming, &w, &h, &x, &y);
 	if (x < 0 || y < 0) return;
 	const unsigned a = box_alpha();
 	pp_px *buf = malloc((size_t)w * (size_t)h * sizeof *buf);
 	if (!buf) return;
-	label_paint(SW_RESUMING, buf, w, h);
+	label_paint(resuming, buf, w, h);
 	/* over what is under it at a / 256: each channel (under * (256 - a) + box * a) / 256 */
 	for (int r = 0; r < h; r++) {
 		pp_px *d = pp_frame + (size_t)(y + r) * (size_t)pp_screen.w + x;
@@ -1173,14 +1175,14 @@ int pp_sw_layout_check(char *why, size_t whylen)
 	pp_sw_box(pp_screen.w, pp_screen.h, &bw, &bh);
 	pp_sw_fit(NULL, pp_screen.w, pp_screen.h, bw, bh, &pw, &ph);
 	PP_LAYOUT_RULE(bh >= 4 * LAY.lh && pw >= 12 * pp_font_body.w, "Recent games: no room for the picture");
-	PP_LAYOUT_RULE((int)sizeof SW_EMPTY - 1 <= LAY.foot_cols, "Recent games: its empty line does not fit");
-	PP_LAYOUT_RULE(pp_layout_hints_fit(SW_HINTS) && pp_layout_hints_fit("B Back"),
+	PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(SW_EMPTY), LAY.foot_cols), "Recent games: its empty line does not fit");
+	PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(SW_HINTS)) && pp_layout_hints_fit(T("B Back")),
 	               "Recent games: the hints do not fit the footer");
-	const int label_w = (int)(sizeof SW_SAVING - 1) * pp_font_body.w + 2 * LAY.margin;
+	const int label_w = (int)pp_text_cols(pp_tr(SW_SAVING)) * pp_font_body.w + 2 * LAY.margin;
 	const int label_h = LAY.lh + 2 * SW_SAVE_PAD_Y;
 	PP_LAYOUT_RULE(label_w <= pp_screen.w && label_h + SW_SAVE_GAP <= pp_screen.h,
 	               "Recent games: the Saving label does not fit");
-	const int box_w = (int)(sizeof SW_RESUMING - 1) * pp_font_body.w + 2 * LAY.margin;
+	const int box_w = (int)pp_text_cols(pp_tr(SW_RESUMING)) * pp_font_body.w + 2 * LAY.margin;
 	PP_LAYOUT_RULE(box_w <= pp_screen.w && label_h + SW_SAVE_GAP <= pp_screen.h,
 	               "Recent games: the Resuming box does not fit");
 	return 0;

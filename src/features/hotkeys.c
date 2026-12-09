@@ -10,24 +10,27 @@
 #include <unistd.h>
 
 #include "chip.h"
+#include "lang.h"
 #include "pp.h"
 #include "hotkeys.h"
 
 static const char *const g_labels[PP_HK_COUNT] = {
-	"Hotkey button", "Fast forward (hold)", "Fast forward (toggle)", "Save state", "Load state", "State slot -",
-	"State slot +", "Show FPS", "Screenshot", "RetroArch menu", "Quit game",
+	N_("Hotkey button"), N_("Fast forward (hold)"), N_("Fast forward (toggle)"), N_("Save state"), N_("Load state"),
+	N_("State slot -"), N_("State slot +"), N_("Show FPS"), N_("Screenshot"), N_("RetroArch menu"), N_("Quit game"),
 };
 static const char *const g_keys[PP_HK_COUNT] = {
 	"enable_hotkey", "hold_fast_forward", "toggle_fast_forward", "save_state", "load_state", "state_slot_decrease",
 	"state_slot_increase", "fps_toggle", "screenshot", "menu_toggle", "exit_emulator",
 };
 
-const char *pp_hk_label(enum pp_hk hk) { return hk < PP_HK_COUNT ? g_labels[hk] : ""; }
+const char *pp_hk_label(enum pp_hk hk) { return hk < PP_HK_COUNT ? pp_tr(g_labels[hk]) : ""; }
 const char *pp_hk_key(enum pp_hk hk) { return hk < PP_HK_COUNT ? g_keys[hk] : ""; }
 
-/* RetroArch's names of player 1's buttons (input_player1_<name>_btn) and the menu's. */
+/* RetroArch's names of player 1's buttons (input_player1_<name>_btn) and the menu's: the d-pad's in the language in
+ * force, the others as printed on the device. */
+#define N_DPAD 4
 static const struct { const char *ra; int btn; const char *name; } g_buttons[] = {
-	{ "up", B_UP, "Up" }, { "down", B_DOWN, "Down" }, { "left", B_LEFT, "Left" }, { "right", B_RIGHT, "Right" },
+	{ "up", B_UP, N_("Up") }, { "down", B_DOWN, N_("Down") }, { "left", B_LEFT, N_("Left") }, { "right", B_RIGHT, N_("Right") },
 	{ "a", B_A, "A" }, { "b", B_B, "B" }, { "x", B_X, "X" }, { "y", B_Y, "Y" },
 	{ "l", B_L1, "L1" }, { "r", B_R1, "R1" }, { "l2", B_L2, "L2" }, { "r2", B_R2, "R2" },
 	{ "l3", B_L3, "L3" }, { "r3", B_R3, "R3" }, { "select", B_SELECT, "Select" }, { "start", B_START, "Start" },
@@ -36,11 +39,11 @@ static const struct { const char *ra; int btn; const char *name; } g_buttons[] =
 
 const char *pp_hk_value_name(int value)
 {
-	if (value == PP_HK_NOT_SET) return "Not set";
+	if (value == PP_HK_NOT_SET) return T("Not set");
 	if (value == B_F) return pp_chip->f_name;
 	for (size_t i = 0; i < N_BUTTONS; i++)
-		if (g_buttons[i].btn == value) return g_buttons[i].name;
-	return "Other";
+		if (g_buttons[i].btn == value) return i < N_DPAD ? pp_tr(g_buttons[i].name) : g_buttons[i].name;
+	return T("Other");
 }
 
 /* ---- RetroArch's settings file: lines of key = "value", # comments. */

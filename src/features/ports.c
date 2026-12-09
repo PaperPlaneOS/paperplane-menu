@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include "platform.h" /* pp_cmdline_word */
 
+#include "lang.h"
 #include "pp.h"
 #include "port_mounts.h"
 #include "ports.h"
@@ -900,10 +901,10 @@ pid_t pp_portmaster_install_start(void)
 const char *pp_portmaster_install_text(int rc)
 {
 	switch (rc) {
-	case 0: return "PortMaster installed";
-	case 2: return "Install failed (No Wi-Fi)";
-	case 3: return "Install failed (Download)";
-	case 4: return "Install failed (No space)";
-	default: return "Install failed";
+	case 0: return T("PortMaster installed");
+	case 2: return T("Install failed (No Wi-Fi)");
+	case 3: return T("Install failed (Download)");
+	case 4: return T("Install failed (No space)");
+	default: return T("Install failed");
 	}
 }

@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "draw.h"
+#include "lang.h"
 #include "layout.h"
 #include "testlog.h"
 #include "ui.h"
@@ -27,34 +28,29 @@ extern char **environ;
 #define LAY pp_layout
 #define TEXT_X (LAY.margin)
 
-/* The texts. The version shown is at most "9999.12.999" (PaperPlane's YYYY.MM.N). */
-#define TXT_CHECKING "Checking..."
-#define TXT_FOUND "Update file found \xc2\xb7 "
-#define TXT_NONE "No update file"
-#define TXT_CURRENT "Up to date"
-#define TXT_INVALID "Update file not valid"
-#define TXT_DEVICE "Not for this device"
+/* The texts, in English: pp_tr where drawn. The version shown is at most "9999.12.999"
+ * (PaperPlane's YYYY.MM.N). */
+#define TXT_CHECKING N_("Checking...")
+#define TXT_FOUND N_("Update file found \xc2\xb7 %s")
+#define TXT_NONE N_("No update file")
+#define TXT_CURRENT N_("Up to date")
+#define TXT_INVALID N_("Update file not valid")
+#define TXT_DEVICE N_("Not for this device")
 /* Every "reflash" result (check, install, online, download): the update is for this device, but the card needs a new
  * image. */
-#define TXT_REFLASH "Reflash needed"
-#define TXT_FAILED "Update not installed"
-#define TXT_BATTERY "Battery low: connect the charger"
-#define TXT_INSTALLING "Installing... "
-#define TXT_RESTARTING "Restarting"
-#define TXT_UPDATED "Updated to "
-#define TXT_AVAILABLE "Update available \xc2\xb7 "
-#define TXT_DOWNLOADING "Downloading... "
-#define TXT_WIFI_OFF "Wi-Fi is off"
-#define TXT_CONNECT "Can't connect"
-#define TXT_NOSPACE "Not enough space on GAMES"
+#define TXT_REFLASH N_("Reflash needed")
+#define TXT_FAILED N_("Update not installed")
+#define TXT_BATTERY N_("Battery low: connect the charger")
+#define TXT_INSTALLING N_("Installing... %d%%")
+#define TXT_RESTARTING N_("Restarting")
+#define TXT_UPDATED N_("Updated to %s")
+#define TXT_AVAILABLE N_("Update available \xc2\xb7 %s")
+#define TXT_DOWNLOADING N_("Downloading... %d%%")
+#define TXT_WIFI_OFF N_("Wi-Fi is off")
+#define TXT_CONNECT N_("Can't connect")
+#define TXT_NOSPACE N_("Not enough space on GAMES")
 #define LONGEST_VERSION "9999.12.999"
-/* The footer: A's action, then X's, then B. */
-#define HINT_INSTALL "A Install"
-#define HINT_DOWNLOAD "A Download"
-#define HINT_CHECK "X Check for updates"
-#define HINT_BACK "B Back"
-#define HINT_CANCEL "B Cancel"
-#define HINT_GAP "    "
+#define HINT_CANCEL N_("B Cancel")
 
 /* The screen's phases. A source of updates gives a result (none, found, not valid, not for this device), and found
  * offers its action on A; the action runs with its progress, then restarts or says why not. The check over the
@@ -91,6 +87,12 @@ static const struct {
 	[US_CONNECT] = { TXT_CONNECT, 1, ACT_NOTHING, 0, 1, 0 },
 	[US_NOSPACE] = { TXT_NOSPACE, 1, ACT_NOTHING, 0, 1, 0 },
 	[US_WIFI_OFF] = { TXT_WIFI_OFF, 1, ACT_NOTHING, 0, 1, 0 },
+};
+/* The footer by A's action (enum action) and whether X starts the check over the network: A's, then X's, then B. */
+static const char *const g_hints[][2] = {
+	[ACT_NOTHING] = { N_("B Back"), N_("X Check for updates    B Back") },
+	[ACT_INSTALL] = { N_("A Install    B Back"), N_("A Install    X Check for updates    B Back") },
+	[ACT_DOWNLOAD] = { N_("A Download    B Back"), N_("A Download    X Check for updates    B Back") },
 };
 /* update.h's messages as phases. */
 static const int g_msg_phase[] = {
@@ -549,24 +551,21 @@ void pp_usc_sleep(void)
 
 int pp_usc_holds_idle(void) { return u.open && (g_phase[u.phase].busy || g_phase[u.phase].net); }
 
-const char *pp_usc_title(void) { return "Update"; }
+const char *pp_usc_title(void) { return T("Update"); }
 
-/* The footer of a phase: A's action, X where the check over the network can run, B; B Cancel while one runs. */
-static const char *hints_for(int phase, int x, char *buf, size_t len)
+/* A text in the language in force, or in English (en: the host tests' log); "" stays "". */
+__attribute__((format_arg(2))) static const char *in(int en, const char *s) { return en || !s[0] ? s : pp_tr(s); }
+
+/* The footer of a phase, in English: A's action, X where the check over the network can run, B; B Cancel while one
+ * runs. */
+static const char *hints_for(int phase, int x)
 {
 	if (g_phase[phase].busy) return "";
 	if (g_phase[phase].net) return HINT_CANCEL;
-	int action = g_phase[phase].action;
-	snprintf(buf, len, "%s%s%s", action == ACT_INSTALL ? HINT_INSTALL HINT_GAP : action == ACT_DOWNLOAD ? HINT_DOWNLOAD HINT_GAP : "",
-	         x && g_phase[phase].x ? HINT_CHECK HINT_GAP : "", HINT_BACK);
-	return buf;
+	return g_hints[g_phase[phase].action][x && g_phase[phase].x];
 }
 
-const char *pp_usc_hints(void)
-{
-	static char buf[96];
-	return hints_for(u.phase, online_possible(), buf, sizeof buf);
-}
+const char *pp_usc_hints(void) { return in(0, hints_for(u.phase, online_possible())); }
 
 int pp_usc_nav(long long *v)
 {
@@ -598,25 +597,28 @@ static void centred(const struct pp_font *f, int y, int h, const char *s, pp_px 
 /* The second line: under the first, half a body line apart. */
 static int line2_y(void) { return LAY.xfer.msg_y + pp_font_title.h + LAY.lh / 2; }
 
+/* The first line of the phase shown, in English (en) or in the language in force, made in buf; NULL when there is
+ * none. */
+static const char *first_line(int en, char *buf, size_t cap)
+{
+	switch (u.phase) {
+	case US_FOUND: case US_BATTERY: snprintf(buf, cap, in(en, TXT_FOUND), u.found.version); return buf;
+	case US_AVAILABLE: snprintf(buf, cap, in(en, TXT_AVAILABLE), u.available); return buf;
+	case US_INSTALLING: snprintf(buf, cap, in(en, TXT_INSTALLING), u.percent); return buf;
+	case US_DOWNLOADING: snprintf(buf, cap, in(en, TXT_DOWNLOADING), u.percent); return buf;
+	default: return g_phase[u.phase].text ? in(en, g_phase[u.phase].text) : NULL;
+	}
+}
+
 void pp_usc_draw(pp_px accent)
 {
 	char text[96];
-	const char *s = g_phase[u.phase].text;
-	if (u.phase == US_FOUND || u.phase == US_BATTERY) {
-		snprintf(text, sizeof text, TXT_FOUND "%s", u.found.version);
-		s = text;
-	} else if (u.phase == US_AVAILABLE) {
-		snprintf(text, sizeof text, TXT_AVAILABLE "%s", u.available);
-		s = text;
-	} else if (u.phase == US_INSTALLING || u.phase == US_DOWNLOADING) {
-		snprintf(text, sizeof text, "%s%d%%", u.phase == US_INSTALLING ? TXT_INSTALLING : TXT_DOWNLOADING, u.percent);
-		s = text;
-	}
+	const char *s = first_line(0, text, sizeof text);
 	if (!s) return;
 #ifdef PP_HOST
-	{ /* host tests: what the screen says and its footer, each time that changes */
-		char now[sizeof g_shown];
-		snprintf(now, sizeof now, "text=%s hints=%s", s, pp_usc_hints());
+	{ /* host tests: what the screen says and its footer, in English, each time that changes */
+		char now[sizeof g_shown], en[96];
+		snprintf(now, sizeof now, "text=%s hints=%s", first_line(1, en, sizeof en), hints_for(u.phase, online_possible()));
 		if (strcmp(now, g_shown)) {
 			snprintf(g_shown, sizeof g_shown, "%s", now);
 			pp_log_event("update_shows_host", "%s", now);
@@ -625,8 +627,8 @@ void pp_usc_draw(pp_px accent)
 #endif
 	centred(line1_font(s), LAY.xfer.msg_y, pp_font_title.h, s, g_phase[u.phase].warn ? COL_WARN : COL_TEXT);
 	if (u.phase == US_BATTERY) {
-		int cols = (int)strlen(TXT_BATTERY);
-		centred(pp_layout_line_font(cols, pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, TXT_BATTERY, COL_WARN);
+		const char *battery = pp_tr(TXT_BATTERY);
+		centred(pp_layout_line_font((int)pp_text_cols(battery), pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, battery, COL_WARN);
 	} else if (u.phase == US_INSTALLING || u.phase == US_DOWNLOADING) {
 		int w = pp_screen.w - 2 * TEXT_X, y = line2_y() + (LAY.lh - LAY.xfer.bar_h) / 2;
 		pp_fill(TEXT_X, y, w, LAY.xfer.bar_h, COL_THUMB);
@@ -636,28 +638,33 @@ void pp_usc_draw(pp_px accent)
 
 int pp_usc_layout_check(char *why, size_t whylen)
 {
-	static const char *const lines[] = { TXT_FOUND LONGEST_VERSION, TXT_NONE, TXT_INVALID, TXT_DEVICE, TXT_FAILED,
-	                                     TXT_INSTALLING "100%", TXT_RESTARTING, TXT_CHECKING, TXT_CURRENT, TXT_REFLASH,
-	                                     TXT_AVAILABLE LONGEST_VERSION, TXT_DOWNLOADING "100%", TXT_WIFI_OFF, TXT_CONNECT,
-	                                     TXT_NOSPACE };
+	static const char *const lines[] = { TXT_NONE, TXT_INVALID, TXT_DEVICE, TXT_FAILED, TXT_RESTARTING, TXT_CHECKING, TXT_CURRENT,
+	                                     TXT_REFLASH, TXT_WIFI_OFF, TXT_CONNECT, TXT_NOSPACE };
 	const int room = pp_screen.w - 2 * TEXT_X;
-	for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
-		int cols = (int)pp_utf8_cols(lines[i], strlen(lines[i]));
-		PP_LAYOUT_RULE(cols * line1_font(lines[i])->w <= room, "Update: a message does not fit");
+	char made[4][96];
+	snprintf(made[0], sizeof made[0], pp_tr(TXT_FOUND), LONGEST_VERSION);
+	snprintf(made[1], sizeof made[1], pp_tr(TXT_AVAILABLE), LONGEST_VERSION);
+	snprintf(made[2], sizeof made[2], pp_tr(TXT_INSTALLING), 100);
+	snprintf(made[3], sizeof made[3], pp_tr(TXT_DOWNLOADING), 100);
+	const size_t n_lines = sizeof lines / sizeof lines[0];
+	for (size_t i = 0; i < n_lines + 4; i++) {
+		const char *s = i < n_lines ? pp_tr(lines[i]) : made[i - n_lines];
+		PP_LAYOUT_RULE((int)pp_text_cols(s) * line1_font(s)->w <= room, "Update: a message does not fit");
 	}
-	PP_LAYOUT_RULE(pp_layout_line_fits(TXT_BATTERY, (int)strlen(TXT_BATTERY), room), "Update: a message does not fit");
+	const char *battery = pp_tr(TXT_BATTERY), *failed = pp_tr(TXT_FAILED);
+	PP_LAYOUT_RULE(pp_layout_line_fits(battery, (int)pp_text_cols(battery), room), "Update: a message does not fit");
 	PP_LAYOUT_RULE(LAY.xfer.msg_y >= LAY.title.y + LAY.title.h && line2_y() + LAY.lh <= LAY.foot.y,
 	               "Update: its two lines do not fit between the bars");
 	/* The notices in the footer. */
-	static const char updated[] = TXT_UPDATED LONGEST_VERSION;
-	PP_LAYOUT_RULE(pp_layout_line_fits(updated, (int)sizeof updated - 1, LAY.foot.w - 2 * TEXT_X) &&
-	               pp_layout_line_fits(TXT_FAILED, (int)strlen(TXT_FAILED), LAY.foot.w - 2 * TEXT_X),
+	char updated[96];
+	snprintf(updated, sizeof updated, pp_tr(TXT_UPDATED), LONGEST_VERSION);
+	PP_LAYOUT_RULE(pp_layout_line_fits(updated, (int)pp_text_cols(updated), LAY.foot.w - 2 * TEXT_X) &&
+	               pp_layout_line_fits(failed, (int)pp_text_cols(failed), LAY.foot.w - 2 * TEXT_X),
 	               "Update: a notice does not fit the footer");
 	/* Every phase's footer, with X and without. */
-	char buf[96];
 	for (int x = 0; x < 2; x++)
 		for (int p = 0; p < (int)(sizeof g_phase / sizeof g_phase[0]); p++)
-			PP_LAYOUT_RULE(pp_layout_hints_fit(hints_for(p, x, buf, sizeof buf)), "Update: the hints do not fit the footer");
+			PP_LAYOUT_RULE(pp_layout_hints_fit(in(0, hints_for(p, x))), "Update: the hints do not fit the footer");
 	return 0;
 }
 
@@ -707,7 +714,7 @@ int pp_usc_notice_poll(uint64_t now)
 	}
 	n.waiting = 0;
 	int kind = pp_upd_bootctl_notice(pp_boot_control, text);
-	char version[PP_UPD_VERSION_MAX], notice[64];
+	char version[PP_UPD_VERSION_MAX], notice[96];
 	if (kind == UPD_NOTICE_UPDATED && pp_update_release_version(version, sizeof version) < 0) {
 		pp_log_event("update_notice", "none why=no_version");
 		return 0;
@@ -716,13 +723,13 @@ int pp_usc_notice_poll(uint64_t now)
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd >= 0) close(fd);
 	if (kind == UPD_NOTICE_UPDATED) {
-		snprintf(notice, sizeof notice, TXT_UPDATED "%s", version);
+		snprintf(notice, sizeof notice, pp_tr(TXT_UPDATED), version);
 		pp_ui_toast(notice); /* news, in the text colour, until a key */
 		pp_log_event("update_notice", "kind=updated version=%s", version);
 		return 1;
 	}
 	if (kind == UPD_NOTICE_NOT_INSTALLED) {
-		pp_ui_banner(TXT_FAILED);
+		pp_ui_banner(pp_tr(TXT_FAILED));
 		pp_log_event("update_notice", "kind=not_installed");
 		return 1;
 	}

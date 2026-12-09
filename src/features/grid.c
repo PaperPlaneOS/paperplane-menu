@@ -9,6 +9,7 @@
 #include "draw.h"
 #include "grid.h"
 #include "icons.h"
+#include "lang.h"
 #include "layout.h"
 #include "nav.h"
 #include "ui_colours.h"
@@ -66,7 +67,7 @@ int pp_grid_layout_check(char *why, size_t whylen)
 		snprintf(why, whylen, "grid: \"%s\" does not fit its label", pp_systems[i].title);
 		return -1;
 	}
-	PP_LAYOUT_RULE(label_whole("Settings"), "grid: \"Settings\" does not fit its label");
+	PP_LAYOUT_RULE(label_whole(T("Settings")), "grid: \"Settings\" does not fit its label");
 	return 0;
 }
 
@@ -86,7 +87,7 @@ static void entry(int i, const char **label, const char **icon, int *dim)
 		*icon = pp_startup.systems[i]->sys->folder;
 		*dim = 0;
 	} else {
-		*label = "Settings";
+		*label = T("Settings");
 		*icon = "_settings";
 		*dim = 1;
 	}

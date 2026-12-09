@@ -35,6 +35,9 @@ void pp_ui_settings_loaded(void);
  * step and size, drawn a step smaller (layout.h PP_SCREEN_SETTINGS). Never before the first frame,
  * which is step 1's. Nothing happens for the step in force: returns 1 if the step changed. */
 int pp_ui_text_step(int step);
+/* The language changed (lang.h): laid out again at the same step (Settings may be drawn a step smaller in one language
+ * and not in another). The next frame draws everything in it. */
+void pp_ui_language_changed(void);
 /* The screen's size changed (main.c, the TV or the panel again): the fonts and layout of this step at the new size,
  * whatever the step was (pp_ui_text_step's work, done again). tv: the output is the TV, where Art Book Next has no
  * pack of its size (scripts/build_theme.py SIZES): the systems page is Hangar's list there (Proposed). */

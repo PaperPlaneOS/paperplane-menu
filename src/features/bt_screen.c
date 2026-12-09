@@ -12,6 +12,7 @@
 #include "draw.h"
 #include "hints.h"
 #include "input.h"
+#include "lang.h"
 #include "layout.h"
 #include "theme.h"
 #include "ui_colours.h"
@@ -33,9 +34,10 @@
 #define NAME_COLS ((TAG_X - 8 - NAME_X) / CW)
 /* The Forget dialog's title, title-font columns: 30, fewer where the dialog is narrower (steps 2 and 3). */
 #define FORGET_COLS ((LAY.dialog.w - 32) / pp_font_title.w < 30 ? (LAY.dialog.w - 32) / pp_font_title.w : 30)
-#define HINTS     "A Pair  X Scan  Y Forget  B Back"
-#define EMPTY     "Put the controller in pairing mode."
-#define FORGET_WHAT "It goes from the paired devices."
+#define HINTS     N_("A Pair  X Scan  Y Forget  B Back")
+#define EMPTY     N_("Put the controller in pairing mode.")
+#define FORGET_WHAT N_("It goes from the paired devices.")
+#define YES_NO    N_("A Yes     B No")
 /* What was asked shows for this long at most, if ppbt's files never catch up (turning on takes a few
  * seconds). */
 #define PEND_MS   10000
@@ -51,19 +53,26 @@ int pp_bsc_layout_check(char *why, size_t whylen)
 	PP_LAYOUT_RULE(NAME_COLS >= 16, "Bluetooth: no room for a controller's name");
 	/* The status lines and the empty list's message, whole (at steps 2 and 3, in the smaller font where not in the
 	 * body font: layout.h pp_layout_line_fits). */
-	static const char *const msgs[] = { EMPTY, "Restart needed", "Turning on...", "Turning off...", "Scanning...",
-	                                    "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect." };
+	static const char *const msgs[] = { EMPTY, N_("Restart needed"), N_("Turning on..."), N_("Turning off..."), N_("Scanning..."),
+	                                    N_("Pairing..."), N_("Connecting..."), N_("Connected."), N_("Could not pair."),
+	                                    N_("Could not connect.") };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
-		PP_LAYOUT_RULE(pp_layout_line_fits(msgs[i], (int)strlen(msgs[i]), pp_screen.w - 2 * TEXT_X), "Bluetooth: a message does not fit");
-	/* The switch row: its label and the widest value. */
-	PP_LAYOUT_RULE((int)strlen("Bluetooth") + 2 + (int)strlen("< Off >") <= (pp_screen.w - 2 * TEXT_X) / CW,
+		PP_LAYOUT_RULE(pp_layout_line_fits(pp_tr(msgs[i]), (int)pp_text_cols(pp_tr(msgs[i])), pp_screen.w - 2 * TEXT_X),
+		               "Bluetooth: a message does not fit");
+	/* The switch row: its label and the widest value ("< Off >"). */
+	const int on_cols = (int)pp_text_cols(T("On")), off_cols = (int)pp_text_cols(T("Off"));
+	PP_LAYOUT_RULE((int)strlen("Bluetooth") + 2 + 4 + (on_cols > off_cols ? on_cols : off_cols) <= (pp_screen.w - 2 * TEXT_X) / CW,
 	               "Bluetooth: the switch row does not fit");
+	/* A row's tags. */
+	PP_LAYOUT_RULE(pp_layout_cols_fit(T("Connected"), TAG_COLS) && pp_layout_cols_fit(T("Paired"), TAG_COLS),
+	               "Bluetooth: a controller's tag does not fit");
 	/* The Forget dialog holds 30 columns of the title font (20 or more at steps 2 and 3), and its answers. */
 	const struct pp_rect *d = &LAY.dialog;
 	PP_LAYOUT_RULE(FORGET_COLS >= (LAY.step == PP_STEP_1 ? 30 : 20) && FORGET_COLS * pp_font_title.w + 32 <= d->w &&
-	               14 * CW + 32 <= d->w && pp_layout_line_fits(FORGET_WHAT, (int)sizeof FORGET_WHAT - 1, d->w - 32),
+	               (int)pp_text_cols(pp_tr(YES_NO)) * CW + 32 <= d->w &&
+	               pp_layout_line_fits(pp_tr(FORGET_WHAT), (int)pp_text_cols(pp_tr(FORGET_WHAT)), d->w - 32),
 	               "Bluetooth: the Forget dialog's text does not fit");
-	PP_LAYOUT_RULE(pp_layout_hints_fit(HINTS), "Bluetooth: the hints do not fit the footer");
+	PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(HINTS)), "Bluetooth: the hints do not fit the footer");
 	return 0;
 }
 
@@ -306,31 +315,31 @@ int pp_bsc_key(enum pp_btn b, int repeating, uint64_t now)
 
 const char *pp_bsc_title(void) { return "Bluetooth"; }
 
-const char *pp_bsc_hints(void) { return s.forget_ask ? "" : HINTS; }
+const char *pp_bsc_hints(void) { return s.forget_ask ? "" : pp_tr(HINTS); }
 
 /* The line under the switch: what is happening, or why it failed (*warn 1). Empty when there is nothing to say. */
 static const char *status_line(int *warn)
 {
 	*warn = 0;
-	if (s.sum.bt == BT_STUCK) { *warn = 1; return "Restart needed"; }
-	if (s.pend == PEND_ON || (s.sum.bt == BT_STARTING && s.pend != PEND_OFF)) return "Turning on...";
-	if (s.pend == PEND_OFF || s.sum.bt == BT_STOPPING) return "Turning off...";
+	if (s.sum.bt == BT_STUCK) { *warn = 1; return T("Restart needed"); }
+	if (s.pend == PEND_ON || (s.sum.bt == BT_STARTING && s.pend != PEND_OFF)) return T("Turning on...");
+	if (s.pend == PEND_OFF || s.sum.bt == BT_STOPPING) return T("Turning off...");
 	if (!bt_on()) return "";
 	int t = target_state();
-	if (s.pend == PEND_PAIR || (s.target_op == BT_OP_PAIR && t == BT_OPS_RUNNING)) return "Pairing...";
-	if (s.pend == PEND_CONNECT || (s.target_op == BT_OP_CONNECT && t == BT_OPS_RUNNING)) return "Connecting...";
-	if (s.target_op == BT_OP_PAIR && t == BT_OPS_FAILED) { *warn = 1; return "Could not pair."; }
-	if (s.target_op == BT_OP_CONNECT && t == BT_OPS_FAILED) { *warn = 1; return "Could not connect."; }
+	if (s.pend == PEND_PAIR || (s.target_op == BT_OP_PAIR && t == BT_OPS_RUNNING)) return T("Pairing...");
+	if (s.pend == PEND_CONNECT || (s.target_op == BT_OP_CONNECT && t == BT_OPS_RUNNING)) return T("Connecting...");
+	if (s.target_op == BT_OP_PAIR && t == BT_OPS_FAILED) { *warn = 1; return T("Could not pair."); }
+	if (s.target_op == BT_OP_CONNECT && t == BT_OPS_FAILED) { *warn = 1; return T("Could not connect."); }
 	if (t == BT_OPS_OK) {
 		const struct pp_bt_dev *d = find(s.target);
 		if (d && d->input) {
 			/* ppbt's ok comes once the controller's input is in sysfs (input=1); the menu's own open of its node
 			 * follows by inotify: until then, still connecting. */
-			if (!pp_input_pads() && s.ok_at && pp_now_ms() - s.ok_at < NODE_WAIT_MS) return "Connecting...";
-			return "Connected.";
+			if (!pp_input_pads() && s.ok_at && pp_now_ms() - s.ok_at < NODE_WAIT_MS) return T("Connecting...");
+			return T("Connected.");
 		}
 	}
-	if (s.pend == PEND_SCAN || s.sum.scan == BT_SCAN_RUNNING) return "Scanning...";
+	if (s.pend == PEND_SCAN || s.sum.scan == BT_SCAN_RUNNING) return T("Scanning...");
 	return "";
 }
 
@@ -339,9 +348,10 @@ static void draw_list(pp_px accent)
 	char name[PP_BT_NAME_MAX + 1];
 	if (!bt_on() || s.pend == PEND_OFF) return;
 	if (s.n == 0) {
-		int cols = (int)strlen(EMPTY);
+		const char *msg = pp_tr(EMPTY);
+		int cols = (int)pp_text_cols(msg);
 		const struct pp_font *f = pp_layout_line_font(cols, pp_screen.w - 2 * TEXT_X);
-		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, EMPTY, COL_DIM);
+		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, COL_DIM);
 		return;
 	}
 	for (int r = 0; r < LIST_ROWS && s.top + r < s.n; r++) {
@@ -355,9 +365,9 @@ static void draw_list(pp_px accent)
 		else pp_text_fit(&pp_font_body, NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg);
 		const char *tag = "";
 		pp_px tc = sel ? COL_SELTEXT : COL_DIM;
-		if (d->paired && d->input) { tag = "Connected"; if (!sel) tc = COL_CHARGE; }
-		else if (d->paired) tag = "Paired";
-		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)strlen(tag) * CW, y + LAY.row_text_y, tag, tc);
+		if (d->paired && d->input) { tag = T("Connected"); if (!sel) tc = COL_CHARGE; }
+		else if (d->paired) tag = T("Paired");
+		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, y + LAY.row_text_y, tag, tc);
 	}
 	if (s.n > LIST_ROWS) {
 		int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / s.n;
@@ -374,12 +384,12 @@ void pp_bsc_draw(pp_px accent)
 	int sel = s.sel == 0;
 	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, accent);
 	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Bluetooth", sel ? COL_SELTEXT : COL_TEXT);
-	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? "On" : "Off");
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? COL_SELTEXT : COL_DIM);
+	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? COL_SELTEXT : COL_DIM);
 	int warn;
 	const char *line = status_line(&warn);
 	if (line[0]) {
-		const struct pp_font *f = pp_layout_line_font((int)strlen(line), pp_screen.w - 2 * TEXT_X);
+		const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(line), pp_screen.w - 2 * TEXT_X);
 		pp_text(f, TEXT_X, STATUS_Y, line, warn ? COL_WARN : COL_TEXT);
 	}
 	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB);
@@ -389,14 +399,16 @@ void pp_bsc_draw(pp_px accent)
 		pp_marquee_hide();
 		size_t nb = pp_bt_name_text(&s.forget_name, name, sizeof name);
 		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
-		snprintf(text, sizeof text, "Forget %.*s?", (int)nb, name);
+		snprintf(text, sizeof text, T("Forget %.*s?"), (int)nb, name);
 		int cols = (int)pp_utf8_cols(text, strlen(text));
 		if (cols > FORGET_COLS) cols = FORGET_COLS;
 		pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], FORGET_COLS, text,
 		            strlen(text), COL_TEXT);
-		const struct pp_font *lf = pp_layout_line_font((int)sizeof FORGET_WHAT - 1, d->w - 32);
-		pp_text(lf, d->x + (d->w - (int)(sizeof FORGET_WHAT - 1) * lf->w) / 2, d->y + LAY.dialog_row_y[1], FORGET_WHAT, COL_DIM);
-		pp_hints_draw(&pp_font_body, d->x + (d->w - 14 * CW) / 2, d->y + LAY.dialog_row_y[2], 14, "A Yes     B No",
+		const char *what = pp_tr(FORGET_WHAT), *yes_no = pp_tr(YES_NO);
+		const int what_cols = (int)pp_text_cols(what), yn_cols = (int)pp_text_cols(yes_no);
+		const struct pp_font *lf = pp_layout_line_font(what_cols, d->w - 32);
+		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
+		pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no,
 		              pp_theme_hint(accent), COL_DIM);
 	}
 }

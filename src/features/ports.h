@@ -124,7 +124,7 @@ void pp_portmaster_check(void);
 /* python3 running pm-install.py for Roms/PORTS, in its own process group, its output in
  * PaperPlane/logs/portmaster-install.txt. The pid, or -1. */
 pid_t pp_portmaster_install_start(void);
-/* The banner for the installer's exit (pm-install.py's codes; -1: it could not start). */
+/* The banner for the installer's exit (pm-install.py's codes; -1: it could not start), in the language in force. */
 const char *pp_portmaster_install_text(int rc);
 
 #endif

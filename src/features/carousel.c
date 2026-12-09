@@ -22,6 +22,7 @@
 #include "draw.h"
 #include "gfx.h"
 #include "hints.h"
+#include "lang.h"
 #include "testlog.h"
 #include "themefile.h"
 #include "themepack.h"
@@ -490,7 +491,7 @@ static void info(const struct cr_item *item, int op)
 		text(role, cx - w / 2, cy - text_h(role) / 2, box_w, item->title, white, op * fade_of(e) / 256, 1);
 	}
 	char line[200];
-	if (has_logo && item->count) snprintf(line, sizeof line, "%s \xc2\xb7 %s", item->title, item->count);
+	if (has_logo && item->count) snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), item->title, item->count);
 	else if (has_logo) snprintf(line, sizeof line, "%s", item->title);
 	else if (item->count) snprintf(line, sizeof line, "%s", item->count);
 	else return; /* the name is the logo, and nothing to add */
@@ -656,9 +657,11 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		int status_left = SX(TF_STATUS_RIGHT) - 2 * SX(TF_STATUS_PAD_X) - pp_aa_width(&f[TF_ROLE_STATUS], "TEST  100%") -
 		                  SX(TF_STATUS_GAP) - 52;
 		RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
+		char count[64];
+		snprintf(count, sizeof count, TN("%d game", "%d games", 9999), 9999); /* ui.c's count */
 		for (int i = 0; i < ntitles && !bad; i++) {
 			char line[200];
-			snprintf(line, sizeof line, "%s \xc2\xb7 9999 games", titles[i]);
+			snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), titles[i], count);
 			RULE(pp_aa_width(&f[TF_ROLE_INFO], line) <= w - 2 * SX(TF_INFO_PAD_X) - 2 * SX(TF_INFO_MARGIN),
 			     "a name and count do not fit their line");
 			RULE(pp_aa_width(&f[TF_ROLE_NAME], titles[i]) <= SX(TF_LOGO_W) || pp_aa_width(&f[TF_ROLE_INFO], titles[i]) <= SX(TF_LOGO_W),

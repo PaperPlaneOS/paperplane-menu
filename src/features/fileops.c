@@ -1156,13 +1156,13 @@ const char *pp_fo_errname(int err)
 const char *pp_fo_errshort(int err)
 {
 	static const char *const text[FO_ERR_COUNT] = {
-		[FO_OK] = "Done", [FO_CANCELLED] = "Cancelled", [FO_BAD_NAME] = "Invalid name", [FO_BAD_PATH] = "Invalid location",
-		[FO_PROTECTED] = "Protected", [FO_EXISTS] = "Name taken", [FO_NOT_FOUND] = "Not found",
-		[FO_NOT_DIR] = "Not a folder", [FO_NO_SPACE] = "No space", [FO_TOO_BIG] = "Too large",
-		[FO_INTO_ITSELF] = "Into itself", [FO_SAME_PLACE] = "Same folder", [FO_NOT_SUPPORTED] = "Unsupported",
-		[FO_TOO_DEEP] = "Path too long", [FO_IO] = "Card error",
+		[FO_OK] = N_("Done"), [FO_CANCELLED] = N_("Cancelled"), [FO_BAD_NAME] = N_("Invalid name"), [FO_BAD_PATH] = N_("Invalid location"),
+		[FO_PROTECTED] = N_("Protected"), [FO_EXISTS] = N_("Name taken"), [FO_NOT_FOUND] = N_("Not found"),
+		[FO_NOT_DIR] = N_("Not a folder"), [FO_NO_SPACE] = N_("No space"), [FO_TOO_BIG] = N_("Too large"),
+		[FO_INTO_ITSELF] = N_("Into itself"), [FO_SAME_PLACE] = N_("Same folder"), [FO_NOT_SUPPORTED] = N_("Unsupported"),
+		[FO_TOO_DEEP] = N_("Path too long"), [FO_IO] = N_("Card error"),
 	};
-	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : "Error";
+	return err >= 0 && err < FO_ERR_COUNT && text[err] ? text[err] : N_("Error");
 }
 
 static const char *const g_op_name[] = { "copy", "move", "delete" };

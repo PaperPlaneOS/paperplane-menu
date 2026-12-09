@@ -34,6 +34,7 @@
 
 #include <stddef.h>
 
+#include "lang.h"
 #include "pp.h"
 #include "recent.h"
 #include "resume.h"
@@ -49,16 +50,17 @@
 #define SW_SLIDE_PILE 3
 #define SW_ZOOM_MS 250
 #define SW_FADE_MS 150
-#define SW_TITLE "Recent games"
-#define SW_HINTS "A Resume    Y Restart    X Remove    B Back"
-#define SW_EMPTY "No recent games"
+/* The texts in English (lang.h: pp_tr where drawn). */
+#define SW_TITLE N_("Recent games")
+#define SW_HINTS N_("A Resume    Y Restart    X Remove    B Back")
+#define SW_EMPTY N_("No recent games")
 /* The Saving label (RetroArch's Saving screen): the body font, the margin either side, SW_SAVE_PAD_Y above and below,
  * centred, SW_SAVE_GAP px above the screen's bottom. */
-#define SW_SAVING "Saving..."
+#define SW_SAVING N_("Saving...")
 #define SW_SAVE_PAD_Y 8
 #define SW_SAVE_GAP 24
 /* The Resuming box (a resume still loading a second after A, main.c): as the Saving label, drawn and placed alike. */
-#define SW_RESUMING "Resuming..."
+#define SW_RESUMING N_("Resuming...")
 
 enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
 
@@ -83,8 +85,8 @@ void pp_sw_box(int w, int h, int *bw, int *bh);
 /* The picture's size in the box: the game's aspect, at most the size it was shown at on a w x h screen. A NULL p: a
  * 4:3 box. */
 void pp_sw_fit(const struct pp_resume_screen *p, int w, int h, int bw, int bh, int *pw, int *ph);
-/* RetroArch's Saving label: SW_SAVING drawn at the layout in force, written to path as a frame file (resume.h's
- * format: RGB565; its screen size this screen's), and where it goes on this screen. 0 or -1. */
+/* RetroArch's Saving label: SW_SAVING in the language in force, drawn at the layout in force, written to path as a
+ * frame file (resume.h's format: RGB565; its screen size this screen's), and where it goes on this screen. 0 or -1. */
 int pp_sw_saving_label(const char *path, int *x, int *y);
 /* A slide is under way: a frame is due (ui.h pp_ui_animating). */
 int pp_sw_animating(void);

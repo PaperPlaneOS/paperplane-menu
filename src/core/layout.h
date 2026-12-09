@@ -101,7 +101,7 @@ struct pp_layout_style {
 	int files_info_w;    /* the Info box, at most */
 	int files_info_row_dy;  /* its first row, below its top */
 	int files_info_rows; /* its rows at most: Type, Size, Contains, Modified, Where, Status */
-	int files_info_label_cols;  /* Contains, Modified */
+	int files_info_label_cols;  /* Contains, Modified: the least; wider for a language's labels (files_screen.c) */
 	int files_tight_pad; /* the actions box where its rows do not fit at a row's pitch: above and below its line */
 };
 /* Step 1's, and steps 2 and 3's: the same rules with their fonts and room for them. */
@@ -275,7 +275,7 @@ int pp_layout_hints_fit(const char *hints);
 extern int pp_layout_noting;
 /* Whether what (UTF-8) fits room columns (pp_text_cols). The layout rules' check for a text in a fixed number of
  * columns: a label, a value, a key. While pp_layout_noting is set and PP_LAYOUT_ROOMS is in the environment (host
- * tests), each text and its room is said ("layout_room <room>\t<text>": tests/lang_review.py reads the tightest), as
+ * tests), each text and its room is said ("layout_room <room>\t<text>": scripts/lang_review.py reads the tightest), as
  * pp_layout_line_fits and pp_layout_hints_fit say theirs. */
 int pp_layout_cols_fit(const char *what, int room);
 void pp_layout_room(const char *what, int room);

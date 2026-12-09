@@ -76,7 +76,8 @@ int pp_mo_open(struct pp_mo *mo, const char *data, size_t size, int lang)
 struct conv { char len[3], kind; };
 
 /* The conversions of s by argument, numbered or in order: their count, or -1 (a form not used in the menu's texts:
- * %n, numbered and plain mixed, a numbered gap, more than 8 arguments). */
+ * %n, numbered and plain mixed, '*' with numbered ones, a numbered gap, more than 8 arguments). A '*' width or
+ * precision is an int argument of its own. */
 static int conversions(const char *s, struct conv out[8])
 {
 	int n = 0, numbered = -1;
@@ -92,11 +93,14 @@ static int conversions(const char *s, struct conv out[8])
 		if (numbered >= 0 && numbered != is_num) return -1;
 		numbered = is_num;
 		while (*p && strchr("-+ #0'", *p)) p++;
-		if (*p == '*') return -1;
-		while (*p >= '0' && *p <= '9') p++;
-		if (*p == '.') {
-			p++;
-			if (*p == '*') return -1;
+		for (int field = 0; field < 2; field++) { /* the width, then the precision: a '*' takes an int before it */
+			if (field && *p != '.') break;
+			if (field) p++;
+			if (*p == '*') {
+				if (is_num || n >= 8) return -1; /* numbered with '*': not used */
+				out[n++] = (struct conv){ "", 'd' };
+				p++;
+			}
 			while (*p >= '0' && *p <= '9') p++;
 		}
 		struct conv c = { "", 0 };
@@ -132,7 +136,7 @@ int pp_fmt_same(const char *a, const char *b)
 
 const char *pp_mo_find(const struct pp_mo *mo, const char *key, int plural, unsigned long n)
 {
-	if (!mo || !mo->n) return NULL;
+	if (!mo || !mo->n || !*key) return NULL; /* "" is the header's key */
 	unsigned lo = 0, hi = mo->n;
 	while (lo < hi) {
 		unsigned mid = lo + (hi - lo) / 2;
@@ -173,6 +177,7 @@ void pp_lang_set_catalogue(const struct pp_mo *mo, int lang)
 int pp_lang_current(void) { return g_lang; }
 
 static const struct pp_mo *catalogue(void) { return __atomic_load_n(&g_mo, __ATOMIC_ACQUIRE); }
+const struct pp_mo *pp_lang_catalogue(void) { return catalogue(); }
 
 const char *pp_tr(const char *en)
 {
@@ -223,6 +228,20 @@ static char *read_file(const char *path, size_t *size)
 	return buf;
 }
 
+static void catalogue_path(int lang, char *path, size_t len)
+{
+	snprintf(path, len, "%s/%s.mo", pp_env("PP_LANG_DIR", PP_LANG_DIR), pp_langs[lang].code);
+}
+
+int pp_lang_available(int lang)
+{
+	if (lang == PP_LANG_EN) return 1;
+	if (lang < 0 || lang >= PP_LANG_COUNT) return 0;
+	char path[512];
+	catalogue_path(lang, path, sizeof path);
+	return access(path, R_OK) == 0;
+}
+
 int pp_lang_use(int lang)
 {
 	if (lang < 0 || lang >= PP_LANG_COUNT) lang = PP_LANG_EN;
@@ -236,7 +255,7 @@ int pp_lang_use(int lang)
 		char path[512];
 		size_t size = 0;
 		uint64_t t0 = pp_now_ms();
-		snprintf(path, sizeof path, "%s/%s.mo", pp_env("PP_LANG_DIR", PP_LANG_DIR), pp_langs[lang].code);
+		catalogue_path(lang, path, sizeof path);
 		char *data = read_file(path, &size);
 		if (!data || pp_mo_open(mo, data, size, lang)) {
 			pp_log_event("language", "lang=%s failed=%s", pp_langs[lang].code, data ? "refused" : "unreadable");

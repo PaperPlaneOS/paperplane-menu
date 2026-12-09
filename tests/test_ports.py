@@ -506,7 +506,7 @@ class TestSettingsRows(Ports, WifiBase):
     """The Settings page's tabs and order on this platform (src/core/ui.c g_tab_rows, row_shown), on an image with Wi-Fi,
     the time, file transfer and the PortMaster installer: "Install PortMaster" after File transfer while PortMaster.sh is
     missing."""
-    WITH_PM = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
+    WITH_PM = ["tab-general", "language", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "time-auto", "diag-logs", "about",
                "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
                "tab-network", "wifi",

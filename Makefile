@@ -159,7 +159,7 @@ device:
 # whole-frame copy against blit.c's.
 gfx-check:
 	mkdir -p out/gfx-check
-	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/hints.c \
+	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/hints.c src/core/lang.c src/core/log.c \
 	  $(CHIP_TABLES)
 	out/gfx-check/gfx-check
 
@@ -185,7 +185,7 @@ h700-mainline-check:
 	$(CC) -std=gnu11 -O1 -g $(WARN) $(H700M_DEF) $(INC) -static -pthread -Wl,--wrap=open -Wl,--wrap=ioctl -Wl,--wrap=opendir \
 	  -Wl,--wrap=inotify_add_watch \
 	  -o out/h700-check/h700-mainline-check tests/h700_mainline_check.c src/platform/linux/input_evdev.c src/chip/mainline/kernel_mainline.c src/chip/h700/kernel_h700_mainline.c \
-	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/draw.c src/core/blit.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
+	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/lang.c src/core/draw.c src/core/blit.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
   src/chip/h700/hdmi_h700.c $(CHIP_TABLES) $(CHIP_HOOKS)
 	out/h700-check/h700-mainline-check
 

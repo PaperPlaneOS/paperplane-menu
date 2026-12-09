@@ -30,6 +30,7 @@
 #include "psp_sa.h"
 #include "theme.h"
 #include "tz.h"
+#include "lang.h"
 #include "worker.h"
 #include "readahead.h"
 #include "testlog.h"
@@ -798,7 +799,11 @@ static void *worker_main(void *arg)
 	}
 
 	uint64_t t_set = pp_now_ms();
-	pp_startup.theme_saved = (load_settings(root, &set) & PP_READ_THEME) != 0;
+	int read = load_settings(root, &set);
+	pp_startup.theme_saved = (read & PP_READ_THEME) != 0;
+	pp_startup.language_saved = (read & PP_READ_LANGUAGE) != 0;
+	/* The language's catalogue before the first screen with text (lang.h): English reads nothing. */
+	if (set.language != PP_LANG_EN) pp_lang_use(set.language); /* unreadable: English, the setting kept */
 	pp_brightness_set(set.brightness);
 	pp_startup.settings = set;
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */

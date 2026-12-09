@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "lang.h"
 #include "settings.h"
 #include "theme.h"
 #include "tz.h"
@@ -42,6 +43,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->button_sounds = 1;
 	s->psp_emulator = PSP_STANDALONE;
 	s->diag_logs = 0;
+	s->language = PP_LANG_EN;
 }
 
 /* on or off, and nothing else. -1 if neither. */
@@ -160,6 +162,13 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "psp_emulator")) {
 		if (is_word(v, "retroarch")) s->psp_emulator = PSP_RETROARCH;
 		else if (is_word(v, "standalone")) s->psp_emulator = PSP_STANDALONE;
+	} else if (!strcmp(k, "language")) {
+		for (int i = 0; i < PP_LANG_COUNT; i++) {
+			if (is_word(v, pp_langs[i].code)) {
+				s->language = i;
+				read |= PP_READ_LANGUAGE;
+			}
+		}
 	} else if (!strcmp(k, "text_size")) {
 		if (is_word(v, "normal")) s->text_size = 0;
 		else if (is_word(v, "large")) s->text_size = 1;
@@ -195,7 +204,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n"
-		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\n",
+		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\n",
 		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -203,7 +212,8 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
 		s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
-		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off");
+		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
+		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code);
 	return n < 0 || (size_t)n >= len ? -1 : n;
 }
 
@@ -211,19 +221,20 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 const char *pp_setting_label(enum pp_setting_id id)
 {
 	static const char *const labels[SET_COUNT] = {
-		"Volume", "Brightness", "Screen off after", "Sleep after screen off", "Auto power off",
-		"Power button (hold)",
+		N_("Volume"), N_("Brightness"), N_("Screen off after"), N_("Sleep after screen off"), N_("Auto power off"),
+		N_("Power button (hold)"),
 		/* Resume into game (resume.h). */
-		"Resume game", "Game switcher",
-		"PSP emulator",
-		"Clock", "Time zone",
-		"Show game video", "Game video audio",
-		"Theme", "Accent colour",
-		"Text size",
-		"Button sounds",
-		"Diagnostic logs",
+		N_("Resume game"), N_("Game switcher"),
+		N_("PSP emulator"),
+		N_("Clock"), N_("Time zone"),
+		N_("Show game video"), N_("Game video audio"),
+		N_("Theme"), N_("Accent colour"),
+		N_("Text size"),
+		N_("Button sounds"),
+		N_("Diagnostic logs"),
+		N_("Language"),
 	};
-	return id < SET_COUNT ? labels[id] : "";
+	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
 
 /* The Theme setting's values, as Settings shows them. */
@@ -250,10 +261,10 @@ const char *pp_view_word(int view) { return g_theme_words[view >= 0 && view < PP
 /* 30 s, 1 m, 1 m 30 s, 6 h. */
 static void duration(int s, char *out, size_t len)
 {
-	if (s < 60) snprintf(out, len, "%d s", s);
-	else if (s % 3600 == 0) snprintf(out, len, "%d h", s / 3600);
-	else if (s % 60 == 0) snprintf(out, len, "%d m", s / 60);
-	else snprintf(out, len, "%d m %d s", s / 60, s % 60);
+	if (s < 60) snprintf(out, len, T("%d s"), s);
+	else if (s % 3600 == 0) snprintf(out, len, T("%d h"), s / 3600);
+	else if (s % 60 == 0) snprintf(out, len, T("%d m"), s / 60);
+	else snprintf(out, len, T("%d m %d s"), s / 60, s % 60);
 }
 
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len)
@@ -262,35 +273,43 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_VOLUME: snprintf(out, len, "%d", s->volume); break;
 	case SET_BRIGHTNESS: snprintf(out, len, "%d", s->brightness); break;
 	case SET_SCREEN_OFF:
-		if (s->screen_off_s == 0) snprintf(out, len, "Never");
+		if (s->screen_off_s == 0) snprintf(out, len, "%s", T("Never"));
 		else duration(s->screen_off_s, out, len);
 		break;
 	case SET_SLEEP_AFTER:
-		if (s->sleep_after_s < 0) snprintf(out, len, "Never");
-		else if (s->sleep_after_s == 0) snprintf(out, len, "Immediately");
+		if (s->sleep_after_s < 0) snprintf(out, len, "%s", T("Never"));
+		else if (s->sleep_after_s == 0) snprintf(out, len, "%s", T("Immediately"));
 		else duration(s->sleep_after_s, out, len);
 		break;
 	case SET_SLEEP_POWEROFF:
-		if (s->sleep_poweroff_s == 0) snprintf(out, len, "Never");
+		if (s->sleep_poweroff_s == 0) snprintf(out, len, "%s", T("Never"));
 		else duration(s->sleep_poweroff_s, out, len);
 		break;
-	case SET_POWER_BUTTON: snprintf(out, len, "%s", s->power_button == PWR_OFF_NOW ? "Power off" : "Ask first"); break;
-	case SET_CLOCK: snprintf(out, len, "%s", s->clock == CLOCK_12 ? "12-hour" : s->clock == CLOCK_OFF ? "Off" : "24-hour"); break;
-	case SET_RESUME_GAME: snprintf(out, len, "%s", s->resume_game ? "On" : "Off"); break;
-	case SET_GAME_SWITCHER: snprintf(out, len, "%s", s->game_switcher ? "On" : "Off"); break;
-	case SET_PSP_EMULATOR: snprintf(out, len, "%s", s->psp_emulator == PSP_STANDALONE ? "Standalone" : "RetroArch"); break;
-	case SET_BUTTON_SOUNDS: snprintf(out, len, "%s", s->button_sounds ? "On" : "Off"); break;
-	case SET_DIAG_LOGS: snprintf(out, len, "%s", s->diag_logs ? "On" : "Off"); break;
-	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? "On" : "Off"); break;
-	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? "On" : "Off"); break;
+	case SET_POWER_BUTTON: snprintf(out, len, "%s", s->power_button == PWR_OFF_NOW ? T("Power off") : T("Ask first")); break;
+	case SET_CLOCK: snprintf(out, len, "%s", s->clock == CLOCK_12 ? T("12-hour") : s->clock == CLOCK_OFF ? T("Off") : T("24-hour")); break;
+	case SET_RESUME_GAME: snprintf(out, len, "%s", s->resume_game ? T("On") : T("Off")); break;
+	case SET_GAME_SWITCHER: snprintf(out, len, "%s", s->game_switcher ? T("On") : T("Off")); break;
+	case SET_PSP_EMULATOR: snprintf(out, len, "%s", s->psp_emulator == PSP_STANDALONE ? T("Standalone") : "RetroArch"); break;
+	case SET_BUTTON_SOUNDS: snprintf(out, len, "%s", s->button_sounds ? T("On") : T("Off")); break;
+	case SET_DIAG_LOGS: snprintf(out, len, "%s", s->diag_logs ? T("On") : T("Off")); break;
+	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
+	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
 	case SET_THEME:
 		snprintf(out, len, "%s", pp_view_name(pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view));
 		break;
-	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? "Large" : "Normal"); break;
+	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_ACCENT:
-		snprintf(out, len, "%s", pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name);
+		snprintf(out, len, "%s", pp_tr(pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name));
 		break;
-	case SET_TIME_ZONE: pp_zone_text(s->time_zone, (long long)time(NULL), out, len); break;
+	case SET_LANGUAGE: snprintf(out, len, "%s", pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : 0].name); break;
+	case SET_TIME_ZONE: {
+		char o[16];
+		int z = s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc();
+		pp_zone_offset_text(z, (long long)time(NULL), o, sizeof o);
+		if (pp_zones[z].label[0]) snprintf(out, len, "%s %s", o, pp_tr(pp_zones[z].label));
+		else snprintf(out, len, "%s", o);
+		break;
+	}
 	default: snprintf(out, len, "?");
 	}
 }
@@ -352,6 +371,9 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
+	case SET_LANGUAGE: /* round the languages, both ways */
+		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;
+		return 1;
 	case SET_ACCENT: /* round the presets, both ways */
 		s->accent = ((s->accent + (dir > 0 ? 1 : -1)) % PP_THEME_COUNT + PP_THEME_COUNT) % PP_THEME_COUNT;
 		return 1;

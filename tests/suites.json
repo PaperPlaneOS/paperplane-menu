@@ -103,6 +103,7 @@
  },
  "outputs": [
   "out/host",
+  "out/lang",
   "out/host-h700",
   "out/host-musl",
   "out/shim",
@@ -131,7 +132,7 @@
    "argv": [
     "sh",
     "-c",
-    "make host media-host && make unit"
+    "make host media-host && make unit && make lang"
    ],
    "tier": "fast",
    "limit": 600

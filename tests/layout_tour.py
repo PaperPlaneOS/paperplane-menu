@@ -52,6 +52,7 @@ ROOT = os.path.dirname(HERE)
 REF = os.path.join(HERE, "layout_ref")
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang): the layout rules run in every language
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00:00 UTC
 FILE_TIME = 1794571200 - 86400 * 3 - 3600 * 5 - 60 * 17  # every file's date: 2026-11-10 06:43 UTC
 
@@ -303,6 +304,9 @@ class Card:
             write(os.path.join(self.sysfs, "class", "rtc", "rtc1", "wakealarm"), "\n")
         self.battery(87, "Discharging")
         self.auto = []      # frames main.c writes itself: launching, back, poweroff, restart, first
+        self.first_start = False  # a scene of the first start: no settings file (--lang writes none)
+        if LANG:
+            self.env["PP_LANG_DIR"] = LANG_DIR
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = False
 
     def battery(self, pct, status, plugged=0):
@@ -329,7 +333,8 @@ class Card:
 
     def settings(self, text):
         """settings.txt; in the Large text size with text_size=large (Settings > Text size)."""
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), text + ("text_size=large\n" if TEXT_SIZE == "large" else ""))
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), text + ("text_size=large\n" if TEXT_SIZE == "large" else "") +
+              (f"language={LANG}\n" if LANG else ""))
 
     def media(self, name):
         path = os.path.join(MEDIA, name)
@@ -459,7 +464,7 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
+        general = ["language", "volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["diag_logs"] + (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
@@ -488,8 +493,9 @@ class Card:
     def finish(self):
         """In the Large text size, settings.txt with it where the scene wrote none. Every file and folder
         made so far dated FILE_TIME (Files' Info shows dates)."""
-        if TEXT_SIZE == "large" and not os.path.exists(os.path.join(self.games, "PaperPlane", "settings.txt")):
-            self.settings("")
+        if (TEXT_SIZE == "large" or (LANG and not self.first_start)) and \
+                not os.path.exists(os.path.join(self.games, "PaperPlane", "settings.txt")):
+            self.settings("theme=hangar-list\n" if LANG else "")
         for d, dirs, files in os.walk(self.games):
             for n in dirs + files:
                 p = os.path.join(d, n)
@@ -640,11 +646,15 @@ def previews(c, art_book_next=True):
 
 @scene("first-boot")
 def _first_boot(c):
-    """The first start (no settings file): the theme picker with Hangar - Grid selected; Right to Hangar - List, Left
-    twice to Art Book Next; the power dialog over it; A: Art Book Next's home screen."""
+    """The first start (no settings file): the language list, English selected, then Down to Español and Up again; A:
+    the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Art Book Next; the power dialog
+    over it; A: Art Book Next's home screen."""
     all_systems(c)
     previews(c)
-    return (OPEN + "snap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nsnap artbook\n" + HOLD_POWER +
+    c.env["PP_LANG_DIR"] = LANG_DIR
+    c.first_start = True
+    return (OPEN + "snap languages\npress DOWN\nsnap languages-es\npress DOWN\nsnap languages-pt\npress UP\npress UP\n"
+            "snap languages-again\npress A\nsnap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nsnap artbook\n" + HOLD_POWER +
             "snap power\npress B\npress A\nwaittheme\nsnap home\nquit\n")
 
 
@@ -1177,7 +1187,7 @@ def _input_test(c):
 @scene("settings-values")
 def _settings_values(c):
     few_systems(c)
-    s = OPEN + "press START\n"
+    s = OPEN + "press START\npress DOWN\n"  # past Language
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
     for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
@@ -2089,6 +2099,7 @@ def build(plat, outdir, extra=(), src=None):
 
 FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
 TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
+LANG = None  # --lang: the menu's language (settings.txt language=; src/core/lang.h), the catalogues from LANG_DIR
 # A stand-in /proc/meminfo for About's Memory: 212 MB used of 984 MB.
 MEMINFO = "MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n"
 
@@ -2424,7 +2435,7 @@ def cmd_update(plat, args):
 def layout_rules(plat, bindir):
     """The layout's rules at both sizes (src/core/ui.c pp_ui_layout_check: what were _Static_asserts while
     the size was built in). Says each size's line; True if every rule holds."""
-    r = run_menu([os.path.join(bindir, "pp-menu-host")], 60, env=dict(base_env(), PP_LAYOUT_CHECK="1"))
+    r = run_menu([os.path.join(bindir, "pp-menu-host")], 60, env=dict(base_env(), PP_LAYOUT_CHECK="1", PP_LANG_DIR=LANG_DIR))
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("layout_check ")]
     for ln in lines:
         say(f"{plat}: {ln}")
@@ -2706,6 +2717,8 @@ def main():
     ap.add_argument("--timing-out", metavar="DIR", help="--timing: write DIR/timing-<platform>.txt")
     ap.add_argument("--size", metavar="WxH", help="--tour: the panel's size instead of the platform's (default out dir "
                                                  "out/layout/tour-WxH/); --check sizes, --update sizes: that size only")
+    ap.add_argument("--lang", choices=("es", "pt"), help="--tour: the menu in this language (settings.txt language=, the "
+                    "catalogues from out/lang: make lang); a scene with no settings file gets one with theme=hangar-list")
     ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
                                                                  "--check sizes, --update sizes: that one only")
     args = ap.parse_args()
@@ -2730,6 +2743,11 @@ def main():
             ap.error("--text: with --tour or sizes")
         global TEXT_SIZE
         TEXT_SIZE = args.text
+    if args.lang:
+        if not args.tour:
+            ap.error("--lang: with --tour")
+        global LANG
+        LANG = args.lang
     plats = list(PLATFORMS) if plat_arg == "all" else [plat_arg]
     for p in plats:
         if p not in PLATFORMS:

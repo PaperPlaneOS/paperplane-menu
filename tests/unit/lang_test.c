@@ -91,6 +91,9 @@ void test_lang(void)
 	CHECK(!pp_fmt_same("%lld MB", "%d MB"));
 	CHECK(!pp_fmt_same("%1$s %s", "%1$s %s"));
 	CHECK(!pp_fmt_same("%s", "%2$s"));
+	CHECK(pp_fmt_same("Forget %.*s?", "¿Olvidar %.*s?"));
+	CHECK(!pp_fmt_same("Forget %.*s?", "¿Olvidar %s?"));
+	CHECK(!pp_fmt_same("%.*s", "%1$.*s"));
 
 	/* The languages: codes and names. */
 	CHECK_EQ(pp_lang_find("es"), PP_LANG_ES);

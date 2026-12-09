@@ -3,80 +3,82 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "lang.h" /* N_ only: the labels are translated where shown */
 #include "tz.h"
 
 /* West to east by standard offset. Each rule is the POSIX TZ footer of the zone's file in
  * tzdata 2026f (the last line of a TZif version 2+ file), copied as it is. The footer applies
  * after the file's last listed change; where that change is still to come (only Havana, from
  * 7 November 2026 on), the time before it is in `before` and `until`. Zones whose rules
- * are the same have one entry, named after a few places that use it. Labels
- * are ASCII, at most 18 characters, so "UTC+5:30 " and the label fit the Settings row. */
+ * are the same have one entry, named after a few places that use it. Labels (English, translated where shown) are
+ * ASCII, at most 18 characters, so "UTC+5:30 " and the label fit the Settings row; ui.c settings_check checks every
+ * language's. */
 #define Z(id, label, posix) { id, label, posix, 0, NULL }
 const struct pp_zone pp_zones[] = {
-	Z("Pacific/Pago_Pago", "Pago Pago", "SST11"),
-	Z("Pacific/Honolulu", "Honolulu", "HST10"),
-	Z("Pacific/Marquesas", "Marquesas", "<-0930>9:30"),
-	Z("America/Anchorage", "Anchorage", "AKST9AKDT,M3.2.0,M11.1.0"),
-	Z("America/Los_Angeles", "Los Angeles", "PST8PDT,M3.2.0,M11.1.0"),
-	Z("America/Denver", "Denver, Edmonton", "MST7MDT,M3.2.0,M11.1.0"),
-	Z("America/Phoenix", "Phoenix", "MST7"),
-	Z("America/Chicago", "Chicago, Winnipeg", "CST6CDT,M3.2.0,M11.1.0"),
-	Z("America/Mexico_City", "Mexico City", "CST6"),
-	Z("America/New_York", "New York, Toronto", "EST5EDT,M3.2.0,M11.1.0"),
+	Z("Pacific/Pago_Pago", N_("Pago Pago"), "SST11"),
+	Z("Pacific/Honolulu", N_("Honolulu"), "HST10"),
+	Z("Pacific/Marquesas", N_("Marquesas"), "<-0930>9:30"),
+	Z("America/Anchorage", N_("Anchorage"), "AKST9AKDT,M3.2.0,M11.1.0"),
+	Z("America/Los_Angeles", N_("Los Angeles"), "PST8PDT,M3.2.0,M11.1.0"),
+	Z("America/Denver", N_("Denver, Edmonton"), "MST7MDT,M3.2.0,M11.1.0"),
+	Z("America/Phoenix", N_("Phoenix"), "MST7"),
+	Z("America/Chicago", N_("Chicago, Winnipeg"), "CST6CDT,M3.2.0,M11.1.0"),
+	Z("America/Mexico_City", N_("Mexico City"), "CST6"),
+	Z("America/New_York", N_("New York, Toronto"), "EST5EDT,M3.2.0,M11.1.0"),
 	/* tzdata 2026f: daylight time from 8 March 2026 to 7 November 2027, 05:00 UTC. */
-	{ "America/Havana", "Havana", "CST5CDT,M3.2.0/0,M11.1.0/1", 1825563600LL, "<-04>4" },
-	Z("America/Bogota", "Bogota, Lima", "<-05>5"),
-	Z("America/Halifax", "Halifax", "AST4ADT,M3.2.0,M11.1.0"),
-	Z("America/Caracas", "Caracas, La Paz", "<-04>4"),
-	Z("America/Santiago", "Santiago", "<-04>4<-03>,M9.1.6/24,M4.1.6/24"),
-	Z("America/St_Johns", "St. John's", "NST3:30NDT,M3.2.0,M11.1.0"),
-	Z("America/Sao_Paulo", "Sao Paulo", "<-03>3"),
-	Z("America/Argentina/Buenos_Aires", "Buenos Aires", "<-03>3"),
-	Z("America/Nuuk", "Nuuk", "<-02>2<-01>,M3.5.0/-1,M10.5.0/0"),
-	Z("America/Noronha", "Noronha", "<-02>2"),
-	Z("Atlantic/Azores", "Azores", "<-01>1<+00>,M3.5.0/0,M10.5.0/1"),
-	Z("Atlantic/Cape_Verde", "Cape Verde", "<-01>1"),
+	{ "America/Havana", N_("Havana"), "CST5CDT,M3.2.0/0,M11.1.0/1", 1825563600LL, "<-04>4" },
+	Z("America/Bogota", N_("Bogota, Lima"), "<-05>5"),
+	Z("America/Halifax", N_("Halifax"), "AST4ADT,M3.2.0,M11.1.0"),
+	Z("America/Caracas", N_("Caracas, La Paz"), "<-04>4"),
+	Z("America/Santiago", N_("Santiago"), "<-04>4<-03>,M9.1.6/24,M4.1.6/24"),
+	Z("America/St_Johns", N_("St. John's"), "NST3:30NDT,M3.2.0,M11.1.0"),
+	Z("America/Sao_Paulo", N_("Sao Paulo"), "<-03>3"),
+	Z("America/Argentina/Buenos_Aires", N_("Buenos Aires"), "<-03>3"),
+	Z("America/Nuuk", N_("Nuuk"), "<-02>2<-01>,M3.5.0/-1,M10.5.0/0"),
+	Z("America/Noronha", N_("Noronha"), "<-02>2"),
+	Z("Atlantic/Azores", N_("Azores"), "<-01>1<+00>,M3.5.0/0,M10.5.0/1"),
+	Z("Atlantic/Cape_Verde", N_("Cape Verde"), "<-01>1"),
 	Z("Etc/UTC", "", "UTC0"),
-	Z("Europe/London", "London, Dublin", "GMT0BST,M3.5.0/1,M10.5.0"),
-	Z("Europe/Lisbon", "Lisbon, Canaries", "WET0WEST,M3.5.0/1,M10.5.0"),
-	Z("Africa/Abidjan", "Accra, Reykjavik", "GMT0"),
-	Z("Africa/Casablanca", "Casablanca", "<+00>0"),
-	Z("Europe/Paris", "Paris, Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"),
-	Z("Africa/Lagos", "Lagos, Algiers", "WAT-1"),
-	Z("Europe/Athens", "Athens, Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"),
-	Z("Africa/Cairo", "Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24"),
-	Z("Africa/Johannesburg", "Johannesburg", "SAST-2"),
-	Z("Asia/Jerusalem", "Jerusalem", "IST-2IDT,M3.4.4/26,M10.5.0"),
-	Z("Asia/Beirut", "Beirut", "EET-2EEST,M3.5.0/0,M10.5.0/0"),
-	Z("Europe/Moscow", "Moscow, Minsk", "MSK-3"),
-	Z("Europe/Istanbul", "Istanbul", "<+03>-3"),
-	Z("Asia/Riyadh", "Riyadh, Baghdad", "<+03>-3"),
-	Z("Africa/Nairobi", "Nairobi", "EAT-3"),
-	Z("Asia/Tehran", "Tehran", "<+0330>-3:30"),
-	Z("Asia/Dubai", "Dubai, Baku", "<+04>-4"),
-	Z("Asia/Kabul", "Kabul", "<+0430>-4:30"),
-	Z("Asia/Karachi", "Karachi", "PKT-5"),
-	Z("Asia/Tashkent", "Tashkent, Almaty", "<+05>-5"),
-	Z("Asia/Kolkata", "India, Sri Lanka", "IST-5:30"),
-	Z("Asia/Kathmandu", "Kathmandu", "<+0545>-5:45"),
-	Z("Asia/Dhaka", "Dhaka", "<+06>-6"),
-	Z("Asia/Yangon", "Yangon", "<+0630>-6:30"),
-	Z("Asia/Bangkok", "Bangkok, Jakarta", "<+07>-7"),
-	Z("Asia/Shanghai", "Beijing, Hong Kong", "CST-8"),
-	Z("Asia/Singapore", "Singapore, Manila", "<+08>-8"),
-	Z("Australia/Perth", "Perth", "AWST-8"),
-	Z("Asia/Tokyo", "Tokyo, Seoul", "JST-9"),
-	Z("Australia/Darwin", "Darwin", "ACST-9:30"),
-	Z("Australia/Adelaide", "Adelaide", "ACST-9:30ACDT,M10.1.0,M4.1.0/3"),
-	Z("Australia/Brisbane", "Brisbane, Guam", "AEST-10"),
-	Z("Australia/Sydney", "Sydney, Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3"),
-	Z("Australia/Lord_Howe", "Lord Howe", "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0"),
-	Z("Pacific/Noumea", "Noumea, Solomons", "<+11>-11"),
-	Z("Pacific/Auckland", "Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3"),
-	Z("Pacific/Fiji", "Fiji", "<+12>-12"),
-	Z("Pacific/Chatham", "Chatham", "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45"),
-	Z("Pacific/Tongatapu", "Tonga, Samoa", "<+13>-13"),
-	Z("Pacific/Kiritimati", "Kiritimati", "<+14>-14"),
+	Z("Europe/London", N_("London, Dublin"), "GMT0BST,M3.5.0/1,M10.5.0"),
+	Z("Europe/Lisbon", N_("Lisbon, Canaries"), "WET0WEST,M3.5.0/1,M10.5.0"),
+	Z("Africa/Abidjan", N_("Accra, Reykjavik"), "GMT0"),
+	Z("Africa/Casablanca", N_("Casablanca"), "<+00>0"),
+	Z("Europe/Paris", N_("Paris, Berlin"), "CET-1CEST,M3.5.0,M10.5.0/3"),
+	Z("Africa/Lagos", N_("Lagos, Algiers"), "WAT-1"),
+	Z("Europe/Athens", N_("Athens, Helsinki"), "EET-2EEST,M3.5.0/3,M10.5.0/4"),
+	Z("Africa/Cairo", N_("Cairo"), "EET-2EEST,M4.5.5/0,M10.5.4/24"),
+	Z("Africa/Johannesburg", N_("Johannesburg"), "SAST-2"),
+	Z("Asia/Jerusalem", N_("Jerusalem"), "IST-2IDT,M3.4.4/26,M10.5.0"),
+	Z("Asia/Beirut", N_("Beirut"), "EET-2EEST,M3.5.0/0,M10.5.0/0"),
+	Z("Europe/Moscow", N_("Moscow, Minsk"), "MSK-3"),
+	Z("Europe/Istanbul", N_("Istanbul"), "<+03>-3"),
+	Z("Asia/Riyadh", N_("Riyadh, Baghdad"), "<+03>-3"),
+	Z("Africa/Nairobi", N_("Nairobi"), "EAT-3"),
+	Z("Asia/Tehran", N_("Tehran"), "<+0330>-3:30"),
+	Z("Asia/Dubai", N_("Dubai, Baku"), "<+04>-4"),
+	Z("Asia/Kabul", N_("Kabul"), "<+0430>-4:30"),
+	Z("Asia/Karachi", N_("Karachi"), "PKT-5"),
+	Z("Asia/Tashkent", N_("Tashkent, Almaty"), "<+05>-5"),
+	Z("Asia/Kolkata", N_("India, Sri Lanka"), "IST-5:30"),
+	Z("Asia/Kathmandu", N_("Kathmandu"), "<+0545>-5:45"),
+	Z("Asia/Dhaka", N_("Dhaka"), "<+06>-6"),
+	Z("Asia/Yangon", N_("Yangon"), "<+0630>-6:30"),
+	Z("Asia/Bangkok", N_("Bangkok, Jakarta"), "<+07>-7"),
+	Z("Asia/Shanghai", N_("Beijing, Hong Kong"), "CST-8"),
+	Z("Asia/Singapore", N_("Singapore, Manila"), "<+08>-8"),
+	Z("Australia/Perth", N_("Perth"), "AWST-8"),
+	Z("Asia/Tokyo", N_("Tokyo, Seoul"), "JST-9"),
+	Z("Australia/Darwin", N_("Darwin"), "ACST-9:30"),
+	Z("Australia/Adelaide", N_("Adelaide"), "ACST-9:30ACDT,M10.1.0,M4.1.0/3"),
+	Z("Australia/Brisbane", N_("Brisbane, Guam"), "AEST-10"),
+	Z("Australia/Sydney", N_("Sydney, Melbourne"), "AEST-10AEDT,M10.1.0,M4.1.0/3"),
+	Z("Australia/Lord_Howe", N_("Lord Howe"), "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0"),
+	Z("Pacific/Noumea", N_("Noumea, Solomons"), "<+11>-11"),
+	Z("Pacific/Auckland", N_("Auckland"), "NZST-12NZDT,M9.5.0,M4.1.0/3"),
+	Z("Pacific/Fiji", N_("Fiji"), "<+12>-12"),
+	Z("Pacific/Chatham", N_("Chatham"), "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45"),
+	Z("Pacific/Tongatapu", N_("Tonga, Samoa"), "<+13>-13"),
+	Z("Pacific/Kiritimati", N_("Kiritimati"), "<+14>-14"),
 };
 #undef Z
 const int pp_zone_count = (int)(sizeof pp_zones / sizeof pp_zones[0]);
@@ -261,14 +263,21 @@ int pp_zone_offset(int zone, long long utc)
 	return off;
 }
 
-void pp_zone_text(int zone, long long utc, char *out, size_t len)
+void pp_zone_offset_text(int zone, long long utc, char *out, size_t len)
 {
 	if (zone < 0 || zone >= pp_zone_count) zone = pp_zone_utc();
 	int off = pp_zone_offset(zone, utc);
 	int a = off < 0 ? -off : off;
-	char o[16] = "UTC";
-	if (a % 3600) snprintf(o, sizeof o, "UTC%c%d:%02d", off < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
-	else if (a) snprintf(o, sizeof o, "UTC%c%d", off < 0 ? '-' : '+', a / 3600);
+	if (a % 3600) snprintf(out, len, "UTC%c%d:%02d", off < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
+	else if (a) snprintf(out, len, "UTC%c%d", off < 0 ? '-' : '+', a / 3600);
+	else snprintf(out, len, "UTC");
+}
+
+void pp_zone_text(int zone, long long utc, char *out, size_t len)
+{
+	if (zone < 0 || zone >= pp_zone_count) zone = pp_zone_utc();
+	char o[16];
+	pp_zone_offset_text(zone, utc, o, sizeof o);
 	if (pp_zones[zone].label[0]) snprintf(out, len, "%s %s", o, pp_zones[zone].label);
 	else snprintf(out, len, "%s", o);
 }

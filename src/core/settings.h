@@ -45,6 +45,7 @@ struct pp_settings {
 	int psp_emulator;     /* enum pp_psp_emulator: "PSP emulator", what runs a PSP game (psp_sa.h) */
 	int diag_logs;        /* "Diagnostic logs": 0 off (the default). On: the full boot record and the last games' logs
 	                         on GAMES, local only (diag_logs.h) */
+	int language;         /* "Language": enum pp_lang (lang.h), English by default */
 };
 
 #define PP_VOLUME_MAX 20
@@ -59,12 +60,16 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with one of the three words (the
  * first start's theme picker shows without one: theme_picker.h). */
 #define PP_READ_THEME 1
+/* PP_READ_LANGUAGE: a language line with a language the menu has (the first start's language list shows without one,
+ * before the theme picker). */
+#define PP_READ_LANGUAGE 2
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
 /* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
 /* Diagnostic logs add diagnostic_logs (on | off): a file without it has Off. */
+/* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
@@ -75,10 +80,11 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_ACCENT, SET_TEXT_SIZE,
-	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_COUNT
+	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_COUNT
 };
+/* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
+ * offset now (tz.h); the language's is its own name. */
 const char *pp_setting_label(enum pp_setting_id id);
-/* The value as shown, for example "1 m". The time zone's shows its offset now (tz.h). */
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
 /* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). */
 const char *pp_view_name(int view);
