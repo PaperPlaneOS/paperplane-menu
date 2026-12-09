@@ -541,7 +541,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
                                         "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -667,7 +667,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n")
+                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1899,7 +1899,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), teal)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1934,7 +1934,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1946,7 +1946,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 2 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"), saved())
+        self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -1958,7 +1958,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -3627,6 +3627,120 @@ class TestWifi(WifiCase):
         self.assertGreaterEqual(int(m[-1][2]), 1, m)
 
 
+class TestDiagLogs(Base):
+    """Settings > General > Diagnostic logs (src/features/diag_logs.h): off by default, and then nothing more is
+    written than on any boot; on, the run file PaperPlane's logger reads (the menu log's number), each game's
+    RetroArch log kept by boot and game, and the kernel's log after a game, masked; turned on in Settings, PaperPlane's
+    logger is woken for the record now. A test boot ignores the setting. A stand-in logger.sh records its calls."""
+
+    def setUp(self):
+        super().setUp()
+        for n in ("Advance Wars (USA).gba", "Zelda.gba"):
+            touch(os.path.join(self.games, "Roms", "GBA", n))
+        self.lib = os.path.join(self.tmp, "lib")
+        os.makedirs(self.lib)
+        exec_cache.install(os.path.join(self.lib, "logger.sh"),
+                           '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/logger-calls"\n')
+        self.logs = os.path.join(self.games, "PaperPlane", "logs")
+        self.diag = os.path.join(self.run_dir, "diag")
+        self.klog = os.path.join(self.tmp, "klog.txt")
+        with open(self.klog, "w") as fh:
+            fh.write("<6>[   12.5] wlan0: authenticate with 02:00:00:aa:bb:01\n<6>[    9.0] lease of 192.0.2.20\n")
+
+    def go(self, script, env=None):
+        e = {"PAPERPLANE_LIB": self.lib, "PP_FAKE_KERNEL_LOG": self.klog}
+        e.update(env or {})
+        r = self.menu.go(script, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r
+
+    def settings(self, text):
+        touch(os.path.join(self.games, "PaperPlane", "settings.txt"), text.encode())
+
+    def logger_calls(self):
+        p = os.path.join(self.run_dir, "logger-calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def game_logs(self):
+        return sorted(n for n in os.listdir(self.logs) if re.fullmatch(r"(retroarch|ppsspp)-\d+-\d+\.txt", n))
+
+    GAMES = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nwait\npress DOWN\npress A\nwaitlog menu_back\nsleep 300\nquit\n"
+
+    def test_off_by_default_nothing_more_is_written(self):
+        r = self.go(self.GAMES)
+        self.assertEqual(r.stdout.count(" game_exit "), 2)
+        self.assertFalse(os.path.exists(self.diag))
+        self.assertEqual(self.logger_calls(), [])
+        self.assertEqual(self.game_logs(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.logs, "kernel-after-game.txt")))
+        self.assertEqual(sorted(os.listdir(self.logs)), ["boot-00001.txt", "boot_count.txt", "retroarch-last.txt"])
+        self.assertNotIn(" diag_", r.stdout)
+
+    def test_on_the_run_file_and_each_game_s_logs(self):
+        self.settings("diagnostic_logs=on\n")
+        r = self.go(self.GAMES)
+        with open(self.diag) as fh:
+            self.assertEqual(fh.read(), "1\n", "the menu log's number: boot-00001.txt")
+        self.assertIn("boot-00001.txt", os.listdir(self.logs))
+        # At the start PaperPlane's settled timer starts its logger: the menu does not.
+        self.assertEqual(self.logger_calls(), [])
+        self.assertIn(" diag_logs on=1\n", r.stdout)
+        self.assertEqual(self.game_logs(), ["retroarch-00001-1.txt", "retroarch-00001-2.txt"])
+        with open(os.path.join(self.logs, "retroarch-00001-2.txt")) as fh, \
+                open(os.path.join(self.logs, "retroarch-last.txt")) as last:
+            self.assertEqual(fh.read(), last.read())
+        self.assertRegex(r.stdout, r"diag_game_log emulator=retroarch game=2 rc=0 removed=0 ms=\d+\n")
+        with open(os.path.join(self.logs, "kernel-after-game.txt")) as fh:
+            self.assertEqual(fh.read(), "<6>[   12.5] wlan0: authenticate with <mac>\n<6>[    9.0] lease of <ip>\n")
+        # The menu's start before the run file: it is written after the first frame and the lists.
+        ev = [l.split()[1] for l in r.stdout.splitlines() if len(l.split()) > 1]
+        self.assertLess(ev.index("first_frame"), ev.index("diag_logs"))
+
+    def test_the_row_turns_it_on_and_off(self):
+        general = [k for k in rows_with(V4_SETTINGS)[1:]]
+        general = general[:general.index("tab-appearance")]
+        down = "press DOWN\n" * general.index("diag-logs")
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\n" + down + "snap off\npress RIGHT\n"
+                    "waitlog diag_logs on=1\nsnap on\nwaitlog settings_saved\npress RIGHT\nwaitlog diag_logs on=0\n"
+                    "press RIGHT\nwaitlog diag_logs on=1\nquit\n")
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("time-zone") + 1], "diag-logs", rows)
+        self.assertEqual(rows[rows.index("diag-logs") + 1], "about", rows)
+        self.assertRegex(r.stdout, r" diag_logs on=1 wake_rc=0\n")
+        # Woken each time it is turned on: the record now (PaperPlane's logger.sh wake).
+        self.assertEqual(self.logger_calls(), ["wake diag", "wake diag"])
+        with open(self.diag) as fh:
+            self.assertEqual(fh.read(), "1\n")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ndiagnostic_logs=on\n", fh.read())
+        self.assertNotEqual(self.pixels("off"), self.pixels("on"))
+        self.keep("off", "80-diag-logs-off")
+        self.keep("on", "81-diag-logs-on")
+
+    def test_turned_off_the_run_file_goes_and_games_are_not_kept(self):
+        self.settings("diagnostic_logs=on\n")
+        general = [k for k in rows_with(V4_SETTINGS)[1:]]
+        down = "press DOWN\n" * general[:general.index("tab-appearance")].index("diag-logs")
+        self.go("waitall\nwaitlog diag_logs on=1\npress START\nwaitlog host settings_rows\n" + down + "press RIGHT\n"
+                "waitlog diag_logs on=0\npress B\nsleep 100\npress A\nwait\npress A\nwaitlog menu_back\nsleep 300\nquit\n")
+        self.assertFalse(os.path.exists(self.diag))
+        self.assertEqual(self.game_logs(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.logs, "kernel-after-game.txt")))
+
+    def test_a_test_boot_ignores_it(self):
+        self.settings("diagnostic_logs=on\n")
+        r = self.go(self.GAMES, env={"pp_testlog": "1"})
+        self.assertFalse(os.path.exists(self.diag))
+        self.assertEqual(self.logger_calls(), [])
+        # The test boot's own logs as without the setting (this host build is the RK3326's: every game's RetroArch log,
+        # kernel_rk3326_mainline.h PP_RA_LOG_KEEP), and nothing of the setting's.
+        self.assertEqual(self.game_logs(), ["retroarch-00001-1.txt", "retroarch-00001-2.txt"])
+        self.assertNotIn(" diag_", r.stdout)
+
+
 class TestLogPrune(Base):
     """The menu's own log rotation: GAMES/PaperPlane/logs keeps the newest 100 boot-NNNNN.txt."""
 
@@ -3907,7 +4021,7 @@ class TestSsh(WifiCase):
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
 V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
-               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "about",
+               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "diag-logs", "about",
                "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]

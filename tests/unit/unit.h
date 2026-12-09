@@ -38,6 +38,7 @@ void test_panel_and_wifi_fact(void);
 void test_settings(void);
 void test_settings_video(void);
 void test_settings_button_sounds(void);
+void test_settings_diag_logs(void);
 void test_settings_psp_emulator(void);
 void test_resume(void);
 void test_resume_screen(void);
@@ -78,5 +79,6 @@ void test_port_mounts(void);
 void test_device_facts(void);
 void test_chip_tables(void);
 void test_net_mask(void);
+void test_diag_logs(void);
 
 #endif

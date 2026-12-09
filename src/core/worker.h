@@ -103,9 +103,17 @@ void pp_worker_flush_log(void);
 /* Blocks until the log and settings are on the card, or timeout. For power-off. */
 void pp_worker_finish(int timeout_ms);
 void pp_worker_save_settings(const struct pp_settings *s);
+/* RetroArch's log after a game: PaperPlane/logs/retroarch-last.txt (and retroarch-crash-<n>.txt), and with Diagnostic
+ * logs on the game's own copy (diag_logs.h pp_diag_game_log). */
 void pp_worker_copy_ra_log(const char *src, int crashed);
-/* The kernel ring buffer, to PaperPlane/logs/kernel-after-game.txt, masked (net_mask.h); on a test boot only. */
+/* After a standalone PPSSPP game, with Diagnostic logs on: its log (PaperPlane/logs/ppsspp.txt) kept as that game's
+ * (diag_logs.h pp_diag_game_log). */
+void pp_worker_ppsspp_log(void);
+/* The kernel ring buffer, to PaperPlane/logs/kernel-after-game.txt, masked (net_mask.h); on a test boot or with
+ * Diagnostic logs on only. */
 void pp_worker_save_kernel_log(void);
+/* Settings > Diagnostic logs changed: the worker applies it (diag_logs.h pp_diag_apply, the record now when on). */
+void pp_worker_diag_logs(int on);
 /* After a game, with standalone PPSSPP on the image: the hotkeys in step (hotkeys.h pp_hk_sync; from_ppsspp after a
  * standalone game), right_stick as the menu's thread found it. */
 void pp_worker_hotkeys(int from_ppsspp, int right_stick);

@@ -440,17 +440,17 @@ static struct {
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", "Auto power off" after "Sleep after screen off", "Game switcher" after "Resume
- * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", Update before About, and About last. Appearance: the systems page's look and its game
+ * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look and its game
  * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
 static const char *const g_tab_names[TAB_COUNT] = { "General", "Appearance", "Network", "Hotkeys", "Apps" };
 #define ROW_END (-1)
-#define ROWS_MAX 16 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 17 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
-	  ROW_UPDATE, ROW_ABOUT, ROW_END },
+	  SET_DIAG_LOGS, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
@@ -532,7 +532,7 @@ static void log_settings_rows(void)
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
-		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" },
+		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },

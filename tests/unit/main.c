@@ -15,6 +15,7 @@ int main(void)
 	test_settings_video();
 	test_settings_button_sounds();
 	test_settings_psp_emulator();
+	test_settings_diag_logs();
 	test_resume();
 	test_resume_screen();
 	test_recent();
@@ -54,6 +55,7 @@ int main(void)
 	test_device_facts();
 	test_chip_tables();
 	test_net_mask();
+	test_diag_logs();
 	printf("%d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;
 }

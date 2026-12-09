@@ -33,6 +33,7 @@
 #include "worker.h"
 #include "readahead.h"
 #include "testlog.h"
+#include "diag_logs.h"
 
 struct pp_startup pp_startup;
 
@@ -59,6 +60,8 @@ static char g_ra_log[256];
 static int g_ra_crashed;
 static int g_copy_wanted;
 static int g_klog_wanted;
+static int g_psplog_wanted;
+static int g_diag_wanted, g_diag_value;
 static int g_sync_wanted;
 static unsigned g_finish_seq, g_finish_done;
 static int g_wake_fd = -1;
@@ -223,9 +226,28 @@ void pp_worker_hotkeys(int from_ppsspp, int right_stick)
 	pthread_mutex_unlock(&g_m);
 }
 
+void pp_worker_ppsspp_log(void)
+{
+	if (!pp_diag_on()) return;
+	pthread_mutex_lock(&g_m);
+	g_psplog_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_diag_logs(int on)
+{
+	pthread_mutex_lock(&g_m);
+	g_diag_wanted = 1;
+	g_diag_value = on;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
 void pp_worker_save_kernel_log(void)
 {
-	if (!pp_testlog) return; /* test boots only: the kernel log holds the network's and the pad's addresses */
+	/* Test boots and Diagnostic logs only (diag_logs.h): an image's plain boots keep no kernel log on GAMES. */
+	if (!pp_testlog && !pp_diag_on()) return;
 	pthread_mutex_lock(&g_m);
 	g_klog_wanted = 1;
 	pthread_cond_signal(&g_cv);
@@ -404,6 +426,7 @@ static void copy_ra_log(const char *root, const char *src, int crashed)
 			copy_file(src, dst);
 		}
 	}
+	pp_diag_game_log(root, src, "retroarch");
 }
 
 /* The kernel's log after a game, on a test boot (pp_worker_save_kernel_log), without network names, MAC or IP
@@ -885,6 +908,9 @@ static void *worker_main(void *arg)
 	 * (PP_CAP_READAHEAD): its thread waits for the GPU's module and for the lists below (this
 	 * thread's first wait) before it reads anything. */
 	if (pp_cap.readahead && !resume) pp_readahead_start(); /* after a resumed game its files are read already */
+	/* Diagnostic logs (diag_logs.h): with the setting on, its run file now; PaperPlane's settled timer starts the
+	 * record. Off: nothing at all. */
+	if (set.diag_logs) pp_diag_apply(root, 1, 0);
 
 loop:;
 	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not
@@ -901,7 +927,9 @@ loop:;
 
 		pthread_mutex_lock(&g_m);
 		for (;;) {
-			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted) break;
+			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted ||
+			    g_psplog_wanted || g_diag_wanted)
+				break;
 			if (g_reset_seq != g_reset_done) break;
 			int held = holding();
 			if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) break;
@@ -922,6 +950,9 @@ loop:;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
 		do_copy = g_copy_wanted; g_copy_wanted = 0;
 		int do_klog = g_klog_wanted; g_klog_wanted = 0;
+		int do_psplog = g_psplog_wanted; g_psplog_wanted = 0;
+		int do_diag = g_diag_wanted, diag_value = g_diag_value;
+		g_diag_wanted = 0;
 		int do_sync = g_sync_wanted; g_sync_wanted = 0;
 		int do_hk = g_hk_wanted, hk_from = g_hk_from, hk_right = g_hk_right;
 		g_hk_wanted = 0;
@@ -942,6 +973,12 @@ loop:;
 
 		if (do_save) save_settings(root, &set_copy);
 		if (do_copy) copy_ra_log(root, ra, crashed);
+		if (do_diag) pp_diag_apply(root, diag_value, 1);
+		if (do_psplog) {
+			char psp[600];
+			snprintf(psp, sizeof psp, "%s/PaperPlane/logs/ppsspp.txt", root);
+			pp_diag_game_log(root, psp, "ppsspp");
+		}
 		if (do_klog) save_kernel_log(root);
 		/* The buttons the device lacks are not asked here (the input list is the menu thread's): NULL, every one. */
 		if (do_hk) pp_hk_sync(hk_from, 0, NULL, hk_right);

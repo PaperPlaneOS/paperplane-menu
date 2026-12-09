@@ -63,6 +63,9 @@ enum pp_btn {
 void pp_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 int pp_log_flush_to_card(const char *games_root); /* worker thread only (PLATFORM=h700: locked, one flush at a time) */
+/* The menu log's number for this boot (logs/boot_count.txt's next, taken at the log's first flush, or now if none has
+ * run): boot-<number>.txt. Waits for a flush under way: not for the main thread. */
+int pp_log_boot_no(const char *games_root);
 
 /* Paths and overrides. On the device the environment comes from PaperPlane's frontend
  * slot. PP_* exist for host tests. */

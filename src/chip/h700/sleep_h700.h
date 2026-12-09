@@ -89,8 +89,7 @@ void pp_loop_files_hold(void);
 void pp_loop_files_close(void);
 int pp_loop_files_dropped(void);
 void pp_loop_files_stop(int wait_ms);
-/* log.c, PLATFORM=h700 only: the menu log's boot number (logs/boot_count.txt's next, taken at the log's
- * first flush, or now if none has run). Waits for a flush under way: not for the main thread. */
+/* The loop's files take the menu log's number: pp.h pp_log_boot_no. */
 int pp_log_boot_no(const char *games_root);
 
 #endif

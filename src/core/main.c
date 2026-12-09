@@ -672,6 +672,7 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_CLOCK: case SET_TIME_ZONE: update_clock(); break;
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
+	case SET_DIAG_LOGS: pp_worker_diag_logs(g_set.diag_logs); break;
 	default: break;
 	}
 	pp_uisound_configure(g_set.button_sounds, g_set.volume); /* the setting, or the volume (0 is silent) */
@@ -2508,6 +2509,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_worker_pause(0);
 	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
+	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
 	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
 	 * its own menu), its values into PPSSPP's file, when it is there. */
 	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());

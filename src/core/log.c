@@ -159,8 +159,9 @@ static int flush_to_card(const char *games_root)
 	return n < 0 ? -1 : 0;
 }
 
-/* The test-only sleep loop's files (sleep_h700.h) take the log's number: its first flush's, or, if no flush has
- * run yet, the next one, taken here. Their writer thread asks, never the main thread. */
+/* The test-only sleep loop's files (sleep_h700.h) and Diagnostic logs' files (diag_logs.h) take the log's number: its
+ * first flush's, or, if no flush has run yet, the next one, taken here. Their writer threads ask, never the main
+ * thread. */
 int pp_log_boot_no(const char *games_root)
 {
 	pthread_mutex_lock(&g_flush_lock);

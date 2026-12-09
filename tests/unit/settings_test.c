@@ -29,7 +29,8 @@ void test_settings(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n");
+	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
+	               "diagnostic_logs=off\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -236,7 +237,7 @@ void test_settings_view_accent(void)
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
 	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\npsp_emulator=standalone\n");
+	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
 		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {
@@ -385,6 +386,41 @@ void test_settings_button_sounds(void)
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, 1)); CHECK_EQ(s.button_sounds, 1);
 	pp_setting_value(&s, SET_BUTTON_SOUNDS, v, sizeof v); CHECK_STR(v, "On");
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, -1)); CHECK_EQ(s.button_sounds, 0);
+}
+
+/* Settings > Diagnostic logs (diag_logs.h): Off by default and for a file without the line; on and off kept through a
+ * write and a read, a word that is neither leaves it; Left and Right flip it, "On" and "Off" as shown. */
+void test_settings_diag_logs(void)
+{
+	struct pp_settings s, t;
+	char buf[512], v[64];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.diag_logs, 0);
+	parse(&s, "volume=3\nbutton_sounds=off\npsp_emulator=retroarch\n"); /* a file from before: Off */
+	CHECK_EQ(s.diag_logs, 0);
+	parse(&s, "diagnostic_logs=on\n");
+	CHECK_EQ(s.diag_logs, 1);
+	parse(&s, "diagnostic_logs=yes\n"); /* not a value: left as it was */
+	CHECK_EQ(s.diag_logs, 1);
+	parse(&s, "diagnostic_logs=on \r\n");
+	CHECK_EQ(s.diag_logs, 1);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\npsp_emulator=retroarch\ndiagnostic_logs=on\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	parse(&s, "diagnostic_logs=off\n");
+	CHECK_EQ(s.diag_logs, 0);
+	CHECK_STR(pp_setting_label(SET_DIAG_LOGS), "Diagnostic logs");
+	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "Off");
+	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, 1)); CHECK_EQ(s.diag_logs, 1);
+	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "On");
+	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, -1)); CHECK_EQ(s.diag_logs, 0);
+	/* The longest file still fits the worker's buffer (worker.c save_settings: 512 bytes). */
+	pp_settings_defaults(&s);
+	s.sleep_after_s = PP_SLEEP_NEVER; s.diag_logs = 1; s.psp_emulator = PSP_RETROARCH;
+	s.time_zone = pp_zone_find("America/Argentina/Buenos_Aires") >= 0 ? pp_zone_find("America/Argentina/Buenos_Aires") : s.time_zone;
+	CHECK(pp_settings_format(&s, buf, 512) > 0);
 }
 
 /* Settings > PSP emulator (psp_sa.h): Standalone by default and for a file without the line; the word kept through a

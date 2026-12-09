@@ -461,7 +461,7 @@ class Card:
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
         general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
-                  (["update"] if self.update_on else []) + ["about"]
+                  ["diag_logs"] + (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))

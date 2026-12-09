@@ -65,8 +65,9 @@ SRC_UPDATE = src/features/update.c src/features/update_screen.c
 SRC_NET = src/features/netapps.c src/features/netapps_screen.c
 # The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
-# test boot (src/features/net_mask.h): the worker, after a game.
-SRC_LOGS = src/features/log_prune.c src/features/net_mask.c
+# test boot (src/features/net_mask.h): the worker, after a game. Settings > Diagnostic logs (src/features/diag_logs.h):
+# the worker, after the first frame, and only with the setting on.
+SRC_LOGS = src/features/log_prune.c src/features/net_mask.c src/features/diag_logs.c
 # Files (src/features/files_screen.h, src/features/fileops.h), last: its thread starts the first time the screen
 # opens, never at the menu's start.
 SRC_FILES = src/features/fileops.c src/features/files_screen.c
@@ -100,12 +101,12 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
-  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
+  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
-  src/features/port_mounts.c src/features/net_mask.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
+  src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).

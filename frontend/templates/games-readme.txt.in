@@ -57,6 +57,9 @@ States/       Save states, a folder per system.
 Screenshots/  Screenshots.
 
 PaperPlane/logs/                     Timing and crash logs. boot-NNNNN.txt, one for each boot.
+                                     With Settings > Diagnostic logs on, also system-NNNNN.txt
+                                     and the last games' logs. Nothing leaves the device:
+                                     send this folder with a problem report.
 PaperPlane/settings.txt              What the Settings page sets. Safe to delete.
 PaperPlane/retroarch-append.cfg      RetroArch settings of your own. Empty unless you add to it.
                                      Read last, so it wins over everything below.
