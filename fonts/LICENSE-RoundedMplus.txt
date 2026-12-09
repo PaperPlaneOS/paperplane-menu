@@ -1,0 +1,20 @@
+Rounded M+ 1m Medium (rounded-mplus-1.059.20150529, http://jikasei.me/font/rounded-mplus/), a modification of M+ OUTLINE
+FONTS in rounded edges, under the same licence as M+ OUTLINE FONTS. The menu's Rounded glyph file (fonts/rounded.bin) holds
+rasterised glyphs of it. The licence, as the archive gives it (mplus-TESTFLIGHT-059/LICENSE_E):
+
+M+ FONTS                                Copyright (C) 2002-2014 M+ FONTS PROJECT
+
+-
+
+LICENSE_E
+
+
+
+
+These fonts are free software.
+Unlimited permission is granted to use, copy, and distribute them, with
+or without modification, either commercially or noncommercially.
+THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY.
+
+
+http://mplus-fonts.sourceforge.jp/mplus-outline-fonts/

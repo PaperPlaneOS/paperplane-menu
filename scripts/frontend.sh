@@ -76,12 +76,14 @@ build)
 		CHIP=$CHIP sh scripts/make_ra_defaults.sh
 		python3 -I scripts/stage_assets.py
 		python3 -I scripts/build_cjk.py
+		python3 -I scripts/build_fonts.py
 		[ "${PP_ART_BOOK_NEXT:-1}" = 0 ] || [ "${PP_NONCOMMERCIAL:-1}" = 0 ] || python3 -I scripts/build_theme.py
 		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
 		;;
 	quick)
 		PLATFORM=$CHIP sh scripts/build_menu.sh
 		python3 -I scripts/build_cjk.py
+		python3 -I scripts/build_fonts.py
 		python3 -I scripts/stage_packages.py --platform "$CHIP"
 		CHIP=$CHIP sh scripts/make_ra_defaults.sh
 		python3 -I scripts/build_previews.py --platform "$CHIP" $pv

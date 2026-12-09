@@ -36,6 +36,7 @@ struct pp_settings {
 	int background;       /* "Background": an index into pp_palettes (theme.h), the palette of every colour but the
 	                         accent's */
 	int accent;           /* "Accent colour": an index into pp_themes (theme.h) */
+	int font;             /* "Font": enum pp_font_id (cellfont.h), Classic (Spleen) by default */
 	int text_size;        /* "Text size": Normal 0 (the device's base step, device_facts.h PP_TEXT_SIZE)
 	                         or Large 1 (one step more) */
 	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Auto power off
@@ -72,6 +73,8 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Button sounds add button_sounds (on | off): a file without it has On. */
 /* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
 /* Diagnostic logs add diagnostic_logs (on | off): a file without it has Off. */
+/* Font adds font (classic | rounded | recursive | ubuntu | departure: cellfont.h pp_font_infos' words): a file without
+ * it has Classic. */
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* Backgrounds add background (a palette's key, theme.h): a file without it has Charcoal. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
@@ -83,7 +86,8 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 /* The rows of the Settings page that can change. */
 enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
-	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_TEXT_SIZE,
+	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
+	SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_COUNT
 };
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its

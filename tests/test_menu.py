@@ -543,7 +543,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=120\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -670,7 +670,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=300\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1416,8 +1416,8 @@ class TestMedia(Base):
     def test_settings_page_switches(self):
         os.makedirs(os.path.join(self.gba, "video"))
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
-        # Appearance (R1): Theme, Background, Accent colour, Text size, then "Show game video".
-        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 4 +
+        # Appearance (R1): Theme, Background, Accent colour, Font, Text size, then "Show game video".
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 5 +
                     "snap page\npress RIGHT\npress B\nsleep 1300\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("page", "75-settings-video")
@@ -1939,7 +1939,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in amber.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1967,14 +1967,14 @@ class TestIconsGridAndAccents(Base):
         def saved():
             with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
                 return fh.read()
-        # Settings > Appearance (R1): Theme, Background, Accent colour, then "Text size".
-        r = self.menu.go("waitall\nsnap list\npress START\npress R1\n" + "press DOWN\n" * 3 + "press RIGHT\nsnap set\npress B\n"
+        # Settings > Appearance (R1): Theme, Background, Accent colour, Font, then "Text size".
+        r = self.menu.go("waitall\nsnap list\npress START\npress R1\n" + "press DOWN\n" * 4 + "press RIGHT\nsnap set\npress B\n"
                          "snap large\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=green\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -1983,10 +1983,10 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(first_frame(), FIRST_FRAME_SHA256)
         self.assertEqual(self.px("again", 360, 56), BAR)
         # Back to Normal from the page: laid out as before at once.
-        r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
+        r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -4136,9 +4136,9 @@ class TestTimeAuto(WifiCase):
 
     def test_no_row_without_the_sntp_client(self):
         os.remove(self.sntp)
-        # General's last row is then About; Appearance's "Show game video" (R1, then down 4): A there changes it, no
+        # General's last row is then About; Appearance's "Show game video" (R1, then down 5): A there changes it, no
         # pptime call.
-        r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press A\nwaitlog settings_saved\nquit\n")
+        r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 5 + "press A\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.time_calls(), [])
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -4237,7 +4237,7 @@ class TestSsh(WifiCase):
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
 V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
-               "tab-appearance", "theme", "background", "accent", "text-size", "game-video", "game-video-audio",
+               "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
 
@@ -7398,6 +7398,96 @@ class TestThemePicker(PickerCase):
 
 LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang)
 CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # the Chinese glyphs (python3 -I scripts/build_cjk.py)
+FONT_DIR = os.path.join(ROOT, "out", "fonts")  # the cell fonts' glyph files (python3 -I scripts/build_fonts.py)
+CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appearance > Font's order after Classic
+
+
+class TestFont(Base):
+    """Settings > Appearance > Font (src/core/cellfont.h): Classic (Spleen) by default, which opens no font's file
+    (TestLanguages.test_english_reads_no_catalogue); another font maps its own file once, before the first screen with
+    text, and no other; the row changes the font at once, every screen as a start in it draws it; a missing file draws
+    the Classic font."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(ROOT, "fonts", "cellfonts.json")) as fh:
+            self.pins = json.load(fh)["fonts"]
+        for f in CELL_FONTS:
+            self.assertTrue(os.path.isfile(os.path.join(FONT_DIR, self.pins[f]["file"])), "run python3 -I scripts/build_fonts.py")
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Pokémon Rubí (España).gba"))
+        self.settings_path = os.path.join(self.games, "PaperPlane", "settings.txt")
+
+    def fgo(self, script, env=None):
+        e = {"PP_FONT_DIR": FONT_DIR}
+        e.update(env or {})
+        r = self.menu.go(script, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r
+
+    def saved(self):
+        with open(self.settings_path) as fh:
+            return fh.read()
+
+    def test_each_font_is_mapped_before_the_first_screen(self):
+        """font=<font>: its file mapped once (its size as fonts/cellfonts.json pins it), by the worker before the
+        settings are handed to the screens, and no other file; the home screen, a game list with accented names and
+        Settings differ from Classic's and from every other font's."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        r = self.fgo("waitall\nsnap classic\npress A\nwait\nsnap classic-list\npress B\npress START\nsnap classic-settings\nquit\n")
+        self.assertNotIn(" font_file ", r.stdout)
+        self.assertRegex(r.stdout, r" settings_loaded .* font=classic\n")
+        seen = {"classic": [self.pixels("classic" + n) for n in ("", "-list", "-settings")]}
+        for i, f in enumerate(CELL_FONTS):
+            touch(self.settings_path, f"theme=hangar-list\nfont={f}\n".encode())
+            r = self.fgo(f"waitall\nsnap {f}\npress A\nwait\nsnap {f}-list\npress B\npress START\nsnap {f}-settings\nquit\n")
+            lines = re.findall(r" font_file .*\n", r.stdout)
+            self.assertEqual(len(lines), 1, r.stdout)
+            self.assertRegex(lines[0], rf" font_file font={f} map=1 bytes={self.pins[f]['bytes']} us=\d+\n")
+            self.assertLess(r.stdout.index(" font_file "), r.stdout.index(" settings_loaded "))
+            self.assertRegex(r.stdout, rf" settings_loaded .* font={f}\n")
+            frames = [self.pixels(f + n) for n in ("", "-list", "-settings")]
+            for other, theirs in seen.items():
+                for a, b in zip(frames, theirs):
+                    self.assertNotEqual(a, b, f"{f} draws as {other}")
+            seen[f] = frames
+            self.keep(f"{f}-list", f"font-{i + 1:02d}-list-{f}")
+        self.keep("classic-list", "font-00-list-classic")
+
+    def test_the_row_changes_it_at_once(self):
+        """Settings > Appearance > Font (after Theme, Background and Accent colour): Right gives Rounded at once, the page and the home
+        screen as a start in Rounded draws them, and saves font=rounded; Left back to Classic draws as before; Left again
+        goes round to Departure, as a start in it draws it."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        to_row = "waitall\nsnap home-classic\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-classic\n"
+        r = self.fgo(to_row + "press RIGHT\nsnap row-rounded\npress B\nsnap home-rounded\nwaitlog settings_saved\nquit\n")
+        self.assertEqual(re.findall(r" font_file (font=\w+ map=1) ", r.stdout), ["font=rounded map=1"], r.stdout)
+        self.assertIn("\nfont=rounded\n", self.saved())
+        self.fgo("waitall\nsnap home-start\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-start\n"
+                 "press LEFT\nsnap row-back\npress LEFT\nsnap row-departure\npress B\nsnap home-departure\n"
+                 "waitlog settings_saved\nquit\n")
+        self.assertEqual(self.pixels("row-rounded"), self.pixels("row-start"))
+        self.assertEqual(self.pixels("home-rounded"), self.pixels("home-start"))
+        self.assertEqual(self.pixels("row-back"), self.pixels("row-classic"))
+        self.assertIn("\nfont=departure\n", self.saved())
+        self.fgo("waitall\nsnap home-departure-start\nquit\n")
+        self.assertEqual(self.pixels("home-departure"), self.pixels("home-departure-start"))
+        self.keep("row-rounded", "font-05-settings-row")
+
+    def test_a_missing_file_draws_classic(self):
+        """A font chosen with no file on the image: tried once, the Classic font drawn, the setting kept."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        self.fgo("waitall\nsnap classic\npress START\nsnap classic-settings\nquit\n")
+        touch(self.settings_path, b"theme=hangar-list\nfont=ubuntu\n")
+        r = self.fgo("waitall\nsnap none\npress START\nsnap none-settings\nquit\n",
+                     env={"PP_FONT_DIR": os.path.join(self.tmp, "none")})
+        self.assertEqual(r.stdout.count(" font_file font=ubuntu failed=unreadable\n"), 1, r.stdout)
+        self.assertEqual(self.pixels("classic"), self.pixels("none"))
+        self.assertEqual(self.pixels("classic-settings"), self.pixels("none-settings"))
+        self.assertIn("\nfont=ubuntu\n", self.saved())
 
 
 class TestLanguages(PickerCase):
@@ -7413,7 +7503,7 @@ class TestLanguages(PickerCase):
         self.assertTrue(os.path.isfile(CJK_FONT), "run python3 -I scripts/build_cjk.py")
 
     def golang(self, script, env=None, pack="all"):
-        e = {"PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT}
+        e = {"PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT, "PP_FONT_DIR": FONT_DIR}
         e.update(env or {})
         return self.go(script, pack=pack, env=e)
 
@@ -7425,16 +7515,20 @@ class TestLanguages(PickerCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_english_reads_no_catalogue(self):
-        """English, saved or by default: no catalogue and no glyph file is opened (lang.c and cjk.c log every attempt,
-        refused or not), Settings and its Language row ("English") included."""
-        touch(self.settings_path, b"theme=hangar-list\nlanguage=en\n")
-        r = self.golang("waitall\nsnap home\npress A\nsnap list\npress B\npress START\nsnap settings\nquit\n")
+        """English, saved or by default, in the Classic font, saved or by default: no catalogue and no glyph file is
+        opened (lang.c, cjk.c and cellfont.c log every attempt, refused or not), Settings with its Language row
+        ("English") and its Appearance tab (the Font row, "Classic") included."""
+        touch(self.settings_path, b"theme=hangar-list\nlanguage=en\nfont=classic\n")
+        r = self.golang("waitall\nsnap home\npress A\nsnap list\npress B\npress START\nsnap settings\npress R1\n"
+                        "press DOWN\npress DOWN\npress DOWN\nsnap font-row\nquit\n")
         self.assertNotIn(" language ", r.stdout)
         self.assertNotIn(" cjk_font ", r.stdout)
+        self.assertNotIn(" font_file ", r.stdout)
         touch(self.settings_path, b"theme=hangar-list\n")
         r = self.golang("waitall\nsnap home2\nquit\n")
         self.assertNotIn(" language ", r.stdout)
         self.assertNotIn(" cjk_font ", r.stdout)
+        self.assertNotIn(" font_file ", r.stdout)
         self.assertEqual(self.pixels("home"), self.pixels("home2"))
 
     def test_another_language_is_read_before_the_first_screen(self):

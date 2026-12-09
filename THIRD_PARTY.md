@@ -15,12 +15,22 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 | QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
 | Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |
 | Noto Sans SC 2.004 Regular, as 1-bit glyphs (`fonts/cjk-sc.bin` beside the menu, a separate file; and the four glyphs of 简体中文 in the menu) | OFL-1.1 (`fonts/OFL-NotoSansSC.txt`) | https://github.com/notofonts/noto-cjk |
+| Rounded M+ 1m Medium (Rounded M+ 20150529, a modification of M+ OUTLINE FONTS), as anti-aliased glyphs (`fonts/rounded.bin` beside the menu, a separate file: Settings > Appearance > Font, Rounded) | M+ FONT LICENSE (`fonts/LICENSE-RoundedMplus.txt`) | http://jikasei.me/font/rounded-mplus/ |
+| Recursive Mono Casual Medium 1.085, as anti-aliased glyphs (`fonts/recursive.bin` beside the menu, a separate file: Font, Recursive) | OFL-1.1 (`fonts/OFL-Recursive.txt`) | https://github.com/arrowtype/recursive |
+| Ubuntu Mono Bold 0.83, as anti-aliased glyphs, named Ubuntu Mono derivative PaperPlane (`fonts/ubuntu-mono-derivative-paperplane.bin` beside the menu, a separate file: Font, Ubuntu) | Ubuntu Font Licence 1.0 (`fonts/LICENCE-UbuntuFont.txt`, with its copyright notice) | https://design.ubuntu.com/font |
+| Departure Mono 1.500, as 1-bit glyphs at whole multiples of its pixel grid (`fonts/departure.bin` beside the menu, a separate file: Font, Departure) | OFL-1.1 (`fonts/OFL-DepartureMono.txt`) | https://github.com/rektdeckard/departure-mono |
 | The 3500 common characters of the Table of General Standard Chinese Characters (`fonts/cjk-tgh-3500.txt`, from the Unihan database's kTGH) | Unicode License v3 | https://www.unicode.org/Public/17.0.0/ucd/ |
 | LZ4 block decoder | BSD-2-Clause | https://github.com/lcdyk0517/Clone-u-boot |
 | FFmpeg 8.0, decoders only | LGPL-2.1-or-later | https://ffmpeg.org |
 | zlib | Zlib | https://zlib.net |
 | tinyalsa | BSD-3-Clause | https://github.com/tinyalsa/tinyalsa |
 | PortMaster `libgl` configuration | MIT | https://github.com/PortsMaster/PortMaster-GUI |
+
+The cell fonts' glyph files are each a separate file under its font's own licence, not part of the menu's program.
+Ubuntu Mono's file is a modified version under the Ubuntu Font Licence (a change of format counts), not substantially
+changed, so it keeps the original's name with "derivative PaperPlane" added (clause 2(c)); it is distributed only under
+that licence, with the licence and the copyright notice beside it (clauses 1 and 4). Ubuntu is a trademark of Canonical
+Ltd.; the licence grants no trademark rights. Settings names the font "Ubuntu" to say which font it is.
 
 ## RetroArch
 

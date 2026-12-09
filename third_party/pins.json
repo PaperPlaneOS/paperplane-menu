@@ -1,5 +1,5 @@
 {
-  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the Spleen font, the Noto Sans SC fonts, RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
+  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the Spleen font, the Noto Sans SC fonts, the cell fonts (Rounded M+, Recursive, Ubuntu Mono, Departure Mono), RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
   "sources": {
     "retroarch_assets": {
       "repo": "https://github.com/libretro/retroarch-assets",
@@ -69,6 +69,42 @@
       "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Medium.otf",
       "sha256": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda",
       "licence": "OFL-1.1, no Reserved Font Name (Copyright 2014-2021 Adobe; fonts/OFL-NotoSansSC.txt). Never shipped as it is: scripts/build_theme.py makes Art Book Next's Chinese glyph atlases from it"
+    },
+    "rounded_mplus": {
+      "repo": "http://jikasei.me/font/rounded-mplus/",
+      "tag": "20150529",
+      "commit": null,
+      "archive": "rounded-mplus-20150529.7z",
+      "url": "https://ftp.iij.ad.jp/pub/osdn.jp/users/8/8569/rounded-mplus-20150529.7z",
+      "sha256": "e746736c8ded99fe9a9dd72a241ec59435eaa282a18e7ac33a26dc0578c06ff7",
+      "licence": "M+ FONT LICENSE (Copyright 2002-2014 M+ FONTS PROJECT; fonts/LICENSE-RoundedMplus.txt): use, copy and distribute, with or without modification, without restriction. Never shipped as it is: scripts/build_fonts.py makes the menu's Rounded glyph file from its rounded-mplus-1m-medium.ttf"
+    },
+    "recursive_mono_casual": {
+      "repo": "https://github.com/arrowtype/recursive",
+      "tag": "v1.085",
+      "commit": null,
+      "archive": "RecursiveMonoCslSt-Med.ttf",
+      "url": "https://raw.githubusercontent.com/arrowtype/recursive/v1.085/fonts/ArrowType-Recursive-1.085/Recursive_Desktop/separate_statics/TTF/RecursiveMonoCslSt-Med.ttf",
+      "sha256": "8d092ffcb5cbc4842111401607f69bdccbaecc3c31fd4edf223eddac2b7fdf01",
+      "licence": "OFL-1.1 (Copyright 2020 The Recursive Project Authors; fonts/OFL-Recursive.txt). The release's own file at its tag (the release zip, 50 MB, holds the same). Never shipped as it is: scripts/build_fonts.py makes the menu's Recursive glyph file from it"
+    },
+    "ubuntu_font_family": {
+      "repo": "https://design.ubuntu.com/font",
+      "tag": "0.83",
+      "commit": null,
+      "archive": "ubuntu-font-family-0.83.zip",
+      "url": "https://assets.ubuntu.com/v1/0cef8205-ubuntu-font-family-0.83.zip",
+      "sha256": "61a2b342526fd552f19fef438bb9211a8212de19ad96e32a1209c039f1d68ecf",
+      "licence": "Ubuntu Font Licence 1.0 (Copyright 2010, 2011 Canonical Ltd.; fonts/LICENCE-UbuntuFont.txt). Never shipped as it is: scripts/build_fonts.py makes the glyph file Ubuntu Mono derivative PaperPlane from its UbuntuMono-B.ttf (the licence's name for a modified version)"
+    },
+    "departure_mono": {
+      "repo": "https://github.com/rektdeckard/departure-mono",
+      "tag": "v1.500",
+      "commit": null,
+      "archive": "DepartureMono-1.500.zip",
+      "url": "https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip",
+      "sha256": "bf3e48059aeef4617ec585bdea81dcc3491c576b3e7a472f52faf40e09ee5c3a",
+      "licence": "OFL-1.1 (Copyright 2022-2024 Helena Zhang; fonts/OFL-DepartureMono.txt). Never shipped as it is: scripts/build_fonts.py makes the menu's Departure glyph file from its DepartureMono-Regular.otf"
     }
   }
 }

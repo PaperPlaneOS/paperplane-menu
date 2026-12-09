@@ -155,6 +155,10 @@ msgid "Accent colour"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Font"
+msgstr ""
+
+#: src/core/settings.c
 msgid "Text size"
 msgstr ""
 
@@ -234,6 +238,10 @@ msgstr ""
 
 #: src/core/settings.c
 msgid "Normal"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Classic"
 msgstr ""
 
 #: src/core/tz.c

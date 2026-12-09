@@ -17,6 +17,9 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --check sizes         # h700 build: the other sizes, Normal and Large
   python3 -I tests/layout_tour.py --update sizes        # write tests/layout_ref/h700-<WxH>-<text>.sha256
   python3 -I tests/layout_tour.py --untranslated all    # every scene in a stand-in language: no text past the catalogue
+  python3 -I tests/layout_tour.py --tour r36s --font rounded --only systems --png   # in a cell font
+  python3 -I tests/layout_tour.py --check fonts         # h700 build, each cell font: FONT_SCENES at every size, Normal
+                                                        # and Large (tests/layout_ref/h700-font-<font>.sha256)
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -55,6 +58,8 @@ REF = os.path.join(HERE, "layout_ref")
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
 CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # scripts/build_cjk.py
+FONT_DIR = os.path.join(ROOT, "out", "fonts")  # the cell fonts' glyph files (scripts/build_fonts.py)
+CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appearance > Font, Classic aside (cellfont.h)
 LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang): the layout rules run in every language
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00:00 UTC
 FILE_TIME = 1794571200 - 86400 * 3 - 3600 * 5 - 60 * 17  # every file's date: 2026-11-10 06:43 UTC
@@ -338,7 +343,7 @@ class Card:
     def settings(self, text):
         """settings.txt; in the Large text size with text_size=large (Settings > Text size)."""
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), text + ("text_size=large\n" if TEXT_SIZE == "large" else "") +
-              (f"language={LANG}\n" if LANG else ""))
+              (f"language={LANG}\n" if LANG else "") + (f"font={FONT}\n" if FONT else ""))
 
     def media(self, name):
         path = os.path.join(MEDIA, name)
@@ -492,7 +497,7 @@ class Card:
         general = ["volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["language", "diag_logs"] + (["update"] if self.update_on else []) + ["about"]
-        t = [("general", general), ("appearance", ["theme", "background", "accent", "text_size", "game_video", "game_video_audio"])]
+        t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
@@ -519,8 +524,8 @@ class Card:
         """In the Large text size, settings.txt with it where the scene wrote none. Every file and folder
         made so far dated FILE_TIME (Files' Info shows dates)."""
         path = os.path.join(self.games, "PaperPlane", "settings.txt")
-        if (TEXT_SIZE == "large" or (LANG and not self.first_start)) and not os.path.exists(path):
-            self.settings("theme=hangar-list\n" if LANG else "")
+        if (TEXT_SIZE == "large" or ((LANG or FONT) and not self.first_start)) and not os.path.exists(path):
+            self.settings("theme=hangar-list\n" if LANG or FONT else "")
         if self.power_ask:
             old = ""
             if os.path.exists(path):
@@ -1260,7 +1265,8 @@ def _settings_values(c):
     for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
         s += one.format(kind)
-    s += "press R1\n" + one.format("theme") + "press DOWN\npress DOWN\npress DOWN\n"  # Appearance: Theme, then Show game video
+    s += "press R1\n" + one.format("theme") + "press DOWN\n" + one.format("font")  # Appearance: Theme, Background, Accent colour, Font
+    s += "press DOWN\n"  # past Text size: Show game video
     for kind in ("game_video", "game_video_audio"):
         s += one.format(kind)
     return s + "quit\n"
@@ -2230,6 +2236,7 @@ def build(plat, outdir, extra=(), src=None):
 FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
 TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
 LANG = None  # --lang: the menu's language (settings.txt language=; src/core/lang.h), the catalogues from LANG_DIR
+FONT = None  # --font: Settings > Appearance > Font (settings.txt font=; src/core/cellfont.h), its file in FONT_DIR
 TEXT_TRACE = None  # --untranslated: each scene's drawn texts into TEXT_TRACE/<scene>.txt (src/core/draw.h pp_text_trace)
 # A stand-in /proc/meminfo for About's Memory: 212 MB used of 984 MB.
 MEMINFO = "MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n"
@@ -2271,6 +2278,7 @@ def base_env():
         e["PP_FAKE_SIZE"] = FAKE_SIZE
     e["PP_THEME_DIR"] = THEME_DIR  # Art Book Next's folder (scripts/build_theme.py)
     e["PP_CJK_FONT"] = CJK_FONT  # the Chinese glyphs (scripts/build_cjk.py)
+    e["PP_FONT_DIR"] = FONT_DIR  # the cell fonts (scripts/build_fonts.py)
     return e
 
 
@@ -2865,6 +2873,85 @@ def cmd_sizes(args, update):
     return rc
 
 
+# --check fonts: each cell font's scenes (the main screens, Settings' tabs and values, dialogs, the keyboard, Files) at
+# every size and both text sizes, so every text step (1 to 3) draws in it. The layout rules are the Classic font's: every
+# font has the same cells.
+FONT_SIZES = SIZES + ["1280x720"]
+FONT_SCENES = ["systems", "grid", "games", "games-many", "settings-rows", "settings-values", "about", "power-off",
+               "switcher", "launch", "keyboard", "files-browse", "media-art"]
+
+
+def cmd_fonts(args, update):
+    """--check fonts, --update fonts: the h700 build with settings.txt font=<font>, FONT_SCENES at FONT_SIZES in Normal
+    and Large, one manifest a font (tests/layout_ref/h700-font-<font>.sha256, frames named <WxH>-<text>/<frame>);
+    frames hashed and deleted one size at a time. --font: that font only."""
+    global FONT
+    plat = "h700"
+    bindir = bin_dir(plat)
+    t0 = time.monotonic()
+    build(plat, bindir)
+    rc = 0
+    for font in [args.font] if args.font else CELL_FONTS:
+        FONT = font
+        path = os.path.join(REF, f"{plat}-font-{font}.sha256")
+        want, got = {}, {}
+        if not update:
+            with open(path) as fh:
+                for line in fh:
+                    if line.strip() and not line.startswith("#"):
+                        h, name = line.split()
+                        want[name] = h
+        bad_font = False
+        for size in FONT_SIZES:
+            for text in ("normal", "large"):
+                if (args.size and size != args.size) or (args.text and text != args.text):
+                    continue
+                set_size(plat, size, text)
+                out = os.path.join(ROOT, "out", "layout", "fonts", f"{font}-{size}-{text}")
+                shutil.rmtree(out, ignore_errors=True)
+                try:
+                    frames, _, errors = tour(plat, out, bindir, args.jobs, args.only or FONT_SCENES)
+                    for e in sorted(errors):
+                        say("  ERROR", e)
+                    if errors:
+                        bad_font = True
+                    combo = {f"{size}-{text}/{n}": sha(fp) for n, fp in frames.items()}
+                    got.update(combo)
+                    if update:
+                        continue
+                    _, w, h, rot = PLATFORMS[plat]
+                    for n in sorted(combo):
+                        if want.get(n) != combo[n]:
+                            bad_font = True
+                            say("  changed" if n in want else "  new", f"{font} {n}")
+                            ddir = os.path.join(args.diff_dir or os.path.join(ROOT, "out", "layout", "diff", "fonts"), font)
+                            os.makedirs(os.path.join(ddir, f"{size}-{text}"), exist_ok=True)
+                            write_png(os.path.join(ddir, n + ".new.png"), to_panel(load_fb(frames[n.split("/", 1)[1]]), rot), w, h)
+                finally:
+                    shutil.rmtree(out, ignore_errors=True)  # no frames kept (disk)
+        if update:
+            if bad_font:
+                say(f"{plat} font {font}: not written: errors above")
+                rc = 1
+                continue
+            with open(path, "w") as fh:
+                fh.write(f"# {plat}, settings.txt font={font}: FONT_SCENES at FONT_SIZES, Normal and Large (tests/layout_tour.py "
+                         "--update fonts)\n")
+                for n in sorted(got):
+                    fh.write(f"{got[n]}  {n}\n")
+            say(f"{plat} font {font}: wrote {path} ({len(got)} frames)")
+            continue
+        if not (args.only or args.size or args.text):
+            for n in sorted(set(want) - set(got)):
+                bad_font = True
+                say("  missing", f"{font} {n}")
+        say(f"{plat} font {font}: {len(got)} frames, {'differs' if bad_font else 'as the reference'}")
+        rc |= 1 if bad_font else 0
+    FONT = None
+    say(f"fonts: {time.monotonic() - t0:.1f} s")
+    return rc
+
+
 def cmd_timing(plat, args):
     """Host timing of the tour, as a later comparison point: the build without sanitizers (SAN=), one
     scene at a time; per scene the menu's CPU time (with its children: the media helper, stand-ins),
@@ -2931,7 +3018,8 @@ def cmd_twice(plat, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three) or sizes (the others)")
+    g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three), sizes (the others) or "
+                                                       "fonts (the cell fonts)")
     g.add_argument("--update", metavar="PLATFORM", help="as --check")
     g.add_argument("--tour", metavar="PLATFORM")
     g.add_argument("--twice", metavar="PLATFORM", help="run the tour --runs times and compare")
@@ -2962,6 +3050,9 @@ def main():
                                                  "out/layout/tour-WxH/); --check sizes, --update sizes: that size only")
     ap.add_argument("--lang", choices=("es", "pt", "zh"), help="--tour: the menu in this language (settings.txt language=, the "
                     "catalogues from out/lang: make lang); a scene with no settings file gets one with theme=hangar-list")
+    ap.add_argument("--font", choices=CELL_FONTS, help="--tour, --untranslated: Settings > Appearance > Font (settings.txt "
+                    "font=); a scene with no settings file gets one with theme=hangar-list. --check fonts, --update fonts: "
+                    "that font only")
     ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
                                                                  "--check sizes, --update sizes: that one only")
     args = ap.parse_args()
@@ -2981,6 +3072,17 @@ def main():
         if args.size and args.size not in SIZES:
             ap.error(f"--size: one of {', '.join(SIZES)}")
         return cmd_sizes(args, bool(args.update))
+    if plat_arg == "fonts":
+        if not (args.check or args.update):
+            ap.error("fonts: with --check or --update")
+        if args.size and args.size not in FONT_SIZES:
+            ap.error(f"--size: one of {', '.join(FONT_SIZES)}")
+        return cmd_fonts(args, bool(args.update))
+    if args.font:
+        if not (args.tour or args.untranslated):
+            ap.error("--font: with --tour or --untranslated")
+        global FONT
+        FONT = args.font
     if args.text:
         if not args.tour:
             ap.error("--text: with --tour or sizes")

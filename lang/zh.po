@@ -157,6 +157,10 @@ msgid "Accent colour"
 msgstr "强调色"
 
 #: src/core/settings.c
+msgid "Font"
+msgstr "字体"
+
+#: src/core/settings.c
 msgid "Text size"
 msgstr "文字大小"
 
@@ -237,6 +241,10 @@ msgstr "大"
 #: src/core/settings.c
 msgid "Normal"
 msgstr "标准"
+
+#: src/core/settings.c
+msgid "Classic"
+msgstr "经典"
 
 #: src/core/tz.c
 msgid "Pago Pago"

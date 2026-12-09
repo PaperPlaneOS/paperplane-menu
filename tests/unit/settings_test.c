@@ -1,6 +1,7 @@
 /* Unit tests: settings. GPL-2.0-only, see LICENSE. */
 #include "idle.h"
 #include "lang.h"
+#include "cellfont.h"
 #include "settings.h"
 #include "theme.h"
 #include "tz.h"
@@ -30,7 +31,7 @@ void test_settings(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
-	               "background=charcoal\naccent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
+	               "background=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
 	               "diagnostic_logs=off\nlanguage=en\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
@@ -241,7 +242,7 @@ void test_settings_view_accent(void)
 	const char *older_out = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
-	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
+	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
@@ -338,6 +339,45 @@ void test_settings_view_accent(void)
 	CHECK(pp_setting_step(&s, SET_TEXT_SIZE, 1)); CHECK_EQ(s.text_size, 0);
 	pp_setting_value(&s, SET_TEXT_SIZE, v, sizeof v); CHECK_STR(v, "Normal");
 	CHECK(pp_setting_step(&s, SET_TEXT_SIZE, -1)); CHECK_EQ(s.text_size, 1);
+
+	/* Font: Classic by default, one of the fonts' words, anything else leaves it; it round trips, after accent, and
+	 * goes round the five both ways, the fonts' own names shown untranslated. */
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.font, 0);
+	parse(&s, "font=rounded\n");
+	CHECK_EQ(s.font, 1);
+	parse(&s, "font=round\nfont=\nfont=Classic\nfont=spleen\nfont=ubuntu-mono\n");
+	CHECK_EQ(s.font, 1);
+	parse(&s, "font=classic \r\n");
+	CHECK_EQ(s.font, 0);
+	s.font = 1; /* a file without the key: the current value kept */
+	parse(&s, "volume=3\n");
+	CHECK_EQ(s.font, 1);
+	n = pp_settings_format(&s, buf, sizeof buf);
+	const char *font_line = strstr(buf, "\nfont=rounded\ntext_size=");
+	CHECK(n > 0 && font_line && strstr(buf, "\naccent=") && strstr(buf, "\naccent=") < font_line); /* after accent */
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	CHECK_STR(pp_setting_label(SET_FONT), "Font");
+	pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, "Rounded");
+	const char *fonts[] = { "Recursive", "Ubuntu", "Departure", "Classic", "Rounded" };
+	const char *words[] = { "recursive", "ubuntu", "departure", "classic", "rounded" };
+	for (int i = 0; i < 5; i++) {
+		CHECK(pp_setting_step(&s, SET_FONT, 1));
+		pp_setting_value(&s, SET_FONT, v, sizeof v);
+		CHECK_STR(v, fonts[i]);
+		n = pp_settings_format(&s, buf, sizeof buf);
+		char want[32];
+		snprintf(want, sizeof want, "\nfont=%s\n", words[i]);
+		CHECK(n > 0 && strstr(buf, want) != NULL);
+		pp_settings_defaults(&t);
+		pp_settings_parse(&t, buf, (size_t)n);
+		CHECK(!memcmp(&s, &t, sizeof s));
+	}
+	CHECK(pp_setting_step(&s, SET_FONT, -1)); CHECK_EQ(s.font, PP_FONT_CLASSIC);
+	pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, "Classic");
+	CHECK(pp_setting_step(&s, SET_FONT, -1)); CHECK_EQ(s.font, PP_FONT_DEPARTURE);
 }
 
 /* The Theme setting, and an old file's Systems view as its Hangar choice. */

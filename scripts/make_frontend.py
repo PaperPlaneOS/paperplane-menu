@@ -145,7 +145,9 @@ PREVIEW_ARC = "theme-previews/"
 # The menu's catalogues (src/core/lang.h PP_LANG_DIR), from lang/*.po (scripts/lang_mo.py).
 LANG_ARC = "lang/"
 # The Chinese glyphs (src/core/cjk.h PP_CJK_FONT), made by scripts/build_cjk.py, beside the menu and apart from it with
-# their licence (SIL OFL 1.1); only the output pinned in fonts/cjk-sc.json goes in.
+# their licence (SIL OFL 1.1); only the output pinned in fonts/cjk-sc.json goes in. The cell fonts' glyph files (src/core/cellfont.h),
+# made by scripts/build_fonts.py, beside them, each with its licence; only the outputs pinned in fonts/cellfonts.json go
+# in.
 FONT_ARC = "fonts/"
 
 
@@ -160,6 +162,26 @@ def cjk_files():
         if hashlib.sha256(fh.read()).hexdigest() != want:
             sys.exit(f"make_frontend: {CJK_OUT} is not as pinned in fonts/cjk-sc.json")
     return {FONT_ARC + "cjk-sc.bin": os.path.relpath(CJK_OUT, ROOT), FONT_ARC + "OFL-NotoSansSC.txt": "fonts/OFL-NotoSansSC.txt"}
+
+
+def cell_font_files():
+    """{zip name: source path} of the cell fonts' glyph files (src/core/cellfont.h PP_FONT_DIR), each checked against
+    its pin, each followed by its licence."""
+    from build_fonts import FONTS, OUT_DIR as FONTS_OUT, PINS as FONTS_PINS
+    with open(FONTS_PINS) as fh:
+        pins = json.load(fh)["fonts"]
+    files = {}
+    for name, f in FONTS.items():
+        path = os.path.join(FONTS_OUT, f["file"])
+        if not os.path.isfile(path):
+            sys.exit(f"make_frontend: missing {path}: python3 -I scripts/build_fonts.py")
+        with open(path, "rb") as fh:
+            if hashlib.sha256(fh.read()).hexdigest() != pins[name]["output"]:
+                sys.exit(f"make_frontend: {path} is not as pinned in fonts/cellfonts.json")
+        files[FONT_ARC + f["file"]] = os.path.relpath(path, ROOT)
+        for lic in f["licence"]:
+            files[FONT_ARC + os.path.basename(lic)] = lic
+    return files
 
 
 def theme_files(platform):
@@ -268,6 +290,7 @@ def pack(chip, args, cfg=None, pins=None):
                 rel = os.path.relpath(os.path.join(d, n), top)
                 files["assets/" + rel] = os.path.join("out", "assets", rel)
     files.update(cjk_files())
+    files.update(cell_font_files())
     with_theme = not getattr(args, "no_art_book_next", False) and not no_nc
     if with_theme:
         files.update(theme_files(chip))

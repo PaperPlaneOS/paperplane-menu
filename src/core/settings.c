@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "cellfont.h"
 #include "lang.h"
 #include "settings.h"
 #include "theme.h"
@@ -37,6 +38,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->systems_view = VIEW_LIST;
 	s->background = PP_BG_DEFAULT;
 	s->accent = PP_THEME_DEFAULT;
+	s->font = PP_FONT_CLASSIC;
 	s->text_size = 0; /* Normal: the device's base step (device_facts.h) */
 	s->resume_game = 1;
 	s->game_switcher = 1;
@@ -151,6 +153,9 @@ static int parse_line(struct pp_settings *s, char *line)
 		for (int i = 0; i < PP_THEME_COUNT; i++) {
 			if (is_word(v, pp_themes[i].key)) s->accent = i;
 		}
+	} else if (!strcmp(k, "font")) {
+		for (int i = 0; i < PP_FONT_COUNT; i++)
+			if (is_word(v, pp_font_infos[i].word)) s->font = i;
 	} else if (!strcmp(k, "resume_game")) {
 		int b = on_off(v);
 		if (b >= 0) s->resume_game = b;
@@ -207,7 +212,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	else snprintf(sleep_after, sizeof sleep_after, "%d", s->sleep_after_s);
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
-		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n"
+		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\n",
 		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
@@ -215,7 +220,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
 		pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].key,
 		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
-		s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
+		pp_font_infos[s->font >= 0 && s->font < PP_FONT_COUNT ? s->font : PP_FONT_CLASSIC].word, s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
 		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code);
@@ -233,7 +238,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("PSP emulator"),
 		N_("Clock"), N_("Time zone"),
 		N_("Show game video"), N_("Game video audio"),
-		N_("Theme"), N_("Background"), N_("Accent colour"),
+		N_("Theme"), N_("Background"), N_("Accent colour"), N_("Font"),
 		N_("Text size"),
 		N_("Button sounds"),
 		N_("Diagnostic logs"),
@@ -305,6 +310,9 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_BACKGROUND:
 		snprintf(out, len, "%s", pp_tr(pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].name));
+		break;
+	case SET_FONT: /* the fonts' own names, not translated; Classic is */
+		snprintf(out, len, "%s", s->font > PP_FONT_CLASSIC && s->font < PP_FONT_COUNT ? pp_font_infos[s->font].name : T("Classic"));
 		break;
 	case SET_ACCENT:
 		snprintf(out, len, "%s", pp_tr(pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name));
@@ -379,6 +387,9 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
+	case SET_FONT: /* round the fonts, both ways */
+		s->font = ((s->font + (dir > 0 ? 1 : -1)) % PP_FONT_COUNT + PP_FONT_COUNT) % PP_FONT_COUNT;
+		return 1;
 	case SET_LANGUAGE: /* round the languages, both ways */
 		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;
 		return 1;

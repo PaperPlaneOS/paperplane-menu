@@ -11,20 +11,64 @@
 #include "cjk.h"
 #include "draw.h"
 #include "font_data.h"
+#include "cellfont.h"
 
 const struct pp_font pp_fonts[PP_STEPS][2] = {
-	{ { 12, 24, pp_font_12x24, 1 }, { 16, 32, pp_font_16x32, 1 } },
-	{ { 16, 32, pp_font_16x32, 1 }, { 24, 48, pp_font_12x24, 2 } },
-	{ { 24, 48, pp_font_12x24, 2 }, { 32, 64, pp_font_16x32, 2 } },
+	{ { 12, 24, pp_font_12x24, 1, NULL }, { 16, 32, pp_font_16x32, 1, NULL } },
+	{ { 16, 32, pp_font_16x32, 1, NULL }, { 24, 48, pp_font_12x24, 2, NULL } },
+	{ { 24, 48, pp_font_12x24, 2, NULL }, { 32, 64, pp_font_16x32, 2, NULL } },
 };
-struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1 };
-struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1 };
+struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1, NULL };
+struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1, NULL };
+
+/* Settings > Appearance > Font, when its file is mapped; PP_FONT_CLASSIC otherwise. */
+static int g_font;
 
 void pp_fonts_use(int step)
 {
 	if (step < 0 || step >= PP_STEPS) step = PP_STEP_1;
 	pp_font_body = pp_fonts[step][0];
 	pp_font_title = pp_fonts[step][1];
+	pp_font_body.aa = pp_cellfont_cell(g_font, pp_font_body.w, pp_font_body.h);
+	pp_font_title.aa = pp_cellfont_cell(g_font, pp_font_title.w, pp_font_title.h);
+}
+
+int pp_fonts_select(int font)
+{
+	g_font = pp_cellfont_open(font) ? PP_FONT_CLASSIC : font;
+	pp_font_body.aa = pp_cellfont_cell(g_font, pp_font_body.w, pp_font_body.h);
+	pp_font_title.aa = pp_cellfont_cell(g_font, pp_font_title.w, pp_font_title.h);
+	return g_font;
+}
+
+/* c over d with coverage a (1..14 of 15), per channel. */
+static inline pp_px blend(pp_px d, pp_px c, unsigned a)
+{
+	unsigned w = a * 17u;
+	w += w >> 7; /* 0..255 onto 0..256 */
+	const uint32_t rb = ((c & 0xFF00FFu) * w + (d & 0xFF00FFu) * (256u - w)) >> 8;
+	const uint32_t g = ((c & 0x00FF00u) * w + (d & 0x00FF00u) * (256u - w)) >> 8;
+	return (rb & 0xFF00FFu) | (g & 0x00FF00u);
+}
+
+/* An anti-aliased glyph (f->aa, cp 32..255), its pixels in x0..x1-1 only. */
+static void aa_glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int x0, int x1)
+{
+	const int W = pp_screen.w, w = f->w;
+	if (x0 < x) x0 = x;
+	if (x1 > x + w) x1 = x + w;
+	if (x0 < 0) x0 = 0;
+	if (x1 > W) x1 = W;
+	if (x0 >= x1 || y < 0 || y + f->h > pp_screen.h) return;
+	const uint8_t *g = f->aa + (size_t)(cp - 32) * (size_t)(w * f->h / 2);
+	for (int row = 0; row < f->h; row++, g += w / 2) {
+		pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+		for (int col = x0 - x; col < x1 - x; col++) {
+			const unsigned a = col & 1 ? g[col >> 1] & 15u : g[col >> 1] >> 4;
+			if (a == 15) d[col] = c;
+			else if (a) d[col] = blend(d[col], c, a);
+		}
+	}
 }
 
 /* The size in locals: a store to the frame (uint32_t) could otherwise be an int's, and the
@@ -112,6 +156,10 @@ static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
 	if (cp < 32 || cp > 255) cp = '?';
 	const int W = pp_screen.w;
 	if (x < 0 || y < 0 || x + f->w > W || y + f->h > pp_screen.h) return;
+	if (f->aa) {
+		aa_glyph(f, x, y, cp, c, x, x + f->w);
+		return;
+	}
 	if (f->scale > 1) {
 		/* A doubled font: each of the glyph's pixels a scale x scale block. */
 		const int s = f->scale, gh = f->h / s, gw = f->w / s;
@@ -205,6 +253,10 @@ static void glyph_clip(const struct pp_font *f, int x, int y, uint32_t cp, pp_px
 	}
 	cp = simplify(cp);
 	if (cp < 32 || cp > 255) cp = '?';
+	if (f->aa) {
+		aa_glyph(f, x, y, cp, c, x0, x1);
+		return;
+	}
 	const int W = pp_screen.w, s = f->scale, gh = f->h / s, gw = f->w / s;
 	if (x0 < 0) x0 = 0;
 	if (x1 > W) x1 = W;

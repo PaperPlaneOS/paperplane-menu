@@ -1,0 +1,47 @@
+{
+ "comment": "The menu's cell font glyph files (scripts/build_fonts.py, format src/core/cellfont.h): their inputs and outputs, SHA-256. Each under its font's licence (THIRD_PARTY.md). make_frontend.py packs only outputs that match.",
+ "tools": {
+  "freetype": "2.14.3"
+ },
+ "fonts": {
+  "rounded": {
+   "inputs": {
+    "rounded-mplus-20150529.7z": "e746736c8ded99fe9a9dd72a241ec59435eaa282a18e7ac33a26dc0578c06ff7",
+    "rounded-mplus-1m-medium.ttf": "a27567078f2978a68ee59fbdc261388ceb68320446d6f69292238ea697b1f69b"
+   },
+   "mode": "smooth",
+   "file": "rounded.bin",
+   "bytes": 448064,
+   "output": "af1edd7a09fb3957193d605b2f1092c9fd5947734f470ace7848202e0215610e"
+  },
+  "recursive": {
+   "inputs": {
+    "RecursiveMonoCslSt-Med.ttf": "8d092ffcb5cbc4842111401607f69bdccbaecc3c31fd4edf223eddac2b7fdf01"
+   },
+   "mode": "smooth",
+   "file": "recursive.bin",
+   "bytes": 448064,
+   "output": "66b6b2b2513c04bd10f98d4ecfa5ff8b20f9b01f8ce32f79459ffea5ebfbfd75"
+  },
+  "ubuntu": {
+   "inputs": {
+    "ubuntu-font-family-0.83.zip": "61a2b342526fd552f19fef438bb9211a8212de19ad96e32a1209c039f1d68ecf",
+    "UbuntuMono-B.ttf": "11f15c3a6bbd998a8695fdefb3475931c3789aa035d7546f2efe78e83b352f6b"
+   },
+   "mode": "smooth",
+   "file": "ubuntu-mono-derivative-paperplane.bin",
+   "bytes": 448064,
+   "output": "8a92b86c93f6fdccc7d7dcbb65fcf9f1593da44fb211f8c639001a8f912caf0a"
+  },
+  "departure": {
+   "inputs": {
+    "DepartureMono-1.500.zip": "bf3e48059aeef4617ec585bdea81dcc3491c576b3e7a472f52faf40e09ee5c3a",
+    "DepartureMono-Regular.otf": "4d53f663155cf8bf7ffc8e688776e719625f7bbb80a8d90073438b249261a2e0"
+   },
+   "mode": "pixel",
+   "file": "departure.bin",
+   "bytes": 448064,
+   "output": "ea6d123d6e95cf3ea2236b4376fc3fd9b4003c5a6b7a97f2d60aaa40ba7e92f3"
+  }
+ }
+}

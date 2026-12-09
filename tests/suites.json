@@ -100,10 +100,14 @@
    ],
    "build": "PaperPlane's library set and Mesa install trees: set GAMES_LIBS, MESA_INSTALL and GLVND_DIR (README.md, \"Build\")"
   },
-  "cjk-fonts": {
+  "font-sources": {
    "paths": [
     "out/src/NotoSansSC-Regular.otf",
-    "out/src/NotoSansSC-Medium.otf"
+    "out/src/NotoSansSC-Medium.otf",
+    "out/src/rounded-mplus-20150529.7z",
+    "out/src/RecursiveMonoCslSt-Med.ttf",
+    "out/src/ubuntu-font-family-0.83.zip",
+    "out/src/DepartureMono-1.500.zip"
    ],
    "build": "sh scripts/fetch_sources.sh"
   }
@@ -123,7 +127,8 @@
   "out/test-frames",
   "out/tour-h700",
   "out/fonts",
-  "out/cjk-tools"
+  "out/cjk-tools",
+  "out/fonts-tools"
  ],
  "prepare": [
   {
@@ -131,12 +136,12 @@
    "argv": [
     "sh",
     "-c",
-    "python3 -I scripts/build_cjk.py && python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
+    "python3 -I scripts/build_cjk.py && python3 -I scripts/build_fonts.py && python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
    ],
    "tier": "fast",
    "limit": 600,
    "uses": [
-    "cjk-fonts"
+    "font-sources"
    ]
   },
   {
@@ -663,7 +668,7 @@
    "argv": [
     "sh",
     "-c",
-    "python3 -I tests/layout_tour.py --check all && python3 -I tests/layout_tour.py --check sizes && python3 -I tests/layout_tour.py --untranslated all && python3 -I tests/layout_tour.py --untranslated all --lang zh"
+    "python3 -I tests/layout_tour.py --check all && python3 -I tests/layout_tour.py --check sizes && python3 -I tests/layout_tour.py --check fonts && python3 -I tests/layout_tour.py --untranslated all && python3 -I tests/layout_tour.py --untranslated all --lang zh"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
@@ -671,7 +676,7 @@
    "tier": "full",
    "layer": "golden",
    "slots": 4,
-   "limit": 460,
+   "limit": 720,
    "needs": [
     "testmedia"
    ]

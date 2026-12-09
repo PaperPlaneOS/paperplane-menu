@@ -101,10 +101,13 @@ class TestFolder(unittest.TestCase):
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
         standalone = [f for f in rest if f.startswith("ppsspp/")]
-        # The Chinese glyphs and their licence (src/core/cjk.h) after the assets. The theme picker's previews at the RG
+        # The Chinese glyphs and their licence (src/core/cjk.h), then each cell font and its licence (src/core/cellfont.h),
+        # after the assets. The theme picker's previews at the RG
         # SP's 720x480 (scripts/build_previews.py SCREENS), after the note, then the menu's catalogues (src/core/lang.h
         # PP_LANG_DIR).
-        fonts = ["fonts/cjk-sc.bin", "fonts/OFL-NotoSansSC.txt"]
+        fonts = ["fonts/cjk-sc.bin", "fonts/OFL-NotoSansSC.txt", "fonts/rounded.bin", "fonts/LICENSE-RoundedMplus.txt",
+                 "fonts/recursive.bin", "fonts/OFL-Recursive.txt", "fonts/ubuntu-mono-derivative-paperplane.bin",
+                 "fonts/LICENCE-UbuntuFont.txt", "fonts/departure.bin", "fonts/OFL-DepartureMono.txt"]
         self.assertTrue(assets and themes and system and standalone and
                         rest == assets + fonts + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack",
                                                            "lang/es.mo", "lang/pt.mo", "lang/zh.mo"] + system + standalone,

@@ -8,6 +8,11 @@ What changed in the PaperPlane menu, newest first.
 - **Background:** Settings > Appearance > Background sets the menu's colours: Charcoal (as before), Black or Slate,
   or the light White, Off-white or Beige, with dark text and light bars everywhere the menu draws (Art Book Next's
   carousel keeps its own colours). The Starting and Resuming screens stay black.
+- **Font:** Settings > Appearance > Font: Classic (the menu's font so far), Rounded (Rounded M+ 1m), Recursive
+  (Recursive Mono Casual), Ubuntu (Ubuntu Mono) or Departure (Departure Mono, sharp pixels), all with the same
+  fixed-width columns. It applies at once. A font other than Classic reads its own file beside the menu
+  (`/frontend/paperplane/fonts/`) at start; Classic opens none. Chinese text keeps its own glyphs. Art Book Next keeps
+  its own fonts.
 - **简体中文 (Simplified Chinese):** the menu in Chinese, from its list at the first start or Settings > General >
   Language. Chinese text draws from a glyph file beside the menu (`/frontend/paperplane/fonts/cjk-sc.bin`, Noto Sans
   SC), opened on the first Chinese character drawn. Chinese game, file and Wi-Fi names now show in every language

@@ -692,6 +692,7 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_CLOCK: case SET_TIME_ZONE: update_clock(); break;
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
+	case SET_FONT: pp_fonts_select(g_set.font); break; /* the next frame, drawn whole, in the font */
 	case SET_DIAG_LOGS: pp_worker_diag_logs(g_set.diag_logs); break;
 	case SET_LANGUAGE: /* at once: the catalogue, the layout's text rules (Settings a step smaller), the clock's words */
 		pp_lang_use(g_set.language);
@@ -4355,6 +4356,7 @@ int main(void)
 		if (!g_settings_loaded && atomic_load(&pp_startup.settings_ready)) {
 			g_settings_loaded = 1;
 			g_set = pp_startup.settings;
+			pp_fonts_select(g_set.font); /* its file mapped by the worker (cellfont.h) */
 			if (pp_startup.resume) resume_launch(); /* the menu's start below runs after the game */
 			text_size(g_set.text_size);
 			pp_ui_settings_loaded();
