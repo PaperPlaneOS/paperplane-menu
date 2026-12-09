@@ -56,6 +56,7 @@ int main(void)
 	test_chip_tables();
 	test_net_mask();
 	test_diag_logs();
+	test_lang();
 	printf("%d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;
 }

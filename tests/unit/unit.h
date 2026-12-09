@@ -58,6 +58,7 @@ void test_themefile(void);
 void test_themepack(void);
 void test_themes(void);
 void test_hints(void);
+void test_lang(void);
 void test_grid_nav(void);
 void test_icons(void);
 void test_ra_config(void);

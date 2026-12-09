@@ -31,7 +31,11 @@ void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c);
 int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c);
 /* Draws the text from x (left of x0 where it starts further left), only its pixels in x0..x1-1. */
 void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c);
+/* The columns UTF-8 text takes on screen: what every layout rule and centring counts (never strlen, which counts bytes:
+ * an accented letter is two). One column a code point; a wide glyph (CJK) will count two here and in the drawing above
+ * once the menu has a font for it. pp_text_cols: of a NUL-terminated string. */
 size_t pp_utf8_cols(const char *s, size_t bytes);
+size_t pp_text_cols(const char *s);
 
 /* A selected list row's name too long for its room (games, Files, Wi-Fi networks).
  * It shows cut as pp_text_fit does; after a second on it the name scrolls left a few columns a

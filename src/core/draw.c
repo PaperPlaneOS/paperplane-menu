@@ -157,6 +157,8 @@ size_t pp_utf8_cols(const char *s, size_t bytes)
 	return n;
 }
 
+size_t pp_text_cols(const char *s) { return pp_utf8_cols(s, strlen(s)); }
+
 int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c)
 {
 	if (max_cols <= 0) return 1;

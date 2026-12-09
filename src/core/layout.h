@@ -273,6 +273,12 @@ const struct pp_font *pp_layout_line_font(int cols, int width);
 int pp_layout_line_fits(const char *what, int cols, int width);
 int pp_layout_hints_fit(const char *hints);
 extern int pp_layout_noting;
+/* Whether what (UTF-8) fits room columns (pp_text_cols). The layout rules' check for a text in a fixed number of
+ * columns: a label, a value, a key. While pp_layout_noting is set and PP_LAYOUT_ROOMS is in the environment (host
+ * tests), each text and its room is said ("layout_room <room>\t<text>": tests/lang_review.py reads the tightest), as
+ * pp_layout_line_fits and pp_layout_hints_fit say theirs. */
+int pp_layout_cols_fit(const char *what, int room);
+void pp_layout_room(const char *what, int room);
 /* Says a note (as pp_layout_line_fits) while pp_layout_noting is set, once a size. */
 void pp_layout_note(const char *kind, const char *what);
 

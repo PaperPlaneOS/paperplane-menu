@@ -1,5 +1,6 @@
 /* PaperPlane menu: the layout's rules (layout.h). GPL-2.0-only, see LICENSE. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "draw.h"
@@ -543,8 +544,25 @@ void pp_layout_note(const char *kind, const char *what)
 	printf("layout_note %dx%d step %d: %s", pp_layout.w, pp_layout.h, pp_layout.step + 1, line);
 }
 
+void pp_layout_room(const char *what, int room)
+{
+#ifdef PP_HOST
+	static int on = -1;
+	if (on < 0) on = getenv("PP_LAYOUT_ROOMS") != NULL;
+	if (on && pp_layout_noting) printf("layout_room %d\t%s\n", room, what);
+#else
+	(void)what;
+	(void)room;
+#endif
+}
+int pp_layout_cols_fit(const char *what, int room)
+{
+	pp_layout_room(what, room);
+	return (int)pp_text_cols(what) <= room;
+}
 int pp_layout_line_fits(const char *what, int cols, int width)
 {
+	pp_layout_room(what, pp_layout.step == PP_STEP_1 ? width / pp_font_body.w : width / pp_layout_smaller()->w);
 	if (cols * pp_font_body.w <= width) return 1;
 	if (pp_layout.step == PP_STEP_1 || cols * pp_layout_smaller()->w > width) return 0;
 	pp_layout_note("in the smaller font: ", what);
@@ -553,6 +571,7 @@ int pp_layout_line_fits(const char *what, int cols, int width)
 
 int pp_layout_hints_fit(const char *hints)
 {
+	pp_layout_room(hints, pp_layout.foot_cols);
 	if (pp_hints_fit(hints, pp_layout.foot_cols, NULL, 0)) return 1;
 	if (pp_layout.step == PP_STEP_1) return 0;
 	const int cols = (pp_layout.w - 2 * pp_layout.margin) / pp_layout_smaller()->w;
