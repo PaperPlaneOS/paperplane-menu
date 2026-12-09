@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cjk.h"
 #include "draw.h"
 #include "gfx.h"
 #include "gfx_rows.h"
@@ -19,9 +20,12 @@ static int16_t le16(const uint8_t *b) { return (int16_t)(uint16_t)(b[0] | b[1] <
 int pp_aafont_from(struct pp_aafont *f, const uint8_t *b, size_t len)
 {
 	memset(f, 0, sizeof *f);
-	const size_t head = 8 + 5 * 4, table = (size_t)PP_AA_COUNT * 14;
-	if (!b || len > MAX_PACKED) return -1;
-	if (len < head + table + 8 || memcmp(b, "PPFONT1\0", 8) || le32(b + 24) != PP_AA_COUNT) goto bad;
+	if (!b || len > MAX_PACKED || len < 28) return -1;
+	const int listed = !memcmp(b, "PPFONT2\0", 8);
+	const uint32_t count = le32(b + 24);
+	const size_t head = 8 + 5 * 4, entry = listed ? 18 : 14, table = (size_t)count * entry;
+	if (listed ? count < 1 || count > PP_AA_MAX_LISTED : memcmp(b, "PPFONT1\0", 8) || count != PP_AA_COUNT) goto bad;
+	if (len < head + table + 8) goto bad;
 	f->px = (int)le32(b + 8);
 	f->ascent = (int)le32(b + 12);
 	f->descent = (int)le32(b + 16);
@@ -33,13 +37,25 @@ int pp_aafont_from(struct pp_aafont *f, const uint8_t *b, size_t len)
 	const uint8_t *z = t + table;
 	uint32_t raw = le32(z), packed = le32(z + 4);
 	if (raw > MAX_PACKED || packed > len - (head + table + 8)) goto bad;
-	for (int i = 0; i < PP_AA_COUNT; i++, t += 14) {
-		struct pp_aaglyph *g = &f->g[i];
+	if (listed) {
+		f->listed_cp = malloc(count * sizeof *f->listed_cp);
+		f->listed = malloc(count * sizeof *f->listed);
+		if (!f->listed_cp || !f->listed) goto bad;
+		f->nlisted = (int)count;
+	}
+	for (uint32_t i = 0; i < count; i++, t += entry) {
+		struct pp_aaglyph *g = listed ? &f->listed[i] : &f->g[i];
+		if (listed) {
+			f->listed_cp[i] = le32(t);
+			if (i && f->listed_cp[i] <= f->listed_cp[i - 1]) goto bad;
+			t += 4;
+		}
 		g->off = le32(t);
 		g->w = le16(t + 4); g->h = le16(t + 6); g->bx = le16(t + 8); g->by = le16(t + 10); g->adv = le16(t + 12);
 		if (g->w < 0 || g->h < 0 || g->w > 1024 || g->h > 1024 || g->adv < 0 || g->adv > 2048 ||
 		    (uint64_t)g->off + (uint64_t)g->w * (uint64_t)g->h > raw)
 			goto bad;
+		if (listed) t -= 4;
 	}
 	f->cov = malloc(raw ? raw : 1);
 	if (!f->cov || pp_lz4_decode(z + 8, (int)packed, f->cov, (int)raw) != (int)raw) goto bad;
@@ -53,6 +69,8 @@ bad:
 void pp_aafont_free(struct pp_aafont *f)
 {
 	free(f->cov);
+	free(f->listed_cp);
+	free(f->listed);
 	memset(f, 0, sizeof *f);
 }
 
@@ -130,22 +148,60 @@ void pp_shade(int x, int y, int w, int h, pp_px c, int opacity)
 static uint32_t cp_of(const char **p, const char *end)
 {
 	uint32_t cp = pp_utf8_next(p, end);
-	if (cp == 0x2026) cp = '.';
-	return cp < PP_AA_FIRST || cp >= PP_AA_FIRST + PP_AA_COUNT ? '?' : cp;
+	return cp == 0x2026 ? '.' : cp;
+}
+
+/* The listed glyph of cp in a PPFONT2 atlas, or NULL. */
+static const struct pp_aaglyph *listed(const struct pp_aafont *w, uint32_t cp)
+{
+	int lo = 0, hi = w ? w->nlisted : 0;
+	while (lo < hi) {
+		int mid = lo + (hi - lo) / 2;
+		if (w->listed_cp[mid] < cp) lo = mid + 1;
+		else if (w->listed_cp[mid] > cp) hi = mid;
+		else return &w->listed[mid];
+	}
+	return NULL;
+}
+
+/* cp's glyph and the atlas whose coverage it is in: f's own, a wide one from f->wide, or f's '?'. */
+static const struct pp_aaglyph *glyph_of(const struct pp_aafont *f, uint32_t cp, const struct pp_aafont **from)
+{
+	*from = f;
+	if (cp >= PP_AA_FIRST && cp < PP_AA_FIRST + PP_AA_COUNT) return &f->g[cp - PP_AA_FIRST];
+	const struct pp_aaglyph *g = cp > 255 ? listed(f->wide, cp) : NULL;
+	if (g) {
+		*from = f->wide;
+		return g;
+	}
+	return &f->g['?' - PP_AA_FIRST];
+}
+
+int pp_aa_covers(const struct pp_aafont *f, const char *s)
+{
+	const char *end = s + strlen(s);
+	while (s < end) {
+		uint32_t cp = cp_of(&s, end);
+		if (pp_cp_wide(cp) && !listed(f->wide, cp)) return 0;
+	}
+	return 1;
 }
 
 int pp_aa_width(const struct pp_aafont *f, const char *s)
 {
 	const char *end = s + strlen(s);
 	int w = 0;
-	while (s < end) w += f->g[cp_of(&s, end) - PP_AA_FIRST].adv;
+	while (s < end) {
+		const struct pp_aafont *src;
+		w += glyph_of(f, cp_of(&s, end), &src)->adv;
+	}
 	return w;
 }
 
 static void glyph(const struct pp_aafont *f, int x, int base, uint32_t cp, uint32_t c, unsigned op)
 {
 	const int W = pp_screen.w, H = pp_screen.h;
-	const struct pp_aaglyph *g = &f->g[cp - PP_AA_FIRST];
+	const struct pp_aaglyph *g = glyph_of(f, cp, &f);
 	const uint8_t *a = f->cov + g->off;
 	int gx = x + g->bx, gy = base - g->by;
 	int k0 = gx < 0 ? -gx : 0, k1 = gx + g->w > W ? W - gx : g->w;
@@ -166,8 +222,9 @@ int pp_aa_text(const struct pp_aafont *f, int x, int y, const char *s, pp_px c, 
 	int base = y + f->ascent;
 	while (s < end) {
 		uint32_t cp = cp_of(&s, end);
+		const struct pp_aafont *src;
 		glyph(f, x, base, cp, c, op);
-		x += f->g[cp - PP_AA_FIRST].adv;
+		x += glyph_of(f, cp, &src)->adv;
 	}
 	return x;
 }

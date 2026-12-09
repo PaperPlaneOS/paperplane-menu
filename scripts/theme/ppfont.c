@@ -1,7 +1,7 @@
 /* PaperPlane menu, build tool only (never shipped): one pixel size of a TrueType font into the menu's
  * glyph atlas file (src/features/gfx.h, PPFONT1), code points 32..255. GPL-2.0-only, see LICENSE.
  *
- *   ppfont FONT.ttf PX OUT.ppf GAMMA_X1000
+ *   ppfont FONT.ttf PX OUT.ppf GAMMA_X1000 [CPS]
  *
  * File: 8-byte magic "PPFONT1\0"; u32 px, ascent, descent, line height (FreeType's size metrics,
  * rounded down to whole pixels), glyph count (224); then per glyph u32 offset into the coverage and
@@ -9,7 +9,9 @@
  * one LZ4 block (LZ4 HC, level 12) of the coverage, 8 bits a pixel, row by row. Little-endian. Light hinting (FT_LOAD_TARGET_LIGHT); each
  * coverage passed through (c/255)^(GAMMA/1000) (below 1000 thickens light text on dark a little). No
  * kerning. Code points 127..159, and any the font lacks, are empty with a third of the size as advance.
- * Needs FreeType and liblz4 (Homebrew on the Mac). */
+ * With CPS (a file of code points, decimal, one a line, rising): "PPFONT2\0" with only those glyphs, each entry
+ * starting with its u32 code point (gfx.h: the wide characters beside a PPFONT1 atlas); a code point the font lacks
+ * fails. Needs FreeType and liblz4 (Homebrew on the Mac). */
 #include <lz4hc.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -21,13 +23,27 @@
 
 #define FIRST 32
 #define COUNT 224
+#define MAX_LIST 4096
 
 static void put32(FILE *f, uint32_t v) { uint8_t b[4] = { v, v >> 8, v >> 16, v >> 24 }; fwrite(b, 1, 4, f); }
 static void put16(FILE *f, int v) { uint16_t u = (uint16_t)(int16_t)v; uint8_t b[2] = { u, u >> 8 }; fwrite(b, 1, 2, f); }
 
 int main(int argc, char **argv)
 {
-	if (argc != 5) { fprintf(stderr, "usage: ppfont FONT.ttf PX OUT.ppf GAMMA_X1000\n"); return 2; }
+	if (argc != 5 && argc != 6) { fprintf(stderr, "usage: ppfont FONT.ttf PX OUT.ppf GAMMA_X1000 [CPS]\n"); return 2; }
+	static unsigned long list[MAX_LIST];
+	int count = COUNT, listed = argc == 6;
+	if (listed) {
+		FILE *in = fopen(argv[5], "r");
+		if (!in) { perror(argv[5]); return 1; }
+		count = 0;
+		while (count < MAX_LIST && fscanf(in, "%lu", &list[count]) == 1) {
+			if (count && list[count] <= list[count - 1]) { fprintf(stderr, "%s: not rising\n", argv[5]); return 1; }
+			count++;
+		}
+		fclose(in);
+		if (!count) { fprintf(stderr, "%s: no code points\n", argv[5]); return 1; }
+	}
 	const int px = atoi(argv[2]), gamma = atoi(argv[4]);
 	if (px < 6 || px > 200 || gamma < 100 || gamma > 3000) { fprintf(stderr, "bad arguments\n"); return 2; }
 	FT_Library lib;
@@ -37,18 +53,20 @@ int main(int argc, char **argv)
 	/* The coverage curve, a table of whole numbers made once (the same table gives the same bytes). */
 	uint8_t lut[256];
 	for (int i = 0; i < 256; i++) lut[i] = (uint8_t)lround(255.0 * pow(i / 255.0, gamma / 1000.0));
-	struct { uint32_t off; int w, h, bx, by, adv; } g[COUNT];
+	static struct { uint32_t off; int w, h, bx, by, adv; } g[MAX_LIST];
 	size_t cap = 1 << 16, used = 0;
 	uint8_t *cov = malloc(cap);
 	if (!cov) return 1;
-	for (int i = 0; i < COUNT; i++) {
-		const int cp = FIRST + i;
+	for (int i = 0; i < count; i++) {
+		const unsigned long cp = listed ? list[i] : (unsigned long)(FIRST + i);
 		g[i].off = (uint32_t)used;
 		g[i].w = g[i].h = g[i].bx = g[i].by = 0;
 		g[i].adv = px / 3;
-		if ((cp >= 127 && cp < 160) || !FT_Get_Char_Index(face, (FT_ULong)cp) ||
-		    FT_Load_Char(face, (FT_ULong)cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT))
+		if ((!listed && cp >= 127 && cp < 160) || !FT_Get_Char_Index(face, (FT_ULong)cp) ||
+		    FT_Load_Char(face, (FT_ULong)cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)) {
+			if (listed) { fprintf(stderr, "U+%04lX: not in %s\n", cp, argv[1]); return 1; }
 			continue;
+		}
 		FT_GlyphSlot s = face->glyph;
 		g[i].w = (int)s->bitmap.width;
 		g[i].h = (int)s->bitmap.rows;
@@ -67,13 +85,14 @@ int main(int argc, char **argv)
 	}
 	FILE *f = fopen(argv[3], "wb");
 	if (!f) { perror(argv[3]); return 1; }
-	fwrite("PPFONT1\0", 1, 8, f);
+	fwrite(listed ? "PPFONT2\0" : "PPFONT1\0", 1, 8, f);
 	put32(f, (uint32_t)px);
 	put32(f, (uint32_t)(face->size->metrics.ascender >> 6));
 	put32(f, (uint32_t)(-face->size->metrics.descender >> 6));
 	put32(f, (uint32_t)(face->size->metrics.height >> 6));
-	put32(f, COUNT);
-	for (int i = 0; i < COUNT; i++) {
+	put32(f, (uint32_t)count);
+	for (int i = 0; i < count; i++) {
+		if (listed) put32(f, (uint32_t)list[i]);
 		put32(f, g[i].off);
 		put16(f, g[i].w);
 		put16(f, g[i].h);

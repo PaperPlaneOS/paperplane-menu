@@ -5,6 +5,10 @@ What changed in the PaperPlane menu, newest first.
 ## Unreleased
 
 ### Added
+- **简体中文 (Simplified Chinese):** the menu in Chinese, from its list at the first start or Settings > General >
+  Language. Chinese text draws from a glyph file beside the menu (`/frontend/paperplane/fonts/cjk-sc.bin`, Noto Sans
+  SC), opened on the first Chinese character drawn. Chinese game, file and Wi-Fi names now show in every language
+  (they were "?" before). English opens neither file. The 12-hour clock reads 下午12:59.
 - **Languages:** English, Español (Latin America) and Português (Brasil). The first start lists the languages before
   the theme picker, each in its own name; Settings > General > Language changes it at once. English reads nothing
   extra at start; another language reads one small catalogue (`/frontend/paperplane/lang/<code>.mo`) before the first

@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANG_DIR = os.path.join(ROOT, "lang")
 POT = os.path.join(LANG_DIR, "menu.pot")
 # The catalogues and their plural rules (src/core/lang.c plural_index): English is the key and has none.
-LANGS = {"es": "nplurals=2; plural=(n != 1);", "pt": "nplurals=2; plural=(n > 1);"}
+LANGS = {"es": "nplurals=2; plural=(n != 1);", "pt": "nplurals=2; plural=(n > 1);", "zh": "nplurals=1; plural=0;"}
 
 
 class PoError(Exception):

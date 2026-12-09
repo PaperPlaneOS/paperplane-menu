@@ -101,11 +101,14 @@ class TestFolder(unittest.TestCase):
         themes = [f for f in rest if f.startswith("themes/art-book-next/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
         standalone = [f for f in rest if f.startswith("ppsspp/")]
-        # The theme picker's previews at the RG SP's 720x480 (scripts/build_previews.py SCREENS), after the note, then
-        # the menu's catalogues (src/core/lang.h PP_LANG_DIR).
+        # The Chinese glyphs and their licence (src/core/cjk.h) after the assets. The theme picker's previews at the RG
+        # SP's 720x480 (scripts/build_previews.py SCREENS), after the note, then the menu's catalogues (src/core/lang.h
+        # PP_LANG_DIR).
+        fonts = ["fonts/cjk-sc.bin", "fonts/OFL-NotoSansSC.txt"]
         self.assertTrue(assets and themes and system and standalone and
-                        rest == assets + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack", "lang/es.mo",
-                                                   "lang/pt.mo"] + system + standalone, rest[:3])
+                        rest == assets + fonts + themes + ["NONCOMMERCIAL.txt", "theme-previews/720x480.pack",
+                                                           "lang/es.mo", "lang/pt.mo", "lang/zh.mo"] + system + standalone,
+                        rest[:3])
         for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
                   "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
             self.assertIn("ppsspp/" + f, standalone)
@@ -118,7 +121,7 @@ class TestFolder(unittest.TestCase):
         for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "lang/en_US.ini", "LICENSE.TXT"):
             self.assertIn("system/PPSSPP/" + f, system)
         self.assertFalse([f for f in system if f.startswith("system/PPSSPP/vfpu/")])  # no VFPU table files: the core computes them
-        for f in ("theme.txt", "README.txt", "OFL-Mulish.txt", "OFL-ChangaOne.txt"):
+        for f in ("theme.txt", "README.txt", "OFL-Mulish.txt", "OFL-ChangaOne.txt", "OFL-NotoSansSC.txt"):
             self.assertIn("themes/art-book-next/" + f, themes)
         self.assertIs(s["wifi_sleep_hook"], True)  # Wi-Fi compiled in: ppwifi suspend/resume around every sleep
         self.assertEqual(s["root_path"], "/frontend/paperplane")

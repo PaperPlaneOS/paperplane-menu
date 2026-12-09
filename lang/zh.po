@@ -1,0 +1,1988 @@
+# The PaperPlane menu's texts in Simplified Chinese. GPL-2.0-only, see LICENSE.
+# Draft: to be reviewed by a native speaker.
+
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: src/core/hints.c
+msgid "Left/Right"
+msgstr "左/右"
+
+#: src/core/hints.c
+msgid "Up/Down"
+msgstr "上/下"
+
+#: src/core/hints.c
+msgid "Hold"
+msgstr "按住"
+
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d am"
+msgstr "上午%d:%02d"
+
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d pm"
+msgstr "下午%d:%02d"
+
+#: src/core/main.c src/features/carousel.c
+#, c-format
+msgid "Light %d"
+msgstr "亮度 %d"
+
+#: src/core/main.c src/features/carousel.c
+#, c-format
+msgid "Vol %d"
+msgstr "音量 %d"
+
+#: src/core/main.c
+#, c-format
+msgid "No core for this system: %s"
+msgstr "此系统没有可用的核心：%s"
+
+#: src/core/main.c
+msgid "RetroArch settings"
+msgstr "RetroArch设置"
+
+#: src/core/main.c
+#, c-format
+msgid "The game stopped with an error (%d). See PaperPlane/logs."
+msgstr "游戏因错误（%d）停止。请查看PaperPlane/logs。"
+
+#: src/core/main.c
+msgid "The card is not ready: RetroArch's menu needs GAMES."
+msgstr "存储卡未就绪：RetroArch菜单需要GAMES。"
+
+#: src/core/main.c
+msgid "RetroArch settings are back to the defaults."
+msgstr "RetroArch设置已恢复默认。"
+
+#: src/core/main.c
+msgid "The card did not answer. Try the reset again."
+msgstr "存储卡无响应。请再次重置。"
+
+#: src/core/main.c
+msgid "Some of PaperPlane/retroarch could not be removed. See the log."
+msgstr "PaperPlane/retroarch中有部分内容无法删除。请查看日志。"
+
+#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Card not ready"
+msgstr "存储卡未就绪"
+
+#: src/core/main.c src/core/ui.c
+msgid "Installing PortMaster..."
+msgstr "正在安装PortMaster..."
+
+#: src/core/main.c
+msgid "Install stopped"
+msgstr "安装已停止"
+
+#: src/core/main.c src/core/ui.c
+#, c-format
+msgid "%s connected"
+msgstr "%s已连接"
+
+#: src/core/main.c src/core/ui.c
+#, c-format
+msgid "%s disconnected"
+msgstr "%s已断开"
+
+#: src/core/settings.c
+msgid "Volume"
+msgstr "音量"
+
+#: src/core/settings.c
+msgid "Brightness"
+msgstr "亮度"
+
+#: src/core/settings.c
+msgid "Screen off after"
+msgstr "自动熄屏"
+
+#: src/core/settings.c
+msgid "Sleep after screen off"
+msgstr "熄屏后休眠"
+
+#: src/core/settings.c
+msgid "Auto power off"
+msgstr "自动关机"
+
+#: src/core/settings.c
+msgid "Power button (hold)"
+msgstr "长按电源键"
+
+#: src/core/settings.c
+msgid "Resume game"
+msgstr "继续游戏"
+
+#: src/core/settings.c
+msgid "Game switcher"
+msgstr "游戏切换"
+
+#: src/core/settings.c
+msgid "PSP emulator"
+msgstr "PSP模拟器"
+
+#: src/core/settings.c
+msgid "Clock"
+msgstr "时钟"
+
+#: src/core/settings.c
+msgid "Time zone"
+msgstr "时区"
+
+#: src/core/settings.c
+msgid "Show game video"
+msgstr "显示游戏视频"
+
+#: src/core/settings.c
+msgid "Game video audio"
+msgstr "游戏视频声音"
+
+#: src/core/settings.c
+msgid "Theme"
+msgstr "主题"
+
+#: src/core/settings.c
+msgid "Accent colour"
+msgstr "强调色"
+
+#: src/core/settings.c
+msgid "Text size"
+msgstr "文字大小"
+
+#: src/core/settings.c
+msgid "Button sounds"
+msgstr "按键音"
+
+#: src/core/settings.c
+msgid "Diagnostic logs"
+msgstr "诊断日志"
+
+#: src/core/settings.c src/core/ui.c
+msgid "Language"
+msgstr "语言"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d s"
+msgstr "%d秒"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d h"
+msgstr "%d小时"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d m"
+msgstr "%d分钟"
+
+#: src/core/settings.c
+#, c-format
+msgid "%d m %d s"
+msgstr "%d分%d秒"
+
+#: src/core/settings.c
+msgid "Never"
+msgstr "从不"
+
+#: src/core/settings.c
+msgid "Immediately"
+msgstr "立即"
+
+#: src/core/settings.c
+msgid "Power off"
+msgstr "关机"
+
+#: src/core/settings.c
+msgid "Ask first"
+msgstr "先询问"
+
+#: src/core/settings.c
+msgid "12-hour"
+msgstr "12小时"
+
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Off"
+msgstr "关闭"
+
+#: src/core/settings.c
+msgid "24-hour"
+msgstr "24小时"
+
+#: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
+#: src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "On"
+msgstr "开启"
+
+#: src/core/settings.c
+msgid "Standalone"
+msgstr "独立版"
+
+#: src/core/settings.c
+msgid "Large"
+msgstr "大"
+
+#: src/core/settings.c
+msgid "Normal"
+msgstr "标准"
+
+#: src/core/tz.c
+msgid "Pago Pago"
+msgstr "帕果帕果"
+
+#: src/core/tz.c
+msgid "Honolulu"
+msgstr "檀香山"
+
+#: src/core/tz.c
+msgid "Marquesas"
+msgstr "马克萨斯群岛"
+
+#: src/core/tz.c
+msgid "Anchorage"
+msgstr "安克雷奇"
+
+#: src/core/tz.c
+msgid "Los Angeles"
+msgstr "洛杉矶"
+
+#: src/core/tz.c
+msgid "Denver, Edmonton"
+msgstr "丹佛、埃德蒙顿"
+
+#: src/core/tz.c
+msgid "Phoenix"
+msgstr "菲尼克斯"
+
+#: src/core/tz.c
+msgid "Chicago, Winnipeg"
+msgstr "芝加哥、温尼伯"
+
+#: src/core/tz.c
+msgid "Mexico City"
+msgstr "墨西哥城"
+
+#: src/core/tz.c
+msgid "New York, Toronto"
+msgstr "纽约、多伦多"
+
+#: src/core/tz.c
+msgid "Havana"
+msgstr "哈瓦那"
+
+#: src/core/tz.c
+msgid "Bogota, Lima"
+msgstr "波哥大、利马"
+
+#: src/core/tz.c
+msgid "Halifax"
+msgstr "哈利法克斯"
+
+#: src/core/tz.c
+msgid "Caracas, La Paz"
+msgstr "加拉加斯、拉巴斯"
+
+#: src/core/tz.c
+msgid "Santiago"
+msgstr "圣地亚哥"
+
+#: src/core/tz.c
+msgid "St. John's"
+msgstr "圣约翰斯"
+
+#: src/core/tz.c
+msgid "Sao Paulo"
+msgstr "圣保罗"
+
+#: src/core/tz.c
+msgid "Buenos Aires"
+msgstr "布宜诺斯艾利斯"
+
+#: src/core/tz.c
+msgid "Nuuk"
+msgstr "努克"
+
+#: src/core/tz.c
+msgid "Noronha"
+msgstr "诺罗尼亚"
+
+#: src/core/tz.c
+msgid "Azores"
+msgstr "亚速尔群岛"
+
+#: src/core/tz.c
+msgid "Cape Verde"
+msgstr "佛得角"
+
+#: src/core/tz.c
+msgid "London, Dublin"
+msgstr "伦敦、都柏林"
+
+#: src/core/tz.c
+msgid "Lisbon, Canaries"
+msgstr "里斯本、加那利群岛"
+
+#: src/core/tz.c
+msgid "Accra, Reykjavik"
+msgstr "阿克拉、雷克雅未克"
+
+#: src/core/tz.c
+msgid "Casablanca"
+msgstr "卡萨布兰卡"
+
+#: src/core/tz.c
+msgid "Paris, Berlin"
+msgstr "巴黎、柏林"
+
+#: src/core/tz.c
+msgid "Lagos, Algiers"
+msgstr "拉各斯、阿尔及尔"
+
+#: src/core/tz.c
+msgid "Athens, Helsinki"
+msgstr "雅典、赫尔辛基"
+
+#: src/core/tz.c
+msgid "Cairo"
+msgstr "开罗"
+
+#: src/core/tz.c
+msgid "Johannesburg"
+msgstr "约翰内斯堡"
+
+#: src/core/tz.c
+msgid "Jerusalem"
+msgstr "耶路撒冷"
+
+#: src/core/tz.c
+msgid "Beirut"
+msgstr "贝鲁特"
+
+#: src/core/tz.c
+msgid "Moscow, Minsk"
+msgstr "莫斯科、明斯克"
+
+#: src/core/tz.c
+msgid "Istanbul"
+msgstr "伊斯坦布尔"
+
+#: src/core/tz.c
+msgid "Riyadh, Baghdad"
+msgstr "利雅得、巴格达"
+
+#: src/core/tz.c
+msgid "Nairobi"
+msgstr "内罗毕"
+
+#: src/core/tz.c
+msgid "Tehran"
+msgstr "德黑兰"
+
+#: src/core/tz.c
+msgid "Dubai, Baku"
+msgstr "迪拜、巴库"
+
+#: src/core/tz.c
+msgid "Kabul"
+msgstr "喀布尔"
+
+#: src/core/tz.c
+msgid "Karachi"
+msgstr "卡拉奇"
+
+#: src/core/tz.c
+msgid "Tashkent, Almaty"
+msgstr "塔什干、阿拉木图"
+
+#: src/core/tz.c
+msgid "India, Sri Lanka"
+msgstr "印度、斯里兰卡"
+
+#: src/core/tz.c
+msgid "Kathmandu"
+msgstr "加德满都"
+
+#: src/core/tz.c
+msgid "Dhaka"
+msgstr "达卡"
+
+#: src/core/tz.c
+msgid "Yangon"
+msgstr "仰光"
+
+#: src/core/tz.c
+msgid "Bangkok, Jakarta"
+msgstr "曼谷、雅加达"
+
+#: src/core/tz.c
+msgid "Beijing, Hong Kong"
+msgstr "北京、香港"
+
+#: src/core/tz.c
+msgid "Singapore, Manila"
+msgstr "新加坡、马尼拉"
+
+#: src/core/tz.c
+msgid "Perth"
+msgstr "珀斯"
+
+#: src/core/tz.c
+msgid "Tokyo, Seoul"
+msgstr "东京、首尔"
+
+#: src/core/tz.c
+msgid "Darwin"
+msgstr "达尔文"
+
+#: src/core/tz.c
+msgid "Adelaide"
+msgstr "阿德莱德"
+
+#: src/core/tz.c
+msgid "Brisbane, Guam"
+msgstr "布里斯班、关岛"
+
+#: src/core/tz.c
+msgid "Sydney, Melbourne"
+msgstr "悉尼、墨尔本"
+
+#: src/core/tz.c
+msgid "Lord Howe"
+msgstr "豪勋爵岛"
+
+#: src/core/tz.c
+msgid "Noumea, Solomons"
+msgstr "努美阿、所罗门群岛"
+
+#: src/core/tz.c
+msgid "Auckland"
+msgstr "奥克兰"
+
+#: src/core/tz.c
+msgid "Fiji"
+msgstr "斐济"
+
+#: src/core/tz.c
+msgid "Chatham"
+msgstr "查塔姆群岛"
+
+#: src/core/tz.c
+msgid "Tonga, Samoa"
+msgstr "汤加、萨摩亚"
+
+#: src/core/tz.c
+msgid "Kiritimati"
+msgstr "圣诞岛"
+
+#: src/core/ui.c
+msgid "User root, password paperplane"
+msgstr "用户：root，密码：paperplane"
+
+#: src/core/ui.c
+msgid "Resume the game running at shutdown"
+msgstr "开机时继续关机前的游戏"
+
+#: src/core/ui.c
+msgid "Copy them to the folders in Roms on GAMES."
+msgstr "请将游戏复制到GAMES中Roms下的文件夹。"
+
+#: src/core/ui.c
+msgid "README.txt on GAMES lists the folders."
+msgstr "GAMES中的README.txt列出了这些文件夹。"
+
+#: src/core/ui.c
+msgid "Choose a theme"
+msgstr "选择主题"
+
+#: src/core/ui.c
+msgid "A Select"
+msgstr "A 选择"
+
+#: src/core/ui.c
+msgid "Start Settings    F+Start Text menu    Power Off"
+msgstr "Start 设置    F+Start 文本菜单    Power 关机"
+
+#: src/core/ui.c
+msgid "Start Settings    Power Off"
+msgstr "Start 设置    Power 关机"
+
+#: src/core/ui.c
+msgid "General"
+msgstr "通用"
+
+#: src/core/ui.c
+msgid "Appearance"
+msgstr "外观"
+
+#: src/core/ui.c
+msgid "Network"
+msgstr "网络"
+
+#: src/core/ui.c
+msgid "Hotkeys"
+msgstr "快捷键"
+
+#: src/core/ui.c
+msgid "Apps"
+msgstr "应用"
+
+#: src/core/ui.c
+msgid "Device"
+msgstr "设备"
+
+#: src/core/ui.c
+msgid "Version"
+msgstr "版本"
+
+#: src/core/ui.c
+msgid "Display"
+msgstr "屏幕"
+
+#: src/core/ui.c
+msgid "Battery"
+msgstr "电池"
+
+#: src/core/ui.c
+msgid "Memory"
+msgstr "内存"
+
+#: src/core/ui.c
+msgid "Menu"
+msgstr "菜单"
+
+#: src/core/ui.c
+msgid "A Play    B Back    L/R Page    L2/R2 Letter"
+msgstr "A 开始    B 返回    L/R 翻页    L2/R2 字母"
+
+#: src/core/ui.c
+msgid "A Open    Start Settings    Power Off"
+msgstr "A 打开    Start 设置    Power 关机"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "A Open    B Back"
+msgstr "A 打开    B 返回"
+
+#: src/core/ui.c
+msgid "A Reset    B Back"
+msgstr "A 重置    B 返回"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Left/Right Change    B Back"
+msgstr "左/右 更改    B 返回"
+
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/switcher.c
+#: src/features/update_screen.c src/features/xfer_screen.c
+msgid "B Back"
+msgstr "B 返回"
+
+#: src/core/ui.c
+msgid "A Change    X Clear    B Back"
+msgstr "A 更改    X 清除    B 返回"
+
+#: src/core/ui.c
+msgid "A Change    B Back"
+msgstr "A 更改    B 返回"
+
+#: src/core/ui.c
+msgid "Hold B  Back"
+msgstr "按住 B  返回"
+
+#: src/core/ui.c src/features/update_screen.c
+msgid "A Install    B Back"
+msgstr "A 安装    B 返回"
+
+#: src/core/ui.c
+msgid "Reading the card..."
+msgstr "正在读取存储卡..."
+
+#: src/core/ui.c
+msgid "No games yet."
+msgstr "还没有游戏。"
+
+#: src/core/ui.c
+msgid "This folder is empty."
+msgstr "此文件夹为空。"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Can't open folder"
+msgstr "无法打开文件夹"
+
+#: src/core/ui.c
+#, c-format
+msgid "Reading... %u"
+msgstr "正在读取... %u"
+
+#: src/core/ui.c
+msgid "Restarting..."
+msgstr "正在重启..."
+
+#: src/core/ui.c
+msgid "Powering off..."
+msgstr "正在关机..."
+
+#: src/core/ui.c
+msgid "Starting"
+msgstr "正在启动"
+
+#: src/core/ui.c
+msgid "Resuming"
+msgstr "正在恢复"
+
+#: src/core/ui.c src/features/grid.c
+msgid "Settings"
+msgstr "设置"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Files"
+msgstr "文件"
+
+#: src/core/ui.c src/features/xfer_screen.c
+msgid "File transfer"
+msgstr "文件传输"
+
+#: src/core/ui.c src/features/update_screen.c
+msgid "Update"
+msgstr "更新"
+
+#: src/core/ui.c
+msgid "About"
+msgstr "关于"
+
+#: src/core/ui.c
+msgid "Input test"
+msgstr "按键测试"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Folders"
+msgstr "文件夹"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Devices"
+msgstr "设备"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Device ID"
+msgstr "设备ID"
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Web page"
+msgstr "网页"
+
+#: src/core/ui.c
+msgid "Power off?"
+msgstr "关机？"
+
+#: src/core/ui.c
+msgid "A Yes     X Restart     B No"
+msgstr "A 是     X 重启     B 否"
+
+#: src/core/ui.c
+msgid "Reset RetroArch settings?"
+msgstr "重置RetroArch设置？"
+
+#: src/core/ui.c
+msgid "Saved settings, overrides and remaps go."
+msgstr "将删除已保存的设置、覆盖和按键映射。"
+
+#: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
+#: src/features/wifi_screen.c
+msgid "A Yes     B No"
+msgstr "A 是     B 否"
+
+#: src/core/ui.c
+msgid "Set time automatically"
+msgstr "自动设置时间"
+
+#: src/core/ui.c
+msgid "Open RetroArch"
+msgstr "打开RetroArch"
+
+#: src/core/ui.c
+msgid "Reset RetroArch"
+msgstr "重置RetroArch"
+
+#: src/core/ui.c
+msgid "Install PortMaster"
+msgstr "安装PortMaster"
+
+#: src/core/ui.c
+msgid "Reset to defaults"
+msgstr "恢复默认设置"
+
+#: src/core/ui.c
+#, c-format
+msgid "%s in use"
+msgstr "%s已占用"
+
+#: src/core/ui.c
+#, c-format
+msgid "Used by %s"
+msgstr "已被%s占用"
+
+#: src/core/ui.c
+msgid "Reset hotkeys?"
+msgstr "重置快捷键？"
+
+#: src/core/ui.c
+msgid "Press a button"
+msgstr "请按下按键"
+
+#: src/core/ui.c
+msgid "All hotkeys go back to their defaults."
+msgstr "所有快捷键将恢复默认。"
+
+#: src/core/ui.c src/features/files_screen.c src/features/update_screen.c
+msgid "B Cancel"
+msgstr "B 取消"
+
+#: src/core/ui.c
+msgid "A Swap    B Cancel"
+msgstr "A 交换    B 取消"
+
+#: src/core/ui.c
+#, c-format
+msgid "%s is the hotkey button"
+msgstr "%s是快捷键按钮"
+
+#: src/core/ui.c
+msgid "Set in retroarch-append.cfg"
+msgstr "已在retroarch-append.cfg中设置"
+
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Restart needed"
+msgstr "需要重启"
+
+#: src/core/ui.c src/features/bt.c src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Turning on..."
+msgstr "正在开启..."
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Syncing..."
+msgstr "正在同步..."
+
+#: src/core/ui.c src/features/netapps_screen.c
+msgid "Sign in"
+msgstr "登录"
+
+#: src/core/ui.c
+#, c-format
+msgid "root@%s, password paperplane"
+msgstr "root@%s，密码：paperplane"
+
+#: src/core/ui.c
+msgid "Manage files on the card"
+msgstr "管理存储卡上的文件"
+
+#: src/core/ui.c
+msgid "Copy files over Wi-Fi"
+msgstr "通过Wi-Fi复制文件"
+
+#: src/core/ui.c
+msgid "Saved settings in use"
+msgstr "正在使用已保存的设置"
+
+#: src/core/ui.c
+msgid "Defaults in use"
+msgstr "正在使用默认设置"
+
+#: src/core/ui.c
+msgid "Download over Wi-Fi"
+msgstr "通过Wi-Fi下载"
+
+#: src/core/ui.c
+#, c-format
+msgid "%lld MB used of %lld MB"
+msgstr "已用%lld MB，共%lld MB"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Unknown"
+msgstr "未知"
+
+#: src/core/ui.c src/features/carousel.c
+#, c-format
+msgid "%d game"
+msgid_plural "%d games"
+msgstr[0] "%d个游戏"
+
+#: src/core/ui.c
+#, c-format
+msgid "root@%.*s, password paperplane"
+msgstr "root@%.*s，密码：paperplane"
+
+#: src/core/ui.c src/features/files_screen.c
+msgid "Reading..."
+msgstr "正在读取..."
+
+#: src/features/bt_screen.c
+msgid "A Pair  X Scan  Y Forget  B Back"
+msgstr "A 配对  X 扫描  Y 移除  B 返回"
+
+#: src/features/bt_screen.c
+msgid "Put the controller in pairing mode."
+msgstr "请将手柄设为配对模式。"
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "It goes from the paired devices."
+msgstr "将从已配对设备中移除。"
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Turning off..."
+msgstr "正在关闭..."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Scanning..."
+msgstr "正在扫描..."
+
+#: src/features/bt_screen.c
+msgid "Pairing..."
+msgstr "正在配对..."
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "Connecting..."
+msgstr "正在连接..."
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Connected."
+msgstr "已连接。"
+
+#: src/features/bt_screen.c
+msgid "Could not pair."
+msgstr "配对失败。"
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+msgid "Could not connect."
+msgstr "连接失败。"
+
+#: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Connected"
+msgstr "已连接"
+
+#: src/features/bt_screen.c src/features/netapps_screen.c
+msgid "Paired"
+msgstr "已配对"
+
+#: src/features/bt_screen.c src/features/wifi_screen.c
+#, c-format
+msgid "Forget %.*s?"
+msgstr "移除%.*s？"
+
+#: src/features/carousel.c
+#, c-format
+msgid "%s · %s"
+msgstr "%s · %s"
+
+#: src/features/fileops.c
+msgid "Enter a name"
+msgstr "请输入名称"
+
+#: src/features/fileops.c
+msgid "Invalid name"
+msgstr "名称无效"
+
+#: src/features/fileops.c
+msgid "Can't contain \" * / : < > ? \\ |"
+msgstr "不能包含 \" * / : < > ? \\ |"
+
+#: src/features/fileops.c
+msgid "Can't end with a dot or space"
+msgstr "不能以句点或空格结尾"
+
+#: src/features/fileops.c src/features/keyboard.c
+msgid "Name too long"
+msgstr "名称过长"
+
+#: src/features/fileops.c src/features/keyboard.c
+msgid "Done"
+msgstr "完成"
+
+#: src/features/fileops.c
+msgid "Cancelled"
+msgstr "已取消"
+
+#: src/features/fileops.c
+msgid "Invalid location"
+msgstr "位置无效"
+
+#: src/features/fileops.c src/features/files_screen.c
+msgid "Protected item"
+msgstr "受保护的项目"
+
+#: src/features/fileops.c
+msgid "Name already in use"
+msgstr "名称已存在"
+
+#: src/features/fileops.c
+msgid "Item not found"
+msgstr "找不到项目"
+
+#: src/features/fileops.c
+msgid "Not a folder"
+msgstr "不是文件夹"
+
+#: src/features/fileops.c
+msgid "Not enough space"
+msgstr "空间不足"
+
+#: src/features/fileops.c
+msgid "File too large (max 4 GB)"
+msgstr "文件过大（上限4 GB）"
+
+#: src/features/fileops.c
+msgid "Can't move a folder into itself"
+msgstr "无法将文件夹移入其自身"
+
+#: src/features/fileops.c
+msgid "Already in this folder"
+msgstr "已在此文件夹中"
+
+#: src/features/fileops.c
+msgid "Unsupported file type"
+msgstr "不支持的文件类型"
+
+#: src/features/fileops.c
+msgid "Path too long"
+msgstr "路径过长"
+
+#: src/features/fileops.c
+msgid "Card error"
+msgstr "存储卡错误"
+
+#: src/features/fileops.c
+msgid "Something went wrong"
+msgstr "出错了"
+
+#: src/features/fileops.c
+msgid "Can't copy a folder into itself"
+msgstr "无法将文件夹复制到其自身"
+
+#: src/features/fileops.c src/features/files_screen.c
+msgid "Protected"
+msgstr "受保护"
+
+#: src/features/fileops.c
+msgid "Name taken"
+msgstr "重名"
+
+#: src/features/fileops.c
+msgid "Not found"
+msgstr "未找到"
+
+#: src/features/fileops.c
+msgid "No space"
+msgstr "空间不足"
+
+#: src/features/fileops.c
+msgid "Too large"
+msgstr "文件过大"
+
+#: src/features/fileops.c
+msgid "Into itself"
+msgstr "目标为自身"
+
+#: src/features/fileops.c
+msgid "Same folder"
+msgstr "同一文件夹"
+
+#: src/features/fileops.c
+msgid "Unsupported"
+msgstr "不支持"
+
+#: src/features/fileops.c
+msgid "Error"
+msgstr "错误"
+
+#: src/features/files_screen.c
+msgid "Copy"
+msgstr "复制"
+
+#: src/features/files_screen.c
+msgid "Move"
+msgstr "移动"
+
+#: src/features/files_screen.c
+msgid "Rename"
+msgstr "重命名"
+
+#: src/features/files_screen.c
+msgid "Delete"
+msgstr "删除"
+
+#: src/features/files_screen.c
+msgid "Info"
+msgstr "详细信息"
+
+#: src/features/files_screen.c
+msgid "New folder"
+msgstr "新建文件夹"
+
+#: src/features/files_screen.c
+msgid "Paste here"
+msgstr "粘贴到此处"
+
+#: src/features/files_screen.c
+msgid "Select all"
+msgstr "全选"
+
+#: src/features/files_screen.c
+msgid "Deselect all"
+msgstr "取消全选"
+
+#: src/features/files_screen.c
+msgid "Can't open Files"
+msgstr "无法打开文件"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Skipped: %u"
+msgstr "已跳过：%u"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Skipped: %u (%s)"
+msgstr "已跳过：%u（%s）"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "two sentences"
+msgid "%s. %s"
+msgstr "%s。%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Cancelled. %u of %zu copied"
+msgstr "已取消。已复制%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Stopped. %u of %zu moved"
+msgstr "已停止。已移动%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Stopped. %u of %zu deleted"
+msgstr "已停止。已删除%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu copied"
+msgstr "已复制%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu moved"
+msgstr "已移动%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u of %zu deleted"
+msgstr "已删除%u/%zu"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u copied (%u renamed)"
+msgid_plural "%u copied (%u renamed)"
+msgstr[0] "已复制%u（重命名%u）"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u copied"
+msgid_plural "%u copied"
+msgstr[0] "已复制%u"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u moved"
+msgid_plural "%u moved"
+msgstr[0] "已移动%u"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u deleted"
+msgid_plural "%u deleted"
+msgstr[0] "已删除%u"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copied as %s"
+msgstr "已复制为%s"
+
+#: src/features/files_screen.c
+msgid "Copied"
+msgstr "已复制"
+
+#: src/features/files_screen.c
+msgid "Moved"
+msgstr "已移动"
+
+#: src/features/files_screen.c
+msgid "Renamed"
+msgstr "已重命名"
+
+#: src/features/files_screen.c
+msgid "Deleted"
+msgstr "已删除"
+
+#: src/features/files_screen.c
+msgid "Folder created"
+msgstr "已创建文件夹"
+
+#: src/features/files_screen.c
+msgid "Copy cancelled"
+msgstr "已取消复制"
+
+#: src/features/files_screen.c
+msgid "Delete stopped"
+msgstr "已停止删除"
+
+#: src/features/files_screen.c
+msgid "Read-only folder"
+msgstr "只读文件夹"
+
+#: src/features/files_screen.c
+msgid "Nothing selected"
+msgstr "未选择任何项目"
+
+#: src/features/files_screen.c
+msgid "Nothing to paste"
+msgstr "没有可粘贴的内容"
+
+#: src/features/files_screen.c
+msgid "This folder is empty"
+msgstr "此文件夹为空"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Rename %s"
+msgstr "重命名%s"
+
+#: src/features/files_screen.c
+msgid "Not enough memory"
+msgstr "内存不足"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copy %s"
+msgstr "复制%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Move %s"
+msgstr "移动%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copy %zu item"
+msgid_plural "Copy %zu items"
+msgstr[0] "复制%zu项"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Move %zu item"
+msgid_plural "Move %zu items"
+msgstr[0] "移动%zu项"
+
+#: src/features/files_screen.c
+msgid "Selection cleared"
+msgstr "已清除选择"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected    Start Paste    Y Actions    %s"
+msgid_plural "%d selected    Start Paste    Y Actions    %s"
+msgstr[0] "已选%d项    Start 粘贴    Y 操作    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected    Select Mark    Y Actions    %s"
+msgid_plural "%d selected    Select Mark    Y Actions    %s"
+msgstr[0] "已选%d项    Select 标记    Y 操作    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Start Paste    Select Mark    Y Actions    %s"
+msgstr "Start 粘贴    Select 标记    Y 操作    %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "A Open    Select Mark    Y Actions    %s"
+msgstr "A 打开    Select 标记    Y 操作    %s"
+
+#: src/features/files_screen.c
+msgid "B Close"
+msgstr "B 关闭"
+
+#: src/features/files_screen.c
+msgid "Cancelling..."
+msgstr "正在取消..."
+
+#: src/features/files_screen.c
+msgid "A Choose    B Close"
+msgstr "A 选择    B 关闭"
+
+#: src/features/files_screen.c
+msgid "Link"
+msgstr "链接"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%d selected"
+msgid_plural "%d selected"
+msgstr[0] "已选%d项"
+
+#: src/features/files_screen.c
+msgid "Type"
+msgstr "类型"
+
+#: src/features/files_screen.c
+msgid "Size"
+msgstr "大小"
+
+#: src/features/files_screen.c
+msgid "Contains"
+msgstr "包含"
+
+#: src/features/files_screen.c
+msgid "Modified"
+msgstr "修改时间"
+
+#: src/features/files_screen.c
+msgid "Where"
+msgstr "位置"
+
+#: src/features/files_screen.c
+msgid "Status"
+msgstr "状态"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s free"
+msgstr "剩余%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Delete %zu item?"
+msgid_plural "Delete %zu items?"
+msgstr[0] "删除%zu项？"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Copying %zu item"
+msgid_plural "Copying %zu items"
+msgstr[0] "正在复制%zu项"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Moving %zu item"
+msgid_plural "Moving %zu items"
+msgstr[0] "正在移动%zu项"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Deleting %zu item"
+msgid_plural "Deleting %zu items"
+msgstr[0] "正在删除%zu项"
+
+#: src/features/files_screen.c
+msgid "Copying"
+msgstr "正在复制"
+
+#: src/features/files_screen.c
+msgid "Deleting"
+msgstr "正在删除"
+
+#: src/features/files_screen.c src/features/xfer_screen.c
+msgid "Stopping..."
+msgstr "正在停止..."
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Item %u of %u: "
+msgstr "项目%u/%u："
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%llu of %llu files and folders"
+msgstr "%llu/%llu个文件和文件夹"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%llu of %llu moved"
+msgstr "已移动%llu/%llu"
+
+#: src/features/files_screen.c src/features/xfer_screen.c
+#, c-format
+msgid "%s of %s"
+msgstr "%s/%s"
+
+#: src/features/files_screen.c
+msgid "Checking free space..."
+msgstr "正在检查可用空间..."
+
+#: src/features/files_screen.c
+msgid "Counting..."
+msgstr "正在统计..."
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s (%s bytes)"
+msgstr "%s（%s字节）"
+
+#: src/features/files_screen.c
+msgid "Read-only"
+msgstr "只读"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%zu item"
+msgid_plural "%zu items"
+msgstr[0] "%zu项"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Delete %s?"
+msgstr "删除%s？"
+
+#: src/features/files_screen.c
+msgid "Folder"
+msgstr "文件夹"
+
+#: src/features/files_screen.c
+msgid "File"
+msgstr "文件"
+
+#: src/features/files_screen.c src/features/hotkeys.c
+msgid "Other"
+msgstr "其他"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s (incomplete)"
+msgstr "%s（不完整）"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "Counting... %s"
+msgstr "正在统计... %s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s file"
+msgid_plural "%s files"
+msgstr[0] "%s个文件"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s folder"
+msgid_plural "%s folders"
+msgstr[0] "%s个文件夹"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%u other"
+msgid_plural "%u other"
+msgstr[0] "%u个其他"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "list"
+msgid "%s, %s, %s"
+msgstr "%s、%s、%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgctxt "list"
+msgid "%s, %s"
+msgstr "%s、%s"
+
+#: src/features/files_screen.c
+#, c-format
+msgid "%s  (Read-only)"
+msgstr "%s（只读）"
+
+#: src/features/hotkeys.c
+msgid "Hotkey button"
+msgstr "快捷键按钮"
+
+#: src/features/hotkeys.c
+msgid "Fast forward (hold)"
+msgstr "快进（按住）"
+
+#: src/features/hotkeys.c
+msgid "Fast forward (toggle)"
+msgstr "快进（切换）"
+
+#: src/features/hotkeys.c
+msgid "Save state"
+msgstr "即时存档"
+
+#: src/features/hotkeys.c
+msgid "Load state"
+msgstr "即时读档"
+
+#: src/features/hotkeys.c
+msgid "State slot -"
+msgstr "存档位 -"
+
+#: src/features/hotkeys.c
+msgid "State slot +"
+msgstr "存档位 +"
+
+#: src/features/hotkeys.c
+msgid "Show FPS"
+msgstr "显示FPS"
+
+#: src/features/hotkeys.c
+msgid "Screenshot"
+msgstr "截图"
+
+#: src/features/hotkeys.c
+msgid "RetroArch menu"
+msgstr "RetroArch菜单"
+
+#: src/features/hotkeys.c
+msgid "Quit game"
+msgstr "退出游戏"
+
+#: src/features/hotkeys.c
+msgid "Up"
+msgstr "上"
+
+#: src/features/hotkeys.c
+msgid "Down"
+msgstr "下"
+
+#: src/features/hotkeys.c
+msgid "Left"
+msgstr "左"
+
+#: src/features/hotkeys.c
+msgid "Right"
+msgstr "右"
+
+#: src/features/hotkeys.c
+msgid "Not set"
+msgstr "未设置"
+
+#: src/features/input_test.c
+msgid "Left stick"
+msgstr "左摇杆"
+
+#: src/features/input_test.c
+msgid "Right stick"
+msgstr "右摇杆"
+
+#: src/features/input_test.c
+msgid "Vol +"
+msgstr "音量+"
+
+#: src/features/input_test.c
+msgid "Vol -"
+msgstr "音量-"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "At most %d character"
+msgid_plural "At most %d characters"
+msgstr[0] "最多%d个字符"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "At least %d characters"
+msgid_plural "At least %d characters"
+msgstr[0] "至少%d个字符"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift"
+msgstr "A 输入  B 删除  Start 完成  Select 取消  X Shift"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift  Y Show"
+msgstr "A 输入  B 删除  Start 完成  Select 取消  X Shift  Y 显示"
+
+#: src/features/keyboard.c
+msgid "A Type  B Del  Start Done  Select Cancel  X Shift  Y Hide"
+msgstr "A 输入  B 删除  Start 完成  Select 取消  X Shift  Y 隐藏"
+
+#: src/features/keyboard.c
+msgid "Shift"
+msgstr "Shift"
+
+#: src/features/keyboard.c
+msgid "Space"
+msgstr "空格"
+
+#: src/features/keyboard.c
+msgid "Del"
+msgstr "删除"
+
+#: src/features/keyboard.c
+msgid "Show"
+msgstr "显示"
+
+#: src/features/keyboard.c
+msgid "Hide"
+msgstr "隐藏"
+
+#: src/features/keyboard.c
+msgid "Cancel"
+msgstr "取消"
+
+#: src/features/keyboard.c
+#, c-format
+msgid "%d to %d character"
+msgid_plural "%d to %d characters"
+msgstr[0] "%d至%d个字符"
+
+#: src/features/keyboard.c
+msgid "L1 R1 Cursor"
+msgstr "L1 R1 光标"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "A Open Wi-Fi    B Back"
+msgstr "A Wi-Fi设置    B 返回"
+
+#: src/features/netapps_screen.c
+msgid "X Sign out    B Back"
+msgstr "X 退出登录    B 返回"
+
+#: src/features/netapps_screen.c
+msgid "A Sync    B Back"
+msgstr "A 同步    B 返回"
+
+#: src/features/netapps_screen.c
+msgid "A Accept    Y Decline    B Back"
+msgstr "A 接受    Y 拒绝    B 返回"
+
+#: src/features/netapps_screen.c
+msgid "A Pair  X Show ID  Y Forget  B Back"
+msgstr "A 配对  X 显示ID  Y 移除  B 返回"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Starting..."
+msgstr "正在启动..."
+
+#: src/features/netapps_screen.c
+msgid "Not signed in"
+msgstr "未登录"
+
+#: src/features/netapps_screen.c
+msgid "Waiting for approval"
+msgstr "等待批准"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Wi-Fi not connected"
+msgstr "Wi-Fi未连接"
+
+#: src/features/netapps_screen.c
+msgid "Can't start Tailscale"
+msgstr "无法启动Tailscale"
+
+#: src/features/netapps_screen.c src/features/update_screen.c
+msgid "Up to date"
+msgstr "已是最新"
+
+#: src/features/netapps_screen.c
+msgid "No devices"
+msgstr "没有设备"
+
+#: src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Not connected"
+msgstr "未连接"
+
+#: src/features/netapps_screen.c
+msgid "Can't start Syncthing"
+msgstr "无法启动Syncthing"
+
+#: src/features/netapps_screen.c
+msgctxt "folder"
+msgid "On"
+msgstr "开"
+
+#: src/features/netapps_screen.c
+msgctxt "folder"
+msgid "Off"
+msgstr "关"
+
+#: src/features/netapps_screen.c
+msgid "Scan to sign in"
+msgstr "扫码登录"
+
+#: src/features/netapps_screen.c
+msgid "Name"
+msgstr "名称"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Address"
+msgstr "地址"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "%d new"
+msgid_plural "%d new"
+msgstr[0] "新增%d"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "%d connected"
+msgid_plural "%d connected"
+msgstr[0] "已连接%d"
+
+#: src/features/netapps_screen.c
+msgid "New"
+msgstr "新"
+
+#: src/features/netapps_screen.c
+msgid "Sign out of Tailscale?"
+msgstr "退出Tailscale登录？"
+
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "User"
+msgstr "用户"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Sync %s from %s?"
+msgstr "从%2$s同步%1$s？"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Pair %s?"
+msgstr "配对%s？"
+
+#: src/features/netapps_screen.c
+#, c-format
+msgid "Forget %s?"
+msgstr "移除%s？"
+
+#: src/features/netapps_screen.c
+msgid "Sync now"
+msgstr "立即同步"
+
+#: src/features/ports.c
+msgid "PortMaster installed"
+msgstr "PortMaster已安装"
+
+#: src/features/ports.c
+msgid "Install failed (No Wi-Fi)"
+msgstr "安装失败（无Wi-Fi）"
+
+#: src/features/ports.c
+msgid "Install failed (Download)"
+msgstr "安装失败（下载出错）"
+
+#: src/features/ports.c
+msgid "Install failed (No space)"
+msgstr "安装失败（空间不足）"
+
+#: src/features/ports.c
+msgid "Install failed"
+msgstr "安装失败"
+
+#: src/features/switcher.h
+msgid "Recent games"
+msgstr "最近游戏"
+
+#: src/features/switcher.h
+msgid "A Resume    Y Restart    X Remove    B Back"
+msgstr "A 继续    Y 重新开始    X 移除    B 返回"
+
+#: src/features/switcher.h
+msgid "No recent games"
+msgstr "暂无最近游戏"
+
+#: src/features/switcher.h
+msgid "Saving..."
+msgstr "正在保存..."
+
+#: src/features/switcher.h
+msgid "Resuming..."
+msgstr "正在恢复..."
+
+#: src/features/theme.c
+msgid "Blue"
+msgstr "蓝色"
+
+#: src/features/theme.c
+msgid "Teal"
+msgstr "青色"
+
+#: src/features/theme.c
+msgid "Green"
+msgstr "绿色"
+
+#: src/features/theme.c
+msgid "Amber"
+msgstr "琥珀色"
+
+#: src/features/theme.c
+msgid "Rose"
+msgstr "玫瑰色"
+
+#: src/features/theme.c
+msgid "Violet"
+msgstr "紫色"
+
+#: src/features/update_screen.c
+msgid "Checking..."
+msgstr "正在检查..."
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Update file found · %s"
+msgstr "找到更新文件 · %s"
+
+#: src/features/update_screen.c
+msgid "No update file"
+msgstr "没有更新文件"
+
+#: src/features/update_screen.c
+msgid "Update file not valid"
+msgstr "更新文件无效"
+
+#: src/features/update_screen.c
+msgid "Not for this device"
+msgstr "不适用于此设备"
+
+#: src/features/update_screen.c
+msgid "Reflash needed"
+msgstr "需要重新刷机"
+
+#: src/features/update_screen.c
+msgid "Update not installed"
+msgstr "更新未安装"
+
+#: src/features/update_screen.c
+msgid "Battery low: connect the charger"
+msgstr "电量低：请连接充电器"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Installing... %d%%"
+msgstr "正在安装... %d%%"
+
+#: src/features/update_screen.c
+msgid "Restarting"
+msgstr "正在重启"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Updated to %s"
+msgstr "已更新至%s"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Update available · %s"
+msgstr "有可用更新 · %s"
+
+#: src/features/update_screen.c
+#, c-format
+msgid "Downloading... %d%%"
+msgstr "正在下载... %d%%"
+
+#: src/features/update_screen.c
+msgid "Wi-Fi is off"
+msgstr "Wi-Fi已关闭"
+
+#: src/features/update_screen.c
+msgid "Can't connect"
+msgstr "无法连接"
+
+#: src/features/update_screen.c
+msgid "Not enough space on GAMES"
+msgstr "GAMES空间不足"
+
+#: src/features/update_screen.c
+msgid "X Check for updates    B Back"
+msgstr "X 检查更新    B 返回"
+
+#: src/features/update_screen.c
+msgid "A Install    X Check for updates    B Back"
+msgstr "A 安装    X 检查更新    B 返回"
+
+#: src/features/update_screen.c
+msgid "A Download    B Back"
+msgstr "A 下载    B 返回"
+
+#: src/features/update_screen.c
+msgid "A Download    X Check for updates    B Back"
+msgstr "A 下载    X 检查更新    B 返回"
+
+#: src/features/wifi_screen.c
+msgid "It goes from the saved networks."
+msgstr "将从已保存的网络中移除。"
+
+#: src/features/wifi_screen.c
+msgid "Wrong password."
+msgstr "密码错误。"
+
+#: src/features/wifi_screen.c
+msgid "Network not found."
+msgstr "找不到网络。"
+
+#: src/features/wifi_screen.c
+msgid "No address (DHCP)."
+msgstr "无法获取地址（DHCP）。"
+
+#: src/features/wifi_screen.c
+msgid "The network refused the connection."
+msgstr "网络拒绝了连接。"
+
+#: src/features/wifi_screen.c
+msgid "Could not connect: no answer in time."
+msgstr "连接失败：响应超时。"
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi is off."
+msgstr "Wi-Fi已关闭。"
+
+#: src/features/wifi_screen.c
+msgid "The password must be 8 to 63 characters."
+msgstr "密码须为8至63个字符。"
+
+#: src/features/wifi_screen.c
+msgid "This network's name can't be used."
+msgstr "无法使用此网络名称。"
+
+#: src/features/wifi_screen.c
+msgid "Connecting was interrupted."
+msgstr "连接被中断。"
+
+#: src/features/wifi_screen.c
+msgid "WPA3-only networks are not supported."
+msgstr "不支持仅限WPA3的网络。"
+
+#: src/features/wifi_screen.c
+msgid "Enterprise (802.1X) networks are not supported."
+msgstr "不支持企业级（802.1X）网络。"
+
+#: src/features/wifi_screen.c
+msgid "WEP networks are not supported."
+msgstr "不支持WEP网络。"
+
+#: src/features/wifi_screen.c
+msgid "This network's security is not supported."
+msgstr "不支持此网络的安全类型。"
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi did not turn on. See the boot log."
+msgstr "Wi-Fi未能开启。请查看启动日志。"
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi did not turn off."
+msgstr "Wi-Fi未能关闭。"
+
+#: src/features/wifi_screen.c
+msgid "The scan did not start."
+msgstr "扫描未能启动。"
+
+#: src/features/wifi_screen.c
+msgid "ppwifi did not answer."
+msgstr "ppwifi无响应。"
+
+#: src/features/wifi_screen.c
+msgid "No address"
+msgstr "无地址"
+
+#: src/features/wifi_screen.c
+msgid "Not supported"
+msgstr "不支持"
+
+#: src/features/wifi_screen.c
+msgid "Connecting"
+msgstr "正在连接"
+
+#: src/features/wifi_screen.c
+msgid "Saved"
+msgstr "已保存"
+
+#: src/features/wifi_screen.c
+msgid "Turn Wi-Fi on to see the networks in range."
+msgstr "开启Wi-Fi以查看附近的网络。"
+
+#: src/features/wifi_screen.c
+msgid "Looking for networks..."
+msgstr "正在搜索网络..."
+
+#: src/features/wifi_screen.c
+msgid "No networks found. X looks again."
+msgstr "未找到网络。按X重新搜索。"
+
+#: src/features/wifi_screen.c
+msgid "Could not start ppwifi. See PaperPlane/logs."
+msgstr "无法启动ppwifi。请查看PaperPlane/logs。"
+
+#: src/features/wifi_screen.c
+msgid "Wi-Fi error. Restart to use Wi-Fi"
+msgstr "Wi-Fi出错。请重启以使用Wi-Fi"
+
+#: src/features/wifi_screen.c
+msgid "Already connected."
+msgstr "已连接。"
+
+#: src/features/wifi_screen.c
+msgid "Getting an address..."
+msgstr "正在获取地址..."
+
+#: src/features/wifi_screen.c
+msgid "Forgetting..."
+msgstr "正在移除..."
+
+#: src/features/wifi_screen.c
+msgid "A Connect    X Rescan    Y Forget    B Back"
+msgstr "A 连接    X 重新扫描    Y 移除    B 返回"
+
+#: src/features/wifi_screen.c
+msgid "A Connect    X Rescan    B Back"
+msgstr "A 连接    X 重新扫描    B 返回"
+
+#: src/features/wifi_screen.c
+msgid "A Switch off    X Rescan    B Back"
+msgstr "A 关闭    X 重新扫描    B 返回"
+
+#: src/features/wifi_screen.c
+msgid "A Switch off    B Back"
+msgstr "A 关闭    B 返回"
+
+#: src/features/wifi_screen.c
+msgid "A Switch on    B Back"
+msgstr "A 开启    B 返回"
+
+#: src/features/wifi_screen.c
+#, c-format
+msgid "Password for %s"
+msgstr "%s的密码"
+
+#: src/features/wifi_screen.c
+#, c-format
+msgid "Connecting to %s..."
+msgstr "正在连接%s..."
+
+#: src/features/xfer_screen.c
+msgid "Password"
+msgstr "密码"
+
+#: src/features/xfer_screen.c
+msgid "Can't start file transfer"
+msgstr "无法启动文件传输"
+
+#: src/features/xfer_screen.c
+msgid "Receiving "
+msgstr "正在接收 "
+
+#: src/features/xfer_screen.c
+#, c-format
+msgid "Connected: %d"
+msgstr "已连接：%d"
+
+#: src/features/xfer_screen.c
+#, c-format
+msgid "Received: %u"
+msgstr "已接收：%u"

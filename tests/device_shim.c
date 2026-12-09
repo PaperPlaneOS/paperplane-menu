@@ -116,6 +116,8 @@ int __wrap_open(const char *path, int flags, ...)
 		mode = 0644;
 	} else if (!strncmp(path, "/dev/input/event", 16)) {
 		k = (enum kind)(K_EV0 + (path[16] - '0'));
+	} else if (!strncmp(path, "/frontend/", 10)) {
+		shim_log("open %s\n", path); /* the frontend's own files: a language's catalogue, the Chinese glyphs */
 	}
 	int fd = __real_open(use, flags, mode);
 	if (fd >= 0 && fd < 1024) g_kind[fd] = k;

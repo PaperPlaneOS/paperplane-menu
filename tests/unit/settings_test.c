@@ -384,7 +384,11 @@ void test_settings_language(void)
 	pp_setting_value(&s, SET_LANGUAGE, v, sizeof v);
 	CHECK_STR(v, "Español");
 	CHECK(pp_setting_step(&s, SET_LANGUAGE, 1)); CHECK_EQ(s.language, PP_LANG_PT);
+	CHECK(pp_setting_step(&s, SET_LANGUAGE, 1)); CHECK_EQ(s.language, PP_LANG_ZH);
+	pp_setting_value(&s, SET_LANGUAGE, v, sizeof v);
+	CHECK_STR(v, "简体中文");
 	CHECK(pp_setting_step(&s, SET_LANGUAGE, 1)); CHECK_EQ(s.language, PP_LANG_EN);
+	CHECK(pp_setting_step(&s, SET_LANGUAGE, -1)); CHECK_EQ(s.language, PP_LANG_ZH);
 	CHECK(pp_setting_step(&s, SET_LANGUAGE, -1)); CHECK_EQ(s.language, PP_LANG_PT);
 	CHECK_STR(pp_setting_label(SET_LANGUAGE), "Language");
 	int n = pp_settings_format(&s, buf, sizeof buf);

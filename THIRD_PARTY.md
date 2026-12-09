@@ -14,6 +14,8 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 | musl | MIT | https://musl.libc.org |
 | QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
 | Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |
+| Noto Sans SC 2.004 Regular, as 1-bit glyphs (`fonts/cjk-sc.bin` beside the menu, a separate file; and the four glyphs of 简体中文 in the menu) | OFL-1.1 (`fonts/OFL-NotoSansSC.txt`) | https://github.com/notofonts/noto-cjk |
+| The 3500 common characters of the Table of General Standard Chinese Characters (`fonts/cjk-tgh-3500.txt`, from the Unihan database's kTGH) | Unicode License v3 | https://www.unicode.org/Public/17.0.0/ucd/ |
 | LZ4 block decoder | BSD-2-Clause | https://github.com/lcdyk0517/Clone-u-boot |
 | FFmpeg 8.0, decoders only | LGPL-2.1-or-later | https://ffmpeg.org |
 | zlib | Zlib | https://zlib.net |
@@ -64,7 +66,7 @@ listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them.
 | Component | Licence | Source |
 | --- | --- | --- |
 | Art Book Next for ES-DE, by Anthony Caccese (adapted) | CC-BY-NC-SA-2.0 | https://github.com/anthonycaccese/art-book-next-es-de |
-| Mulish and Changa One fonts | OFL-1.1 | https://github.com/googlefonts/mulish, https://github.com/google/fonts |
+| Mulish and Changa One fonts; Noto Sans SC Medium (the Chinese characters of the menu's own texts) | OFL-1.1 | https://github.com/googlefonts/mulish, https://github.com/google/fonts, https://github.com/notofonts/noto-cjk |
 
 Included with the permission of its author. Credits for the theme's artwork and fonts are listed in
 `themes/art-book-next/README.txt`.

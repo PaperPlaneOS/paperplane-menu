@@ -5,6 +5,8 @@ Runs out/host/pp-menu-host with a fake display, scripted buttons and a stand-in 
 Frames go to out/test-frames as PNG, seen as the panel would show them.
 Run with: python3 -I tests/test_menu.py"""
 import concurrent.futures
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -7264,6 +7266,7 @@ class TestThemePicker(PickerCase):
 
 
 LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang)
+CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # the Chinese glyphs (python3 -I scripts/build_cjk.py)
 
 
 class TestLanguages(PickerCase):
@@ -7274,11 +7277,12 @@ class TestLanguages(PickerCase):
 
     def setUp(self):
         super().setUp()
-        for code in ("es", "pt"):
+        for code in ("es", "pt", "zh"):
             self.assertTrue(os.path.isfile(os.path.join(LANG_DIR, code + ".mo")), "run make lang")
+        self.assertTrue(os.path.isfile(CJK_FONT), "run python3 -I scripts/build_cjk.py")
 
     def golang(self, script, env=None, pack="all"):
-        e = {"PP_LANG_DIR": LANG_DIR}
+        e = {"PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT}
         e.update(env or {})
         return self.go(script, pack=pack, env=e)
 
@@ -7290,13 +7294,16 @@ class TestLanguages(PickerCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_english_reads_no_catalogue(self):
-        """English, saved or by default: no catalogue is opened (lang.c logs every read, refused or not)."""
+        """English, saved or by default: no catalogue and no glyph file is opened (lang.c and cjk.c log every attempt,
+        refused or not), Settings and its Language row ("English") included."""
         touch(self.settings_path, b"theme=hangar-list\nlanguage=en\n")
-        r = self.golang("waitall\nsnap home\npress START\nsnap settings\nquit\n")
+        r = self.golang("waitall\nsnap home\npress A\nsnap list\npress B\npress START\nsnap settings\nquit\n")
         self.assertNotIn(" language ", r.stdout)
+        self.assertNotIn(" cjk_font ", r.stdout)
         touch(self.settings_path, b"theme=hangar-list\n")
         r = self.golang("waitall\nsnap home2\nquit\n")
         self.assertNotIn(" language ", r.stdout)
+        self.assertNotIn(" cjk_font ", r.stdout)
         self.assertEqual(self.pixels("home"), self.pixels("home2"))
 
     def test_another_language_is_read_before_the_first_screen(self):
@@ -7327,7 +7334,8 @@ class TestLanguages(PickerCase):
         then both are."""
         self.assertFalse(os.path.exists(self.settings_path))
         r = self.golang("waitall\nsnap list\npress DOWN\nsnap list-es\npress A\nsnap picker-es\nsleep 1700\nquit\n")
-        self.assertIn(" language_list shown=1 languages=3\n", r.stdout)
+        self.assertIn(" language_list shown=1 languages=4\n", r.stdout)
+        self.assertNotIn(" cjk_font ", r.stdout)  # 简体中文 in the list: the menu's own glyphs
         self.assertIn(" language_picked lang=es\n", r.stdout)
         self.assertLess(r.stdout.index(" language_list "), r.stdout.index(" theme_picker shown=1 "))
         self.assertNotEqual(self.pixels("list"), self.pixels("list-es"))
@@ -7358,6 +7366,55 @@ class TestLanguages(PickerCase):
         r = self.go("waitall\nquit\n", env={"PP_LANG_DIR": os.path.join(self.tmp, "none")})
         self.assertIn(" language_list shown=0\n", r.stdout)
         self.assertIn(" theme_picker shown=1 ", r.stdout)
+
+    def test_chinese_maps_the_glyph_file_once(self):
+        """Chinese saved: its catalogue read before the first screen, the glyph file mapped once, when the first Chinese
+        text is drawn; the home screen and Settings differ from English's. With no glyph file: the text in Chinese
+        draws as '?', the file tried once."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        self.golang("waitall\nsnap en\npress START\nsnap en-settings\nquit\n")
+        touch(self.settings_path, b"theme=hangar-list\nlanguage=zh\n")
+        r = self.golang("waitall\nsnap zh\npress START\nsnap zh-settings\nquit\n")
+        self.assertEqual(len(re.findall(r" language lang=zh read=1 bytes=\d+ entries=\d+ ms=\d+\n", r.stdout)), 1, r.stdout)
+        self.assertEqual(len(re.findall(r" cjk_font map=1 bytes=\d+ glyphs=\d+ us=\d+\n", r.stdout)), 1, r.stdout)
+        self.assertLess(r.stdout.index(" settings_loaded "), r.stdout.index(" cjk_font map=1 "))
+        self.assertNotEqual(self.pixels("en"), self.pixels("zh"))
+        self.assertNotEqual(self.pixels("en-settings"), self.pixels("zh-settings"))
+        self.keep("zh", "language-07-home-zh")
+        self.keep("zh-settings", "language-08-settings-zh")
+        r = self.golang("waitall\nsnap none\npress START\nsnap none-settings\nquit\n",
+                        env={"PP_CJK_FONT": os.path.join(self.tmp, "none.bin")})
+        self.assertEqual(r.stdout.count(" cjk_font failed=unreadable\n"), 1, r.stdout)
+        self.assertNotEqual(self.pixels("zh"), self.pixels("none"))
+
+    def test_chinese_names_draw_in_english(self):
+        """English with a game named in Chinese: the glyph file is mapped when the name is first drawn, and the name
+        shows (not '?'); full-width ！ is drawn as itself with the file and as '!' without it."""
+        touch(self.settings_path, b"theme=hangar-list\n")
+        touch(os.path.join(self.games, "Roms", "GBA", "测试！.gba"))
+        r = self.golang("waitall\nsnap home\npress A\nsnap list\nquit\n")
+        self.assertEqual(r.stdout.count(" cjk_font map=1 "), 1, r.stdout)
+        self.assertLess(r.stdout.index(" settings_loaded "), r.stdout.index(" cjk_font map=1 "))
+        r = self.golang("waitall\nsnap home-none\npress A\nsnap list-none\nquit\n",
+                        env={"PP_CJK_FONT": os.path.join(self.tmp, "none.bin")})
+        self.assertIn(" cjk_font failed=unreadable\n", r.stdout)
+        self.assertEqual(self.pixels("home"), self.pixels("home-none"))
+        self.assertNotEqual(self.pixels("list"), self.pixels("list-none"))
+        self.keep("list", "language-09-chinese-name-en")
+
+    def test_glyph_file_has_every_character_of_the_catalogue(self):
+        """out/fonts/cjk-sc.bin is the pinned build (fonts/cjk-sc.json) and has a glyph for every wide character of
+        lang/zh.po; its built-in copy (src/core/cjk_builtin.h) is checked by scripts/build_cjk.py."""
+        import build_cjk
+        import lang_mo
+        with open(CJK_FONT, "rb") as fh:
+            data = fh.read()
+        with open(build_cjk.PINS) as fh:
+            self.assertEqual(hashlib.sha256(data).hexdigest(), json.load(fh)["output"])
+        have = build_cjk.records(data)
+        want = {ord(c) for e in lang_mo.parse(os.path.join(ROOT, "lang", "zh.po")) for t in e["msgstr"] for c in t
+                if build_cjk.wide(ord(c))}
+        self.assertEqual(sorted(want - set(have)), [])
 
     def test_settings_row_changes_the_language_at_once(self):
         """Settings > General's first row: Right gives Español and the page in Spanish at once, Right again Português,

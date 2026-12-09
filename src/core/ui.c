@@ -168,11 +168,17 @@ static int title_fits(const char *what, int width)
 enum set_tab { TAB_GENERAL, TAB_APPEARANCE, TAB_NETWORK, TAB_HOTKEYS, TAB_APPS, TAB_COUNT };
 static const char *const g_tab_names[TAB_COUNT] = { N_("General"), N_("Appearance"), N_("Network"), N_("Hotkeys"), N_("Apps") };
 
-/* The clock's columns at its widest: "12:59 pm" in the language's words for am and pm (main.c update_clock). */
+/* The clock's columns at its widest: 12:59 in the language's 12-hour forms (main.c update_clock), never fewer than
+ * "12:59 pm". */
 static int clock_cols(void)
 {
-	int am = (int)pp_text_cols(T("am")), pm = (int)pp_text_cols(T("pm"));
-	return 6 + (am > pm ? am : pm);
+	char t[32];
+	int cols = 8;
+	for (int pm = 0; pm < 2; pm++) {
+		snprintf(t, sizeof t, pm ? T("%d:%02d pm") : T("%d:%02d am"), 12, 59);
+		if ((int)pp_text_cols(t) > cols) cols = (int)pp_text_cols(t);
+	}
+	return cols;
 }
 
 /* About's label column: the style's, or wider where a label of the language needs it (the longest and a column). */
@@ -2471,7 +2477,7 @@ static void read_memory(char *out, size_t len)
 }
 
 /* One About row: its label, and its value on the line beside it, going on to a second line where it
- * is longer (broken at its last space that fits, or cut there), cut with "..." where it is longer
+ * is longer (broken where it may that fits, draw.h pp_text_break, or cut there), cut with "..." where it is longer
  * still. Returns the y under it. */
 static int about_row(int y, const char *label, const char *value)
 {
@@ -2482,14 +2488,11 @@ static int about_row(int y, const char *label, const char *value)
 		pp_text(&pp_font_body, x, y, value, COL_TEXT);
 		return y + LAY.lh;
 	}
-	size_t split = 0;
-	for (size_t i = 1; i < len; i++) {
-		if (value[i] == ' ' && (int)pp_utf8_cols(value, i) <= cols) split = i;
-	}
+	size_t next, split = pp_text_break(value, len, (size_t)cols, &next);
 	const char *rest;
 	if (split) {
 		pp_text_n(&pp_font_body, x, y, cols, value, split, COL_TEXT);
-		rest = value + split + 1;
+		rest = value + next;
 	} else {
 		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, COL_TEXT);
 	}

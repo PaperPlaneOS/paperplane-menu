@@ -16,6 +16,7 @@ const struct pp_lang_info pp_langs[PP_LANG_COUNT] = {
 	[PP_LANG_EN] = { "en", "English" },
 	[PP_LANG_ES] = { "es", "Español" },
 	[PP_LANG_PT] = { "pt", "Português" },
+	[PP_LANG_ZH] = { "zh", "简体中文" },
 };
 
 int pp_lang_find(const char *code)
@@ -25,12 +26,14 @@ int pp_lang_find(const char *code)
 	return -1;
 }
 
-/* The plural form's index for n: English and Spanish one (1) and other; Brazilian Portuguese one (0 and 1) and other.
+/* The plural form's index for n: English and Spanish one (1) and other; Brazilian Portuguese one (0 and 1) and other;
+ * Chinese one form.
  * Each catalogue's header says the same (lang/<code>.po Plural-Forms; tests/test_lang.py checks they agree). */
 static unsigned plural_index(int lang, unsigned long n)
 {
 	switch (lang) {
 	case PP_LANG_PT: return n > 1;
+	case PP_LANG_ZH: return 0;
 	default: return n != 1;
 	}
 }

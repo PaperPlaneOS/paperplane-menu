@@ -31,15 +31,11 @@
 #define LABEL_Y     (pp_layout.label_y)
 #define LINE_H      (pp_layout.label_line_h)
 
-/* Where a label of len bytes breaks: at the last space that leaves a first line of LABEL_COLS
- * or fewer (0: none). Only asked of a label longer than a line. */
-static size_t label_split(const char *s, size_t len)
+/* Where a label of len bytes breaks for a first line of LABEL_COLS or fewer (draw.h pp_text_break; 0: none), and
+ * where its second line starts. Only asked of a label longer than a line. */
+static size_t label_split(const char *s, size_t len, size_t *next)
 {
-	size_t split = 0;
-	for (size_t i = 1; i < len; i++) {
-		if (s[i] == ' ' && pp_utf8_cols(s, i) <= (size_t)LABEL_COLS) split = i;
-	}
-	return split;
+	return pp_text_break(s, len, (size_t)LABEL_COLS, next);
 }
 
 /* The label fits whole: one line, or two broken as drawn (draw_label), with no "...". */
@@ -47,8 +43,8 @@ static int label_whole(const char *s)
 {
 	size_t len = strlen(s);
 	if (pp_utf8_cols(s, len) <= (size_t)LABEL_COLS) return 1;
-	size_t split = label_split(s, len);
-	return split && pp_utf8_cols(s + split + 1, len - split - 1) <= (size_t)LABEL_COLS;
+	size_t next, split = label_split(s, len, &next);
+	return split && pp_utf8_cols(s + next, len - next) <= (size_t)LABEL_COLS;
 }
 
 /* The grid's own rules on top of the layout's (pp_layout_check): its page is the layout's; every
@@ -101,23 +97,23 @@ static void line_centred(int cx, int y, const char *s, size_t bytes, pp_px c, in
 	if (pp_text_fit(&pp_font_body, x, y, LABEL_COLS, s, bytes, c)) *cut = 1;
 }
 
-/* One line if it fits, else broken at the last space that leaves a first line that fits; the
+/* One line if it fits, else broken where it may (label_split) for a first line that fits; the
  * second line ends in "..." if it is still too long. */
 static int draw_label(int cx, int cy, const char *s, pp_px c)
 {
-	size_t len = strlen(s), split;
+	size_t len = strlen(s), split, next;
 	int cut = 0;
 	if (pp_utf8_cols(s, len) <= (size_t)LABEL_COLS) {
 		line_centred(cx, cy + LABEL_Y, s, len, c, &cut);
 		return cut;
 	}
-	split = label_split(s, len);
+	split = label_split(s, len, &next);
 	if (!split) {
 		line_centred(cx, cy + LABEL_Y, s, len, c, &cut);
 		return 1;
 	}
 	line_centred(cx, cy + LABEL_Y, s, split, c, &cut);
-	line_centred(cx, cy + LABEL_Y + LINE_H, s + split + 1, len - split - 1, c, &cut);
+	line_centred(cx, cy + LABEL_Y + LINE_H, s + next, len - next, c, &cut);
 	return cut;
 }
 

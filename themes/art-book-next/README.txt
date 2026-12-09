@@ -29,3 +29,5 @@ Fonts (in the packs): pre-drawn glyphs of
   (https://github.com/googlefonts/mulish), SIL Open Font License 1.1: OFL-Mulish.txt
 - Changa One Italic, Copyright (c) 2011 Eduardo Tunni, with Reserved Font Name "Changa",
   SIL Open Font License 1.1: OFL-ChangaOne.txt
+- Noto Sans SC Medium (the Chinese characters of the menu's own texts, cjk-<px>.ppf), Copyright 2014-2021 Adobe
+  (https://github.com/notofonts/noto-cjk), SIL Open Font License 1.1: OFL-NotoSansSC.txt

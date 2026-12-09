@@ -99,6 +99,13 @@
     "$GLVND_DIR/root"
    ],
    "build": "PaperPlane's library set and Mesa install trees: set GAMES_LIBS, MESA_INSTALL and GLVND_DIR (README.md, \"Build\")"
+  },
+  "cjk-fonts": {
+   "paths": [
+    "out/src/NotoSansSC-Regular.otf",
+    "out/src/NotoSansSC-Medium.otf"
+   ],
+   "build": "sh scripts/fetch_sources.sh"
   }
  },
  "outputs": [
@@ -114,7 +121,9 @@
   "out/frontend-files",
   "out/layout",
   "out/test-frames",
-  "out/tour-h700"
+  "out/tour-h700",
+  "out/fonts",
+  "out/cjk-tools"
  ],
  "prepare": [
   {
@@ -122,10 +131,13 @@
    "argv": [
     "sh",
     "-c",
-    "python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
+    "python3 -I scripts/build_cjk.py && python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
    ],
    "tier": "fast",
-   "limit": 600
+   "limit": 600,
+   "uses": [
+    "cjk-fonts"
+   ]
   },
   {
    "name": "build-host",
@@ -651,7 +663,7 @@
    "argv": [
     "sh",
     "-c",
-    "python3 -I tests/layout_tour.py --check all && python3 -I tests/layout_tour.py --check sizes && python3 -I tests/layout_tour.py --untranslated all"
+    "python3 -I tests/layout_tour.py --check all && python3 -I tests/layout_tour.py --check sizes && python3 -I tests/layout_tour.py --untranslated all && python3 -I tests/layout_tour.py --untranslated all --lang zh"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"

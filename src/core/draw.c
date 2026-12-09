@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 
+#include "cjk.h"
 #include "draw.h"
 #include "font_data.h"
 
@@ -50,8 +51,6 @@ static uint32_t simplify(uint32_t cp)
 	case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: return '-';
 	case 0x2122: return 0xAE; /* no TM glyph */
 	case 0x2026: return '.';
-	case 0xFF01: return '!';
-	case 0xFF1A: return ':';
 	default: return cp;
 	}
 }
@@ -73,8 +72,42 @@ uint32_t pp_utf8_next(const char **pp, const char *end)
 	return c;
 }
 
+/* A wide character's glyph for f (its 24 or 32 cell, doubled as f is), its pixels in x0..x1-1 only. 0, or -1 when it
+ * has none: then the caller draws a narrow stand-in in its first column. */
+static int wide_glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int x0, int x1)
+{
+	const uint8_t *rec = pp_cjk_glyph(cp);
+	if (!rec) return -1;
+	const int s = f->scale, cell = f->h / s, rb = cell == 24 ? 3 : 4, W = pp_screen.w;
+	if (cell != 24 && cell != 32) return -1;
+	const uint8_t *g = rec + (cell == 24 ? 0 : 24 * 3);
+	if (x0 < 0) x0 = 0;
+	if (x1 > W) x1 = W;
+	if (y < 0 || y + f->h > pp_screen.h) return 0;
+	for (int row = 0; row < cell; row++, g += rb) {
+		uint32_t bits = (uint32_t)g[0] << 24 | (uint32_t)g[1] << 16 | (uint32_t)g[2] << 8 | (rb == 4 ? g[3] : 0);
+		for (int col = 0; bits && col < cell; col++, bits <<= 1) {
+			if (!(bits & 0x80000000u)) continue;
+			for (int dx = 0; dx < s; dx++) {
+				int px = x + col * s + dx;
+				if (px < x0 || px >= x1) continue;
+				for (int dy = 0; dy < s; dy++) pp_frame[(size_t)(y + row * s + dy) * W + px] = c;
+			}
+		}
+	}
+	return 0;
+}
+
+/* A wide character with no glyph: full-width ! and : as their ASCII forms, anything else '?'. */
+static uint32_t wide_stand_in(uint32_t cp) { return cp == 0xFF01 ? '!' : cp == 0xFF1A ? ':' : '?'; }
+
 static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
 {
+	if (pp_cp_wide(cp)) {
+		if (x < 0 || x + 2 * f->w > pp_screen.w) return;
+		if (!wide_glyph(f, x, y, cp, c, x, x + 2 * f->w)) return;
+		cp = wide_stand_in(cp);
+	}
 	cp = simplify(cp);
 	if (cp < 32 || cp > 255) cp = '?';
 	const int W = pp_screen.w;
@@ -144,9 +177,13 @@ const char *pp_text_n(const struct pp_font *f, int x, int y, int max_cols, const
 {
 	pp_text_trace(s, bytes);
 	const char *end = s + bytes;
-	for (int col = 0; col < max_cols && s < end && *s; col++) {
+	for (int col = 0; col < max_cols && s < end && *s;) {
+		const char *at = s;
 		uint32_t cp = pp_utf8_next(&s, end);
+		int w = pp_cp_wide(cp) ? 2 : 1;
+		if (col + w > max_cols) return at;
 		glyph(f, x + col * f->w, y, cp, c);
+		col += w;
 	}
 	return s;
 }
@@ -159,8 +196,13 @@ void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c)
 /* A glyph's pixels in x0..x1-1 only. */
 static void glyph_clip(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int x0, int x1)
 {
-	if (x >= x0 && x + f->w <= x1) { glyph(f, x, y, cp, c); return; }
-	if (x + f->w <= x0 || x >= x1) return;
+	const int gw_px = (pp_cp_wide(cp) ? 2 : 1) * f->w;
+	if (x >= x0 && x + gw_px <= x1) { glyph(f, x, y, cp, c); return; }
+	if (x + gw_px <= x0 || x >= x1) return;
+	if (pp_cp_wide(cp)) {
+		if (!wide_glyph(f, x, y, cp, c, x0, x1)) return;
+		cp = wide_stand_in(cp);
+	}
 	cp = simplify(cp);
 	if (cp < 32 || cp > 255) cp = '?';
 	const int W = pp_screen.w, s = f->scale, gh = f->h / s, gw = f->w / s;
@@ -185,9 +227,10 @@ void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const c
 {
 	pp_text_trace(s, bytes);
 	const char *end = s + bytes;
-	for (int gx = x; s < end && *s && gx < x1; gx += f->w) {
+	for (int gx = x; s < end && *s && gx < x1;) {
 		uint32_t cp = pp_utf8_next(&s, end);
 		glyph_clip(f, gx, y, cp, c, x0, x1);
+		gx += (pp_cp_wide(cp) ? 2 : 1) * f->w;
 	}
 }
 
@@ -195,11 +238,55 @@ size_t pp_utf8_cols(const char *s, size_t bytes)
 {
 	const char *end = s + bytes;
 	size_t n = 0;
-	while (s < end && *s) { pp_utf8_next(&s, end); n++; }
+	while (s < end && *s) n += pp_cp_wide(pp_utf8_next(&s, end)) ? 2 : 1;
 	return n;
 }
 
 size_t pp_text_cols(const char *s) { return pp_utf8_cols(s, strlen(s)); }
+
+/* Characters a line may not start with (closing marks and punctuation), and may not end with (opening marks). */
+static int no_line_start(uint32_t cp)
+{
+	static const uint32_t set[] = { ',', '.', ';', ':', '!', '?', ')', ']', '}', '%', 0x00B7, 0x2019, 0x201D, 0x2026,
+	                                0x3001, 0x3002, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015, 0x30FC, 0xFF01,
+	                                0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D };
+	for (size_t i = 0; i < sizeof set / sizeof set[0]; i++)
+		if (set[i] == cp) return 1;
+	return 0;
+}
+
+static int no_line_end(uint32_t cp)
+{
+	static const uint32_t set[] = { '(', '[', '{', 0x2018, 0x201C, 0x3008, 0x300A, 0x300C, 0x300E, 0x3010, 0x3014,
+	                                0xFF08, 0xFF3B, 0xFF5B };
+	for (size_t i = 0; i < sizeof set / sizeof set[0]; i++)
+		if (set[i] == cp) return 1;
+	return 0;
+}
+
+size_t pp_text_break(const char *s, size_t bytes, size_t cols, size_t *next)
+{
+	const char *p = s, *end = s + bytes;
+	size_t best = 0, best_next = 0, c = 0;
+	uint32_t prev = 0;
+	while (p < end && *p) {
+		const size_t at = (size_t)(p - s);
+		const uint32_t cp = pp_utf8_next(&p, end);
+		if (at && c <= cols) {
+			if (cp == ' ') {
+				best = at;
+				best_next = at + 1;
+			} else if (prev != ' ' && (pp_cp_wide(cp) || pp_cp_wide(prev)) && !no_line_start(cp) && !no_line_end(prev)) {
+				best = at;
+				best_next = at;
+			}
+		}
+		c += pp_cp_wide(cp) ? 2 : 1;
+		prev = cp;
+	}
+	if (next) *next = best_next;
+	return best;
+}
 
 int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c)
 {
@@ -209,8 +296,8 @@ int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char 
 		return 0;
 	}
 	if (max_cols <= 3) { pp_text_n(f, x, y, max_cols, "...", 3, c); return 1; }
-	pp_text_n(f, x, y, max_cols - 3, s, bytes, c);
-	pp_text_n(f, x + (max_cols - 3) * f->w, y, 3, "...", 3, c);
+	const char *cut = pp_text_n(f, x, y, max_cols - 3, s, bytes, c);
+	pp_text_n(f, x + (int)pp_utf8_cols(s, (size_t)(cut - s)) * f->w, y, 3, "...", 3, c);
 	return 1;
 }
 

@@ -11,22 +11,28 @@
 
 #include "pp.h"
 
-/* Code points 32..255; anything else draws as '?' ("…" as '.'). */
+/* Code points 32..255 (a PPFONT1 atlas), and the wide characters of a PPFONT2 atlas given as its wide (the carousel's
+ * Chinese texts); anything else draws as '?' ("…" as '.'). */
 #define PP_AA_FIRST 32
 #define PP_AA_COUNT 224
+#define PP_AA_MAX_LISTED 4096
 
 struct pp_aaglyph { uint32_t off; int16_t w, h, bx, by, adv; };
 struct pp_aafont {
 	int px, ascent, descent, line_h;
-	struct pp_aaglyph g[PP_AA_COUNT];
+	struct pp_aaglyph g[PP_AA_COUNT]; /* PPFONT1's; all empty in a PPFONT2 atlas */
 	uint8_t *cov;     /* coverage, 8 bits a pixel */
 	size_t cov_len;
+	int nlisted;      /* PPFONT2: its glyphs, by rising code point */
+	uint32_t *listed_cp;
+	struct pp_aaglyph *listed;
+	const struct pp_aafont *wide; /* set by the user of a PPFONT1 atlas: where its text's wide characters come from */
 };
 
 /* A picture: premultiplied 0xAARRGGBB, w x h, with each row's first and last visible pixel. */
 struct pp_img { int w, h; uint32_t *px; int16_t *span; };
 
-/* A PPFONT1 or PPIMGZ1 item's len bytes (scripts/theme/ppfont.c, ppimg.c; read from the theme's pack,
+/* A PPFONT1, PPFONT2 or PPIMGZ1 item's len bytes (scripts/theme/ppfont.c, ppimg.c; read from the theme's pack,
  * themepack.h) decoded. 0, or -1 (none, damaged, too big): then nothing is held. b stays the caller's.
  * Any thread. */
 int pp_aafont_from(struct pp_aafont *f, const uint8_t *b, size_t len);
@@ -39,6 +45,9 @@ void pp_img_over(const struct pp_img *img, int x, int y, int opacity);
 /* A rectangle of colour c at opacity 0..256 over the frame. */
 void pp_shade(int x, int y, int w, int h, pp_px c, int opacity);
 
+/* Whether every character of s has a glyph: a wide one (cjk.h pp_cp_wide) only from f->wide. Text that is not is
+ * drawn in the menu's bitmap font instead (carousel.c), which has every wide character. */
+int pp_aa_covers(const struct pp_aafont *f, const char *s);
 /* Width in pixels of UTF-8 text. */
 int pp_aa_width(const struct pp_aafont *f, const char *s);
 /* Text with its top at y (the font's ascent below it). Opacity 0..256. Returns the end x. */

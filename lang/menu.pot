@@ -18,20 +18,22 @@ msgstr ""
 msgid "Hold"
 msgstr ""
 
-#: src/core/main.c src/core/ui.c src/features/files_screen.c
-msgid "am"
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d am"
 msgstr ""
 
-#: src/core/main.c src/core/ui.c src/features/files_screen.c
-msgid "pm"
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d pm"
 msgstr ""
 
-#: src/core/main.c
+#: src/core/main.c src/features/carousel.c
 #, c-format
 msgid "Light %d"
 msgstr ""
 
-#: src/core/main.c
+#: src/core/main.c src/features/carousel.c
 #, c-format
 msgid "Vol %d"
 msgstr ""

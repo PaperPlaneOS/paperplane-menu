@@ -1,5 +1,5 @@
 {
-  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the Spleen font, RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
+  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the Spleen font, the Noto Sans SC fonts, RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
   "sources": {
     "retroarch_assets": {
       "repo": "https://github.com/libretro/retroarch-assets",
@@ -51,6 +51,24 @@
         "src/features/qrcodegen.c": "300eff07ee25baaa7578f20284411638154716379437391e7e689c0e6ce81403",
         "src/features/qrcodegen.h": "e82df4bff37d18b5863b9e7486fe6bda1b6cda8c3b9ecebfec473907265cb589"
       }
+    },
+    "noto_sans_sc_regular": {
+      "repo": "https://github.com/notofonts/noto-cjk",
+      "tag": "Sans2.004",
+      "commit": null,
+      "archive": "NotoSansSC-Regular.otf",
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf",
+      "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9",
+      "licence": "OFL-1.1, no Reserved Font Name (Copyright 2014-2021 Adobe; fonts/OFL-NotoSansSC.txt). Never shipped as it is: scripts/build_cjk.py makes the menu's 1-bit Chinese glyph file from it"
+    },
+    "noto_sans_sc_medium": {
+      "repo": "https://github.com/notofonts/noto-cjk",
+      "tag": "Sans2.004",
+      "commit": null,
+      "archive": "NotoSansSC-Medium.otf",
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Medium.otf",
+      "sha256": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda",
+      "licence": "OFL-1.1, no Reserved Font Name (Copyright 2014-2021 Adobe; fonts/OFL-NotoSansSC.txt). Never shipped as it is: scripts/build_theme.py makes Art Book Next's Chinese glyph atlases from it"
     }
   }
 }

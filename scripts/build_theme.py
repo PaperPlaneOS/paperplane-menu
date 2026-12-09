@@ -27,6 +27,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
+import lang_mo  # noqa: E402  the menu's catalogues
 
 PINS = os.path.join(ROOT, "themes", "art-book-next.json")
 TEXTS = os.path.join(ROOT, "themes", "art-book-next")
@@ -57,6 +58,17 @@ GAMMA = {"medium": 850, "light": 800, "logo": 900}
 # The font faces' files in the theme's _inc/fonts (theme.xml fontRegular, fontLight, fontLogo).
 FACES = {"medium": "Mulish-Medium.ttf", "light": "Mulish-Light.ttf", "logo": "ChangaOne-Italic.ttf"}
 ROLES = ["help", "status", "info", "name"]
+# The Chinese atlases (src/features/carousel.c CJK_FACE): Noto Sans SC Medium (third_party/pins.json, fetched into out/src
+# by scripts/fetch_sources.sh; OFL-1.1, fonts/OFL-NotoSansSC.txt) at every role's size, holding only the wide characters
+# of the carousel's own texts in lang/zh.po (CAROUSEL_TEXTS; carousel.c's layout rule checks they are all there).
+# Read by the menu only while the language is Chinese; other texts in the carousel fall back to the bitmap font.
+CJK_FACE = "cjk"
+CJK_FONT = os.path.join(ROOT, "out", "src", "NotoSansSC-Medium.otf")
+CJK_GAMMA = 850
+CJK_LICENCE = os.path.join(ROOT, "fonts", "OFL-NotoSansSC.txt")
+CAROUSEL_TEXTS = [  # (msgctxt, msgid): src/core/ui.c draw_artbook / artbook_items, main.c's clock and volume/light
+    (None, "A Open    Start Settings    Power Off"), (None, "Settings"), (None, "%d game"), (None, "%s \u00b7 %s"),
+    (None, "%d:%02d am"), (None, "%d:%02d pm"), (None, "Vol %d"), (None, "Light %d")]
 # The pack (src/features/themepack.h): its header's magic, one index entry's name bytes, the most items.
 PACK_MAGIC = b"PPPACK1\0"
 PACK_NAME = 56
@@ -162,6 +174,22 @@ def inputs_needed():
     return need
 
 
+def wide(cp):
+    import build_cjk
+    return build_cjk.wide(cp)
+
+
+def cjk_cps():
+    """The wide code points of CAROUSEL_TEXTS' Chinese translations, rising."""
+    texts = {(e["msgctxt"], e["msgid"]): e["msgstr"] for e in lang_mo.parse(os.path.join(ROOT, "lang", "zh.po"))}
+    cps = set()
+    for key in CAROUSEL_TEXTS:
+        if key not in texts:
+            sys.exit(f"build_theme: lang/zh.po has no {key[1]!r}")
+        cps |= {ord(c) for s in texts[key] for c in s if wide(ord(c))}
+    return sorted(cps)
+
+
 def build(src, pins, update):
     need = inputs_needed()
     got = {}
@@ -170,6 +198,12 @@ def build(src, pins, update):
         if not os.path.isfile(p) or os.path.islink(p):
             sys.exit(f"build_theme: missing {p}")
         got[rel] = sha256(p)
+    if not os.path.isfile(CJK_FONT):
+        sys.exit(f"build_theme: missing {CJK_FONT}: sh scripts/fetch_sources.sh")
+    got["NotoSansSC-Medium.otf"] = sha256(CJK_FONT)
+    with open(os.path.join(ROOT, "third_party", "pins.json")) as fh:
+        if json.load(fh)["sources"]["noto_sans_sc_medium"]["sha256"] != got["NotoSansSC-Medium.otf"]:
+            sys.exit(f"build_theme: {CJK_FONT} is not as pinned in third_party/pins.json")
     if not update:
         want = pins.get("inputs", {})
         bad = [r for r in got if want.get(r) != got[r]] + [r for r in want if r not in got]
@@ -210,10 +244,17 @@ def build(src, pins, update):
         out = os.path.join(items, path_of(every["files.font"], face=face, px=px))
         os.makedirs(os.path.dirname(out), exist_ok=True)
         run([ppfont, os.path.join(src, "_inc/fonts", FACES[face]), str(px), out, str(GAMMA[face])])
+    cps = os.path.join(tmp, "cjk.cps")
+    with open(cps, "w") as fh:
+        fh.write("".join(f"{c}\n" for c in cjk_cps()))
+    for px in sorted({px for _, px in fonts}):
+        out = os.path.join(items, path_of(every["files.font"], face=CJK_FACE, px=px))
+        run([ppfont, CJK_FONT, str(px), out, str(CJK_GAMMA), cps])
     for w, h in sizes:
         write_pack(os.path.join(OUT, path_of(every["files.pack"], w=w, h=h)), items, pack_order(every, w, h))
     for name in texts():
         shutil.copy(os.path.join(TEXTS, name), os.path.join(OUT, name))
+    shutil.copy(CJK_LICENCE, os.path.join(OUT, os.path.basename(CJK_LICENCE)))
     shutil.rmtree(tmp)
     outs = {}
     for d, _, names in sorted(os.walk(OUT)):
@@ -231,6 +272,8 @@ def pack_order(every, w, h):
     for key in THEIRS:  # the chips' order (src/core/systems.h)
         names += [path_of(every["files.art"], w=w, h=h, key=key), path_of(every["files.logo"], w=w, h=h, key=key)]
     names += fonts[1]
+    # The Chinese atlases last (Normal's, then Large's): English never reads them.
+    names += [path_of(every["files.font"], face=CJK_FACE, px=font_px(every, r, large, h)) for large in (0, 1) for r in ROLES]
     return list(dict.fromkeys(names))  # each once, where it first comes
 
 
@@ -293,7 +336,7 @@ def files_for(platform):
     missing = [k for k in chip_systems(chip) if k not in THEIRS]
     if missing:
         sys.exit(f"build_theme: no Art Book Next art for {missing}")
-    names = set(texts())
+    names = set(texts()) | {os.path.basename(CJK_LICENCE)}
     for w, h in SIZES[platform]:
         names.add(path_of(every["files.pack"], w=w, h=h))
     return sorted(names)

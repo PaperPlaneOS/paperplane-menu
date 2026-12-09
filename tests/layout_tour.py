@@ -54,6 +54,7 @@ ROOT = os.path.dirname(HERE)
 REF = os.path.join(HERE, "layout_ref")
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # scripts/build_cjk.py
 LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang): the layout rules run in every language
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00:00 UTC
 FILE_TIME = 1794571200 - 86400 * 3 - 3600 * 5 - 60 * 17  # every file's date: 2026-11-10 06:43 UTC
@@ -2223,6 +2224,7 @@ def base_env():
     if FAKE_SIZE:
         e["PP_FAKE_SIZE"] = FAKE_SIZE
     e["PP_THEME_DIR"] = THEME_DIR  # Art Book Next's folder (scripts/build_theme.py)
+    e["PP_CJK_FONT"] = CJK_FONT  # the Chinese glyphs (scripts/build_cjk.py)
     return e
 
 
@@ -2345,14 +2347,16 @@ def pseudo(text):
     return "".join(out)
 
 
-def english_patterns():
+def english_patterns(same=()):
     """[(regex, English)] for every text of lang/menu.pot that has letters: the whole drawn line, its conversions
-    matching anything."""
+    matching anything. same: the (context, text) keys whose translation is the English itself, left out."""
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import lang_mo  # noqa: E402
     sys.path.pop(0)
     pats = []
     for e in lang_mo.parse(lang_mo.POT):
+        if (e["msgctxt"], e["msgid"]) in same:
+            continue
         for text in (e["msgid"], e["msgid_plural"]):
             letters = len(re.findall(r"[A-Za-z]", lang_mo.CONV.sub("", text or "")))
             # A text that is mostly a name filled in ("%s of %s") would match the names themselves: left out.
@@ -2373,28 +2377,35 @@ def english_patterns():
 def cmd_untranslated(plat, args):
     """Every scene of the platform in a stand-in Spanish whose every text is its English with each letter's case
     swapped (pseudo): a drawn line that is still a text of the template, as in English, came past the catalogue.
-    Lines that are names (KEEP_ENGLISH, the systems', the stand-ins') are left out. 1 if any is found."""
+    Lines that are names (KEEP_ENGLISH, the systems', the stand-ins') are left out. 1 if any is found.
+    With --lang: in that language's own catalogue instead (out/lang), its texts that are the English itself left out."""
     global LANG, LANG_DIR, TEXT_TRACE
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import lang_mo  # noqa: E402
     sys.path.pop(0)
     work = tempfile.mkdtemp(prefix=f"pp-untranslated-{plat}-")
+    same = set()
     try:
-        entries = lang_mo.parse(os.path.join(lang_mo.LANG_DIR, "es.po"))
-        for e in entries:
-            if e["msgid"] == "" and e["msgctxt"] is None:
-                continue
-            e["msgstr"] = [pseudo(e["msgid"])] + ([pseudo(e["msgid_plural"])] if e["msgid_plural"] else [])
-        os.makedirs(os.path.join(work, "lang"))
-        with open(os.path.join(work, "lang", "es.mo"), "wb") as fh:
-            fh.write(lang_mo.mo_bytes(entries))
         os.makedirs(os.path.join(work, "text"))
-        LANG, LANG_DIR, TEXT_TRACE = "es", os.path.join(work, "lang"), os.path.join(work, "text")
+        if args.lang:
+            entries = lang_mo.parse(os.path.join(lang_mo.LANG_DIR, args.lang + ".po"))
+            same = {(e["msgctxt"], e["msgid"]) for e in entries if e["msgstr"] and e["msgstr"][0] == e["msgid"]}
+            LANG, TEXT_TRACE = args.lang, os.path.join(work, "text")
+        else:
+            entries = lang_mo.parse(os.path.join(lang_mo.LANG_DIR, "es.po"))
+            for e in entries:
+                if e["msgid"] == "" and e["msgctxt"] is None:
+                    continue
+                e["msgstr"] = [pseudo(e["msgid"])] + ([pseudo(e["msgid_plural"])] if e["msgid_plural"] else [])
+            os.makedirs(os.path.join(work, "lang"))
+            with open(os.path.join(work, "lang", "es.mo"), "wb") as fh:
+                fh.write(lang_mo.mo_bytes(entries))
+            LANG, LANG_DIR, TEXT_TRACE = "es", os.path.join(work, "lang"), os.path.join(work, "text")
         bindir = bin_dir(plat)
         build(plat, bindir)
         t0 = time.monotonic()
         frames, _times, errors = tour(plat, os.path.join(work, "frames"), bindir, args.jobs, args.only)
-        pats = english_patterns()
+        pats = english_patterns(same)
         found = {}
         for f in sorted(os.listdir(TEXT_TRACE)):
             if f[:-4] in UNTRANSLATED_SCENES:
@@ -2903,7 +2914,7 @@ def main():
     ap.add_argument("--timing-out", metavar="DIR", help="--timing: write DIR/timing-<platform>.txt")
     ap.add_argument("--size", metavar="WxH", help="--tour: the panel's size instead of the platform's (default out dir "
                                                  "out/layout/tour-WxH/); --check sizes, --update sizes: that size only")
-    ap.add_argument("--lang", choices=("es", "pt"), help="--tour: the menu in this language (settings.txt language=, the "
+    ap.add_argument("--lang", choices=("es", "pt", "zh"), help="--tour: the menu in this language (settings.txt language=, the "
                     "catalogues from out/lang: make lang); a scene with no settings file gets one with theme=hangar-list")
     ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
                                                                  "--check sizes, --update sizes: that one only")
@@ -2930,8 +2941,8 @@ def main():
         global TEXT_SIZE
         TEXT_SIZE = args.text
     if args.lang:
-        if not args.tour:
-            ap.error("--lang: with --tour")
+        if not (args.tour or args.untranslated):
+            ap.error("--lang: with --tour or --untranslated")
         global LANG
         LANG = args.lang
     plats = list(PLATFORMS) if plat_arg == "all" else [plat_arg]

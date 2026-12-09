@@ -28,7 +28,10 @@
 #include "themepack.h"
 
 #define MAX_KEYS  40
-#define MAX_FONTS 16
+#define MAX_FONTS 24
+/* The face name of the Chinese atlases in the pack (scripts/build_theme.py CJK_FACE): the carousel's own texts' wide
+ * characters at each role's size, read only while the language is Chinese. */
+#define CJK_FACE "cjk"
 
 static uint64_t now_us(void)
 {
@@ -283,10 +286,8 @@ static struct entry *ready(const char *key)
 
 static int role_px(int role, int large, int h) { return tf_of(g_t.g[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + role], h); }
 
-static struct font *font_slot(int role)
+static struct font *slot_for(const char *face, int px)
 {
-	const int px = role_px(role, g_large, pp_screen.h);
-	const char *face = g_t.s[TF_FONT_FACE + role];
 	for (int i = 0; i < g_n_font; i++)
 		if (g_font[i].px == px && !strcmp(g_font[i].face, face)) return &g_font[i];
 	if (g_n_font == MAX_FONTS) return NULL;
@@ -298,11 +299,29 @@ static struct font *font_slot(int role)
 	return f;
 }
 
-/* A role's font at this screen and text size: NULL until it is in, or when it is missing. */
+static struct font *font_slot(int role) { return slot_for(g_t.s[TF_FONT_FACE + role], role_px(role, g_large, pp_screen.h)); }
+
+static int slot_ready(const struct font *f)
+{
+	return f && atomic_load_explicit(&f->state, memory_order_acquire) == S_READY && f->f.cov;
+}
+
+/* A role's font at this screen and text size: NULL until it is in, or when it is missing. In Chinese, its wide
+ * characters from the role's Chinese atlas once that is in too. */
 static const struct pp_aafont *font(int role)
 {
 	struct font *f = font_slot(role);
-	return f && atomic_load_explicit(&f->state, memory_order_acquire) == S_READY && f->f.cov ? &f->f : NULL;
+	if (!slot_ready(f)) return NULL;
+	struct font *w = pp_lang_current() == PP_LANG_ZH ? slot_for(CJK_FACE, role_px(role, g_large, pp_screen.h)) : NULL;
+	f->f.wide = slot_ready(w) && w->f.nlisted ? &w->f : NULL;
+	return &f->f;
+}
+
+/* The role's font when it has every character of s, else NULL: s is drawn in the menu's bitmap font. */
+static const struct pp_aafont *font_for(int role, const char *s)
+{
+	const struct pp_aafont *f = font(role);
+	return f && pp_aa_covers(f, s) ? f : NULL;
 }
 
 static int fade_of(const struct entry *e)
@@ -413,17 +432,17 @@ static int op_of(int32_t millionths) { return (int)(((int64_t)millionths * 256 +
 /* Text in a role's font, or the menu's bitmap font while it is not in (or missing). */
 static int text_w(int role, const char *s)
 {
-	const struct pp_aafont *f = font(role);
+	const struct pp_aafont *f = font_for(role, s);
 	return f ? pp_aa_width(f, s) : (int)pp_utf8_cols(s, strlen(s)) * pp_font_body.w;
 }
-static int text_h(int role)
+static int text_h(int role, const char *s)
 {
-	const struct pp_aafont *f = font(role);
+	const struct pp_aafont *f = font_for(role, s);
 	return f ? f->ascent + f->descent : pp_font_body.h;
 }
 static void text(int role, int x, int y, int max_w, const char *s, pp_px c, int op, int shadow)
 {
-	const struct pp_aafont *f = font(role);
+	const struct pp_aafont *f = font_for(role, s);
 	if (f) {
 		if (shadow) { /* a soft dark copy first, a sixteenth of the size down and right */
 			int o = f->px / 16 > 1 ? f->px / 16 : 1;
@@ -488,7 +507,7 @@ static void info(const struct cr_item *item, int op)
 		int role = text_w(TF_ROLE_NAME, item->title) <= box_w ? TF_ROLE_NAME : TF_ROLE_INFO;
 		int w = text_w(role, item->title);
 		if (w > box_w) w = box_w;
-		text(role, cx - w / 2, cy - text_h(role) / 2, box_w, item->title, white, op * fade_of(e) / 256, 1);
+		text(role, cx - w / 2, cy - text_h(role, item->title) / 2, box_w, item->title, white, op * fade_of(e) / 256, 1);
 	}
 	char line[200];
 	if (has_logo && item->count) snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), item->title, item->count);
@@ -499,7 +518,7 @@ static void info(const struct cr_item *item, int op)
 	int w = text_w(TF_ROLE_INFO, line), y = Y(TF_INFO_Y);
 	if (w > max) w = max;
 	int x = (pp_screen.w - w) / 2;
-	bar(x - padx, y - pady, w + 2 * padx, text_h(TF_ROLE_INFO) + 2 * pady, op);
+	bar(x - padx, y - pady, w + 2 * padx, text_h(TF_ROLE_INFO, line) + 2 * pady, op);
 	text(TF_ROLE_INFO, x, y, max, line, white, op, 0);
 }
 
@@ -507,14 +526,14 @@ static void info(const struct cr_item *item, int op)
 static void help(const struct cr_chrome *ch)
 {
 	if (!ch->hints || !ch->hints[0]) return;
-	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP);
+	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP, ch->hints);
 	const int max = pp_screen.w - 2 * padx - 2 * X(TF_HELP_MARGIN);
 	int w = text_w(TF_ROLE_HELP, ch->hints);
 	if (w > max) w = max;
 	int x = X(TF_HELP_X) - w / 2, y = Y(TF_HELP_BOTTOM) - pady - h;
 	if (x < padx) x = padx;
 	bar(x - padx, y - pady, w + 2 * padx, h + 2 * pady, 256);
-	const struct pp_aafont *f = font(TF_ROLE_HELP);
+	const struct pp_aafont *f = font_for(TF_ROLE_HELP, ch->hints);
 	if (ch->message || !f) {
 		text(TF_ROLE_HELP, x, y, max, ch->hints, (pp_px)g_t.g[ch->message ? TF_HELP_MESSAGE_COLOUR : TF_HELP_TEXT_COLOUR], 256, 0);
 		return;
@@ -537,11 +556,12 @@ static void help(const struct cr_chrome *ch)
  * centred on status.y. */
 static void bars(const struct cr_chrome *ch)
 {
-	const int h = text_h(TF_ROLE_STATUS);
+	const int h = text_h(TF_ROLE_STATUS, ch->status ? ch->status : "");
 	if (ch->clock && ch->clock[0]) {
 		int w = text_w(TF_ROLE_STATUS, ch->clock), px = X(TF_CLOCK_PAD_X), py = Y(TF_CLOCK_PAD_Y);
+		const int clock_h = text_h(TF_ROLE_STATUS, ch->clock);
 		int x = X(TF_CLOCK_X) + px, y = Y(TF_CLOCK_Y) + py;
-		bar(x - px, y - py, w + 2 * px, h + 2 * py, 256);
+		bar(x - px, y - py, w + 2 * px, clock_h + 2 * py, 256);
 		text(TF_ROLE_STATUS, x, y, w, ch->clock, (pp_px)g_t.g[ch->clock_message ? TF_HELP_MESSAGE_COLOUR : TF_TEXT_COLOUR], 256, 0);
 	}
 	const int tw = ch->status && ch->status[0] ? text_w(TF_ROLE_STATUS, ch->status) : 0;
@@ -608,10 +628,12 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 {
 	struct tf_theme t;
 	struct tp_pack pk;
-	struct pp_aafont f[TF_ROLES];
+	struct pp_aafont f[TF_ROLES], wide[TF_ROLES];
 	char path[800], rel[200], tw[160];
 	int bad = 0;
+	const int zh = pp_lang_current() == PP_LANG_ZH;
 	memset(f, 0, sizeof f);
+	memset(wide, 0, sizeof wide);
 	snprintf(path, sizeof path, "%s/theme.txt", dir);
 	if (tf_load(&t, path, tw, sizeof tw)) {
 		snprintf(why, whylen, "carousel theme %s refused: %s", path, tw);
@@ -634,6 +656,17 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 			bad = 1;
 		}
 		free(b);
+		if (!zh || bad) continue;
+		/* Chinese: the role's atlas of the carousel's own wide characters (CJK_FACE). */
+		tf_path(t.s[TF_FILES_FONT], w, h, NULL, CJK_FACE, px, rel, sizeof rel);
+		it = tp_find(&pk, rel);
+		b = tp_read(&pk, it);
+		if (!b || pp_aafont_from(&wide[r], b, it->len) || !wide[r].nlisted) {
+			snprintf(why, whylen, "carousel: no font %s in %s", rel, path);
+			bad = 1;
+		}
+		free(b);
+		f[r].wide = &wide[r];
 	}
 	tp_close(&pk);
 #define RULE(cond, text) do { if (!bad && !(cond)) { snprintf(why, whylen, "carousel: %s", text); bad = 1; } } while (0)
@@ -659,6 +692,19 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
 		char count[64];
 		snprintf(count, sizeof count, TN("%d game", "%d games", 9999), 9999); /* ui.c's count */
+		/* Every text of the carousel's own has its glyphs in the role's atlases (Chinese: CJK_FACE's, made from the
+		 * catalogue's translations of these texts, scripts/build_theme.py CAROUSEL_TEXTS); other texts, a message
+		 * in the help bar, fall back to the bitmap font. */
+		char clock[2][40], osd[2][40];
+		snprintf(clock[0], sizeof clock[0], T("%d:%02d am"), 12, 59);
+		snprintf(clock[1], sizeof clock[1], T("%d:%02d pm"), 12, 59);
+		snprintf(osd[0], sizeof osd[0], T("Vol %d"), 100);
+		snprintf(osd[1], sizeof osd[1], T("Light %d"), 10);
+		RULE(pp_aa_covers(&f[TF_ROLE_INFO], count), "the count has a character its atlas lacks");
+		for (int i = 0; i < 2; i++)
+			RULE(pp_aa_covers(&f[TF_ROLE_STATUS], clock[i]) && pp_aa_covers(&f[TF_ROLE_STATUS], osd[i]),
+			     "the clock has a character its atlas lacks");
+		for (int i = 0; i < nhints; i++) RULE(pp_aa_covers(&f[TF_ROLE_HELP], hints[i]), "the help has a character its atlas lacks");
 		for (int i = 0; i < ntitles && !bad; i++) {
 			char line[200];
 			snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), titles[i], count);
@@ -666,6 +712,8 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 			     "a name and count do not fit their line");
 			RULE(pp_aa_width(&f[TF_ROLE_NAME], titles[i]) <= SX(TF_LOGO_W) || pp_aa_width(&f[TF_ROLE_INFO], titles[i]) <= SX(TF_LOGO_W),
 			     "a name does not fit the logo box");
+			RULE(pp_aa_covers(&f[TF_ROLE_NAME], titles[i]) && pp_aa_covers(&f[TF_ROLE_INFO], titles[i]),
+			     "a name has a character its atlas lacks");
 		}
 		for (int i = 0; i < nhints && !bad; i++)
 			RULE(pp_aa_width(&f[TF_ROLE_HELP], hints[i]) <= w - 2 * SX(TF_HELP_PAD_X) - 2 * SX(TF_HELP_MARGIN),
@@ -674,6 +722,9 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 #undef RULE
 #undef SX
 #undef SY
-	for (int r = 0; r < TF_ROLES; r++) pp_aafont_free(&f[r]);
+	for (int r = 0; r < TF_ROLES; r++) {
+		pp_aafont_free(&f[r]);
+		pp_aafont_free(&wide[r]);
+	}
 	return bad ? -1 : 0;
 }

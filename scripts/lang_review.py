@@ -68,7 +68,7 @@ def main():
                 continue
             where = "; ".join(dict.fromkeys(WHERE.get(r, r) for r in e["refs"]))
             forms = [(e["msgid"], e["msgstr"][0])]
-            if e["msgid_plural"]:
+            if e["msgid_plural"] and len(e["msgstr"]) > 1:  # a language with one form (Chinese): one row
                 forms.append((e["msgid_plural"], e["msgstr"][1]))
             for en, tr in forms:
                 cols = room.get(tr, room.get(en))

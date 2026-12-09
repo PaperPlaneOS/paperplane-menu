@@ -20,6 +20,7 @@
 #include "battery.h"
 #include "device_facts.h"
 #include "display.h"
+#include "cjk.h"
 #include "draw.h"
 #include "files_screen.h"
 #include "gfx_rows.h"
@@ -608,7 +609,7 @@ static void settings_changed(void)
  * clock has been set, the year is far off and no clock is shown. */
 static void update_clock(void)
 {
-	char text[16] = "";
+	char text[32] = "";
 	struct timespec ts;
 	struct tm tm;
 	g_clock_due = UINT64_MAX;
@@ -621,8 +622,8 @@ static void update_clock(void)
 		time_t t = ts.tv_sec + (time_t)pp_zone_offset(g_set.time_zone, (long long)ts.tv_sec);
 		if (gmtime_r(&t, &tm) && tm.tm_year + 1900 >= 2025) {
 			if (g_set.clock == CLOCK_12)
-				snprintf(text, sizeof text, "%d:%02d %s", tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min,
-				         tm.tm_hour < 12 ? T("am") : T("pm"));
+				snprintf(text, sizeof text, tm.tm_hour < 12 ? T("%d:%02d am") : T("%d:%02d pm"),
+				         tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min);
 			else
 				snprintf(text, sizeof text, "%02d:%02d", tm.tm_hour, tm.tm_min);
 			g_clock_due = pp_now_ms() + (uint64_t)(60 - tm.tm_sec) * 1000u - (uint64_t)(ts.tv_nsec / 1000000) + 20;
@@ -2679,6 +2680,12 @@ static void finish(const char *request)
 		pp_loop_files_stop(1000); /* the sleep loop, test only: its files synced and closed; nothing without a loop */
 	}
 	if (g_settings_due) pp_worker_save_settings(&g_set);
+	if (pp_testlog) { /* what the Chinese glyphs cost this run: the 4 KiB pages of the file read from */
+		struct pp_cjk_stats cs;
+		pp_cjk_stats(&cs);
+		if (cs.state) pp_log_event("cjk_font_use", "state=%d pages=%u map_us=%llu", cs.state, cs.pages,
+		                           (unsigned long long)cs.map_us);
+	}
 	log_latency("menu_exit");
 	pp_log_event("menu_exit", "request=%s", request ? request : "none");
 	pp_worker_finish(1500);

@@ -5,7 +5,7 @@
 #include "pp.h"
 
 struct pp_font {
-	int w, h;            /* a character's cell as drawn */
+	int w, h;            /* a character's cell as drawn (a wide character's: 2 w x h, from cjk.h) */
 	const uint8_t *bits; /* cp 32..255, 2 bytes per row, MSB is the left pixel; h / scale rows of w / scale */
 	int scale;           /* each pixel of bits drawn scale x scale */
 };
@@ -24,7 +24,8 @@ void pp_fonts_use(int step);
 extern pp_px *pp_frame;
 
 void pp_fill(int x, int y, int w, int h, pp_px c);
-/* Draws up to max_cols characters of UTF-8 text, no ellipsis. Returns where it stopped. */
+/* Draws up to max_cols columns of UTF-8 text, no ellipsis (a wide character that would cross max_cols is left out).
+ * Returns where it stopped. */
 const char *pp_text_n(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c);
 void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c);
 /* Ends with "..." if it does not fit in max_cols. Returns 1 if it was cut. */
@@ -32,10 +33,16 @@ int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char 
 /* Draws the text from x (left of x0 where it starts further left), only its pixels in x0..x1-1. */
 void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c);
 /* The columns UTF-8 text takes on screen: what every layout rule and centring counts (never strlen, which counts bytes:
- * an accented letter is two). One column a code point; a wide glyph (CJK) will count two here and in the drawing above
- * once the menu has a font for it. pp_text_cols: of a NUL-terminated string. */
+ * an accented letter is two). One column a code point, two for a wide one (cjk.h pp_cp_wide: CJK), drawn or not.
+ * pp_text_cols: of a NUL-terminated string. */
 size_t pp_utf8_cols(const char *s, size_t bytes);
 size_t pp_text_cols(const char *s);
+/* Where text of bytes bytes breaks for a first line of at most cols columns: the bytes of that line, 0 when it cannot
+ * break there; *next (when not NULL), where the second line starts. It breaks at the last space that leaves a line
+ * that fits (the space dropped), or between two characters either of which is wide (Chinese has no spaces), unless
+ * the second is a mark that may not start a line (，。、：！？）」 and the like) or the first one that may not end it
+ * (（「 and the like). Text without wide characters breaks only at spaces. */
+size_t pp_text_break(const char *s, size_t bytes, size_t cols, size_t *next);
 /* Host tests: each distinct text drawn, once, as a line of the file PP_TEXT_TRACE names (tests/layout_tour.py
  * --untranslated). Not in a device build. */
 #ifdef PP_HOST

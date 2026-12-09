@@ -20,20 +20,22 @@ msgstr "Arriba/Abajo"
 msgid "Hold"
 msgstr "Mantener"
 
-#: src/core/main.c src/core/ui.c src/features/files_screen.c
-msgid "am"
-msgstr "am"
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d am"
+msgstr "%d:%02d am"
 
-#: src/core/main.c src/core/ui.c src/features/files_screen.c
-msgid "pm"
-msgstr "pm"
+#: src/core/main.c src/core/ui.c src/features/carousel.c src/features/files_screen.c
+#, c-format
+msgid "%d:%02d pm"
+msgstr "%d:%02d pm"
 
-#: src/core/main.c
+#: src/core/main.c src/features/carousel.c
 #, c-format
 msgid "Light %d"
 msgstr "Brillo %d"
 
-#: src/core/main.c
+#: src/core/main.c src/features/carousel.c
 #, c-format
 msgid "Vol %d"
 msgstr "Vol %d"

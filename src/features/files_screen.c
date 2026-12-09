@@ -1094,10 +1094,12 @@ static int info_label_cols(void)
 /* A date as the clock shows it: "2026-11-10 14:05", or with 12 hours "2026-11-10 2:05 pm". */
 static void fmt_tm(const struct tm *tm, int hours12, char *out, size_t len)
 {
-	if (hours12)
-		snprintf(out, len, "%04d-%02d-%02d %d:%02d %s", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
-		         tm->tm_hour % 12 ? tm->tm_hour % 12 : 12, tm->tm_min, tm->tm_hour < 12 ? T("am") : T("pm"));
-	else
+	if (hours12) {
+		int n = snprintf(out, len, "%04d-%02d-%02d ", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+		if (n > 0 && (size_t)n < len)
+			snprintf(out + n, len - (size_t)n, tm->tm_hour < 12 ? T("%d:%02d am") : T("%d:%02d pm"),
+			         tm->tm_hour % 12 ? tm->tm_hour % 12 : 12, tm->tm_min);
+	} else
 		snprintf(out, len, "%04d-%02d-%02d %02d:%02d", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min);
 }
 

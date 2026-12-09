@@ -144,6 +144,22 @@ THEME_ARC = "themes/art-book-next/"
 PREVIEW_ARC = "theme-previews/"
 # The menu's catalogues (src/core/lang.h PP_LANG_DIR), from lang/*.po (scripts/lang_mo.py).
 LANG_ARC = "lang/"
+# The Chinese glyphs (src/core/cjk.h PP_CJK_FONT), made by scripts/build_cjk.py, beside the menu and apart from it with
+# their licence (SIL OFL 1.1); only the output pinned in fonts/cjk-sc.json goes in.
+FONT_ARC = "fonts/"
+
+
+def cjk_files():
+    """{zip name: source path} of the Chinese glyph file, checked against its pin, and its licence."""
+    from build_cjk import OUT as CJK_OUT, PINS as CJK_PINS
+    with open(CJK_PINS) as fh:
+        want = json.load(fh)["output"]
+    if not os.path.isfile(CJK_OUT):
+        sys.exit(f"make_frontend: missing {CJK_OUT}: python3 -I scripts/build_cjk.py")
+    with open(CJK_OUT, "rb") as fh:
+        if hashlib.sha256(fh.read()).hexdigest() != want:
+            sys.exit(f"make_frontend: {CJK_OUT} is not as pinned in fonts/cjk-sc.json")
+    return {FONT_ARC + "cjk-sc.bin": os.path.relpath(CJK_OUT, ROOT), FONT_ARC + "OFL-NotoSansSC.txt": "fonts/OFL-NotoSansSC.txt"}
 
 
 def theme_files(platform):
@@ -251,6 +267,7 @@ def pack(chip, args, cfg=None, pins=None):
             for n in sorted(names):
                 rel = os.path.relpath(os.path.join(d, n), top)
                 files["assets/" + rel] = os.path.join("out", "assets", rel)
+    files.update(cjk_files())
     with_theme = not getattr(args, "no_art_book_next", False) and not no_nc
     if with_theme:
         files.update(theme_files(chip))

@@ -38,7 +38,7 @@ $(error PLATFORM must be rk3326 (the A10 Mini V4 and the R36S) or h700)
 endif
 # testlog.c: the test boot's word, pp_testlog=1 (src/core/testlog.h), every platform; read after the first frame.
 # device_facts.c: the device's facts file (src/core/device_facts.h), every platform; read after the first frame.
-SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/blit.c src/core/listing.c src/core/worker.c src/core/systems.c src/core/log.c \
+SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/blit.c src/core/listing.c src/core/worker.c src/core/systems.c src/core/log.c \
   src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c src/core/lang.c
 # The media index, the clips and the button sounds (src/features/uisound.h), linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
@@ -102,9 +102,9 @@ UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c t
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
-  tests/unit/update_test.c tests/unit/lang_test.c
+  tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
-  src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
+  src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c
@@ -159,7 +159,7 @@ device:
 # whole-frame copy against blit.c's.
 gfx-check:
 	mkdir -p out/gfx-check
-	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/hints.c src/core/lang.c src/core/log.c \
+	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/hints.c src/core/lang.c src/core/log.c \
 	  $(CHIP_TABLES)
 	out/gfx-check/gfx-check
 
@@ -185,7 +185,7 @@ h700-mainline-check:
 	$(CC) -std=gnu11 -O1 -g $(WARN) $(H700M_DEF) $(INC) -static -pthread -Wl,--wrap=open -Wl,--wrap=ioctl -Wl,--wrap=opendir \
 	  -Wl,--wrap=inotify_add_watch \
 	  -o out/h700-check/h700-mainline-check tests/h700_mainline_check.c src/platform/linux/input_evdev.c src/chip/mainline/kernel_mainline.c src/chip/h700/kernel_h700_mainline.c \
-	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/lang.c src/core/draw.c src/core/blit.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
+	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/lang.c src/core/draw.c src/core/cjk.c src/core/blit.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
   src/chip/h700/hdmi_h700.c $(CHIP_TABLES) $(CHIP_HOOKS)
 	out/h700-check/h700-mainline-check
 

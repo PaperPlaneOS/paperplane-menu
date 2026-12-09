@@ -57,6 +57,7 @@ int main(void)
 	test_net_mask();
 	test_diag_logs();
 	test_lang();
+	test_cjk();
 	test_settings_language();
 	printf("%d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;

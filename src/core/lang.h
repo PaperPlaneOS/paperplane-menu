@@ -23,10 +23,11 @@
 
 /* The languages offered, in the order the language list and Settings show them. A new language adds its row here,
  * its catalogue lang/<code>.po and its plural rule (lang.c plural_index). */
-enum pp_lang { PP_LANG_EN, PP_LANG_ES, PP_LANG_PT, PP_LANG_COUNT };
+enum pp_lang { PP_LANG_EN, PP_LANG_ES, PP_LANG_PT, PP_LANG_ZH, PP_LANG_COUNT };
 struct pp_lang_info {
 	const char *code; /* settings.txt's language= and the catalogue's name: <code>.mo */
-	const char *name; /* in its own language: what the list and Settings show, never translated */
+	const char *name; /* in its own language: what the list and Settings show, never translated (Chinese's glyphs are
+	                   * built into the menu: cjk.h) */
 };
 extern const struct pp_lang_info pp_langs[PP_LANG_COUNT];
 /* The language with this code, or -1. */
