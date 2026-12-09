@@ -1019,9 +1019,9 @@ static void draw_rows(pp_px accent)
 		const struct pp_fo_entry *e = &s.list.e[i];
 		const char *name = item_name((size_t)i);
 		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, accent);
-		pp_px fg = sel ? COL_SELTEXT : COL_TEXT, dim = sel ? COL_SELTEXT : COL_DIM;
+		pp_px fg = sel ? PAL.sel_text : PAL.text, dim = sel ? PAL.sel_text : PAL.dim;
 		int dir = e->kind == FO_KIND_DIR, ty = y + LAY.row_text_y;
-		if (s.mark && s.mark[i]) tick(TEXT_X + 1, y + TICK_DY, sel ? COL_SELTEXT : accent);
+		if (s.mark && s.mark[i]) tick(TEXT_X + 1, y + TICK_DY, sel ? PAL.sel_text : accent);
 		pp_px nc = e->kind == FO_KIND_OTHER ? dim : fg;
 		int cut = sel ? pp_marquee_text(NAME_X, ty, NAME_COLS - dir, name, strlen(name), nc, accent)
 		              : pp_text_fit(&pp_font_body, NAME_X, ty, NAME_COLS - dir, name, strlen(name), nc);
@@ -1038,15 +1038,15 @@ static void draw_rows(pp_px accent)
 		int area = ROWS * ROW_H, bar_h = area * ROWS / n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * s.top / (n - ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
 	}
 }
 
 /* A box over the list, x and w (the question dialog's, or Info's), its top at y; a rule along it. */
 static void box(int x, int y, int w, int h)
 {
-	pp_fill(x, y, w, h, COL_BAR);
-	pp_fill(x, y, w, 2, COL_THUMB);
+	pp_fill(x, y, w, h, PAL.bar);
+	pp_fill(x, y, w, 2, PAL.thumb);
 }
 
 static void panel(int y, int h) { box(PANEL_X, y, PANEL_W, h); }
@@ -1188,11 +1188,11 @@ static void draw_actions(pp_px accent)
 		marked_text(marked, sizeof marked);
 		what = marked;
 	}
-	pp_text_fit(&pp_font_body, ACT.x + TEXT_X, y0 + LAY.files.actions_line_y, PANEL_COLS, what, strlen(what), COL_DIM);
+	pp_text_fit(&pp_font_body, ACT.x + TEXT_X, y0 + LAY.files.actions_line_y, PANEL_COLS, what, strlen(what), PAL.dim);
 	for (int a = 0; a < A_COUNT; a++) {
 		int y = y0 + LAY.files.actions_row_y + a * LAY.files.act_pitch, sel = a == s.act_sel, off = refused(a) != NULL;
 		if (sel) pp_fill(ACT_SEL_X, y, ACT_SEL_W, LAY.files.act_pitch, accent);
-		pp_text(&pp_font_body, ACT_TEXT_X, y + LAY.files.act_text_y, pp_tr(g_act_label[a]), sel ? COL_SELTEXT : off ? COL_THUMB : COL_TEXT);
+		pp_text(&pp_font_body, ACT_TEXT_X, y + LAY.files.act_text_y, pp_tr(g_act_label[a]), sel ? PAL.sel_text : off ? PAL.thumb : PAL.text);
 		if (a == A_PASTE && s.clip) {
 			char items[64];
 			const char *c = pp_fo_base(s.clip_rel);
@@ -1200,7 +1200,7 @@ static void draw_actions(pp_px accent)
 				snprintf(items, sizeof items, TN("%zu item", "%zu items", s.clip_names.count), s.clip_names.count);
 				c = items;
 			}
-			pp_text_fit(&pp_font_body, ACT_PASTE_X, y + LAY.files.act_text_y, ACT_PASTE_COLS, c, strlen(c), sel ? COL_SELTEXT : COL_DIM);
+			pp_text_fit(&pp_font_body, ACT_PASTE_X, y + LAY.files.act_text_y, ACT_PASTE_COLS, c, strlen(c), sel ? PAL.sel_text : PAL.dim);
 		}
 	}
 }
@@ -1224,14 +1224,14 @@ static void draw_confirm(pp_px accent)
 	int cols = (int)pp_utf8_cols(text, strlen(text));
 	if (cols > PANEL_TITLE_COLS) cols = PANEL_TITLE_COLS;
 	pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, y0 + LAY.dialog_row_y[0], PANEL_TITLE_COLS, text,
-	            strlen(text), COL_TEXT);
+	            strlen(text), PAL.text);
 	if (line) { /* protected items left out, even when one is left to delete */
 		skipped_text(s.del_kept, FO_PROTECTED, 0, kept, sizeof kept);
-		pp_text(&pp_font_body, d->x + (d->w - (int)pp_text_cols(kept) * CW) / 2, y0 + LAY.dialog_row_y[1], kept, COL_WARN);
+		pp_text(&pp_font_body, d->x + (d->w - (int)pp_text_cols(kept) * CW) / 2, y0 + LAY.dialog_row_y[1], kept, PAL.warn);
 	}
 	const char *yes_no = T("A Yes     B No");
 	const int yn = (int)pp_text_cols(yes_no);
-	pp_hints_draw(&pp_font_body, d->x + (d->w - yn * CW) / 2, y0 + LAY.dialog_row_y[2] - drop, yn, yes_no, pp_theme_hint(accent), COL_DIM);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - yn * CW) / 2, y0 + LAY.dialog_row_y[2] - drop, yn, yes_no, pp_theme_hint(accent), PAL.dim);
 }
 
 static void draw_progress(pp_px accent)
@@ -1250,7 +1250,7 @@ static void draw_progress(pp_px accent)
 	else if (copy) snprintf(title, sizeof title, TN("Copying %zu item", "Copying %zu items", n), n);
 	else if (move) snprintf(title, sizeof title, TN("Moving %zu item", "Moving %zu items", n), n);
 	else snprintf(title, sizeof title, TN("Deleting %zu item", "Deleting %zu items", n), n);
-	pp_text(&pp_font_title, x, y0 + LAY.dialog_row_y[0], title, COL_TEXT);
+	pp_text(&pp_font_title, x, y0 + LAY.dialog_row_y[0], title, PAL.text);
 	if (s.job == JOB_BATCH) {
 		/* Which item, and its name. */
 		unsigned at = atomic_load(&g_prog.batch_at), of = atomic_load(&g_prog.batch_count);
@@ -1258,11 +1258,11 @@ static void draw_progress(pp_px accent)
 			const char *name = names_at(&s.job_names, at - 1);
 			snprintf(line, sizeof line, T("Item %u of %u: "), at, of);
 			int k = (int)pp_text_cols(line);
-			pp_text(&pp_font_body, x, y0 + LAY.dialog_row_y[1], line, COL_TEXT);
-			pp_text_fit(&pp_font_body, x + k * CW, y0 + LAY.dialog_row_y[1], PANEL_COLS - k, name, strlen(name), COL_DIM);
+			pp_text(&pp_font_body, x, y0 + LAY.dialog_row_y[1], line, PAL.text);
+			pp_text_fit(&pp_font_body, x + k * CW, y0 + LAY.dialog_row_y[1], PANEL_COLS - k, name, strlen(name), PAL.dim);
 		}
 	} else {
-		pp_text_fit(&pp_font_body, x, y0 + LAY.dialog_row_y[1], PANEL_COLS, s.job_name, strlen(s.job_name), COL_DIM);
+		pp_text_fit(&pp_font_body, x, y0 + LAY.dialog_row_y[1], PANEL_COLS, s.job_name, strlen(s.job_name), PAL.dim);
 	}
 	if (copy) {
 		done = atomic_load(&g_prog.bytes_done);
@@ -1280,14 +1280,14 @@ static void draw_progress(pp_px accent)
 	}
 	int bar_w = pr->w - 2 * TEXT_X, fill = total ? (int)((double)bar_w * (double)(done > total ? total : done) / (double)total) : 0;
 	int bar_y = y0 + LAY.files.bar_y, line_y = y0 + LAY.files.progress_line_y;
-	pp_fill(x, bar_y, bar_w, LAY.files.bar_h, COL_THUMB);
+	pp_fill(x, bar_y, bar_w, LAY.files.bar_h, PAL.thumb);
 	pp_fill(x, bar_y, fill, LAY.files.bar_h, accent);
 	a[0] = 0;
 	if (total) snprintf(a, sizeof a, "%d%%", (int)(100.0 * (double)(done > total ? total : done) / (double)total));
 	/* At steps 2 and 3, a line that does not fit with the percentage in the smaller font (layout.h). */
 	const struct pp_font *lf = pp_layout_line_font((int)pp_text_cols(line) + 1 + (int)pp_text_cols(a), bar_w);
-	pp_text(lf, x, line_y, line, COL_TEXT);
-	if (total) pp_text(lf, x + bar_w - (int)pp_text_cols(a) * lf->w, line_y, a, COL_DIM);
+	pp_text(lf, x, line_y, line, PAL.text);
+	if (total) pp_text(lf, x + bar_w - (int)pp_text_cols(a) * lf->w, line_y, a, PAL.dim);
 }
 
 /* Roms/<a system's folder>, or anything in one: that system. */
@@ -1314,7 +1314,7 @@ static void fmt_date(long long t, char *out, size_t len)
 
 static void info_row(int y, const char *label, const char *value, pp_px c)
 {
-	pp_text(&pp_font_body, INFO_LABEL_X, y, label, COL_DIM);
+	pp_text(&pp_font_body, INFO_LABEL_X, y, label, PAL.dim);
 	pp_text_fit(&pp_font_body, INFO_VAL, y, INFO_COLS, value, strlen(value), c);
 }
 
@@ -1331,15 +1331,15 @@ static void draw_info(void)
 	int y0 = INFO.y, h = LAY.files.info_row_y + rows * LAY.files.info_pitch + LAY.dialog_row_y[0];
 	box(INFO.x, y0, INFO.w, h);
 	pp_text_fit(&pp_font_title, INFO_LABEL_X, y0 + LAY.dialog_row_y[0], (INFO.w - 2 * TEXT_X) / pp_font_title.w, name, strlen(name),
-	            COL_TEXT);
+	            PAL.text);
 	int y = y0 + LAY.files.info_row_y;
-	if (!s.info_ready) { info_row(y, "", T("Reading..."), COL_TEXT); return; }
-	if (s.info_err != FO_OK) { info_row(y, "", pp_tr(pp_fo_strerror(s.info_err)), COL_WARN); return; }
+	if (!s.info_ready) { info_row(y, "", T("Reading..."), PAL.text); return; }
+	if (s.info_err != FO_OK) { info_row(y, "", pp_tr(pp_fo_strerror(s.info_err)), PAL.warn); return; }
 	const struct pp_system *sys = system_of(s.target);
 	const char *kind = s.info.kind == FO_KIND_DIR ? T("Folder") : s.info.kind == FO_KIND_FILE ? T("File") : T("Other");
 	if (sys) snprintf(v, sizeof v, "%s (%s)", kind, sys->title);
 	else snprintf(v, sizeof v, "%s", kind);
-	info_row(y, pp_tr(g_info_label[IL_TYPE]), v, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_TYPE]), v, PAL.text);
 	y += LAY.files.info_pitch;
 	if (s.info.kind == FO_KIND_DIR) {
 		unsigned long long bytes = atomic_load(&g_tally.bytes);
@@ -1349,14 +1349,14 @@ static void draw_info(void)
 		int counting = !s.info_done;
 		if (s.info_done && s.info_count_err != FO_OK) {
 			snprintf(v, sizeof v, T("%s (incomplete)"), a);
-			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_WARN);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, PAL.warn);
 		} else if (counting) {
 			snprintf(v, sizeof v, T("Counting... %s"), a);
-			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, PAL.text);
 		} else {
 			if (bytes < 1024) snprintf(v, sizeof v, "%s", a);
 			else snprintf(v, sizeof v, T("%s (%s bytes)"), a, b);
-			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
+			info_row(y, pp_tr(g_info_label[IL_SIZE]), v, PAL.text);
 		}
 		y += LAY.files.info_pitch;
 		/* "1,234 files, 5 folders" and ", 2 other": each count with its own plural. */
@@ -1371,17 +1371,17 @@ static void draw_info(void)
 		} else {
 			snprintf(v, sizeof v, TC("list", "%s, %s"), fs, ds);
 		}
-		info_row(y, pp_tr(g_info_label[IL_CONTAINS]), v, COL_TEXT);
+		info_row(y, pp_tr(g_info_label[IL_CONTAINS]), v, PAL.text);
 	} else {
 		fmt_size(s.info.size, a, sizeof a);
 		fmt_count(s.info.size, b, sizeof b);
 		if (s.info.size < 1024) snprintf(v, sizeof v, "%s", a);
 		else snprintf(v, sizeof v, T("%s (%s bytes)"), a, b);
-		info_row(y, pp_tr(g_info_label[IL_SIZE]), v, COL_TEXT);
+		info_row(y, pp_tr(g_info_label[IL_SIZE]), v, PAL.text);
 	}
 	y += LAY.files.info_pitch;
 	fmt_date(s.info.mtime, v, sizeof v);
-	info_row(y, pp_tr(g_info_label[IL_MODIFIED]), v, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_MODIFIED]), v, PAL.text);
 	y += LAY.files.info_pitch;
 	/* Where: the folder it is in, its end in view. */
 	char dir[REL];
@@ -1392,10 +1392,10 @@ static void draw_info(void)
 		p++;
 		while (((unsigned char)*p & 0xC0) == 0x80) p++;
 	}
-	info_row(y, pp_tr(g_info_label[IL_WHERE]), p, COL_TEXT);
+	info_row(y, pp_tr(g_info_label[IL_WHERE]), p, PAL.text);
 	y += LAY.files.info_pitch;
 	if (status)
-		info_row(y, pp_tr(g_info_label[IL_STATUS]), prot == FO_KEEP ? T("Protected") : T("Read-only"), prot != FO_FREE ? COL_WARN : COL_TEXT);
+		info_row(y, pp_tr(g_info_label[IL_STATUS]), prot == FO_KEEP ? T("Protected") : T("Read-only"), prot != FO_FREE ? PAL.warn : PAL.text);
 }
 
 void pp_fsc_draw(pp_px accent)
@@ -1419,14 +1419,14 @@ void pp_fsc_draw(pp_px accent)
 		p++;
 		while (((unsigned char)*p & 0xC0) == 0x80) p++; /* a character's start */
 	}
-	pp_text_n(&pp_font_body, TEXT_X, PATH_Y, max, p, strlen(p), COL_DIM);
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - free_cols * CW, PATH_Y, free_text, COL_DIM);
-	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB); /* the rule, as Wi-Fi's */
+	pp_text_n(&pp_font_body, TEXT_X, PATH_Y, max, p, strlen(p), PAL.dim);
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - free_cols * CW, PATH_Y, free_text, PAL.dim);
+	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, PAL.thumb); /* the rule, as Wi-Fi's */
 	if (!s.have_list) {
-		if (s.busy && s.job == JOB_LIST) centre(T("Reading..."), LAY.files.msg_y, COL_TEXT);
-		else centre(T("Can't open folder"), LAY.files.msg_y, COL_TEXT);
+		if (s.busy && s.job == JOB_LIST) centre(T("Reading..."), LAY.files.msg_y, PAL.text);
+		else centre(T("Can't open folder"), LAY.files.msg_y, PAL.text);
 	} else if (!s.list.count) {
-		centre(T("This folder is empty"), LAY.files.msg_y, COL_TEXT);
+		centre(T("This folder is empty"), LAY.files.msg_y, PAL.text);
 	} else {
 		draw_rows(accent);
 	}

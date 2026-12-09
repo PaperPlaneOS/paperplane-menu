@@ -625,13 +625,13 @@ void pp_usc_draw(pp_px accent)
 		}
 	}
 #endif
-	centred(line1_font(s), LAY.xfer.msg_y, pp_font_title.h, s, g_phase[u.phase].warn ? COL_WARN : COL_TEXT);
+	centred(line1_font(s), LAY.xfer.msg_y, pp_font_title.h, s, g_phase[u.phase].warn ? PAL.warn : PAL.text);
 	if (u.phase == US_BATTERY) {
 		const char *battery = pp_tr(TXT_BATTERY);
-		centred(pp_layout_line_font((int)pp_text_cols(battery), pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, battery, COL_WARN);
+		centred(pp_layout_line_font((int)pp_text_cols(battery), pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, battery, PAL.warn);
 	} else if (u.phase == US_INSTALLING || u.phase == US_DOWNLOADING) {
 		int w = pp_screen.w - 2 * TEXT_X, y = line2_y() + (LAY.lh - LAY.xfer.bar_h) / 2;
-		pp_fill(TEXT_X, y, w, LAY.xfer.bar_h, COL_THUMB);
+		pp_fill(TEXT_X, y, w, LAY.xfer.bar_h, PAL.thumb);
 		pp_fill(TEXT_X, y, w * u.percent / 100, LAY.xfer.bar_h, accent);
 	}
 }

@@ -2,9 +2,9 @@
  *
  * A hint line is pairs of a button and what it does, "A Open    B Back", the pairs apart by two
  * spaces or more. Each button's name is drawn in the button colour, its action in the line's own
- * colour. Callers pass the accent's tint (theme.h pp_theme_hint: Settings > Accent colour, lighter
- * so it reads on the footer bar). A pair's button is its leading words that name a button
- * ("L1 R1 Cursor": L1 and R1), and F or Menu (the button that opens Recent games, chip.h f_name) as its first
+ * colour. Callers pass the accent's tint (theme.h pp_theme_hint: Settings > Accent colour, lighter on a dark
+ * Background and darker on a light one, so that it reads on the footer bar). A pair's button is its leading words
+ * that name a button ("L1 R1 Cursor": L1 and R1), and F or Menu (the button that opens Recent games, chip.h f_name) as its first
  * word only; a pair with none, "3 selected" or "Cancelling...", is all in the
  * line's colour. Layout, the cut and the "..." are pp_text_fit's: only the colours differ.
  *

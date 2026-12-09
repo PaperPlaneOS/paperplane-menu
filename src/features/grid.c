@@ -130,10 +130,10 @@ void pp_grid_draw(int n, int sel, int *top, pp_px accent)
 		const char *label, *key;
 		entry(i, &label, &key, &dim);
 		int cx = GRID_X + (k % GRID_COLS) * CELL_W, cy = GRID_Y + (k / GRID_COLS) * CELL_H;
-		pp_px fg = dim ? COL_DIM : COL_TEXT;
+		pp_px fg = dim ? PAL.dim : PAL.text;
 		if (i == sel) {
 			pp_fill(cx + CELL_PAD_X, cy + CELL_PAD_Y, CELL_W - 2 * CELL_PAD_X, CELL_H - 2 * CELL_PAD_Y, accent);
-			fg = COL_SELTEXT;
+			fg = PAL.sel_text;
 		}
 		const uint8_t *icon = pp_icon_get_px(key, ICON_PX);
 		if (!icon) { icon = pp_icon_fallback_px(ICON_PX); missing++; }
@@ -144,7 +144,7 @@ void pp_grid_draw(int n, int sel, int *top, pp_px accent)
 	if (n_rows > GRID_ROWS) { /* scroll bar, as the list's */
 		int area = GRID_ROWS * CELL_H, bar_h = area * GRID_ROWS / n_rows;
 		int bar_y = GRID_Y + (area - bar_h) * (*top / GRID_COLS) / (n_rows - GRID_ROWS);
-		pp_fill(pp_layout.w - pp_layout.scroll_right, bar_y, pp_layout.scroll_w, bar_h, COL_THUMB);
+		pp_fill(pp_layout.w - pp_layout.scroll_right, bar_y, pp_layout.scroll_w, bar_h, PAL.thumb);
 	}
 	if (!g_logged) {
 		g_logged = 1;

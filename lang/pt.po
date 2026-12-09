@@ -149,6 +149,10 @@ msgid "Theme"
 msgstr "Tema"
 
 #: src/core/settings.c
+msgid "Background"
+msgstr "Fundo"
+
+#: src/core/settings.c
 msgid "Accent colour"
 msgstr "Cor de destaque"
 
@@ -1760,6 +1764,30 @@ msgstr "Rosa"
 #: src/features/theme.c
 msgid "Violet"
 msgstr "Violeta"
+
+#: src/features/theme.c
+msgid "Charcoal"
+msgstr "Carvão"
+
+#: src/features/theme.c
+msgid "Black"
+msgstr "Preto"
+
+#: src/features/theme.c
+msgid "Slate"
+msgstr "Ardósia"
+
+#: src/features/theme.c
+msgid "White"
+msgstr "Branco"
+
+#: src/features/theme.c
+msgid "Off-white"
+msgstr "Branco-gelo"
+
+#: src/features/theme.c
+msgid "Beige"
+msgstr "Bege"
 
 #: src/features/update_screen.c
 msgid "Checking..."

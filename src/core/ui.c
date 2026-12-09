@@ -322,7 +322,7 @@ static int settings_check(char *why, size_t whylen)
 	for (int id = 0; id < SET_COUNT; id++) {
 		if (id == SET_TIME_ZONE) continue; /* below: its labels */
 		struct pp_settings t = probe;
-		const int round = id == SET_THEME || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
+		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
 		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
@@ -595,7 +595,7 @@ static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_LANGUAGE, SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_DIAG_LOGS, ROW_UPDATE, ROW_ABOUT, ROW_END },
-	{ SET_THEME, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
+	{ SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
@@ -678,7 +678,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
-		{ SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
+		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_TEXT_SIZE, "text-size" }, { ROW_FILES, "files" }, { ROW_XFER, "xfer" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { ROW_UPDATE, "update" }, { ROW_ABOUT, "about" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
@@ -910,7 +910,7 @@ static int grid_view(void) { return ui.depth == 0 && ui.set && ui.set->systems_v
  * rule); a card that can't be mounted has no settings, so the default's. */
 static pp_px hint_button(void)
 {
-	return ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED ? pp_theme_hint(accent()) : COL_DIM;
+	return ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED ? pp_theme_hint(accent()) : PAL.dim;
 }
 
 static void move_sel(int delta, int wrap)
@@ -1119,14 +1119,14 @@ static void draw_picker(void)
 		const struct pp_img *p = tpk_fitted(i, g.pw, g.ph);
 		int pw = p ? p->w : g.pw, ph = p ? p->h : g.ph;
 		int px = x + (g.box_w - pw) / 2, py = y + g.pad + (g.ph - ph) / 2;
-		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, COL_THUMB); /* an edge, so that a dark preview stands off */
+		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, PAL.thumb); /* an edge, so that a dark preview stands off */
 		if (p) pp_img_over(p, px, py, 256);
-		else pp_fill(px, py, pw, ph, COL_BAR);
+		else pp_fill(px, py, pw, ph, PAL.bar);
 		const char *name = pp_view_name(g_pick.view[i]);
 		int cols = (int)pp_text_cols(name), room = g.box_w - 2 * g.pad;
 		const struct pp_font *f = pp_layout_line_font(cols, room);
 		pp_text(f, x + (g.box_w - cols * f->w) / 2, y + 2 * g.pad + g.ph + (g.name_h - f->h) / 2, name,
-		        sel ? COL_SELTEXT : COL_TEXT);
+		        sel ? PAL.sel_text : PAL.text);
 	}
 	draw_footer(pp_tr(PICK_HINTS));
 	picker_preload();
@@ -1185,10 +1185,10 @@ static void draw_langpick(void)
 	draw_title(pp_tr(LANG_TITLE));
 	for (int i = 0; i < g_lpick_n && i < ROWS; i++) {
 		int y = LIST_Y + i * ROW_H;
-		pp_px col = COL_TEXT;
+		pp_px col = PAL.text;
 		if (i == g_lpick.sel) {
 			pp_fill(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H, accent());
-			col = COL_SELTEXT;
+			col = PAL.sel_text;
 		}
 		const char *name = pp_langs[g_lpick_lang[i]].name;
 		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
@@ -1705,9 +1705,9 @@ static int draw_battery_icon(int x, int y)
 {
 	const struct pp_battery *b = &ui.bat;
 	int plugged = pp_battery_plugged(b);
-	pp_px frame = plugged ? COL_CHARGE : b->percent <= LOW_PERCENT ? COL_LOW : COL_BATT;
+	pp_px frame = plugged ? PAL.charge : b->percent <= LOW_PERCENT ? PAL.low : PAL.batt;
 	pp_fill(x, y, 26, 14, frame);
-	pp_fill(x + 2, y + 2, 22, 10, COL_BAR);
+	pp_fill(x + 2, y + 2, 22, 10, PAL.bar);
 	pp_fill(x + 26, y + 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1717,8 +1717,8 @@ static int draw_battery_icon(int x, int y)
 			for (int c = 0; c < 6; c++) {
 				if (g_bolt[r][c] != '#') continue;
 				int px = x + 10 + c;
-				/* Dark on the filled part, light on the empty part: it shows on both. */
-				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? COL_BAR : COL_SELTEXT);
+				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
+				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? PAL.bar : PAL.bolt);
 			}
 		}
 	}
@@ -1732,9 +1732,9 @@ static int draw_battery_scaled(int x, int y, int s)
 	const struct pp_battery *b = &ui.bat;
 #define BFILL(dx, dy, w, h, c) pp_fill(x + (dx) * s, y + (dy) * s, (w) * s, (h) * s, c)
 	int plugged = pp_battery_plugged(b);
-	pp_px frame = plugged ? COL_CHARGE : b->percent <= LOW_PERCENT ? COL_LOW : COL_BATT;
+	pp_px frame = plugged ? PAL.charge : b->percent <= LOW_PERCENT ? PAL.low : PAL.batt;
 	BFILL(0, 0, 26, 14, frame);
-	BFILL(2, 2, 22, 10, COL_BAR);
+	BFILL(2, 2, 22, 10, PAL.bar);
 	BFILL(26, 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1744,8 +1744,8 @@ static int draw_battery_scaled(int x, int y, int s)
 			for (int c = 0; c < 6; c++) {
 				if (g_bolt[r][c] != '#') continue;
 				int px = 10 + c;
-				/* Dark on the filled part, light on the empty part: it shows on both. */
-				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? COL_BAR : COL_SELTEXT);
+				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
+				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? PAL.bar : PAL.bolt);
 			}
 		}
 	}
@@ -1773,7 +1773,7 @@ static const char *const g_fan[] = {
 
 static void draw_wifi_icon(enum pp_wifi_icon icon, int x, int y)
 {
-	pp_px c = icon == ICON_CONNECTED ? COL_BATT : COL_THUMB;
+	pp_px c = icon == ICON_CONNECTED ? PAL.batt : PAL.thumb;
 	const int s = LAY.status_scale;
 	for (int r = 0; r < (int)(sizeof g_fan / sizeof g_fan[0]); r++) {
 		for (int i = 0; g_fan[r][i]; i++) {
@@ -1783,7 +1783,7 @@ static void draw_wifi_icon(enum pp_wifi_icon icon, int x, int y)
 }
 
 /* The Bluetooth rune, 9 x 14 (the fan's height and stroke), original drawing (no third-party art): the status bar's
- * icon (bt.h pp_bt_icon_for) in the Wi-Fi fan's dim colour while on, in the charging battery's green (COL_CHARGE,
+ * icon (bt.h pp_bt_icon_for) in the Wi-Fi fan's dim colour while on, in the charging battery's green (PAL.charge,
  * also the screens' "Connected") while a controller is connected. To the left of the Wi-Fi fan where both show. */
 #define BT_ICON_W 9
 static const char *const g_rune[] = {
@@ -1805,7 +1805,7 @@ static const char *const g_rune[] = {
 
 static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
 {
-	pp_px c = icon == BT_ICON_CONNECTED ? COL_CHARGE : COL_THUMB;
+	pp_px c = icon == BT_ICON_CONNECTED ? PAL.charge : PAL.thumb;
 	const int s = LAY.status_scale;
 	for (int r = 0; r < (int)(sizeof g_rune / sizeof g_rune[0]); r++) {
 		for (int i = 0; g_rune[r][i]; i++) {
@@ -1971,14 +1971,14 @@ static void theme_refused_log(void)
 static void draw_title(const char *text)
 {
 	const struct pp_rect *t = &LAY.title;
-	pp_fill(t->x, t->y, t->w, t->h, COL_BAR);
+	pp_fill(t->x, t->y, t->w, t->h, PAL.bar);
 	int rx = t->x + t->w - TEXT_X, ty = t->y + LAY.status_text_y;
 	/* From the right: percent, battery, then the clock or a message. */
 	if (ui.bat.valid) {
 		char pct[8];
 		snprintf(pct, sizeof pct, "%d%%", ui.bat.percent);
 		rx -= (int)strlen(pct) * BODY_CW;
-		pp_text(&pp_font_body, rx, ty, pct, COL_DIM);
+		pp_text(&pp_font_body, rx, ty, pct, PAL.dim);
 		rx -= BATT_GAP + BATT_W;
 		if (LAY.status_scale > 1) draw_battery_scaled(rx, t->y + LAY.status_icon_y, LAY.status_scale);
 		else draw_battery_icon(rx, t->y + LAY.status_icon_y);
@@ -1987,7 +1987,7 @@ static void draw_title(const char *text)
 	const char *right = ui.osd[0] ? ui.osd : ui.clock;
 	if (right[0]) {
 		rx -= (int)pp_text_cols(right) * BODY_CW;
-		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? COL_WARN : COL_DIM);
+		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? PAL.warn : PAL.dim);
 	}
 	int max = (rx - t->x - TEXT_X - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
 	const struct pp_font *tf = &pp_font_title;
@@ -2001,7 +2001,7 @@ static void draw_title(const char *text)
 			max = nmax;
 		}
 	}
-	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), COL_TEXT);
+	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), PAL.text);
 }
 
 static void draw_center(const char *line1, const char *line2, const char *line3)
@@ -2021,7 +2021,7 @@ static void draw_center(const char *line1, const char *line2, const char *line3)
 		}
 		if (cols > max) cols = max;
 		int x = (pp_screen.w - cols * f->w) / 2;
-		pp_text_fit(f, x, y, max, lines[i], strlen(lines[i]), i == 0 ? COL_TEXT : COL_DIM);
+		pp_text_fit(f, x, y, max, lines[i], strlen(lines[i]), i == 0 ? PAL.text : PAL.dim);
 		y += LAY.msg_line_h;
 	}
 }
@@ -2057,15 +2057,15 @@ static void draw_word_and_name(const char *word, const char *name, const char *s
 	if (gap < 0) gap = 0;
 	int block = pp_font_body.h + gap + pp_font_title.h + (sys ? gap + pp_font_body.h : 0);
 	int y = (pp_screen.h - block) / 2;
-	pp_text(&pp_font_body, (pp_screen.w - (int)pp_text_cols(word) * pp_font_body.w) / 2, y, word, COL_DIM);
+	pp_text(&pp_font_body, (pp_screen.w - (int)pp_text_cols(word) * pp_font_body.w) / 2, y, word, PAL.dim);
 	y += pp_font_body.h + gap;
 	int shown = cols < max ? cols : max;
-	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), COL_TEXT);
+	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), PAL.text);
 	if (!sys) return;
 	y += pp_font_title.h + gap;
 	cols = (int)pp_utf8_cols(sys, strlen(sys));
 	shown = cols < body_max ? cols : body_max;
-	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), COL_DIM);
+	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), PAL.dim);
 }
 
 /* Resuming from Recent games (pp_ui_resume_quiet): the frame alone, at full brightness; once the load is slow, the
@@ -2095,13 +2095,13 @@ static void draw_footer(const char *hints)
 {
 	const struct pp_rect *f = &LAY.foot;
 	int x = f->x + TEXT_X, y = f->y;
-	pp_fill(f->x, f->y, f->w, f->h, COL_BAR);
+	pp_fill(f->x, f->y, f->w, f->h, PAL.bar);
 	/* A line longer than the footer: at steps 2 and 3, in the smaller font where it fits that (layout.h). */
 	const struct pp_font *nf = pp_layout_smaller();
 	const int normal_cols = (f->w - 2 * TEXT_X) / nf->w, normal_y = (f->h - nf->h) / 2;
 	if (ui.banner[0]) {
 		const struct pp_font *bf = pp_layout_line_font((int)pp_utf8_cols(ui.banner, strlen(ui.banner)), f->w - 2 * TEXT_X);
-		pp_px banner_col = ui.toast ? COL_TEXT : COL_WARN; /* a controller's toast is news, not a warning */
+		pp_px banner_col = ui.toast ? PAL.text : PAL.warn; /* a controller's toast is news, not a warning */
 		pp_text_fit(bf, x, y + (bf == &pp_font_body ? LAY.foot_text_y : normal_y), bf == &pp_font_body ? FOOT_COLS : normal_cols,
 		            ui.banner, strlen(ui.banner), banner_col);
 		return;
@@ -2110,12 +2110,12 @@ static void draw_footer(const char *hints)
 	char line[160];
 	if (!pp_hints_fit(hints, FOOT_COLS, line, sizeof line) && LAY.step != PP_STEP_1) {
 		if (pp_hints_fit(hints, normal_cols, line, sizeof line)) {
-			pp_hints_draw(nf, x, y + normal_y, normal_cols, line, hint_button(), COL_DIM);
+			pp_hints_draw(nf, x, y + normal_y, normal_cols, line, hint_button(), PAL.dim);
 			return;
 		}
 		pp_hints_fit(hints, FOOT_COLS, line, sizeof line);
 	}
-	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), COL_DIM);
+	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), PAL.dim);
 }
 
 /* Whether this folder gets the art area: it has picture folders, or clip folders with clips
@@ -2137,7 +2137,7 @@ void pp_ui_art_rect(int *x, int *y, int *w, int *h)
 /* The picture, centred, over the area's colour. */
 void pp_ui_draw_art(void)
 {
-	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, COL_PANE);
+	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, PAL.bar);
 	const struct pp_image *img = pp_media_current();
 	if (!img || img->w > PANE_W || img->h > PANE_H) return;
 	int x0 = PANE_X + (PANE_W - img->w) / 2, y0 = PANE_Y + (PANE_H - img->h) / 2;
@@ -2150,7 +2150,7 @@ void pp_ui_draw_art(void)
 		}
 		for (int x = 0; x < img->w; x++) {
 			unsigned a = s[x] >> 24, b = 255 - a;
-			pp_px p = s[x], q = COL_PANE;
+			pp_px p = s[x], q = PAL.bar;
 			unsigned r = (((p >> 16) & 0xFF) * a + ((q >> 16) & 0xFF) * b + 127) / 255;
 			unsigned g = (((p >> 8) & 0xFF) * a + ((q >> 8) & 0xFF) * b + 127) / 255;
 			unsigned bl = ((p & 0xFF) * a + (q & 0xFF) * b + 127) / 255;
@@ -2202,25 +2202,25 @@ static void draw_list(void)
 		int is_dir;
 		const char *name = view_name(i, &shown, &is_dir);
 		int y = LIST_Y + row * ROW_H;
-		pp_px col = COL_TEXT;
-		if (ui.depth == 0 && i == pp_startup.n_systems) col = COL_DIM; /* Settings */
+		pp_px col = PAL.text;
+		if (ui.depth == 0 && i == pp_startup.n_systems) col = PAL.dim; /* Settings */
 		if (i == *sel) {
 			pp_fill(list_x, y, list_w - LAY.scroll_room, ROW_H, accent());
-			col = COL_SELTEXT;
+			col = PAL.sel_text;
 		}
 		int cols = list_cols - (is_dir ? 1 : 0), ty = y + LAY.row_text_y;
 		int cut = i == *sel ? pp_marquee_text(list_x + TEXT_X, ty, cols, name, shown, col, accent())
 		                    : pp_text_fit(&pp_font_body, list_x + TEXT_X, ty, cols, name, shown, col);
 		if (is_dir && !cut) {
 			size_t w = pp_utf8_cols(name, shown);
-			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? COL_SELTEXT : COL_DIM);
+			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? PAL.sel_text : PAL.dim);
 		}
 	}
 	if (n > ROWS) { /* scroll bar */
 		int bar_h = LIST_H * ROWS / n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
-		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
 	}
 	if (split) pp_ui_draw_art();
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
@@ -2260,7 +2260,7 @@ static void draw_info_icon(int x, int y, int d, pp_px c)
 static void draw_tab_bar(void)
 {
 	const int y0 = LAY.set.tab_y, h = LAY.set.tab_h, ty = y0 + LAY.set.tab_text_y, cw = BODY_CW;
-	pp_fill(0, y0 + h - 1, pp_screen.w, 1, COL_BAR); /* the bar's bottom edge */
+	pp_fill(0, y0 + h - 1, pp_screen.w, 1, PAL.bar); /* the bar's bottom edge */
 	pp_px hb = hint_button();
 	pp_text(&pp_font_body, TEXT_X, ty, "L1", hb);
 	pp_text(&pp_font_body, pp_screen.w - TEXT_X - 2 * cw, ty, "R1", hb);
@@ -2284,7 +2284,7 @@ static void draw_tab_bar(void)
 		int x = x0 + at[i] - off;
 		if (!w[i] || x + w[i] <= x0 || x >= x1) continue;
 		const char *name = pp_tr(g_tab_names[i]);
-		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, name, strlen(name), i == cur ? COL_TEXT : COL_DIM);
+		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, name, strlen(name), i == cur ? PAL.text : PAL.dim);
 		if (i == cur) {
 			int ux = x > x0 ? x : x0, ux1 = x + w[i] < x1 ? x + w[i] : x1;
 			pp_fill(ux, y0 + h - LAY.accent_h, ux1 - ux, LAY.accent_h, accent());
@@ -2297,7 +2297,7 @@ static void draw_tab_bar(void)
 		for (int y = y0; y < y0 + h - 1; y++)
 			for (int i = 0; i < fw; i++) {
 				int x = side == 0 ? x0 + i : x1 - 1 - i, t = 256 * i / fw; /* t: 0 at the edge */
-				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = COL_BG;
+				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = PAL.bg;
 				unsigned r = (((bg >> 16) & 255) * (256 - t) + ((c >> 16) & 255) * t) >> 8;
 				unsigned g = (((bg >> 8) & 255) * (256 - t) + ((c >> 8) & 255) * t) >> 8;
 				unsigned bl = ((bg & 255) * (256 - t) + (c & 255) * t) >> 8;
@@ -2367,14 +2367,14 @@ static void draw_settings(void)
 		int i = row_kind(SET_TOP + r);
 		int y = SET_LIST_Y + r * SET_ROW_H;
 		int selected = SET_TOP + r == SET_SEL;
-		pp_px col = selected ? COL_SELTEXT : COL_TEXT;
-		pp_px vcol = selected ? COL_SELTEXT : COL_DIM;
+		pp_px col = selected ? PAL.sel_text : PAL.text;
+		pp_px vcol = selected ? PAL.sel_text : PAL.dim;
 		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, accent());
 		if (i >= ROW_HK(0) && i < ROW_HK_RESET) { /* a hotkey: its button, Not set or Other (dimmer) */
 			int v = ui.hk.value[i - ROW_HK(0)];
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_hk_label((enum pp_hk)(i - ROW_HK(0))), col);
 			snprintf(text, sizeof text, "  %s", pp_hk_value_name(v));
-			if (v < 0 && !selected) vcol = COL_THUMB;
+			if (v < 0 && !selected) vcol = PAL.thumb;
 		} else if (i == ROW_HK_RESET) {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, T("Reset to defaults"), col);
 			continue;
@@ -2415,7 +2415,7 @@ static void draw_settings(void)
 	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
 		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
 		int bar_y = SET_LIST_Y + (area - bar_h) * SET_TOP / (nrows - SET_VISIBLE);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
 	}
 	/* The selected row's hint, dim, above the footer; none for the others. */
 	int kind = row_kind(SET_SEL);
@@ -2466,8 +2466,8 @@ static void draw_settings(void)
 	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
 	                 : net_hint[0] ? net_hint : NULL;
 	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
-		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, COL_DIM);
-		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), COL_DIM);
+		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, PAL.dim);
+		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), PAL.dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
 	                        kind == ROW_INPUT_TEST
@@ -2511,21 +2511,21 @@ static void read_memory(char *out, size_t len)
 static int about_row(int y, const char *label, const char *value)
 {
 	const int label_cols = about_label_cols(), x = TEXT_X + label_cols * BODY_CW, cols = FOOT_COLS - label_cols;
-	pp_text(&pp_font_body, TEXT_X, y, label, COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, y, label, PAL.dim);
 	size_t len = strlen(value);
 	if ((int)pp_utf8_cols(value, len) <= cols) {
-		pp_text(&pp_font_body, x, y, value, COL_TEXT);
+		pp_text(&pp_font_body, x, y, value, PAL.text);
 		return y + LAY.lh;
 	}
 	size_t next, split = pp_text_break(value, len, (size_t)cols, &next);
 	const char *rest;
 	if (split) {
-		pp_text_n(&pp_font_body, x, y, cols, value, split, COL_TEXT);
+		pp_text_n(&pp_font_body, x, y, cols, value, split, PAL.text);
 		rest = value + next;
 	} else {
-		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, COL_TEXT);
+		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, PAL.text);
 	}
-	pp_text_fit(&pp_font_body, x, y + LAY.lh, cols, rest, len - (size_t)(rest - value), COL_TEXT);
+	pp_text_fit(&pp_font_body, x, y + LAY.lh, cols, rest, len - (size_t)(rest - value), PAL.text);
 	return y + 2 * LAY.lh;
 }
 
@@ -2561,6 +2561,9 @@ static void draw_screen(void);
 void pp_ui_draw(void)
 {
 	screen_layout();
+	/* The Background's palette once the saved settings are in. A launch's and a resume's screens are black, as the
+	 * game they lead into: the default palette's light text on them. */
+	pp_palette_use(ui.theme_known && ui.set && !ui.launching[0] ? ui.set->background : PP_BG_DEFAULT);
 	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
 		pp_sw_exit_draw();
 		return;
@@ -2629,7 +2632,7 @@ void pp_ui_draw(void)
 			const int at = icon != ICON_NONE ? rx - 4 * BODY_CW : rx - 12 * s; /* the room's left edge */
 			draw_bt_icon(bt, at + (room - BT_ICON_W * s) / 2, LAY.title.y + LAY.status_icon_y);
 		}
-		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, COL_TEXT);
+		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, PAL.text);
 	}
 	if (ui.theme_known) pp_fill(LAY.title.x, LAY.title.y + LAY.title.h - LAY.accent_h, LAY.title.w, LAY.accent_h, accent());
 }
@@ -2641,23 +2644,23 @@ static void draw_question(const char *q, const char *what, const char *hints)
 {
 	const struct pp_rect *d = &LAY.dialog;
 	const int qn = (int)pp_text_cols(q), wn = (int)pp_text_cols(what), hn = (int)pp_text_cols(hints);
-	pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+	pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
 	const struct pp_font *tf = title_font(qn, d->w - 32), *lf = pp_layout_line_font(wn, d->w - 32);
-	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, COL_TEXT);
-	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
-	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), COL_DIM);
+	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, PAL.text);
+	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, PAL.dim);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), PAL.dim);
 }
 
 static void draw_screen(void)
 {
 	char title[300];
 	theme_refused_log();
-	pp_fill(0, 0, pp_screen.w, pp_screen.h, COL_BG);
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, PAL.bg);
 
 	if (ui.overlay == OV_POWERING) {
 		draw_title("PaperPlane");
 		draw_center(ui.restarting ? T("Restarting...") : T("Powering off..."), NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, COL_BAR);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, PAL.bar);
 		return;
 	}
 	if (ui.launching[0] && ui.resuming) {
@@ -2671,7 +2674,7 @@ static void draw_screen(void)
 	if (ui.busy[0]) {
 		draw_title("PaperPlane");
 		draw_center(ui.busy, NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, COL_BAR);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, PAL.bar);
 		return;
 	}
 	int card = atomic_load(&pp_startup.card);
@@ -2743,12 +2746,12 @@ static void draw_screen(void)
 	if (ui.overlay == OV_POWER) {
 		const struct pp_rect *d = &LAY.power;
 		int ty = d->y + LAY.power_row_y[0], hy = d->y + LAY.power_row_y[1];
-		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+		pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
 		const char *q = T("Power off?"), *power_hints = T("A Yes     X Restart     B No");
 		const int qn = (int)pp_text_cols(q), hn = (int)pp_text_cols(power_hints);
 		const struct pp_font *tf = title_font(qn, d->w - 32);
-		pp_text(tf, d->x + (d->w - qn * tf->w) / 2, ty + (pp_font_title.h - tf->h) / 2, q, COL_TEXT);
-		pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, hy, hn, power_hints, hint_button(), COL_DIM);
+		pp_text(tf, d->x + (d->w - qn * tf->w) / 2, ty + (pp_font_title.h - tf->h) / 2, q, PAL.text);
+		pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, hy, hn, power_hints, hint_button(), PAL.dim);
 	}
 	if (ui.overlay == OV_RA_RESET) draw_question(T("Reset RetroArch settings?"), T("Saved settings, overrides and remaps go."), T("A Yes     B No"));
 	if (ui.overlay == OV_HK_CAPTURE) draw_question(pp_hk_label((enum pp_hk)ui.hk_row), T("Press a button"), T("B Cancel"));

@@ -34,7 +34,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 
 | Feature | Where |
 | --- | --- |
-| Systems and games lists, list or grid, accent colours | Main screen, Settings |
+| Systems and games lists, list or grid, accent colours, dark or light backgrounds | Main screen, Settings |
 | Themes: Hangar - List, Hangar - Grid, Art Book Next | The first start, then Settings > Theme |
 | Box art and video previews | Files beside the games on `GAMES` |
 | Resume into game; RetroArch's menu with F+X | In a game |

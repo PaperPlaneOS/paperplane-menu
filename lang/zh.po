@@ -149,6 +149,10 @@ msgid "Theme"
 msgstr "主题"
 
 #: src/core/settings.c
+msgid "Background"
+msgstr "背景"
+
+#: src/core/settings.c
 msgid "Accent colour"
 msgstr "强调色"
 
@@ -1737,6 +1741,30 @@ msgstr "玫瑰色"
 #: src/features/theme.c
 msgid "Violet"
 msgstr "紫色"
+
+#: src/features/theme.c
+msgid "Charcoal"
+msgstr "炭灰色"
+
+#: src/features/theme.c
+msgid "Black"
+msgstr "黑色"
+
+#: src/features/theme.c
+msgid "Slate"
+msgstr "石板灰"
+
+#: src/features/theme.c
+msgid "White"
+msgstr "白色"
+
+#: src/features/theme.c
+msgid "Off-white"
+msgstr "米白色"
+
+#: src/features/theme.c
+msgid "Beige"
+msgstr "米色"
 
 #: src/features/update_screen.c
 msgid "Checking..."

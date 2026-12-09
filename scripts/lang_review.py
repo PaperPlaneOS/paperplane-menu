@@ -28,7 +28,7 @@ WHERE = {
     "src/features/update_screen.c": "Update", "src/features/hotkeys.c": "Settings > Hotkeys",
     "src/features/ports.c": "Settings > Install PortMaster", "src/features/input_test.c": "Input test",
     "src/features/switcher.c": "Recent games", "src/features/switcher.h": "Recent games", "src/features/grid.c": "Home (grid)",
-    "src/features/carousel.c": "Home (Art Book Next)", "src/features/theme.c": "Settings > Accent colour",
+    "src/features/carousel.c": "Home (Art Book Next)", "src/features/theme.c": "Settings > Accent colour, Background",
 }
 
 

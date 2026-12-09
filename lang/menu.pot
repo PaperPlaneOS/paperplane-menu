@@ -147,6 +147,10 @@ msgid "Theme"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Background"
+msgstr ""
+
+#: src/core/settings.c
 msgid "Accent colour"
 msgstr ""
 
@@ -1757,6 +1761,30 @@ msgstr ""
 
 #: src/features/theme.c
 msgid "Violet"
+msgstr ""
+
+#: src/features/theme.c
+msgid "Charcoal"
+msgstr ""
+
+#: src/features/theme.c
+msgid "Black"
+msgstr ""
+
+#: src/features/theme.c
+msgid "Slate"
+msgstr ""
+
+#: src/features/theme.c
+msgid "White"
+msgstr ""
+
+#: src/features/theme.c
+msgid "Off-white"
+msgstr ""
+
+#: src/features/theme.c
+msgid "Beige"
 msgstr ""
 
 #: src/features/update_screen.c

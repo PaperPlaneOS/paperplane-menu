@@ -825,11 +825,11 @@ static void *worker_main(void *arg)
 			         pp_env("PP_MEDIA_HELPER", "/frontend/paperplane/pp-media"));
 		atomic_store(&pp_startup.media_helper_ready, 1);
 	}
-	pp_log_event("settings_loaded", "ms=%llu volume=%d brightness=%d screen_off_s=%d sleep_after_s=%d sleep_poweroff_s=%d power_button=%s game_video=%d game_video_audio=%d theme=%s accent=%s clock=%s time_zone=%s text_size=%s resume_game=%d game_switcher=%d",
+	pp_log_event("settings_loaded", "ms=%llu volume=%d brightness=%d screen_off_s=%d sleep_after_s=%d sleep_poweroff_s=%d power_button=%s game_video=%d game_video_audio=%d theme=%s background=%s accent=%s clock=%s time_zone=%s text_size=%s resume_game=%d game_switcher=%d",
 	             (unsigned long long)(pp_now_ms() - t_set), set.volume, set.brightness, set.screen_off_s,
 	             set.sleep_after_s, set.sleep_poweroff_s, set.power_button == PWR_OFF_NOW ? "off" : "ask",
 	             set.game_video, set.game_video_audio, pp_view_word(set.systems_view),
-	             pp_themes[set.accent].key, set.clock == CLOCK_12 ? "12" : set.clock == CLOCK_OFF ? "off" : "24",
+	             pp_palettes[set.background].key, pp_themes[set.accent].key, set.clock == CLOCK_12 ? "12" : set.clock == CLOCK_OFF ? "off" : "24",
 	             pp_zones[set.time_zone].id, set.text_size ? "large" : "normal", set.resume_game,
 	             set.game_switcher);
 	pp_log_event("ra_config", "saved=%d", atomic_load(&pp_startup.ra_saved));

@@ -36,6 +36,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->game_video_audio = 0;
 	/* "Hangar - List" with the Blue accent: the menu's first look. */
 	s->systems_view = VIEW_LIST;
+	s->background = PP_BG_DEFAULT;
 	s->accent = PP_THEME_DEFAULT;
 	s->text_size = 0; /* Normal: the device's base step (device_facts.h) */
 	s->resume_game = 1;
@@ -143,6 +144,10 @@ static int parse_line(struct pp_settings *s, char *line)
 				read |= PP_READ_THEME;
 			}
 		}
+	} else if (!strcmp(k, "background")) {
+		for (int i = 0; i < PP_BG_COUNT; i++) {
+			if (is_word(v, pp_palettes[i].key)) s->background = i;
+		}
 	} else if (!strcmp(k, "accent")) {
 		for (int i = 0; i < PP_THEME_COUNT; i++) {
 			if (is_word(v, pp_themes[i].key)) s->accent = i;
@@ -203,12 +208,13 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	else snprintf(sleep_after, sizeof sleep_after, "%d", s->sleep_after_s);
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
-		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n"
+		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\n",
 		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
 		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
+		pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].key,
 		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
 		s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
@@ -228,7 +234,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("PSP emulator"),
 		N_("Clock"), N_("Time zone"),
 		N_("Show game video"), N_("Game video audio"),
-		N_("Theme"), N_("Accent colour"),
+		N_("Theme"), N_("Background"), N_("Accent colour"),
 		N_("Text size"),
 		N_("Button sounds"),
 		N_("Diagnostic logs"),
@@ -298,6 +304,9 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 		snprintf(out, len, "%s", pp_view_name(pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view));
 		break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
+	case SET_BACKGROUND:
+		snprintf(out, len, "%s", pp_tr(pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].name));
+		break;
 	case SET_ACCENT:
 		snprintf(out, len, "%s", pp_tr(pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name));
 		break;
@@ -373,6 +382,9 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
 	case SET_LANGUAGE: /* round the languages, both ways */
 		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;
+		return 1;
+	case SET_BACKGROUND: /* round the palettes, both ways */
+		s->background = ((s->background + (dir > 0 ? 1 : -1)) % PP_BG_COUNT + PP_BG_COUNT) % PP_BG_COUNT;
 		return 1;
 	case SET_ACCENT: /* round the presets, both ways */
 		s->accent = ((s->accent + (dir > 0 ? 1 : -1)) % PP_THEME_COUNT + PP_THEME_COUNT) % PP_THEME_COUNT;

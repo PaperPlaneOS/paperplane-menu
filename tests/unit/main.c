@@ -33,6 +33,7 @@ int main(void)
 	test_themefile();
 	test_themepack();
 	test_themes();
+	test_palettes();
 	test_hints();
 	test_grid_nav();
 	test_icons();

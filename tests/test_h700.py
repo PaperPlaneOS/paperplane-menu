@@ -3517,7 +3517,7 @@ class TestMedia(Base):
         self.assertEqual(self.px("after", x + w // 2, y + h // 2), BAR)
 
     def test_the_two_rows_in_the_v4_places(self):
-        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "snap rows\npress DOWN\nsnap rows2\n"
+        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "snap rows\npress DOWN\nsnap rows2\n"
                      "press RIGHT\nquit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("rows", "media-05-settings-rows")
@@ -3528,9 +3528,9 @@ class TestMedia(Base):
         self.assertIn("game_video=on\n", text)
 
     def test_row_order(self):
-        """Appearance: Theme, Accent colour, Text size, Show game video, Game video audio: the selection on each row, read
-        from the settings each toggles."""
-        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        """Appearance: Theme, Background, Accent colour, Text size, Show game video, Game video audio: the selection on
+        each row, read from the settings each toggles."""
+        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press RIGHT\npress DOWN\npress RIGHT\n"
                      "quit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:

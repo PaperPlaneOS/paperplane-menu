@@ -516,12 +516,12 @@ static void draw_arrow(const struct box *b, int dir, pp_px c)
 
 static void draw_box(const struct box *b, int lit, pp_px accent)
 {
-	pp_fill(b->x, b->y, b->w, b->h, lit ? accent : COL_BAR);
+	pp_fill(b->x, b->y, b->w, b->h, lit ? accent : PAL.bar);
 }
 
 static void draw_label(const struct box *b, const char *s, int lit)
 {
-	pp_px c = lit ? COL_SELTEXT : COL_TEXT;
+	pp_px c = lit ? PAL.sel_text : PAL.text;
 	int n = cols_of(s), x = b->x + (b->w - n * LAY.cw) / 2, y = b->y + (b->h - LAY.lh) / 2;
 	size_t len = strlen(s);
 	if (len > 1 && s[len - 1] == '-') { /* Vol -: the text, then the minus sign in the last column */
@@ -537,10 +537,10 @@ static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t 
 	const struct pp_input_stick *s = &g.st[k];
 	const int cw = LAY.cw, r = L->d / 2, cx = L->stick[k].cx, cy = L->stick[k].circle_y + r;
 	const char *cap = pp_tr(k_stick_caption[k]);
-	pp_text(&pp_font_body, cx - cols_of(cap) * cw / 2, L->stick[k].cap_y, cap, COL_DIM);
+	pp_text(&pp_font_body, cx - cols_of(cap) * cw / 2, L->stick[k].cap_y, cap, PAL.dim);
 	const int ring = LAY.lh / 12 > 2 ? LAY.lh / 12 : 2, dot = r / 8 > 3 ? r / 8 : 3, rin = r - ring - dot;
-	disc(cx, cy, r, COL_THUMB);
-	disc(cx, cy, r - ring, COL_BAR);
+	disc(cx, cy, r, PAL.thumb);
+	disc(cx, cy, r - ring, PAL.bar);
 	/* The trail: each segment into a newer report, fading with the older one's age. */
 	const int tw = dot / 2 > 2 ? dot / 2 : 2;
 	int px[ITEST_TRAIL_N], py[ITEST_TRAIL_N];
@@ -553,7 +553,7 @@ static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t 
 		uint64_t age = now - g.trail[k][i - 1].t;
 		if (age >= ITEST_TRAIL_MS) continue;
 		int a = (int)((ITEST_TRAIL_MS - age) * 200 / ITEST_TRAIL_MS);
-		line(cx + px[i - 1], cy + py[i - 1], cx + px[i], cy + py[i], tw, mix(COL_BAR, accent, a));
+		line(cx + px[i - 1], cy + py[i - 1], cx + px[i], cy + py[i], tw, mix(PAL.bar, accent, a));
 	}
 	int dx = pp_itest_axis_px(s->value[0], s->min[0], s->max[0], rin), dy = pp_itest_axis_px(s->value[1], s->min[1], s->max[1], rin);
 	pp_itest_clamp(&dx, &dy, rin);
@@ -562,7 +562,7 @@ static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t 
 	snprintf(v, sizeof v, "X %d  Y %d", s->value[0], s->value[1]);
 	int n = cols_of(v), cols = L->stick[k].col_w / cw;
 	if (n > cols) n = cols;
-	pp_text_fit(&pp_font_body, cx - n * cw / 2, L->stick[k].val_y, cols, v, strlen(v), COL_TEXT);
+	pp_text_fit(&pp_font_body, cx - n * cw / 2, L->stick[k].val_y, cols, v, strlen(v), PAL.text);
 }
 
 void pp_itest_draw(pp_px accent)
@@ -581,7 +581,7 @@ void pp_itest_draw(pp_px accent)
 	static const enum pp_btn db[4] = { B_UP, B_DOWN, B_LEFT, B_RIGHT };
 	for (int i = 0; i < 4; i++) {
 		draw_box(&L.dpad[i], g.held[db[i]], accent);
-		draw_arrow(&L.dpad[i], i, g.held[db[i]] ? COL_SELTEXT : COL_TEXT);
+		draw_arrow(&L.dpad[i], i, g.held[db[i]] ? PAL.sel_text : PAL.text);
 	}
 	static const char *const face[4] = { "X", "Y", "A", "B" };
 	static const enum pp_btn fb[4] = { B_X, B_Y, B_A, B_B };

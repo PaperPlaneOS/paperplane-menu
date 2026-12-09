@@ -542,7 +542,7 @@ class TestKeys(Base):
         self.keep("v", "30-volume-osd")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=60\nsleep_poweroff_s=0\n"
-                                        "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
+                                        "power_button=ask\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\nbackground=charcoal\naccent=blue\n"
                                         "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
 
     def test_brightness_never_zero(self):
@@ -668,7 +668,7 @@ class TestSystemsSettingsAndPower(Base):
         self.assertIn("host brightness 6", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=6\nscreen_off_s=120\nsleep_after_s=0\n"
-                                        "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
+                                        "sleep_poweroff_s=28800\npower_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\nbackground=charcoal\naccent=blue\n"
                                         "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
@@ -1415,8 +1415,8 @@ class TestMedia(Base):
     def test_settings_page_switches(self):
         os.makedirs(os.path.join(self.gba, "video"))
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
-        # Appearance (R1): Theme, Accent colour, Text size, then "Show game video".
-        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 3 +
+        # Appearance (R1): Theme, Background, Accent colour, Text size, then "Show game video".
+        r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 4 +
                     "snap page\npress RIGHT\npress B\nsleep 1300\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.keep("page", "75-settings-video")
@@ -1689,7 +1689,7 @@ FIRST_FRAME_SHA256 = "2e842802bccef91cabd2671b83639739256aa5cda053b8f72b52d63c43
 # theme.c, in panel byte order (B, G, R).
 ACCENTS = {"blue": 0x2B5FB8, "teal": 0x0F766E, "green": 0x15803D, "amber": 0xB45309, "rose": 0xBE123C,
            "violet": 0x6D28D9}
-# theme.c's tints for button names in hints (the accent mixed towards white, 4.5:1 on the bar).
+# theme.c's tints for button names in hints on Charcoal (the accent mixed towards white, 4.5:1 on the bar).
 HINTS = {"blue": 0x6A8FCD, "teal": 0x4B9892, "green": 0x50A06E, "amber": 0xC77E47, "rose": 0xD8708A,
          "violet": 0xA77EE8}
 BAR = (0x2C, 0x23, 0x1C)
@@ -1771,7 +1771,7 @@ class TestIconsGridAndAccents(Base):
         # so no icon decoded either (pp_icon_get is only called from grid.c).
         r = self.menu.go("waitall\nsnap list\npress A\nwait\npress A\nwaitlog menu_back\npress B\npress START\nsnap set\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("theme=hangar-list accent=blue", r.stdout)
+        self.assertIn("theme=hangar-list background=charcoal accent=blue", r.stdout)
         self.assertNotIn("grid_", r.stdout)
         self.assertIn("game_launch system=GBA", r.stdout)
         # The list as before, with the accent rule under the title.
@@ -1890,9 +1890,45 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.px("first", 360, 46), (0, 0, 0))
         self.assertEqual(self.px("e", 360, 46), bgr(ACCENTS["rose"]))
 
+    def common(self, name):
+        """The colour of most of the panel between the bars (the screen's background), as B, G, R."""
+        import collections
+        p = self.pixels(name)
+        return collections.Counter(tuple(p[i:i + 3]) for i in range(60 * 720 * 4, 440 * 720 * 4, 4 * 5)).most_common(1)[0][0]
+
+    def has_colour(self, name, rgb):
+        p, want = self.pixels(name), bytes(bgr(rgb))
+        return any(p[i:i + 3] == want for i in range(0, len(p), 4))
+
+    def test_background_from_the_settings_page(self):
+        """Settings > Appearance > Background, under Theme: Right gives Black at once, on every screen, and it is saved.
+        White is a light palette: a white screen, light bars, dark text and no light text, the accent unchanged."""
+        script = ("waitall\nsnap list\npress START\npress R1\npress DOWN\npress RIGHT\nsnap set\npress B\nsnap black\n"
+                  "waitlog settings_saved\nquit\n")
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.common("list"), bgr(0x101419))
+        for name in ("set", "black"):
+            self.assertEqual(self.common(name), (0, 0, 0), name)
+            self.assertEqual(self.px(name, 360, 10), bgr(0x15181C), name)  # the title bar
+            self.assertEqual(self.px(name, 360, 46), bgr(ACCENTS["blue"]), name)  # its accent rule
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ntheme=hangar-list\nbackground=black\naccent=blue\n", fh.read())
+        settings_file(self.games, "background=white\n")
+        r = self.menu.go("waitall\nsnap list\npress A\nwait\nsnap games\npress B\npress START\nsnap set\n"
+                         "down POWER\nsleep 1100\nup POWER\nsnap power\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(" background=white ", r.stdout)  # settings_loaded
+        for name in ("list", "games", "set", "power"):
+            self.assertEqual(self.common(name), (0xFF, 0xFF, 0xFF), name)
+            self.assertEqual(self.px(name, 360, 10), bgr(0xECEEF1), name)
+            self.assertTrue(self.has_colour(name, 0x1B1F24), name)  # dark text
+            self.assertFalse(self.has_colour(name, 0xE8EAED), name)  # none of the dark palette's text
+        self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["blue"]))  # the highlight
+
     def test_view_and_accent_from_the_settings_page(self):
-        # Settings > Appearance (R1): "Theme" first, then down to "Accent colour".
-        script = ("waitall\nsnap list\npress START\npress R1\n" + "press RIGHT\npress DOWN\npress RIGHT\n"
+        # Settings > Appearance (R1): "Theme" first, then down past "Background" to "Accent colour".
+        script = ("waitall\nsnap list\npress START\npress R1\n" + "press RIGHT\npress DOWN\npress DOWN\npress RIGHT\n"
                   "snap set\npress B\nsnap grid\nwaitlog settings_saved\nquit\n")
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -1901,7 +1937,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), teal)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=teal\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in teal.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -1929,8 +1965,8 @@ class TestIconsGridAndAccents(Base):
         def saved():
             with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
                 return fh.read()
-        # Settings > Appearance (R1): Theme, Accent colour, then "Text size".
-        r = self.menu.go("waitall\nsnap list\npress START\npress R1\n" + "press DOWN\n" * 2 + "press RIGHT\nsnap set\npress B\n"
+        # Settings > Appearance (R1): Theme, Background, Accent colour, then "Text size".
+        r = self.menu.go("waitall\nsnap list\npress START\npress R1\n" + "press DOWN\n" * 3 + "press RIGHT\nsnap set\npress B\n"
                          "snap large\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
@@ -1945,7 +1981,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(first_frame(), FIRST_FRAME_SHA256)
         self.assertEqual(self.px("again", 360, 56), BAR)
         # Back to Normal from the page: laid out as before at once.
-        r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 2 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
+        r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
         self.assertTrue(saved().endswith("accent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n"), saved())
@@ -3382,6 +3418,19 @@ class TestSwitcher(Base):
         os.remove(self.rom)
         touch(os.path.join(self.games, "Roms", "N64", "Banjo-Kazooie.z64"), b"rom bytes")
 
+    def test_starting_stays_black_on_a_light_background(self):
+        # The Starting screen leads into the game: black with the default palette's text whatever the Background, the
+        # same screen as Charcoal's.
+        self.n64_card()
+        script = "waitall\npress A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
+        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        dark = self.fb("launching")
+        os.remove(os.path.join(self.frames, "launching.fb"))
+        settings_file(self.games, "background=white\n")
+        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.assertEqual(self.pixels("list")[(300 * 720 + 700) * 4:(300 * 720 + 700) * 4 + 3], b"\xff\xff\xff")
+        self.assertEqual(self.fb("launching"), dark)
+
     def test_a_slow_system_crosses_into_starting_at_once(self):
         # N64: the list fades while the Starting screen fades in (held half way: each byte the list's and the Starting
         # screen's at the eased shares); at the fade's end the Starting screen whole, plain black with no title bar,
@@ -4083,9 +4132,9 @@ class TestTimeAuto(WifiCase):
 
     def test_no_row_without_the_sntp_client(self):
         os.remove(self.sntp)
-        # General's last row is then About; Appearance's "Show game video" (R1, then down 3): A there changes it, no
+        # General's last row is then About; Appearance's "Show game video" (R1, then down 4): A there changes it, no
         # pptime call.
-        r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 3 + "press A\nwaitlog settings_saved\nquit\n")
+        r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press A\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.time_calls(), [])
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -4184,7 +4233,7 @@ class TestSsh(WifiCase):
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
 V4_SETTINGS = ["tab-general", "language", "volume", "brightness", "button-sounds", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "diag-logs", "about",
-               "tab-appearance", "theme", "accent", "text-size", "game-video", "game-video-audio",
+               "tab-appearance", "theme", "background", "accent", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
 

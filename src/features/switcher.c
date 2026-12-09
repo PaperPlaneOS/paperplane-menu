@@ -569,7 +569,7 @@ static void blit_scaled(const struct sw_pic *p, int x, int y, int w, int h, unsi
 static void no_picture(int x, int y, int w, int h)
 {
 	int x0 = x < 0 ? 0 : x, x1 = x + w > pp_screen.w ? pp_screen.w : x + w;
-	if (x1 > x0) pp_fill(x0, y, x1 - x0, h, COL_BAR);
+	if (x1 > x0) pp_fill(x0, y, x1 - x0, h, PAL.bar);
 }
 
 /* The selected size of an item: its picture's, or a 4:3 box when it has none (yet). */
@@ -670,7 +670,7 @@ static void draw_item(int k, struct sw_rect r, float a, pp_px accent)
 	const struct sw_item *it = &g_s->items[g_order[k]];
 	const int edge = a > 0 ? SW_BORDER : 0;
 	if (r.x - edge >= pp_screen.w || r.x + r.w + edge <= 0) return;
-	if (a > 0) pp_fill(r.x - SW_BORDER, r.y - SW_BORDER, r.w + 2 * SW_BORDER, r.h + 2 * SW_BORDER, mix(COL_BG, accent, a));
+	if (a > 0) pp_fill(r.x - SW_BORDER, r.y - SW_BORDER, r.w + 2 * SW_BORDER, r.h + 2 * SW_BORDER, mix(PAL.bg, accent, a));
 	const unsigned tint = SW_SIDE_TINT + (unsigned)((256 - SW_SIDE_TINT) * a + 0.5f);
 	const int pic = atomic_load(&it->pic);
 	if (pic == 1) {
@@ -726,7 +726,7 @@ void pp_sw_draw(pp_px accent)
 	if (!g_count) {
 		const char *msg = pp_tr(SW_EMPTY);
 		const int y = LAY.title.h + (LAY.foot.y - LAY.title.h - lh) / 2;
-		pp_text(&pp_font_body, (W - (int)pp_text_cols(msg) * cw) / 2, y, msg, COL_DIM);
+		pp_text(&pp_font_body, (W - (int)pp_text_cols(msg) * cw) / 2, y, msg, PAL.dim);
 		return;
 	}
 	ask_sides();
@@ -744,12 +744,12 @@ void pp_sw_draw(pp_px accent)
 	sel_size(it, &pw, &ph);
 	const int cols = pw / cw;
 	int len = (int)pp_utf8_cols(it->title, strlen(it->title)), shown = len < cols ? len : cols;
-	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny, cols, it->title, strlen(it->title), COL_TEXT);
+	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny, cols, it->title, strlen(it->title), PAL.text);
 	char line[96];
 	snprintf(line, sizeof line, "%s  %d/%d", it->sys->title, m + 1, g_count);
 	len = (int)pp_utf8_cols(line, strlen(line));
 	shown = len < LAY.foot_cols ? len : LAY.foot_cols;
-	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny + lh + SW_LINE_GAP, LAY.foot_cols, line, strlen(line), COL_DIM);
+	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny + lh + SW_LINE_GAP, LAY.foot_cols, line, strlen(line), PAL.dim);
 }
 
 /* Scaled up, a source row and a source pixel serve several on the screen: a row the one above repeats is copied from
@@ -1051,16 +1051,18 @@ static void label_place(const char *word, int *w, int *h, int *x, int *y)
 	*y = pp_screen.h - SW_SAVE_GAP - *h;
 }
 
-/* The label drawn with the menu's own text code into buf, w x h. */
+/* The label drawn with the menu's own text code into buf, w x h. It goes over a game's picture, as the screens that
+ * lead into a game: in the default palette's colours whatever the Background. */
 static void label_paint(const char *word, pp_px *buf, int w, int h)
 {
 	pp_px *keep = pp_frame;
 	struct pp_screen keep_screen = pp_screen;
+	const struct pp_palette *pal = &pp_palettes[PP_BG_DEFAULT];
 	pp_frame = buf;
 	pp_screen.w = w;
 	pp_screen.h = h;
-	pp_fill(0, 0, w, h, COL_BAR);
-	pp_text(&pp_font_body, LAY.margin, SW_SAVE_PAD_Y, word, COL_TEXT);
+	pp_fill(0, 0, w, h, pal->bar);
+	pp_text(&pp_font_body, LAY.margin, SW_SAVE_PAD_Y, word, pal->text);
 	pp_frame = keep;
 	pp_screen = keep_screen;
 }

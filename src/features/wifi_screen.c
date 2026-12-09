@@ -176,7 +176,7 @@ static void draw_bars(int bars, int x, int y, pp_px c)
 {
 	for (int i = 0; i < 4; i++) {
 		int h = 4 + 3 * i;
-		pp_fill(x + i * 5, y + 14 - h, 3, h, i < bars ? c : COL_THUMB);
+		pp_fill(x + i * 5, y + 14 - h, 3, h, i < bars ? c : PAL.thumb);
 	}
 }
 
@@ -501,7 +501,7 @@ static void draw_list(pp_px accent)
 		                  : T("No networks found. X looks again.");
 		int cols = (int)pp_text_cols(msg);
 		const struct pp_font *f = pp_layout_line_font(cols, pp_screen.w - 2 * TEXT_X);
-		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, COL_DIM);
+		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, PAL.dim);
 		return;
 	}
 	for (int r = 0; r < LIST_ROWS && w.top + r < w.n; r++) {
@@ -509,21 +509,21 @@ static void draw_list(pp_px accent)
 		int y = LIST_Y + r * ROW_H;
 		int sel = w.sel == w.top + r + 1;
 		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, accent);
-		pp_px fg = sel ? COL_SELTEXT : COL_TEXT;
+		pp_px fg = sel ? PAL.sel_text : PAL.text;
 		int supported = n->sec == SEC_OPEN || n->sec == SEC_PSK;
-		draw_bars(pp_wifi_bars(n->signal), TEXT_X, y + (ROW_H - 14) / 2, sel ? COL_SELTEXT : COL_BATT);
+		draw_bars(pp_wifi_bars(n->signal), TEXT_X, y + (ROW_H - 14) / 2, sel ? PAL.sel_text : PAL.batt);
 		size_t nb = name_text(&n->ssid, name, sizeof name);
-		pp_px nc = supported ? fg : (sel ? COL_SELTEXT : COL_DIM);
+		pp_px nc = supported ? fg : (sel ? PAL.sel_text : PAL.dim);
 		if (sel) pp_marquee_text(NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, nc, accent);
 		else pp_text_fit(&pp_font_body, NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, nc);
-		if (n->sec != SEC_OPEN) pattern(g_lock, (int)(sizeof g_lock / sizeof g_lock[0]), LOCK_X, y + (ROW_H - LOCK_H) / 2, sel ? COL_SELTEXT : COL_DIM);
+		if (n->sec != SEC_OPEN) pattern(g_lock, (int)(sizeof g_lock / sizeof g_lock[0]), LOCK_X, y + (ROW_H - LOCK_H) / 2, sel ? PAL.sel_text : PAL.dim);
 		const char *tag = "";
-		pp_px tc = sel ? COL_SELTEXT : COL_DIM;
+		pp_px tc = sel ? PAL.sel_text : PAL.dim;
 		int connecting = w.target.len && pp_ssid_eq(&n->ssid, &w.target) &&
 		                 (w.pend == PEND_CONNECT || (pp_ssid_eq(&s->connect_ssid, &w.target) &&
 		                                             (s->connect == CONN_RUNNING || s->connect == CONN_ASSOCIATED)));
 		if (!supported) tag = T("Not supported");
-		else if (s->connected && pp_ssid_eq(&s->ssid, &n->ssid)) { tag = T("Connected"); if (!sel) tc = COL_CHARGE; }
+		else if (s->connected && pp_ssid_eq(&s->ssid, &n->ssid)) { tag = T("Connected"); if (!sel) tc = PAL.charge; }
 		else if (connecting) tag = T("Connecting");
 		else if (n->saved) tag = T("Saved");
 		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, y + LAY.row_text_y, tag, tc);
@@ -532,7 +532,7 @@ static void draw_list(pp_px accent)
 		int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / w.n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * w.top / (w.n - LIST_ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
 	}
 }
 
@@ -544,10 +544,10 @@ void pp_wsc_draw(pp_px accent)
 	/* The switch. */
 	int sel = w.sel == 0;
 	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, accent);
-	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Wi-Fi", sel ? COL_SELTEXT : COL_TEXT);
+	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Wi-Fi", sel ? PAL.sel_text : PAL.text);
 	int on = w.pend == PEND_ON || (w.pend != PEND_OFF && s->wifi != WIFI_OFF && s->wifi != WIFI_STUCK);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", on ? T("On") : T("Off"));
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? COL_SELTEXT : COL_DIM);
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? PAL.sel_text : PAL.dim);
 	/* The network it is on, and its address. */
 	if (s->wifi == WIFI_ON) {
 		if (s->ssid.len && !strcmp(s->link, "COMPLETED")) {
@@ -555,36 +555,36 @@ void pp_wsc_draw(pp_px accent)
 			const char *ip = s->ip[0] ? s->ip : T("No address");
 			int ip_cols = (int)pp_text_cols(ip);
 			pp_text_fit(&pp_font_body, TEXT_X, INFO_Y, (pp_screen.w - 2 * TEXT_X) / CW - ip_cols - 2, name, nb,
-			            s->connected ? COL_CHARGE : COL_TEXT);
-			pp_text(&pp_font_body, pp_screen.w - TEXT_X - ip_cols * CW, INFO_Y, ip, COL_DIM);
+			            s->connected ? PAL.charge : PAL.text);
+			pp_text(&pp_font_body, pp_screen.w - TEXT_X - ip_cols * CW, INFO_Y, ip, PAL.dim);
 		} else {
-			pp_text(&pp_font_body, TEXT_X, INFO_Y, T("Not connected"), COL_DIM);
+			pp_text(&pp_font_body, TEXT_X, INFO_Y, T("Not connected"), PAL.dim);
 		}
 	}
 	int warn;
 	status_line(text, sizeof text, &warn);
 	if (text[0]) {
 		const struct pp_font *f = pp_layout_line_font((int)pp_utf8_cols(text, strlen(text)), pp_screen.w - 2 * TEXT_X);
-		pp_text_fit(f, TEXT_X, STATUS_Y, (pp_screen.w - 2 * TEXT_X) / f->w, text, strlen(text), warn ? COL_WARN : COL_TEXT);
+		pp_text_fit(f, TEXT_X, STATUS_Y, (pp_screen.w - 2 * TEXT_X) / f->w, text, strlen(text), warn ? PAL.warn : PAL.text);
 	}
-	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB);
+	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, PAL.thumb);
 	draw_list(accent);
 	if (w.forget_ask) { /* the question dialog (layout.h) */
 		const struct pp_rect *d = &LAY.dialog;
 		pp_marquee_hide();
 		size_t nb = name_text(&w.forget, name, sizeof name);
-		pp_fill(d->x, d->y, d->w, d->h, COL_BAR);
+		pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
 		snprintf(text, sizeof text, T("Forget %.*s?"), (int)nb, name);
 		int cols = (int)pp_utf8_cols(text, strlen(text));
 		if (cols > FORGET_COLS) cols = FORGET_COLS;
 		pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], FORGET_COLS, text,
-		            strlen(text), COL_TEXT);
+		            strlen(text), PAL.text);
 		const char *what = pp_tr(FORGET_WHAT), *yes_no = pp_tr(YES_NO);
 		const int what_cols = (int)pp_text_cols(what), yn_cols = (int)pp_text_cols(yes_no);
 		const struct pp_font *lf = pp_layout_line_font(what_cols, d->w - 32);
-		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, COL_DIM);
+		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, PAL.dim);
 		pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no,
-		              pp_theme_hint(accent), COL_DIM);
+		              pp_theme_hint(accent), PAL.dim);
 	}
 }
 

@@ -436,57 +436,57 @@ void pp_xsc_draw(pp_px accent)
 	char text[320], a[24], b[24];
 	switch (x.phase) {
 	case XS_NO_WIFI:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), PAL.text);
 		return;
 	case XS_STARTING:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Starting..."), COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Starting..."), PAL.text);
 		return;
 	case XS_STOPPING:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), COL_TEXT);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), PAL.text);
 		return;
 	case XS_FAILED:
-		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", COL_WARN);
+		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", PAL.warn);
 		return;
 	default:
 		break;
 	}
 	/* Address, user and password, large, and the QR code of the address beside them. */
 	address(text, sizeof text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), COL_DIM);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), COL_TEXT);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), COL_DIM);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), COL_TEXT);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), COL_DIM);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), PAL.dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), PAL.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), PAL.dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), PAL.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), PAL.dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.pass, strlen(x.pass), pp_theme_hint(accent));
 	draw_qr();
-	pp_fill(TEXT_X, LINE_Y, pp_screen.w - 2 * TEXT_X, 1, COL_THUMB);
+	pp_fill(TEXT_X, LINE_Y, pp_screen.w - 2 * TEXT_X, 1, PAL.thumb);
 	/* Who is there, and what is coming in. */
 	snprintf(text, sizeof text, T("Connected: %d"), x.sum.clients);
-	pp_text(&pp_font_body, TEXT_X, LINE_Y + LAY.xfer.status_dy, text, COL_TEXT);
+	pp_text(&pp_font_body, TEXT_X, LINE_Y + LAY.xfer.status_dy, text, PAL.text);
 	if (x.sum.uploads) {
 		snprintf(text, sizeof text, T("Received: %u"), x.sum.uploads);
-		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, LINE_Y + LAY.xfer.status_dy, text, COL_DIM);
+		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, LINE_Y + LAY.xfer.status_dy, text, PAL.dim);
 	}
 	if (x.sum.uploading) {
 		/* "Receiving " and the name after it, dimmed. */
 		const char *receiving = T("Receiving ");
 		int y = LINE_Y + LAY.xfer.upload_dy, k = (int)pp_text_cols(receiving);
-		pp_text(&pp_font_body, TEXT_X, y, receiving, COL_TEXT);
+		pp_text(&pp_font_body, TEXT_X, y, receiving, PAL.text);
 		pp_text_fit(&pp_font_body, TEXT_X + k * CW, y, (pp_screen.w - 2 * TEXT_X) / CW - k, x.sum.upload_name,
-		            strlen(x.sum.upload_name), COL_DIM);
+		            strlen(x.sum.upload_name), PAL.dim);
 		int bar_w = pp_screen.w - 2 * TEXT_X;
-		pp_fill(TEXT_X, y + LAY.xfer.bar_dy, bar_w, LAY.xfer.bar_h, COL_THUMB);
+		pp_fill(TEXT_X, y + LAY.xfer.bar_dy, bar_w, LAY.xfer.bar_h, PAL.thumb);
 		fmt_size(x.sum.upload_done, a, sizeof a);
 		if (x.sum.upload_total) {
 			unsigned long long t = x.sum.upload_total, d = x.sum.upload_done > t ? t : x.sum.upload_done;
 			pp_fill(TEXT_X, y + LAY.xfer.bar_dy, (int)((unsigned long long)bar_w * d / t), LAY.xfer.bar_h, accent);
 			fmt_size(t, b, sizeof b);
 			snprintf(text, sizeof text, T("%s of %s"), a, b);
-			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, text, COL_DIM);
+			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, text, PAL.dim);
 			snprintf(text, sizeof text, "%llu%%", d * 100 / t);
-			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, y + LAY.xfer.size_dy, text, COL_DIM);
+			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, y + LAY.xfer.size_dy, text, PAL.dim);
 		} else {
-			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, a, COL_DIM);
+			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, a, PAL.dim);
 		}
 	}
 }

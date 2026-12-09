@@ -57,6 +57,7 @@ void test_settings_theme_saved(void);
 void test_themefile(void);
 void test_themepack(void);
 void test_themes(void);
+void test_palettes(void);
 void test_hints(void);
 void test_cjk(void);
 void test_lang(void);

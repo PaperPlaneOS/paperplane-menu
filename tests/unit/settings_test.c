@@ -29,8 +29,8 @@ void test_settings(void)
 	s.clock = CLOCK_12; s.time_zone = pp_zone_find("Asia/Kolkata");
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
-	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\naccent=blue\n"
-	               "text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
+	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=off\ntheme=hangar-list\n"
+	               "background=charcoal\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
 	               "diagnostic_logs=off\nlanguage=en\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
@@ -237,7 +237,7 @@ void test_settings_view_accent(void)
 	const char *older_out = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
-	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
+	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=blue\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
@@ -276,6 +276,40 @@ void test_settings_view_accent(void)
 	s.accent = 99;
 	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Blue");
 	CHECK_EQ(pp_theme_accent(99), 0x2B5FB8); CHECK_EQ(pp_theme_accent(-1), 0x2B5FB8);
+
+	/* Background: Charcoal by default; every palette's key round trips; unknown words leave it; the row goes round the
+	 * six both ways and shows each palette's name. */
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.background, PP_BG_DEFAULT);
+	for (int b = 0; b < PP_BG_COUNT; b++) {
+		s.background = b;
+		n = pp_settings_format(&s, buf, sizeof buf);
+		CHECK(strstr(buf, "\ntheme=hangar-list\nbackground=") != NULL);
+		pp_settings_defaults(&t);
+		pp_settings_parse(&t, buf, (size_t)n);
+		CHECK_EQ(t.background, b);
+	}
+	pp_settings_defaults(&s);
+	parse(&s, "background=slate \r\n");
+	CHECK_EQ(s.background, 2);
+	parse(&s, "background=grey\nbackground=\nbackground=White\n");
+	CHECK_EQ(s.background, 2);
+	parse(&s, "background=off-white\n");
+	CHECK_EQ(s.background, 4);
+	CHECK_STR(pp_setting_label(SET_BACKGROUND), "Background");
+	const char *bg_names[PP_BG_COUNT] = { "Charcoal", "Black", "Slate", "White", "Off-white", "Beige" };
+	pp_settings_defaults(&s);
+	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Charcoal");
+	for (int i = 1; i <= PP_BG_COUNT; i++) {
+		CHECK(pp_setting_step(&s, SET_BACKGROUND, 1));
+		pp_setting_value(&s, SET_BACKGROUND, v, sizeof v);
+		CHECK_STR(v, bg_names[i % PP_BG_COUNT]);
+	}
+	CHECK(pp_setting_step(&s, SET_BACKGROUND, -1)); CHECK_EQ(s.background, PP_BG_COUNT - 1);
+	s.background = 99; /* out of range (never from a file): shows and saves as the default */
+	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Charcoal");
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "background=charcoal\n") != NULL);
 
 	/* Text size: Normal by default (the device's base step; Large one step more),
 	 * normal | large, anything else leaves it; it round trips and steps both ways between the two. */

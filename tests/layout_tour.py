@@ -491,7 +491,7 @@ class Card:
         general = ["language", "volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["diag_logs"] + (["update"] if self.update_on else []) + ["about"]
-        t = [("general", general), ("appearance", ["theme", "accent", "text_size", "game_video", "game_video_audio"])]
+        t = [("general", general), ("appearance", ["theme", "background", "accent", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
@@ -531,11 +531,15 @@ class Card:
 # ---- the scenes ----
 
 SCENES = []
+# Scenes that run only when --only names them (no reference frames): the other backgrounds' pictures.
+ON_REQUEST = set()
 
 
-def scene(name, only=None, timeout=60):
+def scene(name, only=None, timeout=60, on_request=False):
     def reg(fn):
         SCENES.append((name, fn, only, timeout))
+        if on_request:
+            ON_REQUEST.add(name)
         return fn
     return reg
 
@@ -765,6 +769,31 @@ def _accents(c):
     snaps = "".join(f"press RIGHT\nsnap accent{i}\n" for i in range(1, 6))
     return (OPEN + c.settings_row("accent") + "snap accent0\n" + snaps + "press B\nsnap list-violet\n"
             "press A\nwait\nsnap games-violet\npress B\n" + HOLD_POWER + "snap power-violet\nquit\n")
+
+
+def background_scene(key):
+    """Settings > Background (src/features/theme.h pp_palettes): home, a game list, the power dialog, Settings' General
+    and Appearance tabs, the Wi-Fi list and its keyboard, in that background."""
+    def run(c):
+        few_systems(c)
+        c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+        c.settings(f"background={key}\n")
+        return (OPEN + "snap home\npress A\nwait\nsnap games\npress B\n" + HOLD_POWER + "snap power\npress B\n"
+                "press START\nsnap settings\npress R1\nsnap appearance\npress L1\n" + c.to_row("wifi") + "press A\n" +
+                c.ppwifi(1, gen=2) + "snap wifi\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap keyboard\nquit\n")
+    return run
+
+
+# One dark and one light background in every tour; the others' on request (--only background-black, ...).
+for _key in ("charcoal", "black", "slate", "white", "off-white", "beige"):
+    scene("background-" + _key, on_request=_key not in ("slate", "white"))(background_scene(_key))
+
+
+@scene("background-white-grid")
+def _background_white_grid(c):
+    all_systems(c)
+    c.settings("theme=hangar-grid\nbackground=white\naccent=amber\n")
+    return OPEN + "snap grid\npress START\nsnap settings\nquit\n"
 
 
 @scene("accent-rose-grid")
@@ -1215,7 +1244,7 @@ def _settings_values(c):
     for kind in ("volume", "brightness", "button_sounds", "screen_off", "sleep_after", "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
         s += one.format(kind)
-    s += "press R1\n" + one.format("theme") + "press DOWN\npress DOWN\n"  # Appearance: Theme, then Show game video
+    s += "press R1\n" + one.format("theme") + "press DOWN\npress DOWN\npress DOWN\n"  # Appearance: Theme, then Show game video
     for kind in ("game_video", "game_video_audio"):
         s += one.format(kind)
     return s + "quit\n"
@@ -2301,7 +2330,7 @@ def scenes_for(plat, only=None):
         if plat == "r36s":
             return n in R36S_SCENES
         return plats is None or plat in plats
-    return [(n, fn) for n, fn, plats, _ in SCENES if runs(n, plats) and (not only or n in only)]
+    return [(n, fn) for n, fn, plats, _ in SCENES if runs(n, plats) and (n in only if only else n not in ON_REQUEST)]
 
 
 def tour(plat, outdir, bindir, jobs, only=None):

@@ -1,18 +1,13 @@
-/* PaperPlane menu: the fixed colours. The accent is a setting: theme.h. GPL-2.0-only, see LICENSE. */
+/* PaperPlane menu: the colours in force. GPL-2.0-only, see LICENSE.
+ *
+ * Every colour the menu draws, but the accent (theme.h pp_theme_accent), its hint tint and pictures, comes from the
+ * palette of Settings > Background: PAL.text, PAL.bar, ... (theme.h struct pp_palette). The screens that lead into a
+ * game (Starting, Resuming, the launch's fade) stay black with the default palette's text (ui.c pp_ui_draw). */
 #ifndef PP_UI_COLOURS_H
 #define PP_UI_COLOURS_H
 
-/* Plain, dark. */
-#define COL_BG      0x101419u
-#define COL_BAR     0x1C232Cu
-#define COL_TEXT    0xE8EAEDu
-#define COL_DIM     0x8A94A0u
-#define COL_SELTEXT 0xFFFFFFu
-#define COL_WARN    0xF2C14Eu
-#define COL_THUMB   0x4A5563u
-#define COL_BATT    0xC8CDD3u
-#define COL_CHARGE  0x4CC36Au
-#define COL_LOW     0xE5534Bu
-#define COL_PANE    COL_BAR
+#include "theme.h"
+
+#define PAL (*pp_pal)
 
 #endif
