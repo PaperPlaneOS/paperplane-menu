@@ -38,8 +38,9 @@ struct pp_settings {
 	                         or Large 1 (one step more) */
 	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Auto power off
 	                         from a game's sleep, save where the game is; the next start goes back there */
-	int game_switcher;    /* "Game switcher": 1 on (the default). Every game's exit saves its state and last frame,
-	                         and Fn/Menu on a home screen opens Recent games (recent.h). 0: neither */
+	int game_switcher;    /* "Game switcher": 1 on (the default): Fn/Menu on a home screen opens Recent games (recent.h).
+	                         0: Recent games and its hint hidden; every game's exit saves its state and last frame
+	                         either way (main.c switcher_prepare) */
 	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
 	                         (uisound.h); 0: the menu never opens the sound device for them */
 	int psp_emulator;     /* enum pp_psp_emulator: "PSP emulator", what runs a PSP game (psp_sa.h) */

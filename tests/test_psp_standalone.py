@@ -241,6 +241,7 @@ class TestPspLaunch(Psp):
         self.assertTrue(env["PP_SWITCHER_FRAME"].startswith(os.path.join(self.games, "PaperPlane", "recent") + "/"))
         self.assertIn("PP_SWITCHER_LABEL", env)
         self.assertNotIn("PP_RESUME_LOAD", env)
+        self.assertNotIn("PP_FRESH_START", env)  # A: PPSSPP's own auto load as its setting says
         self.assertNotIn("SDL_KMSDRM_ROTATION", env)  # the H700: no turned panel
         self.assertNotIn("SDL_VIDEO_DISPLAY_PRIORITY", env)  # the panel: SDL's own display order
         self.assertNotIn("SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE", env)  # the device's sound: ALSA's default
@@ -265,7 +266,8 @@ class TestPspLaunch(Psp):
                      "GraphicsBackend = 0 (OPENGL)", "InternalResolution = 1", "FrameSkip = 1", "AutoFrameSkip = True",
                      "SkipBufferEffects = False", "BloomHack = 3", "SkipGPUReadbackMode = 1", "TexScalingLevel = 1",
                      "TexDeposterize = False", "AnisotropyLevel = 0", "TextureFiltering = 1",
-                     "RenderDuplicateFrames = False", "[Control]\nAllowMappingCombos = True"):
+                     "RenderDuplicateFrames = False", "[Control]\nAllowMappingCombos = True",
+                     "AutoLoadSaveState = 2", "UIScaleFactor = -3"):
             self.assertIn(line + "\n", ini)
         self.assertIn("launcher wrote ppsspp.ini", self.log())
         # What the player changes in PPSSPP stays: the file is never written again.
@@ -285,6 +287,15 @@ class TestPspLaunch(Psp):
         self.assertIn("GraphicsBackend = 0 (OPENGL)\n", read(os.path.join(self.system, "ppsspp.ini")))
         self.assertIn("launcher wrote ppsspp.ini", self.log())
 
+    def test_y_on_the_list_starts_the_game_fresh(self):
+        """Y on a game in the list: PP_FRESH_START=1, PPSSPP's auto load skipped for that start (patch 0013)."""
+        self.standalone()
+        r = self.go("wait\nwaitall\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
+        self.assertEqual(self.penv().get("PP_FRESH_START"), "1")
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+
     def test_a_crash_is_an_error(self):
         self.standalone()
         r = self.go(LAUNCH, env={"FAKE_PSP_MODE": "crash"})
@@ -292,13 +303,14 @@ class TestPspLaunch(Psp):
         self.assertRegex(r.stdout, r" game_exit rc=139 ")
         self.assertIn("host banner The game stopped with an error (139). See PaperPlane/logs.", r.stdout)
 
-    def test_game_switcher_off_a_quit_is_a_quit(self):
+    def test_game_switcher_off_a_quit_still_saves(self):
+        """Off only hides Recent games: the quit still saves the exit state the list's A resumes."""
         self.settings("psp_emulator=standalone\ngame_switcher=off\n")
         r = self.go(LAUNCH)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertFalse([k for k in self.penv() if k.startswith("PP_SWITCHER_")])
-        self.assertFalse(os.path.exists(os.path.join(self.out, "saves")))
-        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")))
+        self.assertIn("PP_SWITCHER_FRAME", self.penv())
+        self.assertIn("switcher ok", read(os.path.join(self.out, "saves")))
+        self.assertIn("game=" + self.rom, read(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")))
 
 
 class TestPspSaves(Psp):
@@ -410,10 +422,61 @@ class TestPspSaves(Psp):
         self.assertRegex(r.stdout, r"game_launch system=PSP core=\S+ppsspp_libretro.so ")
         self.assertNotIn("PP_RESUME_LOAD", read(os.path.join(self.run_dir, "ra-env")))
         self.card(standalone=True)
+        self.standalone()
+        r = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_launch system=PSP emulator=standalone", r.stdout)
+        self.assertEqual(self.penv().get("PP_FRESH_START"), "1")
+        self.card(standalone=True)
         r = self.go(self.OPEN + "press X\nwaitlog switcher_remove\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.entries(), [])
         self.assertTrue(os.path.exists(self.auto))  # the state stays: the user's
+
+    def test_a_on_the_list_resumes_the_exit_save_as_recent_games_does(self):
+        """A on the game in the PSP list, standalone, with its exit save: PP_RESUME_LOAD names it, as A on Recent games;
+        Y starts it fresh; with RetroArch at the setting, the state Recent games names still resumes in the emulator
+        that wrote it (as Recent games' A)."""
+        write(self.auto, "a state")
+        self.standalone()
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("list_resume system=PSP emulator=standalone", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone ")
+        self.assertEqual(self.penv().get("PP_RESUME_LOAD"), self.auto)
+        self.assertNotIn("PP_FRESH_START", self.penv())
+        self.assertIn("load " + self.auto, self.args())
+        r = self.go("wait\nwaitall\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("list_resume", r.stdout)
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+        self.assertEqual(self.penv().get("PP_FRESH_START"), "1")
+        self.retroarch()
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("list_resume system=PSP emulator=standalone", r.stdout)
+        self.assertRegex(r.stdout, r"game_launch system=PSP emulator=standalone ")
+        self.assertEqual(self.penv().get("PP_RESUME_LOAD"), self.auto)
+
+    def test_a_on_the_list_without_an_exit_save_leaves_it_to_ppsspp(self):
+        self.standalone()
+        r = self.go(LAUNCH)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("list_resume", r.stdout)
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())  # PPSSPP's own auto load: its newest numbered state
+        self.assertNotIn("PP_FRESH_START", self.penv())
+
+    def test_an_exit_save_that_does_not_load_from_the_list_starts_the_game_again(self):
+        write(self.auto, "a state")
+        self.standalone()
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog list_resume_failed\nwaitlog menu_back\nquit\n",
+                    env={"FAKE_PSP_LOAD": "fail"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r" game_exit rc=75 ")
+        self.assertNotIn("host banner", r.stdout)
+        self.assertRegex(r.stdout, r"list_resume_failed system=PSP\n(.*\n)*.*game_launch system=PSP emulator=standalone")
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())  # the second start: from its beginning
+        self.assertEqual(self.penv().get("PP_FRESH_START"), "1")
 
     def test_a_state_that_does_not_load_starts_the_game_fresh(self):
         self.card(standalone=True)

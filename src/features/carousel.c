@@ -522,32 +522,56 @@ static void info(const struct cr_item *item, int op)
 	text(TF_ROLE_INFO, x, y, max, line, white, op, 0);
 }
 
+/* Hints wider than max px in f (NULL: the bitmap font): the gaps between pairs narrower, as on the footer line
+ * (hints.h pp_hints_fit), until they fit or every gap is two spaces. The line to draw: hints itself, or buf. */
+static const char *help_fit(const struct pp_aafont *f, const char *hints, int max, char *buf, size_t len)
+{
+#define HELP_W(t) (f ? pp_aa_width(f, t) : (int)pp_utf8_cols(t, strlen(t)) * pp_font_body.w)
+	if (HELP_W(hints) <= max) return hints;
+	for (int cols = (int)pp_utf8_cols(hints, strlen(hints)) - 1; cols > 0; cols--) {
+		int fits = pp_hints_fit(hints, cols, buf, len);
+		if (HELP_W(buf) <= max) return buf;
+		if (!fits) break; /* every gap at two spaces */
+	}
+	return hints;
+#undef HELP_W
+}
+
 /* The help, its bar's bottom at help.bottom, centred on help.x; button names and the rest in two colours. */
 static void help(const struct cr_chrome *ch)
 {
 	if (!ch->hints || !ch->hints[0]) return;
 	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP, ch->hints);
 	const int max = pp_screen.w - 2 * padx - 2 * X(TF_HELP_MARGIN);
-	int w = text_w(TF_ROLE_HELP, ch->hints);
+	char fitted[256];
+	const char *hints = ch->message ? ch->hints : help_fit(font(TF_ROLE_HELP), ch->hints, max, fitted, sizeof fitted);
+	int w = text_w(TF_ROLE_HELP, hints);
 	if (w > max) w = max;
 	int x = X(TF_HELP_X) - w / 2, y = Y(TF_HELP_BOTTOM) - pady - h;
 	if (x < padx) x = padx;
 	bar(x - padx, y - pady, w + 2 * padx, h + 2 * pady, 256);
 	const struct pp_aafont *f = font_for(TF_ROLE_HELP, ch->hints);
 	if (ch->message || !f) {
-		text(TF_ROLE_HELP, x, y, max, ch->hints, (pp_px)g_t.g[ch->message ? TF_HELP_MESSAGE_COLOUR : TF_HELP_TEXT_COLOUR], 256, 0);
+		text(TF_ROLE_HELP, x, y, max, hints, (pp_px)g_t.g[ch->message ? TF_HELP_MESSAGE_COLOUR : TF_HELP_TEXT_COLOUR], 256, 0);
 		return;
 	}
-	const char *s = ch->hints;
+	const char *s = hints;
 	const int space = f->g[' ' - PP_AA_FIRST].adv;
 	char word[64];
+	int first = 1; /* the next word starts a pair (hints.h: pairs apart by two spaces or more) */
 	while (*s) {
-		if (*s == ' ') { x += space; s++; continue; }
+		if (*s == ' ') {
+			if (s[1] == ' ') first = 1;
+			x += space;
+			s++;
+			continue;
+		}
 		size_t n = strcspn(s, " ");
 		if (n >= sizeof word) n = sizeof word - 1;
 		memcpy(word, s, n);
 		word[n] = 0;
-		x = pp_aa_text(f, x, y, word, (pp_px)g_t.g[pp_hints_is_button(s, n) ? TF_HELP_BUTTON_COLOUR : TF_HELP_TEXT_COLOUR], 256);
+		x = pp_aa_text(f, x, y, word, (pp_px)g_t.g[pp_hints_word_is_button(s, n, first) ? TF_HELP_BUTTON_COLOUR : TF_HELP_TEXT_COLOUR], 256);
+		first = 0;
 		s += n;
 	}
 }
@@ -715,9 +739,12 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 			RULE(pp_aa_covers(&f[TF_ROLE_NAME], titles[i]) && pp_aa_covers(&f[TF_ROLE_INFO], titles[i]),
 			     "a name has a character its atlas lacks");
 		}
-		for (int i = 0; i < nhints && !bad; i++)
-			RULE(pp_aa_width(&f[TF_ROLE_HELP], hints[i]) <= w - 2 * SX(TF_HELP_PAD_X) - 2 * SX(TF_HELP_MARGIN),
+		const int help_max = w - 2 * SX(TF_HELP_PAD_X) - 2 * SX(TF_HELP_MARGIN);
+		for (int i = 0; i < nhints && !bad; i++) {
+			char fitted[256];
+			RULE(pp_aa_width(&f[TF_ROLE_HELP], help_fit(&f[TF_ROLE_HELP], hints[i], help_max, fitted, sizeof fitted)) <= help_max,
 			     "the help does not fit the screen");
+		}
 	}
 #undef RULE
 #undef SX

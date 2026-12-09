@@ -2363,6 +2363,22 @@ class TestRetroArchSettings(Base):
         self.assertFalse(os.path.exists(self.saved()))
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "retroarch")))
 
+    def test_y_on_a_game_starts_it_fresh(self):
+        """Y on a game in a list: the game from its start (PP_FRESH_START for the launch; RetroArch loads no state
+        unasked); Y on the systems page or on a folder starts nothing."""
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        r = self.go("waitall\npress Y\nsleep 200\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count("game_launch system=GBA"), 1, r.stdout)
+        self.assertIn(os.path.join(self.games, "Roms", "GBA", "G.gba"), self.args())
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            self.assertIn("PP_FRESH_START=1\n", fh.read())
+        os.remove(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Sub", "S.gba"))
+        r = self.go("waitall\npress A\nwait\npress Y\nsleep 300\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("game_launch", r.stdout)
+
     def test_settings_rows_and_retroarch_menu(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # Apps (L1 from General goes round to it): up from the top goes round to "Input test", then "Reset RetroArch",
@@ -2880,7 +2896,7 @@ class TestSwitcher(Base):
     """The game switcher (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
     through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
     home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
-    slide; Off saves nothing and opens nothing."""
+    slide; Off opens nothing and still saves (the list's A resumes the exit save)."""
     ROM = "Metroid (USA).gba"
     PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"  # the first game of the first system, ended by itself
     OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
@@ -3056,19 +3072,52 @@ class TestSwitcher(Base):
         self.assertEqual(self.pixels("held")[body], self.pixels("stepped")[body])
         self.assertNotEqual(self.pixels("held")[body], self.pixels("first")[body])
 
-    def test_off_saves_nothing_and_opens_nothing(self):
-        self.card(("Kept.gba", None, None))
-        with open(self.list, "rb") as fh:
-            before = fh.read()
+    def test_off_still_saves_and_opens_nothing(self):
+        """Off hides Recent games: Fn/Menu opens nothing, and every exit still saves the state and frame for the list's
+        A (main.c switcher_prepare)."""
         settings_file(self.games, "game_switcher=off\n")
         out = self.go(self.PLAY + "press F\nsleep 200\nquit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
         self.assertIn("game_switcher=0", out)
-        self.assertFalse([k for k in self.ra_env() if k.startswith("PP_SWITCHER")])
-        self.assertEqual(self.ra_switcher(), "")
-        self.assertNotIn("switcher_", out)
-        self.assertFalse(os.path.exists(self.state))
-        with open(self.list, "rb") as fh:
-            self.assertEqual(fh.read(), before)  # kept on the card, not shown
+        self.assertIn("PP_SWITCHER_FRAME", self.ra_env())
+        self.assertIn("switcher ok", self.ra_switcher())
+        self.assertEqual(self.entries()[0]["game"], self.rom)
+        self.assertNotIn("switcher_open", out)
+
+    def test_a_on_the_list_resumes_the_exit_save_y_starts_fresh(self):
+        """A on the game in its list: its exit save through PP_RESUME_LOAD, as A on Recent games; a state the list does
+        not name (taken off Recent games, or Recent games off) still found where RetroArch writes it; Y: none."""
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        out = self.go(self.PLAY + "quit\n")
+        self.assertIn("list_resume system=GBA emulator=retroarch", out)
+        self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), self.state)
+        self.assertIn("load " + self.state, self.ra_args())
+        self.assertNotIn("host banner", out)
+        os.remove(self.list)
+        touch(self.state, b"state")
+        settings_file(self.games, "game_switcher=off\n")
+        out = self.go(self.PLAY + "quit\n")
+        self.assertIn("list_resume system=GBA emulator=retroarch", out)
+        self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), self.state)
+        out = self.go("waitall\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")
+        self.assertNotIn("list_resume", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")
+
+    def test_a_on_the_list_without_an_exit_save_is_a_plain_start(self):
+        out = self.go(self.PLAY + "quit\n")
+        self.assertNotIn("list_resume", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertNotIn("PP_FRESH_START", self.ra_env())
+
+    def test_an_exit_save_that_does_not_load_from_the_list_starts_the_game_fresh(self):
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        out = self.go(self.PLAY + "waitlog menu_back\nquit\n", env={"FAKE_RESUME_LOAD": "fail"})
+        self.assertIn("game_exit rc=75", out)
+        self.assertIn("list_resume_failed system=GBA", out)
+        self.assertEqual(out.count(" game_launch system="), 2)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())  # the second launch: from its start
+        self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")
+        self.assertNotIn("host banner", out)
 
     def test_a_resumes_from_the_state_y_restarts(self):
         self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))))
@@ -3078,10 +3127,12 @@ class TestSwitcher(Base):
         self.assertIn("load " + self.state, self.ra_args())
         self.assertRegex(out, r"game_launch system=GBA .* switcher=1\n")
         self.assertIn("switcher_close why=launch", out)
+        self.assertNotIn("PP_FRESH_START", self.ra_env())
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n")
         self.assertIn("switcher_launch system=GBA resume=0 fresh=restart", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
         self.assertNotIn("load ", self.ra_args())
+        self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")  # the game from its start (the list's Y too)
 
     def test_dreamcast_exit_state_in_its_folder_and_a_resumes_it(self):
         """A Dreamcast game (an .m3u) on a card with no Bios/DC: the launch makes Bios/DC and names it as the system
@@ -5322,15 +5373,15 @@ class TestFiles(Base):
         settings_file(self.games, "accent=blue\n")
         self.go("waitall\nsnap systems\nquit\n")
         blue = bgr(HINTS["blue"])
-        # "A Open    Start Settings    Power Off"
-        for c0, c1, want in ((0, 1, blue), (2, 6, dim), (10, 15, blue), (16, 24, dim), (28, 33, blue), (34, 37, dim)):
+        # "A Open    Start Settings    F Recent": F, Recent games' button, as the V4 names it (chip.h f_name)
+        for c0, c1, want in ((0, 1, blue), (2, 6, dim), (10, 15, blue), (16, 24, dim), (28, 29, blue), (30, 36, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         self.assertEqual(self.px("systems", 600, 52 + 5), bgr(ACCENTS["blue"]), "the highlight: the accent")
         self.keep("systems", "footer-00-blue-systems")
         settings_file(self.games, "accent=rose\n")
         self.go("waitall\nsnap systems\npress START\nsnap settings\nquit\n")
         rose = bgr(HINTS["rose"])
-        for c0, c1, want in ((0, 1, rose), (2, 6, dim), (10, 15, rose), (16, 24, dim), (28, 33, rose), (34, 37, dim)):
+        for c0, c1, want in ((0, 1, rose), (2, 6, dim), (10, 15, rose), (16, 24, dim), (28, 29, rose), (30, 36, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         # Settings: "Left/Right Change    B Back"
         for c0, c1, want in ((0, 10, rose), (11, 17, dim), (21, 22, rose), (23, 27, dim)):

@@ -13,7 +13,8 @@
 
 /* ACT_RA_MENU: start RetroArch with no game, in its own menu. ACT_RA_RESET: "Reset RetroArch
  * settings" confirmed. ACT_REBOOT: X in the power dialog. */
-enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
+/* ACT_LAUNCH: A on a game in a list; ACT_LAUNCH_FRESH: Y there, the game from its start (no auto state loaded). */
+enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_LAUNCH_FRESH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
                  ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
                  ACT_SW_RESUME, ACT_SW_RESTART, /* A and Y on Recent games (switcher.h): the game in *out */
 };

@@ -45,8 +45,12 @@ What changed in the PaperPlane menu, newest first.
   screen until the game is back. The power-off's save is the game switcher's exit save.
 - **Game switcher:** Fn/Menu on a home screen or a game list opens Recent games, the last 20 games played with the
   frame each exited on: A resumes, Y restarts, X removes, Left/Right slide between them. A zooms the picture to where
-  the game appears while it loads; Y fades to black. Every game's exit saves its state for it (Settings > Game
-  switcher, on by default; off keeps exits fast).
+  the game appears while it loads; Y fades to black. Every game's exit saves its state (Settings > Game
+  switcher, on by default, shows or hides Recent games). The home screen's footer shows its button (Menu, or F) while
+  it is on.
+- **Games go on where they were left:** A on a game in its list resumes the state it saved at its last exit, as A in
+  Recent games does; with none, the game starts as usual (standalone PPSSPP: its newest save state, Auto load
+  savestate at Newest save). Y on the list starts it from its beginning, as Y in Recent games does.
 - **Starting a game:** the screen fades to black while the game starts, with no wait added, and the game fades in
   from black over its first quarter second. "Starting" and the game's name, on black, fade in only when the game
   takes more than a second; for Nintendo 64, Dreamcast and PSP games at once, as the screen fades. The same for

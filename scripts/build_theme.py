@@ -67,7 +67,7 @@ CJK_FONT = os.path.join(ROOT, "out", "src", "NotoSansSC-Medium.otf")
 CJK_GAMMA = 850
 CJK_LICENCE = os.path.join(ROOT, "fonts", "OFL-NotoSansSC.txt")
 CAROUSEL_TEXTS = [  # (msgctxt, msgid): src/core/ui.c draw_artbook / artbook_items, main.c's clock and volume/light
-    (None, "A Open    Start Settings    Power Off"), (None, "Settings"), (None, "%d game"), (None, "%s \u00b7 %s"),
+    (None, "A Open    Start Settings"), (None, "Recent"), (None, "Settings"), (None, "%d game"), (None, "%s \u00b7 %s"),
     (None, "%d:%02d am"), (None, "%d:%02d pm"), (None, "Vol %d"), (None, "Light %d")]
 # The pack (src/features/themepack.h): its header's magic, one index entry's name bytes, the most items.
 PACK_MAGIC = b"PPPACK1\0"

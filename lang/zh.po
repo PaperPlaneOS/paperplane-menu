@@ -507,12 +507,24 @@ msgid "A Select"
 msgstr "A 选择"
 
 #: src/core/ui.c
-msgid "Start Settings    F+Start Text menu    Power Off"
-msgstr "Start 设置    F+Start 文本菜单    Power 关机"
+msgid "A Open    Start Settings"
+msgstr "A 打开    Start 设置"
 
 #: src/core/ui.c
-msgid "Start Settings    Power Off"
-msgstr "Start 设置    Power 关机"
+msgid "Start Settings"
+msgstr "Start 设置"
+
+#: src/core/ui.c
+msgid "Start Settings    F+Start Text menu"
+msgstr "Start 设置    F+Start 文本菜单"
+
+#: src/core/ui.c
+msgid "Recent"
+msgstr "最近"
+
+#: src/core/ui.c
+msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
+msgstr "A 开始    Y 重新开始    L/R 翻页    L2/R2 字母"
 
 #: src/core/ui.c
 msgid "General"
@@ -557,14 +569,6 @@ msgstr "内存"
 #: src/core/ui.c
 msgid "Menu"
 msgstr "菜单"
-
-#: src/core/ui.c
-msgid "A Play    B Back    L/R Page    L2/R2 Letter"
-msgstr "A 开始    B 返回    L/R 翻页    L2/R2 字母"
-
-#: src/core/ui.c
-msgid "A Open    Start Settings    Power Off"
-msgstr "A 打开    Start 设置    Power 关机"
 
 #: src/core/ui.c src/features/netapps_screen.c
 msgid "A Open    B Back"

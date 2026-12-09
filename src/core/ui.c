@@ -130,12 +130,18 @@
 /* The first start's language list and theme picker: their title and footer. */
 #define PICK_TITLE N_("Choose a theme")
 #define PICK_HINTS N_("A Select")
-/* The footer with Start: the text menu's hint only on a device whose F+Start opens it (its fact
- * PP_CAP_TEXT_MENU, device_facts.h; never on the first frame, whose footer is empty). */
-static const char *start_hints(void)
-{
-	return pp_cap.text_menu ? T("Start Settings    F+Start Text menu    Power Off") : T("Start Settings    Power Off");
-}
+/* The home footers: the systems page's, and with no systems (no games, no card) the one with Start alone, with the
+ * text menu's hint only on a device whose F+Start opens it (its fact PP_CAP_TEXT_MENU, device_facts.h; never on the
+ * first frame, whose footer is empty). Each ends with Recent games' button (home_hints). */
+#define HOME_HINTS N_("A Open    Start Settings")
+#define START_HINTS N_("Start Settings")
+#define START_TEXT_MENU_HINTS N_("Start Settings    F+Start Text menu")
+/* Recent games' hint: the name printed on its button (chip.h f_name: "Menu", "F") and RECENT_HINT. */
+#define RECENT_HINT N_("Recent")
+static const char *home_hints(const char *hints);
+static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? START_TEXT_MENU_HINTS : START_HINTS); }
+/* The game list's footer. */
+#define LIST_HINTS N_("A Play    Y Restart    L/R Page    L2/R2 Letter")
 
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
 enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET };
@@ -203,13 +209,18 @@ static int layout_check(char *why, size_t whylen)
 {
 	/* Every line of this file's hints on one footer line (hints.h pp_hints_fit; at steps 2 and 3,
 	 * where not, in the smaller font: layout.h pp_layout_hints_fit). */
-	static const char *const hints[] = { N_("A Play    B Back    L/R Page    L2/R2 Letter"), N_("A Open    Start Settings    Power Off"),
-	                                     N_("Start Settings    F+Start Text menu    Power Off"), N_("Start Settings    Power Off"),
-	                                     N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
+	static const char *const hints[] = { LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
 	                                     N_("A Change    X Clear    B Back"), N_("A Change    B Back"),
 	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(hints[i])), "the hints do not fit the footer");
+	/* The home footers with Recent games' hint, as home_hints makes them. */
+	static const char *const home[] = { HOME_HINTS, START_HINTS, START_TEXT_MENU_HINTS };
+	for (size_t i = 0; i < sizeof home / sizeof home[0]; i++) {
+		char line[160];
+		snprintf(line, sizeof line, "%s    %s %s", pp_tr(home[i]), pp_chip->f_name, pp_tr(RECENT_HINT));
+		PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
+	}
 	/* The messages in the middle of the screen (the card's errors stay English: they show before the settings). */
 	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3,
 	                                    N_("This folder is empty."), N_("Can't open folder"), N_("Reading... %u"),
@@ -382,7 +393,9 @@ static int carousel_check(char *why, size_t whylen)
 	int n = 0;
 	for (int i = 0; i < pp_system_count && n < PP_MAX_SYSTEMS; i++) titles[n++] = pp_systems[i].title;
 	titles[n++] = T("Settings");
-	const char *hints[] = { T("A Open    Start Settings    Power Off") };
+	char line[160];
+	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), pp_chip->f_name, pp_tr(RECENT_HINT));
+	const char *hints[] = { line };
 	return cr_layout_check(pp_env("PP_THEME_DIR", THEME_DIR), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why,
 	                       whylen);
 }
@@ -558,6 +571,16 @@ static struct {
 	int restarting; /* OV_POWERING says "Restarting..." */
 	int toast; /* the banner is a controller's toast (pp_ui_toast) */
 } ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
+
+/* hints (English) in the language in force, then Recent games' hint while F/Menu opens it (Settings' "Game switcher"
+ * on, the saved settings in: pp_ui_f_released). */
+static const char *home_hints(const char *hints)
+{
+	static char line[160];
+	if (!ui.theme_known || !ui.set || !ui.set->game_switcher) return pp_tr(hints);
+	snprintf(line, sizeof line, "%s    %s %s", pp_tr(hints), pp_chip->f_name, pp_tr(RECENT_HINT));
+	return line;
+}
 
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
@@ -1618,8 +1641,10 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	case B_B:
 		if (ui.depth > 0) ui.depth--;
 		break;
-	case B_A: {
-		if (view_count() <= 0) break;
+	case B_A:
+	case B_Y: {
+		/* Y: only on a game in a list (a folder, the systems page: nothing). */
+		if (view_count() <= 0 || (b == B_Y && ui.depth == 0)) break;
 		int *sel, *top;
 		view_cursor(&sel, &top);
 		if (ui.depth == 0) {
@@ -1634,12 +1659,12 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		int n = snprintf(path, sizeof path, "%s/%s", d->path, name);
 		if (n <= 0 || (size_t)n >= sizeof path) break;
 		if (it->is_dir) {
-			open_dir(find_or_new(path, d->sys));
+			if (b == B_A) open_dir(find_or_new(path, d->sys));
 		} else {
 			memcpy(out->rom, path, (size_t)n + 1);
 			out->sys = d->sys;
 			snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, name);
-			return ACT_LAUNCH;
+			return b == B_A ? ACT_LAUNCH : ACT_LAUNCH_FRESH;
 		}
 		break;
 	}
@@ -1890,7 +1915,7 @@ static void draw_artbook(void)
 		if (st == DIR_NEW || st == DIR_QUEUED) pp_worker_request(d);
 	}
 	char status[24];
-	struct cr_chrome ch = ab_chrome(status, T("A Open    Start Settings    Power Off"));
+	struct cr_chrome ch = ab_chrome(status, home_hints(HOME_HINTS));
 	if (g_abm.active && ab_t() >= 1
 #ifdef PP_HOST
 	    && !getenv("PP_ABN_FREEZE")
@@ -2196,14 +2221,14 @@ static void draw_list(void)
 		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, COL_THUMB);
 	}
 	if (split) pp_ui_draw_art();
-	draw_footer(ui.depth == 0 ? T("A Open    Start Settings    Power Off") : T("A Play    B Back    L/R Page    L2/R2 Letter"));
+	draw_footer(ui.depth == 0 ? home_hints(HOME_HINTS) : pp_tr(LIST_HINTS));
 }
 
 /* The systems page as icons (grid.c). Same footer as the list. */
 static void draw_grid(void)
 {
 	pp_grid_draw(view_count(), ui.sys_sel, &ui.sys_top, accent());
-	draw_footer(T("A Open    Start Settings    Power Off"));
+	draw_footer(home_hints(HOME_HINTS));
 }
 
 static void draw_about(void);

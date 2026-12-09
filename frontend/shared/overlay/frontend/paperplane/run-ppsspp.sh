@@ -10,14 +10,16 @@
 # Saves/PSP/SYSTEM. Its ppsspp.ini there is written only when missing, so what is changed in PPSSPP's own settings
 # stays: the libretro core's speed settings (the menu's systems.c PP_SYS_PSP): 1x, JIT, fast memory, auto frameskip,
 # buffer effects drawn at a lower resolution, no GPU read-backs, no texture scaling, deposterizing or anisotropic
-# filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question; combinations
+# filtering, automatic texture filtering, no frame shown twice; no first-run screens, no exit question; a game's newest
+# save state loaded at its start (Settings > System > Auto load savestate: Newest save; not with the menu's own state or
+# fresh start, PaperPlane's patch 0013); PPSSPP's own screens smaller (UI size adjustment (DPI) -3); combinations
 # allowed in PPSSPP's control mapping (the hotkeys are combinations: a hotkey is mapped there as the hotkey button
 # held with another). Its controls.ini is the menu's (src/features/hotkeys.h: the PSP's buttons, the sticks and
 # Settings > Hotkeys' hotkeys).
 #
 # Saves and resumes are PPSSPP's and the menu's (PaperPlane's ppsspp-standalone patch 0008, src/features/psp_sa.h):
-# what the menu puts in the environment (PP_SWITCHER_FRAME, PP_SWITCHER_LABEL, PP_RESUME_LOAD) goes through as it
-# is, and a quit (Menu+Start, the menu's SIGTERM) saves before PPSSPP ends.
+# what the menu puts in the environment (PP_SWITCHER_FRAME, PP_SWITCHER_LABEL, PP_RESUME_LOAD, PP_FRESH_START) goes
+# through as it is, and a quit (Menu+Start, the menu's SIGTERM) saves before PPSSPP ends.
 #
 # Log: PaperPlane/logs/ppsspp.txt (the previous run's in ppsspp.1.txt): the start, PPSSPP's own output, the first frame
 # and the end. Watchdog: PPSSPP counts its frames in $PP_PSP_BEAT (PaperPlane's patch 0007); no first frame within
@@ -57,6 +59,8 @@ DiscordRichPresence = False
 AskForExitConfirmationAfterSeconds = 0
 PauseWhenMinimized = False
 CurrentDirectory = $G/Roms/PSP/
+AutoLoadSaveState = 2
+UIScaleFactor = -3
 [CPU]
 CPUCore = 1
 FastMemoryAccess = True

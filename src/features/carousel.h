@@ -22,7 +22,7 @@ struct cr_item {
 
 /* What sits round the carousel. */
 struct cr_chrome {
-	const char *hints;   /* the footer's hints ("A Open    Start Settings    Power Off"), or a message */
+	const char *hints;   /* the footer's hints ("A Open    Start Settings    Menu Recent"), or a message */
 	int message;         /* hints is a message: one colour */
 	const char *clock;   /* the clock, or a message in its place, or "" */
 	int clock_message;   /* clock is a message */

@@ -33,6 +33,14 @@ void test_hints(void)
 	CHECK_EQ(c[14], 2); CHECK_EQ(c[16], 2);           /* "3 selected" */
 	CHECK_EQ(c[26], 1); CHECK_EQ(c[32], 2);           /* "Power Off" */
 	CHECK_EQ(c[37], 1); CHECK_EQ(c[43], 2); CHECK_EQ(c[49], 2); /* "Start Paste here": "here" too */
+	/* Recent games' button, F or Menu: a button as a pair's first word only. */
+	CHECK(pp_hints_word_is_button("Menu", 4, 1)); CHECK(pp_hints_word_is_button("F", 1, 1));
+	CHECK(!pp_hints_word_is_button("Menu", 4, 0)); CHECK(!pp_hints_is_button("Menu", 4));
+	CHECK(pp_hints_word_is_button("Start", 5, 0));
+	hints_cells("Start Settings    Menu Recent", 57, c);
+	CHECK_EQ(c[18], 1); CHECK_EQ(c[21], 1); CHECK_EQ(c[23], 2);
+	hints_cells("F+Start Menu texto    F Recent", 57, c);
+	CHECK_EQ(c[0], 1); CHECK_EQ(c[8], 2); CHECK_EQ(c[13], 2); CHECK_EQ(c[22], 1); CHECK_EQ(c[24], 2);
 	/* Input test's footer: "Hold B" in the accent, "Back" in the text colour. */
 	CHECK(pp_hints_is_button("Hold", 4));
 	hints_cells("Hold B  Back", 57, c);

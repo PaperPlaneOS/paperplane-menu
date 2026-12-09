@@ -505,11 +505,23 @@ msgid "A Select"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Start Settings    F+Start Text menu    Power Off"
+msgid "A Open    Start Settings"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Start Settings    Power Off"
+msgid "Start Settings"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Start Settings    F+Start Text menu"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Recent"
+msgstr ""
+
+#: src/core/ui.c
+msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
 msgstr ""
 
 #: src/core/ui.c
@@ -554,14 +566,6 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "Menu"
-msgstr ""
-
-#: src/core/ui.c
-msgid "A Play    B Back    L/R Page    L2/R2 Letter"
-msgstr ""
-
-#: src/core/ui.c
-msgid "A Open    Start Settings    Power Off"
 msgstr ""
 
 #: src/core/ui.c src/features/netapps_screen.c

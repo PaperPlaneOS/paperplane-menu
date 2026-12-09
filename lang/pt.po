@@ -507,12 +507,24 @@ msgid "A Select"
 msgstr "A Escolher"
 
 #: src/core/ui.c
-msgid "Start Settings    F+Start Text menu    Power Off"
-msgstr "Start Ajustes    F+Start Menu texto    Power Desligar"
+msgid "A Open    Start Settings"
+msgstr "A Abrir    Start Ajustes"
 
 #: src/core/ui.c
-msgid "Start Settings    Power Off"
-msgstr "Start Ajustes    Power Desligar"
+msgid "Start Settings"
+msgstr "Start Ajustes"
+
+#: src/core/ui.c
+msgid "Start Settings    F+Start Text menu"
+msgstr "Start Ajustes    F+Start Menu texto"
+
+#: src/core/ui.c
+msgid "Recent"
+msgstr "Recentes"
+
+#: src/core/ui.c
+msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
+msgstr "A Jogar    Y Reiniciar    L/R Página    L2/R2 Letra"
 
 #: src/core/ui.c
 msgid "General"
@@ -557,14 +569,6 @@ msgstr "Memória"
 #: src/core/ui.c
 msgid "Menu"
 msgstr "Menu"
-
-#: src/core/ui.c
-msgid "A Play    B Back    L/R Page    L2/R2 Letter"
-msgstr "A Jogar    B Voltar    L/R Página    L2/R2 Letra"
-
-#: src/core/ui.c
-msgid "A Open    Start Settings    Power Off"
-msgstr "A Abrir   Start Ajustes   Power Desligar"
 
 #: src/core/ui.c src/features/netapps_screen.c
 msgid "A Open    B Back"
