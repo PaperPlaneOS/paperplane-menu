@@ -2116,7 +2116,7 @@ class TestInputTest(Base):
         axes (ROCKNIX's tree for it): the left stick only, L3 and R3 with it, the right axes reach nothing. With the
         fact 2, and with none, both sticks as before; with 0, none."""
         env = dict(self.STICKS, pp_testlog="1")
-        script = (self.ROW + "press A\nsnap open\nstick R 0 -1800\nsnap right\nstick R 0 0\nstick L 1800 0\n"
+        script = (self.ROW + "press A\nwaitbattery\nsnap open\nstick R 0 -1800\nsnap right\nstick R 0 0\nstick L 1800 0\n"
                   "press R3\nsleep 1100\ndown B\nsleep 1100\nup B\nquit\n")
         lines, frames = {}, {}
         for name, facts in (("one", self.facts(1)), ("two", self.facts(2)), ("none", {}), ("zero", self.facts(0))):
