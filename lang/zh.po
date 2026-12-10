@@ -1807,6 +1807,10 @@ msgstr "白色"
 msgid "Beige"
 msgstr "米色"
 
+#: src/features/theme.c
+msgid "Sand"
+msgstr "沙色"
+
 #: src/features/update_screen.c
 msgid "Checking..."
 msgstr "正在检查..."

@@ -123,7 +123,7 @@ void test_palettes(void)
 		/* Any other colour (the grey before the settings are read) stays as it is. */
 		CHECK_EQ(pp_theme_hint(p->dim), p->dim);
 	}
-	CHECK_EQ(light, 2); /* two light, three dark */
+	CHECK_EQ(light, 3); /* three light, three dark */
 	pp_palette_use(PP_BG_COUNT);
 	CHECK_EQ(pp_pal, d);
 	pp_palette_use(-1);

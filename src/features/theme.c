@@ -44,6 +44,11 @@ const struct pp_palette pp_palettes[PP_BG_COUNT] = {
 	  .thumb = 0xA5987Bu, .toggle = 0x6B5F4Bu, .batt = 0x52493Cu, .bolt = 0x2A231Au, .charge = 0x186A2Eu, .low = 0xB02F26u,
 	  /* 10%, 15%, 20%, 20%, 5%, 0% */
 	  .hint = { 0x2756A6u, 0x0D645Eu, 0x116631u, 0x904207u, 0xB51139u, 0x6D28D9u } },
+	{ "sand", N_("Sand"), 1,
+	  .bg = 0xDCC9A3u, .bar = 0xCAB996u, .text = 0x2A231Au, .dim = 0x4A4237u, .sel_text = 0xFFFFFFu, .warn = 0x643E00u,
+	  .thumb = 0x8D8168u, .toggle = 0x6B5F4Bu, .batt = 0x453D32u, .bolt = 0x2A231Au, .charge = 0x135424u, .low = 0x9D2A22u,
+	  /* 25%, 30%, 35%, 35%, 25%, 20% */
+	  .hint = { 0x20478Au, 0x0B534Du, 0x0E5328u, 0x753606u, 0x8F0E2Du, 0x5720AEu } },
 };
 
 const struct pp_palette *pp_pal = &pp_palettes[PP_BG_DEFAULT];

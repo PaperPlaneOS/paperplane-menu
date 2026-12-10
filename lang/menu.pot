@@ -1832,6 +1832,10 @@ msgstr ""
 msgid "Beige"
 msgstr ""
 
+#: src/features/theme.c
+msgid "Sand"
+msgstr ""
+
 #: src/features/update_screen.c
 msgid "Checking..."
 msgstr ""

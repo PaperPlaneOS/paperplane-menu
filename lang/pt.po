@@ -1830,6 +1830,10 @@ msgstr "Branco"
 msgid "Beige"
 msgstr "Bege"
 
+#: src/features/theme.c
+msgid "Sand"
+msgstr "Areia"
+
 #: src/features/update_screen.c
 msgid "Checking..."
 msgstr "Verificando..."
