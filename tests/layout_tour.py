@@ -25,6 +25,8 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --check cross --part 1/4   # the full tier's part of the fonts, beside sizes: every
                                                         # scene in every font at FONT_ALL_AT, FONT_SCENES at every size
                                                         # in Ubuntu, less what --check sizes draws the same
+  python3 -I tests/layout_tour.py --check turned        # h700 build on a 480x640 panel turned 270 and 90 (the RG28XX):
+                                                        # each frame turned back is the 640x480 Normal reference's
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -42,6 +44,7 @@ Everything else is pinned: the clock, the battery, the Wi-Fi and file transfer s
 clips (one colour) and slowed copies; About's Memory reads a stand-in /proc/meminfo. The card, the host build, the
 scenes' running and the frames are tests/tourlib.py's, shared with tools/theme_preview.py. Run with python3 -I."""
 import argparse
+import array
 import concurrent.futures
 import fcntl
 import gzip
@@ -3478,6 +3481,73 @@ def cmd_sizes(args, update):
     return rc
 
 
+# --check turned: every scene on a fake 480x640 panel turned 270 and 90, each frame turned back must equal the
+# 640x480 Normal reference. No manifest of its own.
+TURNS = (("Left Side Up", 270), ("Right Side Up", 90))
+
+
+def unturn(data, w, h, turn):
+    """The w x h landscape frame from a turned panel's h x w memory (XRGB8888)."""
+    src = array.array("I")
+    src.frombytes(data)
+    out = array.array("I", bytes(4 * w * h))
+    for ym in range(w):
+        row = src[ym * h:(ym + 1) * h]
+        if turn == 270:
+            x = w - 1 - ym
+            for xm in range(h):
+                out[xm * w + x] = row[xm]
+        else:
+            for xm in range(h):
+                out[(h - 1 - xm) * w + ym] = row[xm]
+    return out.tobytes()
+
+
+def cmd_turned(args):
+    plat = "h700"
+    bindir = bin_dir(plat)
+    t0 = time.monotonic()
+    build(plat, bindir)
+    set_size(plat, "640x480", "normal")
+    MANIFEST[plat] = os.path.join(REF, f"{plat}-640x480-normal.sha256")
+    want = read_manifest(plat)
+    if args.only:
+        want = {n: h for n, h in want.items() if n.split(".", 1)[0] in set(args.only)}
+    rc = 0
+    for name, turn in TURNS:
+        tl.FAKE_SIZE, tl.FAKE_ORIENTATION = "480x640", name
+        out = os.path.join(ROOT, "out", "layout", "turned", str(turn))
+        shutil.rmtree(out, ignore_errors=True)
+        t1 = time.monotonic()
+        try:
+            frames, _, errors = tour(plat, out, bindir, args.jobs, args.only)
+            got = {}
+            for n, path in frames.items():
+                with open(path, "rb") as fh:
+                    got[n] = hashlib.sha256(unturn(fh.read(), 640, 480, turn)).hexdigest()
+            changed = sorted(n for n in want if n in got and got[n] != want[n])
+            missing = sorted(n for n in want if n not in got)
+            extra = sorted(n for n in got if n not in want)
+            say(f"{plat} 480x640 turned {turn}: {len(got)} frames, {len(want) - len(changed) - len(missing)} as the "
+                f"640x480 reference, {len(changed)} changed, {len(missing)} missing, {len(extra)} new; "
+                f"{time.monotonic() - t1:.1f} s")
+            for e in sorted(errors):
+                say("  ERROR", e)
+            for n in changed:
+                say("  changed", n)
+            for n in missing:
+                say("  missing", n)
+            for n in extra:
+                say("  new", n)
+            if changed or missing or extra or errors:
+                rc = 1
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+            tl.FAKE_SIZE, tl.FAKE_ORIENTATION = None, None
+    say(f"turned: {time.monotonic() - t0:.1f} s")
+    return rc
+
+
 # --check fonts: each cell font's scenes (the main screens, Settings' tabs and values, dialogs, the keyboard, Files) at
 # every size and both text sizes, so every text step (1 to 3) draws in it, and at FONT_ALL_AT every scene. The layout
 # rules are the Classic font's: every font has the same cells.
@@ -3765,6 +3835,10 @@ def main():
         if args.check not in ("sizes", "fonts", "cross"):
             ap.error("--part: with --check sizes, fonts or cross")
         args.part = (int(m.group(1)), int(m.group(2)))
+    if plat_arg == "turned":
+        if not args.check:
+            ap.error("turned: with --check (its reference is the 640x480 Normal one)")
+        return cmd_turned(args)
     if plat_arg == "sizes":
         if not (args.check or args.update):
             ap.error("sizes: with --check or --update")

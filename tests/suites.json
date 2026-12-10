@@ -878,6 +878,23 @@
    ]
   },
   {
+   "name": "layout_turned",
+   "argv": [
+    "sh",
+    "-c",
+    "nice -n 10 python3 -I tests/layout_tour.py --check turned --jobs 4"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "layer": "golden",
+   "limit": 300,
+   "needs": [
+    "testmedia"
+   ]
+  },
+  {
    "name": "layout_sizes_5",
    "argv": [
     "sh",

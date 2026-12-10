@@ -613,9 +613,10 @@ THEMEC = os.path.join(ROOT, "out", "themec", "ppthemec")  # the host converter: 
 
 
 def screen_wh(c):
-    """The fake display's size in this run."""
+    """The screen's size in this run (a turned panel's sides swapped)."""
     if FAKE_SIZE:
-        return tuple(int(v) for v in FAKE_SIZE.split("x"))
+        w, h = (int(v) for v in FAKE_SIZE.split("x"))
+        return (h, w) if FAKE_ORIENTATION else (w, h)
     if c.plat == "r36s":
         return 640, 480
     return (720, 480) if c.h700 else (720, 540)
@@ -676,6 +677,7 @@ def build(plat, outdir, extra=(), src=None):
 
 
 FAKE_SIZE = None  # --size: the fake display's size (src/platform/host/display_fake.c PP_FAKE_SIZE) instead of the platform's
+FAKE_ORIENTATION = None  # --check turned: the fake panel's "panel orientation" (display_fake.c PP_FAKE_PANEL_ORIENTATION)
 TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
 LANG = None  # --lang: the menu's language (settings.txt language=; src/core/lang.h), the catalogues from LANG_DIR
 FONT = None  # --font: Settings > Appearance > Font (settings.txt font=; src/core/cellfont.h), its file in FONT_DIR
@@ -718,6 +720,8 @@ def base_env():
     e.update(ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", MALLOC_ARENA_MAX="1", LANG="C", LC_ALL="C")
     if FAKE_SIZE:
         e["PP_FAKE_SIZE"] = FAKE_SIZE
+    if FAKE_ORIENTATION:
+        e["PP_FAKE_PANEL_ORIENTATION"] = FAKE_ORIENTATION
     e["PP_THEMES_DIR"] = THEMES_DIR  # the built-in themes' folders of packs (scripts/build_theme.py)
     e["PP_CJK_FONT"] = CJK_FONT  # the Chinese glyphs (scripts/build_cjk.py)
     e["PP_FONT_DIR"] = FONT_DIR  # the cell fonts (scripts/build_fonts.py)
