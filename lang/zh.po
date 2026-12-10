@@ -512,24 +512,24 @@ msgid "Resume the game running at shutdown"
 msgstr "开机时继续关机前的游戏"
 
 #: src/core/ui.c
-msgid "Counts from the last button press"
-msgstr "从最后一次按键开始计时"
+msgid "After the last button press"
+msgstr "最后一次按键后"
 
 #: src/core/ui.c
-msgid "Counts from the screen turning off"
-msgstr "从屏幕熄灭时开始计时"
+msgid "After the screen turns off"
+msgstr "屏幕熄灭后"
 
 #: src/core/ui.c
 msgid "Needs a Screen off delay"
 msgstr "需先设置熄屏延时"
 
 #: src/core/ui.c
-msgid "Counts from the device going to sleep"
-msgstr "从设备休眠时开始计时"
+msgid "After the device goes to sleep"
+msgstr "设备休眠后"
 
 #: src/core/ui.c
-msgid "Counts from the screensaver's start"
-msgstr "从屏保开始时计时"
+msgid "After the screensaver starts"
+msgstr "屏保开始后"
 
 #: src/core/ui.c
 msgid "Volume of the screensaver's clips"

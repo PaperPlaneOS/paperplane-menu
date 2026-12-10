@@ -512,24 +512,24 @@ msgid "Resume the game running at shutdown"
 msgstr "Reanudar el juego abierto al apagar"
 
 #: src/core/ui.c
-msgid "Counts from the last button press"
-msgstr "Cuenta desde el último botón pulsado"
+msgid "After the last button press"
+msgstr "Tras el último botón pulsado"
 
 #: src/core/ui.c
-msgid "Counts from the screen turning off"
-msgstr "Cuenta desde que se apaga la pantalla"
+msgid "After the screen turns off"
+msgstr "Tras apagarse la pantalla"
 
 #: src/core/ui.c
 msgid "Needs a Screen off delay"
 msgstr "Requiere que la pantalla se apague"
 
 #: src/core/ui.c
-msgid "Counts from the device going to sleep"
-msgstr "Cuenta desde que el equipo se suspende"
+msgid "After the device goes to sleep"
+msgstr "Tras suspenderse el equipo"
 
 #: src/core/ui.c
-msgid "Counts from the screensaver's start"
-msgstr "Cuenta desde que inicia el salvapantallas"
+msgid "After the screensaver starts"
+msgstr "Tras iniciarse el salvapantallas"
 
 #: src/core/ui.c
 msgid "Volume of the screensaver's clips"

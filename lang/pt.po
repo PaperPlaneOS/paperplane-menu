@@ -512,24 +512,24 @@ msgid "Resume the game running at shutdown"
 msgstr "Retomar o jogo aberto ao desligar"
 
 #: src/core/ui.c
-msgid "Counts from the last button press"
-msgstr "Conta desde o último botão pressionado"
+msgid "After the last button press"
+msgstr "Após o último botão pressionado"
 
 #: src/core/ui.c
-msgid "Counts from the screen turning off"
-msgstr "Conta desde que a tela desliga"
+msgid "After the screen turns off"
+msgstr "Após a tela desligar"
 
 #: src/core/ui.c
 msgid "Needs a Screen off delay"
 msgstr "Precisa que a tela desligue"
 
 #: src/core/ui.c
-msgid "Counts from the device going to sleep"
-msgstr "Conta desde que o aparelho suspende"
+msgid "After the device goes to sleep"
+msgstr "Após o aparelho suspender"
 
 #: src/core/ui.c
-msgid "Counts from the screensaver's start"
-msgstr "Conta desde o início do protetor de tela"
+msgid "After the screensaver starts"
+msgstr "Após o protetor de tela iniciar"
 
 #: src/core/ui.c
 msgid "Volume of the screensaver's clips"

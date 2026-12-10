@@ -111,11 +111,11 @@
 #define RESUME_HINT  N_("Resume the game running at shutdown")
 /* The timer rows' hints: when each one counts from (Screen off delay from the screensaver's start while it has a
  * delay), or what a dimmed one needs (settings.h pp_setting_locked); the screensaver sound's, what it is. */
-#define HINT_FROM_KEY         N_("Counts from the last button press")
-#define HINT_FROM_SCREEN_OFF  N_("Counts from the screen turning off")
+#define HINT_FROM_KEY         N_("After the last button press")
+#define HINT_FROM_SCREEN_OFF  N_("After the screen turns off")
 #define HINT_NEEDS_SCREEN_OFF N_("Needs a Screen off delay")
-#define HINT_FROM_SLEEP       N_("Counts from the device going to sleep")
-#define HINT_FROM_SAVER       N_("Counts from the screensaver's start")
+#define HINT_FROM_SLEEP       N_("After the device goes to sleep")
+#define HINT_FROM_SAVER       N_("After the screensaver starts")
 #define HINT_SAVER_SOUND      N_("Volume of the screensaver's clips")
 #define HINT_NEEDS_SAVER      N_("Needs a Screensaver delay")
 /* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it

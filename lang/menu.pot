@@ -510,11 +510,11 @@ msgid "Resume the game running at shutdown"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Counts from the last button press"
+msgid "After the last button press"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Counts from the screen turning off"
+msgid "After the screen turns off"
 msgstr ""
 
 #: src/core/ui.c
@@ -522,11 +522,11 @@ msgid "Needs a Screen off delay"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Counts from the device going to sleep"
+msgid "After the device goes to sleep"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Counts from the screensaver's start"
+msgid "After the screensaver starts"
 msgstr ""
 
 #: src/core/ui.c
