@@ -7231,6 +7231,21 @@ class TestChargerFact(Base):
             self.assertIn("game_sleep_skipped reason=charging\n", r.stdout)  # no by=: the V4 has no lid
             self.assertNotIn("host sleep", r.stdout)
 
+    def test_off_a_tap_just_after_the_charger_is_plugged_reads_it(self):
+        """The charger plugged moments before a Power tap, before the status thread's next reading (every 3 s): the tap
+        still sees it and only turns the screen off. Here the charger comes in during a sleep, and Power is tapped again
+        soon after the wake."""
+        settings_file(self.games, "screen_off_s=0\nsleep_after_s=900\n")
+        battery(self.sysfs, 50, "Discharging", 0)
+        # 800 ms: past the wake's own Power press (IGNORE_POWER_AFTER_WAKE_MS), well before the next reading.
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog sleep_wake\nsleep 800\npress POWER\nwaitlog screen_off reason=button\n"
+                         "quit\n",
+                         env={"PP_FAKE_SLEEP": "1/u1", "PP_FAKE_PLUG_FILE": self.plug})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"sleep_woke by=power .*plugged=1")
+        self.assertIn("screen_off reason=button no_sleep=charging", r.stdout)
+        self.assertEqual(r.stdout.count("sleep_enter reason=button"), 1, r.stdout)
+
     def test_off_not_charging_with_the_charger_offline_is_on_the_charger(self):
         """On the V4, a charger plugged in while the menu runs gives "Not charging" and
         rk817-charger/online stays 0 (Linux 7.2's plug-in interrupt never fires). That is on the charger: the V4's tap

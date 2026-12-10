@@ -3229,7 +3229,9 @@ static int enter_sleep(const char *why)
 static void sleep_or_screen_off(const char *why)
 {
 	saver_end(why); /* a lid close (a Power tap has ended it at its press) */
-	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake(why); /* the charger rule */
+	/* The charger rule, on a fresh read where it can apply: the status thread's reading can be seconds old, and a
+	 * charger plugged in since then still keeps the device awake. */
+	int charging = charger_keeps_awake(why) && plugged_now();
 	if (pp_usc_busy()) { /* an update installing: the screen goes dark (the lid), never a sleep */
 		g_repeat_btn = BTN_NONE_;
 		g_power_down_at = 0;
