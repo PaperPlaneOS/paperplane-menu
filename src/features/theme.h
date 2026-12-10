@@ -4,7 +4,7 @@
  * Two settings choose the menu's colours. "Accent colour" drives every accent use: the list's highlight bar, the
  * Settings page's highlight, the selected cell of the systems grid, the rule along the bottom of the title bar, and
  * the button names in hints (hints.h), which take a tint of it. "Background" chooses the palette every other colour
- * comes from (ui_colours.h PAL): three dark ones and three light ones, each with its own text, greys, bars and
+ * comes from (ui_colours.h PAL): three dark ones and two light ones, each with its own text, greys, bars and
  * status colours, and its own hint tint for each accent. Art Book Next's carousel keeps its theme's colours. */
 #ifndef PP_THEME_H
 #define PP_THEME_H
@@ -45,7 +45,7 @@ struct pp_palette {
 	pp_px hint[PP_THEME_COUNT];
 };
 
-#define PP_BG_COUNT 6
+#define PP_BG_COUNT 5
 #define PP_BG_DEFAULT 0 /* Charcoal */
 extern const struct pp_palette pp_palettes[PP_BG_COUNT];
 

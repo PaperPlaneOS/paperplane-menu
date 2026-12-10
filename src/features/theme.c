@@ -39,11 +39,6 @@ const struct pp_palette pp_palettes[PP_BG_COUNT] = {
 	  .thumb = 0xA7AFB9u, .toggle = 0x5F6B7Au, .batt = 0x4D5560u, .bolt = 0x1B1F24u, .charge = 0x1D7A35u, .low = 0xC0352Cu,
 	  /* 0%, 0%, 5%, 5%, 0%, 0% */
 	  .hint = { 0x2B5FB8u, 0x0F766Eu, 0x147A3Au, 0xAB4F09u, 0xBE123Cu, 0x6D28D9u } },
-	{ "off-white", N_("Off-white"), 1,
-	  .bg = 0xF5F4F0u, .bar = 0xE6E4DEu, .text = 0x1D1F22u, .dim = 0x575B61u, .sel_text = 0xFFFFFFu, .warn = 0x8A5700u,
-	  .thumb = 0xA6A39Au, .toggle = 0x625F57u, .batt = 0x4F535Au, .bolt = 0x1D1F22u, .charge = 0x1C7533u, .low = 0xBA332Au,
-	  /* 0%, 5%, 10%, 10%, 0%, 0% */
-	  .hint = { 0x2B5FB8u, 0x0E7069u, 0x137337u, 0xA24B08u, 0xBE123Cu, 0x6D28D9u } },
 	{ "beige", N_("Beige"), 1,
 	  .bg = 0xF1E8D6u, .bar = 0xE2D6BEu, .text = 0x2A231Au, .dim = 0x5E5446u, .sel_text = 0xFFFFFFu, .warn = 0x7F4F00u,
 	  .thumb = 0xA5987Bu, .toggle = 0x6B5F4Bu, .batt = 0x52493Cu, .bolt = 0x2A231Au, .charge = 0x186A2Eu, .low = 0xB02F26u,

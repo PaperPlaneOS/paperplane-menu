@@ -9,7 +9,7 @@ What changed in the PaperPlane menu, newest first.
 
 ### Added
 - **Background:** Settings > Appearance > Background sets the menu's colours: Charcoal (as before), Black or Slate,
-  or the light White, Off-white or Beige, with dark text and light bars everywhere the menu draws (Art Book Next's
+  or the light White or Beige, with dark text and light bars everywhere the menu draws (Art Book Next's
   carousel keeps its own colours). The Starting and Resuming screens stay black.
 - **Font:** Settings > Appearance > Font: Ubuntu (Ubuntu Mono, the default), Classic (the menu's font so far, built
   in), Rounded (Rounded M+ 1m), Recursive (Recursive Mono Casual) or Departure (Departure Mono, sharp pixels), all with

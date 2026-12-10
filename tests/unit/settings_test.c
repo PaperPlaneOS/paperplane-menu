@@ -301,10 +301,10 @@ void test_settings_view_accent(void)
 	CHECK_EQ(s.background, 2);
 	parse(&s, "background=grey\nbackground=\nbackground=White\n");
 	CHECK_EQ(s.background, 2);
-	parse(&s, "background=off-white\n");
-	CHECK_EQ(s.background, 4);
+	parse(&s, "background=off-white\n"); /* no longer a background: left as it was */
+	CHECK_EQ(s.background, 2);
 	CHECK_STR(pp_setting_label(SET_BACKGROUND), "Background");
-	const char *bg_names[PP_BG_COUNT] = { "Charcoal", "Black", "Slate", "White", "Off-white", "Beige" };
+	const char *bg_names[PP_BG_COUNT] = { "Charcoal", "Black", "Slate", "White", "Beige" };
 	pp_settings_defaults(&s);
 	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Charcoal");
 	for (int i = 1; i <= PP_BG_COUNT; i++) {

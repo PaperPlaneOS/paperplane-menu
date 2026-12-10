@@ -806,7 +806,7 @@ def background_scene(key):
 
 
 # One dark and one light background in every tour; the others' on request (--only background-black, ...).
-for _key in ("charcoal", "black", "slate", "white", "off-white", "beige"):
+for _key in ("charcoal", "black", "slate", "white", "beige"):
     scene("background-" + _key, on_request=_key not in ("slate", "white"))(background_scene(_key))
 
 

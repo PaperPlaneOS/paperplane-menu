@@ -1804,10 +1804,6 @@ msgid "White"
 msgstr "白色"
 
 #: src/features/theme.c
-msgid "Off-white"
-msgstr "米白色"
-
-#: src/features/theme.c
 msgid "Beige"
 msgstr "米色"
 

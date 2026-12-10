@@ -1829,10 +1829,6 @@ msgid "White"
 msgstr ""
 
 #: src/features/theme.c
-msgid "Off-white"
-msgstr ""
-
-#: src/features/theme.c
 msgid "Beige"
 msgstr ""
 
