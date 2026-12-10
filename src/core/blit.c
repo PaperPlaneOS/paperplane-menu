@@ -7,6 +7,7 @@
  *
  * Destination addresses always ascend, which suits write-combined memory. */
 #include "display.h"
+#include "turn.h"
 
 /* The top byte of a 32-bit pixel: the chip's (chip.h fb_alpha: 0 on the RK3326), read once a call into a local
  * named alpha, so the loops keep it in a register. */
@@ -36,6 +37,10 @@ static inline __attribute__((always_inline)) void row_xrgb(uint32_t *d, const pp
 
 void pp_blit(const struct pp_scanout *s, const pp_px *frame, int y0, int y1)
 {
+	if (s->turn) {
+		pp_blit_turned(s, frame, 0, y0, pp_screen.w, y1);
+		return;
+	}
 	const int W = pp_screen.w, H = pp_screen.h; /* locals: a store to scanout memory could be an int's */
 	const uint32_t alpha = pp_chip->fb_alpha;
 	if (y0 < 0) y0 = 0;
@@ -69,6 +74,10 @@ void pp_blit(const struct pp_scanout *s, const pp_px *frame, int y0, int y1)
  * rewriting the list beside it. Same rotation and formats as pp_blit. */
 void pp_blit_rect(const struct pp_scanout *s, const pp_px *frame, int x0, int y0, int x1, int y1)
 {
+	if (s->turn) {
+		pp_blit_turned(s, frame, x0, y0, x1, y1);
+		return;
+	}
 	const int W = pp_screen.w, H = pp_screen.h;
 	const uint32_t alpha = pp_chip->fb_alpha;
 	if (x0 < 0) x0 = 0;

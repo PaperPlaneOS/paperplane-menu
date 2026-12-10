@@ -18,6 +18,7 @@
 
 #include "display.h"
 #include "drm_abi.h"
+#include "turn.h"
 #include <time.h>
 
 struct pp_display {
@@ -62,8 +63,91 @@ static void fail(char *why, size_t len, const char *what)
  * with an external display on at boot its size is the smallest of the displays' (Linux 7.2
  * drm_fb_helper.c:1481-1483), so fb0's size alone does not say it is the panel's. 0 x 0: no size,
  * and no display is taken (main.c does not start without the word). */
+static void wanted_size(int *w, int *h);
+
+/* The panel's quarter turn (turn.h), decided once, by the first display opened: -1 until then, then 0, 90 or 270.
+ * Turned, the panel's memory size (g_turn_w x g_turn_h, portrait) is what fb0 and the KMS mode must have, while
+ * pp_screen and pp_panel are the landscape screen the menu draws. */
+static int g_turn = -1, g_turn_w, g_turn_h;
+
+/* The connector's "panel orientation" value's name into name ("" when it has none or it cannot be read). An
+ * immutable enum property (Linux 7.2 drm_connector.c drm_connector_set_panel_orientation); reading it needs no
+ * master. */
+static void panel_orientation(int fd, uint32_t conn, char *name, size_t len)
+{
+	uint32_t ids[32];
+	uint64_t values[32];
+	struct drm_mode_obj_get_properties op;
+	name[0] = 0;
+	memset(&op, 0, sizeof op);
+	op.props_ptr = (uintptr_t)ids;
+	op.prop_values_ptr = (uintptr_t)values;
+	op.count_props = 32;
+	op.obj_id = conn;
+	op.obj_type = PP_DRM_MODE_OBJECT_CONNECTOR;
+	if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &op) < 0) return;
+	for (uint32_t i = 0; i < op.count_props && i < 32; i++) {
+		struct drm_mode_property_enum en[8];
+		struct drm_mode_get_property gp;
+		memset(&gp, 0, sizeof gp);
+		gp.prop_id = ids[i];
+		gp.enum_blob_ptr = (uintptr_t)en;
+		gp.count_enum_blobs = 8;
+		if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &gp) < 0) continue;
+		gp.name[PP_DRM_PROP_NAME_LEN - 1] = 0;
+		if (strcmp(gp.name, "panel orientation")) continue;
+		for (uint32_t k = 0; k < gp.count_enum_blobs && k < 8; k++)
+			if (en[k].value == values[i]) {
+				en[k].name[PP_DRM_PROP_NAME_LEN - 1] = 0;
+				snprintf(name, len, "%s", en[k].name);
+			}
+		return;
+	}
+}
+
+static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_mode_modeinfo *mode_out,
+                    char *why, size_t whylen);
+
+/* The first display opened decides the turn (turn.h) from the panel's memory size mem_w x mem_h: a landscape or
+ * square panel is never turned and nothing more is read; a portrait one reads its connector's property, on fd when
+ * the caller has the display's card open (conn its connector), else on the card opened here by its driver's name and
+ * closed again (master given back at once, as vsync.c does). Turned, pp_panel becomes the landscape screen's size. */
+static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h)
+{
+	if (g_turn >= 0) return g_turn;
+	g_turn = 0;
+	if (mem_h <= mem_w) return 0;
+	char name[PP_DRM_PROP_NAME_LEN];
+	int own = fd < 0;
+	if (own) {
+		char why[120];
+		uint32_t crtc;
+		struct drm_mode_modeinfo mode;
+		fd = pp_drm_open_by_driver(pp_chip->kms_driver, NULL, 0);
+		if (fd < 0) return 0;
+		ioctl(fd, DRM_IOCTL_DROP_MASTER, 0);
+		if (kms_find(fd, &conn, &crtc, &mode, why, sizeof why) < 0) conn = 0;
+	}
+	if (conn) panel_orientation(fd, conn, name, sizeof name);
+	else name[0] = 0;
+	if (own) close(fd);
+	g_turn = pp_turn_for(mem_w, mem_h, name);
+	if (g_turn) {
+		g_turn_w = mem_w;
+		g_turn_h = mem_h;
+		pp_panel.w = mem_h;
+		pp_panel.h = mem_w;
+	}
+	return g_turn;
+}
+
 static void wanted_size(int *w, int *h)
 {
+	if (g_turn > 0) { /* turned: the panel's memory size, whatever the screen is now */
+		*w = g_turn_w;
+		*h = g_turn_h;
+		return;
+	}
 	*w = pp_screen.w ? pp_screen.w : pp_panel.w;
 	*h = pp_screen.w ? pp_screen.h : pp_panel.h;
 }
@@ -101,8 +185,9 @@ static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
 	void *map = mmap(NULL, len, PROT_WRITE, MAP_SHARED, fd, 0);
 	if (map == MAP_FAILED) { fail(why, whylen, "mmap fb0"); goto out; }
 
+	int turn = decide_turn(-1, 0, (int)var.xres, (int)var.yres);
 	struct pp_display *d = calloc(1, sizeof *d);
-	if (!d || pp_screen_set((int)var.xres, (int)var.yres) < 0) {
+	if (!d || pp_screen_set(turn ? (int)var.yres : (int)var.xres, turn ? (int)var.xres : (int)var.yres) < 0) {
 		free(d);
 		munmap(map, len);
 		snprintf(why, whylen, "out of memory");
@@ -116,7 +201,8 @@ static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
 	                  + (size_t)var.xoffset * (var.bits_per_pixel / 8);
 	d->scanout.stride = fix.line_length;
 	d->scanout.fmt = fmt;
-	d->scanout.rot180 = rot180;
+	d->scanout.rot180 = turn ? 0 : rot180;
+	d->scanout.turn = turn;
 	return d;
 out:
 	close(fd);
@@ -263,12 +349,17 @@ struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
 	if (map == MAP_FAILED) { fail(why, whylen, "mmap dumb"); goto out; }
 	d->map = map;
 	d->maplen = cd.size;
-	if (pp_screen_set(d->mode.hdisplay, d->mode.vdisplay) < 0) { snprintf(why, whylen, "out of memory"); goto out; }
+	int turn = decide_turn(d->fd, d->conn_id, d->mode.hdisplay, d->mode.vdisplay);
+	if (pp_screen_set(turn ? d->mode.vdisplay : d->mode.hdisplay, turn ? d->mode.hdisplay : d->mode.vdisplay) < 0) {
+		snprintf(why, whylen, "out of memory");
+		goto out;
+	}
 	d->name = "kms";
 	d->scanout.base = map;
 	d->scanout.stride = cd.pitch;
 	d->scanout.fmt = PP_FMT_XRGB8888;
-	d->scanout.rot180 = rot180;
+	d->scanout.rot180 = turn ? 0 : rot180;
+	d->scanout.turn = turn;
 	/* Not on screen yet: the caller draws, then calls pp_display_take_back(). That keeps
 	 * the old picture up until the menu's is complete. */
 	return d;
@@ -500,7 +591,7 @@ int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *
 	tv.scanout.base = map;
 	tv.scanout.stride = cd.pitch;
 	tv.scanout.fmt = PP_FMT_XRGB8888;
-	tv.scanout.rot180 = 0; /* a TV is never mounted upside down */
+	tv.scanout.rot180 = 0; /* a TV is never mounted upside down, nor turned (tv zeroed: turn 0) */
 	tv.name = "tv";
 	d->other = tv;
 	out_swap(d); /* the TV's the target, the panel's in other */

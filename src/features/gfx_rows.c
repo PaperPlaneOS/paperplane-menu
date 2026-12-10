@@ -5,6 +5,7 @@
 
 #include "display.h"
 #include "gfx_rows.h"
+#include "turn.h"
 
 /* The top byte of a pixel on the panel: the chip's (chip.h fb_alpha, as blit.c). */
 #define TOP (pp_chip->fb_alpha)
@@ -203,6 +204,10 @@ void pp_row_rev_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top)
 void pp_blit_full(const struct pp_scanout *s, const pp_px *frame)
 {
 	const int W = pp_screen.w, H = pp_screen.h;
+	if (s->turn) {
+		pp_blit_turned(s, frame, 0, 0, W, H);
+		return;
+	}
 	if (s->fmt != PP_FMT_XRGB8888) {
 		pp_blit(s, frame, 0, H);
 		return;

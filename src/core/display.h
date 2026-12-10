@@ -12,6 +12,7 @@ struct pp_scanout {
 	size_t stride;
 	enum pp_fmt fmt;
 	int rot180;      /* the panel is mounted upside down relative to memory */
+	int turn;        /* 90 or 270 for a quarter-turned panel (turn.h): memory is pp_screen.h x pp_screen.w */
 };
 
 /* Copies rows y0..y1-1 of a pp_screen.w x pp_screen.h frame into scanout memory. Pure. */

@@ -22,6 +22,7 @@
 #include "battery.h"
 #include "carousel.h"
 #include "device_facts.h"
+#include "diag_logs.h"
 #include "display.h"
 #include "cjk.h"
 #include "draw.h"
@@ -491,6 +492,12 @@ static void present_frame(void)
 	while (SAME(hi - 1)) hi--;
 	int synced = vsync_wait_now(&vbl_at, 0), rows = 0;
 	uint64_t t = mono_us();
+	if (s->turn) { /* changed rows are memory columns, so copy the band in one pass in scan order */
+		pp_blit(s, pp_frame, lo, hi);
+		memcpy(&g_prev[(size_t)lo * W], &pp_frame[(size_t)lo * W], (size_t)(hi - lo) * row);
+		if (synced) vsync_copied(vbl_at, t, mono_us(), hi - lo);
+		return;
+	}
 	for (int i = 0; i < hi - lo;) {
 		int y = s->rot180 ? hi - 1 - i : lo + i; /* the next row in scan order */
 		if (SAME(y)) { i++; continue; }
@@ -1830,7 +1837,7 @@ static char **game_environment(void)
 #endif
 	size_t n = 0;
 	while (environ[n]) n++;
-	char **env = calloc(n + 10 + SC_ENV, sizeof *env);
+	char **env = calloc(n + 11 + SC_ENV, sizeof *env);
 	if (!env) return environ;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -1846,8 +1853,12 @@ static char **game_environment(void)
 		if (!strncmp(environ[i], "PP_SWITCHER_", 12)) continue;
 		if (!strncmp(environ[i], "PP_FADE_IN_MS=", 14)) continue;
 		if (!strncmp(environ[i], "PP_FRESH_START=", 15)) continue;
+		if (!strncmp(environ[i], "PP_TURN_LOG=", 12)) continue;
 		env[k++] = environ[i];
 	}
+	/* A panel mounted a quarter turn (turn.h): RetroArch's turn pass timed (its patch 0011's PP_TURN line) on a test
+	 * boot or with Diagnostic logs on. */
+	if (g_display && pp_display_scanout(g_display)->turn && (pp_testlog || pp_diag_on())) env[k++] = (char *)"PP_TURN_LOG=1";
 	if (g_fresh_start) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
@@ -4669,6 +4680,8 @@ int main(void)
 	pp_log_event("first_frame", "ms_since_start=%llu display=%s rot180=%d",
 	             (unsigned long long)(t_first - t_start), pp_display_name(g_display), g_rot180);
 	pp_display_snapshot(g_display, "first");
+	if (pp_display_scanout(g_display)->turn)
+		pp_log_event("panel_turn", "angle=%d screen=%dx%d", pp_display_scanout(g_display)->turn, pp_screen.w, pp_screen.h);
 	if (screen_given)
 		pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
 	/* A size no device has run (the V4's 720x540 and the RG SP's 720x480 have). */

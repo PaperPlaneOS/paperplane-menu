@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: fake display for host tests. Holds scanout memory in RAM and writes it
  * to <PP_FRAMES>/<name>.fb on request. Its size: PP_FAKE_SIZE=<w>x<h>, by default the panel's
- * (pp.h pp_panel: pp_screen=WxH, the environment's on the host, else the chip's stand-in, chip.h panel_w). */
+ * (pp.h pp_panel: pp_screen=WxH, the environment's on the host, else the chip's stand-in, chip.h panel_w).
+ * PP_FAKE_PANEL_ORIENTATION stands in for the connector's "panel orientation"; turned, each .fb file holds the
+ * portrait memory. */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +11,7 @@
 #include <unistd.h>
 
 #include "display.h"
+#include "turn.h"
 
 struct pp_display {
 	struct pp_scanout scanout;
@@ -22,6 +25,7 @@ struct pp_display {
 };
 
 static uint8_t *g_panel_memory; /* survives close, as fb0 does */
+static int g_turn = -1;
 
 const char *pp_display_name(const struct pp_display *d) { return d->kms ? "fake-kms" : "fake"; }
 const struct pp_scanout *pp_display_scanout(const struct pp_display *d) { return &d->scanout; }
@@ -36,7 +40,14 @@ struct pp_display *pp_display_open(int rot180, const char *which, char *why, siz
 	int w = pp_panel.w, h = pp_panel.h;
 	const char *size = getenv("PP_FAKE_SIZE");
 	if (size && sscanf(size, "%dx%d", &w, &h) != 2) w = h = 0;
-	if (pp_screen_set(w, h) < 0) {
+	if (g_turn < 0) {
+		g_turn = pp_turn_for(w, h, h > w ? getenv("PP_FAKE_PANEL_ORIENTATION") : NULL);
+		if (g_turn) {
+			pp_panel.w = h;
+			pp_panel.h = w;
+		}
+	}
+	if (pp_screen_set(g_turn ? h : w, g_turn ? w : h) < 0) {
 		snprintf(why, whylen, "fake display: size %dx%d refused (screen %dx%d)", w, h, pp_screen.w, pp_screen.h);
 		return NULL;
 	}
@@ -51,7 +62,8 @@ struct pp_display *pp_display_open(int rot180, const char *which, char *why, siz
 	d->scanout.base = d->mem;
 	d->scanout.stride = (size_t)w * 4;
 	d->scanout.fmt = PP_FMT_XRGB8888;
-	d->scanout.rot180 = rot180;
+	d->scanout.rot180 = g_turn ? 0 : rot180;
+	d->scanout.turn = g_turn;
 	return d;
 }
 
@@ -161,6 +173,7 @@ int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *
 	d->scanout.base = mem;
 	d->scanout.stride = (size_t)m->hdisplay * 4;
 	d->scanout.rot180 = 0;
+	d->scanout.turn = 0; /* a TV is never turned */
 	d->tv_mhz = pp_hdmi_mode_mhz(m);
 	d->tv = 1;
 	return 0;

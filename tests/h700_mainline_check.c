@@ -240,6 +240,9 @@ static uint32_t g_crtc_fb = FBDEV_FB;
  * all): never picked (display_fb.c builtin_type). On the device the panel comes first (pp_display). */
 enum { HDMI_CONN_ID = 52 };
 static int g_hdmi_first;
+/* A portrait 480x640 panel (the RG28XX's) whose connector's "panel orientation" is g_orient (the enum's value: 0 Normal,
+ * 2 Left Side Up, 3 Right Side Up; Linux 7.2 drm_connector.c); every property read counted. */
+static int g_portrait, g_orient, g_prop_reads;
 /* HDMI (src/core/hdmi.h): the RG SP's TV set-up: the panel's CRTC and the TCON TV's,
  * the HDMI connector after the panel with one encoder that can drive either CRTC, and a TV's list (17 modes; the
  * 1280x720 ones and the preferred 1920x1200 from a real TV's list, the rest of the list made up here). The
@@ -289,6 +292,16 @@ static struct drm_mode_modeinfo panel_mode(void)
 {
 	struct drm_mode_modeinfo m;
 	memset(&m, 0, sizeof m);
+	if (g_portrait) { /* the RG28XX's table: 27 MHz, 625x720 */
+		m.clock = 27000;
+		m.hdisplay = 480;
+		m.htotal = 625;
+		m.vdisplay = 640;
+		m.vtotal = 720;
+		m.type = DRM_MODE_TYPE_PREFERRED;
+		snprintf(m.name, sizeof m.name, "480x640");
+		return m;
+	}
 	m.clock = 26000;
 	m.hdisplay = 720;
 	m.htotal = 813;
@@ -577,6 +590,37 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			errno = EINVAL;
 			return -1;
 		}
+		if (req == DRM_IOCTL_MODE_OBJ_GETPROPERTIES) { /* the panel's connector: DPMS (41) and panel orientation (42) */
+			struct drm_mode_obj_get_properties *op = arg;
+			g_prop_reads++;
+			if (op->obj_type != PP_DRM_MODE_OBJECT_CONNECTOR || op->obj_id != CONN_ID) { g_drm_bad++; errno = EINVAL; return -1; }
+			if (op->count_props >= 2 && op->props_ptr && op->prop_values_ptr) {
+				uint32_t *ids = (uint32_t *)(uintptr_t)op->props_ptr;
+				uint64_t *vals = (uint64_t *)(uintptr_t)op->prop_values_ptr;
+				ids[0] = 41, vals[0] = 0;
+				ids[1] = 42, vals[1] = (uint64_t)g_orient;
+			}
+			op->count_props = 2;
+			return 0;
+		}
+		if (req == DRM_IOCTL_MODE_GETPROPERTY) {
+			static const char *const orient[] = { "Normal", "Upside Down", "Left Side Up", "Right Side Up" };
+			struct drm_mode_get_property *gp = arg;
+			g_prop_reads++;
+			if (gp->prop_id != 41 && gp->prop_id != 42) { g_drm_bad++; errno = ENOENT; return -1; }
+			uint32_t n = gp->prop_id == 41 ? 1 : 4;
+			snprintf(gp->name, sizeof gp->name, "%s", gp->prop_id == 41 ? "DPMS" : "panel orientation");
+			if (gp->enum_blob_ptr && gp->count_enum_blobs >= n) {
+				struct drm_mode_property_enum *en = (struct drm_mode_property_enum *)(uintptr_t)gp->enum_blob_ptr;
+				for (uint32_t k = 0; k < n; k++) {
+					en[k].value = k;
+					snprintf(en[k].name, sizeof en[k].name, "%s", gp->prop_id == 41 ? "On" : orient[k]);
+				}
+			}
+			gp->count_enum_blobs = n;
+			gp->count_values = 0;
+			return 0;
+		}
 		if (req == DRM_IOCTL_MODE_GETRESOURCES) {
 			struct drm_mode_card_res *r = arg;
 			uint32_t *ids = (uint32_t *)(uintptr_t)r->connector_id_ptr;
@@ -627,15 +671,16 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		}
 		if (req == DRM_IOCTL_MODE_CREATE_DUMB) {
 			struct drm_mode_create_dumb *d = arg;
-			if (d->width != 720 || d->height != 480 || d->bpp != 32) g_drm_bad++;
+			struct drm_mode_modeinfo pm = panel_mode();
+			if (d->width != pm.hdisplay || d->height != pm.vdisplay || d->bpp != 32) g_drm_bad++;
 			d->handle = 1;
-			d->pitch = 2880;
-			d->size = 720 * 480 * 4;
+			d->pitch = pm.hdisplay * 4u;
+			d->size = (uint64_t)pm.hdisplay * pm.vdisplay * 4;
 			return 0;
 		}
 		if (req == DRM_IOCTL_MODE_ADDFB) {
 			struct drm_mode_fb_cmd *f = arg;
-			if (f->depth != 24 || f->bpp != 32 || f->pitch != 2880 || f->handle != 1) g_drm_bad++;
+			if (f->depth != 24 || f->bpp != 32 || f->pitch != panel_mode().hdisplay * 4u || f->handle != 1) g_drm_bad++;
 			f->fb_id = OUR_FB;
 			return 0;
 		}
@@ -644,7 +689,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			struct drm_mode_crtc *c = arg;
 			if (g_drm_master != 1) { errno = EACCES; return -1; } /* a master's call */
 			if (c->crtc_id != CRTC_ID || c->count_connectors != 1 || *(uint32_t *)(uintptr_t)c->set_connectors_ptr != CONN_ID
-			    || !c->mode_valid || c->mode.htotal != 813)
+			    || !c->mode_valid || c->mode.htotal != panel_mode().htotal)
 				g_drm_bad++;
 			g_crtc_fb = c->fb_id;
 			g_drm_setcrtc++;
@@ -675,11 +720,11 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		errno = EINVAL;
 		return -1;
 	}
-	if (fd == g_fb_fd && req == FBIOGET_VSCREENINFO) { /* the RG SP's fb0: 720x480, virtual 720x480, 32 bpp */
+	if (fd == g_fb_fd && req == FBIOGET_VSCREENINFO) { /* the RG SP's fb0: 720x480, virtual 720x480, 32 bpp (480x640 portrait) */
 		struct fb_var_screeninfo *v = arg;
 		memset(v, 0, sizeof *v);
-		v->xres = v->xres_virtual = 720;
-		v->yres = v->yres_virtual = 480;
+		v->xres = v->xres_virtual = g_portrait ? 480 : 720;
+		v->yres = v->yres_virtual = g_portrait ? 640 : 480;
 		v->bits_per_pixel = 32;
 		v->red.offset = 16; v->red.length = 8;
 		v->green.offset = 8; v->green.length = 8;
@@ -689,8 +734,8 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 	if (fd == g_fb_fd && req == FBIOGET_FSCREENINFO) {
 		struct fb_fix_screeninfo *f = arg;
 		memset(f, 0, sizeof *f);
-		f->line_length = 2880;
-		f->smem_len = 720 * 480 * 4;
+		f->line_length = g_portrait ? 1920 : 2880;
+		f->smem_len = g_portrait ? 480 * 640 * 4 : 720 * 480 * 4;
 		return 0;
 	}
 	if (fd == g_fb_fd && req == FBIOPAN_DISPLAY) { g_fb_pans++; return 0; }
@@ -2119,6 +2164,68 @@ static void check_display(void)
 		pp_display_close(d);
 	}
 	CHECK(g_drm_opens == 0); /* the first frame: nothing of DRM */
+	CHECK(g_prop_reads == 0); /* a landscape panel: its orientation never read */
+}
+
+/* A portrait panel mounted a quarter turn (the RG28XX's; turn.h), in a child (the turn and the screen's size are
+ * decided once a process): fb0 480x640, its connector "Left Side Up". The first display reads the property on the
+ * display's card (master given back), draws a 640x480 screen and turns it into fb0; fb0 again and the KMS hand-over
+ * read nothing more and keep the turn, on a 480x640 buffer. */
+static void check_display_turned(void)
+{
+	char why[300] = "";
+	static pp_px frame[640 * 480];
+	g_portrait = 1;
+	g_orient = 2;
+	set_cards("sun4i-drm", "panfrost");
+	pp_panel.w = 480;
+	pp_panel.h = 640; /* the image's pp_screen=480x640: the panel's own size */
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "fb0"));
+	if (!d) return;
+	const struct pp_scanout *s = pp_display_scanout(d);
+	CHECK(s->turn == 270 && !s->rot180 && s->stride == 1920 && s->fmt == PP_FMT_XRGB8888);
+	CHECK(pp_screen.w == 640 && pp_screen.h == 480 && pp_panel.w == 640 && pp_panel.h == 480);
+	CHECK(g_prop_reads > 0 && g_drm_master == 0 && g_drm_opens > 0);
+	for (int y = 0; y < 480; y++)
+		for (int x = 0; x < 640; x++) frame[y * 640 + x] = (uint32_t)(x << 12 | y);
+	pp_blit(s, frame, 0, pp_screen.h);
+	/* memory (xm, ym) shows (X = 639 - ym, Y = xm): its corners and one inner pixel */
+	static const int at[][2] = { { 0, 0 }, { 479, 0 }, { 0, 639 }, { 479, 639 }, { 123, 456 } };
+	for (int i = 0; i < 5; i++) {
+		uint32_t px = 0;
+		int xm = at[i][0], ym = at[i][1];
+		CHECK(pread(g_fb_fd, &px, 4, 1920 * ym + 4 * xm) == 4 && px == (0xFF000000u | (uint32_t)((639 - ym) << 12 | xm)));
+	}
+	pp_display_close(d);
+	int reads = g_prop_reads;
+	d = pp_display_open(0, NULL, why, sizeof why); /* fb0 after a game */
+	CHECK(d && pp_display_scanout(d)->turn == 270 && g_prop_reads == reads);
+	if (d) pp_display_close(d);
+	g_crtc_fb = FBDEV_FB;
+	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
+	CHECK(k && pp_display_scanout(k)->turn == 270 && pp_display_scanout(k)->stride == 1920 && g_prop_reads == reads);
+	if (k) {
+		pp_blit(pp_display_scanout(k), frame, 0, pp_screen.h);
+		CHECK(pp_display_take_back(k, why, sizeof why) == 0 && strstr(why, "mode=480x640@60.000 ok=1"));
+		pp_display_close(k);
+	}
+	CHECK(g_drm_bad == 0);
+}
+
+/* A portrait panel whose connector says Normal: not turned, the portrait screen as it is. */
+static void check_display_portrait_unturned(void)
+{
+	char why[300] = "";
+	g_portrait = 1;
+	g_orient = 0;
+	set_cards("sun4i-drm", "panfrost");
+	pp_panel.w = 480;
+	pp_panel.h = 640;
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && pp_display_scanout(d)->turn == 0 && pp_screen.w == 480 && pp_screen.h == 640 && g_prop_reads > 0);
+	if (d) pp_display_close(d);
+	CHECK(g_drm_bad == 0);
 }
 
 /* The panel's size is the image's word (pp.h pp_panel, pp_screen=WxH): fb0 of another size is refused; with no size
@@ -2226,6 +2333,7 @@ static void check_kms(void)
 	d = pp_display_open(0, NULL, why, sizeof why);
 	CHECK(d == NULL && strstr(why, "open /dev/fb0: ") && strstr(why, "no sun4i-drm card (card0=panfrost)"));
 	CHECK(g_drm_bad == 0); /* never a mode call on Panfrost's card, nor a bad one on the display's */
+	CHECK(g_prop_reads == 0); /* a landscape panel: its orientation never read */
 }
 
 /* ---- the GPU's module (kernel_h700_mainline.h), with a stand-in for BusyBox's modprobe ---- */
@@ -3028,6 +3136,8 @@ int main(void)
 	check_gpu_children();
 	check_sound();
 	CHECK(child(check_display_size_word)); /* the panel's size from the image, or the display's own */
+	CHECK(child(check_display_turned)); /* a portrait panel mounted a quarter turn */
+	CHECK(child(check_display_portrait_unturned));
 	check_display();
 	check_kms();
 	check_hdmi();

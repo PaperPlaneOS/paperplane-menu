@@ -92,7 +92,7 @@ int main(void)
 	static uint32_t sa[720 * 540], sb[720 * 540];
 	for (int i = 0; i < 720 * 540; i++) pp_frame[i] = rnd() & 0xFFFFFF;
 	for (int rot = 0; rot < 2; rot++) {
-		struct pp_scanout x = { (uint8_t *)sa, 720 * 4, PP_FMT_XRGB8888, rot }, y = { (uint8_t *)sb, 720 * 4, PP_FMT_XRGB8888, rot };
+		struct pp_scanout x = { (uint8_t *)sa, 720 * 4, PP_FMT_XRGB8888, rot, 0 }, y = { (uint8_t *)sb, 720 * 4, PP_FMT_XRGB8888, rot, 0 };
 		memset(sa, 0x55, sizeof sa); memset(sb, 0xAA, sizeof sb);
 		pp_blit(&x, pp_frame, 0, 540);
 		pp_blit_full(&y, pp_frame);

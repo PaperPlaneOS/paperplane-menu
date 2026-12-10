@@ -88,6 +88,24 @@ union drm_wait_vblank {
 	struct drm_wait_vblank_reply reply;
 };
 
+/* Connector properties, for "panel orientation" (Linux 7.2 include/uapi/drm/drm_mode.h). */
+#define PP_DRM_PROP_NAME_LEN      32
+#define PP_DRM_MODE_OBJECT_CONNECTOR 0xc0c0c0c0u
+struct drm_mode_obj_get_properties {
+	uint64_t props_ptr, prop_values_ptr;
+	uint32_t count_props, obj_id, obj_type;
+};
+struct drm_mode_property_enum {
+	uint64_t value;
+	char name[PP_DRM_PROP_NAME_LEN];
+};
+struct drm_mode_get_property {
+	uint64_t values_ptr, enum_blob_ptr;
+	uint32_t prop_id, flags;
+	char name[PP_DRM_PROP_NAME_LEN];
+	uint32_t count_values, count_enum_blobs;
+};
+
 #define DRM_IOCTL_VERSION           _IOWR('d', 0x00, struct drm_version)
 #define DRM_IOCTL_WAIT_VBLANK       _IOWR('d', 0x3a, union drm_wait_vblank)
 #define DRM_IOCTL_SET_MASTER        _IO('d', 0x1e)
@@ -103,5 +121,7 @@ union drm_wait_vblank {
 #define DRM_IOCTL_MODE_CREATE_DUMB  _IOWR('d', 0xB2, struct drm_mode_create_dumb)
 #define DRM_IOCTL_MODE_MAP_DUMB     _IOWR('d', 0xB3, struct drm_mode_map_dumb)
 #define DRM_IOCTL_MODE_DESTROY_DUMB _IOWR('d', 0xB4, struct drm_mode_destroy_dumb)
+#define DRM_IOCTL_MODE_GETPROPERTY  _IOWR('d', 0xAA, struct drm_mode_get_property)
+#define DRM_IOCTL_MODE_OBJ_GETPROPERTIES _IOWR('d', 0xB9, struct drm_mode_obj_get_properties)
 
 #endif
