@@ -78,7 +78,7 @@ What changed in the PaperPlane menu, newest first.
 - **RetroArch's menu and settings:** F+X opens RGUI in a game; Settings > Open RetroArch and Reset RetroArch. Saved
   settings live on `GAMES`; the settings games need on the device are applied after them.
 - **Box art and video previews** beside the games, with optional preview sound.
-- **Screensaver:** after Settings > General > Screensaver delay (Off, 1, 2, 5 or 10 m; 5 m by default) with no key on
+- **Screensaver:** after Settings > General > Screensaver delay (Off, 1, 2, 5 or 10 m; 2 m by default) with no key on
   the home screen, a game list, Recent games or Settings, the games' clips play full screen one after another, with
   the game's name and system over the bottom. A plays the game shown, as A in its list does; any other key goes
   back. Screensaver sound: Off (the default), 1, 2 or 3 (as loud as the previews). Screen off delay counts from the

@@ -541,9 +541,9 @@ class TestKeys(Base):
         self.assertLess(saved[0], ms_lines(r.stdout, " menu_exit ")[0])
         self.keep("v", "30-volume-osd")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=120\nsleep_after_s=60\nsleep_poweroff_s=900\n"
+            self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -655,8 +655,8 @@ class TestSystemsSettingsAndPower(Base):
                   "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
                   "press DOWN\npress RIGHT\n"       # screensaver sound 1
-                  "press DOWN\npress LEFT\n"        # screensaver delay 2 m
-                  "press DOWN\npress RIGHT\n"       # screen off delay 5 m
+                  "press DOWN\npress LEFT\n"        # screensaver delay 1 m
+                  "press DOWN\npress LEFT\n"        # screen off delay 2 m
                   "press DOWN\npress LEFT\n"        # sleep delay: immediately
                   "press DOWN\n" + "press RIGHT\n" * 9 +  # power off delay: 15 m ... 8 h, then it stops
                   "press DOWN\npress A\n"           # power button: ask first
@@ -670,16 +670,16 @@ class TestSystemsSettingsAndPower(Base):
         self.assertIn("host volume level=13", r.stdout)
         self.assertIn("host brightness 8", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=300\nsleep_after_s=0\n"
+            self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=1\n")
+                                        "font=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
         # Settings come back on the next start.
         r = self.menu.go("wait\npress START\nsnap s3\nquit\n")
         self.assertIn("settings_loaded ms=", r.stdout)
-        self.assertIn("screen_off_s=300 sleep_after_s=0 sleep_poweroff_s=28800 power_button=ask", r.stdout)
+        self.assertIn("screen_off_s=120 sleep_after_s=0 sleep_poweroff_s=28800 power_button=ask", r.stdout)
 
     def test_power_button_at_once(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -2172,7 +2172,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: the same list as at the start, in amber.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
@@ -2207,7 +2207,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2219,7 +2219,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2231,7 +2231,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),

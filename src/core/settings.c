@@ -21,13 +21,13 @@ static const int g_sleep_poweroff_steps[] = { 0, 300, 600, 900, 1800, 3600, 7200
 static const int g_screensaver_steps[] = { 0, 60, 120, 300, 600 };
 #define NSTEPS(a) ((int)(sizeof a / sizeof a[0]))
 
-/* Defaults: brightness 7 of 10, screen off after 2 min, sleep 1 min after that, power off after 15 min asleep,
- * holding Power powers off at once. */
+/* Defaults: brightness 7 of 10, the screensaver after 2 min, the screen off 5 min after its start, sleep 1 min after
+ * that, power off after 15 min asleep, holding Power powers off at once. */
 void pp_settings_defaults(struct pp_settings *s)
 {
 	s->volume = 14;
 	s->brightness = 7;
-	s->screen_off_s = 120;
+	s->screen_off_s = 300;
 	s->sleep_after_s = 60;
 	s->sleep_poweroff_s = 900;
 	s->power_button = PWR_OFF_NOW;
@@ -48,7 +48,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->psp_emulator = PSP_STANDALONE;
 	s->diag_logs = 0;
 	s->language = PP_LANG_EN;
-	s->screensaver_s = 300;
+	s->screensaver_s = 120;
 	s->screensaver_sound = 0;
 }
 

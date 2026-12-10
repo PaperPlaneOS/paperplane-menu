@@ -15,7 +15,7 @@ void test_settings(void)
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.volume, 14);
 	CHECK_EQ(s.brightness, 7);
-	CHECK_EQ(s.screen_off_s, 120);
+	CHECK_EQ(s.screen_off_s, 300);
 	CHECK_EQ(s.sleep_after_s, 60);
 	CHECK_EQ(s.sleep_poweroff_s, 900);   /* Power off delay: 15 m */
 	CHECK_EQ(s.power_button, PWR_OFF_NOW);
@@ -24,16 +24,16 @@ void test_settings(void)
 	parse(&s, "volume=0\nbrightness=3\n");
 	CHECK_EQ(s.volume, 0);
 	CHECK_EQ(s.brightness, 3);
-	CHECK_EQ(s.screen_off_s, 120);
+	CHECK_EQ(s.screen_off_s, 300);
 
 	/* Round trip, with Never on the screen-off and power-off timers (the sleep has none). */
-	s.screen_off_s = 300; s.sleep_after_s = 900; s.sleep_poweroff_s = 0; s.power_button = PWR_OFF_NOW;
+	s.screen_off_s = 60; s.sleep_after_s = 900; s.sleep_poweroff_s = 0; s.power_button = PWR_OFF_NOW;
 	s.clock = CLOCK_12; s.time_zone = pp_zone_find("Asia/Kolkata");
 	int n = pp_settings_format(&s, buf, sizeof buf);
-	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
+	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=300\nscreensaver_sound=0\n");
+	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -60,7 +60,7 @@ void test_settings(void)
 	          "clock=25\nvolume=12abc\nvolume=\n=5\nnonsense\nfuture_key=1\n");
 	CHECK_EQ(s.volume, 14);
 	CHECK_EQ(s.brightness, 7);
-	CHECK_EQ(s.screen_off_s, 120);
+	CHECK_EQ(s.screen_off_s, 300);
 	CHECK_EQ(s.sleep_after_s, 60);
 	CHECK_EQ(s.sleep_poweroff_s, 900);
 	CHECK_EQ(s.power_button, PWR_OFF_NOW);
@@ -161,7 +161,7 @@ void test_settings(void)
 	CHECK_STR(pp_setting_label(SET_SCREEN_OFF), "Screen off delay");
 	CHECK_STR(pp_setting_label(SET_SLEEP_AFTER), "Sleep delay");
 	CHECK_STR(pp_setting_label(SET_SLEEP_POWEROFF), "Power off delay");
-	pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "2 m");
+	pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "5 m");
 	pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "1 m");
 	pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "15 m");
 	pp_setting_value(&s, SET_POWER_BUTTON, v, sizeof v); CHECK_STR(v, "Power off");
@@ -244,7 +244,7 @@ void test_settings_view_accent(void)
 	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
 	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=300\n"
+	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
 	                                   "screensaver_sound=0\n");
 	/* Every preset and every view round trip. */
 	for (int a = 0; a < PP_THEME_COUNT; a++) {
@@ -626,11 +626,11 @@ void test_settings_screensaver(void)
 	struct pp_settings s;
 	char buf[1024], v[64];
 	pp_settings_defaults(&s);
-	CHECK_EQ(s.screensaver_s, 300);
+	CHECK_EQ(s.screensaver_s, 120);
 	CHECK_EQ(s.screensaver_sound, 0);
 	CHECK_STR(pp_setting_label(SET_SCREENSAVER), "Screensaver delay");
 	CHECK_STR(pp_setting_label(SET_SCREENSAVER_SOUND), "Screensaver sound");
-	pp_setting_value(&s, SET_SCREENSAVER, v, sizeof v); CHECK_STR(v, "5 m");
+	pp_setting_value(&s, SET_SCREENSAVER, v, sizeof v); CHECK_STR(v, "2 m");
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "Off");
 	/* In the file, and read back; a file without them has the defaults. */
 	s.screensaver_s = 600;
@@ -646,7 +646,7 @@ void test_settings_screensaver(void)
 		CHECK_EQ(t.screensaver_sound, 2);
 		pp_settings_defaults(&t);
 		parse(&t, "volume=3\n");
-		CHECK_EQ(t.screensaver_s, 300);
+		CHECK_EQ(t.screensaver_s, 120);
 		CHECK_EQ(t.screensaver_sound, 0);
 		parse(&t, "screensaver_s=0\nscreensaver_sound=3\n");
 		CHECK_EQ(t.screensaver_s, 0);

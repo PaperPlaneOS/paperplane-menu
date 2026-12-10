@@ -20,7 +20,7 @@ enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
 struct pp_settings {
 	int volume;           /* 0..20 */
 	int brightness;       /* 1..10 */
-	int screen_off_s;     /* 0 is never */
+	int screen_off_s;     /* 0 is never; 5 m by default */
 	int sleep_after_s;    /* after the screen went off by screen_off_s: 0 at once, 1 m (the default), 5 m or 15 m. A
 	                         Power tap or the lid sleeps at once */
 	int sleep_poweroff_s; /* "Power off delay": 0 is never. Time asleep before powering off; 5 m, 10 m,
@@ -48,7 +48,7 @@ struct pp_settings {
 	int diag_logs;        /* "Diagnostic logs": 0 off (the default). On: the full boot record and the last games' logs
 	                         on GAMES, local only (diag_logs.h) */
 	int language;         /* "Language": enum pp_lang (lang.h), English by default */
-	int screensaver_s;    /* "Screensaver delay": 0 Off; 1 m, 2 m, 5 m (the default) or 10 m with no key before the game
+	int screensaver_s;    /* "Screensaver delay": 0 Off; 1 m, 2 m (the default), 5 m or 10 m with no key before the game
 	                         clips play full screen (screensaver.h). Screen off delay then counts from its start */
 	int screensaver_sound; /* "Screensaver sound": 0 Off (the default), 1 to 3 louder each, 3 as loud as the game list's
 	                          clips (screensaver.h PP_SAVER_VOLUMES) */
@@ -79,7 +79,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Font adds font (classic | rounded | recursive | ubuntu | departure: cellfont.h pp_font_infos' words): a file without
  * it has Classic. */
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
-/* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 5 m and
+/* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
 /* Backgrounds add background (a palette's key, theme.h): a file without it has Charcoal. */
 /* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
