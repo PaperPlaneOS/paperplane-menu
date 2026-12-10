@@ -908,7 +908,7 @@ class TestTemplates(unittest.TestCase):
     def test_every_chip_and_device_renders_every_file(self):
         for chip, device in (("rk3326", None), ("h700", None), ("h700", "rg34xx"), ("h700", "rg40xxh"),
                              ("h700", "rg35xx-plus"), ("h700", "rg35xx-sp"), ("h700", "rg40xxv"), ("h700", "rgcubexx"),
-                             ("h700", "rg35xx-h"), ("h700", "rg35xx-pro"), ("h700", "rg34xx-sp")):
+                             ("h700", "rg35xx-h"), ("h700", "rg35xx-pro"), ("h700", "rg34xx-sp"), ("h700", "rg28xx")):
             out = render_frontend.render(chip, device)
             self.assertEqual(sorted(out), sorted(render_frontend.TEMPLATES.values()))
             for rel, text in out.items():

@@ -290,6 +290,11 @@
           "  Tap Power or close the lid: sleep, and the game carries on when you wake it."
         ]
       }
+    },
+    "rg28xx": {
+      "comment": "The RG28XX: no lid and no sticks, as the RG34XX. Its panel is mounted turned: the menu and RetroArch draw a 640x480 screen and turn it by the panel's own orientation (nothing here).",
+      "like": "rg34xx",
+      "values": {}
     }
   }
 }

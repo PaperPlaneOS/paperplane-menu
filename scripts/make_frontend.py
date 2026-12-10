@@ -20,7 +20,7 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
   --device rg40xxh   with --platform h700: out/frontend-h700-rg40xxh, with the RG40XXH's values (devices.rg40xxh:
                      GAMES's README, and retroarch.cfg's buttons and sticks for its gamepad).
   --device NAME      the other H700 models the same way (rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h,
-                     rg35xx-pro, rg34xx-sp):
+                     rg35xx-pro, rg34xx-sp, rg28xx):
                      out/frontend-h700-NAME with devices.NAME's values.
 Before packing, the programs and generated files it takes from out/ (the menu and converter, the media helper, RetroArch's assets and
 defaults file, the previews) are checked against their stamps (scripts/buildstamp.py): one that is stale, or programs
@@ -180,7 +180,9 @@ CHIPS = {
                     "rg35xx-pro": {"out": "out/frontend-h700-rg35xx-pro",
                                    "model": "RG35XX Pro"},
                     "rg34xx-sp": {"out": "out/frontend-h700-rg34xx-sp",
-                                  "model": "RG34XX SP"}},
+                                  "model": "RG34XX SP"},
+                    "rg28xx": {"out": "out/frontend-h700-rg28xx",
+                               "model": "RG28XX"}},
     },
 }
 # bin/ppthemec: the theme converter (tools/themec), for community themes (/frontend/paperplane/bin/ppthemec).

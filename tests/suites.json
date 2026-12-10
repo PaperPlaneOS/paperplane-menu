@@ -81,9 +81,10 @@
     "out/frontend-h700-rgcubexx/frontend.json",
     "out/frontend-h700-rg35xx-h/frontend.json",
     "out/frontend-h700-rg35xx-pro/frontend.json",
-    "out/frontend-h700-rg34xx-sp/frontend.json"
+    "out/frontend-h700-rg34xx-sp/frontend.json",
+    "out/frontend-h700-rg28xx/frontend.json"
    ],
-   "build": "PLATFORM=h700 sh scripts/frontend.sh build quick (after h700-media and assets), then for each of rg34xx rg40xxh rg35xx-plus rg35xx-sp rg40xxv rgcubexx rg35xx-h rg35xx-pro rg34xx-sp: PLATFORM=h700 DEVICE=<it> sh scripts/frontend.sh build none"
+   "build": "PLATFORM=h700 sh scripts/frontend.sh build quick (after h700-media and assets), then for each of rg34xx rg40xxh rg35xx-plus rg35xx-sp rg40xxv rgcubexx rg35xx-h rg35xx-pro rg34xx-sp rg28xx: PLATFORM=h700 DEVICE=<it> sh scripts/frontend.sh build none"
   },
   "mesa": {
    "paths": [
@@ -744,7 +745,7 @@
    "argv": [
     "sh",
     "-c",
-    "for f in out/frontend-rk3326 out/frontend-h700 out/frontend-h700-rg34xx out/frontend-h700-rg40xxh out/frontend-h700-rg35xx-plus out/frontend-h700-rg35xx-sp out/frontend-h700-rg40xxv out/frontend-h700-rgcubexx out/frontend-h700-rg35xx-h out/frontend-h700-rg35xx-pro out/frontend-h700-rg34xx-sp; do python3 -I tests/check_frontend.py --package $f || exit 1; done"
+    "for f in out/frontend-rk3326 out/frontend-h700 out/frontend-h700-rg34xx out/frontend-h700-rg40xxh out/frontend-h700-rg35xx-plus out/frontend-h700-rg35xx-sp out/frontend-h700-rg40xxv out/frontend-h700-rgcubexx out/frontend-h700-rg35xx-h out/frontend-h700-rg35xx-pro out/frontend-h700-rg34xx-sp out/frontend-h700-rg28xx; do python3 -I tests/check_frontend.py --package $f || exit 1; done"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
