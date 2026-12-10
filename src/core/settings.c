@@ -40,7 +40,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->systems_view = VIEW_LIST;
 	s->background = PP_BG_DEFAULT;
 	s->accent = PP_THEME_DEFAULT;
-	s->font = PP_FONT_CLASSIC;
+	s->font = PP_FONT_UBUNTU; /* its glyph file read at start; missing or refused: Classic (cellfont.h) */
 	s->text_size = 0; /* Normal: the device's base step (device_facts.h) */
 	s->resume_game = 1;
 	s->game_switcher = 1;

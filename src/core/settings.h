@@ -34,7 +34,7 @@ struct pp_settings {
 	int background;       /* "Background": an index into pp_palettes (theme.h), the palette of every colour but the
 	                         accent's */
 	int accent;           /* "Accent colour": an index into pp_themes (theme.h) */
-	int font;             /* "Font": enum pp_font_id (cellfont.h), Classic (Spleen) by default */
+	int font;             /* "Font": enum pp_font_id (cellfont.h), Ubuntu by default */
 	int text_size;        /* "Text size": Normal 0 (the device's base step, device_facts.h PP_TEXT_SIZE)
 	                         or Large 1 (one step more) */
 	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Power off delay's alarm
@@ -77,7 +77,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
 /* Diagnostic logs add diagnostic_logs (on | off): a file without it has Off. */
 /* Font adds font (classic | rounded | recursive | ubuntu | departure: cellfont.h pp_font_infos' words): a file without
- * it has Classic. */
+ * it has Ubuntu. */
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */

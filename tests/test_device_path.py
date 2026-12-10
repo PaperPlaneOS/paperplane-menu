@@ -536,17 +536,25 @@ class Device(unittest.TestCase):
         self.assertEqual(self.proc.wait(timeout=5), 0)
 
     def test_english_opens_no_language_or_font_file(self):
-        """English: up to the systems screen and a game list, no open under the frontend's lang/ or fonts/ (every open
-        is traced, device_shim.c). Chinese, the same start: its catalogue is opened there."""
-        self.start()
-        self.wait_for("display_handover to=kms")
-        self.press(2, BTN_A)
-        self.wait_for("folder_read items=2")
-        time.sleep(0.3)
-        opened = [l for l in self.calls().splitlines() if l.startswith("open /frontend/")]
-        self.assertFalse([l for l in opened if "/lang/" in l or "/fonts/" in l], opened)
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
+        """English in the Classic font: up to the systems screen and a game list, no open under the frontend's lang/ or
+        fonts/ (every open is traced, device_shim.c); with the default font (Ubuntu) its glyph file only. Chinese, the
+        same start: its catalogue is opened there."""
+        for settings, fonts in (("clock=off\nfont=classic\n", []),
+                                ("clock=off\n", ["open /frontend/paperplane/fonts/ubuntu-mono-derivative-paperplane.bin"])):
+            with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "w") as fh:
+                fh.write(settings)
+            if os.path.exists(os.path.join(self.shim, "calls.log")):
+                os.remove(os.path.join(self.shim, "calls.log"))
+            self.start()
+            self.wait_for("systems_ready")  # the second start draws on the shim's card as the first left it: no hand-over line
+            time.sleep(0.3)
+            self.press(2, BTN_A)
+            self.wait_for("folder_read items=2")
+            time.sleep(0.3)
+            opened = [l for l in self.calls().splitlines() if l.startswith("open /frontend/")]
+            self.assertEqual([l for l in opened if "/lang/" in l or "/fonts/" in l], fonts, opened)
+            self.proc.terminate()
+            self.proc.wait(timeout=5)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "w") as fh:
             fh.write("clock=off\nlanguage=zh\n")
         os.remove(os.path.join(self.shim, "calls.log"))
