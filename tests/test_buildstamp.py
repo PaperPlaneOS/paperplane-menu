@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The build stamps (scripts/buildstamp.py) in a scratch tree: a build writes its stamp; an output whose inputs are
+unchanged is reused; a changed source byte, build script, SDK image, pin or version, a missing stamp or a file replaced
+after its build makes it stale and the frontend's build builds it again.
+
+    python3 -I tests/test_buildstamp.py
+
+No Docker, no PaperPlane checkout: the SDK image's name is a stand-in, the builds are stand-ins that write the files."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import buildstamp as bs  # noqa: E402
+
+PINS = {"sources": {n: {"archive": f"{n}.tar", "sha256": "0" * 64} for n in ("ffmpeg", "tinyalsa", "retroarch_assets")}}
+TREE = {"src/core/main.c": "int main(void) { return 0; }\n", "src/helper/pp_media.c": "/* helper */\n",
+        "Makefile": "device:\n", "scripts/build_menu.sh": "# menu\n", "scripts/sdk_env.sh": "# sdk\n",
+        "scripts/build_media.sh": "# media\n", "scripts/build_media_inner.sh": "# inner\n",
+        "scripts/stage_assets.py": "# assets\n", "scripts/make_ra_defaults.sh": "# ra\n",
+        "scripts/make_ra_defaults_inner.sh": "# ra inner\n", "scripts/trixie_env.sh": "# trixie\n",
+        "scripts/render_frontend.py": "# render\n", "frontend/templates/retroarch.cfg.in": "x = \"1\"\n",
+        "frontend/chips/h700.json": "{}\n", "themes/art-book-next.json": "{}\n", "fonts/cellfonts.json": "{}\n",
+        "lang/es.po": "\n", "third_party/pins.json": json.dumps(PINS)}
+
+
+# The outputs' paths in the scratch tree (as the table names them).
+MENU = bs.OUTPUTS["menu"]["paths"]
+MEDIA = bs.OUTPUTS["media-h700"]["paths"][0]
+FFMPEG = bs.OUTPUTS["ffmpeg-h700"]["paths"][0]
+TINYALSA = bs.OUTPUTS["tinyalsa-h700"]["paths"][0]
+PREVIEWS = bs.OUTPUTS["previews-h700"]["paths"][0]
+RETROARCH = bs.OUTPUTS["ra-defaults-h700"]["files"][0]
+
+
+def program(version):
+    """A stand-in program embedding a version as src/core/version.h does (None: an older build without one)."""
+    body = b"\x7fELF" + b"\0" * 60 + b"R %s\0"
+    return body + (b"\0pp-version=" + version.encode() + b"\0" if version else b"\0" + b"7a90b11\0") + b"\0" * 16
+
+
+class Scratch(unittest.TestCase):
+    """A scratch tree as the repository's root, a stand-in SDK name and version."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pp-buildstamp-")
+        for rel, text in TREE.items():
+            self.put(rel, text)
+        self.sdk = "1"
+        self.saved = (bs.ROOT, bs.sdk_tag, os.environ.get("PP_VERSION"))
+        bs.ROOT = self.root
+        bs.sdk_tag = lambda sdk, name: f"pp-sdk-{sdk}-{name}:{self.sdk}"
+        os.environ["PP_VERSION"] = "788b483"
+        self.built = []
+
+    def tearDown(self):
+        bs.ROOT, bs.sdk_tag, version = self.saved
+        if version is None:
+            os.environ.pop("PP_VERSION", None)
+        else:
+            os.environ["PP_VERSION"] = version
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def put(self, rel, data):
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb" if isinstance(data, bytes) else "w") as fh:
+            fh.write(data)
+
+    def build(self, name):
+        """A stand-in build of the output: start, its files written, done."""
+        self.built.append(name)
+        bs.start(name)
+        for rel in bs.OUTPUTS[name]["paths"]:
+            if name.startswith(("menu", "media")):
+                self.put(rel, program(os.environ["PP_VERSION"]))
+            else:
+                self.put(os.path.join(rel, "lib.a") if not rel.endswith(".cfg") else rel, f"{name}\n")
+        for dep in bs.OUTPUTS[name].get("deps", []):
+            for rel in bs.OUTPUTS[dep]["paths"]:
+                if not os.path.exists(os.path.join(self.root, rel)):
+                    self.built.append(dep)
+                    self.put(os.path.join(rel, "lib.a"), f"{dep}\n")
+        bs.done(name)
+
+
+class TestStamps(Scratch):
+    def test_a_build_writes_its_stamp(self):
+        self.build("menu")
+        for rel in bs.OUTPUTS["menu"]["paths"]:
+            with open(os.path.join(self.root, rel + ".stamp")) as fh:
+                stamp = json.load(fh)
+            self.assertEqual(stamp["of"], rel)
+            self.assertEqual(stamp["key"], bs.key_of(bs.key_doc("menu")))
+            self.assertEqual(stamp["inputs"]["version"], "788b483")
+            self.assertIn("src/core/main.c", stamp["inputs"]["inputs"])
+        self.assertEqual(bs.stale("menu"), [])
+        self.assertFalse(os.path.exists(bs.pending_path("menu")))
+
+    def test_a_missing_stamp_is_stale(self):
+        for rel in MENU:
+            self.put(rel, program("788b483"))
+        self.assertEqual(bs.stale("menu"), [(rel, "no stamp") for rel in MENU])
+
+    def test_a_started_build_leaves_no_stamp(self):
+        self.build("menu")
+        bs.start("menu")
+        self.assertEqual([why for _rel, why in bs.stale("menu")], ["no stamp", "no stamp"])
+
+    def test_each_input_makes_it_stale(self):
+        changes = [
+            ("a source byte", lambda: self.put("src/core/main.c", "int main(void) { return 1; }\n"), "src/core/main.c changed"),
+            ("a new source", lambda: self.put("src/features/new.h", "\n"), "src/features/new.h changed"),
+            ("the build script", lambda: self.put("scripts/build_menu.sh", "# menu, changed\n"),
+             "scripts/build_menu.sh changed"),
+            ("the Makefile", lambda: self.put("Makefile", "device: x\n"), "Makefile changed"),
+            ("the toolchain", lambda: setattr(self, "sdk", "2"), "the SDK image changed"),
+            ("the version", lambda: os.environ.__setitem__("PP_VERSION", "788b483-dirty"),
+             "version 788b483 -> 788b483-dirty"),
+        ]
+        for what, change, why in changes:
+            with self.subTest(what):
+                self.tearDown()  # a fresh scratch tree for each change
+                self.setUp()
+                self.build("menu")
+                change()
+                self.assertEqual(bs.stale("menu"), [(r, why) for r in bs.OUTPUTS["menu"]["paths"]])
+                self.assertIn("sh scripts/build_menu.sh", bs.problems(["menu"])[0])
+
+    def test_a_file_replaced_after_its_build_is_stale(self):
+        self.build("media-h700")
+        self.put(MEDIA, program("7a90b11"))
+        self.assertEqual(bs.stale("media-h700"), [(MEDIA, "not the file stamped (changed after its build)")])
+
+    def test_a_changed_pin_rebuilds_the_library_and_the_helper(self):
+        self.build("media-h700")
+        self.assertEqual(self.built, ["media-h700", "ffmpeg-h700", "tinyalsa-h700"])
+        self.assertEqual(bs.stale("ffmpeg-h700"), [])
+        pins = json.loads(TREE["third_party/pins.json"])
+        pins["sources"]["ffmpeg"]["sha256"] = "1" * 64
+        self.put("third_party/pins.json", json.dumps(pins))
+        self.assertEqual(bs.stale("ffmpeg-h700"), [(FFMPEG, "the pinned archives changed")])
+        self.assertEqual(bs.stale("tinyalsa-h700"), [])
+        why = bs.stale("media-h700")[0][1]
+        self.assertIn("the pinned archives changed", why)
+        self.assertIn("a library it links changed", why)
+        # The helper's build removes the stale library (so the build makes it again) and keeps the current one.
+        bs.start("media-h700")
+        self.assertFalse(os.path.exists(os.path.join(self.root, FFMPEG)))
+        self.assertTrue(os.path.exists(os.path.join(self.root, TINYALSA, "lib.a")))
+
+    def test_the_previews_follow_the_art_book_next_option(self):
+        self.build("previews-h700")
+        self.assertEqual(bs.stale("previews-h700"), [])
+        self.assertEqual(bs.stale("previews-h700", art_book_next=False),
+                         [(PREVIEWS, "the Art Book Next option changed")])
+        self.assertTrue(bs.problems(["previews-h700"], False)[0].endswith(
+            "python3 -I scripts/build_previews.py --platform h700 --no-art-book-next"))
+
+    def test_done_without_start_is_refused(self):
+        with self.assertRaises(bs.StampError):
+            bs.done("menu")
+
+
+class TestEnsure(Scratch):
+    def run_builds(self, argv, cwd):
+        """ensure's runner: the stand-in build of the output whose command it is."""
+        name = next(n for n in self.order if bs.build_command(n) == argv[2])
+        self.build(name)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def setUp(self):
+        super().setUp()
+        self.put(RETROARCH, b"\x7fELF ra")
+        self.order = bs.frontend_outputs("h700")
+
+    def ensure(self, run=None):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return bs.ensure("h700", run=run or self.run_builds)
+
+    def test_unchanged_outputs_are_reused(self):
+        for name in self.order:
+            self.build(name)
+        self.built = []
+        self.assertEqual(self.ensure(), [])
+        self.assertEqual(self.built, [])
+
+    def test_only_the_stale_ones_are_built_again(self):
+        for name in self.order:
+            self.build(name)
+        self.built = []
+        self.put("src/helper/pp_media.c", "/* helper, changed */\n")  # every program built from src/, and the previews
+        self.put("scripts/stage_assets.py", "# assets, changed\n")
+        self.assertEqual(self.ensure(), [])
+        self.assertEqual(self.built, ["menu", "media-h700", "assets", "previews-h700"])
+
+    def test_missing_stamps_are_built(self):
+        self.assertEqual(self.ensure(), [])
+        self.assertEqual(self.built, ["menu", "media-h700", "ffmpeg-h700", "tinyalsa-h700", "assets",
+                                      "ra-defaults-h700", "previews-h700"])
+
+    def test_a_failed_build_stops_it(self):
+        bad = self.ensure(lambda argv, cwd: subprocess.CompletedProcess(argv, 1))
+        self.assertEqual(bad, [f"{MENU[0]}: the build failed: sh scripts/build_menu.sh"])
+
+
+if __name__ == "__main__":
+    unittest.main()

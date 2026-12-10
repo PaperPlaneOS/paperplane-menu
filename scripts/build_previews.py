@@ -10,7 +10,8 @@ liblz4 (as scripts/build_theme.py). Run with python3 -I.
 
 Writes out/previews/<platform>/<W>x<H>/<theme>.ppz (and <theme>.png, the screen as drawn, to look at). Art Book Next's
 needs its folder (out/theme/art-book-next, scripts/build_theme.py); --no-art-book-next leaves it out.
-scripts/make_frontend.py packs a frontend's sizes (SCREENS) into theme-previews/<W>x<H>.pack (pack_bytes)."""
+scripts/make_frontend.py packs a frontend's sizes (SCREENS) into theme-previews/<W>x<H>.pack (pack_bytes). The platform's
+folder gets its stamp (scripts/buildstamp.py): what it was drawn from, checked before it is packed."""
 import argparse
 import os
 import shutil
@@ -23,6 +24,7 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from systems_list import chip_systems, chip_cores, system_ext  # noqa: E402
+import buildstamp  # noqa: E402  the platform's folder's stamp
 
 OUT = os.path.join(ROOT, "out", "previews")
 THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # scripts/build_theme.py
@@ -143,7 +145,11 @@ def render(menu, platform, size, theme):
 
 def make(platform, art_book_next, sizes=None, out=None, menu=None, quiet=False):
     """The previews of the sizes (default: the platform's frontends') into out/<W>x<H>/ (default
-    out/previews/<platform>/screens), drawn by menu (default: a host build made here)."""
+    out/previews/<platform>/screens), drawn by menu (default: a host build made here). The default build of every size
+    into the default folder is stamped."""
+    stamped = sizes is None and out is None and menu is None
+    if stamped:
+        buildstamp.start(f"previews-{platform}", art_book_next)
     if not os.path.exists(PPIMG):
         import build_theme
         build_theme.tools()
@@ -168,6 +174,8 @@ def make(platform, art_book_next, sizes=None, out=None, menu=None, quiet=False):
                 fail(f"ppimg {shot}: {r.stderr}")
         if not quiet:
             print(f"build_previews: {platform} {size}: {', '.join(themes)} at {pw}x{ph}")
+    if stamped:
+        buildstamp.done(f"previews-{platform}")
 
 
 def pack_bytes(platform, size, themes, top=None):

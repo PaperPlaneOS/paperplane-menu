@@ -6,12 +6,17 @@ the XMB monochrome icons named in gfx_widgets.c and gfx/widgets/, and the fallba
 some languages (RetroArch 1.22.2). Ozone and XMB themselves are not built.
 With the licence texts and notes that come with them (THIRD_PARTY.md lists the licences). Not the
 sounds: their licence (CC BY-NC 3.0) does not allow every use. The archive is read as data only.
-Run with: python3 -I scripts/stage_assets.py"""
+Run with: python3 -I scripts/stage_assets.py
+The folder gets its stamp (scripts/buildstamp.py): what it was staged from, checked before it is packed."""
 import hashlib
 import json
 import os
 import shutil
+import sys
 import tarfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import buildstamp  # noqa: E402  the folder's stamp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "out", "assets")
@@ -45,6 +50,7 @@ def main():
     digest = hashlib.sha256(open(archive, "rb").read()).hexdigest()
     if digest != pin["sha256"]:
         raise SystemExit(f"{archive}: hash {digest}, expected {pin['sha256']}")
+    buildstamp.start("assets")
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     n = 0
@@ -70,6 +76,7 @@ def main():
     if missing:
         raise SystemExit(f"missing from the archive: {missing}")
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(OUT) for f in fs)
+    buildstamp.done("assets")
     print(f"assets: {n} files, {size} bytes in {OUT}")
 
 

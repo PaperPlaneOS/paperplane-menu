@@ -361,6 +361,21 @@
    ]
   },
   {
+   "name": "test_buildstamp",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_buildstamp.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 120
+  },
+  {
    "name": "test_tz",
    "argv": [
     "python3",
