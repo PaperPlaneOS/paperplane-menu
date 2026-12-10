@@ -21,8 +21,9 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
                      rg35xx-pro, rg34xx-sp):
                      out/frontend-h700-NAME with devices.NAME's values.
 Before packing, the programs and generated files it takes from out/ (the menu, the media helper, RetroArch's assets and
-defaults file, the previews) are checked against their stamps (scripts/buildstamp.py): one that is stale is refused with
-the command that builds it (scripts/frontend.sh builds it first). The zip then gets its own stamp, <zip>.stamp: what it was packed from (scripts/frontend.sh verify).
+defaults file, the previews) are checked against their stamps (scripts/buildstamp.py): one that is stale, or programs
+whose embedded versions are not the tree's, are refused with the command that builds them (scripts/frontend.sh builds
+them first). The zip then gets its own stamp, <zip>.stamp: what it was packed from (scripts/frontend.sh verify).
 Options for builds other than the shipping one:
   --unchecked        packs out/ as it is, without those checks and without the zip's stamp (the host tests, which pack
                      whatever out/ holds); PaperPlane's tools/make_image.sh refuses such a folder
@@ -285,6 +286,7 @@ def pack(chip, args, cfg=None, pins=None):
     with_abn = not getattr(args, "no_art_book_next", False) and not no_nc
     if checked:
         bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), with_abn)
+        bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"])])
         if bad:
             fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
                  "first)")

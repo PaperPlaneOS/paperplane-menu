@@ -10,13 +10,14 @@ only, standard library only. Run with python3 -I.
   python3 -I scripts/buildstamp.py ensure --platform CHIP [--no-art-book-next]
                                                   every output the chip's frontend packs: each stale one built again
   python3 -I scripts/buildstamp.py verify FOLDER  a frontend folder (scripts/make_frontend.py): its zip as stamped,
-                                                  packed from what this tree gives now
+                                                  packed from what this tree gives now, its programs' versions this
+                                                  tree's
 
 An output (OUTPUTS) is a program (pp-menu, pp-media), a library pp-media links (ffmpeg, tinyalsa) or a generated file
 or folder the packer takes (RetroArch's assets and defaults file, the theme picker's previews). Its stamp sits beside
 it, <path>.stamp (JSON): the output's fingerprint, the SHA-256 of a key document naming everything its build reads
 (each input file's SHA-256, a folder's files one by one; the SDK image's name, which is the hash of what the image is
-made from; the build's settings; the pinned archives; the stamps of the libraries it links; the version the build passes it),
+made from; the build's settings; the pinned archives; the stamps of the libraries it links; the version it embeds),
 that document, and the SHA-256 of the output as written. As PaperPlane's tools/pkg.py keys its build cache, an input
 changed in any way, a comment included, is a new build. An output is stale when its stamp is missing, its fingerprint
 is not the one the tree gives now, or the file is not the one stamped; a missing stamp is simply stale.
@@ -25,6 +26,13 @@ A stale output is built again where that is possible (ensure, which scripts/fron
 scripts/make_frontend.py and verify refuse one, naming the file and the command. ensure runs the build commands
 directly and never takes the Docker lock: the caller holds it (lockf around tools/make_image.sh or the frontend's
 build), and a second lockf on the same file from a child process would wait forever.
+
+Versions: each program embeds the version it is built from (src/core/version.h: "pp-version=" then PP_VERSION). The
+build's version is PP_VERSION when set, otherwise `git describe --always --dirty` of this tree, as the build scripts
+pass it. Packing refuses a program whose embedded version is not the tree's, so every program packed together comes
+from one tree. A tree with uncommitted changes gives "<commit>-dirty", which does not tell two dirty states apart: for
+those the fingerprints decide (each names every input file's content), and the version check only keeps a dirty build
+from passing as a clean one.
 
 Environment: PAPERPLANE_BASE (the PaperPlane checkout whose SDKs build the programs; default ../paperplane), PP_VERSION.
 """
@@ -36,6 +44,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.path.abspath(os.environ.get("PAPERPLANE_BASE") or os.path.join(ROOT, "..", "paperplane"))
@@ -336,11 +345,48 @@ def ensure(chip, art_book_next=True, run=subprocess.run):
     return problems(frontend_outputs(chip), art_book_next)
 
 
+# ------------------------------------------------------------------------------------------------- versions ---
+
+def embedded_versions(data):
+    """The versions a built file embeds (src/core/version.h), in order of appearance, each once."""
+    out = []
+    at = data.find(VERSION_PREFIX)
+    while at >= 0:
+        start_at = at + len(VERSION_PREFIX)
+        end = data.find(b"\0", start_at)
+        value = data[start_at:end if end >= 0 else len(data)].decode("utf-8", "replace")
+        if value not in out:
+            out.append(value)
+        at = data.find(VERSION_PREFIX, start_at)
+    return out
+
+
+def skew(programs, want=None):
+    """programs: [(name, where, bytes)]. A line naming every program and its embedded version when any of them is not
+    want (default the tree's version); empty when all are."""
+    want = version() if want is None else want
+    found = [(n, w, embedded_versions(b)) for n, w, b in programs]
+    if all(v == [want] for _n, _w, v in found):
+        return []
+    return [f"programs built from another tree than this one ({want}): "
+            + "; ".join(f"{n} ({w}) {'/'.join(v) if v else 'with no version'}" for n, w, v in found)]
+
+
+def skew_files(programs, want=None):
+    """skew() for [(name, repository path)]."""
+    loaded = []
+    for name, rel in programs:
+        with open(os.path.join(ROOT, rel), "rb") as fh:
+            loaded.append((name, rel, fh.read()))
+    return skew(loaded, want)
+
+
 # ------------------------------------------------------------------------------------------- frontend zips ---
 
 # What the packer reads from the tree besides the outputs above: its scripts, the frontend's files, the catalogues, the
 # fonts' and the theme's pins and the menu's pinned sources.
 PACKER = ["scripts", "frontend", "lang", "fonts", "themes", "third_party"]
+PROGRAMS = ("pp-menu", "pp-media")  # the zip's members built here, each embedding its version
 
 
 def zip_doc(options, base_pins):
@@ -366,7 +412,8 @@ def write_zip_stamp(zip_path, doc):
 
 
 def verify(folder, base_pins_of=None):
-    """The problems of a frontend folder: its zip not the one stamped, or packed from inputs the tree no longer gives."""
+    """The problems of a frontend folder: its zip not the one stamped, packed from inputs the tree no longer gives, or
+    holding programs whose versions are not the tree's."""
     spec_path = os.path.join(folder, "frontend.json")
     try:
         with open(spec_path) as fh:
@@ -389,6 +436,10 @@ def verify(folder, base_pins_of=None):
     out = []
     if key_of(now) != stamp.get("key"):
         out.append(f"{zip_path}: stale ({_zip_changed(stamp['inputs'], now)}): {_rebuild(options)}")
+    with zipfile.ZipFile(zip_path) as z:
+        names = set(z.namelist())
+        members = [(n, f"{os.path.basename(zip_path)}:{n}", z.read(n)) for n in PROGRAMS if n in names]
+    out += [f"{line}: {_rebuild(options)}" for line in skew(members)]
     return out
 
 

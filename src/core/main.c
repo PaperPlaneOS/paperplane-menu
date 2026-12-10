@@ -39,6 +39,7 @@
 #include "wifi_hook.h"
 #include "xfer_screen.h"
 #include "update_screen.h"
+#include "version.h"
 #include "wifi_screen.h"
 #include "ra_config.h"
 #include "resume.h"
@@ -76,10 +77,6 @@
  * first, then the sound's set-up (game_wake_light_first 1: the H700), or the sound first, then the light (0: the
  * RK3326); Power off delay's alarm on rtc1 (wake_alarm_rtc1); the RG SP's test-only sleep record and loop
  * (sleep_tests), which need both of those (tests/unit/chip_test.c). */
-
-#ifndef PP_VERSION
-#define PP_VERSION "unknown"
-#endif
 
 #define OSD_MS 1500
 #define SETTINGS_DEBOUNCE_MS 1500
@@ -4352,9 +4349,9 @@ int main(void)
 	{
 		char ver[96];
 		const char *build = pp_env("PAPERPLANE_BUILD_ID", "");
-		snprintf(ver, sizeof ver, "%s%s%s%s", PP_VERSION, *build ? ", image " : "", build, g_dev ? ", pp_dev" : "");
+		snprintf(ver, sizeof ver, "%s%s%s%s", PP_VERSION_TEXT, *build ? ", image " : "", build, g_dev ? ", pp_dev" : "");
 		pp_ui_set_version_info(ver);
-		pp_log_event("menu_version", "version=%s dev=%d", PP_VERSION, g_dev);
+		pp_log_event("menu_version", "version=%s dev=%d", PP_VERSION_TEXT, g_dev);
 	}
 
 	if (make_pipe(g_wake) < 0 || make_pipe(g_sig) < 0) {

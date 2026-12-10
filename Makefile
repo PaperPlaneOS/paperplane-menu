@@ -223,7 +223,7 @@ media:
 	  -static -no-pie -fno-pie -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-z,norelro \
 	  -Wl,--build-id=none -s -pthread -o $(MEDIA_OUT)/pp-media $(MEDIA_SRC) -L$(FF)/lib -L$(TA)/lib $(FF_LIBS) -ltinyalsa -lz -lm
 
-$(HOSTOUT)/pp-media-host: $(MEDIA_SRC) src/features/media_proto.h
+$(HOSTOUT)/pp-media-host: $(MEDIA_SRC) src/features/media_proto.h src/core/version.h
 	mkdir -p $(HOSTOUT)
 	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) -I$(FF_HOST)/include -pthread -o $@ $(MEDIA_SRC) -L$(FF_HOST)/lib $(FF_LIBS)
 

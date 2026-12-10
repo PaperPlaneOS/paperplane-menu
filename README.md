@@ -91,7 +91,8 @@ Requirements: as in PaperPlane's `README.md`, with PaperPlane's checkout beside 
 `PAPERPLANE_BASE`). Images are built from PaperPlane: `tools/make_image.sh --device <name> paperplane` runs this
 repository's `scripts/frontend.sh` and sets everything it needs. Output goes to `out/`. Each program and generated
 file the frontend packs has a stamp beside it in `out/` saying what it was built from (`scripts/buildstamp.py`):
-`scripts/frontend.sh` builds a stale one again before packing.
+`scripts/frontend.sh` builds a stale one again before packing, and the packer refuses programs built from another
+commit.
 
 Run directly, `scripts/frontend.sh build` and the RetroArch tests need PaperPlane's Mesa and glvnd builds, given by
 settings with no default: `MESA_TARBALL` (Mesa install tarball), `GLVND_DIR` (glvnd run-time files) and

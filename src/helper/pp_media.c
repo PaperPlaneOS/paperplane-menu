@@ -49,10 +49,7 @@ void snd_utils_close_dev_node(struct snd_node *node) { (void)node; }
 #endif
 
 #include "../features/media_proto.h"
-
-#ifndef PP_VERSION
-#define PP_VERSION "unknown"
-#endif
+#include "../core/version.h"
 
 #define ART_QUEUE_MAX 16
 #define ART_FILE_MAX (16 * 1024 * 1024)
@@ -1800,7 +1797,7 @@ static int serve(const char *shm_path)
 	close(fd);
 	if (g_shm == MAP_FAILED) { fprintf(stderr, "pp-media: mmap: %s\n", strerror(errno)); return 1; }
 	fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
-	say("R %s", PP_VERSION);
+	say("R %s", PP_VERSION_TEXT);
 
 	static char in[MEDIA_LINE_MAX * 8];
 	size_t used = 0;

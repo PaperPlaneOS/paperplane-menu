@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The build stamps (scripts/buildstamp.py) in a scratch tree: a build writes its stamp; an output whose inputs are
 unchanged is reused; a changed source byte, build script, SDK image, pin or version, a missing stamp or a file replaced
-after its build makes it stale and the frontend's build builds it again; a frontend folder's zip is checked against its
-stamp.
+after its build makes it stale and the frontend's build builds it again; the version check refuses programs built from
+another tree; a frontend folder's zip is checked against its stamp.
 
     python3 -I tests/test_buildstamp.py
 
@@ -214,6 +214,32 @@ class TestEnsure(Scratch):
         self.assertEqual(bad, [f"{MENU[0]}: the build failed: sh scripts/build_menu.sh"])
 
 
+class TestVersions(unittest.TestCase):
+    def test_it_reads_the_embedded_version(self):
+        self.assertEqual(bs.embedded_versions(program("788b483-dirty")), ["788b483-dirty"])
+        self.assertEqual(bs.embedded_versions(program(None)), [])
+
+    def test_programs_from_this_tree_pass(self):
+        self.assertEqual(bs.skew([("pp-menu", "a", program("788b483")), ("pp-media", "b", program("788b483"))],
+                                 "788b483"), [])
+
+    def test_a_helper_from_another_tree_is_refused(self):
+        bad = bs.skew([("pp-menu", MENU[1], program("788b483")), ("pp-media", MEDIA, program("7a90b11"))], "788b483")
+        self.assertEqual(bad, [f"programs built from another tree than this one (788b483): pp-menu ({MENU[1]}) "
+                               f"788b483; pp-media ({MEDIA}) 7a90b11"])
+
+    def test_two_programs_that_agree_with_each_other_but_not_the_tree_are_refused(self):
+        self.assertEqual(len(bs.skew([("pp-menu", "a", program("7a90b11")), ("pp-media", "b", program("7a90b11"))],
+                                     "788b483")), 1)
+
+    def test_a_program_without_a_version_is_refused(self):
+        bad = bs.skew([("pp-menu", "a", program("788b483")), ("pp-media", "b", program(None))], "788b483")
+        self.assertIn("pp-media (b) with no version", bad[0])
+
+    def test_a_dirty_build_does_not_pass_as_a_clean_one(self):
+        self.assertTrue(bs.skew([("pp-menu", "a", program("788b483-dirty"))], "788b483"))
+
+
 class TestFrontendFolder(Scratch):
     OPTIONS = {"platform": "h700", "device": "rg40xxh", "no_assets": False, "no_art_book_next": False,
                "no_noncommercial": False}
@@ -270,6 +296,11 @@ class TestFrontendFolder(Scratch):
         self.pack({"pp-menu": program("788b483"), "pp-media": program("788b483")}, stamp=False)
         self.assertIn("x.zip: no stamp (packed without the build check)", self.verify()[0])
 
+    def test_a_zip_with_a_helper_from_another_tree(self):
+        self.pack({"pp-menu": program("788b483"), "pp-media": program("7a90b11")})
+        bad = self.verify()
+        self.assertEqual(len(bad), 1)
+        self.assertIn("pp-media (x.zip:pp-media) 7a90b11", bad[0])
 
 
 if __name__ == "__main__":
