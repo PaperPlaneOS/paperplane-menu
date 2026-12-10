@@ -20,7 +20,12 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
   --device NAME      the other H700 models the same way (rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h,
                      rg35xx-pro, rg34xx-sp):
                      out/frontend-h700-NAME with devices.NAME's values.
+Before packing, the programs and generated files it takes from out/ (the menu, the media helper, RetroArch's assets and
+defaults file, the previews) are checked against their stamps (scripts/buildstamp.py): one that is stale is refused with
+the command that builds it (scripts/frontend.sh builds it first). The zip then gets its own stamp, <zip>.stamp: what it was packed from (scripts/frontend.sh verify).
 Options for builds other than the shipping one:
+  --unchecked        packs out/ as it is, without those checks and without the zip's stamp (the host tests, which pack
+                     whatever out/ holds); PaperPlane's tools/make_image.sh refuses such a folder
   --no-assets        without RetroArch's assets
   --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then offers the two Hangar
                      values only, and a saved Art Book Next shows Hangar - List
@@ -39,6 +44,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
 import render_frontend  # noqa: E402  the chip's files from frontend/templates
+import buildstamp  # noqa: E402  the stamps of what is packed
 import stage_packages  # noqa: E402  RetroArch and the cores: PaperPlane's packages
 import build_previews  # noqa: E402  the theme picker's previews
 import lang_mo  # noqa: E402  the menu's catalogues
@@ -238,7 +244,9 @@ def sha_file(path):
 
 def pack(chip, args, cfg=None, pins=None):
     """The chip's folder from args (argparse's names); cfg: CHIPS[chip], or a copy with other paths (tests); pins:
-    {"retroarch": sha256, "cores/<file>": sha256} in place of PaperPlane's locks (tests)."""
+    {"retroarch": sha256, "cores/<file>": sha256} in place of PaperPlane's locks (tests). With the chip's own paths and
+    without args.unchecked, what it takes from out/ is checked against the stamps first and the zip is stamped."""
+    checked = cfg is None and not getattr(args, "unchecked", False)
     c = dict(cfg or CHIPS[chip])
     model = c.get("model", "")
     if args.device:
@@ -273,8 +281,14 @@ def pack(chip, args, cfg=None, pins=None):
         if not os.path.isfile(path):
             fail(f"missing {path}: {c['build']['menu' if key == 'binary' else 'media']}")
         check_elf(path)  # static: no library on the root
-    cores = cores_of(chip)
     no_nc = getattr(args, "no_noncommercial", False)
+    with_abn = not getattr(args, "no_art_book_next", False) and not no_nc
+    if checked:
+        bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), with_abn)
+        if bad:
+            fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
+                 "first)")
+    cores = cores_of(chip)
     if no_nc:
         cores = [n for n in cores if n not in NONCOMMERCIAL_CORES]
     ra_dir = c["retroarch"]
@@ -407,6 +421,14 @@ def pack(chip, args, cfg=None, pins=None):
             with open(os.path.join(ROOT, src), "rb") as fh:
                 z.writestr(info, fh.read())
     digest = sha_file(zip_path)
+    if checked:
+        options = {"platform": chip, "device": args.device, "no_assets": bool(args.no_assets),
+                   "no_art_book_next": bool(getattr(args, "no_art_book_next", False)), "no_noncommercial": no_nc}
+        try:
+            base_pins = {"pins": pins, "sources": stage_packages.sources(chip)}
+        except (stage_packages.StageError, OSError, KeyError, ValueError) as exc:
+            fail(f"RetroArch's and the cores' sources (PaperPlane's packages/): {exc}")
+        buildstamp.write_zip_stamp(zip_path, buildstamp.zip_doc(options, base_pins))
     menu_pins = json.load(open(os.path.join(ROOT, "third_party", "pins.json")))["sources"]
     try:
         package_sources = stage_packages.sources(chip)
@@ -453,6 +475,7 @@ def pack(chip, args, cfg=None, pins=None):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--unchecked", action="store_true")
     ap.add_argument("--no-assets", action="store_true")
     ap.add_argument("--no-art-book-next", action="store_true")
     ap.add_argument("--no-noncommercial", action="store_true")

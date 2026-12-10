@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The build stamps (scripts/buildstamp.py) in a scratch tree: a build writes its stamp; an output whose inputs are
 unchanged is reused; a changed source byte, build script, SDK image, pin or version, a missing stamp or a file replaced
-after its build makes it stale and the frontend's build builds it again.
+after its build makes it stale and the frontend's build builds it again; a frontend folder's zip is checked against its
+stamp.
 
     python3 -I tests/test_buildstamp.py
 
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
@@ -210,6 +212,64 @@ class TestEnsure(Scratch):
     def test_a_failed_build_stops_it(self):
         bad = self.ensure(lambda argv, cwd: subprocess.CompletedProcess(argv, 1))
         self.assertEqual(bad, [f"{MENU[0]}: the build failed: sh scripts/build_menu.sh"])
+
+
+class TestFrontendFolder(Scratch):
+    OPTIONS = {"platform": "h700", "device": "rg40xxh", "no_assets": False, "no_art_book_next": False,
+               "no_noncommercial": False}
+    BASE_PINS = {"pins": {"retroarch": "a" * 64}, "sources": {"retroarch": {"commit": "x"}}}
+
+    def setUp(self):
+        super().setUp()
+        self.put(RETROARCH, b"\x7fELF ra")
+        for name in bs.frontend_outputs("h700"):
+            self.build(name)
+        self.folder = os.path.join(self.root, "frontend-h700-rg40xxh")
+        self.pack({"pp-menu": program("788b483"), "pp-media": program("788b483")})
+
+    def pack(self, members, stamp=True):
+        os.makedirs(os.path.join(self.folder, "release"), exist_ok=True)
+        with open(os.path.join(self.folder, "frontend.json"), "w") as fh:
+            json.dump({"release": {"cache_path": "release/x.zip"}}, fh)
+        self.zip = os.path.join(self.folder, "release", "x.zip")
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for name, data in members.items():
+                z.writestr(name, data)
+        if stamp:
+            bs.write_zip_stamp(self.zip, bs.zip_doc(self.OPTIONS, self.BASE_PINS))
+        elif os.path.exists(self.zip + ".stamp"):
+            os.unlink(self.zip + ".stamp")
+
+    def verify(self):
+        return bs.verify(self.folder, base_pins_of=lambda chip: self.BASE_PINS)
+
+    def test_a_current_folder_passes(self):
+        self.assertEqual(self.verify(), [])
+
+    def test_a_source_changed_after_packing(self):
+        self.put("src/helper/pp_media.c", "/* helper, changed */\n")
+        bad = self.verify()
+        self.assertEqual(len(bad), 1)
+        self.assertIn("x.zip: stale (media-h700, menu, previews-h700 changed)", bad[0])
+        self.assertIn("pack it again: PLATFORM=h700 DEVICE=rg40xxh sh scripts/frontend.sh build none", bad[0])
+
+    def test_a_packer_input_changed_after_packing(self):
+        self.put("lang/es.po", "msgid \"\"\n")
+        self.assertIn("lang/es.po changed", self.verify()[0])
+
+    def test_paperplanes_locks_changed_after_packing(self):
+        self.BASE_PINS = {"pins": {"retroarch": "b" * 64}, "sources": self.BASE_PINS["sources"]}
+        self.assertIn("PaperPlane's locks or sources", self.verify()[0])
+
+    def test_a_zip_changed_after_its_stamp(self):
+        with zipfile.ZipFile(self.zip, "a") as z:
+            z.writestr("extra", b"x")
+        self.assertIn("x.zip: not the zip stamped", self.verify()[0])
+
+    def test_a_zip_without_a_stamp(self):
+        self.pack({"pp-menu": program("788b483"), "pp-media": program("788b483")}, stamp=False)
+        self.assertIn("x.zip: no stamp (packed without the build check)", self.verify()[0])
+
 
 
 if __name__ == "__main__":

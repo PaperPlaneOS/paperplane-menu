@@ -1,16 +1,25 @@
 #!/bin/sh
 # The menu as a PaperPlane frontend: builds it and packs the folder PaperPlane's image builder reads. PaperPlane's
-# tools/make_image.sh calls this; other frontends have a script with the same two commands.
+# tools/make_image.sh calls this; other frontends have a script with the same commands.
 #
 #   frontend.sh build quick|full|none
 #       quick  the menu, then RetroArch and the cores from PaperPlane's build cache (built there when the cache
 #              lacks them), RetroArch's defaults file and the theme picker's previews (scripts/build_previews.py)
 #       full   everything from pinned source: sources, menu, media helper, RetroArch and the cores, the defaults
 #              file, assets, the Art Book Next theme's files (scripts/build_theme.py) and the theme picker's previews
-#       none   nothing built: packs what is in out/ as it is, printing the menu's and RetroArch's dates (the packer
-#              refuses a RetroArch or core its lock does not name)
-#     Then packs (make_frontend.py). The last line of output is FRONTEND_DIR=<the folder for the builder's
+#       none   nothing built but what is stale: packs what is in out/, printing the menu's and RetroArch's dates (the
+#              packer refuses a RetroArch or core its lock does not name)
+#     Every mode then builds again each program and generated file the folder takes whose stamp no longer matches the
+#     tree (scripts/buildstamp.py ensure: the menu, the media helper, RetroArch's assets and defaults file, the
+#     previews), and packs (make_frontend.py), which refuses any that is still stale and programs whose versions are
+#     not the tree's. Those builds run directly, without taking the Docker lock (the caller holds it: a second lockf on
+#     the same file would wait forever). The last line of output is FRONTEND_DIR=<the folder for the builder's
 #     --frontend-dir>.
+#
+#   frontend.sh verify FOLDER
+#       Checks that a folder this script packed is current: its zip the one stamped, packed from what the tree gives now,
+#       its programs' versions the tree's (scripts/buildstamp.py verify). Exit status 1 names each stale part and the
+#       command that packs the folder again.
 #
 #   frontend.sh check IMAGE ROOTFS
 #       Checks a built image and the builder's staged root (its --work-dir + /rootfs) as data
@@ -88,15 +97,21 @@ build)
 		CHIP=$CHIP sh scripts/make_ra_defaults.sh
 		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
 		;;
-	none)
-		printf 'Not rebuilt. In %s/out:\n' "$PWD"
-		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
-		ls "$cores"/*.so | wc -l
-		;;
+	none) ;;
 	*) usage ;;
 	esac
+	python3 -I scripts/buildstamp.py ensure --platform "$CHIP" $pv
+	if [ "$2" = none ]; then
+		printf 'In %s/out:\n' "$PWD"
+		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
+		ls "$cores"/*.so | wc -l
+	fi
 	python3 -I scripts/make_frontend.py --platform "$CHIP" ${DEVICE:+--device "$DEVICE"} $abn $nc
 	printf 'FRONTEND_DIR=%s\n' "$PWD/$folder"
+	;;
+verify)
+	[ $# -eq 2 ] || usage
+	python3 -I scripts/buildstamp.py verify "$2"
 	;;
 check)
 	[ $# -eq 3 ] || usage

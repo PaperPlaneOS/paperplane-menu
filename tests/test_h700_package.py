@@ -50,8 +50,10 @@ V4_OVERLAY = os.path.join(render_frontend.write("rk3326"), "overlay")  # the RK3
 
 
 def pack():
-    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "make_frontend.py"), "--platform", "h700"],
-                       capture_output=True, text=True)
+    """The folder from whatever out/ holds (--unchecked: these tests read what the packer makes of it; the stamps are
+    tests/test_buildstamp.py's)."""
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "make_frontend.py"), "--platform", "h700",
+                        "--unchecked"], capture_output=True, text=True)
     if r.returncode:
         raise AssertionError(r.stdout + r.stderr)
     return r

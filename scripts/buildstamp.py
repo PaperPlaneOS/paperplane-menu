@@ -9,6 +9,8 @@ only, standard library only. Run with python3 -I.
                                                   exit 1 naming each stale output and the command that builds it
   python3 -I scripts/buildstamp.py ensure --platform CHIP [--no-art-book-next]
                                                   every output the chip's frontend packs: each stale one built again
+  python3 -I scripts/buildstamp.py verify FOLDER  a frontend folder (scripts/make_frontend.py): its zip as stamped,
+                                                  packed from what this tree gives now
 
 An output (OUTPUTS) is a program (pp-menu, pp-media), a library pp-media links (ffmpeg, tinyalsa) or a generated file
 or folder the packer takes (RetroArch's assets and defaults file, the theme picker's previews). Its stamp sits beside
@@ -19,7 +21,8 @@ that document, and the SHA-256 of the output as written. As PaperPlane's tools/p
 changed in any way, a comment included, is a new build. An output is stale when its stamp is missing, its fingerprint
 is not the one the tree gives now, or the file is not the one stamped; a missing stamp is simply stale.
 
-A stale output is built again by ensure, which names the file and the command. ensure runs the build commands
+A stale output is built again where that is possible (ensure, which scripts/frontend.sh runs before every pack);
+scripts/make_frontend.py and verify refuse one, naming the file and the command. ensure runs the build commands
 directly and never takes the Docker lock: the caller holds it (lockf around tools/make_image.sh or the frontend's
 build), and a second lockf on the same file from a child process would wait forever.
 
@@ -333,6 +336,93 @@ def ensure(chip, art_book_next=True, run=subprocess.run):
     return problems(frontend_outputs(chip), art_book_next)
 
 
+# ------------------------------------------------------------------------------------------- frontend zips ---
+
+# What the packer reads from the tree besides the outputs above: its scripts, the frontend's files, the catalogues, the
+# fonts' and the theme's pins and the menu's pinned sources.
+PACKER = ["scripts", "frontend", "lang", "fonts", "themes", "third_party"]
+
+
+def zip_doc(options, base_pins):
+    """What a frontend zip is packed from: options (the packer's: platform, device, no_assets, no_art_book_next,
+    no_noncommercial), the fingerprints of the outputs it takes, the packer's inputs, PaperPlane's locks and sources
+    for RetroArch and the cores (base_pins: {"pins": ..., "sources": ...}), the version."""
+    chip = options["platform"]
+    abn = not options.get("no_art_book_next") and not options.get("no_noncommercial")
+    outputs = {}
+    for name in frontend_outputs(chip, options.get("no_assets")):
+        try:
+            outputs[name] = key_of(key_doc(name, abn))
+        except StampError as exc:
+            outputs[name] = f"unknown: {exc}"
+    return {"runner": RUNNER, "options": options, "outputs": outputs, "packer": tree(PACKER), "paperplane": base_pins,
+            "version": version()}
+
+
+def write_zip_stamp(zip_path, doc):
+    rel = os.path.relpath(zip_path, ROOT)
+    _write(zip_path + ".stamp", {"format": FORMAT, "of": rel, "comment": COMMENT, "key": key_of(doc),
+                                 "sha256": sha256_file(zip_path), "inputs": doc})
+
+
+def verify(folder, base_pins_of=None):
+    """The problems of a frontend folder: its zip not the one stamped, or packed from inputs the tree no longer gives."""
+    spec_path = os.path.join(folder, "frontend.json")
+    try:
+        with open(spec_path) as fh:
+            spec = json.load(fh)
+        zip_path = os.path.join(folder, spec["release"]["cache_path"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return [f"{spec_path}: missing or not a frontend's"]
+    stamp = _read(zip_path + ".stamp")
+    if stamp is None or not isinstance(stamp["inputs"].get("options"), dict):
+        return [f"{zip_path}: no stamp (packed without the build check): {_rebuild(None)}"]
+    options = stamp["inputs"]["options"]
+    if not os.path.isfile(zip_path) or sha256_file(zip_path) != stamp.get("sha256"):
+        return [f"{zip_path}: not the zip stamped: {_rebuild(options)}"]
+    if base_pins_of is None:
+        base_pins_of = _base_pins
+    try:
+        now = zip_doc(options, base_pins_of(options["platform"]))
+    except Exception as exc:  # a tree that cannot say what it would pack is not current
+        return [f"{zip_path}: cannot be checked: {exc}"]
+    out = []
+    if key_of(now) != stamp.get("key"):
+        out.append(f"{zip_path}: stale ({_zip_changed(stamp['inputs'], now)}): {_rebuild(options)}")
+    return out
+
+
+def _zip_changed(old, new):
+    said = [n for n in sorted(set(old.get("outputs", {})) | set(new["outputs"]))
+            if old.get("outputs", {}).get(n) != new["outputs"].get(n)]
+    parts = [f"{', '.join(said)} changed"] if said else []
+    if old.get("packer") != new["packer"]:
+        diff = sorted(k for k in set(old.get("packer", {})) | set(new["packer"])
+                      if old.get("packer", {}).get(k) != new["packer"].get(k))
+        parts.append(", ".join(diff[:3]) + (f" and {len(diff) - 3} more" if len(diff) > 3 else "") + " changed")
+    if old.get("paperplane") != new["paperplane"]:
+        parts.append("PaperPlane's locks or sources for RetroArch and the cores changed")
+    if old.get("version") != new["version"]:
+        parts.append(f"version {old.get('version')} -> {new['version']}")
+    return "; ".join(parts) or "its fingerprint changed"
+
+
+def _rebuild(options):
+    if not options:
+        return "pack it again: PLATFORM=<chip> [DEVICE=<model>] sh scripts/frontend.sh build none"
+    env = f"PLATFORM={options['platform']}" + (f" DEVICE={options['device']}" if options.get("device") else "")
+    return f"pack it again: {env} sh scripts/frontend.sh build none"
+
+
+def _base_pins(chip):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import stage_packages
+    try:
+        return {"pins": stage_packages.pins(chip), "sources": stage_packages.sources(chip)}
+    except stage_packages.StageError as exc:
+        raise StampError(str(exc))
+
+
 # ---------------------------------------------------------------------------------------------------- main ---
 
 def main(argv=None):
@@ -348,6 +438,8 @@ def main(argv=None):
     p = sub.add_parser("ensure")
     p.add_argument("--platform", choices=CHIPS, required=True)
     p.add_argument("--no-art-book-next", action="store_true")
+    p = sub.add_parser("verify")
+    p.add_argument("folder")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "start":
@@ -358,8 +450,12 @@ def main(argv=None):
             return 0
         if args.cmd == "check":
             bad = problems(args.names, not args.no_art_book_next)
-        else:
+        elif args.cmd == "ensure":
             bad = ensure(args.platform, not args.no_art_book_next)
+        else:
+            bad = verify(os.path.abspath(args.folder))
+            if not bad:
+                print(f"buildstamp: {args.folder}: current (version {version()})")
     except StampError as exc:
         bad = [str(exc)]
     for line in bad:
