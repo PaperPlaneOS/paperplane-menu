@@ -3840,9 +3840,7 @@ class WifiCase(Base):
         self.conf = os.path.join(self.tmp, "device.conf")
         with open(self.conf, "w") as fh:
             fh.write("PPWIFI_IFACE=wlan0\n")
-        with open(os.path.join(self.wlib, "ppwifi"), "w") as fh:
-            fh.write(FAKE_PPWIFI)
-        os.chmod(os.path.join(self.wlib, "ppwifi"), 0o755)
+        exec_cache.install(os.path.join(self.wlib, "ppwifi"), FAKE_PPWIFI)
         self.scan_file = os.path.join(self.tmp, "scan.txt")
         with open(self.scan_file, "w") as fh:
             fh.write(SCAN)
@@ -3933,8 +3931,8 @@ class TestWifi(WifiCase):
         """What was asked shows for 10 s at most when ppwifi's files never catch up (wifi_screen.c PEND_MS); the
         layout tour's give-up scenes use a shorter limit (PP_WIFI_PEND_MS, host builds only)."""
         self.state(wifi="off")
-        with open(os.path.join(self.wlib, "ppwifi"), "w") as fh:  # takes the call and changes no file
-            fh.write('#!/bin/sh\necho "$1" >>"$PP_PPWIFI_RUN/calls"\n')
+        # Takes the call and changes no file.
+        exec_cache.install(os.path.join(self.wlib, "ppwifi"), '#!/bin/sh\necho "$1" >>"$PP_PPWIFI_RUN/calls"\n')
         r = self.go("wait\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen open\npress A\nwaitlog wifi_screen_host gave_up\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         m = re.search(r"wifi_screen_host gave_up pend=1 after_ms=(\d+)", r.stdout)
@@ -4317,13 +4315,9 @@ class TestTimeAuto(WifiCase):
 
     def setUp(self):
         super().setUp()
-        with open(os.path.join(self.wlib, "pptime"), "w") as fh:
-            fh.write(FAKE_PPTIME)
-        os.chmod(os.path.join(self.wlib, "pptime"), 0o755)
+        exec_cache.install(os.path.join(self.wlib, "pptime"), FAKE_PPTIME)
         self.sntp = os.path.join(self.tmp, "ppsntp")
-        with open(self.sntp, "w") as fh:
-            fh.write("#!/bin/sh\nexit 0\n")
-        os.chmod(self.sntp, 0o755)
+        exec_cache.install(self.sntp, "#!/bin/sh\nexit 0\n")
         self.env["PP_SNTP"] = self.sntp
         self.state()
 
@@ -4399,13 +4393,9 @@ class TestSsh(WifiCase):
 
     def setUp(self):
         super().setUp()
-        with open(os.path.join(self.wlib, "ppssh"), "w") as fh:
-            fh.write(FAKE_PPSSH)
-        os.chmod(os.path.join(self.wlib, "ppssh"), 0o755)
+        exec_cache.install(os.path.join(self.wlib, "ppssh"), FAKE_PPSSH)
         self.dropbear = os.path.join(self.tmp, "dropbear")
-        with open(self.dropbear, "w") as fh:
-            fh.write("#!/bin/sh\nexit 0\n")
-        os.chmod(self.dropbear, 0o755)
+        exec_cache.install(self.dropbear, "#!/bin/sh\nexit 0\n")
         self.env["PP_DROPBEAR"] = self.dropbear
         self.state()
 
@@ -4772,13 +4762,9 @@ class TestNetappScreens(NetappsCase):
         """With SSH on, the connected Tailscale row's hint is the SSH login at the tailnet address, the address alone
         where that does not fit (Large text), as SSH's own row; with SSH off, the name and address; none when not
         connected. Network then has Wi-Fi, SSH, Tailscale and Syncthing."""
-        with open(os.path.join(self.wlib, "ppssh"), "w") as fh:
-            fh.write(FAKE_PPSSH)
-        os.chmod(os.path.join(self.wlib, "ppssh"), 0o755)
+        exec_cache.install(os.path.join(self.wlib, "ppssh"), FAKE_PPSSH)
         dropbear = os.path.join(self.tmp, "dropbear")
-        with open(dropbear, "w") as fh:
-            fh.write("#!/bin/sh\nexit 0\n")
-        os.chmod(dropbear, 0o755)
+        exec_cache.install(dropbear, "#!/bin/sh\nexit 0\n")
         self.env["PP_DROPBEAR"] = dropbear
         os.makedirs(os.path.join(self.games, "PaperPlane", "ssh"))
         with open(os.path.join(self.games, "PaperPlane", "ssh", "enabled"), "w") as fh:
@@ -4986,13 +4972,9 @@ class TestSettingsRows(WifiCase):
 
     def test_everything(self):
         for name, text in (("pptime", FAKE_PPTIME), ("ppxfer", FAKE_PPXFER), ("ppssh", FAKE_PPSSH)):
-            with open(os.path.join(self.wlib, name), "w") as fh:
-                fh.write(text)
-            os.chmod(os.path.join(self.wlib, name), 0o755)
+            exec_cache.install(os.path.join(self.wlib, name), text)
         for name in ("ppsntp", "ppxferd", "dropbear"):
-            with open(os.path.join(self.tmp, name), "w") as fh:
-                fh.write("#!/bin/sh\nexit 0\n")
-            os.chmod(os.path.join(self.tmp, name), 0o755)
+            exec_cache.install(os.path.join(self.tmp, name), "#!/bin/sh\nexit 0\n")
         xrun = os.path.join(self.tmp, "ppxfer-run")
         os.makedirs(xrun)
         env = {"PP_SNTP": os.path.join(self.tmp, "ppsntp"), "PP_XFERD": os.path.join(self.tmp, "ppxferd"),
@@ -5796,13 +5778,9 @@ class TestXfer(WifiCase):
         super().setUp()
         self.xrun = os.path.join(self.tmp, "ppxfer-run")
         os.makedirs(self.xrun)
-        with open(os.path.join(self.wlib, "ppxfer"), "w") as fh:
-            fh.write(FAKE_PPXFER)
-        os.chmod(os.path.join(self.wlib, "ppxfer"), 0o755)
+        exec_cache.install(os.path.join(self.wlib, "ppxfer"), FAKE_PPXFER)
         xferd = os.path.join(self.tmp, "ppxferd")
-        with open(xferd, "w") as fh:
-            fh.write("#!/bin/sh\n")
-        os.chmod(xferd, 0o755)
+        exec_cache.install(xferd, "#!/bin/sh\n")
         self.env.update(PP_PPXFER_RUN=self.xrun, PP_XFERD=xferd)
 
     def xcalls(self):
@@ -5860,9 +5838,14 @@ class TestXfer(WifiCase):
         name = "Pokemon Emerald (Europe).gba".encode().hex()
         self.write_summary("state=on\nurl=http://192.0.2.20/\nuser=paperplane\nclients=2\nuploading=1\n"
                            f"upload_name_hex={name}\nupload_done=6291456\nupload_total=16777216\nuploads=3\n")
-        with open(os.path.join(self.wlib, "ppxfer"), "w") as fh:  # start leaves this summary as it is
-            fh.write("#!/bin/sh\necho \"$1\" >>\"$PP_PPXFER_RUN/calls\"\nprintf 'k7m2p-x9q4t\\n' >\"$PP_PPXFER_RUN/pass\"\n"
-                     f"printf '{XFER_TOKEN}\\n' >\"$PP_PPXFER_RUN/token\"\n")
+        # The password and the login token beside that summary, as ppxfer leaves them. The screen reads them once, when
+        # it first finds the summary on (its first poll, here), so they are in place before the stand-in runs; the
+        # stand-in only takes the calls and leaves every file as it is.
+        with open(os.path.join(self.xrun, "pass"), "w") as fh:
+            fh.write("k7m2p-x9q4t\n")
+        with open(os.path.join(self.xrun, "token"), "w") as fh:
+            fh.write(XFER_TOKEN + "\n")
+        exec_cache.install(os.path.join(self.wlib, "ppxfer"), '#!/bin/sh\necho "$1" >>"$PP_PPXFER_RUN/calls"\n')
         r = self.go(XFER_ON + "snap xfer-upload\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("xfer-upload", "72-xfer-upload")
@@ -7100,8 +7083,10 @@ class TestWifiFastUpdate(WifiCase):
     def test_the_wifi_screens_on_watches(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="off")
+        # The menu starts ppwifi without waiting for it (wifi.c spawn_base): until the stand-in has taken the call.
+        calls = os.path.join(self.wrun, "calls")
         r = self.go("wait\npress START\npress R1\npress R1\npress A\nwaitlog wifi_screen open\npress A\nwaitlog host wifi_fast_read\n"
-                    "waitlog host wifi_fast_read\npress B\npress B\nquit\n")
+                    f"waitlog host wifi_fast_read\nwaitlines 1 {calls}\npress B\npress B\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("on", self.calls())
         self.assertGreaterEqual(len(self.fast(r.stdout)), 2, r.stdout)
@@ -7359,13 +7344,9 @@ class TestR36S(WifiCase):
         super().setUp()
         # Everything of Wi-Fi an image can hold: ppwifi, the time (pptime, ppsntp) and the file transfer.
         for name, text in (("pptime", FAKE_PPTIME), ("ppxfer", FAKE_PPXFER)):
-            with open(os.path.join(self.wlib, name), "w") as fh:
-                fh.write(text)
-            os.chmod(os.path.join(self.wlib, name), 0o755)
+            exec_cache.install(os.path.join(self.wlib, name), text)
         for name in ("ppsntp", "ppxferd"):
-            with open(os.path.join(self.tmp, name), "w") as fh:
-                fh.write("#!/bin/sh\nexit 0\n")
-            os.chmod(os.path.join(self.tmp, name), 0o755)
+            exec_cache.install(os.path.join(self.tmp, name), "#!/bin/sh\nexit 0\n")
         self.xrun = os.path.join(self.tmp, "ppxfer-run")
         os.makedirs(self.xrun)
         self.env.update(PP_SNTP=os.path.join(self.tmp, "ppsntp"), PP_XFERD=os.path.join(self.tmp, "ppxferd"),
