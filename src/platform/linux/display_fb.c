@@ -57,23 +57,12 @@ static void fail(char *why, size_t len, const char *what)
 	snprintf(why, len, "%s: %s", what, strerror(errno));
 }
 
-/* The size a display must have to be taken: the screen's once a display has opened (fb0 again
- * after a game, KMS for the hand-over), before that the panel's (pp.h pp_panel: the kernel command line's
- * pp_screen=WxH). The size is not built into the layout: fb0 is DRM's fbdev emulation on both chips, and
- * with an external display on at boot its size is the smallest of the displays' (Linux 7.2
- * drm_fb_helper.c:1481-1483), so fb0's size alone does not say it is the panel's. 0 x 0: no size,
- * and no display is taken (main.c does not start without the word). */
-static void wanted_size(int *w, int *h);
-
-/* The panel's quarter turn (turn.h), decided once, by the first display opened: -1 until then, then 0, 90 or 270.
- * Turned, the panel's memory size (g_turn_w x g_turn_h, portrait) is what fb0 and the KMS mode must have, while
- * pp_screen and pp_panel are the landscape screen the menu draws. */
+/* Decided once, by the first display opened. Turned, fb0 and the KMS mode keep the portrait memory size
+ * g_turn_w x g_turn_h while pp_screen and pp_panel are the landscape screen. */
 static int g_turn = -1, g_turn_w, g_turn_h;
 
-/* The connector's "panel orientation" value's name into name ("" when it has none or it cannot be read). An
- * immutable enum property (Linux 7.2 drm_connector.c drm_connector_set_panel_orientation); reading it needs no
- * master. */
-static void panel_orientation(int fd, uint32_t conn, char *name, size_t len)
+/* An immutable property, so reading it needs no master. -1 when the connector's properties can't be read. */
+static int panel_orientation(int fd, uint32_t conn, char *name, size_t len)
 {
 	uint32_t ids[32];
 	uint64_t values[32];
@@ -85,7 +74,7 @@ static void panel_orientation(int fd, uint32_t conn, char *name, size_t len)
 	op.count_props = 32;
 	op.obj_id = conn;
 	op.obj_type = PP_DRM_MODE_OBJECT_CONNECTOR;
-	if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &op) < 0) return;
+	if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &op) < 0) return -1;
 	for (uint32_t i = 0; i < op.count_props && i < 32; i++) {
 		struct drm_mode_property_enum en[8];
 		struct drm_mode_get_property gp;
@@ -101,36 +90,45 @@ static void panel_orientation(int fd, uint32_t conn, char *name, size_t len)
 				en[k].name[PP_DRM_PROP_NAME_LEN - 1] = 0;
 				snprintf(name, len, "%s", en[k].name);
 			}
-		return;
+		return 0;
 	}
+	return 0;
 }
 
 static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_mode_modeinfo *mode_out,
                     char *why, size_t whylen);
 
-/* The first display opened decides the turn (turn.h) from the panel's memory size mem_w x mem_h: a landscape or
- * square panel is never turned and nothing more is read; a portrait one reads its connector's property, on fd when
- * the caller has the display's card open (conn its connector), else on the card opened here by its driver's name and
- * closed again (master given back at once, as vsync.c does). Turned, pp_panel becomes the landscape screen's size. */
-static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h)
+/* fb0's fd is fbdev's and has no DRM objects, so the fb0 path opens the card to read the property. The card stays
+ * open for the KMS hand-over to take, because the last close of a DRM fd makes the kernel restore fbdev. */
+static int g_turn_fd = -1;
+static char g_turn_seen[96];
+
+/* -1 when the fb0 path can't read the property: fb0 is refused and the KMS path decides, so the menu never draws
+ * with an angle it didn't read. On the KMS path an unreadable property means no turn, as in RetroArch. */
+static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h, char *why, size_t whylen)
 {
 	if (g_turn >= 0) return g_turn;
-	g_turn = 0;
-	if (mem_h <= mem_w) return 0;
+	if (mem_h <= mem_w) return g_turn = 0;
 	char name[PP_DRM_PROP_NAME_LEN];
-	int own = fd < 0;
-	if (own) {
-		char why[120];
+	if (fd < 0) {
 		uint32_t crtc;
 		struct drm_mode_modeinfo mode;
-		fd = pp_drm_open_by_driver(pp_chip->kms_driver, NULL, 0);
-		if (fd < 0) return 0;
+		fd = pp_drm_open_by_driver(pp_chip->kms_driver, g_turn_seen, sizeof g_turn_seen);
+		if (fd < 0) {
+			snprintf(why, whylen, "panel orientation: no %s card", pp_chip->kms_driver);
+			return -1;
+		}
 		ioctl(fd, DRM_IOCTL_DROP_MASTER, 0);
-		if (kms_find(fd, &conn, &crtc, &mode, why, sizeof why) < 0) conn = 0;
+		if (kms_find(fd, &conn, &crtc, &mode, why, whylen) < 0 || panel_orientation(fd, conn, name, sizeof name) < 0) {
+			if (!why[0]) fail(why, whylen, "panel orientation");
+			close(fd);
+			return -1;
+		}
+		g_turn_fd = fd;
+	} else if (panel_orientation(fd, conn, name, sizeof name) < 0) {
+		pp_log_event("panel_turn", "unread=\"%s\" path=kms", strerror(errno));
+		name[0] = 0;
 	}
-	if (conn) panel_orientation(fd, conn, name, sizeof name);
-	else name[0] = 0;
-	if (own) close(fd);
 	g_turn = pp_turn_for(mem_w, mem_h, name);
 	if (g_turn) {
 		g_turn_w = mem_w;
@@ -141,9 +139,15 @@ static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h)
 	return g_turn;
 }
 
+/* The size a display must have to be taken: the screen's once a display has opened (fb0 again
+ * after a game, KMS for the hand-over), before that the panel's (pp.h pp_panel: the kernel command line's
+ * pp_screen=WxH). The size is not built into the layout: fb0 is DRM's fbdev emulation on both chips, and
+ * with an external display on at boot its size is the smallest of the displays' (Linux 7.2
+ * drm_fb_helper.c:1481-1483), so fb0's size alone does not say it is the panel's. 0 x 0: no size,
+ * and no display is taken (main.c does not start without the word). */
 static void wanted_size(int *w, int *h)
 {
-	if (g_turn > 0) { /* turned: the panel's memory size, whatever the screen is now */
+	if (g_turn > 0) {
 		*w = g_turn_w;
 		*h = g_turn_h;
 		return;
@@ -180,12 +184,14 @@ static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
 		snprintf(why, whylen, "fb0 format bpp=%u red=%u blue=%u", var.bits_per_pixel, var.red.offset, var.blue.offset);
 		goto out;
 	}
+	why[0] = 0;
+	int turn = decide_turn(-1, 0, (int)var.xres, (int)var.yres, why, whylen);
+	if (turn < 0) goto out;
 	size_t len = fix.smem_len ? fix.smem_len : (size_t)fix.line_length * var.yres_virtual;
 	/* Write only: scanout memory is uncached for reads, and nothing here reads it. */
 	void *map = mmap(NULL, len, PROT_WRITE, MAP_SHARED, fd, 0);
 	if (map == MAP_FAILED) { fail(why, whylen, "mmap fb0"); goto out; }
 
-	int turn = decide_turn(-1, 0, (int)var.xres, (int)var.yres);
 	struct pp_display *d = calloc(1, sizeof *d);
 	if (!d || pp_screen_set(turn ? (int)var.yres : (int)var.xres, turn ? (int)var.xres : (int)var.yres) < 0) {
 		free(d);
@@ -313,7 +319,12 @@ struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
 	struct pp_display *d = calloc(1, sizeof *d);
 	if (!d) { snprintf(why, whylen, "out of memory"); return NULL; }
 	/* The display's card by its driver's name (pp.h): the GPU's card may come first. */
-	d->fd = pp_drm_open_by_driver(pp_chip->kms_driver, d->seen, sizeof d->seen);
+	if (g_turn_fd >= 0) {
+		d->fd = g_turn_fd;
+		g_turn_fd = -1;
+		snprintf(d->seen, sizeof d->seen, "%s", g_turn_seen);
+	} else
+		d->fd = pp_drm_open_by_driver(pp_chip->kms_driver, d->seen, sizeof d->seen);
 	if (d->fd < 0) {
 		snprintf(why, whylen, "no %s card (%s)", pp_chip->kms_driver, d->seen[0] ? d->seen : "none");
 		free(d);
@@ -349,7 +360,7 @@ struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
 	if (map == MAP_FAILED) { fail(why, whylen, "mmap dumb"); goto out; }
 	d->map = map;
 	d->maplen = cd.size;
-	int turn = decide_turn(d->fd, d->conn_id, d->mode.hdisplay, d->mode.vdisplay);
+	int turn = decide_turn(d->fd, d->conn_id, d->mode.hdisplay, d->mode.vdisplay, why, whylen);
 	if (pp_screen_set(turn ? d->mode.vdisplay : d->mode.hdisplay, turn ? d->mode.hdisplay : d->mode.vdisplay) < 0) {
 		snprintf(why, whylen, "out of memory");
 		goto out;
@@ -591,7 +602,7 @@ int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *
 	tv.scanout.base = map;
 	tv.scanout.stride = cd.pitch;
 	tv.scanout.fmt = PP_FMT_XRGB8888;
-	tv.scanout.rot180 = 0; /* a TV is never mounted upside down, nor turned (tv zeroed: turn 0) */
+	tv.scanout.rot180 = 0; /* a TV is never mounted upside down */
 	tv.name = "tv";
 	d->other = tv;
 	out_swap(d); /* the TV's the target, the panel's in other */
@@ -726,6 +737,7 @@ void pp_display_dark(struct pp_display *d, int dark)
 void pp_display_close(struct pp_display *d)
 {
 	if (!d) return;
+	int fb0 = d->name && !strcmp(d->name, "fb0");
 	if (d->have_other) out_free(d->fd, &d->other);
 	free(d->dark);
 	if (d->map) munmap(d->map, d->maplen);
@@ -738,5 +750,9 @@ void pp_display_close(struct pp_display *d)
 		ioctl(d->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dd);
 	}
 	if (d->fd >= 0) close(d->fd);
+	if (fb0 && g_turn_fd >= 0) { /* no hand-over took it */
+		close(g_turn_fd);
+		g_turn_fd = -1;
+	}
 	free(d);
 }

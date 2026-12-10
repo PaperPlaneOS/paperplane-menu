@@ -240,9 +240,8 @@ static uint32_t g_crtc_fb = FBDEV_FB;
  * all): never picked (display_fb.c builtin_type). On the device the panel comes first (pp_display). */
 enum { HDMI_CONN_ID = 52 };
 static int g_hdmi_first;
-/* A portrait 480x640 panel (the RG28XX's) whose connector's "panel orientation" is g_orient (the enum's value: 0 Normal,
- * 2 Left Side Up, 3 Right Side Up; Linux 7.2 drm_connector.c); every property read counted. */
-static int g_portrait, g_orient, g_prop_reads;
+/* g_orient is the enum value (0 Normal, 2 Left Side Up, 3 Right Side Up). */
+static int g_portrait, g_orient, g_prop_reads, g_prop_fail;
 /* HDMI (src/core/hdmi.h): the RG SP's TV set-up: the panel's CRTC and the TCON TV's,
  * the HDMI connector after the panel with one encoder that can drive either CRTC, and a TV's list (17 modes; the
  * 1280x720 ones and the preferred 1920x1200 from a real TV's list, the rest of the list made up here). The
@@ -371,6 +370,10 @@ int __wrap_open(const char *path, int flags, ...)
 		g_fb_fd = mkstemp(tmp);
 		unlink(tmp);
 		if (ftruncate(g_fb_fd, 720 * 480 * 4) < 0) return -1;
+		struct stat st; /* a new file can reuse a closed card's inode */
+		if (fstat(g_fb_fd, &st) == 0)
+			for (int i = 0; i < g_drm_nfiles; i++)
+				if (g_drm_files[i].ino == st.st_ino && g_drm_files[i].dev == st.st_dev) g_drm_files[i].ino = 0;
 		return g_fb_fd;
 	}
 	if (!strcmp(path, "/dev/snd/controlC0")) {
@@ -593,6 +596,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		if (req == DRM_IOCTL_MODE_OBJ_GETPROPERTIES) { /* the panel's connector: DPMS (41) and panel orientation (42) */
 			struct drm_mode_obj_get_properties *op = arg;
 			g_prop_reads++;
+			if (g_prop_fail) { errno = EIO; return -1; }
 			if (op->obj_type != PP_DRM_MODE_OBJECT_CONNECTOR || op->obj_id != CONN_ID) { g_drm_bad++; errno = EINVAL; return -1; }
 			if (op->count_props >= 2 && op->props_ptr && op->prop_values_ptr) {
 				uint32_t *ids = (uint32_t *)(uintptr_t)op->props_ptr;
@@ -720,7 +724,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		errno = EINVAL;
 		return -1;
 	}
-	if (fd == g_fb_fd && req == FBIOGET_VSCREENINFO) { /* the RG SP's fb0: 720x480, virtual 720x480, 32 bpp (480x640 portrait) */
+	if (fd == g_fb_fd && req == FBIOGET_VSCREENINFO) { /* the RG SP's fb0: 720x480, virtual 720x480, 32 bpp; 480x640 when portrait */
 		struct fb_var_screeninfo *v = arg;
 		memset(v, 0, sizeof *v);
 		v->xres = v->xres_virtual = g_portrait ? 480 : 720;
@@ -2167,19 +2171,29 @@ static void check_display(void)
 	CHECK(g_prop_reads == 0); /* a landscape panel: its orientation never read */
 }
 
-/* A portrait panel mounted a quarter turn (the RG28XX's; turn.h), in a child (the turn and the screen's size are
- * decided once a process): fb0 480x640, its connector "Left Side Up". The first display reads the property on the
- * display's card (master given back), draws a 640x480 screen and turns it into fb0; fb0 again and the KMS hand-over
- * read nothing more and keep the turn, on a 480x640 buffer. */
+static int display_card_fds(void)
+{
+	int n = 0;
+	for (int fd = 3; fd < 256; fd++)
+		if (fcntl(fd, F_GETFD) >= 0 && drm_card_of(fd) == 0) n++;
+	return n;
+}
+
+static void portrait_rig(int orient)
+{
+	g_portrait = 1;
+	g_orient = orient;
+	set_cards("sun4i-drm", "panfrost");
+	pp_panel.w = 480;
+	pp_panel.h = 640;
+}
+
+/* In a child, as the turn is decided once a process. */
 static void check_display_turned(void)
 {
 	char why[300] = "";
 	static pp_px frame[640 * 480];
-	g_portrait = 1;
-	g_orient = 2;
-	set_cards("sun4i-drm", "panfrost");
-	pp_panel.w = 480;
-	pp_panel.h = 640; /* the image's pp_screen=480x640: the panel's own size */
+	portrait_rig(2);
 	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
 	CHECK(d && !strcmp(pp_display_name(d), "fb0"));
 	if (!d) return;
@@ -2187,20 +2201,21 @@ static void check_display_turned(void)
 	CHECK(s->turn == 270 && !s->rot180 && s->stride == 1920 && s->fmt == PP_FMT_XRGB8888);
 	CHECK(pp_screen.w == 640 && pp_screen.h == 480 && pp_panel.w == 640 && pp_panel.h == 480);
 	CHECK(g_prop_reads > 0 && g_drm_master == 0 && g_drm_opens > 0);
+	CHECK(display_card_fds() == 1); /* kept for the hand-over */
 	for (int y = 0; y < 480; y++)
 		for (int x = 0; x < 640; x++) frame[y * 640 + x] = (uint32_t)(x << 12 | y);
 	pp_blit(s, frame, 0, pp_screen.h);
-	/* memory (xm, ym) shows (X = 639 - ym, Y = xm): its corners and one inner pixel */
 	static const int at[][2] = { { 0, 0 }, { 479, 0 }, { 0, 639 }, { 479, 639 }, { 123, 456 } };
 	for (int i = 0; i < 5; i++) {
 		uint32_t px = 0;
 		int xm = at[i][0], ym = at[i][1];
 		CHECK(pread(g_fb_fd, &px, 4, 1920 * ym + 4 * xm) == 4 && px == (0xFF000000u | (uint32_t)((639 - ym) << 12 | xm)));
 	}
-	pp_display_close(d);
-	int reads = g_prop_reads;
+	pp_display_close(d); /* no hand-over: the kept card closes with fb0 */
+	CHECK(display_card_fds() == 0);
+	int reads = g_prop_reads, opens = g_drm_opens;
 	d = pp_display_open(0, NULL, why, sizeof why); /* fb0 after a game */
-	CHECK(d && pp_display_scanout(d)->turn == 270 && g_prop_reads == reads);
+	CHECK(d && pp_display_scanout(d)->turn == 270 && g_prop_reads == reads && g_drm_opens == opens);
 	if (d) pp_display_close(d);
 	g_crtc_fb = FBDEV_FB;
 	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
@@ -2213,15 +2228,55 @@ static void check_display_turned(void)
 	CHECK(g_drm_bad == 0);
 }
 
-/* A portrait panel whose connector says Normal: not turned, the portrait screen as it is. */
+static void check_display_turned_handover(void)
+{
+	char why[300] = "";
+	portrait_rig(3);
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "fb0") && pp_display_scanout(d)->turn == 90);
+	int opens = g_drm_opens, reads = g_prop_reads;
+	g_crtc_fb = FBDEV_FB;
+	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
+	CHECK(k && pp_display_scanout(k)->turn == 90 && g_drm_opens == opens && g_prop_reads == reads);
+	CHECK(k && !strcmp(pp_display_kms_seen(k), "card0=sun4i-drm card1=panfrost"));
+	if (k) CHECK(pp_display_take_back(k, why, sizeof why) == 0 && strstr(why, "master=ok") && strstr(why, "ok=1"));
+	pp_display_close(d);
+	CHECK(display_card_fds() == 1); /* the KMS display's */
+	pp_display_close(k);
+	CHECK(display_card_fds() == 0 && g_drm_bad == 0);
+}
+
+static void check_display_turn_unread(void)
+{
+	char why[300] = "";
+	portrait_rig(2);
+	set_cards("panfrost", NULL);
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d == NULL && strstr(why, "panel orientation: no sun4i-drm card") && g_prop_reads == 0);
+	CHECK(display_card_fds() == 0);
+	set_cards("sun4i-drm", "panfrost");
+	d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "fb0") && pp_display_scanout(d)->turn == 270 && pp_screen.w == 640);
+	if (d) pp_display_close(d);
+	CHECK(g_drm_bad == 0);
+}
+
+static void check_display_turn_unread_kms(void)
+{
+	char why[300] = "";
+	portrait_rig(2);
+	g_prop_fail = 1;
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "kms") && pp_display_scanout(d)->turn == 0);
+	CHECK(pp_screen.w == 480 && pp_screen.h == 640 && has("panel_turn unread=\"") && has("\" path=kms\n"));
+	if (d) pp_display_close(d);
+	CHECK(display_card_fds() == 0 && g_drm_bad == 0);
+}
+
 static void check_display_portrait_unturned(void)
 {
 	char why[300] = "";
-	g_portrait = 1;
-	g_orient = 0;
-	set_cards("sun4i-drm", "panfrost");
-	pp_panel.w = 480;
-	pp_panel.h = 640;
+	portrait_rig(0);
 	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
 	CHECK(d && pp_display_scanout(d)->turn == 0 && pp_screen.w == 480 && pp_screen.h == 640 && g_prop_reads > 0);
 	if (d) pp_display_close(d);
@@ -3136,7 +3191,10 @@ int main(void)
 	check_gpu_children();
 	check_sound();
 	CHECK(child(check_display_size_word)); /* the panel's size from the image, or the display's own */
-	CHECK(child(check_display_turned)); /* a portrait panel mounted a quarter turn */
+	CHECK(child(check_display_turned));
+	CHECK(child(check_display_turned_handover));
+	CHECK(child(check_display_turn_unread));
+	CHECK(child(check_display_turn_unread_kms));
 	CHECK(child(check_display_portrait_unturned));
 	check_display();
 	check_kms();
