@@ -25,11 +25,11 @@ void test_settings(void)
 	CHECK_EQ(s.brightness, 3);
 	CHECK_EQ(s.screen_off_s, 120);
 
-	/* Round trip, with both kinds of never. */
-	s.screen_off_s = 300; s.sleep_after_s = PP_SLEEP_NEVER; s.sleep_poweroff_s = 0; s.power_button = PWR_OFF_NOW;
+	/* Round trip, with Never on the screen-off and power-off timers (the sleep has none). */
+	s.screen_off_s = 300; s.sleep_after_s = 900; s.sleep_poweroff_s = 0; s.power_button = PWR_OFF_NOW;
 	s.clock = CLOCK_12; s.time_zone = pp_zone_find("Asia/Kolkata");
 	int n = pp_settings_format(&s, buf, sizeof buf);
-	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=never\nsleep_poweroff_s=0\npower_button=off\n"
+	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=charcoal\naccent=green\nfont=classic\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
 	               "diagnostic_logs=off\nlanguage=en\n");
@@ -96,8 +96,10 @@ void test_settings(void)
 	CHECK_EQ(s.sleep_poweroff_s, 0);
 	parse(&s, "sleep_poweroff_s=604801\n"); /* out of range: left as it was */
 	CHECK_EQ(s.sleep_poweroff_s, 0);
-	parse(&s, "sleep_after_s=never\r\n");
-	CHECK_EQ(s.sleep_after_s, PP_SLEEP_NEVER);
+	parse(&s, "sleep_after_s=300\r\n");
+	CHECK_EQ(s.sleep_after_s, 300);
+	parse(&s, "sleep_after_s=never\n"); /* Sleep delay has no Never: a bad value, left as it was */
+	CHECK_EQ(s.sleep_after_s, 300);
 
 	/* Stepping: screen 30 s, 1, 2, 5 m, never. */
 	pp_settings_defaults(&s);
@@ -113,15 +115,15 @@ void test_settings(void)
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, 1)); CHECK_EQ(s.screen_off_s, 60);
 	s.screen_off_s = 45;
 	CHECK(pp_setting_step(&s, SET_SCREEN_OFF, -1)); CHECK_EQ(s.screen_off_s, 30);
-	/* Sleep after screen off: immediately, 1, 5, 15 m, never. */
+	/* Sleep after screen off: immediately, 1, 5, 15 m, stopping at the ends. */
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 0);
 	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 0);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 60);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 300);
 	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 900);
-	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, PP_SLEEP_NEVER);
-	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, PP_SLEEP_NEVER);
-	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 900);
+	CHECK(!pp_setting_step(&s, SET_SLEEP_AFTER, 1)); CHECK_EQ(s.sleep_after_s, 900);
+	CHECK(pp_setting_step(&s, SET_SLEEP_AFTER, -1)); CHECK_EQ(s.sleep_after_s, 300);
+	s.sleep_after_s = 900;
 	/* Auto power off: Never, 5 m, 10 m, 15 m, 30 m, 1 h, 2 h, 4 h, 8 h. */
 	CHECK_EQ(s.sleep_poweroff_s, 900);
 	s.sleep_poweroff_s = 0;
@@ -167,7 +169,6 @@ void test_settings(void)
 	s.screen_off_s = 0; pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "Never");
 	s.screen_off_s = 90; pp_setting_value(&s, SET_SCREEN_OFF, v, sizeof v); CHECK_STR(v, "1 m 30 s");
 	s.sleep_after_s = 0; pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "Immediately");
-	s.sleep_after_s = PP_SLEEP_NEVER; pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "Never");
 	s.sleep_after_s = 900; pp_setting_value(&s, SET_SLEEP_AFTER, v, sizeof v); CHECK_STR(v, "15 m");
 	s.sleep_poweroff_s = 28800; pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "8 h");
 	s.sleep_poweroff_s = 300; pp_setting_value(&s, SET_SLEEP_POWEROFF, v, sizeof v); CHECK_STR(v, "5 m");
@@ -179,7 +180,6 @@ void test_settings(void)
 		CHECK(pp_setting_label((enum pp_setting_id)i)[0]);
 		CHECK(strlen(pp_setting_label((enum pp_setting_id)i)) <= 25); /* the label column is 26 */
 	}
-	CHECK_EQ(PP_SLEEP_NEVER, PP_IDLE_SLEEP_NEVER);
 }
 
 /* The two video switches, and files from before them. */
@@ -535,7 +535,7 @@ void test_settings_diag_logs(void)
 	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, -1)); CHECK_EQ(s.diag_logs, 0);
 	/* The longest file still fits the worker's buffer (worker.c save_settings: 512 bytes). */
 	pp_settings_defaults(&s);
-	s.sleep_after_s = PP_SLEEP_NEVER; s.diag_logs = 1; s.psp_emulator = PSP_RETROARCH;
+	s.sleep_after_s = 900; s.diag_logs = 1; s.psp_emulator = PSP_RETROARCH;
 	s.time_zone = pp_zone_find("America/Argentina/Buenos_Aires") >= 0 ? pp_zone_find("America/Argentina/Buenos_Aires") : s.time_zone;
 	CHECK(pp_settings_format(&s, buf, 512) > 0);
 }

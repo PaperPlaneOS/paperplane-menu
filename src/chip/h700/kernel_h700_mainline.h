@@ -98,7 +98,7 @@
  * loader's "error while loading shared libraries" and the resume patch's PP_RESUME lines, at most PP_RA_LOG_LINES
  * (kernel_mainline.h). An exec that fails writes PP_EXEC_FAILED errno=<n> there first, on every device. */
 /* Sleep in a game, by the V4's rules (main.c game_sleep): a Power tap sleeps the unit and the game carries on after
- * the wake; not on the charger or with "Sleep after screen off" at Never (game_sleep_skipped); a
+ * the wake; not on the charger where the charger rule says so (game_sleep_skipped); a
  * hold still stops the game; a wake by Auto power off's alarm stops the game and powers off. The menu has dropped KMS
  * master and does not touch the display, so the kernel's DRM resume restores RetroArch's frame; its PCM is suspended
  * and recovered (PaperPlane's 0002-alsa-recover.patch). Unlike the V4: Panfrost is a module; after a headphone change

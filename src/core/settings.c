@@ -12,10 +12,10 @@
 #include "theme.h"
 #include "tz.h"
 
-/* What Left and Right step through, in order. In the screen and sleep lists "never" comes
- * last. Auto power off: Never first, then 5 m to 8 h. */
+/* What Left and Right step through, in order. In the screen list "never" (0) comes last; the sleep list has no
+ * never. Auto power off: Never first, then 5 m to 8 h. */
 static const int g_screen_steps[] = { 30, 60, 120, 300, 0 };
-static const int g_sleep_steps[] = { 0, 60, 300, 900, PP_SLEEP_NEVER };
+static const int g_sleep_steps[] = { 0, 60, 300, 900 };
 static const int g_sleep_poweroff_steps[] = { 0, 300, 600, 900, 1800, 3600, 7200, 14400, 28800 };
 #define NSTEPS(a) ((int)(sizeof a / sizeof a[0]))
 
@@ -110,8 +110,7 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "screen_off_s")) {
 		if (parse_int(v, &n) && (n == 0 || (n >= 5 && n <= 86400))) s->screen_off_s = (int)n;
 	} else if (!strcmp(k, "sleep_after_s")) {
-		if (is_word(v, "never")) s->sleep_after_s = PP_SLEEP_NEVER;
-		else if (parse_int(v, &n) && n >= 0 && n <= 86400) s->sleep_after_s = (int)n;
+		if (parse_int(v, &n) && n >= 0 && n <= 86400) s->sleep_after_s = (int)n;
 	} else if (!strcmp(k, "sleep_poweroff_s")) {
 		if (parse_int(v, &n) && n == 0) s->sleep_poweroff_s = 0;
 		else if (parse_int(v, &n) && n >= 60 && n <= 7 * 86400) s->sleep_poweroff_s = nearest_poweroff(n);
@@ -207,14 +206,11 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 {
 	static const char *const clock[] = { "24", "12", "off" };
-	char sleep_after[16];
-	if (s->sleep_after_s < 0) snprintf(sleep_after, sizeof sleep_after, "never");
-	else snprintf(sleep_after, sizeof sleep_after, "%d", s->sleep_after_s);
 	int n = snprintf(out, len,
-		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%s\nsleep_poweroff_s=%d\npower_button=%s\n"
+		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\n",
-		s->volume, s->brightness, s->screen_off_s, sleep_after, s->sleep_poweroff_s,
+		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
 		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
@@ -287,8 +283,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 		else duration(s->screen_off_s, out, len);
 		break;
 	case SET_SLEEP_AFTER:
-		if (s->sleep_after_s < 0) snprintf(out, len, "%s", T("Never"));
-		else if (s->sleep_after_s == 0) snprintf(out, len, "%s", T("Immediately"));
+		if (s->sleep_after_s == 0) snprintf(out, len, "%s", T("Immediately"));
 		else duration(s->sleep_after_s, out, len);
 		break;
 	case SET_SLEEP_POWEROFF:
@@ -330,7 +325,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	}
 }
 
-/* Steps through a list whose last entry, never, sorts after everything. A value not in the
+/* Steps through a list; an entry equal to never sorts after everything. A value not in the
  * list, from a hand-edited file, moves to the nearest listed value in that direction. */
 static int step_list(int *v, const int *steps, int n, int never, int dir)
 {
@@ -363,7 +358,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_BRIGHTNESS: return step_range(&s->brightness, 1, PP_BRIGHTNESS_MAX, 1, dir);
 	case SET_SCREEN_OFF: return step_list(&s->screen_off_s, g_screen_steps, NSTEPS(g_screen_steps), 0, dir);
 	case SET_SLEEP_AFTER:
-		return step_list(&s->sleep_after_s, g_sleep_steps, NSTEPS(g_sleep_steps), PP_SLEEP_NEVER, dir);
+		return step_list(&s->sleep_after_s, g_sleep_steps, NSTEPS(g_sleep_steps), -1, dir);
 	case SET_SLEEP_POWEROFF:
 		/* Never (0) first: no value sorts after the rest. */
 		return step_list(&s->sleep_poweroff_s, g_sleep_poweroff_steps, NSTEPS(g_sleep_poweroff_steps), -1, dir);

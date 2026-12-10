@@ -42,13 +42,11 @@ void test_idle(void)
 	pp_idle_init(&st, 0, 30, 0);
 	CHECK_EQ(pp_idle_tick(&st, 30000, 0), IDLE_SCREEN_OFF);
 	CHECK_EQ(pp_idle_tick(&st, 30000, 0), IDLE_SLEEP);
-	/* Never sleep: the screen goes off and stays off. */
-	pp_idle_init(&st, 0, 30, PP_IDLE_SLEEP_NEVER);
+	/* The longest sleep delay, 15 m: still a sleep once the screen has gone off. */
+	pp_idle_init(&st, 0, 30, 900);
 	CHECK_EQ(pp_idle_tick(&st, 30000, 0), IDLE_SCREEN_OFF);
-	CHECK_EQ(pp_idle_next_ms(&st, 30000, 0), UINT64_MAX);
-	CHECK_EQ(pp_idle_tick(&st, 1000000000, 0), IDLE_NOTHING);
-	pp_idle_touch(&st, 40000);
-	CHECK_EQ(pp_idle_tick(&st, 1000000000, 0), IDLE_NOTHING);
+	CHECK_EQ(pp_idle_next_ms(&st, 30000, 0), 930000);
+	CHECK_EQ(pp_idle_tick(&st, 930000, 0), IDLE_SLEEP);
 	/* Screen never off: nothing at all from the timers. */
 	pp_idle_init(&st, 0, 0, 0);
 	CHECK_EQ(pp_idle_next_ms(&st, 0, 0), UINT64_MAX);
@@ -72,6 +70,6 @@ void test_idle(void)
 	pp_idle_init(&st, 0, 60, 60);
 	pp_idle_configure(&st, 15, 0);
 	CHECK_EQ(pp_idle_next_ms(&st, 0, 0), 15000);
-	pp_idle_configure(&st, 15, -7);
-	CHECK_EQ(st.sleep_after_s, PP_IDLE_SLEEP_NEVER);
+	pp_idle_configure(&st, 15, -7); /* no such value: at once */
+	CHECK_EQ(st.sleep_after_s, 0);
 }

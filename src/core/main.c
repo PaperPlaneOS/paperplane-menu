@@ -187,6 +187,10 @@ static int g_game_sa, g_load_sa;
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
 static int g_sleeploop_n, g_sleeploop_gap;
 static int g_sleep_after_files;        /* a Power tap during a Files copy or delete: sleep when it ends */
+/* A Power tap or a lid close on the charger that only turned the screen off (the charger rule, charger_keeps_awake):
+ * 1 until the screen comes on; the charger pulled meanwhile sleeps at once (g_unplugged, the main loop). */
+static int g_sleep_at_unplug;
+static int g_unplugged; /* take_battery saw the charger go */
 static struct pp_battery g_bat;
 static unsigned g_kms_mhz;
 static uint64_t g_last_game_exit; /* 0: no game yet this boot (the GPU module's line, PP_GPU_MODULES) */
@@ -2746,6 +2750,7 @@ static void restart(const char *why)
 
 static void screen_on(const char *why)
 {
+	g_sleep_at_unplug = 0;
 	pp_backlight_power(1);
 	pp_brightness_set(g_set.brightness);
 	pp_log_event("screen_on", "reason=%s", why);
@@ -2862,14 +2867,15 @@ static void wifi_resume_watched(void)
 
 /* ---- THE CHARGER RULE: the one place that says which sleeps the charger still keeps from happening
  * (why: "button" a Power tap in the menu, "lid" the lid in the menu, "game" a Power tap in a game,
- * "game_lid" the lid in a game, "idle" the timed sleep after the screen went off).
+ * "game_lid" the lid in a game, "idle" the timed sleep after the screen went off, "unplug" the sleep of a tap or
+ * a close that the charger kept to the screen off, once it is pulled).
  * A device that does not sleep on the charger (the fact PP_CAP_SLEEP_ON_CHARGER 0, device_facts.h:
  * the V4) never sleeps there, only its screen goes off (why: an instant wake
  * while plugged, the battery indicator kept up to date, and whether its power chip charges in suspend
- * is Unknown). One that does (1: the RG SP): every sleep a person asks for, the lid or a Power tap,
+ * is Unknown); in the menu, the charger pulled while that screen is still off sleeps at once. One that does (1:
+ * the RG SP): every sleep a person asks for, the lid or a Power tap,
  * in the menu or in a game, happens on the charger too, and Auto power off waits there
- * (suspend_cycle); the idle timers' sleep still waits while on the charger. "Sleep after screen off"
- * at Never gates every sleep, on the charger or not (checked elsewhere). */
+ * (suspend_cycle); the idle timers' sleep still waits while on the charger. */
 static int charger_keeps_awake(const char *why)
 {
 	return !pp_cap.sleep_on_charger || !strcmp(why, "idle");
@@ -3186,9 +3192,10 @@ static int enter_sleep(const char *why)
 	return 1;
 }
 
-/* A Power tap or the timer. With "Sleep after screen off" set to never, or on the charger where the
- * charger rule says so (charger_keeps_awake: always on a device that does not sleep there), only the
- * screen goes off; the sleep count then runs as after the timer. */
+/* A Power tap or the lid: sleep. On the charger where the charger rule says so
+ * (charger_keeps_awake: always on a device that does not sleep there) only the screen goes off, and the charger
+ * pulled while it is still off sleeps at once ("unplug", the main loop); the sleep count runs meanwhile as after
+ * the timer. */
 static void sleep_or_screen_off(const char *why)
 {
 	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake(why); /* the charger rule */
@@ -3200,7 +3207,7 @@ static void sleep_or_screen_off(const char *why)
 		pp_log_event("screen_off", "reason=%s no_sleep=update", why);
 		return;
 	}
-	if (g_set.sleep_after_s >= 0 && !charging) {
+	if (!charging) {
 		if (pp_fsc_busy()) {
 			/* Files is copying or deleting: the screen goes dark now, the sleep comes when it
 			 * ends (the main loop). A key before then turns the screen on and calls it off. */
@@ -3220,13 +3227,13 @@ static void sleep_or_screen_off(const char *why)
 	g_power_down_at = 0;
 	if (!g_idle.screen_off) pp_backlight_power(0);
 	pp_idle_screen_off_now(&g_idle, idle_now());
-	pp_log_event("screen_off", "reason=%s no_sleep=%s", why, charging ? "charging" : "never");
+	g_sleep_at_unplug = 1;
+	pp_log_event("screen_off", "reason=%s no_sleep=charging", why);
 }
 
 /* The lid as an input switch (input.h), on a device whose fact says it has one (PP_CAP_LID; then
- * input_evdev.c takes the node with SW_LID, and none on a model without a lid: nothing here acts). Closed: sleep now, or
- * with "Sleep after" at never only the screen off, as a Power tap does (the charger: its rule,
- * charger_keeps_awake). Opened: the screen on, if it is off. */
+ * input_evdev.c takes the node with SW_LID, and none on a model without a lid: nothing here acts). Closed: sleep now,
+ * as a Power tap does (the charger: its rule, charger_keeps_awake). Opened: the screen on, if it is off. */
 static void lid_change(int closed)
 {
 	g_lid_closed = closed;
@@ -3265,15 +3272,12 @@ static int g_game_dark;      /* in a game: re-sleeps given up with the lid close
 static enum sleep_result g_game_sleep_r; /* the last game sleep's result (the sleep loop) */
 static void loop_interrupted(const char *why);
 
-/* What keeps a game's sleep from happening (game_sleep), for the lid (lid 1) or a Power tap:
- * "never" ("Sleep after screen off" at Never), "charging" (on the charger, where the charger rule says
- * so: a device that does not sleep on the charger, PP_CAP_SLEEP_ON_CHARGER 0), or NULL. The battery is
- * read only where the charger could keep it awake, before Never is looked at, as the V4 always did. */
+/* What keeps a game's sleep from happening (game_sleep), for the lid (lid 1) or a Power tap: "charging" (on the
+ * charger, where the charger rule says so: a device that does not sleep on the charger, PP_CAP_SLEEP_ON_CHARGER 0), or
+ * NULL. The battery is read only where the charger could keep it awake. */
 static const char *game_sleep_gate(int lid)
 {
-	int charging = charger_keeps_awake(lid ? "game_lid" : "game") && plugged_now();
-	if (g_set.sleep_after_s < 0) return "never";
-	return charging ? "charging" : NULL;
+	return charger_keeps_awake(lid ? "game_lid" : "game") && plugged_now() ? "charging" : NULL;
 }
 
 /* After a game's wake, in the device's order (PP_GAME_WAKE_LIGHT_FIRST): the light, unless re-sleeps
@@ -3290,8 +3294,8 @@ static void game_wake_light(void)
  * carries on after the wake (on the H700 also stopped for the write of mem, so that no GPU job is in
  * flight then: PP_GPU_RUNTIME_STATUS, kernel_h700_mainline.h); its ALSA driver recovers the suspended PCM (snd_pcm_recover on
  * -ESTRPIPE, in the pinned RetroArch). The game keeps the display: the
- * kernel's resume puts its last frame back. With sleep set to
- * never, or on the charger where the charger rule says so, the tap does nothing in a game. After
+ * kernel's resume puts its last frame back. On the charger where the charger rule
+ * says so, the tap does nothing in a game. After
  * the power-off alarm the game is asked to stop, so it saves, and the menu powers off once it has.
  * After a wake, the device's order (PP_GAME_WAKE_LIGHT_FIRST): the V4 sets up the sound, then the
  * light; the RG SP the light first, as the menu's own wake, because the mixer writes wait for the
@@ -3389,9 +3393,8 @@ static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t
 
 /* The lid during a game, on a device whose fact says it has one
  * (PP_CAP_LID; run_game calls game_lid_tick and game_lid_back only then): a close is the Power tap's
- * game sleep (game_sleep: sleep_enter reason=game_lid), by its rules: with "Sleep after screen off"
- * at Never, or on the charger where the charger rule says so, it is skipped (game_sleep_skipped
- * reason=<never|charging> by=lid) and the game carries on; nothing while the game is being stopped,
+ * game sleep (game_sleep: sleep_enter reason=game_lid), by its rules: on the charger where the charger rule says
+ * so it is skipped (game_sleep_skipped reason=charging by=lid) and the game carries on; nothing while the game is being stopped,
  * as for a tap. An opening does nothing, except turn the light back on after re-sleeps given up with
  * the lid closed. The state is kept in g_lid_closed, as the menu's (put right after every sleep by
  * lid_sync), so a bounce sleeps once: the events behind the close are dropped by the sleep's flush
@@ -3437,7 +3440,7 @@ static void game_lid_tick(pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
 /* The game's end. The light back on if the game left it off (unless the power-off alarm's stop:
  * the screen stays off). The lid's remembered state "open", as the menu's screen is lit again: a lid
  * still closed now is acted on at once by the menu's loop as any close (lid_tick: sleep, or on the
- * charger or at Never the screen off), as when a game ignored the lid; one open, nothing. */
+ * charger the screen off), as when a game ignored the lid; one open, nothing. */
 static void game_lid_back(void)
 {
 	if (g_game_dark && !g_poweroff_after_game) pp_backlight_power(1);
@@ -4088,7 +4091,10 @@ static int take_battery(void)
 	struct pp_battery b;
 	pp_status_get(&b);
 	if (pp_battery_same(&b, &g_bat) && b.mv == g_bat.mv) return 0;
-	if (g_bat.valid && pp_battery_plugged(&b) != pp_battery_plugged(&g_bat)) pp_idle_touch(&g_idle, idle_now());
+	if (g_bat.valid && pp_battery_plugged(&b) != pp_battery_plugged(&g_bat)) {
+		pp_idle_touch(&g_idle, idle_now());
+		g_unplugged = !pp_battery_plugged(&b);
+	}
 	g_bat = b;
 	pp_ui_set_battery(&b);
 	return 1;
@@ -4460,6 +4466,14 @@ int main(void)
 		if ((g_settings_loaded || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) && pp_usc_notice_poll(pp_now_ms()) &&
 		    !g_idle.screen_off)
 			dirty = 1;
+		if (g_unplugged) { /* a tap or a close the charger kept to the screen off: its sleep now */
+			g_unplugged = 0;
+			if (g_sleep_at_unplug && g_idle.screen_off) {
+				g_sleep_at_unplug = 0;
+				sleep_or_screen_off("unplug");
+				dirty = 1;
+			}
+		}
 		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_holds_idle()) pp_idle_touch(&g_idle, idle_now());
 		else if (g_sleep_after_files) {
 			g_sleep_after_files = 0;

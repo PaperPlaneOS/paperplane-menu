@@ -12,7 +12,7 @@ void pp_idle_init(struct pp_idle *st, uint64_t now, int screen_off_s, int sleep_
 void pp_idle_configure(struct pp_idle *st, int screen_off_s, int sleep_after_s)
 {
 	st->screen_off_s = screen_off_s < 0 ? 0 : screen_off_s;
-	st->sleep_after_s = sleep_after_s < 0 ? PP_IDLE_SLEEP_NEVER : sleep_after_s;
+	st->sleep_after_s = sleep_after_s < 0 ? 0 : sleep_after_s;
 }
 
 static uint64_t after(uint64_t from, int seconds)
@@ -22,7 +22,7 @@ static uint64_t after(uint64_t from, int seconds)
 
 static void start_sleep_count(struct pp_idle *st, uint64_t now)
 {
-	st->sleep_due_ms = st->sleep_after_s < 0 ? UINT64_MAX : after(now, st->sleep_after_s);
+	st->sleep_due_ms = after(now, st->sleep_after_s);
 }
 
 enum pp_idle_action pp_idle_input(struct pp_idle *st, uint64_t now)

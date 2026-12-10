@@ -720,7 +720,7 @@ class TestSystemsSettingsAndPower(Base):
 
     def test_screen_off_then_any_key_wakes_and_does_nothing_else(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        settings_file(self.games, "screen_off_s=15\nsleep_after_s=never\n")
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=900\n")
         # 10 ms a second: off after 150 ms.
         r = self.menu.go("wait\nsnap on\nwaitlog screen_off after_s=15\npress A\nsnap woke\nwaitlog screen_on reason=key\n"
                          "press A\nsnap opened\nquit\n",
@@ -734,7 +734,7 @@ class TestSystemsSettingsAndPower(Base):
         self.assertEqual(self.pixels("on"), self.pixels("woke"))  # the waking A opened nothing
         self.assertNotEqual(self.pixels("woke"), self.pixels("opened"))
         self.assertNotIn("power_off", out)
-        self.assertNotIn("host sleep", out)  # sleep after screen off: never
+        self.assertNotIn("host sleep", out)  # sleep after screen off: 15 m, past the test
 
     def test_power_tap_sleeps_by_default_and_hold_asks(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -820,15 +820,15 @@ class TestSystemsSettingsAndPower(Base):
         self.assertNotIn("power_off", out)
         self.assertEqual(self.pixels("before"), self.pixels("after"))
 
-    def test_sleep_never_makes_a_tap_turn_the_screen_off(self):
+    def test_the_longest_sleep_delay_a_tap_sleeps_at_once(self):
+        """Sleep after screen off times only the sleep after the timer's screen off: a Power tap sleeps at once."""
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        settings_file(self.games, "sleep_after_s=never\n")
-        r = self.menu.go("wait\nsnap on\npress POWER\nwaitlog screen_off reason=button\npress A\nsnap woke\nquit\n",
-                         env={"PP_FAKE_SLEEP": "1"})
+        settings_file(self.games, "sleep_after_s=900\n")
+        r = self.menu.go("wait\nsnap on\npress POWER\nwaitlog sleep_wake\nsnap woke\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("screen_off reason=button no_sleep=never", r.stdout)
-        self.assertNotIn("host sleep", r.stdout)
-        self.assertIn("screen_on reason=key", r.stdout)
+        self.assertIn("sleep_enter reason=button", r.stdout)
+        self.assertIn("host sleep", r.stdout)
+        self.assertNotIn("no_sleep", r.stdout)
         self.assertEqual(self.pixels("on"), self.pixels("woke"))
 
     def test_sleep_refused_falls_back_to_screen_off(self):
@@ -895,9 +895,41 @@ class TestSystemsSettingsAndPower(Base):
         self.assertIn("screen_off reason=button no_sleep=charging", r.stdout)
         self.assertNotIn("host sleep", r.stdout)
 
+    def test_a_tap_on_the_charger_sleeps_once_unplugged(self):
+        """A device that does not sleep on the charger (the V4): a Power tap there turns the screen off; the charger
+        pulled while it is still off sleeps at once, whatever Sleep after screen off says. A screen the timer turned
+        off on the charger keeps the timer's rule: the sleep count from the unplug."""
+        import threading
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "screen_off_s=0\nsleep_after_s=900\n")
+        battery(self.sysfs, 50, "Charging", 1)
+        t = threading.Timer(1.0, lambda: battery(self.sysfs, 50, "Discharging", 0))
+        t.start()
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button no_sleep=charging\n"
+                         "waitlog sleep_enter reason=unplug\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"}, timeout=40)
+        t.join()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertLess(out.index("battery pct=50 status=discharging"), out.index("sleep_enter reason=unplug"))
+        self.assertIn("host sleep", out)
+        # The timer's screen off on the charger: unplugged, Sleep after screen off (3 s here) counts from then.
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=300\n")
+        battery(self.sysfs, 50, "Charging", 1)
+        t = threading.Timer(1.0, lambda: battery(self.sysfs, 50, "Discharging", 0))
+        t.start()
+        r = self.menu.go("wait\nwaitlog screen_off after_s=15\nwaitlog battery pct=50 status=discharging\nwaitlog sleep_enter\n"
+                         "waitlog sleep_wake\nquit\n", env={"PP_IDLE_MS_PER_S": "10", "PP_FAKE_SLEEP": "1"}, timeout=40)
+        t.join()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertNotIn("reason=unplug", out)
+        t_unplug = int(re.search(r"^(\d+) battery pct=50 status=discharging", out, re.M).group(1))
+        t_sleep = int(re.search(r"^(\d+) sleep_enter reason=idle", out, re.M).group(1))
+        self.assertGreaterEqual(t_sleep - t_unplug, 2900, out)
+
     def test_idle_clock_restarts_after_a_game(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        settings_file(self.games, "screen_off_s=300\nsleep_after_s=never\n")
+        settings_file(self.games, "screen_off_s=300\nsleep_after_s=900\n")
         # 3 ms a second: screen off after 900 ms. The stand-in game runs 8 s, much longer.
         r = self.menu.go("wait\npress A\nwait\npress A\nsleep 300\nquit\n",
                          env={"PP_IDLE_MS_PER_S": "3", "FAKE_RA_MODE": "wait"})
@@ -5093,7 +5125,7 @@ class TestFiles(Base):
         self.assertNotIn("files_cancel", r.stdout, "the waking A did nothing else")
 
     def test_idle_timers_wait_for_a_copy(self):
-        settings_file(self.games, "screen_off_s=30\nsleep_after_s=never\n")
+        settings_file(self.games, "screen_off_s=30\nsleep_after_s=900\n")
         # 10 ms a second: the screen would go off 300 ms after the last key; the copy takes about 1.5 s.
         r = self.go(self.copy_big_script("waitfiles\nwaitlog screen_off after_s=30\nquit\n"),
                     env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_IDLE_MS_PER_S": "10"})
@@ -5669,7 +5701,7 @@ class TestXfer(WifiCase):
         self.keep("xfer-failed", "74-xfer-card-not-ready")
 
     def test_idle_timers_held_while_open(self):
-        settings_file(self.games, "screen_off_s=15\nsleep_after_s=never\n")
+        settings_file(self.games, "screen_off_s=15\nsleep_after_s=900\n")
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
         r = self.go(XFER_ON + "sleep 800\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -6157,7 +6189,7 @@ class TestUpdateOnline(WifiCase):
 
     def test_idle_timers_held_while_downloading(self):
         """The screen-off timer does not run while a download runs (10 ms a second: off after 600 ms otherwise)."""
-        settings_file(self.games, "screen_off_s=60\nsleep_after_s=never\n")
+        settings_file(self.games, "screen_off_s=60\nsleep_after_s=900\n")
         env = {"FAKE_DL_TERM": "1", "PP_IDLE_MS_PER_S": "10"}
         r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 1500\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -7042,9 +7074,9 @@ class TestChargerFact(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("screen_off after_s=15", r.stdout)
         self.assertNotIn("sleep_enter", r.stdout)
-        settings_file(self.games, "sleep_after_s=never\n")
-        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button\nquit\n", env=dict(env, PP_FAKE_SLEEP="1"))
-        self.assertIn("screen_off reason=button no_sleep=never", r.stdout)
+        settings_file(self.games, "sleep_after_s=900\n")  # the timers only: a tap sleeps at once
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env=dict(env, PP_FAKE_SLEEP="1"))
+        self.assertRegex(r.stdout, r"sleep_enter reason=button .* plugged=1 status=charging\n")
 
     def test_on_the_alarm_waits_on_the_charger(self):
         settings_file(self.games, "sleep_poweroff_s=300\n")
@@ -7105,14 +7137,14 @@ class TestLidInAGameFact(Base):
         self.assertIn("host audio_setup", dark)
         self.assertNotIn("host backlight on", dark)  # the light stays off with the lid closed
         self.assertIn("screen_on reason=lid", out[out.index("game_wake"):])
-        settings_file(self.games, "sleep_after_s=never\n")
+        settings_file(self.games, "sleep_after_s=900\n")  # the timers only: the close sleeps the game at once
         with open(self.lid, "w") as fh:
             fh.write("0\n")
-        r = self.menu.go(self.script("ingame waitlog game_sleep_skipped\n"), env=dict(self.facts(1), FAKE_RA_MODE="wait",
-                                                                                     PP_FAKE_SLEEP="1"))
+        r = self.menu.go(self.script("ingame waitlog game_wake\n"), env=dict(self.facts(1), FAKE_RA_MODE="wait",
+                                                                            PP_FAKE_SLEEP="1"))
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_sleep_skipped reason=never by=lid\n", r.stdout)
-        self.assertNotIn("sleep_enter", r.stdout)
+        self.assertRegex(r.stdout, r"sleep_enter reason=game_lid ")
+        self.assertNotIn("game_sleep_skipped", r.stdout)
 
 
 class TestR36S(WifiCase):
@@ -8074,11 +8106,11 @@ class TestButtonSounds(Base):
         self.assertLessEqual(at, 4410, out)
 
     def test_released_at_screen_off_and_a_sleep_kept_again_after(self):
-        """Screen off (a Power tap with sleep at never) closes the device; the key that turns the screen on opens it
+        """Screen off (the timer, the sleep 15 m later: past the test) closes the device; the key that turns the screen on opens it
         again. A sleep closes it before the suspend; after the wake it opens again, cold (the codec slept)."""
-        self.settings("sleep_after_s=never\n")
-        r = self.go("waitall\nwaitlog uisound_open\npress POWER\nwaitlog uisound_close why=screen_off\nsleep 200\n"
-                    "press A\nwaitlog screen_on reason=key\nsleep 300\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.settings("screen_off_s=15\nsleep_after_s=900\n")
+        r = self.go("waitall\nwaitlog uisound_open\nwaitlog uisound_close why=screen_off\nsleep 200\n"
+                    "press A\nwaitlog screen_on reason=key\nsleep 300\nquit\n", env={"PP_FAKE_SLEEP": "1", "PP_IDLE_MS_PER_S": "10"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         off = out.index("uisound_close why=screen_off")

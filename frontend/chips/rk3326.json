@@ -87,7 +87,8 @@
     "hotkey_name": "F",
     "lid_menu": [],
     "charger_menu": [
-      "  On the charger it never sleeps: the screen only goes off."
+      "  On the charger it never sleeps: the screen only goes off. Unplugged after a Power tap,",
+      "  it sleeps at once."
     ],
     "game_buttons": [
       "  F+Start back to the menu. F+L2 save state. F+R2 load state.",

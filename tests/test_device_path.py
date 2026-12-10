@@ -308,7 +308,7 @@ class Device(unittest.TestCase):
 
     def test_screen_off_and_wake_through_bl_power(self):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "w") as fh:
-            fh.write("screen_off_s=5\nsleep_after_s=never\nclock=off\n")  # the clock would change the frame
+            fh.write("screen_off_s=5\nsleep_after_s=900\nclock=off\n")  # the clock would change the frame
         bl = os.path.join(self.shim, "sys/class/backlight/backlight/bl_power")
         self.start()
         self.wait_for("folder_read items=2")

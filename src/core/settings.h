@@ -16,15 +16,13 @@ enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
 
 /* Three timers in a chain: screen off after screen_off_s with no key, then suspend to RAM
  * sleep_after_s later (never while on the charger), then power off once asleep for
- * sleep_poweroff_s (an RTC alarm set before the suspend). A Power tap sleeps at once. */
-#define PP_SLEEP_NEVER (-1)
-
+ * sleep_poweroff_s (an RTC alarm set before the suspend, any suspend). A Power tap or the lid sleeps at once. */
 struct pp_settings {
 	int volume;           /* 0..20 */
 	int brightness;       /* 1..10 */
 	int screen_off_s;     /* 0 is never */
-	int sleep_after_s;    /* after the screen went off. 0 is at once, PP_SLEEP_NEVER never: then
-	                         nothing suspends, and a Power tap only turns the screen off */
+	int sleep_after_s;    /* after the screen went off by screen_off_s: 0 at once, 1 m (the default), 5 m or 15 m. A
+	                         Power tap or the lid sleeps at once */
 	int sleep_poweroff_s; /* "Auto power off": 0 is never. Time asleep before powering off; 5 m, 10 m,
 	                         15 m (the default), 30 m, 1 h, 2 h, 4 h or 8 h */
 	int power_button;     /* enum pp_power_button: what holding Power does */

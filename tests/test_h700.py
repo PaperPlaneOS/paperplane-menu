@@ -1462,8 +1462,8 @@ class TestAutoPowerOff(Sleepy):
 
 
 class TestGameSleep(Sleepy):
-    """Sleep in a game, on for everyone, by the V4's rules: not on the charger, not with "Sleep after screen off"
-    at Never."""
+    """Sleep in a game, on for everyone, by the V4's rules: not on the charger where the charger rule says so;
+    "Sleep after screen off" times only the menu's sleep after its timer's screen off."""
 
     SCRIPT = ("wait\nwaitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\n"
               "ingame sleep 900\ningame down POWER\nsnap after\nquit\n")  # Power is ignored 0.7 s after a wake
@@ -1527,13 +1527,14 @@ class TestGameSleep(Sleepy):
             self.assertIn("asking the game to stop: Power held", out, kw)
             self.assertIn("game_exit rc=0", out, kw)
 
-    def test_with_sleep_at_never_the_tap_does_nothing(self):
+    def test_with_the_longest_sleep_delay_the_tap_sleeps_at_once(self):
         self.games_in("GBA", "Game.gba")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=never\n")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=900\n")
         r = self.go(self.SCRIPT, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_sleep_skipped reason=never", r.stdout)
-        self.assertNotIn("host sleep", r.stdout)
+        self.assertIn("sleep_enter reason=game ", r.stdout)
+        self.assertIn("game_wake slept=1 ", r.stdout)
+        self.assertNotIn("game_sleep_skipped", r.stdout)
         self.assertIn("asking the game to stop: Power held", r.stdout)
 
 
@@ -1732,36 +1733,25 @@ class TestLidInGame(Sleepy):
         self.assertEqual(out.count("asking the game to stop: Power held"), 1)  # the script's last hold only
         self.assertGreaterEqual(int(re.search(r"game_exit rc=0 ran_ms=(\d+)", out).group(1)), 3000)
 
-    def test_at_never_skipped_as_the_tap_and_the_menu_is_right_after(self):
-        """Only Never skips, on the charger too."""
-        out = self.play("ingame lid 1\ningame waitlog game_sleep_skipped reason=never by=lid\ningame lid 0\n"
-                        "ingame waitlog lid_event value=0\ningame down POWER\ningame up POWER\n", env={"PP_FAKE_SLEEP": "1"},
-                        settings="sleep_after_s=never\n", after="game_sleep_skipped reason=never by=power")
-        self.assertIn("lid_event value=1 g_lid=0 acted=skipped\ngame_sleep_skipped reason=never by=lid\n",
-                      "\n".join(events_of(out, "lid_event", "game_sleep_skipped")) + "\n")
-        self.assertIn("lid_event value=0 g_lid=1 acted=none", out)
-        self.assertIn("game_sleep_skipped reason=never by=power", out)
-        self.assertNotIn("note host sleep", out)
-        self.assertNotIn("sleep_enter", out)
-        self.assertNotIn("flushed=1", out)  # taken in the game, not dropped at its end
+    def test_with_the_longest_sleep_delay_the_close_sleeps_at_once(self):
+        """Sleep after screen off times only the menu's timers: a close in a game sleeps at once."""
+        out = self.play("ingame lid 1\ningame lid 0\n", env={"PP_FAKE_SLEEP": "1"}, settings="sleep_after_s=900\n")
+        self.assertEqual(out.count("sleep_enter reason=game_lid "), 1)
+        self.assertIn("game_wake slept=1 ", out)
+        self.assertNotIn("game_sleep_skipped", out)
         self.assert_menu_left_alone(out)
 
-    def test_at_never_the_game_ends_with_the_lid_closed(self):
-        """The menu then does what it does for a closed lid: at Never the screen off."""
-        # The game ends by itself (about 1.3 s) with the lid closed: a Power hold would power off (resume into game).
+    def test_with_the_longest_sleep_delay_the_game_ends_with_the_lid_closed_the_menu_sleeps(self):
+        """At 15 m as at any value: re-sleeps given up, the game ends with the lid closed, the menu sleeps at once."""
         self.games_in("GBA", "Game.gba")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=never\n")
-        r = self.go(self.LAUNCH + "ingame lid 1\ningame sleep 300\nwaitlog screen_off reason=lid no_sleep=never\nquit\n",
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=900\n")
+        r = self.go(self.LAUNCH + "ingame lid 1\ningame sleep 300\nwaitlog sleep_enter reason=lid \nquit\n",
                     env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1", "FAKE_RA_WAIT": "60", "FAKE_RA_END_RC": "0"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
-        self.assertIn("game_sleep_skipped reason=never by=lid", out)
+        self.assertNotIn("game_sleep_skipped", out)
         back = self.after_exit(out)
-        # The worker's steps after the game (worker.c: the log rotation at its first flush, then the GAMES sync, whose
-        # line is a test boot's) may log their lines between.
-        self.assertRegex(back, r"lid closed\n(?:\d+ (?:log_prune|games_sync) [^\n]*\n)*.*screen_off reason=lid no_sleep=never\n")
-        self.assertNotIn("flushed=1", out)
-        self.assertNotIn("note host sleep", out)
+        self.assertRegex(back, r"lid closed\n(?:\d+ (?:log_prune|games_sync) [^\n]*\n)*.*sleep_enter reason=lid ")
 
     def test_the_game_ends_with_the_lid_closed_the_menu_sleeps(self):
         """After re-sleeps given up the game can end with the lid closed: the menu sleeps, as for a close."""
@@ -1778,16 +1768,12 @@ class TestLidInGame(Sleepy):
         # line is a test boot's) may log their lines between.
         self.assertRegex(back, r"lid closed\n(?:\d+ (?:log_prune|games_sync) [^\n]*\n)*.*sleep_enter reason=lid ")
 
-    def test_sleep_at_never_skipped_as_the_tap_the_menu_turns_the_screen_off(self):
-        out = self.play("ingame lid 1\ningame waitlog game_sleep_skipped reason=never by=lid\ningame lid 0\n",
-                        env={"PP_FAKE_SLEEP": "1"}, settings="sleep_after_s=never\n", after="lid_event value=0")
-        self.assertIn("lid_event value=1 g_lid=0 acted=skipped", out)
-        self.assertIn("game_sleep_skipped reason=never by=lid", out)
-        self.assertNotIn("note host sleep", out)
-        self.assert_menu_left_alone(out)
-        r = self.go("wait\nlid 1\nwaitlog screen_off reason=lid no_sleep=never\nquit\n", env={"PP_FAKE_SLEEP": "1"})  # the menu's own close, at Never
-        self.assertIn("screen_off reason=lid no_sleep=never", r.stdout)
-        self.assertNotIn("sleep_enter", r.stdout)
+    def test_with_the_longest_sleep_delay_the_menu_s_close_sleeps(self):
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=900\n")
+        r = self.go("wait\nlid 1\nwaitlog sleep_enter reason=lid \nquit\n", env={"PP_FAKE_SLEEP": "1"})  # the menu's own close
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("sleep_enter reason=lid ", r.stdout)
+        self.assertNotIn("no_sleep", r.stdout)
 
     def test_auto_power_off_from_a_lid_sleep(self):
         self.games_in("GBA", "Game.gba")
@@ -1824,7 +1810,7 @@ class TestLidInGame(Sleepy):
 class TestCharger(Sleepy):
     """Sleep on the charger: every sleep a person asks for, the
     lid or a Power tap, in the menu or in a game, happens on the charger too; the idle timers' sleep
-    still waits there; "Never" still gates everything; Auto power off waits while on the charger;
+    still waits there; Auto power off waits while on the charger;
     sleep_enter and sleep_woke say plugged=; a wake with the lid closed sleeps again."""
 
     LAUNCH = TestLidInGame.LAUNCH
@@ -1898,20 +1884,20 @@ class TestCharger(Sleepy):
                               settings="screen_off_s=5\nsleep_after_s=0\n")
         self.assertRegex(out, r"sleep_enter reason=idle .* plugged=0 status=\w+\n")
 
-    def test_never_still_gates_the_lid_and_the_tap(self):
-        never = "sleep_after_s=never\n"
-        out = self.run_script("wait\npress POWER\nwaitlog screen_off reason=button no_sleep=never\npress A\nlid 1\n"
-                              "waitlog screen_off reason=lid no_sleep=never\nquit\n", env={"PP_FAKE_SLEEP": "1"}, settings=never)
-        self.assertIn("screen_off reason=button no_sleep=never", out)
-        self.assertIn("screen_off reason=lid no_sleep=never", out)
-        self.assertNotIn("sleep_enter", out)
+    def test_the_sleep_delay_gates_neither_the_lid_nor_the_tap(self):
+        """Sleep after screen off times only the timers' sleep: on the charger a tap and a close sleep at once, in the
+        menu and in a game."""
+        longest = "sleep_after_s=900\n"
+        out = self.run_script("wait\npress POWER\nwaitlog sleep_wake\nsleep 800\nlid 1\nwaitlog sleep_enter reason=lid \nquit\n",
+                              env={"PP_FAKE_SLEEP": "1"}, settings=longest)
+        self.assertIn("sleep_enter reason=button ", out)
+        self.assertIn("sleep_enter reason=lid ", out)
+        self.assertNotIn("no_sleep", out)
         write(self.lid, "0\n")
-        out = self.run_script(self.LAUNCH + "ingame down POWER\ningame up POWER\ningame lid 1\n"
-                              "ingame waitlog game_sleep_skipped reason=never by=lid\ningame lid 0\n" +
-                              self.HOLD_AFTER.format("lid_event value=0"), env={"PP_FAKE_SLEEP": "1"}, settings=never, game=True)
-        self.assertIn("game_sleep_skipped reason=never by=power", out)
-        self.assertIn("game_sleep_skipped reason=never by=lid", out)
-        self.assertNotIn("sleep_enter", out)
+        out = self.run_script(self.LAUNCH + "ingame down POWER\ningame up POWER\n" + self.HOLD, env={"PP_FAKE_SLEEP": "1"},
+                              settings=longest, game=True)
+        self.assertIn("sleep_enter reason=game ", out)
+        self.assertNotIn("game_sleep_skipped", out)
 
     def test_auto_power_off_waits_on_the_charger(self):
         out = self.run_script("wait\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "rtc1,1"},
@@ -2071,10 +2057,10 @@ class TestChargerAndLidFactsOff(Sleepy):
         after = out[out.index("note host sleep"):]
         self.assertLess(after.index(" light_set "), after.index("note host h700_audio_setup"))
         self.assertRegex(out, r"game_wake slept=1 monotonic_ms=\d+ cnt=\? audio_ms=\d+\n")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=never\n")
-        out = self.run_with(self.LAUNCH + "ingame down POWER\ningame up POWER\n" + self.HOLD_AFTER.format("game_sleep_skipped"), off,
-                            {"PP_FAKE_SLEEP": "1"}, game=True)
-        self.assertIn("game_sleep_skipped reason=never\n", out)
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=900\n")  # the timers only
+        out = self.run_with(self.LAUNCH + "ingame down POWER\ningame up POWER\n" + self.HOLD, off, {"PP_FAKE_SLEEP": "1"}, game=True)
+        self.assertIn("sleep_enter reason=game ", out)
+        self.assertNotIn("game_sleep_skipped", out)
 
 
 
@@ -2285,7 +2271,7 @@ class TestTestLog(Sleepy):
 
     def test_the_lid_in_a_game(self):
         """A plain boot: the lid's sleep in a game has the V4's keys, its reason game_lid; a re-sleep
-        and a skip on the charger log as always; nothing else is new."""
+        on the charger and at Never logs as always; nothing else is new."""
         self.games_in("GBA", "Game.gba")
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=0\n")
         script = TestLidInGame.LAUNCH + "ingame lid 1\n" + TestLidInGame.HOLD
@@ -2306,11 +2292,11 @@ class TestTestLog(Sleepy):
         self.assertRegex(r.stdout, r"sleep_woke by=power asleep_s=-?\d+ plugged=1 status=discharging\n")
         self.assert_none_gated(r.stdout)
         write(self.lid, "0\n")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=never\n")
-        script = TestLidInGame.LAUNCH + "ingame lid 1\n" + TestLidInGame.HOLD_AFTER.format("game_sleep_skipped")  # no sleep
-        r = self.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1"}, timeout=40)
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_after_s=900\n")  # the timers only: it sleeps
+        r = self.go(script, env={"FAKE_RA_MODE": "wait", "PP_FAKE_SLEEP": "1,lid"}, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_sleep_skipped reason=never by=lid\n", r.stdout)
+        self.assertIn("sleep_enter reason=game_lid ", r.stdout)
+        self.assertNotIn("game_sleep_skipped", r.stdout)
         self.assert_none_gated(r.stdout)
 
     def test_auto_power_off_runs_the_same(self):

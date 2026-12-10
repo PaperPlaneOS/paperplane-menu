@@ -1277,7 +1277,7 @@ def _settings_values(c):
 @scene("settings-extremes")
 def _settings_extremes(c):
     few_systems(c)
-    c.settings("volume=0\nbrightness=10\nscreen_off_s=0\nsleep_after_s=never\nsleep_poweroff_s=28800\npower_button=off\n"
+    c.settings("volume=0\nbrightness=10\nscreen_off_s=0\nsleep_after_s=900\nsleep_poweroff_s=28800\npower_button=off\n"
                "clock=12\ntime_zone=Pacific/Kiritimati\ngame_video=off\ngame_video_audio=on\ntheme=hangar-grid\n"
                "accent=amber\nresume_game=off\nbutton_sounds=off\n")
     general = c.tabs()[0][1]
