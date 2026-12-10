@@ -22,7 +22,6 @@
 #include "battery.h"
 #include "carousel.h"
 #include "device_facts.h"
-#include "diag_logs.h"
 #include "display.h"
 #include "cjk.h"
 #include "draw.h"
@@ -1856,9 +1855,8 @@ static char **game_environment(void)
 		if (!strncmp(environ[i], "PP_TURN_LOG=", 12)) continue;
 		env[k++] = environ[i];
 	}
-	/* A panel mounted a quarter turn (turn.h): RetroArch's turn pass timed (its patch 0011's PP_TURN line) on a test
-	 * boot or with Diagnostic logs on. */
-	if (g_display && pp_display_scanout(g_display)->turn && (pp_testlog || pp_diag_on())) env[k++] = (char *)"PP_TURN_LOG=1";
+	/* Test boots only: RetroArch's turn timing drains the GPU twice a frame. */
+	if (g_display && pp_display_scanout(g_display)->turn && pp_testlog) env[k++] = (char *)"PP_TURN_LOG=1";
 	if (g_fresh_start) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
