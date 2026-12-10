@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: PaperPlane's update installer (its ppupdate), its release file and the boot control record's
- * result, as the menu reads them. Pure: tests/unit/update_test.c. GPL-2.0-only, see LICENSE.
+ * result, as the menu reads them. Pure: tests/unit/update_test.c.
  *
  * ppupdate's interface (PaperPlane's packages/ppupdate; its messages on stderr start "ppupdate: "):
  *   ppupdate check [GAMES_DIR]    one line: "found VERSION PATH" (PATH is the rest of the line and may hold spaces),

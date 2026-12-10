@@ -1,4 +1,5 @@
-/* PaperPlane menu: the pictures PortMaster's ports bring (port_art.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the pictures PortMaster's ports bring (port_art.h). */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

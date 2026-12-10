@@ -1,4 +1,5 @@
-/* PaperPlane menu: time zones (tz.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: time zones (tz.h). */
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>

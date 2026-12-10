@@ -215,7 +215,8 @@ def po_quote(s):
     return '"' + s.replace("\n", "\\n") + '"'
 
 
-HEADER = """# The PaperPlane menu's texts. GPL-2.0-only, see LICENSE.
+HEADER = """# SPDX-License-Identifier: GPL-3.0-or-later
+# The PaperPlane menu's texts.
 # Made by scripts/lang_pot.py from src/: do not edit.
 msgid ""
 msgstr ""

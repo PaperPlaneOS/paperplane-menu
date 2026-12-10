@@ -1,4 +1,5 @@
-/* PaperPlane menu: battery and charger, from /sys/class/power_supply. GPL-2.0-only.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: battery and charger, from /sys/class/power_supply.
  *
  * On this device: battery/capacity,
  * battery/status ("Discharging", and "Charging" with ac/online=1 on the charger),

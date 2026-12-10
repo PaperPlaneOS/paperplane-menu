@@ -1,4 +1,5 @@
-/* PaperPlane menu: PaperPlane's Wi-Fi sleep hook, on the device. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: PaperPlane's Wi-Fi sleep hook, on the device.
  * posix_spawn (vfork in musl), so a large menu process costs nothing to copy. The wait
  * polls; a ppwifi that outlives it is left running and reaped on a later call. */
 #include <errno.h>

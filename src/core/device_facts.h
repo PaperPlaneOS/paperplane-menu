@@ -1,4 +1,5 @@
-/* PaperPlane menu: the device's facts, read at run time. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the device's facts, read at run time.
  *
  * PaperPlane's builder writes /etc/paperplane-device on every image: PP_KEY='value' lines from the
  * device's devices/<name>/device.json (PaperPlane's image/common.py, DEVICE_FACT_KEYS; each

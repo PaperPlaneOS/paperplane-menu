@@ -1,4 +1,5 @@
-/* Unit tests: ra_config. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: ra_config. */
 #include "ra_config.h"
 #include "unit.h"
 

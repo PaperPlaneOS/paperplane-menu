@@ -1,6 +1,6 @@
 /* PaperPlane menu: glyphs for the wide (CJK) characters the menu's Latin fonts lack, from a glyph file mapped on the
- * first one drawn. GPL-2.0-only, see LICENSE; the glyph file and the built-in glyphs are bitmaps of Noto Sans SC
- * (SIL Open Font License 1.1, fonts/OFL-NotoSansSC.txt), made by scripts/build_cjk.py.
+ * first one drawn. The glyph file and the built-in glyphs are bitmaps of Noto Sans SC (SIL Open Font License 1.1,
+ * fonts/OFL-NotoSansSC.txt), made by scripts/build_cjk.py.
  *
  * A wide character takes two columns of the menu's text grid (draw.h pp_utf8_cols), with the file or without it. Its
  * glyph is a 24 x 24 cell beside the 12 x 24 font and a 32 x 32 cell beside the 16 x 32 font; the larger text steps

@@ -1,4 +1,5 @@
-/* PaperPlane menu: the left stick as a d-pad. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the left stick as a d-pad.
  *
  * On every device whose joypad reports a left stick (ABS_X and ABS_Y with a range; the R36S: -1800..1800, flat 32)
  * the stick moves the menu as the d-pad does; the right stick does nothing. A device without stick

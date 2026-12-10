@@ -1,8 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: drawing for the Art Book Next systems screen (src/features/carousel.h): anti-aliased text from
  * glyph atlases, premultiplied pictures, translucent bars. Everything draws into pp_frame at the
  * screen's size (pp.h pp_screen); nothing here runs before the first frame, or at all with a Hangar
- * theme. The files are made at build time (scripts/build_theme.py; formats in scripts/theme/).
- * GPL-2.0-only, see LICENSE. */
+ * theme. The files are made at build time (scripts/build_theme.py; formats in scripts/theme/). */
 #ifndef PP_GFX_H
 #define PP_GFX_H
 

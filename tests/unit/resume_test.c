@@ -1,4 +1,5 @@
-/* Unit tests: resume. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: resume. */
 #include "resume.h"
 #include "settings.h"
 #include "unit.h"

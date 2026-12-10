@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Linux 7.2 code every chip shares (kernel_mainline.h): the display's card by its driver's name,
  * BusyBox's modprobe, the GPU's thread, the GPU's idle wait before a sleep and the shader cache's check. Each chip's
  * own is kernel_<chip>_mainline.c. Built into the host tests too (PP_SYSFS stands in for /sys; no program is run
- * without $PP_GPU_MODPROBE). Nothing here runs before the first frame. GPL-2.0-only, see LICENSE. */
+ * without $PP_GPU_MODPROBE). Nothing here runs before the first frame. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

@@ -1,4 +1,5 @@
-/* Unit tests: net_mask (the kernel log after a game on a test boot). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: net_mask (the kernel log after a game on a test boot). */
 #include "net_mask.h"
 #include "unit.h"
 

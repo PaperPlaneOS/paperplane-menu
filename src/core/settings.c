@@ -1,4 +1,5 @@
-/* PaperPlane menu: settings. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: settings. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

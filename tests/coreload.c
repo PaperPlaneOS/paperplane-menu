@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Loads each core with the image's own loader and libraries, binds every symbol at once
  * (RTLD_NOW), and calls retro_api_version, retro_get_system_info, retro_init and
- * retro_deinit. Test only, see tests/load_cores_image.sh. GPL-2.0-only, see LICENSE. */
+ * retro_deinit. Test only, see tests/load_cores_image.sh. */
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <stdio.h>

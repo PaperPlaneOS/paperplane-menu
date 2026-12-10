@@ -1,4 +1,5 @@
-/* Unit tests: stand-in files for the tests (unit.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: stand-in files for the tests (unit.h). */
 #include "settings.h"
 #include "unit.h"
 

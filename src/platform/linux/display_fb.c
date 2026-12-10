@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the display through /dev/fb0 or a KMS dumb buffer, by raw ioctl (no libdrm).
- * GPL-2.0-only, see LICENSE.
  *
  * fb0, the DRM driver's fbdev emulation, is the default: it is on screen when the frontend starts (the text menu draws
  * through it), and drawing needs open, two ioctls and mmap, with no master and no mode set. When the last DRM client

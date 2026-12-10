@@ -1,4 +1,5 @@
-/* Unit tests: hints. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: hints. */
 #include "hints.h"
 #include "keyboard.h"
 #include "layout.h"

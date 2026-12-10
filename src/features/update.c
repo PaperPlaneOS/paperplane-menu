@@ -1,5 +1,5 @@
-/* PaperPlane menu: ppupdate's output, the release file and the boot control result (update.h). GPL-2.0-only, see
- * LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: ppupdate's output, the release file and the boot control result (update.h). */
 #include <string.h>
 
 #include "update.h"

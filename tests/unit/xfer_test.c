@@ -1,4 +1,5 @@
-/* Unit tests: xfer. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: xfer. */
 #include "qrcodegen.h"
 #include "xfer.h"
 #include "unit.h"

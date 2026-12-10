@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Input test, a screen that shows every button and stick as the device reports them.
- * GPL-2.0-only, see LICENSE.
  *
  * Layout: L2 L1 and R1 R2 at the top, the d-pad on the left, X Y A B in a diamond on the right, the sticks' row, a row
  * of Select, F (PP_F_NAME), Start, L3 and R3, and a row of Vol + and Vol -; a button lights in the accent colour while

@@ -1,4 +1,5 @@
-/* Unit tests: tz. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: tz. */
 #include "settings.h"
 #include "tz.h"
 #include "unit.h"

@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: platform.h's and kernel_mainline.h's hooks, each the chip's own (chip.h). Every build that links
- * both chips' code (the device's, the host's). GPL-2.0-only, see LICENSE. */
+ * both chips' code (the device's, the host's). */
 #include "chip.h"
 #include "kernel_mainline.h"
 #include "platform.h"

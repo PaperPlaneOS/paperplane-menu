@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu tests: a libretro core that shows which buttons players 1 and 2 hold (tests/smoke_retroarch_pads.sh).
  * Each frame it reads both players' joypads as a bit mask and, when either changed (and on its first frame), writes
  * "PADS p1=<mask> p2=<mask>" to stderr; and player 1's two sticks, "STICKS lx=<x> ly=<y> rx=<x> ry=<y>" when one
  * changed. It saves a 4-byte state, so RetroArch's save state hotkey has something to
- * write. No game needed. GPL-2.0-only, see LICENSE. The libretro API's few values it uses, as libretro.h has them
+ * write. No game needed. The libretro API's few values it uses, as libretro.h has them
  * (API version 1). */
 #include <stdbool.h>
 #include <stddef.h>

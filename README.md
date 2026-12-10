@@ -107,6 +107,8 @@ The full tier needs the five settings above. Run it on its own, not beside a bui
 
 ## Licence
 
-The menu is licensed under GPL-2.0-only; see `LICENSE`. Third-party components, including RetroArch and the cores,
-are listed in `THIRD_PARTY.md`. The Snes9x, PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for
-non-commercial use only; `PP_NONCOMMERCIAL=0 sh scripts/frontend.sh build quick` builds without them.
+The menu is licensed under GPL-3.0-or-later; see `LICENSE`. Third-party components, including RetroArch and the cores,
+are listed in `THIRD_PARTY.md`. PaperPlane's kernel patches, device trees and U-Boot changes stay under GPL-2.0, and its
+patches to other projects follow those projects' licences (PaperPlane's README). The Snes9x, PicoDrive and ParaLLEl N64
+cores and the Art Book Next theme are for non-commercial use only;
+`PP_NONCOMMERCIAL=0 sh scripts/frontend.sh build quick` builds without them.

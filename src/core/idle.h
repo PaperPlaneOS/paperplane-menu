@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what happens when nobody presses anything. Pure: the caller passes the
- * time and the charging state, and acts on the answer. GPL-2.0-only, see LICENSE.
+ * time and the charging state, and acts on the answer.
  *
  * In the menu only. While a game runs the menu does not see the game's buttons, so the
  * caller restarts the clock with pp_idle_input() when the game ends.

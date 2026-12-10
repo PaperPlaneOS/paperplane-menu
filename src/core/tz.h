@@ -1,4 +1,5 @@
-/* PaperPlane menu: time zones. Pure: no I/O, no environment. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: time zones. Pure: no I/O, no environment.
  *
  * The RTC and the system clock hold UTC. Local time is UTC plus the
  * offset that a zone's rule gives at that moment. Each zone carries its rule as a POSIX TZ

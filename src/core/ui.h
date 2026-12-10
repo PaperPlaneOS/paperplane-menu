@@ -1,5 +1,5 @@
-/* PaperPlane menu: screens. Draws into pp_frame. No I/O except reading worker results.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: screens. Draws into pp_frame. No I/O except reading worker results. */
 #ifndef PP_UI_H
 #define PP_UI_H
 

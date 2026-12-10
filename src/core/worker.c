@@ -1,4 +1,5 @@
-/* PaperPlane menu: the worker thread. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the worker thread.
  *
  * Starts after the first frame has been drawn, before main opens the input devices, and does,
  * in order: mount GAMES, read settings, find which systems have games, hardware setup (no card

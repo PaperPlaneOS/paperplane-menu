@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The menu's unit tests (make unit): one file a module, tests/unit/<module>_test.c, each test a function
  * test_<what>(void) that main.c runs in its order. CHECK, CHECK_EQ and CHECK_STR count a check and print a failed one
  * with its file and line; main.c prints the count and exits 1 when any failed. helpers.c: stand-in files under a
- * folder (g_dir). With the RK3326 as the chip (chip.c's default). GPL-2.0-only, see LICENSE. */
+ * folder (g_dir). With the RK3326 as the chip (chip.c's default). */
 #ifndef PP_UNIT_H
 #define PP_UNIT_H
 

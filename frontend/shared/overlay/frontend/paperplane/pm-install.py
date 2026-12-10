@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-# PaperPlane menu: Settings > Install PortMaster (src/features/ports.c). GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane menu: Settings > Install PortMaster (src/features/ports.c).
 #
 # Puts PortMaster's latest release into Roms/PORTS on GAMES, as PortMaster's own install page says
 # for a custom firmware without it: the release's PortMaster.zip unpacked there, so that the folder

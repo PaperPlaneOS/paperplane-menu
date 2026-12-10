@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Wi-Fi screen in Settings, and the Settings row's value.
- * GPL-2.0-only, see LICENSE.
  *
  * The screen never waits: every action starts a ppwifi command (wifi.h) that returns at once,
  * and the screen shows what ppwifi's files say, read every WSC_POLL_MS while it is open. What

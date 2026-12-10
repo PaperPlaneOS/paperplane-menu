@@ -1,4 +1,5 @@
-/* PaperPlane menu: system icons, original artwork (art/icons/icons.py). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: system icons, original artwork (art/icons/icons.py).
  *
  * The icons are in the binary, run-length coded (src/features/icons_data.h): one set per size in
  * PP_ICON_SIZES, all drawn from the same shapes. An icon is decoded the first time it is asked for

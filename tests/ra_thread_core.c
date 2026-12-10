@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A libretro core for tests/smoke_retroarch_resume.sh: a 64x48 frame each retro_run and its sound from a thread of its
  * own, as Flycast's emulation thread with threaded rendering pushes it: from the first retro_run to retro_unload_game,
  * in short batches without a pause, so that a quit's save always finds a push under way. A small state it can save and
- * load. Test only. GPL-2.0-only, see LICENSE. */
+ * load. Test only. */
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>

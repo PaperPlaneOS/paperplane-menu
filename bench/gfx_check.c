@@ -1,7 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu, test only (make gfx-check, tests/run_tests_linux.sh): the NEON row loops give the same bytes
  * as the C ones (gfx_rows.h), and the whole-frame copy (pp_blit_full) the same scanout bytes as blit.c's pp_blit,
- * both orientations. aarch64 only (the arm64 container). Exit 0 when every byte matches.
- * GPL-2.0-only, see LICENSE. */
+ * both orientations. aarch64 only (the arm64 container). Exit 0 when every byte matches. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

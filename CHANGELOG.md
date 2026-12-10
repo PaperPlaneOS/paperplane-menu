@@ -4,6 +4,9 @@ What changed in the PaperPlane menu, newest first.
 
 ## Unreleased
 
+### Changed
+- **Licence:** the menu and its media helper are now GPL-3.0-or-later (they were GPL-2.0-only).
+
 ### Added
 - **Background:** Settings > Appearance > Background sets the menu's colours: Charcoal (as before), Black or Slate,
   or the light White, Off-white or Beige, with dark text and light bars everywhere the menu draws (Art Book Next's

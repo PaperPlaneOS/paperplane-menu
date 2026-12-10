@@ -1,6 +1,6 @@
 # Third-party components
 
-The PaperPlane menu and its media helper are licensed under GPL-2.0-only; see `LICENSE`. Third-party components
+The PaperPlane menu and its media helper are licensed under GPL-3.0-or-later; see `LICENSE`. Third-party components
 keep their own licences. `third_party/pins.json` pins the menu's own sources; PaperPlane's package recipes pin
 RetroArch and the cores.
 

@@ -1,4 +1,5 @@
-/* PaperPlane menu: what the menu can run. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: what the menu can run.
  *
  * Extensions are a subset of each core's own valid_extensions (the pinned
  * source in third_party/pins.json), plus zip for cartridges, which RetroArch unpacks.

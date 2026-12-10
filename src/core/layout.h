@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the layout, one description of where the shared parts of every screen go,
  * made once from the screen's size and the fonts when the display opens (screen.c). Drawing
- * reads it; nothing is laid out per frame. GPL-2.0-only, see LICENSE.
+ * reads it; nothing is laid out per frame.
  *
  * Two steps, so that a theme can later place and style the regions: a style (struct
  * pp_layout_style: margins, gaps, paddings, counts; pp_layout_style_default is the built-in one) and the

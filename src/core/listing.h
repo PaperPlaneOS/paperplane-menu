@@ -1,4 +1,5 @@
-/* PaperPlane menu: reading and sorting a folder. No display, no threads. GPL-2.0-only. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: reading and sorting a folder. No display, no threads. */
 #ifndef PP_LISTING_H
 #define PP_LISTING_H
 

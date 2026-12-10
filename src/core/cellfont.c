@@ -1,4 +1,5 @@
-/* PaperPlane menu: the cell fonts' glyph files (cellfont.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the cell fonts' glyph files (cellfont.h). */
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>

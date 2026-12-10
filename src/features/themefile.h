@@ -1,7 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a carousel theme's file (theme.txt in its folder): every value a theme chooses for the carousel
  * screen (src/features/carousel.h), as data. The parser is small, strict and bounded: a file it does not take whole is
- * refused whole (the menu then draws Hangar - List). No code is ever loaded from a theme folder. GPL-2.0-only, see
- * LICENSE.
+ * refused whole (the menu then draws Hangar - List). No code is ever loaded from a theme folder.
  *
  * Format: "key = value" lines, "# comment" lines and blank lines; "[all]" starts the keys for the whole theme,
  * "[shape W:H]" (W, H 1..64) those of one screen shape, and a per-shape key in [all] is every shape's default.

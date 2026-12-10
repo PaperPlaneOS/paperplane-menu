@@ -1,4 +1,5 @@
-/* PaperPlane menu: the systems page as a grid of icons. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the systems page as a grid of icons. */
 #ifndef PP_GRID_H
 #define PP_GRID_H
 

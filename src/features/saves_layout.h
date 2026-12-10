@@ -1,4 +1,5 @@
-/* PaperPlane menu: saves and states by system. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: saves and states by system.
  *
  * RetroArch keeps a game's in-game saves in GAMES/Saves/<system>/ and its states in GAMES/States/<system>/, <system>
  * being the folder the game's system has under Roms/ (systems.h). The menu names both in each launch's runtime file

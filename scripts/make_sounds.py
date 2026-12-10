@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Makes the menu's button sounds, src/features/uisound_data.h. Nothing is read: every sample is computed here.
 
 Usage: python3 -I scripts/make_sounds.py              write src/features/uisound_data.h
        python3 -I scripts/make_sounds.py --check      exit 1 if the file differs from what this script makes
        python3 -I scripts/make_sounds.py --wav DIR    also write each sound as DIR/<name>.wav, to listen to
 
-The sounds are PaperPlane's own (GPL-2.0-only, as the menu): short damped tones, mono, 44100 Hz, signed 16 bit.
+The sounds are PaperPlane's own (GPL-3.0-or-later, as the menu): short damped tones, mono, 44100 Hz, signed 16 bit.
 Each starts with a raised-cosine attack and ends at exactly zero, so a stream that starts or stops around one has
 no step. Peaks are soft (-13 to -17 dBFS); the codec's volume applies on top."""
 import math
@@ -63,7 +64,8 @@ SOUNDS = [
 
 def header():
     lines = [
-        "/* PaperPlane menu: the button sounds' samples. GPL-2.0-only, see LICENSE.",
+        "/* SPDX-License-Identifier: GPL-3.0-or-later */",
+        "/* PaperPlane menu: the button sounds' samples.",
         " * Made by scripts/make_sounds.py (do not edit; run it again): mono, 44100 Hz, signed 16 bit, each ending at 0. */",
         "#ifndef PP_UISOUND_DATA_H",
         "#define PP_UISOUND_DATA_H",

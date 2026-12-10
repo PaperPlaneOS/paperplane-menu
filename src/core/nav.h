@@ -1,4 +1,5 @@
-/* PaperPlane menu: moving through a grid. Pure: no I/O, no drawing. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: moving through a grid. Pure: no I/O, no drawing. */
 #ifndef PP_NAV_H
 #define PP_NAV_H
 

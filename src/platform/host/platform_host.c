@@ -1,4 +1,5 @@
-/* PaperPlane menu: stand-ins for host tests. Records calls in the log. GPL-2.0-only. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: stand-ins for host tests. Records calls in the log. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

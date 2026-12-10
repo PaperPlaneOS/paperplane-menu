@@ -1,10 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what Linux 7.2 gives every chip PaperPlane runs it on, the same way on each: the display's card by
  * its driver's name, the GPU's modules loaded with BusyBox's modprobe on a thread of their own after the first frame,
  * Panfrost's runtime PM waited on before a sleep, Mesa's shader cache on GAMES, RetroArch's lines in a test boot's
  * log. Included by each chip's header (kernel_rk3326_mainline.h: Makefile PLATFORM=rk3326, the A10 Mini V4 and the
  * R36S; kernel_h700_mainline.h: PLATFORM=h700, the Anbernic H700 handhelds) after its own names: PP_GPU_DEVICE, the
  * GPU's platform device. The code is kernel_mainline.c; each chip's own is kernel_<chip>_mainline.c. Nothing here runs
- * before the first frame. GPL-2.0-only, see LICENSE.
+ * before the first frame.
  *
  * Kernel facts are from the pinned linux-7.2 tree. */
 #ifndef PP_KERNEL_MAINLINE_H

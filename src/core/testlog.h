@@ -1,4 +1,5 @@
-/* PaperPlane menu: a test boot, on every platform. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: a test boot, on every platform.
  *
  * A test boot has the word pp_testlog=1 on the kernel's command line: the last pp_testlog= word
  * decides, and it is on only for exactly pp_testlog=1 (as PaperPlane's testlog_on in its scripts:

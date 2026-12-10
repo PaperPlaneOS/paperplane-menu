@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """PLATFORM=rk3326 (the A10 Mini V4 and the R36S on Linux 7.2; src/chip/rk3326/kernel_rk3326_mainline.h) on its host build: the
 kernel's module sets loaded with BusyBox's modprobe (a stand-in program here), the GPU's and the DDR's governors, the
 shader cache's random pool, the early KMS hand-over, and the test-boot lines and files ("test boots only").
 make host, then python3 -I tests/test_rk3326.py. Uses test_menu.py's stand-ins (fake display, scripted buttons,
 stand-in RetroArch). With pp_testlog=1 each launch logs gpu_state at=launch, at=handover and at=exit, mixer at launch
 and exit, ra_page_cache at the hand-over, RetroArch's wanted lines as ra_log, and keeps each game's RetroArch log as
-retroarch-<boot>-<game>.txt; without it, none of these. GPL-2.0-only, see LICENSE."""
+retroarch-<boot>-<game>.txt; without it, none of these."""
 import os
 import sys
 import unittest

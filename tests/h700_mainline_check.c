@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PLATFORM=h700's device code (src/platform/linux/input_evdev.c with the gpio-keys table, the lid switch and the
  * headphone jack, src/chip/h700/kernel_h700_mainline.c, src/platform/linux/display_fb.c and src/core/blit.c) against a
  * stand-in mainline kernel: open, opendir and ioctl are wrapped (-Wl,--wrap), so the input nodes, fb0, the mixer, the
@@ -7,8 +8,7 @@
  * Linux 7.2's core does for the calls the tone makes; one child stalls it as the codec does with its DAC switch off.
  * The nodes are the RG SP's under ROCKNIX, with the upstream gamepad node in
  * place of ROCKNIX's joypad (src/chip/h700/kernel_h700_mainline.h). Linux only: make h700-mainline-check, run by
- * tests/run_tests_linux.sh. Exits 0 when every check passes.
- * GPL-2.0-only, see LICENSE. */
+ * tests/run_tests_linux.sh. Exits 0 when every check passes. */
 #include <dirent.h>
 #include <poll.h>
 #include <pthread.h>

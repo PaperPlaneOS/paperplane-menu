@@ -1,4 +1,5 @@
-# PaperPlane menu. GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane menu.
 # host: the menu with a fake display and scripted buttons, for the host tests. unit: the pure parts, tested on the host.
 # device: run scripts/build_menu.sh, which calls `make device` inside the Alpine image.
 #

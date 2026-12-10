@@ -1,10 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: light, sound, CPU and wake alarm on an H700 handheld with the mainline kernel
  * (Makefile PLATFORM=h700), its GPU's modules, and its test mode (pp_hwtest=1). The RK3326's are in platform_linux.c
  * and kernel_rk3326_mainline.c, the 7.2 code both chips share in kernel_mainline.c.
  * The facts and their labels are in kernel_h700_mainline.h.
  * Built into the host tests too, with PP_SYSFS for /sys; the mixer and the tone only on the device
- * and in tests/h700_mainline_check.c. Nothing here runs before the first frame. GPL-2.0-only, see
- * LICENSE. */
+ * and in tests/h700_mainline_check.c. Nothing here runs before the first frame. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

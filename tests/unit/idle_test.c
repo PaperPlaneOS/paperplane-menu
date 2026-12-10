@@ -1,4 +1,5 @@
-/* Unit tests: idle. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: idle. */
 #include "idle.h"
 #include "unit.h"
 

@@ -1,4 +1,5 @@
-/* PaperPlane menu: network details masked in a log written to GAMES. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: network details masked in a log written to GAMES. */
 #ifndef PP_NET_MASK_H_
 #define PP_NET_MASK_H_
 

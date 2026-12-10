@@ -1,4 +1,5 @@
-/* PaperPlane menu: a test boot, on every platform (testlog.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: a test boot, on every platform (testlog.h). */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>

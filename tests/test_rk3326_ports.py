@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Ports (src/features/ports.h) on PLATFORM=rk3326's host build (the RK3326 on Linux 7.2): what differs from the H700's
 (kernel_rk3326_mainline.h "Ports"): this device's controller line and ids, and the panel's 180-degree turn for SDL
 unless pp_rotate=0. loop and squashfs by BusyBox's modprobe as on the H700 (the modules on the root). The rest is
@@ -6,7 +7,7 @@ test_ports.py's (the same code).
 
   make host
   python3 -I tests/test_rk3326_ports.py
-GPL-2.0-only, see LICENSE."""
+"""
 import os
 import sys
 import unittest

@@ -1,4 +1,5 @@
-/* Unit tests: device_facts. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: device_facts. */
 #include "battery.h"
 #include "device_facts.h"
 #include "wifi.h"

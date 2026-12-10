@@ -1,6 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the screen's size, read when the display opens, the frame drawn at that
- * size (pp.h pp_screen, draw.h pp_frame) and the layout made for it (layout.h).
- * GPL-2.0-only, see LICENSE. */
+ * size (pp.h pp_screen, draw.h pp_frame) and the layout made for it (layout.h). */
 #include <stdlib.h>
 
 #include "draw.h"

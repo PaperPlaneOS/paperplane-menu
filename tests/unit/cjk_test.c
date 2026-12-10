@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: wide characters (cjk.h) in the text grid: their columns, line breaks, drawing with and without the glyph
- * file, and the file's reader. GPL-2.0-only, see LICENSE. */
+ * file, and the file's reader. */
 #include "cjk.h"
 #include "draw.h"
 #include "unit.h"

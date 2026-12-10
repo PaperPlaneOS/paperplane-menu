@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: resume into game. The marker GAMES/PaperPlane/resume/resume.txt, written by
  * the menu once RetroArch has saved the resume state (its resume patch, PaperPlane's 0003) at a Power hold or
- * at Power off delay in a game, read and removed at the next start. GPL-2.0-only, see LICENSE. */
+ * at Power off delay in a game, read and removed at the next start. */
 #ifndef PP_RESUME_H
 #define PP_RESUME_H
 

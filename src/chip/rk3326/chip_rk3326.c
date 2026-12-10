@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the RK3326's table (chip.h): the A10 Mini V4 and the R36S on PaperPlane's Linux 7.2. Each value's
- * evidence is in kernel_rk3326_mainline.h, or with the comment here. GPL-2.0-only, see LICENSE. */
+ * evidence is in kernel_rk3326_mainline.h, or with the comment here. */
 #include "chip.h"
 #include "input.h"
 #include "kernel_rk3326_mainline.h"

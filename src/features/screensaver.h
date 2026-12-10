@@ -1,5 +1,5 @@
-/* PaperPlane menu: the screensaver, Settings > General > Screensaver delay and Screensaver sound. GPL-2.0-only, see
- * LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the screensaver, Settings > General > Screensaver delay and Screensaver sound.
  *
  * After Screensaver delay with no key on a screen it may cover (ui.h pp_ui_calm), the game clips on the card play full
  * screen, one after another, each played once to its end; each pick is at random among them all, never the clip just

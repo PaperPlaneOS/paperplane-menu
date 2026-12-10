@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Art Book Next screen's pixel loops in C and NEON, and the full-frame copy
- * (gfx_rows.h). GPL-2.0-only, see LICENSE. */
+ * (gfx_rows.h). */
 #include <string.h>
 
 #include "display.h"

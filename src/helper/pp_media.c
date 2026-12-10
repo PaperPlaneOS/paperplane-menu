@@ -1,4 +1,5 @@
-/* pp-media: box art and preview clips for the PaperPlane menu. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* pp-media: box art and preview clips for the PaperPlane menu.
  *
  * A separate process, so that a damaged file can only end this one, and so that the menu's
  * own binary and its first frame stay as they were. Started by the menu the first time

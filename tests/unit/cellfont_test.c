@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: the cell fonts (cellfont.h), with Rounded's file name: the file's reader, drawing from it (anti-aliased, clipped, each step's cell),
- * and the Classic font again when it is set back. A missing file: tests/test_menu.py (the file is tried once a run). GPL-2.0-only, see LICENSE. */
+ * and the Classic font again when it is set back. A missing file: tests/test_menu.py (the file is tried once a run). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>

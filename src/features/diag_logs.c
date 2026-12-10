@@ -1,4 +1,5 @@
-/* PaperPlane menu: Settings > General > Diagnostic logs (diag_logs.h). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: Settings > General > Diagnostic logs (diag_logs.h).
  *
  * Linked with the logs' code (Makefile SRC_LOGS): the worker runs it, never before the first frame. */
 #include <dirent.h>

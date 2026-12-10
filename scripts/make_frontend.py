@@ -433,8 +433,8 @@ def pack(chip, args, cfg=None, pins=None):
         # the image does not depend on it.
         "logo": "off",
         "image_status": c["status"].format(model=model, cores=len(cores)),
-        "licence": "Menu and pp-media: GPL-2.0-only; the menu has Project Nayuki's QR Code generator (MIT); pp-media "
-                   "links ffmpeg (LGPL-2.1-or-later), zlib and tinyalsa (BSD-3-Clause). RetroArch: GPL-3.0-or-later. "
+        "licence": "Menu and pp-media: GPL-3.0-or-later; the menu has Project Nayuki's QR Code generator (MIT); "
+                   "pp-media links ffmpeg (LGPL-2.1-or-later), zlib and tinyalsa (BSD-3-Clause). RetroArch: GPL-3.0-or-later. "
                    "Cores: various, some non-commercial. See THIRD_PARTY.md. The libraries, Mesa and the "
                    "kernel modules are PaperPlane's (its THIRD_PARTY.md).",
         # What of the image is non-commercial (NONCOMMERCIAL_CORES, the theme), also in NONCOMMERCIAL.txt on it; empty

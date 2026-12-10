@@ -1,4 +1,5 @@
-/* PaperPlane menu: which game in a folder has box art or a clip. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: which game in a folder has box art or a clip. */
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>

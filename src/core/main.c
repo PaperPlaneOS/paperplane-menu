@@ -1,4 +1,5 @@
-/* PaperPlane menu: start, main loop, game launch. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: start, main loop, game launch.
  *
  * Order on purpose: the first frame goes out before anything reads the card. Scrolling only
  * touches memory: the worker thread does every read from the card, the status thread reads

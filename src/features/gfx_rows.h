@@ -1,9 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Art Book Next screen's pixel loops (gfx.c), one row at a time, in plain C and
  * in NEON (aarch64), and the full-frame copy to the panel its moving frames use.
  * The C and NEON versions give the same bytes: weights are 0..255 and every product is
  * divided by 255 with the same rounding, (t + 128 + ((t + 128) >> 8)) >> 8. Results keep the frame's
  * top byte at 0. pp_row_* is NEON on an aarch64 device build and C elsewhere (the host build, or
- * PP_GFX_C). GPL-2.0-only, see LICENSE. */
+ * PP_GFX_C). */
 #ifndef PP_GFX_ROWS_H
 #define PP_GFX_ROWS_H
 

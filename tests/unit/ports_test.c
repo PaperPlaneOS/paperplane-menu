@@ -1,4 +1,5 @@
-/* Unit tests: ports. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: ports. */
 #include "ports.h"
 #include "unit.h"
 

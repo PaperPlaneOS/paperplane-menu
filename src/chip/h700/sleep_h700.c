@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what the sleep lines record on PLATFORM=h700, and its test words
- * (sleep_h700.h). GPL-2.0-only, see LICENSE. */
+ * (sleep_h700.h). */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

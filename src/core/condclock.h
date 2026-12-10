@@ -1,4 +1,5 @@
-/* PaperPlane menu: timed waits that a step of the wall clock can't stretch. GPL-2.0-only.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: timed waits that a step of the wall clock can't stretch.
  *
  * PaperPlane's time sync steps CLOCK_REALTIME, by hours if the RTC was wrong.
  * pthread_cond_timedwait times out on the condition's clock, CLOCK_REALTIME unless set, so a

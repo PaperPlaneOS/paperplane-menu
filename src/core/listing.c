@@ -1,4 +1,5 @@
-/* PaperPlane menu: reading and sorting a folder. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: reading and sorting a folder.
  *
  * vfat gives the type in d_type without a stat (fs/fat/dir.c), so a listing of thousands
  * of files is one getdents stream with no per-file reads. */

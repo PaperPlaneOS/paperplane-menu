@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu, build tool only (never shipped): one pixel size of a TrueType font into the menu's
- * glyph atlas file (src/features/gfx.h, PPFONT1), code points 32..255. GPL-2.0-only, see LICENSE.
+ * glyph atlas file (src/features/gfx.h, PPFONT1), code points 32..255.
  *
  *   ppfont FONT.ttf PX OUT.ppf GAMMA_X1000 [CPS]
  *

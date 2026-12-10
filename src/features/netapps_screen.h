@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Tailscale and Syncthing screens in Settings > Network, and their rows' values.
- * GPL-2.0-only, see LICENSE.
  *
  * Tailscale: the switch, a status line, then the sign-in QR code and link while not signed in, or the name and the
  * address on the tailnet; X signs out (asked first). Syncthing: the switch, a status line, then Sync now, Folders,

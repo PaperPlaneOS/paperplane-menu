@@ -1,5 +1,5 @@
-/* PaperPlane menu: button hints in two colours (hints.h). Written for this menu.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: button hints in two colours (hints.h). Written for this menu. */
 #include <string.h>
 
 #include "hints.h"

@@ -1,7 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # PaperPlane (every chip): a PSP game in standalone PPSSPP (PaperPlane's ppsspp-standalone package, packed in
 # /frontend/paperplane/ppsspp), started by the menu with Settings > PSP emulator at Standalone (src/features/psp_sa.h).
-# GPL-2.0-only, see LICENSE.
 #
 #   run-ppsspp.sh GAME
 #

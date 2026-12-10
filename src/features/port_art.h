@@ -1,4 +1,5 @@
-/* PaperPlane menu: the pictures PortMaster's ports bring, for the Ports list. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the pictures PortMaster's ports bring, for the Ports list.
  *
  * Roms/PORTS holds the scripts the list shows and one folder per port. A port's folder has port.json (PortMaster's
  * format 4: "items" names the port's scripts and its folder, "attr"."image" its pictures) and gameinfo.xml

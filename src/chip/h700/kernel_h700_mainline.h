@@ -1,8 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: an H700 handheld (Makefile PLATFORM=h700: the Anbernic RG SP and RG34XX) and what the mainline
  * kernel gives it: Linux 7.2 with ROCKNIX's H700 patch series, built by PaperPlane. Included by this chip's own
  * sources only (src/chip/h700/): the shared code reads the chip's values from its table (chip_h700.c, chip.h) at run
- * time, one pp-menu for every chip. What both 7.2 chips share is kernel_mainline.h, included below. GPL-2.0-only,
- * see LICENSE. */
+ * time, one pp-menu for every chip. What both 7.2 chips share is kernel_mainline.h, included below. */
 #ifndef PP_KERNEL_H700_MAINLINE_H
 #define PP_KERNEL_H700_MAINLINE_H
 

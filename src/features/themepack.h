@@ -1,7 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a carousel theme's pack: one file per screen size with the theme's pictures and fonts in it, so the
  * card opens one file for them, not one for each (on the RG SP each small file cost up to ~20 ms at boot). Made by
  * scripts/build_theme.py; the theme file names it (files.pack) and its items (files.art, files.logo, files.font).
- * GPL-2.0-only, see LICENSE.
  *
  * Format, little-endian:
  *   0    8       "PPPACK1\0" (1: the format's version)

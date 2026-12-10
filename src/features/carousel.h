@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a carousel systems screen, drawn from a theme folder (Settings > Theme: "Art Book
  * Next" is the first such theme): the systems' artwork as a row of stripes, the selected
  * one in the middle with its logo, a line with its name and game count, the clock, the status and the
@@ -5,7 +6,7 @@
  * and its timing, the files) is the theme file's (themefile.h); this file holds no theme's values. Pure
  * drawing into pp_frame from a list of entries; the theme file, its pictures and fonts are read on a
  * thread of its own, so nothing here waits for the card. Nothing here runs before the first frame, or at
- * all with a Hangar theme. GPL-2.0-only, see LICENSE. */
+ * all with a Hangar theme. */
 #ifndef PP_CAROUSEL_H
 #define PP_CAROUSEL_H
 

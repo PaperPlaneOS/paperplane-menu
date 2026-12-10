@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: read-ahead for the first game after a boot (readahead.h), run on the H700 only (the device's fact
- * PP_CAP_READAHEAD). GPL-2.0-only, see LICENSE.
+ * PP_CAP_READAHEAD).
  *
  * Why: the first launch after a boot reads its programs from the card, about 2 s more than a later launch.
  * Those files are read here first,

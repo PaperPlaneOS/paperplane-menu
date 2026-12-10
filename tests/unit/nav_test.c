@@ -1,4 +1,5 @@
-/* Unit tests: nav. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: nav. */
 #include "icons.h"
 #include "layout.h"
 #include "nav.h"

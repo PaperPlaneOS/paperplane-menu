@@ -1,4 +1,5 @@
-/* PaperPlane menu: PaperPlane's Wi-Fi, as the menu sees it (wifi.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: PaperPlane's Wi-Fi, as the menu sees it (wifi.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

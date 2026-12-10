@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: PaperPlane's network services around games, their switches, and what their screens read and
- * start. GPL-2.0-only, see LICENSE. */
+ * start. */
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>

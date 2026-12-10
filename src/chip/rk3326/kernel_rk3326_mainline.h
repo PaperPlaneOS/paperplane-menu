@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what Linux 7.2 gives an RK3326 handheld (Makefile PLATFORM=rk3326: the A10 Mini V4 and the R36S
  * V30 on PaperPlane's Linux 7.2 kernel). Included by pp.h when PP_KERNEL_RK3326_MAINLINE is
  * defined; what both 7.2 chips share is kernel_mainline.h, included below. The rest of this platform's device code
  * (the light, the codec's two controls, the CPU, rtc0) is platform_linux.c; the first frame is on fb0 with the panel's
- * built-in values (pp.h). GPL-2.0-only, see LICENSE.
+ * built-in values (pp.h).
  *
  * Kernel facts are from the pinned linux-7.2 tree and PaperPlane's RK3326 kernel
  * (tools/build_kernel.sh rk3326, chips/rk3326/kernel/linux.config). */

@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Prints the text of each QR code in a picture, one per line, with Apple's own reader (Core Image's
 // CIDetector, as a Mac or iPhone sees it). macOS only: tests/test_menu.py TestXfer skips it elsewhere.
-// GPL-2.0-only, see LICENSE.
 //
 //   swift tests/qr_decode.swift PICTURE.png
 import CoreImage

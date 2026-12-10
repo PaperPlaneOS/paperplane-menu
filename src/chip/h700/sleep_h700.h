@@ -1,10 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what the sleep lines record on PLATFORM=h700, and its test words. The keys
  * and their spellings are a format contract with PaperPlane's tools/h700_bootstage.py, which reads
  * them; main.c writes the lines, and makes these reads, only with the word pp_testlog=1
  * (kernel_h700_mainline.h): without it the sleep lines have the V4's keys and none of this is read. Every
  * read tolerates a missing file: "?" for a value that could not be read, "-" for one that does not
  * apply. Nothing here runs before the first frame, and nothing between a wake and its redraw but
- * the counter (pp_cnt_now). PP_SYSFS stands in for /sys in tests. GPL-2.0-only, see LICENSE. */
+ * the counter (pp_cnt_now). PP_SYSFS stands in for /sys in tests. */
 #ifndef PP_SLEEP_H700_H
 #define PP_SLEEP_H700_H
 

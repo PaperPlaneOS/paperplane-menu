@@ -1,4 +1,5 @@
-/* Unit tests: icons. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: icons. */
 #include "draw.h"
 #include "icons.h"
 #include "systems.h"

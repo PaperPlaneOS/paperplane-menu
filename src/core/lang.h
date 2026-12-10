@@ -1,4 +1,5 @@
-/* PaperPlane menu: the language of the menu's text. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the language of the menu's text.
  *
  * The English text is the key, gettext style: T("Back") is the text in the language in force, the English itself
  * when no catalogue is loaded (English, or a catalogue that could not be read) or when the catalogue has no entry for

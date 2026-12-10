@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu, build tool only (never shipped): the menu's 1-bit CJK glyph file (src/core/cjk.h, PPCJK1) from an
- * OpenType font, with FreeType's monochrome rasteriser. GPL-2.0-only, see LICENSE.
+ * OpenType font, with FreeType's monochrome rasteriser.
  *
  *   ppcjk cmap FONT              every code point of the font's Unicode cmap, one decimal a line
  *   ppcjk build FONT CPS OUT     the glyph file for the code points listed in CPS (decimal, one a line), its

@@ -1,5 +1,5 @@
-/* PaperPlane menu: battery, charger and panel timing, read off the input path.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: battery, charger and panel timing, read off the input path. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

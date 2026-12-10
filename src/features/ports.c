@@ -1,4 +1,5 @@
-/* PaperPlane menu: Ports, PortMaster's games (ports.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: Ports, PortMaster's games (ports.h). */
 #define _GNU_SOURCE /* unshare (sched.h): the TV hidden from a port's /sys */
 #include <errno.h>
 #include <fcntl.h>

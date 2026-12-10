@@ -1,4 +1,5 @@
-/* Unit tests: settings. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: settings. */
 #include "idle.h"
 #include "lang.h"
 #include "cellfont.h"

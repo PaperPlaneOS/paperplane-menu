@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the first start's theme picker's previews. On a start whose settings have no theme line
  * (worker.h pp_startup.theme_saved: no file yet, or one without it), the menu shows "Choose a theme" before the home
  * screen: a picture of the home screen in each built-in theme, side by side (src/core/ui.c draws the screen and takes
@@ -6,8 +7,7 @@
  * The pictures are the home screen as the menu draws it at the device's screen size, with made-up content, made when
  * the frontend is built (scripts/build_previews.py) and packed one pack per screen size (themepack.h):
  * PP_PREVIEW_DIR/<W>x<H>.pack, an item a theme named by its word in settings.txt (settings.h pp_view_word), each a
- * PPIMGZ1 picture (gfx.h) at the picker's size for that screen. Nothing here is read on a start with a saved theme.
- * GPL-2.0-only, see LICENSE. */
+ * PPIMGZ1 picture (gfx.h) at the picker's size for that screen. Nothing here is read on a start with a saved theme. */
 #ifndef PP_THEME_PICKER_H
 #define PP_THEME_PICKER_H
 

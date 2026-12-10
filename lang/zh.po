@@ -1,4 +1,5 @@
-# The PaperPlane menu's texts in Simplified Chinese. GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The PaperPlane menu's texts in Simplified Chinese.
 # Draft: to be reviewed by a native speaker.
 
 msgid ""

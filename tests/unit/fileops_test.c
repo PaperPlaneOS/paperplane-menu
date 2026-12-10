@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests of src/features/fileops.c: the path and name rules, protection, and every operation on a
- * folder in /tmp standing in for GAMES. GPL-2.0-only, see LICENSE. */
+ * folder in /tmp standing in for GAMES. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

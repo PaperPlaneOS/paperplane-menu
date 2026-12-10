@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu, build tool only (never shipped): a cell font file (src/core/cellfont.h, PPCELL1) from a monospaced
- * font, with FreeType. GPL-2.0-only, see LICENSE.
+ * font, with FreeType.
  *
  *   ppcells smooth FONT OUT     anti-aliased (an outline font)
  *   ppcells pixel FONT OUT      crisp, at a whole multiple of the font's pixel grid (a pixel font)

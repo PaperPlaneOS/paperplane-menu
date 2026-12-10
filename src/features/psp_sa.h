@@ -1,4 +1,5 @@
-/* PaperPlane menu: standalone PPSSPP, Settings > PSP emulator (every platform). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: standalone PPSSPP, Settings > PSP emulator (every platform).
  *
  * With "Standalone", a PSP game from the PSP list runs in PPSSPP's own program (PaperPlane's ppsspp-standalone
  * package, packed in PP_PSP_SA_DIR by scripts/make_frontend.py) in place of RetroArch with PPSSPP's core. The launcher,

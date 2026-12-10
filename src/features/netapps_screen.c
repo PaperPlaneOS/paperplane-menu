@@ -1,4 +1,5 @@
-/* PaperPlane menu: the Tailscale and Syncthing screens (netapps_screen.h). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the Tailscale and Syncthing screens (netapps_screen.h).
  *
  * Its wording. Settings > Network: the rows "Tailscale" and "Syncthing" with "Off", "On", "Sign in", "Syncing...";
  * Tailscale's hint its name and address. Tailscale: the switch row "Tailscale", the status line ("Starting...",

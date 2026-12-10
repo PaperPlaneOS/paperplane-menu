@@ -1,4 +1,5 @@
-/* PaperPlane menu: glyphs for wide (CJK) characters (cjk.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: glyphs for wide (CJK) characters (cjk.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

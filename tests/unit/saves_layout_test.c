@@ -1,5 +1,5 @@
-/* Unit tests: saves and states by system, and the options line a system keeps (src/features/saves_layout.h).
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: saves and states by system, and the options line a system keeps (src/features/saves_layout.h). */
 #include "saves_layout.h"
 #include "systems.h"
 #include "unit.h"

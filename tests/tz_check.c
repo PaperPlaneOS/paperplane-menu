@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* For tests/test_tz.py: reads "INDEX UTC" lines, prints "OFFSET" for each, from src/core/tz.c.
- * "-1 UTC POSIX" reads the rule from the line instead. GPL-2.0-only, see LICENSE. */
+ * "-1 UTC POSIX" reads the rule from the line instead. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

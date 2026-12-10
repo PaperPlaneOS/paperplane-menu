@@ -1,4 +1,5 @@
-/* PaperPlane menu: accent colour presets and background palettes. Pure: no I/O. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: accent colour presets and background palettes. Pure: no I/O.
  *
  * Two settings choose the menu's colours. "Accent colour" drives every accent use: the list's highlight bar, the
  * Settings page's highlight, the selected cell of the systems grid, the rule along the bottom of the title bar, and

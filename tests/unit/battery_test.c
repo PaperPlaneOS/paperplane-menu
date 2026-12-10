@@ -1,4 +1,5 @@
-/* Unit tests: battery. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: battery. */
 #include "battery.h"
 #include "unit.h"
 

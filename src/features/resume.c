@@ -1,5 +1,5 @@
-/* PaperPlane menu: resume into game: the marker, the core's identity, the screen file (resume.h). GPL-2.0-only, see
- * LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: resume into game: the marker, the core's identity, the screen file (resume.h). */
 #define _GNU_SOURCE /* syncfs */
 #include <errno.h>
 #include <fcntl.h>

@@ -1,4 +1,5 @@
-/* PaperPlane menu: the panel's vertical blank (vsync.h). By raw ioctl, no libdrm. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the panel's vertical blank (vsync.h). By raw ioctl, no libdrm. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

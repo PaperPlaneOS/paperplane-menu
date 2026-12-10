@@ -1,6 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: File transfer, a screen in Settings: PaperPlane's Wi-Fi file server (its ppxfer
  * and ppxferd) runs while this screen is open, and only then.
- * GPL-2.0-only, see LICENSE.
  *
  * Opening it starts "ppxfer start" (it returns at once) when Wi-Fi has an address; otherwise it
  * offers the Wi-Fi screen. It shows the address (and a QR code of it), the user and the

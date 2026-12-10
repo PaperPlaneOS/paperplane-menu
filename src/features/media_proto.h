@@ -1,4 +1,5 @@
-/* PaperPlane menu and its media helper, pp-media: what they say to each other. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu and its media helper, pp-media: what they say to each other.
  *
  * The menu starts pp-media the first time something needs decoding, never before the first frame. Pictures arrive in
  * a shared file on tmpfs ($PAPERPLANE_RUN/pp-media.shm) of MEDIA_SLOTS slots; a line on a pipe says which slot holds

@@ -1,5 +1,5 @@
-/* PaperPlane menu: LZ4 block decoding for the Art Book Next screen's files (gfx.c). GPL-2.0-only, see
- * LICENSE; the decoder itself is lz4_block.inc's (BSD-2-Clause). */
+/* PaperPlane menu: LZ4 block decoding for the Art Book Next screen's files (gfx.c). The decoder itself is
+ * lz4_block.inc's (BSD-2-Clause). */
 #ifndef PP_LZ4_DEC_H
 #define PP_LZ4_DEC_H
 /* Decodes one LZ4 block of src_len bytes into at most dst_len bytes: the bytes written, or < 0 for

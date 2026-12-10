@@ -1,4 +1,5 @@
-/* PaperPlane menu: Settings > Hotkeys, RetroArch's hotkeys as its settings files hold them. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: Settings > Hotkeys, RetroArch's hotkeys as its settings files hold them.
  *
  * Every hotkey is the hotkey button held, then the action's button. The values live in RetroArch's own files, read
  * in RetroArch's order: the root's retroarch.cfg (the image's defaults), the saved settings on GAMES

@@ -1,4 +1,5 @@
-/* PaperPlane menu: device side. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: device side.
  *
  * Mixer access is by ioctl on /dev/snd/controlC0 rather than through amixer or libasound,
  * so that changing the volume reads nothing from the card. The RK3326's control names and volume

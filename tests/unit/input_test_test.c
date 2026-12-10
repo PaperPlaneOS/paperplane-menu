@@ -1,4 +1,5 @@
-/* Unit tests: input_test. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: input_test. */
 #include "input_test.h"
 #include "unit.h"
 

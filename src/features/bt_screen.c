@@ -1,4 +1,5 @@
-/* PaperPlane menu: the Bluetooth screen (bt_screen.h). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the Bluetooth screen (bt_screen.h).
  *
  * Its wording: the switch row "Bluetooth" On/Off, the status line ("Turning on...", "Turning off...", "Scanning...",
  * "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect.", "Restart needed"), the

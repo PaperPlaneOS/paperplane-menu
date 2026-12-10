@@ -1,5 +1,5 @@
-/* netapps.c: the network services' switches as saved on GAMES, and nothing without the services in the image.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* netapps.c: the network services' switches as saved on GAMES, and nothing without the services in the image. */
 #include "netapps.h"
 #include "unit.h"
 

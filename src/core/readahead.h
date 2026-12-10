@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: read-ahead for the first game after a boot, on a device whose fact PP_CAP_READAHEAD says so (the
- * callers check it; the list is readahead.c's, the H700's). GPL-2.0-only, see LICENSE.
+ * callers check it; the list is readahead.c's, the H700's).
  *
  * One low-priority thread reads, in small pieces, the files a launch reads from the card, so the first launch finds
  * them in the page cache as later launches do. It starts once the sound set-up, the GPU module's load and the worker's

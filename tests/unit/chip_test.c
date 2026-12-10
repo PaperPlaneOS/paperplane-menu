@@ -1,4 +1,5 @@
-/* Unit tests: the chips' tables (chip.h: one pp-menu for every chip). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: the chips' tables (chip.h: one pp-menu for every chip). */
 #include <string.h>
 
 #include "chip.h"

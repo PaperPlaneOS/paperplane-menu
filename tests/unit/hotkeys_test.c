@@ -1,4 +1,5 @@
-/* Unit tests: hotkeys (Settings > Hotkeys). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: hotkeys (Settings > Hotkeys). */
 #include "chip.h"
 #include "hotkeys.h"
 #include "unit.h"

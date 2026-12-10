@@ -1,4 +1,5 @@
-/* PaperPlane menu: software drawing into the frame. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: software drawing into the frame. */
 #ifndef PP_DRAW_H
 #define PP_DRAW_H
 

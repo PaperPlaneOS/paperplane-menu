@@ -1,4 +1,5 @@
-/* PaperPlane menu: rotation of its own logs on GAMES. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: rotation of its own logs on GAMES. */
 #ifndef PP_LOG_PRUNE_H_
 #define PP_LOG_PRUNE_H_
 

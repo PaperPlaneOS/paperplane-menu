@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Test only (tests/run_h700_media_alsa.sh): records what reaches the loopback's capture side while
  * pp-media plays into its playback side, for SECONDS, and reports it: the largest jump between two
  * frames (left channel) and where, the peak, and the last 20 ms's peak before each stretch of
- * silence (a stop). With alsa-lib, in the guest. GPL-2.0-only, see LICENSE. */
+ * silence (a stop). With alsa-lib, in the guest. */
 #include <alsa/asoundlib.h>
 #include <stdio.h>
 #include <stdlib.h>

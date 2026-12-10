@@ -1,4 +1,5 @@
-/* PaperPlane menu: which game in a folder has box art or a clip. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: which game in a folder has box art or a clip.
  *
  * Built by the worker after a folder is listed, from the folder's media folders only
  * (pp_listing.media_dirs): one directory read each, no per-game stat. A game's name is its

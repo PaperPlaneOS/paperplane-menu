@@ -1,4 +1,5 @@
-/* PaperPlane menu: the button sounds' samples. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the button sounds' samples.
  * Made by scripts/make_sounds.py (do not edit; run it again): mono, 44100 Hz, signed 16 bit, each ending at 0. */
 #ifndef PP_UISOUND_DATA_H
 #define PP_UISOUND_DATA_H

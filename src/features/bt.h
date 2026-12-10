@@ -1,4 +1,5 @@
-/* PaperPlane menu: PaperPlane's Bluetooth for game controllers, as the menu sees it. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: PaperPlane's Bluetooth for game controllers, as the menu sees it.
  *
  * PaperPlane owns Bluetooth: its /lib/paperplane/ppbt. The menu
  * reads ppbt's small files under /run/ppbt and starts ppbt's commands, which return at once and work detached; it

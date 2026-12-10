@@ -1,4 +1,5 @@
-/* PaperPlane menu: accent colour presets and background palettes. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: accent colour presets and background palettes. */
 #include "lang.h"
 #include "theme.h"
 

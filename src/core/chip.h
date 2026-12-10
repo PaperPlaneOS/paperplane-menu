@@ -1,9 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the chip it runs on, found at the start (one pp-menu for every chip). Each chip's
  * values come from its own header (src/chip/rk3326/kernel_rk3326_mainline.h, src/chip/h700/kernel_h700_mainline.h,
  * where their evidence is), into the chip's table (chip_rk3326.c, chip_h700.c); the shared code reads them here at run
  * time, and each chip's driver code (src/chip/<chip>/) is linked into every binary and runs only on its chip
  * (pp_chip_* hooks in platform.h dispatch). What differs between the devices of one chip stays the device's facts
- * (device_facts.h). GPL-2.0-only, see LICENSE. */
+ * (device_facts.h). */
 #ifndef PP_CHIP_H
 #define PP_CHIP_H
 

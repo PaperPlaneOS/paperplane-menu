@@ -1,4 +1,5 @@
-/* PaperPlane menu: PaperPlane's Wi-Fi, as the menu sees it. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: PaperPlane's Wi-Fi, as the menu sees it.
  *
  * PaperPlane owns Wi-Fi (its system/lib/paperplane/ppwifi). The
  * menu reads ppwifi's small files under /run/ppwifi and starts ppwifi's commands, which return

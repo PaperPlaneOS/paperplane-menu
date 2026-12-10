@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: LZ4 block decoding (lz4_dec.h). The decoder is src/features/lz4_block.inc, a verbatim copy of
  * PaperPlane's tools/uboot-lz4-host/u-boot/lib/lz4.c (LZ4 by Yann Collet, BSD-2-Clause per its SPDX line; U-Boot tree
  * lcdyk0517/Clone-u-boot dd9a5b9; SHA-256 6d9170bb...31eda); this file is its glue, as U-Boot's
- * lib/lz4_wrapper.c is. GPL-2.0-only, see LICENSE. */
+ * lib/lz4_wrapper.c is. */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

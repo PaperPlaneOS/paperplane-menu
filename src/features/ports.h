@@ -1,4 +1,5 @@
-/* PaperPlane menu: Ports, PortMaster's games (every platform). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: Ports, PortMaster's games (every platform).
  *
  * PaperPlane's builder stages what PortMaster needs (bash, Python, SDL2, loop and squashfs) when frontend.json says
  * "ports": true; PortMaster itself is on GAMES in Roms/PORTS/PortMaster, from its official release (copied there, or

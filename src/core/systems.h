@@ -1,4 +1,5 @@
-/* PaperPlane menu: what the menu can run. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: what the menu can run. */
 #ifndef PP_SYSTEMS_H
 #define PP_SYSTEMS_H
 

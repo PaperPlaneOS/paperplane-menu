@@ -1,4 +1,5 @@
-/* PaperPlane menu: PaperPlane's Wi-Fi sleep hook. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: PaperPlane's Wi-Fi sleep hook.
  *
  * PaperPlane (its system/lib/paperplane/ppwifi) owns Wi-Fi; the menu only tells it
  * about sleeps, on a device whose image has Wi-Fi (/etc/ppwifi/device.conf), and does nothing

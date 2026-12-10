@@ -1,4 +1,5 @@
-/* PaperPlane menu: button sounds. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: button sounds.
  *
  * Settings > Button sounds (On by default): a tick for a move, a tock for A, a falling tock for B and a quiet knock
  * when a held key reaches the end of a list. The samples are src/features/uisound_data.h (scripts/make_sounds.py).

@@ -1,6 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: PaperPlane's file transfer server as the menu reads it: run/ppxfer/summary
- * (written by PaperPlane's ppxfer and ppxferd). Pure: tests/unit/xfer_test.c.
- * GPL-2.0-only, see LICENSE. */
+ * (written by PaperPlane's ppxfer and ppxferd). Pure: tests/unit/xfer_test.c. */
 #ifndef PP_XFER_H
 #define PP_XFER_H
 

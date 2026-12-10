@@ -1,5 +1,5 @@
-/* PaperPlane menu: the Files screen (files_screen.h). Written for this menu.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the Files screen (files_screen.h). Written for this menu. */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>

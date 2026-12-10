@@ -1,4 +1,5 @@
-/* PaperPlane menu: idle timers. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: idle timers. */
 #include "idle.h"
 
 void pp_idle_init(struct pp_idle *st, uint64_t now, int screen_off_s, int sleep_after_s, int saver_s)

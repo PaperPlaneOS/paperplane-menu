@@ -1,9 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Linux 7.2 side of an RK3326 handheld (Makefile PLATFORM=rk3326): the sound's, the GPU's and the
  * DDR rate driver's modules, the GPU's and the DDR's governors, the random pool for the shader cache, and the test
  * boots' lines. The facts and their labels are in kernel_rk3326_mainline.h; what both 7.2 chips share (BusyBox's
  * modprobe, the GPU's thread, the display's card, the sleep's GPU wait) in kernel_mainline.c; the light, the codec's
  * controls, the CPU and rtc0 in platform_linux.c. Nothing here runs before the first frame. In the host build no
- * modprobe is run without $PP_GPU_MODPROBE (kernel_mainline.h). GPL-2.0-only, see LICENSE. */
+ * modprobe is run without $PP_GPU_MODPROBE (kernel_mainline.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

@@ -1,4 +1,5 @@
-/* PaperPlane menu: the device's facts, read at run time (device_facts.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the device's facts, read at run time (device_facts.h). */
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>

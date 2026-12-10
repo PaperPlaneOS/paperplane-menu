@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: what touches the device. platform_linux.c on the device,
- * platform_host.c in host tests. GPL-2.0-only, see LICENSE. */
+ * platform_host.c in host tests. */
 #ifndef PP_PLATFORM_H
 #define PP_PLATFORM_H
 

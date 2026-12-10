@@ -1,7 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the few DRM mode-setting structures and ioctls the KMS fallback uses.
  * Written from the kernel's userspace ABI (include/uapi/drm/, Linux 4.4),
- * because the build environment has no libdrm headers and the menu links no libdrm.
- * GPL-2.0-only, see LICENSE. */
+ * because the build environment has no libdrm headers and the menu links no libdrm. */
 #ifndef PP_DRM_ABI_H
 #define PP_DRM_ABI_H
 

@@ -1,4 +1,5 @@
-/* PaperPlane menu: network details masked in a log written to GAMES (net_mask.h). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: network details masked in a log written to GAMES (net_mask.h).
  *
  * The rules of PaperPlane's boot-record.sh mask_net, in the same order: a line's own rules first (the name's line, the
  * RK3326 kernel's pp_sdtune= word, which holds the SD card's CID, the key=value addresses and names, the quoted names,

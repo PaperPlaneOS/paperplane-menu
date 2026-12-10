@@ -1,4 +1,5 @@
-/* PaperPlane menu: moving through a grid. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: moving through a grid. */
 #include "nav.h"
 
 int pp_grid_step(int sel, int n, int cols, int rows, enum pp_nav nav, int wrap)

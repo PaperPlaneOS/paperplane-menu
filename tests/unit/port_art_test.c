@@ -1,5 +1,5 @@
-/* Unit tests: port_art (the pictures PortMaster's ports bring) and the Ports folder's media index. GPL-2.0-only, see
- * LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: port_art (the pictures PortMaster's ports bring) and the Ports folder's media index. */
 #include "media_index.h"
 #include "port_art.h"
 #include "unit.h"

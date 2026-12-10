@@ -1,4 +1,5 @@
-/* PaperPlane menu: the game switcher, Recent games (switcher.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the game switcher, Recent games (switcher.h). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

@@ -1,5 +1,5 @@
-/* PaperPlane menu: the settings, GAMES/PaperPlane/settings.txt. Pure: no I/O.
- * GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the settings, GAMES/PaperPlane/settings.txt. Pure: no I/O. */
 #ifndef PP_SETTINGS_H
 #define PP_SETTINGS_H
 

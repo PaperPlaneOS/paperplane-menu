@@ -1,4 +1,5 @@
-/* PaperPlane menu: evdev input. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: evdev input.
  *
  * Node numbers are never fixed. Each node is asked what keys it has. On the V4:
  * event0 rk8xx_pwrkey, event1 headphones (no buttons, skipped: the V4's PP_CAP_JACK_SPEAKER is 0,

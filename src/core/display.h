@@ -1,4 +1,5 @@
-/* PaperPlane menu: display backends. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: display backends. */
 #ifndef PP_DISPLAY_H
 #define PP_DISPLAY_H
 

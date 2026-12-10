@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: frame to scanout copy, with the panel's 180 degree mount.
- * GPL-2.0-only, see LICENSE.
  *
  * Orientation: on this device the
  * scanout buffer's row 0 holds the logical bottom of the picture, and fbcon

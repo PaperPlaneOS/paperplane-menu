@@ -1,4 +1,5 @@
-/* PaperPlane menu: button sounds (uisound.h). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: button sounds (uisound.h).
  *
  * The PCM: S16 stereo at 44100 Hz, periods of 1024 frames, 4 of them (the media helper's settings, which play on the
  * codecs of both chips and on the H700's TV card), the kernel filling played regions with silence. Opened non-blocking

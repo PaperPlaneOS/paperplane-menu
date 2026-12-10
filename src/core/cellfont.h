@@ -1,6 +1,6 @@
 /* PaperPlane menu: the fonts Settings > Appearance > Font offers besides Classic (Spleen, font_data.h), each from its own
- * glyph file, mapped when the font is chosen. GPL-2.0-only, see LICENSE; each glyph file holds rasterised glyphs of its
- * font, under that font's licence (fonts/, THIRD_PARTY.md), made by scripts/build_fonts.py.
+ * glyph file, mapped when the font is chosen. Each glyph file holds rasterised glyphs of its font, under that font's
+ * licence (fonts/, THIRD_PARTY.md), made by scripts/build_fonts.py.
  *
  * Every font is fixed-width with the Classic font's cells: 12 x 24 and 16 x 32, and their doubles 24 x 48 and 32 x 64
  * drawn at that size (not doubled pixels), so every layout rule is the same in every font. Wide characters (cjk.h)

@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a carousel systems screen drawn from a theme folder (carousel.h), laid out
- * at run time and from the theme file. GPL-2.0-only, see LICENSE.
+ * at run time and from the theme file.
  *
  * Every value of the look comes from the theme file (themefile.h), for the screen shape nearest to the
  * screen's: positions and sizes as fractions of the screen, the stripes across, colours, opacities, the

@@ -1,4 +1,5 @@
-/* Unit tests: testlog. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: testlog. */
 #include "testlog.h"
 #include "unit.h"
 

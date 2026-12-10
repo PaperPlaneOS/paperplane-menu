@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Files, a screen in Settings for the GAMES partition: browse it, see sizes and the free space; copy,
- * move, rename, delete and make folders. GPL-2.0-only, see LICENSE.
+ * move, rename, delete and make folders.
  *
  * The rules for paths, names and protection are fileops.h's. Every operation, a folder read included, runs on the
  * screen's own thread, started the first time Files opens; the screen never waits for one. One runs at a time: a copy

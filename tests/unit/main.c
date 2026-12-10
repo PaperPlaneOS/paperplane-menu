@@ -1,4 +1,5 @@
-/* Unit tests: runs every module's tests in order (unit.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: runs every module's tests in order (unit.h). */
 #include "pp.h"
 #include "unit.h"
 

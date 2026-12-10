@@ -1,7 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: fake display for host tests. Holds scanout memory in RAM and writes it
  * to <PP_FRAMES>/<name>.fb on request. Its size: PP_FAKE_SIZE=<w>x<h>, by default the panel's
- * (pp.h pp_panel: pp_screen=WxH, the environment's on the host, else the chip's stand-in, chip.h panel_w).
- * GPL-2.0-only, see LICENSE. */
+ * (pp.h pp_panel: pp_screen=WxH, the environment's on the host, else the chip's stand-in, chip.h panel_w). */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>

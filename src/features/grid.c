@@ -1,4 +1,5 @@
-/* PaperPlane menu: the systems page as a grid of icons. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the systems page as a grid of icons.
  *
  * Linked after the code the first frame runs (Makefile), and only called once the systems are
  * known and the grid is chosen: list view never runs any of it. */

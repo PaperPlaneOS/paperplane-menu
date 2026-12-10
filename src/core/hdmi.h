@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the HDMI output of an H700 handheld (PLATFORM=h700, PP_HDMI in kernel_h700_mainline.h).
- * GPL-2.0-only, see LICENSE.
+ *
  * - The kernel word video=HDMI-A-1:d keeps the connector forced off from boot, so fbdev never reads the TV's EDID or
  *   lights the TV before the first frame. Nothing here runs before the first frame.
  * - The connector is /sys/class/drm/card<N>-HDMI-A-1 (pp_hdmi_find); its status file answers without probing.

@@ -1,10 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Test only. Linked into a build of the real device sources of PLATFORM=rk3326 (display_fb.c, input_evdev.c,
  * platform_linux.c, kernel_mainline.c, ...) with -Wl,--wrap, so that those run on any arm64 Linux. Stands in for
  * Linux 7.2's answers on fb0, the KMS card (the "rockchip" driver), the input nodes, the ALSA control node (the
  * rk817 codec's 7.2 controls), the codec's playback PCM (the button sounds, uisound.c), sysfs and mount(2); modprobe is
  * /bin/true (Makefile shim).
  * The answers follow the kernel's source and what the devices report. This shows that the menu uses those
- * interfaces as intended. It cannot show the kernel behaves as assumed. GPL-2.0-only, see LICENSE. */
+ * interfaces as intended. It cannot show the kernel behaves as assumed. */
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>

@@ -1,4 +1,5 @@
-/* PaperPlane menu: RetroArch's settings files. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: RetroArch's settings files. */
 #include <stdio.h>
 #include <string.h>
 

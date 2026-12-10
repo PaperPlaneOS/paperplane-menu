@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu, build tool only (never shipped): a PNG into the menu's picture file (src/features/gfx.h,
  * PPIMGZ1): 8-byte magic, u32 width, u32 height, u32 compressed bytes, then one LZ4 block (LZ4 HC,
- * level 12) of the pixels as premultiplied 0xAARRGGBB, little-endian. GPL-2.0-only, see LICENSE.
+ * level 12) of the pixels as premultiplied 0xAARRGGBB, little-endian.
  *
  *   ppimg IN.png OUT.ppz MAXW MAXH AMUL [PREVIEW.png]
  *

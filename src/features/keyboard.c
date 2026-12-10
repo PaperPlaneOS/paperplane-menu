@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the on-screen keyboard (keyboard.h). Written for this menu: its layout,
- * keys and drawing are original. GPL-2.0-only, see LICENSE. */
+ * keys and drawing are original. */
 #include <stdio.h>
 #include <string.h>
 

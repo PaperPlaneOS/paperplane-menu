@@ -1,4 +1,5 @@
-/* PaperPlane menu: timing and event log. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: timing and event log.
  *
  * Every line goes to stdout at once. PaperPlane sends a frontend's stdout to
  * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into the boot record on

@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the H700's table (chip.h): the Anbernic RG SP, RG34XX and RG40XXH on PaperPlane's Linux 7.2. Each
- * value's evidence is in kernel_h700_mainline.h. GPL-2.0-only, see LICENSE. */
+ * value's evidence is in kernel_h700_mainline.h. */
 #include "chip.h"
 #include "input.h"
 #include "kernel_h700_mainline.h"

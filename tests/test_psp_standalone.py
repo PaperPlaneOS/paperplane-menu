@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Standalone PPSSPP (src/features/psp_sa.h) on the host builds: Settings > PSP emulator (shown only with the program,
 after "Game switcher", Standalone by default and for a settings file without the line, kept in settings.txt), a PSP game's launch with each value (RetroArch with
 PPSSPP's core, or the launcher frontend/shared/overlay/frontend/paperplane/run-ppsspp.sh with a stand-in PPSSPPSDL),
@@ -8,7 +9,7 @@ output); on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
 
   make host PLATFORM=h700 && make host
   python3 -I tests/test_psp_standalone.py
-GPL-2.0-only, see LICENSE."""
+"""
 import os
 import re
 import sys

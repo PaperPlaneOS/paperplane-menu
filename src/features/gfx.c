@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: drawing for the Art Book Next systems screen (gfx.h), sized
  * at run time. The pixel loops are gfx_rows.c's (C, or NEON on the device).
- * Opacities are 0..256; 256 and 255 both mean whole. GPL-2.0-only, see LICENSE. */
+ * Opacities are 0..256; 256 and 255 both mean whole. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

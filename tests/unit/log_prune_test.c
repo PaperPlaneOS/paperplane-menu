@@ -1,4 +1,5 @@
-/* Unit tests: log_prune. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: log_prune. */
 #include <errno.h>
 
 #include "log_prune.h"

@@ -1,4 +1,5 @@
-/* Unit tests: keyboard. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: keyboard. */
 #include "keyboard.h"
 #include "unit.h"
 

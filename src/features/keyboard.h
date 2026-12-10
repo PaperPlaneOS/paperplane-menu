@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: an on-screen keyboard for text entry, written for this menu (the Wi-Fi password, a name to rename).
- * GPL-2.0-only, see LICENSE.
  *
  * Printable ASCII only (32-126), which is also what a WPA2 passphrase may hold; text given to pp_kb_set_text may hold
  * more, and Delete then takes off a whole UTF-8 character (draw.c pp_utf8_next). Three layers: letters, the same with

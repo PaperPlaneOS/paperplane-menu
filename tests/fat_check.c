@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Files on a real FAT filesystem: src/features/fileops.c against a small FAT volume mounted at argv[1]
  * (tests/test_files_fat.sh makes and mounts one on a Mac). What a stand-in folder can't show:
  * names compared without case by the filesystem itself, a case-only rename, and a copy that
- * runs out of space for real, half way. GPL-2.0-only, see LICENSE. */
+ * runs out of space for real, half way. */
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>

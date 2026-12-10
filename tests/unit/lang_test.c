@@ -1,4 +1,5 @@
-/* Unit tests: the catalogue reader and T() (lang.h). GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: the catalogue reader and T() (lang.h). */
 #include "lang.h"
 #include "unit.h"
 

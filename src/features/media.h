@@ -1,4 +1,5 @@
-/* PaperPlane menu: box art and preview clips, through the helper pp-media. GPL-2.0-only.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: box art and preview clips, through the helper pp-media.
  *
  * UI thread only. Nothing here waits for a decode: pictures and frames arrive on a pipe that
  * the main loop polls, and are drawn from memory. Nothing here runs before the first frame:

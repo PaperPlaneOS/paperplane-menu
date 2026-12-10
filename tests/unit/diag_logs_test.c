@@ -1,4 +1,5 @@
-/* Unit tests: diag_logs. GPL-2.0-only, see LICENSE. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Unit tests: diag_logs. */
 #include <errno.h>
 
 #include "diag_logs.h"

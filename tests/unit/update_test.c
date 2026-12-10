@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: ppupdate's output, what the Update screen says for each result, the release file, the boot control
- * result and the battery rule (update.h); the command line's other words (testlog.h). GPL-2.0-only, see LICENSE. */
+ * result and the battery rule (update.h); the command line's other words (testlog.h). */
 #include <string.h>
 
 #include "testlog.h"

@@ -1,4 +1,5 @@
-/* PaperPlane menu: the mounts a port leaves behind (every platform). GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the mounts a port leaves behind (every platform).
  *
  * Why: PortMaster's Godot and Mono ports mount their runtime, a squashfs file on GAMES, through a
  * loop device (Mono ports add a bind mount) and never unmount it; their own "umount" before the mount fails, so every

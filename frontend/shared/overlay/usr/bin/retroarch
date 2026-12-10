@@ -1,5 +1,6 @@
 #!/bin/sh
-# PaperPlane (every chip): RetroArch for PortMaster's libretro ports (src/features/ports.h). GPL-2.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane (every chip): RetroArch for PortMaster's libretro ports (src/features/ports.h).
 #
 # PortMaster's control.txt sets raloc=/usr/bin on a system without sudo, and its libretro ports run
 # "$raloc/retroarch" $raconf -L <core>, most with no content (2048). This is the menu's RetroArch with its

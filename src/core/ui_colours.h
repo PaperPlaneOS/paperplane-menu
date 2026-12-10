@@ -1,4 +1,5 @@
-/* PaperPlane menu: the colours in force. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the colours in force.
  *
  * Every colour the menu draws, but the accent (theme.h pp_theme_accent), its hint tint and pictures, comes from the
  * palette of Settings > Background: PAL.text, PAL.bar, ... (theme.h struct pp_palette). The screens that lead into a

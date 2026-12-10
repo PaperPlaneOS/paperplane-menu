@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Update, an update installed from a file on GAMES by PaperPlane's ppupdate (update.h),
- * About's Version, and the notice at the start after an update. GPL-2.0-only, see LICENSE.
+ * About's Version, and the notice at the start after an update.
  *
  * The screen: opening it runs "ppupdate check GAMES" in the background (the menu draws on, showing Checking...), then
  * shows what it found. A on a file found checks the battery (update.h pp_upd_battery_ok, the reading the status bar

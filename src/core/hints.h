@@ -1,4 +1,5 @@
-/* PaperPlane menu: button hints in two colours. GPL-2.0-only, see LICENSE.
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: button hints in two colours.
  *
  * A hint line is pairs of a button and what it does, "A Open    B Back", the pairs apart by two
  * spaces or more. Each button's name is drawn in the button colour, its action in the line's own

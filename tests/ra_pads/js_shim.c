@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu tests: fake joystick nodes for RetroArch's linuxraw (tests/smoke_retroarch_pads.sh), loaded with
- * LD_PRELOAD in the test's container only. GPL-2.0-only, see LICENSE.
+ * LD_PRELOAD in the test's container only.
  *
  * linuxraw (RetroArch 1.22.2 input/drivers_joypad/linuxraw_joypad.c) opens /dev/input/jsN, reads struct js_event from
  * it, asks its name with JSIOCGNAME and watches /dev/input with inotify for jsN made or removed. Here /dev/input/jsN

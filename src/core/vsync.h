@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the panel's vertical blank. A frame is copied to the scanned-out buffer right after the blank, ahead
- * of the scan: no second buffer, no page flip. GPL-2.0-only, see LICENSE.
+ * of the scan: no second buffer, no page flip.
  *
  * DRM_IOCTL_WAIT_VBLANK on a second fd of the display's card, for the panel's CRTC. It needs no master, and the fd
  * drops the master it gets on open (Linux 7.2). While it is open the kernel's lastclose (its fbdev

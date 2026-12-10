@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: which settings files RetroArch reads, and what its log says about them.
- * Pure: no I/O. GPL-2.0-only, see LICENSE.
+ * Pure: no I/O.
  *
  * RetroArch always starts with --config set to the root's retroarch.cfg. Its --appendconfig
  * list, read after it in order: the settings saved from RetroArch's own menu and the protected

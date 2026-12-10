@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: PaperPlane's network services, Tailscale (its ppts) and Syncthing (its ppsync): their switches,
- * and their freeze while a game runs. GPL-2.0-only, see LICENSE.
+ * and their freeze while a game runs.
  *
  * PaperPlane owns them (system/lib/paperplane/ppts, ppsync, ppnet and netapps.sh): they run only with their switch
  * and Wi-Fi on, after the clock's sync attempt, never at boot. The menu keeps them still for the whole of a game: before

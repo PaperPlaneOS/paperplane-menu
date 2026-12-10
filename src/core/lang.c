@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the language of the menu's text (lang.h). Written for this menu; the catalogue is a GNU MO file,
- * read by this file's own reader (no libintl, no locale). GPL-2.0-only, see LICENSE. */
+ * read by this file's own reader (no libintl, no locale). */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
