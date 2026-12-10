@@ -1727,8 +1727,9 @@ NET_ME = "ABCDEFG-HIJKLMN-OPQRSTU-VWXYZ23-4567ABC-DEFGHIJ-KLMNOPQ-RSTUVWX"
 
 
 def net_screen(status="uptodate", folders=(), offers=(), devices=(), asking=()):
-    """ppsync's screen file (PaperPlane's system/lib/paperplane/ppsync cmd_screen) of the stand-in Syncthing (pid 4243)."""
-    lines = ["pid=4243", f"me={NET_ME}", "name=paperplane-rg-sp", "user=paperplane", f"status={status}"]
+    """ppsync's screen file (PaperPlane's system/lib/paperplane/ppsync cmd_screen) of the stand-in Syncthing (pid 4243),
+    the web page's password still the default."""
+    lines = ["pid=4243", f"me={NET_ME}", "name=paperplane-rg-sp", "user=paperplane", "default_password=1", f"status={status}"]
     for kind, items in (("folder", folders), ("offer", offers), ("device", devices), ("asking", asking)):
         lines += [kind + "\t" + "\t".join(i) for i in items]
     return "\n".join(lines) + "\n"

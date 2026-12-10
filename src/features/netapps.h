@@ -46,7 +46,7 @@ struct pp_ts_status {
 void pp_ts_read(struct pp_ts_status *out);
 
 /* Syncthing's screen file (run/ppsync/screen, written by "ppsync screen" and after each "ppsync act"): lines of
- * key=value (pid, me, name, user, status) and of tab-separated records (folder, offer, device, asking). */
+ * key=value (pid, me, name, user, default_password, status) and of tab-separated records (folder, offer, device, asking). */
 #define PP_SYNC_MAX 32   /* records of each kind kept; more are left out */
 #define PP_SYNC_ID 128   /* a folder's or a device's ID; a longer one's record is left out */
 #define PP_SYNC_TEXT 96  /* a label, a name or a path below GAMES (cut to fit) */
@@ -58,6 +58,7 @@ struct pp_sync_screen {
 	int valid;           /* the file was read and names a Syncthing (pid) */
 	long pid;
 	char me[PP_SYNC_ID], name[PP_SYNC_TEXT], user[PP_SYNC_TEXT];
+	int default_password; /* default_password=1: the web page's password is still the first start's, paperplane */
 	int status;          /* enum pp_sync_word */
 	int nfolders, noffers, ndevices, nasking;
 	struct pp_sync_folder folders[PP_SYNC_MAX];

@@ -11,7 +11,7 @@
  * each folder with "On" or "Off", an offered one "New", the question "Sync <name> from <device>?". Devices: the tags
  * "Connected", "Paired", "New", the empty list's "No devices", the questions "Pair <name>?" and "Forget <name>?" with
  * "It goes from the paired devices.". Device ID: this device's name, its ID in groups of 7 and its QR code. Web page:
- * "Address" and "User" with the web page's address and its QR code. Footers: "Left/Right Change    B Back",
+ * "Address" and "User" (and "Password" while it is the default) with the web page's address and its QR code. Footers: "Left/Right Change    B Back",
  * "A Open Wi-Fi    B Back", "X Sign out    B Back", "B Back", "A Sync    B Back", "A Open    B Back",
  * "A Accept    Y Decline    B Back", "A Pair  X Show ID  Y Forget  B Back"; questions "A Yes     B No". Anything
  * else it might say is left unsaid. */
@@ -59,6 +59,9 @@
 #define LOGIN_AGAIN_MS 30000
 #define CHANGES_MAX 8
 #define GUI_PORT  8384 /* Syncthing's web page (PaperPlane's /etc/ppsync/config.xml) */
+/* The web page's password as the first start makes it (PaperPlane's ppsync), shown while the screen file says it is
+ * still in use (default_password=1). */
+#define WEB_PASSWORD "paperplane"
 /* The longest things these screens draw beside a QR code: a sign-in link (Tailscale's are about 45 characters; room
  * for more), the web page's address, a device ID. */
 #define LONGEST_LOGIN "https://login.tailscale.com/a/0123456789abcdef0123456789abcdef"
@@ -140,7 +143,8 @@ int pp_nsc_layout_check(char *why, size_t whylen)
 	/* Device ID and Web page: the values beside a readable code. */
 	PP_LAYOUT_RULE((int)strlen(LONGEST_WEB) <= LAY.xfer.text_cols && qr_fits(LONGEST_WEB, QR_BOX) && qr_fits(LONGEST_ID, QR_BOX) &&
 	               (int)strlen("ABCDEFG-HIJKLMN-") * CW <= QR_X - TEXT_X && pp_layout_cols_fit(T("Address"), LAY.xfer.text_cols) &&
-	               pp_layout_cols_fit(T("User"), LAY.xfer.text_cols), "Web page: no room for the address");
+	               pp_layout_cols_fit(T("User"), LAY.xfer.text_cols) && pp_layout_cols_fit(T("Password"), LAY.xfer.text_cols) &&
+	               (int)strlen(WEB_PASSWORD) <= LAY.xfer.text_cols, "Web page: no room for the address");
 	PP_LAYOUT_RULE(VALUES_Y + LAY.lh * 6 <= FOOT_Y, "Device ID: its lines reach the footer");
 	PP_LAYOUT_RULE((int)pp_text_cols(T("Wi-Fi not connected")) * pp_font_title.w <= pp_screen.w - 2 * TEXT_X,
 	               "Web page: a message does not fit");
@@ -473,9 +477,9 @@ static void read_files(uint64_t now)
 		static char last[200];
 		char cur[200];
 		int warn;
-		snprintf(cur, sizeof cur, "page=%d on=%d pend=%d line=%s rows=%d frows=%d drows=%d act=%d link=%d ask=%d", n.page, shown_on(),
-		         n.pend_on, n.app == PP_NET_TAILSCALE ? ts_line(&warn) : sync_line(&warn), page_rows(), n.nfrows, n.ndrows,
-		         n.nchanges, n.ts.login_url[0] != 0, n.ask);
+		snprintf(cur, sizeof cur, "page=%d on=%d pend=%d line=%s rows=%d frows=%d drows=%d act=%d link=%d ask=%d password=%d", n.page,
+		         shown_on(), n.pend_on, n.app == PP_NET_TAILSCALE ? ts_line(&warn) : sync_line(&warn), page_rows(), n.nfrows, n.ndrows,
+		         n.nchanges, n.ts.login_url[0] != 0, n.ask, scr()->default_password);
 		if (strcmp(cur, last)) pp_log_event("netapp_screen_host", "%s", cur);
 		snprintf(last, sizeof last, "%s", cur);
 	}
@@ -980,6 +984,11 @@ static void draw_web(void)
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LAY.xfer.text_cols, addr, strlen(addr), PAL.text);
 	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), PAL.dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, user, strlen(user), PAL.text);
+	if (scr()->default_password) { /* changed on the web page: not shown */
+		pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), PAL.dim);
+		pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, WEB_PASSWORD,
+		            strlen(WEB_PASSWORD), PAL.text);
+	}
 	draw_qr(addr, QR_X, QR_Y, QR_BOX);
 }
 

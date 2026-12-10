@@ -12,7 +12,7 @@ static void test_sync_screen(void)
 	long_id[sizeof long_id - 1] = 0;
 	char text[4096];
 	snprintf(text, sizeof text,
-	         "pid=58\nme=ME-ID\nname=paperplane-rg-sp\nuser=paperplane\nstatus=syncing\n"
+	         "pid=58\nme=ME-ID\nname=paperplane-rg-sp\nuser=paperplane\ndefault_password=1\nstatus=syncing\n"
 	         "folder\tpaperplane-saves\t1\tSaves\tSaves\n"
 	         "folder\tpc-roms\t0\tRoms _GBA_\tRoms \"GBA\" <x>=y\n"
 	         "folder\t%s\t1\tToo\tToo long an ID\n"
@@ -31,6 +31,7 @@ static void test_sync_screen(void)
 	CHECK_STR(s.me, "ME-ID");
 	CHECK_STR(s.name, "paperplane-rg-sp");
 	CHECK_STR(s.user, "paperplane");
+	CHECK_EQ(s.default_password, 1);
 	CHECK_EQ(s.status, PP_SYNC_SYNCING);
 	CHECK_EQ(s.nfolders, 2); /* the one with an ID too long to keep is left out, never cut */
 	CHECK_STR(s.folders[0].id, "paperplane-saves");
@@ -55,6 +56,7 @@ static void test_sync_screen(void)
 		snprintf(text, sizeof text, "pid=1\nme=A\nstatus=%s\n", words[i]);
 		CHECK_EQ(pp_sync_parse_screen(text, strlen(text), &s), 0);
 		CHECK_EQ(s.status, want[i]);
+		CHECK_EQ(s.default_password, 0); /* no line: the password was changed */
 	}
 	snprintf(text, sizeof text, "me=A\nstatus=uptodate\n");
 	CHECK_EQ(pp_sync_parse_screen(text, strlen(text), &s), -1);

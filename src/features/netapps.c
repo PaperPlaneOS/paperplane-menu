@@ -389,6 +389,7 @@ int pp_sync_parse_screen(const char *text, size_t len, struct pp_sync_screen *ou
 			else if (KEY("me")) snprintf(out->me, sizeof out->me, "%s", val);
 			else if (KEY("name")) snprintf(out->name, sizeof out->name, "%s", val);
 			else if (KEY("user")) snprintf(out->user, sizeof out->user, "%s", val);
+			else if (KEY("default_password")) out->default_password = !strcmp(val, "1");
 			else if (KEY("status"))
 				out->status = !strcmp(val, "nodevices") ? PP_SYNC_NODEVICES : !strcmp(val, "notconnected") ? PP_SYNC_NOTCONNECTED
 				            : !strcmp(val, "syncing") ? PP_SYNC_SYNCING : !strcmp(val, "uptodate") ? PP_SYNC_UPTODATE

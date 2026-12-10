@@ -1725,6 +1725,10 @@ msgstr ""
 msgid "User"
 msgstr ""
 
+#: src/features/netapps_screen.c src/features/xfer_screen.c
+msgid "Password"
+msgstr ""
+
 #: src/features/netapps_screen.c
 #, c-format
 msgid "Sync %s from %s?"
@@ -2065,10 +2069,6 @@ msgstr ""
 #: src/features/wifi_screen.c
 #, c-format
 msgid "Connecting to %s..."
-msgstr ""
-
-#: src/features/xfer_screen.c
-msgid "Password"
 msgstr ""
 
 #: src/features/xfer_screen.c

@@ -4659,9 +4659,12 @@ PIXEL = "PIXEL88-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
 ME = "ABCDEFG-HIJKLMN-OPQRSTU-VWXYZ23-4567ABC-DEFGHIJ-KLMNOPQ-RSTUVWX"
 
 
-def sync_screen(pid, status="uptodate", folders=(), offers=(), devices=(), asking=()):
-    """A screen file as ppsync screen writes it (PaperPlane's system/lib/paperplane/ppsync cmd_screen)."""
-    lines = [f"pid={pid}", f"me={ME}", "name=paperplane-v4", "user=paperplane", f"status={status}"]
+def sync_screen(pid, status="uptodate", folders=(), offers=(), devices=(), asking=(), default_password=True):
+    """A screen file as ppsync screen writes it (PaperPlane's system/lib/paperplane/ppsync cmd_screen); default_password:
+    the web page's password is still the first start's."""
+    lines = [f"pid={pid}", f"me={ME}", "name=paperplane-v4", "user=paperplane"]
+    lines += ["default_password=1"] if default_password else []
+    lines += [f"status={status}"]
     lines += ["folder\t" + "\t".join(f) for f in folders]
     lines += ["offer\t" + "\t".join(o) for o in offers]
     lines += ["device\t" + "\t".join(d) for d in devices]
@@ -4937,6 +4940,14 @@ class TestNetappScreens(NetappsCase):
         if texts is not None:
             self.assertEqual(texts, ["https://192.0.2.20:8384"])
         self.assertNotIn("192.0.2.20", r.stdout + r.stderr)
+        # The password while it is the first start's; once changed on the web page, no Password row.
+        self.assertRegex(r.stdout, r"netapp_screen_host page=5 .* password=1\n")
+        self.sync_running(devices=[(MAC, "1", "MacBook")], default_password=False)
+        r = self.run_ok(self.TO_SYNC + "press A\n" + self.shows(drows=1) + "press UP\npress A\n" + self.shows(page=5, rows=1, drows=1) +
+                        "snap web-changed\n")
+        self.keep("web-changed", "141-syncthing-web-page-changed")
+        self.assertRegex(r.stdout, r"netapp_screen_host page=5 .* password=0\n")
+        self.assertNotRegex(r.stdout, r"netapp_screen_host page=5 .* password=1")
         # Without Wi-Fi: the Syncthing screen says so, its rows hidden, and A opens the Wi-Fi screen.
         self.state(wifi="on", link="SCANNING")
         self.run_ok(self.TO_SYNC + "press A\n" + self.shows(line="Wi-Fi not connected", rows=1, drows=1) + "snap no-wifi\npress A\n"
