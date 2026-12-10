@@ -681,6 +681,37 @@ class TestSystemsSettingsAndPower(Base):
         self.assertIn("settings_loaded ms=", r.stdout)
         self.assertIn("screen_off_s=120 sleep_after_s=0 sleep_poweroff_s=28800 power_button=ask", r.stdout)
 
+    def test_a_cut_value_scrolls_on_its_row(self):
+        """Large text on the V4: Time zone's value (UTC+5:30 India, Sri Lanka) is longer than its column. Selected, it
+        scrolls as a cut game name does (draw.h pp_marquee_*: PP_FAKE_MARQUEE_MS a time on it), between the arrows,
+        which stay put; not selected, it stays cut with "..."; a value that fits (Clock's) never moves."""
+        touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        settings_file(self.games, "text_size=large\ntime_zone=Asia/Kolkata\n")
+        to_zone = "wait\npress START\n" + "press DOWN\n" * 12
+        for ms in ("0", "3000"):
+            r = self.menu.go(to_zone + f"snap zone-{ms}\npress UP\nsnap clock-{ms}\nquit\n", env={"PP_FAKE_MARQUEE_MS": ms})
+            self.assertEqual(r.returncode, 0, r.stderr)
+        accent = bytes((0x3D, 0x80, 0x15))  # Green, B G R
+        a, b = self.pixels("zone-0"), self.pixels("zone-3000")
+        band = [y for y in range(480) if a[(y * 720 + 4) * 4:(y * 720 + 4) * 4 + 3] == accent]
+        self.assertTrue(band)
+        def ink(p, y):  # the x of each pixel off the highlight in row y, right of the label
+            return [x for x in range(300, 720) if p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] != accent]
+        xs = [x for y in band for x in ink(a, y)]
+        left, right = min(xs), max(xs)
+        def cell(p, x0, x1):
+            return [p[(y * 720 + x0) * 4:(y * 720 + x1 + 1) * 4] for y in band]
+        self.assertNotEqual(a, b)  # it moved
+        self.assertEqual(cell(a, left, left + 15), cell(b, left, left + 15))  # "<" where it was
+        self.assertEqual(cell(a, right - 15, right), cell(b, right - 15, right))  # ">" too
+        changed = [x for y in band for x in range(720)
+                   if a[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] != b[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]]
+        self.assertTrue(left + 16 <= min(changed) and max(changed) <= right - 16, (left, right, min(changed), max(changed)))
+        # Clock selected (it fits) and Time zone below it, not selected: as at the start.
+        self.assertEqual(self.pixels("clock-0"), self.pixels("clock-3000"))
+        self.keep("zone-0", "58-settings-value-cut")
+        self.keep("zone-3000", "59-settings-value-scrolled")
+
     def test_power_button_at_once(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "power_button=off\n")

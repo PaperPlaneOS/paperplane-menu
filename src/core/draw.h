@@ -57,7 +57,7 @@ void pp_text_trace(const char *s, size_t bytes);
 #define pp_text_trace(s, bytes) ((void)0)
 #endif
 
-/* A selected list row's name too long for its room (games, Files, Wi-Fi networks).
+/* A selected list row's name too long for its room (games, Files, Wi-Fi networks, a Settings value).
  * It shows cut as pp_text_fit does; after a second on it the name scrolls left a few columns a
  * second, rests a second at its end, comes back to the start, rests a second, and again. One row at
  * a time: the one drawn in the last full frame.

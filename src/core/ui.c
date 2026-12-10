@@ -2318,6 +2318,25 @@ static void draw_tab_bar(void)
 	}
 }
 
+
+/* A Settings row's value at y: text is "  value", or "< value >" with the arrows. Cut with "..." where it does not fit
+ * the value column; on the selected row such a value scrolls instead, as a cut name does in the lists (draw.h
+ * pp_marquee_text), between the arrows, which stay where they are. */
+static void draw_set_value(int y, const char *text, int selected, pp_px col)
+{
+	const size_t n = strlen(text);
+	if (!selected || n < 2 || pp_utf8_cols(text, n) <= (size_t)SET_VALUE_COLS) {
+		pp_text_fit(&pp_font_body, SET_VALUE_X, y, SET_VALUE_COLS, text, n, col);
+		return;
+	}
+	const int arrows = text[0] == '<' && n >= 4 && !strcmp(text + n - 2, " >");
+	const int cols = SET_VALUE_COLS - (arrows ? 4 : 2);
+	if (arrows) {
+		pp_text(&pp_font_body, SET_VALUE_X, y, "<", col);
+		pp_text(&pp_font_body, SET_VALUE_X + (SET_VALUE_COLS - 1) * BODY_CW, y, ">", col);
+	}
+	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, accent());
+}
 static void draw_settings(void)
 {
 	char value[64], text[128];
@@ -2425,7 +2444,7 @@ static void draw_settings(void)
 			} else if (selected) snprintf(text, sizeof text, "< %s >", value);
 			else snprintf(text, sizeof text, "  %s", value);
 		}
-		pp_text_fit(&pp_font_body, SET_VALUE_X, y + LAY.set.text_y, SET_VALUE_COLS, text, strlen(text), vcol);
+		draw_set_value(y + LAY.set.text_y, text, selected, vcol);
 	}
 	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
 		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
