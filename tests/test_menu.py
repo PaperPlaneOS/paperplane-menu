@@ -1900,7 +1900,8 @@ class TestScreensaver(Base):
                     env={"PP_FAKE_VSYNC_US": "16667", "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
-        self.assertLess(self.at(out, "screensaver_start"), self.at(out, "vsync_open"))
+        # By the log's order: both lines come from the main loop and may share a millisecond.
+        self.assertLess(out.index(" screensaver_start "), out.index(" vsync_open "))
         self.assertLess(out.index(" vsync_open "), out.index(" first_key "))
         # The copies' first line, at B: the screensaver's frames, each after a blank.
         self.assertGreater(int(re.search(r" vsync_present copies=(\d+) ", out).group(1)), 1, out)
