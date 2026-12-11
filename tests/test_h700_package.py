@@ -706,7 +706,53 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual(h7[start:end], ["pcm.pp_hdmi {", "\ttype plug", '\tslave.pcm "pp_hdmi_mix"', "}",
                                          "pcm.pp_hdmi_mix {", "\ttype dmix", "\tipc_key 7282", "\tslave {",
                                          '\t\tpcm "hw:CARD=HDMI,DEV=0"', "\t\tformat S16_LE", "\t\trate 44100",
-                                         "\t\tperiod_size 1024", "\t\tbuffer_size 4096", "\t}", "}"])
+                                         "\t\tperiod_size 512", "\t\tbuffer_size 4096", "\t}", "}"])
+
+
+class TestSoundBuffer(unittest.TestCase):
+    """RetroArch's sound buffer on each device's mixers. Its ALSA driver waits while less than one period is free, and
+    its rate control holds the buffer half full: with a buffer of 2 periods both are the same level, and the game waits
+    at almost every frame."""
+
+    @staticmethod
+    def mixers(asound):
+        """{name: (rate, period_size, buffer_size)} of an asound.conf's dmix PCMs."""
+        out = {}
+        for name, body in re.findall(r"^pcm\.(\S+) \{\n(.*?)^\}", asound, re.M | re.S):
+            if re.search(r"^\ttype dmix$", body, re.M):
+                out[name] = tuple(int(re.search(r"^\t\t%s (\d+)$" % k, body, re.M).group(1))
+                                  for k in ("rate", "period_size", "buffer_size"))
+        return out
+
+    @staticmethod
+    def periods(latency_ms, rate, period, buffer):
+        """The periods in RetroArch's buffer as alsa-lib 1.2.14 gives them (audio/common/alsa.c: a buffer time near
+        audio_latency; a dmix client has the mixer's period, and from 2 of them to the mixer's whole buffer)."""
+        return min(max(round(latency_ms * rate / 1000 / period), 2), buffer // period)
+
+    def test_the_rule_gives_alsa_libs_sizes(self):
+        for latency, period, buffer, want in ((48, 1024, 8192, 2048), (64, 1024, 8192, 3072), (96, 1024, 8192, 4096),
+                                              (128, 1024, 8192, 6144), (64, 512, 8192, 3072), (128, 512, 8192, 5632),
+                                              (64, 512, 4096, 3072), (128, 512, 4096, 4096)):
+            self.assertEqual(self.periods(latency, 44100, period, buffer) * period, want, (latency, period, buffer))
+
+    def test_more_than_two_mixer_periods_on_every_device(self):
+        with open(os.path.join(ROOT, "src", "core", "systems.c")) as fh:
+            systems = [int(n) for n in re.findall(r'audio_latency = \\"(\d+)\\"', fh.read())]
+        self.assertTrue(systems)  # the PSP's
+        for chip, tv in (("rk3326", False), ("h700", True)):
+            with open(os.path.join(ROOT, "frontend", "chips", chip + ".json")) as fh:
+                devices = [None] + sorted(json.load(fh).get("devices", {}))
+            for device in devices:
+                out = os.path.join(render_frontend.write(chip, device), "overlay")
+                latency = int(cfg(os.path.join(out, "frontend", "paperplane", "retroarch.cfg"))["audio_latency"])
+                with open(os.path.join(out, "etc", "asound.conf")) as fh:
+                    mixers = self.mixers(fh.read())
+                self.assertEqual(sorted(mixers), ["pp_hdmi_mix", "pp_mix"] if tv else ["pp_mix"])
+                for name, (rate, period, buffer) in mixers.items():
+                    self.assertEqual(buffer % period, 0, (chip, device, name))
+                    for ms in [latency] + systems:
+                        self.assertGreater(self.periods(ms, rate, period, buffer), 2, (chip, device, name, ms))
 
 
 class TestOneMenu(unittest.TestCase):

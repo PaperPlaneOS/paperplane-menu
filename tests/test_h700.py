@@ -70,10 +70,10 @@ case "$FAKE_RA_LOG" in
     ;;
   many) i=0; while [ $i -lt 50 ]; do echo "[INFO] [DRM] Mode $i"; i=$((i+1)); done ;;
   alsa)
-    echo "[INFO] [ALSA] PaperPlane: wait limit 93 ms (4 periods of 1024 frames at 44100 Hz)."
+    echo "[INFO] [ALSA] PaperPlane: wait limit 47 ms (4 periods of 512 frames at 44100 Hz)."
     echo "[WARN] [ALSA] PaperPlane: recover where=avail state=SUSPENDED err=x did=resume rc=0 now=RUNNING n=1 skipped=0"
     echo "[WARN] [ALSA] PaperPlane: recover where=wait state=XRUN err=x did=prepare rc=0 now=PREPARED n=2 skipped=0"
-    echo "[WARN] [ALSA] PaperPlane: wait timeout ms=93 state=RUNNING n=1 skipped=0"
+    echo "[WARN] [ALSA] PaperPlane: wait timeout ms=47 state=RUNNING n=1 skipped=0"
     echo "[WARN] [ALSA] PaperPlane: gave up dropped=735 state=RUNNING n=1 skipped=0"
     ;;
 esac

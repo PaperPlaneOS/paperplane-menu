@@ -1132,7 +1132,7 @@ class TestSystemsSettingsAndPower(Base):
         os.makedirs(os.path.join(self.games, "Bios", "PSP"))
         opts = os.path.join(self.games, "PaperPlane", "core-options-PSP.cfg")
         want = self.PSP_OPTIONS
-        figures = "driver=alsa ms=60000 frames=2600000 hz=44100 xruns=3 events=3 wait_ms=41000 buffer=6144 period=1024"
+        figures = "driver=alsa ms=60000 frames=2600000 hz=44100 xruns=3 events=3 wait_ms=41000 buffer=45056 period=512"
         for game, keys in (("D.cso", ""), ("G.pbp", "press DOWN\n" * 3)):
             r = self.menu.go("waitall\npress A\nwait\n" + keys + "press A\nquit\n", env={"FAKE_RA_AUDIO": figures})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

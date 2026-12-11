@@ -30,13 +30,15 @@ video_font_enable = "true"
 menu_show_load_content_animation = "false"
 fps_show = "false"
 
-# ---- Sound: 48 ms asked for; the ALSA device in /etc/asound.conf sets the real floor.
+# ---- Sound: 64 ms asked for, as upstream: a buffer of 3072 frames, 6 periods of /etc/asound.conf's mixer.
+# RetroArch waits for sound while less than one period is free, and its rate control holds the buffer half full: with
+# a buffer of only 2 periods that is the same level, and the game waits at almost every frame.
 @rate_skew_why@
 audio_driver = "alsa"
 audio_device = ""
 audio_enable = "true"
 audio_out_rate = "44100"
-audio_latency = "48"
+audio_latency = "64"
 audio_sync = "true"
 audio_rate_control = "true"
 audio_rate_control_delta = "0.005"

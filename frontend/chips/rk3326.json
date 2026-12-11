@@ -74,8 +74,10 @@
       "# PaperPlane. PaperPlane supplies no ALSA configuration."
     ],
     "asound_default_why": [
-      "# default: software mixing on the rk817, at settings that have played clean and loud on this",
-      "# device with another frontend. Rate 44100, period 1024.",
+      "# default: software mixing on the rk817: rate 44100 and 16 periods of 512 frames, within the I2S",
+      "# controller's and its DMA's limits (Linux 7.2 rockchip_i2s.c, pl330.c pl330_prep_dma_cyclic(),",
+      "# soc-generic-dmaengine-pcm.c:123-129). A program's period is the mixer's. The same rate and",
+      "# buffer in periods of 1024 have played clean and loud on this device with another frontend.",
       "# direct: no mixing, for a test of lower latency. To try it, add"
     ],
     "asound_env_why": [],

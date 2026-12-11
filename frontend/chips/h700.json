@@ -83,11 +83,10 @@
     "asound_header": ["# PaperPlane on the RG SP (platform h700). PaperPlane supplies no ALSA configuration;", "# alsa-lib's own files are PaperPlane's (/usr/share/alsa)."],
     "asound_default_why": [
       "# default: software mixing on card 0, the H700's codec (\"Codec\", sun4i-codec), at the V4's",
-      "# settings: rate 44100 and period 1024, both within the codec's and its DMA's limits (Linux 7.2",
-      "# sun4i-codec.c:494-545, 713-742, 2233-2242; soc-generic-dmaengine-pcm.c:123-129; Source",
-      "# verified). How it sounds on",
-      "# this device: Unknown until a card. The menu sets the codec's mixer before any game; nothing",
-      "# here touches it.",
+      "# settings: rate 44100 and 16 periods of 512 frames, within the codec's and its DMA's limits (Linux 7.2",
+      "# sun4i-codec.c:494-545, 713-742, 2233-2242; soc-generic-dmaengine-pcm.c:123-129; sun6i-dma.c",
+      "# sun6i_dma_prep_dma_cyclic()). A program's period is the mixer's. The menu sets the",
+      "# codec's mixer before any game; nothing here touches it.",
       "# direct: no mixing, for a test of lower latency. To try it, add"
     ],
     "asound_env_why": [
@@ -107,8 +106,9 @@
     "asound_tv": [
       "# pp_hdmi: the TV's sound (HDMI), the card whose id is HDMI (the audio hub's machine driver,",
       "# \"soundcard-mach,name\"; card 1 on the RG SP), by name so that its number does not matter.",
-      "# Software mixing as default's, its own ipc_key; S16_LE at 44100 with periods of 1024 frames and a",
-      "# buffer of 4096, which it plays at 44100. The menu names it",
+      "# Software mixing as default's, its own ipc_key; S16_LE at 44100 and a buffer of 4096, in periods of 512",
+      "# as default's,",
+      "# within the same limits (snd_sunxi_ahub.c sets none of its own). The menu names it",
       "# in a game's runtime file (audio_device) while the TV plays; it exists only once the menu has",
       "# loaded the audio hub's modules (never at boot).",
       "pcm.pp_hdmi {",
@@ -122,7 +122,7 @@
       "\t\tpcm \"hw:CARD=HDMI,DEV=0\"",
       "\t\tformat S16_LE",
       "\t\trate 44100",
-      "\t\tperiod_size 1024",
+      "\t\tperiod_size 512",
       "\t\tbuffer_size 4096",
       "\t}",
       "}"

@@ -137,10 +137,10 @@ const char *const pp_system_folders[] = { PP_CHIP_SYSTEMS(PP_SYS_FOLDER) NULL };
  * blocking ALSA write; alsathread's own thread writes instead), with 0004-alsathread-recover.patch in every chip's
  * RetroArch. Its sleep and wake: tests/run_h700_ra_alsa_sleep.sh, thread-* cases (the H700's model).
  * audio_latency stays retroarch.cfg's.
- * PSP, on every chip: a sound buffer of 128 ms in place of retroarch.cfg's 48 (two periods of 1024 frames, 46 ms).
+ * PSP, on every chip: a sound buffer of 128 ms in place of retroarch.cfg's 64 (3072 frames, 70 ms).
  * PPSSPP hands over a whole game frame's sound at a time, 33 ms for a game drawn at 30 frames a second, and with a
- * GL context it mixes on its own thread, so one heavy frame plus a wait for the display can run the 46 ms buffer dry
- * (choppy sound in heavy 3D games). The sound lags the picture by up to 128 ms. */
+ * GL context it mixes on its own thread, so one heavy frame plus a wait for the display can run a buffer
+ * of 46 ms dry (choppy sound in heavy 3D games). The sound lags the picture by up to 128 ms. */
 const char *pp_system_ra_settings(const struct pp_system *sys)
 {
 	if (!strcmp(sys->folder, "DC")) return "audio_driver = \"alsathread\"\n";
