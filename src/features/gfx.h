@@ -29,8 +29,9 @@ struct pp_aafont {
 	const struct pp_aafont *wide; /* set by the user of a PPFONT1 atlas: where its text's wide characters come from */
 };
 
-/* A picture: premultiplied 0xAARRGGBB, w x h, with each row's first and last visible pixel. */
-struct pp_img { int w, h; uint32_t *px; int16_t *span; };
+/* A picture: premultiplied 0xAARRGGBB, w x h, with each row's first and last visible pixel; opaque: every pixel's
+ * alpha 255 (pp_img_from). */
+struct pp_img { int w, h; uint32_t *px; int16_t *span; int opaque; };
 
 /* A PPFONT1, PPFONT2 or PPIMGZ1 item's len bytes (scripts/theme/ppfont.c, ppimg.c; read from the theme's pack,
  * themepack.h) decoded. 0, or -1 (none, damaged, too big): then nothing is held. b stays the caller's.
@@ -42,6 +43,9 @@ void pp_img_free(struct pp_img *img);
 
 /* Source-over at (x, y) with an overall opacity 0..256 (256 and 255 both whole). Clipped to the screen. */
 void pp_img_over(const struct pp_img *img, int x, int y, int opacity);
+/* An opaque picture of the screen's size as the whole frame (a copy, no blend): 0, or -1 (another size, or not
+ * opaque: nothing drawn). */
+int pp_img_cover(const struct pp_img *img);
 /* A rectangle of colour c at opacity 0..256 over the frame. */
 void pp_shade(int x, int y, int w, int h, pp_px c, int opacity);
 

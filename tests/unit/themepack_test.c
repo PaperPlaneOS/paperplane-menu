@@ -110,8 +110,8 @@ void test_themepack(void)
 		CHECK_EQ(tp_open(&p, path, why, sizeof why), 0);
 		for (int r = 0; r < TF_ROLES; r++)
 			for (int large = 0; large < 2; large++) {
-				tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r], tf_of(t.g[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h),
-				        name, sizeof name);
+				tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r],
+				        tf_of(tf_shape_for(&t, w, h)->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h), name, sizeof name);
 				CHECK(tp_find(&p, name) != NULL);
 			}
 		for (int k = 0; k < 2; k++) {

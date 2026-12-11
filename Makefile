@@ -83,8 +83,8 @@ SRC_SAVES = src/features/saves_layout.c
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c
 # Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.
 SRC_PSP = src/features/psp_sa.c
-# The Art Book Next theme, last of all: the carousel systems screen, its theme file's parser, its
-# pack's reader, its drawing and its LZ4 decoder. Only that theme runs any of it, never before the first frame.
+# The carousel themes (Art Book Next, Pixel), last of all: the carousel systems screen, its theme file's parser, its
+# pack's reader, its drawing and its LZ4 decoder. Only those themes run any of it, never before the first frame.
 SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
 # The panel's vertical blank (src/core/vsync.h), after that: its card is opened at the first wait, after the first key.
 SRC_VSYNC = src/core/vsync.c

@@ -6,80 +6,107 @@
 
 #include "themefile.h"
 
+static const char *const W_LAYOUT[] = { "stripes", "row", NULL };
 static const char *const W_MOVE[] = { "mix", "cut", NULL };
 static const char *const W_EASE[] = { "cubic-out", "linear", NULL };
 static const char *const W_FIT[] = { "height", NULL };
+static const char *const W_ALIGN[] = { "centre", "left", NULL };
+static const char *const W_CLOCK[] = { "apart", "joined", NULL };
+static const char *const W_ICONS[] = { "after", "before", NULL };
+static const char *const W_CASE[] = { "as-is", "upper", NULL };
 
 #define M TF_MILLION
 /* kind: f a number (millionths), i a whole number, c a colour, w a word from words, n a name, p a file
- * name pattern. where: g per theme (a value), t per theme (a string), s per shape. */
+ * name pattern. where: g per theme (a value), t per theme (a string), s per shape. scope: A every layout, S stripes,
+ * R row, C every layout with the clock apart (status.clock). axis: a per-shape number's fraction of the screen's
+ * width (x) or height (y), which a [size] section may give in pixels; 0 none. */
 static const struct key {
 	const char *name;
-	char kind, where;
+	char kind, where, scope, axis;
 	int idx;
 	int32_t lo, hi;
 	const char *const *words;
 } KEYS[] = {
-	{ "format", 'i', 'g', TF_FORMAT, 1, 1, NULL },
-	{ "shapes", 'i', 'g', TF_SHAPES, 1, TF_MAX_SHAPES, NULL },
-	{ "background", 'c', 'g', TF_BACKGROUND, 0, 0, NULL },
-	{ "stripe.opacity", 'f', 'g', TF_STRIPE_OPACITY, 0, M, NULL },
-	{ "stripe.opacity_other", 'f', 'g', TF_STRIPE_OPACITY_OTHER, 0, M, NULL },
-	{ "stripe.fade_in_ms", 'i', 'g', TF_FADE_IN_MS, 0, 2000, NULL },
-	{ "move.kind", 'w', 'g', TF_MOVE_KIND, 0, 0, W_MOVE },
-	{ "move.ease", 'w', 'g', TF_MOVE_EASE, 0, 0, W_EASE },
-	{ "move.ms", 'i', 'g', TF_MOVE_MS, 0, 2000, NULL },
-	{ "move.pile", 'i', 'g', TF_MOVE_PILE, 1, 10, NULL },
-	{ "bar.colour", 'c', 'g', TF_BAR_COLOUR, 0, 0, NULL },
-	{ "bar.opacity", 'f', 'g', TF_BAR_OPACITY, 0, M, NULL },
-	{ "text.colour", 'c', 'g', TF_TEXT_COLOUR, 0, 0, NULL },
-	{ "help.text_colour", 'c', 'g', TF_HELP_TEXT_COLOUR, 0, 0, NULL },
-	{ "help.button_colour", 'c', 'g', TF_HELP_BUTTON_COLOUR, 0, 0, NULL },
-	{ "help.message_colour", 'c', 'g', TF_HELP_MESSAGE_COLOUR, 0, 0, NULL },
-	{ "name.shadow", 'f', 'g', TF_NAME_SHADOW, 0, M, NULL },
-	{ "art.fit", 'w', 'g', TF_ART_FIT, 0, 0, W_FIT },
-	{ "art.opacity", 'f', 'g', TF_ART_OPACITY, 0, M, NULL },
-	{ "font.help.size", 'f', 'g', TF_FONT_SIZE + TF_ROLE_HELP, M / 100, M * 3 / 10, NULL },
-	{ "font.status.size", 'f', 'g', TF_FONT_SIZE + TF_ROLE_STATUS, M / 100, M * 3 / 10, NULL },
-	{ "font.info.size", 'f', 'g', TF_FONT_SIZE + TF_ROLE_INFO, M / 100, M * 3 / 10, NULL },
-	{ "font.name.size", 'f', 'g', TF_FONT_SIZE + TF_ROLE_NAME, M / 100, M * 3 / 10, NULL },
-	{ "font.help.size_large", 'f', 'g', TF_FONT_SIZE_LARGE + TF_ROLE_HELP, M / 100, M * 3 / 10, NULL },
-	{ "font.status.size_large", 'f', 'g', TF_FONT_SIZE_LARGE + TF_ROLE_STATUS, M / 100, M * 3 / 10, NULL },
-	{ "font.info.size_large", 'f', 'g', TF_FONT_SIZE_LARGE + TF_ROLE_INFO, M / 100, M * 3 / 10, NULL },
-	{ "font.name.size_large", 'f', 'g', TF_FONT_SIZE_LARGE + TF_ROLE_NAME, M / 100, M * 3 / 10, NULL },
-	{ "font.help.face", 'n', 't', TF_FONT_FACE + TF_ROLE_HELP, 0, 0, NULL },
-	{ "font.status.face", 'n', 't', TF_FONT_FACE + TF_ROLE_STATUS, 0, 0, NULL },
-	{ "font.info.face", 'n', 't', TF_FONT_FACE + TF_ROLE_INFO, 0, 0, NULL },
-	{ "font.name.face", 'n', 't', TF_FONT_FACE + TF_ROLE_NAME, 0, 0, NULL },
-	{ "files.art", 'p', 't', TF_FILES_ART, 0, 0, NULL },
-	{ "files.logo", 'p', 't', TF_FILES_LOGO, 0, 0, NULL },
-	{ "files.font", 'p', 't', TF_FILES_FONT, 0, 0, NULL },
-	{ "files.fallback", 'n', 't', TF_FILES_FALLBACK, 0, 0, NULL },
-	{ "files.settings", 'n', 't', TF_FILES_SETTINGS, 0, 0, NULL },
-	{ "files.pack", 'p', 't', TF_FILES_PACK, 0, 0, NULL },
-	{ "stripes.visible", 'f', 's', TF_VISIBLE, M / 2, 20 * M, NULL },
-	{ "logo.x", 'f', 's', TF_LOGO_X, 0, M, NULL },
-	{ "logo.y", 'f', 's', TF_LOGO_Y, 0, M, NULL },
-	{ "logo.w", 'f', 's', TF_LOGO_W, M / 100, M, NULL },
-	{ "logo.h", 'f', 's', TF_LOGO_H, M / 100, M, NULL },
-	{ "clock.x", 'f', 's', TF_CLOCK_X, 0, M, NULL },
-	{ "clock.y", 'f', 's', TF_CLOCK_Y, 0, M, NULL },
-	{ "clock.pad_x", 'f', 's', TF_CLOCK_PAD_X, 0, M / 5, NULL },
-	{ "clock.pad_y", 'f', 's', TF_CLOCK_PAD_Y, 0, M / 5, NULL },
-	{ "status.right", 'f', 's', TF_STATUS_RIGHT, 0, M, NULL },
-	{ "status.y", 'f', 's', TF_STATUS_Y, 0, M, NULL },
-	{ "status.pad_x", 'f', 's', TF_STATUS_PAD_X, 0, M / 5, NULL },
-	{ "status.pad_y", 'f', 's', TF_STATUS_PAD_Y, 0, M / 5, NULL },
-	{ "status.gap", 'f', 's', TF_STATUS_GAP, 0, M / 5, NULL },
-	{ "help.x", 'f', 's', TF_HELP_X, 0, M, NULL },
-	{ "help.bottom", 'f', 's', TF_HELP_BOTTOM, 0, M, NULL },
-	{ "help.pad_x", 'f', 's', TF_HELP_PAD_X, 0, M / 5, NULL },
-	{ "help.pad_y", 'f', 's', TF_HELP_PAD_Y, 0, M / 5, NULL },
-	{ "help.margin", 'f', 's', TF_HELP_MARGIN, 0, M / 5, NULL },
-	{ "info.y", 'f', 's', TF_INFO_Y, 0, M, NULL },
-	{ "info.pad_x", 'f', 's', TF_INFO_PAD_X, 0, M / 5, NULL },
-	{ "info.pad_y", 'f', 's', TF_INFO_PAD_Y, 0, M / 5, NULL },
-	{ "info.margin", 'f', 's', TF_INFO_MARGIN, 0, M / 5, NULL },
+	{ "format", 'i', 'g', 'A', 0, TF_FORMAT, 1, 1, NULL },
+	{ "shapes", 'i', 'g', 'A', 0, TF_SHAPES, 1, TF_MAX_SHAPES, NULL },
+	{ "layout", 'w', 'g', 'A', 0, TF_LAYOUT, 0, 0, W_LAYOUT },
+	{ "background", 'c', 'g', 'A', 0, TF_BACKGROUND, 0, 0, NULL },
+	{ "stripe.opacity", 'f', 'g', 'S', 0, TF_STRIPE_OPACITY, 0, M, NULL },
+	{ "stripe.opacity_other", 'f', 'g', 'S', 0, TF_STRIPE_OPACITY_OTHER, 0, M, NULL },
+	{ "fade_in_ms", 'i', 'g', 'A', 0, TF_FADE_IN_MS, 0, 2000, NULL },
+	{ "move.kind", 'w', 'g', 'A', 0, TF_MOVE_KIND, 0, 0, W_MOVE },
+	{ "move.ease", 'w', 'g', 'A', 0, TF_MOVE_EASE, 0, 0, W_EASE },
+	{ "move.ms", 'i', 'g', 'A', 0, TF_MOVE_MS, 0, 2000, NULL },
+	{ "move.pile", 'i', 'g', 'A', 0, TF_MOVE_PILE, 1, 10, NULL },
+	{ "bar.colour", 'c', 'g', 'A', 0, TF_BAR_COLOUR, 0, 0, NULL },
+	{ "bar.opacity", 'f', 'g', 'A', 0, TF_BAR_OPACITY, 0, M, NULL },
+	{ "text.colour", 'c', 'g', 'A', 0, TF_TEXT_COLOUR, 0, 0, NULL },
+	{ "help.text_colour", 'c', 'g', 'A', 0, TF_HELP_TEXT_COLOUR, 0, 0, NULL },
+	{ "help.button_colour", 'c', 'g', 'A', 0, TF_HELP_BUTTON_COLOUR, 0, 0, NULL },
+	{ "help.message_colour", 'c', 'g', 'A', 0, TF_HELP_MESSAGE_COLOUR, 0, 0, NULL },
+	{ "help.align", 'w', 'g', 'A', 0, TF_HELP_ALIGN, 0, 0, W_ALIGN },
+	{ "status.clock", 'w', 'g', 'A', 0, TF_STATUS_CLOCK, 0, 0, W_CLOCK },
+	{ "status.icons", 'w', 'g', 'A', 0, TF_STATUS_ICONS, 0, 0, W_ICONS },
+	{ "status.icon_colour", 'c', 'g', 'R', 0, TF_STATUS_ICON_COLOUR, 0, 0, NULL },
+	{ "name.shadow", 'f', 'g', 'A', 0, TF_NAME_SHADOW, 0, M, NULL },
+	{ "name.case", 'w', 'g', 'R', 0, TF_NAME_CASE, 0, 0, W_CASE },
+	{ "count.colour", 'c', 'g', 'R', 0, TF_COUNT_COLOUR, 0, 0, NULL },
+	{ "art.fit", 'w', 'g', 'S', 0, TF_ART_FIT, 0, 0, W_FIT },
+	{ "art.opacity", 'f', 'g', 'S', 0, TF_ART_OPACITY, 0, M, NULL },
+	{ "font.help.face", 'n', 't', 'A', 0, TF_FONT_FACE + TF_ROLE_HELP, 0, 0, NULL },
+	{ "font.status.face", 'n', 't', 'A', 0, TF_FONT_FACE + TF_ROLE_STATUS, 0, 0, NULL },
+	{ "font.info.face", 'n', 't', 'A', 0, TF_FONT_FACE + TF_ROLE_INFO, 0, 0, NULL },
+	{ "font.name.face", 'n', 't', 'A', 0, TF_FONT_FACE + TF_ROLE_NAME, 0, 0, NULL },
+	{ "files.art", 'p', 't', 'S', 0, TF_FILES_ART, 0, 0, NULL },
+	{ "files.logo", 'p', 't', 'S', 0, TF_FILES_LOGO, 0, 0, NULL },
+	{ "files.icon", 'p', 't', 'R', 0, TF_FILES_ICON, 0, 0, NULL },
+	{ "files.icon_selected", 'p', 't', 'R', 0, TF_FILES_ICON_SELECTED, 0, 0, NULL },
+	{ "files.background", 'p', 't', 'R', 0, TF_FILES_BACKGROUND, 0, 0, NULL },
+	{ "files.font", 'p', 't', 'A', 0, TF_FILES_FONT, 0, 0, NULL },
+	{ "files.fallback", 'n', 't', 'A', 0, TF_FILES_FALLBACK, 0, 0, NULL },
+	{ "files.settings", 'n', 't', 'A', 0, TF_FILES_SETTINGS, 0, 0, NULL },
+	{ "files.pack", 'p', 't', 'A', 0, TF_FILES_PACK, 0, 0, NULL },
+	{ "font.help.size", 'f', 's', 'A', 'y', TF_FONT_SIZE + TF_ROLE_HELP, M / 100, M * 3 / 10, NULL },
+	{ "font.status.size", 'f', 's', 'A', 'y', TF_FONT_SIZE + TF_ROLE_STATUS, M / 100, M * 3 / 10, NULL },
+	{ "font.info.size", 'f', 's', 'A', 'y', TF_FONT_SIZE + TF_ROLE_INFO, M / 100, M * 3 / 10, NULL },
+	{ "font.name.size", 'f', 's', 'A', 'y', TF_FONT_SIZE + TF_ROLE_NAME, M / 100, M * 3 / 10, NULL },
+	{ "font.help.size_large", 'f', 's', 'A', 'y', TF_FONT_SIZE_LARGE + TF_ROLE_HELP, M / 100, M * 3 / 10, NULL },
+	{ "font.status.size_large", 'f', 's', 'A', 'y', TF_FONT_SIZE_LARGE + TF_ROLE_STATUS, M / 100, M * 3 / 10, NULL },
+	{ "font.info.size_large", 'f', 's', 'A', 'y', TF_FONT_SIZE_LARGE + TF_ROLE_INFO, M / 100, M * 3 / 10, NULL },
+	{ "font.name.size_large", 'f', 's', 'A', 'y', TF_FONT_SIZE_LARGE + TF_ROLE_NAME, M / 100, M * 3 / 10, NULL },
+	{ "stripes.visible", 'f', 's', 'S', 0, TF_VISIBLE, M / 2, 20 * M, NULL },
+	{ "logo.x", 'f', 's', 'S', 'x', TF_LOGO_X, 0, M, NULL },
+	{ "logo.y", 'f', 's', 'S', 'y', TF_LOGO_Y, 0, M, NULL },
+	{ "logo.w", 'f', 's', 'S', 'x', TF_LOGO_W, M / 100, M, NULL },
+	{ "logo.h", 'f', 's', 'S', 'y', TF_LOGO_H, M / 100, M, NULL },
+	{ "clock.x", 'f', 's', 'C', 'x', TF_CLOCK_X, 0, M, NULL },
+	{ "clock.y", 'f', 's', 'C', 'y', TF_CLOCK_Y, 0, M, NULL },
+	{ "clock.pad_x", 'f', 's', 'C', 'x', TF_CLOCK_PAD_X, 0, M / 5, NULL },
+	{ "clock.pad_y", 'f', 's', 'C', 'y', TF_CLOCK_PAD_Y, 0, M / 5, NULL },
+	{ "status.right", 'f', 's', 'A', 'x', TF_STATUS_RIGHT, 0, M, NULL },
+	{ "status.y", 'f', 's', 'A', 'y', TF_STATUS_Y, 0, M, NULL },
+	{ "status.pad_x", 'f', 's', 'A', 'x', TF_STATUS_PAD_X, 0, M / 5, NULL },
+	{ "status.pad_y", 'f', 's', 'A', 'y', TF_STATUS_PAD_Y, 0, M / 5, NULL },
+	{ "status.gap", 'f', 's', 'A', 'x', TF_STATUS_GAP, 0, M / 5, NULL },
+	{ "help.x", 'f', 's', 'A', 'x', TF_HELP_X, 0, M, NULL },
+	{ "help.bottom", 'f', 's', 'A', 'y', TF_HELP_BOTTOM, 0, M, NULL },
+	{ "help.pad_x", 'f', 's', 'A', 'x', TF_HELP_PAD_X, 0, M / 5, NULL },
+	{ "help.pad_y", 'f', 's', 'A', 'y', TF_HELP_PAD_Y, 0, M / 5, NULL },
+	{ "help.margin", 'f', 's', 'A', 'x', TF_HELP_MARGIN, 0, M / 5, NULL },
+	{ "info.y", 'f', 's', 'S', 'y', TF_INFO_Y, 0, M, NULL },
+	{ "info.pad_x", 'f', 's', 'S', 'x', TF_INFO_PAD_X, 0, M / 5, NULL },
+	{ "info.pad_y", 'f', 's', 'S', 'y', TF_INFO_PAD_Y, 0, M / 5, NULL },
+	{ "info.margin", 'f', 's', 'S', 'x', TF_INFO_MARGIN, 0, M / 5, NULL },
+	{ "row.x", 'f', 's', 'R', 'x', TF_ROW_X, 0, M, NULL },
+	{ "row.y", 'f', 's', 'R', 'y', TF_ROW_Y, 0, M, NULL },
+	{ "row.step", 'f', 's', 'R', 'x', TF_ROW_STEP, M / 50, M, NULL },
+	{ "icon.size", 'f', 's', 'R', 'y', TF_ICON_SIZE, M / 50, M, NULL },
+	{ "icon.size_selected", 'f', 's', 'R', 'y', TF_ICON_SIZE_SELECTED, M / 50, M, NULL },
+	{ "name.x", 'f', 's', 'R', 'x', TF_NAME_X, 0, M, NULL },
+	{ "name.y", 'f', 's', 'R', 'y', TF_NAME_Y, 0, M, NULL },
+	{ "name.w", 'f', 's', 'R', 'x', TF_NAME_W, M / 100, M, NULL },
+	{ "count.x", 'f', 's', 'R', 'x', TF_COUNT_X, 0, M, NULL },
+	{ "count.y", 'f', 's', 'R', 'y', TF_COUNT_Y, 0, M, NULL },
 };
 #define NKEYS ((int)(sizeof KEYS / sizeof KEYS[0]))
 
@@ -138,11 +165,25 @@ static int good_pattern(const char *v)
 	return 1;
 }
 
-static int set_value(struct tf_theme *t, const struct key *k, int32_t *slot, const char *v)
+/* A value into its slot. px: the length of the key's axis in a [size] section (a value may be "<whole>px" there),
+ * else 0. */
+static int set_value(struct tf_theme *t, const struct key *k, int32_t *slot, const char *v, int px)
 {
 	switch (k->kind) {
 	case 'f': {
-		int64_t n = decimal(v);
+		size_t n_v = strlen(v);
+		int64_t n;
+		if (n_v > 2 && !strcmp(v + n_v - 2, "px")) { /* pixels of a [size]: the same fraction of it */
+			char num[16];
+			if (!px || n_v - 2 >= sizeof num) return -1;
+			memcpy(num, v, n_v - 2);
+			num[n_v - 2] = 0;
+			n = decimal(num);
+			if (n < 0 || n % M || strchr(num, '.')) return -1;
+			n = (n / M * M + px / 2) / px;
+		} else {
+			n = decimal(v);
+		}
 		if (n < k->lo || n > k->hi) return -1;
 		*slot = (int32_t)n;
 		return 0;
@@ -183,14 +224,25 @@ static int set_value(struct tf_theme *t, const struct key *k, int32_t *slot, con
 	return -1;
 }
 
+/* Whether a key belongs to a theme of this layout and clock (status.clock). */
+static int key_applies(const struct key *k, int layout, int clock)
+{
+	switch (k->scope) {
+	case 'S': return layout == TF_LAYOUT_STRIPES;
+	case 'R': return layout == TF_LAYOUT_ROW;
+	case 'C': return clock == TF_CLOCK_APART;
+	default: return 1;
+	}
+}
+
 int tf_parse(struct tf_theme *t, const char *text, size_t len, char *why, size_t whylen)
 {
-	/* What has been set: per theme, per shape in [all], per shape in each shape's section. */
+	/* What has been set: per theme, per shape in [all], per shape in each section. */
 	unsigned char seen[NKEYS];
 	unsigned char all_seen[TF_S_COUNT], shape_seen[TF_MAX_SHAPES][TF_S_COUNT];
 	int32_t all_v[TF_S_COUNT];
 	char line[TF_MAX_LINE + 2];
-	int section = -2; /* -2 none yet, -1 [all], else a shape's index */
+	int section = -2; /* -2 none yet, -1 [all], else a shape's or size's index */
 	int lineno = 0;
 	memset(t, 0, sizeof *t);
 	memset(seen, 0, sizeof seen);
@@ -220,23 +272,30 @@ int tf_parse(struct tf_theme *t, const char *text, size_t len, char *why, size_t
 		while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r')) s[--n] = 0;
 		if (!n || s[0] == '#') continue;
 		if (s[0] == '[') {
-			int w, h;
+			int w, h, exact = 0;
 			char tail;
 			if (!strcmp(s, "[all]")) {
 				if (section != -2) FAIL("line %d: [all] must come first, once", lineno);
 				section = -1;
-			} else if (sscanf(s, "[shape %d:%d%c", &w, &h, &tail) == 3 && tail == ']' && w >= 1 && w <= 64 && h >= 1 && h <= 64 &&
-			           s[n - 1] == ']' && (int)strlen(s) <= 15) {
-				if (section == -2) FAIL("line %d: [all] must come first", lineno);
-				if (t->shapes == TF_MAX_SHAPES) FAIL("line %d: more than %d shapes", lineno, TF_MAX_SHAPES);
-				for (int i = 0; i < t->shapes; i++)
-					if (t->shape[i].w == w && t->shape[i].h == h) FAIL("line %d: shape %d:%d twice", lineno, w, h);
-				section = t->shapes++;
-				t->shape[section].w = w;
-				t->shape[section].h = h;
+				continue;
+			}
+			if (sscanf(s, "[shape %d:%d%c", &w, &h, &tail) == 3 && tail == ']' && w >= 1 && w <= 64 && h >= 1 && h <= 64 &&
+			    s[n - 1] == ']' && (int)strlen(s) <= 15) {
+				exact = 0;
+			} else if (sscanf(s, "[size %dx%d%c", &w, &h, &tail) == 3 && tail == ']' && w >= 1 && w <= 4096 && h >= 1 &&
+			           h <= 4096 && s[n - 1] == ']' && (int)strlen(s) <= 16 && s[6] >= '1' && s[6] <= '9') {
+				exact = 1;
 			} else {
 				FAIL("line %d: unknown section", lineno);
 			}
+			if (section == -2) FAIL("line %d: [all] must come first", lineno);
+			if (t->shapes == TF_MAX_SHAPES) FAIL("line %d: more than %d shapes and sizes", lineno, TF_MAX_SHAPES);
+			for (int i = 0; i < t->shapes; i++)
+				if (t->shape[i].w == w && t->shape[i].h == h && t->shape[i].exact == exact) FAIL("line %d: %s twice", lineno, s);
+			section = t->shapes++;
+			t->shape[section].w = w;
+			t->shape[section].h = h;
+			t->shape[section].exact = exact;
 			continue;
 		}
 		if (section == -2) FAIL("line %d: a key before [all]", lineno);
@@ -253,9 +312,12 @@ int tf_parse(struct tf_theme *t, const char *text, size_t len, char *why, size_t
 		const struct key *key = &KEYS[k];
 		int32_t *slot;
 		unsigned char *mark;
+		int px = 0;
 		if (key->where == 's') {
 			slot = section < 0 ? &all_v[key->idx] : &t->shape[section].v[key->idx];
 			mark = section < 0 ? &all_seen[key->idx] : &shape_seen[section][key->idx];
+			if (section >= 0 && t->shape[section].exact && key->axis)
+				px = key->axis == 'x' ? t->shape[section].w : t->shape[section].h;
 		} else {
 			if (section >= 0) FAIL("line %d: %s only in [all]", lineno, key->name);
 			slot = key->where == 'g' ? &t->g[key->idx] : NULL;
@@ -263,19 +325,38 @@ int tf_parse(struct tf_theme *t, const char *text, size_t len, char *why, size_t
 		}
 		if (*mark) FAIL("line %d: %s twice", lineno, key->name);
 		int32_t dummy;
-		if (set_value(t, key, slot ? slot : &dummy, v)) FAIL("line %d: %s: bad value", lineno, key->name);
+		if (set_value(t, key, slot ? slot : &dummy, v, px)) FAIL("line %d: %s: bad value", lineno, key->name);
 		*mark = 1;
 	}
-	for (int k = 0; k < NKEYS; k++)
-		if (KEYS[k].where != 's' && !seen[k]) FAIL("%s missing", KEYS[k].name);
+	/* The layout and the clock decide which keys belong (both are keys of every theme). */
+	int layout = -1, clock = -1;
+	for (int k = 0; k < NKEYS; k++) {
+		if (KEYS[k].where != 'g' || !seen[k]) continue;
+		if (KEYS[k].idx == TF_LAYOUT) layout = t->g[TF_LAYOUT];
+		if (KEYS[k].idx == TF_STATUS_CLOCK) clock = t->g[TF_STATUS_CLOCK];
+	}
+	if (layout < 0) FAIL("layout missing");
+	if (clock < 0) FAIL("status.clock missing");
+	for (int k = 0; k < NKEYS; k++) {
+		const int applies = key_applies(&KEYS[k], layout, clock);
+		if (KEYS[k].where != 's') {
+			if (applies && !seen[k]) FAIL("%s missing", KEYS[k].name);
+			if (!applies && seen[k]) FAIL("%s: not a key of this theme's layout", KEYS[k].name);
+			continue;
+		}
+		int any = all_seen[KEYS[k].idx];
+		for (int i = 0; i < t->shapes; i++) any |= shape_seen[i][KEYS[k].idx];
+		if (!applies && any) FAIL("%s: not a key of this theme's layout", KEYS[k].name);
+	}
 	if (!t->shapes) FAIL("no shape");
-	if (t->shapes != t->g[TF_SHAPES]) FAIL("%d shapes, not the %d it says", t->shapes, t->g[TF_SHAPES]);
+	if (t->shapes != t->g[TF_SHAPES]) FAIL("%d shapes and sizes, not the %d it says", t->shapes, t->g[TF_SHAPES]);
 	for (int i = 0; i < t->shapes; i++)
 		for (int k = 0; k < NKEYS; k++) {
-			if (KEYS[k].where != 's') continue;
+			if (KEYS[k].where != 's' || !key_applies(&KEYS[k], layout, clock)) continue;
 			int idx = KEYS[k].idx;
 			if (shape_seen[i][idx]) continue;
-			if (!all_seen[idx]) FAIL("%s missing for shape %d:%d", KEYS[k].name, t->shape[i].w, t->shape[i].h);
+			if (!all_seen[idx]) FAIL("%s missing for %s %d%s%d", KEYS[k].name, t->shape[i].exact ? "size" : "shape", t->shape[i].w,
+			                         t->shape[i].exact ? "x" : ":", t->shape[i].h);
 			t->shape[i].v[idx] = all_v[idx];
 		}
 	return 0;
@@ -312,7 +393,10 @@ const struct tf_shape *tf_shape_for(const struct tf_theme *t, int w, int h)
 {
 	const struct tf_shape *best = NULL;
 	long bestd = -1;
+	for (int i = 0; i < t->shapes; i++)
+		if (t->shape[i].exact && t->shape[i].w == w && t->shape[i].h == h) return &t->shape[i];
 	for (int i = 0; i < t->shapes && w > 0 && h > 0; i++) {
+		if (t->shape[i].exact) continue;
 		long d = labs((long)w * t->shape[i].h * 1000 / ((long)h * t->shape[i].w) - 1000);
 		if (bestd < 0 || d < bestd) { bestd = d; best = &t->shape[i]; }
 	}

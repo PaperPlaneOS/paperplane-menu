@@ -89,8 +89,11 @@ int pp_img_from(struct pp_img *img, const uint8_t *b, size_t len)
 	img->span = malloc((size_t)h * 2 * sizeof *img->span);
 	if (!img->px || !img->span || pp_lz4_decode(b + 20, (int)packed, img->px, (int)bytes) != (int)bytes) goto bad;
 	/* Each row's first and last pixel that is not wholly transparent: blends skip the rest. */
+	img->opaque = 1;
 	for (int y = 0; y < img->h; y++) {
 		const uint32_t *r = img->px + (size_t)y * img->w;
+		for (int x = 0; x < img->w && img->opaque; x++)
+			if (r[x] >> 24 != 255) img->opaque = 0;
 		int a = 0, e = img->w;
 		while (a < e && !r[a]) a++;
 		while (e > a && !r[e - 1]) e--;
@@ -127,6 +130,14 @@ void pp_img_over(const struct pp_img *img, int x, int y, int opacity)
 		if (a >= b) continue;
 		pp_row_over(pp_frame + (size_t)row * W + a, img->px + (size_t)(row - y) * img->w + (a - x), b - a, op);
 	}
+}
+
+int pp_img_cover(const struct pp_img *img)
+{
+	if (!img->px || !img->opaque || img->w != pp_screen.w || img->h != pp_screen.h) return -1;
+	const size_t n = (size_t)img->w * (size_t)img->h;
+	for (size_t i = 0; i < n; i++) pp_frame[i] = img->px[i] & 0xFFFFFFu; /* the frame's top byte stays 0 */
+	return 0;
 }
 
 void pp_shade(int x, int y, int w, int h, pp_px c, int opacity)

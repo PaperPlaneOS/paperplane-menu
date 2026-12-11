@@ -3,7 +3,7 @@
 #include "themefile.h"
 #include "unit.h"
 
-/* A carousel theme's file (src/features/themefile.h). The shipped one, then each kind of refusal. */
+/* A carousel theme's file (src/features/themefile.h). The shipped ones, then each kind of refusal. */
 static char *read_whole(const char *path, size_t *len)
 {
 	FILE *f = fopen(path, "rb");
@@ -21,6 +21,31 @@ static int tf_try(const char *text, char *why)
 	return tf_parse(&t, text, strlen(text), why, 120);
 }
 
+/* The file good with each pair's first text changed to its second: every one refused, with a reason, *t cleared. */
+static void refused_with(const char *good, size_t len, const char *const (*bad)[2], size_t n)
+{
+	static char copy[TF_MAX_BYTES + 64];
+	struct tf_theme t;
+	char why[120];
+	for (size_t i = 0; i < n; i++) {
+		const char *at = strstr(good, bad[i][0]);
+		CHECK(at != NULL);
+		if (!at) { fprintf(stderr, "theme.txt has no: %s\n", bad[i][0]); continue; }
+		size_t pre = (size_t)(at - good), oldn = strlen(bad[i][0]), newn = strlen(bad[i][1]);
+		if (pre + newn + (len - pre - oldn) >= sizeof copy) { CHECK(0); continue; }
+		memcpy(copy, good, pre);
+		memcpy(copy + pre, bad[i][1], newn);
+		memcpy(copy + pre + newn, at + oldn, len - pre - oldn);
+		copy[pre + newn + len - pre - oldn] = 0;
+		why[0] = 0;
+		int r = tf_try(copy, why);
+		CHECK_EQ(r, -1);
+		if (r == 0) fprintf(stderr, "theme.txt not refused with: %s\n", bad[i][1]);
+		CHECK(why[0] != 0);
+		CHECK(tf_parse(&t, copy, strlen(copy), why, sizeof why) == -1 && t.shapes == 0 && t.g[TF_MOVE_MS] == 0); /* cleared */
+	}
+}
+
 void test_themefile(void)
 {
 	struct tf_theme t;
@@ -34,6 +59,9 @@ void test_themefile(void)
 	if (why[0]) fprintf(stderr, "theme.txt: %s\n", why);
 	CHECK_EQ(t.shapes, 7);
 	CHECK_EQ(t.g[TF_FORMAT], 1);
+	CHECK_EQ(t.g[TF_LAYOUT], TF_LAYOUT_STRIPES);
+	CHECK_EQ(t.g[TF_HELP_ALIGN], TF_ALIGN_CENTRE);
+	CHECK_EQ(t.g[TF_STATUS_CLOCK], TF_CLOCK_APART);
 	CHECK_EQ(t.g[TF_BAR_COLOUR], 0x111111);
 	CHECK_EQ(t.g[TF_BAR_OPACITY], 933300);
 	CHECK_EQ(t.g[TF_MOVE_KIND], TF_MOVE_MIX);
@@ -49,7 +77,7 @@ void test_themefile(void)
 	CHECK(tf_shape_for(&t, 720, 480)->w == 3 && tf_shape_for(&t, 854, 480)->w == 16 && tf_shape_for(&t, 854, 480)->h == 9);
 	CHECK(tf_shape_for(&t, 640, 480)->w == 4 && tf_shape_for(&t, 1024, 768)->w == 4 && tf_shape_for(&t, 960, 720)->w == 4);
 	/* Sizes: millionths of the screen, rounded. */
-	CHECK_EQ(tf_of(t.g[TF_FONT_SIZE + TF_ROLE_HELP], 540), 20);
+	CHECK_EQ(tf_of(tf_shape_for(&t, 720, 540)->v[TF_FONT_SIZE + TF_ROLE_HELP], 540), 20); /* [all]'s, every shape's */
 	CHECK_EQ(tf_of(tf_shape_for(&t, 720, 540)->v[TF_CLOCK_X], 720), 26); /* 0.0359375 of 720: 25.9 */
 	/* File names. */
 	char out[64];
@@ -90,25 +118,17 @@ void test_themefile(void)
 		{ "help.margin = 0.0125", "# help.margin gone" },    /* a per-shape key missing everywhere */
 		{ "text.colour = ffffff", "# text.colour gone" },    /* a per-theme key missing */
 		{ "background = 000000", "background = 000000\t\x01" }, /* not text */
+		{ "layout = stripes", "layout = grid" },              /* an unknown layout */
+		{ "layout = stripes", "# layout gone" },              /* no layout */
+		{ "layout = stripes", "layout = stripes\nrow.x = 0.2" }, /* a key of the row layout */
+		{ "layout = stripes", "layout = stripes\nfiles.icon = icon/{key}.ppz" },
+		{ "layout = stripes", "layout = row" },               /* its keys then the other layout's */
+		{ "status.clock = apart", "status.clock = joined" },  /* the clock's keys then not its own */
+		{ "help.align = centre", "help.align = right" },
+		{ "help.margin = 0.0125", "help.margin = 6px" },      /* pixels outside a [size] */
 	};
+	refused_with(good, len, bad, sizeof bad / sizeof bad[0]);
 	static char copy[TF_MAX_BYTES + 64];
-	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-		const char *at = strstr(good, bad[i][0]);
-		CHECK(at != NULL);
-		if (!at) continue;
-		size_t pre = (size_t)(at - good), oldn = strlen(bad[i][0]), newn = strlen(bad[i][1]);
-		if (pre + newn + (len - pre - oldn) >= sizeof copy) { CHECK(0); continue; }
-		memcpy(copy, good, pre);
-		memcpy(copy + pre, bad[i][1], newn);
-		memcpy(copy + pre + newn, at + oldn, len - pre - oldn);
-		copy[pre + newn + len - pre - oldn] = 0;
-		why[0] = 0;
-		int r = tf_try(copy, why);
-		CHECK_EQ(r, -1);
-		if (r == 0) fprintf(stderr, "theme.txt not refused with: %s\n", bad[i][1]);
-		CHECK(why[0] != 0);
-		CHECK(tf_parse(&t, copy, strlen(copy), why, sizeof why) == -1 && t.shapes == 0 && t.g[TF_MOVE_MS] == 0); /* cleared */
-	}
 	/* Cut short anywhere: refused. */
 	for (size_t cut = 0; cut < len; cut++) CHECK_EQ(tf_parse(&t, good, cut, why, sizeof why), -1);
 	/* A NUL inside, a line over the limit, a file over the limit. */
@@ -135,3 +155,4 @@ void test_themefile(void)
 		unlink(path);
 	}
 }
+

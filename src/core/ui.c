@@ -1831,10 +1831,22 @@ static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
 /* What the status bar shows for Bluetooth: the Settings row's copy, or the Bluetooth screen's newer reading. */
 static enum pp_bt_icon bt_icon(void) { return pp_bt_icon_for(bt_now()); }
 
-/* The status bar's icons: Wi-Fi (when there is one), a gap, the battery; the title bar's own, at its scale. */
-static void ab_icons(int x, int y)
+/* The status bar's icons: Wi-Fi (when there is one), a gap, the battery; the title bar's own, at its scale. ink (a
+ * carousel theme's, carousel.h): the icons in its colours, the battery's inside left as the background (low and
+ * charging keep their colours). */
+static void ab_icons(int x, int y, const struct cr_ink *ink)
 {
 	const int s = LAY.status_scale;
+	const struct pp_palette *keep = pp_pal;
+	struct pp_palette themed;
+	if (ink) {
+		themed = *pp_pal;
+		themed.batt = ink->fg;
+		themed.thumb = ink->dim;
+		themed.bar = ink->paper;
+		themed.bolt = ink->fg;
+		pp_pal = &themed;
+	}
 	if (bt_icon() != BT_ICON_NONE) { /* Bluetooth first, the same gap */
 		draw_bt_icon(bt_icon(), x, y);
 		x += (BT_ICON_W + 6) * s;
@@ -1843,9 +1855,11 @@ static void ab_icons(int x, int y)
 		draw_wifi_icon(pp_wifi_icon_for(wifi_now()), x, y);
 		x += 23 * s;
 	}
-	if (!ui.bat.valid) return;
-	if (s > 1) draw_battery_scaled(x, y, s);
-	else draw_battery_icon(x, y);
+	if (ui.bat.valid) {
+		if (s > 1) draw_battery_scaled(x, y, s);
+		else draw_battery_icon(x, y);
+	}
+	pp_pal = keep;
 }
 
 /* The clock and status bars (and the help, when hints) as the carousel draws them. status: 24 bytes. */

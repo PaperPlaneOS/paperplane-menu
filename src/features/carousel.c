@@ -2,16 +2,15 @@
 /* PaperPlane menu: a carousel systems screen drawn from a theme folder (carousel.h), laid out
  * at run time and from the theme file.
  *
- * Every value of the look comes from the theme file (themefile.h), for the screen shape nearest to the
- * screen's: positions and sizes as fractions of the screen, the stripes across, colours, opacities, the
- * fonts and their sizes, the move and its timing, the file names. The theme's pictures are made per screen
- * size at build time (scripts/build_theme.py), so nothing is scaled here, and are in one pack per screen
- * size (themepack.h).
+ * Every value of the look comes from the theme file (themefile.h), for the screen's size or the shape nearest to
+ * it: the layout (stripes or row), positions and sizes as fractions of the screen, colours, opacities, the fonts and
+ * their sizes, the move and its timing, the file names. The theme's pictures are made per screen size at build time
+ * (scripts/build_theme.py), so nothing is scaled here, and are in one pack per screen size (themepack.h).
  *
- * The loader thread reads the theme file and the pack's index first; then from the pack the fonts, the
- * selected entry's pictures, the ones on screen, the rest. The pack stays open for the run (close-on-exec).
- * A picture fades in once it is in. The UI thread never waits: what is not in yet is not drawn (the screen
- * is black until the theme file is read). */
+ * The loader thread reads the theme file and the pack's index first; then from the pack the fonts, the background
+ * picture (row), the selected entry's pictures, the ones on screen, the rest. The pack stays open for the run
+ * (close-on-exec) or until another theme is opened. A picture fades in once it is in. The UI thread never waits: what
+ * is not in yet is not drawn (the screen is black until the theme file is read). */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -53,7 +52,9 @@ static uint64_t g_theme_us;
 static struct entry {
 	char key[32];
 	atomic_int state;
-	struct pp_img art, logo;  /* art.px NULL: none (the fallback is drawn); logo.px NULL: the name instead */
+	/* Stripes: art (NULL px: the fallback's is drawn) and logo (NULL: the name instead). Row: the icon at its two
+	 * sizes (NULL px: the fallback's). */
+	struct pp_img art, logo, icon, icon_sel;
 	uint64_t ready_ms;
 } g_ent[MAX_KEYS];
 static int g_n_ent; /* UI thread only */
@@ -64,24 +65,29 @@ static struct font {
 	struct pp_aafont f;  /* f.cov NULL: missing (the menu's bitmap font instead) */
 } g_font[MAX_FONTS];
 static int g_n_font;
+/* The row layout's background picture (NULL px: missing, the background colour instead). */
+static struct pp_img g_bg;
+static atomic_int g_bg_state;
 
 static char g_dir[512] = "";
 static void (*g_wake)(void);
 static int g_large;
-/* The loader's queue: -1 the theme file, an entry's index, or MAX_KEYS + a font's. */
-#define QMAX (MAX_KEYS + MAX_FONTS + 1)
+/* The loader's queue: -1 the theme file, an entry's index, MAX_KEYS + a font's, or BG_JOB. */
+#define BG_JOB (MAX_KEYS + MAX_FONTS)
+#define QMAX (MAX_KEYS + MAX_FONTS + 2)
 static int g_q[QMAX], g_qlen, g_qhead;
+static int g_busy; /* the loader is on a job (g_qlock) */
 static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_qcond = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t g_qcond = PTHREAD_COND_INITIALIZER, g_qidle = PTHREAD_COND_INITIALIZER;
 static int g_thread; /* 0 not started, 1 running, -1 could not start: load on the UI thread */
 static atomic_int g_items, g_missing;
 static atomic_ullong g_item_bytes, g_load_us, g_held;
-/* The pack for this screen's size, open for the run once the theme file is read (the loader's), and its name. */
+/* The pack for this screen's size, open once the theme file is read (the loader's), and its name. */
 static struct tp_pack g_pack = { .fd = -1 };
 static char g_pack_rel[200];
 static int g_theme_ok, g_pack_ok;  /* test boots' lines: the theme file read, the pack's index read */
 static uint64_t g_pack_us;
-/* The first screen (cr_shown): nothing but the background and the bars until the visible stripes are in;
+/* The first screen (cr_shown): nothing but the background and the bars until the visible pictures are in;
  * then, opened at boot (cr_open instant), every picture in by then shows at once, no fade; opened later, every picture
  * in by then fades in from that frame, however long it has been in. UI thread only. */
 static int g_instant, g_shown;
@@ -95,9 +101,11 @@ static uint64_t g_idle_since_us;
 
 int cr_state(void) { return atomic_load_explicit(&g_state, memory_order_acquire); }
 const char *cr_why(void) { return g_why; }
+const char *cr_dir(void) { return g_dir; }
 uint64_t cr_theme_us(void) { return g_theme_us; }
 void cr_text_size(int large) { g_large = large ? 1 : 0; }
 static int ready_theme(void) { return cr_state() == CR_READY; }
+static int row_layout(void) { return g_t.g[TF_LAYOUT] == TF_LAYOUT_ROW; }
 int cr_move_ms(void) { return ready_theme() && g_t.g[TF_MOVE_KIND] == TF_MOVE_MIX ? g_t.g[TF_MOVE_MS] : 0; }
 int cr_move_pile(void) { return ready_theme() ? g_t.g[TF_MOVE_PILE] : 1; }
 
@@ -173,14 +181,22 @@ static int load_item(const char *kind, const char *name, const char *pattern, co
 
 static int img_from(void *dst, const uint8_t *b, size_t len) { return pp_img_from(dst, b, len); }
 static int font_from(void *dst, const uint8_t *b, size_t len) { return pp_aafont_from(dst, b, len); }
+static uint64_t img_bytes(const struct pp_img *p) { return (uint64_t)p->w * (uint64_t)p->h * 4; }
 
 static void load_entry(struct entry *e)
 {
+	if (row_layout()) {
+		load_item("icon", e->key, g_t.s[TF_FILES_ICON_SELECTED], e->key, NULL, 0, img_from, &e->icon_sel);
+		load_item("icon", e->key, g_t.s[TF_FILES_ICON], e->key, NULL, 0, img_from, &e->icon);
+		if (!e->icon.px || !e->icon_sel.px) atomic_fetch_add(&g_missing, 1);
+		atomic_fetch_add(&g_held, img_bytes(&e->icon) + img_bytes(&e->icon_sel));
+		return;
+	}
 	load_item("art", e->key, g_t.s[TF_FILES_ART], e->key, NULL, 0, img_from, &e->art);
 	if (!e->art.px) atomic_fetch_add(&g_missing, 1);
 	if (strcmp(e->key, g_t.s[TF_FILES_FALLBACK]))
 		load_item("logo", e->key, g_t.s[TF_FILES_LOGO], e->key, NULL, 0, img_from, &e->logo);
-	atomic_fetch_add(&g_held, (uint64_t)e->art.w * e->art.h * 4 + (uint64_t)e->logo.w * e->logo.h * 4);
+	atomic_fetch_add(&g_held, img_bytes(&e->art) + img_bytes(&e->logo));
 }
 
 static void load_font(struct font *f)
@@ -210,6 +226,10 @@ static void run_job(int j)
 		load_entry(&g_ent[j]);
 		g_ent[j].ready_ms = now_ms();
 		atomic_store_explicit(&g_ent[j].state, S_READY, memory_order_release);
+	} else if (j == BG_JOB) {
+		load_item("background", "background", g_t.s[TF_FILES_BACKGROUND], NULL, NULL, 0, img_from, &g_bg);
+		atomic_fetch_add(&g_held, img_bytes(&g_bg));
+		atomic_store_explicit(&g_bg_state, S_READY, memory_order_release);
 	} else {
 		load_font(&g_font[j - MAX_KEYS]);
 		atomic_store_explicit(&g_font[j - MAX_KEYS].state, S_READY, memory_order_release);
@@ -225,8 +245,13 @@ static void *loader(void *arg)
 		pthread_mutex_lock(&g_qlock);
 		while (g_qhead == g_qlen) pthread_cond_wait(&g_qcond, &g_qlock);
 		int j = g_q[g_qhead++];
+		g_busy = 1;
 		pthread_mutex_unlock(&g_qlock);
 		run_job(j);
+		pthread_mutex_lock(&g_qlock);
+		g_busy = 0;
+		pthread_cond_broadcast(&g_qidle);
+		pthread_mutex_unlock(&g_qlock);
 		if (g_wake) g_wake();
 	}
 	return NULL;
@@ -253,9 +278,45 @@ static void queue(int j)
 	pthread_mutex_unlock(&g_qlock);
 }
 
+void cr_close(void)
+{
+	if (cr_state() == CR_CLOSED) return;
+	pthread_mutex_lock(&g_qlock); /* nothing more starts; the job under way ends */
+	g_qhead = g_qlen = 0;
+	while (g_busy) pthread_cond_wait(&g_qidle, &g_qlock);
+	pthread_mutex_unlock(&g_qlock);
+	for (int i = 0; i < g_n_ent; i++) {
+		pp_img_free(&g_ent[i].art);
+		pp_img_free(&g_ent[i].logo);
+		pp_img_free(&g_ent[i].icon);
+		pp_img_free(&g_ent[i].icon_sel);
+		atomic_store(&g_ent[i].state, S_NEW);
+		g_ent[i].ready_ms = 0;
+	}
+	for (int i = 0; i < g_n_font; i++) {
+		pp_aafont_free(&g_font[i].f);
+		atomic_store(&g_font[i].state, S_NEW);
+	}
+	g_n_ent = g_n_font = 0;
+	pp_img_free(&g_bg);
+	atomic_store(&g_bg_state, S_NEW);
+	tp_close(&g_pack);
+	memset(&g_t, 0, sizeof g_t);
+	g_sh = NULL;
+	g_shown = 0;
+	g_dir[0] = 0;
+	atomic_store(&g_items, 0);
+	atomic_store(&g_missing, 0);
+	atomic_store(&g_item_bytes, 0);
+	atomic_store(&g_load_us, 0);
+	atomic_store(&g_held, 0);
+	atomic_store_explicit(&g_state, CR_CLOSED, memory_order_release);
+}
+
 void cr_open(const char *dir, void (*wake)(void), int instant)
 {
-	if (cr_state() != CR_CLOSED) return;
+	if (cr_state() != CR_CLOSED && !strcmp(g_dir, dir)) return;
+	cr_close();
 	snprintf(g_dir, sizeof g_dir, "%s", dir);
 	g_wake = wake;
 	g_instant = instant;
@@ -285,7 +346,19 @@ static struct entry *ready(const char *key)
 	return e && atomic_load_explicit(&e->state, memory_order_acquire) == S_READY ? e : NULL;
 }
 
-static int role_px(int role, int large, int h) { return tf_of(g_t.g[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + role], h); }
+/* The row layout's background picture: queued the first time it is asked for; 1 once in (or known missing). */
+static int bg_in(void)
+{
+	if (!row_layout()) return 1;
+	int s = atomic_load_explicit(&g_bg_state, memory_order_acquire);
+	if (s == S_NEW) {
+		atomic_store(&g_bg_state, S_QUEUED);
+		queue(BG_JOB);
+	}
+	return s == S_READY;
+}
+
+static int role_px(int role, int large, int h) { return tf_of(g_sh->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + role], h); }
 
 static struct font *slot_for(const char *face, int px)
 {
@@ -335,30 +408,42 @@ static int fade_of(const struct entry *e)
 
 static int wrap(int i, int n) { return ((i % n) + n) % n; }
 
+#define X(k) tf_of(g_sh->v[k], pp_screen.w)
+#define Y(k) tf_of(g_sh->v[k], pp_screen.h)
+
+/* The distance between two entries: a stripe's width, or the row's step. */
 static int step_px(void)
 {
-	int s = (int)((int64_t)pp_screen.w * TF_MILLION / g_sh->v[TF_VISIBLE]);
+	int s = row_layout() ? X(TF_ROW_STEP) : (int)((int64_t)pp_screen.w * TF_MILLION / g_sh->v[TF_VISIBLE]);
 	return s > 0 ? s : 1;
 }
 
-/* How many entries either side of the middle can show: half the screen in steps, and the furthest a move
- * starts from. */
-static int span(int step, float start)
+/* The steps left and right of the selected entry's place that can show: the screen's edges, the larger picture's
+ * half, and the furthest a move starts from. */
+static void reach(int step, float start, int *left, int *right)
 {
-	int whole = (int)start;
-	return (pp_screen.w / 2 + step - 1) / step + whole + (start > (float)whole) + 1;
+	int whole = (int)start, extra = whole + (start > (float)whole);
+	if (row_layout()) {
+		const int half = Y(TF_ICON_SIZE_SELECTED) / 2, at = X(TF_ROW_X);
+		*left = (at + half + step - 1) / step + extra;
+		*right = (pp_screen.w - at + half + step - 1) / step + extra;
+		return;
+	}
+	*left = *right = (pp_screen.w / 2 + step - 1) / step + extra + 1;
 }
 
-/* What to load, in order: the fonts, the selected entry, the fallback, the ones on screen, the rest. */
+/* What to load, in order: the fonts, the background, the selected entry, the fallback, the ones on screen, the rest. */
 static void request(const struct cr_item *it, int n, int sel)
 {
 	for (int r = 0; r < TF_ROLES; r++) font_slot(r);
+	bg_in();
 	entry_of(key_of(&it[sel]));
 	entry_of(g_t.s[TF_FILES_FALLBACK]);
-	const int k_max = span(step_px(), 0);
-	for (int k = 1; k <= k_max; k++) {
-		entry_of(key_of(&it[wrap(sel + k, n)]));
-		entry_of(key_of(&it[wrap(sel - k, n)]));
+	int left, right;
+	reach(step_px(), 0, &left, &right);
+	for (int k = 1; k <= (left > right ? left : right); k++) {
+		if (k <= right) entry_of(key_of(&it[wrap(sel + k, n)]));
+		if (k <= left) entry_of(key_of(&it[wrap(sel - k, n)]));
 	}
 	for (int i = 0; i < n; i++) entry_of(key_of(&it[i]));
 }
@@ -369,13 +454,14 @@ int cr_ready(const struct cr_item *it, int n, int sel, int *all)
 	if (cr_state() == CR_REFUSED) { *all = 1; return 1; }
 	if (!ready_theme() || n <= 0) return 0;
 	request(it, n, sel);
-	int screen = 1;
+	int screen = bg_in();
 	for (int r = 0; r < TF_ROLES; r++) {
 		struct font *f = font_slot(r);
 		if (f && atomic_load(&f->state) != S_READY) screen = 0;
 	}
-	const int k_max = span(step_px(), 0);
-	for (int k = -k_max; k <= k_max; k++)
+	int left, right;
+	reach(step_px(), 0, &left, &right);
+	for (int k = -left; k <= right; k++)
 		if (!ready(key_of(&it[wrap(sel + k, n)]))) screen = 0;
 	int every = screen && ready(g_t.s[TF_FILES_FALLBACK]) != NULL;
 	for (int i = 0; i < n; i++)
@@ -384,19 +470,30 @@ int cr_ready(const struct cr_item *it, int n, int sel, int *all)
 	return screen;
 }
 
-/* The first screen's pictures: every font, the selected entry, and each entry whose stripe shows at rest (its
- * art, or the fallback's where it has none, reaching the screen: the selected one's width stands for all, as
- * the theme's are made the same height). 1 when they are all in. */
+/* The first screen's pictures: every font, the background, the selected entry, the fallback, and each entry whose
+ * picture shows at rest (stripes: its art, or the fallback's where it has none, reaching the screen, the selected
+ * one's width standing for all, as the theme's are made the same height; row: its icon reaching the screen). 1 when
+ * they are all in. */
 static int visible_in(const struct cr_item *it, int n, int sel)
 {
 	for (int r = 0; r < TF_ROLES; r++) {
 		struct font *f = font_slot(r);
 		if (f && atomic_load_explicit(&f->state, memory_order_acquire) != S_READY) return 0;
 	}
+	if (!bg_in()) return 0;
 	struct entry *e = ready(key_of(&it[sel])), *d = ready(g_t.s[TF_FILES_FALLBACK]);
 	if (!e || !d) return 0;
+	const int step = step_px();
+	if (row_layout()) {
+		const int half = Y(TF_ICON_SIZE) / 2, at = X(TF_ROW_X);
+		for (int k = 1; k <= n / 2 + 1 && k < n; k++) {
+			if (at + k * step - half < pp_screen.w && !ready(key_of(&it[wrap(sel + k, n)]))) return 0;
+			if (at - k * step + half > 0 && !ready(key_of(&it[wrap(sel - k, n)]))) return 0;
+		}
+		return 1;
+	}
 	const struct pp_img *a = e->art.px ? &e->art : &d->art;
-	const int step = step_px(), half = a->px ? a->w / 2 : step / 2;
+	const int half = a->px ? a->w / 2 : step / 2;
 	for (int k = 1; k * step - half < pp_screen.w / 2 && k <= n / 2; k++)
 		if (!ready(key_of(&it[wrap(sel + k, n)])) || !ready(key_of(&it[wrap(sel - k, n)]))) return 0;
 	return 1;
@@ -426,8 +523,6 @@ void cr_stats(struct cr_stats *s)
 
 /* ---- drawing ---- */
 
-#define X(k) tf_of(g_sh->v[k], pp_screen.w)
-#define Y(k) tf_of(g_sh->v[k], pp_screen.h)
 static int op_of(int32_t millionths) { return (int)(((int64_t)millionths * 256 + TF_MILLION / 2) / TF_MILLION); }
 
 /* Text in a role's font, or the menu's bitmap font while it is not in (or missing). */
@@ -445,7 +540,7 @@ static void text(int role, int x, int y, int max_w, const char *s, pp_px c, int 
 {
 	const struct pp_aafont *f = font_for(role, s);
 	if (f) {
-		if (shadow) { /* a soft dark copy first, a sixteenth of the size down and right */
+		if (shadow && g_t.g[TF_NAME_SHADOW]) { /* a soft dark copy first, a sixteenth of the size down and right */
 			int o = f->px / 16 > 1 ? f->px / 16 : 1;
 			pp_aa_text_fit(f, x + o, y + o, max_w, s, 0x000000, op * op_of(g_t.g[TF_NAME_SHADOW]) / 256, 0);
 		}
@@ -454,6 +549,22 @@ static void text(int role, int x, int y, int max_w, const char *s, pp_px c, int 
 	}
 	if (op < 128) return; /* the bitmap font has no opacity: half way through a fade, it changes */
 	pp_text_fit(&pp_font_body, x, y, max_w / pp_font_body.w, s, strlen(s), c);
+}
+
+/* s in the case name.case asks for: as it is, or in capitals (a-z and the Latin-1 letters U+00E0..U+00FE but U+00F7
+ * raised; everything else as it is). */
+static const char *in_case(int name_case, const char *s, char *buf, size_t len)
+{
+	if (name_case != TF_CASE_UPPER) return s;
+	size_t i = 0;
+	for (; s[i] && i + 1 < len; i++) {
+		unsigned char c = (unsigned char)s[i];
+		if (c >= 'a' && c <= 'z') c -= 32;
+		else if (i > 0 && (unsigned char)s[i - 1] == 0xC3 && c >= 0xA0 && c <= 0xBE && c != 0xB7) c -= 0x20;
+		buf[i] = (char)c;
+	}
+	buf[i] = 0;
+	return buf;
 }
 
 /* One entry's artwork centred on cx, at opacity op (0..256). */
@@ -482,12 +593,47 @@ static int panel_op(int cx, int step)
 /* The stripes with sel in the middle, moved right by off pixels. */
 static void carousel(const struct cr_item *it, int n, int sel, int off, float start)
 {
-	const int step = step_px(), k_max = span(step, start);
-	for (int k = -k_max; k <= k_max; k++) {
-		if (n < 2 * k_max + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
+	const int step = step_px();
+	int left, right;
+	reach(step, start, &left, &right);
+	for (int k = -left; k <= right; k++) {
+		if (n < left + right + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
 		int cx = pp_screen.w / 2 + k * step + off;
 		panel(&it[wrap(sel + k, n)], cx, panel_op(cx, step));
 	}
+}
+
+/* One entry's icon centred on (cx, cy): the selected size (big) or the other, at opacity op. */
+static void icon(const struct cr_item *item, int cx, int cy, int big, int op)
+{
+	struct entry *e = ready(key_of(item)), *d;
+	if (!e || op <= 0) return;
+	const struct pp_img *a = big ? &e->icon_sel : &e->icon;
+	int fade = fade_of(e);
+	if (!a->px) { /* none of its own: the theme's fallback */
+		if (!(d = ready(g_t.s[TF_FILES_FALLBACK]))) return;
+		a = big ? &d->icon_sel : &d->icon;
+		if (!a->px) return;
+	}
+	if (cx + a->w / 2 < 0 || cx - a->w / 2 > pp_screen.w) return;
+	pp_img_over(a, cx - a->w / 2, cy - a->h / 2, op * fade / 256);
+}
+
+/* The row with sel at its place, moved right by off pixels: each entry's icon at the selected size as far as it is
+ * at that place (a step away or more: none), at the other size for the rest; the larger ones drawn last. */
+static void row(const struct cr_item *it, int n, int sel, int off, float start)
+{
+	const int step = step_px(), at = X(TF_ROW_X), cy = Y(TF_ROW_Y);
+	int left, right;
+	reach(step, start, &left, &right);
+	for (int pass = 0; pass < 2; pass++)
+		for (int k = -left; k <= right; k++) {
+			if (n < left + right + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
+			int cx = at + k * step + off, d = abs(cx - at);
+			int big = d >= step ? 0 : 256 - d * 256 / step; /* how much of the selected size */
+			if (pass == 0) icon(&it[wrap(sel + k, n)], cx, cy, 0, 256 - big);
+			else if (big) icon(&it[wrap(sel + k, n)], cx, cy, 1, big);
+		}
 }
 
 static void bar(int x, int y, int w, int h, int op)
@@ -495,7 +641,7 @@ static void bar(int x, int y, int w, int h, int op)
 	pp_shade(x, y, w, h, (pp_px)g_t.g[TF_BAR_COLOUR], op_of(g_t.g[TF_BAR_OPACITY]) * op / 256);
 }
 
-/* The entry's logo (or its name where it has none), and the line under it, at opacity op. */
+/* Stripes: the entry's logo (or its name where it has none), and the line under it, at opacity op. */
 static void info(const struct cr_item *item, int op)
 {
 	struct entry *e = ready(key_of(item));
@@ -523,6 +669,16 @@ static void info(const struct cr_item *item, int op)
 	text(TF_ROLE_INFO, x, y, max, line, white, op, 0);
 }
 
+/* Row: the entry's name (in the theme's case) and, under it, its count, where the theme puts them, at opacity op. */
+static void name_count(const struct cr_item *item, int op)
+{
+	char up[160];
+	const char *name = in_case(g_t.g[TF_NAME_CASE], item->title, up, sizeof up);
+	text(TF_ROLE_NAME, X(TF_NAME_X), Y(TF_NAME_Y), X(TF_NAME_W), name, (pp_px)g_t.g[TF_TEXT_COLOUR], op, 1);
+	if (item->count)
+		text(TF_ROLE_INFO, X(TF_COUNT_X), Y(TF_COUNT_Y), pp_screen.w - X(TF_COUNT_X), item->count, (pp_px)g_t.g[TF_COUNT_COLOUR], op, 0);
+}
+
 /* Hints wider than max px in f (NULL: the bitmap font): the gaps between pairs narrower, as on the footer line
  * (hints.h pp_hints_fit), until they fit or every gap is two spaces (the narrowest, still too wide: drawn cut). The
  * line to draw: hints itself, or buf. */
@@ -539,18 +695,25 @@ static const char *help_fit(const struct pp_aafont *f, const char *hints, int ma
 #undef HELP_W
 }
 
-/* The help, its bar's bottom at help.bottom, centred on help.x; button names and the rest in two colours. */
+/* The widest the help may be, and its left edge for a line w wide: centred on help.x, or from help.x (left). */
+static int help_max(void)
+{
+	const int padx = X(TF_HELP_PAD_X), margin = X(TF_HELP_MARGIN);
+	if (g_t.g[TF_HELP_ALIGN] == TF_ALIGN_LEFT) return pp_screen.w - X(TF_HELP_X) - padx - margin;
+	return pp_screen.w - 2 * padx - 2 * margin;
+}
+
+/* The help, its bar's bottom at help.bottom; button names and the rest in two colours. */
 static void help(const struct cr_chrome *ch)
 {
 	if (!ch->hints || !ch->hints[0]) return;
-	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP, ch->hints);
-	const int max = pp_screen.w - 2 * padx - 2 * X(TF_HELP_MARGIN);
+	const int padx = X(TF_HELP_PAD_X), pady = Y(TF_HELP_PAD_Y), h = text_h(TF_ROLE_HELP, ch->hints), max = help_max();
 	char fitted[256];
 	const struct pp_aafont *f = font_for(TF_ROLE_HELP, ch->hints); /* the font it is drawn in (NULL: the bitmap font) */
 	const char *hints = ch->message ? ch->hints : help_fit(f, ch->hints, max, fitted, sizeof fitted);
 	int w = text_w(TF_ROLE_HELP, hints);
 	if (w > max) w = max;
-	int x = X(TF_HELP_X) - w / 2, y = Y(TF_HELP_BOTTOM) - pady - h;
+	int x = g_t.g[TF_HELP_ALIGN] == TF_ALIGN_LEFT ? X(TF_HELP_X) + padx : X(TF_HELP_X) - w / 2, y = Y(TF_HELP_BOTTOM) - pady - h;
 	if (x < padx) x = padx;
 	bar(x - padx, y - pady, w + 2 * padx, h + 2 * pady, 256);
 	if (ch->message || !f) {
@@ -578,48 +741,77 @@ static void help(const struct cr_chrome *ch)
 	}
 }
 
-/* The clock's bar from its top left (clock.x, clock.y); the status bar's right edge at status.right,
- * centred on status.y. */
+/* The clock and the status. Clock apart: its bar from its top left (clock.x, clock.y). The status bar's right edge at
+ * status.right, centred on status.y: the clock first when joined, then the text and the icons in the theme's order,
+ * status.gap apart. */
 static void bars(const struct cr_chrome *ch)
 {
-	const int h = text_h(TF_ROLE_STATUS, ch->status ? ch->status : "");
-	if (ch->clock && ch->clock[0]) {
+	const int joined = g_t.g[TF_STATUS_CLOCK] == TF_CLOCK_JOINED, has_clock = ch->clock && ch->clock[0];
+	const pp_px clock_c = (pp_px)g_t.g[ch->clock_message ? TF_HELP_MESSAGE_COLOUR : TF_TEXT_COLOUR];
+	if (has_clock && !joined) {
 		int w = text_w(TF_ROLE_STATUS, ch->clock), px = X(TF_CLOCK_PAD_X), py = Y(TF_CLOCK_PAD_Y);
 		const int clock_h = text_h(TF_ROLE_STATUS, ch->clock);
 		int x = X(TF_CLOCK_X) + px, y = Y(TF_CLOCK_Y) + py;
 		bar(x - px, y - py, w + 2 * px, clock_h + 2 * py, 256);
-		text(TF_ROLE_STATUS, x, y, w, ch->clock, (pp_px)g_t.g[ch->clock_message ? TF_HELP_MESSAGE_COLOUR : TF_TEXT_COLOUR], 256, 0);
+		text(TF_ROLE_STATUS, x, y, w, ch->clock, clock_c, 256, 0);
 	}
+	const int h = text_h(TF_ROLE_STATUS, ch->status ? ch->status : "");
 	const int tw = ch->status && ch->status[0] ? text_w(TF_ROLE_STATUS, ch->status) : 0;
-	const int gap = tw && ch->icons_w ? X(TF_STATUS_GAP) : 0, bh = h > ch->icons_h ? h : ch->icons_h;
-	const int w = tw + gap + ch->icons_w, px = X(TF_STATUS_PAD_X), py = Y(TF_STATUS_PAD_Y);
+	const int cw = joined && has_clock ? text_w(TF_ROLE_STATUS, ch->clock) : 0, gap = X(TF_STATUS_GAP);
+	const int parts = (cw > 0) + (tw > 0) + (ch->icons_w > 0);
+	const int bh = h > ch->icons_h ? h : ch->icons_h;
+	const int w = cw + tw + ch->icons_w + (parts > 1 ? (parts - 1) * gap : 0), px = X(TF_STATUS_PAD_X), py = Y(TF_STATUS_PAD_Y);
 	if (!w) return;
 	int x = X(TF_STATUS_RIGHT) - px - w, y = Y(TF_STATUS_Y) - bh / 2;
 	bar(x - px, y - py, w + 2 * px, bh + 2 * py, 256);
-	if (tw) text(TF_ROLE_STATUS, x, y + (bh - h) / 2, tw, ch->status, (pp_px)g_t.g[TF_TEXT_COLOUR], 256, 0);
-	if (ch->icons_w && ch->icons) ch->icons(x + tw + gap, y + (bh - ch->icons_h) / 2);
+	if (cw) {
+		text(TF_ROLE_STATUS, x, y + (bh - text_h(TF_ROLE_STATUS, ch->clock)) / 2, cw, ch->clock, clock_c, 256, 0);
+		x += cw + gap;
+	}
+	const struct cr_ink ink = { (pp_px)g_t.g[TF_STATUS_ICON_COLOUR], (pp_px)g_t.g[TF_HELP_TEXT_COLOUR], (pp_px)g_t.g[TF_BACKGROUND] };
+	const struct cr_ink *themed = row_layout() ? &ink : NULL;
+	for (int i = 0; i < 2; i++) {
+		const int icons_now = (i == 0) == (g_t.g[TF_STATUS_ICONS] == TF_ICONS_BEFORE);
+		if (icons_now && ch->icons_w) {
+			if (ch->icons) ch->icons(x, y + (bh - ch->icons_h) / 2, themed);
+			x += ch->icons_w + gap;
+		} else if (!icons_now && tw) {
+			text(TF_ROLE_STATUS, x, y + (bh - h) / 2, tw, ch->status, (pp_px)g_t.g[TF_TEXT_COLOUR], 256, 0);
+			x += tw + gap;
+		}
+	}
+}
+
+/* The frame's first layer: the row layout's background picture once it is in, else the theme's colour. */
+static void background(void)
+{
+	if (row_layout() && atomic_load_explicit(&g_bg_state, memory_order_acquire) == S_READY && pp_img_cover(&g_bg) == 0)
+		return;
+	const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
+	const pp_px bg = (pp_px)g_t.g[TF_BACKGROUND];
+	if (!bg) memset(pp_frame, 0, sizeof(pp_px) * px);
+	else for (size_t i = 0; i < px; i++) pp_frame[i] = bg;
 }
 
 void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv, const struct cr_chrome *ch)
 {
-	const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
 	if (!ready_theme()) { /* still reading the theme file (a refused one is never drawn: ui.c) */
-		memset(pp_frame, 0, sizeof(pp_px) * px);
+		memset(pp_frame, 0, sizeof(pp_px) * (size_t)pp_screen.w * (size_t)pp_screen.h);
 		return;
 	}
-	const pp_px bg = (pp_px)g_t.g[TF_BACKGROUND];
-	if (!bg) memset(pp_frame, 0, sizeof(pp_px) * px);
-	else for (size_t i = 0; i < px; i++) pp_frame[i] = bg;
-	if (n <= 0) { /* the systems not known yet: the fonts and the fallback start loading; the bars only */
+	if (n <= 0) { /* the systems not known yet: the fonts, the background and the fallback start loading; the bars only */
 		for (int r = 0; r < TF_ROLES; r++) font_slot(r);
+		bg_in();
 		entry_of(g_t.s[TF_FILES_FALLBACK]);
+		background();
 		if (font(TF_ROLE_STATUS)) bars(ch); /* in the theme's font, never the menu's first */
 		return;
 	}
 	request(it, n, sel);
 	g_frame_ms = now_ms();
-	if (!g_shown) { /* the first screen: the bars only until its visible stripes are in, then all at once */
+	if (!g_shown) { /* the first screen: the bars only until its visible pictures are in, then all at once */
 		if (!visible_in(it, n, sel)) {
+			background();
 			if (font(TF_ROLE_STATUS)) bars(ch);
 			return;
 		}
@@ -633,15 +825,18 @@ void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv,
 		if (pp_testlog) pp_log_event("artbook_visible", "after_open_ms=%llu entries_in=%d of=%d instant=%d",
 		                             (unsigned long long)(now_ms() - g_open_ms), now_in, g_n_ent, g_instant);
 	}
-	if (mv) { /* the stripes, centred on sel, still this far from rest; the old logo out, the new in */
+	background();
+	void (*pictures)(const struct cr_item *, int, int, int, float) = row_layout() ? row : carousel;
+	void (*words)(const struct cr_item *, int) = row_layout() ? name_count : info;
+	if (mv) { /* the pictures, still this far from rest; the old words out, the new in */
 		float p = cr_ease(mv->t), f = (float)step_px() * mv->start * (1 - p);
 		int off = (int)(f + (f >= 0 ? 0.5f : -0.5f));
-		carousel(it, n, sel, off, mv->start < 0 ? -mv->start : mv->start);
-		info(&it[wrap(mv->from, n)], (int)(256 * (1 - p)));
-		info(&it[sel], (int)(256 * p));
+		pictures(it, n, sel, off, mv->start < 0 ? -mv->start : mv->start);
+		words(&it[wrap(mv->from, n)], (int)(256 * (1 - p)));
+		words(&it[sel], (int)(256 * p));
 	} else {
-		carousel(it, n, sel, 0, 0);
-		info(&it[sel], 256);
+		pictures(it, n, sel, 0, 0);
+		words(&it[sel], 256);
 	}
 	help(ch);
 	bars(ch);
@@ -666,6 +861,10 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		return -1;
 	}
 	const struct tf_shape *sh = tf_shape_for(&t, w, h);
+	if (!sh) {
+		snprintf(why, whylen, "carousel theme %s: nothing for %dx%d", path, w, h);
+		return -1;
+	}
 	tf_path(t.s[TF_FILES_PACK], w, h, NULL, NULL, 0, rel, sizeof rel);
 	snprintf(path, sizeof path, "%s/%s", dir, rel);
 	if (tp_open(&pk, path, tw, sizeof tw)) {
@@ -673,7 +872,7 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		return -1;
 	}
 	for (int r = 0; r < TF_ROLES && !bad; r++) {
-		int px = tf_of(t.g[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h);
+		int px = tf_of(sh->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h);
 		tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r], px, rel, sizeof rel);
 		const struct tp_item *it = tp_find(&pk, rel);
 		uint8_t *b = tp_read(&pk, it);
@@ -698,24 +897,47 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 #define RULE(cond, text) do { if (!bad && !(cond)) { snprintf(why, whylen, "carousel: %s", text); bad = 1; } } while (0)
 #define SX(k) tf_of(sh->v[k], w)
 #define SY(k) tf_of(sh->v[k], h)
+#define LH(r) (f[r].ascent + f[r].descent)
+	const int row = t.g[TF_LAYOUT] == TF_LAYOUT_ROW, joined = t.g[TF_STATUS_CLOCK] == TF_CLOCK_JOINED;
 	if (!bad) {
-		const int lh = f[TF_ROLE_STATUS].ascent + f[TF_ROLE_STATUS].descent, icons = 14;
-		const int clock_bottom = SY(TF_CLOCK_Y) + 2 * SY(TF_CLOCK_PAD_Y) + lh;
+		const int lh = LH(TF_ROLE_STATUS), icons = 14;
 		const int status_bottom = SY(TF_STATUS_Y) + (lh > icons ? lh : icons) / 2 + SY(TF_STATUS_PAD_Y);
-		const int logo_top = SY(TF_LOGO_Y) - SY(TF_LOGO_H) / 2, logo_bottom = logo_top + SY(TF_LOGO_H);
-		const int info_top = SY(TF_INFO_Y) - SY(TF_INFO_PAD_Y);
-		const int info_bottom = SY(TF_INFO_Y) + f[TF_ROLE_INFO].ascent + f[TF_ROLE_INFO].descent + SY(TF_INFO_PAD_Y);
 		const int help_bottom = SY(TF_HELP_BOTTOM);
-		const int help_top = help_bottom - f[TF_ROLE_HELP].ascent - f[TF_ROLE_HELP].descent - 2 * SY(TF_HELP_PAD_Y);
-		RULE(clock_bottom <= logo_top && status_bottom <= logo_top, "the clock or the status reaches the logo");
-		RULE(logo_bottom <= info_top, "the logo reaches the name and count");
-		RULE(info_bottom <= help_top, "the name and count reach the help");
-		RULE(help_bottom <= h && logo_top >= 0, "off the screen");
-		/* Across: the clock ("12:59 pm") and the widest status ("TEST  100%", the two icons: 52 px) apart. */
-		int clock_right = SX(TF_CLOCK_X) + 2 * SX(TF_CLOCK_PAD_X) + pp_aa_width(&f[TF_ROLE_STATUS], "12:59 pm");
-		int status_left = SX(TF_STATUS_RIGHT) - 2 * SX(TF_STATUS_PAD_X) - pp_aa_width(&f[TF_ROLE_STATUS], "TEST  100%") -
-		                  SX(TF_STATUS_GAP) - 52;
-		RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
+		const int help_top = help_bottom - LH(TF_ROLE_HELP) - 2 * SY(TF_HELP_PAD_Y);
+		if (row) {
+			const int name_top = SY(TF_NAME_Y), name_bottom = name_top + LH(TF_ROLE_NAME);
+			const int count_top = SY(TF_COUNT_Y), count_bottom = count_top + LH(TF_ROLE_INFO);
+			const int big = SY(TF_ICON_SIZE_SELECTED), small = SY(TF_ICON_SIZE);
+			const int icons_top = SY(TF_ROW_Y) - big / 2, icons_bottom = SY(TF_ROW_Y) + big / 2;
+			RULE(status_bottom <= name_top, "the status reaches the name");
+			RULE(name_bottom <= count_top, "the name reaches the count");
+			RULE(count_bottom <= icons_top, "the count reaches the icons");
+			RULE(icons_bottom <= help_top, "the icons reach the help");
+			RULE(help_bottom <= h && SY(TF_STATUS_Y) - lh / 2 >= 0, "off the screen");
+			RULE(small <= big && SX(TF_ROW_STEP) >= small, "the icons overlap");
+			RULE(SX(TF_NAME_X) + SX(TF_NAME_W) <= w, "the name's width is off the screen");
+		} else {
+			const int logo_top = SY(TF_LOGO_Y) - SY(TF_LOGO_H) / 2, logo_bottom = logo_top + SY(TF_LOGO_H);
+			const int clock_bottom = SY(TF_CLOCK_Y) + 2 * SY(TF_CLOCK_PAD_Y) + lh;
+			const int info_top = SY(TF_INFO_Y) - SY(TF_INFO_PAD_Y);
+			const int info_bottom = SY(TF_INFO_Y) + LH(TF_ROLE_INFO) + SY(TF_INFO_PAD_Y);
+			RULE((joined || clock_bottom <= logo_top) && status_bottom <= logo_top, "the clock or the status reaches the logo");
+			RULE(logo_bottom <= info_top, "the logo reaches the name and count");
+			RULE(info_bottom <= help_top, "the name and count reach the help");
+			RULE(help_bottom <= h && logo_top >= 0, "off the screen");
+		}
+		/* Across: the clock ("12:59 pm") and the widest status ("TEST  100%", the three icons: 52 px) apart, or in one
+		 * bar on the screen. */
+		const int status_w = pp_aa_width(&f[TF_ROLE_STATUS], "TEST  100%") + SX(TF_STATUS_GAP) + 52;
+		const int clock_w = pp_aa_width(&f[TF_ROLE_STATUS], "12:59 pm");
+		if (joined) {
+			RULE(SX(TF_STATUS_RIGHT) - 2 * SX(TF_STATUS_PAD_X) - status_w - SX(TF_STATUS_GAP) - clock_w >= 0,
+			     "the clock and the status are off the screen");
+		} else {
+			int clock_right = SX(TF_CLOCK_X) + 2 * SX(TF_CLOCK_PAD_X) + clock_w;
+			int status_left = SX(TF_STATUS_RIGHT) - 2 * SX(TF_STATUS_PAD_X) - status_w;
+			RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
+		}
 		char count[64];
 		snprintf(count, sizeof count, TN("%d game", "%d games", 9999), 9999); /* ui.c's count */
 		/* Every text of the carousel's own has its glyphs in the role's atlases (Chinese: CJK_FACE's, made from the
@@ -731,7 +953,15 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 			RULE(pp_aa_covers(&f[TF_ROLE_STATUS], clock[i]) && pp_aa_covers(&f[TF_ROLE_STATUS], osd[i]),
 			     "the clock has a character its atlas lacks");
 		for (int i = 0; i < nhints; i++) RULE(pp_aa_covers(&f[TF_ROLE_HELP], hints[i]), "the help has a character its atlas lacks");
+		if (row) RULE(SX(TF_COUNT_X) + pp_aa_width(&f[TF_ROLE_INFO], count) <= w, "the count does not fit the screen");
 		for (int i = 0; i < ntitles && !bad; i++) {
+			if (row) {
+				char up[160];
+				const char *name = in_case(t.g[TF_NAME_CASE], titles[i], up, sizeof up);
+				RULE(pp_aa_width(&f[TF_ROLE_NAME], name) <= SX(TF_NAME_W), "a name does not fit its width");
+				RULE(pp_aa_covers(&f[TF_ROLE_NAME], name), "a name has a character its atlas lacks");
+				continue;
+			}
 			char line[200];
 			snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), titles[i], count);
 			RULE(pp_aa_width(&f[TF_ROLE_INFO], line) <= w - 2 * SX(TF_INFO_PAD_X) - 2 * SX(TF_INFO_MARGIN),
@@ -741,16 +971,19 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 			RULE(pp_aa_covers(&f[TF_ROLE_NAME], titles[i]) && pp_aa_covers(&f[TF_ROLE_INFO], titles[i]),
 			     "a name has a character its atlas lacks");
 		}
-		const int help_max = w - 2 * SX(TF_HELP_PAD_X) - 2 * SX(TF_HELP_MARGIN);
+		const int left = t.g[TF_HELP_ALIGN] == TF_ALIGN_LEFT;
+		const int hmax = left ? w - SX(TF_HELP_X) - SX(TF_HELP_PAD_X) - SX(TF_HELP_MARGIN)
+		                      : w - 2 * SX(TF_HELP_PAD_X) - 2 * SX(TF_HELP_MARGIN);
 		for (int i = 0; i < nhints && !bad; i++) {
 			char fitted[256];
-			RULE(pp_aa_width(&f[TF_ROLE_HELP], help_fit(&f[TF_ROLE_HELP], hints[i], help_max, fitted, sizeof fitted)) <= help_max,
+			RULE(pp_aa_width(&f[TF_ROLE_HELP], help_fit(&f[TF_ROLE_HELP], hints[i], hmax, fitted, sizeof fitted)) <= hmax,
 			     "the help does not fit the screen");
 		}
 	}
 #undef RULE
 #undef SX
 #undef SY
+#undef LH
 	for (int r = 0; r < TF_ROLES; r++) {
 		pp_aafont_free(&f[r]);
 		pp_aafont_free(&wide[r]);

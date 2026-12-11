@@ -3,7 +3,7 @@
 # aspect-ratio-*.xml by anthonycaccese (CC BY-NC-SA 2.0, README.txt); the lines marked "menu's" are PaperPlane's.
 #
 # Format (src/features/themefile.h): "key = value" lines; [all] holds every key, and the per-screen-shape keys as a
-# default; [shape W:H] holds per-shape keys only. Numbers are fractions of the screen (x, w, right, pad_x,
+# default; [shape W:H] holds per-shape keys only. The stripes layout: the keys of the row layout are not used. Numbers are fractions of the screen (x, w, right, pad_x,
 # margin, gap: of its width; y, h, bottom, pad_y, size: of its height) unless the key says ms or steps.
 # The nearest shape to the screen's wins. Colours rrggbb. Unknown keys, repeats and values out of range
 # make the whole file refused: the menu then draws Hangar - List.
@@ -12,11 +12,12 @@
 format = 1
 # How many [shape] sections follow: a file cut short is refused.
 shapes = 7
+layout = stripes
 background = 000000
 # The carousel: the systems' artwork pictures, as tall as the screen; the slant is in the pictures.
 stripe.opacity = 1
 stripe.opacity_other = 0.5
-stripe.fade_in_ms = 150
+fade_in_ms = 150
 # The move: mix (the carousel slides and the logo cross-fades) or cut; menu's timings.
 move.kind = mix
 move.ease = cubic-out
@@ -29,6 +30,10 @@ text.colour = ffffff
 help.text_colour = 999999
 help.button_colour = ffffff
 help.message_colour = f2c14e
+# The help centred on help.x; the clock in a bar of its own, the status icons after its text.
+help.align = centre
+status.clock = apart
+status.icons = after
 name.shadow = 0.55
 # Fonts: the face (file name part) and size at Text size Normal and Large (menu's sizes).
 font.help.face = medium
