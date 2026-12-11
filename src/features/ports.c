@@ -30,6 +30,11 @@
 extern char **environ;
 
 #define PORTS_PATH "PATH=/usr/bin:/bin:/usr/sbin:/sbin"
+/* PaperPlane's Ports-only library folder (its image/ports.py PORTS_ONLY_LIB_DIR), first on every port's library path.
+ * It holds libudev-zero's libudev.so.1, which reports input devices without a udev daemon: libinput, in PortMaster's
+ * Weston runtime, uses only devices udev has initialized and tagged, and systemd's libudev.so.1 on the root reports
+ * none. The folder is not on the loader's default path, so nothing the menu starts outside a port loads from it. */
+#define PORTS_LIB_DIR "/usr/lib/aarch64-linux-gnu/ports"
 /* This device's built-in controller as SDL maps it, by the buttons' printed labels: the first Linux line of
  * PaperPlane's file (SDL_GAMECONTROLLERCONFIG_FILE, which PaperPlane exports on an image with Ports and makes from
  * the device data), read once (pad_load).
@@ -534,20 +539,27 @@ void pp_ports_log_sdl_lines(const char *script)
 
 char **pp_ports_environment(char **base)
 {
-	static char home[640];
+	static char home[640], ld[1200];
 	snprintf(home, sizeof home, "HOME=%s/Saves/PORTS", pp_games_root());
 	size_t n = 0;
 	while (base[n]) n++;
-	char **env = calloc(n + 7, sizeof *env); /* and the turn's, or the output's four (ports.h pp_ports_output) */
+	char **env = calloc(n + 8, sizeof *env); /* and LD_LIBRARY_PATH, the turn's or the output's four (ports.h pp_ports_output) */
 	if (!env) return base;
+	const char *old = "";
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
 		if (!strncmp(base[i], "HOME=", 5) || !strncmp(base[i], "PATH=", 5) || !strncmp(base[i], "MALLOC_ARENA_MAX=", 17))
 			continue;
+		if (!strncmp(base[i], "LD_LIBRARY_PATH=", 16)) {
+			old = base[i] + 16;
+			continue;
+		}
 		env[k++] = base[i];
 	}
 	env[k++] = home;
 	env[k++] = (char *)PORTS_PATH;
+	snprintf(ld, sizeof ld, "LD_LIBRARY_PATH=" PORTS_LIB_DIR "%s%s", *old ? ":" : "", old);
+	env[k++] = ld;
 	/* The panel's mounting: the turn for SDL (PaperPlane's packages/sdl2/patches/0007), unless the panel is the
 	 * right way up (a chip whose panel can be turned: chip.h rot180_env). */
 	if (pp_chip->rot180_env && ports_turned()) env[k++] = (char *)pp_chip->rot180_env;

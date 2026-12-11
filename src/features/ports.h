@@ -66,8 +66,9 @@ static inline int pp_ports_env_size(const char *env, size_t len, int *w, int *h)
 /* Once per boot, before the first port (the main thread, before its fork): the links and modules
  * above, and GAMES/Saves/PORTS. Logs what it did (ports_prepare). */
 void pp_ports_prepare(void);
-/* base (the game's environment, NULL-terminated) with HOME and PATH for a port and without MALLOC_ARENA_MAX; a new
- * array (free it), or base when out of memory. Built before fork. */
+/* base (the game's environment, NULL-terminated) with HOME and PATH for a port, the Ports-only library folder first on
+ * LD_LIBRARY_PATH (ports.c PORTS_LIB_DIR) and without MALLOC_ARENA_MAX; a new array (free it), or base when out of
+ * memory. Built before fork. */
 char **pp_ports_environment(char **base);
 /* The output for the ports launched from now on (main.c, before each port; hdmi.h). tv 1 while the menu's picture is on
  * the TV: the port's SDL takes the TV's connector only (SDL_KMSDRM_CONNECTOR) and keeps the panel's size, panel_w x

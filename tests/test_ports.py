@@ -152,6 +152,9 @@ class TestPortLaunch(Ports):
         env = read(os.path.join(out, "env")).splitlines()
         self.assertIn("HOME=%s/Saves/PORTS" % self.games, env)
         self.assertIn("PATH=/usr/bin:/bin:/usr/sbin:/sbin", env)
+        # PaperPlane's Ports-only libraries (libudev-zero) first; the menu's own environment has no library path.
+        self.assertEqual([e for e in env if e.startswith("LD_LIBRARY_PATH=")],
+                         ["LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/ports"])
         self.assertFalse([e for e in env if e.startswith("MALLOC_ARENA_MAX=")])
         self.assertFalse([e for e in env if e.startswith("LIBGL_")])  # gl4es is PortMaster's choice (libgl_PaperPlane.txt)
         self.assertFalse([e for e in env if e.startswith("PP_FADE_IN_MS=")])  # RetroArch's fade-in alone
@@ -171,6 +174,15 @@ class TestPortLaunch(Ports):
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "retroarch-runtime.cfg")))  # RetroArch's only
         child = int(read(os.path.join(self.run_dir, "child")))
         gone(self, child)  # what the port left running is gone with it
+
+    def test_ports_library_folder_before_an_inherited_path(self):
+        self.port("Game.sh", "exit 0\n")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
+                    env={"LD_LIBRARY_PATH": "/opt/x:/opt/y"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        env = read(os.path.join(self.run_dir, "port", "env")).splitlines()
+        self.assertEqual([e for e in env if e.startswith("LD_LIBRARY_PATH=")],
+                         ["LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/ports:/opt/x:/opt/y"])
 
     def test_the_links_and_modules_once_a_boot(self):
         self.port("Game.sh", "exit 0\n")
