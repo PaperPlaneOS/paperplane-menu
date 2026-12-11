@@ -1,13 +1,15 @@
 /* tests/run_h700_ra_alsa_sleep.sh: RetroArch 1.22.2's own ALSA driver (audio/drivers/alsa.c and audio/common/alsa.c,
  * compiled as they are, with or without PaperPlane's patch) driven as audio_driver_flush() drives it on the RG SP:
- * blocking writes with rate control (write_avail() before each), 44100 Hz float stereo, latency 48 ms, device
+ * blocking writes with rate control (write_avail() before each), 44100 Hz float stereo, latency 64 ms, device
  * "default", 735 frames per video frame, each frame paced by an absolute 60 Hz sleep. Also built with
  * audio/drivers/alsathread.c (-DHARNESS_DRIVER=audio_alsathread, with libretro-common's rthreads and fifo_queue).
  * SIGTERM is handled as RetroArch's frontend_unix_sighandler does. One heartbeat line a second.
  *
  * Usage: ra_alsa_harness [seconds]   (0 or none: until SIGTERM)
  * HARNESS_NONBLOCK=1: audio sync off (writes never wait, as in fast-forward), each frame paced by the 60 Hz sleep
- * only. */
+ * only.
+ * HARNESS_FULL=1: each video frame fills the buffer, as a core ahead of real time keeps it, in place of writing 735
+ * frames: less than one period is free for most of the time between two writes. */
 #include <errno.h>
 #include <math.h>
 #include <signal.h>
@@ -76,8 +78,9 @@ int main(int argc, char **argv)
    struct sigaction sa;
    struct timespec next;
    unsigned new_rate = 0, frame = 0;
-   const unsigned frames_per_video_frame = 735; /* 44100 / 60 */
-   float buf[735 * 2];
+   unsigned frames_per_video_frame = 735; /* 44100 / 60 */
+   static float buf[8192 * 2]; /* at most the mixer's whole buffer (HARNESS_FULL) */
+   const char *full = getenv("HARNESS_FULL");
    double phase = 0, t0, last_beat, last_frame_t, worst_gap = 0;
    int seconds = argc > 1 ? atoi(argv[1]) : 0;
    void *ctx;
@@ -90,7 +93,7 @@ int main(int argc, char **argv)
    sigaction(SIGINT, &sa, NULL);
    sigaction(SIGTERM, &sa, NULL);
 
-   ctx = drv.init(NULL, 44100, 48, 0, &new_rate);
+   ctx = drv.init(NULL, 44100, 64, 0, &new_rate);
    if (!ctx)
    {
       fprintf(stderr, "HARNESS init failed\n");
@@ -110,6 +113,11 @@ int main(int argc, char **argv)
    {
       size_t avail;
       double t;
+      if (full && !strcmp(full, "1"))
+      {
+         avail = drv.write_avail(ctx) / (2 * sizeof(float));
+         frames_per_video_frame = avail < 8192 ? (unsigned)avail : 8192;
+      }
       /* the "core": a 440 Hz tone */
       for (i = 0; i < frames_per_video_frame; i++)
       {
@@ -120,7 +128,7 @@ int main(int argc, char **argv)
       /* audio_driver_flush(): write_avail (rate control), then write */
       avail = drv.write_avail(ctx);
       (void)avail;
-      drv.write(ctx, buf, sizeof(buf));
+      drv.write(ctx, buf, frames_per_video_frame * 2 * sizeof(float));
       frame++;
 
       t = now_s();

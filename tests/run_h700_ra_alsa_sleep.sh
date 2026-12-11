@@ -9,15 +9,18 @@
 # same patches.
 #
 # Cases (each a RESULT line; "ends": SIGTERM ends it):
-#   normal-*   10 s of play, then SIGTERM: both end; the patched one logs no recovery.
-#   sleep-*    3 sleeps 4 s apart. Upstream: stuck in poll() after the first wake, still running 3 s after SIGTERM.
+#   normal-*   10 s of play, then SIGTERM: both end; the patched one logs no recovery and has retroarch.cfg's buffer
+#              (audio_latency 64 on the mixer's periods of 512: 3072 frames in 6 periods).
+#   sleep-*    3 sleeps 4 s apart, the buffer kept full (HARNESS_FULL=1): upstream waits for ever only when less than
+#              one period is free at the wake. Upstream: stuck in poll() after a wake, still running 3 s after SIGTERM.
 #              Patched: a "recover where=avail state=SUSPENDED" line after each wake, play goes on, ends.
 #   stall-*    snd_pcm_wait() never finds room after 300 waits (tests/h700_ra_alsa/stall_shim.c). Upstream: stuck,
 #              SIGTERM ignored. Patched: timeouts, ~3 frames a second, ends.
 #   thread-*   the alsathread driver (the Dreamcast's on every chip): normal play, and 3 sleeps as sleep-*. Both: play
 #              goes on after each wake, ends; the patched one logs no PaperPlane line in normal play.
-#   stop-patched, thread-stop-*   as sleep-patched and thread-sleep-*, with SIGSTOP 0.3 s before each sleep and
-#              SIGCONT after it, as the H700 menu does in a game. Expected: as those cases.
+#   stop-patched, thread-stop-*   as sleep-patched (the buffer about half full, as rate control holds it) and
+#              thread-sleep-*, with SIGSTOP 0.3 s before each sleep and SIGCONT after it, as the H700 menu does in a
+#              game. Expected: as those cases.
 #   thread-stall-*, thread-stallsleep-*, thread-free-*   alsathread with tests/h700_ra_alsa/thread_stall_shim.c: after
 #              4 s the PCM stays RUNNING but takes no samples, as the RG SP's sound DMA can.
 #              stall: 6 s, then SIGTERM. Upstream: frozen, SIGTERM ignored. Patched: "thread stalled", silent play (at
@@ -88,7 +91,12 @@ for c in $(echo $BOOTS | tr ', ' '  '); do
   case $c in
   normal-patched)
     if grep "^LOG normal-patched:" $O | grep -q 'PaperPlane: \(recover\|wait timeout\|gave up\)'; then
-      echo "FAIL normal-patched: logged a recovery in normal play"; fail=1; fi ;;
+      echo "FAIL normal-patched: logged a recovery in normal play"; fail=1; fi
+    # the buffer and period RetroArch gets from this alsa-lib and asound.conf (its wait threshold is one period)
+    if grep "^LOG normal-patched:" $O | grep -q 'Period: 6 periods per buffer (512 frames' \
+       && grep "^LOG normal-patched:" $O | grep -q 'Buffer size: 3072 frames'; then
+      echo "     normal-patched: a buffer of 3072 frames in periods of 512"
+    else echo "FAIL normal-patched: not a buffer of 3072 frames in periods of 512"; fail=1; fi ;;
   sleep-patched)
     r=$(grep -c '^LOG sleep-patched: .*PaperPlane: recover where=avail state=SUSPENDED .* rc=0 now=PREPARED' $O || true)
     echo "     sleep-patched: $r recoveries from SUSPENDED (3 sleeps)"

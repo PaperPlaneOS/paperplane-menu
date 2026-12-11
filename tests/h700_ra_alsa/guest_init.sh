@@ -101,8 +101,8 @@ for t in $(echo ${PP_TESTS:-normal} | tr , " "); do
   case $t in
   normal-upstream) run normal-upstream 10 0 $U ;;
   normal-patched) run normal-patched 10 0 $P ;;
-  sleep-upstream) run sleep-upstream 0 3 $U ;;
-  sleep-patched) run sleep-patched 0 3 $P ;;
+  sleep-upstream) run sleep-upstream 0 3 HARNESS_FULL=1 $U ;;
+  sleep-patched) run sleep-patched 0 3 HARNESS_FULL=1 $P ;;
   stall-upstream) run stall-upstream 8 0 $SHIM $U ;;
   stall-patched) run stall-patched 8 0 $SHIM $P ;;
   thread-normal-upstream) run thread-normal-upstream 10 0 $TU ;;
