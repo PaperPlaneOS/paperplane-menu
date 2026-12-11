@@ -1,0 +1,20 @@
+STAND-IN ART: NOT FOR A PUBLIC RELEASE
+
+Pixel Perfect, an EmulationStation theme by Jessika Rocha
+Repository: https://github.com/jessikarochas/es-theme-pixel-perfect
+Commit: 9f61a1482c2d435880e0c487b1dcd4a86fe21880 (codeload.github.com tarball of that commit, SHA-256
+79d4a8b117fb3281e1ca5d781ed1a42a550456e82c9ea5bbca82234dae4cf195).
+
+What is here: the files scripts/build_theme.py reads for the Pixel theme (themes/pixel/art.json; each pinned with its
+SHA-256 in themes/pixel.json "inputs"), unchanged, and the theme's README.md, LICENSE.md and theme.xml for their
+licence and credits. Nothing here is run.
+
+Licence: unresolved.
+- theme.xml's header: "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License".
+- LICENSE.md and README.md: MIT for the author's own files ("All the files, code and images not mentioned above").
+- README.md: "Some logos were taken from Starvingartist's (Stanley Sy) Antiseptic Videogame Icons Pack, some I created
+  myself"; that pack's page (iconarchive.com) says "Free for personal desktop use only". Which icons are which is not
+  stated.
+These pictures stand in for PaperPlane's own art of the same kind, which replaces them: a file swap (art.json names
+every picture the theme is made from), no code change. Until then the Pixel theme is not for a public release:
+PP_PIXEL=0 sh scripts/frontend.sh build ... (or PP_NONCOMMERCIAL=0) leaves it out of an image.

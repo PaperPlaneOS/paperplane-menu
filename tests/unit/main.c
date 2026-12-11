@@ -35,6 +35,7 @@ int main(void)
 	test_settings_theme();
 	test_settings_theme_saved();
 	test_themefile();
+	test_themefile_row();
 	test_themepack();
 	test_themes();
 	test_palettes();

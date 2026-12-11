@@ -1,0 +1,248 @@
+# Pixel, for PaperPlane's Theme setting: what the menu's carousel screen draws (src/features/carousel.c) and what
+# scripts/build_theme.py makes. Data only. After the EmulationStation theme Pixel Perfect by Jessika Rocha (its
+# light look; README.txt); its pictures are stand-ins (art.json, README.txt).
+#
+# Format (src/features/themefile.h): "key = value" lines; [all] holds every key, and the per-size keys as a default;
+# [size WxH] holds one screen size's keys, in pixels ("52px") or as fractions of the screen (x, w, right, gap: of its
+# width; y, size, bottom: of its height). The row layout: the keys of the stripes layout are not used. Pixel art is
+# never scaled by a fraction, so every screen size has its own section; a size not listed has no pack, and the menu
+# then draws Hangar - List. Colours rrggbb. Unknown keys, repeats and values out of range make the whole file refused.
+
+[all]
+format = 1
+# How many [size] sections follow: a file cut short is refused.
+shapes = 7
+layout = row
+# The beige under the background picture until it is in.
+background = f1e7d4
+fade_in_ms = 150
+# The move: the row slides a step, the old selected icon shrinks and the new one grows (a cross-fade of their two
+# sizes), the name and count cross-fade.
+move.kind = mix
+move.ease = cubic-out
+move.ms = 220
+move.pile = 3
+# No bars: the text sits on the background.
+bar.colour = f1e7d4
+bar.opacity = 0
+text.colour = 1d1916
+help.text_colour = 3b2e26
+help.button_colour = 8a715d
+help.message_colour = 8f2f1f
+help.align = left
+# The clock first in the status, then the icons, then the battery's percentage; the icons in the text's colour.
+status.clock = joined
+status.icons = before
+status.icon_colour = 1d1916
+name.shadow = 0
+# The system's name as a headline in capitals, the count under it.
+name.case = upper
+count.colour = 3b2e26
+# Fonts (scripts/build_theme.py): title Jersey 10, text VT323, both drawn as pixels at whole multiples of their grid.
+font.help.face = text
+font.status.face = text
+font.info.face = text
+font.name.face = title
+# The pack in this folder for the screen's size, one file, and the names of the pictures and fonts in it: {key} the
+# system's folder, {face} {px} a font's (src/features/themepack.h).
+files.pack = {w}x{h}.pack
+files.background = background.ppz
+files.icon = icon/{key}.ppz
+files.icon_selected = icon-selected/{key}.ppz
+files.font = fonts/{face}-{px}.ppf
+files.fallback = _default
+files.settings = _settings
+status.pad_x = 0
+status.pad_y = 0
+help.pad_x = 0
+help.pad_y = 0
+
+# The theme's own design: its 640x480 background at 1:1, the name and count in the speech bubble.
+[size 640x480]
+font.name.size = 37px
+font.name.size_large = 37px
+font.info.size = 25px
+font.info.size_large = 30px
+font.help.size = 25px
+font.help.size_large = 30px
+font.status.size = 25px
+font.status.size_large = 30px
+name.x = 52px
+name.y = 178px
+name.w = 540px
+count.x = 52px
+count.y = 218px
+row.x = 144px
+row.y = 352px
+row.step = 177px
+icon.size = 126px
+icon.size_selected = 176px
+status.right = 628px
+status.y = 18px
+status.gap = 10px
+help.x = 12px
+help.bottom = 472px
+help.margin = 12px
+
+# 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
+[size 720x480]
+font.name.size = 37px
+font.name.size_large = 37px
+font.info.size = 25px
+font.info.size_large = 30px
+font.help.size = 25px
+font.help.size_large = 30px
+font.status.size = 25px
+font.status.size_large = 30px
+name.x = 52px
+name.y = 178px
+name.w = 620px
+count.x = 52px
+count.y = 218px
+row.x = 144px
+row.y = 352px
+row.step = 177px
+icon.size = 126px
+icon.size_selected = 176px
+status.right = 708px
+status.y = 18px
+status.gap = 10px
+help.x = 12px
+help.bottom = 472px
+help.margin = 12px
+
+# The A10 Mini V4: the banner at 1:1, 30 px down; the icons a step larger.
+[size 720x540]
+font.name.size = 37px
+font.name.size_large = 37px
+font.info.size = 25px
+font.info.size_large = 30px
+font.help.size = 25px
+font.help.size_large = 30px
+font.status.size = 25px
+font.status.size_large = 30px
+name.x = 52px
+name.y = 208px
+name.w = 620px
+count.x = 52px
+count.y = 248px
+row.x = 162px
+row.y = 404px
+row.step = 199px
+icon.size = 140px
+icon.size_selected = 196px
+status.right = 708px
+status.y = 18px
+status.gap = 10px
+help.x = 12px
+help.bottom = 532px
+help.margin = 12px
+
+# 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
+[size 720x720]
+font.name.size = 37px
+font.name.size_large = 37px
+font.info.size = 25px
+font.info.size_large = 30px
+font.help.size = 25px
+font.help.size_large = 30px
+font.status.size = 25px
+font.status.size_large = 30px
+name.x = 52px
+name.y = 288px
+name.w = 620px
+count.x = 52px
+count.y = 328px
+row.x = 150px
+row.y = 530px
+row.step = 205px
+icon.size = 150px
+icon.size_selected = 210px
+status.right = 708px
+status.y = 18px
+status.gap = 10px
+help.x = 12px
+help.bottom = 708px
+help.margin = 12px
+
+# 16:9 at 480 lines: as 3:2, wider.
+[size 854x480]
+font.name.size = 37px
+font.name.size_large = 37px
+font.info.size = 25px
+font.info.size_large = 30px
+font.help.size = 25px
+font.help.size_large = 30px
+font.status.size = 25px
+font.status.size_large = 30px
+name.x = 52px
+name.y = 178px
+name.w = 754px
+count.x = 52px
+count.y = 218px
+row.x = 144px
+row.y = 352px
+row.step = 177px
+icon.size = 126px
+icon.size_selected = 176px
+status.right = 842px
+status.y = 18px
+status.gap = 10px
+help.x = 12px
+help.bottom = 472px
+help.margin = 12px
+
+# 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
+# times its grid.
+[size 960x720]
+font.name.size = 56px
+font.name.size_large = 56px
+font.info.size = 37px
+font.info.size_large = 40px
+font.help.size = 37px
+font.help.size_large = 46px
+font.status.size = 37px
+font.status.size_large = 46px
+name.x = 78px
+name.y = 267px
+name.w = 810px
+count.x = 78px
+count.y = 327px
+row.x = 216px
+row.y = 528px
+row.step = 266px
+icon.size = 189px
+icon.size_selected = 264px
+status.right = 942px
+status.y = 27px
+status.gap = 15px
+help.x = 18px
+help.bottom = 708px
+help.margin = 18px
+
+# 1024x768: as 960x720, the bubble as wide as the screen and everything 24 px down.
+[size 1024x768]
+font.name.size = 56px
+font.name.size_large = 56px
+font.info.size = 37px
+font.info.size_large = 40px
+font.help.size = 37px
+font.help.size_large = 46px
+font.status.size = 37px
+font.status.size_large = 46px
+name.x = 78px
+name.y = 291px
+name.w = 874px
+count.x = 78px
+count.y = 351px
+row.x = 216px
+row.y = 564px
+row.step = 266px
+icon.size = 189px
+icon.size_selected = 264px
+status.right = 1006px
+status.y = 27px
+status.gap = 15px
+help.x = 18px
+help.bottom = 756px
+help.margin = 18px

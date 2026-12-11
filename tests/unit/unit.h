@@ -59,6 +59,7 @@ void test_settings_view_accent(void);
 void test_settings_theme(void);
 void test_settings_theme_saved(void);
 void test_themefile(void);
+void test_themefile_row(void);
 void test_themepack(void);
 void test_themes(void);
 void test_palettes(void);

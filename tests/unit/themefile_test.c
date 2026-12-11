@@ -156,3 +156,71 @@ void test_themefile(void)
 	}
 }
 
+/* The Pixel theme's file: the row layout, a [size] section per screen size, values in pixels. */
+void test_themefile_row(void)
+{
+	struct tf_theme t;
+	char why[120] = "", path[512];
+	size_t len = 0;
+	snprintf(path, sizeof path, "%s/themes/pixel/theme.txt", getenv("PP_SRC_ROOT") ? getenv("PP_SRC_ROOT") : ".");
+	char *good = read_whole(path, &len);
+	CHECK(good != NULL);
+	if (!good) return;
+	CHECK_EQ(tf_parse(&t, good, len, why, sizeof why), 0);
+	if (why[0]) fprintf(stderr, "pixel theme.txt: %s\n", why);
+	CHECK_EQ(t.shapes, 7);
+	CHECK_EQ(t.g[TF_LAYOUT], TF_LAYOUT_ROW);
+	CHECK_EQ(t.g[TF_STATUS_CLOCK], TF_CLOCK_JOINED);
+	CHECK_EQ(t.g[TF_STATUS_ICONS], TF_ICONS_BEFORE);
+	CHECK_EQ(t.g[TF_HELP_ALIGN], TF_ALIGN_LEFT);
+	CHECK_EQ(t.g[TF_NAME_CASE], TF_CASE_UPPER);
+	CHECK_EQ(t.g[TF_BAR_OPACITY], 0);
+	CHECK_STR(t.s[TF_FILES_ICON], "icon/{key}.ppz");
+	CHECK_STR(t.s[TF_FILES_BACKGROUND], "background.ppz");
+	/* A listed size takes its own section; values in pixels come back exact at that size. */
+	const struct tf_shape *sh = tf_shape_for(&t, 640, 480);
+	CHECK(sh && sh->exact && sh->w == 640 && sh->h == 480);
+	CHECK_EQ(tf_of(sh->v[TF_NAME_X], 640), 52);
+	CHECK_EQ(tf_of(sh->v[TF_NAME_Y], 480), 178);
+	CHECK_EQ(tf_of(sh->v[TF_ROW_STEP], 640), 177);
+	CHECK_EQ(tf_of(sh->v[TF_ICON_SIZE_SELECTED], 480), 176);
+	CHECK_EQ(tf_of(sh->v[TF_FONT_SIZE + TF_ROLE_NAME], 480), 37);
+	CHECK_EQ(sh->v[TF_STATUS_PAD_X], 0); /* [all]'s */
+	sh = tf_shape_for(&t, 720, 540);
+	CHECK(sh && sh->exact && sh->w == 720 && sh->h == 540 && tf_of(sh->v[TF_ROW_Y], 540) == 404);
+	sh = tf_shape_for(&t, 854, 480);
+	CHECK(sh && tf_of(sh->v[TF_NAME_W], 854) == 754 && tf_of(sh->v[TF_STATUS_RIGHT], 854) == 842);
+	/* A size not listed: no shape to fall back on (the menu draws Hangar - List). */
+	CHECK(tf_shape_for(&t, 800, 600) == NULL);
+	CHECK(tf_shape_for(&t, 1280, 720) == NULL);
+	static const char *const bad[][2] = {
+		{ "layout = row", "layout = row\nstripes.visible = 4" },  /* a key of the stripes layout */
+		{ "layout = row", "layout = row\nart.fit = height" },
+		{ "status.clock = joined", "status.clock = joined\nclock.x = 0.1" }, /* a clock key with the clock joined */
+		{ "name.x = 52px\nname.y = 178px", "name.x = 52.5px\nname.y = 178px" }, /* whole pixels only */
+		{ "name.x = 52px\nname.y = 178px", "name.x = 52 px\nname.y = 178px" },
+		{ "name.x = 52px\nname.y = 178px", "name.x = px\nname.y = 178px" },
+		{ "name.x = 52px\nname.y = 178px", "name.x = 700px\nname.y = 178px" }, /* over the width */
+		{ "move.ms = 220", "move.ms = 220px" },               /* pixels for a value that is no position */
+		{ "[size 720x480]", "[size 640x480]" },               /* a size twice */
+		{ "[size 720x480]", "[size 0x480]" },
+		{ "[size 720x480]", "[size 720:480]" },
+		{ "[size 720x480]", "[size 0720x480]" },
+		{ "shapes = 7", "shapes = 6" },
+		{ "status.icon_colour = 1d1916", "# status.icon_colour gone" }, /* a row key missing */
+		{ "[size 640x480]\nfont.name.size = 37px", "[size 640x480]\nfont.name.size = 2px" }, /* out of range */
+	};
+	refused_with(good, len, bad, sizeof bad / sizeof bad[0]);
+	/* [all]'s default for a size key that a section leaves out; then that key missing everywhere: refused. */
+	static char copy[TF_MAX_BYTES];
+	const char *at = strstr(good, "help.pad_y = 0\n");
+	CHECK(at != NULL);
+	if (at) {
+		size_t pre = (size_t)(at - good), cut = strlen("help.pad_y = 0\n");
+		memcpy(copy, good, pre);
+		memcpy(copy + pre, at + cut, len - pre - cut);
+		copy[len - cut] = 0;
+		CHECK_EQ(tf_parse(&t, copy, len - cut, why, sizeof why), -1);
+		CHECK(strstr(why, "help.pad_y missing") != NULL);
+	}
+}

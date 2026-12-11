@@ -1,0 +1,54 @@
+{
+ "comment": "What the Pixel theme's pictures and fonts are made from (scripts/build_theme.py), paths relative to themes/pixel. The pictures under stand-in/ are stand-ins (stand-in/SOURCE.txt): swapping the art is replacing those files, or pointing these entries at others, and updating the pins (python3 -I scripts/build_theme.py --update). The background: the banner (cats and speech bubble) on the backdrop's speckles, per screen size at a whole or 3/2 scale (nearest pixel), the bubble widened to the screen by repeating its middle column, the cats in the middle. Icons: a picture, or menu:<KEY>, the menu's own icon (art/icons/icons.py) drawn in menu_icon's colour. Faces: a font and its pixel grid in font units (scripts/theme/ppfont.c mono@UNITS).",
+ "background": {
+  "file": "stand-in/assets/background/default-light.png",
+  "colour": "f1e7d4",
+  "backdrop_rows": [300, 480],
+  "cats_rows": [0, 166],
+  "bubble_rows": [166, 276],
+  "bubble_left": 120,
+  "bubble_right": 560,
+  "bubble_column": 320,
+  "sizes": {
+   "640x480": {"top": 0, "scale": [1, 1]},
+   "720x480": {"top": 0, "scale": [1, 1]},
+   "720x540": {"top": 30, "scale": [1, 1]},
+   "720x720": {"top": 110, "scale": [1, 1]},
+   "854x480": {"top": 0, "scale": [1, 1]},
+   "960x720": {"top": 0, "scale": [3, 2]},
+   "1024x768": {"top": 24, "scale": [3, 2]}
+  }
+ },
+ "icons": {
+  "GBA": "stand-in/assets/logos/gba.png",
+  "GBC": "stand-in/assets/logos/gbc.png",
+  "GB": "stand-in/assets/logos/gb.png",
+  "SGB": "stand-in/assets/logos/gb.png",
+  "NES": "stand-in/assets/logos/nes.png",
+  "SNES": "stand-in/assets/logos/snes.png",
+  "N64": "stand-in/assets/logos/n64.png",
+  "MD": "stand-in/assets/logos/megadrive.png",
+  "SMS": "stand-in/assets/logos/mastersystem.png",
+  "GG": "stand-in/assets/logos/gamegear.png",
+  "SG1000": "menu:SG1000",
+  "SEGACD": "stand-in/assets/logos/segacd.png",
+  "32X": "stand-in/assets/logos/sega32x.png",
+  "DC": "stand-in/assets/logos/dreamcast.png",
+  "PS": "stand-in/assets/logos/psx.png",
+  "PSP": "stand-in/assets/logos/psp.png",
+  "PCE": "stand-in/assets/logos/pcengine.png",
+  "NGP": "stand-in/assets/logos/ngp.png",
+  "NGPC": "stand-in/assets/logos/ngpc.png",
+  "WSC": "stand-in/assets/logos/wonderswancolor.png",
+  "PKM": "stand-in/assets/logos/pokemini.png",
+  "PICO8": "stand-in/assets/logos/pico8.png",
+  "PORTS": "stand-in/assets/logos/ports.png",
+  "_settings": "stand-in/assets/logos/tools.png",
+  "_default": "menu:_fallback"
+ },
+ "menu_icon": {"colour": "1d1916", "fill": [4, 5]},
+ "faces": {
+  "title": {"file": "fonts/Jersey10-Regular.ttf", "grid": 75},
+  "text": {"file": "fonts/VT323-Regular.ttf", "grid": 40}
+ }
+}

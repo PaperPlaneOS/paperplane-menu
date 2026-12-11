@@ -6,7 +6,7 @@
 #include "unit.h"
 
 /* A theme's pack (src/features/themepack.h): a small one made here, each kind of damage refused; then the shipped
- * ones when built (out/theme/art-book-next, python3 -I scripts/build_theme.py). */
+ * ones when built (out/theme/<name>, python3 -I scripts/build_theme.py). */
 static void put32(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24); }
 
 static size_t make_pack(uint8_t *b, const char *const *names, const uint32_t *lens, int n)
@@ -93,38 +93,49 @@ void test_themepack(void)
 		CHECK_EQ(p.fd, -1);
 		unlink(path);
 	}
-	/* The shipped packs, when built: every font at both text sizes, and every entry's art, is in each. */
-	struct tf_theme t;
+	/* The shipped packs, when built: every font at both text sizes, and every entry's pictures, are in each. */
 	const char *root = getenv("PP_SRC_ROOT") ? getenv("PP_SRC_ROOT") : ".";
-	snprintf(path, sizeof path, "%s/themes/art-book-next/theme.txt", root);
-	if (tf_load(&t, path, why, sizeof why)) { CHECK(0); return; }
+	static const char *const themes[] = { "art-book-next", "pixel" };
 	static const int sizes[][2] = { { 720, 540 }, { 640, 480 }, { 720, 480 }, { 720, 720 }, { 854, 480 }, { 960, 720 }, { 1024, 768 } };
 	int found = 0;
-	for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-		char rel[100], name[100];
-		const int w = sizes[i][0], h = sizes[i][1];
-		tf_path(t.s[TF_FILES_PACK], w, h, NULL, NULL, 0, rel, sizeof rel);
-		snprintf(path, sizeof path, "%s/out/theme/art-book-next/%s", root, rel);
-		if (access(path, F_OK)) continue;
-		found++;
-		CHECK_EQ(tp_open(&p, path, why, sizeof why), 0);
-		for (int r = 0; r < TF_ROLES; r++)
-			for (int large = 0; large < 2; large++) {
-				tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r],
-				        tf_of(tf_shape_for(&t, w, h)->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h), name, sizeof name);
+	for (size_t th = 0; th < sizeof themes / sizeof themes[0]; th++) {
+		struct tf_theme t;
+		snprintf(path, sizeof path, "%s/themes/%s/theme.txt", root, themes[th]);
+		if (tf_load(&t, path, why, sizeof why)) { CHECK(0); return; }
+		const int row = t.g[TF_LAYOUT] == TF_LAYOUT_ROW;
+		for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+			char rel[100], name[100];
+			const int w = sizes[i][0], h = sizes[i][1];
+			const struct tf_shape *sh = tf_shape_for(&t, w, h);
+			CHECK(sh != NULL);
+			if (!sh) continue;
+			tf_path(t.s[TF_FILES_PACK], w, h, NULL, NULL, 0, rel, sizeof rel);
+			snprintf(path, sizeof path, "%s/out/theme/%s/%s", root, themes[th], rel);
+			if (access(path, F_OK)) continue;
+			found++;
+			CHECK_EQ(tp_open(&p, path, why, sizeof why), 0);
+			for (int r = 0; r < TF_ROLES; r++)
+				for (int large = 0; large < 2; large++) {
+					tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r],
+					        tf_of(sh->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h), name, sizeof name);
+					CHECK(tp_find(&p, name) != NULL);
+				}
+			const int pics[2] = { row ? TF_FILES_ICON : TF_FILES_ART, row ? TF_FILES_ICON_SELECTED : TF_FILES_LOGO };
+			if (row) {
+				tf_path(t.s[TF_FILES_BACKGROUND], w, h, NULL, NULL, 0, name, sizeof name);
 				CHECK(tp_find(&p, name) != NULL);
 			}
-		for (int k = 0; k < 2; k++) {
-			tf_path(t.s[TF_FILES_ART], w, h, t.s[k ? TF_FILES_SETTINGS : TF_FILES_FALLBACK], NULL, 0, name, sizeof name);
-			CHECK(tp_find(&p, name) != NULL);
+			for (int k = 0; k < 2; k++) {
+				tf_path(t.s[pics[0]], w, h, t.s[k ? TF_FILES_SETTINGS : TF_FILES_FALLBACK], NULL, 0, name, sizeof name);
+				CHECK(tp_find(&p, name) != NULL);
+			}
+			for (int s = 0; s < pp_system_count; s++)
+				for (int k = 0; k < 2; k++) {
+					tf_path(t.s[pics[k]], w, h, pp_systems[s].folder, NULL, 0, name, sizeof name);
+					CHECK(tp_find(&p, name) != NULL);
+				}
+			tp_close(&p);
 		}
-		for (int s = 0; s < pp_system_count; s++) {
-			tf_path(t.s[TF_FILES_ART], w, h, pp_systems[s].folder, NULL, 0, name, sizeof name);
-			CHECK(tp_find(&p, name) != NULL);
-			tf_path(t.s[TF_FILES_LOGO], w, h, pp_systems[s].folder, NULL, 0, name, sizeof name);
-			CHECK(tp_find(&p, name) != NULL);
-		}
-		tp_close(&p);
 	}
 	if (!found) fprintf(stderr, "test_themepack: no packs built (python3 -I scripts/build_theme.py): the shipped ones not checked\n");
 }

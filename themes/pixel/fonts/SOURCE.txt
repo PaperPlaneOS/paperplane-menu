@@ -1,0 +1,8 @@
+The Pixel theme's fonts, unchanged, from Google Fonts (https://github.com/google/fonts), each pinned with its SHA-256
+in themes/pixel.json "inputs":
+- Jersey10-Regular.ttf: ofl/jersey10/Jersey10-Regular.ttf at commit 3c5464b4dc90bd091348526b68428650ece8e13e
+  (git blob 6870bfd222d1fa0c32a20c1d348320bb9a04b9ed). Jersey 10 by Sarah Cadigan-Fried. SIL Open Font License 1.1:
+  ../OFL-Jersey10.txt (ofl/jersey10/OFL.txt at commit f54018242627fc12c7e41e69e05a33b589c22187).
+- VT323-Regular.ttf: ofl/vt323/VT323-Regular.ttf at commit eb8781e516576b414603df8cd267c0f21c9b4ee2
+  (git blob afa69098f15bf64849d397f133d9467486904053). VT323 by Peter Hull. SIL Open Font License 1.1: ../OFL-VT323.txt
+  (ofl/vt323/OFL.txt at the same commit).
