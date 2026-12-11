@@ -28,9 +28,11 @@ Options for builds other than the shipping one:
   --unchecked        packs out/ as it is, without those checks and without the zip's stamp (the host tests, which pack
                      whatever out/ holds); PaperPlane's tools/make_image.sh refuses such a folder
   --no-assets        without RetroArch's assets
-  --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then offers the two Hangar
-                     values only, and a saved Art Book Next shows Hangar - List
-  --no-noncommercial without any non-commercial part (the theme and NONCOMMERCIAL_CORES) and without
+  --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then skips it, and a saved
+                     Art Book Next shows Hangar - List
+  --no-pixel         without the Pixel theme (its art stand-ins, licence unresolved: not for a public release), the
+                     same way
+  --no-noncommercial without any non-commercial part (both themes and NONCOMMERCIAL_CORES) and without
                      NONCOMMERCIAL.txt"""
 import argparse
 import hashlib
@@ -143,10 +145,9 @@ def aarch64_elf_bytes(head):
     return "exec" if e_type == 2 else "dyn" if e_type == 3 else None
 
 
-# The Art Book Next theme: its folder, beside the menu and apart from it (its own licences:
-# CC BY-NC-SA 2.0 art, SIL OFL 1.1 fonts, README.txt in it). Made by scripts/build_theme.py into
-# out/theme/art-book-next; only files whose SHA-256 is pinned in themes/art-book-next.json go in.
-THEME_ARC = "themes/art-book-next/"
+# The carousel themes: each one's folder, beside the menu and apart from it (its own licences, README.txt in it). Made
+# by scripts/build_theme.py into out/theme/<name>; only files whose SHA-256 is pinned in themes/<name>.json go in.
+THEME_ARC = "themes/"
 # The theme picker's previews (src/features/theme_picker.h PP_PREVIEW_DIR).
 PREVIEW_ARC = "theme-previews/"
 # The menu's catalogues (src/core/lang.h PP_LANG_DIR), from lang/*.po (scripts/lang_mo.py).
@@ -191,20 +192,21 @@ def cell_font_files():
     return files
 
 
-def theme_files(platform):
-    """{zip name: source path} of the platform's theme files, each checked against its pin."""
-    from build_theme import OUT as THEME_OUT, PINS as THEME_PINS, files_for
-    with open(THEME_PINS) as fh:
+def theme_files(platform, name):
+    """{zip name: source path} of the platform's files of the carousel theme name, each checked against its pin."""
+    from build_theme import THEMES
+    theme = THEMES[name]
+    with open(theme.pins) as fh:
         pins = json.load(fh)["outputs"]
     files = {}
-    for rel in files_for(platform):
-        path = os.path.join(THEME_OUT, rel)
+    for rel in theme.files_for(platform):
+        path = os.path.join(theme.out, rel)
         if not os.path.isfile(path):
             sys.exit(f"make_frontend: missing {path}: python3 -I scripts/build_theme.py")
         with open(path, "rb") as fh:
             if hashlib.sha256(fh.read()).hexdigest() != pins.get(rel):
-                sys.exit(f"make_frontend: {path} is not as pinned in themes/art-book-next.json")
-        files[THEME_ARC + rel] = os.path.relpath(path, ROOT)
+                sys.exit(f"make_frontend: {path} is not as pinned in themes/{name}.json")
+        files[f"{THEME_ARC}{name}/{rel}"] = os.path.relpath(path, ROOT)
     return files
 
 
@@ -217,8 +219,12 @@ NONCOMMERCIAL_CORES = {
     "parallel_n64_libretro.so": "the ParaLLEl N64 core: its Angrylion RDP has no licence, so it is treated as "
                                 "non-commercial",
 }
-NONCOMMERCIAL_THEME = ("the Art Book Next theme (themes/art-book-next/, and its preview in theme-previews/): its art is "
-                       "CC BY-NC-SA 2.0")
+NONCOMMERCIAL_THEMES = {
+    "art-book-next": "the Art Book Next theme (themes/art-book-next/, and its preview in theme-previews/): its art is "
+                     "CC BY-NC-SA 2.0",
+    "pixel": "the Pixel theme (themes/pixel/, and its preview in theme-previews/): its pictures are stand-ins, their "
+             "licence unresolved (CC BY-NC-SA 4.0 or MIT, some icons personal use only): not for a public release",
+}
 # The note, in the zip beside the menu (/frontend/paperplane/NONCOMMERCIAL.txt on the image) when anything above is packed.
 NONCOMMERCIAL_NOTE = "NONCOMMERCIAL.txt"
 
@@ -283,9 +289,10 @@ def pack(chip, args, cfg=None, pins=None):
             fail(f"missing {path}: {c['build']['menu' if key == 'binary' else 'media']}")
         check_elf(path)  # static: no library on the root
     no_nc = getattr(args, "no_noncommercial", False)
-    with_abn = not getattr(args, "no_art_book_next", False) and not no_nc
+    without = buildstamp.themes_without({"no_noncommercial": no_nc, "no_art_book_next": getattr(args, "no_art_book_next", False),
+                                         "no_pixel": getattr(args, "no_pixel", False)})
     if checked:
-        bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), with_abn)
+        bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), without)
         bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"])])
         if bad:
             fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
@@ -307,17 +314,16 @@ def pack(chip, args, cfg=None, pins=None):
                 files["assets/" + rel] = os.path.join("out", "assets", rel)
     files.update(cjk_files())
     files.update(cell_font_files())
-    with_theme = not getattr(args, "no_art_book_next", False) and not no_nc
-    if with_theme:
-        files.update(theme_files(chip))
-    nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + ([NONCOMMERCIAL_THEME] if with_theme else [])
+    themes = [t for t in build_previews.CAROUSEL if t not in without]
+    for t in themes:
+        files.update(theme_files(chip, t))
+    nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + [NONCOMMERCIAL_THEMES[t] for t in themes]
     made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
     executable = set(EXECUTABLE)  # and the standalone emulators' programs (below)
     # The first start's theme picker's previews (scripts/build_previews.py): one pack per screen size of the frontend's
-    # devices, with Art Book Next's when the theme is packed.
-    themes = [t for t in build_previews.THEMES if with_theme or t != "art-book-next"]
+    # devices, with a carousel theme's when the theme is packed.
     for size in build_previews.SCREENS[chip][args.device]:
-        made[f"{PREVIEW_ARC}{size}.pack"] = build_previews.pack_bytes(chip, size, themes)
+        made[f"{PREVIEW_ARC}{size}.pack"] = build_previews.pack_bytes(chip, size, [t for t in build_previews.THEMES if t not in without])
     # The menu's catalogues (src/core/lang.h PP_LANG_DIR): lang/<code>.po, checked against the template, as MO files.
     for code in lang_mo.LANGS:
         try:
@@ -425,7 +431,8 @@ def pack(chip, args, cfg=None, pins=None):
     digest = sha_file(zip_path)
     if checked:
         options = {"platform": chip, "device": args.device, "no_assets": bool(args.no_assets),
-                   "no_art_book_next": bool(getattr(args, "no_art_book_next", False)), "no_noncommercial": no_nc}
+                   "no_art_book_next": bool(getattr(args, "no_art_book_next", False)),
+                   "no_pixel": bool(getattr(args, "no_pixel", False)), "no_noncommercial": no_nc}
         try:
             base_pins = {"pins": pins, "sources": stage_packages.sources(chip)}
         except (stage_packages.StageError, OSError, KeyError, ValueError) as exc:
@@ -480,6 +487,7 @@ def main():
     ap.add_argument("--unchecked", action="store_true")
     ap.add_argument("--no-assets", action="store_true")
     ap.add_argument("--no-art-book-next", action="store_true")
+    ap.add_argument("--no-pixel", action="store_true")
     ap.add_argument("--no-noncommercial", action="store_true")
     ap.add_argument("--platform", choices=sorted(CHIPS), default="rk3326")  # Makefile PLATFORM
     ap.add_argument("--device", choices=sorted(CHIPS["h700"]["devices"]))  # an H700 model other than the RG SP

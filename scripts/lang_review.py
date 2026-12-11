@@ -66,7 +66,7 @@ def rooms(binaries):
     out = {}
     for b in binaries:
         env = dict(os.environ, PP_LAYOUT_CHECK="1", PP_LAYOUT_ROOMS="1", PP_LANG_DIR=os.path.join(ROOT, "out", "lang"),
-                   PP_THEME_DIR=os.path.join(ROOT, "out", "theme", "art-book-next"))
+                   PP_THEMES_DIR=os.path.join(ROOT, "out", "theme"))
         pending = []
         for line in run_lines([b], env, 300):
             if line.startswith("layout_room "):

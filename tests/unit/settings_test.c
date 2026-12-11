@@ -390,29 +390,56 @@ void test_settings_theme(void)
 	char buf[512], v[64];
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.systems_view, VIEW_LIST); /* "Hangar - List" stays the default */
-	/* Round the three both ways, from the default. */
-	static const char *const names[] = { "Hangar - List", "Hangar - Grid", "Art Book Next" };
-	for (int i = 1; i <= 3; i++) {
+	/* Round the four both ways, from the default. */
+	static const char *const names[] = { "Hangar - List", "Hangar - Grid", "Art Book Next", "Pixel" };
+	for (int i = 1; i <= 4; i++) {
 		CHECK(pp_setting_step(&s, SET_THEME, 1));
 		pp_setting_value(&s, SET_THEME, v, sizeof v);
-		CHECK_STR(v, names[i % 3]);
+		CHECK_STR(v, names[i % 4]);
 	}
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
-	/* Without Art Book Next's folder: the two Hangar values only, both ways; a saved Art Book Next
-	 * shows as Hangar - List and steps from there; the setting itself is kept as read. */
-	pp_artbook_absent = 1;
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_PIXEL);
+	/* Folders missing (pp_themes_look: a stat of each under PP_THEMES_DIR): those themes skipped both ways; a saved
+	 * one shows as Hangar - List and steps from there; the setting itself is kept as read. */
+	char root[300], dir[400];
+	snprintf(root, sizeof root, "%s/pp-unit-themes-%d", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
+	snprintf(dir, sizeof dir, "%s/art-book-next", root);
+	mkdir(root, 0700);
+	mkdir(dir, 0700);
+	setenv("PP_THEMES_DIR", root, 1);
+	pp_themes_look(); /* Art Book Next there, Pixel not */
+	CHECK(!pp_view_absent(VIEW_ARTBOOK) && pp_view_absent(VIEW_PIXEL) && !pp_view_absent(VIEW_LIST));
+	CHECK_STR(pp_view_dir(VIEW_ARTBOOK), dir);
+	CHECK_STR(pp_view_dir(VIEW_LIST), "");
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
-	CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	CHECK_EQ(s.systems_view, VIEW_PIXEL);
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_LIST);
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	rmdir(dir);
+	pp_themes_look(); /* neither: the two Hangar values only */
+	CHECK(pp_view_absent(VIEW_ARTBOOK) && pp_view_absent(VIEW_PIXEL));
+	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_LIST);
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_GRID);
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_LIST);
 	s.systems_view = VIEW_ARTBOOK;
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_GRID);
-	pp_artbook_absent = 0;
+	char dir2[400];
+	snprintf(dir2, sizeof dir2, "%s/pixel", root);
+	mkdir(dir, 0700);
+	mkdir(dir2, 0700);
+	pp_themes_look(); /* both there: every theme offered */
+	CHECK(!pp_view_absent(VIEW_ARTBOOK) && !pp_view_absent(VIEW_PIXEL));
+	rmdir(dir);
+	rmdir(dir2);
+	rmdir(root);
+	unsetenv("PP_THEMES_DIR");
 	/* The words. */
 	parse(&s, "theme=hangar-grid\n"); CHECK_EQ(s.systems_view, VIEW_GRID);
 	parse(&s, "theme=art-book-next \r\n"); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	parse(&s, "theme=pixel\n"); CHECK_EQ(s.systems_view, VIEW_PIXEL);
 	parse(&s, "theme=hangar-list\n"); CHECK_EQ(s.systems_view, VIEW_LIST);
 	parse(&s, "theme=art-book\ntheme=Hangar-grid\ntheme=\n"); CHECK_EQ(s.systems_view, VIEW_LIST); /* unknown words: kept */
 	pp_settings_defaults(&s);
@@ -420,9 +447,11 @@ void test_settings_theme(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0 && strstr(buf, "theme=hangar-list\n"));
 	CHECK_STR(pp_view_word(VIEW_ARTBOOK), "art-book-next");
+	CHECK_STR(pp_view_word(VIEW_PIXEL), "pixel");
+	CHECK(pp_view_carousel(VIEW_ARTBOOK) && pp_view_carousel(VIEW_PIXEL) && !pp_view_carousel(VIEW_LIST) && !pp_view_carousel(VIEW_GRID));
 }
 
-/* PP_READ_THEME: a theme line with one of the three words only (the first start's theme picker, theme_picker.h). */
+/* PP_READ_THEME: a theme line with one of the four words only (the first start's theme picker, theme_picker.h). */
 void test_settings_theme_saved(void)
 {
 	struct pp_settings s;

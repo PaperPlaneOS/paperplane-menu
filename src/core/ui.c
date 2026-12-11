@@ -40,8 +40,6 @@
 #include "netapps.h"
 #include "netapps_screen.h"
 
-/* Art Book Next's folder: settings.h PP_ARTBOOK_DIR. */
-#define THEME_DIR PP_ARTBOOK_DIR
 
 /* The shared parts (title bar, footer, list, art area, messages, dialogs) come from the layout,
  * made once when the display opened (layout.h: 720x540 and 720x480 as before). Short names for
@@ -395,13 +393,12 @@ static int about_check(char *why, size_t whylen)
 	return pp_layout_hints_fit(T("B Back")) ? 0 : -1;
 }
 
-/* The carousel theme (Art Book Next, carousel.h cr_layout_check) at this size, Normal (large 0) or Large:
- * its theme file and fonts from its folder (PP_THEME_DIR, scripts/build_theme.py's out/theme/art-book-next
- * on the host). */
+/* The carousel themes (carousel.h cr_layout_check) at this size, Normal (large 0) or Large: each one's theme file and
+ * fonts from its folder (settings.h pp_view_dir: PP_THEMES_DIR, scripts/build_theme.py's out/theme on the host). */
 static int g_check_large;
 static int carousel_check(char *why, size_t whylen)
 {
-	/* The TV's size (hdmi.h): Art Book Next has no pack of it, and the TV shows Hangar's list (pp_ui_resized). */
+	/* The TV's size (hdmi.h): the carousel themes have no pack of it, and the TV shows Hangar's list (pp_ui_resized). */
 	if (pp_screen.w == 1280 && pp_screen.h == 720) return 0;
 	const char *titles[PP_MAX_SYSTEMS + 1];
 	int n = 0;
@@ -410,8 +407,11 @@ static int carousel_check(char *why, size_t whylen)
 	char line[160];
 	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), pp_chip->f_name, pp_tr(RECENT_HINT));
 	const char *hints[] = { line };
-	return cr_layout_check(pp_env("PP_THEME_DIR", THEME_DIR), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why,
-	                       whylen);
+	for (int v = 0; v < PP_VIEW_COUNT; v++)
+		if (pp_view_carousel(v) &&
+		    cr_layout_check(pp_view_dir(v), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why, whylen))
+			return -1;
+	return 0;
 }
 
 static int picker_check(char *why, size_t whylen); /* the first start's theme picker */
@@ -975,37 +975,53 @@ static void open_dir(struct pp_dir *d)
 
 /* ---- The first start's theme picker (theme_picker.h) ---- */
 
-/* On: the picker is the screen, before the home screen. n themes, view[] in the order shown (Art Book Next when its
- * folder is there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews were made
- * for (the panel's), their shape on any screen. */
-static struct { int on, sel, n, view[TPK_MAX], aw, ah, ready; } g_pick; /* ready: Art Book Next's first screen in */
+/* On: the picker is the screen, before the home screen. n themes, view[] in the order shown (Art Book Next and Pixel
+ * when their folders are there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews
+ * were made for (the panel's), their shape on any screen. */
+static struct { int on, sel, n, view[TPK_MAX], aw, ah, ready; } g_pick; /* ready: a carousel theme's first screen in */
 
-/* Where the picker's parts go at pp_layout, for previews of shape aw:ah: three columns (two without Art Book Next)
- * between the margins, a margin apart; in each a box (the selection's accent fill) with the preview and the theme's
- * name under it, its padding half a column. The previews as wide as the columns allow, lower where the room between
- * the bars is not tall enough; the row centred between the bars. Always laid out for three columns, so that two sit
- * where two of the three would. */
-struct pick_geo { int x0, y0, box_w, box_h, gap, pad, pw, ph, name_h; };
-static struct pick_geo pick_geometry(int n, int aw, int ah)
+/* Where the picker's parts go at pp_layout, for previews of shape aw:ah: the themes in a grid between the margins, a
+ * margin apart, one row of TPK_MAX or rows of PICK_COLS, whichever gives the larger previews; each cell a box as wide
+ * as its column (the selection's accent fill) with the preview in its middle and the theme's name under it, its
+ * padding half a column. The previews as wide as the columns allow, lower where the room between the bars is not tall
+ * enough for the rows. n themes fill the cells in reading order, each row centred across, the rows they fill centred
+ * between the bars; the boxes are always the size TPK_MAX gives them. */
+#define PICK_COLS 2
+struct pick_geo { int cols, box_w, box_h, gap, pad, pw, ph, name_h; };
+static struct pick_geo pick_grid(int cols, int aw, int ah)
 {
 	struct pick_geo g;
-	const int W = pp_screen.w, top = TITLE_H, bottom = LAY.foot.y, M = TEXT_X;
+	const int W = pp_screen.w, top = TITLE_H, bottom = LAY.foot.y, M = TEXT_X, rows = (TPK_MAX + cols - 1) / cols;
+	g.cols = cols;
 	g.gap = M;
 	g.pad = BODY_CW / 2;
 	g.name_h = pp_font_body.h;
-	g.box_w = (W - 2 * M - 2 * g.gap) / 3;
+	g.box_w = (W - 2 * M - (cols - 1) * g.gap) / cols;
 	g.pw = g.box_w - 2 * g.pad;
 	g.ph = aw > 0 && ah > 0 ? g.pw * ah / aw : g.pw * 3 / 4;
-	const int room = bottom - top - 2 * M;
+	const int room = (bottom - top - 2 * M - (rows - 1) * g.gap) / rows;
 	if (3 * g.pad + g.ph + g.name_h > room) {
 		g.ph = room - 3 * g.pad - g.name_h;
 		g.pw = aw > 0 && ah > 0 ? g.ph * aw / ah : g.ph * 4 / 3;
-		g.box_w = g.pw + 2 * g.pad;
 	}
 	g.box_h = 3 * g.pad + g.ph + g.name_h;
-	g.x0 = (W - n * g.box_w - (n - 1) * g.gap) / 2;
-	g.y0 = top + (bottom - top - g.box_h) / 2;
 	return g;
+}
+
+static struct pick_geo pick_geometry(int aw, int ah)
+{
+	struct pick_geo one = pick_grid(TPK_MAX, aw, ah), two = pick_grid(PICK_COLS, aw, ah);
+	return one.pw >= two.pw ? one : two;
+}
+
+/* Theme i's box's top left among n. */
+static void pick_box(const struct pick_geo *g, int n, int i, int *x, int *y)
+{
+	const int rows = (n + g->cols - 1) / g->cols, row = i / g->cols, col = i % g->cols;
+	const int in_row = row < rows - 1 ? g->cols : n - row * g->cols;
+	const int top = TITLE_H, bottom = LAY.foot.y;
+	*x = (pp_screen.w - in_row * g->box_w - (in_row - 1) * g->gap) / 2 + col * (g->box_w + g->gap);
+	*y = top + (bottom - top - rows * g->box_h - (rows - 1) * g->gap) / 2 + row * (g->box_h + g->gap);
 }
 
 int pp_ui_picker_size_query(const char *size)
@@ -1019,7 +1035,7 @@ int pp_ui_picker_size_query(const char *size)
 	pp_screen.h = h;
 	pp_fonts_use(step);
 	pp_layout_make(pp_layout_style_for(step), w, h, &pp_layout);
-	struct pick_geo g = pick_geometry(TPK_MAX, w, h);
+	struct pick_geo g = pick_geometry(w, h);
 	printf("picker_preview %dx%d %dx%d\n", w, h, g.pw, g.ph);
 	pp_screen = keep;
 	pp_fonts_use(keep_layout.step);
@@ -1036,8 +1052,12 @@ static int picker_check(char *why, size_t whylen)
 	const int tv = pp_screen.w == 1280 && pp_screen.h == 720;
 	for (int k = 0; k < (tv ? 3 : 1); k++) {
 		int aw = k ? shapes[k][0] : pp_screen.w, ah = k ? shapes[k][1] : pp_screen.h;
-		struct pick_geo g = pick_geometry(TPK_MAX, aw, ah);
-		PP_LAYOUT_RULE(g.x0 >= 0 && g.y0 >= TITLE_H && g.y0 + g.box_h <= LAY.foot.y, "theme picker: boxes outside the room");
+		struct pick_geo g = pick_geometry(aw, ah);
+		int x0, y0, x1, y1;
+		pick_box(&g, TPK_MAX, 0, &x0, &y0);
+		pick_box(&g, TPK_MAX, TPK_MAX - 1, &x1, &y1);
+		PP_LAYOUT_RULE(x0 >= 0 && y0 >= TITLE_H && x1 + g.box_w <= pp_screen.w && y1 + g.box_h <= LAY.foot.y,
+		               "theme picker: boxes outside the room");
 		PP_LAYOUT_RULE(g.pw >= pp_screen.w / 5 && g.ph > 0, "theme picker: previews too small");
 		for (int v = 0; v < PP_VIEW_COUNT; v++) {
 			const char *name = pp_view_name(v);
@@ -1060,7 +1080,8 @@ static void picker_open(void)
 {
 	char why[120];
 	int n = 0;
-	if (!pp_artbook_absent) g_pick.view[n++] = VIEW_ARTBOOK;
+	if (!pp_view_absent(VIEW_ARTBOOK)) g_pick.view[n++] = VIEW_ARTBOOK;
+	if (!pp_view_absent(VIEW_PIXEL)) g_pick.view[n++] = VIEW_PIXEL;
 	g_pick.view[n++] = VIEW_GRID;
 	g_pick.view[n++] = VIEW_LIST;
 	/* The panel's previews: the TV shows them larger (tpk_fitted). */
@@ -1081,10 +1102,21 @@ static void picker_open(void)
 	             pp_view_word(g_pick.view[g_pick.sel]), (unsigned long long)(pp_now_ms() - t0));
 }
 
-/* Left and Right move, round the ends on a press (a held key stops at them); A takes the theme. Nothing else does
- * anything here (Power, the volume and Fn/Menu's own keys are taken before). */
+/* Left and Right move through the themes in reading order, round the ends on a press (a held key stops at them); Up
+ * and Down move a row where there are two, stopping at the top and bottom (from a column the row below lacks: to its
+ * last theme); A takes the theme. Nothing else does anything here (Power, the volume and Fn/Menu's own keys are taken
+ * before). */
 static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 {
+	if (b == B_UP || b == B_DOWN) {
+		const int cols = pick_geometry(g_pick.aw, g_pick.ah).cols;
+		int s = g_pick.sel + (b == B_UP ? -cols : cols);
+		if (s < 0 || (s >= g_pick.n && g_pick.sel / cols == (g_pick.n - 1) / cols)) return ACT_NONE;
+		if (s >= g_pick.n) s = g_pick.n - 1;
+		g_pick.sel = s;
+		g_pick.ready = 0;
+		return ACT_NONE;
+	}
 	if (b == B_LEFT || b == B_RIGHT) {
 		int s = g_pick.sel + (b == B_LEFT ? -1 : 1);
 		if (s < 0 || s >= g_pick.n) {
@@ -1092,6 +1124,7 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 			s = (s + g_pick.n) % g_pick.n;
 		}
 		g_pick.sel = s;
+		g_pick.ready = 0; /* the newly selected theme's screen is not in until its pre-load says so (picker_preload) */
 		return ACT_NONE;
 	}
 	if (b != B_A) return ACT_NONE;
@@ -1105,13 +1138,14 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 
 static int artbook_items(struct cr_item *it, char counts[][24]);
 
-/* While Art Book Next is selected: its theme file, fonts and the first screen's pictures read now, so that its screen
- * is up at once after A. Not on the TV, where it has no pack (pp_ui_resized). */
+/* While a carousel theme is selected: its theme file, fonts and the first screen's pictures read now, so that its
+ * screen is up at once after A (another carousel theme's are let go: carousel.h cr_open). Not on the TV, where it has
+ * no pack (pp_ui_resized). */
 static void picker_preload(void)
 {
 	g_pick.ready = 0;
-	if (g_on_tv || g_pick.view[g_pick.sel] != VIEW_ARTBOOK) return;
-	cr_open(pp_env("PP_THEME_DIR", THEME_DIR), pp_worker_wake_ui, 1);
+	if (g_on_tv || !pp_view_carousel(g_pick.view[g_pick.sel])) return;
+	cr_open(pp_view_dir(g_pick.view[g_pick.sel]), pp_worker_wake_ui, 1);
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return;
 	struct cr_item it[PP_MAX_SYSTEMS + 1];
 	char counts[PP_MAX_SYSTEMS][24];
@@ -1126,9 +1160,11 @@ static void draw_footer(const char *hints);
 static void draw_picker(void)
 {
 	draw_title(pp_tr(PICK_TITLE));
-	struct pick_geo g = pick_geometry(g_pick.n, g_pick.aw, g_pick.ah);
+	struct pick_geo g = pick_geometry(g_pick.aw, g_pick.ah);
 	for (int i = 0; i < g_pick.n; i++) {
-		const int x = g.x0 + i * (g.box_w + g.gap), y = g.y0, sel = i == g_pick.sel;
+		int x, y;
+		pick_box(&g, g_pick.n, i, &x, &y);
+		const int sel = i == g_pick.sel;
 		if (sel) pp_fill(x, y, g.box_w, g.box_h, accent());
 		const struct pp_img *p = tpk_fitted(i, g.pw, g.ph);
 		int pw = p ? p->w : g.pw, ph = p ? p->h : g.ph;
@@ -1210,14 +1246,27 @@ static void draw_langpick(void)
 	draw_footer(pp_tr(PICK_HINTS));
 }
 
-/* ---- The systems page as Art Book Next (carousel.h) ---- */
+/* ---- The systems page as a carousel theme (carousel.h) ---- */
 
-/* The carousel theme's folder: Art Book Next's, the only carousel theme. Read only when that theme is chosen.
+/* The chosen carousel theme's view, or -1 (a Hangar view, or no settings yet). */
+static int carousel_view(void)
+{
+	return ui.set && pp_view_carousel(ui.set->systems_view) ? ui.set->systems_view : -1;
+}
+
+/* The carousel's state for a view: CR_CLOSED when another theme's folder (or none) is open. */
+static int carousel_state(int view)
+{
+	if (view < 0 || strcmp(cr_dir(), pp_view_dir(view))) return CR_CLOSED;
+	return cr_state();
+}
+
+/* The chosen carousel theme's folder, read only when that theme is chosen (another one open is let go: cr_open).
  * instant: opened with the settings at boot, so the first screen's pictures show without a fade. */
 static void theme_open(int instant)
 {
-	if (cr_state() != CR_CLOSED || !ui.set || ui.set->systems_view != VIEW_ARTBOOK) return;
-	cr_open(pp_env("PP_THEME_DIR", THEME_DIR), pp_worker_wake_ui, instant);
+	if (carousel_view() < 0) return;
+	cr_open(pp_view_dir(carousel_view()), pp_worker_wake_ui, instant);
 }
 
 /* The start: the first frame is black, and so is every frame until the settings are in, for
@@ -1231,24 +1280,24 @@ static int start_black(void)
 	       ui.overlay == OV_NONE && !ui.launching[0] && pp_now_ms() < ui.first_ms + START_BLACK_MS;
 }
 
-/* Art Book Next chosen, its file not refused, the systems not known yet: its background with the clock and
+/* A carousel theme chosen, its file not refused, the systems not known yet: its background with the clock and
  * status bars, in place of Hangar's "Reading the card...". */
 static int art_waiting(void)
 {
-	if (!ui.theme_known || !ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
+	if (!ui.theme_known || carousel_view() < 0) return 0;
 	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED || pp_ui_systems_known()) return 0;
-	return cr_state() != CR_REFUSED;
+	return carousel_state(carousel_view()) != CR_REFUSED;
 }
 
-/* The carousel screen is up: Art Book Next chosen and its theme file not refused, the systems page shown,
+/* The carousel screen is up: a carousel theme chosen and its theme file not refused, the systems page shown,
  * its systems known and some to show. Reading the card, no games and a card that cannot be read keep the
  * Hangar screens' messages, so the first frame and everything before the systems are known are as with any
  * theme. A refused theme file: Hangar - List's screen for the rest of the run. */
 static int art_view(void)
 {
-	if (!ui.set || ui.set->systems_view != VIEW_ARTBOOK) return 0;
+	if (carousel_view() < 0) return 0;
 	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) return 0;
@@ -1312,9 +1361,10 @@ int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
 
 int pp_ui_theme_settled(void)
 {
-	if (g_pick.on) /* the picker: Art Book Next's first screen in while it is selected (picker_preload) */
-		return g_on_tv || g_pick.view[g_pick.sel] != VIEW_ARTBOOK || cr_state() == CR_REFUSED || g_pick.ready;
-	if (ui.set && ui.set->systems_view == VIEW_ARTBOOK && cr_state() == CR_LOADING) return 0;
+	if (g_pick.on) /* the picker: a carousel theme's first screen in while it is selected (picker_preload) */
+		return g_on_tv || !pp_view_carousel(g_pick.view[g_pick.sel]) || carousel_state(g_pick.view[g_pick.sel]) == CR_REFUSED ||
+		       g_pick.ready;
+	if (carousel_state(carousel_view()) == CR_LOADING) return 0;
 	if (!art_view()) return 1;
 	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
 		struct pp_dir *d = pp_startup.systems[i];
@@ -1895,7 +1945,7 @@ static void art_hold_check(void)
 {
 	static int released;
 	if (released || !ui.theme_known) return;
-	int waiting = ui.set && ui.set->systems_view == VIEW_ARTBOOK && cr_state() != CR_REFUSED && !cr_shown() &&
+	int waiting = carousel_view() >= 0 && carousel_state(carousel_view()) != CR_REFUSED && !cr_shown() &&
 	              (art_waiting() || art_view());
 	if (waiting) return;
 	released = 1;

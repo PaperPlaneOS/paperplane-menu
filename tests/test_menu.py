@@ -2211,12 +2211,12 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.px("back", 600, 52 + 5), amber)
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
-        """A build without Art Book Next (no folder) leaves it out of Settings > Theme: Left from Hangar - List goes
-        round to Hangar - Grid, not to Art Book Next. With the folder, it is listed."""
+        """A build without the carousel themes (no folders) leaves them out of Settings > Theme: Left from Hangar - List
+        goes round to Hangar - Grid, not to Pixel. With the folders, Pixel is the last value."""
         theme_up = "waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
-        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEME_DIR, "theme=art-book-next\n")):
+        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEMES_DIR, "theme=pixel\n")):
             settings_file(self.games, "theme=hangar-list\n")
-            r = self.menu.go(theme_up, env={"PP_THEME_DIR": folder})
+            r = self.menu.go(theme_up, env={"PP_THEMES_DIR": folder})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
                 self.assertIn(want, fh.read(), folder)
@@ -7509,12 +7509,14 @@ class TestR36S(WifiCase):
             self.assertEqual(cfg["video_rotation"], "2", name)
 
 
-THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+THEMES_DIR = os.path.join(ROOT, "out", "theme")  # the carousel themes' folders: python3 -I scripts/build_theme.py
+THEME_DIR = os.path.join(THEMES_DIR, "art-book-next")
+PIXEL_DIR = os.path.join(THEMES_DIR, "pixel")
 
 
 class PickerCase(Base):
-    """A card for the first start's screens: three systems, the theme picker's previews (packed with and without Art Book
-    Next's) and its settings file's path."""
+    """A card for the first start's screens: three systems, the theme picker's previews (packed with and without the
+    carousel themes') and its settings file's path."""
 
     SIZE = "720x540"
 
@@ -7522,14 +7524,15 @@ class PickerCase(Base):
     def setUpClass(cls):
         """The previews as the build makes them (python3 -I scripts/build_previews.py --platform rk3326, the suites'
         build-theme step: its picture tool is the Mac's, so the Linux run takes them as made), packed with and without
-        Art Book Next's."""
+        the carousel themes'."""
         import build_previews
         screens = os.path.join(ROOT, "out", "previews", "rk3326", "screens")
         if not os.path.isdir(os.path.join(screens, cls.SIZE)):
             raise unittest.SkipTest("run python3 -I scripts/build_previews.py --platform rk3326")
         cls.top = tempfile.mkdtemp(prefix="pp-menu-previews-")
         cls.packs = {}
-        for name, themes in (("all", build_previews.THEMES), ("hangar", build_previews.THEMES[1:])):
+        hangar = [t for t in build_previews.THEMES if t not in build_previews.CAROUSEL]
+        for name, themes in (("all", build_previews.THEMES), ("hangar", hangar)):
             d = os.path.join(cls.top, name)
             touch(os.path.join(d, cls.SIZE + ".pack"), build_previews.pack_bytes("rk3326", cls.SIZE, themes, screens))
             cls.packs[name] = d
@@ -7545,7 +7548,7 @@ class PickerCase(Base):
         self.settings_path = os.path.join(self.games, "PaperPlane", "settings.txt")
 
     def go(self, script, pack="all", env=None):
-        e = {"PP_THEME_DIR": THEME_DIR, "PP_THEME_PREVIEWS": self.packs[pack] if pack else os.path.join(self.tmp, "none")}
+        e = {"PP_THEMES_DIR": THEMES_DIR, "PP_THEME_PREVIEWS": self.packs[pack] if pack else os.path.join(self.tmp, "none")}
         e.update(env or {})
         r = self.menu.go(script, env=e)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -7564,11 +7567,11 @@ class TestThemePicker(PickerCase):
     720x540), Hangar - Grid selected; Left and Right move, A takes the theme and saves it."""
 
     def test_the_first_start_shows_it_with_hangar_grid_selected(self):
-        """No settings file: the picker, three themes with a picture each, Hangar - Grid selected; the home screen is
+        """No settings file: the picker, four themes with a picture each, Hangar - Grid selected; the home screen is
         not drawn under it."""
         self.assertFalse(os.path.exists(self.settings_path))
         r = self.go("waitall\nsnap picker\nquit\n")
-        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=3 pictures=3 selected=hangar-grid load_ms=\d+\n")
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid load_ms=\d+\n")
         self.keep("picker", "theme-picker-01-first-start")
         home = self.go("waitall\nsnap home\nquit\n", env={"PP_THEME_PREVIEWS": os.path.join(self.tmp, "none")})
         self.assertNotEqual(self.pixels("picker"), self.pixels("home"))
@@ -7585,28 +7588,54 @@ class TestThemePicker(PickerCase):
         self.assertEqual(self.pixels("again"), picked)
 
     def test_art_book_next_is_ready_when_taken(self):
-        """Left to Art Book Next, whose files are read while it is selected; A: its screen, as a start with it saved
-        draws it."""
-        r = self.go("waitall\npress LEFT\nwaittheme\npress A\nwaittheme\nsnap picked\nquit\n", env={"pp_testlog": "1"})
+        """Left twice to Art Book Next (past Pixel), whose files are read while it is selected; A: its screen, as a start
+        with it saved draws it."""
+        r = self.go("waitall\npress LEFT\nwaittheme\npress LEFT\nwaittheme\npress A\nwaittheme\nsnap picked\nquit\n",
+                    env={"pp_testlog": "1"})
         self.assertIn(" theme_picked theme=art-book-next\n", r.stdout)
         self.assertIn("theme=art-book-next\n", self.saved())
-        # The theme file was read before A (the pre-load), not after it.
-        self.assertLess(r.stdout.index(" artbook_file kind=theme "), r.stdout.index(" theme_picked "))
+        # Each carousel theme's file was read while it was selected, before A (the pre-load): Pixel's, then Art Book
+        # Next's (Pixel's let go).
+        self.assertEqual(len(re.findall(r" artbook_file kind=theme ", r.stdout[:r.stdout.index(" theme_picked ")])), 2)
         picked = self.pixels("picked")
         self.keep("picked", "theme-picker-02-art-book-next-taken")
         self.go("waitall\nwaittheme\nsnap again\nquit\n", env={"pp_testlog": "1"})
         self.assertEqual(self.pixels("again"), picked)
 
+    def test_pixel_is_ready_when_taken(self):
+        """Left to Pixel, whose files are read while it is selected; A: its screen, as a start with it saved draws it."""
+        r = self.go("waitall\npress LEFT\nwaittheme\nsnap selected\npress A\nwaittheme\nsnap picked\nquit\n",
+                    env={"pp_testlog": "1"})
+        self.assertIn(" theme_picked theme=pixel\n", r.stdout)
+        self.assertIn("theme=pixel\n", self.saved())
+        self.assertLess(r.stdout.index(" artbook_file kind=theme "), r.stdout.index(" theme_picked "))
+        self.keep("selected", "theme-picker-05-pixel-selected")
+        picked = self.pixels("picked")
+        self.keep("picked", "theme-picker-06-pixel-taken")
+        self.go("waitall\nwaittheme\nsnap again\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(self.pixels("again"), picked)
+
     def test_hangar_list_and_round_the_ends(self):
-        """Right from Hangar - Grid: Hangar - List; Left three times goes round to it again; A takes it."""
-        r = self.go("waitall\npress RIGHT\nsnap a\npress LEFT\npress LEFT\npress LEFT\nsnap b\npress A\nquit\n")
+        """Right from Hangar - Grid: Hangar - List; Left four times goes round to it again; A takes it."""
+        r = self.go("waitall\npress RIGHT\nsnap a\npress LEFT\npress LEFT\npress LEFT\npress LEFT\nwaittheme\nsnap b\npress A\nquit\n")
         self.assertEqual(self.pixels("a"), self.pixels("b"))
         self.assertIn(" theme_picked theme=hangar-list\n", r.stdout)
         self.assertIn("theme=hangar-list\n", self.saved())
 
+    def test_up_and_down_move_a_row(self):
+        """Two rows of two (Art Book Next, Pixel; Hangar - Grid, Hangar - List): Up from Hangar - Grid to Art Book Next,
+        Up again stays; Down back to Hangar - Grid, Down again stays; Right then Up: Pixel, taken with A."""
+        r = self.go("waitall\nsnap grid\npress UP\nwaittheme\nsnap abn\npress UP\nwaittheme\nsnap abn2\npress DOWN\nsnap grid2\n"
+                    "press DOWN\nsnap grid3\npress RIGHT\npress UP\nwaittheme\npress A\nquit\n")
+        self.assertEqual(self.pixels("abn"), self.pixels("abn2"))
+        self.assertEqual(self.pixels("grid"), self.pixels("grid2"))
+        self.assertEqual(self.pixels("grid"), self.pixels("grid3"))
+        self.assertNotEqual(self.pixels("grid"), self.pixels("abn"))
+        self.assertIn(" theme_picked theme=pixel\n", r.stdout)
+
     def test_other_keys_do_nothing(self):
-        """B, Up, Down, X, Y, L1, R1, L2, R2, Select and Start change nothing: no theme taken, no Settings."""
-        keys = "".join(f"press {k}\n" for k in ("B", "UP", "DOWN", "X", "Y", "L1", "R1", "L2", "R2", "SELECT", "START"))
+        """B, X, Y, L1, R1, L2, R2, Select and Start change nothing: no theme taken, no Settings."""
+        keys = "".join(f"press {k}\n" for k in ("B", "X", "Y", "L1", "R1", "L2", "R2", "SELECT", "START"))
         r = self.go("waitall\nsnap before\n" + keys + "snap after\nquit\n")
         self.assertEqual(self.pixels("before"), self.pixels("after"))
         self.assertNotIn("theme_picked", r.stdout)
@@ -7653,17 +7682,18 @@ class TestThemePicker(PickerCase):
         self.assertIn(' theme_picker shown=0 why="720x540.pack: cannot open"\n', r.stdout)
 
     def test_without_art_book_next_the_two_hangar_themes(self):
-        """An image without Art Book Next's folder: the two Hangar themes, Hangar - Grid selected; Right, A: Hangar -
+        """An image without the carousel themes' folders: the two Hangar themes, Hangar - Grid selected; Right, A: Hangar -
         List."""
         r = self.go("waitall\nsnap two\npress RIGHT\npress RIGHT\npress A\nquit\n", pack="hangar",
-                    env={"PP_THEME_DIR": os.path.join(self.tmp, "no-theme")})
+                    env={"PP_THEMES_DIR": os.path.join(self.tmp, "no-theme")})
         self.assertRegex(r.stdout, r" theme_picker shown=1 themes=2 pictures=2 selected=hangar-grid ")
         self.keep("two", "theme-picker-04-without-art-book-next")
         self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)  # Right twice: round to it again
 
     def test_button_sounds_as_elsewhere(self):
-        """A move sounds, A confirms, B and Up (nothing to do) do not move: B is silent, Up bumps."""
-        r = self.go("waitall\npress RIGHT\npress B\npress UP\npress A\nquit\n",
+        """A move sounds, A confirms, B and Down on the bottom row (nothing to do) do not move: B is silent, Down
+        bumps."""
+        r = self.go("waitall\npress RIGHT\npress B\npress DOWN\npress A\nquit\n",
                     env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
         names = [re.search(r"name=(\S+)", m.group(1)).group(1)
                  for m in re.finditer(r" uisound_fake op=sound\s*(.*)$", r.stdout, re.M)]
@@ -7995,7 +8025,7 @@ class TestTheme(Base):
         for folder in ("GBA", "NES", "SNES"):
             touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
         touch(os.path.join(self.games, "Roms", "GBA", "Second.gba"))
-        self.env = {"PP_THEME_DIR": THEME_DIR}
+        self.env = {"PP_THEMES_DIR": THEMES_DIR}
 
     def go(self, script, env=None, timeout=30, stall=None):
         e = dict(self.env)
@@ -8011,11 +8041,11 @@ class TestTheme(Base):
         self.assertTrue(m, r.stdout)
         return m.group(1)
 
-    def bad_theme(self, change):
-        """A copy of the theme's folder with theme.txt changed by change(text)."""
-        d = os.path.join(self.tmp, "theme")
-        shutil.copytree(THEME_DIR, d)
-        path = os.path.join(d, "theme.txt")
+    def bad_theme(self, change, name="art-book-next"):
+        """A themes folder with a copy of the theme's folder, its theme.txt changed by change(text)."""
+        d = os.path.join(self.tmp, "themes")
+        shutil.copytree(os.path.join(THEMES_DIR, name), os.path.join(d, name))
+        path = os.path.join(d, name, "theme.txt")
         with open(path) as fh:
             text = fh.read()
         with open(path, "w") as fh:
@@ -8126,7 +8156,7 @@ class TestTheme(Base):
     def test_a_bad_theme_file_gives_the_list(self):
         settings_file(self.games, "theme=art-book-next\n")
         r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\npress DOWN\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
-                    env={"PP_THEME_DIR": os.path.join(self.tmp, "none")})
+                    env={"PP_THEMES_DIR": os.path.join(self.tmp, "none")})
         self.assertEqual(self.launched(r), "NES")  # the list's keys
         hangar = self.pixels("list")
         settings_file(self.games, "theme=hangar-list\n")
@@ -8144,7 +8174,7 @@ class TestTheme(Base):
         }
         for name, change in cases.items():
             d = self.bad_theme(change)
-            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEME_DIR": d, "pp_testlog": "1"})
+            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
             self.assertRegex(r.stdout, r' theme_file ok=0 why="[^"]+"', name)
             self.assertNotIn("artbook_screen", r.stdout, name)
             self.assertEqual(self.pixels("list"), hangar, name)  # Hangar - List's screen
@@ -8160,7 +8190,7 @@ class TestTheme(Base):
         }
         for name, change in packs.items():
             d = self.bad_theme(lambda t: t)
-            path = os.path.join(d, "720x540.pack")
+            path = os.path.join(d, "art-book-next", "720x540.pack")
             if change is None:
                 os.remove(path)
             else:
@@ -8168,12 +8198,78 @@ class TestTheme(Base):
                     data = fh.read()
                 with open(path, "wb") as fh:
                     fh.write(change(data))
-            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEME_DIR": d, "pp_testlog": "1"})
+            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
             self.assertRegex(r.stdout, r' theme_file ok=0 why="pack 720x540\.pack: [^"]+"', name)
             self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=0 ", name)
             self.assertNotIn("artbook_screen", r.stdout, name)
             self.assertEqual(self.pixels("list"), hangar, name)
             shutil.rmtree(d)
+
+    def test_pixel_draws_from_its_folder(self):
+        """Pixel (the row layout): its theme file after the settings, never before the first frame; one pack for the
+        screen's size with the background, every entry's icons and the fonts in it; nothing missing."""
+        import hashlib
+        settings_file(self.games, "theme=pixel\n")
+        r = self.go("waitall\nwaittheme\nsnap home\nquit\n", env={"pp_testlog": "1"})
+        with open(os.path.join(self.frames, "first.fb"), "rb") as fh:
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), FIRST_FRAME_SHA256)
+        events = [ln.split()[1] for ln in r.stdout.splitlines() if len(ln.split()) > 1]
+        self.assertGreater(events.index("theme_file"), events.index("settings_loaded"))
+        self.assertIn("theme=pixel", r.stdout)
+        self.assertRegex(r.stdout, r" theme_file ok=1 read_parse_us=\d+")
+        self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=1 items=\d+ bytes=\d+ open_read_us=\d+")
+        self.assertRegex(r.stdout, r" artbook_item kind=background name=background ok=1 bytes=\d+ ")
+        self.assertRegex(r.stdout, r" artbook_load after_ms=\d+ load_ms=[\d.]+ items=\d+ bytes=\d+ held=\d+ entries=4 missing=0")
+        self.keep("home", "theme-pixel-01-home")
+        # Its own screen: not Art Book Next's, not the list's.
+        pixel = self.pixels("home")
+        settings_file(self.games, "theme=art-book-next\n")
+        self.go("waitall\nwaittheme\nsnap home\nquit\n", env={"pp_testlog": "1"})
+        self.assertNotEqual(self.pixels("home"), pixel)
+
+    def test_pixel_keys_open_and_launch(self):
+        settings_file(self.games, "theme=pixel\n")
+        r = self.go("waitall\nwaittheme\npress DOWN\npress UP\npress RIGHT\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.launched(r), "NES")
+        r = self.go("waitall\nwaittheme\npress L1\npress L1\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(self.launched(r), "SNES")  # Left from the first: Settings, then the last system
+
+    def test_switching_carousel_themes_in_settings(self):
+        """Pixel, then Settings > Theme one Left to Art Book Next: Pixel's folder let go and Art Book Next's read, its
+        screen as a start with it saved draws it; Right again: Pixel's, as before."""
+        settings_file(self.games, "theme=art-book-next\n")
+        self.go("waitall\nwaittheme\nsnap abn\nquit\n", env={"pp_testlog": "1"})  # the test mark, as below
+        abn = self.pixels("abn")
+        settings_file(self.games, "theme=pixel\n")
+        self.go("waitall\nwaittheme\nsnap pixel\nquit\n", env={"pp_testlog": "1"})
+        pixel = self.pixels("pixel")
+        r = self.go("waitall\nwaittheme\npress START\npress R1\npress LEFT\npress B\nwaittheme\nsnap abn\n"
+                    "press START\npress R1\npress RIGHT\npress B\nwaittheme\nsnap pixel\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(re.findall(r" artbook_pack name=720x540\.pack ok=(\d)", r.stdout), ["1", "1", "1"])
+        self.assertEqual(self.pixels("abn"), abn)
+        self.assertEqual(self.pixels("pixel"), pixel)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ntheme=pixel\n", fh.read())
+
+    def test_a_bad_pixel_theme_gives_the_list(self):
+        """Pixel's theme file or pack refused (here a size it has no section for, and its pack gone): Hangar - List's
+        screen."""
+        self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
+        hangar = self.pixels("list")
+        settings_file(self.games, "theme=pixel\n")
+        cases = {"no section": lambda t: t.replace("[size 720x540]", "[size 721x540]"),
+                 "layout of the other kind": lambda t: t.replace("layout = row", "layout = stripes")}
+        for name, change in cases.items():
+            d = self.bad_theme(change, "pixel")
+            r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
+            self.assertRegex(r.stdout, r' theme_file ok=0 why="[^"]+"', name)
+            self.assertEqual(self.pixels("list"), hangar, name)
+            shutil.rmtree(d)
+        d = self.bad_theme(lambda t: t, "pixel")
+        os.remove(os.path.join(d, "pixel", "720x540.pack"))
+        r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
+        self.assertRegex(r.stdout, r' theme_file ok=0 why="pack 720x540\.pack: [^"]+"')
+        self.assertEqual(self.pixels("list"), hangar)
 
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")

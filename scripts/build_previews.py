@@ -6,10 +6,10 @@ to the picker's size for that screen (the menu's own sum: PP_PICKER_SIZE) and wr
 (PPIMGZ1, scripts/theme/ppimg.c). Build tool only: it runs on the Mac with the host's compiler and Homebrew's libpng and
 liblz4 (as scripts/build_theme.py). Run with python3 -I.
 
-  python3 -I scripts/build_previews.py --platform rk3326|h700 [--no-art-book-next]
+  python3 -I scripts/build_previews.py --platform rk3326|h700 [--no-art-book-next] [--no-pixel]
 
-Writes out/previews/<platform>/<W>x<H>/<theme>.ppz (and <theme>.png, the screen as drawn, to look at). Art Book Next's
-needs its folder (out/theme/art-book-next, scripts/build_theme.py); --no-art-book-next leaves it out.
+Writes out/previews/<platform>/<W>x<H>/<theme>.ppz (and <theme>.png, the screen as drawn, to look at). A carousel
+theme's needs its folder (out/theme/<theme>, scripts/build_theme.py); --no-<theme> leaves it out.
 scripts/make_frontend.py packs a frontend's sizes (SCREENS) into theme-previews/<W>x<H>.pack (pack_bytes). The platform's
 folder gets its stamp (scripts/buildstamp.py): what it was drawn from, checked before it is packed."""
 import argparse
@@ -27,7 +27,7 @@ from systems_list import chip_systems, chip_cores, system_ext  # noqa: E402
 import buildstamp  # noqa: E402  the platform's folder's stamp
 
 OUT = os.path.join(ROOT, "out", "previews")
-THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # scripts/build_theme.py
+THEMES_DIR = os.path.join(ROOT, "out", "theme")  # the carousel themes' folders (scripts/build_theme.py)
 PPIMG = os.path.join(ROOT, "out", "theme-tools", "ppimg")
 # The screen sizes each frontend ships previews for (scripts/make_frontend.py --platform, --device): its devices' panels
 # (PaperPlane's devices/<name>/device.json display). The RK3326's one frontend serves the A10 Mini V4 and the R36S.
@@ -37,8 +37,10 @@ SCREENS = {
              "rg35xx-sp": ["640x480"], "rg40xxv": ["640x480"], "rgcubexx": ["720x720"], "rg35xx-h": ["640x480"],
              "rg35xx-pro": ["640x480"], "rg34xx-sp": ["720x480"]},
 }
-# The themes, by their word in settings.txt (src/core/settings.c): the picker's items.
-THEMES = ["art-book-next", "hangar-grid", "hangar-list"]
+# The themes, by their word in settings.txt (src/core/settings.c): the picker's items, in its order; CAROUSEL those
+# drawn from a folder of their own, which a build may leave out.
+THEMES = ["art-book-next", "pixel", "hangar-grid", "hangar-list"]
+CAROUSEL = ["art-book-next", "pixel"]
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00 UTC: the clock shows 12:00
 PACK_MAGIC, PACK_NAME = b"PPPACK1\0", 56  # src/features/themepack.h
 
@@ -119,14 +121,14 @@ def render(menu, platform, size, theme):
             for name, value in (("max_brightness", 2499), ("brightness", 1249), ("bl_power", 0)):
                 write(os.path.join(bl, name), f"{value}\n")
             write(os.path.join(tmp, "lid"), "0\n")
-        wait = "waitall\nwaitbattery\n" + ("waittheme\n" if theme == "art-book-next" else "")
+        wait = "waitall\nwaitbattery\n" + ("waittheme\n" if theme in CAROUSEL else "")
         write(os.path.join(run, "script.txt"), wait + "snap home\nquit\n")
         env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp, "LANG": "C", "LC_ALL": "C", "TZ": "UTC",
                "ASAN_OPTIONS": "detect_leaks=0",  # a tests' build (tests/layout_tour.py) has the sanitizers
                "PAPERPLANE_GAMES": games, "PAPERPLANE_RUN": run, "PAPERPLANE_REQUEST": os.path.join(run, "request"),
                "PP_FRAMES": frames, "PP_SCRIPT": os.path.join(run, "script.txt"), "PP_FAKE_SIZE": size,
                "PP_FAKE_TIME": FAKE_TIME, "PP_CORES": cores, "PP_SYSFS": sysfs,
-               "PP_DEVICE_TREE": os.path.join(run, "no-device-tree"), "PP_THEME_DIR": THEME_DIR,
+               "PP_DEVICE_TREE": os.path.join(run, "no-device-tree"), "PP_THEMES_DIR": THEMES_DIR,
                "PP_RETROARCH": "/nonexistent", "pp_rotate": "0", "pp_screen": size}
         if platform == "h700":
             env["PP_FAKE_LID"] = os.path.join(tmp, "lid")
@@ -143,20 +145,21 @@ def render(menu, platform, size, theme):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def make(platform, art_book_next, sizes=None, out=None, menu=None, quiet=False):
+def make(platform, without=(), sizes=None, out=None, menu=None, quiet=False):
     """The previews of the sizes (default: the platform's frontends') into out/<W>x<H>/ (default
-    out/previews/<platform>/screens), drawn by menu (default: a host build made here). The default build of every size
-    into the default folder is stamped."""
+    out/previews/<platform>/screens), drawn by menu (default: a host build made here), without the carousel themes in
+    without. The default build of every size into the default folder is stamped."""
     stamped = sizes is None and out is None and menu is None
     if stamped:
-        buildstamp.start(f"previews-{platform}", art_book_next)
+        buildstamp.start(f"previews-{platform}", without)
     if not os.path.exists(PPIMG):
         import build_theme
         build_theme.tools()
-    if art_book_next and not os.path.isdir(THEME_DIR):
-        fail(f"no {THEME_DIR}: python3 -I scripts/build_theme.py (or --no-art-book-next)")
+    themes = [t for t in THEMES if t not in without]
+    for t in themes:
+        if t in CAROUSEL and not os.path.isdir(os.path.join(THEMES_DIR, t)):
+            fail(f"no {os.path.join(THEMES_DIR, t)}: python3 -I scripts/build_theme.py (or --no-{t})")
     menu = menu or build_host(platform)
-    themes = [t for t in THEMES if art_book_next or t != "art-book-next"]
     out = out or os.path.join(OUT, platform, "screens")
     if sizes is None:
         shutil.rmtree(out, ignore_errors=True)
@@ -199,9 +202,10 @@ def pack_bytes(platform, size, themes, top=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--platform", choices=sorted(SCREENS), required=True)
-    ap.add_argument("--no-art-book-next", action="store_true", help="no Art Book Next preview (a build without it)")
+    for t in CAROUSEL:
+        ap.add_argument(f"--no-{t}", action="append_const", const=t, dest="without", help=f"no {t} preview (a build without it)")
     args = ap.parse_args()
-    make(args.platform, not args.no_art_book_next)
+    make(args.platform, tuple(args.without or ()))
 
 
 if __name__ == "__main__":

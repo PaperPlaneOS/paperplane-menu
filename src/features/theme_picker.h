@@ -15,7 +15,7 @@
 
 /* The previews' folder on the image (scripts/make_frontend.py); PP_THEME_PREVIEWS on the host. */
 #define PP_PREVIEW_DIR "/frontend/paperplane/theme-previews"
-#define TPK_MAX 3
+#define TPK_MAX 4
 
 /* The pack for a w x h screen from dir, and the pictures of the n themes in views (enum pp_view), in that order. 0
  * with each picture in (a theme the pack has none of has none: its box is drawn empty), or -1 with why set (no pack

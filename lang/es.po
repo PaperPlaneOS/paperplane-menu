@@ -186,6 +186,10 @@ msgid "Screensaver delay"
 msgstr "Salvapantallas tras"
 
 #: src/core/settings.c
+msgid "Pixel"
+msgstr "Píxel"
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr "%d s"

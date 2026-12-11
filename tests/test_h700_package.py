@@ -96,11 +96,11 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(s["files"][:4], ["pp-menu", "pp-media", "retroarch", "retroarch-defaults.cfg"])
         self.assertEqual(s["files"][4:4 + len(CORES)], ["cores/" + c for c in CORES])
         rest = s["files"][4 + len(CORES):]
-        # RetroArch's assets, then Art Book Next's folder with its theme file and licences, then the note naming the
+        # RetroArch's assets, then the carousel themes' folders with their theme files and licences, then the note naming the
         # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
         # standalone PPSSPP (PaperPlane's ppsspp-standalone.tar, src/features/psp_sa.h).
         assets = [f for f in rest if f.startswith("assets/")]
-        themes = [f for f in rest if f.startswith("themes/art-book-next/")]
+        themes = [f for f in rest if f.startswith("themes/art-book-next/")] + [f for f in rest if f.startswith("themes/pixel/")]
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
         standalone = [f for f in rest if f.startswith("ppsspp/")]
         # The Chinese glyphs and their licence (src/core/cjk.h), then each cell font and its licence (src/core/cellfont.h),
@@ -128,6 +128,9 @@ class TestFolder(unittest.TestCase):
         self.assertFalse([f for f in system if f.startswith("system/PPSSPP/vfpu/")])  # no VFPU table files: the core computes them
         for f in ("theme.txt", "README.txt", "OFL-Mulish.txt", "OFL-ChangaOne.txt", "OFL-NotoSansSC.txt"):
             self.assertIn("themes/art-book-next/" + f, themes)
+        for f in ("theme.txt", "README.txt", "OFL-Jersey10.txt", "OFL-VT323.txt", "OFL-NotoSansSC.txt", "720x480.pack",
+                  "1024x768.pack"):
+            self.assertIn("themes/pixel/" + f, themes)
         self.assertIs(s["wifi_sleep_hook"], True)  # Wi-Fi compiled in: ppwifi suspend/resume around every sleep
         self.assertEqual(s["root_path"], "/frontend/paperplane")
         self.assertIn("PaperPlane/retroarch-files", s["game_partition_dirs"])
@@ -180,8 +183,8 @@ class TestFolder(unittest.TestCase):
         self.assertIn("19 ELF (17 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
-        """theme-previews/720x480.pack: the three themes' pictures, each a PPIMGZ1 at the picker's size there
-        (PP_PICKER_SIZE: 206x137)."""
+        """theme-previews/720x480.pack: the four themes' pictures, each a PPIMGZ1 at the picker's size there
+        (PP_PICKER_SIZE: 201x134)."""
         import zipfile
         from build_theme import read_pack
         with zipfile.ZipFile(os.path.join(FOLDER, "release", "paperplane-menu-h700.zip")) as z:
@@ -194,10 +197,10 @@ class TestFolder(unittest.TestCase):
             items = read_pack(path)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        self.assertEqual(list(items), ["art-book-next", "hangar-grid", "hangar-list"])
+        self.assertEqual(list(items), ["art-book-next", "pixel", "hangar-grid", "hangar-list"])
         for name, b in items.items():
             self.assertEqual(b[:8], b"PPIMGZ1\0", name)
-            self.assertEqual(struct.unpack_from("<II", b, 8), (206, 137), name)
+            self.assertEqual(struct.unpack_from("<II", b, 8), (201, 134), name)
 
     def test_the_same_binary_packs_the_same(self):
         before = tree_hashes(FOLDER)
@@ -233,29 +236,38 @@ class TestFolder(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_without_art_book_next(self):
-        """--no-art-book-next (frontend.sh PP_ART_BOOK_NEXT=0): the same folder without the theme's files, so the
-        non-commercial art is easy to leave out; the default packs them."""
+        """--no-art-book-next (frontend.sh PP_ART_BOOK_NEXT=0) and --no-pixel (PP_PIXEL=0): the same folder without that
+        theme's files, so the non-commercial or stand-in art is easy to leave out; the default packs them. The note
+        names only the themes packed."""
         import make_frontend as mf
         tmp = tempfile.mkdtemp(prefix="pp-h700-noabn-")
         try:
-            listed = {}
-            for name, off in (("with", False), ("without", True)):
+            listed, notes = {}, {}
+            for name, abn, pixel in (("with", False, False), ("no-abn", True, False), ("no-pixel", False, True)):
                 cfg = dict(mf.CHIPS["h700"], out=os.path.join(tmp, name))
-                args = type("A", (), {"device": None, "no_assets": True, "no_art_book_next": off})()
+                args = type("A", (), {"device": None, "no_assets": True, "no_art_book_next": abn, "no_pixel": pixel})()
                 with contextlib.redirect_stdout(io.StringIO()):
                     mf.pack("h700", args, cfg)
                 with open(os.path.join(tmp, name, "frontend.json")) as fh:
                     listed[name] = json.load(fh)["files"]
+                with zipfile.ZipFile(os.path.join(tmp, name, "release", cfg["zip"])) as z:
+                    notes[name] = z.read("NONCOMMERCIAL.txt").decode()
             themes = [f for f in listed["with"] if f.startswith("themes/")]
             self.assertIn("themes/art-book-next/theme.txt", themes)
-            self.assertEqual(listed["without"], [f for f in listed["with"] if not f.startswith("themes/")])
+            self.assertIn("themes/pixel/theme.txt", themes)
+            for name, word in (("no-abn", "art-book-next"), ("no-pixel", "pixel")):
+                self.assertEqual(listed[name], [f for f in listed["with"] if not f.startswith(f"themes/{word}/")])
+            self.assertIn("the Pixel theme", notes["with"])
+            self.assertIn("not for a public release", notes["with"])
+            self.assertNotIn("the Pixel theme", notes["no-pixel"])
+            self.assertNotIn("Art Book Next", notes["no-abn"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_without_the_noncommercial_parts(self):
         """The default packs the non-commercial parts with NONCOMMERCIAL.txt naming each;
-        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out the theme, the three cores and the note, and
-        nothing else."""
+        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out both carousel themes, the three cores and the note,
+        and nothing else."""
         import make_frontend as mf
         tmp = tempfile.mkdtemp(prefix="pp-h700-nonc-")
         try:
@@ -274,7 +286,7 @@ class TestFolder(unittest.TestCase):
             self.assertTrue(gone <= set(spec["with"]["files"]))
             self.assertEqual(spec["without"]["files"],
                              [f for f in spec["with"]["files"] if f not in gone and not f.startswith("themes/")])
-            self.assertEqual(spec["with"]["noncommercial"], list(mf.NONCOMMERCIAL_CORES.values()) + [mf.NONCOMMERCIAL_THEME])
+            self.assertEqual(spec["with"]["noncommercial"], list(mf.NONCOMMERCIAL_CORES.values()) + list(mf.NONCOMMERCIAL_THEMES.values()))
             self.assertEqual(spec["without"]["noncommercial"], [])
             self.assertIsNone(notes["without"])
             for part in spec["with"]["noncommercial"]:

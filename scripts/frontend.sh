@@ -6,7 +6,7 @@
 #       quick  the menu, then RetroArch and the cores from PaperPlane's build cache (built there when the cache
 #              lacks them), RetroArch's defaults file and the theme picker's previews (scripts/build_previews.py)
 #       full   everything from pinned source: sources, menu, media helper, RetroArch and the cores, the defaults
-#              file, assets, the Art Book Next theme's files (scripts/build_theme.py) and the theme picker's previews
+#              file, assets, the carousel themes' files (scripts/build_theme.py) and the theme picker's previews
 #       none   nothing built but what is stale: packs what is in out/, printing the menu's and RetroArch's dates (the
 #              packer refuses a RetroArch or core its lock does not name)
 #     Every mode then builds again each program and generated file the folder takes whose stamp no longer matches the
@@ -31,9 +31,10 @@
 # DEVICE=rg40xxh: the RG40XXH's GAMES README and retroarch.cfg buttons and sticks; the other models, rg35xx-plus,
 # rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro and rg34xx-sp, the same way with their values in
 # frontend/chips/h700.json).
-# PP_ART_BOOK_NEXT=0 leaves the Art Book Next theme out (CC BY-NC-SA 2.0, non-commercial). PP_NONCOMMERCIAL=0 leaves
-# every non-commercial part out: the theme and the Snes9x, PicoDrive and ParaLLEl N64 cores. By default both are
-# packed, with NONCOMMERCIAL.txt beside the menu naming them.
+# PP_ART_BOOK_NEXT=0 leaves the Art Book Next theme out (CC BY-NC-SA 2.0, non-commercial). PP_PIXEL=0 leaves the Pixel
+# theme out (stand-in art, licence unresolved: not for a public release). PP_NONCOMMERCIAL=0 leaves every
+# non-commercial part out: both themes and the Snes9x, PicoDrive and ParaLLEl N64 cores. By default all are packed,
+# with NONCOMMERCIAL.txt beside the menu naming them.
 # Docker images are paperplane-menu-*, containers pp-menu-*. Nothing is pruned.
 set -eu
 cd "$(dirname "$0")/.."
@@ -68,14 +69,19 @@ build)
 	1) abn= ;;
 	*) echo "frontend.sh: PP_ART_BOOK_NEXT must be 0 or 1" >&2; exit 2 ;;
 	esac
+	case ${PP_PIXEL:-1} in
+	0) pix=--no-pixel ;;
+	1) pix= ;;
+	*) echo "frontend.sh: PP_PIXEL must be 0 or 1" >&2; exit 2 ;;
+	esac
 	case ${PP_NONCOMMERCIAL:-1} in
 	0) nc=--no-noncommercial ;;
 	1) nc= ;;
 	*) echo "frontend.sh: PP_NONCOMMERCIAL must be 0 or 1" >&2; exit 2 ;;
 	esac
-	# The previews without Art Book Next's when the theme is left out.
-	pv=$abn
-	[ -n "$nc" ] && pv=--no-art-book-next
+	# The previews without a theme's when the theme is left out.
+	pv="$abn $pix"
+	[ -n "$nc" ] && pv="--no-art-book-next --no-pixel"
 	case $2 in
 	full)
 		sh scripts/fetch_sources.sh
@@ -86,7 +92,7 @@ build)
 		python3 -I scripts/stage_assets.py
 		python3 -I scripts/build_cjk.py
 		python3 -I scripts/build_fonts.py
-		[ "${PP_ART_BOOK_NEXT:-1}" = 0 ] || [ "${PP_NONCOMMERCIAL:-1}" = 0 ] || python3 -I scripts/build_theme.py
+		[ "$pv" = "--no-art-book-next --no-pixel" ] || python3 -I scripts/build_theme.py
 		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
 		;;
 	quick)
@@ -106,7 +112,7 @@ build)
 		ls -l "$dev/pp-menu" "$ra/retroarch" "$ra/retroarch-defaults.cfg"
 		ls "$cores"/*.so | wc -l
 	fi
-	python3 -I scripts/make_frontend.py --platform "$CHIP" ${DEVICE:+--device "$DEVICE"} $abn $nc
+	python3 -I scripts/make_frontend.py --platform "$CHIP" ${DEVICE:+--device "$DEVICE"} $abn $pix $nc
 	printf 'FRONTEND_DIR=%s\n' "$PWD/$folder"
 	;;
 verify)

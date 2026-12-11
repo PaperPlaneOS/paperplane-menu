@@ -96,7 +96,7 @@ static int nearest_poweroff(long n)
 }
 
 /* The Theme setting's words in settings.txt, in enum pp_view's order. */
-static const char *const g_theme_words[PP_VIEW_COUNT] = { "hangar-list", "hangar-grid", "art-book-next" };
+static const char *const g_theme_words[PP_VIEW_COUNT] = { "hangar-list", "hangar-grid", "art-book-next", "pixel" };
 
 static int parse_line(struct pp_settings *s, char *line)
 {
@@ -254,23 +254,40 @@ const char *pp_setting_label(enum pp_setting_id id)
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
 
-/* The Theme setting's values, as Settings shows them. */
+/* The Theme setting's values, as Settings shows them. The theme names are names, not translated, but Pixel's: a working
+ * name, in the catalogues. */
 const char *pp_view_name(int view)
 {
-	static const char *const names[PP_VIEW_COUNT] = { "Hangar - List", "Hangar - Grid", "Art Book Next" };
-	return names[view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST];
+	static const char *const names[PP_VIEW_COUNT] = { "Hangar - List", "Hangar - Grid", "Art Book Next", N_("Pixel") };
+	view = view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST;
+	return view == VIEW_PIXEL ? pp_tr(names[view]) : names[view];
 }
 
-int pp_artbook_absent;
+int pp_view_carousel(int view) { return view == VIEW_ARTBOOK || view == VIEW_PIXEL; }
 
-void pp_artbook_look(void)
+const char *pp_view_dir(int view)
 {
-	const char *dir = getenv("PP_THEME_DIR");
-	struct stat st;
+	static char dirs[PP_VIEW_COUNT][512];
+	if (!pp_view_carousel(view)) return "";
+	const char *root = getenv("PP_THEMES_DIR");
+	snprintf(dirs[view], sizeof dirs[view], "%s/%s", root && *root ? root : PP_THEMES_DIR, g_theme_words[view]);
+	return dirs[view];
+}
+
+static int g_absent[PP_VIEW_COUNT];
+int pp_view_absent(int view) { return view >= 0 && view < PP_VIEW_COUNT && g_absent[view]; }
+
+void pp_themes_look(void)
+{
+	memset(g_absent, 0, sizeof g_absent);
 #ifdef PP_HOST
-	if (!dir || !*dir) return;
+	const char *root = getenv("PP_THEMES_DIR");
+	if (!root || !*root) return;
 #endif
-	pp_artbook_absent = stat(dir && *dir ? dir : PP_ARTBOOK_DIR, &st) != 0 || !S_ISDIR(st.st_mode);
+	for (int v = 0; v < PP_VIEW_COUNT; v++) {
+		struct stat st;
+		g_absent[v] = pp_view_carousel(v) && (stat(pp_view_dir(v), &st) != 0 || !S_ISDIR(st.st_mode));
+	}
 }
 
 const char *pp_view_word(int view) { return g_theme_words[view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST]; }
@@ -332,7 +349,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
 	case SET_THEME:
-		snprintf(out, len, "%s", pp_view_name(pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view));
+		snprintf(out, len, "%s", pp_view_name(pp_view_absent(s->systems_view) ? VIEW_LIST : s->systems_view));
 		break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_BACKGROUND:
@@ -411,10 +428,11 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_DIAG_LOGS: s->diag_logs = !s->diag_logs; return 1;
 	case SET_GAME_VIDEO: s->game_video = !s->game_video; return 1;
 	case SET_GAME_VIDEO_AUDIO: s->game_video_audio = !s->game_video_audio; return 1;
-	case SET_THEME: { /* round the three, both ways; the two Hangar values without Art Book Next's folder */
-		int n = pp_artbook_absent ? VIEW_ARTBOOK : PP_VIEW_COUNT;
-		int v = pp_artbook_absent && s->systems_view == VIEW_ARTBOOK ? VIEW_LIST : s->systems_view;
-		s->systems_view = ((v + (dir > 0 ? 1 : -1)) % n + n) % n;
+	case SET_THEME: { /* round the themes, both ways, past those whose folder is missing */
+		int v = pp_view_absent(s->systems_view) ? VIEW_LIST : s->systems_view;
+		do v = ((v + (dir > 0 ? 1 : -1)) % PP_VIEW_COUNT + PP_VIEW_COUNT) % PP_VIEW_COUNT;
+		while (pp_view_absent(v));
+		s->systems_view = v;
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;

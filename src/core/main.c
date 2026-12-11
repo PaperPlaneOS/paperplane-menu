@@ -4344,7 +4344,7 @@ int main(void)
 	if (pp_testlog || !chip_known) /* a test boot's line, or an unknown chip's (the RK3326's values kept) */
 		pp_log_event("chip", "name=%s known=%d compatible='%s'", pp_chip->name, chip_known, pp_chip_seen());
 	pp_facts_read(); /* the device's facts (device_facts.h): after the first frame, before any thread starts */
-	pp_artbook_look(); /* Art Book Next's folder there or not (settings.h): the Theme setting's values */
+	pp_themes_look(); /* the carousel themes' folders there or not (settings.h): the Theme setting's values */
 	if (pp_cap.text_step != PP_STEP_1) text_size(0); /* the device's base step, until the settings say */
 	{
 		char ver[96];

@@ -4346,7 +4346,7 @@ class TestBluetoothIcon(BtBase):
                 for f in ("fake.json", "summary", "calls"):
                     with contextlib.suppress(FileNotFoundError):
                         os.remove(os.path.join(self.brun, f))
-                env = {"PP_THEME_DIR": os.path.join(ROOT, "out", "theme", "art-book-next")}  # scripts/build_theme.py
+                env = {"PP_THEMES_DIR": os.path.join(ROOT, "out", "theme")}  # scripts/build_theme.py
                 if state != "off":
                     write(p, "1\n")
                     self.bt_files(paired=["d1"], connected=["d1"] if state in ("connected", "wifi") else [])
@@ -4837,9 +4837,9 @@ class TestHdmi(Sleepy):
         self.cable(True)
         self.games_in("GBA", "Game.gba")
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=art-book-next\n")
-        theme = os.path.join(ROOT, "out", "theme", "art-book-next")
+        themes = os.path.join(ROOT, "out", "theme")
         out = self.hgo(self.UP_TV + "waittheme\nsnap tv\npress RIGHT\npress LEFT\nhdmi 0\nwaitlog hdmi_switch to=panel\nwaittheme\n"
-                       "snap panel\nquit\n", env={"PP_THEME_DIR": theme})
+                       "snap panel\nquit\n", env={"PP_THEMES_DIR": themes})
         self.assertIn("hdmi_switch to=tv", out)
         self.assertIn("hdmi_switch to=panel", out)
         self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)
@@ -4857,17 +4857,17 @@ class TestHdmi(Sleepy):
         os.makedirs(top)
         with open(os.path.join(top, "720x480.pack"), "wb") as fh:
             fh.write(build_previews.pack_bytes("h700", "720x480", build_previews.THEMES, screens))
-        return {"PP_THEME_PREVIEWS": top, "PP_THEME_DIR": os.path.join(ROOT, "out", "theme", "art-book-next")}
+        return {"PP_THEME_PREVIEWS": top, "PP_THEMES_DIR": os.path.join(ROOT, "out", "theme")}
 
     def test_the_theme_picker_on_the_tv(self):
         """A first start with a cable in: the picker on the panel, then on the TV with the panel's previews larger;
-        Left to Art Book Next reads nothing there (it has no pack at the TV's size); A takes it and saves it; back on
-        the panel its carousel shows."""
+        Left twice to Art Book Next (past Pixel) reads nothing there (no carousel theme has a pack at the TV's size); A
+        takes it and saves it; back on the panel its carousel shows."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")
-        out = self.hgo(self.UP_TV + "snap tv\npress LEFT\nsnap tv-artbook\npress A\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
+        out = self.hgo(self.UP_TV + "snap tv\npress LEFT\npress LEFT\nsnap tv-artbook\npress A\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
                        "waittheme\nsnap panel\nquit\n", env=self.picker_previews())
-        self.assertRegex(out, r" theme_picker shown=1 themes=3 pictures=3 selected=hangar-grid ")
+        self.assertRegex(out, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid ")
         self.assertLess(out.index(" theme_picker "), out.index("hdmi_switch to=tv"))
         self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)
         self.assertIn(" theme_picked theme=art-book-next\n", out)

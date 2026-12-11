@@ -120,15 +120,15 @@ class TestPortsList(Ports):
 
 
 class TestPortsArtBook(Ports):
-    THEME = os.environ.get("PP_THEME_DIR", os.path.join(os.path.dirname(HERE), "out", "theme", "art-book-next"))
+    THEMES = os.environ.get("PP_THEMES_DIR", os.path.join(os.path.dirname(HERE), "out", "theme"))
 
-    @unittest.skipUnless(os.path.isdir(THEME), "no Art Book Next build (python3 -I scripts/build_theme.py)")
+    @unittest.skipUnless(os.path.isdir(os.path.join(THEMES, "art-book-next")), "no Art Book Next build (python3 -I scripts/build_theme.py)")
     def test_ports_with_the_fallback_art(self):
         """Ports has no art of its own in the packs: the carousel shows it with the fallback entry's art and its name."""
         self.games_in("GBA", "Game.gba")
         self.port("Game.sh", "exit 0\n")
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=art-book-next\n")
-        r = self.go("wait\nwaitall\nwaittheme\npress RIGHT\nwaittheme\nsnap ports\nquit\n", env={"PP_THEME_DIR": self.THEME})
+        r = self.go("wait\nwaitall\nwaittheme\npress RIGHT\nwaittheme\nsnap ports\nquit\n", env={"PP_THEMES_DIR": self.THEMES})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("theme=art-book-next", r.stdout)
         self.assertRegex(r.stdout, r"artbook_load after_ms=\d+ .* missing=\d+")

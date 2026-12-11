@@ -852,8 +852,8 @@ static void *worker_main(void *arg)
 		if (!scan) goto loop; /* the menu powers off now: its log and settings only */
 	}
 
-	/* Art Book Next: the systems' lists wait for the carousel's first pictures (pp_worker_art_in). */
-	if (set.systems_view == VIEW_ARTBOOK) {
+	/* A carousel theme: the systems' lists wait for the carousel's first pictures (pp_worker_art_in). */
+	if (pp_view_carousel(set.systems_view)) {
 		pthread_mutex_lock(&g_m);
 		g_hold = 1;
 		g_hold_t0 = pp_now_ms();

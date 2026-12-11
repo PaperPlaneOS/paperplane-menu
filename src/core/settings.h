@@ -7,9 +7,9 @@
 
 enum pp_power_button { PWR_ASK = 0, PWR_OFF_NOW = 1 };
 enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
-/* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid"
- * (the grid) or "Art Book Next" (src/features/carousel.h). */
-enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, PP_VIEW_COUNT };
+/* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid" (the grid), or a carousel
+ * theme drawn from its folder (src/features/carousel.h): "Art Book Next" or "Pixel". */
+enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, VIEW_PIXEL = 3, PP_VIEW_COUNT };
 /* Settings > PSP emulator: "Standalone" (PPSSPP's own program, src/features/psp_sa.h; the default) or "RetroArch"
  * (PPSSPP's libretro core). An image without the program hides the row and runs PSP games in RetroArch. */
 enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
@@ -82,7 +82,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
 /* Backgrounds add background (a palette's key, theme.h): a file without it has Charcoal. */
-/* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next),
+/* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next | pixel),
  * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
  * else in it changes. */
 /* The whole file. Returns its length, or -1 if it does not fit. */
@@ -105,19 +105,23 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
  * sound's as "Off": pp_setting_value), and it does not step (pp_setting_step); its own value stays as it was and shows
  * again when that row has a time. */
 int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
-/* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). */
+/* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). A theme's
+ * display name is in this one place (settings.c) and, where it is translated, in the catalogues. */
 const char *pp_view_name(int view);
-/* Art Book Next's folder on the image (scripts/make_frontend.py); PP_THEME_DIR on the host. A build without the
- * theme (PaperPlane's non-commercial parts left out: scripts/frontend.sh PP_NONCOMMERCIAL=0 or PP_ART_BOOK_NEXT=0) has
- * none. */
-#define PP_ARTBOOK_DIR "/frontend/paperplane/themes/art-book-next"
-/* 1 when that folder is missing: the Theme setting then rounds the two Hangar
- * values only, and a saved Art Book Next shows as Hangar - List, the screen it gives without its folder. 0 (the
- * theme offered) until pp_artbook_look. */
-extern int pp_artbook_absent;
-/* Once, after the first frame (main.c): one stat of the folder. On the host without PP_THEME_DIR it changes nothing
- * (the tests' default: the theme offered). */
-void pp_artbook_look(void);
+/* The carousel themes' folders on the image, each named by its word (scripts/make_frontend.py); PP_THEMES_DIR on the
+ * host. A build without a theme (scripts/frontend.sh PP_ART_BOOK_NEXT=0, PP_PIXEL=0, PP_NONCOMMERCIAL=0) has no folder
+ * of it. */
+#define PP_THEMES_DIR "/frontend/paperplane/themes"
+/* 1 for a carousel theme (drawn from its folder), 0 for the Hangar views. */
+int pp_view_carousel(int view);
+/* A carousel theme's folder: PP_THEMES_DIR (or the host's PP_THEMES_DIR) and its word; "" for a Hangar view. */
+const char *pp_view_dir(int view);
+/* 1 when a carousel theme's folder is missing: the Theme setting then skips it, and a saved one shows as Hangar - List,
+ * the screen it gives without its folder. 0 (offered) for every view until pp_themes_look. */
+int pp_view_absent(int view);
+/* Once, after the first frame (main.c): one stat of each carousel theme's folder. On the host without PP_THEMES_DIR
+ * every theme is offered (the tests' default). */
+void pp_themes_look(void);
 const char *pp_view_word(int view);
 /* One step up (dir 1) or down (dir -1), stopping at the ends; none on a locked row. Returns 1 if it changed. */
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir);

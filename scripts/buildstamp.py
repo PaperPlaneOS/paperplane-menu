@@ -5,9 +5,9 @@ only, standard library only. Run with python3 -I.
   python3 -I scripts/buildstamp.py start NAME     before a build of NAME: its stamps removed, its fingerprint kept
                                                   aside (a stale dependency, ffmpeg or tinyalsa, removed with it)
   python3 -I scripts/buildstamp.py done NAME      after the build: the stamps written
-  python3 -I scripts/buildstamp.py check [--no-art-book-next] NAME...
+  python3 -I scripts/buildstamp.py check [--no-art-book-next] [--no-pixel] NAME...
                                                   exit 1 naming each stale output and the command that builds it
-  python3 -I scripts/buildstamp.py ensure --platform CHIP [--no-art-book-next]
+  python3 -I scripts/buildstamp.py ensure --platform CHIP [--no-art-book-next] [--no-pixel]
                                                   every output the chip's frontend packs: each stale one built again
   python3 -I scripts/buildstamp.py verify FOLDER  a frontend folder (scripts/make_frontend.py): its zip as stamped,
                                                   packed from what this tree gives now, its programs' versions this
@@ -184,8 +184,13 @@ def _pins(names):
     return {n: {"archive": sources[n]["archive"], "sha256": sources[n]["sha256"]} for n in names}
 
 
-def key_doc(name, art_book_next=True):
-    """What the output is built from, as a document; its SHA-256 (key_of) is the output's fingerprint."""
+# The carousel themes a build may leave out (scripts/build_previews.py CAROUSEL), each with its --no-<word> option.
+CAROUSEL = ("art-book-next", "pixel")
+
+
+def key_doc(name, without=()):
+    """What the output is built from, as a document; its SHA-256 (key_of) is the output's fingerprint. without: the
+    carousel themes the previews leave out."""
     spec = OUTPUTS[name]
     doc = {"runner": RUNNER, "output": name, "inputs": tree(spec["inputs"])}
     if spec.get("files"):
@@ -203,7 +208,7 @@ def key_doc(name, art_book_next=True):
     if spec.get("env"):
         doc["env"] = dict(spec["env"])
     if spec.get("previews"):
-        doc["art_book_next"] = bool(art_book_next)
+        doc["themes_without"] = sorted(set(without))
     if spec.get("version"):
         doc["version"] = version()
     return doc
@@ -221,10 +226,10 @@ def pending_path(name):
     return stamp_path(OUTPUTS[name]["paths"][0]) + ".pending"
 
 
-def build_command(name, art_book_next=True):
+def build_command(name, without=()):
     cmd = OUTPUTS[name]["build"]
-    if OUTPUTS[name].get("previews") and not art_book_next:
-        cmd += " --no-art-book-next"
+    if OUTPUTS[name].get("previews"):
+        cmd += "".join(f" --no-{t}" for t in CAROUSEL if t in without)
     return cmd
 
 
@@ -250,15 +255,15 @@ def _changed(old, new):
     if old.get("version") != new.get("version"):
         said.append(f"version {old.get('version')} -> {new.get('version')}")
     words = {"sdk": "the SDK image", "pins": "the pinned archives", "deps": "a library it links",
-             "env": "the build's settings", "art_book_next": "the Art Book Next option", "runner": "the stamp's format"}
+             "env": "the build's settings", "themes_without": "the themes left out", "runner": "the stamp's format"}
     said += [f"{w} changed" for k, w in words.items() if old.get(k) != new.get(k)]
     return "; ".join(said) or "its fingerprint changed"
 
 
-def stale(name, art_book_next=True):
+def stale(name, without=()):
     """[(path, why)] for each path of the output that is not as the tree gives now; empty when current."""
     try:
-        doc = key_doc(name, art_book_next)
+        doc = key_doc(name, without)
     except StampError as exc:
         return [(OUTPUTS[name]["paths"][0], f"cannot be checked: {exc}")]
     key = key_of(doc)
@@ -278,10 +283,10 @@ def stale(name, art_book_next=True):
     return out
 
 
-def problems(names, art_book_next=True):
+def problems(names, without=()):
     """One line for each stale output path: the path, why, and the command that builds it."""
-    return [f"{rel}: stale ({why}): {build_command(n, art_book_next)}" for n in names
-            for rel, why in stale(n, art_book_next)]
+    return [f"{rel}: stale ({why}): {build_command(n, without)}" for n in names
+            for rel, why in stale(n, without)]
 
 
 def _write(path, doc):
@@ -292,7 +297,7 @@ def _write(path, doc):
     os.replace(tmp, path)
 
 
-def start(name, art_book_next=True):
+def start(name, without=()):
     """Before a build: the output's stamps removed and its key document kept aside (the build's inputs as they are
     now). A dependency that is stale is removed, so that the build makes it again, and started too."""
     for dep in OUTPUTS[name].get("deps", []):
@@ -300,7 +305,7 @@ def start(name, art_book_next=True):
             for rel in OUTPUTS[dep]["paths"]:
                 shutil.rmtree(os.path.join(ROOT, rel), ignore_errors=True)
             start(dep)
-    doc = key_doc(name, art_book_next)
+    doc = key_doc(name, without)
     for rel in OUTPUTS[name]["paths"]:
         if os.path.exists(stamp_path(rel)):
             os.unlink(stamp_path(rel))
@@ -331,18 +336,18 @@ def frontend_outputs(chip, no_assets=False):
     return ["menu", f"media-{chip}"] + ([] if no_assets else ["assets"]) + [f"ra-defaults-{chip}", f"previews-{chip}"]
 
 
-def ensure(chip, art_book_next=True, run=subprocess.run):
+def ensure(chip, without=(), run=subprocess.run):
     """Each stale output of the chip's frontend built again by its command (in the caller's environment, without the
     Docker lock: see above). Returns the problems left (empty when every output is current)."""
     for name in frontend_outputs(chip):
-        why = stale(name, art_book_next)
+        why = stale(name, without)
         if not why:
             continue
-        cmd = build_command(name, art_book_next)
+        cmd = build_command(name, without)
         print(f"buildstamp: {why[0][0]}: stale ({why[0][1]}): {cmd}", flush=True)
         if run(["sh", "-c", cmd], cwd=ROOT).returncode != 0:
             return [f"{why[0][0]}: the build failed: {cmd}"]
-    return problems(frontend_outputs(chip), art_book_next)
+    return problems(frontend_outputs(chip), without)
 
 
 # ------------------------------------------------------------------------------------------------- versions ---
@@ -391,18 +396,23 @@ PROGRAMS = ("pp-menu", "pp-media")  # the zip's members built here, each embeddi
 
 def zip_doc(options, base_pins):
     """What a frontend zip is packed from: options (the packer's: platform, device, no_assets, no_art_book_next,
-    no_noncommercial), the fingerprints of the outputs it takes, the packer's inputs, PaperPlane's locks and sources
-    for RetroArch and the cores (base_pins: {"pins": ..., "sources": ...}), the version."""
+    no_pixel, no_noncommercial), the fingerprints of the outputs it takes, the packer's inputs, PaperPlane's locks and
+    sources for RetroArch and the cores (base_pins: {"pins": ..., "sources": ...}), the version."""
     chip = options["platform"]
-    abn = not options.get("no_art_book_next") and not options.get("no_noncommercial")
     outputs = {}
     for name in frontend_outputs(chip, options.get("no_assets")):
         try:
-            outputs[name] = key_of(key_doc(name, abn))
+            outputs[name] = key_of(key_doc(name, themes_without(options)))
         except StampError as exc:
             outputs[name] = f"unknown: {exc}"
     return {"runner": RUNNER, "options": options, "outputs": outputs, "packer": tree(PACKER), "paperplane": base_pins,
             "version": version()}
+
+
+def themes_without(options):
+    """The carousel themes a frontend's options leave out: each one's own option (no_art_book_next, no_pixel), and both
+    with no_noncommercial (their art is non-commercial or unresolved)."""
+    return tuple(t for t in CAROUSEL if options.get("no_noncommercial") or options.get("no_" + t.replace("-", "_")))
 
 
 def write_zip_stamp(zip_path, doc):
@@ -479,30 +489,33 @@ def _base_pins(chip):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="buildstamp.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    def no_theme(p):
+        for t in CAROUSEL:
+            p.add_argument(f"--no-{t}", action="append_const", const=t, dest="without")
     for cmd in ("start", "done"):
         p = sub.add_parser(cmd)
         p.add_argument("name", choices=sorted(OUTPUTS))
-        p.add_argument("--no-art-book-next", action="store_true")
+        no_theme(p)
     p = sub.add_parser("check")
-    p.add_argument("--no-art-book-next", action="store_true")
+    no_theme(p)
     p.add_argument("names", nargs="+", choices=sorted(OUTPUTS))
     p = sub.add_parser("ensure")
     p.add_argument("--platform", choices=CHIPS, required=True)
-    p.add_argument("--no-art-book-next", action="store_true")
+    no_theme(p)
     p = sub.add_parser("verify")
     p.add_argument("folder")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "start":
-            start(args.name, not args.no_art_book_next)
+            start(args.name, tuple(args.without or ()))
             return 0
         if args.cmd == "done":
             done(args.name)
             return 0
         if args.cmd == "check":
-            bad = problems(args.names, not args.no_art_book_next)
+            bad = problems(args.names, tuple(args.without or ()))
         elif args.cmd == "ensure":
-            bad = ensure(args.platform, not args.no_art_book_next)
+            bad = ensure(args.platform, tuple(args.without or ()))
         else:
             bad = verify(os.path.abspath(args.folder))
             if not bad:

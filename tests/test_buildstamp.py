@@ -159,13 +159,20 @@ class TestStamps(Scratch):
         self.assertFalse(os.path.exists(os.path.join(self.root, FFMPEG)))
         self.assertTrue(os.path.exists(os.path.join(self.root, TINYALSA, "lib.a")))
 
-    def test_the_previews_follow_the_art_book_next_option(self):
+    def test_the_previews_follow_the_themes_left_out(self):
         self.build("previews-h700")
         self.assertEqual(bs.stale("previews-h700"), [])
-        self.assertEqual(bs.stale("previews-h700", art_book_next=False),
-                         [(PREVIEWS, "the Art Book Next option changed")])
-        self.assertTrue(bs.problems(["previews-h700"], False)[0].endswith(
+        self.assertEqual(bs.stale("previews-h700", without=("art-book-next",)),
+                         [(PREVIEWS, "the themes left out changed")])
+        self.assertTrue(bs.problems(["previews-h700"], ("art-book-next",))[0].endswith(
             "python3 -I scripts/build_previews.py --platform h700 --no-art-book-next"))
+        self.assertTrue(bs.problems(["previews-h700"], ("pixel", "art-book-next"))[0].endswith(
+            "python3 -I scripts/build_previews.py --platform h700 --no-art-book-next --no-pixel"))
+        # Each theme's own option, and both with the non-commercial parts left out.
+        self.assertEqual(bs.themes_without({"no_pixel": True}), ("pixel",))
+        self.assertEqual(bs.themes_without({"no_art_book_next": True}), ("art-book-next",))
+        self.assertEqual(bs.themes_without({"no_noncommercial": True}), ("art-book-next", "pixel"))
+        self.assertEqual(bs.themes_without({}), ())
 
     def test_done_without_start_is_refused(self):
         with self.assertRaises(bs.StampError):
@@ -242,7 +249,7 @@ class TestVersions(unittest.TestCase):
 
 class TestFrontendFolder(Scratch):
     OPTIONS = {"platform": "h700", "device": "rg40xxh", "no_assets": False, "no_art_book_next": False,
-               "no_noncommercial": False}
+               "no_pixel": False, "no_noncommercial": False}
     BASE_PINS = {"pins": {"retroarch": "a" * 64}, "sources": {"retroarch": {"commit": "x"}}}
 
     def setUp(self):

@@ -58,7 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 REF = os.path.join(HERE, "layout_ref")
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
-THEME_DIR = os.path.join(ROOT, "out", "theme", "art-book-next")  # python3 -I scripts/build_theme.py
+THEMES_DIR = os.path.join(ROOT, "out", "theme")  # the carousel themes' folders: python3 -I scripts/build_theme.py
 CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # scripts/build_cjk.py
 FONT_DIR = os.path.join(ROOT, "out", "fonts")  # the cell fonts' glyph files (scripts/build_fonts.py)
 CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appearance > Font, Classic aside (cellfont.h)
@@ -85,7 +85,8 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "about", "settings-values", "settings-extremes", "settings-locked", "screensaver", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
                "artbook-settings", "first-boot", "first-boot-two",
-               "artbook-few", "artbook-test-mark", "artbook-refused", "input-test", "switcher", "switcher-4x3", "switcher-long",
+               "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
+               "pixel-test-mark", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
                "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "hotkeys"}
 
@@ -644,14 +645,14 @@ def _grid_few(c):
     return OPEN + "snap grid\npress RIGHT\npress RIGHT\nsnap long-label\npress UP\nsnap settings-cell\nquit\n"
 
 
-def artbook_card(c):
+def artbook_card(c, theme="art-book-next"):
     """Every system with a game, Game Boy Advance with three and Super Nintendo with one (the counts under
-    the logo), in the Art Book Next theme. One of Game Boy Advance's games is in a folder, beside an empty
-    one: the count is the games, not the folders."""
+    the logo), in a carousel theme (Art Book Next by default). One of Game Boy Advance's games is in a folder, beside
+    an empty one: the count is the games, not the folders."""
     all_systems(c)
     c.games_in("GBA", "Game2.gba", "Hacks/Game3.gba")
     os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty"), exist_ok=True)
-    c.settings("theme=art-book-next\n")
+    c.settings(f"theme={theme}\n")
 
 
 THEME_OPEN = OPEN + "waittheme\n"
@@ -670,20 +671,20 @@ def _previews_dir():
     return _previews_top[0]
 
 
-def previews(c, art_book_next=True):
+def previews(c, carousel=True):
     """The theme picker's previews for the card's platform at the tour's size (scripts/build_previews.py, drawn by
-    this tour's own build), packed into a folder of their own for PP_THEME_PREVIEWS: with Art Book Next's or without.
-    Made once a run for each platform and size (_previews_dir)."""
+    this tour's own build), packed into a folder of their own for PP_THEME_PREVIEWS: with the carousel themes' or
+    without. Made once a run for each platform and size (_previews_dir)."""
     _, w, h, _ = PLATFORMS[c.plat]
     size, chip = f"{w}x{h}", "h700" if c.h700 else "rk3326"
-    key = (c.plat, size, art_book_next)
+    key = (c.plat, size, carousel)
     with _previews_lock:
         if key not in _previews:
             top = os.path.join(_previews_dir(), c.plat)
             if not any(k[:2] == key[:2] for k in _previews):
-                build_previews.make(chip, True, [size], top, os.path.join(c.bindir, "pp-menu-host"), quiet=True)
-            d = os.path.join(top, "packs-" + ("all" if art_book_next else "hangar"))
-            themes = [t for t in build_previews.THEMES if art_book_next or t != "art-book-next"]
+                build_previews.make(chip, (), [size], top, os.path.join(c.bindir, "pp-menu-host"), quiet=True)
+            d = os.path.join(top, "packs-" + ("all" if carousel else "hangar"))
+            themes = [t for t in build_previews.THEMES if carousel or t not in build_previews.CAROUSEL]
             write(os.path.join(d, size + ".pack"), build_previews.pack_bytes(chip, size, themes, top))
             _previews[key] = d
     c.env["PP_THEME_PREVIEWS"] = _previews[key]
@@ -692,24 +693,25 @@ def previews(c, art_book_next=True):
 @scene("first-boot")
 def _first_boot(c):
     """The first start (a settings file with no language or theme line, Ask first for the power dialog): the language list, English selected, then Down to Español and Up again; A:
-    the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Art Book Next; the power dialog
-    over it; A: Art Book Next's home screen."""
+    the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Pixel, once more to Art Book
+    Next; the power dialog over it; A: Art Book Next's home screen."""
     c.power_ask = True
     all_systems(c)
     previews(c)
     c.env["PP_LANG_DIR"] = LANG_DIR
     c.first_start = True
     return (OPEN + "snap languages\npress DOWN\nsnap languages-es\npress DOWN\nsnap languages-pt\npress UP\npress UP\n"
-            "snap languages-again\npress A\nsnap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nsnap artbook\n" + HOLD_POWER +
+            "snap languages-again\npress A\nsnap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nwaittheme\nsnap pixel\n"
+            "press LEFT\nwaittheme\nsnap artbook\n" + HOLD_POWER +
             "snap power\npress B\npress A\nwaittheme\nsnap home\nquit\n")
 
 
 @scene("first-boot-two")
 def _first_boot_two(c):
-    """An image without Art Book Next: the two Hangar themes; A on Hangar - Grid gives its home screen."""
+    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid gives its home screen."""
     all_systems(c)
-    previews(c, art_book_next=False)
-    c.env["PP_THEME_DIR"] = os.path.join(c.tmp, "no-theme")  # the folder missing (settings.h pp_artbook_absent)
+    previews(c, carousel=False)
+    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # the folders missing (settings.h pp_view_absent)
     return OPEN + "snap picker\npress A\nsnap home\nquit\n"
 
 
@@ -752,9 +754,10 @@ def _artbook_move(c):
 @scene("artbook-settings")
 def _artbook_settings(c):
     artbook_card(c)
+    # Right twice: past Pixel to Hangar - List; Left twice back.
     return (THEME_OPEN + "press LEFT\nwaittheme\nsnap settings-entry\npress A\nsnap settings\n" + c.to_row("theme") +
-            "snap theme-row\npress RIGHT\nsnap hangar-list\npress B\nsnap list\npress START\n" + c.to_row("theme") +
-            "press LEFT\npress B\nwaittheme\nsnap again\nquit\n")
+            "snap theme-row\npress RIGHT\npress RIGHT\nsnap hangar-list\npress B\nsnap list\npress START\n" + c.to_row("theme") +
+            "press LEFT\npress LEFT\npress B\nwaittheme\nsnap again\nquit\n")
 
 
 @scene("artbook-few")
@@ -778,8 +781,60 @@ def _artbook_test_mark(c):
 @scene("artbook-refused")
 def _artbook_refused(c):
     artbook_card(c)
-    c.env["PP_THEME_DIR"] = os.path.join(c.tmp, "no-theme")  # no theme file: refused, Hangar - List's screen
+    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # no theme file: refused, Hangar - List's screen
     return THEME_OPEN + "snap list\nquit\n"
+
+
+@scene("pixel")
+def _pixel(c):
+    """Pixel (the row layout): at rest, Right, round the start to Settings (the theme's own icon), SG-1000 (the menu's
+    own icon in the theme's colour: the theme has none), a system's games and back, the power dialog over it, the
+    volume in the clock's place."""
+    c.power_ask = True
+    artbook_card(c, "pixel")
+    keys = list(c.systems)
+    return (THEME_OPEN + "snap rest\npress RIGHT\nwaittheme\nsnap right\npress LEFT\npress LEFT\nwaittheme\nsnap settings-entry\n"
+            "press RIGHT\n" + "press RIGHT\nwaittheme\n" * keys.index("SG1000") + "snap sg1000\n" +
+            "press A\nwait\nsnap games\npress B\nwaittheme\nsnap back\n" + HOLD_POWER + "snap power\n"
+            "press B\npress VOLUP\nsnap volume-osd\nquit\n")
+
+
+@scene("pixel-move")
+def _pixel_move(c):
+    """A move held a quarter and half way (eased): the row a step on, the old selected icon shrinking as the new one
+    grows, the name and count cross-fading."""
+    artbook_card(c, "pixel")
+    c.env["PP_ABN_FREEZE"] = "0.5"  # src/core/ui.c ab_t: every move held half way (eased)
+    return THEME_OPEN + "press RIGHT\nsnap half-right\npress LEFT\npress LEFT\nsnap half-left\nquit\n"
+
+
+@scene("pixel-settings")
+def _pixel_settings(c):
+    """Settings from Pixel, the Theme row's values round to Art Book Next and back: each theme's folder opened in
+    turn."""
+    artbook_card(c, "pixel")
+    return (THEME_OPEN + "press START\n" + c.to_row("theme") + "snap theme-row\npress LEFT\nsnap artbook-value\npress B\n"
+            "waittheme\nsnap artbook\npress START\n" + c.to_row("theme") + "press RIGHT\npress B\nwaittheme\nsnap again\nquit\n")
+
+
+@scene("pixel-few")
+def _pixel_few(c):
+    """One system: it and Settings, each once."""
+    c.games_in("SNES", "Game.sfc")
+    c.settings("theme=pixel\n")
+    return THEME_OPEN + "snap one\npress RIGHT\nwaittheme\nsnap settings-entry\nquit\n"
+
+
+@scene("pixel-test-mark")
+def _pixel_test_mark(c):
+    """A test boot charging at 100 % on Wi-Fi with the 12-hour clock: the status in the theme's colours."""
+    artbook_card(c, "pixel")
+    c.connected()
+    c.battery(100, "Charging", plugged=1)
+    c.env["pp_testlog"] = "1"  # platform_host.c reads the kernel's words from the environment
+    c.env["PP_FAKE_TIME"] = str(int(FAKE_TIME) + 3600 * 12 + 59 * 60)
+    c.settings("theme=pixel\nclock=12\n")
+    return THEME_OPEN + "snap mark\nquit\n"
 
 
 @scene("accents")
@@ -2316,7 +2371,7 @@ def base_env():
     e.update(ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", MALLOC_ARENA_MAX="1", LANG="C", LC_ALL="C")
     if FAKE_SIZE:
         e["PP_FAKE_SIZE"] = FAKE_SIZE
-    e["PP_THEME_DIR"] = THEME_DIR  # Art Book Next's folder (scripts/build_theme.py)
+    e["PP_THEMES_DIR"] = THEMES_DIR  # the carousel themes' folders (scripts/build_theme.py)
     e["PP_CJK_FONT"] = CJK_FONT  # the Chinese glyphs (scripts/build_cjk.py)
     e["PP_FONT_DIR"] = FONT_DIR  # the cell fonts (scripts/build_fonts.py)
     return e
