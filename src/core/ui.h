@@ -138,7 +138,8 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture
  * and font it shows, is up and nothing moves, and a theme's chrome items (its background picture or tile and title
- * font, chrome.h) are in once wanted (host scripts' waittheme; 1 when no theme's screen or item is waited for). */
+ * font, chrome.h) are in once wanted, a theme just chosen with its values read (host scripts' waittheme; 1 when no
+ * theme's screen or item is waited for). */
 int pp_ui_animating(void);
 int pp_ui_anim_moves(void);
 int pp_ui_theme_settled(void);

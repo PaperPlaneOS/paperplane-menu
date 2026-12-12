@@ -1430,6 +1430,12 @@ int pp_ui_theme_settled(void)
 		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
 	if (ui.set && pp_tdir_preparing(ui.set->theme)) return 0; /* a community theme's build checked or made */
+	/* A theme with a pack just chosen in Settings: its pack opens at the next frame (roles_in_force); opened here so
+	 * that its values are waited for, whether or not a frame came between the key and this wait. */
+	if (ui.theme_known && ui.set && !ui.launching[0] && pack_dir() && pack_state() == CR_CLOSED) {
+		theme_open(0);
+		return 0;
+	}
 	if (pack_state() == CR_LOADING) return 0;
 	if (pack_state() == CR_READY && ui.theme_known && chrome_items_wanted()) { /* the chrome's picture and title font in */
 		cr_chrome_request();
@@ -2539,6 +2545,8 @@ static const char *theme_hint(void)
 	static const char *logged;
 	if (word != logged) pp_log_event("theme_hint_host", "hint=%s id=%s", word, id);
 	logged = word;
+#else
+	(void)word;
 #endif
 	return hint;
 }
