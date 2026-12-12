@@ -8192,7 +8192,8 @@ class TestTheme(Base):
         """Hangar too: a key's frame waits for the blank, copies the changed rows only, in the panel's scan order
         (memory row 0 first: the frame's bottom on the V4's upside-down panel); the same pixels as without."""
         settings_file(self.games, "theme=hangar-list\n")
-        script = "waitall\npress DOWN\npress A\nwait\npress DOWN\nsnap list\nquit\n"
+        # waitbattery: the title bar's percentage is in before the snap, so both runs draw the same status.
+        script = "waitall\nwaitbattery\npress DOWN\npress A\nwait\npress DOWN\nsnap list\nquit\n"
         r = self.go(script, env=dict(self.VSYNC, pp_testlog="1"))
         rows = [int(n) for n in re.findall(r" vsync_present copies=[1-9]\d* .* rows_max=(\d+) ", r.stdout)]
         self.assertTrue(rows, r.stdout)
