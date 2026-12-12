@@ -77,6 +77,7 @@ static struct ring {
 	uint64_t used;             /* UI: the frame it was last asked for */
 } g_ring[PP_COVERS_RING];
 static uint64_t g_frame;         /* UI: counts pp_covers_tick calls */
+static void drop_requests(void);
 static atomic_int g_news;        /* the thread put something in the ring */
 
 static struct { int slot; } g_req[REQ_MAX];
@@ -308,7 +309,7 @@ void pp_covers_plan_end(void)
 	g_old_plans[0] = g_plan;
 	g_plan = p;
 	g_nwant = 0;
-	g_nreq = 0;
+	drop_requests();
 	pthread_cond_signal(&g_cond);
 	pthread_mutex_unlock(&g_lock);
 	g_stop_jobs = 0;
@@ -334,7 +335,7 @@ void pp_covers_drop(void)
 		g_plan = NULL;
 	}
 	g_nwant = 0;
-	g_nreq = 0;
+	drop_requests();
 	pthread_mutex_unlock(&g_lock);
 }
 
@@ -360,6 +361,16 @@ static int item_path(const struct plan *p, int i, char *out, size_t len)
 int pp_covers_path(int i, char *out, size_t len) { return item_path(g_plan, i, out, len); }
 
 /* ---- the ring (UI side) ---- */
+
+static void ring_free(struct ring *r);
+
+/* Reads asked for and not taken by the thread yet are dropped (another folder): their slots are free again, never
+ * left loading. UI thread, under g_lock. */
+static void drop_requests(void)
+{
+	for (int q = 0; q < g_nreq; q++) ring_free(&g_ring[g_req[q].slot]);
+	g_nreq = 0;
+}
 
 static void ring_free(struct ring *r)
 {
@@ -668,6 +679,9 @@ static void want_job(int gen, int item, long old)
 static void do_read(struct ring *r, const struct plan *p)
 {
 	uint64_t t0 = now_ms();
+#ifdef PP_HOST
+	if (getenv("PP_FAKE_COVER_READ_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_COVER_READ_MS")) * 1000); /* a slow card */
+#endif
 	long size;
 	uint8_t *b = read_ppc(r->key, &size);
 	const char *src = p && p->gen == r->gen && r->item < p->n && p->pic[r->item] ? p->pool + p->pic[r->item] - 1 : NULL;

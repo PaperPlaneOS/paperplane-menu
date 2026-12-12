@@ -9201,6 +9201,20 @@ class TestShelf(Base):
         self.assertTrue(all(abs(n - 30) <= 12 or n <= 12 for n in near), near)  # the first screen (Game 00) and the last
         self.assertLess(len(set(last)), 40, last)
 
+    def test_another_folder_before_the_covers_are_read_leaves_nothing_waiting(self):
+        """Reads asked for and not yet made when another folder is opened (a slow card) are dropped with it: the new
+        folder's covers are read and the Shelf settles."""
+        self.theme()
+        self.games_in("GBA", [f"Game {i:02d}.gba" for i in range(8)], art=range(8))
+        self.games_in("NES", ["Mario.nes"], art=(0,))
+        both = {"GBA", "NES"}
+        self.go(self.open_system(both, "GBA") + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\nquit\n")  # made
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nsnap asked\npress B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n"
+                      "quit\n",
+                      env={"PP_FAKE_COVER_READ_MS": "150"}, timeout=30)
+        reads = [ln for ln in self.lines(out, "cover_read") if "/NES/" in ln]
+        self.assertTrue(reads and "state=ready" in reads[-1], out)
+
     def test_a_masked_frame_cuts_its_covers_in_a_folder_of_its_own(self):
         """A frame with a mask (the test theme's PSP: a round window): its covers are made cut by the mask, in a size
         folder named with the mask's hash, so a changed mask makes a new folder; the mask goes to the helper as a file
