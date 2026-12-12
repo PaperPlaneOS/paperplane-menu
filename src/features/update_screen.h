@@ -59,7 +59,7 @@ int pp_usc_poll(uint64_t now);
 int pp_usc_timeout(uint64_t now);
 const char *pp_usc_title(void);
 const char *pp_usc_hints(void);
-void pp_usc_draw(pp_px accent);
+void pp_usc_draw(void);
 /* The menu's end: a running check, online check or download stopped and the screen closed. An install is never
  * stopped here. */
 void pp_usc_stop(const char *why);

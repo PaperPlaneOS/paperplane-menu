@@ -25,6 +25,7 @@ static const int g_screensaver_steps[] = { 0, 60, 120, 300, 600 };
  * that, power off after 15 min asleep, holding Power powers off at once. */
 void pp_settings_defaults(struct pp_settings *s)
 {
+	memset(s, 0, sizeof *s); /* the theme id's unused bytes too: settings compare whole (tests) */
 	s->volume = 14;
 	s->brightness = 7;
 	s->screen_off_s = 300;
@@ -36,11 +37,14 @@ void pp_settings_defaults(struct pp_settings *s)
 	/* Clips on, with their sound. */
 	s->game_video = 1;
 	s->game_video_audio = 1;
-	/* "Hangar - List" with the Green accent: the menu's first look. */
-	s->systems_view = VIEW_LIST;
-	s->background = PP_BG_DEFAULT;
-	s->accent = PP_THEME_DEFAULT;
-	s->font = PP_FONT_UBUNTU; /* its glyph file read at start; missing or refused: Classic (cellfont.h) */
+	/* "Hangar - List" with Background, Accent colour and Font at Theme: Charcoal, Green and Ubuntu, the menu's first
+	 * look. Ubuntu's glyph file is read at start; missing or refused: Classic (cellfont.h). */
+	snprintf(s->theme, sizeof s->theme, "%s", PP_THEME_HANGAR_LIST);
+	s->background = PP_SET_THEME;
+	s->accent = PP_SET_THEME;
+	s->font = PP_SET_THEME;
+	s->theme_roles_ok = 0;
+	s->theme_font = -1;
 	s->text_size = 0; /* Normal: the device's base step (device_facts.h) */
 	s->resume_game = 1;
 	s->game_switcher = 1;
@@ -95,8 +99,71 @@ static int nearest_poweroff(long n)
 	return best;
 }
 
-/* The Theme setting's words in settings.txt, in enum pp_view's order. */
-static const char *const g_theme_words[PP_VIEW_COUNT] = { "hangar-list", "hangar-grid", "art-book-next", "pixel" };
+/* The built-in themes, in the order Settings offers them: their ids and names. The names are names, not translated, but
+ * Pixel's: a working name, in the catalogues. Hangar's two have no folder. */
+static const struct { const char *id, *name; int translated, hangar; } g_builtin[] = {
+	{ PP_THEME_HANGAR_LIST, "Hangar - List", 0, 1 },
+	{ PP_THEME_HANGAR_GRID, "Hangar - Grid", 0, 1 },
+	{ "art-book-next", "Art Book Next", 0, 0 },
+	{ "pixel", N_("Pixel"), 1, 0 },
+};
+#define BUILTIN_COUNT ((int)(sizeof g_builtin / sizeof g_builtin[0]))
+
+static int builtin(const char *id)
+{
+	for (int i = 0; i < BUILTIN_COUNT; i++)
+		if (!strcmp(g_builtin[i].id, id)) return i;
+	return -1;
+}
+
+int pp_theme_id_ok(const char *id)
+{
+	size_t n = 0;
+	for (; id[n]; n++)
+		if (!((id[n] >= 'a' && id[n] <= 'z') || (id[n] >= '0' && id[n] <= '9') || id[n] == '-')) return 0;
+	return n >= 1 && n <= PP_THEME_ID_MAX;
+}
+
+/* "theme" or one of n words (each list's i-th entry at stride bytes from the first): PP_SET_THEME or its index; -2
+ * for neither. */
+static int theme_or_word(const char *v, const char *const *first, size_t stride, int n)
+{
+	if (is_word(v, "theme")) return PP_SET_THEME;
+	for (int i = 0; i < n; i++)
+		if (is_word(v, *(const char *const *)((const char *)first + stride * (size_t)i))) return i;
+	return -2;
+}
+
+/* theme_roles: role:rrggbb pairs, comma-separated, every role once. 0 with *out filled, or -1. */
+static int parse_roles(const char *v, struct pp_roles *out)
+{
+	unsigned seen = 0;
+	while (*v) {
+		const char *colon = strchr(v, ':');
+		if (!colon) return -1;
+		int id = -1;
+		for (int i = 0; i < PP_ROLE_COUNT; i++)
+			if (strlen(pp_role_names[i]) == (size_t)(colon - v) && !strncmp(v, pp_role_names[i], (size_t)(colon - v))) id = i;
+		if (id < 0 || (seen >> id & 1u)) return -1;
+		pp_px c = 0;
+		const char *h = colon + 1;
+		for (int k = 0; k < 6; k++) {
+			char d = h[k];
+			int x = d >= '0' && d <= '9' ? d - '0' : d >= 'a' && d <= 'f' ? d - 'a' + 10 : d >= 'A' && d <= 'F' ? d - 'A' + 10 : -1;
+			if (x < 0) return -1;
+			c = c << 4 | (pp_px)x;
+		}
+		pp_role_set(out, id, c);
+		seen |= 1u << id;
+		v = h + 6;
+		if (*v == ',') v++;
+		else if (*v == ' ' || *v == '\t' || *v == '\r') {
+			while (*v == ' ' || *v == '\t' || *v == '\r') v++;
+			if (*v) return -1;
+		} else if (*v) return -1;
+	}
+	return seen == (1u << PP_ROLE_COUNT) - 1 ? 0 : -1;
+}
 
 static int parse_line(struct pp_settings *s, char *line)
 {
@@ -142,23 +209,35 @@ static int parse_line(struct pp_settings *s, char *line)
 		int b = on_off(v);
 		if (b >= 0) s->game_video_audio = b;
 	} else if (!strcmp(k, "theme")) {
-		for (int i = 0; i < PP_VIEW_COUNT; i++) {
-			if (is_word(v, g_theme_words[i])) {
-				s->systems_view = i;
+		char id[PP_THEME_ID_MAX + 2];
+		size_t len = strlen(v);
+		while (len && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r')) len--;
+		if (len < sizeof id) {
+			memcpy(id, v, len);
+			id[len] = 0;
+			if (pp_theme_id_ok(id)) {
+				snprintf(s->theme, sizeof s->theme, "%s", id);
 				read |= PP_READ_THEME;
 			}
 		}
 	} else if (!strcmp(k, "background")) {
-		for (int i = 0; i < PP_BG_COUNT; i++) {
-			if (is_word(v, pp_palettes[i].key)) s->background = i;
-		}
+		int i = theme_or_word(v, &pp_palettes[0].key, sizeof pp_palettes[0], PP_BG_COUNT);
+		if (i != -2) s->background = i;
 	} else if (!strcmp(k, "accent")) {
-		for (int i = 0; i < PP_THEME_COUNT; i++) {
-			if (is_word(v, pp_themes[i].key)) s->accent = i;
-		}
+		int i = theme_or_word(v, &pp_accents[0].key, sizeof pp_accents[0], PP_ACCENT_COUNT);
+		if (i != -2) s->accent = i;
 	} else if (!strcmp(k, "font")) {
+		int i = theme_or_word(v, &pp_font_infos[0].word, sizeof pp_font_infos[0], PP_FONT_COUNT);
+		if (i != -2) s->font = i;
+	} else if (!strcmp(k, "theme_roles")) {
+		struct pp_roles r;
+		if (parse_roles(v, &r) == 0) {
+			s->theme_roles = r;
+			s->theme_roles_ok = 1;
+		}
+	} else if (!strcmp(k, "theme_font")) {
 		for (int i = 0; i < PP_FONT_COUNT; i++)
-			if (is_word(v, pp_font_infos[i].word)) s->font = i;
+			if (is_word(v, pp_font_infos[i].word)) s->theme_font = i;
 	} else if (!strcmp(k, "resume_game")) {
 		int b = on_off(v);
 		if (b >= 0) s->resume_game = b;
@@ -194,7 +273,7 @@ static int parse_line(struct pp_settings *s, char *line)
 
 int pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 {
-	char line[128];
+	char line[512]; /* the longest: theme_roles, 18 roles of up to 21 bytes each */
 	size_t at = 0;
 	int read = 0;
 	while (at < len) {
@@ -214,6 +293,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len)
 int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 {
 	static const char *const clock[] = { "24", "12", "off" };
+	const int bg = s->background, ac = s->accent, font = s->font;
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
@@ -222,14 +302,24 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
-		g_theme_words[s->systems_view >= 0 && s->systems_view < PP_VIEW_COUNT ? s->systems_view : VIEW_LIST],
-		pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].key,
-		pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].key,
-		pp_font_infos[s->font >= 0 && s->font < PP_FONT_COUNT ? s->font : PP_FONT_CLASSIC].word, s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
+		pp_theme_id_ok(s->theme) ? s->theme : PP_THEME_HANGAR_LIST,
+		bg >= 0 && bg < PP_BG_COUNT ? pp_palettes[bg].key : "theme", ac >= 0 && ac < PP_ACCENT_COUNT ? pp_accents[ac].key : "theme",
+		font >= 0 && font < PP_FONT_COUNT ? pp_font_infos[font].word : "theme", s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
 		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
 		s->screensaver_sound);
+	if (n < 0 || (size_t)n >= len) return -1;
+	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
+	if (!pp_theme_is_hangar(s->theme) && s->theme_roles_ok) {
+		n += snprintf(out + n, len - (size_t)n, "theme_roles=");
+		for (int i = 0; i < PP_ROLE_COUNT && (size_t)n < len; i++)
+			n += snprintf(out + n, len - (size_t)n, "%s%s:%06x", i ? "," : "", pp_role_names[i],
+			              (unsigned)pp_role_get(&s->theme_roles, i) & 0xFFFFFFu);
+		if ((size_t)n < len) n += snprintf(out + n, len - (size_t)n, "\n");
+	}
+	if (!pp_theme_is_hangar(s->theme) && s->theme_font >= 0 && s->theme_font < PP_FONT_COUNT && (size_t)n < len)
+		n += snprintf(out + n, len - (size_t)n, "theme_font=%s\n", pp_font_infos[s->theme_font].word);
 	return n < 0 || (size_t)n >= len ? -1 : n;
 }
 
@@ -254,28 +344,37 @@ const char *pp_setting_label(enum pp_setting_id id)
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
 
-/* The Theme setting's values, as Settings shows them. The theme names are names, not translated, but Pixel's: a working
- * name, in the catalogues. */
-const char *pp_view_name(int view)
+int pp_theme_is_hangar(const char *id)
 {
-	static const char *const names[PP_VIEW_COUNT] = { "Hangar - List", "Hangar - Grid", "Art Book Next", N_("Pixel") };
-	view = view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST;
-	return view == VIEW_PIXEL ? pp_tr(names[view]) : names[view];
+	int b = builtin(id);
+	return b >= 0 && g_builtin[b].hangar;
 }
 
-int pp_view_carousel(int view) { return view == VIEW_ARTBOOK || view == VIEW_PIXEL; }
-
-const char *pp_view_dir(int view)
+const char *pp_theme_name(const char *id)
 {
-	static char dirs[PP_VIEW_COUNT][512];
-	if (!pp_view_carousel(view)) return "";
-	const char *root = getenv("PP_THEMES_DIR");
-	snprintf(dirs[view], sizeof dirs[view], "%s/%s", root && *root ? root : PP_THEMES_DIR, g_theme_words[view]);
-	return dirs[view];
+	int b = builtin(id);
+	if (b < 0) return "";
+	return g_builtin[b].translated ? pp_tr(g_builtin[b].name) : g_builtin[b].name;
 }
 
-static int g_absent[PP_VIEW_COUNT];
-int pp_view_absent(int view) { return view >= 0 && view < PP_VIEW_COUNT && g_absent[view]; }
+const char *pp_theme_dir(const char *id)
+{
+	static char dirs[BUILTIN_COUNT][512];
+	int b = builtin(id);
+	if (b < 0 || g_builtin[b].hangar) return "";
+	if (!dirs[b][0]) {
+		const char *root = getenv("PP_THEMES_DIR");
+		snprintf(dirs[b], sizeof dirs[b], "%s/%s", root && *root ? root : PP_THEMES_DIR, id);
+	}
+	return dirs[b];
+}
+
+static int g_absent[BUILTIN_COUNT];
+int pp_theme_absent(const char *id)
+{
+	int b = builtin(id);
+	return b < 0 || g_absent[b];
+}
 
 void pp_themes_look(void)
 {
@@ -284,13 +383,43 @@ void pp_themes_look(void)
 	const char *root = getenv("PP_THEMES_DIR");
 	if (!root || !*root) return;
 #endif
-	for (int v = 0; v < PP_VIEW_COUNT; v++) {
+	for (int b = 0; b < BUILTIN_COUNT; b++) {
 		struct stat st;
-		g_absent[v] = pp_view_carousel(v) && (stat(pp_view_dir(v), &st) != 0 || !S_ISDIR(st.st_mode));
+		g_absent[b] = !g_builtin[b].hangar && (stat(pp_theme_dir(g_builtin[b].id), &st) != 0 || !S_ISDIR(st.st_mode));
 	}
 }
 
-const char *pp_view_word(int view) { return g_theme_words[view >= 0 && view < PP_VIEW_COUNT ? view : VIEW_LIST]; }
+int pp_theme_count(void)
+{
+	int n = 0;
+	for (int b = 0; b < BUILTIN_COUNT; b++) n += !g_absent[b];
+	return n;
+}
+
+const char *pp_theme_at(int i)
+{
+	for (int b = 0; b < BUILTIN_COUNT; b++)
+		if (!g_absent[b] && i-- == 0) return g_builtin[b].id;
+	return PP_THEME_HANGAR_LIST;
+}
+
+const char *pp_theme_shown(const struct pp_settings *s) { return pp_theme_absent(s->theme) ? PP_THEME_HANGAR_LIST : s->theme; }
+
+void pp_settings_set_theme(struct pp_settings *s, const char *id)
+{
+	snprintf(s->theme, sizeof s->theme, "%s", pp_theme_id_ok(id) ? id : PP_THEME_HANGAR_LIST);
+	s->background = s->accent = s->font = PP_SET_THEME;
+	s->theme_roles_ok = 0;
+	memset(&s->theme_roles, 0, sizeof s->theme_roles);
+	s->theme_font = -1;
+}
+
+int pp_settings_body_font(const struct pp_settings *s)
+{
+	if (s->font >= 0 && s->font < PP_FONT_COUNT) return s->font;
+	if (pp_theme_is_hangar(s->theme) || s->theme_font < 0 || s->theme_font >= PP_FONT_COUNT) return PP_FONT_UBUNTU;
+	return s->theme_font;
+}
 
 /* 30 s, 1 m, 1 m 30 s, 6 h. */
 static void duration(int s, char *out, size_t len)
@@ -348,18 +477,18 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_DIAG_LOGS: snprintf(out, len, "%s", s->diag_logs ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
-	case SET_THEME:
-		snprintf(out, len, "%s", pp_view_name(pp_view_absent(s->systems_view) ? VIEW_LIST : s->systems_view));
-		break;
+	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_BACKGROUND:
-		snprintf(out, len, "%s", pp_tr(pp_palettes[s->background >= 0 && s->background < PP_BG_COUNT ? s->background : PP_BG_DEFAULT].name));
+		snprintf(out, len, "%s", s->background >= 0 && s->background < PP_BG_COUNT ? pp_tr(pp_palettes[s->background].name) : T("Theme"));
 		break;
 	case SET_FONT: /* the fonts' own names, not translated; Classic is */
-		snprintf(out, len, "%s", s->font > PP_FONT_CLASSIC && s->font < PP_FONT_COUNT ? pp_font_infos[s->font].name : T("Classic"));
+		snprintf(out, len, "%s", s->font > PP_FONT_CLASSIC && s->font < PP_FONT_COUNT ? pp_font_infos[s->font].name
+		                         : s->font == PP_FONT_CLASSIC                        ? T("Classic")
+		                                                                             : T("Theme"));
 		break;
 	case SET_ACCENT:
-		snprintf(out, len, "%s", pp_tr(pp_themes[s->accent >= 0 && s->accent < PP_THEME_COUNT ? s->accent : PP_THEME_DEFAULT].name));
+		snprintf(out, len, "%s", s->accent >= 0 && s->accent < PP_ACCENT_COUNT ? pp_tr(pp_accents[s->accent].name) : T("Theme"));
 		break;
 	case SET_LANGUAGE: snprintf(out, len, "%s", pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : 0].name); break;
 	case SET_TIME_ZONE: {
@@ -400,6 +529,15 @@ static int step_range(int *v, int lo, int hi, int by, int dir)
 	return 1;
 }
 
+/* Round a list of Theme (PP_SET_THEME) then n values, both ways. */
+static int step_theme_or(int *v, int n, int dir)
+{
+	int at = *v >= 0 && *v < n ? *v + 1 : 0; /* Theme first */
+	at = ((at + (dir > 0 ? 1 : -1)) % (n + 1) + n + 1) % (n + 1);
+	*v = at ? at - 1 : PP_SET_THEME;
+	return 1;
+}
+
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 {
 	if (pp_setting_locked(s, id)) return 0;
@@ -428,26 +566,22 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_DIAG_LOGS: s->diag_logs = !s->diag_logs; return 1;
 	case SET_GAME_VIDEO: s->game_video = !s->game_video; return 1;
 	case SET_GAME_VIDEO_AUDIO: s->game_video_audio = !s->game_video_audio; return 1;
-	case SET_THEME: { /* round the themes, both ways, past those whose folder is missing */
-		int v = pp_view_absent(s->systems_view) ? VIEW_LIST : s->systems_view;
-		do v = ((v + (dir > 0 ? 1 : -1)) % PP_VIEW_COUNT + PP_VIEW_COUNT) % PP_VIEW_COUNT;
-		while (pp_view_absent(v));
-		s->systems_view = v;
+	case SET_THEME: { /* round the themes offered, both ways, from the one in force */
+		const int n = pp_theme_count();
+		const char *shown = pp_theme_shown(s);
+		int at = 0;
+		for (int i = 0; i < n; i++)
+			if (!strcmp(pp_theme_at(i), shown)) at = i;
+		pp_settings_set_theme(s, pp_theme_at(((at + (dir > 0 ? 1 : -1)) % n + n) % n));
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
-	case SET_FONT: /* round the fonts, both ways */
-		s->font = ((s->font + (dir > 0 ? 1 : -1)) % PP_FONT_COUNT + PP_FONT_COUNT) % PP_FONT_COUNT;
-		return 1;
+	case SET_FONT: return step_theme_or(&s->font, PP_FONT_COUNT, dir); /* Theme, then the fonts, round */
 	case SET_LANGUAGE: /* round the languages, both ways */
 		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;
 		return 1;
-	case SET_BACKGROUND: /* round the palettes, both ways */
-		s->background = ((s->background + (dir > 0 ? 1 : -1)) % PP_BG_COUNT + PP_BG_COUNT) % PP_BG_COUNT;
-		return 1;
-	case SET_ACCENT: /* round the presets, both ways */
-		s->accent = ((s->accent + (dir > 0 ? 1 : -1)) % PP_THEME_COUNT + PP_THEME_COUNT) % PP_THEME_COUNT;
-		return 1;
+	case SET_BACKGROUND: return step_theme_or(&s->background, PP_BG_COUNT, dir); /* Theme, then the palettes, round */
+	case SET_ACCENT: return step_theme_or(&s->accent, PP_ACCENT_COUNT, dir); /* Theme, then the presets, round */
 	case SET_TIME_ZONE: return step_range(&s->time_zone, 0, pp_zone_count - 1, 1, dir); /* west to east */
 	default: return 0;
 	}

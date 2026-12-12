@@ -14,7 +14,7 @@
 
 /* Draws the n entries of the systems page (the systems, then Settings) as a grid, from the
  * row that holds *top, moved as far as needed to show sel. Logs the first draw's cost. */
-void pp_grid_draw(int n, int sel, int *top, pp_px accent);
+void pp_grid_draw(int n, int sel, int *top);
 
 /* Host tests: this screen's layout rules at the screen's size (ui.c pp_ui_layout_check). */
 int pp_grid_layout_check(char *why, size_t whylen);

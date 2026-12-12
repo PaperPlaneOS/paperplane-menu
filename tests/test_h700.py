@@ -4197,7 +4197,10 @@ def _rune():
 
 
 RUNE = _rune()
-DIM, GREEN = (0x63, 0x55, 0x4A), (0x6A, 0xC3, 0x4C)  # B, G, R of COL_THUMB and COL_CHARGE (ui_colours.h)
+DIM, GREEN = (0x63, 0x55, 0x4A), (0x6A, 0xC3, 0x4C)  # B, G, R of Hangar's line and charging roles (theme.c)
+# Art Book Next's line role (its pack's values: derived from its text ffffff on 000000, 70 % of the way), the icon's
+# colour while on there; its charging role is Hangar's.
+ABN_DIM = (0x4D, 0x4D, 0x4D)
 
 
 class TestBluetoothIcon(BtBase):
@@ -4226,8 +4229,8 @@ class TestBluetoothIcon(BtBase):
         self.assertEqual(set(px), want, colour)
         return x0, y0
 
-    def shows(self, data, top=0, bottom=TITLE_H):
-        dim, green = self.icon_at(data, DIM, top, bottom), self.icon_at(data, GREEN, top, bottom)
+    def shows(self, data, top=0, bottom=TITLE_H, dim_colour=DIM):
+        dim, green = self.icon_at(data, dim_colour, top, bottom), self.icon_at(data, GREEN, top, bottom)
         self.assertFalse(dim and green)
         return "connected" if green else "on" if dim else "none"
 
@@ -4361,7 +4364,8 @@ class TestBluetoothIcon(BtBase):
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
                 self.keep("p", f"bt-4{('hangar-list', 'hangar-grid', 'art-book-next').index(theme)}-{theme}-{state}")
                 want = {"off": "none", "on": "on", "connected": "connected", "wifi": "connected"}[state]
-                self.assertEqual(self.shows(self.frame("p"), 0, 80), want, (theme, state))
+                dim = ABN_DIM if theme == "art-book-next" else DIM  # the roles of the theme in force
+                self.assertEqual(self.shows(self.frame("p"), 0, 80, dim), want, (theme, state))
 
 
 TV_W, TV_H = 1280, 720
@@ -4873,7 +4877,7 @@ class TestHdmi(Sleepy):
         self.assertIn(" theme_picked theme=art-book-next\n", out)
         self.assertIn("theme=art-book-next\n", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
         self.assertEqual(len(self.tv_frame("panel")), W * H * 4)
-        self.assertNotIn("theme_file ok=0", out)
+        self.assertNotIn("theme_pack ok=0", out)
         tv_write_png(os.path.join(TOUR, "hdmi-theme-picker-on-tv.png"), self.tv_frame("tv"))
         tv_write_png(os.path.join(TOUR, "hdmi-theme-picker-art-book-next-on-tv.png"), self.tv_frame("tv-artbook"))
         frames_to_png.write_png(os.path.join(TOUR, "hdmi-theme-picker-then-panel.png"),

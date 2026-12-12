@@ -29,7 +29,7 @@ int pp_wsc_timeout(uint64_t now);
 const char *pp_wsc_title(void);
 const char *pp_wsc_hints(void);
 /* Everything between the title bar and the footer, and the Forget question over it. */
-void pp_wsc_draw(pp_px accent);
+void pp_wsc_draw(void);
 /* The newest summary the screen has read (only while it is open). */
 int pp_wsc_summary(struct pp_wifi_summary *out);
 

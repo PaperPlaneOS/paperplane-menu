@@ -30,7 +30,7 @@ int pp_bsc_timeout(uint64_t now);
 const char *pp_bsc_title(void);
 const char *pp_bsc_hints(void);
 /* Everything between the title bar and the footer, and the Forget question over it. */
-void pp_bsc_draw(pp_px accent);
+void pp_bsc_draw(void);
 /* The newest summary the screen has read (only while it is open). */
 int pp_bsc_summary(struct pp_bt_summary *out);
 /* Closed from outside (a sleep is not one: the screen stays open across it). */

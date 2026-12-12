@@ -393,12 +393,13 @@ static int about_check(char *why, size_t whylen)
 	return pp_layout_hints_fit(T("B Back")) ? 0 : -1;
 }
 
-/* The carousel themes (carousel.h cr_layout_check) at this size, Normal (large 0) or Large: each one's theme file and
- * fonts from its folder (settings.h pp_view_dir: PP_THEMES_DIR, scripts/build_theme.py's out/theme on the host). */
+/* The built-in themes' home views (carousel.h cr_layout_check) at this size, Normal (large 0) or Large: each one's
+ * pack, values and fonts from its folder (settings.h pp_theme_dir: PP_THEMES_DIR, scripts/build_theme.py's out/theme
+ * on the host). */
 static int g_check_large;
 static int carousel_check(char *why, size_t whylen)
 {
-	/* The TV's size (hdmi.h): the carousel themes have no pack of it, and the TV shows Hangar's list (pp_ui_resized). */
+	/* The TV's size (hdmi.h): themes have no pack of it, and the TV shows Hangar (pp_ui_resized). */
 	if (pp_screen.w == 1280 && pp_screen.h == 720) return 0;
 	const char *titles[PP_MAX_SYSTEMS + 1];
 	int n = 0;
@@ -407,9 +408,9 @@ static int carousel_check(char *why, size_t whylen)
 	char line[160];
 	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), pp_chip->f_name, pp_tr(RECENT_HINT));
 	const char *hints[] = { line };
-	for (int v = 0; v < PP_VIEW_COUNT; v++)
-		if (pp_view_carousel(v) &&
-		    cr_layout_check(pp_view_dir(v), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why, whylen))
+	for (int i = 0; i < pp_theme_count(); i++)
+		if (!pp_theme_is_hangar(pp_theme_at(i)) &&
+		    cr_layout_check(pp_theme_dir(pp_theme_at(i)), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, why, whylen))
 			return -1;
 	return 0;
 }
@@ -577,7 +578,7 @@ static struct {
 	struct pp_settings *set; /* bound by main before the first key */
 	char display_info[96];
 	char version_info[96];
-	int theme_known; /* the saved settings are in: the title bar's accent rule shows */
+	int theme_known; /* the saved settings are in: the title bar's line shows */
 	uint64_t first_ms; /* when the first frame was drawn: the start's black screen lasts START_BLACK_MS at most */
 	struct pp_wifi_summary wifi; /* the status thread's copy */
 	int time_auto; /* -1 until Settings first opens and reads it */
@@ -917,14 +918,14 @@ static const char *view_name(int i, size_t *shown, int *is_dir)
 	return d->list.pool + it->off;
 }
 
-/* The accent colour, and whether the systems page is a grid. */
-static pp_px accent(void) { return pp_theme_accent(ui.set ? ui.set->accent : PP_THEME_DEFAULT); }
-static int grid_view(void) { return ui.depth == 0 && ui.set && ui.set->systems_view == VIEW_GRID; }
-/* Button names in hints: the accent's tint, once the saved choice is known (as the title bar's
- * rule); a card that can't be mounted has no settings, so the default's. */
+static int home_view(void);
+/* Whether the systems page is a grid (Hangar - Grid, or a theme whose home view is the grid). */
+static int grid_view(void) { return ui.depth == 0 && ui.set && home_view() == HV_GRID; }
+/* Button names in hints: the hint_key role, once the saved choice is known (as the title bar's line); a card that
+ * can't be mounted has no settings, so the default's. */
 static pp_px hint_button(void)
 {
-	return ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED ? pp_theme_hint(accent()) : PAL.dim;
+	return ui.theme_known || atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED ? ROLE.hint_key : ROLE.text_dim;
 }
 
 static void move_sel(int delta, int wrap)
@@ -975,14 +976,14 @@ static void open_dir(struct pp_dir *d)
 
 /* ---- The first start's theme picker (theme_picker.h) ---- */
 
-/* On: the picker is the screen, before the home screen. n themes, view[] in the order shown (Art Book Next and Pixel
+/* On: the picker is the screen, before the home screen. n themes, id[] in the order shown (Art Book Next and Pixel
  * when their folders are there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews
  * were made for (the panel's), their shape on any screen. */
-static struct { int on, sel, n, view[TPK_MAX], aw, ah, ready; } g_pick; /* ready: a carousel theme's first screen in */
+static struct { int on, sel, n, aw, ah, ready; const char *id[TPK_MAX]; } g_pick; /* ready: a theme's first screen in */
 
 /* Where the picker's parts go at pp_layout, for previews of shape aw:ah: the themes in a grid between the margins, a
  * margin apart, one row of TPK_MAX or rows of PICK_COLS, whichever gives the larger previews; each cell a box as wide
- * as its column (the selection's accent fill) with the preview in its middle and the theme's name under it, its
+ * as its column (the selected row's fill when selected) with the preview in its middle and the theme's name under it, its
  * padding half a column. The previews as wide as the columns allow, lower where the room between the bars is not tall
  * enough for the rows. n themes fill the cells in reading order, each row centred across, the rows they fill centred
  * between the bars; the boxes are always the size TPK_MAX gives them. */
@@ -1059,8 +1060,8 @@ static int picker_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(x0 >= 0 && y0 >= TITLE_H && x1 + g.box_w <= pp_screen.w && y1 + g.box_h <= LAY.foot.y,
 		               "theme picker: boxes outside the room");
 		PP_LAYOUT_RULE(g.pw >= pp_screen.w / 5 && g.ph > 0, "theme picker: previews too small");
-		for (int v = 0; v < PP_VIEW_COUNT; v++) {
-			const char *name = pp_view_name(v);
+		for (int v = 0; v < pp_theme_count(); v++) {
+			const char *name = pp_theme_name(pp_theme_at(v));
 			int cols = (int)pp_text_cols(name), room = g.box_w - 2 * g.pad;
 			const struct pp_font *f = pp_layout_line_font(cols, room);
 			if (cols * f->w > room) {
@@ -1080,14 +1081,15 @@ static void picker_open(void)
 {
 	char why[120];
 	int n = 0;
-	if (!pp_view_absent(VIEW_ARTBOOK)) g_pick.view[n++] = VIEW_ARTBOOK;
-	if (!pp_view_absent(VIEW_PIXEL)) g_pick.view[n++] = VIEW_PIXEL;
-	g_pick.view[n++] = VIEW_GRID;
-	g_pick.view[n++] = VIEW_LIST;
+	static const char *const builtin[] = { "art-book-next", "pixel" }; /* built-in themes only, never a community one */
+	for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++)
+		if (!pp_theme_absent(builtin[i])) g_pick.id[n++] = builtin[i];
+	g_pick.id[n++] = PP_THEME_HANGAR_GRID;
+	g_pick.id[n++] = PP_THEME_HANGAR_LIST;
 	/* The panel's previews: the TV shows them larger (tpk_fitted). */
 	struct pp_screen size = g_on_tv && pp_panel.w > 0 ? pp_panel : pp_screen;
 	uint64_t t0 = pp_now_ms();
-	if (tpk_load(pp_env("PP_THEME_PREVIEWS", PP_PREVIEW_DIR), size.w, size.h, g_pick.view, n, why, sizeof why)) {
+	if (tpk_load(pp_env("PP_THEME_PREVIEWS", PP_PREVIEW_DIR), size.w, size.h, g_pick.id, n, why, sizeof why)) {
 		pp_log_event("theme_picker", "shown=0 why=\"%s\"", why);
 		return;
 	}
@@ -1099,7 +1101,7 @@ static void picker_open(void)
 	int pictures = 0;
 	for (int i = 0; i < n; i++) pictures += tpk_picture(i) != NULL;
 	pp_log_event("theme_picker", "shown=1 themes=%d pictures=%d selected=%s load_ms=%llu", n, pictures,
-	             pp_view_word(g_pick.view[g_pick.sel]), (unsigned long long)(pp_now_ms() - t0));
+	             g_pick.id[g_pick.sel], (unsigned long long)(pp_now_ms() - t0));
 }
 
 /* Left and Right move through the themes in reading order, round the ends on a press (a held key stops at them); Up
@@ -1128,24 +1130,24 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 		return ACT_NONE;
 	}
 	if (b != B_A) return ACT_NONE;
-	ui.set->systems_view = g_pick.view[g_pick.sel];
+	pp_settings_set_theme(ui.set, g_pick.id[g_pick.sel]); /* Background, Accent colour and Font at Theme */
 	g_pick.on = 0;
 	tpk_free();
-	pp_log_event("theme_picked", "theme=%s", pp_view_word(ui.set->systems_view));
+	pp_log_event("theme_picked", "theme=%s", ui.set->theme);
 	*changed = SET_THEME; /* saved with the other settings (main.c) */
 	return ACT_SETTING;
 }
 
 static int artbook_items(struct cr_item *it, char counts[][24]);
 
-/* While a carousel theme is selected: its theme file, fonts and the first screen's pictures read now, so that its
- * screen is up at once after A (another carousel theme's are let go: carousel.h cr_open). Not on the TV, where it has
- * no pack (pp_ui_resized). */
+/* While a theme with a pack is selected: its values, fonts and the first screen's pictures read now, so that its
+ * screen is up at once after A (another theme's are let go: carousel.h cr_open). Not on the TV, where it has no pack
+ * (pp_ui_resized). */
 static void picker_preload(void)
 {
 	g_pick.ready = 0;
-	if (g_on_tv || !pp_view_carousel(g_pick.view[g_pick.sel])) return;
-	cr_open(pp_view_dir(g_pick.view[g_pick.sel]), pp_worker_wake_ui, 1);
+	if (g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel])) return;
+	cr_open(pp_theme_dir(g_pick.id[g_pick.sel]), pp_worker_wake_ui, 1);
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return;
 	struct cr_item it[PP_MAX_SYSTEMS + 1];
 	char counts[PP_MAX_SYSTEMS][24];
@@ -1165,18 +1167,18 @@ static void draw_picker(void)
 		int x, y;
 		pick_box(&g, g_pick.n, i, &x, &y);
 		const int sel = i == g_pick.sel;
-		if (sel) pp_fill(x, y, g.box_w, g.box_h, accent());
+		if (sel) pp_fill(x, y, g.box_w, g.box_h, ROLE.selected_row);
 		const struct pp_img *p = tpk_fitted(i, g.pw, g.ph);
 		int pw = p ? p->w : g.pw, ph = p ? p->h : g.ph;
 		int px = x + (g.box_w - pw) / 2, py = y + g.pad + (g.ph - ph) / 2;
-		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, PAL.thumb); /* an edge, so that a dark preview stands off */
+		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, ROLE.line); /* an edge, so that a dark preview stands off */
 		if (p) pp_img_over(p, px, py, 256);
-		else pp_fill(px, py, pw, ph, PAL.bar);
-		const char *name = pp_view_name(g_pick.view[i]);
+		else pp_fill(px, py, pw, ph, ROLE.panel);
+		const char *name = pp_theme_name(g_pick.id[i]);
 		int cols = (int)pp_text_cols(name), room = g.box_w - 2 * g.pad;
 		const struct pp_font *f = pp_layout_line_font(cols, room);
 		pp_text(f, x + (g.box_w - cols * f->w) / 2, y + 2 * g.pad + g.ph + (g.name_h - f->h) / 2, name,
-		        sel ? PAL.sel_text : PAL.text);
+		        sel ? ROLE.selected_text : ROLE.text);
 	}
 	draw_footer(pp_tr(PICK_HINTS));
 	picker_preload();
@@ -1235,10 +1237,10 @@ static void draw_langpick(void)
 	draw_title(pp_tr(LANG_TITLE));
 	for (int i = 0; i < g_lpick_n && i < ROWS; i++) {
 		int y = LIST_Y + i * ROW_H;
-		pp_px col = PAL.text;
+		pp_px col = ROLE.text;
 		if (i == g_lpick.sel) {
-			pp_fill(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H, accent());
-			col = PAL.sel_text;
+			pp_fill(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+			col = ROLE.selected_text;
 		}
 		const char *name = pp_langs[g_lpick_lang[i]].name;
 		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
@@ -1246,27 +1248,59 @@ static void draw_langpick(void)
 	draw_footer(pp_tr(PICK_HINTS));
 }
 
-/* ---- The systems page as a carousel theme (carousel.h) ---- */
+/* ---- The theme in force, and the systems page drawn from its pack (carousel.h) ---- */
 
-/* The chosen carousel theme's view, or -1 (a Hangar view, or no settings yet). */
-static int carousel_view(void)
+/* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown); on
+ * the TV Hangar's, Grid where chosen, else List (no pack at the TV's size: pp_ui_resized). */
+static const char *theme_id(void)
 {
-	return ui.set && pp_view_carousel(ui.set->systems_view) ? ui.set->systems_view : -1;
+	if (!ui.set) return PP_THEME_HANGAR_LIST;
+	const char *id = pp_theme_shown(ui.set);
+	if (g_on_tv && !pp_theme_is_hangar(id)) return PP_THEME_HANGAR_LIST;
+	return id;
 }
 
-/* The carousel's state for a view: CR_CLOSED when another theme's folder (or none) is open. */
-static int carousel_state(int view)
+/* The folder of the theme in force when it has a pack (a theme other than Hangar), else NULL. */
+static const char *pack_dir(void)
 {
-	if (view < 0 || strcmp(cr_dir(), pp_view_dir(view))) return CR_CLOSED;
+	const char *id = theme_id();
+	return pp_theme_is_hangar(id) ? NULL : pp_theme_dir(id);
+}
+
+/* The pack's state for a folder (NULL: none): CR_CLOSED when another folder (or none) is open. */
+static int pack_state_of(const char *dir)
+{
+	if (!dir || strcmp(cr_dir(), dir)) return CR_CLOSED;
 	return cr_state();
 }
+static int pack_state(void) { return pack_state_of(pack_dir()); }
 
-/* The chosen carousel theme's folder, read only when that theme is chosen (another one open is let go: cr_open).
+/* The home view in force (themev2.h enum thm_home_view): Hangar's list or grid; a theme's from its pack's values once
+ * read (a refused pack: the list, Hangar - List's look); HV_COUNT while they are not read yet. */
+static int home_view(void)
+{
+	const char *id = theme_id();
+	if (pp_theme_is_hangar(id)) return strcmp(id, PP_THEME_HANGAR_GRID) ? HV_LIST : HV_GRID;
+	switch (pack_state()) {
+	case CR_READY: return cr_values()->v[THM_VIEW_HOME];
+	case CR_REFUSED: return HV_LIST;
+	default: return HV_COUNT;
+	}
+}
+
+/* The home view is the pack's own drawing (artwork or row), or may be (its values not read yet). */
+static int carousel_home(void)
+{
+	const int v = home_view();
+	return v == HV_ARTWORK || v == HV_ROW || v == HV_COUNT;
+}
+
+/* The pack of the theme in force, read only when that theme is chosen (another one open is let go: cr_open).
  * instant: opened with the settings at boot, so the first screen's pictures show without a fade. */
 static void theme_open(int instant)
 {
-	if (carousel_view() < 0) return;
-	cr_open(pp_view_dir(carousel_view()), pp_worker_wake_ui, instant);
+	const char *dir = pack_dir();
+	if (dir) cr_open(dir, pp_worker_wake_ui, instant);
 }
 
 /* The start: the first frame is black, and so is every frame until the settings are in, for
@@ -1280,30 +1314,28 @@ static int start_black(void)
 	       ui.overlay == OV_NONE && !ui.launching[0] && pp_now_ms() < ui.first_ms + START_BLACK_MS;
 }
 
-/* A carousel theme chosen, its file not refused, the systems not known yet: its background with the clock and
- * status bars, in place of Hangar's "Reading the card...". */
+/* A theme with a pack chosen, its home view the pack's own (or its values not read yet), the systems not known yet:
+ * its background with the clock and status bars, in place of Hangar's "Reading the card...". */
 static int art_waiting(void)
 {
-	if (!ui.theme_known || carousel_view() < 0) return 0;
-	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
+	if (!ui.theme_known || !pack_dir()) return 0;
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED || pp_ui_systems_known()) return 0;
-	return carousel_state(carousel_view()) != CR_REFUSED;
+	return carousel_home();
 }
 
-/* The carousel screen is up: a carousel theme chosen and its theme file not refused, the systems page shown,
- * its systems known and some to show. Reading the card, no games and a card that cannot be read keep the
- * Hangar screens' messages, so the first frame and everything before the systems are known are as with any
- * theme. A refused theme file: Hangar - List's screen for the rest of the run. */
+/* The carousel screen is up: a theme whose home view is the pack's own (artwork or row; or its values not read yet),
+ * the systems page shown, its systems known and some to show. Reading the card, no games and a card that cannot be
+ * read keep the Hangar screens' messages, so the first frame and everything before the systems are known are as with
+ * any theme. A refused pack: Hangar - List's screen for the rest of the run. */
 static int art_view(void)
 {
-	if (carousel_view() < 0) return 0;
-	if (g_on_tv) return 0; /* no pack at the TV's size (pp_ui_resized) */
+	if (!pack_dir()) return 0;
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) return 0;
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return 0;
 	theme_open(0);
-	return cr_state() != CR_REFUSED;
+	return carousel_home();
 }
 
 /* A move of the carousel: started at t0 from `from`, start steps right of rest (carousel.h cr_move). */
@@ -1361,10 +1393,10 @@ int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
 
 int pp_ui_theme_settled(void)
 {
-	if (g_pick.on) /* the picker: a carousel theme's first screen in while it is selected (picker_preload) */
-		return g_on_tv || !pp_view_carousel(g_pick.view[g_pick.sel]) || carousel_state(g_pick.view[g_pick.sel]) == CR_REFUSED ||
-		       g_pick.ready;
-	if (carousel_state(carousel_view()) == CR_LOADING) return 0;
+	if (g_pick.on) /* the picker: a theme's first screen in while it is selected (picker_preload) */
+		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
+		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
+	if (pack_state() == CR_LOADING) return 0;
 	if (!art_view()) return 1;
 	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
 		struct pp_dir *d = pp_startup.systems[i];
@@ -1769,9 +1801,9 @@ static int draw_battery_icon(int x, int y)
 {
 	const struct pp_battery *b = &ui.bat;
 	int plugged = pp_battery_plugged(b);
-	pp_px frame = plugged ? PAL.charge : b->percent <= LOW_PERCENT ? PAL.low : PAL.batt;
+	pp_px frame = plugged ? ROLE.charging : b->percent <= LOW_PERCENT ? ROLE.battery_low : ROLE.status;
 	pp_fill(x, y, 26, 14, frame);
-	pp_fill(x + 2, y + 2, 22, 10, PAL.bar);
+	pp_fill(x + 2, y + 2, 22, 10, ROLE.panel);
 	pp_fill(x + 26, y + 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1782,7 +1814,7 @@ static int draw_battery_icon(int x, int y)
 				if (g_bolt[r][c] != '#') continue;
 				int px = x + 10 + c;
 				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
-				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? PAL.bar : PAL.bolt);
+				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? ROLE.panel : ROLE.bolt);
 			}
 		}
 	}
@@ -1796,9 +1828,9 @@ static int draw_battery_scaled(int x, int y, int s)
 	const struct pp_battery *b = &ui.bat;
 #define BFILL(dx, dy, w, h, c) pp_fill(x + (dx) * s, y + (dy) * s, (w) * s, (h) * s, c)
 	int plugged = pp_battery_plugged(b);
-	pp_px frame = plugged ? PAL.charge : b->percent <= LOW_PERCENT ? PAL.low : PAL.batt;
+	pp_px frame = plugged ? ROLE.charging : b->percent <= LOW_PERCENT ? ROLE.battery_low : ROLE.status;
 	BFILL(0, 0, 26, 14, frame);
-	BFILL(2, 2, 22, 10, PAL.bar);
+	BFILL(2, 2, 22, 10, ROLE.panel);
 	BFILL(26, 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1809,7 +1841,7 @@ static int draw_battery_scaled(int x, int y, int s)
 				if (g_bolt[r][c] != '#') continue;
 				int px = 10 + c;
 				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
-				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? PAL.bar : PAL.bolt);
+				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? ROLE.panel : ROLE.bolt);
 			}
 		}
 	}
@@ -1837,7 +1869,7 @@ static const char *const g_fan[] = {
 
 static void draw_wifi_icon(enum pp_wifi_icon icon, int x, int y)
 {
-	pp_px c = icon == ICON_CONNECTED ? PAL.batt : PAL.thumb;
+	pp_px c = icon == ICON_CONNECTED ? ROLE.status : ROLE.line;
 	const int s = LAY.status_scale;
 	for (int r = 0; r < (int)(sizeof g_fan / sizeof g_fan[0]); r++) {
 		for (int i = 0; g_fan[r][i]; i++) {
@@ -1847,7 +1879,7 @@ static void draw_wifi_icon(enum pp_wifi_icon icon, int x, int y)
 }
 
 /* The Bluetooth rune, 9 x 14 (the fan's height and stroke), original drawing (no third-party art): the status bar's
- * icon (bt.h pp_bt_icon_for) in the Wi-Fi fan's dim colour while on, in the charging battery's green (PAL.charge,
+ * icon (bt.h pp_bt_icon_for) in the Wi-Fi fan's dim colour while on, in the charging battery's green (ROLE.charging,
  * also the screens' "Connected") while a controller is connected. To the left of the Wi-Fi fan where both show. */
 #define BT_ICON_W 9
 static const char *const g_rune[] = {
@@ -1869,7 +1901,7 @@ static const char *const g_rune[] = {
 
 static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
 {
-	pp_px c = icon == BT_ICON_CONNECTED ? PAL.charge : PAL.thumb;
+	pp_px c = icon == BT_ICON_CONNECTED ? ROLE.charging : ROLE.line;
 	const int s = LAY.status_scale;
 	for (int r = 0; r < (int)(sizeof g_rune / sizeof g_rune[0]); r++) {
 		for (int i = 0; g_rune[r][i]; i++) {
@@ -1881,21 +1913,18 @@ static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
 /* What the status bar shows for Bluetooth: the Settings row's copy, or the Bluetooth screen's newer reading. */
 static enum pp_bt_icon bt_icon(void) { return pp_bt_icon_for(bt_now()); }
 
-/* The status bar's icons: Wi-Fi (when there is one), a gap, the battery; the title bar's own, at its scale. ink (a
- * carousel theme's, carousel.h): the icons in its colours, the battery's inside left as the background (low and
- * charging keep their colours). */
+/* The status bar's icons: Wi-Fi (when there is one), a gap, the battery; the title bar's own, at its scale. ink (the
+ * row view's, carousel.h): the icons in its colours, the battery's inside left as the background (low and charging
+ * keep their colours). */
 static void ab_icons(int x, int y, const struct cr_ink *ink)
 {
 	const int s = LAY.status_scale;
-	const struct pp_palette *keep = pp_pal;
-	struct pp_palette themed;
+	const struct pp_roles keep = pp_role;
 	if (ink) {
-		themed = *pp_pal;
-		themed.batt = ink->fg;
-		themed.thumb = ink->dim;
-		themed.bar = ink->paper;
-		themed.bolt = ink->fg;
-		pp_pal = &themed;
+		pp_role.status = ink->fg;
+		pp_role.line = ink->dim;
+		pp_role.panel = ink->paper;
+		pp_role.bolt = ink->fg;
 	}
 	if (bt_icon() != BT_ICON_NONE) { /* Bluetooth first, the same gap */
 		draw_bt_icon(bt_icon(), x, y);
@@ -1909,7 +1938,7 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 		if (s > 1) draw_battery_scaled(x, y, s);
 		else draw_battery_icon(x, y);
 	}
-	pp_pal = keep;
+	pp_role = keep;
 }
 
 /* The clock and status bars (and the help, when hints) as the carousel draws them. status: 24 bytes. */
@@ -1945,8 +1974,7 @@ static void art_hold_check(void)
 {
 	static int released;
 	if (released || !ui.theme_known) return;
-	int waiting = carousel_view() >= 0 && carousel_state(carousel_view()) != CR_REFUSED && !cr_shown() &&
-	              (art_waiting() || art_view());
+	int waiting = pack_dir() && pack_state() != CR_REFUSED && !cr_shown() && (art_waiting() || art_view());
 	if (waiting) return;
 	released = 1;
 	pp_worker_art_in();
@@ -2008,11 +2036,11 @@ static void draw_artbook(void)
 	} else {
 		cr_draw(it, n, ui.sys_sel, NULL, &ch);
 	}
-	/* Test boots: the theme file's read, when this screen first had all it shows, and when every entry's
+	/* Test boots: the pack's values read, when this screen first had all it shows, and when every entry's
 	 * pictures were in. */
 	if (cr_state() == CR_READY && !g_ab_logged_theme) {
 		g_ab_logged_theme = 1;
-		if (pp_testlog) pp_log_event("theme_file", "ok=1 read_parse_us=%llu", (unsigned long long)cr_theme_us());
+		if (pp_testlog) pp_log_event("theme_pack", "ok=1 open_read_us=%llu", (unsigned long long)cr_theme_us());
 	}
 	int all, screen = cr_ready(it, n, ui.sys_sel, &all);
 	if (screen && !g_ab_logged_screen && cr_state() == CR_READY) {
@@ -2030,13 +2058,13 @@ static void draw_artbook(void)
 	}
 }
 
-/* A refused theme file: said once on a test boot; Hangar - List's screen from then on (art_view). */
+/* A refused pack: said once on a test boot; Hangar - List's look from then on (home_view, roles_in_force). */
 static void theme_refused_log(void)
 {
 	static int said;
 	if (said || cr_state() != CR_REFUSED) return;
 	said = 1;
-	if (pp_testlog) pp_log_event("theme_file", "ok=0 why=\"%s\" read_parse_us=%llu", cr_why(), (unsigned long long)cr_theme_us());
+	if (pp_testlog) pp_log_event("theme_pack", "ok=0 why=\"%s\" open_read_us=%llu", cr_why(), (unsigned long long)cr_theme_us());
 }
 
 /* A test boot's mark in the title bar (pp_ui_draw): TEST in the body font, MARK_GAP px into a
@@ -2049,14 +2077,14 @@ static void theme_refused_log(void)
 static void draw_title(const char *text)
 {
 	const struct pp_rect *t = &LAY.title;
-	pp_fill(t->x, t->y, t->w, t->h, PAL.bar);
+	pp_fill(t->x, t->y, t->w, t->h, ROLE.panel);
 	int rx = t->x + t->w - TEXT_X, ty = t->y + LAY.status_text_y;
 	/* From the right: percent, battery, then the clock or a message. */
 	if (ui.bat.valid) {
 		char pct[8];
 		snprintf(pct, sizeof pct, "%d%%", ui.bat.percent);
 		rx -= (int)strlen(pct) * BODY_CW;
-		pp_text(&pp_font_body, rx, ty, pct, PAL.dim);
+		pp_text(&pp_font_body, rx, ty, pct, ROLE.text_dim);
 		rx -= BATT_GAP + BATT_W;
 		if (LAY.status_scale > 1) draw_battery_scaled(rx, t->y + LAY.status_icon_y, LAY.status_scale);
 		else draw_battery_icon(rx, t->y + LAY.status_icon_y);
@@ -2065,7 +2093,7 @@ static void draw_title(const char *text)
 	const char *right = ui.osd[0] ? ui.osd : ui.clock;
 	if (right[0]) {
 		rx -= (int)pp_text_cols(right) * BODY_CW;
-		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? PAL.warn : PAL.dim);
+		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? ROLE.warning : ROLE.text_dim);
 	}
 	int max = (rx - t->x - TEXT_X - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
 	const struct pp_font *tf = &pp_font_title;
@@ -2079,7 +2107,7 @@ static void draw_title(const char *text)
 			max = nmax;
 		}
 	}
-	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), PAL.text);
+	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), ROLE.title_text);
 }
 
 static void draw_center(const char *line1, const char *line2, const char *line3)
@@ -2099,7 +2127,7 @@ static void draw_center(const char *line1, const char *line2, const char *line3)
 		}
 		if (cols > max) cols = max;
 		int x = (pp_screen.w - cols * f->w) / 2;
-		pp_text_fit(f, x, y, max, lines[i], strlen(lines[i]), i == 0 ? PAL.text : PAL.dim);
+		pp_text_fit(f, x, y, max, lines[i], strlen(lines[i]), i == 0 ? ROLE.text : ROLE.text_dim);
 		y += LAY.msg_line_h;
 	}
 }
@@ -2135,15 +2163,15 @@ static void draw_word_and_name(const char *word, const char *name, const char *s
 	if (gap < 0) gap = 0;
 	int block = pp_font_body.h + gap + pp_font_title.h + (sys ? gap + pp_font_body.h : 0);
 	int y = (pp_screen.h - block) / 2;
-	pp_text(&pp_font_body, (pp_screen.w - (int)pp_text_cols(word) * pp_font_body.w) / 2, y, word, PAL.dim);
+	pp_text(&pp_font_body, (pp_screen.w - (int)pp_text_cols(word) * pp_font_body.w) / 2, y, word, ROLE.text_dim);
 	y += pp_font_body.h + gap;
 	int shown = cols < max ? cols : max;
-	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), PAL.text);
+	pp_text_fit(tf, (pp_screen.w - shown * tf->w) / 2, y + (pp_font_title.h - tf->h) / 2, max, name, strlen(name), ROLE.text);
 	if (!sys) return;
 	y += pp_font_title.h + gap;
 	cols = (int)pp_utf8_cols(sys, strlen(sys));
 	shown = cols < body_max ? cols : body_max;
-	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), PAL.dim);
+	pp_text_fit(&pp_font_body, (pp_screen.w - shown * pp_font_body.w) / 2, y, body_max, sys, strlen(sys), ROLE.text_dim);
 }
 
 /* Resuming from Recent games (pp_ui_resume_quiet): the frame alone, at full brightness; once the load is slow, the
@@ -2173,13 +2201,13 @@ static void draw_footer(const char *hints)
 {
 	const struct pp_rect *f = &LAY.foot;
 	int x = f->x + TEXT_X, y = f->y;
-	pp_fill(f->x, f->y, f->w, f->h, PAL.bar);
+	pp_fill(f->x, f->y, f->w, f->h, ROLE.panel);
 	/* A line longer than the footer: at steps 2 and 3, in the smaller font where it fits that (layout.h). */
 	const struct pp_font *nf = pp_layout_smaller();
 	const int normal_cols = (f->w - 2 * TEXT_X) / nf->w, normal_y = (f->h - nf->h) / 2;
 	if (ui.banner[0]) {
 		const struct pp_font *bf = pp_layout_line_font((int)pp_utf8_cols(ui.banner, strlen(ui.banner)), f->w - 2 * TEXT_X);
-		pp_px banner_col = ui.toast ? PAL.text : PAL.warn; /* a controller's toast is news, not a warning */
+		pp_px banner_col = ui.toast ? ROLE.text : ROLE.warning; /* a controller's toast is news, not a warning */
 		pp_text_fit(bf, x, y + (bf == &pp_font_body ? LAY.foot_text_y : normal_y), bf == &pp_font_body ? FOOT_COLS : normal_cols,
 		            ui.banner, strlen(ui.banner), banner_col);
 		return;
@@ -2188,12 +2216,12 @@ static void draw_footer(const char *hints)
 	char line[160];
 	if (!pp_hints_fit(hints, FOOT_COLS, line, sizeof line) && LAY.step != PP_STEP_1) {
 		if (pp_hints_fit(hints, normal_cols, line, sizeof line)) {
-			pp_hints_draw(nf, x, y + normal_y, normal_cols, line, hint_button(), PAL.dim);
+			pp_hints_draw(nf, x, y + normal_y, normal_cols, line, hint_button(), ROLE.text_dim);
 			return;
 		}
 		pp_hints_fit(hints, FOOT_COLS, line, sizeof line);
 	}
-	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), PAL.dim);
+	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), ROLE.text_dim);
 }
 
 /* Whether this folder gets the art area: it has picture folders, or clip folders with clips
@@ -2215,7 +2243,7 @@ void pp_ui_art_rect(int *x, int *y, int *w, int *h)
 /* The picture, centred, over the area's colour. */
 void pp_ui_draw_art(void)
 {
-	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, PAL.bar);
+	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, ROLE.panel);
 	const struct pp_image *img = pp_media_current();
 	if (!img || img->w > PANE_W || img->h > PANE_H) return;
 	int x0 = PANE_X + (PANE_W - img->w) / 2, y0 = PANE_Y + (PANE_H - img->h) / 2;
@@ -2228,7 +2256,7 @@ void pp_ui_draw_art(void)
 		}
 		for (int x = 0; x < img->w; x++) {
 			unsigned a = s[x] >> 24, b = 255 - a;
-			pp_px p = s[x], q = PAL.bar;
+			pp_px p = s[x], q = ROLE.panel;
 			unsigned r = (((p >> 16) & 0xFF) * a + ((q >> 16) & 0xFF) * b + 127) / 255;
 			unsigned g = (((p >> 8) & 0xFF) * a + ((q >> 8) & 0xFF) * b + 127) / 255;
 			unsigned bl = ((p & 0xFF) * a + (q & 0xFF) * b + 127) / 255;
@@ -2278,25 +2306,25 @@ static void draw_list(void)
 		int is_dir;
 		const char *name = view_name(i, &shown, &is_dir);
 		int y = LIST_Y + row * ROW_H;
-		pp_px col = PAL.text;
-		if (ui.depth == 0 && i == pp_startup.n_systems) col = PAL.dim; /* Settings */
+		pp_px col = ROLE.text;
+		if (ui.depth == 0 && i == pp_startup.n_systems) col = ROLE.text_dim; /* Settings */
 		if (i == *sel) {
-			pp_fill(list_x, y, list_w - LAY.scroll_room, ROW_H, accent());
-			col = PAL.sel_text;
+			pp_fill(list_x, y, list_w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+			col = ROLE.selected_text;
 		}
 		int cols = list_cols - (is_dir ? 1 : 0), ty = y + LAY.row_text_y;
-		int cut = i == *sel ? pp_marquee_text(list_x + TEXT_X, ty, cols, name, shown, col, accent())
+		int cut = i == *sel ? pp_marquee_text(list_x + TEXT_X, ty, cols, name, shown, col, ROLE.selected_row)
 		                    : pp_text_fit(&pp_font_body, list_x + TEXT_X, ty, cols, name, shown, col);
 		if (is_dir && !cut) {
 			size_t w = pp_utf8_cols(name, shown);
-			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? PAL.sel_text : PAL.dim);
+			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? ROLE.selected_text : ROLE.text_dim);
 		}
 	}
 	if (n > ROWS) { /* scroll bar */
 		int bar_h = LIST_H * ROWS / n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
-		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
+		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
 	}
 	if (split) pp_ui_draw_art();
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
@@ -2307,7 +2335,7 @@ static void draw_list(void)
 /* The systems page as icons (grid.c). Same footer as the list. */
 static void draw_grid(void)
 {
-	pp_grid_draw(view_count(), ui.sys_sel, &ui.sys_top, accent());
+	pp_grid_draw(view_count(), ui.sys_sel, &ui.sys_top);
 	draw_footer(home_hints(HOME_HINTS));
 }
 
@@ -2329,14 +2357,14 @@ static void draw_info_icon(int x, int y, int d, pp_px c)
 	pp_fill(sx, y + d * 5 / 12, t, d * 3 / 4 - d * 5 / 12, c); /* the stem */
 }
 
-/* Settings' tab bar (layout.h pp_layout.set): the tabs' names in a row, the one on show in the text colour over an
- * accent rule as high as the title bar's, the others dim; L1 and R1 at its ends in the hint colour, the names between
+/* Settings' tab bar (layout.h pp_layout.set): the tabs' names in a row, the one on show in the text colour over a
+ * line in the title line's colour as high as the title bar's, the others dim; L1 and R1 at its ends in the hint colour, the names between
  * them. Where they do not fit, they shift so that the tab on show is in the middle (as far as the ends allow), and a
  * name cut at an edge fades out over two columns, so that it does not read as a word. */
 static void draw_tab_bar(void)
 {
 	const int y0 = LAY.set.tab_y, h = LAY.set.tab_h, ty = y0 + LAY.set.tab_text_y, cw = BODY_CW;
-	pp_fill(0, y0 + h - 1, pp_screen.w, 1, PAL.bar); /* the bar's bottom edge */
+	pp_fill(0, y0 + h - 1, pp_screen.w, 1, ROLE.panel); /* the bar's bottom edge */
 	pp_px hb = hint_button();
 	pp_text(&pp_font_body, TEXT_X, ty, "L1", hb);
 	pp_text(&pp_font_body, pp_screen.w - TEXT_X - 2 * cw, ty, "R1", hb);
@@ -2360,10 +2388,10 @@ static void draw_tab_bar(void)
 		int x = x0 + at[i] - off;
 		if (!w[i] || x + w[i] <= x0 || x >= x1) continue;
 		const char *name = pp_tr(g_tab_names[i]);
-		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, name, strlen(name), i == cur ? PAL.text : PAL.dim);
+		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, name, strlen(name), i == cur ? ROLE.text : ROLE.text_dim);
 		if (i == cur) {
 			int ux = x > x0 ? x : x0, ux1 = x + w[i] < x1 ? x + w[i] : x1;
-			pp_fill(ux, y0 + h - LAY.accent_h, ux1 - ux, LAY.accent_h, accent());
+			pp_fill(ux, y0 + h - LAY.accent_h, ux1 - ux, LAY.accent_h, ROLE.title_line);
 		}
 	}
 	if (total <= room) return;
@@ -2373,7 +2401,7 @@ static void draw_tab_bar(void)
 		for (int y = y0; y < y0 + h - 1; y++)
 			for (int i = 0; i < fw; i++) {
 				int x = side == 0 ? x0 + i : x1 - 1 - i, t = 256 * i / fw; /* t: 0 at the edge */
-				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = PAL.bg;
+				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = ROLE.background;
 				unsigned r = (((bg >> 16) & 255) * (256 - t) + ((c >> 16) & 255) * t) >> 8;
 				unsigned g = (((bg >> 8) & 255) * (256 - t) + ((c >> 8) & 255) * t) >> 8;
 				unsigned bl = ((bg & 255) * (256 - t) + (c & 255) * t) >> 8;
@@ -2399,7 +2427,7 @@ static void draw_set_value(int y, const char *text, int selected, pp_px col)
 		pp_text(&pp_font_body, SET_VALUE_X, y, "<", col);
 		pp_text(&pp_font_body, SET_VALUE_X + (SET_VALUE_COLS - 1) * BODY_CW, y, ">", col);
 	}
-	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, accent());
+	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, ROLE.selected_row);
 }
 static void draw_settings(void)
 {
@@ -2411,43 +2439,43 @@ static void draw_settings(void)
 	}
 	if (pp_wsc_active()) { /* the Wi-Fi screen, or its keyboard */
 		draw_title(pp_wsc_title());
-		pp_wsc_draw(accent());
+		pp_wsc_draw();
 		draw_footer(pp_wsc_hints());
 		return;
 	}
 	if (pp_bsc_active()) {
 		draw_title(pp_bsc_title());
-		pp_bsc_draw(accent());
+		pp_bsc_draw();
 		draw_footer(pp_bsc_hints());
 		return;
 	}
 	if (pp_fsc_active()) { /* Files, or its keyboard */
 		draw_title(pp_fsc_title());
-		pp_fsc_draw(accent());
+		pp_fsc_draw();
 		draw_footer(pp_fsc_hints());
 		return;
 	}
 	if (pp_xsc_active()) {
 		draw_title(pp_xsc_title());
-		pp_xsc_draw(accent());
+		pp_xsc_draw();
 		draw_footer(pp_xsc_hints());
 		return;
 	}
 	if (pp_usc_active()) {
 		draw_title(pp_usc_title());
-		pp_usc_draw(accent());
+		pp_usc_draw();
 		draw_footer(pp_usc_hints());
 		return;
 	}
 	if (pp_nsc_active()) {
 		draw_title(pp_nsc_title());
-		pp_nsc_draw(accent());
+		pp_nsc_draw();
 		draw_footer(pp_nsc_hints());
 		return;
 	}
 	if (pp_itest_active()) {
 		draw_title(T("Input test"));
-		pp_itest_draw(accent());
+		pp_itest_draw();
 		draw_footer(T("Hold B  Back"));
 		return;
 	}
@@ -2462,14 +2490,14 @@ static void draw_settings(void)
 		int i = row_kind(SET_TOP + r);
 		int y = SET_LIST_Y + r * SET_ROW_H;
 		int selected = SET_TOP + r == SET_SEL;
-		pp_px col = selected ? PAL.sel_text : PAL.text;
-		pp_px vcol = selected ? PAL.sel_text : PAL.dim;
-		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, accent());
+		pp_px col = selected ? ROLE.selected_text : ROLE.text;
+		pp_px vcol = selected ? ROLE.selected_text : ROLE.text_dim;
+		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, ROLE.selected_row);
 		if (i >= ROW_HK(0) && i < ROW_HK_RESET) { /* a hotkey: its button, Not set or Other (dimmer) */
 			int v = ui.hk.value[i - ROW_HK(0)];
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_hk_label((enum pp_hk)(i - ROW_HK(0))), col);
 			snprintf(text, sizeof text, "  %s", pp_hk_value_name(v));
-			if (v < 0 && !selected) vcol = PAL.thumb;
+			if (v < 0 && !selected) vcol = ROLE.line;
 		} else if (i == ROW_HK_RESET) {
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, T("Reset to defaults"), col);
 			continue;
@@ -2504,7 +2532,7 @@ static void draw_settings(void)
 			pp_setting_value(ui.set, (enum pp_setting_id)i, value, sizeof value);
 			if (pp_setting_locked(ui.set, (enum pp_setting_id)i)) { /* its step cannot come: dimmed, no arrows */
 				snprintf(text, sizeof text, "  %s", value);
-				if (!selected) vcol = PAL.thumb;
+				if (!selected) vcol = ROLE.line;
 			} else if (selected) snprintf(text, sizeof text, "< %s >", value);
 			else snprintf(text, sizeof text, "  %s", value);
 		}
@@ -2513,7 +2541,7 @@ static void draw_settings(void)
 	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
 		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
 		int bar_y = SET_LIST_Y + (area - bar_h) * SET_TOP / (nrows - SET_VISIBLE);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
 	}
 	/* The selected row's hint, dim, above the footer; none for the others. */
 	int kind = row_kind(SET_SEL);
@@ -2569,8 +2597,8 @@ static void draw_settings(void)
 	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
 	                 : net_hint[0] ? net_hint : NULL;
 	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
-		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, PAL.dim);
-		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), PAL.dim);
+		draw_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, ROLE.text_dim);
+		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), ROLE.text_dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
 	                        kind == ROW_INPUT_TEST
@@ -2615,21 +2643,21 @@ static void read_memory(char *out, size_t len)
 static int about_row(int y, const char *label, const char *value)
 {
 	const int label_cols = about_label_cols(), x = TEXT_X + label_cols * BODY_CW, cols = FOOT_COLS - label_cols;
-	pp_text(&pp_font_body, TEXT_X, y, label, PAL.dim);
+	pp_text(&pp_font_body, TEXT_X, y, label, ROLE.text_dim);
 	size_t len = strlen(value);
 	if ((int)pp_utf8_cols(value, len) <= cols) {
-		pp_text(&pp_font_body, x, y, value, PAL.text);
+		pp_text(&pp_font_body, x, y, value, ROLE.text);
 		return y + LAY.lh;
 	}
 	size_t next, split = pp_text_break(value, len, (size_t)cols, &next);
 	const char *rest;
 	if (split) {
-		pp_text_n(&pp_font_body, x, y, cols, value, split, PAL.text);
+		pp_text_n(&pp_font_body, x, y, cols, value, split, ROLE.text);
 		rest = value + next;
 	} else {
-		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, PAL.text);
+		rest = pp_text_n(&pp_font_body, x, y, cols, value, len, ROLE.text);
 	}
-	pp_text_fit(&pp_font_body, x, y + LAY.lh, cols, rest, len - (size_t)(rest - value), PAL.text);
+	pp_text_fit(&pp_font_body, x, y + LAY.lh, cols, rest, len - (size_t)(rest - value), ROLE.text);
 	return y + 2 * LAY.lh;
 }
 
@@ -2658,16 +2686,62 @@ static void draw_about(void)
 
 static void draw_screen(void);
 
-/* Every screen but the first frame. The accent along the bottom of the title bar goes on last,
+/* The roles in force (ui_colours.h ROLE): Hangar's until the saved settings are in, and on a launch's and a resume's
+ * screens (black, as the game they lead into: Hangar's light text on them); else the theme's roles with Background
+ * and Accent colour (theme.h pp_roles_resolve), worked out again only when one of them changes. The theme's roles:
+ * its pack's values once read, else those kept in the settings (theme_roles), else Hangar's; a refused pack: Hangar's.
+ * Values read that differ from the kept ones go into the settings (theme_roles, theme_font), saved with the next
+ * write; Font at Theme takes a new body font at once. Background other than Theme: no background picture. */
+static void roles_in_force(void)
+{
+	static struct pp_roles hangar, last_theme;
+	static int have_hangar, last_bg = -2, last_ac = -2;
+	if (!have_hangar) {
+		pp_roles_hangar(&hangar);
+		have_hangar = 1;
+	}
+	struct pp_roles theme = hangar;
+	int bg = PP_SET_THEME, ac = PP_SET_THEME;
+	if (ui.theme_known && ui.set && !ui.launching[0]) {
+		bg = ui.set->background;
+		ac = ui.set->accent;
+		if (pack_dir()) {
+			theme_open(0);
+			const int st = pack_state();
+			if (st == CR_READY) {
+				const struct pp_thm *v = cr_values();
+				thm_roles(v, &theme);
+				if (!ui.set->theme_roles_ok || memcmp(&ui.set->theme_roles, &theme, sizeof theme)) {
+					ui.set->theme_roles = theme;
+					ui.set->theme_roles_ok = 1;
+				}
+				if (ui.set->theme_font != v->v[THM_FONT_BODY]) {
+					ui.set->theme_font = v->v[THM_FONT_BODY];
+					if (ui.set->font == PP_SET_THEME) pp_fonts_select(pp_settings_body_font(ui.set));
+				}
+			} else if (st != CR_REFUSED && ui.set->theme_roles_ok) {
+				theme = ui.set->theme_roles;
+			}
+		}
+		cr_plain_background(bg != PP_SET_THEME);
+	}
+	if (bg == last_bg && ac == last_ac && !memcmp(&theme, &last_theme, sizeof theme)) return;
+	struct pp_roles r;
+	pp_roles_resolve(&theme, bg, ac, &r);
+	pp_roles_use(&r);
+	last_theme = theme;
+	last_bg = bg;
+	last_ac = ac;
+}
+
+/* Every screen but the first frame. The title line along the bottom of the title bar goes on last,
  * and only once the saved choice is known, so that it never shows in another colour first.
  * The first frame (pp_ui_first_frame, drawn before the card is read) has none, and runs none
  * of this. */
 void pp_ui_draw(void)
 {
 	screen_layout();
-	/* The Background's palette once the saved settings are in. A launch's and a resume's screens are black, as the
-	 * game they lead into: the default palette's light text on them. */
-	pp_palette_use(ui.theme_known && ui.set && !ui.launching[0] ? ui.set->background : PP_BG_DEFAULT);
+	roles_in_force();
 	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
 		pp_sw_exit_draw();
 		return;
@@ -2685,7 +2759,7 @@ void pp_ui_draw(void)
 		return;
 	}
 	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
-	if (ui.launching[0] || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or accent rule */
+	if (ui.launching[0] || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or line */
 		draw_screen();
 		art_hold_check();
 		return;
@@ -2736,9 +2810,9 @@ void pp_ui_draw(void)
 			const int at = icon != ICON_NONE ? rx - 4 * BODY_CW : rx - 12 * s; /* the room's left edge */
 			draw_bt_icon(bt, at + (room - BT_ICON_W * s) / 2, LAY.title.y + LAY.status_icon_y);
 		}
-		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, PAL.text);
+		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, ROLE.text);
 	}
-	if (ui.theme_known) pp_fill(LAY.title.x, LAY.title.y + LAY.title.h - LAY.accent_h, LAY.title.w, LAY.accent_h, accent());
+	if (ui.theme_known) pp_fill(LAY.title.x, LAY.title.y + LAY.title.h - LAY.accent_h, LAY.title.w, LAY.accent_h, ROLE.title_line);
 }
 
 void pp_ui_set_wifi(const struct pp_wifi_summary *s) { ui.wifi = *s; }
@@ -2748,23 +2822,23 @@ static void draw_question(const char *q, const char *what, const char *hints)
 {
 	const struct pp_rect *d = &LAY.dialog;
 	const int qn = (int)pp_text_cols(q), wn = (int)pp_text_cols(what), hn = (int)pp_text_cols(hints);
-	pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
+	pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
 	const struct pp_font *tf = title_font(qn, d->w - 32), *lf = pp_layout_line_font(wn, d->w - 32);
-	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, PAL.text);
-	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, PAL.dim);
-	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), PAL.dim);
+	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, ROLE.text);
+	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
 }
 
 static void draw_screen(void)
 {
 	char title[300];
 	theme_refused_log();
-	pp_fill(0, 0, pp_screen.w, pp_screen.h, PAL.bg);
+	pp_fill(0, 0, pp_screen.w, pp_screen.h, ROLE.background);
 
 	if (ui.overlay == OV_POWERING) {
 		draw_title("PaperPlane");
 		draw_center(ui.restarting ? T("Restarting...") : T("Powering off..."), NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, PAL.bar);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, ROLE.panel);
 		return;
 	}
 	if (ui.launching[0] && ui.resuming) {
@@ -2778,7 +2852,7 @@ static void draw_screen(void)
 	if (ui.busy[0]) {
 		draw_title("PaperPlane");
 		draw_center(ui.busy, NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, PAL.bar);
+		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, ROLE.panel);
 		return;
 	}
 	int card = atomic_load(&pp_startup.card);
@@ -2794,7 +2868,7 @@ static void draw_screen(void)
 		draw_picker();
 	} else if (pp_sw_active()) {
 		draw_title(pp_tr(SW_TITLE));
-		pp_sw_draw(accent());
+		pp_sw_draw();
 		draw_footer(pp_sw_hints());
 	} else if (ui.settings_open) {
 		draw_settings();
@@ -2850,12 +2924,12 @@ static void draw_screen(void)
 	if (ui.overlay == OV_POWER) {
 		const struct pp_rect *d = &LAY.power;
 		int ty = d->y + LAY.power_row_y[0], hy = d->y + LAY.power_row_y[1];
-		pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
+		pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
 		const char *q = T("Power off?"), *power_hints = T("A Yes     X Restart     B No");
 		const int qn = (int)pp_text_cols(q), hn = (int)pp_text_cols(power_hints);
 		const struct pp_font *tf = title_font(qn, d->w - 32);
-		pp_text(tf, d->x + (d->w - qn * tf->w) / 2, ty + (pp_font_title.h - tf->h) / 2, q, PAL.text);
-		pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, hy, hn, power_hints, hint_button(), PAL.dim);
+		pp_text(tf, d->x + (d->w - qn * tf->w) / 2, ty + (pp_font_title.h - tf->h) / 2, q, ROLE.text);
+		pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, hy, hn, power_hints, hint_button(), ROLE.text_dim);
 	}
 	if (ui.overlay == OV_RA_RESET) draw_question(T("Reset RetroArch settings?"), T("Saved settings, overrides and remaps go."), T("A Yes     B No"));
 	if (ui.overlay == OV_HK_CAPTURE) draw_question(pp_hk_label((enum pp_hk)ui.hk_row), T("Press a button"), T("B Cancel"));
@@ -2897,7 +2971,7 @@ void pp_ui_settings_loaded(void)
 	ui.theme_known = 1;
 	/* The first start: the language list, then the theme picker; a settings file without a theme line: the picker. */
 	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open();
-	theme_open(1); /* Art Book Next: its theme file read now, on the loader thread, while the card's systems are read */
+	theme_open(1); /* a theme with a pack: its values read now, on the loader thread, while the card's systems are read */
 }
 int pp_ui_in_settings(void) { return ui.settings_open; }
 int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
@@ -2954,7 +3028,7 @@ int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic)
 			pp_ui_draw();
 			pp_frame = keep;
 		}
-		rc = pp_sw_exit_take(under, accent());
+		rc = pp_sw_exit_take(under);
 	}
 	pp_ui_switcher_close();
 	return rc;

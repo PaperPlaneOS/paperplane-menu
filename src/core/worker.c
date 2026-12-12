@@ -354,7 +354,7 @@ static int load_settings(const char *root, struct pp_settings *set)
 
 static void save_settings(const char *root, const struct pp_settings *set)
 {
-	char path[512], buf[512];
+	char path[512], buf[2048];
 	snprintf(path, sizeof path, "%s/PaperPlane/settings.txt", root);
 	int n = pp_settings_format(set, buf, sizeof buf);
 	if (n > 0 && write_file_atomic(path, buf, (size_t)n) == 0) pp_log_event("settings_saved", "bytes=%d", n);
@@ -806,7 +806,7 @@ static void *worker_main(void *arg)
 	/* The language's catalogue before the first screen with text (lang.h): English reads nothing. */
 	if (set.language != PP_LANG_EN) pp_lang_use(set.language); /* unreadable: English, the setting kept */
 	/* The chosen font's file mapped before the first screen with text (cellfont.h): Classic opens nothing. */
-	if (set.font != PP_FONT_CLASSIC) pp_cellfont_open(set.font); /* missing or refused: Classic, the setting kept */
+	if (pp_settings_body_font(&set) != PP_FONT_CLASSIC) pp_cellfont_open(pp_settings_body_font(&set)); /* missing or refused: Classic, the setting kept */
 	pp_brightness_set(set.brightness);
 	pp_startup.settings = set;
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */
@@ -831,10 +831,11 @@ static void *worker_main(void *arg)
 	pp_log_event("settings_loaded", "ms=%llu volume=%d brightness=%d screen_off_s=%d sleep_after_s=%d sleep_poweroff_s=%d power_button=%s game_video=%d game_video_audio=%d theme=%s background=%s accent=%s clock=%s time_zone=%s text_size=%s resume_game=%d game_switcher=%d font=%s",
 	             (unsigned long long)(pp_now_ms() - t_set), set.volume, set.brightness, set.screen_off_s,
 	             set.sleep_after_s, set.sleep_poweroff_s, set.power_button == PWR_OFF_NOW ? "off" : "ask",
-	             set.game_video, set.game_video_audio, pp_view_word(set.systems_view),
-	             pp_palettes[set.background].key, pp_themes[set.accent].key, set.clock == CLOCK_12 ? "12" : set.clock == CLOCK_OFF ? "off" : "24",
+	             set.game_video, set.game_video_audio, set.theme,
+	             set.background >= 0 ? pp_palettes[set.background].key : "theme", set.accent >= 0 ? pp_accents[set.accent].key : "theme",
+	             set.clock == CLOCK_12 ? "12" : set.clock == CLOCK_OFF ? "off" : "24",
 	             pp_zones[set.time_zone].id, set.text_size ? "large" : "normal", set.resume_game,
-	             set.game_switcher, pp_font_infos[set.font].word);
+	             set.game_switcher, set.font >= 0 ? pp_font_infos[set.font].word : "theme");
 	pp_log_event("ra_config", "saved=%d", atomic_load(&pp_startup.ra_saved));
 	wake_ui();
 
@@ -852,8 +853,9 @@ static void *worker_main(void *arg)
 		if (!scan) goto loop; /* the menu powers off now: its log and settings only */
 	}
 
-	/* A carousel theme: the systems' lists wait for the carousel's first pictures (pp_worker_art_in). */
-	if (pp_view_carousel(set.systems_view)) {
+	/* A theme with a pack: the systems' lists wait for its home view's first pictures (pp_worker_art_in; released at
+	 * once where the home view is not the pack's own). */
+	if (!pp_theme_is_hangar(set.theme)) {
 		pthread_mutex_lock(&g_m);
 		g_hold = 1;
 		g_hold_t0 = pp_now_ms();

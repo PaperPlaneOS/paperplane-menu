@@ -711,7 +711,7 @@ def _first_boot_two(c):
     """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid gives its home screen."""
     all_systems(c)
     previews(c, carousel=False)
-    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # the folders missing (settings.h pp_view_absent)
+    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # the folders missing (settings.h pp_theme_absent)
     return OPEN + "snap picker\npress A\nsnap home\nquit\n"
 
 
@@ -781,7 +781,7 @@ def _artbook_test_mark(c):
 @scene("artbook-refused")
 def _artbook_refused(c):
     artbook_card(c)
-    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # no theme file: refused, Hangar - List's screen
+    c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # no pack: refused, Hangar - List's screen
     return THEME_OPEN + "snap list\nquit\n"
 
 
@@ -839,9 +839,12 @@ def _pixel_test_mark(c):
 
 @scene("accents")
 def _accents(c):
+    """Settings > Accent colour from Green round the values: Amber, Rose, Violet, Theme (the theme's: Hangar's green),
+    Blue, Teal; the home screen, a game list and the power dialog in Teal."""
     c.power_ask = True
     few_systems(c)
-    snaps = "".join(f"press RIGHT\nsnap accent{i}\n" for i in range(1, 6))
+    c.settings("accent=green\n")
+    snaps = "".join(f"press RIGHT\nsnap accent{i}\n" for i in range(1, 7))
     return (OPEN + c.settings_row("accent") + "snap accent0\n" + snaps + "press B\nsnap list-violet\n"
             "press A\nwait\nsnap games-violet\npress B\n" + HOLD_POWER + "snap power-violet\nquit\n")
 
@@ -2371,7 +2374,7 @@ def base_env():
     e.update(ASAN_OPTIONS="detect_leaks=0:abort_on_error=0", MALLOC_ARENA_MAX="1", LANG="C", LC_ALL="C")
     if FAKE_SIZE:
         e["PP_FAKE_SIZE"] = FAKE_SIZE
-    e["PP_THEMES_DIR"] = THEMES_DIR  # the carousel themes' folders (scripts/build_theme.py)
+    e["PP_THEMES_DIR"] = THEMES_DIR  # the built-in themes' folders of packs (scripts/build_theme.py)
     e["PP_CJK_FONT"] = CJK_FONT  # the Chinese glyphs (scripts/build_cjk.py)
     e["PP_FONT_DIR"] = FONT_DIR  # the cell fonts (scripts/build_fonts.py)
     return e

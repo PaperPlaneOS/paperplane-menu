@@ -45,7 +45,7 @@ int pp_nsc_timeout(uint64_t now);
 const char *pp_nsc_title(void);
 const char *pp_nsc_hints(void);
 /* Everything between the title bar and the footer, and a question over it. */
-void pp_nsc_draw(pp_px accent);
+void pp_nsc_draw(void);
 /* Closed from outside (a sleep is not one: the screen stays open across it). */
 void pp_nsc_close(void);
 

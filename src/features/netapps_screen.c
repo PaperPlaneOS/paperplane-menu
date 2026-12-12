@@ -746,25 +746,25 @@ const char *pp_nsc_hints(void)
 
 /* ---- drawing ---- */
 
-/* A row: the label left, the value right (in the accent's highlight when selected). */
-static void draw_row(int y, const char *label, size_t label_bytes, int label_cols, const char *value, int sel, pp_px accent, pp_px vcol)
+/* A row: the label left, the value right (in the selected row's colour when selected). */
+static void draw_row(int y, const char *label, size_t label_bytes, int label_cols, const char *value, int sel, pp_px vcol)
 {
-	if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, accent);
-	pp_px fg = sel ? PAL.sel_text : PAL.text;
-	if (sel) pp_marquee_text(TEXT_X, y + LAY.row_text_y, label_cols, label, label_bytes, fg, accent);
+	if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+	pp_px fg = sel ? ROLE.selected_text : ROLE.text;
+	if (sel) pp_marquee_text(TEXT_X, y + LAY.row_text_y, label_cols, label, label_bytes, fg, ROLE.selected_row);
 	else pp_text_fit(&pp_font_body, TEXT_X, y + LAY.row_text_y, label_cols, label, label_bytes, fg);
 	if (value && value[0])
 		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_utf8_cols(value, strlen(value)) * CW, y + LAY.row_text_y,
-		        value, sel ? PAL.sel_text : vcol);
+		        value, sel ? ROLE.selected_text : vcol);
 }
 
-static void draw_switch(const char *label, pp_px accent, int sel)
+static void draw_switch(const char *label, int sel)
 {
 	char text[48];
-	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, accent);
-	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, label, sel ? PAL.sel_text : PAL.text);
+	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, ROLE.selected_row);
+	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, label, sel ? ROLE.selected_text : ROLE.text);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? PAL.sel_text : PAL.dim);
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? ROLE.selected_text : ROLE.text_dim);
 }
 
 static void draw_status(const char *line, int warn)
@@ -772,7 +772,7 @@ static void draw_status(const char *line, int warn)
 	if (!line[0]) return;
 	line = pp_tr(line);
 	const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(line), pp_screen.w - 2 * TEXT_X);
-	pp_text(f, TEXT_X, STATUS_Y, line, warn ? PAL.warn : PAL.text);
+	pp_text(f, TEXT_X, STATUS_Y, line, warn ? ROLE.warning : ROLE.text);
 }
 
 /* A QR code of text, centred in the square at x, y of side px (white, with its quiet zone). */
@@ -801,7 +801,7 @@ static void centred(const struct pp_font *f, int y, const char *s, pp_px c)
 }
 
 /* The question dialog (layout.h), as Bluetooth's: the title cut to fit, a second line, the answers. */
-static void draw_ask(pp_px accent)
+static void draw_ask(void)
 {
 	char title[PP_SYNC_TEXT * 2 + 32];
 	const char *what = NULL;
@@ -814,51 +814,51 @@ static void draw_ask(pp_px accent)
 	}
 	const struct pp_rect *d = &LAY.dialog;
 	pp_marquee_hide();
-	pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
+	pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
 	int cols = (int)pp_utf8_cols(title, strlen(title));
 	if (cols > ASK_COLS) cols = ASK_COLS;
 	pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], ASK_COLS, title, strlen(title),
-	            PAL.text);
+	            ROLE.text);
 	if (what) {
 		const int what_cols = (int)pp_text_cols(what);
 		const struct pp_font *lf = pp_layout_line_font(what_cols, d->w - 32);
-		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, PAL.dim);
+		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
 	}
 	const char *yes_no = pp_tr(YES_NO);
 	const int yn_cols = (int)pp_text_cols(yes_no);
-	pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no, pp_theme_hint(accent),
-	              PAL.dim);
+	pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no, ROLE.hint_key,
+	              ROLE.text_dim);
 }
 
-static void draw_ts(pp_px accent)
+static void draw_ts(void)
 {
 	int warn;
-	draw_switch("Tailscale", accent, 1);
+	draw_switch("Tailscale", 1);
 	draw_status(ts_line(&warn), warn);
 	enum ts_view v = ts_view();
 	if (v == TV_SIGN_IN && n.ts.login_url[0]) {
 		int side = ts_qr_side(), cols = ts_left_cols(), y = BODY_Y + LAY.row_text_y;
 		const char *link = n.ts.login_url + strlen("https://");
-		pp_text(&pp_font_body, TEXT_X, y, T("Scan to sign in"), PAL.text);
+		pp_text(&pp_font_body, TEXT_X, y, T("Scan to sign in"), ROLE.text);
 		y += 2 * LAY.lh;
 		const char *tail = strstr(link, "/a/");
 		if ((int)strlen(link) <= cols || !tail) {
-			pp_text_fit(&pp_font_body, TEXT_X, y, cols, link, strlen(link), PAL.dim);
+			pp_text_fit(&pp_font_body, TEXT_X, y, cols, link, strlen(link), ROLE.text_dim);
 		} else { /* after "/a/" on a line of its own */
-			pp_text_fit(&pp_font_body, TEXT_X, y, cols, link, (size_t)(tail + 3 - link), PAL.dim);
-			pp_text_fit(&pp_font_body, TEXT_X, y + LAY.lh, cols, tail + 3, strlen(tail + 3), PAL.dim);
+			pp_text_fit(&pp_font_body, TEXT_X, y, cols, link, (size_t)(tail + 3 - link), ROLE.text_dim);
+			pp_text_fit(&pp_font_body, TEXT_X, y + LAY.lh, cols, tail + 3, strlen(tail + 3), ROLE.text_dim);
 		}
 		draw_qr(n.ts.login_url, pp_screen.w - TEXT_X - side, BODY_Y, side);
 	} else if (v == TV_CONNECTED || v == TV_WAITING) {
 		const int cols = (pp_screen.w - 2 * TEXT_X) / CW;
 		const char *name = n.ts.name;
-		pp_text(&pp_font_body, TEXT_X, BODY_Y + LAY.row_text_y, T("Name"), PAL.text);
+		pp_text(&pp_font_body, TEXT_X, BODY_Y + LAY.row_text_y, T("Name"), ROLE.text);
 		int nc = (int)pp_utf8_cols(name, strlen(name));
 		if (nc > cols - 10) nc = cols - 10;
-		pp_text_fit(&pp_font_body, pp_screen.w - TEXT_X - nc * CW, BODY_Y + LAY.row_text_y, nc, name, strlen(name), PAL.dim);
+		pp_text_fit(&pp_font_body, pp_screen.w - TEXT_X - nc * CW, BODY_Y + LAY.row_text_y, nc, name, strlen(name), ROLE.text_dim);
 		if (v == TV_CONNECTED && n.ts.address[0]) {
-			pp_text(&pp_font_body, TEXT_X, BODY_Y + ROW_H + LAY.row_text_y, T("Address"), PAL.text);
-			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(n.ts.address) * CW, BODY_Y + ROW_H + LAY.row_text_y, n.ts.address, PAL.dim);
+			pp_text(&pp_font_body, TEXT_X, BODY_Y + ROW_H + LAY.row_text_y, T("Address"), ROLE.text);
+			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)strlen(n.ts.address) * CW, BODY_Y + ROW_H + LAY.row_text_y, n.ts.address, ROLE.text_dim);
 		}
 	}
 }
@@ -881,10 +881,10 @@ static void sync_values(char *folders, char *devices, size_t cap)
 	else if (connected) snprintf(devices, cap, TN("%d connected", "%d connected", connected), connected);
 }
 
-static void draw_sync(pp_px accent)
+static void draw_sync(void)
 {
 	int warn;
-	draw_switch("Syncthing", accent, n.sel == 0);
+	draw_switch("Syncthing", n.sel == 0);
 	draw_status(sync_line(&warn), warn);
 	if (page_rows() <= 1) return;
 	char fv[64], dv[64];
@@ -893,7 +893,7 @@ static void draw_sync(pp_px accent)
 	const char *values[SYNC_ROWS] = { "", fv, dv, "" };
 	for (int r = 0; r < SYNC_ROWS; r++) {
 		const char *label = pp_tr(labels[r]);
-		draw_row(BODY_Y + r * ROW_H, label, strlen(label), NAME_COLS, values[r], n.sel == r + 1, accent, PAL.dim);
+		draw_row(BODY_Y + r * ROW_H, label, strlen(label), NAME_COLS, values[r], n.sel == r + 1, ROLE.text_dim);
 	}
 }
 
@@ -903,17 +903,17 @@ static void draw_scroll(int rows)
 	int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / rows;
 	if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 	int bar_y = LIST_Y + (area - bar_h) * n.top / (rows - LIST_ROWS);
-	pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
+	pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
 }
 
-static void draw_folders(pp_px accent)
+static void draw_folders(void)
 {
 	char value[48];
 	for (int r = 0; r < LIST_ROWS && n.top + r < n.nfrows; r++) {
 		const struct frow *f = &n.frows[n.top + r];
 		int sel = n.sel == n.top + r, on;
 		const char *label;
-		pp_px vcol = PAL.dim;
+		pp_px vcol = ROLE.text_dim;
 		if (f->kind == FR_OFFER) {
 			const struct pp_sync_offer *o = &scr()->offers[f->idx];
 			label = o->label;
@@ -930,17 +930,17 @@ static void draw_folders(pp_px accent)
 			}
 			snprintf(value, sizeof value, sel ? "< %s >" : "%s", on ? FOLDER_ON : FOLDER_OFF);
 		}
-		draw_row(LIST_Y + r * ROW_H, label, strlen(label), NAME_COLS, value, sel, accent, vcol);
+		draw_row(LIST_Y + r * ROW_H, label, strlen(label), NAME_COLS, value, sel, vcol);
 	}
 	draw_scroll(n.nfrows);
 }
 
-static void draw_devices(pp_px accent)
+static void draw_devices(void)
 {
 	if (!n.ndrows) {
 		const char *msg = T("No devices");
 		const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(msg), pp_screen.w - 2 * TEXT_X);
-		centred(f, LAY.msg_y, msg, PAL.dim);
+		centred(f, LAY.msg_y, msg, ROLE.text_dim);
 		return;
 	}
 	for (int r = 0; r < LIST_ROWS && n.top + r < n.ndrows; r++) {
@@ -949,8 +949,8 @@ static void draw_devices(pp_px accent)
 		int sel = n.sel == n.top + r;
 		const char *tag = d->asking ? (hidden("pair", dev->id, NULL) ? T("Paired") : T("New"))
 		                  : dev->connected ? T("Connected") : T("Paired");
-		draw_row(LIST_Y + r * ROW_H, dev->name, strlen(dev->name), NAME_COLS, tag, sel, accent,
-		         !d->asking && dev->connected ? PAL.charge : PAL.dim);
+		draw_row(LIST_Y + r * ROW_H, dev->name, strlen(dev->name), NAME_COLS, tag, sel,
+		         !d->asking && dev->connected ? ROLE.charging : ROLE.text_dim);
 	}
 	draw_scroll(n.ndrows);
 }
@@ -959,13 +959,13 @@ static void draw_device_id(void)
 {
 	const char *id = scr()->me;
 	int y = VALUES_Y, cols = (QR_X - TEXT_X - TEXT_X) / CW;
-	pp_text_fit(&pp_font_body, TEXT_X, y, cols, scr()->name, strlen(scr()->name), PAL.text);
+	pp_text_fit(&pp_font_body, TEXT_X, y, cols, scr()->name, strlen(scr()->name), ROLE.text);
 	/* The ID in groups of 7, two groups a line, each group's dash kept at the line's end. */
 	size_t len = strlen(id);
 	y += 2 * LAY.lh;
 	for (size_t at = 0; at < len; at += 16, y += LAY.lh) {
 		size_t k = len - at < 16 ? len - at : 16;
-		pp_text_fit(&pp_font_body, TEXT_X, y, cols, id + at, k, PAL.text);
+		pp_text_fit(&pp_font_body, TEXT_X, y, cols, id + at, k, ROLE.text);
 	}
 	draw_qr(id, QR_X, QR_Y, QR_BOX);
 }
@@ -974,36 +974,36 @@ static void draw_web(void)
 {
 	char addr[80];
 	if (!n.wifi.connected) {
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), PAL.text);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), ROLE.text);
 		return;
 	}
 	int iplen = (int)strcspn(n.wifi.ip, "/");
 	snprintf(addr, sizeof addr, "https://%.*s:%d", iplen, n.wifi.ip, GUI_PORT);
 	const char *user = scr()->user[0] ? scr()->user : "paperplane";
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), PAL.dim);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LAY.xfer.text_cols, addr, strlen(addr), PAL.text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), PAL.dim);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, user, strlen(user), PAL.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), ROLE.text_dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LAY.xfer.text_cols, addr, strlen(addr), ROLE.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), ROLE.text_dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, user, strlen(user), ROLE.text);
 	if (scr()->default_password) { /* changed on the web page: not shown */
-		pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), PAL.dim);
+		pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), ROLE.text_dim);
 		pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, WEB_PASSWORD,
-		            strlen(WEB_PASSWORD), PAL.text);
+		            strlen(WEB_PASSWORD), ROLE.text);
 	}
 	draw_qr(addr, QR_X, QR_Y, QR_BOX);
 }
 
-void pp_nsc_draw(pp_px accent)
+void pp_nsc_draw(void)
 {
 	switch (n.page) {
-	case PG_TS: draw_ts(accent); break;
-	case PG_SYNC: draw_sync(accent); break;
-	case PG_FOLDERS: draw_folders(accent); break;
-	case PG_DEVICES: draw_devices(accent); break;
+	case PG_TS: draw_ts(); break;
+	case PG_SYNC: draw_sync(); break;
+	case PG_FOLDERS: draw_folders(); break;
+	case PG_DEVICES: draw_devices(); break;
 	case PG_DEVICE_ID: draw_device_id(); break;
 	case PG_WEB: draw_web(); break;
 	default: break;
 	}
-	if (n.ask) draw_ask(accent);
+	if (n.ask) draw_ask();
 }
 
 int pp_nsc_nav(long long *v)

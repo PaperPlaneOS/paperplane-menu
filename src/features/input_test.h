@@ -97,7 +97,7 @@ int pp_itest_poll(uint64_t now);
  * stick frames, only B's hold and a test boot's line. */
 int pp_itest_timeout(uint64_t now, int screen_off);
 /* The screen between the title bar and the footer (ui.c draws those: "Input test", "Hold B  Back"). */
-void pp_itest_draw(pp_px accent);
+void pp_itest_draw(void);
 /* Host tests: this screen's layout at the screen's size and step, with both sticks, their widest values and every
  * button a device of this platform can have (ui.c pp_ui_layout_check). */
 int pp_itest_layout_check(char *why, size_t whylen);

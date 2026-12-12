@@ -34,11 +34,14 @@ int main(void)
 	test_settings_view_accent();
 	test_settings_theme();
 	test_settings_theme_saved();
-	test_themefile();
-	test_themefile_row();
+	test_themev2();
+	test_themev2_hangar();
 	test_themepack();
 	test_themes();
 	test_palettes();
+	test_hint_rule();
+	test_roles_derive();
+	test_roles_resolve();
 	test_hints();
 	test_grid_nav();
 	test_icons();

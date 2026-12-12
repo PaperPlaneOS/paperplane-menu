@@ -5,11 +5,16 @@
 
 #include <stddef.h>
 
+#include "theme.h"
+
 enum pp_power_button { PWR_ASK = 0, PWR_OFF_NOW = 1 };
 enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
-/* The systems page's look, Settings > Theme: "Hangar - List" (the list), "Hangar - Grid" (the grid), or a carousel
- * theme drawn from its folder (src/features/carousel.h): "Art Book Next" or "Pixel". */
-enum pp_view { VIEW_LIST = 0, VIEW_GRID = 1, VIEW_ARTBOOK = 2, VIEW_PIXEL = 3, PP_VIEW_COUNT };
+/* Settings > Theme holds a theme's id: its folder's name, 1..PP_THEME_ID_MAX of a-z 0-9 "-" (pp_theme_id_ok).
+ * Hangar - List and Hangar - Grid are built in (no folder); Art Book Next and Pixel are built-in themes with a folder
+ * of packs on the image (PP_THEMES_DIR). */
+#define PP_THEME_ID_MAX 32
+#define PP_THEME_HANGAR_LIST "hangar-list"
+#define PP_THEME_HANGAR_GRID "hangar-grid"
 /* Settings > PSP emulator: "Standalone" (PPSSPP's own program, src/features/psp_sa.h; the default) or "RetroArch"
  * (PPSSPP's libretro core). An image without the program hides the row and runs PSP games in RetroArch. */
 enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
@@ -30,11 +35,20 @@ struct pp_settings {
 	int time_zone;        /* an index into pp_zones (tz.h): "Time zone" */
 	int game_video;       /* "Show game video": play a game's clip in the art area. 1 on */
 	int game_video_audio; /* "Game video audio": with its sound. 1 on (the default) */
-	int systems_view;     /* enum pp_view: "Theme", the systems page's look */
-	int background;       /* "Background": an index into pp_palettes (theme.h), the palette of every colour but the
-	                         accent's */
-	int accent;           /* "Accent colour": an index into pp_themes (theme.h) */
-	int font;             /* "Font": enum pp_font_id (cellfont.h), Ubuntu by default */
+	char theme[PP_THEME_ID_MAX + 4]; /* "Theme": the theme's id (hangar-list by default) */
+	int background;       /* "Background": PP_SET_THEME (the theme's base roles and background pictures, the default)
+	                         or an index into pp_palettes (theme.h) */
+	int accent;           /* "Accent colour": PP_SET_THEME (the theme's accent family, the default) or an index into
+	                         pp_accents (theme.h) */
+	int font;             /* "Font": PP_SET_THEME (the theme's body font, the default) or enum pp_font_id
+	                         (cellfont.h) */
+	/* The theme's own roles and body font (theme_roles, theme_font in the file), kept so that a themed screen draws
+	 * from the first frame after the settings without reading the theme: theme_roles_ok 0 until known (a new theme,
+	 * or none in the file), theme_font -1. Written with the other settings for a theme other than Hangar; updated
+	 * from the theme's pack when it is read (ui.c), never written for that alone. */
+	struct pp_roles theme_roles;
+	int theme_roles_ok;
+	int theme_font;
 	int text_size;        /* "Text size": Normal 0 (the device's base step, device_facts.h PP_TEXT_SIZE)
 	                         or Large 1 (one step more) */
 	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Power off delay's alarm
@@ -64,8 +78,8 @@ void pp_settings_defaults(struct pp_settings *s);
  * are dropped on the next write. A sleep_poweroff_s that is not one of the choices moves to the
  * nearest, a tie to the shorter: 6 h becomes 4 h, 24 h becomes 8 h. */
 int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
-/* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with one of the three words (the
- * first start's theme picker shows without one: theme_picker.h). */
+/* pp_settings_parse's result: the lines it took, as bits. PP_READ_THEME: a theme line with a theme id (the first start's
+ * theme picker shows without one: theme_picker.h). */
 #define PP_READ_THEME 1
 /* PP_READ_LANGUAGE: a language line with a language the menu has (the first start's language list shows without one,
  * before the theme picker). */
@@ -81,10 +95,11 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
-/* Backgrounds add background (a palette's key, theme.h): a file without it has Charcoal. */
-/* A file without game_video, game_video_audio (on | off), theme (hangar-list | hangar-grid | art-book-next | pixel),
- * accent (a preset's key, theme.h) or text_size (normal | large) gets its default (text_size: Normal); nothing
- * else in it changes. */
+/* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
+ * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
+ * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
+/* A file without game_video, game_video_audio (on | off) or text_size (normal | large) gets its default (text_size:
+ * Normal); nothing else in it changes. */
 /* The whole file. Returns its length, or -1 if it does not fit. */
 int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 
@@ -105,25 +120,41 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
  * sound's as "Off": pp_setting_value), and it does not step (pp_setting_step); its own value stays as it was and shows
  * again when that row has a time. */
 int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
-/* The Theme setting's value as shown ("Hangar - List"), and its word in settings.txt ("hangar-list"). A theme's
- * display name is in this one place (settings.c) and, where it is translated, in the catalogues. */
-const char *pp_view_name(int view);
-/* The carousel themes' folders on the image, each named by its word (scripts/make_frontend.py); PP_THEMES_DIR on the
+/* A theme id as settings.txt holds it: 1..PP_THEME_ID_MAX of a-z 0-9 "-". */
+int pp_theme_id_ok(const char *id);
+/* 1 for Hangar - List and Hangar - Grid (built in, no pack). */
+int pp_theme_is_hangar(const char *id);
+/* The theme's name as Settings shows it: a built-in theme's ("Hangar - List"; Pixel's translated, a working name), in
+ * this one place and, where translated, in the catalogues; "" for an id the menu does not know. */
+const char *pp_theme_name(const char *id);
+/* The built-in themes' folders on the image, each named by its id (scripts/make_frontend.py); PP_THEMES_DIR on the
  * host. A build without a theme (scripts/frontend.sh PP_ART_BOOK_NEXT=0, PP_PIXEL=0, PP_NONCOMMERCIAL=0) has no folder
  * of it. */
 #define PP_THEMES_DIR "/frontend/paperplane/themes"
-/* 1 for a carousel theme (drawn from its folder), 0 for the Hangar views. */
-int pp_view_carousel(int view);
-/* A carousel theme's folder: PP_THEMES_DIR (or the host's PP_THEMES_DIR) and its word; "" for a Hangar view. */
-const char *pp_view_dir(int view);
-/* 1 when a carousel theme's folder is missing: the Theme setting then skips it, and a saved one shows as Hangar - List,
- * the screen it gives without its folder. 0 (offered) for every view until pp_themes_look. */
-int pp_view_absent(int view);
-/* Once, after the first frame (main.c): one stat of each carousel theme's folder. On the host without PP_THEMES_DIR
+/* A theme's folder of packs ("<dir>/<id>", its <W>x<H>.pack in it); "" for Hangar and for an id the menu does not
+ * know. */
+const char *pp_theme_dir(const char *id);
+/* 1 when a theme cannot be shown: an id the menu does not know, or a theme whose folder is missing. The Theme setting
+ * then skips it, and a saved one shows as Hangar - List, the screen it gives without its folder. A built-in theme
+ * with a folder is offered until pp_themes_look. */
+int pp_theme_absent(const char *id);
+/* Once, after the first frame (main.c): one stat of each built-in theme's folder. On the host without PP_THEMES_DIR
  * every theme is offered (the tests' default). */
 void pp_themes_look(void);
-const char *pp_view_word(int view);
-/* One step up (dir 1) or down (dir -1), stopping at the ends; none on a locked row. Returns 1 if it changed. */
+/* The themes Settings offers, in order (Hangar - List, Hangar - Grid, Art Book Next, Pixel; absent ones skipped):
+ * how many, and the id of the i-th. */
+int pp_theme_count(void);
+const char *pp_theme_at(int i);
+/* The theme in force: s->theme, or Hangar - List when that one is absent. */
+const char *pp_theme_shown(const struct pp_settings *s);
+/* Chooses a theme: its id, Background, Accent colour and Font back to Theme, and the theme's own roles and body
+ * font not known until its pack is read (theme_roles_ok 0, theme_font -1). */
+void pp_settings_set_theme(struct pp_settings *s, const char *id);
+/* The body font in force (enum pp_font_id): Font's, or with Font at Theme the theme's (Hangar's and an unknown one:
+ * Ubuntu). */
+int pp_settings_body_font(const struct pp_settings *s);
+/* One step up (dir 1) or down (dir -1), stopping at the ends; none on a locked row. Returns 1 if it changed. Theme,
+ * Background, Accent colour and Font go round; Theme's step chooses the theme as pp_settings_set_theme does. */
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir);
 
 #endif

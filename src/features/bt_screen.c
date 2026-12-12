@@ -344,7 +344,7 @@ static const char *status_line(int *warn)
 	return "";
 }
 
-static void draw_list(pp_px accent)
+static void draw_list(void)
 {
 	char name[PP_BT_NAME_MAX + 1];
 	if (!bt_on() || s.pend == PEND_OFF) return;
@@ -352,21 +352,21 @@ static void draw_list(pp_px accent)
 		const char *msg = pp_tr(EMPTY);
 		int cols = (int)pp_text_cols(msg);
 		const struct pp_font *f = pp_layout_line_font(cols, pp_screen.w - 2 * TEXT_X);
-		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, PAL.dim);
+		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, ROLE.text_dim);
 		return;
 	}
 	for (int r = 0; r < LIST_ROWS && s.top + r < s.n; r++) {
 		const struct pp_bt_dev *d = &s.devs[s.top + r];
 		int y = LIST_Y + r * ROW_H;
 		int sel = s.sel == s.top + r + 1;
-		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, accent);
-		pp_px fg = sel ? PAL.sel_text : PAL.text;
+		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+		pp_px fg = sel ? ROLE.selected_text : ROLE.text;
 		size_t nb = pp_bt_name_text(&d->name, name, sizeof name);
-		if (sel) pp_marquee_text(NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg, accent);
+		if (sel) pp_marquee_text(NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg, ROLE.selected_row);
 		else pp_text_fit(&pp_font_body, NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg);
 		const char *tag = "";
-		pp_px tc = sel ? PAL.sel_text : PAL.dim;
-		if (d->paired && d->input) { tag = T("Connected"); if (!sel) tc = PAL.charge; }
+		pp_px tc = sel ? ROLE.selected_text : ROLE.text_dim;
+		if (d->paired && d->input) { tag = T("Connected"); if (!sel) tc = ROLE.charging; }
 		else if (d->paired) tag = T("Paired");
 		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, y + LAY.row_text_y, tag, tc);
 	}
@@ -374,43 +374,43 @@ static void draw_list(pp_px accent)
 		int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / s.n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * s.top / (s.n - LIST_ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, PAL.thumb);
+		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
 	}
 }
 
-void pp_bsc_draw(pp_px accent)
+void pp_bsc_draw(void)
 {
 	char text[128], name[PP_BT_NAME_MAX + 1];
 	/* The switch. */
 	int sel = s.sel == 0;
-	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, accent);
-	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Bluetooth", sel ? PAL.sel_text : PAL.text);
+	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, ROLE.selected_row);
+	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Bluetooth", sel ? ROLE.selected_text : ROLE.text);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
-	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? PAL.sel_text : PAL.dim);
+	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? ROLE.selected_text : ROLE.text_dim);
 	int warn;
 	const char *line = status_line(&warn);
 	if (line[0]) {
 		const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(line), pp_screen.w - 2 * TEXT_X);
-		pp_text(f, TEXT_X, STATUS_Y, line, warn ? PAL.warn : PAL.text);
+		pp_text(f, TEXT_X, STATUS_Y, line, warn ? ROLE.warning : ROLE.text);
 	}
-	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, PAL.thumb);
-	draw_list(accent);
+	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, ROLE.line);
+	draw_list();
 	if (s.forget_ask) { /* the question dialog (layout.h), as Wi-Fi's */
 		const struct pp_rect *d = &LAY.dialog;
 		pp_marquee_hide();
 		size_t nb = pp_bt_name_text(&s.forget_name, name, sizeof name);
-		pp_fill(d->x, d->y, d->w, d->h, PAL.bar);
+		pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
 		snprintf(text, sizeof text, T("Forget %.*s?"), (int)nb, name);
 		int cols = (int)pp_utf8_cols(text, strlen(text));
 		if (cols > FORGET_COLS) cols = FORGET_COLS;
 		pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], FORGET_COLS, text,
-		            strlen(text), PAL.text);
+		            strlen(text), ROLE.text);
 		const char *what = pp_tr(FORGET_WHAT), *yes_no = pp_tr(YES_NO);
 		const int what_cols = (int)pp_text_cols(what), yn_cols = (int)pp_text_cols(yes_no);
 		const struct pp_font *lf = pp_layout_line_font(what_cols, d->w - 32);
-		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, PAL.dim);
+		pp_text(lf, d->x + (d->w - what_cols * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
 		pp_hints_draw(&pp_font_body, d->x + (d->w - yn_cols * CW) / 2, d->y + LAY.dialog_row_y[2], yn_cols, yes_no,
-		              pp_theme_hint(accent), PAL.dim);
+		              ROLE.hint_key, ROLE.text_dim);
 	}
 }
 

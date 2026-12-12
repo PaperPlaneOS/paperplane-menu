@@ -39,7 +39,7 @@ void pp_fsc_abort(int timeout_ms);
 const char *pp_fsc_title(void);
 const char *pp_fsc_hints(void);
 /* Everything between the title bar and the footer, and any dialog over it. */
-void pp_fsc_draw(pp_px accent);
+void pp_fsc_draw(void);
 
 /* Host tests: this screen's layout rules at the screen's size (ui.c pp_ui_layout_check). */
 int pp_fsc_layout_check(char *why, size_t whylen);

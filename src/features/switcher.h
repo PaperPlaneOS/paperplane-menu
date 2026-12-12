@@ -7,7 +7,7 @@
  * Layout, from the menu's layout in force (title bar, footer, body font): the selected picture fits a box as wide as
  * 60 % of the screen (76 % where the screen is narrower than 4:3) and as tall as the room between the title bar and
  * the two text lines under it allows (SW_TOP_PAD above the block and below it); the game's aspect (its shown size's,
- * where known), never larger than it was shown on this screen; a SW_BORDER px accent border. Its neighbours: 3/4 of
+ * where known), never larger than it was shown on this screen; a SW_BORDER px border in the selected row's colour. Its neighbours: 3/4 of
  * its height, their own aspect, at SW_SIDE_TINT / 256 of their brightness, SW_SIDE_GAP px from the border, cut by the
  * screen's sides.
  * Under it the name (cut with "..." to the picture's width) and "<system>  <n>/<total>" in grey; the block centred
@@ -75,7 +75,7 @@ int pp_sw_active(void);
 int pp_sw_nav(long long *v);
 enum pp_sw_act pp_sw_key(enum pp_btn b);
 /* Between the title bar and the footer, in pp_frame. */
-void pp_sw_draw(pp_px accent);
+void pp_sw_draw(void);
 const char *pp_sw_hints(void);
 /* The selected game, for a launch: its entry, its system, its name as shown and a copy of its frame (frame->px
  * allocated, the caller frees it; NULL when there is none; frame NULL: no copy). 0, or -1 when no game is selected. */
@@ -105,7 +105,7 @@ int pp_sw_settled(void);
  * pp_sw_exit_draw: the frame now into pp_frame. pp_sw_exit_kind: 1 zoom, 2 fade, 0 none (or the screen's size has
  * changed since the hold). */
 void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic);
-int pp_sw_exit_take(pp_px *under, pp_px accent);
+int pp_sw_exit_take(pp_px *under);
 void pp_sw_exit_start(void);
 int pp_sw_exit_running(void);
 void pp_sw_exit_draw(void);

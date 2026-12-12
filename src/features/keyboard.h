@@ -52,7 +52,7 @@ long long pp_kb_nav(const struct pp_kb *kb);
 int pp_kb_current(const struct pp_kb *kb, int *special);
 /* The characters of a row in the current layer (rows 0-3), for drawing and tests. */
 const char *pp_kb_row_chars(const struct pp_kb *kb, int row);
-void pp_kb_draw(const struct pp_kb *kb, pp_px accent);
+void pp_kb_draw(const struct pp_kb *kb);
 /* How many characters the field shows (tests). */
 int pp_kb_field_cols(const struct pp_kb *kb);
 const char *pp_kb_hints(const struct pp_kb *kb);

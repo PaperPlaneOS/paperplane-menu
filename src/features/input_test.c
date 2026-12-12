@@ -515,14 +515,14 @@ static void draw_arrow(const struct box *b, int dir, pp_px c)
 	}
 }
 
-static void draw_box(const struct box *b, int lit, pp_px accent)
+static void draw_box(const struct box *b, int lit)
 {
-	pp_fill(b->x, b->y, b->w, b->h, lit ? accent : PAL.bar);
+	pp_fill(b->x, b->y, b->w, b->h, lit ? ROLE.accent : ROLE.panel);
 }
 
 static void draw_label(const struct box *b, const char *s, int lit)
 {
-	pp_px c = lit ? PAL.sel_text : PAL.text;
+	pp_px c = lit ? ROLE.selected_text : ROLE.text;
 	int n = cols_of(s), x = b->x + (b->w - n * LAY.cw) / 2, y = b->y + (b->h - LAY.lh) / 2;
 	size_t len = strlen(s);
 	if (len > 1 && s[len - 1] == '-') { /* Vol -: the text, then the minus sign in the last column */
@@ -533,15 +533,15 @@ static void draw_label(const struct box *b, const char *s, int lit)
 	pp_text(&pp_font_body, x, y, s, c);
 }
 
-static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t now)
+static void draw_stick(const struct itest_lay *L, int k, uint64_t now)
 {
 	const struct pp_input_stick *s = &g.st[k];
 	const int cw = LAY.cw, r = L->d / 2, cx = L->stick[k].cx, cy = L->stick[k].circle_y + r;
 	const char *cap = pp_tr(k_stick_caption[k]);
-	pp_text(&pp_font_body, cx - cols_of(cap) * cw / 2, L->stick[k].cap_y, cap, PAL.dim);
+	pp_text(&pp_font_body, cx - cols_of(cap) * cw / 2, L->stick[k].cap_y, cap, ROLE.text_dim);
 	const int ring = LAY.lh / 12 > 2 ? LAY.lh / 12 : 2, dot = r / 8 > 3 ? r / 8 : 3, rin = r - ring - dot;
-	disc(cx, cy, r, PAL.thumb);
-	disc(cx, cy, r - ring, PAL.bar);
+	disc(cx, cy, r, ROLE.line);
+	disc(cx, cy, r - ring, ROLE.panel);
 	/* The trail: each segment into a newer report, fading with the older one's age. */
 	const int tw = dot / 2 > 2 ? dot / 2 : 2;
 	int px[ITEST_TRAIL_N], py[ITEST_TRAIL_N];
@@ -554,19 +554,19 @@ static void draw_stick(const struct itest_lay *L, int k, pp_px accent, uint64_t 
 		uint64_t age = now - g.trail[k][i - 1].t;
 		if (age >= ITEST_TRAIL_MS) continue;
 		int a = (int)((ITEST_TRAIL_MS - age) * 200 / ITEST_TRAIL_MS);
-		line(cx + px[i - 1], cy + py[i - 1], cx + px[i], cy + py[i], tw, mix(PAL.bar, accent, a));
+		line(cx + px[i - 1], cy + py[i - 1], cx + px[i], cy + py[i], tw, mix(ROLE.panel, ROLE.accent, a));
 	}
 	int dx = pp_itest_axis_px(s->value[0], s->min[0], s->max[0], rin), dy = pp_itest_axis_px(s->value[1], s->min[1], s->max[1], rin);
 	pp_itest_clamp(&dx, &dy, rin);
-	disc(cx + dx, cy + dy, dot, accent);
+	disc(cx + dx, cy + dy, dot, ROLE.accent);
 	char v[48];
 	snprintf(v, sizeof v, "X %d  Y %d", s->value[0], s->value[1]);
 	int n = cols_of(v), cols = L->stick[k].col_w / cw;
 	if (n > cols) n = cols;
-	pp_text_fit(&pp_font_body, cx - n * cw / 2, L->stick[k].val_y, cols, v, strlen(v), PAL.text);
+	pp_text_fit(&pp_font_body, cx - n * cw / 2, L->stick[k].val_y, cols, v, strlen(v), ROLE.text);
 }
 
-void pp_itest_draw(pp_px accent)
+void pp_itest_draw(void)
 {
 	if (!g.open) return;
 	flush_check();
@@ -576,25 +576,25 @@ void pp_itest_draw(pp_px accent)
 	static const char *const shoulder[4] = { "L2", "L1", "R1", "R2" };
 	static const enum pp_btn sb[4] = { B_L2, B_L1, B_R1, B_R2 };
 	for (int i = 0; i < 4; i++) {
-		draw_box(&L.shoulder[i], g.held[sb[i]], accent);
+		draw_box(&L.shoulder[i], g.held[sb[i]]);
 		draw_label(&L.shoulder[i], shoulder[i], g.held[sb[i]]);
 	}
 	static const enum pp_btn db[4] = { B_UP, B_DOWN, B_LEFT, B_RIGHT };
 	for (int i = 0; i < 4; i++) {
-		draw_box(&L.dpad[i], g.held[db[i]], accent);
-		draw_arrow(&L.dpad[i], i, g.held[db[i]] ? PAL.sel_text : PAL.text);
+		draw_box(&L.dpad[i], g.held[db[i]]);
+		draw_arrow(&L.dpad[i], i, g.held[db[i]] ? ROLE.selected_text : ROLE.text);
 	}
 	static const char *const face[4] = { "X", "Y", "A", "B" };
 	static const enum pp_btn fb[4] = { B_X, B_Y, B_A, B_B };
 	for (int i = 0; i < 4; i++) {
-		draw_box(&L.face[i], g.held[fb[i]], accent);
+		draw_box(&L.face[i], g.held[fb[i]]);
 		draw_label(&L.face[i], face[i], g.held[fb[i]]);
 	}
 	for (int k = 0; k < 2; k++)
-		if (L.stick[k].on) draw_stick(&L, k, accent, t);
+		if (L.stick[k].on) draw_stick(&L, k, t);
 	for (int i = 0; i < L.nbottom; i++) {
 		enum pp_btn b = L.bottom_btn[i];
-		draw_box(&L.bottom[i], g.held[b], accent);
+		draw_box(&L.bottom[i], g.held[b]);
 		draw_label(&L.bottom[i], bottom_label(b), g.held[b]);
 	}
 	g.last_draw = now;

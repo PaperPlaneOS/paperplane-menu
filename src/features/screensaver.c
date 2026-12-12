@@ -135,11 +135,11 @@ void pp_saver_rect(int *x, int *y, int *w, int *h)
 }
 
 /* The band over the bottom, the footer's height: the picture under it at a quarter of its brightness (the text then
- * reads over white), the game's name at the left (text) and its system's at the right (dim), in the default palette's
- * colours, as the black screens before a game have them. */
+ * reads over white), the game's name at the left (text) and its system's at the right (text_dim), in Hangar's base
+ * roles (the default palette), as the black screens before a game have them. */
 static void draw_band(void)
 {
-	const struct pp_palette *p = &pp_palettes[PP_BG_DEFAULT];
+	const struct pp_roles *p = &pp_palettes[PP_BG_DEFAULT].r;
 	const int y0 = pp_layout.foot.y, x = pp_layout.margin;
 	for (int y = y0; y < pp_screen.h; y++) {
 		pp_px *row = pp_frame + (size_t)y * pp_screen.w;
@@ -151,7 +151,7 @@ static void draw_band(void)
 	const int ty = y0 + pp_layout.foot_text_y, cols = pp_layout.foot_cols;
 	int sys_cols = (int)pp_text_cols(sys);
 	if (sys_cols > cols / 2) sys_cols = cols / 2;
-	pp_text_fit(&pp_font_body, x + (cols - sys_cols) * pp_font_body.w, ty, sys_cols, sys, strlen(sys), p->dim);
+	pp_text_fit(&pp_font_body, x + (cols - sys_cols) * pp_font_body.w, ty, sys_cols, sys, strlen(sys), p->text_dim);
 	pp_text_fit(&pp_font_body, x, ty, cols - sys_cols - 2, name, it->shown, p->text);
 }
 

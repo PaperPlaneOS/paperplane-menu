@@ -610,7 +610,7 @@ static const char *first_line(int en, char *buf, size_t cap)
 	}
 }
 
-void pp_usc_draw(pp_px accent)
+void pp_usc_draw(void)
 {
 	char text[96];
 	const char *s = first_line(0, text, sizeof text);
@@ -625,14 +625,14 @@ void pp_usc_draw(pp_px accent)
 		}
 	}
 #endif
-	centred(line1_font(s), LAY.xfer.msg_y, pp_font_title.h, s, g_phase[u.phase].warn ? PAL.warn : PAL.text);
+	centred(line1_font(s), LAY.xfer.msg_y, pp_font_title.h, s, g_phase[u.phase].warn ? ROLE.warning : ROLE.text);
 	if (u.phase == US_BATTERY) {
 		const char *battery = pp_tr(TXT_BATTERY);
-		centred(pp_layout_line_font((int)pp_text_cols(battery), pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, battery, PAL.warn);
+		centred(pp_layout_line_font((int)pp_text_cols(battery), pp_screen.w - 2 * TEXT_X), line2_y(), LAY.lh, battery, ROLE.warning);
 	} else if (u.phase == US_INSTALLING || u.phase == US_DOWNLOADING) {
 		int w = pp_screen.w - 2 * TEXT_X, y = line2_y() + (LAY.lh - LAY.xfer.bar_h) / 2;
-		pp_fill(TEXT_X, y, w, LAY.xfer.bar_h, PAL.thumb);
-		pp_fill(TEXT_X, y, w * u.percent / 100, LAY.xfer.bar_h, accent);
+		pp_fill(TEXT_X, y, w, LAY.xfer.bar_h, ROLE.line);
+		pp_fill(TEXT_X, y, w * u.percent / 100, LAY.xfer.bar_h, ROLE.accent);
 	}
 }
 

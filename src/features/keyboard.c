@@ -390,12 +390,12 @@ static const char *special_label(const struct pp_kb *kb, int sp)
 	}
 }
 
-void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
+void pp_kb_draw(const struct pp_kb *kb)
 {
 	char shown[PP_KB_MAX + 1], count[24];
 	/* The text from kb->view, and a bar at the cursor, between two characters. A hidden
 	 * password is a '*' for each character. */
-	pp_fill(KB_X, FIELD_Y, KB_W, FIELD_H, PAL.bar);
+	pp_fill(KB_X, FIELD_Y, KB_W, FIELD_H, ROLE.panel);
 	snprintf(count, sizeof count, "%d/%d", kb->len, kb->max_len);
 	int count_x = KB_X + KB_W - FIELD_PAD - (int)pp_text_cols(count) * CW;
 	int cols = pp_kb_field_cols(kb);
@@ -408,27 +408,27 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 		memcpy(shown, kb->text + kb->view, (size_t)n);
 	}
 	shown[n] = 0;
-	pp_text_n(&pp_font_body, KB_X + FIELD_PAD, FIELD_Y + KB.text_y, cols, shown, (size_t)n, PAL.text);
-	pp_fill(KB_X + FIELD_PAD + at * CW - 1, FIELD_Y + KB.text_y - 1, 2, pp_font_body.h + 2, accent);
+	pp_text_n(&pp_font_body, KB_X + FIELD_PAD, FIELD_Y + KB.text_y, cols, shown, (size_t)n, ROLE.text);
+	pp_fill(KB_X + FIELD_PAD + at * CW - 1, FIELD_Y + KB.text_y - 1, 2, pp_font_body.h + 2, ROLE.accent);
 	pp_text(&pp_font_body, count_x, FIELD_Y + KB.text_y, count,
-	        kb->len < kb->min_len ? PAL.warn : PAL.dim);
+	        kb->len < kb->min_len ? ROLE.warning : ROLE.text_dim);
 	memset(shown, 0, sizeof shown);
 	/* Why the last key did nothing, or the limits. */
 	int msg_cols = 0;
 	if (kb->msg[0]) {
-		pp_text(&pp_font_body, KB_X, MSG_Y, kb->msg, PAL.warn);
+		pp_text(&pp_font_body, KB_X, MSG_Y, kb->msg, ROLE.warning);
 		msg_cols = (int)pp_text_cols(kb->msg);
 	} else if (kb->min_len > 0) {
 		char lim[96];
 		snprintf(lim, sizeof lim, TN("%d to %d character", "%d to %d characters", (unsigned long)kb->max_len), kb->min_len, kb->max_len);
-		pp_text(&pp_font_body, KB_X, MSG_Y, lim, PAL.dim);
+		pp_text(&pp_font_body, KB_X, MSG_Y, lim, ROLE.text_dim);
 		msg_cols = (int)pp_text_cols(lim);
 	}
 	/* The cursor's buttons: the footer has no room left for them. */
 	const char *cursor_hint = T("L1 R1 Cursor");
 	int hint_cols = (int)pp_text_cols(cursor_hint);
 	if (msg_cols + 2 + hint_cols <= KB_W / CW)
-		pp_hints_draw(&pp_font_body, KB_X + KB_W - hint_cols * CW, MSG_Y, hint_cols, cursor_hint, pp_theme_hint(accent), PAL.dim);
+		pp_hints_draw(&pp_font_body, KB_X + KB_W - hint_cols * CW, MSG_Y, hint_cols, cursor_hint, ROLE.hint_key, ROLE.text_dim);
 	for (int r = 0; r < PP_KB_ROWS; r++) {
 		int y = ROWS_Y + r * ROW_PITCH;
 		for (int c = 0; c < row_keys(kb, r); c++) {
@@ -438,14 +438,14 @@ void pp_kb_draw(const struct pp_kb *kb, pp_px accent)
 			int sp = r == 4 ? g_bottom_special[c] : KS_CHAR;
 			int on = (sp == KS_SHIFT && kb->shift && !kb->symbols) || (sp == KS_SYMBOLS && kb->symbols) ||
 			         (sp == KS_SHOW && kb->password && kb->hidden);
-			pp_fill(x + 2, y, w - 4, KEY_H, sel ? accent : on ? PAL.toggle : PAL.bar);
-			pp_px col = sel ? PAL.sel_text : r == 4 ? PAL.dim : PAL.text;
+			pp_fill(x + 2, y, w - 4, KEY_H, sel ? ROLE.selected_row : on ? ROLE.toggle : ROLE.panel);
+			pp_px col = sel ? ROLE.selected_text : r == 4 ? ROLE.text_dim : ROLE.text;
 			if (r < 4) {
 				char ch[2] = { pp_kb_row_chars(kb, r)[c], 0 };
 				pp_text(&pp_font_body, x + (w - CW) / 2, y + KB.key_text_y, ch, col);
 			} else {
 				const char *l = special_label(kb, sp);
-				pp_text(&pp_font_body, x + (w - (int)pp_text_cols(l) * CW) / 2, y + KB.key_text_y, l, sel || on ? PAL.sel_text : col);
+				pp_text(&pp_font_body, x + (w - (int)pp_text_cols(l) * CW) / 2, y + KB.key_text_y, l, sel || on ? ROLE.selected_text : col);
 			}
 		}
 	}

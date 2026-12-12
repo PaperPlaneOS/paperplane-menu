@@ -4,14 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "settings.h"
 #include "theme_picker.h"
 #include "themepack.h"
 
 static struct pp_img g_pic[TPK_MAX], g_fit[TPK_MAX];
 static int g_n;
 
-int tpk_load(const char *dir, int w, int h, const int *views, int n, char *why, size_t whylen)
+int tpk_load(const char *dir, int w, int h, const char *const *ids, int n, char *why, size_t whylen)
 {
 	char path[600], item_why[80];
 	struct tp_pack p = { .fd = -1 };
@@ -26,7 +25,7 @@ int tpk_load(const char *dir, int w, int h, const int *views, int n, char *why, 
 		return -1;
 	}
 	for (int i = 0; i < n; i++) {
-		const struct tp_item *it = tp_find(&p, pp_view_word(views[i]));
+		const struct tp_item *it = tp_find(&p, ids[i]);
 		uint8_t *b = it ? tp_read(&p, it) : NULL;
 		if (b && pp_img_from(&g_pic[i], b, it->len)) memset(&g_pic[i], 0, sizeof g_pic[i]);
 		free(b);

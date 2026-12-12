@@ -81,7 +81,7 @@ static struct {
 	int held, hide, kind; /* kind: 1 zoom, 2 fade */
 	float off;
 	const struct pp_resume_screen *pic;
-	pp_px *under, accent;
+	pp_px *under, border; /* the selected picture's border colour when the exit began */
 	pp_px *over; /* a fade's end other than black (pp_sw_exit_fade_from), rows over_y0..over_y1-1 not black */
 	int over_y0, over_y1;
 	int w, h;
@@ -570,7 +570,7 @@ static void blit_scaled(const struct sw_pic *p, int x, int y, int w, int h, unsi
 static void no_picture(int x, int y, int w, int h)
 {
 	int x0 = x < 0 ? 0 : x, x1 = x + w > pp_screen.w ? pp_screen.w : x + w;
-	if (x1 > x0) pp_fill(x0, y, x1 - x0, h, PAL.bar);
+	if (x1 > x0) pp_fill(x0, y, x1 - x0, h, ROLE.panel);
 }
 
 /* The selected size of an item: its picture's, or a 4:3 box when it has none (yet). */
@@ -662,16 +662,16 @@ static pp_px mix(pp_px bg, pp_px fg, float a)
 	return out;
 }
 
-/* order[k] in r, a its share of being selected (1 selected, 0 a neighbour): its border at that share of the accent,
+/* order[k] in r, a its share of being selected (1 selected, 0 a neighbour): its border at that share of the selected row's colour,
  * its picture dimmed from SW_SIDE_TINT at 0 to none at 1. The copy of its size where there is one (selected, or a
  * neighbour's made on the thread), else the selected-size copy scaled; no frame: a box of the bar's colour (one not
  * read yet: only where it is at all selected). */
-static void draw_item(int k, struct sw_rect r, float a, pp_px accent)
+static void draw_item(int k, struct sw_rect r, float a)
 {
 	const struct sw_item *it = &g_s->items[g_order[k]];
 	const int edge = a > 0 ? SW_BORDER : 0;
 	if (r.x - edge >= pp_screen.w || r.x + r.w + edge <= 0) return;
-	if (a > 0) pp_fill(r.x - SW_BORDER, r.y - SW_BORDER, r.w + 2 * SW_BORDER, r.h + 2 * SW_BORDER, mix(PAL.bg, accent, a));
+	if (a > 0) pp_fill(r.x - SW_BORDER, r.y - SW_BORDER, r.w + 2 * SW_BORDER, r.h + 2 * SW_BORDER, mix(ROLE.background, ROLE.selected_row, a));
 	const unsigned tint = SW_SIDE_TINT + (unsigned)((256 - SW_SIDE_TINT) * a + 0.5f);
 	const int pic = atomic_load(&it->pic);
 	if (pic == 1) {
@@ -720,14 +720,14 @@ static int row_now(struct sw_drawn d[4], float *s_out, int *ny)
 	return n;
 }
 
-void pp_sw_draw(pp_px accent)
+void pp_sw_draw(void)
 {
 	if (listed() < 0) return; /* the list is being read: the bars alone, for a moment */
 	const int W = pp_screen.w, cw = pp_font_body.w, lh = LAY.lh;
 	if (!g_count) {
 		const char *msg = pp_tr(SW_EMPTY);
 		const int y = LAY.title.h + (LAY.foot.y - LAY.title.h - lh) / 2;
-		pp_text(&pp_font_body, (W - (int)pp_text_cols(msg) * cw) / 2, y, msg, PAL.dim);
+		pp_text(&pp_font_body, (W - (int)pp_text_cols(msg) * cw) / 2, y, msg, ROLE.text_dim);
 		return;
 	}
 	ask_sides();
@@ -736,7 +736,7 @@ void pp_sw_draw(pp_px accent)
 	int ny;
 	const int n = row_now(d, &s, &ny);
 	for (int i = 0; i < n; i++)
-		if (!(g_exit.hide && d[i].k == g_sel)) draw_item(d[i].k, d[i].r, d[i].a, accent);
+		if (!(g_exit.hide && d[i].k == g_sel)) draw_item(d[i].k, d[i].r, d[i].a);
 	/* The name, cut to the picture's width; the system and the place, whole where the line allows. Both change at
 	 * the slide's midpoint. */
 	const int m = (int)(s + 0.5f);
@@ -745,12 +745,12 @@ void pp_sw_draw(pp_px accent)
 	sel_size(it, &pw, &ph);
 	const int cols = pw / cw;
 	int len = (int)pp_utf8_cols(it->title, strlen(it->title)), shown = len < cols ? len : cols;
-	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny, cols, it->title, strlen(it->title), PAL.text);
+	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny, cols, it->title, strlen(it->title), ROLE.text);
 	char line[96];
 	snprintf(line, sizeof line, "%s  %d/%d", it->sys->title, m + 1, g_count);
 	len = (int)pp_utf8_cols(line, strlen(line));
 	shown = len < LAY.foot_cols ? len : LAY.foot_cols;
-	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny + lh + SW_LINE_GAP, LAY.foot_cols, line, strlen(line), PAL.dim);
+	pp_text_fit(&pp_font_body, (W - shown * cw) / 2, ny + lh + SW_LINE_GAP, LAY.foot_cols, line, strlen(line), ROLE.text_dim);
 }
 
 /* Scaled up, a source row and a source pixel serve several on the screen: a row the one above repeats is copied from
@@ -845,7 +845,7 @@ void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic)
 	}
 }
 
-int pp_sw_exit_take(pp_px *under, pp_px accent)
+int pp_sw_exit_take(pp_px *under)
 {
 	if (!g_exit.held || !under) {
 		free(under);
@@ -854,7 +854,7 @@ int pp_sw_exit_take(pp_px *under, pp_px accent)
 	}
 	g_exit.held = 0;
 	g_exit.under = under;
-	g_exit.accent = accent;
+	g_exit.border = ROLE.selected_row;
 	g_exit.w = pp_screen.w;
 	g_exit.h = pp_screen.h;
 	if (g_exit.hide) {
@@ -1003,7 +1003,7 @@ void pp_sw_exit_draw(void)
 	}
 	if (!g_exit.hide) return;
 	if (k) { /* the border, fading with the rest */
-		const pp_px c = dim(g_exit.accent, k);
+		const pp_px c = dim(g_exit.border, k);
 		pp_fill(r.x - B, r.y - B, r.w + 2 * B, B, c);
 		pp_fill(r.x - B, r.y + r.h, r.w + 2 * B, B, c);
 		pp_fill(r.x - B, r.y, B, r.h, c);
@@ -1053,16 +1053,16 @@ static void label_place(const char *word, int *w, int *h, int *x, int *y)
 }
 
 /* The label drawn with the menu's own text code into buf, w x h. It goes over a game's picture, as the screens that
- * lead into a game: in the default palette's colours whatever the Background. */
+ * lead into a game: in the default palette's roles whatever the theme and Background. */
 static void label_paint(const char *word, pp_px *buf, int w, int h)
 {
 	pp_px *keep = pp_frame;
 	struct pp_screen keep_screen = pp_screen;
-	const struct pp_palette *pal = &pp_palettes[PP_BG_DEFAULT];
+	const struct pp_roles *pal = &pp_palettes[PP_BG_DEFAULT].r;
 	pp_frame = buf;
 	pp_screen.w = w;
 	pp_screen.h = h;
-	pp_fill(0, 0, w, h, pal->bar);
+	pp_fill(0, 0, w, h, pal->panel);
 	pp_text(&pp_font_body, LAY.margin, SW_SAVE_PAD_Y, word, pal->text);
 	pp_frame = keep;
 	pp_screen = keep_screen;

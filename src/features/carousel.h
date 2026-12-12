@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: a carousel systems screen, drawn from a theme folder (Settings > Theme: Art Book Next and Pixel).
- * Two layouts (themefile.h): stripes (the systems' artwork as a row of stripes, the selected one in the middle with
- * its logo, a line with its name and game count) and row (a background picture, the systems' icons in a row, the
- * selected one larger at a fixed place, its name and count where the theme puts them); in both the clock, the status
- * and the button help. Everything the look chooses (where, how big, colours, opacities, fonts, the move and its
- * timing, the files) is the theme file's (themefile.h); this file holds no theme's values. Pure drawing into pp_frame
- * from a list of entries; the theme file, its pictures and fonts are read on a thread of its own, so nothing here
- * waits for the card. Nothing here runs before the first frame, or at all with a Hangar theme. */
+/* PaperPlane menu: a theme's pack (themepack.h) and the home views drawn from it: artwork (Art Book Next: the systems'
+ * artwork as a row of stripes, the selected one in the middle with its logo, a line with its name and game count) and
+ * row (Pixel: a background picture, the systems' icons in a row, the selected one larger at a fixed place, its name
+ * and count where the theme puts them); in both the clock, the status and the button help. Everything the look
+ * chooses (the view, where, how big, opacities, fonts, the move and its timing) is the pack's values (themev2.h);
+ * colours are the roles in force (ui_colours.h). This file holds no theme's values. Pure drawing into pp_frame from a
+ * list of entries; the pack, its values, pictures and fonts are read on a thread of its own, so nothing here waits
+ * for the card. Nothing here runs before the first frame, or at all with a Hangar theme. */
 #ifndef PP_CAROUSEL_H
 #define PP_CAROUSEL_H
 
@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "pp.h"
+#include "themev2.h"
 
 struct cr_item {
 	const char *title; /* the system's name, or "Settings" */
@@ -41,9 +42,10 @@ struct cr_chrome {
  * after Right, -1 after Left, further where a key came during a move), and how far it is, 0..1. */
 struct cr_move { int from; float start; float t; };
 
-/* The theme folder, and what to call (from the loader thread) when something is in. Starts the loader on the theme
- * file and its pack (themepack.h; a pack missing or refused refuses the theme). instant: opened at boot, so the first
- * screen's pictures show without a fade. Another folder than the one open: that one is closed first (cr_close). */
+/* The theme's folder (its <W>x<H>.pack for this screen's size), and what to call (from the loader thread) when
+ * something is in. Starts the loader on the pack and its values (a pack or values missing or refused refuses the
+ * theme). instant: opened at boot, so the first screen's pictures show without a fade. Another folder than the one
+ * open: that one is closed first (cr_close). */
 void cr_open(const char *dir, void (*wake)(void), int instant);
 /* Everything of the open theme goes: the loader's queue is dropped, the job it is on finished, the pictures and fonts
  * freed, the pack closed. UI thread; waits at most for one item's read and decode. */
@@ -51,10 +53,15 @@ void cr_close(void);
 /* The folder open ("" when closed). */
 const char *cr_dir(void);
 enum { CR_CLOSED, CR_LOADING, CR_READY, CR_REFUSED };
-/* Where the theme file is: not opened, being read, read, or refused (cr_why says why; draw another view). */
+/* Where the values are: not opened, being read, read, or refused (cr_why says why; draw Hangar - List). */
 int cr_state(void);
 const char *cr_why(void);
-/* Microseconds the theme file took to read and parse. */
+/* The pack's values once read (CR_READY), else NULL. */
+const struct pp_thm *cr_values(void);
+/* Settings > Background is not Theme: the home view's background picture is not drawn (nor read, if not in yet); the
+ * background role's colour instead. UI thread, before cr_draw. */
+void cr_plain_background(int plain);
+/* Microseconds the pack's open and its values took. */
 uint64_t cr_theme_us(void);
 /* The theme's move: its length in ms (0: none), the most steps a held key piles up, and its easing. */
 int cr_move_ms(void);
@@ -62,8 +69,9 @@ int cr_move_pile(void);
 float cr_ease(float t);
 /* The text size: 0 Normal, 1 Large (Settings > Text size). */
 void cr_text_size(int large);
-/* The screen with it[sel] selected, at rest (mv NULL) or moving; black while the theme is read; the background and
- * the clock and status bars only until the first screen's visible pictures are in (cr_shown). */
+/* The screen with it[sel] selected (the values' artwork or row view), at rest (mv NULL) or moving; black while the
+ * values are read; the background and the clock and status bars only until the first screen's visible pictures are
+ * in (cr_shown). */
 void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv, const struct cr_chrome *ch);
 /* 1 when every picture and font sel's screen shows is in (or known missing); *all when every entry's is. */
 int cr_ready(const struct cr_item *it, int n, int sel, int *all);
@@ -73,13 +81,13 @@ int cr_shown(void);
 /* 1 while a picture that has just arrived is still fading in: until a frame has drawn it whole. */
 int cr_fading(void);
 
-/* What loading cost so far: items read from the pack, their bytes, microseconds on the loader thread (the
- * theme file and the pack's index included), decoded bytes held, and entries with no picture of their own. */
+/* What loading cost so far: items read from the pack, their bytes, microseconds on the loader thread (the pack's
+ * index and values included), decoded bytes held, and entries with no picture of their own. */
 struct cr_stats { int items; size_t item_bytes; uint64_t load_us; size_t held_bytes; int missing; };
 void cr_stats(struct cr_stats *s);
 
-/* Host tests (ui.c pp_ui_layout_check): the theme file and its fonts read now from the folder (its pack); at w x h in
- * a text size, every part apart and on the screen: stripes, the bars, the logo box and the info line, every title
+/* Host tests (ui.c pp_ui_layout_check): the pack for w x h, its values and fonts read now from the folder; for the
+ * artwork and row views, in a text size, every part apart and on the screen (list and grid: nothing here): stripes, the bars, the logo box and the info line, every title
  * with " · 9999 games" on one line; row, the status, the name, the count, the icons and the help one under the other,
  * every title (in the theme's case) inside the name's width and "9999 games" on the screen; the hints and the widest
  * status whole. 0, or -1 and why. */

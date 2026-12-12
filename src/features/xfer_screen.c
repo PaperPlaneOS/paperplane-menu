@@ -432,62 +432,62 @@ static void draw_qr(void)
 	}
 }
 
-void pp_xsc_draw(pp_px accent)
+void pp_xsc_draw(void)
 {
 	char text[320], a[24], b[24];
 	switch (x.phase) {
 	case XS_NO_WIFI:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), PAL.text);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Wi-Fi not connected"), ROLE.text);
 		return;
 	case XS_STARTING:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Starting..."), PAL.text);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Starting..."), ROLE.text);
 		return;
 	case XS_STOPPING:
-		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), PAL.text);
+		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), ROLE.text);
 		return;
 	case XS_FAILED:
-		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", PAL.warn);
+		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", ROLE.warning);
 		return;
 	default:
 		break;
 	}
 	/* Address, user and password, large, and the QR code of the address beside them. */
 	address(text, sizeof text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), PAL.dim);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), PAL.text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), PAL.dim);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), PAL.text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), PAL.dim);
-	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.pass, strlen(x.pass), pp_theme_hint(accent));
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), ROLE.text_dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), ROLE.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), ROLE.text_dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), ROLE.text);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), ROLE.text_dim);
+	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.pass, strlen(x.pass), ROLE.hint_key);
 	draw_qr();
-	pp_fill(TEXT_X, LINE_Y, pp_screen.w - 2 * TEXT_X, 1, PAL.thumb);
+	pp_fill(TEXT_X, LINE_Y, pp_screen.w - 2 * TEXT_X, 1, ROLE.line);
 	/* Who is there, and what is coming in. */
 	snprintf(text, sizeof text, T("Connected: %d"), x.sum.clients);
-	pp_text(&pp_font_body, TEXT_X, LINE_Y + LAY.xfer.status_dy, text, PAL.text);
+	pp_text(&pp_font_body, TEXT_X, LINE_Y + LAY.xfer.status_dy, text, ROLE.text);
 	if (x.sum.uploads) {
 		snprintf(text, sizeof text, T("Received: %u"), x.sum.uploads);
-		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, LINE_Y + LAY.xfer.status_dy, text, PAL.dim);
+		pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, LINE_Y + LAY.xfer.status_dy, text, ROLE.text_dim);
 	}
 	if (x.sum.uploading) {
 		/* "Receiving " and the name after it, dimmed. */
 		const char *receiving = T("Receiving ");
 		int y = LINE_Y + LAY.xfer.upload_dy, k = (int)pp_text_cols(receiving);
-		pp_text(&pp_font_body, TEXT_X, y, receiving, PAL.text);
+		pp_text(&pp_font_body, TEXT_X, y, receiving, ROLE.text);
 		pp_text_fit(&pp_font_body, TEXT_X + k * CW, y, (pp_screen.w - 2 * TEXT_X) / CW - k, x.sum.upload_name,
-		            strlen(x.sum.upload_name), PAL.dim);
+		            strlen(x.sum.upload_name), ROLE.text_dim);
 		int bar_w = pp_screen.w - 2 * TEXT_X;
-		pp_fill(TEXT_X, y + LAY.xfer.bar_dy, bar_w, LAY.xfer.bar_h, PAL.thumb);
+		pp_fill(TEXT_X, y + LAY.xfer.bar_dy, bar_w, LAY.xfer.bar_h, ROLE.line);
 		fmt_size(x.sum.upload_done, a, sizeof a);
 		if (x.sum.upload_total) {
 			unsigned long long t = x.sum.upload_total, d = x.sum.upload_done > t ? t : x.sum.upload_done;
-			pp_fill(TEXT_X, y + LAY.xfer.bar_dy, (int)((unsigned long long)bar_w * d / t), LAY.xfer.bar_h, accent);
+			pp_fill(TEXT_X, y + LAY.xfer.bar_dy, (int)((unsigned long long)bar_w * d / t), LAY.xfer.bar_h, ROLE.accent);
 			fmt_size(t, b, sizeof b);
 			snprintf(text, sizeof text, T("%s of %s"), a, b);
-			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, text, PAL.dim);
+			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, text, ROLE.text_dim);
 			snprintf(text, sizeof text, "%llu%%", d * 100 / t);
-			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, y + LAY.xfer.size_dy, text, PAL.dim);
+			pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, y + LAY.xfer.size_dy, text, ROLE.text_dim);
 		} else {
-			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, a, PAL.dim);
+			pp_text(&pp_font_body, TEXT_X, y + LAY.xfer.size_dy, a, ROLE.text_dim);
 		}
 	}
 }

@@ -542,8 +542,8 @@ class TestKeys(Base):
         self.keep("v", "30-volume-osd")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
-                                        "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n")
+                                        "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -671,8 +671,8 @@ class TestSystemsSettingsAndPower(Base):
         self.assertIn("host brightness 8", r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
-                                        "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=charcoal\naccent=green\n"
-                                        "font=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\n")
+                                        "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1756,8 +1756,9 @@ FIRST_FRAME_SHA256 = "2e842802bccef91cabd2671b83639739256aa5cda053b8f72b52d63c43
 # theme.c, in panel byte order (B, G, R).
 ACCENTS = {"blue": 0x2B5FB8, "teal": 0x0F766E, "green": 0x15803D, "amber": 0xB45309, "rose": 0xBE123C,
            "violet": 0x6D28D9}
-# theme.c's tints for button names in hints on Charcoal (the accent mixed towards white, 4.5:1 on the bar).
-HINTS = {"blue": 0x6A8FCD, "teal": 0x4B9892, "green": 0x50A06E, "amber": 0xC77E47, "rose": 0xD8708A,
+# theme.c pp_hint_key's tints for button names in hints on Charcoal (the accent mixed towards white, 4.6:1 on the
+# background and panel).
+HINTS = {"blue": 0x6B8FCD, "teal": 0x4B9892, "green": 0x50A06E, "amber": 0xC77E47, "rose": 0xD8718A,
          "violet": 0xA77EE8}
 BAR = (0x2C, 0x23, 0x1C)
 # grid.c: 4 x 3 cells of 178 x 152 from y 50; a selected cell is filled from 4, 3 inside it.
@@ -2038,7 +2039,7 @@ class TestIconsGridAndAccents(Base):
         # so no icon decoded either (pp_icon_get is only called from grid.c).
         r = self.menu.go("waitall\nsnap list\npress A\nwait\npress A\nwaitlog menu_back\npress B\npress START\nsnap set\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("theme=hangar-list background=charcoal accent=green", r.stdout)
+        self.assertIn("theme=hangar-list background=theme accent=theme", r.stdout)
         self.assertNotIn("grid_", r.stdout)
         self.assertIn("game_launch system=GBA", r.stdout)
         # The list as before, with the accent rule under the title.
@@ -2168,9 +2169,10 @@ class TestIconsGridAndAccents(Base):
         return any(p[i:i + 3] == want for i in range(0, len(p), 4))
 
     def test_background_from_the_settings_page(self):
-        """Settings > Appearance > Background, under Theme: Right gives Black at once, on every screen, and it is saved.
-        White is a light palette: a white screen, light bars, dark text and no light text, the accent unchanged."""
-        script = ("waitall\nsnap list\npress START\npress R1\npress DOWN\npress RIGHT\nsnap set\npress B\nsnap black\n"
+        """Settings > Appearance > Background, under Theme: Theme first, then Charcoal; Right twice gives Black at once, on
+        every screen, and it is saved. White is a light palette: a white screen, light bars, dark text and no light
+        text, the accent unchanged."""
+        script = ("waitall\nsnap list\npress START\npress R1\npress DOWN\npress RIGHT\npress RIGHT\nsnap set\npress B\nsnap black\n"
                   "waitlog settings_saved\nquit\n")
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2180,7 +2182,7 @@ class TestIconsGridAndAccents(Base):
             self.assertEqual(self.px(name, 360, 10), bgr(0x15181C), name)  # the title bar
             self.assertEqual(self.px(name, 360, 46), bgr(ACCENTS["green"]), name)  # its accent rule
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertIn("\ntheme=hangar-list\nbackground=black\naccent=green\n", fh.read())
+            self.assertIn("\ntheme=hangar-list\nbackground=black\naccent=theme\n", fh.read())
         settings_file(self.games, "background=white\npower_button=ask\n")  # Ask first: the power dialog
         r = self.menu.go("waitall\nsnap list\npress A\nwait\nsnap games\npress B\npress START\nsnap set\n"
                          "down POWER\nsleep 1100\nup POWER\nsnap power\nquit\n")
@@ -2194,8 +2196,9 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.px("list", 600, 52 + 5), bgr(ACCENTS["green"]))  # the highlight
 
     def test_view_and_accent_from_the_settings_page(self):
-        # Settings > Appearance (R1): "Theme" first, then down past "Background" to "Accent colour".
-        script = ("waitall\nsnap list\npress START\npress R1\n" + "press RIGHT\npress DOWN\npress DOWN\npress RIGHT\n"
+        # Settings > Appearance (R1): "Theme" first, then down past "Background" to "Accent colour": Theme, Blue, Teal,
+        # Green, Amber.
+        script = ("waitall\nsnap list\npress START\npress R1\n" + "press RIGHT\npress DOWN\npress DOWN\n" + "press RIGHT\n" * 4 +
                   "snap set\npress B\nsnap grid\nwaitlog settings_saved\nquit\n")
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2204,11 +2207,13 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=charcoal\naccent=amber\nfont=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"))
         self.keep("set", "87-settings-view-accent-changed")
-        # And back to the list: the same list as at the start, in amber.
+        # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
+        # Hangar's green.
         r = self.menu.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nsnap back\nquit\n")
-        self.assertEqual(self.px("back", 600, 52 + 5), amber)
+        self.assertEqual(self.px("back", 600, 52 + 5), bgr(ACCENTS["green"]))
+        self.assertEqual(self.pixels("back"), self.pixels("list"))
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
         """A build without the carousel themes (no folders) leaves them out of Settings > Theme: Left from Hangar - List
@@ -2239,7 +2244,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=green\nfont=ubuntu\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2251,7 +2256,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=green\nfont=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -7596,7 +7601,7 @@ class TestThemePicker(PickerCase):
         self.assertIn("theme=art-book-next\n", self.saved())
         # Each carousel theme's file was read while it was selected, before A (the pre-load): Pixel's, then Art Book
         # Next's (Pixel's let go).
-        self.assertEqual(len(re.findall(r" artbook_file kind=theme ", r.stdout[:r.stdout.index(" theme_picked ")])), 2)
+        self.assertEqual(len(re.findall(r" artbook_file kind=values ", r.stdout[:r.stdout.index(" theme_picked ")])), 2)
         picked = self.pixels("picked")
         self.keep("picked", "theme-picker-02-art-book-next-taken")
         self.go("waitall\nwaittheme\nsnap again\nquit\n", env={"pp_testlog": "1"})
@@ -7608,7 +7613,7 @@ class TestThemePicker(PickerCase):
                     env={"pp_testlog": "1"})
         self.assertIn(" theme_picked theme=pixel\n", r.stdout)
         self.assertIn("theme=pixel\n", self.saved())
-        self.assertLess(r.stdout.index(" artbook_file kind=theme "), r.stdout.index(" theme_picked "))
+        self.assertLess(r.stdout.index(" artbook_file kind=values "), r.stdout.index(" theme_picked "))
         self.keep("selected", "theme-picker-05-pixel-selected")
         picked = self.pixels("picked")
         self.keep("picked", "theme-picker-06-pixel-taken")
@@ -7651,14 +7656,15 @@ class TestThemePicker(PickerCase):
         self.assertNotIn("theme_picked", r.stdout)
 
     def test_a_settings_file_without_a_theme_line(self):
-        """A settings file from before Theme (no theme line): the picker, once; its other settings kept."""
+        """A settings file without a theme line: the picker, once; its other settings kept, but Background, Accent
+        colour and Font, which choosing a theme puts at Theme."""
         touch(self.settings_path, b"volume=7\naccent=teal\n")
         r = self.go("waitall\npress A\nquit\n")
         self.assertIn(" theme_picker shown=1 ", r.stdout)
         text = self.saved()
         self.assertIn("theme=hangar-grid\n", text)
         self.assertIn("volume=7\n", text)
-        self.assertIn("accent=teal\n", text)
+        self.assertIn("accent=theme\n", text)
 
     def test_nothing_is_saved_before_a_theme_is_taken(self):
         """The volume changed on the picker is not saved on its own (a file then would have a theme line and the picker
@@ -7764,14 +7770,14 @@ class TestFont(Base):
     def test_the_row_changes_it_at_once(self):
         """Settings > Appearance > Font (after Theme, Background and Accent colour): Right gives Rounded at once, the page and the home
         screen as a start in Rounded draws them, and saves font=rounded; Left back to Classic draws as before; Left again
-        goes round to Departure, as a start in it draws it."""
+        gives Theme (Hangar's Ubuntu), then round to Departure, as a start in it draws it."""
         touch(self.settings_path, b"theme=hangar-list\nfont=classic\n")
         to_row = "waitall\nsnap home-classic\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-classic\n"
         r = self.fgo(to_row + "press RIGHT\nsnap row-rounded\npress B\nsnap home-rounded\nwaitlog settings_saved\nquit\n")
         self.assertEqual(re.findall(r" font_file (font=\w+ map=1) ", r.stdout), ["font=rounded map=1"], r.stdout)
         self.assertIn("\nfont=rounded\n", self.saved())
         self.fgo("waitall\nsnap home-start\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-start\n"
-                 "press LEFT\nsnap row-back\npress LEFT\nsnap row-departure\npress B\nsnap home-departure\n"
+                 "press LEFT\nsnap row-back\npress LEFT\nsnap row-theme\npress LEFT\nsnap row-departure\npress B\nsnap home-departure\n"
                  "waitlog settings_saved\nquit\n")
         self.assertEqual(self.pixels("row-rounded"), self.pixels("row-start"))
         self.assertEqual(self.pixels("home-rounded"), self.pixels("home-start"))
@@ -7786,19 +7792,20 @@ class TestFont(Base):
         the default (Ubuntu, no font line)."""
         touch(self.settings_path, b"theme=hangar-list\nfont=classic\n")
         self.fgo("waitall\nsnap classic\npress START\nsnap classic-settings\nquit\n")
-        for text in (b"theme=hangar-list\nfont=ubuntu\n", b"theme=hangar-list\n"):
+        for text, word in ((b"theme=hangar-list\nfont=ubuntu\n", "ubuntu"), (b"theme=hangar-list\n", "theme")):
             touch(self.settings_path, text)
             r = self.fgo("waitall\nsnap none\npress START\nsnap none-settings\nquit\n",
                          env={"PP_FONT_DIR": os.path.join(self.tmp, "none")})
             self.assertEqual(r.stdout.count(" font_file font=ubuntu failed=unreadable\n"), 1, r.stdout)
-            self.assertRegex(r.stdout, r" settings_loaded .* font=ubuntu\n")
+            self.assertRegex(r.stdout, rf" settings_loaded .* font={word}\n")
             self.assertEqual(self.pixels("classic"), self.pixels("none"))
             self.assertEqual(self.pixels("classic-settings"), self.pixels("none-settings"))
             self.assertEqual(self.saved(), text.decode())
 
     def test_ubuntu_by_default(self):
-        """A settings file without a font line: Ubuntu, its file mapped once by the worker before the settings reach the
-        screens, drawn as font=ubuntu draws; Settings shows Ubuntu."""
+        """A settings file without a font line: Font at Theme, Hangar's Ubuntu, its file mapped once by the worker before
+        the settings reach the screens, drawn as font=ubuntu draws; Settings shows Theme where it showed Ubuntu (the
+        Font row's value), the rest of the page the same."""
         touch(self.settings_path, b"theme=hangar-list\nfont=ubuntu\n")
         self.fgo("waitall\nsnap chosen\npress START\npress R1\nsnap chosen-settings\nquit\n")
         touch(self.settings_path, b"theme=hangar-list\n")
@@ -7808,7 +7815,10 @@ class TestFont(Base):
         self.assertRegex(lines[0], rf" font_file font=ubuntu map=1 bytes={self.pins['ubuntu']['bytes']} us=\d+\n")
         self.assertLess(r.stdout.index(" font_file "), r.stdout.index(" settings_loaded "))
         self.assertEqual(self.pixels("chosen"), self.pixels("default"))
-        self.assertEqual(self.pixels("chosen-settings"), self.pixels("default-settings"))
+        chosen, default = self.pixels("chosen-settings"), self.pixels("default-settings")
+        rows = [y for y in range(len(chosen) // (720 * 4)) if chosen[y * 720 * 4:(y + 1) * 720 * 4] != default[y * 720 * 4:(y + 1) * 720 * 4]]
+        self.assertTrue(rows)
+        self.assertLess(rows[-1] - rows[0], 40, rows)  # one row of the page: Font's value
 
     def test_no_card_draws_classic_and_reads_no_font_file(self):
         """No GAMES (no settings read): the built-in Classic font, no glyph file opened, with or without Ubuntu's file
@@ -8021,7 +8031,7 @@ class TestTheme(Base):
 
     def setUp(self):
         super().setUp()
-        self.assertTrue(os.path.isfile(os.path.join(THEME_DIR, "theme.txt")), "run python3 -I scripts/build_theme.py")
+        self.assertTrue(os.path.isfile(os.path.join(THEME_DIR, "720x540.pack")), "run python3 -I scripts/build_theme.py")
         for folder in ("GBA", "NES", "SNES"):
             touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
         touch(os.path.join(self.games, "Roms", "GBA", "Second.gba"))
@@ -8042,15 +8052,43 @@ class TestTheme(Base):
         return m.group(1)
 
     def bad_theme(self, change, name="art-book-next"):
-        """A themes folder with a copy of the theme's folder, its theme.txt changed by change(text)."""
+        """A themes folder with a copy of the theme's folder, its 720x540.pack's bytes changed by change(data) (None:
+        the pack removed)."""
         d = os.path.join(self.tmp, "themes")
         shutil.copytree(os.path.join(THEMES_DIR, name), os.path.join(d, name))
-        path = os.path.join(d, name, "theme.txt")
-        with open(path) as fh:
-            text = fh.read()
-        with open(path, "w") as fh:
-            fh.write(change(text))
+        path = os.path.join(d, name, "720x540.pack")
+        if change is None:
+            os.remove(path)
+            return d
+        with open(path, "rb") as fh:
+            data = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(change(data))
         return d
+
+    @staticmethod
+    def values_at(data):
+        """The values item's offset and length in a pack (src/features/themepack.h: 16-byte header, 64-byte entries of a
+        56-byte name, offset and length)."""
+        n = struct.unpack_from("<I", data, 8)[0]
+        for i in range(n):
+            e = 16 + 64 * i
+            if data[e:e + 56].rstrip(b"\0") == b"values":
+                return struct.unpack_from("<II", data, e + 56)
+        raise AssertionError("no values item")
+
+    @classmethod
+    def with_value(cls, data, index, value):
+        """The pack with the values item's index-th value (src/features/themev2.h enum thm_v) set, its checksum (FNV-1a
+        of the bytes after it) made again: damage only the range check can find."""
+        off, length = cls.values_at(data)
+        b = bytearray(data)
+        struct.pack_into("<i", b, off + 20 + 4 * index, value)
+        h = 2166136261
+        for c in b[off + 20:off + length]:
+            h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+        struct.pack_into("<I", b, off + 16, h)
+        return bytes(b)
 
     def test_first_frame_and_its_log_are_the_same_with_art_book(self):
         import hashlib
@@ -8062,10 +8100,11 @@ class TestTheme(Base):
         events = [ln.split()[1] for ln in lines if len(ln.split()) > 1]
         at = events.index("first_frame")
         self.assertEqual(events[:at], ["note", "frontend_start"])
-        # The theme file is read after the settings, never before the first frame.
-        self.assertGreater(events.index("theme_file"), events.index("settings_loaded"))
+        # The pack and its values are read after the settings, never before the first frame.
+        self.assertGreater(events.index("theme_pack"), events.index("settings_loaded"))
         self.assertIn("theme=art-book-next", r.stdout)
-        self.assertRegex(r.stdout, r" theme_file ok=1 read_parse_us=\d+")
+        self.assertRegex(r.stdout, r" theme_pack ok=1 open_read_us=\d+")
+        self.assertRegex(r.stdout, r" artbook_file kind=values name=values ok=1 read_decode_us=\d+")
         self.assertRegex(r.stdout, r" artbook_screen after_ms=\d+")
         self.assertRegex(r.stdout, r" artbook_load after_ms=\d+ load_ms=[\d.]+ items=\d+ bytes=\d+ held=\d+ entries=4 missing=0")
         # The pictures and fonts from one pack for the screen's size (src/features/themepack.h): its open and index read once.
@@ -8077,7 +8116,7 @@ class TestTheme(Base):
         for text in ("", "theme=hangar-grid\n"):
             settings_file(self.games, text)
             r = self.go("waitall\nwaittheme\nsnap s\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env={"pp_testlog": "1"})
-            for word in ("theme_file", "artbook_"):
+            for word in ("theme_pack", "artbook_"):
                 self.assertNotIn(word, r.stdout, text)
             self.assertEqual(self.launched(r), "GBA")
 
@@ -8105,7 +8144,7 @@ class TestTheme(Base):
         self.assertTrue(all(int(f) >= 2 for _, f, _ in runs), runs)
         # Without the word: none of these lines.
         r = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\nquit\n")
-        for word in ("artbook_anim", "artbook_screen", "theme_file"):
+        for word in ("artbook_anim", "artbook_screen", "theme_pack"):
             self.assertNotIn(word, r.stdout)
 
     VSYNC = {"PP_FAKE_VSYNC_US": "16667"}  # the host's stand-in blank (src/core/vsync.c), 60 Hz
@@ -8165,17 +8204,24 @@ class TestTheme(Base):
         self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
         hangar = self.pixels("list")  # with the test mark, as the cases below
         settings_file(self.games, "theme=art-book-next\n")
+        # The values (src/features/themev2.h): out of range, changed under their checksum, of another format or not in
+        # the pack: the theme refused, Hangar - List's screen.
+        def values_edit(f):
+            def change(b):
+                off, length = self.values_at(b)
+                return b[:off] + f(b[off:off + length]) + b[off + length:]
+            return change
         cases = {
-            "out of range": lambda t: t.replace("move.ms = 220", "move.ms = 99999"),
-            "unknown key": lambda t: t.replace("move.pile = 3", "move.piles = 3"),
-            "cut short": lambda t: t[:len(t) // 2],
-            "huge": lambda t: t + "#" * 70 + "\n" * 1 + ("# " + "x" * 60 + "\n") * 400,
-            "not text": lambda t: t.replace("format = 1", "format = 1\x00"),
+            "out of range": lambda b: self.with_value(b, 19, 99),  # THM_VIEW_HOME: no such view
+            "checksum": values_edit(lambda v: v[:24] + bytes([v[24] ^ 1]) + v[25:]),
+            "another format": values_edit(lambda v: b"PPTHM1" + v[6:]),
+            "no values": lambda b: b.replace(b"values\0", b"valuez\0", 1),
         }
         for name, change in cases.items():
             d = self.bad_theme(change)
             r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
-            self.assertRegex(r.stdout, r' theme_file ok=0 why="[^"]+"', name)
+            self.assertRegex(r.stdout, r' theme_pack ok=0 why="values: [^"]+"', name)
+            self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=1 ", name)
             self.assertNotIn("artbook_screen", r.stdout, name)
             self.assertEqual(self.pixels("list"), hangar, name)  # Hangar - List's screen
             shutil.rmtree(d)
@@ -8183,30 +8229,23 @@ class TestTheme(Base):
         packs = {
             "no pack": None,
             "not a pack": lambda b: b"X" + b[1:],
+            "another version": lambda b: b[:6] + b"1" + b[7:],
             "cut short": lambda b: b[:len(b) // 2],
             "longer": lambda b: b + b"\0",
             "an item out of place": lambda b: b[:16 + 56] + bytes([b[16 + 56] ^ 1]) + b[16 + 57:],
             "a bad name": lambda b: b[:16] + b" " + b[17:],
         }
         for name, change in packs.items():
-            d = self.bad_theme(lambda t: t)
-            path = os.path.join(d, "art-book-next", "720x540.pack")
-            if change is None:
-                os.remove(path)
-            else:
-                with open(path, "rb") as fh:
-                    data = fh.read()
-                with open(path, "wb") as fh:
-                    fh.write(change(data))
+            d = self.bad_theme(change)
             r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
-            self.assertRegex(r.stdout, r' theme_file ok=0 why="pack 720x540\.pack: [^"]+"', name)
+            self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"', name)
             self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=0 ", name)
             self.assertNotIn("artbook_screen", r.stdout, name)
             self.assertEqual(self.pixels("list"), hangar, name)
             shutil.rmtree(d)
 
     def test_pixel_draws_from_its_folder(self):
-        """Pixel (the row layout): its theme file after the settings, never before the first frame; one pack for the
+        """Pixel (the row view): its pack and values after the settings, never before the first frame; one pack for the
         screen's size with the background, every entry's icons and the fonts in it; nothing missing."""
         import hashlib
         settings_file(self.games, "theme=pixel\n")
@@ -8214,11 +8253,11 @@ class TestTheme(Base):
         with open(os.path.join(self.frames, "first.fb"), "rb") as fh:
             self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), FIRST_FRAME_SHA256)
         events = [ln.split()[1] for ln in r.stdout.splitlines() if len(ln.split()) > 1]
-        self.assertGreater(events.index("theme_file"), events.index("settings_loaded"))
+        self.assertGreater(events.index("theme_pack"), events.index("settings_loaded"))
         self.assertIn("theme=pixel", r.stdout)
-        self.assertRegex(r.stdout, r" theme_file ok=1 read_parse_us=\d+")
+        self.assertRegex(r.stdout, r" theme_pack ok=1 open_read_us=\d+")
         self.assertRegex(r.stdout, r" artbook_pack name=720x540\.pack ok=1 items=\d+ bytes=\d+ open_read_us=\d+")
-        self.assertRegex(r.stdout, r" artbook_item kind=background name=background ok=1 bytes=\d+ ")
+        self.assertRegex(r.stdout, r" artbook_item kind=picture name=home/bg ok=1 bytes=\d+ ")
         self.assertRegex(r.stdout, r" artbook_load after_ms=\d+ load_ms=[\d.]+ items=\d+ bytes=\d+ held=\d+ entries=4 missing=0")
         self.keep("home", "theme-pixel-01-home")
         # Its own screen: not Art Book Next's, not the list's.
@@ -8252,23 +8291,23 @@ class TestTheme(Base):
             self.assertIn("\ntheme=pixel\n", fh.read())
 
     def test_a_bad_pixel_theme_gives_the_list(self):
-        """Pixel's theme file or pack refused (here a size it has no section for, and its pack gone): Hangar - List's
-        screen."""
+        """Pixel's values or pack refused (here a face its name's role uses missing, a move longer than any, and its
+        pack gone): Hangar - List's screen, in Hangar's colours."""
         self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
         hangar = self.pixels("list")
         settings_file(self.games, "theme=pixel\n")
-        cases = {"no section": lambda t: t.replace("[size 720x540]", "[size 721x540]"),
-                 "layout of the other kind": lambda t: t.replace("layout = row", "layout = stripes")}
+        name_face = 37 + 1  # THM_FONT_FACE + TR_HOME_NAME (src/features/themev2.h enum thm_v, enum thm_trole)
+        cases = {"no such face": lambda b: self.with_value(b, name_face, 8),
+                 "a move too long": lambda b: self.with_value(b, 32, 99999)}  # THM_MOVE_MS
         for name, change in cases.items():
             d = self.bad_theme(change, "pixel")
             r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
-            self.assertRegex(r.stdout, r' theme_file ok=0 why="[^"]+"', name)
+            self.assertRegex(r.stdout, r' theme_pack ok=0 why="values: [^"]+"', name)
             self.assertEqual(self.pixels("list"), hangar, name)
             shutil.rmtree(d)
-        d = self.bad_theme(lambda t: t, "pixel")
-        os.remove(os.path.join(d, "pixel", "720x540.pack"))
+        d = self.bad_theme(None, "pixel")
         r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
-        self.assertRegex(r.stdout, r' theme_file ok=0 why="pack 720x540\.pack: [^"]+"')
+        self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"')
         self.assertEqual(self.pixels("list"), hangar)
 
     def test_theme_setting_changes_and_is_saved(self):
@@ -8276,7 +8315,7 @@ class TestTheme(Base):
         r = self.go("waitall\npress START\npress R1\n" + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"
                     "quit\n", env={"pp_testlog": "1"})
         self.assertIn("theme=hangar-grid", r.stdout)  # the file's grid
-        self.assertRegex(r.stdout, r" theme_file ok=1")
+        self.assertRegex(r.stdout, r" theme_pack ok=1")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             text = fh.read()
         self.assertIn("\ntheme=art-book-next\n", text)

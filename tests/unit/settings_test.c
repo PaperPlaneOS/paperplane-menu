@@ -32,7 +32,7 @@ void test_settings(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
-	               "background=charcoal\naccent=green\nfont=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
+	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
 	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
@@ -48,7 +48,7 @@ void test_settings(void)
 	/* Keys this build does not know are read as unknown and never written back. */
 	pp_settings_defaults(&s);
 	parse(&s, "screen_off_s=60\nsleep=on\npoweroff_s=600\nutc_offset_min=330\nsystems_view=grid\n");
-	CHECK_EQ(s.sleep_after_s, 60); CHECK_EQ(s.time_zone, pp_zone_utc()); CHECK_EQ(s.systems_view, VIEW_LIST);
+	CHECK_EQ(s.sleep_after_s, 60); CHECK_EQ(s.time_zone, pp_zone_utc()); CHECK_STR(s.theme, "hangar-list");
 	n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(!strstr(buf, "poweroff_s=6") && !strstr(buf, "\nsleep=") && !strstr(buf, "utc_offset_min")
 	      && !strstr(buf, "systems_view"));
@@ -222,101 +222,142 @@ void test_settings_video(void)
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1)); CHECK_EQ(s.game_video_audio, 0);
 }
 
-/* Theme and Accent colour. */
+/* Theme, Background, Accent colour and Font: Theme by default and the first value of each; a theme's own roles and
+ * body font kept. */
 void test_settings_view_accent(void)
 {
 	struct pp_settings s, t;
-	char buf[512], v[64];
+	char buf[1024], v[64];
 	pp_settings_defaults(&s);
-	CHECK_EQ(s.systems_view, VIEW_LIST); /* the first frame and the systems page as before */
-	CHECK_EQ(s.accent, PP_THEME_DEFAULT);
-	CHECK_EQ(pp_theme_accent(s.accent), 0x15803D); /* Green */
-	/* A settings file without Theme and Accent colour, word for word: everything kept, the two at their
-	 * defaults. */
+	CHECK_STR(s.theme, "hangar-list"); /* the first frame and the systems page as before */
+	CHECK_EQ(s.background, PP_SET_THEME);
+	CHECK_EQ(s.accent, PP_SET_THEME);
+	CHECK_EQ(s.font, PP_SET_THEME);
+	CHECK_EQ(s.theme_roles_ok, 0);
+	CHECK_EQ(s.theme_font, -1);
+	CHECK_EQ(pp_settings_body_font(&s), PP_FONT_UBUNTU); /* Hangar's Theme values: Charcoal, Green and Ubuntu */
+	/* A settings file without the theme's lines, word for word: everything kept, the theme's at their defaults. */
 	const char *older = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
 	                    "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
 	parse(&s, older);
 	CHECK_EQ(s.volume, 9); CHECK_EQ(s.game_video, 0); CHECK_EQ(s.game_video_audio, 1);
-	CHECK_EQ(s.systems_view, VIEW_LIST); CHECK_EQ(s.accent, PP_THEME_DEFAULT);
-	/* Written back: those lines unchanged and in order, the new ones after them. */
+	CHECK_STR(s.theme, "hangar-list"); CHECK_EQ(s.accent, PP_SET_THEME);
+	/* Written back: those lines unchanged and in order, the new ones after them; Hangar: no theme_roles. */
 	int n = pp_settings_format(&s, buf, sizeof buf);
-	const char *older_out = "volume=9\nbrightness=7\nscreen_off_s=120\nsleep_after_s=300\nsleep_poweroff_s=3600\n"
-	                        "power_button=off\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=off\ngame_video_audio=on\n";
-	CHECK(n > 0 && !strncmp(buf, older_out, strlen(older_out)));
-	CHECK_STR(buf + strlen(older_out), "theme=hangar-list\nbackground=charcoal\naccent=green\nfont=ubuntu\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                                   "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
-	                                   "screensaver_sound=0\n");
-	/* Every preset and every view round trip. */
-	for (int a = 0; a < PP_THEME_COUNT; a++) {
-		for (int view = VIEW_LIST; view < PP_VIEW_COUNT; view++) {
-			s.accent = a; s.systems_view = view;
+	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
+	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
+	                               "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
+	                               "screensaver_sound=0\n");
+	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
+	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
+	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)
+		for (int a = PP_SET_THEME; a < PP_ACCENT_COUNT; a++) {
+			pp_settings_defaults(&s);
+			snprintf(s.theme, sizeof s.theme, "%s", ids[k]);
+			s.accent = a;
+			s.background = a < PP_BG_COUNT ? a : PP_SET_THEME;
+			s.font = a < PP_FONT_COUNT ? a : PP_SET_THEME;
+			if (k >= 2) {
+				pp_roles_hangar(&s.theme_roles);
+				s.theme_roles.background = 0xF1E7D4u + (unsigned)k;
+				s.theme_roles_ok = 1;
+				s.theme_font = PP_FONT_DEPARTURE;
+			}
 			n = pp_settings_format(&s, buf, sizeof buf);
+			CHECK(n > 0);
+			CHECK_EQ(strstr(buf, "\ntheme_roles=") != NULL, k >= 2);
+			CHECK_EQ(strstr(buf, "\ntheme_font=departure\n") != NULL, k >= 2);
 			pp_settings_defaults(&t);
 			pp_settings_parse(&t, buf, (size_t)n);
 			CHECK(!memcmp(&s, &t, sizeof s));
 		}
+	/* theme_roles: every role once, as rrggbb; anything else ignores the line. */
+	pp_settings_defaults(&s);
+	pp_settings_set_theme(&s, "pixel");
+	pp_roles_hangar(&s.theme_roles);
+	s.theme_roles_ok = 1;
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(strstr(buf, "\ntheme=pixel\n") && strstr(buf, "\ntheme_roles=background:101419,panel:1c232c,text:e8eaed,") &&
+	      strstr(buf, ",hint_key:50a06e\n"));
+	CHECK(!strstr(buf, "theme_font=")); /* not known yet */
+	char line[600];
+	const char *roles = strstr(buf, "theme_roles=");
+	snprintf(line, sizeof line, "%.*s", (int)(strchr(roles, '\n') - roles), roles);
+	static const char *const bad[] = {
+		"theme_roles=background:101419\n",                           /* roles missing */
+		"theme_roles=\n",
+		"theme_roles=background:10141\n",                            /* short */
+		"theme_roles=backdrop:101419\n",                             /* no such role */
+	};
+	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		pp_settings_defaults(&t);
+		parse(&t, bad[i]);
+		CHECK_EQ(t.theme_roles_ok, 0);
 	}
+	pp_settings_defaults(&t);
+	char twice[700];
+	snprintf(twice, sizeof twice, "%s,text:000000\n", line); /* a role twice */
+	parse(&t, twice);
+	CHECK_EQ(t.theme_roles_ok, 0);
+	snprintf(twice, sizeof twice, "%s\r\n", line); /* as written, with a CR */
+	parse(&t, twice);
+	CHECK_EQ(t.theme_roles_ok, 1);
+	CHECK(!memcmp(&t.theme_roles, &s.theme_roles, sizeof s.theme_roles));
+	parse(&t, "theme_font=departure\n"); CHECK_EQ(t.theme_font, PP_FONT_DEPARTURE);
+	parse(&t, "theme_font=comic\n"); CHECK_EQ(t.theme_font, PP_FONT_DEPARTURE);
 	/* Unknown words leave the setting; spaces and CR after the word are fine. */
 	pp_settings_defaults(&s);
-	parse(&s, "systems_view=tiles\naccent=pink\naccent=\nsystems_view=gridx\naccent=Rose\n");
-	CHECK_EQ(s.systems_view, VIEW_LIST); CHECK_EQ(s.accent, PP_THEME_DEFAULT);
-	parse(&s, "theme=hangar-grid \r\naccent=violet\r\n");
-	CHECK_EQ(s.systems_view, VIEW_GRID); CHECK_EQ(s.accent, 5);
-	/* The page: "Theme", in place of the older "Systems view". */
+	parse(&s, "accent=pink\naccent=\naccent=Rose\nbackground=grey\nfont=round\n");
+	CHECK_EQ(s.accent, PP_SET_THEME); CHECK_EQ(s.background, PP_SET_THEME); CHECK_EQ(s.font, PP_SET_THEME);
+	parse(&s, "theme=hangar-grid \r\naccent=violet\r\nbackground=slate \r\nfont=classic\n");
+	CHECK_STR(s.theme, "hangar-grid"); CHECK_EQ(s.accent, 5); CHECK_EQ(s.background, 2); CHECK_EQ(s.font, PP_FONT_CLASSIC);
+	parse(&s, "accent=theme\nbackground=theme \r\nfont=theme\n");
+	CHECK_EQ(s.accent, PP_SET_THEME); CHECK_EQ(s.background, PP_SET_THEME); CHECK_EQ(s.font, PP_SET_THEME);
+	/* The rows: Theme first, then the presets, palettes and fonts, round both ways. */
 	CHECK_STR(pp_setting_label(SET_THEME), "Theme");
 	CHECK_STR(pp_setting_label(SET_ACCENT), "Accent colour");
+	CHECK_STR(pp_setting_label(SET_BACKGROUND), "Background");
+	CHECK_STR(pp_setting_label(SET_FONT), "Font");
 	pp_settings_defaults(&s);
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
-	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Green");
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
-	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - Grid");
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_LIST);
-	/* Accent goes round the presets both ways. */
-	const char *names[PP_THEME_COUNT] = { "Blue", "Teal", "Green", "Amber", "Rose", "Violet" };
-	for (int i = 1; i <= PP_THEME_COUNT; i++) {
-		CHECK(pp_setting_step(&s, SET_ACCENT, 1));
-		pp_setting_value(&s, SET_ACCENT, v, sizeof v);
-		CHECK_STR(v, names[(PP_THEME_DEFAULT + i) % PP_THEME_COUNT]);
-	}
-	CHECK(pp_setting_step(&s, SET_ACCENT, -1)); CHECK_EQ(s.accent, PP_THEME_DEFAULT - 1);
-	/* An index out of range (never from a file) shows and saves as the default. */
-	s.accent = 99;
-	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Green");
-	CHECK_EQ(pp_theme_accent(99), 0x15803D); CHECK_EQ(pp_theme_accent(-1), 0x15803D);
-
-	/* Background: Charcoal by default; every palette's key round trips; unknown words leave it; the row goes round the
-	 * six both ways and shows each palette's name. */
-	pp_settings_defaults(&s);
-	CHECK_EQ(s.background, PP_BG_DEFAULT);
-	for (int b = 0; b < PP_BG_COUNT; b++) {
-		s.background = b;
+	static const char *const accents[] = { "Theme", "Blue", "Teal", "Green", "Amber", "Rose", "Violet" };
+	static const char *const bgs[] = { "Theme", "Charcoal", "Black", "Slate", "White", "Beige", "Sand" };
+	static const char *const fonts[] = { "Theme", "Classic", "Rounded", "Recursive", "Ubuntu", "Departure" };
+	static const char *const font_words[] = { "theme", "classic", "rounded", "recursive", "ubuntu", "departure" };
+	for (int i = 0; i <= 7; i++) {
+		pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, accents[i % 7]);
+		pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, bgs[i % 7]);
+		pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, fonts[i % 6]);
 		n = pp_settings_format(&s, buf, sizeof buf);
-		CHECK(strstr(buf, "\ntheme=hangar-list\nbackground=") != NULL);
-		pp_settings_defaults(&t);
-		pp_settings_parse(&t, buf, (size_t)n);
-		CHECK_EQ(t.background, b);
-	}
-	pp_settings_defaults(&s);
-	parse(&s, "background=slate \r\n");
-	CHECK_EQ(s.background, 2);
-	parse(&s, "background=grey\nbackground=\nbackground=White\n");
-	CHECK_EQ(s.background, 2);
-	parse(&s, "background=off-white\n"); /* no longer a background: left as it was */
-	CHECK_EQ(s.background, 2);
-	CHECK_STR(pp_setting_label(SET_BACKGROUND), "Background");
-	const char *bg_names[PP_BG_COUNT] = { "Charcoal", "Black", "Slate", "White", "Beige", "Sand" };
-	pp_settings_defaults(&s);
-	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Charcoal");
-	for (int i = 1; i <= PP_BG_COUNT; i++) {
+		char want[40];
+		snprintf(want, sizeof want, "\nfont=%s\n", font_words[i % 6]);
+		CHECK(n > 0 && strstr(buf, want));
+		CHECK(pp_setting_step(&s, SET_ACCENT, 1));
 		CHECK(pp_setting_step(&s, SET_BACKGROUND, 1));
-		pp_setting_value(&s, SET_BACKGROUND, v, sizeof v);
-		CHECK_STR(v, bg_names[i % PP_BG_COUNT]);
+		CHECK(pp_setting_step(&s, SET_FONT, 1));
 	}
+	pp_settings_defaults(&s);
+	CHECK(pp_setting_step(&s, SET_ACCENT, -1)); CHECK_EQ(s.accent, PP_ACCENT_COUNT - 1);
 	CHECK(pp_setting_step(&s, SET_BACKGROUND, -1)); CHECK_EQ(s.background, PP_BG_COUNT - 1);
-	s.background = 99; /* out of range (never from a file): shows and saves as the default */
-	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Charcoal");
+	CHECK(pp_setting_step(&s, SET_FONT, -1)); CHECK_EQ(s.font, PP_FONT_DEPARTURE);
+	CHECK(pp_setting_step(&s, SET_FONT, 1)); CHECK_EQ(s.font, PP_SET_THEME);
+	/* Out of range (never from a file): shown and saved as Theme. */
+	s.accent = 99; s.background = 99; s.font = 99;
+	pp_setting_value(&s, SET_ACCENT, v, sizeof v); CHECK_STR(v, "Theme");
+	pp_setting_value(&s, SET_BACKGROUND, v, sizeof v); CHECK_STR(v, "Theme");
 	n = pp_settings_format(&s, buf, sizeof buf);
-	CHECK(n > 0 && strstr(buf, "background=charcoal\n") != NULL);
+	CHECK(n > 0 && strstr(buf, "\nbackground=theme\naccent=theme\nfont=theme\n"));
+	/* The body font: Font's, else the theme's once known, else Ubuntu; Hangar's always Ubuntu. */
+	pp_settings_defaults(&s);
+	pp_settings_set_theme(&s, "pixel");
+	CHECK_EQ(pp_settings_body_font(&s), PP_FONT_UBUNTU);
+	s.theme_font = PP_FONT_DEPARTURE;
+	CHECK_EQ(pp_settings_body_font(&s), PP_FONT_DEPARTURE);
+	s.font = PP_FONT_ROUNDED;
+	CHECK_EQ(pp_settings_body_font(&s), PP_FONT_ROUNDED);
+	s.font = PP_SET_THEME;
+	snprintf(s.theme, sizeof s.theme, "hangar-grid");
+	CHECK_EQ(pp_settings_body_font(&s), PP_FONT_UBUNTU);
 
 	/* Text size: Normal by default (the device's base step; Large one step more),
 	 * normal | large, anything else leaves it; it round trips and steps both ways between the two. */
@@ -341,63 +382,40 @@ void test_settings_view_accent(void)
 	CHECK(pp_setting_step(&s, SET_TEXT_SIZE, 1)); CHECK_EQ(s.text_size, 0);
 	pp_setting_value(&s, SET_TEXT_SIZE, v, sizeof v); CHECK_STR(v, "Normal");
 	CHECK(pp_setting_step(&s, SET_TEXT_SIZE, -1)); CHECK_EQ(s.text_size, 1);
-
-	/* Font: Ubuntu by default, one of the fonts' words, anything else leaves it; it round trips, after accent, and
-	 * goes round the five both ways, the fonts' own names shown untranslated. */
-	pp_settings_defaults(&s);
-	CHECK_EQ(s.font, PP_FONT_UBUNTU);
-	pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, "Ubuntu");
-	parse(&s, "font=rounded\n");
-	CHECK_EQ(s.font, 1);
-	parse(&s, "font=round\nfont=\nfont=Classic\nfont=spleen\nfont=ubuntu-mono\n");
-	CHECK_EQ(s.font, 1);
-	parse(&s, "font=classic \r\n");
-	CHECK_EQ(s.font, 0);
-	s.font = 1; /* a file without the key: the current value kept */
-	parse(&s, "volume=3\n");
-	CHECK_EQ(s.font, 1);
-	n = pp_settings_format(&s, buf, sizeof buf);
-	const char *font_line = strstr(buf, "\nfont=rounded\ntext_size=");
-	CHECK(n > 0 && font_line && strstr(buf, "\naccent=") && strstr(buf, "\naccent=") < font_line); /* after accent */
-	pp_settings_defaults(&t);
-	pp_settings_parse(&t, buf, (size_t)n);
-	CHECK(!memcmp(&s, &t, sizeof s));
-	CHECK_STR(pp_setting_label(SET_FONT), "Font");
-	pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, "Rounded");
-	const char *fonts[] = { "Recursive", "Ubuntu", "Departure", "Classic", "Rounded" };
-	const char *words[] = { "recursive", "ubuntu", "departure", "classic", "rounded" };
-	for (int i = 0; i < 5; i++) {
-		CHECK(pp_setting_step(&s, SET_FONT, 1));
-		pp_setting_value(&s, SET_FONT, v, sizeof v);
-		CHECK_STR(v, fonts[i]);
-		n = pp_settings_format(&s, buf, sizeof buf);
-		char want[32];
-		snprintf(want, sizeof want, "\nfont=%s\n", words[i]);
-		CHECK(n > 0 && strstr(buf, want) != NULL);
-		pp_settings_defaults(&t);
-		pp_settings_parse(&t, buf, (size_t)n);
-		CHECK(!memcmp(&s, &t, sizeof s));
-	}
-	CHECK(pp_setting_step(&s, SET_FONT, -1)); CHECK_EQ(s.font, PP_FONT_CLASSIC);
-	pp_setting_value(&s, SET_FONT, v, sizeof v); CHECK_STR(v, "Classic");
-	CHECK(pp_setting_step(&s, SET_FONT, -1)); CHECK_EQ(s.font, PP_FONT_DEPARTURE);
 }
 
-/* The Theme setting, and an old file's Systems view as its Hangar choice. */
+/* The Theme setting: theme ids, choosing one, and themes whose folder is missing. */
 void test_settings_theme(void)
 {
 	struct pp_settings s;
-	char buf[512], v[64];
+	char buf[1024], v[64];
 	pp_settings_defaults(&s);
-	CHECK_EQ(s.systems_view, VIEW_LIST); /* "Hangar - List" stays the default */
-	/* Round the four both ways, from the default. */
+	CHECK_STR(s.theme, "hangar-list"); /* "Hangar - List" stays the default */
+	/* Round the four both ways, from the default; each step chooses the theme: the three rows back to Theme, its own
+	 * roles and body font not known yet. */
 	static const char *const names[] = { "Hangar - List", "Hangar - Grid", "Art Book Next", "Pixel" };
+	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel" };
 	for (int i = 1; i <= 4; i++) {
+		s.background = 3; s.accent = 1; s.font = PP_FONT_CLASSIC;
+		pp_roles_hangar(&s.theme_roles);
+		s.theme_roles_ok = 1;
+		s.theme_font = PP_FONT_ROUNDED;
 		CHECK(pp_setting_step(&s, SET_THEME, 1));
 		pp_setting_value(&s, SET_THEME, v, sizeof v);
 		CHECK_STR(v, names[i % 4]);
+		CHECK_STR(s.theme, ids[i % 4]);
+		CHECK_EQ(s.background, PP_SET_THEME); CHECK_EQ(s.accent, PP_SET_THEME); CHECK_EQ(s.font, PP_SET_THEME);
+		CHECK_EQ(s.theme_roles_ok, 0); CHECK_EQ(s.theme_font, -1);
 	}
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_PIXEL);
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "pixel");
+	CHECK_EQ(pp_theme_count(), 4);
+	for (int i = 0; i < 4; i++) CHECK_STR(pp_theme_at(i), ids[i]);
+	CHECK(pp_theme_is_hangar("hangar-list") && pp_theme_is_hangar("hangar-grid") && !pp_theme_is_hangar("pixel") &&
+	      !pp_theme_is_hangar("my-theme"));
+	CHECK_STR(pp_theme_name("my-theme"), ""); /* not a built-in theme: none known yet */
+	CHECK(pp_theme_absent("my-theme") && !pp_theme_absent("pixel") && !pp_theme_absent("hangar-list"));
+	CHECK_STR(pp_theme_dir("hangar-list"), "");
+	CHECK_STR(pp_theme_dir("my-theme"), "");
 	/* Folders missing (pp_themes_look: a stat of each under PP_THEMES_DIR): those themes skipped both ways; a saved
 	 * one shows as Hangar - List and steps from there; the setting itself is kept as read. */
 	char root[300], dir[400];
@@ -407,66 +425,78 @@ void test_settings_theme(void)
 	mkdir(dir, 0700);
 	setenv("PP_THEMES_DIR", root, 1);
 	pp_themes_look(); /* Art Book Next there, Pixel not */
-	CHECK(!pp_view_absent(VIEW_ARTBOOK) && pp_view_absent(VIEW_PIXEL) && !pp_view_absent(VIEW_LIST));
-	CHECK_STR(pp_view_dir(VIEW_ARTBOOK), dir);
-	CHECK_STR(pp_view_dir(VIEW_LIST), "");
+	CHECK(!pp_theme_absent("art-book-next") && pp_theme_absent("pixel") && !pp_theme_absent("hangar-list"));
+	CHECK_STR(pp_theme_dir("art-book-next"), dir);
+	CHECK_EQ(pp_theme_count(), 3);
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
-	CHECK_EQ(s.systems_view, VIEW_PIXEL);
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_LIST);
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	CHECK_STR(pp_theme_shown(&s), "hangar-list");
+	CHECK_STR(s.theme, "pixel");
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-grid");
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "art-book-next");
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-list");
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "art-book-next");
 	rmdir(dir);
 	pp_themes_look(); /* neither: the two Hangar values only */
-	CHECK(pp_view_absent(VIEW_ARTBOOK) && pp_view_absent(VIEW_PIXEL));
+	CHECK(pp_theme_absent("art-book-next") && pp_theme_absent("pixel"));
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_GRID);
-	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_EQ(s.systems_view, VIEW_LIST);
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_GRID);
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_LIST);
-	s.systems_view = VIEW_ARTBOOK;
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_EQ(s.systems_view, VIEW_GRID);
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-grid");
+	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-list");
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "hangar-grid");
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "hangar-list");
+	snprintf(s.theme, sizeof s.theme, "art-book-next");
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "hangar-grid");
 	char dir2[400];
 	snprintf(dir2, sizeof dir2, "%s/pixel", root);
 	mkdir(dir, 0700);
 	mkdir(dir2, 0700);
 	pp_themes_look(); /* both there: every theme offered */
-	CHECK(!pp_view_absent(VIEW_ARTBOOK) && !pp_view_absent(VIEW_PIXEL));
+	CHECK(!pp_theme_absent("art-book-next") && !pp_theme_absent("pixel"));
 	rmdir(dir);
 	rmdir(dir2);
 	rmdir(root);
 	unsetenv("PP_THEMES_DIR");
-	/* The words. */
-	parse(&s, "theme=hangar-grid\n"); CHECK_EQ(s.systems_view, VIEW_GRID);
-	parse(&s, "theme=art-book-next \r\n"); CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
-	parse(&s, "theme=pixel\n"); CHECK_EQ(s.systems_view, VIEW_PIXEL);
-	parse(&s, "theme=hangar-list\n"); CHECK_EQ(s.systems_view, VIEW_LIST);
-	parse(&s, "theme=art-book\ntheme=Hangar-grid\ntheme=\n"); CHECK_EQ(s.systems_view, VIEW_LIST); /* unknown words: kept */
+	/* The ids: any of a-z 0-9 "-", 1 to 32 of them; anything else leaves the setting. */
+	parse(&s, "theme=hangar-grid\n"); CHECK_STR(s.theme, "hangar-grid");
+	parse(&s, "theme=art-book-next \r\n"); CHECK_STR(s.theme, "art-book-next");
+	parse(&s, "theme=pixel\n"); CHECK_STR(s.theme, "pixel");
+	parse(&s, "theme=my-theme-2\n"); CHECK_STR(s.theme, "my-theme-2"); /* a theme the menu may not have: kept */
+	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
+	parse(&s, "theme=Hangar-grid\ntheme=\ntheme=a b\ntheme=../x\ntheme=abcdefghijklmnopqrstuvwxyz0123456\n");
+	CHECK_STR(s.theme, "my-theme-2");
+	parse(&s, "theme=abcdefghijklmnopqrstuvwxyz012345\n"); CHECK_STR(s.theme, "abcdefghijklmnopqrstuvwxyz012345");
+	CHECK(pp_theme_id_ok("a") && !pp_theme_id_ok("") && !pp_theme_id_ok("A") && !pp_theme_id_ok("a_b"));
 	pp_settings_defaults(&s);
-	s.systems_view = 7; /* out of range: written as the default */
+	snprintf(s.theme, sizeof s.theme, "Bad"); /* never from a file: written as the default */
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0 && strstr(buf, "theme=hangar-list\n"));
-	CHECK_STR(pp_view_word(VIEW_ARTBOOK), "art-book-next");
-	CHECK_STR(pp_view_word(VIEW_PIXEL), "pixel");
-	CHECK(pp_view_carousel(VIEW_ARTBOOK) && pp_view_carousel(VIEW_PIXEL) && !pp_view_carousel(VIEW_LIST) && !pp_view_carousel(VIEW_GRID));
+	/* Choosing a theme directly (the first start's picker). */
+	pp_settings_defaults(&s);
+	s.background = 1; s.accent = 2; s.font = 3;
+	pp_settings_set_theme(&s, "art-book-next");
+	CHECK_STR(s.theme, "art-book-next");
+	CHECK_EQ(s.background, PP_SET_THEME); CHECK_EQ(s.accent, PP_SET_THEME); CHECK_EQ(s.font, PP_SET_THEME);
+	pp_settings_set_theme(&s, "Not an id");
+	CHECK_STR(s.theme, "hangar-list");
 }
 
-/* PP_READ_THEME: a theme line with one of the four words only (the first start's theme picker, theme_picker.h). */
+/* PP_READ_THEME: a theme line with a theme id (the first start's theme picker, theme_picker.h). */
 void test_settings_theme_saved(void)
 {
 	struct pp_settings s;
-	char buf[512];
+	char buf[1024];
 	pp_settings_defaults(&s);
 	CHECK_EQ(pp_settings_parse(&s, "", 0), 0);
 	const char *t = "volume=10\naccent=teal\ntext_size=large\n";
 	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0); /* a file without a theme line */
-	t = "theme=art-book\ntheme=\ntheme=Hangar-grid\n";
-	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0); /* none of the words */
+	t = "theme=Art-book\ntheme=\ntheme=a b\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), 0); /* none an id */
 	t = "volume=3\ntheme=hangar-list\n";
 	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
 	t = "theme=art-book-next\r\n";
 	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
-	CHECK_EQ(s.systems_view, VIEW_ARTBOOK);
+	CHECK_STR(s.theme, "art-book-next");
+	t = "theme=someone-elses\n";
+	CHECK_EQ(pp_settings_parse(&s, t, strlen(t)), PP_READ_THEME);
 	/* Every written file has its theme line. */
 	pp_settings_defaults(&s);
 	int n = pp_settings_format(&s, buf, sizeof buf);

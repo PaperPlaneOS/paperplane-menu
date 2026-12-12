@@ -42,7 +42,7 @@ int pp_xsc_poll(uint64_t now);
 int pp_xsc_timeout(uint64_t now);
 const char *pp_xsc_title(void);
 const char *pp_xsc_hints(void);
-void pp_xsc_draw(pp_px accent);
+void pp_xsc_draw(void);
 /* A sleep, a power-off or the menu's end: the server stopped (waited for up to timeout_ms) and the
  * screen closed. Nothing when it is closed. */
 void pp_xsc_stop(const char *why, int timeout_ms);
