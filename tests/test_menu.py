@@ -7581,6 +7581,16 @@ class TestThemePicker(PickerCase):
         home = self.go("waitall\nsnap home\nquit\n", env={"PP_THEME_PREVIEWS": os.path.join(self.tmp, "none")})
         self.assertNotEqual(self.pixels("picker"), self.pixels("home"))
 
+    def test_community_themes_are_not_offered(self):
+        """A community theme on the card (src/features/themes_dir.h): the picker offers the four built-in themes only;
+        Left four times goes round to Hangar - Grid; nothing of the community theme is read or built."""
+        shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), os.path.join(self.games, "PaperPlane", "themes", "mint"))
+        r = self.go("waitall\npress LEFT\npress LEFT\npress LEFT\npress LEFT\npress A\nquit\n", env={"pp_testlog": "1"})
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid ")
+        self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)
+        self.assertNotIn("theme_build", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "Cache")))
+
     def test_a_saves_the_theme_and_opens_its_home_screen(self):
         """A on Hangar - Grid: the grid at once, as a start with that theme saved draws it, and theme=hangar-grid in
         the settings file; the next start shows no picker."""
@@ -8481,6 +8491,201 @@ class TestTheme(Base):
         r = self.go("waitall\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertNotIn("games_counted", r.stdout)
 
+
+THEMEC = os.path.join(ROOT, "out", "themec", "ppthemec")  # the converter (make themec)
+THEMEC_SOURCES = os.path.join(HERE, "themec", "sources")  # tests/test_themec.py's theme sources
+# A stand-in ppthemec: records its arguments (one a line, a run after another), waits for the frame $FAKE_THEMEC_HOLD to
+# be snapped (if set; at most 10 s), then runs the real converter with them.
+FAKE_THEMEC = r"""#!/bin/sh
+printf '%s\n' "$@" >> "$PAPERPLANE_RUN/themec-args"
+echo "--" >> "$PAPERPLANE_RUN/themec-args"
+if [ -n "$FAKE_THEMEC_HOLD" ]; then
+  i=0; while [ ! -e "$PP_FRAMES/$FAKE_THEMEC_HOLD.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done
+fi
+exec "$FAKE_THEMEC_REAL" "$@"
+"""
+CHARCOAL = 0x101419  # Hangar - List's background (src/features/theme.c pp_palettes[0])
+
+
+def share(panel, rgb):
+    """The share of the panel's pixels in that colour."""
+    want = bytes(bgr(rgb))
+    n = len(panel) // 4
+    return sum(1 for i in range(0, len(panel), 4) if panel[i:i + 3] == want) / n
+
+
+class TestCommunityThemes(Base):
+    """Community themes (src/features/themes_dir.h): a theme's source folder in GAMES/PaperPlane/themes/<id>/ is listed
+    in Settings > Theme after the built-in themes; choosing it builds it with ppthemec for this screen's size into
+    GAMES/PaperPlane/Cache/Themes/<id>/ while the screens keep the old theme and the Theme row's hint says
+    "Preparing...", then it draws; a refused one says "Can't open theme" and draws Hangar - List's look; a changed source
+    is built again once the menu is idle; a removed one gives Hangar - List."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(os.access(THEMEC, os.X_OK), "run make themec")
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        self.themes = os.path.join(self.games, "PaperPlane", "themes")
+        self.builds = os.path.join(self.games, "PaperPlane", "Cache", "Themes")
+        self.fake = os.path.join(self.run_dir, "fake-themec")
+        exec_cache.install(self.fake, FAKE_THEMEC)
+        self.env = {"PP_THEMES_DIR": THEMES_DIR, "PP_THEMEC": self.fake, "FAKE_THEMEC_REAL": THEMEC, "pp_testlog": "1",
+                    "PP_THEME_STRINGS": os.path.join(self.tmp, "no-strings.txt")}
+
+    def add(self, source, id=None):
+        shutil.copytree(os.path.join(THEMEC_SOURCES, source), os.path.join(self.themes, id or source))
+
+    def go(self, script, env=None, timeout=60):
+        e = dict(self.env)
+        e.update(env or {})
+        r = self.menu.go(script, env=e, timeout=timeout)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r
+
+    def saved(self):
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            return fh.read()
+
+    def themec_runs(self):
+        try:
+            with open(os.path.join(self.run_dir, "themec-args")) as fh:
+                return [run.strip("\n").split("\n") for run in fh.read().split("--\n") if run.strip()]
+        except FileNotFoundError:
+            return []
+
+    # Settings > Appearance > Theme (rk3326: R1 from General's first row); Left from Hangar - List goes round to the last
+    # community theme.
+    THEME_ROW = "waitall\nwaitbattery\npress START\npress R1\n"
+
+    def test_a_community_theme_is_listed_built_and_drawn(self):
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go(self.THEME_ROW + "snap row\npress LEFT\nwaitlog theme_hint_host hint=preparing\nsnap preparing\n"
+                    "waitlog theme_build\nwaittheme\nsnap mint\npress B\nwaittheme\nsnap home\nquit\n",
+                    env={"FAKE_THEMEC_HOLD": "preparing"})
+        self.assertIn(" theme_hint_host hint=preparing id=mint", r.stdout)
+        self.assertRegex(r.stdout, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        # Built for this screen only, with the stamp and the copies; its temporary folder renamed into place.
+        src = os.path.join(self.themes, "mint")
+        self.assertEqual(self.themec_runs(), [["--size", "720x540", "--stamp", "--copy-texts", "--errors",
+                                               os.path.join(src, "errors.txt"), src,
+                                               os.path.join(self.builds, ".mint.new")]])
+        self.assertEqual(sorted(os.listdir(self.builds)), ["mint"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.builds, "mint"))), ["720x540.pack", "stamp", "theme.txt"])
+        self.assertFalse(os.path.exists(os.path.join(src, "errors.txt")))
+        # The old theme's look while it is prepared; then the theme's roles (its background, 0f1f1a) on every screen.
+        self.assertGreater(share(self.pixels("preparing"), CHARCOAL), 0.5)
+        self.assertEqual(share(self.pixels("preparing"), 0x0F1F1A), 0)
+        self.assertGreater(share(self.pixels("mint"), 0x0F1F1A), 0.5)
+        self.assertGreater(share(self.pixels("home"), 0x0F1F1A), 0.5)
+        self.keep("preparing", "theme-community-01-preparing")
+        self.keep("mint", "theme-community-02-built")
+        text = self.saved()
+        self.assertIn("\ntheme=mint\n", text)
+        self.assertIn("\ntheme_roles=background:0f1f1a,", text)
+        # The next start: its build drawn at once, no build; after the idle time its stamp is found current.
+        r = self.go("waitall\nwaittheme\nsnap again\nwaitlog theme_check\nquit\n", env={"PP_IDLE_MS_PER_S": "100"})
+        self.assertRegex(r.stdout, r" theme_check id=mint ms=\d+ current=1\n")
+        self.assertNotIn("theme_build", r.stdout)
+        self.assertEqual(len(self.themec_runs()), 1)
+        self.assertEqual(self.pixels("again"), self.pixels("home"))
+        events = [ln.split()[1] for ln in r.stdout.splitlines() if len(ln.split()) > 1]
+        self.assertGreater(events.index("theme_check"), events.index("first_frame"))
+        self.assertGreater(events.index("artbook_pack"), events.index("settings_loaded"))  # its pack, after the settings
+
+    def test_a_refused_theme_says_so_and_draws_hangar_list(self):
+        self.add("format3", "newer")  # format 3: "needs a newer PaperPlane"
+        settings_file(self.games, "theme=hangar-list\n")
+        hangar = self.go(self.THEME_ROW + "snap row\npress B\nsnap home\nquit\n")
+        row, home = self.pixels("row"), self.pixels("home")
+        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaitlog theme_hint_host hint=refused\nsnap refused\n"
+                    "press B\nwaittheme\nsnap home\nquit\n")
+        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1\n")
+        self.assertNotEqual(self.pixels("refused"), row)  # the value and its hint
+        self.assertGreater(share(self.pixels("refused"), CHARCOAL), 0.5)
+        self.assertEqual(self.pixels("home"), home)  # Hangar - List's look while it is chosen
+        self.keep("refused", "theme-community-03-refused")
+        with open(os.path.join(self.themes, "newer", "errors.txt")) as fh:
+            self.assertIn("newer", fh.read())
+        self.assertFalse(os.path.exists(os.path.join(self.builds, "newer")))
+        self.assertFalse(os.path.exists(os.path.join(self.builds, ".newer.new")))
+        self.assertIn("\ntheme=newer\n", self.saved())
+        self.assertNotIn("theme_roles", self.saved())
+        # The next start: Hangar - List's look (no pack); no hint in Settings until the build is checked again, once the
+        # menu is idle, and refused again.
+        r = self.go("waitall\nwaittheme\nsnap home\npress START\npress R1\nwaitlog theme_hint_host hint=none\n"
+                    "waitlog theme_build\nwaitlog theme_hint_host hint=refused\nquit\n", env={"PP_IDLE_MS_PER_S": "100"})
+        self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"')
+        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1\n")
+        self.assertLess(r.stdout.index(" theme_hint_host hint=none"), r.stdout.index(" theme_build "))
+        self.assertEqual(self.pixels("home"), home)
+        del hangar
+
+    def test_a_changed_source_is_built_again_when_idle(self):
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaittheme\nquit\n")
+        path = os.path.join(self.themes, "mint", "theme.txt")
+        with open(path) as fh:
+            text = fh.read()
+        with open(path, "w") as fh:
+            fh.write(text.replace("colour.background = 0f1f1a", "colour.background = 201030"))
+        t = os.stat(path).st_mtime + 10
+        os.utime(path, (t, t))
+        # The old build until the menu has been idle; then the new one, without a key.
+        r = self.go("waitall\nwaittheme\nsnap old\nwaitlog theme_build\nwaittheme\nsnap new\nquit\n",
+                    env={"PP_IDLE_MS_PER_S": "100"})
+        self.assertRegex(r.stdout, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        self.assertGreater(share(self.pixels("old"), 0x0F1F1A), 0.5)
+        self.assertGreater(share(self.pixels("new"), 0x201030), 0.5)
+        self.assertEqual(sorted(os.listdir(self.builds)), ["mint"])
+
+    def test_a_game_launch_ends_a_build_and_it_runs_again_when_idle(self):
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_hint_host hint=preparing\npress B\npress A\nwait\npress A\n"
+                    "waitlog menu_back\nwaitlog theme_build\nwaittheme\nsnap home\nquit\n",
+                    env={"FAKE_THEMEC_HOLD": "never", "PP_IDLE_MS_PER_S": "100"})
+        out = r.stdout
+        self.assertLess(out.index(" game_launch "), out.index(" theme_build "))
+        self.assertGreater(out.index(" theme_build "), out.index(" menu_back "))
+        self.assertEqual(len(re.findall(r" theme_build ", out)), 1)  # the job the launch ended logs nothing
+        self.assertGreater(share(self.pixels("home"), 0x0F1F1A), 0.5)
+        self.assertEqual(sorted(os.listdir(self.builds)), ["mint"])
+
+    def test_a_removed_theme_gives_hangar_list(self):
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        self.go("waitall\nwaitbattery\nsnap home\npress START\npress R1\nsnap row\nquit\n")
+        home, row = self.pixels("home"), self.pixels("row")
+        self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaittheme\nquit\n")
+        shutil.rmtree(os.path.join(self.themes, "mint"))  # its build stays in the cache
+        r = self.go("waitall\nwaitbattery\nsnap home\npress START\npress R1\nsnap row\nquit\n",
+                    env={"PP_IDLE_MS_PER_S": "100"})
+        self.assertNotIn("theme_pack", r.stdout)
+        self.assertNotIn("theme_check", r.stdout)
+        self.assertEqual(self.pixels("home"), home)
+        self.assertEqual(self.pixels("row"), row)  # Settings shows Hangar - List
+        self.assertIn("\ntheme=mint\n", self.saved())  # kept until Settings changes it
+
+    def test_names_order_and_skipped_folders(self):
+        """Settings > Theme: built-in themes, then community themes by name; a folder whose name is not an id, or a
+        built-in theme's, is not offered. Left from Hangar - List: the last by name; Right on: round to Hangar - List."""
+        self.add("mint")  # Mint
+        self.add("mint", "a-first")  # also "Mint": by id
+        self.add("format3", "zz-nameless")  # no theme.name: its id
+        self.add("mint", "Upper")
+        self.add("mint", "pixel")
+        for n, want in enumerate(["zz-nameless", "mint", "a-first", "pixel", "art-book-next"], 1):
+            settings_file(self.games, "theme=hangar-list\n")
+            self.go(self.THEME_ROW + "press LEFT\n" * n + "quit\n")
+            self.assertIn(f"\ntheme={want}\n", self.saved(), n)
+        settings_file(self.games, "theme=zz-nameless\n")
+        self.go(self.THEME_ROW + "press RIGHT\nquit\n")
+        self.assertIn("\ntheme=hangar-list\n", self.saved())
 
 class TestButtonSounds(Base):
     """Button sounds (src/features/uisound.h) on the menu's model of the kernel's PCM (PP_UISOUND_FAKE_PCM=1: it keeps

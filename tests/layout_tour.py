@@ -785,6 +785,34 @@ def _artbook_refused(c):
     return THEME_OPEN + "snap list\nquit\n"
 
 
+# A stand-in ppthemec, as tests/test_menu.py's: waits for the frame $FAKE_THEMEC_HOLD to be snapped (if set; at most
+# 10 s), then runs the converter ($FAKE_THEMEC_REAL, make themec) with its arguments.
+FAKE_THEMEC = r"""#!/bin/sh
+if [ -n "$FAKE_THEMEC_HOLD" ]; then
+  i=0; while [ ! -e "$PP_FRAMES/$FAKE_THEMEC_HOLD.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done
+fi
+exec "$FAKE_THEMEC_REAL" "$@"
+"""
+THEMEC = os.path.join(ROOT, "out", "themec", "ppthemec")
+THEMEC_SOURCES = os.path.join(HERE, "themec", "sources")  # tests/test_themec.py's theme sources
+
+
+@scene("theme-community")
+def _theme_community(c):
+    """Settings > Theme on community themes (src/features/themes_dir.h), from Hangar - List: Left to "newer" (format 3,
+    which the converter refuses), its build under way (the hint "Preparing...", Hangar - List's look kept), then refused
+    (the hint "Can't open theme"); Left to Mint (DESIGN's smallest theme), built and drawn in its colours."""
+    few_systems(c)
+    for src, tid in (("mint", "mint"), ("format3", "newer")):
+        shutil.copytree(os.path.join(THEMEC_SOURCES, src), os.path.join(c.games, "PaperPlane", "themes", tid))
+    script_file(os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC)
+    c.env.update(PP_THEMEC=os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC_REAL=THEMEC, FAKE_THEMEC_HOLD="preparing",
+                 PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
+    c.settings("theme=hangar-list\n")
+    return (OPEN + c.settings_row("theme") + "press LEFT\nwaitlog theme_hint_host hint=preparing\nsnap preparing\n"
+            "waitlog theme_hint_host hint=refused\nsnap refused\npress LEFT\nwaittheme\nsnap built\nquit\n")
+
+
 @scene("pixel")
 def _pixel(c):
     """Pixel (the row layout): at rest, Right, round the start to Settings (the theme's own icon), SG-1000 (the menu's
