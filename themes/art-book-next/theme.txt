@@ -1,150 +1,216 @@
-# Art Book Next, for PaperPlane's Theme setting: what the menu's carousel screen draws (src/features/carousel.c) and
-# what scripts/build_theme.py makes. Data only. Values from the ES-DE theme's theme.xml, colors.xml and
-# aspect-ratio-*.xml by anthonycaccese (CC BY-NC-SA 2.0, README.txt); the lines marked "menu's" are PaperPlane's.
+# Art Book Next, for PaperPlane's Theme setting (theme format 2): the systems page as the theme draws it, each
+# system's artwork a full-height stripe and its logo in the middle. Data only. Values from the ES-DE theme's theme.xml,
+# colors.xml and aspect-ratio-*.xml by anthonycaccese (CC BY-NC-SA 2.0, README.txt); the lines marked "menu's" are
+# PaperPlane's. Our build's prep step (scripts/build_theme.py) puts the pictures and fonts named here beside a copy of
+# this file: the artwork and fonts as the theme has them, its SVG logos turned into PNG.
 #
-# Format (src/features/themefile.h): "key = value" lines; [all] holds every key, and the per-screen-shape keys as a
-# default; [shape W:H] holds per-shape keys only. The stripes layout: the keys of the row layout are not used. Numbers are fractions of the screen (x, w, right, pad_x,
-# margin, gap: of its width; y, h, bottom, pad_y, size: of its height) unless the key says ms or steps.
-# The nearest shape to the screen's wins. Colours rrggbb. Unknown keys, repeats and values out of range
-# make the whole file refused: the menu then draws Hangar - List.
+# Format: "key = value" lines; [theme] holds every key, and the per-size keys as every size's default; [shape W:H]
+# holds the per-size keys of the screens nearest that shape. A length is a fraction of the screen (x, w, right, pad_x,
+# margin, gap: of its width; y, h, bottom, pad_y, size: of its height) or "52px". Colours rrggbb.
 
-[all]
-format = 1
-# How many [shape] sections follow: a file cut short is refused.
-shapes = 7
-layout = stripes
-background = 000000
-# The carousel: the systems' artwork pictures, as tall as the screen; the slant is in the pictures.
-stripe.opacity = 1
-stripe.opacity_other = 0.5
-fade_in_ms = 150
-# The move: mix (the carousel slides and the logo cross-fades) or cut; menu's timings.
-move.kind = mix
-move.ease = cubic-out
+[theme]
+format = 2
+theme.name = Art Book Next
+theme.version = 2
+theme.author = Anthony Caccese (anthonycaccese), adapted by PaperPlane
+theme.licence = CC-BY-NC-SA-2.0 AND OFL-1.1
+theme.licence_file = README.txt
+theme.source = https://github.com/anthonycaccese/art-book-next-es-de
+theme.credits.1 = Art Book Next for ES-DE by Anthony Caccese, CC BY-NC-SA 2.0, used with the author's permission
+theme.credits.2 = Mulish by The Mulish Project Authors (OFL-1.1)
+theme.credits.3 = Changa One by Eduardo Tunni (OFL-1.1)
+
+view.home = artwork@1
+view.games = list-preview@1
+
+# The theme's black and its 111111ee bars; white text, the help's actions in 999999, messages in the menu's yellow.
+# The accent is not the theme's: Hangar's, derived.
+colour.background = 000000
+colour.panel = 111111
+colour.text = ffffff
+colour.text_dim = 999999
+colour.hint_key = ffffff
+colour.warning = f2c14e
+
+# Fonts: the theme's faces, a little bolder for light text on dark (the coverage curve); sizes at Text size Normal
+# and Large are the menu's.
+face.medium.file = fonts/Mulish-Medium.ttf
+face.medium.gamma = 0.85
+face.light.file = fonts/Mulish-Light.ttf
+face.light.gamma = 0.8
+face.logo.file = fonts/ChangaOne-Italic.ttf
+face.logo.gamma = 0.9
+font.home_help.face = medium
+font.home_help.size = 0.0375
+font.home_help.size_large = 0.05
+font.home_status.face = light
+font.home_status.size = 0.03333
+font.home_status.size_large = 0.04583
+font.home_info.face = light
+font.home_info.size = 0.04583
+font.home_info.size_large = 0.05417
+font.home_name.face = logo
+font.home_name.size = 0.08333
+font.home_name.size_large = 0.1
+
+# The move: the stripes slide and the logo cross-fades; menu's timings.
+move.kind = slide
 move.ms = 220
+move.ease = cubic-out
 move.pile = 3
-# Bars behind the clock, the status and the help: 111111ee.
-bar.colour = 111111
-bar.opacity = 0.9333
-text.colour = ffffff
-help.text_colour = 999999
-help.button_colour = ffffff
-help.message_colour = f2c14e
-# The help centred on help.x; the clock in a bar of its own, the status icons after its text.
-help.align = centre
-status.clock = apart
-status.icons = after
-name.shadow = 0.55
-# Fonts: the face (file name part) and size at Text size Normal and Large (menu's sizes).
-font.help.face = medium
-font.help.size = 0.0375
-font.help.size_large = 0.05
-font.status.face = light
-font.status.size = 0.03333
-font.status.size_large = 0.04583
-font.info.face = light
-font.info.size = 0.04583
-font.info.size_large = 0.05417
-font.name.face = logo
-font.name.size = 0.08333
-font.name.size_large = 0.1
-# The pack in this folder for the screen's size ({w} {h}), one file, and the names of the pictures and fonts in
-# it: {key} the system's folder, {face} {px} a font's (src/features/themepack.h).
-files.pack = {w}x{h}.pack
-files.art = art/{h}/{key}.ppz
-files.logo = logo/{w}x{h}/{key}.ppz
-files.font = fonts/{face}-{px}.ppf
-files.fallback = _default
-files.settings = _settings
-# Made at build time: the artwork as tall as the screen, at systemArtColor ffffffdd's opacity.
-art.fit = height
-art.opacity = 0.8667
-# Defaults for every shape: the logo in the middle; the clock, status and help on the theme's 480-high
-# design pixels (clock 23, 23; status centred on 30; help bottom 450); menu's name and count line and gaps.
-logo.x = 0.5
-logo.y = 0.5
-clock.y = 0.04791667
-clock.pad_y = 0.01666667
-status.y = 0.0625
-status.pad_y = 0.01041667
-status.gap = 0.0094
-help.x = 0.5
-help.bottom = 0.9375
-help.pad_y = 0.01458333
-help.margin = 0.0125
-info.y = 0.7
-info.pad_x = 0.0219
-info.pad_y = 0.0125
-info.margin = 0.0125
+fade_in_ms = 150
+
+# The stripes: the systems' artwork as tall as the screen (the slant is in the pictures), at systemArtColor
+# ffffffdd's opacity; the others at half.
+home.stripe.opacity = 1
+home.stripe.opacity_other = 0.5
+home.art.fit = height
+home.art.opacity = 0.8667
+# Bars behind the clock, the status and the help: 111111ee. The help centred on home.help.x; the clock in a bar of its
+# own, the status icons after its text.
+home.bar.opacity = 0.9333
+home.help.align = centre
+home.status.clock = apart
+home.status.icons = after
+home.name.shadow = 0.55
+
+# Every shape's defaults: the logo in the middle; the clock, status and help on the theme's 480-high design pixels
+# (clock 23, 23; status centred on 30; help bottom 450); menu's name and count line and gaps.
+home.logo.x = 0.5
+home.logo.y = 0.5
+home.clock.y = 0.04791667
+home.clock.pad_y = 0.01666667
+home.status.y = 0.0625
+home.status.pad_y = 0.01041667
+home.status.gap = 0.0094
+home.help.x = 0.5
+home.help.bottom = 0.9375
+home.help.pad_y = 0.01458333
+home.help.margin = 0.0125
+home.info.y = 0.7
+home.info.pad_x = 0.0219
+home.info.pad_y = 0.0125
+home.info.margin = 0.0125
+
+# The systems' artwork and logos (the theme's file names); the Settings entry's artwork is the theme's "tools", any
+# other entry's its "_default".
+home.art.GBA = art/gba.png
+home.art.GBC = art/gbc.png
+home.art.GB = art/gb.png
+home.art.SGB = art/sgb.png
+home.art.NES = art/nes.png
+home.art.SNES = art/snes.png
+home.art.N64 = art/n64.png
+home.art.MD = art/megadrive.png
+home.art.SMS = art/mastersystem.png
+home.art.GG = art/gamegear.png
+home.art.SG1000 = art/sg-1000.png
+home.art.SEGACD = art/megacd.png
+home.art.32X = art/sega32x.png
+home.art.DC = art/dreamcast.png
+home.art.PS = art/psx.png
+home.art.PSP = art/psp.png
+home.art.PCE = art/pcengine.png
+home.art.NGP = art/ngp.png
+home.art.NGPC = art/ngpc.png
+home.art.WSC = art/wonderswancolor.png
+home.art.PKM = art/pokemini.png
+home.art.PICO8 = art/pico8.png
+home.art.PORTS = art/ports.png
+home.art._settings = art/tools.png
+home.art._default = art/_default.png
+home.logo.GBA = logos/gba.png
+home.logo.GBC = logos/gbc.png
+home.logo.GB = logos/gb.png
+home.logo.SGB = logos/sgb.png
+home.logo.NES = logos/nes.png
+home.logo.SNES = logos/snes.png
+home.logo.N64 = logos/n64.png
+home.logo.MD = logos/megadrive.png
+home.logo.SMS = logos/mastersystem.png
+home.logo.GG = logos/gamegear.png
+home.logo.SG1000 = logos/sg-1000.png
+home.logo.SEGACD = logos/megacd.png
+home.logo.32X = logos/sega32x.png
+home.logo.DC = logos/dreamcast.png
+home.logo.PS = logos/psx.png
+home.logo.PSP = logos/psp.png
+home.logo.PCE = logos/pcengine.png
+home.logo.NGP = logos/ngp.png
+home.logo.NGPC = logos/ngpc.png
+home.logo.WSC = logos/wonderswancolor.png
+home.logo.PKM = logos/pokemini.png
+home.logo.PICO8 = logos/pico8.png
+home.logo.PORTS = logos/ports.png
 
 [shape 1:1]
-stripes.visible = 3.1
 # 0.4 high, not the theme's 0.5: room for the menu's name and count line.
-logo.w = 0.7
-logo.h = 0.4
-info.y = 0.7333
-clock.x = 0.04791667
-clock.pad_x = 0.01458333
-status.right = 0.95833333
-status.pad_x = 0.01458333
-help.pad_x = 0.02083333
+home.stripes.visible = 3.1
+home.logo.w = 0.7
+home.logo.h = 0.4
+home.info.y = 0.7333
+home.clock.x = 0.04791667
+home.clock.pad_x = 0.01458333
+home.status.right = 0.95833333
+home.status.pad_x = 0.01458333
+home.help.pad_x = 0.02083333
 
 [shape 8:7]
-stripes.visible = 3.55
-logo.w = 0.65
-logo.h = 0.4
-clock.x = 0.04189435
-clock.pad_x = 0.0109375
-status.right = 0.96875
-status.pad_x = 0.0109375
-help.pad_x = 0.015625
+home.stripes.visible = 3.55
+home.logo.w = 0.65
+home.logo.h = 0.4
+home.clock.x = 0.04189435
+home.clock.pad_x = 0.0109375
+home.status.right = 0.96875
+home.status.pad_x = 0.0109375
+home.help.pad_x = 0.015625
 
 [shape 5:4]
-stripes.visible = 3.85
-logo.w = 0.65
-logo.h = 0.35
-clock.x = 0.03833333
-clock.pad_x = 0.0109375
-status.right = 0.96875
-status.pad_x = 0.0109375
-help.pad_x = 0.015625
+home.stripes.visible = 3.85
+home.logo.w = 0.65
+home.logo.h = 0.35
+home.clock.x = 0.03833333
+home.clock.pad_x = 0.0109375
+home.status.right = 0.96875
+home.status.pad_x = 0.0109375
+home.help.pad_x = 0.015625
 
 [shape 4:3]
-stripes.visible = 4.15
-logo.w = 0.65
-logo.h = 0.35
-clock.x = 0.0359375
-clock.pad_x = 0.0109375
-status.right = 0.96875
-status.pad_x = 0.0109375
-help.pad_x = 0.015625
+home.stripes.visible = 4.15
+home.logo.w = 0.65
+home.logo.h = 0.35
+home.clock.x = 0.0359375
+home.clock.pad_x = 0.0109375
+home.status.right = 0.96875
+home.status.pad_x = 0.0109375
+home.help.pad_x = 0.015625
 
 [shape 3:2]
-stripes.visible = 4.65
-logo.w = 0.6
-logo.h = 0.35
-clock.x = 0.03194444
-clock.pad_x = 0.00972222
-status.right = 0.97222222
-status.pad_x = 0.00972222
-help.pad_x = 0.01388889
+home.stripes.visible = 4.65
+home.logo.w = 0.6
+home.logo.h = 0.35
+home.clock.x = 0.03194444
+home.clock.pad_x = 0.00972222
+home.status.right = 0.97222222
+home.status.pad_x = 0.00972222
+home.help.pad_x = 0.01388889
 
 [shape 16:10]
-stripes.visible = 4.95
-logo.w = 0.55
-logo.h = 0.35
-clock.x = 0.02994792
-clock.pad_x = 0.00911458
-status.right = 0.97395833
-status.pad_x = 0.00911458
-help.pad_x = 0.01302083
+home.stripes.visible = 4.95
+home.logo.w = 0.55
+home.logo.h = 0.35
+home.clock.x = 0.02994792
+home.clock.pad_x = 0.00911458
+home.status.right = 0.97395833
+home.status.pad_x = 0.00911458
+home.help.pad_x = 0.01302083
 
 [shape 16:9]
-stripes.visible = 5.5
-logo.w = 0.5
-logo.h = 0.35
-clock.x = 0.02696366
-clock.pad_x = 0.00820633
-status.right = 0.97655334
-status.pad_x = 0.00820633
-help.pad_x = 0.01172333
+home.stripes.visible = 5.5
+home.logo.w = 0.5
+home.logo.h = 0.35
+home.clock.x = 0.02696366
+home.clock.pad_x = 0.00820633
+home.status.right = 0.97655334
+home.status.pad_x = 0.00820633
+home.help.pad_x = 0.01172333

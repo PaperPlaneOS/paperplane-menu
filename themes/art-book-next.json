@@ -1,11 +1,9 @@
 {
- "comment": "Art Book Next for the menu's Theme setting (scripts/build_theme.py): the theme's files it reads (inputs) and every file it makes (outputs), SHA-256. The theme is CC BY-NC-SA 2.0 by anthonycaccese, used with the author's permission; its fonts are SIL OFL 1.1. make_frontend.py packs only outputs that match.",
+ "comment": "Art Book Next for the menu's Theme setting (scripts/build_theme.py): the files it reads (inputs) and every file it makes (outputs), SHA-256. The theme is CC BY-NC-SA 2.0 by anthonycaccese, used with the author's permission; its fonts are SIL OFL 1.1. make_frontend.py packs only outputs that match.",
  "source": "Art Book Next for ES-DE, https://github.com/anthonycaccese/art-book-next-es-de (vendored: themes/art-book-next/upstream, PP_ABN_SRC)",
  "tools": {
-  "rsvg-convert": "rsvg-convert version 2.63.0",
-  "libpng": "1.6.58",
-  "freetype": "2.14.3",
-  "lz4": "1.10.0"
+  "ppthemec": "ppthemec 1",
+  "rsvg-convert": "rsvg-convert version 2.63.0"
  },
  "inputs": {
   "_inc/fonts/ChangaOne-Italic.ttf": "6a7ca380551345683faeda840cda48426fbedafcec2077c3f74575890e52726c",
@@ -59,20 +57,24 @@
   "_inc/systems/logos/sgb.svg": "30d8659650fb0ca72f3627f25ec98a2dcb78aab096025e9ae04164dd8cdad942",
   "_inc/systems/logos/snes.svg": "12f1335930f60d8917b970af3096caced2fc077b81f9137e3a9ce6fab4fc45f8",
   "_inc/systems/logos/wonderswancolor.svg": "cf04b101117aa25dbf3f10522100a7f2b6da0332036b5c0d10e072d21cdb10c2",
+  "themes/art-book-next/OFL-ChangaOne.txt": "67261c7ceb3e627da5c94d6617dac6da29bf36b910bee304a7680ad62e2c8b46",
+  "themes/art-book-next/OFL-Mulish.txt": "097e9ac414d9251c8580c073a13f8899798c66db746de60662148789ca693f19",
+  "themes/art-book-next/README.txt": "93bbf9cbda76157ff20464d0c89735d10eda78c56f6c194bfdbbaa629c14ae1c",
+  "themes/art-book-next/theme.txt": "dd5ba5d670f2851f3f19193fc2fb8af3662aa6452a056836a677bfdb20566901",
   "NotoSansSC-Medium.otf": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda"
  },
  "outputs": {
-  "1024x768.pack": "a1eab7cd1b1884c9374362678eece49473ab77db811cdf06865a29c2661413e7",
-  "640x480.pack": "f467c08befd4b3fa6c212e132cb5d5cd1584f52d985d5a329bef0fe5f16d1594",
-  "720x480.pack": "95883e17bcb43476c4c09e3dc39c8d5b0ccdf849b36e5c91b833a3484dd78713",
-  "720x540.pack": "c9e27af588e1cf02a1881ea665e83ff72f85c613ec545e050764d9319762b87e",
-  "720x720.pack": "602cae4c86977acd6a563538d761b5303c86dc24853e5fab74722c0f45fcced1",
-  "854x480.pack": "9333cbb4da9581511de74aa4ab4aad0cd8fee7e8da20e62ee098b9776711b42d",
-  "960x720.pack": "81a76d758b9bdbd732c663e6fd93a6e34a12291548658d0846ec67241f9ab965",
+  "1024x768.pack": "b45b1b4ea529f9ac4e0f7f7d153a33a331bae340a6311a5f3aeddf25008b38ec",
+  "640x480.pack": "89e56615b764ffcf2243cfac971d1ecb5114372fb87ce82def2c5b0508b26438",
+  "720x480.pack": "6fd56b23373576c0aaac0cdae66e49ec95cd4a885b015e1e7505abd737c80326",
+  "720x540.pack": "81f39d04f962f64acb06894fd199499b65b6c91e1562ebe08156179a3b5d52a1",
+  "720x720.pack": "3773b0e3b6f1608f3cc206956b50f89f383c6760c1d74df0319808b01ae783c9",
+  "854x480.pack": "8c3943bb15b965873388a196d43f68143ea7f4a6ee8e41583ea539b63098db48",
+  "960x720.pack": "7cc3298905cbddbeb4d70c7c7408153cb1ceb337d75a7cde5f405db79738663d",
   "OFL-ChangaOne.txt": "67261c7ceb3e627da5c94d6617dac6da29bf36b910bee304a7680ad62e2c8b46",
   "OFL-Mulish.txt": "097e9ac414d9251c8580c073a13f8899798c66db746de60662148789ca693f19",
   "OFL-NotoSansSC.txt": "169e18e91aa954e80fac2377a7752374b5163c983c8bb833dffbe19f450e579b",
   "README.txt": "93bbf9cbda76157ff20464d0c89735d10eda78c56f6c194bfdbbaa629c14ae1c",
-  "theme.txt": "a206ddec606942e17e9b3ce448a122ab010e0c48eac20efde9044e6207e5a26b"
+  "theme.txt": "dd5ba5d670f2851f3f19193fc2fb8af3662aa6452a056836a677bfdb20566901"
  }
 }

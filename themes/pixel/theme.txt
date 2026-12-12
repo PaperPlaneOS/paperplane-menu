@@ -1,248 +1,215 @@
-# Pixel, for PaperPlane's Theme setting: what the menu's carousel screen draws (src/features/carousel.c) and what
-# scripts/build_theme.py makes. Data only. After the EmulationStation theme Pixel Perfect by Jessika Rocha (its
-# light look; README.txt); its pictures are stand-ins (art.json, README.txt).
+# Pixel, for PaperPlane's Theme setting (theme format 2): after the EmulationStation theme Pixel Perfect by Jessika
+# Rocha (its light look). Data only. Its pictures are stand-ins (README.txt): our build's prep step
+# (scripts/build_theme.py, themes/pixel/art.json) makes the banner for each screen size, the speckle tile and the icons
+# named here and puts them, with the fonts, beside a copy of this file.
 #
-# Format (src/features/themefile.h): "key = value" lines; [all] holds every key, and the per-size keys as a default;
-# [size WxH] holds one screen size's keys, in pixels ("52px") or as fractions of the screen (x, w, right, gap: of its
-# width; y, size, bottom: of its height). The row layout: the keys of the stripes layout are not used. Pixel art is
-# never scaled by a fraction, so every screen size has its own section; a size not listed has no pack, and the menu
-# then draws Hangar - List. Colours rrggbb. Unknown keys, repeats and values out of range make the whole file refused.
+# Format: "key = value" lines; [theme] holds every key, and the per-size keys as every size's default; [size WxH] holds
+# one screen size's keys ("like = WxH" first copies an earlier size's). Pixel art is never scaled by a fraction, so
+# every screen size has its own section, in pixels ("52px"). Colours rrggbb.
 
-[all]
-format = 1
-# How many [size] sections follow: a file cut short is refused.
-shapes = 7
-layout = row
-# The beige under the background picture until it is in.
-background = f1e7d4
-fade_in_ms = 150
-# The move: the row slides a step, the old selected icon shrinks and the new one grows (a cross-fade of their two
-# sizes), the name and count cross-fade.
-move.kind = mix
-move.ease = cubic-out
+[theme]
+format = 2
+theme.name = Pixel
+theme.version = 2
+theme.author = PaperPlane, after Jessika Rocha
+theme.licence = MIT AND OFL-1.1
+theme.licence_file = README.txt
+theme.credits.1 = Pixel Perfect by Jessika Rocha (MIT), https://github.com/jessikarochas/es-theme-pixel-perfect
+theme.credits.2 = Jersey 10 by Sarah Cadigan-Fried (OFL-1.1)
+theme.credits.3 = VT323 by Peter Hull (OFL-1.1)
+
+view.home = row@1
+view.games = list-preview@1
+
+colour.background = f1e7d4
+colour.panel = e5d1ac
+colour.text = 1d1916
+colour.text_dim = 5e5446
+colour.line = 8d7f66
+colour.border = 1d1916
+colour.status = 1d1916
+colour.warning = 8f2f1f
+colour.charging = 186a2e
+colour.battery_low = b02f26
+colour.accent = 7a6250
+colour.selected_text = f7f3f0
+colour.title_line = 57392d
+colour.hint_key = 57392d
+
+# Fonts: title Jersey 10, text VT323, both drawn as pixels at whole multiples of their grid.
+font.body = departure
+face.title.file = fonts/Jersey10-Regular.ttf
+face.title.grid = 75/1400
+face.text.file = fonts/VT323-Regular.ttf
+face.text.grid = 40/1000
+font.title_bar.face = title
+font.title_bar.case = upper
+font.home_name.face = title
+font.home_name.case = upper
+font.home_count.face = text
+font.home_help.face = text
+font.home_status.face = text
+
+chrome.bars = none
+chrome.title_line = dotted
+chrome.title_line.px = 2
+chrome.row = notched
+chrome.border = 2
+
+# Under every screen but the home view: the backdrop's speckles, a tile cut from the stand-in background.
+background.tile = art/speckles.png
+
+# The systems' icons; SG-1000 and any other entry: the menu's own icon drawn in the text's colour by the prep step.
+icon.GBA = art/icons/gba.png
+icon.GBC = art/icons/gbc.png
+icon.GB = art/icons/gb.png
+icon.SGB = art/icons/gb.png
+icon.NES = art/icons/nes.png
+icon.SNES = art/icons/snes.png
+icon.N64 = art/icons/n64.png
+icon.MD = art/icons/megadrive.png
+icon.SMS = art/icons/mastersystem.png
+icon.GG = art/icons/gamegear.png
+icon.SG1000 = art/icons/sg1000.png
+icon.SEGACD = art/icons/segacd.png
+icon.32X = art/icons/sega32x.png
+icon.DC = art/icons/dreamcast.png
+icon.PS = art/icons/psx.png
+icon.PSP = art/icons/psp.png
+icon.PCE = art/icons/pcengine.png
+icon.NGP = art/icons/ngp.png
+icon.NGPC = art/icons/ngpc.png
+icon.WSC = art/icons/wonderswancolor.png
+icon.PKM = art/icons/pokemini.png
+icon.PICO8 = art/icons/pico8.png
+icon.PORTS = art/icons/ports.png
+icon._settings = art/icons/tools.png
+icon._default = art/icons/default.png
+
+# The move: the row slides a step, the old selected icon shrinks and the new one grows, the name and count cross-fade.
+move.kind = slide
 move.ms = 220
+move.ease = cubic-out
 move.pile = 3
-# No bars: the text sits on the background.
-bar.colour = f1e7d4
-bar.opacity = 0
-text.colour = 1d1916
-help.text_colour = 3b2e26
-help.button_colour = 57392d
-help.message_colour = 8f2f1f
-help.align = left
-# The clock first in the status, then the icons, then the battery's percentage; the icons in the text's colour.
-status.clock = joined
-status.icons = before
-status.icon_colour = 1d1916
-name.shadow = 0
-# The system's name as a headline in capitals, the count under it.
-name.case = upper
-count.colour = 3b2e26
-# Fonts (scripts/build_theme.py): title Jersey 10, text VT323, both drawn as pixels at whole multiples of their grid.
-font.help.face = text
-font.status.face = text
-font.info.face = text
-font.name.face = title
-# The pack in this folder for the screen's size, one file, and the names of the pictures and fonts in it: {key} the
-# system's folder, {face} {px} a font's (src/features/themepack.h).
-files.pack = {w}x{h}.pack
-files.background = background.ppz
-files.icon = icon/{key}.ppz
-files.icon_selected = icon-selected/{key}.ppz
-files.font = fonts/{face}-{px}.ppf
-files.fallback = _default
-files.settings = _settings
-status.pad_x = 0
-status.pad_y = 0
-help.pad_x = 0
-help.pad_y = 0
+fade_in_ms = 150
 
-# The theme's own design: its 640x480 background at 1:1, the name and count in the speech bubble.
+# No bars: the text sits on the banner. The clock first in the status, then the icons, then the battery's percentage.
+home.bar.opacity = 0
+home.name.shadow = off
+home.status.clock = joined
+home.status.icons = before
+home.help.align = left
+home.status.pad_x = 0px
+home.status.pad_y = 0px
+home.help.pad_x = 0px
+home.help.pad_y = 0px
+
+# The theme's own design: its 640x480 banner at 1:1, the name and count in the speech bubble.
 [size 640x480]
-font.name.size = 37px
-font.name.size_large = 37px
-font.info.size = 25px
-font.info.size_large = 30px
-font.help.size = 25px
-font.help.size_large = 30px
-font.status.size = 25px
-font.status.size_large = 30px
-name.x = 52px
-name.y = 178px
-name.w = 540px
-count.x = 52px
-count.y = 218px
-row.x = 144px
-row.y = 352px
-row.step = 177px
-icon.size = 126px
-icon.size_selected = 176px
-status.right = 628px
-status.y = 18px
-status.gap = 10px
-help.x = 12px
-help.bottom = 472px
-help.margin = 12px
+home.background.picture = art/home-640x480.png
+font.title_bar.size = 37px
+font.home_name.size = 37px
+font.home_name.size_large = 37px
+font.home_count.size = 25px
+font.home_count.size_large = 30px
+font.home_help.size = 25px
+font.home_help.size_large = 30px
+font.home_status.size = 25px
+font.home_status.size_large = 30px
+home.name.x = 52px
+home.name.y = 178px
+home.name.w = 540px
+home.count.x = 52px
+home.count.y = 218px
+home.row.x = 144px
+home.row.y = 352px
+home.row.step = 177px
+home.icon.size = 126px
+home.icon.size_selected = 176px
+home.status.right = 628px
+home.status.y = 18px
+home.status.gap = 10px
+home.help.x = 12px
+home.help.bottom = 472px
+home.help.margin = 12px
 
 # 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
 [size 720x480]
-font.name.size = 37px
-font.name.size_large = 37px
-font.info.size = 25px
-font.info.size_large = 30px
-font.help.size = 25px
-font.help.size_large = 30px
-font.status.size = 25px
-font.status.size_large = 30px
-name.x = 52px
-name.y = 178px
-name.w = 620px
-count.x = 52px
-count.y = 218px
-row.x = 144px
-row.y = 352px
-row.step = 177px
-icon.size = 126px
-icon.size_selected = 176px
-status.right = 708px
-status.y = 18px
-status.gap = 10px
-help.x = 12px
-help.bottom = 472px
-help.margin = 12px
-
-# The A10 Mini V4: the banner at 1:1, 30 px down; the icons a step larger.
-[size 720x540]
-font.name.size = 37px
-font.name.size_large = 37px
-font.info.size = 25px
-font.info.size_large = 30px
-font.help.size = 25px
-font.help.size_large = 30px
-font.status.size = 25px
-font.status.size_large = 30px
-name.x = 52px
-name.y = 208px
-name.w = 620px
-count.x = 52px
-count.y = 248px
-row.x = 162px
-row.y = 404px
-row.step = 199px
-icon.size = 140px
-icon.size_selected = 196px
-status.right = 708px
-status.y = 18px
-status.gap = 10px
-help.x = 12px
-help.bottom = 532px
-help.margin = 12px
-
-# 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
-[size 720x720]
-font.name.size = 37px
-font.name.size_large = 37px
-font.info.size = 25px
-font.info.size_large = 30px
-font.help.size = 25px
-font.help.size_large = 30px
-font.status.size = 25px
-font.status.size_large = 30px
-name.x = 52px
-name.y = 288px
-name.w = 620px
-count.x = 52px
-count.y = 328px
-row.x = 150px
-row.y = 530px
-row.step = 205px
-icon.size = 150px
-icon.size_selected = 210px
-status.right = 708px
-status.y = 18px
-status.gap = 10px
-help.x = 12px
-help.bottom = 708px
-help.margin = 12px
+like = 640x480
+home.background.picture = art/home-720x480.png
+home.name.w = 620px
+home.status.right = 708px
 
 # 16:9 at 480 lines: as 3:2, wider.
 [size 854x480]
-font.name.size = 37px
-font.name.size_large = 37px
-font.info.size = 25px
-font.info.size_large = 30px
-font.help.size = 25px
-font.help.size_large = 30px
-font.status.size = 25px
-font.status.size_large = 30px
-name.x = 52px
-name.y = 178px
-name.w = 754px
-count.x = 52px
-count.y = 218px
-row.x = 144px
-row.y = 352px
-row.step = 177px
-icon.size = 126px
-icon.size_selected = 176px
-status.right = 842px
-status.y = 18px
-status.gap = 10px
-help.x = 12px
-help.bottom = 472px
-help.margin = 12px
+like = 640x480
+home.background.picture = art/home-854x480.png
+home.name.w = 754px
+home.status.right = 842px
+
+# The A10 Mini V4: the banner at 1:1, 30 px down; the icons a step larger.
+[size 720x540]
+like = 720x480
+home.background.picture = art/home-720x540.png
+home.name.y = 208px
+home.count.y = 248px
+home.row.x = 162px
+home.row.y = 404px
+home.row.step = 199px
+home.icon.size = 140px
+home.icon.size_selected = 196px
+home.help.bottom = 532px
+
+# 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
+[size 720x720]
+like = 720x480
+home.background.picture = art/home-720x720.png
+home.name.y = 288px
+home.count.y = 328px
+home.row.x = 150px
+home.row.y = 530px
+home.row.step = 205px
+home.icon.size = 150px
+home.icon.size_selected = 210px
+home.help.bottom = 708px
 
 # 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
 # times its grid.
 [size 960x720]
-font.name.size = 56px
-font.name.size_large = 56px
-font.info.size = 37px
-font.info.size_large = 40px
-font.help.size = 37px
-font.help.size_large = 46px
-font.status.size = 37px
-font.status.size_large = 46px
-name.x = 78px
-name.y = 267px
-name.w = 810px
-count.x = 78px
-count.y = 327px
-row.x = 216px
-row.y = 528px
-row.step = 266px
-icon.size = 189px
-icon.size_selected = 264px
-status.right = 942px
-status.y = 27px
-status.gap = 15px
-help.x = 18px
-help.bottom = 708px
-help.margin = 18px
+home.background.picture = art/home-960x720.png
+font.title_bar.size = 56px
+font.home_name.size = 56px
+font.home_name.size_large = 56px
+font.home_count.size = 37px
+font.home_count.size_large = 40px
+font.home_help.size = 37px
+font.home_help.size_large = 46px
+font.home_status.size = 37px
+font.home_status.size_large = 46px
+home.name.x = 78px
+home.name.y = 267px
+home.name.w = 810px
+home.count.x = 78px
+home.count.y = 327px
+home.row.x = 216px
+home.row.y = 528px
+home.row.step = 266px
+home.icon.size = 189px
+home.icon.size_selected = 264px
+home.status.right = 942px
+home.status.y = 27px
+home.status.gap = 15px
+home.help.x = 18px
+home.help.bottom = 708px
+home.help.margin = 18px
 
 # 1024x768: as 960x720, the bubble as wide as the screen and everything 24 px down.
 [size 1024x768]
-font.name.size = 56px
-font.name.size_large = 56px
-font.info.size = 37px
-font.info.size_large = 40px
-font.help.size = 37px
-font.help.size_large = 46px
-font.status.size = 37px
-font.status.size_large = 46px
-name.x = 78px
-name.y = 291px
-name.w = 874px
-count.x = 78px
-count.y = 351px
-row.x = 216px
-row.y = 564px
-row.step = 266px
-icon.size = 189px
-icon.size_selected = 264px
-status.right = 1006px
-status.y = 27px
-status.gap = 15px
-help.x = 18px
-help.bottom = 756px
-help.margin = 18px
+like = 960x720
+home.background.picture = art/home-1024x768.png
+home.name.y = 291px
+home.name.w = 874px
+home.count.y = 351px
+home.row.y = 564px
+home.status.right = 1006px
+home.help.bottom = 756px

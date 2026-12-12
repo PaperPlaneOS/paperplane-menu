@@ -3,9 +3,10 @@
 python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
-the menu and the media helper (static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
+the menu, the media helper and the theme converter (bin/ppthemec; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
 (src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
-emulators (PPSSPP's, under ppsspp/), RetroArch's assets and Art Book Next's files. The overlay: the files rendered from frontend/templates with the chip's values
+emulators (PPSSPP's, under ppsspp/), RetroArch's assets, the built-in themes' files and the converter's strings
+(themes/strings.txt). The overlay: the files rendered from frontend/templates with the chip's values
 (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay: the H700's controller profiles) and those
 every chip takes from frontend/shared/overlay (SHARED). Beside them games-readme.txt and frontend.json. No libraries,
 Mesa or kernel modules: PaperPlane's builder stages those. RetroArch and the cores are PaperPlane's packages, staged into
@@ -20,7 +21,7 @@ out/ by scripts/stage_packages.py and checked here against PaperPlane's locks.
   --device NAME      the other H700 models the same way (rg35xx-plus, rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h,
                      rg35xx-pro, rg34xx-sp):
                      out/frontend-h700-NAME with devices.NAME's values.
-Before packing, the programs and generated files it takes from out/ (the menu, the media helper, RetroArch's assets and
+Before packing, the programs and generated files it takes from out/ (the menu and converter, the media helper, RetroArch's assets and
 defaults file, the previews) are checked against their stamps (scripts/buildstamp.py): one that is stale, or programs
 whose embedded versions are not the tree's, are refused with the command that builds them (scripts/frontend.sh builds
 them first). The zip then gets its own stamp, <zip>.stamp: what it was packed from (scripts/frontend.sh verify).
@@ -87,7 +88,7 @@ SHARED = ["frontend/paperplane/start.sh", "frontend/paperplane/pm-install.py", "
 CHIPS = {
     "rk3326": {
         "out": "out/frontend-rk3326", "zip": "paperplane-menu-rk3326.zip",
-        "binary": "out/device/pp-menu", "media": "out/device/pp-media",
+        "binary": "out/device/pp-menu", "media": "out/device/pp-media", "themec": "out/device/ppthemec",
         "retroarch": "out/retroarch", "cores": "out/cores",
         "overlay": None,
         "headers": ["src/chip/rk3326/kernel_rk3326_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -100,7 +101,7 @@ CHIPS = {
     },
     "h700": {
         "out": "out/frontend-h700", "zip": "paperplane-menu-h700.zip",
-        "binary": "out/device-h700/pp-menu", "media": "out/device-h700/pp-media",
+        "binary": "out/device-h700/pp-menu", "media": "out/device-h700/pp-media", "themec": "out/device-h700/ppthemec",
         "retroarch": "out/h700-retroarch", "cores": "out/h700-cores",
         "overlay": "frontend/h700/overlay",
         "headers": ["src/chip/h700/kernel_h700_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -132,7 +133,8 @@ CHIPS = {
                                   "model": "RG34XX SP"}},
     },
 }
-EXECUTABLE = ("pp-menu", "pp-media", "retroarch")
+# bin/ppthemec: the theme converter (tools/themec), for community themes (/frontend/paperplane/bin/ppthemec).
+EXECUTABLE = ("pp-menu", "pp-media", "retroarch", "bin/ppthemec")
 
 
 def aarch64_elf_bytes(head):
@@ -283,17 +285,17 @@ def pack(chip, args, cfg=None, pins=None):
         with open(os.path.join(ROOT, h)) as fh:
             if "UNVERIFIED" in fh.read():
                 fail(f"{h} has facts marked UNVERIFIED: not packed until they are read on the device")
-    for key in ("binary", "media"):
+    for key in ("binary", "media", "themec"):
         path = os.path.join(ROOT, c[key])
         if not os.path.isfile(path):
-            fail(f"missing {path}: {c['build']['menu' if key == 'binary' else 'media']}")
+            fail(f"missing {path}: {c['build']['media' if key == 'media' else 'menu']}")
         check_elf(path)  # static: no library on the root
     no_nc = getattr(args, "no_noncommercial", False)
     without = buildstamp.themes_without({"no_noncommercial": no_nc, "no_art_book_next": getattr(args, "no_art_book_next", False),
                                          "no_pixel": getattr(args, "no_pixel", False)})
     if checked:
         bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), without)
-        bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"])])
+        bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"]), ("bin/ppthemec", c["themec"])])
         if bad:
             fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
                  "first)")
@@ -302,7 +304,7 @@ def pack(chip, args, cfg=None, pins=None):
         cores = [n for n in cores if n not in NONCOMMERCIAL_CORES]
     ra_dir = c["retroarch"]
     files = {"pp-menu": c["binary"], "pp-media": c["media"], "retroarch": os.path.join(ra_dir, "retroarch"),
-             "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg")}
+             "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg"), "bin/ppthemec": c["themec"]}
     files.update({"cores/" + n: os.path.join(c["cores"], n) for n in cores})
     if not args.no_assets:
         top = os.path.join(ROOT, "out", "assets")
@@ -319,6 +321,10 @@ def pack(chip, args, cfg=None, pins=None):
         files.update(theme_files(chip, t))
     nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + [NONCOMMERCIAL_THEMES[t] for t in themes]
     made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
+    # The layout check's strings for the converter on the device (ppthemec --strings): every system's name and the
+    # systems page's texts in every language, from the catalogues (build_theme.strings_text).
+    import build_theme
+    made[build_theme.STRINGS_ARC] = build_theme.strings_text().encode()
     executable = set(EXECUTABLE)  # and the standalone emulators' programs (below)
     # The first start's theme picker's previews (scripts/build_previews.py): one pack per screen size of the frontend's
     # devices, with a carousel theme's when the theme is packed.

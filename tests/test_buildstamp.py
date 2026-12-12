@@ -25,6 +25,7 @@ import buildstamp as bs  # noqa: E402
 
 PINS = {"sources": {n: {"archive": f"{n}.tar", "sha256": "0" * 64} for n in ("ffmpeg", "tinyalsa", "retroarch_assets")}}
 TREE = {"src/core/main.c": "int main(void) { return 0; }\n", "src/helper/pp_media.c": "/* helper */\n",
+        "tools/themec/main.c": "/* converter */\n",
         "Makefile": "device:\n", "scripts/build_menu.sh": "# menu\n", "scripts/sdk_env.sh": "# sdk\n",
         "scripts/build_media.sh": "# media\n", "scripts/build_media_inner.sh": "# inner\n",
         "scripts/stage_assets.py": "# assets\n", "scripts/make_ra_defaults.sh": "# ra\n",
@@ -104,6 +105,7 @@ class TestStamps(Scratch):
             self.assertEqual(stamp["key"], bs.key_of(bs.key_doc("menu")))
             self.assertEqual(stamp["inputs"]["version"], "788b483")
             self.assertIn("src/core/main.c", stamp["inputs"]["inputs"])
+            self.assertIn("tools/themec/main.c", stamp["inputs"]["inputs"])
         self.assertEqual(bs.stale("menu"), [])
         self.assertFalse(os.path.exists(bs.pending_path("menu")))
 
@@ -115,7 +117,7 @@ class TestStamps(Scratch):
     def test_a_started_build_leaves_no_stamp(self):
         self.build("menu")
         bs.start("menu")
-        self.assertEqual([why for _rel, why in bs.stale("menu")], ["no stamp", "no stamp"])
+        self.assertEqual([why for _rel, why in bs.stale("menu")], ["no stamp"] * len(MENU))
 
     def test_each_input_makes_it_stale(self):
         changes = [

@@ -3,8 +3,8 @@
 theme, drawn by the menu itself (its host build, src/platform/host) at each screen size the platform's frontends ship,
 with made-up content (every system of the chip with a stand-in game, Game Boy Advance with 24; no box art), then fitted
 to the picker's size for that screen (the menu's own sum: PP_PICKER_SIZE) and written as the menu's picture file
-(PPIMGZ1, scripts/theme/ppimg.c). Build tool only: it runs on the Mac with the host's compiler and Homebrew's libpng and
-liblz4 (as scripts/build_theme.py). Run with python3 -I.
+(PPIMGZ1, by the theme converter: ppthemec --picture, tools/themec). Build tool only: it runs on the Mac with the host's
+compiler. Run with python3 -I.
 
   python3 -I scripts/build_previews.py --platform rk3326|h700 [--no-art-book-next] [--no-pixel]
 
@@ -28,7 +28,7 @@ import buildstamp  # noqa: E402  the platform's folder's stamp
 
 OUT = os.path.join(ROOT, "out", "previews")
 THEMES_DIR = os.path.join(ROOT, "out", "theme")  # the carousel themes' folders (scripts/build_theme.py)
-PPIMG = os.path.join(ROOT, "out", "theme-tools", "ppimg")
+PPTHEMEC = os.path.join(ROOT, "out", "themec", "ppthemec")  # the theme converter (Makefile: make themec)
 # The screen sizes each frontend ships previews for (scripts/make_frontend.py --platform, --device): its devices' panels
 # (PaperPlane's devices/<name>/device.json display). The RK3326's one frontend serves the A10 Mini V4 and the R36S.
 SCREENS = {
@@ -42,7 +42,7 @@ SCREENS = {
 THEMES = ["art-book-next", "pixel", "hangar-grid", "hangar-list"]
 CAROUSEL = ["art-book-next", "pixel"]
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00 UTC: the clock shows 12:00
-PACK_MAGIC, PACK_NAME = b"PPPACK1\0", 56  # src/features/themepack.h
+PACK_MAGIC, PACK_NAME = b"PPPACK2\0", 56  # src/features/themepack.h
 
 
 def fail(msg):
@@ -152,9 +152,8 @@ def make(platform, without=(), sizes=None, out=None, menu=None, quiet=False):
     stamped = sizes is None and out is None and menu is None
     if stamped:
         buildstamp.start(f"previews-{platform}", without)
-    if not os.path.exists(PPIMG):
-        import build_theme
-        build_theme.tools()
+    import build_theme
+    build_theme.converter()
     themes = [t for t in THEMES if t not in without]
     for t in themes:
         if t in CAROUSEL and not os.path.isdir(os.path.join(THEMES_DIR, t)):
@@ -171,10 +170,10 @@ def make(platform, without=(), sizes=None, out=None, menu=None, quiet=False):
         for t in themes:
             shot = os.path.join(d, t + ".png")
             png(shot, render(menu, platform, size, t), w, h)
-            r = subprocess.run([PPIMG, shot, os.path.join(d, t + ".ppz"), str(pw), str(ph), "255"], capture_output=True,
-                               text=True)
+            r = subprocess.run([PPTHEMEC, "--picture", shot, os.path.join(d, t + ".ppz"), str(pw), str(ph), "255"],
+                               capture_output=True, text=True, env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
             if r.returncode:
-                fail(f"ppimg {shot}: {r.stderr}")
+                fail(f"ppthemec --picture {shot}: {r.stderr}")
         if not quiet:
             print(f"build_previews: {platform} {size}: {', '.join(themes)} at {pw}x{ph}")
     if stamped:

@@ -66,9 +66,11 @@ def _outputs():
     (other outputs it links), env (the build's settings), version (embeds the build's version), previews (takes the
     Art Book Next option), build (the command that builds it, from the repository's root)."""
     out = {
-        "menu": {"paths": ["out/device/pp-menu", "out/device-h700/pp-menu"],
-                 "inputs": SRC + ["scripts/build_menu.sh", "scripts/sdk_env.sh"], "sdk": ("musl", "menu"),
-                 "version": True, "build": "sh scripts/build_menu.sh"},
+        # pp-menu and the theme converter, ppthemec (tools/themec, with the vendored decoders in third_party/): one
+        # build makes both.
+        "menu": {"paths": ["out/device/pp-menu", "out/device-h700/pp-menu", "out/device/ppthemec", "out/device-h700/ppthemec"],
+                 "inputs": SRC + ["tools/themec", "third_party", "scripts/build_menu.sh", "scripts/sdk_env.sh"],
+                 "sdk": ("musl", "menu"), "version": True, "build": "sh scripts/build_menu.sh"},
         "assets": {"paths": ["out/assets"], "inputs": ["scripts/stage_assets.py"], "pins": ["retroarch_assets"],
                    "build": "sh scripts/fetch_sources.sh && python3 -I scripts/stage_assets.py"},
     }
@@ -391,7 +393,7 @@ def skew_files(programs, want=None):
 # What the packer reads from the tree besides the outputs above: its scripts, the frontend's files, the catalogues, the
 # fonts' and the theme's pins and the menu's pinned sources.
 PACKER = ["scripts", "frontend", "lang", "fonts", "themes", "third_party"]
-PROGRAMS = ("pp-menu", "pp-media")  # the zip's members built here, each embedding its version
+PROGRAMS = ("pp-menu", "pp-media", "bin/ppthemec")  # the zip's members built here, each embedding its version
 
 
 def zip_doc(options, base_pins):
