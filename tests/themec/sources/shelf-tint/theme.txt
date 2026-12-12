@@ -1,0 +1,19 @@
+# The Shelf's frame tint: the overlay blend over the frame picture; never the overlay or the label; _default's tint
+# on the frame the systems share; a bad colour or a tint without a frame warned.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+shelf.frame.w = 64px
+frame.GBA.picture = art/grey.png
+frame.GBA.cover = 8 8 48 48
+frame.GBA.tint = d4a017
+frame.GBA.overlay = art/grey.png
+frame.GBA.label = art/grey.png
+frame.GB.picture = art/grey.png
+frame.GB.cover = 8 8 48 48
+frame.GB.tint = gold
+frame.SNES.tint = 112233
+frame._default.picture = art/grey.png
+frame._default.cover = 8 8 48 48
+frame._default.tint = 800080

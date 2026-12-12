@@ -6,6 +6,7 @@ view.games = shelf
 frame._default.picture = art/tall.png
 frame._default.cover = 10 30 80 90
 frame._default.label = art/label.png
+frame._default.overlay = art/tall-over.png
 frame._default.fit = fit
 frame._default.anchor = top
 frame._default.launch = zoom

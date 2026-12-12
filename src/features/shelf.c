@@ -20,7 +20,7 @@
 #define LABEL_LINES 3     /* the game's name on at most this many lines */
 
 /* A move: the row's position slides from sel - start to sel (cr_move-like). */
-static struct { int active; float start; uint64_t t0; } g_mv;
+static struct { int active; float start; uint64_t t0; int moves; } g_mv;
 static uint64_t g_frame_ms;   /* this frame's time, every fade from it */
 static int g_fading;          /* a cover or a picture drawn this frame is still fading in */
 static int g_hide;            /* shelf_motion_hide */
@@ -35,7 +35,7 @@ static struct motion {
 	int wx, wy, ww, wh;       /* its cover window on screen */
 	const struct shf_entry *e;
 	const struct shf_values *sv;
-	const struct pp_img *frame, *label, *cover;
+	const struct pp_img *frame, *label, *cover, *overlay;
 	const struct pp_img *back, *front, *plugged;
 	int slot_y, slot_h, fit, border;
 	char name[256], sys[32];
@@ -282,13 +282,17 @@ static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, i
 	}
 	if (clip) {
 		draw_clip(pp_media_current(), wx, wy, c->win_w, c->win_h);
-		return;
+	} else {
+		const struct pp_cover *cv = c->cover;
+		const int ready = cv && cv->state == PP_COVER_READY;
+		const int f = ready ? fade(cv->ready_ms, v->fade_in_ms) : 0;
+		if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
+		if (ready) draw_cover_in(z ? &cv->side : &cv->sel, c->e->e[SHF_E_FIT], wx, wy, c->win_w, c->win_h, op * f / 256);
 	}
-	const struct pp_cover *cv = c->cover;
-	const int ready = cv && cv->state == PP_COVER_READY;
-	const int f = ready ? fade(cv->ready_ms, v->fade_in_ms) : 0;
-	if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
-	if (ready) draw_cover_in(z ? &cv->side : &cv->sel, c->e->e[SHF_E_FIT], wx, wy, c->win_w, c->win_h, op * f / 256);
+	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* over the cover and the clip: a window's rim, a shine */
+		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, &fr);
+		if (o) pp_img_over(o, x, y, op * fade(fr, v->fade_in_ms) / 256);
+	}
 }
 
 /* ---- the row ---- */
@@ -377,6 +381,14 @@ void shelf_move(const struct shelf_view *v, int from, int wrapped)
 	g_mv.start = start;
 	g_mv.t0 = ms_now();
 	g_mv.active = 1;
+	g_mv.moves++;
+}
+
+int shelf_moves(void)
+{
+	int n = g_mv.moves;
+	g_mv.moves = 0;
+	return n;
 }
 
 void shelf_reset(void)
@@ -469,6 +481,7 @@ void shelf_draw(const struct shelf_view *v)
 			for (int z = 0; e && z < 2; z++) {
 				pack_pic(THM_ITEM_FRAME, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
 				pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+				if (e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
 			}
 		}
 	}
@@ -600,6 +613,7 @@ static void motion_from(const struct shelf_view *v, struct motion *m)
 	m->ww = c.win_w;
 	m->wh = c.win_h;
 	m->frame = c.framed ? pack_pic(THM_ITEM_FRAME, c.e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
+	m->overlay = c.framed && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY) ? pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
 	m->cover = c.cover && c.cover->state == PP_COVER_READY ? &c.cover->sel : NULL;
 	m->fit = c.e ? c.e->e[SHF_E_FIT] : SHF_FIT_FILL;
 	m->border = c.framed ? 0 : v->sv->v[SHF_BORDER];
@@ -650,6 +664,7 @@ static void motion_cart(int x, int y)
 	}
 	if (m->cover) draw_cover_in(m->cover, m->fit, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
 	else draw_label(m->sv, m->e, 0, m->sys, m->name, strlen(m->name), m->is_dir, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
+	if (m->overlay) pp_img_over(m->overlay, x, y, 256);
 }
 
 /* Rows of the cart's columns outside [top, bottom) back from under: the cart goes into the slot, not over it. */
@@ -752,5 +767,13 @@ void shelf_return_start(void)
 void shelf_draw_clip(const struct shelf_view *v)
 {
 	int x, y, w, h;
-	if (shelf_window(v, &x, &y, &w, &h) == 0) draw_clip(pp_media_current(), x, y, w, h);
+	if (shelf_window(v, &x, &y, &w, &h)) return;
+	draw_clip(pp_media_current(), x, y, w, h);
+	struct cart c;
+	int cx, cy;
+	rest_cart(v, &c, &cx, &cy);
+	if (c.framed && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* the overlay over the new frame too */
+		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL);
+		if (o) pp_img_over(o, cx, cy, 256);
+	}
 }

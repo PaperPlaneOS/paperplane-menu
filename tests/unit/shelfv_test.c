@@ -48,6 +48,7 @@ static void sample(struct shf_values *s)
 	snprintf(e->key, SHF_KEY, "GBA");
 	snprintf(e->frame_key, SHF_KEY, "GBA");
 	snprintf(e->label_key, SHF_KEY, "GBA");
+	e->e[SHF_E_FLAGS] = SHF_OVERLAY; /* the frame's overlay: no slot of its own */
 	e->e[SHF_E_FIT] = SHF_FIT_FILL;
 	e->e[SHF_E_ANCHOR] = SHF_ANCHOR_TOP;
 	e->e[SHF_E_LAUNCH] = SHF_LAUNCH_INSERT;
@@ -94,6 +95,7 @@ static void half_shape(struct shf_values *s) { s->ent[2].e[SHF_E_SHAPE_H] = 0; }
 static void no_entries(struct shf_values *s) { s->n = 0; }
 static void launch_word(struct shf_values *s) { s->ent[0].e[SHF_E_LAUNCH] = SHF_LAUNCH_COUNT; }
 static void return_word(struct shf_values *s) { s->ent[1].e[SHF_E_RETURN] = -1; }
+static void overlay_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_OVERLAY; }
 
 void test_shelfv(void)
 {
@@ -114,6 +116,7 @@ void test_shelfv(void)
 	CHECK_STR(shf_entry(&back, SHF_FOLDER_KEY)->slot_key, SHF_FOLDER_KEY);
 	CHECK_EQ(shf_entry(&back, "N64")->e[SHF_E_LAUNCH], SHF_LAUNCH_ZOOM); /* _default's own motions */
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_RETURN], SHF_RETURN_EJECT);
+	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_FLAGS], SHF_OVERLAY);
 	/* Refused: a short buffer, a changed byte (the checksum), a wrong length, a value out of range resealed. */
 	CHECK_EQ(shf_encode(&s, b, SHF_BYTES(3) - 1, why, sizeof why), -1);
 	b[30] ^= 1;
@@ -141,6 +144,7 @@ void test_shelfv(void)
 	CHECK(refused_with(no_entries));
 	CHECK(refused_with(launch_word));
 	CHECK(refused_with(return_word));
+	CHECK(refused_with(overlay_bare));
 }
 
 void test_shelfv_place(void)

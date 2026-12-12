@@ -100,6 +100,26 @@ def placeholders(out):
         return base(x, y) and (y >= 24 or 0 <= x < 120)
     png_write(os.path.join(out, "frames/folder.png"), w, h, shape_px(w, h, folder, win, (0xc8, 0xa4, 0x6a), (0x8a, 0x6a, 0x3a), (0x6e, 0x54, 0x2e)))
     made["_folder"] = ("frames/folder.png", win)
+    # PSP: a disc case with a round window; the overlay (drawn over the cover) hides the square cover's corners outside
+    # the circle, rings the window and lays a shine across it.
+    w, h, win = 280, 300, (40, 50, 200, 200)
+    cx, cy, rad = 140, 150, 100
+    base = rounded(w, h, 24)
+    png_write(os.path.join(out, "frames/psp.png"), w, h, shape_px(w, h, base, win, (0x3a, 0x3e, 0x48), (0x1c, 0x1e, 0x24), (0x24, 0x26, 0x2c)))
+
+    def over(x, y):
+        d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy)
+        if not (win[0] <= x < win[0] + win[2] and win[1] <= y < win[1] + win[3]):
+            return (0, 0, 0, 0)
+        if d2 > rad * rad:
+            return (0x3a, 0x3e, 0x48, 255)
+        if d2 > (rad - 5) * (rad - 5):
+            return (0x10, 0x12, 0x16, 255)
+        if 0 <= (x - cx) + (y - cy) + 70 < 26:
+            return (255, 255, 255, 70)
+        return (0, 0, 0, 0)
+    png_write(os.path.join(out, "frames/psp-overlay.png"), w, h, over)
+    made["PSP"] = ("frames/psp.png", win)
     # SNES's default label: a light card with a coloured band (scaled to fill the cover window).
     png_write(os.path.join(out, "frames/snes-label.png"), 240, 135,
               lambda x, y: (0x50, 0x3c, 0x8c, 255) if 18 <= y < 40 else (0x32, 0x28, 0x5a, 255) if x < 6 or x >= 234 or y < 6 or y >= 129

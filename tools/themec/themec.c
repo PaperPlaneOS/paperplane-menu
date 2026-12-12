@@ -104,9 +104,11 @@ struct item { char name[TP_NAME]; uint8_t *b; size_t len; size_t decoded; };
 
 /* One Shelf key (a system, "_default" or "_folder"): what frame.<KEY>.* gives, then the entry resolved from it. */
 struct shelf_key {
-	const struct tc_img *frame;   /* a usable frame picture (its cover rectangle checked), or NULL */
+	const struct tc_img *frame;   /* a usable frame picture (its cover rectangle checked; tinted: &tinted), or NULL */
+	struct tc_img tinted;         /* frame.<KEY>.tint: the key's own copy of its frame picture, tinted */
 	int cx, cy, cw, ch;           /* the cover rectangle, in the picture's pixels */
 	const struct tc_img *label;   /* frame.<KEY>.label */
+	const struct tc_img *overlay; /* frame.<KEY>.overlay: over the cover, the frame picture's size (with a frame only) */
 	const struct tc_img *slot[2]; /* frame.<KEY>.slot.back, .slot.front */
 	int frame_k, label_k;         /* the keys whose frame and label the entry draws, -1 none */
 	int fit, anchor, shape_w, shape_h; /* resolved: SHF_FIT_*, SHF_ANCHOR_*, w:h or 0:0 */
@@ -138,7 +140,7 @@ struct run {
 	struct file files[MAX_FILES];
 	int nfiles;
 	long long source_bytes;
-	struct pic *pics;
+	struct pic **pics; /* each allocated alone: picture()'s results stay valid as the list grows */
 	int npics, cappics;
 	/* the theme's own values */
 	struct pp_roles roles;
@@ -316,16 +318,17 @@ static uint8_t *read_rel(struct run *r, const char *rel, size_t max, size_t *len
 static const struct tc_img *picture(struct run *r, const char *rel, int line, const char *key)
 {
 	for (int i = 0; i < r->npics; i++)
-		if (!strcmp(r->pics[i].rel, rel)) return r->pics[i].ok ? &r->pics[i].img : NULL;
+		if (!strcmp(r->pics[i]->rel, rel)) return r->pics[i]->ok ? &r->pics[i]->img : NULL;
 	if (r->npics == r->cappics) {
 		int cap = r->cappics ? r->cappics * 2 : 64;
-		struct pic *more = realloc(r->pics, (size_t)cap * sizeof *more);
+		struct pic **more = realloc(r->pics, (size_t)cap * sizeof *more);
 		if (!more) return NULL;
 		r->pics = more;
 		r->cappics = cap;
 	}
-	struct pic *p = &r->pics[r->npics++];
-	memset(p, 0, sizeof *p);
+	struct pic *p = calloc(1, sizeof *p);
+	if (!p) return NULL;
+	r->pics[r->npics++] = p;
 	snprintf(p->rel, sizeof p->rel, "%s", rel);
 	char why[160];
 	size_t len;
@@ -675,7 +678,7 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 	if (!strncmp(k, "frame.", 6)) { /* frame.<KEY>.<part>: KEY a system, _default or _folder */
 		const char *n = k + 6, *dot = strchr(n, '.');
 		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape", ".slot.back", ".slot.front",
-		                                     ".launch", ".return" };
+		                                     ".launch", ".return", ".overlay", ".tint" };
 		if (!dot) return K_UNKNOWN;
 		char key[40];
 		size_t len = (size_t)(dot - n);
@@ -1584,6 +1587,28 @@ static int ms_within(struct run *r, const char *key, int lo, int hi, int def)
 	return c;
 }
 
+/* A frame picture tinted with the "overlay" blend of tint over each pixel's colour (unpremultiplied): a channel c
+ * under 128 becomes 2 c t / 255, else 255 - 2 (255 - c)(255 - t) / 255, so mid grey takes the tint and highlights
+ * and shadows stay; alpha kept. Integer maths: the same bytes everywhere. */
+static void tint_overlay(struct tc_img *img, uint32_t tint)
+{
+	const int t[3] = { (int)(tint >> 16) & 255, (int)(tint >> 8) & 255, (int)tint & 255 };
+	for (size_t i = 0; i < (size_t)img->w * img->h; i++) {
+		const uint32_t p = img->px[i];
+		const int a = (int)(p >> 24);
+		if (!a) continue;
+		uint32_t out = (uint32_t)a << 24;
+		for (int k = 0; k < 3; k++) {
+			const int sh = 16 - 8 * k;
+			int c = ((int)(p >> sh & 255) * 255 + a / 2) / a;
+			if (c > 255) c = 255;
+			c = c < 128 ? 2 * c * t[k] / 255 : 255 - 2 * (255 - c) * (255 - t[k]) / 255;
+			out |= (uint32_t)((c * a + 127) / 255) << sh;
+		}
+		img->px[i] = out;
+	}
+}
+
 /* "x y w h": four whole numbers. 0, or -1. */
 static int parse_rect(const char *s, int out[4])
 {
@@ -1655,6 +1680,30 @@ static void shelf_theme(struct run *r)
 				q->frame = pic, q->cx = rc[0], q->cy = rc[1], q->cw = rc[2], q->ch = rc[3];
 		} else if (ce && !ce->warned && !pe) {
 			warn(r, ce->line, "frame.%s.cover without frame.%s.picture (ignored)", name, name);
+		}
+		snprintf(key, sizeof key, "frame.%s.tint", name);
+		struct ent *te = theme_key(r, key);
+		uint32_t tint;
+		if (te && !te->warned && colour(te->val, &tint)) {
+			bad_value(r, te, "a colour rrggbb (the frame is not tinted)");
+		} else if (te && !te->warned && !q->frame) {
+			warn(r, te->line, "frame.%s.tint without a usable frame.%s.picture (ignored)", name, name);
+		} else if (te && !te->warned) {
+			if (tc_img_copy(q->frame, &q->tinted)) q->frame = NULL; /* no memory: no frame */
+			else {
+				tint_overlay(&q->tinted, tint);
+				q->frame = &q->tinted;
+			}
+		}
+		snprintf(key, sizeof key, "frame.%s.overlay", name);
+		q->overlay = key_picture(r, key);
+		if (q->overlay && !q->frame) {
+			warn(r, theme_key(r, key)->line, "frame.%s.overlay without a usable frame.%s.picture (ignored)", name, name);
+			q->overlay = NULL;
+		} else if (q->overlay && (q->overlay->w != q->frame->w || q->overlay->h != q->frame->h)) {
+			warn(r, theme_key(r, key)->line, "frame.%s.overlay: %dx%d, not the frame picture's %dx%d (ignored)", name, q->overlay->w,
+			     q->overlay->h, q->frame->w, q->frame->h);
+			q->overlay = NULL;
 		}
 		snprintf(key, sizeof key, "frame.%s.label", name);
 		q->label = key_picture(r, key);
@@ -1811,6 +1860,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			memcpy(e->slot_key, e->key, SHF_KEY);
 			x[SHF_E_FLAGS] = (q->slot[0] ? SHF_SLOT_BACK : 0) | (q->slot[1] ? SHF_SLOT_FRONT : 0);
 		}
+		if (q->frame_k >= 0 && sh->key[q->frame_k].overlay) x[SHF_E_FLAGS] |= SHF_OVERLAY;
 		x[SHF_E_FIT] = q->fit;
 		x[SHF_E_ANCHOR] = q->anchor;
 		x[SHF_E_SHAPE_W] = q->shape_w;
@@ -1869,7 +1919,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			return 1;
 		}
 	}
-	/* The pictures: the slot, then each key's frame, label and slot at both sizes. */
+	/* The pictures: the slot, then each key's frame, overlay, label and slot at both sizes. */
 	static const char *const slot_names[3] = { "back", "front", "plugged" };
 	char name[TP_NAME];
 	for (int i = 0; i < 3; i++) {
@@ -1883,6 +1933,10 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		for (int z = 0; z < 2 && q->frame; z++) {
 			snprintf(name, sizeof name, THM_ITEM_FRAME, sv->ent[k].key, zname[z]);
 			if (shelf_img(s, name, q->frame, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) return -1;
+		}
+		for (int z = 0; z < 2 && q->overlay; z++) { /* scaled exactly as its frame */
+			snprintf(name, sizeof name, THM_ITEM_OVERLAY, sv->ent[k].key, zname[z]);
+			if (shelf_img(s, name, q->overlay, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) return -1;
 		}
 		for (int z = 0; z < 2 && q->label && q->label_k == k; z++) {
 			struct tc_img img;
@@ -2245,7 +2299,11 @@ static void free_run(struct run *r)
 		}
 		free(r->sec[i].e);
 	}
-	for (int i = 0; i < r->npics; i++) tc_img_free(&r->pics[i].img);
+	for (int i = 0; i < r->npics; i++) {
+		tc_img_free(&r->pics[i]->img);
+		free(r->pics[i]);
+	}
+	for (int k = 0; k < r->shelf.nkeys; k++) tc_img_free(&r->shelf.key[k].tinted);
 	free(r->pics);
 	for (int i = 0; i < r->nfaces; i++) free(r->face[i].data);
 	for (int i = 0; i < r->nlangs; i++) {

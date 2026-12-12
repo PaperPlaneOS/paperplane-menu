@@ -143,25 +143,27 @@
   "exit": 0,
   "report": [
    "ppthemec 1: shelf",
-   "warning: theme.txt:50: frame._settings.picture: no such system (ignored)",
+   "warning: theme.txt:53: frame._settings.picture: no such system (ignored)",
    "warning: theme.txt:20: shelf.launch.ms = 30: kept within 80..250 ms (80 is used)",
    "warning: theme.txt:23: shelf.return.ms = 900: kept within 80..400 ms (400 is used)",
    "warning: theme.txt:26: shelf.slot.plugged: picture art/missing-slot.png missing (not used)",
-   "warning: theme.txt:37: frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40 picture (the frame is not used)",
-   "warning: theme.txt:46: frame.NES.cover without frame.NES.picture (ignored)",
-   "warning: theme.txt:44: frame.N64.shape = 70:1: w:h, whole numbers 1..64 (the default is used)",
-   "warning: theme.txt:35: frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
-   "warning: theme.txt:45: frame.N64.launch = spin: not one of its words (the default is used)",
-   "warning: theme.txt:43: frame.MD.fit = natural: only bare covers keep their own shape (fill is used)",
+   "warning: theme.txt:39: frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40 picture (the frame is not used)",
+   "warning: theme.txt:37: frame.GB.overlay: 40x40, not the frame picture's 100x150 (ignored)",
+   "warning: theme.txt:49: frame.NES.cover without frame.NES.picture (ignored)",
+   "warning: theme.txt:41: frame.SNES.overlay without a usable frame.SNES.picture (ignored)",
+   "warning: theme.txt:47: frame.N64.shape = 70:1: w:h, whole numbers 1..64 (the default is used)",
+   "warning: theme.txt:36: frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
+   "warning: theme.txt:48: frame.N64.launch = spin: not one of its words (the default is used)",
+   "warning: theme.txt:46: frame.MD.fit = natural: only bare covers keep their own shape (fill is used)",
    "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 12899 bytes, 16 items, pictures 940 KB decoded",
-   "size 720x480: built, 13888 bytes, 16 items, pictures 1189 KB decoded",
+   "size 640x480: built, 13782 bytes, 18 items, pictures 1015 KB decoded",
+   "size 720x480: built, 14860 bytes, 18 items, pictures 1284 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "0fa6b40aa69f4c3ba7a7c1723280b5d93e1ccd09f00f0635e6f63a6a336e3f78",
-   "720x480.pack": "0b128906aea9495b1ab52901458fe1a6df1d08301c8e21dbc7aedb1c8739ee60"
+   "640x480.pack": "e8f748e12bcc9f005e32781215ac2997299cb2ba94253631a772919ab9e7f512",
+   "720x480.pack": "a091f113fc3aff3d82c4e25bc4173d0f80610a487efb585a83e199b2b9946ec6"
   }
  },
  "shelf-default": {
@@ -170,13 +172,13 @@
    "ppthemec 1: shelf-default",
    "warning: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9497 bytes, 9 items, pictures 419 KB decoded",
-   "size 720x480: built, 9749 bytes, 9 items, pictures 531 KB decoded",
+   "size 640x480: built, 10621 bytes, 11 items, pictures 643 KB decoded",
+   "size 720x480: built, 11116 bytes, 11 items, pictures 814 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "a16500bf5fc211dc9f5594390d9ee832dd79b37fd7db82f013042be79f164be6",
-   "720x480.pack": "d322a40696081719a2cce363645b04708450d7b116dfac90f8c385c4c457e685"
+   "640x480.pack": "86602420cdc0c60365f4101721ac93dddd2a2645a91ffced38404ef6744bfb18",
+   "720x480.pack": "c407b2c84bd577a4309f49ade43b15001a93c5429b7a1ac29ef690da0aac6f8a"
   }
  },
  "shelf-default-strict": {
@@ -229,6 +231,23 @@
    "result: refused"
   ],
   "packs": {}
+ },
+ "shelf-tint": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: shelf-tint",
+   "warning: theme.txt:15: frame.GB.tint = gold: a colour rrggbb (the frame is not tinted) (the default is used)",
+   "warning: theme.txt:16: frame.SNES.tint without a usable frame.SNES.picture (ignored)",
+   "warning: Shelf: no frame for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS (_default's frame is drawn)",
+   "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
+   "size 640x480: built, 6188 bytes, 13 items, pictures 108 KB decoded",
+   "size 720x480: built, 6188 bytes, 13 items, pictures 108 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "857efd0c790c701ffe193af1c999017268cca054dd2916efca1bd7ac5794c534",
+   "720x480.pack": "262a7bb436dfabba79eefaff87c19fb1c3d8618ace3ae1da62456199d4036f31"
+  }
  },
  "unreadable": {
   "exit": 1,

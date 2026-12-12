@@ -90,7 +90,8 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 			}
 		if (!strcmp(e->key, SHF_DEFAULT_KEY)) has_default = 1;
 		const int framed = e->frame_key[0] != 0;
-		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT) || (x[SHF_E_FLAGS] && !e->slot_key[0]) ||
+		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_OVERLAY) ||
+		          ((x[SHF_E_FLAGS] & (SHF_SLOT_BACK | SHF_SLOT_FRONT)) && !e->slot_key[0]) || ((x[SHF_E_FLAGS] & SHF_OVERLAY) && !framed) ||
 		          x[SHF_E_FIT] < 0 || x[SHF_E_FIT] >= SHF_FIT_COUNT || x[SHF_E_ANCHOR] < 0 || x[SHF_E_ANCHOR] >= SHF_ANCHOR_COUNT ||
 		          x[SHF_E_SHAPE_W] < 0 || x[SHF_E_SHAPE_W] > 64 || x[SHF_E_SHAPE_H] < 0 || x[SHF_E_SHAPE_H] > 64 ||
 		          (x[SHF_E_SHAPE_W] == 0) != (x[SHF_E_SHAPE_H] == 0) ||

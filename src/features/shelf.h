@@ -2,7 +2,8 @@
 /* PaperPlane menu: the Shelf, a game-list view (themev2.h GV_SHELF): a row of covers, the selected one in the middle
  * at its large size, the others at the side size and opacity, each in its system's frame (or bare, with a border);
  * under the row a ledge, a marker under the selected cart, the game's name and its place ("8/14"). Everything the
- * look chooses is the pack's "shelf" item (shelfv.h); colours are the roles in force (ui_colours.h).
+ * look chooses is the pack's "shelf" item (shelfv.h); colours are the roles in force (ui_colours.h). A frame's
+ * overlay goes over its cover and over a clip playing in it.
  *
  * Covers come from the cover cache (covers.h); until a cover is in, its frame shows the default label (the theme's
  * label picture, or the panel colour with the system's short name), with the game's name printed on it. Pictures are
@@ -49,6 +50,8 @@ int shelf_pictures_in(void);
 int shelf_window(const struct shelf_view *v, int *x, int *y, int *w, int *h);
 /* The clip's frame in the selected cover's window (a new frame with nothing else to change). */
 void shelf_draw_clip(const struct shelf_view *v);
+/* The moves since the last call (a test boot's line for a run of moving frames). */
+int shelf_moves(void);
 /* The view has changed (another folder or theme): moves and motions stop. */
 void shelf_reset(void);
 

@@ -58,6 +58,9 @@ def pictures(d):
     png(os.path.join(d, "art", "cart.png"), 200, 120, lambda x, y: (0, 0, 0, 0) if min(x, 199 - x) + min(y, 119 - y) < 6 else (150 + x // 4, 150, 170, 255))
     png(os.path.join(d, "art", "tall.png"), 100, 150, lambda x, y: (90, 90 + y // 3, 100, 255 if x > 2 and y > 2 else 128))
     png(os.path.join(d, "art", "small.png"), 40, 40, lambda x, y: (200, 60, 60, 255))
+    png(os.path.join(d, "art", "grey.png"), 64, 64, lambda x, y: (255, 255, 255, 255) if y < 16 else (128, 128, 128, 255) if y < 48 else (0, 0, 0, 255))
+    png(os.path.join(d, "art", "cart-over.png"), 200, 120, lambda x, y: (255, 255, 255, 96) if x + y < 60 else (0, 0, 0, 0))
+    png(os.path.join(d, "art", "tall-over.png"), 100, 150, lambda x, y: (0, 0, 0, 160) if abs(x - 50) > 40 else (0, 0, 0, 0))
     png(os.path.join(d, "art", "label.png"), 64, 32, lambda x, y: (240, 230, 200, 255) if 4 <= y < 28 else (60, 40, 120, 255))
     png(os.path.join(d, "art", "slot.png"), 320, 20, lambda x, y: (30, 30, 30, 255) if not (120 <= x < 200 and y > 10) else (0, 0, 0, 0))
     png(os.path.join(d, "art", "slot-sys.png"), 160, 16, lambda x, y: (60, 30, 30, 255))
@@ -181,6 +184,40 @@ def img_size(b):
     """A PPIMGZ1 picture's width and height."""
     assert b[:8] == b"PPIMGZ1\0"
     return struct.unpack_from("<II", b, 8)
+
+
+def pixels(b):
+    """A PPIMGZ1 picture's pixels, premultiplied (a, r, g, b) tuples by row (its LZ4 block decoded)."""
+    w, h = img_size(b)
+    n = struct.unpack_from("<I", b, 16)[0]
+    src, out, i = b[20:20 + n], bytearray(), 0
+    while i < len(src):
+        tok = src[i]
+        i += 1
+        lit = tok >> 4
+        if lit == 15:
+            while True:
+                lit += src[i]
+                i += 1
+                if src[i - 1] != 255:
+                    break
+        out += src[i:i + lit]
+        i += lit
+        if i >= len(src):
+            break
+        off = src[i] | src[i + 1] << 8
+        i += 2
+        ml = tok & 15
+        if ml == 15:
+            while True:
+                ml += src[i]
+                i += 1
+                if src[i - 1] != 255:
+                    break
+        for _ in range(ml + 4):
+            out.append(out[-off])
+    assert len(out) == 4 * w * h
+    return [[tuple(out[4 * (y * w + x) + k] for k in (3, 2, 1, 0)) for x in range(w)] for y in range(h)]
 
 
 def sha(b):
@@ -387,10 +424,12 @@ class Converter(unittest.TestCase):
                      "picture art/missing-slot.png missing", "frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
                      "frame.MD.fit = natural: only bare covers", "frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40",
                      "frame.N64.shape = 70:1: w:h, whole numbers 1..64", "frame.NES.cover without frame.NES.picture",
-                     "frame._settings.picture: no such system", "frame.N64.launch = spin: not one of its words", "Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS"):
+                     "frame._settings.picture: no such system", "frame.GB.overlay: 40x40, not the frame picture's 100x150 (ignored)",
+                     "frame.SNES.overlay without a usable frame.SNES.picture (ignored)", "frame.N64.launch = spin: not one of its words", "Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS"):
             self.assertIn(text, report)
         items = read_pack(os.path.join(out, "640x480.pack"))
-        self.assertEqual(list(items), ["values", "meta", "shelf", "slot/back", "slot/front", "frame/GBA/sel", "frame/GBA/side", "label/GBA/sel",
+        self.assertEqual(list(items), ["values", "meta", "shelf", "slot/back", "slot/front", "frame/GBA/sel", "frame/GBA/side", "overlay/GBA/sel",
+                                       "overlay/GBA/side", "label/GBA/sel",
                                        "label/GBA/side", "slot/GBA/back", "frame/GB/sel", "frame/GB/side", "frame/_folder/sel",
                                        "frame/_folder/side", "label/_folder/sel", "label/_folder/side"])
         tv, _ = values(items["values"])
@@ -412,8 +451,9 @@ class Converter(unittest.TestCase):
             return {"frame": frame, "label": label, "slot": slot, "FLAGS": flags, "FIT": fit, "ANCHOR": anchor, "SHAPE_W": shape[0],
                     "SHAPE_H": shape[1], "WIN_W": win[0], "WIN_H": win[1], "FRAME_W": fsize[0], "FRAME_H": fsize[1], "COVER_X": cover[0],
                     "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret}
-        # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot.
-        self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 1, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
+        # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot,
+        # overlay (flags: slot back 1, overlay 8).
+        self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 9, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
         # GB: natural asked for a framed system: fill.
         self.assertEqual(e["GB"], want("GB", fit=0, win=((128, 64), (144, 72)), fsize=((160, 80), (240, 120)), cover=((16, 8), (48, 24))))
         # GBC: its frame ignored (the rectangle is outside the picture): a natural cover, 1.5 x 144 wide, the side half.
@@ -427,6 +467,7 @@ class Converter(unittest.TestCase):
         self.assertEqual(e["_default"], e["GBC"])
         sizes = {n: img_size(b) for n, b in items.items() if b[:8] == b"PPIMGZ1\0"}
         self.assertEqual(sizes, {"slot/back": (640, 40), "slot/front": (640, 40), "frame/GBA/sel": (160, 96), "frame/GBA/side": (80, 48),
+                                 "overlay/GBA/sel": (160, 96), "overlay/GBA/side": (80, 48),
                                  "label/GBA/sel": (128, 64), "label/GBA/side": (64, 32), "slot/GBA/back": (640, 64), "frame/GB/sel": (160, 240),
                                  "frame/GB/side": (80, 120), "frame/_folder/sel": (160, 240), "frame/_folder/side": (80, 120),
                                  "label/_folder/sel": (128, 144), "label/_folder/side": (64, 72)})
@@ -468,13 +509,16 @@ class Converter(unittest.TestCase):
         self.assertNotIn("no frame or shape", report)
         items = read_pack(os.path.join(out, "640x480.pack"))
         self.assertEqual([n for n in items if "/" in n], ["frame/GBA/sel", "frame/GBA/side", "frame/_default/sel", "frame/_default/side",
-                                                          "label/_default/sel", "label/_default/side"])
+                                                          "overlay/_default/sel", "overlay/_default/side", "label/_default/sel",
+                                                          "label/_default/side"])
         _v, e = shelf(items["shelf"])
         self.assertEqual((e["GB"]["frame"], e["GB"]["label"], e["GB"]["FIT"], e["GB"]["ANCHOR"]), ("_default", "_default", 1, 1))
         # _default's launch for the systems drawing its frame; the theme's (fade) for the others.
         self.assertEqual((e["GB"]["LAUNCH"], e["_default"]["LAUNCH"], e["GBA"]["LAUNCH"], e["PS"]["LAUNCH"], e["GB"]["RETURN"]), (2, 2, 0, 0, 0))
         self.assertEqual((e["GB"]["WIN_W"], e["GB"]["WIN_H"], e["GB"]["FRAME_H"]), (e["_default"]["WIN_W"], e["_default"]["WIN_H"], e["_default"]["FRAME_H"]))
         self.assertEqual((e["GBA"]["frame"], e["GBA"]["label"], e["GBA"]["FIT"], e["GBA"]["ANCHOR"]), ("GBA", "", 0, 0))
+        # _default's overlay goes with its frame.
+        self.assertEqual((e["GB"]["FLAGS"], e["_default"]["FLAGS"], e["GBA"]["FLAGS"], e["PS"]["FLAGS"]), (8, 8, 0, 0))
         self.assertEqual((e["PS"]["frame"], e["PS"]["label"], e["PS"]["SHAPE_W"]), ("", "", 1))
         self.assertEqual((e["_folder"]["frame"], e["_folder"]["label"]), ("", ""))
         code, report, _out = self.case("shelf-default", "--strict", key="shelf-default-strict")
@@ -489,6 +533,31 @@ class Converter(unittest.TestCase):
         self.assertIn("size 640x480: refused: Shelf: the selected cart of GBA leaves no room for a side cart", report)
         self.assertIn("size 720x480: refused: Shelf at Text size Normal: the name and place reach the footer", report)
         self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".pack")), ["720x720.pack"])
+
+    def test_shelf_tint(self):
+        """frame.<KEY>.tint: the overlay blend over the frame picture (mid grey takes the tint, white and black stay);
+        the overlay and the label untinted; systems drawing _default's frame get _default's tint."""
+        code, report, out = self.case("shelf-tint")
+        self.assertEqual(code, 0, report)
+        self.assertIn("frame.GB.tint = gold: a colour rrggbb (the frame is not tinted)", report)
+        self.assertIn("frame.SNES.tint without a usable frame.SNES.picture (ignored)", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+
+        def blend(c, t):
+            return 2 * c * t // 255 if c < 128 else 255 - 2 * (255 - c) * (255 - t) // 255
+
+        def rows(name):
+            p = pixels(items[name])
+            return p[0][32], p[32][32], p[63][32]  # white, mid grey, black
+        grey = ((255, 255, 255, 255), (255, 128, 128, 128), (255, 0, 0, 0))
+        for name, tint in (("frame/GBA/sel", (0xd4, 0xa0, 0x17)), ("frame/_default/sel", (0x80, 0x00, 0x80))):
+            self.assertEqual(rows(name), tuple((255,) + tuple(blend(c[1 + k], tint[k]) for k in range(3)) for c in grey), name)
+        self.assertEqual(rows("frame/GBA/sel")[1], (255, 213, 161, 24))
+        self.assertEqual(rows("frame/GB/sel"), grey)  # a bad colour: untinted
+        self.assertEqual(rows("overlay/GBA/sel"), grey)
+        self.assertEqual(pixels(items["label/GBA/sel"])[24][24], grey[1])
+        _v, e = shelf(items["shelf"])
+        self.assertEqual((e["NES"]["frame"], e["SNES"]["frame"]), ("_default", "_default"))
 
     def test_no_shelf_item_without_the_shelf(self):
         """Shelf keys in a list-preview theme: taken without a warning, but no "shelf" item and no Shelf pictures."""

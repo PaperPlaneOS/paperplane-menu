@@ -36,6 +36,7 @@
 #define THM_ITEM_SHELF "shelf"
 #define THM_ITEM_FRAME "frame/%s/%s"     /* PPIMGZ1 with alpha: the frame at the selected or the side size */
 #define THM_ITEM_LABEL "label/%s/%s"     /* PPIMGZ1: the default label, filling the cover window at that size */
+#define THM_ITEM_OVERLAY "overlay/%s/%s" /* PPIMGZ1 with alpha: drawn over the cover (and a clip), the frame's size */
 #define THM_ITEM_SLOT "slot/%s"          /* "back", "front", "plugged": a strip as wide as the screen */
 #define THM_ITEM_SLOT_KEY "slot/%s/%s"   /* {key}, then "back" or "front": a system's own slot */
 #define SHF_SIZE_SEL "sel"
@@ -69,6 +70,8 @@ extern const char *const shf_words_return[SHF_RETURN_COUNT];
 #define SHF_SLOT_BACK 1
 #define SHF_SLOT_FRONT 2
 #define SHF_SLOT_PLUGGED 4
+/* SHF_E_FLAGS: the entry's frame has an overlay (frame.<SYS>.overlay: items THM_ITEM_OVERLAY under its frame_key). */
+#define SHF_OVERLAY 8
 /* SHF_Y, SHF_LAUNCH_DISTANCE, SHF_SLOT_Y not given: the menu places them (shf_place). */
 #define SHF_AUTO (-1)
 
@@ -99,7 +102,7 @@ enum shf_v {
 /* An entry's values. Sizes [0] are the selected cart's, [1] the side carts' (frame and window scaled by the side
  * scale, each rounded to the pixel). */
 enum shf_e {
-	SHF_E_FLAGS,          /* SHF_SLOT_BACK / SHF_SLOT_FRONT: the entry's slot_key pictures */
+	SHF_E_FLAGS,          /* SHF_SLOT_BACK / SHF_SLOT_FRONT: the entry's slot_key pictures; SHF_OVERLAY */
 	SHF_E_FIT, SHF_E_ANCHOR, /* resolved: frame.<SYS>.fit/.anchor, else shelf.cover.*; a frame or a shape: never natural */
 	SHF_E_SHAPE_W, SHF_E_SHAPE_H, /* frame.<SYS>.shape = w:h, 0:0 none (ignored with a frame) */
 	SHF_E_WIN_W, SHF_E_WIN_H = SHF_E_WIN_W + 2,   /* the cover window [size]: natural, the widest a cover may be */
