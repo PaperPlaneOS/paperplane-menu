@@ -1,64 +1,115 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: accent colour presets and background palettes. Pure: no I/O.
+/* PaperPlane menu: colour roles, the Background palettes, the Accent colour presets and the rules that combine them
+ * with a theme's colours. Pure: no I/O. Shared with the theme converter (tools/themec), so both compute the same
+ * colours.
  *
- * Two settings choose the menu's colours. "Accent colour" drives every accent use: the list's highlight bar, the
- * Settings page's highlight, the selected cell of the systems grid, the rule along the bottom of the title bar, and
- * the button names in hints (hints.h), which take a tint of it. "Background" chooses the palette every other colour
- * comes from (ui_colours.h PAL): three dark ones and three light ones, each with its own text, greys, bars and
- * status colours, and its own hint tint for each accent. Art Book Next's carousel keeps its theme's colours. */
+ * Every screen draws with roles only (ui_colours.h ROLE): eighteen named colours. The first fourteen are the base
+ * roles, which Settings > Background replaces with one of its palettes; the last four are the accent family, which
+ * Settings > Accent colour replaces with a preset. A theme gives all eighteen (the converter derives the ones its
+ * source leaves out, pp_roles_derive). pp_roles_resolve combines the theme's roles with the two settings. */
 #ifndef PP_THEME_H
 #define PP_THEME_H
 
 #include "pp.h"
 
-struct pp_theme {
+enum pp_role_id {
+	PR_BACKGROUND,    /* every screen's fill, under any background picture */
+	PR_PANEL,         /* title bar and footer (filled bars), art pane, dialogs, keyboard keys, empty boxes */
+	PR_TEXT,          /* names, labels, titles */
+	PR_TEXT_DIM,      /* secondary text: values, hint actions, the clock, counts */
+	PR_LINE,          /* scroll bars, rules, locked values, the Wi-Fi and Bluetooth icons while not connected */
+	PR_BORDER,        /* the border round panes and dialogs (chrome.border) */
+	PR_WARNING,       /* warnings, messages in the clock's place */
+	PR_STATUS,        /* the battery's frame and level, the connected Wi-Fi icon */
+	PR_CHARGING,      /* the battery while charging; "Connected" */
+	PR_BATTERY_LOW,   /* the battery when low */
+	PR_BOLT,          /* the charging bolt */
+	PR_TOGGLE,        /* a keyboard key that is on (Shift, symbols, hidden password) */
+	PR_TITLE_TEXT,    /* the title bar's text */
+	PR_SELECTED_TEXT, /* text and icons on the selected row */
+	PR_ACCENT,        /* the grid's selected cell, the marquee's background */
+	PR_SELECTED_ROW,  /* the selected row in lists, Settings and the pickers */
+	PR_TITLE_LINE,    /* the line under the title bar, the current Settings tab's line */
+	PR_HINT_KEY,      /* button names in hints and footers */
+	PP_ROLE_COUNT
+};
+/* The base roles are those before the accent family. */
+#define PP_ROLE_BASE PR_ACCENT
+
+/* The roles by name, in enum pp_role_id's order: every field a pp_px, so the struct is also an array of
+ * PP_ROLE_COUNT colours (pp_role_get). */
+struct pp_roles {
+	pp_px background, panel, text, text_dim, line, border, warning, status, charging, battery_low, bolt, toggle,
+	      title_text, selected_text, accent, selected_row, title_line, hint_key;
+};
+static inline pp_px pp_role_get(const struct pp_roles *r, int id) { return ((const pp_px *)r)[id]; }
+static inline void pp_role_set(struct pp_roles *r, int id, pp_px v) { ((pp_px *)r)[id] = v; }
+/* The roles' names, as theme.txt writes them after "colour." and settings.txt in theme_roles. */
+extern const char *const pp_role_names[PP_ROLE_COUNT];
+
+/* Settings > Accent colour's presets. */
+struct pp_accent {
 	const char *key;  /* in settings.txt: accent=<key> */
 	const char *name; /* on the Settings page, in English (lang.h: pp_tr where drawn) */
-	pp_px accent;     /* white text on it has a contrast of at least 4.5:1 (tests/unit/theme_test.c) */
+	pp_px colour;     /* white text on it has a contrast of at least 4.5:1 (tests/unit/theme_test.c) */
 };
+#define PP_ACCENT_COUNT 6
+#define PP_ACCENT_DEFAULT 2 /* Green */
+extern const struct pp_accent pp_accents[PP_ACCENT_COUNT];
 
-#define PP_THEME_COUNT 6
-#define PP_THEME_DEFAULT 2 /* Green: the highlight's default colour */
-extern const struct pp_theme pp_themes[PP_THEME_COUNT];
-
-/* A background's palette. Text colours have a contrast of at least 4.5:1 on both bg and bar, icons at least 3:1 on
- * bar (tests/unit/theme_test.c). */
+/* Settings > Background's palettes: base roles (the accent family in them is unused). Text roles have a contrast of
+ * at least 4.5:1 on both background and panel, icons at least 3:1 (tests/unit/theme_test.c). */
 struct pp_palette {
 	const char *key;  /* in settings.txt: background=<key> */
 	const char *name; /* on the Settings page, in English (lang.h: pp_tr where drawn) */
-	int light;        /* dark text on a light background */
-	pp_px bg;         /* the screen */
-	pp_px bar;        /* the title and footer bars, dialogs, panes, keys, dividers */
-	pp_px text;       /* text */
-	pp_px dim;        /* secondary text, hints' actions */
-	pp_px sel_text;   /* text and icons on the accent */
-	pp_px warn;       /* warnings */
-	pp_px thumb;      /* scroll bars, rules, disabled values, the Wi-Fi and Bluetooth icons while not connected */
-	pp_px toggle;     /* a keyboard key that is on (Shift, symbols, hidden password): sel_text on it */
-	pp_px batt;       /* the battery's frame and level, the connected Wi-Fi icon */
-	pp_px bolt;       /* the charging bolt over the battery's empty part (bar) */
-	pp_px charge;     /* the battery while charging; "Connected" */
-	pp_px low;        /* the battery when low */
-	/* Button names in hints, for each accent (pp_themes' order): the accent mixed towards white on a dark
-	 * background, towards black on a light one, every channel by the same share, the smallest of 0%, 5%, 10%, ... that
-	 * gives a contrast of 4.6:1 or more on bar and bg (4.5:1 with a little to spare). */
-	pp_px hint[PP_THEME_COUNT];
+	struct pp_roles r;
 };
-
 #define PP_BG_COUNT 6
 #define PP_BG_DEFAULT 0 /* Charcoal */
+#define PP_BG_WHITE 3   /* the light palette whose status colours light themes derive (pp_roles_derive) */
 extern const struct pp_palette pp_palettes[PP_BG_COUNT];
 
-/* The palette in force: pp_palettes[PP_BG_DEFAULT] until pp_palette_use. */
-extern const struct pp_palette *pp_pal;
-/* Puts background index's palette in force; the default's for an index out of range. */
-void pp_palette_use(int index);
+/* The value "Theme" of Settings > Background, Accent colour and Font: the theme's own. */
+#define PP_SET_THEME (-1)
 
-/* The preset's colour; the default's for an index out of range. */
-pp_px pp_theme_accent(int index);
+/* Hangar's roles: Charcoal with Green, the menu's first look and every role's fallback. */
+void pp_roles_hangar(struct pp_roles *out);
 
-/* The colour of button names in hints for an accent: its preset's tint in the palette in force; any other colour (the
- * grey used before the settings are read) as it is. */
-pp_px pp_theme_hint(pp_px accent);
+/* WCAG 2 relative luminance (0..1) and contrast ratio (1..21). */
+double pp_luminance(pp_px c);
+double pp_contrast(pp_px a, pp_px b);
+/* A dark colour: relative luminance under 0.18. */
+int pp_dark(pp_px c);
+/* a moved permille thousandths of the way to b, each channel rounded half up. */
+pp_px pp_mix(pp_px a, pp_px b, int permille);
+
+/* The button-name colour for an accent on a background and panel: the accent mixed towards white on a dark
+ * background, black on a light one, by the smallest of 0, 5 %, 10 %, ... that gives a contrast of 4.6:1 or more on
+ * both; full white or black when none does. */
+pp_px pp_hint_key(pp_px accent, pp_px background, pp_px panel);
+
+/* The roles a theme's source leaves out, derived from those it gives (given: bit (1u << role) for each given role),
+ * in this order, each rule from given roles or roles derived before it, Hangar's value where a rule has none of its
+ * inputs given:
+ *   panel            mix(background, text, 0.08)
+ *   text_dim         mix(text, background, 0.40), then 5 % steps back towards text until 4.5:1 on background and panel
+ *   line, border     mix(text, background, 0.70)
+ *   status           mix(text, background, 0.15)
+ *   title_text       text
+ *   warning, charging, battery_low, bolt, toggle   Charcoal's on a dark background, White's on a light one
+ *   selected_row, title_line   accent
+ *   selected_text    ffffff or 000000, whichever has the higher contrast on selected_row (white on a tie)
+ *   hint_key         pp_hint_key(accent, background, panel) */
+void pp_roles_derive(struct pp_roles *r, unsigned given);
+
+/* The roles in force: base roles from the theme (background PP_SET_THEME) or the palette, the accent family from the
+ * theme (accent PP_SET_THEME) or the preset. A preset sets accent, selected_row and title_line to its colour and
+ * selected_text to white. hint_key: the theme's while both are the theme's, else pp_hint_key of the accent in force
+ * on the background and panel in force. An index out of range counts as the default palette or preset. */
+void pp_roles_resolve(const struct pp_roles *theme, int background, int accent, struct pp_roles *out);
+
+/* The roles every screen draws with (ui_colours.h ROLE): Hangar's until pp_roles_use. */
+extern struct pp_roles pp_role;
+void pp_roles_use(const struct pp_roles *r);
 
 #endif

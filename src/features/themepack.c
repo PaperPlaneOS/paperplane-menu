@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: a carousel theme's pack (themepack.h). */
+/* PaperPlane menu: a theme's pack (themepack.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -23,7 +23,7 @@ int tp_index(struct tp_pack *p, const uint8_t *head, size_t len, uint64_t file_s
 	p->n = 0;
 	p->size = 0;
 	if (len < TP_HEAD || file_size < TP_HEAD) FAIL("cut short");
-	if (memcmp(head, "PPPACK1\0", 8)) FAIL("not a pack");
+	if (memcmp(head, TP_MAGIC, 8)) FAIL("not a pack of this menu");
 	const uint32_t n = le32(head + 8), size = le32(head + 12);
 	if (n < 1 || n > TP_MAX_ITEMS) FAIL("%u items", (unsigned)n);
 	if (size != file_size) FAIL("%llu bytes, not %u", (unsigned long long)file_size, (unsigned)size);

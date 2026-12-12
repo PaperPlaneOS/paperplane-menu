@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: themepack. */
-#include "themefile.h"
 #include "themepack.h"
+#include "themev2.h"
 #include "systems.h"
 #include "unit.h"
 
@@ -13,7 +13,7 @@ static size_t make_pack(uint8_t *b, const char *const *names, const uint32_t *le
 {
 	size_t at = TP_HEAD + (size_t)TP_ENTRY * n;
 	memset(b, 0, at);
-	memcpy(b, "PPPACK1\0", 8);
+	memcpy(b, TP_MAGIC, 8);
 	put32(b + 8, (uint32_t)n);
 	for (int i = 0; i < n; i++) {
 		uint8_t *e = b + TP_HEAD + (size_t)TP_ENTRY * i;
@@ -46,7 +46,7 @@ void test_themepack(void)
 		memcpy(b, good, len);
 		uint8_t *e1 = b + TP_HEAD + TP_ENTRY; /* the second entry */
 		switch (k) {
-		case 0: b[3] = 'Q'; break;                                  /* not a pack */
+		case 0: b[6] = '1'; break;                                  /* another version: PPPACK1 */
 		case 1: put32(b + 8, 0); break;                             /* no items */
 		case 2: put32(b + 8, TP_MAX_ITEMS + 1); break;              /* too many */
 		case 3: fsize = len + 1; break;                             /* the file longer than it says */
@@ -93,45 +93,44 @@ void test_themepack(void)
 		CHECK_EQ(p.fd, -1);
 		unlink(path);
 	}
-	/* The shipped packs, when built: every font at both text sizes, and every entry's pictures, are in each. */
+	/* The shipped packs, when built: their values, every font their home view's text roles name at both text sizes,
+	 * and every entry's pictures (_default, _settings and each system's) are in each. */
 	const char *root = getenv("PP_SRC_ROOT") ? getenv("PP_SRC_ROOT") : ".";
 	static const char *const themes[] = { "art-book-next", "pixel" };
 	static const int sizes[][2] = { { 720, 540 }, { 640, 480 }, { 720, 480 }, { 720, 720 }, { 854, 480 }, { 960, 720 }, { 1024, 768 } };
 	int found = 0;
 	for (size_t th = 0; th < sizeof themes / sizeof themes[0]; th++) {
-		struct tf_theme t;
-		snprintf(path, sizeof path, "%s/themes/%s/theme.txt", root, themes[th]);
-		if (tf_load(&t, path, why, sizeof why)) { CHECK(0); return; }
-		const int row = t.g[TF_LAYOUT] == TF_LAYOUT_ROW;
 		for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-			char rel[100], name[100];
+			char name[100];
 			const int w = sizes[i][0], h = sizes[i][1];
-			const struct tf_shape *sh = tf_shape_for(&t, w, h);
-			CHECK(sh != NULL);
-			if (!sh) continue;
-			tf_path(t.s[TF_FILES_PACK], w, h, NULL, NULL, 0, rel, sizeof rel);
-			snprintf(path, sizeof path, "%s/out/theme/%s/%s", root, themes[th], rel);
+			snprintf(path, sizeof path, "%s/out/theme/%s/%dx%d.pack", root, themes[th], w, h);
 			if (access(path, F_OK)) continue;
 			found++;
 			CHECK_EQ(tp_open(&p, path, why, sizeof why), 0);
-			for (int r = 0; r < TF_ROLES; r++)
+			struct pp_thm t;
+			const struct tp_item *vi = tp_find(&p, THM_ITEM_VALUES);
+			uint8_t *vb = tp_read(&p, vi);
+			CHECK(vb && thm_decode(&t, vb, vi->len, why, sizeof why) == 0);
+			free(vb);
+			if (!vb) { tp_close(&p); continue; }
+			const int row = t.v[THM_VIEW_HOME] == HV_ROW;
+			CHECK(row || t.v[THM_VIEW_HOME] == HV_ARTWORK);
+			const int roles[4] = { TR_HOME_NAME, row ? TR_HOME_COUNT : TR_HOME_INFO, TR_HOME_HELP, TR_HOME_STATUS };
+			for (int r = 0; r < 4; r++)
 				for (int large = 0; large < 2; large++) {
-					tf_path(t.s[TF_FILES_FONT], w, h, NULL, t.s[TF_FONT_FACE + r],
-					        tf_of(sh->v[(large ? TF_FONT_SIZE_LARGE : TF_FONT_SIZE) + r], h), name, sizeof name);
+					CHECK(thm_face(&t, roles[r])[0] != 0);
+					snprintf(name, sizeof name, THM_ITEM_FONT, thm_face(&t, roles[r]), t.v[(large ? THM_FONT_PX_LARGE : THM_FONT_PX) + roles[r]]);
 					CHECK(tp_find(&p, name) != NULL);
 				}
-			const int pics[2] = { row ? TF_FILES_ICON : TF_FILES_ART, row ? TF_FILES_ICON_SELECTED : TF_FILES_LOGO };
-			if (row) {
-				tf_path(t.s[TF_FILES_BACKGROUND], w, h, NULL, NULL, 0, name, sizeof name);
-				CHECK(tp_find(&p, name) != NULL);
-			}
+			const char *pics[2] = { row ? THM_ITEM_ICON : THM_ITEM_ART, row ? THM_ITEM_ICON_SEL : THM_ITEM_LOGO };
+			if (row) CHECK(t.v[THM_HOME_BG] && tp_find(&p, THM_ITEM_HOME_BG) != NULL);
 			for (int k = 0; k < 2; k++) {
-				tf_path(t.s[pics[0]], w, h, t.s[k ? TF_FILES_SETTINGS : TF_FILES_FALLBACK], NULL, 0, name, sizeof name);
+				snprintf(name, sizeof name, pics[0], k ? THM_SETTINGS_KEY : THM_DEFAULT_KEY);
 				CHECK(tp_find(&p, name) != NULL);
 			}
 			for (int s = 0; s < pp_system_count; s++)
 				for (int k = 0; k < 2; k++) {
-					tf_path(t.s[pics[k]], w, h, pp_systems[s].folder, NULL, 0, name, sizeof name);
+					snprintf(name, sizeof name, pics[k], pp_systems[s].folder);
 					CHECK(tp_find(&p, name) != NULL);
 				}
 			tp_close(&p);
