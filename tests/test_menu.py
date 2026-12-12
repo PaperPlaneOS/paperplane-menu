@@ -7594,11 +7594,12 @@ class TestThemePicker(PickerCase):
     def test_a_saves_the_theme_and_opens_its_home_screen(self):
         """A on Hangar - Grid: the grid at once, as a start with that theme saved draws it, and theme=hangar-grid in
         the settings file; the next start shows no picker."""
-        r = self.go("waitall\npress A\nsnap picked\nquit\n")
+        # waitbattery: the title bar's battery reading is in before each snap (under load it can come after).
+        r = self.go("waitall\nwaitbattery\npress A\nsnap picked\nquit\n")
         self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)
         self.assertIn("theme=hangar-grid\n", self.saved())
         picked = self.pixels("picked")
-        r = self.go("waitall\nsnap again\nquit\n")
+        r = self.go("waitall\nwaitbattery\nsnap again\nquit\n")
         self.assertNotIn("theme_picker", r.stdout)
         self.assertEqual(self.pixels("again"), picked)
 
