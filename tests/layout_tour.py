@@ -838,10 +838,10 @@ def _pixel_move(c):
 
 @scene("pixel-settings")
 def _pixel_settings(c):
-    """Settings from Pixel, the Theme row's values round to Art Book Next and back: each theme's folder opened in
-    turn."""
+    """Settings from Pixel, the Theme row's values round to Art Book Next (Settings in its look once its values are
+    read) and back: each theme's folder opened in turn."""
     artbook_card(c, "pixel")
-    return (THEME_OPEN + "press START\n" + c.to_row("theme") + "snap theme-row\npress LEFT\nsnap artbook-value\npress B\n"
+    return (THEME_OPEN + "press START\n" + c.to_row("theme") + "snap theme-row\npress LEFT\nwaittheme\nsnap artbook-value\npress B\n"
             "waittheme\nsnap artbook\npress START\n" + c.to_row("theme") + "press RIGHT\npress B\nwaittheme\nsnap again\nquit\n")
 
 
@@ -1355,7 +1355,8 @@ def _settings_values(c):
                  "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
         s += one.format(kind)
-    s += "press R1\n" + one.format("theme") + "press DOWN\n" + one.format("font")  # Appearance: Theme, Background, Accent colour, Font
+    # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Pixel: its look once its values are read.
+    s += "press R1\n" + one.format("theme").replace("snap theme-left", "waittheme\nsnap theme-left") + "press DOWN\n" + one.format("font")
     s += "press DOWN\n"  # past Text size: Show game video
     for kind in ("game_video", "game_video_audio"):
         s += one.format(kind)
@@ -2373,6 +2374,73 @@ def _theme_wifi(theme):
 for _theme, _short in (("pixel", "pixel"), ("art-book-next", "artbook")):
     scene(_short + "-screens")(_theme_screens(_theme))
     scene(_short + "-wifi")(_theme_wifi(_theme))
+
+
+def theme_net_card(c, theme):
+    """A theme on an image with every Settings row: Wi-Fi connected, an update file found, Tailscale signed in,
+    Syncthing with folders, offers and devices, and on the H700 Bluetooth on with a connected pad."""
+    few_systems(c)
+    c.connected()
+    c.update(UPDATE_FOUND)
+    c.netapps(ts={"backend": "Running", "name": "paperplane-rg-sp", "address": "100.101.102.103"},
+              sync=net_screen(folders=NET_FOLDERS, offers=NET_OFFERS, devices=NET_DEVICES, asking=NET_ASKING))
+    c.bluetooth(bt="on", scan="running", devices=BT_DEVICES, input="1", connected_name_hex=hx("Pro Controller"))
+    c.settings(f"theme={theme}\n")
+
+
+CLOSE_SETTINGS = "press B\nwaittheme\n"  # Settings closed from a row: back to the theme's home screen, settled
+
+
+def _theme_tabs(theme):
+    def fn(c):
+        """Settings just opened, each tab's first row (Appearance: the Theme row and its hint), About, Input test."""
+        theme_net_card(c, theme)
+        s = THEME_OPEN + c.handover() + "press START\n" + "".join(f"snap {name}\npress R1\n" for name, _ in c.tabs())
+        return (s + CLOSE_SETTINGS + c.settings_row("about") + "press A\nsnap about\npress B\n" + CLOSE_SETTINGS +
+                c.settings_row("input_test") + "press A\nsnap input-test\nquit\n")
+    return fn
+
+
+def _theme_files(theme):
+    def fn(c):
+        """Files: GAMES, Inbox, a file's actions, Delete's question, the keyboard for a new folder's name."""
+        files_card(c)
+        inbox(c, "Old.gba", b"o" * 10)
+        c.settings(f"theme={theme}\n")
+        return (THEME_OPEN + c.settings_row("files") + "press A\nwaitfiles\nsnap root\n" + TO_INBOX + "snap inbox\n"
+                "press Y\nsnap actions\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap delete-ask\npress B\n"
+                "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap keyboard\nquit\n")
+    return fn
+
+
+def _theme_net(theme):
+    def fn(c):
+        """Update with an update file found, Tailscale signed in, Syncthing's main page, on the H700 Bluetooth, then
+        File transfer on."""
+        theme_net_card(c, theme)
+        s = (THEME_OPEN + c.settings_row("update") + "press A\nwaitlog update_check result=\nsnap update\npress B\n"
+             "waitlog update_screen close\n" + CLOSE_SETTINGS +
+             c.settings_row("tailscale") + "press A\n" + net_shows(0, "Connected", 1) + "snap tailscale\npress B\n" +
+             CLOSE_SETTINGS + c.settings_row("syncthing") + "press A\n" + net_shows(1, "Up to date", 5) +
+             "snap syncthing\npress B\n" + CLOSE_SETTINGS)
+        if c.bt_on:
+            s += c.settings_row("bt") + "press A\nsnap bluetooth\npress B\n" + CLOSE_SETTINGS
+        return s + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, on=True) + "snap xfer\nquit\n"
+    return fn
+
+
+# Every screen in each built-in theme: Hangar - List and Hangar - Grid also get the scenes above (the screens, Wi-Fi),
+# and all four Settings' tabs, Files and the network apps' screens. Their home screens are the systems, grid, artbook
+# and pixel scenes; the first start's picker shows each in first-boot.
+for _theme, _short in (("hangar-list", "hangar-list"), ("hangar-grid", "hangar-grid")):
+    scene(_short + "-screens")(_theme_screens(_theme))
+    scene(_short + "-wifi")(_theme_wifi(_theme))
+for _theme, _short in (("hangar-list", "hangar-list"), ("hangar-grid", "hangar-grid"), ("pixel", "pixel"),
+                       ("art-book-next", "artbook")):
+    scene(_short + "-tabs")(_theme_tabs(_theme))
+    scene(_short + "-files")(_theme_files(_theme))
+    scene(_short + "-net")(_theme_net(_theme))
+    R36S_SCENES.update({_short + "-screens", _short + "-tabs", _short + "-files"})
 
 
 # ---- running ----
