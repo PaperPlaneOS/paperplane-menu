@@ -82,7 +82,7 @@ def _outputs():
                                     "sdk": ("musl", "media"), "pins": [lib], "env": {"PLATFORM": chip}, "build": media}
         out[f"media-{chip}"] = {
             "paths": [f"{dev}/pp-media"],
-            "inputs": SRC + ["scripts/build_media.sh", "scripts/build_media_inner.sh", "scripts/sdk_env.sh"],
+            "inputs": SRC + ["third_party/lz4", "scripts/build_media.sh", "scripts/build_media_inner.sh", "scripts/sdk_env.sh"],
             "sdk": ("musl", "media"), "pins": ["ffmpeg", "tinyalsa"], "deps": [f"ffmpeg-{chip}", f"tinyalsa-{chip}"],
             "env": {"PLATFORM": chip}, "version": True, "build": media}
         # RetroArch saves its settings with null video and sound here, so PaperPlane's Mesa is not an input.

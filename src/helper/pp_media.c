@@ -8,9 +8,13 @@
  * sound is tinyalsa's (BSD-3-Clause) straight to the card's PCM, which only RetroArch
  * otherwise uses, and which this process gives back by exiting.
  *
+ * Covers for the menu's cover cache ("C", ppc.h) are made on a thread of their own at the lowest priority, written
+ * straight to the card by this process, LZ4 HC compressed (third_party/lz4, BSD-2-Clause).
+ *
  * Also runs from the command line for tests and measurements:
  *   pp-media --art FILE W H [OUT.raw]       decode one picture, print size and time
- *   pp-media --bench FILE W H [SECONDS]     decode and scale a clip as fast as it goes */
+ *   pp-media --bench FILE W H [SECONDS]     decode and scale a clip as fast as it goes
+ *   pp-media --cover SRC W H FIT ANCHOR DST write one cover as "C" does, print the result, size and time */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -24,10 +28,12 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <sys/klog.h>
 #include <sound/asound.h>
 #endif
@@ -48,7 +54,9 @@ void snd_utils_close_dev_node(struct snd_node *node);
 void snd_utils_close_dev_node(struct snd_node *node) { (void)node; }
 #endif
 
+#include "lz4hc.h"
 #include "../features/media_proto.h"
+#include "../features/ppc.h"
 #include "../core/version.h"
 
 #define ART_QUEUE_MAX 16
@@ -111,8 +119,9 @@ static void say(const char *fmt, ...)
  *
  * Test-boot lines, only with PP_MEDIA_TESTLOG=1 (the menu passes it with pp_testlog=1; without it neither the lines nor
  * the reads made for them): audio_mixer, audio_first_write, audio_start, audio_probe, audio_not_playing,
- * audio_kernel_status, audio_kernel_hw_params, audio_kernel_log and audio_warm. Every boot: audio_open, audio_stats,
- * audio_write_error, audio_recover, audio_off and the video_ and media_ lines. */
+ * audio_kernel_status, audio_kernel_hw_params, audio_kernel_log, audio_warm, cover_thread and cover_job. Every boot:
+ * audio_open, audio_stats, audio_write_error, audio_recover, audio_off, cover_fail, cover_no_room and the video_ and
+ * media_ lines. */
 static int g_testlog;
 #define TSAY(...) do { if (g_testlog) say(__VA_ARGS__); } while (0)
 
@@ -140,11 +149,9 @@ static const char *errtext(int err)
 	return buf;
 }
 
-/* Scaled to fit w x h with the aspect kept, at least 1 x 1 and at most a slot's frame. */
-static void fit(int sw, int sh, int maxw, int maxh, int *ow, int *oh)
+/* Scaled to fit w x h with the aspect kept, at least 1 x 1. */
+static void fit_inside(int sw, int sh, int maxw, int maxh, int *ow, int *oh)
 {
-	if (maxw > MEDIA_FRAME_MAX_W) maxw = MEDIA_FRAME_MAX_W;
-	if (maxh > MEDIA_FRAME_MAX_H) maxh = MEDIA_FRAME_MAX_H;
 	if (sw <= 0 || sh <= 0 || maxw <= 0 || maxh <= 0) { *ow = *oh = 1; return; }
 	long long a = (long long)maxw * sh, b = (long long)maxh * sw;
 	if (a <= b) { /* width decides */
@@ -160,6 +167,14 @@ static void fit(int sw, int sh, int maxw, int maxh, int *ow, int *oh)
 	if (*oh > maxh) *oh = maxh;
 }
 
+/* As fit_inside, at most a slot's frame. */
+static void fit(int sw, int sh, int maxw, int maxh, int *ow, int *oh)
+{
+	if (maxw > MEDIA_FRAME_MAX_W) maxw = MEDIA_FRAME_MAX_W;
+	if (maxh > MEDIA_FRAME_MAX_H) maxh = MEDIA_FRAME_MAX_H;
+	fit_inside(sw, sh, maxw, maxh, ow, oh);
+}
+
 /* ---- pictures ---- */
 
 /* PNG or JPEG by their first bytes; the extension is not trusted. */
@@ -170,12 +185,16 @@ static enum AVCodecID picture_codec(const uint8_t *b, size_t n)
 	return AV_CODEC_ID_NONE;
 }
 
-static uint8_t *read_file(const char *path, size_t *len, char *why, size_t whylen)
+/* The whole file, with AV_INPUT_BUFFER_PADDING_SIZE zero bytes after it, or NULL with why set. st, if not NULL, gets
+ * the file's fstat (st_mode 0 when the file could not be opened). */
+static uint8_t *read_file(const char *path, size_t *len, struct stat *st_out, char *why, size_t whylen)
 {
+	if (st_out) memset(st_out, 0, sizeof *st_out);
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) { snprintf(why, whylen, "%s", errno == ENOENT ? "missing" : "cannot_open"); return NULL; }
 	struct stat st;
 	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) { close(fd); snprintf(why, whylen, "not_a_file"); return NULL; }
+	if (st_out) *st_out = st;
 	if (st.st_size <= 0 || st.st_size > ART_FILE_MAX) { close(fd); snprintf(why, whylen, "size_%lld", (long long)st.st_size); return NULL; }
 	uint8_t *buf = av_mallocz((size_t)st.st_size + AV_INPUT_BUFFER_PADDING_SIZE);
 	if (!buf) { close(fd); snprintf(why, whylen, "no_memory"); return NULL; }
@@ -192,22 +211,17 @@ static uint8_t *read_file(const char *path, size_t *len, char *why, size_t whyle
 	return buf;
 }
 
-/* Decodes path and scales it to fit maxw x maxh into dst, 0xAARRGGBB words. 0 on success. */
-static int decode_picture(const char *path, int maxw, int maxh, uint32_t *dst, int *ow, int *oh, int *alpha,
-                          char *why, size_t whylen)
+/* Decodes the PNG or JPEG in buf (read_file's) into f, one thread, at most ART_PIXELS_MAX pixels. 0; -1, the picture
+ * cannot be decoded (not PNG or JPEG, damaged, too large); -2, no memory. why says which. */
+static int picture_decode(uint8_t *buf, size_t len, AVFrame *f, char *why, size_t whylen)
 {
-	size_t len = 0;
-	int rc = -1;
-	uint8_t *buf = read_file(path, &len, why, whylen);
-	if (!buf) return -1;
+	int rc = -2;
 	AVCodecContext *c = NULL;
 	AVPacket *pkt = av_packet_alloc();
-	AVFrame *f = av_frame_alloc();
-	struct SwsContext *sws = NULL;
 	enum AVCodecID id = picture_codec(buf, len);
 	const AVCodec *codec = id == AV_CODEC_ID_NONE ? NULL : avcodec_find_decoder(id);
-	if (!codec) { snprintf(why, whylen, "not_png_or_jpeg"); goto out; }
-	if (!pkt || !f || !(c = avcodec_alloc_context3(codec))) { snprintf(why, whylen, "no_memory"); goto out; }
+	if (!codec) { snprintf(why, whylen, "not_png_or_jpeg"); rc = -1; goto out; }
+	if (!pkt || !(c = avcodec_alloc_context3(codec))) { snprintf(why, whylen, "no_memory"); goto out; }
 	c->max_pixels = ART_PIXELS_MAX;
 	c->thread_count = 1;
 	if (avcodec_open2(c, codec, NULL) < 0) { snprintf(why, whylen, "decoder"); goto out; }
@@ -216,8 +230,29 @@ static int decode_picture(const char *path, int maxw, int maxh, uint32_t *dst, i
 	int err = avcodec_send_packet(c, pkt);
 	if (err >= 0) avcodec_send_packet(c, NULL);
 	if (err >= 0) err = avcodec_receive_frame(c, f);
+	rc = -1;
+	if (err == AVERROR(ENOMEM)) { snprintf(why, whylen, "no_memory"); rc = -2; goto out; }
 	if (err < 0) { snprintf(why, whylen, "damaged"); goto out; }
 	if (f->width <= 0 || f->height <= 0) { snprintf(why, whylen, "no_size"); goto out; }
+	rc = 0;
+out:
+	avcodec_free_context(&c); /* the frame holds its own reference to the pixels */
+	if (pkt) { pkt->data = NULL; pkt->size = 0; av_packet_free(&pkt); }
+	return rc;
+}
+
+/* Decodes path and scales it to fit maxw x maxh into dst, 0xAARRGGBB words. 0 on success. */
+static int decode_picture(const char *path, int maxw, int maxh, uint32_t *dst, int *ow, int *oh, int *alpha,
+                          char *why, size_t whylen)
+{
+	size_t len = 0;
+	int rc = -1;
+	uint8_t *buf = read_file(path, &len, NULL, why, whylen);
+	if (!buf) return -1;
+	AVFrame *f = av_frame_alloc();
+	struct SwsContext *sws = NULL;
+	if (!f) { snprintf(why, whylen, "no_memory"); goto out; }
+	if (picture_decode(buf, len, f, why, whylen) < 0) goto out;
 	fit(f->width, f->height, maxw < MEDIA_MAX_W ? maxw : MEDIA_MAX_W, maxh < MEDIA_MAX_H ? maxh : MEDIA_MAX_H, ow, oh);
 	/* Area averaging when shrinking, which most box art needs; bicubic when growing. */
 	int flags = (*ow < f->width) ? SWS_AREA : SWS_BICUBIC;
@@ -239,11 +274,386 @@ static int decode_picture(const char *path, int maxw, int maxh, uint32_t *dst, i
 	rc = 0;
 out:
 	sws_freeContext(sws);
-	avcodec_free_context(&c);
 	av_frame_free(&f);
-	if (pkt) { pkt->data = NULL; pkt->size = 0; av_packet_free(&pkt); }
 	av_free(buf);
 	return rc;
+}
+
+/* ---- covers for the cover cache (ppc.h, the "C" request) ---- */
+
+/* The menu asks for one cover at a time; the queue only absorbs a few more. */
+#define COVER_QUEUE_MAX 8
+/* LZ4 HC level. On photographic 512 x 512 pictures, 12 saves 0.3 % of the bytes over 9 and makes the whole job about
+ * 30 % longer; 9 keeps the job cheap. Set at build time for measurements. */
+#ifndef COVER_LZ4_LEVEL
+#define COVER_LZ4_LEVEL 9
+#endif
+/* No cover is written while the card has less free than this (PP_MEDIA_COVER_MIN_FREE_MB in the host tests). */
+#define COVER_MIN_FREE_MB 64
+#define COVER_STACK (1024 * 1024)
+#define COVER_SIDE_MAX 4096
+
+enum { COVER_FILL, COVER_FIT, COVER_NATURAL };
+enum { COVER_OK, COVER_NONE, COVER_FAIL };
+static const char *const cover_result[] = { "ok", "none", "fail" };
+
+struct cover_req {
+	int id, w, h, fit, top;
+	char src[MEDIA_LINE_MAX], dst[MEDIA_LINE_MAX];
+};
+
+struct cover_out {
+	int result, w, h;
+	uint64_t us;
+	size_t bytes;
+	char why[64];
+};
+
+/* Where the picture goes: the source rectangle sx, sy, sw x sh, scaled to ow x oh, at row oy of a canvas cw x ch
+ * (ow is always cw: only natural's letterbox leaves rows outside the picture). */
+struct cover_geo { int sx, sy, sw, sh, ow, oh, oy, cw, ch; };
+
+static void cover_geometry(int pw, int ph, int w, int h, int fitmode, int top, struct cover_geo *g)
+{
+	memset(g, 0, sizeof *g);
+	g->sw = pw;
+	g->sh = ph;
+	if (fitmode == COVER_FILL) {
+		g->ow = g->cw = w;
+		g->oh = g->ch = h;
+		if ((long long)w * ph > (long long)h * pw) { /* taller than w:h: rows are cut, at the anchor */
+			long long n = ((long long)pw * h + w / 2) / w;
+			g->sh = (int)(n < 1 ? 1 : n > ph ? ph : n);
+			g->sy = top ? 0 : (ph - g->sh) / 2;
+		} else { /* wider: columns are cut, centred */
+			long long n = ((long long)ph * w + h / 2) / h;
+			g->sw = (int)(n < 1 ? 1 : n > pw ? pw : n);
+			g->sx = (pw - g->sw) / 2;
+		}
+	} else if (fitmode == COVER_FIT) {
+		fit_inside(pw, ph, w, h, &g->ow, &g->oh);
+		g->cw = g->ow;
+		g->ch = g->oh;
+	} else {
+		long long nw = ((long long)pw * h + ph / 2) / ph;
+		if (nw < 1) nw = 1;
+		if (nw <= w) {
+			g->ow = g->cw = (int)nw;
+			g->oh = g->ch = h;
+		} else { /* wider than w at height h: fitted, letterboxed in black */
+			fit_inside(pw, ph, w, h, &g->ow, &g->oh);
+			g->cw = w;
+			g->ch = h;
+			g->oy = (h - g->oh) / 2;
+		}
+	}
+}
+
+/* f's rectangle of g scaled into the canvas (BGRA, 0xAARRGGBB words). The crop moves f's plane pointers (no copy),
+ * so only the rows kept are scaled; a bit-packed format (1-bit PNG) cannot be cut that way and is scaled whole to the
+ * size that covers the canvas, then the window copied. 0, or -1 with why set. */
+static int cover_scale(AVFrame *f, const struct cover_geo *g, uint32_t *canvas, char *why, size_t whylen)
+{
+	const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get((enum AVPixelFormat)f->format);
+	if (!desc) { snprintf(why, whylen, "format_%d", f->format); return -1; }
+	int whole = (desc->flags & (AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_HWACCEL)) && (g->sx || g->sy || g->sw != f->width || g->sh != f->height);
+	int tw = g->ow, th = g->oh, wx = 0, wy = 0;
+	uint32_t *tmp = NULL;
+	if (whole) {
+		long long fw = ((long long)f->width * g->ow + g->sw / 2) / g->sw, fh = ((long long)f->height * g->oh + g->sh / 2) / g->sh;
+		if (fw < g->ow) fw = g->ow;
+		if (fh < g->oh) fh = g->oh;
+		if (fw * fh > ART_PIXELS_MAX) { snprintf(why, whylen, "too_large"); return -1; }
+		tw = (int)fw;
+		th = (int)fh;
+		wx = (int)(((long long)g->sx * g->ow + g->sw / 2) / g->sw);
+		wy = (int)(((long long)g->sy * g->oh + g->sh / 2) / g->sh);
+		if (wx > tw - g->ow) wx = tw - g->ow;
+		if (wy > th - g->oh) wy = th - g->oh;
+		if (!(tmp = malloc((size_t)tw * th * 4))) { snprintf(why, whylen, "no_memory"); return -1; }
+	} else {
+		f->crop_left = (size_t)g->sx;
+		f->crop_top = (size_t)g->sy;
+		f->crop_right = (size_t)(f->width - g->sx - g->sw);
+		f->crop_bottom = (size_t)(f->height - g->sy - g->sh);
+		if (av_frame_apply_cropping(f, AV_FRAME_CROP_UNALIGNED) < 0) { snprintf(why, whylen, "crop"); return -1; }
+	}
+	/* Area averaging when shrinking, bicubic when growing, as the list's pictures. */
+	int flags = tw < f->width ? SWS_AREA : SWS_BICUBIC;
+	struct SwsContext *sws = sws_getContext(f->width, f->height, (enum AVPixelFormat)f->format, tw, th, AV_PIX_FMT_BGRA,
+	                                        flags, NULL, NULL, NULL);
+	int rc = -1;
+	if (!sws) { snprintf(why, whylen, "format_%d", f->format); goto out; }
+	uint8_t *planes[4] = { (uint8_t *)(tmp ? tmp : canvas + (size_t)g->oy * g->cw), NULL, NULL, NULL };
+	int strides[4] = { tw * 4, 0, 0, 0 };
+	if (sws_scale(sws, (const uint8_t *const *)f->data, f->linesize, 0, f->height, planes, strides) <= 0) {
+		snprintf(why, whylen, "scale");
+		goto out;
+	}
+	if (tmp) {
+		for (int y = 0; y < g->oh; y++)
+			memcpy(canvas + (size_t)(g->oy + y) * g->cw, tmp + (size_t)(wy + y) * tw + wx, (size_t)g->ow * 4);
+	}
+	rc = 0;
+out:
+	sws_freeContext(sws);
+	free(tmp);
+	return rc;
+}
+
+/* Every pixel made opaque: premultiplied over black. */
+static void cover_opaque(uint32_t *px, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		uint32_t p = px[i], a = p >> 24;
+		if (a == 255) continue;
+		uint32_t r = ((p >> 16 & 255) * a + 127) / 255, gr = ((p >> 8 & 255) * a + 127) / 255, b = ((p & 255) * a + 127) / 255;
+		px[i] = 0xFF000000u | r << 16 | gr << 8 | b;
+	}
+}
+
+/* Makes every missing folder above path (mkdir -p of its parent). 0, or -1 with errno set. */
+static int make_parents(const char *path)
+{
+	char buf[MEDIA_LINE_MAX];
+	if (snprintf(buf, sizeof buf, "%s", path) >= (int)sizeof buf) { errno = ENAMETOOLONG; return -1; }
+	for (char *p = buf + 1; *p; p++) {
+		if (*p != '/') continue;
+		*p = 0;
+		int r = mkdir(buf, 0755);
+		*p = '/';
+		if (r < 0 && errno != EEXIST) return -1;
+	}
+	return 0;
+}
+
+/* The free space under dst's folder is below the limit. Logged once each time it falls below. */
+static int g_cover_low;
+static int cover_no_room(const char *dst)
+{
+	char dir[MEDIA_LINE_MAX];
+	snprintf(dir, sizeof dir, "%s", dst);
+	char *slash = strrchr(dir, '/');
+	if (slash) *slash = 0;
+	if (!slash || !*dir) snprintf(dir, sizeof dir, "%s", slash ? "/" : ".");
+	const char *env = getenv("PP_MEDIA_COVER_MIN_FREE_MB");
+	unsigned long long min_mb = env ? strtoull(env, NULL, 10) : COVER_MIN_FREE_MB;
+	struct statvfs v;
+	if (statvfs(dir, &v) < 0) return 0; /* the write says what is wrong */
+	unsigned long long free_mb = (unsigned long long)v.f_bavail * v.f_frsize >> 20;
+	int low = free_mb < min_mb;
+	if (low && !__atomic_exchange_n(&g_cover_low, 1, __ATOMIC_RELAXED))
+		say("l cover_no_room free_mb=%llu min_mb=%llu", free_mb, min_mb);
+	if (!low) __atomic_store_n(&g_cover_low, 0, __ATOMIC_RELAXED);
+	return low;
+}
+
+/* data written to dst through <dst>.tmp and a rename. No fsync: a file cut short by a power loss fails the menu's
+ * checks and is made again. 0, or -1 with why set and no file left. */
+static int cover_write(const char *dst, const uint8_t *data, size_t len, char *why, size_t whylen)
+{
+	char tmp[MEDIA_LINE_MAX + 8];
+	snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+	if (make_parents(dst) < 0) { snprintf(why, whylen, "mkdir_%d", errno); return -1; }
+	if (cover_no_room(dst)) { snprintf(why, whylen, "no_room"); return -1; }
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) { snprintf(why, whylen, "open_%d", errno); return -1; }
+	size_t done = 0;
+	errno = 0;
+	while (done < len) {
+		ssize_t w = write(fd, data + done, len - done);
+		if (w < 0 && errno == EINTR) continue;
+		if (w <= 0) break;
+		done += (size_t)w;
+	}
+	int err = done == len ? 0 : errno ? errno : EIO;
+	if (close(fd) < 0 && !err) err = errno;
+	if (!err && rename(tmp, dst) < 0) err = errno;
+	if (err) {
+		unlink(tmp);
+		snprintf(why, whylen, "write_%d", err);
+		return -1;
+	}
+	return 0;
+}
+
+/* One cover: r->src decoded, scaled, made opaque, written to r->dst as a .ppc. */
+static void cover_job(const struct cover_req *r, struct cover_out *o)
+{
+	uint64_t t0 = now_us();
+	memset(o, 0, sizeof *o);
+	o->result = COVER_FAIL;
+	struct stat st;
+	size_t len = 0;
+	uint8_t *buf = read_file(r->src, &len, &st, o->why, sizeof o->why);
+	AVFrame *f = NULL;
+	uint32_t *canvas = NULL;
+	uint8_t *file = NULL;
+	struct ppc_head head = { (uint64_t)st.st_size, (uint64_t)st.st_mtime, 0 };
+	int undecodable = 0;
+	if (!buf) {
+		/* An empty or oversized file exists but has no picture to give; a missing one, or one that cannot be read
+		 * now, is not answered for good. */
+		undecodable = S_ISREG(st.st_mode) && (st.st_size <= 0 || st.st_size > ART_FILE_MAX);
+		goto out;
+	}
+	if (!(f = av_frame_alloc())) { snprintf(o->why, sizeof o->why, "no_memory"); goto out; }
+	int d = picture_decode(buf, len, f, o->why, sizeof o->why);
+	av_free(buf);
+	buf = NULL;
+	if (d < 0) { undecodable = d == -1; goto out; }
+	struct cover_geo g;
+	cover_geometry(f->width, f->height, r->w, r->h, r->fit, r->top, &g);
+	const size_t n = (size_t)g.cw * g.ch, raw = n * 4;
+	const int bound = LZ4_compressBound((int)raw);
+	if (!(canvas = calloc(n, 4)) || bound <= 0 || !(file = malloc(PPC_HEAD + 20 + (size_t)bound))) {
+		snprintf(o->why, sizeof o->why, "no_memory");
+		goto out;
+	}
+	if (cover_scale(f, &g, canvas, o->why, sizeof o->why) < 0) goto out;
+	av_frame_free(&f);
+	cover_opaque(canvas, n);
+	/* BGRA bytes are the PPIMGZ1 body's little-endian 0xAARRGGBB words as they are. */
+	int zn = LZ4_compress_HC((const char *)canvas, (char *)file + PPC_HEAD + 20, (int)raw, bound, COVER_LZ4_LEVEL);
+	if (zn <= 0) { snprintf(o->why, sizeof o->why, "lz4"); goto out; }
+	const size_t total = PPC_HEAD + 20 + (size_t)zn;
+	if (total > PPC_MAX_BYTES) { snprintf(o->why, sizeof o->why, "too_big_%zu", total); goto out; }
+	ppc_head_write(file, &head);
+	memcpy(file + PPC_HEAD, "PPIMGZ1\0", 8);
+	const uint32_t words[3] = { (uint32_t)g.cw, (uint32_t)g.ch, (uint32_t)zn };
+	for (int i = 0; i < 3; i++)
+		for (int k = 0; k < 4; k++) file[PPC_HEAD + 8 + 4 * i + k] = (uint8_t)(words[i] >> (8 * k));
+	if (cover_write(r->dst, file, total, o->why, sizeof o->why) == 0) {
+		o->result = COVER_OK;
+		o->bytes = total;
+		o->w = g.cw;
+		o->h = g.ch;
+	}
+out:
+	if (o->result == COVER_FAIL && undecodable) {
+		uint8_t none[PPC_HEAD];
+		head.flags = PPC_NONE;
+		ppc_head_write(none, &head);
+		char why[sizeof o->why];
+		if (cover_write(r->dst, none, sizeof none, why, sizeof why) == 0) {
+			o->result = COVER_NONE;
+			o->bytes = sizeof none;
+		} else {
+			snprintf(o->why, sizeof o->why, "%s", why);
+		}
+	}
+	av_free(buf);
+	av_frame_free(&f);
+	free(canvas);
+	free(file);
+	o->us = now_us() - t0;
+}
+
+/* The cover thread's queue, and the pause while a clip is open (the main thread's clip_open and clip_close). */
+static pthread_mutex_t g_cover_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cover_cv = PTHREAD_COND_INITIALIZER;
+static struct cover_req g_cover_q[COVER_QUEUE_MAX];
+static int g_cover_n, g_cover_started, g_cover_paused;
+
+static void cover_pause(int on)
+{
+	pthread_mutex_lock(&g_cover_m);
+	g_cover_paused = on;
+	if (!on) pthread_cond_signal(&g_cover_cv);
+	pthread_mutex_unlock(&g_cover_m);
+}
+
+/* The lowest CPU and I/O priority for the calling thread: on Linux both are per thread. Elsewhere (the host tests) a
+ * no-op. */
+static void cover_lower_priority(void)
+{
+#ifdef __linux__
+	pid_t tid = (pid_t)syscall(SYS_gettid);
+	int nice_rc = setpriority(PRIO_PROCESS, (id_t)tid, 19);
+	long io_rc = -1;
+#ifdef SYS_ioprio_set
+	io_rc = syscall(SYS_ioprio_set, 1 /* IOPRIO_WHO_PROCESS */, (int)tid, 3 << 13 /* IOPRIO_CLASS_IDLE, level 0 */);
+#endif
+	TSAY("l cover_thread nice_rc=%d ioprio_rc=%ld", nice_rc, io_rc);
+#endif
+}
+
+static void *cover_main(void *arg)
+{
+	cover_lower_priority();
+	static struct cover_req r;
+	for (;;) {
+		pthread_mutex_lock(&g_cover_m);
+		while (!g_cover_n || g_cover_paused) pthread_cond_wait(&g_cover_cv, &g_cover_m);
+		r = g_cover_q[0];
+		memmove(g_cover_q, g_cover_q + 1, (size_t)--g_cover_n * sizeof *g_cover_q);
+		pthread_mutex_unlock(&g_cover_m);
+		struct cover_out o;
+		cover_job(&r, &o);
+		unsigned ms = (unsigned)((o.us + 500) / 1000);
+		if (o.result == COVER_FAIL) say("l cover_fail id=%d ms=%u why=%s", r.id, ms, o.why);
+		TSAY("l cover_job id=%d result=%s ms=%u bytes=%zu w=%d h=%d why=%s", r.id, cover_result[o.result], ms, o.bytes,
+		     o.w, o.h, o.why);
+		say("c %d %s %u %zu", r.id, cover_result[o.result], ms, o.bytes);
+	}
+	return NULL;
+}
+
+/* "fill"/"fit"/"natural" and "centre"/"top", or -1. */
+static int cover_fit_mode(const char *s)
+{
+	return !strcmp(s, "fill") ? COVER_FILL : !strcmp(s, "fit") ? COVER_FIT : !strcmp(s, "natural") ? COVER_NATURAL : -1;
+}
+
+static int cover_anchor(const char *s) { return !strcmp(s, "centre") ? 0 : !strcmp(s, "top") ? 1 : -1; }
+
+/* A request filled from its words: 0, or -1 if any is out of range. */
+static int cover_req_fill(struct cover_req *r, int id, int w, int h, const char *fitw, const char *anchor, const char *src,
+                          const char *dst)
+{
+	r->id = id;
+	r->w = w;
+	r->h = h;
+	r->fit = cover_fit_mode(fitw);
+	r->top = cover_anchor(anchor);
+	if (w < 1 || w > COVER_SIDE_MAX || h < 1 || h > COVER_SIDE_MAX || r->fit < 0 || r->top < 0 || !*src || !*dst) return -1;
+	if (snprintf(r->src, sizeof r->src, "%s", src) >= (int)sizeof r->src) return -1;
+	if (snprintf(r->dst, sizeof r->dst, "%s", dst) >= (int)sizeof r->dst) return -1;
+	return 0;
+}
+
+/* "C <id> <w> <h> <fit> <anchor>" with the paths after it, src and dst split at their tab. Queued for the cover
+ * thread, which starts with the first; a line that cannot be done is answered fail at once (when its id is known). */
+static void cover_command(const char *words, char *paths)
+{
+	int id, w, h;
+	char fitw[16], anchor[16];
+	if (sscanf(words, "%d", &id) != 1) return;
+	char *dst = paths ? strchr(paths, '\t') : NULL;
+	if (dst) *dst++ = 0;
+	static struct cover_req r;
+	if (!dst || sscanf(words, "%d %d %d %15s %15s", &id, &w, &h, fitw, anchor) != 5 ||
+	    cover_req_fill(&r, id, w, h, fitw, anchor, paths, dst) < 0) {
+		say("c %d fail 0 0", id);
+		return;
+	}
+	pthread_mutex_lock(&g_cover_m);
+	int ok = g_cover_n < COVER_QUEUE_MAX;
+	if (ok && !g_cover_started) {
+		pthread_t t;
+		pthread_attr_t at;
+		pthread_attr_init(&at);
+		pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+		pthread_attr_setstacksize(&at, COVER_STACK);
+		ok = g_cover_started = pthread_create(&t, &at, cover_main, NULL) == 0;
+		pthread_attr_destroy(&at);
+	}
+	if (ok) {
+		g_cover_q[g_cover_n++] = r;
+		pthread_cond_signal(&g_cover_cv);
+	}
+	pthread_mutex_unlock(&g_cover_m);
+	if (!ok) say("c %d fail 0 0", id);
 }
 
 /* ---- the shared slots ---- */
@@ -1447,6 +1857,7 @@ static void clip_close(struct clip *c, const char *why)
 	av_frame_free(&c->aframe);
 	av_packet_free(&c->pkt);
 	memset(c, 0, sizeof *c);
+	cover_pause(0);
 }
 
 static int threads_for_video(void)
@@ -1470,6 +1881,7 @@ static int clip_open(struct clip *c, int gen, const char *path, int maxw, int ma
 	c->vq.cap = VQ_MAX;
 	c->aq.cap = AQ_MAX;
 	c->active = 1;
+	cover_pause(1); /* the clip has the CPU and the card; a cover under way finishes */
 	c->opened_at = now_ms();
 	snprintf(sound, soundlen, "off");
 	__atomic_store_n(&g_fflog_left, FFLOG_PER_CLIP, __ATOMIC_RELAXED);
@@ -1781,6 +2193,9 @@ static void command(char *line)
 	case 'P':
 		if (sscanf(line + 1, "%d", &a) == 1) audio_warm_ask(a);
 		break;
+	case 'C':
+		cover_command(line + 1, tab ? tab + 1 : NULL);
+		break;
 	case 'Q':
 		clip_close(&g_clip, "quit");
 		exit(0);
@@ -1870,6 +2285,19 @@ static int cli_art(int argc, char **argv)
 	return 0;
 }
 
+/* One cover, as "C" makes it, on this thread at its own priority. Exit 0 when a file was written (ok, none). */
+static int cli_cover(int argc, char **argv)
+{
+	if (argc < 8) return 2;
+	static struct cover_req r;
+	if (cover_req_fill(&r, 0, atoi(argv[3]), atoi(argv[4]), argv[5], argv[6], argv[2], argv[7]) < 0) return 2;
+	struct cover_out o;
+	cover_job(&r, &o);
+	printf("%s ms=%u bytes=%zu w=%d h=%d us=%llu%s%s\n", cover_result[o.result], (unsigned)((o.us + 500) / 1000), o.bytes,
+	       o.w, o.h, (unsigned long long)o.us, *o.why ? " why=" : "", o.why);
+	return o.result == COVER_FAIL;
+}
+
 static int cli_bench(int argc, char **argv)
 {
 	if (argc < 5) return 2;
@@ -1920,6 +2348,10 @@ int main(int argc, char **argv)
 	av_log_set_level(getenv("PP_MEDIA_VERBOSE") ? AV_LOG_INFO : AV_LOG_QUIET);
 	if (argc >= 2 && !strcmp(argv[1], "--art")) return cli_art(argc, argv);
 	if (argc >= 2 && !strcmp(argv[1], "--bench")) return cli_bench(argc, argv);
+	if (argc >= 2 && !strcmp(argv[1], "--cover")) {
+		int rc = cli_cover(argc, argv);
+		if (rc != 2) return rc;
+	}
 	if (argc >= 3 && !strcmp(argv[1], "--serve")) {
 		/* Below the menu, before any thread exists, so that the decoder's threads inherit it:
 		 * on Linux the nice value is per thread. */
@@ -1929,6 +2361,7 @@ int main(int argc, char **argv)
 		av_log_set_callback(fflog);
 		return serve(argv[2]);
 	}
-	fprintf(stderr, "usage: pp-media --serve SHM | --art FILE W H [OUT] | --bench FILE W H [S]\n");
+	fprintf(stderr, "usage: pp-media --serve SHM | --art FILE W H [OUT] | --bench FILE W H [S]\n"
+	                "       | --cover SRC W H fill|fit|natural centre|top DST\n");
 	return 2;
 }

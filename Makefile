@@ -205,8 +205,10 @@ h700-mainline-check:
 # fact PP_CAP_SPEAKER_WARMUP: not the V4). Its test-boot lines are logged only with pp_testlog=1
 # (src/helper/pp_media.c says which). PLATFORM=h700: for the Cortex-A53, against ffmpeg and
 # tinyalsa built for it from the same pinned archives (scripts/build_media.sh: out/ffmpeg-a53,
-# out/tinyalsa-a53), into out/device-h700/pp-media.
-MEDIA_SRC = src/helper/pp_media.c
+# out/tinyalsa-a53), into out/device-h700/pp-media. The cover cache's files are LZ4 HC compressed with the vendored
+# LZ4 (third_party/lz4, as the theme converter).
+MEDIA_SRC = src/helper/pp_media.c third_party/lz4/lz4.c third_party/lz4/lz4hc.c
+MEDIA_HDR = src/features/media_proto.h src/features/ppc.h src/core/version.h third_party/lz4/lz4.h third_party/lz4/lz4hc.h
 ifeq ($(PLATFORM),h700)
 MEDIA_OUT = $(DEVOUT)
 FF ?= out/ffmpeg-a53
@@ -221,13 +223,14 @@ FF_LIBS = -lavformat -lavcodec -lswscale -lswresample -lavutil
 
 media:
 	mkdir -p $(MEDIA_OUT)
-	$(CC) -std=gnu11 -O2 $(MEDIA_MCPU) $(WARN) $(VER) -DPP_MEDIA_TINYALSA -I$(FF)/include -I$(TA)/include \
+	$(CC) -std=gnu11 -O2 $(MEDIA_MCPU) $(WARN) $(VER) -DPP_MEDIA_TINYALSA -Ithird_party/lz4 -I$(FF)/include -I$(TA)/include \
 	  -static -no-pie -fno-pie -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-z,norelro \
 	  -Wl,--build-id=none -s -pthread -o $(MEDIA_OUT)/pp-media $(MEDIA_SRC) -L$(FF)/lib -L$(TA)/lib $(FF_LIBS) -ltinyalsa -lz -lm
 
-$(HOSTOUT)/pp-media-host: $(MEDIA_SRC) src/features/media_proto.h src/core/version.h
+$(HOSTOUT)/pp-media-host: $(MEDIA_SRC) $(MEDIA_HDR)
 	mkdir -p $(HOSTOUT)
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) -I$(FF_HOST)/include -pthread -o $@ $(MEDIA_SRC) -L$(FF_HOST)/lib $(FF_LIBS)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) -Ithird_party/lz4 -I$(FF_HOST)/include -pthread -o $@ $(MEDIA_SRC) \
+	  -L$(FF_HOST)/lib $(FF_LIBS)
 
 media-host: $(HOSTOUT)/pp-media-host
 

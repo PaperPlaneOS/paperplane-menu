@@ -389,6 +389,21 @@
    "limit": 180
   },
   {
+   "name": "test_media_cover",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_media_cover.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "unit",
+   "limit": 120,
+   "uses": [
+    "testmedia"
+   ]
+  },
+  {
    "name": "test_tz",
    "argv": [
     "python3",

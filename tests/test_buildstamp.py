@@ -25,7 +25,7 @@ import buildstamp as bs  # noqa: E402
 
 PINS = {"sources": {n: {"archive": f"{n}.tar", "sha256": "0" * 64} for n in ("ffmpeg", "tinyalsa", "retroarch_assets")}}
 TREE = {"src/core/main.c": "int main(void) { return 0; }\n", "src/helper/pp_media.c": "/* helper */\n",
-        "tools/themec/main.c": "/* converter */\n",
+        "tools/themec/main.c": "/* converter */\n", "third_party/lz4/lz4.c": "/* lz4 */\n",
         "Makefile": "device:\n", "scripts/build_menu.sh": "# menu\n", "scripts/sdk_env.sh": "# sdk\n",
         "scripts/build_media.sh": "# media\n", "scripts/build_media_inner.sh": "# inner\n",
         "scripts/stage_assets.py": "# assets\n", "scripts/make_ra_defaults.sh": "# ra\n",
@@ -212,6 +212,14 @@ class TestEnsure(Scratch):
         self.put("scripts/stage_assets.py", "# assets, changed\n")
         self.assertEqual(self.ensure(), [])
         self.assertEqual(self.built, ["menu", "media-h700", "assets", "previews-h700"])
+
+    def test_lz4_builds_both_programs_that_link_it_again(self):
+        for name in self.order:
+            self.build(name)
+        self.built = []
+        self.put("third_party/lz4/lz4.c", "/* lz4, changed */\n")  # the converter (with pp-menu) and pp-media
+        self.assertEqual(self.ensure(), [])
+        self.assertEqual(self.built, ["menu", "media-h700"])
 
     def test_missing_stamps_are_built(self):
         self.assertEqual(self.ensure(), [])

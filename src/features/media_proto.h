@@ -16,6 +16,13 @@
  *   P <gen>                           open and prepare the PCM ahead of clip gen (PP_CAP_SPEAKER_WARMUP)
  *   S <gen>                           stop the clip (sound stops at once: the PCM is dropped)
  *   K <slot>                          the menu is done with that slot
+ *   C <id> <w> <h> <fit> <anchor>\t<src>\t<dst>
+ *                                     a cover for the cover cache (covers.h): src decoded, scaled to w x h (area
+ *                                     average down; fit "fill" cropped at anchor "centre" or "top", "fit" fitted,
+ *                                     "natural" h high at its own shape, at most w wide), made opaque, written as a
+ *                                     .ppc (ppc.h, LZ4 HC) to <dst>.tmp and renamed to dst; dst's folders are made.
+ *                                     One at a time on a thread of the helper's own at the lowest priority (nice 19,
+ *                                     the idle I/O class), never while a clip plays (it waits for the clip's end)
  *   Q                                 exit
  * Helper to menu:
  *   R <version>                       ready
@@ -26,6 +33,9 @@
  *                                     none in the file, or why the PCM failed)
  *   v <gen> <slot> <w> <h> <n> <dropped>   frame n of the clip in slot; dropped: its frames left out so far, late
  *   e <gen> <reason>                  the clip stopped by itself (cannot open, no video ...)
+ *   c <id> ok|none|fail <ms> <bytes>  the cover asked for: written (ok), written as "no picture" (none: the source
+ *                                     could not be decoded), or not written (fail: no room, a write error, a source
+ *                                     that went away); ms the job's time, bytes the file's size (0 for fail)
  *   l <text>                          a line for the menu's log
  * The helper's stderr goes into the same pipe; a line that is not one of these is logged as
  * media_stderr. */
