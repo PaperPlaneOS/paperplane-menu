@@ -16,13 +16,16 @@
  *   P <gen>                           open and prepare the PCM ahead of clip gen (PP_CAP_SPEAKER_WARMUP)
  *   S <gen>                           stop the clip (sound stops at once: the PCM is dropped)
  *   K <slot>                          the menu is done with that slot
- *   C <id> <w> <h> <fit> <anchor>\t<src>\t<dst>
+ *   C <id> <w> <h> <fit> <anchor>\t<src>\t<dst>[\t<mask>]
  *                                     a cover for the cover cache (covers.h): src decoded, scaled to w x h (area
  *                                     average down; fit "fill" cropped at anchor "centre" or "top", "fit" fitted,
  *                                     "natural" h high at its own shape, at most w wide), made opaque, written as a
  *                                     .ppc (ppc.h, LZ4 HC) to <dst>.tmp and renamed to dst; dst's folders are made.
  *                                     One at a time on a thread of the helper's own at the lowest priority (nice 19,
- *                                     the idle I/O class), never while a clip plays (it waits for the clip's end)
+ *                                     the idle I/O class), never while a clip plays (it waits for the clip's end).
+ *                                     mask: a PPMASK1 file of w x h (ppc.h): the cover is cut by it (each pixel's
+ *                                     channels times its alpha; fit is centred on a clear w x h first): the file is
+ *                                     then exactly w x h and not opaque. fill and fit only
  *   Q                                 exit
  * Helper to menu:
  *   R <version>                       ready

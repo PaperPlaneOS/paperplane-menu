@@ -2386,12 +2386,25 @@ static void shelf_plan(const struct shelf_view *v)
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	const struct shf_entry *e = shf_entry(v->sv, v->sys);
 	if (!e) return;
+	const int masked = (e->e[SHF_E_FLAGS] & SHF_MASK) != 0;
 	struct pp_cover_spec spec = { e->e[SHF_E_FIT], e->e[SHF_E_ANCHOR], e->e[SHF_E_WIN_W], e->e[SHF_E_WIN_H],
-	                              e->e[SHF_E_WIN_W + 1], e->e[SHF_E_WIN_H + 1], v->sv->v[SHF_MAX_ASPECT] };
+	                              e->e[SHF_E_WIN_W + 1], e->e[SHF_E_WIN_H + 1], v->sv->v[SHF_MAX_ASPECT],
+	                              masked ? (uint32_t)e->e[SHF_E_MASK_HASH] : 0 };
 	const int media = atomic_load(&d->media_ready);
 	if (g_plan.d == d && g_plan.media == media && g_plan.n == v->n && !memcmp(&g_plan.spec, &spec, sizeof spec)) {
 		pp_covers_select(v->sel);
 		return;
+	}
+	/* A masked frame: its mask's window part goes with the plan; until the mask is in, no plan (labels meanwhile). */
+	const struct pp_img *mask = NULL;
+	if (masked) {
+		char name[64];
+		int in;
+		snprintf(name, sizeof name, THM_ITEM_MASK, e->frame_key, SHF_SIZE_SEL);
+		mask = cr_picture(name, &in, NULL);
+		if (!in) return;
+		const int x0 = e->e[SHF_E_COVER_X], y0 = e->e[SHF_E_COVER_Y];
+		if (!mask || x0 + spec.win_w > mask->w || y0 + spec.win_h > mask->h) mask = NULL; /* missing: no covers */
 	}
 	g_plan.d = d;
 	g_plan.media = media;
@@ -2412,6 +2425,14 @@ static void shelf_plan(const struct shelf_view *v)
 		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", name);
 		if (!is_dir && media && (size_t)i < d->media.count) media_path(d, d->media.art[i], pic, sizeof pic);
 		pp_covers_plan_item(i, rel, is_dir ? "" : pic);
+	}
+	if (mask) {
+		const int w = spec.win_w, h = spec.win_h, x0 = e->e[SHF_E_COVER_X], y0 = e->e[SHF_E_COVER_Y];
+		uint8_t *alpha = malloc((size_t)w * (size_t)h);
+		for (int y = 0; alpha && y < h; y++)
+			for (int x = 0; x < w; x++) alpha[(size_t)y * w + x] = (uint8_t)(mask->px[(size_t)(y0 + y) * mask->w + x0 + x] >> 24);
+		if (alpha) pp_covers_plan_mask(alpha, w, h);
+		free(alpha);
 	}
 	pp_covers_plan_end();
 	pp_covers_select(v->sel);

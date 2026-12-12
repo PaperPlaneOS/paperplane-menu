@@ -9201,6 +9201,26 @@ class TestShelf(Base):
         self.assertTrue(all(abs(n - 30) <= 12 or n <= 12 for n in near), near)  # the first screen (Game 00) and the last
         self.assertLess(len(set(last)), 40, last)
 
+    def test_a_masked_frame_cuts_its_covers_in_a_folder_of_its_own(self):
+        """A frame with a mask (the test theme's PSP: a round window): its covers are made cut by the mask, in a size
+        folder named with the mask's hash, so a changed mask makes a new folder; the mask goes to the helper as a file
+        on the run folder."""
+        self.theme()
+        self.games_in("PSP", ["Lumines.iso", "Patapon.iso"], art=(0, 1))
+        out = self.go(self.open_system({"PSP"}, "PSP") + "quit\n")
+        made = self.made(out, "ok")
+        self.assertEqual(sorted(os.path.basename(m) for m in made), ["Lumines.ppc", "Patapon.ppc"], out)
+        folder = made[0].split("/")[0]
+        self.assertRegex(folder, r"^\d+x\d+-fill-centre-m[0-9a-f]{8}$")
+        masks = [n for n in os.listdir(self.run_dir) if n.startswith("pp-cover-mask-")]
+        self.assertEqual(masks, ["pp-cover-mask-" + folder.rsplit("-m", 1)[1]])
+        with open(os.path.join(self.run_dir, masks[0]), "rb") as fh:
+            data = fh.read()
+        w, h = struct.unpack_from("<II", data, 8)
+        self.assertEqual(data[:8], b"PPMASK1\0")
+        self.assertEqual(len(data), 16 + w * h)
+        self.assertEqual((data[16], data[16 + w * (h // 2) + w // 2]), (0, 255))  # a corner cut, the centre shown
+
     def usage(self):
         """usage.txt as {folder: bytes}."""
         with open(os.path.join(self.covers, "usage.txt")) as fh:

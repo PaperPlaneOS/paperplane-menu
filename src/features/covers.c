@@ -44,6 +44,9 @@ struct plan {
 	uint32_t *rel, *pic;  /* offsets in pool, 0: none (pic) */
 	char *pool;
 	size_t pool_len, pool_cap;
+	uint8_t *mask;        /* spec.mask_hash: the window's alpha, win_w x win_h; written to mask_path by the thread */
+	char mask_path[PP_MEDIA_PATH];
+	atomic_int mask_ready;  /* 1 the file is written, 2 it could not be */
 	uint8_t *checked;     /* the thread's: its .ppc looked at by the fill */
 	uint8_t *failed;      /* the UI's: a job failed this time (not asked again) */
 	const void *owner;
@@ -130,14 +133,14 @@ int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *ds
 	}
 	dst->w = dw;
 	dst->h = dh;
-	dst->opaque = 1;
+	dst->opaque = src->opaque;
 	const int sw = src->w, sh = src->h;
 	/* Each target pixel: the source pixels it covers, weighted by the area covered, in 1/256 steps. */
 	for (int y = 0; y < dh; y++) {
 		const int y0 = (int)((int64_t)y * sh * 256 / dh), y1 = (int)((int64_t)(y + 1) * sh * 256 / dh);
 		for (int x = 0; x < dw; x++) {
 			const int x0 = (int)((int64_t)x * sw * 256 / dw), x1 = (int)((int64_t)(x + 1) * sw * 256 / dw);
-			uint64_t r = 0, g = 0, b = 0, wsum = 0;
+			uint64_t a = 0, r = 0, g = 0, b = 0, wsum = 0;
 			for (int sy = y0 >> 8; sy < (y1 + 255) >> 8 && sy < sh; sy++) {
 				int wy = (sy + 1) * 256 < y1 ? (sy + 1) * 256 : y1;
 				wy -= sy * 256 > y0 ? sy * 256 : y0;
@@ -149,6 +152,7 @@ int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *ds
 					if (wx <= 0) continue;
 					const uint64_t wgt = (uint64_t)wx * (uint64_t)wy;
 					const uint32_t p = row[sx];
+					a += (p >> 24) * wgt;
 					r += ((p >> 16) & 255) * wgt;
 					g += ((p >> 8) & 255) * wgt;
 					b += (p & 255) * wgt;
@@ -156,11 +160,18 @@ int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *ds
 				}
 			}
 			if (!wsum) wsum = 1;
-			dst->px[(size_t)y * dw + x] = 0xFF000000u | (uint32_t)((r + wsum / 2) / wsum) << 16 |
-			                              (uint32_t)((g + wsum / 2) / wsum) << 8 | (uint32_t)((b + wsum / 2) / wsum);
+			/* Premultiplied: every channel averaged alike (a masked cover's clear pixels stay clear). */
+			dst->px[(size_t)y * dw + x] = (src->opaque ? 0xFF000000u : (uint32_t)((a + wsum / 2) / wsum) << 24) |
+			                              (uint32_t)((r + wsum / 2) / wsum) << 16 | (uint32_t)((g + wsum / 2) / wsum) << 8 |
+			                              (uint32_t)((b + wsum / 2) / wsum);
 		}
-		dst->span[2 * y] = 0;
-		dst->span[2 * y + 1] = (int16_t)dw;
+		/* Each row's first and last pixel that is not wholly clear, as pp_img_from keeps them. */
+		const uint32_t *row = dst->px + (size_t)y * dw;
+		int lo = 0, hi = dw;
+		while (lo < hi && !row[lo]) lo++;
+		while (hi > lo && !row[hi - 1]) hi--;
+		dst->span[2 * y] = (int16_t)lo;
+		dst->span[2 * y + 1] = (int16_t)hi;
 	}
 	return 0;
 }
@@ -192,6 +203,7 @@ static void plan_free(struct plan *p)
 	free(p->pool);
 	free(p->checked);
 	free(p->failed);
+	free(p->mask);
 	free(p);
 }
 
@@ -203,7 +215,8 @@ void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int
 	struct plan *p = g_building;
 	snprintf(p->sys, sizeof p->sys, "%s", sys);
 	p->spec = *spec;
-	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, 0, p->folder, sizeof p->folder)) p->folder[0] = 0;
+	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, spec->mask_hash, p->folder, sizeof p->folder))
+		p->folder[0] = 0;
 	p->n = n > 0 ? n : 0;
 	p->rel = calloc((size_t)p->n + 1, sizeof *p->rel);
 	p->pic = calloc((size_t)p->n + 1, sizeof *p->pic);
@@ -241,10 +254,48 @@ void pp_covers_plan_owner(const void *owner)
 	if (g_building) g_building->owner = owner;
 }
 
+void pp_covers_plan_mask(const uint8_t *alpha, int w, int h)
+{
+	struct plan *p = g_building;
+	if (!p || !p->spec.mask_hash || w != p->spec.win_w || h != p->spec.win_h) return;
+	p->mask = malloc((size_t)w * (size_t)h);
+	if (p->mask) memcpy(p->mask, alpha, (size_t)w * (size_t)h);
+	snprintf(p->mask_path, sizeof p->mask_path, "%s/pp-cover-mask-%08x", pp_env("PAPERPLANE_RUN", "/run/paperplane"),
+	         (unsigned)p->spec.mask_hash);
+}
+
+/* The plan's mask as a PPMASK1 file on tmpfs (thread; once a plan). 0 written, -1 not. */
+static int write_mask(struct plan *p)
+{
+	const int w = p->spec.win_w, h = p->spec.win_h;
+	char tmp[PP_MEDIA_PATH + 8];
+	snprintf(tmp, sizeof tmp, "%s.tmp", p->mask_path);
+	FILE *f = fopen(tmp, "wb");
+	if (!f) return -1;
+	uint8_t head[PPC_MASK_HEAD];
+	memcpy(head, PPC_MASK_MAGIC, 8);
+	for (int i = 0; i < 4; i++) {
+		head[8 + i] = (uint8_t)((unsigned)w >> (8 * i));
+		head[12 + i] = (uint8_t)((unsigned)h >> (8 * i));
+	}
+	int ok = fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(p->mask, 1, (size_t)w * (size_t)h, f) == (size_t)w * (size_t)h;
+	ok = !fclose(f) && ok;
+	if (!ok || rename(tmp, p->mask_path)) {
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
+}
+
 void pp_covers_plan_end(void)
 {
 	struct plan *p = g_building;
 	g_building = NULL;
+	if (p && p->spec.mask_hash && !p->mask) { /* a mask without its pixels: no covers made for it, nor for the last folder */
+		plan_free(p);
+		pp_covers_drop();
+		return;
+	}
 	if (!p || !p->folder[0]) {
 		plan_free(p);
 		return;
@@ -512,7 +563,15 @@ int pp_covers_tick(void)
 	if (item_path(p, w.item, dst, sizeof dst)) return news;
 	const struct pp_cover_spec *s = &p->spec;
 	const int id = g_next_id++;
-	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[s->fit], shf_words_anchor[s->anchor], p->pool + p->pic[w.item] - 1, dst) == 0) {
+	if (s->mask_hash && atomic_load(&p->mask_ready) == 2) return news; /* no mask file: no covers this time */
+	if (s->mask_hash && !atomic_load(&p->mask_ready)) { /* its mask file not written yet: asked again later */
+		pthread_mutex_lock(&g_lock);
+		if (g_nwant < WANT_MAX) g_want[g_nwant++] = w;
+		pthread_mutex_unlock(&g_lock);
+		return news;
+	}
+	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[s->fit], shf_words_anchor[s->anchor], p->pool + p->pic[w.item] - 1, dst,
+	                       s->mask_hash ? p->mask_path : NULL) == 0) {
 		g_out.id = id;
 		g_out.gen = w.gen;
 		g_out.item = w.item;
@@ -617,7 +676,7 @@ static void do_read(struct ring *r, const struct plan *p)
 	if (b && !ppc_head_read(b, (uint64_t)size, &h) && stamp_ok(&h, src)) {
 		if (h.flags & PPC_NONE) {
 			state = R_NONE;
-		} else if (!pp_img_from(&r->c.sel, b + PPC_HEAD, (size_t)size - PPC_HEAD) && r->c.sel.opaque) {
+		} else if (!pp_img_from(&r->c.sel, b + PPC_HEAD, (size_t)size - PPC_HEAD) && (r->c.sel.opaque || p->spec.mask_hash)) {
 			const struct pp_cover_spec *s = &p->spec;
 			int dh = s->side_h, dw = s->side_w;
 			if (s->fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)r->c.sel.w * dh * 2 + r->c.sel.h) / (2 * r->c.sel.h));
@@ -968,6 +1027,12 @@ static void *thread_main(void *arg)
 			pthread_mutex_lock(&g_lock);
 			continue;
 		}
+		if (!idle && p && p->mask && !atomic_load(&p->mask_ready)) {
+			pthread_mutex_unlock(&g_lock);
+			atomic_store(&p->mask_ready, write_mask(p) == 0 ? 1 : 2);
+			pthread_mutex_lock(&g_lock);
+			continue;
+		}
 		if (!idle && g_usage_loaded && usage_sum() > limit_bytes() && (usage_sum() != stuck_sum || (p ? p->gen : 0) != stuck_gen)) {
 			enforce_limit(p ? p->folder : NULL, p ? p->sys : NULL);
 			if (usage_sum() > limit_bytes()) {
@@ -1039,7 +1104,7 @@ int pp_covers_settled(void)
 	if (held() || g_stop_jobs) jobs = 0; /* held, or stopped after failures: nothing more will be made */
 	for (int k = 0; k < PP_COVERS_RING && !busy; k++) {
 		int st = atomic_load(&g_ring[k].state);
-		if (st == R_LOADING || (st == R_MISSING && !held())) busy = 1;
+		if (st == R_LOADING || (st == R_MISSING && !held() && !g_stop_jobs)) busy = 1;
 	}
 	return !busy && !jobs && !atomic_load(&g_news);
 }

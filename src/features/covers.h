@@ -29,12 +29,12 @@
 
 /* The covers of one folder: their window at the selected size (natural: the widest) and at the side size, the fit,
  * crop and widest shape (shelfv.h SHF_FIT_*, SHF_ANCHOR_*, millionths). */
-struct pp_cover_spec { int fit, anchor, win_w, win_h, side_w, side_h; int32_t max_aspect; };
+struct pp_cover_spec { int fit, anchor, win_w, win_h, side_w, side_h; int32_t max_aspect; uint32_t mask_hash; };
 
 enum { PP_COVER_WAIT, PP_COVER_READY, PP_COVER_NONE };
 struct pp_cover {
 	int state;           /* PP_COVER_*: NONE, no picture (none in the folder, or it cannot be decoded) */
-	struct pp_img sel;   /* READY: the selected size (natural: h high, its own width), opaque */
+	struct pp_img sel;   /* READY: the selected size (natural: h high, its own width); opaque unless masked */
 	struct pp_img side;  /* READY: the side size */
 	uint64_t ready_ms;   /* when it came into memory; 0: in before the folder showed (no fade) */
 };
@@ -45,6 +45,9 @@ struct pp_cover {
 void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int n);
 void pp_covers_plan_item(int i, const char *rel, const char *pic);
 void pp_covers_plan_end(void);
+/* With a spec's mask_hash: the mask over the selected window (win_w x win_h alpha bytes), before pp_covers_plan_end:
+ * the media helper cuts each cover by it (the thread writes it once on tmpfs as a PPMASK1 file, ppc.h). */
+void pp_covers_plan_mask(const uint8_t *alpha, int w, int h);
 /* The plan in force is for this folder and spec (1), so the caller need not make it again. */
 int pp_covers_plan_is(const char *sys, const struct pp_cover_spec *spec, int n, const void *owner);
 void pp_covers_plan_owner(const void *owner);
@@ -73,7 +76,7 @@ int pp_covers_path(int i, char *out, size_t len);
 int pp_covers_rel(const char *folder, const char *sys, const char *rel, char *out, size_t len);
 /* The order the folder fills in: the k-th item from sel (sel, sel+1, sel-1, sel+2, ...), -1 past both ends. */
 int pp_covers_order(int sel, int n, int k);
-/* An area average of an opaque picture to dw x dh (premultiplied 0xAARRGGBB): 0, or -1 (no memory). */
+/* An area average of a picture to dw x dh (premultiplied 0xAARRGGBB; an opaque one stays opaque): 0, or -1. */
 int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *dst);
 
 #endif

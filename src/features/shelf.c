@@ -98,6 +98,59 @@ static void put_fill(int x, int y, int w, int h, pp_px c, int op)
 	else if (op > 0) pp_shade(x, y, w, h, c, op);
 }
 
+/* A frame's mask over its cover window as one run a row (the shape's first and last pixel at least half shown): what
+ * the panel colour behind a cover and a clip are cut to, without a test per pixel. Kept for the last few windows. */
+struct spans { const struct pp_img *mask; int x0, y0, w, h; int16_t *lo, *hi; };
+static const struct spans *g_spans; /* the cart being drawn's, or NULL */
+
+static const struct spans *spans_of(const struct pp_img *mask, int x0, int y0, int w, int h)
+{
+	static struct spans cache[4];
+	static int next;
+	if (!mask || w < 1 || h < 1 || x0 < 0 || y0 < 0 || x0 + w > mask->w || y0 + h > mask->h) return NULL;
+	for (int i = 0; i < 4; i++)
+		if (cache[i].mask == mask && cache[i].x0 == x0 && cache[i].y0 == y0 && cache[i].w == w && cache[i].h == h) return &cache[i];
+	struct spans *sp = &cache[next];
+	next = (next + 1) % 4;
+	free(sp->lo);
+	free(sp->hi);
+	memset(sp, 0, sizeof *sp);
+	sp->lo = malloc((size_t)h * sizeof *sp->lo);
+	sp->hi = malloc((size_t)h * sizeof *sp->hi);
+	if (!sp->lo || !sp->hi) {
+		free(sp->lo);
+		free(sp->hi);
+		memset(sp, 0, sizeof *sp);
+		return NULL;
+	}
+	for (int y = 0; y < h; y++) {
+		const uint32_t *row = mask->px + (size_t)(y0 + y) * mask->w + x0;
+		int lo = 0, hi = w;
+		while (lo < hi && (row[lo] >> 24) < 128) lo++;
+		while (hi > lo && (row[hi - 1] >> 24) < 128) hi--;
+		sp->lo[y] = (int16_t)lo;
+		sp->hi[y] = (int16_t)hi;
+	}
+	sp->mask = mask;
+	sp->x0 = x0;
+	sp->y0 = y0;
+	sp->w = w;
+	sp->h = h;
+	return sp;
+}
+
+/* The panel colour in the window (wx, wy, ww, wh): within the cart's mask where it has one. */
+static void window_fill(int wx, int wy, int ww, int wh, pp_px c, int op)
+{
+	const struct spans *sp = g_spans;
+	if (!sp || sp->w != ww || sp->h != wh) {
+		put_fill(wx, wy, ww, wh, c, op);
+		return;
+	}
+	for (int y = 0; y < wh; y++)
+		if (sp->hi[y] > sp->lo[y]) put_fill(wx + sp->lo[y], wy + y, sp->hi[y] - sp->lo[y], 1, c, op);
+}
+
 static const struct pp_img *pack_pic(const char *fmt, const char *key, const char *size, uint64_t *ready)
 {
 	char name[64];
@@ -191,7 +244,7 @@ static void draw_label(const struct shf_values *sv, const struct shf_entry *e, i
 {
 	const struct pp_img *lab = e && !is_dir ? pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL) : NULL;
 	if (lab && lab->w == ww && lab->h == wh) put_img(lab, wx, wy, op);
-	else put_fill(wx, wy, ww, wh, ROLE.panel, op);
+	else window_fill(wx, wy, ww, wh, ROLE.panel, op);
 	const struct pp_font *f = &pp_font_body;
 	const int cols = (ww - 2 * LABEL_PAD) / f->w, room = (wh - 2 * LABEL_PAD) / f->h;
 	if (cols < 1 || room < 1 || g_no_text) return;
@@ -244,7 +297,7 @@ static void draw_label(const struct shf_values *sv, const struct shf_entry *e, i
 static void draw_cover_in(const struct pp_img *img, int fit, int wx, int wy, int ww, int wh, int op)
 {
 	if (fit == SHF_FIT_FIT || img->w != ww || img->h != wh) {
-		put_fill(wx, wy, ww, wh, ROLE.panel, op);
+		window_fill(wx, wy, ww, wh, ROLE.panel, op); /* within the mask's runs where the frame has one */
 		put_img(img, wx + (ww - img->w) / 2, wy + (wh - img->h) / 2, op);
 		return;
 	}
@@ -254,14 +307,30 @@ static void draw_cover_in(const struct pp_img *img, int fit, int wx, int wy, int
 /* A clip's frame fitted in the window over the panel colour. */
 static void draw_clip(const struct pp_image *img, int wx, int wy, int ww, int wh)
 {
-	pp_fill(wx, wy, ww, wh, ROLE.panel);
+	window_fill(wx, wy, ww, wh, ROLE.panel, 256);
 	if (!img || img->w > ww || img->h > wh) return;
 	const int x0 = wx + (ww - img->w) / 2, y0 = wy + (wh - img->h) / 2;
+	const struct spans *sp = g_spans && g_spans->w == ww && g_spans->h == wh ? g_spans : NULL;
 	for (int y = 0; y < img->h; y++) {
+		/* The row's part inside the mask's run (in the window's columns), else all of it. */
+		int a = 0, b = img->w;
+		if (sp) {
+			const int wy_row = y0 + y - wy, lo = sp->lo[wy_row] - (x0 - wx), hi = sp->hi[wy_row] - (x0 - wx);
+			if (lo > a) a = lo;
+			if (hi < b) b = hi;
+		}
 		const pp_px *s = img->px + (size_t)y * img->w;
 		pp_px *d = pp_frame + (size_t)(y0 + y) * pp_screen.w + x0;
-		for (int x = 0; x < img->w; x++) d[x] = s[x] & 0xFFFFFFu;
+		for (int x = a; x < b; x++) d[x] = s[x] & 0xFFFFFFu;
 	}
+}
+
+/* The cart's mask runs at size z (NULL without a mask, or while it is not in). */
+static const struct spans *cart_spans(const struct shf_entry *e, int z)
+{
+	if (!e || !(e->e[SHF_E_FLAGS] & SHF_MASK)) return NULL;
+	const struct pp_img *m = pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+	return spans_of(m, e->e[SHF_E_COVER_X + z], e->e[SHF_E_COVER_Y + z], e->e[SHF_E_WIN_W + z], e->e[SHF_E_WIN_H + z]);
 }
 
 static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, int y, int op, int clip)
@@ -280,6 +349,7 @@ static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, i
 		put_fill(x, y + b, b, c->h - 2 * b, ROLE.border, op);
 		put_fill(x + c->w - b, y + b, b, c->h - 2 * b, ROLE.border, op);
 	}
+	g_spans = c->framed ? cart_spans(c->e, z) : NULL;
 	if (clip) {
 		draw_clip(pp_media_current(), wx, wy, c->win_w, c->win_h);
 	} else {
@@ -289,6 +359,7 @@ static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, i
 		if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
 		if (ready) draw_cover_in(z ? &cv->side : &cv->sel, c->e->e[SHF_E_FIT], wx, wy, c->win_w, c->win_h, op * f / 256);
 	}
+	g_spans = NULL;
 	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* over the cover and the clip: a window's rim, a shine */
 		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, &fr);
 		if (o) pp_img_over(o, x, y, op * fade(fr, v->fade_in_ms) / 256);
@@ -493,6 +564,7 @@ void shelf_draw(const struct shelf_view *v)
 				pack_pic(THM_ITEM_FRAME, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
 				pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
 				if (e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+				if (e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
 			}
 		}
 	}
@@ -674,8 +746,10 @@ static void motion_cart(int x, int y)
 		pp_fill(x, y + b, b, m->h - 2 * b, ROLE.border);
 		pp_fill(x + m->w - b, y + b, b, m->h - 2 * b, ROLE.border);
 	}
+	g_spans = m->frame ? cart_spans(m->e, 0) : NULL;
 	if (m->cover) draw_cover_in(m->cover, m->fit, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
 	else draw_label(m->sv, m->e, 0, m->sys, m->name, strlen(m->name), m->is_dir, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
+	g_spans = NULL;
 	if (m->overlay) pp_img_over(m->overlay, x, y, 256);
 }
 
@@ -780,10 +854,12 @@ void shelf_draw_clip(const struct shelf_view *v)
 {
 	int x, y, w, h;
 	if (shelf_window(v, &x, &y, &w, &h)) return;
-	draw_clip(pp_media_current(), x, y, w, h);
 	struct cart c;
 	int cx, cy;
 	rest_cart(v, &c, &cx, &cy);
+	g_spans = c.framed ? cart_spans(c.e, 0) : NULL;
+	draw_clip(pp_media_current(), x, y, w, h);
+	g_spans = NULL;
 	if (c.framed && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* the overlay over the new frame too */
 		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL);
 		if (o) pp_img_over(o, cx, cy, 256);

@@ -71,10 +71,12 @@ void pp_media_shutdown(const char *why);
  * when sent (the helper started if it is not running), -1 when not now: a job is out, the helper cannot run, or a clip
  * is asked for or plays (pp_media_cover_paused). The result comes to the hook given with pp_media_cover_hook, from
  * pp_media_read: PP_COVER_JOB_OK (bytes: the file's size), _NONE (written as "no picture"), _FAIL (not written), or
- * _LOST (the helper stopped first: ask again later). fit and anchor are the request's words. */
+ * _LOST (the helper stopped first: ask again later). fit and anchor are the request's words; mask a PPMASK1 file
+ * (ppc.h) or NULL. */
 enum { PP_COVER_JOB_OK, PP_COVER_JOB_NONE, PP_COVER_JOB_FAIL, PP_COVER_JOB_LOST };
 void pp_media_cover_hook(void (*done)(int id, int result, unsigned ms, unsigned long bytes));
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst);
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst,
+                       const char *mask);
 int pp_media_cover_busy(void);
 /* 1 while a clip is asked for or plays: the cover cache waits. */
 int pp_media_cover_paused(void);

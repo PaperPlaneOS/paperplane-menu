@@ -15,9 +15,9 @@
 /* ---- stand-ins for what covers.c and shelf.c link against ---- */
 
 void pp_media_cover_hook(void (*done)(int id, int result, unsigned ms, unsigned long bytes)) { (void)done; }
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst)
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst, const char *mask)
 {
-	(void)id, (void)w, (void)h, (void)fit, (void)anchor, (void)src, (void)dst;
+	(void)id, (void)w, (void)h, (void)fit, (void)anchor, (void)src, (void)dst, (void)mask;
 	return -1;
 }
 int pp_media_cover_busy(void) { return 0; }

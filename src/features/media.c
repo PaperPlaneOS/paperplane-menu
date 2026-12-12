@@ -630,11 +630,14 @@ int pp_media_cover_paused(void)
 	return g_have_cur && g_cur.active && (g_vstate == V_ASKED || g_vstate == V_PLAYING);
 }
 
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst)
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst,
+                       const char *mask)
 {
-	if (g_cover_id >= 0 || pp_media_cover_paused() || !path_ok(src) || !path_ok(dst)) return -1;
+	if (g_cover_id >= 0 || pp_media_cover_paused() || !path_ok(src) || !path_ok(dst) || (mask && !path_ok(mask))) return -1;
 	if (helper_ensure() < 0) return -1;
-	if (say("C %d %d %d %s %s\t%s\t%s", id, w, h, fit, anchor, src, dst) < 0) return -1;
+	if ((mask ? say("C %d %d %d %s %s\t%s\t%s\t%s", id, w, h, fit, anchor, src, dst, mask)
+	          : say("C %d %d %d %s %s\t%s\t%s", id, w, h, fit, anchor, src, dst)) < 0)
+		return -1;
 	g_cover_id = id;
 	return 0;
 }
