@@ -113,6 +113,8 @@ int pp_ui_shelf_launch(void);
 int pp_ui_shelf_motion(int *ms, pp_px *under);
 /* The menu's first frame after a game is up: the return motion armed at the launch starts. */
 void pp_ui_shelf_return_start(void);
+/* The Shelf's moves since the last call, or -1 when the Shelf is not on show (a run of moving frames' line). */
+int pp_ui_shelf_anim_moves(void);
 /* Host tests: the Shelf has every picture in, its covers settled and nothing moving (1 when not on show). */
 int pp_ui_shelf_settled(void);
 void pp_ui_powering_off(void);

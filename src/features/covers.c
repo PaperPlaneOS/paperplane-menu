@@ -1026,10 +1026,18 @@ int pp_covers_settled(void)
 	int busy = g_nreq || g_nforget || atomic_load(&g_busy) || next_unchecked(g_plan) >= 0;
 	int jobs = g_nwant > 0 || g_out.id >= 0;
 	pthread_mutex_unlock(&g_lock);
-	if (held()) jobs = 0;
+	if (held() || g_stop_jobs) jobs = 0; /* held, or stopped after failures: nothing more will be made */
 	for (int k = 0; k < PP_COVERS_RING && !busy; k++) {
 		int st = atomic_load(&g_ring[k].state);
 		if (st == R_LOADING || (st == R_MISSING && !held())) busy = 1;
 	}
 	return !busy && !jobs && !atomic_load(&g_news);
+}
+
+void pp_covers_flush(void)
+{
+	if (!g_thread) return;
+	pthread_mutex_lock(&g_lock); /* the thread waits meanwhile */
+	if (g_usage_loaded && g_usage_dirty) usage_write();
+	pthread_mutex_unlock(&g_lock);
 }

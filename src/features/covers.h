@@ -61,6 +61,8 @@ int pp_covers_tick(void);
 int pp_covers_settled(void);
 /* A game runs (1): nothing of the cache reads or writes until 0. */
 void pp_covers_pause(int on);
+/* At the menu's exit: usage.txt written now when it is behind. */
+void pp_covers_flush(void);
 /* Files changed rel (below GAMES): the covers of that game, picture or folder go. */
 void pp_covers_forget(const char *rel);
 /* The full path of an item's .ppc (tests). */

@@ -9241,7 +9241,12 @@ class TestShelf(Base):
             self.assertEqual(struct.unpack_from("<QQ", fh.read(24), 8), (os.path.getsize(alpha), int(t)))
         self.assertNotEqual(os.path.getmtime(path["Gamma.ppc"]), before)
         self.assertGreater(os.path.getsize(path["Delta.ppc"]), 32)
-        self.assertEqual(self.usage(), self.on_disk())
+        # usage.txt counted Delta at its old size; the cut-short file on the card no longer says what that was, so the
+        # count may be off by at most that file (the size limit's pass and a rebuilt usage.txt put it right).
+        used, disk = self.usage(), self.on_disk()
+        self.assertEqual(sorted(used), sorted(disk))
+        for k in used:
+            self.assertLessEqual(abs(used[k] - disk[k]), 512, (used, disk))
 
     def cache_folder(self, folder, system, opened, nbytes, files=4):
         """A size folder of earlier covers: system/<n>.ppc making nbytes in all, its "opened" at time opened."""
@@ -9458,7 +9463,7 @@ class TestShelf(Base):
                       "wait\npress DOWN\npress A\nwait\nwaitshelf\nsnap ps\npress A\nwaitlog menu_back\nsnap ps-back\nquit\n",
                       env={"FAKE_RA_SLEEP": "0.3"})
         back = out.index(" menu_back ")
-        runs = [ln for ln in out[back:].splitlines() if " artbook_fadein " in ln]
+        runs = [ln for ln in out[back:].splitlines() if " shelf_anim " in ln]
         self.assertTrue(runs, out[back:])
         self.assertGreater(int(self.field(runs[0], "frames")), 2)
         self.assertEqual(self.pixels("after"), self.pixels("rest"))

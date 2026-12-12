@@ -2499,6 +2499,8 @@ int pp_ui_shelf_motion(int *ms, pp_px *under)
 
 void pp_ui_shelf_return_start(void) { shelf_return_start(); }
 
+int pp_ui_shelf_anim_moves(void) { return shelf_on() ? shelf_moves() : -1; }
+
 int pp_ui_shelf_settled(void)
 {
 	if (!shelf_on()) return 1;
