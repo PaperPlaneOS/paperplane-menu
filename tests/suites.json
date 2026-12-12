@@ -120,7 +120,8 @@
   "out/shim",
   "out/theme",
   "out/theme-tmp",
-  "out/theme-tools",
+  "out/themec",
+  "out/theme-src",
   "out/previews",
   "out/frontend-files",
   "out/layout",
@@ -374,6 +375,18 @@
    "unittest": true,
    "layer": "behaviour",
    "limit": 120
+  },
+  {
+   "name": "test_themec",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_themec.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "unit",
+   "limit": 180
   },
   {
    "name": "test_tz",

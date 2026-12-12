@@ -1,0 +1,5 @@
+format = 2
+theme.name = Mint
+colour.background = 0f1f1a
+colour.text = e6f2ee
+colour.accent = 1f7a5c

@@ -1,0 +1,6 @@
+# Text that does not read on the background: refused.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+colour.background = 404040
+colour.text = 606060

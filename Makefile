@@ -44,9 +44,9 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
 # The media index, the clips, the button sounds (src/features/uisound.h) and the screensaver, linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
 SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/uisound.c src/features/screensaver.c
-# The systems grid, the icons and the accent presets, after that. List view
+# The systems grid, the icons, the colour roles and a theme's values, after that. List view
 # and the first frame never run the grid or the icons.
-SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c
+SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c
 # Button hints in two colours (src/core/hints.h): every footer after the first frame, whose footer is
 # an empty bar.
 SRC_HINTS = src/core/hints.c
@@ -83,9 +83,9 @@ SRC_SAVES = src/features/saves_layout.c
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c
 # Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.
 SRC_PSP = src/features/psp_sa.c
-# The carousel themes (Art Book Next, Pixel), last of all: the carousel systems screen, its theme file's parser, its
-# pack's reader, its drawing and its LZ4 decoder. Only those themes run any of it, never before the first frame.
-SRC_THEME = src/features/carousel.c src/features/themefile.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
+# Themes with a pack (Art Book Next, Pixel), last of all: the pack's reader and loader, the home views drawn from it,
+# its drawing and its LZ4 decoder. Only those themes run any of it, never before the first frame.
+SRC_THEME = src/features/carousel.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c
 # The panel's vertical blank (src/core/vsync.h), after that: its card is opened at the first wait, after the first key.
 SRC_VSYNC = src/core/vsync.c
 # Settings > Input test (src/features/input_test.h), last: only that screen runs it, never before the first frame.
@@ -101,12 +101,12 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
-  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themefile_test.c tests/unit/themepack_test.c \
+  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
-  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themefile.c src/features/themepack.c src/features/resume.c src/features/bt.c \
+  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
@@ -230,3 +230,29 @@ $(HOSTOUT)/pp-media-host: $(MEDIA_SRC) src/features/media_proto.h src/core/versi
 media-host: $(HOSTOUT)/pp-media-host
 
 .PHONY: media media-host
+
+# The theme converter, ppthemec (tools/themec/themec.h): host (our build's scripts/build_theme.py and the converter's
+# tests: tests/run_themec.sh), with the sanitizers as the host build; device (static musl aarch64, beside pp-menu as
+# bin/ppthemec on the image: community themes), built with the menu by scripts/build_menu.sh. Pure C: the shared theme
+# code (src/features/theme.c, themev2.c, src/core/systems.c) and the vendored stb_image, stb_truetype and LZ4
+# (third_party/, pinned in third_party/pins.json), nothing else. -ffp-contract=off: the glyphs' floating-point sums
+# give the same coverage on every machine.
+THEMEC_SRC = tools/themec/main.c tools/themec/themec.c tools/themec/img.c tools/themec/font.c tools/themec/vendor.c \
+  third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/core/systems.c
+THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h) src/features/theme.h \
+  src/features/themev2.h src/features/themepack.h src/core/systems.h
+THEMEC_INC = -Itools/themec -Ithird_party/stb -Ithird_party/lz4 -Isrc/core -Isrc/features -Isrc/chip/mainline
+THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_INC)
+
+out/themec/ppthemec: $(THEMEC_SRC) $(THEMEC_HDR)
+	mkdir -p out/themec
+	$(CC) -O1 -g $(THEMEC_FLAGS) $(SAN) -o $@ $(THEMEC_SRC) -lm
+
+themec: out/themec/ppthemec
+
+themec-device:
+	mkdir -p $(DEVOUT)
+	$(CC) -Os $(MCPU) $(THEMEC_FLAGS) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
+	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -o $(DEVOUT)/ppthemec $(THEMEC_SRC) -lm
+
+.PHONY: themec themec-device

@@ -1,0 +1,137 @@
+# Every key of format 2, each with a value the converter takes (the artwork home view).
+format = 2
+theme.name = Every key
+theme.version = 7
+theme.author = PaperPlane tests
+theme.licence = MIT
+theme.licence_file = LICENCE.txt
+theme.noncommercial = off
+theme.source = https://example.org/every
+theme.credits.1 = Test pictures made by tests/test_themec.py
+theme.credits.2 = VT323 by Peter Hull (OFL-1.1)
+theme.description = A theme for the converter's tests.
+
+view.home = artwork@1
+view.games = list-preview@1
+
+colour.background = 101820
+colour.panel = 1c2733
+colour.text = f0f4f8
+colour.text_dim = 9fb0c0
+colour.line = 6a7a8a
+colour.border = 6a7a8a
+colour.warning = f2c14e
+colour.status = d0d8e0
+colour.charging = 4cc36a
+colour.battery_low = e5534b
+colour.bolt = ffffff
+colour.toggle = 4a5563
+colour.title_text = ffffff
+colour.selected_text = ffffff
+colour.accent = 2b5fb8
+colour.selected_row = 2b5fb8
+colour.title_line = 2b5fb8
+colour.hint_key = dfe8ff
+
+font.body = recursive
+face.text.file = fonts/VT323-Regular.ttf
+face.text.gamma = 0.9
+face.title.file = fonts/VT323-Regular.ttf
+face.title.grid = 40/1000
+font.title_bar.face = title
+font.title_bar.size = 0.06
+font.title_bar.case = upper
+font.home_name.face = title
+font.home_name.size = 0.08
+font.home_name.size_large = 0.1
+font.home_name.case = upper
+font.home_count.face = text
+font.home_count.size = 25px
+font.home_info.face = text
+font.home_info.size = 0.05
+font.home_info.size_large = 0.06
+font.home_info.case = as-is
+font.home_help.face = text
+font.home_help.size = 0.04
+font.home_help.size_large = 0.05
+font.home_status.face = text
+font.home_status.size = 0.04
+font.home_status.size_large = 0.05
+
+chrome.bars = filled
+chrome.title_line = solid
+chrome.title_line.px = 3
+chrome.row = rounded
+chrome.border = 1
+chrome.scroll = none
+
+background.picture = art/photo.jpg
+background.tile = art/dark-tile.png
+background.dim = 0.85
+background.scale = area
+
+move.kind = cut
+move.ms = 300
+move.ease = linear
+move.pile = 4
+fade_in_ms = 100
+
+icon.tint = none
+icon.scale = nearest
+icon.GBA = art/icon.png
+icon._settings = art/icon.png
+
+home.art.scale = area
+home.art.opacity = 0.75
+home.art.fit = height
+home.art.GBA = art/stripe.png
+home.art._default = art/stripe.png
+home.logo.GBA = art/logo.png
+home.stripe.opacity = 0.9
+home.stripe.opacity_other = 0.4
+home.icon.opacity_other = 0.8
+home.bar.opacity = 0.9
+home.name.shadow = on
+home.help.align = centre
+home.status.clock = apart
+home.status.icons = after
+home.stripes.visible = 4
+home.logo.x = 0.5
+home.logo.y = 0.45
+home.logo.w = 0.6
+home.logo.h = 0.3
+home.clock.x = 0.03
+home.clock.y = 0.04
+home.clock.pad_x = 0.01
+home.clock.pad_y = 0.015
+home.status.right = 0.97
+home.status.y = 0.06
+home.status.pad_x = 0.01
+home.status.pad_y = 0.01
+home.status.gap = 0.01
+home.help.x = 0.5
+home.help.bottom = 0.94
+home.help.pad_x = 0.015
+home.help.pad_y = 0.015
+home.help.margin = 0.0125
+home.info.y = 0.7
+home.info.pad_x = 0.02
+home.info.pad_y = 0.0125
+home.info.margin = 0.0125
+home.row.x = 0.2
+home.row.y = 0.7
+home.row.step = 0.3
+home.icon.size = 0.2
+home.icon.size_selected = 0.3
+home.name.x = 0.1
+home.name.y = 0.4
+home.name.w = 0.8
+home.count.x = 0.1
+home.count.y = 0.5
+
+[shape 3:2]
+home.stripes.visible = 4.5
+
+[size 640x480]
+background.picture = art/screen-640x480.png
+home.background.picture = art/screen-640x480.png

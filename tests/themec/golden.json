@@ -1,0 +1,161 @@
+{
+ "bad": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: bad",
+   "warning: theme.txt:5: no \"=\" (ignored)",
+   "warning: theme.txt:6: a section not understood: [size 72Ox480] (its lines are ignored)",
+   "warning: theme.txt:32: like = 999x999: no [size 999x999] before this one (ignored)",
+   "warning: theme.txt:11: no.such.key: unknown key (ignored)",
+   "warning: theme.txt:12: colour.mauve: unknown key (ignored)",
+   "warning: theme.txt:16: face.Big.file: a face's name is 1-23 of a-z 0-9 \"-\" (not body or cjk) (ignored)",
+   "warning: theme.txt:25: icon.NOPE: no such system (ignored)",
+   "warning: theme.txt:10: colour.text: given again on line 28 (this one is ignored)",
+   "warning: theme.txt:30: colour.panel: a per-theme key in a size or shape section (ignored)",
+   "warning: theme.txt:9: colour.background = 12345: a colour rrggbb (the default is used)",
+   "warning: theme.txt:13: view.home = carousel@2: this menu has no such view; list@1 is used, the rest of the theme kept",
+   "warning: theme.txt:14: view.games = shelf@1: this menu has no such view; list-preview@1 is used, the rest of the theme kept",
+   "warning: theme.txt:15: font.body = comic: not one of its words (the default is used)",
+   "warning: theme.txt:21: chrome.border = 9: a whole number 0..4 (the default is used)",
+   "warning: theme.txt:22: move.ms = fast: a whole number 0..600 (the default is used)",
+   "warning: theme.txt:27: home.bar.opacity = 2: an opacity 0..1 (the default is used)",
+   "warning: theme.txt:20: font.home_help.face = nothere: no such face (the default is used)",
+   "warning: readability: line 515459 on background 101419 is 2.43:1 (3:1 advised for scroll bars)",
+   "warning: theme.txt:24: background.tile: picture art/missing.png missing (not used)",
+   "warning: theme.txt:33: font.title_bar.size = big: a length (\"52px\" or a fraction of the screen) (the default is used)",
+   "warning: theme.txt:17: face.gone.file: font fonts/missing.ttf missing (the menu's font is used)",
+   "warning: theme.txt:31: background.picture: picture art/not-a-picture.png not a PNG or JPEG (not used)",
+   "size 640x480: built, 961 bytes, 2 items, pictures 0 KB decoded",
+   "warning: theme.txt:23: background.picture: picture ../outside.png not a path inside the theme's folder (not used)",
+   "size 720x480: built, 961 bytes, 2 items, pictures 0 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "4431d2a25e3cb44580c4587f7e960038704e24139ebc56f92299d96637f3499e",
+   "720x480.pack": "17b50a2a4b256112643f9705a4075dec96fa59b5a80df81405e5c389bee84471"
+  }
+ },
+ "every": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: every",
+   "warning: no artwork for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "size 640x480: built, 273567 bytes, 14 items, pictures 3142 KB decoded",
+   "size 720x480: built, 459513 bytes, 13 items, pictures 2092 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "3dfbd387116574de2a2e4e376fec225b99ea425a8c83497196229edcc3deedf3",
+   "720x480.pack": "8b42242f2311a7568a9ca61e6b0e4f490e8149e580a92c704818d9f22d1c5273"
+  }
+ },
+ "format3": {
+  "exit": 1,
+  "report": [
+   "ppthemec 1: format3",
+   "refused: format 3 needs a newer PaperPlane (this converter reads format 2)",
+   "result: refused"
+  ],
+  "packs": {}
+ },
+ "layout": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: layout",
+   "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
+   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "size 640x480: refused: layout at Text size Normal, language en: the name reaches the count",
+   "size 720x480: built, 112574 bytes, 4 items, pictures 184 KB decoded",
+   "note: 1 of 2 sizes refused (those show Hangar)",
+   "result: built"
+  ],
+  "packs": {
+   "720x480.pack": "11ae749e5eb9538606141d7a2c48a6abb5b0423cf98e81859d9f076d8518a0f1"
+  }
+ },
+ "layout-strict": {
+  "exit": 1,
+  "report": [
+   "ppthemec 1: layout",
+   "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
+   "refused: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS _settings",
+   "result: refused"
+  ],
+  "packs": {}
+ },
+ "mint": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: mint",
+   "warning: no theme.author",
+   "warning: readability: line 505e5a on background 0f1f1a is 2.51:1 (3:1 advised for scroll bars)",
+   "size 640x480: built, 954 bytes, 2 items, pictures 0 KB decoded",
+   "size 720x480: built, 954 bytes, 2 items, pictures 0 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "ad700675e771e56ad8eaa788b1d554b0b0b48b899a7b121e4a17c1f1241fe88f",
+   "720x480.pack": "29e8b7b71f736b7432f48800283349fdeb73461266cdd64bdb7164eda928d287"
+  }
+ },
+ "mint-strict": {
+  "exit": 1,
+  "report": [
+   "ppthemec 1: mint",
+   "refused: theme.author and theme.licence are required",
+   "warning: readability: line 505e5a on background 0f1f1a is 2.51:1 (3:1 advised for scroll bars)",
+   "result: refused"
+  ],
+  "packs": {}
+ },
+ "picture": "8366345e764a1a9ec7a5ec1e685440c9ca7ca6a683c36f777f8d6e0926d2bcb2",
+ "row": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: row",
+   "warning: readability: line b1a99b on background f1e7d4 is 1.90:1 (3:1 advised for scroll bars)",
+   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "size 640x480: built, 78145 bytes, 11 items, pictures 1570 KB decoded",
+   "size 720x480: built, 78749 bytes, 11 items, pictures 1720 KB decoded",
+   "size 720x720: built, 75781 bytes, 10 items, pictures 829 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "0e38c2343b458d66db48b8d0e79e76c0b33e268c61d6027556c80d041ad539de",
+   "720x480.pack": "b7e8a6148c16a54a7386b89908da8e08e778719c2f844ecc6dc347e44f8d510f",
+   "720x720.pack": "39f5c27ab280dade5dda887af5dd53f1e750f4de490eb7482c878f649236cb14"
+  }
+ },
+ "row-strings": {
+  "exit": 1,
+  "report": [
+   "ppthemec 1: row",
+   "warning: readability: line b1a99b on background f1e7d4 is 1.90:1 (3:1 advised for scroll bars)",
+   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "size 640x480: refused: layout at Text size Normal, language xx: a name does not fit its width",
+   "size 720x480: refused: layout at Text size Normal, language xx: a name does not fit its width",
+   "refused: no size could be built",
+   "result: refused"
+  ],
+  "packs": {}
+ },
+ "unreadable": {
+  "exit": 1,
+  "report": [
+   "ppthemec 1: unreadable",
+   "refused: readability: text 606060 on background 404040 is 1.65:1 (4.5:1 needed)",
+   "refused: readability: text 606060 on panel 434343 is 1.57:1 (4.5:1 needed)",
+   "refused: readability: text_dim 606060 on background 404040 is 1.65:1 (4.5:1 needed)",
+   "refused: readability: text_dim 606060 on panel 434343 is 1.57:1 (4.5:1 needed)",
+   "refused: readability: title_text 606060 on background 404040 is 1.65:1 (4.5:1 needed)",
+   "refused: readability: title_text 606060 on panel 434343 is 1.57:1 (4.5:1 needed)",
+   "refused: readability: status 5b5b5b on background 404040 is 1.53:1 (3.0:1 needed)",
+   "refused: readability: status 5b5b5b on panel 434343 is 1.46:1 (3.0:1 needed)",
+   "refused: readability: battery_low e5534b on background 404040 is 2.80:1 (3.0:1 needed)",
+   "refused: readability: battery_low e5534b on panel 434343 is 2.67:1 (3.0:1 needed)",
+   "warning: readability: line 4a4a4a on background 404040 is 1.17:1 (3:1 advised for scroll bars)",
+   "result: refused"
+  ],
+  "packs": {}
+ }
+}

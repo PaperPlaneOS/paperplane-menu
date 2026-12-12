@@ -1,0 +1,9 @@
+# The row home view with the count over the name at 640x480 (that size refused); 720x480 fits.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.home = row
+icon.GBA = art/icon.png
+[size 640x480]
+home.name.y = 170px
+home.count.y = 180px
