@@ -1,0 +1,12 @@
+# The Shelf's layout check: a cart too wide for a side cart (640x480), lines under the footer (720x480).
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+frame.GBA.picture = art/cart.png
+frame.GBA.cover = 20 20 160 80
+[size 640x480]
+shelf.frame.w = 620px
+[size 720x480]
+shelf.cover.h = 0.8
+shelf.y = 60px

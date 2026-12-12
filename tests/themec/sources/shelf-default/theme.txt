@@ -1,0 +1,15 @@
+# The Shelf's _default frame and label for systems without a frame; a shape of a system's own wins over it.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+frame._default.picture = art/tall.png
+frame._default.cover = 10 30 80 90
+frame._default.label = art/label.png
+frame._default.fit = fit
+frame._default.anchor = top
+frame._default.launch = zoom
+frame.GBA.picture = art/cart.png
+frame.GBA.cover = 20 20 160 80
+frame.PS.shape = 1:1
+shelf.frame.w = 0.25

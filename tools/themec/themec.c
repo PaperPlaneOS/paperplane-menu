@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "shelfv.h"
 #include "systems.h"
 #include "tc_font.h"
 #include "tc_img.h"
@@ -101,6 +102,27 @@ struct lang {
 
 struct item { char name[TP_NAME]; uint8_t *b; size_t len; size_t decoded; };
 
+/* One Shelf key (a system, "_default" or "_folder"): what frame.<KEY>.* gives, then the entry resolved from it. */
+struct shelf_key {
+	const struct tc_img *frame;   /* a usable frame picture (its cover rectangle checked), or NULL */
+	int cx, cy, cw, ch;           /* the cover rectangle, in the picture's pixels */
+	const struct tc_img *label;   /* frame.<KEY>.label */
+	const struct tc_img *slot[2]; /* frame.<KEY>.slot.back, .slot.front */
+	int frame_k, label_k;         /* the keys whose frame and label the entry draws, -1 none */
+	int fit, anchor, shape_w, shape_h; /* resolved: SHF_FIT_*, SHF_ANCHOR_*, w:h or 0:0 */
+	int launch, ret;              /* resolved: SHF_LAUNCH_*, SHF_RETURN_* */
+};
+
+/* The Shelf's per-theme values (view.games = shelf). Keys: the systems (run.sys), then _default, then _folder. */
+struct shelf {
+	int fit, anchor, border, ledge, marker, name, position, label_name, nearest;
+	int launch, dir, launch_ms, ease, ret, return_ms;
+	int32_t max_aspect, side_scale, side_opacity;
+	const struct tc_img *slot[3]; /* shelf.slot.back, .front, .plugged */
+	int nkeys;
+	struct shelf_key key[PP_MAX_SYSTEMS + 2];
+};
+
 struct run {
 	const char *src, *out;
 	const struct tc_opts *o;
@@ -143,6 +165,7 @@ struct run {
 	/* the systems: every one of the menu's list, then the two entries of its own */
 	const char *sys[PP_MAX_SYSTEMS + 2];
 	int nsys;
+	struct shelf shelf;
 };
 
 static void warn(struct run *r, int line, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
@@ -637,25 +660,29 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 		if (!strcmp(dot, ".size") || !strcmp(dot, ".size_large")) return K_SIZE;
 		return K_UNKNOWN;
 	}
-	/* The Shelf's keys (a later view): taken without a warning so sources written for it build now. */
+	/* The Shelf's keys (shelf@1, DESIGN 3.5 and 6.2). */
 	static const char *const SHELF_THEME[] = { "shelf.cover.fit", "shelf.cover.anchor", "shelf.cover.max_aspect", "shelf.cover.border",
 	                                           "shelf.side.scale", "shelf.side.opacity", "shelf.ledge", "shelf.marker", "shelf.name",
-	                                           "shelf.position", "shelf.label.name", "frame.scale" };
-	static const char *const SHELF_SIZE[] = { "shelf.frame.w", "shelf.cover.w", "shelf.cover.h", "shelf.gap", "shelf.y" };
+	                                           "shelf.position", "shelf.label.name", "frame.scale", "shelf.launch", "shelf.launch.dir",
+	                                           "shelf.launch.ms", "shelf.launch.ease", "shelf.return", "shelf.return.ms",
+	                                           "shelf.slot.back", "shelf.slot.front", "shelf.slot.plugged" };
+	static const char *const SHELF_SIZE[] = { "shelf.frame.w", "shelf.cover.w", "shelf.cover.h", "shelf.gap", "shelf.y",
+	                                          "shelf.launch.distance", "shelf.slot.y" };
 	for (size_t i = 0; i < sizeof SHELF_THEME / sizeof SHELF_THEME[0]; i++)
 		if (!strcmp(k, SHELF_THEME[i])) return K_THEME;
 	for (size_t i = 0; i < sizeof SHELF_SIZE / sizeof SHELF_SIZE[0]; i++)
 		if (!strcmp(k, SHELF_SIZE[i])) return K_SIZE;
-	if (!strncmp(k, "frame.", 6)) {
-		const char *n = k + 6, *dot = strrchr(n, '.');
-		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape" };
+	if (!strncmp(k, "frame.", 6)) { /* frame.<KEY>.<part>: KEY a system, _default or _folder */
+		const char *n = k + 6, *dot = strchr(n, '.');
+		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape", ".slot.back", ".slot.front",
+		                                     ".launch", ".return" };
 		if (!dot) return K_UNKNOWN;
 		char key[40];
 		size_t len = (size_t)(dot - n);
 		if (len >= sizeof key) return K_UNKNOWN;
 		memcpy(key, n, len);
 		key[len] = 0;
-		if (strcmp(key, "_folder") && sys_index(r, key) < 0) {
+		if (strcmp(key, SHF_FOLDER_KEY) && (sys_index(r, key) < 0 || !strcmp(key, THM_SETTINGS_KEY))) {
 			*why = "no such system";
 			return K_UNKNOWN;
 		}
@@ -1364,6 +1391,7 @@ struct sized {
 	size_t decoded;
 	int have_art;           /* the darkest and lightest artwork pixel over the background */
 	uint32_t dark, light;
+	struct shf_values shelf; /* view.games = shelf: the "shelf" item */
 	char why[300]; /* refused: why */
 };
 
@@ -1509,6 +1537,371 @@ static void home_bg_reads(struct run *r, struct sized *s, struct ent *hb, const 
 	tc_img_free(&img);
 }
 
+/* ------------------------------------------------------------------------------------------- the Shelf --- */
+
+/* a * num / den rounded half up (num, den > 0, a >= 0). */
+static int64_t sc(int64_t a, int64_t num, int64_t den) { return (2 * a * num + den) / (2 * den); }
+
+static const char *shelf_key_name(const struct run *r, int k)
+{
+	return k < r->nsys ? r->sys[k] : k == r->nsys ? SHF_DEFAULT_KEY : SHF_FOLDER_KEY;
+}
+
+/* The picture a per-theme key names, or NULL (missing or unreadable: a warning). */
+static const struct tc_img *key_picture(struct run *r, const char *key)
+{
+	struct ent *e = theme_key(r, key);
+	return e && !e->warned ? picture(r, e->val, e->line, e->key) : NULL;
+}
+
+/* A decimal key in millionths within lo..hi, else def (a warning when given). */
+static int32_t decimal_of(struct run *r, const char *key, int32_t lo, int32_t hi, int32_t def, const char *what)
+{
+	struct ent *e = theme_key(r, key);
+	int64_t v;
+	if (!e || e->warned) return def;
+	if (dec(e->val, hi, &v) || v < lo) {
+		bad_value(r, e, what);
+		return def;
+	}
+	return (int32_t)v;
+}
+
+/* A length of milliseconds kept within lo..hi: outside them the nearest end, with a warning. */
+static int ms_within(struct run *r, const char *key, int lo, int hi, int def)
+{
+	struct ent *e = theme_key(r, key);
+	int v;
+	if (!e || e->warned) return def;
+	if (whole_number(e->val, 0, 100000, &v)) {
+		bad_value(r, e, "a whole number of milliseconds");
+		return def;
+	}
+	if (v >= lo && v <= hi) return v;
+	const int c = v < lo ? lo : hi;
+	warn(r, e->line, "%s = %s: kept within %d..%d ms (%d is used)", e->key, e->val, lo, hi, c);
+	e->warned = 1;
+	return c;
+}
+
+/* "x y w h": four whole numbers. 0, or -1. */
+static int parse_rect(const char *s, int out[4])
+{
+	const char *p = s;
+	for (int i = 0; i < 4; i++) {
+		char *end;
+		while (*p == ' ') p++;
+		if (!(*p >= '0' && *p <= '9')) return -1;
+		long v = strtol(p, &end, 10);
+		if (v > TC_IMG_MAX_SIDE || (i < 3 && *end != ' ')) return -1;
+		out[i] = (int)v;
+		p = end;
+	}
+	return *p ? -1 : 0;
+}
+
+/* The Shelf's per-theme values and every key's frame, label, shape, fit and slot, resolved once (warnings once);
+ * then which systems fall back to _default's frame or to bare covers (refused with --strict). */
+static void shelf_theme(struct run *r)
+{
+	struct shelf *sh = &r->shelf;
+	static const char *const scale_words[] = { "area", "nearest" };
+	sh->fit = word_of(r, "shelf.cover.fit", shf_words_fit, SHF_FIT_COUNT, SHF_FIT_FILL);
+	sh->anchor = word_of(r, "shelf.cover.anchor", shf_words_anchor, SHF_ANCHOR_COUNT, SHF_ANCHOR_CENTRE);
+	sh->max_aspect = decimal_of(r, "shelf.cover.max_aspect", THM_MILLION / 4, 8 * THM_MILLION, 1800000, "a width / height 0.25..8");
+	sh->border = number_of(r, "shelf.cover.border", 0, 4, 0);
+	sh->side_scale = decimal_of(r, "shelf.side.scale", THM_MILLION / 10, THM_MILLION, 700000, "a scale 0.1..1");
+	sh->side_opacity = opacity_of(r, "shelf.side.opacity", 600000);
+	sh->ledge = word_of(r, "shelf.ledge", shf_words_ledge, SHF_LEDGE_COUNT, SHF_LEDGE_LINE);
+	sh->marker = word_of(r, "shelf.marker", shf_words_marker, SHF_MARKER_COUNT, SHF_MARKER_BAR);
+	sh->name = on_off(r, "shelf.name", 1);
+	sh->position = on_off(r, "shelf.position", 1);
+	sh->label_name = on_off(r, "shelf.label.name", 1);
+	sh->nearest = word_of(r, "frame.scale", scale_words, 2, 0);
+	sh->launch = word_of(r, "shelf.launch", shf_words_launch, SHF_LAUNCH_COUNT, SHF_LAUNCH_FADE);
+	sh->dir = word_of(r, "shelf.launch.dir", shf_words_dir, SHF_DIR_COUNT, SHF_DIR_DOWN);
+	sh->launch_ms = ms_within(r, "shelf.launch.ms", SHF_LAUNCH_MS_MIN, SHF_LAUNCH_MS_MAX, 200);
+	sh->ease = word_of(r, "shelf.launch.ease", shf_words_ease, SHF_EASE_COUNT, SHF_EASE_IN);
+	sh->ret = word_of(r, "shelf.return", shf_words_return, SHF_RETURN_COUNT, SHF_RETURN_NONE);
+	sh->return_ms = ms_within(r, "shelf.return.ms", SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX, 220);
+	static const char *const slot_keys[3] = { "shelf.slot.back", "shelf.slot.front", "shelf.slot.plugged" };
+	for (int i = 0; i < 3; i++) sh->slot[i] = key_picture(r, slot_keys[i]);
+
+	/* What each key gives. */
+	sh->nkeys = r->nsys + 2;
+	const int kdef = r->nsys;
+	for (int k = 0; k < sh->nkeys; k++) {
+		struct shelf_key *q = &sh->key[k];
+		const char *name = shelf_key_name(r, k);
+		char key[64];
+		memset(q, 0, sizeof *q);
+		snprintf(key, sizeof key, "frame.%s.picture", name);
+		struct ent *pe = theme_key(r, key);
+		const struct tc_img *pic = key_picture(r, key);
+		snprintf(key, sizeof key, "frame.%s.cover", name);
+		struct ent *ce = theme_key(r, key);
+		int rc[4];
+		if (ce && !ce->warned && parse_rect(ce->val, rc)) {
+			bad_value(r, ce, "x y w h, whole numbers");
+			ce = NULL;
+		}
+		if (pic && (!ce || ce->warned)) {
+			warn(r, pe->line, "frame.%s.picture without a usable frame.%s.cover (the frame is not used)", name, name);
+		} else if (pic) {
+			if (rc[2] < 16 || rc[3] < 16 || rc[0] + rc[2] > pic->w || rc[1] + rc[3] > pic->h)
+				warn(r, ce->line, "frame.%s.cover = %s: not a rectangle of at least 16 x 16 inside the %dx%d picture (the frame is not used)",
+				     name, ce->val, pic->w, pic->h);
+			else
+				q->frame = pic, q->cx = rc[0], q->cy = rc[1], q->cw = rc[2], q->ch = rc[3];
+		} else if (ce && !ce->warned && !pe) {
+			warn(r, ce->line, "frame.%s.cover without frame.%s.picture (ignored)", name, name);
+		}
+		snprintf(key, sizeof key, "frame.%s.label", name);
+		q->label = key_picture(r, key);
+		snprintf(key, sizeof key, "frame.%s.slot.back", name);
+		q->slot[0] = key_picture(r, key);
+		snprintf(key, sizeof key, "frame.%s.slot.front", name);
+		q->slot[1] = key_picture(r, key);
+		snprintf(key, sizeof key, "frame.%s.shape", name);
+		struct ent *se = theme_key(r, key);
+		if (se && !se->warned && parse_wxh(se->val, ':', &q->shape_w, &q->shape_h, 64)) {
+			bad_value(r, se, "w:h, whole numbers 1..64");
+			q->shape_w = q->shape_h = 0;
+		}
+	}
+	/* Each entry resolved: its frame (its own, else _default's unless it has a shape of its own; _folder only its own),
+	 * its label (its own, else _default's with _default's frame), fit, anchor, launch and return motions (its own, else
+	 * _default's with _default's frame, else the theme's; never natural with a frame or a shape). _default first: the
+	 * systems take its values. */
+	for (int i = 0; i < sh->nkeys; i++) {
+		const int k = i == 0 ? kdef : i <= kdef ? i - 1 : i;
+		struct shelf_key *q = &sh->key[k];
+		const char *name = shelf_key_name(r, k);
+		const int folder = k == kdef + 1;
+		q->frame_k = q->frame ? k : !folder && k != kdef && !q->shape_w && sh->key[kdef].frame ? kdef : -1;
+		if (q->frame && q->shape_w) {
+			char key[64];
+			snprintf(key, sizeof key, "frame.%s.shape", name);
+			warn(r, theme_key(r, key)->line, "frame.%s.shape: the frame's cover rectangle is the shape (ignored)", name);
+		}
+		if (q->frame_k >= 0) q->shape_w = q->shape_h = 0;
+		q->label_k = q->label ? k : q->frame_k == kdef && sh->key[kdef].label ? kdef : -1;
+		const int via_default = q->frame_k == kdef && k != kdef;
+		char key[64];
+		snprintf(key, sizeof key, "frame.%s.fit", name);
+		struct ent *fe = theme_key(r, key);
+		int own_fit = fe && !fe->warned;
+		q->fit = word_of(r, key, shf_words_fit, SHF_FIT_COUNT, -1);
+		own_fit = own_fit && q->fit >= 0;
+		if (q->fit < 0) q->fit = via_default ? sh->key[kdef].fit : sh->fit;
+		if (q->fit == SHF_FIT_NATURAL && (q->frame_k >= 0 || q->shape_w)) {
+			if (own_fit) warn(r, fe->line, "frame.%s.fit = natural: only bare covers keep their own shape (fill is used)", name);
+			q->fit = SHF_FIT_FILL;
+		}
+		snprintf(key, sizeof key, "frame.%s.anchor", name);
+		q->anchor = word_of(r, key, shf_words_anchor, SHF_ANCHOR_COUNT, -1);
+		if (q->anchor < 0) q->anchor = via_default ? sh->key[kdef].anchor : sh->anchor;
+		snprintf(key, sizeof key, "frame.%s.launch", name);
+		q->launch = word_of(r, key, shf_words_launch, SHF_LAUNCH_COUNT, -1);
+		if (q->launch < 0) q->launch = via_default ? sh->key[kdef].launch : sh->launch;
+		snprintf(key, sizeof key, "frame.%s.return", name);
+		q->ret = word_of(r, key, shf_words_return, SHF_RETURN_COUNT, -1);
+		if (q->ret < 0) q->ret = via_default ? sh->key[kdef].ret : sh->ret;
+	}
+	/* Systems without a frame of their own. */
+	char via[600] = "", bare[600] = "";
+	int nvia = 0, nbare = 0;
+	for (int k = 0; k < r->nsys; k++) {
+		const struct shelf_key *q = &sh->key[k];
+		char *list = q->frame_k == kdef ? via : !q->frame && !q->shape_w ? bare : NULL;
+		if (!list) continue;
+		int *n = list == via ? &nvia : &nbare;
+		size_t at = strlen(list);
+		snprintf(list + at, sizeof via - at, "%s%s", (*n)++ ? " " : "", r->sys[k]);
+	}
+	if (nvia) {
+		if (r->o->strict) refuse(r, "Shelf: no frame for: %s", via);
+		else warn(r, 0, "Shelf: no frame for: %s (_default's frame is drawn)", via);
+	}
+	if (nbare) {
+		if (r->o->strict) refuse(r, "Shelf: no frame or shape for: %s", bare);
+		else warn(r, 0, "Shelf: no frame or shape for: %s (bare covers)", bare);
+	}
+}
+
+/* A Shelf length at w x h within lo..8192 px, else def (a warning when given out of range). */
+static int32_t shelf_len(struct run *r, int w, int h, const char *key, int axis, int32_t def, int lo)
+{
+	int32_t v = length_at(r, w, h, key, axis);
+	if (v == NO_VALUE) return def;
+	if (v < lo || v > 8192) {
+		char what[64];
+		snprintf(what, sizeof what, "a length of %d..8192 px", lo);
+		bad_value(r, size_key(r, w, h, key), what);
+		return def;
+	}
+	return v;
+}
+
+/* Scaled to dw x dh into the pack as name (area average down, bilinear up, or nearest). 0, or -1 (no memory). */
+static int shelf_img(struct sized *s, const char *name, const struct tc_img *src, int dw, int dh, int nearest)
+{
+	struct tc_img img;
+	if (tc_img_scale(src, 0, 0, src->w, src->h, dw, dh, nearest, &img)) return -1;
+	int rc = add_img(s, name, &img);
+	tc_img_free(&img);
+	return rc;
+}
+
+/* The Shelf at one size: its values and entries into sv, the layout check at both text sizes, then its pictures into
+ * the pack. 0; 1 refused (s->why); -1 no memory. */
+static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
+{
+	const struct shelf *sh = &r->shelf;
+	const int w = s->w, h = s->h;
+	int32_t *v = sv->v;
+	memset(sv, 0, sizeof *sv);
+	v[SHF_FRAME_W] = shelf_len(r, w, h, "shelf.frame.w", 0, of(500000, w), 16);
+	v[SHF_COVER_W] = shelf_len(r, w, h, "shelf.cover.w", 0, of(400000, w), 1);
+	v[SHF_COVER_H] = shelf_len(r, w, h, "shelf.cover.h", 1, of(420000, h), 1);
+	v[SHF_GAP] = shelf_len(r, w, h, "shelf.gap", 0, of(25000, w), 0);
+	v[SHF_Y] = shelf_len(r, w, h, "shelf.y", 1, SHF_AUTO, 0);
+	v[SHF_LAUNCH_DISTANCE] = shelf_len(r, w, h, "shelf.launch.distance", 1, SHF_AUTO, 0);
+	v[SHF_SLOT_Y] = shelf_len(r, w, h, "shelf.slot.y", 1, SHF_AUTO, 0);
+	v[SHF_FIT] = sh->fit;
+	v[SHF_ANCHOR] = sh->anchor;
+	v[SHF_MAX_ASPECT] = sh->max_aspect;
+	v[SHF_BORDER] = sh->border;
+	v[SHF_SIDE_SCALE] = sh->side_scale;
+	v[SHF_SIDE_OPACITY] = sh->side_opacity;
+	v[SHF_LEDGE] = sh->ledge;
+	v[SHF_MARKER] = sh->marker;
+	v[SHF_NAME] = sh->name;
+	v[SHF_POSITION] = sh->position;
+	v[SHF_LABEL_NAME] = sh->label_name;
+	v[SHF_LAUNCH] = sh->launch;
+	v[SHF_LAUNCH_DIR] = sh->dir;
+	v[SHF_LAUNCH_MS] = sh->launch_ms;
+	v[SHF_LAUNCH_EASE] = sh->ease;
+	v[SHF_RETURN] = sh->ret;
+	v[SHF_RETURN_MS] = sh->return_ms;
+	/* The slot strips: the screen's width, their shape kept. */
+	int slot_h[3] = { 0, 0, 0 };
+	for (int i = 0; i < 3; i++)
+		if (sh->slot[i]) {
+			slot_h[i] = (int)sc(sh->slot[i]->h, w, sh->slot[i]->w);
+			if (slot_h[i] < 1) slot_h[i] = 1;
+			v[SHF_SLOT] |= 1 << i;
+			if (slot_h[i] > v[SHF_SLOT_H]) v[SHF_SLOT_H] = slot_h[i];
+		}
+	/* The entries: [0] the selected size, [1] the side size. Sizes are kept below 1 << 20 here; the layout check
+	 * refuses anything larger than the screen before a picture is made. */
+	const int64_t cap = 1 << 20;
+#define CAP(x) ((int32_t)((x) < 1 ? 1 : (x) > cap ? cap : (x)))
+	int tall = 0;
+	const char *why = NULL, *wide = NULL;
+	for (int k = 0; k < sh->nkeys; k++) {
+		const struct shelf_key *q = &sh->key[k];
+		struct shf_entry *e = &sv->ent[sv->n++];
+		int32_t *x = e->e;
+		snprintf(e->key, SHF_KEY, "%s", shelf_key_name(r, k));
+		if (q->frame_k >= 0) snprintf(e->frame_key, SHF_KEY, "%s", shelf_key_name(r, q->frame_k));
+		if (q->label_k >= 0) snprintf(e->label_key, SHF_KEY, "%s", shelf_key_name(r, q->label_k));
+		if (q->slot[0] || q->slot[1]) {
+			memcpy(e->slot_key, e->key, SHF_KEY);
+			x[SHF_E_FLAGS] = (q->slot[0] ? SHF_SLOT_BACK : 0) | (q->slot[1] ? SHF_SLOT_FRONT : 0);
+		}
+		x[SHF_E_FIT] = q->fit;
+		x[SHF_E_ANCHOR] = q->anchor;
+		x[SHF_E_SHAPE_W] = q->shape_w;
+		x[SHF_E_SHAPE_H] = q->shape_h;
+		x[SHF_E_LAUNCH] = q->launch;
+		x[SHF_E_RETURN] = q->ret;
+		if (q->frame_k >= 0) {
+			/* The frame at frame.w (the side: frame.w x side.scale), its height from its shape; the cover rectangle
+			 * scaled with it, its edges rounded so that neighbouring parts meet. */
+			const struct shelf_key *f = &sh->key[q->frame_k];
+			const int pw = f->frame->w, ph = f->frame->h;
+			for (int z = 0; z < 2; z++) {
+				const int64_t fw = z ? CAP(of(sh->side_scale, v[SHF_FRAME_W])) : v[SHF_FRAME_W];
+				const int32_t fh = CAP(sc(ph, fw, pw));
+				int64_t cx = sc(f->cx, fw, pw), cy = sc(f->cy, fw, pw);
+				int64_t cw = sc(f->cx + f->cw, fw, pw) - cx, ch = sc(f->cy + f->ch, fw, pw) - cy;
+				if (cw < 1) cw = 1, cx = cx + 1 > fw ? fw - 1 : cx;
+				if (ch < 1) ch = 1, cy = cy + 1 > fh ? fh - 1 : cy;
+				x[SHF_E_FRAME_W + z] = (int32_t)fw;
+				x[SHF_E_FRAME_H + z] = fh;
+				x[SHF_E_COVER_X + z] = (int32_t)cx;
+				x[SHF_E_COVER_Y + z] = (int32_t)cy;
+				x[SHF_E_WIN_W + z] = CAP(cw);
+				x[SHF_E_WIN_H + z] = CAP(ch);
+			}
+		} else {
+			int64_t ww = v[SHF_COVER_W], wh = v[SHF_COVER_H];
+			if (q->shape_w) ww = sc(wh, q->shape_w, q->shape_h);
+			else if (q->fit == SHF_FIT_NATURAL) ww = of(sh->max_aspect, (int)wh);
+			x[SHF_E_WIN_W] = CAP(ww);
+			x[SHF_E_WIN_H] = CAP(wh);
+			x[SHF_E_WIN_W + 1] = CAP(of(sh->side_scale, x[SHF_E_WIN_W]));
+			x[SHF_E_WIN_H + 1] = CAP(of(sh->side_scale, x[SHF_E_WIN_H]));
+		}
+		const int64_t sel_w = q->frame_k >= 0 ? x[SHF_E_FRAME_W] : x[SHF_E_WIN_W] + 2 * sh->border;
+		const int64_t sel_h = q->frame_k >= 0 ? x[SHF_E_FRAME_H] : x[SHF_E_WIN_H] + 2 * sh->border;
+		if (sel_h > tall) tall = (int)sel_h;
+		if (!wide && sel_w + 2 * v[SHF_GAP] >= w) wide = e->key;
+	}
+#undef CAP
+	/* The layout check: a side cart at least partly on the screen beside the widest selected cart; the carts, the
+	 * ledge and the two lines between the bars, at both text sizes. */
+	if (wide) {
+		snprintf(s->why, sizeof s->why, "Shelf: the selected cart of %s leaves no room for a side cart", wide);
+		return 1;
+	}
+	const int base = w >= 960 && h >= 720;
+	for (int large = 0; large < 2; large++) {
+		const struct shf_bars *b = &shf_bars_at_step[base + large > 2 ? 2 : base + large];
+		struct shf_geo g;
+		shf_place(sv, w, h, b->title_h, h - b->foot_h, b->line_h, tall, &g);
+		if (g.cart_y < b->title_h) why = "the carts reach the title bar";
+		else if (g.bottom > h - b->foot_h) why = sh->name || sh->position ? "the name and place reach the footer" : "the carts reach the footer";
+		if (why) {
+			snprintf(s->why, sizeof s->why, "Shelf at Text size %s: %s", large ? "Large" : "Normal", why);
+			return 1;
+		}
+	}
+	/* The pictures: the slot, then each key's frame, label and slot at both sizes. */
+	static const char *const slot_names[3] = { "back", "front", "plugged" };
+	char name[TP_NAME];
+	for (int i = 0; i < 3; i++) {
+		snprintf(name, sizeof name, THM_ITEM_SLOT, slot_names[i]);
+		if (sh->slot[i] && shelf_img(s, name, sh->slot[i], w, slot_h[i], sh->nearest)) return -1;
+	}
+	static const char *const zname[2] = { SHF_SIZE_SEL, SHF_SIZE_SIDE };
+	for (int k = 0; k < sh->nkeys; k++) {
+		const struct shelf_key *q = &sh->key[k];
+		const int32_t *x = sv->ent[k].e;
+		for (int z = 0; z < 2 && q->frame; z++) {
+			snprintf(name, sizeof name, THM_ITEM_FRAME, sv->ent[k].key, zname[z]);
+			if (shelf_img(s, name, q->frame, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) return -1;
+		}
+		for (int z = 0; z < 2 && q->label && q->label_k == k; z++) {
+			struct tc_img img;
+			snprintf(name, sizeof name, THM_ITEM_LABEL, sv->ent[k].key, zname[z]);
+			if (place(q->label, x[SHF_E_WIN_W + z], x[SHF_E_WIN_H + z], 1, sh->nearest, 255, &img)) return -1;
+			int rc = add_img(s, name, &img);
+			tc_img_free(&img);
+			if (rc) return -1;
+		}
+		for (int i = 0; i < 2; i++) {
+			if (!q->slot[i]) continue;
+			int dh = (int)sc(q->slot[i]->h, w, q->slot[i]->w);
+			snprintf(name, sizeof name, THM_ITEM_SLOT_KEY, sv->ent[k].key, slot_names[i]);
+			if (shelf_img(s, name, q->slot[i], w, dh < 1 ? 1 : dh, sh->nearest)) return -1;
+		}
+	}
+	return 0;
+}
+
 /* One size: the values, pictures and fonts in pack order, then the layout check. 0 built, -1 refused (s->why). */
 static int build_size(struct run *r, struct sized *s)
 {
@@ -1606,6 +1999,10 @@ static int build_size(struct run *r, struct sized *s)
 	snprintf(s->item[0].name, TP_NAME, "%s", THM_ITEM_VALUES);
 	snprintf(s->item[1].name, TP_NAME, "%s", THM_ITEM_META);
 	s->item[0].b = s->item[1].b = NULL;
+	if (r->view_games == GV_SHELF) { /* the Shelf's values right after them */
+		snprintf(s->item[s->n].name, TP_NAME, "%s", THM_ITEM_SHELF);
+		s->item[s->n++].b = NULL;
+	}
 	/* Background: a picture (the size section's, else the theme's) or a tile. */
 	struct ent *bp = size_key(r, w, h, "background.picture"), *bt = theme_key(r, "background.tile");
 	int done = 0;
@@ -1726,6 +2123,12 @@ static int build_size(struct run *r, struct sized *s)
 				if (mine[k]) mine[k]->wide = NULL;
 		}
 	}
+	/* The Shelf: its values, its layout check and its pictures. */
+	if (!bad && r->view_games == GV_SHELF) {
+		int rc = shelf_size(r, s, &s->shelf);
+		if (rc < 0) goto nomem;
+		bad = rc > 0;
+	}
 	/* Artwork: the bars at their opacity over the darkest and the lightest artwork pixel. */
 	if (art && s->have_art && r->bar_opacity > 0) {
 		static const int roles[] = { PR_TEXT, PR_TEXT_DIM, PR_HINT_KEY, PR_WARNING };
@@ -1753,7 +2156,20 @@ static int build_size(struct run *r, struct sized *s)
 	           thm_home_views[r->view_home], r->view_games_word, thm_games_views[r->view_games], w, h, TC_VERSION);
 	s->item[1].b = (uint8_t *)m.b;
 	s->item[1].len = m.n;
-	if (!m.b) goto nomem;
+	if (!m.b) goto nomem_fonts; /* vb is item[0]'s now: freed with the items */
+	if (r->view_games == GV_SHELF && !bad) {
+		uint8_t *sb = malloc(SHF_BYTES(s->shelf.n));
+		long sl = sb ? shf_encode(&s->shelf, sb, SHF_BYTES(s->shelf.n), why, sizeof why) : -1;
+		if (sl < 0) {
+			free(sb);
+			if (!sb) goto nomem_fonts;
+			snprintf(s->why, sizeof s->why, "Shelf values: %s", why);
+			bad = 1;
+		} else {
+			s->item[2].b = sb;
+			s->item[2].len = (size_t)sl;
+		}
+	}
 	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
 	if (bad) return -1;
 	if (s->decoded > MAX_DECODED) {
@@ -1762,8 +2178,9 @@ static int build_size(struct run *r, struct sized *s)
 	}
 	return 0;
 nomem:
-	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
 	free(vb);
+nomem_fonts:
+	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
 	snprintf(s->why, sizeof s->why, "no memory");
 	return -1;
 }
@@ -1987,7 +2404,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 			if (o->strict) refuse(r, "theme.licence = custom needs theme.licence_file");
 			else warn(r, 0, "theme.licence = custom without theme.licence_file");
 		}
-		if (r->view_games != GV_LIST_PREVIEW) r->view_games = GV_LIST_PREVIEW;
+		if (r->view_games == GV_SHELF) shelf_theme(r);
 		check_roles(r);
 		art_coverage(r);
 		/* Pictures under every screen: the whole picture or tile, after dim, with each text colour. */

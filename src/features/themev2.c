@@ -7,7 +7,7 @@
 
 const char *const thm_trole_names[TR_COUNT] = { "title_bar", "home_name", "home_count", "home_info", "home_help", "home_status" };
 const char *const thm_home_views[HV_COUNT] = { "list", "grid", "artwork", "row" };
-const char *const thm_games_views[GV_COUNT] = { "list-preview" };
+const char *const thm_games_views[GV_COUNT] = { "list-preview", "shelf" };
 const char *const thm_words_bars[THM_BARS_COUNT] = { "filled", "none" };
 const char *const thm_words_line[THM_LINE_COUNT] = { "solid", "dotted", "none" };
 const char *const thm_words_row[THM_ROW_COUNT] = { "bar", "rounded", "notched" };

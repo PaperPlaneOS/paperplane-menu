@@ -35,7 +35,7 @@ extern const char *const thm_trole_names[TR_COUNT]; /* theme.txt: font.<name>.* 
 /* The views the menu has, each at version 1. A theme asking for another (or a later version) gets the screen's
  * default view (home list, games list-preview); THM_VIEW_*_ASKED records what it asked for. */
 enum thm_home_view { HV_LIST, HV_GRID, HV_ARTWORK, HV_ROW, HV_COUNT };
-enum thm_games_view { GV_LIST_PREVIEW, GV_COUNT };
+enum thm_games_view { GV_LIST_PREVIEW, GV_SHELF, GV_COUNT }; /* GV_SHELF: the pack holds a "shelf" item (shelfv.h) */
 extern const char *const thm_home_views[HV_COUNT];
 extern const char *const thm_games_views[GV_COUNT];
 /* THM_VIEW_*_ASKED: the asked view was used, or another was asked for (unknown name or version). */

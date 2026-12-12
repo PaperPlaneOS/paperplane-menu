@@ -65,6 +65,8 @@ void test_tdir_list(void);
 void test_themev2(void);
 void test_themev2_hangar(void);
 void test_themepack(void);
+void test_shelfv(void);
+void test_shelfv_place(void);
 void test_themes(void);
 void test_palettes(void);
 void test_hint_rule(void);

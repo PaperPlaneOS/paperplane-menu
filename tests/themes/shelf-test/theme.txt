@@ -1,0 +1,97 @@
+# Shelf test: a theme for trying the Shelf on a device; never shipped. assemble.py (beside this file) draws its pictures
+# and writes the source folder out/shelf-test/ (and out/shelf-test-zoom/ with --launch zoom), each frame's cover
+# rectangle as drawn written over the one here.
+format = 2
+theme.name = Shelf test
+theme.version = 1
+theme.author = PaperPlane tests
+theme.licence = unknown
+theme.credits.1 = Frames, slot and background: drawn by assemble.py
+theme.description = Frames, natural covers, shapes, labels, the slot and its motions, for testing the Shelf.
+
+view.home = list
+view.games = shelf
+
+colour.background = 24180f
+colour.panel = 3a2a1d
+colour.text = f4ede4
+colour.text_dim = cdbca9
+colour.accent = 8a5a1c
+colour.border = a08a70
+colour.line = 7d6a56
+
+background.picture = art/background.png
+background.dim = 0.55
+
+# Bare covers keep their own shape (natural), with a border; frames and shapes use fill.
+shelf.cover.fit = natural
+shelf.cover.anchor = centre
+shelf.cover.max_aspect = 1.8
+shelf.cover.border = 2
+shelf.side.scale = 0.7
+shelf.side.opacity = 0.6
+shelf.ledge = line
+shelf.marker = bar
+shelf.name = on
+shelf.position = on
+shelf.label.name = on
+frame.scale = area
+
+# Grey carts: a GBA label is wide, titles at its top.
+frame.GBA.picture = frames/gba.png
+frame.GBA.cover = 40 44 260 124
+frame.GBA.fit = fill
+frame.GBA.anchor = top
+frame.GB.picture = frames/gb.png
+frame.GB.cover = 34 84 232 204
+frame.GBC.picture = frames/gbc.png
+frame.GBC.cover = 34 96 232 192
+
+# Placeholders: SNES (covers fitted whole, a default label), N64, folders.
+frame.SNES.picture = frames/snes.png
+frame.SNES.cover = 36 30 288 160
+frame.SNES.fit = fit
+frame.SNES.label = frames/snes-label.png
+frame.N64.picture = frames/n64.png
+frame.N64.cover = 50 40 220 160
+frame._folder.picture = frames/folder.png
+frame._folder.cover = 20 44 260 156
+
+# Cover windows without a frame.
+frame.PS.shape = 1:1
+# A disc system: the case zooms to the screen and does not come back out of the slot.
+frame.PS.launch = zoom
+frame.PS.return = none
+frame.MD.shape = 7:10
+
+# The slot is at the top of the screen: carts go up into it.
+shelf.slot.back = frames/slot-back.png
+shelf.slot.front = frames/slot-front.png
+shelf.slot.plugged = frames/slot-plugged.png
+shelf.launch = insert
+shelf.launch.dir = up
+shelf.launch.ms = 200
+shelf.launch.ease = in
+shelf.return = eject
+shelf.return.ms = 220
+
+# Every size: the slot right under the title bar, the carts under the slot.
+shelf.gap = 0.025
+shelf.cover.h = 0.34
+shelf.slot.y = 48px
+
+[size 640x480]
+shelf.frame.w = 224px
+shelf.y = 108px
+
+[size 720x480]
+shelf.frame.w = 224px
+shelf.y = 116px
+
+[size 720x540]
+shelf.frame.w = 259px
+shelf.y = 116px
+
+[size 720x720]
+shelf.frame.w = 324px
+shelf.y = 140px

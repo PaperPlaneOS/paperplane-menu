@@ -54,6 +54,13 @@ def pictures(d):
     for w, h in ((640, 480), (720, 480)):
         png(os.path.join(d, "art", f"screen-{w}x{h}.png"), w, h,
             lambda x, y: (0xF1, 0xE7, 0xD4, 255) if y < 300 or (x + y) % 61 else (0x8D, 0x7F, 0x66, 255))
+    # The Shelf's frames (rounded corners, see-through), a label and slot strips.
+    png(os.path.join(d, "art", "cart.png"), 200, 120, lambda x, y: (0, 0, 0, 0) if min(x, 199 - x) + min(y, 119 - y) < 6 else (150 + x // 4, 150, 170, 255))
+    png(os.path.join(d, "art", "tall.png"), 100, 150, lambda x, y: (90, 90 + y // 3, 100, 255 if x > 2 and y > 2 else 128))
+    png(os.path.join(d, "art", "small.png"), 40, 40, lambda x, y: (200, 60, 60, 255))
+    png(os.path.join(d, "art", "label.png"), 64, 32, lambda x, y: (240, 230, 200, 255) if 4 <= y < 28 else (60, 40, 120, 255))
+    png(os.path.join(d, "art", "slot.png"), 320, 20, lambda x, y: (30, 30, 30, 255) if not (120 <= x < 200 and y > 10) else (0, 0, 0, 0))
+    png(os.path.join(d, "art", "slot-sys.png"), 160, 16, lambda x, y: (60, 30, 30, 255))
 
 
 def source(case, tmp):
@@ -126,6 +133,54 @@ ROLES = ["background", "panel", "text", "text_dim", "line", "border", "warning",
 def roles_of(item):
     """The values item's roles (THM_ROLE + enum pp_role_id) as rrggbb."""
     return {r: "%06x" % struct.unpack_from("<i", item, 20 + 4 * i)[0] for i, r in enumerate(ROLES)}
+
+
+def c_enum(header, name):
+    """An enum's names and values from a header of src/features/ (each NAME, NAME = n or NAME = OTHER + n)."""
+    with open(os.path.join(ROOT, "src", "features", header)) as fh:
+        text = fh.read()
+    body = re.sub(r"/\*.*?\*/", "", re.search(r"enum " + name + r" \{(.*?)\};", text, re.S).group(1), flags=re.S)
+    known, v = {}, -1
+    for item in [i.strip() for i in body.split(",") if i.strip()]:
+        if "=" in item:
+            n, expr = (t.strip() for t in item.split("="))
+            v = sum(known[t] if t in known else int(t) for t in (t.strip() for t in expr.split("+")))
+        else:
+            n, v = item, v + 1
+        known[n] = v
+    return known
+
+
+def shelf(item):
+    """(values by enum shf_v name, {key: entry}) of a PPSHLF1 item (src/features/shelfv.h's layout, its checksum
+    checked). An entry: frame, label, slot (the keys) and every enum shf_e value by name; [size] values as pairs."""
+    V, E = c_enum("shelfv.h", "shf_v"), c_enum("shelfv.h", "shf_e")
+    assert item[:8] == b"PPSHLF1\0"
+    count, n, check = struct.unpack_from("<III", item, 8)
+    assert count == V["SHF_COUNT"] and 1 <= n <= 64
+    h = 2166136261
+    for b in item[20:]:
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    assert h == check, "checksum"
+    vals = struct.unpack_from(f"<{count}i", item, 20)
+    v = {k: vals[i] for k, i in V.items() if i < count}
+    ne, at, ents = E["SHF_E_COUNT"], 20 + 4 * count, {}
+    pairs = ("SHF_E_WIN_W", "SHF_E_WIN_H", "SHF_E_FRAME_W", "SHF_E_FRAME_H", "SHF_E_COVER_X", "SHF_E_COVER_Y")
+    for _ in range(n):
+        keys = [item[at + 16 * j:at + 16 * (j + 1)].rstrip(b"\0").decode() for j in range(4)]
+        e = struct.unpack_from(f"<{ne}i", item, at + 64)
+        ent = {"frame": keys[1], "label": keys[2], "slot": keys[3]}
+        ent.update({k[6:]: (e[i], e[i + 1]) if k in pairs else e[i] for k, i in E.items() if i < ne and k != "SHF_E_COUNT"})
+        ents[keys[0]] = ent
+        at += 64 + 4 * ne
+    assert at == len(item)
+    return v, ents
+
+
+def img_size(b):
+    """A PPIMGZ1 picture's width and height."""
+    assert b[:8] == b"PPIMGZ1\0"
+    return struct.unpack_from("<II", b, 8)
 
 
 def sha(b):
@@ -255,7 +310,7 @@ class Converter(unittest.TestCase):
         code, report, out = self.case("bad")
         self.assertEqual(code, 0, report)
         for text in ("no \"=\"", "a section not understood", "no.such.key: unknown key", "colour.mauve: unknown key",
-                     "view.home = carousel@2", "view.games = shelf@1", "font.body = comic", "chrome.border = 9",
+                     "view.home = carousel@2", "view.games = shelf@2", "font.body = comic", "chrome.border = 9",
                      "move.ms = fast", "picture ../outside.png not a path inside the theme's folder", "art/missing.png missing",
                      "icon.NOPE: no such system", "not-a-picture.png not a PNG or JPEG", "home.bar.opacity = 2",
                      "like = 999x999", "font.title_bar.size = big", "colour.background = 12345", "given again",
@@ -322,6 +377,131 @@ class Converter(unittest.TestCase):
             self.assertEqual(code, 0, report)
             self.assertEqual([ln for ln in report.splitlines() if ln.startswith(("refused", "warning")) and "line" not in ln
                               and "theme.author" not in ln], [], key)
+
+    def test_shelf(self):
+        """The Shelf: the "shelf" item after the values and meta, every entry resolved (frames, natural covers, the
+        border, shapes, fit and anchor, labels, slots), the pictures at their sizes; bad values warned."""
+        code, report, out = self.case("shelf")
+        self.assertEqual(code, 0, report)
+        for text in ("shelf.launch.ms = 30: kept within 80..250 ms (80 is used)", "shelf.return.ms = 900: kept within 80..400 ms (400 is used)",
+                     "picture art/missing-slot.png missing", "frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
+                     "frame.MD.fit = natural: only bare covers", "frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40",
+                     "frame.N64.shape = 70:1: w:h, whole numbers 1..64", "frame.NES.cover without frame.NES.picture",
+                     "frame._settings.picture: no such system", "frame.N64.launch = spin: not one of its words", "Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS"):
+            self.assertIn(text, report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        self.assertEqual(list(items), ["values", "meta", "shelf", "slot/back", "slot/front", "frame/GBA/sel", "frame/GBA/side", "label/GBA/sel",
+                                       "label/GBA/side", "slot/GBA/back", "frame/GB/sel", "frame/GB/side", "frame/_folder/sel",
+                                       "frame/_folder/side", "label/_folder/sel", "label/_folder/side"])
+        tv, _ = values(items["values"])
+        self.assertEqual((tv["THM_VIEW_GAMES"], tv["THM_VIEW_GAMES_ASKED"]), (1, 0))
+        self.assertIn(b"view.games=shelf used=shelf@1\n", items["meta"])
+        v, e = shelf(items["shelf"])
+        self.assertEqual({k: v[k] for k in v if k != "SHF_COUNT"},
+                         {"SHF_FRAME_W": 160, "SHF_COVER_W": 192, "SHF_COVER_H": 144, "SHF_FIT": 2, "SHF_ANCHOR": 1, "SHF_MAX_ASPECT": 1500000,
+                          "SHF_BORDER": 3, "SHF_SIDE_SCALE": 500000, "SHF_SIDE_OPACITY": 250000, "SHF_GAP": 10, "SHF_Y": -1, "SHF_LEDGE": 1,
+                          "SHF_MARKER": 1, "SHF_NAME": 1, "SHF_POSITION": 0, "SHF_LABEL_NAME": 0, "SHF_LAUNCH": 1, "SHF_LAUNCH_DIR": 1,
+                          "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 80, "SHF_LAUNCH_EASE": 2, "SHF_RETURN": 1, "SHF_RETURN_MS": 400,
+                          "SHF_SLOT_Y": -1, "SHF_SLOT": 3, "SHF_SLOT_H": 40})
+        # Every system, then _default and _folder.
+        self.assertEqual(list(e)[-2:], ["_default", "_folder"])
+        self.assertEqual(len(e), len(re.findall(r"X\(\w+\)", self.systems_rk3326())) + 2)
+
+        def want(frame="", label="", slot="", flags=0, fit=0, anchor=1, shape=(0, 0), win=None, fsize=((0, 0), (0, 0)), cover=((0, 0), (0, 0)),
+                 launch=1, ret=1):
+            return {"frame": frame, "label": label, "slot": slot, "FLAGS": flags, "FIT": fit, "ANCHOR": anchor, "SHAPE_W": shape[0],
+                    "SHAPE_H": shape[1], "WIN_W": win[0], "WIN_H": win[1], "FRAME_W": fsize[0], "FRAME_H": fsize[1], "COVER_X": cover[0],
+                    "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret}
+        # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot.
+        self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 1, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
+        # GB: natural asked for a framed system: fill.
+        self.assertEqual(e["GB"], want("GB", fit=0, win=((128, 64), (144, 72)), fsize=((160, 80), (240, 120)), cover=((16, 8), (48, 24))))
+        # GBC: its frame ignored (the rectangle is outside the picture): a natural cover, 1.5 x 144 wide, the side half.
+        self.assertEqual(e["GBC"], want(fit=2, win=((216, 108), (144, 72))))
+        self.assertEqual(e["N64"], e["GBC"])  # its shape refused
+        self.assertEqual(e["SNES"], want(fit=0, win=((192, 96), (144, 72))))  # its own fill: the bare window
+        # A shape: never natural; its own launch (zoom) and return (none) over the theme's insert and eject.
+        self.assertEqual(e["PS"], want(fit=0, shape=(1, 1), win=((144, 72), (144, 72)), launch=2, ret=0))
+        self.assertEqual(e["MD"], want(fit=0, shape=(7, 10), win=((101, 51), (144, 72))))
+        self.assertEqual(e["_folder"], want("_folder", "_folder", win=((128, 64), (144, 72)), fsize=((160, 80), (240, 120)), cover=((16, 8), (48, 24))))
+        self.assertEqual(e["_default"], e["GBC"])
+        sizes = {n: img_size(b) for n, b in items.items() if b[:8] == b"PPIMGZ1\0"}
+        self.assertEqual(sizes, {"slot/back": (640, 40), "slot/front": (640, 40), "frame/GBA/sel": (160, 96), "frame/GBA/side": (80, 48),
+                                 "label/GBA/sel": (128, 64), "label/GBA/side": (64, 32), "slot/GBA/back": (640, 64), "frame/GB/sel": (160, 240),
+                                 "frame/GB/side": (80, 120), "frame/_folder/sel": (160, 240), "frame/_folder/side": (80, 120),
+                                 "label/_folder/sel": (128, 144), "label/_folder/side": (64, 72)})
+        # A size section's lengths: px and fractions of the height.
+        v720, _e = shelf(read_pack(os.path.join(out, "720x480.pack"))["shelf"])
+        self.assertEqual((v720["SHF_Y"], v720["SHF_SLOT_Y"], v720["SHF_LAUNCH_DISTANCE"], v720["SHF_FRAME_W"], v720["SHF_SLOT_H"]), (70, 240, 120, 180, 45))
+
+    def systems_rk3326(self):
+        with open(os.path.join(ROOT, "src", "core", "systems.h")) as fh:
+            return re.search(r"#define PP_SYSTEMS_RK3326\(X\)(.*?)\n#define", fh.read(), re.S).group(1)
+
+    def test_shelf_defaults(self):
+        """view.games = shelf alone: every value its default (DESIGN 6.2), bare covers, no picture; --strict refuses the
+        bare covers."""
+        code, report, out = self.case("shelf-plain")
+        self.assertEqual(code, 0, report)
+        self.assertIn("warning: Shelf: no frame or shape for: GBA GBC GB", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        self.assertEqual(list(items), ["values", "meta", "shelf"])
+        v, e = shelf(items["shelf"])
+        self.assertEqual({k: v[k] for k in v if k != "SHF_COUNT"},
+                         {"SHF_FRAME_W": 320, "SHF_COVER_W": 256, "SHF_COVER_H": 202, "SHF_FIT": 0, "SHF_ANCHOR": 0, "SHF_MAX_ASPECT": 1800000,
+                          "SHF_BORDER": 0, "SHF_SIDE_SCALE": 700000, "SHF_SIDE_OPACITY": 600000, "SHF_GAP": 16, "SHF_Y": -1, "SHF_LEDGE": 0,
+                          "SHF_MARKER": 0, "SHF_NAME": 1, "SHF_POSITION": 1, "SHF_LABEL_NAME": 1, "SHF_LAUNCH": 0, "SHF_LAUNCH_DIR": 0,
+                          "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 200, "SHF_LAUNCH_EASE": 1, "SHF_RETURN": 0, "SHF_RETURN_MS": 220,
+                          "SHF_SLOT_Y": -1, "SHF_SLOT": 0, "SHF_SLOT_H": 0})
+        for k, ent in e.items():
+            self.assertEqual((ent["frame"], ent["label"], ent["slot"], ent["FIT"], ent["WIN_W"], ent["WIN_H"]), ("", "", "", 0, (256, 179), (202, 141)), k)
+        code, report, _out = self.case("shelf-plain", "--strict", key="shelf-plain-strict")
+        self.assertEqual(code, 1)
+        self.assertIn("refused: Shelf: no frame or shape for: GBA", report)
+
+    def test_shelf_default_frame(self):
+        """_default's frame, label, fit and anchor for the systems without a frame; a system's own shape wins; folders
+        never take _default's frame."""
+        code, report, out = self.case("shelf-default")
+        self.assertEqual(code, 0, report)
+        self.assertIn("warning: Shelf: no frame for: GBC GB SGB", report)
+        self.assertNotIn("no frame or shape", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        self.assertEqual([n for n in items if "/" in n], ["frame/GBA/sel", "frame/GBA/side", "frame/_default/sel", "frame/_default/side",
+                                                          "label/_default/sel", "label/_default/side"])
+        _v, e = shelf(items["shelf"])
+        self.assertEqual((e["GB"]["frame"], e["GB"]["label"], e["GB"]["FIT"], e["GB"]["ANCHOR"]), ("_default", "_default", 1, 1))
+        # _default's launch for the systems drawing its frame; the theme's (fade) for the others.
+        self.assertEqual((e["GB"]["LAUNCH"], e["_default"]["LAUNCH"], e["GBA"]["LAUNCH"], e["PS"]["LAUNCH"], e["GB"]["RETURN"]), (2, 2, 0, 0, 0))
+        self.assertEqual((e["GB"]["WIN_W"], e["GB"]["WIN_H"], e["GB"]["FRAME_H"]), (e["_default"]["WIN_W"], e["_default"]["WIN_H"], e["_default"]["FRAME_H"]))
+        self.assertEqual((e["GBA"]["frame"], e["GBA"]["label"], e["GBA"]["FIT"], e["GBA"]["ANCHOR"]), ("GBA", "", 0, 0))
+        self.assertEqual((e["PS"]["frame"], e["PS"]["label"], e["PS"]["SHAPE_W"]), ("", "", 1))
+        self.assertEqual((e["_folder"]["frame"], e["_folder"]["label"]), ("", ""))
+        code, report, _out = self.case("shelf-default", "--strict", key="shelf-default-strict")
+        self.assertEqual(code, 1)
+        self.assertIn("refused: Shelf: no frame for: GBC GB", report)
+
+    def test_shelf_layout(self):
+        """A size whose Shelf does not fit is refused: a selected cart too wide for a side cart, the lines under the
+        footer."""
+        code, report, out = self.case("shelf-layout", sizes=SIZES + ["720x720"])
+        self.assertEqual(code, 0, report)
+        self.assertIn("size 640x480: refused: Shelf: the selected cart of GBA leaves no room for a side cart", report)
+        self.assertIn("size 720x480: refused: Shelf at Text size Normal: the name and place reach the footer", report)
+        self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".pack")), ["720x720.pack"])
+
+    def test_no_shelf_item_without_the_shelf(self):
+        """Shelf keys in a list-preview theme: taken without a warning, but no "shelf" item and no Shelf pictures."""
+        d = source("shelf", os.path.join(self.tmp, "shelf-unused-src"))
+        with open(os.path.join(d, "theme.txt")) as fh:
+            text = fh.read().replace("view.games = shelf\n", "view.games = list-preview\n")
+        with open(os.path.join(d, "theme.txt"), "w") as fh:
+            fh.write(text)
+        code, report, _err = convert(d, os.path.join(self.tmp, "shelf-unused-out"))
+        self.assertEqual(code, 0, report)
+        self.assertEqual(list(read_pack(os.path.join(self.tmp, "shelf-unused-out", "640x480.pack"))), ["values", "meta"])
+        self.assertNotIn("Shelf", report)
+        self.assertNotIn("shelf.", report)
 
     def test_picture(self):
         """--picture: a PNG fitted into a box as a PPIMGZ1 file (scripts/build_previews.py)."""

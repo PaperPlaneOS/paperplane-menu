@@ -5,8 +5,8 @@
  * (scripts/build_theme.py), the device (community themes) and, later, the web app.
  *
  * What it refuses (the theme cannot be chosen): a format above its own, a colour pair under the readability rules,
- * a size limit broken, a source it cannot read; per screen size, a home view whose parts do not fit or overlap
- * (that size only). Everything else degrades to defaults with a warning in the report: unknown keys, bad values,
+ * a size limit broken, a source it cannot read; per screen size, a home view whose parts do not fit or overlap, or
+ * a Shelf whose carts and lines do not fit between the bars (that size only). Everything else degrades to defaults with a warning in the report: unknown keys, bad values,
  * missing pictures. */
 #ifndef THEMEC_H
 #define THEMEC_H
@@ -24,7 +24,7 @@ struct tc_opts {
 	const char *strings;        /* the layout check's strings (ppthemec(1) --strings), or NULL: English */
 	const char *cjk_font;       /* with cjk_cps: Chinese atlases (PPFONT2) of those code points */
 	const char *cjk_cps;
-	int strict;                 /* our build: author and licence required, every size and every system's art */
+	int strict;                 /* our build: author and licence required, every size, every system's art and frame */
 	int stamp;                  /* OUT/stamp: each file read, its size and modification time ("- -": named, not there) */
 	int copy_texts;             /* OUT/theme.txt and the licence file */
 	const char *report;         /* the report's file (NULL: standard output) */

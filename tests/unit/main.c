@@ -41,6 +41,8 @@ int main(void)
 	test_themev2();
 	test_themev2_hangar();
 	test_themepack();
+	test_shelfv();
+	test_shelfv_place();
 	test_themes();
 	test_palettes();
 	test_hint_rule();

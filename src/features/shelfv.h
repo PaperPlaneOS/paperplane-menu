@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the Shelf's values (PPSHLF1), the "shelf" item of a theme's pack (themepack.h), present when the
+ * theme's game-list view is the Shelf (themev2.h GV_SHELF). Pure: no I/O. Shared with the theme converter
+ * (tools/themec), which resolves every key for one screen size and writes the item with shf_encode; the menu reads it
+ * with shf_decode.
+ *
+ * The values hold what the Shelf draws with (sizes in pixels of the pack's screen, opacities and the cover's widest
+ * shape in millionths, THM_MILLION) and one entry for every key the menu may ask for: each system the converter
+ * knows (systems.h), "_default" (a system the converter did not know) and "_folder" (a folder in a game list). An
+ * entry is resolved whole: its frame (its own, else "_default"'s), its cover window at the selected and the side size,
+ * its fit and crop, its default label and its slot pictures, each naming the pack item it comes from.
+ *
+ * The item, little-endian:
+ *   0    8                   "PPSHLF1\0"
+ *   8    4                   SHF_COUNT, the number of values
+ *   12   4                   n, the number of entries (1..SHF_MAX_ENTRIES)
+ *   16   4                   FNV-1a (32 bit) of every byte after this field
+ *   20   4 x SHF_COUNT       the values, int32, in enum shf_v's order
+ *   then n entries of SHF_ENTRY_BYTES: key, frame_key, label_key, slot_key (SHF_KEY bytes each: 1..SHF_KEY-1 of
+ *   A-Z a-z 0-9 _, then NULs; all NULs: none), then SHF_E_COUNT int32 in enum shf_e's order.
+ * Refused whole: another magic, a count, the checksum, or a value out of its range (shf_check). */
+#ifndef PP_SHELFV_H
+#define PP_SHELFV_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define SHF_MAGIC "PPSHLF1\0"
+#define SHF_KEY 16
+#define SHF_MAX_ENTRIES 64
+#define SHF_DEFAULT_KEY "_default"
+#define SHF_FOLDER_KEY "_folder"
+
+/* The pack's items of the Shelf (themepack.h). {key} an entry's frame_key, label_key or slot_key; {size} "sel" (the
+ * selected cart) or "side" (the others, shf side scale). */
+#define THM_ITEM_SHELF "shelf"
+#define THM_ITEM_FRAME "frame/%s/%s"     /* PPIMGZ1 with alpha: the frame at the selected or the side size */
+#define THM_ITEM_LABEL "label/%s/%s"     /* PPIMGZ1: the default label, filling the cover window at that size */
+#define THM_ITEM_SLOT "slot/%s"          /* "back", "front", "plugged": a strip as wide as the screen */
+#define THM_ITEM_SLOT_KEY "slot/%s/%s"   /* {key}, then "back" or "front": a system's own slot */
+#define SHF_SIZE_SEL "sel"
+#define SHF_SIZE_SIDE "side"
+
+/* The words of the Shelf's keys, each list in its enum's order (theme.txt values). */
+enum { SHF_FIT_FILL, SHF_FIT_FIT, SHF_FIT_NATURAL, SHF_FIT_COUNT };       /* shelf.cover.fit, frame.<SYS>.fit */
+enum { SHF_ANCHOR_CENTRE, SHF_ANCHOR_TOP, SHF_ANCHOR_COUNT };            /* shelf.cover.anchor, frame.<SYS>.anchor */
+enum { SHF_LEDGE_LINE, SHF_LEDGE_NONE, SHF_LEDGE_COUNT };                /* shelf.ledge */
+enum { SHF_MARKER_BAR, SHF_MARKER_NONE, SHF_MARKER_COUNT };              /* shelf.marker */
+enum { SHF_LAUNCH_FADE, SHF_LAUNCH_INSERT, SHF_LAUNCH_ZOOM, SHF_LAUNCH_COUNT }; /* shelf.launch */
+enum { SHF_DIR_DOWN, SHF_DIR_UP, SHF_DIR_COUNT };                        /* shelf.launch.dir */
+enum { SHF_EASE_LINEAR, SHF_EASE_IN, SHF_EASE_OUT, SHF_EASE_IN_OUT, SHF_EASE_COUNT }; /* shelf.launch.ease */
+enum { SHF_RETURN_NONE, SHF_RETURN_EJECT, SHF_RETURN_COUNT };            /* shelf.return */
+extern const char *const shf_words_fit[SHF_FIT_COUNT];
+extern const char *const shf_words_anchor[SHF_ANCHOR_COUNT];
+extern const char *const shf_words_ledge[SHF_LEDGE_COUNT];
+extern const char *const shf_words_marker[SHF_MARKER_COUNT];
+extern const char *const shf_words_launch[SHF_LAUNCH_COUNT];
+extern const char *const shf_words_dir[SHF_DIR_COUNT];
+extern const char *const shf_words_ease[SHF_EASE_COUNT];
+extern const char *const shf_words_return[SHF_RETURN_COUNT];
+
+/* The launch motion's length, ms: the converter clamps shelf.launch.ms into this (it never delays a game: the motion
+ * runs while the game starts, main.c). The return motion's. */
+#define SHF_LAUNCH_MS_MIN 80
+#define SHF_LAUNCH_MS_MAX 250
+#define SHF_RETURN_MS_MIN 80
+#define SHF_RETURN_MS_MAX 400
+/* shelf.slot.* present (SHF_SLOT's bits), and an entry's own slot pictures (SHF_E_FLAGS). */
+#define SHF_SLOT_BACK 1
+#define SHF_SLOT_FRONT 2
+#define SHF_SLOT_PLUGGED 4
+/* SHF_Y, SHF_LAUNCH_DISTANCE, SHF_SLOT_Y not given: the menu places them (shf_place). */
+#define SHF_AUTO (-1)
+
+enum shf_v {
+	SHF_FRAME_W,          /* shelf.frame.w: the selected frame's width (the converter scales frames to it) */
+	SHF_COVER_W, SHF_COVER_H, /* shelf.cover.w/.h: a bare cover's window at the selected size */
+	SHF_FIT, SHF_ANCHOR,  /* shelf.cover.fit/.anchor: SHF_FIT_*, SHF_ANCHOR_* (an entry holds its own, resolved) */
+	SHF_MAX_ASPECT,       /* shelf.cover.max_aspect, millionths (natural covers) */
+	SHF_BORDER,           /* shelf.cover.border: 0..4 px round bare covers, colour border */
+	SHF_SIDE_SCALE,       /* shelf.side.scale, millionths: the side carts' size against the selected one */
+	SHF_SIDE_OPACITY,     /* shelf.side.opacity, millionths */
+	SHF_GAP,              /* shelf.gap: between carts, px */
+	SHF_Y,                /* shelf.y: the selected cart's top, px; SHF_AUTO: centred (shf_place) */
+	SHF_LEDGE, SHF_MARKER,    /* SHF_LEDGE_*, SHF_MARKER_* */
+	SHF_NAME, SHF_POSITION, SHF_LABEL_NAME, /* shelf.name, shelf.position, shelf.label.name: 0 or 1 */
+	SHF_LAUNCH, SHF_LAUNCH_DIR,               /* SHF_LAUNCH_*, SHF_DIR_* (an entry holds its own launch, resolved) */
+	SHF_LAUNCH_DISTANCE,  /* shelf.launch.distance, px; SHF_AUTO: until the cover window is in the slot */
+	SHF_LAUNCH_MS,        /* SHF_LAUNCH_MS_MIN..MAX */
+	SHF_LAUNCH_EASE,      /* SHF_EASE_* */
+	SHF_RETURN,           /* SHF_RETURN_* (an entry holds its own, resolved) */
+	SHF_RETURN_MS,        /* SHF_RETURN_MS_MIN..MAX */
+	SHF_SLOT_Y,           /* shelf.slot.y: the slot strip's top, px; SHF_AUTO: below the row (shf_place) */
+	SHF_SLOT,             /* SHF_SLOT_* bits: which of shelf.slot.back/.front/.plugged the pack holds */
+	SHF_SLOT_H,           /* the slot strips' height at this size, px (0: none) */
+	SHF_COUNT
+};
+
+/* An entry's values. Sizes [0] are the selected cart's, [1] the side carts' (frame and window scaled by the side
+ * scale, each rounded to the pixel). */
+enum shf_e {
+	SHF_E_FLAGS,          /* SHF_SLOT_BACK / SHF_SLOT_FRONT: the entry's slot_key pictures */
+	SHF_E_FIT, SHF_E_ANCHOR, /* resolved: frame.<SYS>.fit/.anchor, else shelf.cover.*; a frame or a shape: never natural */
+	SHF_E_SHAPE_W, SHF_E_SHAPE_H, /* frame.<SYS>.shape = w:h, 0:0 none (ignored with a frame) */
+	SHF_E_WIN_W, SHF_E_WIN_H = SHF_E_WIN_W + 2,   /* the cover window [size]: natural, the widest a cover may be */
+	SHF_E_FRAME_W = SHF_E_WIN_H + 2, SHF_E_FRAME_H = SHF_E_FRAME_W + 2, /* the frame picture [size]; 0: no frame */
+	SHF_E_COVER_X = SHF_E_FRAME_H + 2, SHF_E_COVER_Y = SHF_E_COVER_X + 2, /* the window's place in the frame [size] */
+	SHF_E_LAUNCH = SHF_E_COVER_Y + 2, /* resolved: frame.<SYS>.launch, else shelf.launch (SHF_LAUNCH_*) */
+	SHF_E_RETURN,         /* resolved: frame.<SYS>.return, else shelf.return (SHF_RETURN_*) */
+	SHF_E_COUNT
+};
+
+struct shf_entry {
+	char key[SHF_KEY];       /* the system's folder name, SHF_DEFAULT_KEY or SHF_FOLDER_KEY */
+	char frame_key[SHF_KEY]; /* the frame's items (THM_ITEM_FRAME), "" none */
+	char label_key[SHF_KEY]; /* the default label's items (THM_ITEM_LABEL), "" none: the menu draws one */
+	char slot_key[SHF_KEY];  /* its own slot's items (THM_ITEM_SLOT_KEY), "" none: the theme's slot */
+	int32_t e[SHF_E_COUNT];
+};
+
+struct shf_values {
+	int32_t v[SHF_COUNT];
+	int n;
+	struct shf_entry ent[SHF_MAX_ENTRIES];
+};
+
+#define SHF_HEAD 20
+#define SHF_ENTRY_BYTES (4 * SHF_KEY + 4 * SHF_E_COUNT)
+#define SHF_BYTES(n) (SHF_HEAD + 4 * SHF_COUNT + (size_t)(n) * SHF_ENTRY_BYTES)
+
+/* The entry of key, else SHF_DEFAULT_KEY's, else NULL (a pack without entries is refused by shf_check). */
+const struct shf_entry *shf_entry(const struct shf_values *s, const char *key);
+/* 0 when every value and entry is in range, else -1 with why set. Pure. */
+int shf_check(const struct shf_values *s, char *why, size_t whylen);
+/* The item's bytes into out (SHF_BYTES(s->n), len at least that): its length, or -1 when short or refused. */
+long shf_encode(const struct shf_values *s, uint8_t *out, size_t len, char *why, size_t whylen);
+/* The item read back: 0, or -1 with *s cleared and why set. */
+int shf_decode(struct shf_values *s, const uint8_t *b, size_t len, char *why, size_t whylen);
+
+/* The screen's bars and body line for the Shelf's placement, at a text size step (draw.h PP_STEP_*): the menu's
+ * layout (layout.c pp_layout_make) for that step. The converter checks the Shelf against these; the menu's unit tests
+ * check them against pp_layout_make. */
+struct shf_bars { int title_h, foot_h, line_h; };
+extern const struct shf_bars shf_bars_at_step[3];
+
+/* Where the Shelf's parts go on a w x h screen between the bars (top: the title bar's bottom, bottom: the footer's
+ * top), the body font's line line_h, for carts of the tallest selected height tall (frame or window, border
+ * included): the selected cart's top, the ledge's line, the name's and the place's lines (each line_h high; -1 when
+ * not drawn), the slot strip's top. Values given win (SHF_Y, SHF_SLOT_Y); otherwise the cart, the ledge and the two
+ * lines are centred between the bars, and the slot goes right under the lines. Pure. */
+struct shf_geo { int cart_y, ledge_y, name_y, place_y, slot_y, bottom; };
+void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, int line_h, int tall, struct shf_geo *out);
+/* The ledge's height (SHF_LEDGE_LINE) and the gaps the placement uses, px. */
+#define SHF_LEDGE_PX 3
+#define SHF_LINE_GAP 8
+
+/* The cover cache's size folder for an entry's selected window (covers.c, the media helper's request): e.g.
+ * "259x146-fill-centre", "natural-202-1.8". 0, or -1 when out does not hold it. */
+int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, char *out, size_t len);
+
+#endif

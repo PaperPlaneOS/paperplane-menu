@@ -1,0 +1,5 @@
+# The Shelf with nothing but the view: every value its default, every cover bare.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
