@@ -216,7 +216,7 @@ void pp_tdir_list(void)
 	while (d && n < PP_TDIR_MAX && (e = readdir(d))) {
 		if (!pp_theme_id_ok(e->d_name) || pp_theme_is_builtin(e->d_name)) continue; /* ".", "..", other names */
 		char path[600];
-		snprintf(path, sizeof path, "%s/%s/theme.txt", root, e->d_name);
+		snprintf(path, sizeof path, "%s/%.32s/theme.txt", root, e->d_name); /* an id is at most 32 characters */
 		int fd = open(path, O_RDONLY | O_CLOEXEC);
 		if (fd < 0) continue;
 		struct stat st;
@@ -232,8 +232,8 @@ void pp_tdir_list(void)
 				}
 				pp_tdir_name_scan(text, got, name, sizeof name);
 			}
-			snprintf(t[n].id, sizeof t[n].id, "%s", e->d_name);
-			snprintf(t[n].name, sizeof t[n].name, "%s", name[0] ? name : e->d_name);
+			snprintf(t[n].id, sizeof t[n].id, "%.32s", e->d_name);
+			snprintf(t[n].name, sizeof t[n].name, "%.*s", (int)sizeof t[n].name - 1, name[0] ? name : e->d_name);
 			n++;
 		}
 		close(fd);
