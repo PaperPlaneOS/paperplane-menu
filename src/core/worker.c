@@ -30,6 +30,7 @@
 #include "platform.h"
 #include "psp_sa.h"
 #include "theme.h"
+#include "themes_dir.h"
 #include "tz.h"
 #include "lang.h"
 #include "cellfont.h"
@@ -801,6 +802,7 @@ static void *worker_main(void *arg)
 
 	uint64_t t_set = pp_now_ms();
 	int read = load_settings(root, &set);
+	if (!pp_theme_is_builtin(set.theme)) pp_tdir_saved(set.theme); /* a community theme: its source there or not */
 	pp_startup.theme_saved = (read & PP_READ_THEME) != 0;
 	pp_startup.language_saved = (read & PP_READ_LANGUAGE) != 0;
 	/* The language's catalogue before the first screen with text (lang.h): English reads nothing. */

@@ -26,6 +26,7 @@
 #include "files_screen.h"
 #include "gfx_rows.h"
 #include "idle.h"
+#include "themes_dir.h"
 #include "hotkeys.h"
 #include "input.h"
 #include "input_test.h"
@@ -2294,6 +2295,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * The helper goes first, and is waited for: RetroArch opens the same PCM. */
 	pp_uisound_release_begin("game");
 	pp_media_shutdown("game");
+	pp_ui_themes_stop(); /* never a community theme's build while a game runs (themes_dir.h) */
 	log_latency("game_launch");
 	if (req) {
 		char extra[40] = "";
@@ -2723,6 +2725,7 @@ static void finish(const char *request)
 	pp_usc_stop("exit");
 	pp_fsc_abort(1000);
 	pp_media_shutdown("exit");
+	pp_ui_themes_stop();
 	pp_uisound_release("exit", UISOUND_EXIT_GRACE_MS); /* the A of Power off or Restart plays to its end */
 	pp_ports_mounts_exit(); /* PaperPlane unmounts GAMES next: nothing of a port's left on it (ports.h) */
 	if (pp_chip->sleep_tests) {
@@ -4223,6 +4226,11 @@ static int next_timeout(uint64_t now)
 	if (g_osd_until && g_osd_until < next) next = g_osd_until;
 	if (g_flush_due && g_flush_due < next) next = g_flush_due;
 	if (pp_ui_is_loading() && now + 100 < next) next = now + 100;
+	if (g_settings_loaded && pp_ui_themes_idle_wanted()) { /* a chosen community theme's check, once idle */
+		uint64_t t = idle_now(), due = g_idle.last_input_ms + PP_TDIR_IDLE_MS;
+		uint64_t at = now + (due > t ? idle_to_ms(due - t) : 0);
+		if (at < next) next = at;
+	}
 	if (!g_idle.screen_off && !g_idle.saver && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */
 	int media = pp_media_timeout(now);
 	if (media >= 0 && now + (uint64_t)media < next) next = now + (uint64_t)media;
@@ -4560,6 +4568,10 @@ int main(void)
 			if (g_idle.screen_off) enter_sleep("button_after_files");
 			dirty = 1;
 		} else if (g_settings_loaded) idle_tick();
+		/* A chosen community theme's source compared with its build once the menu has been idle a while (themes_dir.h). */
+		if (g_settings_loaded && pp_ui_themes_idle_wanted() && idle_now() - g_idle.last_input_ms >= PP_TDIR_IDLE_MS)
+			pp_ui_themes_idle();
+		if (pp_ui_themes_poll()) dirty = 1;
 		if (!g_idle.screen_off && pp_wsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_bsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;

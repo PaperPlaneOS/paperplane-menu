@@ -142,6 +142,16 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 int pp_ui_animating(void);
 int pp_ui_anim_moves(void);
 int pp_ui_theme_settled(void);
+/* Community themes (themes_dir.h), from the main loop. pp_ui_themes_poll: each build job's end taken (a test boot logs
+ * theme_build, or theme_check for a build found current); the chosen theme takes over from the next frame; 1 when any
+ * ended (redraw). pp_ui_themes_idle_wanted: the chosen community theme's build is still to be compared with its source
+ * this run (never on the TV); pp_ui_themes_idle: that, now (main.c calls it after PP_TDIR_IDLE_MS with no key, never
+ * before the settings are in nor while a game runs). pp_ui_themes_stop: a game's launch or the menu's exit: the job
+ * under way ends (the converter killed); a chosen theme's job is done again once idle after the game. */
+int pp_ui_themes_poll(void);
+int pp_ui_themes_idle_wanted(void);
+void pp_ui_themes_idle(void);
+void pp_ui_themes_stop(void);
 
 /* Host tests: the layout's rules and every screen's at 720x540, 720x480 and the sizes to come, at the
  * steps used there, one line each on stdout ("layout_check 720x540 step 1 (Normal) ok", "layout_check

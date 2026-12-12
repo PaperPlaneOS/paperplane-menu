@@ -215,6 +215,17 @@ static void note_file(struct run *r, const char *rel, const struct stat *st)
 	r->source_bytes += (long long)st->st_size;
 }
 
+/* A file a key names that is not there: in the stamp as "- - <path>", so adding it later makes the build stale. */
+static void note_missing(struct run *r, const char *rel)
+{
+	for (int i = 0; i < r->nfiles; i++)
+		if (!strcmp(r->files[i].rel, rel)) return;
+	if (r->nfiles == MAX_FILES) return;
+	struct file *f = &r->files[r->nfiles++];
+	snprintf(f->rel, sizeof f->rel, "%s", rel);
+	f->size = f->mtime = -1;
+}
+
 /* A file of the source folder, read whole: every part of its path a real folder or file (no symbolic links), at most
  * max bytes. NULL with why set. */
 static uint8_t *read_rel(struct run *r, const char *rel, size_t max, size_t *len, char *why, size_t whylen)
@@ -237,6 +248,7 @@ static uint8_t *read_rel(struct run *r, const char *rel, size_t max, size_t *len
 		at += n;
 		path[at] = 0;
 		if (lstat(path, &st)) {
+			note_missing(r, rel);
 			snprintf(why, whylen, "missing");
 			return NULL;
 		}
@@ -2087,7 +2099,10 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	}
 	if (code == TC_BUILT && o->stamp) {
 		struct buf st = { 0 };
-		for (int i = 0; i < r->nfiles; i++) buf_printf(&st, "%lld %lld %s\n", r->files[i].size, r->files[i].mtime, r->files[i].rel);
+		for (int i = 0; i < r->nfiles; i++) {
+			if (r->files[i].size < 0) buf_printf(&st, "- - %s\n", r->files[i].rel);
+			else buf_printf(&st, "%lld %lld %s\n", r->files[i].size, r->files[i].mtime, r->files[i].rel);
+		}
 		if (!st.b || write_out(out, "stamp", st.b, st.n)) code = TC_USAGE;
 		free(st.b);
 	}

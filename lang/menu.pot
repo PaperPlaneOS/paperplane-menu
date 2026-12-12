@@ -857,6 +857,14 @@ msgid "Download over Wi-Fi"
 msgstr ""
 
 #: src/core/ui.c
+msgid "Preparing..."
+msgstr ""
+
+#: src/core/ui.c
+msgid "Can't open theme"
+msgstr ""
+
+#: src/core/ui.c
 #, c-format
 msgid "%lld MB used of %lld MB"
 msgstr ""

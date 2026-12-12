@@ -859,6 +859,14 @@ msgid "Download over Wi-Fi"
 msgstr "Descargar por Wi-Fi"
 
 #: src/core/ui.c
+msgid "Preparing..."
+msgstr "Preparando..."
+
+#: src/core/ui.c
+msgid "Can't open theme"
+msgstr "No se puede abrir el tema"
+
+#: src/core/ui.c
 #, c-format
 msgid "%lld MB used of %lld MB"
 msgstr "%lld MB usados de %lld MB"

@@ -122,27 +122,32 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
 /* A theme id as settings.txt holds it: 1..PP_THEME_ID_MAX of a-z 0-9 "-". */
 int pp_theme_id_ok(const char *id);
+/* 1 for a theme built into the image (Hangar's two, Art Book Next, Pixel); any other id is a community theme's
+ * (themes_dir.h). */
+int pp_theme_is_builtin(const char *id);
 /* 1 for Hangar - List and Hangar - Grid (built in, no pack). */
 int pp_theme_is_hangar(const char *id);
 /* The theme's name as Settings shows it: a built-in theme's ("Hangar - List"; Pixel's translated, a working name), in
- * this one place and, where translated, in the catalogues; "" for an id the menu does not know. */
+ * this one place and, where translated, in the catalogues; a community theme's theme.name (themes_dir.h pp_tdir_name);
+ * "" for an id the menu does not know. */
 const char *pp_theme_name(const char *id);
 /* The built-in themes' folders on the image, each named by its id (scripts/make_frontend.py); PP_THEMES_DIR on the
  * host. A build without a theme (scripts/frontend.sh PP_ART_BOOK_NEXT=0, PP_PIXEL=0, PP_NONCOMMERCIAL=0) has no folder
  * of it. */
 #define PP_THEMES_DIR "/frontend/paperplane/themes"
-/* A theme's folder of packs ("<dir>/<id>", its <W>x<H>.pack in it); "" for Hangar and for an id the menu does not
- * know. */
+/* A theme's folder of packs ("<dir>/<id>", its <W>x<H>.pack in it; a community theme's build folder,
+ * themes_dir.h); "" for Hangar and for an id the menu does not know. */
 const char *pp_theme_dir(const char *id);
-/* 1 when a theme cannot be shown: an id the menu does not know, or a theme whose folder is missing. The Theme setting
- * then skips it, and a saved one shows as Hangar - List, the screen it gives without its folder. A built-in theme
- * with a folder is offered until pp_themes_look. */
+/* 1 when a theme cannot be shown: an id the menu does not know, a built-in theme whose folder is missing, or a
+ * community theme whose source is not on the card (themes_dir.h pp_tdir_present). The Theme setting then skips it,
+ * and a saved one shows as Hangar - List, the screen it gives without its folder. A built-in theme with a folder is
+ * offered until pp_themes_look. */
 int pp_theme_absent(const char *id);
 /* Once, after the first frame (main.c): one stat of each built-in theme's folder. On the host without PP_THEMES_DIR
  * every theme is offered (the tests' default). */
 void pp_themes_look(void);
-/* The themes Settings offers, in order (Hangar - List, Hangar - Grid, Art Book Next, Pixel; absent ones skipped):
- * how many, and the id of the i-th. */
+/* The themes Settings offers, in order (Hangar - List, Hangar - Grid, Art Book Next, Pixel, absent ones skipped; then
+ * the community themes listed, by name: themes_dir.h): how many, and the id of the i-th. */
 int pp_theme_count(void);
 const char *pp_theme_at(int i);
 /* The theme in force: s->theme, or Hangar - List when that one is absent. */

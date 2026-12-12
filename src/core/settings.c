@@ -11,6 +11,7 @@
 #include "lang.h"
 #include "settings.h"
 #include "theme.h"
+#include "themes_dir.h"
 #include "tz.h"
 
 /* What Left and Right step through, in order. In the screen list "never" (0) comes last; the sleep list has no
@@ -344,6 +345,8 @@ const char *pp_setting_label(enum pp_setting_id id)
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
 
+int pp_theme_is_builtin(const char *id) { return builtin(id) >= 0; }
+
 int pp_theme_is_hangar(const char *id)
 {
 	int b = builtin(id);
@@ -353,7 +356,7 @@ int pp_theme_is_hangar(const char *id)
 const char *pp_theme_name(const char *id)
 {
 	int b = builtin(id);
-	if (b < 0) return "";
+	if (b < 0) return pp_tdir_name(id); /* a community theme's theme.name, as its author wrote it */
 	return g_builtin[b].translated ? pp_tr(g_builtin[b].name) : g_builtin[b].name;
 }
 
@@ -361,7 +364,8 @@ const char *pp_theme_dir(const char *id)
 {
 	static char dirs[BUILTIN_COUNT][512];
 	int b = builtin(id);
-	if (b < 0 || g_builtin[b].hangar) return "";
+	if (b < 0) return pp_tdir_build_dir(id);
+	if (g_builtin[b].hangar) return "";
 	if (!dirs[b][0]) {
 		const char *root = getenv("PP_THEMES_DIR");
 		snprintf(dirs[b], sizeof dirs[b], "%s/%s", root && *root ? root : PP_THEMES_DIR, id);
@@ -373,7 +377,7 @@ static int g_absent[BUILTIN_COUNT];
 int pp_theme_absent(const char *id)
 {
 	int b = builtin(id);
-	return b < 0 || g_absent[b];
+	return b < 0 ? !pp_tdir_present(id) : g_absent[b];
 }
 
 void pp_themes_look(void)
@@ -393,14 +397,14 @@ int pp_theme_count(void)
 {
 	int n = 0;
 	for (int b = 0; b < BUILTIN_COUNT; b++) n += !g_absent[b];
-	return n;
+	return n + pp_tdir_count();
 }
 
 const char *pp_theme_at(int i)
 {
 	for (int b = 0; b < BUILTIN_COUNT; b++)
 		if (!g_absent[b] && i-- == 0) return g_builtin[b].id;
-	return PP_THEME_HANGAR_LIST;
+	return i < pp_tdir_count() ? pp_tdir_at(i) : PP_THEME_HANGAR_LIST;
 }
 
 const char *pp_theme_shown(const struct pp_settings *s) { return pp_theme_absent(s->theme) ? PP_THEME_HANGAR_LIST : s->theme; }

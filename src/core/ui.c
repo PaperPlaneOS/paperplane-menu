@@ -26,6 +26,7 @@
 #include "testlog.h"
 #include "theme.h"
 #include "theme_picker.h"
+#include "themes_dir.h"
 #include "ui.h"
 #include "ui_colours.h"
 #include "wifi.h"
@@ -370,7 +371,7 @@ static int settings_check(char *why, size_t whylen)
 	static const char *const hints[] = { N_("Manage files on the card"), N_("Copy files over Wi-Fi"), N_("Saved settings in use"),
 	                                     N_("Defaults in use"), SSH_HINT, RESUME_HINT, N_("Download over Wi-Fi"), HINT_FROM_KEY,
 	                                     HINT_FROM_SCREEN_OFF, HINT_NEEDS_SCREEN_OFF, HINT_FROM_SLEEP, HINT_FROM_SAVER,
-	                                     HINT_SAVER_SOUND, HINT_NEEDS_SAVER };
+	                                     HINT_SAVER_SOUND, HINT_NEEDS_SAVER, N_("Preparing..."), N_("Can't open theme") };
 	PP_LAYOUT_RULE(LAY.lh <= (HINT_COLS - 1) * BODY_CW, "Settings: the info icon reaches its hint");
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
@@ -769,6 +770,7 @@ static void open_settings(void)
 	if (ui.time_auto < 0 && pp_time_auto_available()) ui.time_auto = pp_time_auto_read();
 	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
 	pp_portmaster_check(); /* one stat on GAMES: the Install PortMaster row */
+	pp_tdir_list(); /* the community themes on the card: Theme's values (themes_dir.h) */
 	pp_bt_row_poll(pp_now_ms(), 1); /* the row's value now (tmpfs), then every PP_BT_ROW_POLL_MS while it shows */
 	/* The network services' rows: their switches (two small files on GAMES) and run files, then every
 	 * NSC_ROW_POLL_MS while Network shows. */
@@ -1253,22 +1255,28 @@ static void draw_langpick(void)
 
 /* ---- The theme in force, and the systems page drawn from its pack (carousel.h) ---- */
 
-/* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown); on
- * the TV Hangar's, List where chosen, else Grid: themes have no pack at the TV's size (pp_ui_resized), so every screen
+/* A community theme just chosen in Settings (themes_dir.h), while its build is checked and, where missing or older than
+ * its source, made: the theme drawn before it, which the screens keep until the chosen theme's build is in (it then
+ * takes over, as a theme change does) or refused (then Hangar - List's look while it stays chosen). "" otherwise. */
+static char g_keep[PP_THEME_ID_MAX + 4];
+/* The chosen community theme's build compared with its source: once, the first time the menu is idle after the start
+ * (pp_ui_themes_idle), and again once idle after a job a game's launch ended (pp_ui_themes_stop). */
+static int g_tdir_idle_done;
+
+/* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown; a
+ * community theme refused this run too; the theme kept while a chosen community theme is prepared: g_keep); on the
+ * TV Hangar's, List where chosen, else Grid: themes have no pack at the TV's size (pp_ui_resized), so every screen
  * there is Hangar's, with Background, Accent colour and Font where they are not Theme (pp_ui_body_font). */
 static const char *theme_id(void)
 {
 	if (!ui.set) return PP_THEME_HANGAR_LIST;
 	const char *id = pp_theme_shown(ui.set);
+	if (!pp_theme_is_builtin(id)) {
+		if (g_keep[0]) id = pp_theme_absent(g_keep) ? PP_THEME_HANGAR_LIST : g_keep;
+		else if (pp_tdir_refused(id)) id = PP_THEME_HANGAR_LIST;
+	}
 	if (g_on_tv) return strcmp(id, PP_THEME_HANGAR_LIST) ? PP_THEME_HANGAR_GRID : PP_THEME_HANGAR_LIST;
 	return id;
-}
-
-int pp_ui_body_font(void)
-{
-	if (!ui.set) return PP_FONT_UBUNTU;
-	if (g_on_tv && ui.set->font == PP_SET_THEME) return PP_FONT_UBUNTU; /* Hangar's own font */
-	return pp_settings_body_font(ui.set);
 }
 
 /* The title bar's text in a theme's font and case (chrome_sync): font NULL while it is not in (or the theme has none),
@@ -1289,6 +1297,15 @@ static int pack_state_of(const char *dir)
 	return cr_state();
 }
 static int pack_state(void) { return pack_state_of(pack_dir()); }
+
+int pp_ui_body_font(void)
+{
+	if (!ui.set) return PP_FONT_UBUNTU;
+	if (g_on_tv && ui.set->font == PP_SET_THEME) return PP_FONT_UBUNTU; /* Hangar's own font */
+	if (g_keep[0] && ui.set->font == PP_SET_THEME) /* the theme kept meanwhile: its body font */
+		return pack_dir() && pack_state() == CR_READY ? cr_values()->v[THM_FONT_BODY] : PP_FONT_UBUNTU;
+	return pp_settings_body_font(ui.set);
+}
 
 /* The home view in force (themev2.h enum thm_home_view): Hangar's list or grid; a theme's from its pack's values once
  * read (a refused pack: the list, Hangar - List's look); HV_COUNT while they are not read yet. */
@@ -1412,6 +1429,7 @@ int pp_ui_theme_settled(void)
 	if (g_pick.on) /* the picker: a theme's first screen in while it is selected (picker_preload) */
 		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
+	if (ui.set && pp_tdir_preparing(ui.set->theme)) return 0; /* a community theme's build checked or made */
 	if (pack_state() == CR_LOADING) return 0;
 	if (pack_state() == CR_READY && ui.theme_known && chrome_items_wanted()) { /* the chrome's picture and title font in */
 		cr_chrome_request();
@@ -1535,6 +1553,24 @@ static void hk_dialog_key(enum pp_btn b)
 	ui.overlay = OV_NONE;
 	if (atomic_load(&pp_startup.card) != CARD_READY) pp_ui_banner(T("Card not ready"));
 	else hk_store_to(changed, all & ~(1u << PP_HK_HOTKEY));
+}
+
+/* A theme chosen in Settings (the theme drawn before it: before). A community theme's build is checked and, where
+ * needed, made for this screen (themes_dir.h), the theme drawn before it kept meanwhile (g_keep); on the TV, which
+ * draws Hangar, that waits for the panel and the menu's next idle time. Any other theme: a community theme's job under
+ * way is not wanted any more. */
+static void theme_chosen(const char *before)
+{
+	const char *id = ui.set->theme;
+	g_keep[0] = 0;
+	if (pp_theme_is_builtin(id) || pp_theme_absent(id)) {
+		pp_tdir_stop();
+		return;
+	}
+	g_tdir_idle_done = !g_on_tv;
+	if (g_on_tv) return;
+	if (strcmp(before, id)) snprintf(g_keep, sizeof g_keep, "%s", before);
+	pp_tdir_prepare(id, pp_screen.w, pp_screen.h, pp_worker_wake_ui);
 }
 
 static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
@@ -1663,6 +1699,14 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (kind == ROW_RA_MENU) return ACT_RA_MENU;
 		ui.overlay = OV_RA_RESET;
 		return ACT_NONE;
+	}
+	if (dir && kind == SET_THEME) {
+		char before[sizeof g_keep];
+		snprintf(before, sizeof before, "%s", theme_id());
+		if (!pp_setting_step(ui.set, SET_THEME, dir)) return ACT_NONE;
+		theme_chosen(before);
+		*changed = SET_THEME;
+		return ACT_SETTING;
 	}
 	if (dir && pp_setting_step(ui.set, (enum pp_setting_id)kind, dir)) {
 		*changed = (enum pp_setting_id)kind;
@@ -2475,6 +2519,30 @@ static void draw_set_value(int y, const char *text, int selected, pp_px col)
 	}
 	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, ROLE.selected_row);
 }
+/* The Theme row's hint for a community theme chosen: "Preparing..." while its build is made, "Can't open theme" when it
+ * was refused (or its pack is, once its build has been checked this run: a build missing at the start is made when the
+ * menu is idle), none otherwise. Host builds log each change (tests). */
+static const char *theme_hint(void)
+{
+	const char *id = ui.set->theme, *hint = NULL, *word = "none";
+	if (!pp_theme_is_builtin(id) && !pp_theme_absent(id) && !g_on_tv) {
+		if (pp_tdir_building(id)) {
+			hint = T("Preparing...");
+			word = "preparing";
+		} else if (!pp_tdir_preparing(id) &&
+		           (pp_tdir_refused(id) || (g_tdir_idle_done && pack_state_of(pp_theme_dir(id)) == CR_REFUSED))) {
+			hint = T("Can't open theme");
+			word = "refused";
+		}
+	}
+#ifdef PP_HOST
+	static const char *logged;
+	if (word != logged) pp_log_event("theme_hint_host", "hint=%s id=%s", word, id);
+	logged = word;
+#endif
+	return hint;
+}
+
 static void draw_settings(void)
 {
 	char value[64], text[128];
@@ -2636,7 +2704,7 @@ static void draw_settings(void)
 	                  : kind == SET_SCREENSAVER_SOUND ? (pp_setting_locked(ui.set, SET_SCREENSAVER_SOUND) ? HINT_NEEDS_SAVER : HINT_SAVER_SOUND)
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
-	const char *hint = kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
+	const char *hint = kind == SET_THEME ? theme_hint() : kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : timer ? pp_tr(timer)
 	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi")
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
@@ -2754,18 +2822,19 @@ static void roles_in_force(void)
 		if (pack_dir()) {
 			theme_open(0);
 			const int st = pack_state();
+			const int own = !strcmp(theme_id(), ui.set->theme); /* not a theme kept while the chosen one is prepared */
 			if (st == CR_READY) {
 				const struct pp_thm *v = cr_values();
 				thm_roles(v, &theme);
-				if (!ui.set->theme_roles_ok || memcmp(&ui.set->theme_roles, &theme, sizeof theme)) {
+				if (own && (!ui.set->theme_roles_ok || memcmp(&ui.set->theme_roles, &theme, sizeof theme))) {
 					ui.set->theme_roles = theme;
 					ui.set->theme_roles_ok = 1;
 				}
-				if (ui.set->theme_font != v->v[THM_FONT_BODY]) {
+				if (own && ui.set->theme_font != v->v[THM_FONT_BODY]) {
 					ui.set->theme_font = v->v[THM_FONT_BODY];
 					if (ui.set->font == PP_SET_THEME) pp_fonts_select(pp_ui_body_font());
 				}
-			} else if (st != CR_REFUSED && ui.set->theme_roles_ok) {
+			} else if (st != CR_REFUSED && own && ui.set->theme_roles_ok) {
 				theme = ui.set->theme_roles;
 			}
 		}
@@ -3058,6 +3127,43 @@ void pp_ui_settings_loaded(void)
 	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open();
 	theme_open(1); /* a theme with a pack: its values read now, on the loader thread, while the card's systems are read */
 }
+int pp_ui_themes_poll(void)
+{
+	struct pp_tdir_done d;
+	int any = 0;
+	while (pp_tdir_poll(&d)) {
+		any = 1;
+		if (pp_testlog && (d.result == TDIR_BUILT || d.result == TDIR_REFUSED))
+			pp_log_event("theme_build", "id=%s ms=%d ok=%d exit=%d", d.id, d.ms, d.result == TDIR_BUILT, d.exit);
+		else if (pp_testlog && d.result == TDIR_CURRENT)
+			pp_log_event("theme_check", "id=%s ms=%d current=1", d.id, d.ms);
+		if (!ui.set || strcmp(d.id, ui.set->theme) || d.result == TDIR_STOPPED) continue; /* another theme's, or ended */
+		g_keep[0] = 0; /* the chosen theme from the next frame: its build, or Hangar - List's look when refused */
+		if (d.result != TDIR_CURRENT && !strcmp(cr_dir(), pp_theme_dir(d.id))) cr_close(); /* the old build let go */
+	}
+	return any;
+}
+
+int pp_ui_themes_idle_wanted(void)
+{
+	if (g_tdir_idle_done || !ui.theme_known || !ui.set || g_on_tv) return 0;
+	const char *id = ui.set->theme;
+	return !pp_theme_is_builtin(id) && !pp_theme_absent(id) && !pp_tdir_preparing(id);
+}
+
+void pp_ui_themes_idle(void)
+{
+	if (!pp_ui_themes_idle_wanted()) return;
+	g_tdir_idle_done = 1;
+	pp_tdir_prepare(ui.set->theme, pp_screen.w, pp_screen.h, pp_worker_wake_ui);
+}
+
+void pp_ui_themes_stop(void)
+{
+	if (ui.set && pp_tdir_preparing(ui.set->theme)) g_tdir_idle_done = 0; /* again once idle after the game */
+	pp_tdir_stop();
+}
+
 int pp_ui_in_settings(void) { return ui.settings_open; }
 int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
 void pp_ui_set_battery(const struct pp_battery *b) { ui.bat = *b; }
