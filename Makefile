@@ -103,12 +103,12 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
-  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/themepack_test.c \
+  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/covers_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/themes_dir_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
-  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/themepack.c src/features/resume.c src/features/bt.c \
+  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/features/themes_dir.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)

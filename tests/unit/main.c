@@ -43,6 +43,7 @@ int main(void)
 	test_themepack();
 	test_shelfv();
 	test_shelfv_place();
+	test_covers();
 	test_themes();
 	test_palettes();
 	test_hint_rule();

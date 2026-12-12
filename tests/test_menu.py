@@ -8964,5 +8964,533 @@ class TestButtonSounds(Base):
         self.assertIn("uisound_open pcm=0,0 why=front", out[stop:])  # kept again once the clip is stopped
 
 
+
+SHELF_THEME = os.path.join(HERE, "themes", "shelf-test")  # the Shelf's test theme: assemble.py --stand-ins makes it
+# A helper wrapper that starts the real helper only once the frame PP_FRAMES/go.fb is snapped: the jobs the menu asks for
+# before that wait in the pipe, so a script can move the selection first.
+GATED_HELPER = """#!/bin/sh
+i=0; while [ ! -e "$PP_FRAMES/go.fb" ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done
+exec "{helper}" "$@"
+"""
+
+
+def cover_png(w, h, seed):
+    """A box-art stand-in: bands of colour from the seed, each game's cover told apart (tests/layout_tour.py's)."""
+    rows = []
+    for y in range(h):
+        band = (y * 6 // h + seed) % 6
+        r, g, b = [(seed * 53 + band * 40) % 256, (seed * 97 + band * 25) % 256, (seed * 31 + 120 + band * 30) % 256]
+        rows.append(b"\0" + bytes((r, g, b, 255)) * (w // 2) + bytes((255 - r, 255 - g, 255 - b, 255)) * (w - w // 2))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+@unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
+class TestShelf(Base):
+    """The Shelf (src/features/shelf.h), a theme's game-list view, in the test theme tests/themes/shelf-test (its
+    stand-in art, built for this screen as a community theme), and the cover cache behind it (src/features/covers.h):
+    covers made by the media helper into GAMES/PaperPlane/Cache/Covers for the folder on show, read back, kept up to
+    date and under a size limit; the launch and return motions."""
+    stand_ins = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.class_tmp = tempfile.mkdtemp(prefix="pp-shelf-test-")
+        cls.stand_ins = os.path.join(cls.class_tmp, "shelf-test")
+        subprocess.run([sys.executable, "-I", os.path.join(SHELF_THEME, "assemble.py"), "--stand-ins", cls.stand_ins],
+                       check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.class_tmp, ignore_errors=True)
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(os.access(THEMEC, os.X_OK), "run make themec")
+        self.covers = os.path.join(self.games, "PaperPlane", "Cache", "Covers")
+        self.helper = os.path.join(self.run_dir, "helper")
+        exec_cache.install(self.helper, WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
+        self.env = {"PP_MEDIA_HELPER": self.helper, "pp_testlog": "1"}
+
+    # ---- the card ----
+
+    def theme(self, change=None, tid="shelf-test"):
+        """The test theme as community theme tid, its theme.txt changed by change(text), built at 720x540 into the
+        cache as the menu builds it, and chosen."""
+        dst = os.path.join(self.games, "PaperPlane", "themes", tid)
+        shutil.copytree(self.stand_ins, dst)
+        if change:
+            path = os.path.join(dst, "theme.txt")
+            with open(path) as fh:
+                text = fh.read()
+            with open(path, "w") as fh:
+                fh.write(change(text))
+        out = os.path.join(self.games, "PaperPlane", "Cache", "Themes", tid)
+        subprocess.run([THEMEC, "--size", "720x540", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
+        settings_file(self.games, f"theme={tid}\n")
+        return out
+
+    def games_in(self, system, names, art=(), size=(240, 240)):
+        """Games in Roms/<system>; those whose index is in art have box art (boxart/<name>.png)."""
+        for i, n in enumerate(names):
+            touch(os.path.join(self.games, "Roms", system, n), b"rom")
+            if i in art:
+                self.boxart(system, n, i, size)
+
+    def boxart(self, system, game, seed, size=(240, 240), data=None):
+        path = os.path.join(self.games, "Roms", system, "boxart", os.path.splitext(os.path.basename(game))[0] + ".png")
+        touch(path, data if data is not None else cover_png(size[0], size[1], seed))
+        return path
+
+    def gate(self):
+        """The helper starts at the script's "snap go" (GATED_HELPER)."""
+        exec_cache.install(self.helper, GATED_HELPER.format(helper=os.path.abspath(HELPER)))
+
+    def go(self, script, env=None, timeout=60):
+        e = dict(self.env)
+        e.update(env or {})
+        r = self.menu.go(script, env=e, timeout=timeout)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r.stdout
+
+    @staticmethod
+    def open_system(systems, system):
+        """From the start into a system's Shelf (the test theme's home view is a list): systems, the ones with games
+        in src/core/systems.c's order."""
+        order = [s for s in ORDER if s in systems]
+        return "waitall\nwaitbattery\n" + "press DOWN\n" * order.index(system) + "press A\nwait\nwaitshelf\n"
+
+    # ---- the log ----
+
+    @staticmethod
+    def lines(out, event):
+        return [ln for ln in out.splitlines() if len(ln.split()) > 1 and ln.split()[1] == event]
+
+    @staticmethod
+    def field(line, key):
+        m = re.search(r"(?:^| )" + key + r"=(\S*)", line)
+        return m.group(1) if m else None
+
+    def made(self, out, result=None):
+        """The cover_cache lines' paths below the cache, in order (of one result, or all)."""
+        return [os.path.relpath(ln.split(" path=", 1)[1], self.covers) for ln in self.lines(out, "cover_cache")
+                if result is None or self.field(ln, "result") == result]
+
+    def ppc_files(self):
+        found = []
+        for d, _, files in os.walk(self.covers):
+            found += [os.path.relpath(os.path.join(d, n), self.covers) for n in files if n.endswith(".ppc")]
+        return sorted(found)
+
+    def launched(self, out):
+        """The games launched, in order, as paths below Roms/<system>."""
+        return [re.search(r" rom=.*/Roms/[^/]+/(.*)$", ln).group(1) for ln in self.lines(out, "game_launch")]
+
+    # ---- keys ----
+
+    KEYS_GAMES = [f"{w} {k}.gba" for w in ("Apple", "Berry", "Cherry", "Damson", "Elder", "Fig") for k in range(1, 5)]
+
+    def test_keys_move_one_game_a_page_and_a_letter_as_the_list_does_on_the_other_axis(self):
+        """Left/Right one game (round the ends on a press, not while held), Up/Down and L1/R1 a page, L2/R2 the letter,
+        A plays a game or opens a folder, B goes back: the same games as the list's keys on the other axis (Up/Down one
+        game, Left/Right a page) reach, so a page lands on the same game in both views."""
+        self.theme()
+        self.games_in("GBA", self.KEYS_GAMES)
+        touch(os.path.join(self.games, "Roms", "GBA", "Hacks", "Fire Red Omega.gba"), b"rom")
+        play = "press A\nwaitlog menu_back\n"
+        # The Shelf's keys; the list's are the same with the axes swapped. Item 0 is the folder Hacks.
+        shelf = (play.join(["press LEFT\n",                                   # round the start: the last game
+                            "press RIGHT\npress RIGHT\n",                    # round the end to the folder, then Apple 1
+                            "press DOWN\n",                                  # a page
+                            "press R1\n",                                    # a page, to the end at most
+                            "press UP\npress L1\npress RIGHT\npress RIGHT\npress RIGHT\n",  # two pages back, three on
+                            "press R2\n",                                    # Berry 1
+                            "press R2\npress L2\npress RIGHT\n",             # Cherry 1, back to Berry 1, Berry 2
+                            "down LEFT\nsleep 1500\nup LEFT\npress RIGHT\n",  # held to the folder: no round, Apple 1
+                            "down RIGHT\nsleep 2500\nup RIGHT\n",            # held to the last game: no round
+                            ]) + play +
+                 "press LEFT\nwaitshelf\n" * 0 + "press RIGHT\npress A\nwait\nwaitshelf\n" + play +  # the folder, its game
+                 "press B\nwait\nwaitshelf\npress RIGHT\n" + play +               # back in GBA on the folder: Apple 1
+                 "press B\nwait\npress A\nwait\nwaitshelf\n" + play + "quit\n")   # the systems and back: still Apple 1
+        swap = {"LEFT": "UP", "RIGHT": "DOWN", "UP": "LEFT", "DOWN": "RIGHT"}
+        listed = re.sub(r"\b(press|down|up) (LEFT|RIGHT|UP|DOWN)\b", lambda m: f"{m.group(1)} {swap[m.group(2)]}",
+                        shelf.replace("waitshelf\n", ""))
+        start = "waitall\nwaitbattery\npress A\nwait\nwaitshelf\n"
+        got = self.launched(self.go(start + shelf, timeout=90))
+        settings_file(self.games, "theme=hangar-list\n")
+        want = self.launched(self.go(start.replace("waitshelf\n", "") + listed, timeout=90))
+        self.assertEqual(got, want)
+        page = self.KEYS_GAMES.index(want[2]) - self.KEYS_GAMES.index("Apple 1.gba")  # the list's row count
+        self.assertGreater(page, 3)
+        self.assertEqual(got, ["Fig 4.gba", "Apple 1.gba", self.KEYS_GAMES[page], "Fig 4.gba", "Apple 3.gba",
+                               "Berry 1.gba", "Berry 2.gba", "Apple 1.gba", "Fig 4.gba", "Hacks/Fire Red Omega.gba",
+                               "Apple 1.gba", "Apple 1.gba"])
+        # No box art anywhere: the cover cache made nothing, not even its folder.
+        self.assertFalse(os.path.exists(self.covers))
+        # The place line ("8/14") follows the selection: a page and as many single steps land on the same frame.
+        self.theme(tid="shelf-test-2")
+        self.go(start + "press DOWN\nwaitshelf\nsnap page\npress UP\nwaitshelf\n" + "press RIGHT\n" * page +
+                "waitshelf\nsnap steps\npress LEFT\nwaitshelf\nsnap before\nquit\n")
+        self.assertEqual(self.pixels("page"), self.pixels("steps"))
+        self.assertNotEqual(self.pixels("page"), self.pixels("before"))
+        self.keep("page", "shelf-01-keys-page")
+
+    # ---- the cover cache ----
+
+    def test_covers_are_made_from_the_selected_game_outwards(self):
+        """The folder's covers are made one at a time, the selected game's first, then outwards both ways; a game
+        without box art gets no file. The .ppc files are under Cache/Covers/<size folder>/<system>/, the game's path
+        with .ppc; the system's "opened" file is there from the first visit."""
+        self.theme()
+        names = [f"Game {i:02d}.gba" for i in range(14)]
+        self.games_in("GBA", names, art=[i for i in range(14) if i not in (3, 9)])
+        touch(os.path.join(self.games, "Roms", "GBA", "Hacks", "Deep.gba"), b"rom")
+        touch(os.path.join(self.games, "Roms", "GBA", "Hacks", "boxart", "Deep.png"), cover_png(240, 240, 50))
+        self.gate()
+        # Item 0 is the folder Hacks; the jobs wait for the helper while the selection moves to Game 06 (item 7).
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
+                      "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "press A\nwait\nwaitshelf\nquit\n", timeout=40)
+        made = self.made(out, "ok")
+        folder = made[0].split("/")[0]
+        self.assertRegex(folder, r"^\d+x\d+-fill-top$")  # the GBA cart's window, its titles at the top
+        games = [os.path.splitext(m.split("/", 2)[2])[0] for m in made]
+        gba = [g for g in games if not g.startswith("Hacks/")]
+        self.assertEqual(sorted(gba), sorted(os.path.splitext(n)[0] for i, n in enumerate(names) if i not in (3, 9)))
+        # The first job was asked for before the moves; then the nearest to Game 06 first, both ways.
+        dist = [abs(int(g.split()[1]) - 6) for g in gba[1:]]
+        self.assertEqual(dist, sorted(dist), gba)
+        self.assertEqual(sorted(dist[:5]), [0, 1, 1, 2, 2], gba)
+        # The folder's own game, once the folder is shown.
+        self.assertEqual(games[-1], "Hacks/Deep")
+        self.assertEqual(self.ppc_files(), sorted([f"{folder}/GBA/{g}.ppc" for g in games]))
+        self.assertNotIn(f"{folder}/GBA/Game 03.ppc", self.ppc_files())
+        self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "opened")))
+        # Each made cover read back into memory once made.
+        for m in made:
+            self.assertTrue([ln for ln in self.lines(out, "cover_read") if ln.endswith(m) and "state=ready" in ln], m)
+        # A .ppc: its header (the source's size and time, no flags), then the picture.
+        with open(os.path.join(self.covers, folder, "GBA", "Game 06.ppc"), "rb") as fh:
+            head = fh.read(32)
+        src = os.stat(os.path.join(self.games, "Roms", "GBA", "boxart", "Game 06.png"))
+        self.assertEqual(head[:8], b"PPCOVR1\0")
+        self.assertEqual(struct.unpack_from("<QQII", head, 8), (src.st_size, int(src.st_mtime), 0, 0))
+
+    def usage(self):
+        """usage.txt as {folder: bytes}."""
+        with open(os.path.join(self.covers, "usage.txt")) as fh:
+            return {ln.split()[1]: int(ln.split()[0]) for ln in fh.read().splitlines()}
+
+    def on_disk(self):
+        """Bytes under each size folder."""
+        sizes = {}
+        for f in os.listdir(self.covers):
+            if os.path.isdir(os.path.join(self.covers, f)):
+                sizes[f] = sum(os.path.getsize(os.path.join(d, n)) for d, _, ns in os.walk(os.path.join(self.covers, f))
+                               for n in ns)
+        return sizes
+
+    def test_damaged_pictures_replaced_pictures_damaged_covers_and_usage(self):
+        """A picture that cannot be decoded gets a header-only file ("no picture") and is not tried again; a picture
+        replaced under the same name, and a damaged .ppc, are made again at the next visit; usage.txt holds the bytes
+        of each size folder, written at most once a second."""
+        self.theme()
+        names = ["Alpha.gba", "Bad.gba", "Gamma.gba", "Delta.gba"]
+        self.games_in("GBA", names, art=(0, 2, 3))
+        self.boxart("GBA", "Bad.gba", 0, data=b"\x89PNG\r\n\x1a\n not really a picture")
+        self.games_in("NES", ["Mario.nes"], art=(0,))
+        both = {"GBA", "NES"}
+        out = self.go(self.open_system(both, "GBA") + "sleep 1200\npress B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n"
+                      "sleep 1200\nquit\n")
+        none = self.made(out, "none")
+        self.assertEqual([os.path.basename(p) for p in none], ["Bad.ppc"])
+        bad = os.path.join(self.covers, none[0])
+        with open(bad, "rb") as fh:
+            data = fh.read()
+        self.assertEqual(len(data), 32)
+        self.assertEqual(struct.unpack_from("<I", data, 24)[0], 1)  # PPC_NONE
+        folders = {p.split("/")[0] for p in self.made(out)}
+        self.assertEqual(len(folders), 2)  # GBA's cart window, NES's natural covers
+        self.assertTrue([f for f in folders if f.startswith("natural-")], folders)
+        self.assertEqual(self.usage(), self.on_disk())
+        # usage.txt: written after the first cover, then at most once a second.
+        writes = [int(ln.split()[0]) for ln in self.lines(out, "cover_usage_write")]
+        self.assertGreaterEqual(len(writes), 2, out)
+        self.assertTrue(all(b - a >= 1000 for a, b in zip(writes, writes[1:])), writes)
+        # The next start: Alpha's picture replaced (another size and time), Gamma's .ppc damaged, Delta's cut short.
+        gba = [p for p in self.made(out, "ok") if "/GBA/" in p]
+        path = {os.path.basename(p): os.path.join(self.covers, p) for p in gba}
+        alpha = self.boxart("GBA", "Alpha.gba", 7, size=(200, 260))
+        t = os.stat(alpha).st_mtime + 10
+        os.utime(alpha, (t, t))
+        with open(path["Gamma.ppc"], "r+b") as fh:
+            fh.seek(40)
+            fh.write(b"\xff" * 16)
+        with open(path["Delta.ppc"], "r+b") as fh:
+            fh.truncate(20)
+        before = os.path.getmtime(path["Gamma.ppc"])
+        out = self.go(self.open_system(both, "GBA") + "press B\nwait\npress A\nwait\nwaitshelf\nquit\n")
+        again = [os.path.basename(p) for p in self.made(out)]
+        self.assertEqual(sorted(again), ["Alpha.ppc", "Delta.ppc", "Gamma.ppc"])  # Bad's not tried again, twice over
+        self.assertEqual([self.field(ln, "result") for ln in self.lines(out, "cover_cache")], ["ok"] * 3)
+        with open(path["Alpha.ppc"], "rb") as fh:
+            self.assertEqual(struct.unpack_from("<QQ", fh.read(24), 8), (os.path.getsize(alpha), int(t)))
+        self.assertNotEqual(os.path.getmtime(path["Gamma.ppc"]), before)
+        self.assertGreater(os.path.getsize(path["Delta.ppc"]), 32)
+        self.assertEqual(self.usage(), self.on_disk())
+
+    def cache_folder(self, folder, system, opened, nbytes, files=4):
+        """A size folder of earlier covers: system/<n>.ppc making nbytes in all, its "opened" at time opened."""
+        d = os.path.join(self.covers, folder, system)
+        for k in range(files):
+            touch(os.path.join(d, f"Old {k}.ppc"), b"\0" * (nbytes // files))
+        touch(os.path.join(d, "opened"))
+        os.utime(os.path.join(d, "opened"), (opened, opened))
+
+    def gba_folder(self):
+        """The GBA cart's size folder in this theme: learnt from one cover made."""
+        self.games_in("GBA", ["Alpha.gba"], art=(0,))
+        out = self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
+        folder = self.made(out, "ok")[0].split("/")[0]
+        shutil.rmtree(self.covers)
+        return folder
+
+    def test_the_limit_removes_old_size_folders_then_old_systems_never_the_open_one(self):
+        """Over the limit (PP_COVERS_LIMIT_MB on the host): whole size folders not in use go first, the oldest first;
+        then in the folder in use, whole system folders by their oldest "opened", never the system on show."""
+        self.theme()
+        folder = self.gba_folder()
+        self.games_in("GBA", ["Beta.gba"], art=(0,))
+        y = 365 * 86400
+        self.cache_folder("100x100-fill-centre", "GB", 1577836800, 300000)  # 2020: the oldest
+        self.cache_folder("110x110-fill-centre", "GB", 1577836800 + y, 300000)
+        self.cache_folder("120x120-fill-centre", "GB", 1577836800 + 5 * y, 100000)  # newer than SNES and NES
+        self.cache_folder(folder, "SNES", 1577836800 + 2 * y, 600000)
+        self.cache_folder(folder, "NES", 1577836800 + 3 * y, 600000)
+        self.cache_folder(folder, "GBA", 1577836800 - y, 0, files=0)  # the open system: never removed, however old
+        with open(os.path.join(self.covers, "usage.txt"), "w") as fh:
+            fh.write("".join(f"{b} {f}\n" for f, b in self.on_disk().items()))
+        out = self.go(self.open_system({"GBA"}, "GBA") + "sleep 1200\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"})
+        removed = [self.field(ln, "removed") for ln in self.lines(out, "cover_cache_limit")]
+        self.assertEqual(removed, ["100x100-fill-centre", "110x110-fill-centre", "120x120-fill-centre",
+                                   f"{folder}/SNES"])
+        self.assertEqual(sorted(os.listdir(self.covers)), [folder, "usage.txt"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.covers, folder))), ["GBA", "NES"])
+        self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "Alpha.ppc")))
+        self.assertEqual(self.usage(), self.on_disk())
+        self.assertLessEqual(sum(self.usage().values()), 1 << 20)
+        self.assertNotIn("cover_cache_full", out)
+
+    def test_a_size_folder_made_this_session_is_not_taken_for_the_oldest(self):
+        """A system's first visit writes its "opened": the size limit's pass then takes the folder last opened long
+        ago, not the one just made."""
+        self.theme()
+        self.games_in("GBA", ["Alpha.gba"], art=(0,))
+        self.games_in("NES", ["Mario.nes"], art=(0,))
+        self.cache_folder("100x100-fill-centre", "GB", 1577836800, 1048000, files=2)  # 2020
+        with open(os.path.join(self.covers, "usage.txt"), "w") as fh:
+            fh.write("1048000 100x100-fill-centre\n")
+        # GBA's cover made first (still under the limit); over it with NES's: GBA's folder (not in use now) is newer.
+        out = self.go(self.open_system({"GBA", "NES"}, "GBA") + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n"
+                      "sleep 300\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"})
+        gba = [p.split("/")[0] for p in self.made(out, "ok") if "/GBA/" in p][0]
+        self.assertIn("removed=100x100-fill-centre", out)
+        self.assertNotIn(f"removed={gba}", out)
+        self.assertTrue(os.path.isfile(os.path.join(self.covers, gba, "GBA", "Alpha.ppc")))
+
+    def test_over_the_limit_with_only_the_open_system_the_cache_settles(self):
+        """The open system's folder alone over the limit: nothing can go, one line says so, and the cache goes quiet
+        (the next write tries again)."""
+        self.theme()
+        folder = self.gba_folder()
+        self.cache_folder(folder, "GBA", 1577836800, 1200000, files=3)
+        with open(os.path.join(self.covers, "usage.txt"), "w") as fh:
+            fh.write(f"1200000 {folder}\n")
+        out = self.go(self.open_system({"GBA"}, "GBA") + "sleep 500\nwaitshelf\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"},
+                      timeout=30)
+        self.assertNotIn("cover_cache_limit", out)
+        # Said at the start and again after the write that added Alpha's cover; nothing in between.
+        self.assertIn(len(self.lines(out, "cover_cache_full")), (1, 2), out)
+        self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "Alpha.ppc")))
+
+    def test_files_deleting_or_renaming_a_game_or_its_picture_removes_its_cover(self):
+        """Files changes under Roms: the cover of a game deleted or renamed, or of a picture deleted, goes; the others
+        stay."""
+        self.theme()
+        self.games_in("GBA", ["Alpha.gba", "Beta.gba", "Gamma.gba", "Zeta.gba"], art=(0, 1, 2, 3))
+        out = self.go(self.open_system({"GBA"}, "GBA") + "sleep 1200\nquit\n")  # usage.txt written (once a second)
+        folder = self.made(out, "ok")[0].split("/")[0]
+        files = lambda: sorted(os.path.basename(p) for p in self.ppc_files())  # noqa: E731
+        self.assertEqual(files(), ["Alpha.ppc", "Beta.ppc", "Gamma.ppc", "Zeta.ppc"])
+        # Files: GAMES's top (Bios, PaperPlane, Roms, ...), Roms/GBA: boxart, Alpha.gba, Beta.gba, Gamma.gba, Zeta.gba.
+        gba = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitfiles\n" \
+              "press DOWN\npress DOWN\npress A\nwaitfiles\n" + roms_to("GBA") + "press A\nwaitfiles\n"
+        delete = "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress A\nwaitfiles\n"
+        rename = "press Y\npress DOWN\npress DOWN\npress A\npress A\npress START\nwaitfiles\n"  # a letter added
+        out = self.go(gba + "press DOWN\n" + delete +                       # Alpha.gba
+                      "press DOWN\n" + rename +                             # Gamma.gba: a letter added
+                      "press UP\npress UP\npress A\nwaitfiles\npress DOWN\n" + delete +  # boxart/Beta.png
+                      "sleep 1300\nquit\n")  # usage.txt written
+        self.assertIn("files_delete path=Roms/GBA/Alpha.gba ", out)
+        self.assertIn("files_rename path=Roms/GBA/Gamma.gba ", out)
+        self.assertIn("files_delete path=Roms/GBA/boxart/Beta.png ", out)
+        self.assertEqual(files(), ["Zeta.ppc"])
+        self.assertEqual(self.usage(), self.on_disk())
+        del folder
+
+    def test_leaving_the_folder_drops_its_queue(self):
+        """Back out of a folder while its covers are being made: the job under way ends, no other starts; the next
+        visit carries on."""
+        self.theme()
+        self.games_in("GBA", [f"Game {i:02d}.gba" for i in range(8)], art=range(8))
+        self.gate()
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 300\npress B\nwait\nsnap go\nsleep 1500\nquit\n")
+        self.assertLessEqual(len(self.lines(out, "cover_cache")), 1, out)
+        self.assertLessEqual(len(self.ppc_files()), 1)
+        out = self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
+        self.assertEqual(len(self.ppc_files()), 8)
+
+    # ---- nothing of the cache while a game runs or a clip plays ----
+
+    def big_art(self, system, names):
+        """Large box art (a 1500 x 2000 PNG) for these games: each cover takes the helper a while."""
+        src = TestMedia.media(self, "art-1500x2000.png")
+        for n in names:
+            dst = os.path.join(self.games, "Roms", system, "boxart", os.path.splitext(n)[0] + ".png")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy(src, dst)
+
+    def test_nothing_of_the_cache_runs_while_a_game_runs(self):
+        """A launch while covers are being made: from the launch to the menu's return no cover is read, checked or
+        made; the folder's covers carry on after the game."""
+        self.theme()
+        names = [f"Game {i:02d}.gba" for i in range(40)]
+        self.games_in("GBA", names)
+        self.big_art("GBA", names)
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 150\npress A\nwaitlog menu_back\nwaitshelf\nquit\n",
+                      env={"FAKE_RA_SLEEP": "1.0"}, timeout=120)
+        lines = out.splitlines()
+        launch = next(i for i, ln in enumerate(lines) if " game_launch " in ln)
+        back = next(i for i, ln in enumerate(lines) if " menu_back " in ln)
+        during = [ln for ln in lines[launch:back] if ln.split()[1].startswith("cover_")]
+        self.assertEqual(during, [])
+        self.assertTrue([ln for ln in lines[:launch] if " cover_cache " in ln], out)
+        self.assertTrue([ln for ln in lines[back:] if " cover_cache " in ln], out)  # it carried on
+        self.assertEqual(len(self.ppc_files()), 40)
+
+    def test_cover_jobs_wait_while_a_clip_plays(self):
+        """Show game video on: while the selected game's clip plays in its cover, no cover job runs (the one already
+        asked for may end); they go on once the clip stops."""
+        self.theme()
+        names = [f"Game {i:02d}.gba" for i in range(10)]
+        self.games_in("GBA", names, art=range(10))
+        os.makedirs(os.path.join(self.games, "Roms", "GBA", "video"))
+        shutil.copy(TestMedia.media(self, "clip-320x240.mp4"), os.path.join(self.games, "Roms", "GBA", "video", "Game 00.mp4"))
+        self.gate()
+        # The helper starts after the dwell: the clip is asked for by then, with one cover job before it.
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 1100\nsnap go\nwaitclip\nsleep 1200\nsnap clip\n"
+                      "press RIGHT\nwaitshelf\nquit\n", env={"pp_testlog": "1"})
+        first = int(self.lines(out, "video_first_frame")[0].split()[0])
+        stop = int(next(ln for ln in self.lines(out, "video_stats") if "why=stop" in ln).split()[0])
+        made = [int(ln.split()[0]) for ln in self.lines(out, "cover_cache")]
+        self.assertLessEqual(len([t for t in made if t <= stop]), 1, out)
+        self.assertGreater(stop - first, 1000)
+        self.assertEqual(len(made), 10)
+        self.assertEqual(len(self.ppc_files()), 10)
+        self.keep("clip", "shelf-02-clip-in-cover")
+
+    # ---- launch and return motions ----
+
+    def motion_card(self):
+        self.games_in("GBA", ["Alpha.gba", "Beta.gba"], art=(0, 1))
+        self.games_in("PS", ["Disc.chd"], art=(0,), size=(300, 300))
+        return {"GBA", "PS"}
+
+    def launch_runs(self, systems, n):
+        play = "press A\nwaitlog menu_back\npress X\nwaitshelf\n"
+        out = self.go(self.open_system(systems, "GBA") + play * n + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n" +
+                      play + "quit\n", env={"FAKE_RA_SLEEP": "0.4"}, timeout=90)
+        spawn = [int(self.field(ln, "since_key_ms")) for ln in self.lines(out, "game_spawn")]
+        kinds = [self.field(ln, "kind") for ln in self.lines(out, "launch_fade")]
+        return out, spawn, kinds
+
+    def test_launch_motions_run_after_the_game_is_spawned_and_never_delay_it(self):
+        """shelf.launch insert (GBA's carts), the zoom (the test theme's PS) and fade: the launch's line names the
+        motion; the screen without the cart is drawn after the game is spawned, and the key-to-spawn time is no later
+        than with fade."""
+        self.theme()
+        systems = self.motion_card()
+        out, spawn_motion, kinds = self.launch_runs(systems, 3)
+        self.assertEqual(kinds, ["insert"] * 3 + ["cover_zoom"])
+        events = [ln.split()[1] for ln in out.splitlines() if len(ln.split()) > 1]
+        motions = [i for i, e in enumerate(events) if e == "shelf_motion"]
+        spawns = [i for i, e in enumerate(events) if e == "game_spawn"]
+        self.assertEqual(len(motions), 4)
+        for m, s in zip(motions, spawns):
+            self.assertLess(s, m)  # the motion's screen is drawn after the spawn
+        self.assertEqual([self.field(ln, "kind") for ln in self.lines(out, "shelf_motion")], ["insert"] * 3 + ["zoom"])
+        # The same card with shelf.launch = fade and no zoom for PS.
+        shutil.rmtree(os.path.join(self.games, "PaperPlane", "themes"))
+        self.theme(lambda t: t.replace("shelf.launch = insert", "shelf.launch = fade").replace("frame.PS.launch = zoom\n", ""),
+                   tid="shelf-fade")
+        out, spawn_fade, kinds = self.launch_runs(systems, 3)
+        self.assertEqual(kinds, ["fade"] * 4)
+        self.assertNotIn("shelf_motion", out)
+        med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+        self.assertLessEqual(med(spawn_motion[:3]), med(spawn_fade[:3]) + 30, (spawn_motion, spawn_fade))
+
+    def test_the_eject_plays_after_the_game_and_any_key_ends_it(self):
+        """shelf.return = eject (GBA): the menu's first frames after the game show the cart rising out of the slot
+        (held part way here), then any key puts the row at rest; PS (return none) comes back at rest."""
+        self.theme()
+        systems = self.motion_card()
+        out = self.go(self.open_system(systems, "GBA") + "snap rest\npress A\nwaitlog menu_back\nsnap eject\npress X\n"
+                      "waitshelf\nsnap after\nquit\n", env={"FAKE_RA_SLEEP": "0.3", "PP_EJECT_FREEZE": "0.4"})
+        self.assertNotEqual(self.pixels("eject"), self.pixels("rest"))
+        self.assertEqual(self.pixels("after"), self.pixels("rest"))
+        self.keep("eject", "shelf-03-eject")
+        # In real time: moving frames after the return (a run of frames logged after menu_back), then at rest.
+        out = self.go(self.open_system(systems, "GBA") + "press A\nwaitlog menu_back\nwaitshelf\nsnap after\npress B\n"
+                      "wait\npress DOWN\npress A\nwait\nwaitshelf\nsnap ps\npress A\nwaitlog menu_back\nsnap ps-back\nquit\n",
+                      env={"FAKE_RA_SLEEP": "0.3"})
+        back = out.index(" menu_back ")
+        runs = [ln for ln in out[back:].splitlines() if " artbook_fadein " in ln]
+        self.assertTrue(runs, out[back:])
+        self.assertGreater(int(self.field(runs[0], "frames")), 2)
+        self.assertEqual(self.pixels("after"), self.pixels("rest"))
+        self.assertEqual(self.pixels("ps-back"), self.pixels("ps"))
+
+    # ---- the theme ----
+
+    def test_a_damaged_shelf_item_draws_list_and_preview(self):
+        """A pack whose "shelf" item is damaged: the game lists are drawn as List + preview (the theme's view for game
+        lists refused, its colours and background kept), as the same theme with view.games = list-preview."""
+        out = self.theme(lambda t: t.replace("view.games = shelf", "view.games = list-preview"), tid="shelf-test")
+        self.games_in("GBA", ["Alpha.gba", "Beta.gba"])
+        self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nwaittheme\nsnap list\nquit\n")
+        shutil.rmtree(os.path.join(self.games, "PaperPlane", "themes"))
+        shutil.rmtree(out)
+        out = self.theme()
+        pack = os.path.join(out, "720x540.pack")
+        with open(pack, "rb") as fh:
+            data = bytearray(fh.read())
+        n = struct.unpack_from("<I", data, 8)[0]
+        items = {bytes(data[16 + 64 * i:16 + 64 * i + 56]).rstrip(b"\0").decode(): struct.unpack_from("<II", data, 16 + 64 * i + 56)
+                 for i in range(n)}
+        self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nsnap shelf\nquit\n")
+        off, length = items["shelf"]
+        data[off + length // 2] ^= 0xFF
+        with open(pack, "wb") as fh:
+            fh.write(data)
+        r = self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nwaittheme\nsnap damaged\nquit\n")
+        self.assertNotEqual(self.pixels("shelf"), self.pixels("list"))
+        self.assertEqual(self.pixels("damaged"), self.pixels("list"))
+        self.assertNotIn("cover_", r)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

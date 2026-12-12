@@ -768,6 +768,7 @@ static void usage_write(void)
 	if (fclose(f) == 0 && rename(tmp, path) == 0) g_usage_dirty = 0;
 	else unlink(tmp);
 	g_usage_written = now_ms();
+	if (pp_testlog) pp_log_event("cover_usage_write", "folders=%d bytes=%lld ok=%d", g_nusage, usage_sum(), !g_usage_dirty);
 }
 
 /* The newest "opened" time under a size folder (0: none). */
@@ -885,12 +886,31 @@ static void forget_now(const char *rel)
 	closedir(d);
 }
 
+/* Each missing folder of path's parent, from the top. */
+static void make_parents(char *path)
+{
+	for (char *s = strchr(path + 1, '/'); s; s = strchr(s + 1, '/')) {
+		*s = 0;
+		mkdir(path, 0755);
+		*s = '/';
+	}
+}
+
+/* The system's "opened" now. Its folder is made here when the folder has a picture to make covers of: a system first
+ * opened has its time from the start, so the size limit never takes it for the oldest. */
 static void touch_opened(const struct plan *p)
 {
 	char root[PP_MEDIA_PATH], path[PP_MEDIA_PATH * 2];
 	snprintf(path, sizeof path, "%s/%s/%s/opened", cache_root(root, sizeof root), p->folder, p->sys);
 	int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-	if (fd < 0) return; /* not made yet: the first cover makes the folder, the next opening touches it */
+	if (fd < 0 && errno == ENOENT) {
+		int any = 0;
+		for (int i = 0; i < p->n && !any; i++) any = p->pic[i] != 0;
+		if (!any) return;
+		make_parents(path);
+		fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	}
+	if (fd < 0) return;
 	futimens(fd, NULL);
 	close(fd);
 }
@@ -899,6 +919,10 @@ static void *thread_main(void *arg)
 {
 	(void)arg;
 	int touched_gen = 0;
+	/* Over the limit with nothing left to remove (the open system's folder alone is over it): not tried again until
+	 * the total or the folder on show changes. */
+	long long stuck_sum = -1;
+	int stuck_gen = -1;
 	pthread_mutex_lock(&g_lock);
 	for (;;) {
 		struct plan *p = g_plan;
@@ -934,8 +958,13 @@ static void *thread_main(void *arg)
 			pthread_mutex_lock(&g_lock);
 			continue;
 		}
-		if (!idle && g_usage_loaded && usage_sum() > limit_bytes()) {
+		if (!idle && g_usage_loaded && usage_sum() > limit_bytes() && (usage_sum() != stuck_sum || (p ? p->gen : 0) != stuck_gen)) {
 			enforce_limit(p ? p->folder : NULL, p ? p->sys : NULL);
+			if (usage_sum() > limit_bytes()) {
+				stuck_sum = usage_sum();
+				stuck_gen = p ? p->gen : 0;
+				pp_log_event("cover_cache_full", "bytes=%lld limit=%lld", stuck_sum, limit_bytes());
+			}
 			continue;
 		}
 		if (!idle && g_usage_dirty && now_ms() >= g_usage_written + USAGE_WRITE_MS) {

@@ -2490,6 +2490,7 @@ int pp_ui_shelf_motion(int *ms, pp_px *under)
 			pp_ui_draw();
 			pp_frame = keep;
 			shelf_motion_hide(0);
+			if (pp_testlog) pp_log_event("shelf_motion", "kind=%s ms=%d", kind == SHF_LAUNCH_ZOOM ? "zoom" : "insert", *ms);
 		}
 	}
 	memcpy(ui.launching, launching, sizeof launching);
@@ -3625,5 +3626,8 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 		if (atomic_load(&ui.stack[i]->state) == DIR_NEW) pp_worker_request(ui.stack[i]);
 	}
 	pp_media_forget();
+	/* The cover cache's files of what changed (a game, its picture, a folder of games): made again when next shown. */
+	pp_covers_forget(rel_a);
+	if (rel_b && *rel_b) pp_covers_forget(rel_b);
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
 }

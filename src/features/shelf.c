@@ -115,6 +115,7 @@ static int fade(uint64_t ready, int ms)
 {
 	if (!ready || ms <= 0 || g_frame_ms >= ready + (uint64_t)ms) return 256;
 	g_fading = 1;
+	if (g_frame_ms <= ready) return 0; /* came in on the loader's thread after this frame's time was taken */
 	return (int)((g_frame_ms - ready) * 256 / (uint64_t)ms);
 }
 
