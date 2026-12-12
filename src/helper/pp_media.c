@@ -14,7 +14,8 @@
  * Also runs from the command line for tests and measurements:
  *   pp-media --art FILE W H [OUT.raw]       decode one picture, print size and time
  *   pp-media --bench FILE W H [SECONDS]     decode and scale a clip as fast as it goes
- *   pp-media --cover SRC W H FIT ANCHOR DST write one cover as "C" does, print the result, size and time */
+ *   pp-media --cover SRC W H FIT ANCHOR DST [MASK]
+ *                                           write one cover as "C" does, print the result, size and time */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -299,7 +300,7 @@ static const char *const cover_result[] = { "ok", "none", "fail" };
 
 struct cover_req {
 	int id, w, h, fit, top;
-	char src[MEDIA_LINE_MAX], dst[MEDIA_LINE_MAX];
+	char src[MEDIA_LINE_MAX], dst[MEDIA_LINE_MAX], mask[MEDIA_LINE_MAX]; /* mask: "" for none */
 };
 
 struct cover_out {
@@ -309,11 +310,12 @@ struct cover_out {
 	char why[64];
 };
 
-/* Where the picture goes: the source rectangle sx, sy, sw x sh, scaled to ow x oh, at row oy of a canvas cw x ch
- * (ow is always cw: only natural's letterbox leaves rows outside the picture). */
-struct cover_geo { int sx, sy, sw, sh, ow, oh, oy, cw, ch; };
+/* Where the picture goes: the source rectangle sx, sy, sw x sh, scaled to ow x oh, at ox, oy of a canvas cw x ch
+ * (natural's letterbox, and fit with a mask, leave canvas outside the picture). */
+struct cover_geo { int sx, sy, sw, sh, ow, oh, ox, oy, cw, ch; };
 
-static void cover_geometry(int pw, int ph, int w, int h, int fitmode, int top, struct cover_geo *g)
+/* masked: fit is centred on a w x h canvas (the mask's size). */
+static void cover_geometry(int pw, int ph, int w, int h, int fitmode, int top, int masked, struct cover_geo *g)
 {
 	memset(g, 0, sizeof *g);
 	g->sw = pw;
@@ -332,8 +334,10 @@ static void cover_geometry(int pw, int ph, int w, int h, int fitmode, int top, s
 		}
 	} else if (fitmode == COVER_FIT) {
 		fit_inside(pw, ph, w, h, &g->ow, &g->oh);
-		g->cw = g->ow;
-		g->ch = g->oh;
+		g->cw = masked ? w : g->ow;
+		g->ch = masked ? h : g->oh;
+		g->ox = (g->cw - g->ow) / 2;
+		g->oy = (g->ch - g->oh) / 2;
 	} else {
 		long long nw = ((long long)pw * h + ph / 2) / ph;
 		if (nw < 1) nw = 1;
@@ -384,15 +388,15 @@ static int cover_scale(AVFrame *f, const struct cover_geo *g, uint32_t *canvas, 
 	                                        flags, NULL, NULL, NULL);
 	int rc = -1;
 	if (!sws) { snprintf(why, whylen, "format_%d", f->format); goto out; }
-	uint8_t *planes[4] = { (uint8_t *)(tmp ? tmp : canvas + (size_t)g->oy * g->cw), NULL, NULL, NULL };
-	int strides[4] = { tw * 4, 0, 0, 0 };
+	uint8_t *planes[4] = { (uint8_t *)(tmp ? tmp : canvas + (size_t)g->oy * g->cw + g->ox), NULL, NULL, NULL };
+	int strides[4] = { (tmp ? tw : g->cw) * 4, 0, 0, 0 };
 	if (sws_scale(sws, (const uint8_t *const *)f->data, f->linesize, 0, f->height, planes, strides) <= 0) {
 		snprintf(why, whylen, "scale");
 		goto out;
 	}
 	if (tmp) {
 		for (int y = 0; y < g->oh; y++)
-			memcpy(canvas + (size_t)(g->oy + y) * g->cw, tmp + (size_t)(wy + y) * tw + wx, (size_t)g->ow * 4);
+			memcpy(canvas + (size_t)(g->oy + y) * g->cw + g->ox, tmp + (size_t)(wy + y) * tw + wx, (size_t)g->ow * 4);
 	}
 	rc = 0;
 out:
@@ -401,15 +405,62 @@ out:
 	return rc;
 }
 
-/* Every pixel made opaque: premultiplied over black. */
+/* c * a / 255, rounded. */
+static inline uint32_t mul255(uint32_t c, uint32_t a) { return (c * a + 127) / 255; }
+
+/* Every pixel of n made opaque: premultiplied over black. */
 static void cover_opaque(uint32_t *px, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
 		uint32_t p = px[i], a = p >> 24;
 		if (a == 255) continue;
-		uint32_t r = ((p >> 16 & 255) * a + 127) / 255, gr = ((p >> 8 & 255) * a + 127) / 255, b = ((p & 255) * a + 127) / 255;
-		px[i] = 0xFF000000u | r << 16 | gr << 8 | b;
+		px[i] = 0xFF000000u | mul255(p >> 16 & 255, a) << 16 | mul255(p >> 8 & 255, a) << 8 | mul255(p & 255, a);
 	}
+}
+
+/* Every channel of every pixel (premultiplied) times the mask's alpha. */
+static void cover_mask(uint32_t *px, const uint8_t *alpha, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		uint32_t p = px[i], m = alpha[i];
+		if (m == 255) continue;
+		px[i] = mul255(p >> 24, m) << 24 | mul255(p >> 16 & 255, m) << 16 | mul255(p >> 8 & 255, m) << 8 | mul255(p & 255, m);
+	}
+}
+
+/* A PPMASK1 file (ppc.h) of exactly w x h: its alpha bytes (malloc'd), or NULL with why set. Read for every job: it is
+ * small and on tmpfs, and the menu may rewrite it under the same name. */
+static uint8_t *cover_mask_read(const char *path, int w, int h, char *why, size_t whylen)
+{
+	const size_t want = PPC_MASK_HEAD + (size_t)w * h;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) { snprintf(why, whylen, "mask_%s", errno == ENOENT ? "missing" : "cannot_open"); return NULL; }
+	uint8_t head[PPC_MASK_HEAD];
+	uint8_t *alpha = NULL;
+	struct stat st;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || (size_t)st.st_size != want ||
+	    read(fd, head, sizeof head) != (ssize_t)sizeof head || memcmp(head, PPC_MASK_MAGIC, 8) ||
+	    (uint32_t)(head[8] | head[9] << 8 | head[10] << 16 | (uint32_t)head[11] << 24) != (uint32_t)w ||
+	    (uint32_t)(head[12] | head[13] << 8 | head[14] << 16 | (uint32_t)head[15] << 24) != (uint32_t)h) {
+		snprintf(why, whylen, "mask_bad");
+		goto out;
+	}
+	if (!(alpha = malloc(want - PPC_MASK_HEAD))) { snprintf(why, whylen, "no_memory"); goto out; }
+	size_t got = 0;
+	while (got < want - PPC_MASK_HEAD) {
+		ssize_t r = read(fd, alpha + got, want - PPC_MASK_HEAD - got);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) break;
+		got += (size_t)r;
+	}
+	if (got != want - PPC_MASK_HEAD) {
+		free(alpha);
+		alpha = NULL;
+		snprintf(why, whylen, "mask_short");
+	}
+out:
+	close(fd);
+	return alpha;
 }
 
 /* Makes every missing folder above path (mkdir -p of its parent). 0, or -1 with errno set. */
@@ -477,20 +528,24 @@ static int cover_write(const char *dst, const uint8_t *data, size_t len, char *w
 	return 0;
 }
 
-/* One cover: r->src decoded, scaled, made opaque, written to r->dst as a .ppc. */
+/* One cover: r->src decoded, scaled, made opaque, cut by r->mask if any, written to r->dst as a .ppc. */
 static void cover_job(const struct cover_req *r, struct cover_out *o)
 {
 	uint64_t t0 = now_us();
 	memset(o, 0, sizeof *o);
 	o->result = COVER_FAIL;
 	struct stat st;
+	memset(&st, 0, sizeof st);
 	size_t len = 0;
-	uint8_t *buf = read_file(r->src, &len, &st, o->why, sizeof o->why);
+	uint8_t *buf = NULL, *mask = NULL, *file = NULL;
 	AVFrame *f = NULL;
 	uint32_t *canvas = NULL;
-	uint8_t *file = NULL;
-	struct ppc_head head = { (uint64_t)st.st_size, (uint64_t)st.st_mtime, 0 };
+	struct ppc_head head = { 0, 0, 0 };
 	int undecodable = 0;
+	if (*r->mask && !(mask = cover_mask_read(r->mask, r->w, r->h, o->why, sizeof o->why))) goto out;
+	buf = read_file(r->src, &len, &st, o->why, sizeof o->why);
+	head.src_size = (uint64_t)st.st_size;
+	head.src_mtime = (uint64_t)st.st_mtime;
 	if (!buf) {
 		/* An empty or oversized file exists but has no picture to give; a missing one, or one that cannot be read
 		 * now, is not answered for good. */
@@ -503,7 +558,7 @@ static void cover_job(const struct cover_req *r, struct cover_out *o)
 	buf = NULL;
 	if (d < 0) { undecodable = d == -1; goto out; }
 	struct cover_geo g;
-	cover_geometry(f->width, f->height, r->w, r->h, r->fit, r->top, &g);
+	cover_geometry(f->width, f->height, r->w, r->h, r->fit, r->top, mask != NULL, &g);
 	const size_t n = (size_t)g.cw * g.ch, raw = n * 4;
 	const int bound = LZ4_compressBound((int)raw);
 	if (!(canvas = calloc(n, 4)) || bound <= 0 || !(file = malloc(PPC_HEAD + 20 + (size_t)bound))) {
@@ -512,7 +567,12 @@ static void cover_job(const struct cover_req *r, struct cover_out *o)
 	}
 	if (cover_scale(f, &g, canvas, o->why, sizeof o->why) < 0) goto out;
 	av_frame_free(&f);
-	cover_opaque(canvas, n);
+	if (mask) { /* the picture opaque, the canvas round it clear, then the mask over the whole */
+		for (int y = 0; y < g.oh; y++) cover_opaque(canvas + (size_t)(g.oy + y) * g.cw + g.ox, (size_t)g.ow);
+		cover_mask(canvas, mask, n);
+	} else {
+		cover_opaque(canvas, n);
+	}
 	/* BGRA bytes are the PPIMGZ1 body's little-endian 0xAARRGGBB words as they are. */
 	int zn = LZ4_compress_HC((const char *)canvas, (char *)file + PPC_HEAD + 20, (int)raw, bound, COVER_LZ4_LEVEL);
 	if (zn <= 0) { snprintf(o->why, sizeof o->why, "lz4"); goto out; }
@@ -544,6 +604,7 @@ out:
 	}
 	av_free(buf);
 	av_frame_free(&f);
+	free(mask);
 	free(canvas);
 	free(file);
 	o->us = now_us() - t0;
@@ -607,9 +668,10 @@ static int cover_fit_mode(const char *s)
 
 static int cover_anchor(const char *s) { return !strcmp(s, "centre") ? 0 : !strcmp(s, "top") ? 1 : -1; }
 
-/* A request filled from its words: 0, or -1 if any is out of range. */
+/* A request filled from its words (mask NULL or "" for none): 0, or -1 if any is out of range, or a mask is given for a
+ * natural cover (its width is the picture's, not the mask's). */
 static int cover_req_fill(struct cover_req *r, int id, int w, int h, const char *fitw, const char *anchor, const char *src,
-                          const char *dst)
+                          const char *dst, const char *mask)
 {
 	r->id = id;
 	r->w = w;
@@ -619,10 +681,12 @@ static int cover_req_fill(struct cover_req *r, int id, int w, int h, const char 
 	if (w < 1 || w > COVER_SIDE_MAX || h < 1 || h > COVER_SIDE_MAX || r->fit < 0 || r->top < 0 || !*src || !*dst) return -1;
 	if (snprintf(r->src, sizeof r->src, "%s", src) >= (int)sizeof r->src) return -1;
 	if (snprintf(r->dst, sizeof r->dst, "%s", dst) >= (int)sizeof r->dst) return -1;
+	if (snprintf(r->mask, sizeof r->mask, "%s", mask ? mask : "") >= (int)sizeof r->mask) return -1;
+	if (*r->mask && r->fit == COVER_NATURAL) return -1;
 	return 0;
 }
 
-/* "C <id> <w> <h> <fit> <anchor>" with the paths after it, src and dst split at their tab. Queued for the cover
+/* "C <id> <w> <h> <fit> <anchor>" with the paths after it, src, dst and the optional mask split at their tabs. Queued for the cover
  * thread, which starts with the first; a line that cannot be done is answered fail at once (when its id is known). */
 static void cover_command(const char *words, char *paths)
 {
@@ -631,9 +695,11 @@ static void cover_command(const char *words, char *paths)
 	if (sscanf(words, "%d", &id) != 1) return;
 	char *dst = paths ? strchr(paths, '\t') : NULL;
 	if (dst) *dst++ = 0;
+	char *mask = dst ? strchr(dst, '\t') : NULL;
+	if (mask) *mask++ = 0;
 	static struct cover_req r;
 	if (!dst || sscanf(words, "%d %d %d %15s %15s", &id, &w, &h, fitw, anchor) != 5 ||
-	    cover_req_fill(&r, id, w, h, fitw, anchor, paths, dst) < 0) {
+	    cover_req_fill(&r, id, w, h, fitw, anchor, paths, dst, mask) < 0) {
 		say("c %d fail 0 0", id);
 		return;
 	}
@@ -2290,7 +2356,8 @@ static int cli_cover(int argc, char **argv)
 {
 	if (argc < 8) return 2;
 	static struct cover_req r;
-	if (cover_req_fill(&r, 0, atoi(argv[3]), atoi(argv[4]), argv[5], argv[6], argv[2], argv[7]) < 0) return 2;
+	if (cover_req_fill(&r, 0, atoi(argv[3]), atoi(argv[4]), argv[5], argv[6], argv[2], argv[7], argc > 8 ? argv[8] : NULL) < 0)
+		return 2;
 	struct cover_out o;
 	cover_job(&r, &o);
 	printf("%s ms=%u bytes=%zu w=%d h=%d us=%llu%s%s\n", cover_result[o.result], (unsigned)((o.us + 500) / 1000), o.bytes,
@@ -2362,6 +2429,6 @@ int main(int argc, char **argv)
 		return serve(argv[2]);
 	}
 	fprintf(stderr, "usage: pp-media --serve SHM | --art FILE W H [OUT] | --bench FILE W H [S]\n"
-	                "       | --cover SRC W H fill|fit|natural centre|top DST\n");
+	                "       | --cover SRC W H fill|fit|natural centre|top DST [MASK]\n");
 	return 2;
 }

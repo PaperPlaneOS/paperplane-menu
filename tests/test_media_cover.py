@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The media helper's covers for the cover cache (src/helper/pp_media.c, the "C" request of media_proto.h, the .ppc
 file of ppc.h): sizes and anchors for fill, fit and natural, opaque pixels, the header's stamp, "no picture" files,
-failures that leave no file, the .tmp and rename, folders made; and the protocol over --serve, with a clip that pauses
-the covers until it stops.
+failures that leave no file, the .tmp and rename, folders made, covers cut by a frame's mask (PPMASK1); and the
+protocol over --serve, with a clip that pauses the covers until it stops.
 
 The test pictures are drawn here (PNG); JPEG and the clip come from out/testmedia (tests/make_test_media.sh), and the
 tests that need them are skipped without it. The .ppc body is decoded here (LZ4 block format). Host only: the host
@@ -44,6 +44,19 @@ def png(path, w, h, px, depth=8):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as fh:
         fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def ppmask(path, w, h, alpha, size=None):
+    """A PPMASK1 file (ppc.h) of alpha(x, y) -> 0..255; size: the header's (w, h) when it should differ."""
+    hw, hh = size or (w, h)
+    with open(path, "wb") as fh:
+        fh.write(b"PPMASK1\0" + struct.pack("<II", hw, hh) + bytes(alpha(x, y) for y in range(h) for x in range(w)))
+
+
+def circle(w, h):
+    """A round window: 255 inside the circle within w x h, 0 outside."""
+    r = min(w, h) / 2
+    return lambda x, y: 255 if (x + 0.5 - w / 2) ** 2 + (y + 0.5 - h / 2) ** 2 <= r * r else 0
 
 
 def lz4_block(src, size):
@@ -138,9 +151,10 @@ class Base(unittest.TestCase):
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
 
-    def cover(self, src, w, h, fit, anchor, dst, env=None):
+    def cover(self, src, w, h, fit, anchor, dst, env=None, mask=None):
         """--cover's result as a dict (result, ms, bytes, w, h, ...) and its exit status."""
-        r = subprocess.run([HELPER, "--cover", src, str(w), str(h), fit, anchor, dst], capture_output=True, text=True,
+        r = subprocess.run([HELPER, "--cover", src, str(w), str(h), fit, anchor, dst] + ([mask] if mask else []),
+                           capture_output=True, text=True,
                            timeout=60, env=dict(ENV, **(env or {})))
         lines = r.stdout.splitlines()  # log lines ("l ...") first, the result last
         words = lines[-1].split() if lines else []
@@ -344,6 +358,63 @@ class TestCoverFile(Base):
         self.assertFalse(os.path.exists(self.path("x.ppc")))
 
 
+class TestCoverMask(Base):
+    def test_fill_round_mask(self):
+        src = self.path("green.png")
+        png(src, 80, 80, lambda x, y: GREEN)
+        mask = self.path("round.mask")
+        ppmask(mask, 40, 40, lambda x, y: 128 if (x, y) == (20, 0) else circle(40, 40)(x, y))
+        dst = self.path("m.ppc")
+        r = self.cover(src, 40, 40, "fill", "centre", dst, mask=mask)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 40, 40), r)
+        c = Cover(dst)
+        for x, y in ((0, 0), (39, 0), (0, 39), (39, 39)):
+            self.assertEqual(c.at(x, y), (0, 0, 0, 0), (x, y))
+        self.assertEqual(c.at(20, 20), (0, 255, 0, 255))
+        self.assertEqual(c.at(20, 0), (0, 128, 0, 128))  # premultiplied: every channel times 128/255
+
+    def test_fit_centred_on_clear_then_masked(self):
+        src = self.quarters("tall.png", 300, 400)
+        mask = self.path("full.mask")
+        ppmask(mask, 200, 200, lambda x, y: 0 if y >= 190 else 255)
+        dst = self.path("f.ppc")
+        r = self.cover(src, 200, 200, "fit", "centre", dst, mask=mask)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 200, 200), r)
+        c = Cover(dst)
+        # The 150 x 200 picture at x 25-174; clear on both sides; the mask's last rows clear.
+        self.assertEqual(c.at(10, 100), (0, 0, 0, 0))
+        self.assertEqual(c.at(190, 100), (0, 0, 0, 0))
+        self.assertEqual(c.at(100, 100)[3], 255)
+        self.assertTrue(near(c.at(100, 100), GREEN))
+        self.assertTrue(near(c.at(30, 5), RED))
+        self.assertEqual(c.at(100, 195), (0, 0, 0, 0))
+
+    def test_bad_masks_fail_with_no_file(self):
+        src = self.quarters("tall.png", 30, 40)
+        wrong_size = self.path("wrong.mask")
+        ppmask(wrong_size, 20, 20, lambda x, y: 255, size=(20, 21))
+        small = self.path("small.mask")
+        ppmask(small, 10, 10, lambda x, y: 255)
+        magic = self.path("magic.mask")
+        with open(magic, "wb") as fh:
+            fh.write(b"PPMASK0\0" + struct.pack("<II", 20, 20) + bytes(400))
+        for mask in (wrong_size, small, magic, self.path("missing.mask")):
+            dst = self.path("x", os.path.basename(mask) + ".ppc")
+            r = self.cover(src, 20, 20, "fill", "centre", dst, mask=mask)
+            self.assertEqual((r["result"], r["bytes"]), ("fail", 0), (mask, r))
+            self.assertTrue(r.get("why", "").startswith("mask_"), r)
+            self.assertNoFiles(dst)
+
+    def test_natural_takes_no_mask(self):
+        src = self.quarters("tall.png", 30, 40)
+        mask = self.path("m.mask")
+        ppmask(mask, 20, 20, lambda x, y: 255)
+        r = subprocess.run([HELPER, "--cover", src, "20", "20", "natural", "centre", self.path("n.ppc"), mask],
+                           capture_output=True, text=True, env=ENV, timeout=30)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(os.path.exists(self.path("n.ppc")))
+
+
 class Serve:
     """pp-media --serve with its shared file, lines in and out."""
 
@@ -433,14 +504,26 @@ class TestCoverServe(Base):
         self.s.send(f"C 12 100 100 fill middle\t{src}\t{dst}")     # unknown anchor
         self.s.send(f"C 13 100 100 fill centre\t{src}")            # no destination
         self.s.send(f"C 14 100\t{src}\t{dst}")                     # words missing
+        self.s.send(f"C 16 20 20 natural centre\t{src}\t{dst}\t{dst}")  # a mask on a natural cover
         self.s.send(f"C x 100 100 fill centre\t{src}\t{dst}")      # no id: ignored
         self.s.send(f"C 15 20 20 fill centre\t{src}\t{dst}")       # good
-        for cid in (10, 11, 12, 13, 14):
+        for cid in (10, 11, 12, 13, 14, 16):
             line = self.s.until(reply(cid), 10)
             self.assertEqual(line, f"c {cid} fail 0 0")
         line = self.s.until(reply(15), 30)
         self.assertTrue(line and line.split()[2] == "ok", self.s.lines)
         self.assertFalse(any(l.startswith("c x") for l in self.s.lines))
+
+    def test_mask(self):
+        src = self.path("green.png")
+        png(src, 40, 40, lambda x, y: GREEN)
+        mask = self.path("round.mask")
+        ppmask(mask, 32, 32, circle(32, 32))
+        self.s.send(f"C 30 32 32 fill top\t{src}\t{self.path('m.ppc')}\t{mask}")
+        line = self.s.until(reply(30), 30)
+        self.assertTrue(line and line.split()[2] == "ok", self.s.lines)
+        c = Cover(self.path("m.ppc"))
+        self.assertEqual((c.at(0, 0), c.at(16, 16)), ((0, 0, 0, 0), (0, 255, 0, 255)))
 
     @unittest.skipUnless(os.path.exists(os.path.join(MEDIA, "clip-320x240.mp4")), "no test media (tests/make_test_media.sh)")
     def test_clip_pauses_covers(self):

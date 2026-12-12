@@ -64,4 +64,13 @@ static inline int ppc_head_read(const uint8_t *b, uint64_t len, struct ppc_head 
 	return 0;
 }
 
+/* A mask for the cover cache's covers (the media helper's "C" request, media_proto.h): the frame's mask over the cover
+ * window, written by the menu on tmpfs:
+ *   0   8   "PPMASK1\0"
+ *   8   4   w (u32, little-endian), the request's w
+ *   12  4   h (u32), the request's h
+ *   16  w*h alpha bytes, row by row: 255 the cover shows, 0 it does not */
+#define PPC_MASK_MAGIC "PPMASK1\0"
+#define PPC_MASK_HEAD 16
+
 #endif
