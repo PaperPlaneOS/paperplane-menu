@@ -9170,15 +9170,36 @@ class TestShelf(Base):
         self.assertEqual(self.ppc_files(), sorted([f"{folder}/GBA/{g}.ppc" for g in games]))
         self.assertNotIn(f"{folder}/GBA/Game 03.ppc", self.ppc_files())
         self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "opened")))
-        # Each made cover read back into memory once made.
+        # Each made cover on screen read back into memory once made (back at the start: Hacks, then Games 00-04);
+        # covers far off the screen are not read.
         for m in made:
-            self.assertTrue([ln for ln in self.lines(out, "cover_read") if ln.endswith(m) and "state=ready" in ln], m)
+            if m.split("/")[-1] in [f"Game {i:02d}.ppc" for i in (0, 1, 2, 4)]:
+                self.assertTrue([ln for ln in self.lines(out, "cover_read") if ln.endswith(m) and "state=ready" in ln], m)
         # A .ppc: its header (the source's size and time, no flags), then the picture.
         with open(os.path.join(self.covers, folder, "GBA", "Game 06.ppc"), "rb") as fh:
             head = fh.read(32)
         src = os.stat(os.path.join(self.games, "Roms", "GBA", "boxart", "Game 06.png"))
         self.assertEqual(head[:8], b"PPCOVR1\0")
         self.assertEqual(struct.unpack_from("<QQII", head, 8), (src.st_size, int(src.st_mtime), 0, 0))
+
+    def test_a_big_folder_reads_the_covers_on_screen_the_selected_first(self):
+        """A folder of more games than the covers held in memory: once its covers are made, a new start reads only the
+        covers on screen and a few past its edges (never the whole folder), the selected game's first; every cover on
+        screen is in."""
+        self.theme()
+        names = [f"Game {i:02d}.gba" for i in range(60)]
+        self.games_in("GBA", names, art=range(60))
+        self.go(self.open_system({"GBA"}, "GBA") + "quit\n", timeout=60)  # every cover made
+        out = self.go("waitall\nwaitbattery\npress A\nwait\n" + "press RIGHT\n" * 30 + "waitshelf\nquit\n", timeout=60)
+        reads = [ln for ln in self.lines(out, "cover_read")]
+        self.assertTrue(reads, out)
+        self.assertTrue(all("state=ready" in ln for ln in reads), reads)
+        self.assertFalse(self.lines(out, "cover_cache"), out)  # nothing to make again
+        # At rest on Game 30: its cover read before any other since the last key, and only covers near it read.
+        last = [os.path.splitext(os.path.basename(ln.rsplit("path=", 1)[1]))[0] for ln in reads]
+        near = [int(g.split()[1]) for g in last]
+        self.assertTrue(all(abs(n - 30) <= 12 or n <= 12 for n in near), near)  # the first screen (Game 00) and the last
+        self.assertLess(len(set(last)), 40, last)
 
     def usage(self):
         """usage.txt as {folder: bytes}."""

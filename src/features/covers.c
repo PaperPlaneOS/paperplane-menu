@@ -349,7 +349,17 @@ const struct pp_cover *pp_covers_get(int i)
 		switch (atomic_load_explicit(&r->state, memory_order_acquire)) {
 		case R_READY: return &r->c;
 		case R_NONE: return &none;
-		default: return &wait; /* loading, or missing until its job is done */
+		case R_LOADING: /* still waiting to be read: to the front, the last asked is read first (the selected) */
+			pthread_mutex_lock(&g_lock);
+			for (int q = 0; q < g_nreq - 1; q++)
+				if (g_req[q].slot == k) {
+					memmove(g_req + q, g_req + q + 1, (size_t)(g_nreq - 1 - q) * sizeof *g_req);
+					g_req[g_nreq - 1].slot = k;
+					break;
+				}
+			pthread_mutex_unlock(&g_lock);
+			return &wait;
+		default: return &wait; /* missing until its job is done */
 		}
 	}
 	if (atomic_load(&g_paused)) return &wait;

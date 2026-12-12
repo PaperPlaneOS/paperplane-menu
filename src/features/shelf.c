@@ -298,6 +298,7 @@ static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, i
 /* ---- the row ---- */
 
 #define REACH 24 /* items each side looked at, at most */
+#define LAYOUT_FAR (1 << 20) /* an item not laid out: off the screen in any layout near it */
 
 /* The tallest selected cart of the view's entries: the floor the carts stand on is the same for the whole row. */
 static int tallest(const struct shelf_view *v)
@@ -321,26 +322,36 @@ static void geo(const struct shelf_view *v, struct shf_geo *g)
 /* The centres of the items around s when s is selected: cx[REACH + k] for item s + k. */
 static void layout(const struct shelf_view *v, int s, int *cx, int *w0, int *w1)
 {
-	const int gap = v->sv->v[SHF_GAP];
+	const int gap = v->sv->v[SHF_GAP], W = pp_screen.w;
 	struct cart c;
 	for (int k = -REACH; k <= REACH; k++) {
-		int i = s + k;
 		w0[REACH + k] = w1[REACH + k] = 0;
-		if (i < 0 || i >= v->n) continue;
-		if (k == 0 || k == 1 || k == -1) { /* the neighbours can be the selected one in the other layout */
-			cart_of(v, i, 0, &c);
-			w0[REACH + k] = c.w;
-		}
-		cart_of(v, i, 1, &c);
-		w1[REACH + k] = c.w;
-		if (k == 0 && !w0[REACH]) w0[REACH] = c.w;
+		cx[REACH + k] = k < 0 ? -LAYOUT_FAR : LAYOUT_FAR;
 	}
-	cx[REACH] = pp_screen.w / 2;
-	for (int k = 1; k <= REACH; k++) {
-		int prev = k == 1 ? w0[REACH] : w1[REACH + k - 1];
-		cx[REACH + k] = cx[REACH + k - 1] + prev / 2 + gap + (w1[REACH + k] + 1) / 2;
-		prev = k == 1 ? w0[REACH] : w1[REACH - k + 1];
-		cx[REACH - k] = cx[REACH - k + 1] - (prev + 1) / 2 - gap - w1[REACH - k] / 2;
+	for (int k = -1; k <= 1; k++) { /* the neighbours can be the selected one in the other layout */
+		if (s + k < 0 || s + k >= v->n) continue;
+		cart_of(v, s + k, 0, &c);
+		w0[REACH + k] = c.w;
+	}
+	cx[REACH] = W / 2;
+	if (s >= 0 && s < v->n) {
+		cart_of(v, s, 1, &c);
+		w1[REACH] = c.w;
+	}
+	/* Outwards each way while on the screen, and two items past its edge (a move brings one in): the items further
+	 * out are not looked at, so their covers are not asked for. */
+	for (int sgn = -1; sgn <= 1; sgn += 2) {
+		int past = 0;
+		for (int d = 1; d <= REACH && past < 3; d++) {
+			const int k = d * sgn, i = s + k;
+			if (i < 0 || i >= v->n) break;
+			cart_of(v, i, 1, &c);
+			w1[REACH + k] = c.w;
+			const int prev = d == 1 ? w0[REACH] : w1[REACH + k - sgn];
+			if (sgn > 0) cx[REACH + k] = cx[REACH + k - 1] + prev / 2 + gap + (c.w + 1) / 2;
+			else cx[REACH + k] = cx[REACH + k + 1] - (prev + 1) / 2 - gap - c.w / 2;
+			if (sgn > 0 ? cx[REACH + k] - c.w / 2 > W : cx[REACH + k] + c.w / 2 < 0) past++;
+		}
 	}
 }
 
@@ -515,6 +526,7 @@ void shelf_draw(const struct shelf_view *v)
 				}
 				/* How much of the selected size: 1 at a (1 - f), at a + 1 (f). */
 				const float big = (k == 0 ? 1 - f : 0) + (k == 1 ? f : 0);
+				if (cx > W + LAYOUT_FAR / 4 || cx < -LAYOUT_FAR / 4) continue; /* not laid out: far off the screen */
 				if (pass == 0) {
 					if (big >= 1) continue;
 					cart_of(v, i, 1, &c);
