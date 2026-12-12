@@ -865,6 +865,7 @@ SHELF_GAMES = {
             [(0, 180, 250), (1, 360, 200), (2, 200, 280)]),
     "PS": (["Final Fantasy VII.chd", "Vagrant Story.chd"], [(0, 300, 300)]),
     "MD": (["Gunstar Heroes.md", "Sonic 2.md"], [(1, 210, 300)]),
+    "PSP": (["Lumines.iso", "Patapon.iso"], [(0, 280, 280)]),
 }
 
 
@@ -898,14 +899,15 @@ def shelf_open(c, system):
 
 @scene("shelf")
 def _shelf(c):
-    """The Shelf at rest in each kind of system: GBA (a grey cart, fill anchored at the top, covers from the cache),
-    a folder card, GB (a grey cart), SNES (a placeholder cart, covers fitted whole, its default label), NES (bare
-    natural covers of three shapes with a border), PS (a 1:1 window) and MD (7:10); Right moves one game."""
+    """The Shelf at rest in each kind of system: GBA (a grey cart tinted gold, fill anchored at the top, covers from
+    the cache), a folder card, GB (a grey cart), SNES (a placeholder cart, covers fitted whole, its default label),
+    NES (bare natural covers of three shapes with a border), PS (a 1:1 window), MD (7:10) and PSP (a round window
+    under the frame's overlay); Right moves one game."""
     shelf_card(c)
     order = [s for s in c.systems if s in SHELF_GAMES]
     script = shelf_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\npress LEFT\npress LEFT\nwaitshelf\nsnap folder\npress B\n"
     at = order.index("GBA")
-    for sysname in sorted(("GB", "SNES", "NES", "PS", "MD"), key=order.index):
+    for sysname in sorted(("GB", "SNES", "NES", "PS", "MD", "PSP"), key=order.index):
         i = order.index(sysname)
         script += ("press DOWN\n" * (i - at)) + "press A\nwait\nwaitshelf\nsnap " + sysname.lower() + "\npress B\n"
         at = i
