@@ -816,7 +816,20 @@ def _theme_community(c):
 # ---- the Shelf (src/features/shelf.h) in the test theme tests/themes/shelf-test (assembled into out/ by its
 # assemble.py: drawn carts, slot and frames), with covers from the cover cache (src/features/covers.h) ----
 
-SHELF_SRC = os.path.join(ROOT, "out", "shelf-test")
+_shelf_lock = threading.Lock()
+
+
+def shelf_src():
+    """The test theme's source folder (assemble.py --stand-ins): drawn once here, and again when assemble.py or
+    theme.txt changes."""
+    src = os.path.join(ROOT, "out", "layout", "shelf-stand-ins", "shelf-test")
+    made = os.path.join(src, "theme.txt")
+    inputs = [os.path.join(HERE, "themes", "shelf-test", n) for n in ("assemble.py", "theme.txt")]
+    with _shelf_lock:
+        if not os.path.isfile(made) or any(os.path.getmtime(i) > os.path.getmtime(made) for i in inputs):
+            subprocess.run([sys.executable, "-I", os.path.join(HERE, "themes", "shelf-test", "assemble.py"), "--stand-ins", src],
+                           check=True, capture_output=True)
+    return src
 
 
 def screen_wh(c):
@@ -858,9 +871,7 @@ SHELF_GAMES = {
 def shelf_card(c, theme="shelf-test", covers=True):
     """The Shelf's test theme as a community theme, built for this screen as the menu would have built it, saved as
     the theme; its systems' games, some with box art (covers made by the media helper unless held)."""
-    if not os.path.isdir(SHELF_SRC):
-        raise SystemExit(f"{SHELF_SRC} missing: run python3 -I tests/themes/shelf-test/assemble.py --launch zoom")
-    src = os.path.join(ROOT, "out", theme)
+    src = shelf_src()
     dst = os.path.join(c.games, "PaperPlane", "themes", theme)
     shutil.copytree(src, dst)
     w, h = screen_wh(c)
