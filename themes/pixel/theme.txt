@@ -27,7 +27,7 @@ bar.colour = f1e7d4
 bar.opacity = 0
 text.colour = 1d1916
 help.text_colour = 3b2e26
-help.button_colour = 8a715d
+help.button_colour = 57392d
 help.message_colour = 8f2f1f
 help.align = left
 # The clock first in the status, then the icons, then the battery's percentage; the icons in the text's colour.
