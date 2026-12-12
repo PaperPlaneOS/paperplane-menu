@@ -10,14 +10,14 @@
 . scripts/sdk_env.sh
 TRIXIE_IMG="$(sdk_tag glibc retroarch)"
 # One Mesa for both chips: PaperPlane's packages/mesa/pins.json, install.tarball.sha256 (Mesa 26.2.4 with
-# its keepmap patch, built with glvnd): the Mesa on every chip's root. With glvnd, Mesa installs no
+# PaperPlane's patches, built with glvnd): the Mesa on every chip's root. With glvnd, Mesa installs no
 # EGL or OpenGL ES headers, no egl.pc or glesv2.pc and no libEGL or libGLESv2. The builds add glvnd's run-time
 # libraries (PaperPlane's
 # packages/debian-sets/games-glvnd.json: what the root ships) and glvnd's build files (headers, pkg-config files and
 # link names: packages/debian-sets/gl-build-debs.json). Each tree is checked by its listing's SHA-256 (the manifest's
 # tree.listing_sha256), and GLVND_MOUNTS mounts its root at /mesa/glvnd or /mesa/gl-build.
 MESA_TARBALL=${MESA_TARBALL:-}
-MESA_SHA256=395e7816dbb1ce06c79b4c9fc556f61674c58968cbeacc25caf322d216b2a645
+MESA_SHA256=be65df5adb1ae8dd8988f23cf608db769cf3e6344c0cc2c3bba38df8a5c0779c
 GLVND_DIR=${GLVND_DIR:-}
 GLVND_LISTING=cc4fddc54f627a548e7462a1d9692dd9d83bd3335eba6704e455a04bfb35408d
 GL_BUILD_DIR=${GL_BUILD_DIR:-}
