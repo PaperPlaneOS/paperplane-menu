@@ -37,6 +37,8 @@
 #define THM_ITEM_FRAME "frame/%s/%s"     /* PPIMGZ1 with alpha: the frame at the selected or the side size */
 #define THM_ITEM_LABEL "label/%s/%s"     /* PPIMGZ1: the default label, filling the cover window at that size */
 #define THM_ITEM_OVERLAY "overlay/%s/%s" /* PPIMGZ1 with alpha: drawn over the cover (and a clip), the frame's size */
+#define THM_ITEM_MASK "mask/%s/%s"       /* PPIMGZ1, the frame's size: its alpha is where the cover shows (the window's
+                                            part of it cuts covers, labels and clips to a shape) */
 #define THM_ITEM_SLOT "slot/%s"          /* "back", "front", "plugged": a strip as wide as the screen */
 #define THM_ITEM_SLOT_KEY "slot/%s/%s"   /* {key}, then "back" or "front": a system's own slot */
 #define SHF_SIZE_SEL "sel"
@@ -72,6 +74,9 @@ extern const char *const shf_words_return[SHF_RETURN_COUNT];
 #define SHF_SLOT_PLUGGED 4
 /* SHF_E_FLAGS: the entry's frame has an overlay (frame.<SYS>.overlay: items THM_ITEM_OVERLAY under its frame_key). */
 #define SHF_OVERLAY 8
+/* SHF_E_FLAGS: the entry's frame has a mask (frame.<SYS>.mask: items THM_ITEM_MASK under its frame_key); its label
+ * items are cut by it already, its covers are cut by the media helper (SHF_E_MASK_HASH names the cache folder). */
+#define SHF_MASK 16
 /* SHF_Y, SHF_LAUNCH_DISTANCE, SHF_SLOT_Y not given: the menu places them (shf_place). */
 #define SHF_AUTO (-1)
 
@@ -110,6 +115,8 @@ enum shf_e {
 	SHF_E_COVER_X = SHF_E_FRAME_H + 2, SHF_E_COVER_Y = SHF_E_COVER_X + 2, /* the window's place in the frame [size] */
 	SHF_E_LAUNCH = SHF_E_COVER_Y + 2, /* resolved: frame.<SYS>.launch, else shelf.launch (SHF_LAUNCH_*) */
 	SHF_E_RETURN,         /* resolved: frame.<SYS>.return, else shelf.return (SHF_RETURN_*) */
+	SHF_E_MASK_HASH,      /* SHF_MASK: FNV-1a (32 bit) of the mask's window part at the selected size (8-bit alpha, row
+	                         by row): a changed mask makes a new cover cache folder; 0 without a mask */
 	SHF_E_COUNT
 };
 
@@ -158,7 +165,10 @@ void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, in
 #define SHF_LINE_GAP 8
 
 /* The cover cache's size folder for an entry's selected window (covers.c, the media helper's request): e.g.
- * "259x146-fill-centre", "natural-202-1.8". 0, or -1 when out does not hold it. */
-int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, char *out, size_t len);
+ * "259x146-fill-centre", "natural-202-1.8", with a mask "200x200-fill-centre-m1a2b3c4d" (mask_hash, 0 none). 0, or -1
+ * when out does not hold it. */
+int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, char *out, size_t len);
+/* FNV-1a (32 bit) of n bytes: SHF_E_MASK_HASH. */
+uint32_t shf_fnv1a(const uint8_t *b, size_t n);
 
 #endif

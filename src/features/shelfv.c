@@ -90,8 +90,9 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 			}
 		if (!strcmp(e->key, SHF_DEFAULT_KEY)) has_default = 1;
 		const int framed = e->frame_key[0] != 0;
-		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_OVERLAY) ||
-		          ((x[SHF_E_FLAGS] & (SHF_SLOT_BACK | SHF_SLOT_FRONT)) && !e->slot_key[0]) || ((x[SHF_E_FLAGS] & SHF_OVERLAY) && !framed) ||
+		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_OVERLAY | SHF_MASK) ||
+		          ((x[SHF_E_FLAGS] & (SHF_SLOT_BACK | SHF_SLOT_FRONT)) && !e->slot_key[0]) ||
+		          ((x[SHF_E_FLAGS] & (SHF_OVERLAY | SHF_MASK)) && !framed) || (!(x[SHF_E_FLAGS] & SHF_MASK) && x[SHF_E_MASK_HASH]) ||
 		          x[SHF_E_FIT] < 0 || x[SHF_E_FIT] >= SHF_FIT_COUNT || x[SHF_E_ANCHOR] < 0 || x[SHF_E_ANCHOR] >= SHF_ANCHOR_COUNT ||
 		          x[SHF_E_SHAPE_W] < 0 || x[SHF_E_SHAPE_W] > 64 || x[SHF_E_SHAPE_H] < 0 || x[SHF_E_SHAPE_H] > 64 ||
 		          (x[SHF_E_SHAPE_W] == 0) != (x[SHF_E_SHAPE_H] == 0) ||
@@ -116,12 +117,13 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 	return 0;
 }
 
-static uint32_t fnv1a(const uint8_t *b, size_t n)
+uint32_t shf_fnv1a(const uint8_t *b, size_t n)
 {
 	uint32_t h = 2166136261u;
 	for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
 	return h;
 }
+#define fnv1a shf_fnv1a
 
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -209,7 +211,7 @@ void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, in
 	g->slot_y = s->v[SHF_SLOT_Y] != SHF_AUTO ? s->v[SHF_SLOT_Y] : g->bottom + SHF_LINE_GAP;
 }
 
-int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, char *out, size_t len)
+int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, char *out, size_t len)
 {
 	int n;
 	if (fit == SHF_FIT_NATURAL) {
@@ -222,7 +224,10 @@ int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspe
 		n = snprintf(out, len, "natural-%d-%s", win_h, a);
 	} else {
 		if (fit < 0 || fit >= SHF_FIT_COUNT || anchor < 0 || anchor >= SHF_ANCHOR_COUNT) return -1;
-		n = snprintf(out, len, "%dx%d-%s-%s", win_w, win_h, shf_words_fit[fit], shf_words_anchor[anchor]);
+		if (mask_hash)
+			n = snprintf(out, len, "%dx%d-%s-%s-m%08x", win_w, win_h, shf_words_fit[fit], shf_words_anchor[anchor], (unsigned)mask_hash);
+		else
+			n = snprintf(out, len, "%dx%d-%s-%s", win_w, win_h, shf_words_fit[fit], shf_words_anchor[anchor]);
 	}
 	return n > 0 && (size_t)n < len ? 0 : -1;
 }

@@ -59,6 +59,7 @@ def pictures(d):
     png(os.path.join(d, "art", "tall.png"), 100, 150, lambda x, y: (90, 90 + y // 3, 100, 255 if x > 2 and y > 2 else 128))
     png(os.path.join(d, "art", "small.png"), 40, 40, lambda x, y: (200, 60, 60, 255))
     png(os.path.join(d, "art", "grey.png"), 64, 64, lambda x, y: (255, 255, 255, 255) if y < 16 else (128, 128, 128, 255) if y < 48 else (0, 0, 0, 255))
+    png(os.path.join(d, "art", "circle.png"), 64, 64, lambda x, y: (255, 255, 255, 255 if (x - 32) ** 2 + (y - 32) ** 2 <= 400 else 0))
     png(os.path.join(d, "art", "cart-over.png"), 200, 120, lambda x, y: (255, 255, 255, 96) if x + y < 60 else (0, 0, 0, 0))
     png(os.path.join(d, "art", "tall-over.png"), 100, 150, lambda x, y: (0, 0, 0, 160) if abs(x - 50) > 40 else (0, 0, 0, 0))
     png(os.path.join(d, "art", "label.png"), 64, 32, lambda x, y: (240, 230, 200, 255) if 4 <= y < 28 else (60, 40, 120, 255))
@@ -450,7 +451,7 @@ class Converter(unittest.TestCase):
                  launch=1, ret=1):
             return {"frame": frame, "label": label, "slot": slot, "FLAGS": flags, "FIT": fit, "ANCHOR": anchor, "SHAPE_W": shape[0],
                     "SHAPE_H": shape[1], "WIN_W": win[0], "WIN_H": win[1], "FRAME_W": fsize[0], "FRAME_H": fsize[1], "COVER_X": cover[0],
-                    "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret}
+                    "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret, "MASK_HASH": 0}
         # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot,
         # overlay (flags: slot back 1, overlay 8).
         self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 9, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
@@ -558,6 +559,32 @@ class Converter(unittest.TestCase):
         self.assertEqual(pixels(items["label/GBA/sel"])[24][24], grey[1])
         _v, e = shelf(items["shelf"])
         self.assertEqual((e["NES"]["frame"], e["SNES"]["frame"]), ("_default", "_default"))
+
+    def test_shelf_mask(self):
+        """frame.<KEY>.mask: white with the mask's alpha at the frame's sizes, SHF_MASK and the hash of its window part
+        (FNV-1a of the selected size's alpha, row by row), labels cut by it; _default's with _default's frame."""
+        code, report, out = self.case("shelf-mask")
+        self.assertEqual(code, 0, report)
+        self.assertIn("frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)", report)
+        self.assertIn("frame.SNES.mask without a usable frame.SNES.picture (ignored)", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        self.assertEqual([n for n in items if n.startswith(("frame/GBA", "mask/GBA", "label/GBA"))],
+                         ["frame/GBA/sel", "frame/GBA/side", "mask/GBA/sel", "mask/GBA/side", "label/GBA/sel", "label/GBA/side"])
+        self.assertNotIn("mask/N64/sel", items)
+        m = pixels(items["mask/GBA/sel"])
+        self.assertEqual((m[32][32], m[0][0]), ((255, 255, 255, 255), (0, 0, 0, 0)))
+        self.assertEqual(img_size(items["mask/GBA/side"]), img_size(items["frame/GBA/side"]))
+        _v, e = shelf(items["shelf"])
+        h = 2166136261
+        for y in range(48):
+            for x in range(48):
+                h = ((h ^ m[8 + y][8 + x][0]) * 16777619) & 0xFFFFFFFF
+        self.assertEqual((e["GBA"]["FLAGS"], e["GBA"]["MASK_HASH"] & 0xFFFFFFFF), (16, h))
+        self.assertEqual((e["GB"]["frame"], e["GB"]["FLAGS"], e["GB"]["MASK_HASH"]), ("_default", 16, e["GBA"]["MASK_HASH"]))
+        self.assertEqual((e["N64"]["FLAGS"], e["N64"]["MASK_HASH"], e["_folder"]["FLAGS"]), (0, 0, 0))
+        for name in ("label/GBA/sel", "label/_default/sel"):
+            lab = pixels(items[name])
+            self.assertEqual((lab[0][0], lab[24][24]), ((0, 0, 0, 0), (255, 128, 128, 128)), name)  # outside the circle, inside
 
     def test_no_shelf_item_without_the_shelf(self):
         """Shelf keys in a list-preview theme: taken without a warning, but no "shelf" item and no Shelf pictures."""

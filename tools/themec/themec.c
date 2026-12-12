@@ -109,6 +109,7 @@ struct shelf_key {
 	int cx, cy, cw, ch;           /* the cover rectangle, in the picture's pixels */
 	const struct tc_img *label;   /* frame.<KEY>.label */
 	const struct tc_img *overlay; /* frame.<KEY>.overlay: over the cover, the frame picture's size (with a frame only) */
+	const struct tc_img *mask;    /* frame.<KEY>.mask: its alpha is where the cover shows, the frame picture's size */
 	const struct tc_img *slot[2]; /* frame.<KEY>.slot.back, .slot.front */
 	int frame_k, label_k;         /* the keys whose frame and label the entry draws, -1 none */
 	int fit, anchor, shape_w, shape_h; /* resolved: SHF_FIT_*, SHF_ANCHOR_*, w:h or 0:0 */
@@ -678,7 +679,7 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 	if (!strncmp(k, "frame.", 6)) { /* frame.<KEY>.<part>: KEY a system, _default or _folder */
 		const char *n = k + 6, *dot = strchr(n, '.');
 		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape", ".slot.back", ".slot.front",
-		                                     ".launch", ".return", ".overlay", ".tint" };
+		                                     ".launch", ".return", ".overlay", ".tint", ".mask" };
 		if (!dot) return K_UNKNOWN;
 		char key[40];
 		size_t len = (size_t)(dot - n);
@@ -1695,15 +1696,19 @@ static void shelf_theme(struct run *r)
 				q->frame = &q->tinted;
 			}
 		}
-		snprintf(key, sizeof key, "frame.%s.overlay", name);
-		q->overlay = key_picture(r, key);
-		if (q->overlay && !q->frame) {
-			warn(r, theme_key(r, key)->line, "frame.%s.overlay without a usable frame.%s.picture (ignored)", name, name);
-			q->overlay = NULL;
-		} else if (q->overlay && (q->overlay->w != q->frame->w || q->overlay->h != q->frame->h)) {
-			warn(r, theme_key(r, key)->line, "frame.%s.overlay: %dx%d, not the frame picture's %dx%d (ignored)", name, q->overlay->w,
-			     q->overlay->h, q->frame->w, q->frame->h);
-			q->overlay = NULL;
+		static const char *const over_parts[2] = { "overlay", "mask" };
+		for (int o = 0; o < 2; o++) { /* the frame's overlay and mask: with its own frame, exactly the picture's size */
+			const struct tc_img **op = o ? &q->mask : &q->overlay;
+			snprintf(key, sizeof key, "frame.%s.%s", name, over_parts[o]);
+			*op = key_picture(r, key);
+			if (*op && !q->frame) {
+				warn(r, theme_key(r, key)->line, "frame.%s.%s without a usable frame.%s.picture (ignored)", name, over_parts[o], name);
+				*op = NULL;
+			} else if (*op && ((*op)->w != q->frame->w || (*op)->h != q->frame->h)) {
+				warn(r, theme_key(r, key)->line, "frame.%s.%s: %dx%d, not the frame picture's %dx%d (ignored)", name, over_parts[o],
+				     (*op)->w, (*op)->h, q->frame->w, q->frame->h);
+				*op = NULL;
+			}
 		}
 		snprintf(key, sizeof key, "frame.%s.label", name);
 		q->label = key_picture(r, key);
@@ -1861,6 +1866,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			x[SHF_E_FLAGS] = (q->slot[0] ? SHF_SLOT_BACK : 0) | (q->slot[1] ? SHF_SLOT_FRONT : 0);
 		}
 		if (q->frame_k >= 0 && sh->key[q->frame_k].overlay) x[SHF_E_FLAGS] |= SHF_OVERLAY;
+		if (q->frame_k >= 0 && sh->key[q->frame_k].mask) x[SHF_E_FLAGS] |= SHF_MASK;
 		x[SHF_E_FIT] = q->fit;
 		x[SHF_E_ANCHOR] = q->anchor;
 		x[SHF_E_SHAPE_W] = q->shape_w;
@@ -1919,41 +1925,86 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			return 1;
 		}
 	}
-	/* The pictures: the slot, then each key's frame, overlay, label and slot at both sizes. */
+	/* The masks first, scaled exactly as their frames and made white (only their alpha means anything): each
+	 * entry drawing a masked frame gets its hash, and labels are cut by them. */
+	static const char *const zname[2] = { SHF_SIZE_SEL, SHF_SIZE_SIDE };
+	struct tc_img masks[PP_MAX_SYSTEMS + 2][2];
+	int rc = -1;
+	memset(masks, 0, sizeof masks);
+	for (int k = 0; k < sh->nkeys; k++) {
+		const struct shelf_key *q = &sh->key[k];
+		const int32_t *x = sv->ent[k].e;
+		for (int z = 0; z < 2 && q->mask; z++) {
+			struct tc_img *m = &masks[k][z];
+			if (tc_img_scale(q->mask, 0, 0, q->mask->w, q->mask->h, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest, m)) goto done;
+			for (size_t i = 0; i < (size_t)m->w * m->h; i++) m->px[i] = (m->px[i] >> 24) * 0x01010101u;
+		}
+		if (!q->mask) continue;
+		/* The hash: the window's part of the selected mask, its alpha row by row. */
+		const int wx = x[SHF_E_COVER_X], wy = x[SHF_E_COVER_Y], ww = x[SHF_E_WIN_W], wh = x[SHF_E_WIN_H];
+		uint8_t *alpha = malloc((size_t)ww * wh);
+		if (!alpha) goto done;
+		for (int y = 0; y < wh; y++)
+			for (int i = 0; i < ww; i++) alpha[(size_t)y * ww + i] = (uint8_t)(masks[k][0].px[(size_t)(wy + y) * masks[k][0].w + wx + i] >> 24);
+		const uint32_t hash = shf_fnv1a(alpha, (size_t)ww * wh);
+		free(alpha);
+		for (int j = 0; j < sh->nkeys; j++)
+			if (sh->key[j].frame_k == k) sv->ent[j].e[SHF_E_MASK_HASH] = (int32_t)hash;
+	}
+	/* The pictures: the slot, then each key's frame, overlay, mask, label and slot at both sizes. */
 	static const char *const slot_names[3] = { "back", "front", "plugged" };
 	char name[TP_NAME];
 	for (int i = 0; i < 3; i++) {
 		snprintf(name, sizeof name, THM_ITEM_SLOT, slot_names[i]);
-		if (sh->slot[i] && shelf_img(s, name, sh->slot[i], w, slot_h[i], sh->nearest)) return -1;
+		if (sh->slot[i] && shelf_img(s, name, sh->slot[i], w, slot_h[i], sh->nearest)) goto done;
 	}
-	static const char *const zname[2] = { SHF_SIZE_SEL, SHF_SIZE_SIDE };
 	for (int k = 0; k < sh->nkeys; k++) {
 		const struct shelf_key *q = &sh->key[k];
 		const int32_t *x = sv->ent[k].e;
 		for (int z = 0; z < 2 && q->frame; z++) {
 			snprintf(name, sizeof name, THM_ITEM_FRAME, sv->ent[k].key, zname[z]);
-			if (shelf_img(s, name, q->frame, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) return -1;
+			if (shelf_img(s, name, q->frame, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) goto done;
 		}
 		for (int z = 0; z < 2 && q->overlay; z++) { /* scaled exactly as its frame */
 			snprintf(name, sizeof name, THM_ITEM_OVERLAY, sv->ent[k].key, zname[z]);
-			if (shelf_img(s, name, q->overlay, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) return -1;
+			if (shelf_img(s, name, q->overlay, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) goto done;
+		}
+		for (int z = 0; z < 2 && q->mask; z++) {
+			snprintf(name, sizeof name, THM_ITEM_MASK, sv->ent[k].key, zname[z]);
+			if (add_img(s, name, &masks[k][z])) goto done;
 		}
 		for (int z = 0; z < 2 && q->label && q->label_k == k; z++) {
 			struct tc_img img;
 			snprintf(name, sizeof name, THM_ITEM_LABEL, sv->ent[k].key, zname[z]);
-			if (place(q->label, x[SHF_E_WIN_W + z], x[SHF_E_WIN_H + z], 1, sh->nearest, 255, &img)) return -1;
-			int rc = add_img(s, name, &img);
+			if (place(q->label, x[SHF_E_WIN_W + z], x[SHF_E_WIN_H + z], 1, sh->nearest, 255, &img)) goto done;
+			if (q->frame_k >= 0 && sh->key[q->frame_k].mask) { /* cut by the mask's window part: alpha multiplied */
+				const struct tc_img *m = &masks[q->frame_k][z];
+				for (int y = 0; y < img.h; y++)
+					for (int i = 0; i < img.w; i++) {
+						const uint32_t ma = m->px[(size_t)(x[SHF_E_COVER_Y + z] + y) * m->w + x[SHF_E_COVER_X + z] + i] >> 24;
+						uint32_t *pp = &img.px[(size_t)y * img.w + i], out = 0;
+						for (int c = 0; c < 32; c += 8) out |= (((*pp >> c & 255) * ma + 127) / 255) << c;
+						*pp = out;
+					}
+			}
+			int bad = add_img(s, name, &img);
 			tc_img_free(&img);
-			if (rc) return -1;
+			if (bad) goto done;
 		}
 		for (int i = 0; i < 2; i++) {
 			if (!q->slot[i]) continue;
 			int dh = (int)sc(q->slot[i]->h, w, q->slot[i]->w);
 			snprintf(name, sizeof name, THM_ITEM_SLOT_KEY, sv->ent[k].key, slot_names[i]);
-			if (shelf_img(s, name, q->slot[i], w, dh < 1 ? 1 : dh, sh->nearest)) return -1;
+			if (shelf_img(s, name, q->slot[i], w, dh < 1 ? 1 : dh, sh->nearest)) goto done;
 		}
 	}
-	return 0;
+	rc = 0;
+done:
+	for (int k = 0; k < sh->nkeys; k++) {
+		tc_img_free(&masks[k][0]);
+		tc_img_free(&masks[k][1]);
+	}
+	return rc;
 }
 
 /* One size: the values, pictures and fonts in pack order, then the layout check. 0 built, -1 refused (s->why). */

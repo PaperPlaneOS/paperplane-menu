@@ -203,7 +203,7 @@ void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int
 	struct plan *p = g_building;
 	snprintf(p->sys, sizeof p->sys, "%s", sys);
 	p->spec = *spec;
-	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, p->folder, sizeof p->folder)) p->folder[0] = 0;
+	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, 0, p->folder, sizeof p->folder)) p->folder[0] = 0;
 	p->n = n > 0 ? n : 0;
 	p->rel = calloc((size_t)p->n + 1, sizeof *p->rel);
 	p->pic = calloc((size_t)p->n + 1, sizeof *p->pic);

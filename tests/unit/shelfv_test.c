@@ -96,6 +96,8 @@ static void no_entries(struct shf_values *s) { s->n = 0; }
 static void launch_word(struct shf_values *s) { s->ent[0].e[SHF_E_LAUNCH] = SHF_LAUNCH_COUNT; }
 static void return_word(struct shf_values *s) { s->ent[1].e[SHF_E_RETURN] = -1; }
 static void overlay_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_OVERLAY; }
+static void mask_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_MASK; }
+static void hash_without_mask(struct shf_values *s) { s->ent[0].e[SHF_E_MASK_HASH] = 0x1234; }
 
 void test_shelfv(void)
 {
@@ -145,6 +147,13 @@ void test_shelfv(void)
 	CHECK(refused_with(launch_word));
 	CHECK(refused_with(return_word));
 	CHECK(refused_with(overlay_bare));
+	CHECK(refused_with(mask_bare));
+	CHECK(refused_with(hash_without_mask));
+	/* A framed entry with a mask and its hash: kept. */
+	sample(&s);
+	s.ent[0].e[SHF_E_FLAGS] |= SHF_MASK;
+	s.ent[0].e[SHF_E_MASK_HASH] = (int32_t)0xe40c292cu;
+	CHECK_EQ(shf_check(&s, why, sizeof why), 0);
 }
 
 void test_shelfv_place(void)
@@ -175,18 +184,21 @@ void test_shelfv_place(void)
 	CHECK_EQ(g.bottom, 100 + 206 + 4);
 	/* The cover cache's folders. */
 	char f[64];
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, sizeof f), 0);
 	CHECK_STR(f, "259x146-fill-centre");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 80, 60, 1800000, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 80, 60, 1800000, 0, f, sizeof f), 0);
 	CHECK_STR(f, "80x60-fit-top");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 364, 202, 1800000, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 364, 202, 1800000, 0, f, sizeof f), 0);
 	CHECK_STR(f, "natural-202-1.8");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 2000000, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 2000000, 0, f, sizeof f), 0);
 	CHECK_STR(f, "natural-100-2");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 1750000, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 1750000, 0, f, sizeof f), 0);
 	CHECK_STR(f, "natural-100-1.75");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, f, 10), -1);
-	CHECK_EQ(shf_cache_folder(7, SHF_ANCHOR_CENTRE, 259, 146, 1800000, f, sizeof f), -1);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0x1a2b3c4du, f, sizeof f), 0);
+	CHECK_STR(f, "200x200-fill-centre-m1a2b3c4d");
+	CHECK_EQ(shf_fnv1a((const uint8_t *)"a", 1), 0xe40c292cu); /* FNV-1a's published value for "a" */
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, 10), -1);
+	CHECK_EQ(shf_cache_folder(7, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, sizeof f), -1);
 	/* The bars the converter checks against: the menu's layout at each step. */
 	for (int step = 0; step < PP_STEPS; step++) {
 		struct pp_layout l;

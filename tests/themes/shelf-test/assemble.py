@@ -100,20 +100,23 @@ def placeholders(out):
         return base(x, y) and (y >= 24 or 0 <= x < 120)
     png_write(os.path.join(out, "frames/folder.png"), w, h, shape_px(w, h, folder, win, (0xc8, 0xa4, 0x6a), (0x8a, 0x6a, 0x3a), (0x6e, 0x54, 0x2e)))
     made["_folder"] = ("frames/folder.png", win)
-    # PSP: a disc case with a round window; the overlay (drawn over the cover) hides the square cover's corners outside
-    # the circle, rings the window and lays a shine across it.
+    # PSP: a disc case with a round window. The mask (its alpha: where the cover shows) is the window's circle with a
+    # soft 1-pixel edge; the overlay (drawn over the cover) rings the window and lays a shine across it.
     w, h, win = 280, 300, (40, 50, 200, 200)
     cx, cy, rad = 140, 150, 100
     base = rounded(w, h, 24)
     png_write(os.path.join(out, "frames/psp.png"), w, h, shape_px(w, h, base, win, (0x3a, 0x3e, 0x48), (0x1c, 0x1e, 0x24), (0x24, 0x26, 0x2c)))
 
+    def mask(x, y):
+        d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5
+        return (255, 255, 255, max(0, min(255, round((rad + 0.5 - d) * 255))))
+    png_write(os.path.join(out, "frames/psp-mask.png"), w, h, mask)
+
     def over(x, y):
-        d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy)
-        if not (win[0] <= x < win[0] + win[2] and win[1] <= y < win[1] + win[3]):
+        d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2
+        if d2 > (rad + 1) ** 2:
             return (0, 0, 0, 0)
-        if d2 > rad * rad:
-            return (0x3a, 0x3e, 0x48, 255)
-        if d2 > (rad - 5) * (rad - 5):
+        if d2 > (rad - 5) ** 2:
             return (0x10, 0x12, 0x16, 255)
         if 0 <= (x - cx) + (y - cy) + 70 < 26:
             return (255, 255, 255, 70)

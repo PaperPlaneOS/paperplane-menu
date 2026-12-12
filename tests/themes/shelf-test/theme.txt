@@ -49,7 +49,7 @@ frame.GBC.picture = frames/gbc.png
 frame.GBC.cover = 34 96 232 192
 frame.GBC.tint = 7b3fa0
 
-# Placeholders: SNES (covers fitted whole, a default label), N64, PSP (a round window: the overlay), folders.
+# Placeholders: SNES (covers fitted whole, a default label), N64, PSP (a round window: the mask, a rim and shine: the overlay), folders.
 frame.SNES.picture = frames/snes.png
 frame.SNES.cover = 36 30 288 160
 frame.SNES.fit = fit
@@ -59,6 +59,7 @@ frame.N64.cover = 50 40 220 160
 frame.PSP.picture = frames/psp.png
 frame.PSP.cover = 40 50 200 200
 frame.PSP.overlay = frames/psp-overlay.png
+frame.PSP.mask = frames/psp-mask.png
 frame._folder.picture = frames/folder.png
 frame._folder.cover = 20 44 260 156
 

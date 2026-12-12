@@ -1,0 +1,19 @@
+# The Shelf's frame mask: its alpha is where the cover shows; scaled with the frame, a hash of its window part,
+# labels cut by it; _default's mask with _default's frame; a mask without a frame or of another size warned.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+shelf.frame.w = 64px
+frame.GBA.picture = art/grey.png
+frame.GBA.cover = 8 8 48 48
+frame.GBA.mask = art/circle.png
+frame.GBA.label = art/grey.png
+frame.N64.picture = art/grey.png
+frame.N64.cover = 8 8 48 48
+frame.N64.mask = art/small.png
+frame.SNES.mask = art/circle.png
+frame._default.picture = art/grey.png
+frame._default.cover = 8 8 48 48
+frame._default.mask = art/circle.png
+frame._default.label = art/grey.png
