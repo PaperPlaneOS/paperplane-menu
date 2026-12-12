@@ -33,6 +33,9 @@
 #include "lang.h"
 #include "layout.h"
 #include "media.h"
+#include "covers.h"
+#include "shelf.h"
+#include "shelfv.h"
 #include "netapps.h"
 #include "netapps_screen.h"
 #include "platform.h"
@@ -159,6 +162,9 @@ static const struct pp_resume_screen *g_sw_pic;
  * or the Starting screen after a fade) started, the label's frames. g_press_ms: when the last key was pressed
  * (handle_press), 0 once a launch has taken it. */
 static int g_sw_exit, g_launch_fade;
+/* The Shelf's launch motion drawn before the fade (shelfv.h SHF_LAUNCH_INSERT, _ZOOM), 0 none: its name in the launch's
+ * line, for comparing launch-to-first-frame with and without it. */
+static int g_launch_motion;
 static uint64_t g_sw_key_ms, g_press_ms;
 /* g_launch_slow: the fade is a cross-fade into the Starting screen, drawn whole at its end (a system whose games are
  * slow to start, PP_SYS_F_SLOW_START), not black with the Starting screen a second after the key. */
@@ -2113,10 +2119,10 @@ static void switcher_exit_end(const char *why)
 	if (!g_sw_exit) return;
 	anim_end(); /* a run cut short: its line, under the exit's name */
 	pp_log_event(g_launch_fade ? "launch_fade" : "switcher_exit", "kind=%s frames=%d label=%d why=%s since_key_ms=%llu box_frames=%d",
-	             g_sw_exit == 1 ? "zoom" : "fade", g_swx.frames, g_swx.label, why,
-	             (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
+	             g_sw_exit == 1 ? "zoom" : g_launch_motion == SHF_LAUNCH_INSERT ? "insert" : g_launch_motion == SHF_LAUNCH_ZOOM ? "cover_zoom" : "fade",
+	             g_swx.frames, g_swx.label, why, (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
 	pp_sw_exit_end();
-	g_sw_exit = g_launch_fade = g_launch_slow = 0;
+	g_sw_exit = g_launch_fade = g_launch_slow = g_launch_motion = 0;
 	vsync_stop();
 	/* RetroArch's picture is up: the menu's screen after the game into the menu's buffer, off screen now. */
 	if (!strcmp(why, "shown") && g_up_watch) game_up_draw();
@@ -2295,6 +2301,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * The helper goes first, and is waited for: RetroArch opens the same PCM. */
 	pp_uisound_release_begin("game");
 	pp_media_shutdown("game");
+	pp_covers_pause(1); /* the cover cache reads and writes nothing while a game runs (covers.h) */
 	pp_ui_themes_stop(); /* never a community theme's build while a game runs (themes_dir.h) */
 	log_latency("game_launch");
 	if (req) {
@@ -2395,11 +2402,18 @@ static void run_game(const struct pp_launch_req *req)
 	memset(&g_swx, 0, sizeof g_swx);
 	if (fade && pid > 0) {
 		/* The screen as it is (pp_frame: what the last copy put up), kept for the fade; copied after the start, so the
-		 * game never waits for it. */
+		 * game never waits for it. From the Shelf with a launch motion (insert, zoom): the screen without the selected
+		 * cart instead, drawn now (after the start), the motion's frames over it, then the fade. */
 		const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
 		pp_px *under = malloc(px * sizeof *under);
-		if (under) memcpy(under, pp_frame, px * sizeof *under);
-		if (pp_sw_exit_fade_from(under, slow && under ? starting_picture() : NULL) == 0) {
+		int motion_ms = 0;
+		const int motion = req && !own ? pp_ui_shelf_motion(&motion_ms, under) : SHF_LAUNCH_FADE;
+		if (under && motion == SHF_LAUNCH_FADE) memcpy(under, pp_frame, px * sizeof *under);
+		pp_px *over = slow && under ? starting_picture() : NULL;
+		int held = motion != SHF_LAUNCH_FADE ? pp_sw_exit_motion(under, motion_ms, shelf_motion_draw, over)
+		                                     : pp_sw_exit_fade_from(under, over);
+		if (held == 0) {
+			g_launch_motion = motion != SHF_LAUNCH_FADE ? motion : 0;
 			g_sw_exit = 2;
 			g_launch_fade = 1;
 			g_launch_slow = slow;
@@ -2639,6 +2653,8 @@ static void run_game(const struct pp_launch_req *req)
 	pp_idle_input(&g_idle, idle_now()); /* the game had the buttons: idle starts again now */
 	pp_status_pause(0);
 	pp_worker_pause(0);
+	pp_covers_pause(0);
+	pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
 	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
@@ -4606,6 +4622,7 @@ int main(void)
 		media_sync(now);
 		pp_media_tick(now);
 		if (media & PP_MEDIA_REDRAW) dirty = 1;
+		if (pp_covers_tick() && !g_idle.screen_off) dirty = 1; /* a cover in, or a job to the helper */
 		if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
 		if (dirty) redraw();
 		else {

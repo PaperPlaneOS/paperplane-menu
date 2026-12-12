@@ -7,6 +7,7 @@
 #include <strings.h>
 
 #include "carousel.h"
+#include "covers.h"
 #include "cellfont.h"
 #include "chrome.h"
 #include "device_facts.h"
@@ -38,6 +39,8 @@
 #include "ports.h"
 #include "psp_sa.h"
 #include "screensaver.h"
+#include "shelf.h"
+#include "shelfv.h"
 #include "sleep_h700.h" /* Power off delay's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
 #include "hotkeys.h"
@@ -924,6 +927,8 @@ static const char *view_name(int i, size_t *shown, int *is_dir)
 }
 
 static int home_view(void);
+static int shelf_on(void);
+static int shelf_key(enum pp_btn b);
 /* Whether the systems page is a grid (Hangar - Grid, or a theme whose home view is the grid). */
 static int grid_view(void) { return ui.depth == 0 && ui.set && home_view() == HV_GRID; }
 /* Button names in hints: the hint_key role, once the saved choice is known (as the title bar's line); a card that
@@ -1415,6 +1420,7 @@ int pp_ui_animating(void)
 		g_abm.active = 0;
 		return pp_sw_animating();
 	}
+	if (shelf_on()) return shelf_animating();
 	if (!art_view()) { /* another screen: a move left behind stops (a system opened, Settings, a game) */
 		g_abm.active = 0;
 		return 0;
@@ -1781,6 +1787,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		}
 		if (b == B_UP || b == B_DOWN || b == B_L2 || b == B_R2) return ACT_NONE;
 	}
+	shelf_return_end(); /* any key ends the return motion */
+	if (shelf_on() && shelf_key(b)) return ACT_NONE;
 	if (grid_view()) {
 		int nav = -1, n = view_count();
 		switch (b) {
@@ -2328,14 +2336,194 @@ static int split_view(void)
 	return (m & MD_ART_DIRS) || ((m & MD_VIDEO_DIRS) && ui.set && ui.set->game_video);
 }
 
+/* ---- the Shelf (shelf.h): a theme's game-list view ---- */
+
+static const char *shelf_name(void *u, int i, size_t *shown, int *is_dir)
+{
+	(void)u;
+	return view_name(i, shown, is_dir);
+}
+
+static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len);
+/* The chrome's background is a picture (chrome_sync): the name's marquee would repaint it, so it is cut instead. */
+static int g_bg_picture;
+
+/* A game list in the Shelf: a folder of a system with something in it, the theme's game-list view the Shelf (its pack
+ * read, its "shelf" item accepted), nothing over the list but a dialog. */
+static int shelf_on(void)
+{
+	if (ui.depth == 0 || ui.settings_open || pp_sw_active() || g_pick.on || g_lpick.on || ui.launching[0]) return 0;
+	if (!ui.theme_known || !pack_dir() || pack_state() != CR_READY || !cr_shelf(NULL)) return 0;
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	return atomic_load(&d->state) == DIR_READY && d->list.count > 0;
+}
+
+static void shelf_view_of(struct shelf_view *v)
+{
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	const struct pp_thm *t = cr_values();
+	memset(v, 0, sizeof *v);
+	v->sv = cr_shelf(NULL);
+	v->sys = d->sys->folder;
+	v->n = (int)d->list.count;
+	v->sel = d->sel < 0 ? 0 : d->sel >= v->n ? v->n - 1 : d->sel;
+	v->name = shelf_name;
+	v->top = LAY.title.y + LAY.title.h;
+	v->bottom = LAY.foot.y;
+	v->plain_bg = !g_bg_picture;
+	v->fade_in_ms = t->v[THM_FADE_IN_MS];
+	v->move_ms = cr_move_ms();
+	v->move_pile = cr_move_pile();
+	v->move_linear = t->v[THM_MOVE_EASE] == THM_EASE_LINEAR;
+}
+
+/* The cover cache's plan for the folder on show: made again when the folder, its media index or the theme's window
+ * changes. Folders are items without covers. */
+static struct { const struct pp_dir *d; int media, n; struct pp_cover_spec spec; } g_plan;
+
+static void shelf_plan(const struct shelf_view *v)
+{
+	struct pp_dir *d = ui.stack[ui.depth - 1];
+	const struct shf_entry *e = shf_entry(v->sv, v->sys);
+	if (!e) return;
+	struct pp_cover_spec spec = { e->e[SHF_E_FIT], e->e[SHF_E_ANCHOR], e->e[SHF_E_WIN_W], e->e[SHF_E_WIN_H],
+	                              e->e[SHF_E_WIN_W + 1], e->e[SHF_E_WIN_H + 1], v->sv->v[SHF_MAX_ASPECT] };
+	const int media = atomic_load(&d->media_ready);
+	if (g_plan.d == d && g_plan.media == media && g_plan.n == v->n && !memcmp(&g_plan.spec, &spec, sizeof spec)) {
+		pp_covers_select(v->sel);
+		return;
+	}
+	g_plan.d = d;
+	g_plan.media = media;
+	g_plan.n = v->n;
+	g_plan.spec = spec;
+	/* The folder's path below Roms/<SYS>: "" for the system's own folder. */
+	char base[PP_MEDIA_PATH];
+	snprintf(base, sizeof base, "%s/Roms/%s", pp_games_root(), d->sys->folder);
+	const char *sub = !strncmp(d->path, base, strlen(base)) ? d->path + strlen(base) : "";
+	if (*sub == '/') sub++;
+	pp_covers_plan_begin(d->sys->folder, &spec, v->n);
+	for (int i = 0; i < v->n; i++) {
+		size_t shown;
+		int is_dir;
+		const char *name = d->list.pool + d->list.items[i].off;
+		(void)view_name(i, &shown, &is_dir);
+		char rel[PP_MEDIA_PATH], pic[PP_MEDIA_PATH] = "";
+		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", name);
+		if (!is_dir && media && (size_t)i < d->media.count) media_path(d, d->media.art[i], pic, sizeof pic);
+		pp_covers_plan_item(i, rel, is_dir ? "" : pic);
+	}
+	pp_covers_plan_end();
+	pp_covers_select(v->sel);
+}
+
+static void shelf_left(void)
+{
+	if (!g_plan.d) return;
+	g_plan.d = NULL;
+	pp_covers_drop();
+	shelf_reset();
+}
+
+static void draw_shelf(void)
+{
+	struct shelf_view v;
+	if (g_plan.d && g_plan.d != ui.stack[ui.depth - 1]) shelf_left(); /* another folder, with no other screen between */
+	shelf_view_of(&v);
+	shelf_plan(&v);
+	shelf_draw(&v);
+	draw_footer(ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS) : pp_tr(LIST_HINTS));
+}
+
+/* Keys in the Shelf: the list's on the other axis (Left/Right one game, round the ends on a press; Up/Down and
+ * L1/R1 a page; L2/R2 the letter). 1 when taken. */
+static int shelf_key(enum pp_btn b)
+{
+	int *sel, *top, n = view_count();
+	view_cursor(&sel, &top);
+	const int from = *sel;
+	switch (b) {
+	case B_LEFT: move_sel(-1, !ui.repeating); break;
+	case B_RIGHT: move_sel(1, !ui.repeating); break;
+	case B_UP: case B_L1: move_sel(-ROWS, 0); break;
+	case B_DOWN: case B_R1: move_sel(ROWS, 0); break;
+	case B_L2: jump_letter(-1); break;
+	case B_R2: jump_letter(1); break;
+	default: return 0;
+	}
+	struct shelf_view v;
+	shelf_view_of(&v);
+	const int wrapped = (b == B_LEFT || b == B_RIGHT) && abs(*sel - from) > 1 && n > 2;
+	if (*sel != from) shelf_move(&v, from, wrapped);
+	pp_covers_select(*sel);
+	return 1;
+}
+
+int pp_ui_shelf_launch(void)
+{
+	if (!shelf_on()) return SHF_LAUNCH_FADE;
+	struct shelf_view v;
+	shelf_view_of(&v);
+	int ms;
+	return shelf_launch_kind(&v, &ms);
+}
+
+int pp_ui_shelf_motion(int *ms, pp_px *under)
+{
+	*ms = 0;
+	/* Drawn as the list is, not as the launch's screen: its title cleared meanwhile. */
+	char launching[sizeof ui.launching];
+	memcpy(launching, ui.launching, sizeof launching);
+	ui.launching[0] = 0;
+	int kind = SHF_LAUNCH_FADE;
+	if (shelf_on()) {
+		struct shelf_view v;
+		shelf_view_of(&v);
+		shelf_return_arm(&v);
+		kind = shelf_launch_kind(&v, ms);
+		if (kind != SHF_LAUNCH_FADE && under) {
+			shelf_motion_begin(&v);
+			/* The screen as it is without the selected cart and the slot's front: the motion's frames go over it. */
+			pp_px *keep = pp_frame;
+			shelf_motion_hide(1);
+			pp_frame = under;
+			pp_ui_draw();
+			pp_frame = keep;
+			shelf_motion_hide(0);
+		}
+	}
+	memcpy(ui.launching, launching, sizeof launching);
+	return under ? kind : SHF_LAUNCH_FADE;
+}
+
+void pp_ui_shelf_return_start(void) { shelf_return_start(); }
+
+int pp_ui_shelf_settled(void)
+{
+	if (!shelf_on()) return 1;
+	cr_chrome_request();
+	return g_plan.d == ui.stack[ui.depth - 1] && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
+}
+
 void pp_ui_art_rect(int *x, int *y, int *w, int *h)
 {
+	if (shelf_on()) {
+		struct shelf_view v;
+		shelf_view_of(&v);
+		if (shelf_window(&v, x, y, w, h) == 0) return;
+	}
 	*x = PANE_X; *y = PANE_Y; *w = PANE_W; *h = PANE_H;
 }
 
 /* The picture, centred, over the area's colour. */
 void pp_ui_draw_art(void)
 {
+	if (shelf_on()) {
+		struct shelf_view v;
+		shelf_view_of(&v);
+		shelf_draw_clip(&v);
+		return;
+	}
 	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, ROLE.panel);
 	const struct pp_image *img = pp_media_current();
 	if (!img || img->w > PANE_W || img->h > PANE_H) return;
@@ -2370,7 +2558,20 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->index = -1;
 	w->art[0] = w->video[0] = w->near_art[0][0] = w->near_art[1][0] = 0;
 	w->saver = w->box_w = w->box_h = w->volume = 0;
-	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active() || !split_view()) return 0;
+	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active()) return 0;
+	if (shelf_on()) { /* the clip only, in the selected cover's window: the covers come from the cover cache */
+		struct pp_dir *d = ui.stack[ui.depth - 1];
+		struct shelf_view v;
+		shelf_view_of(&v);
+		int x, y;
+		w->active = 1;
+		w->dir = d;
+		w->index = v.sel;
+		if (shelf_window(&v, &x, &y, &w->box_w, &w->box_h) || !atomic_load(&d->media_ready) || (size_t)v.sel >= d->media.count) return 1;
+		media_path(d, d->media.video[v.sel], w->video, sizeof w->video);
+		return 1;
+	}
+	if (!split_view()) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	int *sel, *top;
 	view_cursor(&sel, &top);
@@ -2873,6 +3074,7 @@ static void chrome_sync(void)
 {
 	const char *dir = ui.theme_known && ui.set && !ui.launching[0] ? pack_dir() : NULL;
 	if (!dir || pack_state() != CR_READY) {
+		g_bg_picture = 0;
 		pp_chrome_use(NULL);
 		pp_chrome_background_use(NULL, 0, 0, 0);
 		g_title.font = NULL;
@@ -2889,6 +3091,7 @@ static void chrome_sync(void)
 		px = cr_home_background(&w, &h);
 	if (!px) px = cr_background(&w, &h, &tile);
 	pp_chrome_background_use(px, w, h, tile);
+	g_bg_picture = px != NULL;
 	g_title.font = cr_title_font(&g_title.upper);
 }
 
@@ -2901,6 +3104,7 @@ void pp_ui_draw(void)
 	screen_layout();
 	roles_in_force();
 	chrome_sync();
+	if (!shelf_on() && !ui.launching[0]) shelf_left(); /* the cover cache's queue is the folder on show's */
 	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
 		pp_sw_exit_draw();
 		return;
@@ -3065,6 +3269,8 @@ static void draw_screen(void)
 			if (d->list.count == 0) {
 				draw_center(T("This folder is empty."), NULL, NULL);
 				draw_footer(T("B Back"));
+			} else if (shelf_on()) {
+				draw_shelf();
 			} else {
 				draw_list();
 			}

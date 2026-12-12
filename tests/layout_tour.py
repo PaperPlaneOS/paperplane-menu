@@ -813,6 +813,138 @@ def _theme_community(c):
             "waitlog theme_hint_host hint=refused\nsnap refused\npress LEFT\nwaittheme\nsnap built\nquit\n")
 
 
+# ---- the Shelf (src/features/shelf.h) in the test theme tests/themes/shelf-test (assembled into out/ by its
+# assemble.py: drawn carts, slot and frames), with covers from the cover cache (src/features/covers.h) ----
+
+SHELF_SRC = os.path.join(ROOT, "out", "shelf-test")
+
+
+def screen_wh(c):
+    """The fake display's size in this run."""
+    if FAKE_SIZE:
+        return tuple(int(v) for v in FAKE_SIZE.split("x"))
+    if c.plat == "r36s":
+        return 640, 480
+    return (720, 480) if c.h700 else (720, 540)
+
+
+def cover_png(w, h, seed):
+    """A box-art stand-in: bands of colour from the seed, so each game's cover is told apart."""
+    rows = []
+    for y in range(h):
+        band = (y * 6 // h + seed) % 6
+        r, g, b = [(seed * 53 + band * 40) % 256, (seed * 97 + band * 25) % 256, (seed * 31 + 120 + band * 30) % 256]
+        rows.append(b"\0" + bytes((r, g, b, 255)) * (w // 2) + bytes((255 - r, 255 - g, 255 - b, 255)) * (w - w // 2))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+SHELF_GAMES = {
+    # system: (games, covers: (index, w, h) of the games that have box art)
+    "GBA": (["Advance Wars.gba", "Golden Sun.gba", "Metroid Fusion.gba", "Mother 3.gba", "Pokemon Emerald.gba",
+             "Zelda - The Minish Cap.gba"], [(0, 240, 240), (1, 260, 240), (2, 240, 250), (4, 240, 240)]),
+    "GB": (["Kirby's Dream Land.gb", "Link's Awakening.gb", "Tetris.gb"], [(1, 220, 220)]),
+    "SNES": (["Chrono Trigger.sfc", "Super Metroid.sfc", "Yoshi's Island.sfc"], [(0, 320, 230)]),
+    "NES": (["Castlevania.nes", "Kirby's Adventure.nes", "Mega Man 2.nes", "Super Mario Bros 3.nes"],
+            [(0, 180, 250), (1, 360, 200), (2, 200, 280)]),
+    "PS": (["Final Fantasy VII.chd", "Vagrant Story.chd"], [(0, 300, 300)]),
+    "MD": (["Gunstar Heroes.md", "Sonic 2.md"], [(1, 210, 300)]),
+}
+
+
+def shelf_card(c, theme="shelf-test", covers=True):
+    """The Shelf's test theme as a community theme, built for this screen as the menu would have built it, saved as
+    the theme; its systems' games, some with box art (covers made by the media helper unless held)."""
+    if not os.path.isdir(SHELF_SRC):
+        raise SystemExit(f"{SHELF_SRC} missing: run python3 -I tests/themes/shelf-test/assemble.py --launch zoom")
+    src = os.path.join(ROOT, "out", theme)
+    dst = os.path.join(c.games, "PaperPlane", "themes", theme)
+    shutil.copytree(src, dst)
+    w, h = screen_wh(c)
+    out = os.path.join(c.games, "PaperPlane", "Cache", "Themes", theme)
+    subprocess.run([THEMEC, "--size", f"{w}x{h}", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
+    for system, (games, art) in SHELF_GAMES.items():
+        c.games_in(system, *games)
+        for i, aw, ah in art:
+            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+                  cover_png(aw, ah, i + len(system)))
+    c.games_in("GBA", "Hacks/Fire Red Omega.gba")
+    if not covers:
+        c.env["PP_COVERS_HOLD"] = "1"
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+    c.settings(f"theme={theme}\n")
+
+
+def shelf_open(c, system):
+    """From the systems list (Hangar - List's: the test theme's home view) into a system's Shelf."""
+    keys = [s for s in c.systems if s in SHELF_GAMES]
+    return OPEN + "press DOWN\n" * keys.index(system) + "press A\nwait\nwaitshelf\n"
+
+
+@scene("shelf")
+def _shelf(c):
+    """The Shelf at rest in each kind of system: GBA (a grey cart, fill anchored at the top, covers from the cache),
+    a folder card, GB (a grey cart), SNES (a placeholder cart, covers fitted whole, its default label), NES (bare
+    natural covers of three shapes with a border), PS (a 1:1 window) and MD (7:10); Right moves one game."""
+    shelf_card(c)
+    order = [s for s in c.systems if s in SHELF_GAMES]
+    script = shelf_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\npress LEFT\npress LEFT\nwaitshelf\nsnap folder\npress B\n"
+    at = order.index("GBA")
+    for sysname in sorted(("GB", "SNES", "NES", "PS", "MD"), key=order.index):
+        i = order.index(sysname)
+        script += ("press DOWN\n" * (i - at)) + "press A\nwait\nwaitshelf\nsnap " + sysname.lower() + "\npress B\n"
+        at = i
+    return script + "quit\n"
+
+
+@scene("shelf-filling")
+def _shelf_filling(c):
+    """The cover cache filling (jobs held): every cart shows its default label with the game's name."""
+    shelf_card(c, covers=False)
+    return (shelf_open(c, "GBA") + "snap gba\npress B\npress DOWN\npress DOWN\npress A\nwait\nwaitshelf\nsnap nes\npress B\n"
+            "press DOWN\npress A\nwait\nwaitshelf\nsnap snes\nquit\n")
+
+
+@scene("shelf-move")
+def _shelf_move(c):
+    """A move held half way (eased): the row between two games, the old selected cart shrinking as the new grows."""
+    shelf_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return shelf_open(c, "GBA") + "press RIGHT\nsnap half-right\nquit\n"
+
+
+def shelf_motion_scene(theme, system, ms):
+    def run(c):
+        shelf_card(c, theme)
+        c.env["PP_MOTION_FREEZE_MS"] = str(ms)  # src/features/switcher.c: the launch's motion held at that time
+        c.env["FAKE_RA_SLEEP"] = "0.3"
+        c.auto += ["fade"]
+        first = "press RIGHT\nwaitshelf\n" if system == "GBA" else ""  # past the Hacks folder
+        return shelf_open(c, system) + first + "press A\nwaitlog menu_back\nquit\n"
+    run.__doc__ = f"A launch from the Shelf ({theme}, {system}), its motion held at {ms} ms."
+    return run
+
+
+for _ms in (0, 100, 200, 300):
+    scene(f"shelf-insert-{_ms}")(shelf_motion_scene("shelf-test", "GBA", _ms))
+    scene(f"shelf-zoom-{_ms}")(shelf_motion_scene("shelf-test", "PS", _ms))
+
+
+@scene("shelf-eject")
+def _shelf_eject(c):
+    """Back from a game: the cart held part way out of the slot (PP_EJECT_FREEZE), then at rest after a key."""
+    shelf_card(c)
+    c.env["PP_EJECT_FREEZE"] = "0.4"
+    c.env["FAKE_RA_SLEEP"] = "0.2"
+    c.auto += ["back"]
+    return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress X\nwaitshelf\n"
+            "snap rest-after-key\nquit\n")
+
+
 @scene("pixel")
 def _pixel(c):
     """Pixel (the row layout): at rest, Right, round the start to Settings (the theme's own icon), SG-1000 (the menu's
@@ -2567,10 +2699,11 @@ def run_scene(plat, name, fn, bindir, outdir, logs=None):
             logs[name] = log_text
         if missing:
             err = (err + "; " if err else "") + "no frame " + ", ".join(missing)
-        if err:
+        if err or os.environ.get("PP_TOUR_LOGS"):  # PP_TOUR_LOGS=1: every scene's log kept beside its frames
             log = os.path.join(outdir, f"{name}.log")
             write(log, log_text)
-            err += f" (log: {log})"
+            if err:
+                err += f" (log: {log})"
         return name, got, time.monotonic() - t0, err
     finally:
         for d, dirs, _ in os.walk(tmp):

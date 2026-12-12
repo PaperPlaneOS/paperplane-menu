@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: the cover cache, for the Shelf (shelf.h).
+ *
+ * Covers scaled to exactly the size the Shelf draws, kept on GAMES:
+ *   PaperPlane/Cache/Covers/usage.txt                 bytes per size folder ("<bytes> <folder>" lines)
+ *   PaperPlane/Cache/Covers/<size folder>/<SYS>/opened   its time: when that system's folder was last shown
+ *   PaperPlane/Cache/Covers/<size folder>/<SYS>/<path below Roms/<SYS>, extension .ppc>
+ * (size folder: shelfv.h shf_cache_folder; the file: ppc.h). The media helper makes them (media.h
+ * pp_media_cover_ask), one at a time, for the folder the Shelf shows only: the selected game, then outwards both ways,
+ * then the rest of the folder; leaving the folder drops its queue.
+ *
+ * A thread of its own reads the .ppc files of the covers on screen (one open and one read each, the source's stat
+ * against the file's stamp), decodes them and makes the side size by an area average; covers stay in a ring in
+ * memory. The same thread checks the rest of the folder (each .ppc's header and its source's stat), writes usage.txt
+ * (at most once a second), keeps the cache under its limit (PP_COVERS_LIMIT_MB) and deletes what Files made stale.
+ * Nothing runs before the Shelf first asks (after the first frame), while a game runs (pp_covers_pause) or while a
+ * clip plays (media.h pp_media_cover_paused). The UI thread never waits for the card: a cover not in memory is a
+ * default label. */
+#ifndef PP_COVERS_H
+#define PP_COVERS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "gfx.h"
+
+#define PP_COVERS_LIMIT_MB 256
+#define PP_COVERS_RING 32
+
+/* The covers of one folder: their window at the selected size (natural: the widest) and at the side size, the fit,
+ * crop and widest shape (shelfv.h SHF_FIT_*, SHF_ANCHOR_*, millionths). */
+struct pp_cover_spec { int fit, anchor, win_w, win_h, side_w, side_h; int32_t max_aspect; };
+
+enum { PP_COVER_WAIT, PP_COVER_READY, PP_COVER_NONE };
+struct pp_cover {
+	int state;           /* PP_COVER_*: NONE, no picture (none in the folder, or it cannot be decoded) */
+	struct pp_img sel;   /* READY: the selected size (natural: h high, its own width), opaque */
+	struct pp_img side;  /* READY: the side size */
+	uint64_t ready_ms;   /* when it came into memory; 0: in before the folder showed (no fade) */
+};
+
+/* A folder to show: the system's folder name, the covers' spec, n items. Then each item: its path below Roms/<SYS>
+ * (a game's file, or a folder: no cover) and its picture's full path ("" none). pp_covers_plan_end hands it over; the
+ * same folder again keeps what is known of it. UI thread. */
+void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int n);
+void pp_covers_plan_item(int i, const char *rel, const char *pic);
+void pp_covers_plan_end(void);
+/* The plan in force is for this folder and spec (1), so the caller need not make it again. */
+int pp_covers_plan_is(const char *sys, const struct pp_cover_spec *spec, int n, const void *owner);
+void pp_covers_plan_owner(const void *owner);
+/* The selection, for the queue's order. */
+void pp_covers_select(int sel);
+/* The folder is left: its queue goes (the covers in memory stay). */
+void pp_covers_drop(void);
+/* Item i's cover: asked for when not in memory (WAIT meanwhile). UI thread, no I/O. */
+const struct pp_cover *pp_covers_get(int i);
+/* Each pass of the main loop: a job to the helper when one is due; the thread's results taken in. 1 when a cover
+ * came in (redraw). */
+int pp_covers_tick(void);
+/* Nothing to read, check or make for the folder on show (host tests' waits; PP_COVERS_HOLD: jobs held). */
+int pp_covers_settled(void);
+/* A game runs (1): nothing of the cache reads or writes until 0. */
+void pp_covers_pause(int on);
+/* Files changed rel (below GAMES): the covers of that game, picture or folder go. */
+void pp_covers_forget(const char *rel);
+/* The full path of an item's .ppc (tests). */
+int pp_covers_path(int i, char *out, size_t len);
+
+/* Pure, for the tests: the .ppc's path below the cache for a game at rel below Roms/<SYS> ("Hacks/Foo.gba" ->
+ * "<folder>/<SYS>/Hacks/Foo.ppc"); -1 when it does not fit. */
+int pp_covers_rel(const char *folder, const char *sys, const char *rel, char *out, size_t len);
+/* The order the folder fills in: the k-th item from sel (sel, sel+1, sel-1, sel+2, ...), -1 past both ends. */
+int pp_covers_order(int sel, int n, int k);
+/* An area average of an opaque picture to dw x dh (premultiplied 0xAARRGGBB): 0, or -1 (no memory). */
+int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *dst);
+
+#endif

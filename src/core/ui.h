@@ -105,6 +105,16 @@ void pp_ui_resume_picture(const struct pp_resume_screen *pic);
 void pp_ui_resume_quiet(int quiet);
 void pp_ui_resume_box(int on);
 void pp_ui_launch_done(void);
+/* A launch from the Shelf (shelf.h): the selected game's launch motion (shelfv.h SHF_LAUNCH_*; SHF_LAUNCH_FADE elsewhere,
+ * and for a folder). pp_ui_shelf_motion: for insert or zoom, under (a buffer of the screen's size) is drawn with the
+ * screen as it is without the selected cart, the motion is set up (shelf_motion_draw draws its frames) and the return
+ * motion armed; *ms its length. */
+int pp_ui_shelf_launch(void);
+int pp_ui_shelf_motion(int *ms, pp_px *under);
+/* The menu's first frame after a game is up: the return motion armed at the launch starts. */
+void pp_ui_shelf_return_start(void);
+/* Host tests: the Shelf has every picture in, its covers settled and nothing moving (1 when not on show). */
+int pp_ui_shelf_settled(void);
 void pp_ui_powering_off(void);
 void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */
 int pp_ui_is_loading(void);

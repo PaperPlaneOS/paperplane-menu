@@ -43,10 +43,10 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
   src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c src/core/lang.c
 # The media index, the clips, the button sounds (src/features/uisound.h) and the screensaver, linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
-SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/uisound.c src/features/screensaver.c
+SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/covers.c src/features/uisound.c src/features/screensaver.c
 # The systems grid, the icons, the colour roles and a theme's values, after that. List view
 # and the first frame never run the grid or the icons.
-SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c
+SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c
 # Button hints in two colours (src/core/hints.h): every footer after the first frame, whose footer is
 # an empty bar. The chrome every screen shares after the first frame (src/core/chrome.h): bars, rows, background.
 SRC_HINTS = src/core/hints.c src/core/chrome.c

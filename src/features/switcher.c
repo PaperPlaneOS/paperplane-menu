@@ -79,7 +79,9 @@ struct sw_rect { int x, y, w, h; };
 /* Leaving for a game (switcher.h pp_sw_exit_*). held: the row stays at off until the screen under the picture is
  * drawn; hide: that draw leaves the selected picture out. */
 static struct {
-	int held, hide, kind; /* kind: 1 zoom, 2 fade */
+	int held, hide, kind; /* kind: 1 zoom, 2 fade (a motion first, when motion_ms) */
+	int motion_ms, dipped;  /* a launch's motion (pp_sw_exit_motion): its length; its last frame is under */
+	void (*motion)(const pp_px *under, int elapsed_ms);
 	float off;
 	const struct pp_resume_screen *pic;
 	pp_px *under, border; /* the selected picture's border colour when the exit began */
@@ -911,18 +913,40 @@ int pp_sw_exit_kind(void)
 	return g_exit.under && g_exit.w == pp_screen.w && g_exit.h == pp_screen.h ? g_exit.kind : 0;
 }
 
-/* How far it is, 0..1 (held by PP_ABN_FREEZE on the host). */
+/* Milliseconds since the start (a motion's frames: held at PP_MOTION_FREEZE_MS on the host). */
+static int exit_elapsed(void)
+{
+#ifdef PP_HOST
+	const char *f = getenv("PP_MOTION_FREEZE_MS");
+	if (f && g_exit.motion_ms) return atoi(f);
+#endif
+	return (int)(pp_now_ms() - g_exit.t0);
+}
+
+/* How far it is, 0..1 (held by PP_ABN_FREEZE on the host); after a motion, how far its dip is. */
 static float exit_t(void)
 {
 	const char *f = freeze();
-	if (f) return (float)atof(f);
+	if (f && !g_exit.motion_ms) return (float)atof(f);
+	if (g_exit.motion_ms) return (float)(exit_elapsed() - g_exit.motion_ms) / SW_FADE_MS;
 	return (float)(pp_now_ms() - g_exit.t0) / (g_exit.kind == 1 ? SW_ZOOM_MS : SW_FADE_MS);
 }
 
 int pp_sw_exit_running(void)
 {
 	if (!g_exit.under || !g_exit.t0 || g_exit.w != pp_screen.w || g_exit.h != pp_screen.h) return 0;
-	return freeze() || exit_t() < 1;
+#ifdef PP_HOST
+	if (g_exit.motion_ms && getenv("PP_MOTION_FREEZE_MS")) return 1;
+#endif
+	return (freeze() && !g_exit.motion_ms) || exit_t() < 1;
+}
+
+int pp_sw_exit_motion(pp_px *under, int ms, void (*draw)(const pp_px *under, int elapsed_ms), pp_px *over)
+{
+	if (pp_sw_exit_fade_from(under, over)) return -1;
+	g_exit.motion_ms = ms > 0 ? ms : 1;
+	g_exit.motion = draw;
+	return 0;
 }
 
 /* c at k / 256 of its brightness. */
@@ -962,6 +986,17 @@ static void dim_run(int y, int x0, int x1, unsigned k)
 void pp_sw_exit_draw(void)
 {
 	if (!g_exit.under) return;
+	if (g_exit.motion_ms && !g_exit.dipped) {
+		const int el = exit_elapsed();
+		if (el < g_exit.motion_ms) { /* the motion's frame */
+			g_exit.motion(g_exit.under, el);
+			return;
+		}
+		/* Its last frame, which the dip then fades from. */
+		g_exit.motion(g_exit.under, g_exit.motion_ms);
+		memcpy(g_exit.under, pp_frame, (size_t)g_exit.w * (size_t)g_exit.h * sizeof *pp_frame);
+		g_exit.dipped = 1;
+	}
 	const int W = g_exit.w, H = g_exit.h, B = SW_BORDER;
 	const float e = ease(exit_t());
 	const unsigned k = (unsigned)((1 - e) * 256 + 0.5f);

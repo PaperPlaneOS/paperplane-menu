@@ -23,11 +23,13 @@
 #include "hints.h"
 #include "lang.h"
 #include "testlog.h"
+#include "shelfv.h"
 #include "themepack.h"
 #include "ui_colours.h"
 
 #define MAX_KEYS  40
 #define MAX_FONTS 24
+#define MAX_NAMED 96 /* the Shelf's pictures (frames, labels, slots), by item name */
 
 static uint64_t now_us(void)
 {
@@ -66,6 +68,18 @@ enum pic { PIC_HOME_BG, PIC_BG, PIC_COUNT };
 static const char *const g_pic_item[PIC_COUNT] = { THM_ITEM_HOME_BG, THM_ITEM_BG };
 static struct pp_img g_pic[PIC_COUNT];
 static atomic_int g_pic_state[PIC_COUNT];
+/* The Shelf (view.games = shelf): its values, read with the theme's (NULL-like g_shelf_ok 0: none, or refused), and
+ * its pictures by item name (cr_picture), each read once, when first asked for. */
+static struct shf_values g_shelf;
+static int g_shelf_ok;
+static char g_shelf_why[100];
+static struct named {
+	char name[TP_NAME];
+	atomic_int state;
+	struct pp_img img;
+	uint64_t ready_ms;
+} g_named[MAX_NAMED];
+static int g_n_named; /* UI thread only */
 static int g_plain; /* Background is not Theme: no background picture (cr_plain_background). UI thread only */
 
 static char g_dir[512] = "";
@@ -75,7 +89,8 @@ static int g_large;
  * picture). */
 #define JOB_VALUES (-1)
 #define PIC_JOB(p) (MAX_KEYS + MAX_FONTS + (p))
-#define QMAX (MAX_KEYS + MAX_FONTS + PIC_COUNT + 1)
+#define NAMED_JOB(k) (MAX_KEYS + MAX_FONTS + PIC_COUNT + (k))
+#define QMAX (MAX_KEYS + MAX_FONTS + PIC_COUNT + MAX_NAMED + 1)
 static int g_q[QMAX], g_qlen, g_qhead;
 static int g_busy; /* the loader is on a job (g_qlock) */
 static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
@@ -136,6 +151,15 @@ static void load_values(void)
 		uint8_t *b = tp_read(&g_pack, it);
 		if (!b) snprintf(g_why, sizeof g_why, "values: none in the pack");
 		ok = g_values_ok = b && thm_decode(&g_t, b, it->len, g_why, sizeof g_why) == 0;
+		free(b);
+	}
+	g_shelf_ok = 0;
+	g_shelf_why[0] = 0;
+	if (ok && g_t.v[THM_VIEW_GAMES] == GV_SHELF) { /* the Shelf's values; refused: the list-preview view instead */
+		const struct tp_item *it = tp_find(&g_pack, THM_ITEM_SHELF);
+		uint8_t *b = tp_read(&g_pack, it);
+		if (!b) snprintf(g_shelf_why, sizeof g_shelf_why, "shelf: none in the pack");
+		g_shelf_ok = b && shf_decode(&g_shelf, b, it->len, g_shelf_why, sizeof g_shelf_why) == 0;
 		free(b);
 	}
 	g_theme_us = now_us() - t0;
@@ -228,6 +252,12 @@ static void run_job(int j)
 		load_entry(&g_ent[j]);
 		g_ent[j].ready_ms = now_ms();
 		atomic_store_explicit(&g_ent[j].state, S_READY, memory_order_release);
+	} else if (j >= NAMED_JOB(0)) {
+		struct named *k = &g_named[j - NAMED_JOB(0)];
+		load_item("picture", k->name, k->name, img_from, &k->img);
+		atomic_fetch_add(&g_held, img_bytes(&k->img));
+		k->ready_ms = now_ms();
+		atomic_store_explicit(&k->state, S_READY, memory_order_release);
 	} else if (j >= PIC_JOB(0)) {
 		const int p = j - PIC_JOB(0);
 		load_item("picture", g_pic_item[p], g_pic_item[p], img_from, &g_pic[p]);
@@ -310,6 +340,14 @@ void cr_close(void)
 		pp_img_free(&g_pic[p]);
 		atomic_store(&g_pic_state[p], S_NEW);
 	}
+	for (int k = 0; k < g_n_named; k++) {
+		pp_img_free(&g_named[k].img);
+		atomic_store(&g_named[k].state, S_NEW);
+		g_named[k].ready_ms = 0;
+	}
+	g_n_named = 0;
+	g_shelf_ok = 0;
+	memset(&g_shelf, 0, sizeof g_shelf);
 	tp_close(&g_pack);
 	memset(&g_t, 0, sizeof g_t);
 	g_pack_ok = g_values_ok = 0;
@@ -1103,4 +1141,38 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		pp_aafont_free(&wide[r]);
 	}
 	return bad ? -1 : 0;
+}
+
+const struct shf_values *cr_shelf(const char **why)
+{
+	if (why) *why = g_shelf_why;
+	return ready_theme() && g_shelf_ok ? &g_shelf : NULL;
+}
+
+const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready_ms)
+{
+	*in = 0;
+	if (ready_ms) *ready_ms = 0;
+	if (!ready_theme() || !name[0]) {
+		*in = -1;
+		return NULL;
+	}
+	struct named *k = NULL;
+	for (int i = 0; i < g_n_named; i++)
+		if (!strcmp(g_named[i].name, name)) k = &g_named[i];
+	if (!k) {
+		if (g_n_named == MAX_NAMED || strlen(name) >= TP_NAME) {
+			*in = -1;
+			return NULL;
+		}
+		k = &g_named[g_n_named];
+		snprintf(k->name, sizeof k->name, "%s", name);
+		atomic_store(&k->state, S_QUEUED);
+		queue(NAMED_JOB(g_n_named++));
+		return NULL;
+	}
+	if (atomic_load_explicit(&k->state, memory_order_acquire) != S_READY) return NULL;
+	*in = k->img.px ? 1 : -1;
+	if (ready_ms) *ready_ms = k->ready_ms;
+	return k->img.px ? &k->img : NULL;
 }

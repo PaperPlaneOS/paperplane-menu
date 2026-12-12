@@ -70,6 +70,9 @@ static struct { unsigned frames, dropped, fps_x100; uint64_t first_ms, last_ms; 
 static int g_played; /* the clip asked for has shown a frame (pp_media_ended) */
 
 static struct { unsigned shown, none, total_ms, max_ms; int first_done; } g_stats;
+/* The cover job out (pp_media_cover_ask), its id; -1 none. */
+static int g_cover_id = -1;
+static void (*g_cover_done)(int id, int result, unsigned ms, unsigned long bytes);
 static char g_pcm[24]; /* pp_media_pcm: "card,device" for the helper, "" its default (the codec) */
 
 static void log_stats(const char *when)
@@ -130,6 +133,11 @@ static void lost(int status, int asked)
 	g_pid = -1;
 	g_ready = 0;
 	forget_pending();
+	if (g_cover_id >= 0) { /* its job never answered: asked again later */
+		int id = g_cover_id;
+		g_cover_id = -1;
+		if (g_cover_done) g_cover_done(id, PP_COVER_JOB_LOST, 0, 0);
+	}
 	if (g_vstate == V_ASKED || g_vstate == V_PLAYING) {
 		if (crashed) snprintf(g_bad_video, sizeof g_bad_video, "%s", g_cur.video);
 		g_vstate = crashed ? V_FAILED : V_IDLE;
@@ -414,7 +422,8 @@ void pp_media_tick(uint64_t now)
 		/* The speaker path and volume as the games have them, in case something changed them
 		 * since the menu set them: a few ioctls, logged as audio_check. */
 		if (volume) pp_audio_ensure("clip");
-		const int w = g_cur.saver ? g_cur.box_w : pp_layout.art.w, h = g_cur.saver ? g_cur.box_h : pp_layout.art.h;
+		const int boxed = g_cur.saver || (g_cur.box_w > 0 && g_cur.box_h > 0);
+		const int w = boxed ? g_cur.box_w : pp_layout.art.w, h = boxed ? g_cur.box_h : pp_layout.art.h;
 		if (say("V %d %d %d %d %d %d\t%s", g_gen, w, h, volume > 0, g_cur.saver, volume, g_cur.video) == 0) {
 			g_vstate = V_ASKED;
 			g_played = 0;
@@ -536,6 +545,15 @@ static int on_line(char *line)
 			return PP_MEDIA_REDRAW; /* the art again, or the screensaver's next clip */
 		}
 		return 0;
+	case 'c': {
+		unsigned long bytes = 0;
+		if (sscanf(line + 1, "%d %63s %u %lu", &id, word, &ms, &bytes) != 4) return 0;
+		if (id != g_cover_id) return 0;
+		g_cover_id = -1;
+		int result = !strcmp(word, "ok") ? PP_COVER_JOB_OK : !strcmp(word, "none") ? PP_COVER_JOB_NONE : PP_COVER_JOB_FAIL;
+		if (g_cover_done) g_cover_done(id, result, ms, bytes);
+		return 0;
+	}
 	case 'l':
 		if (line[1] && sscanf(line + 2, "%63s %[^\n]", word, rest) >= 1) {
 			pp_log_event(word, "%s", strchr(line + 2, ' ') ? rest : "");
@@ -601,4 +619,22 @@ const struct pp_image *pp_media_current(void)
 	if (!g_cur.art[0]) return NULL;
 	struct art *a = find_art(g_cur.art);
 	return a && a->state == ART_READY ? &a->img : NULL;
+}
+
+void pp_media_cover_hook(void (*done)(int id, int result, unsigned ms, unsigned long bytes)) { g_cover_done = done; }
+
+int pp_media_cover_busy(void) { return g_cover_id >= 0; }
+
+int pp_media_cover_paused(void)
+{
+	return g_have_cur && g_cur.active && (g_vstate == V_ASKED || g_vstate == V_PLAYING);
+}
+
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst)
+{
+	if (g_cover_id >= 0 || pp_media_cover_paused() || !path_ok(src) || !path_ok(dst)) return -1;
+	if (helper_ensure() < 0) return -1;
+	if (say("C %d %d %d %s %s\t%s\t%s", id, w, h, fit, anchor, src, dst) < 0) return -1;
+	g_cover_id = id;
+	return 0;
 }

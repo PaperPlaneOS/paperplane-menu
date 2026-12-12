@@ -80,6 +80,15 @@ const uint32_t *cr_background(int *w, int *h, int *tile);
 const uint32_t *cr_home_background(int *w, int *h);
 /* s in the case a text role asks for (themev2.h enum thm_trole): s itself, or its capitals in buf. */
 const char *cr_case(int trole, const char *s, char *buf, size_t len);
+/* The Shelf's values (shelfv.h) once the theme's are read, for a theme whose game-list view is the Shelf; else NULL
+ * (why: "" none asked for, else why the item was refused: then the list-preview view is drawn). */
+struct shf_values;
+const struct shf_values *cr_shelf(const char **why);
+/* A picture of the pack by its item name (the Shelf's frames, labels, slots: shelfv.h THM_ITEM_*), asked for the first
+ * time it is named; NULL until it is in. *in: 0 not in yet, 1 in, -1 missing (not in the pack, or damaged).
+ * *ready_ms (may be NULL): when it came in, for a fade. Held until the pack closes. UI thread. */
+struct pp_img;
+const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready_ms);
 /* Microseconds the pack's open and its values took. */
 uint64_t cr_theme_us(void);
 /* The theme's move: its length in ms (0: none), the most steps a held key piles up, and its easing. */

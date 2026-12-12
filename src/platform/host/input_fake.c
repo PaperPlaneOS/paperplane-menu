@@ -9,6 +9,8 @@
  *   waitart             until the art area shows a picture or a clip frame
  *   waitclip            until a clip frame is on screen
  *   waitfiles           until the Files screen has nothing running
+ *   waitshelf           until the Shelf has its pictures in, its covers read or made (shelf.h, covers.h)
+ *                       and nothing moving (at once when the Shelf is not on show)
  *   waitswitcher        until Recent games is open with its list, frames and pictures in (switcher.h)
  *   waittheme           until the Art Book Next screen has every picture and font in and nothing moves, and
  *                       a theme's background picture and title font are in once wanted (ui.h)
@@ -318,6 +320,11 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 	}
 	if (!strcmp(a, "waittheme")) { /* Art Book Next: every picture and font in, nothing moving (ui.h) */
 		if (!pp_ui_theme_settled()) return 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
+	if (!strcmp(a, "waitshelf")) {
+		if (!pp_ui_shelf_settled()) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
