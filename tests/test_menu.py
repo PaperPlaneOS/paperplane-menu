@@ -8492,7 +8492,8 @@ class TestTheme(Base):
         self.assertNotIn("games_counted", r.stdout)
 
 
-THEMEC = os.path.join(ROOT, "out", "themec", "ppthemec")  # the converter (make themec)
+# The converter: make themec, or PP_THEMEC_BIN (the Linux run's static musl build, tests/run_tests_linux.sh).
+THEMEC = os.environ.get("PP_THEMEC_BIN", os.path.join(ROOT, "out", "themec", "ppthemec"))
 THEMEC_SOURCES = os.path.join(HERE, "themec", "sources")  # tests/test_themec.py's theme sources
 # A stand-in ppthemec: records its arguments (one a line, a run after another), waits for the frame $FAKE_THEMEC_HOLD to
 # be snapped (if set; at most 10 s), then runs the real converter with them.

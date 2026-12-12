@@ -2,7 +2,7 @@
 # The same tests on arm64 Linux with musl, against a static build: the libc of the device
 # binary, which the Mac run does not exercise.
 #   sh tests/run_tests_linux.sh              every part below, in order
-#   sh tests/run_tests_linux.sh build        make unit and the host build with musl, and the shim
+#   sh tests/run_tests_linux.sh build        make unit, the host build and the theme converter with musl, and the shim
 #   sh tests/run_tests_linux.sh menu [K N]   tests/test_menu.py against the musl build; K N: only shard K of N
 #                                            (0-based; PaperPlane's tools/run_suites.py shares out its tests, by
 #                                            the times in PP_SUITE_TIMES, a times.json of the runner's, if set)
@@ -22,6 +22,9 @@ build() {
 	  make HOSTOUT=out/host-musl SAN=-static CC=cc unit
 	docker run --rm --name "pp-menu-build-host-$id" --platform linux/arm64 -v "$PWD":/w -w /w "$MENU_IMG" \
 	  make HOSTOUT=out/host-musl SAN=-static CC=cc host
+	# The theme converter the community themes' tests run (the Mac's out/themec build does not run here).
+	docker run --rm --name "pp-menu-build-themec-$id" --platform linux/arm64 -v "$PWD":/w -w /w "$MENU_IMG" \
+	  make DEVOUT=out/host-musl CC=cc themec-device
 	docker run --rm --name "pp-menu-build-shim-$id" --platform linux/arm64 -v "$PWD":/w -w /w "$MENU_IMG" make shim
 }
 
@@ -38,7 +41,7 @@ menu() {
 		set -- "$TRIXIE_IMG" python3 -I /repo/tests/test_menu.py
 	fi
 	docker run --rm --name "pp-menu-test-linux-$id" --platform linux/arm64 -v "$PWD":/repo -w /tmp \
-	  -e PP_MENU_BIN=/repo/out/host-musl/pp-menu-host -e PP_TEST_FRAMES=/tmp/frames \
+	  -e PP_MENU_BIN=/repo/out/host-musl/pp-menu-host -e PP_THEMEC_BIN=/repo/out/host-musl/ppthemec -e PP_TEST_FRAMES=/tmp/frames \
 	  -e PP_MEDIA_BIN=/repo/out/device/pp-media -e PP_TEST_MEDIA=/repo/out/testmedia "$@"
 }
 
