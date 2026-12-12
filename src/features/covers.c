@@ -744,7 +744,7 @@ static void usage_scan(void)
 		struct dirent *e;
 		while ((e = readdir(d))) {
 			if (e->d_name[0] == '.' || !strcmp(e->d_name, "usage.txt")) continue;
-			snprintf(sub, sizeof sub, "%s/%s", root, e->d_name);
+			if (snprintf(sub, sizeof sub, "%s/%s", root, e->d_name) >= (int)sizeof sub) continue;
 			struct stat st;
 			if (lstat(sub, &st) || !S_ISDIR(st.st_mode)) continue;
 			usage_add(e->d_name, tree_bytes(sub));
@@ -781,7 +781,7 @@ static time_t folder_opened(const char *dir)
 	char path[PP_MEDIA_PATH];
 	while ((e = readdir(d))) {
 		if (e->d_name[0] == '.') continue;
-		snprintf(path, sizeof path, "%s/%s/opened", dir, e->d_name);
+		if (snprintf(path, sizeof path, "%s/%s/opened", dir, e->d_name) >= (int)sizeof path) continue;
 		struct stat st;
 		if (!stat(path, &st) && st.st_mtime > best) best = st.st_mtime;
 	}
@@ -800,7 +800,7 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 		time_t when = 0;
 		for (int i = 0; i < g_nusage; i++) {
 			if (in_use && !strcmp(g_usage[i].folder, in_use)) continue;
-			snprintf(path, sizeof path, "%s/%s", root, g_usage[i].folder);
+			if (snprintf(path, sizeof path, "%s/%s", root, g_usage[i].folder) >= (int)sizeof path) path[0] = 0; /* too long: nothing there */
 			time_t t = folder_opened(path);
 			if (oldest < 0 || t < when) oldest = i, when = t;
 		}
@@ -809,7 +809,7 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 			snprintf(folder, sizeof folder, "%s", g_usage[oldest].folder);
 			g_usage[oldest] = g_usage[--g_nusage];
 			g_usage_dirty = 1;
-			snprintf(path, sizeof path, "%s/%s", root, folder);
+			if (snprintf(path, sizeof path, "%s/%s", root, folder) >= (int)sizeof path) continue; /* counted out, nothing there */
 			pthread_mutex_unlock(&g_lock);
 			rm_tree(path);
 			pthread_mutex_lock(&g_lock);
@@ -819,24 +819,24 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 		if (!in_use) break;
 		/* The folder in use: its oldest system folder that is not open. */
 		char dir[PP_MEDIA_PATH], victim[64] = "";
-		snprintf(dir, sizeof dir, "%s/%s", root, in_use);
+		if (snprintf(dir, sizeof dir, "%s/%s", root, in_use) >= (int)sizeof dir) break;
 		DIR *d = opendir(dir);
 		if (!d) break;
 		struct dirent *e;
 		time_t vt = 0;
 		while ((e = readdir(d))) {
 			if (e->d_name[0] == '.' || (open_sys && !strcmp(e->d_name, open_sys))) continue;
-			snprintf(path, sizeof path, "%s/%s/opened", dir, e->d_name);
+			if (snprintf(path, sizeof path, "%s/%s/opened", dir, e->d_name) >= (int)sizeof path) continue;
 			struct stat st;
 			time_t t = stat(path, &st) ? 0 : st.st_mtime;
 			if (!victim[0] || t < vt) {
-				snprintf(victim, sizeof victim, "%s", e->d_name);
+				if (snprintf(victim, sizeof victim, "%s", e->d_name) >= (int)sizeof victim) continue;
 				vt = t;
 			}
 		}
 		closedir(d);
 		if (!victim[0]) break;
-		snprintf(path, sizeof path, "%s/%s", dir, victim);
+		if (snprintf(path, sizeof path, "%s/%s", dir, victim) >= (int)sizeof path) break;
 		pthread_mutex_unlock(&g_lock);
 		long long freed = tree_bytes(path);
 		rm_tree(path);
@@ -874,7 +874,7 @@ static void forget_now(const char *rel)
 			pthread_mutex_unlock(&g_lock);
 			unlink(path);
 		}
-		snprintf(path, sizeof path, "%s/%s/%s", root, e->d_name, game); /* a folder of games */
+		if (snprintf(path, sizeof path, "%s/%s/%s", root, e->d_name, game) >= (int)sizeof path) continue; /* a folder of games */
 		if (!lstat(path, &st) && S_ISDIR(st.st_mode)) {
 			long long b = tree_bytes(path);
 			rm_tree(path);
