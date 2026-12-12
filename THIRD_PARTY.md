@@ -14,6 +14,8 @@ licence is unresolved: not for a public release (`PP_PIXEL=0` or `PP_NONCOMMERCI
 | --- | --- | --- |
 | musl | MIT | https://musl.libc.org |
 | QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
+| stb_image 2.34 and stb_truetype 1.28, in the theme converter `bin/ppthemec` (`third_party/stb/`) | MIT or public domain (`third_party/stb/LICENSE`) | https://github.com/nothings/stb |
+| LZ4 1.10.0 compressor (`lz4.c`, `lz4hc.c`), in the theme converter (`third_party/lz4/`) | BSD-2-Clause (`third_party/lz4/LICENSE`) | https://github.com/lz4/lz4 |
 | Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |
 | Noto Sans SC 2.004 Regular, as 1-bit glyphs (`fonts/cjk-sc.bin` beside the menu, a separate file; and the four glyphs of 简体中文 in the menu) | OFL-1.1 (`fonts/OFL-NotoSansSC.txt`) | https://github.com/notofonts/noto-cjk |
 | Rounded M+ 1m Medium (Rounded M+ 20150529, a modification of M+ OUTLINE FONTS), as anti-aliased glyphs (`fonts/rounded.bin` beside the menu, a separate file: Settings > Appearance > Font, Rounded) | M+ FONT LICENSE (`fonts/LICENSE-RoundedMplus.txt`) | http://jikasei.me/font/rounded-mplus/ |

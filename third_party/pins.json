@@ -1,5 +1,5 @@
 {
-  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the Spleen font, the Noto Sans SC fonts, the cell fonts (Rounded M+, Recursive, Ubuntu Mono, Departure Mono), RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
+  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the theme converter's stb_image, stb_truetype and LZ4, the Spleen font, the Noto Sans SC fonts, the cell fonts (Rounded M+, Recursive, Ubuntu Mono, Departure Mono), RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
   "sources": {
     "retroarch_assets": {
       "repo": "https://github.com/libretro/retroarch-assets",
@@ -105,6 +105,36 @@
       "url": "https://github.com/rektdeckard/departure-mono/releases/download/v1.500/DepartureMono-1.500.zip",
       "sha256": "bf3e48059aeef4617ec585bdea81dcc3491c576b3e7a472f52faf40e09ee5c3a",
       "licence": "OFL-1.1 (Copyright 2022-2024 Helena Zhang; fonts/OFL-DepartureMono.txt). Never shipped as it is: scripts/build_fonts.py makes the menu's Departure glyph file from its DepartureMono-Regular.otf"
+    },
+    "stb": {
+      "repo": "https://github.com/nothings/stb",
+      "tag": null,
+      "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+      "archive": "stb-6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
+      "url": "https://codeload.github.com/nothings/stb/tar.gz/6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+      "sha256": "87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9",
+      "licence": "MIT or public domain (LICENSE). stb_image.h 2.34 and stb_truetype.h 1.28 only, in the theme converter (tools/themec)",
+      "vendored": {
+        "third_party/stb/stb_image.h": "dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020",
+        "third_party/stb/stb_truetype.h": "428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f",
+        "third_party/stb/LICENSE": "eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7"
+      }
+    },
+    "lz4": {
+      "repo": "https://github.com/lz4/lz4",
+      "tag": "v1.10.0",
+      "commit": "ebb370ca83af193212df4dcbadcc5d87bc0de2f0",
+      "archive": "lz4-1.10.0.tar.gz",
+      "url": "https://codeload.github.com/lz4/lz4/tar.gz/refs/tags/v1.10.0",
+      "sha256": "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b",
+      "licence": "BSD-2-Clause (lib/LICENSE). lib/lz4.c, lz4.h, lz4hc.c and lz4hc.h only, in the theme converter (tools/themec)",
+      "vendored": {
+        "third_party/lz4/lz4.c": "9396f7de527bc8435de9c7569fb7998e56545a84b4f3c2d808c0235c01774539",
+        "third_party/lz4/lz4.h": "26b82efc53d1570f3b54eef02e9c4764c1ad374ff03cac04e2ced5ea4d4c552f",
+        "third_party/lz4/lz4hc.c": "126cafafdb91767e6e55238298a910903851b35b2cee27ce80ae2280469ee232",
+        "third_party/lz4/lz4hc.h": "e43824e8a9ba16f54100c4ccbccfa5782a858ca9ab83c48aac303fea3e76e21e",
+        "third_party/lz4/LICENSE": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+      }
     }
   }
 }
