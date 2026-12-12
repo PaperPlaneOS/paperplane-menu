@@ -2503,6 +2503,12 @@ int pp_ui_shelf_anim_moves(void) { return shelf_on() ? shelf_moves() : -1; }
 
 int pp_ui_shelf_settled(void)
 {
+	/* A pack theme whose values are not read yet may still turn the list into the Shelf: waited for. */
+	if (!ui.theme_known) return 0;
+	if (pack_dir() && pack_state() != CR_READY && pack_state() != CR_REFUSED) {
+		theme_open(0);
+		return 0;
+	}
 	if (!shelf_on()) return 1;
 	cr_chrome_request();
 	return g_plan.d == ui.stack[ui.depth - 1] && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
