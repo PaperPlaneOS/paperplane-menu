@@ -17,6 +17,7 @@
 #include <sys/syscall.h>
 #endif
 
+#include "chrome.h"
 #include "draw.h"
 #include "layout.h"
 #include "listing.h"
@@ -653,25 +654,18 @@ static void row_at(int c, struct sw_rect r[5], int *ny)
 
 static int lerp(int a, int b, float f) { return a + (int)((float)(b - a) * f + (b >= a ? 0.5f : -0.5f)); }
 
-/* fg over bg at a share a: 0 bg, 1 fg. */
-static pp_px mix(pp_px bg, pp_px fg, float a)
-{
-	unsigned k = (unsigned)(a * 256 + 0.5f), out = 0;
-	for (int sh = 0; sh <= 16; sh += 8)
-		out |= ((((fg >> sh) & 0xFF) * k + ((bg >> sh) & 0xFF) * (256 - k)) >> 8) << sh;
-	return out;
-}
-
-/* order[k] in r, a its share of being selected (1 selected, 0 a neighbour): its border at that share of the selected row's colour,
- * its picture dimmed from SW_SIDE_TINT at 0 to none at 1. The copy of its size where there is one (selected, or a
- * neighbour's made on the thread), else the selected-size copy scaled; no frame: a box of the bar's colour (one not
- * read yet: only where it is at all selected). */
+/* order[k] in r, a its share of being selected (1 selected, 0 a neighbour): the theme's border round it (chrome.h),
+ * then its selection border, the selected row's colour at that share over what is under it; its picture dimmed from
+ * SW_SIDE_TINT at 0 to none at 1. The copy of its size where there is one (selected, or a neighbour's made on the
+ * thread), else the selected-size copy scaled; no frame: a box of the bar's colour (one not read yet: only where it is
+ * at all selected). */
 static void draw_item(int k, struct sw_rect r, float a)
 {
 	const struct sw_item *it = &g_s->items[g_order[k]];
 	const int edge = a > 0 ? SW_BORDER : 0;
 	if (r.x - edge >= pp_screen.w || r.x + r.w + edge <= 0) return;
-	if (a > 0) pp_fill(r.x - SW_BORDER, r.y - SW_BORDER, r.w + 2 * SW_BORDER, r.h + 2 * SW_BORDER, mix(ROLE.background, ROLE.selected_row, a));
+	pp_chrome_border(r.x, r.y, r.w, r.h);
+	if (a > 0) pp_chrome_ring_over(r.x, r.y, r.w, r.h, SW_BORDER, ROLE.selected_row, (unsigned)(a * 256 + 0.5f));
 	const unsigned tint = SW_SIDE_TINT + (unsigned)((256 - SW_SIDE_TINT) * a + 0.5f);
 	const int pic = atomic_load(&it->pic);
 	if (pic == 1) {

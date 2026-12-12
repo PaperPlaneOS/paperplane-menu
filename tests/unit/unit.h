@@ -69,6 +69,7 @@ void test_roles_resolve(void);
 void test_hints(void);
 void test_cjk(void);
 void test_cellfont(void);
+void test_chrome(void);
 void test_lang(void);
 void test_settings_language(void);
 void test_grid_nav(void);

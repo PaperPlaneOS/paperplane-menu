@@ -714,7 +714,7 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO: pp_media_configure(g_set.game_video, g_set.game_video_audio); break;
 	case SET_TEXT_SIZE: text_size(g_set.text_size); break;
 	case SET_FONT: case SET_THEME: /* the next frame, drawn whole, in the font (a new theme: Font is at Theme) */
-		pp_fonts_select(pp_settings_body_font(&g_set));
+		pp_fonts_select(pp_ui_body_font());
 		break;
 	case SET_DIAG_LOGS: pp_worker_diag_logs(g_set.diag_logs); break;
 	case SET_LANGUAGE: /* at once: the catalogue, the layout's text rules (Settings a step smaller), the clock's words */
@@ -948,6 +948,7 @@ static void relayout(void)
 {
 	int step = g_tv ? PP_STEP_3 : pp_cap.text_step + (g_set.text_size ? 1 : 0);
 	pp_ui_resized(step < PP_STEPS ? step : PP_STEPS - 1, g_tv);
+	if (g_settings_loaded) pp_fonts_select(pp_ui_body_font()); /* Font at Theme: Hangar's on the TV, the theme's on the panel */
 	pp_media_forget();
 }
 
@@ -4441,7 +4442,7 @@ int main(void)
 		if (!g_settings_loaded && atomic_load(&pp_startup.settings_ready)) {
 			g_settings_loaded = 1;
 			g_set = pp_startup.settings;
-			pp_fonts_select(pp_settings_body_font(&g_set)); /* its file mapped by the worker (cellfont.h) */
+			pp_fonts_select(pp_ui_body_font()); /* its file mapped by the worker (cellfont.h) */
 			if (pp_startup.resume) resume_launch(); /* the menu's start below runs after the game */
 			text_size(g_set.text_size);
 			pp_ui_settings_loaded();

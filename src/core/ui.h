@@ -40,9 +40,13 @@ int pp_ui_text_step(int step);
  * and not in another). The next frame draws everything in it. */
 void pp_ui_language_changed(void);
 /* The screen's size changed (main.c, the TV or the panel again): the fonts and layout of this step at the new size,
- * whatever the step was (pp_ui_text_step's work, done again). tv: the output is the TV, where Art Book Next has no
- * pack of its size (scripts/build_theme.py SIZES): the systems page is Hangar's list there (Proposed). */
+ * whatever the step was (pp_ui_text_step's work, done again). tv: the output is the TV, where themes have no pack of
+ * its size: every screen there is Hangar's (Hangar - List where chosen, else Hangar - Grid), with Background, Accent
+ * colour and Font where they are not Theme. */
 void pp_ui_resized(int step, int tv);
+/* The body font in force (cellfont.h enum pp_font_id): Settings > Font, or at Theme the theme's (settings.h
+ * pp_settings_body_font); on the TV, at Theme, Hangar's. */
+int pp_ui_body_font(void);
 /* The first start's theme picker (theme_picker.h), host only: the previews' size for a "WxH" screen at its base step,
  * printed as "picker_preview WxH PWxPH" (scripts/build_previews.py makes them at it). 0, or 2 for a bad size. */
 int pp_ui_picker_size_query(const char *size);
@@ -133,7 +137,8 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture
- * and font it shows, is up and nothing moves (host scripts' waittheme; 1 when the screen is not shown). */
+ * and font it shows, is up and nothing moves, and a theme's chrome items (its background picture or tile and title
+ * font, chrome.h) are in once wanted (host scripts' waittheme; 1 when no theme's screen or item is waited for). */
 int pp_ui_animating(void);
 int pp_ui_anim_moves(void);
 int pp_ui_theme_settled(void);

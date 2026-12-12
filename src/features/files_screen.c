@@ -8,6 +8,7 @@
 #include <strings.h>
 #include <time.h>
 
+#include "chrome.h"
 #include "condclock.h"
 #include "draw.h"
 #include "fileops.h"
@@ -1018,7 +1019,7 @@ static void draw_rows(void)
 		int i = s.top + r, y = LIST_Y + r * ROW_H, sel = i == s.sel;
 		const struct pp_fo_entry *e = &s.list.e[i];
 		const char *name = item_name((size_t)i);
-		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+		if (sel) pp_chrome_row(0, y, pp_screen.w - LAY.scroll_room, ROW_H);
 		pp_px fg = sel ? ROLE.selected_text : ROLE.text, dim = sel ? ROLE.selected_text : ROLE.text_dim;
 		int dir = e->kind == FO_KIND_DIR, ty = y + LAY.row_text_y;
 		if (s.mark && s.mark[i]) tick(TEXT_X + 1, y + TICK_DY, sel ? ROLE.selected_text : ROLE.accent);
@@ -1038,14 +1039,14 @@ static void draw_rows(void)
 		int area = ROWS * ROW_H, bar_h = area * ROWS / n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * s.top / (n - ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
 }
 
 /* A box over the list, x and w (the question dialog's, or Info's), its top at y; a rule along it. */
 static void box(int x, int y, int w, int h)
 {
-	pp_fill(x, y, w, h, ROLE.panel);
+	pp_chrome_dialog(x, y, w, h);
 	pp_fill(x, y, w, 2, ROLE.line);
 }
 
@@ -1191,7 +1192,7 @@ static void draw_actions(void)
 	pp_text_fit(&pp_font_body, ACT.x + TEXT_X, y0 + LAY.files.actions_line_y, PANEL_COLS, what, strlen(what), ROLE.text_dim);
 	for (int a = 0; a < A_COUNT; a++) {
 		int y = y0 + LAY.files.actions_row_y + a * LAY.files.act_pitch, sel = a == s.act_sel, off = refused(a) != NULL;
-		if (sel) pp_fill(ACT_SEL_X, y, ACT_SEL_W, LAY.files.act_pitch, ROLE.selected_row);
+		if (sel) pp_chrome_row(ACT_SEL_X, y, ACT_SEL_W, LAY.files.act_pitch);
 		pp_text(&pp_font_body, ACT_TEXT_X, y + LAY.files.act_text_y, pp_tr(g_act_label[a]), sel ? ROLE.selected_text : off ? ROLE.line : ROLE.text);
 		if (a == A_PASTE && s.clip) {
 			char items[64];

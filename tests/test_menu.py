@@ -8310,6 +8310,67 @@ class TestTheme(Base):
         self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"')
         self.assertEqual(self.pixels("list"), hangar)
 
+    def pack_variant(self, tag, change, name="pixel"):
+        """A themes folder of its own (tag) with a copy of the theme's folder, its 720x540.pack changed by change(data)."""
+        d = os.path.join(self.tmp, "themes-" + tag)
+        shutil.copytree(os.path.join(THEMES_DIR, name), os.path.join(d, name))
+        path = os.path.join(d, name, "720x540.pack")
+        with open(path, "rb") as fh:
+            data = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(change(data))
+        return d
+
+    @staticmethod
+    def colours(panel, y0, y1):
+        """The colours (B, G, R) in these panel rows."""
+        return {bytes(panel[i:i + 3]) for i in range(y0 * 720 * 4, y1 * 720 * 4, 4)}
+
+    SETTINGS_EMPTY = (300, 440)  # Settings > Appearance's rows end above this band, its hint line below it (720x540)
+
+    def test_pixel_background_on_the_other_screens(self):
+        """Pixel's background tile and title font (its chrome's items) read after its home screen's pictures, never
+        before the first frame; the tile under Settings. Background other than Theme: no tile, and none read, the
+        palette's colour instead; the theme's chrome (no bars, its rows) stays."""
+        settings_file(self.games, "theme=pixel\n")
+        script = "waitall\nwaittheme\npress START\npress R1\nwaittheme\nsnap appearance\nquit\n"
+        r = self.go(script, env={"pp_testlog": "1"})
+        out = r.stdout
+        self.assertRegex(out, r" artbook_item kind=picture name=bg ok=1 bytes=\d+ ")
+        self.assertRegex(out, r" artbook_item kind=font name=title-37 ok=1 ")
+        self.assertLess(out.index(" artbook_visible "), out.index(" name=bg "))
+        self.assertGreater(len(self.colours(self.pixels("appearance"), *self.SETTINGS_EMPTY)), 1)  # the speckles
+        self.keep("appearance", "theme-pixel-02-settings")
+        settings_file(self.games, "theme=pixel\nbackground=charcoal\n")
+        r = self.go(script, env={"pp_testlog": "1"})
+        self.assertNotIn(" name=bg ", r.stdout)
+        plain = self.pixels("appearance")
+        self.assertEqual(self.colours(plain, *self.SETTINGS_EMPTY), {bytes((0x19, 0x14, 0x10))})  # Charcoal's background
+        self.assertEqual(self.colours(plain, 0, 10), {bytes((0x19, 0x14, 0x10))})  # no title bar: Pixel's chrome
+        # Hangar with Charcoal: its filled title bar.
+        settings_file(self.games, "theme=hangar-list\nbackground=charcoal\n")
+        self.go(script, env={"pp_testlog": "1"})
+        self.assertEqual(self.colours(self.pixels("appearance"), 0, 10), {bytes((0x2C, 0x23, 0x1C))})
+
+    def test_pixel_title_font_and_its_fallback(self):
+        """Pixel's titles in its title font (font.title_bar); a title with a character the font lacks (Chinese), and a
+        pack without the font, in the menu's own title font, as a theme with no title font draws them."""
+        title_face = 37  # THM_FONT_FACE + TR_TITLE_BAR (src/features/themev2.h enum thm_v, enum thm_trole)
+        no_face = self.pack_variant("no-face", lambda b: self.with_value(b, title_face, 0))
+        no_font = self.pack_variant("no-font", lambda b: b.replace(b"font/title-37\0", b"font/titlx-37\0", 1))
+
+        def settings(themes, lang=""):
+            settings_file(self.games, "theme=pixel\n" + (f"language={lang}\n" if lang else ""))
+            self.go("waitall\nwaitbattery\nwaittheme\npress START\nwaittheme\nsnap s\nquit\n",
+                    env={"PP_THEMES_DIR": themes, "PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT})
+            return self.pixels("s")
+        own, menu_font = settings(THEMES_DIR), settings(no_face)
+        title = slice(0, 46 * 720 * 4)  # the title bar above its line
+        self.assertNotEqual(own[title], menu_font[title])
+        self.assertEqual(own[46 * 720 * 4:], menu_font[46 * 720 * 4:])  # the title alone differs
+        self.assertEqual(settings(no_font), menu_font)
+        self.assertEqual(settings(THEMES_DIR, "zh"), settings(no_face, "zh"))
+
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")
         r = self.go("waitall\npress START\npress R1\n" + "snap row\npress RIGHT\npress B\nwaittheme\nsnap art\n"

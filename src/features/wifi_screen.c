@@ -6,6 +6,7 @@
 #endif
 #include <string.h>
 
+#include "chrome.h"
 #include "draw.h"
 #include "hints.h"
 #include "keyboard.h"
@@ -509,7 +510,7 @@ static void draw_list(void)
 		const struct pp_wifi_net *n = &w.nets[w.top + r];
 		int y = LIST_Y + r * ROW_H;
 		int sel = w.sel == w.top + r + 1;
-		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+		if (sel) pp_chrome_row(0, y, pp_screen.w - LAY.scroll_room, ROW_H);
 		pp_px fg = sel ? ROLE.selected_text : ROLE.text;
 		int supported = n->sec == SEC_OPEN || n->sec == SEC_PSK;
 		draw_bars(pp_wifi_bars(n->signal), TEXT_X, y + (ROW_H - 14) / 2, sel ? ROLE.selected_text : ROLE.status);
@@ -533,7 +534,7 @@ static void draw_list(void)
 		int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / w.n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * w.top / (w.n - LIST_ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
 }
 
@@ -544,7 +545,7 @@ void pp_wsc_draw(void)
 	const struct pp_wifi_summary *s = &w.sum;
 	/* The switch. */
 	int sel = w.sel == 0;
-	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, ROLE.selected_row);
+	if (sel) pp_chrome_row(0, SWITCH_Y, pp_screen.w, ROW_H);
 	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Wi-Fi", sel ? ROLE.selected_text : ROLE.text);
 	int on = w.pend == PEND_ON || (w.pend != PEND_OFF && s->wifi != WIFI_OFF && s->wifi != WIFI_STUCK);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", on ? T("On") : T("Off"));
@@ -574,7 +575,7 @@ void pp_wsc_draw(void)
 		const struct pp_rect *d = &LAY.dialog;
 		pp_marquee_hide();
 		size_t nb = name_text(&w.forget, name, sizeof name);
-		pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
+		pp_chrome_dialog(d->x, d->y, d->w, d->h);
 		snprintf(text, sizeof text, T("Forget %.*s?"), (int)nb, name);
 		int cols = (int)pp_utf8_cols(text, strlen(text));
 		if (cols > FORGET_COLS) cols = FORGET_COLS;

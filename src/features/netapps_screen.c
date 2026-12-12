@@ -19,6 +19,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "chrome.h"
 #include "draw.h"
 #include "hints.h"
 #include "lang.h"
@@ -749,7 +750,7 @@ const char *pp_nsc_hints(void)
 /* A row: the label left, the value right (in the selected row's colour when selected). */
 static void draw_row(int y, const char *label, size_t label_bytes, int label_cols, const char *value, int sel, pp_px vcol)
 {
-	if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+	if (sel) pp_chrome_row(0, y, pp_screen.w - LAY.scroll_room, ROW_H);
 	pp_px fg = sel ? ROLE.selected_text : ROLE.text;
 	if (sel) pp_marquee_text(TEXT_X, y + LAY.row_text_y, label_cols, label, label_bytes, fg, ROLE.selected_row);
 	else pp_text_fit(&pp_font_body, TEXT_X, y + LAY.row_text_y, label_cols, label, label_bytes, fg);
@@ -761,7 +762,7 @@ static void draw_row(int y, const char *label, size_t label_bytes, int label_col
 static void draw_switch(const char *label, int sel)
 {
 	char text[48];
-	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, ROLE.selected_row);
+	if (sel) pp_chrome_row(0, SWITCH_Y, pp_screen.w, ROW_H);
 	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, label, sel ? ROLE.selected_text : ROLE.text);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
 	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? ROLE.selected_text : ROLE.text_dim);
@@ -814,7 +815,7 @@ static void draw_ask(void)
 	}
 	const struct pp_rect *d = &LAY.dialog;
 	pp_marquee_hide();
-	pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
+	pp_chrome_dialog(d->x, d->y, d->w, d->h);
 	int cols = (int)pp_utf8_cols(title, strlen(title));
 	if (cols > ASK_COLS) cols = ASK_COLS;
 	pp_text_fit(&pp_font_title, d->x + (d->w - cols * pp_font_title.w) / 2, d->y + LAY.dialog_row_y[0], ASK_COLS, title, strlen(title),
@@ -903,7 +904,7 @@ static void draw_scroll(int rows)
 	int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / rows;
 	if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 	int bar_y = LIST_Y + (area - bar_h) * n.top / (rows - LIST_ROWS);
-	pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+	pp_chrome_scroll(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 }
 
 static void draw_folders(void)

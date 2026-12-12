@@ -61,6 +61,25 @@ const struct pp_thm *cr_values(void);
 /* Settings > Background is not Theme: the home view's background picture is not drawn (nor read, if not in yet); the
  * background role's colour instead. UI thread, before cr_draw. */
 void cr_plain_background(int plain);
+/* The chrome's items (chrome.h), for every screen but the pack's own home views: the background picture or tile
+ * ("bg") and the title bar's font (font.title_bar at the text size). cr_chrome_request asks for them, each next after
+ * the job under way (the caller asks once the home view's first screen is up, or at once where another screen shows);
+ * cr_chrome_ready: 1 when each the theme has is in (or known missing), or the values are not read. UI thread. */
+void cr_chrome_request(void);
+int cr_chrome_ready(void);
+/* The title bar's font once in (asked for when not yet), else NULL: none in the theme (the menu's title font), not in
+ * yet, or missing. It carries no wide characters (Chinese titles are drawn in the menu's font). *upper: the theme asks
+ * for the title in capitals (font.title_bar.case). */
+struct pp_aafont;
+const struct pp_aafont *cr_title_font(int *upper);
+/* The background picture or tile once in, Background at Theme: w x h pixels, 0x00RRGGBB (opaque), *tile 1 for a tile;
+ * else NULL. Held until the pack closes (cr_close). */
+const uint32_t *cr_background(int *w, int *h, int *tile);
+/* The home view's own background picture ("home/bg", the screen's size) once in, Background at Theme (asked for when
+ * not yet); else NULL. Held as cr_background's. */
+const uint32_t *cr_home_background(int *w, int *h);
+/* s in the case a text role asks for (themev2.h enum thm_trole): s itself, or its capitals in buf. */
+const char *cr_case(int trole, const char *s, char *buf, size_t len);
 /* Microseconds the pack's open and its values took. */
 uint64_t cr_theme_us(void);
 /* The theme's move: its length in ms (0: none), the most steps a held key piles up, and its easing. */

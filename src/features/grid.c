@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "chrome.h"
 #include "draw.h"
 #include "grid.h"
 #include "icons.h"
@@ -145,7 +146,7 @@ void pp_grid_draw(int n, int sel, int *top)
 	if (n_rows > GRID_ROWS) { /* scroll bar, as the list's */
 		int area = GRID_ROWS * CELL_H, bar_h = area * GRID_ROWS / n_rows;
 		int bar_y = GRID_Y + (area - bar_h) * (*top / GRID_COLS) / (n_rows - GRID_ROWS);
-		pp_fill(pp_layout.w - pp_layout.scroll_right, bar_y, pp_layout.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(pp_layout.w - pp_layout.scroll_right, bar_y, pp_layout.scroll_w, bar_h);
 	}
 	if (!g_logged) {
 		g_logged = 1;

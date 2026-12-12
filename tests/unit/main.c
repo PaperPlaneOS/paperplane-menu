@@ -68,6 +68,7 @@ int main(void)
 	test_lang();
 	test_cjk();
 	test_cellfont();
+	test_chrome();
 	test_settings_language();
 	printf("%d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;

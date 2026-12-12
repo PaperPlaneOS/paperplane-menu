@@ -7,9 +7,12 @@
 #include <strings.h>
 
 #include "carousel.h"
+#include "cellfont.h"
+#include "chrome.h"
 #include "device_facts.h"
 #include "draw.h"
 #include "files_screen.h"
+#include "gfx.h"
 #include "grid.h"
 #include "hints.h"
 #include "input_test.h"
@@ -1239,7 +1242,7 @@ static void draw_langpick(void)
 		int y = LIST_Y + i * ROW_H;
 		pp_px col = ROLE.text;
 		if (i == g_lpick.sel) {
-			pp_fill(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+			pp_chrome_row(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H);
 			col = ROLE.selected_text;
 		}
 		const char *name = pp_langs[g_lpick_lang[i]].name;
@@ -1251,14 +1254,26 @@ static void draw_langpick(void)
 /* ---- The theme in force, and the systems page drawn from its pack (carousel.h) ---- */
 
 /* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown); on
- * the TV Hangar's, Grid where chosen, else List (no pack at the TV's size: pp_ui_resized). */
+ * the TV Hangar's, List where chosen, else Grid: themes have no pack at the TV's size (pp_ui_resized), so every screen
+ * there is Hangar's, with Background, Accent colour and Font where they are not Theme (pp_ui_body_font). */
 static const char *theme_id(void)
 {
 	if (!ui.set) return PP_THEME_HANGAR_LIST;
 	const char *id = pp_theme_shown(ui.set);
-	if (g_on_tv && !pp_theme_is_hangar(id)) return PP_THEME_HANGAR_LIST;
+	if (g_on_tv) return strcmp(id, PP_THEME_HANGAR_LIST) ? PP_THEME_HANGAR_GRID : PP_THEME_HANGAR_LIST;
 	return id;
 }
+
+int pp_ui_body_font(void)
+{
+	if (!ui.set) return PP_FONT_UBUNTU;
+	if (g_on_tv && ui.set->font == PP_SET_THEME) return PP_FONT_UBUNTU; /* Hangar's own font */
+	return pp_settings_body_font(ui.set);
+}
+
+/* The title bar's text in a theme's font and case (chrome_sync): font NULL while it is not in (or the theme has none),
+ * upper the theme's capitals; cased, the title in them. */
+static struct { const struct pp_aafont *font; int upper; char cased[320]; } g_title;
 
 /* The folder of the theme in force when it has a pack (a theme other than Hangar), else NULL. */
 static const char *pack_dir(void)
@@ -1391,12 +1406,17 @@ int pp_ui_animating(void)
 }
 int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
 
+static int chrome_items_wanted(void);
 int pp_ui_theme_settled(void)
 {
 	if (g_pick.on) /* the picker: a theme's first screen in while it is selected (picker_preload) */
 		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
 	if (pack_state() == CR_LOADING) return 0;
+	if (pack_state() == CR_READY && ui.theme_known && chrome_items_wanted()) { /* the chrome's picture and title font in */
+		cr_chrome_request();
+		if (!cr_chrome_ready()) return 0;
+	}
 	if (!art_view()) return 1;
 	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
 		struct pp_dir *d = pp_startup.systems[i];
@@ -1796,6 +1816,15 @@ static const char *const g_bolt[] = {
 	"    ##", "   ## ", "  ##  ", " ##   ", "######", "   ## ", "  ##  ", " ##   ", "##    ",
 };
 
+/* The battery's inside, where it shows the bar it is on: the title bar's (chrome.h; the background under it where the
+ * theme has no bars), or in the pack's home views (ab_icons) the panel role they set. */
+static int g_icons_on_home;
+static void bar_inside(int x, int y, int w, int h)
+{
+	if (g_icons_on_home) pp_fill(x, y, w, h, ROLE.panel);
+	else pp_chrome_bar_inside(x, y, w, h);
+}
+
 /* 26 x 14 body and a 3 x 6 tip, at x, y. Returns the width used. */
 static int draw_battery_icon(int x, int y)
 {
@@ -1803,7 +1832,7 @@ static int draw_battery_icon(int x, int y)
 	int plugged = pp_battery_plugged(b);
 	pp_px frame = plugged ? ROLE.charging : b->percent <= LOW_PERCENT ? ROLE.battery_low : ROLE.status;
 	pp_fill(x, y, 26, 14, frame);
-	pp_fill(x + 2, y + 2, 22, 10, ROLE.panel);
+	bar_inside(x + 2, y + 2, 22, 10);
 	pp_fill(x + 26, y + 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1814,7 +1843,8 @@ static int draw_battery_icon(int x, int y)
 				if (g_bolt[r][c] != '#') continue;
 				int px = x + 10 + c;
 				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
-				pp_fill(px, y + 2 + r, 1, 1, px < x + 3 + fill ? ROLE.panel : ROLE.bolt);
+				if (px < x + 3 + fill) bar_inside(px, y + 2 + r, 1, 1);
+				else pp_fill(px, y + 2 + r, 1, 1, ROLE.bolt);
 			}
 		}
 	}
@@ -1830,7 +1860,7 @@ static int draw_battery_scaled(int x, int y, int s)
 	int plugged = pp_battery_plugged(b);
 	pp_px frame = plugged ? ROLE.charging : b->percent <= LOW_PERCENT ? ROLE.battery_low : ROLE.status;
 	BFILL(0, 0, 26, 14, frame);
-	BFILL(2, 2, 22, 10, ROLE.panel);
+	bar_inside(x + 2 * s, y + 2 * s, 22 * s, 10 * s);
 	BFILL(26, 4, 3, 6, frame);
 	int fill = b->percent * 20 / 100;
 	if (b->percent > 0 && fill < 1) fill = 1;
@@ -1841,7 +1871,8 @@ static int draw_battery_scaled(int x, int y, int s)
 				if (g_bolt[r][c] != '#') continue;
 				int px = 10 + c;
 				/* The bar's colour on the filled part, the bolt colour on the empty part: it shows on both. */
-				BFILL(px, 2 + r, 1, 1, px < 3 + fill ? ROLE.panel : ROLE.bolt);
+				if (px < 3 + fill) bar_inside(x + px * s, y + (2 + r) * s, s, s);
+				else BFILL(px, 2 + r, 1, 1, ROLE.bolt);
 			}
 		}
 	}
@@ -1926,6 +1957,7 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 		pp_role.panel = ink->paper;
 		pp_role.bolt = ink->fg;
 	}
+	g_icons_on_home = 1;
 	if (bt_icon() != BT_ICON_NONE) { /* Bluetooth first, the same gap */
 		draw_bt_icon(bt_icon(), x, y);
 		x += (BT_ICON_W + 6) * s;
@@ -1938,6 +1970,7 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 		if (s > 1) draw_battery_scaled(x, y, s);
 		else draw_battery_icon(x, y);
 	}
+	g_icons_on_home = 0;
 	pp_role = keep;
 }
 
@@ -2077,7 +2110,7 @@ static void theme_refused_log(void)
 static void draw_title(const char *text)
 {
 	const struct pp_rect *t = &LAY.title;
-	pp_fill(t->x, t->y, t->w, t->h, ROLE.panel);
+	pp_chrome_bar(t->x, t->y, t->w, t->h);
 	int rx = t->x + t->w - TEXT_X, ty = t->y + LAY.status_text_y;
 	/* From the right: percent, battery, then the clock or a message. */
 	if (ui.bat.valid) {
@@ -2094,6 +2127,16 @@ static void draw_title(const char *text)
 	if (right[0]) {
 		rx -= (int)pp_text_cols(right) * BODY_CW;
 		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? ROLE.warning : ROLE.text_dim);
+	}
+	if (g_title.font || g_title.upper) { /* a theme's title: in its case, in its font where that has every character */
+		const char *shown = cr_case(TR_TITLE_BAR, text, g_title.cased, sizeof g_title.cased);
+		const struct pp_aafont *af = g_title.font;
+		if (af && pp_aa_covers(af, shown)) { /* centred in the bar above its title line, cut with "..." */
+			const int room = t->h - pp_chrome_title_line_h(LAY.accent_h), hh = af->ascent + af->descent;
+			pp_aa_text_fit(af, t->x + TEXT_X, t->y + (room - hh) / 2, rx - t->x - TEXT_X - 8, shown, ROLE.title_text, 256, 0);
+			return;
+		}
+		text = shown;
 	}
 	int max = (rx - t->x - TEXT_X - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
 	const struct pp_font *tf = &pp_font_title;
@@ -2201,7 +2244,7 @@ static void draw_footer(const char *hints)
 {
 	const struct pp_rect *f = &LAY.foot;
 	int x = f->x + TEXT_X, y = f->y;
-	pp_fill(f->x, f->y, f->w, f->h, ROLE.panel);
+	pp_chrome_bar(f->x, f->y, f->w, f->h);
 	/* A line longer than the footer: at steps 2 and 3, in the smaller font where it fits that (layout.h). */
 	const struct pp_font *nf = pp_layout_smaller();
 	const int normal_cols = (f->w - 2 * TEXT_X) / nf->w, normal_y = (f->h - nf->h) / 2;
@@ -2309,7 +2352,7 @@ static void draw_list(void)
 		pp_px col = ROLE.text;
 		if (ui.depth == 0 && i == pp_startup.n_systems) col = ROLE.text_dim; /* Settings */
 		if (i == *sel) {
-			pp_fill(list_x, y, list_w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+			pp_chrome_row(list_x, y, list_w - LAY.scroll_room, ROW_H);
 			col = ROLE.selected_text;
 		}
 		int cols = list_cols - (is_dir ? 1 : 0), ty = y + LAY.row_text_y;
@@ -2324,9 +2367,12 @@ static void draw_list(void)
 		int bar_h = LIST_H * ROWS / n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
-		pp_fill(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
-	if (split) pp_ui_draw_art();
+	if (split) {
+		pp_chrome_border(PANE_X, PANE_Y, PANE_W, PANE_H);
+		pp_ui_draw_art();
+	}
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
 	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
 	                                                                  : pp_tr(LIST_HINTS));
@@ -2391,7 +2437,7 @@ static void draw_tab_bar(void)
 		pp_text_clip(&pp_font_body, x + pad, ty, x0, x1, name, strlen(name), i == cur ? ROLE.text : ROLE.text_dim);
 		if (i == cur) {
 			int ux = x > x0 ? x : x0, ux1 = x + w[i] < x1 ? x + w[i] : x1;
-			pp_fill(ux, y0 + h - LAY.accent_h, ux1 - ux, LAY.accent_h, ROLE.title_line);
+			pp_chrome_tab_line(ux, ux1, y0 + h, LAY.accent_h);
 		}
 	}
 	if (total <= room) return;
@@ -2401,7 +2447,7 @@ static void draw_tab_bar(void)
 		for (int y = y0; y < y0 + h - 1; y++)
 			for (int i = 0; i < fw; i++) {
 				int x = side == 0 ? x0 + i : x1 - 1 - i, t = 256 * i / fw; /* t: 0 at the edge */
-				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = ROLE.background;
+				pp_px *p = &pp_frame[(size_t)y * (size_t)pp_screen.w + (size_t)x], c = *p, bg = pp_chrome_under(x, y);
 				unsigned r = (((bg >> 16) & 255) * (256 - t) + ((c >> 16) & 255) * t) >> 8;
 				unsigned g = (((bg >> 8) & 255) * (256 - t) + ((c >> 8) & 255) * t) >> 8;
 				unsigned bl = ((bg & 255) * (256 - t) + (c & 255) * t) >> 8;
@@ -2492,7 +2538,7 @@ static void draw_settings(void)
 		int selected = SET_TOP + r == SET_SEL;
 		pp_px col = selected ? ROLE.selected_text : ROLE.text;
 		pp_px vcol = selected ? ROLE.selected_text : ROLE.text_dim;
-		if (selected) pp_fill(0, y, pp_screen.w, SET_ROW_H, ROLE.selected_row);
+		if (selected) pp_chrome_row(0, y, pp_screen.w, SET_ROW_H);
 		if (i >= ROW_HK(0) && i < ROW_HK_RESET) { /* a hotkey: its button, Not set or Other (dimmer) */
 			int v = ui.hk.value[i - ROW_HK(0)];
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, pp_hk_label((enum pp_hk)(i - ROW_HK(0))), col);
@@ -2541,7 +2587,7 @@ static void draw_settings(void)
 	if (nrows > SET_VISIBLE) { /* scroll bar: more rows than fit */
 		int area = SET_VISIBLE * SET_ROW_H, bar_h = area * SET_VISIBLE / nrows;
 		int bar_y = SET_LIST_Y + (area - bar_h) * SET_TOP / (nrows - SET_VISIBLE);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
 	/* The selected row's hint, dim, above the footer; none for the others. */
 	int kind = row_kind(SET_SEL);
@@ -2717,7 +2763,7 @@ static void roles_in_force(void)
 				}
 				if (ui.set->theme_font != v->v[THM_FONT_BODY]) {
 					ui.set->theme_font = v->v[THM_FONT_BODY];
-					if (ui.set->font == PP_SET_THEME) pp_fonts_select(pp_settings_body_font(ui.set));
+					if (ui.set->font == PP_SET_THEME) pp_fonts_select(pp_ui_body_font());
 				}
 			} else if (st != CR_REFUSED && ui.set->theme_roles_ok) {
 				theme = ui.set->theme_roles;
@@ -2734,6 +2780,41 @@ static void roles_in_force(void)
 	last_ac = ac;
 }
 
+/* The pack's chrome items (the background picture or tile, the title font) are wanted: once the pack's home view has
+ * its first screen up, or at once where the home view is not the pack's own or another screen shows. So they never
+ * hold up the home view's pictures at boot. */
+static int chrome_items_wanted(void)
+{
+	return !carousel_home() || cr_shown() || !(art_view() || art_waiting());
+}
+
+/* The chrome in force (chrome.h), after roles_in_force: Hangar's (with the background role's colour) for a Hangar
+ * theme, on the TV, while launching and until a theme's pack values are read; then the theme's values, its background
+ * picture or tile once in (Background at Theme; on a list or grid home view's systems page its home picture where it
+ * has one), and its title font once in. No pack code runs for a Hangar theme. */
+static void chrome_sync(void)
+{
+	const char *dir = ui.theme_known && ui.set && !ui.launching[0] ? pack_dir() : NULL;
+	if (!dir || pack_state() != CR_READY) {
+		pp_chrome_use(NULL);
+		pp_chrome_background_use(NULL, 0, 0, 0);
+		g_title.font = NULL;
+		g_title.upper = 0;
+		return;
+	}
+	pp_chrome_use(cr_values());
+	cr_text_size(ui.set->text_size == 1);
+	if (chrome_items_wanted()) cr_chrome_request();
+	int w = 0, h = 0, tile = 0;
+	const uint32_t *px = NULL;
+	const int v = home_view();
+	if (ui.depth == 0 && !ui.settings_open && !pp_sw_active() && !g_pick.on && !g_lpick.on && (v == HV_LIST || v == HV_GRID))
+		px = cr_home_background(&w, &h);
+	if (!px) px = cr_background(&w, &h, &tile);
+	pp_chrome_background_use(px, w, h, tile);
+	g_title.font = cr_title_font(&g_title.upper);
+}
+
 /* Every screen but the first frame. The title line along the bottom of the title bar goes on last,
  * and only once the saved choice is known, so that it never shows in another colour first.
  * The first frame (pp_ui_first_frame, drawn before the card is read) has none, and runs none
@@ -2742,6 +2823,7 @@ void pp_ui_draw(void)
 {
 	screen_layout();
 	roles_in_force();
+	chrome_sync();
 	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
 		pp_sw_exit_draw();
 		return;
@@ -2812,7 +2894,7 @@ void pp_ui_draw(void)
 		}
 		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, ROLE.text);
 	}
-	if (ui.theme_known) pp_fill(LAY.title.x, LAY.title.y + LAY.title.h - LAY.accent_h, LAY.title.w, LAY.accent_h, ROLE.title_line);
+	if (ui.theme_known) pp_chrome_title_line(LAY.title.x, LAY.title.y, LAY.title.w, LAY.title.h, LAY.accent_h);
 }
 
 void pp_ui_set_wifi(const struct pp_wifi_summary *s) { ui.wifi = *s; }
@@ -2822,7 +2904,7 @@ static void draw_question(const char *q, const char *what, const char *hints)
 {
 	const struct pp_rect *d = &LAY.dialog;
 	const int qn = (int)pp_text_cols(q), wn = (int)pp_text_cols(what), hn = (int)pp_text_cols(hints);
-	pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
+	pp_chrome_dialog(d->x, d->y, d->w, d->h);
 	const struct pp_font *tf = title_font(qn, d->w - 32), *lf = pp_layout_line_font(wn, d->w - 32);
 	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, ROLE.text);
 	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
@@ -2833,12 +2915,15 @@ static void draw_screen(void)
 {
 	char title[300];
 	theme_refused_log();
-	pp_fill(0, 0, pp_screen.w, pp_screen.h, ROLE.background);
+	/* The background picture or tile under every screen but those that draw their whole frame themselves (the
+	 * launch's and the resume's black screens, the start's black, the pack's own home views). */
+	if (ui.launching[0] || start_black() || art_view() || art_waiting()) pp_fill(0, 0, pp_screen.w, pp_screen.h, ROLE.background);
+	else pp_chrome_background();
 
 	if (ui.overlay == OV_POWERING) {
 		draw_title("PaperPlane");
 		draw_center(ui.restarting ? T("Restarting...") : T("Powering off..."), NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, ROLE.panel);
+		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
 		return;
 	}
 	if (ui.launching[0] && ui.resuming) {
@@ -2852,7 +2937,7 @@ static void draw_screen(void)
 	if (ui.busy[0]) {
 		draw_title("PaperPlane");
 		draw_center(ui.busy, NULL, NULL);
-		pp_fill(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h, ROLE.panel);
+		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
 		return;
 	}
 	int card = atomic_load(&pp_startup.card);
@@ -2924,7 +3009,7 @@ static void draw_screen(void)
 	if (ui.overlay == OV_POWER) {
 		const struct pp_rect *d = &LAY.power;
 		int ty = d->y + LAY.power_row_y[0], hy = d->y + LAY.power_row_y[1];
-		pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
+		pp_chrome_dialog(d->x, d->y, d->w, d->h);
 		const char *q = T("Power off?"), *power_hints = T("A Yes     X Restart     B No");
 		const int qn = (int)pp_text_cols(q), hn = (int)pp_text_cols(power_hints);
 		const struct pp_font *tf = title_font(qn, d->w - 32);

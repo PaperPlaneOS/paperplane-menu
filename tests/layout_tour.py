@@ -2309,6 +2309,44 @@ def _media_ports(c):
             "press DOWN\nwaitart\nsnap screenshot\nquit\n")
 
 
+# ---- the theme packs' chrome on the other screens ----
+
+def theme_screens_card(c, theme):
+    """A carousel theme with box art in Game Boy Advance, Recent games, Wi-Fi with networks found and Ask first for the
+    power dialog: the screens the theme's chrome styles (src/core/chrome.h)."""
+    c.power_ask = True
+    media_card(c)
+    recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0))),
+                    ("SNES", "Game.sfc", (256, 224, tinted(pixel_art(256, 224), 8, 5, 3), (640, 480)))])
+    c.wifi(wifi="on", link="SCANNING", scan="done", scan_count="9", scan_results=SCAN)
+    c.settings(f"theme={theme}\n")
+
+
+def _theme_screens(theme):
+    def fn(c):
+        """A system's games (the art pane, the selected row, the scroll bar), the power dialog over them, Recent games
+        from them; Settings' General and Appearance tabs; Files."""
+        theme_screens_card(c, theme)
+        return (THEME_OPEN + "press A\nwait\nwaitart\nsnap list\n" + HOLD_POWER + "snap power\npress B\n" + SW_OPEN +
+                "snap recent\npress B\npress B\nwaittheme\npress START\nsnap general\npress R1\nsnap appearance\npress L1\n" +
+                c.to_row("files") + "press A\nwaitfiles\nsnap files\nquit\n")
+    return fn
+
+
+def _theme_wifi(theme):
+    def fn(c):
+        """The Wi-Fi screen with networks found, and the keyboard for a network's password."""
+        theme_screens_card(c, theme)
+        return (THEME_OPEN + "press START\n" + c.to_row("wifi") + "press A\n" + c.ppwifi(1, gen=2) + "snap wifi\n"
+                "press DOWN\npress DOWN\npress DOWN\npress A\nsnap keyboard\nquit\n")
+    return fn
+
+
+for _theme, _short in (("pixel", "pixel"), ("art-book-next", "artbook")):
+    scene(_short + "-screens")(_theme_screens(_theme))
+    scene(_short + "-wifi")(_theme_wifi(_theme))
+
+
 # ---- running ----
 
 # Scenes that wait long (seconds, about): started first.

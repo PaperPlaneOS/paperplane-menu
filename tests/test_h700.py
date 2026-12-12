@@ -4836,19 +4836,52 @@ class TestHdmi(Sleepy):
         self.assertIn("game_stop_switch to=tv resume=1", out)
         self.assertIn(" switch=1 output=tv\n", out)
 
-    def test_art_book_next_is_the_list_on_the_tv(self):
-        """Art Book Next has no pack at 1280x720: the TV shows Hangar's list; back on the panel, the carousel."""
+    def test_art_book_next_is_hangar_grid_on_the_tv(self):
+        """Art Book Next has no pack at 1280x720: the TV shows Hangar - Grid; back on the panel, the carousel."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=art-book-next\n")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\n")
         themes = os.path.join(ROOT, "out", "theme")
-        out = self.hgo(self.UP_TV + "waittheme\nsnap tv\npress RIGHT\npress LEFT\nhdmi 0\nwaitlog hdmi_switch to=panel\nwaittheme\n"
-                       "snap panel\nquit\n", env={"PP_THEMES_DIR": themes})
+        self.hgo(self.UP_TV + "waitbattery\nsnap tv\nquit\n", env={"PP_THEMES_DIR": themes})
+        grid = self.tv_frame("tv")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=art-book-next\n")
+        out = self.hgo(self.UP_TV + "waitbattery\nwaittheme\nsnap tv\npress RIGHT\npress LEFT\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
+                       "waittheme\nsnap panel\nquit\n", env={"PP_THEMES_DIR": themes})
         self.assertIn("hdmi_switch to=tv", out)
         self.assertIn("hdmi_switch to=panel", out)
-        self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)
+        self.assertEqual(self.tv_frame("tv"), grid)
         self.assertEqual(len(self.tv_frame("panel")), W * H * 4)
         tv_write_png(os.path.join(TOUR, "hdmi-art-book-next-on-tv.png"), self.tv_frame("tv"))
+
+    def test_on_the_tv_every_theme_is_hangar(self):
+        """No theme has a pack at the TV's size: on the TV the whole menu is Hangar's, Hangar - List where chosen, else
+        Hangar - Grid, in Hangar's colours and font (Pixel's Departure and its chrome not), with Background, Accent
+        colour and Font where they are not Theme; on the panel again, the theme's own."""
+        self.cable(True)
+        self.games_in("GBA", "Game.gba")
+        themes = os.path.join(ROOT, "out", "theme")
+
+        def tv(settings):
+            write(os.path.join(self.games, "PaperPlane", "settings.txt"), settings)
+            self.hgo(self.UP_TV + "waitbattery\nwaittheme\nsnap home\npress START\nsnap settings\nquit\n",
+                     env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
+            return self.tv_frame("home"), self.tv_frame("settings")
+        grid, listed = tv("theme=hangar-grid\n"), tv("theme=hangar-list\n")
+        self.assertNotEqual(grid[0], listed[0])
+        self.assertEqual(tv("theme=pixel\n"), grid)
+        self.assertEqual(tv("theme=art-book-next\n"), grid)
+        user = "background=white\naccent=rose\nfont=rounded\n"
+        self.assertEqual(tv("theme=pixel\n" + user), tv("theme=hangar-grid\n" + user))
+        self.assertEqual(tv("theme=hangar-list\nbackground=white\n")[1], tv("theme=pixel\nbackground=white\n")[1])
+        # The panel: Pixel's own Settings (its font, no title bar), not Hangar's.
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=pixel\n")
+        self.hgo(self.UP_TV + "waitbattery\nwaittheme\nhdmi 0\nwaitlog hdmi_switch to=panel\nwaittheme\npress START\nwaittheme\n"
+                 "snap panel\nquit\n", env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
+        pixel = self.frame("panel")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\n")  # the cable out since
+        self.hgo(self.UP + "waitbattery\npress START\nsnap panel\nquit\n",
+                 env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
+        self.assertNotEqual(self.frame("panel"), pixel)
 
     def picker_previews(self):
         """The theme picker's previews for the RG SP's 720x480 as the build makes them (python3 -I

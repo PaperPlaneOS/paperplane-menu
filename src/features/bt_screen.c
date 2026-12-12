@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "bt_screen.h"
+#include "chrome.h"
 #include "draw.h"
 #include "hints.h"
 #include "input.h"
@@ -359,7 +360,7 @@ static void draw_list(void)
 		const struct pp_bt_dev *d = &s.devs[s.top + r];
 		int y = LIST_Y + r * ROW_H;
 		int sel = s.sel == s.top + r + 1;
-		if (sel) pp_fill(0, y, pp_screen.w - LAY.scroll_room, ROW_H, ROLE.selected_row);
+		if (sel) pp_chrome_row(0, y, pp_screen.w - LAY.scroll_room, ROW_H);
 		pp_px fg = sel ? ROLE.selected_text : ROLE.text;
 		size_t nb = pp_bt_name_text(&d->name, name, sizeof name);
 		if (sel) pp_marquee_text(NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg, ROLE.selected_row);
@@ -374,7 +375,7 @@ static void draw_list(void)
 		int area = LIST_ROWS * ROW_H, bar_h = area * LIST_ROWS / s.n;
 		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
 		int bar_y = LIST_Y + (area - bar_h) * s.top / (s.n - LIST_ROWS);
-		pp_fill(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h, ROLE.line);
+		pp_chrome_scroll(pp_screen.w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
 }
 
@@ -383,7 +384,7 @@ void pp_bsc_draw(void)
 	char text[128], name[PP_BT_NAME_MAX + 1];
 	/* The switch. */
 	int sel = s.sel == 0;
-	if (sel) pp_fill(0, SWITCH_Y, pp_screen.w, ROW_H, ROLE.selected_row);
+	if (sel) pp_chrome_row(0, SWITCH_Y, pp_screen.w, ROW_H);
 	pp_text(&pp_font_body, TEXT_X, SWITCH_Y + LAY.row_text_y, "Bluetooth", sel ? ROLE.selected_text : ROLE.text);
 	snprintf(text, sizeof text, sel ? "< %s >" : "%s", shown_on() ? T("On") : T("Off"));
 	pp_text(&pp_font_body, pp_screen.w - TEXT_X - (int)pp_text_cols(text) * CW, SWITCH_Y + LAY.row_text_y, text, sel ? ROLE.selected_text : ROLE.text_dim);
@@ -399,7 +400,7 @@ void pp_bsc_draw(void)
 		const struct pp_rect *d = &LAY.dialog;
 		pp_marquee_hide();
 		size_t nb = pp_bt_name_text(&s.forget_name, name, sizeof name);
-		pp_fill(d->x, d->y, d->w, d->h, ROLE.panel);
+		pp_chrome_dialog(d->x, d->y, d->w, d->h);
 		snprintf(text, sizeof text, T("Forget %.*s?"), (int)nb, name);
 		int cols = (int)pp_utf8_cols(text, strlen(text));
 		if (cols > FORGET_COLS) cols = FORGET_COLS;

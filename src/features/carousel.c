@@ -60,9 +60,10 @@ static struct font {
 	struct pp_aafont f;  /* f.cov NULL: missing (the menu's bitmap font instead) */
 } g_font[MAX_FONTS];
 static int g_n_font;
-/* The pack's pictures that are not an entry's, by enum pic: each read once, when first asked for (NULL px: missing). */
-enum pic { PIC_HOME_BG, PIC_COUNT };
-static const char *const g_pic_item[PIC_COUNT] = { THM_ITEM_HOME_BG };
+/* The pack's pictures that are not an entry's, by enum pic: each read once, when first asked for (NULL px: missing).
+ * Both are opaque, and are kept with each pixel's top byte 0, as the frame's: a screen copies them as they are. */
+enum pic { PIC_HOME_BG, PIC_BG, PIC_COUNT };
+static const char *const g_pic_item[PIC_COUNT] = { THM_ITEM_HOME_BG, THM_ITEM_BG };
 static struct pp_img g_pic[PIC_COUNT];
 static atomic_int g_pic_state[PIC_COUNT];
 static int g_plain; /* Background is not Theme: no background picture (cr_plain_background). UI thread only */
@@ -230,6 +231,8 @@ static void run_job(int j)
 	} else if (j >= PIC_JOB(0)) {
 		const int p = j - PIC_JOB(0);
 		load_item("picture", g_pic_item[p], g_pic_item[p], img_from, &g_pic[p]);
+		const size_t n = (size_t)g_pic[p].w * (size_t)g_pic[p].h;
+		for (size_t i = 0; g_pic[p].px && i < n; i++) g_pic[p].px[i] &= 0xFFFFFFu;
 		atomic_fetch_add(&g_held, img_bytes(&g_pic[p]));
 		atomic_store_explicit(&g_pic_state[p], S_READY, memory_order_release);
 	} else {
@@ -259,7 +262,8 @@ static void *loader(void *arg)
 	return NULL;
 }
 
-static void queue(int j)
+/* A job to the queue's end, or (front) next after the one under way. */
+static void queue_at(int j, int front)
 {
 	if (!g_thread) {
 		pthread_t t;
@@ -275,10 +279,12 @@ static void queue(int j)
 	}
 	pthread_mutex_lock(&g_qlock);
 	g_queued_ms[j + 1] = now_ms();
-	if (g_qlen < QMAX) g_q[g_qlen++] = j;
+	if (front && g_qhead > 0) g_q[--g_qhead] = j;
+	else if (g_qlen < QMAX) g_q[g_qlen++] = j;
 	pthread_cond_signal(&g_qcond);
 	pthread_mutex_unlock(&g_qlock);
 }
+static void queue(int j) { queue_at(j, 0); }
 
 void cr_close(void)
 {
@@ -350,16 +356,18 @@ static struct entry *ready(const char *key)
 	return e && atomic_load_explicit(&e->state, memory_order_acquire) == S_READY ? e : NULL;
 }
 
-/* A picture: queued the first time it is asked for; 1 once in (or known missing). */
-static int pic_in(int p)
+/* A picture: queued the first time it is asked for (front: next after the job under way); 1 once in (or known
+ * missing). */
+static int pic_in_at(int p, int front)
 {
 	int s = atomic_load_explicit(&g_pic_state[p], memory_order_acquire);
 	if (s == S_NEW) {
 		atomic_store(&g_pic_state[p], S_QUEUED);
-		queue(PIC_JOB(p));
+		queue_at(PIC_JOB(p), front);
 	}
 	return s == S_READY;
 }
+static int pic_in(int p) { return pic_in_at(p, 0); }
 
 /* The home view's background picture, where the theme has one and Background is Theme: 1 once in (or known missing),
  * and 1 where there is none to wait for. */
@@ -373,7 +381,8 @@ static const int *view_roles(void) { return row_layout() ? g_roles_row : g_roles
 
 static int role_px(int role, int large) { return g_t.v[(large ? THM_FONT_PX_LARGE : THM_FONT_PX) + role]; }
 
-static struct font *slot_for(const char *face, int px)
+/* The slot of a face at a size, made and queued when new (front: next after the job under way). */
+static struct font *slot_for_at(const char *face, int px, int front)
 {
 	for (int i = 0; i < g_n_font; i++)
 		if (g_font[i].px == px && !strcmp(g_font[i].face, face)) return &g_font[i];
@@ -382,9 +391,10 @@ static struct font *slot_for(const char *face, int px)
 	snprintf(f->face, sizeof f->face, "%s", face);
 	f->px = px;
 	atomic_store(&f->state, S_QUEUED);
-	queue(MAX_KEYS + g_n_font++);
+	queue_at(MAX_KEYS + g_n_font++, front);
 	return f;
 }
+static struct font *slot_for(const char *face, int px) { return slot_for_at(face, px, 0); }
 
 /* A role's font slot: NULL for a role in the menu's own font (no face), or when the slots are full. */
 static struct font *font_slot(int role)
@@ -414,6 +424,72 @@ static const struct pp_aafont *font_for(int role, const char *s)
 {
 	const struct pp_aafont *f = font(role);
 	return f && pp_aa_covers(f, s) ? f : NULL;
+}
+
+static const char *in_case(int name_case, const char *s, char *buf, size_t len);
+
+/* ---- the chrome's items: the background picture or tile, the title bar's font ---- */
+
+/* The title bar's font slot at the text size (asked for when new, next after the job under way): NULL when the theme
+ * draws the title in the menu's own font. */
+static struct font *title_slot(void)
+{
+	const char *face = thm_face(&g_t, TR_TITLE_BAR);
+	return face[0] ? slot_for_at(face, role_px(TR_TITLE_BAR, g_large), 1) : NULL;
+}
+static int title_in(void)
+{
+	struct font *f = title_slot();
+	return !f || atomic_load_explicit(&f->state, memory_order_acquire) == S_READY;
+}
+/* The background picture or tile is drawn: the theme has one and Background is Theme. */
+static int bg_used(void) { return g_t.v[THM_BG] != THM_BG_NONE && !g_plain; }
+
+void cr_chrome_request(void)
+{
+	if (!ready_theme()) return;
+	if (bg_used()) pic_in_at(PIC_BG, 1);
+	title_slot();
+}
+
+int cr_chrome_ready(void)
+{
+	if (!ready_theme()) return 1;
+	return (!bg_used() || pic_in_at(PIC_BG, 1)) && title_in();
+}
+
+const struct pp_aafont *cr_title_font(int *upper)
+{
+	*upper = ready_theme() && g_t.v[THM_FONT_CASE + TR_TITLE_BAR] == THM_CASE_UPPER;
+	if (!ready_theme()) return NULL;
+	struct font *f = title_slot();
+	if (!slot_ready(f)) return NULL;
+	f->f.wide = NULL; /* the slot may be a home role's too, which sets its Chinese atlas before each use */
+	return &f->f;
+}
+
+const uint32_t *cr_background(int *w, int *h, int *tile)
+{
+	if (!ready_theme() || !bg_used() || atomic_load_explicit(&g_pic_state[PIC_BG], memory_order_acquire) != S_READY ||
+	    !g_pic[PIC_BG].px)
+		return NULL;
+	*w = g_pic[PIC_BG].w;
+	*h = g_pic[PIC_BG].h;
+	*tile = g_t.v[THM_BG] == THM_BG_TILE;
+	return g_pic[PIC_BG].px;
+}
+
+const uint32_t *cr_home_background(int *w, int *h)
+{
+	if (!ready_theme() || !g_t.v[THM_HOME_BG] || g_plain || !pic_in(PIC_HOME_BG) || !g_pic[PIC_HOME_BG].px) return NULL;
+	*w = g_pic[PIC_HOME_BG].w;
+	*h = g_pic[PIC_HOME_BG].h;
+	return g_pic[PIC_HOME_BG].px;
+}
+
+const char *cr_case(int trole, const char *s, char *buf, size_t len)
+{
+	return in_case(ready_theme() ? g_t.v[THM_FONT_CASE + trole] : THM_CASE_AS_IS, s, buf, len);
 }
 
 static int fade_of(const struct entry *e)

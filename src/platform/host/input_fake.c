@@ -10,8 +10,9 @@
  *   waitclip            until a clip frame is on screen
  *   waitfiles           until the Files screen has nothing running
  *   waitswitcher        until Recent games is open with its list, frames and pictures in (switcher.h)
- *   waittheme           until the Art Book Next screen has every picture and font in and nothing moves
- *                       (at once when that screen is not shown)
+ *   waittheme           until the Art Book Next screen has every picture and font in and nothing moves, and
+ *                       a theme's background picture and title font are in once wanted (ui.h)
+ *                       (at once when nothing of a theme is waited for)
  *   waitlines N PATH    until the file PATH (relative to the working directory or absolute) has
  *                       N lines or more, as one a spawned command appends to; at most 10 s
  *   waitbattery         until the status thread's first readings are in the menu (the title bar's
