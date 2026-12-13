@@ -102,7 +102,8 @@ class TestFolder(unittest.TestCase):
         # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
         # standalone PPSSPP (PaperPlane's ppsspp-standalone.tar, src/features/psp_sa.h).
         assets = [f for f in rest if f.startswith("assets/")]
-        themes = [f for f in rest if f.startswith("themes/art-book-next/")] + [f for f in rest if f.startswith("themes/pixel/")]
+        themes = [f for f in rest if f.startswith(("themes/cart/", "themes/art-book-next/", "themes/pixel/"))]
+        self.assertEqual(themes, [f for t in ("cart", "art-book-next", "pixel") for f in themes if f.startswith(f"themes/{t}/")])
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
         standalone = [f for f in rest if f.startswith("ppsspp/")]
         # The Chinese glyphs and their licence (src/core/cjk.h), then each cell font and its licence (src/core/cellfont.h),
@@ -133,6 +134,9 @@ class TestFolder(unittest.TestCase):
         for f in ("theme.txt", "README.txt", "OFL-Jersey10.txt", "OFL-VT323.txt", "OFL-NotoSansSC.txt", "720x480.pack",
                   "1024x768.pack"):
             self.assertIn("themes/pixel/" + f, themes)
+        for f in ("theme.txt", "README.txt", "OFL-ChangaOne.txt", "OFL-NotoSansSC.txt", "720x480.pack", "1024x768.pack"):
+            self.assertIn("themes/cart/" + f, themes)
+        self.assertFalse([f for f in themes if f.endswith("/854x480.pack")])  # built and checked, not shipped (no device)
         self.assertIs(s["wifi_sleep_hook"], True)  # Wi-Fi compiled in: ppwifi suspend/resume around every sleep
         self.assertEqual(s["root_path"], "/frontend/paperplane")
         self.assertIn("PaperPlane/retroarch-files", s["game_partition_dirs"])
@@ -181,11 +185,11 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # pp-menu, pp-media and bin/ppthemec static; ParaLLEl N64, Flycast VL, PPSSPP; standalone PPSSPP's program.
-        self.assertIn("20 ELF (17 dynamic)", r.stdout)
+        # pp-menu, pp-media and bin/ppthemec static; RetroArch, the 16 cores, standalone PPSSPP's program dynamic.
+        self.assertIn("21 ELF (18 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
-        """theme-previews/720x480.pack: the four themes' pictures, each a PPIMGZ1 at the picker's size there
+        """theme-previews/720x480.pack: the five themes' pictures, each a PPIMGZ1 at the picker's size there
         (PP_PICKER_SIZE: 201x134)."""
         import zipfile
         from build_theme import read_pack
@@ -199,7 +203,7 @@ class TestFolder(unittest.TestCase):
             items = read_pack(path)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        self.assertEqual(list(items), ["art-book-next", "pixel", "hangar-grid", "hangar-list"])
+        self.assertEqual(list(items), ["cart", "art-book-next", "pixel", "hangar-grid", "hangar-list"])
         for name, b in items.items():
             self.assertEqual(b[:8], b"PPIMGZ1\0", name)
             self.assertEqual(struct.unpack_from("<II", b, 8), (201, 134), name)
@@ -268,8 +272,8 @@ class TestFolder(unittest.TestCase):
 
     def test_without_the_noncommercial_parts(self):
         """The default packs the non-commercial parts with NONCOMMERCIAL.txt naming each;
-        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out both carousel themes, the three cores and the note,
-        and nothing else."""
+        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out Art Book Next and Pixel, the three cores and the
+        note, and nothing else: Cart (PaperPlane's own art) stays."""
         import make_frontend as mf
         tmp = tempfile.mkdtemp(prefix="pp-h700-nonc-")
         try:
@@ -288,7 +292,7 @@ class TestFolder(unittest.TestCase):
             self.assertTrue(gone <= set(spec["with"]["files"]))
             self.assertEqual(spec["without"]["files"],
                              [f for f in spec["with"]["files"] if f not in gone and
-                              (not f.startswith("themes/") or f == "themes/strings.txt")])
+                              (not f.startswith("themes/") or f == "themes/strings.txt" or f.startswith("themes/cart/"))])
             self.assertEqual(spec["with"]["noncommercial"], list(mf.NONCOMMERCIAL_CORES.values()) + list(mf.NONCOMMERCIAL_THEMES.values()))
             self.assertEqual(spec["without"]["noncommercial"], [])
             self.assertIsNone(notes["without"])

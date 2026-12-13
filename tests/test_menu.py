@@ -208,7 +208,7 @@ CORES = chip_cores("rk3326")  # stand-in core files, one per core of the chip's 
 # One folder per system of the chip's list, in its order, with an extension each accepts (src/core/systems.c).
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
        "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
-       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8"}
+       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv", "PKM": "min", "PICO8": "p8"}
 # The game systems of the chip's list. Ports (last on it since Linux 7.2) shows only with a script in Roms/PORTS, which
 # these cards do not have: tests/test_rk3326_ports.py and test_ports.py have Ports.
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326") if s != "PORTS"}
@@ -2078,12 +2078,12 @@ class TestIconsGridAndAccents(Base):
         cases = [
             ("press RIGHT\n", "GBC"),
             ("press LEFT\npress LEFT\n", "PICO8"),          # round from the first to Settings, then back one
-            # 22 systems and Settings (rk3326): rows 0-3, ..., 16-19, 20-22.
-            ("press UP\npress UP\n", "PCE"),                # round to the last row (20-22), then up a row
+            # 24 systems and Settings (rk3326): rows 0-3, ..., 20-23, 24.
+            ("press UP\npress UP\n", "WS"),                 # round to the last row (24), then up a row (20)
             ("press DOWN\npress DOWN\npress RIGHT\n", "GG"),
-            ("press DOWN\n" * 6 + "press RIGHT\n", "GBC"),  # 0 4 8 12 16 20, round to 0, then 1
-            ("press DOWN\n" * 5 + "press RIGHT\n" * 3, "GBA"),  # Right from the last item (22): round to 0
-            ("press R1\npress R1\npress L1\npress RIGHT\n", "SEGACD"),  # 12, 22 (stops), 10, 11
+            ("press DOWN\n" * 7 + "press RIGHT\n", "GBC"),  # 4 8 12 16 20 24, round to 0, then 1
+            ("press DOWN\n" * 6 + "press RIGHT\n", "GBA"),  # Right from the last item (24): round to 0
+            ("press R1\npress R1\npress L1\npress RIGHT\n", "DC"),  # 12, 24 (the last), 12, 13
             ("press R2\n", "SGB"),                           # next letter: Super Game Boy
             # Held: the press moves, the repeats stop at the start instead of going round (as the list).
             ("press RIGHT\npress RIGHT\ndown LEFT\nsleep 700\nup LEFT\n", "GBA"),
@@ -2100,9 +2100,9 @@ class TestIconsGridAndAccents(Base):
         green = bgr(ACCENTS["green"])
         # 12 is on screen as the first cell of the third row shown (rows 1-3, from item 4).
         self.assertEqual(self.cell_px("p1", 8), green)
-        # 22 (Settings, after 22 systems): rows 4-6, from item 12, so it is the eleventh cell.
-        self.assertEqual(self.cell_px("p2", 10), green)
-        self.assertEqual(self.cell_px("wrap", 2), green)  # Down from it: round to the top row, its column
+        # 24 (Settings, after 24 systems): rows 4-6, from item 16, so it is the ninth cell.
+        self.assertEqual(self.cell_px("p2", 8), green)
+        self.assertEqual(self.cell_px("wrap", 0), green)  # Down from it: round to the top row, its column
         self.keep("p2", "83-grid-last-page")
 
     def test_icon_missing_falls_back(self):
@@ -2217,9 +2217,9 @@ class TestIconsGridAndAccents(Base):
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
         """A build without the carousel themes (no folders) leaves them out of Settings > Theme: Left from Hangar - List
-        goes round to Hangar - Grid, not to Pixel. With the folders, Pixel is the last value."""
+        goes round to Hangar - Grid, not to Cart. With the folders, Cart is the last value."""
         theme_up = "waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
-        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEMES_DIR, "theme=pixel\n")):
+        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEMES_DIR, "theme=cart\n")):
             settings_file(self.games, "theme=hangar-list\n")
             r = self.menu.go(theme_up, env={"PP_THEMES_DIR": folder})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -6516,10 +6516,13 @@ class TestSystemLists(unittest.TestCase):
 
     def test_the_lists(self):
         """Nintendo 64 after Super Nintendo and Dreamcast after 32X, with their two cores, on both chips (the V4, the
-        R36S and the H700 devices): both chips list the same systems, Ports (no core) last."""
+        R36S and the H700 devices): both chips list the same systems, WonderSwan (WSC's core) and Supervision (Potator)
+        after WonderSwan Color, Ports (no core) last."""
         rk = self.sl.chip_systems("rk3326")
         self.assertEqual(rk, ["GBA", "GBC", "GB", "SGB", "NES", "SNES", "N64", "MD", "SMS", "GG", "SG1000", "SEGACD",
-                              "32X", "DC", "PS", "PSP", "PCE", "NGP", "NGPC", "WSC", "PKM", "PICO8", "PORTS"])
+                              "32X", "DC", "PS", "PSP", "PCE", "NGP", "NGPC", "WSC", "WS", "SUPA", "PKM", "PICO8", "PORTS"])
+        cores = dict(self.sl.system_cores())
+        self.assertEqual((cores["WS"], cores["SUPA"]), (cores["WSC"], "potator_libretro.so"))
         self.assertEqual(self.sl.chip_systems("h700"), rk)
         self.assertEqual(self.sl.core_less(), ["PORTS"])
         self.assertEqual(self.sl.chip_cores("h700"), self.sl.chip_cores("rk3326"))
@@ -7572,21 +7575,21 @@ class TestThemePicker(PickerCase):
     720x540), Hangar - Grid selected; Left and Right move, A takes the theme and saves it."""
 
     def test_the_first_start_shows_it_with_hangar_grid_selected(self):
-        """No settings file: the picker, four themes with a picture each, Hangar - Grid selected; the home screen is
+        """No settings file: the picker, five themes with a picture each, Hangar - Grid selected; the home screen is
         not drawn under it."""
         self.assertFalse(os.path.exists(self.settings_path))
         r = self.go("waitall\nsnap picker\nquit\n")
-        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid load_ms=\d+\n")
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=5 pictures=5 selected=hangar-grid load_ms=\d+\n")
         self.keep("picker", "theme-picker-01-first-start")
         home = self.go("waitall\nsnap home\nquit\n", env={"PP_THEME_PREVIEWS": os.path.join(self.tmp, "none")})
         self.assertNotEqual(self.pixels("picker"), self.pixels("home"))
 
     def test_community_themes_are_not_offered(self):
-        """A community theme on the card (src/features/themes_dir.h): the picker offers the four built-in themes only;
-        Left four times goes round to Hangar - Grid; nothing of the community theme is read or built."""
+        """A community theme on the card (src/features/themes_dir.h): the picker offers the five built-in themes only;
+        Left five times goes round to Hangar - Grid; nothing of the community theme is read or built."""
         shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), os.path.join(self.games, "PaperPlane", "themes", "mint"))
-        r = self.go("waitall\npress LEFT\npress LEFT\npress LEFT\npress LEFT\npress A\nquit\n", env={"pp_testlog": "1"})
-        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid ")
+        r = self.go("waitall\n" + "press LEFT\n" * 5 + "press A\nquit\n", env={"pp_testlog": "1"})
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=5 pictures=5 selected=hangar-grid ")
         self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)
         self.assertNotIn("theme_build", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "Cache")))
@@ -7632,22 +7635,22 @@ class TestThemePicker(PickerCase):
         self.assertEqual(self.pixels("again"), picked)
 
     def test_hangar_list_and_round_the_ends(self):
-        """Right from Hangar - Grid: Hangar - List; Left four times goes round to it again; A takes it."""
-        r = self.go("waitall\npress RIGHT\nsnap a\npress LEFT\npress LEFT\npress LEFT\npress LEFT\nwaittheme\nsnap b\npress A\nquit\n")
+        """Right from Hangar - Grid: Hangar - List; Left five times goes round to it again; A takes it."""
+        r = self.go("waitall\npress RIGHT\nsnap a\n" + "press LEFT\n" * 5 + "waittheme\nsnap b\npress A\nquit\n")
         self.assertEqual(self.pixels("a"), self.pixels("b"))
         self.assertIn(" theme_picked theme=hangar-list\n", r.stdout)
         self.assertIn("theme=hangar-list\n", self.saved())
 
     def test_up_and_down_move_a_row(self):
-        """Two rows of two (Art Book Next, Pixel; Hangar - Grid, Hangar - List): Up from Hangar - Grid to Art Book Next,
-        Up again stays; Down back to Hangar - Grid, Down again stays; Right then Up: Pixel, taken with A."""
-        r = self.go("waitall\nsnap grid\npress UP\nwaittheme\nsnap abn\npress UP\nwaittheme\nsnap abn2\npress DOWN\nsnap grid2\n"
+        """Two rows (Cart, Art Book Next, Pixel; Hangar - Grid, Hangar - List): Up from Hangar - Grid to Cart, Up again
+        stays; Down back to Hangar - Grid, Down again stays; Right then Up: Art Book Next, taken with A."""
+        r = self.go("waitall\nsnap grid\npress UP\nwaittheme\nsnap cart\npress UP\nwaittheme\nsnap cart2\npress DOWN\nsnap grid2\n"
                     "press DOWN\nsnap grid3\npress RIGHT\npress UP\nwaittheme\npress A\nquit\n")
-        self.assertEqual(self.pixels("abn"), self.pixels("abn2"))
+        self.assertEqual(self.pixels("cart"), self.pixels("cart2"))
         self.assertEqual(self.pixels("grid"), self.pixels("grid2"))
         self.assertEqual(self.pixels("grid"), self.pixels("grid3"))
-        self.assertNotEqual(self.pixels("grid"), self.pixels("abn"))
-        self.assertIn(" theme_picked theme=pixel\n", r.stdout)
+        self.assertNotEqual(self.pixels("grid"), self.pixels("cart"))
+        self.assertIn(" theme_picked theme=art-book-next\n", r.stdout)
 
     def test_other_keys_do_nothing(self):
         """B, X, Y, L1, R1, L2, R2, Select and Start change nothing: no theme taken, no Settings."""
@@ -7783,18 +7786,19 @@ class TestFont(Base):
         screen as a start in Rounded draws them, and saves font=rounded; Left back to Classic draws as before; Left again
         gives Theme (Hangar's Ubuntu), then round to Departure, as a start in it draws it."""
         touch(self.settings_path, b"theme=hangar-list\nfont=classic\n")
-        to_row = "waitall\nsnap home-classic\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-classic\n"
+        # waitbattery: the title bar's battery reading is in before each start's snap (under load it can come after).
+        to_row = "waitall\nwaitbattery\nsnap home-classic\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-classic\n"
         r = self.fgo(to_row + "press RIGHT\nsnap row-rounded\npress B\nsnap home-rounded\nwaitlog settings_saved\nquit\n")
         self.assertEqual(re.findall(r" font_file (font=\w+ map=1) ", r.stdout), ["font=rounded map=1"], r.stdout)
         self.assertIn("\nfont=rounded\n", self.saved())
-        self.fgo("waitall\nsnap home-start\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-start\n"
+        self.fgo("waitall\nwaitbattery\nsnap home-start\npress START\npress R1\npress DOWN\npress DOWN\npress DOWN\nsnap row-start\n"
                  "press LEFT\nsnap row-back\npress LEFT\nsnap row-theme\npress LEFT\nsnap row-departure\npress B\nsnap home-departure\n"
                  "waitlog settings_saved\nquit\n")
         self.assertEqual(self.pixels("row-rounded"), self.pixels("row-start"))
         self.assertEqual(self.pixels("home-rounded"), self.pixels("home-start"))
         self.assertEqual(self.pixels("row-back"), self.pixels("row-classic"))
         self.assertIn("\nfont=departure\n", self.saved())
-        self.fgo("waitall\nsnap home-departure-start\nquit\n")
+        self.fgo("waitall\nwaitbattery\nsnap home-departure-start\nquit\n")
         self.assertEqual(self.pixels("home-departure"), self.pixels("home-departure-start"))
         self.keep("row-rounded", "font-05-settings-row")
 
@@ -7909,10 +7913,11 @@ class TestLanguages(PickerCase):
 
     def test_a_missing_catalogue_shows_english(self):
         """Portuguese saved but no catalogue on the image: English, the setting kept."""
+        # waitbattery: the title bar's battery reading is in before each snap (under load it can come after).
         touch(self.settings_path, b"theme=hangar-list\n")
-        self.golang("waitall\nsnap en\nquit\n")
+        self.golang("waitall\nwaitbattery\nsnap en\nquit\n")
         touch(self.settings_path, b"theme=hangar-list\nlanguage=pt\n")
-        r = self.golang("waitall\nsnap pt\nquit\n", env={"PP_LANG_DIR": os.path.join(self.tmp, "none")})
+        r = self.golang("waitall\nwaitbattery\nsnap pt\nquit\n", env={"PP_LANG_DIR": os.path.join(self.tmp, "none")})
         self.assertIn(" language lang=pt failed=unreadable\n", r.stdout)
         self.assertEqual(self.pixels("en"), self.pixels("pt"))
         self.assertIn("language=pt\n", self.saved())
@@ -8682,7 +8687,7 @@ class TestCommunityThemes(Base):
         self.add("format3", "zz-nameless")  # no theme.name: its id
         self.add("mint", "Upper")
         self.add("mint", "pixel")
-        for n, want in enumerate(["zz-nameless", "mint", "a-first", "pixel", "art-book-next"], 1):
+        for n, want in enumerate(["zz-nameless", "mint", "a-first", "cart", "pixel", "art-book-next"], 1):
             settings_file(self.games, "theme=hangar-list\n")
             self.go(self.THEME_ROW + "press LEFT\n" * n + "quit\n")
             self.assertIn(f"\ntheme={want}\n", self.saved(), n)
@@ -8989,6 +8994,16 @@ def cover_png(w, h, seed):
             chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 
 
+def flat_png(w, h, rgb):
+    """A PNG of one opaque colour."""
+    rows = (b"\0" + bytes(rgb + (255,)) * w) * h
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
 class TestShelf(Base):
     """The Shelf (src/features/shelf.h), a theme's game-list view, in the test theme tests/themes/shelf-test (its
@@ -9018,11 +9033,13 @@ class TestShelf(Base):
 
     # ---- the card ----
 
-    def theme(self, change=None, tid="shelf-test"):
-        """The test theme as community theme tid, its theme.txt changed by change(text), built at 720x540 into the
-        cache as the menu builds it, and chosen."""
+    def theme(self, change=None, tid="shelf-test", files=None):
+        """The test theme as community theme tid, its theme.txt changed by change(text) and files ({path: bytes})
+        added, built at 720x540 into the cache as the menu builds it, and chosen."""
         dst = os.path.join(self.games, "PaperPlane", "themes", tid)
         shutil.copytree(self.stand_ins, dst)
+        for rel, data in (files or {}).items():
+            touch(os.path.join(dst, rel), data)
         if change:
             path = os.path.join(dst, "theme.txt")
             with open(path) as fh:
@@ -9155,7 +9172,7 @@ class TestShelf(Base):
         self.gate()
         # Item 0 is the folder Hacks; the jobs wait for the helper while the selection moves to Game 06 (item 7).
         out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
-                      "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "press A\nwait\nwaitshelf\nquit\n", timeout=40)
+                      "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "waitshelf\npress A\nwait\nwaitshelf\nquit\n", timeout=40)
         made = self.made(out, "ok")
         folder = made[0].split("/")[0]
         self.assertRegex(folder, r"^\d+x\d+-fill-top$")  # the GBA cart's window, its titles at the top
@@ -9226,15 +9243,208 @@ class TestShelf(Base):
         made = self.made(out, "ok")
         self.assertEqual(sorted(os.path.basename(m) for m in made), ["Lumines.ppc", "Patapon.ppc"], out)
         folder = made[0].split("/")[0]
-        self.assertRegex(folder, r"^\d+x\d+-fill-centre-m[0-9a-f]{8}$")
+        self.assertRegex(folder, r"^\d+x\d+-fill-centre-m[0-9a-f]{8}-a$")  # masked covers keep their transparency
         masks = [n for n in os.listdir(self.run_dir) if n.startswith("pp-cover-mask-")]
-        self.assertEqual(masks, ["pp-cover-mask-" + folder.rsplit("-m", 1)[1]])
+        self.assertEqual(masks, ["pp-cover-mask-" + folder.rsplit("-m", 1)[1][:8]])
         with open(os.path.join(self.run_dir, masks[0]), "rb") as fh:
             data = fh.read()
         w, h = struct.unpack_from("<II", data, 8)
         self.assertEqual(data[:8], b"PPMASK1\0")
         self.assertEqual(len(data), 16 + w * h)
         self.assertEqual((data[16], data[16 + w * (h // 2) + w // 2]), (0, 255))  # a corner cut, the centre shown
+
+    def label(self, system, game, size, seed=7):
+        """A label scan for game: labels/<name>.png, a PNG of size (w, h)."""
+        path = os.path.join(self.games, "Roms", system, "labels", os.path.splitext(game)[0] + ".png")
+        touch(path, cover_png(size[0], size[1], seed))
+        return path
+
+    def stamp_of(self, ppc):
+        """The source size a .ppc below the cache was made from (ppc.h)."""
+        with open(os.path.join(self.covers, ppc), "rb") as fh:
+            head = fh.read(16)
+        self.assertEqual(head[:8], b"PPCOVR1\0")
+        return struct.unpack_from("<Q", head, 8)[0]
+
+    def test_label_scans_first_then_box_art_in_a_folder_of_their_own(self):
+        """shelf.cover.source = label, boxart: a game's label scan (labels/) makes its cover, else its box art, else
+        none (the default label); those covers go in a size folder named with the source, so the same window from box
+        art alone never shares their files. A label added later replaces the box art's cover at the next visit."""
+        names = ["Alpha.gba", "Beta.gba", "Gamma.gba", "Delta.gba"]
+        self.games_in("GBA", names, art=(0, 1))
+        a_label = os.path.getsize(self.label("GBA", "Alpha.gba", (300, 160)))
+        c_label = os.path.getsize(self.label("GBA", "Gamma.gba", (320, 150), 9))
+        sizes = {n: os.path.getsize(os.path.join(self.games, "Roms", "GBA", "boxart", os.path.splitext(n)[0] + ".png"))
+                 for n in names[:2]}
+        self.assertNotIn(a_label, sizes.values())
+        self.theme(lambda t: t.replace("view.games = shelf\n", "view.games = shelf\nshelf.cover.source = label, boxart\n"),
+                   tid="shelf-labels")
+        self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
+        files = self.ppc_files()
+        folder = files[0].split("/")[0]
+        self.assertTrue(folder.endswith("-fill-top-label-contain-centre-boxart"), files)
+        self.assertEqual(sorted(os.path.basename(f) for f in files), ["Alpha.ppc", "Beta.ppc", "Gamma.ppc"])
+        got = {os.path.basename(f): self.stamp_of(f) for f in files}
+        self.assertEqual(got, {"Alpha.ppc": a_label, "Beta.ppc": sizes["Beta.gba"], "Gamma.ppc": c_label})
+        # A label scan goes into the window whole (contain): its own shape, inside the box art's window size.
+        dims = {os.path.basename(f): self.ppc_size(f) for f in files}
+        bw, bh = dims["Beta.ppc"]
+        aw, ah = dims["Alpha.ppc"]
+        self.assertTrue(aw <= bw and ah <= bh and (aw, ah) != (bw, bh) and (aw == bw or ah == bh), dims)
+        self.assertLess(abs(aw / ah - 300 / 160), 0.05, dims)
+        # The same folder in a theme of box art only: a folder of its own, Alpha's cover from its box art.
+        self.theme(tid="shelf-test")
+        self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
+        plain = [f for f in self.ppc_files() if not f.startswith(folder + "/")]
+        self.assertEqual(sorted(os.path.basename(f) for f in plain), ["Alpha.ppc", "Beta.ppc"])
+        self.assertTrue(all(f.split("/")[0] == folder[:-len("-label-contain-centre-boxart")] for f in plain), plain)
+        self.assertEqual(self.stamp_of([f for f in plain if f.endswith("Alpha.ppc")][0]), sizes["Alpha.gba"])
+        # A label for Beta added: its cover in the label folder is made again from it.
+        b_label = os.path.getsize(self.label("GBA", "Beta.gba", (280, 140), 11))
+        settings_file(self.games, "theme=shelf-labels\n")
+        self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
+        self.assertEqual(self.stamp_of(f"{folder}/GBA/Beta.ppc"), b_label)
+
+    def test_label_scans_as_large_as_the_window_allows_and_centred(self):
+        """A label scan smaller than its window is scaled up to the largest size that fits it, its shape kept, and is
+        drawn centred in the window, also where the entry's anchor (top) crops its box art from the top."""
+        flat = {"Tall.gba": (10, 40, (10, 240, 250)), "Wide.gba": (40, 10, (250, 10, 240))}
+        self.games_in("GBA", sorted(flat))
+        for game, (w, h, rgb) in flat.items():
+            touch(os.path.join(self.games, "Roms", "GBA", "labels", os.path.splitext(game)[0] + ".png"),
+                  flat_png(w, h, rgb))
+        self.theme(lambda t: t.replace("view.games = shelf\n", "view.games = shelf\nshelf.cover.source = label, boxart\n"),
+                   tid="shelf-labels")
+        self.go(self.open_system({"GBA"}, "GBA") + "snap tall\npress RIGHT\nwaitshelf\nsnap wide\nquit\n")
+        files = self.ppc_files()
+        folder = files[0].split("/")[0]
+        self.assertTrue(folder.endswith("-fill-top-label-contain-centre-boxart"), files)
+        ww, wh = map(int, folder.split("-")[0].split("x"))
+        dims = {os.path.basename(f): self.ppc_size(f) for f in files}
+        self.assertEqual(dims["Wide.ppc"], (ww, (ww * 10 + 20) // 40), (folder, dims))  # a quarter, rounded half up
+        self.assertEqual(dims["Tall.ppc"], ((wh * 10 + 20) // 40, wh), (folder, dims))
+
+        def box(snap, rgb):
+            """The bounding box (x0, y0, x1, y1) of the pixels of exactly this colour."""
+            px = self.pixels(snap)
+            want = bytes((rgb[2], rgb[1], rgb[0]))
+            W = frames_to_png.W
+            at = [(i // 4 % W, i // 4 // W) for i in range(0, len(px), 4) if px[i:i + 3] == want]
+            self.assertTrue(at, snap)
+            xs, ys = [p[0] for p in at], [p[1] for p in at]
+            return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+        tx0, ty0, tx1, ty1 = box("tall", flat["Tall.gba"][2])  # the window's full height
+        wx0, wy0, wx1, wy1 = box("wide", flat["Wide.gba"][2])  # the window's full width
+        self.assertEqual((tx1 - tx0, ty1 - ty0), dims["Tall.ppc"])
+        self.assertEqual((wx1 - wx0, wy1 - wy0), dims["Wide.ppc"])
+        # The selected cart stands in the same place in both pictures: each label centred across the other's extent.
+        boxes = (tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1)
+        self.assertLessEqual(abs((wy0 - ty0) - (ty1 - wy1)), 1, boxes)
+        self.assertLessEqual(abs((tx0 - wx0) - (wx1 - tx1)), 1, boxes)
+
+    def test_a_translucent_cart_dims_as_one_picture(self):
+        """A side cart drawn at the side opacity dims evenly: where its overlay lies over its frame, the screen shows the
+        same colour as where the frame is alone (layer by layer, the overlay's part would show less of the background)."""
+        frame, bg = (200, 60, 40), (0x24, 0x18, 0x0f)
+        over = (b"\0" + bytes(frame + (255,)) * 100) * 40 + (b"\0" + bytes(4) * 100) * 60  # the frame's colour, top part
+
+        def png(rows, w, h):
+            def chunk(tag, body):
+                return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+                    chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        lines = ("frame.NES.picture = frames/flat.png\nframe.NES.overlay = frames/flat-over.png\n"
+                 "frame.NES.cover = 30 70 40 20\nframe.NES.fit = fill\n\n[size 640x480]")  # before the sizes' sections
+        self.theme(lambda t: t.replace("background.picture = art/background.png\n", "").replace("[size 640x480]", lines, 1),
+                   tid="shelf-flat", files={"frames/flat.png": flat_png(100, 100, frame), "frames/flat-over.png": png(over, 100, 100)})
+        self.games_in("NES", ["A.nes", "B.nes", "C.nes"])
+        self.go(self.open_system({"NES"}, "NES") + "press RIGHT\nwaitshelf\nsnap side\nquit\n")
+        px = self.pixels("side")
+        op = 154  # 0.6 of 256, rounded
+        even = tuple((c * op + b * (256 - op)) // 256 for c, b in zip(frame, bg))
+        layered = tuple((c * op + e * (256 - op)) // 256 for c, e in zip(frame, even))
+
+        def count(rgb):
+            return sum(1 for i in range(0, len(px), 4)
+                       if all(abs(px[i + 2 - k] - rgb[k]) <= 2 for k in range(3)))
+        self.assertGreater(count(even), 1000, (even, layered))
+        self.assertEqual(count(layered), 0, (even, layered))
+
+    def ppc_size(self, ppc):
+        """A .ppc's picture size (its PPIMGZ1's w, h)."""
+        with open(os.path.join(self.covers, ppc), "rb") as fh:
+            head = fh.read(52)
+        self.assertEqual(head[32:40], b"PPIMGZ1\0")
+        return struct.unpack_from("<II", head, 40)
+
+    def ppc_pixel(self, ppc, x, y):
+        """A .ppc's pixel (premultiplied 0xAARRGGBB), its LZ4 body decoded."""
+        with open(os.path.join(self.covers, ppc), "rb") as fh:
+            b = fh.read()
+        w, h, n = struct.unpack_from("<III", b, 40)
+        src, out, i = b[52:52 + n], bytearray(), 0
+        while i < len(src):
+            tok = src[i]
+            i += 1
+            lit = tok >> 4
+            if lit == 15:
+                while True:
+                    lit += src[i]
+                    i += 1
+                    if src[i - 1] != 255:
+                        break
+            out += src[i:i + lit]
+            i += lit
+            if i >= len(src):
+                break
+            off = src[i] | src[i + 1] << 8
+            i += 2
+            ml = tok & 15
+            if ml == 15:
+                while True:
+                    ml += src[i]
+                    i += 1
+                    if src[i - 1] != 255:
+                        break
+            for _ in range(ml + 4):
+                out.append(out[-off])
+        return struct.unpack_from("<I", out, 4 * (y * w + x))[0]
+
+    def test_bare_covers_keep_their_transparency(self):
+        """A bare (natural) system's disc scan with clear corners and a hole: its cover keeps them (premultiplied alpha,
+        a size folder marked "-a"), is read and drawn; box art stays opaque."""
+        self.theme(lambda t: t.replace("view.games = shelf\n", "view.games = shelf\nshelf.cover.source = label, boxart\n"),
+                   tid="shelf-discs")
+        self.games_in("NES", ["Disc.nes", "Box.nes"], art=(1,))
+        n = 200
+        rows = []
+        for y in range(n):
+            row = bytearray()
+            for x in range(n):
+                d2 = (x + 0.5 - n / 2) ** 2 + (y + 0.5 - n / 2) ** 2
+                row += bytes((230, 220, 200, 255 if (n / 8) ** 2 < d2 <= (n / 2) ** 2 else 0))
+            rows.append(b"\0" + bytes(row))
+
+        def chunk(tag, body):
+            return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+        touch(os.path.join(self.games, "Roms", "NES", "labels", "Disc.png"),
+              b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) +
+              chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+        out = self.go(self.open_system({"NES"}, "NES") + "quit\n", env={"pp_testlog": "1"})
+        files = self.ppc_files()
+        self.assertEqual(sorted(os.path.basename(f) for f in files), ["Box.ppc", "Disc.ppc"], out)
+        folder = files[0].split("/")[0]
+        self.assertRegex(folder, r"^natural-\d+-1\.8-a-label-boxart$")
+        disc = [f for f in files if f.endswith("Disc.ppc")][0]
+        w, h = self.ppc_size(disc)
+        self.assertEqual(w, h)
+        self.assertEqual(self.ppc_pixel(disc, 0, 0) >> 24, 0)            # a clear corner
+        self.assertEqual(self.ppc_pixel(disc, w // 2, h // 2) >> 24, 0)  # the hole
+        self.assertEqual(self.ppc_pixel(disc, w // 2, 2 + h // 16) >> 24, 255)
+        box = [f for f in files if f.endswith("Box.ppc")][0]
+        self.assertEqual(self.ppc_pixel(box, 0, 0) >> 24, 255)
+        reads = [ln for ln in self.lines(out, "cover_read") if "Disc.ppc" in ln]
+        self.assertTrue(reads and "state=ready" in reads[-1], out)
 
     def usage(self):
         """usage.txt as {folder: bytes}."""
@@ -9415,7 +9625,7 @@ class TestShelf(Base):
         out = self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
         self.assertEqual(len(self.ppc_files()), 8)
 
-    # ---- nothing of the cache while a game runs or a clip plays ----
+    # ---- nothing of the cache while a game runs; no clips ----
 
     def big_art(self, system, names):
         """Large box art (a 1500 x 2000 PNG) for these games: each cover takes the helper a while."""
@@ -9443,26 +9653,17 @@ class TestShelf(Base):
         self.assertTrue([ln for ln in lines[back:] if " cover_cache " in ln], out)  # it carried on
         self.assertEqual(len(self.ppc_files()), 40)
 
-    def test_cover_jobs_wait_while_a_clip_plays(self):
-        """Show game video on: while the selected game's clip plays in its cover, no cover job runs (the one already
-        asked for may end); they go on once the clip stops."""
+    def test_no_clip_in_the_shelf(self):
+        """Show game video on and a clip for the selected game: the Shelf plays none (its covers come from the cover
+        cache, and every cover job runs)."""
         self.theme()
         names = [f"Game {i:02d}.gba" for i in range(10)]
         self.games_in("GBA", names, art=range(10))
         os.makedirs(os.path.join(self.games, "Roms", "GBA", "video"))
         shutil.copy(TestMedia.media(self, "clip-320x240.mp4"), os.path.join(self.games, "Roms", "GBA", "video", "Game 00.mp4"))
-        self.gate()
-        # The helper starts after the dwell: the clip is asked for by then, with one cover job before it.
-        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 1100\nsnap go\nwaitclip\nsleep 1200\nsnap clip\n"
-                      "press RIGHT\nwaitshelf\nquit\n", env={"pp_testlog": "1"})
-        first = int(self.lines(out, "video_first_frame")[0].split()[0])
-        stop = int(next(ln for ln in self.lines(out, "video_stats") if "why=stop" in ln).split()[0])
-        made = [int(ln.split()[0]) for ln in self.lines(out, "cover_cache")]
-        self.assertLessEqual(len([t for t in made if t <= stop]), 1, out)
-        self.assertGreater(stop - first, 1000)
-        self.assertEqual(len(made), 10)
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nsleep 1500\nquit\n", env={"pp_testlog": "1"})
+        self.assertEqual(self.lines(out, "video_armed") + self.lines(out, "video_ask"), [])
         self.assertEqual(len(self.ppc_files()), 10)
-        self.keep("clip", "shelf-02-clip-in-cover")
 
     # ---- launch and return motions ----
 

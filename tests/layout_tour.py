@@ -100,7 +100,7 @@ CORES_H700 = chip_cores("h700")
 # A file extension each system accepts, for its stand-in games; the systems are the chip's list, in its order.
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
        "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
-       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
+       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326")}
 SYSTEMS_H700 = {s: EXT[s] for s in chip_systems("h700")}
 
@@ -638,8 +638,8 @@ def _version_line(c):
 
 @scene("grid-few")
 def _grid_few(c):
-    # SUPA: a folder from an older GAMES layout; Supafaust is not a system, so it is left off.
-    for s in ("GBA", "GB", "SUPA", "SG1000", "NGPC", "PICO8", "SEGACD"):
+    # FBNEO: a folder no system of the menu has, so it is left off.
+    for s in ("GBA", "GB", "FBNEO", "SG1000", "NGPC", "PICO8", "SEGACD"):
         c.games_in(s, "G." + SYSTEMS.get(s, "sfc"))
     c.settings("theme=hangar-grid\naccent=teal\n")
     return OPEN + "snap grid\npress RIGHT\npress RIGHT\nsnap long-label\npress UP\nsnap settings-cell\nquit\n"
@@ -754,10 +754,10 @@ def _artbook_move(c):
 @scene("artbook-settings")
 def _artbook_settings(c):
     artbook_card(c)
-    # Right twice: past Pixel to Hangar - List; Left twice back.
+    # Right three times: past Pixel and Cart to Hangar - List; Left three times back.
     return (THEME_OPEN + "press LEFT\nwaittheme\nsnap settings-entry\npress A\nsnap settings\n" + c.to_row("theme") +
-            "snap theme-row\npress RIGHT\npress RIGHT\nsnap hangar-list\npress B\nsnap list\npress START\n" + c.to_row("theme") +
-            "press LEFT\npress LEFT\npress B\nwaittheme\nsnap again\nquit\n")
+            "snap theme-row\n" + "press RIGHT\n" * 3 + "snap hangar-list\npress B\nsnap list\npress START\n" + c.to_row("theme") +
+            "press LEFT\n" * 3 + "press B\nwaittheme\nsnap again\nquit\n")
 
 
 @scene("artbook-few")
@@ -955,6 +955,148 @@ def _shelf_eject(c):
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
     return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress X\nwaitshelf\n"
+            "snap rest-after-key\nquit\n")
+
+
+# ---- Cart (themes/cart): the built-in theme with the Shelf, its home screen a row of the systems' carts ----
+
+def label_png(w, h, seed, ring=False):
+    """A label scan stand-in: a cream label with a coloured title band and stripes (ring: a disc face, transparent
+    outside its circle and in its hole), told apart from cover_png's bands."""
+    rows, cx, cy, r_out, r_in = [], w / 2, h / 2, min(w, h) / 2, min(w, h) * 0.12
+    for y in range(h):
+        row = bytearray()
+        for x in range(w):
+            band = y < h // 4
+            stripe = (x // max(1, w // 12)) % 2
+            r, g, b = (((seed * 71) % 200, 40 + (seed * 37) % 160, 90) if band else
+                       (238, 226, 196) if stripe else (214, 196, 160))
+            a = 255
+            if ring:
+                d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                a = 255 if r_in < d <= r_out else 0
+            row += bytes((r, g, b, a))
+        rows.append(b"\0" + bytes(row))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+# Label scans in Cart's card (cart_card): (system, game index in SHELF_GAMES, w, h, ring). Golden Sun has box art too
+# (the label comes first); Mother 3, Super Mario Bros 3 and Patapon have a label only; Final Fantasy VII's disc scan
+# (round, clear outside and in its hole) comes before its box art; the rest of those systems' games their box art.
+CART_LABELS = [("GBA", 1, 600, 310, False), ("GBA", 3, 600, 310, False), ("NES", 3, 600, 310, False), ("PSP", 1, 400, 400, True),
+               ("PS", 0, 400, 400, True)]
+
+
+def cart_card(c, covers=True):
+    """Cart with every system's game (the home row), the Shelf's systems' games, box art (SHELF_GAMES) and label scans
+    (CART_LABELS), covers made by the media helper unless held, and Game Boy Advance's Hacks folder."""
+    all_systems(c)
+    c.games_in("GBA", "Hacks/Fire Red Omega.gba")
+    c.settings("theme=cart\n")
+    for system, (games, art) in SHELF_GAMES.items():
+        c.games_in(system, *games)
+        for i, aw, ah in art:
+            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+                  cover_png(aw, ah, i + len(system)))
+    for system, i, lw, lh, ring in CART_LABELS:
+        game = SHELF_GAMES[system][0][i]
+        write(os.path.join(c.games, "Roms", system, "labels", os.path.splitext(game)[0] + ".png"), label_png(lw, lh, i + 3, ring))
+    # N64's one game: a label scan of the usual N64 shape (165x190), cut to the label's arched shape by the frame's mask.
+    write(os.path.join(c.games, "Roms", "N64", "labels", "Game.png"), label_png(165, 190, 5))
+    if not covers:
+        c.env["PP_COVERS_HOLD"] = "1"
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+
+
+def cart_open(c, system, at=None):
+    """From the home row (at: the system selected now, default the first) into a system's Shelf."""
+    keys = list(c.systems)
+    return "press RIGHT\nwaittheme\n" * (keys.index(system) - keys.index(at or keys[0])) + "press A\nwait\nwaitshelf\n"
+
+
+@scene("cart")
+def _cart(c):
+    """Cart's home screen: the systems' carts in a row, at rest, Right, round the start to Settings, PICO-8
+    (the menu's own icon: it has no cart), a move held half way."""
+    cart_card(c)
+    keys = list(c.systems)
+    return (THEME_OPEN + "snap rest\npress RIGHT\nwaittheme\nsnap right\npress LEFT\npress LEFT\nwaittheme\nsnap settings-entry\n"
+            "press RIGHT\n" + "press RIGHT\nwaittheme\n" * keys.index("PICO8") + "snap pico8\nquit\n")
+
+
+@scene("cart-shelf")
+def _cart_shelf(c):
+    """Cart's Shelf at rest: GBA (covers in, Right one game, Right to Golden Sun: its label scan fitted into the label
+    window over its box art, the Hacks folder's box), GB, NES, SNES (wide and tall carts in one box: about as large), N64
+    (a label scan cut by the frame's mask: the label's arched shape), MD, PS (bare discs: a disc scan with its clear
+    corners and hole, the console top showing through), PSP (a ring label scan in the UMD's round window under its
+    rim, beside box art); the cover windows' fit, the side carts."""
+    cart_card(c)
+    script = (THEME_OPEN + cart_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\npress RIGHT\npress RIGHT\nwaitshelf\n"
+              "snap gba-label\n" + "press LEFT\n" * 4 + "waitshelf\nsnap folder\npress B\nwaittheme\n")
+    at = "GBA"
+    for sysname in ("GB", "NES", "SNES", "N64", "MD", "PS", "PSP"):
+        script += cart_open(c, sysname, at) + "snap " + sysname.lower() + "\n"
+        if sysname == "PSP":  # Patapon: its ring label scan, box art beside it
+            script += "press RIGHT\npress RIGHT\nwaitshelf\nsnap psp-label\n"
+        script += "press B\nwaittheme\n"
+        at = sysname
+    return script + "quit\n"
+
+
+@scene("cart-filling")
+def _cart_filling(c):
+    """The cover cache filling (jobs held): every cart shows its default label with the game's name."""
+    cart_card(c, covers=False)
+    return THEME_OPEN + cart_open(c, "GBA") + "snap gba\npress B\nwaittheme\n" + cart_open(c, "NES", "GBA") + "snap nes\nquit\n"
+
+
+@scene("cart-move")
+def _cart_move(c):
+    """A move held half way (eased) in GBA's Shelf: the old selected cart shrinking as the new grows."""
+    cart_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nsnap half-right\nquit\n"
+
+
+@scene("cart-home-move")
+def _cart_home_move(c):
+    """A move of the home row held half way (eased)."""
+    cart_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + "press RIGHT\nsnap half-right\nquit\n"
+
+
+def cart_motion_scene(system, ms):
+    def run(c):
+        cart_card(c)
+        c.env["PP_MOTION_FREEZE_MS"] = str(ms)  # src/features/switcher.c: the launch's motion held at that time
+        c.env["FAKE_RA_SLEEP"] = "0.3"
+        c.auto += ["fade"]
+        first = "press RIGHT\nwaitshelf\n" if system == "GBA" else ""  # past the Hacks folder
+        return THEME_OPEN + cart_open(c, system) + first + "press A\nwaitlog menu_back\nquit\n"
+    run.__doc__ = f"A launch from Cart's Shelf ({system}), its motion held at {ms} ms."
+    return run
+
+
+for _ms in (0, 100, 200, 300):
+    scene(f"cart-insert-{_ms}")(cart_motion_scene("GBA", _ms))
+    scene(f"cart-zoom-{_ms}")(cart_motion_scene("PS", _ms))
+
+
+@scene("cart-eject")
+def _cart_eject(c):
+    """Back from a game: the cart held part way out of the slot (PP_EJECT_FREEZE), then at rest after a key."""
+    cart_card(c)
+    c.env["PP_EJECT_FREEZE"] = "0.4"
+    c.env["FAKE_RA_SLEEP"] = "0.2"
+    c.auto += ["back"]
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress X\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -2575,13 +2717,13 @@ def _theme_net(theme):
 
 
 # Every screen in each built-in theme: Hangar - List and Hangar - Grid also get the scenes above (the screens, Wi-Fi),
-# and all four Settings' tabs, Files and the network apps' screens. Their home screens are the systems, grid, artbook
-# and pixel scenes; the first start's picker shows each in first-boot.
+# and all four Settings' tabs, Files and the network apps' screens. Their home screens are the systems, grid, artbook,
+# pixel and cart scenes; the first start's picker shows each in first-boot.
 for _theme, _short in (("hangar-list", "hangar-list"), ("hangar-grid", "hangar-grid")):
     scene(_short + "-screens")(_theme_screens(_theme))
     scene(_short + "-wifi")(_theme_wifi(_theme))
 for _theme, _short in (("hangar-list", "hangar-list"), ("hangar-grid", "hangar-grid"), ("pixel", "pixel"),
-                       ("art-book-next", "artbook")):
+                       ("art-book-next", "artbook"), ("cart", "cart")):
     scene(_short + "-tabs")(_theme_tabs(_theme))
     scene(_short + "-files")(_theme_files(_theme))
     scene(_short + "-net")(_theme_net(_theme))

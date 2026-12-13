@@ -4904,7 +4904,7 @@ class TestHdmi(Sleepy):
         self.games_in("GBA", "Game.gba")
         out = self.hgo(self.UP_TV + "snap tv\npress LEFT\npress LEFT\nsnap tv-artbook\npress A\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
                        "waittheme\nsnap panel\nquit\n", env=self.picker_previews())
-        self.assertRegex(out, r" theme_picker shown=1 themes=4 pictures=4 selected=hangar-grid ")
+        self.assertRegex(out, r" theme_picker shown=1 themes=5 pictures=5 selected=hangar-grid ")
         self.assertLess(out.index(" theme_picker "), out.index("hdmi_switch to=tv"))
         self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)
         self.assertIn(" theme_picked theme=art-book-next\n", out)
