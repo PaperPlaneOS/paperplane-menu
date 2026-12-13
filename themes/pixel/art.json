@@ -152,6 +152,10 @@
    "from": "stand-in/assets/logos/wonderswancolor.png",
    "to": "art/icons/wonderswancolor.png"
   },
+  "SUPA": {
+   "from": "menu:SUPA",
+   "to": "art/icons/supervision.png"
+  },
   "PKM": {
    "from": "stand-in/assets/logos/pokemini.png",
    "to": "art/icons/pokemini.png"

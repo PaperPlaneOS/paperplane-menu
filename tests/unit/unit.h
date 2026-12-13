@@ -68,6 +68,7 @@ void test_themepack(void);
 void test_shelfv(void);
 void test_shelfv_place(void);
 void test_covers(void);
+void test_systems(void);
 void test_themes(void);
 void test_palettes(void);
 void test_hint_rule(void);

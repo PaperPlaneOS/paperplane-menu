@@ -307,6 +307,24 @@ def wsc():
             + [cut(rrect(26, 46, 38, 48, 0.8))])
 
 
+def ws():
+    # The same handheld with a one-colour screen.
+    return ([add(rrect(3, 17, 61, 50, 7)),
+             cut(rrect(18.5, 21, 45.5, 44, 2))]
+            + buttons([(11, 28), (11, 39), (6.5, 33.5), (15.5, 33.5)], 2.0)
+            + buttons([(52, 29), (56.5, 36.5)], 2.6)
+            + [cut(rrect(26, 46, 38, 48, 0.8))])
+
+
+def supa():
+    # Wide handheld with a big square screen in a frame between its grips, a cross left, two buttons right.
+    return ([add(rrect(2, 13, 62, 53, 11)),
+             cut(rrect(18, 15, 46, 43, 2.5)), add(rrect(21, 18, 43, 40, 1.5))]
+            + dpad(10.5, 33, 10)
+            + buttons([(52, 36), (57, 30)], 2.4)
+            + [cut(capsule(26.5, 48, 29.5, 48, 1.1)), cut(capsule(34.5, 48, 37.5, 48, 1.1))])
+
+
 def pkm():
     # A tiny handheld on a key ring.
     return (ring(32, 10, 7.5, 4.5) + [add(rrect(30.4, 15, 33.6, 23, 0)),
@@ -370,7 +388,8 @@ def shift(shape, dx, dy):
 ICONS = [
     ("GBA", gba), ("GBC", gbc), ("GB", gb), ("SGB", sgb), ("NES", nes), ("SNES", snes), ("N64", n64),
     ("MD", md), ("SMS", sms), ("GG", gg), ("SG1000", sg1000), ("SEGACD", segacd),
-    ("32X", x32), ("DC", dc), ("PS", ps), ("PSP", psp), ("PCE", pce), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("PKM", pkm),
+    ("32X", x32), ("DC", dc), ("PS", ps), ("PSP", psp), ("PCE", pce), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("WS", ws), ("SUPA", supa),
+    ("PKM", pkm),
     ("PICO8", pico8), ("PORTS", ports_icon), ("_settings", settings_icon), ("_fallback", fallback),
 ]
 

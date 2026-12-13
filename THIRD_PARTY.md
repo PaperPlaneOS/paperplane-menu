@@ -60,6 +60,7 @@ Ltd.; the licence grants no trademark rights. Settings names the font "Ubuntu" t
 | fake-08 | MIT | https://github.com/jtothebell/fake-08 |
 | PokeMini | GPL-3.0-or-later | https://github.com/libretro/PokeMini |
 | Beetle WonderSwan | GPL-2.0-or-later | https://github.com/libretro/beetle-wswan-libretro |
+| Potator | Unlicense | https://github.com/libretro/potator |
 | ParaLLEl N64 | GPL-2.0; Angrylion RDP: No licence stated | https://github.com/libretro/parallel-n64 |
 | Flycast VL | GPL-2.0 | https://github.com/libretro/flycast |
 | PPSSPP (master at ad7d2994573f) | GPL-2.0-or-later; with its libkirk (GPL-3.0-or-later), xBRZ (GPL) and aemu_postoffice (GPL-3.0-or-later) the core as built is GPL-3.0-or-later; PSPSDK parts BSD-3-Clause | https://github.com/hrydgard/ppsspp |

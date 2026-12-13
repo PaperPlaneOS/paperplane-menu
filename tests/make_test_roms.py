@@ -104,6 +104,17 @@ ws[0xFFFA] = 0x00
 ws[0xFFFC] = 0x04
 ws[0xFFFE:0x10000] = struct.pack("<H", sum(ws[:0xFFFE]) & 0xFFFF)
 write("test.wsc", ws)
+# WonderSwan (mono): the same with the colour flag clear.
+ws[0xFFF7] = 0x00
+ws[0xFFFE:0x10000] = struct.pack("<H", sum(ws[:0xFFFE]) & 0xFFFF)
+write("test.ws", ws)
+
+# Watara Supervision: 32 KiB, its last 16 KiB at C000-FFFF; jmp $C000 there, every vector pointing at it (65C02).
+sv = bytearray(32768)
+sv[0x4000:0x4003] = bytes((0x4C, 0x00, 0xC0))
+for v in (0x7FFA, 0x7FFC, 0x7FFE):
+    sv[v:v + 2] = struct.pack("<H", 0xC000)
+write("test.sv", sv)
 
 # Pokemon Mini: 64 KiB of zeros. The core's own free BIOS starts it.
 write("test.min", bytearray(65536))

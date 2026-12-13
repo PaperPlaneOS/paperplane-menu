@@ -25,6 +25,8 @@ Roms/PCE/     PC Engine / TurboGrafx-16          .pce .cue .ccd .chd .toc .m3u .
 Roms/NGP/     Neo Geo Pocket (RACE)              .ngp .zip
 Roms/NGPC/    Neo Geo Pocket Color (RACE)        .ngc .ngpc .npc .ngp .zip
 Roms/WSC/     WonderSwan and Color (Beetle)      .wsc .ws .pc2 .zip
+Roms/WS/      WonderSwan (Beetle)                .ws .zip
+Roms/SUPA/    Watara Supervision (Potator)       .sv .bin .zip
 Roms/PKM/     Pokemon Mini (PokeMini)            .min .zip
 Roms/PICO8/   PICO-8 carts (fake-08)             .p8 .png
 Roms/PORTS/   Ports (PortMaster)                 .sh

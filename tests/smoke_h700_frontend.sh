@@ -1,6 +1,6 @@
 #!/bin/sh
 # The RG SP's packed frontend (out/frontend-h700) in the Debian trixie image RetroArch was built in
-# (the shared build environment, scripts/trixie_env.sh): RetroArch and the 12 cores that need no GPU as packed, run by
+# (the shared build environment, scripts/trixie_env.sh): RetroArch and the 13 cores that need no GPU as packed, run by
 # PaperPlane's pinned loader with its pinned libraries and Mesa only (ld.so --library-path; nothing of the image's own
 # /usr/lib is needed: the loader's resolution is printed), with the packed retroarch.cfg and the
 # menu's chain of append files, video, audio and joypad set to null for a container (no GPU, KMS
@@ -73,7 +73,7 @@ run_one() { # core program seconds [noframe]
   [ "$rc" = 0 ] && [ "$first" = 1 ] && [ "$main" = 1 ] || { fail=1; tail -8 "$log"; }
 }
 
-echo "== the 12 cores (null video, audio and joypad; SIGTERM)"
+echo "== the 13 cores (null video, audio and joypad; SIGTERM)"
 run_one gpsp_libretro.so test.gba 3
 run_one gambatte_libretro.so test.gb 2
 run_one fceumm_libretro.so test.nes 2
@@ -83,6 +83,7 @@ run_one pcsx_rearmed_libretro.so test.exe 3
 run_one mednafen_pce_fast_libretro.so test.pce 2
 run_one race_libretro.so test.ngp 2
 run_one mednafen_wswan_libretro.so test.wsc 2
+run_one potator_libretro.so test.sv 2
 run_one pokemini_libretro.so test.min 2
 run_one fake08_libretro.so test.p8 3
 run_one mgba_libretro.so test.gba 3

@@ -26,6 +26,8 @@ static const char *const ex_pce[]  = { "pce", "cue", "ccd", "chd", "toc", "m3u",
 static const char *const ex_ngp[]  = { "ngp", "zip", NULL };
 static const char *const ex_ngpc[] = { "ngc", "ngpc", "npc", "ngp", "zip", NULL };
 static const char *const ex_wsc[]  = { "wsc", "ws", "pc2", "zip", NULL };
+static const char *const ex_ws[]   = { "ws", "zip", NULL };
+static const char *const ex_supa[] = { "sv", "bin", "zip", NULL };
 static const char *const ex_pkm[]  = { "min", "zip", NULL };
 static const char *const ex_p8[]   = { "p8", "png", NULL };
 
@@ -56,6 +58,10 @@ static const char sgb_options[] =
 #define PP_SYS_NGP    { "NGP",    "Neo Geo Pocket",              "race_libretro.so",               ex_ngp,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_NGPC   { "NGPC",   "Neo Geo Color",               "race_libretro.so",               ex_ngpc, NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_WSC    { "WSC",    "WSC",                         "mednafen_wswan_libretro.so",     ex_wsc,  NULL PP_SYS_NO_FLAGS }
+/* WonderSwan and Watara Supervision: short names, as WSC's, so that each fits a grid label whole at every text size
+ * (grid.c pp_grid_layout_check: 9 columns at the larger steps; "WonderSwan" and "Supervision" are 10 and 11). */
+#define PP_SYS_WS     { "WS",     "WS",                          "mednafen_wswan_libretro.so",     ex_ws,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SUPA   { "SUPA",   "Watara SV",                   "potator_libretro.so",            ex_supa, NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PKM    { "PKM",    "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL PP_SYS_NO_FLAGS }
 /* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a

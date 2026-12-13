@@ -5,7 +5,8 @@ history; the owner names this commit, the repository's latest for a long time). 
 unchanged (SHA-256 46ef5cd5ca8ff49be9a0d4fc7f9e1987e51515fc9eb92c56c1d021fccd549200).
 _inc/systems/artwork/psp.png and _inc/systems/logos/psp.svg: from commit d772d07109701d9bd7c9fda305bfef6601105ab8
 (the repository's main branch, 2026-02-07), whose copies of every other file here are the same bytes (git blob
-hashes compared); unchanged.
+hashes compared); unchanged. From the same commit, unchanged (git blob hashes checked against GitHub's):
+_inc/systems/artwork/wonderswan.png, supervision.png and _inc/systems/logos/wonderswan.svg, supervision.svg.
 
 Licence: Creative Commons CC BY-NC-SA 2.0 (README.md, "License"), used with the author's permission.
 The fonts in _inc/fonts: SIL Open Font License 1.1 (../OFL-ChangaOne.txt, ../OFL-Mulish.txt).

@@ -33,6 +33,7 @@ CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libret
          ("mgba_libretro.so", "libretro-mgba"), ("mednafen_pce_fast_libretro.so", "libretro-beetle-pce-fast"),
          ("race_libretro.so", "libretro-race"), ("fake08_libretro.so", "libretro-fake08"),
          ("pokemini_libretro.so", "libretro-pokemini"), ("mednafen_wswan_libretro.so", "libretro-beetle-wswan"),
+         ("potator_libretro.so", "libretro-potator"),
          ("parallel_n64_libretro.so", "libretro-parallel-n64"), ("flycastvl_libretro.so", "libretro-flycastvl"),
          ("ppsspp_libretro.so", "libretro-ppsspp")]
 CORE_ORDER = [f for f, _ in CORES]
