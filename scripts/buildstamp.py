@@ -186,7 +186,7 @@ def _pins(names):
     return {n: {"archive": sources[n]["archive"], "sha256": sources[n]["sha256"]} for n in names}
 
 
-# The carousel themes a build may leave out (scripts/build_previews.py CAROUSEL), each with its --no-<word> option.
+# The carousel themes a build may leave out (scripts/build_previews.py OPTIONAL), each with its --no-<word> option.
 CAROUSEL = ("art-book-next", "pixel")
 
 

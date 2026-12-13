@@ -38,9 +38,11 @@ SCREENS = {
              "rg35xx-pro": ["640x480"], "rg34xx-sp": ["720x480"]},
 }
 # The themes, by their word in settings.txt (src/core/settings.c): the picker's items, in its order; CAROUSEL those
-# drawn from a folder of their own, which a build may leave out.
-THEMES = ["art-book-next", "pixel", "hangar-grid", "hangar-list"]
-CAROUSEL = ["art-book-next", "pixel"]
+# drawn from a folder of their own (scripts/build_theme.py), OPTIONAL those of them a build may leave out (each with
+# its --no-<word>; buildstamp.CAROUSEL).
+THEMES = ["cart", "art-book-next", "pixel", "hangar-grid", "hangar-list"]
+CAROUSEL = ["cart", "art-book-next", "pixel"]
+OPTIONAL = ["art-book-next", "pixel"]
 FAKE_TIME = "1794571200"  # 2026-11-13 12:00 UTC: the clock shows 12:00
 PACK_MAGIC, PACK_NAME = b"PPPACK2\0", 56  # src/features/themepack.h
 
@@ -157,7 +159,7 @@ def make(platform, without=(), sizes=None, out=None, menu=None, quiet=False):
     themes = [t for t in THEMES if t not in without]
     for t in themes:
         if t in CAROUSEL and not os.path.isdir(os.path.join(THEMES_DIR, t)):
-            fail(f"no {os.path.join(THEMES_DIR, t)}: python3 -I scripts/build_theme.py (or --no-{t})")
+            fail(f"no {os.path.join(THEMES_DIR, t)}: python3 -I scripts/build_theme.py" + (f" (or --no-{t})" if t in OPTIONAL else ""))
     menu = menu or build_host(platform)
     out = out or os.path.join(OUT, platform, "screens")
     if sizes is None:
@@ -201,7 +203,7 @@ def pack_bytes(platform, size, themes, top=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--platform", choices=sorted(SCREENS), required=True)
-    for t in CAROUSEL:
+    for t in OPTIONAL:
         ap.add_argument(f"--no-{t}", action="append_const", const=t, dest="without", help=f"no {t} preview (a build without it)")
     args = ap.parse_args()
     make(args.platform, tuple(args.without or ()))

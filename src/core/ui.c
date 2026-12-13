@@ -986,18 +986,17 @@ static void open_dir(struct pp_dir *d)
 
 /* ---- The first start's theme picker (theme_picker.h) ---- */
 
-/* On: the picker is the screen, before the home screen. n themes, id[] in the order shown (Art Book Next and Pixel
- * when their folders are there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews
+/* On: the picker is the screen, before the home screen. n themes, id[] in the order shown (Cart, Art Book Next and
+ * Pixel when their folders are there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews
  * were made for (the panel's), their shape on any screen. */
 static struct { int on, sel, n, aw, ah, ready; const char *id[TPK_MAX]; } g_pick; /* ready: a theme's first screen in */
 
 /* Where the picker's parts go at pp_layout, for previews of shape aw:ah: the themes in a grid between the margins, a
- * margin apart, one row of TPK_MAX or rows of PICK_COLS, whichever gives the larger previews; each cell a box as wide
+ * margin apart, in the number of columns (2 to TPK_MAX) that gives the largest previews; each cell a box as wide
  * as its column (the selected row's fill when selected) with the preview in its middle and the theme's name under it, its
  * padding half a column. The previews as wide as the columns allow, lower where the room between the bars is not tall
  * enough for the rows. n themes fill the cells in reading order, each row centred across, the rows they fill centred
  * between the bars; the boxes are always the size TPK_MAX gives them. */
-#define PICK_COLS 2
 struct pick_geo { int cols, box_w, box_h, gap, pad, pw, ph, name_h; };
 static struct pick_geo pick_grid(int cols, int aw, int ah)
 {
@@ -1021,8 +1020,12 @@ static struct pick_geo pick_grid(int cols, int aw, int ah)
 
 static struct pick_geo pick_geometry(int aw, int ah)
 {
-	struct pick_geo one = pick_grid(TPK_MAX, aw, ah), two = pick_grid(PICK_COLS, aw, ah);
-	return one.pw >= two.pw ? one : two;
+	struct pick_geo best = pick_grid(TPK_MAX, aw, ah);
+	for (int cols = TPK_MAX - 1; cols >= 2; cols--) {
+		const struct pick_geo g = pick_grid(cols, aw, ah);
+		if (g.pw > best.pw) best = g;
+	}
+	return best;
 }
 
 /* Theme i's box's top left among n. */
@@ -1069,7 +1072,8 @@ static int picker_check(char *why, size_t whylen)
 		pick_box(&g, TPK_MAX, TPK_MAX - 1, &x1, &y1);
 		PP_LAYOUT_RULE(x0 >= 0 && y0 >= TITLE_H && x1 + g.box_w <= pp_screen.w && y1 + g.box_h <= LAY.foot.y,
 		               "theme picker: boxes outside the room");
-		PP_LAYOUT_RULE(g.pw >= pp_screen.w / 5 && g.ph > 0, "theme picker: previews too small");
+		/* Each preview wider than the screen shared among one more theme than the picker holds. */
+		PP_LAYOUT_RULE(g.pw >= pp_screen.w / (TPK_MAX + 1) && g.ph > 0, "theme picker: previews too small");
 		for (int v = 0; v < pp_theme_count(); v++) {
 			const char *name = pp_theme_name(pp_theme_at(v));
 			int cols = (int)pp_text_cols(name), room = g.box_w - 2 * g.pad;
@@ -1091,7 +1095,7 @@ static void picker_open(void)
 {
 	char why[120];
 	int n = 0;
-	static const char *const builtin[] = { "art-book-next", "pixel" }; /* built-in themes only, never a community one */
+	static const char *const builtin[] = { "cart", "art-book-next", "pixel" }; /* built-in themes only, never a community one */
 	for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++)
 		if (!pp_theme_absent(builtin[i])) g_pick.id[n++] = builtin[i];
 	g_pick.id[n++] = PP_THEME_HANGAR_GRID;

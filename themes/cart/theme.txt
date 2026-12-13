@@ -1,0 +1,363 @@
+# Cart, for PaperPlane's Theme setting (theme format 2): game lists as a row of cartridges on a console top, each
+# system's own cartridge, case or disk with the game's box art on its label; a slot above the footer that the selected
+# cart goes into when a game starts; discs lie bare on the console top. The home screen is a row of the systems' carts. Data only: our build's prep step
+# (scripts/build_theme.py) makes the home screen's carts from the frames below (tinted, their overlays drawn on) and
+# puts them, with every file named here, beside a copy of this file.
+#
+# Format: "key = value" lines; [theme] holds every key, and the per-size keys as every size's default; [size WxH]
+# holds one screen size's keys ("like = WxH" first copies an earlier size's). Colours rrggbb.
+
+[theme]
+format = 2
+theme.name = Cart
+theme.version = 1
+theme.author = PaperPlane
+theme.licence = GPL-3.0-or-later AND OFL-1.1
+theme.licence_file = README.txt
+theme.credits.1 = Artwork: PaperPlane's own (README.txt)
+theme.credits.2 = Changa One by Eduardo Tunni (OFL-1.1)
+
+view.home = row@1
+view.games = shelf@1
+
+# The console's colours: dark brown text on light warm grey plastic, the console's red for the selection.
+colour.background = bab3ac
+colour.panel = d6d0c7
+colour.text = 2b2520
+colour.text_dim = 453c34
+colour.line = 635a52
+colour.border = 635a52
+colour.status = 3a322b
+colour.accent = a8261f
+colour.selected_text = ffffff
+colour.warning = 5c3500
+colour.hint_key = 6e1913
+colour.charging = 176b2c
+colour.battery_low = a52a22
+
+font.body = rounded
+face.title.file = fonts/ChangaOne-Italic.ttf
+font.title_bar.face = title
+font.title_bar.size = 30px
+font.title_bar.size_large = 42px
+font.home_name.face = title
+
+chrome.bars = none
+chrome.title_line = solid
+chrome.row = rounded
+
+# The console top under every screen, the home screen's too: one picture, cropped and scaled to each screen by the
+# converter.
+background.picture = art/console.jpg
+
+# The home screen: the systems' carts in a row (made by the prep step from the frames); Settings and PICO-8 (which has
+# no cart) the menu's own icons in the text's colour.
+icon.GBA = art/icons/GBA.png
+icon.GBC = art/icons/GBC.png
+icon.GB = art/icons/GB.png
+icon.SGB = art/icons/SGB.png
+icon.NES = art/icons/NES.png
+icon.SNES = art/icons/SNES.png
+icon.N64 = art/icons/N64.png
+icon.MD = art/icons/MD.png
+icon.SMS = art/icons/SMS.png
+icon.GG = art/icons/GG.png
+icon.SG1000 = art/icons/SG1000.png
+icon.SEGACD = art/icons/SEGACD.png
+icon.32X = art/icons/32X.png
+icon.DC = art/icons/DC.png
+icon.PS = art/icons/PS.png
+icon.PSP = art/icons/PSP.png
+icon.PCE = art/icons/PCE.png
+icon.NGP = art/icons/NGP.png
+icon.NGPC = art/icons/NGPC.png
+icon.WSC = art/icons/WSC.png
+icon.WS = art/icons/WS.png
+icon.SUPA = art/icons/SUPA.png
+icon.PKM = art/icons/PKM.png
+icon.PICO8 = art/icons/PICO8.png
+icon.PORTS = art/icons/PORTS.png
+icon._settings = art/icons/_settings.png
+icon._default = art/icons/_default.png
+
+move.kind = slide
+move.ms = 220
+move.ease = cubic-out
+move.pile = 3
+fade_in_ms = 150
+
+home.bar.opacity = 0
+home.name.shadow = off
+home.status.clock = joined
+home.status.icons = before
+home.help.align = left
+home.status.pad_x = 0px
+home.status.pad_y = 0px
+home.help.pad_x = 0px
+home.help.pad_y = 0px
+
+# Game lists: the Shelf. Each cart fits a box (shelf.frame.w x shelf.frame.h, per size), so wide carts and tall ones
+# look about as large; the side carts at 0.8 of their selected size. Bare discs are as tall as the box (shelf.cover.h).
+shelf.cover.fit = fill
+shelf.cover.anchor = top
+shelf.cover.max_aspect = 1.6
+# A game's label scan first (Roms/<SYS>/labels/, as large as fits the label window, centred, never cropped), then its
+# box art (cropped to the window from the top), then the default label with its name.
+shelf.cover.source = label, boxart
+shelf.side.scale = 0.8
+shelf.side.opacity = 0.75
+shelf.gap = 0.02
+shelf.ledge = none
+shelf.marker = bar
+shelf.name = on
+shelf.position = on
+shelf.label.name = on
+frame.scale = area
+
+# The frames: neutral grey shells tinted per system; the parts with colours of their own (gold pins, stripes, the
+# UMD's rim) are overlays drawn over the cover, untinted. Cover rectangles (each the flat part of the shell's label
+# recess; SG-1000's the whole sticker; N64's and 32X's the label's own shape, cut by its mask) and label corner radii
+# in the pictures' pixels.
+frame.GB.picture = frames/gb.png
+frame.GB.cover = 25 96 256 226
+frame.GB.label.radius = 7
+frame.GB.tint = 8e8e94
+frame.SGB.picture = frames/gb.png
+frame.SGB.cover = 25 96 256 226
+frame.SGB.label.radius = 7
+frame.SGB.tint = 8e8e94
+frame.GBC.picture = frames/gb.png
+frame.GBC.cover = 25 96 256 226
+frame.GBC.label.radius = 7
+frame.GBC.tint = 6a4c9c
+frame.GBA.picture = frames/gba.png
+frame.GBA.cover = 48 50 265 128
+frame.GBA.label.radius = 4
+frame.GBA.tint = 55555a
+frame.NES.picture = frames/nes.png
+frame.NES.cover = 138 10 156 260
+frame.NES.tint = 8a8a8e
+frame.SNES.picture = frames/snes.png
+frame.SNES.cover = 78 3 283 120
+frame.SNES.tint = b4b4b8
+frame.N64.picture = frames/n64.png
+frame.N64.cover = 104 19 208 239
+frame.N64.mask = frames/n64_mask.png
+frame.N64.tint = 7c7c80
+frame.MD.picture = frames/md.png
+frame.MD.cover = 76 2 268 231
+frame.MD.tint = 2e2e30
+frame.SMS.picture = frames/sms.png
+frame.SMS.cover = 12 9 376 55
+frame.SMS.tint = 2a2a2c
+# The window is the label band: label scans only, never box art; without one, the red band with the game's name.
+frame.SMS.source = label
+frame.SMS.label = frames/sms_label_default.png
+frame.GG.picture = frames/gg.png
+frame.GG.cover = 24 63 241 161
+frame.GG.label.radius = 3
+frame.GG.tint = 2a2a2c
+frame.SG1000.picture = frames/sg1000.png
+frame.SG1000.cover = 24 10 222 182
+frame.SG1000.tint = 2a2a2c
+# The window is the whole sticker (the scans include its rules); without a scan, the plain black sticker.
+frame.SG1000.label = frames/sg1000_label_default.png
+frame.32X.picture = frames/32x.png
+frame.32X.cover = 77 21 266 158
+frame.32X.mask = frames/32x_mask.png
+frame.32X.tint = 2a2a2c
+frame.PSP.picture = frames/psp.png
+frame.PSP.cover = 21 21 291 291
+frame.PSP.tint = e6e6ea
+frame.PSP.overlay = frames/psp_overlay.png
+frame.PSP.mask = frames/psp_mask.png
+frame.PSP.anchor = centre
+frame.PCE.picture = frames/pce.png
+frame.PCE.cover = 10 137 200 168
+frame.PCE.tint = d8d8d4
+frame.PCE.overlay = frames/pce_overlay.png
+frame.NGP.picture = frames/ngp.png
+frame.NGP.cover = 30 57 239 123
+frame.NGP.tint = 3a3a3e
+frame.NGPC.picture = frames/ngp.png
+frame.NGPC.cover = 30 57 239 123
+frame.NGPC.tint = a0a0a7
+frame.WSC.picture = frames/wsc.png
+frame.WSC.cover = 14 33 322 125
+frame.WSC.tint = c8c8cc
+frame.WSC.overlay = frames/wsc_overlay.png
+# The WonderSwan's cartridge: the Color's shape in smoked plastic, its own colours (no tint).
+frame.WS.picture = frames/ws.png
+frame.WS.cover = 14 33 322 125
+frame.WS.overlay = frames/wsc_overlay.png
+frame.SUPA.picture = frames/supa.png
+frame.SUPA.cover = 38 70 275 157
+frame.SUPA.tint = 3a3a3e
+frame.PKM.picture = frames/pkm.png
+frame.PKM.cover = 21 91 208 101
+frame.PKM.label.radius = 6
+frame.PORTS.picture = frames/ports.png
+frame.PORTS.cover = 29 129 262 172
+frame.PORTS.tint = 2c2c30
+frame._default.picture = frames/default.png
+frame._default.cover = 30 93 239 201
+frame._default.tint = 8a8a8e
+frame._folder.picture = frames/folder.png
+frame._folder.cover = 43 105 293 166
+frame._folder.tint = a0825a
+# PICO-8 has no cart of its own: its games' cart pictures (160x205) are drawn as they are.
+frame.PICO8.shape = 32:41
+
+# Discs: bare on the console top, each in its own shape (a disc scan keeps its round outline and clear corners; box
+# art its own width at the box's height).
+frame.PS.fit = natural
+frame.DC.fit = natural
+frame.SEGACD.fit = natural
+# A game without a disc scan or box art: a blank disc with its name above the hole (the area in the picture's pixels).
+frame.PS.label = frames/disc_default.png
+frame.DC.label = frames/disc_default.png
+frame.SEGACD.label = frames/disc_default.png
+frame.PS.label.area = 80 70 240 100
+frame.DC.label.area = 80 70 240 100
+frame.SEGACD.label.area = 80 70 240 100
+# Discs in their cases instead (case + box art): for a system, take out its "fit = natural" line above and put in its
+# lines below (without the "# "). The cases' pictures stay in frames/.
+# -- discs in cases
+# frame.PS.picture = frames/ps.png
+# frame.PS.cover = 44 11 354 334
+# frame.DC.picture = frames/dc.png
+# frame.DC.cover = 76 10 324 340
+# frame.DC.overlay = frames/dc_overlay.png
+# frame.SEGACD.picture = frames/segacd.png
+# frame.SEGACD.cover = 81 11 220 388
+# frame.SEGACD.overlay = frames/segacd_overlay.png
+# -- end of discs in cases
+
+# Starting a game: the cart goes down into the slot and is seated; coming back, it rises out. Discs and the UMD do not
+# go into a cartridge slot: they grow instead, and they come back at rest.
+shelf.launch = insert
+shelf.launch.dir = down
+shelf.launch.ms = 200
+shelf.launch.ease = in
+shelf.return = eject
+shelf.return.ms = 220
+frame.PS.launch = zoom
+frame.PS.return = none
+frame.SEGACD.launch = zoom
+frame.SEGACD.return = none
+frame.DC.launch = zoom
+frame.DC.return = none
+frame.PSP.launch = zoom
+frame.PSP.return = none
+
+# The slot on the footer at every size and text size: the strips made for 720 wide (and 640 below), the converter
+# scales them to other widths.
+shelf.slot.back = slot/720/slot_back.png
+shelf.slot.front = slot/720/slot_front.png
+shelf.slot.plugged = slot/720/slot_plugged.png
+shelf.slot.y = bottom
+
+# 3:2 at 480 lines: carts in a 360 x 228 box (the tallest that fits over the slot with the name and place at Large
+# text); the home screen's name and count above the row.
+[size 720x480]
+shelf.frame.w = 360px
+shelf.frame.h = 228px
+shelf.cover.h = 228px
+font.home_name.size = 40px
+font.home_name.size_large = 40px
+home.name.x = 180px
+home.name.y = 52px
+home.name.w = 370px
+home.count.x = 182px
+home.count.y = 104px
+home.row.x = 360px
+home.row.y = 292px
+home.row.step = 186px
+home.icon.size = 136px
+home.icon.size_selected = 200px
+
+# 4:3 at 480 lines: the name and count lower, and the row under them.
+[size 640x480]
+like = 720x480
+shelf.slot.back = slot/640/slot_back.png
+shelf.slot.front = slot/640/slot_front.png
+shelf.slot.plugged = slot/640/slot_plugged.png
+shelf.frame.w = 320px
+home.name.x = 40px
+home.name.y = 138px
+home.name.w = 560px
+home.count.x = 42px
+home.count.y = 190px
+home.row.y = 326px
+home.row.x = 320px
+home.row.step = 170px
+home.icon.size = 124px
+home.icon.size_selected = 186px
+
+# 16:9 at 480 lines: the 720 strip scaled up is 77 high, so the box is lower.
+[size 854x480]
+like = 720x480
+shelf.frame.w = 420px
+shelf.frame.h = 216px
+shelf.cover.h = 216px
+home.name.x = 230px
+home.name.w = 400px
+home.count.x = 232px
+home.row.x = 427px
+home.row.step = 200px
+
+# The A10 Mini V4.
+[size 720x540]
+like = 720x480
+shelf.frame.h = 288px
+shelf.cover.h = 288px
+home.name.y = 70px
+home.count.y = 122px
+home.row.y = 328px
+home.row.step = 200px
+home.icon.size = 150px
+home.icon.size_selected = 220px
+
+# 1:1 (RG CubeXX): the box as wide as at 720x480, much taller.
+[size 720x720]
+like = 720x480
+shelf.frame.h = 400px
+shelf.cover.h = 400px
+home.name.y = 120px
+home.count.y = 172px
+home.row.y = 430px
+home.row.step = 230px
+home.icon.size = 176px
+home.icon.size_selected = 260px
+
+[size 960x720]
+shelf.frame.w = 480px
+shelf.frame.h = 380px
+shelf.cover.h = 380px
+font.title_bar.size = 42px
+font.title_bar.size_large = 56px
+font.home_name.size = 54px
+font.home_name.size_large = 54px
+home.name.x = 240px
+home.name.y = 80px
+home.name.w = 540px
+home.count.x = 243px
+home.count.y = 154px
+home.row.x = 480px
+home.row.y = 430px
+home.row.step = 280px
+home.icon.size = 200px
+home.icon.size_selected = 300px
+
+# 1024x768: as 960x720 (a larger box would pass the converter's limit on the pictures' memory), 24 px lower.
+[size 1024x768]
+like = 960x720
+shelf.frame.h = 390px
+shelf.cover.h = 390px
+home.name.x = 256px
+home.name.y = 104px
+home.count.x = 259px
+home.count.y = 178px
+home.row.x = 512px
+home.row.y = 454px
+home.row.step = 300px

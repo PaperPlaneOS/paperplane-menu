@@ -107,6 +107,7 @@ static const struct { const char *id, *name; int translated, hangar; } g_builtin
 	{ PP_THEME_HANGAR_GRID, "Hangar - Grid", 0, 1 },
 	{ "art-book-next", "Art Book Next", 0, 0 },
 	{ "pixel", N_("Pixel"), 1, 0 },
+	{ "cart", "Cart", 0, 0 },
 };
 #define BUILTIN_COUNT ((int)(sizeof g_builtin / sizeof g_builtin[0]))
 

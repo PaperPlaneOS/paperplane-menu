@@ -92,7 +92,11 @@ build)
 		python3 -I scripts/stage_assets.py
 		python3 -I scripts/build_cjk.py
 		python3 -I scripts/build_fonts.py
-		[ "$pv" = "--no-art-book-next --no-pixel" ] || python3 -I scripts/build_theme.py
+		# Cart always; Art Book Next and Pixel unless left out.
+		themes="--theme cart"
+		case " $pv " in *" --no-art-book-next "*) ;; *) themes="$themes --theme art-book-next" ;; esac
+		case " $pv " in *" --no-pixel "*) ;; *) themes="$themes --theme pixel" ;; esac
+		python3 -I scripts/build_theme.py $themes
 		python3 -I scripts/build_previews.py --platform "$CHIP" $pv
 		;;
 	quick)

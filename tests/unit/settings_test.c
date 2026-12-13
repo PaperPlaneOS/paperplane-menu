@@ -391,25 +391,25 @@ void test_settings_theme(void)
 	char buf[1024], v[64];
 	pp_settings_defaults(&s);
 	CHECK_STR(s.theme, "hangar-list"); /* "Hangar - List" stays the default */
-	/* Round the four both ways, from the default; each step chooses the theme: the three rows back to Theme, its own
+	/* Round the five both ways, from the default; each step chooses the theme: the three rows back to Theme, its own
 	 * roles and body font not known yet. */
-	static const char *const names[] = { "Hangar - List", "Hangar - Grid", "Art Book Next", "Pixel" };
-	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel" };
-	for (int i = 1; i <= 4; i++) {
+	static const char *const names[] = { "Hangar - List", "Hangar - Grid", "Art Book Next", "Pixel", "Cart" };
+	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "cart" };
+	for (int i = 1; i <= 5; i++) {
 		s.background = 3; s.accent = 1; s.font = PP_FONT_CLASSIC;
 		pp_roles_hangar(&s.theme_roles);
 		s.theme_roles_ok = 1;
 		s.theme_font = PP_FONT_ROUNDED;
 		CHECK(pp_setting_step(&s, SET_THEME, 1));
 		pp_setting_value(&s, SET_THEME, v, sizeof v);
-		CHECK_STR(v, names[i % 4]);
-		CHECK_STR(s.theme, ids[i % 4]);
+		CHECK_STR(v, names[i % 5]);
+		CHECK_STR(s.theme, ids[i % 5]);
 		CHECK_EQ(s.background, PP_SET_THEME); CHECK_EQ(s.accent, PP_SET_THEME); CHECK_EQ(s.font, PP_SET_THEME);
 		CHECK_EQ(s.theme_roles_ok, 0); CHECK_EQ(s.theme_font, -1);
 	}
-	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "pixel");
-	CHECK_EQ(pp_theme_count(), 4);
-	for (int i = 0; i < 4; i++) CHECK_STR(pp_theme_at(i), ids[i]);
+	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "cart");
+	CHECK_EQ(pp_theme_count(), 5);
+	for (int i = 0; i < 5; i++) CHECK_STR(pp_theme_at(i), ids[i]);
 	CHECK(pp_theme_is_hangar("hangar-list") && pp_theme_is_hangar("hangar-grid") && !pp_theme_is_hangar("pixel") &&
 	      !pp_theme_is_hangar("my-theme"));
 	CHECK_STR(pp_theme_name("my-theme"), ""); /* not a built-in theme: none known yet */
@@ -424,13 +424,13 @@ void test_settings_theme(void)
 	mkdir(root, 0700);
 	mkdir(dir, 0700);
 	setenv("PP_THEMES_DIR", root, 1);
-	pp_themes_look(); /* Art Book Next there, Pixel not */
-	CHECK(!pp_theme_absent("art-book-next") && pp_theme_absent("pixel") && !pp_theme_absent("hangar-list"));
+	pp_themes_look(); /* Art Book Next there, Pixel and Cart not */
+	CHECK(!pp_theme_absent("art-book-next") && pp_theme_absent("pixel") && pp_theme_absent("cart") && !pp_theme_absent("hangar-list"));
 	CHECK_STR(pp_theme_dir("art-book-next"), dir);
 	CHECK_EQ(pp_theme_count(), 3);
 	pp_setting_value(&s, SET_THEME, v, sizeof v); CHECK_STR(v, "Hangar - List");
 	CHECK_STR(pp_theme_shown(&s), "hangar-list");
-	CHECK_STR(s.theme, "pixel");
+	CHECK_STR(s.theme, "cart");
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-grid");
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "art-book-next");
 	CHECK(pp_setting_step(&s, SET_THEME, 1)); CHECK_STR(s.theme, "hangar-list");
@@ -445,14 +445,18 @@ void test_settings_theme(void)
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "hangar-list");
 	snprintf(s.theme, sizeof s.theme, "art-book-next");
 	CHECK(pp_setting_step(&s, SET_THEME, -1)); CHECK_STR(s.theme, "hangar-grid");
-	char dir2[400];
+	char dir2[400], dir3[400];
 	snprintf(dir2, sizeof dir2, "%s/pixel", root);
+	snprintf(dir3, sizeof dir3, "%s/cart", root);
 	mkdir(dir, 0700);
 	mkdir(dir2, 0700);
-	pp_themes_look(); /* both there: every theme offered */
-	CHECK(!pp_theme_absent("art-book-next") && !pp_theme_absent("pixel"));
+	mkdir(dir3, 0700);
+	pp_themes_look(); /* all there: every theme offered */
+	CHECK(!pp_theme_absent("art-book-next") && !pp_theme_absent("pixel") && !pp_theme_absent("cart"));
+	CHECK_EQ(pp_theme_count(), 5);
 	rmdir(dir);
 	rmdir(dir2);
+	rmdir(dir3);
 	rmdir(root);
 	unsetenv("PP_THEMES_DIR");
 	/* The ids: any of a-z 0-9 "-", 1 to 32 of them; anything else leaves the setting. */

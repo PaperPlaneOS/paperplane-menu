@@ -102,6 +102,17 @@ names each file the theme is made from; `themes/pixel/stand-in/SOURCE.txt`). The
 without one are the menu's own (GPL-3.0-or-later). Credits are in `themes/pixel/README.txt`. The theme picker's
 preview of it (`theme-previews/`) holds the same pictures and is left out with it.
 
+## Cart theme
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| Changa One font; Noto Sans SC Medium (the Chinese characters of the menu's own texts) | OFL-1.1 | https://github.com/google/fonts, https://github.com/notofonts/noto-cjk |
+
+The theme's artwork (`themes/cart/frames/`, `slot/`, `art/`) is PaperPlane's own, under the menu's licence
+(GPL-3.0-or-later): generated with an AI image model (OpenAI's, through the Codex CLI) from prompts and photos of real
+cartridges and cases used for their shapes only, then finished by script; it holds no logos, trademarks or label art.
+Credits are in `themes/cart/README.txt`; `themes/cart/fonts/SOURCE.txt` names the font file.
+
 ## Build tools
 
 Not installed on the device: Homebrew's FFmpeg, for test media, and LZ4, for the theme's pictures.

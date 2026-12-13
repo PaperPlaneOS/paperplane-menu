@@ -319,7 +319,8 @@ def pack(chip, args, cfg=None, pins=None):
     themes = [t for t in build_previews.CAROUSEL if t not in without]
     for t in themes:
         files.update(theme_files(chip, t))
-    nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + [NONCOMMERCIAL_THEMES[t] for t in themes]
+    nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + [NONCOMMERCIAL_THEMES[t] for t in themes
+                                                                                        if t in NONCOMMERCIAL_THEMES]
     made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
     # The layout check's strings for the converter on the device (ppthemec --strings): every system's name and the
     # systems page's texts in every language, from the catalogues (build_theme.strings_text).

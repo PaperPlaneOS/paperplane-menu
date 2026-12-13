@@ -1,0 +1,3 @@
+The Cart theme's font, unchanged: Changa One Italic by Eduardo Tunni, the same file as the Art Book Next theme's
+(themes/art-book-next/upstream/_inc/fonts/ChangaOne-Italic.ttf, from Google Fonts, https://github.com/google/fonts),
+SHA-256 6a7ca380551345683faeda840cda48426fbedafcec2077c3f74575890e52726c, pinned in themes/cart.json "inputs". SIL Open Font License 1.1: ../OFL-ChangaOne.txt.

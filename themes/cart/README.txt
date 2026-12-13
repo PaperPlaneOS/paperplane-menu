@@ -1,0 +1,20 @@
+Cart, for PaperPlane's Theme setting
+
+Game lists as a row of cartridges, disks and discs on a console top, each game's label scan or box art on its
+label, and a cartridge slot that a game goes into when it starts.
+
+Artwork: PaperPlane's own, under the menu's licence (GPL-3.0-or-later). The cartridge, case, disk and box pictures
+were generated with an AI image model (OpenAI's, through the Codex CLI), with photos of real cartridges and cases as
+references for their shapes only; the console top and the slot from text prompts alone. All were then cleaned up,
+measured and finished by script (cut-out edges, label areas, grain, the coloured parts drawn by script). No logos,
+trademarks, brand or console names, characters or label art. Each system's colour is applied by the theme converter
+(frame.<SYS>.tint). Videogame system designs are the property of their respective owners.
+
+What is here: the pictures scaled to each screen size and stored in PaperPlane's own formats, one pack per screen
+size (<W>x<H>.pack).
+
+Fonts (in the packs): pre-drawn glyphs of
+- Changa One Italic, Copyright (c) 2011 Eduardo Tunni, with Reserved Font Name "Changa",
+  SIL Open Font License 1.1: OFL-ChangaOne.txt
+- Noto Sans SC Medium (the Chinese characters of the menu's own texts, cjk-<px>.ppf), Copyright 2014-2021 Adobe
+  (https://github.com/notofonts/noto-cjk), SIL Open Font License 1.1: OFL-NotoSansSC.txt

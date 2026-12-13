@@ -650,6 +650,38 @@ class Converter(unittest.TestCase):
         self.assertEqual(img_size(items["label/DC/sel"]), (202, 202))
         self.assertNotIn("label/DC/side", items)
 
+    def test_cart_discs_in_cases(self):
+        """Cart's discs are bare (their own natural fit, not _default's frame); its commented "discs in cases" block,
+        put in for the three disc systems with their natural lines taken out, builds them in their cases again."""
+        cart = os.path.join(ROOT, "themes", "cart")
+        with open(os.path.join(cart, "theme.txt")) as fh:
+            text = fh.read()
+        block = re.search(r"^# -- discs in cases\n(.*?)^# -- end of discs in cases$", text, re.S | re.M)
+        self.assertIsNotNone(block)
+        for variant in ("bare", "cases"):
+            d = os.path.join(self.tmp, "cart-" + variant)
+            shutil.rmtree(d, ignore_errors=True)
+            shutil.copytree(cart, d)
+            t = text
+            if variant == "cases":
+                t = re.sub(r"^frame\.(PS|DC|SEGACD)\.fit = natural\n", "", t, flags=re.M)
+                t = t.replace(block.group(1), re.sub(r"^# ", "", block.group(1), flags=re.M))
+            with open(os.path.join(d, "theme.txt"), "w") as fh:
+                fh.write(t)
+            out = os.path.join(self.tmp, "cart-" + variant + "-out")
+            code, report, _err = convert(d, out, sizes=["720x480"])
+            self.assertEqual(code, 0, report)
+            self.assertNotIn("picture frames/", report)  # every frame picture found
+            items = read_pack(os.path.join(out, "720x480.pack"))
+            _v, e = shelf(items["shelf"])
+            for k in ("PS", "DC", "SEGACD"):
+                if variant == "bare":
+                    self.assertEqual((e[k]["frame"], e[k]["FIT"]), ("", 2), k)
+                else:
+                    self.assertEqual((e[k]["frame"], e[k]["FIT"]), (k, 0), k)
+                    self.assertIn(f"frame/{k}/sel", items)
+            self.assertEqual((e["PSP"]["frame"], e["PSP"]["FLAGS"] & 16), ("PSP", 16))  # the UMD keeps its shell and mask
+
     def test_no_shelf_item_without_the_shelf(self):
         """Shelf keys in a list-preview theme: taken without a warning, but no "shelf" item and no Shelf pictures."""
         d = source("shelf", os.path.join(self.tmp, "shelf-unused-src"))

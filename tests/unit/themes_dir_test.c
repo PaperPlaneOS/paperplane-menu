@@ -118,8 +118,8 @@ void test_tdir_list(void)
 	char want[400];
 	snprintf(want, sizeof want, "%s/PaperPlane/Cache/Themes/mint", games);
 	CHECK_STR(pp_theme_dir("mint"), want);
-	CHECK_EQ(pp_theme_count(), 5);
-	CHECK_STR(pp_theme_at(4), "mint");
+	CHECK_EQ(pp_theme_count(), 6);
+	CHECK_STR(pp_theme_at(5), "mint");
 	CHECK(pp_theme_absent("zed") && !pp_tdir_present("zed"));
 
 	puts_("games/PaperPlane/themes/zed/theme.txt", "format = 2\n"); /* no theme.name: its id */
@@ -151,10 +151,11 @@ void test_tdir_list(void)
 	}
 	CHECK_STR(pp_tdir_at(4), "");
 	/* Settings: the built-in themes, then these by name; stepping goes round all of them. */
-	CHECK_EQ(pp_theme_count(), 8);
+	CHECK_EQ(pp_theme_count(), 9);
 	CHECK_STR(pp_theme_at(3), "pixel");
-	CHECK_STR(pp_theme_at(4), "amber-2");
-	CHECK_STR(pp_theme_at(7), "zed");
+	CHECK_STR(pp_theme_at(4), "cart");
+	CHECK_STR(pp_theme_at(5), "amber-2");
+	CHECK_STR(pp_theme_at(8), "zed");
 	struct pp_settings s;
 	pp_settings_defaults(&s);
 	CHECK(pp_setting_step(&s, SET_THEME, -1));
@@ -184,7 +185,7 @@ void test_tdir_list(void)
 	/* Back to none listed, for the tests after these. */
 	setenv("PAPERPLANE_GAMES", g_dir, 1);
 	pp_tdir_list();
-	CHECK_EQ(pp_theme_count(), 4);
+	CHECK_EQ(pp_theme_count(), 5);
 	char cmd[400];
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir);
 	CHECK(system(cmd) == 0);

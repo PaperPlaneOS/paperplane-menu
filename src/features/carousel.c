@@ -18,6 +18,7 @@
 #include <time.h>
 
 #include "carousel.h"
+#include "chrome.h"
 #include "draw.h"
 #include "gfx.h"
 #include "hints.h"
@@ -946,12 +947,16 @@ static void bars(const struct cr_chrome *ch)
 }
 
 /* The frame's first layer: the home view's background picture once it is in (Background at Theme), else the
- * background role's colour. */
+ * theme's background under every screen (chrome.h) when it has one, else the background role's colour. */
 static void background(void)
 {
 	if (!g_plain && g_t.v[THM_HOME_BG] && atomic_load_explicit(&g_pic_state[PIC_HOME_BG], memory_order_acquire) == S_READY &&
 	    pp_img_cover(&g_pic[PIC_HOME_BG]) == 0)
 		return;
+	if (!g_plain && !g_t.v[THM_HOME_BG] && pp_chrome_has_picture()) {
+		pp_chrome_background();
+		return;
+	}
 	const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
 	const pp_px bg = ROLE.background;
 	if (!bg) memset(pp_frame, 0, sizeof(pp_px) * px);

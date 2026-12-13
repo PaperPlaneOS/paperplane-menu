@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the built-in themes' folders (Art Book Next, Pixel) into out/theme/<id>/ with the theme converter
+"""Builds the built-in themes' folders (Art Book Next, Pixel, Cart) into out/theme/<id>/ with the theme converter
 (tools/themec, ppthemec) and checks every input and output against themes/<id>.json. Build tool only: it runs on the
 Mac with the host's compiler and rsvg-convert. Run with python3 -I.
 
@@ -17,6 +17,9 @@ Two steps per theme:
    - pixel: after Pixel Perfect by Jessika Rocha, its pictures stand-ins (themes/pixel/stand-in/SOURCE.txt), made as
      themes/pixel/art.json says: the banner of each screen size (the speech bubble as wide as the screen), the speckle
      tile cut from the backdrop, the icons, the menu's own icon where art.json says menu:<KEY>; the fonts copied.
+   - cart: PaperPlane's own artwork (themes/cart/README.txt), every file theme.txt names copied as it is; the home
+     screen's carts made from the frames (tinted as the converter tints them, their overlays drawn on), a bare system's
+     default label (frame.<SYS>.label: the discs), else the menu's own icon in the text's colour (PICO-8, Settings).
 2. ppthemec --strict for every screen size a platform's devices have (SIZES), with the Chinese atlases of the menu's
    texts on the systems page (Noto Sans SC Medium, CJK_TEXTS) and the strings of the layout check (strings_text: every
    system's name and the page's texts in every language). Its packs, theme.txt and README.txt, the theme's OFL-*.txt
@@ -428,7 +431,122 @@ class Pixel(Theme):
             copy(os.path.join(self.texts_dir, f), os.path.join(d, f))
 
 
-THEMES = {t.name: t for t in (ArtBookNext(), Pixel())}
+class Cart(Theme):
+    """Cart: PaperPlane's own artwork in themes/cart/, used as it is; the home screen's carts composed from the frames."""
+    name = "cart"
+    comment = ("Cart for the menu's Theme setting (scripts/build_theme.py): the files it reads (inputs: themes/cart/theme.txt "
+               "and what it names) and every file it makes (outputs), SHA-256. The artwork is PaperPlane's own "
+               "(GPL-3.0-or-later, themes/cart/README.txt); its font is SIL OFL 1.1. make_frontend.py packs only outputs "
+               "that match.")
+    source = "PaperPlane (themes/cart)"
+    ICONS = "art/icons/"  # the home screen's pictures, made here (icon.<KEY> values under this folder)
+    MENU_ICON_FILL = (4, 5)  # the menu's own icons: their shapes at this share of the box (as Pixel's)
+    MENU_ICON_SIZE = 264
+
+    def values(self):
+        """theme.txt's [theme] keys (the size sections hold no file this prep makes)."""
+        out = {}
+        with open(os.path.join(self.texts_dir, "theme.txt")) as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("["):
+                    if line != "[theme]":
+                        break
+                    continue
+                if "=" in line and not line.startswith("#"):
+                    k, v = (t.strip() for t in line.split("=", 1))
+                    out[k] = v
+        return out
+
+    def named(self):
+        """Every file theme.txt names that is in themes/cart (all sections), in the file's order; not the icons."""
+        out = []
+        with open(os.path.join(self.texts_dir, "theme.txt")) as fh:
+            for line in fh:
+                m = re.match(r"\s*[\w.]+\s*=\s*(\S+\.(?:png|jpg|ttf))\s*$", line)
+                if m and not m.group(1).startswith(self.ICONS) and m.group(1) not in out:
+                    out.append(m.group(1))
+        return out
+
+    def inputs(self):
+        need = {f"themes/cart/{rel}": os.path.join(self.texts_dir, rel) for rel in self.named()}
+        need.update(self.own_inputs())
+        return need
+
+    @staticmethod
+    def tint(px, t):
+        """The converter's frame.<KEY>.tint (tools/themec tint_overlay) on straight-alpha RGBA bytes: each channel c of
+        a pixel drawn at all becomes 2 c t / 255 under 128, else 255 - 2 (255 - c)(255 - t) / 255."""
+        out = bytearray(px)
+        for i in range(0, len(out), 4):
+            if out[i + 3]:
+                for k in range(3):
+                    c = out[i + k]
+                    out[i + k] = 2 * c * t[k] // 255 if c < 128 else 255 - 2 * (255 - c) * (255 - t[k]) // 255
+        return bytes(out)
+
+    @staticmethod
+    def over(base, top):
+        """top drawn over base, both straight-alpha RGBA bytes of one size."""
+        out = bytearray(base)
+        for i in range(0, len(out), 4):
+            ta = top[i + 3]
+            if not ta:
+                continue
+            ba = out[i + 3]
+            a = ta * 255 + ba * (255 - ta)  # x 255
+            for k in range(3):
+                out[i + k] = (top[i + k] * ta * 255 + out[i + k] * ba * (255 - ta) + a // 2) // a
+            out[i + 3] = (a + 127) // 255
+        return bytes(out)
+
+    def menu_icon(self, key, colour):
+        """The menu's own icon of key (art/icons/icons.py) MENU_ICON_SIZE square in colour (rrggbb), as Pixel's."""
+        sys.path.insert(0, os.path.join(ROOT, "art", "icons"))
+        import icons
+        shapes = dict(icons.ICONS).get(key)
+        if not shapes:
+            sys.exit(f"build_theme: cart: no menu icon {key}")
+        size, (num, den) = self.MENU_ICON_SIZE, self.MENU_ICON_FILL
+        n = (size * num + den // 2) // den
+        cov = icons.render(shapes(), n)
+        rgb = bytes.fromhex(colour)
+        out = bytearray(size * size * 4)
+        at = (size - n) // 2
+        for y in range(n):
+            for x in range(n):
+                a = cov[y * n + x] * 17
+                if a:
+                    o = ((at + y) * size + at + x) * 4
+                    out[o:o + 4] = rgb + bytes([a])
+        return size, size, bytes(out)
+
+    def prep(self, inputs):
+        d, v = self.src_out, self.values()
+        for rel in self.named():
+            copy(inputs[f"themes/cart/{rel}"], os.path.join(d, rel))
+        for key, rel in v.items():
+            if not key.startswith("icon.") or not rel.startswith(self.ICONS):
+                continue
+            sysk = key[5:]
+            frame = v.get(f"frame.{sysk}.picture")
+            if frame:  # the system's cart as the Shelf draws it: tinted, its overlay over it, its label area as it is
+                w, h, px = png_read(os.path.join(self.texts_dir, frame))
+                if f"frame.{sysk}.tint" in v:
+                    px = self.tint(px, bytes.fromhex(v[f"frame.{sysk}.tint"]))
+                if f"frame.{sysk}.overlay" in v:
+                    ow, oh, opx = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.overlay"]))
+                    if (ow, oh) != (w, h):
+                        sys.exit(f"build_theme: cart: {v[f'frame.{sysk}.overlay']} is not {frame}'s size")
+                    px = self.over(px, opx)
+            elif v.get(f"frame.{sysk}.label"):  # bare (discs): its default label as the Shelf draws it, at its shape
+                w, h, px = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.label"]))
+            else:  # no cart or label of its own (PICO-8, Settings): the menu's icon in the text's colour
+                w, h, px = self.menu_icon(sysk, v["colour.text"])
+            png_write(os.path.join(d, rel), w, h, px)
+
+
+THEMES = {t.name: t for t in (ArtBookNext(), Pixel(), Cart())}
 
 
 def build(theme, pins, update, tool):
