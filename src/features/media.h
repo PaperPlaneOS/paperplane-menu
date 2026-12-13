@@ -30,8 +30,7 @@ struct pp_media_want {
 	char near_art[2][PP_MEDIA_PATH]; /* the entries above and below, decoded after it */
 	/* saver 1: the screensaver's clip (screensaver.h), not the art area's: asked for at once (no dwell), played once
 	 * to its end (pp_media_ended), scaled to fit box_w x box_h, whatever "Show game video" and "Game video audio" say,
-	 * its sound at volume percent of the file's (0: none). With saver 0, box_w x box_h (when set) is the box the clip
-	 * fits instead of the art area (the Shelf: the selected cover), and volume is unused. */
+	 * its sound at volume percent of the file's (0: none). Unused with saver 0. */
 	int saver, box_w, box_h, volume;
 };
 
@@ -71,12 +70,12 @@ void pp_media_shutdown(const char *why);
  * when sent (the helper started if it is not running), -1 when not now: a job is out, the helper cannot run, or a clip
  * is asked for or plays (pp_media_cover_paused). The result comes to the hook given with pp_media_cover_hook, from
  * pp_media_read: PP_COVER_JOB_OK (bytes: the file's size), _NONE (written as "no picture"), _FAIL (not written), or
- * _LOST (the helper stopped first: ask again later). fit and anchor are the request's words; mask a PPMASK1 file
- * (ppc.h) or NULL. */
+ * _LOST (the helper stopped first: ask again later). fit and anchor are the request's words; alpha 1 keeps the
+ * picture's transparency, radius rounds its corners (px); mask a PPMASK1 file (ppc.h) or NULL. */
 enum { PP_COVER_JOB_OK, PP_COVER_JOB_NONE, PP_COVER_JOB_FAIL, PP_COVER_JOB_LOST };
 void pp_media_cover_hook(void (*done)(int id, int result, unsigned ms, unsigned long bytes));
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst,
-                       const char *mask);
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, int alpha, int radius, const char *src,
+                       const char *dst, const char *mask);
 int pp_media_cover_busy(void);
 /* 1 while a clip is asked for or plays: the cover cache waits. */
 int pp_media_cover_paused(void);

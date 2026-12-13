@@ -2389,7 +2389,8 @@ static void shelf_plan(const struct shelf_view *v)
 	const int masked = (e->e[SHF_E_FLAGS] & SHF_MASK) != 0;
 	struct pp_cover_spec spec = { e->e[SHF_E_FIT], e->e[SHF_E_ANCHOR], e->e[SHF_E_WIN_W], e->e[SHF_E_WIN_H],
 	                              e->e[SHF_E_WIN_W + 1], e->e[SHF_E_WIN_H + 1], v->sv->v[SHF_MAX_ASPECT],
-	                              masked ? (uint32_t)e->e[SHF_E_MASK_HASH] : 0 };
+	                              masked ? (uint32_t)e->e[SHF_E_MASK_HASH] : 0, e->e[SHF_E_SOURCE], e->e[SHF_E_RADIUS],
+	                              shf_cover_alpha(e) };
 	const int media = atomic_load(&d->media_ready);
 	if (g_plan.d == d && g_plan.media == media && g_plan.n == v->n && !memcmp(&g_plan.spec, &spec, sizeof spec)) {
 		pp_covers_select(v->sel);
@@ -2422,9 +2423,21 @@ static void shelf_plan(const struct shelf_view *v)
 		const char *name = d->list.pool + d->list.items[i].off;
 		(void)view_name(i, &shown, &is_dir);
 		char rel[PP_MEDIA_PATH], pic[PP_MEDIA_PATH] = "";
+		int is_label = 0;
 		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", name);
-		if (!is_dir && media && (size_t)i < d->media.count) media_path(d, d->media.art[i], pic, sizeof pic);
-		pp_covers_plan_item(i, rel, is_dir ? "" : pic);
+		if (!is_dir && media && (size_t)i < d->media.count) { /* the first of the source's pictures the game has */
+			const uint32_t art = d->media.art[i], label = d->media.label[i];
+			uint32_t rel = art;
+			switch (spec.source) {
+			case SHF_SOURCE_LABEL: rel = label; break;
+			case SHF_SOURCE_LABEL_BOXART: rel = label ? label : art; break;
+			case SHF_SOURCE_BOXART_LABEL: rel = art ? art : label; break;
+			default: break;
+			}
+			is_label = rel && rel == label;
+			media_path(d, rel, pic, sizeof pic);
+		}
+		pp_covers_plan_item(i, rel, is_dir ? "" : pic, is_label);
 	}
 	if (mask) {
 		const int w = spec.win_w, h = spec.win_h, x0 = e->e[SHF_E_COVER_X], y0 = e->e[SHF_E_COVER_Y];
@@ -2532,28 +2545,21 @@ int pp_ui_shelf_settled(void)
 	}
 	if (!shelf_on()) return 1;
 	cr_chrome_request();
-	return g_plan.d == ui.stack[ui.depth - 1] && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
+	/* The folder's media index in and the plan made from it: until then the covers have no pictures to be made from. */
+	const struct pp_dir *d = ui.stack[ui.depth - 1];
+	const int media = atomic_load(&d->media_ready);
+	if (d->list.media_dirs && (!media || g_plan.media != media)) return 0;
+	return g_plan.d == d && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
 }
 
 void pp_ui_art_rect(int *x, int *y, int *w, int *h)
 {
-	if (shelf_on()) {
-		struct shelf_view v;
-		shelf_view_of(&v);
-		if (shelf_window(&v, x, y, w, h) == 0) return;
-	}
 	*x = PANE_X; *y = PANE_Y; *w = PANE_W; *h = PANE_H;
 }
 
 /* The picture, centred, over the area's colour. */
 void pp_ui_draw_art(void)
 {
-	if (shelf_on()) {
-		struct shelf_view v;
-		shelf_view_of(&v);
-		shelf_draw_clip(&v);
-		return;
-	}
 	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, ROLE.panel);
 	const struct pp_image *img = pp_media_current();
 	if (!img || img->w > PANE_W || img->h > PANE_H) return;
@@ -2589,19 +2595,7 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->art[0] = w->video[0] = w->near_art[0][0] = w->near_art[1][0] = 0;
 	w->saver = w->box_w = w->box_h = w->volume = 0;
 	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active()) return 0;
-	if (shelf_on()) { /* the clip only, in the selected cover's window: the covers come from the cover cache */
-		struct pp_dir *d = ui.stack[ui.depth - 1];
-		struct shelf_view v;
-		shelf_view_of(&v);
-		int x, y;
-		w->active = 1;
-		w->dir = d;
-		w->index = v.sel;
-		if (shelf_window(&v, &x, &y, &w->box_w, &w->box_h) || !atomic_load(&d->media_ready) || (size_t)v.sel >= d->media.count) return 1;
-		media_path(d, d->media.video[v.sel], w->video, sizeof w->video);
-		return 1;
-	}
-	if (!split_view()) return 0;
+	if (shelf_on() || !split_view()) return 0; /* the Shelf: no art area and no clips (its covers come from the cover cache) */
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	int *sel, *top;
 	view_cursor(&sel, &top);

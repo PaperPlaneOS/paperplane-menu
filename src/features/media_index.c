@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: which game in a folder has box art or a clip. */
+/* PaperPlane menu: which game in a folder has box art, a clip or a label scan. */
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +22,7 @@ struct where {
 	unsigned dir;
 	const char *folder;
 	const char *const exts[4];
-	int kind; /* 0 picture, 1 clip */
+	int kind; /* 0 picture, 1 clip, 2 label */
 };
 
 /* The order is the rule in media_index.h. rank = position here * 4 + the extension's place. */
@@ -31,7 +31,9 @@ static const struct where g_where[] = {
 	{ MD_MEDIA, ".media", { "png", NULL }, 0 },
 	{ MD_VIDEO, "video", { "mp4", NULL }, 1 },
 	{ MD_VIDEOS, ".videos", { "mp4", NULL }, 1 },
+	{ MD_LABELS, "labels", { "png", "jpg", "jpeg", NULL }, 2 },
 };
+#define KINDS 3
 
 struct buf {
 	char *p;
@@ -128,12 +130,13 @@ static const struct cand *find(const struct list *l, const char *key, size_t len
 int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out)
 {
 	struct buf pool = { NULL, 0, 0 };
-	struct list lists[2] = { { NULL, 0, 0 }, { NULL, 0, 0 } };
+	struct list lists[KINDS] = { { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 } };
 	memset(out, 0, sizeof *out);
 	out->count = l->count;
 	out->art = calloc(l->count ? l->count : 1, sizeof *out->art);
 	out->video = calloc(l->count ? l->count : 1, sizeof *out->video);
-	if (!out->art || !out->video) goto oom;
+	out->label = calloc(l->count ? l->count : 1, sizeof *out->label);
+	if (!out->art || !out->video || !out->label) goto oom;
 
 	/* Names first, so that the pool does not move once the candidates point into it. */
 	struct { long rel; int kind, rank; } *seen = NULL;
@@ -176,7 +179,7 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		if (add_cand(&lists[seen[i].kind], c) < 0) { free(seen); goto oom; }
 	}
 	free(seen);
-	for (int k = 0; k < 2; k++) qsort(lists[k].c, lists[k].n, sizeof *lists[k].c, cand_cmp);
+	for (int k = 0; k < KINDS; k++) qsort(lists[k].c, lists[k].n, sizeof *lists[k].c, cand_cmp);
 
 	for (size_t i = 0; i < l->count; i++) {
 		const struct pp_item *it = &l->items[i];
@@ -184,12 +187,15 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		const char *name = l->pool + it->off;
 		const struct cand *a = find(&lists[0], name, it->shown);
 		const struct cand *v = find(&lists[1], name, it->shown);
+		const struct cand *b = find(&lists[2], name, it->shown);
 		if (a) { out->art[i] = a->rel + 1; out->n_art++; }
 		if (v) { out->video[i] = v->rel + 1; out->n_video++; }
+		if (b) { out->label[i] = b->rel + 1; out->n_label++; }
 	}
-	free(lists[0].c);
-	free(lists[1].c);
-	lists[0].c = lists[1].c = NULL;
+	for (int k = 0; k < KINDS; k++) {
+		free(lists[k].c);
+		lists[k].c = NULL;
+	}
 	/* Ports: the scripts without a picture of the user's get their port's own (port_art.h). The candidates above
 	 * point into the pool, so this comes after them: the pool may move now. */
 	if (l->media_dirs & MD_PORT_DIRS) {
@@ -199,11 +205,11 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 	out->pool = pool.p;
 	return 0;
 oom:
-	free(lists[0].c);
-	free(lists[1].c);
+	for (int k = 0; k < KINDS; k++) free(lists[k].c);
 	free(pool.p);
 	free(out->art);
 	free(out->video);
+	free(out->label);
 	memset(out, 0, sizeof *out);
 	return -1;
 }
@@ -212,6 +218,7 @@ void pp_media_index_free(struct pp_media_index *ix)
 {
 	free(ix->art);
 	free(ix->video);
+	free(ix->label);
 	free(ix->pool);
 	memset(ix, 0, sizeof *ix);
 }

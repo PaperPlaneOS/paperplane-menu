@@ -38,10 +38,11 @@ static uint64_t now_ms(void)
 struct plan {
 	int gen;
 	char sys[32];
-	char folder[64];      /* the size folder (shf_cache_folder) */
+	char folder[96];      /* the size folder (shf_cache_folder) */
 	struct pp_cover_spec spec;
 	int n;
 	uint32_t *rel, *pic;  /* offsets in pool, 0: none (pic) */
+	uint8_t *lab;         /* 1: the item's picture is a label scan (made with shf_label_fit, its transparency kept) */
 	char *pool;
 	size_t pool_len, pool_cap;
 	uint8_t *mask;        /* spec.mask_hash: the window's alpha, win_w x win_h; written to mask_path by the thread */
@@ -122,60 +123,7 @@ int pp_covers_order(int sel, int n, int k)
 	return sel - both - rest >= 0 ? sel - both - rest : -1;
 }
 
-int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *dst)
-{
-	memset(dst, 0, sizeof *dst);
-	if (!src->px || dw < 1 || dh < 1) return -1;
-	dst->px = malloc((size_t)dw * dh * 4);
-	dst->span = malloc((size_t)dh * 2 * sizeof *dst->span);
-	if (!dst->px || !dst->span) {
-		pp_img_free(dst);
-		return -1;
-	}
-	dst->w = dw;
-	dst->h = dh;
-	dst->opaque = src->opaque;
-	const int sw = src->w, sh = src->h;
-	/* Each target pixel: the source pixels it covers, weighted by the area covered, in 1/256 steps. */
-	for (int y = 0; y < dh; y++) {
-		const int y0 = (int)((int64_t)y * sh * 256 / dh), y1 = (int)((int64_t)(y + 1) * sh * 256 / dh);
-		for (int x = 0; x < dw; x++) {
-			const int x0 = (int)((int64_t)x * sw * 256 / dw), x1 = (int)((int64_t)(x + 1) * sw * 256 / dw);
-			uint64_t a = 0, r = 0, g = 0, b = 0, wsum = 0;
-			for (int sy = y0 >> 8; sy < (y1 + 255) >> 8 && sy < sh; sy++) {
-				int wy = (sy + 1) * 256 < y1 ? (sy + 1) * 256 : y1;
-				wy -= sy * 256 > y0 ? sy * 256 : y0;
-				if (wy <= 0) continue;
-				const uint32_t *row = src->px + (size_t)sy * sw;
-				for (int sx = x0 >> 8; sx < (x1 + 255) >> 8 && sx < sw; sx++) {
-					int wx = (sx + 1) * 256 < x1 ? (sx + 1) * 256 : x1;
-					wx -= sx * 256 > x0 ? sx * 256 : x0;
-					if (wx <= 0) continue;
-					const uint64_t wgt = (uint64_t)wx * (uint64_t)wy;
-					const uint32_t p = row[sx];
-					a += (p >> 24) * wgt;
-					r += ((p >> 16) & 255) * wgt;
-					g += ((p >> 8) & 255) * wgt;
-					b += (p & 255) * wgt;
-					wsum += wgt;
-				}
-			}
-			if (!wsum) wsum = 1;
-			/* Premultiplied: every channel averaged alike (a masked cover's clear pixels stay clear). */
-			dst->px[(size_t)y * dw + x] = (src->opaque ? 0xFF000000u : (uint32_t)((a + wsum / 2) / wsum) << 24) |
-			                              (uint32_t)((r + wsum / 2) / wsum) << 16 | (uint32_t)((g + wsum / 2) / wsum) << 8 |
-			                              (uint32_t)((b + wsum / 2) / wsum);
-		}
-		/* Each row's first and last pixel that is not wholly clear, as pp_img_from keeps them. */
-		const uint32_t *row = dst->px + (size_t)y * dw;
-		int lo = 0, hi = dw;
-		while (lo < hi && !row[lo]) lo++;
-		while (hi > lo && !row[hi - 1]) hi--;
-		dst->span[2 * y] = (int16_t)lo;
-		dst->span[2 * y + 1] = (int16_t)hi;
-	}
-	return 0;
-}
+int pp_covers_shrink(const struct pp_img *src, int dw, int dh, struct pp_img *dst) { return pp_img_scale(src, dw, dh, 0, dst); }
 
 /* ---- plan building (UI thread) ---- */
 
@@ -201,6 +149,7 @@ static void plan_free(struct plan *p)
 	if (!p) return;
 	free(p->rel);
 	free(p->pic);
+	free(p->lab);
 	free(p->pool);
 	free(p->checked);
 	free(p->failed);
@@ -216,25 +165,36 @@ void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int
 	struct plan *p = g_building;
 	snprintf(p->sys, sizeof p->sys, "%s", sys);
 	p->spec = *spec;
-	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, spec->mask_hash, p->folder, sizeof p->folder))
+	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, spec->mask_hash, spec->radius,
+	                     spec->alpha, spec->source, p->folder, sizeof p->folder))
 		p->folder[0] = 0;
 	p->n = n > 0 ? n : 0;
 	p->rel = calloc((size_t)p->n + 1, sizeof *p->rel);
 	p->pic = calloc((size_t)p->n + 1, sizeof *p->pic);
+	p->lab = calloc((size_t)p->n + 1, 1);
 	p->checked = calloc((size_t)p->n + 1, 1);
 	p->failed = calloc((size_t)p->n + 1, 1);
-	if (!p->rel || !p->pic || !p->checked || !p->failed) {
+	if (!p->rel || !p->pic || !p->lab || !p->checked || !p->failed) {
 		plan_free(p);
 		g_building = NULL;
 	}
 }
 
-void pp_covers_plan_item(int i, const char *rel, const char *pic)
+void pp_covers_plan_item(int i, const char *rel, const char *pic, int is_label)
 {
 	struct plan *p = g_building;
 	if (!p || i < 0 || i >= p->n) return;
 	p->rel[i] = pool_add(p, rel);
 	p->pic[i] = pic && *pic ? pool_add(p, pic) : 0;
+	p->lab[i] = p->pic[i] && is_label;
+}
+
+/* The fit item i's cover is made with: a label scan's, else the spec's. */
+static int item_fit(const struct plan *p, int i) { return p->lab[i] ? shf_label_fit(p->spec.fit) : p->spec.fit; }
+/* The anchor item i's cover is placed by: a label scan's, else the spec's. */
+static int item_anchor(const struct plan *p, int i)
+{
+	return p->lab[i] ? shf_label_anchor(p->spec.fit, p->spec.anchor) : p->spec.anchor;
 }
 
 static void *thread_main(void *arg);
@@ -398,7 +358,7 @@ static struct ring *ring_take(void)
 
 const struct pp_cover *pp_covers_get(int i)
 {
-	static struct pp_cover none = { PP_COVER_NONE, { 0 }, { 0 }, 0 }, wait = { PP_COVER_WAIT, { 0 }, { 0 }, 0 };
+	static struct pp_cover none = { PP_COVER_NONE, { 0 }, { 0 }, 0, 0, 0 }, wait = { PP_COVER_WAIT, { 0 }, { 0 }, 0, 0, 0 };
 	struct plan *p = g_plan;
 	if (!p || i < 0 || i >= p->n) return &none;
 	if (!p->pic[i]) return &none;
@@ -581,7 +541,8 @@ int pp_covers_tick(void)
 		pthread_mutex_unlock(&g_lock);
 		return news;
 	}
-	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[s->fit], shf_words_anchor[s->anchor], p->pool + p->pic[w.item] - 1, dst,
+	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[item_fit(p, w.item)], shf_words_anchor[item_anchor(p, w.item)],
+	                       s->alpha || p->lab[w.item], s->radius, p->pool + p->pic[w.item] - 1, dst,
 	                       s->mask_hash ? p->mask_path : NULL) == 0) {
 		g_out.id = id;
 		g_out.gen = w.gen;
@@ -690,22 +651,27 @@ static void do_read(struct ring *r, const struct plan *p)
 	if (b && !ppc_head_read(b, (uint64_t)size, &h) && stamp_ok(&h, src)) {
 		if (h.flags & PPC_NONE) {
 			state = R_NONE;
-		} else if (!pp_img_from(&r->c.sel, b + PPC_HEAD, (size_t)size - PPC_HEAD) && (r->c.sel.opaque || p->spec.mask_hash)) {
+		} else if (!pp_img_from(&r->c.sel, b + PPC_HEAD, (size_t)size - PPC_HEAD) &&
+		           (r->c.sel.opaque || p->spec.mask_hash || p->spec.alpha || (r->item < p->n && p->lab[r->item]))) {
 			const struct pp_cover_spec *s = &p->spec;
+			const int fit = r->item < p->n ? item_fit(p, r->item) : s->fit;
 			int dh = s->side_h, dw = s->side_w;
-			if (s->fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)r->c.sel.w * dh * 2 + r->c.sel.h) / (2 * r->c.sel.h));
-			else if (s->fit == SHF_FIT_FIT) { /* the fitted picture at the side scale */
+			r->c.fit = fit;
+			r->c.anchor = r->item < p->n ? item_anchor(p, r->item) : s->anchor;
+			if (fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)r->c.sel.w * dh * 2 + r->c.sel.h) / (2 * r->c.sel.h));
+			else if (fit == SHF_FIT_FIT || fit == SHF_FIT_CONTAIN) { /* the fitted picture at the side scale */
 				dw = (int)(((int64_t)r->c.sel.w * s->side_w * 2 + s->win_w) / (2 * s->win_w));
 				dh = (int)(((int64_t)r->c.sel.h * s->side_h * 2 + s->win_h) / (2 * s->win_h));
 			}
 			if (dw < 1) dw = 1;
 			if (dh < 1) dh = 1;
-			if (!pp_covers_shrink(&r->c.sel, dw, dh, &r->c.side)) {
+			if (!pp_covers_shrink(&r->c.sel, dw, dh, &r->c.side) && pp_img_core(&r->c.sel) == 0 && pp_img_core(&r->c.side) == 0) {
 				state = R_READY;
 				r->c.state = PP_COVER_READY;
 				r->c.ready_ms = now_ms();
 			} else {
 				pp_img_free(&r->c.sel);
+				pp_img_free(&r->c.side);
 			}
 		} else {
 			pp_img_free(&r->c.sel);
@@ -929,14 +895,15 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 	}
 }
 
-/* Files' change below Roms: rel is "<SYS>/<path>". The game's .ppc (a picture in boxart/ or .media/: its game's), or a
- * folder's, in every size folder. */
+/* Files' change below Roms: rel is "<SYS>/<path>". The game's .ppc (a picture in boxart/, .media/ or labels/: its
+ * game's), or a folder's, in every size folder. */
 static void forget_now(const char *rel)
 {
 	char game[PP_MEDIA_PATH], root[PP_MEDIA_PATH], path[PP_MEDIA_PATH * 2];
 	snprintf(game, sizeof game, "%s", rel);
 	char *media = strstr(game, "/boxart/");
 	if (!media) media = strstr(game, "/.media/");
+	if (!media) media = strstr(game, "/labels/");
 	if (media) memmove(media, strchr(media + 1, '/'), strlen(strchr(media + 1, '/')) + 1);
 	cache_root(root, sizeof root);
 	DIR *d = opendir(root);

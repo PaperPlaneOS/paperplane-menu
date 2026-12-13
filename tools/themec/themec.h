@@ -6,8 +6,9 @@
  *
  * What it refuses (the theme cannot be chosen): a format above its own, a colour pair under the readability rules,
  * a size limit broken, a source it cannot read; per screen size, a home view whose parts do not fit or overlap, or
- * a Shelf whose carts and lines do not fit between the bars (that size only). Everything else degrades to defaults with a warning in the report: unknown keys, bad values,
- * missing pictures. */
+ * a Shelf whose carts, lines and slot strip do not fit between the bars or whose strip meets the lines (that size
+ * only). Everything else degrades to defaults with a warning in the report: unknown keys, bad values, missing
+ * pictures. */
 #ifndef THEMEC_H
 #define THEMEC_H
 

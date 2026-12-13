@@ -32,6 +32,7 @@ unsigned pp_media_dir_kind(const char *name)
 	if (!strcasecmp(name, "video")) return MD_VIDEO;
 	if (!strcasecmp(name, ".media")) return MD_MEDIA;
 	if (!strcasecmp(name, ".videos")) return MD_VIDEOS;
+	if (!strcasecmp(name, "labels")) return MD_LABELS;
 	return 0;
 }
 

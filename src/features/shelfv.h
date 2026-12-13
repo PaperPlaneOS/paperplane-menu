@@ -34,6 +34,8 @@
 /* The pack's items of the Shelf (themepack.h). {key} an entry's frame_key, label_key or slot_key; {size} "sel" (the
  * selected cart) or "side" (the others, shf side scale). */
 #define THM_ITEM_SHELF "shelf"
+/* Frames, overlays, masks and labels are in the pack at the selected size only: the menu makes each side copy from it
+ * when first asked for (shf_side_size, on the theme loader's thread). */
 #define THM_ITEM_FRAME "frame/%s/%s"     /* PPIMGZ1 with alpha: the frame at the selected or the side size */
 #define THM_ITEM_LABEL "label/%s/%s"     /* PPIMGZ1: the default label, filling the cover window at that size */
 #define THM_ITEM_OVERLAY "overlay/%s/%s" /* PPIMGZ1 with alpha: drawn over the cover (and a clip), the frame's size */
@@ -45,7 +47,10 @@
 #define SHF_SIZE_SIDE "side"
 
 /* The words of the Shelf's keys, each list in its enum's order (theme.txt values). */
-enum { SHF_FIT_FILL, SHF_FIT_FIT, SHF_FIT_NATURAL, SHF_FIT_COUNT };       /* shelf.cover.fit, frame.<SYS>.fit */
+/* shelf.cover.fit, frame.<SYS>.fit: fill (cropped to the window), fit (whole, the panel colour round it), natural
+ * (bare covers: their own shape at the window's height), contain (whole, as large as fits the window, placed by the
+ * anchor; the frame or what is under the cart shows round it). */
+enum { SHF_FIT_FILL, SHF_FIT_FIT, SHF_FIT_NATURAL, SHF_FIT_CONTAIN, SHF_FIT_COUNT };
 enum { SHF_ANCHOR_CENTRE, SHF_ANCHOR_TOP, SHF_ANCHOR_COUNT };            /* shelf.cover.anchor, frame.<SYS>.anchor */
 enum { SHF_LEDGE_LINE, SHF_LEDGE_NONE, SHF_LEDGE_COUNT };                /* shelf.ledge */
 enum { SHF_MARKER_BAR, SHF_MARKER_NONE, SHF_MARKER_COUNT };              /* shelf.marker */
@@ -53,6 +58,10 @@ enum { SHF_LAUNCH_FADE, SHF_LAUNCH_INSERT, SHF_LAUNCH_ZOOM, SHF_LAUNCH_COUNT }; 
 enum { SHF_DIR_DOWN, SHF_DIR_UP, SHF_DIR_COUNT };                        /* shelf.launch.dir */
 enum { SHF_EASE_LINEAR, SHF_EASE_IN, SHF_EASE_OUT, SHF_EASE_IN_OUT, SHF_EASE_COUNT }; /* shelf.launch.ease */
 enum { SHF_RETURN_NONE, SHF_RETURN_EJECT, SHF_RETURN_COUNT };            /* shelf.return */
+/* shelf.cover.source, frame.<SYS>.source: the pictures a cover is made from, in order of preference (the label scan
+ * in labels/, the box art), as one of these lists. A cover made from a label scan is never cropped: it is made with
+ * shf_label_fit of the entry's fit. */
+enum { SHF_SOURCE_BOXART, SHF_SOURCE_LABEL, SHF_SOURCE_LABEL_BOXART, SHF_SOURCE_BOXART_LABEL, SHF_SOURCE_COUNT };
 extern const char *const shf_words_fit[SHF_FIT_COUNT];
 extern const char *const shf_words_anchor[SHF_ANCHOR_COUNT];
 extern const char *const shf_words_ledge[SHF_LEDGE_COUNT];
@@ -61,6 +70,26 @@ extern const char *const shf_words_launch[SHF_LAUNCH_COUNT];
 extern const char *const shf_words_dir[SHF_DIR_COUNT];
 extern const char *const shf_words_ease[SHF_EASE_COUNT];
 extern const char *const shf_words_return[SHF_RETURN_COUNT];
+extern const char *const shf_words_source[SHF_SOURCE_COUNT]; /* "boxart", "label", "label, boxart", "boxart, label" */
+/* A shelf.cover.source value ("label, boxart": the words with commas, spaces round them ignored): its SHF_SOURCE_*,
+ * or -1. Pure. */
+int shf_source_of(const char *value);
+/* The fit a label scan's cover is made with: natural stays natural, anything else contain. Pure. */
+int shf_label_fit(int fit);
+/* Where a label scan's cover sits in its window: the entry's anchor where the label keeps the entry's fit (contain,
+ * natural), else centred (the anchor of a fill or fit entry is its box art's crop). Pure. */
+int shf_label_anchor(int fit, int anchor);
+/* frame.<SYS>.label.align: the default label's text. */
+enum { SHF_ALIGN_CENTRE, SHF_ALIGN_LEFT, SHF_ALIGN_COUNT };
+extern const char *const shf_words_align[SHF_ALIGN_COUNT];
+/* frame.<SYS>.label.text, SHF_E_LABEL_TEXT: 0 the text role or the background role, whichever reads better on the
+ * label; SHF_TEXT_RGB | rrggbb a colour; SHF_TEXT_ROLE | n a colour role, shf_words_text_role[n]. */
+#define SHF_TEXT_RGB 0x01000000
+#define SHF_TEXT_ROLE 0x02000000
+enum { SHF_ROLE_TEXT, SHF_ROLE_TEXT_DIM, SHF_ROLE_BACKGROUND, SHF_ROLE_PANEL, SHF_ROLE_ACCENT, SHF_ROLE_SELECTED_TEXT, SHF_ROLE_COUNT };
+extern const char *const shf_words_text_role[SHF_ROLE_COUNT];
+/* The largest corner radius, px (frame.<SYS>.label.radius, shelf.cover.radius). */
+#define SHF_RADIUS_MAX 255
 
 /* The launch motion's length, ms: the converter clamps shelf.launch.ms into this (it never delays a game: the motion
  * runs while the game starts, main.c). The return motion's. */
@@ -79,6 +108,8 @@ extern const char *const shf_words_return[SHF_RETURN_COUNT];
 #define SHF_MASK 16
 /* SHF_Y, SHF_LAUNCH_DISTANCE, SHF_SLOT_Y not given: the menu places them (shf_place). */
 #define SHF_AUTO (-1)
+/* SHF_SLOT_Y: shelf.slot.y = bottom, the slot strip right above the footer at each text size (shf_place). */
+#define SHF_SLOT_BOTTOM (-2)
 
 enum shf_v {
 	SHF_FRAME_W,          /* shelf.frame.w: the selected frame's width (the converter scales frames to it) */
@@ -98,9 +129,12 @@ enum shf_v {
 	SHF_LAUNCH_EASE,      /* SHF_EASE_* */
 	SHF_RETURN,           /* SHF_RETURN_* (an entry holds its own, resolved) */
 	SHF_RETURN_MS,        /* SHF_RETURN_MS_MIN..MAX */
-	SHF_SLOT_Y,           /* shelf.slot.y: the slot strip's top, px; SHF_AUTO: below the row (shf_place) */
+	SHF_SLOT_Y,           /* shelf.slot.y: the slot strip's top, px; SHF_AUTO: below the row; SHF_SLOT_BOTTOM: above
+	                         the footer (shf_place) */
 	SHF_SLOT,             /* SHF_SLOT_* bits: which of shelf.slot.back/.front/.plugged the pack holds */
-	SHF_SLOT_H,           /* the slot strips' height at this size, px (0: none) */
+	SHF_SLOT_H,           /* the tallest slot strip at this size, the systems' own included, px (0: none) */
+	SHF_SOURCE,           /* shelf.cover.source: SHF_SOURCE_* (an entry holds its own, resolved) */
+	SHF_NEAREST,          /* frame.scale = nearest: 1, the side pictures are made by the nearest pixel; 0 area average */
 	SHF_COUNT
 };
 
@@ -115,9 +149,19 @@ enum shf_e {
 	SHF_E_COVER_X = SHF_E_FRAME_H + 2, SHF_E_COVER_Y = SHF_E_COVER_X + 2, /* the window's place in the frame [size] */
 	SHF_E_LAUNCH = SHF_E_COVER_Y + 2, /* resolved: frame.<SYS>.launch, else shelf.launch (SHF_LAUNCH_*) */
 	SHF_E_RETURN,         /* resolved: frame.<SYS>.return, else shelf.return (SHF_RETURN_*) */
+	SHF_E_SOURCE,         /* resolved: frame.<SYS>.source, else _default's with _default's frame, else shelf.cover.source */
 	SHF_E_MASK_HASH,      /* SHF_MASK: FNV-1a (32 bit) of the mask's window part at the selected size (8-bit alpha, row
 	                         by row): a changed mask makes a new cover cache folder; 0 without a mask */
-	SHF_E_COUNT
+	SHF_E_RADIUS,         /* [size] resolved: frame.<SYS>.label.radius scaled with the frame, else shelf.cover.radius: the
+	                         rounding of the cover's, the default label's and a clip's corners, px, at most half the window's
+	                         shorter side; 0 square */
+	SHF_E_LABEL_TEXT = SHF_E_RADIUS + 2, /* the label entry's frame.<SYS>.label.text: 0, SHF_TEXT_RGB | rgb, SHF_TEXT_ROLE | n */
+	SHF_E_LABEL_ALIGN,    /* the label entry's frame.<SYS>.label.align: SHF_ALIGN_* */
+	SHF_E_LABEL_AREA_X,   /* [size] the label entry's frame.<SYS>.label.area: where the default label's text goes, in the
+	                         window (px); w 0: the whole window */
+	SHF_E_LABEL_AREA_Y = SHF_E_LABEL_AREA_X + 2, SHF_E_LABEL_AREA_W = SHF_E_LABEL_AREA_Y + 2,
+	SHF_E_LABEL_AREA_H = SHF_E_LABEL_AREA_W + 2,
+	SHF_E_COUNT = SHF_E_LABEL_AREA_H + 2
 };
 
 struct shf_entry {
@@ -157,7 +201,8 @@ extern const struct shf_bars shf_bars_at_step[3];
  * top), the body font's line line_h, for carts of the tallest selected height tall (frame or window, border
  * included): the selected cart's top, the ledge's line, the name's and the place's lines (each line_h high; -1 when
  * not drawn), the slot strip's top. Values given win (SHF_Y, SHF_SLOT_Y); otherwise the cart, the ledge and the two
- * lines are centred between the bars, and the slot goes right under the lines. Pure. */
+ * lines are centred between the bars, and the slot goes right under the lines; with SHF_SLOT_BOTTOM the slot strip
+ * (SHF_SLOT_H high) sits on the footer and the rest is centred between the title bar and the strip. Pure. */
 struct shf_geo { int cart_y, ledge_y, name_y, place_y, slot_y, bottom; };
 void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, int line_h, int tall, struct shf_geo *out);
 /* The ledge's height (SHF_LEDGE_LINE) and the gaps the placement uses, px. */
@@ -165,9 +210,22 @@ void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, in
 #define SHF_LINE_GAP 8
 
 /* The cover cache's size folder for an entry's selected window (covers.c, the media helper's request): e.g.
- * "259x146-fill-centre", "natural-202-1.8", with a mask "200x200-fill-centre-m1a2b3c4d" (mask_hash, 0 none). 0, or -1
- * when out does not hold it. */
-int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, char *out, size_t len);
+ * "259x146-fill-centre", "natural-202-1.8", with a mask "200x200-fill-centre-m1a2b3c4d" (mask_hash, 0 none), with
+ * rounded corners "-r8" (radius), with covers keeping their pictures' transparency "-a" (alpha), with a source other
+ * than the box art alone "259x146-fill-top-label-contain-centre-boxart" (covers from other pictures never share a
+ * folder; the label scans' fit and placement, shf_label_fit and shf_label_anchor, named where they are not the
+ * folder's). 0, or -1 when out does not hold it. */
+int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, int radius, int alpha,
+                     int source, char *out, size_t len);
+/* Whether an entry's covers keep their pictures' transparency (premultiplied alpha in the cache): bare covers, masked
+ * ones, contain and rounded ones (what is under the cart shows round them); else they are made opaque (over black).
+ * Covers made from label scans always keep it. Pure. */
+int shf_cover_alpha(const struct shf_entry *e);
+/* The side size of a Shelf picture made on the device from its selected one: name a "frame/", "overlay/", "mask/" or
+ * "label/" item ending "/side", sel_w x sel_h the selected picture's size. Frames, overlays and masks: the side frame
+ * of an entry drawing that frame; labels: the side window of an entry drawing that label (natural: the selected
+ * label's shape at the side window's height). 0 with *w, *h set, or -1 (not such an item, or no entry uses it). Pure. */
+int shf_side_size(const struct shf_values *s, const char *name, int sel_w, int sel_h, int *w, int *h);
 /* FNV-1a (32 bit) of n bytes: SHF_E_MASK_HASH. */
 uint32_t shf_fnv1a(const uint8_t *b, size_t n);
 

@@ -118,8 +118,13 @@ void pp_sw_exit_end(void);
 int pp_sw_exit_fade_from(pp_px *under, pp_px *over);
 /* A launch's motion first (the Shelf's insert or zoom, shelf.h), then the fade: draw(under, elapsed) makes each
  * frame for ms, then the fade runs from its last frame over SW_FADE_MS, to black or to over. under is kept and
- * freed as pp_sw_exit_fade_from's. Host tests: PP_MOTION_FREEZE_MS holds it at that many ms. */
-int pp_sw_exit_motion(pp_px *under, int ms, void (*draw)(const pp_px *under, int elapsed_ms), pp_px *over);
+ * freed as pp_sw_exit_fade_from's. draw changes pp_frame (the last frame shown) only where something moves, and
+ * rect (NULL: the whole screen) says where. Host tests: PP_MOTION_FREEZE_MS holds it at that many ms. */
+int pp_sw_exit_motion(pp_px *under, int ms, void (*draw)(const pp_px *under, int elapsed_ms),
+                      int (*rect)(int *x, int *y, int *w, int *h), pp_px *over);
+/* After pp_sw_exit_draw: 1 with the part of the screen that frame changed when it was a motion's frame that changed
+ * only part of it (the copy to the panel can be that part), else 0. */
+int pp_sw_exit_rect(int *x, int *y, int *w, int *h);
 /* The fade's picture to end on (as pp_sw_exit_fade_from's over) for a fade already held (Y on Recent games); freed at
  * once when no fade is held. */
 void pp_sw_exit_over(pp_px *over);

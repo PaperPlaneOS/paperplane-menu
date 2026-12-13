@@ -9,8 +9,9 @@
  *   waitart             until the art area shows a picture or a clip frame
  *   waitclip            until a clip frame is on screen
  *   waitfiles           until the Files screen has nothing running
- *   waitshelf           until the theme's values are in and, in the Shelf, its pictures in, its covers read
- *                       or made (shelf.h, covers.h) and nothing moving (at once on another screen)
+ *   waitshelf           until the theme's values are in and, in the Shelf, its pictures in, the folder's media
+ *                       index in, its covers read or made (shelf.h, covers.h) and nothing moving (at once on another
+ *                       screen)
  *   waitswitcher        until Recent games is open with its list, frames and pictures in (switcher.h)
  *   waittheme           until the Art Book Next screen has every picture and font in and nothing moves, and
  *                       a theme's background picture and title font are in once wanted (ui.h)

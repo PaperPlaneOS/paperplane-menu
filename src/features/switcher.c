@@ -82,6 +82,8 @@ static struct {
 	int held, hide, kind; /* kind: 1 zoom, 2 fade (a motion first, when motion_ms) */
 	int motion_ms, dipped;  /* a launch's motion (pp_sw_exit_motion): its length; its last frame is under */
 	void (*motion)(const pp_px *under, int elapsed_ms);
+	int (*motion_rect)(int *x, int *y, int *w, int *h);
+	int part;               /* the last frame drawn was a motion frame that changed only motion_rect's part */
 	float off;
 	const struct pp_resume_screen *pic;
 	pp_px *under, border; /* the selected picture's border colour when the exit began */
@@ -941,12 +943,19 @@ int pp_sw_exit_running(void)
 	return (freeze() && !g_exit.motion_ms) || exit_t() < 1;
 }
 
-int pp_sw_exit_motion(pp_px *under, int ms, void (*draw)(const pp_px *under, int elapsed_ms), pp_px *over)
+int pp_sw_exit_motion(pp_px *under, int ms, void (*draw)(const pp_px *under, int elapsed_ms),
+                      int (*rect)(int *x, int *y, int *w, int *h), pp_px *over)
 {
 	if (pp_sw_exit_fade_from(under, over)) return -1;
 	g_exit.motion_ms = ms > 0 ? ms : 1;
 	g_exit.motion = draw;
+	g_exit.motion_rect = rect;
 	return 0;
+}
+
+int pp_sw_exit_rect(int *x, int *y, int *w, int *h)
+{
+	return g_exit.part && g_exit.motion_rect && g_exit.motion_rect(x, y, w, h);
 }
 
 /* c at k / 256 of its brightness. */
@@ -985,11 +994,13 @@ static void dim_run(int y, int x0, int x1, unsigned k)
 
 void pp_sw_exit_draw(void)
 {
+	g_exit.part = 0;
 	if (!g_exit.under) return;
 	if (g_exit.motion_ms && !g_exit.dipped) {
 		const int el = exit_elapsed();
 		if (el < g_exit.motion_ms) { /* the motion's frame */
 			g_exit.motion(g_exit.under, el);
+			g_exit.part = 1;
 			return;
 		}
 		/* Its last frame, which the dip then fades from. */

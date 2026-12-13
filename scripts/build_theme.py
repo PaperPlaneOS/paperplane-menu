@@ -49,6 +49,10 @@ SIZES = {
     "rk3326": [(720, 540), (640, 480)],
     "h700": [(720, 540), (720, 480), (640, 480), (720, 720), (854, 480), (960, 720), (1024, 768)],
 }
+# Built and checked (the menu's layout check and the references cover every H700 panel size) but not shipped: no
+# device has this size. A screen without its theme's pack shows Hangar (the theme is refused: there is no nearest-size
+# pack); shipping it again is taking it out of this set.
+NOT_SHIPPED = {(854, 480)}
 # The Chinese atlases (the converter's --cjk): Noto Sans SC Medium (third_party/pins.json, fetched into out/src by
 # scripts/fetch_sources.sh; OFL-1.1, fonts/OFL-NotoSansSC.txt) at every size a theme face is drawn at, holding only
 # the wide characters of the systems page's own texts in lang/zh.po (CJK_TEXTS). Read by the menu only while the
@@ -235,9 +239,9 @@ class Theme:
 
     def files_for(self, platform):
         """The theme files a platform's frontend ships (scripts/make_frontend.py): theme.txt, README.txt, the licences
-        and the pack of each of the platform's screen sizes. Relative to the theme's output folder."""
+        and the pack of each of the platform's screen sizes but NOT_SHIPPED's. Relative to the theme's output folder."""
         names = {"theme.txt", "README.txt", os.path.basename(CJK_LICENCE)} | set(self.licences())
-        names |= {f"{w}x{h}.pack" for w, h in SIZES[platform]}
+        names |= {f"{w}x{h}.pack" for w, h in SIZES[platform] if (w, h) not in NOT_SHIPPED}
         return sorted(names)
 
     def own_inputs(self):

@@ -1,0 +1,20 @@
+# The slot strip's place: in the title bar (640x480), over the name and place (720x480), in the footer (720x540); on
+# the footer (720x720) fits.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+frame.GBA.picture = art/cart.png
+frame.GBA.cover = 20 20 160 80
+shelf.frame.w = 200px
+shelf.slot.back = art/slot.png
+shelf.slot.front = art/slot.png
+[size 640x480]
+shelf.slot.y = 10px
+[size 720x480]
+shelf.y = 70px
+shelf.slot.y = 300px
+[size 720x540]
+shelf.slot.y = 500px
+[size 720x720]
+shelf.slot.y = bottom

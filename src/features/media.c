@@ -422,8 +422,7 @@ void pp_media_tick(uint64_t now)
 		/* The speaker path and volume as the games have them, in case something changed them
 		 * since the menu set them: a few ioctls, logged as audio_check. */
 		if (volume) pp_audio_ensure("clip");
-		const int boxed = g_cur.saver || (g_cur.box_w > 0 && g_cur.box_h > 0);
-		const int w = boxed ? g_cur.box_w : pp_layout.art.w, h = boxed ? g_cur.box_h : pp_layout.art.h;
+		const int w = g_cur.saver ? g_cur.box_w : pp_layout.art.w, h = g_cur.saver ? g_cur.box_h : pp_layout.art.h;
 		if (say("V %d %d %d %d %d %d\t%s", g_gen, w, h, volume > 0, g_cur.saver, volume, g_cur.video) == 0) {
 			g_vstate = V_ASKED;
 			g_played = 0;
@@ -630,13 +629,13 @@ int pp_media_cover_paused(void)
 	return g_have_cur && g_cur.active && (g_vstate == V_ASKED || g_vstate == V_PLAYING);
 }
 
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst,
-                       const char *mask)
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, int alpha, int radius, const char *src,
+                       const char *dst, const char *mask)
 {
 	if (g_cover_id >= 0 || pp_media_cover_paused() || !path_ok(src) || !path_ok(dst) || (mask && !path_ok(mask))) return -1;
 	if (helper_ensure() < 0) return -1;
-	if ((mask ? say("C %d %d %d %s %s\t%s\t%s\t%s", id, w, h, fit, anchor, src, dst, mask)
-	          : say("C %d %d %d %s %s\t%s\t%s", id, w, h, fit, anchor, src, dst)) < 0)
+	if ((mask ? say("C %d %d %d %s %s %d %d\t%s\t%s\t%s", id, w, h, fit, anchor, alpha ? 1 : 0, radius, src, dst, mask)
+	          : say("C %d %d %d %s %s %d %d\t%s\t%s", id, w, h, fit, anchor, alpha ? 1 : 0, radius, src, dst)) < 0)
 		return -1;
 	g_cover_id = id;
 	return 0;

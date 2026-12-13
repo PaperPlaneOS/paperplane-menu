@@ -1,0 +1,30 @@
+# The Shelf's label windows: rounded corners (a frame's radius in its picture's pixels, scaled with it; the theme's
+# for the rest, px at the selected size), the default label's text colour, alignment and area, the contain fit, and a
+# system of its own natural fit drawn bare with its default label at the label's own shape.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+shelf.frame.w = 100px
+shelf.cover.radius = 6px
+frame.GBA.picture = art/cart.png
+frame.GBA.cover = 20 20 160 80
+frame.GBA.label = art/label.png
+frame.GBA.label.radius = 16
+frame.GBA.label.text = accent
+frame.GBA.label.align = left
+frame.GBA.label.area = 0 4 64 24
+frame.GBA.fit = contain
+frame.GB.picture = art/cart.png
+frame.GB.cover = 20 20 160 80
+frame.GB.label.radius = 200
+frame.GB.label.text = 1e140c
+frame.GB.label.area = 0 0 10 10
+frame.GB.label.align = middle
+frame.DC.fit = natural
+frame.DC.label = art/circle.png
+frame.DC.label.text = orange
+frame._default.picture = art/tall.png
+frame._default.cover = 10 30 80 90
+frame._default.label.radius = 10
+frame._default.label.align = left

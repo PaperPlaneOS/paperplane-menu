@@ -7,11 +7,13 @@
  *   16  8   the source picture's modification time, seconds (u64)
  *   24  4   flags: PPC_NONE, the source could not be decoded (nothing follows)
  *   28  4   zero
- *   32  ... a PPIMGZ1 picture (gfx.h pp_img_from): opaque, premultiplied 0xAARRGGBB, LZ4 HC
+ *   32  ... a PPIMGZ1 picture (gfx.h pp_img_from): premultiplied 0xAARRGGBB, LZ4 HC; opaque (over black), or with the
+ *           picture's own alpha where the request keeps it (cut by a mask, rounded corners clear)
  *
- * The picture's size: fill, exactly the request's w x h (cropped at the anchor); fit, the whole picture fitted inside
- * w x h (the menu draws the panel colour round it); natural, exactly h high and as wide as the picture's own shape at
- * that height, at most w (a wider picture is fitted inside w x h and letterboxed in black to h). */
+ * The picture's size: fill, exactly the request's w x h (cropped at the anchor); fit and contain, the whole picture
+ * fitted inside w x h (the menu draws the panel colour round a fit one, nothing round a contain one); natural, exactly
+ * h high and as wide as the picture's own shape at that height, at most w (a wider picture is fitted inside w x h and
+ * letterboxed to h: black, or clear with alpha kept). With a mask, fit and contain are placed on a clear w x h. */
 #ifndef PP_PPC_H
 #define PP_PPC_H
 
@@ -72,5 +74,59 @@ static inline int ppc_head_read(const uint8_t *b, uint64_t len, struct ppc_head 
  *   16  w*h alpha bytes, row by row: 255 the cover shows, 0 it does not */
 #define PPC_MASK_MAGIC "PPMASK1\0"
 #define PPC_MASK_HEAD 16
+
+/* Rounded corners of radius r on the rectangle x, y, w, h of a premultiplied 0xAARRGGBB picture (stride pixels a
+ * row): the pixels outside each corner's quarter circle made clear, its edge anti-aliased (4 x 4 samples a pixel).
+ * Used where covers and default labels are made (the media helper, the theme converter). */
+static inline int ppc_corner_cover(int r, int dx, int dy)
+{
+	/* Pixel (dx, dy) of an r x r corner square whose circle's centre is at (r, r): samples inside, 0..16. */
+	int n = 0;
+	for (int sy = 0; sy < 4; sy++)
+		for (int sx = 0; sx < 4; sx++) {
+			const long ax = 8L * r - (8L * dx + 2 * sx + 1), ay = 8L * r - (8L * dy + 2 * sy + 1);
+			if (ax <= 0 || ay <= 0 || ax * ax + ay * ay <= 64L * r * r) n++;
+		}
+	return n;
+}
+
+static inline void ppc_round_corners(uint32_t *px, int stride, int x, int y, int w, int h, int r)
+{
+	if (r > w / 2) r = w / 2;
+	if (r > h / 2) r = h / 2;
+	for (int dy = 0; dy < r; dy++)
+		for (int dx = 0; dx < r; dx++) {
+			const uint32_t c = (uint32_t)ppc_corner_cover(r, dx, dy);
+			if (c == 16) continue;
+			uint32_t *p[4] = { px + (size_t)(y + dy) * stride + x + dx, px + (size_t)(y + dy) * stride + x + w - 1 - dx,
+			                   px + (size_t)(y + h - 1 - dy) * stride + x + dx, px + (size_t)(y + h - 1 - dy) * stride + x + w - 1 - dx };
+			for (int k = 0; k < 4; k++) {
+				uint32_t v = *p[k], o = 0;
+				for (int b = 0; b < 32; b += 8) o |= (((v >> b & 255) * c + 8) / 16) << b;
+				*p[k] = o;
+			}
+		}
+}
+
+/* Row y's part of a w x h rectangle with corners of radius r, as a run lo..hi (hi exclusive): the pixels whose centre
+ * is inside the rounded shape (the menu's runs for a clip and the panel colour, without a test per pixel). */
+static inline void ppc_round_run(int r, int w, int h, int y, int *lo, int *hi)
+{
+	if (r > w / 2) r = w / 2;
+	if (r > h / 2) r = h / 2;
+	*lo = 0;
+	*hi = w;
+	const int dy = y < r ? y : y >= h - r ? h - 1 - y : -1;
+	if (dy < 0) return;
+	int dx = 0;
+	const long ay = 2L * r - (2L * dy + 1);
+	while (dx < r) {
+		const long ax = 2L * r - (2L * dx + 1);
+		if (ax * ax + ay * ay <= 4L * r * r) break;
+		dx++;
+	}
+	*lo = dx;
+	*hi = w - dx;
+}
 
 #endif

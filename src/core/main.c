@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -165,6 +166,10 @@ static int g_sw_exit, g_launch_fade;
 /* The Shelf's launch motion drawn before the fade (shelfv.h SHF_LAUNCH_INSERT, _ZOOM), 0 none: its name in the launch's
  * line, for comparing launch-to-first-frame with and without it. */
 static int g_launch_motion;
+/* While a launch's motion and its fade are drawn, the menu's thread runs at this nice value, so that a CPU the game's
+ * start wants goes to the game first; back to 0 when the fade ends. */
+#define LAUNCH_NICE 10
+static int g_launch_niced;
 static uint64_t g_sw_key_ms, g_press_ms;
 /* g_launch_slow: the fade is a cross-fade into the Starting screen, drawn whole at its end (a system whose games are
  * slow to start, PP_SYS_F_SLOW_START), not black with the Starting screen a second after the key. */
@@ -484,13 +489,16 @@ static void redraw_moving(void)
 	if (g_anim.frames && t0 - g_anim.last > ANIM_GAP_US) anim_end(); /* left open by an earlier stop */
 	if (!g_anim.frames) g_anim.first = t0;
 	pp_ui_draw();
+	int rx, ry, rw, rh;
+	const int part = pp_sw_exit_rect(&rx, &ry, &rw, &rh); /* a launch's motion frame: only that part changed */
 	uint64_t t1 = mono_us(), vbl_at = 0;
 	int synced = vsync_take() && vsync_wait_now(&vbl_at, 1);
 	uint64_t t1c = synced ? mono_us() : t1;
-	pp_blit_full(pp_display_scanout(g_display), pp_frame);
+	if (part) pp_blit_rect(pp_display_scanout(g_display), pp_frame, rx, ry, rx + rw, ry + rh);
+	else pp_blit_full(pp_display_scanout(g_display), pp_frame);
 	g_prev_valid = 0;
 	uint64_t t2 = mono_us(), d = t1 - t0, c = t2 - t1c;
-	if (synced) vsync_copied(vbl_at, t1c, t2, pp_screen.h);
+	if (synced) vsync_copied(vbl_at, t1c, t2, part ? rh : pp_screen.h);
 	/* In step with the blank: the next frame at once, its copy at the next blank. Otherwise 16.667 ms after
 	 * this one started, as before. */
 	g_next_frame_us = synced ? t2 : t0 + 16667;
@@ -2124,6 +2132,10 @@ static void switcher_exit_end(const char *why)
 	             g_sw_exit == 1 ? "zoom" : g_launch_motion == SHF_LAUNCH_INSERT ? "insert" : g_launch_motion == SHF_LAUNCH_ZOOM ? "cover_zoom" : "fade",
 	             g_swx.frames, g_swx.label, why, (unsigned long long)(pp_now_ms() - g_sw_key_ms), g_swx.box);
 	pp_sw_exit_end();
+#ifdef __linux__
+	if (g_launch_niced && setpriority(PRIO_PROCESS, 0, 0) < 0) pp_log("launch nice back: %s", strerror(errno));
+#endif
+	g_launch_niced = 0;
 	g_sw_exit = g_launch_fade = g_launch_slow = g_launch_motion = 0;
 	vsync_stop();
 	/* RetroArch's picture is up: the menu's screen after the game into the menu's buffer, off screen now. */
@@ -2412,10 +2424,14 @@ static void run_game(const struct pp_launch_req *req)
 		const int motion = req && !own ? pp_ui_shelf_motion(&motion_ms, under) : SHF_LAUNCH_FADE;
 		if (under && motion == SHF_LAUNCH_FADE) memcpy(under, pp_frame, px * sizeof *under);
 		pp_px *over = slow && under ? starting_picture() : NULL;
-		int held = motion != SHF_LAUNCH_FADE ? pp_sw_exit_motion(under, motion_ms, shelf_motion_draw, over)
+		int held = motion != SHF_LAUNCH_FADE ? pp_sw_exit_motion(under, motion_ms, shelf_motion_draw, shelf_motion_rect, over)
 		                                     : pp_sw_exit_fade_from(under, over);
 		if (held == 0) {
 			g_launch_motion = motion != SHF_LAUNCH_FADE ? motion : 0;
+#ifdef __linux__
+			/* The calling thread only (a thread's nice value on Linux): the menu's drawing yields to the game. */
+			g_launch_niced = g_launch_motion && setpriority(PRIO_PROCESS, 0, LAUNCH_NICE) == 0;
+#endif
 			g_sw_exit = 2;
 			g_launch_fade = 1;
 			g_launch_slow = slow;

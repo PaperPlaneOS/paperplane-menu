@@ -44,6 +44,11 @@ void pp_row_copy_c(uint32_t *d, const uint32_t *s, int n, uint32_t top)
 	for (int i = 0; i < n; i++) d[i] = s[i] | top;
 }
 
+void pp_row_opaque_c(uint32_t *d, const uint32_t *s, int n)
+{
+	for (int i = 0; i < n; i++) d[i] = s[i] & 0xFFFFFFu;
+}
+
 void pp_row_rev_c(uint32_t *d, const uint32_t *s, int n, uint32_t top)
 {
 	for (int i = 0; i < n; i++) d[i] = s[n - 1 - i] | top;
@@ -109,6 +114,14 @@ void pp_row_copy_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top)
 	int i = 0;
 	for (; i + 4 <= n; i += 4) vst1q_u32(d + i, vorrq_u32(vld1q_u32(s + i), t));
 	for (; i < n; i++) d[i] = s[i] | top;
+}
+
+void pp_row_opaque_neon(uint32_t *d, const uint32_t *s, int n)
+{
+	const uint32x4_t rgb = vdupq_n_u32(0x00FFFFFFu);
+	int i = 0;
+	for (; i + 4 <= n; i += 4) vst1q_u32(d + i, vandq_u32(vld1q_u32(s + i), rgb));
+	for (; i < n; i++) d[i] = s[i] & 0xFFFFFFu;
 }
 
 void pp_row_rev_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top)

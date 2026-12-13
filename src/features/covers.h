@@ -28,22 +28,33 @@
 #define PP_COVERS_RING 32
 
 /* The covers of one folder: their window at the selected size (natural: the widest) and at the side size, the fit,
- * crop and widest shape (shelfv.h SHF_FIT_*, SHF_ANCHOR_*, millionths). */
-struct pp_cover_spec { int fit, anchor, win_w, win_h, side_w, side_h; int32_t max_aspect; uint32_t mask_hash; };
+ * crop and widest shape (shelfv.h SHF_FIT_*, SHF_ANCHOR_*, millionths), the mask's hash, the pictures they are made
+ * from (SHF_SOURCE_*: each item's picture is the caller's choice; the source names the size folder), the corners'
+ * radius at the selected size (px) and whether covers keep their pictures' transparency (shelfv.h shf_cover_alpha;
+ * label scans' covers always do). */
+struct pp_cover_spec {
+	int fit, anchor, win_w, win_h, side_w, side_h;
+	int32_t max_aspect;
+	uint32_t mask_hash;
+	int source, radius, alpha;
+};
 
 enum { PP_COVER_WAIT, PP_COVER_READY, PP_COVER_NONE };
 struct pp_cover {
 	int state;           /* PP_COVER_*: NONE, no picture (none in the folder, or it cannot be decoded) */
-	struct pp_img sel;   /* READY: the selected size (natural: h high, its own width); opaque unless masked */
+	struct pp_img sel;   /* READY: the selected size (natural: h high, its own width); opaque, or with alpha (the spec's,
+	                        a label scan's), then with its rows' opaque runs (gfx.h pp_img_core) */
 	struct pp_img side;  /* READY: the side size */
 	uint64_t ready_ms;   /* when it came into memory; 0: in before the folder showed (no fade) */
+	int fit;             /* READY: the fit it was made with (SHF_FIT_*: a label scan's is shf_label_fit of the spec's) */
+	int anchor;          /* READY: where it sits in its window (SHF_ANCHOR_*: a label scan's is shf_label_anchor) */
 };
 
 /* A folder to show: the system's folder name, the covers' spec, n items. Then each item: its path below Roms/<SYS>
- * (a game's file, or a folder: no cover) and its picture's full path ("" none). pp_covers_plan_end hands it over; the
+ * (a game's file, or a folder: no cover), its picture's full path ("" none) and whether that picture is a label scan. pp_covers_plan_end hands it over; the
  * same folder again keeps what is known of it. UI thread. */
 void pp_covers_plan_begin(const char *sys, const struct pp_cover_spec *spec, int n);
-void pp_covers_plan_item(int i, const char *rel, const char *pic);
+void pp_covers_plan_item(int i, const char *rel, const char *pic, int is_label);
 void pp_covers_plan_end(void);
 /* With a spec's mask_hash: the mask over the selected window (win_w x win_h alpha bytes), before pp_covers_plan_end:
  * the media helper cuts each cover by it (the thread writes it once on tmpfs as a PPMASK1 file, ppc.h). */

@@ -57,6 +57,12 @@ static void sample(struct shf_values *s)
 	e->e[SHF_E_FRAME_W + 1] = 224, e->e[SHF_E_FRAME_H + 1] = 132;
 	e->e[SHF_E_COVER_X] = 43, e->e[SHF_E_COVER_Y] = 44, e->e[SHF_E_WIN_W] = 234, e->e[SHF_E_WIN_H] = 121;
 	e->e[SHF_E_COVER_X + 1] = 30, e->e[SHF_E_COVER_Y + 1] = 31, e->e[SHF_E_WIN_W + 1] = 164, e->e[SHF_E_WIN_H + 1] = 85;
+	e->e[SHF_E_RADIUS] = 10, e->e[SHF_E_RADIUS + 1] = 7;
+	e->e[SHF_E_LABEL_TEXT] = SHF_TEXT_RGB | 0x1e140c;
+	e->e[SHF_E_LABEL_ALIGN] = SHF_ALIGN_LEFT;
+	e->e[SHF_E_LABEL_AREA_X] = 4, e->e[SHF_E_LABEL_AREA_Y] = 60, e->e[SHF_E_LABEL_AREA_W] = 226, e->e[SHF_E_LABEL_AREA_H] = 61;
+	e->e[SHF_E_LABEL_AREA_X + 1] = 3, e->e[SHF_E_LABEL_AREA_Y + 1] = 42, e->e[SHF_E_LABEL_AREA_W + 1] = 158;
+	e->e[SHF_E_LABEL_AREA_H + 1] = 43;
 	e = &s->ent[1];
 	snprintf(e->key, SHF_KEY, SHF_DEFAULT_KEY);
 	e->e[SHF_E_FIT] = SHF_FIT_NATURAL;
@@ -89,6 +95,7 @@ static void cover_outside(struct shf_values *s) { s->ent[0].e[SHF_E_COVER_X + 1]
 static void bare_with_frame_size(struct shf_values *s) { s->ent[1].e[SHF_E_FRAME_W] = 10; }
 static void slot_without_key(struct shf_values *s) { s->ent[2].slot_key[0] = 0; }
 static void slot_height(struct shf_values *s) { s->v[SHF_SLOT_H] = 0; }
+static void slot_above_bottom(struct shf_values *s) { s->v[SHF_SLOT_Y] = SHF_SLOT_BOTTOM - 1; }
 static void launch_slow(struct shf_values *s) { s->v[SHF_LAUNCH_MS] = SHF_LAUNCH_MS_MAX + 1; }
 static void bad_key(struct shf_values *s) { snprintf(s->ent[0].label_key, SHF_KEY, "G-A"); }
 static void half_shape(struct shf_values *s) { s->ent[2].e[SHF_E_SHAPE_H] = 0; }
@@ -98,6 +105,18 @@ static void return_word(struct shf_values *s) { s->ent[1].e[SHF_E_RETURN] = -1; 
 static void overlay_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_OVERLAY; }
 static void mask_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_MASK; }
 static void hash_without_mask(struct shf_values *s) { s->ent[0].e[SHF_E_MASK_HASH] = 0x1234; }
+static void source_word(struct shf_values *s) { s->ent[0].e[SHF_E_SOURCE] = SHF_SOURCE_COUNT; }
+static void radius_too_big(struct shf_values *s) { s->ent[0].e[SHF_E_RADIUS + 1] = 43; } /* the side window is 164 x 85 */
+static void radius_negative(struct shf_values *s) { s->ent[0].e[SHF_E_RADIUS] = -1; }
+static void text_role_unknown(struct shf_values *s) { s->ent[0].e[SHF_E_LABEL_TEXT] = SHF_TEXT_ROLE | SHF_ROLE_COUNT; }
+static void text_kind_unknown(struct shf_values *s) { s->ent[0].e[SHF_E_LABEL_TEXT] = 0x04000000; }
+static void align_word(struct shf_values *s) { s->ent[0].e[SHF_E_LABEL_ALIGN] = SHF_ALIGN_COUNT; }
+static void area_outside(struct shf_values *s)
+{
+	int32_t *x = s->ent[0].e;
+	x[SHF_E_LABEL_AREA_X] = 10, x[SHF_E_LABEL_AREA_Y] = 0, x[SHF_E_LABEL_AREA_W] = 230, x[SHF_E_LABEL_AREA_H] = 40;
+}
+static void area_half(struct shf_values *s) { s->ent[1].e[SHF_E_LABEL_AREA_X] = 3; } /* a place without a size */
 
 void test_shelfv(void)
 {
@@ -119,6 +138,41 @@ void test_shelfv(void)
 	CHECK_EQ(shf_entry(&back, "N64")->e[SHF_E_LAUNCH], SHF_LAUNCH_ZOOM); /* _default's own motions */
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_RETURN], SHF_RETURN_EJECT);
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_FLAGS], SHF_OVERLAY);
+	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_RADIUS + 1], 7);
+	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_LABEL_TEXT], SHF_TEXT_RGB | 0x1e140c);
+	/* Side copies made on the device: a frame's (its entry's side frame), a label's (the side window; natural: its shape
+	 * at the side window's height), and what is not one. */
+	{
+		int w = 0, h = 0;
+		CHECK_EQ(shf_side_size(&back, "frame/GBA/side", 320, 188, &w, &h), 0);
+		CHECK(w == 224 && h == 132);
+		CHECK_EQ(shf_side_size(&back, "overlay/GBA/side", 320, 188, &w, &h), 0);
+		CHECK(w == 224 && h == 132);
+		CHECK_EQ(shf_side_size(&back, "label/GBA/side", 234, 121, &w, &h), 0);
+		CHECK(w == 164 && h == 85);
+		struct shf_values t = back;
+		snprintf(t.ent[1].label_key, SHF_KEY, SHF_DEFAULT_KEY); /* _default: natural, window 202 high, side 141 */
+		CHECK_EQ(shf_side_size(&t, "label/_default/side", 202, 202, &w, &h), 0);
+		CHECK(w == 141 && h == 141);
+		CHECK_EQ(shf_side_size(&t, "label/_default/side", 300, 202, &w, &h), 0);
+		CHECK(w == 209 && h == 141);
+		CHECK_EQ(shf_side_size(&back, "frame/GBA/sel", 320, 188, &w, &h), -1);
+		CHECK_EQ(shf_side_size(&back, "frame/N64/side", 320, 188, &w, &h), -1);
+		CHECK_EQ(shf_side_size(&back, "slot/back", 320, 188, &w, &h), -1);
+	}
+	/* Which entries' covers keep their transparency: bare ones, rounded ones, masked ones, contain ones. */
+	CHECK_EQ(shf_cover_alpha(shf_entry(&back, SHF_DEFAULT_KEY)), 1);
+	CHECK_EQ(shf_cover_alpha(shf_entry(&back, "GBA")), 1); /* rounded */
+	{
+		struct shf_entry t = *shf_entry(&back, "GBA");
+		t.e[SHF_E_RADIUS] = 0;
+		CHECK_EQ(shf_cover_alpha(&t), 0);
+		t.e[SHF_E_FIT] = SHF_FIT_CONTAIN;
+		CHECK_EQ(shf_cover_alpha(&t), 1);
+		t.e[SHF_E_FIT] = SHF_FIT_FILL;
+		t.e[SHF_E_FLAGS] |= SHF_MASK;
+		CHECK_EQ(shf_cover_alpha(&t), 1);
+	}
 	/* Refused: a short buffer, a changed byte (the checksum), a wrong length, a value out of range resealed. */
 	CHECK_EQ(shf_encode(&s, b, SHF_BYTES(3) - 1, why, sizeof why), -1);
 	b[30] ^= 1;
@@ -136,10 +190,19 @@ void test_shelfv(void)
 	CHECK(refused_with(twice));
 	CHECK(refused_with(natural_framed));
 	CHECK(refused_with(natural_shaped));
+	CHECK(refused_with(radius_too_big));
+	CHECK(refused_with(radius_negative));
+	CHECK(refused_with(text_role_unknown));
+	CHECK(refused_with(text_kind_unknown));
+	CHECK(refused_with(align_word));
+	CHECK(refused_with(area_outside));
+	CHECK(refused_with(area_half));
 	CHECK(refused_with(cover_outside));
 	CHECK(refused_with(bare_with_frame_size));
 	CHECK(refused_with(slot_without_key));
 	CHECK(refused_with(slot_height));
+	CHECK(refused_with(slot_above_bottom));
+	CHECK(refused_with(source_word));
 	CHECK(refused_with(launch_slow));
 	CHECK(refused_with(bad_key));
 	CHECK(refused_with(half_shape));
@@ -170,6 +233,12 @@ void test_shelfv_place(void)
 	CHECK_EQ(g.place_y, g.name_y + 24);
 	CHECK_EQ(g.bottom, g.place_y + 24);
 	CHECK_EQ(g.slot_y, g.bottom + SHF_LINE_GAP);
+	/* The slot on the footer: the 52-pixel strip right above it, the block centred between the title bar and it. */
+	s.v[SHF_SLOT_Y] = SHF_SLOT_BOTTOM;
+	shf_place(&s, 640, 480, 48, 448, 24, 206, &g);
+	CHECK_EQ(g.slot_y, 448 - 52);
+	CHECK_EQ(g.cart_y, 48 + (400 - 52 - 269) / 2);
+	CHECK_EQ(g.bottom, g.cart_y + 269);
 	/* Given values win; no ledge and no marker: no ledge's height; no lines. */
 	s.v[SHF_Y] = 100;
 	s.v[SHF_SLOT_Y] = 10;
@@ -183,22 +252,60 @@ void test_shelfv_place(void)
 	CHECK_EQ(g.place_y, -1);
 	CHECK_EQ(g.bottom, 100 + 206 + 4);
 	/* The cover cache's folders. */
-	char f[64];
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, sizeof f), 0);
+	char f[96];
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "259x146-fill-centre");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 80, 60, 1800000, 0, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 80, 60, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "80x60-fit-top");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 364, 202, 1800000, 0, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 364, 202, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "natural-202-1.8");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 2000000, 0, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 2000000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "natural-100-2");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 1750000, 0, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 100, 1750000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "natural-100-1.75");
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0x1a2b3c4du, f, sizeof f), 0);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0x1a2b3c4du, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), 0);
 	CHECK_STR(f, "200x200-fill-centre-m1a2b3c4d");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_TOP, 262, 128, 1800000, 0, 0, 0, SHF_SOURCE_LABEL_BOXART, f, sizeof f), 0);
+	CHECK_STR(f, "262x128-fill-top-label-contain-centre-boxart");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0x1a2b3c4du, 0, 0, SHF_SOURCE_LABEL, f, sizeof f), 0);
+	CHECK_STR(f, "200x200-fill-centre-m1a2b3c4d-label-contain-centre");
+	/* Rounded corners and kept transparency name the folder; a contain folder's label scans need no word of their own,
+	 * a natural folder's neither. */
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_TOP, 262, 128, 1800000, 0, 8, 1, SHF_SOURCE_LABEL_BOXART, f, sizeof f), 0);
+	CHECK_STR(f, "262x128-fill-top-r8-a-label-contain-centre-boxart");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_CONTAIN, SHF_ANCHOR_CENTRE, 300, 120, 1800000, 0, 0, 1, SHF_SOURCE_BOXART_LABEL, f, sizeof f), 0);
+	CHECK_STR(f, "300x120-contain-centre-a-boxart-label");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_NATURAL, SHF_ANCHOR_CENTRE, 0, 202, 1800000, 0, 0, 1, SHF_SOURCE_LABEL, f, sizeof f), 0);
+	CHECK_STR(f, "natural-202-1.8-a-label");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0x1a2b3c4du, 12, 1, SHF_SOURCE_BOXART, f, sizeof f), 0);
+	CHECK_STR(f, "200x200-fill-centre-m1a2b3c4d-r12-a");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0, SHF_RADIUS_MAX + 1, 0, SHF_SOURCE_BOXART, f, sizeof f), -1);
+	CHECK_EQ(shf_label_fit(SHF_FIT_FILL), SHF_FIT_CONTAIN);
+	CHECK_EQ(shf_label_fit(SHF_FIT_FIT), SHF_FIT_CONTAIN);
+	CHECK_EQ(shf_label_fit(SHF_FIT_NATURAL), SHF_FIT_NATURAL);
+	/* A label scan sits centred where the anchor is its box art's crop (fill, fit); a contain entry's anchor places it. */
+	CHECK_EQ(shf_label_anchor(SHF_FIT_FILL, SHF_ANCHOR_TOP), SHF_ANCHOR_CENTRE);
+	CHECK_EQ(shf_label_anchor(SHF_FIT_FIT, SHF_ANCHOR_TOP), SHF_ANCHOR_CENTRE);
+	CHECK_EQ(shf_label_anchor(SHF_FIT_FILL, SHF_ANCHOR_CENTRE), SHF_ANCHOR_CENTRE);
+	CHECK_EQ(shf_label_anchor(SHF_FIT_CONTAIN, SHF_ANCHOR_TOP), SHF_ANCHOR_TOP);
+	CHECK_EQ(shf_label_anchor(SHF_FIT_CONTAIN, SHF_ANCHOR_CENTRE), SHF_ANCHOR_CENTRE);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_CONTAIN, SHF_ANCHOR_TOP, 300, 120, 1800000, 0, 0, 1, SHF_SOURCE_LABEL, f, sizeof f), 0);
+	CHECK_STR(f, "300x120-contain-top-a-label");
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 200, 200, 1800000, 0, 0, 0, SHF_SOURCE_COUNT, f, sizeof f), -1);
+	/* shelf.cover.source's lists. */
+	CHECK_EQ(shf_source_of("boxart"), SHF_SOURCE_BOXART);
+	CHECK_EQ(shf_source_of("label"), SHF_SOURCE_LABEL);
+	CHECK_EQ(shf_source_of("label, boxart"), SHF_SOURCE_LABEL_BOXART);
+	CHECK_EQ(shf_source_of(" boxart ,label "), SHF_SOURCE_BOXART_LABEL);
+	CHECK_EQ(shf_source_of("label, label"), -1);
+	CHECK_EQ(shf_source_of("label boxart"), -1);
+	CHECK_EQ(shf_source_of("label,"), -1);
+	CHECK_EQ(shf_source_of("cover"), -1);
+	CHECK_EQ(shf_source_of(""), -1);
+	CHECK_EQ(shf_source_of("label, boxart, label"), -1);
 	CHECK_EQ(shf_fnv1a((const uint8_t *)"a", 1), 0xe40c292cu); /* FNV-1a's published value for "a" */
-	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, 10), -1);
-	CHECK_EQ(shf_cache_folder(7, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, f, sizeof f), -1);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, 10), -1);
+	CHECK_EQ(shf_cache_folder(7, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), -1);
 	/* The bars the converter checks against: the menu's layout at each step. */
 	for (int step = 0; step < PP_STEPS; step++) {
 		struct pp_layout l;

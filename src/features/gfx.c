@@ -106,10 +106,90 @@ bad:
 	return -1;
 }
 
+int pp_img_core(struct pp_img *img)
+{
+	if (!img->px || img->opaque || img->core) return 0;
+	int16_t *c = malloc((size_t)img->h * 2 * sizeof *c);
+	if (!c) return -1;
+	for (int y = 0; y < img->h; y++) {
+		const uint32_t *r = img->px + (size_t)y * img->w;
+		int a = 0, b;
+		while (a < img->w && r[a] >> 24 != 255) a++;
+		for (b = a; b < img->w && r[b] >> 24 == 255; b++) {}
+		c[2 * y] = (int16_t)a;
+		c[2 * y + 1] = (int16_t)b;
+	}
+	img->core = c;
+	return 0;
+}
+
+/* An area average to dw x dh (nearest: the nearest pixel), with the rows' spans. */
+int pp_img_scale(const struct pp_img *src, int dw, int dh, int nearest, struct pp_img *dst)
+{
+	memset(dst, 0, sizeof *dst);
+	if (!src->px || dw < 1 || dh < 1) return -1;
+	dst->px = malloc((size_t)dw * dh * 4);
+	dst->span = malloc((size_t)dh * 2 * sizeof *dst->span);
+	if (!dst->px || !dst->span) {
+		pp_img_free(dst);
+		return -1;
+	}
+	dst->w = dw;
+	dst->h = dh;
+	dst->opaque = src->opaque;
+	const int sw = src->w, sh = src->h;
+	if (nearest) {
+		for (int y = 0; y < dh; y++) {
+			const uint32_t *row = src->px + (size_t)((int64_t)y * sh / dh) * sw;
+			for (int x = 0; x < dw; x++) dst->px[(size_t)y * dw + x] = row[(int64_t)x * sw / dw];
+		}
+	}
+	/* Each target pixel: the source pixels it covers, weighted by the area covered, in 1/256 steps. */
+	for (int y = 0; y < dh; y++) {
+		const int y0 = (int)((int64_t)y * sh * 256 / dh), y1 = (int)((int64_t)(y + 1) * sh * 256 / dh);
+		for (int x = 0; x < dw && !nearest; x++) {
+			const int x0 = (int)((int64_t)x * sw * 256 / dw), x1 = (int)((int64_t)(x + 1) * sw * 256 / dw);
+			uint64_t a = 0, r = 0, g = 0, b = 0, wsum = 0;
+			for (int sy = y0 >> 8; sy < (y1 + 255) >> 8 && sy < sh; sy++) {
+				int wy = (sy + 1) * 256 < y1 ? (sy + 1) * 256 : y1;
+				wy -= sy * 256 > y0 ? sy * 256 : y0;
+				if (wy <= 0) continue;
+				const uint32_t *row = src->px + (size_t)sy * sw;
+				for (int sx = x0 >> 8; sx < (x1 + 255) >> 8 && sx < sw; sx++) {
+					int wx = (sx + 1) * 256 < x1 ? (sx + 1) * 256 : x1;
+					wx -= sx * 256 > x0 ? sx * 256 : x0;
+					if (wx <= 0) continue;
+					const uint64_t wgt = (uint64_t)wx * (uint64_t)wy;
+					const uint32_t p = row[sx];
+					a += (p >> 24) * wgt;
+					r += ((p >> 16) & 255) * wgt;
+					g += ((p >> 8) & 255) * wgt;
+					b += (p & 255) * wgt;
+					wsum += wgt;
+				}
+			}
+			if (!wsum) wsum = 1;
+			/* Premultiplied: every channel averaged alike (a masked cover's clear pixels stay clear). */
+			dst->px[(size_t)y * dw + x] = (src->opaque ? 0xFF000000u : (uint32_t)((a + wsum / 2) / wsum) << 24) |
+			                              (uint32_t)((r + wsum / 2) / wsum) << 16 | (uint32_t)((g + wsum / 2) / wsum) << 8 |
+			                              (uint32_t)((b + wsum / 2) / wsum);
+		}
+		/* Each row's first and last pixel that is not wholly clear, as pp_img_from keeps them. */
+		const uint32_t *row = dst->px + (size_t)y * dw;
+		int lo = 0, hi = dw;
+		while (lo < hi && !row[lo]) lo++;
+		while (hi > lo && !row[hi - 1]) hi--;
+		dst->span[2 * y] = (int16_t)lo;
+		dst->span[2 * y + 1] = (int16_t)hi;
+	}
+	return 0;
+}
+
 void pp_img_free(struct pp_img *img)
 {
 	free(img->px);
 	free(img->span);
+	free(img->core);
 	memset(img, 0, sizeof *img);
 }
 
@@ -128,7 +208,20 @@ void pp_img_over(const struct pp_img *img, int x, int y, int opacity)
 		if (sa > a) a = sa;
 		if (sb < b) b = sb;
 		if (a >= b) continue;
-		pp_row_over(pp_frame + (size_t)row * W + a, img->px + (size_t)(row - y) * img->w + (a - x), b - a, op);
+		const uint32_t *src = img->px + (size_t)(row - y) * img->w;
+		pp_px *dst = pp_frame + (size_t)row * W;
+		if (img->core && op == 255) { /* the row's whole pixels copied (the same result as a blend), the rest blended */
+			int ca = x + img->core[2 * (row - y)], cb = x + img->core[2 * (row - y) + 1];
+			if (ca < a) ca = a;
+			if (cb > b) cb = b;
+			if (ca < cb) {
+				if (ca > a) pp_row_over(dst + a, src + (a - x), ca - a, op);
+				pp_row_opaque(dst + ca, src + (ca - x), cb - ca);
+				if (b > cb) pp_row_over(dst + cb, src + (cb - x), b - cb, op);
+				continue;
+			}
+		}
+		pp_row_over(dst + a, src + (a - x), b - a, op);
 	}
 }
 

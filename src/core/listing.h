@@ -14,8 +14,9 @@ struct pp_item {
 
 /* Media folders seen while listing a folder. They are never listed. boxart and video first, then .media and
  * .videos, which are only read when the first two have nothing for a game. MD_PORT_DIRS: a Ports listing
- * (PP_EXT_NO_DIRS) saw a port's own folder, which may hold the port's pictures (port_art.h). */
-enum pp_media_dir { MD_BOXART = 1, MD_VIDEO = 2, MD_MEDIA = 4, MD_VIDEOS = 8, MD_PORT_DIRS = 16 };
+ * (PP_EXT_NO_DIRS) saw a port's own folder, which may hold the port's pictures (port_art.h). MD_LABELS: labels, the
+ * cartridges' and discs' label scans, for a theme's Shelf (shelfv.h SHF_SOURCE_*). */
+enum pp_media_dir { MD_BOXART = 1, MD_VIDEO = 2, MD_MEDIA = 4, MD_VIDEOS = 8, MD_PORT_DIRS = 16, MD_LABELS = 32 };
 #define MD_ART_DIRS (MD_BOXART | MD_MEDIA | MD_PORT_DIRS)
 #define MD_VIDEO_DIRS (MD_VIDEO | MD_VIDEOS)
 

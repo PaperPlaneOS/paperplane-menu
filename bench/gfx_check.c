@@ -77,6 +77,9 @@ int main(void)
 				pp_row_copy_c(dc, a, n, top); pp_row_copy_neon(dn, a, n, top);
 				compare("copy", dc, dn, N, (int)t);
 			}
+			memcpy(dc, d0, sizeof dc); memcpy(dn, d0, sizeof dn);
+			pp_row_opaque_c(dc, s, n); pp_row_opaque_neon(dn, s, n);
+			compare("opaque", dc, dn, N, 0);
 		}
 	}
 	/* The whole frame, both ways round: pp_blit_full's scanout bytes are pp_blit's. */

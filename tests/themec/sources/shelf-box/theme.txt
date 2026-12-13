@@ -1,0 +1,18 @@
+# The Shelf's box: frames fitted inside shelf.frame.w x shelf.frame.h, side carts scaled from each one's own size; the
+# slot strip on the footer; a size section's own strip.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+shelf.side.scale = 0.5
+frame.GBA.picture = art/cart.png
+frame.GBA.cover = 20 20 160 80
+frame.GB.picture = art/tall.png
+frame.GB.cover = 10 30 80 90
+shelf.slot.back = art/slot.png
+shelf.slot.front = art/slot.png
+shelf.slot.y = bottom
+shelf.frame.w = 200px
+shelf.frame.h = 150px
+[size 720x480]
+shelf.slot.back = art/slot-720.png

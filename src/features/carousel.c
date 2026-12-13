@@ -197,6 +197,33 @@ static int img_from(void *dst, const uint8_t *b, size_t len) { return pp_img_fro
 static int font_from(void *dst, const uint8_t *b, size_t len) { return pp_aafont_from(dst, b, len); }
 static uint64_t img_bytes(const struct pp_img *p) { return (uint64_t)p->w * (uint64_t)p->h * 4; }
 
+/* A Shelf picture's side copy (shelfv.h shf_side_size), made from its selected one when the pack has no side item:
+ * that picture as loaded already (asked for first, k > i), else read again. Test boots: one line, its time. */
+static int shelf_side(struct named *k, int idx)
+{
+	if (!g_shelf_ok || tp_find(&g_pack, k->name)) return 0;
+	char sel[TP_NAME];
+	const size_t n = strlen(k->name), tail = strlen(SHF_SIZE_SIDE);
+	if (n <= tail || strcmp(k->name + n - tail, SHF_SIZE_SIDE) || n - tail + strlen(SHF_SIZE_SEL) >= sizeof sel) return 0;
+	snprintf(sel, sizeof sel, "%.*s%s", (int)(n - tail), k->name, SHF_SIZE_SEL);
+	uint64_t t0 = now_us();
+	const struct pp_img *src = NULL;
+	struct pp_img own;
+	memset(&own, 0, sizeof own);
+	for (int i = 0; i < idx; i++)
+		if (!strcmp(g_named[i].name, sel) && atomic_load_explicit(&g_named[i].state, memory_order_acquire) == S_READY && g_named[i].img.px)
+			src = &g_named[i].img;
+	if (!src && load_item("picture", sel, sel, img_from, &own)) src = &own;
+	int w, h, ok = 0;
+	if (src && shf_side_size(&g_shelf, k->name, src->w, src->h, &w, &h) == 0)
+		ok = pp_img_scale(src, w, h, g_shelf.v[SHF_NEAREST], &k->img) == 0;
+	pp_img_free(&own);
+	if (pp_testlog)
+		pp_log_event("shelf_side", "name=%s ok=%d w=%d h=%d us=%llu", k->name, ok, ok ? k->img.w : 0, ok ? k->img.h : 0,
+		             (unsigned long long)(now_us() - t0));
+	return 1;
+}
+
 static void load_entry(struct entry *e)
 {
 	char rel[TP_NAME + 8];
@@ -254,7 +281,7 @@ static void run_job(int j)
 		atomic_store_explicit(&g_ent[j].state, S_READY, memory_order_release);
 	} else if (j >= NAMED_JOB(0)) {
 		struct named *k = &g_named[j - NAMED_JOB(0)];
-		load_item("picture", k->name, k->name, img_from, &k->img);
+		if (!shelf_side(k, j - NAMED_JOB(0))) load_item("picture", k->name, k->name, img_from, &k->img);
 		atomic_fetch_add(&g_held, img_bytes(&k->img));
 		k->ready_ms = now_ms();
 		atomic_store_explicit(&k->state, S_READY, memory_order_release);

@@ -55,6 +55,8 @@ shelf.frame.w = 0.25
 shelf.cover.w = 0.3
 shelf.cover.h = 0.3
 shelf.gap = 10px
+[size 640x480]
+shelf.slot.y = bottom
 [size 720x480]
 shelf.y = 70px
 shelf.slot.y = 0.5

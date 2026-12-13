@@ -151,9 +151,10 @@ class Base(unittest.TestCase):
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
 
-    def cover(self, src, w, h, fit, anchor, dst, env=None, mask=None):
+    def cover(self, src, w, h, fit, anchor, dst, env=None, mask=None, alpha=False, radius=0):
         """--cover's result as a dict (result, ms, bytes, w, h, ...) and its exit status."""
-        r = subprocess.run([HELPER, "--cover", src, str(w), str(h), fit, anchor, dst] + ([mask] if mask else []),
+        opts = (["--alpha"] if alpha else []) + (["--radius", str(radius)] if radius else [])
+        r = subprocess.run([HELPER, "--cover"] + opts + [src, str(w), str(h), fit, anchor, dst] + ([mask] if mask else []),
                            capture_output=True, text=True,
                            timeout=60, env=dict(ENV, **(env or {})))
         lines = r.stdout.splitlines()  # log lines ("l ...") first, the result last
@@ -358,6 +359,109 @@ class TestCoverFile(Base):
         self.assertFalse(os.path.exists(self.path("x.ppc")))
 
 
+class TestCoverAlphaAndShape(Base):
+    """contain (whole, never cropped), the picture's transparency kept (--alpha, "C ... 1 <radius>"), rounded corners."""
+
+    def disc(self, name, n):
+        """A round disc with a hole, clear round it (as a disc scan from ScreenScraper): white ring, clear corners."""
+        p = self.path(name)
+        r, hole = n / 2, n / 8
+
+        def px(x, y):
+            d = ((x + 0.5 - r) ** 2 + (y + 0.5 - r) ** 2) ** 0.5
+            return WHITE if hole < d <= r else (0, 0, 0, 0)
+        png(p, n, n, px)
+        return p
+
+    def test_contain_whole_at_the_fitted_size(self):
+        src = self.columns("wide.png", 400, 100)
+        dst = self.path("c.ppc")
+        r = self.cover(src, 120, 60, "contain", "top", dst)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 120, 30), r)
+        c = Cover(dst)
+        # Nothing cut: blue at the left edge, red at the right.
+        self.assertTrue(near(c.at(1, 15), BLUE) and near(c.at(118, 15), RED) and near(c.at(60, 15), GREEN))
+
+    def test_contain_scales_up_to_the_largest_size_that_fits(self):
+        # Smaller than the window: as large as fits it, the shape kept; the width or the height reaches the window's.
+        src = self.columns("small.png", 60, 15)
+        for (w, h), want in (((240, 120), (240, 60)), ((100, 200), (100, 25)), ((300, 45), (180, 45))):
+            dst = self.path(f"up-{w}x{h}.ppc")
+            r = self.cover(src, w, h, "contain", "centre", dst)
+            self.assertEqual((r["result"], (r["w"], r["h"])), ("ok", want), r)
+            c = Cover(dst)
+            cw, ch = want
+            self.assertTrue(near(c.at(1, ch // 2), BLUE) and near(c.at(cw - 2, ch // 2), RED), (w, h))
+
+    def test_contain_with_a_mask_placed_by_the_anchor(self):
+        src = self.columns("wide.png", 400, 100)
+        mask = self.path("all.mask")
+        ppmask(mask, 100, 100, lambda x, y: 255)
+        for anchor, row in (("top", 10), ("centre", 50)):
+            dst = self.path(anchor + ".ppc")
+            r = self.cover(src, 100, 100, "contain", anchor, dst, mask=mask)
+            self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 100, 100), r)
+            c = Cover(dst)
+            self.assertTrue(near(c.at(50, row), GREEN), (anchor, c.at(50, row)))
+            self.assertEqual(c.at(50, 95), (0, 0, 0, 0), anchor)  # below the 25 rows of picture: clear
+
+    def test_alpha_kept_premultiplied(self):
+        src = self.disc("disc.png", 64)
+        dst = self.path("d.ppc")
+        r = self.cover(src, 32, 32, "natural", "centre", dst, alpha=True)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 32, 32), r)
+        c = Cover(dst)
+        self.assertEqual(c.at(0, 0), (0, 0, 0, 0))          # a clear corner
+        self.assertEqual(c.at(16, 16), (0, 0, 0, 0))        # the hole
+        self.assertEqual(c.at(16, 4), (255, 255, 255, 255))  # the ring
+        edge = [p for p in c.px if 0 < p >> 24 < 255]
+        self.assertTrue(edge)
+        for p in edge:  # premultiplied: no channel above alpha
+            self.assertTrue(all((p >> s & 255) <= p >> 24 for s in (0, 8, 16)), hex(p))
+        # Without --alpha, the same disc over black.
+        dst = self.path("o.ppc")
+        self.assertEqual(self.cover(src, 32, 32, "natural", "centre", dst)["result"], "ok")
+        self.assertEqual(Cover(dst).at(0, 0), (0, 0, 0, 255))
+
+    def test_natural_letterbox_clear_with_alpha(self):
+        src = self.columns("wide.png", 800, 200)
+        dst = self.path("nat.ppc")
+        r = self.cover(src, 180, 100, "natural", "centre", dst, alpha=True)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 180, 100), r)
+        c = Cover(dst)
+        self.assertEqual((c.at(90, 0), c.at(90, 99)), ((0, 0, 0, 0), (0, 0, 0, 0)))
+        self.assertTrue(near(c.at(90, 50), GREEN))
+
+    def test_rounded_corners(self):
+        src = self.path("green.png")
+        png(src, 80, 40, lambda x, y: GREEN)
+        dst = self.path("r.ppc")
+        r = self.cover(src, 80, 40, "fill", "centre", dst, radius=8)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 80, 40), r)
+        c = Cover(dst)
+        for x, y in ((0, 0), (79, 0), (0, 39), (79, 39), (1, 1)):
+            self.assertEqual(c.at(x, y), (0, 0, 0, 0), (x, y))
+        for x, y in ((8, 0), (0, 8), (40, 20), (71, 39), (3, 3)):
+            self.assertEqual(c.at(x, y), (0, 255, 0, 255), (x, y))
+        a = c.at(2, 2)[3]
+        self.assertTrue(0 < a < 255, c.at(2, 2))  # the edge anti-aliased
+        self.assertEqual(c.at(2, 2), c.at(77, 37))  # the four corners alike
+        # On a contained picture, its own corners (not the window's).
+        src = self.columns("wide.png", 400, 100)
+        dst = self.path("rc.ppc")
+        r = self.cover(src, 120, 60, "contain", "centre", dst, radius=6)
+        self.assertEqual((r["w"], r["h"]), (120, 30), r)
+        c = Cover(dst)
+        self.assertEqual((c.at(0, 0)[3], c.at(119, 29)[3], c.at(60, 15)[3]), (0, 0, 255))
+
+    def test_bad_radius_or_alpha_refused(self):
+        src = self.quarters("tall.png", 30, 40)
+        r = subprocess.run([HELPER, "--cover", "--radius", "256", src, "20", "20", "fill", "centre", self.path("x.ppc")],
+                           capture_output=True, text=True, env=ENV, timeout=30)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(os.path.exists(self.path("x.ppc")))
+
+
 class TestCoverMask(Base):
     def test_fill_round_mask(self):
         src = self.path("green.png")
@@ -495,6 +599,19 @@ class TestCoverServe(Base):
                 self.assertEqual(words[4], "0")
         self.assertEqual((Cover(self.path("a", "GBA", "one.ppc")).w, Cover(self.path("a", "GBA", "two.ppc")).w), (259, 149))
         self.assertTrue(any(l.startswith("l cover_fail id=3 ") for l in self.s.lines), self.s.lines)
+
+    def test_alpha_and_radius_words(self):
+        src = self.path("half.png")
+        png(src, 40, 40, lambda x, y: (255, 255, 255, 128))
+        self.s.send(f"C 40 40 40 fill centre 1 8\t{src}\t{self.path('ar.ppc')}")
+        self.s.send(f"C 41 40 40 fill centre 2 0\t{src}\t{self.path('bad.ppc')}")  # alpha is 0 or 1
+        self.s.send(f"C 42 40 40 fill centre 1\t{src}\t{self.path('bad.ppc')}")    # both words or neither
+        self.assertIsNotNone(self.s.until(reply(40), 30), self.s.lines)
+        got = {l.split()[1]: l.split()[2] for l in self.s.lines if l.startswith("c ")}
+        self.assertEqual(got, {"40": "ok", "41": "fail", "42": "fail"}, self.s.lines)
+        c = Cover(self.path("ar.ppc"))
+        self.assertEqual((c.at(0, 0), c.at(20, 20)), ((0, 0, 0, 0), (128, 128, 128, 128)))
+        self.assertFalse(os.path.exists(self.path("bad.ppc")))
 
     def test_bad_lines(self):
         src = self.quarters("tall.png", 30, 40)

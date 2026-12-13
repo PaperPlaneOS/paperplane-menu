@@ -6,7 +6,7 @@
 #include "shelfv.h"
 #include "themev2.h"
 
-const char *const shf_words_fit[SHF_FIT_COUNT] = { "fill", "fit", "natural" };
+const char *const shf_words_fit[SHF_FIT_COUNT] = { "fill", "fit", "natural", "contain" };
 const char *const shf_words_anchor[SHF_ANCHOR_COUNT] = { "centre", "top" };
 const char *const shf_words_ledge[SHF_LEDGE_COUNT] = { "line", "none" };
 const char *const shf_words_marker[SHF_MARKER_COUNT] = { "bar", "none" };
@@ -14,6 +14,41 @@ const char *const shf_words_launch[SHF_LAUNCH_COUNT] = { "fade", "insert", "zoom
 const char *const shf_words_dir[SHF_DIR_COUNT] = { "down", "up" };
 const char *const shf_words_ease[SHF_EASE_COUNT] = { "linear", "in", "out", "in-out" };
 const char *const shf_words_return[SHF_RETURN_COUNT] = { "none", "eject" };
+const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "label, boxart", "boxart, label" };
+const char *const shf_words_align[SHF_ALIGN_COUNT] = { "centre", "left" };
+const char *const shf_words_text_role[SHF_ROLE_COUNT] = { "text", "text_dim", "background", "panel", "accent", "selected_text" };
+
+int shf_label_fit(int fit) { return fit == SHF_FIT_NATURAL ? SHF_FIT_NATURAL : SHF_FIT_CONTAIN; }
+
+int shf_label_anchor(int fit, int anchor) { return shf_label_fit(fit) == fit ? anchor : SHF_ANCHOR_CENTRE; }
+
+int shf_cover_alpha(const struct shf_entry *e)
+{
+	return !e->frame_key[0] || (e->e[SHF_E_FLAGS] & SHF_MASK) || e->e[SHF_E_FIT] == SHF_FIT_CONTAIN || e->e[SHF_E_RADIUS] > 0;
+}
+
+int shf_source_of(const char *value)
+{
+	/* Up to two words, each label or boxart, once. */
+	int w[2], n = 0;
+	const char *p = value;
+	for (;;) {
+		while (*p == ' ') p++;
+		size_t len = 0;
+		while (p[len] && p[len] != ',' && p[len] != ' ') len++;
+		if (n == 2 || !len) return -1;
+		if (len == 6 && !strncmp(p, "boxart", 6)) w[n++] = 0;
+		else if (len == 5 && !strncmp(p, "label", 5)) w[n++] = 1;
+		else return -1;
+		p += len;
+		while (*p == ' ') p++;
+		if (!*p) break;
+		if (*p++ != ',') return -1;
+	}
+	if (n == 1) return w[0] ? SHF_SOURCE_LABEL : SHF_SOURCE_BOXART;
+	if (w[0] == w[1]) return -1;
+	return w[0] ? SHF_SOURCE_LABEL_BOXART : SHF_SOURCE_BOXART_LABEL;
+}
 
 /* layout.c pp_layout_make at each step: the title bar (title font + 2 x 8), the footer (body line + 2 x 4), the body
  * font's line. */
@@ -27,6 +62,14 @@ const struct shf_entry *shf_entry(const struct shf_values *s, const char *key)
 		if (!strcmp(s->ent[i].key, SHF_DEFAULT_KEY)) def = &s->ent[i];
 	}
 	return def;
+}
+
+/* A label text value (SHF_E_LABEL_TEXT): 0, a colour or a role. */
+static int text_ok(int32_t t)
+{
+	if (!t) return 1;
+	if ((t & ~0xFFFFFF) == SHF_TEXT_RGB) return 1;
+	return (t & ~0xFFFFFF) == SHF_TEXT_ROLE && (t & 0xFFFFFF) < SHF_ROLE_COUNT;
 }
 
 /* A key: 1..SHF_KEY-1 of A-Z a-z 0-9 _ then NULs to the end, or all NULs: 1 named, 0 none, -1 bad. */
@@ -57,8 +100,9 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		{ SHF_LAUNCH, 0, SHF_LAUNCH_COUNT - 1 }, { SHF_LAUNCH_DIR, 0, SHF_DIR_COUNT - 1 },
 		{ SHF_LAUNCH_DISTANCE, SHF_AUTO, 8192 }, { SHF_LAUNCH_MS, SHF_LAUNCH_MS_MIN, SHF_LAUNCH_MS_MAX },
 		{ SHF_LAUNCH_EASE, 0, SHF_EASE_COUNT - 1 }, { SHF_RETURN, 0, SHF_RETURN_COUNT - 1 },
-		{ SHF_RETURN_MS, SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX }, { SHF_SLOT_Y, SHF_AUTO, 8192 },
+		{ SHF_RETURN_MS, SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX }, { SHF_SLOT_Y, SHF_SLOT_BOTTOM, 8192 },
 		{ SHF_SLOT, 0, SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_SLOT_PLUGGED }, { SHF_SLOT_H, 0, 8192 },
+		{ SHF_SOURCE, 0, SHF_SOURCE_COUNT - 1 }, { SHF_NEAREST, 0, 1 },
 	};
 	for (unsigned i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
 		int32_t v = s->v[ranges[i].k];
@@ -67,7 +111,7 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 			return -1;
 		}
 	}
-	if ((s->v[SHF_SLOT] != 0) != (s->v[SHF_SLOT_H] > 0)) {
+	if (s->v[SHF_SLOT] != 0 && s->v[SHF_SLOT_H] == 0) {
 		snprintf(why, whylen, "shelf slot height");
 		return -1;
 	}
@@ -97,11 +141,17 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		          x[SHF_E_SHAPE_W] < 0 || x[SHF_E_SHAPE_W] > 64 || x[SHF_E_SHAPE_H] < 0 || x[SHF_E_SHAPE_H] > 64 ||
 		          (x[SHF_E_SHAPE_W] == 0) != (x[SHF_E_SHAPE_H] == 0) ||
 		          ((framed || x[SHF_E_SHAPE_W]) && x[SHF_E_FIT] == SHF_FIT_NATURAL) ||
-		          x[SHF_E_LAUNCH] < 0 || x[SHF_E_LAUNCH] >= SHF_LAUNCH_COUNT || x[SHF_E_RETURN] < 0 || x[SHF_E_RETURN] >= SHF_RETURN_COUNT;
+		          x[SHF_E_LAUNCH] < 0 || x[SHF_E_LAUNCH] >= SHF_LAUNCH_COUNT || x[SHF_E_RETURN] < 0 || x[SHF_E_RETURN] >= SHF_RETURN_COUNT ||
+		          x[SHF_E_SOURCE] < 0 || x[SHF_E_SOURCE] >= SHF_SOURCE_COUNT || x[SHF_E_LABEL_ALIGN] < 0 ||
+		          x[SHF_E_LABEL_ALIGN] >= SHF_ALIGN_COUNT || !text_ok(x[SHF_E_LABEL_TEXT]);
 		for (int z = 0; z < 2 && !bad; z++) {
 			const int ww = x[SHF_E_WIN_W + z], wh = x[SHF_E_WIN_H + z], fw = x[SHF_E_FRAME_W + z], fh = x[SHF_E_FRAME_H + z];
 			const int cx = x[SHF_E_COVER_X + z], cy = x[SHF_E_COVER_Y + z];
-			bad = ww < 1 || wh < 1 || ww > 8192 || wh > 8192;
+			const int r = x[SHF_E_RADIUS + z], ax = x[SHF_E_LABEL_AREA_X + z], ay = x[SHF_E_LABEL_AREA_Y + z];
+			const int aw = x[SHF_E_LABEL_AREA_W + z], ah = x[SHF_E_LABEL_AREA_H + z];
+			bad = ww < 1 || wh < 1 || ww > 8192 || wh > 8192 || r < 0 || r > SHF_RADIUS_MAX || 2 * r > (ww < wh ? ww : wh);
+			/* The text area: none (all 0), or inside the window (natural: the widest window) */
+			bad = bad || (aw || ah || ax || ay ? aw < 1 || ah < 1 || ax < 0 || ay < 0 || ax + aw > ww || ay + ah > wh : 0);
 			if (framed) bad = bad || fw < 1 || fh < 1 || fw > 8192 || fh > 8192 || cx < 0 || cy < 0 || cx + ww > fw || cy + wh > fh;
 			else bad = bad || fw || fh || cx || cy;
 		}
@@ -115,6 +165,42 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		return -1;
 	}
 	return 0;
+}
+
+int shf_side_size(const struct shf_values *s, const char *name, int sel_w, int sel_h, int *w, int *h)
+{
+	static const char *const kinds[] = { "frame/", "overlay/", "mask/", "label/" };
+	int kind = -1;
+	for (int i = 0; i < 4; i++)
+		if (!strncmp(name, kinds[i], strlen(kinds[i]))) kind = i;
+	if (kind < 0 || sel_w < 1 || sel_h < 1) return -1;
+	const char *key = name + strlen(kinds[kind]), *end = strrchr(key, '/');
+	if (!end || strcmp(end, "/" SHF_SIZE_SIDE) || end == key || (size_t)(end - key) >= SHF_KEY) return -1;
+	char k[SHF_KEY];
+	memcpy(k, key, (size_t)(end - key));
+	k[end - key] = 0;
+	for (int i = 0; i < s->n; i++) {
+		const struct shf_entry *e = &s->ent[i];
+		const int32_t *x = e->e;
+		if (kind < 3 && !strcmp(e->frame_key, k)) {
+			*w = x[SHF_E_FRAME_W + 1];
+			*h = x[SHF_E_FRAME_H + 1];
+			return 0;
+		}
+		if (kind == 3 && !strcmp(e->label_key, k)) {
+			*w = x[SHF_E_WIN_W + 1];
+			*h = x[SHF_E_WIN_H + 1];
+			if (x[SHF_E_FIT] == SHF_FIT_NATURAL) { /* its own shape, scaled as the window's height */
+				const int64_t sh = x[SHF_E_WIN_H], dh = x[SHF_E_WIN_H + 1];
+				*w = (int)((2 * (int64_t)sel_w * dh + sh) / (2 * sh));
+				*h = (int)((2 * (int64_t)sel_h * dh + sh) / (2 * sh));
+			}
+			if (*w < 1) *w = 1;
+			if (*h < 1) *h = 1;
+			return 0;
+		}
+	}
+	return -1;
 }
 
 uint32_t shf_fnv1a(const uint8_t *b, size_t n)
@@ -195,7 +281,8 @@ void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, in
 	const int lines = (s->v[SHF_NAME] ? 1 : 0) + (s->v[SHF_POSITION] ? 1 : 0);
 	/* The cart, a gap, the ledge, a gap, the lines. */
 	const int block = tall + SHF_LINE_GAP / 2 + ledge + (lines ? SHF_LINE_GAP + lines * line_h : 0);
-	g->cart_y = s->v[SHF_Y] != SHF_AUTO ? s->v[SHF_Y] : top + (bottom - top - block) / 2;
+	const int on_footer = s->v[SHF_SLOT_Y] == SHF_SLOT_BOTTOM, room = on_footer ? bottom - s->v[SHF_SLOT_H] : bottom;
+	g->cart_y = s->v[SHF_Y] != SHF_AUTO ? s->v[SHF_Y] : top + (room - top - block) / 2;
 	g->ledge_y = g->cart_y + tall + SHF_LINE_GAP / 2;
 	int y = g->ledge_y + ledge + SHF_LINE_GAP;
 	g->name_y = g->place_y = -1;
@@ -208,11 +295,13 @@ void shf_place(const struct shf_values *s, int w, int h, int top, int bottom, in
 		y += line_h;
 	}
 	g->bottom = lines ? y : g->ledge_y + ledge;
-	g->slot_y = s->v[SHF_SLOT_Y] != SHF_AUTO ? s->v[SHF_SLOT_Y] : g->bottom + SHF_LINE_GAP;
+	g->slot_y = on_footer ? room : s->v[SHF_SLOT_Y] != SHF_AUTO ? s->v[SHF_SLOT_Y] : g->bottom + SHF_LINE_GAP;
 }
 
-int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, char *out, size_t len)
+int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspect, uint32_t mask_hash, int radius, int alpha,
+                     int source, char *out, size_t len)
 {
+	if (source < 0 || source >= SHF_SOURCE_COUNT || radius < 0 || radius > SHF_RADIUS_MAX) return -1;
 	int n;
 	if (fit == SHF_FIT_NATURAL) {
 		/* The widest shape as a short decimal: 1.8, 1.75, 2 */
@@ -229,5 +318,24 @@ int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspe
 		else
 			n = snprintf(out, len, "%dx%d-%s-%s", win_w, win_h, shf_words_fit[fit], shf_words_anchor[anchor]);
 	}
-	return n > 0 && (size_t)n < len ? 0 : -1;
+	if (n <= 0 || (size_t)n >= len) return -1;
+	/* The label scans' own fit and placement where they are not the folder's ("-label-contain-centre" in a fill
+	 * folder). */
+	char label[40];
+	const int lf = shf_label_fit(fit);
+	if (lf != fit)
+		snprintf(label, sizeof label, "label-%s-%s", shf_words_fit[lf], shf_words_anchor[shf_label_anchor(fit, anchor)]);
+	else
+		snprintf(label, sizeof label, "label");
+	char tail[64];
+	switch (source) {
+	case SHF_SOURCE_LABEL: snprintf(tail, sizeof tail, "-%s", label); break;
+	case SHF_SOURCE_LABEL_BOXART: snprintf(tail, sizeof tail, "-%s-boxart", label); break;
+	case SHF_SOURCE_BOXART_LABEL: snprintf(tail, sizeof tail, "-boxart-%s", label); break;
+	default: tail[0] = 0; break;
+	}
+	char rad[16] = "";
+	if (radius) snprintf(rad, sizeof rad, "-r%d", radius);
+	const int k = snprintf(out + n, len - (size_t)n, "%s%s%s", rad, alpha ? "-a" : "", tail);
+	return k >= 0 && (size_t)k < len - (size_t)n ? 0 : -1;
 }

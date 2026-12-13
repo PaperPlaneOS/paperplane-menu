@@ -81,26 +81,28 @@ shelf.launch.ease = in
 shelf.return = eject
 shelf.return.ms = 220
 
-# Every size: the slot right under the title bar, the carts under the slot.
+# Every size: the slot right under the title bar at Large text size, the carts under the slot.
 shelf.gap = 0.025
 shelf.cover.h = 0.34
-shelf.slot.y = 48px
+shelf.slot.y = 64px
 
 [size 640x480]
 shelf.frame.w = 224px
-shelf.y = 108px
+shelf.frame.h = 228px
+shelf.y = 124px
 
 [size 720x480]
 shelf.frame.w = 224px
-shelf.y = 116px
+shelf.frame.h = 228px
+shelf.y = 132px
 
 [size 720x540]
 shelf.frame.w = 259px
-shelf.y = 116px
+shelf.y = 132px
 
 [size 720x720]
 shelf.frame.w = 324px
-shelf.y = 140px
+shelf.y = 156px
 
 # Sizes no device has yet (the layout tour's other sizes): the nearest built ones.
 [size 854x480]
@@ -108,8 +110,8 @@ like = 720x480
 
 [size 960x720]
 shelf.frame.w = 324px
-shelf.y = 150px
-shelf.slot.y = 64px
+shelf.y = 166px
+shelf.slot.y = 80px
 
 [size 1024x768]
 like = 960x720

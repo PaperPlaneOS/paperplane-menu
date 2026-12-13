@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: the cover cache's pure parts (covers.h: the .ppc path, the fill order, the area average) and the
- * Shelf's launch easing (shelf.h). covers.c and shelf.c are linked whole; what they call of the media helper, the
+ * Shelf's launch easing (shelf.h), the copied runs of covers with alpha (gfx.h pp_img_core). covers.c and shelf.c are linked whole; what they call of the media helper, the
  * worker and the theme pack's loader is stood in for below (never reached by these tests). */
 #include <math.h>
 
 #include "carousel.h"
 #include "covers.h"
+#include "draw.h"
 #include "gfx.h"
 #include "media.h"
 #include "shelf.h"
@@ -15,15 +16,14 @@
 /* ---- stand-ins for what covers.c and shelf.c link against ---- */
 
 void pp_media_cover_hook(void (*done)(int id, int result, unsigned ms, unsigned long bytes)) { (void)done; }
-int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, const char *src, const char *dst, const char *mask)
+int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor, int alpha, int radius, const char *src, const char *dst,
+                       const char *mask)
 {
-	(void)id, (void)w, (void)h, (void)fit, (void)anchor, (void)src, (void)dst, (void)mask;
+	(void)id, (void)w, (void)h, (void)fit, (void)anchor, (void)alpha, (void)radius, (void)src, (void)dst, (void)mask;
 	return -1;
 }
 int pp_media_cover_busy(void) { return 0; }
 int pp_media_cover_paused(void) { return 0; }
-int pp_media_playing(void) { return 0; }
-const struct pp_image *pp_media_current(void) { return NULL; }
 const char *pp_games_root(void) { return g_dir; }
 void pp_worker_wake_ui(void) {}
 const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready)
@@ -224,8 +224,74 @@ static void test_ease(void)
 	CHECK(near(shelf_ease(SHF_EASE_IN, 0.3f) + shelf_ease(SHF_EASE_OUT, 0.7f), 1)); /* in and out mirror each other */
 }
 
+/* ---- pp_img_core: covers with alpha drawn with their whole pixels copied ---- */
+
+/* A disc with a hole, premultiplied, soft at its edges, clear round it; the row spans as pp_img_from keeps them. */
+static struct pp_img disc(int n)
+{
+	struct pp_img p;
+	memset(&p, 0, sizeof p);
+	p.w = p.h = n;
+	p.px = malloc((size_t)n * n * 4);
+	p.span = malloc((size_t)n * 2 * sizeof *p.span);
+	for (int y = 0; y < n; y++) {
+		for (int x = 0; x < n; x++) {
+			const int dx = 2 * x + 1 - n, dy = 2 * y + 1 - n, d2 = dx * dx + dy * dy, r2 = n * n, h2 = n * n / 16;
+			uint32_t a = d2 > r2 ? 0 : d2 > r2 - 4 * n ? 128 : d2 < h2 ? 0 : 255;
+			const uint32_t c = (uint32_t)(x * 4) & 255;
+			p.px[(size_t)y * n + x] = a << 24 | (c * a / 255) << 16 | (a / 2) << 8 | (a / 3);
+		}
+		const uint32_t *r = p.px + (size_t)y * n;
+		int lo = 0, hi = n;
+		while (lo < hi && !r[lo]) lo++;
+		while (hi > lo && !r[hi - 1]) hi--;
+		p.span[2 * y] = (int16_t)lo;
+		p.span[2 * y + 1] = (int16_t)hi;
+	}
+	return p;
+}
+
+static void test_core(void)
+{
+	struct pp_img d = disc(40);
+	CHECK_EQ(pp_img_core(&d), 0);
+	CHECK(d.core != NULL);
+	/* The middle row: the ring's left part copied (from its first whole pixel to the hole). */
+	CHECK(d.core[2 * 20] > d.span[2 * 20] && d.core[2 * 20 + 1] <= 20);
+	CHECK_EQ(d.core[0], d.core[1]); /* the top row has no whole pixel */
+	/* Drawn at full opacity with and without the runs: the same frame, wherever it is (also cut by the edges). */
+	const size_t bytes = FRAME_BYTES;
+	pp_px *a = malloc(bytes), *saved = pp_frame;
+	int same = 1;
+	const int at[][2] = { { 100, 100 }, { -7, 3 }, { pp_screen.w - 25, pp_screen.h - 13 } };
+	for (unsigned k = 0; k < sizeof at / sizeof at[0]; k++) {
+		for (size_t i = 0; i < bytes / sizeof *pp_frame; i++) pp_frame[i] = (pp_px)(i * 2654435761u) & 0xFFFFFFu;
+		memcpy(a, pp_frame, bytes);
+		int16_t *core = d.core;
+		d.core = NULL;
+		pp_img_over(&d, at[k][0], at[k][1], 256);
+		d.core = core;
+		pp_px *b = pp_frame;
+		pp_frame = a;
+		pp_img_over(&d, at[k][0], at[k][1], 256);
+		pp_frame = b;
+		same = same && !memcmp(a, b, bytes);
+	}
+	CHECK(same);
+	pp_frame = saved;
+	free(a);
+	/* An opaque picture gets none. */
+	struct pp_img o = picture(4, 4, solid);
+	CHECK_EQ(pp_img_core(&o), 0);
+	CHECK(o.core == NULL);
+	pp_img_free(&o);
+	pp_img_free(&d);
+	CHECK(d.core == NULL);
+}
+
 void test_covers(void)
 {
+	test_core();
 	test_rel();
 	test_order();
 	test_shrink();

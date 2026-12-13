@@ -3,15 +3,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "carousel.h"
 #include "covers.h"
 #include "draw.h"
 #include "gfx.h"
 #include "gfx_rows.h"
-#include "media.h"
+#include "ppc.h"
 #include "shelf.h"
 #include "shelfv.h"
+#include "testlog.h"
 #include "theme.h"
 #include "themev2.h"
 #include "ui_colours.h"
@@ -37,10 +39,14 @@ static struct motion {
 	const struct shf_values *sv;
 	const struct pp_img *frame, *label, *cover, *overlay;
 	const struct pp_img *back, *front, *plugged;
-	int slot_y, slot_h, fit, border;
+	int slot_y, slot_h, fit, anchor, border;
 	char name[256], sys[32];
 	int is_dir, label_name;
 	int clip_top, clip_bottom; /* rows of the screen the cart may show in */
+	int px, py, pw, ph;       /* what the last motion frame drew of the cart (first: the cart at rest) */
+	int dx0, dy0, dx1, dy1;   /* the part of the screen the last motion frame changed */
+	pp_px *sprite;            /* zoom: the cart as the screen at rest shows it (w x h), and where it is the cart's */
+	uint8_t *sprite_in;
 	/* The return motion: armed (1) at the launch, playing (2) from its start. */
 	int ret, ret_ms;
 	uint64_t ret_t0;
@@ -86,9 +92,7 @@ static void put_img(const struct pp_img *img, int x, int y, int op)
 	int x0 = x < 0 ? 0 : x, x1 = x + img->w > W ? W : x + img->w;
 	int y0 = y < 0 ? 0 : y, y1 = y + img->h > H ? H : y + img->h;
 	for (int r = y0; r < y1; r++) {
-		const uint32_t *s = img->px + (size_t)(r - y) * img->w + (x0 - x);
-		pp_px *d = pp_frame + (size_t)r * W + x0;
-		for (int i = 0; i < x1 - x0; i++) d[i] = s[i] & 0xFFFFFFu;
+		pp_row_opaque(pp_frame + (size_t)r * W + x0, img->px + (size_t)(r - y) * img->w + (x0 - x), x1 - x0);
 	}
 }
 
@@ -98,20 +102,26 @@ static void put_fill(int x, int y, int w, int h, pp_px c, int op)
 	else if (op > 0) pp_shade(x, y, w, h, c, op);
 }
 
-/* A frame's mask over its cover window as one run a row (the shape's first and last pixel at least half shown): what
- * the panel colour behind a cover and a clip are cut to, without a test per pixel. Kept for the last few windows. */
-struct spans { const struct pp_img *mask; int x0, y0, w, h; int16_t *lo, *hi; };
+/* A cover window's shape as one run a row: a frame's mask (the shape's first and last pixel at least half shown) and
+ * rounded corners (the pixels whose centre is inside, ppc.h ppc_round_run), both where both are given: what the panel
+ * colour of a default label or behind a fitted cover is cut to, without a test per pixel. Kept for the last few
+ * windows. */
+#define SPANS_KEPT 8
+struct spans { const struct pp_img *mask; int x0, y0, w, h, radius; int16_t *lo, *hi; };
 static const struct spans *g_spans; /* the cart being drawn's, or NULL */
 
-static const struct spans *spans_of(const struct pp_img *mask, int x0, int y0, int w, int h)
+static const struct spans *spans_of(const struct pp_img *mask, int x0, int y0, int w, int h, int radius)
 {
-	static struct spans cache[4];
+	static struct spans cache[SPANS_KEPT];
 	static int next;
-	if (!mask || w < 1 || h < 1 || x0 < 0 || y0 < 0 || x0 + w > mask->w || y0 + h > mask->h) return NULL;
-	for (int i = 0; i < 4; i++)
-		if (cache[i].mask == mask && cache[i].x0 == x0 && cache[i].y0 == y0 && cache[i].w == w && cache[i].h == h) return &cache[i];
+	if (w < 1 || h < 1 || (!mask && radius <= 0)) return NULL;
+	if (mask && (x0 < 0 || y0 < 0 || x0 + w > mask->w || y0 + h > mask->h)) return NULL;
+	for (int i = 0; i < SPANS_KEPT; i++)
+		if (cache[i].lo && cache[i].mask == mask && cache[i].x0 == x0 && cache[i].y0 == y0 && cache[i].w == w && cache[i].h == h &&
+		    cache[i].radius == radius)
+			return &cache[i];
 	struct spans *sp = &cache[next];
-	next = (next + 1) % 4;
+	next = (next + 1) % SPANS_KEPT;
 	free(sp->lo);
 	free(sp->hi);
 	memset(sp, 0, sizeof *sp);
@@ -124,18 +134,22 @@ static const struct spans *spans_of(const struct pp_img *mask, int x0, int y0, i
 		return NULL;
 	}
 	for (int y = 0; y < h; y++) {
-		const uint32_t *row = mask->px + (size_t)(y0 + y) * mask->w + x0;
 		int lo = 0, hi = w;
-		while (lo < hi && (row[lo] >> 24) < 128) lo++;
-		while (hi > lo && (row[hi - 1] >> 24) < 128) hi--;
+		if (radius > 0) ppc_round_run(radius, w, h, y, &lo, &hi);
+		if (mask) {
+			const uint32_t *row = mask->px + (size_t)(y0 + y) * mask->w + x0;
+			while (lo < hi && (row[lo] >> 24) < 128) lo++;
+			while (hi > lo && (row[hi - 1] >> 24) < 128) hi--;
+		}
 		sp->lo[y] = (int16_t)lo;
-		sp->hi[y] = (int16_t)hi;
+		sp->hi[y] = (int16_t)(hi > lo ? hi : lo);
 	}
 	sp->mask = mask;
 	sp->x0 = x0;
 	sp->y0 = y0;
 	sp->w = w;
 	sp->h = h;
+	sp->radius = radius;
 	return sp;
 }
 
@@ -199,7 +213,11 @@ static void cart_of(const struct shelf_view *v, int i, int z, struct cart *c)
 	c->cover = c->is_dir ? NULL : pp_covers_get(i);
 	if (!c->framed && x[SHF_E_FIT] == SHF_FIT_NATURAL) {
 		/* Its own width once in; until then the system's shape, else square. */
+		const struct pp_img *lab;
 		if (c->cover && c->cover->state == PP_COVER_READY) c->win_w = z ? c->cover->side.w : c->cover->sel.w;
+		else if (!c->is_dir && (lab = pack_pic(THM_ITEM_LABEL, c->e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL)) &&
+		         lab->h == c->win_h && lab->w <= c->win_w)
+			c->win_w = lab->w; /* the default label's own shape */
 		else if (x[SHF_E_SHAPE_W]) c->win_w = c->win_h * x[SHF_E_SHAPE_W] / x[SHF_E_SHAPE_H];
 		else c->win_w = c->win_h;
 	}
@@ -237,25 +255,66 @@ static pp_px label_average(const struct pp_img *p)
 	return avg;
 }
 
-/* The default label in the window (wx, wy, ww, wh): the theme's label picture, else the panel colour; on it the game's
- * name (shelf.label.name), and the system's short name above it where there is room (a folder: its name only). */
+/* A colour role named by frame.<SYS>.label.text (shelfv.h SHF_ROLE_*). */
+static pp_px role_of(int n)
+{
+	switch (n) {
+	case SHF_ROLE_TEXT_DIM: return ROLE.text_dim;
+	case SHF_ROLE_BACKGROUND: return ROLE.background;
+	case SHF_ROLE_PANEL: return ROLE.panel;
+	case SHF_ROLE_ACCENT: return ROLE.accent;
+	case SHF_ROLE_SELECTED_TEXT: return ROLE.selected_text;
+	default: return ROLE.text;
+	}
+}
+
+/* Where a picture smaller than its window goes: centred across, at the top (anchor top) or centred down. */
+static void place_in(const struct pp_img *img, int anchor, int wx, int wy, int ww, int wh, int *x, int *y)
+{
+	*x = wx + (ww - img->w) / 2;
+	*y = anchor == SHF_ANCHOR_TOP ? wy : wy + (wh - img->h) / 2;
+}
+
+/* The default label in the window (wx, wy, ww, wh): the theme's label picture (filling the window, or at its own shape
+ * inside it), else the panel colour; on it the game's name (shelf.label.name), and the system's short name above it
+ * where there is room (a folder: its name only), in the label's text area, colour and alignment (frame.<SYS>.label.*). */
 static void draw_label(const struct shf_values *sv, const struct shf_entry *e, int z, const char *sys, const char *name,
                        size_t shown, int is_dir, int wx, int wy, int ww, int wh, int op)
 {
 	const struct pp_img *lab = e && !is_dir ? pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL) : NULL;
-	if (lab && lab->w == ww && lab->h == wh) put_img(lab, wx, wy, op);
-	else window_fill(wx, wy, ww, wh, ROLE.panel, op);
+	if (lab && (lab->w > ww || lab->h > wh)) lab = NULL;
+	if (lab) { /* the text goes on the picture, in its area */
+		int lx, ly;
+		place_in(lab, e->e[SHF_E_ANCHOR], wx, wy, ww, wh, &lx, &ly);
+		put_img(lab, lx, ly, op);
+		wx = lx, wy = ly, ww = lab->w, wh = lab->h;
+		if (e->e[SHF_E_LABEL_AREA_W + z] > 0) {
+			wx += e->e[SHF_E_LABEL_AREA_X + z];
+			wy += e->e[SHF_E_LABEL_AREA_Y + z];
+			ww = e->e[SHF_E_LABEL_AREA_W + z];
+			wh = e->e[SHF_E_LABEL_AREA_H + z];
+		}
+	} else {
+		window_fill(wx, wy, ww, wh, ROLE.panel, op);
+	}
 	const struct pp_font *f = &pp_font_body;
 	const int cols = (ww - 2 * LABEL_PAD) / f->w, room = (wh - 2 * LABEL_PAD) / f->h;
 	if (cols < 1 || room < 1 || g_no_text) return;
 	/* On the theme's label picture: the text role or the background role, whichever reads better on its average
-	 * colour; on the panel colour, text and text_dim. The text fades with the cart, towards what is under it. */
+	 * colour; on the panel colour, text and text_dim; frame.<SYS>.label.text instead where given. The text fades with
+	 * the cart, towards what is under it. */
 	pp_px under = ROLE.panel, fg = ROLE.text, fg_dim = ROLE.text_dim;
-	if (lab && lab->w == ww && lab->h == wh) {
+	if (lab) {
 		under = label_average(lab);
 		fg = pp_contrast(ROLE.background, under) > pp_contrast(ROLE.text, under) ? ROLE.background : ROLE.text;
 		fg_dim = pp_mix(fg, under, 300);
 	}
+	const int32_t tv = e ? e->e[SHF_E_LABEL_TEXT] : 0;
+	if (tv) {
+		fg = (tv & ~0xFFFFFF) == SHF_TEXT_RGB ? (pp_px)(tv & 0xFFFFFF) : role_of(tv & 0xFFFFFF);
+		fg_dim = pp_mix(fg, under, 300);
+	}
+	const int left = e && e->e[SHF_E_LABEL_ALIGN] == SHF_ALIGN_LEFT;
 	const int mix = 1000 - op * 1000 / 256;
 	const pp_px text = op >= 255 ? fg : pp_mix(fg, under, mix);
 	const pp_px dim = op >= 255 ? fg_dim : pp_mix(fg_dim, under, mix);
@@ -283,19 +342,26 @@ static void draw_label(const struct shf_values *sv, const struct shf_entry *e, i
 	int y = wy + (wh - total * f->h) / 2;
 	if (with_sys) {
 		const int n = (int)pp_text_cols(sys) < cols ? (int)pp_text_cols(sys) : cols;
-		pp_text_fit(f, wx + (ww - n * f->w) / 2, y, cols, sys, strlen(sys), dim);
+		pp_text_fit(f, left ? wx + LABEL_PAD : wx + (ww - n * f->w) / 2, y, cols, sys, strlen(sys), dim);
 		y += f->h;
 	}
 	for (int k = 0; k < lines; k++, y += f->h) {
 		int n = (int)pp_utf8_cols(line_at[k], line_len[k]);
 		if (n > cols) n = cols;
-		pp_text_fit(f, wx + (ww - n * f->w) / 2, y, cols, line_at[k], line_len[k], text);
+		pp_text_fit(f, left ? wx + LABEL_PAD : wx + (ww - n * f->w) / 2, y, cols, line_at[k], line_len[k], text);
 	}
 }
 
-/* A cover in its window: fill and natural exactly; fit centred over the panel colour. */
-static void draw_cover_in(const struct pp_img *img, int fit, int wx, int wy, int ww, int wh, int op)
+/* A cover in its window: fill and natural exactly; fit centred over the panel colour; contain placed by the anchor,
+ * what is under it showing round it. */
+static void draw_cover_in(const struct pp_img *img, int fit, int anchor, int wx, int wy, int ww, int wh, int op)
 {
+	if (fit == SHF_FIT_CONTAIN && img->w <= ww && img->h <= wh) {
+		int x, y;
+		place_in(img, anchor, wx, wy, ww, wh, &x, &y);
+		put_img(img, x, y, op);
+		return;
+	}
 	if (fit == SHF_FIT_FIT || img->w != ww || img->h != wh) {
 		window_fill(wx, wy, ww, wh, ROLE.panel, op); /* within the mask's runs where the frame has one */
 		put_img(img, wx + (ww - img->w) / 2, wy + (wh - img->h) / 2, op);
@@ -304,38 +370,22 @@ static void draw_cover_in(const struct pp_img *img, int fit, int wx, int wy, int
 	put_img(img, wx, wy, op);
 }
 
-/* A clip's frame fitted in the window over the panel colour. */
-static void draw_clip(const struct pp_image *img, int wx, int wy, int ww, int wh)
+/* The runs of a cart's window ww x wh at size z: its frame's mask (framed) and its corners' radius (NULL with neither,
+ * or while a mask is not in). */
+static const struct spans *cart_spans(const struct shf_entry *e, int z, int framed, int ww, int wh)
 {
-	window_fill(wx, wy, ww, wh, ROLE.panel, 256);
-	if (!img || img->w > ww || img->h > wh) return;
-	const int x0 = wx + (ww - img->w) / 2, y0 = wy + (wh - img->h) / 2;
-	const struct spans *sp = g_spans && g_spans->w == ww && g_spans->h == wh ? g_spans : NULL;
-	for (int y = 0; y < img->h; y++) {
-		/* The row's part inside the mask's run (in the window's columns), else all of it. */
-		int a = 0, b = img->w;
-		if (sp) {
-			const int wy_row = y0 + y - wy, lo = sp->lo[wy_row] - (x0 - wx), hi = sp->hi[wy_row] - (x0 - wx);
-			if (lo > a) a = lo;
-			if (hi < b) b = hi;
-		}
-		const pp_px *s = img->px + (size_t)y * img->w;
-		pp_px *d = pp_frame + (size_t)(y0 + y) * pp_screen.w + x0;
-		for (int x = a; x < b; x++) d[x] = s[x] & 0xFFFFFFu;
+	if (!e) return NULL;
+	const int radius = e->e[SHF_E_RADIUS + z];
+	if (framed && (e->e[SHF_E_FLAGS] & SHF_MASK)) {
+		const struct pp_img *m = pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+		return m ? spans_of(m, e->e[SHF_E_COVER_X + z], e->e[SHF_E_COVER_Y + z], ww, wh, radius) : NULL;
 	}
+	return spans_of(NULL, 0, 0, ww, wh, radius);
 }
 
-/* The cart's mask runs at size z (NULL without a mask, or while it is not in). */
-static const struct spans *cart_spans(const struct shf_entry *e, int z)
+/* A cart's layers (frame, cover or default label, overlay), each at opacity op. */
+static void draw_layers(const struct shelf_view *v, const struct cart *c, int x, int y, int op)
 {
-	if (!e || !(e->e[SHF_E_FLAGS] & SHF_MASK)) return NULL;
-	const struct pp_img *m = pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
-	return spans_of(m, e->e[SHF_E_COVER_X + z], e->e[SHF_E_COVER_Y + z], e->e[SHF_E_WIN_W + z], e->e[SHF_E_WIN_H + z]);
-}
-
-static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, int y, int op, int clip)
-{
-	if (!c->e || op <= 0) return;
 	const struct shf_values *sv = v->sv;
 	const int z = c->z, wx = x + c->win_x, wy = y + c->win_y;
 	uint64_t fr = 0;
@@ -349,21 +399,186 @@ static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, i
 		put_fill(x, y + b, b, c->h - 2 * b, ROLE.border, op);
 		put_fill(x + c->w - b, y + b, b, c->h - 2 * b, ROLE.border, op);
 	}
-	g_spans = c->framed ? cart_spans(c->e, z) : NULL;
-	if (clip) {
-		draw_clip(pp_media_current(), wx, wy, c->win_w, c->win_h);
-	} else {
-		const struct pp_cover *cv = c->cover;
-		const int ready = cv && cv->state == PP_COVER_READY;
-		const int f = ready ? fade(cv->ready_ms, v->fade_in_ms) : 0;
-		if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
-		if (ready) draw_cover_in(z ? &cv->side : &cv->sel, c->e->e[SHF_E_FIT], wx, wy, c->win_w, c->win_h, op * f / 256);
-	}
+	g_spans = cart_spans(c->e, z, c->framed, c->win_w, c->win_h);
+	const struct pp_cover *cv = c->cover;
+	const int ready = cv && cv->state == PP_COVER_READY;
+	const int f = ready ? fade(cv->ready_ms, v->fade_in_ms) : 0;
+	if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
+	if (ready) draw_cover_in(z ? &cv->side : &cv->sel, cv->fit, cv->anchor, wx, wy, c->win_w, c->win_h, op * f / 256);
 	g_spans = NULL;
-	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* over the cover and the clip: a window's rim, a shine */
+	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* over the cover: a window's rim, a shine */
 		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, &fr);
 		if (o) pp_img_over(o, x, y, op * fade(fr, v->fade_in_ms) / 256);
 	}
+}
+
+/* A framed cart drawn translucent (a side cart, a cart crossing sizes) dims as one picture: its layers flattened
+ * once into a premultiplied picture (drawn whole over black and over white: the difference is what shows through),
+ * then blended at the cart's opacity. Layer by layer, the parts under an overlay or a cover would show less of what is
+ * behind the cart than the frame alone. Kept for the last few carts, made only once every picture of the cart is in
+ * and has faded in: any number in a frame at rest (and those the next move by one needs, made ahead), at most one in a
+ * moving frame (until it is made a cart is drawn by layers). */
+#define FLATS_KEPT 16
+static struct flat {
+	const struct shf_values *sv;
+	const void *frame, *overlay, *cover;
+	uint32_t key;     /* the system, the item, its name, the cover's state, the text flag */
+	int w, h;
+	uint64_t used;
+	struct pp_img img;
+} g_flats[FLATS_KEPT];
+static uint64_t g_flat_tick;
+static int g_flat_budget; /* flat pictures this frame may still make */
+
+static void flats_drop(void)
+{
+	for (int k = 0; k < FLATS_KEPT; k++) {
+		pp_img_free(&g_flats[k].img);
+		memset(&g_flats[k], 0, sizeof g_flats[k]);
+	}
+}
+
+static uint32_t fnv_add(uint32_t h, const void *p, size_t n)
+{
+	const uint8_t *b = p;
+	for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+	return h;
+}
+
+/* c's flat picture at its size into dst (premultiplied, its rows' spans). 0, or -1 (no memory). */
+static int flatten(const struct shelf_view *v, const struct cart *c, struct pp_img *dst)
+{
+	static pp_px *black, *white;
+	static size_t have;
+	const size_t n = (size_t)c->w * (size_t)c->h;
+	memset(dst, 0, sizeof *dst);
+	if (n > have) {
+		free(black);
+		free(white);
+		black = malloc(n * sizeof *black);
+		white = malloc(n * sizeof *white);
+		have = black && white ? n : 0;
+		if (!have) return -1;
+	}
+	dst->px = malloc(n * sizeof *dst->px);
+	dst->span = malloc((size_t)c->h * 2 * sizeof *dst->span);
+	if (!dst->px || !dst->span) {
+		pp_img_free(dst);
+		return -1;
+	}
+	pp_px *const keep = pp_frame;
+	const struct pp_screen keep_size = pp_screen;
+	pp_screen.w = c->w;
+	pp_screen.h = c->h;
+	memset(black, 0, n * sizeof *black);
+	pp_frame = black;
+	draw_layers(v, c, 0, 0, 256);
+	for (size_t i = 0; i < n; i++) white[i] = 0xFFFFFFu;
+	pp_frame = white;
+	draw_layers(v, c, 0, 0, 256);
+	pp_frame = keep;
+	pp_screen = keep_size;
+	dst->w = c->w;
+	dst->h = c->h;
+	dst->opaque = 1;
+	for (int y = 0; y < c->h; y++) {
+		uint32_t *row = dst->px + (size_t)y * c->w;
+		for (int x = 0; x < c->w; x++) {
+			const uint32_t b = black[(size_t)y * c->w + x], w = white[(size_t)y * c->w + x];
+			int through = 0; /* how much of the background shows: the largest channel difference */
+			for (int sh = 0; sh < 24; sh += 8) {
+				const int d = (int)((w >> sh) & 255) - (int)((b >> sh) & 255);
+				if (d > through) through = d;
+			}
+			const uint32_t a = 255u - (uint32_t)through;
+			uint32_t px = a << 24;
+			for (int sh = 0; sh < 24; sh += 8) {
+				uint32_t ch = (b >> sh) & 255;
+				px |= (ch > a ? a : ch) << sh;
+			}
+			row[x] = a ? px : 0;
+			if (a != 255) dst->opaque = 0;
+		}
+		int lo = 0, hi = c->w;
+		while (lo < hi && !row[lo]) lo++;
+		while (hi > lo && !row[hi - 1]) hi--;
+		dst->span[2 * y] = (int16_t)lo;
+		dst->span[2 * y + 1] = (int16_t)hi;
+	}
+	return 0;
+}
+
+/* c's flat picture: kept, or made now when every picture it draws is in and whole; NULL (draw it by layers). */
+static const struct pp_img *flat_of(const struct shelf_view *v, const struct cart *c)
+{
+	const int z = c->z;
+	const char *size = z ? SHF_SIZE_SIDE : SHF_SIZE_SEL;
+	const int pending = g_pending;
+	g_pending = 0;
+	uint64_t fr = 0, orr = 0;
+	const struct pp_img *f = pack_pic(THM_ITEM_FRAME, c->e->frame_key, size, &fr);
+	const struct pp_img *o = (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY) ? pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, size, &orr) : NULL;
+	if (c->e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, c->e->frame_key, size, NULL);
+	const struct pp_cover *cv = c->cover;
+	const int ready = cv && cv->state == PP_COVER_READY;
+	if (!ready && !c->is_dir) pack_pic(THM_ITEM_LABEL, c->e->label_key, size, NULL);
+	const int missing = g_pending;
+	g_pending = pending | missing;
+	if (missing || !f || fade(fr, v->fade_in_ms) < 256 || (o && fade(orr, v->fade_in_ms) < 256) ||
+	    (ready && fade(cv->ready_ms, v->fade_in_ms) < 256))
+		return NULL;
+	const void *cover = ready ? (const void *)(z ? cv->side.px : cv->sel.px) : NULL;
+	uint32_t key = fnv_add(2166136261u, v->sys, strlen(v->sys));
+	const int words[4] = { z, ready ? 0 : g_no_text, cv ? cv->state : -1, c->is_dir }; /* text: on a default label only */
+	key = fnv_add(key, words, sizeof words);
+	key = fnv_add(key, c->name, c->shown);
+	struct flat *best = &g_flats[0];
+	for (int k = 0; k < FLATS_KEPT; k++) {
+		struct flat *t = &g_flats[k];
+		if (t->img.px && t->sv == v->sv && t->frame == f && t->overlay == o && t->cover == cover && t->key == key &&
+		    t->w == c->w && t->h == c->h) {
+			t->used = ++g_flat_tick;
+			return &t->img;
+		}
+		if (t->used < best->used) best = t;
+	}
+	if (g_flat_budget <= 0) return NULL;
+	g_flat_budget--;
+	pp_img_free(&best->img);
+	struct timespec t0, t1;
+	if (pp_testlog) clock_gettime(CLOCK_MONOTONIC, &t0);
+	const int failed = flatten(v, c, &best->img);
+	if (pp_testlog) {
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		pp_log_event("shelf_flat", "w=%d h=%d z=%d ok=%d us=%ld", c->w, c->h, z, !failed,
+		             (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000));
+	}
+	if (failed) {
+		best->used = 0;
+		return NULL;
+	}
+	best->sv = v->sv;
+	best->frame = f;
+	best->overlay = o;
+	best->cover = cover;
+	best->key = key;
+	best->w = c->w;
+	best->h = c->h;
+	best->used = ++g_flat_tick;
+	return &best->img;
+}
+
+static void draw_cart(const struct shelf_view *v, const struct cart *c, int x, int y, int op)
+{
+	if (!c->e || op <= 0) return;
+	if (c->framed && op < 255) {
+		const struct pp_img *flat = flat_of(v, c);
+		if (flat) {
+			pp_img_over(flat, x, y, op);
+			return;
+		}
+	}
+	draw_layers(v, c, x, y, op);
 }
 
 /* ---- the row ---- */
@@ -475,6 +690,7 @@ int shelf_moves(void)
 
 void shelf_reset(void)
 {
+	flats_drop();
 	g_stale = 1;
 	g_mv.active = 0;
 	g_mo.on = 0;
@@ -493,20 +709,6 @@ static void rest_cart(const struct shelf_view *v, struct cart *c, int *x, int *y
 	cart_of(v, v->sel, 0, c);
 	*x = pp_screen.w / 2 - c->w / 2;
 	*y = g.cart_y + tallest(v) - c->h;
-}
-
-int shelf_window(const struct shelf_view *v, int *x, int *y, int *w, int *h)
-{
-	if (!v->sv || v->n <= 0) return -1;
-	struct cart c;
-	int cx, cy;
-	rest_cart(v, &c, &cx, &cy);
-	if (!c.e || c.is_dir) return -1;
-	*x = cx + c.win_x;
-	*y = cy + c.win_y;
-	*w = c.win_w;
-	*h = c.win_h;
-	return 0;
 }
 
 /* The slot pictures of the view's system: its own, else the theme's. */
@@ -542,9 +744,31 @@ static int return_offset(void)
 	return g_mo.dir == SHF_DIR_UP ? -d : d;
 }
 
+/* At rest, the flat pictures the next move by one draws: the selected cart and its neighbours crossing sizes, each
+ * size with and without a default label's text (the move draws the size that is not the larger share without it). */
+static void flats_ahead(const struct shelf_view *v)
+{
+	struct cart c;
+	for (int k = -1; k <= 1; k++) {
+		const int i = v->sel + k;
+		if (i < 0 || i >= v->n) continue;
+		for (int z = 0; z < 2; z++) {
+			if (k && z) continue; /* a neighbour's side size is on the screen already */
+			cart_of(v, i, z, &c);
+			if (!c.e || !c.framed) continue;
+			for (int t = 0; t < 2; t++) {
+				g_no_text = t;
+				flat_of(v, &c);
+			}
+		}
+	}
+	g_no_text = 0;
+}
+
 void shelf_draw(const struct shelf_view *v)
 {
 	g_frame_ms = ms_now();
+	g_flat_budget = g_mv.active || g_mo.ret == 2 ? 1 : FLATS_KEPT;
 	g_fading = 0;
 	g_pending = 0;
 	g_stale = 0;
@@ -602,9 +826,13 @@ void shelf_draw(const struct shelf_view *v)
 				if (pass == 0) {
 					if (big >= 1) continue;
 					cart_of(v, i, 1, &c);
-					if (cx + c.w / 2 < 0 || cx - c.w / 2 > W) continue;
+					if (cx + c.w / 2 < 0 || cx - c.w / 2 > W) {
+						/* At rest, a cart one step off the screen gets its flat picture now: a move brings it in. */
+						if (!g_mv.active && c.e && c.framed && cx + c.w / 2 >= -c.w && cx - c.w / 2 <= W + c.w) flat_of(v, &c);
+						continue;
+					}
 					g_no_text = big >= 0.5f;
-					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)((float)side_op * (1 - big) + 0.5f), 0);
+					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)((float)side_op * (1 - big) + 0.5f));
 					g_no_text = 0;
 				} else {
 					if (big <= 0) continue;
@@ -614,8 +842,6 @@ void shelf_draw(const struct shelf_view *v)
 						sel_w = c.w;
 					}
 					if (i == v->sel && g_hide) continue; /* a launch's motion draws it */
-					const int at_rest = i == v->sel && big >= 1 && !g_mv.active;
-					const int clip = at_rest && !ret_dy && pp_media_playing() && !c.is_dir;
 					if (i == v->sel && ret_dy) { /* the return motion: the cart shows only on the slot's side of its mouth */
 						static pp_px *save;
 						static size_t save_n;
@@ -627,12 +853,12 @@ void shelf_draw(const struct shelf_view *v)
 						}
 						if (save) memcpy(save, pp_frame, npx * sizeof *save);
 						const int y = floor - c.h + ret_dy;
-						draw_cart(v, &c, cx - c.w / 2, y, 256, 0);
+						draw_cart(v, &c, cx - c.w / 2, y, 256);
 						if (save) restore_outside(save, cx - c.w / 2, c.w, g_mo.clip_top, g_mo.clip_bottom, y, y + c.h);
 						continue;
 					}
 					g_no_text = big < 0.5f;
-					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)(256 * big + 0.5f), clip);
+					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)(256 * big + 0.5f));
 					g_no_text = 0;
 				}
 			}
@@ -659,6 +885,7 @@ void shelf_draw(const struct shelf_view *v)
 		snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
 		pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g.place_y, place, ROLE.text_dim);
 	}
+	if (!g_mv.active && !g_hide && !g_mo.ret) flats_ahead(v);
 }
 
 /* ---- motions ---- */
@@ -699,7 +926,8 @@ static void motion_from(const struct shelf_view *v, struct motion *m)
 	m->frame = c.framed ? pack_pic(THM_ITEM_FRAME, c.e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
 	m->overlay = c.framed && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY) ? pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
 	m->cover = c.cover && c.cover->state == PP_COVER_READY ? &c.cover->sel : NULL;
-	m->fit = c.e ? c.e->e[SHF_E_FIT] : SHF_FIT_FILL;
+	m->fit = m->cover ? c.cover->fit : c.e ? c.e->e[SHF_E_FIT] : SHF_FIT_FILL;
+	m->anchor = m->cover ? c.cover->anchor : c.e ? c.e->e[SHF_E_ANCHOR] : SHF_ANCHOR_CENTRE;
 	m->border = c.framed ? 0 : v->sv->v[SHF_BORDER];
 	snprintf(m->name, sizeof m->name, "%.*s", (int)c.shown, c.name);
 	snprintf(m->sys, sizeof m->sys, "%s", v->sys);
@@ -719,9 +947,75 @@ static void motion_from(const struct shelf_view *v, struct motion *m)
 		m->clip_bottom = pp_screen.h;
 	}
 	int d = v->sv->v[SHF_LAUNCH_DISTANCE];
-	if (d == SHF_AUTO) /* until its cover window is past the slot's mouth */
+	if (d == SHF_AUTO && m->dir == SHF_DIR_DOWN && m->front) {
+		/* Down into a slot with a front lip: until the cart is seated, its bottom edge a third of the way from the
+		 * lip's top edge (the strip's first row drawn at half opacity or more) to the strip's bottom. */
+		int lip = 0;
+		while (lip < m->front->h) {
+			const uint32_t *row = m->front->px + (size_t)lip * m->front->w;
+			int x = 0;
+			while (x < m->front->w && (row[x] >> 24) < 128) x++;
+			if (x < m->front->w) break;
+			lip++;
+		}
+		d = m->slot_y + lip + (m->front->h - lip) / 3 - (m->y + m->h);
+	} else if (d == SHF_AUTO) { /* until its cover window is past the slot's mouth */
 		d = m->dir == SHF_DIR_DOWN ? m->clip_bottom - m->wy : m->wy + m->wh - m->clip_top;
+	}
 	m->distance = d > 0 ? d : 0;
+}
+
+/* The zoom's picture of the cart: its rows as pp_frame holds them now (the screen at rest: frame, cover or label,
+ * overlay), and which of its pixels are the cart's (the frame's or its overlay's at half opacity
+ * or more, and the cover window; a bare cover: all). Nothing is read or decoded. */
+static void zoom_sprite(struct motion *m)
+{
+	const int W = pp_screen.w, H = pp_screen.h;
+	if (m->w < 1 || m->h < 1 || m->x < 0 || m->y < 0 || m->x + m->w > W || m->y + m->h > H) return;
+	m->sprite = malloc((size_t)m->w * (size_t)m->h * sizeof *m->sprite);
+	m->sprite_in = malloc((size_t)m->w * (size_t)m->h);
+	if (!m->sprite || !m->sprite_in) {
+		free(m->sprite);
+		free(m->sprite_in);
+		m->sprite = NULL;
+		m->sprite_in = NULL;
+		return;
+	}
+	const struct pp_img *f = m->frame && m->frame->w == m->w && m->frame->h == m->h ? m->frame : NULL;
+	const struct pp_img *o = m->overlay && m->overlay->w == m->w && m->overlay->h == m->h ? m->overlay : NULL;
+	/* A bare cart: the picture in its window where it keeps its transparency and nothing is drawn round it (a disc, a
+	 * contained label: its pixels at half opacity or more), else the window within its runs (rounded corners). */
+	const struct pp_img *pic = NULL;
+	int px = 0, py = 0;
+	const struct spans *sp = NULL;
+	if (!m->frame) {
+		const struct pp_img *lab = m->e && !m->is_dir ? pack_pic(THM_ITEM_LABEL, m->e->label_key, SHF_SIZE_SEL, NULL) : NULL;
+		const struct pp_img *c = m->cover ? m->cover : lab;
+		if (c && !c->opaque && c->w <= m->ww && c->h <= m->wh && (!m->cover || m->fit == SHF_FIT_CONTAIN || (c->w == m->ww && c->h == m->wh))) {
+			pic = c;
+			place_in(c, m->anchor, m->wx, m->wy, m->ww, m->wh, &px, &py);
+			if (m->cover && m->fit != SHF_FIT_CONTAIN) px = m->wx, py = m->wy;
+		}
+		sp = cart_spans(m->e, 0, 0, m->ww, m->wh);
+	}
+	for (int y = 0; y < m->h; y++) {
+		memcpy(m->sprite + (size_t)y * m->w, pp_frame + (size_t)(m->y + y) * W + m->x, (size_t)m->w * sizeof *m->sprite);
+		for (int x = 0; x < m->w; x++) {
+			const size_t i = (size_t)y * m->w + x;
+			const int wxr = x - (m->wx - m->x), wyr = y - (m->wy - m->y);
+			const int in_window = wxr >= 0 && wxr < m->ww && wyr >= 0 && wyr < m->wh;
+			int in;
+			if (m->frame) {
+				in = in_window || (f && (f->px[i] >> 24) >= 128) || (o && (o->px[i] >> 24) >= 128);
+			} else if (pic) {
+				const int qx = m->x + x - px, qy = m->y + y - py;
+				in = qx >= 0 && qy >= 0 && qx < pic->w && qy < pic->h && (pic->px[(size_t)qy * pic->w + qx] >> 24) >= 128;
+			} else {
+				in = !in_window || !sp || (wxr >= sp->lo[wyr] && wxr < sp->hi[wyr]);
+			}
+			m->sprite_in[i] = (uint8_t)in;
+		}
+	}
 }
 
 void shelf_motion_begin(const struct shelf_view *v)
@@ -730,6 +1024,13 @@ void shelf_motion_begin(const struct shelf_view *v)
 	motion_from(v, &g_mo);
 	g_mo.kind = shelf_launch_kind(v, &g_mo.ms);
 	g_mo.label_name = v->sv->v[SHF_LABEL_NAME];
+	/* The first motion frame starts from the screen at rest: the cart where it stands. */
+	g_mo.px = g_mo.x, g_mo.py = g_mo.y, g_mo.pw = g_mo.w, g_mo.ph = g_mo.h;
+	free(g_mo.sprite);
+	free(g_mo.sprite_in);
+	g_mo.sprite = NULL;
+	g_mo.sprite_in = NULL;
+	if (g_mo.kind == SHF_LAUNCH_ZOOM) zoom_sprite(&g_mo);
 	g_mo.on = 1;
 }
 
@@ -746,8 +1047,8 @@ static void motion_cart(int x, int y)
 		pp_fill(x, y + b, b, m->h - 2 * b, ROLE.border);
 		pp_fill(x + m->w - b, y + b, b, m->h - 2 * b, ROLE.border);
 	}
-	g_spans = m->frame ? cart_spans(m->e, 0) : NULL;
-	if (m->cover) draw_cover_in(m->cover, m->fit, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
+	g_spans = cart_spans(m->e, 0, m->frame != NULL, m->ww, m->wh);
+	if (m->cover) draw_cover_in(m->cover, m->fit, m->anchor, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
 	else draw_label(m->sv, m->e, 0, m->sys, m->name, strlen(m->name), m->is_dir, m->wx + dx, m->wy + dy, m->ww, m->wh, 256);
 	g_spans = NULL;
 	if (m->overlay) pp_img_over(m->overlay, x, y, 256);
@@ -763,61 +1064,148 @@ static void restore_outside(const pp_px *under, int x, int w, int top, int botto
 		if (r < top || r >= bottom) memcpy(pp_frame + (size_t)r * W + x0, under + (size_t)r * W + x0, (size_t)(x1 - x0) * sizeof *pp_frame);
 }
 
-/* A cover (or the panel colour) scaled to w x h at (x, y), nearest pixel. */
-static void scaled(const struct pp_img *img, int x, int y, int w, int h)
+/* The zoom grows the cart to at most this many times its selected size (and never past the screen): its pictures are
+ * held at that size, and much beyond it a nearest-pixel enlargement turns coarse. */
+#define ZOOM_MAX_NUM 3
+#define ZOOM_MAX_DEN 2
+
+/* Columns [c0, c1) of a strip picture at (x, y), blended over pp_frame. */
+static void strip_cols(const struct pp_img *img, int x, int y, int c0, int c1)
 {
 	const int W = pp_screen.w, H = pp_screen.h;
-	if (w <= 0 || h <= 0) return;
-	for (int r = y < 0 ? 0 : y; r < y + h && r < H; r++) {
-		pp_px *d = pp_frame + (size_t)r * W;
-		if (!img || !img->px) {
-			for (int c = x < 0 ? 0 : x; c < x + w && c < W; c++) d[c] = ROLE.panel;
-			continue;
-		}
-		const uint32_t *s = img->px + (size_t)((int64_t)(r - y) * img->h / h) * img->w;
-		for (int c = x < 0 ? 0 : x; c < x + w && c < W; c++) d[c] = s[(int64_t)(c - x) * img->w / w] & 0xFFFFFFu;
+	if (!img || !img->px) return;
+	if (c0 < x) c0 = x;
+	if (c1 > x + img->w) c1 = x + img->w;
+	if (c0 < 0) c0 = 0;
+	if (c1 > W) c1 = W;
+	for (int r = y < 0 ? 0 : y; r < y + img->h && r < H; r++) {
+		int a = c0, b = c1;
+		const int sa = x + img->span[2 * (r - y)], sb = x + img->span[2 * (r - y) + 1];
+		if (sa > a) a = sa;
+		if (sb < b) b = sb;
+		if (a < b) pp_row_over(pp_frame + (size_t)r * W + a, img->px + (size_t)(r - y) * img->w + (a - x), b - a, 255);
 	}
 }
 
+/* Rows [y0, y1) x columns [x0, x1) of under back into pp_frame. */
+static void restore_rect(const pp_px *under, int x0, int y0, int x1, int y1)
+{
+	const int W = pp_screen.w, H = pp_screen.h;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > W) x1 = W;
+	if (y1 > H) y1 = H;
+	for (int r = y0; r < y1 && x1 > x0; r++)
+		memcpy(pp_frame + (size_t)r * W + x0, under + (size_t)r * W + x0, (size_t)(x1 - x0) * sizeof *pp_frame);
+}
+
+static void dirty_add(int x0, int y0, int x1, int y1)
+{
+	struct motion *m = &g_mo;
+	if (x1 <= x0 || y1 <= y0) return;
+	if (m->dx1 <= m->dx0) {
+		m->dx0 = x0, m->dy0 = y0, m->dx1 = x1, m->dy1 = y1;
+		return;
+	}
+	if (x0 < m->dx0) m->dx0 = x0;
+	if (y0 < m->dy0) m->dy0 = y0;
+	if (x1 > m->dx1) m->dx1 = x1;
+	if (y1 > m->dy1) m->dy1 = y1;
+}
+
+/* A frame of the launch's motion. pp_frame holds the last frame shown (at first the screen at rest), so only what
+ * moves is drawn: the part the cart left and the part it covers now, copied back from under, then the cart over it
+ * (insert: in its columns down to the slot strip, with the slot's front over them; zoom: the cart as it was at rest,
+ * enlarged). */
 void shelf_motion_draw(const pp_px *under, int elapsed)
 {
-	const struct motion *m = &g_mo;
-	const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
-	memcpy(pp_frame, under, px * sizeof *pp_frame);
-	if (!m->on) return;
+	struct motion *m = &g_mo;
+	const int W = pp_screen.w, H = pp_screen.h;
+	m->dx0 = m->dy0 = m->dx1 = m->dy1 = 0;
+	if (!m->on) {
+		memcpy(pp_frame, under, (size_t)W * (size_t)H * sizeof *pp_frame);
+		dirty_add(0, 0, W, H);
+		return;
+	}
 	float t = m->ms > 0 ? (float)elapsed / (float)m->ms : 1;
 	if (t > 1) t = 1;
 	if (t < 0) t = 0;
 	const float e = shelf_ease(m->ease, t);
 	if (m->kind == SHF_LAUNCH_ZOOM) {
-		/* The screen under it dims as the cover grows from its window to fill the screen (its shape kept). */
-		const unsigned k = (unsigned)((1 - e) * 256 + 0.5f);
-		for (size_t i = 0; i < px; i++) {
-			const pp_px c = pp_frame[i];
-			pp_frame[i] = ((((c & 0xFF00FFu) * k) >> 8) & 0xFF00FFu) | ((((c & 0xFF00u) * k) >> 8) & 0xFF00u);
+		/* The whole cart grows about its centre, to ZOOM_MAX times its size or as far as the screen allows, moved
+		 * back onto the screen where it would leave it. */
+		if (!m->sprite) return;
+		int kw = m->w * ZOOM_MAX_NUM / ZOOM_MAX_DEN, kh = m->h * ZOOM_MAX_NUM / ZOOM_MAX_DEN;
+		if (kw > W) {
+			kh = (int)((int64_t)kh * W / kw);
+			kw = W;
 		}
-		const struct pp_img *img = m->cover;
-		const int sw = img ? img->w : m->ww, sh = img ? img->h : m->wh;
-		int tw = pp_screen.w, th = (int)((int64_t)sh * tw / sw);
-		if (th > pp_screen.h) {
-			th = pp_screen.h;
-			tw = (int)((int64_t)sw * th / sh);
+		if (kh > H) {
+			kw = (int)((int64_t)kw * H / kh);
+			kh = H;
 		}
-		const int x0 = m->wx + (m->ww - sw) / 2, y0 = m->wy + (m->wh - sh) / 2;
-		const int x1 = (pp_screen.w - tw) / 2, y1 = (pp_screen.h - th) / 2;
-		scaled(img, (int)(x0 + (x1 - x0) * e), (int)(y0 + (y1 - y0) * e), (int)(sw + (tw - sw) * e), (int)(sh + (th - sh) * e));
+		if (kw < m->w || kh < m->h) kw = m->w, kh = m->h;
+		const int cw = (int)(m->w + (kw - m->w) * e + 0.5f), ch = (int)(m->h + (kh - m->h) * e + 0.5f);
+		int x = m->x + m->w / 2 - cw / 2, y = m->y + m->h / 2 - ch / 2;
+		if (x < 0) x = 0;
+		if (y < 0) y = 0;
+		if (x + cw > W) x = W - cw;
+		if (y + ch > H) y = H - ch;
+		/* Back from under: where the cart was and is now, and the slot strip's rows below them (its front then drawn
+		 * again over those columns). */
+		const int x0 = x < m->px ? x : m->px, y0 = y < m->py ? y : m->py;
+		const int x1 = x + cw > m->px + m->pw ? x + cw : m->px + m->pw, y1 = y + ch > m->py + m->ph ? y + ch : m->py + m->ph;
+		restore_rect(under, x0, y0, x1, y1);
+		dirty_add(x0, y0, x1, y1);
+		if (m->front && y1 > m->slot_y && y0 < m->slot_y + m->front->h) {
+			restore_rect(under, x0, m->slot_y, x1, m->slot_y + m->front->h);
+			dirty_add(x0, m->slot_y, x1, m->slot_y + m->front->h);
+			strip_cols(m->front, slot_x(m->front), m->slot_y, x0, x1);
+		}
+		for (int r = y < 0 ? 0 : y; r < y + ch && r < H; r++) { /* nearest pixel, the cart's pixels only */
+			const int sy = (int)((int64_t)(r - y) * m->h / ch);
+			const pp_px *src = m->sprite + (size_t)sy * m->w;
+			const uint8_t *in = m->sprite_in + (size_t)sy * m->w;
+			pp_px *d = pp_frame + (size_t)r * W;
+			for (int c = x < 0 ? 0 : x; c < x + cw && c < W; c++) {
+				const int sx = (int)((int64_t)(c - x) * m->w / cw);
+				if (in[sx]) d[c] = src[sx];
+			}
+		}
+		m->px = x, m->py = y, m->pw = cw, m->ph = ch;
 		return;
 	}
-	/* insert: the cart slides by the distance, into the slot; seated, the plugged picture shows. */
+	/* insert: the cart slides by the distance, into the slot; seated, the plugged picture in the front's place. */
 	const int d = (int)((float)m->distance * e + 0.5f);
 	const int y = m->y + (m->dir == SHF_DIR_UP ? -d : d);
-	if (t >= 1 && m->plugged) {
-		put_img(m->plugged, slot_x(m->plugged), m->slot_y, 256);
-		return;
+	const struct pp_img *front = t >= 1 && m->plugged ? m->plugged : m->front;
+	int y0 = y < m->py ? y : m->py, y1 = y + m->h > m->py + m->ph ? y + m->h : m->py + m->ph;
+	if (y0 < m->clip_top) y0 = m->clip_top;
+	if (y1 > m->clip_bottom) y1 = m->clip_bottom;
+	/* Back from under (the screen without the cart and the slot's front): the rows the cart was and is in, and the
+	 * strip's rows under the front drawn again (all of the strip when the plugged picture replaces the front). */
+	const int all = front && front == m->plugged && front != m->front;
+	const int c0 = all ? 0 : m->x, c1 = all ? W : m->x + m->w;
+	restore_rect(under, m->x, y0, m->x + m->w, y1);
+	dirty_add(m->x, y0, m->x + m->w, y1);
+	if (front) {
+		restore_rect(under, c0, m->slot_y, c1, m->slot_y + front->h);
+		dirty_add(c0, m->slot_y, c1, m->slot_y + front->h);
 	}
 	motion_cart(m->x, y);
 	restore_outside(under, m->x, m->w, m->clip_top, m->clip_bottom, y, y + m->h);
-	if (m->front) put_img(m->front, slot_x(m->front), m->slot_y, 256);
+	if (front) strip_cols(front, slot_x(front), m->slot_y, c0, c1);
+	m->py = y, m->ph = m->h;
+}
+
+int shelf_motion_rect(int *x, int *y, int *w, int *h)
+{
+	const struct motion *m = &g_mo;
+	int x0 = m->dx0 < 0 ? 0 : m->dx0, y0 = m->dy0 < 0 ? 0 : m->dy0;
+	int x1 = m->dx1 > pp_screen.w ? pp_screen.w : m->dx1, y1 = m->dy1 > pp_screen.h ? pp_screen.h : m->dy1;
+	if (x1 <= x0 || y1 <= y0) return 0;
+	*x = x0, *y = y0, *w = x1 - x0, *h = y1 - y0;
+	return 1;
 }
 
 void shelf_return_arm(const struct shelf_view *v)
@@ -848,20 +1236,4 @@ void shelf_return_start(void)
 	if (g_mo.ret != 1) return;
 	g_mo.ret = 2;
 	g_mo.ret_t0 = ms_now();
-}
-
-void shelf_draw_clip(const struct shelf_view *v)
-{
-	int x, y, w, h;
-	if (shelf_window(v, &x, &y, &w, &h)) return;
-	struct cart c;
-	int cx, cy;
-	rest_cart(v, &c, &cx, &cy);
-	g_spans = c.framed ? cart_spans(c.e, 0) : NULL;
-	draw_clip(pp_media_current(), x, y, w, h);
-	g_spans = NULL;
-	if (c.framed && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* the overlay over the new frame too */
-		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL);
-		if (o) pp_img_over(o, cx, cy, 256);
-	}
 }

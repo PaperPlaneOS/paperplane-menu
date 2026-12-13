@@ -30,8 +30,8 @@ struct pp_aafont {
 };
 
 /* A picture: premultiplied 0xAARRGGBB, w x h, with each row's first and last visible pixel; opaque: every pixel's
- * alpha 255 (pp_img_from). */
-struct pp_img { int w, h; uint32_t *px; int16_t *span; int opaque; };
+ * alpha 255 (pp_img_from). core: NULL, or each row's run of whole pixels (pp_img_core), copied without a blend. */
+struct pp_img { int w, h; uint32_t *px; int16_t *span; int opaque; int16_t *core; };
 
 /* A PPFONT1, PPFONT2 or PPIMGZ1 item's len bytes (scripts/theme/ppfont.c, ppimg.c; read from the theme's pack,
  * themepack.h) decoded. 0, or -1 (none, damaged, too big): then nothing is held. b stays the caller's.
@@ -40,6 +40,13 @@ int pp_aafont_from(struct pp_aafont *f, const uint8_t *b, size_t len);
 void pp_aafont_free(struct pp_aafont *f);
 int pp_img_from(struct pp_img *img, const uint8_t *b, size_t len);
 void pp_img_free(struct pp_img *img);
+/* src scaled down to dw x dh: an area average (premultiplied: every channel alike; an opaque picture stays opaque), or
+ * with nearest the nearest pixel; its rows' spans as pp_img_from keeps them. 0, or -1 (no memory: dst empty). */
+int pp_img_scale(const struct pp_img *src, int dw, int dh, int nearest, struct pp_img *dst);
+/* For a picture with alpha drawn often at full opacity (a cover with clear corners, a disc): each row's run of whole
+ * pixels from the first one (lo..hi, hi exclusive; lo == hi none), so that pp_img_over copies it and blends only the
+ * rest of the row. Nothing for an opaque picture. 0, or -1 (no memory: the picture is unchanged). */
+int pp_img_core(struct pp_img *img);
 
 /* Source-over at (x, y) with an overall opacity 0..256 (256 and 255 both whole). Clipped to the screen. */
 void pp_img_over(const struct pp_img *img, int x, int y, int opacity);

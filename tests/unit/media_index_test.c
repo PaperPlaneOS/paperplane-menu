@@ -42,6 +42,11 @@ void test_media_index(void)
 	puts_("Roms/GBA/video/Advance Wars.mkv", "v");  /* .mp4 only */
 	puts_("Roms/GBA/.videos/Advance Wars.mp4", "v");
 	puts_("Roms/GBA/.videos/Golden Sun.mp4", "v");
+	puts_("Roms/GBA/labels/Advance Wars.png", "l");   /* label scans: their own column */
+	puts_("Roms/GBA/labels/golden sun.jpeg", "l");
+	puts_("Roms/GBA/labels/Golden Sun.jpg", "l");     /* .jpg before .jpeg */
+	puts_("Roms/GBA/labels/No Art.png", "l");         /* a label without box art */
+	puts_("Roms/GBA/labels/Zelda.gif", "l");          /* .png, .jpg, .jpeg only */
 
 	CHECK(!pp_name_visible("boxart", 1, gba));
 	CHECK(!pp_name_visible("Boxart", 1, gba));
@@ -61,6 +66,8 @@ void test_media_index(void)
 	CHECK_EQ(pp_media_dir_kind("Video"), MD_VIDEO);
 	CHECK_EQ(pp_media_dir_kind(".Videos"), MD_VIDEOS);
 	CHECK_EQ(pp_media_dir_kind("videos"), 0);
+	CHECK_EQ(pp_media_dir_kind("Labels"), MD_LABELS);
+	CHECK(!pp_name_visible("labels", 1, gba));
 
 	char dir[512];
 	struct pp_listing l;
@@ -68,7 +75,8 @@ void test_media_index(void)
 	snprintf(dir, sizeof dir, "%s/Roms/GBA", g_dir);
 	CHECK_EQ(pp_list_dir(dir, gba, &l, NULL, NULL), 0);
 	CHECK_EQ(l.count, 8);
-	CHECK_EQ(l.media_dirs, MD_BOXART | MD_VIDEO | MD_MEDIA | MD_VIDEOS);
+	CHECK_EQ(l.media_dirs, MD_BOXART | MD_VIDEO | MD_MEDIA | MD_VIDEOS | MD_LABELS);
+	CHECK_EQ(item_named(&l, "labels"), -1);
 	CHECK_EQ(item_named(&l, "boxart"), -1);
 	CHECK_EQ(item_named(&l, "video"), -1);
 	CHECK(item_named(&l, "Hacks") >= 0);
@@ -86,6 +94,13 @@ void test_media_index(void)
 	CHECK_STR(ix_rel(&ix, ix.video[item_named(&l, "Zelda.gba")]), "");
 	CHECK_EQ(ix.n_art, 5);
 	CHECK_EQ(ix.n_video, 2);
+	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Advance Wars.gba")]), "labels/Advance Wars.png");
+	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Golden Sun.gba")]), "labels/Golden Sun.jpg");
+	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "No Art.gba")]), "labels/No Art.png");
+	CHECK_STR(ix_rel(&ix, ix.art[item_named(&l, "No Art.gba")]), "");
+	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Zelda.gba")]), "");
+	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Hacks")]), "");
+	CHECK_EQ(ix.n_label, 3);
 	pp_media_index_free(&ix);
 	pp_listing_free(&l);
 
