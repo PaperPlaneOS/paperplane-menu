@@ -56,27 +56,6 @@ printf '%s\\n' "$@" > "$PAPERPLANE_RUN/ra-args"
 env > "$PAPERPLANE_RUN/ra-env"
 # The GPU's governor while the game runs, when the stand-in /sys has the GPU's devfreq device (TestScreens' GPU tests).
 cat "$PP_SYSFS/class/devfreq/1800000.gpu/governor" > "$PAPERPLANE_RUN/ra-gpu-governor" 2>/dev/null || true
-echo "PP_TIMING ra_main 1000"
-case "$FAKE_RA_LOG" in
-  first-card)
-    echo "[INFO] [DRM] Found 1 connectors."
-    echo "[INFO] [KMS] PaperPlane: GBM format 0x34325241 works."
-    echo "[INFO] [EGL] EGL version: 1.5."
-    echo "[INFO] [GL] Vendor: Mesa, Renderer: Mali-G31 (Panfrost)."
-    echo "[INFO] [GL] Version: OpenGL ES 3.1 Mesa 26.2.4."
-    echo "[INFO] [ALSA] Using ALSA version 1.2.14."
-    echo "[INFO] [Core] Loading dynamic libretro core from: 'x'."
-    echo "[ERROR] [Video] Can't do 'that'."
-    ;;
-  many) i=0; while [ $i -lt 50 ]; do echo "[INFO] [DRM] Mode $i"; i=$((i+1)); done ;;
-  alsa)
-    echo "[INFO] [ALSA] PaperPlane: wait limit 47 ms (4 periods of 512 frames at 44100 Hz)."
-    echo "[WARN] [ALSA] PaperPlane: recover where=avail state=SUSPENDED err=x did=resume rc=0 now=RUNNING n=1 skipped=0"
-    echo "[WARN] [ALSA] PaperPlane: recover where=wait state=XRUN err=x did=prepare rc=0 now=PREPARED n=2 skipped=0"
-    echo "[WARN] [ALSA] PaperPlane: wait timeout ms=47 state=RUNNING n=1 skipped=0"
-    echo "[WARN] [ALSA] PaperPlane: gave up dropped=735 state=RUNNING n=1 skipped=0"
-    ;;
-esac
 # 0003-resume-into-game.patch's part, as test_menu.py's stand-in, with FAKE_RESUME=1 only: the state and the result at a
 # quit with the menu's request (the state's path on its first line; its second line, the Saving label's, or none,
 # appended to ra-requests), and with FAKE_SCREEN_FILE the screen file beside it. Without it RetroArch writes no
@@ -101,6 +80,30 @@ if [ "${FAKE_RA_EARLY:-0}" = 1 ] && [ ! -f "$PAPERPLANE_RUN/ra-early-$PPID" ]; t
   : > "$PAPERPLANE_RUN/ra-early-$PPID"; [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 1
 fi
 [ "$FAKE_RA_MODE" = wait ] && trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit ${FAKE_RA_TERM_RC:-0}' TERM
+# The other modes: a stop ends it as RetroArch's own handler does (0). Both traps before ra_main: the menu may stop a game
+# as soon as it is up (an HDMI recheck at the hand-over), and a stop then found no trap (rc 143, no relaunch).
+[ "$FAKE_RA_MODE" = wait ] || trap 'exit 0' TERM
+echo "PP_TIMING ra_main 1000"
+case "$FAKE_RA_LOG" in
+  first-card)
+    echo "[INFO] [DRM] Found 1 connectors."
+    echo "[INFO] [KMS] PaperPlane: GBM format 0x34325241 works."
+    echo "[INFO] [EGL] EGL version: 1.5."
+    echo "[INFO] [GL] Vendor: Mesa, Renderer: Mali-G31 (Panfrost)."
+    echo "[INFO] [GL] Version: OpenGL ES 3.1 Mesa 26.2.4."
+    echo "[INFO] [ALSA] Using ALSA version 1.2.14."
+    echo "[INFO] [Core] Loading dynamic libretro core from: 'x'."
+    echo "[ERROR] [Video] Can't do 'that'."
+    ;;
+  many) i=0; while [ $i -lt 50 ]; do echo "[INFO] [DRM] Mode $i"; i=$((i+1)); done ;;
+  alsa)
+    echo "[INFO] [ALSA] PaperPlane: wait limit 47 ms (4 periods of 512 frames at 44100 Hz)."
+    echo "[WARN] [ALSA] PaperPlane: recover where=avail state=SUSPENDED err=x did=resume rc=0 now=RUNNING n=1 skipped=0"
+    echo "[WARN] [ALSA] PaperPlane: recover where=wait state=XRUN err=x did=prepare rc=0 now=PREPARED n=2 skipped=0"
+    echo "[WARN] [ALSA] PaperPlane: wait timeout ms=47 state=RUNNING n=1 skipped=0"
+    echo "[WARN] [ALSA] PaperPlane: gave up dropped=735 state=RUNNING n=1 skipped=0"
+    ;;
+esac
 [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
 # FAKE_RA_TV_NEEDS_CABLE=1: a launch on the TV (the menu's output file) whose cable is out (the status file) dies as
 # RetroArch does without the TV's connector (rc 139); looked at the start and once its state is in.
@@ -1005,12 +1008,9 @@ class TestLid(Base):
     def test_opening_the_lid_turns_the_screen_on(self):
         power_supply(self.sysfs, status="Charging", usb=1)
         write(self.lid, "1\n")
-        timer = threading.Timer(2.5, write, (self.lid, "0\n"))
-        timer.start()
-        try:
-            r = self.go("wait\nwaitlog screen_on reason=lid\nquit\n")
-        finally:
-            timer.cancel()
+        # Opened once the closed lid has had its turn (its sleeps given up), not at a fixed time that a slow start can
+        # pass first.
+        r = self.go("wait\nwaitlog lid still_closed giving_up=10\nlid 0\nwaitlog screen_on reason=lid\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertLess(out.index("lid closed"), out.index("lid open"))
@@ -3605,7 +3605,7 @@ class TestMedia(Base):
         out = r.stdout
         self.assertNotIn("audio_warm", out)
         self.assertRegex(out, r"audio_open gen=1 fake=1 .* warm=0")
-        self.assertLess(self.at(out, " uisound_close why=clip "), self.at(out, " video_ask gen=1 audio=1 "), out)
+        self.assertLess(out.index(" uisound_close why=clip "), out.index(" video_ask gen=1 audio=1 "), out)  # by order
 
     def test_no_warm_up_without_its_fact(self):
         """PP_CAP_SPEAKER_WARMUP 0 (src/core/device_facts.h): no P at the dwell's start, so the helper

@@ -697,8 +697,10 @@ class TestPspWatchdog(Psp):
         r = self.go(LAUNCH, env={"FAKE_PSP_MODE": "stall", "PP_PSP_STALL_S": "2"}, timeout=90)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         log = self.log()
-        self.assertIn("launcher first_frame awake_s=1\n", log)
-        self.assertRegex(log, r"launcher watchdog why=frames_stopped awake_s=3 frames=1\n")
+        # The watchdog counts its own looks, one a second: the first frame at the first look after the stand-in's beat
+        # (later when its start is slow), the stop PP_PSP_STALL_S looks after it.
+        first = int(re.search(r"launcher first_frame awake_s=(\d+)\n", log).group(1))
+        self.assertIn(f"launcher watchdog why=frames_stopped awake_s={first + 2} frames=1\n", log)
         self.assertNotIn("killed=1", log)
         self.assertIn("got-term", self.args())
         self.assertIn("launcher end rc=124 why=watchdog_frames_stopped frames=1\n", log)

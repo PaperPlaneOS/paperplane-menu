@@ -241,8 +241,8 @@ class Device(unittest.TestCase):
             self.assertEqual(fh.read(), "128\n")  # level 8 of 10 (the default 7, one up) of 160
         self.press(3, KEY_VOLUP)
         self.wait_for(f"mixer volume {raw(15)} {raw(15)}", source=self.calls)
-        time.sleep(1.7)  # the volume message goes away
-        list_frame = self.scanout()
+        # Until the volume message has gone (1.5 s after the key): the list as it was (the light is not in the frame).
+        self.assertEqual(self.wait_frame(lambda f: f == list_frame), list_frame)
         # Play. The hand-over from fb0 to the menu's KMS buffer was made once the systems screen was up (PP_KMS_EARLY);
         # then DRM master is dropped but the fd stays open, so the kernel's lastclose never runs.
         self.press(2, BTN_A)

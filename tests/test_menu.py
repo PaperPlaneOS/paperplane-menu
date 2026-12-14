@@ -538,7 +538,7 @@ class TestKeys(Base):
         saved = ms_lines(r.stdout, " settings_saved ")
         self.assertEqual(len(saved), 1, r.stdout)
         self.assertGreaterEqual(saved[0] - ms_lines(r.stdout, "host volume level=0 raw=0")[-1], 1500)
-        self.assertLess(saved[0], ms_lines(r.stdout, " menu_exit ")[0])
+        self.assertLess(r.stdout.index(" settings_saved "), r.stdout.index(" menu_exit "))  # by order: one ms can hold both
         self.keep("v", "30-volume-osd")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
@@ -3177,7 +3177,8 @@ class TestResume(Base):
 
     def test_no_picture_without_a_state_or_a_valid_marker(self):
         # Hardcore at the power-off ("fresh": the game starts again from its start), a marker that does not match:
-        # a screen file there is never drawn, and goes with the marker.
+        # a screen file there is never drawn, and goes with the marker. PP_FAKE_SCREEN_WAIT: the launch's draw holds
+        # for the read (host only), so its line says what the read found (none), not "late", whatever the load.
         screen = os.path.join(self.games, "PaperPlane", "resume", "screen")
         for env, change, line, script in (({"FAKE_RESUME_RESULT": "fresh"}, None, "screen=none", "ingame sleep 300\n"),
                                           ({}, lambda: os.remove(self.state), "resume_skipped why=state", "")):
@@ -3185,7 +3186,7 @@ class TestResume(Base):
             shutil.copy(self.screen_file(), screen)
             if change:
                 change()
-            out = self.boot(script + self.AFTER + "quit\n", env={"pp_testlog": "1"})
+            out = self.boot(script + self.AFTER + "quit\n", env={"pp_testlog": "1", "PP_FAKE_SCREEN_WAIT": "1"})
             self.assertIn(line, out)
             self.assertNotIn("screen=ready", out)
             self.assertFalse(os.path.exists(screen))
@@ -5219,10 +5220,12 @@ class TestFiles(Base):
         self.assertIn("files_copy path=Inbox/boxart to=Roms/GBA name=boxart", out)
         lists = [i for i, l in enumerate(out.splitlines()) if " files_lists " in l]
         self.assertEqual(len(lists), 2, out)
-        lines = out.splitlines()
-        after = "\n".join(lines[lists[0]:])
-        self.assertRegex(after, r"folder_read items=2 ms=\d+ path=\S+/Roms/GBA\n")
-        self.assertRegex("\n".join(lines[lists[1]:]), r"media_index art=1 video=0 dirs=0x1 ms=\d+ path=\S+/Roms/GBA")
+        # The reads each copy's renewal asks the worker for, after that copy's line: the worker can log them before the
+        # renewal's own files_lists line (it is asked first).
+        game = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA")
+        art = out.index("files_copy path=Inbox/boxart to=Roms/GBA")
+        self.assertRegex(out[game:], r"folder_read items=2 ms=\d+ path=\S+/Roms/GBA\n")
+        self.assertRegex(out[art:], r"media_index art=1 video=0 dirs=0x1 ms=\d+ path=\S+/Roms/GBA")
         self.assertNotEqual(self.pixels("before"), self.pixels("after"))
         self.keep("after", "files-30-game-list-after-copy")
         # The new game is first in the list, where the selection stayed: A plays it.
