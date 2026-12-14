@@ -1131,8 +1131,9 @@ class TestReadahead(Base):
                     "waitlog readahead end\nquit\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
-        self.assertNotIn("readahead pause", out)
-        self.assertNotIn("readahead resume", out)
+        # No pause for the keys. One for the worker's card work (reason=card: the first log flush, 2 s in) can come
+        # when a busy host makes the read last past it.
+        self.assertEqual(re.findall(r"readahead pause reason=(?!card\b)\S+", out), [], out)
         self.assertLess(out.index("readahead start "), out.index("first_key "))
         self.assertLess(out.index("first_key "), out.index("readahead end "))  # the keys came while it read
         self.assertRegex(out, r"readahead end files=%d bytes=%d ms=\d+ read_ms=\d+ stopped=done restarts=0 "

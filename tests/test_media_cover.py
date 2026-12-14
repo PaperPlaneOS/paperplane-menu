@@ -555,6 +555,12 @@ class Serve:
                     return None
                 self.buf += chunk
 
+    def answer(self, cid, timeout):
+        """Job cid's answer line, already read or the next to come (the helper answers jobs as they end, not in the
+        order they were sent), or None after timeout seconds."""
+        seen = [l for l in self.lines if l.startswith(f"c {cid} ")]
+        return seen[0] if seen else self.until(lambda line: line.startswith(f"c {cid} "), timeout)
+
     def close(self):
         try:
             self.send("Q")
@@ -587,8 +593,8 @@ class TestCoverServe(Base):
                  (3, f"C 3 360 202 natural centre\t{self.path('none.png')}\t{self.path('a', 'three.ppc')}", "fail")]
         for _, line, _ in cases:
             self.s.send(line)
-        for cid, _, want in cases:
-            line = self.s.until(reply(cid), 30)
+        for cid, _, want in cases:  # in whatever order the helper answers
+            line = self.s.answer(cid, 30)
             self.assertIsNotNone(line, self.s.lines)
             words = line.split()
             self.assertEqual(words[2], want, line)
@@ -606,7 +612,8 @@ class TestCoverServe(Base):
         self.s.send(f"C 40 40 40 fill centre 1 8\t{src}\t{self.path('ar.ppc')}")
         self.s.send(f"C 41 40 40 fill centre 2 0\t{src}\t{self.path('bad.ppc')}")  # alpha is 0 or 1
         self.s.send(f"C 42 40 40 fill centre 1\t{src}\t{self.path('bad.ppc')}")    # both words or neither
-        self.assertIsNotNone(self.s.until(reply(40), 30), self.s.lines)
+        for k in (40, 41, 42):  # in whatever order the helper answers
+            self.assertIsNotNone(self.s.answer(k, 30), self.s.lines)
         got = {l.split()[1]: l.split()[2] for l in self.s.lines if l.startswith("c ")}
         self.assertEqual(got, {"40": "ok", "41": "fail", "42": "fail"}, self.s.lines)
         c = Cover(self.path("ar.ppc"))
@@ -624,10 +631,10 @@ class TestCoverServe(Base):
         self.s.send(f"C 16 20 20 natural centre\t{src}\t{dst}\t{dst}")  # a mask on a natural cover
         self.s.send(f"C x 100 100 fill centre\t{src}\t{dst}")      # no id: ignored
         self.s.send(f"C 15 20 20 fill centre\t{src}\t{dst}")       # good
-        for cid in (10, 11, 12, 13, 14, 16):
-            line = self.s.until(reply(cid), 10)
+        for cid in (10, 11, 12, 13, 14, 16):  # in whatever order the helper answers
+            line = self.s.answer(cid, 10)
             self.assertEqual(line, f"c {cid} fail 0 0")
-        line = self.s.until(reply(15), 30)
+        line = self.s.answer(15, 30)
         self.assertTrue(line and line.split()[2] == "ok", self.s.lines)
         self.assertFalse(any(l.startswith("c x") for l in self.s.lines))
 
