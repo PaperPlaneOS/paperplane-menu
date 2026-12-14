@@ -173,16 +173,16 @@ class Device(unittest.TestCase):
 
     def press(self, node, code):
         self.key(node, code, 1)
-        time.sleep(0.03)
+        time.sleep(0.03)  # window: the key held about as long as a finger holds it
         self.key(node, code, 0)
-        time.sleep(0.03)
+        time.sleep(0.03)  # window: and let go as long before the next
 
     def hold(self, node, code, seconds=1.1):
         """Power held: the power action. A tap sleeps."""
         self.key(node, code, 1)
         time.sleep(seconds)
         self.key(node, code, 0)
-        time.sleep(0.03)
+        time.sleep(0.03)  # window: let go as long before the next key
 
     def panel(self):
         return frames_to_png.to_panel(self.scanout())
@@ -321,7 +321,9 @@ class Device(unittest.TestCase):
         self.wait_for("screen_on reason=key")
         with open(bl) as fh:
             self.assertEqual(fh.read(), "0\n")
-        time.sleep(0.05)  # the redraw after the wake: screen_on is logged before it, and nothing after it
+        # window: the redraw after the wake (screen_on is logged before it); a waking A that opened something would
+        # show in this time.
+        time.sleep(0.05)
         self.assertEqual(self.scanout(), before)
         self.press(2, BTN_A)  # now it opens the system
         self.assertNotEqual(self.wait_frame(lambda f: f != before), before)
@@ -529,7 +531,7 @@ class Device(unittest.TestCase):
         self.wait_for("systems_ready count=1")
         self.press(2, BTN_A)
         self.wait_for("folder_read items=2")
-        time.sleep(0.4)
+        time.sleep(0.4)  # window: the key's sound would open the device in this time
         self.assertNotIn("pcm open", self.calls())
         self.assertNotIn("uisound_error", self.log())
         self.proc.terminate()

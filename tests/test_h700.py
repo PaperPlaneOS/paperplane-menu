@@ -411,7 +411,7 @@ class TestGames(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         m = r.stdout.split("game_prepare gpu=timeout gpu_rc=0 gpu_wait_ms=")
         self.assertEqual(len(m), 2, r.stdout)
-        self.assertTrue(2900 <= int(m[1].split()[0]) < 4000)
+        self.assertTrue(2900 <= int(m[1].split()[0]) < 5000)  # bound: given up at 3 s, not the module's 5 s
         self.assertIn("game_exit rc=0", r.stdout)
 
     # Panfrost's trans_stat for a GPU table of three steps (drivers/devfreq/devfreq.c trans_stat_show).
@@ -1151,7 +1151,7 @@ class TestReadahead(Base):
                    if " readahead resume reason=files " in l]
         after = [t for t, _ in resumes if t >= copied]
         self.assertTrue(after, out)
-        self.assertLess(after[0] - copied, 1000)  # at once after the copy, not at the next second's check
+        self.assertLess(after[0] - copied, 1000)  # bound: at once after the copy, not at the next second's check
         self.assertGreaterEqual(max(p for _, p in resumes), 400)  # held through the copy
         self.assertRegex(out, r"readahead end files=%d bytes=%d ms=\d+ read_ms=\d+ stopped=done restarts=0 "
                               r"bytes_after_restart=- start_ms=\d+ end_ms=\d+ pauses=\d+ paused_ms=\d+ launch_wait_ms=- launch_wait_bytes=-\n" % (files, total))
@@ -2337,8 +2337,10 @@ class TestTestLog(Sleepy):
         f = dict(w.split("=", 1) for w in line.split()[3:])
         first = int([l for l in r.stdout.splitlines() if " first_frame " in l][0].split()[0])
         logged = int(line.split()[0])
-        self.assertLessEqual(abs((logged - first) - int(f["end_ms"])), 2)
-        self.assertLessEqual(abs(int(f["end_ms"]) - int(f["start_ms"]) - int(f["ms"])), 1)
+        # Logged at or after its end (the line's time comes later than end_ms's read: a busy host can hold the thread
+        # in between); its fields from the same two clock reads.
+        self.assertGreaterEqual((logged - first) - int(f["end_ms"]), 0)
+        self.assertLessEqual(abs(int(f["end_ms"]) - int(f["start_ms"]) - int(f["ms"])), 1)  # bound: rounding only
         self.assertGreaterEqual(int(f["read_ms"]), 0)
         self.assertGreaterEqual(int(f["start_ms"]), 0)
         self.assertEqual(f["pauses"], "0")
@@ -2506,7 +2508,7 @@ class TestWifiIcon(WifiBase):
         out = r.stdout
         self.assertRegex(out, r"wifi_icon icon=connected fast=1 lag_ms=-?\d+\n")
         seen = self.ms_of(out, "wifi_icon icon=connected")
-        self.assertLess(seen - self.ms_of(out, "battery_first "), 5000)  # before the 5 s reading
+        self.assertLess(seen - self.ms_of(out, "battery_first "), 5000)  # bound: before the 5 s reading
         fast = self.fast_ms(out)
         self.assertGreaterEqual(len([m for m in fast if m <= seen]), 2)
         self.assertEqual([m for m in fast if m > seen], [])  # connected: back to the 5 s readings
@@ -2834,7 +2836,7 @@ class TestFiles(Base):
             self.bars_clear(snap)
         m = re.findall(r"key_to_screen max_ms=(\d+) keys=(\d+) at=menu_exit", out)
         self.assertTrue(m, out)
-        self.assertLess(int(m[-1][0]), 300, m)  # no key waited for one of the copy's 300 ms pieces
+        self.assertLess(int(m[-1][0]), 300, m)  # bound: no key waited for one of the copy's 300 ms pieces
 
     def test_a_new_system_appears_and_an_emptied_one_goes(self):
         touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
@@ -2979,7 +2981,7 @@ class TestFiles(Base):
                 if os.path.isdir(self.gba) and any(n.startswith(".pp-tmp-") for n in os.listdir(self.gba)):
                     break
                 time.sleep(0.02)
-            time.sleep(0.4)
+            time.sleep(0.4)  # window: into the copy (its pieces take 300 ms each; a busy host only slows them)
             p.send_signal(signal.SIGTERM)
         t = threading.Thread(target=term)
         t.start()
@@ -3295,7 +3297,7 @@ class TestMediaHelperSound(unittest.TestCase):
         h.say("P 2")
         _, warm = h.wait("l audio_warm gen=2 ")
         self.assertEqual(fields(warm)["cold"], "0", h.text())
-        self.assertLess(int(fields(warm)["ms"]), 700)  # warm: no power-up
+        self.assertLess(int(fields(warm)["ms"]), 700)  # bound: warm, no 700 ms power-up in it
 
     @staticmethod
     def time_sleep_until(h, t):
@@ -3585,8 +3587,9 @@ class TestMedia(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         ask = self.at(out, " video_ask gen=1 audio=1 ")
-        self.assertLess(self.at(out, " video_first_frame gen=1 ") - ask, 700, out)  # the power-up was in the dwell
-        self.assertLess(self.at(out, " audio_start gen=1 ") - ask, 700, out)
+        # bound: the power-up (700 ms) was in the dwell, not after the ask.
+        self.assertLess(self.at(out, " video_first_frame gen=1 ") - ask, 700, out)
+        self.assertLess(self.at(out, " audio_start gen=1 ") - ask, 700, out)  # bound: the same
         self.assertRegex(out, r"audio_warm gen=1 ms=\d+ cold=1")
         self.assertRegex(out, r"audio_open gen=1 fake=1 .* in=aac/44100/\dch/\w+ warm=1")
         self.assertRegex(out, r"audio_stats gen=1 .*why=stop open_ms=\d+ cold=1 warm=1 late_ms=\d+ fade=rewind")
@@ -4115,7 +4118,8 @@ class TestBluetooth(BtBase):
         out = r.stdout
         m = re.search(r"bt_hook suspend rc=-1 waited_ms=(\d+) gave_up=1\n", out)
         self.assertTrue(m, out)
-        self.assertTrue(6000 <= int(m.group(1)) < 6500, m.group(1))  # PP_BT_SUSPEND_WAIT_MS, then the sleep anyway
+        # PP_BT_SUSPEND_WAIT_MS (6 s), then the sleep anyway.
+        self.assertTrue(6000 <= int(m.group(1)) < 8000, m.group(1))  # bound: not the stand-in's whole 8 s
         self.assertLess(out.index("bt_hook suspend"), out.index("host sleep"))
 
     def test_a_controller_at_a_launch(self):

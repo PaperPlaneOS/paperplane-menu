@@ -478,6 +478,21 @@
    "limit": 60
   },
   {
+   "name": "test_wallclock",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_wallclock.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "unit",
+   "limit": 60
+  },
+  {
    "name": "linux-menu.1",
    "argv": [
     "sh",
