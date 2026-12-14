@@ -121,9 +121,17 @@ static struct {
  * keys still end it. PP_CLOSE_FREEZE_MS the same for the exit. */
 static const char *open_freeze(void) { return getenv("PP_OPEN_FREEZE_MS"); }
 static const char *close_freeze(void) { return getenv("PP_CLOSE_FREEZE_MS"); }
+/* PP_OPEN_CAP_MS: the cap instead of OPEN_CAP_MS, so that a test of covers read late is not cut at the cap by a slow
+ * host; the cap itself is tested with covers that never come (PP_COVERS_HOLD). */
+static uint64_t open_cap_ms(void)
+{
+	const char *v = getenv("PP_OPEN_CAP_MS");
+	return v && *v ? (uint64_t)atoi(v) : OPEN_CAP_MS;
+}
 #else
 static const char *open_freeze(void) { return NULL; }
 static const char *close_freeze(void) { return NULL; }
+static uint64_t open_cap_ms(void) { return OPEN_CAP_MS; }
 #endif
 
 /* The three screens (shelf_zoom.h a, b and s: the home without its selected icon, the Shelf without its carts, without
@@ -381,7 +389,7 @@ static int open_zoom_frame(void)
 	                (g_oz.s_state == 2 && !g_oz.ahead_done && !open_freeze());
 	if (g_oz.all_in && !g_oz.all_in_at) g_oz.all_in_at = now;
 	if (g_oz.all_in) covers_first(d, 0, now, "all_in");
-	else if (now >= g_oz.press_ms + OPEN_CAP_MS) covers_first(d, 0, now, "cap");
+	else if (now >= g_oz.press_ms + open_cap_ms()) covers_first(d, 0, now, "cap");
 	if (g_oz.label_done && !g_oz.label_done_at) g_oz.label_done_at = now;
 	const int done = g_oz.label_done;
 	/* The side carts' share: from side_from (or when their screen was ready, if later) over OPEN_SIDE_MS. */
@@ -393,7 +401,7 @@ static int open_zoom_frame(void)
 		sides_done = sel + 8 >= OPEN_SIDE_MS; /* within half a refresh of its end: the end */
 		if (sides_done) side = 256;
 	}
-	if (!open_freeze() && now >= g_oz.press_ms + OPEN_CAP_MS && el + 8 >= g_oz.ms && !(done && sides_done)) {
+	if (!open_freeze() && now >= g_oz.press_ms + open_cap_ms() && el + 8 >= g_oz.ms && !(done && sides_done)) {
 		open_zoom_end(done ? "sides" : "cap");
 		return 0; /* the Shelf drawn now as usual */
 	}
@@ -623,13 +631,13 @@ int oz_timeout(uint64_t now)
 {
 	int t = -1;
 	if (g_cf.on) { /* the covers read first: given up at the cap, here when no frame came to do it (the main loop) */
-		const uint64_t at = g_cf.t0 + OPEN_CAP_MS;
+		const uint64_t at = g_cf.t0 + open_cap_ms();
 		if (at > now) t = (int)(at - now);
 		else covers_first(g_cf.d, 0, now, "cap");
 	}
 	if (g_zoom_redraw) return 0; /* the screen it ended on drawn as usual next */
 	if (g_oz.on && !open_freeze()) {
-		const uint64_t at = g_oz.press_ms + OPEN_CAP_MS;
+		const uint64_t at = g_oz.press_ms + open_cap_ms();
 		const int z = at > now ? (int)(at - now) : 0;
 		if (t < 0 || z < t) t = z;
 	}
@@ -695,7 +703,7 @@ void oz_shelf_after(const struct shelf_view *v, const struct pp_dir *d, int plan
 		struct shelf_open_probe p;
 		shelf_open_probe(v, &p);
 		if (plan_ok && p.in == p.on_screen) covers_first(d, 0, now, "all_in");
-		else if (now >= g_cf.t0 + OPEN_CAP_MS) covers_first(d, 0, now, "cap");
+		else if (now >= g_cf.t0 + open_cap_ms()) covers_first(d, 0, now, "cap");
 	}
 }
 

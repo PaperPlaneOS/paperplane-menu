@@ -196,8 +196,55 @@
    "unittest": true,
    "shards": 10,
    "split": "tests",
+   "exclude": [
+    "TestMedia.test_audio_logs_open_writes_probes_and_totals",
+    "TestMedia.test_audio_stop_fades_out",
+    "TestMedia.test_audio_loop_seam_fades",
+    "TestMedia.test_audio_running_dry_ramps_to_0_and_the_restart_fades_in",
+    "TestMedia.test_audio_pcm_that_never_plays_is_reported",
+    "TestMedia.test_audio_write_errors_recover",
+    "TestMedia.test_audio_given_up_clip_goes_on",
+    "TestShelf.test_launch_motions_run_after_the_game_is_spawned_and_never_delay_it",
+    "TestShelf.test_the_zoom_runs_its_length_holds_for_its_covers_and_gives_up_at_its_cap",
+    "TestShelf.test_the_cover_cross_fades_onto_the_growing_cart",
+    "TestShelf.test_with_the_home_cart_labelled_the_zoom_changes_nothing_on_it",
+    "TestShelf.test_a_side_cover_read_after_the_side_carts_screen_fades_in_after_the_landing",
+    "TestShelf.test_the_exit_mirrors_the_zoom"
+   ],
    "layer": "behaviour",
    "limit": 360,
+   "uses": [
+    "testmedia"
+   ]
+  },
+  {
+   "name": "test_menu_timing",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_menu.py",
+    "TestMedia.test_audio_logs_open_writes_probes_and_totals",
+    "TestMedia.test_audio_stop_fades_out",
+    "TestMedia.test_audio_loop_seam_fades",
+    "TestMedia.test_audio_running_dry_ramps_to_0_and_the_restart_fades_in",
+    "TestMedia.test_audio_pcm_that_never_plays_is_reported",
+    "TestMedia.test_audio_write_errors_recover",
+    "TestMedia.test_audio_given_up_clip_goes_on",
+    "TestShelf.test_launch_motions_run_after_the_game_is_spawned_and_never_delay_it",
+    "TestShelf.test_the_zoom_runs_its_length_holds_for_its_covers_and_gives_up_at_its_cap",
+    "TestShelf.test_the_cover_cross_fades_onto_the_growing_cart",
+    "TestShelf.test_with_the_home_cart_labelled_the_zoom_changes_nothing_on_it",
+    "TestShelf.test_a_side_cover_read_after_the_side_carts_screen_fades_in_after_the_landing",
+    "TestShelf.test_the_exit_mirrors_the_zoom"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "unittest": true,
+   "alone": true,
+   "layer": "behaviour",
+   "limit": 240,
    "uses": [
     "testmedia"
    ]

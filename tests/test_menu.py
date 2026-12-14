@@ -9889,12 +9889,13 @@ class TestShelf(Base):
         self.assertLess(int(self.field(opens[0], "sides_ms")), int(self.field(opens[0], "end_ms")) - 150)
         self.assertEqual(self.field(opens[1], "in_memory"), self.field(opens[1], "on_screen"))  # in memory the second time
         self.assertTrue(self.lines(out, "open_anim"), out)
-        out = self.go(home + "quit\n", env={"PP_FAKE_COVER_READ_MS": "200", "PP_HOME_LABELS_OFF": "1"})
+        # PP_OPEN_CAP_MS: the hold is not cut at the 600 ms cap however slow the host (the cap: below, with no covers).
+        out = self.go(home + "quit\n", env={"PP_FAKE_COVER_READ_MS": "300", "PP_HOME_LABELS_OFF": "1", "PP_OPEN_CAP_MS": "60000"})
         z = self.opens(out, "zoom")[0]
         self.assertEqual(self.field(z, "why"), "ready", out)
         self.assertEqual(self.field(z, "in_memory"), "0")
-        self.assertGreater(int(self.field(z, "held_ms")), 0)  # the selected cover's read of 200 ms and its cross-fade: past the motion
-        self.assertGreaterEqual(int(self.field(z, "label_ms")), 200)
+        self.assertGreater(int(self.field(z, "held_ms")), 0)  # the selected cover's read of 300 ms and its cross-fade: past the motion
+        self.assertGreaterEqual(int(self.field(z, "label_ms")), 300)
         shutil.rmtree(self.covers)
         out = self.go(home + "quit\n", env={"PP_COVERS_HOLD": "1"})
         z = self.opens(out, "zoom")[0]
