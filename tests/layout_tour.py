@@ -820,15 +820,32 @@ _shelf_lock = threading.Lock()
 
 
 def shelf_src():
-    """The test theme's source folder (assemble.py --stand-ins): drawn once here, and again when assemble.py or
-    theme.txt changes."""
-    src = os.path.join(ROOT, "out", "layout", "shelf-stand-ins", "shelf-test")
-    made = os.path.join(src, "theme.txt")
+    """The test theme's source folder (assemble.py --stand-ins), in a folder named by the hash of assemble.py and
+    theme.txt: drawn once for each content of them. Runs side by side (the suites' parts) share it: one draws it into
+    a folder of its own under a lock file, then renames that into place whole, so no run reads it part-drawn or
+    while it is drawn again; the folders of other contents are removed then."""
     inputs = [os.path.join(HERE, "themes", "shelf-test", n) for n in ("assemble.py", "theme.txt")]
+    key = hashlib.sha256()
+    for path in inputs:
+        with open(path, "rb") as fh:
+            key.update(hashlib.sha256(fh.read()).digest())
+    top = os.path.join(ROOT, "out", "layout", "shelf-stand-ins")
+    here = os.path.join(top, key.hexdigest()[:16])
+    src = os.path.join(here, "shelf-test")
     with _shelf_lock:
-        if not os.path.isfile(made) or any(os.path.getmtime(i) > os.path.getmtime(made) for i in inputs):
-            subprocess.run([sys.executable, "-I", os.path.join(HERE, "themes", "shelf-test", "assemble.py"), "--stand-ins", src],
-                           check=True, capture_output=True)
+        if os.path.isdir(here):
+            return src
+        os.makedirs(top, exist_ok=True)
+        with open(top + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not os.path.isdir(here):
+                tmp = tempfile.mkdtemp(prefix=".new-", dir=top)
+                subprocess.run([sys.executable, "-I", inputs[0], "--stand-ins", os.path.join(tmp, "shelf-test")],
+                               check=True, capture_output=True)
+                os.rename(tmp, here)
+                for old in os.listdir(top):
+                    if old != os.path.basename(here):
+                        shutil.rmtree(os.path.join(top, old), ignore_errors=True)
     return src
 
 
