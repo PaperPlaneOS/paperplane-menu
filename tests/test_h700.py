@@ -75,9 +75,12 @@ resume_quit() {
 # new script's first run on macOS can take from 15 ms to over 1.5 s: a stop asked for before this found no trap.
 # FAKE_RA_EARLY=1: the run's first launch is up (PP_FAKE_GAME_UP) before its trap and its first frame, for a second:
 # a SIGTERM then ends it as one ends RetroArch before its handler (rc 143, no result file, no first frame).
-# Later launches as without it.
-if [ "${FAKE_RA_EARLY:-0}" = 1 ] && [ ! -f "$PAPERPLANE_RUN/ra-early-$PPID" ]; then
-  : > "$PAPERPLANE_RUN/ra-early-$PPID"; [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 1
+# Later launches as without it. FAKE_RA_EARLY_AT=N: the same for the run's N-th
+# launch instead.
+n_early=$(cat "$PAPERPLANE_RUN/ra-count-$PPID" 2>/dev/null || echo 0); n_early=$((n_early + 1))
+echo $n_early > "$PAPERPLANE_RUN/ra-count-$PPID"
+if [ "${FAKE_RA_EARLY:-0}" = 1 ] && [ "$n_early" = 1 ] || [ "$n_early" = "${FAKE_RA_EARLY_AT:-}" ]; then
+  [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"; sleep 1
 fi
 [ "$FAKE_RA_MODE" = wait ] && trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit ${FAKE_RA_TERM_RC:-0}' TERM
 # The other modes: a stop ends it as RetroArch's own handler does (0). Both traps before ra_main: the menu may stop a game
@@ -5098,8 +5101,10 @@ class TestHdmi(Sleepy):
         launch's hand-over turns it on again and rechecks: a cable plugged in meanwhile takes the TV."""
         self.games_in("GBA", "Game.gba")
         # The watch off after the failed take-back: the plug raises nothing until the next launch's recheck.
+        # The second launch held before RetroArch's handler (FAKE_RA_EARLY_AT): the recheck's stop comes before it has
+        # started, whatever the host's speed, so the game starts again on the TV.
         out = self.hgo(self.UP + "press A\nwait\npress A\nwaitlog hdmi_watch on=0 why=kms_lost\nhdmi 1\npress A\n"
-                       "waitlog game_relaunch\nwaitlog menu_back\nquit\n", env={"PP_FAKE_TAKE_BACK_FAIL": "2,3"})
+                       "waitlog game_relaunch\nwaitlog menu_back\nquit\n", env={"PP_FAKE_TAKE_BACK_FAIL": "2,3", "FAKE_RA_EARLY_AT": "2"})
         self.assertIn("hdmi_watch on=0 why=kms_lost\n", out)
         self.assertEqual(out.count("display_handover to=kms"), 2, out)
         self.assertIn("hdmi_watch on=1 events=1 why=kms_back in_game=1\n", out)
