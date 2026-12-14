@@ -266,7 +266,10 @@
    "fast_shards": 12,
    "layer": "behaviour",
    "exclude": [
-    "TestVolumeRepeat"
+    "TestVolumeRepeat",
+    "TestMediaHelperSound.test_stop_fades_out",
+    "TestMediaHelperSound.test_loop_seam_fades",
+    "TestMediaHelperSound.test_running_dry_ramps_to_0_and_the_restart_fades_in"
    ],
    "limit": 300,
    "uses": [
@@ -279,7 +282,10 @@
     "python3",
     "-I",
     "tests/test_h700.py",
-    "TestVolumeRepeat"
+    "TestVolumeRepeat",
+    "TestMediaHelperSound.test_stop_fades_out",
+    "TestMediaHelperSound.test_loop_seam_fades",
+    "TestMediaHelperSound.test_running_dry_ramps_to_0_and_the_restart_fades_in"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
