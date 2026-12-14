@@ -8937,29 +8937,31 @@ class TestButtonSounds(Base):
         self.assertEqual(self.events(r.stdout).count("game_launch"), 2)
 
     def test_a_launch_during_an_open_waits_only_for_it(self):
-        """A game started while the kept device is still opening (here a 150 ms open, after a game): the A does not sound, and the
-        launch's release waits for the open to end and closes it, so RetroArch finds the device free."""
+        """A game started while the kept device is still opening (after a game; PP_UISOUND_FAKE_OPEN_HOLD keeps that
+        open going until the launch's release cuts, whatever the host's speed): the A does not sound, and the launch's
+        release waits for the open to end and closes it, so RetroArch finds the device free."""
         ra = os.path.join(self.run_dir, "fake-ra")
         os.remove(ra)
         with open(ra, "w") as fh:
             fh.write('#!/bin/sh\nif [ -e "$PAPERPLANE_RUN/%s" ]; then echo held >> "$PAPERPLANE_RUN/ra-pcm"; '
                      'else echo free >> "$PAPERPLANE_RUN/ra-pcm"; fi\nexit 0\n' % self.MARKER)
         os.chmod(ra, 0o755)
-        r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\npress A\nwait\nsleep 30\npress A\nwait\nsleep 300\n"
-                    "quit\n", env={"PP_UISOUND_FAKE_PREPARE_MS": "150"})
+        r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\npress A\nwait\nwaitlog op=open_held\npress A\nwait\n"
+                    "waitlog menu_back\nwaitlog uisound_open\nquit\n", env={"PP_UISOUND_FAKE_OPEN_HOLD": "2"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.run_dir, "ra-pcm")) as fh:
             self.assertEqual(fh.read(), "free\nfree\n")
-        self.assertEqual(self.sounds(r.stdout).count("confirm"), 2, r.stdout)  # the system's A and the first launch's
-        waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
-        self.assertEqual(len(waits), 2, r.stdout)
-        # The open under way, waited for to its end: the release ends with it. How much of the 150 ms is left depends on
-        # how soon the script's key comes after the game, which a loaded host delays.
-        self.assertGreater(waits[1], 1000, r.stdout)
-        self.assertLess(waits[1], 300000, r.stdout)  # bound: the release's own 300 ms, past which it gives up
-        opened = [int(t) for t in re.findall(r"(\d+) uisound_open pcm=\S+ why=front ", r.stdout)]
-        released = int(re.findall(r"(\d+) uisound_release why=game wait_us=", r.stdout)[1])
-        self.assertTrue([t for t in opened if 0 <= released - t <= 2], r.stdout)
+        # The system's A and the first launch's taken for the device; the second launch's not (the device was opening).
+        queued = [rest for _, rest in self.fake(r.stdout, "queue") if rest.startswith("name=confirm ")]
+        self.assertEqual(queued, ["name=confirm warm=0", "name=confirm warm=1"], r.stdout)
+        # The second launch's release waited for the open to its end (5 ms at least, past the cut it waited for), then
+        # closed it: its line after the open's.
+        second = r.stdout.index(" game_launch ", r.stdout.index(" menu_back "))
+        rel = re.search(r" uisound_release why=game wait_us=(\d+)", r.stdout[second:])
+        self.assertTrue(rel, r.stdout)
+        self.assertGreater(int(rel.group(1)), 1000, r.stdout)
+        self.assertLess(int(rel.group(1)), 300000, r.stdout)  # bound: the release's own 300 ms, past which it gives up
+        self.assertLess(r.stdout.index(" uisound_open pcm=", second), second + rel.start(), r.stdout)
         self.assertNotIn("timeout=1", r.stdout)
 
     def test_recent_games_tick_only_when_the_selection_moves_and_knock_once_at_the_end(self):

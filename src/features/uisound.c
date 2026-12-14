@@ -160,6 +160,22 @@ static int pcm_open(struct pcm *p, char *why, size_t whylen)
 	}
 	const char *ms = getenv("PP_UISOUND_FAKE_PREPARE_MS"), *dump = getenv("PP_UISOUND_FAKE_DUMP");
 	if (ms) usleep((useconds_t)atoi(ms) * 1000u);
+	/* PP_UISOUND_FAKE_OPEN_HOLD=N: the N-th open (logged op=open_held at its start) lasts until a release that cuts at
+	 * once is asked (this thread, in the open, takes no request meanwhile), then 5 ms more, so that release waits for
+	 * it whatever the host's speed (host tests of a launch during an open). At most 20 s. */
+	static int opens;
+	const char *hold = getenv("PP_UISOUND_FAKE_OPEN_HOLD");
+	if (hold && atoi(hold) == ++opens) {
+		fake_log("op=open_held");
+		for (int i = 0; i < 20000; i++) {
+			pthread_mutex_lock(&g_m);
+			int cut = g_rel == 2;
+			pthread_mutex_unlock(&g_m);
+			if (cut) break;
+			usleep(1000);
+		}
+		usleep(5000);
+	}
 	p->buffer = PERIOD * PERIODS;
 	p->period = PERIOD;
 	p->state = 1;
