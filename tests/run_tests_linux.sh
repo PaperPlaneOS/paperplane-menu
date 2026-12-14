@@ -35,8 +35,11 @@ menu() {
 		base=$(CDPATH='' cd -- "${PAPERPLANE_BASE:-../paperplane}" && pwd)
 		times=
 		[ -n "${PP_SUITE_TIMES:-}" ] && [ -f "$PP_SUITE_TIMES" ] && times=/pp/times.json
+		# test_menu's "exclude" (tests/suites.json): the real-time checks of its timing job run there, alone.
+		skip=$(python3 -I -c 'import json; print(",".join(next(j for j in json.load(open("tests/suites.json"))["jobs"]
+if j["name"] == "test_menu").get("exclude", [])))')
 		set -- -v "$base/tools/run_suites.py":/pp/run_suites.py:ro ${times:+-v "$PP_SUITE_TIMES":/pp/times.json:ro} \
-		  "$TRIXIE_IMG" python3 -I /pp/run_suites.py --shard /repo/tests/test_menu.py "$1" "$2" tests "$times"
+		  "$TRIXIE_IMG" python3 -I /pp/run_suites.py --shard /repo/tests/test_menu.py "$1" "$2" tests "$times" "$skip"
 	else
 		set -- "$TRIXIE_IMG" python3 -I /repo/tests/test_menu.py
 	fi

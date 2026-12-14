@@ -4,7 +4,8 @@
  * PP_SCRIPT names a file, one command a line:
  *   press NAME          press and release
  *   down NAME / up NAME
- *   wait                until the screen isn't loading
+ *   wait                until the screen isn't loading and the status thread's first readings are in the menu (as
+ *                       waitbattery)
  *   waitall             until every system's folder has been read and the status thread's first readings are
  *                       in the menu (as waitbattery: a snap after it has the title bar's battery and Wi-Fi icon)
  *   waitart             until the art area shows a picture or a clip frame
@@ -273,6 +274,20 @@ static int log_seen(const char *text)
 	return 1;
 }
 
+/* For wait and waitall: 1 once the status thread's first readings are taken into the menu (as waitbattery: a snap
+ * after it has the title bar's battery and Wi-Fi icon), or once 10 s have gone (with a line on stderr). */
+static int status_in(const char *what)
+{
+	uint64_t now = pp_now_ms();
+	if (!g_wait_deadline) g_wait_deadline = now + 10000;
+	if (!pp_host_battery_taken()) {
+		if (now < g_wait_deadline) return 0;
+		fprintf(stderr, "script: %s: the status readings gave up after 10 s\n", what);
+	}
+	g_wait_deadline = 0;
+	return 1;
+}
+
 int pp_fake_active(void) { return getenv("PP_SCRIPT") != NULL; }
 int pp_fake_quit(void) { return g_quit; }
 
@@ -310,7 +325,7 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "wait")) {
-		if (!atomic_load(&pp_startup.systems_ready) || pp_ui_is_loading()) return 0;
+		if (!atomic_load(&pp_startup.systems_ready) || pp_ui_is_loading() || !status_in("wait")) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
@@ -320,14 +335,7 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 			int st = atomic_load(&pp_startup.systems[i]->state);
 			if (st != DIR_READY && st != DIR_FAILED) return 0;
 		}
-		/* The folders read: then the status thread's first readings, as waitbattery (at most 10 s). */
-		uint64_t now = pp_now_ms();
-		if (!g_wait_deadline) g_wait_deadline = now + 10000;
-		if (!pp_host_battery_taken()) {
-			if (now < g_wait_deadline) return 0;
-			fprintf(stderr, "script: waitall: the status readings gave up after 10 s\n");
-		}
-		g_wait_deadline = 0;
+		if (!status_in("waitall")) return 0; /* the folders read: then the status thread's first readings */
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
