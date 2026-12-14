@@ -224,23 +224,45 @@ static unsigned g_lat_excluded; /* keys left out for that, since the last key_to
 
 #ifdef PP_HOST
 /* Host tests only: idle timeouts in milliseconds instead of seconds, so that a test does not
- * wait minutes. PP_IDLE_MS_PER_S=10 makes "after 1 min" 600 ms. */
+ * wait minutes. PP_IDLE_MS_PER_S=10 makes "after 1 min" 600 ms.
+ * PP_FAKE_IDLE=1 instead: the idle clock stands still but for the script's "idle S" lines (input_fake.c), each
+ * moving it on S seconds, so the timers fire at the script's word and never because the host was slow. */
+static uint64_t g_fake_idle = 1000000;
+static int fake_idle(void)
+{
+	static int on = -1;
+	if (on < 0) on = getenv("PP_FAKE_IDLE") != NULL;
+	return on;
+}
+void pp_host_idle_advance(unsigned s) { g_fake_idle += (uint64_t)s * 1000u; }
 static uint64_t idle_now(void)
 {
 	static long scale = -1;
+	if (fake_idle()) return g_fake_idle;
 	if (scale < 0) scale = atol(pp_env("PP_IDLE_MS_PER_S", "1000"));
 	if (scale <= 0) scale = 1000;
 	return pp_now_ms() * 1000u / (uint64_t)scale;
 }
+/* An idle time (idle.h's clock) as the menu's: due now (0) or never on the scripted clock. */
 static uint64_t idle_to_ms(uint64_t idle_units)
 {
+	if (fake_idle()) return idle_units <= g_fake_idle ? 0 : UINT64_MAX;
 	long scale = atol(pp_env("PP_IDLE_MS_PER_S", "1000"));
 	if (scale <= 0) scale = 1000;
 	return idle_units == UINT64_MAX ? UINT64_MAX : idle_units * (uint64_t)scale / 1000u + 1;
 }
+/* A length of idle time as the menu's milliseconds (never on the scripted clock: only the script moves it). */
+static uint64_t idle_span_ms(uint64_t idle_units)
+{
+	if (fake_idle()) return UINT64_MAX / 2;
+	long scale = atol(pp_env("PP_IDLE_MS_PER_S", "1000"));
+	if (scale <= 0) scale = 1000;
+	return idle_units * (uint64_t)scale / 1000u + 1;
+}
 #else
 static uint64_t idle_now(void) { return pp_now_ms(); }
 static uint64_t idle_to_ms(uint64_t t) { return t; }
+static uint64_t idle_span_ms(uint64_t t) { return t; }
 #endif
 
 /* The key_to_screen line, with the count of keys left out at the end (excluded=): a sleep's key (the Power
@@ -4280,7 +4302,7 @@ static int next_timeout(uint64_t now)
 	if (pp_ui_is_loading() && now + 100 < next) next = now + 100;
 	if (g_settings_loaded && pp_ui_themes_idle_wanted()) { /* a chosen community theme's check, once idle */
 		uint64_t t = idle_now(), due = g_idle.last_input_ms + PP_TDIR_IDLE_MS;
-		uint64_t at = now + (due > t ? idle_to_ms(due - t) : 0);
+		uint64_t at = now + (due > t ? idle_span_ms(due - t) : 0);
 		if (at < next) next = at;
 	}
 	if (!g_idle.screen_off && !g_idle.saver && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */

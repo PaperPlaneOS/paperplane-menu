@@ -411,6 +411,10 @@ static void *status_main(void *arg)
 
 	int first = 1, have_wall = 0;
 	long long last_wall = 0;
+#ifdef PP_HOST
+	/* Host tests only (PP_FAKE_STATUS_LATE_MS): the first readings that long late, as a busy machine can have them. */
+	if (getenv("PP_FAKE_STATUS_LATE_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_STATUS_LATE_MS")) * 1000u);
+#endif
 	for (;;) {
 		struct pp_battery b;
 		uint64_t t0 = pp_now_ms();

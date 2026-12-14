@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import struct
@@ -214,15 +215,32 @@ EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES"
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326") if s != "PORTS"}
 
 
-def battery(sysfs, pct, status, ac=0, mv=3987000):
+def battery_files(sysfs, pct, status, ac=0, mv=3987000):
     """Stand-in /sys/class/power_supply, as Linux 7.2's rk817 driver gives it on this device: no AC
-    supply, so ac is the charger's online (rk817-charger, type USB)."""
-    for rel, value in (("battery/capacity", pct), ("battery/status", status), ("battery/voltage_avg", mv),
-                       ("rk817-charger/online", ac)):
-        path = os.path.join(sysfs, "class", "power_supply", rel)
+    supply, so ac is the charger's online (rk817-charger, type USB). [(path, text)]."""
+    return [(os.path.join(sysfs, "class", "power_supply", rel), f"{value}\n")
+            for rel, value in (("battery/capacity", pct), ("battery/status", status), ("battery/voltage_avg", mv),
+                               ("rk817-charger/online", ac))]
+
+
+def battery(sysfs, pct, status, ac=0, mv=3987000):
+    for path, text in battery_files(sysfs, pct, status, ac, mv):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
-            fh.write(f"{value}\n")
+            fh.write(text)
+
+
+def change(path, files):
+    """A script line, "run PATH" (src/platform/host/input_fake.c): at that point of the script the stand-in files
+    [(path, text)] get their texts, each whole by rename. PATH: the program that writes them, made here. The change
+    then comes after what the script waited for, never at a fixed time a busy host can pass first."""
+    lines = ["#!/bin/sh", "set -e"]
+    for p, text in files:
+        lines.append(f"mkdir -p {shlex.quote(os.path.dirname(p))}")
+        lines.append(f"printf '%s' {shlex.quote(text)} >{shlex.quote(p + '.new')} && mv -f {shlex.quote(p + '.new')} "
+                     f"{shlex.quote(p)}")
+    exec_cache.install(path, "\n".join(lines) + "\n")
+    return f"run {path}\n"
 
 
 class Menu:
@@ -739,12 +757,9 @@ class TestSystemsSettingsAndPower(Base):
         settings_file(self.games, "clock=off\n")
         flag = os.path.join(self.run_dir, "plugged")
         # The status thread reads every 5 s. Plug in after the first reading.
-        script = "wait\nwaitbattery\nsnap before\nwaitlog battery pct=88\nwaitbattery\nsnap after\nquit\n"
-        import threading
-        t = threading.Timer(1.0, lambda: battery(self.sysfs, 88, "Charging", 1))
-        t.start()
+        plug = change(os.path.join(self.tmp, "plug"), battery_files(self.sysfs, 88, "Charging", 1))
+        script = "wait\nwaitbattery\nsnap before\n" + plug + "waitlog battery pct=88\nwaitbattery\nsnap after\nquit\n"
         r = self.menu.go(script, timeout=40)
-        t.join()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("battery pct=88 status=charging ac=-1 usb=1", r.stdout)
         self.assertNotEqual(self.pixels("before"), self.pixels("after"))
@@ -916,7 +931,9 @@ class TestSystemsSettingsAndPower(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         battery(self.sysfs, 50, "Charging", 1)
         settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
-        r = self.menu.go("wait\nsleep 1500\nquit\n", env={"PP_IDLE_MS_PER_S": "1", "PP_FAKE_SLEEP": "1"})
+        # The charger's reading in first (waitbattery), then the idle clock on past the screen off and a sleep delay.
+        r = self.menu.go("wait\nwaitbattery\nidle 15\nwaitlog screen_off after_s=15\nidle 900\nquit\n",
+                         env={"PP_FAKE_IDLE": "1", "PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("screen_off after_s=15", r.stdout)
         self.assertNotIn("sleep_enter", r.stdout)
@@ -932,15 +949,12 @@ class TestSystemsSettingsAndPower(Base):
         """A device that does not sleep on the charger (the V4): a Power tap there turns the screen off; the charger
         pulled while it is still off sleeps at once, whatever Sleep delay says. A screen the timer turned
         off on the charger keeps the timer's rule: the sleep count from the unplug."""
-        import threading
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "screen_off_s=0\nsleep_after_s=900\n")
         battery(self.sysfs, 50, "Charging", 1)
-        t = threading.Timer(1.0, lambda: battery(self.sysfs, 50, "Discharging", 0))
-        t.start()
-        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button no_sleep=charging\n"
+        unplug = change(os.path.join(self.tmp, "unplug"), battery_files(self.sysfs, 50, "Discharging", 0))
+        r = self.menu.go("wait\nwaitbattery\npress POWER\nwaitlog screen_off reason=button no_sleep=charging\n" + unplug +
                          "waitlog sleep_enter reason=unplug\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"}, timeout=40)
-        t.join()
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertLess(out.index("battery pct=50 status=discharging"), out.index("sleep_enter reason=unplug"))
@@ -948,24 +962,25 @@ class TestSystemsSettingsAndPower(Base):
         # The timer's screen off on the charger: unplugged, Sleep delay (3 s here) counts from then.
         settings_file(self.games, "screen_off_s=15\nsleep_after_s=300\n")
         battery(self.sysfs, 50, "Charging", 1)
-        t = threading.Timer(1.0, lambda: battery(self.sysfs, 50, "Discharging", 0))
-        t.start()
-        r = self.menu.go("wait\nwaitlog screen_off after_s=15\nwaitlog battery pct=50 status=discharging\nwaitlog sleep_enter\n"
-                         "waitlog sleep_wake\nquit\n", env={"PP_IDLE_MS_PER_S": "10", "PP_FAKE_SLEEP": "1"}, timeout=40)
-        t.join()
+        # PP_FAKE_IDLE: the idle clock moves at the script's idle lines only; the unplug's reading taken in (waitbattery)
+        # before it moves again.
+        r = self.menu.go("wait\nwaitbattery\nidle 15\nwaitlog screen_off after_s=15\n" + unplug +
+                         "waitlog battery pct=50 status=discharging\nwaitbattery\nidle 299\nidle 1\nwaitlog sleep_enter\n"
+                         "waitlog sleep_wake\nquit\n", env={"PP_FAKE_IDLE": "1", "PP_FAKE_SLEEP": "1"}, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertNotIn("reason=unplug", out)
-        t_unplug = int(re.search(r"^(\d+) battery pct=50 status=discharging", out, re.M).group(1))
-        t_sleep = int(re.search(r"^(\d+) sleep_enter reason=idle", out, re.M).group(1))
-        self.assertGreaterEqual(t_sleep - t_unplug, 2900, out)
+        # The sleep 300 s from the unplug: at the second idle line after it, not the first.
+        self.assertLess(out.index("note host idle 299"), out.index("note host idle 1\n"), out)
+        self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"), out)
 
     def test_idle_clock_restarts_after_a_game(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "screen_off_s=300\nsleep_after_s=900\n")
-        # 3 ms a second: screen off after 900 ms. The stand-in game runs 8 s, much longer.
-        r = self.menu.go("wait\npress A\nwait\npress A\nsleep 300\nquit\n",
-                         env={"PP_IDLE_MS_PER_S": "3", "FAKE_RA_MODE": "wait"})
+        # PP_FAKE_IDLE: 600 s of idle time while the game runs, then 299 s after it: the screen goes off 300 s after
+        # the game's end, not before.
+        r = self.menu.go("wait\npress A\nwait\npress A\ningame idle 600\nwaitlog menu_back\nidle 299\nquit\n",
+                         env={"PP_FAKE_IDLE": "1", "FAKE_RA_MODE": "wait"}, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("game_exit", r.stdout)
         self.assertNotIn("screen_off after", r.stdout)
@@ -1799,7 +1814,8 @@ class TestScreensaver(Base):
         with open(wrap, "w") as fh:
             fh.write(WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
         os.chmod(wrap, 0o755)
-        self.env = {"PP_MEDIA_HELPER": wrap, "PP_IDLE_MS_PER_S": "100"}
+        # PP_FAKE_IDLE: the idle clock moves only at the script's "idle S" lines, so the timers fire there.
+        self.env = {"PP_MEDIA_HELPER": wrap, "PP_FAKE_IDLE": "1"}
 
     def clip(self, game, name="clip-green.mp4"):
         path = os.path.join(MEDIA, name)
@@ -1824,9 +1840,9 @@ class TestScreensaver(Base):
     def test_full_screen_after_the_delay_and_another_key_closes_it(self):
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=10\nscreen_off_s=0\n")
-        # B does nothing on the systems page: the delay (1 s here) counts from it.
-        r = self.go("waitall\npress B\nsnap home\nwaitlog screensaver_start\nwaitclip\nsnap saver\npress DOWN\nsnap after\n"
-                    "sleep 300\nsnap later\nquit\n")
+        # B does nothing on the systems page: the delay counts from it. 9 s after DOWN: not again yet.
+        r = self.go("waitall\npress B\nsnap home\nidle 10\nwaitlog screensaver_start\nwaitclip\nsnap saver\npress DOWN\n"
+                    "snap after\nidle 9\nsnap later\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         self.assertIn("screensaver_start after_s=10 clips=1", out)
@@ -1858,8 +1874,8 @@ class TestScreensaver(Base):
         state = os.path.join(self.games, "States", "GBA", "Golden Sun.state.auto")
         touch(state, b"state")
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwaitlog uisound_open\nwaitlog screensaver_start\nwaitclip\npress A\nwaitlog game_exit\nwait\n"
-                    "quit\n", env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        r = self.go("waitall\nwaitlog uisound_open\nidle 5\nwaitlog screensaver_start\nwaitclip\npress A\nwaitlog game_exit\n"
+                    "wait\nquit\n", env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         self.assertIn("screensaver_end why=key launch=1", out)
@@ -1871,9 +1887,9 @@ class TestScreensaver(Base):
         self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), state)
         sounds = re.findall(r" uisound_fake op=sound .*name=(\S+)", out)
         self.assertEqual(sounds, ["confirm"], out)
-        self.assertLess(self.at(out, "screensaver_start"), self.at(out, "first_key"))
+        self.assertLess(out.index(" screensaver_start "), out.index(" first_key "))
         since = int(re.search(r" game_spawn since_key_ms=(-?\d+)", out).group(1))
-        self.assertTrue(0 <= since < 5000, out)
+        self.assertTrue(0 <= since < 5000, out)  # bound: the A's, not the start's
 
     def test_a_over_recent_games_closes_it_as_a_launch_from_it_does(self):
         """Recent games under the screensaver: A closes it before the game, so the menu comes back without it."""
@@ -1883,7 +1899,7 @@ class TestScreensaver(Base):
         touch(os.path.join(recent, "recent.txt"), (f"version=1\ngame={rom}\nsystem=GBA\nstate=none\nframe=none\n"
                                                    "played_at=1794571200\n").encode())
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwait\nsnap home\npress F\nwaitswitcher\nwaitlog screensaver_start\nwaitclip\npress A\n"
+        r = self.go("waitall\nwait\nsnap home\npress F\nwaitswitcher\nidle 5\nwaitlog screensaver_start\nwaitclip\npress A\n"
                     "waitlog game_exit\nwait\nsnap back\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
@@ -1897,33 +1913,41 @@ class TestScreensaver(Base):
         panel's blank as after a key; the start's frames before it still go at once (no card opened for it)."""
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwaitlog screensaver_start\nwaitclip\nsleep 300\npress B\nquit\n",
+        r = self.go("waitall\nidle 5\nwaitlog screensaver_start\nwaitclip\nsleep 300\npress B\nquit\n",
                     env={"PP_FAKE_VSYNC_US": "16667", "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         # By the log's order: both lines come from the main loop and may share a millisecond.
         self.assertLess(out.index(" screensaver_start "), out.index(" vsync_open "))
         self.assertLess(out.index(" vsync_open "), out.index(" first_key "))
-        # The copies' first line, at B: the screensaver's frames, each after a blank.
-        self.assertGreater(int(re.search(r" vsync_present copies=(\d+) ", out).group(1)), 1, out)
+        # The copies' first line, at B: the screensaver's frames, each after a blank (at least the one waitclip saw: how
+        # many more the helper gives in the 300 ms is the host's speed).
+        self.assertGreaterEqual(int(re.search(r" vsync_present copies=(\d+) ", out).group(1)), 1, out)
+
+    def idle_steps(self, out):
+        """The script's idle lines and the timers' lines, in order."""
+        return [ln.split(None, 1)[1].replace("note host idle", "host idle") for ln in out.splitlines()
+                if re.match(r"\d+ (note host idle \d+|screensaver_start|screen_off after_s|first_key)", ln)]
 
     def test_no_clips_never_starts_and_screen_off_counts_from_the_key(self):
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=15\nsleep_after_s=900\n")
-        r = self.go("waitall\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        r = self.go("waitall\nidle 10\npress B\nidle 14\nidle 1\nwaitlog screen_off after_s=15\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("screensaver_start", r.stdout)
         self.assertNotIn("media_helper_start", r.stdout)
+        steps = self.idle_steps(r.stdout)
+        self.assertEqual(steps[-3:], ["host idle 14", "host idle 1", "screen_off after_s=15"], r.stdout)
 
     def test_screen_off_counts_from_its_start(self):
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=10\nscreen_off_s=15\nsleep_after_s=900\ndiagnostic_logs=on\n")
-        r = self.go("waitall\npress B\nwaitlog screensaver_start\nwaitlog screen_off after_s=15\npress B\nsnap woke\n"
-                    "waitlog screen_on reason=key\nquit\n", timeout=40)
+        r = self.go("waitall\npress B\nidle 9\nidle 1\nwaitlog screensaver_start\nwaitclip\nidle 14\nidle 1\n"
+                    "waitlog screen_off after_s=15\npress B\nsnap woke\nwaitlog screen_on reason=key\nquit\n", timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
-        start, off = self.at(out, "screensaver_start"), self.at(out, "screen_off")
-        self.assertGreaterEqual(off - start, 1450, out)  # 15 s at 100 ms a second, from the screensaver's start
-        self.assertGreaterEqual(start - self.at(out, "first_key"), 950, out)
+        # 10 s from the key, then 15 s from the screensaver's start.
+        self.assertEqual(self.idle_steps(out), ["first_key btn=6", "host idle 9", "host idle 1", "screensaver_start after_s=10 clips=1",
+                                                "host idle 14", "host idle 1", "screen_off after_s=15"], out)
         # The screen off ended it; the waking key only turned the screen on: the systems page, no screensaver.
         self.assertIn("screensaver_end why=screen_off", out)
         self.assertNotIn("screensaver_end why=key", out)
@@ -1934,25 +1958,26 @@ class TestScreensaver(Base):
     def test_off_screen_off_counts_from_the_key(self):
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=0\nscreen_off_s=15\nsleep_after_s=900\n")
-        r = self.go("waitall\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        r = self.go("waitall\nidle 10\npress B\nidle 14\nidle 1\nwaitlog screen_off after_s=15\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("screensaver_start", r.stdout)
+        self.assertEqual(self.idle_steps(r.stdout)[-3:], ["host idle 14", "host idle 1", "screen_off after_s=15"], r.stdout)
 
     def test_not_over_a_screen_it_may_not_cover(self):
         """Settings > About (a screen Settings opened): the screen goes off from the last key, no screensaver."""
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=15\nsleep_after_s=900\n")
         # Up from General's first row: its last, About.
-        r = self.go("waitall\npress START\npress UP\npress A\nwaitlog screen_off after_s=15\nquit\n",
-                    env={"PP_IDLE_MS_PER_S": "10"})
+        r = self.go("waitall\npress START\npress UP\npress A\nidle 5\nidle 9\nidle 1\nwaitlog screen_off after_s=15\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("screensaver_start", r.stdout)
+        self.assertEqual(self.idle_steps(r.stdout)[-2:], ["host idle 1", "screen_off after_s=15"], r.stdout)
 
     def test_next_clip_when_one_ends_never_the_same_twice_in_a_row(self):
         self.clip("Advance Wars")
         self.clip("Golden Sun")
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwaitlog screensaver_start\nwaitlog video_end gen=1 why=ended\nwaitlog video_ask gen=2\n"
+        r = self.go("waitall\nidle 5\nwaitlog screensaver_start\nwaitlog video_end gen=1 why=ended\nwaitlog video_ask gen=2\n"
                     "waitlog video_end gen=2 why=ended\nwaitlog video_ask gen=3\npress B\nquit\n", timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         asks = re.findall(r"video_ask gen=(\d) audio=0 volume=0 path=\S*/video/(.*)\.mp4", r.stdout)
@@ -1964,7 +1989,7 @@ class TestScreensaver(Base):
     def test_power_tap_sleeps_as_anywhere(self):
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwait\nsnap home\nwaitlog screensaver_start\nwaitclip\npress POWER\nwaitlog sleep_wake\n"
+        r = self.go("waitall\nwait\nsnap home\nidle 5\nwaitlog screensaver_start\nwaitclip\npress POWER\nwaitlog sleep_wake\n"
                     "sleep 200\nsnap woke\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("screensaver_end why=power", r.stdout)
@@ -1978,7 +2003,7 @@ class TestScreensaver(Base):
         self.clip("Advance Wars", "clip-320x240.mp4")
         for sound, volume in ((1, 25), (2, 50), (3, 100)):
             settings_file(self.games, f"screensaver_s=5\nscreen_off_s=0\nscreensaver_sound={sound}\ngame_video_audio=off\n")
-            r = self.go("waitall\nwaitlog screensaver_start\nwaitclip\npress B\nquit\n")
+            r = self.go("waitall\nidle 5\nwaitlog screensaver_start\nwaitclip\npress B\nquit\n")
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertIn(f"video_ask gen=1 audio=1 volume={volume} ", r.stdout)
 
@@ -5361,13 +5386,14 @@ class TestFiles(Base):
 
     def test_idle_timers_wait_for_a_copy(self):
         settings_file(self.games, "screen_off_s=30\nsleep_after_s=900\n")
-        # 10 ms a second: the screen would go off 300 ms after the last key; the copy takes about 1.5 s.
-        r = self.go(self.copy_big_script("waitfiles\nwaitlog screen_off after_s=30\nquit\n"),
-                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_IDLE_MS_PER_S": "10"})
+        # PP_FAKE_IDLE: 60 s of idle time while it copies (about 1.5 s), then 30 s once it is done.
+        r = self.go(self.copy_big_script("idle 60\nwaitfiles\nidle 30\nwaitlog screen_off after_s=30\nquit\n"),
+                    env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_IDLE": "1"})
         out = r.stdout
         done = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA")
         self.assertIn("screen_off after_s=30", out)
         self.assertLess(done, out.index("screen_off after_s=30"), "not before the copy ended")
+        self.assertLess(out.index("note host idle 30"), out.index("screen_off after_s=30"))
 
     def test_power_off_during_a_copy_removes_the_partial_file(self):
         out = self.term_during(self.copy_big_script("sleep 8000\nquit\n"))
@@ -5939,12 +5965,15 @@ class TestXfer(WifiCase):
     def test_idle_timers_held_while_open(self):
         settings_file(self.games, "screen_off_s=15\nsleep_after_s=900\n")
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        r = self.go(XFER_ON + "sleep 800\npress B\nwaitlog screen_off after_s=15\nquit\n", env={"PP_IDLE_MS_PER_S": "10"})
+        # PP_FAKE_IDLE: 30 s of idle time while it is open, then 15 s from its close (B, then the stop's end).
+        r = self.go(XFER_ON + "idle 30\npress B\nwaitlog xfer_screen close\nidle 14\nidle 1\nwaitlog screen_off after_s=15\n"
+                    "quit\n", env={"PP_FAKE_IDLE": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         close = out.index("xfer_screen close")
         self.assertNotIn("screen_off after_s", out[:close])
         self.assertIn("screen_off after_s=15", out[close:])
+        self.assertLess(out.index("note host idle 1\n"), out.index("screen_off after_s=15"))
 
     def test_sleep_stops_it_first(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
@@ -6424,13 +6453,14 @@ class TestUpdateOnline(WifiCase):
         self.assertEqual(self.terms(), ["download", "download"])
 
     def test_idle_timers_held_while_downloading(self):
-        """The screen-off timer does not run while a download runs (10 ms a second: off after 600 ms otherwise)."""
+        """The screen-off timer does not run while a download runs: 90 s of idle time (the idle clock moved by the
+        script, PP_FAKE_IDLE) and the screen stays on; without the download it goes off at 60 s."""
         settings_file(self.games, "screen_off_s=60\nsleep_after_s=900\n")
-        env = {"FAKE_DL_TERM": "1", "PP_IDLE_MS_PER_S": "10"}
-        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 1500\n", env=env)
+        env = {"FAKE_DL_TERM": "1", "PP_FAKE_IDLE": "1"}
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nidle 90\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("screen_off after_s", r.stdout)
-        r = self.online(self.AVAILABLE, "sleep 1500\n", env=env)
+        r = self.online(self.AVAILABLE, "idle 90\nwaitlog screen_off after_s=60\n", env=env)
         self.assertIn("screen_off after_s=60", r.stdout)
 
 
@@ -7326,7 +7356,8 @@ class TestChargerFact(Base):
         self.assertIn("game_wake slept=1 ", r.stdout)
         self.assertNotIn("game_sleep_skipped", r.stdout)
         settings_file(self.games, "screen_off_s=15\nsleep_after_s=0\n")
-        r = self.menu.go("wait\nsleep 1500\nquit\n", env=dict(env, PP_IDLE_MS_PER_S="1", PP_FAKE_SLEEP="1"))
+        r = self.menu.go("wait\nwaitbattery\nidle 15\nwaitlog screen_off after_s=15\nidle 900\nquit\n",
+                         env=dict(env, PP_FAKE_IDLE="1", PP_FAKE_SLEEP="1"))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("screen_off after_s=15", r.stdout)
         self.assertNotIn("sleep_enter", r.stdout)
@@ -8598,7 +8629,7 @@ class TestCommunityThemes(Base):
         self.assertIn("\ntheme=mint\n", text)
         self.assertIn("\ntheme_roles=background:0f1f1a,", text)
         # The next start: its build drawn at once, no build; after the idle time its stamp is found current.
-        r = self.go("waitall\nwaittheme\nsnap again\nwaitlog theme_check\nquit\n", env={"PP_IDLE_MS_PER_S": "100"})
+        r = self.go("waitall\nwaittheme\nsnap again\nidle 5\nwaitlog theme_check\nquit\n", env={"PP_FAKE_IDLE": "1"})
         self.assertRegex(r.stdout, r" theme_check id=mint ms=\d+ current=1\n")
         self.assertNotIn("theme_build", r.stdout)
         self.assertEqual(len(self.themec_runs()), 1)
@@ -8627,8 +8658,8 @@ class TestCommunityThemes(Base):
         self.assertNotIn("theme_roles", self.saved())
         # The next start: Hangar - List's look (no pack); no hint in Settings until the build is checked again, once the
         # menu is idle, and refused again.
-        r = self.go("waitall\nwaittheme\nsnap home\npress START\npress R1\nwaitlog theme_hint_host hint=none\n"
-                    "waitlog theme_build\nwaitlog theme_hint_host hint=refused\nquit\n", env={"PP_IDLE_MS_PER_S": "100"})
+        r = self.go("waitall\nwaittheme\nsnap home\npress START\npress R1\nwaitlog theme_hint_host hint=none\nidle 5\n"
+                    "waitlog theme_build\nwaitlog theme_hint_host hint=refused\nquit\n", env={"PP_FAKE_IDLE": "1"})
         self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"')
         self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1\n")
         self.assertLess(r.stdout.index(" theme_hint_host hint=none"), r.stdout.index(" theme_build "))
@@ -8647,8 +8678,8 @@ class TestCommunityThemes(Base):
         t = os.stat(path).st_mtime + 10
         os.utime(path, (t, t))
         # The old build until the menu has been idle; then the new one, without a key.
-        r = self.go("waitall\nwaittheme\nsnap old\nwaitlog theme_build\nwaittheme\nsnap new\nquit\n",
-                    env={"PP_IDLE_MS_PER_S": "100"})
+        r = self.go("waitall\nwaittheme\nsnap old\nidle 5\nwaitlog theme_build\nwaittheme\nsnap new\nquit\n",
+                    env={"PP_FAKE_IDLE": "1"})
         self.assertRegex(r.stdout, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
         self.assertGreater(share(self.pixels("old"), 0x0F1F1A), 0.5)
         self.assertGreater(share(self.pixels("new"), 0x201030), 0.5)
@@ -8658,8 +8689,8 @@ class TestCommunityThemes(Base):
         self.add("mint")
         settings_file(self.games, "theme=hangar-list\n")
         r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_hint_host hint=preparing\npress B\npress A\nwait\npress A\n"
-                    "waitlog menu_back\nwaitlog theme_build\nwaittheme\nsnap home\nquit\n",
-                    env={"FAKE_THEMEC_HOLD": "never", "PP_IDLE_MS_PER_S": "100"})
+                    "waitlog menu_back\nidle 5\nwaitlog theme_build\nwaittheme\nsnap home\nquit\n",
+                    env={"FAKE_THEMEC_HOLD": "never", "PP_FAKE_IDLE": "1"})
         out = r.stdout
         self.assertLess(out.index(" game_launch "), out.index(" theme_build "))
         self.assertGreater(out.index(" theme_build "), out.index(" menu_back "))
@@ -8674,8 +8705,9 @@ class TestCommunityThemes(Base):
         home, row = self.pixels("home"), self.pixels("row")
         self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaittheme\nquit\n")
         shutil.rmtree(os.path.join(self.themes, "mint"))  # its build stays in the cache
-        r = self.go("waitall\nwaitbattery\nsnap home\npress START\npress R1\nsnap row\nquit\n",
-                    env={"PP_IDLE_MS_PER_S": "100"})
+        # Idle long enough for a chosen theme's check (5 s): none, the theme is gone.
+        r = self.go("waitall\nwaitbattery\nsnap home\npress START\npress R1\nsnap row\nidle 5\nquit\n",
+                    env={"PP_FAKE_IDLE": "1"})
         self.assertNotIn("theme_pack", r.stdout)
         self.assertNotIn("theme_check", r.stdout)
         self.assertEqual(self.pixels("home"), home)
@@ -9179,8 +9211,10 @@ class TestShelf(Base):
         touch(os.path.join(self.games, "Roms", "GBA", "Hacks", "boxart", "Deep.png"), cover_png(240, 240, 50))
         self.gate()
         # Item 0 is the folder Hacks; the jobs wait for the helper while the selection moves to Game 06 (item 7).
+        # Hacks opened once all 12 of GBA's covers are made (off-screen ones too: waitshelf waits for those on screen).
         out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
-                      "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "waitshelf\npress A\nwait\nwaitshelf\nquit\n", timeout=40)
+                      "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "waitshelf\nwaitcount 12 cover_cache result=ok\n"
+                      "press A\nwait\nwaitshelf\nquit\n", timeout=40)
         made = self.made(out, "ok")
         folder = made[0].split("/")[0]
         self.assertRegex(folder, r"^\d+x\d+-fill-top$")  # the GBA cart's window, its titles at the top
@@ -9669,7 +9703,10 @@ class TestShelf(Base):
         self.games_in("GBA", names, art=range(10))
         os.makedirs(os.path.join(self.games, "Roms", "GBA", "video"))
         shutil.copy(TestMedia.media(self, "clip-320x240.mp4"), os.path.join(self.games, "Roms", "GBA", "video", "Game 00.mp4"))
-        out = self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nsleep 1500\nquit\n", env={"pp_testlog": "1"})
+        # Every cover job made (off-screen ones too: waitshelf waits for those on screen), then a window past the
+        # preview's 800 ms dwell in which no clip may be armed.
+        out = self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nwaitcount 10 cover_cache result=ok\nsleep 1500\nquit\n",
+                      env={"pp_testlog": "1"})
         self.assertEqual(self.lines(out, "video_armed") + self.lines(out, "video_ask"), [])
         self.assertEqual(len(self.ppc_files()), 10)
 

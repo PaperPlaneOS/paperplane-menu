@@ -178,7 +178,8 @@ int pp_log_boot_no(const char *games_root)
 
 #ifdef PP_HOST
 /* Host tests only (src/platform/host/input_fake.c, the script's "waitlog TEXT"): 1 once TEXT is in what has been
- * logged from byte *from on, and *from then just past it, so that waits in a row each want a later line. */
+ * logged from byte *from on, and *from then past the end of its line, so that waits in a row each want a later line
+ * (not more of the same line). */
 int pp_log_host_seen(const char *text, size_t *from)
 {
 	size_t n = strlen(text);
@@ -186,12 +187,29 @@ int pp_log_host_seen(const char *text, size_t *from)
 	pthread_mutex_lock(&g_lock);
 	for (size_t i = *from; n && i + n <= g_used; i++) {
 		if (!memcmp(g_buf + i, text, n)) {
-			*from = i + n;
+			size_t end = i + n;
+			while (end < g_used && g_buf[end - 1] != '\n') end++;
+			*from = end;
 			found = 1;
 			break;
 		}
 	}
 	pthread_mutex_unlock(&g_lock);
 	return found;
+}
+
+/* Host tests only (the script's "waitcount N TEXT"): how many lines logged so far hold TEXT, wherever they are. */
+int pp_log_host_count(const char *text)
+{
+	size_t n = strlen(text);
+	int count = 0;
+	pthread_mutex_lock(&g_lock);
+	for (size_t i = 0; n && i + n <= g_used; i++) {
+		if (memcmp(g_buf + i, text, n)) continue;
+		count++;
+		while (i < g_used && g_buf[i] != '\n') i++; /* the rest of its line */
+	}
+	pthread_mutex_unlock(&g_lock);
+	return count;
 }
 #endif

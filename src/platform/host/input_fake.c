@@ -5,7 +5,8 @@
  *   press NAME          press and release
  *   down NAME / up NAME
  *   wait                until the screen isn't loading
- *   waitall             until every system's folder has been read
+ *   waitall             until every system's folder has been read and the status thread's first readings are
+ *                       in the menu (as waitbattery: a snap after it has the title bar's battery and Wi-Fi icon)
  *   waitart             until the art area shows a picture or a clip frame
  *   waitclip            until a clip frame is on screen
  *   waitfiles           until the Files screen has nothing running
@@ -18,10 +19,15 @@
  *                       (at once when nothing of a theme is waited for)
  *   waitlines N PATH    until the file PATH (relative to the working directory or absolute) has
  *                       N lines or more, as one a spawned command appends to; at most 10 s
+ *   run CMD             runs CMD (the rest of the line) with sh and waits for it: a test's change to a stand-in's
+ *                       file at this point of the script, not at a fixed time a loaded host can pass first
  *   waitbattery         until the status thread's first readings are in the menu (the title bar's
  *                       battery and Wi-Fi icon, the Wi-Fi row: read after the first frame, so a snap can
  *                       come before them); at most 10 s
  *   sleep MS
+ *   idle S              PP_FAKE_IDLE=1 (main.c): the idle clock moves on S seconds (the screensaver, screen off and
+ *                       sleep timers fire at it, in the menu's next pass)
+ *   ingame idle S       the same while a game runs
  *   snap NAME           draw, write PP_FRAMES/NAME.fb
  *   ingame down|up NAME while a game runs
  *   ingame sleep MS     while a game runs, wait before the next ingame line
@@ -29,6 +35,8 @@
  *   waitsleep N         until N fake sleeps have been made (platform_host.c); at most 10 s
  *   waitlog TEXT        until the menu has logged TEXT since the last waitlog (the next one wants a later
  *                       line); at most 20 s
+ *   waitcount N TEXT    until N lines the menu has logged since its start hold TEXT, in whatever order with other
+ *                       lines (lines of two threads); at most 20 s
  *   lid 0|1             PLATFORM=h700: the lid opens or closes (the PP_FAKE_LID file, and its event)
  *   ingame lid 0|1      the same while a game runs; such lines in a row reach the game loop together
  *   hdmi 0|1            PLATFORM=h700 (hdmi.h): the HDMI cable out or in (the stand-in status file, and an event)
@@ -248,6 +256,7 @@ static void fake_jack(int in)
 }
 
 int pp_log_host_seen(const char *text, size_t *from); /* src/core/log.c, host builds only */
+int pp_log_host_count(const char *text);
 
 /* "waitlog TEXT", in the menu or in a game: 1 once the menu has logged TEXT since the last waitlog, or once
  * 20 s have gone (with a line on stderr). */
@@ -311,6 +320,14 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 			int st = atomic_load(&pp_startup.systems[i]->state);
 			if (st != DIR_READY && st != DIR_FAILED) return 0;
 		}
+		/* The folders read: then the status thread's first readings, as waitbattery (at most 10 s). */
+		uint64_t now = pp_now_ms();
+		if (!g_wait_deadline) g_wait_deadline = now + 10000;
+		if (!pp_host_battery_taken()) {
+			if (now < g_wait_deadline) return 0;
+			fprintf(stderr, "script: waitall: the status readings gave up after 10 s\n");
+		}
+		g_wait_deadline = 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
@@ -371,6 +388,20 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
+	if (!strcmp(a, "waitcount")) { /* N TEXT: TEXT the rest of the line */
+		int want = 0, off = 0;
+		sscanf(g_line, "%*s %d %n", &want, &off);
+		const char *text = off ? g_line + off : "";
+		uint64_t now = pp_now_ms();
+		if (!g_wait_deadline) g_wait_deadline = now + 20000;
+		if (!*text || pp_log_host_count(text) < want) {
+			if (now < g_wait_deadline) return 0;
+			fprintf(stderr, "script: waitcount %d %s: gave up after 20 s\n", want, text);
+		}
+		g_wait_deadline = 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
 	if (!strcmp(a, "waitsleep")) { /* until N fake sleeps have been made: at most 10 s */
 		uint64_t now = pp_now_ms();
 		if (!g_wait_deadline) g_wait_deadline = now + 10000;
@@ -386,6 +417,23 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		g_sleep_until = pp_now_ms() + (uint64_t)atoi(b);
 		g_have_line = 0;
 		return 0;
+	}
+	if (!strcmp(a, "idle")) { /* the timers' turn comes after this pass's input */
+		pp_host_idle_advance((unsigned)atoi(b));
+		pp_log("host idle %d", atoi(b)); /* tests see which advance a timer fired at */
+		g_have_line = 0;
+		return 0;
+	}
+	if (!strcmp(a, "run")) { /* CMD: the rest of the line */
+		const char *cmd = g_line + strlen("run");
+		while (*cmd == ' ') cmd++;
+		int rc = system(cmd);
+		if (rc != 0) {
+			fprintf(stderr, "script: run %s: exit status %d\n", cmd, rc);
+			exit(70);
+		}
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "jack")) {
 		fake_jack(atoi(b) != 0);
@@ -490,6 +538,12 @@ int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 	if (strcmp(a, "ingame")) return 0;
 	if (!strcmp(b, "sleep")) {
 		until = pp_now_ms() + (uint64_t)atoi(c);
+		g_have_line = 0;
+		return 0;
+	}
+	if (!strcmp(b, "idle")) {
+		pp_host_idle_advance((unsigned)atoi(c));
+		pp_log("host idle %d", atoi(c));
 		g_have_line = 0;
 		return 0;
 	}

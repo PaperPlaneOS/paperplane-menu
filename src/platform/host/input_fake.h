@@ -17,6 +17,8 @@ void pp_fake_queue_power(void);
 int pp_fake_sleeps(void);
 /* The script's "waitbattery" (main.c): 1 once the status thread's first reading is in the menu. */
 int pp_host_battery_taken(void);
+/* The script's "idle S" (main.c, PP_FAKE_IDLE=1): the idle clock S seconds on. */
+void pp_host_idle_advance(unsigned s);
 /* What happens to the lid and the jack while a fake sleep lasts (platform_host.c's pp_sleep): with
  * lid 0 the lid opens, with 1 it closes (-1: neither), and its event waits in the queue, as the kernel
  * reports it during the resume; PP_FAKE_JACK_SLEEP (0 or 1) is the jack's state after the sleep,

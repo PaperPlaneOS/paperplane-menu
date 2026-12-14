@@ -4639,8 +4639,8 @@ class TestHdmi(Sleepy):
     def test_a_missed_unplug_is_found_when_a_key_turns_the_screen_on(self):
         self.cable(True)
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "screen_off_s=5\nsleep_after_s=-1\n")
-        out = self.hgo(self.UP_TV + "waitlog screen_off after_s=5\nhpd 0\npress DOWN\nwaitlog hdmi_switch to=panel\nquit\n",
-                       env={"PP_IDLE_MS_PER_S": "100"})
+        out = self.hgo(self.UP_TV + "idle 5\nwaitlog screen_off after_s=5\nhpd 0\npress DOWN\nwaitlog hdmi_switch to=panel\nquit\n",
+                       env={"PP_FAKE_IDLE": "1"})
         self.assertIn("screen_off after_s=5", out)
         self.assertIn("hdmi_recheck why=key in_game=0 tv=1\n", out)
         self.assertLess(out.index("screen_on reason=key"), out.index("hdmi_switch to=panel"))
@@ -4803,8 +4803,8 @@ class TestHdmi(Sleepy):
         """The TV's CRTC stays lit with a black picture; a key brings the frame back."""
         self.cable(True)
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "screen_off_s=5\nsleep_after_s=-1\n")
-        out = self.hgo(self.UP_TV + "snap lit\nwaitlog screen_off after_s=5\nsnap dark\npress DOWN\nwaitlog screen_on reason=key\nsnap back\nquit\n",
-                       env={"PP_IDLE_MS_PER_S": "100"})
+        out = self.hgo(self.UP_TV + "snap lit\nidle 5\nwaitlog screen_off after_s=5\nsnap dark\npress DOWN\nwaitlog screen_on reason=key\n"
+                       "snap back\nquit\n", env={"PP_FAKE_IDLE": "1"})
         self.assertIn("screen_off after_s=5", out)
         self.assertEqual(self.tv_frame("dark"), bytes(TV_W * TV_H * 4))
         self.assertEqual(self.tv_frame("back"), self.tv_frame("lit"))
@@ -5156,9 +5156,11 @@ class TestHdmi(Sleepy):
         self.games_in("GBA", "Game.gba")
         self.cable(True)
         env = self.sound_rig()
-        # The game only once the sound is on the TV (its log line: a fixed 700 ms is too short under load).
+        # The game only once the sound is on the TV (its log line: a fixed 700 ms is too short under load). The last
+        # unplug's two lines, the main thread's and the speaker thread's, come in either order: the main thread's
+        # counted (waitcount), the speaker's looked for from the plug before it on (waitlog).
         out = self.hgo("wait\nwaitall\nwaitlog hdmi_sound to=tv\npress A\nwait\npress A\nwaitlog menu_back\nhdmi 0\n"
-                       "waitlog hdmi_sound to=device\nhdmi 1\nwaitlog hdmi_sound to=tv\nhdmi 0\nwaitlog hdmi_sound to=device\n"
+                       "waitlog hdmi_sound to=device\nhdmi 1\nwaitlog hdmi_sound to=tv\nhdmi 0\nwaitcount 2 hdmi_sound to=device\n"
                        "waitlog speaker_switch on=1 why=tv\nquit\n", env=env)
         self.assertEqual(read(self.mp_log).split("\n")[:-1], ["modprobe snd_soc_sunxi_ahub", "modprobe snd_soc_sunxi_machine"])
         self.assertRegex(out, r"hdmi_sound_load rc_hub=0 rc_card=0 card=1 load_ms=\d+ ms=\d+\n")
