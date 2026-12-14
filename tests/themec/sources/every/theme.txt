@@ -95,6 +95,7 @@ home.name.shadow = on
 home.help.align = centre
 home.status.clock = apart
 home.status.icons = after
+home.cart.label = game
 home.stripes.visible = 4
 home.logo.x = 0.5
 home.logo.y = 0.45

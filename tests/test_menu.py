@@ -9726,6 +9726,330 @@ class TestShelf(Base):
         self.assertEqual(self.pixels("after"), self.pixels("rest"))
         self.assertEqual(self.pixels("ps-back"), self.pixels("ps"))
 
+    # ---- covers kept in memory (covers.h PP_COVERS_KEEP_MB, PP_COVERS_FOLDERS) ----
+
+    def opens(self, out, kind=None):
+        """The shelf_open lines (test boots), of one kind or all."""
+        return [ln for ln in self.lines(out, "shelf_open") if kind is None or self.field(ln, "kind") == kind]
+
+    @staticmethod
+    def between(systems, a, b):
+        """From the home list's system a to system b and into its Shelf."""
+        order = [s for s in ORDER if s in systems]
+        d = order.index(b) - order.index(a)
+        return ("press DOWN\n" * d if d > 0 else "press UP\n" * -d) + "press A\n"
+
+    def test_a_folder_opened_again_has_its_covers_at_its_first_frame(self):
+        """Back in GBA after NES: every cover GBA's first frame shows is in memory (no default label, no fade: the same
+        picture as once settled); the first visits had none."""
+        self.theme()
+        self.games_in("GBA", self.KEYS_GAMES[:6], art=range(6))
+        self.games_in("NES", ["Alpha.nes", "Beta.nes", "Gamma.nes"], art=range(3))
+        systems = ["GBA", "NES"]
+        out = self.go(self.open_system(systems, "GBA") + "press B\n" + self.between(systems, "GBA", "NES") + "wait\nwaitshelf\n"
+                      "press B\n" + self.between(systems, "NES", "GBA") + "snap first\nwaitshelf\nsnap settled\nquit\n")
+        opens = self.opens(out, "none")
+        self.assertEqual(len(opens), 3, out)
+        self.assertEqual([self.field(ln, "in_memory") for ln in opens[:2]], ["0", "0"])
+        on = self.field(opens[2], "on_screen")
+        self.assertGreater(int(on), 1)
+        self.assertEqual(self.field(opens[2], "in_memory"), on)
+        self.assertEqual(self.pixels("first"), self.pixels("settled"))
+
+    def test_the_covers_on_screen_when_a_folder_was_left_outlast_a_long_scroll_elsewhere(self):
+        """With little room (PP_COVERS_KEEP_MB), a scroll through a big folder lets go of its own covers that went by,
+        not of the covers GBA showed when it was left: back in GBA they are all in at its first frame."""
+        self.theme()
+        self.games_in("GBA", self.KEYS_GAMES[:4], art=range(4))
+        self.games_in("NES", [f"Game {i:02}.nes" for i in range(24)], art=range(24))
+        systems = ["GBA", "NES"]
+        out = self.go(self.open_system(systems, "GBA") + "press B\n" + self.between(systems, "GBA", "NES") + "wait\nwaitshelf\n" +
+                      "press RIGHT\nwaitshelf\n" * 18 + "press B\n" + self.between(systems, "NES", "GBA") + "waitshelf\nquit\n",
+                      env={"PP_COVERS_KEEP_MB": "4"}, timeout=120)
+        opens = self.opens(out, "none")
+        self.assertEqual(len(opens), 3, out)
+        self.assertEqual(self.field(opens[2], "in_memory"), self.field(opens[2], "on_screen"))
+        self.assertGreater(len([ln for ln in self.lines(out, "cover_read") if "/NES/" in ln]), 12) # the scroll read its covers
+
+    def test_over_the_room_the_oldest_folder_s_covers_go_first(self):
+        """With room for a few covers only, after six folders of one game each: the first folder's cover is gone (read
+        again at its first frame), the last folder's is still in."""
+        self.theme()
+        systems = ["GBA", "GB", "NES", "SNES", "MD", "PCE"]
+        for i, sysname in enumerate(systems):
+            self.games_in(sysname, [f"Only {sysname}.{SYSTEMS[sysname]}"], art=[0], size=(600, 300))
+        order = [s for s in ORDER if s in systems]
+        script = "waitall\nwaitbattery\npress A\nwait\nwaitshelf\n"
+        for a, b in zip(order, order[1:]):
+            script += "press B\n" + self.between(systems, a, b) + "wait\nwaitshelf\n"
+        script += "press B\n" + self.between(systems, order[-1], order[0]) + "wait\nwaitshelf\n"
+        script += "press B\n" + self.between(systems, order[0], order[-2]) + "wait\nwaitshelf\nquit\n"
+        out = self.go(script, env={"PP_COVERS_KEEP_MB": "1"}, timeout=120)
+        opens = self.opens(out, "none")
+        self.assertEqual(len(opens), len(order) + 2, out)
+        self.assertEqual([self.field(ln, "in_memory") for ln in opens[:len(order)]], ["0"] * len(order))
+        self.assertEqual(self.field(opens[-2], "in_memory"), "0")  # the first folder, the oldest: let go
+        self.assertEqual(self.field(opens[-1], "in_memory"), "1")  # one of the last: still in
+
+    # ---- the opening zoom (shelf.open = zoom: Cart) ----
+
+    def cart(self, systems=("GBA", "NES")):
+        """Cart (the built theme, out/theme) with a few games with box art in each of systems (GBA: no folder)."""
+        settings_file(self.games, "theme=cart\n")
+        self.env["PP_THEMES_DIR"] = THEMES_DIR
+        for sysname in systems:
+            self.games_in(sysname, [f"{w} {sysname}.{SYSTEMS[sysname]}" for w in ("Apple", "Berry", "Cherry")], art=range(3))
+
+    def test_the_zoom_s_end_frame_is_the_shelf_s_first_frame(self):
+        """From Cart's home into GBA's Shelf (its covers made, so the home's cart is labelled): the zoom held at its end
+        (PP_OPEN_FREEZE_MS 340: shelf.open.ms and the side carts' 90 ms), the landing frame with its side carts, is the
+        Shelf's first frame after it; the side carts fading in (265 ms) differ from both it and the frame before their
+        fade (180 ms); part way, neither the home nor the Shelf."""
+        self.cart()
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        self.go(home + "press A\nwait\nwaitshelf\nquit\n")  # makes the covers
+        self.go(home + "snap home\npress A\nwait\nwaitshelf\nsnap end\nquit\n", env={"PP_OPEN_FREEZE_MS": "340"})
+        out = self.go(home + "press A\nwait\nwaitshelf\nsnap first\nquit\n")
+        self.assertEqual(self.pixels("first"), self.pixels("end"))
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual((self.field(z, "why"), self.field(z, "landed")), ("ready", "1"), out)
+        self.keep("end", "shelf-04-open-end")
+        self.go(home + "press A\nwait\nwaitshelf\nsnap before\nquit\n", env={"PP_OPEN_FREEZE_MS": "180"})
+        self.go(home + "press A\nwait\nwaitshelf\nsnap sides\nquit\n", env={"PP_OPEN_FREEZE_MS": "265"})
+        self.assertNotEqual(self.pixels("sides"), self.pixels("end"))
+        self.assertNotEqual(self.pixels("sides"), self.pixels("before"))
+        out = self.go(home + "press A\nwait\nwaitshelf\nsnap mid\npress B\nwaittheme\nsnap home2\npress A\nwait\nwaitshelf\n"
+                      "snap shelf\nquit\n", env={"PP_OPEN_FREEZE_MS": "100"})
+        self.assertNotEqual(self.pixels("mid"), self.pixels("home"))
+        self.assertNotEqual(self.pixels("mid"), self.pixels("end"))
+        self.assertEqual(self.pixels("home2"), self.pixels("home"))  # B: back to the home (its exit run to its end)
+        self.keep("mid", "shelf-05-open-mid")
+        opens = self.opens(out, "zoom")
+        self.assertEqual([self.field(ln, "why") for ln in opens], ["key"])  # B ended the first; the second still held
+
+    def test_the_zoom_runs_its_length_holds_for_its_covers_and_gives_up_at_its_cap(self):
+        """Covers already made: the zoom ends once its motion is over (why=ready, at shelf.open.ms at least). Covers
+        slow to read (PP_FAKE_COVER_READ_MS): the end frame is held past the motion until they are in. Covers never
+        coming (PP_COVERS_HOLD, an empty cache): held to the cap, 600 ms after the press, then the Shelf with default
+        labels; the frames logged (open_anim)."""
+        self.cart(("NES",))
+        home = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+        out = self.go(home + "quit\n")  # makes the covers
+        out = self.go(home + "press B\nwaittheme\npress A\nwait\nwaitshelf\nquit\n")
+        opens = self.opens(out, "zoom")
+        self.assertEqual([self.field(ln, "why") for ln in opens], ["ready", "ready"], out)
+        self.assertEqual([self.field(ln, "landed") for ln in opens], ["1", "1"])  # the landing frame made ahead, not drawn
+        # 250 ms and the side carts' 90 ms after it: the clock one refresh in, less half a refresh
+        self.assertGreaterEqual(int(self.field(opens[0], "end_ms")), 316)
+        self.assertLess(int(self.field(opens[0], "sides_ms")), int(self.field(opens[0], "end_ms")) - 150)
+        self.assertEqual(self.field(opens[1], "in_memory"), self.field(opens[1], "on_screen"))  # in memory the second time
+        self.assertTrue(self.lines(out, "open_anim"), out)
+        out = self.go(home + "quit\n", env={"PP_FAKE_COVER_READ_MS": "200", "PP_HOME_LABELS_OFF": "1"})
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual(self.field(z, "why"), "ready", out)
+        self.assertEqual(self.field(z, "in_memory"), "0")
+        self.assertGreater(int(self.field(z, "held_ms")), 0)  # the selected cover's read of 200 ms and its cross-fade: past the motion
+        self.assertGreaterEqual(int(self.field(z, "label_ms")), 200)
+        shutil.rmtree(self.covers)
+        out = self.go(home + "quit\n", env={"PP_COVERS_HOLD": "1"})
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual((self.field(z, "why"), self.field(z, "all_in_ms")), ("cap", "-1"), out)
+        self.assertGreaterEqual(int(self.field(z, "end_ms")), 600)
+
+    def test_the_cover_cross_fades_onto_the_growing_cart(self):
+        """Covers on the card, none in memory (a new run, the home's carts without labels), read in 40 ms each: the
+        selected cover's cross-fade onto the cart begins early in the motion and is over before its end (why=ready);
+        the covers on screen are read first (covers_first, the boot's read-ahead waiting) until all are in. Held part
+        way (120 ms) the cart shows the cover: not the frame with the covers held back (PP_COVERS_HOLD)."""
+        self.cart(("NES",))
+        home = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+        self.go(home + "quit\n")  # makes the covers
+        out = self.go(home + "quit\n", env={"PP_FAKE_COVER_READ_MS": "40", "PP_HOME_LABELS_OFF": "1"})
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual((self.field(z, "why"), self.field(z, "in_memory")), ("ready", "0"), out)
+        self.assertLess(int(self.field(z, "label_ms")), 150)
+        self.assertLess(int(self.field(z, "label_done_ms")), 250)  # labelled before the motion's end (234 ms in)
+        cf = self.lines(out, "covers_first")
+        self.assertEqual([ln.split(" covers_first ")[1].split()[0] for ln in cf], ["on", "off"], out)
+        self.assertEqual(self.field(cf[1], "why"), "all_in")
+        self.go(home + "snap mid\nquit\n", env={"PP_OPEN_FREEZE_MS": "120"})
+        shutil.rmtree(self.covers)
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nsnap held\nquit\n",
+                      env={"PP_OPEN_FREEZE_MS": "120", "PP_COVERS_HOLD": "1"})
+        self.assertNotEqual(self.pixels("mid"), self.pixels("held"))
+        self.keep("mid", "shelf-06-open-label")
+
+    @staticmethod
+    def tree_of(root):
+        """Every file and folder below root with its size and modification time (ns)."""
+        out = {}
+        for d, dirs, files in os.walk(root):
+            for n in dirs + files:
+                p = os.path.join(d, n)
+                st = os.lstat(p)
+                out[os.path.relpath(p, root)] = (st.st_size, st.st_mtime_ns)
+        return out
+
+    def test_the_home_carts_show_the_games_their_lists_open_on(self):
+        """home.cart.label = game (Cart): each home cart shows its landing game's label, its cover made for it when
+        missing (the games' folders unchanged); with the cache's jobs held (PP_COVERS_HOLD), the plain carts. Back from a
+        list moved to its third game, the cart shows that game. Pixel's home (none) is as it was."""
+        self.cart(("GBA", "NES"))
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        out = self.go(home + "snap plain\nquit\n", env={"PP_COVERS_HOLD": "1"})
+        self.assertTrue(all(self.field(ln, "result") == "plain" for ln in self.lines(out, "home_label")), out)
+        before = self.tree_of(os.path.join(self.games, "Roms"))
+        out = self.go(home + "snap labelled\npress A\nwait\nwaitshelf\npress RIGHT\npress RIGHT\nwaitshelf\npress B\n"
+                      "waittheme\nsnap moved\nquit\n")
+        lines = {self.field(ln, "sys"): self.field(ln, "result") for ln in self.lines(out, "home_label")[:2]}
+        self.assertEqual(lines, {"GBA": "label", "NES": "label"}, out)
+        self.assertTrue(self.pixels("labelled") != self.pixels("plain"))
+        self.assertTrue(self.pixels("moved") != self.pixels("labelled"))
+        self.assertEqual(self.tree_of(os.path.join(self.games, "Roms")), before)
+        self.keep("labelled", "shelf-07-home-labels")
+
+    def test_the_home_makes_exactly_its_missing_landing_covers(self):
+        """The home's carts ask the cover cache as the Shelf does: on a card without covers, the landing game of each cart
+        on screen (GBA, NES) gets its cover made by the media helper, a job each (home=1), in the size folder the Shelf
+        reads, and nothing else (no other game's cover, the games' folders unchanged); the carts then show them. Again
+        with every cover current: nothing is made or written."""
+        self.cart(("GBA", "NES"))
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        self.go(home + "quit\n", env={"PP_COVERS_HOLD": "1"})  # the systems' folders made
+        roms = self.tree_of(os.path.join(self.games, "Roms"))
+        out = self.go(home + "quit\n")
+        jobs = self.lines(out, "cover_cache")
+        self.assertEqual(sorted(os.path.basename(ln.split(" path=")[1]) for ln in jobs), ["Apple GBA.ppc", "Apple NES.ppc"], out)
+        self.assertTrue(all(self.field(ln, "home") == "1" and self.field(ln, "result") == "ok" for ln in jobs), out)
+        made = sorted(p for p in self.tree_of(self.covers) if p.endswith(".ppc"))
+        self.assertEqual(sorted(os.path.basename(p) for p in made), ["Apple GBA.ppc", "Apple NES.ppc"])
+        self.assertEqual({self.field(ln, "sys"): self.field(ln, "result") for ln in self.lines(out, "home_label")},
+                         {"GBA": "label", "NES": "label"})
+        self.assertEqual(self.tree_of(os.path.join(self.games, "Roms")), roms)
+        # The Shelf reads the same files: its first visit makes only the other games' covers.
+        out = self.go(home + "press A\nwait\nwaitshelf\nquit\n")
+        self.assertNotIn("Apple GBA.ppc", "".join(self.lines(out, "cover_cache")))
+        before = self.tree_of(self.covers)
+        out = self.go(home + "press DOWN\nwaittheme\npress UP\nwaittheme\nsleep 300\nquit\n")
+        self.assertEqual(self.lines(out, "cover_cache"), [], out)
+        self.assertEqual({k: v for k, v in self.tree_of(self.covers).items() if not k.endswith("opened")},
+                         {k: v for k, v in before.items() if not k.endswith("opened")})
+
+    def test_a_cart_leaving_the_screen_drops_its_job(self):
+        """Ten systems with box art, no covers, the helper held back (GATED_HELPER): at the home's first screen the
+        selected cart's job is under way and its neighbours' wait (Game Boy Color on its right, Game Gear on its left);
+        four or five moves on, the carts that left the screen have their jobs dropped (never made), the one under way is
+        made, and the carts now on screen get theirs."""
+        systems = ORDER[:10]
+        self.cart(systems)
+        self.gate()
+        out = self.go("waitall\nwaitbattery\nsleep 300\n" + "press RIGHT\nsleep 60\n" * 5 + "snap go\nwaittheme\nquit\n",
+                      timeout=90)
+        made = {os.path.basename(os.path.dirname(ln.split(" path=")[1])) for ln in self.lines(out, "cover_cache")}
+        self.assertIn(systems[0], made, out)  # under way when it left
+        self.assertTrue(made.isdisjoint({"GBC", "GG"}), made)  # on the first screen only: dropped
+        self.assertTrue({"SNES", "N64"} <= made, made)  # on screen at the end
+        self.assertTrue(all(self.field(ln, "home") == "1" for ln in self.lines(out, "cover_cache")))
+
+    def test_with_the_home_cart_labelled_the_zoom_changes_nothing_on_it(self):
+        """The home's cart already shows the landing game's label (read at the home): the zoom's cart is labelled from its
+        first frame (no cross-fade: made with its cover in, done at once) and lands on time."""
+        self.cart(("NES",))
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        self.go(home + "press A\nwait\nwaitshelf\nquit\n")  # makes the covers
+        out = self.go(home + "press A\nwait\nwaitshelf\nquit\n", env={"PP_FAKE_COVER_READ_MS": "40"})
+        self.assertEqual(self.field(self.lines(out, "home_label")[0], "result"), "label", out)
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual(self.field(z, "why"), "ready", out)
+        self.assertGreaterEqual(int(self.field(z, "in_memory")), 1)
+        self.assertEqual(self.field(z, "label_done_ms"), self.field(z, "label_ms"))
+        self.assertLess(int(self.field(z, "label_ms")), 60)
+
+    def test_a_side_cover_read_after_the_side_carts_screen_fades_in_after_the_landing(self):
+        """Covers on the card, none in memory, read in 70 ms each: the last side cover comes in after the side carts'
+        screen was made (sides_ms) and before the landing, so the landing frame shows its default label; the Shelf is then
+        drawn and fades it in over fade_in_ms (frames go on past the zoom's end), neither drawing it whole nor leaving the
+        default label up until something else redraws."""
+        self.cart(("NES",))
+        home = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+        self.go(home + "quit\n")  # makes the covers
+        late = 0
+        for _ in range(3):
+            out = self.go(home + "sleep 400\nquit\n", env={"PP_FAKE_COVER_READ_MS": "70", "PP_HOME_LABELS_OFF": "1"})
+            z = self.opens(out, "zoom")[0]
+            self.assertEqual((self.field(z, "why"), self.field(z, "landed")), ("ready", "1"), out)
+            press = int(z.split()[0]) - int(self.field(z, "end_ms"))
+            sides, end = int(self.field(z, "sides_ms")), int(self.field(z, "end_ms"))
+            reads = [int(ln.split()[0]) - press for ln in self.lines(out, "cover_read")]
+            if not any(sides < r < end for r in reads):
+                continue  # every cover was in before the side carts' screen: nothing to fade
+            late += 1
+            # The fade's frames: the zoom's run goes on, or a run of the Shelf's own follows it.
+            frames = [int(ln.split()[0]) - press for ln in self.lines(out, "open_anim") + self.lines(out, "shelf_anim")]
+            self.assertGreaterEqual(max(frames), end + 100, out)
+        self.assertGreater(late, 0)
+
+    def test_a_picture_in_between_the_zoom_s_first_screen_and_its_check_is_drawn(self):
+        """The zoom's first frame draws the Shelf without its carts, then looks at what is in: pictures that come in
+        between (PP_OPEN_PROBE_WAIT_MS gives them 200 ms there, the slot strips asked for by that drawing) are drawn
+        on that screen at a later frame, so the zoom held at 120 ms is as without the wait."""
+        self.cart(("GBA",))
+        home = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+        self.go(home + "quit\n")  # makes the covers
+        self.go(home + "snap plain\nquit\n", env={"PP_OPEN_FREEZE_MS": "120"})
+        self.go(home + "snap waited\nquit\n", env={"PP_OPEN_FREEZE_MS": "120", "PP_OPEN_PROBE_WAIT_MS": "200"})
+        self.assertEqual(self.pixels("waited"), self.pixels("plain"))
+
+    def test_a_key_during_the_zoom_ends_it_and_acts(self):
+        """Right during the zoom (held part way): the Shelf at once, one game on (2/3), as without the zoom."""
+        self.cart(("NES",))
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nsnap mid\npress RIGHT\nwaitshelf\nsnap moved\nquit\n",
+                      env={"PP_OPEN_FREEZE_MS": "100"})
+        self.assertEqual(self.field(self.opens(out, "zoom")[0], "why"), "key")
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap plain\nquit\n")
+        self.assertEqual(self.pixels("moved"), self.pixels("plain"))
+
+    # ---- the exit back to the home (shelf.open = zoom: Cart) ----
+
+    def test_the_exit_mirrors_the_zoom(self):
+        """B from GBA's Shelf (one game on) back to Cart's home: held at its end (PP_CLOSE_FREEZE_MS 200) the frame is the
+        home's own, its cart showing the game left on, made from the cover in memory (no read for it after the exit);
+        part way (60 ms), neither the Shelf nor the home. In real time it ends at its length (shelf_close why=ready), its
+        frames logged (close_anim, close_frames)."""
+        self.cart()
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        visit = "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap shelf\npress B\nwaittheme\n"
+        self.go(home + "press A\nwait\nwaitshelf\nquit\n")  # makes the covers
+        out = self.go(home + "snap before\n" + visit + "snap end\npress B\nwaittheme\nsnap home\nquit\n",
+                      env={"PP_CLOSE_FREEZE_MS": "200"})
+        self.assertEqual(self.pixels("end"), self.pixels("home"))
+        self.assertNotEqual(self.pixels("home"), self.pixels("before"))  # the cart shows the game left on
+        after = out[out.index(" shelf_close "):]
+        self.assertEqual([ln for ln in self.lines(after, "home_label") if self.field(ln, "sys") == "GBA"], [], out)
+        self.assertEqual(self.field(self.lines(out, "shelf_close")[0], "why"), "key")
+        self.keep("end", "shelf-08-close-end")
+        self.go(home + visit + "snap mid\npress B\nwaittheme\nsnap home\nquit\n", env={"PP_CLOSE_FREEZE_MS": "60"})
+        self.assertNotEqual(self.pixels("mid"), self.pixels("shelf"))
+        self.assertNotEqual(self.pixels("mid"), self.pixels("home"))
+        self.keep("mid", "shelf-09-close-mid")
+        out = self.go(home + visit + "quit\n")
+        close = self.lines(out, "shelf_close")
+        self.assertEqual(self.field(close[0], "why"), "ready", out)
+        self.assertGreaterEqual(int(self.field(close[0], "end_ms")), 176)  # 200 ms: the clock one refresh in, less half a refresh
+        anim = self.lines(out, "close_anim")
+        self.assertTrue(anim and int(self.field(anim[0], "frames")) >= 6, out)
+        self.assertTrue(self.lines(out, "close_frames"), out)
+
+    def test_a_key_during_the_exit_ends_it_and_acts(self):
+        """Right during the exit (held part way): the home at once, moved one system on, as a Right on the home moves it."""
+        self.cart(("GBA", "NES", "SNES"))
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        out = self.go(home + "press A\nwait\nwaitshelf\npress B\nwaittheme\nsnap mid\npress RIGHT\nwaittheme\nsnap moved\n"
+                      "press LEFT\nwaittheme\npress RIGHT\nwaittheme\nsnap again\nquit\n", env={"PP_CLOSE_FREEZE_MS": "60"})
+        self.assertEqual(self.field(self.lines(out, "shelf_close")[0], "why"), "key", out)
+        self.assertNotEqual(self.pixels("moved"), self.pixels("mid"))
+        self.assertEqual(self.pixels("moved"), self.pixels("again"))
+
     # ---- the theme ----
 
     def test_a_damaged_shelf_item_draws_list_and_preview(self):

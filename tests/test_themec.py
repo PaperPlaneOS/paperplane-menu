@@ -315,6 +315,7 @@ class Converter(unittest.TestCase):
         self.assertEqual((v["THM_TITLE_LINE_PX"], v["THM_BG"], v["THM_HOME_BG"], v["THM_MOVE_KIND"], v["THM_MOVE_MS"]), (3, 1, 1, 1, 300))
         self.assertEqual((v["THM_MOVE_EASE"], v["THM_MOVE_PILE"], v["THM_FADE_IN_MS"], v["THM_ICON_TINT"]), (1, 4, 100, 1))
         self.assertEqual((v["THM_HOME_BAR_OPACITY"], v["THM_HOME_NAME_SHADOW"], v["THM_HOME_STRIPES_VISIBLE"]), (900000, 550000, 4000000))
+        self.assertEqual(v["THM_HOME_CART_LABEL"], 1)  # home.cart.label = game
         self.assertEqual((v["THM_HOME_LOGO_Y"], v["THM_HOME_LOGO_H"], v["THM_HOME_STATUS_RIGHT"]), (216, 144, 621))
         f = v["THM_FONT_FACE"]
         self.assertEqual(f, 1)  # the title bar: face 1
@@ -424,6 +425,7 @@ class Converter(unittest.TestCase):
         code, report, out = self.case("shelf")
         self.assertEqual(code, 0, report)
         for text in ("shelf.launch.ms = 30: kept within 80..250 ms (80 is used)", "shelf.return.ms = 900: kept within 80..400 ms (400 is used)",
+                     "shelf.open.ms = 900: kept within 150..400 ms (400 is used)",
                      "picture art/missing-slot.png missing", "frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
                      "frame.MD.fit = natural: only bare covers", "frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40",
                      "frame.N64.shape = 70:1: w:h, whole numbers 1..64", "frame.NES.cover without frame.NES.picture",
@@ -443,7 +445,8 @@ class Converter(unittest.TestCase):
                           "SHF_BORDER": 3, "SHF_SIDE_SCALE": 500000, "SHF_SIDE_OPACITY": 250000, "SHF_GAP": 10, "SHF_Y": -1, "SHF_LEDGE": 1,
                           "SHF_MARKER": 1, "SHF_NAME": 1, "SHF_POSITION": 0, "SHF_LABEL_NAME": 0, "SHF_LAUNCH": 1, "SHF_LAUNCH_DIR": 1,
                           "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 80, "SHF_LAUNCH_EASE": 2, "SHF_RETURN": 1, "SHF_RETURN_MS": 400,
-                          "SHF_SLOT_Y": -2, "SHF_SLOT": 3, "SHF_SLOT_H": 64, "SHF_SOURCE": 0, "SHF_NEAREST": 1})
+                          "SHF_SLOT_Y": -2, "SHF_SLOT": 3, "SHF_SLOT_H": 64, "SHF_SOURCE": 0, "SHF_NEAREST": 1,
+                          "SHF_OPEN": 1, "SHF_OPEN_MS": 400})
         # Every system, then _default and _folder.
         self.assertEqual(list(e)[-2:], ["_default", "_folder"])
         self.assertEqual(len(e), len(re.findall(r"X\(\w+\)", self.systems_rk3326())) + 2)
@@ -494,7 +497,8 @@ class Converter(unittest.TestCase):
                           "SHF_BORDER": 0, "SHF_SIDE_SCALE": 700000, "SHF_SIDE_OPACITY": 600000, "SHF_GAP": 16, "SHF_Y": -1, "SHF_LEDGE": 0,
                           "SHF_MARKER": 0, "SHF_NAME": 1, "SHF_POSITION": 1, "SHF_LABEL_NAME": 1, "SHF_LAUNCH": 0, "SHF_LAUNCH_DIR": 0,
                           "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 200, "SHF_LAUNCH_EASE": 1, "SHF_RETURN": 0, "SHF_RETURN_MS": 220,
-                          "SHF_SLOT_Y": -1, "SHF_SLOT": 0, "SHF_SLOT_H": 0, "SHF_SOURCE": 0, "SHF_NEAREST": 0})
+                          "SHF_SLOT_Y": -1, "SHF_SLOT": 0, "SHF_SLOT_H": 0, "SHF_SOURCE": 0, "SHF_NEAREST": 0,
+                          "SHF_OPEN": 0, "SHF_OPEN_MS": 250})
         for k, ent in e.items():
             self.assertEqual((ent["frame"], ent["label"], ent["slot"], ent["FIT"], ent["WIN_W"], ent["WIN_H"]), ("", "", "", 0, (256, 179), (202, 141)), k)
         code, report, _out = self.case("shelf-plain", "--strict", key="shelf-plain-strict")

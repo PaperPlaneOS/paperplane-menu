@@ -1089,6 +1089,46 @@ for _ms in (0, 100, 200, 300):
     scene(f"cart-zoom-{_ms}")(cart_motion_scene("PS", _ms))
 
 
+def cart_open_scene(system, ms):
+    def run(c):
+        cart_card(c)
+        c.env["PP_OPEN_FREEZE_MS"] = str(ms)  # src/core/ui.c: the opening zoom held at that time (its covers in)
+        at = "" if system == list(c.systems)[0] else "press RIGHT\nwaittheme\n" * list(c.systems).index(system)
+        return THEME_OPEN + at + "press A\nwait\nwaitshelf\nsnap open\nquit\n"
+    run.__doc__ = (f"Cart's home into {system}'s Shelf: the opening zoom held at {ms} ms (the side carts fade in from 190 ms; "
+                   "340: its end frame, the Shelf's first).")
+    return run
+
+
+def cart_close_scene(system, ms):
+    def run(c):
+        cart_card(c)
+        c.env["PP_CLOSE_FREEZE_MS"] = str(ms)  # src/core/ui.c: the exit to the home held at that time
+        at = "" if system == list(c.systems)[0] else "press RIGHT\nwaittheme\n" * list(c.systems).index(system)
+        return THEME_OPEN + at + "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\npress B\nwaittheme\nsnap close\nquit\n"
+    run.__doc__ = (f"From {system}'s Shelf, one game on, back to Cart's home: the exit held at {ms} ms (200: its end frame, the "
+                   "home with the cart showing that game).")
+    return run
+
+
+@scene("cart-home-labels")
+def _cart_home_labels(c):
+    """Cart's home after a visit to GBA's Shelf (left on its second item, a game) and N64's (their covers made): those
+    carts show the label of the game each list opens on (home.cart.label = game); the others their plain carts."""
+    cart_card(c)
+    keys = list(c.systems)
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress B\nwaittheme\n" + cart_open(c, "N64", "GBA") +
+            "press B\nwaittheme\nsnap n64\n" + "press LEFT\nwaittheme\n" * (keys.index("N64") - keys.index("GBA")) +
+            "snap gba\nquit\n")
+
+
+for _ms in (0, 60, 120, 200, 250, 340):
+    scene(f"cart-open-{_ms}")(cart_open_scene("GBA", _ms))
+scene("cart-open-ps-120")(cart_open_scene("PS", 120))
+for _ms in (60, 200):
+    scene(f"cart-close-{_ms}")(cart_close_scene("GBA", _ms))
+
+
 @scene("cart-eject")
 def _cart_eject(c):
     """Back from a game: the cart held part way out of the slot (PP_EJECT_FREEZE), then at rest after a key."""

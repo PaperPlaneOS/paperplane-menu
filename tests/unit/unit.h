@@ -67,6 +67,8 @@ void test_themev2_hangar(void);
 void test_themepack(void);
 void test_shelfv(void);
 void test_shelfv_place(void);
+void test_shelf_zoom(void);
+void test_home_label(void);
 void test_covers(void);
 void test_systems(void);
 void test_themes(void);

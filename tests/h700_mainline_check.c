@@ -2308,9 +2308,9 @@ static void ra_after_gpu(void)
 	CHECK(g && s && g < s);
 }
 
-/* The menu's card work (the worker's, Files') pauses it, and it goes on as soon as that work ends:
- * no quiet time after it. Pictures and clips have no call at
- * all. The end line counts the pauses and their time, without pp_testlog too. */
+/* The menu's card work (the worker's, Files') and covers (a Shelf's, the home's labels) pause it, and it goes on as soon
+ * as that ends: no quiet time after it. Pack pictures and clips have no call at all. The end line
+ * counts the pauses and their time, without pp_testlog too. */
 static void ra_pauses(void)
 {
 	ra_boot("exit 0\n");
@@ -2336,14 +2336,31 @@ static void ra_pauses(void)
 	CHECK(wait_for("readahead resume reason=card paused_ms="));
 	CHECK(pp_now_ms() - t0 < 100);
 	CHECK(field("readahead resume reason=card", "paused_ms=") >= 400);
+	pp_readahead_covers(1); /* a Shelf reading the covers its screen shows */
+	CHECK(wait_for("readahead pause reason=covers\n"));
+	usleep(200000);
+	CHECK(!has("readahead resume reason=covers"));
+	t0 = pp_now_ms();
+	pp_readahead_covers(0);
+	CHECK(wait_for("readahead resume reason=covers paused_ms="));
+	CHECK(pp_now_ms() - t0 < 100);
+	CHECK(field("readahead resume reason=covers", "paused_ms=") >= 200);
+	pp_readahead_labels(1); /* the home row's carts' labels being read */
+	CHECK(wait_for("readahead pause reason=labels\n"));
+	usleep(200000);
+	CHECK(!has("readahead resume reason=labels"));
+	t0 = pp_now_ms();
+	pp_readahead_labels(0);
+	CHECK(wait_for("readahead resume reason=labels paused_ms="));
+	CHECK(pp_now_ms() - t0 < 100);
 	CHECK(wait_long("readahead end "));
 	char want[96];
 	snprintf(want, sizeof want, "readahead end files=%d bytes=%lld ms=", RA_FILES_PRESENT, g_ra_total);
 	CHECK(has(want) && has(" stopped=done restarts=0 bytes_after_restart=- start_ms="));
-	CHECK(count("readahead pause") == 2 && count("readahead resume") == 2);
-	CHECK(field("readahead end", " pauses=") == 2);
+	CHECK(count("readahead pause") == 4 && count("readahead resume") == 4);
+	CHECK(field("readahead end", " pauses=") == 4);
 	unsigned long long paused = field("readahead end", " paused_ms=");
-	CHECK(paused >= 700 && paused < 900);
+	CHECK(paused >= 1100 && paused < 1300);
 	CHECK(!has("reason=keys") && !has("reason=preview"));
 }
 
