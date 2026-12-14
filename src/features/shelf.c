@@ -831,6 +831,7 @@ void shelf_draw(const struct shelf_view *v)
 						if (!g_mv.active && c.e && c.framed && cx + c.w / 2 >= -c.w && cx - c.w / 2 <= W + c.w) flat_of(v, &c);
 						continue;
 					}
+					pp_covers_shown(c.cover);
 					g_no_text = big >= 0.5f;
 					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)((float)side_op * (1 - big) + 0.5f));
 					g_no_text = 0;
@@ -841,6 +842,7 @@ void shelf_draw(const struct shelf_view *v)
 						sel_cx = cx;
 						sel_w = c.w;
 					}
+					pp_covers_shown(c.cover);
 					if (i == v->sel && g_hide) continue; /* a launch's motion draws it */
 					if (i == v->sel && ret_dy) { /* the return motion: the cart shows only on the slot's side of its mouth */
 						static pp_px *save;

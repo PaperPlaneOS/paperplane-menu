@@ -11,7 +11,8 @@
  *
  * A thread of its own reads the .ppc files of the covers on screen (one open and one read each, the source's stat
  * against the file's stamp), decodes them and makes the side size by an area average; covers stay in a ring in
- * memory. The same thread checks the rest of the folder (each .ppc's header and its source's stat), writes usage.txt
+ * memory, within PP_COVERS_KEEP_MB, the ones on screen when a folder was left kept for the last PP_COVERS_FOLDERS
+ * folders. The same thread checks the rest of the folder (each .ppc's header and its source's stat), writes usage.txt
  * (at most once a second), keeps the cache under its limit (PP_COVERS_LIMIT_MB) and deletes what Files made stale.
  * Nothing runs before the Shelf first asks (after the first frame), while a game runs (pp_covers_pause) or while a
  * clip plays (media.h pp_media_cover_paused). The UI thread never waits for the card: a cover not in memory is a
@@ -25,7 +26,12 @@
 #include "gfx.h"
 
 #define PP_COVERS_LIMIT_MB 256
-#define PP_COVERS_RING 32
+/* Covers in memory: at most this many slots and this many MB of decoded pictures (the selected and the side size),
+ * more only for what the screen asks for at once. Over it the oldest asked go first; the covers that were on screen
+ * when a folder was left are kept for the last PP_COVERS_FOLDERS folders, so going back to one shows them at once. */
+#define PP_COVERS_RING 160
+#define PP_COVERS_KEEP_MB 20
+#define PP_COVERS_FOLDERS 8
 
 /* The covers of one folder: their window at the selected size (natural: the widest) and at the side size, the fit,
  * crop and widest shape (shelfv.h SHF_FIT_*, SHF_ANCHOR_*, millionths), the mask's hash, the pictures they are made
@@ -64,10 +70,13 @@ int pp_covers_plan_is(const char *sys, const struct pp_cover_spec *spec, int n, 
 void pp_covers_plan_owner(const void *owner);
 /* The selection, for the queue's order. */
 void pp_covers_select(int sel);
-/* The folder is left: its queue goes (the covers in memory stay). */
+/* The folder is left: its queue goes (the covers in memory stay; those on screen in its last frame are kept). */
 void pp_covers_drop(void);
 /* Item i's cover: asked for when not in memory (WAIT meanwhile). UI thread, no I/O. */
 const struct pp_cover *pp_covers_get(int i);
+/* A cover pp_covers_get gave is on screen in this frame: when the folder is left, the covers on screen in its last
+ * frame are kept for the last PP_COVERS_FOLDERS folders. UI thread. */
+void pp_covers_shown(const struct pp_cover *c);
 /* Each pass of the main loop: a job to the helper when one is due; the thread's results taken in. 1 when a cover
  * came in (redraw). */
 int pp_covers_tick(void);

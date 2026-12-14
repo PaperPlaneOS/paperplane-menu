@@ -72,12 +72,18 @@ static int g_fails;
 enum { R_FREE, R_LOADING, R_READY, R_NONE, R_MISSING };
 static struct ring {
 	char key[PP_MEDIA_PATH];   /* the .ppc's full path */
+	uint32_t hash;             /* FNV-1a of key: compared before it */
 	atomic_int state;
 	int gen, item;             /* the plan and item it was asked for */
 	struct pp_cover c;
 	uint64_t used;             /* UI: the frame it was last asked for */
+	uint64_t shown;            /* UI: the frame it was last on screen (pp_covers_shown) */
+	uint32_t pin;              /* UI: the folder (g_pin_seq) it was on screen in when that folder was left; 0 none */
 } g_ring[PP_COVERS_RING];
 static uint64_t g_frame;         /* UI: counts pp_covers_tick calls */
+static uint64_t g_ask_frame;     /* UI: the frame of the last ask: its slots are in use */
+static uint64_t g_shown_frame;   /* UI: the frame of the last pp_covers_shown */
+static uint32_t g_pin_seq;       /* UI: folders left so far */
 static void drop_requests(void);
 static atomic_int g_news;        /* the thread put something in the ring */
 
@@ -287,6 +293,11 @@ void pp_covers_select(int sel) { atomic_store(&g_sel, sel); }
 
 void pp_covers_drop(void)
 {
+	if (g_plan) { /* the covers on screen in the folder's last frame are kept for the next PP_COVERS_FOLDERS folders */
+		g_pin_seq++;
+		for (int k = 0; k < PP_COVERS_RING; k++)
+			if (g_ring[k].shown == g_shown_frame && g_shown_frame && atomic_load(&g_ring[k].state) != R_FREE) g_ring[k].pin = g_pin_seq;
+	}
 	pthread_mutex_lock(&g_lock);
 	if (g_plan) {
 		plan_free(g_old_plans[3]);
@@ -338,22 +349,90 @@ static void ring_free(struct ring *r)
 	pp_img_free(&r->c.side);
 	memset(&r->c, 0, sizeof r->c);
 	r->key[0] = 0;
+	r->hash = 0;
+	r->pin = 0;
+	r->shown = 0;
 	atomic_store(&r->state, R_FREE);
 }
 
-/* A slot for key: the free one, else the least recently asked one that is not loading and not asked this frame. */
-static struct ring *ring_take(void)
+static uint32_t key_hash(const char *k) { return shf_fnv1a((const uint8_t *)k, strlen(k)); }
+
+/* A pin of one of the last PP_COVERS_FOLDERS folders left. */
+static int pin_live(uint32_t pin) { return pin && pin + PP_COVERS_FOLDERS > g_pin_seq; }
+
+/* In use: asked for or shown by the last frame. */
+static int in_use(const struct ring *r) { return (g_ask_frame && r->used == g_ask_frame) || (g_shown_frame && r->shown == g_shown_frame); }
+
+/* The slot to let go (with_bytes: one holding pictures): never one loading or in use; a slot without a live pin first,
+ * the least recently asked; then (pins too) the pinned ones, the oldest folder's first. NULL: none. */
+static struct ring *ring_victim(int with_bytes, int pins)
 {
 	struct ring *best = NULL;
+	int best_pinned = 0;
 	for (int i = 0; i < PP_COVERS_RING; i++) {
 		struct ring *r = &g_ring[i];
-		int st = atomic_load(&r->state);
-		if (st == R_FREE) return r;
-		if (st == R_LOADING || r->used == g_frame) continue;
-		if (!best || r->used < best->used) best = r;
+		const int st = atomic_load(&r->state);
+		if (st == R_FREE || st == R_LOADING || (with_bytes && st != R_READY)) continue;
+		if (in_use(r)) continue;
+		const int pinned = pin_live(r->pin);
+		if (pinned && !pins) continue;
+		if (!best || pinned < best_pinned ||
+		    (pinned == best_pinned && (pinned && r->pin != best->pin ? r->pin < best->pin : r->used < best->used))) {
+			best = r;
+			best_pinned = pinned;
+		}
 	}
+	return best;
+}
+
+static size_t img_bytes(const struct pp_img *p) { return p->px ? (size_t)p->w * (size_t)p->h * 4 : 0; }
+
+static size_t keep_bytes(void)
+{
+	size_t mb = PP_COVERS_KEEP_MB;
+#ifdef PP_HOST
+	const char *e = getenv("PP_COVERS_KEEP_MB");
+	if (e && atoi(e) > 0) mb = (size_t)atoi(e);
+#endif
+	return mb << 20;
+}
+
+/* The decoded covers within keep_bytes: the slots ring_victim picks go until they are (UI thread). Pinned covers go
+ * only to make that room: never while what is in use alone passes it. */
+static void keep_budget(void)
+{
+	size_t held = 0, used = 0;
+	for (int i = 0; i < PP_COVERS_RING; i++) {
+		if (atomic_load_explicit(&g_ring[i].state, memory_order_acquire) != R_READY) continue;
+		const size_t b = img_bytes(&g_ring[i].c.sel) + img_bytes(&g_ring[i].c.side);
+		held += b;
+		if (in_use(&g_ring[i])) used += b;
+	}
+	while (held > keep_bytes()) {
+		struct ring *r = ring_victim(1, used < keep_bytes());
+		if (!r) break; /* everything held is on screen now: over it until the screen changes */
+		held -= img_bytes(&r->c.sel) + img_bytes(&r->c.side);
+		ring_free(r);
+	}
+}
+
+/* A slot for key: a free one, else the one ring_victim picks. */
+static struct ring *ring_take(void)
+{
+	for (int i = 0; i < PP_COVERS_RING; i++)
+		if (atomic_load(&g_ring[i].state) == R_FREE) return &g_ring[i];
+	struct ring *best = ring_victim(0, 1);
 	if (best) ring_free(best);
 	return best;
+}
+
+void pp_covers_shown(const struct pp_cover *c)
+{
+	if (!c || (const void *)c < (const void *)g_ring || (const void *)c >= (const void *)(g_ring + PP_COVERS_RING)) return;
+	struct ring *r = &g_ring[((const char *)c - (const char *)g_ring) / sizeof g_ring[0]];
+	if (&r->c != c) return;
+	r->shown = g_frame;
+	g_shown_frame = g_frame;
 }
 
 const struct pp_cover *pp_covers_get(int i)
@@ -364,9 +443,11 @@ const struct pp_cover *pp_covers_get(int i)
 	if (!p->pic[i]) return &none;
 	char key[PP_MEDIA_PATH];
 	if (item_path(p, i, key, sizeof key)) return &none;
+	const uint32_t hash = key_hash(key);
+	g_ask_frame = g_frame;
 	for (int k = 0; k < PP_COVERS_RING; k++) {
 		struct ring *r = &g_ring[k];
-		if (atomic_load_explicit(&r->state, memory_order_acquire) == R_FREE || strcmp(r->key, key)) continue;
+		if (r->hash != hash || atomic_load_explicit(&r->state, memory_order_acquire) == R_FREE || strcmp(r->key, key)) continue;
 		r->used = g_frame;
 		switch (atomic_load_explicit(&r->state, memory_order_acquire)) {
 		case R_READY: return &r->c;
@@ -388,6 +469,7 @@ const struct pp_cover *pp_covers_get(int i)
 	struct ring *r = ring_take();
 	if (!r) return &wait;
 	snprintf(r->key, sizeof r->key, "%s", key);
+	r->hash = hash;
 	r->gen = p->gen;
 	r->item = i;
 	r->used = g_frame;
@@ -510,6 +592,7 @@ int pp_covers_tick(void)
 		hooked = 1;
 	}
 	g_frame++;
+	keep_budget();
 	atomic_store(&g_clip, pp_media_cover_paused());
 	int news = atomic_exchange(&g_news, 0);
 	struct plan *p = g_plan;

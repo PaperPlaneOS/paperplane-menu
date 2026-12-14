@@ -30,7 +30,10 @@
 
 #define MAX_KEYS  40
 #define MAX_FONTS 24
-#define MAX_NAMED 96 /* the Shelf's pictures (frames, labels, slots), by item name */
+/* The Shelf's pictures by item name: every one a pack can name, at both sizes (frame, overlay, mask and label of each
+ * entry, its own two slot strips, and the theme's three). Each is kept until the pack closes: the converter's
+ * MAX_DECODED, which counts the side copies, bounds them all. */
+#define MAX_NAMED (10 * SHF_MAX_ENTRIES + 3)
 
 static uint64_t now_us(void)
 {
@@ -76,6 +79,7 @@ static int g_shelf_ok;
 static char g_shelf_why[100];
 static struct named {
 	char name[TP_NAME];
+	uint32_t hash;  /* FNV-1a of name: compared before it */
 	atomic_int state;
 	struct pp_img img;
 	uint64_t ready_ms;
@@ -1190,8 +1194,9 @@ const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready_ms)
 		return NULL;
 	}
 	struct named *k = NULL;
-	for (int i = 0; i < g_n_named; i++)
-		if (!strcmp(g_named[i].name, name)) k = &g_named[i];
+	const uint32_t hash = shf_fnv1a((const uint8_t *)name, strlen(name));
+	for (int i = 0; i < g_n_named && !k; i++)
+		if (g_named[i].hash == hash && !strcmp(g_named[i].name, name)) k = &g_named[i];
 	if (!k) {
 		if (g_n_named == MAX_NAMED || strlen(name) >= TP_NAME) {
 			*in = -1;
@@ -1199,6 +1204,7 @@ const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready_ms)
 		}
 		k = &g_named[g_n_named];
 		snprintf(k->name, sizeof k->name, "%s", name);
+		k->hash = hash;
 		atomic_store(&k->state, S_QUEUED);
 		queue(NAMED_JOB(g_n_named++));
 		return NULL;
