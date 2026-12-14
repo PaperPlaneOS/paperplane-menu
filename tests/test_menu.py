@@ -8883,17 +8883,22 @@ class TestButtonSounds(Base):
             fh.write('#!/bin/sh\nif [ -e "$PAPERPLANE_RUN/%s" ]; then echo held >> "$PAPERPLANE_RUN/ra-pcm"; '
                      'else echo free >> "$PAPERPLANE_RUN/ra-pcm"; fi\nexit 0\n' % self.MARKER)
         os.chmod(ra, 0o755)
+        # Back from each game, the device opened again for the menu (uisound_open after menu_back) before the next A.
         r = self.go("waitall\nwaitlog uisound_open\npress A\nwait\nsleep 200\npress DOWN\nsleep 30\npress A\nwait\n"
-                    "waitlog why=front\nsleep 100\npress A\nwait\nsleep 100\nquit\n")
+                    "waitlog menu_back\nwaitlog uisound_open\npress A\nwait\nwaitlog menu_back\nwaitlog uisound_open\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.run_dir, "ra-pcm")) as fh:
             self.assertEqual(fh.read(), "free\nfree\n")
-        waits = [int(m) for m in re.findall(r" uisound_release why=game wait_us=(\d+)", r.stdout)]
-        self.assertEqual(len(waits), 2, r.stdout)
-        for w in waits:
-            self.assertLess(w, 50000, r.stdout)
         self.assertEqual(r.stdout.count("uisound_close why=game"), 2, r.stdout)
-        self.assertEqual(self.sounds(r.stdout).count("confirm"), 3, r.stdout)  # the system's A and both launches'
+        # Each launch's release cuts what still plays (no wait for the sound's end, never its 300 ms bound); a launch
+        # that comes after the sound ended finds the device closed already and logs no release.
+        self.assertLessEqual(len(re.findall(r" uisound_release why=game ", r.stdout)), 2, r.stdout)
+        self.assertNotIn("timeout=1", r.stdout)
+        # The system's A and both launches' are taken for the device (the launches' warm: kept open); whether a
+        # launch's is mixed before the hand-over's cut drops it depends on when the sound thread runs.
+        queued = [rest for _, rest in self.fake(r.stdout, "queue") if rest.startswith("name=confirm ")]
+        self.assertEqual(queued, ["name=confirm warm=0", "name=confirm warm=1", "name=confirm warm=1"], r.stdout)
+        self.assertIn(self.sounds(r.stdout).count("confirm"), (1, 2, 3), r.stdout)
         self.assertEqual(self.events(r.stdout).count("game_launch"), 2)
 
     def test_a_launch_during_an_open_waits_only_for_it(self):

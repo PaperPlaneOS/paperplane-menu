@@ -107,6 +107,7 @@ struct pcm {
 };
 
 #ifdef PP_HOST
+static const char *const g_snd_names[PP_SND_COUNT] = { "move", "confirm", "back", "bump" };
 static void fake_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void fake_log(const char *fmt, ...)
 {
@@ -455,14 +456,14 @@ static int dev_open(const char *why)
 	E.keep = keep;
 	if (t1 - t0 >= COLD_MS) cold = 1;
 	E.lead_until = cold && !E.keep && pp_chip->sound_lead_ms > 0 ? t1 + (uint64_t)pp_chip->sound_lead_ms : 0;
+	pthread_mutex_lock(&g_m);
+	g_cold = 0;
+	pthread_mutex_unlock(&g_m);
+	publish_open(1); /* before the line: a key after it finds the device open */
 	if (pp_testlog)
 		pp_log_event("uisound_open", "pcm=%u,%u why=%s ms=%llu buffer=%lu period=%lu cold=%d lead_ms=%d", E.pcm.card,
 		             E.pcm.device, why, (unsigned long long)(t1 - t0), E.pcm.buffer, E.pcm.period, cold,
 		             E.lead_until ? pp_chip->sound_lead_ms : 0);
-	pthread_mutex_lock(&g_m);
-	g_cold = 0;
-	pthread_mutex_unlock(&g_m);
-	publish_open(1);
 	return 0;
 }
 
@@ -513,8 +514,7 @@ static void mix(enum pp_snd s)
 	if (hi > E.end) E.end = hi;
 	E.played++;
 #ifdef PP_HOST
-	static const char *const names[PP_SND_COUNT] = { "move", "confirm", "back", "bump" };
-	fake_log("op=sound name=%s at=%llu", names[s], pos);
+	fake_log("op=sound name=%s at=%llu", g_snd_names[s], pos);
 #endif
 }
 
@@ -785,7 +785,8 @@ static void play(enum pp_snd s, int warm)
 		pthread_mutex_unlock(&g_m);
 		return;
 	}
-	if (g_qn < QMAX) {
+	int queued = g_qn < QMAX;
+	if (queued) {
 		g_q[g_qn].s = s;
 		g_q[g_qn].at = pp_now_ms();
 		g_q[g_qn].warm = warm;
@@ -793,6 +794,12 @@ static void play(enum pp_snd s, int warm)
 	}
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
+#ifdef PP_HOST
+	/* Taken for the thread, which may not mix it: a release that cuts at once drops what it has not taken yet. */
+	if (queued) fake_log("op=queue name=%s warm=%d", g_snd_names[s], warm);
+#else
+	(void)queued;
+#endif
 }
 
 void pp_uisound_play(enum pp_snd s) { play(s, 0); }
