@@ -331,11 +331,15 @@ class TestGames(Base):
         r = self.go("wait\nwaitall\npress A\nwait\npress DOWN\nsnap before\npress A\nsnap after\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         ev = self.events(r.stdout)
-        order = ["first_frame", "gpu_module", "game_launch", "game_prepare", "display_handover", "game_exit",
-                 "ra_main", "ra_first_frame", "menu_back"]
-        for name in order:
+        order = ["first_frame", "game_launch", "game_prepare", "display_handover", "game_exit", "ra_main", "ra_first_frame",
+                 "menu_back"]
+        for name in order + ["gpu_module"]:
             self.assertIn(name, ev, r.stdout)
         self.assertEqual([n for n in ev if n in order], order)
+        # The module's load runs beside the menu from its start: done before the launch's prepare, which waits for it
+        # (on a busy host after the key that launches).
+        self.assertLess(ev.index("first_frame"), ev.index("gpu_module"))
+        self.assertLess(ev.index("gpu_module"), ev.index("game_prepare"))
         self.assertIn("gpu_module name=panfrost rc=0 ms=", r.stdout)  # the host runs nothing (PP_GPU_MODPROBE unset)
         self.assertRegex(r.stdout, r"game_prepare gpu=ready gpu_rc=0 gpu_wait_ms=\d+ since_game_exit_ms=-1\n")
         self.assertIn("display_handover to=kms fake ok=1 ms=", r.stdout)

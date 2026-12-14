@@ -177,12 +177,15 @@ class Device(unittest.TestCase):
         self.key(node, code, 0)
         time.sleep(0.03)  # window: and let go as long before the next
 
-    def hold(self, node, code, seconds=1.1):
-        """Power held: the power action. A tap sleeps."""
+    def hold(self, node, code, test):
+        """Power held until the panel shows what test wants (the power dialog: the menu times the hold on its own
+        clock as it reads the keys, so a fixed 1.1 s let go before a busy menu had read the press, and it took a tap);
+        then let go. A tap sleeps. The frame seen."""
         self.key(node, code, 1)
-        time.sleep(seconds)
+        frame = self.wait_frame(test)
         self.key(node, code, 0)
         time.sleep(0.03)  # window: let go as long before the next key
+        return frame
 
     def panel(self):
         return frames_to_png.to_panel(self.scanout())
@@ -289,12 +292,11 @@ class Device(unittest.TestCase):
         self.assertEqual(self.log().count("display_check path=kms"), 2)
         self.assertEqual(self.scanout(), list_frame)
         # Power held: asks first. Then yes.
-        self.hold(0, KEY_POWER)
-        self.assertNotEqual(self.wait_frame(lambda f: f != list_frame), list_frame)  # the dialog
+        self.assertNotEqual(self.hold(0, KEY_POWER, lambda f: f != list_frame), list_frame)  # the dialog
         self.save("42-device-path-power")
         self.press(2, BTN_B)
         self.assertEqual(self.wait_frame(lambda f: f == list_frame), list_frame)
-        self.hold(0, KEY_POWER)
+        self.assertNotEqual(self.hold(0, KEY_POWER, lambda f: f != list_frame), list_frame)
         self.press(2, BTN_A)
         self.assertEqual(self.proc.wait(timeout=5), 0)
         with open(os.path.join(self.run_dir, "request")) as fh:
