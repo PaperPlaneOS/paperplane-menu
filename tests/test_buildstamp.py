@@ -139,6 +139,20 @@ class TestStamps(Scratch):
                 self.assertEqual(bs.stale("menu"), [(r, why) for r in bs.OUTPUTS["menu"]["paths"]])
                 self.assertIn("sh scripts/build_menu.sh", bs.problems(["menu"])[0])
 
+    def test_finder_files_are_not_inputs_or_outputs(self):
+        """A .DS_Store (bs.SKIP: Finder's, and only that name) in an input folder, an output folder or a packed
+        frontend folder leaves every output current; any other extra file still makes it stale."""
+        self.build("menu")
+        self.build("ffmpeg-h700")
+        for rel in ("src/.DS_Store", "src/core/.DS_Store", "tools/themec/.DS_Store", f"{FFMPEG}/.DS_Store"):
+            self.put(rel, b"Finder")
+        self.assertEqual(bs.stale("menu"), [])
+        self.assertEqual(bs.stale("ffmpeg-h700"), [])
+        self.put("src/core/._main.c", b"AppleDouble")
+        self.assertEqual(bs.stale("menu"), [(r, "src/core/._main.c changed") for r in MENU])
+        self.put(f"{FFMPEG}/DS_Store", b"x")
+        self.assertEqual(bs.stale("ffmpeg-h700"), [(FFMPEG, "not the file stamped (changed after its build)")])
+
     def test_a_file_replaced_after_its_build_is_stale(self):
         self.build("media-h700")
         self.put(MEDIA, program("7a90b11"))
@@ -295,6 +309,13 @@ class TestFrontendFolder(Scratch):
         self.assertEqual(len(bad), 1)
         self.assertIn("x.zip: stale (media-h700, menu, previews-h700 changed)", bad[0])
         self.assertIn("pack it again: PLATFORM=h700 DEVICE=rg40xxh sh scripts/frontend.sh build none", bad[0])
+
+    def test_finder_files_in_the_tree_keep_the_folder_current(self):
+        for rel in ("scripts/.DS_Store", "lang/.DS_Store", "frontend/.DS_Store", ".DS_Store"):
+            self.put(rel, b"Finder")
+        self.assertEqual(self.verify(), [])
+        self.put("lang/notes.txt", "x\n")
+        self.assertIn("lang/notes.txt changed", self.verify()[0])
 
     def test_a_packer_input_changed_after_packing(self):
         self.put("lang/es.po", "msgid \"\"\n")

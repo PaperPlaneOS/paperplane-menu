@@ -26,28 +26,10 @@ GLVND_MOUNTS="-v $GLVND_DIR/root:/mesa/glvnd:ro -v $GL_BUILD_DIR/root:/mesa/gl-b
 CPU_RK3326=-mcpu=cortex-a35
 CPU_H700=-mcpu=cortex-a53
 
-# A tree's listing SHA-256 (its root/ and copyright/), as PaperPlane's tools/fetch_debian_set.sh writes it.
+# A tree's listing SHA-256 (its root/ and copyright/), as PaperPlane's tools/fetch_debian_set.sh records it: PaperPlane's
+# own check of these trees (tools/pkg.py listing), which leaves out the host's files (Finder's .DS_Store).
 tree_listing() {
-  python3 -I - "$1" <<'PY'
-import hashlib, os, stat, sys
-top, out = sys.argv[1], []
-for base, dirs, files in os.walk(top):
-    if base == top:
-        dirs[:] = [d for d in dirs if d in ("root", "copyright")]
-        files = []
-    dirs.sort()
-    for name in sorted(files + [d for d in dirs if os.path.islink(os.path.join(base, d))]):
-        full = os.path.join(base, name)
-        st = os.lstat(full)
-        rel = os.path.relpath(full, top)
-        if stat.S_ISLNK(st.st_mode):
-            out.append(f"link {rel} -> {os.readlink(full)}")
-        else:
-            with open(full, "rb") as fh:
-                digest = hashlib.sha256(fh.read()).hexdigest()
-            out.append(f"file {rel} {oct(st.st_mode & 0o7777)} {st.st_size} {digest} {int(st.st_mtime)}")
-print(hashlib.sha256(("\n".join(out) + "\n").encode()).hexdigest())
-PY
+  python3 -I "$BASE/tools/pkg.py" listing "$1"
 }
 
 # built FILE...: every file is there; else a FAIL line for each missing one, and the script stops (exit 1). The tests that

@@ -53,6 +53,8 @@ FORMAT = 1
 RUNNER = "stamp-1"
 COMMENT = "What this output was built from (scripts/buildstamp.py): written by its build, checked before it is packed."
 VERSION_PREFIX = b"pp-version="  # src/core/version.h PP_VERSION_PREFIX
+# The host's own files (Finder's .DS_Store): never an input or an output, wherever the menu walks a folder it checks or
+# packs (PaperPlane's tools/locks.py HOST_FILES, the same name).
 SKIP = (".DS_Store",)
 SKIP_DIRS = ("__pycache__",)
 CHIPS = ("rk3326", "h700")

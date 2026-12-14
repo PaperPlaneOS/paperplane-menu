@@ -312,6 +312,8 @@ def pack(chip, args, cfg=None, pins=None):
             fail(f"missing {top}: python3 -I scripts/stage_assets.py (or --no-assets)")
         for d, _, names in sorted(os.walk(top)):
             for n in sorted(names):
+                if n in buildstamp.SKIP:  # the host's own files: not in the folder's stamp, not packed
+                    continue
                 rel = os.path.relpath(os.path.join(d, n), top)
                 files["assets/" + rel] = os.path.join("out", "assets", rel)
     files.update(cjk_files())
