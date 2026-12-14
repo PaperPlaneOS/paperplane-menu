@@ -746,6 +746,7 @@ void shelf_reset(void)
 int shelf_pictures_in(void) { return !g_pending && !g_stale; }
 
 int shelf_animating(void) { return g_mv.active || g_fading || g_mo.ret == 2; }
+int shelf_only_moving(void) { return g_mv.active && !g_fading && g_mo.ret != 2; }
 
 /* Where the selected cart is at rest. */
 static void rest_cart(const struct shelf_view *v, struct cart *c, int *x, int *y)

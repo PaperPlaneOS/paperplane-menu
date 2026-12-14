@@ -1078,7 +1078,8 @@ def _cart_move(c):
     """A move held half way (eased) in GBA's Shelf: the old selected cart shrinking as the new grows."""
     cart_card(c)
     c.env["PP_ABN_FREEZE"] = "0.5"
-    return THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nsnap half-right\nquit\n"
+    # waitshelf: the newly selected cart's cover read in first (a busy host snapped its default label).
+    return THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\nsnap half-right\nquit\n"
 
 
 @scene("cart-home-move")

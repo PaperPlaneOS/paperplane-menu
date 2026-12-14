@@ -9721,9 +9721,11 @@ class TestShelf(Base):
         shutil.copy(TestMedia.media(self, "clip-320x240.mp4"), os.path.join(self.games, "Roms", "GBA", "video", "Game 00.mp4"))
         # Every cover job made (off-screen ones too: waitshelf waits for those on screen), then a window past the
         # preview's 800 ms dwell in which no clip may be armed.
-        out = self.go("waitall\nwaitbattery\npress A\nwait\nwaitshelf\nwaitcount 10 cover_cache result=ok\nsleep 1500\nquit\n",
+        # waitshelf first: the theme's values in, so the folder opens as the Shelf, never as a list (which arms a clip)
+        # because the theme's pack was still being read.
+        out = self.go("waitall\nwaitshelf\npress A\nwait\nwaitshelf\nwaitcount 10 cover_cache result=ok\nsleep 1500\nquit\n",
                       env={"pp_testlog": "1"})
-        self.assertEqual(self.lines(out, "video_armed") + self.lines(out, "video_ask"), [])
+        self.assertEqual(self.lines(out, "video_armed") + self.lines(out, "video_ask"), [], out)
         self.assertEqual(len(self.ppc_files()), 10)
 
     # ---- launch and return motions ----

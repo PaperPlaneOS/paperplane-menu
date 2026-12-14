@@ -2819,7 +2819,9 @@ int pp_ui_shelf_settled(void)
 	const struct pp_dir *d = ui.stack[ui.depth - 1];
 	const int media = atomic_load(&d->media_ready);
 	if (d->list.media_dirs && (!media || g_plan.media != media)) return 0;
-	return g_plan.d == d && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
+	/* A move held part way (PP_ABN_FREEZE, host tests) counts as still, as Recent games' slide does (switcher.h). */
+	const int moving = shelf_animating() && !(getenv("PP_ABN_FREEZE") && shelf_only_moving());
+	return g_plan.d == d && cr_chrome_ready() && shelf_pictures_in() && !moving && pp_covers_settled();
 }
 
 /* The folder's plan made from its media index (none needed: made): until then its covers have no pictures. */
