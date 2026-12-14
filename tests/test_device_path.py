@@ -389,6 +389,7 @@ class Device(unittest.TestCase):
         self.start(PP_SHIM_NO_DRM="1")
         self.wait_for("systems_ready")
         self.press(2, BTN_A)
+        self.wait_for("folder_read")  # the second A plays once the folder is read; before, it finds no game
         self.press(2, BTN_A)
         self.wait_for("display_handover failed")
         self.wait_for("menu_back", timeout=5)
@@ -454,6 +455,7 @@ class Device(unittest.TestCase):
         self.assertEqual(scan[10 * 2560 + 12:10 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the title bar at the top
         self.assertEqual(scan[470 * 2560 + 12:470 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the footer at the bottom
         self.press(2, BTN_A)
+        self.wait_for("folder_read")  # the second A plays once the folder is read; before, it finds no game
         self.press(2, BTN_A)
         self.wait_for("display_handover to=kms")
         self.wait_for("menu_back", timeout=5)
