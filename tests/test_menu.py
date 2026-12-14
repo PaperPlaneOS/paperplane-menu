@@ -9228,7 +9228,7 @@ class TestShelf(Base):
         self.gate()
         # Item 0 is the folder Hacks; the jobs wait for the helper while the selection moves to Game 06 (item 7).
         # Hacks opened once all 12 of GBA's covers are made (off-screen ones too: waitshelf waits for those on screen).
-        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
                       "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "waitshelf\nwaitcount 12 cover_cache result=ok\n"
                       "press A\nwait\nwaitshelf\nquit\n", timeout=40)
         made = self.made(out, "ok")
@@ -9266,7 +9266,7 @@ class TestShelf(Base):
         names = [f"Game {i:02d}.gba" for i in range(60)]
         self.games_in("GBA", names, art=range(60))
         self.go(self.open_system({"GBA"}, "GBA") + "quit\n", timeout=60)  # every cover made
-        out = self.go("waitall\nwaitbattery\npress A\nwait\n" + "press RIGHT\n" * 30 + "waitshelf\nquit\n", timeout=60)
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\n" + "press RIGHT\n" * 30 + "waitshelf\nquit\n", timeout=60)
         reads = [ln for ln in self.lines(out, "cover_read")]
         self.assertTrue(reads, out)
         self.assertTrue(all("state=ready" in ln for ln in reads), reads)
@@ -9705,7 +9705,8 @@ class TestShelf(Base):
         names = [f"Game {i:02d}.gba" for i in range(40)]
         self.games_in("GBA", names)
         self.big_art("GBA", names)
-        out = self.go("waitall\nwaitbattery\npress A\nwait\nsleep 150\npress A\nwaitlog menu_back\nwaitshelf\nquit\n",
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitlog cover_cache\npress A\nwaitlog menu_back\nwaitshelf\n"
+                      "quit\n",
                       env={"FAKE_RA_SLEEP": "1.0"}, timeout=120)
         lines = out.splitlines()
         launch = next(i for i, ln in enumerate(lines) if " game_launch " in ln)
