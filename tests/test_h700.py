@@ -2343,7 +2343,10 @@ class TestTestLog(Sleepy):
         # first frame, its own time, the reads' time, the pauses.
         line = [l for l in r.stdout.splitlines() if " readahead end " in l][0]
         f = dict(w.split("=", 1) for w in line.split()[3:])
-        first = int([l for l in r.stdout.splitlines() if " first_frame " in l][0].split()[0])
+        # The first frame's own time (frontend_start's at_ms plus first_frame's ms_since_start): the first_frame line's
+        # stamp can come a millisecond or more after it.
+        start = int(re.search(r" frontend_start at_ms=(\d+)", r.stdout).group(1))
+        first = start + int(re.search(r" first_frame ms_since_start=(\d+)", r.stdout).group(1))
         logged = int(line.split()[0])
         # Logged at or after its end (the line's time comes later than end_ms's read: a busy host can hold the thread
         # in between); its fields from the same two clock reads.
