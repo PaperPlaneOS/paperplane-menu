@@ -164,7 +164,7 @@ struct run {
 	int move_kind, move_ms, move_ease, move_pile, fade_in;
 	int bg_dim, bg_nearest, icon_nearest, art_nearest;
 	int32_t bar_opacity, stripe_op, stripe_op_other, icon_op_other, name_shadow, art_opacity;
-	int help_align, status_clock, status_icons, art_fit;
+	int help_align, status_clock, status_icons, art_fit, cart_label;
 	/* strings for the layout check */
 	struct lang lang[MAX_LANGS];
 	int nlangs;
@@ -634,7 +634,7 @@ static const char *const THEME_KEYS[] = {
 	"chrome.row", "chrome.border", "chrome.scroll", "background.tile", "background.dim", "background.scale", "move.kind",
 	"move.ms", "move.ease", "move.pile", "fade_in_ms", "icon.tint", "icon.scale", "home.art.scale", "home.art.opacity",
 	"home.art.fit", "home.stripe.opacity", "home.stripe.opacity_other", "home.icon.opacity_other", "home.bar.opacity",
-	"home.name.shadow", "home.help.align", "home.status.clock", "home.status.icons",
+	"home.name.shadow", "home.help.align", "home.status.clock", "home.status.icons", "home.cart.label",
 };
 static const char *const SIZE_KEYS[] = { "chrome.title_line.px", "home.background.picture", "home.stripes.visible" };
 
@@ -966,6 +966,7 @@ static void theme_values(struct run *r)
 	r->status_clock = word_of(r, "home.status.clock", thm_words_clock, THM_CLOCK_COUNT, rowv ? THM_CLOCK_JOINED : THM_CLOCK_APART);
 	r->status_icons = word_of(r, "home.status.icons", thm_words_icons, THM_ICONS_COUNT, rowv ? THM_ICONS_BEFORE : THM_ICONS_AFTER);
 	r->art_fit = word_of(r, "home.art.fit", thm_words_fit, THM_FIT_COUNT, THM_FIT_HEIGHT);
+	r->cart_label = word_of(r, "home.cart.label", thm_words_cart_label, THM_CART_LABEL_COUNT, THM_CART_LABEL_NONE);
 
 	/* Faces: every face.<name>.* key; a text role's face. */
 	for (int i = 0; i < r->sec[0].n; i++) {
@@ -2203,6 +2204,7 @@ static int build_size(struct run *r, struct sized *s)
 	t->v[THM_HOME_STATUS_CLOCK] = r->status_clock;
 	t->v[THM_HOME_STATUS_ICONS] = r->status_icons;
 	t->v[THM_HOME_ART_FIT] = r->art_fit;
+	t->v[THM_HOME_CART_LABEL] = r->cart_label;
 	{ /* chrome.title_line.px: 0 the layout's */
 		struct ent *e = size_key(r, w, h, "chrome.title_line.px");
 		int v;

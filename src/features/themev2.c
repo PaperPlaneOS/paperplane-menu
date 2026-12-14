@@ -19,6 +19,7 @@ const char *const thm_words_case[THM_CASE_COUNT] = { "as-is", "upper" };
 const char *const thm_words_align[THM_ALIGN_COUNT] = { "centre", "left" };
 const char *const thm_words_clock[THM_CLOCK_COUNT] = { "apart", "joined" };
 const char *const thm_words_icons[THM_ICONS_COUNT] = { "after", "before" };
+const char *const thm_words_cart_label[THM_CART_LABEL_COUNT] = { "none", "game" };
 const char *const thm_words_fit[THM_FIT_COUNT] = { "height" };
 const char *const thm_body_fonts[THM_BODY_FONTS] = { "classic", "rounded", "recursive", "ubuntu", "departure" };
 
@@ -89,6 +90,7 @@ int thm_check(const struct pp_thm *t, char *why, size_t whylen)
 		{ THM_HOME_NAME_SHADOW, 0, THM_MILLION },
 		{ THM_HOME_HELP_ALIGN, 0, THM_ALIGN_COUNT - 1 }, { THM_HOME_STATUS_CLOCK, 0, THM_CLOCK_COUNT - 1 },
 		{ THM_HOME_STATUS_ICONS, 0, THM_ICONS_COUNT - 1 }, { THM_HOME_ART_FIT, 0, THM_FIT_COUNT - 1 },
+		{ THM_HOME_CART_LABEL, 0, THM_CART_LABEL_COUNT - 1 },
 		{ THM_HOME_STRIPES_VISIBLE, 0, 64 * THM_MILLION },
 	};
 	for (int i = 0; i < PP_ROLE_COUNT; i++)

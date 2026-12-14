@@ -43,8 +43,8 @@
 /* No fixed wait after the first frame, nor after a wake: it starts once the sound set-up and the GPU
  * module's load are over and the worker's start-up reads have ended. Keys do not hold it. It waits
  * only while the menu's own card work runs (the worker's game lists, log writes and settings saves;
- * Files' jobs) and goes on as soon as that work ends, with no quiet time after it; pictures and
- * clips never hold it. */
+ * Files' jobs) or the menu reads the home's carts' labels, and goes on as soon as that ends, with no
+ * quiet time after it; pack pictures and clips never hold it. */
 /* One piece: 128 KiB, the kernel's default read-ahead window (VM_READAHEAD_PAGES), about 5 ms at
  * the card's 24-25 MB/s. */
 #ifndef PP_RA_CHUNK
@@ -59,6 +59,7 @@ static int g_thread;
 static const char *g_stop;                 /* why it stopped: "launch", "exit" */
 static int g_card_busy = 1;                 /* the worker is busy until it first waits */
 static int g_files_busy;                    /* Files' thread is on a job (files_screen.c) */
+static int g_labels_busy;                   /* the home row's carts' labels are read (covers.c) */
 static int g_asleep, g_sleeps;              /* a sleep holds it; sleeps begun this boot */
 static int g_sleeps_seen;                   /* sleeps the thread has accounted for (under g_lock) */
 static long long g_bytes;                   /* read so far (the thread's own) */
@@ -106,6 +107,15 @@ void pp_readahead_files(int busy)
 	pthread_mutex_lock(&g_lock);
 	if (g_files_busy && !busy) pthread_cond_broadcast(&g_cond);
 	g_files_busy = busy != 0;
+	pthread_mutex_unlock(&g_lock);
+}
+
+void pp_readahead_labels(int busy)
+{
+	pthread_once(&g_once, cond_init);
+	pthread_mutex_lock(&g_lock);
+	if (g_labels_busy && !busy) pthread_cond_broadcast(&g_cond);
+	g_labels_busy = busy != 0;
 	pthread_mutex_unlock(&g_lock);
 }
 
@@ -160,16 +170,17 @@ void pp_readahead_sleep(int asleep)
 
 /* ---- the thread ---- */
 
-/* With g_lock held: NULL when it may read now, else what holds it ("sleep", "card" for the
- * worker's reads, "files" for Files' jobs, or "boot" before the first frame's time is known) and
- * in *until when to look again (0: when told). Keys, pictures and clips never hold it, and nothing
- * waits a fixed time after the first frame, a wake or the menu's card work (readahead.h). */
+/* With g_lock held: NULL when it may read now, else what holds it ("sleep", "card" for the worker's reads, "files" for
+ * Files' jobs, "labels" for the home's carts' labels, or "boot" before
+ * the first frame's time is known) and in *until when to look again (0: when told). Keys, pack pictures and clips never
+ * hold it, and nothing waits a fixed time after the first frame, a wake or the menu's card work (readahead.h). */
 static const char *held(uint64_t now, uint64_t *until)
 {
 	*until = 0;
 	if (g_asleep) return "sleep";
 	if (g_card_busy) return "card";
 	if (g_files_busy) return "files";
+	if (g_labels_busy) return "labels";
 	/* Never before the first frame: the worker starts the thread after it anyway (main.c). */
 	if (!pp_h700_first_frame_ms()) { *until = now + 50; return "boot"; }
 	return NULL;
@@ -464,7 +475,7 @@ static void *ra_main(void *arg)
 	else snprintf(after, sizeof after, "-");
 	/* One line, always (no pp_testlog): enough to say how long it took on any boot. ms from its
 	 * start to here; read_ms the reads' own time; start_ms and end_ms after the first frame;
-	 * pauses and paused_ms the holds after the start (card work, Files, a sleep's awake part);
+	 * pauses and paused_ms the holds after the start (card work, Files, the home's labels, a sleep's awake part);
 	 * launch_wait_ms and launch_wait_bytes (at the end, so that older readers go on working) the
 	 * launch's time from its start to the hand-over and what was read in it. All on the menu clock
 	 * (CLOCK_MONOTONIC, which stops while the device sleeps). */

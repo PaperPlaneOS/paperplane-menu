@@ -106,6 +106,16 @@ int cr_ready(const struct cr_item *it, int n, int sel, int *all);
 /* The first screen is up: its visible pictures were in (before, cr_draw draws the background and bars only;
  * with n 0, while the systems are not known, the same, and the fonts start loading). */
 int cr_shown(void);
+/* Row view, home.cart.label = game (ui.c): an entry's icon sizes once its icons are in (1; else 0). cr_label: its cart
+ * with its game's label at those sizes, drawn in place of its icon (fading in over it with fade, else at once), taken
+ * over (small and big are emptied); NULL or empty: none, its icon again. Returns the bytes of every entry's held. UI
+ * thread; they go with the pack (cr_close). */
+int cr_icon_sizes(const char *key, int *w, int *h, int *sel_w, int *sel_h);
+size_t cr_label(const char *key, struct pp_img *small, struct pp_img *big, int fade);
+int cr_has_label(const char *key); /* 1: an entry with its labelled cart (the pack's own: none after it closed) */
+/* Row view: the steps left and right of the selected entry's place whose icons can reach the screen at rest (1); 0
+ * not the row view. */
+int cr_row_reach(int *left, int *right);
 /* 1 while a picture that has just arrived is still fading in: until a frame has drawn it whole. */
 int cr_fading(void);
 

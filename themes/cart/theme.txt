@@ -95,6 +95,8 @@ home.status.pad_x = 0px
 home.status.pad_y = 0px
 home.help.pad_x = 0px
 home.help.pad_y = 0px
+# The home's carts show the label of the game each list opens on, once its cover is made.
+home.cart.label = game
 
 # Game lists: the Shelf. Each cart fits a box (shelf.frame.w x shelf.frame.h, per size), so wide carts and tall ones
 # look about as large; the side carts at 0.8 of their selected size. Bare discs are as tall as the box (shelf.cover.h).

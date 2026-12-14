@@ -55,6 +55,7 @@ enum { THM_ALIGN_CENTRE, THM_ALIGN_LEFT, THM_ALIGN_COUNT };
 enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.clock */
 enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.icons */
 enum { THM_FIT_HEIGHT, THM_FIT_COUNT };                        /* home.art.fit */
+enum { THM_CART_LABEL_NONE, THM_CART_LABEL_GAME, THM_CART_LABEL_COUNT }; /* home.cart.label */
 extern const char *const thm_words_bars[THM_BARS_COUNT];
 extern const char *const thm_words_line[THM_LINE_COUNT];
 extern const char *const thm_words_row[THM_ROW_COUNT];
@@ -67,6 +68,7 @@ extern const char *const thm_words_align[THM_ALIGN_COUNT];
 extern const char *const thm_words_clock[THM_CLOCK_COUNT];
 extern const char *const thm_words_icons[THM_ICONS_COUNT];
 extern const char *const thm_words_fit[THM_FIT_COUNT];
+extern const char *const thm_words_cart_label[THM_CART_LABEL_COUNT];
 /* font.body's words: the menu's cell fonts, in cellfont.h enum pp_font_id's order. */
 #define THM_BODY_FONTS 5
 extern const char *const thm_body_fonts[THM_BODY_FONTS];
@@ -98,6 +100,7 @@ enum thm_v {
 	THM_HOME_BAR_OPACITY = THM_FONT_CASE + TR_COUNT, /* millionths */
 	THM_HOME_STRIPE_OPACITY, THM_HOME_STRIPE_OPACITY_OTHER, THM_HOME_ICON_OPACITY_OTHER, THM_HOME_NAME_SHADOW, /* millionths */
 	THM_HOME_HELP_ALIGN, THM_HOME_STATUS_CLOCK, THM_HOME_STATUS_ICONS, THM_HOME_ART_FIT,
+	THM_HOME_CART_LABEL,                       /* THM_CART_LABEL_*: the row's carts show the game each list opens on */
 	THM_HOME_STRIPES_VISIBLE,                  /* millionths: stripes across the screen */
 	THM_HOME_LOGO_X, THM_HOME_LOGO_Y, THM_HOME_LOGO_W, THM_HOME_LOGO_H,
 	THM_HOME_CLOCK_X, THM_HOME_CLOCK_Y, THM_HOME_CLOCK_PAD_X, THM_HOME_CLOCK_PAD_Y,

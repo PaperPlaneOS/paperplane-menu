@@ -19,6 +19,7 @@
 
 #include "carousel.h"
 #include "chrome.h"
+#include "covers.h"
 #include "draw.h"
 #include "gfx.h"
 #include "hints.h"
@@ -57,6 +58,10 @@ static struct entry {
 	 * sizes (NULL px: the fallback's). */
 	struct pp_img art, logo, icon, icon_sel;
 	uint64_t ready_ms;
+	/* Row, home.cart.label = game (UI thread, cr_label): the cart with its game's label at the two sizes, drawn in place
+	 * of the icon; label_ms when it came (0: no fade). */
+	struct pp_img label, label_sel;
+	uint64_t label_ms;
 } g_ent[MAX_KEYS];
 static int g_n_ent; /* UI thread only */
 static struct font {
@@ -351,6 +356,7 @@ static void queue(int j) { queue_at(j, 0); }
 void cr_close(void)
 {
 	if (cr_state() == CR_CLOSED) return;
+	pp_covers_home_cancel(); /* the home's carts under way are made from this pack's pictures: they end first */
 	pthread_mutex_lock(&g_qlock); /* nothing more starts; the job under way ends */
 	g_qhead = g_qlen = 0;
 	while (g_busy) pthread_cond_wait(&g_qidle, &g_qlock);
@@ -360,6 +366,9 @@ void cr_close(void)
 		pp_img_free(&g_ent[i].logo);
 		pp_img_free(&g_ent[i].icon);
 		pp_img_free(&g_ent[i].icon_sel);
+		pp_img_free(&g_ent[i].label);
+		pp_img_free(&g_ent[i].label_sel);
+		g_ent[i].label_ms = 0;
 		atomic_store(&g_ent[i].state, S_NEW);
 		g_ent[i].ready_ms = 0;
 	}
@@ -666,13 +675,61 @@ static int visible_in(const struct cr_item *it, int n, int sel)
 
 int cr_shown(void) { return g_shown; }
 
+int cr_row_reach(int *left, int *right)
+{
+	*left = *right = 0;
+	if (!ready_theme() || !row_layout()) return 0;
+	reach(step_px(), 0, left, right);
+	return 1;
+}
+
+int cr_has_label(const char *key)
+{
+	for (int i = 0; i < g_n_ent; i++)
+		if (!strcmp(g_ent[i].key, key)) return g_ent[i].label.px != NULL;
+	return 0;
+}
+
+int cr_icon_sizes(const char *key, int *w, int *h, int *sel_w, int *sel_h)
+{
+	if (!ready_theme() || !row_layout()) return 0;
+	struct entry *e = ready(key);
+	if (!e || !e->icon.px || !e->icon_sel.px) return 0;
+	*w = e->icon.w, *h = e->icon.h, *sel_w = e->icon_sel.w, *sel_h = e->icon_sel.h;
+	return 1;
+}
+
+size_t cr_label(const char *key, struct pp_img *small, struct pp_img *big, int fade)
+{
+	struct entry *e = ready_theme() ? entry_of(key) : NULL;
+	if (e) {
+		pp_img_free(&e->label);
+		pp_img_free(&e->label_sel);
+		e->label_ms = 0;
+		if (small && big && small->px && big->px) {
+			e->label = *small;
+			e->label_sel = *big;
+			memset(small, 0, sizeof *small);
+			memset(big, 0, sizeof *big);
+			e->label_ms = fade ? now_ms() : 0;
+		}
+	}
+	if (small) pp_img_free(small);
+	if (big) pp_img_free(big);
+	size_t held = 0;
+	for (int i = 0; i < g_n_ent; i++)
+		held += (size_t)g_ent[i].label.w * g_ent[i].label.h * 4 + (size_t)g_ent[i].label_sel.w * g_ent[i].label_sel.h * 4;
+	return held;
+}
+
 int cr_fading(void)
 {
 	if (!ready_theme() || !g_shown) return 0; /* before the first screen is up nothing is drawn to fade */
 	const int ms = g_t.v[THM_FADE_IN_MS];
 	if (ms <= 0) return 0;
 	for (int i = 0; i < g_n_ent; i++) /* not drawn whole yet: the last frame was before its fade's end */
-		if (atomic_load(&g_ent[i].state) == S_READY && g_ent[i].ready_ms && g_frame_ms < g_ent[i].ready_ms + (uint64_t)ms)
+		if (atomic_load(&g_ent[i].state) == S_READY && ((g_ent[i].ready_ms && g_frame_ms < g_ent[i].ready_ms + (uint64_t)ms) ||
+		                                                 (g_ent[i].label_ms && g_frame_ms < g_ent[i].label_ms + (uint64_t)ms)))
 			return 1;
 	return 0;
 }
@@ -768,11 +825,32 @@ static void carousel(const struct cr_item *it, int n, int sel, int off, float st
 	}
 }
 
-/* One entry's icon centred on (cx, cy): the selected size (big) or the other, at opacity op. */
+/* How far an entry's labelled cart has faded in over its icon, 0..256. */
+static int label_fade(const struct entry *e)
+{
+	const int ms = g_t.v[THM_FADE_IN_MS];
+	if (!e->label_ms || ms <= 0 || g_frame_ms >= e->label_ms + (uint64_t)ms) return 256;
+	return g_frame_ms <= e->label_ms ? 0 : (int)((g_frame_ms - e->label_ms) * 256 / (uint64_t)ms);
+}
+
+/* One entry's icon centred on (cx, cy): the selected size (big) or the other, at opacity op; its labelled cart over
+ * it, fading in, where it has one (cr_label). */
 static void icon(const struct cr_item *item, int cx, int cy, int big, int op)
 {
 	struct entry *e = ready(key_of(item)), *d;
 	if (!e || op <= 0) return;
+	const struct pp_img *lab = big ? &e->label_sel : &e->label;
+	if (lab->px) {
+		const int lf = label_fade(e), o = op * fade_of(e) / 256;
+		if (lf < 256) { /* fading in over its icon */
+			const struct pp_img *a = big ? &e->icon_sel : &e->icon;
+			if (a->px) pp_img_over(a, cx - a->w / 2, cy - a->h / 2, o);
+		} else if (cx + lab->w / 2 < 0 || cx - lab->w / 2 > pp_screen.w) {
+			return;
+		}
+		pp_img_over(lab, cx - lab->w / 2, cy - lab->h / 2, o * lf / 256);
+		return;
+	}
 	const struct pp_img *a = big ? &e->icon_sel : &e->icon;
 	int fade = fade_of(e);
 	if (!a->px) { /* none of its own: the theme's fallback */

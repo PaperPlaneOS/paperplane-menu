@@ -25,6 +25,9 @@
 #define FAILS_STOP 3    /* failed jobs in a row: no more jobs for this folder */
 #define USAGE_MAX 64    /* size folders in usage.txt */
 #define USAGE_WRITE_MS 1000
+#define HOME_MAX 32     /* home carts asked for (one a system) */
+#define HOME_DONE_MAX 64 /* home results waiting for the UI (a read's and a job's a cart) */
+#define MASKS 32        /* cover windows' masks known for the home's jobs */
 
 static uint64_t now_ms(void)
 {
@@ -85,6 +88,7 @@ static uint64_t g_ask_frame;     /* UI: the frame of the last ask: its slots are
 static uint64_t g_shown_frame;   /* UI: the frame of the last pp_covers_shown */
 static uint32_t g_pin_seq;       /* UI: folders left so far */
 static void drop_requests(void);
+static int next_unchecked(const struct plan *p);
 static atomic_int g_news;        /* the thread put something in the ring */
 
 static struct { int slot; } g_req[REQ_MAX];
@@ -93,7 +97,7 @@ static int g_nreq;
 /* Jobs: found by the thread, sent by the UI. */
 static struct want { int gen, item; long old_bytes; } g_want[WANT_MAX];
 static int g_nwant;
-static struct { int id, gen, item; long old_bytes; uint64_t t0; } g_out = { -1, 0, 0, 0, 0 };
+static struct { int id, gen, item; long old_bytes; uint64_t t0; int home; } g_out = { -1, 0, 0, 0, 0, 0 };
 static int g_next_id = 1;
 
 /* usage.txt, in memory: under g_lock. */
@@ -102,6 +106,29 @@ static int g_nusage, g_usage_loaded, g_usage_dirty, g_usage_scan;
 static uint64_t g_usage_written;
 static char g_forget[8][PP_MEDIA_PATH]; /* Files' changes waiting for the thread */
 static int g_nforget;
+
+/* The home's carts (pp_covers_home_ask): reads asked and jobs found, each by prio (lowest first), the results; under
+ * g_lock. */
+static struct home_ask { struct pp_covers_home h; int prio; } g_home[HOME_MAX];
+static int g_nhome;
+static struct home_want { struct pp_covers_home h; int prio; long old_bytes; char folder[96]; } g_hwant[HOME_MAX];
+static int g_nhwant;
+static struct home_want g_hout;  /* the home's job under way (g_out.home) */
+static struct home_done { struct pp_covers_home_done d; struct pp_cover c; char key[PP_MEDIA_PATH]; } g_home_done[HOME_DONE_MAX];
+static int g_nhome_done;
+static int g_home_running;       /* the thread is on one */
+static uint32_t g_home_running_tag;
+static int g_home_running_dropped; /* the read under way is for a cart no longer on screen (pp_covers_home_keep) */
+static int g_home_fails, g_home_stop; /* UI: the home's failed jobs in a row; FAILS_STOP reached (until a list is left) */
+static unsigned g_home_jobs;     /* UI, test boots: the home's jobs done */
+static int g_home_waiting;       /* the boot's read-ahead waits for them (readahead.h) */
+static pthread_cond_t g_home_cond = PTHREAD_COND_INITIALIZER;
+static size_t g_home_bytes;      /* UI: the home's carts held (pp_covers_home_bytes) */
+static void (*g_home_busy_hook)(int busy); /* pp_covers_home_hook */
+
+/* Masks of cover windows for the home's jobs (pp_covers_mask_add), written once each on tmpfs; under g_lock. */
+enum { M_FREE, M_WAIT, M_DONE, M_FAILED };
+static struct mask_ent { uint32_t hash; int w, h, state; uint8_t *alpha; uint64_t added; } g_masks[MASKS];
 
 static const char *cache_root(char *out, size_t len)
 {
@@ -221,22 +248,26 @@ void pp_covers_plan_owner(const void *owner)
 	if (g_building) g_building->owner = owner;
 }
 
+/* A mask's file on tmpfs, named by its hash. */
+static void mask_file(uint32_t hash, char *out, size_t len)
+{
+	snprintf(out, len, "%s/pp-cover-mask-%08x", pp_env("PAPERPLANE_RUN", "/run/paperplane"), (unsigned)hash);
+}
+
 void pp_covers_plan_mask(const uint8_t *alpha, int w, int h)
 {
 	struct plan *p = g_building;
 	if (!p || !p->spec.mask_hash || w != p->spec.win_w || h != p->spec.win_h) return;
 	p->mask = malloc((size_t)w * (size_t)h);
 	if (p->mask) memcpy(p->mask, alpha, (size_t)w * (size_t)h);
-	snprintf(p->mask_path, sizeof p->mask_path, "%s/pp-cover-mask-%08x", pp_env("PAPERPLANE_RUN", "/run/paperplane"),
-	         (unsigned)p->spec.mask_hash);
+	mask_file(p->spec.mask_hash, p->mask_path, sizeof p->mask_path);
 }
 
-/* The plan's mask as a PPMASK1 file on tmpfs (thread; once a plan). 0 written, -1 not. */
-static int write_mask(struct plan *p)
+/* A mask (w x h alpha bytes) as a PPMASK1 file at path (thread). 0 written, -1 not. */
+static int write_mask_file(const char *path, const uint8_t *alpha, int w, int h)
 {
-	const int w = p->spec.win_w, h = p->spec.win_h;
 	char tmp[PP_MEDIA_PATH + 8];
-	snprintf(tmp, sizeof tmp, "%s.tmp", p->mask_path);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "wb");
 	if (!f) return -1;
 	uint8_t head[PPC_MASK_HEAD];
@@ -245,14 +276,17 @@ static int write_mask(struct plan *p)
 		head[8 + i] = (uint8_t)((unsigned)w >> (8 * i));
 		head[12 + i] = (uint8_t)((unsigned)h >> (8 * i));
 	}
-	int ok = fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(p->mask, 1, (size_t)w * (size_t)h, f) == (size_t)w * (size_t)h;
+	int ok = fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(alpha, 1, (size_t)w * (size_t)h, f) == (size_t)w * (size_t)h;
 	ok = !fclose(f) && ok;
-	if (!ok || rename(tmp, p->mask_path)) {
+	if (!ok || rename(tmp, path)) {
 		unlink(tmp);
 		return -1;
 	}
 	return 0;
 }
+
+/* The plan's mask as a PPMASK1 file on tmpfs (thread; once a plan). 0 written, -1 not. */
+static int write_mask(struct plan *p) { return write_mask_file(p->mask_path, p->mask, p->spec.win_w, p->spec.win_h); }
 
 void pp_covers_plan_end(void)
 {
@@ -308,6 +342,8 @@ void pp_covers_drop(void)
 	g_nwant = 0;
 	drop_requests();
 	pthread_mutex_unlock(&g_lock);
+	g_home_fails = 0; /* the home's jobs may run again (FAILS_STOP) */
+	g_home_stop = 0;
 }
 
 void pp_covers_pause(int on)
@@ -330,6 +366,17 @@ static int item_path(const struct plan *p, int i, char *out, size_t len)
 }
 
 int pp_covers_path(int i, char *out, size_t len) { return item_path(g_plan, i, out, len); }
+
+int pp_covers_key(const char *sys, const struct pp_cover_spec *spec, const char *rel, char *out, size_t len)
+{
+	char folder[96], root[PP_MEDIA_PATH], below[PP_MEDIA_PATH];
+	if (shf_cache_folder(spec->fit, spec->anchor, spec->win_w, spec->win_h, spec->max_aspect, spec->mask_hash, spec->radius,
+	                     spec->alpha, spec->source, folder, sizeof folder) ||
+	    pp_covers_rel(folder, sys, rel, below, sizeof below))
+		return -1;
+	int k = snprintf(out, len, "%s/%s", cache_root(root, sizeof root), below);
+	return k > 0 && (size_t)k < len ? 0 : -1;
+}
 
 /* ---- the ring (UI side) ---- */
 
@@ -401,7 +448,7 @@ static size_t keep_bytes(void)
  * only to make that room: never while what is in use alone passes it. */
 static void keep_budget(void)
 {
-	size_t held = 0, used = 0;
+	size_t held = g_home_bytes, used = 0;
 	for (int i = 0; i < PP_COVERS_RING; i++) {
 		if (atomic_load_explicit(&g_ring[i].state, memory_order_acquire) != R_READY) continue;
 		const size_t b = img_bytes(&g_ring[i].c.sel) + img_bytes(&g_ring[i].c.side);
@@ -544,9 +591,92 @@ static void ring_invalidate(int gen, int item, int none)
 	}
 }
 
+/* The same for a home job's cover (key): a slot the Shelf asked for meanwhile is read again, or has none. */
+static void ring_invalidate_key(const char *key, int none)
+{
+	const uint32_t hash = key_hash(key);
+	for (int k = 0; k < PP_COVERS_RING; k++) {
+		struct ring *r = &g_ring[k];
+		if (r->hash != hash || atomic_load(&r->state) != R_MISSING || strcmp(r->key, key)) continue;
+		if (none) atomic_store(&r->state, R_NONE);
+		else ring_free(r);
+	}
+}
+
+static void home_done_free(struct home_done *h)
+{
+	pp_img_free(&h->d.small);
+	pp_img_free(&h->d.big);
+	pp_img_free(&h->c.sel);
+	pp_img_free(&h->c.side);
+}
+
+/* A home result with no pictures yet. */
+static void home_done_init(struct home_done *h, uint32_t tag, const char *key, int result)
+{
+	memset(h, 0, sizeof *h);
+	h->d.tag = tag;
+	h->d.key_hash = key_hash(key);
+	h->d.result = result;
+	snprintf(h->key, sizeof h->key, "%s", key);
+}
+
+/* A home result for the UI (under g_lock). */
+static void home_post(uint32_t tag, const char *key, int result)
+{
+	if (g_nhome_done < HOME_DONE_MAX) home_done_init(&g_home_done[g_nhome_done++], tag, key, result);
+}
+
+/* A home job's result (UI thread): made (the cart asks again and reads it), none or failed (the plain icon). */
+static void home_job_done(int result, unsigned ms, unsigned long bytes)
+{
+	const struct home_want w = g_hout;
+	g_out.id = -1;
+	g_out.home = 0;
+	if (result != PP_COVER_JOB_LOST) g_home_jobs++;
+	if (pp_testlog || result == PP_COVER_JOB_FAIL)
+		pp_log_event("cover_cache", "result=%s ms=%u bytes=%lu home=1 n=%u path=%s",
+		             result == PP_COVER_JOB_OK ? "ok" : result == PP_COVER_JOB_NONE ? "none" : result == PP_COVER_JOB_FAIL ? "fail" : "lost",
+		             ms, bytes, g_home_jobs, w.h.key);
+	pthread_mutex_lock(&g_lock);
+	if (result == PP_COVER_JOB_LOST) { /* asked again later, unless its cart has gone or been asked again */
+		int again = g_nhwant < HOME_MAX;
+		for (int i = 0; i < g_nhwant && again; i++) again = g_hwant[i].h.tag != w.h.tag;
+		if (again) {
+			memmove(g_hwant + 1, g_hwant, (size_t)g_nhwant * sizeof *g_hwant);
+			g_hwant[0] = w;
+			g_nhwant++;
+		}
+		pthread_mutex_unlock(&g_lock);
+		return;
+	}
+	if (result == PP_COVER_JOB_FAIL) {
+		home_post(w.h.tag, w.h.key, PP_HOME_PLAIN);
+		pthread_mutex_unlock(&g_lock);
+		ring_invalidate_key(w.h.key, 1);
+		if (++g_home_fails >= FAILS_STOP && !g_home_stop) {
+			g_home_stop = 1;
+			pp_log_event("cover_cache_stop", "fails=%d home=1", g_home_fails);
+		}
+		atomic_store(&g_news, 1);
+		return;
+	}
+	g_home_fails = 0;
+	usage_add(w.folder, (long long)bytes - w.old_bytes);
+	home_post(w.h.tag, w.h.key, result == PP_COVER_JOB_OK ? PP_HOME_MADE : PP_HOME_PLAIN);
+	pthread_cond_signal(&g_cond);
+	pthread_mutex_unlock(&g_lock);
+	ring_invalidate_key(w.h.key, result == PP_COVER_JOB_NONE);
+	atomic_store(&g_news, 1);
+}
+
 static void cover_done(int id, int result, unsigned ms, unsigned long bytes)
 {
 	if (id != g_out.id) return;
+	if (g_out.home) {
+		home_job_done(result, ms, bytes);
+		return;
+	}
 	const int gen = g_out.gen, item = g_out.item;
 	const long old = g_out.old_bytes;
 	g_out.id = -1;
@@ -584,20 +714,10 @@ static void cover_done(int id, int result, unsigned ms, unsigned long bytes)
 	atomic_store(&g_news, 1); /* drawn again: the new cover is asked for */
 }
 
-int pp_covers_tick(void)
+/* The open folder's next job to the helper: 1 when the folder still has work of its own (a job sent or waiting, or
+ * its items not all looked at), so the home's jobs wait; 0 when it has none now. */
+static int plan_job(struct plan *p)
 {
-	static int hooked;
-	if (!hooked) {
-		pp_media_cover_hook(cover_done);
-		hooked = 1;
-	}
-	g_frame++;
-	keep_budget();
-	atomic_store(&g_clip, pp_media_cover_paused());
-	int news = atomic_exchange(&g_news, 0);
-	struct plan *p = g_plan;
-	if (!p || g_stop_jobs || atomic_load(&g_paused) || g_out.id >= 0 || pp_media_cover_busy() || pp_media_cover_paused()) return news;
-	if (held()) return news; /* host tests: the cache filling, held (default labels) */
 	/* The wanted job nearest the selection. */
 	pthread_mutex_lock(&g_lock);
 	int best = -1, sel = atomic_load(&g_sel), bestd = 0;
@@ -611,18 +731,20 @@ int pp_covers_tick(void)
 		w = g_want[best];
 		g_want[best] = g_want[--g_nwant];
 	}
+	const int filling = best < 0 && next_unchecked(p) >= 0;
 	pthread_mutex_unlock(&g_lock);
-	if (best < 0 || p->failed[w.item] || !p->pic[w.item]) return news;
+	if (best < 0) return filling;
+	if (p->failed[w.item] || !p->pic[w.item]) return 1;
 	char dst[PP_MEDIA_PATH];
-	if (item_path(p, w.item, dst, sizeof dst)) return news;
+	if (item_path(p, w.item, dst, sizeof dst)) return 1;
 	const struct pp_cover_spec *s = &p->spec;
 	const int id = g_next_id++;
-	if (s->mask_hash && atomic_load(&p->mask_ready) == 2) return news; /* no mask file: no covers this time */
+	if (s->mask_hash && atomic_load(&p->mask_ready) == 2) return 0; /* no mask file: no covers this time */
 	if (s->mask_hash && !atomic_load(&p->mask_ready)) { /* its mask file not written yet: asked again later */
 		pthread_mutex_lock(&g_lock);
 		if (g_nwant < WANT_MAX) g_want[g_nwant++] = w;
 		pthread_mutex_unlock(&g_lock);
-		return news;
+		return 1;
 	}
 	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[item_fit(p, w.item)], shf_words_anchor[item_anchor(p, w.item)],
 	                       s->alpha || p->lab[w.item], s->radius, p->pool + p->pic[w.item] - 1, dst,
@@ -632,11 +754,84 @@ int pp_covers_tick(void)
 		g_out.item = w.item;
 		g_out.old_bytes = w.old_bytes;
 		g_out.t0 = now_ms();
+		g_out.home = 0;
 	} else {
 		pthread_mutex_lock(&g_lock); /* not now: kept */
 		if (g_nwant < WANT_MAX) g_want[g_nwant++] = w;
 		pthread_mutex_unlock(&g_lock);
 	}
+	return 1;
+}
+
+static int mask_state(uint32_t hash)
+{
+	for (int i = 0; i < MASKS; i++)
+		if (g_masks[i].state != M_FREE && g_masks[i].hash == hash) return g_masks[i].state;
+	return M_FREE;
+}
+
+/* The home's next job to the helper: the first cart's (selected first). A cart of the open folder's system is that
+ * folder's to make (its job goes; the cart reads it again after the visit). */
+static void home_job(const struct plan *p)
+{
+	pthread_mutex_lock(&g_lock);
+	if (g_home_stop || held()) { /* no jobs now: the carts waiting for one keep their plain icons */
+		for (int i = 0; i < g_nhwant; i++) home_post(g_hwant[i].h.tag, g_hwant[i].h.key, PP_HOME_PLAIN);
+		if (g_nhwant) atomic_store(&g_news, 1);
+		g_nhwant = 0;
+		pthread_mutex_unlock(&g_lock);
+		return;
+	}
+	if (!g_nhwant) {
+		pthread_mutex_unlock(&g_lock);
+		return;
+	}
+	struct home_want w = g_hwant[0];
+	const int mask = w.h.spec.mask_hash ? mask_state(w.h.spec.mask_hash) : M_DONE;
+	if (mask == M_WAIT) { /* its mask file not written yet */
+		pthread_mutex_unlock(&g_lock);
+		return;
+	}
+	memmove(g_hwant, g_hwant + 1, (size_t)--g_nhwant * sizeof *g_hwant);
+	if ((p && !strcmp(p->sys, w.h.sys) && !strcmp(p->folder, w.folder)) || mask != M_DONE) {
+		home_post(w.h.tag, w.h.key, PP_HOME_PLAIN);
+		pthread_mutex_unlock(&g_lock);
+		atomic_store(&g_news, 1);
+		return;
+	}
+	const struct pp_cover_spec *s = &w.h.spec;
+	char mpath[PP_MEDIA_PATH];
+	if (s->mask_hash) mask_file(s->mask_hash, mpath, sizeof mpath);
+	const int id = g_next_id++;
+	g_hout = w;
+	if (pp_media_cover_ask(id, s->win_w, s->win_h, shf_words_fit[w.h.fit], shf_words_anchor[w.h.anchor], s->alpha || w.h.lab,
+	                       s->radius, w.h.src, w.h.key, s->mask_hash ? mpath : NULL) == 0) {
+		g_out.id = id;
+		g_out.home = 1;
+		g_out.t0 = now_ms();
+	} else if (g_nhwant < HOME_MAX) { /* not now: kept, first */
+		memmove(g_hwant + 1, g_hwant, (size_t)g_nhwant * sizeof *g_hwant);
+		g_hwant[0] = w;
+		g_nhwant++;
+	}
+	pthread_mutex_unlock(&g_lock);
+}
+
+int pp_covers_tick(void)
+{
+	static int hooked;
+	if (!hooked) {
+		pp_media_cover_hook(cover_done);
+		hooked = 1;
+	}
+	g_frame++;
+	keep_budget();
+	atomic_store(&g_clip, pp_media_cover_paused());
+	int news = atomic_exchange(&g_news, 0);
+	struct plan *p = g_plan;
+	if (atomic_load(&g_paused) || g_out.id >= 0 || pp_media_cover_busy() || pp_media_cover_paused()) return news;
+	if (!held() && p && !g_stop_jobs && plan_job(p)) return news; /* the open folder's own jobs first (held: host tests) */
+	home_job(p);
 	return news;
 }
 
@@ -715,52 +910,67 @@ static void want_job(int gen, int item, long old)
 {
 	for (int i = 0; i < g_nwant; i++)
 		if (g_want[i].gen == gen && g_want[i].item == item) return;
-	if (g_out.id >= 0 && g_out.gen == gen && g_out.item == item) return;
+	if (g_out.id >= 0 && !g_out.home && g_out.gen == gen && g_out.item == item) return;
+	if (g_out.id >= 0 && g_out.home && g_plan && g_plan->gen == gen) { /* the home's job under way makes it */
+		char path[PP_MEDIA_PATH];
+		if (!item_path(g_plan, item, path, sizeof path) && !strcmp(path, g_hout.h.key)) return;
+	}
 	if (g_nwant < WANT_MAX) g_want[g_nwant++] = (struct want){ gen, item, old };
+}
+
+/* One .ppc read and decoded into c (its selected and side size, fit and anchor): R_READY, R_NONE (the source has no
+ * picture to show) or R_MISSING (none, stale or not readable: a job's business). *size: the file's bytes (-1 none). */
+static int read_cover(const char *key, const char *src, const struct pp_cover_spec *s, int lab, int fit, int anchor,
+                      struct pp_cover *c, long *size)
+{
+#ifdef PP_HOST
+	if (getenv("PP_FAKE_COVER_READ_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_COVER_READ_MS")) * 1000); /* a slow card */
+#endif
+	uint8_t *b = read_ppc(key, size);
+	struct ppc_head h;
+	int state = R_MISSING;
+	if (b && !ppc_head_read(b, (uint64_t)*size, &h) && stamp_ok(&h, src)) {
+		if (h.flags & PPC_NONE) {
+			state = R_NONE;
+		} else if (!pp_img_from(&c->sel, b + PPC_HEAD, (size_t)*size - PPC_HEAD) &&
+		           (c->sel.opaque || s->mask_hash || s->alpha || lab)) {
+			int dh = s->side_h, dw = s->side_w;
+			c->fit = fit;
+			c->anchor = anchor;
+			if (fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)c->sel.w * dh * 2 + c->sel.h) / (2 * c->sel.h));
+			else if (fit == SHF_FIT_FIT || fit == SHF_FIT_CONTAIN) { /* the fitted picture at the side scale */
+				dw = (int)(((int64_t)c->sel.w * s->side_w * 2 + s->win_w) / (2 * s->win_w));
+				dh = (int)(((int64_t)c->sel.h * s->side_h * 2 + s->win_h) / (2 * s->win_h));
+			}
+			if (dw < 1) dw = 1;
+			if (dh < 1) dh = 1;
+			if (!pp_covers_shrink(&c->sel, dw, dh, &c->side) && pp_img_core(&c->sel) == 0 && pp_img_core(&c->side) == 0) {
+				state = R_READY;
+				c->state = PP_COVER_READY;
+				c->ready_ms = now_ms();
+			} else {
+				pp_img_free(&c->sel);
+				pp_img_free(&c->side);
+			}
+		} else {
+			pp_img_free(&c->sel);
+		}
+	}
+	free(b);
+	return state;
 }
 
 /* One read for the ring (slot: LOADING, the thread's until its state changes). */
 static void do_read(struct ring *r, const struct plan *p)
 {
 	uint64_t t0 = now_ms();
-#ifdef PP_HOST
-	if (getenv("PP_FAKE_COVER_READ_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_COVER_READ_MS")) * 1000); /* a slow card */
-#endif
 	long size;
-	uint8_t *b = read_ppc(r->key, &size);
 	const char *src = p && p->gen == r->gen && r->item < p->n && p->pic[r->item] ? p->pool + p->pic[r->item] - 1 : NULL;
-	struct ppc_head h;
 	int state = R_MISSING;
-	if (b && !ppc_head_read(b, (uint64_t)size, &h) && stamp_ok(&h, src)) {
-		if (h.flags & PPC_NONE) {
-			state = R_NONE;
-		} else if (!pp_img_from(&r->c.sel, b + PPC_HEAD, (size_t)size - PPC_HEAD) &&
-		           (r->c.sel.opaque || p->spec.mask_hash || p->spec.alpha || (r->item < p->n && p->lab[r->item]))) {
-			const struct pp_cover_spec *s = &p->spec;
-			const int fit = r->item < p->n ? item_fit(p, r->item) : s->fit;
-			int dh = s->side_h, dw = s->side_w;
-			r->c.fit = fit;
-			r->c.anchor = r->item < p->n ? item_anchor(p, r->item) : s->anchor;
-			if (fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)r->c.sel.w * dh * 2 + r->c.sel.h) / (2 * r->c.sel.h));
-			else if (fit == SHF_FIT_FIT || fit == SHF_FIT_CONTAIN) { /* the fitted picture at the side scale */
-				dw = (int)(((int64_t)r->c.sel.w * s->side_w * 2 + s->win_w) / (2 * s->win_w));
-				dh = (int)(((int64_t)r->c.sel.h * s->side_h * 2 + s->win_h) / (2 * s->win_h));
-			}
-			if (dw < 1) dw = 1;
-			if (dh < 1) dh = 1;
-			if (!pp_covers_shrink(&r->c.sel, dw, dh, &r->c.side) && pp_img_core(&r->c.sel) == 0 && pp_img_core(&r->c.side) == 0) {
-				state = R_READY;
-				r->c.state = PP_COVER_READY;
-				r->c.ready_ms = now_ms();
-			} else {
-				pp_img_free(&r->c.sel);
-				pp_img_free(&r->c.side);
-			}
-		} else {
-			pp_img_free(&r->c.sel);
-		}
-	}
-	free(b);
+	if (p && r->item < p->n)
+		state = read_cover(r->key, src, &p->spec, p->lab[r->item], item_fit(p, r->item), item_anchor(p, r->item), &r->c, &size);
+	else
+		size = -1;
 	if (pp_testlog)
 		pp_log_event("cover_read", "ok=%d state=%s bytes=%ld ms=%llu path=%s", state == R_READY, state == R_READY ? "ready" : state == R_NONE ? "none" : "missing",
 		             size, (unsigned long long)(now_ms() - t0), r->key);
@@ -1031,14 +1241,12 @@ static void make_parents(char *path)
 
 /* The system's "opened" now. Its folder is made here when the folder has a picture to make covers of: a system first
  * opened has its time from the start, so the size limit never takes it for the oldest. */
-static void touch_opened(const struct plan *p)
+static void touch_sys(const char *folder, const char *sys, int any)
 {
 	char root[PP_MEDIA_PATH], path[PP_MEDIA_PATH * 2];
-	snprintf(path, sizeof path, "%s/%s/%s/opened", cache_root(root, sizeof root), p->folder, p->sys);
+	snprintf(path, sizeof path, "%s/%s/%s/opened", cache_root(root, sizeof root), folder, sys);
 	int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
 	if (fd < 0 && errno == ENOENT) {
-		int any = 0;
-		for (int i = 0; i < p->n && !any; i++) any = p->pic[i] != 0;
 		if (!any) return;
 		make_parents(path);
 		fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
@@ -1047,6 +1255,238 @@ static void touch_opened(const struct plan *p)
 	futimens(fd, NULL);
 	close(fd);
 }
+
+static void touch_opened(const struct plan *p)
+{
+	int any = 0;
+	for (int i = 0; i < p->n && !any; i++) any = p->pic[i] != 0;
+	touch_sys(p->folder, p->sys, any);
+}
+
+/* ---- the home's carts (pp_covers_home_ask) ---- */
+
+/* The boot's read-ahead waits while home carts are asked for or under way (thread or UI, under g_lock). */
+static void home_readahead(void)
+{
+	const int want = g_nhome > 0 || g_home_running;
+	if (want == g_home_waiting) return;
+	g_home_waiting = want;
+	if (g_home_busy_hook) g_home_busy_hook(want);
+}
+
+/* The home's reads and jobs in prio order (under g_lock). */
+static void home_sort(void)
+{
+	for (int i = 1; i < g_nhome; i++)
+		for (int j = i; j > 0 && g_home[j - 1].prio > g_home[j].prio; j--) {
+			struct home_ask t = g_home[j];
+			g_home[j] = g_home[j - 1];
+			g_home[j - 1] = t;
+		}
+	for (int i = 1; i < g_nhwant; i++)
+		for (int j = i; j > 0 && g_hwant[j - 1].prio > g_hwant[j].prio; j--) {
+			struct home_want t = g_hwant[j];
+			g_hwant[j] = g_hwant[j - 1];
+			g_hwant[j - 1] = t;
+		}
+}
+
+/* One home cart (thread): its .ppc read as the Shelf reads it, then the cart made with it. *missing: the .ppc is
+ * missing or stale (a job's business). */
+static void do_home(const struct pp_covers_home *h, struct home_done *out, int *missing, long *size)
+{
+	uint64_t t0 = now_ms();
+	*size = -1;
+	home_done_init(out, h->tag, h->key, PP_HOME_PLAIN);
+	const int state = read_cover(h->key, h->src, &h->spec, h->lab, h->fit, h->anchor, &out->c, size);
+	*missing = state == R_MISSING;
+	if (state == R_READY && hl_compose(&h->parts, &out->c.sel, out->c.fit, out->c.anchor, &out->d.small, &out->d.big) == 0)
+		out->d.result = PP_HOME_LABEL;
+	out->d.read_ms = now_ms() - t0;
+	if (pp_testlog)
+		pp_log_event("cover_read", "ok=%d state=%s bytes=%ld ms=%llu home=1 path=%s", state == R_READY,
+		             state == R_READY ? "ready" : state == R_NONE ? "none" : "missing", *size, (unsigned long long)out->d.read_ms, h->key);
+}
+
+/* A home cart's cover to make (thread, under g_lock): its job waits with the cart's prio; a job waiting for the same
+ * cart is replaced. Its size folder into folder ("" when none waits: no room). */
+static void home_want(const struct pp_covers_home *h, int prio, long old, char *folder, size_t len)
+{
+	int at = -1;
+	for (int i = 0; i < g_nhwant && at < 0; i++)
+		if (g_hwant[i].h.tag == h->tag) at = i;
+	if (at < 0 && g_nhwant == HOME_MAX) return;
+	if (at < 0) at = g_nhwant++;
+	struct home_want *w = &g_hwant[at];
+	w->h = *h;
+	memset(&w->h.parts, 0, sizeof w->h.parts); /* a job needs none of the cart's pictures */
+	w->prio = prio;
+	w->old_bytes = old > 0 ? old : 0;
+	const struct pp_cover_spec *s = &h->spec;
+	if (shf_cache_folder(s->fit, s->anchor, s->win_w, s->win_h, s->max_aspect, s->mask_hash, s->radius, s->alpha, s->source,
+	                     w->folder, sizeof w->folder))
+		w->folder[0] = 0;
+	snprintf(folder, len, "%s", w->folder);
+	home_sort();
+}
+
+int pp_covers_home_ask(const struct pp_covers_home *h, int prio)
+{
+	pthread_mutex_lock(&g_lock);
+	int at = -1;
+	for (int i = 0; i < g_nhome && at < 0; i++)
+		if (g_home[i].h.tag == h->tag) at = i;
+	if (at < 0 && g_nhome == HOME_MAX) {
+		pthread_mutex_unlock(&g_lock);
+		return -1;
+	}
+	if (at < 0) at = g_nhome++;
+	g_home[at].h = *h;
+	g_home[at].prio = prio;
+	for (int i = 0; i < g_nhwant; i++) /* its job, if one waits: the read finds what is wanted now */
+		if (g_hwant[i].h.tag == h->tag) {
+			memmove(g_hwant + i, g_hwant + i + 1, (size_t)(g_nhwant - 1 - i) * sizeof *g_hwant);
+			g_nhwant--;
+			break;
+		}
+	if (g_home_running && g_home_running_tag == h->tag) g_home_running_dropped = 1; /* the read under way is the old ask's */
+	home_sort();
+	home_readahead();
+	pthread_cond_signal(&g_cond);
+	pthread_mutex_unlock(&g_lock);
+	start_thread();
+	return 0;
+}
+
+/* Index of tag in tags, -1 none. */
+static int tag_at(const uint32_t *tags, int n, uint32_t tag)
+{
+	for (int j = 0; j < n; j++)
+		if (tags[j] == tag) return j;
+	return -1;
+}
+
+void pp_covers_home_keep(const uint32_t *tags, int n)
+{
+	pthread_mutex_lock(&g_lock);
+	int k = 0;
+	for (int i = 0; i < g_nhome; i++) {
+		const int at = tag_at(tags, n, g_home[i].h.tag);
+		if (at < 0) continue;
+		g_home[i].prio = at;
+		g_home[k++] = g_home[i];
+	}
+	g_nhome = k;
+	k = 0;
+	for (int i = 0; i < g_nhwant; i++) {
+		const int at = tag_at(tags, n, g_hwant[i].h.tag);
+		if (at < 0) continue;
+		g_hwant[i].prio = at;
+		g_hwant[k++] = g_hwant[i];
+	}
+	g_nhwant = k;
+	if (g_home_running && tag_at(tags, n, g_home_running_tag) < 0) g_home_running_dropped = 1;
+	home_sort();
+	home_readahead();
+	pthread_mutex_unlock(&g_lock);
+}
+
+uint32_t pp_covers_key_hash(const char *key) { return key_hash(key); }
+
+int pp_covers_mask_known(uint32_t hash)
+{
+	pthread_mutex_lock(&g_lock);
+	const int known = mask_state(hash) != M_FREE;
+	pthread_mutex_unlock(&g_lock);
+	return known;
+}
+
+void pp_covers_mask_add(uint32_t hash, const uint8_t *alpha, int w, int h)
+{
+	if (!hash || !alpha || w <= 0 || h <= 0) return;
+	pthread_mutex_lock(&g_lock);
+	struct mask_ent *m = NULL;
+	for (int i = 0; i < MASKS && mask_state(hash) == M_FREE; i++) { /* a free one, else the oldest written */
+		struct mask_ent *t = &g_masks[i];
+		if (t->state == M_FREE) {
+			m = t;
+			break;
+		}
+		if (t->state != M_WAIT && (!m || t->added < m->added)) m = t;
+	}
+	uint8_t *copy = m ? malloc((size_t)w * (size_t)h) : NULL;
+	if (copy) {
+		memcpy(copy, alpha, (size_t)w * (size_t)h);
+		free(m->alpha);
+		*m = (struct mask_ent){ hash, w, h, M_WAIT, copy, now_ms() };
+		pthread_cond_signal(&g_cond);
+	}
+	pthread_mutex_unlock(&g_lock);
+	if (copy) start_thread();
+}
+
+/* A cover read for the home into the ring as the Shelf's (UI): in before any folder shows it, so drawn whole. */
+static void home_to_ring(struct home_done *h)
+{
+	const uint32_t hash = key_hash(h->key);
+	for (int k = 0; k < PP_COVERS_RING; k++)
+		if (g_ring[k].hash == hash && atomic_load(&g_ring[k].state) != R_FREE && !strcmp(g_ring[k].key, h->key)) return;
+	struct ring *r = ring_take();
+	if (!r) return;
+	snprintf(r->key, sizeof r->key, "%s", h->key);
+	r->hash = hash;
+	r->gen = -1;
+	r->item = -1;
+	r->c = h->c;
+	r->c.ready_ms = 0;
+	memset(&h->c, 0, sizeof h->c);
+	r->used = 0;
+	r->shown = 0;
+	r->pin = 0;
+	atomic_store_explicit(&r->state, R_READY, memory_order_release);
+}
+
+int pp_covers_home_take(struct pp_covers_home_done *out)
+{
+	pthread_mutex_lock(&g_lock);
+	if (!g_nhome_done) {
+		pthread_mutex_unlock(&g_lock);
+		return 0;
+	}
+	struct home_done h = g_home_done[0];
+	memmove(g_home_done, g_home_done + 1, (size_t)--g_nhome_done * sizeof *g_home_done);
+	pthread_mutex_unlock(&g_lock);
+	if (h.c.state == PP_COVER_READY) home_to_ring(&h);
+	pp_img_free(&h.c.sel);
+	pp_img_free(&h.c.side);
+	*out = h.d;
+	return 1;
+}
+
+void pp_covers_home_cancel(void)
+{
+	pthread_mutex_lock(&g_lock);
+	g_nhome = 0;
+	g_nhwant = 0;
+	while (g_home_running) pthread_cond_wait(&g_home_cond, &g_lock);
+	for (int i = 0; i < g_nhome_done; i++) home_done_free(&g_home_done[i]);
+	g_nhome_done = 0;
+	home_readahead();
+	pthread_mutex_unlock(&g_lock);
+}
+
+int pp_covers_home_busy(void)
+{
+	pthread_mutex_lock(&g_lock);
+	const int jobs = g_nhwant || (g_out.id >= 0 && g_out.home); /* to make, or under way */
+	const int busy = g_nhome || g_home_running || g_nhome_done || jobs;
+	pthread_mutex_unlock(&g_lock);
+	return busy;
+}
+
+void pp_covers_home_bytes(size_t bytes) { g_home_bytes = bytes; }
+
+void pp_covers_home_hook(void (*busy)(int busy)) { g_home_busy_hook = busy; }
 
 static void *thread_main(void *arg)
 {
@@ -1078,6 +1518,39 @@ static void *thread_main(void *arg)
 			pthread_mutex_lock(&g_lock);
 			continue;
 		}
+		if (!idle && g_nhome && g_nhome_done < HOME_DONE_MAX) { /* the home's carts: after the Shelf's reads */
+			static struct home_ask h;
+			static struct home_done done;
+			h = g_home[0];
+			memmove(g_home, g_home + 1, (size_t)--g_nhome * sizeof *g_home);
+			g_home_running = 1;
+			g_home_running_tag = h.h.tag;
+			g_home_running_dropped = 0;
+			pthread_mutex_unlock(&g_lock);
+			int missing;
+			long size;
+			do_home(&h.h, &done, &missing, &size);
+			pthread_mutex_lock(&g_lock);
+			g_home_running = 0;
+			/* A read for a cart that has left the screen or been asked again since: its result goes. */
+			const int dropped = g_home_running_dropped, job = !dropped && missing && h.h.src[0];
+			char folder[96] = "";
+			if (job) home_want(&h.h, h.prio, size, folder, sizeof folder); /* made by a job, then read again */
+			else if (!dropped) g_home_done[g_nhome_done++] = done;
+			home_readahead();
+			if (dropped) home_done_free(&done);
+			if (job && folder[0]) { /* its system's time in the cache (the size limit's order), as a folder shown */
+				pthread_mutex_unlock(&g_lock);
+				touch_sys(folder, h.h.sys, 1);
+				pthread_mutex_lock(&g_lock);
+			}
+			pthread_cond_broadcast(&g_home_cond);
+			atomic_store(&g_news, 1);
+			pthread_mutex_unlock(&g_lock);
+			pp_worker_wake_ui();
+			pthread_mutex_lock(&g_lock);
+			continue;
+		}
 		if (!idle && p && !g_usage_loaded) {
 			pthread_mutex_unlock(&g_lock);
 			usage_load();
@@ -1089,6 +1562,20 @@ static void *thread_main(void *arg)
 			pthread_mutex_unlock(&g_lock);
 			touch_opened(p);
 			pthread_mutex_lock(&g_lock);
+			continue;
+		}
+		struct mask_ent *m = NULL;
+		for (int i = 0; i < MASKS && !idle && !m; i++)
+			if (g_masks[i].state == M_WAIT) m = &g_masks[i];
+		if (m) { /* a home job's mask (pp_covers_mask_add): its slot is the thread's while it waits */
+			char path[PP_MEDIA_PATH];
+			mask_file(m->hash, path, sizeof path);
+			pthread_mutex_unlock(&g_lock);
+			const int ok = write_mask_file(path, m->alpha, m->w, m->h) == 0;
+			pthread_mutex_lock(&g_lock);
+			m->state = ok ? M_DONE : M_FAILED;
+			free(m->alpha);
+			m->alpha = NULL;
 			continue;
 		}
 		if (!idle && p && p->mask && !atomic_load(&p->mask_ready)) {
