@@ -9642,8 +9642,13 @@ class TestShelf(Base):
         out = self.go(self.open_system({"GBA"}, "GBA") + "sleep 500\nwaitshelf\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"},
                       timeout=30)
         self.assertNotIn("cover_cache_limit", out)
-        # Said at the start and again after the write that added Alpha's cover; nothing in between.
-        self.assertIn(len(self.lines(out, "cover_cache_full")), (1, 2), out)
+        # Said at the start (again for each new plan of the folder, as many as a busy host's start makes) and again
+        # after the write that added Alpha's cover; then quiet: not a line a pass.
+        full = [i for i, l in enumerate(out.splitlines()) if " cover_cache_full " in l]
+        write = [i for i, l in enumerate(out.splitlines()) if " cover_cache result=ok " in l]
+        self.assertTrue(full and write and full[0] < write[0], out)
+        self.assertEqual(len([i for i in full if i > write[-1]]), 1, out)
+        self.assertLess(len(full), 6, out)
         self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "Alpha.ppc")))
 
     def test_files_deleting_or_renaming_a_game_or_its_picture_removes_its_cover(self):
