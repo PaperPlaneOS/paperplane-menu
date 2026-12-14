@@ -243,6 +243,8 @@ shelf.launch.ms = 200
 shelf.launch.ease = in
 shelf.return = eject
 shelf.return.ms = 220
+# Opening a system's games from the home screen: its cart grows into the Shelf's selected cart.
+shelf.open = zoom
 frame.PS.launch = zoom
 frame.PS.return = none
 frame.SEGACD.launch = zoom

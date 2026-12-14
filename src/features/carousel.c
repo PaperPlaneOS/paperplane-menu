@@ -864,6 +864,8 @@ static void icon(const struct cr_item *item, int cx, int cy, int big, int op)
 
 /* The row with sel at its place, moved right by off pixels: each entry's icon at the selected size as far as it is
  * at that place (a step away or more: none), at the other size for the rest; the larger ones drawn last. */
+static int g_hide_sel; /* cr_hide_selected */
+
 static void row(const struct cr_item *it, int n, int sel, int off, float start)
 {
 	const int step = step_px(), at = X(THM_HOME_ROW_X), cy = Y(THM_HOME_ROW_Y);
@@ -872,6 +874,7 @@ static void row(const struct cr_item *it, int n, int sel, int off, float start)
 	for (int pass = 0; pass < 2; pass++)
 		for (int k = -left; k <= right; k++) {
 			if (n < left + right + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
+			if (k == 0 && g_hide_sel) continue;
 			int cx = at + k * step + off, d = abs(cx - at);
 			int big = d >= step ? 0 : 256 - d * 256 / step; /* how much of the selected size */
 			if (pass == 0) icon(&it[wrap(sel + k, n)], cx, cy, 0, 256 - big);
@@ -1095,6 +1098,28 @@ void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv,
 	}
 	help(ch);
 	bars(ch);
+}
+
+void cr_hide_selected(int on) { g_hide_sel = on ? 1 : 0; }
+
+const struct pp_img *cr_selected_icon(const struct cr_item *it, int n, int sel, const struct cr_move *mv, int *cx, int *cy)
+{
+	if (!ready_theme() || !row_layout() || n <= 0 || sel < 0 || sel >= n || !g_shown) return NULL;
+	struct entry *e = ready(key_of(&it[sel])), *d;
+	if (!e || fade_of(e) < 256) return NULL;
+	const struct pp_img *a = e->label_sel.px && label_fade(e) >= 256 ? &e->label_sel : &e->icon_sel;
+	if (!a->px) { /* none of its own: the theme's fallback, as row() draws it */
+		if (!(d = ready(THM_DEFAULT_KEY)) || !d->icon_sel.px) return NULL;
+		a = &d->icon_sel;
+	}
+	int off = 0;
+	if (mv) {
+		float p = cr_ease(mv->t), f = (float)step_px() * mv->start * (1 - p);
+		off = (int)(f + (f >= 0 ? 0.5f : -0.5f));
+	}
+	*cx = X(THM_HOME_ROW_X) + off;
+	*cy = Y(THM_HOME_ROW_Y);
+	return a;
 }
 
 /* ---- host tests ---- */

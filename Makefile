@@ -46,7 +46,7 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
 SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/covers.c src/features/uisound.c src/features/screensaver.c
 # The systems grid, the icons, the colour roles and a theme's values, after that. List view
 # and the first frame never run the grid or the icons.
-SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c src/features/homelabel.c
+SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c src/features/shelf_zoom.c src/features/openzoom.c src/features/homelabel.c
 # Button hints in two colours (src/core/hints.h): every footer after the first frame, whose footer is
 # an empty bar. The chrome every screen shares after the first frame (src/core/chrome.h): bars, rows, background.
 SRC_HINTS = src/core/hints.c src/core/chrome.c
@@ -108,7 +108,7 @@ UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c t
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/themes_dir_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
-  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
+  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/features/themes_dir.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)

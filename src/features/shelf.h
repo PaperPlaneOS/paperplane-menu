@@ -70,6 +70,40 @@ void shelf_return_arm(const struct shelf_view *v);
 void shelf_return_end(void);
 void shelf_return_start(void);
 
+/* The opening zoom (shelfv.h SHF_OPEN_ZOOM; ui.c runs it, and the exit back to the home): the home's selected cart
+ * grows into the Shelf's selected cart while the rest of the screen cross-fades and, around the landing, the side
+ * carts fade in. shelf_open_hide: what shelf_draw leaves out (every cart: the screen the zoom fades to; the selected
+ * cart: the side carts' screen, its side covers in by then drawn whole from then on). shelf_open_begin: the zoom runs
+ * (pack pictures drawn whole; the selected cart bare, without its default label, while its cover may still come; its
+ * cover's fade over label_ms). shelf_open_label: that fade from t0 (0, as at the begin: from when the cover came in).
+ * shelf_open_prepare: the flat pictures of the side carts the landing frame shows (SHELF_PREP_SIDES), or of what the
+ * Shelf at rest makes ahead for a move (SHELF_PREP_AHEAD), one a call (1: one made, 0: none left to make), so the
+ * landing frame's drawing has none to make. shelf_open_end: the hand-over (landed: the last frame was the landing
+ * frame, made from the side carts' screen; else the Shelf is drawn now): pack pictures and the selected cover in by now
+ * drawn whole, the side covers as the side carts' screen showed them, one that came after it fading in from now. */
+enum { SHELF_OPEN_SHOW, SHELF_OPEN_HIDE_ALL, SHELF_OPEN_HIDE_SEL };
+enum { SHELF_PREP_SIDES, SHELF_PREP_AHEAD };
+void shelf_open_hide(int what);
+void shelf_open_begin(int label_ms);
+void shelf_open_label(uint64_t t0);
+int shelf_open_prepare(const struct shelf_view *v, int what);
+void shelf_open_end(int landed);
+/* What the Shelf's first frame needs, asked for now (no drawing): the carts reaching the screen at rest, how many
+ * have their cover in or none to wait for, the selected one's cover state (covers.h PP_COVER_*; a folder NONE) and
+ * when it came in, and whether every pack picture the view draws is in. */
+struct shelf_open_probe { int on_screen, in, sel_state; uint64_t sel_ready_ms; int pictures_in; };
+void shelf_open_probe(const struct shelf_view *v, struct shelf_open_probe *p);
+/* What the last shelf_draw drew with, as shelf_open_probe says it: every pack picture it asked for in, the selected
+ * cover's state. A screen drawn with these is out of date once the probe says otherwise. */
+void shelf_open_drawn(int *pictures_in, int *sel_state);
+/* The selected cart at rest: its box (bare: as without its cover, a natural cover's own width not taken). */
+void shelf_open_rest(const struct shelf_view *v, int bare, int *x, int *y, int *w, int *h);
+/* The selected cart as one premultiplied picture at its rest place (*x, *y): bare, or with its cover (or its default
+ * label for a game without one) whole. 0, or -1: a picture it draws is not in yet, its cover may still come, or no
+ * memory. */
+struct pp_img;
+int shelf_open_flat(const struct shelf_view *v, int bare, struct pp_img *out, int *x, int *y);
+
 /* Pure, for the tests: the easing of shelf.launch.ease (shelfv.h SHF_EASE_*) at t in 0..1. */
 float shelf_ease(int ease, float t);
 

@@ -40,6 +40,8 @@ static void sample(struct shf_values *s)
 	v[SHF_LAUNCH_EASE] = SHF_EASE_IN;
 	v[SHF_RETURN] = SHF_RETURN_EJECT;
 	v[SHF_RETURN_MS] = 220;
+	v[SHF_OPEN] = SHF_OPEN_ZOOM;
+	v[SHF_OPEN_MS] = 250;
 	v[SHF_SLOT_Y] = SHF_AUTO;
 	v[SHF_SLOT] = SHF_SLOT_BACK | SHF_SLOT_FRONT;
 	v[SHF_SLOT_H] = 52;
@@ -97,6 +99,8 @@ static void slot_without_key(struct shf_values *s) { s->ent[2].slot_key[0] = 0; 
 static void slot_height(struct shf_values *s) { s->v[SHF_SLOT_H] = 0; }
 static void slot_above_bottom(struct shf_values *s) { s->v[SHF_SLOT_Y] = SHF_SLOT_BOTTOM - 1; }
 static void launch_slow(struct shf_values *s) { s->v[SHF_LAUNCH_MS] = SHF_LAUNCH_MS_MAX + 1; }
+static void open_word(struct shf_values *s) { s->v[SHF_OPEN] = SHF_OPEN_COUNT; }
+static void open_fast(struct shf_values *s) { s->v[SHF_OPEN_MS] = SHF_OPEN_MS_MIN - 1; }
 static void bad_key(struct shf_values *s) { snprintf(s->ent[0].label_key, SHF_KEY, "G-A"); }
 static void half_shape(struct shf_values *s) { s->ent[2].e[SHF_E_SHAPE_H] = 0; }
 static void no_entries(struct shf_values *s) { s->n = 0; }
@@ -204,6 +208,8 @@ void test_shelfv(void)
 	CHECK(refused_with(slot_above_bottom));
 	CHECK(refused_with(source_word));
 	CHECK(refused_with(launch_slow));
+	CHECK(refused_with(open_word));
+	CHECK(refused_with(open_fast));
 	CHECK(refused_with(bad_key));
 	CHECK(refused_with(half_shape));
 	CHECK(refused_with(no_entries));

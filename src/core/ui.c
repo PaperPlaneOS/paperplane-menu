@@ -24,6 +24,7 @@
 #include "media.h"
 #include "media_proto.h"
 #include "nav.h"
+#include "openzoom.h"
 #include "testlog.h"
 #include "theme.h"
 #include "theme_picker.h"
@@ -1426,6 +1427,8 @@ int pp_ui_animating(void)
 		g_abm.active = 0;
 		return pp_sw_animating();
 	}
+	if (shelf_on() && oz_open_animating() >= 0) return oz_open_animating();
+	if (oz_close_animating() >= 0) return oz_close_animating();
 	if (shelf_on()) return shelf_animating();
 	if (!art_view()) { /* another screen: a move left behind stops (a system opened, Settings, a game) */
 		g_abm.active = 0;
@@ -1736,6 +1739,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
 {
 	screen_layout();
+	if (b != B_VOLUP && b != B_VOLDOWN) oz_end("key"); /* a Shelf's opening zoom or its exit: the screen it goes to at once, then the key acts */
 	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
 	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
 		ui.banner[0] = 0; /* any key clears it, and still acts */
@@ -1820,6 +1824,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	case B_L2: jump_letter(-1); break;
 	case B_R2: jump_letter(1); break;
 	case B_B:
+		/* A system's Shelf back to the home's row: the exit (the Shelf as it is, first). */
+		if (ui.depth == 1 && shelf_on() && ui.overlay == OV_NONE && !ui.launching[0] && home_view() == HV_ROW) oz_close_begin(ui.stack[0]);
 		if (ui.depth > 0) ui.depth--;
 		break;
 	case B_A:
@@ -1831,7 +1837,10 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		view_cursor(&sel, &top);
 		if (ui.depth == 0) {
 			if (*sel >= pp_startup.n_systems) open_settings();
-			else open_dir(pp_startup.systems[*sel]);
+			else {
+				if (b == B_A) oz_open_begin(pp_startup.systems[*sel]); /* the home as it is, before the folder opens */
+				open_dir(pp_startup.systems[*sel]);
+			}
 			break;
 		}
 		struct pp_dir *d = ui.stack[ui.depth - 1];
@@ -1859,6 +1868,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 int pp_ui_f_released(void)
 {
 	screen_layout();
+	oz_end("key"); /* a Shelf's opening zoom or its exit: ended first, as by any key */
 	if (pp_sw_active()) {
 		pp_sw_close();
 		pp_log_event("switcher_close", "why=f");
@@ -2131,8 +2141,13 @@ static void draw_artbook(void)
 	)
 		g_abm.active = 0;
 	struct cr_move mv = { g_abm.from, g_abm.start, ab_t() };
-	home_labels(n, ui.sys_sel);
+	if (!oz_capturing()) home_labels(n, ui.sys_sel);
 	cr_draw(it, n, ui.sys_sel, g_abm.active ? &mv : NULL, &ch);
+	if (oz_capturing()) { /* the opening zoom's or the exit's capture of the home: its selected icon */
+		int cx = 0, cy = 0;
+		const struct pp_img *icon = cr_selected_icon(it, n, ui.sys_sel, g_abm.active ? &mv : NULL, &cx, &cy);
+		oz_captured(icon, cx, cy);
+	}
 	/* Test boots: the pack's values read, when this screen first had all it shows, and when every entry's
 	 * pictures were in. */
 	if (cr_state() == CR_READY && !g_ab_logged_theme) {
@@ -2701,6 +2716,7 @@ static void shelf_plan(const struct shelf_view *v)
 
 static void shelf_left(void)
 {
+	oz_shelf_left();
 	if (!g_plan.d) return;
 	home_label_again(g_plan.d);
 	g_plan.d = NULL;
@@ -2708,13 +2724,17 @@ static void shelf_left(void)
 	shelf_reset();
 }
 
+static int shelf_plan_ok(const struct pp_dir *d);
 static void draw_shelf(void)
 {
 	struct shelf_view v;
 	if (g_plan.d && g_plan.d != ui.stack[ui.depth - 1]) shelf_left(); /* another folder, with no other screen between */
 	shelf_view_of(&v);
 	shelf_plan(&v);
+	const struct pp_dir *d = ui.stack[ui.depth - 1];
+	oz_shelf_before(&v, d, g_plan.d == d);
 	shelf_draw(&v);
+	oz_shelf_after(&v, d, shelf_plan_ok(d)); /* its covers read first, its test-boot lines */
 	draw_footer(ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS) : pp_tr(LIST_HINTS));
 }
 
@@ -2793,12 +2813,58 @@ int pp_ui_shelf_settled(void)
 		return 0;
 	}
 	if (!shelf_on()) return 1;
+	if (oz_open_running()) return oz_open_settled(); /* the zoom: not before its end, unless held (host tests) */
 	cr_chrome_request();
 	/* The folder's media index in and the plan made from it: until then the covers have no pictures to be made from. */
 	const struct pp_dir *d = ui.stack[ui.depth - 1];
 	const int media = atomic_load(&d->media_ready);
 	if (d->list.media_dirs && (!media || g_plan.media != media)) return 0;
 	return g_plan.d == d && cr_chrome_ready() && shelf_pictures_in() && !shelf_animating() && pp_covers_settled();
+}
+
+/* The folder's plan made from its media index (none needed: made): until then its covers have no pictures. */
+static int shelf_plan_ok(const struct pp_dir *d)
+{
+	const int media = atomic_load(&d->media_ready);
+	return g_plan.d == d && (!d->list.media_dirs || (media && g_plan.media == media));
+}
+
+/* ---- what the opening zoom and its exit need of the menu's state (openzoom.h) ---- */
+
+void oz_host_view(struct shelf_view *v) { shelf_view_of(v); }
+
+int oz_host_plan_ok(const struct pp_dir *d) { return shelf_plan_ok(d); }
+
+const struct pp_dir *oz_host_shelf(void) { return ui.depth == 1 && shelf_on() ? ui.stack[0] : NULL; }
+
+int oz_host_home_row(void) { return ui.depth == 0 && art_view() && home_view() == HV_ROW; }
+
+const struct pp_img *oz_host_home_icon(int *cx, int *cy)
+{
+	struct cr_item it[PP_MAX_SYSTEMS + 1];
+	char counts[PP_MAX_SYSTEMS][24];
+	const int n = artbook_items(it, counts);
+	return cr_selected_icon(it, n, ui.sys_sel, NULL, cx, cy);
+}
+
+int oz_host_home_label(struct pp_dir *d, const struct pp_img *cover, int fit, int anchor, int make)
+{
+	int i = -1;
+	for (int k = 0; k < pp_startup.n_systems && i < 0; k++)
+		if (pp_startup.systems[k] == d) i = k;
+	if (i < 0 || !cover->px || !home_labels_on()) return 0;
+	struct pp_covers_home h;
+	if (home_label_ask_of(i, &h) != 1) return 0;
+	if (g_hl[i].state == HL_SHOWN && !strcmp(g_hl[i].key, h.key) && cr_has_label(d->sys->folder)) return 0; /* shown */
+	if (!make) return 1;
+	struct pp_img small, big;
+	if (hl_compose(&h.parts, cover, fit, anchor, &small, &big)) return 0;
+	pp_covers_home_bytes(cr_label(d->sys->folder, &small, &big, 0));
+	snprintf(g_hl[i].key, sizeof g_hl[i].key, "%s", h.key);
+	g_hl[i].state = HL_SHOWN;
+	g_hl[i].shown_any = 1;
+	g_hl[i].sig = home_label_sig(d);
+	return 1;
 }
 
 void pp_ui_art_rect(int *x, int *y, int *w, int *h)
@@ -3378,6 +3444,7 @@ void pp_ui_draw(void)
 	roles_in_force();
 	chrome_sync();
 	if (!shelf_on() && !ui.launching[0]) shelf_left(); /* the cover cache's queue is the folder on show's */
+	if (oz_draw()) return; /* a frame of a Shelf's opening zoom or of its exit */
 	if (pp_sw_exit_running()) { /* leaving Recent games for a game: the zoom or the fade */
 		pp_sw_exit_draw();
 		return;

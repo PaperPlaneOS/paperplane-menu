@@ -14,6 +14,7 @@ const char *const shf_words_launch[SHF_LAUNCH_COUNT] = { "fade", "insert", "zoom
 const char *const shf_words_dir[SHF_DIR_COUNT] = { "down", "up" };
 const char *const shf_words_ease[SHF_EASE_COUNT] = { "linear", "in", "out", "in-out" };
 const char *const shf_words_return[SHF_RETURN_COUNT] = { "none", "eject" };
+const char *const shf_words_open[SHF_OPEN_COUNT] = { "none", "zoom" };
 const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "label, boxart", "boxart, label" };
 const char *const shf_words_align[SHF_ALIGN_COUNT] = { "centre", "left" };
 const char *const shf_words_text_role[SHF_ROLE_COUNT] = { "text", "text_dim", "background", "panel", "accent", "selected_text" };
@@ -103,6 +104,7 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		{ SHF_RETURN_MS, SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX }, { SHF_SLOT_Y, SHF_SLOT_BOTTOM, 8192 },
 		{ SHF_SLOT, 0, SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_SLOT_PLUGGED }, { SHF_SLOT_H, 0, 8192 },
 		{ SHF_SOURCE, 0, SHF_SOURCE_COUNT - 1 }, { SHF_NEAREST, 0, 1 },
+		{ SHF_OPEN, 0, SHF_OPEN_COUNT - 1 }, { SHF_OPEN_MS, SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX },
 	};
 	for (unsigned i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
 		int32_t v = s->v[ranges[i].k];

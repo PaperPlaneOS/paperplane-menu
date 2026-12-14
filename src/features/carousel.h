@@ -101,6 +101,12 @@ void cr_text_size(int large);
  * values are read; the background and the clock and status bars only until the first screen's visible pictures are
  * in (cr_shown). */
 void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv, const struct cr_chrome *ch);
+/* The row view (a Shelf's opening zoom, ui.c): cr_hide_selected(1) leaves the selected entry's icon out of cr_draw;
+ * cr_selected_icon gives that icon at its selected size as it is drawn with it[sel] selected at rest (mv NULL) or in a
+ * move, and its centre (*cx, *cy), or NULL (another view, or not in or still fading in). UI thread. */
+struct pp_img;
+void cr_hide_selected(int on);
+const struct pp_img *cr_selected_icon(const struct cr_item *it, int n, int sel, const struct cr_move *mv, int *cx, int *cy);
 /* 1 when every picture and font sel's screen shows is in (or known missing); *all when every entry's is. */
 int cr_ready(const struct cr_item *it, int n, int sel, int *all);
 /* The first screen is up: its visible pictures were in (before, cr_draw draws the background and bars only;

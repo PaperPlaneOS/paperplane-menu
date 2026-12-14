@@ -29,6 +29,24 @@ static int g_hide;            /* shelf_motion_hide */
 static int g_pending;         /* a picture this frame asked for is not in yet */
 static int g_stale = 1;       /* no frame drawn since the view or the selection changed */
 static int g_no_text;         /* a cart crossing sizes, drawn at the size that is not the larger share: no text */
+static int g_bare;            /* a cart drawn without its cover or default label (the opening zoom's bare cart) */
+static int g_flat_whole;      /* a cover drawn whole, whatever its fade (the opening zoom's labelled cart) */
+
+/* The opening zoom (shelf.open = zoom, ui.c): what shelf_draw leaves out while it runs, and how its covers fade. */
+static struct {
+	int hide;              /* SHELF_OPEN_HIDE_ALL, SHELF_OPEN_HIDE_SEL or SHELF_OPEN_SHOW */
+	int opening;           /* the zoom runs: pack pictures drawn whole; the selected cart bare under a cover not in or
+	                          fading in (never its default label while a cover may still come) */
+	uint64_t label_t0;     /* the selected cover's fade while it runs: from here (0: from when it came in) */
+	int label_ms;          /* over this (shelf_open_begin) */
+	uint64_t whole_before; /* the side carts' screen (and their flat pictures) last made: side covers in by then whole */
+	uint64_t handover;     /* the hand-over: pack pictures and the selected cover in by then whole; a side cover that
+	                          came after the side carts' screen fades in from here (it showed its default label) */
+} g_open;
+static int g_sel_cart;        /* the cart being drawn is the selected one at rest */
+/* What the last shelf_draw drew with (shelf_open_drawn): every pack picture it asked for in, the selected cover's state
+ * (covers.h PP_COVER_*; PP_COVER_WAIT when it drew no selected cart, as shelf_open_probe says). */
+static struct { int pictures_in, sel_state; } g_drawn;
 
 /* The cart a motion moves: where it is at rest and what it is made of. */
 static struct motion {
@@ -177,13 +195,31 @@ static const struct pp_img *pack_pic(const char *fmt, const char *key, const cha
 	return in == 1 ? p : NULL;
 }
 
-/* How far a picture that came in at ready has faded in, 0..256 (0 ready: in before, whole). */
-static int fade(uint64_t ready, int ms)
+/* How far something that came in at ready has faded in over ms, 0..256 (0 ready: in before, whole). */
+static int fade_from(uint64_t ready, int ms)
 {
 	if (!ready || ms <= 0 || g_frame_ms >= ready + (uint64_t)ms) return 256;
 	g_fading = 1;
 	if (g_frame_ms <= ready) return 0; /* came in on the loader's thread after this frame's time was taken */
 	return (int)((g_frame_ms - ready) * 256 / (uint64_t)ms);
+}
+
+/* A pack picture's fade: whole while the opening zoom runs and when in by its hand-over. */
+static int fade(uint64_t ready, int ms) { return ready <= g_open.handover ? 256 : fade_from(ready, ms); }
+static int pic_fade(uint64_t ready, int ms) { return g_open.opening ? 256 : fade(ready, ms); }
+
+/* A cover's fade (ready: covers.h). The opening zoom's selected cover by the zoom's own timing (shelf_open_label),
+ * whole once in by the hand-over; the side covers whole when in by the side carts' screen's last making, and one that
+ * came between that and the hand-over from the hand-over (it showed its default label until then). */
+static int cover_fade(const struct pp_cover *cv, int ms)
+{
+	uint64_t r = cv->ready_ms;
+	if (!r) return 256;
+	if (g_sel_cart && g_open.opening) return fade_from(g_open.label_t0 ? g_open.label_t0 : r, g_open.label_ms);
+	if (g_sel_cart && r <= g_open.handover) return 256;
+	if (r <= g_open.whole_before) return 256;
+	if (r <= g_open.handover) r = g_open.handover;
+	return fade_from(r, ms);
 }
 
 /* ---- one cart ---- */
@@ -214,7 +250,7 @@ static void cart_of(const struct shelf_view *v, int i, int z, struct cart *c)
 	if (!c->framed && x[SHF_E_FIT] == SHF_FIT_NATURAL) {
 		/* Its own width once in; until then the system's shape, else square. */
 		const struct pp_img *lab;
-		if (c->cover && c->cover->state == PP_COVER_READY) c->win_w = z ? c->cover->side.w : c->cover->sel.w;
+		if (c->cover && c->cover->state == PP_COVER_READY && !g_bare) c->win_w = z ? c->cover->side.w : c->cover->sel.w;
 		else if (!c->is_dir && (lab = pack_pic(THM_ITEM_LABEL, c->e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL)) &&
 		         lab->h == c->win_h && lab->w <= c->win_w)
 			c->win_w = lab->w; /* the default label's own shape */
@@ -391,7 +427,7 @@ static void draw_layers(const struct shelf_view *v, const struct cart *c, int x,
 	uint64_t fr = 0;
 	if (c->framed) {
 		const struct pp_img *f = pack_pic(THM_ITEM_FRAME, c->e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, &fr);
-		if (f) pp_img_over(f, x, y, op * fade(fr, v->fade_in_ms) / 256);
+		if (f) pp_img_over(f, x, y, op * pic_fade(fr, v->fade_in_ms) / 256);
 	} else if (sv->v[SHF_BORDER]) {
 		const int b = sv->v[SHF_BORDER];
 		put_fill(x, y, c->w, b, ROLE.border, op);
@@ -401,14 +437,23 @@ static void draw_layers(const struct shelf_view *v, const struct cart *c, int x,
 	}
 	g_spans = cart_spans(c->e, z, c->framed, c->win_w, c->win_h);
 	const struct pp_cover *cv = c->cover;
-	const int ready = cv && cv->state == PP_COVER_READY;
-	const int f = ready ? fade(cv->ready_ms, v->fade_in_ms) : 0;
-	if (f < 256) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
+	const int ready = cv && cv->state == PP_COVER_READY && !g_bare;
+	const int f = !ready ? 0 : g_flat_whole ? 256 : cover_fade(cv, v->fade_in_ms);
+	/* Bare: no default label under the cover (framed: the frame's own label area; a bare cart: its label picture
+	 * without text). While the opening zoom runs, its selected game is drawn so while it may still get its cover. */
+	const int bare = g_bare || (g_open.opening && g_sel_cart && cv && cv->state != PP_COVER_NONE);
+	if (f < 256 && !bare) draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
+	else if (f < 256 && !c->framed) {
+		const int keep = g_no_text;
+		g_no_text = 1;
+		draw_label(sv, c->e, z, v->sys, c->name, c->shown, c->is_dir, wx, wy, c->win_w, c->win_h, op);
+		g_no_text = keep;
+	}
 	if (ready) draw_cover_in(z ? &cv->side : &cv->sel, cv->fit, cv->anchor, wx, wy, c->win_w, c->win_h, op * f / 256);
 	g_spans = NULL;
 	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) { /* over the cover: a window's rim, a shine */
 		const struct pp_img *o = pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, &fr);
-		if (o) pp_img_over(o, x, y, op * fade(fr, v->fade_in_ms) / 256);
+		if (o) pp_img_over(o, x, y, op * pic_fade(fr, v->fade_in_ms) / 256);
 	}
 }
 
@@ -524,8 +569,8 @@ static const struct pp_img *flat_of(const struct shelf_view *v, const struct car
 	if (!ready && !c->is_dir) pack_pic(THM_ITEM_LABEL, c->e->label_key, size, NULL);
 	const int missing = g_pending;
 	g_pending = pending | missing;
-	if (missing || !f || fade(fr, v->fade_in_ms) < 256 || (o && fade(orr, v->fade_in_ms) < 256) ||
-	    (ready && fade(cv->ready_ms, v->fade_in_ms) < 256))
+	if (missing || !f || pic_fade(fr, v->fade_in_ms) < 256 || (o && pic_fade(orr, v->fade_in_ms) < 256) ||
+	    (ready && cover_fade(cv, v->fade_in_ms) < 256))
 		return NULL;
 	const void *cover = ready ? (const void *)(z ? cv->side.px : cv->sel.px) : NULL;
 	uint32_t key = fnv_add(2166136261u, v->sys, strlen(v->sys));
@@ -691,6 +736,7 @@ int shelf_moves(void)
 void shelf_reset(void)
 {
 	flats_drop();
+	memset(&g_open, 0, sizeof g_open);
 	g_stale = 1;
 	g_mv.active = 0;
 	g_mo.on = 0;
@@ -745,33 +791,56 @@ static int return_offset(void)
 }
 
 /* At rest, the flat pictures the next move by one draws: the selected cart and its neighbours crossing sizes, each
- * size with and without a default label's text (the move draws the size that is not the larger share without it). */
-static void flats_ahead(const struct shelf_view *v)
+ * size with and without a default label's text (the move draws the size that is not the larger share without it).
+ * one: stop once one is made (shelf_open_prepare). 1 when one was made. */
+static int flats_ahead(const struct shelf_view *v, int one)
 {
 	struct cart c;
-	for (int k = -1; k <= 1; k++) {
+	int made = 0;
+	for (int k = -1; k <= 1 && !(one && made); k++) {
 		const int i = v->sel + k;
 		if (i < 0 || i >= v->n) continue;
-		for (int z = 0; z < 2; z++) {
+		for (int z = 0; z < 2 && !(one && made); z++) {
 			if (k && z) continue; /* a neighbour's side size is on the screen already */
 			cart_of(v, i, z, &c);
 			if (!c.e || !c.framed) continue;
-			for (int t = 0; t < 2; t++) {
+			for (int t = 0; t < 2 && !(one && made); t++) {
+				const int budget = g_flat_budget;
 				g_no_text = t;
 				flat_of(v, &c);
+				made |= g_flat_budget < budget;
 			}
 		}
 	}
 	g_no_text = 0;
+	return made;
+}
+
+/* The system's and the folders' pictures at both sizes, asked for. */
+static void ask_pictures(const struct shelf_view *v)
+{
+	const char *keys[2] = { v->sys, SHF_FOLDER_KEY };
+	for (int k = 0; k < 2; k++) {
+		const struct shf_entry *e = shf_entry(v->sv, keys[k]);
+		for (int z = 0; e && z < 2; z++) {
+			pack_pic(THM_ITEM_FRAME, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+			pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+			if (e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+			if (e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
+		}
+	}
 }
 
 void shelf_draw(const struct shelf_view *v)
 {
 	g_frame_ms = ms_now();
+	if (g_open.hide == SHELF_OPEN_HIDE_SEL && g_open.opening) g_open.whole_before = g_frame_ms; /* the side carts' screen */
 	g_flat_budget = g_mv.active || g_mo.ret == 2 ? 1 : FLATS_KEPT;
 	g_fading = 0;
 	g_pending = 0;
 	g_stale = 0;
+	g_drawn.pictures_in = 0;
+	g_drawn.sel_state = PP_COVER_WAIT;
 	if (!v->sv || v->n <= 0) return;
 	const struct shf_values *sv = v->sv;
 	struct shf_geo g;
@@ -780,18 +849,7 @@ void shelf_draw(const struct shelf_view *v)
 	const struct pp_img *back, *front, *plugged;
 	slot_pics(v, &back, &front, &plugged);
 	/* Armed: the cart is in the slot (the screen drawn while the game runs, and the menu's first frame after it). */
-	{ /* the system's and the folders' pictures at both sizes, asked for at once: a move never waits for them */
-		const char *keys[2] = { v->sys, SHF_FOLDER_KEY };
-		for (int k = 0; k < 2; k++) {
-			const struct shf_entry *e = shf_entry(sv, keys[k]);
-			for (int z = 0; e && z < 2; z++) {
-				pack_pic(THM_ITEM_FRAME, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
-				pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
-				if (e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
-				if (e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, e->frame_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL);
-			}
-		}
-	}
+	ask_pictures(v); /* at once: a move never waits for them */
 	const int ret_dy = g_mo.ret == 1 ? (g_mo.dir == SHF_DIR_UP ? -g_mo.distance : g_mo.distance) : return_offset();
 	if (back) put_img(back, slot_x(back), g.slot_y, 256);
 	if (sv->v[SHF_LEDGE] == SHF_LEDGE_LINE) pp_fill(0, g.ledge_y, W, SHF_LEDGE_PX, ROLE.panel);
@@ -828,22 +886,26 @@ void shelf_draw(const struct shelf_view *v)
 					cart_of(v, i, 1, &c);
 					if (cx + c.w / 2 < 0 || cx - c.w / 2 > W) {
 						/* At rest, a cart one step off the screen gets its flat picture now: a move brings it in. */
-						if (!g_mv.active && c.e && c.framed && cx + c.w / 2 >= -c.w && cx - c.w / 2 <= W + c.w) flat_of(v, &c);
+						if (!g_mv.active && !g_open.opening && c.e && c.framed && cx + c.w / 2 >= -c.w && cx - c.w / 2 <= W + c.w)
+							flat_of(v, &c);
 						continue;
 					}
 					pp_covers_shown(c.cover);
+					if (g_open.hide == SHELF_OPEN_HIDE_ALL) continue; /* the opening zoom's screen without carts */
 					g_no_text = big >= 0.5f;
 					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)((float)side_op * (1 - big) + 0.5f));
 					g_no_text = 0;
 				} else {
 					if (big <= 0) continue;
 					cart_of(v, i, 0, &c);
+					if (i == v->sel) g_drawn.sel_state = c.cover ? c.cover->state : PP_COVER_NONE;
 					if (big >= 0.5f) {
 						sel_cx = cx;
 						sel_w = c.w;
 					}
 					pp_covers_shown(c.cover);
 					if (i == v->sel && g_hide) continue; /* a launch's motion draws it */
+					if (g_open.hide == SHELF_OPEN_HIDE_ALL || (g_open.hide == SHELF_OPEN_HIDE_SEL && i == v->sel)) continue; /* the zoom's */
 					if (i == v->sel && ret_dy) { /* the return motion: the cart shows only on the slot's side of its mouth */
 						static pp_px *save;
 						static size_t save_n;
@@ -860,7 +922,9 @@ void shelf_draw(const struct shelf_view *v)
 						continue;
 					}
 					g_no_text = big < 0.5f;
+					g_sel_cart = i == v->sel && big >= 1;
 					draw_cart(v, &c, cx - c.w / 2, floor - c.h, (int)(256 * big + 0.5f));
+					g_sel_cart = 0;
 					g_no_text = 0;
 				}
 			}
@@ -887,7 +951,8 @@ void shelf_draw(const struct shelf_view *v)
 		snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
 		pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g.place_y, place, ROLE.text_dim);
 	}
-	if (!g_mv.active && !g_hide && !g_mo.ret) flats_ahead(v);
+	if (!g_mv.active && !g_hide && !g_mo.ret && !g_open.hide && !g_open.opening) flats_ahead(v, 0);
+	g_drawn.pictures_in = !g_pending;
 }
 
 /* ---- motions ---- */
@@ -1238,4 +1303,177 @@ void shelf_return_start(void)
 	if (g_mo.ret != 1) return;
 	g_mo.ret = 2;
 	g_mo.ret_t0 = ms_now();
+}
+
+/* ---- the opening zoom (shelf.h) ---- */
+
+void shelf_open_hide(int what) { g_open.hide = what; }
+
+void shelf_open_begin(int label_ms)
+{
+	memset(&g_open, 0, sizeof g_open);
+	g_open.opening = 1;
+	g_open.label_ms = label_ms;
+}
+
+void shelf_open_label(uint64_t t0) { g_open.label_t0 = t0; }
+
+void shelf_open_end(int landed)
+{
+	g_open.opening = 0;
+	g_open.hide = SHELF_OPEN_SHOW;
+	g_open.handover = ms_now();
+	if (!landed) { /* the Shelf drawn now: everything in by now whole */
+		g_open.whole_before = g_open.handover;
+		g_stale = 1;
+	}
+}
+
+/* The flat pictures the carts of what (shelf.h SHELF_PREP_*) are drawn with, made one a call: 1 when one was made, 0
+ * when each is kept or cannot be made yet (the Shelf draws that cart by layers, as it would). */
+int shelf_open_prepare(const struct shelf_view *v, int what)
+{
+	if (!v->sv || v->n <= 0) return 0;
+	g_frame_ms = ms_now();
+	/* Covers in by now are drawn whole in the side carts' screen to come; one that comes after that screen fades in
+	 * from the hand-over (the landing frame showed its default label). */
+	if (what == SHELF_PREP_SIDES) g_open.whole_before = g_frame_ms;
+	const int W = pp_screen.w, side_op = op_of(v->sv->v[SHF_SIDE_OPACITY]);
+	int cx[2 * REACH + 1], w0[2 * REACH + 1], w1[2 * REACH + 1];
+	layout(v, v->sel, cx, w0, w1);
+	struct cart c;
+	int made = 0;
+	g_flat_budget = 1;
+	if (what == SHELF_PREP_SIDES) { /* the side carts the landing frame shows (shelf_draw's first pass, at rest) */
+		for (int k = -REACH; k <= REACH && !made; k++) {
+			const int i = v->sel + k;
+			if (!k || i < 0 || i >= v->n || cx[REACH + k] > W + LAYOUT_FAR / 4 || cx[REACH + k] < -LAYOUT_FAR / 4) continue;
+			cart_of(v, i, 1, &c);
+			if (cx[REACH + k] + c.w / 2 < 0 || cx[REACH + k] - c.w / 2 > W || !c.e || !c.framed || side_op >= 255) continue;
+			flat_of(v, &c);
+			made = !g_flat_budget;
+		}
+	} else { /* what the Shelf at rest makes ahead: a cart one step off the screen, and those a move by one draws */
+		for (int k = -REACH; k <= REACH && !made; k++) {
+			const int i = v->sel + k;
+			if (!k || i < 0 || i >= v->n || cx[REACH + k] > W + LAYOUT_FAR / 4 || cx[REACH + k] < -LAYOUT_FAR / 4) continue;
+			cart_of(v, i, 1, &c);
+			const int x = cx[REACH + k];
+			if ((x + c.w / 2 < 0 || x - c.w / 2 > W) && c.e && c.framed && x + c.w / 2 >= -c.w && x - c.w / 2 <= W + c.w) {
+				flat_of(v, &c);
+				made = !g_flat_budget;
+			}
+		}
+		if (!made) made = flats_ahead(v, 1);
+	}
+	g_flat_budget = 0;
+	return made;
+}
+
+void shelf_open_drawn(int *pictures_in, int *sel_state)
+{
+	*pictures_in = g_drawn.pictures_in;
+	*sel_state = g_drawn.sel_state;
+}
+
+void shelf_open_probe(const struct shelf_view *v, struct shelf_open_probe *p)
+{
+	memset(p, 0, sizeof *p);
+	if (!v->sv || v->n <= 0) return;
+	const int pending = g_pending, W = pp_screen.w;
+	g_pending = 0;
+	ask_pictures(v); /* the pictures shelf_draw asks for */
+	const struct pp_img *back, *front, *plugged;
+	slot_pics(v, &back, &front, &plugged);
+	/* The carts the Shelf's first frame shows at rest: each whose box reaches the screen. */
+	int cx[2 * REACH + 1], w0[2 * REACH + 1], w1[2 * REACH + 1];
+	layout(v, v->sel, cx, w0, w1);
+	struct cart c;
+	for (int k = -REACH; k <= REACH; k++) {
+		const int i = v->sel + k, w = k ? w1[REACH + k] : w0[REACH];
+		if (i < 0 || i >= v->n || cx[REACH + k] > W + LAYOUT_FAR / 4 || cx[REACH + k] < -LAYOUT_FAR / 4) continue;
+		if (cx[REACH + k] + w / 2 < 0 || cx[REACH + k] - w / 2 > W) continue;
+		cart_of(v, i, k ? 1 : 0, &c);
+		const int st = c.cover ? c.cover->state : PP_COVER_NONE; /* a folder: no cover to wait for */
+		pp_covers_shown(c.cover);
+		p->on_screen++;
+		if (st != PP_COVER_WAIT) p->in++;
+		if (!k) {
+			p->sel_state = st;
+			p->sel_ready_ms = st == PP_COVER_READY ? c.cover->ready_ms : 0;
+		}
+	}
+	p->pictures_in = !g_pending;
+	g_pending = pending | g_pending;
+}
+
+void shelf_open_rest(const struct shelf_view *v, int bare, int *x, int *y, int *w, int *h)
+{
+	struct cart c;
+	g_bare = bare;
+	rest_cart(v, &c, x, y);
+	g_bare = 0;
+	*w = c.w;
+	*h = c.h;
+}
+
+/* A copy of src (its pixels, rows' spans and whole runs). 0, or -1 (no memory: dst empty). */
+static int img_copy(const struct pp_img *src, struct pp_img *dst)
+{
+	memset(dst, 0, sizeof *dst);
+	const size_t n = (size_t)src->w * (size_t)src->h;
+	dst->px = malloc(n * sizeof *dst->px);
+	dst->span = src->span ? malloc((size_t)src->h * 2 * sizeof *dst->span) : NULL;
+	dst->core = src->core ? malloc((size_t)src->h * 2 * sizeof *dst->core) : NULL;
+	if (!dst->px || (src->span && !dst->span) || (src->core && !dst->core)) {
+		pp_img_free(dst);
+		return -1;
+	}
+	memcpy(dst->px, src->px, n * sizeof *dst->px);
+	if (src->span) memcpy(dst->span, src->span, (size_t)src->h * 2 * sizeof *dst->span);
+	if (src->core) memcpy(dst->core, src->core, (size_t)src->h * 2 * sizeof *dst->core);
+	dst->w = src->w, dst->h = src->h, dst->opaque = src->opaque;
+	return 0;
+}
+
+int shelf_open_flat(const struct shelf_view *v, int bare, struct pp_img *out, int *x, int *y)
+{
+	memset(out, 0, sizeof *out);
+	if (!v->sv || v->n <= 0) return -1;
+	struct cart c;
+	g_bare = bare;
+	rest_cart(v, &c, x, y);
+	int rc = -1;
+	if (c.e && c.w > 0 && c.h > 0) {
+		/* Every picture the cart draws in first: a flat picture is never made without one. */
+		const int pending = g_pending;
+		g_pending = 0;
+		if (c.framed) {
+			pack_pic(THM_ITEM_FRAME, c.e->frame_key, SHF_SIZE_SEL, NULL);
+			if (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL);
+			if (c.e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, c.e->frame_key, SHF_SIZE_SEL, NULL);
+		}
+		if (!c.is_dir) pack_pic(THM_ITEM_LABEL, c.e->label_key, SHF_SIZE_SEL, NULL);
+		const int missing = g_pending;
+		g_pending = pending | missing;
+		const int waiting = !bare && c.cover && c.cover->state == PP_COVER_WAIT;
+		const struct pp_img *kept = NULL;
+		if (!missing && !waiting && !bare && c.framed && !g_open.opening) { /* at rest: the flat picture kept for a move */
+			g_frame_ms = ms_now();
+			g_flat_budget = 0;
+			kept = flat_of(v, &c);
+		}
+		if (kept && img_copy(kept, out) == 0) {
+			rc = 0;
+		} else if (!missing && !waiting) {
+			const int keep_open = g_open.opening;
+			g_open.opening = 1; /* pack pictures whole */
+			g_flat_whole = 1;
+			rc = flatten(v, &c, out);
+			g_flat_whole = 0;
+			g_open.opening = keep_open;
+		}
+	}
+	g_bare = 0;
+	return rc;
 }

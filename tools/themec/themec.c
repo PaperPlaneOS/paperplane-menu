@@ -129,6 +129,7 @@ struct shelf_key {
 struct shelf {
 	int fit, anchor, border, ledge, marker, name, position, label_name, nearest;
 	int launch, dir, launch_ms, ease, ret, return_ms, source;
+	int open, open_ms;              /* shelf.open (SHF_OPEN_*), shelf.open.ms */
 	int32_t max_aspect, side_scale, side_opacity;
 	int nkeys;
 	struct shelf_key key[PP_MAX_SYSTEMS + 2];
@@ -677,7 +678,7 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 	                                           "shelf.side.scale", "shelf.side.opacity", "shelf.ledge", "shelf.marker", "shelf.name",
 	                                           "shelf.position", "shelf.label.name", "frame.scale", "shelf.launch", "shelf.launch.dir",
 	                                           "shelf.launch.ms", "shelf.launch.ease", "shelf.return", "shelf.return.ms",
-	                                           "shelf.cover.source" };
+	                                           "shelf.cover.source", "shelf.open", "shelf.open.ms" };
 	static const char *const SHELF_SIZE[] = { "shelf.frame.w", "shelf.frame.h", "shelf.cover.w", "shelf.cover.h", "shelf.gap",
 	                                          "shelf.y", "shelf.launch.distance", "shelf.slot.y", "shelf.cover.radius" };
 	/* The slot strips: the theme's, or a size section's own (made for that screen's width). */
@@ -1673,6 +1674,8 @@ static void shelf_theme(struct run *r)
 	sh->ret = word_of(r, "shelf.return", shf_words_return, SHF_RETURN_COUNT, SHF_RETURN_NONE);
 	sh->return_ms = ms_within(r, "shelf.return.ms", SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX, 220);
 	sh->source = source_of(r, "shelf.cover.source", SHF_SOURCE_BOXART);
+	sh->open = word_of(r, "shelf.open", shf_words_open, SHF_OPEN_COUNT, SHF_OPEN_NONE);
+	sh->open_ms = ms_within(r, "shelf.open.ms", SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX, 250);
 
 	/* What each key gives. */
 	sh->nkeys = r->nsys + 2;
@@ -1937,6 +1940,8 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	v[SHF_RETURN_MS] = sh->return_ms;
 	v[SHF_SOURCE] = sh->source;
 	v[SHF_NEAREST] = sh->nearest;
+	v[SHF_OPEN] = sh->open;
+	v[SHF_OPEN_MS] = sh->open_ms;
 	/* The slot strips (the size section's, else the theme's): the screen's width, their shape kept. */
 	static const char *const slot_keys[3] = { "shelf.slot.back", "shelf.slot.front", "shelf.slot.plugged" };
 	const struct tc_img *slot[3] = { NULL, NULL, NULL };

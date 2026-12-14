@@ -38,6 +38,7 @@
 #include "shelf.h"
 #include "shelfv.h"
 #include "netapps.h"
+#include "openzoom.h"
 #include "netapps_screen.h"
 #include "platform.h"
 #include "wifi.h"
@@ -287,7 +288,10 @@ static void present(void)
  * the switcher's, artbook_anim and artbook_fadein for Art Book Next's, shelf_anim for the Shelf's).
  * With the panel's vertical blank (vsync.h, below) a moving frame is due at once after the last one's
  * copy, and waits for the blank after that copy's: one frame each refresh, timed by the panel. */
-static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; } g_anim;
+static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; int open, close; } g_anim;
+/* A Shelf's opening zoom or its exit (test boots): each frame's drawing, us, for the run's frames line. */
+#define ANIM_EACH 64
+static unsigned g_anim_each[ANIM_EACH];
 static uint64_t g_next_frame_us;
 /* A gap this long between moving frames ends a run (the frames came from different moves). */
 #define ANIM_GAP_US 100000
@@ -474,11 +478,19 @@ static void anim_end(void)
 	if (shelf >= 0 && !sw && !ex) moves = shelf;
 	if (pp_testlog) {
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
+		const int zoom = !ex && !sw && (g_anim.open || g_anim.close);
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
-		             : shelf >= 0 ? "shelf_anim" : moves ? "artbook_anim" : "artbook_fadein",
+		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : shelf >= 0 ? "shelf_anim" : moves ? "artbook_anim" : "artbook_fadein",
 		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
+		if (zoom) { /* each frame's drawing in the order drawn, us */
+			char each[ANIM_EACH * 8] = "";
+			size_t at = 0;
+			for (unsigned i = 0; i < g_anim.frames && i < ANIM_EACH && at + 8 < sizeof each; i++)
+				at += (size_t)snprintf(each + at, sizeof each - at, "%s%u", i ? "," : "", g_anim_each[i]);
+			pp_log_event(g_anim.open ? "open_frames" : "close_frames", "draw_us=%s", each);
+		}
 	}
 	memset(&g_anim, 0, sizeof g_anim);
 }
@@ -488,20 +500,25 @@ static void redraw_moving(void)
 	uint64_t t0 = mono_us();
 	if (g_anim.frames && t0 - g_anim.last > ANIM_GAP_US) anim_end(); /* left open by an earlier stop */
 	if (!g_anim.frames) g_anim.first = t0;
+	if (oz_open_running()) g_anim.open = 1; /* a Shelf's opening zoom: its run's line (open_anim) */
+	else if (oz_close_running()) g_anim.close = 1; /* its exit (close_anim) */
 	pp_ui_draw();
 	int rx, ry, rw, rh;
-	const int part = pp_sw_exit_rect(&rx, &ry, &rw, &rh); /* a launch's motion frame: only that part changed */
+	int part = pp_sw_exit_rect(&rx, &ry, &rw, &rh); /* a launch's motion frame: only that part changed */
+	if (!part) part = oz_rect(&rx, &ry, &rw, &rh); /* a Shelf's opening zoom or its exit: the same */
 	uint64_t t1 = mono_us(), vbl_at = 0;
-	int synced = vsync_take() && vsync_wait_now(&vbl_at, 1);
+	const int none = part && (rw <= 0 || rh <= 0); /* nothing changed: no copy */
+	int synced = !none && vsync_take() && vsync_wait_now(&vbl_at, 1);
 	uint64_t t1c = synced ? mono_us() : t1;
-	if (part) pp_blit_rect(pp_display_scanout(g_display), pp_frame, rx, ry, rx + rw, ry + rh);
-	else pp_blit_full(pp_display_scanout(g_display), pp_frame);
+	if (part && !none) pp_blit_rect(pp_display_scanout(g_display), pp_frame, rx, ry, rx + rw, ry + rh);
+	else if (!part) pp_blit_full(pp_display_scanout(g_display), pp_frame);
 	g_prev_valid = 0;
 	uint64_t t2 = mono_us(), d = t1 - t0, c = t2 - t1c;
 	if (synced) vsync_copied(vbl_at, t1c, t2, part ? rh : pp_screen.h);
 	/* In step with the blank: the next frame at once, its copy at the next blank. Otherwise 16.667 ms after
 	 * this one started, as before. */
 	g_next_frame_us = synced ? t2 : t0 + 16667;
+	if (g_anim.frames < ANIM_EACH) g_anim_each[g_anim.frames] = (unsigned)d;
 	g_anim.frames++;
 	g_anim.draw_sum += d;
 	g_anim.copy_sum += c;
@@ -4289,6 +4306,8 @@ static int next_timeout(uint64_t now)
 	if (unt >= 0 && now + (uint64_t)unt < next) next = now + (uint64_t)unt;
 	int its = pp_itest_timeout(now, g_idle.screen_off); /* Input test: B's hold, a moving stick's next frame */
 	if (its >= 0 && now + (uint64_t)its < next) next = now + (uint64_t)its;
+	int oz = g_idle.screen_off ? -1 : oz_timeout(now); /* a Shelf's opening zoom held: its end at the latest */
+	if (oz >= 0 && now + (uint64_t)oz < next) next = now + (uint64_t)oz;
 	if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating()) { /* Art Book Next: the next frame of a move or a fade-in */
 		uint64_t u = mono_us(), due = g_next_frame_us > u ? now + (g_next_frame_us - u) / 1000 : now;
 		if (due < next) next = due;
@@ -4643,6 +4662,7 @@ int main(void)
 		if (media & PP_MEDIA_REDRAW) dirty = 1;
 		if (pp_covers_tick() && !g_idle.screen_off) dirty = 1; /* a cover in, or a job to the helper */
 		if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
+		if (!g_idle.screen_off && oz_timeout(pp_now_ms()) == 0) dirty = 1; /* a Shelf's opening zoom held to its end */
 		if (dirty) redraw();
 		else {
 			if (media & PP_MEDIA_FRAME) present_art();

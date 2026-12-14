@@ -58,6 +58,9 @@ enum { SHF_LAUNCH_FADE, SHF_LAUNCH_INSERT, SHF_LAUNCH_ZOOM, SHF_LAUNCH_COUNT }; 
 enum { SHF_DIR_DOWN, SHF_DIR_UP, SHF_DIR_COUNT };                        /* shelf.launch.dir */
 enum { SHF_EASE_LINEAR, SHF_EASE_IN, SHF_EASE_OUT, SHF_EASE_IN_OUT, SHF_EASE_COUNT }; /* shelf.launch.ease */
 enum { SHF_RETURN_NONE, SHF_RETURN_EJECT, SHF_RETURN_COUNT };            /* shelf.return */
+/* shelf.open: how a game list opens from the home view: none (a cut), zoom (the home's selected cart grows into the
+ * Shelf's selected cart while the rest of the screen cross-fades; ui.c). */
+enum { SHF_OPEN_NONE, SHF_OPEN_ZOOM, SHF_OPEN_COUNT };
 /* shelf.cover.source, frame.<SYS>.source: the pictures a cover is made from, in order of preference (the label scan
  * in labels/, the box art), as one of these lists. A cover made from a label scan is never cropped: it is made with
  * shf_label_fit of the entry's fit. */
@@ -70,6 +73,7 @@ extern const char *const shf_words_launch[SHF_LAUNCH_COUNT];
 extern const char *const shf_words_dir[SHF_DIR_COUNT];
 extern const char *const shf_words_ease[SHF_EASE_COUNT];
 extern const char *const shf_words_return[SHF_RETURN_COUNT];
+extern const char *const shf_words_open[SHF_OPEN_COUNT];
 extern const char *const shf_words_source[SHF_SOURCE_COUNT]; /* "boxart", "label", "label, boxart", "boxart, label" */
 /* A shelf.cover.source value ("label, boxart": the words with commas, spaces round them ignored): its SHF_SOURCE_*,
  * or -1. Pure. */
@@ -97,6 +101,9 @@ extern const char *const shf_words_text_role[SHF_ROLE_COUNT];
 #define SHF_LAUNCH_MS_MAX 250
 #define SHF_RETURN_MS_MIN 80
 #define SHF_RETURN_MS_MAX 400
+/* The opening zoom's motion (shelf.open.ms): its fixed shortest length. */
+#define SHF_OPEN_MS_MIN 150
+#define SHF_OPEN_MS_MAX 400
 /* shelf.slot.* present (SHF_SLOT's bits), and an entry's own slot pictures (SHF_E_FLAGS). */
 #define SHF_SLOT_BACK 1
 #define SHF_SLOT_FRONT 2
@@ -135,6 +142,8 @@ enum shf_v {
 	SHF_SLOT_H,           /* the tallest slot strip at this size, the systems' own included, px (0: none) */
 	SHF_SOURCE,           /* shelf.cover.source: SHF_SOURCE_* (an entry holds its own, resolved) */
 	SHF_NEAREST,          /* frame.scale = nearest: 1, the side pictures are made by the nearest pixel; 0 area average */
+	SHF_OPEN,             /* shelf.open: SHF_OPEN_* */
+	SHF_OPEN_MS,          /* shelf.open.ms: SHF_OPEN_MS_MIN..MAX */
 	SHF_COUNT
 };
 
