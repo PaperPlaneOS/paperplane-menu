@@ -4558,8 +4558,13 @@ case $1 in on) echo 1 ;; off) echo 0 ;; esac >"$PAPERPLANE_GAMES/PaperPlane/$d/e
 exit 0
 """
 
-# A game that writes, while it runs, the state letter (ps: T stopped) of each pid in $FAKE_WATCH, then quits.
+# A game that writes, while it runs, the state letter (ps: T stopped) of each pid in $FAKE_WATCH, then quits. A sleeping
+# process shows T once it has run to take the SIGSTOP, which a busy host can delay: each is looked at until it shows T
+# (at most 5 s), then the letters seen.
 FAKE_RA_WATCH = r"""#!/bin/sh
+for p in $FAKE_WATCH; do
+  i=0; while [ "$(ps -o stat= -p "$p" | cut -c1)" != T ] && [ $i -lt 250 ]; do sleep 0.02; i=$((i + 1)); done
+done
 for p in $FAKE_WATCH; do ps -o stat= -p "$p" | cut -c1; done >"$PAPERPLANE_RUN/watched"
 cp "$PP_PPNET_RUN/held" "$PAPERPLANE_RUN/held-seen" 2>/dev/null
 exit 0
@@ -4634,7 +4639,13 @@ class TestNetapps(NetappsCase):
         return r
 
     def state_of(self, pid):
-        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1]
+        """Its state letter once it is no longer stopped (a SIGCONT takes effect when it next runs; at most 5 s)."""
+        end = time.time() + 5  # hang guard
+        while True:
+            st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1]
+            if st != "T" or time.time() > end:
+                return st
+            time.sleep(0.02)
 
     def test_frozen_for_the_game_then_continued_and_released(self):
         ts, st = self.service("ppts", "tailscaled"), self.service("ppsync", "syncthing")
