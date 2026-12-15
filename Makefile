@@ -245,7 +245,8 @@ media-host: $(HOSTOUT)/pp-media-host
 THEMEC_SRC = tools/themec/main.c tools/themec/themec.c tools/themec/img.c tools/themec/font.c tools/themec/vendor.c \
   third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/core/systems.c
 THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h) src/features/theme.h \
-  src/features/themev2.h src/features/shelfv.h src/features/themepack.h src/core/systems.h
+  src/features/themev2.h src/features/shelfv.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
+  src/core/pp.h src/core/chip.h src/core/lang.h src/core/listing.h src/core/version.h src/chip/mainline/kernel_mainline.h
 THEMEC_INC = -Itools/themec -Ithird_party/stb -Ithird_party/lz4 -Isrc/core -Isrc/features -Isrc/chip/mainline
 THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_INC)
 
@@ -255,9 +256,13 @@ out/themec/ppthemec: $(THEMEC_SRC) $(THEMEC_HDR)
 
 themec: out/themec/ppthemec
 
+# Every file the compiler reads for the converter, as it lists them (tests/run_build_theme.py hashes them).
+themec-deps:
+	@$(CC) -MM $(THEMEC_FLAGS) $(THEMEC_SRC)
+
 themec-device:
 	mkdir -p $(DEVOUT)
 	$(CC) -Os $(MCPU) $(THEMEC_FLAGS) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
 	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -o $(DEVOUT)/ppthemec $(THEMEC_SRC) -lm
 
-.PHONY: themec themec-device
+.PHONY: themec themec-deps themec-device
