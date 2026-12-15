@@ -30,7 +30,11 @@
 
 extern char **environ;
 
-#define PORTS_PATH "PATH=/usr/bin:/bin:/usr/sbin:/sbin"
+/* The ports' own programs first (frontend/shared/overlay/frontend/paperplane/ports-bin): ln, which turns a symbolic
+ * link that GAMES cannot hold (FAT or exFAT; HOME is there) into a bind mount, as PortMaster's bind_directories does.
+ * Older scripts link their settings into HOME that way (Super Mario War: without its controls file no button
+ * confirms in its menus). The menu unmounts such a mount when the port ends (port_mounts.c). */
+#define PORTS_PATH "PATH=/frontend/paperplane/ports-bin:/usr/bin:/bin:/usr/sbin:/sbin"
 /* PaperPlane's Ports-only library folder (its image/ports.py PORTS_ONLY_LIB_DIR), first on every port's library path.
  * It holds libudev-zero's libudev.so.1, which reports input devices without a udev daemon: libinput, in PortMaster's
  * Weston runtime, uses only devices udev has initialized and tagged, and systemd's libudev.so.1 on the root reports

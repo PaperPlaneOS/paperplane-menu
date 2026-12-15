@@ -6,8 +6,9 @@
  * installed by Settings > Install PortMaster: pm-install.py). The system "Ports" lists the .sh files at the top of
  * Roms/PORTS; a port runs as a game does (main.c run_game), with:
  *   - bash running the script in its own process group, so a Power hold stops the port and everything it started;
- *   - its working folder Roms/PORTS, HOME on GAMES (Saves/PORTS), PATH with /usr/bin, and the game's environment
- *     otherwise, without gpSP's MALLOC_ARENA_MAX;
+ *   - its working folder Roms/PORTS, HOME on GAMES (Saves/PORTS), PATH with the ports' own programs and /usr/bin
+ *     (ports.c PORTS_PATH: an ln that binds what FAT cannot link), and the game's environment otherwise, without
+ *     gpSP's MALLOC_ARENA_MAX;
  *   - its output in PaperPlane/logs/ports/<its name>.txt, new each launch;
  *   - before each port, PortMaster's controller database cut to this device's line (ports_controls: PortMaster's own
  *     is too big for the environment it is passed in) and its libgl_PaperPlane.txt written (desktop OpenGL, Mesa's,

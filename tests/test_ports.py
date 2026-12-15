@@ -151,7 +151,7 @@ class TestPortLaunch(Ports):
         self.assertEqual(os.path.realpath(read(os.path.join(out, "cwd")).strip()), os.path.realpath(self.ports))
         env = read(os.path.join(out, "env")).splitlines()
         self.assertIn("HOME=%s/Saves/PORTS" % self.games, env)
-        self.assertIn("PATH=/usr/bin:/bin:/usr/sbin:/sbin", env)
+        self.assertIn("PATH=/frontend/paperplane/ports-bin:/usr/bin:/bin:/usr/sbin:/sbin", env)
         # PaperPlane's Ports-only libraries (libudev-zero) first; the menu's own environment has no library path.
         self.assertEqual([e for e in env if e.startswith("LD_LIBRARY_PATH=")],
                          ["LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/ports"])
@@ -854,6 +854,129 @@ class TestPortsRetroArch(unittest.TestCase):
                                 "retroarch-ports.cfg"))
         lines = [l for l in cfg.splitlines() if l and not l.startswith("#")]
         self.assertEqual(lines, ['core_set_supports_no_game_enable = "true"'])
+
+
+# A stand-in BusyBox for the ports' ln: records each call in $LN_LOG; stat -f gives FAT's type for a folder below
+# $LN_FAT and ext4's elsewhere; ln fails ($LN_RC, as on FAT), mount succeeds ($LN_MOUNT_RC); mkdir, rm and rmdir are
+# the host's.
+FAKE_LN_BUSYBOX = """#!/bin/sh
+echo "$*" >> "$LN_LOG"
+cmd=$1
+shift
+case $cmd in
+stat)
+    for p in "$@"; do :; done
+    case "$(cd "$p" 2>/dev/null && pwd -P)/" in
+    "$LN_FAT"/*) echo 4d44 ;;
+    *) echo ef53 ;;
+    esac ;;
+ln) exit "${LN_RC:-1}" ;;
+mount) exit "${LN_MOUNT_RC:-0}" ;;
+mkdir | rm | rmdir) exec "$cmd" "$@" ;;
+esac
+"""
+
+
+class TestPortsLn(unittest.TestCase):
+    """frontend/shared/overlay/frontend/paperplane/ports-bin/ln, first on a port's PATH: a symbolic link on FAT
+    (GAMES, where a port's HOME is) becomes a bind mount, as PortMaster's bind_directories does; anything else is
+    BusyBox's ln with the same arguments. Run with sh, its BusyBox a stand-in (FAKE_LN_BUSYBOX). On the device the
+    mount is a real bind, which the menu unmounts at the port's end (TestPortMounts)."""
+
+    SRC = os.path.join(os.path.dirname(HERE), "frontend", "shared", "overlay", "frontend", "paperplane", "ports-bin", "ln")
+
+    def setUp(self):
+        import tempfile
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pp-ports-ln-"))
+        self.games = os.path.join(self.tmp, "games")  # FAT
+        self.home = os.path.join(self.games, "Saves", "PORTS")
+        self.conf = os.path.join(self.games, "Roms", "PORTS", "smw", "conf", ".smw")
+        os.makedirs(self.home)
+        os.makedirs(self.conf)
+        self.other = os.path.join(self.tmp, "ext4")
+        os.makedirs(self.other)
+        self.log = os.path.join(self.tmp, "calls")
+        bb = os.path.join(self.tmp, "busybox")
+        exec_cache.install(bb, FAKE_LN_BUSYBOX)
+        src = read(self.SRC)
+        self.assertEqual(src.count("/bin/busybox"), 1)
+        self.script = os.path.join(self.tmp, "ln")
+        write(self.script, src.replace("/bin/busybox", bb))
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def ln(self, *args, rc=0, cwd=None, **env):
+        e = dict(os.environ, LN_LOG=self.log, LN_FAT=self.games, **env)
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        r = subprocess.run(["/bin/sh", self.script] + list(args), capture_output=True, text=True, env=e,
+                           cwd=cwd or self.tmp)
+        self.assertEqual(r.returncode, rc, r.stderr)
+        calls = read(self.log).splitlines() if os.path.exists(self.log) else []
+        return [c for c in calls if not c.startswith("stat ")], r
+
+    def test_super_mario_wars_link_into_home_is_a_bind_mount(self):
+        """Its script: rm -rf ~/.smw; ln -s $GAMEDIR/conf/.smw ~/ (fails with "Operation not permitted")."""
+        link = os.path.join(self.home, ".smw")
+        calls, r = self.ln("-s", self.conf, self.home + "/")
+        self.assertEqual(calls, ["mkdir " + link, "mount -o bind %s %s" % (self.conf, link)])
+        self.assertEqual(os.listdir(link), [".paperplane-ln"])  # hidden by the mount
+        self.assertIn("is a bind mount of", r.stderr)
+
+    def test_the_folder_left_behind_is_the_old_link(self):
+        """The next launch, the mount gone (the menu's), the script without its rm: the same link again, never a
+        link inside the old one."""
+        link = os.path.join(self.home, ".smw")
+        self.ln("-s", self.conf, self.home)
+        calls, r = self.ln("-sfv", self.conf, link)
+        self.assertEqual(calls, ["mount -o bind %s %s" % (self.conf, link)])
+        self.assertEqual(r.stdout, "'%s' -> '%s'\n" % (link, self.conf))
+        calls, _ = self.ln("-s", self.conf, self.home)
+        self.assertEqual(calls, ["mount -o bind %s %s" % (self.conf, link)])
+
+    def test_a_file_by_a_relative_target(self):
+        write(os.path.join(self.games, "game.cfg"), "cfg\n")
+        sub = os.path.join(self.games, "sub")
+        os.makedirs(sub)
+        calls, _ = self.ln("-s", "../game.cfg", "link.cfg", cwd=sub)
+        self.assertEqual(calls, ["mount -o bind ./../game.cfg link.cfg"])
+        self.assertEqual(read(os.path.join(sub, "link.cfg")), "")  # the mount point
+        calls, _ = self.ln("-sf", "../game.cfg", "link.cfg", cwd=sub)  # an empty file there: mounted over
+        self.assertEqual(calls, ["mount -o bind ./../game.cfg link.cfg"])
+
+    def test_two_targets_into_a_folder(self):
+        a, b, into = (os.path.join(self.games, n) for n in ("a", "b", "into"))
+        for d in (a, b, into):
+            os.makedirs(d)
+        calls, _ = self.ln("-s", a, b, into)
+        self.assertEqual([c for c in calls if c.startswith("mount")],
+                         ["mount -o bind %s %s/a" % (a, into), "mount -o bind %s %s/b" % (b, into)])
+
+    def test_busyboxs_ln_for_everything_else(self):
+        os.makedirs(os.path.join(self.home, "full"))
+        write(os.path.join(self.home, "full", "f"), "keep\n")
+        write(os.path.join(self.other, "x"), "x\n")
+        cases = [
+            ("-s", os.path.join(self.other, "x"), os.path.join(self.other, "y")),  # not FAT
+            (os.path.join(self.games, "Roms"), os.path.join(self.home, "hard")),  # a hard link
+            ("-s", os.path.join(self.games, "none"), os.path.join(self.home, "none")),  # no target
+            ("-sT", self.conf, os.path.join(self.home, "full")),  # a folder with files in it
+            ("-s", "-S", ".bak", self.conf, os.path.join(self.home, "x")),  # an option it does not know
+            ("--symbolic", "--backup", self.conf, os.path.join(self.home, "x")),
+        ]
+        for args in cases:
+            calls, _ = self.ln(*args, rc=1)
+            self.assertEqual(calls, ["ln " + " ".join(args)], args)
+        calls, _ = self.ln("-s", os.path.join(self.other, "x"), os.path.join(self.other, "z"), LN_RC="0")
+        self.assertEqual(calls, ["ln -s %s/x %s/z" % (self.other, self.other)])
+        self.assertEqual(read(os.path.join(self.home, "full", "f")), "keep\n")
+
+    def test_a_failed_mount_leaves_nothing(self):
+        calls, _ = self.ln("-s", self.conf, self.home, rc=1, LN_MOUNT_RC="32")
+        self.assertEqual(calls[-1], "rmdir " + os.path.join(self.home, ".smw"))
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".smw")))
 
 
 class TestInstaller(unittest.TestCase):

@@ -1,0 +1,137 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane (every chip): ln for PortMaster's ports, first on every port's PATH (src/features/ports.c PORTS_PATH).
+#
+# A port's HOME is GAMES/Saves/PORTS, and GAMES (FAT or exFAT) holds no symbolic links. Older PortMaster scripts link
+# their settings into HOME (`ln -s "$GAMEDIR/conf/.smw" ~/`); there that fails and the game starts without them
+# (Super Mario War: without its controls file no button confirms in its menus). For a symbolic link on such a
+# filesystem this does what PortMaster's bind_directories does on one: the folder or file is bind-mounted at the
+# link's path. The menu unmounts it when the port ends (src/features/port_mounts.c: a mount below GAMES).
+#
+# A folder made here for a mount keeps a marker file (MARK, hidden while mounted), so the next launch takes the empty
+# folder left behind as ln would take the old link: replaced, never a folder to link into. An empty folder or empty
+# file already at the link's path is mounted over and left as it was.
+#
+# Everything else is BusyBox's ln, unchanged: hard links, other filesystems, options this does not know, a target
+# that is not there, a destination with something in it.
+BB=/bin/busybox
+MARK=.paperplane-ln
+
+# FAT (MSDOS_SUPER_MAGIC) or exFAT (EXFAT_SUPER_MAGIC), as statfs gives them.
+no_symlinks() {
+    case $("$BB" stat -f -c %t "$1" 2>/dev/null) in
+    4d44 | 2011bab0) return 0 ;;
+    esac
+    return 1
+}
+
+# A folder this script made for an earlier mount, now unmounted: only the marker in it.
+left_behind() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ "$(ls -A "$1" 2>/dev/null)" = "$MARK" ]
+}
+
+sym=0 verbose=0 file=0 ends=0 count=0 last=
+for a in "$@"; do
+    if [ "$ends" = 0 ]; then
+        case $a in
+        --) ends=1; continue ;;
+        --symbolic) sym=1; continue ;;
+        --force | --no-dereference) continue ;;
+        --verbose) verbose=1; continue ;;
+        --no-target-directory) file=1; continue ;;
+        --*) exec "$BB" ln "$@" ;;
+        -?*)
+            case $a in *[!sfnvT-]*) exec "$BB" ln "$@" ;; esac
+            case $a in *s*) sym=1 ;; esac
+            case $a in *v*) verbose=1 ;; esac
+            case $a in *T*) file=1 ;; esac
+            continue ;;
+        esac
+    fi
+    count=$((count + 1))
+    last=$a
+done
+[ "$sym" = 1 ] && [ "$count" -ge 1 ] || exec "$BB" ln "$@"
+
+# Where each target's link goes: the current folder (one operand); into the last operand when it is a folder (not one
+# left behind here); else the last operand itself (two operands).
+into=
+if [ "$count" = 1 ]; then
+    into=.
+elif [ "$file" = 0 ] && [ -d "$last" ] && ! left_behind "$last"; then
+    into=$last
+elif [ "$count" != 2 ]; then
+    exec "$BB" ln "$@"
+fi
+
+# Runs $1 for each target and its link (the targets are the operands before the last, or the only one).
+each() {
+    _fn=$1 _ends=0 _i=0
+    shift
+    for _a in "$@"; do
+        if [ "$_ends" = 0 ]; then
+            case $_a in --) _ends=1; continue ;; -?*) continue ;; esac
+        fi
+        _i=$((_i + 1))
+        [ "$count" != 1 ] && [ "$_i" = "$count" ] && break
+        if [ -n "$into" ]; then
+            _base=${_a%/}
+            _link=${into%/}/${_base##*/}
+        else
+            _link=$last
+        fi
+        "$_fn" "$_a" "$_link" || return 1
+    done
+}
+
+# The mount's source: the target as the link would read it (a relative one from the link's folder).
+source_of() {
+    case $1 in
+    /*) printf '%s' "$1" ;;
+    *) printf '%s/%s' "$(dirname "$2")" "$1" ;;
+    esac
+}
+
+# 0 when this target and link are one to mount.
+can_bind() {
+    _src=$(source_of "$1" "$2")
+    no_symlinks "$(dirname "$2")" || return 1
+    [ -e "$_src" ] || return 1
+    [ -e "$2" ] || [ -L "$2" ] || return 0
+    left_behind "$2" && return 0
+    if [ -d "$_src" ]; then
+        [ -d "$2" ] && [ ! -L "$2" ] && [ -z "$(ls -A "$2" 2>/dev/null)" ]
+    else
+        [ -f "$2" ] && [ ! -L "$2" ] && [ ! -s "$2" ]
+    fi
+}
+
+bind() {
+    _src=$(source_of "$1" "$2")
+    _made=
+    if left_behind "$2" && [ ! -d "$_src" ]; then
+        "$BB" rm -f "$2/$MARK" && "$BB" rmdir "$2" || return 1
+    fi
+    if [ -d "$_src" ]; then
+        if [ ! -d "$2" ]; then
+            "$BB" mkdir "$2" && : >"$2/$MARK" || return 1
+            _made=dir
+        fi
+    elif [ ! -e "$2" ]; then
+        : >"$2" || return 1
+        _made=file
+    fi
+    if ! "$BB" mount -o bind "$_src" "$2"; then
+        case $_made in
+        dir) "$BB" rm -f "$2/$MARK"; "$BB" rmdir "$2" ;;
+        file) "$BB" rm -f "$2" ;;
+        esac
+        return 1
+    fi
+    echo "ln: '$2' is a bind mount of '$_src' (no symbolic links on this filesystem)" >&2
+    [ "$verbose" = 1 ] && echo "'$2' -> '$1'"
+    return 0
+}
+
+each can_bind "$@" || exec "$BB" ln "$@"
+each bind "$@"
