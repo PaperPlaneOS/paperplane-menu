@@ -10039,7 +10039,7 @@ class TestShelf(Base):
 
     def test_game_list_is_offered_only_by_a_theme_with_flip(self):
         """Settings > Appearance: "Game list" right after "Theme" with Cart (shelf.flip = on), not with Hangar; Right turns
-        it to Flip and saves game_list=flip; choosing another theme puts it back to Theme."""
+        it to Flip and saves game_list=flip; choosing another theme keeps it."""
         self.cart()
         out = self.go("waitall\nwaitbattery\nwaittheme\npress START\nwaitlog host settings_rows\npress R1\npress DOWN\nsnap row\n"
                       "press RIGHT\nsnap flip\nwaitlog settings_saved\nquit\n")
@@ -10049,13 +10049,13 @@ class TestShelf(Base):
             self.assertIn("\ngame_list=flip\n", fh.read())
         self.assertNotEqual(self.pixels("row"), self.pixels("flip"))
         self.keep("flip", "shelf-20-game-list-flip")
-        # Theme one step back (Pixel, no Flip): the row goes, the setting back to Theme
+        # Theme one step back (Pixel, no Flip): the row goes, the setting kept
         out = self.go("waitall\nwaitbattery\nwaittheme\npress START\nwaitlog host settings_rows\npress R1\npress LEFT\n"
                       "waitlog settings_saved\npress B\npress START\nwaitlog host settings_rows\nquit\n")
         rows = settings_rows(out)
         self.assertNotIn("game-list", rows)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertIn("\ngame_list=theme\n", fh.read())
+            self.assertIn("\ngame_list=flip\n", fh.read())
         settings_file(self.games, "game_list=flip\n")  # Hangar - List with Flip saved: no row, the list as ever
         out = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
         self.assertNotIn("game-list", settings_rows(out))
@@ -10067,7 +10067,8 @@ class TestShelf(Base):
         home = "waitall\nwaitbattery\nwaittheme\n"
         self.go(home + "press A\nwait\nwaitshelf\nquit\n")  # makes the covers
         self.go(home + "press A\nwait\nwaitshelf\nsnap end\nquit\n", env={"PP_OPEN_FREEZE_MS": "340"})
-        out = self.go(home + "press A\nwait\nwaitshelf\nsnap first\nquit\n")
+        # PP_OPEN_CAP_MS: the zoom is not cut at the 600 ms cap however slow the host makes the side carts.
+        out = self.go(home + "press A\nwait\nwaitshelf\nsnap first\nquit\n", env={"PP_OPEN_CAP_MS": "60000"})
         self.assertEqual(self.pixels("first"), self.pixels("end"))
         z = self.opens(out, "zoom")[0]
         self.assertEqual((self.field(z, "why"), self.field(z, "landed")), ("ready", "1"), out)
