@@ -29,6 +29,25 @@ void pp_row_over_c(uint32_t *d, const uint32_t *s, int n, unsigned op)
 	}
 }
 
+void pp_row_over_dim_c(uint32_t *d, const uint32_t *s, int n, unsigned op, unsigned dim)
+{
+	for (int i = 0; i < n; i++) {
+		uint32_t p = s[i];
+		if (!p) continue;
+		uint32_t q = p & 0xFF000000u;
+		for (int k = 0; k < 3; k++) q |= div255(chan(p, k) * dim) << (8 * k);
+		p = q;
+		if (op != 255) {
+			q = 0;
+			for (int k = 0; k < 4; k++) q |= div255(chan(p, k) * op) << (8 * k);
+			p = q;
+		}
+		uint32_t ia = 255 - (p >> 24), dp = d[i], r = 0;
+		for (int k = 0; k < 3; k++) r |= (chan(p, k) + div255(chan(dp, k) * ia)) << (8 * k);
+		d[i] = r;
+	}
+}
+
 void pp_row_glyph_c(uint32_t *d, const uint8_t *cov, int n, uint32_t c, unsigned op)
 {
 	for (int i = 0; i < n; i++) {
@@ -84,6 +103,26 @@ void pp_row_over_neon(uint32_t *d, const uint32_t *s, int n, unsigned op)
 		vst1q_u32(d + i, vandq_u32(vreinterpretq_u32_u8(r), rgb));
 	}
 	if (i < n) pp_row_over_c(d + i, s + i, n - i, op);
+}
+
+void pp_row_over_dim_neon(uint32_t *d, const uint32_t *s, int n, unsigned op, unsigned dim)
+{
+	const uint8x16_t idx = vld1q_u8(ALPHA_IDX), opv = vdupq_n_u8((uint8_t)op);
+	const uint8x16_t dimv = vreinterpretq_u8_u32(vdupq_n_u32(0xFF000000u | (dim & 255) * 0x010101u));
+	const uint32x4_t rgb = vdupq_n_u32(0x00FFFFFFu);
+	int i = 0;
+	for (; i + 4 <= n; i += 4) {
+		uint8x16_t sv = vld1q_u8((const uint8_t *)(s + i));
+		uint64x2_t z = vreinterpretq_u64_u8(sv);
+		if ((vgetq_lane_u64(z, 0) | vgetq_lane_u64(z, 1)) == 0) continue; /* all transparent */
+		sv = mul255(sv, dimv); /* the alpha times 255: kept */
+		if (op != 255) sv = mul255(sv, opv);
+		uint8x16_t ia = vmvnq_u8(vqtbl1q_u8(sv, idx));
+		uint8x16_t dv = vld1q_u8((const uint8_t *)(d + i));
+		uint8x16_t r = vqaddq_u8(sv, mul255(dv, ia));
+		vst1q_u32(d + i, vandq_u32(vreinterpretq_u32_u8(r), rgb));
+	}
+	if (i < n) pp_row_over_dim_c(d + i, s + i, n - i, op, dim);
 }
 
 void pp_row_glyph_neon(uint32_t *d, const uint8_t *cov, int n, uint32_t c, unsigned op)

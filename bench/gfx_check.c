@@ -67,6 +67,11 @@ int main(void)
 				memcpy(dc, d0, sizeof dc); memcpy(dn, d0, sizeof dn);
 				pp_row_glyph_c(dc, cov, n, colour, op); pp_row_glyph_neon(dn, cov, n, colour, op);
 				compare("glyph", dc, dn, N, (int)op);
+				for (size_t di = 0; di < sizeof ops / sizeof ops[0]; di += 3) {
+					memcpy(dc, d0, sizeof dc); memcpy(dn, d0, sizeof dn);
+					pp_row_over_dim_c(dc, s, n, op, ops[di]); pp_row_over_dim_neon(dn, s, n, op, ops[di]);
+					compare("over_dim", dc, dn, N, (int)(op * 256 + ops[di]));
+				}
 			}
 			for (int t = 0; t < 2; t++) {
 				uint32_t top = t ? 0xFF000000u : 0;
