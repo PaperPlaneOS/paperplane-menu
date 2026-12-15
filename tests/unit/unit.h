@@ -74,6 +74,7 @@ void test_flip_poses(void);
 void test_flip_draw(void);
 void test_flip_mirror_recess(void);
 void test_flip_scale(void);
+void test_flip_parts(void);
 void test_home_label(void);
 void test_covers(void);
 void test_systems(void);

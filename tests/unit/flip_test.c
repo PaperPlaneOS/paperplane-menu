@@ -2,9 +2,14 @@
 /* Flip (flip.h): the stacks' layout against its reference measures (the
  * outer edges of the first three right-hand carts, how many each stack shows), a cart's poses through a move, its
  * drawing (facing front: its face as made; turned: its thickness on the side it turns away from, in its sides'
- * colour), the left stack's mirrored strip, the recess cut from the layers in front of its wall, the downscale. */
+ * colour), the left stack's mirrored strip, the recess cut from the layers in front of its wall, the downscale, the
+ * drawing in parts and at the moving quality. */
 #include <math.h>
 
+#include <stdlib.h>
+#include <string.h>
+
+#include "bands.h"
 #include "flip.h"
 #include "pp.h"
 #include "shelfv.h"
@@ -238,4 +243,56 @@ void test_flip_scale(void)
 	CHECK_EQ(out[1], 0xA0B0C0);
 	flip_row_colours(&p, 1, out, 2);
 	CHECK_EQ(out[0], 0x344454);
+}
+
+static int g_part_runs[64];
+static void count_part(void *arg, int part)
+{
+	(void)arg;
+	__atomic_fetch_add(&g_part_runs[part], 1, __ATOMIC_RELAXED);
+}
+
+/* Drawing in parts (bands.h): every part runs once a call, however many threads; a turned cart drawn a share of the
+ * columns at a time is the same bytes as drawn in one go. The moving quality (FLIP_Q_MOVING) differs from the full one
+ * by little, and only where the cart is. */
+void test_flip_parts(void)
+{
+	for (int round = 0; round < 50; round++) {
+		memset(g_part_runs, 0, sizeof g_part_runs);
+		bands_run(count_part, NULL, 1 + round % 40);
+		int once = 1;
+		for (int i = 0; i < 64; i++) once &= g_part_runs[i] == (i < 1 + round % 40);
+		CHECK(once);
+	}
+	enum { W = 240, H = 140 };
+	pp_px *a = malloc(W * H * sizeof *a), *b = malloc(W * H * sizeof *b);
+	struct pp_img face = face_of(80, 60, 0x406080, 0xE0C020);
+	const uint32_t body[2] = { 0x406080, 0x406080 };
+	struct flip_cart c;
+	CHECK_EQ(flip_cart_make(&c, &face, 14, SHF_EDGE_ROUND, body, NULL, 0, 0, 0, 0, 0), 0);
+	for (int k = 0; k < 4; k++) {
+		const float turn = (k - 1.5f) * 0.4f;
+		struct flip_pose p = { 120, 70, turn, 0.8f, 0.1f, 1 };
+		for (int i = 0; i < W * H; i++) a[i] = b[i] = 0x203040;
+		struct flip_target whole = { a, W, H, W, 0, 0, W, H, 0 };
+		flip_draw(&c, &p, &whole, k == 3 ? 200 : 0, 2);
+		for (int x0 = 0; x0 < W; x0 += 17) {
+			struct flip_target part = { b, W, H, W, x0, 0, x0 + 17 < W ? x0 + 17 : W, H, 0 };
+			flip_draw(&c, &p, &part, k == 3 ? 200 : 0, 2);
+		}
+		CHECK(!memcmp(a, b, W * H * sizeof *a));
+		for (int i = 0; i < W * H; i++) b[i] = 0x203040;
+		struct flip_target moving = { b, W, H, W, 0, 0, W, H, 0 };
+		flip_draw(&c, &p, &moving, k == 3 ? 200 : 0, FLIP_Q_MOVING);
+		int far = 0;
+		for (int i = 0; i < W * H; i++)
+			for (int s = 0; s < 24; s += 8) {
+				const int d = (int)((a[i] >> s) & 255) - (int)((b[i] >> s) & 255);
+				far += d > 48 || d < -48;
+			}
+		CHECK(far < W * H / 200); /* a few edge pixels at most */
+	}
+	flip_cart_free(&c);
+	free(a);
+	free(b);
 }
