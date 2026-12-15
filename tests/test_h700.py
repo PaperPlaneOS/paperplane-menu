@@ -107,7 +107,7 @@ case "$FAKE_RA_LOG" in
     echo "[WARN] [ALSA] PaperPlane: gave up dropped=735 state=RUNNING n=1 skipped=0"
     ;;
 esac
-[ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
+[ -z "$PP_FAKE_GAME_UP" ] || [ "${FAKE_RA_UP_AFTER_FRAME:-0}" = 1 ] || echo up > "$PP_FAKE_GAME_UP"
 # FAKE_RA_TV_NEEDS_CABLE=1: a launch on the TV (the menu's output file) whose cable is out (the status file) dies as
 # RetroArch does without the TV's connector (rc 139); looked at the start and once its state is in.
 no_tv() {
@@ -123,6 +123,9 @@ if [ -n "$PP_RESUME_LOAD" ]; then
   echo "PP_RESUME load=ok bytes=14 frames=1 ms=1"
 fi
 echo "PP_TIMING ra_first_frame 1234"
+# FAKE_RA_UP_AFTER_FRAME=1: up only once its first frame is in its log (a test whose stop must come after the first frame;
+# otherwise a game's "ingame" lines can come between the two on a loaded host).
+[ -z "$PP_FAKE_GAME_UP" ] || [ "${FAKE_RA_UP_AFTER_FRAME:-0}" != 1 ] || echo up > "$PP_FAKE_GAME_UP"
 case "$FAKE_RA_MODE" in
   fail) exit 1 ;;
   # FAKE_RA_WAITS: each launch's own count in this run of the menu, in order (a comma list), in place of FAKE_RA_WAIT; at the end of the count
@@ -4634,8 +4637,8 @@ class TestHdmi(Sleepy):
         """A core without states (the stand-in writes none): the game stopped, the menu on the TV, no relaunch."""
         self.games_in("GBA", "Game.gba")
         out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\nwaitlog hdmi_switch to=tv\nquit\n",
-                       env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAITS": "2000"})
-        self.assertIn("switch_save result='missing' rc=0 state=0", out)  # no result file: not RetroArch's own "none"
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAITS": "2000", "FAKE_RA_UP_AFTER_FRAME": "1"})
+        self.assertIn("switch_save result='missing' rc=0 state=0 started=1", out)  # no result file: not RetroArch's "none"
         self.assertIn("hdmi_switch to=tv ", out)
         self.assertNotIn("game_relaunch", out)
         self.assertEqual(out.count("game_launch "), 1)
@@ -4783,7 +4786,9 @@ class TestHdmi(Sleepy):
         and no error even when RetroArch's exit code is not 0."""
         self.games_in("GBA", "Game.gba")
         out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\nwaitlog menu_back\nquit\n",
-                       env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAITS": "2000", "FAKE_RA_TERM_RC": "1"})
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAITS": "2000", "FAKE_RA_TERM_RC": "1",
+                            "FAKE_RA_UP_AFTER_FRAME": "1"})
+        self.assertIn("switch_save result='missing' rc=1 state=0 started=1", out)
         self.assertNotIn("game_relaunch", out)
         self.assertNotIn("The game stopped with an error", out)
 
