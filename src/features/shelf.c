@@ -748,7 +748,7 @@ void shelf_move(const struct shelf_view *v, int from, int wrapped)
 	g_mv.t0 = ms_now();
 	g_mv.active = 1;
 	g_mv.moves++;
-	if (pp_testlog) pp_log_event("shelf_move", "start=%.3f ms=%d", start, g_mv.ms);
+	if (pp_testlog) pp_log_event("shelf_move", "sys=%s start=%.3f ms=%d", v->sys, start, g_mv.ms);
 }
 
 int shelf_moves(void)
@@ -1014,6 +1014,7 @@ static struct fitem {
 	struct pp_img rest[2];   /* at rest in the left and the right stack */
 	int rx[2], ry[2];        /* their top left from the cart's centre */
 	int rq[2];               /* how finely each was drawn: FLIP_REST_FAST, FLIP_REST_FINE (-1: it could not be made) */
+	char sys[16];            /* its list's system folder (the test boot's lines) */
 } g_fl[FLIP_KEPT];
 static uint64_t g_fl_tick;
 static int g_fl_budget;      /* faces this frame may still make */
@@ -1187,12 +1188,13 @@ static struct fitem *flip_make(const struct shelf_view *v, const struct cart *c,
 	pp_img_free(&face);
 	if (pp_testlog) {
 		clock_gettime(CLOCK_MONOTONIC, &t1);
-		pp_log_event("flip_face", "w=%d h=%d layers=%d ok=%d us=%ld", mw, mh, failed ? 0 : best->cart.layers, !failed,
+		pp_log_event("flip_face", "sys=%s w=%d h=%d layers=%d ok=%d us=%ld", v->sys, mw, mh, failed ? 0 : best->cart.layers, !failed,
 		             (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000));
 	}
 	if (failed) return NULL;
 	best->sv = v->sv;
 	best->key = key;
+	snprintf(best->sys, sizeof best->sys, "%s", v->sys);
 	best->used = ++g_fl_tick;
 	return best;
 }
@@ -1236,7 +1238,7 @@ static const struct pp_img *flip_rest(struct fitem *it, int left, int want)
 	const int failed = flip_render_rest(&it->cart, left, want, &img, &x, &y);
 	if (pp_testlog) {
 		clock_gettime(CLOCK_MONOTONIC, &t1);
-		pp_log_event("flip_rest", "w=%d h=%d fine=%d ok=%d us=%ld", img.w, img.h, want == FLIP_REST_FINE, !failed,
+		pp_log_event("flip_rest", "sys=%s w=%d h=%d fine=%d ok=%d us=%ld", it->sys, img.w, img.h, want == FLIP_REST_FINE, !failed,
 		             (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000));
 	}
 	if (failed) {

@@ -117,6 +117,8 @@ void pp_ui_shelf_return_start(void);
 int pp_ui_shelf_anim_moves(void);
 /* 1 when the Shelf on show is in Flip (flip.h): its runs of moving frames log flip_anim and flip_frames. */
 int pp_ui_shelf_flip(void);
+/* The system folder of the Shelf on show (or of the one opening or closing), "" when none: the test boot's lines. */
+const char *pp_ui_shelf_sys(void);
 /* Host tests: the Shelf has every picture in, its covers settled and nothing moving (1 when not on show). */
 int pp_ui_shelf_settled(void);
 void pp_ui_powering_off(void);

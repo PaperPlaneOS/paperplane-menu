@@ -2834,6 +2834,14 @@ int pp_ui_shelf_flip(void)
 	return v.flip;
 }
 
+const char *pp_ui_shelf_sys(void)
+{
+	if (!shelf_on()) return "";
+	struct shelf_view v;
+	shelf_view_of(&v);
+	return v.sys ? v.sys : "";
+}
+
 int pp_ui_shelf_settled(void)
 {
 	/* A pack theme whose values are not read yet may still turn the list into the Shelf: waited for. */

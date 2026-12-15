@@ -10078,7 +10078,8 @@ class TestShelf(Base):
 
     def test_flip_s_moves_log_their_frames(self):
         """A test boot's lines for Flip's moves: flip_anim for each run of moving frames and flip_frames with each frame's
-        drawing; the faces made once each (flip_face), the stack pictures (flip_rest); no shelf_anim."""
+        drawing; the faces made once each (flip_face), the stack pictures (flip_rest); no shelf_anim. Each line, the
+        opening zoom's and each move's (shelf_move) too, names the list's system (sys=)."""
         self.flip()
         out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\npress RIGHT\n"
                       "waitshelf\npress LEFT\nwaitshelf\nquit\n")
@@ -10092,6 +10093,11 @@ class TestShelf(Base):
         faces = self.lines(out, "flip_face")
         self.assertTrue(faces and all(self.field(ln, "ok") == "1" for ln in faces), out)
         self.assertTrue(self.lines(out, "flip_rest"))
+        # each says whose list: the system's folder
+        for tag in ("flip_anim", "flip_frames", "flip_face", "flip_rest", "shelf_move", "open_anim", "open_frames"):
+            lines = self.lines(out, tag)
+            self.assertTrue(lines, tag)
+            self.assertEqual({self.field(ln, "sys") for ln in lines}, {"GBA"}, tag)
 
     def test_a_key_during_a_move_goes_on_from_where_the_row_is(self):
         """Left/Right during a move: the new move starts where the row still is, the last move's share not yet gone

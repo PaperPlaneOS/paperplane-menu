@@ -312,7 +312,12 @@ static void present(void)
  * followed by flip_frames: each frame's drawing, us).
  * With the panel's vertical blank (vsync.h, below) a moving frame is due at once after the last one's
  * copy, and waits for the blank after that copy's: one frame each refresh, timed by the panel. */
-static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; int open, close; } g_anim;
+static struct {
+	unsigned frames;
+	uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last;
+	int open, close;
+	char sys[32]; /* the Shelf's system folder at the run's first frame (its lines: whose list) */
+} g_anim;
 /* A Shelf's opening zoom or its exit (test boots): each frame's drawing, us, for the run's frames line. */
 #define ANIM_EACH 64
 static unsigned g_anim_each[ANIM_EACH];
@@ -507,15 +512,17 @@ static void anim_end(void)
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
 		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : flip ? "flip_anim" : shelf >= 0 ? "shelf_anim"
 		             : moves ? "artbook_anim" : "artbook_fadein",
-		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", ex ? 1 : sw ? sw : moves,
+		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f%s%s", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
-		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
+		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0,
+		             g_anim.sys[0] ? " sys=" : "", g_anim.sys);
 		if (zoom || flip) { /* each frame's drawing in the order drawn, us */
 			char each[ANIM_EACH * 8] = "";
 			size_t at = 0;
 			for (unsigned i = 0; i < g_anim.frames && i < ANIM_EACH && at + 8 < sizeof each; i++)
 				at += (size_t)snprintf(each + at, sizeof each - at, "%s%u", i ? "," : "", g_anim_each[i]);
-			pp_log_event(flip ? "flip_frames" : g_anim.open ? "open_frames" : "close_frames", "draw_us=%s", each);
+			pp_log_event(flip ? "flip_frames" : g_anim.open ? "open_frames" : "close_frames", "%s%s%sdraw_us=%s", g_anim.sys[0] ? "sys=" : "", g_anim.sys,
+			             g_anim.sys[0] ? " " : "", each);
 		}
 	}
 	memset(&g_anim, 0, sizeof g_anim);
@@ -525,7 +532,10 @@ static void redraw_moving(void)
 {
 	uint64_t t0 = mono_us();
 	if (g_anim.frames && t0 - g_anim.last > ANIM_GAP_US) anim_end(); /* left open by an earlier stop */
-	if (!g_anim.frames) g_anim.first = t0;
+	if (!g_anim.frames) {
+		g_anim.first = t0;
+		if (pp_testlog) snprintf(g_anim.sys, sizeof g_anim.sys, "%s", pp_ui_shelf_sys());
+	}
 	if (oz_open_running()) g_anim.open = 1; /* a Shelf's opening zoom: its run's line (open_anim) */
 	else if (oz_close_running()) g_anim.close = 1; /* its exit (close_anim) */
 	pp_ui_draw();
