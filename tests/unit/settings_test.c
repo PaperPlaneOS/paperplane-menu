@@ -82,16 +82,18 @@ void test_settings(void)
 	parse(&s, "time_zone=Asia/Kathmandu\nsleep_poweroff_s=1800");
 	CHECK_STR(pp_zones[s.time_zone].id, "Asia/Kathmandu");
 	CHECK_EQ(s.sleep_poweroff_s, 1800);
-	/* Times not among Power off delay's choices go to the nearest one, a tie to the shorter. */
-	static const int from[][2] = { { 3600, 3600 }, { 21600, 14400 }, { 86400, 28800 }, { 7 * 86400, 28800 },
-		{ 60, 300 }, { 450, 300 }, { 451, 600 }, { 5400, 3600 }, { 5401, 7200 }, { 20000, 14400 }, { 21601, 28800 } };
-	for (size_t i = 0; i < sizeof from / sizeof from[0]; i++) {
+	/* A time from 1 minute to 7 days is taken as it is, as the other delays' (a hand-edited file). */
+	static const int taken[] = { 60, 450, 3600, 21600, 7 * 86400 };
+	for (size_t i = 0; i < sizeof taken / sizeof taken[0]; i++) {
 		char line[48];
 		pp_settings_defaults(&s);
-		snprintf(line, sizeof line, "sleep_poweroff_s=%d\n", from[i][0]);
+		snprintf(line, sizeof line, "sleep_poweroff_s=%d\n", taken[i]);
 		parse(&s, line);
-		CHECK_EQ(s.sleep_poweroff_s, from[i][1]);
+		CHECK_EQ(s.sleep_poweroff_s, taken[i]);
 	}
+	pp_settings_defaults(&s);
+	parse(&s, "sleep_poweroff_s=59\n"); /* under a minute: left as it was */
+	CHECK_EQ(s.sleep_poweroff_s, 900);
 	s.sleep_poweroff_s = 3600;
 	parse(&s, "sleep_poweroff_s=0\n");
 	CHECK_EQ(s.sleep_poweroff_s, 0);

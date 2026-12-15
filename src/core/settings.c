@@ -88,18 +88,6 @@ static int is_word(const char *v, const char *w)
 	return *v == 0;
 }
 
-/* The nearest Power off delay choice to a time not among them (a hand-edited file). A tie goes to the shorter
- * time: 6 h becomes 4 h. */
-static int nearest_poweroff(long n)
-{
-	int best = g_sleep_poweroff_steps[1];
-	for (int i = 1; i < NSTEPS(g_sleep_poweroff_steps); i++) {
-		long d = labs(n - g_sleep_poweroff_steps[i]), bd = labs(n - best);
-		if (d < bd) best = g_sleep_poweroff_steps[i];
-	}
-	return best;
-}
-
 /* The built-in themes, in the order Settings offers them: their ids and names. The names are names, not translated, but
  * Pixel's: a working name, in the catalogues. Hangar's two have no folder. */
 static const struct { const char *id, *name; int translated, hangar; } g_builtin[] = {
@@ -185,8 +173,7 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "sleep_after_s")) {
 		if (parse_int(v, &n) && n >= 0 && n <= 86400) s->sleep_after_s = (int)n;
 	} else if (!strcmp(k, "sleep_poweroff_s")) {
-		if (parse_int(v, &n) && n == 0) s->sleep_poweroff_s = 0;
-		else if (parse_int(v, &n) && n >= 60 && n <= 7 * 86400) s->sleep_poweroff_s = nearest_poweroff(n);
+		if (parse_int(v, &n) && (n == 0 || (n >= 60 && n <= 7 * 86400))) s->sleep_poweroff_s = (int)n;
 	} else if (!strcmp(k, "power_button")) {
 		if (!strncmp(v, "ask", 3)) s->power_button = PWR_ASK;
 		else if (!strncmp(v, "off", 3)) s->power_button = PWR_OFF_NOW;
