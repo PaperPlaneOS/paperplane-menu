@@ -19,8 +19,10 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --untranslated all    # every scene in a stand-in language: no text past the catalogue
   python3 -I tests/layout_tour.py --tour r36s --font rounded --only systems --png   # in a cell font
   python3 -I tests/layout_tour.py --check fonts         # h700 build, each cell font: FONT_SCENES at every size, Normal
-                                                        # and Large (tests/layout_ref/h700-font-<font>.sha256)
+                                                        # and Large, every scene at FONT_ALL_AT (h700-font-<font>.sha256)
   python3 -I tests/layout_tour.py --check fonts --part 2/4   # the second of four shares of the fonts' combinations
+  python3 -I tests/layout_tour.py --check cross --part 1/4   # the full tier's part of fonts and sizes: every scene in
+                                                        # every font at FONT_ALL_AT, FONT_SCENES at every size in Ubuntu
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -3472,26 +3474,55 @@ def cmd_sizes(args, update):
 
 
 # --check fonts: each cell font's scenes (the main screens, Settings' tabs and values, dialogs, the keyboard, Files) at
-# every size and both text sizes, so every text step (1 to 3) draws in it. The layout rules are the Classic font's: every
-# font has the same cells.
+# every size and both text sizes, so every text step (1 to 3) draws in it, and at FONT_ALL_AT every scene. The layout
+# rules are the Classic font's: every font has the same cells.
 FONT_SIZES = SIZES + ["1280x720"]
 FONT_SCENES = ["systems", "grid", "games", "games-many", "settings-rows", "settings-values", "about", "power-off",
                "switcher", "launch", "keyboard", "files-browse", "media-art"]
+# Every scene in every font at this size and text size: text step 3, whose cells (24x48 and 32x64) no platform of
+# --check all draws, on the tightest grid of that step (40 x 15 cells, as 640x480 has in Large).
+FONT_ALL_AT = ("960x720", "large")
+# --check cross, the full tier's part of the fonts and sizes matrix (--check fonts and --check sizes, whole): every scene
+# in every font at FONT_ALL_AT, and FONT_SCENES at every other size and text size in CROSS_FONT, Hangar's font, the one
+# every device starts in (--check sizes draws in it too).
+CROSS_FONT = "ubuntu"
 
 
-def cmd_fonts(args, update):
-    """--check fonts, --update fonts: the h700 build with settings.txt font=<font>, FONT_SCENES at FONT_SIZES in Normal
-    and Large, one manifest a font (tests/layout_ref/h700-font-<font>.sha256, frames named <WxH>-<text>/<frame>);
-    frames hashed and deleted one size at a time. --font: that font only; --part: a share of the (font, size, text)
-    combinations, each font's missing frames looked for among its combinations in the share."""
+def font_combos(fonts, cross):
+    """The (font, size, text) combinations of --check fonts, or with cross of --check cross: FONT_ALL_AT's first."""
+    every = [(f, z, t) for f in fonts for z in FONT_SIZES for t in ("normal", "large")]
+    if not cross:
+        return every
+    return ([c for c in every if c[1:] == FONT_ALL_AT] +
+            [c for c in every if c[0] == CROSS_FONT and c[1:] != FONT_ALL_AT])
+
+
+def read_font_manifest(path):
+    want = {}
+    with open(path) as fh:
+        for line in fh:
+            if line.strip() and not line.startswith("#"):
+                h, name = line.split()
+                want[name] = h
+    return want
+
+
+def cmd_fonts(args, update, cross=False):
+    """--check fonts, --update fonts: the h700 build with settings.txt font=<font>, at FONT_SIZES in Normal and Large,
+    FONT_SCENES (every scene at FONT_ALL_AT), one manifest a font (tests/layout_ref/h700-font-<font>.sha256, frames named
+    <WxH>-<text>/<frame>); frames hashed and deleted one size at a time. cross: --check cross's combinations (font_combos)
+    only. --font, --size, --text: those only; --part: a share of the (font, size, text) combinations, each font's missing
+    frames looked for among its combinations in the share. --update with a part of the combinations or scenes keeps the
+    manifest's other frames."""
     global FONT
+    what = "cross" if cross else "fonts"
     plat = "h700"
     bindir = bin_dir(plat)
     t0 = time.monotonic()
     build(plat, bindir)
     rc = 0
     fonts = [args.font] if args.font else CELL_FONTS
-    every = [(f, z, t) for f in fonts for z in FONT_SIZES for t in ("normal", "large")
+    every = [(f, z, t) for f, z, t in font_combos(fonts, cross)
              if not (args.size and z != args.size) and not (args.text and t != args.text)]
     combos = part_of(every, args.part)
     for font in fonts:
@@ -3501,24 +3532,20 @@ def cmd_fonts(args, update):
         # The manifest's frames this run answers for: its combinations', and those of no combination (a size no
         # longer in FONT_SIZES) in the share that holds the font's first combination.
         ours = {f"{z}-{t}" for z, t in mine}
-        known = {f"{z}-{t}" for f, z, t in every if f == font}
+        known = {f"{z}-{t}" for f, z, t in font_combos([font], False)}
         strays = next(f"{z}-{t}" for f, z, t in every if f == font) in ours
         FONT = font
         path = os.path.join(REF, f"{plat}-font-{font}.sha256")
-        want, got = {}, {}
-        if not update:
-            with open(path) as fh:
-                for line in fh:
-                    if line.strip() and not line.startswith("#"):
-                        h, name = line.split()
-                        want[name] = h
+        want = {} if update else read_font_manifest(path)
+        got = {}
         bad_font = False
         for size, text in mine:
             set_size(plat, size, text)
             out = os.path.join(ROOT, "out", "layout", "fonts", f"{font}-{size}-{text}")
             shutil.rmtree(out, ignore_errors=True)
             try:
-                frames, _, errors = tour(plat, out, bindir, args.jobs, args.only or FONT_SCENES)
+                scenes = args.only or (None if (size, text) == FONT_ALL_AT else FONT_SCENES)
+                frames, _, errors = tour(plat, out, bindir, args.jobs, scenes)
                 for e in sorted(errors):
                     say("  ERROR", e)
                 if errors:
@@ -3542,12 +3569,20 @@ def cmd_fonts(args, update):
                 say(f"{plat} font {font}: not written: errors above")
                 rc = 1
                 continue
+            # The frames of the font's other combinations, and of the scenes --only left out, stay as they were.
+            kept = {}
+            if os.path.exists(path):
+                for n, h in read_font_manifest(path).items():
+                    combo, frame = n.split("/", 1)
+                    if combo in known and (combo not in ours or (args.only and frame.split(".", 1)[0] not in args.only)):
+                        kept[n] = h
+            kept.update(got)
             with open(path, "w") as fh:
-                fh.write(f"# {plat}, settings.txt font={font}: FONT_SCENES at FONT_SIZES, Normal and Large (tests/layout_tour.py "
-                         "--update fonts)\n")
-                for n in sorted(got):
-                    fh.write(f"{got[n]}  {n}\n")
-            say(f"{plat} font {font}: wrote {path} ({len(got)} frames)")
+                fh.write(f"# {plat}, settings.txt font={font}: FONT_SCENES at FONT_SIZES, Normal and Large, every scene at "
+                         f"{FONT_ALL_AT[0]} {FONT_ALL_AT[1].capitalize()} (tests/layout_tour.py --update fonts)\n")
+                for n in sorted(kept):
+                    fh.write(f"{kept[n]}  {n}\n")
+            say(f"{plat} font {font}: wrote {path} ({len(got)} frames of {len(kept)})")
             continue
         if not (args.only or args.size or args.text):
             for n in sorted(n for n in set(want) - set(got)
@@ -3557,7 +3592,7 @@ def cmd_fonts(args, update):
         say(f"{plat} font {font}{part_note(args)}: {len(got)} frames, {'differs' if bad_font else 'as the reference'}")
         rc |= 1 if bad_font else 0
     FONT = None
-    say(f"fonts{part_note(args)}: {time.monotonic() - t0:.1f} s")
+    say(f"{what}{part_note(args)}: {time.monotonic() - t0:.1f} s")
     return rc
 
 
@@ -3627,8 +3662,8 @@ def cmd_twice(plat, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three), sizes (the others) or "
-                                                       "fonts (the cell fonts)")
+    g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three), sizes (the others), "
+                                                       "fonts (the cell fonts) or cross (fonts and sizes, a part)")
     g.add_argument("--update", metavar="PLATFORM", help="as --check")
     g.add_argument("--tour", metavar="PLATFORM")
     g.add_argument("--twice", metavar="PLATFORM", help="run the tour --runs times and compare")
@@ -3651,21 +3686,21 @@ def main():
     ap.add_argument("--manifest", help="--check, --update: this file instead of tests/layout_ref/<platform>.sha256 "
                                        "(one platform)")
     ap.add_argument("--only", type=lambda s: s.split(","), help="scenes, comma-separated")
-    ap.add_argument("--part", metavar="K/N", help="--check sizes, --check fonts: the Kth of N shares of the "
+    ap.add_argument("--part", metavar="K/N", help="--check sizes, fonts or cross: the Kth of N shares of the "
                     "combinations (size, text size; font): N runs, K = 1 to N, check each once")
     ap.add_argument("--jobs", type=int, default=max(4, min(16, os.cpu_count() or 4)))
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--times", action="store_true", help="each scene's run time")
     ap.add_argument("--timing-out", metavar="DIR", help="--timing: write DIR/timing-<platform>.txt")
     ap.add_argument("--size", metavar="WxH", help="--tour: the panel's size instead of the platform's (default out dir "
-                                                 "out/layout/tour-WxH/); --check sizes, --update sizes: that size only")
+                                                 "out/layout/tour-WxH/); --check and --update sizes, fonts, cross: that size only")
     ap.add_argument("--lang", choices=("es", "pt", "zh"), help="--tour: the menu in this language (settings.txt language=, the "
                     "catalogues from out/lang: make lang); a scene with no settings file gets one with theme=hangar-list")
     ap.add_argument("--font", choices=CELL_FONTS, help="--tour, --untranslated: Settings > Appearance > Font (settings.txt "
-                    "font=); a scene with no settings file gets one with theme=hangar-list. --check fonts, --update fonts: "
-                    "that font only")
+                    "font=); a scene with no settings file gets one with theme=hangar-list. --check and --update fonts, "
+                    "cross: that font only")
     ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
-                                                                 "--check sizes, --update sizes: that one only")
+                                                                 "--check and --update sizes, fonts, cross: that one only")
     args = ap.parse_args()
     if args.record:
         # The one command after an agreed change of the screens: every manifest written again, then read as a diff.
@@ -3681,8 +3716,8 @@ def main():
         m = re.fullmatch(r"([0-9]+)/([0-9]+)", args.part)
         if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
             ap.error("--part: K/N, 1 <= K <= N")
-        if args.check not in ("sizes", "fonts"):
-            ap.error("--part: with --check sizes or --check fonts")
+        if args.check not in ("sizes", "fonts", "cross"):
+            ap.error("--part: with --check sizes, fonts or cross")
         args.part = (int(m.group(1)), int(m.group(2)))
     if plat_arg == "sizes":
         if not (args.check or args.update):
@@ -3690,12 +3725,12 @@ def main():
         if args.size and args.size not in SIZES:
             ap.error(f"--size: one of {', '.join(SIZES)}")
         return cmd_sizes(args, bool(args.update))
-    if plat_arg == "fonts":
+    if plat_arg in ("fonts", "cross"):
         if not (args.check or args.update):
-            ap.error("fonts: with --check or --update")
+            ap.error(f"{plat_arg}: with --check or --update")
         if args.size and args.size not in FONT_SIZES:
             ap.error(f"--size: one of {', '.join(FONT_SIZES)}")
-        return cmd_fonts(args, bool(args.update))
+        return cmd_fonts(args, bool(args.update), cross=plat_arg == "cross")
     if args.font:
         if not (args.tour or args.untranslated):
             ap.error("--font: with --tour or --untranslated")

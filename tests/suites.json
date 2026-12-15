@@ -827,11 +827,11 @@
    ]
   },
   {
-   "name": "layout_sizes_1",
+   "name": "layout_cross_1",
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check sizes --part 1/4 --jobs 4"
+    "nice -n 10 python3 -I tests/layout_tour.py --check cross --part 1/4 --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
@@ -844,11 +844,11 @@
    ]
   },
   {
-   "name": "layout_sizes_2",
+   "name": "layout_cross_2",
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check sizes --part 2/4 --jobs 4"
+    "nice -n 10 python3 -I tests/layout_tour.py --check cross --part 2/4 --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
@@ -861,11 +861,11 @@
    ]
   },
   {
-   "name": "layout_sizes_3",
+   "name": "layout_cross_3",
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check sizes --part 3/4 --jobs 4"
+    "nice -n 10 python3 -I tests/layout_tour.py --check cross --part 3/4 --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
@@ -878,79 +878,11 @@
    ]
   },
   {
-   "name": "layout_sizes_4",
+   "name": "layout_cross_4",
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check sizes --part 4/4 --jobs 4"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}"
-   },
-   "tier": "full",
-   "layer": "golden",
-   "limit": 300,
-   "needs": [
-    "testmedia"
-   ]
-  },
-  {
-   "name": "layout_fonts_1",
-   "argv": [
-    "sh",
-    "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check fonts --part 1/4 --jobs 4"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}"
-   },
-   "tier": "full",
-   "layer": "golden",
-   "limit": 300,
-   "needs": [
-    "testmedia"
-   ]
-  },
-  {
-   "name": "layout_fonts_2",
-   "argv": [
-    "sh",
-    "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check fonts --part 2/4 --jobs 4"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}"
-   },
-   "tier": "full",
-   "layer": "golden",
-   "limit": 300,
-   "needs": [
-    "testmedia"
-   ]
-  },
-  {
-   "name": "layout_fonts_3",
-   "argv": [
-    "sh",
-    "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check fonts --part 3/4 --jobs 4"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}"
-   },
-   "tier": "full",
-   "layer": "golden",
-   "limit": 300,
-   "needs": [
-    "testmedia"
-   ]
-  },
-  {
-   "name": "layout_fonts_4",
-   "argv": [
-    "sh",
-    "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --check fonts --part 4/4 --jobs 4"
+    "nice -n 10 python3 -I tests/layout_tour.py --check cross --part 4/4 --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
