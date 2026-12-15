@@ -22,8 +22,9 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --check fonts         # h700 build, each cell font: FONT_SCENES at every size, Normal
                                                         # and Large, every scene at FONT_ALL_AT (h700-font-<font>.sha256)
   python3 -I tests/layout_tour.py --check fonts --part 2/4   # the second of four shares of the fonts' combinations
-  python3 -I tests/layout_tour.py --check cross --part 1/4   # the full tier's part of fonts and sizes: every scene in
-                                                        # every font at FONT_ALL_AT, FONT_SCENES at every size in Ubuntu
+  python3 -I tests/layout_tour.py --check cross --part 1/4   # the full tier's part of the fonts, beside sizes: every
+                                                        # scene in every font at FONT_ALL_AT, FONT_SCENES at every size
+                                                        # in Ubuntu, less what --check sizes draws the same
 
 Platforms: rk3326 (the V4, 720x540 rotated 180), h700 (the RG SP, 720x480) and r36s (the rk3326 build at 640x480,
 unrotated, with PP_CAP_WIFI 0 to cover a device without Wi-Fi; R36S_FACTS, R36S_SCENES). Each is built into
@@ -3390,11 +3391,13 @@ def part_note(args):
     return f" (part {args.part[0]}/{args.part[1]})" if args.part else ""
 
 
+# --check sizes' combinations: the five sizes no device has yet in Normal, all seven in Large.
+SIZE_COMBOS = [(z, "normal") for z in SIZES[2:]] + [(z, "large") for z in SIZES]
+
+
 def size_combos(args):
-    """The other sizes' references: the five sizes no device has yet in Normal, all seven in Large;
-    --size and --text pick some, --part shares them out."""
-    combos = [(z, "normal") for z in SIZES[2:]] + [(z, "large") for z in SIZES]
-    return part_of([(z, t) for z, t in combos if (not args.size or z == args.size) and (not args.text or t == args.text)],
+    """The other sizes' references (SIZE_COMBOS); --size and --text pick some, --part shares them out."""
+    return part_of([(z, t) for z, t in SIZE_COMBOS if (not args.size or z == args.size) and (not args.text or t == args.text)],
                    args.part)
 
 
@@ -3483,10 +3486,27 @@ FONT_SCENES = ["systems", "grid", "games", "games-many", "settings-rows", "setti
 # Every scene in every font at this size and text size: text step 3, whose cells (24x48 and 32x64) no platform of
 # --check all draws, on the tightest grid of that step (40 x 15 cells, as 640x480 has in Large).
 FONT_ALL_AT = ("960x720", "large")
-# --check cross, the full tier's part of the fonts and sizes matrix (--check fonts and --check sizes, whole): every scene
-# in every font at FONT_ALL_AT, and FONT_SCENES at every other size and text size in CROSS_FONT, Hangar's font, the one
-# every device starts in (--check sizes draws in it too).
+# --check cross, the full tier's part of the fonts matrix beside --check sizes: every scene in every font at FONT_ALL_AT,
+# and FONT_SCENES at every other size and text size in CROSS_FONT, Hangar's font, the one every device starts in. Where
+# --check sizes draws a scene at that size in the same font with exactly the same frames (by the two manifests), cross
+# leaves it to sizes (sizes_duplicates).
 CROSS_FONT = "ubuntu"
+
+
+def sizes_duplicates(want, size, text, scenes):
+    """The scenes (of scenes) whose frames in a font manifest's size/text (want) are exactly --check sizes' at that
+    size/text: the same frame names with the same SHA-256s. None outside SIZE_COMBOS."""
+    if (size, text) not in SIZE_COMBOS:
+        return set()
+    sized = read_manifest_file(os.path.join(REF, f"h700-{size}-{text}.sha256"))
+    by_scene, sizes_by_scene = {}, {}
+    for n, h in want.items():
+        combo, frame = n.split("/", 1)
+        if combo == f"{size}-{text}":
+            by_scene.setdefault(frame.split(".", 1)[0], {})[frame] = h
+    for frame, h in sized.items():
+        sizes_by_scene.setdefault(frame.split(".", 1)[0], {})[frame] = h
+    return {sc for sc in scenes if by_scene.get(sc) and by_scene[sc] == sizes_by_scene.get(sc)}
 
 
 def font_combos(fonts, cross):
@@ -3496,6 +3516,11 @@ def font_combos(fonts, cross):
         return every
     return ([c for c in every if c[1:] == FONT_ALL_AT] +
             [c for c in every if c[0] == CROSS_FONT and c[1:] != FONT_ALL_AT])
+
+
+def read_manifest_file(path):
+    """{frame: SHA-256} of a manifest; {} when it is missing."""
+    return read_font_manifest(path) if os.path.exists(path) else {}
 
 
 def read_font_manifest(path):
@@ -3539,13 +3564,23 @@ def cmd_fonts(args, update, cross=False):
         path = os.path.join(REF, f"{plat}-font-{font}.sha256")
         want = {} if update else read_font_manifest(path)
         got = {}
+        left = set()  # frames --check sizes checks (sizes_duplicates)
         bad_font = False
         for size, text in mine:
             set_size(plat, size, text)
+            scenes = args.only or (None if (size, text) == FONT_ALL_AT else FONT_SCENES)
+            if cross and not update and font == CROSS_FONT:
+                every_scene = scenes or [n for n, _ in scenes_for(plat)]
+                dup = sizes_duplicates(want, size, text, every_scene)
+                if dup:
+                    left |= {n for n in want if n.startswith(f"{size}-{text}/") and n.split("/", 1)[1].split(".", 1)[0] in dup}
+                    scenes = [sc for sc in every_scene if sc not in dup]
+                    say(f"  {font} {size}-{text}: {len(dup)} scenes left to --check sizes (the same frames)")
+                    if not scenes:
+                        continue
             out = os.path.join(ROOT, "out", "layout", "fonts", f"{font}-{size}-{text}")
             shutil.rmtree(out, ignore_errors=True)
             try:
-                scenes = args.only or (None if (size, text) == FONT_ALL_AT else FONT_SCENES)
                 frames, _, errors = tour(plat, out, bindir, args.jobs, scenes)
                 for e in sorted(errors):
                     say("  ERROR", e)
@@ -3586,11 +3621,12 @@ def cmd_fonts(args, update, cross=False):
             say(f"{plat} font {font}: wrote {path} ({len(got)} frames of {len(kept)})")
             continue
         if not (args.only or args.size or args.text):
-            for n in sorted(n for n in set(want) - set(got)
+            for n in sorted(n for n in set(want) - set(got) - left
                             if n.split("/", 1)[0] in ours or (strays and n.split("/", 1)[0] not in known)):
                 bad_font = True
                 say("  missing", f"{font} {n}")
-        say(f"{plat} font {font}{part_note(args)}: {len(got)} frames, {'differs' if bad_font else 'as the reference'}")
+        say(f"{plat} font {font}{part_note(args)}: {len(got)} frames" + (f" (and {len(left)} that --check sizes checks)"
+            if left else "") + f", {'differs' if bad_font else 'as the reference'}")
         rc |= 1 if bad_font else 0
     FONT = None
     say(f"{what}{part_note(args)}: {time.monotonic() - t0:.1f} s")
@@ -3664,7 +3700,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--check", metavar="PLATFORM", help="rk3326, h700, r36s, all (the three), sizes (the others), "
-                                                       "fonts (the cell fonts) or cross (fonts and sizes, a part)")
+                                                       "fonts (the cell fonts) or cross (a part of fonts)")
     g.add_argument("--update", metavar="PLATFORM", help="as --check")
     g.add_argument("--tour", metavar="PLATFORM")
     g.add_argument("--twice", metavar="PLATFORM", help="run the tour --runs times and compare")
