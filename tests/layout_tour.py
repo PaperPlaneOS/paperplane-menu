@@ -8,7 +8,8 @@ each `snap` is kept as <scene>.<snap>.fb (scanout memory, XRGB8888) and, with --
   python3 -I tests/layout_tour.py --check rk3326        # re-render, compare with tests/layout_ref/
   python3 -I tests/layout_tour.py --check all
   python3 -I tests/layout_tour.py --update rk3326       # write tests/layout_ref/rk3326.sha256
-  python3 -I tests/layout_tour.py --record              # every reference at once (all, sizes): after an agreed change
+  python3 -I tests/layout_tour.py --record              # every reference at once (all, sizes, fonts): after an agreed
+                                                        # change
   python3 -I tests/layout_tour.py --check all --ref-rev HEAD   # a change: PNG diffs against the committed screens
   python3 -I tests/layout_tour.py --tour h700 --out DIR --png [--sheet]
   python3 -I tests/layout_tour.py --twice h700          # two runs, every frame byte-identical
@@ -3671,7 +3672,8 @@ def main():
                    "drawn past the catalogue (rk3326, h700, r36s or all)")
     g.add_argument("--timing", metavar="PLATFORM", help="host timing of the tour, without sanitizers, one scene at a time")
     g.add_argument("--record", action="store_true", help="every reference in one command: --update all, then --update "
-                                                          "sizes, the frames kept as out/layout/ref for --check's pictures")
+                                                          "sizes and fonts, the frames kept as out/layout/ref for --check's "
+                                                          "pictures")
     ap.add_argument("--out", help="--tour, --update: the frames go to OUT/<platform> (default out/layout/tour/<platform>)")
     ap.add_argument("--png", action="store_true", help="--tour: also a panel-view PNG of each frame, and index.html")
     ap.add_argument("--sheet", action="store_true", help="--tour: also sheet.png, every frame at a third")
@@ -3710,6 +3712,8 @@ def main():
             rc |= cmd_update(p, args)
         args.update = "sizes"
         rc |= cmd_sizes(args, True)
+        args.update = "fonts"
+        rc |= cmd_fonts(args, True)
         return rc
     plat_arg = args.check or args.update or args.tour or args.twice or args.timing or args.untranslated
     if args.part:
