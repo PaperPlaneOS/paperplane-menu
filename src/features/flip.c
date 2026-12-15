@@ -162,38 +162,79 @@ static int recess_from(const struct flip_cart *c, int x)
 	return y;
 }
 
-/* The outline's runs down each column (v 1: the recess cut out). 0, or -1. */
-static int make_runs(struct flip_cart *c, int v)
+/* The outline's runs down each column, whole (v 0) and with the recess cut out (v 1), in parts at once (bands.h): each
+ * column's runs counted, then (each column's first run known) written. */
+#define RUN_PARTS 8
+struct runs_job {
+	struct flip_cart *c;
+	int nv, pass;
+	int *end[2];       /* the rows each column's runs end by: h, or where the recess starts */
+	uint16_t *count[2];
+};
+
+static void runs_part(void *arg, int part)
 {
+	struct runs_job *j = arg;
+	struct flip_cart *c = j->c;
 	const int w = c->face.w, h = c->face.h;
-	size_t n = 0;
-	for (int pass = 0; pass < 2; pass++) {
-		if (pass) {
-			c->run_at[v] = malloc((size_t)(w + 1) * sizeof *c->run_at[v]);
-			c->runs[v] = malloc((n ? n : 1) * 2 * sizeof *c->runs[v]);
-			if (!c->run_at[v] || !c->runs[v] || n > 65535) return -1;
-			n = 0;
-		}
-		for (int x = 0; x < w; x++) {
-			if (pass) c->run_at[v][x] = (uint16_t)n;
-			const int end = v ? recess_from(c, x) : h; /* the recess cut out: the rows from there down */
-			const uint32_t *col = c->face.px + x;
-			int y = 0;
+	for (int x = w * part / RUN_PARTS; x < w * (part + 1) / RUN_PARTS; x++) {
+		if (!j->pass) j->end[1][x] = j->nv > 1 ? recess_from(c, x) : h;
+		const uint32_t *col = c->face.px + x;
+		for (int v = 0; v < j->nv; v++) {
+			const int end = j->end[v][x];
+			int y = 0, n = 0;
 			while (y < end) {
 				while (y < end && (col[(size_t)y * w] >> 24) < 128) y++;
 				if (y >= end) break;
 				const int y0 = y;
 				while (y < end && (col[(size_t)y * w] >> 24) >= 128) y++;
-				if (pass) {
-					c->runs[v][2 * n] = (int16_t)y0;
-					c->runs[v][2 * n + 1] = (int16_t)y;
+				if (j->pass) {
+					const size_t r = (size_t)c->run_at[v][x] + (size_t)n;
+					c->runs[v][2 * r] = (int16_t)y0;
+					c->runs[v][2 * r + 1] = (int16_t)y;
 				}
 				n++;
 			}
+			if (!j->pass) j->count[v][x] = (uint16_t)(n > 65535 ? 65535 : n);
 		}
-		if (pass) c->run_at[v][w] = (uint16_t)n;
 	}
-	return 0;
+}
+
+/* 0, or -1 (no memory, or too many runs). */
+static int make_runs(struct flip_cart *c)
+{
+	const int w = c->face.w, h = c->face.h;
+	struct runs_job j = { c, c->wall ? 2 : 1, 0, { NULL, NULL }, { NULL, NULL } };
+	int *ends = malloc((size_t)w * 2 * sizeof *ends);
+	uint16_t *counts = malloc((size_t)w * 2 * sizeof *counts);
+	int failed = !ends || !counts;
+	if (!failed) {
+		j.end[0] = ends, j.end[1] = ends + w, j.count[0] = counts, j.count[1] = counts + w;
+		for (int x = 0; x < w; x++) j.end[0][x] = h;
+		bands_run(runs_part, &j, RUN_PARTS);
+		for (int v = 0; v < j.nv && !failed; v++) {
+			size_t n = 0;
+			c->run_at[v] = malloc((size_t)(w + 1) * sizeof *c->run_at[v]);
+			for (int x = 0; c->run_at[v] && x < w; x++) {
+				c->run_at[v][x] = (uint16_t)n;
+				n += j.count[v][x];
+			}
+			if (!c->run_at[v] || n > 65535) {
+				failed = 1;
+				break;
+			}
+			c->run_at[v][w] = (uint16_t)n;
+			c->runs[v] = malloc((n ? n : 1) * 2 * sizeof *c->runs[v]);
+			failed = !c->runs[v];
+		}
+		if (!failed) {
+			j.pass = 1;
+			bands_run(runs_part, &j, RUN_PARTS);
+		}
+	}
+	free(ends);
+	free(counts);
+	return failed ? -1 : 0;
 }
 
 void flip_cart_free(struct flip_cart *c)
@@ -232,7 +273,7 @@ int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int ed
 		c->wall = k < 1 ? 1 : k;
 	}
 	for (int i = 0; i <= c->layers; i++) layer_look(c, c->layers ? (float)i / (float)c->layers : 0, &c->light[i], &c->sx[i]);
-	if (!c->face.px || make_runs(c, 0) || (c->wall && make_runs(c, 1))) {
+	if (!c->face.px || make_runs(c)) {
 		flip_cart_free(c);
 		return -1;
 	}

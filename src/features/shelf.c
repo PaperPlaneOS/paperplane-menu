@@ -496,6 +496,47 @@ static uint32_t fnv_add(uint32_t h, const void *p, size_t n)
 }
 
 /* c's flat picture at its size into dst (premultiplied, its rows' spans). 0, or -1 (no memory). */
+/* flatten's last step in parts at once (bands.h), a share of the rows each: each pixel from the cart drawn over black
+ * and over white. */
+#define FLAT_PARTS 8
+struct unflat_job {
+	const pp_px *black, *white;
+	struct pp_img *dst;
+	int opaque[FLAT_PARTS];
+};
+
+static void unflat_part(void *arg, int part)
+{
+	struct unflat_job *j = arg;
+	struct pp_img *dst = j->dst;
+	int opaque = 1;
+	for (int y = dst->h * part / FLAT_PARTS; y < dst->h * (part + 1) / FLAT_PARTS; y++) {
+		uint32_t *row = dst->px + (size_t)y * dst->w;
+		for (int x = 0; x < dst->w; x++) {
+			const uint32_t b = j->black[(size_t)y * dst->w + x], w = j->white[(size_t)y * dst->w + x];
+			int through = 0; /* how much of the background shows: the largest channel difference */
+			for (int sh = 0; sh < 24; sh += 8) {
+				const int d = (int)((w >> sh) & 255) - (int)((b >> sh) & 255);
+				if (d > through) through = d;
+			}
+			const uint32_t a = 255u - (uint32_t)through;
+			uint32_t px = a << 24;
+			for (int sh = 0; sh < 24; sh += 8) {
+				uint32_t ch = (b >> sh) & 255;
+				px |= (ch > a ? a : ch) << sh;
+			}
+			row[x] = a ? px : 0;
+			if (a != 255) opaque = 0;
+		}
+		int lo = 0, hi = dst->w;
+		while (lo < hi && !row[lo]) lo++;
+		while (hi > lo && !row[hi - 1]) hi--;
+		dst->span[2 * y] = (int16_t)lo;
+		dst->span[2 * y + 1] = (int16_t)hi;
+	}
+	j->opaque[part] = opaque;
+}
+
 static int flatten(const struct shelf_view *v, const struct cart *c, struct pp_img *dst)
 {
 	static pp_px *black, *white;
@@ -530,31 +571,10 @@ static int flatten(const struct shelf_view *v, const struct cart *c, struct pp_i
 	pp_screen = keep_size;
 	dst->w = c->w;
 	dst->h = c->h;
+	struct unflat_job j = { black, white, dst, { 0 } };
+	bands_run(unflat_part, &j, FLAT_PARTS);
 	dst->opaque = 1;
-	for (int y = 0; y < c->h; y++) {
-		uint32_t *row = dst->px + (size_t)y * c->w;
-		for (int x = 0; x < c->w; x++) {
-			const uint32_t b = black[(size_t)y * c->w + x], w = white[(size_t)y * c->w + x];
-			int through = 0; /* how much of the background shows: the largest channel difference */
-			for (int sh = 0; sh < 24; sh += 8) {
-				const int d = (int)((w >> sh) & 255) - (int)((b >> sh) & 255);
-				if (d > through) through = d;
-			}
-			const uint32_t a = 255u - (uint32_t)through;
-			uint32_t px = a << 24;
-			for (int sh = 0; sh < 24; sh += 8) {
-				uint32_t ch = (b >> sh) & 255;
-				px |= (ch > a ? a : ch) << sh;
-			}
-			row[x] = a ? px : 0;
-			if (a != 255) dst->opaque = 0;
-		}
-		int lo = 0, hi = c->w;
-		while (lo < hi && !row[lo]) lo++;
-		while (hi > lo && !row[hi - 1]) hi--;
-		dst->span[2 * y] = (int16_t)lo;
-		dst->span[2 * y + 1] = (int16_t)hi;
-	}
+	for (int i = 0; i < FLAT_PARTS; i++) dst->opaque &= j.opaque[i];
 	return 0;
 }
 
