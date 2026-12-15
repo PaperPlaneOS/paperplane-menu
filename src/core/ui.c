@@ -42,6 +42,7 @@
 #include "screensaver.h"
 #include "shelf.h"
 #include "shelfv.h"
+#include "flip.h"
 #include "readahead.h"
 #include "sleep_h700.h" /* Power off delay's row: rtc1 (kernel_h700_mainline.h) */
 #include "switcher.h"
@@ -341,7 +342,8 @@ static int settings_check(char *why, size_t whylen)
 		if (id == SET_TIME_ZONE) continue; /* below: its labels */
 		struct pp_settings t = probe;
 		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
-		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE || id == SET_FONT;
+		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE || id == SET_FONT ||
+		                  id == SET_GAME_LIST;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
 		struct pp_settings first = t;
@@ -609,8 +611,8 @@ static const char *home_hints(const char *hints)
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", then the screensaver's sound and the timers in the order they come, "Game switcher" after "Resume
- * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look and its game
- * video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
+ * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
+ * right after "Theme", only for a theme with Flip) and its game video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
 #define ROWS_MAX 20 /* the longest tab's rows and its ROW_END: General */
@@ -618,7 +620,7 @@ static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_LANGUAGE, SET_DIAG_LOGS, ROW_UPDATE, ROW_ABOUT, ROW_END },
-	{ SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
+	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
@@ -636,6 +638,7 @@ _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selecte
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
  * Roms/PORTS/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
+static int flip_offered(void);
 static int row_shown(int kind)
 {
 	switch (kind) {
@@ -657,6 +660,8 @@ static int row_shown(int kind)
 		return pp_psp_sa_available();
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO:
 		return 1;
+	case SET_GAME_LIST: /* a theme with Flip, its pack read (flip.h) */
+		return flip_offered();
 	case ROW_FILES:
 		return 1;
 	case ROW_PORTMASTER:
@@ -701,6 +706,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
+		{ SET_GAME_LIST, "game-list" },
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
 		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
@@ -2379,6 +2385,14 @@ static int shelf_on(void)
 	return atomic_load(&d->state) == DIR_READY && d->list.count > 0;
 }
 
+/* The active theme offers Flip (its Shelf values say so; never on a TV, where the menu is Hangar): Settings shows
+ * "Game list". */
+static int flip_offered(void)
+{
+	const struct shf_values *sv = !g_on_tv && ui.theme_known && pack_dir() && pack_state() == CR_READY ? cr_shelf(NULL) : NULL;
+	return sv && sv->v[SHF_FLIP];
+}
+
 static void shelf_view_of(struct shelf_view *v)
 {
 	struct pp_dir *d = ui.stack[ui.depth - 1];
@@ -2396,6 +2410,7 @@ static void shelf_view_of(struct shelf_view *v)
 	v->move_ms = cr_move_ms();
 	v->move_pile = cr_move_pile();
 	v->move_linear = t->v[THM_MOVE_EASE] == THM_EASE_LINEAR;
+	v->flip = ui.set && ui.set->game_list == PP_GAME_LIST_FLIP && flip_offered();
 }
 
 /* The cover cache's plan for the folder on show: made again when the folder, its media index or the theme's window
@@ -2745,6 +2760,13 @@ static int shelf_key(enum pp_btn b)
 	int *sel, *top, n = view_count();
 	view_cursor(&sel, &top);
 	const int from = *sel;
+	struct shelf_view v;
+	shelf_view_of(&v);
+	/* Flip: a held Left or Right steps at most every FLIP_REPEAT_SHARE of a move, so each cart is seen turning. */
+	static uint64_t flip_step_ms;
+	if (v.flip && ui.repeating && (b == B_LEFT || b == B_RIGHT) &&
+	    pp_now_ms() - flip_step_ms < (uint64_t)(FLIP_REPEAT_SHARE * (float)v.move_ms))
+		return 1;
 	switch (b) {
 	case B_LEFT: move_sel(-1, !ui.repeating); break;
 	case B_RIGHT: move_sel(1, !ui.repeating); break;
@@ -2754,8 +2776,8 @@ static int shelf_key(enum pp_btn b)
 	case B_R2: jump_letter(1); break;
 	default: return 0;
 	}
-	struct shelf_view v;
-	shelf_view_of(&v);
+	if (b == B_LEFT || b == B_RIGHT) flip_step_ms = pp_now_ms();
+	shelf_view_of(&v); /* the selection moved */
 	const int wrapped = (b == B_LEFT || b == B_RIGHT) && abs(*sel - from) > 1 && n > 2;
 	if (*sel != from) shelf_move(&v, from, wrapped);
 	pp_covers_select(*sel);
@@ -2803,6 +2825,14 @@ int pp_ui_shelf_motion(int *ms, pp_px *under)
 void pp_ui_shelf_return_start(void) { shelf_return_start(); }
 
 int pp_ui_shelf_anim_moves(void) { return shelf_on() ? shelf_moves() : -1; }
+
+int pp_ui_shelf_flip(void)
+{
+	if (!shelf_on()) return 0;
+	struct shelf_view v;
+	shelf_view_of(&v);
+	return v.flip;
+}
 
 int pp_ui_shelf_settled(void)
 {

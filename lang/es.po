@@ -186,6 +186,10 @@ msgid "Screensaver delay"
 msgstr "Salvapantallas tras"
 
 #: src/core/settings.c
+msgid "Game list"
+msgstr "Lista de juegos"
+
+#: src/core/settings.c
 msgid "Pixel"
 msgstr "Píxel"
 
@@ -246,6 +250,10 @@ msgstr "Activado"
 #: src/core/settings.c
 msgid "Standalone"
 msgstr "Independiente"
+
+#: src/core/settings.c
+msgid "Flip"
+msgstr "Giro"
 
 #: src/core/settings.c
 msgid "Large"

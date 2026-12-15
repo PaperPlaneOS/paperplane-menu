@@ -55,6 +55,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->language = PP_LANG_EN;
 	s->screensaver_s = 120;
 	s->screensaver_sound = 0;
+	s->game_list = PP_GAME_LIST_THEME;
 }
 
 /* on or off, and nothing else. -1 if neither. */
@@ -256,6 +257,9 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "text_size")) {
 		if (is_word(v, "normal")) s->text_size = 0;
 		else if (is_word(v, "large")) s->text_size = 1;
+	} else if (!strcmp(k, "game_list")) {
+		if (is_word(v, "theme")) s->game_list = PP_GAME_LIST_THEME;
+		else if (is_word(v, "flip")) s->game_list = PP_GAME_LIST_FLIP;
 	}
 	return read;
 }
@@ -287,7 +291,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\nscreensaver_s=%d\n"
-		"screensaver_sound=%d\n",
+		"screensaver_sound=%d\ngame_list=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -297,7 +301,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
 		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
-		s->screensaver_sound);
+		s->screensaver_sound, s->game_list == PP_GAME_LIST_FLIP ? "flip" : "theme");
 	if (n < 0 || (size_t)n >= len) return -1;
 	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
 	if (!pp_theme_is_hangar(s->theme) && s->theme_roles_ok) {
@@ -329,6 +333,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Diagnostic logs"),
 		N_("Language"),
 		N_("Screensaver sound"), N_("Screensaver delay"),
+		N_("Game list"),
 	};
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
@@ -401,6 +406,7 @@ void pp_settings_set_theme(struct pp_settings *s, const char *id)
 {
 	snprintf(s->theme, sizeof s->theme, "%s", pp_theme_id_ok(id) ? id : PP_THEME_HANGAR_LIST);
 	s->background = s->accent = s->font = PP_SET_THEME;
+	s->game_list = PP_GAME_LIST_THEME;
 	s->theme_roles_ok = 0;
 	memset(&s->theme_roles, 0, sizeof s->theme_roles);
 	s->theme_font = -1;
@@ -470,6 +476,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
 	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
+	case SET_GAME_LIST: snprintf(out, len, "%s", s->game_list == PP_GAME_LIST_FLIP ? T("Flip") : T("Theme")); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_BACKGROUND:
 		snprintf(out, len, "%s", s->background >= 0 && s->background < PP_BG_COUNT ? pp_tr(pp_palettes[s->background].name) : T("Theme"));
@@ -568,6 +575,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
+	case SET_GAME_LIST: s->game_list = s->game_list == PP_GAME_LIST_FLIP ? PP_GAME_LIST_THEME : PP_GAME_LIST_FLIP; return 1;
 	case SET_FONT: return step_theme_or(&s->font, PP_FONT_COUNT, dir); /* Theme, then the fonts, round */
 	case SET_LANGUAGE: /* round the languages, both ways */
 		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;

@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* PaperPlane menu: Flip, a game-list style of the Shelf (shelf.h) for a theme that offers it (shelfv.h SHF_FLIP,
+ * Settings > Game list > Flip). The selected cart faces front in the middle; the others stand in two stacks, one each
+ * side, each cart turned towards the middle about its own centre in its own perspective, with its thickness behind
+ * its face. A move turns the next cart out of its stack to face front while the old one turns into the other stack.
+ *
+ * This file is the geometry and the drawing of one cart, pure (no pack, no covers): the layout (where each cart stands
+ * for its offset from the middle), the cart's model (its face, the outline it is extruded from, its sides' colours)
+ * and its drawing at any pose. The Shelf (shelf.c) makes each cart's face from its pictures and keeps the pictures
+ * of the carts at rest in the stacks.
+ *
+ * A turned cart is drawn column by column: a turn about the vertical axis keeps every column of the face upright, so
+ * each screen column takes one column of the face scaled down its height (perspective), and the thickness is the
+ * cart's outline repeated behind the face every FLIP_LAYER_PX of depth, nearest layer first, each filling only what
+ * no nearer layer covers. */
+#ifndef PP_FLIP_H
+#define PP_FLIP_H
+
+#include <stdint.h>
+
+#include "gfx.h"
+#include "pp.h"
+
+/* The look: side carts turned 60 degrees, at 0.65 of the middle cart's size, the first
+ * 6 px from the middle cart; the stacks reach the screen's edges (6 px margin), their carts at least 10 px apart and
+ * each showing its share of its face past the one in front (shelfv.h SHF_E_FLIP_SHOWN); at most 4 a stack; the middle
+ * cart 0.85 of the Shelf's selected cart, at most 0.38 of the screen's width; side carts darker by 25 %, 7 % more for
+ * each cart further back (at most 70 %); a perspective of 700 px. */
+#define FLIP_ANGLE_DEG 60.0f
+#define FLIP_SIDE 0.65f
+#define FLIP_GAP 6.0f
+#define FLIP_MARGIN 6.0f
+#define FLIP_SPACING_MIN 10.0f
+#define FLIP_COUNT 4
+#define FLIP_MIDDLE 0.85f
+#define FLIP_MIDDLE_MAX_W 0.38f
+#define FLIP_DIM 0.25f
+#define FLIP_DIM_STEP 0.07f
+#define FLIP_DIM_MAX 0.7f
+#define FLIP_PERSPECTIVE 700.0f
+/* The thickness: a layer every FLIP_LAYER_PX of depth, at most FLIP_LAYERS_MAX. */
+#define FLIP_LAYER_PX 0.8f
+#define FLIP_LAYERS_MAX 48
+/* A held direction steps at most every FLIP_REPEAT_SHARE of the move's time (the first step at the menu's repeat). */
+#define FLIP_REPEAT_SHARE 0.6f
+
+/* The places of the carts around a selection s: offsets k = -FLIP_REACH..FLIP_REACH from it (item s + k), each a
+ * cart's size: its face's width at the middle size, its thickness (px) and the share of its face that shows past the
+ * cart in front (shelfv.h SHF_E_FLIP_SHOWN); an offset past the list's ends takes the system's own. */
+#define FLIP_REACH (FLIP_COUNT + 2)
+struct flip_dim { float w, thick, share; };
+/* x: each cart's centre from the screen's middle (0 the middle cart); vis 1 for the carts each stack shows, 0 past
+ * them; shown: how many each stack shows (left, right); spread: what each stack's spacing has over the least. */
+struct flip_row {
+	float x[2 * FLIP_REACH + 1], vis[2 * FLIP_REACH + 1];
+	int shown[2];
+	float spread[2];
+};
+/* Each stack laid out apart: the first side cart FLIP_GAP from the middle one; between two carts the least spacing
+ * that keeps the share of the face behind showing past the cart in front and its thickness (at least
+ * FLIP_SPACING_MIN), each spacing then grown alike until the last cart's outer edge lands FLIP_MARGIN from the
+ * screen's edge; where FLIP_COUNT carts do not fit at the least spacing, fewer. dim[FLIP_REACH + k] for offset k.
+ * Pure. */
+void flip_row_solve(struct flip_row *r, int screen_w, const struct flip_dim *dim);
+/* A cart's pose at row position s + t (t 0..1 between the places around s, a, and around s + 1, b), the cart at
+ * offset k from s: its centre on the screen (cy: the carts' centre line), its turn (radians; negative turns its right
+ * edge towards the viewer: the right stack), its scale, how much darker (0..FLIP_DIM_MAX) and how much shown (0..1).
+ * Pure. */
+struct flip_pose { float x, y, turn, scale, dim, vis; };
+void flip_pose_at(const struct flip_row *a, const struct flip_row *b, float t, int k, int screen_w, float cy, struct flip_pose *p);
+/* Where the outer edge of a cart (its face's width w, its thickness) at rest in a stack (side -1 left, 1 right) with
+ * its centre at x lands on the screen: its face's outer corner or the back of its thickness. Pure. */
+float flip_outer_x(float x, float w, float thick, int side);
+
+/* One cart, ready to turn: its face at the middle size (premultiplied), the outline it is extruded from (the face's
+ * pixels at half opacity or more, as runs down each column: whole, and with the recess cut out), the thickness and
+ * its layers, the sides' colours (one a side, or one a row a side). */
+struct flip_cart {
+	struct pp_img face;
+	struct pp_img face_left;   /* the face as the left stack shows it (shelfv.h SHF_E_FLIP_MIRROR), px NULL: none */
+	int mirror_w;              /* its strip's width, px */
+	float thick;               /* px at this size; 0: none */
+	int edge;                  /* shelfv.h SHF_EDGE_* */
+	int layers;                /* behind the face */
+	int wall;                  /* the recess's back wall: layers in front of it are cut (0: no recess) */
+	uint32_t body[2];          /* the sides' colour, left and right (0x00RRGGBB) */
+	uint32_t *rows[2];         /* NULL, or a colour a row, left and right side */
+	/* The outline as runs: run_at[v][x]..run_at[v][x + 1] index runs[v] (pairs of rows, top inclusive, bottom
+	 * exclusive), v 0 whole, 1 with the recess cut out. */
+	uint16_t *run_at[2];
+	int16_t *runs[2];
+	float recess_y0, recess_x1, recess_y1; /* the recess's slanted top, face px (wall 0: none) */
+};
+/* The model of face (taken over: *face is emptied) for a cart thick px deep (shelfv.h depth x its width), its edge,
+ * its sides' colours (body: left, right; rows: NULL or a colour a row of the face for each side, taken over), its
+ * mirrored strip (px, 0 none) and its recess (wall_share 0: none). 0, or -1 (no memory: c empty). */
+int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int edge, const uint32_t body[2], uint32_t *rows[2],
+                   int mirror_w, float recess_y0, float recess_x1, float recess_y1, float wall_share);
+void flip_cart_free(struct flip_cart *c);
+/* The body colour just inside an edge of a picture (side -1 left, 1 right): its pixels at full opacity in a band 1 to 4 %
+ * in from that edge, over its middle 40 % of rows, averaged; grey without any. The colour of each row from that edge
+ * (the first four opaque pixels in, averaged): rows h colours into out, 0 for a row without any. Pure. */
+uint32_t flip_edge_colour(const struct pp_img *p, int side);
+void flip_row_colours(const struct pp_img *p, int side, uint32_t *out, int h);
+
+/* Draws c at pose p into dst (w x h pixels, stride px; the pose's centre in dst's coordinates), columns [x0, x1) and
+ * rows [y0, y1) only: its thickness, then its face (the left stack's face cross-faded in by left_mix 0..256, the
+ * mirrored strip only), darker by p->dim and at opacity p->vis, its sides coloured as the stack it is nearest to
+ * (left when p->turn > 0). quality 1: the face's nearest columns; 2: blended columns. */
+struct flip_target { pp_px *px; int w, h, stride, x0, y0, x1, y1, premul; }; /* premul: a picture with alpha, kept
+                                                                                  premultiplied (else the frame) */
+void flip_draw(const struct flip_cart *c, const struct flip_pose *p, const struct flip_target *t, int left_mix, int quality);
+/* The box (x, y, w, h) a pose of c covers, relative to its centre's pixel. */
+void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int *y, int *w, int *h);
+/* c turned and scaled as at rest in a stack (left: the left stack), drawn ss x ss larger and averaged down: a
+ * premultiplied picture, its top left at (*ox, *oy) from the pose's centre pixel. 0, or -1 (no memory). */
+int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img *out, int *ox, int *oy);
+/* src averaged down to dw x dh (no larger than src): each pixel the area it covers. 0, or -1 (no memory). Pure. */
+int flip_scale_down(const struct pp_img *src, int dw, int dh, struct pp_img *dst);
+
+#endif

@@ -37,6 +37,7 @@ struct shelf_view {
 	int plain_bg;          /* the background is a plain colour (the name's marquee may repaint it) */
 	int fade_in_ms;        /* the theme's fade_in_ms */
 	int move_ms, move_pile, move_linear; /* the theme's move */
+	int flip;              /* Flip (flip.h): the theme offers it and Settings > Game list chose it */
 };
 
 /* The whole row, the ledge, the marker, the lines and the slot, into pp_frame. */

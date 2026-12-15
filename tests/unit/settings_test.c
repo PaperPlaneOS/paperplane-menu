@@ -33,7 +33,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n");
+	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -249,7 +249,7 @@ void test_settings_view_accent(void)
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                               "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
-	                               "screensaver_sound=0\n");
+	                               "screensaver_sound=0\ngame_list=theme\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
 	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)
@@ -750,4 +750,32 @@ void test_settings_screensaver(void)
 	CHECK(pp_setting_step(&s, SET_SCREENSAVER, 1));
 	CHECK(!pp_setting_locked(&s, SET_SCREENSAVER_SOUND));
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
+}
+
+/* Settings > Game list (flip.h): Theme by default, Flip from game_list=flip; both ways round; back to Theme when a
+ * theme is chosen, as Background, Accent colour and Font. */
+void test_settings_game_list(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[32];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
+	parse(&s, "volume=3\n"); /* a file without the line: Theme */
+	CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
+	parse(&s, "game_list=flip\n");
+	CHECK_EQ(s.game_list, PP_GAME_LIST_FLIP);
+	parse(&s, "game_list=shelf\n"); /* not a value: left as it was */
+	CHECK_EQ(s.game_list, PP_GAME_LIST_FLIP);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nscreensaver_sound=0\ngame_list=flip\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	CHECK_STR(pp_setting_label(SET_GAME_LIST), "Game list");
+	pp_setting_value(&s, SET_GAME_LIST, v, sizeof v); CHECK_STR(v, "Flip");
+	CHECK(pp_setting_step(&s, SET_GAME_LIST, 1)); CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
+	pp_setting_value(&s, SET_GAME_LIST, v, sizeof v); CHECK_STR(v, "Theme");
+	CHECK(pp_setting_step(&s, SET_GAME_LIST, -1)); CHECK_EQ(s.game_list, PP_GAME_LIST_FLIP);
+	pp_settings_set_theme(&s, "cart");
+	CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
 }

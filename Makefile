@@ -46,7 +46,7 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
 SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/covers.c src/features/uisound.c src/features/screensaver.c
 # The systems grid, the icons, the colour roles and a theme's values, after that. List view
 # and the first frame never run the grid or the icons.
-SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c src/features/shelf_zoom.c src/features/openzoom.c src/features/homelabel.c
+SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c src/features/flip.c src/features/shelf_zoom.c src/features/openzoom.c src/features/homelabel.c
 # Button hints in two colours (src/core/hints.h): every footer after the first frame, whose footer is
 # an empty bar. The chrome every screen shares after the first frame (src/core/chrome.h): bars, rows, background.
 SRC_HINTS = src/core/hints.c src/core/chrome.c
@@ -103,12 +103,12 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
-  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
+  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/themes_dir_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
-  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
+  src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/features/themes_dir.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
@@ -126,7 +126,7 @@ SAN ?= -fsanitize=address,undefined
 
 $(HOSTOUT)/pp-menu-host: $(SRC_HOST) $(HDR)
 	mkdir -p $(HOSTOUT)
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) $(HOST_CHIP) $(INC) -DPP_HOST -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_HOST)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) $(HOST_CHIP) $(INC) -DPP_HOST -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_HOST) -lm
 
 host: $(HOSTOUT)/pp-menu-host
 
@@ -154,7 +154,7 @@ unit: $(HOSTOUT)/pp-unit
 device:
 	mkdir -p $(DEVOUT)
 	$(CC) -std=gnu11 -Os $(MCPU) $(WARN) $(VER) $(INC) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
-	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-menu $(SRC_DEVICE)
+	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-menu $(SRC_DEVICE) -lm
 
 .PHONY: lang host device shim unit
 

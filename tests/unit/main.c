@@ -18,6 +18,7 @@ int main(void)
 	test_settings_video();
 	test_settings_button_sounds();
 	test_settings_psp_emulator();
+	test_settings_game_list();
 	test_settings_diag_logs();
 	test_resume();
 	test_resume_screen();
@@ -44,6 +45,11 @@ int main(void)
 	test_shelfv();
 	test_shelfv_place();
 	test_shelf_zoom();
+	test_flip_layout();
+	test_flip_poses();
+	test_flip_draw();
+	test_flip_mirror_recess();
+	test_flip_scale();
 	test_home_label();
 	test_covers();
 	test_systems();

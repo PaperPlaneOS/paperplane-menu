@@ -186,6 +186,10 @@ msgid "Screensaver delay"
 msgstr "Protetor de tela após"
 
 #: src/core/settings.c
+msgid "Game list"
+msgstr "Lista de jogos"
+
+#: src/core/settings.c
 msgid "Pixel"
 msgstr "Pixel"
 
@@ -246,6 +250,10 @@ msgstr "Ligado"
 #: src/core/settings.c
 msgid "Standalone"
 msgstr "Independente"
+
+#: src/core/settings.c
+msgid "Flip"
+msgstr "Giro"
 
 #: src/core/settings.c
 msgid "Large"

@@ -1072,6 +1072,134 @@ def _cart_shelf(c):
     return script + "quit\n"
 
 
+def flip_card(c, covers=True):
+    """Cart's card with Settings > Game list at Flip, and more games in N64 and PS (default labels) for their stacks."""
+    cart_card(c, covers)
+    c.games_in("N64", *[f"{g}.z64" for g in ("Hydro", "Kart", "Mystic", "Rally")])
+    c.games_in("PS", *[f"{g}.chd" for g in ("Alundra", "Brigandine", "Xenogears")])
+    c.settings("theme=cart\ngame_list=flip\n")
+
+
+@scene("cart-flip")
+def _cart_flip(c):
+    """Flip (Settings > Game list): GBA's games, the selected cart facing front in the middle, the others in two turned
+    stacks (the Hacks folder a deep box); Right one game; N64 (its banded side, the mirrored left strip, the recess);
+    PS (bare discs); Settings > Appearance with Game list at Flip."""
+    flip_card(c)
+    return (THEME_OPEN + cart_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\npress B\nwaittheme\n" +
+            cart_open(c, "N64", "GBA") + "press RIGHT\npress RIGHT\nwaitshelf\nsnap n64\npress B\nwaittheme\n" +
+            cart_open(c, "PS", "N64") + "press RIGHT\npress RIGHT\nwaitshelf\nsnap ps\npress B\nwaittheme\n"
+            "press START\npress R1\npress DOWN\nsnap settings\nquit\n")
+
+
+@scene("cart-flip-move")
+def _cart_flip_move(c):
+    """A move in Flip held half way (eased): the selected cart turning into the left stack as the next turns out of the
+    right one."""
+    flip_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\nsnap half-right\nquit\n"
+
+
+@scene("cart-flip-eject", on_request=True)
+def _cart_flip_eject(c):
+    """Back from a game in Flip: the middle cart held part way out of the slot, then at rest after a key."""
+    flip_card(c)
+    c.env["PP_EJECT_FREEZE"] = "0.4"
+    c.env["FAKE_RA_SLEEP"] = "0.2"
+    c.auto += ["back"]
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress X\nwaitshelf\n"
+            "snap rest-after-key\nquit\n")
+
+
+def flip_motion_scene(system, ms):
+    def run(c):
+        flip_card(c)
+        c.env["PP_MOTION_FREEZE_MS"] = str(ms)
+        c.env["FAKE_RA_SLEEP"] = "0.3"
+        c.auto += ["fade"]
+        first = "press RIGHT\nwaitshelf\n" if system == "GBA" else ""  # past the Hacks folder
+        return THEME_OPEN + cart_open(c, system) + first + "press A\nwaitlog menu_back\nquit\n"
+    run.__doc__ = f"A launch from Flip ({system}), its motion held at {ms} ms."
+    return run
+
+
+for _ms in (100,):
+    scene(f"cart-flip-insert-{_ms}")(flip_motion_scene("GBA", _ms))
+    scene(f"cart-flip-zoom-{_ms}")(flip_motion_scene("PS", _ms))
+
+
+def flip_open_scene(system, ms):
+    def run(c):
+        flip_card(c)
+        c.env["PP_OPEN_FREEZE_MS"] = str(ms)
+        at = "" if system == list(c.systems)[0] else "press RIGHT\nwaittheme\n" * list(c.systems).index(system)
+        return THEME_OPEN + at + "press A\nwait\nwaitshelf\nsnap open\nquit\n"
+    run.__doc__ = f"Cart's home into {system}'s games in Flip: the opening zoom held at {ms} ms (340: its end frame)."
+    return run
+
+
+for _ms in (120, 250, 340):
+    scene(f"cart-flip-open-{_ms}")(flip_open_scene("GBA", _ms))
+
+
+# Flip's contact sheets (on request, no reference frames): every system's carts in the middle and in the
+# stacks, ten games each (every other with box art), and a system of folders.
+FLIP_SHEET_GAMES = ["Astro Drift", "Brick Garden", "Castle Run", "Dune Racer", "Echo Valley", "Frost Peak", "Gear Knights",
+                    "Harbor Lights", "Iron Comet", "Jungle Relay"]
+
+
+def flip_sheet_card(c):
+    all_systems(c)
+    c.settings("theme=cart\ngame_list=flip\n")
+    for k, system in enumerate(c.systems):
+        if system == "PORTS":
+            continue
+        for i, g in enumerate(FLIP_SHEET_GAMES):
+            c.games_in(system, f"{g}.{c.systems[system]}")
+            if i % 2:
+                write(os.path.join(c.games, "Roms", system, "boxart", g + ".png"), cover_png(240, 240, i + k))
+    for g in FLIP_SHEET_GAMES[:7]:
+        c.games_in("SNES", f"Folders/{g}/Game.sfc")
+
+
+@scene("cart-flip-sheet", on_request=True)
+def _cart_flip_sheet(c):
+    """Every system in Flip, the fifth game selected; SNES's folder of folders."""
+    flip_sheet_card(c)
+    keys = list(c.systems)
+    script, at = THEME_OPEN, keys[0]
+    for system in keys:
+        if system == "PORTS":
+            continue
+        script += cart_open(c, system, at) + "press RIGHT\n" * 4 + "waitshelf\nsnap " + system.lower() + "\n"
+        if system == "SNES":
+            script += ("press LEFT\n" * 4 + "waitshelf\npress A\nwait\nwaitshelf\npress RIGHT\npress RIGHT\nwaitshelf\nsnap folders\n"
+                       "press B\nwait\nwaitshelf\n")
+        script += "press B\nwaittheme\n"
+        at = system
+    return script + "quit\n"
+
+
+def flip_turn_scene(system, freeze):
+    def run(c):
+        c.settings("theme=cart\ngame_list=flip\n")
+        for i, g in enumerate(FLIP_SHEET_GAMES):
+            c.games_in(system, f"{g}.{c.systems[system]}")
+            if i % 2:
+                write(os.path.join(c.games, "Roms", system, "boxart", g + ".png"), cover_png(240, 240, i))
+        c.env["PP_ABN_FREEZE"] = freeze
+        # Four games on, back to the home and in again (the list opens there at rest), then one move.
+        return (THEME_OPEN + "press A\nwait\nwaitshelf\n" + "press RIGHT\n" * 4 + "waitshelf\npress B\nwaittheme\n"
+                "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap turn\nquit\n")
+    run.__doc__ = f"A move in {system}'s Flip held at {freeze} of its time (the carts turning), the only system on the card."
+    return run
+
+
+for _s in ("GBA", "N64", "GG", "NES"):
+    scene(f"cart-flip-turn-{_s.lower()}", on_request=True)(flip_turn_scene(_s, "0.12"))
+
+
 @scene("cart-filling")
 def _cart_filling(c):
     """The cover cache filling (jobs held): every cart shows its default label with the game's name."""

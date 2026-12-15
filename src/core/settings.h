@@ -66,7 +66,10 @@ struct pp_settings {
 	                         clips play full screen (screensaver.h). Screen off delay then counts from its start */
 	int screensaver_sound; /* "Screensaver sound": 0 Off (the default), 1 to 3 louder each, 3 as loud as the game list's
 	                          clips (screensaver.h PP_SAVER_VOLUMES) */
+	int game_list;        /* "Game list": PP_GAME_LIST_THEME (the theme's own game-list view, the default) or
+	                         PP_GAME_LIST_FLIP (flip.h; offered only by a theme with Flip) */
 };
+enum { PP_GAME_LIST_THEME = 0, PP_GAME_LIST_FLIP = 1 };
 
 #define PP_VOLUME_MAX 20
 #define PP_BRIGHTNESS_MAX 10
@@ -95,6 +98,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
+/* Flip adds game_list (theme | flip): a file without it has Theme. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
  * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
  * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
@@ -108,7 +112,7 @@ enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
-	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_COUNT
+	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_COUNT
 };
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
  * offset now (tz.h); the language's is its own name. */
@@ -152,8 +156,8 @@ int pp_theme_count(void);
 const char *pp_theme_at(int i);
 /* The theme in force: s->theme, or Hangar - List when that one is absent. */
 const char *pp_theme_shown(const struct pp_settings *s);
-/* Chooses a theme: its id, Background, Accent colour and Font back to Theme, and the theme's own roles and body
- * font not known until its pack is read (theme_roles_ok 0, theme_font -1). */
+/* Chooses a theme: its id, Background, Accent colour, Font and Game list back to Theme, and the theme's own roles and
+ * body font not known until its pack is read (theme_roles_ok 0, theme_font -1). */
 void pp_settings_set_theme(struct pp_settings *s, const char *id);
 /* The body font in force (enum pp_font_id): Font's, or with Font at Theme the theme's (Hangar's and an unknown one:
  * Ubuntu). */

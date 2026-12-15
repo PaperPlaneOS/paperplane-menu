@@ -613,7 +613,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -744,7 +744,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\ngame_list=theme\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -2294,7 +2294,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
         # Hangar's green.
@@ -2331,7 +2331,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2343,7 +2343,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2355,7 +2355,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -10026,6 +10026,81 @@ class TestShelf(Base):
         self.keep("mid", "shelf-05-open-mid")
         opens = self.opens(out, "zoom")
         self.assertEqual([self.field(ln, "why") for ln in opens], ["key"])  # B ended the first; the second still held
+
+    # ---- Flip (src/features/flip.h): Settings > Game list for a theme with shelf.flip (Cart) ----
+
+    def flip(self, systems=("GBA", "NES")):
+        """Cart with Settings > Game list at Flip, eight games with box art in each of systems."""
+        self.cart(systems)
+        for sysname in systems:
+            self.games_in(sysname, [f"{w} {sysname}.{SYSTEMS[sysname]}" for w in ("Damson", "Elder", "Fig", "Grape", "Hazel")],
+                          art=range(5))
+        settings_file(self.games, "theme=cart\ngame_list=flip\n")
+
+    def test_game_list_is_offered_only_by_a_theme_with_flip(self):
+        """Settings > Appearance: "Game list" right after "Theme" with Cart (shelf.flip = on), not with Hangar; Right turns
+        it to Flip and saves game_list=flip; choosing another theme puts it back to Theme."""
+        self.cart()
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress START\nwaitlog host settings_rows\npress R1\npress DOWN\nsnap row\n"
+                      "press RIGHT\nsnap flip\nwaitlog settings_saved\nquit\n")
+        rows = settings_rows(out)
+        self.assertEqual(rows[rows.index("tab-appearance") + 1:rows.index("tab-appearance") + 4], ["theme", "game-list", "background"])
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ngame_list=flip\n", fh.read())
+        self.assertNotEqual(self.pixels("row"), self.pixels("flip"))
+        self.keep("flip", "shelf-20-game-list-flip")
+        # Theme one step back (Pixel, no Flip): the row goes, the setting back to Theme
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress START\nwaitlog host settings_rows\npress R1\npress LEFT\n"
+                      "waitlog settings_saved\npress B\npress START\nwaitlog host settings_rows\nquit\n")
+        rows = settings_rows(out)
+        self.assertNotIn("game-list", rows)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ngame_list=theme\n", fh.read())
+        settings_file(self.games, "game_list=flip\n")  # Hangar - List with Flip saved: no row, the list as ever
+        out = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
+        self.assertNotIn("game-list", settings_rows(out))
+
+    def test_flip_s_zoom_lands_on_its_first_frame(self):
+        """From Cart's home into GBA's games in Flip: the zoom held at its end is Flip's first frame after it (the middle
+        cart and the stacks), which is not the Shelf's."""
+        self.flip()
+        home = "waitall\nwaitbattery\nwaittheme\n"
+        self.go(home + "press A\nwait\nwaitshelf\nquit\n")  # makes the covers
+        self.go(home + "press A\nwait\nwaitshelf\nsnap end\nquit\n", env={"PP_OPEN_FREEZE_MS": "340"})
+        out = self.go(home + "press A\nwait\nwaitshelf\nsnap first\nquit\n")
+        self.assertEqual(self.pixels("first"), self.pixels("end"))
+        z = self.opens(out, "zoom")[0]
+        self.assertEqual((self.field(z, "why"), self.field(z, "landed")), ("ready", "1"), out)
+        self.keep("first", "shelf-21-flip")
+        settings_file(self.games, "theme=cart\n")
+        self.go(home + "press A\nwait\nwaitshelf\nsnap shelf\nquit\n")
+        self.assertNotEqual(self.pixels("shelf"), self.pixels("first"))
+
+    def test_flip_s_moves_log_their_frames(self):
+        """A test boot's lines for Flip's moves: flip_anim for each run of moving frames and flip_frames with each frame's
+        drawing; the faces made once each (flip_face), the stack pictures (flip_rest); no shelf_anim."""
+        self.flip()
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\npress RIGHT\n"
+                      "waitshelf\npress LEFT\nwaitshelf\nquit\n")
+        runs = [ln for ln in self.lines(out, "flip_anim") if self.field(ln, "moves") != "0"]
+        frames = self.lines(out, "flip_frames")
+        self.assertEqual(len(runs), 3, out)
+        self.assertEqual(self.lines(out, "shelf_anim"), [])
+        self.assertGreaterEqual(len(frames), 3)
+        for ln in runs:
+            self.assertEqual(self.field(ln, "moves"), "1")
+        faces = self.lines(out, "flip_face")
+        self.assertTrue(faces and all(self.field(ln, "ok") == "1" for ln in faces), out)
+        self.assertTrue(self.lines(out, "flip_rest"))
+
+    def test_flip_s_launch_motion_inserts_the_middle_cart(self):
+        """A launch from Flip: the middle cart's face goes into the slot (insert), after the game is spawned."""
+        self.flip()
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\npress A\nwaitlog menu_back\nquit\n",
+                      env={"FAKE_RA_SLEEP": "0.2"})
+        motion = self.lines(out, "shelf_motion")
+        self.assertEqual([self.field(ln, "kind") for ln in motion], ["insert"], out)
+        self.assertEqual(self.launched(out), ["Apple GBA.gba"])
 
     def test_the_zoom_runs_its_length_holds_for_its_covers_and_gives_up_at_its_cap(self):
         """Covers already made: the zoom ends once its motion is over (why=ready, at shelf.open.ms at least). Covers

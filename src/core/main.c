@@ -308,7 +308,8 @@ static void present(void)
  * one whole copy to the panel (gfx_rows.h pp_blit_full: every row changes, so no row compare); the next
  * still frame copies the whole screen again. A test boot logs each run of such frames once it ends:
  * moves (0: a fade-in only), frames, frames a second, the drawing's and the copy's milliseconds (switcher_anim for
- * the switcher's, artbook_anim and artbook_fadein for Art Book Next's, shelf_anim for the Shelf's).
+ * the switcher's, artbook_anim and artbook_fadein for Art Book Next's, shelf_anim for the Shelf's, flip_anim for Flip's,
+ * followed by flip_frames: each frame's drawing, us).
  * With the panel's vertical blank (vsync.h, below) a moving frame is due at once after the last one's
  * copy, and waits for the blank after that copy's: one frame each refresh, timed by the panel. */
 static struct { unsigned frames; uint64_t draw_sum, draw_max, copy_sum, copy_max, first, last; int open, close; } g_anim;
@@ -501,18 +502,20 @@ static void anim_end(void)
 	if (shelf >= 0 && !sw && !ex) moves = shelf;
 	if (pp_testlog) {
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
+		const int flip = shelf >= 0 && !ex && !sw && !g_anim.open && !g_anim.close && pp_ui_shelf_flip();
 		const int zoom = !ex && !sw && (g_anim.open || g_anim.close);
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
-		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : shelf >= 0 ? "shelf_anim" : moves ? "artbook_anim" : "artbook_fadein",
+		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : flip ? "flip_anim" : shelf >= 0 ? "shelf_anim"
+		             : moves ? "artbook_anim" : "artbook_fadein",
 		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0);
-		if (zoom) { /* each frame's drawing in the order drawn, us */
+		if (zoom || flip) { /* each frame's drawing in the order drawn, us */
 			char each[ANIM_EACH * 8] = "";
 			size_t at = 0;
 			for (unsigned i = 0; i < g_anim.frames && i < ANIM_EACH && at + 8 < sizeof each; i++)
 				at += (size_t)snprintf(each + at, sizeof each - at, "%s%u", i ? "," : "", g_anim_each[i]);
-			pp_log_event(g_anim.open ? "open_frames" : "close_frames", "draw_us=%s", each);
+			pp_log_event(flip ? "flip_frames" : g_anim.open ? "open_frames" : "close_frames", "draw_us=%s", each);
 		}
 	}
 	memset(&g_anim, 0, sizeof g_anim);

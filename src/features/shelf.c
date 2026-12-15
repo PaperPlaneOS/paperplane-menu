@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the Shelf (shelf.h). */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #include "carousel.h"
 #include "covers.h"
 #include "draw.h"
+#include "flip.h"
 #include "gfx.h"
 #include "gfx_rows.h"
 #include "ppc.h"
@@ -28,6 +30,7 @@ static int g_fading;          /* a cover or a picture drawn this frame is still 
 static int g_hide;            /* shelf_motion_hide */
 static int g_pending;         /* a picture this frame asked for is not in yet */
 static int g_stale = 1;       /* no frame drawn since the view or the selection changed */
+static int g_fl_more;         /* Flip: a stack picture is still to be drawn finely, another frame is wanted */
 static int g_no_text;         /* a cart crossing sizes, drawn at the size that is not the larger share: no text */
 static int g_bare;            /* a cart drawn without its cover or default label (the opening zoom's bare cart) */
 static int g_flat_whole;      /* a cover drawn whole, whatever its fade (the opening zoom's labelled cart) */
@@ -56,6 +59,7 @@ static struct motion {
 	const struct shf_entry *e;
 	const struct shf_values *sv;
 	const struct pp_img *frame, *label, *cover, *overlay;
+	struct pp_img face;       /* Flip: the middle cart's face as drawn (a copy), or empty */
 	const struct pp_img *back, *front, *plugged;
 	int slot_y, slot_h, fit, anchor, border;
 	char name[256], sys[32];
@@ -733,9 +737,12 @@ int shelf_moves(void)
 	return n;
 }
 
+static void flip_drop(void);
+
 void shelf_reset(void)
 {
 	flats_drop();
+	flip_drop();
 	memset(&g_open, 0, sizeof g_open);
 	g_stale = 1;
 	g_mv.active = 0;
@@ -745,7 +752,7 @@ void shelf_reset(void)
 
 int shelf_pictures_in(void) { return !g_pending && !g_stale; }
 
-int shelf_animating(void) { return g_mv.active || g_fading || g_mo.ret == 2; }
+int shelf_animating(void) { return g_mv.active || g_fading || g_mo.ret == 2 || g_fl_more; }
 int shelf_only_moving(void) { return g_mv.active && !g_fading && g_mo.ret != 2; }
 
 /* Where the selected cart is at rest. */
@@ -832,6 +839,31 @@ static void ask_pictures(const struct shelf_view *v)
 	}
 }
 
+/* Under the row: the selected game's name and its place ("8/14"). */
+static void draw_lines(const struct shelf_view *v, const struct shf_geo *g)
+{
+	const int W = pp_screen.w;
+	const struct pp_font *fb = &pp_font_body;
+	const int cols = (W - 2 * LABEL_PAD * 2) / fb->w;
+	if (g->name_y >= 0) {
+		size_t shown;
+		int is_dir;
+		const char *name = v->name(v->u, v->sel, &shown, &is_dir);
+		int n = (int)pp_utf8_cols(name, shown);
+		if (n > cols) n = cols;
+		const int x = (W - n * fb->w) / 2;
+		if (v->plain_bg) pp_marquee_text(x, g->name_y, cols, name, shown, ROLE.text, ROLE.background);
+		else pp_text_fit(fb, x, g->name_y, cols, name, shown, ROLE.text);
+	}
+	if (g->place_y >= 0) {
+		char place[32];
+		snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
+		pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g->place_y, place, ROLE.text_dim);
+	}
+}
+
+static void flip_row(const struct shelf_view *v, const struct shf_geo *g);
+
 void shelf_draw(const struct shelf_view *v)
 {
 	g_frame_ms = ms_now();
@@ -846,6 +878,10 @@ void shelf_draw(const struct shelf_view *v)
 	const struct shf_values *sv = v->sv;
 	struct shf_geo g;
 	geo(v, &g);
+	if (v->flip) { /* Flip: the stacks instead of the row */
+		flip_row(v, &g);
+		return;
+	}
 	const int floor = g.cart_y + tallest(v), W = pp_screen.w;
 	const struct pp_img *back, *front, *plugged;
 	slot_pics(v, &back, &front, &plugged);
@@ -934,27 +970,452 @@ void shelf_draw(const struct shelf_view *v)
 	if (front && !g_hide) put_img(front, slot_x(front), g.slot_y, 256);
 	if (sv->v[SHF_MARKER] == SHF_MARKER_BAR && sel_w) pp_fill(sel_cx - sel_w / 4, g.ledge_y, sel_w / 2, SHF_LEDGE_PX, ROLE.accent);
 
-	/* The name and the place. */
-	const struct pp_font *fb = &pp_font_body;
-	const int cols = (W - 2 * LABEL_PAD * 2) / fb->w;
-	if (g.name_y >= 0) {
-		size_t shown;
-		int is_dir;
-		const char *name = v->name(v->u, v->sel, &shown, &is_dir);
-		int n = (int)pp_utf8_cols(name, shown);
-		if (n > cols) n = cols;
-		const int x = (W - n * fb->w) / 2;
-		if (v->plain_bg) pp_marquee_text(x, g.name_y, cols, name, shown, ROLE.text, ROLE.background);
-		else pp_text_fit(fb, x, g.name_y, cols, name, shown, ROLE.text);
-	}
-	if (g.place_y >= 0) {
-		char place[32];
-		snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
-		pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g.place_y, place, ROLE.text_dim);
-	}
+	draw_lines(v, &g);
 	if (!g_mv.active && !g_hide && !g_mo.ret && !g_open.hide && !g_open.opening) flats_ahead(v, 0);
 	g_drawn.pictures_in = !g_pending;
 }
+
+/* ---- Flip (flip.h): the selected cart in the middle, the others in two turned stacks ---- */
+
+/* Each cart's face at Flip's middle size, its model and its pictures at rest in a stack, kept for the last few carts
+ * (an item's look: its name, its cover or default label). Made when first drawn: in a frame at rest every face it
+ * shows and two stack pictures (a stacked cart without one is drawn turned, as the moving carts are, until it is made
+ * in a frame that follows), then what the next move by one needs; in a moving frame one face or one stack picture (a
+ * cart without its face is left out of that frame). */
+#define FLIP_KEPT 24
+static struct fitem {
+	const struct shf_values *sv;
+	uint32_t key;
+	uint64_t used;
+	struct flip_cart cart;
+	struct pp_img rest[2];   /* at rest in the left and the right stack */
+	int rx[2], ry[2];        /* their top left from the cart's centre */
+	int rq[2];               /* how finely each was drawn: FLIP_REST_FAST, FLIP_REST_FINE (-1: it could not be made) */
+} g_fl[FLIP_KEPT];
+static uint64_t g_fl_tick;
+static int g_fl_budget;      /* faces this frame may still make */
+static int g_fl_rbudget;     /* stack pictures this frame may still make (in a moving frame one of either) */
+static int g_fl_moving;      /* the frame being drawn moves */
+/* A stack picture drawn while carts move: at the screen's pixels; at rest it is drawn again 2 x 2 finer, averaged
+ * down (smooth edges along the thickness). */
+enum { FLIP_REST_FAST = 1, FLIP_REST_FINE = 2 };
+
+static void flip_drop(void)
+{
+	for (int k = 0; k < FLIP_KEPT; k++) {
+		flip_cart_free(&g_fl[k].cart);
+		for (int s = 0; s < 2; s++) pp_img_free(&g_fl[k].rest[s]);
+		memset(&g_fl[k], 0, sizeof g_fl[k]);
+	}
+}
+
+/* The width a system's carts are laid out by: its frame's, else its window's (a disc: its default label's shape at
+ * the window's height, else square), border included. */
+static int flip_nominal_w(const struct shelf_view *v, const struct shf_entry *e)
+{
+	const int32_t *x = e->e;
+	if (e->frame_key[0]) return x[SHF_E_FRAME_W];
+	int w = x[SHF_E_WIN_W];
+	if (x[SHF_E_SHAPE_W]) w = x[SHF_E_WIN_H] * x[SHF_E_SHAPE_W] / x[SHF_E_SHAPE_H];
+	else if (x[SHF_E_FIT] == SHF_FIT_NATURAL) {
+		const struct pp_img *lab = pack_pic(THM_ITEM_LABEL, e->label_key, SHF_SIZE_SEL, NULL);
+		w = lab && lab->h == x[SHF_E_WIN_H] && lab->w <= x[SHF_E_WIN_W] ? lab->w : x[SHF_E_WIN_H];
+	}
+	return w + 2 * v->sv->v[SHF_BORDER];
+}
+
+/* Flip's middle size against the Shelf's selected one: FLIP_MIDDLE, the width at most FLIP_MIDDLE_MAX_W of the
+ * screen's. */
+static float flip_scale_of(int sel_w)
+{
+	const float cap = FLIP_MIDDLE_MAX_W * (float)pp_screen.w;
+	return FLIP_MIDDLE * ((float)sel_w > cap ? cap / (float)sel_w : 1.0f);
+}
+
+/* The carts' centre line: the middle of the room between the title bar and the name. */
+static float flip_cy(const struct shelf_view *v, const struct shf_geo *g)
+{
+	const int bottom = g->name_y >= 0 ? g->name_y : g->place_y >= 0 ? g->place_y : g->slot_y > v->top ? g->slot_y : v->bottom;
+	return (float)(v->top + bottom) / 2;
+}
+
+/* The carts' places around selection sel: each cart's size at Flip's middle size (an offset past the list's ends
+ * the system's own). */
+static void flip_solve(const struct shelf_view *v, int sel, struct flip_row *r)
+{
+	struct flip_dim dim[2 * FLIP_REACH + 1];
+	const struct shf_entry *e = shf_entry(v->sv, v->sys);
+	const int nw = e ? flip_nominal_w(v, e) : pp_screen.w / 3;
+	const float nmid = (float)nw * flip_scale_of(nw);
+	for (int k = -FLIP_REACH; k <= FLIP_REACH; k++) {
+		struct flip_dim *d = &dim[FLIP_REACH + k];
+		const int i = sel + k;
+		const struct shf_entry *x = e;
+		float w = nmid;
+		if (i >= 0 && i < v->n) {
+			struct cart c;
+			cart_of(v, i, 0, &c);
+			if (c.e) {
+				x = c.e;
+				w = (float)lroundf((float)c.w * flip_scale_of(c.w));
+			}
+		}
+		d->w = w;
+		d->thick = x ? w * (float)x->e[SHF_E_FLIP_DEPTH] / THM_MILLION : 0;
+		d->share = x ? (float)x->e[SHF_E_FLIP_SHOWN] / THM_MILLION : SHF_FLIP_SHOWN_DEFAULT / (float)THM_MILLION;
+	}
+	flip_row_solve(r, pp_screen.w, dim);
+}
+
+/* The cache's key of a cart's look (as flat_of's). */
+static uint32_t flip_key(const struct shelf_view *v, const struct cart *c, int with_cover)
+{
+	const struct pp_cover *cv = c->cover;
+	uint32_t key = fnv_add(2166136261u, v->sys, strlen(v->sys));
+	const int words[4] = { with_cover, c->is_dir, c->w, c->h };
+	key = fnv_add(key, words, sizeof words);
+	if (with_cover) {
+		const void *px = cv->sel.px;
+		key = fnv_add(key, &px, sizeof px);
+		key = fnv_add(key, &cv->ready_ms, sizeof cv->ready_ms);
+	}
+	return fnv_add(key, c->name, c->shown);
+}
+
+static struct fitem *flip_find(const struct shelf_view *v, uint32_t key)
+{
+	for (int k = 0; k < FLIP_KEPT; k++)
+		if (g_fl[k].cart.face.px && g_fl[k].sv == v->sv && g_fl[k].key == key) {
+			g_fl[k].used = ++g_fl_tick;
+			return &g_fl[k];
+		}
+	return NULL;
+}
+
+/* A cart's face made: its layers flattened at the Shelf's selected size, scaled to Flip's middle size, with its
+ * thickness, its sides' colours (from its frame, else its default label, else the face) and its recess. */
+static struct fitem *flip_make(const struct shelf_view *v, const struct cart *c, uint32_t key)
+{
+	if (g_fl_budget <= 0) return NULL;
+	const int pending = g_pending;
+	g_pending = 0;
+	const struct pp_img *fr = c->framed ? pack_pic(THM_ITEM_FRAME, c->e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
+	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_OVERLAY)) pack_pic(THM_ITEM_OVERLAY, c->e->frame_key, SHF_SIZE_SEL, NULL);
+	if (c->framed && (c->e->e[SHF_E_FLAGS] & SHF_MASK)) pack_pic(THM_ITEM_MASK, c->e->frame_key, SHF_SIZE_SEL, NULL);
+	const struct pp_img *lab = !c->is_dir ? pack_pic(THM_ITEM_LABEL, c->e->label_key, SHF_SIZE_SEL, NULL) : NULL;
+	const int missing = g_pending;
+	g_pending = pending | missing;
+	if (missing || (c->framed && !fr)) return NULL;
+	g_fl_budget--;
+	if (g_fl_moving) g_fl_rbudget = 0;
+	struct timespec t0, t1;
+	if (pp_testlog) clock_gettime(CLOCK_MONOTONIC, &t0);
+	struct fitem *best = &g_fl[0];
+	for (int k = 0; k < FLIP_KEPT; k++)
+		if (g_fl[k].used < best->used) best = &g_fl[k];
+	flip_cart_free(&best->cart);
+	for (int s = 0; s < 2; s++) pp_img_free(&best->rest[s]);
+	memset(best, 0, sizeof *best);
+	struct pp_img flat, face;
+	const int keep_open = g_open.opening, keep_whole = g_flat_whole, keep_sel = g_sel_cart;
+	g_open.opening = 1; /* pack pictures whole */
+	g_flat_whole = 1;   /* and the cover */
+	g_sel_cart = 0;     /* its default label under a cover not in */
+	int failed = flatten(v, c, &flat);
+	g_open.opening = keep_open;
+	g_flat_whole = keep_whole;
+	g_sel_cart = keep_sel;
+	const float k = flip_scale_of(c->w);
+	int mw = (int)lroundf((float)c->w * k), mh = (int)lroundf((float)c->h * k);
+	if (mw < 1) mw = 1;
+	if (mh < 1) mh = 1;
+	if (!failed) failed = v->sv->v[SHF_NEAREST] || mw > flat.w || mh > flat.h ? pp_img_scale(&flat, mw, mh, v->sv->v[SHF_NEAREST], &face)
+	                                                                          : flip_scale_down(&flat, mw, mh, &face);
+	pp_img_free(&flat);
+	const struct pp_img *src = fr ? fr : lab ? lab : failed ? NULL : &face;
+	uint32_t body[2] = { 0x787878u, 0x787878u }, *rows[2] = { NULL, NULL };
+	const int32_t *x = c->e->e;
+	if (!failed && src) {
+		for (int sd = 0; sd < 2; sd++) body[sd] = flip_edge_colour(src, sd ? 1 : -1);
+		if (x[SHF_E_FLIP_COLOUR] == SHF_SIDES_ROWS)
+			for (int sd = 0; sd < 2; sd++) {
+				rows[sd] = malloc((size_t)mh * sizeof *rows[sd]);
+				if (rows[sd]) flip_row_colours(src, sd ? 1 : -1, rows[sd], mh);
+			}
+	}
+	if (!failed) {
+		const float fk = (float)mw / (float)c->w; /* the selected frame's pixels to the face's */
+		const float rd = (float)x[SHF_E_FLIP_RECESS_DEPTH] / THM_MILLION;
+		failed = flip_cart_make(&best->cart, &face, (float)mw * (float)x[SHF_E_FLIP_DEPTH] / THM_MILLION, x[SHF_E_FLIP_EDGE], body,
+		                        rows[0] && rows[1] ? rows : NULL, (int)lroundf((float)mw * (float)x[SHF_E_FLIP_MIRROR] / THM_MILLION),
+		                        (float)x[SHF_E_FLIP_RECESS_Y0] * fk, (float)x[SHF_E_FLIP_RECESS_X1] * fk,
+		                        (float)x[SHF_E_FLIP_RECESS_Y1] * fk, c->framed ? rd : 0);
+		if (!(rows[0] && rows[1])) {
+			free(rows[0]);
+			free(rows[1]);
+		}
+	} else {
+		free(rows[0]);
+		free(rows[1]);
+	}
+	pp_img_free(&face);
+	if (pp_testlog) {
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		pp_log_event("flip_face", "w=%d h=%d layers=%d ok=%d us=%ld", mw, mh, failed ? 0 : best->cart.layers, !failed,
+		             (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000));
+	}
+	if (failed) return NULL;
+	best->sv = v->sv;
+	best->key = key;
+	best->used = ++g_fl_tick;
+	return best;
+}
+
+/* Item i's look now: its cart at the selected size (c), its face, and while its cover fades in the face it had
+ * before (its default label, when kept) with how far the cover has come (0..256). NULL: not made (yet). */
+static struct fitem *flip_look(const struct shelf_view *v, int i, struct cart *c, struct fitem **under, int *f)
+{
+	*under = NULL;
+	*f = 256;
+	cart_of(v, i, 0, c);
+	if (!c->e) return NULL;
+	const struct pp_cover *cv = c->cover;
+	const int ready = cv && cv->state == PP_COVER_READY && !g_bare;
+	const uint32_t key = flip_key(v, c, ready);
+	struct fitem *it = flip_find(v, key);
+	if (ready) {
+		const int fd = g_flat_whole ? 256 : cover_fade(cv, v->fade_in_ms);
+		if (fd < 256 && (*under = flip_find(v, flip_key(v, c, 0)))) *f = fd;
+	}
+	if (!it) it = flip_make(v, c, key);
+	return it;
+}
+
+/* The cart's picture at rest in a stack (left 1), drawn at least as finely as want when the frame may (else as it
+ * is, or NULL). */
+static const struct pp_img *flip_rest(struct fitem *it, int left, int want)
+{
+	if (it->rest[left].px && it->rq[left] >= want) return &it->rest[left];
+	if (it->rq[left] < 0) return it->rest[left].px ? &it->rest[left] : NULL; /* could not be made: not tried again */
+	if (g_fl_rbudget <= 0) {
+		g_fl_more = 1;
+		return it->rest[left].px ? &it->rest[left] : NULL;
+	}
+	g_fl_rbudget--;
+	if (g_fl_moving) g_fl_budget = 0;
+	struct timespec t0, t1;
+	if (pp_testlog) clock_gettime(CLOCK_MONOTONIC, &t0);
+	struct pp_img img;
+	int x, y;
+	const int failed = flip_render_rest(&it->cart, left, want, &img, &x, &y);
+	if (pp_testlog) {
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		pp_log_event("flip_rest", "w=%d h=%d fine=%d ok=%d us=%ld", img.w, img.h, want == FLIP_REST_FINE, !failed,
+		             (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000));
+	}
+	if (failed) {
+		it->rq[left] = -1;
+		return it->rest[left].px ? &it->rest[left] : NULL;
+	}
+	pp_img_free(&it->rest[left]);
+	it->rest[left] = img;
+	it->rx[left] = x, it->ry[left] = y, it->rq[left] = want;
+	return &it->rest[left];
+}
+
+/* A picture darker by dim (0..1) at opacity op (0..256), its top left at (x, y), clipped to the screen. */
+static void put_dim(const struct pp_img *img, int x, int y, float dim, int op)
+{
+	const int W = pp_screen.w, H = pp_screen.h;
+	const unsigned d = (unsigned)lroundf((1 - dim) * 255), o = op >= 256 ? 255 : (unsigned)(op < 0 ? 0 : op);
+	if (!o) return;
+	if (d >= 255) {
+		pp_img_over(img, x, y, op);
+		return;
+	}
+	for (int r = y < 0 ? -y : 0; r < img->h && y + r < H; r++) {
+		int a = img->span ? img->span[2 * r] : 0, b = img->span ? img->span[2 * r + 1] : img->w;
+		if (x + a < 0) a = -x;
+		if (x + b > W) b = W - x;
+		if (b > a) pp_row_over_dim(pp_frame + (size_t)(y + r) * W + x + a, img->px + (size_t)r * img->w + a, b - a, o, d);
+	}
+}
+
+/* One cart of the stacks or the middle at offset k from a (row position a + t; its look it, and under/f while its
+ * cover fades in). */
+static void flip_cart_at(const struct flip_row *ra, const struct flip_row *rb, float t, int k, float cy, struct fitem *it,
+                         struct fitem *under, int f, int at_rest)
+{
+	struct flip_pose p;
+	flip_pose_at(ra, rb, t, k, pp_screen.w, cy, &p);
+	if (p.vis <= 0) return;
+	p.x = roundf(p.x);
+	p.y = roundf(p.y);
+	const int op = (int)lroundf(p.vis * 256);
+	const float d = (float)k - t, a = fabsf(d);
+	for (int layer = under ? 0 : 1; layer < 2; layer++) {
+		struct fitem *c = layer ? it : under;
+		const int lop = layer && under ? op * f / 256 : op;
+		if (a < 0.0005f) { /* facing front at its own size: the face as made */
+			put_dim(&c->cart.face, (int)p.x - c->cart.face.w / 2, (int)p.y - c->cart.face.h / 2, 0, lop);
+			continue;
+		}
+		const int left = d < 0;
+		const struct pp_img *rest = a >= 0.9995f ? flip_rest(c, left, at_rest ? FLIP_REST_FINE : FLIP_REST_FAST) : NULL;
+		if (rest) {
+			put_dim(rest, (int)p.x + c->rx[left], (int)p.y + c->ry[left], p.dim, lop);
+			continue;
+		}
+		struct flip_target tg = { pp_frame, pp_screen.w, pp_screen.h, pp_screen.w, 0, 0, pp_screen.w, pp_screen.h, 0 };
+		struct flip_pose q = p;
+		q.vis = (float)lop / 256;
+		flip_draw(&c->cart, &q, &tg, left ? (int)lroundf(fminf(1.0f, a) * 256) : 0, 2);
+	}
+}
+
+/* The carts around row position a + t that show (each side the stack's carts, and the one fading in or out),
+ * farthest first: their offsets from a into out (at most 2 * FLIP_REACH + 1), how many. */
+static int flip_order(const struct shelf_view *v, const struct flip_row *ra, const struct flip_row *rb, int a, float t, int *out)
+{
+	int n = 0;
+	for (int k = -FLIP_REACH; k <= FLIP_REACH; k++) {
+		const int i = a + k, ia = FLIP_REACH + k, ib = ia - 1;
+		if (i < 0 || i >= v->n) continue;
+		const float va = ra->vis[ia], vb = ib >= 0 ? rb->vis[ib] : 0;
+		if (va <= 0 && (t <= 0 || vb <= 0)) continue;
+		out[n++] = k;
+	}
+	for (int x = 1; x < n; x++) /* farthest first */
+		for (int y = x; y > 0 && fabsf((float)out[y] - t) > fabsf((float)out[y - 1] - t); y--) {
+			const int tmp = out[y];
+			out[y] = out[y - 1];
+			out[y - 1] = tmp;
+		}
+	return n;
+}
+
+/* At rest: what the next move by one draws, made now (the faces one place past each stack, the selected cart's
+ * pictures in both stacks). one: stop once one is made. 1 when one was made. */
+static int flip_ahead(const struct shelf_view *v, const struct flip_row *r, int one)
+{
+	struct cart c;
+	struct fitem *under;
+	int f, made = 0;
+	for (int dd = 0; dd <= FLIP_REACH && !(one && made); dd++)
+		for (int sgn = -1; sgn <= 1 && !(one && made); sgn += 2) {
+			const int i = v->sel + sgn * dd;
+			if (dd > r->shown[sgn > 0] + 1) continue;
+			if ((dd == 0 && sgn > 0) || i < 0 || i >= v->n) continue;
+			const int budget = g_fl_budget + g_fl_rbudget;
+			struct fitem *it = flip_look(v, i, &c, &under, &f);
+			if (it && dd == 0) {
+				flip_rest(it, 0, FLIP_REST_FINE);
+				if (!(one && g_fl_budget + g_fl_rbudget < budget)) flip_rest(it, 1, FLIP_REST_FINE);
+			} else if (it) {
+				flip_rest(it, sgn < 0, FLIP_REST_FINE);
+			}
+			made |= g_fl_budget + g_fl_rbudget < budget;
+		}
+	return made;
+}
+
+static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
+{
+	const int W = pp_screen.w;
+	const struct pp_img *back, *front, *plugged;
+	slot_pics(v, &back, &front, &plugged);
+	{ /* the system's and the folders' pictures at the selected size, asked for at once */
+		const char *keys[2] = { v->sys, SHF_FOLDER_KEY };
+		for (int k = 0; k < 2; k++) {
+			const struct shf_entry *e = shf_entry(v->sv, keys[k]);
+			if (!e) continue;
+			pack_pic(THM_ITEM_FRAME, e->frame_key, SHF_SIZE_SEL, NULL);
+			pack_pic(THM_ITEM_LABEL, e->label_key, SHF_SIZE_SEL, NULL);
+			if (e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, e->frame_key, SHF_SIZE_SEL, NULL);
+			if (e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, e->frame_key, SHF_SIZE_SEL, NULL);
+		}
+	}
+	const int ret_dy = g_mo.ret == 1 ? (g_mo.dir == SHF_DIR_UP ? -g_mo.distance : g_mo.distance) : return_offset();
+	if (back) put_img(back, slot_x(back), g->slot_y, 256);
+	const float p = position(v), cy = flip_cy(v, g);
+	int a = (int)floorf(p);
+	float t = p - (float)a;
+	if (t < 0.0005f) t = 0;
+	struct flip_row ra, rb;
+	flip_solve(v, a, &ra);
+	if (t > 0) flip_solve(v, a + 1, &rb);
+	else rb = ra;
+	const int at_rest = !g_mv.active && !g_mo.ret;
+	/* At rest every face this frame shows (it cannot be drawn without one) and two stack pictures, the others drawn
+	 * turned meanwhile and made in the frames that follow; moving, one face or one stack picture. */
+	g_fl_moving = !at_rest;
+	g_fl_budget = at_rest ? 4 * FLIP_KEPT : 1;
+	g_fl_rbudget = at_rest ? 2 : 1;
+	g_fl_more = 0;
+	int order[2 * FLIP_REACH + 1];
+	const int n = flip_order(v, &ra, &rb, a, t, order);
+	const int mx = W / 2, my = (int)roundf(cy);
+	for (int q = 0; q < n; q++) {
+		const int k = order[q], i = a + k;
+		const float d = (float)k - t;
+		struct cart c;
+		struct fitem *under;
+		int f;
+		if (g_open.hide == SHELF_OPEN_HIDE_ALL) { /* the opening zoom's screen without carts: their covers asked only */
+			cart_of(v, i, 0, &c);
+			if (i == v->sel) g_drawn.sel_state = c.cover ? c.cover->state : PP_COVER_NONE;
+			pp_covers_shown(c.cover);
+			continue;
+		}
+		g_sel_cart = i == v->sel && !g_mv.active;
+		struct fitem *it = flip_look(v, i, &c, &under, &f);
+		g_sel_cart = 0;
+		if (i == v->sel) g_drawn.sel_state = c.cover ? c.cover->state : PP_COVER_NONE;
+		pp_covers_shown(c.cover);
+		if (i == v->sel && (g_hide || g_open.hide == SHELF_OPEN_HIDE_SEL)) continue; /* a motion or the zoom draws it */
+		if (!it) continue;
+		if (i == v->sel && fabsf(d) < 0.0005f && ret_dy) { /* the return motion: the cart shows only on the slot's side */
+			static pp_px *save;
+			static size_t save_n;
+			const size_t npx = (size_t)W * (size_t)pp_screen.h;
+			if (save_n != npx) {
+				free(save);
+				save = malloc(npx * sizeof *save);
+				save_n = save ? npx : 0;
+			}
+			if (save) memcpy(save, pp_frame, npx * sizeof *save);
+			const int w = it->cart.face.w, h = it->cart.face.h, x = mx - w / 2, y = my - h / 2 + ret_dy;
+			pp_img_over(&it->cart.face, x, y, 256);
+			if (save) restore_outside(save, x, w, g_mo.clip_top, g_mo.clip_bottom, y, y + h);
+			continue;
+		}
+		flip_cart_at(&ra, &rb, t, k, cy, it, under, f, at_rest);
+	}
+	if (front && !g_hide) put_img(front, slot_x(front), g->slot_y, 256);
+	draw_lines(v, g);
+	if (at_rest && !g_hide && !g_open.hide && !g_open.opening) flip_ahead(v, &ra, 0);
+	g_drawn.pictures_in = !g_pending;
+}
+
+/* Flip's middle cart at rest: its cart at the selected size (bare: as without its cover), its face's size and its
+ * top left. */
+static void flip_mid(const struct shelf_view *v, int bare, struct cart *c, int *x, int *y, int *w, int *h)
+{
+	struct shf_geo g;
+	geo(v, &g);
+	g_bare = bare;
+	cart_of(v, v->sel, 0, c);
+	g_bare = 0;
+	const float k = flip_scale_of(c->w);
+	*w = (int)lroundf((float)c->w * k);
+	*h = (int)lroundf((float)c->h * k);
+	if (*w < 1) *w = 1;
+	if (*h < 1) *h = 1;
+	*x = pp_screen.w / 2 - *w / 2;
+	*y = (int)roundf(flip_cy(v, &g)) - *h / 2;
+}
+
+static int img_copy(const struct pp_img *src, struct pp_img *dst);
 
 /* ---- motions ---- */
 
@@ -980,6 +1441,29 @@ static void motion_from(const struct shelf_view *v, struct motion *m)
 	int x, y;
 	struct shf_geo g;
 	geo(v, &g);
+	pp_img_free(&m->face);
+	if (v->flip) { /* Flip's middle cart: its face as drawn, in its place */
+		int fw, fh;
+		flip_mid(v, 0, &c, &x, &y, &fw, &fh);
+		struct fitem *under;
+		int f;
+		struct cart cc;
+		g_fl_budget = 1;
+		struct fitem *it = flip_look(v, v->sel, &cc, &under, &f);
+		if (it && img_copy(&it->cart.face, &m->face) == 0) fw = m->face.w, fh = m->face.h;
+		const float k = (float)fw / (float)(c.w > 0 ? c.w : 1);
+		m->e = c.e;
+		m->sv = v->sv;
+		m->x = x, m->y = y, m->w = fw, m->h = fh;
+		m->wx = x + (int)lroundf((float)c.win_x * k);
+		m->wy = y + (int)lroundf((float)c.win_y * k);
+		m->ww = (int)lroundf((float)c.win_w * k);
+		m->wh = (int)lroundf((float)c.win_h * k);
+		m->frame = m->overlay = m->cover = NULL;
+		m->fit = c.e ? c.e->e[SHF_E_FIT] : SHF_FIT_FILL;
+		m->anchor = c.e ? c.e->e[SHF_E_ANCHOR] : SHF_ANCHOR_CENTRE;
+		m->border = 0;
+	} else {
 	rest_cart(v, &c, &x, &y);
 	m->e = c.e;
 	m->sv = v->sv;
@@ -997,6 +1481,7 @@ static void motion_from(const struct shelf_view *v, struct motion *m)
 	m->fit = m->cover ? c.cover->fit : c.e ? c.e->e[SHF_E_FIT] : SHF_FIT_FILL;
 	m->anchor = m->cover ? c.cover->anchor : c.e ? c.e->e[SHF_E_ANCHOR] : SHF_ANCHOR_CENTRE;
 	m->border = c.framed ? 0 : v->sv->v[SHF_BORDER];
+	}
 	snprintf(m->name, sizeof m->name, "%.*s", (int)c.shown, c.name);
 	snprintf(m->sys, sizeof m->sys, "%s", v->sys);
 	m->is_dir = c.is_dir;
@@ -1073,7 +1558,9 @@ static void zoom_sprite(struct motion *m)
 			const int wxr = x - (m->wx - m->x), wyr = y - (m->wy - m->y);
 			const int in_window = wxr >= 0 && wxr < m->ww && wyr >= 0 && wyr < m->wh;
 			int in;
-			if (m->frame) {
+			if (m->face.px && m->face.w == m->w && m->face.h == m->h) {
+				in = (m->face.px[i] >> 24) >= 128;
+			} else if (m->frame) {
 				in = in_window || (f && (f->px[i] >> 24) >= 128) || (o && (o->px[i] >> 24) >= 128);
 			} else if (pic) {
 				const int qx = m->x + x - px, qy = m->y + y - py;
@@ -1107,6 +1594,10 @@ static void motion_cart(int x, int y)
 {
 	const struct motion *m = &g_mo;
 	const int dx = x - m->x, dy = y - m->y;
+	if (m->face.px) { /* Flip's face, as drawn at rest */
+		pp_img_over(&m->face, x, y, 256);
+		return;
+	}
 	if (m->frame) pp_img_over(m->frame, x, y, 256);
 	else if (m->border) {
 		const int b = m->border;
@@ -1289,6 +1780,7 @@ void shelf_return_arm(const struct shelf_view *v)
 	struct motion m;
 	memset(&m, 0, sizeof m);
 	motion_from(v, &m);
+	pp_img_free(&m.face);
 	g_mo.distance = m.distance;
 	g_mo.dir = m.dir;
 	g_mo.clip_top = m.clip_top;
@@ -1343,6 +1835,30 @@ int shelf_open_prepare(const struct shelf_view *v, int what)
 	/* Covers in by now are drawn whole in the side carts' screen to come; one that comes after that screen fades in
 	 * from the hand-over (the landing frame showed its default label). */
 	if (what == SHELF_PREP_SIDES) g_open.whole_before = g_frame_ms;
+	if (v->flip) { /* Flip: the stacks' faces and pictures at rest, or what the next move draws, one a call */
+		struct flip_row r;
+		flip_solve(v, v->sel, &r);
+		g_fl_budget = g_fl_rbudget = 1;
+		g_fl_moving = 1; /* one of either a call */
+		int made = 0;
+		if (what == SHELF_PREP_SIDES) {
+			for (int k = -FLIP_REACH; k <= FLIP_REACH && !made; k++) {
+				const int i = v->sel + k;
+				if (!k || i < 0 || i >= v->n || r.vis[FLIP_REACH + k] <= 0) continue;
+				struct cart c;
+				struct fitem *under;
+				int f;
+				struct fitem *it = flip_look(v, i, &c, &under, &f);
+				if (it && g_fl_rbudget > 0) flip_rest(it, k < 0, FLIP_REST_FINE);
+				made = g_fl_budget <= 0 || g_fl_rbudget <= 0;
+			}
+		} else {
+			made = flip_ahead(v, &r, 1);
+		}
+		g_fl_budget = g_fl_rbudget = 0;
+		g_fl_moving = 0;
+		return made;
+	}
 	const int W = pp_screen.w, side_op = op_of(v->sv->v[SHF_SIDE_OPACITY]);
 	int cx[2 * REACH + 1], w0[2 * REACH + 1], w1[2 * REACH + 1];
 	layout(v, v->sel, cx, w0, w1);
@@ -1391,9 +1907,29 @@ void shelf_open_probe(const struct shelf_view *v, struct shelf_open_probe *p)
 	const struct pp_img *back, *front, *plugged;
 	slot_pics(v, &back, &front, &plugged);
 	/* The carts the Shelf's first frame shows at rest: each whose box reaches the screen. */
+	struct cart c;
+	if (v->flip) { /* Flip: the carts the stacks and the middle show at rest */
+		struct flip_row r;
+		flip_solve(v, v->sel, &r);
+		for (int k = -FLIP_REACH; k <= FLIP_REACH; k++) {
+			const int i = v->sel + k;
+			if (i < 0 || i >= v->n || r.vis[FLIP_REACH + k] <= 0) continue;
+			cart_of(v, i, 0, &c);
+			const int st = c.cover ? c.cover->state : PP_COVER_NONE;
+			pp_covers_shown(c.cover);
+			p->on_screen++;
+			if (st != PP_COVER_WAIT) p->in++;
+			if (!k) {
+				p->sel_state = st;
+				p->sel_ready_ms = st == PP_COVER_READY ? c.cover->ready_ms : 0;
+			}
+		}
+		p->pictures_in = !g_pending;
+		g_pending = pending | g_pending;
+		return;
+	}
 	int cx[2 * REACH + 1], w0[2 * REACH + 1], w1[2 * REACH + 1];
 	layout(v, v->sel, cx, w0, w1);
-	struct cart c;
 	for (int k = -REACH; k <= REACH; k++) {
 		const int i = v->sel + k, w = k ? w1[REACH + k] : w0[REACH];
 		if (i < 0 || i >= v->n || cx[REACH + k] > W + LAYOUT_FAR / 4 || cx[REACH + k] < -LAYOUT_FAR / 4) continue;
@@ -1415,6 +1951,10 @@ void shelf_open_probe(const struct shelf_view *v, struct shelf_open_probe *p)
 void shelf_open_rest(const struct shelf_view *v, int bare, int *x, int *y, int *w, int *h)
 {
 	struct cart c;
+	if (v->flip) {
+		flip_mid(v, bare, &c, x, y, w, h);
+		return;
+	}
 	g_bare = bare;
 	rest_cart(v, &c, x, y);
 	g_bare = 0;
@@ -1441,11 +1981,52 @@ static int img_copy(const struct pp_img *src, struct pp_img *dst)
 	return 0;
 }
 
+/* Flip's middle cart as one picture in its place: its face as drawn (bare: frame and overlay only, made now). */
+static int flip_open_flat(const struct shelf_view *v, int bare, struct pp_img *out, int *x, int *y)
+{
+	struct cart c;
+	int w, h;
+	flip_mid(v, bare, &c, x, y, &w, &h);
+	if (!c.e) return -1;
+	const int pending = g_pending;
+	g_pending = 0;
+	if (c.framed) {
+		pack_pic(THM_ITEM_FRAME, c.e->frame_key, SHF_SIZE_SEL, NULL);
+		if (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY) pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL);
+		if (c.e->e[SHF_E_FLAGS] & SHF_MASK) pack_pic(THM_ITEM_MASK, c.e->frame_key, SHF_SIZE_SEL, NULL);
+	}
+	if (!c.is_dir) pack_pic(THM_ITEM_LABEL, c.e->label_key, SHF_SIZE_SEL, NULL);
+	const int missing = g_pending;
+	g_pending = pending | missing;
+	if (missing || (!bare && c.cover && c.cover->state == PP_COVER_WAIT)) return -1;
+	if (!bare) { /* the face as the Flip draws it: kept, or made now */
+		struct fitem *under;
+		int f;
+		struct cart cc;
+		g_frame_ms = ms_now();
+		g_fl_budget = 1;
+		struct fitem *it = flip_look(v, v->sel, &cc, &under, &f);
+		g_fl_budget = 0;
+		return it ? img_copy(&it->cart.face, out) : -1;
+	}
+	struct pp_img flat;
+	const int keep_open = g_open.opening;
+	g_open.opening = 1; /* pack pictures whole */
+	g_bare = 1;
+	int rc = flatten(v, &c, &flat);
+	g_bare = 0;
+	g_open.opening = keep_open;
+	if (!rc) rc = pp_img_scale(&flat, w, h, v->sv->v[SHF_NEAREST], out);
+	pp_img_free(&flat);
+	return rc;
+}
+
 int shelf_open_flat(const struct shelf_view *v, int bare, struct pp_img *out, int *x, int *y)
 {
 	memset(out, 0, sizeof *out);
 	if (!v->sv || v->n <= 0) return -1;
 	struct cart c;
+	if (v->flip) return flip_open_flat(v, bare, out, x, y);
 	g_bare = bare;
 	rest_cart(v, &c, x, y);
 	int rc = -1;

@@ -188,6 +188,10 @@ msgid "Screensaver delay"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Game list"
+msgstr ""
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr ""
@@ -243,6 +247,10 @@ msgstr ""
 
 #: src/core/settings.c
 msgid "Standalone"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Flip"
 msgstr ""
 
 #: src/core/settings.c
