@@ -446,7 +446,7 @@ class Converter(unittest.TestCase):
                           "SHF_MARKER": 1, "SHF_NAME": 1, "SHF_POSITION": 0, "SHF_LABEL_NAME": 0, "SHF_LAUNCH": 1, "SHF_LAUNCH_DIR": 1,
                           "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 80, "SHF_LAUNCH_EASE": 2, "SHF_RETURN": 1, "SHF_RETURN_MS": 400,
                           "SHF_SLOT_Y": -2, "SHF_SLOT": 3, "SHF_SLOT_H": 64, "SHF_SOURCE": 0, "SHF_NEAREST": 1,
-                          "SHF_OPEN": 1, "SHF_OPEN_MS": 400})
+                          "SHF_OPEN": 1, "SHF_OPEN_MS": 400, "SHF_FLIP": 0})
         # Every system, then _default and _folder.
         self.assertEqual(list(e)[-2:], ["_default", "_folder"])
         self.assertEqual(len(e), len(re.findall(r"X\(\w+\)", self.systems_rk3326())) + 2)
@@ -456,7 +456,9 @@ class Converter(unittest.TestCase):
             return {"frame": frame, "label": label, "slot": slot, "FLAGS": flags, "FIT": fit, "ANCHOR": anchor, "SHAPE_W": shape[0],
                     "SHAPE_H": shape[1], "WIN_W": win[0], "WIN_H": win[1], "FRAME_W": fsize[0], "FRAME_H": fsize[1], "COVER_X": cover[0],
                     "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret, "SOURCE": 0, "MASK_HASH": 0, "RADIUS": (0, 0), "LABEL_TEXT": 0,
-                    "LABEL_ALIGN": 0, "LABEL_AREA_X": (0, 0), "LABEL_AREA_Y": (0, 0), "LABEL_AREA_W": (0, 0), "LABEL_AREA_H": (0, 0)}
+                    "LABEL_ALIGN": 0, "LABEL_AREA_X": (0, 0), "LABEL_AREA_Y": (0, 0), "LABEL_AREA_W": (0, 0), "LABEL_AREA_H": (0, 0),
+                    "FLIP_DEPTH": 0, "FLIP_EDGE": 0, "FLIP_COLOUR": 0, "FLIP_MIRROR": 0, "FLIP_SHOWN": 100000, "FLIP_RECESS_Y0": 0,
+                    "FLIP_RECESS_X1": 0, "FLIP_RECESS_Y1": 0, "FLIP_RECESS_DEPTH": 0}
         # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot,
         # overlay (flags: slot back 1, overlay 8).
         self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 9, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
@@ -498,7 +500,7 @@ class Converter(unittest.TestCase):
                           "SHF_MARKER": 0, "SHF_NAME": 1, "SHF_POSITION": 1, "SHF_LABEL_NAME": 1, "SHF_LAUNCH": 0, "SHF_LAUNCH_DIR": 0,
                           "SHF_LAUNCH_DISTANCE": -1, "SHF_LAUNCH_MS": 200, "SHF_LAUNCH_EASE": 1, "SHF_RETURN": 0, "SHF_RETURN_MS": 220,
                           "SHF_SLOT_Y": -1, "SHF_SLOT": 0, "SHF_SLOT_H": 0, "SHF_SOURCE": 0, "SHF_NEAREST": 0,
-                          "SHF_OPEN": 0, "SHF_OPEN_MS": 250})
+                          "SHF_OPEN": 0, "SHF_OPEN_MS": 250, "SHF_FLIP": 0})
         for k, ent in e.items():
             self.assertEqual((ent["frame"], ent["label"], ent["slot"], ent["FIT"], ent["WIN_W"], ent["WIN_H"]), ("", "", "", 0, (256, 179), (202, 141)), k)
         code, report, _out = self.case("shelf-plain", "--strict", key="shelf-plain-strict")
@@ -624,6 +626,36 @@ class Converter(unittest.TestCase):
         for name in ("label/GBA/sel", "label/_default/sel"):
             lab = pixels(items[name])
             self.assertEqual((lab[0][0], lab[24][24]), ((0, 0, 0, 0), (255, 128, 128, 128)), name)  # outside the circle, inside
+
+    def test_shelf_flip(self):
+        """shelf.flip and frame.<KEY>.flip.*: the theme offers Flip; each entry's thickness (millionths of the width),
+        edge, sides' colour, mirrored strip and face share, its recess scaled with the selected frame (64 px picture,
+        128 px frame: twice); _default's with _default's frame, _folder only its own; bad values warned, the defaults
+        used."""
+        code, report, out = self.case("shelf-flip")
+        self.assertEqual(code, 0, report)
+        self.assertIn("frame.N64.flip.depth = 2: a share of the cart's width 0..1 (the default is used)", report)
+        self.assertIn("frame.N64.flip.edge = wobbly: not one of its words (the default is used)", report)
+        self.assertIn("frame.N64.flip.recess = 70 4 44 0.3: y0 x1 y1 inside the frame picture, then a share of the thickness 0..1",
+                      report)
+        self.assertIn("frame.SNES.flip.mirror = 0.6: a share of the cart's width 0..0.5 (the default is used)", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        v, e = shelf(items["shelf"])
+        self.assertEqual(v["SHF_FLIP"], 1)
+
+        def flip(k):
+            x = e[k]
+            return (x["FLIP_DEPTH"], x["FLIP_EDGE"], x["FLIP_COLOUR"], x["FLIP_MIRROR"], x["FLIP_SHOWN"], x["FLIP_RECESS_Y0"],
+                    x["FLIP_RECESS_X1"], x["FLIP_RECESS_Y1"], x["FLIP_RECESS_DEPTH"])
+        self.assertEqual(flip("GBA"), (100000, 2, 0, 140000, 100000, 80, 8, 88, 300000))
+        self.assertEqual(flip("N64"), (0, 0, 0, 0, 100000, 0, 0, 0, 0))
+        self.assertEqual(flip("SNES"), (0, 0, 0, 0, 100000, 0, 0, 0, 0))
+        self.assertEqual(flip("GB"), (70000, 1, 0, 0, 100000, 0, 0, 0, 0))  # _default's frame: its values
+        self.assertEqual(flip("_folder"), (300000, 0, 1, 0, 450000, 0, 0, 0, 0))
+        # without shelf.flip: not offered
+        code, report, out = self.case("shelf-mask", key="shelf-mask-no-flip")
+        _v, _e = shelf(read_pack(os.path.join(out, "640x480.pack"))["shelf"])
+        self.assertEqual(_v["SHF_FLIP"], 0)
 
     def test_shelf_label_window(self):
         """frame.<KEY>.label.radius in the frame picture's pixels (scaled with the frame, at most half the cover

@@ -17,6 +17,8 @@ const char *const shf_words_return[SHF_RETURN_COUNT] = { "none", "eject" };
 const char *const shf_words_open[SHF_OPEN_COUNT] = { "none", "zoom" };
 const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "label, boxart", "boxart, label" };
 const char *const shf_words_align[SHF_ALIGN_COUNT] = { "centre", "left" };
+const char *const shf_words_edge[SHF_EDGE_COUNT] = { "flat", "round", "band" };
+const char *const shf_words_sides[SHF_SIDES_COUNT] = { "edge", "rows" };
 const char *const shf_words_text_role[SHF_ROLE_COUNT] = { "text", "text_dim", "background", "panel", "accent", "selected_text" };
 
 int shf_label_fit(int fit) { return fit == SHF_FIT_NATURAL ? SHF_FIT_NATURAL : SHF_FIT_CONTAIN; }
@@ -104,7 +106,7 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		{ SHF_RETURN_MS, SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX }, { SHF_SLOT_Y, SHF_SLOT_BOTTOM, 8192 },
 		{ SHF_SLOT, 0, SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_SLOT_PLUGGED }, { SHF_SLOT_H, 0, 8192 },
 		{ SHF_SOURCE, 0, SHF_SOURCE_COUNT - 1 }, { SHF_NEAREST, 0, 1 },
-		{ SHF_OPEN, 0, SHF_OPEN_COUNT - 1 }, { SHF_OPEN_MS, SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX },
+		{ SHF_OPEN, 0, SHF_OPEN_COUNT - 1 }, { SHF_OPEN_MS, SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX }, { SHF_FLIP, 0, 1 },
 	};
 	for (unsigned i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
 		int32_t v = s->v[ranges[i].k];
@@ -145,7 +147,18 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		          ((framed || x[SHF_E_SHAPE_W]) && x[SHF_E_FIT] == SHF_FIT_NATURAL) ||
 		          x[SHF_E_LAUNCH] < 0 || x[SHF_E_LAUNCH] >= SHF_LAUNCH_COUNT || x[SHF_E_RETURN] < 0 || x[SHF_E_RETURN] >= SHF_RETURN_COUNT ||
 		          x[SHF_E_SOURCE] < 0 || x[SHF_E_SOURCE] >= SHF_SOURCE_COUNT || x[SHF_E_LABEL_ALIGN] < 0 ||
-		          x[SHF_E_LABEL_ALIGN] >= SHF_ALIGN_COUNT || !text_ok(x[SHF_E_LABEL_TEXT]);
+		          x[SHF_E_LABEL_ALIGN] >= SHF_ALIGN_COUNT || !text_ok(x[SHF_E_LABEL_TEXT]) ||
+		          x[SHF_E_FLIP_DEPTH] < 0 || x[SHF_E_FLIP_DEPTH] > THM_MILLION || x[SHF_E_FLIP_EDGE] < 0 ||
+		          x[SHF_E_FLIP_EDGE] >= SHF_EDGE_COUNT || x[SHF_E_FLIP_COLOUR] < 0 || x[SHF_E_FLIP_COLOUR] >= SHF_SIDES_COUNT ||
+		          x[SHF_E_FLIP_MIRROR] < 0 || x[SHF_E_FLIP_MIRROR] > THM_MILLION / 2 || x[SHF_E_FLIP_SHOWN] < 0 ||
+		          x[SHF_E_FLIP_SHOWN] > THM_MILLION || x[SHF_E_FLIP_RECESS_DEPTH] < 0 || x[SHF_E_FLIP_RECESS_DEPTH] > THM_MILLION;
+		/* A recess: inside the selected frame, its slanted top from the side's (x 0, y0) to (x1, y1). */
+		if (!bad && x[SHF_E_FLIP_RECESS_DEPTH])
+			bad = !framed || x[SHF_E_FLIP_RECESS_X1] < 1 || 2 * x[SHF_E_FLIP_RECESS_X1] > x[SHF_E_FRAME_W] ||
+			      x[SHF_E_FLIP_RECESS_Y0] < 0 || x[SHF_E_FLIP_RECESS_Y1] < 0 || x[SHF_E_FLIP_RECESS_Y0] >= x[SHF_E_FRAME_H] ||
+			      x[SHF_E_FLIP_RECESS_Y1] >= x[SHF_E_FRAME_H];
+		else if (!bad)
+			bad = x[SHF_E_FLIP_RECESS_X1] || x[SHF_E_FLIP_RECESS_Y0] || x[SHF_E_FLIP_RECESS_Y1];
 		for (int z = 0; z < 2 && !bad; z++) {
 			const int ww = x[SHF_E_WIN_W + z], wh = x[SHF_E_WIN_H + z], fw = x[SHF_E_FRAME_W + z], fh = x[SHF_E_FRAME_H + z];
 			const int cx = x[SHF_E_COVER_X + z], cy = x[SHF_E_COVER_Y + z];

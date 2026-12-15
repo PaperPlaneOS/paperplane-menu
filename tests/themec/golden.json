@@ -158,13 +158,13 @@
    "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "warning: theme.txt:28: shelf.slot.plugged: picture art/missing-slot.png missing (not used)",
-   "size 640x480: built, 12749 bytes, 12 items, pictures 1015 KB decoded",
-   "size 720x480: built, 13724 bytes, 12 items, pictures 1284 KB decoded",
+   "size 640x480: built, 13725 bytes, 12 items, pictures 1015 KB decoded",
+   "size 720x480: built, 14700 bytes, 12 items, pictures 1284 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "30be12fc9113b1636fcc9d266ddfaefbbc9de65af21eaa57edadfa3ce50cf116",
-   "720x480.pack": "c36fec99246100df8fb1c16ea282a068cbd4164b3243070493092465418b6777"
+   "640x480.pack": "7880e263ab8751cee00f16022dc74d6d18a1339989f71b11943573c2e376ac84",
+   "720x480.pack": "14536ced890b1d0d232121dc271ef210ed5d390e3cc6d115484e63e090b55ab0"
   }
  },
  "shelf-box": {
@@ -173,13 +173,13 @@
    "ppthemec 1: shelf-box",
    "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9387 bytes, 7 items, pictures 390 KB decoded",
-   "size 720x480: built, 9369 bytes, 7 items, pictures 401 KB decoded",
+   "size 640x480: built, 10363 bytes, 7 items, pictures 390 KB decoded",
+   "size 720x480: built, 10345 bytes, 7 items, pictures 401 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "aec0933aec4cfda7aa96307f954dc64bd1e897b0a80f9664eac4807bb3a5b9e3",
-   "720x480.pack": "418a326d73b443157255aec129f391a24ff4736146748a21a5c24e08edd78815"
+   "640x480.pack": "b65508f013442f9f3e927df781440bdc3de746fd9f31dd52643f16ef6fe6dd3d",
+   "720x480.pack": "c9fe360cdb38d8b3e3ffd68d17b59ed9b93e9bd51961ded74f3b431ff6c33f68"
   }
  },
  "shelf-default": {
@@ -188,13 +188,13 @@
    "ppthemec 1: shelf-default",
    "warning: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 10010 bytes, 7 items, pictures 643 KB decoded",
-   "size 720x480: built, 10320 bytes, 7 items, pictures 814 KB decoded",
+   "size 640x480: built, 10986 bytes, 7 items, pictures 643 KB decoded",
+   "size 720x480: built, 11296 bytes, 7 items, pictures 814 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "28e775ecb9641e895836ae0de2dbbfbbb7123030b605e2f7165c976abcf3405a",
-   "720x480.pack": "c2729700eb3245a4830258f9da06c9079a88c249267dac75738ef8cfd278a422"
+   "640x480.pack": "9d64dafa4da269b923cabef80afd96179784d987ab2ded43c4407fcdcb22aa23",
+   "720x480.pack": "784f15fb8f7c9c80dd468e2d217c1eb6ef9e98981a01ec3f120e0e55e6d3ff52"
   }
  },
  "shelf-default-strict": {
@@ -207,6 +207,25 @@
   ],
   "packs": {}
  },
+ "shelf-flip": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: shelf-flip",
+   "warning: theme.txt:22: frame.SNES.flip.mirror = 0.6: a share of the cart's width 0..0.5 (the default is used)",
+   "warning: theme.txt:17: frame.N64.flip.depth = 2: a share of the cart's width 0..1 (the default is used)",
+   "warning: theme.txt:18: frame.N64.flip.edge = wobbly: not one of its words (the default is used)",
+   "warning: theme.txt:19: frame.N64.flip.recess = 70 4 44 0.3: y0 x1 y1 inside the frame picture, then a share of the thickness 0..1 (the default is used)",
+   "warning: Shelf: no frame for: GBC GB SGB NES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
+   "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
+   "size 640x480: built, 8994 bytes, 7 items, pictures 382 KB decoded",
+   "size 720x480: built, 8994 bytes, 7 items, pictures 382 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "c20b192dcbaee421524db1fbaa747e735a11e3ac209c2ee71d4cddf49ffd2c29",
+   "720x480.pack": "69f95ac2f45d5c4a6470a673d501a71317fff9524a6832fe09968703799ee732"
+  }
+ },
  "shelf-layout": {
   "exit": 0,
   "report": [
@@ -215,12 +234,12 @@
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: refused: Shelf: the selected cart of GBA leaves no room for a side cart",
    "size 720x480: refused: Shelf at Text size Normal: the name and place reach the footer",
-   "size 720x720: built, 8770 bytes, 4 items, pictures 452 KB decoded",
+   "size 720x720: built, 9746 bytes, 4 items, pictures 452 KB decoded",
    "note: 2 of 3 sizes refused (those show Hangar)",
    "result: built"
   ],
   "packs": {
-   "720x720.pack": "8b15af2cdb0b8acad09af165a42e40487e665c215384f3dc94dec2fe65e68506"
+   "720x720.pack": "d188a537346a93937437a8b81a1b37cb8fa039bf1ec165effbb12030651935e7"
   }
  },
  "shelf-mask": {
@@ -231,13 +250,30 @@
    "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
    "warning: Shelf: no frame for: GBC GB SGB NES SNES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 8111 bytes, 10 items, pictures 146 KB decoded",
-   "size 720x480: built, 8111 bytes, 10 items, pictures 146 KB decoded",
+   "size 640x480: built, 9087 bytes, 10 items, pictures 146 KB decoded",
+   "size 720x480: built, 9087 bytes, 10 items, pictures 146 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "2975555bb5d36a4112b10d66e6b702dbcbbf48d6a80e9b118300da1520f90a5e",
-   "720x480.pack": "5949a16af0d80b4ba6bd40cced909d08e14eea099717f95971d34f7a9a9a39bb"
+   "640x480.pack": "643a1dea38294e046477e0c11c6422a10415c98a8772ff4da69675f39bba0e1c",
+   "720x480.pack": "0025ac22ce3b4be88b2ffd7395392633de4ac51da1c233f5179a23d3d9c753fa"
+  }
+ },
+ "shelf-mask-no-flip": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: shelf-mask",
+   "warning: theme.txt:15: frame.SNES.mask without a usable frame.SNES.picture (ignored)",
+   "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
+   "warning: Shelf: no frame for: GBC GB SGB NES SNES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
+   "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
+   "size 640x480: built, 9087 bytes, 10 items, pictures 146 KB decoded",
+   "size 720x480: built, 9087 bytes, 10 items, pictures 146 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "643a1dea38294e046477e0c11c6422a10415c98a8772ff4da69675f39bba0e1c",
+   "720x480.pack": "0025ac22ce3b4be88b2ffd7395392633de4ac51da1c233f5179a23d3d9c753fa"
   }
  },
  "shelf-plain": {
@@ -246,13 +282,13 @@
    "ppthemec 1: shelf-plain",
    "warning: Shelf: no frame or shape for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 6464 bytes, 3 items, pictures 0 KB decoded",
-   "size 720x480: built, 6464 bytes, 3 items, pictures 0 KB decoded",
+   "size 640x480: built, 7440 bytes, 3 items, pictures 0 KB decoded",
+   "size 720x480: built, 7440 bytes, 3 items, pictures 0 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "aed8f5360742036ed354bd56fa55400e74ef4334d327b22f443ef301011beb51",
-   "720x480.pack": "2870d4d5bf2cba2c2ce1f5ae07e6202982f655cbeab1999636c7e30cf83f588f"
+   "640x480.pack": "1aab04f42cbd22b7f6e585a471c6533c95b3648070a4a79b6b0311a58a1d67bd",
+   "720x480.pack": "45e5dc6715b069363943c6a706fd52561ab8bbe7cb0a4033581000bf7929b0fb"
   }
  },
  "shelf-plain-strict": {
@@ -275,13 +311,13 @@
    "warning: theme.txt:20: frame.GB.label.radius = 200: more than half the cover rectangle (40 is used)",
    "warning: Shelf: no frame for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 13229 bytes, 8 items, pictures 412 KB decoded",
-   "size 720x480: built, 13229 bytes, 8 items, pictures 412 KB decoded",
+   "size 640x480: built, 14205 bytes, 8 items, pictures 412 KB decoded",
+   "size 720x480: built, 14205 bytes, 8 items, pictures 412 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "3a88c5497e7046467dc503b9da9c58fabd0d4ea183d9704d99803c34008a0f73",
-   "720x480.pack": "bd3f3075aba97e907e8e94ea69de5545d5512ce1ae9e73cfd7dea7ce26918d28"
+   "640x480.pack": "7eed3ebe482e0322aef73fca687266c9fa059147bebcbc6dbefdf3d491a74432",
+   "720x480.pack": "1f1d9a18bb03367855ac0044dfe4f40b58792c0fed51d6836bc3599974a65fd6"
   }
  },
  "shelf-slot": {
@@ -293,12 +329,12 @@
    "size 640x480: refused: Shelf at Text size Normal: the slot reaches the title bar",
    "size 720x480: refused: Shelf at Text size Normal: the slot reaches the name and place",
    "size 720x540: refused: Shelf at Text size Normal: the slot reaches the footer",
-   "size 720x720: built, 8597 bytes, 6 items, pictures 392 KB decoded",
+   "size 720x720: built, 9573 bytes, 6 items, pictures 392 KB decoded",
    "note: 3 of 4 sizes refused (those show Hangar)",
    "result: built"
   ],
   "packs": {
-   "720x720.pack": "283d1ee2cea162f646f51e3890e83a95f6c931cdeb9d5bf739e4445a78c8edd4"
+   "720x720.pack": "dc377a2a27c0cb31b865689e225b4f21b71b8a1cac7fc9e60102c1bac5b8f245"
   }
  },
  "shelf-source": {
@@ -308,13 +344,13 @@
    "warning: theme.txt:14: frame.N64.source = cover: label, boxart or both, in order of preference (the default is used)",
    "warning: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 7913 bytes, 5 items, pictures 122 KB decoded",
-   "size 720x480: built, 7913 bytes, 5 items, pictures 122 KB decoded",
+   "size 640x480: built, 8889 bytes, 5 items, pictures 122 KB decoded",
+   "size 720x480: built, 8889 bytes, 5 items, pictures 122 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "c37a62c4eee703c1e63ce35256fcdfe0c2c162f64565757c3ce53ca6944ec362",
-   "720x480.pack": "2ae3f9de382f0e62cfdfb1c6e31aaab09b5f5901f354c795d007dcf93785c998"
+   "640x480.pack": "588fd947ebae9d162f978acb57980c5dbabb5587b9e7cbf7e6bbd0996d048849",
+   "720x480.pack": "e3b02f0da1bae583f6d7ed199c6ac6df63bdc26c38ab2caf0f3b217a26e006b2"
   }
  },
  "shelf-tint": {
@@ -325,13 +361,13 @@
    "warning: theme.txt:16: frame.SNES.tint without a usable frame.SNES.picture (ignored)",
    "warning: Shelf: no frame for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 7288 bytes, 8 items, pictures 108 KB decoded",
-   "size 720x480: built, 7288 bytes, 8 items, pictures 108 KB decoded",
+   "size 640x480: built, 8264 bytes, 8 items, pictures 108 KB decoded",
+   "size 720x480: built, 8264 bytes, 8 items, pictures 108 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "48f4abeae671817a91b190710deec33a26c7e1073489108c3c33c247ffbbab44",
-   "720x480.pack": "bcecc8ca7de697015c3baad7c5580ba8b51db25874a3da05ee109a461053cb76"
+   "640x480.pack": "d318a4a95d511083465b657d7b96eafbdf3e0ff1b3f82ce58c5a11b24f8ce82e",
+   "720x480.pack": "6cebeeab0ba656b288ed954a7f9421ac8c4835bfdcde9c0adaacb944b03a38ac"
   }
  },
  "unreadable": {

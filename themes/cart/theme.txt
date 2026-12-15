@@ -235,6 +235,49 @@ frame.SEGACD.label.area = 80 70 240 100
 # frame.SEGACD.overlay = frames/segacd_overlay.png
 # -- end of discs in cases
 
+# Flip (Settings > Game list > Flip): the selected cart faces front in the middle, the others stand in two stacks turned
+# towards it. Each cart's thickness is a share of its width (the real cart's, tuned by eye); its sides take the body
+# colour just inside that edge of the face. Round edges curve in towards the back (Game Gear, Pokemon Mini); N64's
+# side has a bright band behind the face and a seam, its left 14% shows the right edge mirrored in the left stack (the
+# art lights its left edge only), and its lower corners have a recess open at the front and the side (y0 x1 y1 in the
+# picture's pixels, then how far back, as a share of the thickness). The folder is a deep box: its sides follow the
+# face row by row (the lid), and each box in a stack shows nearly half its face.
+shelf.flip = on
+frame.GBA.flip.depth = 0.060658
+frame.GB.flip.depth = 0.108711
+frame.GBC.flip.depth = 0.108711
+frame.SGB.flip.depth = 0.108711
+frame.NES.flip.depth = 0.077917
+frame.SNES.flip.depth = 0.08
+frame.N64.flip.depth = 0.131034
+frame.N64.flip.edge = band
+frame.N64.flip.mirror = 0.14
+frame.N64.flip.recess = 205 19 214 0.3
+frame.MD.flip.depth = 0.056618
+frame.32X.flip.depth = 0.056618
+frame.SMS.flip.depth = 0.068095
+frame.GG.flip.depth = 0.155455
+frame.GG.flip.edge = round
+frame.SG1000.flip.depth = 0.084184
+frame.PCE.flip.depth = 0.046296
+frame.NGP.flip.depth = 0.091667
+frame.NGPC.flip.depth = 0.091667
+frame.WS.flip.depth = 0.033
+frame.WSC.flip.depth = 0.033
+frame.SUPA.flip.depth = 0.091667
+frame.PKM.flip.depth = 0.117857
+frame.PKM.flip.edge = round
+frame.PSP.flip.depth = 0.0525
+frame.PS.flip.depth = 0.006667
+frame.DC.flip.depth = 0.006667
+frame.SEGACD.flip.depth = 0.006667
+frame.PICO8.flip.depth = 0.02
+frame.PORTS.flip.depth = 0.024
+frame._default.flip.depth = 0.07
+frame._folder.flip.depth = 0.3
+frame._folder.flip.colour = rows
+frame._folder.flip.shown = 0.45
+
 # Starting a game: the cart goes down into the slot and is seated; coming back, it rises out. Discs and the UMD do not
 # go into a cartridge slot: they grow instead, and they come back at rest.
 shelf.launch = insert

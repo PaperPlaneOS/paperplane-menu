@@ -1,0 +1,29 @@
+# Flip's keys: the theme offers Flip; each system's thickness, edge, sides' colour, mirrored strip, recess (scaled with
+# the frame) and the share of a stacked face that shows; _default's for the systems drawing its frame; bad values warned.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.games = shelf
+shelf.frame.w = 128px
+shelf.flip = on
+frame.GBA.picture = art/grey.png
+frame.GBA.cover = 8 8 48 48
+frame.GBA.flip.depth = 0.1
+frame.GBA.flip.edge = band
+frame.GBA.flip.mirror = 0.14
+frame.GBA.flip.recess = 40 4 44 0.3
+frame.N64.picture = art/grey.png
+frame.N64.cover = 8 8 48 48
+frame.N64.flip.depth = 2
+frame.N64.flip.edge = wobbly
+frame.N64.flip.recess = 70 4 44 0.3
+frame.SNES.picture = art/grey.png
+frame.SNES.cover = 8 8 48 48
+frame.SNES.flip.mirror = 0.6
+frame._default.picture = art/grey.png
+frame._default.cover = 8 8 48 48
+frame._default.flip.depth = 0.07
+frame._default.flip.edge = round
+frame._folder.flip.depth = 0.3
+frame._folder.flip.colour = rows
+frame._folder.flip.shown = 0.45

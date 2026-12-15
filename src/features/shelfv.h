@@ -144,6 +144,7 @@ enum shf_v {
 	SHF_NEAREST,          /* frame.scale = nearest: 1, the side pictures are made by the nearest pixel; 0 area average */
 	SHF_OPEN,             /* shelf.open: SHF_OPEN_* */
 	SHF_OPEN_MS,          /* shelf.open.ms: SHF_OPEN_MS_MIN..MAX */
+	SHF_FLIP,             /* shelf.flip: 1 when the theme offers Flip (Settings > Game list), 0 not (flip.h) */
 	SHF_COUNT
 };
 
@@ -170,8 +171,28 @@ enum shf_e {
 	                         window (px); w 0: the whole window */
 	SHF_E_LABEL_AREA_Y = SHF_E_LABEL_AREA_X + 2, SHF_E_LABEL_AREA_W = SHF_E_LABEL_AREA_Y + 2,
 	SHF_E_LABEL_AREA_H = SHF_E_LABEL_AREA_W + 2,
-	SHF_E_COUNT = SHF_E_LABEL_AREA_H + 2
+	/* Flip (flip.h): the entry's own frame.<KEY>.flip.*, else _default's with _default's frame, else the defaults. */
+	SHF_E_FLIP_DEPTH = SHF_E_LABEL_AREA_H + 2, /* frame.<KEY>.flip.depth: the cart's thickness, millionths of its width */
+	SHF_E_FLIP_EDGE,      /* frame.<KEY>.flip.edge: SHF_EDGE_* */
+	SHF_E_FLIP_COLOUR,    /* frame.<KEY>.flip.colour: SHF_SIDES_* */
+	SHF_E_FLIP_MIRROR,    /* frame.<KEY>.flip.mirror: millionths of the width, 0..THM_MILLION / 2 */
+	SHF_E_FLIP_SHOWN,     /* frame.<KEY>.flip.shown: millionths of a stacked cart's face that shows past the one in front */
+	SHF_E_FLIP_RECESS_Y0, SHF_E_FLIP_RECESS_X1, SHF_E_FLIP_RECESS_Y1, /* frame.<KEY>.flip.recess, in the selected frame's
+	                         pixels (0 0 0 with depth 0: none) */
+	SHF_E_FLIP_RECESS_DEPTH, /* millionths of the thickness the recess goes back */
+	SHF_E_COUNT
 };
+/* frame.<KEY>.flip.edge: how the cart's sides meet its face. flat: straight back, one colour; round: the side curves
+ * in over the back 70% (a quarter round), lit just past the face; band: flat, a bright band just behind the face, a fine
+ * seam, then a plain, slightly shaded side. */
+enum { SHF_EDGE_FLAT, SHF_EDGE_ROUND, SHF_EDGE_BAND, SHF_EDGE_COUNT };
+/* frame.<KEY>.flip.colour: the sides' colour: edge (the face's body colour just inside that edge) or rows (row by row
+ * from that edge, so stripes and lids run along the sides). */
+enum { SHF_SIDES_EDGE, SHF_SIDES_ROWS, SHF_SIDES_COUNT };
+extern const char *const shf_words_edge[SHF_EDGE_COUNT];
+extern const char *const shf_words_sides[SHF_SIDES_COUNT];
+/* frame.<KEY>.flip.shown when not given: a tenth of each stacked face. */
+#define SHF_FLIP_SHOWN_DEFAULT 100000
 
 struct shf_entry {
 	char key[SHF_KEY];       /* the system's folder name, SHF_DEFAULT_KEY or SHF_FOLDER_KEY */

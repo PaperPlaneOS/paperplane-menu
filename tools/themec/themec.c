@@ -123,6 +123,11 @@ struct shelf_key {
 	int area[4];                  /* frame.<KEY>.label.area: x y w h in the label picture's pixels, w 0 none */
 	int text_k;                   /* the key whose label text, alignment and area the entry draws with */
 	int bare_natural;             /* frame.<KEY>.fit = natural without a frame of its own: bare covers on purpose */
+	/* frame.<KEY>.flip.*, -1 where not given; resolved: its own, else _default's with _default's frame, else the
+	 * defaults. depth, mirror and shown in millionths; recess y0 x1 y1 in the frame picture's pixels, its depth in
+	 * millionths. */
+	int32_t flip_depth, flip_mirror, flip_shown, recess[4];
+	int flip_edge, flip_colour;
 };
 
 /* The Shelf's per-theme values (view.games = shelf). Keys: the systems (run.sys), then _default, then _folder. */
@@ -130,6 +135,7 @@ struct shelf {
 	int fit, anchor, border, ledge, marker, name, position, label_name, nearest;
 	int launch, dir, launch_ms, ease, ret, return_ms, source;
 	int open, open_ms;              /* shelf.open (SHF_OPEN_*), shelf.open.ms */
+	int flip;                       /* shelf.flip: on 1 */
 	int32_t max_aspect, side_scale, side_opacity;
 	int nkeys;
 	struct shelf_key key[PP_MAX_SYSTEMS + 2];
@@ -678,7 +684,7 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 	                                           "shelf.side.scale", "shelf.side.opacity", "shelf.ledge", "shelf.marker", "shelf.name",
 	                                           "shelf.position", "shelf.label.name", "frame.scale", "shelf.launch", "shelf.launch.dir",
 	                                           "shelf.launch.ms", "shelf.launch.ease", "shelf.return", "shelf.return.ms",
-	                                           "shelf.cover.source", "shelf.open", "shelf.open.ms" };
+	                                           "shelf.cover.source", "shelf.open", "shelf.open.ms", "shelf.flip" };
 	static const char *const SHELF_SIZE[] = { "shelf.frame.w", "shelf.frame.h", "shelf.cover.w", "shelf.cover.h", "shelf.gap",
 	                                          "shelf.y", "shelf.launch.distance", "shelf.slot.y", "shelf.cover.radius" };
 	/* The slot strips: the theme's, or a size section's own (made for that screen's width). */
@@ -691,7 +697,8 @@ static int key_kind(const struct run *r, const char *k, const char **why)
 		const char *n = k + 6, *dot = strchr(n, '.');
 		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape", ".slot.back", ".slot.front",
 		                                     ".launch", ".return", ".overlay", ".tint", ".mask", ".source", ".label.radius",
-		                                     ".label.text", ".label.align", ".label.area" };
+		                                     ".label.text", ".label.align", ".label.area", ".flip.depth", ".flip.edge",
+		                                     ".flip.colour", ".flip.mirror", ".flip.shown", ".flip.recess" };
 		if (!dot) return K_UNKNOWN;
 		char key[40];
 		size_t len = (size_t)(dot - n);
@@ -1676,6 +1683,7 @@ static void shelf_theme(struct run *r)
 	sh->source = source_of(r, "shelf.cover.source", SHF_SOURCE_BOXART);
 	sh->open = word_of(r, "shelf.open", shf_words_open, SHF_OPEN_COUNT, SHF_OPEN_NONE);
 	sh->open_ms = ms_within(r, "shelf.open.ms", SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX, 250);
+	sh->flip = on_off(r, "shelf.flip", 0);
 
 	/* What each key gives. */
 	sh->nkeys = r->nsys + 2;
@@ -1776,6 +1784,40 @@ static void shelf_theme(struct run *r)
 			}
 		}
 	}
+	/* Flip's keys as given. */
+	for (int k = 0; k < sh->nkeys; k++) {
+		struct shelf_key *q = &sh->key[k];
+		const char *name = shelf_key_name(r, k);
+		char key[64];
+		snprintf(key, sizeof key, "frame.%s.flip.depth", name);
+		q->flip_depth = decimal_of(r, key, 0, THM_MILLION, -1, "a share of the cart's width 0..1");
+		snprintf(key, sizeof key, "frame.%s.flip.edge", name);
+		q->flip_edge = word_of(r, key, shf_words_edge, SHF_EDGE_COUNT, -1);
+		snprintf(key, sizeof key, "frame.%s.flip.colour", name);
+		q->flip_colour = word_of(r, key, shf_words_sides, SHF_SIDES_COUNT, -1);
+		snprintf(key, sizeof key, "frame.%s.flip.mirror", name);
+		q->flip_mirror = decimal_of(r, key, 0, THM_MILLION / 2, -1, "a share of the cart's width 0..0.5");
+		snprintf(key, sizeof key, "frame.%s.flip.shown", name);
+		q->flip_shown = decimal_of(r, key, 0, THM_MILLION, -1, "a share of the face 0..1");
+		snprintf(key, sizeof key, "frame.%s.flip.recess", name);
+		q->recess[0] = -1;
+		struct ent *re = theme_key(r, key);
+		if (re && !re->warned) {
+			/* "y0 x1 y1 depth": three whole numbers in the frame picture's pixels, then a share of the thickness */
+			int y0, x1, y1, n = 0;
+			char depth[32] = "";
+			int64_t d;
+			if (sscanf(re->val, "%d %d %d %31s%n", &y0, &x1, &y1, depth, &n) != 4 || re->val[n] || dec(depth, THM_MILLION, &d) ||
+			    !q->frame || y0 < 0 || y1 < 0 || x1 < 1 || y0 >= q->frame->h || y1 >= q->frame->h || 2 * x1 > q->frame->w)
+				bad_value(r, re, "y0 x1 y1 inside the frame picture, then a share of the thickness 0..1");
+			else {
+				q->recess[0] = y0;
+				q->recess[1] = x1;
+				q->recess[2] = y1;
+				q->recess[3] = (int32_t)d;
+			}
+		}
+	}
 	/* Each entry resolved: its frame (its own, else _default's unless it has a shape of its own; _folder only its own),
 	 * its label (its own, else _default's with _default's frame), fit, anchor, launch and return motions (its own, else
 	 * _default's with _default's frame, else the theme's; never natural with a frame or a shape). _default first: the
@@ -1821,6 +1863,15 @@ static void shelf_theme(struct run *r)
 		snprintf(key, sizeof key, "frame.%s.source", name);
 		q->source = source_of(r, key, -1);
 		if (q->source < 0) q->source = via_default ? sh->key[kdef].source : sh->source;
+		/* Flip's: its own, else _default's with _default's frame, else the defaults (no thickness, a flat edge in the
+		 * edge's colour, no mirror, a tenth of the face shown, no recess). */
+		const struct shelf_key *dk = via_default ? &sh->key[kdef] : NULL;
+		if (q->flip_depth < 0) q->flip_depth = dk && dk->flip_depth >= 0 ? dk->flip_depth : 0;
+		if (q->flip_edge < 0) q->flip_edge = dk && dk->flip_edge >= 0 ? dk->flip_edge : SHF_EDGE_FLAT;
+		if (q->flip_colour < 0) q->flip_colour = dk && dk->flip_colour >= 0 ? dk->flip_colour : SHF_SIDES_EDGE;
+		if (q->flip_mirror < 0) q->flip_mirror = dk && dk->flip_mirror >= 0 ? dk->flip_mirror : 0;
+		if (q->flip_shown < 0) q->flip_shown = dk && dk->flip_shown >= 0 ? dk->flip_shown : SHF_FLIP_SHOWN_DEFAULT;
+		if (q->recess[0] < 0 && dk && dk->recess[0] >= 0) memcpy(q->recess, dk->recess, sizeof q->recess);
 		if (q->radius < 0 && via_default) q->radius = sh->key[kdef].radius;
 		if (q->radius >= 0 && q->frame_k >= 0) { /* in the frame picture's pixels: at most half the cover rectangle */
 			const struct shelf_key *f = &sh->key[q->frame_k];
@@ -1942,6 +1993,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	v[SHF_NEAREST] = sh->nearest;
 	v[SHF_OPEN] = sh->open;
 	v[SHF_OPEN_MS] = sh->open_ms;
+	v[SHF_FLIP] = sh->flip;
 	/* The slot strips (the size section's, else the theme's): the screen's width, their shape kept. */
 	static const char *const slot_keys[3] = { "shelf.slot.back", "shelf.slot.front", "shelf.slot.plugged" };
 	const struct tc_img *slot[3] = { NULL, NULL, NULL };
@@ -1987,6 +2039,11 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		x[SHF_E_LAUNCH] = q->launch;
 		x[SHF_E_RETURN] = q->ret;
 		x[SHF_E_SOURCE] = q->source;
+		x[SHF_E_FLIP_DEPTH] = q->flip_depth;
+		x[SHF_E_FLIP_EDGE] = q->flip_edge;
+		x[SHF_E_FLIP_COLOUR] = q->flip_colour;
+		x[SHF_E_FLIP_MIRROR] = q->flip_mirror;
+		x[SHF_E_FLIP_SHOWN] = q->flip_shown;
 		if (q->frame_k >= 0) {
 			/* The frame at frame.w, or within the box frame.w x frame.h (the side: that width x side.scale), its
 			 * height from its shape; the cover rectangle scaled with it, its edges rounded so that neighbouring parts
@@ -2009,6 +2066,16 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 				x[SHF_E_COVER_Y + z] = (int32_t)cy;
 				x[SHF_E_WIN_W + z] = CAP(cw);
 				x[SHF_E_WIN_H + z] = CAP(ch);
+			}
+			if (q->recess[0] >= 0 && q->recess[3] > 0) { /* the recess scaled with the selected frame */
+				const int64_t fw = x[SHF_E_FRAME_W], fh = x[SHF_E_FRAME_H];
+				int64_t y0 = sc(q->recess[0], fw, pw), x1 = sc(q->recess[1], fw, pw), y1 = sc(q->recess[2], fw, pw);
+				if (x1 < 1) x1 = 1;
+				if (2 * x1 > fw) x1 = fw / 2;
+				x[SHF_E_FLIP_RECESS_Y0] = (int32_t)(y0 >= fh ? fh - 1 : y0);
+				x[SHF_E_FLIP_RECESS_X1] = (int32_t)x1;
+				x[SHF_E_FLIP_RECESS_Y1] = (int32_t)(y1 >= fh ? fh - 1 : y1);
+				x[SHF_E_FLIP_RECESS_DEPTH] = q->recess[3];
 			}
 		} else {
 			int64_t ww = v[SHF_COVER_W], wh = v[SHF_COVER_H];

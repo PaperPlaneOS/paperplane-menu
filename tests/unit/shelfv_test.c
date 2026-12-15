@@ -45,6 +45,7 @@ static void sample(struct shf_values *s)
 	v[SHF_SLOT_Y] = SHF_AUTO;
 	v[SHF_SLOT] = SHF_SLOT_BACK | SHF_SLOT_FRONT;
 	v[SHF_SLOT_H] = 52;
+	v[SHF_FLIP] = 1;
 	s->n = 3;
 	struct shf_entry *e = &s->ent[0];
 	snprintf(e->key, SHF_KEY, "GBA");
@@ -65,6 +66,11 @@ static void sample(struct shf_values *s)
 	e->e[SHF_E_LABEL_AREA_X] = 4, e->e[SHF_E_LABEL_AREA_Y] = 60, e->e[SHF_E_LABEL_AREA_W] = 226, e->e[SHF_E_LABEL_AREA_H] = 61;
 	e->e[SHF_E_LABEL_AREA_X + 1] = 3, e->e[SHF_E_LABEL_AREA_Y + 1] = 42, e->e[SHF_E_LABEL_AREA_W + 1] = 158;
 	e->e[SHF_E_LABEL_AREA_H + 1] = 43;
+	/* Flip: a thickness, a banded edge, a mirrored strip, a recess at the frame's lower corners */
+	e->e[SHF_E_FLIP_DEPTH] = 131034, e->e[SHF_E_FLIP_EDGE] = SHF_EDGE_BAND, e->e[SHF_E_FLIP_MIRROR] = 140000;
+	e->e[SHF_E_FLIP_SHOWN] = SHF_FLIP_SHOWN_DEFAULT;
+	e->e[SHF_E_FLIP_RECESS_Y0] = 150, e->e[SHF_E_FLIP_RECESS_X1] = 14, e->e[SHF_E_FLIP_RECESS_Y1] = 157;
+	e->e[SHF_E_FLIP_RECESS_DEPTH] = 300000;
 	e = &s->ent[1];
 	snprintf(e->key, SHF_KEY, SHF_DEFAULT_KEY);
 	e->e[SHF_E_FIT] = SHF_FIT_NATURAL;
@@ -121,6 +127,15 @@ static void area_outside(struct shf_values *s)
 	x[SHF_E_LABEL_AREA_X] = 10, x[SHF_E_LABEL_AREA_Y] = 0, x[SHF_E_LABEL_AREA_W] = 230, x[SHF_E_LABEL_AREA_H] = 40;
 }
 static void area_half(struct shf_values *s) { s->ent[1].e[SHF_E_LABEL_AREA_X] = 3; } /* a place without a size */
+static void flip_word(struct shf_values *s) { s->v[SHF_FLIP] = 2; }
+static void depth_over(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_DEPTH] = 1000001; }
+static void edge_word(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_EDGE] = SHF_EDGE_COUNT; }
+static void sides_word(struct shf_values *s) { s->ent[2].e[SHF_E_FLIP_COLOUR] = -1; }
+static void mirror_over(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_MIRROR] = 500001; }
+static void recess_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLIP_RECESS_DEPTH] = 300000, s->ent[1].e[SHF_E_FLIP_RECESS_X1] = 5; }
+static void recess_below(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_Y1] = 188; } /* the frame is 188 high */
+static void recess_wide(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_X1] = 161; } /* more than half of 320 */
+static void recess_without_depth(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_DEPTH] = 0; }
 
 void test_shelfv(void)
 {
@@ -218,6 +233,15 @@ void test_shelfv(void)
 	CHECK(refused_with(overlay_bare));
 	CHECK(refused_with(mask_bare));
 	CHECK(refused_with(hash_without_mask));
+	CHECK(refused_with(flip_word));
+	CHECK(refused_with(depth_over));
+	CHECK(refused_with(edge_word));
+	CHECK(refused_with(sides_word));
+	CHECK(refused_with(mirror_over));
+	CHECK(refused_with(recess_bare));
+	CHECK(refused_with(recess_below));
+	CHECK(refused_with(recess_wide));
+	CHECK(refused_with(recess_without_depth));
 	/* A framed entry with a mask and its hash: kept. */
 	sample(&s);
 	s.ent[0].e[SHF_E_FLAGS] |= SHF_MASK;
