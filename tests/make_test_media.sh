@@ -12,6 +12,9 @@ $ff -f lavfi -i testsrc2=size=320x240:rate=30 -f lavfi -i sine=frequency=440:sam
   -c:v libx264 -profile:v main -pix_fmt yuv420p -g 30 -c:a aac -b:a 96k -shortest "$out/clip-320x240.mp4"
 $ff -f lavfi -i testsrc2=size=640x480:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 \
   -c:v libx264 -profile:v main -pix_fmt yuv420p -g 30 -c:a aac -b:a 128k -shortest "$out/clip-640x480.mp4"
+# The first one's tone, 1 s: played to its end where a test compares whole clips' sound.
+$ff -f lavfi -i testsrc2=size=320x240:rate=30 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 1 \
+  -c:v libx264 -profile:v main -pix_fmt yuv420p -g 30 -c:a aac -b:a 96k -shortest "$out/clip-320x240-1s.mp4"
 $ff -f lavfi -i testsrc2=size=480x270:rate=30 -t 6 -c:v libx264 -pix_fmt yuv420p -an "$out/clip-480x270-silent.mp4"
 $ff -f lavfi -i testsrc2=size=320x240:rate=25 -t 4 -c:v mpeg4 -q:v 5 -an "$out/clip-mpeg4.mp4"
 $ff -f lavfi -i testsrc2=size=320x240:rate=30 -t 2 -c:v libx265 -pix_fmt yuv420p -an "$out/clip-hevc.mp4" 2>/dev/null \

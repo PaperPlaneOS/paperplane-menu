@@ -4,6 +4,7 @@
   "testmedia": {
    "paths": [
     "out/testmedia/clip-320x240.mp4",
+    "out/testmedia/clip-320x240-1s.mp4",
     "out/testmedia/clip-green.mp4",
     "out/testmedia/art-480x640.png",
     "out/testmedia/art-blue.jpg",

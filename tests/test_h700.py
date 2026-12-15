@@ -3322,10 +3322,12 @@ class TestMediaHelperSound(unittest.TestCase):
         count of frames left out."""
         h = self.helper()
         peaks = {}
+        # Each played once to its end (the tone, 1 s): the peaks of the same sound, whatever the host's speed (1.2 s of
+        # either was compared before, and a busy host played less of the first: a lower peak of the tone's start).
+        short = media_file(self, "clip-320x240-1s.mp4")
         for gen, volume in ((1, 100), (2, 25)):
-            h.say(f"V {gen} 300 366 1 0 {volume}\t" + self.clip)
-            h.wait(f"l audio_start gen={gen} ")
-            self.time_sleep_until(h, h.now() + 1200)
+            h.say(f"V {gen} 300 366 1 1 {volume}\t" + short)
+            h.wait(f"e {gen} ended", timeout=30)  # hang guard
             h.say(f"S {gen}")
             _, stats = h.wait(f"l audio_stats gen={gen} ")
             peaks[volume] = int(fields(stats)["peak"])
