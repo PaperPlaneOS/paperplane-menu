@@ -612,32 +612,28 @@ class TestPspHotkeys(Psp):
         self.assertIn("Exit App = 10-4:10-197\n", c)
         self.assertEqual(c.count("[ControlMapping]"), 1)
 
-    def test_the_hotkeys_of_a_card_an_earlier_menu_cleared_reset_to_defaults(self):
-        """An earlier menu read PPSSPP's file (its byte order mark) as every action unmapped, cleared RetroArch's
-        hotkeys and gave the file a second [ControlMapping] (tests/ppsspp_controls/card-*). Nothing guesses the old
-        values back: RetroArch's (cleared) go into the file, one section; Settings > Hotkeys > Reset to defaults puts
-        the defaults into both, and the next standalone game takes nothing back."""
-        fixtures = os.path.join(HERE, "ppsspp_controls")
-        write_bytes(self.saved(), read_bytes(os.path.join(fixtures, "card-retroarch.cfg")))
-        write_bytes(os.path.join(self.system, "controls.ini"), read_bytes(os.path.join(fixtures, "card-two-sections.ini")))
+    def test_reset_to_defaults_puts_the_defaults_into_both(self):
+        """A hotkey changed in RetroArch's settings reaches PPSSPP's file at the start; Settings > Hotkeys > Reset to
+        defaults puts the defaults into both, and the next standalone game takes nothing back."""
         self.standalone()
+        r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))  # the file made
+        self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)
+        write(self.saved(), 'input_save_state_btn = "8"\n')  # Save state on Select
         r = self.go("waitall\nwaitlog hotkeys_sync\nquit\n")
-        self.assertIn("hotkeys_sync from=retroarch changed=1662 wrote=1 ok=1\n", r.stdout)
-        c = self.controls()
-        self.assertEqual(c.count("[ControlMapping]"), 1)
-        self.assertIn("Exit App = \n", c)
+        self.assertIn("hotkeys_sync from=retroarch changed=%d wrote=1 ok=1\n" % (1 << 3), r.stdout)  # Save state's bit
+        self.assertIn("Save State = 10-4:10-196\n", self.controls())
         # Settings, the tabs to Hotkeys, its last row (Reset to defaults), A, A.
         r = self.go("waitall\npress START\n" + "press R1\n" * self.HOTKEYS_TAB +
                     "waitlog settings_tab Hotkeys\npress UP\npress A\npress A\nwaitlog hotkeys_ppsspp\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("hotkeys_saved changed=1662 ", r.stdout)
+        self.assertIn("hotkeys_saved changed=%d " % (1 << 3), r.stdout)
+        self.assertIn("hotkeys_ppsspp changed=2046 wrote=1\n", r.stdout)  # every action into PPSSPP's file
         self.assertEqual(read(self.saved()), "")
         c = self.controls()
-        self.assertTrue(c.startswith("\ufeff[ControlMapping]\n"))
         self.assertEqual(c.count("[ControlMapping]"), 1)
         for line in ("Exit App = 10-4:10-197", "Pause = 10-4:10-191", "Save State = 10-4:10-4034",
                      "Load State = 10-4:10-4036", "Fast-forward = 10-4:10-192", "SpeedToggle = 10-4:10-193",
-                     "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22", "Up = 10-19", "RightAn.Up = 10-4029"):
+                     "Previous Slot = 10-4:10-21", "Next Slot = 10-4:10-22", "Up = 10-19"):
             self.assertEqual(c.count(line + "\n"), 1, line)
         r = self.go(LAUNCH.replace("quit\n", "waitlog hotkeys_sync from=ppsspp\nquit\n"))
         self.assertIn("hotkeys_sync from=ppsspp changed=0 wrote=0 ok=1\n", r.stdout)

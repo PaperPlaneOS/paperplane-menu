@@ -576,17 +576,6 @@ static int pp_action_line(char *out, size_t len, int k, int v, int hk)
 	return snprintf(out, len, "%s = 10-%d\n", g_pp_actions[k], code);
 }
 
-/* Whether the first [ControlMapping]'s line l repeats a key of an earlier line of it, from the section's first line
- * (first) on: PPSSPP never reads it. */
-static int cm_repeat(const char *first, const struct ini_line *l)
-{
-	struct ini_scan sc = { first, 1, 1 };
-	struct ini_line e;
-	while (sc.p < l->text && ini_next(&sc, &e))
-		if (e.key[0] && e.text < l->text && !strcasecmp(e.key, l->key)) return 1;
-	return 0;
-}
-
 char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned changed, int right_stick)
 {
 	struct pp_cm cm;
@@ -635,20 +624,17 @@ char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned ch
 		snprintf(out, cap, "[ControlMapping]\n%s%s", PP_BASE, add);
 		return out;
 	}
-	/* Every line as it was but those replaced, the new ones right after the first [ControlMapping]'s header. Lines
-	 * PPSSPP never reads go: a later [ControlMapping] (its header and lines), a key's second line in the first; when
-	 * the section is written whole, every [ControlMapping] line, the section then at the end. */
-	const char *first = NULL;
+	/* Every line as it was but those replaced, the new ones right after the first [ControlMapping]'s header; when the
+	 * section is written whole, every [ControlMapping]'s lines go, the section then at the end. */
 	int placed = 0;
 	sc = (struct ini_scan){ ini, 0, 0 };
 	while (ini_next(&sc, &l)) {
-		int skip = l.cm == 2 || (whole && l.cm == 1);
+		int skip = whole && l.cm != 0;
 		if (!skip && l.cm == 1 && l.key[0]) {
 			for (int k = 0; k < PP_HK_COUNT; k++)
 				if ((drop & 1u << k) && !strcasecmp(l.key, g_pp_actions[k])) skip = 1;
 			for (int i = 0; right_stick && i < 4; i++)
 				if (!right_have[i] && !strcasecmp(l.key, g_pp_right[i].key)) skip = 1;
-			skip = skip || cm_repeat(first, &l);
 		}
 		if (skip) continue;
 		memcpy(out + n, l.text, l.len);
@@ -658,7 +644,6 @@ char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned ch
 			memcpy(out + n, add, an);
 			n += an;
 			placed = 1;
-			first = sc.p;
 		}
 	}
 	if (!placed) n += (size_t)snprintf(out + n, cap - n, "[ControlMapping]\n%s%s", PP_BASE, add);
@@ -777,8 +762,7 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 			changed |= 1u << k;
 		}
 		if (changed) r = store_saved(&s, &pad, changed);
-		/* The swapped actions' lines, the second stick's lines where missing, lines PPSSPP never reads gone; an
-		 * unreadable file RetroArch's. */
+		/* The swapped actions' lines and the second stick's lines where missing; an unreadable file RetroArch's. */
 		int w = r == 0 && ini ? ppsspp_write(&s, swapped, right_stick, 0) : 0;
 		wrote = w > 0;
 		if (w < 0) r = -1;

@@ -87,9 +87,8 @@ int pp_hk_ppsspp_read(int value[PP_HK_COUNT], const char *ini, int hotkey);
 unsigned pp_hk_ppsspp_diff(const char *before, const char *after, int hotkey);
 /* The file's new text, malloc'd (NULL when out of memory). ini NULL: the whole file, made new. Else every line as it
  * was, but the lines of the changed actions (bit hk; PP_HK_HOTKEY's bit: every action's) and, with right_stick, the
- * second stick's empty ones, which are written again with s's values (an Other value: its line stays), and the lines
- * PPSSPP never reads (a second [ControlMapping], a key's second line), which go. A file PPSSPP reads no controls from
- * gets its [ControlMapping] whole, as a new file's. */
+ * second stick's empty ones, which are written again with s's values (an Other value: its line stays). A file PPSSPP
+ * reads no controls from gets its [ControlMapping] whole, as a new file's. */
 char *pp_hk_ppsspp_merge(const char *ini, const struct pp_hk_set *s, unsigned changed, int right_stick);
 /* I/O (with the program on the image). pp_hk_ppsspp_store: the file with s's values for the changed hotkeys, made
  * whole where it is missing. pp_hk_ppsspp_before_game: before a standalone game, the file made where it is missing

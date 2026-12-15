@@ -226,17 +226,14 @@ static char *fixture(const char *name)
 	return b;
 }
 
-/* The files as PPSSPP writes them (tests/ppsspp_controls/): ppsspp-written.ini is PPSSPP's own save of the menu's new
- * file (a UTF-8 byte order mark first, unmapped actions left out); card-two-sections.ini the same with a second
- * [ControlMapping] after it, which PPSSPP never reads, and card-retroarch.cfg RetroArch's saved settings with every
- * hotkey cleared, as an earlier menu that could not read the mark left them. */
+/* The file as PPSSPP writes it (tests/ppsspp_controls/ppsspp-written.ini: PPSSPP's own save of the menu's new file, a
+ * UTF-8 byte order mark first, unmapped actions left out). */
 static void test_hotkeys_ppsspp_files(void)
 {
 	struct pp_hk_pad pad;
-	struct pp_hk_set s, d;
+	struct pp_hk_set d;
 	int v[PP_HK_COUNT];
-	char *pw = fixture("ppsspp-written.ini"), *card = fixture("card-two-sections.ini");
-	char *ra = fixture("card-retroarch.cfg");
+	char *pw = fixture("ppsspp-written.ini");
 	CHECK(!memcmp(pw, "\xEF\xBB\xBF[ControlMapping]\n", 20));
 	pp_hk_pad_parse(&pad, ROOT);
 	pp_hk_read(&d, &pad, ROOT, NULL, NULL, NULL);
@@ -246,14 +243,10 @@ static void test_hotkeys_ppsspp_files(void)
 	CHECK_EQ(pp_hk_ppsspp_read(v, pw, B_F), 0);
 	for (int k = 0; k < PP_HK_COUNT; k++)
 		CHECK_EQ(v[k], pp_hk_ppsspp_action((enum pp_hk)k) ? d.value[k] : -9);
-	CHECK_EQ(pp_hk_ppsspp_read(v, card, B_F), 0);
-	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (pp_hk_ppsspp_action((enum pp_hk)k)) CHECK_EQ(v[k], d.value[k]);
 	/* PPSSPP's save of the menu's file changes no action; a change of its own shows. CRLF line ends, other spacing,
 	 * another case of the names, a comment and quotes read alike. */
 	char *menu = pp_hk_ppsspp_merge(NULL, &d, 0, 1);
 	CHECK_EQ(pp_hk_ppsspp_diff(menu, pw, B_F), 0);
-	CHECK_EQ(pp_hk_ppsspp_diff(menu, card, B_F), 0);
 	CHECK_EQ(pp_hk_ppsspp_diff(pw, "\xEF\xBB\xBF[controlmapping]\r\nexit app=10-4:10-197 # quit\r\n"
 	                                "Save State = \"10-4:10-4034\"\r\nPause =10-4:10-191\r\nFast-forward = 10-192:10-4\r\n"
 	                                "SpeedToggle = 10-4:10-193\r\nLoad State = 10-4:10-4036\r\nPrevious Slot = 10-4:10-21\r\n"
@@ -269,59 +262,14 @@ static void test_hotkeys_ppsspp_files(void)
 	CHECK_EQ(pp_hk_ppsspp_diff(menu, "\xEF\xBB\xBF", B_F), 0);
 	CHECK_EQ(pp_hk_ppsspp_diff("", pw, B_F), 0);
 
-	/* The second section goes and nothing else changes: the mark, the first section's lines and their order stay. */
-	char *t = pp_hk_ppsspp_merge(card, &d, 0, 1);
-	CHECK_STR(t, pw);
-	free(t);
-	t = pp_hk_ppsspp_merge(pw, &d, 0, 1);
+	char *t = pp_hk_ppsspp_merge(pw, &d, 0, 1);
 	CHECK_STR(t, pw); /* nothing to write */
 	free(t);
-	/* A key's second line in the section goes too; a change lands after the header, behind the mark. */
-	t = pp_hk_ppsspp_merge("\xEF\xBB\xBF[ControlMapping]\r\nUp = 10-19\r\nExit App = 10-4:10-197\r\nUP = 10-20\r\n"
-	                       "exit app = 10-4:10-196\r\n[Other]\r\nUp = 1\r\n", &d, 1u << PP_HK_QUIT, 0);
+	/* A change lands after the header, behind the mark; the other lines stay as they were. */
+	t = pp_hk_ppsspp_merge("\xEF\xBB\xBF[ControlMapping]\r\nUp = 10-19\r\nExit App = 10-4:10-197\r\n[Other]\r\nUp = 1\r\n",
+	                       &d, 1u << PP_HK_QUIT, 0);
 	CHECK_STR(t, "\xEF\xBB\xBF[ControlMapping]\r\nExit App = 10-4:10-197\nUp = 10-19\r\n[Other]\r\nUp = 1\r\n");
-	free(t);
-
-	/* The card's files: RetroArch's every hotkey cleared. RetroArch's values into PPSSPP's file (the Hotkeys tab, a
-	 * RetroArch game) clear PPSSPP's alike; Reset to defaults (every hotkey back to the root's, every action into
-	 * PPSSPP's file) gives RetroArch's saved file no hotkey line and PPSSPP's file the defaults, one section. */
-	pp_hk_read(&s, &pad, ROOT, ra, NULL, NULL);
-	for (int k = 1; k < PP_HK_COUNT; k++)
-		if (k != PP_HK_FPS && k != PP_HK_SCREENSHOT) CHECK_EQ(s.value[k], PP_HK_NOT_SET);
-	CHECK_EQ(pp_hk_ppsspp_read(v, card, s.value[PP_HK_HOTKEY]), 0);
-	unsigned diff = 0;
-	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (pp_hk_ppsspp_action((enum pp_hk)k) && v[k] != s.value[k]) diff |= 1u << k;
-	CHECK_EQ(diff, 1662u); /* the eight actions PPSSPP has besides Screenshot */
-	t = pp_hk_ppsspp_merge(card, &s, diff, 1);
-	CHECK_EQ(pp_hk_ppsspp_read(v, t, B_F), 0);
-	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (pp_hk_ppsspp_action((enum pp_hk)k)) CHECK_EQ(v[k], PP_HK_NOT_SET);
-	CHECK(strstr(t, "[ControlMapping]") == strstr(t, "\xEF\xBB\xBF[ControlMapping]") + 3);
-	CHECK(strstr(strstr(t, "[ControlMapping]") + 1, "[ControlMapping]") == NULL);
-	CHECK(strstr(t, "Up = 10-19\n") && strstr(t, "RightAn.Right = 10-4022\n"));
-	unsigned all = 0, reset = 0;
-	for (int k = 0; k < PP_HK_COUNT; k++) {
-		if (s.value[k] != s.dflt[k]) reset |= 1u << k;
-		if (k != PP_HK_HOTKEY) all |= 1u << k;
-	}
-	memcpy(s.value, s.dflt, sizeof s.value);
-	char *saved = pp_hk_merge(ra, &s, &pad, reset);
-	CHECK_STR(saved, "");
-	free(saved);
-	char *after = pp_hk_ppsspp_merge(t, &s, all, 1);
-	CHECK_EQ(pp_hk_ppsspp_read(v, after, B_F), 0);
-	for (int k = 0; k < PP_HK_COUNT; k++)
-		if (pp_hk_ppsspp_action((enum pp_hk)k)) CHECK_EQ(v[k], d.value[k]);
-	CHECK_EQ(pp_hk_ppsspp_diff(after, pw, B_F), 0);
-	free(after);
-	after = pp_hk_ppsspp_merge(card, &s, all, 1); /* straight from the card's file */
-	CHECK_EQ(pp_hk_ppsspp_diff(after, pw, B_F), 0);
-	CHECK(strstr(strstr(after, "[ControlMapping]") + 1, "[ControlMapping]") == NULL);
-	free(after);
 	free(t);
 	free(menu);
 	free(pw);
-	free(card);
-	free(ra);
 }
