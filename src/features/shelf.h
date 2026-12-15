@@ -42,6 +42,10 @@ struct shelf_view {
 
 /* The whole row, the ledge, the marker, the lines and the slot, into pp_frame. */
 void shelf_draw(const struct shelf_view *v);
+/* Around every frame the menu draws (ui.c pp_ui_draw; nested calls count once): Flip makes its faces and pictures in
+ * the time the frame leaves, measured from here. */
+void shelf_frame_begin(void);
+void shelf_frame_end(void);
 /* A move: the selection went from `from` to v->sel (wrapped: round an end: a cut, no slide). */
 void shelf_move(const struct shelf_view *v, int from, int wrapped);
 /* 1 while the row slides, a cover fades in or the return motion plays (the screen wants frames). */

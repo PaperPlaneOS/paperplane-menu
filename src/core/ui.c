@@ -3480,7 +3480,16 @@ static void chrome_sync(void)
  * and only once the saved choice is known, so that it never shows in another colour first.
  * The first frame (pp_ui_first_frame, drawn before the card is read) has none, and runs none
  * of this. */
+static void ui_draw(void);
+
 void pp_ui_draw(void)
+{
+	shelf_frame_begin();
+	ui_draw();
+	shelf_frame_end();
+}
+
+static void ui_draw(void)
 {
 	screen_layout();
 	roles_in_force();
