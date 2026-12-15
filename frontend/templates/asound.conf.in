@@ -2,8 +2,21 @@
 #
 @asound_default_why@
 # audio_device = "direct"  to PaperPlane/retroarch-append.cfg on GAMES.
-@asound_env_why@
+# default: a program's samples to S16_LE at its own rate, then pp_rate's change of rate to the mixer's.
+# Two plugs, because alsa-lib 1.2.14 finds no configuration for some programs when one plug both converts
+# from float and changes the rate: SDL2 at 48000 Hz in float (the first open of an OpenAL that plays through
+# SDL2) on a mixer of 512-frame periods, and 24000, 32000 or 96000 Hz in float on 1024. Apart, every rate from
+# 8000 to 96000 Hz in U8, S16, S32 and float, mono and stereo, opens (tests/run_alsa_open.sh).
 pcm.!default {
+	type plug
+	slave {
+		pcm "pp_rate"
+		format S16_LE
+		rate "unchanged"
+	}
+}
+@asound_env_why@
+pcm.pp_rate {
 	type plug
 @asound_default_slave@
 }

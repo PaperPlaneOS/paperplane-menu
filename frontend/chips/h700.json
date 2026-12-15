@@ -90,7 +90,7 @@
       "# direct: no mixing, for a test of lower latency. To try it, add"
     ],
     "asound_env_why": [
-      "# default plays to pp_mix, or to the PCM the environment's PP_ALSA_PCM names: the menu gives a port",
+      "# pp_rate plays to pp_mix, or to the PCM the environment's PP_ALSA_PCM names: the menu gives a port",
       "# PP_ALSA_PCM=pp_hdmi_mix while the TV plays the sound (src/features/ports.h pp_ports_output), so a port's sound",
       "# goes to the TV whatever library it plays through. Nothing else is given it: as before for the menu,",
       "# its previews and the games (which name their PCM). alsa-lib's getenv function: unset -> pp_mix,",

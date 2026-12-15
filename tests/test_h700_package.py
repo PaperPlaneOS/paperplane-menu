@@ -706,20 +706,23 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual((h7["input_player1_x_btn"], h7["input_player1_y_btn"]), ("3", "2"))
 
     def test_asound_conf_is_the_v4s_device(self):
-        """The V4's devices, and on the H700 one more, pp_hdmi (the TV's card by its id), and default's
+        """The V4's devices, and on the H700 one more, pp_hdmi (the TV's card by its id), and pp_rate's
         slave named by PP_ALSA_PCM when the environment has it (a port while the TV plays: src/features/ports.h), else pp_mix
-        as on the V4: nothing else differs."""
+        as on the V4: nothing else differs. default converts to S16_LE at the program's rate, pp_rate changes the rate:
+        two plugs (tests/run_alsa_open.sh)."""
         def body(path):
             with open(path) as fh:
                 return [l for l in fh.read().split("\n") if l and not l.startswith("#")]
         h7 = body(os.path.join(FILES, "etc", "asound.conf"))
         v4 = body(os.path.join(V4_OVERLAY, "etc", "asound.conf"))
-        v4_default = ["pcm.!default {", "\ttype plug", '\tslave.pcm "pp_mix"', "}"]
-        h7_default = ["pcm.!default {", "\ttype plug", "\tslave.pcm {", "\t\t@func getenv", "\t\tvars [ PP_ALSA_PCM ]",
-                      '\t\tdefault "pp_mix"', "\t}", "}"]
-        self.assertEqual(v4[:4], v4_default)
-        self.assertEqual(h7[:len(h7_default)], h7_default)
-        h7 = v4_default + h7[len(h7_default):]
+        default = ["pcm.!default {", "\ttype plug", "\tslave {", '\t\tpcm "pp_rate"', "\t\tformat S16_LE",
+                   '\t\trate "unchanged"', "\t}", "}"]
+        v4_rate = ["pcm.pp_rate {", "\ttype plug", '\tslave.pcm "pp_mix"', "}"]
+        h7_rate = ["pcm.pp_rate {", "\ttype plug", "\tslave.pcm {", "\t\t@func getenv", "\t\tvars [ PP_ALSA_PCM ]",
+                   '\t\tdefault "pp_mix"', "\t}", "}"]
+        self.assertEqual(v4[:len(default) + len(v4_rate)], default + v4_rate)
+        self.assertEqual(h7[:len(default) + len(h7_rate)], default + h7_rate)
+        h7 = default + v4_rate + h7[len(default) + len(h7_rate):]
         start, end = h7.index("pcm.pp_hdmi {"), h7.index("ctl.!default {")
         self.assertEqual(h7[:start] + h7[end:], v4)
         self.assertEqual(h7[start:end], ["pcm.pp_hdmi {", "\ttype plug", '\tslave.pcm "pp_hdmi_mix"', "}",
@@ -754,6 +757,21 @@ class TestSoundBuffer(unittest.TestCase):
                                               (128, 1024, 8192, 6144), (64, 512, 8192, 3072), (128, 512, 8192, 5632),
                                               (64, 512, 4096, 3072), (128, 512, 4096, 4096)):
             self.assertEqual(self.periods(latency, 44100, period, buffer) * period, want, (latency, period, buffer))
+
+    def test_no_plug_converts_from_float_and_changes_the_rate_on_any_device(self):
+        """alsa-lib 1.2.14 finds no configuration for SDL2 at 48000 Hz in float (an OpenAL on SDL2: a GameMaker port's)
+        when one plug does both on a mixer of 512-frame periods (tests/run_alsa_open.sh): default only converts the
+        format and pp_rate only changes the rate, on every device."""
+        for chip in ("rk3326", "h700"):
+            with open(os.path.join(ROOT, "frontend", "chips", chip + ".json")) as fh:
+                devices = [None] + sorted(json.load(fh).get("devices", {}))
+            for device in devices:
+                with open(os.path.join(render_frontend.write(chip, device), "overlay", "etc", "asound.conf")) as fh:
+                    pcms = dict(re.findall(r"^pcm\.(\S+) \{\n(.*?)^\}", fh.read(), re.M | re.S))
+                self.assertEqual(pcms["!default"], '\ttype plug\n\tslave {\n\t\tpcm "pp_rate"\n\t\tformat S16_LE\n'
+                                 '\t\trate "unchanged"\n\t}\n', (chip, device))
+                self.assertRegex(pcms["pp_rate"], r'^\ttype plug\n\tslave\.pcm (\{\n(.*\n)*\t\tdefault )?"pp_mix"\n',
+                                 (chip, device))
 
     def test_more_than_two_mixer_periods_on_every_device(self):
         with open(os.path.join(ROOT, "src", "core", "systems.c")) as fh:
