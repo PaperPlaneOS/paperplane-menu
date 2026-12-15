@@ -87,6 +87,9 @@ waitlog() {
 # first in the list as the menu puts them (ra_config.h), when set.
 start() {
   LOG=$W/$1.log
+  # Made empty first: the wait below reads it at once, before the background shell may have opened it (grep's "No
+  # such file", which only made the wait go round again).
+  : > $LOG
   if [ "${2:-}" = - ]; then unset PP_RA_PORT_MAP; else export PP_RA_PORT_MAP=0,0,1,2; fi
   PP_FAKE_JS=$D LD_PRELOAD=$W/js_shim.so $RA --verbose --config ${ROOT:-$W/root}/retroarch.cfg \
     --appendconfig "${SAVED:+$SAVED|}${ROOT:-$W/root}/retroarch-protected.cfg|$W/runtime|$W/append" -L $W/pads_libretro.so $W/test.pads > $LOG 2>&1 &
