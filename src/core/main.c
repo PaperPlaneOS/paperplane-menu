@@ -39,6 +39,7 @@
 #include "shelfv.h"
 #include "netapps.h"
 #include "openzoom.h"
+#include "game_fork.h"
 #include "netapps_screen.h"
 #include "platform.h"
 #include "wifi.h"
@@ -1730,13 +1731,15 @@ static pid_t spawn_game(const struct pp_launch_req *req, const char *core, const
 		snprintf(append, sizeof append, "%s", user);
 	char **env = game_environment();
 	int log_fd = open(ra_log_path(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	pid_t pid = fork();
+	sigset_t old_mask;
+	pid_t pid = pp_fork_game(&old_mask);
 	if (pid == 0) {
 		/* LD_LIBRARY_PATH and MALLOC_ARENA_MAX=1 come from start.sh. */
 		char *argv[] = { (char *)ra, (char *)"--verbose", (char *)"--config", (char *)cfg,
 		                 (char *)"--appendconfig", append, (char *)"-L", (char *)core, req ? (char *)req->rom : NULL, NULL };
 		if (!req) { argv[6] = (char *)"--menu"; argv[7] = NULL; }
 		if (log_fd >= 0) { dup2(log_fd, 1); dup2(log_fd, 2); }
+		pp_child_signals(&old_mask);
 		execve(ra, argv, env);
 		{
 			/* Only when the exec failed (a launch that works never comes back from execve), every

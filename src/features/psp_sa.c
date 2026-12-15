@@ -13,6 +13,7 @@
 #include "input.h"
 #include "pp.h"
 #include "psp_sa.h"
+#include "game_fork.h"
 
 static int g_available = -1;
 
@@ -74,7 +75,8 @@ pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output
 	if (out && out->tv) own[k++] = (char *)"SDL_VIDEO_DISPLAY_PRIORITY=" PP_HDMI_CONNECTOR;
 	if (out && out->sound_tv) own[k++] = (char *)"SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=pp_hdmi";
 	own[k] = NULL;
-	pid_t pid = fork();
+	sigset_t old_mask;
+	pid_t pid = pp_fork_game(&old_mask);
 	if (pid == 0) {
 		/* The child of a process with threads: only async-signal-safe calls until execve. */
 		setpgid(0, 0);
@@ -85,6 +87,7 @@ pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output
 		int null_fd = open("/dev/null", O_RDONLY);
 		if (null_fd >= 0) dup2(null_fd, 0);
 		char *argv[] = { sh, (char *)launcher, (char *)rom, NULL };
+		pp_child_signals(&old_mask);
 		execve(sh, argv, own);
 		_exit(127);
 	}

@@ -23,6 +23,7 @@
 #include "pp.h"
 #include "port_mounts.h"
 #include "ports.h"
+#include "game_fork.h"
 #include "worker.h"
 #include "testlog.h" /* pp_testlog: port_group_end */
 #include "hdmi.h"    /* PP_HDMI_CONNECTOR */
@@ -823,7 +824,8 @@ pid_t pp_ports_spawn(const char *script, char **env)
 		pp_log_event("port_players", "pads=%d builtin_hidden=%d same_ids=%d", n_pads, own_env != NULL, same);
 	}
 	int log_fd = open_port_log(script, ".txt");
-	pid_t pid = fork();
+	sigset_t old_mask;
+	pid_t pid = pp_fork_game(&old_mask);
 	if (pid == 0) {
 		/* The child of a process with threads: only async-signal-safe calls until execve. */
 		setpgid(0, 0);
@@ -845,6 +847,7 @@ pid_t pp_ports_spawn(const char *script, char **env)
 		}
 		if (chdir(dir) < 0) _exit(126);
 		char *argv[] = { (char *)"bash", (char *)script, NULL };
+		pp_child_signals(&old_mask);
 		execve(sh, argv, env);
 		_exit(127);
 	}
