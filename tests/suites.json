@@ -797,7 +797,7 @@
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --untranslated all --jobs 4"
+    "nice -n 10 python3 -I tests/run_untranslated.py all --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
@@ -814,7 +814,7 @@
    "argv": [
     "sh",
     "-c",
-    "nice -n 10 python3 -I tests/layout_tour.py --untranslated all --lang zh --jobs 4"
+    "nice -n 10 python3 -I tests/run_untranslated.py all --lang zh --jobs 4"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"
