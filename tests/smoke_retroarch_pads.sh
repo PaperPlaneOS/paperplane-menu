@@ -96,7 +96,10 @@ start() {
   i=0
   while ! grep -q '^PADS ' $LOG; do
     if ! kill -0 $pid 2>/dev/null || [ $i -ge 600 ]; then
-      bad "$1: the core did not start: the remaining checks were not run"; tail -20 $LOG; kill -9 $pid 2>/dev/null
+      bad "$1: the core did not start: the remaining checks were not run"
+      # Which of the two, and the log's own lines (a debug log is mostly the autoconfig's).
+      if kill -0 $pid 2>/dev/null; then echo "RetroArch still running after $((i / 10)) s"; else wait $pid; echo "RetroArch ended (rc $?)"; fi
+      grep -v '\[Autoconf\]' $LOG | tail -40; kill -9 $pid 2>/dev/null
       echo "FAILED ($CHIP)"; exit 1
     fi
     sleep 0.1; i=$((i + 1))
