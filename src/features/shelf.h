@@ -46,7 +46,8 @@ void shelf_draw(const struct shelf_view *v);
 void shelf_move(const struct shelf_view *v, int from, int wrapped);
 /* 1 while the row slides, a cover fades in or the return motion plays (the screen wants frames). */
 int shelf_animating(void);
-/* Only a move between games runs (no fade, no other motion): what host tests hold part way (PP_ABN_FREEZE). */
+/* Only a move between games runs (no fade, no other motion; Flip: every face and stack picture made): what host tests
+ * hold part way (PP_ABN_FREEZE). */
 int shelf_only_moving(void);
 /* Every pack picture the last frame drew (frames, labels, slots) was in (host tests' waits). */
 int shelf_pictures_in(void);

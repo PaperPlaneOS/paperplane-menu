@@ -30,7 +30,7 @@ static int g_fading;          /* a cover or a picture drawn this frame is still 
 static int g_hide;            /* shelf_motion_hide */
 static int g_pending;         /* a picture this frame asked for is not in yet */
 static int g_stale = 1;       /* no frame drawn since the view or the selection changed */
-static int g_fl_more;         /* Flip: a stack picture is still to be drawn finely, another frame is wanted */
+static int g_fl_more;         /* Flip: a face or a stack picture is still to be made, another frame is wanted */
 static int g_no_text;         /* a cart crossing sizes, drawn at the size that is not the larger share: no text */
 static int g_bare;            /* a cart drawn without its cover or default label (the opening zoom's bare cart) */
 static int g_flat_whole;      /* a cover drawn whole, whatever its fade (the opening zoom's labelled cart) */
@@ -743,6 +743,7 @@ void shelf_reset(void)
 {
 	flats_drop();
 	flip_drop();
+	g_fl_more = 0;
 	memset(&g_open, 0, sizeof g_open);
 	g_stale = 1;
 	g_mv.active = 0;
@@ -753,7 +754,7 @@ void shelf_reset(void)
 int shelf_pictures_in(void) { return !g_pending && !g_stale; }
 
 int shelf_animating(void) { return g_mv.active || g_fading || g_mo.ret == 2 || g_fl_more; }
-int shelf_only_moving(void) { return g_mv.active && !g_fading && g_mo.ret != 2; }
+int shelf_only_moving(void) { return g_mv.active && !g_fading && g_mo.ret != 2 && !g_fl_more; }
 
 /* Where the selected cart is at rest. */
 static void rest_cart(const struct shelf_view *v, struct cart *c, int *x, int *y)
@@ -872,6 +873,7 @@ void shelf_draw(const struct shelf_view *v)
 	g_fading = 0;
 	g_pending = 0;
 	g_stale = 0;
+	g_fl_more = 0;
 	g_drawn.pictures_in = 0;
 	g_drawn.sel_state = PP_COVER_WAIT;
 	if (!v->sv || v->n <= 0) return;
@@ -1096,7 +1098,10 @@ static struct fitem *flip_find(const struct shelf_view *v, uint32_t key)
  * thickness, its sides' colours (from its frame, else its default label, else the face) and its recess. */
 static struct fitem *flip_make(const struct shelf_view *v, const struct cart *c, uint32_t key)
 {
-	if (g_fl_budget <= 0) return NULL;
+	if (g_fl_budget <= 0) {
+		g_fl_more = 1; /* made in a frame that follows */
+		return NULL;
+	}
 	const int pending = g_pending;
 	g_pending = 0;
 	const struct pp_img *fr = c->framed ? pack_pic(THM_ITEM_FRAME, c->e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
