@@ -29,8 +29,8 @@ extern struct pp_screen pp_screen;
 /* The panel's size the display backends take before a display has opened (display_fb.c wanted_size, the fake
  * display's default): the kernel command line's pp_screen=WxH (main.c reads it before the display opens; PaperPlane
  * writes it on every image from the device data: 720x540 on the V4, 640x480 on the R36S and the RG40XXH, 720x480 on
- * the RG SP and the RG34XX). Without the word: 0 x 0 on a device, no size assumed (the display's own is taken and
- * logged), and on the host the chip's stand-in panel_w x panel_h (chip.h). */
+ * the RG SP and the RG34XX). Without the word, or with one pp_panel_parse refuses, a device does not start (main.c);
+ * the host takes the chip's stand-in panel_w x panel_h (chip.h). */
 extern struct pp_screen pp_panel;
 /* "WxH" as pp_screen= gives it: decimal, no sign or leading zero, a lower-case x, W 320 to 4096 and H 240
  * to 4096. 0 with *w, *h set, or -1 (malformed or out of range: nothing set). In memory only. */

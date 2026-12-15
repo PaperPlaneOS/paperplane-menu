@@ -1900,8 +1900,8 @@ static void check_display(void)
 	CHECK(g_drm_opens == 0); /* the first frame: nothing of DRM */
 }
 
-/* The panel's size is the image's word (pp.h pp_panel, pp_screen=WxH): fb0 of another size is refused; with no word
- * (0 x 0) no size is assumed and fb0's own is taken. In a child: the screen's size is set once a process. */
+/* The panel's size is the image's word (pp.h pp_panel, pp_screen=WxH): fb0 of another size is refused; with no size
+ * (0 x 0) neither fb0 nor KMS is taken. In a child: the screen's size is set once a process. */
 static void check_display_size_word(void)
 {
 	char why[300] = "";
@@ -1909,7 +1909,10 @@ static void check_display_size_word(void)
 	pp_panel.w = 640;
 	pp_panel.h = 480; /* the RG40XXH's word on the RG SP's 720x480 fb0 */
 	CHECK(pp_display_open(0, NULL, why, sizeof why) == NULL && strstr(why, "fb0 is 720x480, not 640x480"));
-	pp_panel.w = pp_panel.h = 0; /* no word */
+	pp_panel.w = pp_panel.h = 0; /* no size */
+	CHECK(pp_display_open(0, NULL, why, sizeof why) == NULL && strstr(why, "no panel size"));
+	pp_panel.w = 720;
+	pp_panel.h = 480;
 	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
 	CHECK(d != NULL && pp_screen.w == 720 && pp_screen.h == 480);
 	if (d) pp_display_close(d);

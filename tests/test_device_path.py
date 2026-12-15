@@ -70,7 +70,7 @@ class Device(unittest.TestCase):
             with open(path, "w") as fh:
                 fh.write(value)
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
-            fh.write("root=/dev/mmcblk0p2 rootwait ro frontend=paperplane\n")
+            fh.write("root=/dev/mmcblk0p2 rootwait ro frontend=paperplane pp_screen=720x540\n")
         with open(os.path.join(self.run_dir, "t3"), "w") as fh:
             fh.write("1.29\n")
         ra = os.path.join(self.run_dir, "fake-ra")
@@ -407,7 +407,7 @@ class Device(unittest.TestCase):
 
     def test_rotate_word(self):
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
-            fh.write("root=/dev/mmcblk0p2 pp_rotate=0\n")
+            fh.write("root=/dev/mmcblk0p2 pp_rotate=0 pp_screen=720x540\n")
         self.start()
         self.wait_for("rot180=0")
         self.wait_for("systems_ready")
@@ -427,16 +427,14 @@ class Device(unittest.TestCase):
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
             fh.write("root=/dev/mmcblk0p2 rootwait ro frontend=paperplane " + words + "\n")
 
-    def test_640x480_panel_without_the_word_takes_the_displays_size(self):
-        """A 640x480 panel without pp_screen (an image older than the required size, or another frontend's): no size
-        is assumed, so fb0 is taken at its own 640x480, and the log says the word was missing."""
+    def test_without_the_word_it_does_not_start(self):
+        """No pp_screen (required device data): no size is guessed, the menu does not start and says why."""
         self.r36s_panel("pp_rotate=0")
         self.start(PP_SHIM_PANEL="640x480")
-        self.wait_for("first_frame")
-        self.wait_for("systems_ready")
-        log = self.log()
-        self.assertIn("display=fb0 rot180=0", log)
-        self.assertIn("screen_word pp_screen=none used=0 display=640x480", log)
+        self.assertEqual(self.proc.wait(timeout=5), 78, self.log())
+        with open(os.path.join(self.run_dir, "frontend_reason")) as fh:
+            self.assertIn("no pp_screen word on the kernel command line", fh.read())
+        self.assertIn("screen_word pp_screen=none used=0", self.log())
 
     def test_640x480_panel_with_the_word(self):
         """pp_screen=640x480 and pp_rotate=0: fb0 taken at 640x480 unrotated, the hand-over finds the
@@ -478,15 +476,15 @@ class Device(unittest.TestCase):
         self.assertIn("no connected 640x480 connector", reason)
         self.assertIn("screen_word pp_screen=640x480 used=1 panel=640x480", self.log())
 
-    def test_malformed_screen_word_is_the_displays_size(self):
-        """A word pp_panel_parse refuses is no size: fb0 is taken at its own 720x540, as without the word."""
+    def test_a_malformed_screen_word_does_not_start(self):
+        """A word pp_panel_parse refuses is no size: the menu does not start, as without the word."""
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
             fh.write("root=/dev/mmcblk0p2 pp_screen=640x48O\n")
         self.start()
-        self.wait_for("systems_ready")
-        log = self.log()
-        self.assertIn("display=fb0 rot180=1", log)
-        self.assertIn("screen_word pp_screen=640x48O used=0 panel=0x0", log)
+        self.assertEqual(self.proc.wait(timeout=5), 78, self.log())
+        with open(os.path.join(self.run_dir, "frontend_reason")) as fh:
+            self.assertIn("pp_screen=640x48O is not a panel size", fh.read())
+        self.assertIn("screen_word pp_screen=640x48O used=0", self.log())
 
     def test_button_sounds_through_the_pcm(self):
         """Button sounds (src/features/uisound.c) on the codec's PCM, as the stand-in kernel answers: opened non-blocking,

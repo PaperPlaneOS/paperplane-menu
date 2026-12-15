@@ -893,8 +893,8 @@ static void *worker_main(void *arg)
 	pp_log_event("systems_ready", "count=%d ms=%llu", pp_startup.n_systems, (unsigned long long)(pp_now_ms() - t0));
 	wake_ui();
 
-	/* Folders for systems added since the card was made, so that it is clear where games go.
-	 * Only the missing ones: on later boots this writes nothing. */
+	/* A system's folder that is missing (deleted on a computer, say) is made again, so that it is clear where games
+	 * go. Only the missing ones: on later boots this writes nothing. */
 	if (n_missing) {
 		ensure_dir(root, "Roms");
 		for (int i = 0; i < n_missing; i++) {

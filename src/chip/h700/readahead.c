@@ -487,9 +487,8 @@ static void *ra_main(void *arg)
 	/* One line, always (no pp_testlog): enough to say how long it took on any boot. ms from its
 	 * start to here; read_ms the reads' own time; start_ms and end_ms after the first frame;
 	 * pauses and paused_ms the holds after the start (card work, Files, a Shelf's covers, a sleep's awake part);
-	 * launch_wait_ms and launch_wait_bytes (at the end, so that older readers go on working) the
-	 * launch's time from its start to the hand-over and what was read in it. All on the menu clock
-	 * (CLOCK_MONOTONIC, which stops while the device sleeps). */
+	 * launch_wait_ms and launch_wait_bytes the launch's time from its start to the hand-over and what was read in it.
+	 * All on the menu clock (CLOCK_MONOTONIC, which stops while the device sleeps). */
 	uint64_t t_end = pp_now_ms();
 	char lk[80];
 	launch_keys(lk, sizeof lk, stop, g_bytes);

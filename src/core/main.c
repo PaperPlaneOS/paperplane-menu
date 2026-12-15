@@ -4358,7 +4358,7 @@ int main(void)
 	pp_panel.h = pp_chip->panel_h;
 #else
 	/* On a device no size is assumed: the image's kernel command line gives it (pp_screen=WxH, required device data in
-	 * PaperPlane). Without it the display's own size is taken (display_fb.c wanted_size), and logged below. */
+	 * PaperPlane); without it the menu does not start (below). */
 	pp_panel.w = pp_panel.h = 0;
 #endif
 
@@ -4370,11 +4370,20 @@ int main(void)
 	if (pp_cmdline_word("pp_rotate", word, sizeof word) && !strcmp(word, "0")) g_rot180 = 0;
 	if (!pp_cmdline_word("pp_display", g_display_word, sizeof g_display_word)) g_display_word[0] = 0;
 	if (pp_cmdline_word("pp_handover", word, sizeof word) && !strcmp(word, "0")) g_no_handover = 1;
-	/* The panel's size (pp.h pp_panel): pp_screen=WxH; with no word, or one pp_panel_parse refuses, none on a device
-	 * (the display's own) and the stand-in on the host. Logged after the first frame. */
+	/* The panel's size (pp.h pp_panel): pp_screen=WxH. With no word, or one pp_panel_parse refuses, a device does not
+	 * start (PaperPlane shows its text menu) and the host takes the stand-in. Logged after the first frame. */
 	char screen_word[24];
 	int screen_given = pp_cmdline_word("pp_screen", screen_word, sizeof screen_word);
 	int screen_used = screen_given && pp_panel_parse(screen_word, &pp_panel.w, &pp_panel.h) == 0;
+#ifndef PP_HOST
+	if (!screen_used) {
+		if (screen_given) snprintf(why, sizeof why, "pp_screen=%s is not a panel size", screen_word);
+		else snprintf(why, sizeof why, "no pp_screen word on the kernel command line");
+		pp_log_event("screen_word", "pp_screen=%s used=0", screen_given ? screen_word : "none");
+		pp_cannot_start(why);
+		return EXIT_CANNOT_START;
+	}
+#endif
 	{
 		/* Restarted after the hand-over: fb0 may not be on screen any more. tmpfs, no card. */
 		char path[256];
@@ -4407,10 +4416,6 @@ int main(void)
 	pp_display_snapshot(g_display, "first");
 	if (screen_given)
 		pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
-#ifndef PP_HOST
-	else /* an image without the word: the size was the display's own, not the device data's */
-		pp_log_event("screen_word", "pp_screen=none used=0 display=%dx%d", pp_screen.w, pp_screen.h);
-#endif
 	/* A size no device has run (the V4's 720x540 and the RG SP's 720x480 have). */
 	if (pp_screen.w != 720 || (pp_screen.h != 540 && pp_screen.h != 480))
 		pp_log_event("screen_untested", "size=%dx%d", pp_screen.w, pp_screen.h);
