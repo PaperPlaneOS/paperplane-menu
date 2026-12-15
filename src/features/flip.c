@@ -347,27 +347,33 @@ struct cover { int n; int a[MAX_IV], b[MAX_IV]; };
 
 static void cover_add(struct cover *cv, int a, int b)
 {
-	/* merged into the sorted list */
-	int na[MAX_IV + 1], nb[MAX_IV + 1], n = 0, placed = 0;
-	for (int i = 0; i < cv->n; i++) {
-		if (cv->b[i] < a) {
-			na[n] = cv->a[i], nb[n++] = cv->b[i];
-		} else if (cv->a[i] > b) {
-			if (!placed) na[n] = a, nb[n++] = b, placed = 1;
-			na[n] = cv->a[i], nb[n++] = cv->b[i];
-		} else {
-			if (cv->a[i] < a) a = cv->a[i];
-			if (cv->b[i] > b) b = cv->b[i];
+	/* merged into the sorted list in place: those before it kept, those it meets joined to it, those after moved up */
+	int i0 = 0;
+	while (i0 < cv->n && cv->b[i0] < a) i0++;
+	int i1 = i0;
+	while (i1 < cv->n && cv->a[i1] <= b) {
+		if (cv->a[i1] < a) a = cv->a[i1];
+		if (cv->b[i1] > b) b = cv->b[i1];
+		i1++;
+	}
+	if (i1 == i0 && cv->n == MAX_IV) { /* one piece too many: the last two joined, the rows between them counted as covered */
+		if (i0 == MAX_IV) {
+			cv->b[MAX_IV - 1] = b;
+			return;
 		}
+		const int last_b = cv->b[MAX_IV - 1];
+		for (int i = MAX_IV - 1; i > i0; i--) cv->a[i] = cv->a[i - 1], cv->b[i] = cv->b[i - 1];
+		cv->a[i0] = a, cv->b[i0] = b;
+		cv->b[MAX_IV - 1] = last_b;
+		return;
 	}
-	if (!placed) na[n] = a, nb[n++] = b;
-	if (n > MAX_IV) { /* too many pieces: the last two joined, the rows between them counted as covered */
-		n = MAX_IV;
-		nb[MAX_IV - 1] = nb[MAX_IV];
-	}
-	cv->n = n;
-	memcpy(cv->a, na, (size_t)n * sizeof *na);
-	memcpy(cv->b, nb, (size_t)n * sizeof *nb);
+	const int after = cv->n - i1;
+	if (i1 == i0) /* inserted: the ones after move up one */
+		for (int i = cv->n; i > i0; i--) cv->a[i] = cv->a[i - 1], cv->b[i] = cv->b[i - 1];
+	else if (i1 > i0 + 1) /* joined several: the ones after move down */
+		for (int i = 0; i < after; i++) cv->a[i0 + 1 + i] = cv->a[i1 + i], cv->b[i0 + 1 + i] = cv->b[i1 + i];
+	cv->a[i0] = a, cv->b[i0] = b;
+	cv->n = i0 + 1 + after;
 }
 
 struct cam { float cx, cy, c, s, sc, P; };
@@ -407,11 +413,11 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 {
 	const int w = f->w, h = f->h;
 	uint32_t *out = col + 1;
-	if (ub - ua < 1) {
+	if (ub - ua < (quality == FLIP_Q_MOVING ? 2 : 1)) {
 		const float m = (ua + ub) / 2 - 0.5f;
 		int x0 = (int)floorf(m);
 		uint32_t wt = (uint32_t)((m - (float)x0) * 256);
-		if (quality < 2) {
+		if (quality == 1) {
 			if (wt >= 128) x0++;
 			wt = 0;
 		}
@@ -509,6 +515,13 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 	colbuf[0] = colbuf2[0] = colbuf[h + 1] = colbuf2[h + 1] = 0;
 	const int n = c->layers;
 	const float *lights = c->light, *sxs = c->sx;
+	/* Moving: a layer for each FLIP_LAYER_PX of the thickness as the screen shows it (less for a cart nearly facing
+	 * front), each standing for the nearest of the full set. */
+	int ne = n;
+	if (quality == FLIP_Q_MOVING && n > 2) {
+		const float shown = c->thick * k->sc * fabsf(k->s) / FLIP_LAYER_PX;
+		ne = shown >= (float)n ? n : shown <= 2 ? 2 : (int)ceilf(shown);
+	}
 	const int strip = left_mix > 0 && c->face_left.px && c->mirror_w > 0;
 	for (int X = x0; X < x1; X++) {
 		pp_px *colp = t->px + X;
@@ -554,7 +567,7 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 		/* The thickness: the layers nearest first, each where none nearer covers and the face does not cover whole.
 		 * Every layer seen through a column of the face lies behind it on the same line of sight, so no larger down the
 		 * column: where the face covers the rows its outline's extent takes at the face's scale, none shows. */
-		int layers = n;
+		int layers = ne;
 		if (layers && face && fo.n) {
 			int ba = (int)ceilf(k->cy + (fminf(c->run_y0, (float)h / 2) - (float)h / 2) * vs - 0.5f) - 1;
 			int bb = (int)ceilf(k->cy + (fmaxf(c->run_y1, (float)h / 2) - (float)h / 2) * vs - 0.5f) + 1;
@@ -564,7 +577,10 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 				if (fo.a[q] <= ba && fo.b[q] >= bb) layers = 0;
 		}
 		struct cover cv = { 0 };
-		for (int i = 1; i <= layers; i++) {
+		for (int s = 1, prev = 0; s <= layers; s++) {
+			const int i = ne == n ? s : (s * n + ne / 2) / ne; /* the layer of the full set this one stands for */
+			const int first_past_wall = c->wall && i >= c->wall && prev < c->wall;
+			prev = i;
 			const float wd = -k->sc * c->thick * (float)i / (float)n;
 			float U, vsl;
 			if (!column_at(k, dx, wd, &U, &vsl)) continue;
@@ -574,7 +590,7 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 			const int v = c->wall && i < c->wall ? 1 : 0;
 			const int light = (int)(lights[i] * 65536 + 0.5f);
 			uint32_t flat = c->rows[side] ? 0 : shade(shade(c->body[side], light), dimmul);
-			const int wall = c->wall && i == c->wall;
+			const int wall = ne == n ? c->wall && i == c->wall : first_past_wall;
 			for (int r = c->run_at[v][col]; r < c->run_at[v][col + 1]; r++) {
 				const float r0 = c->runs[v][2 * r], r1 = c->runs[v][2 * r + 1];
 				int la = (int)ceilf(k->cy + (r0 - (float)h / 2) * vsl - 0.5f), lb = (int)ceilf(k->cy + (r1 - (float)h / 2) * vsl - 0.5f);

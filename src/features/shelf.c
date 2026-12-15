@@ -1469,7 +1469,7 @@ static void flip_ops_part(void *unused, int i)
 			continue;
 		}
 		struct flip_target tg = { pp_frame, W, pp_screen.h, W, x0, 0, x1, pp_screen.h, 0 };
-		flip_draw(o->cart, &o->pose, &tg, o->mix, 2);
+		flip_draw(o->cart, &o->pose, &tg, o->mix, FLIP_Q_MOVING); /* a turned cart is a moving one */
 	}
 }
 

@@ -113,6 +113,9 @@ void flip_row_colours(const struct pp_img *p, int side, uint32_t *out, int h);
 struct flip_target { pp_px *px; int w, h, stride, x0, y0, x1, y1, premul; }; /* premul: a picture with alpha, kept
                                                                                   premultiplied (else the frame) */
 void flip_draw(const struct flip_cart *c, const struct flip_pose *p, const struct flip_target *t, int left_mix, int quality);
+/* flip_draw's quality for a frame that moves: a layer for each FLIP_LAYER_PX of the thickness as the screen shows it,
+ * and two face columns blended where up to two fall in a screen column (an area average past that). */
+#define FLIP_Q_MOVING 3
 /* The box (x, y, w, h) a pose of c covers, relative to its centre's pixel. */
 void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int *y, int *w, int *h);
 /* c turned and scaled as at rest in a stack (left: the left stack), drawn ss x ss larger and averaged down: a
