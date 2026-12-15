@@ -261,24 +261,24 @@ shelf.slot.front = slot/720/slot_front.png
 shelf.slot.plugged = slot/720/slot_plugged.png
 shelf.slot.y = bottom
 
-# 3:2 at 480 lines: carts in a 360 x 228 box (the tallest that fits over the slot with the name and place at Large
+# 3:2 at 480 lines: carts in a 390 x 228 box (the tallest that fits over the slot with the name and place at Large
 # text); the home screen's name and count above the row.
 [size 720x480]
-shelf.frame.w = 360px
+shelf.frame.w = 390px
 shelf.frame.h = 228px
 shelf.cover.h = 228px
 font.home_name.size = 40px
 font.home_name.size_large = 40px
-home.name.x = 180px
+home.name.x = 55px
 home.name.y = 52px
 home.name.w = 370px
-home.count.x = 182px
+home.count.x = 55px
 home.count.y = 104px
 home.row.x = 360px
 home.row.y = 292px
 home.row.step = 186px
 home.icon.size = 136px
-home.icon.size_selected = 200px
+home.icon.size_selected = 210px
 
 # 4:3 at 480 lines: the name and count lower, and the row under them.
 [size 640x480]
@@ -286,17 +286,17 @@ like = 720x480
 shelf.slot.back = slot/640/slot_back.png
 shelf.slot.front = slot/640/slot_front.png
 shelf.slot.plugged = slot/640/slot_plugged.png
-shelf.frame.w = 320px
-home.name.x = 40px
-home.name.y = 138px
-home.name.w = 560px
-home.count.x = 42px
-home.count.y = 190px
-home.row.y = 326px
+shelf.frame.w = 345px
+home.name.x = 55px
+home.name.y = 88px
+home.name.w = 370px
+home.count.x = 55px
+home.count.y = 140px
+home.row.y = 296px
 home.row.x = 320px
-home.row.step = 170px
+home.row.step = 180px
 home.icon.size = 124px
-home.icon.size_selected = 186px
+home.icon.size_selected = 206px
 
 # 16:9 at 480 lines: the 720 strip scaled up is 77 high, so the box is lower.
 [size 854x480]
@@ -318,7 +318,7 @@ shelf.cover.h = 288px
 home.name.y = 70px
 home.count.y = 122px
 home.row.y = 328px
-home.row.step = 200px
+home.row.step = 210px
 home.icon.size = 150px
 home.icon.size_selected = 220px
 
@@ -335,17 +335,17 @@ home.icon.size = 176px
 home.icon.size_selected = 260px
 
 [size 960x720]
-shelf.frame.w = 480px
+shelf.frame.w = 510px
 shelf.frame.h = 380px
 shelf.cover.h = 380px
 font.title_bar.size = 42px
 font.title_bar.size_large = 56px
 font.home_name.size = 54px
 font.home_name.size_large = 54px
-home.name.x = 240px
+home.name.x = 55px
 home.name.y = 80px
 home.name.w = 540px
-home.count.x = 243px
+home.count.x = 55px
 home.count.y = 154px
 home.row.x = 480px
 home.row.y = 430px
@@ -353,9 +353,11 @@ home.row.step = 280px
 home.icon.size = 200px
 home.icon.size_selected = 300px
 
-# 1024x768: as 960x720 (a larger box would pass the converter's limit on the pictures' memory), 24 px lower.
+# 1024x768: as 960x720, 24 px lower, but its box stays 480 wide (a larger one would pass the converter's limit on the
+# pictures' memory).
 [size 1024x768]
 like = 960x720
+shelf.frame.w = 480px
 shelf.frame.h = 390px
 shelf.cover.h = 390px
 home.name.x = 256px
