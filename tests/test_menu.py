@@ -10093,6 +10093,25 @@ class TestShelf(Base):
         self.assertTrue(faces and all(self.field(ln, "ok") == "1" for ln in faces), out)
         self.assertTrue(self.lines(out, "flip_rest"))
 
+    def test_a_key_during_a_move_goes_on_from_where_the_row_is(self):
+        """Left/Right during a move: the new move starts where the row still is, the last move's share not yet gone
+        added to the step (shelf_move start=), never short of a step: the carts keep turning, held or tapped. Held part
+        way (PP_ABN_FREEZE 0.5, cubic-out: 1/8 left), each of four taps adds 1/8 of the last; at the start (0), all of
+        it: the Shelf stops at its pile (3 steps behind, the row jumps the rest), Flip goes on at the pile's pace
+        (move.ms for each 3 steps)."""
+        def starts(game_list, freeze):
+            settings_file(self.games, "theme=cart\n" + game_list)
+            out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n" + "press RIGHT\n" * 4 + "waitshelf\nquit\n",
+                          env={"PP_ABN_FREEZE": freeze})
+            moves = self.lines(out, "shelf_move")
+            self.assertEqual(len(moves), 4, out)
+            return [(self.field(ln, "start"), self.field(ln, "ms")) for ln in moves]
+        self.flip()
+        self.assertEqual(starts("game_list=flip\n", "0.5"), [("1.000", "220"), ("1.125", "220"), ("1.141", "220"), ("1.143", "220")])
+        self.assertEqual(starts("game_list=flip\n", "0"), [("1.000", "220"), ("2.000", "220"), ("3.000", "220"), ("4.000", "293")])
+        self.assertEqual(starts("", "0.5"), [("1.000", "220"), ("1.125", "220"), ("1.141", "220"), ("1.143", "220")])
+        self.assertEqual(starts("", "0"), [("1.000", "220"), ("2.000", "220"), ("3.000", "220"), ("3.000", "220")])
+
     def test_flip_s_launch_motion_inserts_the_middle_cart(self):
         """A launch from Flip: the middle cart's face goes into the slot (insert), after the game is spawned."""
         self.flip()

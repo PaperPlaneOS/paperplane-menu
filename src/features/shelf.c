@@ -24,8 +24,8 @@
 #define LABEL_PAD 6       /* text inside a default label */
 #define LABEL_LINES 3     /* the game's name on at most this many lines */
 
-/* A move: the row's position slides from sel - start to sel (cr_move-like). */
-static struct { int active; float start; uint64_t t0; int moves; } g_mv;
+/* A move: the row's position slides from sel - start to sel over ms (cr_move-like). */
+static struct { int active; float start; uint64_t t0; int ms, moves; } g_mv;
 static uint64_t g_frame_ms;   /* this frame's time, every fade from it */
 static int g_fading;          /* a cover or a picture drawn this frame is still fading in */
 static int g_hide;            /* shelf_motion_hide */
@@ -691,27 +691,41 @@ static void layout(const struct shelf_view *v, int s, int *cx, int *w0, int *w1)
 	}
 }
 
-/* The row's position now: sel, or between two items during a move. */
-static float position(const struct shelf_view *v)
+/* How far the move is, 0..1 (PP_ABN_FREEZE on the host: held there). */
+static float move_t(void)
 {
-	if (!g_mv.active) return (float)v->sel;
-	const int ms = v->move_ms;
-	float t = ms > 0 ? (float)(ms_now() - g_mv.t0) / (float)ms : 1;
+	float t = g_mv.ms > 0 ? (float)(ms_now() - g_mv.t0) / (float)g_mv.ms : 1;
 #ifdef PP_HOST
 	const char *freeze = getenv("PP_ABN_FREEZE");
 	if (freeze) t = (float)atof(freeze);
 #endif
-	if (t >= 1 && !(0
+	return t;
+}
+
+static int move_frozen(void)
+{
 #ifdef PP_HOST
-	                || getenv("PP_ABN_FREEZE")
+	return getenv("PP_ABN_FREEZE") != NULL;
+#else
+	return 0;
 #endif
-	                    )) {
+}
+
+/* The row's position now: sel, or between two items during a move. */
+static float position(const struct shelf_view *v)
+{
+	if (!g_mv.active) return (float)v->sel;
+	const float t = move_t();
+	if (t >= 1 && !move_frozen()) {
 		g_mv.active = 0;
 		return (float)v->sel;
 	}
 	return (float)v->sel - g_mv.start * (1 - move_ease(v, t));
 }
 
+/* A move from from to v->sel goes on from where the row still is (the share of the last move not yet gone), so a key
+ * during a move never jumps. At most the theme's pile of steps behind: the Shelf's row jumps the rest; Flip's takes
+ * longer instead (move_ms for each pile of steps), so every cart is seen turning. */
 void shelf_move(const struct shelf_view *v, int from, int wrapped)
 {
 	g_stale = 1;
@@ -720,15 +734,21 @@ void shelf_move(const struct shelf_view *v, int from, int wrapped)
 		return;
 	}
 	float left = 0;
-	if (g_mv.active) left = (float)from - position(v) ; /* where the row still is, short of from */
+	if (g_mv.active) {
+		const float t = move_t();
+		if (t < 1 || move_frozen()) left = g_mv.start * (1 - move_ease(v, t));
+	}
 	float start = (float)(v->sel - from) + left;
 	const float pile = (float)(v->move_pile > 0 ? v->move_pile : 1);
-	if (start > pile) start = pile;
-	if (start < -pile) start = -pile;
+	g_mv.ms = v->move_ms;
+	if (v->flip && fabsf(start) > pile) g_mv.ms = (int)lroundf((float)v->move_ms * fabsf(start) / pile);
+	else if (start > pile) start = pile;
+	else if (start < -pile) start = -pile;
 	g_mv.start = start;
 	g_mv.t0 = ms_now();
 	g_mv.active = 1;
 	g_mv.moves++;
+	if (pp_testlog) pp_log_event("shelf_move", "start=%.3f ms=%d", start, g_mv.ms);
 }
 
 int shelf_moves(void)
