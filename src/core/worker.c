@@ -218,13 +218,15 @@ void pp_worker_copy_ra_log(const char *src, int crashed)
 	pthread_mutex_unlock(&g_m);
 }
 
-static int g_hk_wanted, g_hk_from, g_hk_right; /* under g_m */
+/* The syncs asked for (bit 0 RetroArch's into PPSSPP's file, bit 1 a standalone game's changes back), under g_m. Both
+ * waiting: the game's first, then RetroArch's, which then has its changes (the other way round, RetroArch's would be
+ * written over them before they were taken). */
+static int g_hk_wanted, g_hk_right;
 
 void pp_worker_hotkeys(int from_ppsspp, int right_stick)
 {
 	pthread_mutex_lock(&g_m);
-	g_hk_wanted = 1;
-	g_hk_from = from_ppsspp;
+	g_hk_wanted |= from_ppsspp ? 2 : 1;
 	g_hk_right = right_stick;
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
@@ -966,7 +968,7 @@ loop:;
 		int do_diag = g_diag_wanted, diag_value = g_diag_value;
 		g_diag_wanted = 0;
 		int do_sync = g_sync_wanted; g_sync_wanted = 0;
-		int do_hk = g_hk_wanted, hk_from = g_hk_from, hk_right = g_hk_right;
+		int do_hk = g_hk_wanted, hk_right = g_hk_right;
 		g_hk_wanted = 0;
 		set_copy = g_set; crashed = g_ra_crashed;
 		memcpy(ra, g_ra_log, sizeof ra);
@@ -993,7 +995,8 @@ loop:;
 		}
 		if (do_klog) save_kernel_log(root);
 		/* The buttons the device lacks are not asked here (the input list is the menu thread's): NULL, every one. */
-		if (do_hk) pp_hk_sync(hk_from, 0, NULL, hk_right);
+		if (do_hk & 2) pp_hk_sync(1, 0, NULL, hk_right);
+		if (do_hk & 1) pp_hk_sync(0, 0, NULL, hk_right);
 		if (do_flush && pp_log_flush_to_card(root) == 0 && !pruned && quiet) {
 			pp_log_prune(root);
 			pruned = 1;
