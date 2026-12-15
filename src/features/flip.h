@@ -90,6 +90,8 @@ struct flip_cart {
 	uint16_t *run_at[2];
 	int16_t *runs[2];
 	float recess_y0, recess_x1, recess_y1; /* the recess's slanted top, face px (wall 0: none) */
+	float run_y0, run_y1;      /* the outline's top and bottom rows (bottom exclusive) */
+	float light[FLIP_LAYERS_MAX + 1], sx[FLIP_LAYERS_MAX + 1]; /* each layer's light and width against the face's (0: the face) */
 };
 /* The model of face (taken over: *face is emptied) for a cart thick px deep (shelfv.h depth x its width), its edge,
  * its sides' colours (body: left, right; rows: NULL or a colour a row of the face for each side, taken over), its
@@ -106,16 +108,19 @@ void flip_row_colours(const struct pp_img *p, int side, uint32_t *out, int h);
 /* Draws c at pose p into dst (w x h pixels, stride px; the pose's centre in dst's coordinates), columns [x0, x1) and
  * rows [y0, y1) only: its thickness, then its face (the left stack's face cross-faded in by left_mix 0..256, the
  * mirrored strip only), darker by p->dim and at opacity p->vis, its sides coloured as the stack it is nearest to
- * (left when p->turn > 0). quality 1: the face's nearest columns; 2: blended columns. */
+ * (left when p->turn > 0). quality 1: the face's nearest columns; 2: blended columns. Each column is drawn apart, so
+ * calls for different columns may run at once on different threads (bands.h) and give the same bytes. */
 struct flip_target { pp_px *px; int w, h, stride, x0, y0, x1, y1, premul; }; /* premul: a picture with alpha, kept
                                                                                   premultiplied (else the frame) */
 void flip_draw(const struct flip_cart *c, const struct flip_pose *p, const struct flip_target *t, int left_mix, int quality);
 /* The box (x, y, w, h) a pose of c covers, relative to its centre's pixel. */
 void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int *y, int *w, int *h);
 /* c turned and scaled as at rest in a stack (left: the left stack), drawn ss x ss larger and averaged down: a
- * premultiplied picture, its top left at (*ox, *oy) from the pose's centre pixel. 0, or -1 (no memory). */
+ * premultiplied picture, its top left at (*ox, *oy) from the pose's centre pixel. Drawn in parts at once (bands.h).
+ * UI thread. 0, or -1 (no memory). */
 int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img *out, int *ox, int *oy);
-/* src averaged down to dw x dh (no larger than src): each pixel the area it covers. 0, or -1 (no memory). Pure. */
+/* src averaged down to dw x dh (no larger than src): each pixel the area it covers. In parts at once (bands.h). UI
+ * thread. 0, or -1 (no memory). */
 int flip_scale_down(const struct pp_img *src, int dw, int dh, struct pp_img *dst);
 
 #endif

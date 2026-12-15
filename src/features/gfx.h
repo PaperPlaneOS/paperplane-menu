@@ -50,6 +50,9 @@ int pp_img_core(struct pp_img *img);
 
 /* Source-over at (x, y) with an overall opacity 0..256 (256 and 255 both whole). Clipped to the screen. */
 void pp_img_over(const struct pp_img *img, int x, int y, int opacity);
+/* The same in columns [cx0, cx1) of the screen only (pp_img_over: all of them); any thread, for parts drawn at once
+ * (bands.h). */
+void pp_img_over_cols(const struct pp_img *img, int x, int y, int opacity, int cx0, int cx1);
 /* An opaque picture of the screen's size as the whole frame (a copy, no blend): 0, or -1 (another size, or not
  * opaque: nothing drawn). */
 int pp_img_cover(const struct pp_img *img);

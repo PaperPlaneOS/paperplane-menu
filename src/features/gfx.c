@@ -195,13 +195,17 @@ void pp_img_free(struct pp_img *img)
 
 static unsigned op8(int opacity) { return opacity >= 255 ? 255u : opacity <= 0 ? 0u : (unsigned)opacity; }
 
-void pp_img_over(const struct pp_img *img, int x, int y, int opacity)
+void pp_img_over(const struct pp_img *img, int x, int y, int opacity) { pp_img_over_cols(img, x, y, opacity, 0, pp_screen.w); }
+
+void pp_img_over_cols(const struct pp_img *img, int x, int y, int opacity, int cx0, int cx1)
 {
 	const int W = pp_screen.w, H = pp_screen.h;
 	if (!img->px || opacity <= 0) return;
 	unsigned op = op8(opacity);
-	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-	int x1 = x + img->w > W ? W : x + img->w, y1 = y + img->h > H ? H : y + img->h;
+	if (cx0 < 0) cx0 = 0;
+	if (cx1 > W) cx1 = W;
+	int x0 = x < cx0 ? cx0 : x, y0 = y < 0 ? 0 : y;
+	int x1 = x + img->w > cx1 ? cx1 : x + img->w, y1 = y + img->h > H ? H : y + img->h;
 	for (int row = y0; row < y1; row++) {
 		int a = x0, b = x1;
 		int sa = x + img->span[2 * (row - y)], sb = x + img->span[2 * (row - y) + 1];

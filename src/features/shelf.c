@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "bands.h"
 #include "carousel.h"
 #include "covers.h"
 #include "draw.h"
@@ -1228,26 +1229,81 @@ static const struct pp_img *flip_rest(struct fitem *it, int left, int want)
 	return &it->rest[left];
 }
 
-/* A picture darker by dim (0..1) at opacity op (0..256), its top left at (x, y), clipped to the screen. */
-static void put_dim(const struct pp_img *img, int x, int y, float dim, int op)
+/* A frame's carts as a list of draws in the order drawn (farthest first), run at the end in column parts at once
+ * (bands.h): a picture darker by dim at opacity op (a face facing front, a cart at rest in a stack), or a turned cart.
+ * Each draw keeps to its part's columns, so the frame is the same bytes as drawn in one go. */
+enum { FLIP_OP_PIC, FLIP_OP_TURN };
+#define FLIP_OPS (2 * (2 * FLIP_REACH + 1))
+static struct flip_op {
+	int kind;
+	const struct pp_img *img;  /* FLIP_OP_PIC: the picture, its top left, darker by dim, at opacity op (0..256) */
+	int x, y, op;
+	float dim;
+	const struct flip_cart *cart; /* FLIP_OP_TURN: the cart at its pose, the left stack's face mixed in by mix */
+	struct flip_pose pose;
+	int mix;
+} g_ops[FLIP_OPS];
+static int g_nops, g_op_turns;
+
+/* A picture darker by dim (0..1) at opacity op (0..256), its top left at (x, y), in columns [cx0, cx1) of the screen. */
+static void put_dim(const struct pp_img *img, int x, int y, float dim, int op, int cx0, int cx1)
 {
 	const int W = pp_screen.w, H = pp_screen.h;
 	const unsigned d = (unsigned)lroundf((1 - dim) * 255), o = op >= 256 ? 255 : (unsigned)(op < 0 ? 0 : op);
 	if (!o) return;
 	if (d >= 255) {
-		pp_img_over(img, x, y, op);
+		pp_img_over_cols(img, x, y, op, cx0, cx1);
 		return;
 	}
 	for (int r = y < 0 ? -y : 0; r < img->h && y + r < H; r++) {
 		int a = img->span ? img->span[2 * r] : 0, b = img->span ? img->span[2 * r + 1] : img->w;
-		if (x + a < 0) a = -x;
-		if (x + b > W) b = W - x;
+		if (x + a < cx0) a = cx0 - x;
+		if (x + b > cx1) b = cx1 - x;
+		(void)W;
 		if (b > a) pp_row_over_dim(pp_frame + (size_t)(y + r) * W + x + a, img->px + (size_t)r * img->w + a, b - a, o, d);
 	}
 }
 
+static void flip_op_pic(const struct pp_img *img, int x, int y, float dim, int op)
+{
+	if (g_nops >= FLIP_OPS) return;
+	struct flip_op *o = &g_ops[g_nops++];
+	o->kind = FLIP_OP_PIC, o->img = img, o->x = x, o->y = y, o->dim = dim, o->op = op;
+}
+
+/* The draws of part i of the screen's columns (parts of 16 px multiples). */
+#define FLIP_PARTS 12
+static void flip_ops_part(void *unused, int i)
+{
+	(void)unused;
+	const int W = pp_screen.w, step = ((W + FLIP_PARTS - 1) / FLIP_PARTS + 15) / 16 * 16;
+	const int x0 = i * step, x1 = x0 + step < W ? x0 + step : W;
+	if (x0 >= x1) return;
+	for (int k = 0; k < g_nops; k++) {
+		const struct flip_op *o = &g_ops[k];
+		if (o->kind == FLIP_OP_PIC) {
+			put_dim(o->img, o->x, o->y, o->dim, o->op, x0, x1);
+			continue;
+		}
+		struct flip_target tg = { pp_frame, W, pp_screen.h, W, x0, 0, x1, pp_screen.h, 0 };
+		flip_draw(o->cart, &o->pose, &tg, o->mix, 2);
+	}
+}
+
+/* The list's draws done: at once in parts when a turned cart is among them, else in one go. */
+static void flip_ops_run(void)
+{
+	if (g_op_turns) bands_run(flip_ops_part, NULL, FLIP_PARTS);
+	else
+		for (int k = 0; k < g_nops; k++) {
+			const struct flip_op *o = &g_ops[k];
+			put_dim(o->img, o->x, o->y, o->dim, o->op, 0, pp_screen.w);
+		}
+	g_nops = g_op_turns = 0;
+}
+
 /* One cart of the stacks or the middle at offset k from a (row position a + t; its look it, and under/f while its
- * cover fades in). */
+ * cover fades in): its draws added to the list. */
 static void flip_cart_at(const struct flip_row *ra, const struct flip_row *rb, float t, int k, float cy, struct fitem *it,
                          struct fitem *under, int f, int at_rest)
 {
@@ -1262,19 +1318,23 @@ static void flip_cart_at(const struct flip_row *ra, const struct flip_row *rb, f
 		struct fitem *c = layer ? it : under;
 		const int lop = layer && under ? op * f / 256 : op;
 		if (a < 0.0005f) { /* facing front at its own size: the face as made */
-			put_dim(&c->cart.face, (int)p.x - c->cart.face.w / 2, (int)p.y - c->cart.face.h / 2, 0, lop);
+			flip_op_pic(&c->cart.face, (int)p.x - c->cart.face.w / 2, (int)p.y - c->cart.face.h / 2, 0, lop);
 			continue;
 		}
 		const int left = d < 0;
 		const struct pp_img *rest = a >= 0.9995f ? flip_rest(c, left, at_rest ? FLIP_REST_FINE : FLIP_REST_FAST) : NULL;
 		if (rest) {
-			put_dim(rest, (int)p.x + c->rx[left], (int)p.y + c->ry[left], p.dim, lop);
+			flip_op_pic(rest, (int)p.x + c->rx[left], (int)p.y + c->ry[left], p.dim, lop);
 			continue;
 		}
-		struct flip_target tg = { pp_frame, pp_screen.w, pp_screen.h, pp_screen.w, 0, 0, pp_screen.w, pp_screen.h, 0 };
-		struct flip_pose q = p;
-		q.vis = (float)lop / 256;
-		flip_draw(&c->cart, &q, &tg, left ? (int)lroundf(fminf(1.0f, a) * 256) : 0, 2);
+		if (g_nops >= FLIP_OPS) continue;
+		struct flip_op *o = &g_ops[g_nops++];
+		o->kind = FLIP_OP_TURN;
+		o->cart = &c->cart;
+		o->pose = p;
+		o->pose.vis = (float)lop / 256;
+		o->mix = left ? (int)lroundf(fminf(1.0f, a) * 256) : 0;
+		g_op_turns++;
 	}
 }
 
@@ -1380,6 +1440,7 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 		if (i == v->sel && (g_hide || g_open.hide == SHELF_OPEN_HIDE_SEL)) continue; /* a motion or the zoom draws it */
 		if (!it) continue;
 		if (i == v->sel && fabsf(d) < 0.0005f && ret_dy) { /* the return motion: the cart shows only on the slot's side */
+			flip_ops_run(); /* the carts behind it first */
 			static pp_px *save;
 			static size_t save_n;
 			const size_t npx = (size_t)W * (size_t)pp_screen.h;
@@ -1396,6 +1457,7 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 		}
 		flip_cart_at(&ra, &rb, t, k, cy, it, under, f, at_rest);
 	}
+	flip_ops_run();
 	if (front && !g_hide) put_img(front, slot_x(front), g->slot_y, 256);
 	draw_lines(v, g);
 	if (at_rest && !g_hide && !g_open.hide && !g_open.opening) flip_ahead(v, &ra, 0);

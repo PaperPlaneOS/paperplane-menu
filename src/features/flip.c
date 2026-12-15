@@ -4,11 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bands.h"
 #include "flip.h"
 #include "gfx_rows.h"
 #include "shelfv.h"
 
 #define PI_F 3.14159265f
+/* The per-pixel helpers inlined at the device build's -Os too: a call a pixel costs more than the work. */
+#define HOT static inline __attribute__((always_inline))
 
 /* ---- the layout ---- */
 
@@ -134,13 +137,29 @@ void flip_row_colours(const struct pp_img *p, int side, uint32_t *out, int h)
 
 /* Whether face pixel (x, y) is in the recess: below the slanted line from the side's (0, y0) to (x1, y1), at either
  * side, out to the edge. */
-static int in_recess(const struct flip_cart *c, int x, int y)
+HOT int in_recess(const struct flip_cart *c, int x, int y)
 {
 	if (!c->wall) return 0;
 	const float fx = (float)x + 0.5f, fy = (float)y + 0.5f, w = (float)c->face.w;
 	const float ex = fx < w / 2 ? fx : w - fx; /* in from the nearer side */
 	if (ex >= c->recess_x1) return 0;
 	return fy >= c->recess_y0 + (c->recess_y1 - c->recess_y0) * ex / c->recess_x1;
+}
+
+static void layer_look(const struct flip_cart *c, float f, float *light, float *sx);
+
+/* The first row of column x in the recess (h: none); in_recess holds from there down. */
+static int recess_from(const struct flip_cart *c, int x)
+{
+	const int h = c->face.h;
+	if (!c->wall) return h;
+	const float fx = (float)x + 0.5f, w = (float)c->face.w, ex = fx < w / 2 ? fx : w - fx;
+	if (ex >= c->recess_x1) return h;
+	int y = (int)ceilf(c->recess_y0 + (c->recess_y1 - c->recess_y0) * ex / c->recess_x1 - 0.5f);
+	y = y < 0 ? 0 : y > h ? h : y;
+	while (y > 0 && in_recess(c, x, y - 1)) y--;
+	while (y < h && !in_recess(c, x, y)) y++;
+	return y;
 }
 
 /* The outline's runs down each column (v 1: the recess cut out). 0, or -1. */
@@ -157,12 +176,14 @@ static int make_runs(struct flip_cart *c, int v)
 		}
 		for (int x = 0; x < w; x++) {
 			if (pass) c->run_at[v][x] = (uint16_t)n;
+			const int end = v ? recess_from(c, x) : h; /* the recess cut out: the rows from there down */
+			const uint32_t *col = c->face.px + x;
 			int y = 0;
-			while (y < h) {
-				while (y < h && ((c->face.px[(size_t)y * w + x] >> 24) < 128 || (v && in_recess(c, x, y)))) y++;
-				if (y >= h) break;
+			while (y < end) {
+				while (y < end && (col[(size_t)y * w] >> 24) < 128) y++;
+				if (y >= end) break;
 				const int y0 = y;
-				while (y < h && (c->face.px[(size_t)y * w + x] >> 24) >= 128 && !(v && in_recess(c, x, y))) y++;
+				while (y < end && (col[(size_t)y * w] >> 24) >= 128) y++;
 				if (pass) {
 					c->runs[v][2 * n] = (int16_t)y0;
 					c->runs[v][2 * n + 1] = (int16_t)y;
@@ -210,11 +231,17 @@ int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int ed
 		int k = (int)lroundf((float)c->layers * wall_share);
 		c->wall = k < 1 ? 1 : k;
 	}
+	for (int i = 0; i <= c->layers; i++) layer_look(c, c->layers ? (float)i / (float)c->layers : 0, &c->light[i], &c->sx[i]);
 	if (!c->face.px || make_runs(c, 0) || (c->wall && make_runs(c, 1))) {
 		flip_cart_free(c);
 		return -1;
 	}
 	const int w = c->face.w, h = c->face.h;
+	c->run_y0 = (float)h, c->run_y1 = 0;
+	for (int r = 0; r < c->run_at[0][w]; r++) {
+		c->run_y0 = fminf(c->run_y0, c->runs[0][2 * r]);
+		c->run_y1 = fmaxf(c->run_y1, c->runs[0][2 * r + 1]);
+	}
 	if (mirror_w > 0) { /* the left strip replaced by the right one, mirrored, but in the recess */
 		c->mirror_w = mirror_w > w / 2 ? w / 2 : mirror_w;
 		struct pp_img *m = &c->face_left;
@@ -225,9 +252,8 @@ int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int ed
 			return -1;
 		}
 		memcpy(m->px, c->face.px, (size_t)w * h * sizeof *m->px);
-		for (int y = 0; y < h; y++)
-			for (int x = 0; x < c->mirror_w; x++)
-				if (!in_recess(c, x, y)) m->px[(size_t)y * w + x] = c->face.px[(size_t)y * w + (w - 1 - x)];
+		for (int x = 0; x < c->mirror_w; x++)
+			for (int y = 0, end = recess_from(c, x); y < end; y++) m->px[(size_t)y * w + x] = c->face.px[(size_t)y * w + (w - 1 - x)];
 	}
 	return 0;
 }
@@ -253,7 +279,7 @@ static void layer_look(const struct flip_cart *c, float f, float *light, float *
 	}
 }
 
-static uint32_t shade(uint32_t rgb, int mul) /* mul 0..65536: 65536 = x1 */
+HOT uint32_t shade(uint32_t rgb, int mul) /* mul 0..65536: 65536 = x1 */
 {
 	uint32_t out = 0;
 	for (int k = 0; k < 3; k++) {
@@ -263,7 +289,7 @@ static uint32_t shade(uint32_t rgb, int mul) /* mul 0..65536: 65536 = x1 */
 	return out;
 }
 
-static inline uint32_t blend_px(uint32_t d, uint32_t c, int op) /* opaque colour c at op 0..256 over d */
+HOT uint32_t blend_px(uint32_t d, uint32_t c, int op) /* opaque colour c at op 0..256 over d */
 {
 	if (op >= 256) return c;
 	uint32_t out = 0;
@@ -307,7 +333,7 @@ struct cam { float cx, cy, c, s, sc, P; };
 
 /* The face column (u) a screen column's centre dx from the centre shows at depth wd (screen px behind the face plane,
  * negative), and the vertical scale there (screen px a face row). 0 when the column is past the horizon. */
-static int column_at(const struct cam *k, float dx, float wd, float *U, float *vs)
+HOT int column_at(const struct cam *k, float dx, float wd, float *U, float *vs)
 {
 	const float den = dx * k->s - k->P * k->c;
 	if (fabsf(den) < 1e-4f) return 0;
@@ -319,7 +345,7 @@ static int column_at(const struct cam *k, float dx, float wd, float *U, float *v
 }
 
 /* Packed premultiplied pixels mixed: a at 256 - w, b at w (w 0..256), each channel to 8 bits. */
-static inline uint32_t lerp_px(uint32_t a, uint32_t b, uint32_t w)
+HOT uint32_t lerp_px(uint32_t a, uint32_t b, uint32_t w)
 {
 	const uint32_t iw = 256 - w;
 	const uint32_t rb = (((a & 0xFF00FFu) * iw + (b & 0xFF00FFu) * w) >> 8) & 0xFF00FFu;
@@ -328,7 +354,7 @@ static inline uint32_t lerp_px(uint32_t a, uint32_t b, uint32_t w)
 }
 
 /* A packed pixel's channels times m (0..256). */
-static inline uint32_t scale_px(uint32_t p, uint32_t m)
+HOT uint32_t scale_px(uint32_t p, uint32_t m)
 {
 	return ((((p & 0xFF00FFu) * m) >> 8) & 0xFF00FFu) | ((((p >> 8) & 0xFF00FFu) * m) & 0xFF00FF00u);
 }
@@ -353,10 +379,11 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 		for (int y = 0; y < h; y++, p0 += w, p1 += w) out[y] = lerp_px(in0 ? *p0 : 0, in1 ? *p1 : 0, wt);
 		return;
 	}
-	/* The area average: each column's share of the span, the four channels summed apart. */
-	memset(acc, 0, (size_t)h * 4 * sizeof *acc);
+	/* The area average: each column's share of the span, the four channels summed apart (the first column's products
+	 * set, the others added). */
 	const float span = ub - ua;
 	uint32_t total = 0;
+	int first = 1;
 	for (int x = (int)floorf(ua); (float)x < ub; x++) {
 		const float lo = fmaxf(ua, (float)x), hi = fminf(ub, (float)x + 1);
 		if (hi <= lo) continue;
@@ -364,21 +391,37 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 		total += wt;
 		if (!wt || x < 0 || x >= w) continue;
 		const uint32_t *p = f->px + x;
-		for (int y = 0; y < h; y++, p += w) {
-			if (!*p) continue;
-			uint32_t *o = acc + 4 * y;
-			o[0] += (*p & 0xFF00FFu) * wt;
-			o[1] += ((*p >> 8) & 0xFF00FFu) * wt;
-		}
+		uint32_t *o = acc;
+		if (first)
+			for (int y = 0; y < h; y++, p += w, o += 2) {
+				o[0] = (*p & 0xFF00FFu) * wt;
+				o[1] = ((*p >> 8) & 0xFF00FFu) * wt;
+			}
+		else
+			for (int y = 0; y < h; y++, p += w, o += 2) {
+				if (!*p) continue;
+				o[0] += (*p & 0xFF00FFu) * wt;
+				o[1] += ((*p >> 8) & 0xFF00FFu) * wt;
+			}
+		first = 0;
+	}
+	if (first) {
+		memset(out, 0, (size_t)h * sizeof *out);
+		return;
 	}
 	if (!total) total = 1;
+	/* (sum + total / 2) / total as a multiply: with m = ceil(2^32 / total) the quotient is exact for sums below 2^18
+	 * and totals to 1024 (each channel's sum is at most 255 x 256 here) */
+	const uint64_t m = (0x100000000ull + total - 1) / total;
+	const uint32_t half = total / 2;
+#define DIV(s) ((uint32_t)(((uint64_t)((s) + half) * m) >> 32))
 	for (int y = 0; y < h; y++) {
-		const uint32_t *o = acc + 4 * y;
-		/* per channel: (sum + total / 2) / total, the two channels of each word apart */
-		const uint32_t r = ((o[0] >> 16) + total / 2) / total, b = ((o[0] & 0xFFFFu) + total / 2) / total;
-		const uint32_t a = ((o[1] >> 16) + total / 2) / total, g = ((o[1] & 0xFFFFu) + total / 2) / total;
+		const uint32_t *o = acc + 2 * y;
+		/* per channel, the two channels of each word apart */
+		const uint32_t r = DIV(o[0] >> 16), b = DIV(o[0] & 0xFFFFu), a = DIV(o[1] >> 16), g = DIV(o[1] & 0xFFFFu);
 		out[y] = (a > 255 ? 255 : a) << 24 | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b);
 	}
+#undef DIV
 }
 
 static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, float vis, const struct flip_target *t, int left_mix,
@@ -394,8 +437,7 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 		float minx = 1e9f, maxx = -1e9f;
 		const int n = c->layers;
 		for (int i = 0; i <= n; i++) {
-			float light, sx;
-			layer_look(c, n ? (float)i / (float)n : 0, &light, &sx);
+			const float sx = c->sx[i];
 			const float wd = n ? -kk.sc * c->thick * (float)i / (float)n : 0;
 			for (int e = -1; e <= 1; e += 2) {
 				const float U = kk.sc * sx * (float)e * (float)w / 2;
@@ -411,8 +453,8 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 	}
 	int x0 = bx < t->x0 ? t->x0 : bx, x1 = bx + bw > t->x1 ? t->x1 : bx + bw;
 	if (x1 <= x0 || bh <= 0) return;
-	static uint32_t *colbuf, *colbuf2, *acc;
-	static int colcap;
+	static _Thread_local uint32_t *colbuf, *colbuf2, *acc; /* draw_at runs on several threads at once (flip.h) */
+	static _Thread_local int colcap;
 	if (h + 2 > colcap) {
 		free(colbuf);
 		free(colbuf2);
@@ -425,18 +467,66 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 	}
 	colbuf[0] = colbuf2[0] = colbuf[h + 1] = colbuf2[h + 1] = 0;
 	const int n = c->layers;
-	float lights[FLIP_LAYERS_MAX + 1], sxs[FLIP_LAYERS_MAX + 1];
-	for (int i = 1; i <= n; i++) layer_look(c, (float)i / (float)n, &lights[i], &sxs[i]);
+	const float *lights = c->light, *sxs = c->sx;
 	const int strip = left_mix > 0 && c->face_left.px && c->mirror_w > 0;
 	for (int X = x0; X < x1; X++) {
 		pp_px *colp = t->px + X;
 		const float dx = (float)X + 0.5f - k->cx;
-		/* The thickness: the layers nearest first, each where none nearer covers. */
+		/* The face's column first: its columns under this screen column averaged, and where it lands down the column. */
+		float Ua, Ub, vsa, vsb, vs = 0;
+		int face = column_at(k, (float)X - k->cx, 0, &Ua, &vsa) && column_at(k, (float)X + 1 - k->cx, 0, &Ub, &vsb);
+		float ua = 0, ub = 0;
+		if (face) {
+			ua = Ua / k->sc + (float)w / 2, ub = Ub / k->sc + (float)w / 2;
+			if (ua > ub) {
+				const float tmp = ua;
+				ua = ub, ub = tmp;
+			}
+			face = !(ub <= -1 || ua >= (float)w + 1) && column_at(k, dx, 0, &Ua, &vs);
+		}
+		int mix = 0, ya = 0, yb = 0;
+		int32_t fy0 = 0, step = 0;
+		struct cover fo = { 0 }; /* the rows the face covers whole: no layer shows there */
+		if (face) {
+			face_column(&c->face, ua, ub, quality, colbuf, acc);
+			mix = strip && ua < (float)c->mirror_w ? left_mix : 0;
+			if (mix) face_column(&c->face_left, ua, ub, quality, colbuf2, acc);
+			const float top = k->cy - (float)h / 2 * vs, bot = k->cy + (float)h / 2 * vs;
+			ya = (int)floorf(top - 0.5f), yb = (int)ceilf(bot + 0.5f);
+			if (ya < t->y0) ya = t->y0;
+			if (yb > t->y1) yb = t->y1;
+			const float inv = 1 / vs;
+			fy0 = (int32_t)((((float)ya + 0.5f - k->cy) * inv + (float)h / 2 + 0.5f) * 65536);
+			step = (int32_t)(inv * 65536);
+			if (n && op >= 256) /* a row whose two face rows are both whole is whole after the blend between them */
+				for (int y = ya, fy = fy0, run = -1; y <= yb; y++, fy += step) {
+					const int32_t r = fy >> 16;
+					const int whole = y < yb && r >= 0 && r < h && (colbuf[r] >> 24) == 255 && (colbuf[r + 1] >> 24) == 255 &&
+					                  (!mix || ((colbuf2[r] >> 24) == 255 && (colbuf2[r + 1] >> 24) == 255));
+					if (whole && run < 0) run = y;
+					if (!whole && run >= 0) {
+						if (fo.n < MAX_IV) fo.a[fo.n] = run, fo.b[fo.n++] = y;
+						run = -1;
+					}
+				}
+		}
+		/* The thickness: the layers nearest first, each where none nearer covers and the face does not cover whole.
+		 * Every layer seen through a column of the face lies behind it on the same line of sight, so no larger down the
+		 * column: where the face covers the rows its outline's extent takes at the face's scale, none shows. */
+		int layers = n;
+		if (layers && face && fo.n) {
+			int ba = (int)ceilf(k->cy + (fminf(c->run_y0, (float)h / 2) - (float)h / 2) * vs - 0.5f) - 1;
+			int bb = (int)ceilf(k->cy + (fmaxf(c->run_y1, (float)h / 2) - (float)h / 2) * vs - 0.5f) + 1;
+			if (ba < t->y0) ba = t->y0;
+			if (bb > t->y1) bb = t->y1;
+			for (int q = 0; q < fo.n; q++)
+				if (fo.a[q] <= ba && fo.b[q] >= bb) layers = 0;
+		}
 		struct cover cv = { 0 };
-		for (int i = 1; i <= n; i++) {
+		for (int i = 1; i <= layers; i++) {
 			const float wd = -k->sc * c->thick * (float)i / (float)n;
-			float U, vs;
-			if (!column_at(k, dx, wd, &U, &vs)) continue;
+			float U, vsl;
+			if (!column_at(k, dx, wd, &U, &vsl)) continue;
 			const float u = U / (k->sc * sxs[i]) + (float)w / 2;
 			const int col = (int)floorf(u);
 			if (col < 0 || col >= w) continue;
@@ -446,54 +536,42 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 			const int wall = c->wall && i == c->wall;
 			for (int r = c->run_at[v][col]; r < c->run_at[v][col + 1]; r++) {
 				const float r0 = c->runs[v][2 * r], r1 = c->runs[v][2 * r + 1];
-				int ya = (int)ceilf(k->cy + (r0 - (float)h / 2) * vs - 0.5f), yb = (int)ceilf(k->cy + (r1 - (float)h / 2) * vs - 0.5f);
-				if (ya < t->y0) ya = t->y0;
-				if (yb > t->y1) yb = t->y1;
-				if (yb <= ya) continue;
-				/* the parts of [ya, yb) no nearer layer covers */
-				int at = ya;
-				for (int j = 0; j <= cv.n && at < yb; j++) {
-					const int end = j < cv.n ? (cv.a[j] < yb ? cv.a[j] : yb) : yb;
-					for (int y = at; y < end; y++) {
-						uint32_t px = flat;
-						if (c->rows[side] || wall) {
-							int sr = (int)floorf(((float)y + 0.5f - k->cy) / vs + (float)h / 2);
-							sr = sr < 0 ? 0 : sr >= h ? h - 1 : sr;
-							uint32_t base = c->rows[side] ? c->rows[side][sr] : c->body[side];
-							int mul = light;
-							if (wall && in_recess(c, col, sr)) mul = (int)((int64_t)mul * 92 / 100); /* the wall in shade */
-							px = shade(shade(base, mul), dimmul);
+				int la = (int)ceilf(k->cy + (r0 - (float)h / 2) * vsl - 0.5f), lb = (int)ceilf(k->cy + (r1 - (float)h / 2) * vsl - 0.5f);
+				if (la < t->y0) la = t->y0;
+				if (lb > t->y1) lb = t->y1;
+				if (lb <= la) continue;
+				/* the parts of [la, lb) no nearer layer covers, less the face's whole rows */
+				int at = la;
+				for (int j = 0; j <= cv.n && at < lb; j++) {
+					const int end = j < cv.n ? (cv.a[j] < lb ? cv.a[j] : lb) : lb;
+					for (int s = at, q = 0; s < end; q++) {
+						const int e = q < fo.n ? (fo.a[q] < end ? fo.a[q] : end) : end;
+						for (int y = s; y < e; y++) {
+							uint32_t px = flat;
+							if (c->rows[side] || wall) {
+								int sr = (int)floorf(((float)y + 0.5f - k->cy) / vsl + (float)h / 2);
+								sr = sr < 0 ? 0 : sr >= h ? h - 1 : sr;
+								uint32_t base = c->rows[side] ? c->rows[side][sr] : c->body[side];
+								int mul = light;
+								if (wall && in_recess(c, col, sr)) mul = (int)((int64_t)mul * 92 / 100); /* the wall in shade */
+								px = shade(shade(base, mul), dimmul);
+							}
+							pp_px *d = colp + (size_t)y * t->stride;
+							*d = t->premul ? (op >= 256 ? px | 0xFF000000u : lerp_px(*d, px | 0xFF000000u, (uint32_t)op)) : blend_px(*d, px, op);
 						}
-						pp_px *d = colp + (size_t)y * t->stride;
-						*d = t->premul ? (op >= 256 ? px | 0xFF000000u : lerp_px(*d, px | 0xFF000000u, (uint32_t)op)) : blend_px(*d, px, op);
+						if (q >= fo.n) break;
+						if (fo.b[q] > s) s = fo.b[q];
 					}
 					if (j < cv.n && cv.b[j] > at) at = cv.b[j];
 				}
-				cover_add(&cv, ya, yb);
+				cover_add(&cv, la, lb);
 			}
 		}
-		/* The face over it: its columns under this screen column averaged, then down the column. */
-		float Ua, Ub, vsa, vsb, vs;
-		if (!column_at(k, (float)X - k->cx, 0, &Ua, &vsa) || !column_at(k, (float)X + 1 - k->cx, 0, &Ub, &vsb)) continue;
-		float ua = Ua / k->sc + (float)w / 2, ub = Ub / k->sc + (float)w / 2;
-		if (ua > ub) {
-			const float tmp = ua;
-			ua = ub, ub = tmp;
-		}
-		if (ub <= -1 || ua >= (float)w + 1) continue;
-		if (!column_at(k, dx, 0, &Ua, &vs)) continue;
-		face_column(&c->face, ua, ub, quality, colbuf, acc);
-		const int mix = strip && ua < (float)c->mirror_w ? left_mix : 0;
-		if (mix) face_column(&c->face_left, ua, ub, quality, colbuf2, acc);
-		const float top = k->cy - (float)h / 2 * vs, bot = k->cy + (float)h / 2 * vs;
-		int ya = (int)floorf(top - 0.5f), yb = (int)ceilf(bot + 0.5f);
-		if (ya < t->y0) ya = t->y0;
-		if (yb > t->y1) yb = t->y1;
-		/* Down the column in 16.16 steps: rows of colbuf from 1 (0 and h + 1 clear: the top and bottom edges blend out). */
+		if (!face) continue;
+		/* The face over it, down the column in 16.16 steps: rows of colbuf from 1 (0 and h + 1 clear: the top and bottom
+		 * edges blend out). */
 		const uint32_t dmul = (uint32_t)(dimmul >> 8), omul = (uint32_t)(op > 256 ? 256 : op); /* 0..256 */
-		const float inv = 1 / vs;
-		int32_t fy = (int32_t)((((float)ya + 0.5f - k->cy) * inv + (float)h / 2 + 0.5f) * 65536);
-		const int32_t step = (int32_t)(inv * 65536);
+		int32_t fy = fy0;
 		pp_px *d = colp + (size_t)ya * t->stride;
 		for (int y = ya; y < yb; y++, fy += step, d += t->stride) {
 			const int32_t r = fy >> 16;
@@ -553,8 +631,7 @@ void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int
 	float minx = 1e9f, maxx = -1e9f, maxk = 0;
 	const int n = c->layers;
 	for (int i = 0; i <= n; i++) {
-		float light, sx;
-		layer_look(c, n ? (float)i / (float)n : 0, &light, &sx);
+		const float sx = c->sx[i];
 		const float wd = n ? -scale * c->thick * (float)i / (float)n : 0;
 		for (int e = -1; e <= 1; e += 2) {
 			const float U = scale * sx * (float)e * (float)c->face.w / 2;
@@ -570,6 +647,61 @@ void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int
 	*h = (int)ceilf(hh) + 1 - *y;
 }
 
+/* Working buffers kept from call to call (UI thread only): a fresh large block each time would cost its pages'
+ * first touches again. At least n words, the old contents left; NULL: no memory. */
+enum { SCRATCH_BIG, SCRATCH_TMP, SCRATCH_SUM, SCRATCH_COUNT };
+static uint32_t *scratch(int which, size_t n)
+{
+	static uint32_t *buf[SCRATCH_COUNT];
+	static size_t cap[SCRATCH_COUNT];
+	if (n > cap[which]) {
+		free(buf[which]);
+		buf[which] = malloc(n * sizeof *buf[which]);
+		cap[which] = buf[which] ? n : 0;
+	}
+	return buf[which];
+}
+
+/* flip_render_rest's work in parts at once (bands.h): the cart drawn in columns, then the picture averaged down in rows. */
+#define REST_PARTS 8
+struct rest_job {
+	const struct flip_cart *c;
+	const struct cam *k;
+	const struct flip_target *tg;
+	int left, ss, W, bw, bh;
+	pp_px *big;
+	struct pp_img *out;
+};
+
+static void rest_draw_part(void *arg, int i)
+{
+	const struct rest_job *j = arg;
+	struct flip_target tg = *j->tg;
+	tg.x0 = j->W * i / REST_PARTS;
+	tg.x1 = j->W * (i + 1) / REST_PARTS;
+	draw_at(j->c, j->k, 0, 1, &tg, j->left ? 256 : 0, 2);
+}
+
+static void rest_average_part(void *arg, int i)
+{
+	const struct rest_job *j = arg;
+	const int ss = j->ss, bw = j->bw, W = j->W;
+	const uint32_t n = (uint32_t)(ss * ss);
+	for (int y = j->bh * i / REST_PARTS; y < j->bh * (i + 1) / REST_PARTS; y++)
+		for (int x = 0; x < bw; x++) {
+			uint32_t rb = 0, ag = 0;
+			for (int jj = 0; jj < ss; jj++)
+				for (int ii = 0; ii < ss; ii++) {
+					const uint32_t q = j->big[(size_t)(y * ss + jj) * W + (size_t)(x * ss + ii)];
+					rb += q & 0xFF00FFu; /* at most 16 samples: no carry between the halves */
+					ag += (q >> 8) & 0xFF00FFu;
+				}
+			const uint32_t r = ((rb >> 16) + n / 2) / n, b = ((rb & 0xFFFFu) + n / 2) / n;
+			const uint32_t a = ((ag >> 16) + n / 2) / n, g = ((ag & 0xFFFFu) + n / 2) / n;
+			j->out->px[(size_t)y * bw + x] = a << 24 | r << 16 | g << 8 | b;
+		}
+}
+
 int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img *out, int *ox, int *oy)
 {
 	memset(out, 0, sizeof *out);
@@ -580,11 +712,11 @@ int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img 
 	if (ss < 1) ss = 1;
 	const int W = bw * ss, H = bh * ss;
 	/* Drawn into a clear picture that keeps its alpha (premultiplied), ss x ss larger, then averaged down. */
-	pp_px *big = ss > 1 ? calloc((size_t)W * H, sizeof *big) : NULL;
+	pp_px *big = ss > 1 ? scratch(SCRATCH_BIG, (size_t)W * H) : NULL;
+	if (big) memset(big, 0, (size_t)W * H * sizeof *big);
 	out->px = calloc((size_t)bw * bh, sizeof *out->px);
 	out->span = malloc((size_t)bh * 2 * sizeof *out->span);
 	if ((ss > 1 && !big) || !out->px || !out->span) {
-		free(big);
 		pp_img_free(out);
 		return -1;
 	}
@@ -592,27 +724,12 @@ int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img 
 	struct cam k;
 	cam_of(&p, FLIP_PERSPECTIVE, (float)ss, &k);
 	struct flip_target tg = { big ? big : out->px, W, H, W, 0, 0, W, H, 1 };
-	draw_at(c, &k, 0, 1, &tg, left ? 256 : 0, 2);
+	struct rest_job job = { c, &k, &tg, left, ss, W, bw, bh, big, out };
+	bands_run(rest_draw_part, &job, REST_PARTS);
 	out->w = bw;
 	out->h = bh;
 	out->opaque = 0;
-	if (big) {
-		const uint32_t n = (uint32_t)(ss * ss);
-		for (int y = 0; y < bh; y++)
-			for (int x = 0; x < bw; x++) {
-				uint32_t rb = 0, ag = 0;
-				for (int j = 0; j < ss; j++)
-					for (int i = 0; i < ss; i++) {
-						const uint32_t q = big[(size_t)(y * ss + j) * W + (size_t)(x * ss + i)];
-						rb += q & 0xFF00FFu; /* at most 16 samples: no carry between the halves */
-						ag += (q >> 8) & 0xFF00FFu;
-					}
-				const uint32_t r = ((rb >> 16) + n / 2) / n, b = ((rb & 0xFFFFu) + n / 2) / n;
-				const uint32_t a = ((ag >> 16) + n / 2) / n, g = ((ag & 0xFFFFu) + n / 2) / n;
-				out->px[(size_t)y * bw + x] = a << 24 | r << 16 | g << 8 | b;
-			}
-		free(big);
-	}
+	if (big) bands_run(rest_average_part, &job, REST_PARTS);
 	for (int y = 0; y < bh; y++) {
 		const uint32_t *row = out->px + (size_t)y * bw;
 		int lo = 0, hi = bw;
@@ -626,6 +743,67 @@ int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img 
 	return 0;
 }
 
+/* flip_scale_down's two passes in parts at once (bands.h): source rows, then target rows (each part its own sums). */
+#define SCALE_PARTS 8
+struct scale_job {
+	const struct pp_img *src;
+	struct pp_img *dst;
+	const int *xw, *yw;
+	int nx, ny;
+	uint32_t *tmp, *sum;
+};
+
+/* tmp[y][x] = the weights times the source pixels (16 bits a channel: weights sum to 256, channels to 255) */
+static void scale_rows_part(void *arg, int part)
+{
+	const struct scale_job *j = arg;
+	const int sw = j->src->w, sh = j->src->h, dw = j->dst->w;
+	for (int y = sh * part / SCALE_PARTS; y < sh * (part + 1) / SCALE_PARTS; y++) {
+		const uint32_t *row = j->src->px + (size_t)y * sw;
+		uint32_t *t = j->tmp + (size_t)y * dw * 2;
+		memset(t, 0, (size_t)dw * 2 * sizeof *t);
+		for (int i = 0; i < j->nx; i++) {
+			const uint32_t p = row[j->xw[3 * i + 1]], wt = (uint32_t)j->xw[3 * i + 2];
+			uint32_t *q = t + 2 * j->xw[3 * i];
+			q[0] += (p & 0xFF00FFu) * wt;
+			q[1] += ((p >> 8) & 0xFF00FFu) * wt;
+		}
+	}
+}
+
+/* down: each target row the source rows it covers, a row at a time; the pairs split before summing (no carry: each
+ * channel's row sum is below 2^16 and the weights sum to 256, so 32 bits hold the column sums) */
+static void scale_down_part(void *arg, int part)
+{
+	const struct scale_job *j = arg;
+	const int dw = j->dst->w, dh = j->dst->h, y0 = dh * part / SCALE_PARTS, y1 = dh * (part + 1) / SCALE_PARTS;
+	uint32_t *sum = j->sum + (size_t)dw * 4 * part;
+	int i = 0;
+	while (i < j->ny && j->yw[3 * i] < y0) i++;
+	for (int y = y0; y < y1; y++) {
+		uint32_t *o = j->dst->px + (size_t)y * dw;
+		memset(sum, 0, (size_t)dw * 4 * sizeof *sum);
+		for (; i < j->ny && j->yw[3 * i] == y; i++) {
+			const uint32_t *q = j->tmp + (size_t)j->yw[3 * i + 1] * dw * 2, wt = (uint32_t)j->yw[3 * i + 2];
+			uint32_t *s = sum;
+			for (int x = 0; x < dw; x++, q += 2, s += 4) {
+				s[0] += (q[0] >> 16) * wt, s[1] += (q[0] & 0xFFFFu) * wt;
+				s[2] += (q[1] >> 16) * wt, s[3] += (q[1] & 0xFFFFu) * wt;
+			}
+		}
+		const uint32_t *s = sum;
+		for (int x = 0; x < dw; x++, s += 4) {
+			const uint32_t R = (s[0] + 32768) >> 16, B = (s[1] + 32768) >> 16, A = (s[2] + 32768) >> 16, G = (s[3] + 32768) >> 16;
+			o[x] = (A > 255 ? 255 : A) << 24 | (R > 255 ? 255 : R) << 16 | (G > 255 ? 255 : G) << 8 | (B > 255 ? 255 : B);
+		}
+		int lo = 0, hi = dw;
+		while (lo < hi && !o[lo]) lo++;
+		while (hi > lo && !o[hi - 1]) hi--;
+		j->dst->span[2 * y] = (int16_t)lo;
+		j->dst->span[2 * y + 1] = (int16_t)hi;
+	}
+}
+
 /* src averaged down to dw x dh (each target pixel the source pixels it covers, by the area covered): a row pass
  * into a column of sums, then down. 0, or -1 (no memory: dst empty). */
 int flip_scale_down(const struct pp_img *src, int dw, int dh, struct pp_img *dst)
@@ -633,15 +811,33 @@ int flip_scale_down(const struct pp_img *src, int dw, int dh, struct pp_img *dst
 	memset(dst, 0, sizeof *dst);
 	const int sw = src->w, sh = src->h;
 	if (!src->px || dw < 1 || dh < 1 || dw > sw || dh > sh) return -1;
+	if (dw == sw && dh == sh) { /* the same size: each pixel its own (what the sums below give) */
+		dst->px = malloc((size_t)dw * dh * sizeof *dst->px);
+		dst->span = malloc((size_t)dh * 2 * sizeof *dst->span);
+		if (!dst->px || !dst->span) {
+			pp_img_free(dst);
+			return -1;
+		}
+		memcpy(dst->px, src->px, (size_t)dw * dh * sizeof *dst->px);
+		for (int y = 0; y < dh; y++) {
+			const uint32_t *o = dst->px + (size_t)y * dw;
+			int lo = 0, hi = dw;
+			while (lo < hi && !o[lo]) lo++;
+			while (hi > lo && !o[hi - 1]) hi--;
+			dst->span[2 * y] = (int16_t)lo;
+			dst->span[2 * y + 1] = (int16_t)hi;
+		}
+		dst->w = dw, dst->h = dh, dst->opaque = src->opaque;
+		return 0;
+	}
 	/* Each target column (row) as source columns (rows) with weights in 1/256 of the target pixel, summing to 256. */
 	int *xw = malloc((size_t)(sw + dw) * 3 * sizeof *xw), *yw = malloc((size_t)(sh + dh) * 3 * sizeof *yw);
-	uint32_t *tmp = malloc((size_t)dw * sh * 2 * sizeof *tmp); /* two channel pairs a pixel */
+	uint32_t *tmp = scratch(SCRATCH_TMP, (size_t)dw * sh * 2); /* two channel pairs a pixel */
 	dst->px = malloc((size_t)dw * dh * sizeof *dst->px);
 	dst->span = malloc((size_t)dh * 2 * sizeof *dst->span);
 	if (!xw || !yw || !tmp || !dst->px || !dst->span) {
 		free(xw);
 		free(yw);
-		free(tmp);
 		pp_img_free(dst);
 		return -1;
 	}
@@ -663,44 +859,22 @@ int flip_scale_down(const struct pp_img *src, int dw, int dh, struct pp_img *dst
 			if (last >= 0) o[3 * last + 2] += 256 - sum; /* exactly 256 */
 		}
 	}
-	/* rows: tmp[y][x] = sum of weights x source pixels (16 bits a channel: weights sum to 256, channels to 255) */
-	for (int y = 0; y < sh; y++) {
-		const uint32_t *row = src->px + (size_t)y * sw;
-		uint32_t *t = tmp + (size_t)y * dw * 2;
-		memset(t, 0, (size_t)dw * 2 * sizeof *t);
-		for (int i = 0; i < nw[0]; i++) {
-			const uint32_t p = row[xw[3 * i + 1]], wt = (uint32_t)xw[3 * i + 2];
-			uint32_t *q = t + 2 * xw[3 * i];
-			q[0] += (p & 0xFF00FFu) * wt;
-			q[1] += ((p >> 8) & 0xFF00FFu) * wt;
-		}
+	dst->w = dw;
+	dst->h = dh;
+	struct scale_job job = { src, dst, xw, yw, nw[0], nw[1], tmp, NULL };
+	job.sum = scratch(SCRATCH_SUM, (size_t)dw * 4 * SCALE_PARTS);
+	if (!job.sum) {
+		free(xw);
+		free(yw);
+		pp_img_free(dst);
+		return -1;
 	}
-	/* down: each target row the source rows it covers; the pairs split before summing (no carry) */
-	for (int y = 0, i = 0; y < dh; y++) {
-		uint32_t *o = dst->px + (size_t)y * dw;
-		for (int x = 0; x < dw; x++) {
-			uint64_t r = 0, b = 0, a = 0, g = 0;
-			for (int j = i; j < nw[1] && yw[3 * j] == y; j++) {
-				const uint32_t *q = tmp + (size_t)yw[3 * j + 1] * dw * 2 + 2 * x, wt = (uint32_t)yw[3 * j + 2];
-				r += (uint64_t)(q[0] >> 16) * wt, b += (uint64_t)(q[0] & 0xFFFFu) * wt;
-				a += (uint64_t)(q[1] >> 16) * wt, g += (uint64_t)(q[1] & 0xFFFFu) * wt;
-			}
-			const uint32_t R = (uint32_t)((r + 32768) >> 16), B = (uint32_t)((b + 32768) >> 16);
-			const uint32_t A = (uint32_t)((a + 32768) >> 16), G = (uint32_t)((g + 32768) >> 16);
-			o[x] = (A > 255 ? 255 : A) << 24 | (R > 255 ? 255 : R) << 16 | (G > 255 ? 255 : G) << 8 | (B > 255 ? 255 : B);
-		}
-		while (i < nw[1] && yw[3 * i] == y) i++;
-		int lo = 0, hi = dw;
-		while (lo < hi && !o[lo]) lo++;
-		while (hi > lo && !o[hi - 1]) hi--;
-		dst->span[2 * y] = (int16_t)lo;
-		dst->span[2 * y + 1] = (int16_t)hi;
-	}
+	bands_run(scale_rows_part, &job, SCALE_PARTS);
+	bands_run(scale_down_part, &job, SCALE_PARTS);
 	dst->w = dw;
 	dst->h = dh;
 	dst->opaque = src->opaque;
 	free(xw);
 	free(yw);
-	free(tmp);
 	return 0;
 }
