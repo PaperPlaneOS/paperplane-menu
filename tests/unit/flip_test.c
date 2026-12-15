@@ -10,11 +10,11 @@
 #include "shelfv.h"
 #include "unit.h"
 
-/* A demo system at a screen: the middle cart's width (the demo's box fit, at most 0.38 of the width, times 0.85), its
+/* A demo system at a screen: the middle cart's width (the demo's: its box fit, at most 0.38 of the width, times 0.85), its
  * thickness (a share of that width) and the share of a stacked face that shows. */
 static void dims(float pic_w, float pic_h, float box_w, float box_h, int screen_w, float depth, float share, struct flip_dim *d)
 {
-	float s = fminf(fminf(box_w / pic_w, box_h / pic_h), (float)screen_w * FLIP_MIDDLE_MAX_W / pic_w) * FLIP_MIDDLE;
+	float s = fminf(fminf(box_w / pic_w, box_h / pic_h), (float)screen_w * 0.38f / pic_w) * 0.85f;
 	for (int k = 0; k < 2 * FLIP_REACH + 1; k++) {
 		d[k].w = pic_w * s;
 		d[k].thick = pic_w * s * depth;

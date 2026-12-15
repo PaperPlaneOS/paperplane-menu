@@ -24,7 +24,7 @@
 /* The look: side carts turned 60 degrees, at 0.65 of the middle cart's size, the first
  * 6 px from the middle cart; the stacks reach the screen's edges (6 px margin), their carts at least 10 px apart and
  * each showing its share of its face past the one in front (shelfv.h SHF_E_FLIP_SHOWN); at most 4 a stack; the middle
- * cart 0.85 of the Shelf's selected cart, at most 0.38 of the screen's width; side carts darker by 25 %, 7 % more for
+ * cart the Shelf's selected cart's size, at most 0.45 of the screen's width; side carts darker by 25 %, 7 % more for
  * each cart further back (at most 70 %); a perspective of 700 px. */
 #define FLIP_ANGLE_DEG 60.0f
 #define FLIP_SIDE 0.65f
@@ -32,8 +32,8 @@
 #define FLIP_MARGIN 6.0f
 #define FLIP_SPACING_MIN 10.0f
 #define FLIP_COUNT 4
-#define FLIP_MIDDLE 0.85f
-#define FLIP_MIDDLE_MAX_W 0.38f
+#define FLIP_MIDDLE 1.0f
+#define FLIP_MIDDLE_MAX_W 0.45f
 #define FLIP_DIM 0.25f
 #define FLIP_DIM_STEP 0.07f
 #define FLIP_DIM_MAX 0.7f
