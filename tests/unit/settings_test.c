@@ -752,8 +752,8 @@ void test_settings_screensaver(void)
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
 }
 
-/* Settings > Game list (flip.h): Theme by default, Flip from game_list=flip; both ways round; back to Theme when a
- * theme is chosen, as Background, Accent colour and Font. */
+/* Settings > Game list (flip.h): Theme by default, Flip from game_list=flip; both ways round; kept when a theme is
+ * chosen (it applies only where the theme offers Flip). */
 void test_settings_game_list(void)
 {
 	struct pp_settings s, t;
@@ -776,6 +776,6 @@ void test_settings_game_list(void)
 	CHECK(pp_setting_step(&s, SET_GAME_LIST, 1)); CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
 	pp_setting_value(&s, SET_GAME_LIST, v, sizeof v); CHECK_STR(v, "Theme");
 	CHECK(pp_setting_step(&s, SET_GAME_LIST, -1)); CHECK_EQ(s.game_list, PP_GAME_LIST_FLIP);
-	pp_settings_set_theme(&s, "cart");
-	CHECK_EQ(s.game_list, PP_GAME_LIST_THEME);
+	pp_settings_set_theme(&s, "pixel");
+	CHECK_EQ(s.game_list, PP_GAME_LIST_FLIP);
 }

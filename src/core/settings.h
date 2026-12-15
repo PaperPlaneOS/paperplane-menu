@@ -156,8 +156,8 @@ int pp_theme_count(void);
 const char *pp_theme_at(int i);
 /* The theme in force: s->theme, or Hangar - List when that one is absent. */
 const char *pp_theme_shown(const struct pp_settings *s);
-/* Chooses a theme: its id, Background, Accent colour, Font and Game list back to Theme, and the theme's own roles and
- * body font not known until its pack is read (theme_roles_ok 0, theme_font -1). */
+/* Chooses a theme: its id, Background, Accent colour and Font back to Theme (Game list kept), and the theme's own roles
+ * and body font not known until its pack is read (theme_roles_ok 0, theme_font -1). */
 void pp_settings_set_theme(struct pp_settings *s, const char *id);
 /* The body font in force (enum pp_font_id): Font's, or with Font at Theme the theme's (Hangar's and an unknown one:
  * Ubuntu). */

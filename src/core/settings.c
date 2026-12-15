@@ -406,7 +406,6 @@ void pp_settings_set_theme(struct pp_settings *s, const char *id)
 {
 	snprintf(s->theme, sizeof s->theme, "%s", pp_theme_id_ok(id) ? id : PP_THEME_HANGAR_LIST);
 	s->background = s->accent = s->font = PP_SET_THEME;
-	s->game_list = PP_GAME_LIST_THEME;
 	s->theme_roles_ok = 0;
 	memset(&s->theme_roles, 0, sizeof s->theme_roles);
 	s->theme_font = -1;
