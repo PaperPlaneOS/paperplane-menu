@@ -63,6 +63,8 @@ ROOT = os.path.dirname(HERE)
 REF = os.path.join(HERE, "layout_ref")
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
 THEMES_DIR = os.path.join(ROOT, "out", "theme")  # the carousel themes' folders: python3 -I scripts/build_theme.py
+THEME_LOCK = os.path.join(ROOT, "out", "stamps", "theme.lock")  # tests/run_build_theme.py's
+_theme_lock = None
 CJK_FONT = os.path.join(ROOT, "out", "fonts", "cjk-sc.bin")  # scripts/build_cjk.py
 FONT_DIR = os.path.join(ROOT, "out", "fonts")  # the cell fonts' glyph files (scripts/build_fonts.py)
 CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appearance > Font, Classic aside (cellfont.h)
@@ -3740,6 +3742,12 @@ def main():
     ap.add_argument("--text", choices=("normal", "large"), help="--tour: Settings > Text size (Normal: the base step); "
                                                                  "--check and --update sizes, fonts, cross: that one only")
     args = ap.parse_args()
+    # The theme folders, fonts and previews held for the run: never while the suites' build-theme step of another run
+    # rebuilds them (tests/run_build_theme.py takes the lock exclusive).
+    os.makedirs(os.path.dirname(THEME_LOCK), exist_ok=True)
+    global _theme_lock
+    _theme_lock = open(THEME_LOCK, "a")
+    fcntl.flock(_theme_lock, fcntl.LOCK_SH)
     if args.record:
         # The one command after an agreed change of the screens: every manifest written again, then read as a diff.
         args.update, args.save_ref = "all", args.save_ref or os.path.join(ROOT, "out", "layout", "ref")

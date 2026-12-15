@@ -8,13 +8,12 @@ their last pass in this checkout, and otherwise not, saying so.
 
 What the check reads: the menu's sources and the build (src/, third_party/, tools/, Makefile), the texts and catalogues
 (lang/), the themes, fonts, frontend files and scripts the tour builds and loads (themes/, fonts/, frontend/, art/,
-scripts/), the tour itself, its test media's script and this file, and the C compiler. Their content (every file git tracks or would
-track there, the working tree's) and the arguments make one SHA-256. A pass records it in
-out/layout/untranslated/<arguments>.pass; a later run with the same SHA-256 does not run the check again and its last
-line says so. No record (a new checkout), a different SHA-256, a record that cannot be read, or anything that cannot be
-hashed: the check runs. A pass is recorded only when the inputs are still the same at its end. To run the check
-whatever the record says: tests/layout_tour.py --untranslated ARGS, or remove the record."""
-import hashlib
+scripts/), the tour itself, its test media's script, this file and tests/content_stamp.py, and the C compiler. Their
+content (every file git tracks or would track there, the working tree's) and the arguments make one SHA-256. A pass
+records it in out/layout/untranslated/<arguments>.pass; a later run with the same SHA-256 does not run the check again
+and its last line says so. No record (a new checkout), a different SHA-256, a record that cannot be read, or anything
+that cannot be hashed: the check runs. A pass is recorded only when the inputs are still the same at its end. To run the
+check whatever the record says: tests/layout_tour.py --untranslated ARGS, or remove the record."""
 import os
 import re
 import subprocess
@@ -23,37 +22,20 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import content_stamp  # noqa: E402
 RECORDS = os.path.join(ROOT, "out", "layout", "untranslated")
 # Everything the check's build and run read, as git pathspecs from the repository's root.
 INPUTS = ["Makefile", "src", "third_party", "tools", "lang", "themes", "fonts", "frontend", "art", "scripts",
-          "tests/layout_tour.py", "tests/make_test_media.sh", "tests/run_untranslated.py"]
+          "tests/layout_tour.py", "tests/make_test_media.sh", "tests/run_untranslated.py", "tests/content_stamp.py"]
 
 
 def inputs_sha256(args):
     """The SHA-256 of the arguments, the C compiler's version and every input file's path and content; the number of
     files. Raises on anything it cannot read."""
-    out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]
-                         + INPUTS, capture_output=True, check=True).stdout
-    paths = sorted(set(p for p in out.decode("utf-8", "surrogateescape").split("\0") if p))
-    h = hashlib.sha256()
-    h.update(("\0".join(args) + "\n").encode())
     cc = subprocess.run([os.environ.get("CC", "cc"), "--version"], capture_output=True, check=True).stdout
-    h.update(cc)
-    n = 0
-    for rel in paths:
-        full = os.path.join(ROOT, rel)
-        if os.path.islink(full):
-            data = b"link:" + os.readlink(full).encode("utf-8", "surrogateescape")
-        elif os.path.isfile(full):
-            with open(full, "rb") as fh:
-                data = fh.read()
-        elif not os.path.lexists(full):
-            data = b"gone"  # tracked, deleted in the working tree
-        else:
-            continue  # a submodule or another git tree's folder: none here
-        h.update(rel.encode("utf-8", "surrogateescape") + b"\0" + hashlib.sha256(data).digest())
-        n += 1
-    return h.hexdigest(), n
+    return content_stamp.inputs_sha256(INPUTS, ("\0".join(args) + "\n").encode() + cc)
 
 
 def record_path(args):

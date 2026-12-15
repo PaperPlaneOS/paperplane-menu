@@ -130,15 +130,16 @@
   "out/tour-h700",
   "out/fonts",
   "out/cjk-tools",
-  "out/fonts-tools"
+  "out/fonts-tools",
+  "out/stamps"
  ],
  "prepare": [
   {
    "name": "build-theme",
    "argv": [
-    "sh",
-    "-c",
-    "python3 -I scripts/build_cjk.py && python3 -I scripts/build_fonts.py && python3 -I scripts/build_theme.py && python3 -I scripts/build_previews.py --platform rk3326 && python3 -I scripts/build_previews.py --platform h700"
+    "python3",
+    "-I",
+    "tests/run_build_theme.py"
    ],
    "tier": "fast",
    "limit": 600,
