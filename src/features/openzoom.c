@@ -244,7 +244,7 @@ static void open_zoom_stop(const char *why, int landed)
 	}
 	g_oz.on = 0;
 	open_zoom_free();
-	shelf_open_end(landed);
+	if (shelf_open_end(landed)) g_zoom_redraw = 1;
 }
 
 static void open_zoom_end(const char *why) { open_zoom_stop(why, 0); }
@@ -626,6 +626,8 @@ int oz_open_settled(void)
 	if (!open_freeze() || !g_oz.all_in || !g_oz.label_done || !cr_chrome_ready()) return 0;
 	return atoi(open_freeze()) < g_oz.ms + OPEN_SIDE_AFTER_MS - OPEN_SIDE_MS || g_oz.s_state == 2;
 }
+
+int oz_redraw_due(void) { return g_zoom_redraw; }
 
 int oz_timeout(uint64_t now)
 {

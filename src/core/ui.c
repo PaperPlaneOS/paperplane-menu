@@ -2814,6 +2814,8 @@ int pp_ui_shelf_settled(void)
 	}
 	if (!shelf_on()) return 1;
 	if (oz_open_running()) return oz_open_settled(); /* the zoom: not before its end, unless held (host tests) */
+	/* The zoom landed with a side cover in after its side carts' screen: that cover's fade starts at the next frame. */
+	if (oz_redraw_due()) return 0;
 	cr_chrome_request();
 	/* The folder's media index in and the plan made from it: until then the covers have no pictures to be made from. */
 	const struct pp_dir *d = ui.stack[ui.depth - 1];

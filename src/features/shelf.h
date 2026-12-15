@@ -82,14 +82,15 @@ void shelf_return_start(void);
  * Shelf at rest makes ahead for a move (SHELF_PREP_AHEAD), one a call (1: one made, 0: none left to make), so the
  * landing frame's drawing has none to make. shelf_open_end: the hand-over (landed: the last frame was the landing
  * frame, made from the side carts' screen; else the Shelf is drawn now): pack pictures and the selected cover in by now
- * drawn whole, the side covers as the side carts' screen showed them, one that came after it fading in from now. */
+ * drawn whole, the side covers as the side carts' screen showed them, one that came after it fading in from now; 1
+ * when one did (landed: the Shelf to be drawn next for its fade). */
 enum { SHELF_OPEN_SHOW, SHELF_OPEN_HIDE_ALL, SHELF_OPEN_HIDE_SEL };
 enum { SHELF_PREP_SIDES, SHELF_PREP_AHEAD };
 void shelf_open_hide(int what);
 void shelf_open_begin(int label_ms);
 void shelf_open_label(uint64_t t0);
 int shelf_open_prepare(const struct shelf_view *v, int what);
-void shelf_open_end(int landed);
+int shelf_open_end(int landed);
 /* What the Shelf's first frame needs, asked for now (no drawing): the carts reaching the screen at rest, how many
  * have their cover in or none to wait for, the selected one's cover state (covers.h PP_COVER_*; a folder NONE) and
  * when it came in, and whether every pack picture the view draws is in. */

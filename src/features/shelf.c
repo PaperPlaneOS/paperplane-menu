@@ -1319,7 +1319,7 @@ void shelf_open_begin(int label_ms)
 
 void shelf_open_label(uint64_t t0) { g_open.label_t0 = t0; }
 
-void shelf_open_end(int landed)
+int shelf_open_end(int landed)
 {
 	g_open.opening = 0;
 	g_open.hide = SHELF_OPEN_SHOW;
@@ -1327,7 +1327,11 @@ void shelf_open_end(int landed)
 	if (!landed) { /* the Shelf drawn now: everything in by now whole */
 		g_open.whole_before = g_open.handover;
 		g_stale = 1;
+		return 0;
 	}
+	/* A cover in after the side carts' screen was made: the landing frame showed its default label, and it fades in
+	 * from now, which only a frame drawn next shows. */
+	return pp_covers_in_since(g_open.whole_before);
 }
 
 /* The flat pictures the carts of what (shelf.h SHELF_PREP_*) are drawn with, made one a call: 1 when one was made, 0

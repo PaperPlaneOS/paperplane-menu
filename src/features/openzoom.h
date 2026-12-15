@@ -30,6 +30,8 @@ int oz_open_animating(void);
 int oz_close_animating(void);
 /* Host tests: the zoom held (PP_OPEN_FREEZE_MS) with everything its frame shows in. */
 int oz_open_settled(void);
+/* Host tests: a zoom or exit ended on a frame of its own and the screen it went to is not drawn yet (oz_timeout's 0). */
+int oz_redraw_due(void);
 /* The home's drawing (draw_artbook): while the home is captured (1) it gives the selected icon it drew and its centre. */
 int oz_capturing(void);
 void oz_captured(const struct pp_img *icon, int cx, int cy);

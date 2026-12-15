@@ -1645,6 +1645,13 @@ static void *thread_main(void *arg)
 	return NULL;
 }
 
+int pp_covers_in_since(uint64_t t)
+{
+	for (int k = 0; k < PP_COVERS_RING; k++)
+		if (atomic_load_explicit(&g_ring[k].state, memory_order_acquire) == R_READY && g_ring[k].c.ready_ms > t) return 1;
+	return 0;
+}
+
 int pp_covers_settled(void)
 {
 	if (!g_plan) return 1;
