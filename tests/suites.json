@@ -506,7 +506,7 @@
     "tests/run_tests_linux.sh",
     "menu",
     "0",
-    "6"
+    "2"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}",
@@ -527,91 +527,7 @@
     "tests/run_tests_linux.sh",
     "menu",
     "1",
-    "6"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}",
-    "PP_SUITE_TIMES": "{out}/times.json"
-   },
-   "tier": "full",
-   "layer": "behaviour",
-   "limit": 400,
-   "uses": [
-    "rk3326-media",
-    "testmedia"
-   ]
-  },
-  {
-   "name": "linux-menu.3",
-   "argv": [
-    "sh",
-    "tests/run_tests_linux.sh",
-    "menu",
-    "2",
-    "6"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}",
-    "PP_SUITE_TIMES": "{out}/times.json"
-   },
-   "tier": "full",
-   "layer": "behaviour",
-   "limit": 400,
-   "uses": [
-    "rk3326-media",
-    "testmedia"
-   ]
-  },
-  {
-   "name": "linux-menu.4",
-   "argv": [
-    "sh",
-    "tests/run_tests_linux.sh",
-    "menu",
-    "3",
-    "6"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}",
-    "PP_SUITE_TIMES": "{out}/times.json"
-   },
-   "tier": "full",
-   "layer": "behaviour",
-   "limit": 400,
-   "uses": [
-    "rk3326-media",
-    "testmedia"
-   ]
-  },
-  {
-   "name": "linux-menu.5",
-   "argv": [
-    "sh",
-    "tests/run_tests_linux.sh",
-    "menu",
-    "4",
-    "6"
-   ],
-   "env": {
-    "PAPERPLANE_BASE": "{base}",
-    "PP_SUITE_TIMES": "{out}/times.json"
-   },
-   "tier": "full",
-   "layer": "behaviour",
-   "limit": 400,
-   "uses": [
-    "rk3326-media",
-    "testmedia"
-   ]
-  },
-  {
-   "name": "linux-menu.6",
-   "argv": [
-    "sh",
-    "tests/run_tests_linux.sh",
-    "menu",
-    "5",
-    "6"
+    "2"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}",

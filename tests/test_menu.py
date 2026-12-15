@@ -29,6 +29,47 @@ sys.dont_write_bytecode = True
 import exec_cache  # noqa: E402  stand-ins written once and linked (macOS's first-exec check)
 import frames_to_png  # noqa: E402
 
+# The tests run here, on the Mac, and again on arm64 Linux with musl (tests/run_tests_linux.sh menu: the static musl
+# build, the device's media helper and converter) only where the behaviour can differ there. The host build's display
+# and buttons are the same stand-ins on both; what differs is what the menu asks of the C library and the kernel.
+LINUX_HELPER = "the device's media helper (its ffmpeg build, tinyalsa, Linux's thread priorities), not the host's"
+LINUX_FS = "Linux's file system and musl: names by case, readdir order, sorting, statvfs, rename, fsync"
+LINUX_PROC = "processes and signals: fork, exec, exit statuses, SIGTERM and SIGKILL, the menu's own SIGTERM"
+LINUX_SPAWN = "helpers by musl's posix_spawn, their pipes, waitpid and their stop"
+LINUX_SYNC = "syncfs (Linux only, resume.c) after a game and for the resume marker"
+LINUX_CLOCK = "timed waits on CLOCK_MONOTONIC (Linux only, condclock.h): the status thread's readings"
+LINUX_STACK = "a thread on musl's default stack: the theme loader's, the covers'"
+LINUX_THEMEC = "the converter's musl build (PP_THEMEC_BIN), built and stopped by the menu's builder thread"
+LINUX_MMAP = "glyph files mapped with mmap and madvise"
+LINUX_NICE = "the launch motion's setpriority (Linux only, main.c)"
+
+
+def linux(why):
+    """Also run on Linux (above): a test, or every test of a class. why: the part of the platform it goes through."""
+    def mark(obj):
+        obj.linux_why = why
+        return obj
+    return mark
+
+
+def load_tests(loader, tests, pattern):
+    """Every test; with PP_TEST_LINUX=1 (tests/run_tests_linux.sh) only those marked @linux, and any load error."""
+    if os.environ.get("PP_TEST_LINUX") != "1":
+        return tests
+    picked = unittest.TestSuite()
+
+    def walk(suite):
+        for t in suite:
+            if isinstance(t, unittest.TestSuite):
+                walk(t)
+            elif (type(t).__module__ == "unittest.loader" or "linux_why" in type(t).__dict__
+                  or hasattr(getattr(type(t), t._testMethodName, None), "linux_why")):
+                picked.addTest(t)
+    walk(tests)
+    if not picked.countTestCases():
+        raise RuntimeError("PP_TEST_LINUX=1: no test is marked @linux")
+    return picked
+
 
 def end_group(p):
     """SIGKILLs what is left of the process group of p, started with start_new_session=True."""
@@ -344,12 +385,14 @@ class TestListing(Base):
         self.assertTrue(text_at(16, 200))
         self.assertFalse(text_at(300, 540))  # the clock and battery are further right
 
+    @linux(LINUX_FS)
     def test_no_games(self):
         r = self.menu.go("wait\nsnap nogames\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("systems_ready count=0", r.stdout)
         self.keep("nogames", "03-no-games")
 
+    @linux(LINUX_FS)
     def test_empty_system_folder_is_hidden(self):
         os.makedirs(os.path.join(self.games, "Roms", "GBA"))
         touch(os.path.join(self.games, "Roms", "GB", "readme.txt"))
@@ -358,6 +401,7 @@ class TestListing(Base):
         r = self.menu.go("wait\nsnap sys\nquit\n")
         self.assertIn("systems_ready count=1", r.stdout)
 
+    @linux(LINUX_FS)
     def test_empty_subfolder_and_filter(self):
         touch(os.path.join(self.games, "Roms", "GBA", "Game.gba"))
         touch(os.path.join(self.games, "Roms", "GBA", "Game.srm"))
@@ -369,6 +413,7 @@ class TestListing(Base):
         self.keep("list", "04-folder-first")
         self.keep("empty", "05-empty-folder")
 
+    @linux(LINUX_FS)
     def test_long_names(self):
         d = os.path.join(self.games, "Roms", "GBA")
         touch(os.path.join(d, "A" * 180 + ".gba"))
@@ -381,6 +426,7 @@ class TestListing(Base):
         self.keep("long2", "07-long-name-2")
         self.keep("long3", "08-utf8")
 
+    @linux(LINUX_FS)
     def test_thousands_of_files(self):
         d = os.path.join(self.games, "Roms", "GBA")
         os.makedirs(d)
@@ -399,6 +445,7 @@ class TestListing(Base):
         self.assertEqual(self.pixels("big-left"), self.pixels("big-again"))
         self.keep("big-again", "11-5000-reentered")
 
+    @linux(LINUX_FS)
     def test_natural_sort_and_folders_first(self):
         d = os.path.join(self.games, "Roms", "GBA")
         for n in ("Game 10.gba", "Game 2.gba", "game 1.gba", "Zed.gba"):
@@ -427,6 +474,7 @@ class TestLaunch(Base):
     def events(self, stdout):
         return [line.split()[1] for line in stdout.splitlines() if len(line.split()) > 1]
 
+    @linux(LINUX_PROC)
     def test_launch_and_return_same_place(self):
         script = "waitall\npress A\nwait\npress DOWN\nsnap before\npress A\nsnap after\nquit\n"
         r = self.menu.go(script)
@@ -463,6 +511,7 @@ class TestLaunch(Base):
         self.assertIn(" menu_back ", text)
         self.assertIn("ra_first_frame", text)
 
+    @linux(LINUX_SYNC)
     def test_games_synced_once_after_each_game_with_the_menu_back(self):
         """One sync of GAMES (worker games_sync) per game, after the menu is drawn again and after the worker's other
         steps of the game's end (the log's flush). Its log line is a test boot's only."""
@@ -506,6 +555,7 @@ class TestLaunch(Base):
                                         "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = <mac>\n"
                                         "<6>[    9.0] lease of <ip> from <ip>\n")
 
+    @linux(LINUX_PROC)
     def test_ten_launches_in_a_row(self):
         script = "waitall\npress A\nwait\n" + "press A\npress DOWN\n" * 10 + "snap end\nquit\n"
         r = self.menu.go(script, timeout=60)
@@ -513,6 +563,7 @@ class TestLaunch(Base):
         self.assertEqual(self.events(r.stdout).count("game_exit"), 10)
         self.assertEqual(self.events(r.stdout).count("menu_back"), 10)
 
+    @linux(LINUX_PROC)
     def test_crash_shows_message_and_keeps_running(self):
         script = "waitall\npress A\nwait\npress A\nsnap crashed\npress DOWN\nsnap cleared\nquit\n"
         r = self.menu.go(script, env={"FAKE_RA_MODE": "crash"})
@@ -523,6 +574,7 @@ class TestLaunch(Base):
         logs = os.path.join(self.games, "PaperPlane", "logs")
         self.assertIn("retroarch-crash-0.txt", os.listdir(logs))
 
+    @linux(LINUX_PROC)
     def test_missing_runner(self):
         script = "waitall\npress A\nwait\npress A\nsnap failed\nquit\n"
         r = self.menu.go(script, env={"PP_RETROARCH": "/nonexistent/retroarch"})
@@ -643,6 +695,7 @@ class TestSystemsSettingsAndPower(Base):
         self.assertLess(out.index("host performance_on"), out.index("host audio_setup"))
         self.assertLess(out.index("host audio_setup"), out.index("host volume level="))
 
+    @linux(LINUX_FS)
     def test_every_system_listed_and_folders_made(self):
         for folder, ext in SYSTEMS.items():
             touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{ext}"))
@@ -666,6 +719,7 @@ class TestSystemsSettingsAndPower(Base):
         r = self.menu.go("wait\nwaitlog hardware_setup\nquit\n")  # logged after folders_created would be (worker.c)
         self.assertNotIn("folders_created", r.stdout)
 
+    @linux(LINUX_FS)
     def test_settings_page_changes_and_saves(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         script = ("wait\npress START\nsnap s0\n"
@@ -752,6 +806,7 @@ class TestSystemsSettingsAndPower(Base):
             self.keep("s", name + "-settings")
         self.assertIn("battery_first pct=100 status=full ac=-1 usb=1", r.stdout)  # 7.2: the charger is rk817-charger (USB)
 
+    @linux(LINUX_CLOCK)
     def test_battery_updates_while_running(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "clock=off\n")
@@ -1300,6 +1355,7 @@ def png(path, w, h, rgba):
                  chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+@linux(LINUX_HELPER)
 @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
 class TestMedia(Base):
     def setUp(self):
@@ -1838,6 +1894,7 @@ class TestScreensaver(Base):
                 return int(w[0])
         self.fail(f"no {event} in:\n{out}")
 
+    @linux(LINUX_HELPER)
     def test_full_screen_after_the_delay_and_another_key_closes_it(self):
         self.clip("Advance Wars")
         settings_file(self.games, "screensaver_s=10\nscreen_off_s=0\n")
@@ -1868,6 +1925,7 @@ class TestScreensaver(Base):
         with open(os.path.join(self.run_dir, "ra-env")) as fh:
             return dict(line.split("=", 1) for line in fh.read().splitlines() if "=" in line)
 
+    @linux(LINUX_HELPER)
     def test_a_starts_the_game_on_show_as_its_list_does(self):
         """A on the screensaver as A on the game in its list (main.c list_launch): its exit save resumed (list_resume),
         the key's confirm sound on the device kept open, and the key as the launch's (first_key, since_key_ms)."""
@@ -1909,6 +1967,7 @@ class TestScreensaver(Base):
         self.assertLess(out.index("switcher_close why=launch"), out.index(" game_launch "))
         self.assertEqual(self.pixels("home"), self.pixels("back"))
 
+    @linux(LINUX_HELPER)
     def test_clip_frames_wait_for_the_blank_before_any_key(self):
         """The screensaver may be the first thing to play after the start, with no key yet: its copies wait for the
         panel's blank as after a key; the start's frames before it still go at once (no card opened for it)."""
@@ -1974,6 +2033,7 @@ class TestScreensaver(Base):
         self.assertNotIn("screensaver_start", r.stdout)
         self.assertEqual(self.idle_steps(r.stdout)[-2:], ["host idle 1", "screen_off after_s=15"], r.stdout)
 
+    @linux(LINUX_HELPER)
     def test_next_clip_when_one_ends_never_the_same_twice_in_a_row(self):
         self.clip("Advance Wars")
         self.clip("Golden Sun")
@@ -1998,6 +2058,7 @@ class TestScreensaver(Base):
         self.assertNotIn("game_launch", r.stdout)
         self.assertEqual(self.pixels("home"), self.pixels("woke"))  # the systems page again, no screensaver
 
+    @linux(LINUX_HELPER)
     def test_sound_at_its_own_setting(self):
         """Screensaver sound with "Game video audio" off: its clips with sound, 1, 2 and 3 at 25, 50 and 100 % of the
         file's loudness (screensaver.h PP_SAVER_VOLUMES)."""
@@ -2786,6 +2847,7 @@ class TestRetroArchSettings(Base):
         self.assertNotIn("ra_config_saved", r.stdout)
         self.assertEqual(len(self.append_list()), 2)
 
+    @linux(LINUX_FS)
     def test_reset_asks_then_removes_everything(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         touch(self.saved(), b'video_driver = "vulkan"\n')
@@ -2812,6 +2874,7 @@ class TestRetroArchSettings(Base):
         self.keep("ask", "94-reset-ask")
         self.keep("done", "95-reset-done")
 
+    @linux(LINUX_PROC)
     def test_power_hold_one_sigterm_and_logged(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # Held, let go, held again while RetroArch is still saving: still one SIGTERM.
@@ -2825,6 +2888,7 @@ class TestRetroArchSettings(Base):
         self.assertIn("game_exit rc=0", r.stdout)
         self.assertRegex(r.stdout, r" game_stop after_ms=\d+ killed=0")
 
+    @linux(LINUX_PROC)
     def test_hung_retroarch_is_killed_after_5_s(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # No resume state and no switcher save asked for: the 5 s stop (TestResume and TestSwitcher: 20 s).
@@ -2845,6 +2909,7 @@ class TestRetroArchSettings(Base):
         self.assertEqual(consts.get("KILL_AFTER_MS"), "5000", consts)
         self.assertLess(int(consts["KILL_AFTER_MS"]), int(consts["KILL_AFTER_RESUME_MS"]))
 
+    @linux(LINUX_PROC)
     def test_base_power_off_during_a_game_sends_no_second_sigterm(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         r = self.go("waitall\npress A\nwait\npress A\nsleep 3000\nquit\n", env={"FAKE_RA_MODE": "baseterm"})
@@ -2922,6 +2987,7 @@ class TestResume(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r.stdout
 
+    @linux(LINUX_SYNC)
     def test_hold_saves_dark_and_powers_off(self):
         out = self.hold()
         self.assertIn("game_stop_poweroff reason=hold resume=1", out)
@@ -2949,6 +3015,7 @@ class TestResume(Base):
         self.assertFalse(os.path.exists(self.marker + ".tmp"))
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "resume-result")))
 
+    @linux(LINUX_SYNC)
     def test_next_start_goes_straight_back_into_the_game(self):
         self.hold()
         if os.path.exists(os.path.join(self.frames, "launching.fb")):
@@ -3020,6 +3087,7 @@ class TestResume(Base):
         self.assertEqual(self.resume_events(out), [])
         self.assertTrue(os.path.exists(self.marker))  # not even opened
 
+    @linux(LINUX_PROC)
     def test_normal_quit_and_the_base_s_sigterm_write_nothing(self):
         r = self.menu.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")  # the game ends by itself (F+Start)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -3108,6 +3176,7 @@ class TestResume(Base):
         self.assertFalse(os.path.exists(self.state))
         self.assertFalse(os.path.exists(self.marker))
 
+    @linux(LINUX_PROC)
     def test_a_crash_in_the_resumed_game_is_not_resumed_again(self):
         self.hold()
         out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "crash"})
@@ -3116,6 +3185,7 @@ class TestResume(Base):
         out = self.boot()
         self.assertEqual(self.resume_events(out), [])
 
+    @linux(LINUX_PROC)
     def test_a_retroarch_that_never_stops_is_killed_after_20_s_with_no_marker(self):
         r = self.menu.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 22000\nquit\n",
                          env={"FAKE_RA_MODE": "ignore"}, timeout=60)
@@ -3296,6 +3366,7 @@ class TestSwitcher(Base):
             text += f"game={path}\nsystem=GBA\nstate={state or 'none'}\nframe={name}\nplayed_at={1794571200 - i}\n"
         touch(self.list, text.encode())
 
+    @linux(LINUX_PROC)
     def test_every_exit_saves_the_state_and_the_frame(self):
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
         env = self.ra_env()
@@ -3479,6 +3550,7 @@ class TestSwitcher(Base):
         self.assertNotIn("load ", self.ra_args())
         self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")  # the game from its start (the list's Y too)
 
+    @linux(LINUX_FS)
     def test_dreamcast_exit_state_in_its_folder_and_a_resumes_it(self):
         """A Dreamcast game (an .m3u) on a card with no Bios/DC: the launch makes Bios/DC and names it as the system
         folder (systems.h PP_SYS_F_BIOS_FOLDER), its saves in Saves/DC and states in States/DC; nothing is copied
@@ -3818,6 +3890,7 @@ class TestSwitcher(Base):
         self.assertEqual((after[0]["state"], after[0]["frame"]), (self.state, "frame1.screen"))
         self.assertEqual(after[1]["game"], before[0]["game"])
 
+    @linux(LINUX_PROC)
     def test_a_power_hold_without_resume_saves_with_the_longer_stop(self):
         settings_file(self.games, "resume_game=off\n")
         out = self.go("waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
@@ -4018,6 +4091,7 @@ class TestWifi(WifiCase):
         self.go("wait\npress START\nsnap set\nquit\n")
         self.keep("set", "wifi-03-settings-row-off")
 
+    @linux(LINUX_SPAWN)
     def test_wifi_screen_on_scan_connect_wrong_password_forget(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="off")
@@ -4099,6 +4173,7 @@ class TestWifi(WifiCase):
         self.assertEqual(self.pixels("stuck"), self.pixels("stuck-a"), "A: the same message")
         self.assertNotEqual(self.pixels("settings"), self.pixels("stuck"))
 
+    @linux(LINUX_SPAWN)
     def test_key_presses_never_wait_for_ppwifi(self):
         # A slow ppwifi (its jobs take seconds) changes nothing for the keys.
         self.state(wifi="off")
@@ -4189,6 +4264,7 @@ class TestDiagLogs(Base):
         self.assertEqual(sorted(os.listdir(self.logs)), ["boot-00001.txt", "boot_count.txt", "retroarch-last.txt"])
         self.assertNotIn(" diag_", r.stdout)
 
+    @linux(LINUX_FS)
     def test_on_the_run_file_and_each_game_s_logs(self):
         self.settings("diagnostic_logs=on\n")
         # The worker copies the second game's log after menu_back: waited for, not left to the 300 ms.
@@ -4232,6 +4308,7 @@ class TestDiagLogs(Base):
         self.keep("off", "80-diag-logs-off")
         self.keep("on", "81-diag-logs-on")
 
+    @linux(LINUX_FS)
     def test_turned_off_the_run_file_goes_and_games_are_not_kept(self):
         self.settings("diagnostic_logs=on\n")
         general = [k for k in rows_with(V4_SETTINGS)[1:]]
@@ -4273,6 +4350,7 @@ class TestLogPrune(Base):
     def boots(self):
         return sorted(int(n[5:10]) for n in os.listdir(self.logs) if re.fullmatch(r"boot-\d{5}\.txt", n))
 
+    @linux(LINUX_FS)
     def test_after_the_first_flush_the_newest_100_stay(self):
         # The first flush comes 2 s after the systems are known; the prune follows it on the worker.
         r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
@@ -4647,6 +4725,7 @@ class TestNetapps(NetappsCase):
                 return st
             time.sleep(0.02)
 
+    @linux(LINUX_PROC)
     def test_frozen_for_the_game_then_continued_and_released(self):
         ts, st = self.service("ppts", "tailscaled"), self.service("ppsync", "syncthing")
         r = self.play({"FAKE_WATCH": f"{ts} {st}"}, calls=1)
@@ -4668,6 +4747,7 @@ class TestNetapps(NetappsCase):
         self.assertLess(launch, hold)
         self.assertLess(back, release)
 
+    @linux(LINUX_PROC)
     def test_a_pid_file_of_another_program_is_left_alone(self):
         other = self.service("ppsync", "bash")
         self.play({"FAKE_WATCH": f"{other}"})
@@ -4683,6 +4763,7 @@ class TestNetapps(NetappsCase):
         with open(os.path.join(self.run_dir, "held-seen")) as fh:
             self.assertTrue(fh.read().strip().isdigit())  # held all the same: a start during the game waits
 
+    @linux(LINUX_PROC)
     def test_a_start_held_back_during_the_game_is_released(self):
         os.makedirs(os.path.join(self.runs["ppnet"], "pending"))
         open(os.path.join(self.runs["ppnet"], "pending", "sync"), "w").close()
@@ -4968,6 +5049,7 @@ class TestNetappScreens(NetappsCase):
         self.assertNotEqual(self.pixels("offer"), self.pixels("accept-ask"))
         self.assertNotEqual(self.pixels("folders"), self.pixels("states-on"))  # the switch shows at once
 
+    @linux(LINUX_SPAWN)
     def test_quick_changes_wait_their_turn(self):
         dev = [(MAC, "1", "MacBook")]
         pid = self.sync_running(folders=[("paperplane-saves", "1", "Saves", "Saves")], devices=dev)
@@ -5146,6 +5228,7 @@ class TestFiles(Base):
             found.append("files-temp.txt")
         return found
 
+    @linux(LINUX_FS)
     def test_row_browse_sizes_free_space_and_back(self):
         touch(os.path.join(self.inbox, "Metroid Fusion (USA).gba"), b"m" * 1536)
         touch(os.path.join(self.inbox, "Docs", "readme.txt"), b"r")
@@ -5183,6 +5266,7 @@ class TestFiles(Base):
         self.assertNotIn("fsc", run_game)
         self.assertNotIn("files", run_game.lower())
 
+    @linux(LINUX_FS)
     def test_new_folder_rename_case_only_bad_name_and_clash(self):
         script = (FILES_OPEN + TO_INBOX +
                   "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap kb\n"                     # New folder
@@ -5209,6 +5293,7 @@ class TestFiles(Base):
         self.assertNotEqual(self.pixels("renamed"), self.pixels("clash"), "the clash is reported")
         self.assertTrue(self.warned("clash"))
 
+    @linux(LINUX_FS)
     def test_copy_with_progress_then_cancel(self):
         data = bytes(range(256)) * (BIG // 256)
         touch(os.path.join(self.inbox, "Metroid.gba"), data)
@@ -5239,6 +5324,7 @@ class TestFiles(Base):
         self.assertTrue(m, out)
         self.assertLess(int(m[-1][0]), 300, m)  # bound: no key waited for one of the copy's 300 ms pieces
 
+    @linux(LINUX_FS)
     def test_game_list_box_art_and_systems_follow_a_copy(self):
         touch(os.path.join(self.inbox, "Metroid.gba"), b"m" * 2000)
         touch(os.path.join(self.inbox, "boxart", "Metroid.png"), b"not really a png")
@@ -5269,6 +5355,7 @@ class TestFiles(Base):
         # The new game is first in the list, where the selection stayed: A plays it.
         self.assertRegex(out, r"game_launch system=GBA core=\S+ rom=\S+/Roms/GBA/Metroid.gba")
 
+    @linux(LINUX_FS)
     def test_a_new_system_appears_and_an_emptied_one_goes(self):
         touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
         # Mario into Roms/NES (its row in Roms/): NES joins the systems list.
@@ -5287,6 +5374,7 @@ class TestFiles(Base):
         self.assertIn("files_delete path=Roms/GBA/Zelda.gba items=1", r.stdout)
         self.assertIn("files_lists renewed=1 systems=1 was=2", r.stdout)
 
+    @linux(LINUX_FS)
     def test_move_and_delete_with_confirmation(self):
         touch(os.path.join(self.inbox, "Old.gba"), b"o" * 10)
         for rel in ("Dir/x.gba", "Dir/sub/y.gba"):
@@ -5314,6 +5402,7 @@ class TestFiles(Base):
                           ("ask-dir", "files-43-delete-folder-ask"), ("dir-gone", "files-44-folder-deleted")):
             self.keep(snap, png)
 
+    @linux(LINUX_FS)
     def test_protected_folders_are_refused(self):
         touch(os.path.join(self.inbox, "x.gba"), b"x")
         script = (FILES_OPEN + "press DOWN\npress DOWN\npress DOWN\npress Y\nsnap roms-actions\n"   # Roms
@@ -5342,6 +5431,7 @@ class TestFiles(Base):
                           ("paperplane", "files-52-paperplane-read-only"), ("pp-paste", "files-53-paste-refused")):
             self.keep(snap, png)
 
+    @linux(LINUX_FS)
     def test_fat_limits_too_big_no_space_and_copy_beside(self):
         with open(os.path.join(self.inbox, "Big.iso"), "wb") as fh:
             fh.truncate(4 * 1024 ** 3 + 1)  # sparse: one byte over what FAT32 holds
@@ -5408,6 +5498,7 @@ class TestFiles(Base):
         self.assertLess(done, out.index("screen_off after_s=30"), "not before the copy ended")
         self.assertLess(out.index("note host idle 30"), out.index("screen_off after_s=30"))
 
+    @linux(LINUX_FS)
     def test_power_off_during_a_copy_removes_the_partial_file(self):
         out = self.term_during(self.copy_big_script("sleep 8000\nquit\n"))
         m = re.search(r"files_abort job=copy stopped=1 result=cancelled waited_ms=(\d+)", out)
@@ -5479,6 +5570,7 @@ class TestFiles(Base):
                           ("kb-utf8", "files-74-rename-cursor-utf8")):
             self.keep(snap, png)
 
+    @linux(LINUX_FS)
     def test_marks_copy_move_delete_several(self):
         for name, size in (("a.gba", 100), ("b.gba", 200), ("c.gba", 300), ("Dir/x.gba", 10)):
             touch(os.path.join(self.inbox, name), b"i" * size)
@@ -5571,6 +5663,7 @@ class TestFiles(Base):
         return (FILES_OPEN + TO_INBOX + "press Y\n" + "press DOWN\n" * 7 + "press A\npress Y\npress A\n" + INBOX_TO_GBA +
                 "press START\n" + after)
 
+    @linux(LINUX_FS)
     def test_cancel_in_the_middle_of_a_batch(self):
         # 1.gba takes one slowed chunk (0.3 s), 2.gba five: once the first is done, the second is under way.
         r = self.go(self.batch_script("waitlog files_copy path=Inbox/1.gba\nsnap progress\npress B\nsnap cancelling\nwaitfiles\n"
@@ -5612,6 +5705,7 @@ class TestFiles(Base):
         self.assertFalse(os.path.exists(os.path.join(self.gba, "3.gba")))
         self.assertEqual(self.leftovers(), [])
 
+    @linux(LINUX_FS)
     def test_info_on_a_file_a_big_folder_and_a_protected_one(self):
         settings_file(self.games, "time_zone=Europe/Paris\nclock=24\n")
         game = os.path.join(self.inbox, "Zelda - The Minish Cap.gba")
@@ -5661,6 +5755,7 @@ class TestFiles(Base):
         for snap, png in (("selected", "files-93-one-selected"), ("selected-actions", "files-94-selected-actions")):
             self.keep(snap, png)
 
+    @linux(LINUX_FS)
     def test_folder_into_itself_says_copy_or_move(self):
         """A folder pasted into itself: "Can't copy..." for a copy, "Can't move..." for a move; in a
         batch the skip reason is "Into itself" for both."""
@@ -5810,6 +5905,7 @@ class TestFiles(Base):
         for text in found:
             self.assertLessEqual(len(text), 57, text)
 
+    @linux(LINUX_FS)
     def test_stale_temporary_files_go_when_files_opens(self):
         touch(os.path.join(self.inbox, ".pp-tmp-0000abcd", "part.gba"), b"p")
         touch(os.path.join(self.games, "PaperPlane", "files-temp.txt"), b"copy\tInbox/.pp-tmp-0000abcd\n")
@@ -5893,6 +5989,7 @@ class TestXfer(WifiCase):
         r = self.go("waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nsleep 300\nquit\n")
         self.assertNotIn("xfer_screen open", r.stdout)
 
+    @linux(LINUX_SPAWN)
     def test_open_starts_shows_and_back_stops(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
         r = self.go(XFER_ON + "snap xfer-on\npress B\nwaitlog xfer_cmd word=stop\nwaitlog xfer_screen close\nsnap xfer-closed\nquit\n",
@@ -5997,6 +6094,7 @@ class TestXfer(WifiCase):
         self.assertLess(out.index("xfer_screen close why=sleep"), out.index("host wifi suspend"))
         self.assertEqual(self.xcalls(), ["start", "stop"])
 
+    @linux(LINUX_SPAWN)
     def test_menu_exit_stops_it(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
         r = self.go(XFER_ON + "down POWER\nsleep 1500\nup POWER\npress A\nsleep 300\nquit\n")
@@ -6110,6 +6208,7 @@ class TestUpdate(Base):
         r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n", env={"PP_PPUPDATE": self.fake + "-none"})
         self.assertNotIn("update", settings_rows(r.stdout))
 
+    @linux(LINUX_SPAWN)
     def test_each_check_result_and_back(self):
         """The check runs at each opening, the menu drawing meanwhile (an empty body until it answers); each answer has its
         message; B goes back to Settings on the row."""
@@ -6156,6 +6255,7 @@ class TestUpdate(Base):
         self.assertIn("update_install result=error error=reflash", r.stdout)
         self.assertIn("update_shows_host text=Reflash needed hints=B Back", r.stdout)
 
+    @linux(LINUX_SPAWN)
     def test_install_progress_then_restart(self):
         """A on the file found: ppupdate install with the path as one argument (spaces kept), its progress shown, keys and
         Power doing nothing meanwhile, then Restarting and PaperPlane's reboot request."""
@@ -6425,6 +6525,7 @@ class TestUpdateOnline(WifiCase):
             if result == "error nospace":
                 self.keep("screen", "96-update-no-space")
 
+    @linux(LINUX_SPAWN)
     def test_b_stops_them(self):
         """B during the online check or the download: SIGTERM, the partial file kept, the screen back as before; the next
         Download starts again."""
@@ -6448,6 +6549,7 @@ class TestUpdateOnline(WifiCase):
         self.assertEqual(self.shows(r.stdout)[-1], ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS))
         self.assertNotIn("update_screen close why=back", r.stdout)
 
+    @linux(LINUX_SPAWN)
     def test_sleep_and_power_off_stop_a_download(self):
         """Power is not held back: a sleep stops the download first (the screen back on Download after the wake), and
         powering off stops it at the menu's end."""
@@ -7085,6 +7187,7 @@ class TestWifiFastUpdate(WifiCase):
     def fast(self, out):
         return ms_lines(out, "host wifi_fast_read")
 
+    @linux(LINUX_CLOCK)
     def test_on_and_not_connected_noticed_within_half_a_second(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="on", link="SCANNING", connected="0")
@@ -7125,6 +7228,7 @@ class TestWifiFastUpdate(WifiCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.fast(r.stdout), [])
 
+    @linux(LINUX_CLOCK)
     def test_at_most_the_bound_then_the_5_s_readings(self):
         self.state(wifi="on", link="SCANNING", connected="0")
         r = self.go("wait\nsleep 3000\nquit\n", env={"PP_WIFI_FAST_FOR_MS": "1000"})
@@ -7804,6 +7908,7 @@ class TestFont(Base):
         with open(self.settings_path) as fh:
             return fh.read()
 
+    @linux(LINUX_MMAP)
     def test_each_font_is_mapped_before_the_first_screen(self):
         """font=<font>: its file mapped once (its size as fonts/cellfonts.json pins it), by the worker before the
         settings are handed to the screens, and no other file (font=classic: none); the home screen, a game list with
@@ -8021,6 +8126,7 @@ class TestLanguages(PickerCase):
         self.assertIn(" language_list shown=0\n", r.stdout)
         self.assertIn(" theme_picker shown=1 ", r.stdout)
 
+    @linux(LINUX_MMAP)
     def test_chinese_maps_the_glyph_file_once(self):
         """Chinese saved: its catalogue read before the first screen, the glyph file mapped once, when the first Chinese
         text is drawn; the home screen and Settings differ from English's. With no glyph file: the text in Chinese
@@ -8184,6 +8290,7 @@ class TestTheme(Base):
                 self.assertNotIn(word, r.stdout, text)
             self.assertEqual(self.launched(r), "GBA")
 
+    @linux(LINUX_STACK)
     def test_keys_open_and_launch(self):
         settings_file(self.games, "theme=art-book-next\n")
         # Right: the next system; Left from the first goes round to Settings; Up/Down do nothing.
@@ -8257,6 +8364,7 @@ class TestTheme(Base):
         self.go(script)
         self.assertEqual(self.pixels("list"), with_blank)
 
+    @linux(LINUX_STACK)
     def test_a_bad_theme_file_gives_the_list(self):
         settings_file(self.games, "theme=art-book-next\n")
         r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\npress DOWN\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
@@ -8309,6 +8417,7 @@ class TestTheme(Base):
             self.assertEqual(self.pixels("list"), hangar, name)
             shutil.rmtree(d)
 
+    @linux(LINUX_STACK)
     def test_pixel_draws_from_its_folder(self):
         """Pixel (the row view): its pack and values after the settings, never before the first frame; one pack for the
         screen's size with the background, every entry's icons and the fonts in it; nothing missing."""
@@ -8338,6 +8447,7 @@ class TestTheme(Base):
         r = self.go("waitall\nwaittheme\npress L1\npress L1\nwaittheme\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
         self.assertEqual(self.launched(r), "SNES")  # Left from the first: Settings, then the last system
 
+    @linux(LINUX_STACK)
     def test_switching_carousel_themes_in_settings(self):
         """Pixel, then Settings > Theme one Left to Art Book Next: Pixel's folder let go and Art Book Next's read, its
         screen as a start with it saved draws it; Right again: Pixel's, as before."""
@@ -8514,6 +8624,7 @@ class TestTheme(Base):
         self.assertEqual(kinds[-1:], ["anim"], runs)
         self.assertTrue(kinds[:-1] and set(kinds[:-1]) == {"fadein"}, runs)
 
+    @linux(LINUX_FS)
     def test_the_count_is_the_games_in_every_folder_not_the_folders(self):
         """"N games" counts the games the lists show, in the system's folder and every folder under it; folders,
         media folders, hidden names and other files are not counted. A system without folders is counted from its
@@ -8570,6 +8681,7 @@ def share(panel, rgb):
     return sum(1 for i in range(0, len(panel), 4) if panel[i:i + 3] == want) / n
 
 
+@linux(LINUX_THEMEC)
 class TestCommunityThemes(Base):
     """Community themes (src/features/themes_dir.h): a theme's source folder in GAMES/PaperPlane/themes/<id>/ is listed
     in Settings > Theme after the built-in themes; choosing it builds it with ppthemec for this screen's size into
@@ -9007,6 +9119,7 @@ class TestButtonSounds(Base):
         self.assertIn("uisound_close why=sleep", out)
         self.assertLess(out.index("uisound_close why=sleep"), out.index("host sleep"))
 
+    @linux(LINUX_HELPER)
     @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
     def test_a_preview_sound_has_the_device_first(self):
         """Game video audio On: before the clip with sound is asked for, the keys' device is closed, and no key
@@ -9216,6 +9329,7 @@ class TestShelf(Base):
 
     # ---- the cover cache ----
 
+    @linux(LINUX_HELPER)
     def test_covers_are_made_from_the_selected_game_outwards(self):
         """The folder's covers are made one at a time, the selected game's first, then outwards both ways; a game
         without box art gets no file. The .ppc files are under Cache/Covers/<size folder>/<system>/, the game's path
@@ -9258,6 +9372,7 @@ class TestShelf(Base):
         self.assertEqual(head[:8], b"PPCOVR1\0")
         self.assertEqual(struct.unpack_from("<QQII", head, 8), (src.st_size, int(src.st_mtime), 0, 0))
 
+    @linux(LINUX_HELPER)
     def test_a_big_folder_reads_the_covers_on_screen_the_selected_first(self):
         """A folder of more games than the covers held in memory: once its covers are made, a new start reads only the
         covers on screen and a few past its edges (never the whole folder), the selected game's first; every cover on
@@ -9277,6 +9392,7 @@ class TestShelf(Base):
         self.assertTrue(all(abs(n - 30) <= 12 or n <= 12 for n in near), near)  # the first screen (Game 00) and the last
         self.assertLess(len(set(last)), 40, last)
 
+    @linux(LINUX_HELPER)
     def test_another_folder_before_the_covers_are_read_leaves_nothing_waiting(self):
         """Reads asked for and not yet made when another folder is opened (a slow card) are dropped with it: the new
         folder's covers are read and the Shelf settles."""
@@ -9291,6 +9407,7 @@ class TestShelf(Base):
         reads = [ln for ln in self.lines(out, "cover_read") if "/NES/" in ln]
         self.assertTrue(reads and "state=ready" in reads[-1], out)
 
+    @linux(LINUX_HELPER)
     def test_a_masked_frame_cuts_its_covers_in_a_folder_of_its_own(self):
         """A frame with a mask (the test theme's PSP: a round window): its covers are made cut by the mask, in a size
         folder named with the mask's hash, so a changed mask makes a new folder; the mask goes to the helper as a file
@@ -9324,6 +9441,7 @@ class TestShelf(Base):
         self.assertEqual(head[:8], b"PPCOVR1\0")
         return struct.unpack_from("<Q", head, 8)[0]
 
+    @linux(LINUX_HELPER)
     def test_label_scans_first_then_box_art_in_a_folder_of_their_own(self):
         """shelf.cover.source = label, boxart: a game's label scan (labels/) makes its cover, else its box art, else
         none (the default label); those covers go in a size folder named with the source, so the same window from box
@@ -9363,6 +9481,7 @@ class TestShelf(Base):
         self.go(self.open_system({"GBA"}, "GBA") + "quit\n")
         self.assertEqual(self.stamp_of(f"{folder}/GBA/Beta.ppc"), b_label)
 
+    @linux(LINUX_HELPER)
     def test_label_scans_as_large_as_the_window_allows_and_centred(self):
         """A label scan smaller than its window is scaled up to the largest size that fits it, its shape kept, and is
         drawn centred in the window, also where the entry's anchor (top) crops its box art from the top."""
@@ -9468,6 +9587,7 @@ class TestShelf(Base):
                 out.append(out[-off])
         return struct.unpack_from("<I", out, 4 * (y * w + x))[0]
 
+    @linux(LINUX_HELPER)
     def test_bare_covers_keep_their_transparency(self):
         """A bare (natural) system's disc scan with clear corners and a hole: its cover keeps them (premultiplied alpha,
         a size folder marked "-a"), is read and drawn; box art stays opaque."""
@@ -9518,6 +9638,7 @@ class TestShelf(Base):
                                for n in ns)
         return sizes
 
+    @linux(LINUX_HELPER)
     def test_damaged_pictures_replaced_pictures_damaged_covers_and_usage(self):
         """A picture that cannot be decoded gets a header-only file ("no picture") and is not tried again; a picture
         replaced under the same name, and a damaged .ppc, are made again at the next visit; usage.txt holds the bytes
@@ -9588,6 +9709,7 @@ class TestShelf(Base):
         shutil.rmtree(self.covers)
         return folder
 
+    @linux(LINUX_FS)
     def test_the_limit_removes_old_size_folders_then_old_systems_never_the_open_one(self):
         """Over the limit (PP_COVERS_LIMIT_MB on the host): whole size folders not in use go first, the oldest first;
         then in the folder in use, whole system folders by their oldest "opened", never the system on show."""
@@ -9614,6 +9736,7 @@ class TestShelf(Base):
         self.assertLessEqual(sum(self.usage().values()), 1 << 20)
         self.assertNotIn("cover_cache_full", out)
 
+    @linux(LINUX_FS)
     def test_a_size_folder_made_this_session_is_not_taken_for_the_oldest(self):
         """A system's first visit writes its "opened": the size limit's pass then takes the folder last opened long
         ago, not the one just made."""
@@ -9631,6 +9754,7 @@ class TestShelf(Base):
         self.assertNotIn(f"removed={gba}", out)
         self.assertTrue(os.path.isfile(os.path.join(self.covers, gba, "GBA", "Alpha.ppc")))
 
+    @linux(LINUX_FS)
     def test_over_the_limit_with_only_the_open_system_the_cache_settles(self):
         """The open system's folder alone over the limit: nothing can go, one line says so, and the cache goes quiet
         (the next write tries again)."""
@@ -9651,6 +9775,7 @@ class TestShelf(Base):
         self.assertLess(len(full), 6, out)
         self.assertTrue(os.path.isfile(os.path.join(self.covers, folder, "GBA", "Alpha.ppc")))
 
+    @linux(LINUX_FS)
     def test_files_deleting_or_renaming_a_game_or_its_picture_removes_its_cover(self):
         """Files changes under Roms: the cover of a game deleted or renamed, or of a picture deleted, goes; the others
         stay."""
@@ -9676,6 +9801,7 @@ class TestShelf(Base):
         self.assertEqual(self.usage(), self.on_disk())
         del folder
 
+    @linux(LINUX_HELPER)
     def test_leaving_the_folder_drops_its_queue(self):
         """Back out of a folder while its covers are being made: the job under way ends, no other starts; the next
         visit carries on."""
@@ -9698,6 +9824,7 @@ class TestShelf(Base):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy(src, dst)
 
+    @linux(LINUX_HELPER)
     def test_nothing_of_the_cache_runs_while_a_game_runs(self):
         """A launch while covers are being made: from the launch to the menu's return no cover is read, checked or
         made; the folder's covers carry on after the game."""
@@ -9774,6 +9901,7 @@ class TestShelf(Base):
         med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
         self.assertLessEqual(med(spawn_motion[:3]), med(spawn_fade[:3]) + 30, (spawn_motion, spawn_fade))
 
+    @linux(LINUX_NICE)
     def test_the_eject_plays_after_the_game_and_any_key_ends_it(self):
         """shelf.return = eject (GBA): the menu's first frames after the game show the cart rising out of the slot
         (held part way here), then any key puts the row at rest; PS (return none) comes back at rest."""
@@ -9808,6 +9936,7 @@ class TestShelf(Base):
         d = order.index(b) - order.index(a)
         return ("press DOWN\n" * d if d > 0 else "press UP\n" * -d) + "press A\n"
 
+    @linux(LINUX_STACK)
     def test_a_folder_opened_again_has_its_covers_at_its_first_frame(self):
         """Back in GBA after NES: every cover GBA's first frame shows is in memory (no default label, no fade: the same
         picture as once settled); the first visits had none."""
@@ -9825,6 +9954,7 @@ class TestShelf(Base):
         self.assertEqual(self.field(opens[2], "in_memory"), on)
         self.assertEqual(self.pixels("first"), self.pixels("settled"))
 
+    @linux(LINUX_STACK)
     def test_the_covers_on_screen_when_a_folder_was_left_outlast_a_long_scroll_elsewhere(self):
         """With little room (PP_COVERS_KEEP_MB), a scroll through a big folder lets go of its own covers that went by,
         not of the covers GBA showed when it was left: back in GBA they are all in at its first frame."""
@@ -9840,6 +9970,7 @@ class TestShelf(Base):
         self.assertEqual(self.field(opens[2], "in_memory"), self.field(opens[2], "on_screen"))
         self.assertGreater(len([ln for ln in self.lines(out, "cover_read") if "/NES/" in ln]), 12) # the scroll read its covers
 
+    @linux(LINUX_STACK)
     def test_over_the_room_the_oldest_folder_s_covers_go_first(self):
         """With room for a few covers only, after six folders of one game each: the first folder's cover is gone (read
         again at its first frame), the last folder's is still in."""
@@ -9960,6 +10091,7 @@ class TestShelf(Base):
                 out[os.path.relpath(p, root)] = (st.st_size, st.st_mtime_ns)
         return out
 
+    @linux(LINUX_HELPER)
     def test_the_home_carts_show_the_games_their_lists_open_on(self):
         """home.cart.label = game (Cart): each home cart shows its landing game's label, its cover made for it when
         missing (the games' folders unchanged); with the cache's jobs held (PP_COVERS_HOLD), the plain carts. Back from a
@@ -9978,6 +10110,7 @@ class TestShelf(Base):
         self.assertEqual(self.tree_of(os.path.join(self.games, "Roms")), before)
         self.keep("labelled", "shelf-07-home-labels")
 
+    @linux(LINUX_HELPER)
     def test_the_home_makes_exactly_its_missing_landing_covers(self):
         """The home's carts ask the cover cache as the Shelf does: on a card without covers, the landing game of each cart
         on screen (GBA, NES) gets its cover made by the media helper, a job each (home=1), in the size folder the Shelf
@@ -10005,6 +10138,7 @@ class TestShelf(Base):
         self.assertEqual({k: v for k, v in self.tree_of(self.covers).items() if not k.endswith("opened")},
                          {k: v for k, v in before.items() if not k.endswith("opened")})
 
+    @linux(LINUX_HELPER)
     def test_a_cart_leaving_the_screen_drops_its_job(self):
         """Ten systems with box art, no covers, the helper held back (GATED_HELPER): at the home's first screen the
         selected cart's job is under way and its neighbours' wait (Game Boy Color on its right, Game Gear on its left);

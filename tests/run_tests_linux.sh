@@ -1,9 +1,10 @@
 #!/bin/sh
-# The same tests on arm64 Linux with musl, against a static build: the libc of the device
-# binary, which the Mac run does not exercise.
+# The tests whose behaviour can differ on arm64 Linux with musl, against a static build: the libc and the kernel of the
+# device binary, which the Mac run does not exercise.
 #   sh tests/run_tests_linux.sh              every part below, in order
 #   sh tests/run_tests_linux.sh build        make unit, the host build and the theme converter with musl, and the shim
-#   sh tests/run_tests_linux.sh menu [K N]   tests/test_menu.py against the musl build; K N: only shard K of N
+#   sh tests/run_tests_linux.sh menu [K N]   tests/test_menu.py's tests marked @linux (PP_TEST_LINUX=1: what they go
+#                                            through, at its LINUX_* reasons) against the musl build; K N: only shard K of N
 #                                            (0-based; PaperPlane's tools/run_suites.py shares out its tests, by
 #                                            the times in PP_SUITE_TIMES, a times.json of the runner's, if set)
 #   sh tests/run_tests_linux.sh device       tests/test_device_path.py, the real device sources through the shim
@@ -45,7 +46,7 @@ if j["name"] == "test_menu").get("exclude", [])))')
 	fi
 	docker run --rm --name "pp-menu-test-linux-$id" --platform linux/arm64 -v "$PWD":/repo -w /tmp \
 	  -e PP_MENU_BIN=/repo/out/host-musl/pp-menu-host -e PP_THEMEC_BIN=/repo/out/host-musl/ppthemec -e PP_TEST_FRAMES=/tmp/frames \
-	  -e PP_MEDIA_BIN=/repo/out/device/pp-media -e PP_TEST_MEDIA=/repo/out/testmedia "$@"
+	  -e PP_MEDIA_BIN=/repo/out/device/pp-media -e PP_TEST_MEDIA=/repo/out/testmedia -e PP_TEST_LINUX=1 "$@"
 }
 
 device() {
