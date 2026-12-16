@@ -767,6 +767,34 @@ msgid "A Yes     B No"
 msgstr "A 是     B 否"
 
 #: src/core/ui.c
+msgid "Can't open theme"
+msgstr "无法打开主题"
+
+#: src/core/ui.c
+msgid "Can't open theme (Update PaperPlane)"
+msgstr "无法打开主题（请更新PaperPlane）"
+
+#: src/core/ui.c
+msgid "Can't open theme (Low contrast)"
+msgstr "无法打开主题（文字看不清）"
+
+#: src/core/ui.c
+msgid "Can't open theme (Doesn't fit screen)"
+msgstr "无法打开主题（不适配此屏幕）"
+
+#: src/core/ui.c
+msgid "Can't open theme (Too large)"
+msgstr "无法打开主题（文件过大）"
+
+#: src/core/ui.c
+msgid "Can't open theme (Read error)"
+msgstr "无法打开主题（读取错误）"
+
+#: src/core/ui.c
+msgid "Can't open theme (Damaged file)"
+msgstr "无法打开主题（文件有误）"
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "自动设置时间"
 
@@ -869,10 +897,6 @@ msgstr "通过Wi-Fi下载"
 #: src/core/ui.c
 msgid "Preparing..."
 msgstr "准备中..."
-
-#: src/core/ui.c
-msgid "Can't open theme"
-msgstr "无法打开主题"
 
 #: src/core/ui.c
 #, c-format

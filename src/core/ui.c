@@ -286,6 +286,19 @@ static int layout_check(char *why, size_t whylen)
 	return 0;
 }
 
+/* The Theme row's hint when the converter refused a theme, by its reason (themes_dir.h enum pp_tdir_reason). One that
+ * does not fit the hint line (at Large text on the narrower screens) gives way to the plain hint, which always fits
+ * (settings_check), so these never change the step Settings is drawn at. */
+static const char *const REFUSED_HINTS[TDIR_WHY_COUNT] = {
+	[TDIR_WHY_OTHER] = N_("Can't open theme"),
+	[TDIR_WHY_FORMAT] = N_("Can't open theme (Update PaperPlane)"),
+	[TDIR_WHY_CONTRAST] = N_("Can't open theme (Low contrast)"),
+	[TDIR_WHY_LAYOUT] = N_("Can't open theme (Doesn't fit screen)"),
+	[TDIR_WHY_SIZE] = N_("Can't open theme (Too large)"),
+	[TDIR_WHY_READ] = N_("Can't open theme (Read error)"),
+	[TDIR_WHY_DAMAGED] = N_("Can't open theme (Damaged file)"),
+};
+
 /* Settings: every label left of the value column; the values that are always the same, whole; the
  * hints whole on their line. */
 static int settings_check(char *why, size_t whylen)
@@ -3107,26 +3120,35 @@ static void draw_set_value(int y, const char *text, int selected, pp_px col)
 	}
 	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, ROLE.selected_row);
 }
-/* The Theme row's hint for a community theme chosen: "Preparing..." while its build is made, "Can't open theme" when it
- * was refused (or its pack is, once its build has been checked this run: a build missing at the start is made when the
- * menu is idle), none otherwise. Host builds log each change (tests). */
+/* The Theme row's hint for a community theme chosen: "Preparing..." while its build is made, "Can't open theme" with
+ * the converter's reason when it was refused (without one when its pack is refused, once its build has been checked
+ * this run: a build missing at the start is made when the menu is idle), none otherwise. Host builds log each change
+ * (tests). */
 static const char *theme_hint(void)
 {
 	const char *id = ui.set->theme, *hint = NULL, *word = "none";
+	int why = TDIR_WHY_OTHER;
 	if (!pp_theme_is_builtin(id) && !pp_theme_absent(id) && !g_on_tv) {
 		if (pp_tdir_building(id)) {
 			hint = T("Preparing...");
 			word = "preparing";
 		} else if (!pp_tdir_preparing(id) &&
 		           (pp_tdir_refused(id) || (g_tdir_idle_done && pack_state_of(pp_theme_dir(id)) == CR_REFUSED))) {
-			hint = T("Can't open theme");
+			why = pp_tdir_refused_reason(id);
+			hint = pp_tr(REFUSED_HINTS[why]);
+			if (!pp_layout_cols_fit(hint, FOOT_COLS - HINT_COLS)) hint = pp_tr(REFUSED_HINTS[TDIR_WHY_OTHER]);
 			word = "refused";
 		}
 	}
 #ifdef PP_HOST
 	static const char *logged;
-	if (word != logged) pp_log_event("theme_hint_host", "hint=%s id=%s", word, id);
+	static int logged_why;
+	if (word != logged || why != logged_why) {
+		if (why != TDIR_WHY_OTHER) pp_log_event("theme_hint_host", "hint=%s id=%s why=%s", word, id, pp_tdir_reason_word(why));
+		else pp_log_event("theme_hint_host", "hint=%s id=%s", word, id);
+	}
 	logged = word;
+	logged_why = why;
 #else
 	(void)word;
 #endif
@@ -3738,8 +3760,10 @@ int pp_ui_themes_poll(void)
 	int any = 0;
 	while (pp_tdir_poll(&d)) {
 		any = 1;
-		if (pp_testlog && (d.result == TDIR_BUILT || d.result == TDIR_REFUSED))
-			pp_log_event("theme_build", "id=%s ms=%d ok=%d exit=%d", d.id, d.ms, d.result == TDIR_BUILT, d.exit);
+		if (pp_testlog && d.result == TDIR_BUILT)
+			pp_log_event("theme_build", "id=%s ms=%d ok=1 exit=%d", d.id, d.ms, d.exit);
+		else if (pp_testlog && d.result == TDIR_REFUSED)
+			pp_log_event("theme_build", "id=%s ms=%d ok=0 exit=%d why=%s", d.id, d.ms, d.exit, pp_tdir_reason_word(d.reason));
 		else if (pp_testlog && d.result == TDIR_CURRENT)
 			pp_log_event("theme_check", "id=%s ms=%d current=1", d.id, d.ms);
 		if (!ui.set || strcmp(d.id, ui.set->theme) || d.result == TDIR_STOPPED) continue; /* another theme's, or ended */

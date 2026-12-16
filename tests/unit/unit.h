@@ -62,6 +62,7 @@ void test_settings_theme_saved(void);
 void test_tdir_name_scan(void);
 void test_tdir_sort(void);
 void test_tdir_stamp(void);
+void test_tdir_reason(void);
 void test_tdir_list(void);
 void test_themev2(void);
 void test_themev2_hangar(void);

@@ -38,6 +38,7 @@ int main(void)
 	test_tdir_name_scan();
 	test_tdir_sort();
 	test_tdir_stamp();
+	test_tdir_reason();
 	test_tdir_list();
 	test_themev2();
 	test_themev2_hangar();

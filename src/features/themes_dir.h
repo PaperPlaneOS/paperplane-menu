@@ -57,6 +57,16 @@ const char *pp_tdir_stamp_head(void);
  * differs or is gone. */
 int pp_tdir_stamp_current(const char *stamp, size_t len, const char *src, pp_tdir_stat_fn st);
 
+/* Why the converter refused a theme, as the Theme row's hint says it: the first line of the errors.txt it wrote,
+ * "reason: <word>" (the converter's R_* words: format, contrast, layout, size, read), or that it ended on a signal (a
+ * picture it could not decode safely). TDIR_WHY_OTHER: anything else (no line, another word, no start). */
+enum pp_tdir_reason { TDIR_WHY_OTHER, TDIR_WHY_FORMAT, TDIR_WHY_CONTRAST, TDIR_WHY_LAYOUT, TDIR_WHY_SIZE, TDIR_WHY_READ,
+                      TDIR_WHY_DAMAGED, TDIR_WHY_COUNT };
+/* The reason in the first len bytes of an errors.txt (its first line, "reason: <word>"). */
+int pp_tdir_reason_of(const char *text, size_t len);
+/* The reason as a word, for the log: "other", "format" ... "damaged". */
+const char *pp_tdir_reason_word(int reason);
+
 /* ---- listing ---- */
 
 /* Settings opens: the community themes on the card, sorted (pp_tdir_sort). */
@@ -85,6 +95,7 @@ struct pp_tdir_done {
 	char id[PP_THEME_ID_MAX + 1];
 	int result; /* enum pp_tdir_result */
 	int exit;   /* the converter's exit status, -signal for a signal, -1000 when it could not start; 0 when not run */
+	int reason; /* TDIR_REFUSED: enum pp_tdir_reason */
 	int ms;     /* from the job's start to its end */
 };
 /* The build of a community theme at w x h: checked and, where needed, made. A request for another theme ends the job
@@ -97,6 +108,8 @@ int pp_tdir_preparing(const char *id);
 int pp_tdir_building(const char *id);
 /* 1 when the theme's last build this run was refused, until it is prepared again. */
 int pp_tdir_refused(const char *id);
+/* Why it was (enum pp_tdir_reason); TDIR_WHY_OTHER when it was not. */
+int pp_tdir_refused_reason(const char *id);
 /* A job's end, oldest first: 1 with *d filled, 0 when none is waiting. UI thread. */
 int pp_tdir_poll(struct pp_tdir_done *d);
 /* Any job under way ends (the converter killed) and a request waiting is dropped. Never waits. */

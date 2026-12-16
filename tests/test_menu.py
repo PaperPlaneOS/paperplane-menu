@@ -8669,6 +8669,9 @@ echo "--" >> "$PAPERPLANE_RUN/themec-args"
 if [ -n "$FAKE_THEMEC_HOLD" ]; then
   i=0; while [ ! -e "$PP_FRAMES/$FAKE_THEMEC_HOLD.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done
 fi
+if [ -n "$FAKE_THEMEC_SIGNAL" ]; then
+  for a in "$@"; do case $a in */"$FAKE_THEMEC_SIGNAL") kill -s SEGV $$ ;; esac; done
+fi
 exec "$FAKE_THEMEC_REAL" "$@"
 """
 CHARCOAL = 0x101419  # Hangar - List's background (src/features/theme.c pp_palettes[0])
@@ -8686,7 +8689,7 @@ class TestCommunityThemes(Base):
     """Community themes (src/features/themes_dir.h): a theme's source folder in GAMES/PaperPlane/themes/<id>/ is listed
     in Settings > Theme after the built-in themes; choosing it builds it with ppthemec for this screen's size into
     GAMES/PaperPlane/Cache/Themes/<id>/ while the screens keep the old theme and the Theme row's hint says
-    "Preparing...", then it draws; a refused one says "Can't open theme" and draws Hangar - List's look; a changed source
+    "Preparing...", then it draws; a refused one says "Can't open theme" with the reason and draws Hangar - List's look; a changed source
     is built again once the menu is idle; a removed one gives Hangar - List."""
 
     def setUp(self):
@@ -8771,7 +8774,7 @@ class TestCommunityThemes(Base):
         row, home = self.pixels("row"), self.pixels("home")
         r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaitlog theme_hint_host hint=refused\nsnap refused\n"
                     "press B\nwaittheme\nsnap home\nquit\n")
-        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1\n")
+        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1 why=format\n")
         self.assertNotEqual(self.pixels("refused"), row)  # the value and its hint
         self.assertGreater(share(self.pixels("refused"), CHARCOAL), 0.5)
         self.assertEqual(self.pixels("home"), home)  # Hangar - List's look while it is chosen
@@ -8787,10 +8790,44 @@ class TestCommunityThemes(Base):
         r = self.go("waitall\nwaittheme\nsnap home\npress START\npress R1\nwaitlog theme_hint_host hint=none\nidle 5\n"
                     "waitlog theme_build\nwaitlog theme_hint_host hint=refused\nquit\n", env={"PP_FAKE_IDLE": "1"})
         self.assertRegex(r.stdout, r' theme_pack ok=0 why="pack 720x540\.pack: [^"]+"')
-        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1\n")
+        self.assertRegex(r.stdout, r" theme_build id=newer ms=\d+ ok=0 exit=1 why=format\n")
         self.assertLess(r.stdout.index(" theme_hint_host hint=none"), r.stdout.index(" theme_build "))
         self.assertEqual(self.pixels("home"), home)
         del hangar
+
+    def test_a_refused_theme_says_why(self):
+        """The hint gives the converter's reason (the first line of its errors.txt), or a damaged file when the converter
+        ended on a signal; anything else is the plain hint."""
+        themes = {"r1-format": "format = 3\n", "r2-contrast": "format = 2\ncolour.background = 404040\ncolour.text = 606060\n",
+                  "r3-layout": "format = 2\nview.home = row@1\nhome.name.w = 0.01\n",
+                  "r4-size": "format = 2\n" + "# padding\n" * 7000, "r6-damaged": "format = 2\n", "r7-other": "format = 1\n"}
+        for tid, text in themes.items():
+            os.makedirs(os.path.join(self.themes, tid))
+            with open(os.path.join(self.themes, tid, "theme.txt"), "w") as fh:
+                fh.write(text)
+        os.makedirs(os.path.join(self.themes, "r5-read"))
+        with open(os.path.join(self.themes, "r5-read", "real.txt"), "w") as fh:
+            fh.write("format = 2\n")
+        os.symlink("real.txt", os.path.join(self.themes, "r5-read", "theme.txt"))  # listed; the converter reads no link
+        settings_file(self.games, "theme=hangar-list\n")
+        order = ("r7-other", "r6-damaged", "r5-read", "r4-size", "r3-layout", "r2-contrast", "r1-format")  # Left from the last
+        script = self.THEME_ROW + "".join(f"press LEFT\nwaitlog theme_hint_host hint=refused id={t}\nsnap {t}\n" for t in order)
+        r = self.go(script + "quit\n", env={"FAKE_THEMEC_SIGNAL": "r6-damaged"})
+        why = {"r1-format": "format", "r2-contrast": "contrast", "r3-layout": "layout", "r4-size": "size", "r5-read": "read",
+               "r6-damaged": "damaged", "r7-other": "other"}
+        for tid, word in why.items():
+            exit_code = -11 if tid == "r6-damaged" else 1
+            self.assertRegex(r.stdout, rf" theme_build id={tid} ms=\d+ ok=0 exit={exit_code} why={word}\n")
+            hint = rf" theme_hint_host hint=refused id={tid}" + ("\n" if word == "other" else rf" why={word}\n")
+            self.assertRegex(r.stdout, hint)
+            if tid != "r6-damaged":
+                with open(os.path.join(self.themes, tid, "errors.txt")) as fh:
+                    self.assertEqual(fh.readline(), f"reason: {word}\n")
+        frames = set()
+        for t in order:  # a frame each: the theme's name and its hint
+            with open(os.path.join(self.frames, t + ".fb"), "rb") as fh:
+                frames.add(fh.read())
+        self.assertEqual(len(frames), len(order))
 
     def test_a_changed_source_is_built_again_when_idle(self):
         self.add("mint")

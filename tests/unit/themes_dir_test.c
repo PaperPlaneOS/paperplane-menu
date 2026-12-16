@@ -120,6 +120,27 @@ void test_tdir_stamp(void)
 	CHECK(!stamp_ok("120 1794571200 theme.txt\n- -art/gba.png\n"));
 }
 
+static int reason_of(const char *text) { return pp_tdir_reason_of(text, strlen(text)); }
+
+void test_tdir_reason(void)
+{
+	/* The first line of the converter's errors.txt; a word of its own or none: the plain hint. */
+	CHECK(reason_of("reason: format\nppthemec 1: x\nrefused: format 3 needs a newer PaperPlane\n") == TDIR_WHY_FORMAT);
+	CHECK(reason_of("reason: contrast\n") == TDIR_WHY_CONTRAST);
+	CHECK(reason_of("reason: layout\n") == TDIR_WHY_LAYOUT);
+	CHECK(reason_of("reason: size\n") == TDIR_WHY_SIZE);
+	CHECK(reason_of("reason: read") == TDIR_WHY_READ); /* the 64 bytes read may end the line */
+	CHECK(reason_of("reason: other\n") == TDIR_WHY_OTHER);
+	CHECK(reason_of("reason: damaged\n") == TDIR_WHY_OTHER); /* a signal's, never a line's */
+	CHECK(reason_of("reason: sizes\n") == TDIR_WHY_OTHER);
+	CHECK(reason_of("reason: siz\n") == TDIR_WHY_OTHER);
+	CHECK(reason_of("Reason: size\n") == TDIR_WHY_OTHER);
+	CHECK(reason_of("ppthemec 1: x\nreason: size\n") == TDIR_WHY_OTHER); /* only the first line */
+	CHECK(reason_of("") == TDIR_WHY_OTHER);
+	CHECK(pp_tdir_reason_of("reason: layout\n", 13) == TDIR_WHY_OTHER); /* cut short: "reason: layou" */
+	CHECK(!strcmp(pp_tdir_reason_word(TDIR_WHY_DAMAGED), "damaged") && !strcmp(pp_tdir_reason_word(99), "other"));
+}
+
 void test_tdir_list(void)
 {
 	char prev[256], games[300];

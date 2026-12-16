@@ -423,8 +423,38 @@ class Converter(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("refused: readability: text 606060 on background 404040", report)
         with open(errors) as fh:
-            self.assertEqual(fh.read(), report)
+            self.assertEqual(fh.read(), "reason: contrast\n" + report)
         self.assertFalse(os.path.exists(os.path.join(out, "640x480.pack")))
+
+    def test_errors_file_reason(self):
+        """A refused theme's errors file starts with its reason, the first refusal's (the menu shows it): a newer
+        format, a readability rule, no size laid out, a size limit, a file that cannot be read, or other; then the
+        report."""
+        def reason(src, *extra, sizes=SIZES):
+            errors = os.path.join(self.tmp, "reason-errors.txt")
+            code, report, _err = convert(src, os.path.join(self.tmp, "reason-out"), "--errors", errors, *extra, sizes=sizes)
+            self.assertEqual(code, 1, report)
+            with open(errors) as fh:
+                text = fh.read()
+            self.assertEqual(text, text.split("\n", 1)[0] + "\n" + report)
+            return text.split("\n", 1)[0]
+        def tmp(name):
+            return os.path.join(self.tmp, "reason-src", name)
+        self.assertEqual(reason(source("format3", tmp("format"))), "reason: format")
+        self.assertEqual(reason(source("unreadable", tmp("contrast"))), "reason: contrast")
+        strings = os.path.join(self.tmp, "reason-strings.txt")
+        with open(strings, "w") as fh:
+            fh.write("lang xx\ntitle " + "W" * 60 + "\nhint A Open\ncount 9999 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
+        self.assertEqual(reason(source("row", tmp("layout")), "--strings", strings), "reason: layout")  # every size's layout refused
+        self.assertEqual(reason(source("shelf-layout", tmp("shelf")), sizes=["640x480", "720x480"]), "reason: layout")
+        big = source("mint", tmp("size"))
+        with open(os.path.join(big, "theme.txt"), "a") as fh:
+            fh.write("# padding\n" * 7000)
+        self.assertEqual(reason(big), "reason: size")  # theme.txt over 64 KB
+        gone = source("mint", tmp("read"))
+        os.remove(os.path.join(gone, "theme.txt"))
+        self.assertEqual(reason(gone), "reason: read")
+        self.assertEqual(reason(source("mint", tmp("other")), "--strict"), "reason: other")  # our build's checks
 
     def test_errors_file_removed_when_built(self):
         errors = os.path.join(self.tmp, "mint-errors.txt")

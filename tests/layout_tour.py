@@ -807,7 +807,7 @@ THEMEC_SOURCES = os.path.join(HERE, "themec", "sources")  # tests/test_themec.py
 def _theme_community(c):
     """Settings > Theme on community themes (src/features/themes_dir.h), from Hangar - List: Left to "newer" (format 3,
     which the converter refuses), its build under way (the hint "Preparing...", Hangar - List's look kept), then refused
-    (the hint "Can't open theme"); Left to Mint (DESIGN's smallest theme), built and drawn in its colours."""
+    (the hint "Can't open theme (Update PaperPlane)"); Left to Mint (DESIGN's smallest theme), built and drawn in its colours."""
     few_systems(c)
     for src, tid in (("mint", "mint"), ("format3", "newer")):
         shutil.copytree(os.path.join(THEMEC_SOURCES, src), os.path.join(c.games, "PaperPlane", "themes", tid))
@@ -817,6 +817,42 @@ def _theme_community(c):
     c.settings("theme=hangar-list\n")
     return (OPEN + c.settings_row("theme") + "press LEFT\nwaitlog theme_hint_host hint=preparing\nsnap preparing\n"
             "waitlog theme_hint_host hint=refused\nsnap refused\npress LEFT\nwaittheme\nsnap built\nquit\n")
+
+
+# A stand-in converter for the refused hints: the theme r6-damaged ends on a signal, as a converter that met a picture it
+# could not decode safely; the rest run the converter.
+FAKE_THEMEC_SIGNAL = r"""#!/bin/sh
+for a in "$@"; do case $a in */r6-damaged) kill -s SEGV $$ ;; esac; done
+exec "$FAKE_THEMEC_REAL" "$@"
+"""
+
+
+@scene("theme-refused")
+def _theme_refused(c):
+    """The Theme row's hint for each reason the converter refuses a community theme (src/features/themes_dir.h enum
+    pp_tdir_reason): a newer format, low contrast, no layout at this size, theme.txt over 64 KB, theme.txt not read (a
+    symbolic link), the converter ended on a signal, and anything else (an older format: no reason)."""
+    few_systems(c)
+    themes = {"r1-format": "format = 3\n", "r2-contrast": "format = 2\ncolour.background = 404040\ncolour.text = 606060\n",
+              "r3-layout": "format = 2\nview.home = row@1\nhome.name.w = 0.01\n", "r4-size": "format = 2\n" + "# padding\n" * 7000,
+              "r6-damaged": "format = 2\n", "r7-other": "format = 1\n"}
+    root = os.path.join(c.games, "PaperPlane", "themes")
+    for tid, text in themes.items():
+        os.makedirs(os.path.join(root, tid))
+        with open(os.path.join(root, tid, "theme.txt"), "w") as fh:
+            fh.write(text)
+    os.makedirs(os.path.join(root, "r5-read"))
+    with open(os.path.join(root, "r5-read", "real.txt"), "w") as fh:
+        fh.write("format = 2\n")
+    os.symlink("real.txt", os.path.join(root, "r5-read", "theme.txt"))  # listed, but the converter reads no link
+    script_file(os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC_SIGNAL)
+    c.env.update(PP_THEMEC=os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC_REAL=THEMEC,
+                 PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
+    c.settings("theme=hangar-list\n")
+    keys = OPEN + c.settings_row("theme")
+    for tid in ("r7-other", "r6-damaged", "r5-read", "r4-size", "r3-layout", "r2-contrast", "r1-format"):  # Left from the last
+        keys += f"press LEFT\nwaitlog theme_hint_host hint=refused id={tid}\nsnap {tid[3:]}\n"
+    return keys + "quit\n"
 
 
 # ---- the Shelf (src/features/shelf.h) in the test theme tests/themes/shelf-test (assembled into out/ by its

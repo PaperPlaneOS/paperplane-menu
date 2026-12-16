@@ -39,6 +39,16 @@
 #define MAX_LANGS 16
 #define NO_VALUE INT32_MIN
 
+/* The reasons of a refusal, the errors file's first line "reason: <word>", which the menu shows in short
+ * (themes_dir.h enum pp_tdir_reason): a format above the converter's, a readability rule, no size laid out, a size limit,
+ * a file that could not be read; R_OTHER anything else (our build's --strict checks, an older format). */
+#define R_FORMAT "format"
+#define R_CONTRAST "contrast"
+#define R_LAYOUT "layout"
+#define R_SIZE "size"
+#define R_READ "read"
+#define R_OTHER "other"
+
 /* ------------------------------------------------------------------------------------------------- report --- */
 
 struct buf { char *b; size_t n, cap; };
@@ -151,6 +161,7 @@ struct run {
 	const struct tc_opts *o;
 	struct buf rep;
 	int refused;      /* the whole theme */
+	const char *reason; /* the first refusal's reason, R_* */
 	char id[64];
 	/* theme.txt */
 	char *text;
@@ -203,8 +214,9 @@ static void warn(struct run *r, int line, const char *fmt, ...)
 	else buf_printf(&r->rep, "warning: %s\n", msg);
 }
 
-static void refuse(struct run *r, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void refuse(struct run *r, const char *fmt, ...)
+/* A refusal of the whole theme, its reason one of the R_* words (the first one is the errors file's reason line). */
+static void refuse(struct run *r, const char *reason, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void refuse(struct run *r, const char *reason, const char *fmt, ...)
 {
 	char msg[900];
 	va_list ap;
@@ -212,6 +224,7 @@ static void refuse(struct run *r, const char *fmt, ...)
 	vsnprintf(msg, sizeof msg, fmt, ap);
 	va_end(ap);
 	buf_printf(&r->rep, "refused: %s\n", msg);
+	if (!r->reason) r->reason = reason;
 	r->refused = 1;
 }
 
@@ -330,7 +343,7 @@ static uint8_t *read_rel(struct run *r, const char *rel, size_t max, size_t *len
 	}
 	b[got] = 0;
 	note_file(r, rel, &st);
-	if (r->source_bytes > (long long)MAX_SOURCE && !r->refused) refuse(r, "the source is over 64 MB");
+	if (r->source_bytes > (long long)MAX_SOURCE && !r->refused) refuse(r, R_SIZE, "the source is over 64 MB");
 	*len = got;
 	return b;
 }
@@ -1133,7 +1146,7 @@ static int contrast_ok(struct run *r, const char *a_name, uint32_t a, const char
 {
 	double c = pp_contrast(a, b);
 	if (c + 1e-9 >= need) return 1;
-	refuse(r, "readability: %s %06x on %s %06x is %.2f:1 (%.1f:1 needed%s%s)", a_name, a, b_name, b, c, need, where ? ", " : "",
+	refuse(r, R_CONTRAST, "readability: %s %06x on %s %06x is %.2f:1 (%.1f:1 needed%s%s)", a_name, a, b_name, b, c, need, where ? ", " : "",
 	       where ? where : "");
 	return 0;
 }
@@ -1196,7 +1209,7 @@ static int picture_reads(struct run *r, const struct tc_img *img, int x0, int y0
 				if (contrast(c, p) < 4.5) bad++;
 			}
 		if (bad * 100 > all * 2) {
-			refuse(r, "readability: %s %06x on %s: %.2f %% of its pixels under 4.5:1 (2 %% allowed)", pp_role_names[roles[k]], c, what,
+			refuse(r, R_CONTRAST, "readability: %s %06x on %s: %.2f %% of its pixels under 4.5:1 (2 %% allowed)", pp_role_names[roles[k]], c, what,
 			       100.0 * (double)bad / (double)all);
 			return -1;
 		}
@@ -1384,6 +1397,7 @@ struct sized {
 	uint32_t dark, light;
 	struct shf_values shelf; /* view.games = shelf: the "shelf" item */
 	char why[300]; /* refused: why */
+	const char *reason; /* and its reason, R_* */
 };
 
 static int add_item(struct sized *s, const char *name, uint8_t *b, size_t len, size_t decoded)
@@ -1847,11 +1861,11 @@ static void shelf_theme(struct run *r)
 		snprintf(list + at, sizeof via - at, "%s%s", (*n)++ ? " " : "", r->sys[k]);
 	}
 	if (nvia) {
-		if (r->o->strict) refuse(r, "Shelf: no frame for: %s", via);
+		if (r->o->strict) refuse(r, R_OTHER, "Shelf: no frame for: %s", via);
 		else warn(r, 0, "Shelf: no frame for: %s (_default's frame is drawn)", via);
 	}
 	if (nbare) {
-		if (r->o->strict) refuse(r, "Shelf: no frame or shape for: %s", bare);
+		if (r->o->strict) refuse(r, R_OTHER, "Shelf: no frame or shape for: %s", bare);
 		else warn(r, 0, "Shelf: no frame or shape for: %s (bare covers)", bare);
 	}
 }
@@ -2073,6 +2087,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	/* The layout check: a side cart at least partly on the screen beside the widest selected cart; the carts, the
 	 * ledge, the two lines and the slot strip between the bars, at both text sizes, the strip clear of the lines. */
 	if (wide) {
+		s->reason = R_LAYOUT;
 		snprintf(s->why, sizeof s->why, "Shelf: the selected cart of %s leaves no room for a side cart", wide);
 		return 1;
 	}
@@ -2093,6 +2108,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			else if (lines_top >= 0 && g.slot_y < g.bottom && g.slot_y + strip > lines_top) why = "the slot reaches the name and place";
 		}
 		if (why) {
+			s->reason = R_LAYOUT;
 			snprintf(s->why, sizeof s->why, "Shelf at Text size %s: %s", large ? "Large" : "Normal", why);
 			return 1;
 		}
@@ -2403,6 +2419,7 @@ static int build_size(struct run *r, struct sized *s)
 			for (int li = 0; li < r->nlangs && !bad; li++) {
 				char lw[200];
 				if (layout_check(r, t, w, h, &L, &r->lang[li], r->cjk != NULL, lw, sizeof lw)) {
+					s->reason = R_LAYOUT;
 					snprintf(s->why, sizeof s->why, "layout at Text size %s, language %s: %s", large ? "Large" : "Normal", r->lang[li].code, lw);
 					bad = 1;
 				}
@@ -2432,6 +2449,7 @@ static int build_size(struct run *r, struct sized *s)
 	/* values and meta */
 	if (thm_encode(t, vb, THM_BYTES, why, sizeof why)) {
 		free(vb);
+		s->reason = R_OTHER;
 		snprintf(s->why, sizeof s->why, "values: %s", why);
 		return -1;
 	}
@@ -2454,6 +2472,7 @@ static int build_size(struct run *r, struct sized *s)
 		if (sl < 0) {
 			free(sb);
 			if (!sb) goto nomem_fonts;
+			s->reason = R_OTHER;
 			snprintf(s->why, sizeof s->why, "Shelf values: %s", why);
 			bad = 1;
 		} else {
@@ -2464,6 +2483,7 @@ static int build_size(struct run *r, struct sized *s)
 	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
 	if (bad) return -1;
 	if (s->decoded > MAX_DECODED) {
+		s->reason = R_SIZE;
 		snprintf(s->why, sizeof s->why, "its pictures take %zu MB decoded (%u MB allowed)", (s->decoded + (1u << 20) - 1) >> 20, MAX_DECODED >> 20);
 		return -1;
 	}
@@ -2472,6 +2492,7 @@ nomem:
 	free(vb);
 nomem_fonts:
 	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
+	s->reason = R_OTHER;
 	snprintf(s->why, sizeof s->why, "no memory");
 	return -1;
 }
@@ -2516,9 +2537,10 @@ static int finish(struct run *r, int code)
 		fputs(r->rep.b, stdout);
 	}
 	if (o->errors) {
-		if (code == TC_REFUSED) {
+		if (code == TC_REFUSED) { /* its reason first (R_*), for the menu, then the report */
 			FILE *fh = fopen(o->errors, "w");
-			if (!fh || fwrite(r->rep.b, 1, r->rep.n, fh) != r->rep.n) code = TC_USAGE;
+			if (!fh || fprintf(fh, "reason: %s\n", r->reason ? r->reason : R_OTHER) < 0 || fwrite(r->rep.b, 1, r->rep.n, fh) != r->rep.n)
+				code = TC_USAGE;
 			if (fh) fclose(fh);
 		} else {
 			unlink(o->errors);
@@ -2606,7 +2628,7 @@ static void art_coverage(struct run *r)
 		snprintf(missing + at, sizeof missing - at, "%s%s", n++ ? " " : "", sys);
 	}
 	if (!n) return;
-	if (r->o->strict) refuse(r, "no %s for: %s", r->view_home == HV_ARTWORK ? "artwork" : "icon", missing);
+	if (r->o->strict) refuse(r, R_OTHER, "no %s for: %s", r->view_home == HV_ARTWORK ? "artwork" : "icon", missing);
 	else warn(r, 0, "no %s for: %s (the fallback is drawn)", r->view_home == HV_ARTWORK ? "artwork" : "icon", missing);
 }
 
@@ -2666,7 +2688,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	}
 	uint8_t *text = read_rel(r, "theme.txt", MAX_TEXT, &len, why, sizeof why);
 	if (!text) {
-		refuse(r, "theme.txt %s", why);
+		refuse(r, strncmp(why, "is over", 7) ? R_READ : R_SIZE, "theme.txt %s", why);
 		code = finish(r, TC_REFUSED);
 		free_run(r);
 		free(r);
@@ -2680,8 +2702,8 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		struct ent *e = theme_key(r, KEY(FORMAT));
 		int f = FORMAT;
 		if (e && whole_number(e->val, 1, 1000000, &f)) bad_value(r, e, "a whole number");
-		else if (e && f > FORMAT) refuse(r, "format %d needs a newer PaperPlane (this converter reads format %d)", f, FORMAT);
-		else if (e && f < FORMAT) refuse(r, "format %d is not format %d", f, FORMAT);
+		else if (e && f > FORMAT) refuse(r, R_FORMAT, "format %d needs a newer PaperPlane (this converter reads format %d)", f, FORMAT);
+		else if (e && f < FORMAT) refuse(r, R_OTHER, "format %d is not format %d", f, FORMAT);
 	}
 	if (!r->refused) {
 		theme_values(r);
@@ -2691,11 +2713,11 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		const char *author = text_of(r, TK_THEME_AUTHOR, NULL), *licence = text_of(r, TK_THEME_LICENCE, NULL);
 		const char *lfile = text_of(r, TK_THEME_LICENCE_FILE, NULL);
 		if (!author || !licence) {
-			if (o->strict) refuse(r, "theme.author and theme.licence are required");
+			if (o->strict) refuse(r, R_OTHER, "theme.author and theme.licence are required");
 			else warn(r, 0, "no %s", !author ? "theme.author" : "theme.licence");
 		}
 		if (licence && !strcmp(licence, "custom") && !lfile) {
-			if (o->strict) refuse(r, "theme.licence = custom needs theme.licence_file");
+			if (o->strict) refuse(r, R_OTHER, "theme.licence = custom needs theme.licence_file");
 			else warn(r, 0, "theme.licence = custom without theme.licence_file");
 		}
 		if (r->view_games == GV_SHELF) shelf_theme(r);
@@ -2716,6 +2738,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	}
 	struct sized *s = calloc(1, sizeof *s);
 	int built = 0, nrefused = 0;
+	const char *size_reason = NULL; /* the first refused size's */
 	if (!s) {
 		code = finish(r, TC_USAGE);
 		free_run(r);
@@ -2757,6 +2780,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		uint8_t *pack = ok && !r->refused ? pack_bytes(s, &plen) : NULL;
 		if (ok && !r->refused && !pack) {
 			ok = 0;
+			s->reason = R_SIZE;
 			snprintf(s->why, sizeof s->why, "the pack would be over 16 MB");
 		}
 		if (pack) {
@@ -2773,6 +2797,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 			snprintf(path, sizeof path, "%s/%s", out, name);
 			unlink(path); /* never an older build of a refused size */
 			buf_printf(&r->rep, "size %dx%d: refused: %s\n", s->w, s->h, s->why);
+			if (!size_reason) size_reason = s->reason;
 			nrefused++;
 		}
 		for (int k = 0; k < s->n; k++) free(s->item[k].b);
@@ -2784,8 +2809,8 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		free(r);
 		return code;
 	}
-	if (!r->refused && !built) refuse(r, "no size could be built");
-	if (!r->refused && nrefused && o->strict) refuse(r, "%d of %d sizes refused", nrefused, o->nsizes);
+	if (!r->refused && !built) refuse(r, size_reason ? size_reason : R_OTHER, "no size could be built");
+	if (!r->refused && nrefused && o->strict) refuse(r, R_OTHER, "%d of %d sizes refused", nrefused, o->nsizes);
 	if (r->refused) {
 		for (int i = 0; i < o->nsizes; i++) { /* a refused theme leaves no pack behind */
 			char path[1200];

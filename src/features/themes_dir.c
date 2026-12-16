@@ -187,6 +187,20 @@ int pp_tdir_stamp_current(const char *stamp, size_t len, const char *src, pp_tdi
 	return lines > 0;
 }
 
+static const char *const REASON_WORDS[TDIR_WHY_COUNT] = { "other", "format", "contrast", "layout", "size", "read", "damaged" };
+
+int pp_tdir_reason_of(const char *text, size_t len)
+{
+	const char *nl = memchr(text, '\n', len);
+	const size_t n = nl ? (size_t)(nl - text) : len;
+	if (n < 8 || memcmp(text, "reason: ", 8)) return TDIR_WHY_OTHER;
+	for (int i = TDIR_WHY_FORMAT; i < TDIR_WHY_DAMAGED; i++) /* "damaged" is the menu's own: a signal, not a line */
+		if (strlen(REASON_WORDS[i]) == n - 8 && !memcmp(text + 8, REASON_WORDS[i], n - 8)) return i;
+	return TDIR_WHY_OTHER;
+}
+
+const char *pp_tdir_reason_word(int reason) { return reason >= 0 && reason < TDIR_WHY_COUNT ? REASON_WORDS[reason] : REASON_WORDS[0]; }
+
 /* ------------------------------------------------------------------------------------------------ listing --- */
 
 struct known {
@@ -308,6 +322,7 @@ static int g_phase;           /* 0 none, 1 checking, 2 the converter running */
 static int g_cur_stop;        /* the job under way is to end */
 static pid_t g_pid;           /* the converter, while it runs and is not reaped */
 static char g_refused[PP_THEME_ID_MAX + 1];
+static int g_refused_reason;  /* enum pp_tdir_reason, of g_refused */
 #define DONE_MAX 8
 static struct pp_tdir_done g_done[DONE_MAX];
 static int g_done_head, g_done_n;
@@ -433,6 +448,21 @@ static pid_t spawn_themec(const struct job *j, int *err)
 	return *err ? -1 : pid;
 }
 
+#define TC_EXIT_REFUSED 1 /* the converter's exit status for a refused theme (tools/themec/themec.h TC_REFUSED) */
+
+/* The reason line of the errors.txt the converter wrote into the job's source folder (its first 64 bytes). */
+static int errors_reason(const struct job *j)
+{
+	char path[600], b[64];
+	snprintf(path, sizeof path, "%s/errors.txt", j->src);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return TDIR_WHY_OTHER;
+	ssize_t n;
+	while ((n = read(fd, b, sizeof b)) < 0 && errno == EINTR) {}
+	close(fd);
+	return n > 0 ? pp_tdir_reason_of(b, (size_t)n) : TDIR_WHY_OTHER;
+}
+
 static int cur_stopped(void)
 {
 	pthread_mutex_lock(&g_m);
@@ -446,6 +476,7 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 	const uint64_t t0 = mono_ms();
 	snprintf(d->id, sizeof d->id, "%s", j->id);
 	d->exit = 0;
+	d->reason = TDIR_WHY_OTHER;
 	d->result = TDIR_STOPPED;
 	if (build_current(j)) {
 		d->result = TDIR_CURRENT;
@@ -497,10 +528,13 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 		rename(j->old, j->out);
 		d->exit = -1001;
 	}
-	/* Refused (or no pack for this size): no build is left, so a later start shows Hangar - List as now. */
+	/* Refused (or no pack for this size): no build is left, so a later start shows Hangar - List as now. Why: the
+	 * reason line of the converter's errors.txt, or a signal. */
 	clear_dir(j->tmp, 1);
 	clear_dir(j->out, 1);
 	d->result = TDIR_REFUSED;
+	if (d->exit == TC_EXIT_REFUSED) d->reason = errors_reason(j);
+	else if (d->exit < 0 && d->exit > -1000) d->reason = TDIR_WHY_DAMAGED;
 out:
 	d->ms = (int)(mono_ms() - t0);
 }
@@ -531,7 +565,10 @@ static void *builder(void *arg)
 		run_job(&g_cur, &d);
 		pthread_mutex_lock(&g_m);
 		g_phase = 0;
-		if (d.result == TDIR_REFUSED) snprintf(g_refused, sizeof g_refused, "%s", d.id);
+		if (d.result == TDIR_REFUSED) {
+			snprintf(g_refused, sizeof g_refused, "%s", d.id);
+			g_refused_reason = d.reason;
+		}
 		if (g_done_n == DONE_MAX) { /* the UI has not taken them: the oldest goes */
 			g_done_head = (g_done_head + 1) % DONE_MAX;
 			g_done_n--;
@@ -607,6 +644,14 @@ int pp_tdir_refused(const char *id)
 {
 	pthread_mutex_lock(&g_m);
 	int r = g_refused[0] && !strcmp(g_refused, id);
+	pthread_mutex_unlock(&g_m);
+	return r;
+}
+
+int pp_tdir_refused_reason(const char *id)
+{
+	pthread_mutex_lock(&g_m);
+	int r = g_refused[0] && !strcmp(g_refused, id) ? g_refused_reason : TDIR_WHY_OTHER;
 	pthread_mutex_unlock(&g_m);
 	return r;
 }

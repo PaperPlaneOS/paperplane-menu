@@ -767,6 +767,34 @@ msgid "A Yes     B No"
 msgstr "A Sim     B Não"
 
 #: src/core/ui.c
+msgid "Can't open theme"
+msgstr "Falha ao abrir o tema"
+
+#: src/core/ui.c
+msgid "Can't open theme (Update PaperPlane)"
+msgstr "Falha ao abrir o tema (Atualize o PaperPlane)"
+
+#: src/core/ui.c
+msgid "Can't open theme (Low contrast)"
+msgstr "Falha ao abrir o tema (Baixo contraste)"
+
+#: src/core/ui.c
+msgid "Can't open theme (Doesn't fit screen)"
+msgstr "Falha ao abrir o tema (Não cabe na tela)"
+
+#: src/core/ui.c
+msgid "Can't open theme (Too large)"
+msgstr "Falha ao abrir o tema (Grande demais)"
+
+#: src/core/ui.c
+msgid "Can't open theme (Read error)"
+msgstr "Falha ao abrir o tema (Erro de leitura)"
+
+#: src/core/ui.c
+msgid "Can't open theme (Damaged file)"
+msgstr "Falha ao abrir o tema (Arquivo danificado)"
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "Hora automática"
 
@@ -869,10 +897,6 @@ msgstr "Baixar via Wi-Fi"
 #: src/core/ui.c
 msgid "Preparing..."
 msgstr "Preparando..."
-
-#: src/core/ui.c
-msgid "Can't open theme"
-msgstr "Não foi possível abrir o tema"
 
 #: src/core/ui.c
 #, c-format
