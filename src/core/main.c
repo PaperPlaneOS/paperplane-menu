@@ -4658,6 +4658,7 @@ int main(void)
 		if (!g_settings_loaded && atomic_load(&pp_startup.settings_ready)) {
 			g_settings_loaded = 1;
 			g_set = pp_startup.settings;
+			if (g_snd_out == SND_BT) bt_volume_write(); /* Bluetooth became the output first: its saved level now */
 			pp_fonts_select(pp_ui_body_font()); /* its file mapped by the worker (cellfont.h) */
 			if (pp_startup.resume) resume_launch(); /* the menu's start below runs after the game */
 			text_size(g_set.text_size);
