@@ -908,6 +908,12 @@ static void check_hotplug(void)
 	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 0) == 6); /* the watch, then the five */
 	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 4); /* in a game: no watch, no joypad */
 	CHECK(pp_input_pads() == 0);
+	/* The controller on a pipe of its own: this process holds its only write end, so closing it ends the node. */
+	int own[2];
+	CHECK(pipe(own) == 0);
+	fcntl(own[0], F_SETFL, O_NONBLOCK);
+	g_node[5].rfd = own[0];
+	g_node[5].wfd = own[1];
 	node_file(5, 1);
 	node_file(6, 1);
 	CHECK(watch_pass() >= 1);
@@ -945,7 +951,8 @@ static void check_hotplug(void)
 	CHECK(n == 1 && ev[0].btn == B_DOWN && ev[0].pressed);
 	feed(pro, EV_ABS, ABS_Y, 0, ev, 8);
 	CHECK(pp_input_has(B_L3) && pp_input_has(B_X));
-	/* Removed: its file goes (a disconnection); told, closed, not polled again. */
+	/* Removed (a disconnection): its device ends and its file goes; told, closed, not polled again. */
+	close(pro->wfd);
 	node_file(6, 0);
 	node_file(5, 0);
 	CHECK(watch_pass() >= 1);
@@ -1078,6 +1085,44 @@ static void check_hotplug_ended_in_game(void)
 	CHECK(nf == 4 && has("input_node removed=event8 controller=0 why=ended\n"));
 	CHECK(!has("Headphones")); /* no name in the log */
 	node_file(8, 0);
+}
+
+/* The watch's queue after a game (it is not read during one): a controller that went and came back twice meanwhile.
+ * Its removals and creations are read long after the fact: the first removal closes the node (its device is gone),
+ * the next creation opens the node as it is now, and the later removal and creation change nothing (the node open
+ * now is alive). One toast each way, the controller still there. */
+static void check_hotplug_stale_events(void)
+{
+	CHECK(pp_input_open() == 5);
+	int pp[2];
+	CHECK(pipe(pp) == 0);
+	fcntl(pp[0], F_SETFL, O_NONBLOCK);
+	g_node[5].rfd = pp[0];
+	g_node[5].wfd = pp[1];
+	node_file(5, 1);
+	CHECK(watch_pass() >= 1);
+	CHECK(has("input_node added=event5 controller=1\n") && pp_input_pads() == 1);
+	/* The game: the controller's device ends, a second comes and ends, a third comes. */
+	close(g_node[5].wfd);
+	node_file(5, 0);
+	node_file(5, 1);
+	node_file(5, 0);
+	CHECK(pipe(pp) == 0);
+	fcntl(pp[0], F_SETFL, O_NONBLOCK);
+	g_node[5].rfd = pp[0];
+	g_node[5].wfd = pp[1];
+	node_file(5, 1);
+	/* After the game: the menu's loop reads what is there. */
+	for (int i = 0; i < 5 && watch_pass() > 0; i++) {}
+	CHECK(count("input_node added=event5 ") == 2);
+	CHECK(count("input_node removed=event5 ") == 1 && has("input_node removed=event5 controller=1 why=deleted\n"));
+	static const char told[] = "Pro Controller=1,Pro Controller=0,Pro Controller=1";
+	CHECK(!strcmp(g_pad_told, told));
+	if (strcmp(g_pad_told, told)) fprintf(stderr, "  told %s\n", g_pad_told);
+	CHECK(pp_input_pads() == 1);
+	struct pp_key_event ev[8];
+	CHECK(feed(&g_node[5], EV_KEY, 305, 1, ev, 8) == 1 && ev[0].btn == B_A); /* the node open is the one there now */
+	node_file(5, 0);
 }
 
 /* Controllers that come and go are decided once, at pp_input_open (from the chip's built-in facts: the file is read
@@ -2869,6 +2914,7 @@ int main(void)
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
 	CHECK(child(check_hotplug_ended_in_game)); /* a node that is no controller removed during a game */
+	CHECK(child(check_hotplug_stale_events)); /* the watch's queue read after a game */
 	CHECK(child(check_hotplug_decided_once)); /* the watch kept whatever the facts file says later */
 	CHECK(child(check_own_pad_by_fact)); /* the device's own gamepad by its name in the facts */
 	check_input();

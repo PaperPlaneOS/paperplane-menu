@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -368,8 +369,19 @@ static void scan_dir(int hot)
 	closedir(d);
 }
 
+/* An open node whose device is gone: evdev reports POLLHUP and POLLERR on it from then on (Linux 7.2
+ * drivers/input/evdev.c evdev_poll). */
+static int node_ended(int fd)
+{
+	struct pollfd p = { .fd = fd, .events = POLLIN };
+	return poll(&p, 1, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL));
+}
+
 /* What the watch read: nodes made (IN_CREATE, or IN_ATTRIB when the first open was too early) are opened; removed
- * ones closed. A full queue (IN_Q_OVERFLOW): the folder is read again. */
+ * ones closed. A full queue (IN_Q_OVERFLOW): the folder is read again. The queue can hold events from long ago (a
+ * game, during which the watch is not read): the node of a removal is closed only when its device is gone, so a node
+ * made again since (and already opened from a creation read before) stays; a creation for a node whose device is gone
+ * closes it and opens the new one. */
 static void watch_read(void)
 {
 	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
@@ -382,8 +394,10 @@ static void watch_read(void)
 			if (!ev->len) continue;
 			if (ev->mask & IN_DELETE) {
 				struct dev *dv = dev_by_node(ev->name);
-				if (dv) drop_dev(dv, "deleted");
+				if (dv && node_ended(dv->fd)) drop_dev(dv, "deleted");
 			} else if (ev->mask & (IN_CREATE | IN_ATTRIB)) {
+				struct dev *dv = dev_by_node(ev->name);
+				if (dv && node_ended(dv->fd)) drop_dev(dv, "replaced");
 				open_node(ev->name, 1);
 			}
 		}
