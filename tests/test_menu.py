@@ -10313,6 +10313,18 @@ class TestShelf(Base):
         self.assertTrue({"SNES", "N64"} <= made, made)  # on screen at the end
         self.assertTrue(all(self.field(ln, "home") == "1" for ln in self.lines(out, "cover_cache")))
 
+    def test_the_home_carts_labels_are_asked_for_by_the_draw_that_puts_the_first_screen_up(self):
+        """The carts' labels wait for the home's first screen; the draw that puts it up asks for them itself, so they
+        come even when that draw is the last one for a while (every picture in before it, nothing else to draw: the
+        labels were never asked for and waittheme never ended)."""
+        self.cart(("NES",))
+        self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\nquit\n")  # makes the covers
+        out = self.go("waitall\nwaitbattery\nwaittheme\nquit\n")
+        first = self.lines(out, "home_labels_on")
+        self.assertEqual(len(first), 1, out)
+        self.assertEqual(self.field(first[0], "draws_after_shown"), "0", out)
+        self.assertEqual(self.field(self.lines(out, "home_label")[0], "result"), "label", out)
+
     def test_with_the_home_cart_labelled_the_zoom_changes_nothing_on_it(self):
         """The home's cart already shows the landing game's label (read at the home): the zoom's cart is labelled from its
         first frame (no cross-fade: made with its cover in, done at once) and lands on time."""

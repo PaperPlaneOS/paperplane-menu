@@ -274,6 +274,22 @@ static int log_seen(const char *text)
 	return 1;
 }
 
+/* For waittheme and waitshelf: 1 once ok, or once 20 s have gone, with a line on stderr naming what the screen was
+ * still waiting for (ui.h pp_ui_settle_state), so a wait that never ends fails with its cause. */
+static int settled(const char *what, int ok)
+{
+	uint64_t now = pp_now_ms();
+	if (!g_wait_deadline) g_wait_deadline = now + 20000;
+	if (!ok) {
+		if (now < g_wait_deadline) return 0;
+		char state[600];
+		pp_ui_settle_state(state, sizeof state);
+		fprintf(stderr, "script: %s: gave up after 20 s (%s)\n", what, state);
+	}
+	g_wait_deadline = 0;
+	return 1;
+}
+
 /* For wait and waitall: 1 once the status thread's first readings are taken into the menu (as waitbattery: a snap
  * after it has the title bar's battery and Wi-Fi icon), or once 10 s have gone (with a line on stderr). */
 static int status_in(const char *what)
@@ -345,12 +361,12 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "waittheme")) { /* Art Book Next: every picture and font in, nothing moving (ui.h) */
-		if (!pp_ui_theme_settled()) return 0;
+		if (!settled(a, pp_ui_theme_settled())) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "waitshelf")) {
-		if (!pp_ui_shelf_settled()) return 0;
+		if (!settled(a, pp_ui_shelf_settled())) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}

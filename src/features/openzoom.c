@@ -627,6 +627,15 @@ int oz_open_settled(void)
 	return atoi(open_freeze()) < g_oz.ms + OPEN_SIDE_AFTER_MS - OPEN_SIDE_MS || g_oz.s_state == 2;
 }
 
+#ifdef PP_HOST
+void oz_open_state(char *buf, size_t len)
+{
+	snprintf(buf, len, "zoom on=%d freeze=%s all_in=%d label_done=%d label=%d chrome=%d s_state=%d want_job=%d moving=%d redraw=%d",
+	         g_oz.on, open_freeze() ? open_freeze() : "-", g_oz.all_in, g_oz.label_done, g_oz.label.px != NULL,
+	         cr_chrome_ready(), g_oz.s_state, g_oz.want_job, g_oz.moving, g_zoom_redraw);
+}
+#endif
+
 int oz_redraw_due(void) { return g_zoom_redraw; }
 
 int oz_timeout(uint64_t now)

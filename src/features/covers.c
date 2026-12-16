@@ -1484,6 +1484,17 @@ int pp_covers_home_busy(void)
 	return busy;
 }
 
+#ifdef PP_HOST
+void pp_covers_home_state(char *buf, size_t len)
+{
+	pthread_mutex_lock(&g_lock);
+	snprintf(buf, len, "want=%d out=%d home=%d nhome=%d running=%d done=%d stop=%d held=%d paused=%d helper_busy=%d helper_paused=%d",
+	         g_nhwant, g_out.id, g_out.home, g_nhome, g_home_running, g_nhome_done, g_home_stop, held(),
+	         atomic_load(&g_paused), pp_media_cover_busy(), pp_media_cover_paused());
+	pthread_mutex_unlock(&g_lock);
+}
+#endif
+
 void pp_covers_home_bytes(size_t bytes) { g_home_bytes = bytes; }
 
 void pp_covers_home_hook(void (*busy)(int busy)) { g_home_busy_hook = busy; }

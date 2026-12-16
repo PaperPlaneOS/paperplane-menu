@@ -121,6 +121,8 @@ int pp_ui_shelf_flip(void);
 const char *pp_ui_shelf_sys(void);
 /* Host tests: the Shelf has every picture in, its covers settled and nothing moving (1 when not on show). */
 int pp_ui_shelf_settled(void);
+/* Host tests: what pp_ui_shelf_settled and pp_ui_theme_settled look at, as one line (a wait that gave up names it). */
+void pp_ui_settle_state(char *buf, size_t len);
 void pp_ui_powering_off(void);
 void pp_ui_restarting(void); /* as pp_ui_powering_off, with "Restarting..." */
 int pp_ui_is_loading(void);

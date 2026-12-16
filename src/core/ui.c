@@ -2140,6 +2140,7 @@ static int artbook_items(struct cr_item *it, char counts[][24])
 }
 
 static void home_labels(int n_items, int sel);
+static int g_hl_draws; /* test boots: the home's draws since its first screen was up (home_labels_on's line) */
 static void home_label_again(const struct pp_dir *d);
 
 static void draw_artbook(void)
@@ -2167,8 +2168,14 @@ static void draw_artbook(void)
 	)
 		g_abm.active = 0;
 	struct cr_move mv = { g_abm.from, g_abm.start, ab_t() };
+	const int was_shown = cr_shown();
 	if (!oz_capturing()) home_labels(n, ui.sys_sel);
 	cr_draw(it, n, ui.sys_sel, g_abm.active ? &mv : NULL, &ch);
+	/* The carts' labels are asked for only once the first screen is up (home_labels_on): this draw may be the one that
+	 * put it up and the last for a while (everything else already in), so they are asked for now, not at the next
+	 * draw; the reads' ends draw the screen again. */
+	if (!was_shown && cr_shown() && !oz_capturing()) home_labels(n, ui.sys_sel);
+	if (cr_shown()) g_hl_draws++;
 	if (oz_capturing()) { /* the opening zoom's or the exit's capture of the home: its selected icon */
 		int cx = 0, cy = 0;
 		const struct pp_img *icon = cr_selected_icon(it, n, ui.sys_sel, g_abm.active ? &mv : NULL, &cx, &cy);
@@ -2644,6 +2651,11 @@ static void home_labels(int n_items, int sel)
 			             (unsigned long long)done.read_ms, (unsigned long long)(pp_now_ms() - ui.first_ms), g_hl_reads);
 	}
 	if (!home_labels_on()) return;
+	static int first;
+	if (!first && pp_testlog) {
+		first = 1;
+		pp_log_event("home_labels_on", "draws_after_shown=%d", g_hl_draws);
+	}
 	static int hooked;
 	if (!hooked) { /* the boot's read-ahead waits for these reads (readahead.h) */
 		hooked = 1;
@@ -2892,6 +2904,34 @@ int pp_ui_shelf_settled(void)
 	const int moving = shelf_animating() && !(getenv("PP_ABN_FREEZE") && shelf_only_moving());
 	return g_plan.d == d && cr_chrome_ready() && shelf_pictures_in() && !moving && pp_covers_settled();
 }
+
+#ifdef PP_HOST
+void pp_ui_settle_state(char *buf, size_t len)
+{
+	char oz[200] = "";
+	if (oz_open_running()) oz_open_state(oz, sizeof oz);
+	const struct pp_dir *d = ui.depth ? ui.stack[ui.depth - 1] : NULL;
+	char hl[300] = "", q[300] = "";
+	size_t at = 0;
+	if (home_labels_on()) { /* each cart the home shows a label on: its state (HL_*) and whether its signature holds */
+		uint32_t on[PP_MAX_SYSTEMS];
+		const int non = home_label_carts(ui.sys_sel, pp_startup.n_systems + 1, on);
+		for (int k = 0; k < non && at < sizeof hl; k++) {
+			struct pp_dir *s = pp_startup.systems[on[k]];
+			at += (size_t)snprintf(hl + at, sizeof hl - at, " %s:%d/%d/%d", s->sys->folder, g_hl[on[k]].state,
+			                       g_hl[on[k]].sig == home_label_sig(s), atomic_load(&s->state));
+		}
+		pp_covers_home_state(q, sizeof q);
+	}
+	snprintf(buf, len, "theme_known=%d pack=%d shelf=%d redraw=%d plan=%d media=%d chrome=%d pictures=%d animating=%d "
+	         "covers=%d bg=%d logged_all=%d shown=%d ui_animating=%d labels_on=%d home_busy=%d plan_d=%d carts=[%s] queue=[%s] %s",
+	         ui.theme_known, pack_dir() ? pack_state() : -1, ui.theme_known && shelf_on(), oz_redraw_due(),
+	         d && g_plan.d == d, d ? atomic_load(&d->media_ready) : -1, cr_chrome_ready(),
+	         ui.theme_known && shelf_on() ? shelf_pictures_in() : -1, ui.theme_known && shelf_on() ? shelf_animating() : -1,
+	         pp_covers_settled(), cr_bg_settled(art_view()), g_ab_logged_all, cr_shown(), pp_ui_animating(), home_labels_on(),
+	         pp_covers_home_busy(), g_plan.d != NULL, hl, q, oz);
+}
+#endif
 
 /* The folder's plan made from its media index (none needed: made): until then its covers have no pictures. */
 static int shelf_plan_ok(const struct pp_dir *d)

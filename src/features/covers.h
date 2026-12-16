@@ -86,6 +86,8 @@ void pp_covers_shown(const struct pp_cover *c);
 int pp_covers_tick(void);
 /* Nothing to read, check or make for the folder on show (host tests' waits; PP_COVERS_HOLD: jobs held). */
 int pp_covers_settled(void);
+/* Host tests: the home labels' queue as one line (a wait that gave up names it). */
+void pp_covers_home_state(char *buf, size_t len);
 /* 1 when a cover in memory came in after t (ms, pp_now_ms; pp_cover's ready_ms). UI thread. */
 int pp_covers_in_since(uint64_t t);
 /* A game runs (1): nothing of the cache reads or writes until 0. */
