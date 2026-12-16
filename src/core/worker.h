@@ -131,5 +131,7 @@ void pp_ra_folder_path(char *out, size_t len);
 /* Removes both, on the worker, and waits for it. Returns the number of files and folders
  * removed, -1 if something could not be removed, -2 if the worker did not finish in time. */
 int pp_worker_reset_retroarch(int timeout_ms);
+/* Nothing under way or due on the worker (host scripts' waitworker: the writes after a game done). */
+int pp_worker_idle(void);
 
 #endif

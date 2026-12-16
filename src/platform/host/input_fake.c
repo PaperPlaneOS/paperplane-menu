@@ -75,6 +75,7 @@
 #include "input_fake.h"
 #include "media.h"
 #include "platform.h"
+#include "worker.h"
 #include "switcher.h"
 #include "ui.h"
 #include "worker.h"
@@ -362,6 +363,17 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 	}
 	if (!strcmp(a, "waittheme")) { /* Art Book Next: every picture and font in, nothing moving (ui.h) */
 		if (!settled(a, pp_ui_theme_settled())) return 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
+	if (!strcmp(a, "waitworker")) { /* the worker's writes (after a game: its log's copy, the flush, the sync) done */
+		uint64_t now = pp_now_ms();
+		if (!g_wait_deadline) g_wait_deadline = now + 20000;
+		if (!pp_worker_idle()) {
+			if (now < g_wait_deadline) return 0;
+			fprintf(stderr, "script: waitworker: gave up after 20 s\n");
+		}
+		g_wait_deadline = 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}

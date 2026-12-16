@@ -1465,10 +1465,10 @@ def _retroarch(c):
     few_systems(c)
     c.auto += ["launching"]
     c.env["FAKE_RA_SLEEP"] = "1.4"  # RetroArch's menu up after the second: the Starting screen whole
-    # Opening RetroArch and the reset both run in the key's handling: the script reads on once they are done. The 300 ms
-    # after RetroArch lets the worker's post-game writes (the log's copy and flush; no line marks their end) finish before
-    # the reset, which waits at most 3 s for the worker.
-    return (OPEN + c.settings_row("ra_menu") + "snap ra-row\npress A\nsleep 300\nsnap ra-back\n"
+    # Opening RetroArch and the reset both run in the key's handling: the script reads on once they are done. The
+    # worker's writes after RetroArch (its log's copy, the flush, the sync) are waited for before the reset, which waits
+    # at most 3 s for the worker: on a loaded host those writes can take longer.
+    return (OPEN + c.settings_row("ra_menu") + "snap ra-row\npress A\nwaitworker\nsnap ra-back\n"
             "press DOWN\nsnap reset-row\npress A\nsnap reset-ask\npress B\nsnap reset-no\npress A\npress A\n"
             "snap reset-done\nquit\n")
 

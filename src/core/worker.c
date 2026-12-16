@@ -71,6 +71,7 @@ static unsigned g_finish_seq, g_finish_done;
 static int g_wake_fd = -1;
 static int g_crash_no;
 static unsigned g_reset_seq, g_reset_done;
+static int g_pass; /* a pass of the worker's loop under way (pp_worker_idle) */
 static int g_reset_result;
 
 const char *pp_games_root(void)
@@ -759,6 +760,28 @@ static int resume_check(const char *root)
 	return 1;
 }
 
+/* Under g_m: something for the worker's next pass (a write asked for, a reset, a list or count not held back, the
+ * menu's finish). */
+static int due_locked(void)
+{
+	if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted ||
+	    g_psplog_wanted || g_diag_wanted)
+		return 1;
+	if (g_reset_seq != g_reset_done) return 1;
+	const int held = holding();
+	if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) return 1;
+	if (g_ncount && !g_paused && !held) return 1;
+	return g_finish_seq != g_finish_done;
+}
+
+int pp_worker_idle(void)
+{
+	pthread_mutex_lock(&g_m);
+	const int idle = !g_pass && !due_locked();
+	pthread_mutex_unlock(&g_m);
+	return idle;
+}
+
 static void *worker_main(void *arg)
 {
 	(void)arg;
@@ -940,16 +963,10 @@ loop:;
 		struct pp_dir *d = NULL, *count = NULL;
 
 		pthread_mutex_lock(&g_m);
+		g_pass = 0;
 		for (;;) {
-			if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted ||
-			    g_psplog_wanted || g_diag_wanted)
-				break;
-			if (g_reset_seq != g_reset_done) break;
-			int held = holding();
-			if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) break;
-			if (g_ncount && !g_paused && !held) break;
-			if (g_finish_seq != g_finish_done) break;
-			if (held) { /* the lists wait for the carousel's pictures: so does the read-ahead (card busy) */
+			if (due_locked()) break;
+			if (g_hold) { /* as due_locked found it: the lists wait for the carousel's pictures, the read-ahead too */
 				struct timespec ts;
 				uint64_t now = pp_now_ms();
 				deadline(&ts, g_hold_until > now ? (int)(g_hold_until - now) : ART_HOLD_MS);
@@ -959,6 +976,7 @@ loop:;
 			if (pp_cap.readahead) pp_readahead_card(0); /* nothing of the menu's on the card now */
 			pthread_cond_wait(&g_cv, &g_m);
 		}
+		g_pass = 1;
 		if (pp_cap.readahead) pp_readahead_card(1);
 		do_flush = g_flush_wanted; g_flush_wanted = 0;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
