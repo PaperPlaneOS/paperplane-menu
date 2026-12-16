@@ -22,8 +22,12 @@ shelf.gap = 0.02
 shelf.y = 0.2
 shelf.ledge = none
 shelf.marker = none
-shelf.name = on
-shelf.position = off
+games.name.visible = on
+# The place: placed, but not shown (a shown one is laid out in tests/themec/sources/text-items).
+games.place.visible = off
+games.place.pos = 0.98 1
+games.place.origin = 1 1
+games.place.area = content
 shelf.label.name = off
 frame.scale = nearest
 shelf.launch = insert

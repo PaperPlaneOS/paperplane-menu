@@ -115,7 +115,7 @@ def thm_enum():
         text = fh.read()
     body = re.search(r"enum thm_v \{(.*?)\};", text, re.S).group(1)
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
-    known, v = {"PP_ROLE_COUNT": 18, "TR_COUNT": 6}, -1
+    known, v = {"PP_ROLE_COUNT": 18, "TR_COUNT": 11, "THM_ITEM_N": 130}, -1
     for item in [i.strip() for i in body.split(",") if i.strip()]:
         if "=" in item:
             name, expr = (s.strip() for s in item.split("="))
@@ -126,15 +126,33 @@ def thm_enum():
     return known
 
 
+ITEMS = ["home.name", "home.count", "home.info", "home.help", "home.clock", "home.status", "games.name", "games.place",
+         "games.clock", "games.status"]
+IV = ["placed", "visible", "x", "y", "y_large", "ox", "oy", "w", "align", "colour", "pad_x", "pad_y", "bar"]
+
+
+def v_index(name):
+    """A value's index in the values item (enum thm_v)."""
+    return thm_enum()[name]
+
+
+def item(v, name):
+    """A text item's values (enum thm_iv) of values() by their short names."""
+    at = thm_enum()["THM_ITEM"] + ITEMS.index(name) * len(IV)
+    return {k: v["@"][at + i] for i, k in enumerate(IV)}
+
+
 def values(item):
-    """(values by enum name, face names) of a PPTHM2 item."""
+    """(values by enum name, with "@" every value by index; face names) of a PPTHM2 item."""
     assert item[:8] == b"PPTHM2\0\0"
     count, faces = struct.unpack_from("<II", item, 8)
     vals = struct.unpack_from(f"<{count}i", item, 20)
     names = [item[20 + 4 * count + 24 * i:20 + 4 * count + 24 * (i + 1)].rstrip(b"\0").decode() for i in range(faces)]
     enum = thm_enum()
     assert enum["THM_COUNT"] == count
-    return {k: vals[i] for k, i in enum.items() if k.startswith("THM_") and i < count}, names
+    out = {k: vals[i] for k, i in enum.items() if k.startswith("THM_") and i < count}
+    out["@"] = vals
+    return out, names
 
 
 ROLES = ["background", "panel", "text", "text_dim", "line", "border", "warning", "status", "charging", "battery_low",
@@ -313,7 +331,16 @@ class Converter(unittest.TestCase):
         rows = [ln for ln in md.splitlines() if ln.startswith("| `")]
         self.assertEqual([ln.split("`")[1] for ln in rows], [k["key"] for k in keys])
         self.assertIn("| `chrome.border` | theme | whole number | 0..4 | 0 | all |", md)
-        self.assertIn("| `home.help.x` | size | length | 52px, or a share of the screen's width | artwork 0.5, row 0.01875 |", md)
+        self.assertIn("| `<item>.pos` | size | other | x y, two lengths | the view's place |", md)
+        self.assertIn("| `home.help.margin` | size | length | 52px, or a share of the screen's width | artwork 0.0125, row 0.01875 |", md)
+        # The keys taken no longer and those of a later format: listed with what to write instead, warned about.
+        status = {k["key"]: (k["status"], k.get("use")) for k in keys}
+        self.assertEqual(status["home.clock.x"], ("renamed", "home.clock.pos"))
+        self.assertEqual(status["shelf.position"], ("renamed", "games.place.visible"))
+        self.assertEqual(status["<item>.z"], ("reserved", None))
+        self.assertEqual(status["<item>.origin"], ("current", None))
+        self.assertIn("## Renamed keys", md)
+        self.assertEqual(json.loads(run("--keys", "json")[1])["placeholders"]["item"][:2], ["home.name", "home.count"])
         code, out = run("--systems", "json")
         self.assertEqual(code, 0)
         systems = json.loads(out)
@@ -368,8 +395,8 @@ class Converter(unittest.TestCase):
         names = {"SYS": r"[A-Z0-9]+|_default|_settings", "KEY": r"[A-Z0-9]+|_default|_folder", "SYSTEM": r"[A-Z0-9]+",
                  "ENTRY": r"[A-Z0-9]+|_settings", "face": r"[a-z0-9-]+",
                  "N": r"[1-9][0-9]{0,2}", "role": "|".join(table["placeholders"]["role"]),
-                 "trole": "|".join(table["placeholders"]["trole"])}
-        for row in table["keys"]:
+                 "item": "|".join(re.escape(i) for i in table["placeholders"]["item"])}
+        for row in [k for k in table["keys"] if k["status"] == "current"]:
             pattern = re.sub(r"<(\w+)>", lambda m: "(?:" + names[m.group(1)] + ")", re.escape(row["key"]))
             self.assertTrue([k for k in given if re.fullmatch(pattern, k)], row["key"] + " is in neither source")
         for role in table["placeholders"]["role"]:
@@ -393,9 +420,14 @@ class Converter(unittest.TestCase):
         self.assertEqual((v["THM_VIEW_HOME"], v["THM_FONT_BODY"], v["THM_ROW"], v["THM_BORDER"], v["THM_SCROLL"]), (2, 2, 1, 1, 1))
         self.assertEqual((v["THM_TITLE_LINE_PX"], v["THM_BG"], v["THM_HOME_BG"], v["THM_MOVE_KIND"], v["THM_MOVE_MS"]), (3, 1, 1, 1, 300))
         self.assertEqual((v["THM_MOVE_EASE"], v["THM_MOVE_PILE"], v["THM_FADE_IN_MS"], v["THM_ICON_TINT"]), (1, 4, 100, 1))
-        self.assertEqual((v["THM_HOME_BAR_OPACITY"], v["THM_HOME_NAME_SHADOW"], v["THM_HOME_STRIPES_VISIBLE"]), (900000, 550000, 4000000))
+        self.assertEqual((item(v, "home.help")["bar"], v["THM_HOME_NAME_SHADOW"], v["THM_HOME_STRIPES_VISIBLE"]), (900000, 550000, 4000000))
         self.assertEqual(v["THM_HOME_CART_LABEL"], 1)  # home.cart.label = game
-        self.assertEqual((v["THM_HOME_LOGO_Y"], v["THM_HOME_LOGO_H"], v["THM_HOME_STATUS_RIGHT"]), (216, 144, 621))
+        self.assertEqual((v["THM_HOME_LOGO_Y"], v["THM_HOME_LOGO_H"], item(v, "home.status")["x"]), (216, 144, 621))
+        # The info line: placed at 0.5 0.6875, a box 0.9 wide, its text centred in it.
+        self.assertEqual(item(v, "home.info"), {"placed": 1, "visible": 1, "x": 320, "y": 330, "y_large": 330, "ox": 500000,
+                                                "oy": 0, "w": 576, "align": 1, "colour": 0, "pad_x": 13, "pad_y": 6,
+                                                "bar": 900000})
+        self.assertEqual((v["THM_GAMES_STATUS_GAP"], v["THM_GAMES_STATUS_CLOCK"], v["THM_GAMES_STATUS_ICONS"]), (6, 1, 0))
         f = v["THM_FONT_FACE"]
         self.assertEqual(f, 1)  # the title bar: face 1
         self.assertEqual(struct.unpack_from("<II", items["bg"], 8), (640, 480))
@@ -418,16 +450,85 @@ class Converter(unittest.TestCase):
         items = read_pack(os.path.join(out, "720x480.pack"))
         v, faces = values(items["values"])
         self.assertEqual((v["THM_VIEW_HOME"], v["THM_BG"], v["THM_HOME_BG"]), (3, 2, 1))
-        self.assertEqual((v["THM_HOME_NAME_W"], v["THM_HOME_ROW_STEP"], v["THM_HOME_STATUS_RIGHT"]), (620, 177, 708))
+        self.assertEqual((item(v, "home.name")["w"], v["THM_HOME_ROW_STEP"], item(v, "home.status")["x"]), (620, 177, 708))
         self.assertEqual(struct.unpack_from("<II", items["bg"], 8), (32, 32))  # the tile, unscaled
         self.assertEqual(struct.unpack_from("<II", items["home/icon-sel/GBA"], 8), (176, 176))
         self.assertEqual(faces[0], "text")
         f = items["font/text-25"]
         self.assertEqual(f[:8], b"PPFONT1\0")
         v1, _ = values(read_pack(os.path.join(out, "720x720.pack"))["values"])
-        self.assertEqual(v1["THM_HOME_NAME_Y"], 216)  # [shape 1:1]: 0.3 of 720
+        self.assertEqual(item(v1, "home.name")["y"], 216)  # [shape 1:1]: 0.3 of 720
         self.assertNotIn("home/bg", read_pack(os.path.join(out, "720x720.pack")))
         self.assertIn("warning: no icon for:", report)  # without --strict the fallbacks are listed
+
+    def test_text_items(self):
+        """Text items: the place moved to the Shelf's bottom right just above the footer at either text size (its y of
+        the content between the bars at each text size), in a face, boxed, aligned and coloured; it leaves the lines
+        under the carts; hidden at one size; the row home's name and count placed in pixels and shares; then moved
+        into what they must not reach, each refusing the size with its reason."""
+        code, report, out = self.case("text-items")
+        self.assertEqual(code, 0, report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        v, faces = values(items["values"])
+        self.assertEqual(faces[0], "text")
+        place = item(v, "games.place")
+        self.assertEqual(place, {"placed": 1, "visible": 1, "x": 621, "y": 48 + 392, "y_large": 64 + 368, "ox": 1000000,
+                                 "oy": 1000000, "w": 128, "align": 2, "colour": 0x01000000 | ROLES.index("text_dim"),
+                                 "pad_x": 4, "pad_y": 2, "bar": 500000})
+        tr = 1 + ITEMS.index("games.place")  # its text role
+        self.assertEqual((v["@"][v_index("THM_FONT_FACE") + tr], v["@"][v_index("THM_FONT_PX") + tr],
+                          v["@"][v_index("THM_FONT_PX_LARGE") + tr], v["@"][v_index("THM_FONT_CASE") + tr]), (1, 20, 26, 1))
+        self.assertIn("font/text-20", items)
+        self.assertIn("font/text-26", items)
+        name = item(v, "games.name")
+        self.assertEqual((name["placed"], name["visible"], name["colour"]), (0, 1, 0x02000000 | 0x9fb0c0))
+        sv, _ents = shelf(items["shelf"])
+        self.assertEqual((sv["SHF_NAME"], sv["SHF_POSITION"]), (1, 0))  # the place left the lines under the carts
+        self.assertEqual({k: item(v, "home.name")[k] for k in ("placed", "x", "y", "w")}, {"placed": 1, "x": 52, "y": 170, "w": 512})
+        self.assertEqual(item(v, "home.count")["y"], 216)  # 0.45 of 480
+        help_ = item(v, "home.help")  # no pos: the row view's own place
+        self.assertEqual((help_["x"], help_["y"], help_["oy"], help_["colour"]), (12, 472, 1000000, 0x01000000 | ROLES.index("warning")))
+        v720, _ = values(read_pack(os.path.join(out, "720x480.pack"))["values"])
+        self.assertEqual(item(v720, "games.place")["visible"], 0)  # [size 720x480]
+        sv720, _ = shelf(read_pack(os.path.join(out, "720x480.pack"))["shelf"])
+        self.assertEqual(sv720["SHF_POSITION"], 0)  # hidden, not under the carts either
+        # Moved into what they must not reach: that size refused, the reason in the report.
+        src = os.path.join(HERE, "sources", "text-items", "theme.txt")
+        with open(src) as fh:
+            base = fh.read().replace("[size 720x480]\ngames.place.visible = off\n", "")
+        for lines, why in (
+                ("games.place.pos = 1.2 0.5", "games.place is off the screen"),
+                ("games.place.pos = 0.5 0.5\ngames.place.origin = 0.5 0.5", "games.place reaches the carts"),
+                ("games.place.pos = 0.5 0\ngames.place.origin = 0.5 0\ngames.place.area = screen", "games.place reaches the title"),
+                ("games.place.pos = 0.98 0.08\ngames.place.origin = 1 0\ngames.place.area = screen", "games.place is half on the title bar"),
+                ("games.place.pos = 0.98 4px\ngames.place.origin = 1 0\ngames.place.area = screen", "games.place reaches the title bar's clock and status"),
+                ("games.place.pos = 0.03 1\ngames.place.origin = 0 1\ngames.place.area = screen\nchrome.bars = none",
+                 "games.place reaches the footer's hints"),
+                ("games.place.pos = 0.97 0.93\ngames.place.origin = 1 0.5\ngames.place.area = screen", "games.place is half on the footer's bar"),
+                ("games.name.pos = 0.03 0.98\ngames.name.origin = 0 1\ngames.name.area = content", "games.name reaches games.place"),
+                ("games.place.pos = 0.97 365px\ngames.place.origin = 1 0\ngames.place.area = screen", "games.place reaches the name under the carts"),
+                ("games.clock.pos = 0.5 0.75\ngames.clock.origin = 0.5 0\ngames.name.visible = off", "games.clock reaches the carts"),
+                ("view.games = list-preview@1\ngames.place.visible = on", "games.place reaches the list"),
+                ("games.place.pos = 0.03 66px\ngames.place.origin = 0 0\ngames.place.area = screen\nshelf.flip = on",
+                 "games.place reaches Flip's carts"),
+                ("view.home = list@1\nhome.clock.pos = 0.5 0.5", "home.clock reaches the systems")):
+            shutil.rmtree(os.path.join(self.tmp, "text-items-moved"), ignore_errors=True)
+            d = source("text-items", os.path.join(self.tmp, "text-items-moved"))
+            with open(os.path.join(d, "theme.txt"), "w") as fh:
+                fh.write(base.replace("games.place.pos = 0.97 0.98\n", "") if lines.startswith("games.place.pos") else base)
+                fh.write("\n" + lines + "\n")
+            code, report, _err = convert(d, os.path.join(self.tmp, "text-items-moved-out"), sizes=["640x480"])
+            self.assertEqual(code, 1, (lines, report))
+            self.assertRegex(report, r"size 640x480: refused: 640x480 at Text size (Normal|Large), language en: " + re.escape(why), lines)
+        # The clock and status out of the title bar (hidden): the place in its right end, right of the title's room.
+        shutil.rmtree(os.path.join(self.tmp, "text-items-moved"), ignore_errors=True)
+        d = source("text-items", os.path.join(self.tmp, "text-items-moved"))
+        with open(os.path.join(d, "theme.txt"), "w") as fh:
+            fh.write(base.replace("games.place.pos = 0.97 0.98\n", "").replace("games.place.origin = 1 1\n", "").replace(
+                "games.place.area = content\n", "") + "games.clock.visible = off\ngames.status.visible = off\n"
+                     "games.place.pos = 0.98 4px\ngames.place.origin = 1 0\n")
+        code, report, _err = convert(d, os.path.join(self.tmp, "text-items-moved-out"), sizes=["640x480"])
+        self.assertEqual(code, 0, report)
 
     def test_bad_lines_are_warnings(self):
         code, report, out = self.case("bad")
@@ -435,9 +536,16 @@ class Converter(unittest.TestCase):
         for text in ("no \"=\"", "a section not understood", "no.such.key: unknown key", "colour.mauve: unknown key",
                      "view.home = carousel@2", "view.games = shelf@2", "font.body = comic", "chrome.border = 9",
                      "move.ms = fast", "picture ../outside.png not a path inside the theme's folder", "art/missing.png missing",
-                     "icon.NOPE: no such system", "not-a-picture.png not a PNG or JPEG", "home.bar.opacity = 2",
+                     "icon.NOPE: no such system", "not-a-picture.png not a PNG or JPEG", "home.help.bar = 2",
                      "like = 999x999", "font.title_bar.size = big", "colour.background = 12345", "given again",
-                     "font.home_help.face = nothere", "fonts/missing.ttf missing"):
+                     "home.help.face = nothere", "fonts/missing.ttf missing",
+                     "home.clock.x: renamed: use home.clock.pos (ignored)",
+                     "font.home_status.size: renamed: use home.status.font_size and home.clock.font_size (ignored)",
+                     "shelf.position: renamed: use games.place.visible (ignored)", "games.place.z: not yet (ignored)",
+                     "games.name.rotation: not yet (ignored)", "home.info.origin: needs home.info.pos (ignored)",
+                     "games.place.font_size: needs a face (ignored)", "games.place.pos = 0.5: x y, two lengths",
+                     "games.name.size = 9 9: w, or w 0: a length", "games.name.origin = 2 0: ox oy, two decimals 0..1",
+                     "games.clock.colour = mauve: a colour role or rrggbb", "games.clock.visible = maybe: on or off"):
             self.assertIn(text, report)
         v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
         self.assertEqual((v["THM_VIEW_HOME"], v["THM_VIEW_HOME_ASKED"], v["THM_VIEW_GAMES_ASKED"]), (0, 1, 1))
@@ -469,7 +577,7 @@ class Converter(unittest.TestCase):
         self.assertEqual(reason(source("unreadable", tmp("contrast"))), "reason: contrast")
         strings = os.path.join(self.tmp, "reason-strings.txt")
         with open(strings, "w") as fh:
-            fh.write("lang xx\ntitle " + "W" * 60 + "\nhint A Open\ncount 9999 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
+            fh.write("lang xx\ntitle " + "W" * 60 + "\nhint A Open\nghint A Play\ncount 9999 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
         self.assertEqual(reason(source("row", tmp("layout")), "--strings", strings), "reason: layout")  # every size's layout refused
         self.assertEqual(reason(source("shelf-layout", tmp("shelf")), sizes=["640x480", "720x480"]), "reason: layout")
         big = source("mint", tmp("size"))
@@ -498,7 +606,7 @@ class Converter(unittest.TestCase):
     def test_a_size_whose_layout_does_not_fit(self):
         code, report, out = self.case("layout")
         self.assertEqual(code, 0, report)
-        self.assertIn("size 640x480: refused: layout at Text size Normal, language en: the name reaches the count", report)
+        self.assertIn("size 640x480: refused: layout at Text size Normal, language en: home.name reaches home.count", report)
         self.assertFalse(os.path.exists(os.path.join(out, "640x480.pack")))
         self.assertTrue(os.path.exists(os.path.join(out, "720x480.pack")))
         code, report, _out = self.case("layout", "--strict", key="layout-strict")
@@ -508,10 +616,10 @@ class Converter(unittest.TestCase):
         """--strings: every language's texts in the layout check."""
         strings = os.path.join(self.tmp, "strings.txt")
         with open(strings, "w") as fh:
-            fh.write("lang xx\ntitle " + "W" * 60 + "\nhint A Open\ncount 9999 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
+            fh.write("lang xx\ntitle " + "W" * 60 + "\nhint A Open\nghint A Play\ncount 9999 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
         code, report, _out = self.case("row", "--strings", strings, key="row-strings")
         self.assertEqual(code, 1)
-        self.assertIn("language xx: a name does not fit its width", report)
+        self.assertIn("language xx: a name does not fit home.name's size", report)
 
     def test_the_menus_backgrounds_pass_as_themes(self):
         """Each Background palette (theme.c) as a theme's colours: readable, but for the scroll bars' advisory."""

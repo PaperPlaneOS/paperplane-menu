@@ -834,7 +834,7 @@ def _theme_refused(c):
     symbolic link), the converter ended on a signal, and anything else (an older format: no reason)."""
     few_systems(c)
     themes = {"r1-format": "format = 3\n", "r2-contrast": "format = 2\ncolour.background = 404040\ncolour.text = 606060\n",
-              "r3-layout": "format = 2\nview.home = row@1\nhome.name.w = 0.01\n", "r4-size": "format = 2\n" + "# padding\n" * 7000,
+              "r3-layout": "format = 2\nview.home = row@1\nhome.name.pos = 0.08 0.37\nhome.name.size = 0.01\n", "r4-size": "format = 2\n" + "# padding\n" * 7000,
               "r6-damaged": "format = 2\n", "r7-other": "format = 1\n"}
     root = os.path.join(c.games, "PaperPlane", "themes")
     for tid, text in themes.items():

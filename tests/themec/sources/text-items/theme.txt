@@ -1,0 +1,38 @@
+# Text items: the place moved to the bottom right of the Shelf, just above the footer at either text size, in a face,
+# boxed and aligned in its box; the name's colour and case under the carts; the row home's name and count placed in
+# pixels and the help in its own place. tests/test_themec.py test_text_items moves them into what they must not reach.
+format = 2
+theme.author = PaperPlane tests
+theme.licence = MIT AND OFL-1.1
+view.home = row@1
+view.games = shelf@1
+face.text.file = fonts/VT323-Regular.ttf
+icon.GBA = art/icon.png
+icon._default = art/icon.png
+shelf.frame.w = 0.25
+frame._default.picture = art/tall.png
+frame._default.cover = 10 30 80 90
+
+games.place.pos = 0.97 0.98
+games.place.origin = 1 1
+games.place.area = content
+games.place.size = 0.2
+games.place.align = right
+games.place.pad = 4px 2px
+games.place.colour = text_dim
+games.place.bar = 0.5
+games.place.case = upper
+games.place.face = text
+games.place.font_size = 20px
+games.place.font_size_large = 26px
+games.name.colour = 9fb0c0
+games.name.case = upper
+
+home.name.pos = 52px 170px
+home.name.size = 0.8 0
+home.count.pos = 52px 0.45
+home.count.colour = text
+home.help.colour = warning
+
+[size 720x480]
+games.place.visible = off

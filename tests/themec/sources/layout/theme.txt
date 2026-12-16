@@ -5,5 +5,5 @@ theme.licence = MIT
 view.home = row
 icon.GBA = art/icon.png
 [size 640x480]
-home.name.y = 170px
-home.count.y = 180px
+home.name.pos = 0.08125 170px
+home.count.pos = 0.08125 180px

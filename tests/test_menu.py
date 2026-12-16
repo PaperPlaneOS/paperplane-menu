@@ -8799,7 +8799,7 @@ class TestCommunityThemes(Base):
         """The hint gives the converter's reason (the first line of its errors.txt), or a damaged file when the converter
         ended on a signal; anything else is the plain hint."""
         themes = {"r1-format": "format = 3\n", "r2-contrast": "format = 2\ncolour.background = 404040\ncolour.text = 606060\n",
-                  "r3-layout": "format = 2\nview.home = row@1\nhome.name.w = 0.01\n",
+                  "r3-layout": "format = 2\nview.home = row@1\nhome.name.pos = 0.08 0.37\nhome.name.size = 0.01\n",
                   "r4-size": "format = 2\n" + "# padding\n" * 7000, "r6-damaged": "format = 2\n", "r7-other": "format = 1\n"}
         for tid, text in themes.items():
             os.makedirs(os.path.join(self.themes, tid))

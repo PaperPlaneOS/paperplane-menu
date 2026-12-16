@@ -881,27 +881,32 @@ static void ask_pictures(const struct shelf_view *v)
 	}
 }
 
-/* Under the row: the selected game's name and its place ("8/14"). */
+/* Under the row: the selected game's name and its place ("8/14"), in their colours and case; either where the theme
+ * placed it instead (carousel.h cr_item_draw). */
 static void draw_lines(const struct shelf_view *v, const struct shf_geo *g)
 {
 	const int W = pp_screen.w;
 	const struct pp_font *fb = &pp_font_body;
 	const int cols = (W - 2 * LABEL_PAD * 2) / fb->w;
+	size_t shown;
+	int is_dir;
+	const char *name = v->name(v->u, v->sel, &shown, &is_dir);
+	char line[512], cased[512], place[32];
+	snprintf(line, sizeof line, "%.*s", (int)shown, name);
+	snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
 	if (g->name_y >= 0) {
-		size_t shown;
-		int is_dir;
-		const char *name = v->name(v->u, v->sel, &shown, &is_dir);
-		int n = (int)pp_utf8_cols(name, shown);
+		const char *s = cr_case(TR_GAMES_NAME, line, cased, sizeof cased);
+		const size_t len = strlen(s);
+		const pp_px c = cr_item_colour(TI_GAMES_NAME, ROLE.text);
+		int n = (int)pp_utf8_cols(s, len);
 		if (n > cols) n = cols;
 		const int x = (W - n * fb->w) / 2;
-		if (v->plain_bg) pp_marquee_text(x, g->name_y, cols, name, shown, ROLE.text, ROLE.background);
-		else pp_text_fit(fb, x, g->name_y, cols, name, shown, ROLE.text);
+		if (v->plain_bg) pp_marquee_text(x, g->name_y, cols, s, len, c, ROLE.background);
+		else pp_text_fit(fb, x, g->name_y, cols, s, len, c);
 	}
-	if (g->place_y >= 0) {
-		char place[32];
-		snprintf(place, sizeof place, "%d/%d", v->sel + 1, v->n);
-		pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g->place_y, place, ROLE.text_dim);
-	}
+	if (g->place_y >= 0) pp_text(fb, (W - (int)strlen(place) * fb->w) / 2, g->place_y, place, cr_item_colour(TI_GAMES_PLACE, ROLE.text_dim));
+	cr_item_draw(TI_GAMES_NAME, line, ROLE.text);
+	cr_item_draw(TI_GAMES_PLACE, place, ROLE.text_dim);
 }
 
 static void flip_row(const struct shelf_view *v, const struct shf_geo *g);

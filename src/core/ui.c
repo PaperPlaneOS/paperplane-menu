@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: screens. */
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2207,6 +2208,13 @@ static void theme_refused_log(void)
 /* A test boot's mark in the title bar (pp_ui_draw): TEST in the body font, MARK_GAP px into a
  * room of MARK_PAD's columns before the clock: 16 px to the clock or the message, the rest before
  * it (8 px at step 1, 16 at step 2, 32 at step 3; the title already ends 8 px or more before the room). */
+/* The title bar's percent and battery are drawn (0: the theme placed or hid its status on this screen), and what
+ * draw_moved draws: the screen (items_screen; -1 none, or nothing placed on it) and the clock as it was before the
+ * title bar's padding. */
+static int g_title_status = 1, g_moved = -1, g_moved_clock_message;
+static int g_title_left = INT_MAX; /* the leftmost item the theme placed in the title bar: the title ends before it */
+static char g_moved_clock[64];
+
 #define MARK_TEXT "TEST"
 #define MARK_PAD  "      "
 #define MARK_GAP  ((int)(sizeof MARK_PAD - sizeof MARK_TEXT) * BODY_CW - 16)
@@ -2216,8 +2224,9 @@ static void draw_title(const char *text)
 	const struct pp_rect *t = &LAY.title;
 	pp_chrome_bar(t->x, t->y, t->w, t->h);
 	int rx = t->x + t->w - TEXT_X, ty = t->y + LAY.status_text_y;
-	/* From the right: percent, battery, then the clock or a message. */
-	if (ui.bat.valid) {
+	/* From the right: percent, battery (unless the theme moved or hid them: g_title_status), then the clock or a
+	 * message. */
+	if (ui.bat.valid && g_title_status) {
 		char pct[8];
 		snprintf(pct, sizeof pct, "%d%%", ui.bat.percent);
 		rx -= (int)strlen(pct) * BODY_CW;
@@ -2232,6 +2241,7 @@ static void draw_title(const char *text)
 		rx -= (int)pp_text_cols(right) * BODY_CW;
 		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? ROLE.warning : ROLE.text_dim);
 	}
+	if (rx > g_title_left) rx = g_title_left; /* the converter leaves the title at least layout_check's title_room */
 	if (g_title.font || g_title.upper) { /* a theme's title: in its case, in its font where that has every character */
 		const char *shown = cr_case(TR_TITLE_BAR, text, g_title.cased, sizeof g_title.cased);
 		const struct pp_aafont *af = g_title.font;
@@ -3027,6 +3037,16 @@ static void draw_list(void)
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
 	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
 	                                                                  : pp_tr(LIST_HINTS));
+	if (ui.depth > 0 && n > 0) { /* the selected game's name and place, where the theme placed them */
+		size_t shown;
+		int is_dir;
+		const char *name = view_name(*sel, &shown, &is_dir);
+		char line[300];
+		snprintf(line, sizeof line, "%.*s", (int)shown, name);
+		cr_item_draw(TI_GAMES_NAME, line, ROLE.text);
+		snprintf(line, sizeof line, "%d/%d", *sel + 1, n);
+		cr_item_draw(TI_GAMES_PLACE, line, ROLE.text_dim);
+	}
 }
 
 /* The systems page as icons (grid.c). Same footer as the list. */
@@ -3529,6 +3549,18 @@ static void chrome_sync(void)
 	g_title.font = cr_title_font(&g_title.upper);
 }
 
+static int moved_title_left(int games);
+
+/* The text items a theme moves out of the title bar (carousel.h cr_item_placed) on the screen draw_screen draws: 0 the
+ * systems page as a list or a grid, 1 a game list (every state of one), -1 any other screen. */
+static int items_screen(void)
+{
+	if (ui.overlay == OV_POWERING || ui.launching[0] || ui.busy[0] || start_black() || g_lpick.on || g_pick.on || pp_sw_active() ||
+	    ui.settings_open || art_view() || art_waiting())
+		return -1;
+	return ui.depth > 0;
+}
+
 /* Every screen but the first frame. The title line along the bottom of the title bar goes on last,
  * and only once the saved choice is known, so that it never shows in another colour first.
  * The first frame (pp_ui_first_frame, drawn before the card is read) has none, and runs none
@@ -3572,6 +3604,15 @@ static void ui_draw(void)
 		return;
 	}
 	art_hold_check();
+	/* A clock or status the theme placed elsewhere on this screen, or hid, is left out of the title bar (its title gets
+	 * the room); the placed ones are drawn by draw_screen (draw_moved), from the clock as it is now. */
+	const int isc = items_screen();
+	const int clock_out = isc >= 0 && (cr_item_placed(isc ? TI_GAMES_CLOCK : TI_HOME_CLOCK, isc) || cr_item_hidden(isc ? TI_GAMES_CLOCK : TI_HOME_CLOCK));
+	g_title_status = !(isc >= 0 && (cr_item_placed(isc ? TI_GAMES_STATUS : TI_HOME_STATUS, isc) || cr_item_hidden(isc ? TI_GAMES_STATUS : TI_HOME_STATUS)));
+	g_moved = isc >= 0 && cr_items_placed(isc) ? isc : -1;
+	snprintf(g_moved_clock, sizeof g_moved_clock, "%s", ui.osd[0] ? ui.osd : ui.clock);
+	g_moved_clock_message = ui.osd[0] != 0;
+	g_title_left = g_moved >= 0 ? moved_title_left(g_moved) : INT_MAX;
 	/* The Wi-Fi icon goes between the battery and the clock. draw_title is the first frame's
 	 * own code and draws neither: two spaces after the clock (or the message shown there)
 	 * leave the room, and the icon is drawn in it afterwards. Nothing changes without one.
@@ -3579,23 +3620,27 @@ static void ui_draw(void)
 	 * with neither, in their place) leaves the room, and TEST is drawn in it afterwards, in the
 	 * title's own colour; the title is what gets shorter. Never on the first frame, which runs
 	 * none of this. Nothing changes without the word. */
-	enum pp_wifi_icon icon = pp_wifi_icon_for(wifi_now());
-	int mark = pp_testlog;
+	enum pp_wifi_icon icon = g_title_status ? pp_wifi_icon_for(wifi_now()) : ICON_NONE;
+	int mark = g_title_status && pp_testlog;
 	char clock[sizeof ui.clock], osd[sizeof ui.osd];
+	memcpy(clock, ui.clock, sizeof clock);
+	memcpy(osd, ui.osd, sizeof osd);
+	if (clock_out) ui.clock[0] = ui.osd[0] = 0;
 	/* The Bluetooth icon the same way: two more spaces, and it goes left of the Wi-Fi fan (centred between the clock
 	 * and the fan: 13 px each side at step 1), or alone in the fan's place (centred in its 17 px). */
-	enum pp_bt_icon bt = bt_icon();
+	enum pp_bt_icon bt = g_title_status ? bt_icon() : BT_ICON_NONE;
 	if (icon != ICON_NONE || mark
 	    || bt != BT_ICON_NONE
 	) {
 		const char *pre = mark ? MARK_PAD : "", *post = icon != ICON_NONE ? "  " : "";
 		if (bt != BT_ICON_NONE) post = icon != ICON_NONE ? "    " : "  ";
-		memcpy(clock, ui.clock, sizeof clock);
-		memcpy(osd, ui.osd, sizeof osd);
 		if (ui.osd[0]) snprintf(ui.osd, sizeof ui.osd, "%s%.29s%s", pre, osd, post);
-		else snprintf(ui.clock, sizeof ui.clock, "%s%.13s%s", pre, clock, post);
+		else snprintf(ui.clock, sizeof ui.clock, "%s%.13s%s", pre, clock_out ? "" : clock, post);
 	}
 	draw_screen();
+	g_moved = -1;
+	g_title_status = 1;
+	g_title_left = INT_MAX;
 	if (ui.overlay != OV_NONE) pp_marquee_hide(); /* a dialog over the list */
 	if (icon != ICON_NONE || mark
 	    || bt != BT_ICON_NONE
@@ -3608,8 +3653,6 @@ static void ui_draw(void)
 		}
 		/* The padded text's start, as draw_title placed it (the mark's room is its first columns). */
 		int text_x = rx - (int)pp_text_cols(ui.osd[0] ? ui.osd : ui.clock) * BODY_CW;
-		memcpy(ui.clock, clock, sizeof clock);
-		memcpy(ui.osd, osd, sizeof osd);
 		/* 12 px after the clock, 9 px before the battery (at step 1; scaled with the icons). */
 		if (icon != ICON_NONE) draw_wifi_icon(icon, rx - 12 * LAY.status_scale, LAY.title.y + LAY.status_icon_y);
 		if (bt != BT_ICON_NONE) {
@@ -3619,6 +3662,8 @@ static void ui_draw(void)
 		}
 		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, ROLE.text);
 	}
+	memcpy(ui.clock, clock, sizeof clock);
+	memcpy(ui.osd, osd, sizeof osd);
 	if (ui.theme_known) pp_chrome_title_line(LAY.title.x, LAY.title.y, LAY.title.w, LAY.title.h, LAY.accent_h);
 }
 
@@ -3634,6 +3679,44 @@ static void draw_question(const char *q, const char *what, const char *hints)
 	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, ROLE.text);
 	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
 	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
+}
+
+/* The clock and the status as the moved ones show them (status: 24 bytes). */
+static struct cr_chrome moved_chrome(char *status)
+{
+	struct cr_chrome ch = ab_chrome(status, "");
+	ch.clock = g_moved_clock;
+	ch.clock_message = g_moved_clock_message;
+	return ch;
+}
+
+/* The clock and the status the theme placed on this screen (items_screen), under any dialog. */
+static void draw_moved(void)
+{
+	if (g_moved < 0) return;
+	char status[24];
+	struct cr_chrome ch = moved_chrome(status);
+	cr_items_status(&ch, g_moved, ROLE.text_dim);
+}
+
+/* The leftmost x of what the theme placed in the title bar of this screen (INT_MAX: nothing): the clock, the status,
+ * a game list's name and place. */
+static int moved_title_left(int games)
+{
+	char status[24], place[32] = "", name[300] = "";
+	struct cr_chrome ch = moved_chrome(status);
+	const int n = games ? view_count() : 0;
+	if (n > 0) {
+		int *sel, *top;
+		size_t shown;
+		int is_dir;
+		view_cursor(&sel, &top);
+		const int i = *sel < 0 ? 0 : *sel >= n ? n - 1 : *sel;
+		const char *nm = view_name(i, &shown, &is_dir);
+		snprintf(name, sizeof name, "%.*s", (int)shown, nm);
+		snprintf(place, sizeof place, "%d/%d", i + 1, n);
+	}
+	return cr_items_title_left(games, LAY.title.h, &ch, name, place);
 }
 
 static void draw_screen(void)
@@ -3733,6 +3816,7 @@ static void draw_screen(void)
 		}
 		}
 	}
+	draw_moved();
 	if (ui.overlay == OV_POWER) {
 		const struct pp_rect *d = &LAY.power;
 		int ty = d->y + LAY.power_row_y[0], hy = d->y + LAY.power_row_y[1];

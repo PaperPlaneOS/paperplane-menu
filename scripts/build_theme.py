@@ -118,8 +118,8 @@ def catalogue(code):
 
 def strings_text():
     """The converter's --strings file: per language the systems' names and "Settings" (titles), the page's hint lines
-    (with F and with Menu as Recent games' button, and without it), "9999 games", the clock at 12:59 am and pm, the
-    volume and light messages, and the name-and-count line's form."""
+    (with F and with Menu as Recent games' button, and without it), the game lists' footers (a system's, Ports'), "9999
+    games", the clock at 12:59 am and pm, the volume and light messages, and the name-and-count line's form."""
     plural = {"en": lambda n: 0 if n == 1 else 1, "es": lambda n: int(n != 1), "pt": lambda n: int(n > 1), "zh": lambda n: 0}
     lines = ["# ppthemec strings (scripts/build_theme.py strings_text): the layout check's texts in every language"]
     for code in ["en"] + sorted(lang_mo.LANGS):
@@ -136,6 +136,7 @@ def strings_text():
         lines += [f"title {t}" for t in system_titles() + [tr("Settings")]]
         home, recent = tr("A Open    Start Settings"), tr("Recent")
         lines += [f"hint {home}    F {recent}", f"hint {home}    Menu {recent}", f"hint {home}"]
+        lines += ["ghint " + tr("A Play    Y Restart    L/R Page    L2/R2 Letter"), "ghint " + tr("A Play    L/R Page    L2/R2 Letter")]
         lines.append("count " + c_format(tr("%d game", 9999), 9999))
         lines += ["clock " + c_format(tr("%d:%02d am"), 12, 59), "clock " + c_format(tr("%d:%02d pm"), 12, 59)]
         lines += ["osd " + c_format(tr("Vol %d"), 100), "osd " + c_format(tr("Light %d"), 10)]

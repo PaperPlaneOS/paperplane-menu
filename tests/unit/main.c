@@ -43,6 +43,8 @@ int main(void)
 	test_themev2();
 	test_themev2_hangar();
 	test_themebg();
+	test_themev2_place();
+	test_themev2_home_check();
 	test_themepack();
 	test_shelfv();
 	test_shelfv_place();

@@ -32,8 +32,6 @@ shelf.side.scale = 0.7
 shelf.side.opacity = 0.6
 shelf.ledge = line
 shelf.marker = bar
-shelf.name = on
-shelf.position = on
 shelf.label.name = on
 frame.scale = area
 

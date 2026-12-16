@@ -33,6 +33,10 @@ const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready)
 	if (ready) *ready = 0;
 	return NULL;
 }
+/* The Shelf's lines: the menu's colours and case, nothing placed elsewhere. */
+pp_px cr_item_colour(int item, pp_px def) { return (void)item, def; }
+void cr_item_draw(int item, const char *s, pp_px def) { (void)item, (void)s, (void)def; }
+const char *cr_case(int trole, const char *s, char *buf, size_t len) { return (void)trole, (void)buf, (void)len, s; }
 
 /* ---- pp_covers_rel ---- */
 

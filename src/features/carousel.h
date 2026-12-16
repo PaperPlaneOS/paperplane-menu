@@ -138,16 +138,31 @@ int cr_row_reach(int *left, int *right);
 /* 1 while a picture that has just arrived is still fading in: until a frame has drawn it whole. */
 int cr_fading(void);
 
+/* The text items (themev2.h enum thm_item) on the game lists (games 1) and the list and grid homes (games 0), from the
+ * values once read; UI thread. cr_item_placed: the theme gives the item a place of its own on that screen and shows it
+ * (the title bar then leaves it out; the Shelf's lines under the carts likewise). cr_item_hidden: visible = off.
+ * cr_item_colour: its own colour, else def. cr_item_draw: a placed item's text s (in its case, face and colour, def
+ * where it has none) in its box. cr_items_status: the placed clock and status of that screen, from ch as the home
+ * views draw them (def: the texts' colour where the items have none). Their fonts come with the chrome's
+ * (cr_chrome_request). */
+int cr_item_placed(int item, int games);
+int cr_items_placed(int games); /* how many items are placed on that screen */
+int cr_item_hidden(int item);
+pp_px cr_item_colour(int item, pp_px def);
+void cr_item_draw(int item, const char *s, pp_px def);
+void cr_items_status(const struct cr_chrome *ch, int games, pp_px def);
+/* The leftmost x of the boxes of the items placed on that screen that reach into the title bar (title_h high), for
+ * the clock and status in ch and a game list's name and place (INT_MAX: none): the title ends before it. */
+int cr_items_title_left(int games, int title_h, const struct cr_chrome *ch, const char *name, const char *place);
+
 /* What loading cost so far: items read from the pack, their bytes, microseconds on the loader thread (the pack's
  * index and values included), decoded bytes held, and entries with no picture of their own. */
 struct cr_stats { int items; size_t item_bytes; uint64_t load_us; size_t held_bytes; int missing; };
 void cr_stats(struct cr_stats *s);
 
 /* Host tests (ui.c pp_ui_layout_check): the pack for w x h, its values and fonts read now from the folder; for the
- * artwork and row views, in a text size, every part apart and on the screen (list and grid: nothing here): stripes, the bars, the logo box and the info line, every title
- * with " · 9999 games" on one line; row, the status, the name, the count, the icons and the help one under the other,
- * every title (in the theme's case) inside the name's width and "9999 games" on the screen; the hints and the widest
- * status whole. 0, or -1 and why. */
+ * artwork and row views, in a text size, themev2.h thm_home_check with the menu's texts (list and grid: nothing here).
+ * 0, or -1 and why. */
 int cr_layout_check(const char *dir, int w, int h, int large, const char *const *titles, int ntitles,
                     const char *const *hints, int nhints, char *why, size_t whylen);
 

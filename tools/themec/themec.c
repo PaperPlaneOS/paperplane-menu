@@ -115,6 +115,8 @@ struct lang {
 	int ntitles;
 	char *hint[8];
 	int nhints;
+	char *ghint[4]; /* the game lists' footer */
+	int nghints;
 	char *count, *clock[2], *osd[2], *join;
 	int nclocks, nosd;
 };
@@ -150,7 +152,7 @@ struct shelf_key {
 
 /* The Shelf's per-theme values (view.games = shelf). Keys: the systems (run.sys), then _default, then _folder. */
 struct shelf {
-	int fit, anchor, border, ledge, marker, name, position, label_name, nearest;
+	int fit, anchor, border, ledge, marker, label_name, nearest;
 	int launch, dir, launch_ms, ease, ret, return_ms, source;
 	int open, open_ms;              /* shelf.open (SHF_OPEN_*), shelf.open.ms */
 	int flip;                       /* shelf.flip: on 1 */
@@ -189,8 +191,11 @@ struct run {
 	int body, bars, title_line, row, border, scroll, tint;
 	int move_kind, move_ms, move_ease, move_pile, fade_in;
 	int bg_dim, bg_nearest, icon_nearest, art_nearest;
-	int32_t bar_opacity, stripe_op, stripe_op_other, icon_op_other, name_shadow, art_opacity;
-	int help_align, status_clock, status_icons, art_fit, cart_label;
+	int32_t stripe_op, stripe_op_other, icon_op_other, name_shadow, art_opacity;
+	int status_clock, status_icons, art_fit, cart_label, games_clock, games_icons;
+	/* the text items' per-theme values: colour (0 the view's, THM_COLOUR_*), bar (millionths), align, area, origin
+	 * (millionths), and whether <item>.pos is given in any section */
+	struct titem { int32_t colour, bar; int align, area, ox, oy, has_pos; } item[TI_COUNT];
 	/* strings for the layout check */
 	struct lang lang[MAX_LANGS];
 	int nlangs;
@@ -604,10 +609,10 @@ static int role_index(const char *s, size_t n)
 	return -1;
 }
 
-static int trole_index(const char *s, size_t n)
+static int item_index(const char *s, size_t n)
 {
-	for (int i = 0; i < TR_COUNT; i++)
-		if (strlen(thm_trole_names[i]) == n && !strncmp(thm_trole_names[i], s, n)) return i;
+	for (int i = 0; i < TI_COUNT; i++)
+		if (strlen(thm_item_names[i]) == n && !strncmp(thm_item_names[i], s, n)) return i;
 	return -1;
 }
 
@@ -648,7 +653,7 @@ static int name_ok(const struct run *r, const char *ph, const char *s, size_t n,
 		return face_name_ok(s, n);
 	}
 	if (!strcmp(ph, "role")) return role_index(s, n) >= 0;
-	if (!strcmp(ph, "trole")) return trole_index(s, n) >= 0;
+	if (!strcmp(ph, "item")) return item_index(s, n) >= 0;
 	if (!strcmp(ph, "N")) return n >= 1 && n <= 3 && *s >= '1' && *s <= '9' && strspn(s, "0123456789") >= n;
 	*why = "no such system";
 	if (n >= sizeof name) return 0;
@@ -661,45 +666,50 @@ static int name_ok(const struct run *r, const char *ph, const char *s, size_t n,
 	return i >= 0; /* SYS */
 }
 
-/* Which kind of key (TK_THEME, TK_SIZE, TK_BOTH), or 0 for one not in the table (*why: a reason beyond "unknown").
- * Rows without a placeholder first; then the pattern whose prefix the key has: its name (up to the next dot; a face's,
- * up to the last; a system's, a role's or a number, the rest of the key) valid, then its rest one of the rows'. */
-static int key_kind(const struct run *r, const char *k, const char **why)
+/* The row of a key, or -1 for one not in the table (*why: a reason beyond "unknown"). Rows without a placeholder first;
+ * then each pattern whose prefix the key has: its name (up to the next dot; an item's, up to the dot after its own; a
+ * face's, up to the last; a system's, a role's or a number, the rest of the key) valid, then its rest the row's. A
+ * name a pattern does not know is the reason (an item's: none, as every key matches that pattern's empty prefix). */
+static int key_row(const struct run *r, const char *k, const char **why)
 {
 	*why = NULL;
 	for (int i = 0; i < TK_COUNT; i++)
-		if (!strchr(tk_rows[i].key, '<') && !strcmp(k, tk_rows[i].key)) return tk_rows[i].kind;
-	int named = 0; /* a pattern's prefix and name matched */
+		if (!strchr(tk_rows[i].key, '<') && !strcmp(k, tk_rows[i].key)) return i;
 	for (int i = 0; i < TK_COUNT; i++) {
 		const char *p = tk_rows[i].key, *lt = strchr(p, '<');
 		if (!lt || strncmp(k, p, (size_t)(lt - p))) continue;
 		const char *gt = strchr(lt, '>'), *s = k + (lt - p), *e;
 		char ph[8];
 		snprintf(ph, sizeof ph, "%.*s", (int)(gt - lt - 1), lt + 1);
-		e = !strcmp(ph, "face") ? strrchr(s, '.') : !strcmp(ph, "trole") || !strcmp(ph, "KEY") ? strchr(s, '.') : s + strlen(s);
-		if (!named) {
-			const char *w = NULL;
-			if (!e || !name_ok(r, ph, s, (size_t)(e - s), &w)) {
-				*why = e ? w : !strcmp(ph, "face") ? FACE_NAME_WHY : NULL;
-				return 0;
-			}
-			named = 1;
+		if (!strcmp(ph, "item")) e = strchr(s, '.') ? strchr(strchr(s, '.') + 1, '.') : NULL;
+		else e = !strcmp(ph, "face") ? strrchr(s, '.') : !strcmp(ph, "KEY") ? strchr(s, '.') : s + strlen(s);
+		const char *w = NULL;
+		if (!e || !name_ok(r, ph, s, (size_t)(e - s), &w)) {
+			if (!*why && strcmp(ph, "item")) *why = e ? w : !strcmp(ph, "face") ? FACE_NAME_WHY : NULL;
+			continue;
 		}
-		if (!strcmp(e, gt + 1)) return tk_rows[i].kind;
+		if (!strcmp(e, gt + 1)) return i;
 	}
-	return 0;
+	return -1;
 }
 
-/* Warnings for every line whose key is not taken: unknown keys, per-theme keys in a size or shape section. */
+/* Warnings for every line whose key is not taken: unknown keys, renamed and reserved ones, per-theme keys in a size or
+ * shape section. */
 static void check_keys(struct run *r)
 {
 	for (int si = 0; si < r->nsec; si++) {
 		struct sec *s = &r->sec[si];
 		for (int i = 0; i < s->n; i++) {
 			const char *why;
-			int k = key_kind(r, s->e[i].key, &why);
+			const int row = key_row(r, s->e[i].key, &why), k = row < 0 ? 0 : tk_rows[row].kind;
 			if (!k) {
 				warn(r, s->e[i].line, "%s: %s (ignored)", s->e[i].key, why ? why : "unknown key");
+				s->e[i].warned = 1;
+			} else if (tk_rows[row].status == TS_RENAMED) {
+				warn(r, s->e[i].line, "%s: renamed: use %s (ignored)", s->e[i].key, tk_rows[row].to);
+				s->e[i].warned = 1;
+			} else if (tk_rows[row].status == TS_RESERVED) {
+				warn(r, s->e[i].line, "%s: not yet (ignored)", s->e[i].key);
 				s->e[i].warned = 1;
 			} else if (si && k == TK_THEME) {
 				warn(r, s->e[i].line, "%s: a per-theme key in a size or shape section (ignored)", s->e[i].key);
@@ -892,6 +902,125 @@ static int view_of(struct run *r, int id, int *asked_other, char *word, size_t w
 	return k->def;
 }
 
+/* ---- the text items ---- */
+
+/* The artwork and row views' own places for the items they draw: pos x y, origin x y, box width, pad x y (millionths
+ * of the screen's width or height; origin of the box's). 1, or 0 for an item the view does not draw. */
+static int view_place(int view, int item, int32_t p[7])
+{
+	static const struct { int view, item; int32_t p[7]; } PLACES[] = {
+		{ HV_ARTWORK, TI_HOME_INFO, { 500000, 720000, 500000, 0, 0, 21900, 12500 } }, /* y: the text's top */
+		{ HV_ARTWORK, TI_HOME_HELP, { 500000, 937500, 500000, 1000000, 0, 15625, 14583 } },
+		{ HV_ARTWORK, TI_HOME_CLOCK, { 35938, 47917, 0, 0, 0, 10938, 16667 } },
+		{ HV_ARTWORK, TI_HOME_STATUS, { 968750, 62500, 1000000, 500000, 0, 10938, 10417 } },
+		{ HV_ROW, TI_HOME_NAME, { 81250, 370833, 0, 0, 843750, 0, 0 } },
+		{ HV_ROW, TI_HOME_COUNT, { 81250, 454167, 0, 0, 0, 0, 0 } },
+		{ HV_ROW, TI_HOME_HELP, { 18750, 983333, 0, 1000000, 0, 0, 0 } },
+		{ HV_ROW, TI_HOME_CLOCK, { 35938, 47917, 0, 0, 0, 10938, 16667 } },
+		{ HV_ROW, TI_HOME_STATUS, { 981250, 37500, 1000000, 500000, 0, 0, 0 } },
+	};
+	for (unsigned i = 0; i < sizeof PLACES / sizeof PLACES[0]; i++)
+		if (PLACES[i].view == view && PLACES[i].item == item) {
+			memcpy(p, PLACES[i].p, sizeof PLACES[i].p);
+			return 1;
+		}
+	return 0;
+}
+
+/* Whether the home view (artwork, row) draws an item itself, at a place: the clock not when joined to the status. */
+static int view_draws(const struct run *r, int item)
+{
+	int32_t p[7];
+	if (!view_place(r->view_home, item, p)) return 0;
+	return !(item == TI_HOME_CLOCK && r->status_clock == THM_CLOCK_JOINED);
+}
+
+
+/* An item's view's bar, in millionths: the artwork view's bars under its clock, status, help and info line. */
+static int32_t view_bar(const struct run *r, int item)
+{
+	return r->view_home == HV_ARTWORK && (item == TI_HOME_CLOCK || item == TI_HOME_STATUS || item == TI_HOME_HELP || item == TI_HOME_INFO)
+	       ? 930000 : 0;
+}
+
+/* Whether a key of item is given in any section (the first such entry). */
+static struct ent *any_key(struct run *r, int id, int item)
+{
+	char key[64];
+	tk_key(id, thm_item_names[item], key, sizeof key);
+	for (int si = 0; si < r->nsec; si++)
+		for (int i = 0; i < r->sec[si].n; i++)
+			if (!r->sec[si].e[i].warned && !strcmp(r->sec[si].e[i].key, key)) return &r->sec[si].e[i];
+	return NULL;
+}
+
+/* A value of exactly two words ("0.5 1", "12px 0.9"): each at most n - 1 bytes. 0, or -1. */
+static int two_words(const char *s, char *a, char *b, size_t n)
+{
+	const char *p = s + strspn(s, " ");
+	size_t la = strcspn(p, " ");
+	const char *q = p + la + strspn(p + la, " ");
+	size_t lb = strcspn(q, " ");
+	if (!la || !lb || la >= n || lb >= n || q[lb + strspn(q + lb, " ")]) return -1;
+	snprintf(a, n, "%.*s", (int)la, p);
+	snprintf(b, n, "%.*s", (int)lb, q);
+	return 0;
+}
+
+/* Two decimals 0..1 ("ox oy") in millionths. 0, or -1. */
+static int two_decimals(const char *s, int *a, int *b)
+{
+	char x[40], y[40];
+	int64_t va, vb;
+	if (two_words(s, x, y, sizeof x) || dec(x, THM_MILLION, &va) || dec(y, THM_MILLION, &vb)) return -1;
+	*a = (int)va;
+	*b = (int)vb;
+	return 0;
+}
+
+/* Every item's per-theme values: colour, bar, align, area, origin; warnings for the place's keys without a pos, and a
+ * font size without a face. */
+static void item_values(struct run *r)
+{
+	for (int i = 0; i < TI_COUNT; i++) {
+		struct titem *it = &r->item[i];
+		const char *name = thm_item_names[i];
+		char key[64];
+		it->has_pos = any_key(r, TK_ITEM_POS, i) != NULL;
+		/* The place's keys mean nothing without a pos: warned once, wherever given. */
+		static const int place_keys[] = { TK_ITEM_ORIGIN, TK_ITEM_SIZE, TK_ITEM_ALIGN, TK_ITEM_PAD };
+		for (unsigned k = 0; k < sizeof place_keys / sizeof place_keys[0] && !it->has_pos; k++)
+			for (int si = 0; si < r->nsec; si++) {
+				struct ent *pe = in_sec(r, si, tk_key(place_keys[k], name, key, sizeof key));
+				if (pe && !pe->warned) {
+					warn(r, pe->line, "%s: needs %s.pos (ignored)", pe->key, name);
+					pe->warned = 1;
+				}
+			}
+		it->align = word_of(r, TK_ITEM_ALIGN, name);
+		it->area = word_of(r, TK_ITEM_AREA, name);
+		it->ox = it->oy = 0;
+		struct ent *e = theme_key(r, tk_key(TK_ITEM_ORIGIN, name, key, sizeof key));
+		if (e && !e->warned && two_decimals(e->val, &it->ox, &it->oy)) bad_value(r, e, tk_rows[TK_ITEM_ORIGIN].what);
+		it->colour = 0;
+		e = theme_key(r, tk_key(TK_ITEM_COLOUR, name, key, sizeof key));
+		if (e && !e->warned) {
+			uint32_t c;
+			const int role = role_index(e->val, strlen(e->val));
+			if (role >= 0) it->colour = THM_COLOUR_ROLE | role;
+			else if (!colour(e->val, &c)) it->colour = (int32_t)(THM_COLOUR_RGB | c);
+			else bad_value(r, e, tk_rows[TK_ITEM_COLOUR].what);
+		}
+		it->bar = view_bar(r, i);
+		e = theme_key(r, tk_key(TK_ITEM_BAR, name, key, sizeof key));
+		if (e && !e->warned) {
+			int64_t v;
+			if (dec(e->val, THM_MILLION, &v)) bad_value(r, e, "an opacity 0..1");
+			else it->bar = (int32_t)v;
+		}
+	}
+}
+
 /* ---- the theme's own values (every size's) ---- */
 
 static void theme_values(struct run *r)
@@ -934,7 +1063,6 @@ static void theme_values(struct run *r)
 	r->art_nearest = word_of(r, TK_HOME_ART_SCALE, NULL);
 
 	/* The home views' keys (defaults by view.home: tk_def). */
-	r->bar_opacity = opacity_of(r, TK_HOME_BAR_OPACITY);
 	r->stripe_op = opacity_of(r, TK_HOME_STRIPE_OPACITY);
 	r->stripe_op_other = opacity_of(r, TK_HOME_STRIPE_OPACITY_OTHER);
 	r->icon_op_other = opacity_of(r, TK_HOME_ICON_OPACITY_OTHER);
@@ -948,11 +1076,13 @@ static void theme_values(struct run *r)
 		else if (!dec(e->val, 1000000, &v)) r->name_shadow = (int32_t)v;
 		else bad_value(r, e, tk_rows[TK_HOME_NAME_SHADOW].what);
 	}
-	r->help_align = word_of(r, TK_HOME_HELP_ALIGN, NULL);
 	r->status_clock = word_of(r, TK_HOME_STATUS_CLOCK, NULL);
 	r->status_icons = word_of(r, TK_HOME_STATUS_ICONS, NULL);
+	r->games_clock = word_of(r, TK_GAMES_STATUS_CLOCK, NULL);
+	r->games_icons = word_of(r, TK_GAMES_STATUS_ICONS, NULL);
 	r->art_fit = word_of(r, TK_HOME_ART_FIT, NULL);
 	r->cart_label = word_of(r, TK_HOME_CART_LABEL, NULL);
+	item_values(r);
 
 	/* Faces: every face.<name>.* key; a text role's face. */
 	for (int i = 0; i < r->sec[0].n; i++) {
@@ -987,10 +1117,11 @@ static void theme_values(struct run *r)
 			else fc->gamma = (int)g;
 		}
 	}
-	for (int t = 0; t < TR_COUNT; t++) {
+	for (int t = 0; t < TR_COUNT; t++) { /* font.title_bar.face, <item>.face; their case */
 		char key[64];
+		const char *item = t ? thm_item_names[t - 1] : NULL;
 		r->role_face[t] = -1;
-		e = theme_key(r, tk_key(TK_FONT_FACE, thm_trole_names[t], key, sizeof key));
+		e = theme_key(r, t ? tk_key(TK_ITEM_FACE, item, key, sizeof key) : KEY(FONT_TITLE_BAR_FACE));
 		if (e && !e->warned && strcmp(e->val, "body")) {
 			int k = -1;
 			for (int j = 0; j < r->nfaces; j++)
@@ -999,7 +1130,7 @@ static void theme_values(struct run *r)
 			else if (!r->face[k].file[0]) bad_value(r, e, "its face has no file");
 			else r->role_face[t] = k;
 		}
-		r->role_case[t] = word_of(r, TK_FONT_CASE, thm_trole_names[t]);
+		r->role_case[t] = t ? word_of(r, TK_ITEM_CASE, item) : word_of(r, TK_FONT_TITLE_BAR_CASE, NULL);
 	}
 }
 
@@ -1040,6 +1171,8 @@ static void lang_default(struct run *r)
 	l->hint[l->nhints++] = xstrdup("A Open    Start Settings    F Recent");
 	l->hint[l->nhints++] = xstrdup("A Open    Start Settings    Menu Recent");
 	l->hint[l->nhints++] = xstrdup("A Open    Start Settings");
+	l->ghint[l->nghints++] = xstrdup("A Play    Y Restart    L/R Page    L2/R2 Letter");
+	l->ghint[l->nghints++] = xstrdup("A Play    L/R Page    L2/R2 Letter");
 	l->count = xstrdup("9999 games");
 	l->clock[0] = xstrdup("12:59 am");
 	l->clock[1] = xstrdup("12:59 pm");
@@ -1050,8 +1183,9 @@ static void lang_default(struct run *r)
 	l->join = xstrdup("%s \xc2\xb7 %s");
 }
 
-/* The strings file (ppthemec(1) --strings): "lang <code>" starts a language; then "title", "hint", "count", "clock",
- * "osd" and "join" lines, a space, the text. 0, or -1 with why. */
+/* The strings file (ppthemec(1) --strings): "lang <code>" starts a language; then "title", "hint" (the systems page's
+ * help), "ghint" (the game lists' footer), "count", "clock", "osd" and "join" lines, a space, the text. 0, or -1 with
+ * why. */
 static int read_strings(struct run *r, const char *path, char *why, size_t whylen)
 {
 	FILE *fh = fopen(path, "rb");
@@ -1081,6 +1215,7 @@ static int read_strings(struct run *r, const char *path, char *why, size_t whyle
 		if (!l) goto bad;
 		if (!strcmp(k, "title") && l->ntitles < PP_MAX_SYSTEMS + 2) l->title[l->ntitles++] = xstrdup(v);
 		else if (!strcmp(k, "hint") && l->nhints < 8) l->hint[l->nhints++] = xstrdup(v);
+		else if (!strcmp(k, "ghint") && l->nghints < 4) l->ghint[l->nghints++] = xstrdup(v);
 		else if (!strcmp(k, "count") && !l->count) l->count = xstrdup(v);
 		else if (!strcmp(k, "clock") && l->nclocks < 2) l->clock[l->nclocks++] = xstrdup(v);
 		else if (!strcmp(k, "osd") && l->nosd < 2) l->osd[l->nosd++] = xstrdup(v);
@@ -1089,7 +1224,8 @@ static int read_strings(struct run *r, const char *path, char *why, size_t whyle
 	}
 	fclose(fh);
 	for (int i = 0; i < r->nlangs; i++)
-		if (!r->lang[i].ntitles || !r->lang[i].nhints || !r->lang[i].count || !r->lang[i].nclocks || !r->lang[i].nosd || !r->lang[i].join) {
+		if (!r->lang[i].ntitles || !r->lang[i].nhints || !r->lang[i].nghints || !r->lang[i].count || !r->lang[i].nclocks ||
+		    !r->lang[i].nosd || !r->lang[i].join) {
 			snprintf(why, whylen, "language %s lacks a kind of line", r->lang[i].code);
 			return -1;
 		}
@@ -1102,28 +1238,6 @@ bad:
 	fclose(fh);
 	snprintf(why, whylen, "line %d not understood", n);
 	return -1;
-}
-
-/* join's "%s" (or "%1$s", "%2$s") replaced by a and b. */
-static void join2(const char *fmt, const char *a, const char *b, char *out, size_t len)
-{
-	size_t o = 0;
-	int next = 0;
-	for (const char *p = fmt; *p && o + 1 < len;) {
-		const char *arg = NULL;
-		if (p[0] == '%' && p[1] == 's') {
-			arg = next++ ? b : a;
-			p += 2;
-		} else if (p[0] == '%' && (p[1] == '1' || p[1] == '2') && p[2] == '$' && p[3] == 's') {
-			arg = p[1] == '1' ? a : b;
-			p += 4;
-		} else {
-			out[o++] = *p++;
-			continue;
-		}
-		for (; *arg && o + 1 < len; arg++) out[o++] = *arg;
-	}
-	out[o] = 0;
 }
 
 /* ------------------------------------------------------------------------------------------ readability --- */
@@ -1158,6 +1272,24 @@ static int contrast_ok(struct run *r, const char *a_name, uint32_t a, const char
 	return 0;
 }
 
+/* A text item's own colour (<item>.colour), and its name for the report ("accent", "the colour 8a8a8a"): 1, or 0 for
+ * the view's. */
+static int item_colour(const struct run *r, int item, pp_px *c, char *name, size_t len)
+{
+	const int32_t v = r->item[item].colour;
+	if ((v & ~0xFFFFFF) == THM_COLOUR_ROLE) {
+		*c = pp_role_get(&r->roles, v & 0xFFFFFF);
+		snprintf(name, len, "%s.colour %s", thm_item_names[item], pp_role_names[v & 0xFFFFFF]);
+		return 1;
+	}
+	if ((v & ~0xFFFFFF) == THM_COLOUR_RGB) {
+		*c = (pp_px)(v & 0xFFFFFF);
+		snprintf(name, len, "%s.colour", thm_item_names[item]);
+		return 1;
+	}
+	return 0;
+}
+
 static void check_roles(struct run *r)
 {
 	const struct pp_roles *t = &r->roles;
@@ -1169,6 +1301,13 @@ static void check_roles(struct run *r)
 		contrast_ok(r, pp_role_names[text_roles[i]], c, "panel", t->panel, 4.5, NULL);
 	}
 	contrast_ok(r, "selected_text", t->selected_text, "selected_row", t->selected_row, 4.5, NULL);
+	for (int i = 0; i < TI_COUNT; i++) { /* the text items' own colours */
+		pp_px c;
+		char name[80];
+		if (!item_colour(r, i, &c, name, sizeof name)) continue;
+		contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
+		contrast_ok(r, name, c, "panel", t->panel, 4.5, NULL);
+	}
 	for (unsigned i = 0; i < sizeof icon_roles / sizeof icon_roles[0]; i++) {
 		pp_px c = pp_role_get(t, icon_roles[i]);
 		contrast_ok(r, pp_role_names[icon_roles[i]], c, "background", t->background, 3.0, NULL);
@@ -1197,31 +1336,47 @@ static void check_roles(struct run *r)
 }
 
 /* At most 2 % of the pixels in (x, y, w, h) of an opaque picture, under a bar of colour bar at opacity op (millionths)
- * where op > 0, may read under 4.5:1 with each text colour. 0, or -1 (refused). */
-static int picture_reads(struct run *r, const struct tc_img *img, int x0, int y0, int w, int h, uint32_t bar, int32_t op,
-                         const int *roles, int nroles, const char *what)
+ * where op > 0, may read under 4.5:1 with a text colour c (named name). 0, or -1 (refused). */
+static int picture_reads_c(struct run *r, const struct tc_img *img, int x0, int y0, int w, int h, uint32_t bar, int32_t op,
+                           pp_px c, const char *name, const char *what)
 {
 	if (x0 < 0) w += x0, x0 = 0;
 	if (y0 < 0) h += y0, y0 = 0;
 	if (x0 + w > img->w) w = img->w - x0;
 	if (y0 + h > img->h) h = img->h - y0;
 	if (w <= 0 || h <= 0) return 0;
-	for (int k = 0; k < nroles; k++) {
-		const pp_px c = pp_role_get(&r->roles, roles[k]);
-		long long bad = 0, all = (long long)w * h;
-		for (int y = y0; y < y0 + h; y++)
-			for (int x = x0; x < x0 + w; x++) {
-				uint32_t p = img->px[(size_t)y * img->w + x] & 0xFFFFFFu;
-				if (op > 0) p = pp_mix(p, bar, (int)((op + 500) / 1000));
-				if (contrast(c, p) < 4.5) bad++;
-			}
-		if (bad * 100 > all * 2) {
-			refuse(r, R_CONTRAST, "readability: %s %06x on %s: %.2f %% of its pixels under 4.5:1 (2 %% allowed)", pp_role_names[roles[k]], c, what,
-			       100.0 * (double)bad / (double)all);
-			return -1;
+	long long bad = 0, all = (long long)w * h;
+	for (int y = y0; y < y0 + h; y++)
+		for (int x = x0; x < x0 + w; x++) {
+			uint32_t p = img->px[(size_t)y * img->w + x] & 0xFFFFFFu;
+			if (op > 0) p = pp_mix(p, bar, (int)((op + 500) / 1000));
+			if (contrast(c, p) < 4.5) bad++;
 		}
+	if (bad * 100 > all * 2) {
+		refuse(r, R_CONTRAST, "readability: %s %06x on %s: %.2f %% of its pixels under 4.5:1 (2 %% allowed)", name, c, what,
+		       100.0 * (double)bad / (double)all);
+		return -1;
 	}
 	return 0;
+}
+
+/* picture_reads_c for each of the roles. */
+static int picture_reads(struct run *r, const struct tc_img *img, int x0, int y0, int w, int h, uint32_t bar, int32_t op,
+                         const int *roles, int nroles, const char *what)
+{
+	for (int k = 0; k < nroles; k++)
+		if (picture_reads_c(r, img, x0, y0, w, h, bar, op, pp_role_get(&r->roles, roles[k]), pp_role_names[roles[k]], what)) return -1;
+	return 0;
+}
+
+/* The items' own colours on a whole background picture or tile (img, after dim). */
+static void items_read_on(struct run *r, const struct tc_img *img, const char *what)
+{
+	for (int i = 0; i < TI_COUNT && !r->refused; i++) {
+		pp_px c;
+		char name[80];
+		if (item_colour(r, i, &c, name, sizeof name)) picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
+	}
 }
 
 /* ------------------------------------------------------------------------------------------- layout --- */
@@ -1291,11 +1446,9 @@ static const char *in_case(int upper, const char *s, char *buf, size_t len)
 	return buf;
 }
 
-/* The fonts of the home view's four texts: help, status, the info line (artwork) or count (row), name. */
-enum { LR_HELP, LR_STATUS, LR_INFO, LR_NAME, LR_COUNT };
-
+/* The fonts of the text roles at one text size: each role's atlas, or the menu's own font (cells). */
 struct lfonts {
-	const struct tc_font *f[LR_COUNT];
+	const struct tc_font *f[TR_COUNT];
 	struct tc_font cells; /* the menu's own font, for a text in it */
 };
 
@@ -1308,88 +1461,32 @@ static const struct tc_font *font_for(const struct lfonts *L, int role, const ch
 #define LW(role, s) tc_font_width(font_for(&L, role, s), s)
 #define LH(role) (L.f[role]->ascent + L.f[role]->descent)
 
-/* carousel.c cr_layout_check, at one screen size, text size and language. 0, or -1 with why. */
-static int layout_check(const struct run *r, const struct pp_thm *t, int w, int h, const struct lfonts *Lp, const struct lang *lg,
-                        int need_cover, char *why, size_t whylen)
+/* themev2.h thm_measure on the converter's fonts. */
+static int m_width(void *u, int role, const char *s) { return tc_font_width(font_for(u, role, s), s); }
+static int m_height(void *u, int role)
 {
-	const struct lfonts L = *Lp;
-#define RULE(cond, text) do { if (!(cond)) { snprintf(why, whylen, "%s", text); return -1; } } while (0)
-#define V(k) (t->v[k])
-	const int rowv = t->v[THM_VIEW_HOME] == HV_ROW, joined = V(THM_HOME_STATUS_CLOCK) == THM_CLOCK_JOINED;
-	const int lh = LH(LR_STATUS), icons = 14;
-	const int status_bottom = V(THM_HOME_STATUS_Y) + (lh > icons ? lh : icons) / 2 + V(THM_HOME_STATUS_PAD_Y);
-	const int help_bottom = V(THM_HOME_HELP_BOTTOM);
-	const int help_top = help_bottom - LH(LR_HELP) - 2 * V(THM_HOME_HELP_PAD_Y);
-	if (rowv) {
-		const int name_top = V(THM_HOME_NAME_Y), name_bottom = name_top + LH(LR_NAME);
-		const int count_top = V(THM_HOME_COUNT_Y), count_bottom = count_top + LH(LR_INFO);
-		const int big = V(THM_HOME_ICON_SIZE_SELECTED), small = V(THM_HOME_ICON_SIZE);
-		const int icons_top = V(THM_HOME_ROW_Y) - big / 2, icons_bottom = V(THM_HOME_ROW_Y) + big / 2;
-		RULE(status_bottom <= name_top, "the status reaches the name");
-		RULE(name_bottom <= count_top, "the name reaches the count");
-		RULE(count_bottom <= icons_top, "the count reaches the icons");
-		RULE(icons_bottom <= help_top, "the icons reach the help");
-		RULE(help_bottom <= h && V(THM_HOME_STATUS_Y) - lh / 2 >= 0, "off the screen");
-		RULE(small <= big && V(THM_HOME_ROW_STEP) >= small, "the icons overlap");
-		RULE(V(THM_HOME_NAME_X) + V(THM_HOME_NAME_W) <= w, "the name's width is off the screen");
-	} else {
-		const int logo_top = V(THM_HOME_LOGO_Y) - V(THM_HOME_LOGO_H) / 2, logo_bottom = logo_top + V(THM_HOME_LOGO_H);
-		const int clock_bottom = V(THM_HOME_CLOCK_Y) + 2 * V(THM_HOME_CLOCK_PAD_Y) + lh;
-		const int info_top = V(THM_HOME_INFO_Y) - V(THM_HOME_INFO_PAD_Y);
-		const int info_bottom = V(THM_HOME_INFO_Y) + LH(LR_INFO) + V(THM_HOME_INFO_PAD_Y);
-		RULE((joined || clock_bottom <= logo_top) && status_bottom <= logo_top, "the clock or the status reaches the logo");
-		RULE(logo_bottom <= info_top, "the logo reaches the name and count");
-		RULE(info_bottom <= help_top, "the name and count reach the help");
-		RULE(help_bottom <= h && logo_top >= 0, "off the screen");
-	}
-	/* Across: the clock and the widest status ("TEST  100%", the three icons: 52 px) apart, or in one bar. */
-	const int status_w = LW(LR_STATUS, "TEST  100%") + V(THM_HOME_STATUS_GAP) + 52;
-	int clock_w = 0;
-	for (int i = 0; i < lg->nclocks; i++)
-		if (LW(LR_STATUS, lg->clock[i]) > clock_w) clock_w = LW(LR_STATUS, lg->clock[i]);
-	if (joined) {
-		RULE(V(THM_HOME_STATUS_RIGHT) - 2 * V(THM_HOME_STATUS_PAD_X) - status_w - V(THM_HOME_STATUS_GAP) - clock_w >= 0,
-		     "the clock and the status are off the screen");
-	} else {
-		int clock_right = V(THM_HOME_CLOCK_X) + 2 * V(THM_HOME_CLOCK_PAD_X) + clock_w;
-		int status_left = V(THM_HOME_STATUS_RIGHT) - 2 * V(THM_HOME_STATUS_PAD_X) - status_w;
-		RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
-	}
-	if (need_cover) { /* our build: every text of the view has its glyphs in the role's atlases */
-		RULE(tc_font_covers(L.f[LR_INFO], lg->count), "the count has a character its atlas lacks");
-		for (int i = 0; i < lg->nclocks; i++) RULE(tc_font_covers(L.f[LR_STATUS], lg->clock[i]), "the clock has a character its atlas lacks");
-		for (int i = 0; i < lg->nosd; i++) RULE(tc_font_covers(L.f[LR_STATUS], lg->osd[i]), "the clock has a character its atlas lacks");
-		for (int i = 0; i < lg->nhints; i++) RULE(tc_font_covers(L.f[LR_HELP], lg->hint[i]), "the help has a character its atlas lacks");
-	}
-	if (rowv) RULE(V(THM_HOME_COUNT_X) + LW(LR_INFO, lg->count) <= w, "the count does not fit the screen");
-	for (int i = 0; i < lg->ntitles; i++) {
-		if (rowv) {
-			char up[200];
-			const char *name = in_case(V(THM_FONT_CASE + TR_HOME_NAME) == THM_CASE_UPPER, lg->title[i], up, sizeof up);
-			RULE(LW(LR_NAME, name) <= V(THM_HOME_NAME_W), "a name does not fit its width");
-			if (need_cover) RULE(tc_font_covers(L.f[LR_NAME], name), "a name has a character its atlas lacks");
-			continue;
-		}
-		char line[400];
-		join2(lg->join, lg->title[i], lg->count, line, sizeof line);
-		RULE(LW(LR_INFO, line) <= w - 2 * V(THM_HOME_INFO_PAD_X) - 2 * V(THM_HOME_INFO_MARGIN), "a name and count do not fit their line");
-		RULE(LW(LR_NAME, lg->title[i]) <= V(THM_HOME_LOGO_W) || LW(LR_INFO, lg->title[i]) <= V(THM_HOME_LOGO_W),
-		     "a name does not fit the logo box");
-		if (need_cover)
-			RULE(tc_font_covers(L.f[LR_NAME], lg->title[i]) && tc_font_covers(L.f[LR_INFO], lg->title[i]), "a name has a character its atlas lacks");
-	}
-	const int left = V(THM_HOME_HELP_ALIGN) == THM_ALIGN_LEFT;
-	const int hmax = left ? w - V(THM_HOME_HELP_X) - V(THM_HOME_HELP_PAD_X) - V(THM_HOME_HELP_MARGIN)
-	                      : w - 2 * V(THM_HOME_HELP_PAD_X) - 2 * V(THM_HOME_HELP_MARGIN);
-	for (int i = 0; i < lg->nhints; i++) {
-		char fitted[512];
-		const struct tc_font *hf = font_for(&L, LR_HELP, lg->hint[i]);
-		RULE(tc_font_width(hf, help_fit(hf, lg->hint[i], hmax, fitted, sizeof fitted)) <= hmax, "the help does not fit the screen");
-	}
-	(void)r;
-	return 0;
-#undef RULE
-#undef V
+	const struct lfonts *L = u;
+	return L->f[role]->ascent + L->f[role]->descent;
+}
+static int m_covers(void *u, int role, const char *s) { return tc_font_covers(((const struct lfonts *)u)->f[role], s); }
+static int m_help_width(void *u, const char *hints, int max)
+{
+	char fitted[512];
+	const struct tc_font *f = font_for(u, TR_HOME_HELP, hints);
+	return tc_font_width(f, help_fit(f, hints, max, fitted, sizeof fitted));
+}
+
+/* carousel.c cr_layout_check, at one screen size, text size and language: themev2.h thm_home_check. 0, or -1 with
+ * why. */
+static int home_check(const struct run *r, const struct pp_thm *t, int w, int h, int large, const struct lfonts *L,
+                      const struct lang *lg, char *why, size_t whylen)
+{
+	const struct thm_measure m = { (void *)L, m_width, m_height, m_covers, m_help_width };
+	const char *const *titles = (const char *const *)lg->title, *const *hints = (const char *const *)lg->hint;
+	const char *const *clocks = (const char *const *)lg->clock, *const *osd = (const char *const *)lg->osd;
+	const struct thm_texts x = { titles, lg->ntitles, hints, lg->nhints, lg->count, clocks, lg->nclocks, osd, lg->nosd,
+	                             lg->join, r->cjk != NULL };
+	return thm_home_check(t, w, h, large, &m, &x, why, whylen);
 }
 
 /* ------------------------------------------------------------------------------------------- per size --- */
@@ -1509,8 +1606,9 @@ static void extremes(struct sized *s, const struct tc_img *img, uint32_t bg)
 	tc_img_free(&c);
 }
 
-/* Row: the home background under each text's box (the name, the count, the status bar, the help bar), after the bars
- * at their opacity, at most 2 % of the pixels under 4.5:1 (refused otherwise). L: the fonts at Normal text size. */
+/* Row: the home background under each text (the name, the count, the clock apart, the status's texts and icons, the
+ * help), after its bar at its opacity, at most 2 % of the pixels under 4.5:1 with its colours (refused otherwise). L:
+ * the fonts at Normal text size. */
 static void home_bg_reads(struct run *r, struct sized *s, struct ent *hb, const struct lfonts *Lp)
 {
 	const struct lfonts L = *Lp;
@@ -1521,31 +1619,45 @@ static void home_bg_reads(struct run *r, struct sized *s, struct ent *hb, const 
 	if (!src || (src->w == w && src->h == h ? tc_img_copy(src, &img) : place(src, w, h, 1, r->bg_nearest, 255, &img))) return;
 	tc_img_flatten(&img, r->roles.background, r->bg_dim);
 	const struct lang *lg = &r->lang[0];
-	static const int role_text[] = { PR_TEXT }, role_dim[] = { PR_TEXT_DIM }, role_help[] = { PR_TEXT_DIM, PR_HINT_KEY };
 	char what[80];
 	snprintf(what, sizeof what, "the home background at %dx%d", w, h);
-	int name_w = 0;
+	const int joined = t->v[THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED, gap = t->v[THM_HOME_STATUS_GAP];
+	const int clock_role = joined ? TR_HOME_STATUS : TR_HOME_CLOCK;
+	int clock_w = 0, name_w = 0;
+	for (int i = 0; i < lg->nclocks; i++)
+		if (LW(clock_role, lg->clock[i]) > clock_w) clock_w = LW(clock_role, lg->clock[i]);
 	for (int i = 0; i < lg->ntitles; i++) {
 		char up[200];
-		int nw = LW(LR_NAME, in_case(t->v[THM_FONT_CASE + TR_HOME_NAME] == THM_CASE_UPPER, lg->title[i], up, sizeof up));
+		int nw = LW(TR_HOME_NAME, in_case(t->v[THM_FONT_CASE + TR_HOME_NAME] == THM_CASE_UPPER, lg->title[i], up, sizeof up));
 		if (nw > name_w) name_w = nw;
 	}
-	if (name_w > t->v[THM_HOME_NAME_W]) name_w = t->v[THM_HOME_NAME_W];
-	const int sh = LH(LR_STATUS) > 14 ? LH(LR_STATUS) : 14;
-	int clock_w = 0;
-	for (int i = 0; i < lg->nclocks; i++)
-		if (LW(LR_STATUS, lg->clock[i]) > clock_w) clock_w = LW(LR_STATUS, lg->clock[i]);
-	int status_w = LW(LR_STATUS, "TEST  100%") + 52 + t->v[THM_HOME_STATUS_GAP];
-	if (t->v[THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED) status_w += clock_w + t->v[THM_HOME_STATUS_GAP];
-	const int help_w = LW(LR_HELP, lg->hint[0]), help_h = LH(LR_HELP);
-	const int help_x = t->v[THM_HOME_HELP_ALIGN] == THM_ALIGN_LEFT ? t->v[THM_HOME_HELP_X] + t->v[THM_HOME_HELP_PAD_X] : t->v[THM_HOME_HELP_X] - help_w / 2;
-	const uint32_t bar = r->roles.panel;
-	const int32_t op = r->bar_opacity;
-	if (!picture_reads(r, &img, t->v[THM_HOME_NAME_X], t->v[THM_HOME_NAME_Y], name_w, LH(LR_NAME), bar, op, role_text, 1, what) &&
-	    !picture_reads(r, &img, t->v[THM_HOME_COUNT_X], t->v[THM_HOME_COUNT_Y], LW(LR_INFO, lg->count), LH(LR_INFO), bar, op, role_dim, 1, what) &&
-	    !picture_reads(r, &img, t->v[THM_HOME_STATUS_RIGHT] - t->v[THM_HOME_STATUS_PAD_X] - status_w, t->v[THM_HOME_STATUS_Y] - sh / 2, status_w, sh,
-	                   bar, op, role_text, 1, what))
-		picture_reads(r, &img, help_x, t->v[THM_HOME_HELP_BOTTOM] - t->v[THM_HOME_HELP_PAD_Y] - help_h, help_w, help_h, bar, op, role_help, 2, what);
+	int status_w = LW(TR_HOME_STATUS, THM_STATUS_TEXT) + THM_STATUS_ICONS_W + gap;
+	if (joined) status_w += clock_w + gap;
+	/* Each text's content (cw x ch) and the colours drawn on it. */
+	const struct { int item, cw, ch, roles[2], n; } texts[] = {
+		{ TI_HOME_NAME, name_w, LH(TR_HOME_NAME), { PR_TEXT }, 1 },
+		{ TI_HOME_COUNT, LW(TR_HOME_COUNT, lg->count), LH(TR_HOME_COUNT), { PR_TEXT_DIM }, 1 },
+		{ TI_HOME_CLOCK, clock_w, LH(TR_HOME_CLOCK), { PR_TEXT }, 1 },
+		{ TI_HOME_STATUS, status_w, LH(TR_HOME_STATUS) > THM_STATUS_ICONS_H ? LH(TR_HOME_STATUS) : THM_STATUS_ICONS_H, { PR_TEXT }, 1 },
+		{ TI_HOME_HELP, LW(TR_HOME_HELP, lg->hint[0]), LH(TR_HOME_HELP), { PR_TEXT_DIM, PR_HINT_KEY }, 2 },
+	};
+	for (unsigned k = 0; k < sizeof texts / sizeof texts[0]; k++) {
+		const int i = texts[k].item;
+		if (!view_draws(r, i) || !t->v[THM_IV(i, TIV_VISIBLE)]) continue;
+		struct thm_box b;
+		thm_place(t, i, 0, texts[k].cw, texts[k].ch, &b);
+		int cw = texts[k].cw, inner = b.w - 2 * t->v[THM_IV(i, TIV_PAD_X)];
+		if (t->v[THM_IV(i, TIV_W)] && cw > inner) cw = inner;
+		const int32_t bar = t->v[THM_IV(i, TIV_BAR)];
+		pp_px c;
+		char name[80];
+		int bad = 0;
+		for (int q = 0; q < texts[k].n && !bad; q++) /* its colours: its own in place of the first */
+			bad = q == 0 && item_colour(r, i, &c, name, sizeof name)
+			      ? picture_reads_c(r, &img, b.tx, b.ty, cw, texts[k].ch, r->roles.panel, bar, c, name, what)
+			      : picture_reads(r, &img, b.tx, b.ty, cw, texts[k].ch, r->roles.panel, bar, &texts[k].roles[q], 1, what);
+		if (bad) break;
+	}
 	tc_img_free(&img);
 }
 
@@ -1650,8 +1762,6 @@ static void shelf_theme(struct run *r)
 	sh->side_opacity = opacity_of(r, TK_SHELF_SIDE_OPACITY);
 	sh->ledge = word_of(r, TK_SHELF_LEDGE, NULL);
 	sh->marker = word_of(r, TK_SHELF_MARKER, NULL);
-	sh->name = on_off(r, TK_SHELF_NAME);
-	sh->position = on_off(r, TK_SHELF_POSITION);
 	sh->label_name = on_off(r, TK_SHELF_LABEL_NAME);
 	sh->nearest = word_of(r, TK_FRAME_SCALE, NULL);
 	sh->launch = word_of(r, TK_SHELF_LAUNCH, NULL);
@@ -1950,8 +2060,9 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	v[SHF_SIDE_OPACITY] = sh->side_opacity;
 	v[SHF_LEDGE] = sh->ledge;
 	v[SHF_MARKER] = sh->marker;
-	v[SHF_NAME] = sh->name;
-	v[SHF_POSITION] = sh->position;
+	/* The lines under the carts: the name and the place where shown and not placed. */
+	v[SHF_NAME] = s->t.v[THM_IV(TI_GAMES_NAME, TIV_VISIBLE)] && !s->t.v[THM_IV(TI_GAMES_NAME, TIV_PLACED)];
+	v[SHF_POSITION] = s->t.v[THM_IV(TI_GAMES_PLACE, TIV_VISIBLE)] && !s->t.v[THM_IV(TI_GAMES_PLACE, TIV_PLACED)];
 	v[SHF_LABEL_NAME] = sh->label_name;
 	v[SHF_LAUNCH] = sh->launch;
 	v[SHF_LAUNCH_DIR] = sh->dir;
@@ -2104,7 +2215,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		struct shf_geo g;
 		shf_place(sv, w, h, b->title_h, h - b->foot_h, b->line_h, tall, &g);
 		if (g.cart_y < b->title_h) why = "the carts reach the title bar";
-		else if (g.bottom > h - b->foot_h) why = sh->name || sh->position ? "the name and place reach the footer" : "the carts reach the footer";
+		else if (g.bottom > h - b->foot_h) why = v[SHF_NAME] || v[SHF_POSITION] ? "the name and place reach the footer" : "the carts reach the footer";
 		/* The slot strip (the tallest of the theme's and the systems' own) between the bars, clear of the name and
 		 * the place. */
 		const int strip = v[SHF_SLOT_H];
@@ -2403,6 +2514,7 @@ static int bgsys_items(struct run *r, struct sized *s, struct bgsys *b, int home
 			char what[300];
 			snprintf(what, sizeof what, "%s at %dx%d", b->rel[i], s->w, s->h);
 			picture_reads(r, &img, 0, 0, img.w, img.h, 0, 0, roles, 5, what);
+			items_read_on(r, &img, what);
 		}
 		size_t len;
 		uint8_t *z = tc_img_encode(&img, &len);
@@ -2412,6 +2524,275 @@ static int bgsys_items(struct run *r, struct sized *s, struct bgsys *b, int home
 	}
 	const size_t screen = (size_t)s->w * (size_t)s->h * 4;
 	if (b->t.npics) s->decoded += screen * (size_t)(b->t.npics < TBG_HELD ? b->t.npics : TBG_HELD) + (homes ? screen : 0);
+	return 0;
+}
+
+/* ---- the text items at one size ---- */
+
+/* A length as written: "52px" (*px 1, *v pixels) or a decimal up to 8 (*px 0, *v millionths of its side). 0, or -1. */
+static int length_word(const char *w, int *px, int64_t *v)
+{
+	size_t n = strlen(w);
+	int whole;
+	if (n > 2 && !strcmp(w + n - 2, "px")) {
+		char num[32];
+		snprintf(num, sizeof num, "%.*s", (int)(n - 2), w);
+		if (whole_number(num, 0, 8192, &whole)) return -1;
+		*px = 1;
+		*v = whole;
+		return 0;
+	}
+	*px = 0;
+	return dec(w, 8000000, v);
+}
+
+/* A length along a side of n px, from top (an area's offset). */
+static int length_px(int px, int64_t v, int n, int top) { return top + (px ? (int)v : of(v, n)); }
+
+/* An item's per-size key of two lengths ("x y": x of the width, y of h): *x, *y in px (y from 0, or the share of h).
+ * 1 given, 0 not, -1 bad (a warning). ypx, ym: y as written, for an area of another height. */
+static int two_lengths(struct run *r, int w, int h, int id, int item, int *x, int *y, int *ypx, int64_t *ym)
+{
+	char key[64], a[40], b[40];
+	struct ent *e = size_key(r, w, h, tk_key(id, thm_item_names[item], key, sizeof key));
+	if (!e || e->warned) return 0;
+	int apx, bpx;
+	int64_t av, bv;
+	if (two_words(e->val, a, b, sizeof a) || length_word(a, &apx, &av) || length_word(b, &bpx, &bv)) {
+		bad_value(r, e, tk_rows[id].what);
+		return -1;
+	}
+	*x = length_px(apx, av, w, 0);
+	*y = length_px(bpx, bv, h, 0);
+	if (ypx) *ypx = bpx;
+	if (ym) *ym = bv;
+	return 1;
+}
+
+/* Every text item's values at s's size: visible; placed at its pos (the view's own place on artwork and row, else
+ * none: the title bar's, the Shelf's lines); colour, bar, pad. */
+static void items_at(struct run *r, struct sized *s)
+{
+	struct pp_thm *t = &s->t;
+	const int w = s->w, h = s->h, base = w >= 960 && h >= 720;
+	const int own_home = r->view_home == HV_ARTWORK || r->view_home == HV_ROW;
+	for (int i = 0; i < TI_COUNT; i++) {
+		int32_t *v = &t->v[THM_IV(i, 0)];
+		const struct titem *it = &r->item[i];
+		const char *name = thm_item_names[i];
+		char key[64];
+		const int games = i >= TI_GAMES_NAME;
+		v[TIV_VISIBLE] = !(games && r->view_games == GV_LIST_PREVIEW && (i == TI_GAMES_NAME || i == TI_GAMES_PLACE));
+		struct ent *e = size_key(r, w, h, tk_key(TK_ITEM_VISIBLE, name, key, sizeof key));
+		if (e && !e->warned) {
+			if (!strcmp(e->val, "on")) v[TIV_VISIBLE] = 1;
+			else if (!strcmp(e->val, "off")) v[TIV_VISIBLE] = 0;
+			else bad_value(r, e, "on or off");
+		}
+		v[TIV_COLOUR] = it->colour;
+		v[TIV_BAR] = it->bar;
+		/* Where it may have a place: the home's items its view draws (list and grid: the clock and the status, out of
+		 * the title bar), every game list's. */
+		const int movable = games || (own_home ? view_draws(r, i) : i == TI_HOME_CLOCK || i == TI_HOME_STATUS);
+		int x, y, ypx = 0;
+		int64_t ym = 0;
+		const int given = movable ? two_lengths(r, w, h, TK_ITEM_POS, i, &x, &y, &ypx, &ym) : 0;
+		if (given == 1) {
+			v[TIV_PLACED] = 1;
+			v[TIV_X] = x;
+			v[TIV_OX] = it->ox;
+			v[TIV_OY] = it->oy;
+			v[TIV_ALIGN] = it->align;
+			int px = 0, py = 0;
+			if (two_lengths(r, w, h, TK_ITEM_PAD, i, &px, &py, NULL, NULL) == 1) v[TIV_PAD_X] = px, v[TIV_PAD_Y] = py;
+			e = size_key(r, w, h, tk_key(TK_ITEM_SIZE, name, key, sizeof key));
+			if (e && !e->warned) { /* "w" or "w 0" */
+				char a[40], b[40];
+				int wpx;
+				int64_t wv;
+				if (two_words(e->val, a, b, sizeof a)) snprintf(a, sizeof a, "%.39s", e->val), b[0] = 0;
+				if ((b[0] && strcmp(b, "0") && strcmp(b, "0px")) || length_word(a, &wpx, &wv)) bad_value(r, e, tk_rows[TK_ITEM_SIZE].what);
+				else v[TIV_W] = length_px(wpx, wv, w, 0);
+			}
+			/* y: of the screen, or of the content between the bars at each text size (the home's own views: the screen) */
+			for (int large = 0; large < 2; large++) {
+				int top = 0, bottom = h;
+				if (it->area == THM_AREA_CONTENT && !(own_home && !games)) {
+					const struct shf_bars *b = &shf_bars_at_step[base + large > 2 ? 2 : base + large];
+					top = b->title_h;
+					bottom = h - b->foot_h;
+				}
+				v[large ? TIV_Y_LARGE : TIV_Y] = length_px(ypx, ym, bottom - top, top);
+			}
+			continue;
+		}
+		int32_t p[7];
+		if (own_home && !games && view_draws(r, i) && view_place(r->view_home, i, p)) { /* the view's own place */
+			v[TIV_PLACED] = 1;
+			v[TIV_X] = of(p[0], w);
+			v[TIV_OX] = p[2];
+			v[TIV_OY] = p[3];
+			v[TIV_W] = of(p[4], w);
+			v[TIV_PAD_X] = of(p[5], w);
+			v[TIV_PAD_Y] = of(p[6], h);
+			/* the info line's place is its text's top: its box starts its pad above */
+			v[TIV_Y] = v[TIV_Y_LARGE] = of(p[1], h) - (i == TI_HOME_INFO ? v[TIV_PAD_Y] : 0);
+		}
+	}
+}
+
+/* The roles' fonts at a text size into L: each role's atlas at its size (with the Chinese one for its wide characters),
+ * the menu's own font as cells cw x lh where it has no face. mine: the atlases given wide ones (role_fonts_done). */
+static void role_fonts(struct run *r, struct sized *s, struct fcache *fc, int *nfc, int large, int cw, int lh, struct lfonts *L,
+                       struct tc_font **mine)
+{
+	const struct pp_thm *t = &s->t;
+	memset(L, 0, sizeof *L);
+	tc_font_cells(&L->cells, cw, lh);
+	for (int tr = 0; tr < TR_COUNT; tr++) {
+		const int slot = t->v[THM_FONT_FACE + tr], px = t->v[(large ? THM_FONT_PX_LARGE : THM_FONT_PX) + tr];
+		const struct face *f = NULL;
+		for (int q = 0; q < r->nfaces && slot; q++)
+			if (r->face[q].slot == slot) f = &r->face[q];
+		mine[tr] = f ? atlas(r, s, fc, nfc, 48, f, px) : NULL;
+		if (mine[tr] && r->cjk) mine[tr]->wide = atlas(r, s, fc, nfc, 48, NULL, px);
+		L->f[tr] = mine[tr] ? mine[tr] : &L->cells;
+	}
+}
+
+static void role_fonts_done(struct tc_font **mine)
+{
+	for (int tr = 0; tr < TR_COUNT; tr++)
+		if (mine[tr]) mine[tr]->wide = NULL;
+}
+
+static int games_of(int item) { return item >= TI_GAMES_NAME; }
+
+/* A clock or status still in the title bar: shown and not placed. */
+static int in_bar(const struct pp_thm *t, int item) { return t->v[THM_IV(item, TIV_VISIBLE)] && !t->v[THM_IV(item, TIV_PLACED)]; }
+
+/* The game lists' placed items, and the list and grid homes' placed clock and status, at both text sizes in every
+ * language: on the screen; in the title bar only right of the title's room (what the title bar's clock and status take
+ * from it today, so that every title still fits) and with the clock and status out of it; clear of the footer's hints, and with filled bars, inside a bar or
+ * clear of it; clear of the view's own parts (List + preview's rows and art
+ * pane and the list and grid homes' entries fill the room between the bars; the Shelf's carts, ledge, lines under
+ * them and slot; Flip's carts, as tall as the Shelf's, centred between the title bar and the lines or the slot); clear
+ * of each other. A games.name
+ * without a size is a band across the screen (a long name may be that wide). 0, or 1 refused (s->why). */
+static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *nfc)
+{
+	const struct pp_thm *t = &s->t;
+	const int w = s->w, h = s->h, base = w >= 960 && h >= 720, list_home = r->view_home == HV_LIST || r->view_home == HV_GRID;
+	int any = 0;
+	for (int i = 0; i < TI_COUNT; i++) any |= t->v[THM_IV(i, TIV_PLACED)] && (i >= TI_GAMES_NAME || list_home);
+	if (!any) return 0;
+	for (int large = 0; large < 2; large++) {
+		const struct shf_bars *b = &shf_bars_at_step[base + large > 2 ? 2 : base + large];
+		const int top = b->title_h, bottom = h - b->foot_h, cw = b->line_h / 2, margin = 16, scale = (b->title_h + 24) / 48;
+		/* The title's room: what the title bar's clock and status take from it (ui.c title_room: "100%", the battery,
+		 * the widest clock, the Wi-Fi and Bluetooth icons' room) stays theirs, for an item placed there instead. */
+		int clock_cols = 8;
+		for (int li = 0; li < r->nlangs; li++)
+			for (int k = 0; k < r->lang[li].nclocks; k++)
+				if (tc_utf8_cols(r->lang[li].clock[k]) > clock_cols) clock_cols = tc_utf8_cols(r->lang[li].clock[k]);
+		const int title_right = w - margin - (4 + clock_cols + 4) * cw - 49 * scale;
+		struct lfonts L;
+		struct tc_font *mine[TR_COUNT];
+		role_fonts(r, s, fc, nfc, large, cw, b->line_h, &L, mine);
+		/* The game lists' parts across the screen (top, bottom): the Shelf's and Flip's carts, the lines, the slot. */
+		int bands[6][2], nb = 0;
+		const char *band_name[6];
+		if (r->view_games == GV_SHELF) {
+			const struct shf_values *sv = &s->shelf;
+			int tall = 1;
+			for (int k = 0; k < sv->n; k++) {
+				const int32_t *x = sv->ent[k].e;
+				const int th = sv->ent[k].frame_key[0] ? x[SHF_E_FRAME_H] : x[SHF_E_WIN_H] + 2 * sv->v[SHF_BORDER];
+				if (th > tall) tall = th;
+			}
+			struct shf_geo g;
+			shf_place(sv, w, h, top, bottom, b->line_h, tall, &g);
+			const int ledge = sv->v[SHF_LEDGE] == SHF_LEDGE_LINE || sv->v[SHF_MARKER] == SHF_MARKER_BAR ? SHF_LEDGE_PX : 0;
+			bands[nb][0] = g.cart_y, bands[nb][1] = g.ledge_y + ledge, band_name[nb++] = "the carts";
+			if (sv->v[SHF_FLIP]) { /* shelf.c flip_cy: centred between the title bar and the lines, the slot or the footer */
+				const int fb = g.name_y >= 0 ? g.name_y : g.place_y >= 0 ? g.place_y : g.slot_y > top ? g.slot_y : bottom;
+				bands[nb][0] = (top + fb - tall) / 2, bands[nb][1] = (top + fb + tall + 1) / 2, band_name[nb++] = "Flip's carts";
+			}
+			if (g.name_y >= 0) bands[nb][0] = g.name_y, bands[nb][1] = g.name_y + b->line_h, band_name[nb++] = "the name under the carts";
+			if (g.place_y >= 0) bands[nb][0] = g.place_y, bands[nb][1] = g.place_y + b->line_h, band_name[nb++] = "the place under the carts";
+			if (sv->v[SHF_SLOT_H]) bands[nb][0] = g.slot_y, bands[nb][1] = g.slot_y + sv->v[SHF_SLOT_H], band_name[nb++] = "the slot";
+		}
+		for (int li = 0; li < r->nlangs; li++) {
+			const struct lang *lg = &r->lang[li];
+			struct thm_box box[TI_COUNT];
+			int item[TI_COUNT], n = 0;
+			for (int i = 0; i < TI_COUNT; i++) {
+				const int games = i >= TI_GAMES_NAME;
+				if (!t->v[THM_IV(i, TIV_PLACED)] || !t->v[THM_IV(i, TIV_VISIBLE)] || (!games && !list_home)) continue;
+				const int role = TR_ITEM(i), status = i == TI_HOME_STATUS || i == TI_GAMES_STATUS;
+				const int joined = t->v[games ? THM_GAMES_STATUS_CLOCK : THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED;
+				const int gap = t->v[games ? THM_GAMES_STATUS_GAP : THM_HOME_STATUS_GAP];
+				if ((i == TI_HOME_CLOCK || i == TI_GAMES_CLOCK) && joined && t->v[THM_IV(i + 1, TIV_PLACED)]) continue;
+				int content = 0, lh = LH(role);
+				int clock_w = 0; /* the clock, in the status's role when drawn in it */
+				for (int k = 0; k < lg->nclocks; k++)
+					if (LW(role, lg->clock[k]) > clock_w) clock_w = LW(role, lg->clock[k]);
+				for (int k = 0; k < lg->nosd; k++)
+					if (LW(role, lg->osd[k]) > clock_w) clock_w = LW(role, lg->osd[k]);
+				if (i == TI_GAMES_NAME) content = w; /* without a size: across the screen (below) */
+				else if (i == TI_GAMES_PLACE) content = LW(role, "9999/9999");
+				else if (!status) content = clock_w;
+				else {
+					content = LW(role, THM_STATUS_TEXT) + gap + THM_STATUS_ICONS_W * scale + (joined ? clock_w + gap : 0);
+					if (lh < THM_STATUS_ICONS_H * scale) lh = THM_STATUS_ICONS_H * scale;
+				}
+				thm_place(t, i, large, content, lh, &box[n]);
+				if (i == TI_GAMES_NAME && !t->v[THM_IV(i, TIV_W)]) box[n].x = 0, box[n].w = w;
+				item[n++] = i;
+			}
+			const char *why = NULL;
+			char text[200];
+			for (int k = 0; k < n && !why; k++) {
+				const struct thm_box *x = &box[k];
+				const char *name = thm_item_names[item[k]];
+				const int on_foot = x->y + x->h > bottom;
+				int hints_w = 0;
+				const int nh = item[k] >= TI_GAMES_NAME ? lg->nghints : lg->nhints;
+				for (int q = 0; q < nh; q++) {
+					int c = tc_utf8_cols(item[k] >= TI_GAMES_NAME ? lg->ghint[q] : lg->hint[q]);
+					if (c > hints_w) hints_w = c;
+				}
+				hints_w = margin + (hints_w * cw < w - 2 * margin ? hints_w * cw : w - 2 * margin);
+				if (x->x < 0 || x->y < 0 || x->x + x->w > w || x->y + x->h > h) snprintf(text, sizeof text, "%s is off the screen", name), why = text;
+				else if (x->y < top && x->y + x->h > top && (r->bars == THM_BARS_FILLED || x->x < title_right))
+					snprintf(text, sizeof text, "%s is half on the title bar", name), why = text;
+				else if (x->y < top && x->x < title_right) snprintf(text, sizeof text, "%s reaches the title", name), why = text;
+				else if (x->y < top && (in_bar(t, games_of(item[k]) ? TI_GAMES_CLOCK : TI_HOME_CLOCK) ||
+				                        in_bar(t, games_of(item[k]) ? TI_GAMES_STATUS : TI_HOME_STATUS)))
+					snprintf(text, sizeof text, "%s reaches the title bar's clock and status", name), why = text;
+				else if (on_foot && r->bars == THM_BARS_FILLED && x->y < bottom)
+					snprintf(text, sizeof text, "%s is half on the footer's bar", name), why = text;
+				else if (on_foot && x->x < hints_w) snprintf(text, sizeof text, "%s reaches the footer's hints", name), why = text;
+				else if (r->view_games != GV_SHELF || !(item[k] >= TI_GAMES_NAME)) {
+					if (x->y < bottom && x->y + x->h > top)
+						snprintf(text, sizeof text, "%s reaches the %s", name, item[k] >= TI_GAMES_NAME ? "list" : "systems"), why = text;
+				} else {
+					for (int q = 0; q < nb && !why; q++)
+						if (x->y < bands[q][1] && x->y + x->h > bands[q][0]) snprintf(text, sizeof text, "%s reaches %s", name, band_name[q]), why = text;
+				}
+				for (int j = 0; j < k && !why; j++)
+					if (x->x < box[j].x + box[j].w && box[j].x < x->x + x->w && x->y < box[j].y + box[j].h && box[j].y < x->y + x->h)
+						snprintf(text, sizeof text, "%s reaches %s", thm_item_names[item[j]], name), why = text;
+			}
+			if (why) {
+				role_fonts_done(mine);
+				s->reason = R_LAYOUT;
+				snprintf(s->why, sizeof s->why, "%dx%d at Text size %s, language %s: %s", w, h, large ? "Large" : "Normal", lg->code, why);
+				return 1;
+			}
+		}
+		role_fonts_done(mine);
+	}
 	return 0;
 }
 
@@ -2440,14 +2821,14 @@ static int build_size(struct run *r, struct sized *s)
 	t->v[THM_MOVE_PILE] = r->move_pile;
 	t->v[THM_FADE_IN_MS] = r->fade_in;
 	t->v[THM_ICON_TINT] = r->tint;
-	t->v[THM_HOME_BAR_OPACITY] = r->bar_opacity;
 	t->v[THM_HOME_STRIPE_OPACITY] = r->stripe_op;
 	t->v[THM_HOME_STRIPE_OPACITY_OTHER] = r->stripe_op_other;
 	t->v[THM_HOME_ICON_OPACITY_OTHER] = r->icon_op_other;
 	t->v[THM_HOME_NAME_SHADOW] = r->name_shadow;
-	t->v[THM_HOME_HELP_ALIGN] = r->help_align;
 	t->v[THM_HOME_STATUS_CLOCK] = r->status_clock;
 	t->v[THM_HOME_STATUS_ICONS] = r->status_icons;
+	t->v[THM_GAMES_STATUS_CLOCK] = r->games_clock;
+	t->v[THM_GAMES_STATUS_ICONS] = r->games_icons;
 	t->v[THM_HOME_ART_FIT] = r->art_fit;
 	t->v[THM_HOME_CART_LABEL] = r->cart_label;
 	{ /* chrome.title_line.px: 0 the layout's */
@@ -2477,19 +2858,36 @@ static int build_size(struct run *r, struct sized *s)
 		int32_t v = length_at(r, w, h, i, NULL);
 		t->v[tk_rows[i].thm] = v != NO_VALUE ? v : of(tk_def(r, i), tk_rows[i].axis ? h : w);
 	}
+	{ /* games.status.gap */
+		const int32_t g = length_at(r, w, h, TK_GAMES_STATUS_GAP, NULL);
+		t->v[THM_GAMES_STATUS_GAP] = g != NO_VALUE ? g : of(tk_rows[TK_GAMES_STATUS_GAP].def, w);
+	}
+	items_at(r, s);
 	/* Text roles: face, sizes (a face without a size is not used), case. */
 	int nslots = 0;
 	for (int k = 0; k < r->nfaces; k++) r->face[k].slot = 0;
 	for (int tr = 0; tr < TR_COUNT; tr++) {
-		int32_t px = length_at(r, w, h, TK_FONT_SIZE, thm_trole_names[tr]);
-		int32_t pxl = length_at(r, w, h, TK_FONT_SIZE_LARGE, thm_trole_names[tr]);
+		const char *item = tr ? thm_item_names[tr - 1] : NULL, *what = tr ? item : "font.title_bar";
+		int32_t px = length_at(r, w, h, tr ? TK_ITEM_FONT_SIZE : TK_FONT_TITLE_BAR_SIZE, item);
+		int32_t pxl = length_at(r, w, h, tr ? TK_ITEM_FONT_SIZE_LARGE : TK_FONT_TITLE_BAR_SIZE_LARGE, item);
 		if (pxl == NO_VALUE) pxl = px;
 		t->v[THM_FONT_CASE + tr] = r->role_case[tr];
 		int fi = r->role_face[tr];
+		if (fi < 0 && tr && (px != NO_VALUE || pxl != NO_VALUE)) { /* a size for the menu's own font */
+			char key[64];
+			for (int k = 0; k < 2; k++) {
+				struct ent *e = size_key(r, w, h, tk_key(k ? TK_ITEM_FONT_SIZE_LARGE : TK_ITEM_FONT_SIZE, item, key, sizeof key));
+				if (e && !e->warned) {
+					warn(r, e->line, "%s: needs a face (ignored)", e->key);
+					e->warned = 1;
+				}
+			}
+			px = pxl = NO_VALUE;
+		}
 		if (fi >= 0 && (px == NO_VALUE || px < 6 || px > 200 || pxl < 6 || pxl > 200)) {
-			if (px == NO_VALUE) warn(r, 0, "font.%s.face without font.%s.size at %dx%d (the menu's font is used)", thm_trole_names[tr],
-			                         thm_trole_names[tr], w, h);
-			else warn(r, 0, "font.%s at %dx%d: a size outside 6..200 px (the menu's font is used)", thm_trole_names[tr], w, h);
+			if (px == NO_VALUE) warn(r, 0, "%s.face without %s at %dx%d (the menu's font is used)", what,
+			                         tr ? "its font_size" : "font.title_bar.size", w, h);
+			else warn(r, 0, "%s at %dx%d: a size outside 6..200 px (the menu's font is used)", what, w, h);
 			fi = -1;
 		}
 		if (fi >= 0 && load_face(r, &r->face[fi])) fi = -1;
@@ -2498,7 +2896,7 @@ static int build_size(struct run *r, struct sized *s)
 		if (fi < 0) continue;
 		if (!r->face[fi].slot) {
 			if (nslots == THM_FACES) {
-				warn(r, 0, "more than %d faces in use (font.%s: the menu's font)", THM_FACES, thm_trole_names[tr]);
+				warn(r, 0, "more than %d faces in use (%s: the menu's font)", THM_FACES, what);
 				continue;
 			}
 			r->face[fi].slot = ++nslots;
@@ -2554,8 +2952,10 @@ static int build_size(struct run *r, struct sized *s)
 		if (screen_picture(r, s, hb, THM_ITEM_HOME_BG, &done)) goto nomem;
 		t->v[THM_HOME_BG] = done;
 	}
-	/* Fonts: the title bar's, then the home view's at Normal text size (help, status, info, count, name). */
-	static const int home_order[] = { TR_TITLE_BAR, TR_HOME_HELP, TR_HOME_STATUS, TR_HOME_INFO, TR_HOME_COUNT, TR_HOME_NAME };
+	/* Fonts: the title bar's, then the home view's at Normal text size (help, status, clock, info, count, name), then
+	 * the game lists'. */
+	static const int home_order[] = { TR_TITLE_BAR, TR_HOME_HELP, TR_HOME_STATUS, TR_HOME_CLOCK, TR_HOME_INFO, TR_HOME_COUNT,
+	                                  TR_HOME_NAME, TR_GAMES_NAME, TR_GAMES_PLACE, TR_GAMES_CLOCK, TR_GAMES_STATUS };
 	for (int large = 0; large < 2; large++) {
 		if (large && bgsys_items(r, s, bs, rowv || art)) goto nomem;
 		if (large) { /* the home view's pictures between the two text sizes */
@@ -2621,27 +3021,13 @@ static int build_size(struct run *r, struct sized *s)
 	 * at Normal text size in the first language, the home background under the view's texts. */
 	int bad = 0;
 	if (art || rowv) {
-		static const int map_art[LR_COUNT] = { TR_HOME_HELP, TR_HOME_STATUS, TR_HOME_INFO, TR_HOME_NAME };
-		static const int map_row[LR_COUNT] = { TR_HOME_HELP, TR_HOME_STATUS, TR_HOME_COUNT, TR_HOME_NAME };
 		for (int large = 0; large < 2 && !bad; large++) {
 			struct lfonts L;
-			memset(&L, 0, sizeof L);
-			tc_font_cells(&L.cells, step2 ? 18 : 12, step2 ? 36 : 24);
-			struct tc_font *mine[LR_COUNT];
-			for (int k = 0; k < LR_COUNT; k++) {
-				int tr = (rowv ? map_row : map_art)[k], slot = t->v[THM_FONT_FACE + tr];
-				int px = t->v[(large ? THM_FONT_PX_LARGE : THM_FONT_PX) + tr];
-				mine[k] = NULL;
-				const struct face *f = NULL;
-				for (int q = 0; q < r->nfaces && slot; q++)
-					if (r->face[q].slot == slot) f = &r->face[q];
-				if (f) mine[k] = atlas(r, s, fc, &nfc, 48, f, px);
-				if (mine[k] && r->cjk) mine[k]->wide = atlas(r, s, fc, &nfc, 48, NULL, px);
-				L.f[k] = mine[k] ? mine[k] : &L.cells;
-			}
+			struct tc_font *mine[TR_COUNT];
+			role_fonts(r, s, fc, &nfc, large, step2 ? 18 : 12, step2 ? 36 : 24, &L, mine);
 			for (int li = 0; li < r->nlangs && !bad; li++) {
 				char lw[200];
-				if (layout_check(r, t, w, h, &L, &r->lang[li], r->cjk != NULL, lw, sizeof lw)) {
+				if (home_check(r, t, w, h, large, &L, &r->lang[li], lw, sizeof lw)) {
 					s->reason = R_LAYOUT;
 					snprintf(s->why, sizeof s->why, "layout at Text size %s, language %s: %s", large ? "Large" : "Normal", r->lang[li].code, lw);
 					bad = 1;
@@ -2653,8 +3039,7 @@ static int build_size(struct run *r, struct sized *s)
 					struct ent he = { .key = (char *)KEY(HOME_BACKGROUND_SYSTEM), .val = bs->rel[k], .line = 0 };
 					home_bg_reads(r, s, &he, &L);
 				}
-			for (int k = 0; k < LR_COUNT; k++)
-				if (mine[k]) mine[k]->wide = NULL;
+			role_fonts_done(mine);
 		}
 	}
 	/* The Shelf: its values, its layout check and its pictures. */
@@ -2663,10 +3048,17 @@ static int build_size(struct run *r, struct sized *s)
 		if (rc < 0) goto nomem;
 		bad = rc > 0;
 	}
-	/* Artwork: the bars at their opacity over the darkest and the lightest artwork pixel. */
-	if (art && s->have_art && r->bar_opacity > 0) {
+	/* The game lists' placed items (and the list and grid homes' clock and status): on the screen, clear of the bars'
+	 * texts and of the view's own parts, at both text sizes, in every language. */
+	if (!bad && items_check(r, s, fc, &nfc)) bad = 1;
+	/* Artwork: the bars at their opacity (the faintest of the view's) over the darkest and the lightest artwork pixel. */
+	int32_t art_bar = 0;
+	for (int i = 0; i < TI_GAMES_NAME && art; i++)
+		if (view_draws(r, i) && t->v[THM_IV(i, TIV_VISIBLE)] && t->v[THM_IV(i, TIV_BAR)] > 0 && (!art_bar || t->v[THM_IV(i, TIV_BAR)] < art_bar))
+			art_bar = t->v[THM_IV(i, TIV_BAR)];
+	if (art && s->have_art && art_bar > 0) {
 		static const int roles[] = { PR_TEXT, PR_TEXT_DIM, PR_HINT_KEY, PR_WARNING };
-		const int pm = (int)((r->bar_opacity + 500) / 1000);
+		const int pm = (int)((art_bar + 500) / 1000);
 		char where[80];
 		snprintf(where, sizeof where, "on the home bars over the artwork at %dx%d", w, h);
 		for (unsigned k = 0; k < sizeof roles / sizeof roles[0]; k++) {
@@ -2797,6 +3189,7 @@ static void free_run(struct run *r)
 		struct lang *l = &r->lang[i];
 		for (int k = 0; k < l->ntitles; k++) free(l->title[k]);
 		for (int k = 0; k < l->nhints; k++) free(l->hint[k]);
+		for (int k = 0; k < l->nghints; k++) free(l->ghint[k]);
 		free(l->count);
 		free(l->clock[0]);
 		free(l->clock[1]);
@@ -2961,6 +3354,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 				static const int roles[] = { PR_TEXT, PR_TEXT_DIM, PR_HINT_KEY, PR_WARNING, PR_TITLE_TEXT };
 				tc_img_flatten(&img, r->roles.background, r->bg_dim);
 				picture_reads(r, &img, 0, 0, img.w, img.h, 0, 0, roles, 5, "the background tile");
+				items_read_on(r, &img, "the background tile");
 				tc_img_free(&img);
 			}
 		}
@@ -3003,6 +3397,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 						snprintf(what, sizeof what, "the background picture at %dx%d", s->w, s->h);
 						tc_img_flatten(&img, r->roles.background, r->bg_dim);
 						picture_reads(r, &img, 0, 0, img.w, img.h, 0, 0, roles, 5, what);
+						items_read_on(r, &img, what);
 						tc_img_free(&img);
 					}
 				}
@@ -3202,6 +3597,7 @@ static const char *default_text(const struct tk_row *k, char *buf, size_t len)
 }
 
 static const char *const KIND_NAMES[] = { "", "theme", "size", "both" };
+static const char *const STATUS_NAMES[] = { "current", "renamed", "reserved" };
 
 static const struct { const char *name, *values; } PLACEHOLDERS[] = {
 	{ "SYS", "a system's key (--systems), _default (a system without its own) or _settings (the Settings entry)" },
@@ -3209,7 +3605,7 @@ static const struct { const char *name, *values; } PLACEHOLDERS[] = {
 	{ "SYSTEM", "a system's key (--systems)" },
 	{ "ENTRY", "a system's key (--systems) or _settings (the Settings entry)" },
 	{ "role", NULL }, /* the colour roles, listed */
-	{ "trole", NULL }, /* the text roles, listed */
+	{ "item", NULL }, /* the text items, listed */
 	{ "face", "a face's name: 1-23 of a-z 0-9 \"-\", not body or cjk" },
 	{ "N", "1..999" },
 };
@@ -3225,11 +3621,11 @@ static void keys_json(void)
 		if (PLACEHOLDERS[i].values) json_str(PLACEHOLDERS[i].values);
 		else {
 			const int roles = !strcmp(PLACEHOLDERS[i].name, "role");
-			const int n = roles ? PP_ROLE_COUNT : TR_COUNT;
+			const int n = roles ? PP_ROLE_COUNT : TI_COUNT;
 			printf("[");
 			for (int k = 0; k < n; k++) {
 				printf("%s", k ? ", " : "");
-				json_str(roles ? pp_role_names[k] : thm_trole_names[k]);
+				json_str(roles ? pp_role_names[k] : thm_item_names[k]);
 			}
 			printf("]");
 		}
@@ -3258,6 +3654,11 @@ static void keys_json(void)
 			}
 		printf("], \"meaning\": ");
 		json_str(k->meaning);
+		printf(", \"status\": \"%s\"", STATUS_NAMES[k->status]);
+		if (k->to) {
+			printf(", \"use\": ");
+			json_str(k->to);
+		}
 		printf("}");
 	}
 	printf("\n]}\n");
@@ -3284,12 +3685,25 @@ static void keys_md(void)
 		if (PLACEHOLDERS[i].values) printf("%s\n", PLACEHOLDERS[i].values);
 		else {
 			const int roles = !strcmp(PLACEHOLDERS[i].name, "role");
-			const int n = roles ? PP_ROLE_COUNT : TR_COUNT;
-			for (int k = 0; k < n; k++) printf("%s`%s`", k ? ", " : "", roles ? pp_role_names[k] : thm_trole_names[k]);
+			const int n = roles ? PP_ROLE_COUNT : TI_COUNT;
+			for (int k = 0; k < n; k++) printf("%s`%s`", k ? ", " : "", roles ? pp_role_names[k] : thm_item_names[k]);
 			printf("\n");
 		}
 	}
 	for (int g = 0; g < TG_COUNT; g++) {
+		if (g == TG_OLD) { /* the keys taken no longer: what to write instead */
+			printf("\n## %s\n\nKeys of earlier versions of format 2: warned about and ignored.\n\n| Key | Use instead |\n| --- | --- |\n",
+			       tk_group_names[g]);
+			for (int i = 0; i < TK_COUNT; i++) {
+				char key[80];
+				if (tk_rows[i].group != g) continue;
+				snprintf(key, sizeof key, "`%s`", tk_rows[i].key);
+				md_cell(key);
+				md_cell(tk_rows[i].to);
+				puts("|");
+			}
+			continue;
+		}
 		printf("\n## %s\n\n| Key | Per | Type | Values | Default | Views | Meaning |\n| --- | --- | --- | --- | --- | --- | --- |\n",
 		       tk_group_names[g]);
 		for (int i = 0; i < TK_COUNT; i++) {

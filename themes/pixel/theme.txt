@@ -44,11 +44,11 @@ face.text.file = fonts/VT323-Regular.ttf
 face.text.grid = 40/1000
 font.title_bar.face = title
 font.title_bar.case = upper
-font.home_name.face = title
-font.home_name.case = upper
-font.home_count.face = text
-font.home_help.face = text
-font.home_status.face = text
+home.name.face = title
+home.name.case = upper
+home.count.face = text
+home.help.face = text
+home.status.face = text
 
 chrome.bars = none
 chrome.title_line = dotted
@@ -95,123 +95,112 @@ move.ease = cubic-out
 move.pile = 3
 fade_in_ms = 150
 
-# No bars: the text sits on the banner. The clock first in the status, then the icons, then the battery's percentage.
-home.bar.opacity = 0
+# No bars: the text sits on the banner. The clock first in the status, then the icons, then the battery's percentage;
+# the status's right edge on its pos, the help's bottom left.
 home.name.shadow = off
 home.status.clock = joined
 home.status.icons = before
-home.help.align = left
-home.status.pad_x = 0px
-home.status.pad_y = 0px
-home.help.pad_x = 0px
-home.help.pad_y = 0px
+home.status.origin = 1 0.5
+home.help.origin = 0 1
 
 # The theme's own design: its 640x480 banner at 1:1, the name and count in the speech bubble.
 [size 640x480]
 home.background.picture = art/home-640x480.png
 font.title_bar.size = 37px
-font.home_name.size = 37px
-font.home_name.size_large = 37px
-font.home_count.size = 25px
-font.home_count.size_large = 30px
-font.home_help.size = 25px
-font.home_help.size_large = 30px
-font.home_status.size = 25px
-font.home_status.size_large = 30px
-home.name.x = 52px
-home.name.y = 178px
-home.name.w = 540px
-home.count.x = 52px
-home.count.y = 218px
+home.name.font_size = 37px
+home.name.font_size_large = 37px
+home.count.font_size = 25px
+home.count.font_size_large = 30px
+home.help.font_size = 25px
+home.help.font_size_large = 30px
+home.status.font_size = 25px
+home.status.font_size_large = 30px
+home.name.pos = 52px 178px
+home.name.size = 540px
+home.count.pos = 52px 218px
 home.row.x = 144px
 home.row.y = 352px
 home.row.step = 177px
 home.icon.size = 126px
 home.icon.size_selected = 176px
-home.status.right = 628px
-home.status.y = 18px
+home.status.pos = 628px 18px
 home.status.gap = 10px
-home.help.x = 12px
-home.help.bottom = 472px
+home.help.pos = 12px 472px
 home.help.margin = 12px
 
 # 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
 [size 720x480]
 like = 640x480
 home.background.picture = art/home-720x480.png
-home.name.w = 620px
-home.status.right = 708px
+home.name.size = 620px
+home.status.pos = 708px 18px
 
 # 16:9 at 480 lines: as 3:2, wider.
 [size 854x480]
 like = 640x480
 home.background.picture = art/home-854x480.png
-home.name.w = 754px
-home.status.right = 842px
+home.name.size = 754px
+home.status.pos = 842px 18px
 
 # The A10 Mini V4: the banner at 1:1, 30 px down; the icons a step larger.
 [size 720x540]
 like = 720x480
 home.background.picture = art/home-720x540.png
-home.name.y = 208px
-home.count.y = 248px
+home.name.pos = 52px 208px
+home.count.pos = 52px 248px
 home.row.x = 162px
 home.row.y = 404px
 home.row.step = 199px
 home.icon.size = 140px
 home.icon.size_selected = 196px
-home.help.bottom = 532px
+home.help.pos = 12px 532px
 
 # 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
 [size 720x720]
 like = 720x480
 home.background.picture = art/home-720x720.png
-home.name.y = 288px
-home.count.y = 328px
+home.name.pos = 52px 288px
+home.count.pos = 52px 328px
 home.row.x = 150px
 home.row.y = 530px
 home.row.step = 205px
 home.icon.size = 150px
 home.icon.size_selected = 210px
-home.help.bottom = 708px
+home.help.pos = 12px 708px
 
 # 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
 # times its grid.
 [size 960x720]
 home.background.picture = art/home-960x720.png
 font.title_bar.size = 56px
-font.home_name.size = 56px
-font.home_name.size_large = 56px
-font.home_count.size = 37px
-font.home_count.size_large = 40px
-font.home_help.size = 37px
-font.home_help.size_large = 46px
-font.home_status.size = 37px
-font.home_status.size_large = 46px
-home.name.x = 78px
-home.name.y = 267px
-home.name.w = 810px
-home.count.x = 78px
-home.count.y = 327px
+home.name.font_size = 56px
+home.name.font_size_large = 56px
+home.count.font_size = 37px
+home.count.font_size_large = 40px
+home.help.font_size = 37px
+home.help.font_size_large = 46px
+home.status.font_size = 37px
+home.status.font_size_large = 46px
+home.name.pos = 78px 267px
+home.name.size = 810px
+home.count.pos = 78px 327px
 home.row.x = 216px
 home.row.y = 528px
 home.row.step = 266px
 home.icon.size = 189px
 home.icon.size_selected = 264px
-home.status.right = 942px
-home.status.y = 27px
+home.status.pos = 942px 27px
 home.status.gap = 15px
-home.help.x = 18px
-home.help.bottom = 708px
+home.help.pos = 18px 708px
 home.help.margin = 18px
 
 # 1024x768: as 960x720, the bubble as wide as the screen and everything 24 px down.
 [size 1024x768]
 like = 960x720
 home.background.picture = art/home-1024x768.png
-home.name.y = 291px
-home.name.w = 874px
-home.count.y = 351px
+home.name.pos = 78px 291px
+home.name.size = 874px
+home.count.pos = 78px 351px
 home.row.y = 564px
-home.status.right = 1006px
-home.help.bottom = 756px
+home.status.pos = 1006px 27px
+home.help.pos = 18px 756px

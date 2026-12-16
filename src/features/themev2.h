@@ -28,9 +28,16 @@
 #define THM_MILLION 1000000
 #define THM_FACES 8
 #define THM_FACE_NAME 24
-/* The theme's text roles drawn in its own faces: the title bar's text, and the home views' texts. */
-enum thm_trole { TR_TITLE_BAR, TR_HOME_NAME, TR_HOME_COUNT, TR_HOME_INFO, TR_HOME_HELP, TR_HOME_STATUS, TR_COUNT };
-extern const char *const thm_trole_names[TR_COUNT]; /* theme.txt: font.<name>.* */
+/* The text items a theme may move and style (theme.txt <screen>.<item>.*): home the systems page, games every game
+ * list. Each has a place of its own (thm_place) or the view's, and its own colour, face, size and case. */
+enum thm_item { TI_HOME_NAME, TI_HOME_COUNT, TI_HOME_INFO, TI_HOME_HELP, TI_HOME_CLOCK, TI_HOME_STATUS, TI_GAMES_NAME,
+                TI_GAMES_PLACE, TI_GAMES_CLOCK, TI_GAMES_STATUS, TI_COUNT };
+extern const char *const thm_item_names[TI_COUNT]; /* "home.name" ... */
+/* The theme's text roles drawn in its own faces: the title bar's text, then each text item's (TR_ITEM). */
+enum thm_trole { TR_TITLE_BAR, TR_HOME_NAME, TR_HOME_COUNT, TR_HOME_INFO, TR_HOME_HELP, TR_HOME_CLOCK, TR_HOME_STATUS,
+                 TR_GAMES_NAME, TR_GAMES_PLACE, TR_GAMES_CLOCK, TR_GAMES_STATUS, TR_COUNT };
+#define TR_ITEM(item) (1 + (item))
+extern const char *const thm_trole_names[TR_COUNT]; /* "title_bar", then the items' names */
 
 /* The views the menu has, each at version 1. A theme asking for another (or a later version) gets the screen's
  * default view (home list, games list-preview); THM_VIEW_*_ASKED records what it asked for. */
@@ -51,9 +58,10 @@ enum { THM_MOVE_SLIDE, THM_MOVE_CUT, THM_MOVE_COUNT };
 enum { THM_EASE_CUBIC_OUT, THM_EASE_LINEAR, THM_EASE_COUNT };
 enum { THM_TINT_ROLE, THM_TINT_NONE, THM_TINT_COUNT };
 enum { THM_CASE_AS_IS, THM_CASE_UPPER, THM_CASE_COUNT };
-enum { THM_ALIGN_CENTRE, THM_ALIGN_LEFT, THM_ALIGN_COUNT };
-enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.clock */
-enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.icons */
+enum { THM_ALIGN_LEFT, THM_ALIGN_CENTRE, THM_ALIGN_RIGHT, THM_ALIGN_COUNT }; /* <item>.align */
+enum { THM_AREA_SCREEN, THM_AREA_CONTENT, THM_AREA_COUNT };   /* <item>.area */
+enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.clock, games.status.clock */
+enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.icons, games.status.icons */
 enum { THM_FIT_HEIGHT, THM_FIT_COUNT };                        /* home.art.fit */
 enum { THM_CART_LABEL_NONE, THM_CART_LABEL_GAME, THM_CART_LABEL_COUNT }; /* home.cart.label */
 extern const char *const thm_words_bars[THM_BARS_COUNT];
@@ -65,6 +73,7 @@ extern const char *const thm_words_ease[THM_EASE_COUNT];
 extern const char *const thm_words_tint[THM_TINT_COUNT];
 extern const char *const thm_words_case[THM_CASE_COUNT];
 extern const char *const thm_words_align[THM_ALIGN_COUNT];
+extern const char *const thm_words_area[THM_AREA_COUNT];
 extern const char *const thm_words_clock[THM_CLOCK_COUNT];
 extern const char *const thm_words_icons[THM_ICONS_COUNT];
 extern const char *const thm_words_fit[THM_FIT_COUNT];
@@ -72,6 +81,20 @@ extern const char *const thm_words_cart_label[THM_CART_LABEL_COUNT];
 /* font.body's words: the menu's cell fonts, in cellfont.h enum pp_font_id's order. */
 #define THM_BODY_FONTS 5
 extern const char *const thm_body_fonts[THM_BODY_FONTS];
+
+/* A text item's values. PLACED: drawn at its own place (X, Y, origin OX OY, box width W, PAD round the text), else in
+ * the view's own (the title bar's clock and status, the Shelf's lines under the carts; list-preview has none for the
+ * name and the place, which are then not drawn). On the artwork and row views every item the view draws is placed:
+ * its place is the view's unless the theme gave one. X, Y: px of the screen, the point of the box OX OY (millionths of
+ * its width and height) is at, at Normal (Y) and Large (Y_LARGE) text. W: 0 the box fits the text (cut at the screen's
+ * edge), else the text is cut or aligned (ALIGN, THM_ALIGN_*) inside it. COLOUR: 0 the view's, THM_COLOUR_ROLE | a
+ * colour role (theme.h enum pp_role_id), THM_COLOUR_RGB | rrggbb. BAR: millionths, a bar in panel under the box. */
+enum thm_iv { TIV_PLACED, TIV_VISIBLE, TIV_X, TIV_Y, TIV_Y_LARGE, TIV_OX, TIV_OY, TIV_W, TIV_ALIGN, TIV_COLOUR, TIV_PAD_X,
+              TIV_PAD_Y, TIV_BAR, TIV_COUNT };
+#define THM_ITEM_N 130 /* TI_COUNT * TIV_COUNT */
+#define THM_IV(item, v) (THM_ITEM + (item) * TIV_COUNT + (v))
+#define THM_COLOUR_ROLE 0x01000000
+#define THM_COLOUR_RGB 0x02000000
 
 enum thm_v {
 	THM_ROLE,                                  /* + enum pp_role_id: 0xRRGGBB, every role resolved */
@@ -97,19 +120,20 @@ enum thm_v {
 	THM_FONT_PX_LARGE = THM_FONT_PX + TR_COUNT,
 	THM_FONT_CASE = THM_FONT_PX_LARGE + TR_COUNT,
 	/* The home views' values: artwork (stripes) and row. */
-	THM_HOME_BAR_OPACITY = THM_FONT_CASE + TR_COUNT, /* millionths */
-	THM_HOME_STRIPE_OPACITY, THM_HOME_STRIPE_OPACITY_OTHER, THM_HOME_ICON_OPACITY_OTHER, THM_HOME_NAME_SHADOW, /* millionths */
-	THM_HOME_HELP_ALIGN, THM_HOME_STATUS_CLOCK, THM_HOME_STATUS_ICONS, THM_HOME_ART_FIT,
+	THM_HOME_STRIPE_OPACITY = THM_FONT_CASE + TR_COUNT, /* millionths */
+	THM_HOME_STRIPE_OPACITY_OTHER, THM_HOME_ICON_OPACITY_OTHER, THM_HOME_NAME_SHADOW, /* millionths */
+	THM_HOME_STATUS_CLOCK, THM_HOME_STATUS_ICONS, THM_HOME_ART_FIT,
 	THM_HOME_CART_LABEL,                       /* THM_CART_LABEL_*: the row's carts show the game each list opens on */
 	THM_HOME_STRIPES_VISIBLE,                  /* millionths: stripes across the screen */
 	THM_HOME_LOGO_X, THM_HOME_LOGO_Y, THM_HOME_LOGO_W, THM_HOME_LOGO_H,
-	THM_HOME_CLOCK_X, THM_HOME_CLOCK_Y, THM_HOME_CLOCK_PAD_X, THM_HOME_CLOCK_PAD_Y,
-	THM_HOME_STATUS_RIGHT, THM_HOME_STATUS_Y, THM_HOME_STATUS_PAD_X, THM_HOME_STATUS_PAD_Y, THM_HOME_STATUS_GAP,
-	THM_HOME_HELP_X, THM_HOME_HELP_BOTTOM, THM_HOME_HELP_PAD_X, THM_HOME_HELP_PAD_Y, THM_HOME_HELP_MARGIN,
-	THM_HOME_INFO_Y, THM_HOME_INFO_PAD_X, THM_HOME_INFO_PAD_Y, THM_HOME_INFO_MARGIN,
 	THM_HOME_ROW_X, THM_HOME_ROW_Y, THM_HOME_ROW_STEP, THM_HOME_ICON_SIZE, THM_HOME_ICON_SIZE_SELECTED,
-	THM_HOME_NAME_X, THM_HOME_NAME_Y, THM_HOME_NAME_W, THM_HOME_COUNT_X, THM_HOME_COUNT_Y,
-	THM_COUNT
+	/* The text items' extras: the status's gap (px), and its clock and icons (THM_CLOCK_*, THM_ICONS_*) for the game
+	 * lists; the least room between the help's and the info line's bars and the screen's edges (px). */
+	THM_HOME_STATUS_GAP, THM_GAMES_STATUS_GAP, THM_GAMES_STATUS_CLOCK, THM_GAMES_STATUS_ICONS,
+	THM_HOME_HELP_MARGIN, THM_HOME_INFO_MARGIN,
+	/* The text items: TIV_COUNT values each, THM_IV(item, TIV_*). */
+	THM_ITEM,
+	THM_COUNT = THM_ITEM + THM_ITEM_N
 };
 
 struct pp_thm {
@@ -156,5 +180,51 @@ int thm_encode(const struct pp_thm *t, uint8_t *out, size_t len, char *why, size
 int thm_decode(struct pp_thm *t, const uint8_t *b, size_t len, char *why, size_t whylen);
 /* The index of word in a list of n, or -1. */
 int thm_word(const char *const *list, int n, const char *word);
+
+/* A placed text item's box (its bar) and its text's top left inside it. */
+struct thm_box { int x, y, w, h, tx, ty; };
+/* Where a placed item goes at Text size large (0 Normal, 1 Large), for content cw x ch px (its text; the status: its
+ * texts and icons): the box is W wide (0: cw and the pad), ch and the pad high, its point OX OY at X, Y (the offsets
+ * rounded down; home.info's across rounded up, as that line was always centred), its left edge never left of the
+ * screen's; the text at the pad, aligned in a wider box. Pure: the menu draws with it, the converter checks layouts
+ * with it. */
+void thm_place(const struct pp_thm *t, int item, int large, int cw, int ch, struct thm_box *b);
+/* The artwork and row views' layout check (the converter's and the host tests'): every item the view draws on the
+ * screen and clear of the others, of the logo or the icons; the names inside home.name's box (row) or the logo box
+ * (artwork); the info line and the help within their margins; with need_cover, every text in its role's atlas.
+ * Measured by the caller: a text's width in a role's font (the menu's where it lacks a character), a role's line,
+ * whether a role's atlas has every character of a text (1 for a role in the menu's own font), the help's width once its
+ * gaps are narrowed to fit. 0, or -1 with why. */
+struct thm_measure {
+	void *u;
+	int (*width)(void *u, int trole, const char *s);
+	int (*height)(void *u, int trole);
+	int (*covers)(void *u, int trole, const char *s);
+	int (*help_width)(void *u, const char *hints, int max); /* the help line fitted to max as the view draws it */
+};
+struct thm_texts {
+	const char *const *titles; /* every system's name and "Settings" */
+	int ntitles;
+	const char *const *hints;  /* the help's lines */
+	int nhints;
+	const char *count;         /* the widest count: "9999 games" */
+	const char *const *clocks; /* the widest clocks: "12:59 am", "12:59 pm" */
+	int nclocks;
+	const char *const *osd;    /* the messages in the clock's place: "Vol 100", "Light 10" */
+	int nosd;
+	const char *join;          /* the info line's form: the name, a dot, the count */
+	int need_cover;
+};
+/* The status's widest content: "TEST  100%", the gap, the battery's, Wi-Fi's and Bluetooth's icons (52 px at 1x) and
+ * the icons' height. */
+#define THM_STATUS_TEXT "TEST  100%"
+#define THM_STATUS_ICONS_W 52
+#define THM_STATUS_ICONS_H 14
+int thm_home_check(const struct pp_thm *t, int w, int h, int large, const struct thm_measure *m, const struct thm_texts *x,
+                   char *why, size_t whylen);
+/* The info line's and the help's widest text: the screen less their pads and margins (help with origin x 0: from its
+ * place to the margin). */
+int thm_info_max(const struct pp_thm *t, int sw);
+int thm_help_max(const struct pp_thm *t, int sw);
 
 #endif

@@ -5,9 +5,10 @@
  *
  * A row is a key, or a pattern with one placeholder: <SYS> (a system's folder name, _default or _settings), <KEY> (a
  * system's folder name, _default or _folder), <SYSTEM> (a system's folder name), <ENTRY> (a system's folder name or
- * _settings), <role> (a colour role), <trole> (a text role), <face> (a face's name, 1-23 of a-z 0-9 "-", not body or
- * cjk) or <N> (1..999). Rows that also match a pattern, such as home.art.scale beside home.art.<SYS>, are found
- * first. Included by themec.c only. */
+ * _settings), <role> (a colour role), <item> (a text item, themev2.h thm_item_names), <face> (a face's name, 1-23 of
+ * a-z 0-9 "-", not body or cjk) or <N> (1..999). Rows that also match a pattern, such as home.art.scale beside
+ * home.art.<SYS>, are found first. A row's status: current, renamed (the key is no longer taken: a warning names .to
+ * instead) or reserved (a later format's: a warning says not yet). Included by themec.c only. */
 #ifndef TC_KEYS_H
 #define TC_KEYS_H
 
@@ -19,6 +20,7 @@
 #include "themev2.h"
 
 enum tk_kind { TK_THEME = 1, TK_SIZE, TK_BOTH }; /* allowed in [theme] only, in any section, in either */
+enum tk_status { TS_CURRENT, TS_RENAMED, TS_RESERVED };
 
 enum tk_type {
 	TT_TEXT,    /* any text */
@@ -48,8 +50,8 @@ enum tk_type {
 #define TV_HOMES   (TV_ARTWORK | TV_ROW)
 #define TV_SHELVES (TV_SHELF | TV_FLIP)
 
-enum tk_group { TG_INFO, TG_VIEWS, TG_COLOURS, TG_FONTS, TG_CHROME, TG_BACKGROUNDS, TG_MOVES, TG_ICONS, TG_HOME, TG_SHELF,
-                TG_FRAMES, TG_FLIP, TG_COUNT };
+enum tk_group { TG_INFO, TG_VIEWS, TG_COLOURS, TG_FONTS, TG_CHROME, TG_BACKGROUNDS, TG_MOVES, TG_ICONS, TG_HOME, TG_TEXT,
+                TG_SHELF, TG_FRAMES, TG_FLIP, TG_OLD, TG_COUNT };
 
 struct tk_row {
 	const char *key;
@@ -67,6 +69,8 @@ struct tk_row {
 	int views;                   /* TV_* */
 	const char *what;            /* a bad value's wording (TT_DECIMAL, TT_OTHER) */
 	const char *meaning;
+	int status;                  /* TS_*: a renamed or reserved key is warned about and ignored */
+	const char *to;              /* TS_RENAMED: what to write instead */
 };
 
 static const char *const tk_words_scale[] = { "area", "nearest" };
@@ -78,6 +82,20 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 #define TK_HOME_LEN(slot, ax, art, row, v) .group = TG_HOME, .kind = TK_SIZE, .type = TT_LENGTH, .thm = (slot), .axis = (ax), \
 	TK_BYVIEW(art, art, art, row), .views = (v)
 #define TK_FRAME_DEF(text) .def = -1, .dtext = "_default's with _default's frame, else " text
+/* The views a text item's keys change (each item those of its own screen), and a key taken no longer. */
+#define TV_TEXT (TV_HOMES | TV_LIST | TV_GRID | TV_LISTP | TV_SHELVES)
+#define TK_ITEM(k, kd, ty) .key = (k), .group = TG_TEXT, .kind = (kd), .type = (ty), .views = TV_TEXT
+#define TK_OLD(k, use) .key = (k), .group = TG_OLD, .kind = TK_BOTH, .type = TT_OTHER, .def = -1, .views = TV_TEXT, \
+	.status = TS_RENAMED, .to = (use), .meaning = "Renamed: " use "."
+#define TK_LATER(k) .key = (k), .group = TG_TEXT, .kind = TK_BOTH, .type = TT_OTHER, .def = -1, .views = TV_TEXT, \
+	.status = TS_RESERVED, .what = "any (ignored)", .meaning = "Reserved for a later format (not yet: ignored with a warning)."
+
+/* An old text role's four font keys, renamed onto its items (<item>.face, .case, .font_size, .font_size_large). */
+#define TK_OLD_FONT(K, ID, role, item) \
+	K(OLD_FONT_##ID##_FACE, TK_OLD("font." role ".face", item ".face")) \
+	K(OLD_FONT_##ID##_CASE, TK_OLD("font." role ".case", item ".case")) \
+	K(OLD_FONT_##ID##_SIZE, TK_OLD("font." role ".size", item ".font_size")) \
+	K(OLD_FONT_##ID##_SIZE_LARGE, TK_OLD("font." role ".size_large", item ".font_size_large"))
 
 /* The rows, in the reference's order. K(ID, fields): ID names the row (TK_<ID>). */
 #define TK_ROWS(K) \
@@ -121,15 +139,14 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "A pixel font: drawn 1-bit at whole multiples of its pixel when the size is within a pixel of one.") \
 	K(FACE_GAMMA, .key = "face.<face>.gamma", .group = TG_FONTS, .kind = TK_THEME, .type = TT_DECIMAL, .lo = 100000, .hi = 3000000, \
 	  .def = 1000000, .views = TV_ALL, .what = "a gamma 0.1..3", .meaning = "The face's coverage curve: below 1 bolder, above 1 lighter.") \
-	K(FONT_FACE, .key = "font.<trole>.face", .group = TG_FONTS, .kind = TK_THEME, .type = TT_OTHER, .def = -1, .dtext = "body", \
-	  .views = TV_ALL, .what = "body or a face's name", \
-	  .meaning = "A text role's face: title_bar (every screen), home_name, home_count, home_info, home_help, home_status (home views).") \
-	K(FONT_CASE, .key = "font.<trole>.case", .group = TG_FONTS, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_case, THM_CASE_COUNT), \
-	  .def = THM_CASE_AS_IS, .views = TV_ALL, .meaning = "A text role's letter case.") \
-	K(FONT_SIZE, .key = "font.<trole>.size", .group = TG_FONTS, .kind = TK_SIZE, .type = TT_LENGTH, .axis = 1, .def = -1, \
-	  .dtext = "none: the menu's font", .views = TV_ALL, .meaning = "A text role's size at Text size Normal, 6..200 px; needed with a face.") \
-	K(FONT_SIZE_LARGE, .key = "font.<trole>.size_large", .group = TG_FONTS, .kind = TK_SIZE, .type = TT_LENGTH, .axis = 1, .def = -1, \
-	  .dtext = "its size", .views = TV_ALL, .meaning = "A text role's size at Text size Large, 6..200 px.") \
+	K(FONT_TITLE_BAR_FACE, .key = "font.title_bar.face", .group = TG_FONTS, .kind = TK_THEME, .type = TT_OTHER, .def = -1, .dtext = "body", \
+	  .views = TV_ALL, .what = "body or a face's name", .meaning = "The title bar's face (every screen).") \
+	K(FONT_TITLE_BAR_CASE, .key = "font.title_bar.case", .group = TG_FONTS, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_case, THM_CASE_COUNT), .def = THM_CASE_AS_IS, .views = TV_ALL, .meaning = "The title's letter case.") \
+	K(FONT_TITLE_BAR_SIZE, .key = "font.title_bar.size", .group = TG_FONTS, .kind = TK_SIZE, .type = TT_LENGTH, .axis = 1, .def = -1, \
+	  .dtext = "none: the menu's font", .views = TV_ALL, .meaning = "The title's size at Text size Normal, 6..200 px; needed with a face.") \
+	K(FONT_TITLE_BAR_SIZE_LARGE, .key = "font.title_bar.size_large", .group = TG_FONTS, .kind = TK_SIZE, .type = TT_LENGTH, .axis = 1, \
+	  .def = -1, .dtext = "its size", .views = TV_ALL, .meaning = "The title's size at Text size Large, 6..200 px.") \
 	/* ---- chrome ---- */ \
 	K(CHROME_BARS, .key = "chrome.bars", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_bars, THM_BARS_COUNT), \
 	  .def = THM_BARS_FILLED, .views = TV_ALL, .meaning = "The title bar and footer: filled (in panel) or none (on the background).") \
@@ -207,19 +224,14 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .what = "stripes 0.25..64", .meaning = "How many stripes cross the screen.") \
 	K(HOME_ICON_OPACITY_OTHER, .key = "home.icon.opacity_other", .group = TG_HOME, .kind = TK_THEME, .type = TT_OPACITY, .def = 1000000, \
 	  .views = TV_ROW, .meaning = "The other icons' opacity.") \
-	K(HOME_BAR_OPACITY, .key = "home.bar.opacity", .group = TG_HOME, .kind = TK_THEME, .type = TT_OPACITY, \
-	  TK_BYVIEW(0, 0, 930000, 0), .views = TV_HOMES, .meaning = "The bars under the clock, status, name and help, in panel.") \
 	K(HOME_NAME_SHADOW, .key = "home.name.shadow", .group = TG_HOME, .kind = TK_THEME, .type = TT_OTHER, TK_BYVIEW(0, 0, 550000, 0), \
 	  .views = TV_HOMES, .what = "on, off or an opacity 0..1", .meaning = "A soft shadow under the system's name; on is 0.55.") \
-	K(HOME_HELP_ALIGN, .key = "home.help.align", .group = TG_HOME, .kind = TK_THEME, .type = TT_WORD, \
-	  TK_WORDS(thm_words_align, THM_ALIGN_COUNT), TK_BYVIEW(THM_ALIGN_CENTRE, THM_ALIGN_CENTRE, THM_ALIGN_CENTRE, THM_ALIGN_LEFT), \
-	  .views = TV_HOMES, .meaning = "The button help: centred on home.help.x, or from it to the right.") \
 	K(HOME_STATUS_CLOCK, .key = "home.status.clock", .group = TG_HOME, .kind = TK_THEME, .type = TT_WORD, \
 	  TK_WORDS(thm_words_clock, THM_CLOCK_COUNT), TK_BYVIEW(THM_CLOCK_APART, THM_CLOCK_APART, THM_CLOCK_APART, THM_CLOCK_JOINED), \
-	  .views = TV_HOMES, .meaning = "The clock apart (at home.clock.x/y) or joined to the status.") \
+	  .views = TV_HOMES | TV_LIST | TV_GRID, .meaning = "The clock apart (home.clock) or drawn in the status, first.") \
 	K(HOME_STATUS_ICONS, .key = "home.status.icons", .group = TG_HOME, .kind = TK_THEME, .type = TT_WORD, \
 	  TK_WORDS(thm_words_icons, THM_ICONS_COUNT), TK_BYVIEW(THM_ICONS_AFTER, THM_ICONS_AFTER, THM_ICONS_AFTER, THM_ICONS_BEFORE), \
-	  .views = TV_HOMES, .meaning = "The Wi-Fi and Bluetooth icons after or before the battery.") \
+	  .views = TV_HOMES | TV_LIST | TV_GRID, .meaning = "The battery's, Wi-Fi and Bluetooth icons after or before the status's text.") \
 	K(HOME_CART_LABEL, .key = "home.cart.label", .group = TG_HOME, .kind = TK_THEME, .type = TT_WORD, \
 	  TK_WORDS(thm_words_cart_label, THM_CART_LABEL_COUNT), .def = THM_CART_LABEL_NONE, .views = TV_ROW, \
 	  .meaning = "With the Shelf: each cart shows the label of the game its list opens on (game).") \
@@ -227,37 +239,10 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(HOME_LOGO_Y, .key = "home.logo.y", TK_HOME_LEN(THM_HOME_LOGO_Y, 1, 500000, 500000, TV_ARTWORK), .meaning = "The logo box's centre.") \
 	K(HOME_LOGO_W, .key = "home.logo.w", TK_HOME_LEN(THM_HOME_LOGO_W, 0, 600000, 600000, TV_ARTWORK), .meaning = "The logo box's width.") \
 	K(HOME_LOGO_H, .key = "home.logo.h", TK_HOME_LEN(THM_HOME_LOGO_H, 1, 350000, 350000, TV_ARTWORK), .meaning = "The logo box's height.") \
-	K(HOME_CLOCK_X, .key = "home.clock.x", TK_HOME_LEN(THM_HOME_CLOCK_X, 0, 35938, 35938, TV_HOMES), .meaning = "The clock's left edge.") \
-	K(HOME_CLOCK_Y, .key = "home.clock.y", TK_HOME_LEN(THM_HOME_CLOCK_Y, 1, 47917, 47917, TV_HOMES), .meaning = "The clock's top.") \
-	K(HOME_CLOCK_PAD_X, .key = "home.clock.pad_x", TK_HOME_LEN(THM_HOME_CLOCK_PAD_X, 0, 10938, 10938, TV_HOMES), \
-	  .meaning = "Room left and right of the clock in its bar.") \
-	K(HOME_CLOCK_PAD_Y, .key = "home.clock.pad_y", TK_HOME_LEN(THM_HOME_CLOCK_PAD_Y, 1, 16667, 16667, TV_HOMES), \
-	  .meaning = "Room above and below the clock in its bar.") \
-	K(HOME_STATUS_RIGHT, .key = "home.status.right", TK_HOME_LEN(THM_HOME_STATUS_RIGHT, 0, 968750, 981250, TV_HOMES), \
-	  .meaning = "The status's right edge (battery, Wi-Fi and Bluetooth icons).") \
-	K(HOME_STATUS_Y, .key = "home.status.y", TK_HOME_LEN(THM_HOME_STATUS_Y, 1, 62500, 37500, TV_HOMES), .meaning = "The status's centre line.") \
-	K(HOME_STATUS_PAD_X, .key = "home.status.pad_x", TK_HOME_LEN(THM_HOME_STATUS_PAD_X, 0, 10938, 0, TV_HOMES), \
-	  .meaning = "Room left and right of the status in its bar.") \
-	K(HOME_STATUS_PAD_Y, .key = "home.status.pad_y", TK_HOME_LEN(THM_HOME_STATUS_PAD_Y, 1, 10417, 0, TV_HOMES), \
-	  .meaning = "Room above and below the status in its bar.") \
-	K(HOME_STATUS_GAP, .key = "home.status.gap", TK_HOME_LEN(THM_HOME_STATUS_GAP, 0, 9400, 15625, TV_HOMES), \
-	  .meaning = "Between the clock and the status when joined.") \
-	K(HOME_HELP_X, .key = "home.help.x", TK_HOME_LEN(THM_HOME_HELP_X, 0, 500000, 18750, TV_HOMES), \
-	  .meaning = "The button help's centre, or its left edge with home.help.align = left.") \
-	K(HOME_HELP_BOTTOM, .key = "home.help.bottom", TK_HOME_LEN(THM_HOME_HELP_BOTTOM, 1, 937500, 983333, TV_HOMES), \
-	  .meaning = "The button help's bottom edge.") \
-	K(HOME_HELP_PAD_X, .key = "home.help.pad_x", TK_HOME_LEN(THM_HOME_HELP_PAD_X, 0, 15625, 0, TV_HOMES), \
-	  .meaning = "Room left and right of the help in its bar.") \
-	K(HOME_HELP_PAD_Y, .key = "home.help.pad_y", TK_HOME_LEN(THM_HOME_HELP_PAD_Y, 1, 14583, 0, TV_HOMES), \
-	  .meaning = "Room above and below the help in its bar.") \
+	K(HOME_STATUS_GAP, .key = "home.status.gap", TK_HOME_LEN(THM_HOME_STATUS_GAP, 0, 9400, 15625, TV_HOMES | TV_LIST | TV_GRID), \
+	  .meaning = "Between the status's parts: the clock when joined, the text, the icons.") \
 	K(HOME_HELP_MARGIN, .key = "home.help.margin", TK_HOME_LEN(THM_HOME_HELP_MARGIN, 0, 12500, 18750, TV_HOMES), \
-	  .meaning = "The least room between the help and the screen's edges.") \
-	K(HOME_INFO_Y, .key = "home.info.y", TK_HOME_LEN(THM_HOME_INFO_Y, 1, 720000, 720000, TV_ARTWORK), \
-	  .meaning = "The system's name and game count line, its top.") \
-	K(HOME_INFO_PAD_X, .key = "home.info.pad_x", TK_HOME_LEN(THM_HOME_INFO_PAD_X, 0, 21900, 21900, TV_ARTWORK), \
-	  .meaning = "Room left and right of the name and count in its bar.") \
-	K(HOME_INFO_PAD_Y, .key = "home.info.pad_y", TK_HOME_LEN(THM_HOME_INFO_PAD_Y, 1, 12500, 12500, TV_ARTWORK), \
-	  .meaning = "Room above and below the name and count in its bar.") \
+	  .meaning = "The least room between the help's bar and the screen's edges.") \
 	K(HOME_INFO_MARGIN, .key = "home.info.margin", TK_HOME_LEN(THM_HOME_INFO_MARGIN, 0, 12500, 12500, TV_ARTWORK), \
 	  .meaning = "The least room between the name and count's bar and the screen's edges.") \
 	K(HOME_ROW_X, .key = "home.row.x", TK_HOME_LEN(THM_HOME_ROW_X, 0, 225000, 225000, TV_ROW), .meaning = "The selected icon's centre.") \
@@ -266,11 +251,45 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(HOME_ICON_SIZE, .key = "home.icon.size", TK_HOME_LEN(THM_HOME_ICON_SIZE, 1, 260000, 260000, TV_ROW), .meaning = "The other icons' size.") \
 	K(HOME_ICON_SIZE_SELECTED, .key = "home.icon.size_selected", TK_HOME_LEN(THM_HOME_ICON_SIZE_SELECTED, 1, 370000, 370000, TV_ROW), \
 	  .meaning = "The selected icon's size.") \
-	K(HOME_NAME_X, .key = "home.name.x", TK_HOME_LEN(THM_HOME_NAME_X, 0, 81250, 81250, TV_ROW), .meaning = "The system's name, its left edge.") \
-	K(HOME_NAME_Y, .key = "home.name.y", TK_HOME_LEN(THM_HOME_NAME_Y, 1, 370833, 370833, TV_ROW), .meaning = "The system's name, its top.") \
-	K(HOME_NAME_W, .key = "home.name.w", TK_HOME_LEN(THM_HOME_NAME_W, 0, 843750, 843750, TV_ROW), .meaning = "The system's name, its widest.") \
-	K(HOME_COUNT_X, .key = "home.count.x", TK_HOME_LEN(THM_HOME_COUNT_X, 0, 81250, 81250, TV_ROW), .meaning = "The game count, its left edge.") \
-	K(HOME_COUNT_Y, .key = "home.count.y", TK_HOME_LEN(THM_HOME_COUNT_Y, 1, 454167, 454167, TV_ROW), .meaning = "The game count, its top.") \
+	/* ---- text items: <item> home.name, home.count, home.info, home.help, home.clock, home.status, games.name, \
+	   games.place, games.clock, games.status ---- */ \
+	K(ITEM_VISIBLE, TK_ITEM("<item>.visible", TK_SIZE, TT_ONOFF), .def = 1, .dtext = "on; games.name and games.place off with list-preview@1", \
+	  .meaning = "Drawn or not. With list-preview@1, games.name and games.place are drawn only with a pos.") \
+	K(ITEM_POS, TK_ITEM("<item>.pos", TK_SIZE, TT_OTHER), .def = -1, .dtext = "the view's place", .what = "x y, two lengths", \
+	  .meaning = "Where the item's origin point goes: x a share of the width or px, y of the height or px (of the area).") \
+	K(ITEM_ORIGIN, TK_ITEM("<item>.origin", TK_THEME, TT_OTHER), .def = -1, .dtext = "0 0", .what = "ox oy, two decimals 0..1", \
+	  .meaning = "Which point of the item's box pos is: 0 0 its top left, 1 1 its bottom right, 0.5 0.5 its centre. With pos.") \
+	K(ITEM_SIZE, TK_ITEM("<item>.size", TK_SIZE, TT_OTHER), .def = 0, .what = "w, or w 0: a length", \
+	  .meaning = "The box's width: 0 fits the text (cut at the screen's edge); wider, the text is cut or aligned in it. With pos.") \
+	K(ITEM_ALIGN, TK_ITEM("<item>.align", TK_THEME, TT_WORD), TK_WORDS(thm_words_align, THM_ALIGN_COUNT), .def = THM_ALIGN_LEFT, \
+	  .meaning = "The text in a box wider than it. With pos.") \
+	K(ITEM_AREA, TK_ITEM("<item>.area", TK_THEME, TT_WORD), TK_WORDS(thm_words_area, THM_AREA_COUNT), .def = THM_AREA_SCREEN, \
+	  .meaning = "What pos is of: the screen, or the content between the title bar and the footer at the Text size in force.") \
+	K(ITEM_COLOUR, TK_ITEM("<item>.colour", TK_THEME, TT_OTHER), .def = -1, .dtext = "the view's", .what = "a colour role or rrggbb", \
+	  .meaning = "The text's colour (the help's words; its buttons stay hint_key).") \
+	K(ITEM_FACE, TK_ITEM("<item>.face", TK_THEME, TT_OTHER), .def = -1, .dtext = "body", .what = "body or a face's name", \
+	  .meaning = "body: the menu's font at the Text size; else a face (face.<face>.file), with font_size.") \
+	K(ITEM_FONT_SIZE, TK_ITEM("<item>.font_size", TK_SIZE, TT_LENGTH), .axis = 1, .def = -1, .dtext = "none: the menu's font", \
+	  .meaning = "The face's size at Text size Normal, 6..200 px; needed with a face.") \
+	K(ITEM_FONT_SIZE_LARGE, TK_ITEM("<item>.font_size_large", TK_SIZE, TT_LENGTH), .axis = 1, .def = -1, .dtext = "its font_size", \
+	  .meaning = "The face's size at Text size Large, 6..200 px.") \
+	K(ITEM_CASE, TK_ITEM("<item>.case", TK_THEME, TT_WORD), TK_WORDS(thm_words_case, THM_CASE_COUNT), .def = THM_CASE_AS_IS, \
+	  .meaning = "The text's letter case.") \
+	K(ITEM_PAD, TK_ITEM("<item>.pad", TK_SIZE, TT_OTHER), .def = -1, .dtext = "0 0 with pos, else the view's", .what = "x y, two lengths", \
+	  .meaning = "Room left and right, above and below the text in its box (its bar). With pos.") \
+	K(ITEM_BAR, TK_ITEM("<item>.bar", TK_THEME, TT_OPACITY), .def = -1, .dtext = "the view's: 0.93 on artwork@1, else 0", \
+	  .meaning = "A bar in panel under the item's box, at this opacity.") \
+	K(GAMES_STATUS_GAP, .key = "games.status.gap", .group = TG_TEXT, .kind = TK_SIZE, .type = TT_LENGTH, .axis = 0, .def = 12500, \
+	  .views = TV_LISTP | TV_SHELVES, .meaning = "With games.status.pos: between the status's parts.") \
+	K(GAMES_STATUS_CLOCK, .key = "games.status.clock", .group = TG_TEXT, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_clock, THM_CLOCK_COUNT), .def = THM_CLOCK_APART, .views = TV_LISTP | TV_SHELVES, \
+	  .meaning = "With games.status.pos: the clock apart (games.clock) or drawn in the status, first.") \
+	K(GAMES_STATUS_ICONS, .key = "games.status.icons", .group = TG_TEXT, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_icons, THM_ICONS_COUNT), .def = THM_ICONS_BEFORE, .views = TV_LISTP | TV_SHELVES, \
+	  .meaning = "With games.status.pos: the icons after or before the status's text.") \
+	K(ITEM_Z, TK_LATER("<item>.z")) \
+	K(ITEM_ROTATION, TK_LATER("<item>.rotation")) \
+	K(ITEM_TEXT, TK_LATER("<item>.text")) \
 	/* ---- the Shelf ---- */ \
 	K(SHELF_FRAME_W, .key = "shelf.frame.w", .group = TG_SHELF, .kind = TK_SIZE, .type = TT_LENGTH, .lo = 16, .axis = 0, .def = 500000, \
 	  .views = TV_SHELVES, .meaning = "The selected frame's width (its height from the frame's shape).") \
@@ -309,10 +328,6 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .def = SHF_LEDGE_LINE, .views = TV_SHELF, .meaning = "A 3-pixel line under the row, in line.") \
 	K(SHELF_MARKER, .key = "shelf.marker", .group = TG_SHELF, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(shf_words_marker, SHF_MARKER_COUNT), \
 	  .def = SHF_MARKER_BAR, .views = TV_SHELF, .meaning = "A bar under the selected cart, in accent.") \
-	K(SHELF_NAME, .key = "shelf.name", .group = TG_SHELF, .kind = TK_THEME, .type = TT_ONOFF, .def = 1, .views = TV_SHELVES, \
-	  .meaning = "The game's name under the row.") \
-	K(SHELF_POSITION, .key = "shelf.position", .group = TG_SHELF, .kind = TK_THEME, .type = TT_ONOFF, .def = 1, .views = TV_SHELVES, \
-	  .meaning = "The game's place (5/11) under its name, in text_dim.") \
 	K(SHELF_LABEL_NAME, .key = "shelf.label.name", .group = TG_SHELF, .kind = TK_THEME, .type = TT_ONOFF, .def = 1, .views = TV_SHELVES, \
 	  .meaning = "The game's name on a default label.") \
 	K(FRAME_SCALE, .key = "frame.scale", .group = TG_SHELF, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(tk_words_scale, 2), .def = 0, \
@@ -409,7 +424,40 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "The share of a stacked cart's face shown past the cart in front.") \
 	K(FRAME_FLIP_RECESS, .key = "frame.<KEY>.flip.recess", .group = TG_FLIP, .kind = TK_THEME, .type = TT_OTHER, TK_FRAME_DEF("none"), \
 	  .views = TV_FLIP, .what = "y0 x1 y1 inside the frame picture, then a share of the thickness 0..1", \
-	  .meaning = "A slot at each lower corner of the side, in the frame picture's pixels, its depth a share of the thickness.")
+	  .meaning = "A slot at each lower corner of the side, in the frame picture's pixels, its depth a share of the thickness.") \
+	/* ---- keys taken no longer ---- */ \
+	K(OLD_HOME_CLOCK_X, TK_OLD("home.clock.x", "home.clock.pos")) \
+	K(OLD_HOME_CLOCK_Y, TK_OLD("home.clock.y", "home.clock.pos")) \
+	K(OLD_HOME_CLOCK_PAD_X, TK_OLD("home.clock.pad_x", "home.clock.pad")) \
+	K(OLD_HOME_CLOCK_PAD_Y, TK_OLD("home.clock.pad_y", "home.clock.pad")) \
+	K(OLD_HOME_STATUS_RIGHT, TK_OLD("home.status.right", "home.status.pos with home.status.origin = 1 0.5")) \
+	K(OLD_HOME_STATUS_Y, TK_OLD("home.status.y", "home.status.pos with home.status.origin = 1 0.5")) \
+	K(OLD_HOME_STATUS_PAD_X, TK_OLD("home.status.pad_x", "home.status.pad")) \
+	K(OLD_HOME_STATUS_PAD_Y, TK_OLD("home.status.pad_y", "home.status.pad")) \
+	K(OLD_HOME_HELP_X, TK_OLD("home.help.x", "home.help.pos")) \
+	K(OLD_HOME_HELP_BOTTOM, TK_OLD("home.help.bottom", "home.help.pos with home.help.origin = 0 1")) \
+	K(OLD_HOME_HELP_PAD_X, TK_OLD("home.help.pad_x", "home.help.pad")) \
+	K(OLD_HOME_HELP_PAD_Y, TK_OLD("home.help.pad_y", "home.help.pad")) \
+	K(OLD_HOME_HELP_ALIGN, TK_OLD("home.help.align", "home.help.origin (0.5 1: centred on pos)")) \
+	K(OLD_HOME_NAME_X, TK_OLD("home.name.x", "home.name.pos")) \
+	K(OLD_HOME_NAME_Y, TK_OLD("home.name.y", "home.name.pos")) \
+	K(OLD_HOME_NAME_W, TK_OLD("home.name.w", "home.name.size")) \
+	K(OLD_HOME_COUNT_X, TK_OLD("home.count.x", "home.count.pos")) \
+	K(OLD_HOME_COUNT_Y, TK_OLD("home.count.y", "home.count.pos")) \
+	K(OLD_HOME_INFO_Y, TK_OLD("home.info.y", "home.info.pos with home.info.origin = 0.5 0")) \
+	K(OLD_HOME_INFO_PAD_X, TK_OLD("home.info.pad_x", "home.info.pad")) \
+	K(OLD_HOME_INFO_PAD_Y, TK_OLD("home.info.pad_y", "home.info.pad")) \
+	K(OLD_HOME_BAR_OPACITY, TK_OLD("home.bar.opacity", "home.clock.bar, home.status.bar, home.help.bar, home.info.bar")) \
+	TK_OLD_FONT(K, HOME_NAME, "home_name", "home.name") \
+	TK_OLD_FONT(K, HOME_COUNT, "home_count", "home.count") \
+	TK_OLD_FONT(K, HOME_INFO, "home_info", "home.info") \
+	TK_OLD_FONT(K, HOME_HELP, "home_help", "home.help") \
+	K(OLD_FONT_HOME_STATUS_FACE, TK_OLD("font.home_status.face", "home.status.face and home.clock.face")) \
+	K(OLD_FONT_HOME_STATUS_CASE, TK_OLD("font.home_status.case", "home.status.case and home.clock.case")) \
+	K(OLD_FONT_HOME_STATUS_SIZE, TK_OLD("font.home_status.size", "home.status.font_size and home.clock.font_size")) \
+	K(OLD_FONT_HOME_STATUS_SIZE_LARGE, TK_OLD("font.home_status.size_large", "home.status.font_size_large and home.clock.font_size_large")) \
+	K(OLD_SHELF_NAME, TK_OLD("shelf.name", "games.name.visible")) \
+	K(OLD_SHELF_POSITION, TK_OLD("shelf.position", "games.place.visible"))
 
 enum tk_id {
 #define TK_ENUM(id, ...) TK_##id,
@@ -425,8 +473,8 @@ static const struct tk_row tk_rows[TK_COUNT] = {
 };
 
 static const char *const tk_group_names[TG_COUNT] = {
-	"Theme information", "Views", "Colours", "Fonts", "Chrome", "Backgrounds", "Moves", "Icons", "Home views", "Shelf",
-	"Frames", "Flip",
+	"Theme information", "Views", "Colours", "Fonts", "Chrome", "Backgrounds", "Moves", "Icons", "Home views", "Text items",
+	"Shelf", "Frames", "Flip", "Renamed keys",
 };
 
 /* ES-DE's theme name of each system (its es_systems.xml <theme>), for ${system.theme} in paths: a theme made for ES-DE

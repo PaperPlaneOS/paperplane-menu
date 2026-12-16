@@ -10,6 +10,7 @@
  * asked for, the fonts, the home view's background picture, the selected entry's pictures, the ones on screen, the
  * rest. The pack stays open for the run (close-on-exec) or until another theme is opened. A picture fades in once it
  * is in. The UI thread never waits: what is not in yet is not drawn (the screen is black until the values are read). */
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -489,9 +490,9 @@ static int pic_in(int p) { return pic_in_at(p, 0); }
 static int bg_in(void) { return !g_t.v[THM_HOME_BG] || g_plain ? 1 : pic_in(PIC_HOME_BG); }
 
 /* The text roles each home view draws. */
-static const int g_roles_artwork[] = { TR_HOME_NAME, TR_HOME_INFO, TR_HOME_HELP, TR_HOME_STATUS };
-static const int g_roles_row[] = { TR_HOME_NAME, TR_HOME_COUNT, TR_HOME_HELP, TR_HOME_STATUS };
-#define VIEW_ROLES 4
+static const int g_roles_artwork[] = { TR_HOME_NAME, TR_HOME_INFO, TR_HOME_HELP, TR_HOME_CLOCK, TR_HOME_STATUS };
+static const int g_roles_row[] = { TR_HOME_NAME, TR_HOME_COUNT, TR_HOME_HELP, TR_HOME_CLOCK, TR_HOME_STATUS };
+#define VIEW_ROLES 5
 static const int *view_roles(void) { return row_layout() ? g_roles_row : g_roles_artwork; }
 
 static int role_px(int role, int large) { return g_t.v[(large ? THM_FONT_PX_LARGE : THM_FONT_PX) + role]; }
@@ -560,17 +561,20 @@ static int title_in(void)
 /* The background picture or tile is drawn: the theme has one and Background is Theme. */
 static int bg_used(void) { return g_t.v[THM_BG] != THM_BG_NONE && !g_plain; }
 
+static int items_fonts_in(int front);
+
 void cr_chrome_request(void)
 {
 	if (!ready_theme()) return;
 	if (bg_used()) pic_in_at(PIC_BG, 1);
 	title_slot();
+	items_fonts_in(1);
 }
 
 int cr_chrome_ready(void)
 {
 	if (!ready_theme()) return 1;
-	return (!bg_used() || pic_in_at(PIC_BG, 1)) && title_in();
+	return (!bg_used() || pic_in_at(PIC_BG, 1)) && title_in() && items_fonts_in(1);
 }
 
 const struct pp_aafont *cr_title_font(int *upper)
@@ -921,11 +925,26 @@ static void row(const struct cr_item *it, int n, int sel, int off, float start)
 		}
 }
 
-/* A bar behind text: the panel's colour at the theme's opacity. */
-static void bar(int x, int y, int w, int h, int op)
+/* An item's value (themev2.h enum thm_iv). */
+#define IV(item, k) (g_t.v[THM_IV(item, k)])
+
+/* An item's box's bar: the panel's colour at the item's opacity, times op. */
+static void bar(int item, const struct thm_box *b, int op)
 {
-	pp_shade(x, y, w, h, ROLE.panel, op_of(g_t.v[THM_HOME_BAR_OPACITY]) * op / 256);
+	pp_shade(b->x, b->y, b->w, b->h, ROLE.panel, op_of(IV(item, TIV_BAR)) * op / 256);
 }
+
+/* An item's colour: its own (a role in force, or rrggbb), else def, the view's. */
+static pp_px colour_of(int item, pp_px def)
+{
+	const int32_t c = IV(item, TIV_COLOUR);
+	if ((c & ~0xFFFFFF) == THM_COLOUR_ROLE) return pp_role_get(&ROLE, c & 0xFFFFFF);
+	if ((c & ~0xFFFFFF) == THM_COLOUR_RGB) return (pp_px)(c & 0xFFFFFF);
+	return def;
+}
+
+/* An item drawn: shown and at a place of its own (the view's included). */
+static int placed(int item) { return IV(item, TIV_PLACED) && IV(item, TIV_VISIBLE); }
 
 /* Stripes: the entry's logo (or its name where it has none), and the line under it, at opacity op. */
 static void info(const struct cr_item *item, int op)
@@ -947,22 +966,37 @@ static void info(const struct cr_item *item, int op)
 	else if (has_logo) snprintf(line, sizeof line, "%s", item->title);
 	else if (item->count) snprintf(line, sizeof line, "%s", item->count);
 	else return; /* the name is the logo, and nothing to add */
-	const int padx = X(THM_HOME_INFO_PAD_X), pady = Y(THM_HOME_INFO_PAD_Y), max = pp_screen.w - 2 * padx - 2 * X(THM_HOME_INFO_MARGIN);
-	int w = text_w(TR_HOME_INFO, line), y = Y(THM_HOME_INFO_Y);
+	if (!placed(TI_HOME_INFO)) return;
+	char up[200];
+	const char *shown = in_case(g_t.v[THM_FONT_CASE + TR_HOME_INFO], line, up, sizeof up);
+	const int max = thm_info_max(&g_t, pp_screen.w);
+	int w = text_w(TR_HOME_INFO, shown);
 	if (w > max) w = max;
-	int x = (pp_screen.w - w) / 2;
-	bar(x - padx, y - pady, w + 2 * padx, text_h(TR_HOME_INFO, line) + 2 * pady, op);
-	text(TR_HOME_INFO, x, y, max, line, white, op, 0);
+	struct thm_box b;
+	thm_place(&g_t, TI_HOME_INFO, g_large, w, text_h(TR_HOME_INFO, shown), &b);
+	bar(TI_HOME_INFO, &b, op);
+	text(TR_HOME_INFO, b.tx, b.ty, max, shown, colour_of(TI_HOME_INFO, white), op, 0);
 }
 
-/* Row: the entry's name (in the theme's case) and, under it, its count, where the theme puts them, at opacity op. */
-static void name_count(const struct cr_item *item, int op)
+/* A placed item's text s (in its case) in its box at opacity op, its bar under it: the box's width, or the text cut at
+ * the screen's edge. shadow: the name's. */
+static void item_text(int item, const char *s, pp_px def, int op, int shadow)
 {
 	char up[160];
-	const char *name = in_case(g_t.v[THM_FONT_CASE + TR_HOME_NAME], item->title, up, sizeof up);
-	text(TR_HOME_NAME, X(THM_HOME_NAME_X), Y(THM_HOME_NAME_Y), X(THM_HOME_NAME_W), name, ROLE.text, op, 1);
-	if (item->count)
-		text(TR_HOME_COUNT, X(THM_HOME_COUNT_X), Y(THM_HOME_COUNT_Y), pp_screen.w - X(THM_HOME_COUNT_X), item->count, ROLE.text_dim, op, 0);
+	const int role = TR_ITEM(item);
+	const char *shown = in_case(g_t.v[THM_FONT_CASE + role], s, up, sizeof up);
+	struct thm_box b;
+	thm_place(&g_t, item, g_large, text_w(role, shown), text_h(role, shown), &b);
+	bar(item, &b, op);
+	const int inner = b.w - 2 * IV(item, TIV_PAD_X), max = IV(item, TIV_W) ? inner : pp_screen.w - b.tx;
+	text(role, b.tx, b.ty, max, shown, colour_of(item, def), op, shadow);
+}
+
+/* Row: the entry's name (in the theme's case) and its count, where the theme puts them, at opacity op. */
+static void name_count(const struct cr_item *item, int op)
+{
+	if (placed(TI_HOME_NAME)) item_text(TI_HOME_NAME, item->title, ROLE.text, op, 1);
+	if (item->count && placed(TI_HOME_COUNT)) item_text(TI_HOME_COUNT, item->count, ROLE.text_dim, op, 0);
 }
 
 /* Hints wider than max px in f (NULL: the bitmap font): the gaps between pairs narrower, as on the footer line
@@ -981,29 +1015,25 @@ static const char *help_fit(const struct pp_aafont *f, const char *hints, int ma
 #undef HELP_W
 }
 
-/* The widest the help may be, and its left edge for a line w wide: centred on help.x, or from help.x (left). */
-static int help_max(void)
-{
-	const int padx = X(THM_HOME_HELP_PAD_X), margin = X(THM_HOME_HELP_MARGIN);
-	if (g_t.v[THM_HOME_HELP_ALIGN] == THM_ALIGN_LEFT) return pp_screen.w - X(THM_HOME_HELP_X) - padx - margin;
-	return pp_screen.w - 2 * padx - 2 * margin;
-}
-
-/* The help, its bar's bottom at help.bottom; button names and the rest in two colours. */
+/* The help in its box (themev2.h thm_place: its pos, centred on it, from it or to it by its origin), fitted to
+ * thm_help_max; button names in hint_key, the rest in its colour (a message in warning). */
 static void help(const struct cr_chrome *ch)
 {
-	if (!ch->hints || !ch->hints[0]) return;
-	const int padx = X(THM_HOME_HELP_PAD_X), pady = Y(THM_HOME_HELP_PAD_Y), h = text_h(TR_HOME_HELP, ch->hints), max = help_max();
+	if (!ch->hints || !ch->hints[0] || !placed(TI_HOME_HELP)) return;
+	const int h = text_h(TR_HOME_HELP, ch->hints), max = thm_help_max(&g_t, pp_screen.w);
 	char fitted[256];
 	const struct pp_aafont *f = font_for(TR_HOME_HELP, ch->hints); /* the font it is drawn in (NULL: the bitmap font) */
 	const char *hints = ch->message ? ch->hints : help_fit(f, ch->hints, max, fitted, sizeof fitted);
 	int w = text_w(TR_HOME_HELP, hints);
 	if (w > max) w = max;
-	int x = g_t.v[THM_HOME_HELP_ALIGN] == THM_ALIGN_LEFT ? X(THM_HOME_HELP_X) + padx : X(THM_HOME_HELP_X) - w / 2, y = Y(THM_HOME_HELP_BOTTOM) - pady - h;
-	if (x < padx) x = padx;
-	bar(x - padx, y - pady, w + 2 * padx, h + 2 * pady, 256);
+	struct thm_box b;
+	thm_place(&g_t, TI_HOME_HELP, g_large, w, h, &b);
+	bar(TI_HOME_HELP, &b, 256);
+	int x = b.tx;
+	const int y = b.ty;
+	const pp_px dim = colour_of(TI_HOME_HELP, ROLE.text_dim);
 	if (ch->message || !f) {
-		text(TR_HOME_HELP, x, y, max, hints, ch->message ? ROLE.warning : ROLE.text_dim, 256, 0);
+		text(TR_HOME_HELP, x, y, max, hints, ch->message ? ROLE.warning : dim, 256, 0);
 		return;
 	}
 	const char *s = hints;
@@ -1021,53 +1051,77 @@ static void help(const struct cr_chrome *ch)
 		if (n >= sizeof word) n = sizeof word - 1;
 		memcpy(word, s, n);
 		word[n] = 0;
-		x = pp_aa_text(f, x, y, word, pp_hints_word_is_button(s, n, first) ? ROLE.hint_key : ROLE.text_dim, 256);
+		x = pp_aa_text(f, x, y, word, pp_hints_word_is_button(s, n, first) ? ROLE.hint_key : dim, 256);
 		first = 0;
 		s += n;
 	}
 }
 
-/* The clock and the status. Clock apart: its bar from its top left (clock.x, clock.y). The status bar's right edge at
- * status.right, centred on status.y: the clock first when joined, then the text and the icons in the theme's order,
- * status.gap apart. */
-static void bars(const struct cr_chrome *ch)
+/* The clock and the status of the home (TI_HOME_*) or the game lists (TI_GAMES_*), each in its box where placed
+ * (lists: only those the theme moved out of the title bar). The status: the clock first when joined, then the text and
+ * the icons in the theme's order, its gap apart. def: the texts' colour where the item has none of its own; ink the
+ * icons' (NULL: the menu's own). With title_h: nothing drawn; the leftmost of their boxes that reach into the top
+ * title_h px (INT_MAX: none). */
+static int clock_status(const struct cr_chrome *ch, int games, pp_px def, const struct cr_ink *ink, int title_h)
 {
-	const int joined = g_t.v[THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED, has_clock = ch->clock && ch->clock[0];
-	const pp_px clock_c = ch->clock_message ? ROLE.warning : ROLE.text;
-	if (has_clock && !joined) {
-		int w = text_w(TR_HOME_STATUS, ch->clock), px = X(THM_HOME_CLOCK_PAD_X), py = Y(THM_HOME_CLOCK_PAD_Y);
-		const int clock_h = text_h(TR_HOME_STATUS, ch->clock);
-		int x = X(THM_HOME_CLOCK_X) + px, y = Y(THM_HOME_CLOCK_Y) + py;
-		bar(x - px, y - py, w + 2 * px, clock_h + 2 * py, 256);
-		text(TR_HOME_STATUS, x, y, w, ch->clock, clock_c, 256, 0);
+	const int ci = games ? TI_GAMES_CLOCK : TI_HOME_CLOCK, si = games ? TI_GAMES_STATUS : TI_HOME_STATUS;
+	const int cr = TR_ITEM(ci), sr = TR_ITEM(si);
+	const int joined = g_t.v[games ? THM_GAMES_STATUS_CLOCK : THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED && placed(si);
+	const int has_clock = ch->clock && ch->clock[0];
+	const pp_px clock_c = ch->clock_message ? ROLE.warning : colour_of(joined ? si : ci, def);
+	char up[40];
+	const char *clock = has_clock ? in_case(g_t.v[THM_FONT_CASE + (joined ? sr : cr)], ch->clock, up, sizeof up) : "";
+	int left = INT_MAX;
+	if (has_clock && !joined && placed(ci)) {
+		const int w = text_w(cr, clock);
+		struct thm_box b;
+		thm_place(&g_t, ci, g_large, w, text_h(cr, clock), &b);
+		if (title_h && b.y < title_h) left = b.x;
+		if (!title_h) {
+			bar(ci, &b, 256);
+			text(cr, b.tx, b.ty, w, clock, clock_c, 256, 0);
+		}
 	}
-	const int h = text_h(TR_HOME_STATUS, ch->status ? ch->status : "");
-	const int tw = ch->status && ch->status[0] ? text_w(TR_HOME_STATUS, ch->status) : 0;
-	const int cw = joined && has_clock ? text_w(TR_HOME_STATUS, ch->clock) : 0, gap = X(THM_HOME_STATUS_GAP);
+	if (!placed(si)) return left;
+	char sup[40];
+	const char *status = ch->status ? in_case(g_t.v[THM_FONT_CASE + sr], ch->status, sup, sizeof sup) : "";
+	const int h = text_h(sr, status);
+	const int tw = status[0] ? text_w(sr, status) : 0;
+	const int cw = joined && has_clock ? text_w(sr, clock) : 0, gap = g_t.v[games ? THM_GAMES_STATUS_GAP : THM_HOME_STATUS_GAP];
 	const int parts = (cw > 0) + (tw > 0) + (ch->icons_w > 0);
 	const int bh = h > ch->icons_h ? h : ch->icons_h;
-	const int w = cw + tw + ch->icons_w + (parts > 1 ? (parts - 1) * gap : 0), px = X(THM_HOME_STATUS_PAD_X), py = Y(THM_HOME_STATUS_PAD_Y);
-	if (!w) return;
-	int x = X(THM_HOME_STATUS_RIGHT) - px - w, y = Y(THM_HOME_STATUS_Y) - bh / 2;
-	bar(x - px, y - py, w + 2 * px, bh + 2 * py, 256);
+	const int w = cw + tw + ch->icons_w + (parts > 1 ? (parts - 1) * gap : 0);
+	if (!w) return left;
+	struct thm_box b;
+	thm_place(&g_t, si, g_large, w, bh, &b);
+	if (title_h) return b.y < title_h && b.x < left ? b.x : left;
+	bar(si, &b, 256);
+	int x = b.tx;
+	const int y = b.ty;
 	if (cw) {
-		text(TR_HOME_STATUS, x, y + (bh - text_h(TR_HOME_STATUS, ch->clock)) / 2, cw, ch->clock, clock_c, 256, 0);
+		text(sr, x, y + (bh - text_h(sr, clock)) / 2, cw, clock, clock_c, 256, 0);
 		x += cw + gap;
 	}
-	/* Row: the icons in the status role, dim in the line role, the battery's inside the background (no bar under them);
-	 * artwork: the menu's own (on its bar). */
-	const struct cr_ink ink = { ROLE.status, ROLE.line, ROLE.background };
-	const struct cr_ink *themed = row_layout() ? &ink : NULL;
+	const int before = g_t.v[games ? THM_GAMES_STATUS_ICONS : THM_HOME_STATUS_ICONS] == THM_ICONS_BEFORE;
 	for (int i = 0; i < 2; i++) {
-		const int icons_now = (i == 0) == (g_t.v[THM_HOME_STATUS_ICONS] == THM_ICONS_BEFORE);
+		const int icons_now = (i == 0) == before;
 		if (icons_now && ch->icons_w) {
-			if (ch->icons) ch->icons(x, y + (bh - ch->icons_h) / 2, themed);
+			if (ch->icons) ch->icons(x, y + (bh - ch->icons_h) / 2, ink);
 			x += ch->icons_w + gap;
 		} else if (!icons_now && tw) {
-			text(TR_HOME_STATUS, x, y + (bh - h) / 2, tw, ch->status, ROLE.text, 256, 0);
+			text(sr, x, y + (bh - h) / 2, tw, status, colour_of(si, def), 256, 0);
 			x += tw + gap;
 		}
 	}
+	return left;
+}
+
+/* The home view's clock and status. Row: the icons in the status role, dim in the line role, the battery's inside the
+ * background (no bar under them); artwork: the menu's own (on its bar). */
+static void bars(const struct cr_chrome *ch)
+{
+	const struct cr_ink ink = { ROLE.status, ROLE.line, ROLE.background };
+	clock_status(ch, 0, ROLE.text, row_layout() ? &ink : NULL, 0);
 }
 
 /* The frame's first layer: the home view's background picture once it is in (Background at Theme), else the
@@ -1089,8 +1143,11 @@ static void background(void)
 
 static void bg_frame(const struct cr_item *it, int n, int sel, const struct cr_move *mv);
 
-/* The status role's font is in (or the role is in the menu's own font). */
-static int status_font_in(void) { return !thm_face(&g_t, TR_HOME_STATUS)[0] || font(TR_HOME_STATUS); }
+/* The status's and the clock's fonts are in (or in the menu's own font). */
+static int status_font_in(void)
+{
+	return (!thm_face(&g_t, TR_HOME_STATUS)[0] || font(TR_HOME_STATUS)) && (!thm_face(&g_t, TR_HOME_CLOCK)[0] || font(TR_HOME_CLOCK));
+}
 
 void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv, const struct cr_chrome *ch)
 {
@@ -1144,6 +1201,79 @@ void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv,
 
 void cr_hide_selected(int on) { g_hide_sel = on ? 1 : 0; }
 
+/* ---- the text items on the game lists and the list and grid homes ---- */
+
+/* The items a screen may have placed: the home's clock and status (list and grid views), every game list's. */
+static int on_screen(int item, int games) { return games ? item >= TI_GAMES_NAME : item == TI_HOME_CLOCK || item == TI_HOME_STATUS; }
+
+static int movable(int item, int games)
+{
+	return ready_theme() && on_screen(item, games) && (games || g_t.v[THM_VIEW_HOME] == HV_LIST || g_t.v[THM_VIEW_HOME] == HV_GRID);
+}
+
+int cr_item_placed(int item, int games) { return movable(item, games) && placed(item); }
+
+int cr_items_placed(int games)
+{
+	int n = 0;
+	for (int i = 0; i < TI_COUNT; i++) n += cr_item_placed(i, games);
+	return n;
+}
+
+int cr_item_hidden(int item) { return ready_theme() && !IV(item, TIV_VISIBLE); }
+
+pp_px cr_item_colour(int item, pp_px def) { return ready_theme() ? colour_of(item, def) : def; }
+
+void cr_item_draw(int item, const char *s, pp_px def)
+{
+	if (cr_item_placed(item, item >= TI_GAMES_NAME)) item_text(item, s, def, 256, 0);
+}
+
+void cr_items_status(const struct cr_chrome *ch, int games, pp_px def)
+{
+	if (!ready_theme() || (!cr_item_placed(games ? TI_GAMES_CLOCK : TI_HOME_CLOCK, games) &&
+	                       !cr_item_placed(games ? TI_GAMES_STATUS : TI_HOME_STATUS, games)))
+		return;
+	clock_status(ch, games, def, NULL, 0);
+}
+
+/* A placed item's box for its text s (in its case). */
+static void item_box(int item, const char *s, struct thm_box *b)
+{
+	char up[160];
+	const int role = TR_ITEM(item);
+	const char *shown = in_case(g_t.v[THM_FONT_CASE + role], s, up, sizeof up);
+	thm_place(&g_t, item, g_large, text_w(role, shown), text_h(role, shown), b);
+}
+
+int cr_items_title_left(int games, int title_h, const struct cr_chrome *ch, const char *name, const char *place)
+{
+	if (!ready_theme()) return INT_MAX;
+	const int moved = cr_item_placed(games ? TI_GAMES_CLOCK : TI_HOME_CLOCK, games) || cr_item_placed(games ? TI_GAMES_STATUS : TI_HOME_STATUS, games);
+	int left = moved ? clock_status(ch, games, 0, NULL, title_h) : INT_MAX;
+	for (int i = TI_GAMES_NAME; games && i <= TI_GAMES_PLACE; i++) {
+		struct thm_box b;
+		if (!cr_item_placed(i, 1)) continue;
+		item_box(i, i == TI_GAMES_NAME ? name : place, &b);
+		if (b.y < title_h && b.x < left) left = b.x;
+	}
+	return left;
+}
+
+/* The fonts of the items placed on the game lists and the list and grid homes: asked for with the chrome's. */
+static int items_fonts_in(int front)
+{
+	int in = 1;
+	for (int i = 0; i < TI_COUNT; i++) {
+		if (!cr_item_placed(i, 0) && !cr_item_placed(i, 1)) continue;
+		const char *face = thm_face(&g_t, TR_ITEM(i));
+		if (!face[0]) continue;
+		struct font *f = slot_for_at(face, role_px(TR_ITEM(i), g_large), front);
+		in &= !f || atomic_load_explicit(&f->state, memory_order_acquire) == S_READY;
+	}
+	return in;
+}
+
 const struct pp_img *cr_selected_icon(const struct cr_item *it, int n, int sel, const struct cr_move *mv, int *cx, int *cy)
 {
 	if (!ready_theme() || !row_layout() || n <= 0 || sel < 0 || sel >= n || !g_shown) return NULL;
@@ -1165,6 +1295,31 @@ const struct pp_img *cr_selected_icon(const struct cr_item *it, int n, int sel, 
 }
 
 /* ---- host tests ---- */
+
+/* themev2.h thm_measure on the roles' atlases (struct pp_aafont[TR_COUNT]): a role without one in the menu's body
+ * font. */
+static int m_width(void *u, int r, const char *s)
+{
+	const struct pp_aafont *f = &((const struct pp_aafont *)u)[r];
+	return f->cov ? pp_aa_width(f, s) : (int)pp_utf8_cols(s, strlen(s)) * pp_font_body.w;
+}
+static int m_height(void *u, int r)
+{
+	const struct pp_aafont *f = &((const struct pp_aafont *)u)[r];
+	return f->cov ? f->ascent + f->descent : pp_font_body.h;
+}
+static int m_covers(void *u, int r, const char *s)
+{
+	const struct pp_aafont *f = &((const struct pp_aafont *)u)[r];
+	return !f->cov || pp_aa_covers(f, s);
+}
+static int m_help_width(void *u, const char *hints, int max)
+{
+	const struct pp_aafont *f = &((const struct pp_aafont *)u)[TR_HOME_HELP];
+	char fitted[256];
+	const char *s = help_fit(f->cov ? f : NULL, hints, max, fitted, sizeof fitted);
+	return m_width(u, TR_HOME_HELP, s);
+}
 
 int cr_layout_check(const char *dir, int w, int h, int large, const char *const *titles, int ntitles,
                     const char *const *hints, int nhints, char *why, size_t whylen)
@@ -1223,100 +1378,24 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		f[r].wide = &wide[r];
 	}
 	tp_close(&pk);
-#define RULE(cond, text) do { if (!bad && !(cond)) { snprintf(why, whylen, "carousel: %s", text); bad = 1; } } while (0)
-#define SX(k) ((int)t.v[k])
-#define SY(k) ((int)t.v[k])
-/* A role's line height, width of s and coverage of s: its atlas, or the menu's body font where it has no face. */
-#define LH(r) (f[r].cov ? f[r].ascent + f[r].descent : pp_font_body.h)
-#define TW(r, s) (f[r].cov ? pp_aa_width(&f[r], s) : (int)pp_utf8_cols(s, strlen(s)) * pp_font_body.w)
-#define COV(r, s) (!f[r].cov || pp_aa_covers(&f[r], s))
-	const int joined = t.v[THM_HOME_STATUS_CLOCK] == THM_CLOCK_JOINED;
 	if (!bad) {
-		const int lh = LH(TR_HOME_STATUS), icons = 14;
-		const int status_bottom = SY(THM_HOME_STATUS_Y) + (lh > icons ? lh : icons) / 2 + SY(THM_HOME_STATUS_PAD_Y);
-		const int help_bottom = SY(THM_HOME_HELP_BOTTOM);
-		const int help_top = help_bottom - LH(TR_HOME_HELP) - 2 * SY(THM_HOME_HELP_PAD_Y);
-		if (row) {
-			const int name_top = SY(THM_HOME_NAME_Y), name_bottom = name_top + LH(TR_HOME_NAME);
-			const int count_top = SY(THM_HOME_COUNT_Y), count_bottom = count_top + LH(TR_HOME_COUNT);
-			const int big = SY(THM_HOME_ICON_SIZE_SELECTED), small = SY(THM_HOME_ICON_SIZE);
-			const int icons_top = SY(THM_HOME_ROW_Y) - big / 2, icons_bottom = SY(THM_HOME_ROW_Y) + big / 2;
-			RULE(status_bottom <= name_top, "the status reaches the name");
-			RULE(name_bottom <= count_top, "the name reaches the count");
-			RULE(count_bottom <= icons_top, "the count reaches the icons");
-			RULE(icons_bottom <= help_top, "the icons reach the help");
-			RULE(help_bottom <= h && SY(THM_HOME_STATUS_Y) - lh / 2 >= 0, "off the screen");
-			RULE(small <= big && SX(THM_HOME_ROW_STEP) >= small, "the icons overlap");
-			RULE(SX(THM_HOME_NAME_X) + SX(THM_HOME_NAME_W) <= w, "the name's width is off the screen");
-		} else {
-			const int logo_top = SY(THM_HOME_LOGO_Y) - SY(THM_HOME_LOGO_H) / 2, logo_bottom = logo_top + SY(THM_HOME_LOGO_H);
-			const int clock_bottom = SY(THM_HOME_CLOCK_Y) + 2 * SY(THM_HOME_CLOCK_PAD_Y) + lh;
-			const int info_top = SY(THM_HOME_INFO_Y) - SY(THM_HOME_INFO_PAD_Y);
-			const int info_bottom = SY(THM_HOME_INFO_Y) + LH(TR_HOME_INFO) + SY(THM_HOME_INFO_PAD_Y);
-			RULE((joined || clock_bottom <= logo_top) && status_bottom <= logo_top, "the clock or the status reaches the logo");
-			RULE(logo_bottom <= info_top, "the logo reaches the name and count");
-			RULE(info_bottom <= help_top, "the name and count reach the help");
-			RULE(help_bottom <= h && logo_top >= 0, "off the screen");
-		}
-		/* Across: the clock ("12:59 pm") and the widest status ("TEST  100%", the three icons: 52 px) apart, or in one
-		 * bar on the screen. */
-		const int status_w = TW(TR_HOME_STATUS, "TEST  100%") + SX(THM_HOME_STATUS_GAP) + 52;
-		const int clock_w = TW(TR_HOME_STATUS, "12:59 pm");
-		if (joined) {
-			RULE(SX(THM_HOME_STATUS_RIGHT) - 2 * SX(THM_HOME_STATUS_PAD_X) - status_w - SX(THM_HOME_STATUS_GAP) - clock_w >= 0,
-			     "the clock and the status are off the screen");
-		} else {
-			int clock_right = SX(THM_HOME_CLOCK_X) + 2 * SX(THM_HOME_CLOCK_PAD_X) + clock_w;
-			int status_left = SX(THM_HOME_STATUS_RIGHT) - 2 * SX(THM_HOME_STATUS_PAD_X) - status_w;
-			RULE(clock_right + 8 <= status_left, "the clock and the status bars meet");
-		}
-		char count[64];
+		char count[64], clock[2][40], osd[2][40], lw[160];
 		snprintf(count, sizeof count, TN("%d game", "%d games", 9999), 9999); /* ui.c's count */
 		/* Every text of the home views' own has its glyphs in the role's atlases (Chinese: THM_CJK_FACE's, made from the
 		 * catalogue's translations of these texts by our build); other texts, a message in the help bar, fall back to
 		 * the bitmap font. */
-		char clock[2][40], osd[2][40];
 		snprintf(clock[0], sizeof clock[0], T("%d:%02d am"), 12, 59);
 		snprintf(clock[1], sizeof clock[1], T("%d:%02d pm"), 12, 59);
 		snprintf(osd[0], sizeof osd[0], T("Vol %d"), 100);
 		snprintf(osd[1], sizeof osd[1], T("Light %d"), 10);
-		const int count_role = row ? TR_HOME_COUNT : TR_HOME_INFO;
-		RULE(COV(count_role, count), "the count has a character its atlas lacks");
-		for (int i = 0; i < 2; i++)
-			RULE(COV(TR_HOME_STATUS, clock[i]) && COV(TR_HOME_STATUS, osd[i]), "the clock has a character its atlas lacks");
-		for (int i = 0; i < nhints; i++) RULE(COV(TR_HOME_HELP, hints[i]), "the help has a character its atlas lacks");
-		if (row) RULE(SX(THM_HOME_COUNT_X) + TW(TR_HOME_COUNT, count) <= w, "the count does not fit the screen");
-		for (int i = 0; i < ntitles && !bad; i++) {
-			if (row) {
-				char up[160];
-				const char *name = in_case(t.v[THM_FONT_CASE + TR_HOME_NAME], titles[i], up, sizeof up);
-				RULE(TW(TR_HOME_NAME, name) <= SX(THM_HOME_NAME_W), "a name does not fit its width");
-				RULE(COV(TR_HOME_NAME, name), "a name has a character its atlas lacks");
-				continue;
-			}
-			char line[200];
-			snprintf(line, sizeof line, T("%s \xc2\xb7 %s"), titles[i], count);
-			RULE(TW(TR_HOME_INFO, line) <= w - 2 * SX(THM_HOME_INFO_PAD_X) - 2 * SX(THM_HOME_INFO_MARGIN),
-			     "a name and count do not fit their line");
-			RULE(TW(TR_HOME_NAME, titles[i]) <= SX(THM_HOME_LOGO_W) || TW(TR_HOME_INFO, titles[i]) <= SX(THM_HOME_LOGO_W),
-			     "a name does not fit the logo box");
-			RULE(COV(TR_HOME_NAME, titles[i]) && COV(TR_HOME_INFO, titles[i]), "a name has a character its atlas lacks");
-		}
-		const int left = t.v[THM_HOME_HELP_ALIGN] == THM_ALIGN_LEFT;
-		const int hmax = left ? w - SX(THM_HOME_HELP_X) - SX(THM_HOME_HELP_PAD_X) - SX(THM_HOME_HELP_MARGIN)
-		                      : w - 2 * SX(THM_HOME_HELP_PAD_X) - 2 * SX(THM_HOME_HELP_MARGIN);
-		const struct pp_aafont *hf = f[TR_HOME_HELP].cov ? &f[TR_HOME_HELP] : NULL;
-		for (int i = 0; i < nhints && !bad; i++) {
-			char fitted[256];
-			RULE(TW(TR_HOME_HELP, help_fit(hf, hints[i], hmax, fitted, sizeof fitted)) <= hmax, "the help does not fit the screen");
+		const char *const clocks[2] = { clock[0], clock[1] }, *const osds[2] = { osd[0], osd[1] };
+		const struct thm_measure m = { f, m_width, m_height, m_covers, m_help_width };
+		const struct thm_texts x = { titles, ntitles, hints, nhints, count, clocks, 2, osds, 2, T("%s \xc2\xb7 %s"), 1 };
+		if (thm_home_check(&t, w, h, large, &m, &x, lw, sizeof lw)) {
+			snprintf(why, whylen, "carousel: %s", lw);
+			bad = 1;
 		}
 	}
-#undef RULE
-#undef SX
-#undef SY
-#undef LH
-#undef TW
-#undef COV
 	for (int r = 0; r < TR_COUNT; r++) {
 		pp_aafont_free(&f[r]);
 		pp_aafont_free(&wide[r]);

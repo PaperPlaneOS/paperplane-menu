@@ -15,16 +15,18 @@ colour.warning = 8f2f1f
 
 face.text.file = fonts/VT323-Regular.ttf
 face.text.grid = 40/1000
-font.home_name.face = text
-font.home_name.case = upper
-font.home_count.face = text
-font.home_help.face = text
-font.home_status.face = text
-font.home_name.size = 50px
-font.home_count.size = 25px
-font.home_count.size_large = 30px
-font.home_help.size = 25px
-font.home_status.size = 25px
+home.name.face = text
+home.name.case = upper
+home.count.face = text
+home.help.face = text
+home.status.face = text
+home.name.font_size = 50px
+home.count.font_size = 25px
+home.count.font_size_large = 30px
+home.help.font_size = 25px
+home.status.font_size = 25px
+home.status.origin = 1 0.5
+home.help.origin = 0 1
 chrome.bars = none
 chrome.row = notched
 background.tile = art/tile.png
@@ -34,26 +36,22 @@ icon._default = art/icon.png
 
 [size 640x480]
 home.background.picture = art/screen-640x480.png
-home.name.x = 52px
-home.name.y = 170px
-home.name.w = 560px
-home.count.x = 52px
-home.count.y = 222px
+home.name.pos = 52px 170px
+home.name.size = 560px
+home.count.pos = 52px 222px
 home.row.x = 144px
 home.row.y = 352px
 home.row.step = 177px
 home.icon.size = 126px
 home.icon.size_selected = 176px
-home.status.right = 628px
-home.status.y = 18px
-home.help.x = 12px
-home.help.bottom = 472px
+home.status.pos = 628px 18px
+home.help.pos = 12px 472px
 
 [size 720x480]
 like = 640x480
 home.background.picture = art/screen-720x480.png
-home.name.w = 620px
-home.status.right = 708px
+home.name.size = 620px
+home.status.pos = 708px 18px
 
 [shape 1:1]
-home.name.y = 0.3
+home.name.pos = 0.08125 0.3

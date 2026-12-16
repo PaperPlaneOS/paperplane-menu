@@ -343,5 +343,10 @@ void test_shelfv_place(void)
 		CHECK_EQ(l.title.h, shf_bars_at_step[step].title_h);
 		CHECK_EQ(l.foot.h, shf_bars_at_step[step].foot_h);
 		CHECK_EQ(l.lh, shf_bars_at_step[step].line_h);
+		/* The converter's check of placed text items takes the body font's cell as half its line, 16 px margins and
+		 * the title bar's icons at its height over 48, rounded. */
+		CHECK_EQ(l.cw, shf_bars_at_step[step].line_h / 2);
+		CHECK_EQ(l.margin, 16);
+		CHECK_EQ(l.status_scale, (shf_bars_at_step[step].title_h + 24) / 48);
 	}
 }

@@ -5,8 +5,9 @@
 # this file: the artwork and fonts as the theme has them, its SVG logos turned into PNG.
 #
 # Format: "key = value" lines; [theme] holds every key, and the per-size keys as every size's default; [shape W:H]
-# holds the per-size keys of the screens nearest that shape. A length is a fraction of the screen (x, w, right, pad_x,
-# margin, gap: of its width; y, h, bottom, pad_y, size: of its height) or "52px". Colours rrggbb.
+# holds the per-size keys of the screens nearest that shape. A length is a fraction of the screen (x, w, margin, gap
+# and the first of pos and pad: of its width; y, h, font_size and the second of pos and pad: of its height) or "52px".
+# Colours rrggbb.
 
 [theme]
 format = 2
@@ -40,18 +41,21 @@ face.light.file = fonts/Mulish-Light.ttf
 face.light.gamma = 0.8
 face.logo.file = fonts/ChangaOne-Italic.ttf
 face.logo.gamma = 0.9
-font.home_help.face = medium
-font.home_help.size = 0.0375
-font.home_help.size_large = 0.05
-font.home_status.face = light
-font.home_status.size = 0.03333
-font.home_status.size_large = 0.04583
-font.home_info.face = light
-font.home_info.size = 0.04583
-font.home_info.size_large = 0.05417
-font.home_name.face = logo
-font.home_name.size = 0.08333
-font.home_name.size_large = 0.1
+home.help.face = medium
+home.help.font_size = 0.0375
+home.help.font_size_large = 0.05
+home.clock.face = light
+home.clock.font_size = 0.03333
+home.clock.font_size_large = 0.04583
+home.status.face = light
+home.status.font_size = 0.03333
+home.status.font_size_large = 0.04583
+home.info.face = light
+home.info.font_size = 0.04583
+home.info.font_size_large = 0.05417
+home.name.face = logo
+home.name.font_size = 0.08333
+home.name.font_size_large = 0.1
 
 # The move: the stripes slide and the logo cross-fades; menu's timings.
 move.kind = slide
@@ -66,30 +70,29 @@ home.stripe.opacity = 1
 home.stripe.opacity_other = 0.5
 home.art.fit = height
 home.art.opacity = 0.8667
-# Bars behind the clock, the status and the help: 111111ee. The help centred on home.help.x; the clock in a bar of its
-# own, the status icons after its text.
-home.bar.opacity = 0.9333
-home.help.align = centre
+# Bars behind the clock, the status, the help and the name and count line: 111111ee. The help centred on its pos; the
+# clock in a bar of its own, the status's right edge on its pos, the icons after its text.
+home.clock.bar = 0.9333
+home.status.bar = 0.9333
+home.help.bar = 0.9333
+home.info.bar = 0.9333
+home.help.origin = 0.5 1
+home.status.origin = 1 0.5
+home.info.origin = 0.5 0
 home.status.clock = apart
 home.status.icons = after
 home.name.shadow = 0.55
 
-# Every shape's defaults: the logo in the middle; the clock, status and help on the theme's 480-high design pixels
-# (clock 23, 23; status centred on 30; help bottom 450); menu's name and count line and gaps.
+# Every shape's defaults: the logo in the middle; the help on the theme's 480-high design pixels (bottom 450); menu's
+# name and count line (its text's top at 0.7, its bar 0.0125 above) and gaps. The clock (23, 23) and the status
+# (centred on 30) per shape below, with the pads across.
 home.logo.x = 0.5
 home.logo.y = 0.5
-home.clock.y = 0.04791667
-home.clock.pad_y = 0.01666667
-home.status.y = 0.0625
-home.status.pad_y = 0.01041667
 home.status.gap = 0.0094
-home.help.x = 0.5
-home.help.bottom = 0.9375
-home.help.pad_y = 0.01458333
+home.help.pos = 0.5 0.9375
 home.help.margin = 0.0125
-home.info.y = 0.7
-home.info.pad_x = 0.0219
-home.info.pad_y = 0.0125
+home.info.pos = 0.5 0.6875
+home.info.pad = 0.0219 0.0125
 home.info.margin = 0.0125
 
 # The systems' artwork and logos (the theme's file names); the Settings entry's artwork is the theme's "tools", any
@@ -148,73 +151,73 @@ home.logo.PICO8 = logos/pico8.png
 home.logo.PORTS = logos/ports.png
 
 [shape 1:1]
-# 0.4 high, not the theme's 0.5: room for the menu's name and count line.
+# 0.4 high, not the theme's 0.5: room for the menu's name and count line (its text's top at 0.7333).
 home.stripes.visible = 3.1
 home.logo.w = 0.7
 home.logo.h = 0.4
-home.info.y = 0.7333
-home.clock.x = 0.04791667
-home.clock.pad_x = 0.01458333
-home.status.right = 0.95833333
-home.status.pad_x = 0.01458333
-home.help.pad_x = 0.02083333
+home.info.pos = 0.5 0.7208
+home.clock.pos = 0.04791667 0.04791667
+home.clock.pad = 0.01458333 0.01666667
+home.status.pos = 0.95833333 0.0625
+home.status.pad = 0.01458333 0.01041667
+home.help.pad = 0.02083333 0.01458333
 
 [shape 8:7]
 home.stripes.visible = 3.55
 home.logo.w = 0.65
 home.logo.h = 0.4
-home.clock.x = 0.04189435
-home.clock.pad_x = 0.0109375
-home.status.right = 0.96875
-home.status.pad_x = 0.0109375
-home.help.pad_x = 0.015625
+home.clock.pos = 0.04189435 0.04791667
+home.clock.pad = 0.0109375 0.01666667
+home.status.pos = 0.96875 0.0625
+home.status.pad = 0.0109375 0.01041667
+home.help.pad = 0.015625 0.01458333
 
 [shape 5:4]
 home.stripes.visible = 3.85
 home.logo.w = 0.65
 home.logo.h = 0.35
-home.clock.x = 0.03833333
-home.clock.pad_x = 0.0109375
-home.status.right = 0.96875
-home.status.pad_x = 0.0109375
-home.help.pad_x = 0.015625
+home.clock.pos = 0.03833333 0.04791667
+home.clock.pad = 0.0109375 0.01666667
+home.status.pos = 0.96875 0.0625
+home.status.pad = 0.0109375 0.01041667
+home.help.pad = 0.015625 0.01458333
 
 [shape 4:3]
 home.stripes.visible = 4.15
 home.logo.w = 0.65
 home.logo.h = 0.35
-home.clock.x = 0.0359375
-home.clock.pad_x = 0.0109375
-home.status.right = 0.96875
-home.status.pad_x = 0.0109375
-home.help.pad_x = 0.015625
+home.clock.pos = 0.0359375 0.04791667
+home.clock.pad = 0.0109375 0.01666667
+home.status.pos = 0.96875 0.0625
+home.status.pad = 0.0109375 0.01041667
+home.help.pad = 0.015625 0.01458333
 
 [shape 3:2]
 home.stripes.visible = 4.65
 home.logo.w = 0.6
 home.logo.h = 0.35
-home.clock.x = 0.03194444
-home.clock.pad_x = 0.00972222
-home.status.right = 0.97222222
-home.status.pad_x = 0.00972222
-home.help.pad_x = 0.01388889
+home.clock.pos = 0.03194444 0.04791667
+home.clock.pad = 0.00972222 0.01666667
+home.status.pos = 0.97222222 0.0625
+home.status.pad = 0.00972222 0.01041667
+home.help.pad = 0.01388889 0.01458333
 
 [shape 16:10]
 home.stripes.visible = 4.95
 home.logo.w = 0.55
 home.logo.h = 0.35
-home.clock.x = 0.02994792
-home.clock.pad_x = 0.00911458
-home.status.right = 0.97395833
-home.status.pad_x = 0.00911458
-home.help.pad_x = 0.01302083
+home.clock.pos = 0.02994792 0.04791667
+home.clock.pad = 0.00911458 0.01666667
+home.status.pos = 0.97395833 0.0625
+home.status.pad = 0.00911458 0.01041667
+home.help.pad = 0.01302083 0.01458333
 
 [shape 16:9]
 home.stripes.visible = 5.5
 home.logo.w = 0.5
 home.logo.h = 0.35
-home.clock.x = 0.02696366
-home.clock.pad_x = 0.00820633
-home.status.right = 0.97655334
-home.status.pad_x = 0.00820633
-home.help.pad_x = 0.01172333
+home.clock.pos = 0.02696366 0.04791667
+home.clock.pad = 0.00820633 0.01666667
+home.status.pos = 0.97655334 0.0625
+home.status.pad = 0.00820633 0.01041667
+home.help.pad = 0.01172333 0.01458333
