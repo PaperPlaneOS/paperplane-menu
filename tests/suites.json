@@ -444,6 +444,30 @@
    "limit": 180
   },
   {
+   "name": "test_theme_preview",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_theme_preview.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
+  },
+  {
+   "name": "test_theme_kit",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_theme_kit.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
+  },
+  {
    "name": "test_media_cover",
    "argv": [
     "python3",

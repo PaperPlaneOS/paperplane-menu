@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The host menu driven through scripted scenes on a stand-in card, shared by tests/layout_tour.py (the layout
 reference) and tools/theme_preview.py (a theme's screenshots): the card and its stand-ins (Card), the scene registry,
 the host build and one menu process per scene (run_scene), and the frames as PNGs.
@@ -561,6 +562,30 @@ def cover_png(w, h, seed):
             chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 
 
+def label_png(w, h, seed, ring=False):
+    """A label scan stand-in: a cream label with a coloured title band and stripes (ring: a disc face, transparent
+    outside its circle and in its hole), told apart from cover_png's bands."""
+    rows, cx, cy, r_out, r_in = [], w / 2, h / 2, min(w, h) / 2, min(w, h) * 0.12
+    for y in range(h):
+        row = bytearray()
+        for x in range(w):
+            band = y < h // 4
+            stripe = (x // max(1, w // 12)) % 2
+            r, g, b = (((seed * 71) % 200, 40 + (seed * 37) % 160, 90) if band else
+                       (238, 226, 196) if stripe else (214, 196, 160))
+            a = 255
+            if ring:
+                d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                a = 255 if r_in < d <= r_out else 0
+            row += bytes((r, g, b, a))
+        rows.append(b"\0" + bytes(row))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
 # ---- running ----
 
 def build(plat, outdir, extra=(), src=None):
@@ -630,13 +655,13 @@ def snaps_of(script):
     return [line.split()[1] for line in script.splitlines() if line.startswith("snap ")]
 
 
-def run_scene(plat, name, fn, bindir, outdir, logs=None):
+def run_scene(plat, name, fn, bindir, outdir, logs=None, card=None, timeout=None):
     """One menu process. Returns (name, {frame: path}, seconds, error or None). logs: its output goes in
-    logs[name]."""
+    logs[name]. card: the card's class (default Card); timeout: seconds (default the registered scene's)."""
     tmp = tempfile.mkdtemp(prefix=f"pp-layout-{plat}-{name}-")
     t0 = time.monotonic()
     try:
-        c = Card(plat, tmp, bindir)
+        c = (card or Card)(plat, tmp, bindir)
         c.unreadable = None
         script = fn(c)
         c.finish()
@@ -649,7 +674,7 @@ def run_scene(plat, name, fn, bindir, outdir, logs=None):
         env["PP_SCRIPT"] = path
         if TEXT_TRACE:
             env["PP_TEXT_TRACE"] = os.path.join(TEXT_TRACE, name + ".txt")
-        timeout = dict((n, t) for n, _, _, t in SCENES)[name]
+        timeout = timeout or dict((n, t) for n, _, _, t in SCENES)[name]
         err = None
         try:
             r = run_menu([os.path.join(bindir, "pp-menu-host")], timeout, env=env, cwd=c.run)

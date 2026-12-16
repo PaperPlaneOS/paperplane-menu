@@ -80,6 +80,7 @@ of each boot in `GAMES/PaperPlane/logs/` (the newest 100 are kept).
 | `src/` | The menu and `pp-media`, the box art and clip decoder |
 | `art/icons/` | Source of the system icons |
 | `themes/` | Theme data |
+| `kit/` | The theme kit's files (`scripts/make_theme_kit.py` packs the kit download) |
 | `frontend/` | Files installed with the menu: start script, RetroArch configuration templates |
 | `third_party/` | Pinned upstream sources (`pins.json`) |
 | `scripts/` | Build scripts |
@@ -98,6 +99,16 @@ Run directly, `scripts/frontend.sh build` and the RetroArch tests need PaperPlan
 settings with no default: `MESA_TARBALL` (Mesa install tarball), `GLVND_DIR` (glvnd run-time files) and
 `GL_BUILD_DIR` (glvnd build files); some package tests also need `GAMES_LIBS` (the games library set's `root/`) and
 `MESA_INSTALL` (Mesa install tree). A script that needs one stops and names it.
+
+## Theme preview
+
+```sh
+python3 tools/theme_preview.py path/to/theme [--size WxH ...] [--all-sizes] [--text normal|large|both] [--watch]
+```
+
+Converts a theme folder for each screen size and draws its main screens with the host build: a report and a contact
+sheet in `out/preview/<theme id>/index.html`. `python3 -I scripts/make_theme_kit.py` makes the theme kit download
+(`out/kit/paperplane-theme-kit-<version>.zip`): the tool with the sources it builds from on its first run.
 
 ## Test
 

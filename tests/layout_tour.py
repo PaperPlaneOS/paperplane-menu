@@ -83,9 +83,9 @@ sys.path.insert(0, HERE)
 import tourlib as tl  # noqa: E402  the card, the scenes' running and the frames (tests/tourlib.py)
 from tourlib import (FAKE_TIME, FILE_TIME, HOLD_POWER, HOTKEY_ROWS, LONG_SSID, ON_REQUEST, OPEN, PLATFORMS, SCAN,
                      SCENES, SIZES, SYSTEMS, THEMEC, THEME_OPEN, UPDATE_AVAILABLE, UPDATE_FOUND, all_systems,
-                     base_env, base_step, build, cover_png, diff_image, few_systems, html_index, hx, load_fb,
-                     png_bytes, run_menu, run_scene, save_pngs, scene, screen_wh, script_file, set_size, sha, sheet,
-                     to_panel, write, write_png)  # noqa: E402
+                     base_env, base_step, build, cover_png, diff_image, few_systems, html_index, hx, label_png,
+                     load_fb, png_bytes, run_menu, run_scene, save_pngs, scene, screen_wh, script_file, set_size,
+                     sha, sheet, to_panel, write, write_png)  # noqa: E402
 
 
 # ---- the scenes ----
@@ -538,30 +538,6 @@ def _shelf_eject(c):
 
 
 # ---- Cart (themes/cart): the built-in theme with the Shelf, its home screen a row of the systems' carts ----
-
-def label_png(w, h, seed, ring=False):
-    """A label scan stand-in: a cream label with a coloured title band and stripes (ring: a disc face, transparent
-    outside its circle and in its hole), told apart from cover_png's bands."""
-    rows, cx, cy, r_out, r_in = [], w / 2, h / 2, min(w, h) / 2, min(w, h) * 0.12
-    for y in range(h):
-        row = bytearray()
-        for x in range(w):
-            band = y < h // 4
-            stripe = (x // max(1, w // 12)) % 2
-            r, g, b = (((seed * 71) % 200, 40 + (seed * 37) % 160, 90) if band else
-                       (238, 226, 196) if stripe else (214, 196, 160))
-            a = 255
-            if ring:
-                d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
-                a = 255 if r_in < d <= r_out else 0
-            row += bytes((r, g, b, a))
-        rows.append(b"\0" + bytes(row))
-
-    def chunk(tag, body):
-        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
-            chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
-
 
 # Label scans in Cart's card (cart_card): (system, game index in SHELF_GAMES, w, h, ring). Golden Sun has box art too
 # (the label comes first); Mother 3, Super Mario Bros 3 and Patapon have a label only; Final Fantasy VII's disc scan
