@@ -121,12 +121,17 @@ WARN = -Wall -Wextra -Wno-unused-parameter
 # passes it, since the build container has no git.
 PP_VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 VER = -DPP_VERSION='"$(PP_VERSION)"'
+# The theme converter's identity: a checksum of every file it is built from (THEMEC_SRC and THEMEC_HDR, below). The
+# converter writes it in a community theme's stamp, and the menu, built from the same tree, takes a stamp naming
+# another as stale (src/features/themes_dir.h), so a changed converter builds community themes again.
+THEMEC_ID = $(shell cat $(sort $(THEMEC_SRC) $(THEMEC_HDR)) | cksum | tr ' ' '-')
+THEMEC_ID_DEF = -DPP_THEMEC_ID='"$(THEMEC_ID)"'
 
 SAN ?= -fsanitize=address,undefined
 
-$(HOSTOUT)/pp-menu-host: $(SRC_HOST) $(HDR)
+$(HOSTOUT)/pp-menu-host: $(SRC_HOST) $(HDR) $(THEMEC_SRC) $(THEMEC_HDR)
 	mkdir -p $(HOSTOUT)
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) $(HOST_CHIP) $(INC) -DPP_HOST -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_HOST) -lm
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) $(THEMEC_ID_DEF) $(HOST_CHIP) $(INC) -DPP_HOST -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_HOST) -lm
 
 host: $(HOSTOUT)/pp-menu-host
 
@@ -141,9 +146,9 @@ lang: $(patsubst lang/%.po,out/lang/%.mo,$(LANG_PO))
 
 # With the RK3326 as the chip (chip.c's default): its battery files, device tree and built-in facts are what the tests
 # check.
-$(HOSTOUT)/pp-unit: $(SRC_UNIT) $(HDR) tests/unit/unit.h
+$(HOSTOUT)/pp-unit: $(SRC_UNIT) $(HDR) tests/unit/unit.h $(THEMEC_SRC) $(THEMEC_HDR)
 	mkdir -p $(HOSTOUT)
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(INC) -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_UNIT) $(CHIP_TABLES) -lm
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(THEMEC_ID_DEF) $(INC) -DPP_FO_TEST_HOOKS -pthread -o $@ $(SRC_UNIT) $(CHIP_TABLES) -lm
 
 unit: $(HOSTOUT)/pp-unit
 	@[ "$(PLATFORM)" = rk3326 ] || { echo "make unit: rk3326 only (its battery and device tree tests are the RK3326's)"; exit 1; }
@@ -153,7 +158,7 @@ unit: $(HOSTOUT)/pp-unit
 # no PIE keep the kernel's work at exec down to mapping one file.
 device:
 	mkdir -p $(DEVOUT)
-	$(CC) -std=gnu11 -Os $(MCPU) $(WARN) $(VER) $(INC) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
+	$(CC) -std=gnu11 -Os $(MCPU) $(WARN) $(VER) $(THEMEC_ID_DEF) $(INC) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
 	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-menu $(SRC_DEVICE) -lm
 
 .PHONY: lang host device shim unit
@@ -171,7 +176,7 @@ gfx-check:
 shim:
 	@[ "$(PLATFORM)" = rk3326 ] || { echo "make shim: rk3326 only so far (tests/device_shim.c answers as its kernel)"; exit 1; }
 	mkdir -p out/shim
-	$(CC) -std=gnu11 -O1 -g $(WARN) $(VER) $(INC) -DPP_MODPROBE='"/bin/true"' -static -pthread -Wl,--wrap=open \
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(VER) $(THEMEC_ID_DEF) $(INC) -DPP_MODPROBE='"/bin/true"' -static -pthread -Wl,--wrap=open \
 	  -Wl,--wrap=ioctl -Wl,--wrap=mount \
 	  -o out/shim/pp-menu-shim $(SRC_DEVICE) tests/device_shim.c
 
@@ -248,7 +253,7 @@ THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h
   src/features/themev2.h src/features/shelfv.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
   src/core/pp.h src/core/chip.h src/core/lang.h src/core/listing.h src/core/version.h src/chip/mainline/kernel_mainline.h
 THEMEC_INC = -Itools/themec -Ithird_party/stb -Ithird_party/lz4 -Isrc/core -Isrc/features -Isrc/chip/mainline
-THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_INC)
+THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_ID_DEF) $(THEMEC_INC)
 
 out/themec/ppthemec: $(THEMEC_SRC) $(THEMEC_HDR)
 	mkdir -p out/themec

@@ -8811,6 +8811,26 @@ class TestCommunityThemes(Base):
         self.assertGreater(share(self.pixels("new"), 0x201030), 0.5)
         self.assertEqual(sorted(os.listdir(self.builds)), ["mint"])
 
+    def test_a_build_from_another_converter_is_built_again_when_idle(self):
+        """A menu update with another converter: the build's stamp names the converter that made it (its first line),
+        so the theme is built again once the menu is idle, never refused; the old build draws until then."""
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_build\nwaittheme\nquit\n")
+        path = os.path.join(self.builds, "mint", "stamp")
+        with open(path) as fh:
+            lines = fh.read().split("\n", 1)
+        self.assertRegex(lines[0], r"^ppthemec \d+\.\d+ \d+-\d+$")
+        with open(path, "w") as fh:
+            fh.write("ppthemec 1.1 0-0\n" + lines[1])
+        r = self.go("waitall\nwaittheme\nsnap old\nidle 5\nwaitlog theme_build\nwaittheme\nquit\n", env={"PP_FAKE_IDLE": "1"})
+        self.assertRegex(r.stdout, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        self.assertNotIn("theme_check", r.stdout)
+        self.assertGreater(share(self.pixels("old"), 0x0F1F1A), 0.5)
+        with open(path) as fh:
+            self.assertEqual(fh.read().split("\n", 1)[0], lines[0])
+        self.assertEqual(len(self.themec_runs()), 2)
+
     def test_a_game_launch_ends_a_build_and_it_runs_again_when_idle(self):
         self.add("mint")
         settings_file(self.games, "theme=hangar-list\n")

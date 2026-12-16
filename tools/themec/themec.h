@@ -26,7 +26,8 @@ struct tc_opts {
 	const char *cjk_font;       /* with cjk_cps: Chinese atlases (PPFONT2) of those code points */
 	const char *cjk_cps;
 	int strict;                 /* our build: author and licence required, every size, every system's art and frame */
-	int stamp;                  /* OUT/stamp: each file read, its size and modification time ("- -": named, not there) */
+	int stamp;                  /* OUT/stamp: the converter's line (themev2.h THM_STAMP_HEAD), then each file read, its
+	                               size and modification time ("- -": named, not there) */
 	int copy_texts;             /* OUT/theme.txt and the licence file */
 	const char *report;         /* the report's file (NULL: standard output) */
 	const char *errors;         /* written only when refused, removed otherwise */

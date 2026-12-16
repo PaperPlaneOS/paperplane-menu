@@ -21,6 +21,10 @@
 #include "themepack.h"
 #include "themev2.h"
 
+#ifndef PP_THEMEC_ID
+#error "PP_THEMEC_ID: the converter's checksum, from the Makefile"
+#endif
+
 #define FORMAT 2
 #define MAX_TEXT (64u << 10)        /* theme.txt */
 #define MAX_LINE 400
@@ -2806,6 +2810,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	}
 	if (code == TC_BUILT && o->stamp) {
 		struct buf st = { 0 };
+		buf_printf(&st, THM_STAMP_HEAD, THM_COUNT, SHF_COUNT, PP_THEMEC_ID);
 		for (int i = 0; i < r->nfiles; i++) {
 			if (r->files[i].size < 0) buf_printf(&st, "- - %s\n", r->files[i].rel);
 			else buf_printf(&st, "%lld %lld %s\n", r->files[i].size, r->files[i].mtime, r->files[i].rel);

@@ -3,8 +3,8 @@
  * theme.txt, its fonts and pictures), its id the folder's name (settings.h pp_theme_id_ok; a folder with another name,
  * or with a built-in theme's id, is skipped). Its build is GAMES/PaperPlane/Cache/Themes/<id>/: a <W>x<H>.pack for this
  * screen, the converter's stamp (one line a file it read: "<size> <mtime> <path in the source folder>", or "- - <path>" for a
- * file the source names that was not there) and copies of
- * theme.txt and its licence. The menu reads only the pack, with themepack.c's checks; nothing in a theme folder runs.
+ * file the source names that was not there, after a first line naming the converter: pp_tdir_stamp_head) and copies
+ * of theme.txt and its licence. The menu reads only the pack, with themepack.c's checks; nothing in a theme folder runs.
  *
  * Listing (pp_tdir_list): when Settings opens, one read of the themes folder and, for each theme, one stat and one read
  * of its theme.txt for theme.name. Never at the start: the saved theme alone is looked at then (pp_tdir_saved, one
@@ -49,8 +49,11 @@ void pp_tdir_sort(struct pp_tdir_theme *t, int n);
 
 /* A file's size and modification time (seconds); 0, or -1 when it cannot be read. */
 typedef int (*pp_tdir_stat_fn)(const char *path, long long *size, long long *mtime);
-/* 1 when every line of the stamp (len bytes) names a file of the source folder src whose size and modification time
- * are those written (an absent line: a file still not there); 0 for a stamp with no line, a line not understood, a path leaving the folder, or a file that
+/* The line a stamp starts with when this menu's converter wrote it (themev2.h THM_STAMP_HEAD), its "\n" included. */
+const char *pp_tdir_stamp_head(void);
+/* 1 when the stamp (len bytes) starts with pp_tdir_stamp_head and every line after it names a file of the source
+ * folder src whose size and modification time are those written (an absent line: a file still not there); 0 for a
+ * stamp from another converter, with no file line, a line not understood, a path leaving the folder, or a file that
  * differs or is gone. */
 int pp_tdir_stamp_current(const char *stamp, size_t len, const char *src, pp_tdir_stat_fn st);
 

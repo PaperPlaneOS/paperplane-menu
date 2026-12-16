@@ -2,7 +2,9 @@
 /* Unit tests: community themes (themes_dir.h): theme.name, the order, the stamp, the listing and Settings' values. */
 #include "draw.h"
 #include "settings.h"
+#include "shelfv.h"
 #include "themes_dir.h"
+#include "themev2.h"
 #include "unit.h"
 
 static size_t name_of(const char *text, char *out, size_t cap) { return pp_tdir_name_scan(text, strlen(text), out, cap); }
@@ -68,10 +70,30 @@ static int fake_stat(const char *path, long long *size, long long *mtime)
 	return -1;
 }
 
-static int stamp_ok(const char *stamp) { return pp_tdir_stamp_current(stamp, strlen(stamp), "S", fake_stat); }
+/* A stamp after this menu's converter line. */
+static int stamp_ok(const char *lines)
+{
+	char stamp[512];
+	snprintf(stamp, sizeof stamp, "%s%s", pp_tdir_stamp_head(), lines);
+	return pp_tdir_stamp_current(stamp, strlen(stamp), "S", fake_stat);
+}
+
+static int raw_ok(const char *stamp) { return pp_tdir_stamp_current(stamp, strlen(stamp), "S", fake_stat); }
 
 void test_tdir_stamp(void)
 {
+	/* The converter's line: its counts and checksum (themev2.h THM_STAMP_HEAD). Without it, or another one, the build
+	 * is stale: a menu with another converter builds it again. */
+	char head[96], other[96];
+	snprintf(head, sizeof head, "ppthemec %d.%d %s\n", THM_COUNT, SHF_COUNT, PP_THEMEC_ID);
+	CHECK(!strcmp(pp_tdir_stamp_head(), head));
+	CHECK(!raw_ok("120 1794571200 theme.txt\n")); /* no converter line: an older build */
+	snprintf(other, sizeof other, "ppthemec %d.%d %s\n120 1794571200 theme.txt\n", THM_COUNT + 1, SHF_COUNT, PP_THEMEC_ID);
+	CHECK(!raw_ok(other)); /* more values */
+	snprintf(other, sizeof other, "ppthemec %d.%d %sx\n120 1794571200 theme.txt\n", THM_COUNT, SHF_COUNT, PP_THEMEC_ID);
+	CHECK(!raw_ok(other)); /* another converter's checksum */
+	CHECK(!raw_ok(head)); /* the line alone: no file */
+	CHECK(!stamp_ok(""));
 	CHECK(stamp_ok("120 1794571200 theme.txt\n5000 1794571000 art/bg one.png\n70000 17 fonts/a.ttf\n"));
 	CHECK(stamp_ok("120 1794571200 theme.txt")); /* no last line end */
 	CHECK(stamp_ok("120 1794571200 theme.txt\n\n")); /* an empty line */

@@ -24,7 +24,13 @@
 #include "draw.h"
 #include "pp.h"
 #include "settings.h"
+#include "shelfv.h"
 #include "themes_dir.h"
+#include "themev2.h"
+
+#ifndef PP_THEMEC_ID
+#error "PP_THEMEC_ID: the theme converter's checksum, from the Makefile"
+#endif
 
 extern char **environ;
 
@@ -142,9 +148,19 @@ static long long number_then_space(const char **p, const char *e)
 	return v;
 }
 
+const char *pp_tdir_stamp_head(void)
+{
+	static char head[96];
+	if (!head[0]) snprintf(head, sizeof head, THM_STAMP_HEAD, THM_COUNT, SHF_COUNT, PP_THEMEC_ID);
+	return head;
+}
+
 int pp_tdir_stamp_current(const char *stamp, size_t len, const char *src, pp_tdir_stat_fn st)
 {
-	const char *p = stamp, *end = stamp + len;
+	const char *head = pp_tdir_stamp_head();
+	const size_t hl = strlen(head);
+	if (len < hl || memcmp(stamp, head, hl)) return 0; /* built by another converter */
+	const char *p = stamp + hl, *end = stamp + len;
 	int lines = 0;
 	while (p < end) {
 		const char *nl = memchr(p, '\n', (size_t)(end - p));

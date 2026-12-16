@@ -136,6 +136,11 @@ struct pp_thm {
 #define THM_SETTINGS_KEY "_settings"
 #define THM_CJK_FACE "cjk"
 
+/* A community theme's stamp (themes_dir.h) starts with this line, naming the converter that built it: the count of
+ * values, the count of Shelf values (shelfv.h SHF_COUNT) and PP_THEMEC_ID, the Makefile's checksum of the converter's
+ * sources. The menu takes a build whose stamp starts with another line as stale and builds it again. */
+#define THM_STAMP_HEAD "ppthemec %d.%d %s\n" /* THM_COUNT, SHF_COUNT, PP_THEMEC_ID */
+
 /* Hangar's values: List (grid 0) or Grid (grid 1): Hangar's roles, Ubuntu, filled bars, a solid title line of the
  * layout's height, bar rows, no border, scroll bars, no background picture. */
 void thm_hangar(struct pp_thm *t, int grid);

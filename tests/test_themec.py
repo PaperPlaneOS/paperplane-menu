@@ -378,8 +378,11 @@ class Converter(unittest.TestCase):
         self.assertEqual(v720["THM_HOME_STRIPES_VISIBLE"], 4500000)  # [shape 3:2]
         with open(os.path.join(out, "stamp")) as fh:
             stamp = fh.read().splitlines()
-        self.assertTrue(stamp[0].endswith(" theme.txt"))
-        self.assertTrue(all(re.fullmatch(r"\d+ \d+ \S.*", ln) for ln in stamp))
+        # The converter's line first (its values' and Shelf values' counts, its checksum), then the files read.
+        counts = (thm_enum()["THM_COUNT"], c_enum("shelfv.h", "shf_v")["SHF_COUNT"])
+        self.assertRegex(stamp[0], r"^ppthemec %d\.%d \d+-\d+$" % counts)
+        self.assertTrue(stamp[1].endswith(" theme.txt"))
+        self.assertTrue(all(re.fullmatch(r"\d+ \d+ \S.*", ln) for ln in stamp[1:]))
         self.assertIn("art/photo.jpg", " ".join(stamp))
         self.assertTrue(os.path.isfile(os.path.join(out, "theme.txt")) and os.path.isfile(os.path.join(out, "LICENCE.txt")))
 
