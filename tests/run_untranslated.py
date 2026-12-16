@@ -28,7 +28,7 @@ import content_stamp  # noqa: E402
 RECORDS = os.path.join(ROOT, "out", "layout", "untranslated")
 # Everything the check's build and run read, as git pathspecs from the repository's root.
 INPUTS = ["Makefile", "src", "third_party", "tools", "lang", "themes", "fonts", "frontend", "art", "scripts",
-          "tests/layout_tour.py", "tests/make_test_media.sh", "tests/run_untranslated.py", "tests/content_stamp.py"]
+          "tests/layout_tour.py", "tests/tourlib.py", "tests/make_test_media.sh", "tests/run_untranslated.py", "tests/content_stamp.py"]
 
 
 def inputs_sha256(args):
