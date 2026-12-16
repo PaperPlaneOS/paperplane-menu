@@ -11,6 +11,8 @@
  *   - a line that starts ssid= or bssid=: ssid=set (the rest of the line goes);
  *   - ssid_hex, connect_ssid_hex, bssid, ip, router, dns, addr, gateway, serverid, server_ip = a value that starts with
  *     a hex digit (after a character that is not a letter, digit or _): key=set, up to a space, ',' or ';';
+ *   - a ScreenScraper request's sspassword=, devpassword=, devid= (not part of a longer word) and a query's ?ssid= or
+ *     &ssid=: key=set, up to a space or '&';
  *   - SSID 'name' (also SSID='name', SSID = 'name'): SSID '<ssid>', to the line's last ' (a name may hold one);
  *     ssid="name": ssid="<ssid>", to the line's last " (a name may hold an escaped one);
  *   - a MAC address (six hex pairs, ':' or '-' between): <mac>;

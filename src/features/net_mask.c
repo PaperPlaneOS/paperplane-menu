@@ -82,6 +82,32 @@ static size_t sdtune_at(const char *s, size_t len, size_t i)
 	return j;
 }
 
+/* A ScreenScraper request's account details (the scraper never logs one: a second line of defence): sspassword=,
+ * devpassword= or devid= with a value, not part of a longer word, to a space or '&': the value's end, or 0. */
+static const char *const SECRETS[] = { "sspassword", "devpassword", "devid", NULL };
+static size_t secret_at(const char *s, size_t len, size_t i, const char **key)
+{
+	if (i > 0 && (is_alnum(s[i - 1]) || s[i - 1] == '_')) return 0;
+	for (int k = 0; SECRETS[k]; k++) {
+		size_t kl = strlen(SECRETS[k]), j = i + kl + 1;
+		if (!starts(s, len, i, SECRETS[k]) || j > len || s[j - 1] != '=' || j >= len || is_space(s[j]) || s[j] == '&') continue;
+		while (j < len && !is_space(s[j]) && s[j] != '&') j++;
+		*key = SECRETS[k];
+		return j;
+	}
+	return 0;
+}
+
+/* A query's user name: ?ssid= or &ssid= with a value, to a space or '&': the value's end, or 0. */
+static size_t query_ssid_at(const char *s, size_t len, size_t i)
+{
+	if ((s[i] != '?' && s[i] != '&') || !starts(s, len, i + 1, "ssid=")) return 0;
+	size_t j = i + 6;
+	if (j >= len || is_space(s[j]) || s[j] == '&') return 0;
+	while (j < len && !is_space(s[j]) && s[j] != '&') j++;
+	return j;
+}
+
 /* Six hex pairs with ':' or '-' between: its length (17), or 0. */
 static size_t mac_at(const char *s, size_t len, size_t i)
 {
@@ -182,6 +208,18 @@ static void stage1(const char *s, size_t len, struct w *w)
 		}
 		if ((j = sdtune_at(s, len, i))) {
 			puts_(w, "pp_sdtune=set");
+			i = j;
+			continue;
+		}
+		if ((j = secret_at(s, len, i, &key))) {
+			puts_(w, key);
+			puts_(w, "=set");
+			i = j;
+			continue;
+		}
+		if ((j = query_ssid_at(s, len, i))) {
+			putc_(w, s[i]);
+			puts_(w, "ssid=set");
 			i = j;
 			continue;
 		}

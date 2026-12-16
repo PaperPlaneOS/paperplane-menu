@@ -43,6 +43,13 @@ static const char *const CASES[][2] = {
 	  "[    1.5] pp_sdtune: scan bad_ms=0 slow_bad=0 short=0 phases=12" },
 	{ "console=ttyS2 pp_sdtune= quiet", "console=ttyS2 pp_sdtune= quiet" },
 	{ "x_pp_sdtune=5a5a", "x_pp_sdtune=5a5a" },
+	/* A ScreenScraper request (the scraper never logs one): its account details, the developer's ID too. */
+	{ "GET /api2/jeuInfos.php?devid=FakeDevId&devpassword=FakeDevPw&softname=PaperPlane-1.0&output=json&ssid=FakeUser"
+	  "&sspassword=Fake%40Pw1&crc=1A2B3C4D",
+	  "GET /api2/jeuInfos.php?devid=set&devpassword=set&softname=PaperPlane-1.0&output=json&ssid=set"
+	  "&sspassword=set&crc=1A2B3C4D" },
+	{ "sspassword=FakePw2 kept", "sspassword=set kept" },
+	{ "mydevid=x sspassword= devid=&ssid=", "mydevid=x sspassword= devid=&ssid=" },
 	/* The kernel's own lines (the RG SP's and the V4's records). */
 	{ "<6>[   12.5] wlan0: authenticate with 02:00:00:aa:bb:01 (local address=0a:1b:2c:3d:4e:5f)",
 	  "<6>[   12.5] wlan0: authenticate with <mac> (local address=<mac>)" },
