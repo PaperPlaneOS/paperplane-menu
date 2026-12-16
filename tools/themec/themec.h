@@ -36,6 +36,10 @@ struct tc_opts {
  * (an argument, or a file that could not be written). */
 int tc_build(const char *src, const char *out, const struct tc_opts *o);
 
+/* The key reference on standard output: what "keys" (format "md" or "json"; keys.h), "systems" or "limits" ("json").
+ * 0, or TC_USAGE (an unknown request, or the output could not be written). */
+int tc_reference(const char *what, const char *fmt);
+
 /* One picture fitted inside maxw x maxh (its shape kept), its alpha times amul/255, as a PPIMGZ1 file. 0, or 1. */
 int tc_picture(const char *in, const char *out, int maxw, int maxh, int amul);
 

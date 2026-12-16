@@ -49,6 +49,20 @@
    "720x480.pack": "08eacf62655896933f32b323c8562d8be91aa9250d0da07db8e1f396a0c922ed"
   }
  },
+ "every-shelf": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: every-shelf",
+   "warning: Shelf: no frame for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
+   "size 640x480: built, 14207 bytes, 12 items, pictures 1359 KB decoded",
+   "size 720x480: built, 15504 bytes, 12 items, pictures 1720 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "c838e3cf862cbd452e3426a1e4dabeda0e388c55a0d97928cc548022c7a9f2e9",
+   "720x480.pack": "dd08bce72f17cfc0a58802bf6aa4deed20117a19e4050bd586ab86c5e37e7bb0"
+  }
+ },
  "format3": {
   "exit": 1,
   "report": [

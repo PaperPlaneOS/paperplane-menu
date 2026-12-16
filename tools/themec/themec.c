@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "keys.h"
 #include "ppc.h"
 #include "shelfv.h"
 #include "systems.h"
@@ -597,129 +598,72 @@ static int face_name_ok(const char *s, size_t n)
 	return !(n == 4 && !strncmp(s, "body", 4)) && !(n == 3 && !strncmp(s, THM_CJK_FACE, 3));
 }
 
-/* The per-size lengths: key, value, the side a fraction is of (0 width, 1 height), the artwork view's default and
- * the row view's (millionths of that side). */
-static const struct { const char *key; int v, axis; int32_t art, row; } LENGTHS[] = {
-	{ "home.logo.x", THM_HOME_LOGO_X, 0, 500000, 500000 },
-	{ "home.logo.y", THM_HOME_LOGO_Y, 1, 500000, 500000 },
-	{ "home.logo.w", THM_HOME_LOGO_W, 0, 600000, 600000 },
-	{ "home.logo.h", THM_HOME_LOGO_H, 1, 350000, 350000 },
-	{ "home.clock.x", THM_HOME_CLOCK_X, 0, 35938, 35938 },
-	{ "home.clock.y", THM_HOME_CLOCK_Y, 1, 47917, 47917 },
-	{ "home.clock.pad_x", THM_HOME_CLOCK_PAD_X, 0, 10938, 10938 },
-	{ "home.clock.pad_y", THM_HOME_CLOCK_PAD_Y, 1, 16667, 16667 },
-	{ "home.status.right", THM_HOME_STATUS_RIGHT, 0, 968750, 981250 },
-	{ "home.status.y", THM_HOME_STATUS_Y, 1, 62500, 37500 },
-	{ "home.status.pad_x", THM_HOME_STATUS_PAD_X, 0, 10938, 0 },
-	{ "home.status.pad_y", THM_HOME_STATUS_PAD_Y, 1, 10417, 0 },
-	{ "home.status.gap", THM_HOME_STATUS_GAP, 0, 9400, 15625 },
-	{ "home.help.x", THM_HOME_HELP_X, 0, 500000, 18750 },
-	{ "home.help.bottom", THM_HOME_HELP_BOTTOM, 1, 937500, 983333 },
-	{ "home.help.pad_x", THM_HOME_HELP_PAD_X, 0, 15625, 0 },
-	{ "home.help.pad_y", THM_HOME_HELP_PAD_Y, 1, 14583, 0 },
-	{ "home.help.margin", THM_HOME_HELP_MARGIN, 0, 12500, 18750 },
-	{ "home.info.y", THM_HOME_INFO_Y, 1, 720000, 720000 },
-	{ "home.info.pad_x", THM_HOME_INFO_PAD_X, 0, 21900, 21900 },
-	{ "home.info.pad_y", THM_HOME_INFO_PAD_Y, 1, 12500, 12500 },
-	{ "home.info.margin", THM_HOME_INFO_MARGIN, 0, 12500, 12500 },
-	{ "home.row.x", THM_HOME_ROW_X, 0, 225000, 225000 },
-	{ "home.row.y", THM_HOME_ROW_Y, 1, 733000, 733000 },
-	{ "home.row.step", THM_HOME_ROW_STEP, 0, 277000, 277000 },
-	{ "home.icon.size", THM_HOME_ICON_SIZE, 1, 260000, 260000 },
-	{ "home.icon.size_selected", THM_HOME_ICON_SIZE_SELECTED, 1, 370000, 370000 },
-	{ "home.name.x", THM_HOME_NAME_X, 0, 81250, 81250 },
-	{ "home.name.y", THM_HOME_NAME_Y, 1, 370833, 370833 },
-	{ "home.name.w", THM_HOME_NAME_W, 0, 843750, 843750 },
-	{ "home.count.x", THM_HOME_COUNT_X, 0, 81250, 81250 },
-	{ "home.count.y", THM_HOME_COUNT_Y, 1, 454167, 454167 },
-};
-#define NLENGTHS ((int)(sizeof LENGTHS / sizeof LENGTHS[0]))
+#define KEY(id) (tk_rows[TK_##id].key)
 
-static const char *const THEME_KEYS[] = {
-	"format", "theme.name", "theme.version", "theme.author", "theme.licence", "theme.licence_file", "theme.noncommercial",
-	"theme.source", "theme.description", "view.home", "view.games", "font.body", "chrome.bars", "chrome.title_line",
-	"chrome.row", "chrome.border", "chrome.scroll", "background.tile", "background.dim", "background.scale", "move.kind",
-	"move.ms", "move.ease", "move.pile", "fade_in_ms", "icon.tint", "icon.scale", "home.art.scale", "home.art.opacity",
-	"home.art.fit", "home.stripe.opacity", "home.stripe.opacity_other", "home.icon.opacity_other", "home.bar.opacity",
-	"home.name.shadow", "home.help.align", "home.status.clock", "home.status.icons", "home.cart.label",
-};
-static const char *const SIZE_KEYS[] = { "chrome.title_line.px", "home.background.picture", "home.stripes.visible" };
+/* A row's key: a pattern's placeholder replaced by name (a system, a role, a face...), into buf. */
+static const char *tk_key(int id, const char *name, char *buf, size_t len)
+{
+	const char *k = tk_rows[id].key, *lt = strchr(k, '<');
+	if (!lt || !name) return k;
+	snprintf(buf, len, "%.*s%s%s", (int)(lt - k), k, name, strchr(lt, '>') + 1);
+	return buf;
+}
 
-enum { K_UNKNOWN, K_THEME, K_SIZE, K_BOTH };
+/* A row's default: by view.home where it differs between the home views. */
+static int32_t tk_def(const struct run *r, int id)
+{
+	const struct tk_row *k = &tk_rows[id];
+	return k->byview ? k->vdef[r->view_home] : k->def;
+}
 
-/* Which kind of key: per theme, per size, either (background.picture), or unknown (*why: a reason beyond "unknown"). */
+#define FACE_NAME_WHY "a face's name is 1-23 of a-z 0-9 \"-\" (not body or cjk)"
+
+/* A pattern's name n bytes at s valid for its placeholder ph ("SYS" ...). *why: a reason beyond "unknown key". */
+static int name_ok(const struct run *r, const char *ph, const char *s, size_t n, const char **why)
+{
+	char name[64];
+	if (!strcmp(ph, "face")) {
+		*why = FACE_NAME_WHY;
+		return face_name_ok(s, n);
+	}
+	if (!strcmp(ph, "role")) return role_index(s, n) >= 0;
+	if (!strcmp(ph, "trole")) return trole_index(s, n) >= 0;
+	if (!strcmp(ph, "N")) return n >= 1 && n <= 3 && *s >= '1' && *s <= '9' && strspn(s, "0123456789") >= n;
+	*why = "no such system";
+	if (n >= sizeof name) return 0;
+	memcpy(name, s, n);
+	name[n] = 0;
+	if (!strcmp(ph, "KEY")) return !strcmp(name, SHF_FOLDER_KEY) || (sys_index(r, name) >= 0 && strcmp(name, THM_SETTINGS_KEY));
+	return sys_index(r, name) >= 0; /* SYS */
+}
+
+/* Which kind of key (TK_THEME, TK_SIZE, TK_BOTH), or 0 for one not in the table (*why: a reason beyond "unknown").
+ * Rows without a placeholder first; then the pattern whose prefix the key has: its name (up to the next dot; a face's,
+ * up to the last; a system's, a role's or a number, the rest of the key) valid, then its rest one of the rows'. */
 static int key_kind(const struct run *r, const char *k, const char **why)
 {
 	*why = NULL;
-	for (size_t i = 0; i < sizeof THEME_KEYS / sizeof THEME_KEYS[0]; i++)
-		if (!strcmp(k, THEME_KEYS[i])) return K_THEME;
-	for (size_t i = 0; i < sizeof SIZE_KEYS / sizeof SIZE_KEYS[0]; i++)
-		if (!strcmp(k, SIZE_KEYS[i])) return K_SIZE;
-	for (int i = 0; i < NLENGTHS; i++)
-		if (!strcmp(k, LENGTHS[i].key)) return K_SIZE;
-	if (!strcmp(k, "background.picture")) return K_BOTH;
-	if (!strncmp(k, "theme.credits.", 14)) {
-		const char *n = k + 14;
-		if (*n >= '1' && *n <= '9' && strspn(n, "0123456789") == strlen(n) && strlen(n) <= 3) return K_THEME;
-		return K_UNKNOWN;
-	}
-	if (!strncmp(k, "colour.", 7)) return role_index(k + 7, strlen(k + 7)) >= 0 ? K_THEME : K_UNKNOWN;
-	if (!strncmp(k, "face.", 5)) {
-		const char *n = k + 5, *dot = strrchr(n, '.');
-		if (!dot || !face_name_ok(n, (size_t)(dot - n))) {
-			*why = "a face's name is 1-23 of a-z 0-9 \"-\" (not body or cjk)";
-			return K_UNKNOWN;
+	for (int i = 0; i < TK_COUNT; i++)
+		if (!strchr(tk_rows[i].key, '<') && !strcmp(k, tk_rows[i].key)) return tk_rows[i].kind;
+	int named = 0; /* a pattern's prefix and name matched */
+	for (int i = 0; i < TK_COUNT; i++) {
+		const char *p = tk_rows[i].key, *lt = strchr(p, '<');
+		if (!lt || strncmp(k, p, (size_t)(lt - p))) continue;
+		const char *gt = strchr(lt, '>'), *s = k + (lt - p), *e;
+		char ph[8];
+		snprintf(ph, sizeof ph, "%.*s", (int)(gt - lt - 1), lt + 1);
+		e = !strcmp(ph, "face") ? strrchr(s, '.') : !strcmp(ph, "trole") || !strcmp(ph, "KEY") ? strchr(s, '.') : s + strlen(s);
+		if (!named) {
+			const char *w = NULL;
+			if (!e || !name_ok(r, ph, s, (size_t)(e - s), &w)) {
+				*why = e ? w : !strcmp(ph, "face") ? FACE_NAME_WHY : NULL;
+				return 0;
+			}
+			named = 1;
 		}
-		return !strcmp(dot, ".file") || !strcmp(dot, ".grid") || !strcmp(dot, ".gamma") ? K_THEME : K_UNKNOWN;
+		if (!strcmp(e, gt + 1)) return tk_rows[i].kind;
 	}
-	if (!strncmp(k, "font.", 5)) {
-		const char *n = k + 5, *dot = strchr(n, '.');
-		if (!dot || trole_index(n, (size_t)(dot - n)) < 0) return K_UNKNOWN;
-		if (!strcmp(dot, ".face") || !strcmp(dot, ".case")) return K_THEME;
-		if (!strcmp(dot, ".size") || !strcmp(dot, ".size_large")) return K_SIZE;
-		return K_UNKNOWN;
-	}
-	/* The Shelf's keys (shelf@1, DESIGN 3.5 and 6.2). */
-	static const char *const SHELF_THEME[] = { "shelf.cover.fit", "shelf.cover.anchor", "shelf.cover.max_aspect", "shelf.cover.border",
-	                                           "shelf.side.scale", "shelf.side.opacity", "shelf.ledge", "shelf.marker", "shelf.name",
-	                                           "shelf.position", "shelf.label.name", "frame.scale", "shelf.launch", "shelf.launch.dir",
-	                                           "shelf.launch.ms", "shelf.launch.ease", "shelf.return", "shelf.return.ms",
-	                                           "shelf.cover.source", "shelf.open", "shelf.open.ms", "shelf.flip" };
-	static const char *const SHELF_SIZE[] = { "shelf.frame.w", "shelf.frame.h", "shelf.cover.w", "shelf.cover.h", "shelf.gap",
-	                                          "shelf.y", "shelf.launch.distance", "shelf.slot.y", "shelf.cover.radius" };
-	/* The slot strips: the theme's, or a size section's own (made for that screen's width). */
-	if (!strcmp(k, "shelf.slot.back") || !strcmp(k, "shelf.slot.front") || !strcmp(k, "shelf.slot.plugged")) return K_BOTH;
-	for (size_t i = 0; i < sizeof SHELF_THEME / sizeof SHELF_THEME[0]; i++)
-		if (!strcmp(k, SHELF_THEME[i])) return K_THEME;
-	for (size_t i = 0; i < sizeof SHELF_SIZE / sizeof SHELF_SIZE[0]; i++)
-		if (!strcmp(k, SHELF_SIZE[i])) return K_SIZE;
-	if (!strncmp(k, "frame.", 6)) { /* frame.<KEY>.<part>: KEY a system, _default or _folder */
-		const char *n = k + 6, *dot = strchr(n, '.');
-		static const char *const parts[] = { ".picture", ".cover", ".label", ".fit", ".anchor", ".shape", ".slot.back", ".slot.front",
-		                                     ".launch", ".return", ".overlay", ".tint", ".mask", ".source", ".label.radius",
-		                                     ".label.text", ".label.align", ".label.area", ".flip.depth", ".flip.edge",
-		                                     ".flip.colour", ".flip.mirror", ".flip.shown", ".flip.recess" };
-		if (!dot) return K_UNKNOWN;
-		char key[40];
-		size_t len = (size_t)(dot - n);
-		if (len >= sizeof key) return K_UNKNOWN;
-		memcpy(key, n, len);
-		key[len] = 0;
-		if (strcmp(key, SHF_FOLDER_KEY) && (sys_index(r, key) < 0 || !strcmp(key, THM_SETTINGS_KEY))) {
-			*why = "no such system";
-			return K_UNKNOWN;
-		}
-		for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++)
-			if (!strcmp(dot, parts[i])) return K_THEME;
-		return K_UNKNOWN;
-	}
-	const char *sys = !strncmp(k, "icon.", 5) ? k + 5 : !strncmp(k, "home.art.", 9) ? k + 9 : !strncmp(k, "home.logo.", 10) ? k + 10 : NULL;
-	if (sys) {
-		if (sys_index(r, sys) >= 0) return K_THEME;
-		*why = "no such system";
-		return K_UNKNOWN;
-	}
-	return K_UNKNOWN;
+	return 0;
 }
 
 /* Warnings for every line whose key is not taken: unknown keys, per-theme keys in a size or shape section. */
@@ -730,10 +674,10 @@ static void check_keys(struct run *r)
 		for (int i = 0; i < s->n; i++) {
 			const char *why;
 			int k = key_kind(r, s->e[i].key, &why);
-			if (k == K_UNKNOWN) {
+			if (!k) {
 				warn(r, s->e[i].line, "%s: %s (ignored)", s->e[i].key, why ? why : "unknown key");
 				s->e[i].warned = 1;
-			} else if (si && k == K_THEME) {
+			} else if (si && k == TK_THEME) {
 				warn(r, s->e[i].line, "%s: a per-theme key in a size or shape section (ignored)", s->e[i].key);
 				s->e[i].warned = 1;
 			}
@@ -810,71 +754,82 @@ static int colour(const char *s, uint32_t *out)
 	return 0;
 }
 
-static int word_of(struct run *r, const char *key, const char *const *list, int n, int def)
+/* The value functions read a row of the key table (keys.h): its key (name: a pattern's placeholder, else NULL), its
+ * words or range, and its default (tk_def) when the key is not given or its value is bad (a warning). */
+static int word_of(struct run *r, int id, const char *name)
 {
-	struct ent *e = theme_key(r, key);
+	char key[64];
+	const struct tk_row *k = &tk_rows[id];
+	struct ent *e = theme_key(r, tk_key(id, name, key, sizeof key));
+	const int def = tk_def(r, id);
 	if (!e || e->warned) return def;
-	int i = thm_word(list, n, e->val);
+	int i = thm_word(k->words, k->nwords, e->val);
 	if (i < 0) bad_value(r, e, "not one of its words");
 	return i < 0 ? def : i;
 }
 
-/* shelf.cover.source, frame.<KEY>.source: SHF_SOURCE_*, else def (a warning when given). */
-static int source_of(struct run *r, const char *key, int def)
+/* shelf.cover.source, frame.<KEY>.source: SHF_SOURCE_*. */
+static int source_of(struct run *r, int id, const char *name)
 {
-	struct ent *e = theme_key(r, key);
+	char key[64];
+	struct ent *e = theme_key(r, tk_key(id, name, key, sizeof key));
+	const int def = tk_def(r, id);
 	if (!e || e->warned) return def;
 	int i = shf_source_of(e->val);
-	if (i < 0) bad_value(r, e, "label, boxart or both, in order of preference");
+	if (i < 0) bad_value(r, e, tk_rows[id].what);
 	return i < 0 ? def : i;
 }
 
-static int number_of(struct run *r, const char *key, int lo, int hi, int def)
+static int number_of(struct run *r, int id, const char *name)
 {
-	struct ent *e = theme_key(r, key);
+	char key[64];
+	const struct tk_row *k = &tk_rows[id];
+	struct ent *e = theme_key(r, tk_key(id, name, key, sizeof key));
 	int v;
-	if (!e || e->warned) return def;
-	if (whole_number(e->val, lo, hi, &v)) {
+	if (!e || e->warned) return tk_def(r, id);
+	if (whole_number(e->val, k->lo, k->hi, &v)) {
 		char what[64];
-		snprintf(what, sizeof what, "a whole number %d..%d", lo, hi);
+		snprintf(what, sizeof what, "a whole number %d..%d", k->lo, k->hi);
 		bad_value(r, e, what);
-		return def;
+		return tk_def(r, id);
 	}
 	return v;
 }
 
-static int32_t opacity_of(struct run *r, const char *key, int32_t def)
+static int32_t opacity_of(struct run *r, int id)
 {
-	struct ent *e = theme_key(r, key);
+	struct ent *e = theme_key(r, tk_rows[id].key);
 	int64_t v;
-	if (!e || e->warned) return def;
+	if (!e || e->warned) return tk_def(r, id);
 	if (dec(e->val, 1000000, &v)) {
 		bad_value(r, e, "an opacity 0..1");
-		return def;
+		return tk_def(r, id);
 	}
 	return (int32_t)v;
 }
 
-static int on_off(struct run *r, const char *key, int def)
+static int on_off(struct run *r, int id)
 {
-	struct ent *e = theme_key(r, key);
-	if (!e || e->warned) return def;
+	struct ent *e = theme_key(r, tk_rows[id].key);
+	if (!e || e->warned) return tk_def(r, id);
 	if (!strcmp(e->val, "on")) return 1;
 	if (!strcmp(e->val, "off")) return 0;
 	bad_value(r, e, "on or off");
-	return def;
+	return tk_def(r, id);
 }
 
-static const char *text_of(struct run *r, const char *key, const char *def)
+/* A text key's value, or def (a text's default is the caller's: the folder's name, "1", none). */
+static const char *text_of(struct run *r, int id, const char *def)
 {
-	struct ent *e = theme_key(r, key);
+	struct ent *e = theme_key(r, tk_rows[id].key);
 	return e && !e->warned && e->val[0] ? e->val : def;
 }
 
-/* A per-size length at w x h in pixels ("52px", or a fraction of the side), or NO_VALUE when not given or bad. */
-static int32_t length_at(struct run *r, int w, int h, const char *key, int axis)
+/* A per-size length at w x h in pixels ("52px", or a fraction of the row's side), or NO_VALUE when not given or bad. */
+static int32_t length_at(struct run *r, int w, int h, int id, const char *name)
 {
-	struct ent *e = size_key(r, w, h, key);
+	char key[64];
+	struct ent *e = size_key(r, w, h, tk_key(id, name, key, sizeof key));
 	if (!e || e->warned) return NO_VALUE;
 	size_t n = strlen(e->val);
 	int v;
@@ -884,32 +839,33 @@ static int32_t length_at(struct run *r, int w, int h, const char *key, int axis)
 		if (!whole_number(num, 0, 8192, &v)) return v;
 	} else {
 		int64_t m;
-		if (!dec(e->val, 8000000, &m)) return of(m, axis ? h : w);
+		if (!dec(e->val, 8000000, &m)) return of(m, tk_rows[id].axis ? h : w);
 	}
 	bad_value(r, e, "a length (\"52px\" or a fraction of the screen)");
 	return NO_VALUE;
 }
 
-/* "word@n": the view's index in list (version 1 only), else -1 with *asked_other. */
-static int view_of(struct run *r, const char *key, const char *const *list, int n, int *asked_other, char *word, size_t wl)
+/* "word@n": the view's index in the row's words (version 1 only), else its default with *asked_other. */
+static int view_of(struct run *r, int id, int *asked_other, char *word, size_t wl)
 {
-	struct ent *e = theme_key(r, key);
+	const struct tk_row *k = &tk_rows[id];
+	struct ent *e = theme_key(r, k->key);
 	*asked_other = 0;
-	snprintf(word, wl, "%s@1", list[0]);
-	if (!e || e->warned) return 0;
+	snprintf(word, wl, "%s@1", k->words[k->def]);
+	if (!e || e->warned) return k->def;
 	char name[64];
 	int ver = 1;
 	const char *at = strchr(e->val, '@');
 	snprintf(name, sizeof name, "%.*s", at ? (int)(at - e->val) : (int)strlen(e->val), e->val);
 	if (at && whole_number(at + 1, 1, 1000000, &ver)) ver = -1;
 	snprintf(word, wl, "%s", e->val);
-	int i = thm_word(list, n, name);
+	int i = thm_word(k->words, k->nwords, name);
 	if (i >= 0 && ver == 1) return i;
 	*asked_other = 1;
-	warn(r, e->line, "%s = %s: this menu has %s; %s@1 is used, the rest of the theme kept", key, e->val,
-	     i >= 0 && ver > 1 ? "an earlier version" : "no such view", list[0]);
+	warn(r, e->line, "%s = %s: this menu has %s; %s@1 is used, the rest of the theme kept", k->key, e->val,
+	     i >= 0 && ver > 1 ? "an earlier version" : "no such view", k->words[k->def]);
 	e->warned = 1;
-	return 0;
+	return k->def;
 }
 
 /* ---- the theme's own values (every size's) ---- */
@@ -921,8 +877,7 @@ static void theme_values(struct run *r)
 	pp_roles_hangar(&r->roles);
 	for (int i = 0; i < PP_ROLE_COUNT; i++) {
 		char key[64];
-		snprintf(key, sizeof key, "colour.%s", pp_role_names[i]);
-		struct ent *e = theme_key(r, key);
+		struct ent *e = theme_key(r, tk_key(TK_COLOUR, pp_role_names[i], key, sizeof key));
 		uint32_t c;
 		if (!e || e->warned) continue;
 		if (i == PR_HINT_KEY && !strcmp(e->val, "auto")) continue;
@@ -935,51 +890,50 @@ static void theme_values(struct run *r)
 	}
 	pp_roles_derive(&r->roles, r->given);
 
-	r->view_home = view_of(r, "view.home", thm_home_views, HV_COUNT, &r->home_asked, r->view_home_word, sizeof r->view_home_word);
-	r->view_games = view_of(r, "view.games", thm_games_views, GV_COUNT, &r->games_asked, r->view_games_word, sizeof r->view_games_word);
-	r->body = word_of(r, "font.body", thm_body_fonts, THM_BODY_FONTS, 3);
-	r->bars = word_of(r, "chrome.bars", thm_words_bars, THM_BARS_COUNT, THM_BARS_FILLED);
-	r->title_line = word_of(r, "chrome.title_line", thm_words_line, THM_LINE_COUNT, THM_LINE_SOLID);
-	r->row = word_of(r, "chrome.row", thm_words_row, THM_ROW_COUNT, THM_ROW_BAR);
-	r->border = number_of(r, "chrome.border", 0, 4, 0);
-	r->scroll = word_of(r, "chrome.scroll", thm_words_scroll, THM_SCROLL_COUNT, THM_SCROLL_BAR);
-	r->tint = word_of(r, "icon.tint", thm_words_tint, THM_TINT_COUNT, THM_TINT_ROLE);
-	r->move_kind = word_of(r, "move.kind", thm_words_move, THM_MOVE_COUNT, THM_MOVE_SLIDE);
-	r->move_ms = number_of(r, "move.ms", 0, 600, 220);
-	r->move_ease = word_of(r, "move.ease", thm_words_ease, THM_EASE_COUNT, THM_EASE_CUBIC_OUT);
-	r->move_pile = number_of(r, "move.pile", 1, 16, 3);
-	r->fade_in = number_of(r, "fade_in_ms", 0, 2000, 150);
-	r->bg_dim = opacity_of(r, "background.dim", 0);
-	static const char *const scale_words[] = { "area", "nearest" };
-	r->bg_nearest = word_of(r, "background.scale", scale_words, 2, 0);
-	r->icon_nearest = word_of(r, "icon.scale", scale_words, 2, 0);
-	r->art_nearest = word_of(r, "home.art.scale", scale_words, 2, 0);
+	r->view_home = view_of(r, TK_VIEW_HOME, &r->home_asked, r->view_home_word, sizeof r->view_home_word);
+	r->view_games = view_of(r, TK_VIEW_GAMES, &r->games_asked, r->view_games_word, sizeof r->view_games_word);
+	r->body = word_of(r, TK_FONT_BODY, NULL);
+	r->bars = word_of(r, TK_CHROME_BARS, NULL);
+	r->title_line = word_of(r, TK_CHROME_TITLE_LINE, NULL);
+	r->row = word_of(r, TK_CHROME_ROW, NULL);
+	r->border = number_of(r, TK_CHROME_BORDER, NULL);
+	r->scroll = word_of(r, TK_CHROME_SCROLL, NULL);
+	r->tint = word_of(r, TK_ICON_TINT, NULL);
+	r->move_kind = word_of(r, TK_MOVE_KIND, NULL);
+	r->move_ms = number_of(r, TK_MOVE_MS, NULL);
+	r->move_ease = word_of(r, TK_MOVE_EASE, NULL);
+	r->move_pile = number_of(r, TK_MOVE_PILE, NULL);
+	r->fade_in = number_of(r, TK_FADE_IN_MS, NULL);
+	r->bg_dim = opacity_of(r, TK_BACKGROUND_DIM);
+	r->bg_nearest = word_of(r, TK_BACKGROUND_SCALE, NULL);
+	r->icon_nearest = word_of(r, TK_ICON_SCALE, NULL);
+	r->art_nearest = word_of(r, TK_HOME_ART_SCALE, NULL);
 
-	const int art = r->view_home == HV_ARTWORK, rowv = r->view_home == HV_ROW;
-	r->bar_opacity = opacity_of(r, "home.bar.opacity", art ? 930000 : 0);
-	r->stripe_op = opacity_of(r, "home.stripe.opacity", 1000000);
-	r->stripe_op_other = opacity_of(r, "home.stripe.opacity_other", 500000);
-	r->icon_op_other = opacity_of(r, "home.icon.opacity_other", 1000000);
-	r->art_opacity = opacity_of(r, "home.art.opacity", 1000000);
-	r->name_shadow = art ? 550000 : 0;
-	struct ent *e = theme_key(r, "home.name.shadow");
+	/* The home views' keys (defaults by view.home: tk_def). */
+	r->bar_opacity = opacity_of(r, TK_HOME_BAR_OPACITY);
+	r->stripe_op = opacity_of(r, TK_HOME_STRIPE_OPACITY);
+	r->stripe_op_other = opacity_of(r, TK_HOME_STRIPE_OPACITY_OTHER);
+	r->icon_op_other = opacity_of(r, TK_HOME_ICON_OPACITY_OTHER);
+	r->art_opacity = opacity_of(r, TK_HOME_ART_OPACITY);
+	r->name_shadow = tk_def(r, TK_HOME_NAME_SHADOW);
+	struct ent *e = theme_key(r, KEY(HOME_NAME_SHADOW));
 	if (e && !e->warned) {
 		int64_t v;
 		if (!strcmp(e->val, "on")) r->name_shadow = 550000;
 		else if (!strcmp(e->val, "off")) r->name_shadow = 0;
 		else if (!dec(e->val, 1000000, &v)) r->name_shadow = (int32_t)v;
-		else bad_value(r, e, "on, off or an opacity 0..1");
+		else bad_value(r, e, tk_rows[TK_HOME_NAME_SHADOW].what);
 	}
-	r->help_align = word_of(r, "home.help.align", thm_words_align, THM_ALIGN_COUNT, rowv ? THM_ALIGN_LEFT : THM_ALIGN_CENTRE);
-	r->status_clock = word_of(r, "home.status.clock", thm_words_clock, THM_CLOCK_COUNT, rowv ? THM_CLOCK_JOINED : THM_CLOCK_APART);
-	r->status_icons = word_of(r, "home.status.icons", thm_words_icons, THM_ICONS_COUNT, rowv ? THM_ICONS_BEFORE : THM_ICONS_AFTER);
-	r->art_fit = word_of(r, "home.art.fit", thm_words_fit, THM_FIT_COUNT, THM_FIT_HEIGHT);
-	r->cart_label = word_of(r, "home.cart.label", thm_words_cart_label, THM_CART_LABEL_COUNT, THM_CART_LABEL_NONE);
+	r->help_align = word_of(r, TK_HOME_HELP_ALIGN, NULL);
+	r->status_clock = word_of(r, TK_HOME_STATUS_CLOCK, NULL);
+	r->status_icons = word_of(r, TK_HOME_STATUS_ICONS, NULL);
+	r->art_fit = word_of(r, TK_HOME_ART_FIT, NULL);
+	r->cart_label = word_of(r, TK_HOME_CART_LABEL, NULL);
 
 	/* Faces: every face.<name>.* key; a text role's face. */
 	for (int i = 0; i < r->sec[0].n; i++) {
 		struct ent *f = &r->sec[0].e[i];
-		if (f->warned || strncmp(f->key, "face.", 5)) continue;
+		if (f->warned || strncmp(f->key, KEY(FACE_FILE), 5)) continue; /* "face.": face.<face>.file, .grid, .gamma */
 		const char *n = f->key + 5, *dot = strrchr(n, '.');
 		int k = -1;
 		for (int j = 0; j < r->nfaces; j++)
@@ -992,27 +946,27 @@ static void theme_values(struct run *r)
 			k = r->nfaces++;
 			memset(&r->face[k], 0, sizeof r->face[k]);
 			snprintf(r->face[k].name, sizeof r->face[k].name, "%.*s", (int)(dot - n), n);
-			r->face[k].gamma = 1000000;
+			r->face[k].gamma = tk_rows[TK_FACE_GAMMA].def;
 		}
 		struct face *fc = &r->face[k];
-		if (!strcmp(dot, ".file")) {
+		if (!strcmp(dot, strrchr(KEY(FACE_FILE), '.'))) {
 			if (path_ok(f->val)) bad_value(r, f, "not a path inside the theme's folder");
 			else snprintf(fc->file, sizeof fc->file, "%s", f->val);
-		} else if (!strcmp(dot, ".grid")) {
+		} else if (!strcmp(dot, strrchr(KEY(FACE_GRID), '.'))) {
 			int u, em;
-			if (parse_wxh(f->val, '/', &u, &em, 65535)) bad_value(r, f, "U/E: a pixel's font units of an E-unit em");
+			if (parse_wxh(f->val, '/', &u, &em, 65535)) bad_value(r, f, tk_rows[TK_FACE_GRID].what);
 			else fc->grid_u = u, fc->grid_e = em;
 		} else {
+			const struct tk_row *gk = &tk_rows[TK_FACE_GAMMA];
 			int64_t g;
-			if (dec(f->val, 3000000, &g) || g < 100000) bad_value(r, f, "a gamma 0.1..3");
+			if (dec(f->val, gk->hi, &g) || g < gk->lo) bad_value(r, f, gk->what);
 			else fc->gamma = (int)g;
 		}
 	}
 	for (int t = 0; t < TR_COUNT; t++) {
 		char key[64];
 		r->role_face[t] = -1;
-		snprintf(key, sizeof key, "font.%s.face", thm_trole_names[t]);
-		e = theme_key(r, key);
+		e = theme_key(r, tk_key(TK_FONT_FACE, thm_trole_names[t], key, sizeof key));
 		if (e && !e->warned && strcmp(e->val, "body")) {
 			int k = -1;
 			for (int j = 0; j < r->nfaces; j++)
@@ -1021,8 +975,7 @@ static void theme_values(struct run *r)
 			else if (!r->face[k].file[0]) bad_value(r, e, "its face has no file");
 			else r->role_face[t] = k;
 		}
-		snprintf(key, sizeof key, "font.%s.case", thm_trole_names[t]);
-		r->role_case[t] = word_of(r, key, thm_words_case, THM_CASE_COUNT, THM_CASE_AS_IS);
+		r->role_case[t] = word_of(r, TK_FONT_CASE, thm_trole_names[t]);
 	}
 }
 
@@ -1033,7 +986,7 @@ static int load_face(struct run *r, struct face *f)
 	f->loaded = 1;
 	char why[160];
 	char key[64];
-	snprintf(key, sizeof key, "face.%s.file", f->name);
+	tk_key(TK_FACE_FILE, f->name, key, sizeof key);
 	struct ent *e = theme_key(r, key);
 	f->data = read_rel(r, f->file, MAX_FONT, &f->len, why, sizeof why);
 	if (f->data && tc_font_probe(f->data, f->len, &f->upm, why, sizeof why)) {
@@ -1588,23 +1541,26 @@ static const struct tc_img *key_picture(struct run *r, const char *key)
 	return e && !e->warned ? picture(r, e->val, e->line, e->key) : NULL;
 }
 
-/* A decimal key in millionths within lo..hi, else def (a warning when given). */
-static int32_t decimal_of(struct run *r, const char *key, int32_t lo, int32_t hi, int32_t def, const char *what)
+/* A decimal key in millionths within the row's range, else its default (a warning when given). */
+static int32_t decimal_of(struct run *r, int id, const char *name)
 {
-	struct ent *e = theme_key(r, key);
+	char key[64];
+	const struct tk_row *k = &tk_rows[id];
+	struct ent *e = theme_key(r, tk_key(id, name, key, sizeof key));
 	int64_t v;
-	if (!e || e->warned) return def;
-	if (dec(e->val, hi, &v) || v < lo) {
-		bad_value(r, e, what);
-		return def;
+	if (!e || e->warned) return tk_def(r, id);
+	if (dec(e->val, k->hi, &v) || v < k->lo) {
+		bad_value(r, e, k->what);
+		return tk_def(r, id);
 	}
 	return (int32_t)v;
 }
 
-/* A length of milliseconds kept within lo..hi: outside them the nearest end, with a warning. */
-static int ms_within(struct run *r, const char *key, int lo, int hi, int def)
+/* A length of milliseconds kept within the row's range: outside it the nearest end, with a warning. */
+static int ms_within(struct run *r, int id)
 {
-	struct ent *e = theme_key(r, key);
+	struct ent *e = theme_key(r, tk_rows[id].key);
+	const int lo = tk_rows[id].lo, hi = tk_rows[id].hi, def = tk_def(r, id);
 	int v;
 	if (!e || e->warned) return def;
 	if (whole_number(e->val, 0, 100000, &v)) {
@@ -1661,29 +1617,28 @@ static int parse_rect(const char *s, int out[4])
 static void shelf_theme(struct run *r)
 {
 	struct shelf *sh = &r->shelf;
-	static const char *const scale_words[] = { "area", "nearest" };
-	sh->fit = word_of(r, "shelf.cover.fit", shf_words_fit, SHF_FIT_COUNT, SHF_FIT_FILL);
-	sh->anchor = word_of(r, "shelf.cover.anchor", shf_words_anchor, SHF_ANCHOR_COUNT, SHF_ANCHOR_CENTRE);
-	sh->max_aspect = decimal_of(r, "shelf.cover.max_aspect", THM_MILLION / 4, 8 * THM_MILLION, 1800000, "a width / height 0.25..8");
-	sh->border = number_of(r, "shelf.cover.border", 0, 4, 0);
-	sh->side_scale = decimal_of(r, "shelf.side.scale", THM_MILLION / 10, THM_MILLION, 700000, "a scale 0.1..1");
-	sh->side_opacity = opacity_of(r, "shelf.side.opacity", 600000);
-	sh->ledge = word_of(r, "shelf.ledge", shf_words_ledge, SHF_LEDGE_COUNT, SHF_LEDGE_LINE);
-	sh->marker = word_of(r, "shelf.marker", shf_words_marker, SHF_MARKER_COUNT, SHF_MARKER_BAR);
-	sh->name = on_off(r, "shelf.name", 1);
-	sh->position = on_off(r, "shelf.position", 1);
-	sh->label_name = on_off(r, "shelf.label.name", 1);
-	sh->nearest = word_of(r, "frame.scale", scale_words, 2, 0);
-	sh->launch = word_of(r, "shelf.launch", shf_words_launch, SHF_LAUNCH_COUNT, SHF_LAUNCH_FADE);
-	sh->dir = word_of(r, "shelf.launch.dir", shf_words_dir, SHF_DIR_COUNT, SHF_DIR_DOWN);
-	sh->launch_ms = ms_within(r, "shelf.launch.ms", SHF_LAUNCH_MS_MIN, SHF_LAUNCH_MS_MAX, 200);
-	sh->ease = word_of(r, "shelf.launch.ease", shf_words_ease, SHF_EASE_COUNT, SHF_EASE_IN);
-	sh->ret = word_of(r, "shelf.return", shf_words_return, SHF_RETURN_COUNT, SHF_RETURN_NONE);
-	sh->return_ms = ms_within(r, "shelf.return.ms", SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX, 220);
-	sh->source = source_of(r, "shelf.cover.source", SHF_SOURCE_BOXART);
-	sh->open = word_of(r, "shelf.open", shf_words_open, SHF_OPEN_COUNT, SHF_OPEN_NONE);
-	sh->open_ms = ms_within(r, "shelf.open.ms", SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX, 250);
-	sh->flip = on_off(r, "shelf.flip", 0);
+	sh->fit = word_of(r, TK_SHELF_COVER_FIT, NULL);
+	sh->anchor = word_of(r, TK_SHELF_COVER_ANCHOR, NULL);
+	sh->max_aspect = decimal_of(r, TK_SHELF_COVER_MAX_ASPECT, NULL);
+	sh->border = number_of(r, TK_SHELF_COVER_BORDER, NULL);
+	sh->side_scale = decimal_of(r, TK_SHELF_SIDE_SCALE, NULL);
+	sh->side_opacity = opacity_of(r, TK_SHELF_SIDE_OPACITY);
+	sh->ledge = word_of(r, TK_SHELF_LEDGE, NULL);
+	sh->marker = word_of(r, TK_SHELF_MARKER, NULL);
+	sh->name = on_off(r, TK_SHELF_NAME);
+	sh->position = on_off(r, TK_SHELF_POSITION);
+	sh->label_name = on_off(r, TK_SHELF_LABEL_NAME);
+	sh->nearest = word_of(r, TK_FRAME_SCALE, NULL);
+	sh->launch = word_of(r, TK_SHELF_LAUNCH, NULL);
+	sh->dir = word_of(r, TK_SHELF_LAUNCH_DIR, NULL);
+	sh->launch_ms = ms_within(r, TK_SHELF_LAUNCH_MS);
+	sh->ease = word_of(r, TK_SHELF_LAUNCH_EASE, NULL);
+	sh->ret = word_of(r, TK_SHELF_RETURN, NULL);
+	sh->return_ms = ms_within(r, TK_SHELF_RETURN_MS);
+	sh->source = source_of(r, TK_SHELF_COVER_SOURCE, NULL);
+	sh->open = word_of(r, TK_SHELF_OPEN, NULL);
+	sh->open_ms = ms_within(r, TK_SHELF_OPEN_MS);
+	sh->flip = on_off(r, TK_SHELF_FLIP);
 
 	/* What each key gives. */
 	sh->nkeys = r->nsys + 2;
@@ -1693,14 +1648,14 @@ static void shelf_theme(struct run *r)
 		const char *name = shelf_key_name(r, k);
 		char key[64];
 		memset(q, 0, sizeof *q);
-		snprintf(key, sizeof key, "frame.%s.picture", name);
+		tk_key(TK_FRAME_PICTURE, name, key, sizeof key);
 		struct ent *pe = theme_key(r, key);
 		const struct tc_img *pic = key_picture(r, key);
-		snprintf(key, sizeof key, "frame.%s.cover", name);
+		tk_key(TK_FRAME_COVER, name, key, sizeof key);
 		struct ent *ce = theme_key(r, key);
 		int rc[4];
 		if (ce && !ce->warned && parse_rect(ce->val, rc)) {
-			bad_value(r, ce, "x y w h, whole numbers");
+			bad_value(r, ce, tk_rows[TK_FRAME_COVER].what);
 			ce = NULL;
 		}
 		if (pic && (!ce || ce->warned)) {
@@ -1714,11 +1669,11 @@ static void shelf_theme(struct run *r)
 		} else if (ce && !ce->warned && !pe) {
 			warn(r, ce->line, "frame.%s.cover without frame.%s.picture (ignored)", name, name);
 		}
-		snprintf(key, sizeof key, "frame.%s.tint", name);
+		tk_key(TK_FRAME_TINT, name, key, sizeof key);
 		struct ent *te = theme_key(r, key);
 		uint32_t tint;
 		if (te && !te->warned && colour(te->val, &tint)) {
-			bad_value(r, te, "a colour rrggbb (the frame is not tinted)");
+			bad_value(r, te, tk_rows[TK_FRAME_TINT].what);
 		} else if (te && !te->warned && !q->frame) {
 			warn(r, te->line, "frame.%s.tint without a usable frame.%s.picture (ignored)", name, name);
 		} else if (te && !te->warned) {
@@ -1731,7 +1686,7 @@ static void shelf_theme(struct run *r)
 		static const char *const over_parts[2] = { "overlay", "mask" };
 		for (int o = 0; o < 2; o++) { /* the frame's overlay and mask: with its own frame, exactly the picture's size */
 			const struct tc_img **op = o ? &q->mask : &q->overlay;
-			snprintf(key, sizeof key, "frame.%s.%s", name, over_parts[o]);
+			tk_key(o ? TK_FRAME_MASK : TK_FRAME_OVERLAY, name, key, sizeof key);
 			*op = key_picture(r, key);
 			if (*op && !q->frame) {
 				warn(r, theme_key(r, key)->line, "frame.%s.%s without a usable frame.%s.picture (ignored)", name, over_parts[o], name);
@@ -1742,37 +1697,35 @@ static void shelf_theme(struct run *r)
 				*op = NULL;
 			}
 		}
-		snprintf(key, sizeof key, "frame.%s.label", name);
+		tk_key(TK_FRAME_LABEL, name, key, sizeof key);
 		q->label = key_picture(r, key);
-		snprintf(key, sizeof key, "frame.%s.slot.back", name);
+		tk_key(TK_FRAME_SLOT_BACK, name, key, sizeof key);
 		q->slot[0] = key_picture(r, key);
-		snprintf(key, sizeof key, "frame.%s.slot.front", name);
+		tk_key(TK_FRAME_SLOT_FRONT, name, key, sizeof key);
 		q->slot[1] = key_picture(r, key);
-		snprintf(key, sizeof key, "frame.%s.shape", name);
+		tk_key(TK_FRAME_SHAPE, name, key, sizeof key);
 		struct ent *se = theme_key(r, key);
 		if (se && !se->warned && parse_wxh(se->val, ':', &q->shape_w, &q->shape_h, 64)) {
-			bad_value(r, se, "w:h, whole numbers 1..64");
+			bad_value(r, se, tk_rows[TK_FRAME_SHAPE].what);
 			q->shape_w = q->shape_h = 0;
 		}
 		/* The label window's corners and the default label's text. */
-		snprintf(key, sizeof key, "frame.%s.label.radius", name);
-		q->radius = number_of(r, key, 0, SHF_RADIUS_MAX, -1);
-		snprintf(key, sizeof key, "frame.%s.label.text", name);
+		q->radius = number_of(r, TK_FRAME_LABEL_RADIUS, name);
+		tk_key(TK_FRAME_LABEL_TEXT, name, key, sizeof key);
 		struct ent *xe = theme_key(r, key);
 		if (xe && !xe->warned) {
 			uint32_t rgb;
 			const int role = thm_word(shf_words_text_role, SHF_ROLE_COUNT, xe->val);
 			if (role >= 0) q->text = SHF_TEXT_ROLE | role;
 			else if (!colour(xe->val, &rgb)) q->text = SHF_TEXT_RGB | (int32_t)rgb;
-			else if (strcmp(xe->val, "auto")) bad_value(r, xe, "auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text)");
+			else if (strcmp(xe->val, "auto")) bad_value(r, xe, tk_rows[TK_FRAME_LABEL_TEXT].what);
 		}
-		snprintf(key, sizeof key, "frame.%s.label.align", name);
-		q->align = word_of(r, key, shf_words_align, SHF_ALIGN_COUNT, -1);
-		snprintf(key, sizeof key, "frame.%s.label.area", name);
+		q->align = word_of(r, TK_FRAME_LABEL_ALIGN, name);
+		tk_key(TK_FRAME_LABEL_AREA, name, key, sizeof key);
 		struct ent *ae = theme_key(r, key);
 		if (ae && !ae->warned) {
 			if (parse_rect(ae->val, q->area) || q->area[2] < 1 || q->area[3] < 1) {
-				bad_value(r, ae, "x y w h in the label picture's pixels");
+				bad_value(r, ae, tk_rows[TK_FRAME_LABEL_AREA].what);
 				memset(q->area, 0, sizeof q->area);
 			} else if (!q->label) {
 				warn(r, ae->line, "frame.%s.label.area without a usable frame.%s.label (ignored)", name, name);
@@ -1789,17 +1742,12 @@ static void shelf_theme(struct run *r)
 		struct shelf_key *q = &sh->key[k];
 		const char *name = shelf_key_name(r, k);
 		char key[64];
-		snprintf(key, sizeof key, "frame.%s.flip.depth", name);
-		q->flip_depth = decimal_of(r, key, 0, THM_MILLION, -1, "a share of the cart's width 0..1");
-		snprintf(key, sizeof key, "frame.%s.flip.edge", name);
-		q->flip_edge = word_of(r, key, shf_words_edge, SHF_EDGE_COUNT, -1);
-		snprintf(key, sizeof key, "frame.%s.flip.colour", name);
-		q->flip_colour = word_of(r, key, shf_words_sides, SHF_SIDES_COUNT, -1);
-		snprintf(key, sizeof key, "frame.%s.flip.mirror", name);
-		q->flip_mirror = decimal_of(r, key, 0, THM_MILLION / 2, -1, "a share of the cart's width 0..0.5");
-		snprintf(key, sizeof key, "frame.%s.flip.shown", name);
-		q->flip_shown = decimal_of(r, key, 0, THM_MILLION, -1, "a share of the face 0..1");
-		snprintf(key, sizeof key, "frame.%s.flip.recess", name);
+		q->flip_depth = decimal_of(r, TK_FRAME_FLIP_DEPTH, name);
+		q->flip_edge = word_of(r, TK_FRAME_FLIP_EDGE, name);
+		q->flip_colour = word_of(r, TK_FRAME_FLIP_COLOUR, name);
+		q->flip_mirror = decimal_of(r, TK_FRAME_FLIP_MIRROR, name);
+		q->flip_shown = decimal_of(r, TK_FRAME_FLIP_SHOWN, name);
+		tk_key(TK_FRAME_FLIP_RECESS, name, key, sizeof key);
 		q->recess[0] = -1;
 		struct ent *re = theme_key(r, key);
 		if (re && !re->warned) {
@@ -1809,7 +1757,7 @@ static void shelf_theme(struct run *r)
 			int64_t d;
 			if (sscanf(re->val, "%d %d %d %31s%n", &y0, &x1, &y1, depth, &n) != 4 || re->val[n] || dec(depth, THM_MILLION, &d) ||
 			    !q->frame || y0 < 0 || y1 < 0 || x1 < 1 || y0 >= q->frame->h || y1 >= q->frame->h || 2 * x1 > q->frame->w)
-				bad_value(r, re, "y0 x1 y1 inside the frame picture, then a share of the thickness 0..1");
+				bad_value(r, re, tk_rows[TK_FRAME_FLIP_RECESS].what);
 			else {
 				q->recess[0] = y0;
 				q->recess[1] = x1;
@@ -1828,40 +1776,34 @@ static void shelf_theme(struct run *r)
 		const char *name = shelf_key_name(r, k);
 		const int folder = k == kdef + 1;
 		/* A system of its own natural fit without a frame of its own draws bare covers, not _default's frame. */
-		char fkey[64];
-		snprintf(fkey, sizeof fkey, "frame.%s.fit", name);
-		q->bare_natural = !q->frame && k != kdef && word_of(r, fkey, shf_words_fit, SHF_FIT_COUNT, -1) == SHF_FIT_NATURAL;
+		q->bare_natural = !q->frame && k != kdef && word_of(r, TK_FRAME_FIT, name) == SHF_FIT_NATURAL;
 		q->frame_k = q->frame ? k : !folder && k != kdef && !q->shape_w && !q->bare_natural && sh->key[kdef].frame ? kdef : -1;
 		if (q->frame && q->shape_w) {
 			char key[64];
-			snprintf(key, sizeof key, "frame.%s.shape", name);
+			tk_key(TK_FRAME_SHAPE, name, key, sizeof key);
 			warn(r, theme_key(r, key)->line, "frame.%s.shape: the frame's cover rectangle is the shape (ignored)", name);
 		}
 		if (q->frame_k >= 0) q->shape_w = q->shape_h = 0;
 		q->label_k = q->label ? k : q->frame_k == kdef && sh->key[kdef].label ? kdef : -1;
 		const int via_default = q->frame_k == kdef && k != kdef;
 		char key[64];
-		snprintf(key, sizeof key, "frame.%s.fit", name);
+		tk_key(TK_FRAME_FIT, name, key, sizeof key);
 		struct ent *fe = theme_key(r, key);
 		int own_fit = fe && !fe->warned;
-		q->fit = word_of(r, key, shf_words_fit, SHF_FIT_COUNT, -1);
+		q->fit = word_of(r, TK_FRAME_FIT, name);
 		own_fit = own_fit && q->fit >= 0;
 		if (q->fit < 0) q->fit = via_default ? sh->key[kdef].fit : sh->fit;
 		if (q->fit == SHF_FIT_NATURAL && (q->frame_k >= 0 || q->shape_w)) {
 			if (own_fit) warn(r, fe->line, "frame.%s.fit = natural: only bare covers keep their own shape (fill is used)", name);
 			q->fit = SHF_FIT_FILL;
 		}
-		snprintf(key, sizeof key, "frame.%s.anchor", name);
-		q->anchor = word_of(r, key, shf_words_anchor, SHF_ANCHOR_COUNT, -1);
+		q->anchor = word_of(r, TK_FRAME_ANCHOR, name);
 		if (q->anchor < 0) q->anchor = via_default ? sh->key[kdef].anchor : sh->anchor;
-		snprintf(key, sizeof key, "frame.%s.launch", name);
-		q->launch = word_of(r, key, shf_words_launch, SHF_LAUNCH_COUNT, -1);
+		q->launch = word_of(r, TK_FRAME_LAUNCH, name);
 		if (q->launch < 0) q->launch = via_default ? sh->key[kdef].launch : sh->launch;
-		snprintf(key, sizeof key, "frame.%s.return", name);
-		q->ret = word_of(r, key, shf_words_return, SHF_RETURN_COUNT, -1);
+		q->ret = word_of(r, TK_FRAME_RETURN, name);
 		if (q->ret < 0) q->ret = via_default ? sh->key[kdef].ret : sh->ret;
-		snprintf(key, sizeof key, "frame.%s.source", name);
-		q->source = source_of(r, key, -1);
+		q->source = source_of(r, TK_FRAME_SOURCE, name);
 		if (q->source < 0) q->source = via_default ? sh->key[kdef].source : sh->source;
 		/* Flip's: its own, else _default's with _default's frame, else the defaults (no thickness, a flat edge in the
 		 * edge's colour, no mirror, a tenth of the face shown, no recess). */
@@ -1877,7 +1819,7 @@ static void shelf_theme(struct run *r)
 			const struct shelf_key *f = &sh->key[q->frame_k];
 			const int lim = (f->cw < f->ch ? f->cw : f->ch) / 2;
 			if (q->radius > lim) {
-				snprintf(key, sizeof key, "frame.%s.label.radius", name);
+				tk_key(TK_FRAME_LABEL_RADIUS, name, key, sizeof key);
 				struct ent *re = theme_key(r, key);
 				if (re) warn(r, re->line, "frame.%s.label.radius = %s: more than half the cover rectangle (%d is used)", name, re->val, lim);
 				q->radius = lim;
@@ -1910,15 +1852,18 @@ static void shelf_theme(struct run *r)
 	}
 }
 
-/* A Shelf length at w x h within lo..8192 px, else def (a warning when given out of range). */
-static int32_t shelf_len(struct run *r, int w, int h, const char *key, int axis, int32_t def, int lo)
+/* A Shelf length at w x h within the row's least..8192 px, else its default: a share of the row's side, or a negative
+ * default as it is (SHF_AUTO). A warning when given out of range. */
+static int32_t shelf_len(struct run *r, int w, int h, int id)
 {
-	int32_t v = length_at(r, w, h, key, axis);
+	const struct tk_row *k = &tk_rows[id];
+	const int32_t def = k->def < 0 ? k->def : of(k->def, k->axis ? h : w);
+	int32_t v = length_at(r, w, h, id, NULL);
 	if (v == NO_VALUE) return def;
-	if (v < lo || v > 8192) {
+	if (v < k->lo || v > 8192) {
 		char what[64];
-		snprintf(what, sizeof what, "a length of %d..8192 px", lo);
-		bad_value(r, size_key(r, w, h, key), what);
+		snprintf(what, sizeof what, "a length of %d..8192 px", k->lo);
+		bad_value(r, size_key(r, w, h, k->key), what);
 		return def;
 	}
 	return v;
@@ -1958,20 +1903,20 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	const int w = s->w, h = s->h;
 	int32_t *v = sv->v;
 	memset(sv, 0, sizeof *sv);
-	v[SHF_FRAME_W] = shelf_len(r, w, h, "shelf.frame.w", 0, of(500000, w), 16);
-	v[SHF_COVER_W] = shelf_len(r, w, h, "shelf.cover.w", 0, of(400000, w), 1);
-	v[SHF_COVER_H] = shelf_len(r, w, h, "shelf.cover.h", 1, of(420000, h), 1);
-	v[SHF_GAP] = shelf_len(r, w, h, "shelf.gap", 0, of(25000, w), 0);
-	v[SHF_Y] = shelf_len(r, w, h, "shelf.y", 1, SHF_AUTO, 0);
-	v[SHF_LAUNCH_DISTANCE] = shelf_len(r, w, h, "shelf.launch.distance", 1, SHF_AUTO, 0);
+	v[SHF_FRAME_W] = shelf_len(r, w, h, TK_SHELF_FRAME_W);
+	v[SHF_COVER_W] = shelf_len(r, w, h, TK_SHELF_COVER_W);
+	v[SHF_COVER_H] = shelf_len(r, w, h, TK_SHELF_COVER_H);
+	v[SHF_GAP] = shelf_len(r, w, h, TK_SHELF_GAP);
+	v[SHF_Y] = shelf_len(r, w, h, TK_SHELF_Y);
+	v[SHF_LAUNCH_DISTANCE] = shelf_len(r, w, h, TK_SHELF_LAUNCH_DISTANCE);
 	{ /* shelf.slot.y: a length, or "bottom" (on the footer at each text size) */
-		struct ent *se = size_key(r, w, h, "shelf.slot.y");
-		v[SHF_SLOT_Y] = se && !se->warned && !strcmp(se->val, "bottom") ? SHF_SLOT_BOTTOM : shelf_len(r, w, h, "shelf.slot.y", 1, SHF_AUTO, 0);
+		struct ent *se = size_key(r, w, h, KEY(SHELF_SLOT_Y));
+		v[SHF_SLOT_Y] = se && !se->warned && !strcmp(se->val, "bottom") ? SHF_SLOT_BOTTOM : shelf_len(r, w, h, TK_SHELF_SLOT_Y);
 	}
 	/* shelf.frame.h: with it, each frame fits the box frame.w x frame.h (its shape kept); else frame.w wide. */
-	const int32_t box_h = shelf_len(r, w, h, "shelf.frame.h", 1, 0, 16);
+	const int32_t box_h = shelf_len(r, w, h, TK_SHELF_FRAME_H);
 	/* shelf.cover.radius: px at the selected size, for every entry without frame.<SYS>.label.radius. */
-	const int32_t cover_radius = shelf_len(r, w, h, "shelf.cover.radius", 0, 0, 0);
+	const int32_t cover_radius = shelf_len(r, w, h, TK_SHELF_COVER_RADIUS);
 	v[SHF_FIT] = sh->fit;
 	v[SHF_ANCHOR] = sh->anchor;
 	v[SHF_MAX_ASPECT] = sh->max_aspect;
@@ -1995,7 +1940,7 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 	v[SHF_OPEN_MS] = sh->open_ms;
 	v[SHF_FLIP] = sh->flip;
 	/* The slot strips (the size section's, else the theme's): the screen's width, their shape kept. */
-	static const char *const slot_keys[3] = { "shelf.slot.back", "shelf.slot.front", "shelf.slot.plugged" };
+	static const char *const slot_keys[3] = { KEY(SHELF_SLOT_BACK), KEY(SHELF_SLOT_FRONT), KEY(SHELF_SLOT_PLUGGED) };
 	const struct tc_img *slot[3] = { NULL, NULL, NULL };
 	int slot_h[3] = { 0, 0, 0 };
 	for (int i = 0; i < 3; i++) {
@@ -2278,36 +2223,38 @@ static int build_size(struct run *r, struct sized *s)
 	t->v[THM_HOME_ART_FIT] = r->art_fit;
 	t->v[THM_HOME_CART_LABEL] = r->cart_label;
 	{ /* chrome.title_line.px: 0 the layout's */
-		struct ent *e = size_key(r, w, h, "chrome.title_line.px");
+		const struct tk_row *k = &tk_rows[TK_CHROME_TITLE_LINE_PX];
+		struct ent *e = size_key(r, w, h, k->key);
 		int v;
 		if (e && !e->warned) {
-			if (whole_number(e->val, 1, 16, &v)) bad_value(r, e, "a whole number 1..16");
+			char what[64];
+			snprintf(what, sizeof what, "a whole number %d..%d", k->lo, k->hi);
+			if (whole_number(e->val, k->lo, k->hi, &v)) bad_value(r, e, what);
 			else t->v[THM_TITLE_LINE_PX] = v;
 		}
 	}
 	{ /* the stripes across the screen: by default 4.15 at 4:3, in proportion to the screen's shape */
-		struct ent *e = size_key(r, w, h, "home.stripes.visible");
+		const struct tk_row *k = &tk_rows[TK_HOME_STRIPES_VISIBLE];
+		struct ent *e = size_key(r, w, h, k->key);
 		int64_t v;
 		t->v[THM_HOME_STRIPES_VISIBLE] = (int32_t)(((int64_t)4150000 * 3 * w + 2LL * h) / (4LL * h));
 		if (e && !e->warned) {
-			if (dec(e->val, 64000000, &v) || v < 250000) bad_value(r, e, "stripes 0.25..64");
+			if (dec(e->val, k->hi, &v) || v < k->lo) bad_value(r, e, k->what);
 			else t->v[THM_HOME_STRIPES_VISIBLE] = (int32_t)v;
 		}
 	}
 	const int rowv = r->view_home == HV_ROW, art = r->view_home == HV_ARTWORK;
-	for (int i = 0; i < NLENGTHS; i++) {
-		int32_t v = length_at(r, w, h, LENGTHS[i].key, LENGTHS[i].axis);
-		t->v[LENGTHS[i].v] = v != NO_VALUE ? v : of(rowv ? LENGTHS[i].row : LENGTHS[i].art, LENGTHS[i].axis ? h : w);
+	for (int i = 0; i < TK_COUNT; i++) { /* the home views' lengths */
+		if (!tk_rows[i].thm) continue;
+		int32_t v = length_at(r, w, h, i, NULL);
+		t->v[tk_rows[i].thm] = v != NO_VALUE ? v : of(tk_def(r, i), tk_rows[i].axis ? h : w);
 	}
 	/* Text roles: face, sizes (a face without a size is not used), case. */
 	int nslots = 0;
 	for (int k = 0; k < r->nfaces; k++) r->face[k].slot = 0;
 	for (int tr = 0; tr < TR_COUNT; tr++) {
-		char key[64];
-		snprintf(key, sizeof key, "font.%s.size", thm_trole_names[tr]);
-		int32_t px = length_at(r, w, h, key, 1);
-		snprintf(key, sizeof key, "font.%s.size_large", thm_trole_names[tr]);
-		int32_t pxl = length_at(r, w, h, key, 1);
+		int32_t px = length_at(r, w, h, TK_FONT_SIZE, thm_trole_names[tr]);
+		int32_t pxl = length_at(r, w, h, TK_FONT_SIZE_LARGE, thm_trole_names[tr]);
 		if (pxl == NO_VALUE) pxl = px;
 		t->v[THM_FONT_CASE + tr] = r->role_case[tr];
 		int fi = r->role_face[tr];
@@ -2345,7 +2292,7 @@ static int build_size(struct run *r, struct sized *s)
 		s->item[s->n++].b = NULL;
 	}
 	/* Background: a picture (the size section's, else the theme's) or a tile. */
-	struct ent *bp = size_key(r, w, h, "background.picture"), *bt = theme_key(r, "background.tile");
+	struct ent *bp = size_key(r, w, h, KEY(BACKGROUND_PICTURE)), *bt = theme_key(r, KEY(BACKGROUND_TILE));
 	int done = 0;
 	if (bp && !bp->warned && screen_picture(r, s, bp, THM_ITEM_BG, &done)) goto nomem;
 	if (done) t->v[THM_BG] = THM_BG_PICTURE;
@@ -2360,7 +2307,7 @@ static int build_size(struct run *r, struct sized *s)
 			t->v[THM_BG] = THM_BG_TILE;
 		}
 	}
-	struct ent *hb = size_key(r, w, h, "home.background.picture");
+	struct ent *hb = size_key(r, w, h, KEY(HOME_BACKGROUND_PICTURE));
 	if (hb && !hb->warned && (rowv || art)) {
 		if (screen_picture(r, s, hb, THM_ITEM_HOME_BG, &done)) goto nomem;
 		t->v[THM_HOME_BG] = done;
@@ -2375,8 +2322,7 @@ static int build_size(struct run *r, struct sized *s)
 				char key[64], name[TP_NAME];
 				if (art) {
 					int bw = t->v[THM_HOME_LOGO_W], bh = t->v[THM_HOME_LOGO_H];
-					snprintf(key, sizeof key, "home.art.%s", sys);
-					struct ent *e = theme_key(r, key);
+					struct ent *e = theme_key(r, tk_key(TK_HOME_ART, sys, key, sizeof key));
 					const struct tc_img *src = e && !e->warned ? picture(r, e->val, e->line, e->key) : NULL;
 					struct tc_img img;
 					if (src) {
@@ -2386,8 +2332,7 @@ static int build_size(struct run *r, struct sized *s)
 						if (add_img(s, name, &img)) goto nomem;
 						tc_img_free(&img);
 					}
-					snprintf(key, sizeof key, "home.logo.%s", sys);
-					e = theme_key(r, key);
+					e = theme_key(r, tk_key(TK_HOME_LOGO, sys, key, sizeof key));
 					src = e && !e->warned ? picture(r, e->val, e->line, e->key) : NULL;
 					if (src && bw > 0 && bh > 0) {
 						if (place(src, bw, bh, 0, 0, 255, &img)) goto nomem;
@@ -2396,8 +2341,7 @@ static int build_size(struct run *r, struct sized *s)
 						tc_img_free(&img);
 					}
 				} else if (rowv) {
-					snprintf(key, sizeof key, "icon.%s", sys);
-					struct ent *e = theme_key(r, key);
+					struct ent *e = theme_key(r, tk_key(TK_ICON, sys, key, sizeof key));
 					const struct tc_img *src = e && !e->warned ? picture(r, e->val, e->line, e->key) : NULL;
 					static const int sizes[2] = { THM_HOME_ICON_SIZE_SELECTED, THM_HOME_ICON_SIZE };
 					static const char *const names[2] = { THM_ITEM_ICON_SEL, THM_ITEM_ICON };
@@ -2490,9 +2434,11 @@ static int build_size(struct run *r, struct sized *s)
 	s->item[0].b = vb;
 	s->item[0].len = THM_BYTES;
 	struct buf m = { 0 };
+	int nc = on_off(r, TK_THEME_NONCOMMERCIAL);
+	if (nc < 0) nc = strstr(text_of(r, TK_THEME_LICENCE, ""), "-NC") != NULL;
 	buf_printf(&m, "format=%d\nid=%s\nname=%s\nversion=%s\nauthor=%s\nlicence=%s\nnoncommercial=%d\n", FORMAT, r->id,
-	           text_of(r, "theme.name", r->id), text_of(r, "theme.version", "1"), text_of(r, "theme.author", ""),
-	           text_of(r, "theme.licence", "unknown"), on_off(r, "theme.noncommercial", strstr(text_of(r, "theme.licence", ""), "-NC") != NULL));
+	           text_of(r, TK_THEME_NAME, r->id), text_of(r, TK_THEME_VERSION, "1"), text_of(r, TK_THEME_AUTHOR, ""),
+	           text_of(r, TK_THEME_LICENCE, "unknown"), nc);
 	buf_printf(&m, "view.home=%s used=%s@1\nview.games=%s used=%s@1\nsize=%dx%d\nconverter=ppthemec %s\n", r->view_home_word,
 	           thm_home_views[r->view_home], r->view_games_word, thm_games_views[r->view_games], w, h, TC_VERSION);
 	s->item[1].b = (uint8_t *)m.b;
@@ -2650,8 +2596,7 @@ static void art_coverage(struct run *r)
 	for (int k = 0; k < r->nsys + 1; k++) {
 		const char *sys = k < r->nsys ? r->sys[k] : THM_SETTINGS_KEY;
 		char key[64];
-		snprintf(key, sizeof key, r->view_home == HV_ARTWORK ? "home.art.%s" : "icon.%s", sys);
-		struct ent *e = theme_key(r, key);
+		struct ent *e = theme_key(r, tk_key(r->view_home == HV_ARTWORK ? TK_HOME_ART : TK_ICON, sys, key, sizeof key));
 		if (e && !e->warned && picture(r, e->val, e->line, e->key)) continue;
 		size_t at = strlen(missing);
 		snprintf(missing + at, sizeof missing - at, "%s%s", n++ ? " " : "", sys);
@@ -2728,7 +2673,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	parse(r, r->text, len);
 	check_keys(r);
 	{ /* format */
-		struct ent *e = theme_key(r, "format");
+		struct ent *e = theme_key(r, KEY(FORMAT));
 		int f = FORMAT;
 		if (e && whole_number(e->val, 1, 1000000, &f)) bad_value(r, e, "a whole number");
 		else if (e && f > FORMAT) refuse(r, "format %d needs a newer PaperPlane (this converter reads format %d)", f, FORMAT);
@@ -2737,10 +2682,10 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	if (!r->refused) {
 		theme_values(r);
 		/* Theme information. */
-		struct ent *e = theme_key(r, "theme.name");
+		struct ent *e = theme_key(r, KEY(THEME_NAME));
 		if (e && tc_utf8_cols(e->val) > 24) warn(r, e->line, "theme.name: over 24 characters (Settings cuts it)");
-		const char *author = text_of(r, "theme.author", NULL), *licence = text_of(r, "theme.licence", NULL);
-		const char *lfile = text_of(r, "theme.licence_file", NULL);
+		const char *author = text_of(r, TK_THEME_AUTHOR, NULL), *licence = text_of(r, TK_THEME_LICENCE, NULL);
+		const char *lfile = text_of(r, TK_THEME_LICENCE_FILE, NULL);
 		if (!author || !licence) {
 			if (o->strict) refuse(r, "theme.author and theme.licence are required");
 			else warn(r, 0, "no %s", !author ? "theme.author" : "theme.licence");
@@ -2753,7 +2698,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		check_roles(r);
 		art_coverage(r);
 		/* Pictures under every screen: the whole picture or tile, after dim, with each text colour. */
-		struct ent *bt = theme_key(r, "background.tile");
+		struct ent *bt = theme_key(r, KEY(BACKGROUND_TILE));
 		if (bt && !bt->warned) {
 			const struct tc_img *src = picture(r, bt->val, bt->line, bt->key);
 			struct tc_img img;
@@ -2791,7 +2736,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		if (ok) { /* the background picture under every screen: readability after dim */
 			for (int k = 0; k < s->n && !r->refused; k++)
 				if (!strcmp(s->item[k].name, THM_ITEM_BG) && s->t.v[THM_BG] == THM_BG_PICTURE) {
-					struct ent *bp = size_key(r, s->w, s->h, "background.picture");
+					struct ent *bp = size_key(r, s->w, s->h, KEY(BACKGROUND_PICTURE));
 					const struct tc_img *src = picture(r, bp->val, bp->line, bp->key);
 					struct tc_img img;
 					if (src && (src->w == s->w && src->h == s->h ? tc_img_copy(src, &img) : place(src, s->w, s->h, 1, r->bg_nearest, 255, &img)) == 0) {
@@ -2846,7 +2791,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		code = TC_REFUSED;
 	}
 	if (code == TC_BUILT && o->copy_texts) {
-		const char *names[2] = { "theme.txt", text_of(r, "theme.licence_file", NULL) };
+		const char *names[2] = { "theme.txt", text_of(r, TK_THEME_LICENCE_FILE, NULL) };
 		for (int i = 0; i < 2; i++) {
 			if (!names[i]) continue;
 			uint8_t *b = i ? read_rel(r, names[i], MAX_TEXT * 16, &len, why, sizeof why) : (uint8_t *)r->text;
@@ -2904,4 +2849,246 @@ int tc_picture(const char *in, const char *out, int maxw, int maxh, int amul)
 	free(z);
 	tc_img_free(&img);
 	return rc;
+}
+
+/* ------------------------------------------------------------------------------------- the reference --- */
+
+static void json_str(const char *s)
+{
+	putchar('"');
+	for (; s && *s; s++) {
+		const unsigned char c = (unsigned char)*s;
+		if (c == '"' || c == '\\') printf("\\%c", c);
+		else if (c < 0x20) printf("\\u%04x", c);
+		else putchar(c);
+	}
+	putchar('"');
+}
+
+/* millionths as a decimal, trailing zeros dropped ("0.5", "1.8", "4"). */
+static const char *dec_text(int32_t m, char *buf, size_t len)
+{
+	snprintf(buf, len, "%d.%06d", m / 1000000, m % 1000000);
+	char *e = buf + strlen(buf);
+	while (e[-1] == '0') *--e = 0;
+	if (e[-1] == '.') e[-1] = 0;
+	return buf;
+}
+
+/* A value of the row's type as theme.txt writes it. */
+static const char *value_text(const struct tk_row *k, int32_t v, char *buf, size_t len)
+{
+	switch (k->type) {
+	case TT_WORD: case TT_OTHER: return k->words && v >= 0 && v < k->nwords ? k->words[v] : k->type == TT_OTHER ? dec_text(v, buf, len) : "";
+	case TT_VIEW: snprintf(buf, len, "%s@1", k->words[v]); return buf;
+	case TT_ONOFF: return v ? "on" : "off";
+	case TT_WHOLE: case TT_MS: snprintf(buf, len, "%d", v); return buf;
+	default: return dec_text(v, buf, len); /* decimals, opacities, lengths (a share of the side) */
+	}
+}
+
+static const char *const TYPE_NAMES[TT_COUNT] = { "text", "path", "colour", "word", "on/off", "whole number", "decimal", "opacity",
+                                                   "length", "milliseconds", "view", "other" };
+static const char *const VIEW_NAMES[] = { "list@1", "grid@1", "artwork@1", "row@1", "list-preview@1", "shelf@1", "flip", "all" };
+
+/* What the key takes, in words: its range, words or form. */
+static const char *range_text(const struct tk_row *k, char *buf, size_t len)
+{
+	char a[32], b[32];
+	size_t at = 0;
+	buf[0] = 0;
+	switch (k->type) {
+	case TT_WHOLE: case TT_MS: snprintf(buf, len, "%d..%d", k->lo, k->hi); break;
+	case TT_DECIMAL: snprintf(buf, len, "%s..%s", dec_text(k->lo, a, sizeof a), dec_text(k->hi, b, sizeof b)); break;
+	case TT_OPACITY: snprintf(buf, len, "0..1"); break;
+	case TT_COLOUR: snprintf(buf, len, "rrggbb"); break;
+	case TT_ONOFF: snprintf(buf, len, "on, off"); break;
+	case TT_LENGTH:
+		snprintf(buf, len, "52px, or a share of the screen's %s", k->axis ? "height" : "width");
+		if (k->lo > 0) snprintf(buf + strlen(buf), len - strlen(buf), "; at least %d px", k->lo);
+		break;
+	case TT_WORD: case TT_VIEW:
+		for (int i = 0; i < k->nwords && at < len; i++)
+			at += (size_t)snprintf(buf + at, len - at, "%s%s%s", i ? ", " : "", k->words[i], k->type == TT_VIEW ? "@1" : "");
+		break;
+	case TT_OTHER: snprintf(buf, len, "%s", k->what); break;
+	default: break;
+	}
+	return buf;
+}
+
+/* The default as the reference prints it: its text, the home views' own, or the value; "" for none. */
+static const char *default_text(const struct tk_row *k, char *buf, size_t len)
+{
+	char v[32];
+	if (k->dtext) return k->dtext;
+	if (k->byview) {
+		size_t at = 0;
+		int first = -1, same = 1;
+		buf[0] = 0;
+		for (int i = 0; i < HV_COUNT; i++) /* the home views the key changes */
+			if (k->views & (1 << i)) {
+				if (first < 0) first = i;
+				else if (k->vdef[i] != k->vdef[first]) same = 0;
+			}
+		if (same) return value_text(k, k->vdef[first < 0 ? 0 : first], buf, len);
+		for (int i = 0; i < HV_COUNT && at < len; i++)
+			if (k->views & (1 << i))
+				at += (size_t)snprintf(buf + at, len - at, "%s%s %s", at ? ", " : "", thm_home_views[i], value_text(k, k->vdef[i], v, sizeof v));
+		return buf;
+	}
+	return k->def < 0 ? "" : value_text(k, k->def, buf, len);
+}
+
+static const char *const KIND_NAMES[] = { "", "theme", "size", "both" };
+
+static const struct { const char *name, *values; } PLACEHOLDERS[] = {
+	{ "SYS", "a system's key (--systems), _default (a system without its own) or _settings (the Settings entry)" },
+	{ "KEY", "a system's key (--systems), _default (a system without its own) or _folder (folders)" },
+	{ "role", NULL }, /* the colour roles, listed */
+	{ "trole", NULL }, /* the text roles, listed */
+	{ "face", "a face's name: 1-23 of a-z 0-9 \"-\", not body or cjk" },
+	{ "N", "1..999" },
+};
+
+static void keys_json(void)
+{
+	char a[600], b[600];
+	printf("{\"converter\": \"ppthemec %s\", \"format\": %d,\n \"placeholders\": {", TC_VERSION, FORMAT);
+	for (size_t i = 0; i < sizeof PLACEHOLDERS / sizeof PLACEHOLDERS[0]; i++) {
+		printf("%s\n  ", i ? "," : "");
+		json_str(PLACEHOLDERS[i].name);
+		printf(": ");
+		if (PLACEHOLDERS[i].values) json_str(PLACEHOLDERS[i].values);
+		else {
+			const int roles = !strcmp(PLACEHOLDERS[i].name, "role");
+			const int n = roles ? PP_ROLE_COUNT : TR_COUNT;
+			printf("[");
+			for (int k = 0; k < n; k++) {
+				printf("%s", k ? ", " : "");
+				json_str(roles ? pp_role_names[k] : thm_trole_names[k]);
+			}
+			printf("]");
+		}
+	}
+	printf("},\n \"keys\": [");
+	for (int i = 0; i < TK_COUNT; i++) {
+		const struct tk_row *k = &tk_rows[i];
+		printf("%s\n  {\"key\": ", i ? "," : "");
+		json_str(k->key);
+		printf(", \"group\": ");
+		json_str(tk_group_names[k->group]);
+		printf(", \"per\": \"%s\", \"type\": \"%s\", \"values\": ", KIND_NAMES[k->kind], TYPE_NAMES[k->type]);
+		json_str(range_text(k, a, sizeof a));
+		printf(", \"words\": [");
+		for (int w = 0; w < k->nwords; w++) {
+			printf("%s", w ? ", " : "");
+			json_str(k->words[w]);
+		}
+		printf("], \"default\": ");
+		json_str(default_text(k, b, sizeof b));
+		printf(", \"views\": [");
+		for (int v = 0, n = 0; v < (int)(sizeof VIEW_NAMES / sizeof VIEW_NAMES[0]); v++)
+			if (k->views & (1 << v)) {
+				printf("%s", n++ ? ", " : "");
+				json_str(VIEW_NAMES[v]);
+			}
+		printf("], \"meaning\": ");
+		json_str(k->meaning);
+		printf("}");
+	}
+	printf("\n]}\n");
+}
+
+/* A Markdown table cell: "|" escaped. */
+static void md_cell(const char *s)
+{
+	fputs("| ", stdout);
+	for (; s && *s; s++) {
+		if (*s == '|') putchar('\\');
+		putchar(*s);
+	}
+	putchar(' ');
+}
+
+static void keys_md(void)
+{
+	char a[600], b[600], v[200];
+	printf("Keys of theme.txt, format %d, as ppthemec %s takes them. Per: theme ([theme] only), size (also in [size WxH] "
+	       "and [shape W:H] sections) or both.\n\nPlaceholders:\n\n", FORMAT, TC_VERSION);
+	for (size_t i = 0; i < sizeof PLACEHOLDERS / sizeof PLACEHOLDERS[0]; i++) {
+		printf("- `<%s>`: ", PLACEHOLDERS[i].name);
+		if (PLACEHOLDERS[i].values) printf("%s\n", PLACEHOLDERS[i].values);
+		else {
+			const int roles = !strcmp(PLACEHOLDERS[i].name, "role");
+			const int n = roles ? PP_ROLE_COUNT : TR_COUNT;
+			for (int k = 0; k < n; k++) printf("%s`%s`", k ? ", " : "", roles ? pp_role_names[k] : thm_trole_names[k]);
+			printf("\n");
+		}
+	}
+	for (int g = 0; g < TG_COUNT; g++) {
+		printf("\n## %s\n\n| Key | Per | Type | Values | Default | Views | Meaning |\n| --- | --- | --- | --- | --- | --- | --- |\n",
+		       tk_group_names[g]);
+		for (int i = 0; i < TK_COUNT; i++) {
+			const struct tk_row *k = &tk_rows[i];
+			if (k->group != g) continue;
+			char key[80];
+			snprintf(key, sizeof key, "`%s`", k->key);
+			size_t at = 0;
+			v[0] = 0;
+			for (int w = 0; w < (int)(sizeof VIEW_NAMES / sizeof VIEW_NAMES[0]) && at < sizeof v; w++)
+				if (k->views & (1 << w)) at += (size_t)snprintf(v + at, sizeof v - at, "%s%s", at ? ", " : "", VIEW_NAMES[w]);
+			md_cell(key);
+			md_cell(KIND_NAMES[k->kind]);
+			md_cell(TYPE_NAMES[k->type]);
+			md_cell(range_text(k, a, sizeof a));
+			md_cell(default_text(k, b, sizeof b));
+			md_cell(v);
+			md_cell(k->meaning);
+			puts("|");
+		}
+	}
+}
+
+static void systems_json(void)
+{
+	static const struct { const char *key, *theme; } THEMES[] = {
+#define TK_THEME_ROW(k, t) { k, t },
+		TK_SYSTEM_THEMES(TK_THEME_ROW)
+#undef TK_THEME_ROW
+	};
+	printf("[");
+	for (int i = 0; i < pp_system_count; i++) {
+		const char *theme = NULL;
+		for (size_t k = 0; k < sizeof THEMES / sizeof THEMES[0]; k++)
+			if (!strcmp(THEMES[k].key, pp_systems[i].folder)) theme = THEMES[k].theme;
+		printf("%s\n {\"key\": ", i ? "," : "");
+		json_str(pp_systems[i].folder);
+		printf(", \"name\": ");
+		json_str(pp_systems[i].title);
+		printf(", \"theme\": ");
+		if (theme) json_str(theme);
+		else printf("null");
+		printf("}");
+	}
+	printf("\n]\n");
+}
+
+static void limits_json(void)
+{
+	printf("{\"format\": %d, \"theme_txt_bytes\": %u, \"line_bytes\": %d, \"sections\": %d, \"source_bytes\": %u, \"files\": %d,\n"
+	       " \"picture_bytes\": %u, \"picture_side\": %d, \"font_bytes\": %u, \"faces\": %d, \"faces_used\": %d,\n"
+	       " \"pack_bytes\": %u, \"pack_items\": %d, \"decoded_bytes\": %u, \"id\": \"1-32 of a-z 0-9 -\", \"name_columns\": 24}\n",
+	       FORMAT, MAX_TEXT, MAX_LINE, MAX_SECTIONS, MAX_SOURCE, MAX_FILES, MAX_PICTURE, TC_IMG_MAX_SIDE, MAX_FONT, MAX_FACES, THM_FACES,
+	       MAX_PACK, TP_MAX_ITEMS, MAX_DECODED);
+}
+
+int tc_reference(const char *what, const char *fmt)
+{
+	if (!strcmp(what, "keys") && !strcmp(fmt, "md")) keys_md();
+	else if (!strcmp(what, "keys") && !strcmp(fmt, "json")) keys_json();
+	else if (!strcmp(what, "systems") && !strcmp(fmt, "json")) systems_json();
+	else if (!strcmp(what, "limits") && !strcmp(fmt, "json")) limits_json();
+	else return TC_USAGE;
+	return fflush(stdout) ? TC_USAGE : 0;
 }

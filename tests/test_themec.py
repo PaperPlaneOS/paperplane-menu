@@ -270,6 +270,42 @@ class Converter(unittest.TestCase):
             self.assertEqual(got, self.golden[key], err)
         return code, report, out
 
+    def test_reference(self):
+        """ppthemec --keys md|json, --systems json, --limits json: the key table as Markdown (a row for every key) and
+        JSON, every system of the menu's list with its name and ES-DE theme name, the limits; anything else is a usage
+        error."""
+        def run(*args):
+            r = subprocess.run([TOOL] + list(args), capture_output=True, text=True, env=ENV)
+            return r.returncode, r.stdout
+        code, out = run("--keys", "json")
+        self.assertEqual(code, 0)
+        keys = json.loads(out)["keys"]
+        self.assertEqual(len({k["key"] for k in keys}), len(keys))
+        for k in keys:
+            self.assertIn(k["per"], ("theme", "size", "both"), k)
+            self.assertTrue(k["meaning"] and k["views"], k)
+        code, md = run("--keys", "md")
+        self.assertEqual(code, 0)
+        rows = [ln for ln in md.splitlines() if ln.startswith("| `")]
+        self.assertEqual([ln.split("`")[1] for ln in rows], [k["key"] for k in keys])
+        self.assertIn("| `chrome.border` | theme | whole number | 0..4 | 0 | all |", md)
+        self.assertIn("| `home.help.x` | size | length | 52px, or a share of the screen's width | artwork 0.5, row 0.01875 |", md)
+        code, out = run("--systems", "json")
+        self.assertEqual(code, 0)
+        systems = json.loads(out)
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import systems_list
+        self.assertEqual([s["key"] for s in systems], systems_list.chip_systems("rk3326"))
+        self.assertTrue(all(s["name"] and s["theme"] for s in systems), systems)
+        self.assertEqual(len({s["theme"] for s in systems}), len(systems))
+        self.assertEqual(systems[0], {"key": "GBA", "name": "Game Boy Advance", "theme": "gba"})
+        code, out = run("--limits", "json")
+        self.assertEqual(code, 0)
+        limits = json.loads(out)
+        self.assertEqual((limits["format"], limits["theme_txt_bytes"], limits["pack_items"]), (2, 65536, 512))
+        for bad in (("--keys", "xml"), ("--systems", "md"), ("--limits",)):
+            self.assertEqual(run(*bad)[0], 2, bad)
+
     def test_mint_derives_the_designs_colours(self):
         """DESIGN 3.8's smallest theme: everything else from Hangar or derived (4.3, 4.4)."""
         code, report, out = self.case("mint")
@@ -297,7 +333,25 @@ class Converter(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, "640x480.pack")))
 
     def test_every_key(self):
-        """Every key taken: no warning but the advisory scroll bar contrast; the values as given."""
+        """Every key of the converter's table (ppthemec --keys json) is in "every" or "every-shelf" and taken there: no
+        warning but the fallbacks listed; the values as given."""
+        r = subprocess.run([TOOL, "--keys", "json"], capture_output=True, text=True, env=ENV, check=True)
+        table = json.loads(r.stdout)
+        given = set()
+        for case in ("every", "every-shelf"):
+            with open(os.path.join(HERE, "sources", case, "theme.txt")) as fh:
+                given |= {ln.split("=")[0].strip() for ln in fh if "=" in ln and not ln.lstrip().startswith("#")}
+        names = {"SYS": r"[A-Z0-9]+|_default|_settings", "KEY": r"[A-Z0-9]+|_default|_folder", "face": r"[a-z0-9-]+",
+                 "N": r"[1-9][0-9]{0,2}", "role": "|".join(table["placeholders"]["role"]),
+                 "trole": "|".join(table["placeholders"]["trole"])}
+        for row in table["keys"]:
+            pattern = re.sub(r"<(\w+)>", lambda m: "(?:" + names[m.group(1)] + ")", re.escape(row["key"]))
+            self.assertTrue([k for k in given if re.fullmatch(pattern, k)], row["key"] + " is in neither source")
+        for role in table["placeholders"]["role"]:
+            self.assertIn("colour." + role, given)
+        code, report, _out = self.case("every-shelf")
+        self.assertEqual(code, 0, report)
+        self.assertEqual([ln for ln in report.splitlines() if ln.startswith("warning") and "Shelf: no frame for" not in ln], [])
         code, report, out = self.case("every", "--copy-texts", "--stamp")
         self.assertEqual(code, 0, report)
         self.assertEqual([ln for ln in report.splitlines() if ln.startswith("warning") and "no artwork for" not in ln], [])

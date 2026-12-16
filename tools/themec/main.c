@@ -4,6 +4,7 @@
  *   ppthemec [--size WxH]... [--strings FILE] [--cjk FONT --cjk-cps FILE] [--strict] [--report FILE]
  *            [--errors FILE] [--stamp] [--copy-texts] SRC_DIR OUT_DIR
  *   ppthemec --picture IN OUT.ppz MAXW MAXH [AMUL]
+ *   ppthemec --keys md|json | --systems json | --limits json
  *   ppthemec --version
  *
  * Exit status: 0 built (some sizes may be refused: the report says so), 1 refused, 2 a usage or file error. */
@@ -26,7 +27,8 @@ static int usage(void)
 {
 	fputs("usage: ppthemec [--size WxH]... [--strings FILE] [--cjk FONT --cjk-cps FILE] [--strict] [--report FILE]\n"
 	      "                [--errors FILE] [--stamp] [--copy-texts] SRC_DIR OUT_DIR\n"
-	      "       ppthemec --picture IN OUT.ppz MAXW MAXH [AMUL]\n", stderr);
+	      "       ppthemec --picture IN OUT.ppz MAXW MAXH [AMUL]\n"
+	      "       ppthemec --keys md|json | --systems json | --limits json\n", stderr);
 	return TC_USAGE;
 }
 
@@ -42,6 +44,10 @@ int main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "--version")) { /* the converter's format and the tree it is built from */
 		printf("ppthemec %s (%s)\n", TC_VERSION, PP_VERSION_TEXT);
 		return 0;
+	}
+	if (argc == 3 && (!strcmp(argv[1], "--keys") || !strcmp(argv[1], "--systems") || !strcmp(argv[1], "--limits"))) {
+		const int rc = tc_reference(argv[1] + 2, argv[2]); /* the key reference (themec.h) */
+		return rc == TC_USAGE ? usage() : rc;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "--picture")) {
 		if (argc != 6 && argc != 7) return usage();
