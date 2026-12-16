@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "battery.h"
+#include "carousel.h"
 #include "device_facts.h"
 #include "display.h"
 #include "cjk.h"
@@ -506,16 +507,25 @@ static void anim_end(void)
 	const int shelf = pp_ui_shelf_anim_moves(); /* or the Shelf's moves (-1: not on show) */
 	if (shelf >= 0 && !sw && !ex) moves = shelf;
 	if (pp_testlog) {
+		/* The home's per-system background faded in this run's frames (carousel.h): how many mixed, their time. */
+		unsigned bg_frames;
+		double bg_avg, bg_max;
+		const char *bg_sys;
+		char bg[96] = "";
+		cr_bg_fade_stats(&bg_frames, &bg_avg, &bg_max, &bg_sys);
+		if (bg_frames)
+			snprintf(bg, sizeof bg, " bg_fade=%u bg_mix_avg_ms=%.2f bg_mix_max_ms=%.2f%s%s", bg_frames, bg_avg, bg_max,
+			         g_anim.sys[0] ? "" : " sys=", g_anim.sys[0] ? "" : bg_sys);
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
 		const int flip = shelf >= 0 && !ex && !sw && !g_anim.open && !g_anim.close && pp_ui_shelf_flip();
 		const int zoom = !ex && !sw && (g_anim.open || g_anim.close);
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
 		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : flip ? "flip_anim" : shelf >= 0 ? "shelf_anim"
 		             : moves ? "artbook_anim" : "artbook_fadein",
-		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f%s%s", ex ? 1 : sw ? sw : moves,
+		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f%s%s%s", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0,
-		             g_anim.sys[0] ? " sys=" : "", g_anim.sys);
+		             g_anim.sys[0] ? " sys=" : "", g_anim.sys, bg);
 		if (zoom || flip) { /* each frame's drawing in the order drawn, us */
 			char each[ANIM_EACH * 8] = "";
 			size_t at = 0;

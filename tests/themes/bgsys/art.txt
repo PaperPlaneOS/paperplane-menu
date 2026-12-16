@@ -1,0 +1,26 @@
+# Per-system backgrounds on the artwork home view (a test theme; never shipped): assemble.py (beside this file) draws
+# its pictures. Every system's background under the stripes and on its game lists, found by ES-DE's names
+# (${system.theme}); background.change = fade (the artwork view's default is cut) so the fade can be timed.
+format = 2
+theme.name = Backgrounds (artwork)
+theme.version = 1
+theme.author = PaperPlane tests
+theme.licence = GPL-3.0-or-later
+theme.credits.1 = Pictures: drawn by assemble.py
+theme.description = Per-system backgrounds on the artwork home view, for testing.
+
+view.home = artwork@1
+view.games = list-preview@1
+
+colour.background = 10141c
+colour.panel = 1c2430
+colour.text = f0f2f4
+colour.text_dim = c4cad2
+colour.accent = 2b6cb0
+colour.hint_key = d8e6ff
+
+home.stripe.opacity_other = 0.5
+background.picture = art/bg/plain.png
+background.system = art/bg/${system.theme}.png
+background.dim = 0.3
+background.change = fade

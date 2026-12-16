@@ -23,6 +23,8 @@ void pp_chrome_use(const struct pp_thm *t);
 void pp_chrome_background_use(const uint32_t *px, int w, int h, int tile);
 /* 1 when a background picture or tile is in force (pp_chrome_background copies it). */
 int pp_chrome_has_picture(void);
+/* The background picture or tile in force (as pp_chrome_background_use gave it: w x h, *tile), or NULL. */
+const uint32_t *pp_chrome_picture(int *w, int *h, int *tile);
 
 /* The whole frame's first layer: the picture or tile, else the background role's colour. */
 void pp_chrome_background(void);

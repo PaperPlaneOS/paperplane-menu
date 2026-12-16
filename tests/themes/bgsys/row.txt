@@ -1,0 +1,13 @@
+# Per-system backgrounds on the row home view (added by assemble.py to the Shelf test theme, tests/themes/shelf-test):
+# every system's picture (game lists and home), the Settings entry's and Super Nintendo's own on the home only, square
+# pictures for 720x720; the home's background cross-fades with a move (background.change = fade, the row's default).
+view.home = row
+colour.hint_key = f2d2a0
+shelf.open = zoom
+shelf.flip = on
+background.system = art/bg/${system}.png
+home.background.picture.SNES = art/bg/home-snes.png
+home.background.picture._settings = art/bg/settings.png
+
+[size 720x720]
+background.system = art/bg/square/${system}.png

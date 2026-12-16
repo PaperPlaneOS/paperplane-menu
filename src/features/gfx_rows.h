@@ -23,6 +23,9 @@ void pp_row_copy_c(uint32_t *d, const uint32_t *s, int n, uint32_t top);
 void pp_row_rev_c(uint32_t *d, const uint32_t *s, int n, uint32_t top);
 /* d[i] = s[i] without its top byte: whole pixels of a picture into the frame (the same as pp_row_over with alpha 255). */
 void pp_row_opaque_c(uint32_t *d, const uint32_t *s, int n);
+/* d[i] = a[i] and b[i] mixed, b at k/255 (each channel (a (255 - k) + b k) / 255, rounded as above), top byte 0: one row
+ * of a cross-fade between two opaque pictures. d may be a or b. */
+void pp_row_mix_c(uint32_t *d, const uint32_t *a, const uint32_t *b, int n, unsigned k);
 
 #if defined(__aarch64__)
 #define PP_GFX_HAVE_NEON 1
@@ -32,6 +35,7 @@ void pp_row_glyph_neon(uint32_t *d, const uint8_t *cov, int n, uint32_t c, unsig
 void pp_row_copy_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top);
 void pp_row_rev_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top);
 void pp_row_opaque_neon(uint32_t *d, const uint32_t *s, int n);
+void pp_row_mix_neon(uint32_t *d, const uint32_t *a, const uint32_t *b, int n, unsigned k);
 #endif
 
 #if defined(PP_GFX_HAVE_NEON) && !defined(PP_HOST) && !defined(PP_GFX_C)
@@ -41,6 +45,7 @@ void pp_row_opaque_neon(uint32_t *d, const uint32_t *s, int n);
 #define pp_row_copy pp_row_copy_neon
 #define pp_row_rev pp_row_rev_neon
 #define pp_row_opaque pp_row_opaque_neon
+#define pp_row_mix pp_row_mix_neon
 #else
 #define pp_row_over pp_row_over_c
 #define pp_row_over_dim pp_row_over_dim_c
@@ -48,6 +53,7 @@ void pp_row_opaque_neon(uint32_t *d, const uint32_t *s, int n);
 #define pp_row_copy pp_row_copy_c
 #define pp_row_rev pp_row_rev_c
 #define pp_row_opaque pp_row_opaque_c
+#define pp_row_mix pp_row_mix_c
 #endif
 
 /* The whole frame to the panel, as pp_blit(s, frame, 0, pp_screen.h) writes it (display.h: the same

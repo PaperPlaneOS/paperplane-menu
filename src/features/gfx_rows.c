@@ -73,6 +73,17 @@ void pp_row_rev_c(uint32_t *d, const uint32_t *s, int n, uint32_t top)
 	for (int i = 0; i < n; i++) d[i] = s[n - 1 - i] | top;
 }
 
+void pp_row_mix_c(uint32_t *d, const uint32_t *a, const uint32_t *b, int n, unsigned k)
+{
+	const unsigned ik = 255 - k;
+	for (int i = 0; i < n; i++) {
+		const uint32_t pa = a[i], pb = b[i];
+		uint32_t r = 0;
+		for (int c = 0; c < 3; c++) r |= div255(chan(pa, c) * ik + chan(pb, c) * k) << (8 * c);
+		d[i] = r;
+	}
+}
+
 #ifdef PP_GFX_HAVE_NEON
 #include <arm_neon.h>
 
@@ -161,6 +172,20 @@ void pp_row_opaque_neon(uint32_t *d, const uint32_t *s, int n)
 	int i = 0;
 	for (; i + 4 <= n; i += 4) vst1q_u32(d + i, vandq_u32(vld1q_u32(s + i), rgb));
 	for (; i < n; i++) d[i] = s[i] & 0xFFFFFFu;
+}
+
+void pp_row_mix_neon(uint32_t *d, const uint32_t *a, const uint32_t *b, int n, unsigned k)
+{
+	const uint8x16_t kv = vdupq_n_u8((uint8_t)k), ikv = vdupq_n_u8((uint8_t)(255 - k));
+	const uint32x4_t rgb = vdupq_n_u32(0x00FFFFFFu);
+	int i = 0;
+	for (; i + 4 <= n; i += 4) {
+		const uint8x16_t av = vld1q_u8((const uint8_t *)(a + i)), bv = vld1q_u8((const uint8_t *)(b + i));
+		const uint16x8_t lo = vmlal_u8(vmull_u8(vget_low_u8(av), vget_low_u8(ikv)), vget_low_u8(bv), vget_low_u8(kv));
+		const uint16x8_t hi = vmlal_high_u8(vmull_high_u8(av, ikv), bv, kv);
+		vst1q_u32(d + i, vandq_u32(vreinterpretq_u32_u8(vcombine_u8(div255n(lo), div255n(hi))), rgb));
+	}
+	if (i < n) pp_row_mix_c(d + i, a + i, b + i, n - i, k);
 }
 
 void pp_row_rev_neon(uint32_t *d, const uint32_t *s, int n, uint32_t top)

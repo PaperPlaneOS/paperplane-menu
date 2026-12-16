@@ -78,6 +78,19 @@ const uint32_t *cr_background(int *w, int *h, int *tile);
 /* The home view's own background picture ("home/bg", the screen's size) once in, Background at Theme (asked for when
  * not yet); else NULL. Held as cr_background's. */
 const uint32_t *cr_home_background(int *w, int *h);
+/* Per-system backgrounds (themebg.h), Background at Theme. cr_system_background: the picture a game list of system key
+ * draws (home 0), or the home with entry key selected (home 1; key NULL: the Settings entry), the screen's size,
+ * 0x00RRGGBB, asked for when not in (next after the job under way); NULL when the theme gives it none here (the
+ * theme's own background applies: cr_home_background, cr_background) or it is not in yet (*waiting 1). Valid until the
+ * next call of either function. cr_system_background_ahead: the same picture read ahead, behind the rest. UI thread. */
+const uint32_t *cr_system_background(const char *key, int home, int *waiting);
+void cr_system_background_ahead(const char *key, int home);
+/* Host tests: 1 when no per-system picture is being read and (home 1) the home's last frame drew its selection's
+ * background, no fade under way. */
+int cr_bg_settled(int home);
+/* Test boots: the home's background fades drawn since the last call (frames, their mixing in ms, the system faded to
+ * last). */
+void cr_bg_fade_stats(unsigned *frames, double *avg_ms, double *max_ms, const char **sys);
 /* s in the case a text role asks for (themev2.h enum thm_trole): s itself, or its capitals in buf. */
 const char *cr_case(int trole, const char *s, char *buf, size_t len);
 /* The Shelf's values (shelfv.h) once the theme's are read, for a theme whose game-list view is the Shelf; else NULL

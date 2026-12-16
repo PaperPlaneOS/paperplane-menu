@@ -42,6 +42,7 @@ int main(void)
 	test_tdir_list();
 	test_themev2();
 	test_themev2_hangar();
+	test_themebg();
 	test_themepack();
 	test_shelfv();
 	test_shelfv_place();

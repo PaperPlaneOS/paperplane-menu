@@ -1458,6 +1458,7 @@ int pp_ui_animating(void)
 int pp_ui_anim_moves(void) { int n = g_abm.moves; g_abm.moves = 0; return n; }
 
 static int chrome_items_wanted(void);
+static const uint32_t *screen_system_background(int *waiting);
 int pp_ui_theme_settled(void)
 {
 	if (g_pick.on) /* the picker: a theme's first screen in while it is selected (picker_preload) */
@@ -1474,6 +1475,11 @@ int pp_ui_theme_settled(void)
 	if (pack_state() == CR_READY && ui.theme_known && chrome_items_wanted()) { /* the chrome's picture and title font in */
 		cr_chrome_request();
 		if (!cr_chrome_ready()) return 0;
+	}
+	if (pack_state() == CR_READY && ui.theme_known && ui.set && !ui.launching[0]) { /* per-system backgrounds in and drawn */
+		int waiting;
+		screen_system_background(&waiting);
+		if (waiting || !cr_bg_settled(art_view())) return 0;
 	}
 	if (!art_view()) return 1;
 	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
@@ -3469,10 +3475,34 @@ static int chrome_items_wanted(void)
 	return !carousel_home() || cr_shown() || !(art_view() || art_waiting());
 }
 
+/* A home entry's key for its pictures (n systems, then Settings: NULL), i going round. */
+static const char *home_entry_key(int i, int n)
+{
+	i = ((i % (n + 1)) + n + 1) % (n + 1);
+	return i < n ? pp_startup.systems[i]->sys->folder : NULL;
+}
+
+/* The per-system picture of the screen on show (carousel.h cr_system_background): on a list or grid home view's
+ * systems page the selected entry's (its neighbours' read ahead first: they never let go of the one on show), on a game
+ * list its system's; NULL for none, or not in yet (*waiting 1). */
+static const uint32_t *screen_system_background(int *waiting)
+{
+	*waiting = 0;
+	const int v = home_view(), own = !ui.settings_open && !pp_sw_active() && !g_pick.on && !g_lpick.on;
+	if (own && ui.depth == 0 && (v == HV_LIST || v == HV_GRID)) {
+		const int n = pp_ui_systems_known() ? pp_startup.n_systems : 0;
+		for (int d = -1; n && d <= 1; d += 2) cr_system_background_ahead(home_entry_key(ui.sys_sel + d, n), 1);
+		return n ? cr_system_background(home_entry_key(ui.sys_sel, n), 1, waiting) : NULL;
+	}
+	return own && ui.depth > 0 ? cr_system_background(ui.stack[0]->sys->folder, 0, waiting) : NULL;
+}
+
 /* The chrome in force (chrome.h), after roles_in_force: Hangar's (with the background role's colour) for a Hangar
  * theme, on the TV, while launching and until a theme's pack values are read; then the theme's values, its background
- * picture or tile once in (Background at Theme; on a list or grid home view's systems page its home picture where it
- * has one), and its title font once in. No pack code runs for a Hangar theme. */
+ * picture or tile once in (Background at Theme; on a list or grid home view's systems page the selected entry's own
+ * picture, else its home picture, where it has them; on a game list its system's own picture), and its title font
+ * once in. A per-system picture not in yet: the theme's own until it is (a cut). No pack code runs for a Hangar
+ * theme. */
 static void chrome_sync(void)
 {
 	const char *dir = ui.theme_known && ui.set && !ui.launching[0] ? pack_dir() : NULL;
@@ -3487,10 +3517,11 @@ static void chrome_sync(void)
 	pp_chrome_use(cr_values());
 	cr_text_size(ui.set->text_size == 1);
 	if (chrome_items_wanted()) cr_chrome_request();
-	int w = 0, h = 0, tile = 0;
-	const uint32_t *px = NULL;
-	const int v = home_view();
-	if (ui.depth == 0 && !ui.settings_open && !pp_sw_active() && !g_pick.on && !g_lpick.on && (v == HV_LIST || v == HV_GRID))
+	int w = 0, h = 0, tile = 0, waiting;
+	const uint32_t *px = screen_system_background(&waiting);
+	if (px) w = pp_screen.w, h = pp_screen.h;
+	else if (ui.depth == 0 && (home_view() == HV_LIST || home_view() == HV_GRID) && !ui.settings_open && !pp_sw_active() &&
+	         !g_pick.on && !g_lpick.on)
 		px = cr_home_background(&w, &h);
 	if (!px) px = cr_background(&w, &h, &tile);
 	pp_chrome_background_use(px, w, h, tile);

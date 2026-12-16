@@ -10440,5 +10440,89 @@ class TestShelf(Base):
         self.assertNotIn("cover_", r)
 
 
+BGSYS_THEME = os.path.join(HERE, "themes", "bgsys")  # the per-system background test themes: assemble.py --light
+
+
+class TestBgSystem(Base):
+    """Per-system backgrounds (src/features/themebg.h) in the test theme tests/themes/bgsys (assemble.py --light: Game
+    Boy Advance, Game Boy, Nintendo, Super Nintendo, PlayStation and Mega Drive have a picture, Super Nintendo another on
+    the home, the Settings entry one of its own; the row home view and the Shelf), built for this screen as a community
+    theme: the home's cross-fade with a move and its log line, the ring of decoded pictures, Background other than
+    Theme."""
+    src = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.class_tmp = tempfile.mkdtemp(prefix="pp-bgsys-test-")
+        subprocess.run([sys.executable, "-I", os.path.join(BGSYS_THEME, "assemble.py"), "--light", "--out", cls.class_tmp],
+                       check=True, capture_output=True)
+        cls.src = os.path.join(cls.class_tmp, "bgsys-row")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.class_tmp, ignore_errors=True)
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(os.access(THEMEC, os.X_OK), "run make themec")
+        dst = os.path.join(self.games, "PaperPlane", "themes", "bgsys-row")
+        shutil.copytree(self.src, dst)
+        out = os.path.join(self.games, "PaperPlane", "Cache", "Themes", "bgsys-row")
+        subprocess.run([THEMEC, "--size", "720x540", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
+        for system, ext in SYSTEMS.items():
+            touch(os.path.join(self.games, "Roms", system, "Game." + ext), b"rom")
+
+    def go(self, script, settings="", env=None):
+        settings_file(self.games, "theme=bgsys-row\n" + settings)
+        e = {"pp_testlog": "1"}
+        e.update(env or {})
+        r = self.menu.go(script, env=e, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r.stdout
+
+    def test_a_move_cross_fades_and_is_logged(self):
+        """A move to a system with another picture cross-fades the background with the move: the run's artbook_anim line
+        says how many frames mixed and the system faded to; the pictures come from the pack (bg/<n>); the table read
+        with the values."""
+        out = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\npress LEFT\nwaittheme\nquit\n")
+        self.assertIn(" artbook_file kind=bgsys name=bg/systems ok=1 entries=", out)
+        self.assertRegex(out, r" artbook_item kind=bgsys name=bg/\d+ ok=1 bytes=\d+ read_us=\d+ decode_us=\d+")
+        runs = re.findall(r" artbook_anim moves=1 .* bg_fade=(\d+) bg_mix_avg_ms=[\d.]+ bg_mix_max_ms=[\d.]+ sys=(\w+)", out)
+        self.assertEqual([s for _, s in runs], ["GBC", "GBA"], out)
+        self.assertTrue(all(int(n) >= 1 for n, _ in runs), runs)
+
+    def test_cut_draws_no_fade(self):
+        """background.change = cut: the same moves, no frame mixed (no bg_fade on their lines)."""
+        path = os.path.join(self.games, "PaperPlane", "themes", "bgsys-row", "theme.txt")
+        with open(path, "a") as fh:
+            fh.write("[theme]\nbackground.change = cut\n")
+        out = os.path.join(self.games, "PaperPlane", "Cache", "Themes", "bgsys-row")
+        subprocess.run([THEMEC, "--size", "720x540", "--stamp", "--copy-texts", os.path.dirname(path), out], check=True,
+                       capture_output=True)
+        log = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\npress LEFT\nwaittheme\nquit\n")
+        self.assertIn(" artbook_anim moves=1 ", log)
+        self.assertNotIn("bg_fade=", log)
+
+    def test_the_ring_lets_the_oldest_go(self):
+        """Round every system and back: the pictures read go past the five held (each read once while held), so the ring
+        let the least recently used go and read them again on the way back; the one on show never waited past a move
+        (no frame drew without it once it was in)."""
+        n = len(SYSTEMS) + 1
+        out = self.go("waitall\nwaittheme\n" + "press RIGHT\nwaittheme\n" * n + "press LEFT\nwaittheme\n" * n + "quit\n")
+        reads = re.findall(r" artbook_item kind=bgsys name=(bg/\d+) ok=1 ", out)
+        self.assertGreater(len(set(reads)), 5, reads)  # more pictures than slots
+        self.assertGreater(len(reads), len(set(reads)), reads)  # some read again: let go in between
+
+    def test_background_other_than_theme_drops_them(self):
+        """Settings > Background at a palette: no per-system picture is read, on the home or a game list."""
+        out = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\npress LEFT\nwaittheme\npress A\nwait\nwaitshelf\nwaittheme\nquit\n",
+                      settings="background=charcoal\n")
+        self.assertIn(" artbook_file kind=bgsys name=bg/systems ok=1 ", out)
+        self.assertNotIn(" artbook_item kind=bgsys ", out)
+        self.assertNotIn("bg_fade=", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

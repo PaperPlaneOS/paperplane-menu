@@ -1328,6 +1328,155 @@ def _cart_eject(c):
             "snap rest-after-key\nquit\n")
 
 
+# ---- per-system backgrounds (src/features/themebg.h): the test themes of tests/themes/bgsys (assembled by its
+# assemble.py --light: six systems with a picture, the rest the theme's own background) ----
+
+_bgsys_lock = threading.Lock()
+
+
+def bgsys_src(theme):
+    """A test theme's source folder (bgsys-row or bgsys-art), drawn once for each content of its inputs and shared by
+    runs side by side, as shelf_src's."""
+    inputs = [os.path.join(HERE, "themes", "bgsys", n) for n in ("assemble.py", "row.txt", "art.txt")]
+    inputs += [os.path.join(HERE, "themes", "shelf-test", n) for n in ("assemble.py", "theme.txt")]
+    inputs.append(os.path.join(ROOT, "art", "icons", "icons.py"))
+    key = hashlib.sha256()
+    for path in inputs:
+        with open(path, "rb") as fh:
+            key.update(hashlib.sha256(fh.read()).digest())
+    top = os.path.join(ROOT, "out", "layout", "bgsys")
+    here = os.path.join(top, key.hexdigest()[:16])
+    with _bgsys_lock:
+        if not os.path.isdir(here):
+            os.makedirs(top, exist_ok=True)
+            with open(top + ".lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not os.path.isdir(here):
+                    tmp = tempfile.mkdtemp(prefix=".new-", dir=top)
+                    subprocess.run([sys.executable, "-I", inputs[0], "--light", "--out", tmp], check=True, capture_output=True)
+                    os.rename(tmp, here)
+                    for old in os.listdir(top):
+                        if old != os.path.basename(here):
+                            shutil.rmtree(os.path.join(top, old), ignore_errors=True)
+    return os.path.join(here, theme)
+
+
+def bgsys_card(c, theme="bgsys-row", tid=None, home=None, more=""):
+    """A per-system background test theme as a community theme (tid: its folder; home: another view.home; more: lines
+    added to [theme]), built for this screen as the menu would have built it, saved as the theme; every system with a
+    game, the Shelf's systems' games and box art."""
+    dst = os.path.join(c.games, "PaperPlane", "themes", tid or theme)
+    shutil.copytree(bgsys_src(theme), dst)
+    if home or more:
+        path = os.path.join(dst, "theme.txt")
+        with open(path) as fh:
+            text = fh.read()
+        if home:
+            text = re.sub(r"^view\.home = .*$", "view.home = " + home, text, count=1, flags=re.M)
+        first = text.find("\n[size ")
+        text = (text[:first] + "\n" + more + text[first:]) if first >= 0 else text + more
+        with open(path, "w") as fh:
+            fh.write(text)
+    w, h = screen_wh(c)
+    out = os.path.join(c.games, "PaperPlane", "Cache", "Themes", tid or theme)
+    subprocess.run([THEMEC, "--size", f"{w}x{h}", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
+    all_systems(c)
+    for system, (games, art) in SHELF_GAMES.items():
+        c.games_in(system, *games)
+        for i, aw, ah in art:
+            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+                  cover_png(aw, ah, i + len(system)))
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+    c.settings(f"theme={tid or theme}\n")
+
+
+def bgsys_to(c, system, at=None):
+    """From the home's selection (at, default the first system) Right to system, each move's pictures in."""
+    keys = list(c.systems)
+    return "press RIGHT\nwaittheme\n" * (keys.index(system) - keys.index(at or keys[0]))
+
+
+@scene("bg-system-row")
+def _bg_system_row(c):
+    """The row home view with per-system backgrounds: Game Boy Advance's picture, Game Boy Color's none (the theme's
+    own), Super Nintendo's home picture (its game lists have another), Settings' own; Game Boy Advance's Shelf and
+    PSP's (no picture: the theme's own)."""
+    bgsys_card(c)
+    back = "press LEFT\nwaittheme\n" * (list(c.systems).index("SNES") + 1)  # from SNES round to Settings
+    return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\n" + bgsys_to(c, "SNES", "GBC") + "snap snes\n"
+            "press A\nwait\nwaitshelf\nwaittheme\nsnap snes-shelf\npress B\nwaittheme\n" + back + "snap settings-entry\n"
+            "press RIGHT\nwaittheme\npress A\nwait\nwaitshelf\nwaittheme\nsnap gba-shelf\npress B\nwaittheme\n" +
+            bgsys_to(c, "PSP") + "press A\nwait\nwaitshelf\nwaittheme\nsnap psp-shelf\nquit\n")
+
+
+@scene("bg-system-row-move")
+def _bg_system_row_move(c):
+    """A move of the row held half way (eased): Game Boy Advance's picture cross-fading into the theme's own (Game Boy
+    Color has none)."""
+    bgsys_card(c)
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + "press RIGHT\nsnap half-right\nquit\n"
+
+
+@scene("bg-system-flip")
+def _bg_system_flip(c):
+    """Flip (Settings > Game list) on Game Boy Advance's own picture."""
+    bgsys_card(c)
+    c.settings("theme=bgsys-row\ngame_list=flip\n")
+    return THEME_OPEN + "press A\nwait\nwaitshelf\nwaittheme\nsnap gba\nquit\n"
+
+
+def bgsys_open_scene(system, ms):
+    def run(c):
+        bgsys_card(c)
+        c.env["PP_OPEN_FREEZE_MS"] = str(ms)  # src/core/ui.c: the opening zoom held at that time (its covers in)
+        return THEME_OPEN + bgsys_to(c, system) + "press A\nwait\nwaitshelf\nsnap open\nquit\n"
+    run.__doc__ = (f"The row home into {system}'s Shelf, the opening zoom held at {ms} ms: "
+                   + ("one picture on both (only the carts move)" if system == "GBA" else
+                      "the home's own picture cross-fading into its game lists' (the whole screen)"))
+    return run
+
+
+scene("bg-system-open-120")(bgsys_open_scene("GBA", 120))
+scene("bg-system-open-snes-120")(bgsys_open_scene("SNES", 120))
+
+
+@scene("bg-system-art")
+def _bg_system_art(c):
+    """The artwork home view with per-system backgrounds under its stripes (ES-DE's names), Game Boy Color with none;
+    Game Boy Advance's game list (List + preview) on its picture, and Game Boy Color's on the theme's own."""
+    bgsys_card(c, "bgsys-art")
+    return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress A\nwait\nwaittheme\nsnap gbc-games\npress B\n"
+            "waittheme\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\nsnap gba-games\nquit\n")
+
+
+@scene("bg-system-art-move")
+def _bg_system_art_move(c):
+    """A move of the artwork home held half way: the background fading with it (background.change = fade)."""
+    bgsys_card(c, "bgsys-art")
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + "press RIGHT\nsnap half-right\nquit\n"
+
+
+@scene("bg-system-grid")
+def _bg_system_grid(c):
+    """The grid home view (Hangar - Grid's) on the selected system's own picture, a cut on each move: Game Boy Advance,
+    Game Boy Color (none: the theme's own), Game Boy; Settings > Background at a palette drops every picture (home and
+    game list)."""
+    bgsys_card(c, tid="bgsys-grid", home="grid@1")
+    return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress RIGHT\nwaittheme\nsnap gb\npress A\nwait\nwaitshelf\n"
+            "waittheme\nsnap gb-shelf\nquit\n")
+
+
+@scene("bg-system-plain")
+def _bg_system_plain(c):
+    """Settings > Background at a palette: no picture on the row home or a game list, the per-system ones included."""
+    bgsys_card(c)
+    c.settings("theme=bgsys-row\nbackground=charcoal\n")
+    return THEME_OPEN + "snap home\npress A\nwait\nwaitshelf\nwaittheme\nsnap gba-shelf\nquit\n"
+
+
 @scene("pixel")
 def _pixel(c):
     """Pixel (the row layout): at rest, Right, round the start to Settings (the theme's own icon), SG-1000 (the menu's

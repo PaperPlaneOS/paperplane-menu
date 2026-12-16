@@ -50,6 +50,14 @@ void pp_chrome_background_use(const uint32_t *px, int w, int h, int tile)
 
 int pp_chrome_has_picture(void) { return g_bg != NULL; }
 
+const uint32_t *pp_chrome_picture(int *w, int *h, int *tile)
+{
+	*w = g_bg_w;
+	*h = g_bg_h;
+	*tile = g_bg_tile;
+	return g_bg;
+}
+
 /* Row y's pixels x .. x + w - 1 of the background into d (all inside the screen). */
 static void bg_span(pp_px *d, int x, int y, int w)
 {

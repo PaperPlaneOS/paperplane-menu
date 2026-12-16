@@ -17,15 +17,18 @@
 #include <string.h>
 #include <time.h>
 
+#include "bands.h"
 #include "carousel.h"
 #include "chrome.h"
 #include "covers.h"
 #include "draw.h"
 #include "gfx.h"
+#include "gfx_rows.h"
 #include "hints.h"
 #include "lang.h"
 #include "testlog.h"
 #include "shelfv.h"
+#include "themebg.h"
 #include "themepack.h"
 #include "ui_colours.h"
 
@@ -91,6 +94,18 @@ static struct named {
 } g_named[MAX_NAMED];
 static int g_n_named; /* UI thread only */
 static int g_plain; /* Background is not Theme: no background picture (cr_plain_background). UI thread only */
+/* Per-system backgrounds (themebg.h): the table, read with the values (g_tb_ok 0: none, or refused), and the ring of
+ * decoded pictures, TBG_HELD slots, each read when first asked for (pic, set by the UI thread before the job is queued)
+ * and let go only by the UI thread, least recently used first, never while pinned (on show or fading out). */
+static struct tbg g_tb;
+static int g_tb_ok;
+static struct bgslot {
+	struct tbg_slot s;   /* s.ready is the UI thread's copy of state == S_READY, for tbg_ring_slot */
+	atomic_int state;
+	struct pp_img img;   /* the screen's size, each pixel's top byte 0; NULL px: missing */
+} g_bgs[TBG_HELD];
+static uint64_t g_bg_tick;
+static void bg_close(void);
 
 static char g_dir[512] = "";
 static void (*g_wake)(void);
@@ -100,7 +115,8 @@ static int g_large;
 #define JOB_VALUES (-1)
 #define PIC_JOB(p) (MAX_KEYS + MAX_FONTS + (p))
 #define NAMED_JOB(k) (MAX_KEYS + MAX_FONTS + PIC_COUNT + (k))
-#define QMAX (MAX_KEYS + MAX_FONTS + PIC_COUNT + MAX_NAMED + 1)
+#define BGS_JOB(k) (NAMED_JOB(MAX_NAMED) + (k))
+#define QMAX (MAX_KEYS + MAX_FONTS + PIC_COUNT + MAX_NAMED + TBG_HELD + 1)
 static int g_q[QMAX], g_qlen, g_qhead;
 static int g_busy; /* the loader is on a job (g_qlock) */
 static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
@@ -171,6 +187,15 @@ static void load_values(void)
 		if (!b) snprintf(g_shelf_why, sizeof g_shelf_why, "shelf: none in the pack");
 		g_shelf_ok = b && shf_decode(&g_shelf, b, it->len, g_shelf_why, sizeof g_shelf_why) == 0;
 		free(b);
+	}
+	g_tb_ok = 0;
+	const struct tp_item *bi = ok ? tp_find(&g_pack, TBG_ITEM) : NULL;
+	if (bi) { /* per-system backgrounds; refused: the theme's single background everywhere */
+		uint8_t *b = tp_read(&g_pack, bi);
+		char tw[100];
+		g_tb_ok = b && tbg_decode(&g_tb, b, bi->len, tw, sizeof tw) == 0;
+		free(b);
+		if (pp_testlog) pp_log_event("artbook_file", "kind=bgsys name=%s ok=%d entries=%d pictures=%d", TBG_ITEM, g_tb_ok, g_tb.n, g_tb.npics);
 	}
 	g_theme_us = now_us() - t0;
 	atomic_store_explicit(&g_state, ok ? CR_READY : CR_REFUSED, memory_order_release);
@@ -289,6 +314,16 @@ static void run_job(int j)
 		load_entry(&g_ent[j]);
 		g_ent[j].ready_ms = now_ms();
 		atomic_store_explicit(&g_ent[j].state, S_READY, memory_order_release);
+	} else if (j >= BGS_JOB(0)) {
+		struct bgslot *b = &g_bgs[j - BGS_JOB(0)];
+		char name[TP_NAME];
+		snprintf(name, sizeof name, TBG_ITEM_PIC, b->s.pic);
+		load_item("bgsys", name, name, img_from, &b->img);
+		if (b->img.px && (b->img.w != pp_screen.w || b->img.h != pp_screen.h || !b->img.opaque)) pp_img_free(&b->img); /* not the screen's */
+		const size_t n = (size_t)b->img.w * (size_t)b->img.h;
+		for (size_t i = 0; b->img.px && i < n; i++) b->img.px[i] &= 0xFFFFFFu;
+		atomic_fetch_add(&g_held, img_bytes(&b->img));
+		atomic_store_explicit(&b->state, S_READY, memory_order_release);
 	} else if (j >= NAMED_JOB(0)) {
 		struct named *k = &g_named[j - NAMED_JOB(0)];
 		if (!shelf_side(k, j - NAMED_JOB(0))) load_item("picture", k->name, k->name, img_from, &k->img);
@@ -389,6 +424,7 @@ void cr_close(void)
 	g_n_named = 0;
 	g_shelf_ok = 0;
 	memset(&g_shelf, 0, sizeof g_shelf);
+	bg_close();
 	tp_close(&g_pack);
 	memset(&g_t, 0, sizeof g_t);
 	g_pack_ok = g_values_ok = 0;
@@ -722,9 +758,12 @@ size_t cr_label(const char *key, struct pp_img *small, struct pp_img *big, int f
 	return held;
 }
 
+static int bg_fading(void);
+
 int cr_fading(void)
 {
 	if (!ready_theme() || !g_shown) return 0; /* before the first screen is up nothing is drawn to fade */
+	if (bg_fading()) return 1;
 	const int ms = g_t.v[THM_FADE_IN_MS];
 	if (ms <= 0) return 0;
 	for (int i = 0; i < g_n_ent; i++) /* not drawn whole yet: the last frame was before its fade's end */
@@ -1048,6 +1087,8 @@ static void background(void)
 	else for (size_t i = 0; i < px; i++) pp_frame[i] = bg;
 }
 
+static void bg_frame(const struct cr_item *it, int n, int sel, const struct cr_move *mv);
+
 /* The status role's font is in (or the role is in the menu's own font). */
 static int status_font_in(void) { return !thm_face(&g_t, TR_HOME_STATUS)[0] || font(TR_HOME_STATUS); }
 
@@ -1083,7 +1124,8 @@ void cr_draw(const struct cr_item *it, int n, int sel, const struct cr_move *mv,
 		if (pp_testlog) pp_log_event("artbook_visible", "after_open_ms=%llu entries_in=%d of=%d instant=%d",
 		                             (unsigned long long)(now_ms() - g_open_ms), now_in, g_n_ent, g_instant);
 	}
-	background();
+	if (g_tb_ok && !g_plain) bg_frame(it, n, sel, mv);
+	else background();
 	void (*pictures)(const struct cr_item *, int, int, int, float) = row_layout() ? row : carousel;
 	void (*words)(const struct cr_item *, int) = row_layout() ? name_count : info;
 	if (mv) { /* the pictures, still this far from rest; the old words out, the new in */
@@ -1316,4 +1358,315 @@ const struct pp_img *cr_picture(const char *name, int *in, uint64_t *ready_ms)
 	*in = k->img.px ? 1 : -1;
 	if (ready_ms) *ready_ms = k->ready_ms;
 	return k->img.px ? &k->img : NULL;
+}
+
+/* ---- per-system backgrounds (themebg.h) ---- */
+
+/* What a home entry or a game list draws under it, by number: a per-system picture (1..), the theme's single
+ * background (picture, tile or the background role's colour: BG_SINGLE), the home view's own picture (BG_HOME), or
+ * the fade buffer (BG_BUF, the fade's own). */
+#define BG_SINGLE 0
+#define BG_HOME (-1)
+#define BG_BUF (-2)
+#define BG_NONE (-3)
+/* The fade's rows go in this many parts at once on the cores (bands.h). */
+#define BG_PARTS 8
+
+/* key's picture on the home (home 1: home.background.* first, then the home view's own picture) or on its game lists;
+ * Background other than Theme: the single one (which then is the colour). */
+static int bg_id(const char *key, int home)
+{
+	if (!g_tb_ok || g_plain) return BG_SINGLE;
+	const struct tbg_entry *e = tbg_find(&g_tb, key ? key : THM_SETTINGS_KEY);
+	if (home && e && e->home) return e->home;
+	if (home && g_t.v[THM_HOME_BG]) return BG_HOME;
+	return e ? e->games : BG_SINGLE;
+}
+
+/* The slot of picture pic, asked for now (front: next after the job under way, else at the queue's end) when it is
+ * not held or being read: a free slot, else the least recently used picture let go (tbg_ring_slot); NULL when every
+ * slot is being read or pinned. Counts as a use. UI thread. */
+static struct bgslot *bg_ask(int pic, int front)
+{
+	struct tbg_slot s[TBG_HELD];
+	for (int i = 0; i < TBG_HELD; i++) {
+		s[i] = g_bgs[i].s;
+		s[i].ready = atomic_load_explicit(&g_bgs[i].state, memory_order_acquire) == S_READY;
+	}
+	const int k = tbg_ring_slot(s, TBG_HELD, pic);
+	if (k < 0) return NULL;
+	struct bgslot *b = &g_bgs[k];
+	b->s.used = ++g_bg_tick;
+	if (b->s.pic == pic) return b;
+	if (b->s.pic) { /* let go: read and not pinned */
+		atomic_fetch_sub(&g_held, img_bytes(&b->img));
+		pp_img_free(&b->img);
+	}
+	b->s.pic = pic;
+	atomic_store(&b->state, S_QUEUED);
+	queue_at(BGS_JOB(k), front);
+	return b;
+}
+
+/* Picture pic's pixels once read (asked for when not), else NULL (*in 0 being read, -1 missing). */
+static const uint32_t *bg_pixels(int pic, int front, int *in)
+{
+	struct bgslot *b = bg_ask(pic, front);
+	*in = 0;
+	if (!b || atomic_load_explicit(&b->state, memory_order_acquire) != S_READY) return NULL;
+	*in = b->img.px ? 1 : -1;
+	return b->img.px;
+}
+
+const uint32_t *cr_system_background(const char *key, int home, int *waiting)
+{
+	*waiting = 0;
+	if (!ready_theme()) return NULL;
+	const int id = bg_id(key, home);
+	if (id <= 0) return NULL;
+	int in;
+	const uint32_t *px = bg_pixels(id, 1, &in);
+	*waiting = in == 0;
+	return px;
+}
+
+void cr_system_background_ahead(const char *key, int home)
+{
+	if (!ready_theme()) return;
+	const int id = bg_id(key, home);
+	int in;
+	if (id > 0) bg_pixels(id, 0, &in);
+}
+
+/* A layer of the background: a picture of the screen's size, a tile from the top left, or a colour. */
+struct layer { const uint32_t *px; int w, h, tile; pp_px c; };
+
+/* The home's fade between two backgrounds, with a move (by_move: as the move's easing, the move held part way held
+ * too) or over fade_in_ms (a picture that came in after its move). A move that comes while a fade is under way copies
+ * the fade as it is into the buffer, and the next fade starts from there. UI thread. */
+static struct {
+	int set;              /* the first frame with the table drawn */
+	int to, from;         /* the backgrounds (BG_*, or a picture), from only while active */
+	int active, by_move;
+	float k;              /* the share of to */
+	uint64_t t0;          /* a timed fade's start */
+	int sel;              /* the selection at the last frame */
+	int want;             /* its background, drawn or not yet in */
+	int moved;            /* a move came since the pack opened: a late picture fades in, not cut */
+	int want_late;        /* test boots: the picture wanted but not in yet, and since when */
+	uint64_t want_since;
+	unsigned frames;      /* test boots: frames that mixed, their mixing time, and the system faded to */
+	uint64_t mix_sum, mix_max;
+	char sys[TBG_KEY];
+} g_bf;
+static uint32_t *g_bf_buf; /* the screen's size: a fade copied as it was when a move came */
+
+static int bg_fading(void) { return g_tb_ok && g_bf.active && !g_bf.by_move; }
+
+/* The layer for a background; 0 when it is a per-system picture not in yet. */
+static int layer_of(int id, struct layer *l, int front)
+{
+	memset(l, 0, sizeof *l);
+	l->c = ROLE.background;
+	if (id > 0) {
+		int in;
+		l->px = bg_pixels(id, front, &in);
+		if (in < 0) return layer_of(BG_SINGLE, l, front); /* missing or damaged: the theme's single background */
+		l->w = pp_screen.w, l->h = pp_screen.h;
+		return l->px != NULL;
+	}
+	if (id == BG_BUF) {
+		l->px = g_bf_buf, l->w = pp_screen.w, l->h = pp_screen.h;
+		return 1;
+	}
+	if (id == BG_HOME) { /* the home view's own picture once in, else the colour (background()) */
+		const struct pp_img *p = &g_pic[PIC_HOME_BG];
+		if (atomic_load_explicit(&g_pic_state[PIC_HOME_BG], memory_order_acquire) == S_READY && p->px && p->w == pp_screen.w &&
+		    p->h == pp_screen.h)
+			l->px = p->px, l->w = p->w, l->h = p->h;
+		return 1;
+	}
+	if (!g_plain && !g_t.v[THM_HOME_BG]) l->px = pp_chrome_picture(&l->w, &l->h, &l->tile); /* the theme's own, as chrome draws it */
+	return 1;
+}
+
+/* Row y of a layer: the picture's own row, or the tile's or the colour's in tmp (the screen's width). */
+static const uint32_t *layer_row(const struct layer *l, int y, uint32_t *tmp)
+{
+	const int W = pp_screen.w;
+	if (l->px && !l->tile) return l->px + (size_t)y * (size_t)l->w;
+	if (l->px) {
+		const uint32_t *row = l->px + (size_t)(y % l->h) * (size_t)l->w;
+		for (int x = 0; x < W;) {
+			const int n = l->w < W - x ? l->w : W - x;
+			memcpy(tmp + x, row, (size_t)n * sizeof *tmp);
+			x += n;
+		}
+		return tmp;
+	}
+	for (int x = 0; x < W; x++) tmp[x] = l->c;
+	return tmp;
+}
+
+/* The two layers mixed into dst (the screen's size), b at k/255: parts of the rows at once on the cores. */
+struct mix_job { const struct layer *a, *b; uint32_t *dst; unsigned k; uint32_t *tmp; };
+
+static void mix_part(void *arg, int part)
+{
+	const struct mix_job *j = arg;
+	const int W = pp_screen.w, H = pp_screen.h, y0 = H * part / BG_PARTS, y1 = H * (part + 1) / BG_PARTS;
+	uint32_t *ta = j->tmp + (size_t)part * 2 * (size_t)W, *tb = ta + W;
+	for (int y = y0; y < y1; y++)
+		pp_row_mix(j->dst + (size_t)y * (size_t)W, layer_row(j->a, y, ta), layer_row(j->b, y, tb), W, j->k);
+}
+
+static void mix(const struct layer *a, const struct layer *b, unsigned k, uint32_t *dst)
+{
+	static uint32_t *tmp;
+	static int tmp_w;
+	if (tmp_w != pp_screen.w) { /* two rows a part for tiles and colours */
+		free(tmp);
+		tmp = malloc((size_t)pp_screen.w * 2 * BG_PARTS * sizeof *tmp);
+		tmp_w = tmp ? pp_screen.w : 0;
+	}
+	if (!tmp) { /* no memory: the fade's end at once (a tile as its colour) */
+		const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
+		if (b->px && !b->tile) memcpy(dst, b->px, px * sizeof *dst);
+		else for (size_t i = 0; i < px; i++) dst[i] = b->c;
+		return;
+	}
+	struct mix_job j = { a, b, dst, k, tmp };
+	bands_run(mix_part, &j, BG_PARTS);
+}
+
+/* One layer as the whole frame. */
+static void draw_layer(const struct layer *l)
+{
+	const size_t px = (size_t)pp_screen.w * (size_t)pp_screen.h;
+	if (l->tile) pp_chrome_background(); /* the theme's tile (the only one), as every screen draws it */
+	else if (l->px) memcpy(pp_frame, l->px, px * sizeof *pp_frame);
+	else if (!l->c) memset(pp_frame, 0, px * sizeof *pp_frame);
+	else for (size_t i = 0; i < px; i++) pp_frame[i] = l->c;
+}
+
+/* A fade from what is on show now to `to`: when one is under way, it is copied as it is into the buffer first. */
+static void bg_start(int to, int by_move)
+{
+	if (g_bf.active) {
+		struct layer a, b;
+		if (!g_bf_buf) g_bf_buf = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *g_bf_buf);
+		if (g_bf_buf && layer_of(g_bf.from, &a, 0) && layer_of(g_bf.to, &b, 0)) {
+			mix(&a, &b, (unsigned)(g_bf.k * 255 + 0.5f), g_bf_buf);
+			g_bf.from = BG_BUF;
+		} else {
+			g_bf.from = g_bf.to; /* no memory: from the old picture again */
+		}
+	} else {
+		g_bf.from = g_bf.to;
+	}
+	g_bf.to = to;
+	g_bf.active = 1;
+	g_bf.by_move = by_move;
+	g_bf.k = 0;
+	g_bf.t0 = now_ms();
+}
+
+/* The home's background with it[sel] selected: its picture (asked for first), cut or faded to as background.change
+ * says when the selection's changes it; until a picture is in, the one on show stays. At rest, the neighbours' pictures
+ * and the selection's game lists' are read ahead. */
+static void bg_frame(const struct cr_item *it, int n, int sel, const struct cr_move *mv)
+{
+	const int want = bg_id(key_of(&it[sel]), 1), moved = sel != g_bf.sel;
+	struct layer w;
+	const int have = layer_of(want, &w, 1);
+	g_bf.sel = sel;
+	g_bf.want = want;
+	if (moved && mv) g_bf.moved = 1;
+	if (pp_testlog) { /* a picture wanted that was not in memory: when it comes */
+		if (!have && g_bf.want_late != want) g_bf.want_late = want, g_bf.want_since = now_ms();
+		else if (have && g_bf.want_late == want && want > 0) {
+			pp_log_event("bg_late", "sys=%s pic=%d wait_ms=%llu", key_of(&it[sel]), want, (unsigned long long)(now_ms() - g_bf.want_since));
+			g_bf.want_late = BG_NONE;
+		}
+	}
+	if (!g_bf.set) {
+		g_bf.set = 1;
+		g_bf.to = have ? want : g_t.v[THM_HOME_BG] ? BG_HOME : BG_SINGLE;
+		g_bf.active = 0;
+	} else if (have && want != g_bf.to) {
+		const int fade = g_tb.change == TBG_CHANGE_FADE && g_shown;
+		if (fade && moved && mv) bg_start(want, 1);
+		else if (fade && g_bf.moved && g_t.v[THM_FADE_IN_MS] > 0) bg_start(want, 0);
+		else g_bf.to = want, g_bf.active = 0;
+		snprintf(g_bf.sys, sizeof g_bf.sys, "%s", key_of(&it[sel]));
+	} else if (moved && mv && g_bf.active && g_bf.by_move) {
+		bg_start(g_bf.to, 1); /* a new move during the fade: on from where it is, with this move */
+	}
+	if (g_bf.active) {
+		if (g_bf.by_move) g_bf.k = mv ? cr_ease(mv->t) : 1;
+		else {
+			const uint64_t ms = (uint64_t)g_t.v[THM_FADE_IN_MS], age = g_frame_ms > g_bf.t0 ? g_frame_ms - g_bf.t0 : 0;
+			g_bf.k = age >= ms ? 1 : (float)age / (float)ms;
+		}
+		if (g_bf.k >= 1) g_bf.active = 0;
+	}
+	for (int i = 0; i < TBG_HELD; i++) /* on show, and fading out */
+		g_bgs[i].s.pinned = g_bgs[i].s.pic && (g_bgs[i].s.pic == g_bf.to || (g_bf.active && g_bgs[i].s.pic == g_bf.from));
+	struct layer a, b;
+	layer_of(g_bf.to, &b, 1);
+	const unsigned k = (unsigned)(g_bf.k * 255 + 0.5f);
+	if (g_bf.active && k > 0 && layer_of(g_bf.from, &a, 0)) {
+		const uint64_t t0 = now_us();
+		mix(&a, &b, k, pp_frame);
+		const uint64_t us = now_us() - t0;
+		g_bf.frames++;
+		g_bf.mix_sum += us;
+		if (us > g_bf.mix_max) g_bf.mix_max = us;
+	} else if (g_bf.active) {
+		layer_of(g_bf.from, &a, 0);
+		draw_layer(&a);
+	} else {
+		draw_layer(&b);
+	}
+	if (!mv && !g_bf.active) { /* at rest: what a move by one and the A key need next, behind the rest */
+		const int ahead[3] = { bg_id(key_of(&it[wrap(sel + 1, n)]), 1), bg_id(key_of(&it[wrap(sel - 1, n)]), 1), bg_id(key_of(&it[sel]), 0) };
+		for (int i = 0; i < 3; i++) {
+			int in;
+			if (ahead[i] > 0) bg_pixels(ahead[i], 0, &in);
+		}
+	}
+}
+
+int cr_bg_settled(int home)
+{
+	if (!ready_theme() || !g_tb_ok) return 1;
+	for (int i = 0; i < TBG_HELD; i++)
+		if (atomic_load_explicit(&g_bgs[i].state, memory_order_acquire) == S_QUEUED) return 0;
+	return !home || !g_bf.set || (!g_bf.active && g_bf.to == g_bf.want);
+}
+
+void cr_bg_fade_stats(unsigned *frames, double *avg_ms, double *max_ms, const char **sys)
+{
+	*frames = g_bf.frames;
+	*avg_ms = g_bf.frames ? g_bf.mix_sum / 1000.0 / g_bf.frames : 0;
+	*max_ms = g_bf.mix_max / 1000.0;
+	*sys = g_bf.sys;
+	g_bf.frames = 0;
+	g_bf.mix_sum = g_bf.mix_max = 0;
+}
+
+/* Everything of the per-system backgrounds goes with the pack (cr_close, the loader idle). */
+static void bg_close(void)
+{
+	for (int i = 0; i < TBG_HELD; i++) {
+		pp_img_free(&g_bgs[i].img);
+		memset(&g_bgs[i].s, 0, sizeof g_bgs[i].s);
+		atomic_store(&g_bgs[i].state, S_NEW);
+	}
+	free(g_bf_buf);
+	g_bf_buf = NULL;
+	memset(&g_bf, 0, sizeof g_bf);
+	g_bf.want_late = BG_NONE;
+	g_tb_ok = 0;
+	memset(&g_tb, 0, sizeof g_tb);
 }
