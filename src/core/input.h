@@ -90,5 +90,10 @@ unsigned pp_input_flushes(void);
  * own gamepad is not one). */
 int pp_input_pads(void);
 void pp_input_pad_changed(const char *name, int connected);
+/* An input fd that reported its end (POLLHUP, POLLERR or POLLNVAL: evdev's answer for a removed device, at every poll
+ * from then on), after the caller's pp_input_read of it: its node closed and forgotten if the read has not done so
+ * already (why=ended), so that pp_input_fds no longer lists it. A loop with a fixed poll set (a game's, the PortMaster
+ * install's) makes its set again after this; a node left in it would wake its poll at once, again and again. */
+void pp_input_ended(int fd);
 
 #endif

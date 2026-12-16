@@ -2590,14 +2590,17 @@ static void run_game(const struct pp_launch_req *req)
 			hdmi_probe(1);
 			g_hdmi_recheck_game = 1; /* its end: game_recheck_tick */
 		}
+		int ended = 0;
 		for (int i = 1; i < GAME_N_IN; i++) {
-			if (!(pfd[i].revents & POLLIN)) continue;
-			int got = pp_input_read(pfd[i].fd, ev, 16);
+			if (!(pfd[i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) continue;
+			int got = pfd[i].revents & POLLNVAL ? 0 : pp_input_read(pfd[i].fd, ev, 16);
 			for (int k = 0; k < got; k++) {
 				if (vol_key(ev[k].btn)) game_volume_key(ev[k].btn, ev[k].pressed);
 				if (ev[k].btn == B_POWER) game_power(ev[k].pressed, pid, &power_down_at, &kill_at);
 			}
+			if (pfd[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(pfd[i].fd); ended = 1; }
 		}
+		if (ended) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1); /* a removed node (input.h pp_input_ended) */
 		{
 			/* The lid (PP_CAP_LID): its events came with the keys, a close sleeps as a Power tap. */
 			if (pp_cap.lid) game_lid_tick(pid, &power_down_at, &kill_at);
@@ -3908,12 +3911,15 @@ static void install_portmaster(void)
 			for (int i = 0; i < n; i++) pfd[i].revents = 0;
 		}
 		if (pfd[0].revents & POLLIN) drain(g_sig[0]);
+		int ended = 0;
 		for (int i = 1; i < n; i++) {
-			if (!(pfd[i].revents & POLLIN)) continue;
-			int got = pp_input_read(pfd[i].fd, ev, 16);
+			if (!(pfd[i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) continue;
+			int got = pfd[i].revents & POLLNVAL ? 0 : pp_input_read(pfd[i].fd, ev, 16);
 			for (int k = 0; k < got; k++)
 				if (ev[k].btn == B_POWER) power_down_at = ev[k].pressed ? pp_now_ms() : 0;
+			if (pfd[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(pfd[i].fd); ended = 1; }
 		}
+		if (ended) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1); /* a removed node (input.h pp_input_ended) */
 		uint64_t now = pp_now_ms();
 		if (!kill_at && ((power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) || g_got_term)) {
 			pp_log("portmaster install: stopping it");

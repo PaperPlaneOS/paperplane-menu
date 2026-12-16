@@ -405,15 +405,21 @@ static int open_hotplug(void)
 int pp_input_fds(int *out, int max, int while_game)
 {
 	int n = 0;
-	/* Not in a game: a controller's node is for RetroArch then, and the game's poll set is fixed at its start. Every
-	 * controller (std), not only one with BTN_EAST (is_joypad): run_game polls for POLLIN only, and a controller
-	 * removed during the game would report POLLHUP without POLLIN at every poll until the game ends. */
+	/* Not in a game: the watch, and every controller (std), not only one with BTN_EAST (is_joypad): a controller's node
+	 * is RetroArch's then. A node in the game's set that ends during the game: pp_input_ended. */
 	if (!while_game && g_watch >= 0 && n < max) out[n++] = g_watch;
 	for (int i = 0; i < g_ndev && n < max; i++) {
 		if (while_game && (g_devs[i].is_joypad || g_devs[i].std)) continue;
 		out[n++] = g_devs[i].fd;
 	}
 	return n;
+}
+
+void pp_input_ended(int fd)
+{
+	if (g_watch >= 0 && fd == g_watch) return;
+	for (int i = 0; i < g_ndev; i++)
+		if (g_devs[i].fd == fd) { drop_dev(&g_devs[i], "ended"); return; }
 }
 
 int pp_input_pads(void)

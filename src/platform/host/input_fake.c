@@ -638,6 +638,7 @@ int pp_input_open(void)
 }
 int pp_input_fds(int *out, int max, int while_game) { (void)out; (void)max; (void)while_game; return 0; }
 int pp_input_read(int fd, struct pp_key_event *out, int max) { (void)fd; (void)out; (void)max; return 0; }
+void pp_input_ended(int fd) { (void)fd; }
 int pp_input_is_held(enum pp_btn b) { return g_held[b]; }
 /* What a fake wake left in the queue: platform_host.c's pp_sleep. */
 void pp_fake_queue_power(void) { g_queued_power = 1; }

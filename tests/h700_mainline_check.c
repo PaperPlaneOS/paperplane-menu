@@ -131,8 +131,10 @@ static int wait_count(const char *text, int n)
  * (N_BOOT_NODES). event5 and event6: a Bluetooth controller in PC mode as hid-nintendo makes it
  * (its key list, both sticks and the hat at -32767..32767 and -1..1, flat 500), and its IMU
  * node (axes only); their files are made by the hotplug check. abs: the node has the pad's axes. event7: a
- * controller with BTN_SOUTH but no BTN_EAST (not a joypad by the menu's PP_KEY_A), made by check_hotplug_in_game. */
-enum { N_NODES = 8, N_BOOT_NODES = 5 };
+ * controller with BTN_SOUTH but no BTN_EAST (not a joypad by the menu's PP_KEY_A), made by check_hotplug_in_game.
+ * event8: Bluetooth headphones' AVRCP node as BlueZ's uinput makes it (volume and media keys, no gamepad button),
+ * made by check_hotplug_ended_in_game. */
+enum { N_NODES = 9, N_BOOT_NODES = 5 };
 static struct node { int rfd, wfd; int keys[20]; int sw; const char *name; int abs; } g_node[N_NODES] = {
 	{ -1, -1, { 116, 0 }, -1, "axp20x-pek", 0 },
 	{ -1, -1, { 0 }, SW_HEADPHONE_INSERT, "H616 Audio Codec Headphone Jack", 0 },
@@ -142,6 +144,7 @@ static struct node { int rfd, wfd; int keys[20]; int sw; const char *name; int a
 	{ -1, -1, { 304, 305, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 0 }, -1, "Pro Controller", 1 },
 	{ -1, -1, { 0 }, -1, "Pro Controller (IMU)", 1 },
 	{ -1, -1, { 304, 307, 308, 310, 311, 314, 315, 0 }, -1, "South Pad", 0 },
+	{ -1, -1, { 114, 115, 163, 164, 165, 166, 200, 201, 0 }, -1, "Headphones (AVRCP)", 0 },
 };
 static int g_lid_state = 1; /* closed at the start */
 static int g_jack_state;    /* no headphones at the start */
@@ -966,9 +969,9 @@ static void check_hotplug(void)
 }
 
 /* A controller without BTN_EAST (event7: not a joypad by PP_KEY_A) made while the menu runs and removed during a game:
- * the game's poll set (pp_input_fds while_game, main.c run_game, which polls for POLLIN only) must not hold it, or its
- * end (POLLHUP without POLLIN, as evdev reports a removed device) would wake that poll at once, again and again, until
- * the game ends. After the game the menu's loop closes it (POLLHUP, pp_input_read). */
+ * the game's poll set (pp_input_fds while_game) does not hold it, as a controller is RetroArch's during a game, so its
+ * end (POLLHUP without POLLIN, as evdev reports a removed device) never wakes that poll. After the game the menu's loop
+ * closes it (POLLHUP, pp_input_read). */
 static void check_hotplug_in_game(void)
 {
 	CHECK(pp_input_open() == 5);
@@ -1003,6 +1006,78 @@ static void check_hotplug_in_game(void)
 	CHECK(has("input_node removed=event7 controller=1 why=read\n"));
 	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 0) == 6);
 	node_file(7, 0);
+}
+
+/* The game loop's step for its input fds, as main.c run_game: a fd that reported POLLIN, POLLHUP or POLLERR is read;
+ * one that reported its end (POLLHUP, POLLERR, POLLNVAL) is closed (pp_input_ended) and the set made again. Returns the
+ * keys read into ev; *nf the set's new count. */
+static int game_input_step(struct pollfd *p, int *fds, int *nf, struct pp_key_event *ev, int max)
+{
+	int got = 0, ended = 0;
+	for (int i = 0; i < *nf; i++) {
+		if (!(p[i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) continue;
+		if (!(p[i].revents & POLLNVAL)) got += pp_input_read(p[i].fd, ev + got, max - got);
+		if (p[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(p[i].fd); ended = 1; }
+	}
+	if (ended) *nf = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1);
+	return got;
+}
+
+/* A node that is no controller (event8: headphones' AVRCP node, volume keys only) made while the menu runs is in the
+ * game's poll set (its volume keys work in a game). Removed during the game (Bluetooth off for a sleep, the headphones
+ * gone), its end wakes the game's poll once: the game loop's step closes it and makes the set again, and the poll
+ * then stays quiet (left in the set, its POLLHUP would wake the poll at once, again and again, until the game ends). */
+static void check_hotplug_ended_in_game(void)
+{
+	CHECK(pp_input_open() == 5);
+	int fds[PP_MAX_INPUT_FDS], pp[2];
+	CHECK(pipe(pp) == 0);
+	fcntl(pp[0], F_SETFL, O_NONBLOCK);
+	g_node[8].rfd = pp[0];
+	g_node[8].wfd = pp[1];
+	node_file(8, 1);
+	CHECK(watch_pass() >= 1);
+	CHECK(has("input_node added=event8 controller=0\n"));
+	CHECK(pp_input_pads() == 0 && !g_pad_told[0]); /* no controller: no toast */
+	int nf = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1);
+	CHECK(nf == 5); /* in a game: the four and the headphones' node */
+	struct pp_key_event ev[16];
+	CHECK(feed(&g_node[8], EV_KEY, 115, 1, ev, 16) == 1 && ev[0].btn == B_VOLUP && ev[0].pressed);
+	feed(&g_node[8], EV_KEY, 115, 0, ev, 16);
+	/* Removed mid-game: one wake, the step closes it, then nothing. */
+	close(g_node[8].wfd);
+	struct pollfd p[PP_MAX_INPUT_FDS];
+	for (int i = 0; i < nf; i++) p[i] = (struct pollfd){ .fd = fds[i], .events = POLLIN };
+	CHECK(poll(p, (nfds_t)nf, 0) == 1);
+	CHECK(game_input_step(p, fds, &nf, ev, 16) == 0);
+	CHECK(nf == 4);
+	CHECK(has("input_node removed=event8 controller=0 why=read\n"));
+	for (int i = 0; i < nf; i++) p[i] = (struct pollfd){ .fd = fds[i], .events = POLLIN };
+	int woke = 0;
+	for (int round = 0; round < 3; round++) woke += poll(p, (nfds_t)nf, 0) > 0;
+	CHECK(woke == 0);
+	if (woke) fprintf(stderr, "  the game's poll woke %d of 3 times with nothing to read\n", woke);
+	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 0) == 6); /* the menu's set: the watch and the five */
+	/* A node that ended but reads no end (POLLHUP with data still queued): closed by pp_input_ended itself. */
+	CHECK(pipe(pp) == 0);
+	fcntl(pp[0], F_SETFL, O_NONBLOCK);
+	g_node[8].rfd = pp[0];
+	g_node[8].wfd = pp[1];
+	node_file(8, 0);
+	node_file(8, 1);
+	CHECK(watch_pass() >= 1 && pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 5);
+	nf = 5;
+	struct input_event many[40];
+	memset(many, 0, sizeof many);
+	for (int i = 0; i < 40; i++) { many[i].type = EV_KEY; many[i].code = 114; many[i].value = i % 2 == 0; }
+	CHECK(write(g_node[8].wfd, many, sizeof many) == (ssize_t)sizeof many);
+	close(g_node[8].wfd);
+	for (int i = 0; i < nf; i++) p[i] = (struct pollfd){ .fd = fds[i], .events = POLLIN };
+	CHECK(poll(p, (nfds_t)nf, 0) == 1);
+	CHECK(game_input_step(p, fds, &nf, ev, 16) > 0);
+	CHECK(nf == 4 && has("input_node removed=event8 controller=0 why=ended\n"));
+	CHECK(!has("Headphones")); /* no name in the log */
+	node_file(8, 0);
 }
 
 /* Controllers that come and go are decided once, at pp_input_open (from the chip's built-in facts: the file is read
@@ -2793,6 +2868,7 @@ int main(void)
 	CHECK(child(jack_and_lid_off_by_facts));
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
+	CHECK(child(check_hotplug_ended_in_game)); /* a node that is no controller removed during a game */
 	CHECK(child(check_hotplug_decided_once)); /* the watch kept whatever the facts file says later */
 	CHECK(child(check_own_pad_by_fact)); /* the device's own gamepad by its name in the facts */
 	check_input();
