@@ -85,6 +85,7 @@
       "\tslave.pcm \"pp_mix\""
     ],
     "asound_tv": [],
+    "asound_bt": [],
     "boxart_size": "300 x 416",
     "hotkey_name": "F",
     "lid_menu": [],

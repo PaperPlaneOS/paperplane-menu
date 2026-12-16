@@ -374,7 +374,8 @@ class Card:
     def bluetooth(self, bt="off", scan="idle", devices=(), **fields):
         """PaperPlane's Bluetooth on the image (after wifi(): Settings > Network): /etc/ppbt/device.conf, ppbt's run
         folder with its summary (bt, scan and fields such as input, connected_name_hex) and its devices file (devices:
-        (id, kind, paired, input, name) each), and a stand-in ppbt that does nothing (src/features/bt.h)."""
+        (id, kind, paired, connected, name) each: connected is a pad's input, an audio device's stream), and a stand-in
+        ppbt that does nothing (src/features/bt.h)."""
         self.bt_on = True
         run = os.path.join(self.tmp, "ppbt-run")
         os.makedirs(run, exist_ok=True)
@@ -386,8 +387,8 @@ class Card:
         summary.update(fields)
         write(os.path.join(run, "summary"), "".join(f"{k}={v}\n" for k, v in summary.items()))
         write(os.path.join(run, "devices"), "".join(
-            f"id={i} kind={k} paired={int(p)} connected={int(n)} input={int(n)} bearer=classic name_hex={hx(name)}\n"
-            for i, k, p, n, name in devices))
+            f"id={i} kind={k} paired={int(p)} connected={int(n)} input={int(n and k != 'audio')} "
+            f"audio={int(n and k == 'audio')} bearer=classic name_hex={hx(name)}\n" for i, k, p, n, name in devices))
         self.env.update(PP_PPBT_CONF=os.path.join(self.tmp, "ppbt-device.conf"), PP_PPBT_RUN=run)
         if self.plat != "h700":  # a chip without PaperPlane's Bluetooth: none of it shows
             self.bt_on = False

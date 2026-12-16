@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the Bluetooth screen in Settings (controllers only).
+/* PaperPlane menu: the Bluetooth screen in Settings (controllers and audio devices).
  *
  * The screen never waits: every action starts a ppbt command (bt.h) that returns at once, and the screen shows what
  * ppbt's files say, read every BSC_POLL_MS while it is open. What was asked shows at once ("Turning on...",

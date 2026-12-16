@@ -935,7 +935,7 @@ msgid "A Pair  X Scan  Y Forget  B Back"
 msgstr ""
 
 #: src/features/bt_screen.c
-msgid "Put the controller in pairing mode."
+msgid "Put the device in pairing mode."
 msgstr ""
 
 #: src/features/bt_screen.c src/features/netapps_screen.c

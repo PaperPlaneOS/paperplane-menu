@@ -63,6 +63,29 @@ void test_bt_parse(void)
 		pp_bt_parse_summary(icons[i].text, strlen(icons[i].text), &s);
 		CHECK_EQ(pp_bt_icon_for(&s), icons[i].icon);
 	}
+	/* Audio devices: counted with the controllers in the row and the icon; the sound card only while on with a stream. */
+	t = "bt=on\npaired=2\nconnected=1\ninput=0\naudio=1\naudio_card=2\nconnected_name_hex=4a61627261\n";
+	pp_bt_parse_summary(t, strlen(t), &s);
+	CHECK(s.audio == 1 && s.audio_card == 2 && pp_bt_sound_card(&s) == 2 && pp_bt_icon_for(&s) == BT_ICON_CONNECTED);
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
+	CHECK_STR(v, "Jabra");
+	s.input = 1;
+	pp_bt_row_value(&s, v, sizeof v, sizeof v);
+	CHECK_STR(v, "Jabra +1");
+	t = "bt=on\naudio=1\naudio_card=\n"; /* the stream, the card not there yet */
+	pp_bt_parse_summary(t, strlen(t), &s);
+	CHECK(s.audio_card == -1 && pp_bt_sound_card(&s) == -1);
+	t = "bt=on\naudio=0\naudio_card=3\n"; /* the card stays loaded after the stream went */
+	pp_bt_parse_summary(t, strlen(t), &s);
+	CHECK(pp_bt_sound_card(&s) == -1 && pp_bt_icon_for(&s) == BT_ICON_ON);
+	t = "bt=stopping\naudio=1\naudio_card=3\n";
+	pp_bt_parse_summary(t, strlen(t), &s);
+	CHECK(s.audio == 0 && pp_bt_sound_card(&s) == -1);
+	t = "bt=on\naudio=1\naudio_card=x\n";
+	pp_bt_parse_summary(t, strlen(t), &s);
+	CHECK(pp_bt_sound_card(&s) == -1);
+	memset(&s, 0, sizeof s); /* no file */
+	CHECK(pp_bt_sound_card(&s) == -1);
 	t = "op=connect\nop_state=failed\nop_reason=no_answer\nscan=running\n";
 	pp_bt_parse_summary(t, strlen(t), &s);
 	CHECK(s.op == BT_OP_CONNECT && s.op_state == BT_OPS_FAILED && s.scan == BT_SCAN_RUNNING);
@@ -88,6 +111,16 @@ void test_bt_parse(void)
 	CHECK_STR(d[3].id, "d3");
 	CHECK(d[3].name.len == 0); /* bad hex: no name */
 	CHECK_EQ(pp_bt_parse_devices(t, strlen(t), d, 2), 2); /* at most max */
+	t = "id=d8 kind=audio paired=1 connected=1 input=0 audio=1 bearer=classic rssi= name_hex=4a61627261\n";
+	CHECK_EQ(pp_bt_parse_devices(t, strlen(t), d, 4), 1);
+	CHECK(d[0].kind == BT_KIND_AUDIO && d[0].audio && !d[0].input && pp_bt_dev_connected(&d[0]));
+	d[0].audio = 0;
+	d[0].input = 1; /* an audio device is connected by its stream, not by an input */
+	CHECK(!pp_bt_dev_connected(&d[0]));
+	d[0].kind = BT_KIND_PAD;
+	CHECK(pp_bt_dev_connected(&d[0]));
+	d[0].paired = 0;
+	CHECK(!pp_bt_dev_connected(&d[0]));
 	struct pp_bt_name nm;
 	char longhex[2 * (PP_BT_NAME_MAX + 10) + 1];
 	for (int i = 0; i < PP_BT_NAME_MAX + 10; i++) memcpy(longhex + 2 * i, "41", 2);
@@ -96,19 +129,21 @@ void test_bt_parse(void)
 	CHECK(pp_bt_name_from_hex("414", 3, &nm) < 0 && nm.len == 0);
 
 	/* The screen's list: hidden only kind=other and nameless devices unless paired;
-	 * controllers first, then paired, then the rest, each in ppbt's order. */
-	struct pp_bt_dev l[8];
+	 * controllers first, then audio devices (paired or not), then paired, then the rest, each in ppbt's order. */
+	struct pp_bt_dev l[10];
 	t = "id=d1 kind=pad paired=1 connected=1 input=1 bearer=classic rssi= name_hex=41\n"
 	    "id=d5 kind=unknown paired=1 connected=0 input=0 bearer=le rssi= name_hex=42\n" /* paired: kept */
 	    "id=d9 kind=other paired=1 connected=0 input=0 bearer=classic rssi= name_hex=45\n" /* paired: kept, can be forgotten */
 	    "id=d12 kind=unknown paired=0 connected=0 input=0 bearer=le rssi=-30 name_hex=49494e452047414d45504144\n"
 	    "id=d4 kind=pad paired=0 connected=0 input=0 bearer=classic rssi=-40 name_hex=43\n"
 	    "id=d2 kind=other paired=0 connected=0 input=0 bearer=classic rssi=-50 name_hex=44\n" /* a phone: hidden */
-	    "id=d6 kind=unknown paired=0 connected=0 input=0 bearer=le rssi=-60 name_hex=\n"; /* no name: hidden */
-	n = pp_bt_screen_list(l, pp_bt_parse_devices(t, strlen(t), l, 8));
-	CHECK_EQ(n, 5);
-	CHECK(!strcmp(l[0].id, "d1") && !strcmp(l[1].id, "d4") && !strcmp(l[2].id, "d5") && !strcmp(l[3].id, "d9") &&
-	      !strcmp(l[4].id, "d12"));
+	    "id=d6 kind=unknown paired=0 connected=0 input=0 bearer=le rssi=-60 name_hex=\n" /* no name: hidden */
+	    "id=d10 kind=audio paired=1 connected=1 input=0 audio=1 bearer=classic rssi= name_hex=46\n"
+	    "id=d11 kind=audio paired=0 connected=0 input=0 audio=0 bearer=classic rssi=-45 name_hex=47\n"; /* not paired: kept */
+	n = pp_bt_screen_list(l, pp_bt_parse_devices(t, strlen(t), l, 10));
+	CHECK_EQ(n, 7);
+	CHECK(!strcmp(l[0].id, "d1") && !strcmp(l[1].id, "d4") && !strcmp(l[2].id, "d10") && !strcmp(l[3].id, "d11") &&
+	      !strcmp(l[4].id, "d5") && !strcmp(l[5].id, "d9") && !strcmp(l[6].id, "d12"));
 	CHECK_EQ(pp_bt_screen_list(l, 0), 0);
 
 	/* Player 1 shared by the device's gamepad (js0, user 1) and the first controller (js1, user 2), a second controller

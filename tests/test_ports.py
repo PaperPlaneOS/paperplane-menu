@@ -85,6 +85,19 @@ class Ports(Base):
         write(os.path.join(self.ports, name), "#!/bin/bash\n" + body)
 
 
+class TestPortsOnBluetooth(Ports):
+    def test_a_ports_sound_goes_to_the_headphones(self):
+        """While Bluetooth headphones play (main.c sound_route), a port's ALSA default is pp_bt_mix (ports.h
+        pp_ports_sound)."""
+        env = test_h700.bt_stand_in(self.tmp)
+        test_h700.bt_headphones_playing(self, env)
+        self.port("Game.sh", "true\n")
+        r = self.go("wait\nwaitall\nwaitlog bt_sound to=bluetooth\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("port_exit rc=0", r.stdout)
+        self.assertIn("PP_ALSA_PCM=pp_bt_mix", read(os.path.join(self.run_dir, "port", "env")).splitlines())
+
+
 class TestPortsList(Ports):
     def test_only_the_scripts_at_the_top_show_and_ports_is_last(self):
         """Ports lists the .sh files of Roms/PORTS, never its folders (PortMaster's, the ports' own) or

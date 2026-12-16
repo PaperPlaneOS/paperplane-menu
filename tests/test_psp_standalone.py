@@ -703,6 +703,19 @@ class TestPspWatchdog(Psp):
         self.assertRegex(r.stdout, r" game_exit rc=124 ")
 
 
+class TestPspBluetooth(Psp):
+    def test_the_sound_on_the_headphones(self):
+        """While Bluetooth headphones play (main.c sound_route): SDL's default ALSA device is pp_bt, RetroArch's
+        audio_device then."""
+        self.standalone()
+        env = test_h700.bt_stand_in(self.tmp)
+        test_h700.bt_headphones_playing(self, env)
+        r = self.go("wait\nwaitall\nwaitlog bt_sound to=bluetooth\n" + LAUNCH.replace("wait\nwaitall\n", "", 1), env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_launch system=PSP emulator=standalone rom=%s\n" % self.rom, r.stdout)
+        self.assertEqual(self.penv()["SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE"], "pp_bt")
+
+
 class TestPspTv(test_h700.TestHdmi):
     """Standalone PPSSPP on the TV as on the panel (psp_sa.h): SDL takes the TV's connector first and, while the TV plays
     the sound, the TV's PCM; a TV plugged in or out saves the game and starts it again from that state on the new output

@@ -11,7 +11,8 @@
 #   conversion from float and the change of rate, 48000 Hz in float does not (snd_pcm_hw_params: EINVAL), and a
 #   GameMaker port's OpenAL on SDL2 has no sound.
 #   RetroArch's open (exact 44100, buffer time near audio_latency 64): periods of 512, a buffer of 3072 frames.
-#   The H700's conf also with PP_ALSA_PCM=pp_hdmi_mix (a port while the TV plays).
+#   The H700's conf also with PP_ALSA_PCM=pp_hdmi_mix and pp_bt_mix (a port while the TV or a Bluetooth audio device
+#   plays).
 #
 # Usage: sh tests/run_alsa_open.sh   (a few minutes; the test image must exist: tests/run_h700_ra_alsa_sleep.sh builds
 #        it). PP_ASOUND_DIR=DIR: test DIR/<chip>.conf files instead of the rendered ones.
@@ -43,7 +44,8 @@ fail=0
 for conf in $OUT/conf/*.conf; do
   chip=$(basename $conf .conf)
   outs=-
-  grep -q '^pcm.pp_hdmi_mix ' $conf && outs="- pp_hdmi_mix"
+  grep -q '^pcm.pp_hdmi_mix ' $conf && outs="$outs pp_hdmi_mix"
+  grep -q '^pcm.pp_bt_mix ' $conf && outs="$outs pp_bt_mix"
   for out in $outs; do
     c="CONF $chip $out:"
     ok=$(grep -c "^$c RESULT sdl .* ok " $O || true)

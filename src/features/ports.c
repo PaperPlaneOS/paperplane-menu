@@ -490,7 +490,8 @@ static void ports_libgl_file(void)
 
 /* No chip has both the TV and a turned panel (chip.h hdmi, rot180_env; tests/unit/chip_test.c checks): their RetroArch
  * lines would share retroarch-ports-runtime.cfg; write both in one place first if one ever does. */
-static int g_out_tv, g_out_sound_tv;
+static int g_out_tv;
+static const char *g_out_pcm; /* pp_ports_sound */
 static char g_out_scale[48];
 
 /* The TV's connector for RetroArch's libretro ports (usr/bin/retroarch reads the file last when it is there): its KMS
@@ -508,12 +509,18 @@ static void ports_ra_output(int tv)
 	pp_log_event("ports_ra_output", "tv=%d rc=%d", tv, rc);
 }
 
-void pp_ports_output(int tv, int panel_w, int panel_h, int sound_tv)
+void pp_ports_output(int tv, int panel_w, int panel_h)
 {
 	g_out_tv = tv;
-	g_out_sound_tv = tv && sound_tv;
 	snprintf(g_out_scale, sizeof g_out_scale, "SDL_KMSDRM_SCALE_FROM=%dx%d", panel_w, panel_h);
 	ports_ra_output(tv);
+}
+
+void pp_ports_sound(const char *pcm)
+{
+	static char word[64];
+	if (pcm) snprintf(word, sizeof word, "PP_ALSA_PCM=%s", pcm);
+	g_out_pcm = pcm ? word : NULL;
 }
 
 static int open_port_log_read(const char *script);
@@ -568,13 +575,13 @@ char **pp_ports_environment(char **base)
 	/* The panel's mounting: the turn for SDL (PaperPlane's packages/sdl2/patches/0007), unless the panel is the
 	 * right way up (a chip whose panel can be turned: chip.h rot180_env). */
 	if (pp_chip->rot180_env && ports_turned()) env[k++] = (char *)pp_chip->rot180_env;
-	/* The output (ports.h pp_ports_output): on the TV, its connector and the panel's size for SDL; its sound for ALSA;
-	 * on a test boot, SDL's frame log. The menu's own environment has none of these. */
+	/* The output (ports.h pp_ports_output, pp_ports_sound): on the TV, its connector and the panel's size for SDL; the
+	 * sound's PCM for ALSA; on a test boot, SDL's frame log. The menu's own environment has none of these. */
 	if (g_out_tv) {
 		env[k++] = (char *)"SDL_KMSDRM_CONNECTOR=" PP_HDMI_CONNECTOR;
 		env[k++] = g_out_scale;
 	}
-	if (g_out_sound_tv) env[k++] = (char *)"PP_ALSA_PCM=pp_hdmi_mix";
+	if (g_out_pcm) env[k++] = (char *)g_out_pcm;
 	/* SDL's frame log: the H700's test-boot record (main.c reads it back there only). */
 	if (pp_testlog && pp_on_h700()) env[k++] = (char *)"SDL_KMSDRM_STATS=1";
 	env[k] = NULL;

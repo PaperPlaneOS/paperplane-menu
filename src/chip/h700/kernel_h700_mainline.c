@@ -605,11 +605,11 @@ static void tone_request(const char *why, int level)
 static pthread_mutex_t g_spk_lock = PTHREAD_MUTEX_INITIALIZER, g_spk_write_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_spk_cond = PTHREAD_COND_INITIALIZER;
 static int g_spk_jack = -1;   /* 1 headphones in, 0 out, -1 not known yet */
-static int g_spk_tv;          /* the sound goes to the TV (pp_speaker_tv): the speaker off, whatever the jack */
-#define SPK_ON() (g_spk_jack != 1 && !g_spk_tv)
+static int g_spk_away;        /* the sound goes elsewhere (pp_speaker_elsewhere): the speaker off, whatever the jack */
+#define SPK_ON() (g_spk_jack != 1 && !g_spk_away)
 static int g_spk_setup;       /* a set-up has run: the controls are known, writes may go out */
 static int g_spk_start_due;   /* the set-up did not know the jack: its first state is the start's */
-static const char *g_spk_why; /* a write the thread owes: "start" or "jack" */
+static const char *g_spk_why; /* a write the thread owes: "start", "jack" or an output's ("tv", "bluetooth": a literal) */
 static int g_spk_thread;
 static int g_spk_written = -1; /* the value last written with success; -1 before (g_spk_write_lock) */
 
@@ -706,16 +706,17 @@ void pp_h700_jack_changed(int headphones)
 	pthread_mutex_unlock(&g_spk_lock);
 }
 
-/* The sound to the TV (1) or back to the device (0), main.c's switch: Speaker Switch off while the TV plays, so the
- * codec stays idle (its clock is the audio hub's, CLK_AUDIO_CODEC_1X: a 44.1 kHz TV stream runs at 48 kHz with the
- * speaker at 48 kHz), then the jack's state again. Through the thread, as a jack change: nothing
- * here waits for the speaker's power-up. */
-void pp_speaker_tv(int tv)
+/* The sound elsewhere (1: the TV, a Bluetooth audio device) or back on the device (0), main.c's switch: Speaker Switch
+ * off while another card plays, so the codec stays idle (on the TV its clock is the audio hub's, CLK_AUDIO_CODEC_1X: a
+ * 44.1 kHz TV stream runs at 48 kHz with the speaker at 48 kHz; with Bluetooth nothing plays on the
+ * codec), then the jack's state again. why: the output that came or went ("tv", "bluetooth"), the write's log reason.
+ * Through the thread, as a jack change: nothing here waits for the speaker's power-up. */
+void pp_speaker_elsewhere(int elsewhere, const char *why)
 {
 	pthread_mutex_lock(&g_spk_lock);
-	int was = g_spk_tv;
-	g_spk_tv = tv != 0;
-	if (g_spk_setup && g_spk_jack >= 0 && g_spk_tv != was) spk_request("tv");
+	int was = g_spk_away;
+	g_spk_away = elsewhere != 0;
+	if (g_spk_setup && g_spk_jack >= 0 && g_spk_away != was) spk_request(why);
 	pthread_mutex_unlock(&g_spk_lock);
 }
 

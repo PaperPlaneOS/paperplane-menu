@@ -35,6 +35,7 @@ pcm.direct {
 	slave.pcm "hw:0,0"
 }
 @asound_tv@
+@asound_bt@
 ctl.!default {
 	type hw
 	card 0

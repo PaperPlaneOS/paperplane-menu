@@ -130,13 +130,15 @@ case "$FAKE_RA_MODE" in
   fail) exit 1 ;;
   # FAKE_RA_WAITS: each launch's own count in this run of the menu, in order (a comma list), in place of FAKE_RA_WAIT; at the end of the count
   # the game ends by itself (as F+Start) with FAKE_RA_END_RC (5 unless given): a test's way to end a game and stay in the
-  # menu, now that a Power hold in a game powers off (resume into game).
+  # menu, now that a Power hold in a game powers off (resume into game). FAKE_RA_END_FILE: it ends so as soon as that file
+  # exists (a script's "ingame run touch FILE"), the count then only a hang guard.
   wait) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; resume_quit; exit ${FAKE_RA_TERM_RC:-0}' TERM
     n=$(cat "$PAPERPLANE_RUN/ra-launches-$PPID" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$PAPERPLANE_RUN/ra-launches-$PPID"
     w=${FAKE_RA_WAIT:-400}; [ -n "$FAKE_RA_WAITS" ] && w=$(echo "$FAKE_RA_WAITS" | cut -d, -f$n) && [ -n "$w" ] || w=${w:-400}
     # FAKE_RA_RESUMED_WAIT: the count for a launch with PP_RESUME_LOAD (TestHdmi's relaunch), whatever the launch's number.
     [ -n "$PP_RESUME_LOAD" ] && [ -n "$FAKE_RA_RESUMED_WAIT" ] && w=$FAKE_RA_RESUMED_WAIT
-    i=0; while [ $i -lt $w ]; do sleep 0.02; i=$((i+1)); done; exit ${FAKE_RA_END_RC:-5} ;;
+    i=0; while [ $i -lt $w ]; do [ -n "$FAKE_RA_END_FILE" ] && [ -e "$FAKE_RA_END_FILE" ] && break; sleep 0.02; i=$((i+1)); done
+    exit ${FAKE_RA_END_RC:-5} ;;
   *) sleep 0.05; exit 0 ;;
 esac
 """
@@ -813,7 +815,7 @@ class TestResumeH700(Base):
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n"))
 
 
 class TestDeviceFacts(Base):
@@ -3807,14 +3809,22 @@ class TestMediaWifi(WifiBase):
 # a connect of a paired device fails (no_input). FAKE_BT_PAD_AT_S, FAKE_BT_DROP_AT_S: after an on (or boot), the paired
 # pad d1 connects, then goes, by itself after that many seconds (the status bar's icon, TestBluetoothIcon); each,
 # once written, adds a line to $PP_PPBT_RUN/by_itself ("pad", "drop") for a script's waitlines.
+# FAKE_BT_AUDIO=1: a scan also finds headphones (d5, kind=audio). Connected, an audio device has its stream (audio=1,
+# no input), and the summary its count (audio=) and the loopback's card (audio_card=, FAKE_BT_AUDIO_CARD or 2; kept
+# until an off or a sleep, as ppbt's relay). The test's own words, not logged as calls: "__audio off|on" (the
+# headphones' stream goes or comes by itself: turned off, back in range).
 FAKE_PPBT = r"""#!/usr/bin/env python3
 import fcntl, json, os, sys, time
 R = os.environ["PP_PPBT_RUN"]
 DEVS = {"d1": ("pad", "classic", "Pro Controller", -28), "d4": ("pad", "classic", "Busy Pad", -40),
-        "d3": ("unknown", "le", "IINE GAMEPAD", -30), "d2": ("other", "classic", "Neighbour Phone", -50)}
-ORDER = ["d1", "d4", "d3", "d2"]
-with open(os.path.join(R, "calls"), "a") as fh:
-    fh.write(" ".join(sys.argv[1:]) + "\n")
+        "d3": ("unknown", "le", "IINE GAMEPAD", -30), "d2": ("other", "classic", "Neighbour Phone", -50),
+        "d5": ("audio", "classic", "Jabra Elite", -35)}
+ALL = ["d1", "d4", "d3", "d2", "d5"]
+ORDER = ALL if os.environ.get("FAKE_BT_AUDIO") == "1" else ALL[:4]
+CARD = os.environ.get("FAKE_BT_AUDIO_CARD", "2")
+if not sys.argv[1:2] or not sys.argv[1].startswith("__"):
+    with open(os.path.join(R, "calls"), "a") as fh:
+        fh.write(" ".join(sys.argv[1:]) + "\n")
 lock = open(os.path.join(R, "fake.lock"), "w")
 def load():
     try:
@@ -3839,17 +3849,22 @@ def save(s):
     with open(os.path.join(R, "fake.json"), "w") as fh:
         json.dump(s, fh)
     on = s["bt"] == "on"
-    shown = [d for d in ORDER if d in s["paired"]] + [d for d in ORDER if d in s["seen"] and d not in s["paired"]] if on else []
+    shown = [d for d in ALL if d in s["paired"]] + [d for d in ALL if d in s["seen"] and d not in s["paired"]] if on else []
     linked = s.get("linked", [])
-    put("devices", "".join("id=%s kind=%s paired=%d connected=%d input=%d bearer=%s rssi=%s name_hex=%s\n" % (
-        d, DEVS[d][0], d in s["paired"], (d in s["connected"] or d in linked) and on, d in s["connected"] and on,
+    audio = lambda d: DEVS[d][0] == "audio"
+    put("devices", "".join("id=%s kind=%s paired=%d connected=%d input=%d audio=%d bearer=%s rssi=%s name_hex=%s\n" % (
+        d, DEVS[d][0], d in s["paired"], (d in s["connected"] or d in linked) and on,
+        d in s["connected"] and on and not audio(d), d in s["connected"] and on and audio(d),
         DEVS[d][1], DEVS[d][3] if d in s["seen"] else "", DEVS[d][2].encode().hex()) for d in shown))
-    conn = [d for d in ORDER if d in s["connected"] and on]
-    links = [d for d in ORDER if (d in s["connected"] or d in linked) and on]
+    conn = [d for d in ALL if d in s["connected"] and on and not audio(d)]
+    streams = [d for d in ALL if d in s["connected"] and on and audio(d)]
+    links = [d for d in ALL if (d in s["connected"] or d in linked) and on]
+    name = (conn + streams)[0] if conn + streams else None
     put("summary", "gen=%d\nbt=%s\nscan=%s\nfound=%d\nop=%s\nop_id=%s\nop_state=%s\nop_reason=%s\npaired=%d\nconnected=%d\n"
-        "input=%d\nconnected_name_hex=%s\n" % (s["gen"], s["bt"], s["scan"], len([d for d in shown if d not in s["paired"]]),
-                                              s["op"], s["op_id"], s["op_state"], s["op_reason"], len(s["paired"]),
-                                              len(links), len(conn), DEVS[conn[0]][2].encode().hex() if conn else ""))
+        "input=%d\naudio=%d\naudio_card=%s\nconnected_name_hex=%s\n" % (
+            s["gen"], s["bt"], s["scan"], len([d for d in shown if d not in s["paired"]]), s["op"], s["op_id"],
+            s["op_state"], s["op_reason"], len(s["paired"]), len(links), len(conn), len(streams),
+            s.get("card", "") if on else "", DEVS[name][2].encode().hex() if name else ""))
 def change(fn):
     fcntl.flock(lock, fcntl.LOCK_EX)
     s = load(); fn(s); save(s)
@@ -3873,7 +3888,7 @@ if word in ("on", "boot"):
         later(f("FAKE_BT_DROP_AT_S", "0"), lambda s: s.update(connected=[]), "drop")
 elif word == "off":
     change(lambda s: s.update(bt="stopping"))
-    later(0.3, lambda s: s.update(bt="off", scan="idle", connected=[], linked=[], seen=[]))
+    later(0.3, lambda s: s.update(bt="off", scan="idle", connected=[], linked=[], seen=[], card=""))
 elif word == "scan":
     def go(s):
         s["scan"] = "running" if s["bt"] == "on" else "failed"
@@ -3885,7 +3900,7 @@ elif word == "scan_stop":
 elif word == "suspend":  # ppbt's: Bluetooth fully off, returning once it is (FAKE_BT_SUSPEND_S)
     def down(s):
         s["asleep"] = s["bt"] in ("on", "starting")
-        if s["bt"] != "off": s.update(bt="off", scan="idle", connected=[], linked=[], seen=[])
+        if s["bt"] != "off": s.update(bt="off", scan="idle", connected=[], linked=[], seen=[], card="")
     time.sleep(f("FAKE_BT_SUSPEND_S", "0.4"))
     change(down)
 elif word == "resume":  # on again in the background if the suspend turned it off
@@ -3905,26 +3920,62 @@ elif word in ("pair", "connect", "forget"):
         else:
             if arg not in s["paired"]: s["paired"].append(arg)
             if arg not in s["connected"]: s["connected"].append(arg)
+            if DEVS[arg][0] == "audio": s["card"] = CARD
         s.update(op_state="ok")
     later(f("FAKE_BT_OP_S", "0.6"), done)
+elif word == "__audio":  # the headphones' stream goes (off) or comes back (on) by itself
+    def stream(s):
+        s["connected"] = [d for d in s["connected"] if d != "d5"] + (["d5"] if arg == "on" else [])
+        if arg == "on": s["card"] = CARD
+    change(stream)
 """
 
 
+def bt_stand_in(tmp):
+    """The stand-in ppbt under tmp: /etc/ppbt/device.conf, /run/ppbt and the command. Returns the menu's environment
+    for it (PP_PPBT_CONF, PP_PPBT_RUN, PAPERPLANE_LIB)."""
+    brun, blib, conf = os.path.join(tmp, "ppbt-run"), os.path.join(tmp, "btlib"), os.path.join(tmp, "ppbt-device.conf")
+    for d in (brun, blib):
+        os.makedirs(d, exist_ok=True)
+    write(conf, "PPBT_RADIO_MODULE=hci_uart\n")
+    write(os.path.join(blib, "ppbt"), FAKE_PPBT)
+    os.chmod(os.path.join(blib, "ppbt"), 0o755)
+    return {"PP_PPBT_CONF": conf, "PP_PPBT_RUN": brun, "PAPERPLANE_LIB": blib}
+
+
+def bt_state(env, paired=(), connected=(), linked=(), audio=False, bt="on"):
+    """The stand-in's state and ppbt's files as it would write them: on (or bt), a scan done, the four devices seen
+    (with audio, the headphones d5 too; connected, their stream and the loopback's card 2)."""
+    brun = env["PP_PPBT_RUN"]
+    state = {"bt": bt, "scan": "done", "op": "none", "op_id": "", "op_state": "idle", "op_reason": "",
+             "paired": list(paired), "connected": list(connected), "linked": list(linked),
+             "seen": ["d1", "d4", "d3", "d2"] + (["d5"] if audio else []), "gen": 10,
+             "card": "2" if "d5" in connected else ""}
+    write(os.path.join(brun, "fake.json"), json.dumps(state))
+    # The stand-in writes its files from its state: "scan_stop" changes nothing once a scan is done.
+    subprocess.run([os.path.join(env["PAPERPLANE_LIB"], "ppbt"), "scan_stop"], env=dict(os.environ, PP_PPBT_RUN=brun),
+                   check=True)
+    os.remove(os.path.join(brun, "calls"))
+
+
+def bt_headphones_playing(tc, env):
+    """Headphones paired with their stream and Bluetooth left on (off at the start, as after a power-off): the menu's
+    start turns it on, so Bluetooth is used, and the sound goes to them. env: bt_stand_in's, given the headphones
+    (FAKE_BT_AUDIO) and the relay's folder (PP_PPBT_AUDIO_RUN, made here)."""
+    env.update(FAKE_BT_AUDIO="1", PP_PPBT_AUDIO_RUN=os.path.join(tc.tmp, "ppbt-audio"))
+    os.makedirs(env["PP_PPBT_AUDIO_RUN"], exist_ok=True)
+    write(os.path.join(tc.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+    bt_state(env, paired=["d5"], connected=["d5"], audio=True, bt="off")
+
+
 class BtBase(Base):
-    """The H700's Bluetooth with the stand-in ppbt: /etc/ppbt/device.conf, /run/ppbt and the command."""
+    """The H700's Bluetooth with the stand-in ppbt (bt_stand_in)."""
 
     def setUp(self):
         super().setUp()
         self.games_in("GBA", "G.gba")
-        self.brun = os.path.join(self.tmp, "ppbt-run")
-        self.blib = os.path.join(self.tmp, "btlib")
-        for d in (self.brun, self.blib):
-            os.makedirs(d, exist_ok=True)
-        self.conf = os.path.join(self.tmp, "ppbt-device.conf")
-        write(self.conf, "PPBT_RADIO_MODULE=hci_uart\n")
-        write(os.path.join(self.blib, "ppbt"), FAKE_PPBT)
-        os.chmod(os.path.join(self.blib, "ppbt"), 0o755)
-        self.benv = {"PP_PPBT_CONF": self.conf, "PP_PPBT_RUN": self.brun, "PAPERPLANE_LIB": self.blib}
+        self.benv = bt_stand_in(self.tmp)
+        self.brun, self.blib, self.conf = self.benv["PP_PPBT_RUN"], self.benv["PAPERPLANE_LIB"], self.benv["PP_PPBT_CONF"]
 
     def bgo(self, script, env=None):
         e = dict(self.benv)
@@ -3937,15 +3988,9 @@ class BtBase(Base):
         base.update(fields)
         write(os.path.join(self.brun, "summary"), "".join(f"{k}={v}\n" for k, v in base.items()))
 
-    def bt_files(self, paired=(), connected=(), linked=()):
-        """The stand-in's state and ppbt's files as it would write them: on, a scan done, the four devices seen."""
-        state = {"bt": "on", "scan": "done", "op": "none", "op_id": "", "op_state": "idle", "op_reason": "",
-                 "paired": list(paired), "connected": list(connected), "linked": list(linked),
-                 "seen": ["d1", "d4", "d3", "d2"], "gen": 10}
-        write(os.path.join(self.brun, "fake.json"), json.dumps(state))
-        # The stand-in writes its files from its state: "scan_stop" changes nothing once a scan is done.
-        subprocess.run([os.path.join(self.blib, "ppbt"), "scan_stop"], env=dict(os.environ, PP_PPBT_RUN=self.brun), check=True)
-        os.remove(os.path.join(self.brun, "calls"))
+    def bt_files(self, **kw):
+        """bt_state, for this test's stand-in."""
+        bt_state(self.benv, **kw)
 
     def wait_calls(self, n):
         """A script line: the menu waits (at most 10 s) until the stand-in has logged n calls, so that a command it
@@ -4209,6 +4254,153 @@ class TestBluetooth(BtBase):
         self.assertIn("host banner An Exceptionally Long Control... connected", r.stdout)  # 29 bytes and "..."
 
 
+class TestBluetoothAudio(BtBase):
+    """Bluetooth headphones and speakers (the stand-in's d5, kind=audio; FAKE_BT_AUDIO=1): listed after the controllers
+    and before the other devices, paired or not; A pairs or connects one and "Connected." comes with its stream (no
+    node to wait for); the row's value and the green icon count them. While one plays (summary audio>0 with the
+    loopback's audio_card) it is the sound output (main.c sound_route): the previews and button sounds on its card,
+    the speaker off, the games' PCMs pp_bt (RetroArch, PPSSPP) and pp_bt_mix (ports); its own volume level, handed to
+    the relay in PP_PPBT_AUDIO_RUN/volume. Never re-routed while a game runs. Frames in the tour (bt-6x-*)."""
+
+    AUDIO = {"FAKE_BT_AUDIO": "1"}
+
+    def setUp(self):
+        super().setUp()
+        self.arun = os.path.join(self.tmp, "ppbt-audio")
+        os.makedirs(self.arun)
+        self.mixer = os.path.join(self.tmp, "mixer")
+        self.ppbt = os.path.join(self.blib, "ppbt")
+        self.benv.update(self.AUDIO, PP_PPBT_AUDIO_RUN=self.arun, PP_FAKE_MIXER=self.mixer, PP_FAKE_JACK="0")
+
+    def playing(self):
+        bt_headphones_playing(self, self.benv)
+
+    def level(self):
+        return read(os.path.join(self.arun, "volume"))
+
+    @staticmethod
+    def game_env(end):
+        """A game that runs until the file end exists (the stand-in RetroArch's FAKE_RA_END_FILE; 50 s: a hang guard)."""
+        return {"FAKE_RA_MODE": "wait", "FAKE_RA_END_FILE": end, "FAKE_RA_WAIT": "2500"}
+
+    def shows(self, data):
+        return TestBluetoothIcon.shows(self, data)
+
+    def icon_at(self, *args):
+        return TestBluetoothIcon.icon_at(self, *args)
+
+    def speaker(self):
+        return [l.split("=")[1] for l in read(self.mixer).split("\n") if l.startswith("Speaker Switch=")] \
+            if os.path.exists(self.mixer) else []
+
+    def test_listed_after_the_controllers_paired_and_connected(self):
+        # bt_screen_host: the list of four (d1, d4 the pads, d5 the headphones, d3; the phone hidden), the pairing's end
+        # (op 1, op_state 2 ok) with the stream (audio=1).
+        self.bt_files(audio=True)
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\n"
+                     "waitlog bt_screen_host bt=2 scan=2 n=4 \nsnap list\npress DOWN\npress DOWN\npress DOWN\npress A\n"
+                     "waitlog bt_cmd word=pair id=d5\nsnap pairing\nwaitlog op=1 op_state=2 \nsnap connected\n"
+                     "waitcount 1 bt_sound to=bluetooth card=2 \n" + self.wait_calls(2) + "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("pair d5", self.calls(2))  # the third device: after the two controllers
+        self.assertRegex(r.stdout, r"bt_screen_host .* op=1 op_state=2 .* audio=1 ")
+        self.assertNotIn("controller connected", r.stdout)  # no node, no toast: "Connected." from the stream
+        for snap, png in (("list", "bt-60-audio-list"), ("pairing", "bt-61-audio-pairing"), ("connected", "bt-62-audio-connected")):
+            self.keep(snap, png)
+        self.assertNotEqual(self.frame("pairing"), self.frame("connected"))
+        logged = "\n".join(l for l in r.stdout.splitlines() if "host banner" not in l)
+        self.assertNotIn("Jabra", logged)  # never a name in the log
+
+    def test_a_paired_one_connects(self):
+        self.bt_files(paired=["d5"], audio=True)
+        r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap paired\npress DOWN\n"
+                     "press DOWN\npress DOWN\npress A\nwaitlog bt_cmd word=connect id=d5\nwaitlog op=2 op_state=2 \n"
+                     "snap connected\n" + self.wait_calls(2) + "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("connect d5", self.calls(2))  # paired, after the controllers (not paired)
+        self.keep("paired", "bt-63-audio-paired")
+        self.assertNotEqual(self.frame("paired"), self.frame("connected"))
+
+    def test_row_and_icon_with_headphones(self):
+        name = "Jabra Elite".encode().hex()
+        rows = {}
+        for case, fields in (("headphones", {"audio": "1", "connected": "1", "paired": "1"}),
+                             ("headphones-and-pad", {"audio": "1", "input": "1", "connected": "2", "paired": "2"})):
+            self.summary(bt="on", audio_card="2", connected_name_hex=name, **fields)
+            r = self.bgo("waitall\npress START\npress R1\npress R1\nsnap row\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.keep("row", "bt-6%d-settings-row-%s" % (4 + len(rows), case))
+            rows[case] = self.frame("row")
+            self.assertEqual(self.shows(rows[case]), "connected")
+        self.assertNotEqual(rows["headphones"], rows["headphones-and-pad"])  # "Jabra Elite +1"
+
+    def test_the_sound_goes_to_bluetooth_and_back(self):
+        """Bluetooth left on with headphones playing: once on, the sound goes to the loopback's card (previews,
+        button sounds), the speaker off, a game's RetroArch to pp_bt, the level 10 handed to the relay; their stream
+        gone (turned off), the device's own sound again, the speaker on."""
+        self.games_in("GBA", "Game.gba")
+        self.playing()
+        # The speaker's lines come from its own thread: counted (waitcount), not ordered with the main thread's.
+        r = self.bgo("wait\nwaitall\nwaitlog bt_sound to=bluetooth card=2 why=bluetooth\nwaitcount 1 speaker_switch on=0 why=bluetooth\n"
+                     "press A\nwait\npress A\nwaitlog menu_back\n"
+                     f"run {self.ppbt} __audio off\nwaitlog bt_sound to=device card=-1 why=bluetooth\n"
+                     "waitcount 1 speaker_switch on=1 why=bluetooth\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("media_pcm pcm=2,0", out)
+        self.assertIn("media_pcm pcm=default", out[out.index("bt_sound to=bluetooth"):])  # logged before its bt_sound
+        self.assertLess(out.index("bt_sound to=bluetooth"), out.index("game_launch"))
+        self.assertIn('audio_device = "pp_bt"\n', read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
+        self.assertEqual(self.speaker(), ["1", "0", "1"])
+        self.assertEqual(self.level(), "10\n")  # the first use: 10 of 20
+        self.assertNotIn("hdmi_sound", out)
+        # The next game: the device's sound again.
+        r = self.bgo("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("audio_device", read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
+
+    def test_button_sounds_play_on_the_loopback(self):
+        self.playing()
+        # The button sounds' lines come from their own thread: counted (waitcount).
+        r = self.bgo("wait\nwaitall\nwaitlog bt_sound to=bluetooth\nwaitcount 1 uisound_open pcm=2,0\npress DOWN\n"
+                     "waitcount 1 op=sound name=move\nquit\n", env={"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("uisound_open pcm=2,0 why=front", r.stdout)
+
+    def test_not_while_a_game_runs(self):
+        """Headphones gone during a game: the game's sound stays where it started; the change is taken at its end."""
+        self.games_in("GBA", "Game.gba")
+        self.playing()
+        end = os.path.join(self.tmp, "game-end")
+        # window: 300 ms of the game loop after the change, in which the menu must not re-route; then the game ends.
+        r = self.bgo("wait\nwaitall\nwaitlog bt_sound to=bluetooth\npress A\nwait\npress A\n"
+                     f"ingame run {self.ppbt} __audio off\ningame sleep 300\ningame run touch {end}\n"
+                     "waitlog bt_sound to=device\nquit\n", env=self.game_env(end))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn('audio_device = "pp_bt"\n', read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
+        self.assertIn("bt_sound to=device", out)
+        self.assertLess(out.index("game_exit"), out.index("bt_sound to=device"))
+
+    def test_volume_keys_step_the_bluetooth_level(self):
+        """While headphones play the volume keys (in the menu and in a game) and Settings > Volume step their own level,
+        read back from the relay's file first (the headphones' own buttons), written there after each step; the
+        device's level stays. The OSD says Vol N with their level."""
+        self.games_in("GBA", "Game.gba")
+        self.playing()
+        end = os.path.join(self.tmp, "game-end")
+        r = self.bgo("wait\nwaitall\nwaitlog bt_sound to=bluetooth\npress VOLUP\nsnap osd\n"
+                     f"run printf '5\\n' > {self.arun}/volume\npress VOLUP\npress START\npress RIGHT\nsnap row\npress B\n"
+                     f"press A\nwait\npress A\ningame down VOLDOWN\ningame up VOLDOWN\ningame run touch {end}\n"
+                     "waitlog menu_back\nwaitlog settings_saved\nquit\n", env=self.game_env(end))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("osd", "bt-66-volume-osd")
+        self.keep("row", "bt-67-volume-row")
+        self.assertEqual(self.level(), "6\n")  # 10, 11; 5 from the relay, 6; 7 on the row; 6 in the game
+        self.assertEqual(setting(self.games, "bt_volume"), 6)
+        self.assertEqual(setting(self.games, "volume"), 14)  # the device's level untouched
+
+
 # The status bar's Bluetooth icon (src/core/ui.c g_rune, draw_bt_icon): its pixels, read from the source.
 def _rune():
     src = read(os.path.join(ROOT, "src", "core", "ui.c"))
@@ -4225,9 +4417,10 @@ ABN_DIM = (0x4D, 0x4D, 0x4D)
 
 class TestBluetoothIcon(BtBase):
     """The status bar's Bluetooth icon: none while off, the icon while on (also turning on),
-    the same icon in green while a controller is connected (its input there); left of the Wi-Fi fan when both show.
-    Read from the Settings row's copy of ppbt's summary: again only for a few seconds after something that changes it
-    (a command the menu started, the Bluetooth screen closed, a controller's node), never on a timer of its own, and
+    the same icon in green while a device is connected (a controller's input or headphones' stream there); left of the
+    Wi-Fi fan when both show. Read from the Settings row's copy of ppbt's summary: for a few seconds after something
+    that changes it (a command the menu started, the Bluetooth screen closed, a controller's node) and at each change of
+    the summary once Bluetooth is used this boot (its watch: bt.h pp_bt_summary_fd), never on a timer of its own, and
     nothing before Bluetooth is used this boot. Frames in the tour (bt-4x-*, bt-5x-*)."""
 
     # Bluetooth left on: the boot's turning on (bt 1) read, then on (bt 2) with the icon (1 on, 2 connected), from the
@@ -4284,25 +4477,25 @@ class TestBluetoothIcon(BtBase):
         rx = W - 16 - pct * 12 - 6 - 29 - 14  # ui.c pp_ui_draw: the battery's gap, the battery, the clock's gap
         self.assertEqual(x, rx - 12 + 4)
 
-    def test_used_follows_a_controller_and_no_timer(self):
-        """Bluetooth left on: on after the start, then nothing read until a controller's node comes (its summary
-        changed meanwhile: still the plain icon), then green; dim again when it goes."""
+    def test_used_follows_the_summary_without_a_timer(self):
+        """Bluetooth left on: on after the start; then the pad's connection in ppbt's summary, after the boot's few
+        seconds of reads have ended, turns the icon green at once with no node and no timer (the summary's watch),
+        and its end dims it again."""
         write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
         self.bt_files(paired=["d1"])
         # The row's reads that change the icon: host line bt_row_host (icon 1 on, 2 connected), BT_ON after the boot
-        # (self.BOOT_ON). The stand-in's pad comes into its summary by itself after the boot's watch (PP_BT_WATCH_MS)
-        # has ended (by_itself "pad"), then 800 ms in which the menu must not read it; the pad's node goes once the
-        # summary has dropped it ("drop").
+        # (self.BOOT_ON). The stand-in's pad comes into its summary by itself after the boot's reads (PP_BT_WATCH_MS)
+        # have ended (by_itself "pad"), and goes again ("drop").
         done = os.path.join(self.brun, "by_itself")
         r = self.bgo("waitall\nsnap first\n" + self.BOOT_ON.format(icon=1) + "snap on\n"
-                     f"waitlines 1 {done}\nsleep 800\nsnap stale\n"
-                     "pad add Pro Controller\nwaitlog bt_row_host icon=2 \nsnap connected\n"
-                     f"waitlines 2 {done}\npad remove Pro Controller\nwaitlog bt_row_host icon=1 \nsnap gone\nquit\n",
-                     env=dict(self.ON_S, FAKE_BT_PAD_AT_S="7.0", FAKE_BT_DROP_AT_S="13.0"))
+                     f"waitlines 1 {done}\nwaitlog bt_row_host icon=2 \nsnap connected\n"
+                     f"waitlines 2 {done}\nwaitlog bt_row_host icon=1 \nsnap gone\nquit\n",
+                     env=dict(self.ON_S, FAKE_BT_PAD_AT_S="7.0", FAKE_BT_DROP_AT_S="9.0"))
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.calls(1)[:1], ["boot"])
-        got = {n: self.shows(self.frame(n)) for n in ("on", "stale", "connected", "gone")}
-        self.assertEqual(got, {"on": "on", "stale": "on", "connected": "connected", "gone": "on"})
+        got = {n: self.shows(self.frame(n)) for n in ("on", "connected", "gone")}
+        self.assertEqual(got, {"on": "on", "connected": "connected", "gone": "on"})
+        self.assertNotIn("controller connected", r.stdout)  # no node came
 
     def test_not_used_reads_nothing(self):
         """Bluetooth not used this boot (no command, Settings not opened): a controller's node reads nothing, so a
@@ -5200,6 +5393,30 @@ class TestHdmi(Sleepy):
         self.assertEqual(sp[-1], "1")
         self.assertIn("0", sp)
         self.assertRegex(out, r"speaker_switch on=0 why=tv rc=0 ")
+
+    def test_headphones_before_the_tv(self):
+        """Bluetooth headphones while the TV plays: the sound goes to them (Bluetooth before the TV: main.c sound_route),
+        the game's too; gone, the TV's again. The speaker stays off throughout (no write between the two)."""
+        self.games_in("GBA", "Game.gba")
+        self.cable(True)
+        env = self.sound_rig()
+        env.update(bt_stand_in(self.tmp))
+        bt_headphones_playing(self, env)
+        bt_state(env, paired=["d5"], audio=True, bt="off")  # paired, their stream not there yet
+        ppbt = os.path.join(env["PAPERPLANE_LIB"], "ppbt")
+        # Bluetooth's on and the TV's sound come from two loads in the background: counted (waitcount), in either order.
+        out = self.hgo("wait\nwaitall\nwaitcount 1 hdmi_sound to=tv\nwaitcount 1 bt_row_host icon=1 bt=2 \n"
+                       f"run {ppbt} __audio on\nwaitlog bt_sound to=bluetooth card=2 \npress A\nwait\npress A\n"
+                       f"waitlog menu_back\nrun {ppbt} __audio off\nwaitlog hdmi_sound to=tv card=1 why=bluetooth\nquit\n",
+                       env=env)
+        ev = [" ".join(l.split()[1:3]) for l in out.splitlines() if " hdmi_sound to=" in l or " bt_sound to=" in l]
+        self.assertEqual(ev, ["hdmi_sound to=tv", "bt_sound to=bluetooth", "hdmi_sound to=tv"], out)
+        self.assertLess(out.index("bt_sound to=bluetooth"), out.index("game_launch"))
+        runtime = read(os.path.join(self.run_dir, "retroarch-runtime.cfg"))
+        self.assertIn('audio_device = "pp_bt"\n', runtime)
+        self.assertIn('video_monitor_index = "2"\n', runtime)  # the picture stays on the TV
+        self.assertEqual(self.speaker(), ["1", "0"])
+        self.assertEqual(read(os.path.join(env["PP_PPBT_AUDIO_RUN"], "volume")), "10\n")
 
     def test_button_sounds_keep_the_tvs_stream_running(self):
         """Button sounds on (src/features/uisound.h, its model PCM): on the TV's card the stream starts as soon as the

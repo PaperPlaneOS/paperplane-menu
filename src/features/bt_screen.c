@@ -3,7 +3,7 @@
  *
  * Its wording: the switch row "Bluetooth" On/Off, the status line ("Turning on...", "Turning off...", "Scanning...",
  * "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect.", "Restart needed"), the
- * empty list's "Put the controller in pairing mode.", the dialog "Forget <name>?" with "It goes from the paired
+ * empty list's "Put the device in pairing mode.", the dialog "Forget <name>?" with "It goes from the paired
  * devices.", the footer "A Pair  X Scan  Y Forget  B Back", and the rows' tags "Connected" and "Paired". Anything else
  * it might say is left unsaid. */
 #include <stdio.h>
@@ -37,7 +37,7 @@
 /* The Forget dialog's title, title-font columns: 30, fewer where the dialog is narrower (steps 2 and 3). */
 #define FORGET_COLS ((LAY.dialog.w - 32) / pp_font_title.w < 30 ? (LAY.dialog.w - 32) / pp_font_title.w : 30)
 #define HINTS     N_("A Pair  X Scan  Y Forget  B Back")
-#define EMPTY     N_("Put the controller in pairing mode.")
+#define EMPTY     N_("Put the device in pairing mode.")
 #define FORGET_WHAT N_("It goes from the paired devices.")
 #define YES_NO    N_("A Yes     B No")
 /* What was asked shows for this long at most, if ppbt's files never catch up (turning on takes a few
@@ -187,12 +187,13 @@ static void read_files(uint64_t now)
 	s.was_on = bt_on();
 #ifdef PP_HOST
 	{ /* host tests only (script waitlog): what the screen now has, once per change (ids and names never) */
-		static int last[9] = { -1 };
+		static int last[10] = { -1 };
 		static char last_gen[sizeof s.sum.gen];
-		int cur[9] = { s.sum.bt, s.sum.scan, s.n, s.sum.op, s.sum.op_state, s.sum.paired, s.sum.input, s.pend, s.ok_at != 0 };
+		int cur[10] = { s.sum.bt, s.sum.scan, s.n, s.sum.op, s.sum.op_state, s.sum.paired, s.sum.input, s.pend, s.ok_at != 0,
+		                s.sum.audio };
 		if (memcmp(cur, last, sizeof last) || strcmp(s.sum.gen, last_gen))
-			pp_log_event("bt_screen_host", "bt=%d scan=%d n=%d op=%d op_state=%d paired=%d input=%d pend=%d ok=%d gen=%s",
-			             cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7], cur[8], s.sum.gen);
+			pp_log_event("bt_screen_host", "bt=%d scan=%d n=%d op=%d op_state=%d paired=%d input=%d pend=%d ok=%d audio=%d gen=%s",
+			             cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7], cur[8], cur[9], s.sum.gen);
 		memcpy(last, cur, sizeof last);
 		snprintf(last_gen, sizeof last_gen, "%s", s.sum.gen);
 	}
@@ -264,7 +265,7 @@ static void toggle(uint64_t now)
 
 static void choose(const struct pp_bt_dev *d, uint64_t now)
 {
-	if (d->paired && d->input) return; /* the row says Connected */
+	if (pp_bt_dev_connected(d)) return; /* the row says Connected */
 	int pair = !d->paired;
 	if (start(pair ? "pair" : "connect", d->id, pair ? PEND_PAIR : PEND_CONNECT, now) == 0) {
 		snprintf(s.target, sizeof s.target, "%s", d->id);
@@ -334,6 +335,7 @@ static const char *status_line(int *warn)
 	if (s.target_op == BT_OP_CONNECT && t == BT_OPS_FAILED) { *warn = 1; return T("Could not connect."); }
 	if (t == BT_OPS_OK) {
 		const struct pp_bt_dev *d = find(s.target);
+		if (d && d->kind == BT_KIND_AUDIO && d->audio) return T("Connected."); /* its stream is there: no node to wait for */
 		if (d && d->input) {
 			/* ppbt's ok comes once the controller's input is in sysfs (input=1); the menu's own open of its node
 			 * follows by inotify: until then, still connecting. */
@@ -367,7 +369,7 @@ static void draw_list(void)
 		else pp_text_fit(&pp_font_body, NAME_X, y + LAY.row_text_y, NAME_COLS, name, nb, fg);
 		const char *tag = "";
 		pp_px tc = sel ? ROLE.selected_text : ROLE.text_dim;
-		if (d->paired && d->input) { tag = T("Connected"); if (!sel) tc = ROLE.charging; }
+		if (pp_bt_dev_connected(d)) { tag = T("Connected"); if (!sel) tc = ROLE.charging; }
 		else if (d->paired) tag = T("Paired");
 		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, y + LAY.row_text_y, tag, tc);
 	}

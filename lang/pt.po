@@ -928,8 +928,8 @@ msgid "A Pair  X Scan  Y Forget  B Back"
 msgstr "A Parear  X Buscar  Y Esquecer  B Voltar"
 
 #: src/features/bt_screen.c
-msgid "Put the controller in pairing mode."
-msgstr "Coloque o controle no modo de pareamento."
+msgid "Put the device in pairing mode."
+msgstr "Coloque o dispositivo no modo de pareamento."
 
 #: src/features/bt_screen.c src/features/netapps_screen.c
 msgid "It goes from the paired devices."

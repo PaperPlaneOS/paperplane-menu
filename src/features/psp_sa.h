@@ -42,11 +42,13 @@ int pp_psp_sa_right_stick(void);
  * Linux's, libdrm's drmModeGetConnectorTypeName and the type's number: PP_HDMI_CONNECTOR), and PPSSPP takes the first
  * display's mode for its window and opens it there (SDLMain.cpp: displayIDs[0], SDL_WINDOWPOS_UNDEFINED_DISPLAY(0)):
  * the TV's mode the menu left lit, so no mode change on the TV, and PPSSPP lays its picture out at that size itself
- * (its internal resolution as on the panel, ppsspp.ini's). sound_tv 1 while the TV plays the sound: SDL's default ALSA
- * device is pp_hdmi, the PCM RetroArch's audio_device names on the TV (main.c write_runtime_cfg). */
+ * (its internal resolution as on the panel, ppsspp.ini's). sound_pcm: SDL's default ALSA device while the sound goes
+ * elsewhere than the device, the PCM RetroArch's audio_device names then (main.c write_runtime_cfg): pp_hdmi on the
+ * TV, pp_bt with a Bluetooth audio device; NULL on the device. */
 struct pp_psp_sa_output {
 	const char *turn;
-	int tv, sound_tv;
+	int tv;
+	const char *sound_pcm;
 };
 /* The launcher for rom in a process group of its own (the pid is the group's id), stdin /dev/null, its output into the
  * menu's log; env is the game's environment (NULL-terminated, built before fork), without MALLOC_ARENA_MAX (start.sh's,

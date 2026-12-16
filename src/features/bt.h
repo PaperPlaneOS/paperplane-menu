@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: PaperPlane's Bluetooth for game controllers, as the menu sees it.
+/* PaperPlane menu: PaperPlane's Bluetooth for game controllers and audio devices (headphones, speakers), as the menu
+ * sees it.
  *
  * PaperPlane owns Bluetooth: its /lib/paperplane/ppbt. The menu
  * reads ppbt's small files under /run/ppbt and starts ppbt's commands, which return at once and work detached; it
@@ -21,10 +22,11 @@ enum pp_bt_state { BT_OFF, BT_STARTING, BT_ON, BT_STOPPING, BT_STUCK };
 enum pp_bt_scan { BT_SCAN_IDLE, BT_SCAN_RUNNING, BT_SCAN_DONE, BT_SCAN_FAILED };
 enum pp_bt_op { BT_OP_NONE, BT_OP_PAIR, BT_OP_CONNECT, BT_OP_DISCONNECT, BT_OP_FORGET };
 enum pp_bt_op_state { BT_OPS_IDLE, BT_OPS_RUNNING, BT_OPS_OK, BT_OPS_FAILED };
-/* A controller by what it says it is (ppbt: Class of Device, BlueZ's icon, LE appearance), clearly something else
- * (a computer, a phone, audio or video, a keyboard or a pointing device: hidden by the screen unless paired), or
- * anything else / nothing said (most LE advertisers). */
-enum pp_bt_kind { BT_KIND_UNKNOWN, BT_KIND_PAD, BT_KIND_OTHER };
+/* A controller by what it says it is (ppbt: Class of Device, BlueZ's icon, LE appearance), an audio device
+ * (headphones, a speaker: Class of Device major 0x04 or an "audio-*" icon), clearly something else (a computer, a
+ * phone, video, a keyboard or a pointing device: hidden by the screen unless paired), or anything else / nothing said
+ * (most LE advertisers). */
+enum pp_bt_kind { BT_KIND_UNKNOWN, BT_KIND_PAD, BT_KIND_OTHER, BT_KIND_AUDIO };
 
 struct pp_bt_name {
 	uint8_t b[PP_BT_NAME_MAX];
@@ -43,15 +45,19 @@ struct pp_bt_summary {
 	int op_state; /* enum pp_bt_op_state */
 	char op_reason[24];
 	int paired, connected;
-	int input; /* paired devices connected with their input there (ppbt's input=; what "connected" means here) */
-	struct pp_bt_name connected_name; /* the first controller with its input there: the Settings row's value */
+	int input; /* paired devices connected with their input there (ppbt's input=; what "connected" means for a pad) */
+	int audio; /* paired devices connected with their audio stream there (ppbt's audio=; "connected" for audio) */
+	int audio_card; /* the loopback sound card the audio devices play through (audio_card=), -1 when none */
+	/* The first controller with its input there, else the first device with its stream: the Settings row's value. */
+	struct pp_bt_name connected_name;
 };
 
 struct pp_bt_dev {
 	char id[16]; /* d<N>: the word ppbt's commands take */
 	int kind;    /* enum pp_bt_kind */
 	int paired, connected;
-	int input; /* ppbt's input=1: the controller's input device is there (sysfs); "Connected" on the screen */
+	int input; /* ppbt's input=1: the controller's input device is there (sysfs); "Connected" for a pad */
+	int audio; /* ppbt's audio=1: the audio device's stream is there (BlueZ's A2DP transport); "Connected" for audio */
 	int le;
 	struct pp_bt_name name;
 };
@@ -63,19 +69,27 @@ int pp_bt_parse_summary(const char *text, size_t len, struct pp_bt_summary *out)
 int pp_bt_parse_devices(const char *text, size_t len, struct pp_bt_dev *out, int max);
 /* The screen's list: hidden only what clearly says it is something else (kind=other) and
  * what has no name, never by a name; a paired device always stays, so that it can be forgotten. Order: controllers
- * (kind=pad) first, then the other paired devices, then the rest, each in ppbt's order (paired first, then by
- * signal). Returns the count kept. */
+ * (kind=pad) first, then audio devices (kind=audio), then the other paired devices, then the rest, each in ppbt's order
+ * (paired first, then by signal). Returns the count kept. */
 int pp_bt_screen_list(struct pp_bt_dev *devs, int n);
+/* A device the screen tags "Connected": a paired audio device with its stream there (audio=1), any other paired
+ * device with its input there (input=1). */
+int pp_bt_dev_connected(const struct pp_bt_dev *d);
+/* The loopback card's number while a Bluetooth audio device is the sound output (Bluetooth on, an audio device with its
+ * stream, the card there), else -1. */
+int pp_bt_sound_card(const struct pp_bt_summary *s);
 /* Hex (either case) to bytes, at most PP_BT_NAME_MAX of them (the rest cut). -1 for anything not hex. */
 int pp_bt_name_from_hex(const char *hex, size_t len, struct pp_bt_name *out);
 /* A name as text to draw: its bytes, a NUL as '?' (the font shows other bad bytes as '?'). Returns its length. */
 size_t pp_bt_name_text(const struct pp_bt_name *n, char *out, size_t cap);
-/* The Settings row's value in the language in force: "Off", "Turning on...", "On", the connected controller's name
- * ("<name> +1" with two connected, "+N" with more; the name cut so that it fits name_len - 1 bytes), "Restart needed"
- * (stuck off until a restart). len: out's size. */
+/* The Settings row's value in the language in force: "Off", "Turning on...", "On", the connected device's name
+ * (connected_name; "<name> +1" with two connected, "+N" with more, counting controllers with their input and audio
+ * devices with their stream; the name cut so that it fits name_len - 1 bytes), "Restart needed" (stuck off until a
+ * restart). len: out's size. */
 void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len, size_t name_len);
 /* The status bar's icon (ui.c draw_bt_icon): none while off; the icon while on, also while turning on (the switch
- * took, as the row's "Turning on..."); green while a controller is connected (its input there, as the row's name).
+ * took, as the row's "Turning on..."); green while a device is connected (a controller's input or an audio device's
+ * stream there, as the row's name).
  * None while turning off (the row says "Off" then) and when stuck off until a restart ("Restart needed"). */
 enum pp_bt_icon { BT_ICON_NONE, BT_ICON_ON, BT_ICON_CONNECTED };
 enum pp_bt_icon pp_bt_icon_for(const struct pp_bt_summary *s);
@@ -97,6 +111,9 @@ void pp_bt_reap(void);
 #define PP_BT_ROW_POLL_MS 500
 int pp_bt_row_poll(uint64_t now, int force);
 void pp_bt_row_summary(struct pp_bt_summary *out);
+/* How many times the row's copy has been read (pp_bt_row_poll): a caller that acts on the copy (main.c's sound output)
+ * looks again when this moved. */
+unsigned pp_bt_row_reads(void);
 /* The same copy for the status bar's icon on every screen, without a timer of its own: read again at the same
  * PP_BT_ROW_POLL_MS only for PP_BT_WATCH_MS after something that changes it (a ppbt command the menu started, the
  * Bluetooth screen closed, a controller's node made or removed: main.c), and on while ppbt says it is turning on or
@@ -107,6 +124,18 @@ void pp_bt_row_summary(struct pp_bt_summary *out);
 #define PP_BT_WATCH_MAX_MS 20000
 void pp_bt_row_watch(uint64_t now);
 int pp_bt_row_watching(uint64_t now);
+/* The summary's changes without a timer, once Bluetooth is used this boot (as above; nothing before): an inotify watch
+ * on ppbt's run folder for the summary's rename. pp_bt_summary_fd: the watch's fd for the main loop's poll, or -1
+ * (none yet: made at the row's next read). pp_bt_summary_read: on the fd's POLLIN, its events taken; when the summary
+ * changed, the row's copy read again (pp_bt_row_poll). Returns 1 when the summary changed (*redraw 1 when the row's
+ * value or the icon did). */
+int pp_bt_summary_fd(void);
+int pp_bt_summary_read(uint64_t now, int *redraw);
+#ifdef __linux__
+#define PP_BT_SUMMARY_STAT 0
+#else
+#define PP_BT_SUMMARY_STAT 1 /* no inotify: pp_bt_summary_read at each pass of the main loop compares the file instead */
+#endif
 
 /* ---- the sleep hook ---- */
 /* Before the write of mem, while Bluetooth is on, starting or stopping: "ppbt suspend", which turns Bluetooth fully

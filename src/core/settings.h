@@ -24,6 +24,8 @@ enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
  * sleep_poweroff_s (an RTC alarm set before the suspend, any suspend). A Power tap or the lid sleeps at once. */
 struct pp_settings {
 	int volume;           /* 0..20 */
+	int bt_volume;        /* 0..20: the volume while a Bluetooth audio device is the sound output (main.c); 10 by
+	                         default, so that headphones never start at the speaker's level */
 	int brightness;       /* 1..10 */
 	int screen_off_s;     /* 0 is never; 5 m by default */
 	int sleep_after_s;    /* after the screen went off by screen_off_s: 0 at once, 1 m (the default), 5 m or 15 m. A
@@ -99,6 +101,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
 /* Flip adds game_list (theme | flip): a file without it has Theme. */
+/* Bluetooth audio adds bt_volume (0..20): a file without it has 10. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
  * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
  * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
@@ -117,6 +120,9 @@ enum pp_setting_id {
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
  * offset now (tz.h); the language's is its own name. */
 const char *pp_setting_label(enum pp_setting_id id);
+/* Volume's value and step are bt_volume's while bt is 1 (main.c: a Bluetooth audio device is the sound output), else
+ * volume's. 0 at the start. */
+void pp_settings_volume_bt(int bt);
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
 /* 1 for a row that cannot act, by another row: Sleep delay while Screen off delay is Never (its count starts at the
  * timer's screen off; a Power tap or the lid sleeps at once anyway), Screensaver sound while Screensaver delay is Off.

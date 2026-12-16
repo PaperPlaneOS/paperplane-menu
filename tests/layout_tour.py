@@ -2196,6 +2196,37 @@ def _bluetooth(c):
             "quit\n")
 
 
+# Headphones (kind=audio): connected (their stream), and a speaker found by the scan, not paired.
+BT_AUDIO_DEVICES = (("d1", "pad", True, True, "Pro Controller"), ("d5", "audio", True, True, "Jabra Elite"),
+                    ("d6", "audio", False, False, "Soundcore Speaker"), ("d3", "unknown", False, False, "IINE GAMEPAD"))
+
+
+@scene("bluetooth-audio", only=("h700",))
+def _bluetooth_audio(c):
+    """The Bluetooth screen with audio devices: after the controllers, connected headphones and a speaker not paired,
+    then the advert; the Settings row with the pad and the headphones ("Pro Controller +1")."""
+    few_systems(c)
+    c.connected()
+    c.bluetooth(bt="on", scan="done", devices=BT_AUDIO_DEVICES, input="1", audio="1", audio_card="2",
+                connected_name_hex=hx("Pro Controller"))
+    return OPEN + c.settings_row("bt") + "snap row\npress A\nsnap list\npress DOWN\npress DOWN\nsnap headphones\nquit\n"
+
+
+@scene("bluetooth-row-headphones", only=("h700",))
+def _bluetooth_row_headphones(c):
+    """Headphones connected alone: their name."""
+    return bt_row(c, bt="on", devices=BT_AUDIO_DEVICES[1:2], audio="1", audio_card="2", connected_name_hex=hx("Jabra Elite"))
+
+
+@scene("bluetooth-empty", only=("h700",))
+def _bluetooth_empty(c):
+    """The Bluetooth screen on, the scan done, nothing found: the empty list's line."""
+    few_systems(c)
+    c.connected()
+    c.bluetooth(bt="on", scan="done")
+    return OPEN + c.settings_row("bt") + "press A\nsnap empty\nquit\n"
+
+
 @scene("bluetooth-off", only=("h700",))
 def _bluetooth_off(c):
     """The Bluetooth screen with Bluetooth off."""

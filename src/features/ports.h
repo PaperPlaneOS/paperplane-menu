@@ -76,11 +76,13 @@ char **pp_ports_environment(char **base);
  * panel_h, scaled to the TV's mode with the aspect ratio kept (SDL_KMSDRM_SCALE_FROM; PaperPlane's
  * packages/sdl2/patches/0008), and RetroArch through usr/bin/retroarch (2048) the TV's connector
  * (video_monitor_index 2 in $PAPERPLANE_RUN/retroarch-ports-runtime.cfg, as main.c's runtime file for games; the file
- * is removed on the panel).
- * sound_tv 1 while the TV plays the sound (main.c hdmi_sound_route): ALSA's default PCM is the TV's
- * (PP_ALSA_PCM=pp_hdmi_mix: the frontend's asound.conf), whatever library the port plays through. On a test boot
- * (pp_testlog) every port's SDL also logs its frames (SDL_KMSDRM_STATS=1: "PP_SDL" lines in the port's log). */
-void pp_ports_output(int tv, int panel_w, int panel_h, int sound_tv);
+ * is removed on the panel). On a test boot (pp_testlog) every port's SDL also logs its frames (SDL_KMSDRM_STATS=1:
+ * "PP_SDL" lines in the port's log). */
+void pp_ports_output(int tv, int panel_w, int panel_h);
+/* The sound for the ports launched from now on (main.c sound_route, before each port): ALSA's default PCM is pcm
+ * (PP_ALSA_PCM: the frontend's asound.conf; pp_hdmi_mix on the TV, pp_bt_mix with a Bluetooth audio device), whatever
+ * library the port plays through; NULL: the device's own (asound.conf's default). */
+void pp_ports_sound(const char *pcm);
 /* A test boot only (main.c, after a port's exit): SDL's frame lines ("PP_SDL ...") from the port's log on GAMES into the
  * menu's log (port_sdl line='...'), at most 40, so that the boot's record keeps them after the next launch of the same
  * port has written its log anew. */

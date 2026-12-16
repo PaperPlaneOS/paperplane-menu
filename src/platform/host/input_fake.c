@@ -33,6 +33,7 @@
  *   ingame down|up NAME while a game runs
  *   ingame sleep MS     while a game runs, wait before the next ingame line
  *   ingame waitlog TEXT while a game runs, waitlog as in the menu (the game loop goes on meanwhile)
+ *   ingame run CMD      while a game runs, run as in the menu (the game need not be up)
  *   waitsleep N         until N fake sleeps have been made (platform_host.c); at most 10 s
  *   waitlog TEXT        until the menu has logged TEXT since the last waitlog (the next one wants a later
  *                       line); at most 20 s
@@ -587,6 +588,17 @@ int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 		const char *text = strstr(g_line, "waitlog") + strlen("waitlog");
 		while (*text == ' ') text++;
 		if (!log_seen(text)) return 0;
+		g_have_line = 0;
+		return pp_fake_ingame(btn, pressed);
+	}
+	if (!strcmp(b, "run")) { /* CMD: the rest of the line, as the menu's "run"; the game need not be up */
+		const char *cmd = strstr(g_line, "run") + strlen("run");
+		while (*cmd == ' ') cmd++;
+		int rc = system(cmd);
+		if (rc != 0) {
+			fprintf(stderr, "script: ingame run %s: exit status %d\n", cmd, rc);
+			exit(70);
+		}
 		g_have_line = 0;
 		return pp_fake_ingame(btn, pressed);
 	}

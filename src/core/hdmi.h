@@ -80,8 +80,9 @@ int pp_hdmi_sound_wait(int ms);
 /* <proc>/asound/cards: the number of the card with the id HDMI, or -1. */
 int pp_hdmi_sound_lookup(void);
 int pp_modprobe(const char *module, char *out, size_t len);
-/* kernel_h700_mainline.c: the speaker off while the TV plays (1), the headphone jack's rule again (0). */
-void pp_speaker_tv(int tv);
+/* kernel_h700_mainline.c: the speaker off while the sound goes elsewhere (1: the TV, a Bluetooth audio device), the
+ * headphone jack's rule again (0); why ("tv", "bluetooth"): the log reason of the write. */
+void pp_speaker_elsewhere(int elsewhere, const char *why);
 
 /* The TV's mode: 1280x720 with the refresh rate nearest 60.000 Hz, else 640x480 nearest 60 Hz; never interlaced
  * or double-scanned, never another size (nothing larger: CMA). The index in modes, or -1. Pure. */

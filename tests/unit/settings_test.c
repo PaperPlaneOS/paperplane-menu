@@ -14,6 +14,7 @@ void test_settings(void)
 	char buf[512], v[64];
 	pp_settings_defaults(&s);
 	CHECK_EQ(s.volume, 14);
+	CHECK_EQ(s.bt_volume, 10);           /* Bluetooth audio: 10 of 20 at first */
 	CHECK_EQ(s.brightness, 7);
 	CHECK_EQ(s.screen_off_s, 300);
 	CHECK_EQ(s.sleep_after_s, 60);
@@ -33,7 +34,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\n");
+	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -44,6 +45,24 @@ void test_settings(void)
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
 	CHECK_EQ(pp_settings_format(&s, buf, 10), -1);
+
+	/* The Bluetooth level: read and written beside volume; Volume's row steps and shows it while Bluetooth is the
+	 * output (pp_settings_volume_bt), the device's level untouched. */
+	pp_settings_defaults(&s);
+	parse(&s, "volume=5\nbt_volume=17\n");
+	CHECK(s.volume == 5 && s.bt_volume == 17);
+	parse(&s, "bt_volume=21\nbt_volume=-1\nbt_volume=x\n");
+	CHECK_EQ(s.bt_volume, 17);
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(strstr(buf, "volume=5\n") == buf && strstr(buf, "\nbt_volume=17\n"));
+	pp_settings_volume_bt(1);
+	CHECK(pp_setting_step(&s, SET_VOLUME, 1) && s.bt_volume == 18 && s.volume == 5);
+	pp_setting_value(&s, SET_VOLUME, v, sizeof v);
+	CHECK_STR(v, "18");
+	pp_settings_volume_bt(0);
+	CHECK(pp_setting_step(&s, SET_VOLUME, -1) && s.bt_volume == 18 && s.volume == 4);
+	pp_setting_value(&s, SET_VOLUME, v, sizeof v);
+	CHECK_STR(v, "4");
 
 	/* Keys this build does not know are read as unknown and never written back. */
 	pp_settings_defaults(&s);
@@ -249,7 +268,7 @@ void test_settings_view_accent(void)
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                               "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
-	                               "screensaver_sound=0\ngame_list=theme\n");
+	                               "screensaver_sound=0\ngame_list=theme\nbt_volume=10\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
 	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)

@@ -211,7 +211,12 @@ static struct pp_battery g_bat;
 static unsigned g_kms_mhz;
 static uint64_t g_last_game_exit; /* 0: no game yet this boot (the GPU module's line, PP_GPU_MODULES) */
 static int g_tv; /* the menu's output is the TV (hdmi.h; the HDMI block below) */
-static int g_snd_tv; /* the sound goes to the TV's card (hdmi_sound_route): the previews, and the games launched now */
+/* Where the sound goes (sound_route): the previews, the button sounds, and the games launched now. SND_DEVICE: the
+ * device's own (the speaker, or the headphone jack by its own rule); SND_TV: the TV's card; SND_BT: a Bluetooth audio
+ * device, through the loopback card PaperPlane's relay reads (bt.h pp_bt_sound_card). g_snd_card: the card, -1 on the
+ * device. */
+enum { SND_DEVICE, SND_TV, SND_BT };
+static int g_snd_out = SND_DEVICE, g_snd_card = -1;
 
 static enum pp_btn g_repeat_btn;
 static uint64_t g_repeat_next, g_repeat_since;
@@ -755,16 +760,68 @@ static void update_display_info(void)
 	pp_ui_set_display_info(text);
 }
 
-/* Both work during a game too: nothing on screen changes then, only the sound or the light. */
+/* The volume level of the output in force: the Bluetooth level while a Bluetooth audio device plays (settings.h
+ * bt_volume), else the device's. Button sounds are off at 0 (pp_uisound_configure). */
+static int volume_now(void) { return g_snd_out == SND_BT ? g_set.bt_volume : g_set.volume; }
+
+/* The Bluetooth level is handed to PaperPlane's relay (ppbt-audio) in its run folder's file "volume", one line "N";
+ * the relay sets the headphones' own volume from it and writes their own changes back into it. */
+static const char *bt_volume_path(void)
+{
+	static char path[600];
+	snprintf(path, sizeof path, "%s/volume", pp_env("PP_PPBT_AUDIO_RUN", "/run/ppbt-audio"));
+	return path;
+}
+
+/* Before a step: a level the relay wrote (the headphones' own buttons) becomes the setting. tmpfs; a missing or bad
+ * file changes nothing. */
+static void bt_volume_read(void)
+{
+	char text[16], *end;
+	int fd = open(bt_volume_path(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return;
+	ssize_t got = read(fd, text, sizeof text - 1);
+	close(fd);
+	if (got <= 0) return;
+	text[got] = 0;
+	long v = strtol(text, &end, 10);
+	if (end == text || (*end && *end != '\n') || v < 0 || v > PP_VOLUME_MAX || v == g_set.bt_volume) return;
+	g_set.bt_volume = (int)v;
+	settings_changed();
+}
+
+/* The level for the relay: written whole (a temporary file, then a rename), so that it never reads half a line. The
+ * folder exists while the relay runs; a failure is ignored (no relay, no Bluetooth sound to set). */
+static void bt_volume_write(void)
+{
+	char tmp[640], text[16];
+	int n = snprintf(text, sizeof text, "%d\n", g_set.bt_volume);
+	snprintf(tmp, sizeof tmp, "%s.tmp", bt_volume_path());
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0) return;
+	int ok = write(fd, text, (size_t)n) == n;
+	close(fd);
+	if (!ok || rename(tmp, bt_volume_path()) != 0) unlink(tmp);
+}
+
+/* Both work during a game too: nothing on screen changes then, only the sound or the light. While a Bluetooth audio
+ * device is the output the volume keys step its own level (the device's codec untouched), read back from the relay
+ * first. */
 static void volume_key(enum pp_btn b, int in_game)
 {
 	int dir = b == B_VOLUP ? 1 : -1;
 	if (g_tv && pp_input_is_held(B_F)) return; /* on the TV the brightness keys do nothing, and no OSD */
-	if (g_snd_tv && !pp_input_is_held(B_F)) return; /* the TV's sound: its own volume is Proposed; none here */
+	if (g_snd_out == SND_TV && !pp_input_is_held(B_F)) return; /* the TV's sound: its own volume is Proposed; none here */
 	if (pp_input_is_held(B_F)) {
 		pp_setting_step(&g_set, SET_BRIGHTNESS, dir);
 		pp_brightness_set(g_set.brightness);
 		if (!in_game) show_osd(T("Light %d"), g_set.brightness);
+	} else if (g_snd_out == SND_BT) {
+		bt_volume_read();
+		pp_setting_step(&g_set, SET_VOLUME, dir); /* the Bluetooth level (pp_settings_volume_bt) */
+		bt_volume_write();
+		pp_uisound_configure(g_set.button_sounds, g_set.bt_volume);
+		if (!in_game) show_osd(T("Vol %d"), g_set.bt_volume);
 	} else {
 		pp_setting_step(&g_set, SET_VOLUME, dir);
 		pp_volume_set(g_set.volume);
@@ -787,7 +844,10 @@ static void text_size(int large)
 static void apply_setting(enum pp_setting_id id)
 {
 	switch (id) {
-	case SET_VOLUME: pp_volume_set(g_set.volume); break;
+	case SET_VOLUME:
+		if (g_snd_out == SND_BT) bt_volume_write(); /* the row stepped the Bluetooth level (pp_settings_volume_bt) */
+		else pp_volume_set(g_set.volume);
+		break;
 	case SET_BRIGHTNESS: pp_brightness_set(g_set.brightness); break;
 	case SET_SCREEN_OFF: case SET_SLEEP_AFTER: case SET_SCREENSAVER:
 		pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
@@ -806,7 +866,7 @@ static void apply_setting(enum pp_setting_id id)
 		break;
 	default: break;
 	}
-	pp_uisound_configure(g_set.button_sounds, g_set.volume); /* the setting, or the volume (0 is silent) */
+	pp_uisound_configure(g_set.button_sounds, volume_now()); /* the setting, or the volume (0 is silent) */
 	settings_changed();
 }
 
@@ -1034,22 +1094,38 @@ static void relayout(void)
 	pp_media_forget();
 }
 
-/* The sound for the current output: on the TV, once its card is there (pp_hdmi_sound_start), the previews (pp-media
- * on that card) and the games launched from then on (audio_device pp_hdmi, write_runtime_cfg) go to the TV, and the
- * speaker is switched off so the codec stays idle; on the panel, or with no TV card, the device's own sound. Never
- * called while a game runs: its sound stays where it started. */
-static void hdmi_sound_route(const char *why)
+/* The sound for the outputs there now, in this order: a Bluetooth audio device with its stream (ppbt's summary, the
+ * row's copy: bt.h pp_bt_sound_card), the TV once its card is there (pp_hdmi_sound_start) while the picture is on it,
+ * else the device's own sound. Elsewhere than the device, the previews (pp-media) and the button sounds go to that
+ * card, the games launched from then on too (write_runtime_cfg, spawn_sa, spawn_port), and the speaker is switched off
+ * so the codec stays idle. Bluetooth: its own volume level (volume_now), handed to the relay as it becomes the output.
+ * Never called while a game runs: its sound stays where it started; a change meanwhile is taken after it (the
+ * summary's events wait in their queue). Returns 1 when the output changed. */
+static int sound_route(const char *why)
 {
-	int card = pp_hdmi_sound_card();
-	int tv = g_tv && card >= 0;
-	if (tv == g_snd_tv) return;
-	g_snd_tv = tv;
+	struct pp_bt_summary bs;
+	pp_bt_row_summary(&bs);
+	const int bt = pp_bt_sound_card(&bs), tv = pp_hdmi_sound_card();
+	const int out = bt >= 0 ? SND_BT : g_tv && tv >= 0 ? SND_TV : SND_DEVICE;
+	const int card = out == SND_BT ? bt : out == SND_TV ? tv : -1;
+	if (out == g_snd_out && card == g_snd_card) return 0;
+	const int was = g_snd_out;
+	g_snd_out = out;
+	g_snd_card = card;
 	char spec[16];
 	snprintf(spec, sizeof spec, "%d,0", card);
-	pp_speaker_tv(tv);
-	pp_media_pcm(tv ? spec : NULL);
-	pp_uisound_pcm(tv ? spec : NULL);
-	pp_log_event("hdmi_sound", "to=%s card=%d why=%s", tv ? "tv" : "device", card, why);
+	pp_speaker_elsewhere(out != SND_DEVICE, out == SND_BT || (out == SND_DEVICE && was == SND_BT) ? "bluetooth" : "tv");
+	pp_media_pcm(out != SND_DEVICE ? spec : NULL);
+	pp_uisound_pcm(out != SND_DEVICE ? spec : NULL);
+	pp_settings_volume_bt(out == SND_BT); /* Settings > Volume: the level of the output */
+	if (out == SND_BT) bt_volume_write();
+	if (g_settings_loaded) pp_uisound_configure(g_set.button_sounds, volume_now());
+	/* The TV's line as before; Bluetooth's own (the card only, never a device). */
+	if (out == SND_TV || (out == SND_DEVICE && was == SND_TV))
+		pp_log_event("hdmi_sound", "to=%s card=%d why=%s", out == SND_TV ? "tv" : "device", tv, why);
+	else
+		pp_log_event("bt_sound", "to=%s card=%d why=%s", out == SND_BT ? "bluetooth" : "device", card, why);
+	return 1;
 }
 
 /* The audio hub's load ended (the wake pipe's "s"): its line once, then the sound for the output now. */
@@ -1059,7 +1135,7 @@ static void hdmi_sound_done(void)
 	if (!pp_hdmi_sound_take(&r)) return;
 	pp_log_event("hdmi_sound_load", "rc_hub=%d rc_card=%d card=%d load_ms=%u ms=%u%s%s%s", r.rc_hub, r.rc_card, r.card,
 	             r.load_ms, r.ms, r.out[0] ? " out='" : "", r.out, r.out[0] ? "'" : "");
-	hdmi_sound_route("load");
+	sound_route("load");
 }
 
 /* To the TV: its mode (pp_hdmi_pick), its buffer drawn first, then the panel's light and CRTC off and the TV's lit. */
@@ -1111,7 +1187,7 @@ static void hdmi_to_tv(const char *why)
 	vsync_stop();
 	pp_vsync_tv = 1;
 	output_file();
-	hdmi_sound_route("tv");
+	sound_route("tv");
 	pp_log_event("hdmi_switch", "to=tv mode=%ux%u@%u.%03u pick=%d/%d why=%s draw_ms=%llu %s ms=%llu", m.hdisplay, m.vdisplay,
 	             mhz / 1000, mhz % 1000, k, n, why, (unsigned long long)(t_drawn - t0), text,
 	             (unsigned long long)(pp_now_ms() - t0));
@@ -1148,7 +1224,7 @@ static void hdmi_to_panel(const char *why)
 	}
 	hdmi_lid_reset();
 	output_file();
-	hdmi_sound_route("panel");
+	sound_route("panel");
 	pp_log_event("hdmi_switch", "to=panel rc=%d why=%s draw_ms=%llu %s ms=%llu", rc, why, (unsigned long long)(t_drawn - t0), text,
 	             (unsigned long long)(pp_now_ms() - t0));
 	pp_display_snapshot(g_display, "panel"); /* host tests only */
@@ -1294,7 +1370,7 @@ static void hdmi_lost_kms(void)
 		resize_to(g_panel_w, g_panel_h);
 		relayout();
 		pp_backlight_power(1);
-		hdmi_sound_route("kms_lost");
+		sound_route("kms_lost");
 	}
 	if (g_hdmi_fd >= 0) close(g_hdmi_fd);
 	g_hdmi_fd = -1;
@@ -1653,10 +1729,12 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	 * connected, its CRTC off makes no difference), so 2 is the TV's. The menu's TV buffer stays lit on its CRTC at
 	 * the launch, which drm_get_encoder needs (the connector's current encoder). On the panel nothing: as before. */
 	if (g_tv) n += snprintf(text + n, sizeof text - (size_t)n, "video_monitor_index = \"2\"\n");
-	/* The TV's sound (hdmi_sound_route): asound.conf's pp_hdmi (frontend/templates), the TV's card by its id.
+	/* The TV's sound (sound_route): asound.conf's pp_hdmi (frontend/templates), the TV's card by its id.
 	 * Both of RetroArch's drivers here (alsa, alsathread for Dreamcast) open the name given (RetroArch 1.22.2
 	 * audio/drivers/alsa.c:475, alsathread.c:753). */
-	if (g_snd_tv) n += snprintf(text + n, sizeof text - (size_t)n, "audio_device = \"pp_hdmi\"\n");
+	if (g_snd_out == SND_TV) n += snprintf(text + n, sizeof text - (size_t)n, "audio_device = \"pp_hdmi\"\n");
+	/* A Bluetooth audio device's (sound_route): asound.conf's pp_bt, the loopback card PaperPlane's relay reads. */
+	if (g_snd_out == SND_BT) n += snprintf(text + n, sizeof text - (size_t)n, "audio_device = \"pp_bt\"\n");
 	/* Test boots only: a game on the TV shows RetroArch's own frame rate. */
 	if (g_tv && pp_testlog && sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
@@ -1832,8 +1910,9 @@ static pid_t spawn_port(const struct pp_launch_req *req)
 	pp_ports_mounts_before(); /* what is mounted now stays (ports.h) */
 	if (pp_hdmi_on()) {
 		/* on the TV: the port's too; the panel's size either way (ports.h) */
-		pp_ports_output(g_tv, g_tv ? g_panel_w : pp_screen.w, g_tv ? g_panel_h : pp_screen.h, g_snd_tv);
+		pp_ports_output(g_tv, g_tv ? g_panel_w : pp_screen.w, g_tv ? g_panel_h : pp_screen.h);
 	}
+	pp_ports_sound(g_snd_out == SND_TV ? "pp_hdmi_mix" : g_snd_out == SND_BT ? "pp_bt_mix" : NULL); /* ports.h */
 	char **base = game_environment();
 	char **env = pp_ports_environment(base);
 	pid_t pid = pp_ports_spawn(req->rom, env);
@@ -1858,7 +1937,8 @@ static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
 
 /* The launcher with the game, in its own process group, with the game's environment and the output's (psp_sa.h
  * pp_psp_sa_spawn): the panel's turn for SDL where it is mounted upside down (chip.h rot180_env, the menu's own turn:
- * g_rot180); on the TV its connector first in SDL's displays, and its sound while the TV plays it (hdmi_sound_route).
+ * g_rot180); on the TV its connector first in SDL's displays, and the sound's PCM while the TV or a Bluetooth audio
+ * device plays it (sound_route).
  * PPSSPP's controls (hotkeys.h), made with RetroArch's hotkeys where the file is missing (the first standalone game),
  * and kept as the game starts with them; standalone PPSSPP's load result and frame beat of an earlier game removed
  * (resume_load_pending, ra_started). */
@@ -1874,7 +1954,7 @@ static pid_t spawn_sa(const struct pp_launch_req *req)
 	struct pp_psp_sa_output out = {
 		.turn = pp_chip->rot180_env && g_rot180 ? pp_chip->rot180_env : NULL,
 		.tv = g_tv,
-		.sound_tv = g_snd_tv,
+		.sound_pcm = g_snd_out == SND_TV ? "pp_hdmi" : g_snd_out == SND_BT ? "pp_bt" : NULL,
 	};
 	char **env = game_environment();
 	pid_t pid = pp_psp_sa_spawn(req->rom, env, &out);
@@ -4111,6 +4191,8 @@ static void handle_press(enum pp_btn b, int repeat)
 	key_down(b, repeat);
 	pp_marquee_restart(); /* a repeat too (draw.h) */
 	if (b == B_VOLUP || b == B_VOLDOWN) { volume_key(b, 0); return; }
+	/* Settings > Volume steps the Bluetooth level while it is the output: the relay's first (volume_key). */
+	if (g_snd_out == SND_BT && (b == B_LEFT || b == B_RIGHT) && pp_ui_in_settings()) bt_volume_read();
 	pp_ui_repeating(repeat);
 	unsigned long long sig = pp_ui_nav_sig(), msig = pp_ui_move_sig();
 	enum pp_action act = pp_ui_key(b, pp_input_is_held(B_F), &req, &changed);
@@ -4539,7 +4621,7 @@ int main(void)
 	}
 #endif
 
-	struct pollfd pfd[PP_MAX_INPUT_FDS + 4];
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 5];
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[32];
 	int systems_seen = 0;
@@ -4553,6 +4635,8 @@ int main(void)
 		int n_keys = n, media_fd = pp_media_fd(); /* the helper's lines, last */
 		int hdmi_i = -1; /* the HDMI uevents, between the keys and the helper */
 		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
+		int bt_i = -1, bt_fd = pp_bt_summary_fd(); /* ppbt's summary, once Bluetooth is used (bt.h) */
+		if (bt_fd >= 0) { bt_i = n; pfd[n].fd = bt_fd; pfd[n++].events = POLLIN; }
 		if (media_fd >= 0) { pfd[n].fd = media_fd; pfd[n++].events = POLLIN; }
 
 		now = pp_now_ms();
@@ -4580,7 +4664,7 @@ int main(void)
 			pp_ui_settings_loaded();
 			pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
 			pp_media_configure(g_set.game_video, g_set.game_video_audio);
-			pp_uisound_configure(g_set.button_sounds, g_set.volume);
+			pp_uisound_configure(g_set.button_sounds, volume_now());
 			update_clock();
 			dirty = 1;
 		}
@@ -4705,6 +4789,18 @@ int main(void)
 		pp_netapps_reap();
 		if (!g_idle.screen_off && pp_ui_bt_row_shown() && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the Settings row */
 		else if (bt_icon_watch(pp_now_ms()) && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the status bar's icon */
+		if ((bt_i >= 0 && (pfd[bt_i].revents & POLLIN)) || PP_BT_SUMMARY_STAT) {
+			int bt_redraw = 0;
+			pp_bt_summary_read(pp_now_ms(), &bt_redraw);
+			if (bt_redraw && !g_idle.screen_off) dirty = 1;
+		}
+		{ /* the sound's output after any read of the row's copy (above, or Settings'): nothing when it is where it was */
+			static unsigned bt_reads;
+			if (pp_bt_row_reads() != bt_reads) {
+				bt_reads = pp_bt_row_reads();
+				if (sound_route("bluetooth") && !g_idle.screen_off) dirty = 1;
+			}
+		}
 		pp_bt_reap();
 		if (g_toast_until && pp_now_ms() >= g_toast_until) {
 			g_toast_until = 0;

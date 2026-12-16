@@ -65,6 +65,7 @@ pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output
 	size_t n = 0;
 	while (env[n]) n++;
 	char **own = calloc(n + 4, sizeof *own);
+	char sound[80];
 	if (!own) return -1;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -73,7 +74,10 @@ pid_t pp_psp_sa_spawn(const char *rom, char **env, const struct pp_psp_sa_output
 	}
 	if (out && out->turn) own[k++] = (char *)out->turn;
 	if (out && out->tv) own[k++] = (char *)"SDL_VIDEO_DISPLAY_PRIORITY=" PP_HDMI_CONNECTOR;
-	if (out && out->sound_tv) own[k++] = (char *)"SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=pp_hdmi";
+	if (out && out->sound_pcm) {
+		snprintf(sound, sizeof sound, "SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=%s", out->sound_pcm);
+		own[k++] = sound;
+	}
 	own[k] = NULL;
 	sigset_t old_mask;
 	pid_t pid = pp_fork_game(&old_mask);

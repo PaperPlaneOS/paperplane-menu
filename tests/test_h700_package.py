@@ -711,9 +711,10 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual((h7["input_player1_x_btn"], h7["input_player1_y_btn"]), ("3", "2"))
 
     def test_asound_conf_is_the_v4s_device(self):
-        """The V4's devices, and on the H700 one more, pp_hdmi (the TV's card by its id), and pp_rate's
-        slave named by PP_ALSA_PCM when the environment has it (a port while the TV plays: src/features/ports.h), else pp_mix
-        as on the V4: nothing else differs. default converts to S16_LE at the program's rate, pp_rate changes the rate:
+        """The V4's devices, and on the H700 two more, pp_hdmi (the TV's card by its id) and pp_bt (the loopback card a
+        Bluetooth audio device plays from, by its id), and pp_rate's slave named by PP_ALSA_PCM when the environment has
+        it (a port while the TV or a Bluetooth audio device plays: src/features/ports.h), else pp_mix as on the V4:
+        nothing else differs. default converts to S16_LE at the program's rate, pp_rate changes the rate:
         two plugs (tests/run_alsa_open.sh)."""
         def body(path):
             with open(path) as fh:
@@ -733,7 +734,11 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual(h7[start:end], ["pcm.pp_hdmi {", "\ttype plug", '\tslave.pcm "pp_hdmi_mix"', "}",
                                          "pcm.pp_hdmi_mix {", "\ttype dmix", "\tipc_key 7282", "\tslave {",
                                          '\t\tpcm "hw:CARD=HDMI,DEV=0"', "\t\tformat S16_LE", "\t\trate 44100",
-                                         "\t\tperiod_size 512", "\t\tbuffer_size 4096", "\t}", "}"])
+                                         "\t\tperiod_size 512", "\t\tbuffer_size 4096", "\t}", "}",
+                                         "pcm.pp_bt {", "\ttype plug", '\tslave.pcm "pp_bt_mix"', "}",
+                                         "pcm.pp_bt_mix {", "\ttype dmix", "\tipc_key 7283", "\tslave {",
+                                         '\t\tpcm "hw:CARD=Loopback,DEV=0"', "\t\tformat S16_LE", "\t\trate 44100",
+                                         "\t\tperiod_size 512", "\t\tbuffer_size 8192", "\t}", "}"])
 
 
 class TestSoundBuffer(unittest.TestCase):
@@ -790,7 +795,7 @@ class TestSoundBuffer(unittest.TestCase):
                 latency = int(cfg(os.path.join(out, "frontend", "paperplane", "retroarch.cfg"))["audio_latency"])
                 with open(os.path.join(out, "etc", "asound.conf")) as fh:
                     mixers = self.mixers(fh.read())
-                self.assertEqual(sorted(mixers), ["pp_hdmi_mix", "pp_mix"] if tv else ["pp_mix"])
+                self.assertEqual(sorted(mixers), ["pp_bt_mix", "pp_hdmi_mix", "pp_mix"] if tv else ["pp_mix"])
                 for name, (rate, period, buffer) in mixers.items():
                     self.assertEqual(buffer % period, 0, (chip, device, name))
                     for ms in [latency] + systems:

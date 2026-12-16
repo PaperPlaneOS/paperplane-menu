@@ -7,9 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/inotify.h>
+#endif
 
 #include "bt.h"
 #include "device_facts.h"
@@ -73,6 +77,7 @@ int pp_bt_parse_summary(const char *text, size_t len, struct pp_bt_summary *s)
 {
 	memset(s, 0, sizeof *s);
 	s->valid = 1;
+	s->audio_card = -1;
 	const char *p = text, *end = text + len;
 	while (p < end) {
 		const char *nl = memchr(p, '\n', (size_t)(end - p));
@@ -96,12 +101,14 @@ int pp_bt_parse_summary(const char *text, size_t len, struct pp_bt_summary *s)
 			else if (K("paired")) s->paired = to_int(v, vn, 0);
 			else if (K("connected")) s->connected = to_int(v, vn, 0);
 			else if (K("input")) s->input = to_int(v, vn, 0);
+			else if (K("audio")) s->audio = to_int(v, vn, 0);
+			else if (K("audio_card")) s->audio_card = to_int(v, vn, -1) >= 0 ? to_int(v, vn, -1) : -1; /* empty: none */
 			else if (K("connected_name_hex")) pp_bt_name_from_hex(v, vn, &s->connected_name);
 		}
 		p = nl ? nl + 1 : end;
 	}
 	/* What ppbt guarantees anyway: nothing is connected unless Bluetooth is on. */
-	if (s->bt != BT_ON) { s->connected = s->input = 0; s->connected_name.len = 0; }
+	if (s->bt != BT_ON) { s->connected = s->input = s->audio = 0; s->connected_name.len = 0; }
 	return 0;
 }
 
@@ -117,10 +124,12 @@ static int parse_dev(const char *p, const char *le, struct pp_bt_dev *d)
 			const char *k = p, *v = eq + 1;
 			size_t kn = (size_t)(eq - p), vn = (size_t)(we - eq - 1);
 			if (K("id")) copy_word(d->id, sizeof d->id, v, vn);
-			else if (K("kind")) d->kind = V("pad") ? BT_KIND_PAD : V("other") ? BT_KIND_OTHER : BT_KIND_UNKNOWN;
+			else if (K("kind")) d->kind = V("pad") ? BT_KIND_PAD : V("audio") ? BT_KIND_AUDIO : V("other") ? BT_KIND_OTHER
+			                              : BT_KIND_UNKNOWN;
 			else if (K("paired")) d->paired = V("1");
 			else if (K("connected")) d->connected = V("1");
 			else if (K("input")) d->input = V("1");
+			else if (K("audio")) d->audio = V("1");
 			else if (K("bearer")) d->le = V("le");
 			else if (K("name_hex")) pp_bt_name_from_hex(v, vn, &d->name);
 		}
@@ -151,7 +160,7 @@ int pp_bt_parse_devices(const char *text, size_t len, struct pp_bt_dev *out, int
 
 static int list_rank(const struct pp_bt_dev *d)
 {
-	return d->kind == BT_KIND_PAD ? 0 : d->paired ? 1 : 2;
+	return d->kind == BT_KIND_PAD ? 0 : d->kind == BT_KIND_AUDIO ? 1 : d->paired ? 2 : 3;
 }
 
 int pp_bt_screen_list(struct pp_bt_dev *devs, int n)
@@ -159,7 +168,7 @@ int pp_bt_screen_list(struct pp_bt_dev *devs, int n)
 	static struct pp_bt_dev kept[PP_BT_DEVS];
 	int k = 0;
 	if (n > PP_BT_DEVS) n = PP_BT_DEVS;
-	for (int r = 0; r < 3; r++) /* stable: ppbt's order within each rank */
+	for (int r = 0; r < 4; r++) /* stable: ppbt's order within each rank */
 		for (int i = 0; i < n; i++) {
 			const struct pp_bt_dev *d = &devs[i];
 			if (list_rank(d) != r) continue;
@@ -170,16 +179,27 @@ int pp_bt_screen_list(struct pp_bt_dev *devs, int n)
 	return k;
 }
 
+int pp_bt_dev_connected(const struct pp_bt_dev *d)
+{
+	return d->paired && (d->kind == BT_KIND_AUDIO ? d->audio : d->input);
+}
+
+int pp_bt_sound_card(const struct pp_bt_summary *s)
+{
+	return s->valid && s->bt == BT_ON && s->audio > 0 && s->audio_card >= 0 ? s->audio_card : -1;
+}
+
 void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len, size_t name_len)
 {
 	if (!s->valid || s->bt == BT_OFF || s->bt == BT_STOPPING) { snprintf(out, len, "%s", T("Off")); return; }
 	if (s->bt == BT_STARTING) { snprintf(out, len, "%s", T("Turning on...")); return; }
 	if (s->bt == BT_STUCK) { snprintf(out, len, "%s", T("Restart needed")); return; }
 	if (name_len < len) len = name_len;
-	if (s->input > 0 && s->connected_name.len) {
+	const int n = s->input + s->audio;
+	if (n > 0 && s->connected_name.len) {
 		/* " +N" always shows: the name is cut to leave room for it (len: what the row can show, plus the NUL). */
 		char more[16] = "";
-		if (s->input > 1) snprintf(more, sizeof more, " +%d", s->input - 1);
+		if (n > 1) snprintf(more, sizeof more, " +%d", n - 1);
 		size_t m = strlen(more);
 		if (len <= m + 1) { snprintf(out, len, "%s", more + 1); return; }
 		size_t k = pp_bt_name_text(&s->connected_name, out, len - m);
@@ -192,7 +212,7 @@ void pp_bt_row_value(const struct pp_bt_summary *s, char *out, size_t len, size_
 enum pp_bt_icon pp_bt_icon_for(const struct pp_bt_summary *s)
 {
 	if (!s->valid) return BT_ICON_NONE;
-	if (s->bt == BT_ON) return s->input > 0 ? BT_ICON_CONNECTED : BT_ICON_ON;
+	if (s->bt == BT_ON) return s->input + s->audio > 0 ? BT_ICON_CONNECTED : BT_ICON_ON;
 	return s->bt == BT_STARTING ? BT_ICON_ON : BT_ICON_NONE;
 }
 
@@ -299,6 +319,8 @@ static struct pp_bt_summary g_row;
 static uint64_t g_row_next;
 static int g_used;                         /* a command started, or a summary seen, this boot */
 static uint64_t g_watch_until, g_watch_end; /* the icon's reads (bt.h pp_bt_row_watch) */
+static void summary_watch(void);           /* below: the summary's watch, made once Bluetooth is used */
+static unsigned g_row_reads;                /* pp_bt_row_reads */
 
 int pp_bt_row_poll(uint64_t now, int force)
 {
@@ -306,9 +328,12 @@ int pp_bt_row_poll(uint64_t now, int force)
 	g_row_next = now + PP_BT_ROW_POLL_MS;
 	struct pp_bt_summary old = g_row;
 	pp_bt_read_summary(&g_row);
+	g_row_reads++;
 	if (g_row.valid) g_used = 1;
+	summary_watch();
 	/* A watch goes on while what it waits for is under way, within its bound. */
-	if (now < g_watch_until && (g_row.bt == BT_STARTING || g_row.bt == BT_STOPPING || g_row.connected != g_row.input)) {
+	if (now < g_watch_until &&
+	    (g_row.bt == BT_STARTING || g_row.bt == BT_STOPPING || g_row.connected != g_row.input + g_row.audio)) {
 		uint64_t more = now + 2 * PP_BT_ROW_POLL_MS;
 		if (more > g_watch_end) more = g_watch_end;
 		if (more > g_watch_until) g_watch_until = more;
@@ -319,12 +344,14 @@ int pp_bt_row_poll(uint64_t now, int force)
 #ifdef PP_HOST
 	/* host tests only (script waitlog): the row's value or the status bar's icon changed (never the name) */
 	if (strcmp(a, b) != 0 || pp_bt_icon_for(&old) != pp_bt_icon_for(&g_row))
-		pp_log_event("bt_row_host", "icon=%d bt=%d input=%d", (int)pp_bt_icon_for(&g_row), g_row.bt, g_row.input);
+		pp_log_event("bt_row_host", "icon=%d bt=%d input=%d audio=%d", (int)pp_bt_icon_for(&g_row), g_row.bt, g_row.input,
+		             g_row.audio);
 #endif
 	return strcmp(a, b) != 0 || pp_bt_icon_for(&old) != pp_bt_icon_for(&g_row);
 }
 
 void pp_bt_row_summary(struct pp_bt_summary *out) { *out = g_row; }
+unsigned pp_bt_row_reads(void) { return g_row_reads; }
 
 void pp_bt_row_watch(uint64_t now)
 {
@@ -339,9 +366,63 @@ static void row_watch_used(uint64_t now)
 {
 	g_used = 1;
 	pp_bt_row_watch(now);
+	summary_watch();
 }
 
 int pp_bt_row_watching(uint64_t now) { return now < g_watch_until; }
+
+/* ---- the summary's changes ---- */
+
+/* ppbt replaces the summary by a rename (IN_MOVED_TO); IN_CLOSE_WRITE also takes a write in place. A folder that is not
+ * there yet (ppbt's first command still starting) is tried again at the row's next read. Hosts without inotify (the
+ * Mac's test build) compare the file's identity at each pass of the main loop instead (bt.h PP_BT_SUMMARY_STAT). */
+static int g_sum_fd = -1;
+
+static void summary_watch(void)
+{
+#ifdef __linux__
+	if (g_sum_fd >= 0 || !g_used || !pp_bt_available()) return;
+	int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (fd < 0) return;
+	if (inotify_add_watch(fd, run_dir(), IN_MOVED_TO | IN_CLOSE_WRITE) < 0) {
+		close(fd);
+		return;
+	}
+	g_sum_fd = fd;
+#endif
+}
+
+int pp_bt_summary_fd(void) { return g_sum_fd; }
+
+int pp_bt_summary_read(uint64_t now, int *redraw)
+{
+	int changed = 0;
+	*redraw = 0;
+#ifdef __linux__
+	char buf[2048] __attribute__((aligned(__alignof__(struct inotify_event))));
+	ssize_t got;
+	if (g_sum_fd < 0) return 0;
+	while ((got = read(g_sum_fd, buf, sizeof buf)) > 0) {
+		for (char *p = buf; p < buf + got;) {
+			const struct inotify_event *ev = (const struct inotify_event *)p;
+			p += sizeof *ev + ev->len;
+			if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && !strcmp(ev->name, "summary"))) changed = 1;
+		}
+	}
+#else
+	static struct stat seen;
+	struct stat st;
+	char path[600];
+	if (!g_used || !pp_bt_available()) return 0;
+	snprintf(path, sizeof path, "%s/summary", run_dir());
+	if (stat(path, &st) < 0) memset(&st, 0, sizeof st);
+	changed = st.st_ino != seen.st_ino || st.st_size != seen.st_size || st.st_mtime != seen.st_mtime;
+	seen = st;
+#endif
+	if (!changed) return 0;
+	*redraw = pp_bt_row_poll(now, 1);
+	return 1;
+}
 
 /* ---- the sleep hook ---- */
 

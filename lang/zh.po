@@ -927,8 +927,8 @@ msgid "A Pair  X Scan  Y Forget  B Back"
 msgstr "A 配对  X 扫描  Y 移除  B 返回"
 
 #: src/features/bt_screen.c
-msgid "Put the controller in pairing mode."
-msgstr "请将手柄设为配对模式。"
+msgid "Put the device in pairing mode."
+msgstr "请将设备设为配对模式。"
 
 #: src/features/bt_screen.c src/features/netapps_screen.c
 msgid "It goes from the paired devices."

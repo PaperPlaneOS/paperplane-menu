@@ -28,6 +28,7 @@ void pp_settings_defaults(struct pp_settings *s)
 {
 	memset(s, 0, sizeof *s); /* the theme id's unused bytes too: settings compare whole (tests) */
 	s->volume = 14;
+	s->bt_volume = 10;
 	s->brightness = 7;
 	s->screen_off_s = 300;
 	s->sleep_after_s = 60;
@@ -167,6 +168,8 @@ static int parse_line(struct pp_settings *s, char *line)
 	while (*v == ' ') v++;
 	if (!strcmp(k, "volume")) {
 		if (parse_int(v, &n) && n >= 0 && n <= PP_VOLUME_MAX) s->volume = (int)n;
+	} else if (!strcmp(k, "bt_volume")) {
+		if (parse_int(v, &n) && n >= 0 && n <= PP_VOLUME_MAX) s->bt_volume = (int)n;
 	} else if (!strcmp(k, "brightness")) {
 		if (parse_int(v, &n) && n >= 1 && n <= PP_BRIGHTNESS_MAX) s->brightness = (int)n;
 	} else if (!strcmp(k, "screen_off_s")) {
@@ -291,7 +294,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\nscreensaver_s=%d\n"
-		"screensaver_sound=%d\ngame_list=%s\n",
+		"screensaver_sound=%d\ngame_list=%s\nbt_volume=%d\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -301,7 +304,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
 		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
-		s->screensaver_sound, s->game_list == PP_GAME_LIST_FLIP ? "flip" : "theme");
+		s->screensaver_sound, s->game_list == PP_GAME_LIST_FLIP ? "flip" : "theme", s->bt_volume);
 	if (n < 0 || (size_t)n >= len) return -1;
 	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
 	if (!pp_theme_is_hangar(s->theme) && s->theme_roles_ok) {
@@ -436,6 +439,9 @@ int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id)
 	}
 }
 
+static int g_volume_bt; /* pp_settings_volume_bt */
+void pp_settings_volume_bt(int bt) { g_volume_bt = bt != 0; }
+
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len)
 {
 	if (pp_setting_locked(s, id)) {
@@ -443,7 +449,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 		return;
 	}
 	switch (id) {
-	case SET_VOLUME: snprintf(out, len, "%d", s->volume); break;
+	case SET_VOLUME: snprintf(out, len, "%d", g_volume_bt ? s->bt_volume : s->volume); break;
 	case SET_BRIGHTNESS: snprintf(out, len, "%d", s->brightness); break;
 	case SET_SCREEN_OFF:
 		if (s->screen_off_s == 0) snprintf(out, len, "%s", T("Never"));
@@ -540,7 +546,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 {
 	if (pp_setting_locked(s, id)) return 0;
 	switch (id) {
-	case SET_VOLUME: return step_range(&s->volume, 0, PP_VOLUME_MAX, 1, dir);
+	case SET_VOLUME: return step_range(g_volume_bt ? &s->bt_volume : &s->volume, 0, PP_VOLUME_MAX, 1, dir);
 	case SET_BRIGHTNESS: return step_range(&s->brightness, 1, PP_BRIGHTNESS_MAX, 1, dir);
 	case SET_SCREEN_OFF: return step_list(&s->screen_off_s, g_screen_steps, NSTEPS(g_screen_steps), 0, dir);
 	case SET_SLEEP_AFTER:
