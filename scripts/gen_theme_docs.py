@@ -140,13 +140,49 @@ def limits_md(f):
     return "\n".join(["| Limit | Value |", "| --- | --- |"] + [f"| {w} | {v} |" for w, v in limits_rows(f.limits)])
 
 
+def tail_md(f):
+    return ("\n\n## Systems\n\nThe system keys `<SYS>`, `<KEY>`, `<SYSTEM>` and `<ENTRY>` take, each system's name as "
+            "the menu shows it, and its ES-DE name for `${system.theme}` in paths.\n\n" + systems_md(f)
+            + "\n\n## Limits\n\n" + limits_md(f) + "\n")
+
+
 def keys_page(f, head):
     """The key reference: the converter's own Markdown, then the systems and the limits."""
     body = f.keys_md.rstrip("\n")
     body = body.replace("(--systems)", "(see Systems, below)").replace(": --systems)", ": see Systems, below)")
-    return (head + "\n" + body + "\n\n## Systems\n\nThe system keys `<SYS>`, `<KEY>`, `<SYSTEM>` and `<ENTRY>` take, "
-            "each system's name as the menu shows it, and its ES-DE name for `${system.theme}` in paths.\n\n"
-            + systems_md(f) + "\n\n## Limits\n\n" + limits_md(f) + "\n")
+    return head + "\n" + body + tail_md(f)
+
+
+PER = {"theme": "Per theme", "size": "Per size", "both": "Per theme or size"}
+
+
+def web_keys_page(f):
+    """The website's key reference, from the same table: a list per group (a wide table does not fit a page), then
+    the renamed keys, the systems and the limits."""
+    out = [WEB_HEAD, "Per theme: only in `[theme]`, before any section. Per size: also in `[size WxH]` and "
+           "`[shape W:H]` sections. Placeholders in angle brackets stand for any of these:", ""]
+    for name, values in f.keys["placeholders"].items():
+        text = ", ".join(f"`{v}`" for v in values) if isinstance(values, list) else values
+        out.append(f"- `<{name}>`: {text.replace('(--systems)', '(see Systems, below)')}")
+    group = None
+    for k in f.keys["keys"]:
+        if k["group"] != group:
+            group = k["group"]
+            out += ["", f"## {group}", ""]
+            if k["status"] == "renamed":
+                out += ["Keys of earlier versions of the format: warned about and ignored.", "",
+                        "| Key | Use instead |", "| --- | --- |"]
+        if k["status"] == "renamed":
+            out.append(f"| `{k['key']}` | {k['use']} |")
+            continue
+        values = k["values"] if k["values"] not in ("", "(null)") else ""
+        kind = values if k["type"] == "other" else k["type"] + (f": {values}" if values else "")
+        facts = [kind[0].upper() + kind[1:], f"Default: {k['default']}" if k["default"] else "",
+                 PER[k["per"]],
+                 "Views: " + ", ".join(k["views"])]
+        meaning = k["meaning"].replace(": --systems)", ": see Systems, below)")
+        out.append(f"- `{k['key']}`: {meaning}  \n  " + ". ".join(x for x in facts if x) + ".")
+    return "\n".join(out) + tail_md(f)
 
 
 # ---- the spec's generated parts ----
@@ -306,7 +342,7 @@ def outputs(f, website):
     out = {os.path.join(KIT, "theme-keys.md"): keys_page(f, KIT_HEAD), os.path.join(KIT, "theme-spec.md"): s,
            os.path.join(KIT, "starter", "THEME-SPEC.md"): s}
     if website:
-        out[os.path.join(website, WEB_PAGE)] = keys_page(f, WEB_HEAD)
+        out[os.path.join(website, WEB_PAGE)] = web_keys_page(f)
     return out
 
 
@@ -334,7 +370,7 @@ def main():
     if args.check_website:
         page = os.path.join(args.check_website, WEB_PAGE)
         bad = [f"{page}: not as generated (python3 -I scripts/gen_theme_docs.py --website DIR)"] if differing(
-            {page: keys_page(f, WEB_HEAD)}) else []
+            {page: web_keys_page(f)}) else []
         for rel in WEB_PROSE:
             path = os.path.join(args.check_website, rel)
             if os.path.isfile(path):
