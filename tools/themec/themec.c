@@ -1966,20 +1966,14 @@ static void shelf_theme(struct run *r)
 		if (q->align < 0) q->align = via_default && sh->key[kdef].align >= 0 ? sh->key[kdef].align : SHF_ALIGN_CENTRE;
 		if (!q->text && via_default) q->text = sh->key[kdef].text;
 	}
-	/* Systems without a frame of their own. */
-	char via[600] = "", bare[600] = "";
-	int nvia = 0, nbare = 0;
+	/* Systems with no frame, shape or natural fit of their own and none from _default (its frame is theirs). */
+	char bare[600] = "";
+	int nbare = 0;
 	for (int k = 0; k < r->nsys; k++) {
 		const struct shelf_key *q = &sh->key[k];
-		char *list = q->frame_k == kdef ? via : !q->frame && !q->shape_w && !q->bare_natural ? bare : NULL;
-		if (!list) continue;
-		int *n = list == via ? &nvia : &nbare;
-		size_t at = strlen(list);
-		snprintf(list + at, sizeof via - at, "%s%s", (*n)++ ? " " : "", r->sys[k]);
-	}
-	if (nvia) {
-		if (r->o->strict) refuse(r, R_OTHER, "Shelf: no frame for: %s", via);
-		else warn(r, 0, "Shelf: no frame for: %s (_default's frame is drawn)", via);
+		if (q->frame_k >= 0 || q->frame || q->shape_w || q->bare_natural) continue;
+		size_t at = strlen(bare);
+		snprintf(bare + at, sizeof bare - at, "%s%s", nbare++ ? " " : "", r->sys[k]);
 	}
 	if (nbare) {
 		if (r->o->strict) refuse(r, R_OTHER, "Shelf: no frame or shape for: %s", bare);
@@ -3235,16 +3229,20 @@ static uint8_t *read_abs(const char *path, size_t max, size_t *len)
 	return b;
 }
 
-/* Every system's picture for the home view: the systems without one (a fallback on the device). */
+/* Every system's picture for the home view: the systems without one (a fallback on the device). A usable _default
+ * picture is every system's that has none of its own, so then only the Settings entry can be without. */
 static void art_coverage(struct run *r)
 {
 	if (r->view_home != HV_ARTWORK && r->view_home != HV_ROW) return;
+	const int kind = r->view_home == HV_ARTWORK ? TK_HOME_ART : TK_ICON;
+	char key[64];
+	struct ent *de = theme_key(r, tk_key(kind, THM_DEFAULT_KEY, key, sizeof key));
+	const int by_default = de && !de->warned && picture(r, de->val, de->line, de->key);
 	char missing[600] = "";
 	int n = 0;
-	for (int k = 0; k < r->nsys + 1; k++) {
+	for (int k = by_default ? r->nsys : 0; k < r->nsys + 1; k++) {
 		const char *sys = k < r->nsys ? r->sys[k] : THM_SETTINGS_KEY;
-		char key[64];
-		struct ent *e = theme_key(r, tk_key(r->view_home == HV_ARTWORK ? TK_HOME_ART : TK_ICON, sys, key, sizeof key));
+		struct ent *e = theme_key(r, tk_key(kind, sys, key, sizeof key));
 		if (e && !e->warned && picture(r, e->val, e->line, e->key)) continue;
 		size_t at = strlen(missing);
 		snprintf(missing + at, sizeof missing - at, "%s%s", n++ ? " " : "", sys);
@@ -3567,7 +3565,7 @@ static const char *range_text(const struct tk_row *k, char *buf, size_t len)
 		for (int i = 0; i < k->nwords && at < len; i++)
 			at += (size_t)snprintf(buf + at, len - at, "%s%s%s", i ? ", " : "", k->words[i], k->type == TT_VIEW ? "@1" : "");
 		break;
-	case TT_OTHER: snprintf(buf, len, "%s", k->what); break;
+	case TT_OTHER: snprintf(buf, len, "%s", k->what ? k->what : ""); break; /* renamed rows have none */
 	default: break;
 	}
 	return buf;

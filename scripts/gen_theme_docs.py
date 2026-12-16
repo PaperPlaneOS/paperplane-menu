@@ -175,7 +175,7 @@ def web_keys_page(f):
         if k["status"] == "renamed":
             out.append(f"| `{k['key']}` | {k['use']} |")
             continue
-        values = k["values"] if k["values"] not in ("", "(null)") else ""
+        values = k["values"]
         kind = values if k["type"] == "other" else k["type"] + (f": {values}" if values else "")
         facts = [kind[0].upper() + kind[1:], f"Default: {k['default']}" if k["default"] else "",
                  PER[k["per"]],
@@ -218,7 +218,7 @@ def part_keys(f):
                 out.append("```\n")
             group = k["group"]
             out += [f"#### {group}", "", "```"]
-        values = k["values"] if k["values"] not in ("", "(null)") else "-"
+        values = k["values"] or "-"
         out.append(" | ".join([k["key"], k["per"], k["type"], cell(values), cell(k["default"]), ", ".join(k["views"]),
                                cell(k["meaning"])]))
     out.append("```\n")

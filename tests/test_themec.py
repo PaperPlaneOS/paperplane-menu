@@ -357,6 +357,22 @@ class Converter(unittest.TestCase):
         for bad in (("--keys", "xml"), ("--systems", "md"), ("--limits",)):
             self.assertEqual(run(*bad)[0], 2, bad)
 
+    def test_reference_has_no_missing_text(self):
+        """No field of the reference prints a missing text as "(null)" (a NULL given to %s): every output parses, and
+        a renamed key's values are empty."""
+        outs = {}
+        for args in (("--keys", "md"), ("--keys", "json"), ("--systems", "json"), ("--limits", "json")):
+            r = subprocess.run([TOOL] + list(args), capture_output=True, text=True, env=ENV)
+            self.assertEqual(r.returncode, 0, args)
+            self.assertNotIn("(null)", r.stdout, args)
+            outs[args] = r.stdout
+        keys = json.loads(outs[("--keys", "json")])["keys"]
+        json.loads(outs[("--systems", "json")])
+        json.loads(outs[("--limits", "json")])
+        renamed = [k for k in keys if k["status"] == "renamed"]
+        self.assertTrue(renamed)
+        self.assertEqual({k["values"] for k in renamed}, {""})
+
     def test_mint_derives_the_designs_colours(self):
         """DESIGN 3.8's smallest theme: everything else from Hangar or derived (4.3, 4.4)."""
         code, report, out = self.case("mint")
@@ -459,7 +475,8 @@ class Converter(unittest.TestCase):
         v1, _ = values(read_pack(os.path.join(out, "720x720.pack"))["values"])
         self.assertEqual(item(v1, "home.name")["y"], 216)  # [shape 1:1]: 0.3 of 720
         self.assertNotIn("home/bg", read_pack(os.path.join(out, "720x720.pack")))
-        self.assertIn("warning: no icon for:", report)  # without --strict the fallbacks are listed
+        # Without --strict the fallbacks are listed: icon._default is every system's, so only the Settings entry.
+        self.assertIn("warning: no icon for: _settings (the fallback is drawn)", report)
 
     def test_text_items(self):
         """Text items: the place moved to the Shelf's bottom right just above the footer at either text size (its y of
@@ -732,8 +749,7 @@ class Converter(unittest.TestCase):
         never take _default's frame."""
         code, report, out = self.case("shelf-default")
         self.assertEqual(code, 0, report)
-        self.assertIn("warning: Shelf: no frame for: GBC GB SGB", report)
-        self.assertNotIn("no frame or shape", report)
+        self.assertNotIn("Shelf: no frame", report)  # _default's frame is the frame of every system without one
         items = read_pack(os.path.join(out, "640x480.pack"))
         self.assertEqual([n for n in items if "/" in n], ["frame/GBA/sel", "frame/_default/sel", "overlay/_default/sel", "label/_default/sel"])
         _v, e = shelf(items["shelf"])
@@ -747,8 +763,7 @@ class Converter(unittest.TestCase):
         self.assertEqual((e["PS"]["frame"], e["PS"]["label"], e["PS"]["SHAPE_W"]), ("", "", 1))
         self.assertEqual((e["_folder"]["frame"], e["_folder"]["label"]), ("", ""))
         code, report, _out = self.case("shelf-default", "--strict", key="shelf-default-strict")
-        self.assertEqual(code, 1)
-        self.assertIn("refused: Shelf: no frame for: GBC GB", report)
+        self.assertEqual(code, 0, report)
 
     def test_shelf_layout(self):
         """A size whose Shelf does not fit is refused: a selected cart too wide for a side cart, the lines under the
@@ -888,7 +903,7 @@ class Converter(unittest.TestCase):
                      "frame.GB.label.area without a usable frame.GB.label (ignored)", "frame.GB.label.align = middle: not one of its words",
                      "frame.DC.label.text = orange: auto, a colour rrggbb or a colour role"):
             self.assertIn(text, report)
-        self.assertNotIn(" DC ", re.search(r"no frame for: (.*) \(", report).group(1) + " ")
+        self.assertNotIn("Shelf: no frame", report)  # DC bare by its own natural fit, the rest _default's frame
         items = read_pack(os.path.join(out, "640x480.pack"))
         _v, e = shelf(items["shelf"])
 

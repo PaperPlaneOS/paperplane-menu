@@ -73,7 +73,7 @@
   "exit": 0,
   "report": [
    "ppthemec 1: every",
-   "warning: no artwork for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "warning: no artwork for: _settings (the fallback is drawn)",
    "size 640x480: built, 290068 bytes, 15 items, pictures 3142 KB decoded",
    "size 720x480: built, 476014 bytes, 14 items, pictures 2092 KB decoded",
    "result: built"
@@ -87,7 +87,6 @@
   "exit": 0,
   "report": [
    "ppthemec 1: every-shelf",
-   "warning: Shelf: no frame for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "size 640x480: built, 14731 bytes, 12 items, pictures 1359 KB decoded",
    "size 720x480: built, 16028 bytes, 12 items, pictures 1720 KB decoded",
    "result: built"
@@ -162,7 +161,7 @@
   "report": [
    "ppthemec 1: row",
    "warning: readability: line b1a99b on background f1e7d4 is 1.90:1 (3:1 advised for scroll bars)",
-   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "warning: no icon for: _settings (the fallback is drawn)",
    "size 640x480: built, 78673 bytes, 11 items, pictures 1570 KB decoded",
    "size 720x480: built, 79277 bytes, 11 items, pictures 1720 KB decoded",
    "size 720x720: built, 76309 bytes, 10 items, pictures 829 KB decoded",
@@ -179,7 +178,7 @@
   "report": [
    "ppthemec 1: row",
    "warning: readability: line b1a99b on background f1e7d4 is 1.90:1 (3:1 advised for scroll bars)",
-   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "warning: no icon for: _settings (the fallback is drawn)",
    "size 640x480: refused: layout at Text size Normal, language xx: a name does not fit home.name's size",
    "size 720x480: refused: layout at Text size Normal, language xx: a name does not fit home.name's size",
    "refused: no size could be built",
@@ -234,7 +233,6 @@
   "exit": 0,
   "report": [
    "ppthemec 1: shelf-default",
-   "warning: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 11510 bytes, 7 items, pictures 643 KB decoded",
    "size 720x480: built, 11820 bytes, 7 items, pictures 814 KB decoded",
@@ -246,14 +244,18 @@
   }
  },
  "shelf-default-strict": {
-  "exit": 1,
+  "exit": 0,
   "report": [
    "ppthemec 1: shelf-default",
-   "refused: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "result: refused"
+   "size 640x480: built, 11510 bytes, 7 items, pictures 643 KB decoded",
+   "size 720x480: built, 11820 bytes, 7 items, pictures 814 KB decoded",
+   "result: built"
   ],
-  "packs": {}
+  "packs": {
+   "640x480.pack": "7f85f3cd29566cc84b100952527d48b170abc41e941ec12d7b719ab7ed288df0",
+   "720x480.pack": "d97f81b0c638d0048efadaf9480b4a32e6861be11db04bcf1cf7ec9a012773c7"
+  }
  },
  "shelf-flip": {
   "exit": 0,
@@ -263,7 +265,6 @@
    "warning: theme.txt:17: frame.N64.flip.depth = 2: a share of the cart's width 0..1 (the default is used)",
    "warning: theme.txt:18: frame.N64.flip.edge = wobbly: not one of its words (the default is used)",
    "warning: theme.txt:19: frame.N64.flip.recess = 70 4 44 0.3: y0 x1 y1 inside the frame picture, then a share of the thickness 0..1 (the default is used)",
-   "warning: Shelf: no frame for: GBC GB SGB NES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 9518 bytes, 7 items, pictures 382 KB decoded",
    "size 720x480: built, 9518 bytes, 7 items, pictures 382 KB decoded",
@@ -296,7 +297,6 @@
    "ppthemec 1: shelf-mask",
    "warning: theme.txt:15: frame.SNES.mask without a usable frame.SNES.picture (ignored)",
    "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
-   "warning: Shelf: no frame for: GBC GB SGB NES SNES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 9611 bytes, 10 items, pictures 146 KB decoded",
    "size 720x480: built, 9611 bytes, 10 items, pictures 146 KB decoded",
@@ -313,7 +313,6 @@
    "ppthemec 1: shelf-mask",
    "warning: theme.txt:15: frame.SNES.mask without a usable frame.SNES.picture (ignored)",
    "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
-   "warning: Shelf: no frame for: GBC GB SGB NES SNES MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 9611 bytes, 10 items, pictures 146 KB decoded",
    "size 720x480: built, 9611 bytes, 10 items, pictures 146 KB decoded",
@@ -357,7 +356,6 @@
    "warning: theme.txt:22: frame.GB.label.area without a usable frame.GB.label (ignored)",
    "warning: theme.txt:26: frame.DC.label.text = orange: auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) (the default is used)",
    "warning: theme.txt:20: frame.GB.label.radius = 200: more than half the cover rectangle (40 is used)",
-   "warning: Shelf: no frame for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 14729 bytes, 8 items, pictures 412 KB decoded",
    "size 720x480: built, 14729 bytes, 8 items, pictures 412 KB decoded",
@@ -390,7 +388,6 @@
   "report": [
    "ppthemec 1: shelf-source",
    "warning: theme.txt:14: frame.N64.source = cover: label, boxart or both, in order of preference (the default is used)",
-   "warning: Shelf: no frame for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 9413 bytes, 5 items, pictures 122 KB decoded",
    "size 720x480: built, 9413 bytes, 5 items, pictures 122 KB decoded",
@@ -407,7 +404,6 @@
    "ppthemec 1: shelf-tint",
    "warning: theme.txt:15: frame.GB.tint = gold: a colour rrggbb (the frame is not tinted) (the default is used)",
    "warning: theme.txt:16: frame.SNES.tint without a usable frame.SNES.picture (ignored)",
-   "warning: Shelf: no frame for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: built, 8788 bytes, 8 items, pictures 108 KB decoded",
    "size 720x480: built, 8788 bytes, 8 items, pictures 108 KB decoded",
@@ -422,9 +418,8 @@
   "exit": 0,
   "report": [
    "ppthemec 1: text-items",
-   "warning: Shelf: no frame for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (_default's frame is drawn)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "warning: no icon for: _settings (the fallback is drawn)",
    "size 640x480: built, 254862 bytes, 10 items, pictures 593 KB decoded",
    "size 720x480: built, 254827 bytes, 10 items, pictures 652 KB decoded",
    "result: built"
