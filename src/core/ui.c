@@ -580,8 +580,8 @@ static struct {
 	int sys_sel, sys_top;
 	enum overlay overlay;
 	struct pp_battery bat;
-	char clock[16 + 8 + 16]; /* the clock's text (16), and room for the padding and the scraper's count pp_ui_draw adds */
-	char osd[32 + 8 + 16];   /* the same for a message */
+	char clock[16 + 8 + 32]; /* the clock's text (16), and room for the padding and the scraper's count pp_ui_draw adds */
+	char osd[32 + 8 + 32];   /* the same for a message */
 	char banner[160];
 	char launching[256];
 	char busy[64]; /* pp_ui_busy: a screen of one line while the menu waits (Install PortMaster) */
@@ -3747,12 +3747,12 @@ static void ui_draw(void)
 	/* A scraper run in the background (scraper.h): its count and its icon before the clock, the icon in two columns
 	 * and a column's gap after it; the icon alone where the count would leave the title fewer than SCR_TITLE_MIN
 	 * columns. */
-	char scount[24] = "", spre[40] = "";
+	char scount[24] = "", spre[24] = "";
 	int scr = g_title_status && scr_shown(scount, sizeof scount);
 	if (scr) {
 		int room = (LAY.title.w - 2 * TEXT_X) / BODY_CW - (int)pp_text_cols(ui.osd[0] ? osd : clock) - SCR_RIGHT_COLS;
 		if ((int)strlen(scount) + 1 + 3 > room - SCR_TITLE_MIN) scount[0] = 0;
-		snprintf(spre, sizeof spre, "%s%s   ", scount, scount[0] ? " " : "");
+		snprintf(spre, sizeof spre, "%.16s%s   ", scount, scount[0] ? " " : "");
 	}
 	if (icon != ICON_NONE || mark
 	    || bt != BT_ICON_NONE || scr
