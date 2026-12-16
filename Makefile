@@ -122,7 +122,15 @@ WARN = -Wall -Wextra -Wno-unused-parameter
 # passes it, since the build container has no git.
 PP_VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 VER = -DPP_VERSION='"$(PP_VERSION)"'
-# The theme converter's identity: a checksum of every file it is built from (THEMEC_SRC and THEMEC_HDR, below). The
+# Every file the theme converter is built from (its rule is below). Defined here, before the first rule that
+# lists them: make expands a rule's prerequisites as it reads the rule, so the host and unit builds see them.
+THEMEC_SRC = tools/themec/main.c tools/themec/themec.c tools/themec/img.c tools/themec/font.c tools/themec/vendor.c \
+  third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/core/systems.c \
+  src/features/themebg.c
+THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h) src/features/theme.h \
+  src/features/themev2.h src/features/shelfv.h src/features/themebg.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
+  src/core/pp.h src/core/chip.h src/core/lang.h src/core/listing.h src/core/version.h src/chip/mainline/kernel_mainline.h
+# The theme converter's identity: a checksum of every file it is built from (THEMEC_SRC and THEMEC_HDR, above). The
 # converter writes it in a community theme's stamp, and the menu, built from the same tree, takes a stamp naming
 # another as stale (src/features/themes_dir.h), so a changed converter builds community themes again.
 THEMEC_ID = $(shell cat $(sort $(THEMEC_SRC) $(THEMEC_HDR)) | cksum | tr ' ' '-')
@@ -248,12 +256,6 @@ media-host: $(HOSTOUT)/pp-media-host
 # code (src/features/theme.c, themev2.c, src/core/systems.c) and the vendored stb_image, stb_truetype and LZ4
 # (third_party/, pinned in third_party/pins.json), nothing else. -ffp-contract=off: the glyphs' floating-point sums
 # give the same coverage on every machine.
-THEMEC_SRC = tools/themec/main.c tools/themec/themec.c tools/themec/img.c tools/themec/font.c tools/themec/vendor.c \
-  third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/core/systems.c \
-  src/features/themebg.c
-THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h) src/features/theme.h \
-  src/features/themev2.h src/features/shelfv.h src/features/themebg.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
-  src/core/pp.h src/core/chip.h src/core/lang.h src/core/listing.h src/core/version.h src/chip/mainline/kernel_mainline.h
 THEMEC_INC = -Itools/themec -Ithird_party/stb -Ithird_party/lz4 -Isrc/core -Isrc/features -Isrc/chip/mainline
 THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_ID_DEF) $(THEMEC_INC)
 
