@@ -502,6 +502,12 @@ class TestRefusals(Base):
         with open(os.path.join(self.games, "PaperPlane", "logs", "scraper.txt")) as fh:
             self.assertIn("wait reason=daily", fh.read())
 
+    def test_daily_limit_then_goes_on_after_midnight(self):
+        self.world(forced={"jeuInfos.php": [{"status": 431}]})  # the tests' wait: a second, not until 00:05 in Paris
+        rc, st = self.run_to_end()
+        self.assertEqual((st["state"], st["found"]), ("done", "1"))
+        self.assertEqual(len(self.calls("jeuInfos.php")), 2)
+
     def test_quota_used_up_in_a_reply_waits_too(self):
         self.world(quota={"maxthreads": 1, "maxrequestsperday": 3, "requeststoday": 5})
         p = self.start(PP_SCRAPE_TEST_SCALE="")

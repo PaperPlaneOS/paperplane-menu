@@ -478,7 +478,7 @@ static int refused(int c, const struct ss_http *h)
 		time_t w = wall_now();
 		time_t until = ss_paris_next_0005(w);
 #ifdef PP_SCRAPE_TEST
-		if (getenv("PP_SCRAPE_TEST_SCALE")) until = w + 1;
+		if (atol(env_or("PP_SCRAPE_TEST_SCALE", "1")) > 1) until = w + 1; /* the tests' shortened waits: a second */
 #endif
 		g.hold_wall = until;
 		set_reason("daily");
@@ -1409,6 +1409,11 @@ static void low_priority(void)
 
 static void signals(void)
 {
+	/* as a parent's settings may have left them (the menu's): curl's exit is waited for, and no signal is blocked */
+	sigset_t none;
+	sigemptyset(&none);
+	sigprocmask(SIG_SETMASK, &none, NULL);
+	signal(SIGCHLD, SIG_DFL);
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
 	sa.sa_handler = on_signal;
