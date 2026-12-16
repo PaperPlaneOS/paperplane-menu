@@ -4312,25 +4312,63 @@ static void handle_key(const struct pp_key_event *e)
 	}
 }
 
-/* A controller's node made or removed (input.h): the toast "<name> connected" or "<name> disconnected" in the
- * footer, for BT_TOAST_MS or until a key; a removed controller's held button repeats no more. Its name as the
- * kernel gives it, cut to BT_TOAST_NAME bytes; never logged. */
+/* A Bluetooth device's toast, "<name> connected" or "<name> disconnected" in the footer, for BT_TOAST_MS or until a
+ * key: a controller's node made or removed (input.h), an audio device's stream there or gone (bt_audio_read). Its name
+ * as the kernel or ppbt gives it, cut to BT_TOAST_NAME bytes; never logged. */
 #define BT_TOAST_MS 3000
 #define BT_TOAST_NAME 32
 static uint64_t g_toast_until;
 static char g_toast[BT_TOAST_NAME + 96];
 
-void pp_input_pad_changed(const char *name, int connected)
+static void bt_toast(const char *name, int connected)
 {
-	if (!connected) g_repeat_btn = BTN_NONE_;
 	size_t n = strlen(name);
 	char shown[BT_TOAST_NAME + 1];
 	snprintf(shown, sizeof shown, "%.*s%s", n > BT_TOAST_NAME ? BT_TOAST_NAME - 3 : (int)n, name, n > BT_TOAST_NAME ? "..." : "");
 	snprintf(g_toast, sizeof g_toast, connected ? T("%s connected") : T("%s disconnected"), shown);
 	pp_ui_toast(g_toast);
 	g_toast_until = pp_now_ms() + BT_TOAST_MS;
+}
+
+/* A removed controller's held button repeats no more. */
+void pp_input_pad_changed(const char *name, int connected)
+{
+	if (!connected) g_repeat_btn = BTN_NONE_;
+	bt_toast(name, connected);
 	pp_log_event("controller", "connected=%d", connected);
 	pp_bt_row_watch(pp_now_ms()); /* the status bar's Bluetooth icon: ppbt's count follows the node (bt.h) */
+}
+
+/* Audio devices' toasts (bt.h pp_bt_audio_track): their holds, and what the last read of ppbt's files says. Only the
+ * main loop runs these, so nothing is shown in a game; a game's changes are read after it, as their end state. */
+static struct pp_bt_audio_state g_bt_audio;
+static int bt_audio_held(void) { return pp_bt_audio_wait(&g_bt_audio, 0) >= 0; }
+
+static int bt_audio_show(const struct pp_bt_audio_toast *t, int n)
+{
+	char name[PP_BT_NAME_MAX + 1];
+	for (int i = 0; i < n; i++) {
+		pp_bt_name_text(&t[i].name, name, sizeof name);
+		bt_toast(name, t[i].connected);
+		pp_log_event("bt_audio", "connected=%d", t[i].connected); /* never the name */
+	}
+	return n > 0;
+}
+
+/* After a read of the row's copy: the devices file too while an audio device streams or one is known (tmpfs), then
+ * the toasts that are due. Returns 1 when one shows. */
+static int bt_audio_read(void)
+{
+	static struct pp_bt_dev devs[PP_BT_DEVS];
+	struct pp_bt_summary s;
+	struct pp_bt_audio_toast t[PP_BT_AUDIO_MAX];
+	pp_bt_row_summary(&s);
+	const int held = bt_audio_held();
+	int nd = s.valid && s.bt == BT_ON && (s.audio > 0 || g_bt_audio.n) ? pp_bt_read_devices(devs, PP_BT_DEVS) : 0;
+	int k = pp_bt_audio_track(&g_bt_audio, &s, devs, nd, pp_now_ms(), t, PP_BT_AUDIO_MAX);
+	if (bt_audio_held() && !held) pp_log_event("bt_audio", "held=1"); /* a stream gone: its toast waits */
+	else if (held && !bt_audio_held() && g_bt_audio.n) pp_log_event("bt_audio", "back=1"); /* back in time: none */
+	return bt_audio_show(t, k);
 }
 
 /* PaperPlane's Wi-Fi, as the status thread read it (wifi.h). */
@@ -4443,6 +4481,8 @@ static int next_timeout(uint64_t now)
 	if (!g_idle.screen_off && pp_ui_bt_row_shown() && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (bt_icon_watch(now) && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (g_toast_until && g_toast_until < next) next = g_toast_until;
+	int bta = pp_bt_audio_wait(&g_bt_audio, now); /* an audio device's disconnect, held (bt.h) */
+	if (bta >= 0 && now + (uint64_t)bta < next) next = now + (uint64_t)bta;
 	int fsc = pp_fsc_timeout(now); /* Files: the progress, and the end of what it runs */
 	if (fsc >= 0 && now + (uint64_t)fsc < next) next = now + (uint64_t)fsc;
 	int xsc = pp_xsc_timeout(now); /* File transfer: the server's files, while it is open */
@@ -4800,7 +4840,10 @@ int main(void)
 			if (pp_bt_row_reads() != bt_reads) {
 				bt_reads = pp_bt_row_reads();
 				if (sound_route("bluetooth") && !g_idle.screen_off) dirty = 1;
+				if (bt_audio_read()) dirty = 1;
 			}
+			struct pp_bt_audio_toast t[PP_BT_AUDIO_MAX]; /* a held disconnect run out */
+			if (g_bt_audio.n && bt_audio_show(t, pp_bt_audio_due(&g_bt_audio, pp_now_ms(), t, PP_BT_AUDIO_MAX))) dirty = 1;
 		}
 		pp_bt_reap();
 		if (g_toast_until && pp_now_ms() >= g_toast_until) {

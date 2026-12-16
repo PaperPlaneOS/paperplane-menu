@@ -125,8 +125,8 @@ unsigned pp_bt_row_reads(void);
 void pp_bt_row_watch(uint64_t now);
 int pp_bt_row_watching(uint64_t now);
 /* The summary's changes without a timer, once Bluetooth is used this boot (as above; nothing before): an inotify watch
- * on ppbt's run folder for the summary's rename. pp_bt_summary_fd: the watch's fd for the main loop's poll, or -1
- * (none yet: made at the row's next read). pp_bt_summary_read: on the fd's POLLIN, its events taken; when the summary
+ * on ppbt's run folder for the summary's and the devices file's renames. pp_bt_summary_fd: the watch's fd for the main loop's poll, or -1
+ * (none yet: made at the row's next read). pp_bt_summary_read: on the fd's POLLIN, its events taken; when either file
  * changed, the row's copy read again (pp_bt_row_poll). Returns 1 when the summary changed (*redraw 1 when the row's
  * value or the icon did). */
 int pp_bt_summary_fd(void);
@@ -136,6 +136,35 @@ int pp_bt_summary_read(uint64_t now, int *redraw);
 #else
 #define PP_BT_SUMMARY_STAT 1 /* no inotify: pp_bt_summary_read at each pass of the main loop compares the file instead */
 #endif
+
+/* ---- audio devices' toasts ---- */
+/* "<name> connected" and "<name> disconnected" for audio devices, by their stream (audio=1 in the devices file; a
+ * controller's toasts come from its input node instead, main.c pp_input_pad_changed). A stream that goes is held for
+ * PP_BT_AUDIO_HOLD_MS first: back within it (a short drop), neither toast; Bluetooth off or turning off (a sleep's
+ * suspend, a person's off) drops every hold and what was known without a toast, so the reconnect after a wake shows
+ * one "connected" and nothing else. State per device by ppbt's id; names come from the devices file. */
+#define PP_BT_AUDIO_HOLD_MS 3000
+#define PP_BT_AUDIO_MAX 8
+struct pp_bt_audio_state {
+	int n;
+	struct {
+		char id[16];
+		struct pp_bt_name name;
+		uint64_t gone_at; /* 0: its stream is there; else when it went (a disconnect held) */
+	} dev[PP_BT_AUDIO_MAX];
+};
+struct pp_bt_audio_toast {
+	struct pp_bt_name name;
+	int connected;
+};
+/* After a read of the summary s and the devices d (n of them): the toasts to show now (new streams: "connected"),
+ * at most max into out; the streams gone start their hold. Returns the count. */
+int pp_bt_audio_track(struct pp_bt_audio_state *st, const struct pp_bt_summary *s, const struct pp_bt_dev *d, int n,
+                      uint64_t now, struct pp_bt_audio_toast *out, int max);
+/* The holds that have run out by now: "disconnected", and forgotten. Returns the count put in out. */
+int pp_bt_audio_due(struct pp_bt_audio_state *st, uint64_t now, struct pp_bt_audio_toast *out, int max);
+/* ms until the next hold runs out, -1 when none. */
+int pp_bt_audio_wait(const struct pp_bt_audio_state *st, uint64_t now);
 
 /* ---- the sleep hook ---- */
 /* Before the write of mem, while Bluetooth is on, starting or stopping: "ppbt suspend", which turns Bluetooth fully

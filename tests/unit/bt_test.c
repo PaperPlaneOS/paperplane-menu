@@ -146,6 +146,51 @@ void test_bt_parse(void)
 	      !strcmp(l[4].id, "d5") && !strcmp(l[5].id, "d9") && !strcmp(l[6].id, "d12"));
 	CHECK_EQ(pp_bt_screen_list(l, 0), 0);
 
+	/* Audio devices' toasts: a new stream "connected" at once; one gone held PP_BT_AUDIO_HOLD_MS, then "disconnected";
+	 * back within the hold, neither; Bluetooth off or turning off drops everything without a toast; a controller's
+	 * toasts are its node's, never these. */
+	{
+		struct pp_bt_audio_state st;
+		struct pp_bt_audio_toast o[4];
+		struct pp_bt_summary on, off;
+		struct pp_bt_dev a[3];
+		memset(&st, 0, sizeof st);
+		t = "bt=on\naudio=1\n";
+		pp_bt_parse_summary(t, strlen(t), &on);
+		t = "bt=stopping\n";
+		pp_bt_parse_summary(t, strlen(t), &off);
+		const char *with = "id=d5 kind=audio paired=1 connected=1 input=0 audio=1 bearer=classic rssi= name_hex=4a61627261\n"
+		                   "id=d1 kind=pad paired=1 connected=1 input=1 audio=1 bearer=classic rssi= name_hex=41\n";
+		const char *without = "id=d5 kind=audio paired=1 connected=1 input=0 audio=0 bearer=classic rssi= name_hex=4a61627261\n";
+		int na = pp_bt_parse_devices(with, strlen(with), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 1000, o, 4), 1);
+		CHECK(o[0].connected && o[0].name.len == 5 && !memcmp(o[0].name.b, "Jabra", 5)); /* the pad: none */
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 1100, o, 4), 0); /* the same again: nothing */
+		CHECK_EQ(pp_bt_audio_wait(&st, 1100), -1);
+		na = pp_bt_parse_devices(without, strlen(without), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 2000, o, 4), 0); /* gone: held */
+		CHECK_EQ(pp_bt_audio_wait(&st, 2000), PP_BT_AUDIO_HOLD_MS);
+		CHECK_EQ(pp_bt_audio_due(&st, 2000 + PP_BT_AUDIO_HOLD_MS - 1, o, 4), 0);
+		na = pp_bt_parse_devices(with, strlen(with), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 3000, o, 4), 0); /* back within the hold: neither toast */
+		CHECK_EQ(pp_bt_audio_wait(&st, 3000), -1);
+		CHECK_EQ(pp_bt_audio_due(&st, 9000, o, 4), 0);
+		na = pp_bt_parse_devices(without, strlen(without), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 10000, o, 4), 0);
+		CHECK_EQ(pp_bt_audio_due(&st, 10000 + PP_BT_AUDIO_HOLD_MS, o, 4), 1); /* the hold ran out */
+		CHECK(!o[0].connected && o[0].name.len == 5 && st.n == 0);
+		/* A sleep: the stream goes, then Bluetooth turns off within the hold: no toast; after the wake one "connected". */
+		na = pp_bt_parse_devices(with, strlen(with), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 20000, o, 4), 1);
+		na = pp_bt_parse_devices(without, strlen(without), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 21000, o, 4), 0);
+		CHECK_EQ(pp_bt_audio_track(&st, &off, NULL, 0, 21500, o, 4), 0);
+		CHECK(st.n == 0 && pp_bt_audio_wait(&st, 21500) == -1 && pp_bt_audio_due(&st, 99000, o, 4) == 0);
+		na = pp_bt_parse_devices(with, strlen(with), a, 3);
+		CHECK_EQ(pp_bt_audio_track(&st, &on, a, na, 40000, o, 4), 1);
+		CHECK(o[0].connected);
+	}
+
 	/* Player 1 shared by the device's gamepad (js0, user 1) and the first controller (js1, user 2), a second controller
 	 * (js2, user 3) player 2: RetroArch's users' core ports, from user 1 on. */
 	CHECK(!strcmp(PP_BT_PORT_MAP, "0,0,1,2"));

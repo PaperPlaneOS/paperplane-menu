@@ -3900,6 +3900,7 @@ elif word == "scan_stop":
 elif word == "suspend":  # ppbt's: Bluetooth fully off, returning once it is (FAKE_BT_SUSPEND_S)
     def down(s):
         s["asleep"] = s["bt"] in ("on", "starting")
+        s["streams"] = [d for d in s["connected"] if DEVS[d][0] == "audio"]  # back after the wake (the agent's reconnect)
         if s["bt"] != "off": s.update(bt="off", scan="idle", connected=[], linked=[], seen=[], card="")
     time.sleep(f("FAKE_BT_SUSPEND_S", "0.4"))
     change(down)
@@ -3907,7 +3908,11 @@ elif word == "resume":  # on again in the background if the suspend turned it of
     def back(s):
         if s.pop("asleep", False): s.update(bt="starting")
     change(back)
-    later(f("FAKE_BT_ON_S", "0.6"), lambda s: s.update(bt="on", scan="idle") if s["bt"] == "starting" else None)
+    def up(s):
+        if s["bt"] != "starting": return
+        s.update(bt="on", scan="idle", connected=s.pop("streams", []))
+        if s["connected"]: s["card"] = CARD
+    later(f("FAKE_BT_ON_S", "0.6"), up)
 elif word in ("pair", "connect", "forget"):
     change(lambda s: s.update(op=word, op_id=arg, op_state="running", op_reason=""))
     def done(s):
@@ -4381,6 +4386,62 @@ class TestBluetoothAudio(BtBase):
         self.assertIn('audio_device = "pp_bt"\n', read(os.path.join(self.run_dir, "retroarch-runtime.cfg")))
         self.assertIn("bt_sound to=device", out)
         self.assertLess(out.index("game_exit"), out.index("bt_sound to=device"))
+
+    def test_toasts_connected_and_disconnected(self):
+        """Their stream there: "<name> connected" (as a controller's); gone: held PP_BT_AUDIO_HOLD_MS, then "<name>
+        disconnected". Never a name in the log."""
+        self.playing()
+        r = self.bgo("wait\nwaitall\nwaitlog bt_audio connected=1\nsnap connected\n"
+                     f"run {self.ppbt} __audio off\nwaitlog bt_audio held=1\nwaitlog bt_audio connected=0\nsnap disconnected\n"
+                     "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("host banner Jabra Elite connected", out)
+        self.assertIn("host banner Jabra Elite disconnected", out)
+        self.keep("connected", "bt-68-audio-connected-toast")
+        self.keep("disconnected", "bt-69-audio-disconnected-toast")
+        self.assertNotEqual(self.frame("connected"), self.frame("disconnected"))
+        logged = "\n".join(l for l in out.splitlines() if "host banner" not in l)
+        self.assertNotIn("Jabra", logged)
+
+    def test_a_short_drop_shows_no_toast(self):
+        """Back within the hold: neither "disconnected" nor a second "connected"."""
+        self.playing()
+        # window: 3.5 s after the return, past the hold, in which no late toast may come.
+        r = self.bgo("wait\nwaitall\nwaitlog bt_audio connected=1\n"
+                     f"run {self.ppbt} __audio off\nwaitlog bt_audio held=1\nrun {self.ppbt} __audio on\nwaitlog bt_audio back=1\n"
+                     "sleep 3500\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count("bt_audio connected="), 1, r.stdout)
+        self.assertNotIn("disconnected", r.stdout)
+
+    def test_a_sleep_shows_one_connected_toast(self):
+        """A sleep turns Bluetooth off (ppbt suspend) and the wake on again, the headphones reconnecting: no
+        "disconnected", one "connected" after the wake (and the one at the start)."""
+        self.playing()
+        r = self.bgo("wait\nwaitall\nwaitlog bt_audio connected=1\npress POWER\nwaitsleep 1\nwaitlog bt_hook resume rc=\n"
+                     "waitlog bt_audio connected=1\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertEqual(out.count("bt_audio connected=1"), 2, out)
+        self.assertNotIn("bt_audio connected=0", out)
+        self.assertNotIn("bt_audio held=1", out)  # Bluetooth off at once: nothing held
+        self.assertNotIn("disconnected", out)
+        self.assertGreater(out.rindex("bt_audio connected=1"), out.index("bt_hook resume"))
+
+    def test_gone_during_a_game_toasted_after_it(self):
+        """A game draws no toast: the headphones gone during it are read at its end (their end state), held, then
+        "disconnected" in the menu."""
+        self.games_in("GBA", "Game.gba")
+        self.playing()
+        end = os.path.join(self.tmp, "game-end")
+        r = self.bgo("wait\nwaitall\nwaitlog bt_audio connected=1\npress A\nwait\npress A\n"
+                     f"ingame run {self.ppbt} __audio off\ningame run touch {end}\nwaitlog menu_back\n"
+                     "waitlog bt_audio connected=0\nquit\n", env=self.game_env(end))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertLess(out.index("game_exit"), out.index("bt_audio held=1"))
+        self.assertIn("host banner Jabra Elite disconnected", out)
 
     def test_volume_keys_step_the_bluetooth_level(self):
         """While headphones play the volume keys (in the menu and in a game) and Settings > Volume step their own level,

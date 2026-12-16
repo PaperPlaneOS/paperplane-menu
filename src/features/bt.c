@@ -373,7 +373,7 @@ int pp_bt_row_watching(uint64_t now) { return now < g_watch_until; }
 
 /* ---- the summary's changes ---- */
 
-/* ppbt replaces the summary by a rename (IN_MOVED_TO); IN_CLOSE_WRITE also takes a write in place. A folder that is not
+/* ppbt replaces the summary and the devices file by a rename (IN_MOVED_TO); IN_CLOSE_WRITE also takes a write in place. A folder that is not
  * there yet (ppbt's first command still starting) is tried again at the row's next read. Hosts without inotify (the
  * Mac's test build) compare the file's identity at each pass of the main loop instead (bt.h PP_BT_SUMMARY_STAT). */
 static int g_sum_fd = -1;
@@ -406,22 +406,96 @@ int pp_bt_summary_read(uint64_t now, int *redraw)
 		for (char *p = buf; p < buf + got;) {
 			const struct inotify_event *ev = (const struct inotify_event *)p;
 			p += sizeof *ev + ev->len;
-			if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && !strcmp(ev->name, "summary"))) changed = 1;
+			if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && (!strcmp(ev->name, "summary") || !strcmp(ev->name, "devices"))))
+				changed = 1;
 		}
 	}
 #else
-	static struct stat seen;
-	struct stat st;
-	char path[600];
+	static struct stat seen[2];
+	static const char *const names[2] = { "summary", "devices" };
 	if (!g_used || !pp_bt_available()) return 0;
-	snprintf(path, sizeof path, "%s/summary", run_dir());
-	if (stat(path, &st) < 0) memset(&st, 0, sizeof st);
-	changed = st.st_ino != seen.st_ino || st.st_size != seen.st_size || st.st_mtime != seen.st_mtime;
-	seen = st;
+	for (int i = 0; i < 2; i++) {
+		struct stat st;
+		char path[600];
+		snprintf(path, sizeof path, "%s/%s", run_dir(), names[i]);
+		if (stat(path, &st) < 0) memset(&st, 0, sizeof st);
+		if (st.st_ino != seen[i].st_ino || st.st_size != seen[i].st_size || st.st_mtime != seen[i].st_mtime) changed = 1;
+		seen[i] = st;
+	}
 #endif
 	if (!changed) return 0;
 	*redraw = pp_bt_row_poll(now, 1);
 	return 1;
+}
+
+/* ---- audio devices' toasts ---- */
+
+static void audio_toast(struct pp_bt_audio_toast *out, int max, int *k, const struct pp_bt_name *name, int connected)
+{
+	if (*k >= max) return;
+	out[*k].name = *name;
+	out[(*k)++].connected = connected;
+}
+
+/* An audio device with its stream: a controller's toasts come from its node (main.c), never from here. */
+static int streaming(const struct pp_bt_dev *d) { return d->paired && d->audio && d->kind != BT_KIND_PAD; }
+
+int pp_bt_audio_track(struct pp_bt_audio_state *st, const struct pp_bt_summary *s, const struct pp_bt_dev *d, int n,
+                      uint64_t now, struct pp_bt_audio_toast *out, int max)
+{
+	int k = 0;
+	if (!s->valid || s->bt != BT_ON) { /* off or turning off: nothing to say, and nothing held */
+		st->n = 0;
+		return 0;
+	}
+	for (int i = 0; i < st->n; i++) {
+		int j = 0;
+		while (j < n && (strcmp(d[j].id, st->dev[i].id) || !streaming(&d[j]))) j++;
+		if (j < n) {
+			st->dev[i].gone_at = 0; /* there, or back within its hold: no toast */
+			st->dev[i].name = d[j].name;
+		} else if (!st->dev[i].gone_at) {
+			st->dev[i].gone_at = now ? now : 1;
+		}
+	}
+	for (int j = 0; j < n; j++) {
+		if (!streaming(&d[j])) continue;
+		int i = 0;
+		while (i < st->n && strcmp(st->dev[i].id, d[j].id)) i++;
+		if (i < st->n || st->n >= PP_BT_AUDIO_MAX) continue;
+		snprintf(st->dev[st->n].id, sizeof st->dev[0].id, "%s", d[j].id);
+		st->dev[st->n].name = d[j].name;
+		st->dev[st->n++].gone_at = 0;
+		audio_toast(out, max, &k, &d[j].name, 1);
+	}
+	return k;
+}
+
+int pp_bt_audio_due(struct pp_bt_audio_state *st, uint64_t now, struct pp_bt_audio_toast *out, int max)
+{
+	int k = 0;
+	for (int i = 0; i < st->n;) {
+		if (st->dev[i].gone_at && now - st->dev[i].gone_at >= PP_BT_AUDIO_HOLD_MS && k < max) {
+			audio_toast(out, max, &k, &st->dev[i].name, 0);
+			memmove(&st->dev[i], &st->dev[i + 1], (size_t)(st->n - i - 1) * sizeof st->dev[0]);
+			st->n--;
+		} else {
+			i++;
+		}
+	}
+	return k;
+}
+
+int pp_bt_audio_wait(const struct pp_bt_audio_state *st, uint64_t now)
+{
+	int wait = -1;
+	for (int i = 0; i < st->n; i++) {
+		if (!st->dev[i].gone_at) continue;
+		uint64_t due = st->dev[i].gone_at + PP_BT_AUDIO_HOLD_MS;
+		int ms = due <= now ? 0 : (int)(due - now);
+		if (wait < 0 || ms < wait) wait = ms;
+	}
+	return wait;
 }
 
 /* ---- the sleep hook ---- */
