@@ -1,0 +1,301 @@
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+# PaperPlane theme spec
+
+Give this file to your AI assistant with your pictures and a description of the theme you want.
+
+This file is for the assistant. It describes the PaperPlane menu's theme format (format 2) completely: the folder, the
+syntax, every key, the systems, the limits, the rules the converter checks, two working examples and the common
+mistakes. Each rule is stated once. Parts marked "generated" are printed by the theme converter itself and are exact.
+
+## 1. Task
+
+Make a PaperPlane theme folder from the user's pictures and description:
+
+1. Ask for what is missing before writing anything: the theme's name, the author's name, the licence of the
+   pictures, and which pictures are for which screen (section 6 lists what each screen can use). Never invent a file
+   the user has not given; a key that names a missing file is warned about and ignored.
+2. Choose the views (section 5, group Views): the systems page (`view.home`) and the game lists (`view.games`).
+3. Write `theme.txt` (section 3) with only keys from section 5. Every key is optional: leave a key out to keep the
+   menu's own value.
+4. List the folder's files and where each of the user's pictures goes (section 2), with any picture to resize or
+   rename.
+5. Check the theme against sections 9 and 12 before handing it over, and tell the user how to test it (section 13).
+
+The aim is a theme the converter builds at every handheld screen size (section 4) with no warning and no refusal.
+The converter is strict: a key it does not know, a wrong value or a missing file gives a warning and is ignored, and a
+broken readability or layout rule refuses the theme.
+
+What a theme can change: colours, the menu's font, fonts of its own for titles and moved text, background pictures
+(one for every screen, and one for each system), the systems page's view and its pictures, the game lists' view
+(names with box art, or the Shelf: a row of covers in frames), where some texts are drawn, and some motion.
+What it cannot change: what is listed, what each button does, the Settings screens' layout, the list rows' layout,
+sounds, and anything on a TV (a connected TV always shows the plain built-in look).
+
+## 2. Folder layout
+
+```
+my-theme/                the folder's name is the theme's id: 1-32 of a-z 0-9 "-"
+  theme.txt              the only file the converter must have
+  LICENSE.txt            the licence's text (named by theme.licence_file; needed for theme.licence = custom)
+  README.txt             optional: credits, notes
+  art/                   pictures: PNG or JPEG (section 7)
+  fonts/                 fonts: TTF or OTF (section 7)
+```
+
+- `theme.txt` is UTF-8 text with LF or CRLF line ends.
+- Paths in `theme.txt` are relative to the folder, with `/` between folders: `art/bg/gba.png`. Letters, digits, `_`,
+  `-`, `.`, spaces and non-ASCII letters only; no `\`, no leading or trailing `/`, no `.` or `..` parts, under 250
+  bytes. No symbolic links.
+- Write each file name exactly as it is on disk, the same upper and lower case. (`background.system` patterns are
+  the exception: they find a file in any case.)
+- The user installs the folder by copying it to `GAMES/PaperPlane/themes/` on the card. A folder named like a
+  built-in theme (`hangar-list`, `hangar-grid`, `art-book-next`, `pixel`, `cart`) is not listed.
+
+## 3. Syntax
+
+- One `key = value` a line. Spaces round `=` and at the ends are ignored.
+- A line whose first character (after spaces) is `#` is a comment. A comment must be on a line of its own: anything
+  after a value is part of the value, so `background.dim = 0.3 # light` is a wrong value.
+- Keys are case-sensitive: `colour.text`, never `Colour.Text`. System keys are upper case: `icon.GBA`.
+- A key given twice in one section: the last one is used, with a warning.
+- Sections:
+  - `[theme]`, and every line before the first section: the theme's keys, and every size's default for per-size keys.
+  - `[size WxH]` (`[size 720x480]`): keys for one screen size only.
+  - `[shape W:H]` (`[shape 1:1]`): keys for every size that has no `[size]` section of its own and is nearest to
+    this shape. With only one `[shape]` section, every such size uses it. Prefer `[size]` sections.
+  - `like = WxH`, first in a `[size]` section: start from an earlier `[size WxH]` section's keys.
+- Per theme or per size (column "per" in section 5): `theme` keys only in `[theme]` (in a size section they are
+  ignored, with a warning); `size` keys in `[theme]` (every size's default) or in a `[size]`/`[shape]` section;
+  `both` keys anywhere.
+- Lengths: a decimal is a share of the screen, `0.5` half of it, of its width or of its height as the key says
+  (section 5, column "values"); `52px` is 52 pixels of the size being built. Use shares in `[theme]` so one value
+  suits every size; use `px` in `[size]` sections.
+- Two lengths `x y` (a `pos`): x a share of the width or px, y a share of the height or px.
+- Colours: six hex digits `rrggbb`, no `#`, any case: `1e1a16`.
+- Opacities: decimals from 0 to 1. Times: whole milliseconds. On/off: `on` or `off`.
+- Words: exactly one of the key's words (section 5): `centre`, never `center`.
+- Views: `row@1` (the `@1` may be left out).
+
+The smallest theme that builds with no warning:
+
+```
+format = 2
+theme.name = Mint
+theme.author = Your Name
+theme.licence = CC0-1.0
+colour.background = 0f1f1a
+colour.text = e6f2ee
+colour.accent = 1f7a5c
+colour.line = 6f8a80
+```
+
+## 4. Screen sizes
+
+The converter builds the theme for each screen size; on the handheld it builds only that handheld's size. A size
+whose layout does not fit is refused there (section 13). Build and check every size marked "yes":
+
+<!-- generate: sizes -->
+
+- 640x480 is the most common size. 720x480 is wider (3:2); 720x720 is square.
+- With shares (`0.5`) in `[theme]`, one value works at every size. Add a `[size WxH]` section only where one size needs
+  something else: a picture made for that size, or a position in pixels.
+- Background pictures are scaled to cover the screen and centred; what does not fit is cut off. A 4:3 picture loses
+  its top and bottom on 720x480 and its sides on 720x720. To avoid that, give `[size 720x480]` and `[size 720x720]`
+  their own `background.picture` (or `background.system`) made for that shape; a picture in a `[size]` section should
+  be exactly that size, and is used as it is.
+- Pictures should be at least as large as the largest screen they cover (960x720 for a 4:3 picture, so it also covers
+  720x720 when cropped). Smaller ones are scaled up and look soft.
+
+## 5. Every key
+
+Each line: `key | per | type | values | default | views | meaning`. A `-` is empty. "views" are the screens the key
+changes: the systems page's views `list@1`, `grid@1`, `artwork@1`, `row@1`; the game lists' views `list-preview@1`,
+`shelf@1` and `flip` (the Shelf's Flip style); `all` is every screen. A key for another view than the theme's does
+nothing. Placeholders in angle brackets stand for any of these:
+
+<!-- generate: placeholders -->
+
+<!-- generate: keys -->
+
+Notes on the keys:
+
+- Colour roles not given are worked out from the ones given: give at least `background`, `text` and `accent`, and
+  usually `panel` and `line`. `text_dim` is the secondary text (counts, the clock, values); `hint_key` the button names
+  in hints; `selected_text` the text on the selected row.
+- `font.body` is the menu's own font for lists and Settings. A face (`face.<face>.file`) is a font file of the theme's
+  own, for the title bar and the text items; it always needs a size (`font.title_bar.size`, `<item>.font_size`).
+- Text items (`<item>.*`) move and style ten texts. Without `<item>.pos` an item stays in its view's own place and
+  only `visible`, `colour`, `face`, `font_size`, `font_size_large`, `case` and `bar` apply. Room for moved text:
+  plenty on the `row@1` and `artwork@1` systems pages and on the Shelf; on `list@1`, `grid@1` and `list-preview@1` the
+  lists fill the screen between the title bar and the footer, so a moved item fits only in the title bar's right end
+  (with that screen's clock and status moved or hidden) or not at all. So text in a corner of a game list (such as
+  "5/11" bottom right) needs `view.games = shelf@1`.
+- `origin` says which point of the item's box `pos` places: `0 0` top left (the default), `1 0` top right, `0 1`
+  bottom left, `1 1` bottom right, `0.5 0.5` centre. To put text in a bottom right corner: `pos = 0.97 0.98` with
+  `origin = 1 1`.
+- `area = content` makes `pos` a share of the room between the title bar and the footer (at the user's text size), so
+  "just above the footer" stays right at Large text: `pos = 0.97 1` with `origin = 1 1`.
+
+## 6. Systems
+
+<!-- generate: systems -->
+
+Which pictures the screens look for, per system:
+
+| Screen | Keys | Size and fit |
+| --- | --- | --- |
+| Systems page, `row@1` | `icon.<SYS>` | Fitted into a square of `home.icon.size` (the selected one `home.icon.size_selected`), shape kept |
+| Systems page, `artwork@1` | `home.art.<SYS>`, `home.logo.<SYS>` | Artwork scaled to the screen's height; the logo fitted into the logo box |
+| Systems page, `list@1`, `grid@1` | none | The menu's own icons |
+| A system's game lists, and the systems page while it is selected (every home view: `row@1` cross-fades by default, the others cut) | `background.picture.<SYSTEM>`, else `background.system` | Scaled to cover the screen |
+| The Shelf (`shelf@1`) | `frame.<KEY>.*` | The frame scaled to `shelf.frame.w` |
+
+- `_settings` is the Settings entry on the systems page (`icon._settings`, `home.art._settings`).
+- `_default` is used for a system without its own key, where the key allows it; the converter still warns for each
+  system that has none.
+- `_folder` is a folder in a game list on the Shelf.
+- `row@1` and `artwork@1` warn for every system (and `_settings`) without its picture, and the Shelf for every system
+  without a frame, a shape or `frame.<KEY>.fit = natural`. A theme without warnings names all 25 systems; the
+  examples show how.
+- `background.system` names one picture per system with a pattern: `${system}` is the key (`GBA`),
+  `${system.theme}` the ES-DE name (`gba`, `megadrive`), `${size}` the size (`720x540`). It needs a file for every
+  system, or it warns. To give only some systems their own picture, use `background.picture.<SYSTEM>` lines instead.
+
+## 7. Pictures and fonts
+
+- Pictures: PNG (8-bit, with or without transparency) or JPEG (baseline, not progressive). At most 4096 x 4096 and
+  16 MB a file. Never SVG, WebP or GIF: convert them to PNG first.
+- Background pictures are made opaque: their transparent parts show `colour.background`.
+- Icons, artwork, logos and frames keep their transparency.
+- Pictures are scaled once per size by the converter: smoothly when made smaller or larger, or pixel by pixel for
+  pixel art with `background.scale`, `icon.scale`, `home.art.scale` or `frame.scale` set to `nearest`.
+- `background.dim` mixes background pictures towards `colour.background` (0 none, 1 all the colour), which is how a
+  busy or bright picture is made readable (section 9).
+- Fonts: TrueType or OpenType files (`.ttf`, `.otf`), at most 8 MB. A face draws the characters U+0020 to U+00FF
+  (English and Western European languages). A pixel font is sharp at whole multiples of its pixel with
+  `face.<face>.grid`.
+- A font's licence must allow it to be shared: the SIL Open Font License (OFL-1.1) is usual; include its text.
+
+## 8. Limits
+
+<!-- generate: limits -->
+
+## 9. Readability
+
+The converter refuses a theme whose text does not read well. Contrast is the WCAG ratio of the two colours' relative
+luminance.
+
+- Text colours (`text`, `text_dim`, `title_text`, `warning`, `hint_key`) need 4.5:1 on `background` and on `panel`,
+  and `selected_text` on `selected_row`.
+- Icon colours (`status`, `charging`, `battery_low`) need 3:1 on `background` and `panel`. `line` under 3:1 on
+  `background` is a warning.
+- A background picture (each per-system one too): for each of `text`, `text_dim`, `title_text`, `warning` and
+  `hint_key`, at most 2 % of the picture's pixels may read under 4.5:1 with it. The picture is checked as each size
+  uses it: scaled and cut to that screen, after `background.dim`, all of it (not only where text is).
+- A moved text item's own colour must read on what is under it, its bar included.
+- When a picture fails: raise `background.dim` (0.3 to 0.5 usually works), choose a lighter text on a dark picture
+  (or the reverse), or set `colour.hint_key` and `colour.text_dim` to colours that read on the picture. The refusal
+  names the colour, the picture and the share: `readability: hint_key 7c89ff on art/bg/snes.png at 720x540: 5.02 % of
+  its pixels under 4.5:1 (2 % allowed)`.
+
+## 10. Example: the starter theme
+
+A small theme with every line explained: `row@1` systems page with an icon for every system, `list-preview@1` game
+lists, one background for every screen and two systems' own, moved text. Its folder holds `art/bg/plain.png`,
+`art/bg/gba.png`, `art/bg/snes.png`, `art/icons/<system key in lower case>.png` and `LICENSE.txt`.
+
+<!-- generate: starter -->
+
+## 11. Example: a fuller theme
+
+A face (`fonts/ChangaOne-Italic.ttf`), a background for every system found by its ES-DE name, the Shelf with bare
+covers, and moved text on the systems page and the Shelf. Its folder holds `art/bg/<ES-DE name>.png` for all 25
+systems, `art/bg/plain.png`, `art/icons/<system key in lower case>.png`, the font, `OFL-ChangaOne.txt`,
+`LICENSE.txt` and `README.txt`.
+
+<!-- generate: full -->
+
+## 12. Common mistakes
+
+Each with what the converter says (`warning:` lines are ignored keys; `refused:` stops the theme):
+
+| Mistake | Converter says | Right |
+| --- | --- | --- |
+| `#` in a colour | `colour.background = #141828: a colour rrggbb (the default is used)` | `colour.background = 141828` |
+| A comment after a value | `background.dim = 0.3 # light: an opacity 0..1 (the default is used)` | The comment on its own line |
+| A system key in lower case | `icon.gba: no such system (ignored)` | `icon.GBA` |
+| A misspelt key | `colour.textt: unknown key (ignored)` | Only keys from section 5 |
+| A per-theme key in a size section | `colour.panel: a per-theme key in a size or shape section (ignored)` | Move it to `[theme]` |
+| `center` | `home.name.align = center: not one of its words (the default is used)` | `centre` |
+| A face's size without a face | `home.name.font_size: needs a face (ignored)` | Add `home.name.face = <face>` and `face.<face>.file` |
+| A face without a size | `font.title_bar.face without font.title_bar.size at 640x480 (the menu's font is used)` | Add `font.title_bar.size` |
+| `origin`, `size`, `align` or `pad` without `pos` | `games.place.origin: needs games.place.pos (ignored)` | Add `<item>.pos` |
+| One number for `pos` | `home.count.pos = 0.5: x y, two lengths (the default is used)` | `home.count.pos = 0.06 0.5` |
+| A section header not understood | `a section not understood: [size 720*540] (its lines are ignored)` | `[size 720x540]` |
+| No author or licence | `no theme.author` | `theme.author`, `theme.licence` |
+| `line` too close to the background | `readability: line 555966 on background 141828 is 2.52:1 (3:1 advised for scroll bars)` | A lighter `colour.line` on a dark background |
+| A system without its picture (`row@1`, `artwork@1`) | `no icon for: GBA GBC ... (the fallback is drawn)` | One `icon.<SYS>` per system and `icon._settings` |
+| The Shelf without frames | `Shelf: no frame or shape for: ... (bare covers)` | `frame.<KEY>.fit = natural` (or a frame) per system |
+| A `background.system` pattern with files missing | `background.system: no picture for: SG1000, SUPA (the theme's background is used)` | A file for every system, or `background.picture.<SYSTEM>` lines |
+| Text on a busy picture | `refused: readability: text ... on art/bg/x.png ...: 6.1 % of its pixels under 4.5:1 (2 % allowed)` | Raise `background.dim` (section 9) |
+| Moved text in a full screen | `refused: 720x480 at Text size Large, language en: games.place reaches the footer's hints` | Another place (section 5 notes), or `area = content` with `origin` |
+| `[shape 4:3]` alone, meant for one size | every size uses it | `[size WxH]` |
+| A key from another menu (ES-DE XML, other frontends) | `unknown key (ignored)` | Only keys from section 5 |
+
+Also:
+
+- Each picture's path must match the file's name exactly, folders included.
+- A picture for one size goes in that `[size]` section; a `px` value means pixels of the size being built.
+- The theme's name (`theme.name`) shows in Settings: at most 24 characters.
+- Do not use art the user has no right to share: logos, box art, screenshots and photos usually belong to someone
+  else (section 14).
+
+## 13. Testing
+
+On a computer, with the PaperPlane theme kit (Python 3 and a C compiler). If you cannot run it yourself, give the
+user this command and ask for its report:
+
+```
+python3 tools/theme_preview.py path/to/my-theme
+```
+
+It converts the theme for each screen size as the handheld does, prints the report and writes
+`out/preview/<id>/index.html`: the report, then pictures of the main screens per size and text size. `--all-sizes`
+adds the optional sizes; `--watch` runs again whenever a file changes. Exit status: 0 every size built, 1 a size
+refused, 2 an error.
+
+The report and `errors.txt`: on the handheld, a theme that cannot be opened leaves `errors.txt` in its folder. Its
+first line is `reason: <word>`, then the converter's report:
+
+```
+reason: contrast
+ppthemec 1: my-theme
+warning: theme.txt:12: colour.textt: unknown key (ignored)
+refused: readability: text_dim 8a94a0 on the background picture at 720x540: 5.62 % of its pixels under 4.5:1 (2 % allowed)
+result: refused
+```
+
+- `warning: theme.txt:<line>: <key>: ...`: the line was ignored, its default used. Fix every warning.
+- `refused: ...`: why the theme, or one size of it, cannot be used.
+- `result: built` or `result: refused`.
+
+What the handheld's Settings > Appearance > Theme row says:
+
+<!-- generate: reasons -->
+
+While the theme is being built for the screen, the row says "Preparing...". A refused theme leaves the menu's own
+look on screen.
+
+## 14. Licence and credits
+
+- `theme.author`: the author's name. `theme.licence`: an SPDX licence expression for everything in the folder:
+  `CC0-1.0`, `CC-BY-4.0`, `MIT`, `CC-BY-NC-SA-4.0 AND OFL-1.1`. `custom` needs `theme.licence_file`.
+- `theme.licence_file`: the licence's text in the folder (`LICENSE.txt`); copied with the theme. Needed with
+  `custom`; with an SPDX licence, add it when you have the licence's official text, else leave the key out and tell the
+  user to add the text (never write a licence from memory).
+- `theme.credits.1`, `theme.credits.2` ...: one line each for fonts, art and the theme it is based on.
+- `theme.noncommercial = on` when the theme may not be used commercially; it is on by itself when the licence has
+  `-NC`.
+- `theme.source`: where the theme can be found (a URL).
+- Use only pictures and fonts the user made or may share. Ask the user about the licence of each picture; do not
+  guess. Console and game logos, box art, screenshots and photos of products usually belong to others.

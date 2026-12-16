@@ -1,7 +1,16 @@
 # PaperPlane theme kit
 
-Preview a PaperPlane theme on a Mac or Linux computer: its main screens at every screen size, as the device draws
-them.
+Make a PaperPlane theme and preview it on a Mac or Linux computer: its main screens at every screen size, as the
+device draws them.
+
+## Start a theme
+
+- `kit/starter/`: a small theme with every line of its `theme.txt` explained. Copy the folder, rename the copy and
+  change it.
+- `kit/examples/full/`: a fuller example: a background for every system, a font of its own, the Shelf.
+- `kit/theme-keys.md`: every key of `theme.txt`, its values and its default.
+- `kit/theme-spec.md`: the whole format in one file for an AI assistant. Give it to the assistant with your pictures
+  and a description of the theme you want.
 
 ## Requirements
 
@@ -35,10 +44,14 @@ Copy the theme's folder to `GAMES/PaperPlane/themes/` on the card. The folder's 
 
 ## Contents
 
+- `kit/`: the starter theme, the example, the key reference and the theme spec (CC0-1.0, except the example's font,
+  OFL-1.1).
 - `tools/theme_preview.py`: the preview tool (with `tests/tourlib.py` and `scripts/systems_list.py`).
 - `src/`, `tools/themec/`, `third_party/`, `Makefile`: the source code of the PaperPlane menu and its theme converter.
 - `data/`: the menu's fonts and the texts the converter checks layouts with.
 
 ## Licence
 
-GPL-3.0-or-later (`LICENSE`). Third-party code and fonts: `THIRD_PARTY.md`, and each font's licence in `data/fonts/`.
+The preview and the menu's source: GPL-3.0-or-later (`LICENSE`). `kit/`: CC0-1.0, free to copy into a theme of any
+licence; the example's font is under its own licence (`kit/examples/full/OFL-ChangaOne.txt`). Third-party code and
+fonts: `THIRD_PARTY.md`, and each font's licence in `data/fonts/`.

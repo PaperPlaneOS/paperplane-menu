@@ -1,0 +1,115 @@
+# Starter: a small PaperPlane theme to copy and change. Every line is explained; the full list of keys is in
+# theme-keys.md (in the theme kit) and on the website's Theme keys page.
+#
+# How this file works:
+# - One "key = value" a line. A line starting with "#" is a comment. A comment must have a line of its own: text
+#   after a value is part of the value.
+# - Lines before any section, or under [theme], hold the theme's keys and every screen size's default.
+#   [size WxH] and [shape W:H] sections below hold keys for one screen size or shape.
+# - Lengths are a share of the screen (0.5 is half its width, or half its height) or pixels (52px).
+# - Colours are six hex digits, rrggbb, without "#".
+#
+# To try it: copy this folder to GAMES/PaperPlane/themes/ on the card (the folder's name is the theme's id: a-z, 0-9
+# and "-"), then choose it in Settings > Appearance > Theme. Preview it on a computer first with the theme kit's
+# preview tool: python3 tools/theme_preview.py path/to/starter
+
+[theme]
+format = 2
+
+# What Settings shows (at most 24 characters), who made it and under which licence. Change all three in your copy.
+theme.name = Starter
+theme.version = 1
+theme.author = PaperPlane
+# CC0-1.0: free to copy, change and share without asking. Use the licence of your own art (an SPDX name).
+theme.licence = CC0-1.0
+theme.licence_file = LICENSE.txt
+theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
+
+# The views: the systems page as a row of icons under the selected system's name, and every game list as names on
+# the left with the game's box art on the right.
+view.home = row@1
+view.games = list-preview@1
+# For the Shelf (a row of covers) instead, write shelf@1 above. It then needs a frame, a shape or
+# "frame.<KEY>.fit = natural" for every system, or the converter warns.
+
+# Colours. The ones not given here are worked out from these (the converter's report lists the result).
+colour.background = 141828
+# Bars, the art pane and dialogs.
+colour.panel = 222842
+colour.text = eef0f8
+# The selected row, the line under the title bar, the grid's selection.
+colour.accent = 5b6cff
+# Button names in the hints ("A" in "A Play"). Worked out from accent when not given; set here so it reads well on
+# every background picture below.
+colour.hint_key = c8ceff
+# Scroll bars and rules: at least 3:1 against the background.
+colour.line = 6a7090
+
+# The menu's font for lists and Settings: classic, rounded, recursive, ubuntu or departure.
+font.body = ubuntu
+
+# The title bar and footer drawn straight on the background (none) rather than on a bar (filled); the selected row
+# with rounded ends.
+chrome.bars = none
+chrome.row = rounded
+
+# Backgrounds. One picture for every screen, and two systems with their own: the Game Boy Advance and the Super
+# Nintendo show their picture on their game lists, and on the systems page while they are selected. Every other
+# system keeps the plain one.
+background.picture = art/bg/plain.png
+background.picture.GBA = art/bg/gba.png
+background.picture.SNES = art/bg/snes.png
+# One line can name a picture for every system instead, by the system's key (${system}: GBA) or its ES-DE name
+# (${system.theme}: gba). It needs a picture for every system, or the converter warns:
+#   background.system = art/bg/${system.theme}.png
+# Mix the pictures a fifth of the way towards the background colour, so text reads on them.
+background.dim = 0.2
+
+# The systems page's icons, one a system; _settings is the Settings entry. Replace the pictures in art/icons/ with
+# your own (any size, square works best; PNG with transparency).
+icon.GBA = art/icons/gba.png
+icon.GBC = art/icons/gbc.png
+icon.GB = art/icons/gb.png
+icon.SGB = art/icons/sgb.png
+icon.NES = art/icons/nes.png
+icon.SNES = art/icons/snes.png
+icon.N64 = art/icons/n64.png
+icon.MD = art/icons/md.png
+icon.SMS = art/icons/sms.png
+icon.GG = art/icons/gg.png
+icon.SG1000 = art/icons/sg1000.png
+icon.SEGACD = art/icons/segacd.png
+icon.32X = art/icons/32x.png
+icon.DC = art/icons/dc.png
+icon.PS = art/icons/ps.png
+icon.PSP = art/icons/psp.png
+icon.PCE = art/icons/pce.png
+icon.NGP = art/icons/ngp.png
+icon.NGPC = art/icons/ngpc.png
+icon.WSC = art/icons/wsc.png
+icon.WS = art/icons/ws.png
+icon.SUPA = art/icons/supa.png
+icon.PKM = art/icons/pkm.png
+icon.PICO8 = art/icons/pico8.png
+icon.PORTS = art/icons/ports.png
+icon._settings = art/icons/_settings.png
+
+# Moved text on the systems page. pos is where the text's box goes (x, y); origin is which point of the box that is
+# (0 0 its top left, 1 1 its bottom right).
+# The system's name near the top left, on a bar in the panel colour at 70 % opacity, with room round the text.
+home.name.pos = 0.06 0.10
+home.name.pad = 12px 6px
+home.name.bar = 0.7
+# The game count under it, in the dimmer text colour, its text in line with the name's.
+home.count.pos = 0.06 0.20
+home.count.pad = 12px 0px
+home.count.colour = text_dim
+# The button help in the bottom right corner.
+home.help.pos = 0.97 0.98
+home.help.origin = 1 1
+
+# The square screen has more room above the row: the name and count a little lower there. A [size] section's keys
+# apply to that size only; the [theme] values above stay for every other size.
+[size 720x720]
+home.name.pos = 0.06 0.16
+home.count.pos = 0.06 0.24

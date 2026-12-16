@@ -108,7 +108,10 @@ python3 tools/theme_preview.py path/to/theme [--size WxH ...] [--all-sizes] [--t
 
 Converts a theme folder for each screen size and draws its main screens with the host build: a report and a contact
 sheet in `out/preview/<theme id>/index.html`. `python3 -I scripts/make_theme_kit.py` makes the theme kit download
-(`out/kit/paperplane-theme-kit-<version>.zip`): the tool with the sources it builds from on its first run.
+(`out/kit/paperplane-theme-kit-<version>.zip`): the tool with the sources it builds from on its first run, and
+`kit/`: a starter theme, a fuller example, the key reference (`kit/theme-keys.md`) and the theme spec for AI
+assistants (`kit/theme-spec.md`), the last two made by `python3 -I scripts/gen_theme_docs.py` from the converter's
+key table.
 
 ## Test
 

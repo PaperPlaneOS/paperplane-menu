@@ -456,6 +456,18 @@
    "limit": 300
   },
   {
+   "name": "test_theme_docs",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_theme_docs.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
+  },
+  {
    "name": "test_theme_kit",
    "argv": [
     "python3",

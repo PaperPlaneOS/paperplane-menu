@@ -1,0 +1,131 @@
+# Example: a fuller PaperPlane theme. A row of system icons on the systems page, a background picture for every
+# system, a font of its own for titles, moved text, and game lists on the Shelf. The starter theme explains the basics;
+# theme-keys.md lists every key.
+
+[theme]
+format = 2
+theme.name = Example
+theme.version = 1
+theme.author = PaperPlane
+# Two licences: the theme's own files, and the font's.
+theme.licence = CC0-1.0 AND OFL-1.1
+theme.licence_file = README.txt
+theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
+theme.credits.2 = Changa One by Eduardo Tunni (OFL-1.1, OFL-ChangaOne.txt)
+
+view.home = row@1
+view.games = shelf@1
+
+# Warm dark colours; the others are worked out from these.
+colour.background = 1e1a16
+colour.panel = 2e2721
+colour.text = f4ece0
+colour.text_dim = c2b6a4
+colour.accent = c4562a
+colour.line = 8a7a66
+colour.hint_key = f2b48a
+
+font.body = rounded
+
+# A face: a font file of the theme's own, named "title" here. The title bar and the system's name use it; a face
+# always needs a size (a share of the screen's height, or px), at Text size Normal and at Large.
+face.title.file = fonts/ChangaOne-Italic.ttf
+font.title_bar.face = title
+font.title_bar.size = 0.065
+font.title_bar.size_large = 0.08
+
+chrome.bars = filled
+chrome.title_line = none
+chrome.row = rounded
+
+# A background for every system, found by its ES-DE name: art/bg/gba.png, art/bg/megadrive.png and so on. The
+# system's game lists use it, and the systems page while it is selected (a cross-fade as the row moves). Every other
+# screen uses the plain one.
+background.picture = art/bg/plain.png
+background.system = art/bg/${system.theme}.png
+background.dim = 0.15
+background.change = fade
+
+# The systems page's icons, one a system; _settings is the Settings entry.
+icon.GBA = art/icons/gba.png
+icon.GBC = art/icons/gbc.png
+icon.GB = art/icons/gb.png
+icon.SGB = art/icons/sgb.png
+icon.NES = art/icons/nes.png
+icon.SNES = art/icons/snes.png
+icon.N64 = art/icons/n64.png
+icon.MD = art/icons/md.png
+icon.SMS = art/icons/sms.png
+icon.GG = art/icons/gg.png
+icon.SG1000 = art/icons/sg1000.png
+icon.SEGACD = art/icons/segacd.png
+icon.32X = art/icons/32x.png
+icon.DC = art/icons/dc.png
+icon.PS = art/icons/ps.png
+icon.PSP = art/icons/psp.png
+icon.PCE = art/icons/pce.png
+icon.NGP = art/icons/ngp.png
+icon.NGPC = art/icons/ngpc.png
+icon.WSC = art/icons/wsc.png
+icon.WS = art/icons/ws.png
+icon.SUPA = art/icons/supa.png
+icon.PKM = art/icons/pkm.png
+icon.PICO8 = art/icons/pico8.png
+icon.PORTS = art/icons/ports.png
+icon._settings = art/icons/_settings.png
+
+# The systems page's text: the name large in the title face, in capitals, with the game count under it.
+home.name.face = title
+home.name.font_size = 0.09
+home.name.font_size_large = 0.1
+home.name.case = upper
+home.name.pos = 0.06 0.12
+home.name.size = 0.88
+home.count.pos = 0.06 0.26
+home.count.colour = text_dim
+
+# The Shelf: covers on a row, the selected one in the middle. No frame pictures here: every system's covers are bare
+# and keep their own shape. Each system needs a line, or the converter warns.
+shelf.cover.border = 2
+shelf.side.scale = 0.75
+shelf.side.opacity = 0.6
+frame.GBA.fit = natural
+frame.GBC.fit = natural
+frame.GB.fit = natural
+frame.SGB.fit = natural
+frame.NES.fit = natural
+frame.SNES.fit = natural
+frame.N64.fit = natural
+frame.MD.fit = natural
+frame.SMS.fit = natural
+frame.GG.fit = natural
+frame.SG1000.fit = natural
+frame.SEGACD.fit = natural
+frame.32X.fit = natural
+frame.DC.fit = natural
+frame.PS.fit = natural
+frame.PSP.fit = natural
+frame.PCE.fit = natural
+frame.NGP.fit = natural
+frame.NGPC.fit = natural
+frame.WSC.fit = natural
+frame.WS.fit = natural
+frame.SUPA.fit = natural
+frame.PKM.fit = natural
+frame.PICO8.fit = natural
+frame.PORTS.fit = natural
+
+# Moved text on the Shelf: the game's place ("5/11") at the bottom right, just above the footer at either text size
+# (area = content: pos is a share of the room between the title bar and the footer); the name stays under the covers,
+# in capitals.
+games.place.pos = 0.97 1
+games.place.origin = 1 1
+games.place.area = content
+games.place.align = right
+games.place.colour = text_dim
+games.name.case = upper
+
+# The square screen: the name and count lower, closer to the row.
+[size 720x720]
+home.name.pos = 0.06 0.2
+home.count.pos = 0.06 0.32

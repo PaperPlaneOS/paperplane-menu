@@ -116,3 +116,13 @@ Credits are in `themes/cart/README.txt`; `themes/cart/fonts/SOURCE.txt` names th
 ## Build tools
 
 Not installed on the device: Homebrew's FFmpeg, for test media, and LZ4, for the theme's pictures.
+
+## Theme kit
+
+| Component | Licence | Source |
+| --- | --- | --- |
+| The starter theme and the example theme (`kit/starter/`, `kit/examples/full/`: theme.txt, the pictures their scripts draw), the key reference and the theme spec | CC0-1.0 | This repository |
+| Changa One font (`kit/examples/full/fonts/`) | OFL-1.1 | https://github.com/google/fonts |
+
+The example's font is the Cart theme's file, unchanged (`themes/cart/fonts/SOURCE.txt`); its licence is
+`kit/examples/full/OFL-ChangaOne.txt`.

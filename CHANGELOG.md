@@ -69,6 +69,13 @@ What changed in the PaperPlane menu, newest first.
 - **Input test:** Settings > Input test shows every button and stick the device has, lit while held.
 - **Themes:** Settings > Theme: Hangar - List (the default), Hangar - Grid, or Art Book Next, a carousel of the
   systems' artwork.
+- **Community themes:** a theme folder copied to `GAMES/PaperPlane/themes/` is listed in Settings > Appearance >
+  Theme. The menu converts it for the screen when it is chosen ("Preparing..."), and again after it changes on the
+  card; a theme that cannot be used says why on the Theme row ("Can't open theme (Low contrast)") and in `errors.txt`
+  in its folder. A theme can give each system its own background, and move, restyle or hide the systems page's and
+  game lists' texts. The theme kit (`scripts/make_theme_kit.py`) previews a theme's screens at every screen size on a
+  Mac or Linux computer, and holds a starter theme, a fuller example, the key reference and a theme spec to give an
+  AI assistant (`kit/`).
 - **Files:** Settings > Files, a file manager for `GAMES`: copy, move, rename, delete and new folder, several items at
   once, with progress and cancel.
 - **Wi-Fi:** a status icon and Settings > Wi-Fi (networks in range, connect with an on-screen keyboard, forget).
