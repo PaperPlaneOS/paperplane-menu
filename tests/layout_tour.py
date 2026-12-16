@@ -928,12 +928,16 @@ SHELF_GAMES = {
 }
 
 
-def shelf_card(c, theme="shelf-test", covers=True):
-    """The Shelf's test theme as a community theme, built for this screen as the menu would have built it, saved as
-    the theme; its systems' games, some with box art (covers made by the media helper unless held)."""
+def shelf_card(c, theme="shelf-test", covers=True, extra=""):
+    """The Shelf's test theme as a community theme (extra: theme.txt lines added to it), built for this screen as the
+    menu would have built it, saved as the theme; its systems' games, some with box art (covers made by the media
+    helper unless held)."""
     src = shelf_src()
     dst = os.path.join(c.games, "PaperPlane", "themes", theme)
     shutil.copytree(src, dst)
+    if extra:
+        with open(os.path.join(dst, "theme.txt"), "a") as fh:
+            fh.write("\n[theme]\n" + extra)
     w, h = screen_wh(c)
     out = os.path.join(c.games, "PaperPlane", "Cache", "Themes", theme)
     subprocess.run([THEMEC, "--size", f"{w}x{h}", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
@@ -1004,6 +1008,41 @@ def shelf_motion_scene(theme, system, ms):
 for _ms in (0, 100, 200, 300):
     scene(f"shelf-insert-{_ms}")(shelf_motion_scene("shelf-test", "GBA", _ms))
     scene(f"shelf-zoom-{_ms}")(shelf_motion_scene("shelf-test", "PS", _ms))
+
+
+# Text items moved by a theme (themev2.h thm_item): the place at the Shelf's bottom right on the footer's top at
+# either text size, right-aligned, in text_dim; the name under the carts in capitals.
+TEXT_ITEMS = ("games.place.pos = 0.97 1\ngames.place.origin = 1 1\ngames.place.area = content\ngames.place.align = right\n"
+              "games.place.colour = text_dim\ngames.name.case = upper\n")
+
+
+@scene("text-items-shelf")
+def _text_items_shelf(c):
+    """The Shelf with the place moved to its bottom right (TEXT_ITEMS): the carts and the name centred on what is left;
+    GBA, Right one game, the Hacks folder."""
+    shelf_card(c, extra=TEXT_ITEMS)
+    return (shelf_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\npress LEFT\npress LEFT\nwaitshelf\n"
+            "snap folder\nquit\n")
+
+
+@scene("text-items-flip")
+def _text_items_flip(c):
+    """Flip with the place moved to its bottom right (TEXT_ITEMS): the carts centred above the name; GBA, Right."""
+    shelf_card(c, extra=TEXT_ITEMS + "shelf.flip = on\nframe._default.flip.depth = 0.08\nframe.GBA.flip.depth = 0.06\n")
+    c.settings("theme=shelf-test\ngame_list=flip\n")
+    return shelf_open(c, "GBA") + "snap gba\npress RIGHT\nwaitshelf\nsnap gba-right\nquit\n"
+
+
+@scene("text-items-list")
+def _text_items_list(c):
+    """List + preview with the clock and the status hidden on the game lists, the place shown in the title bar's right
+    end instead, and the clock hidden on the systems list (the title keeps its room); the place follows the
+    selection."""
+    shelf_card(c, extra="view.games = list-preview@1\ngames.clock.visible = off\ngames.status.visible = off\n"
+                        "games.place.visible = on\ngames.place.pos = 0.98 4px\ngames.place.origin = 1 0\nhome.clock.visible = off\n")
+    keys = [s for s in c.systems if s in SHELF_GAMES]
+    return (THEME_OPEN + "snap systems\n" + "press DOWN\n" * keys.index("GBA") + "press A\nwait\nwaittheme\nsnap gba\n"
+            "press DOWN\npress DOWN\nsnap gba-down\nquit\n")
 
 
 @scene("shelf-eject")
