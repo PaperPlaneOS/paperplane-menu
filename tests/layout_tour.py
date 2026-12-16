@@ -288,6 +288,17 @@ def _artbook_test_mark(c):
     return THEME_OPEN + "snap mark\nquit\n"
 
 
+@scene("artbook-scraper")
+def _artbook_scraper(c):
+    """Art Book Next's status with a scraper run in the background: its count before the percentage, its icon first."""
+    artbook_card(c)
+    c.connected()
+    c.scraper()
+    c.settings("theme=art-book-next\n")
+    return (THEME_OPEN + "press LEFT\nwaittheme\npress A\n" + c.to_row("scraper") + "press A\nwaitlog scraper_screen open\n"
+            f"press UP\npress A\nwaitlines 1 {c.srun}/done\nwaitlog run=2\npress B\npress B\nwaittheme\nsnap status\nquit\n")
+
+
 @scene("artbook-refused")
 def _artbook_refused(c):
     artbook_card(c)
@@ -2002,6 +2013,109 @@ for _name, _err in (("xfer-card-not-ready", "error:no_games"), ("xfer-failed", "
             return OPEN + c.settings_row("xfer") + "press A\n" + c.ppxfer(1, failed=True) + "snap screen\nquit\n"
         return fn
     scene(_name)(_make(_err))
+
+
+# ---- the scraper (src/features/scraper_screen.h) ----
+
+SCR_LAST = {"state": "done", "done": "5678", "total": "5678", "found": "5500", "today": "1500", "max": "20000"}
+
+
+@scene("scraper")
+def _scraper(c):
+    """Settings > Apps > Scraper signed in: its row, the Account row with the requests today, Video's hint, Region
+    changed (its arrows), Start."""
+    few_systems(c)
+    c.connected()
+    c.scraper(last=SCR_LAST)
+    return (OPEN + c.settings_row("scraper") + "snap row\npress A\nwaitlog scraper_screen open\nsnap account\n" +
+            "press DOWN\n" * 5 + "snap video\n" + "press DOWN\n" * 4 + "press RIGHT\nsnap region\npress DOWN\nsnap start\nquit\n")
+
+
+@scene("scraper-signed-out")
+def _scraper_signed_out(c):
+    """Not signed in: Start says to sign in first."""
+    few_systems(c)
+    c.connected()
+    c.scraper(signed_in=False)
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\nsnap account\npress UP\npress A\n"
+            "waitlog msg=Sign in first\nsnap first\nquit\n")
+
+
+@scene("scraper-systems")
+def _scraper_systems(c):
+    """The Systems list: every system with games, one left out, then the count on the Scraper screen."""
+    few_systems(c)
+    c.connected()
+    c.scraper()
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress DOWN\npress A\nwaitlog page=1\n"
+            "snap all\npress DOWN\npress A\nsnap one-off\npress B\nsnap count\nquit\n")
+
+
+@scene("scraper-signin")
+def _scraper_signin(c):
+    """Sign in: the keyboard's user name, then its password; Checking... while pp-scrape asks; the wrong password."""
+    few_systems(c)
+    c.connected()
+    c.scraper(signed_in=False)
+    c.env.update(FAKE_SCR_HOLD="1", FAKE_SCR_SIGNIN="wrong")
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress A\nsnap user\npress A\npress START\n"
+            "press A\nsnap password\npress START\nwaitlog page=4\nsnap checking\nrun touch " + os.path.join(c.srun, "go") +
+            "\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n")
+
+
+@scene("scraper-progress")
+def _scraper_progress(c):
+    """A run: its system, count and bar, the counts; the Stop question; then its end, Done."""
+    few_systems(c)
+    c.connected()
+    c.scraper(state={"system": "SUPA"})
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress UP\npress A\n"
+            f"waitlines 1 {c.srun}/done\nwaitlog run=2 reason= done=1234\nsnap running\npress X\nwaitlog ask=1\nsnap ask\n"
+            "press B\nrun touch " + os.path.join(c.srun, "end") + "\nwaitlog job=0 run=4\nsnap done\nquit\n")
+
+
+for _name, _reason in (("scraper-waiting", "daily"), ("scraper-busy", "busy"), ("scraper-wifi", "wifi")):
+    def _make(reason):
+        def fn(c):
+            few_systems(c)
+            c.connected()
+            c.scraper(state={"state": "waiting", "reason": reason})
+            return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress UP\npress A\n"
+                    f"waitlines 1 {c.srun}/done\nwaitlog reason={reason}\nsnap screen\nquit\n")
+        return fn
+    scene(_name)(_make(_reason))
+
+
+@scene("scraper-error")
+def _scraper_error(c):
+    """A run that stopped for good (the account's password changed since): why, and B Back."""
+    few_systems(c)
+    c.connected()
+    c.scraper(state={"state": "failed", "reason": "login", "done": "12", "found": "10"})
+    c.env["FAKE_SCR_EXIT"] = "1"
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress UP\npress A\n"
+            f"waitlines 1 {c.srun}/done\nwaitlog scraper ended\nwaitlog job=0 run=6 reason=login\nsnap screen\nquit\n")
+
+
+@scene("scraper-resume")
+def _scraper_resume(c):
+    """A run cut off before (a power-off): Start says Resume."""
+    few_systems(c)
+    c.connected()
+    c.scraper(job=True)
+    return OPEN + c.settings_row("scraper") + "press A\nwaitlog job=1\npress UP\nsnap resume\nquit\n"
+
+
+@scene("scraper-background")
+def _scraper_background(c):
+    """A run left going: its icon and count in the title bar, on the systems page and in Settings; then the notice at its
+    end."""
+    few_systems(c)
+    c.connected()
+    c.scraper()
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress UP\npress A\n"
+            f"waitlines 1 {c.srun}/done\nwaitlog run=2\npress B\nwaitlog scraper_screen close\nsnap settings\npress B\nwait\n"
+            "snap home\nrun touch " + os.path.join(c.srun, "end") + "\nwaitlog scraper notice done\nsnap notice\nquit\n")
 
 
 # ---- Tailscale and Syncthing ----

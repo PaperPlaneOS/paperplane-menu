@@ -209,6 +209,38 @@ def script_file(path, text):
     os.chmod(path, 0o755)
 
 
+# A stand-in pp-scrape (src/scrape/pp_scrape.c): it has a key; signin answers FAKE_SCR_SIGNIN (ok by default), after
+# $PP_SCRAPE_RUN/go exists when FAKE_SCR_HOLD is set (the screen's Checking... meanwhile); start writes the state file
+# FAKE_SCR_STATE names and runs until $PP_SCRAPE_RUN/end exists (then FAKE_SCR_END's state), ends at once with
+# FAKE_SCR_EXIT, and stops at SIGTERM or SIGUSR1.
+FAKE_SCRAPE = r"""#!/bin/sh
+R=$PP_SCRAPE_RUN
+mkdir -p "$R"
+case "$1" in
+  --has-key) exit 0 ;;
+  signin)
+    IFS= read -r user; IFS= read -r pass
+    if [ -n "$FAKE_SCR_HOLD" ]; then while [ ! -e "$R/go" ]; do sleep 0.02; done; fi
+    r=${FAKE_SCR_SIGNIN:-ok}
+    if [ "$r" = ok ]; then
+      mkdir -p "$PAPERPLANE_GAMES/PaperPlane/accounts"
+      printf 'user=%s\npassword=%s\n' "$user" "$pass" >"$PAPERPLANE_GAMES/PaperPlane/accounts/screenscraper.txt"
+    fi
+    printf 'result=%s\ntoday=120\nmax=20000\n' "$r" >"$R/signin"
+    exit 0 ;;
+  start)
+    trap 'printf "state=stopped\n" >"$R/state"; exit 0' TERM USR1
+    cp "$FAKE_SCR_STATE" "$R/state.t" && mv "$R/state.t" "$R/state"
+    echo started >>"$R/done"
+    [ -n "$FAKE_SCR_EXIT" ] && exit 1
+    while [ ! -e "$R/end" ]; do sleep 0.02; done
+    cp "$FAKE_SCR_END" "$R/state.t" && mv "$R/state.t" "$R/state"
+    exit 0 ;;
+esac
+exit 64
+"""
+
+
 def png_bytes(w, h, rgba):
     """A one-colour RGBA PNG."""
     raw = b"".join(b"\0" + bytes(rgba) * w for _ in range(h))
@@ -274,6 +306,7 @@ class Card:
         if LANG:
             self.env["PP_LANG_DIR"] = LANG_DIR
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
+        self.scraper_on = False
 
     def ra_cfg(self):
         """The retroarch.cfg the menu reads (Settings > Hotkeys): the platform's root one."""
@@ -413,6 +446,34 @@ class Card:
             else:
                 write(os.path.join(runs[key], "screen"), item)
 
+    def scraper(self, signed_in=True, state=None, end=None, last=None, job=False, settings=None):
+        """The scraper on the image (after wifi(): Settings > Apps > Scraper): a stand-in pp-scrape (FAKE_SCRAPE) and its
+        run folder; signed in as "tester" unless signed_in is False; state: the state file a run started here writes
+        (fields over a running run's), end: the one it ends with when the scene makes its end file; last: a state file
+        there from the start (a run of this boot that has ended: the account's requests today); job: a job left from
+        a run cut off (Resume); settings: the screen's choices (settings.txt lines)."""
+        self.scraper_on = self.wifi_on
+        self.srun = os.path.join(self.tmp, "ppscrape-run")
+        os.makedirs(self.srun, exist_ok=True)
+        script_file(os.path.join(self.tmp, "pp-scrape"), FAKE_SCRAPE)
+        run = {"state": "running", "reason": "", "system": "GBA", "done": "1234", "total": "5678", "found": "1100",
+               "notfound": "120", "failed": "14", "today": "1500", "max": "20000", "gen": "3", "changed": "GBA"}
+        run.update(state or {})
+        fin = dict(run, state="done", done=run["total"])
+        fin.update(end or {})
+        write(os.path.join(self.tmp, "scr-state"), "".join(f"{k}={v}\n" for k, v in run.items()))
+        write(os.path.join(self.tmp, "scr-end"), "".join(f"{k}={v}\n" for k, v in fin.items()))
+        if last:
+            write(os.path.join(self.srun, "state"), "".join(f"{k}={v}\n" for k, v in last.items()))
+        if signed_in:
+            write(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt"), "user=tester\npassword=pw\n")
+        if job:
+            write(os.path.join(self.games, "PaperPlane", "scraper", "run", "job.txt"), "pp-scrape-job 1\n")
+        if settings:
+            write(os.path.join(self.games, "PaperPlane", "scraper", "settings.txt"), settings)
+        self.env.update(PP_SCRAPE=os.path.join(self.tmp, "pp-scrape"), PP_SCRAPE_RUN=self.srun,
+                        FAKE_SCR_STATE=os.path.join(self.tmp, "scr-state"), FAKE_SCR_END=os.path.join(self.tmp, "scr-end"))
+
     def wstate(self, scan_results=None, saved=None, **fields):
         base = {"wifi": "off", "link": "DOWN", "ssid_hex": "", "ip": "", "connected": "0", "scan": "idle",
                 "scan_count": "0", "connect": "idle", "connect_ssid_hex": "", "connect_reason": ""}
@@ -463,7 +524,8 @@ class Card:
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
-        t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + ["ra_menu", "ra_reset", "input_test"]))
+        t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + (["scraper"] if self.scraper_on else []) +
+                  ["ra_menu", "ra_reset", "input_test"]))
         return t
 
     def rows(self):
