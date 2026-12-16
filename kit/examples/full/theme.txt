@@ -1,6 +1,6 @@
 # Example: a fuller PaperPlane theme. A row of system icons on the systems page, a background picture for every
-# system, a font of its own for titles, moved text, and game lists on the Shelf. The starter theme explains the basics;
-# theme-keys.md lists every key.
+# system, a font of its own for titles, moved text, and game lists on the Shelf in a cartridge frame. The starter
+# theme explains the basics; theme-keys.md lists every key.
 
 [theme]
 format = 2
@@ -84,39 +84,20 @@ home.name.size = 0.88
 home.count.pos = 0.06 0.26
 home.count.colour = text_dim
 
-# The Shelf: covers on a row, the selected one in the middle. No frame pictures here: every system's covers are bare
-# and keep their own shape. Each system needs a line, or the converter warns.
-shelf.cover.border = 2
+# The Shelf: covers on a row, the selected one in the middle, each in a cartridge. _default's frame is every
+# system's that has none of its own (frame.GBA.picture and so on would give one its own); its cover window is a
+# rectangle of the picture, in its pixels. The tint colours the frame's grey.
+# The selected cart fits a box half the screen's height (its shape kept), its neighbours three quarters of its size.
+shelf.frame.w = 0.5
+shelf.frame.h = 0.5
 shelf.side.scale = 0.75
 shelf.side.opacity = 0.6
-frame.GBA.fit = natural
-frame.GBC.fit = natural
-frame.GB.fit = natural
-frame.SGB.fit = natural
-frame.NES.fit = natural
-frame.SNES.fit = natural
-frame.N64.fit = natural
-frame.MD.fit = natural
-frame.SMS.fit = natural
-frame.GG.fit = natural
-frame.SG1000.fit = natural
-frame.SEGACD.fit = natural
-frame.32X.fit = natural
-frame.DC.fit = natural
-frame.PS.fit = natural
-frame.PSP.fit = natural
-frame.PCE.fit = natural
-frame.NGP.fit = natural
-frame.NGPC.fit = natural
-frame.WSC.fit = natural
-frame.WS.fit = natural
-frame.SUPA.fit = natural
-frame.PKM.fit = natural
-frame.PICO8.fit = natural
-frame.PORTS.fit = natural
+frame._default.picture = art/frames/cart.png
+frame._default.cover = 28 56 184 208
+frame._default.tint = 8a6f55
 
 # Moved text on the Shelf: the game's place ("5/11") at the bottom right, just above the footer at either text size
-# (area = content: pos is a share of the room between the title bar and the footer); the name stays under the covers,
+# (area = content: pos is a share of the room between the title bar and the footer); the name stays under the carts,
 # in capitals.
 games.place.pos = 0.97 1
 games.place.origin = 1 1

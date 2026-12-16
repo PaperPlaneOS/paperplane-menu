@@ -973,6 +973,44 @@ def _bg_system_plain(c):
     return THEME_OPEN + "snap home\npress A\nwait\nwaitshelf\nwaittheme\nsnap gba-shelf\nquit\n"
 
 
+# ---- the theme kit's themes (kit/starter, kit/examples/full) as community themes, so a change that breaks them shows ----
+
+def kit_card(c, folder, tid):
+    """A theme of the kit (folder under kit/) as the community theme tid, built for this screen as the menu would have
+    built it, saved as the theme; every system with a game, the Shelf's systems' games and box art."""
+    dst = os.path.join(c.games, "PaperPlane", "themes", tid)
+    shutil.copytree(os.path.join(ROOT, "kit", folder), dst, ignore=shutil.ignore_patterns("*.py", "*.md"))
+    w, h = screen_wh(c)
+    out = os.path.join(c.games, "PaperPlane", "Cache", "Themes", tid)
+    subprocess.run([THEMEC, "--size", f"{w}x{h}", "--stamp", "--copy-texts", dst, out], check=True, capture_output=True)
+    all_systems(c)
+    for system, (games, art) in SHELF_GAMES.items():
+        c.games_in(system, *games)
+        for i, aw, ah in art:
+            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+                  cover_png(aw, ah, i + len(system)))
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+    c.settings(f"theme={tid}\n")
+
+
+@scene("kit-starter")
+def _kit_starter(c):
+    """The kit's starter theme: the row home on Game Boy Advance (its own icon and picture, the moved name, count and
+    help), Game Boy Color (the _default icon, the plain picture), Game Boy Advance's game list (List + preview)."""
+    kit_card(c, "starter", "starter")
+    return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\n"
+            "snap gba-games\nquit\n")
+
+
+@scene("kit-full")
+def _kit_full(c):
+    """The kit's fuller example: the row home in its face on Game Boy Advance's picture, its Shelf in the _default
+    cartridge frame with the place at the bottom right."""
+    kit_card(c, os.path.join("examples", "full"), "example")
+    return THEME_OPEN + "snap gba\npress A\nwait\nwaitshelf\nwaittheme\nsnap gba-shelf\nquit\n"
+
+
 @scene("pixel")
 def _pixel(c):
     """Pixel (the row layout): at rest, Right, round the start to Settings (the theme's own icon), SG-1000 (the menu's

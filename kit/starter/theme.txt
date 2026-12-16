@@ -29,8 +29,8 @@ theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
 # the left with the game's box art on the right.
 view.home = row@1
 view.games = list-preview@1
-# For the Shelf (a row of covers) instead, write shelf@1 above. It then needs a frame, a shape or
-# "frame.<KEY>.fit = natural" for every system, or the converter warns.
+# For the Shelf (a row of covers) instead, write shelf@1 above. Give it a frame picture for every system with
+# frame._default.picture and frame._default.cover (or one per system), or its covers are drawn bare, with a warning.
 
 # Colours. The ones not given here are worked out from these (the converter's report lists the result).
 colour.background = 141828
@@ -65,34 +65,12 @@ background.picture.SNES = art/bg/snes.png
 # Mix the pictures a fifth of the way towards the background colour, so text reads on them.
 background.dim = 0.2
 
-# The systems page's icons, one a system; _settings is the Settings entry. Replace the pictures in art/icons/ with
-# your own (any size, square works best; PNG with transparency).
+# The systems page's icons: the Game Boy Advance's own, one for every other system (_default) and one for the
+# Settings entry (_settings). Add an icon.<SYS> line for each system that should have its own (system keys: GBA,
+# SNES, PS ...). Any size works, square is best; PNG with transparency.
 icon.GBA = art/icons/gba.png
-icon.GBC = art/icons/gbc.png
-icon.GB = art/icons/gb.png
-icon.SGB = art/icons/sgb.png
-icon.NES = art/icons/nes.png
-icon.SNES = art/icons/snes.png
-icon.N64 = art/icons/n64.png
-icon.MD = art/icons/md.png
-icon.SMS = art/icons/sms.png
-icon.GG = art/icons/gg.png
-icon.SG1000 = art/icons/sg1000.png
-icon.SEGACD = art/icons/segacd.png
-icon.32X = art/icons/32x.png
-icon.DC = art/icons/dc.png
-icon.PS = art/icons/ps.png
-icon.PSP = art/icons/psp.png
-icon.PCE = art/icons/pce.png
-icon.NGP = art/icons/ngp.png
-icon.NGPC = art/icons/ngpc.png
-icon.WSC = art/icons/wsc.png
-icon.WS = art/icons/ws.png
-icon.SUPA = art/icons/supa.png
-icon.PKM = art/icons/pkm.png
-icon.PICO8 = art/icons/pico8.png
-icon.PORTS = art/icons/ports.png
-icon._settings = art/icons/_settings.png
+icon._default = art/icons/default.png
+icon._settings = art/icons/settings.png
 
 # Moved text on the systems page. pos is where the text's box goes (x, y); origin is which point of the box that is
 # (0 0 its top left, 1 1 its bottom right).

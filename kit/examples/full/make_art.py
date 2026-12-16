@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 """Draws the example theme's pictures: a background for every system in art/bg/, named by the system's ES-DE name
-(gba.png, megadrive.png ...) as theme.txt's background.system pattern asks, plain.png for the other screens, and one
-icon a system in art/icons/. Everything is made from numbers alone, so the pictures carry no one else's rights.
+(gba.png, megadrive.png ...) as theme.txt's background.system pattern asks, plain.png for the other screens, one
+icon a system in art/icons/, and the Shelf's cartridge frame, art/frames/cart.png, its cover window at
+FRAME_COVER. Everything is made from numbers alone, so the pictures carry no one else's rights.
 Python 3 standard library only; the same files every run.
 
   python3 make_art.py"""
@@ -15,6 +16,8 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 BG_W, BG_H = 480, 360  # small: smooth gradients scale up without showing it
 ICON = 256
+FRAME_W, FRAME_H = 240, 300
+FRAME_COVER = (28, 56, 184, 208)  # x y w h of the cover window in the frame (theme.txt's frame._default.cover)
 INK = (0xf4, 0xec, 0xe0)
 
 # Each system's key, its ES-DE name (the background's file name) and its icon's shape.
@@ -127,6 +130,25 @@ def icon(shape):
     return rows
 
 
+def frame():
+    """A cartridge in mid grey (a tint colours it): a rounded body with grip lines across its top, a darker window
+    for the cover; the corners outside the body clear."""
+    x0, y0, w, h = FRAME_COVER
+    rows = []
+    for y in range(FRAME_H):
+        row = bytearray()
+        for x in range(FRAME_W):
+            a = min(1.0, max(0.0, 0.5 - box(x + 0.5, y + 0.5, FRAME_W / 2, FRAME_H / 2, FRAME_W / 2 - 2, FRAME_H / 2 - 2, 18)))
+            grey = 0x90
+            if 14 <= y < 44 and (y // 6) % 2 == 0 and 40 <= x < FRAME_W - 40:
+                grey = 0x78  # the grip lines
+            if x0 - 4 <= x < x0 + w + 4 and y0 - 4 <= y < y0 + h + 4:
+                grey = 0x50  # the window's rim
+            row += bytes((grey, grey, grey, int(a * 255 + 0.5)))
+        rows.append(bytes(row))
+    return rows
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as fh:
@@ -142,6 +164,7 @@ def main():
             icons[shape] = png(ICON, ICON, icon(SHAPES[shape]), True)
         write(os.path.join(HERE, "art", "icons", key.lower() + ".png"), icons[shape])
     write(os.path.join(HERE, "art", "icons", "_settings.png"), png(ICON, ICON, icon(SHAPES["gear"]), True))
+    write(os.path.join(HERE, "art", "frames", "cart.png"), png(FRAME_W, FRAME_H, frame(), True))
 
 
 if __name__ == "__main__":

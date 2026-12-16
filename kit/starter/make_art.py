@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 """Draws the starter theme's pictures: the backgrounds in art/bg/ (plain.png for every screen without its own
-picture, gba.png and snes.png for two systems' game lists and home) and one icon a system in art/icons/ (a handheld,
-a controller, a disc and a few others, in one light colour). Everything is made from numbers alone, so the pictures
+picture, gba.png and snes.png for two systems' game lists and home) and three icons in art/icons/, in one light
+colour: a handheld for the Game Boy Advance, a controller for every other system and a gear for Settings. Everything is made from numbers alone, so the pictures
 carry no one else's rights. Python 3 standard library only; the same files every run.
 
   python3 make_art.py
@@ -30,15 +30,8 @@ BACKGROUNDS = {
               (0.30, 0.85, 0.16, (0x3a, 0x6a, 0xb0), 0.22)]),
 }
 
-# Each system's icon (the system keys of the theme's icon.<SYS> lines; _settings is the Settings entry).
-ICONS = {
-    "handheld": ["GBA", "GBC", "GB", "GG", "NGP", "NGPC", "WSC", "WS", "SUPA", "PKM", "PSP"],
-    "controller": ["SGB", "NES", "SNES", "N64", "MD", "SMS", "SG1000", "32X", "PCE"],
-    "disc": ["SEGACD", "DC", "PS"],
-    "cube": ["PICO8"],
-    "stick": ["PORTS"],
-    "gear": ["_settings"],
-}
+# The icons: file name (in art/icons/) and shape. theme.txt names them as icon.GBA, icon._default and icon._settings.
+ICONS = {"gba": "handheld", "default": "controller", "settings": "gear"}
 
 
 def mix(a, b, t):
@@ -105,14 +98,6 @@ SHAPES = {
                                  join(circle(x, y, 152, 186, 9), circle(x, y, 170, 170, 9))),
     "controller": lambda x, y: cut(cut(box(x, y, 128, 128, 108, 50, 46), cross(x, y, 74, 128, 24, 8)),
                                    join(circle(x, y, 172, 140, 11), circle(x, y, 196, 116, 11))),
-    "disc": lambda x, y: cut(join(cut(circle(x, y, 128, 128, 104), circle(x, y, 128, 128, 66)),
-                                  cut(circle(x, y, 128, 128, 50), circle(x, y, 128, 128, 16))),
-                             circle(x, y, 128, 128, 16)),
-    "cube": lambda x, y: cut(box(x, y, 128, 128, 92, 92, 14),
-                             join(*(box(x, y, 82 + 46 * (i % 3), 82 + 46 * (i // 3), 14, 14, 3)
-                                    for i in range(9) if i % 2 == 0))),
-    "stick": lambda x, y: join(circle(x, y, 128, 70, 34), box(x, y, 128, 130, 9, 40, 4),
-                               box(x, y, 128, 192, 84, 26, 18)),
     "gear": lambda x, y: cut(join(circle(x, y, 128, 128, 70),
                                   *(box(*rot(x, y, i * math.pi / 4), 128, 128 - 80, 15, 18, 4) for i in range(8))),
                              circle(x, y, 128, 128, 30)),
@@ -145,10 +130,8 @@ def write(path, data):
 def main():
     for name, (top, bottom, circles) in BACKGROUNDS.items():
         write(os.path.join(HERE, "art", "bg", name + ".png"), png(BG_W, BG_H, background(top, bottom, circles), False))
-    for kind, systems in ICONS.items():
-        data = png(ICON, ICON, icon(SHAPES[kind]), True)
-        for system in systems:
-            write(os.path.join(HERE, "art", "icons", system.lower() + ".png"), data)
+    for name, shape in ICONS.items():
+        write(os.path.join(HERE, "art", "icons", name + ".png"), png(ICON, ICON, icon(SHAPES[shape]), True))
 
 
 if __name__ == "__main__":
