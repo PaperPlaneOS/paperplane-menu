@@ -47,6 +47,9 @@ void test_media_index(void)
 	puts_("Roms/GBA/labels/Golden Sun.jpg", "l");     /* .jpg before .jpeg */
 	puts_("Roms/GBA/labels/No Art.png", "l");         /* a label without box art */
 	puts_("Roms/GBA/labels/Zelda.gif", "l");          /* .png, .jpg, .jpeg only */
+	puts_("Roms/GBA/screenshots/Zelda.jpg", "s");     /* screenshots: their own column */
+	puts_("Roms/GBA/screenshots/zelda.png", "s");     /* .png first */
+	puts_("Roms/GBA/screenshots/No Art.mp4", "s");
 
 	CHECK(!pp_name_visible("boxart", 1, gba));
 	CHECK(!pp_name_visible("Boxart", 1, gba));
@@ -68,6 +71,8 @@ void test_media_index(void)
 	CHECK_EQ(pp_media_dir_kind("videos"), 0);
 	CHECK_EQ(pp_media_dir_kind("Labels"), MD_LABELS);
 	CHECK(!pp_name_visible("labels", 1, gba));
+	CHECK_EQ(pp_media_dir_kind("Screenshots"), MD_SHOTS);
+	CHECK(!pp_name_visible("screenshots", 1, gba));
 
 	char dir[512];
 	struct pp_listing l;
@@ -75,8 +80,9 @@ void test_media_index(void)
 	snprintf(dir, sizeof dir, "%s/Roms/GBA", g_dir);
 	CHECK_EQ(pp_list_dir(dir, gba, &l, NULL, NULL), 0);
 	CHECK_EQ(l.count, 8);
-	CHECK_EQ(l.media_dirs, MD_BOXART | MD_VIDEO | MD_MEDIA | MD_VIDEOS | MD_LABELS);
+	CHECK_EQ(l.media_dirs, MD_BOXART | MD_VIDEO | MD_MEDIA | MD_VIDEOS | MD_LABELS | MD_SHOTS);
 	CHECK_EQ(item_named(&l, "labels"), -1);
+	CHECK_EQ(item_named(&l, "screenshots"), -1);
 	CHECK_EQ(item_named(&l, "boxart"), -1);
 	CHECK_EQ(item_named(&l, "video"), -1);
 	CHECK(item_named(&l, "Hacks") >= 0);
@@ -101,6 +107,10 @@ void test_media_index(void)
 	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Zelda.gba")]), "");
 	CHECK_STR(ix_rel(&ix, ix.label[item_named(&l, "Hacks")]), "");
 	CHECK_EQ(ix.n_label, 3);
+	CHECK_STR(ix_rel(&ix, ix.shot[item_named(&l, "Zelda.gba")]), "screenshots/zelda.png");
+	CHECK_STR(ix_rel(&ix, ix.shot[item_named(&l, "No Art.gba")]), "");
+	CHECK_EQ(ix.n_shot, 1);
+	CHECK_STR(ix_rel(&ix, ix.art[item_named(&l, "Zelda.gba")]), "boxart/Zelda.JPG"); /* never a screenshot */
 	pp_media_index_free(&ix);
 	pp_listing_free(&l);
 

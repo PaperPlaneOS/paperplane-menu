@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: which game in a folder has box art, a clip or a label scan. */
+/* PaperPlane menu: which game in a folder has box art, a clip, a label scan or a screenshot. */
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +22,7 @@ struct where {
 	unsigned dir;
 	const char *folder;
 	const char *const exts[4];
-	int kind; /* 0 picture, 1 clip, 2 label */
+	int kind; /* 0 picture, 1 clip, 2 label, 3 screenshot */
 };
 
 /* The order is the rule in media_index.h. rank = position here * 4 + the extension's place. */
@@ -32,8 +32,9 @@ static const struct where g_where[] = {
 	{ MD_VIDEO, "video", { "mp4", NULL }, 1 },
 	{ MD_VIDEOS, ".videos", { "mp4", NULL }, 1 },
 	{ MD_LABELS, "labels", { "png", "jpg", "jpeg", NULL }, 2 },
+	{ MD_SHOTS, "screenshots", { "png", "jpg", "jpeg", NULL }, 3 },
 };
-#define KINDS 3
+#define KINDS 4
 
 struct buf {
 	char *p;
@@ -130,13 +131,14 @@ static const struct cand *find(const struct list *l, const char *key, size_t len
 int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out)
 {
 	struct buf pool = { NULL, 0, 0 };
-	struct list lists[KINDS] = { { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 } };
+	struct list lists[KINDS] = { { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 } };
 	memset(out, 0, sizeof *out);
 	out->count = l->count;
 	out->art = calloc(l->count ? l->count : 1, sizeof *out->art);
 	out->video = calloc(l->count ? l->count : 1, sizeof *out->video);
 	out->label = calloc(l->count ? l->count : 1, sizeof *out->label);
-	if (!out->art || !out->video || !out->label) goto oom;
+	out->shot = calloc(l->count ? l->count : 1, sizeof *out->shot);
+	if (!out->art || !out->video || !out->label || !out->shot) goto oom;
 
 	/* Names first, so that the pool does not move once the candidates point into it. */
 	struct { long rel; int kind, rank; } *seen = NULL;
@@ -188,9 +190,11 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		const struct cand *a = find(&lists[0], name, it->shown);
 		const struct cand *v = find(&lists[1], name, it->shown);
 		const struct cand *b = find(&lists[2], name, it->shown);
+		const struct cand *sh = find(&lists[3], name, it->shown);
 		if (a) { out->art[i] = a->rel + 1; out->n_art++; }
 		if (v) { out->video[i] = v->rel + 1; out->n_video++; }
 		if (b) { out->label[i] = b->rel + 1; out->n_label++; }
+		if (sh) { out->shot[i] = sh->rel + 1; out->n_shot++; }
 	}
 	for (int k = 0; k < KINDS; k++) {
 		free(lists[k].c);
@@ -210,6 +214,7 @@ oom:
 	free(out->art);
 	free(out->video);
 	free(out->label);
+	free(out->shot);
 	memset(out, 0, sizeof *out);
 	return -1;
 }
@@ -219,6 +224,7 @@ void pp_media_index_free(struct pp_media_index *ix)
 	free(ix->art);
 	free(ix->video);
 	free(ix->label);
+	free(ix->shot);
 	free(ix->pool);
 	memset(ix, 0, sizeof *ix);
 }

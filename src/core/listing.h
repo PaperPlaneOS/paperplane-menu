@@ -15,8 +15,9 @@ struct pp_item {
 /* Media folders seen while listing a folder. They are never listed. boxart and video first, then .media and
  * .videos, which are only read when the first two have nothing for a game. MD_PORT_DIRS: a Ports listing
  * (PP_EXT_NO_DIRS) saw a port's own folder, which may hold the port's pictures (port_art.h). MD_LABELS: labels, the
- * cartridges' and discs' label scans, for a theme's Shelf (shelfv.h SHF_SOURCE_*). */
-enum pp_media_dir { MD_BOXART = 1, MD_VIDEO = 2, MD_MEDIA = 4, MD_VIDEOS = 8, MD_PORT_DIRS = 16, MD_LABELS = 32 };
+ * cartridges' and discs' label scans, for a theme's Shelf (shelfv.h SHF_SOURCE_*). MD_SHOTS: screenshots, the games'
+ * screenshots the scraper fetches (scraper.h). */
+enum pp_media_dir { MD_BOXART = 1, MD_VIDEO = 2, MD_MEDIA = 4, MD_VIDEOS = 8, MD_PORT_DIRS = 16, MD_LABELS = 32, MD_SHOTS = 64 };
 #define MD_ART_DIRS (MD_BOXART | MD_MEDIA | MD_PORT_DIRS)
 #define MD_VIDEO_DIRS (MD_VIDEO | MD_VIDEOS)
 
@@ -31,7 +32,7 @@ struct pp_listing {
 unsigned pp_media_dir_kind(const char *name);
 
 /* A list of extensions, lower case, no dot, NULL at the end. Folders named boxart or video
- * (any case) are never visible: they hold the art and clips for the games beside them. A list
+ * (any case, and the other media folders above) are never visible: they hold the art and clips for the games beside them. A list
  * whose first item is PP_EXT_NO_DIRS shows no folder at all (Ports: the scripts only); no
  * extension has a '/'. */
 #define PP_EXT_NO_DIRS "/"
