@@ -74,7 +74,8 @@ void test_themepack(void)
 	CHECK_EQ(tp_open(&p, "/nonexistent/640x480.pack", why, sizeof why), -1);
 	CHECK_EQ(p.fd, -1);
 	char path[512];
-	snprintf(path, sizeof path, "%s/pp-unit-pack.pack", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+	/* This run's own file: runs side by side (other worktrees' too) share TMPDIR. */
+	snprintf(path, sizeof path, "%s/pp-unit-pack-%d.pack", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
 	FILE *f = fopen(path, "wb");
 	CHECK(f != NULL);
 	if (f) {
