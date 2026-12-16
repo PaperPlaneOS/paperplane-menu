@@ -38,6 +38,7 @@ void test_scrape_game(void);
 void test_scrape_gamelist(void);
 void test_scrape_ident(void);
 void test_scrape_sched(void);
+void test_scraper_files(void);
 void test_stick(void);
 void test_input_test(void);
 void test_panel_and_wifi_fact(void);

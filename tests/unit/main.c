@@ -63,6 +63,7 @@ int main(void)
 	test_scrape_gamelist();
 	test_scrape_ident();
 	test_scrape_sched();
+	test_scraper_files();
 	test_themes();
 	test_palettes();
 	test_hint_rule();

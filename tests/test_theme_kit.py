@@ -26,8 +26,10 @@ NEEDED = FILES | {"data/fonts/rounded.bin", "data/fonts/recursive.bin", "data/fo
                   "data/fonts/LICENSE-RoundedMplus.txt", "data/fonts/OFL-Recursive.txt", "data/fonts/OFL-DepartureMono.txt",
                   "src/core/ui.c", "tools/themec/themec.c", "third_party/stb/stb_image.h"}
 PICTURE = re.compile(r"\.(png|jpe?g|gif|webp|bmp|svg|ppz|pack)$", re.I)
-# Names never in the kit: Cart's slot art, scraped box art and labels, photos.
+# Names never in the kit: Cart's slot art, scraped box art and labels, photos. The menu's own C sources are code, not
+# art, whatever their names say (the scraper's: src/scrape/, src/features/scraper*.c).
 NEVER_NAMED = re.compile(r"slot|screenscraper|scrape|photo|boxart|labels", re.I)
+CODE = re.compile(r"^src/.*\.(c|h|inc)$")
 SECRET_NAME = re.compile(r"(\.pem|\.key|\.p12|\.env|id_rsa|id_ed25519|credentials[^/]*)$", re.I)
 # Text that only this computer or the private repository has, or a private key.
 NEVER_IN_TEXT = [b"/Users/", b"paperplane-private", b"PRIVATE KEY-----"]
@@ -70,7 +72,7 @@ class Kit(unittest.TestCase):
     def test_no_art_secrets_or_private_paths(self):
         for n in self.rel():
             self.assertFalse(PICTURE.search(n) and not n.startswith(("kit/starter/art/", "kit/examples/")), n)
-            self.assertFalse(NEVER_NAMED.search(n), n)
+            self.assertFalse(NEVER_NAMED.search(n) and not CODE.search(n), n)
             self.assertFalse(SECRET_NAME.search(n), n)
             self.assertFalse(re.search(r"(^|/)(AGENTS|CLAUDE|TODO)\.md$|(^|/)\.git", n), n)
         for n, data in self.data.items():

@@ -6,6 +6,7 @@
 #include "ss_ident.h"
 #include "ss_json.h"
 #include "ss_sched.h"
+#include "scraper.h"
 #include "ss_util.h"
 #include "unit.h"
 
@@ -316,4 +317,33 @@ void test_scrape_sched(void)
 	/* the night the clocks go back (2026-10-25): 00:05 CEST on the 25th, then 00:05 CET on the 26th */
 	CHECK_EQ(ss_paris_next_0005(1792879200), 1792879500);  /* 2026-10-24 22:00 UTC -> 22:05 UTC */
 	CHECK_EQ(ss_paris_next_0005(1792879500), 1792969500);  /* -> 2026-10-25 23:05 UTC */
+}
+
+/* The menu's side (src/features/scraper.h): the choices' file and the run's state file. */
+void test_scraper_files(void)
+{
+	struct pp_scr_settings s;
+	char text[600];
+	pp_scr_settings_parse("", &s);
+	CHECK(s.tick[SCR_T_BOX] && !s.tick[SCR_T_SHOT] && s.tick[SCR_T_LABEL] && !s.tick[SCR_T_VIDEO] && s.tick[SCR_T_RATING] &&
+	      s.tick[SCR_T_SYNOPSIS] && !s.overwrite && s.region == SCR_R_AUTO && s.all);
+	CHECK(pp_scr_settings_format(&s, text, sizeof text) > 0);
+	CHECK_STR(text, "boxart=on\nscreenshot=off\nlabel=on\nvideo=off\nrating=on\nsynopsis=on\noverwrite=off\nregion=auto\nsystems=all\n");
+	pp_scr_settings_parse("video=on\nboxart=off\noverwrite=on\nregion=jp\nsystems=GBA,MD;x\n", &s);
+	CHECK(s.tick[SCR_T_VIDEO] && !s.tick[SCR_T_BOX] && s.overwrite && s.region == SCR_R_JP && !s.all);
+	CHECK_STR(s.systems, "GBA,MDx"); /* folder letters only */
+	CHECK(pp_scr_system_chosen(&s, "gba") && !pp_scr_system_chosen(&s, "MD") && !pp_scr_system_chosen(&s, "GB"));
+	pp_scr_system_set(&s, "SNES", 1);
+	pp_scr_system_set(&s, "GBA", 0);
+	CHECK_STR(s.systems, "MDx,SNES");
+	pp_scr_settings_parse("region=mars\n", &s);
+	CHECK_EQ(s.region, SCR_R_AUTO);
+	struct pp_scr_state st;
+	pp_scr_parse_state("pid=9\nstate=waiting\nreason=daily\nsystem=MD\ndone=3\ntotal=40\nfound=2\nnotfound=1\nfailed=0\n"
+	                   "skipped=0\ntoday=7\nmax=20000\ngen=5\nchanged=MD,GBA\n", &st);
+	CHECK(st.run == SCR_RUN_WAITING && !strcmp(st.reason, "daily") && !strcmp(st.system, "MD") && st.done == 3 &&
+	      st.total == 40 && st.found == 2 && st.notfound == 1 && st.today == 7 && st.max == 20000 && st.gen == 5 &&
+	      !strcmp(st.changed, "MD,GBA"));
+	pp_scr_parse_state("state=bogus\ndone=-4\nmax=0\n", &st);
+	CHECK(st.run == SCR_RUN_NONE && st.done == 0 && st.max == -1 && st.today == -1);
 }

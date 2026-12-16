@@ -2111,3 +2111,179 @@ msgstr "已连接：%d"
 #, c-format
 msgid "Received: %u"
 msgstr "已接收：%u"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Scraper"
+msgstr "刮削"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Data: ScreenScraper.fr"
+msgstr "数据：ScreenScraper.fr"
+
+#: src/features/scraper_screen.c
+msgid "Account"
+msgstr "账户"
+
+#: src/features/scraper_screen.c
+msgid "Systems"
+msgstr "系统"
+
+#: src/features/scraper_screen.c
+msgid "Box art"
+msgstr "封面"
+
+#: src/features/scraper_screen.c
+msgid "Label"
+msgstr "标签"
+
+#: src/features/scraper_screen.c
+msgid "Video"
+msgstr "视频"
+
+#: src/features/scraper_screen.c
+msgid "Rating"
+msgstr "评分"
+
+#: src/features/scraper_screen.c
+msgid "Synopsis"
+msgstr "简介"
+
+#: src/features/scraper_screen.c
+msgid "Overwrite"
+msgstr "覆盖"
+
+#: src/features/scraper_screen.c
+msgid "Region"
+msgstr "地区"
+
+#: src/features/scraper_screen.c
+msgid "Start"
+msgstr "开始"
+
+#: src/features/scraper_screen.c
+msgid "Auto"
+msgstr "自动"
+
+#: src/features/scraper_screen.c
+msgid "USA"
+msgstr "美国"
+
+#: src/features/scraper_screen.c
+msgid "Europe"
+msgstr "欧洲"
+
+#: src/features/scraper_screen.c
+msgid "Japan"
+msgstr "日本"
+
+#: src/features/scraper_screen.c
+msgid "World"
+msgstr "全球"
+
+#: src/features/scraper_screen.c
+msgid "A Open    X Sign out    B Back"
+msgstr "A 打开    X 退出登录    B 返回"
+
+#: src/features/scraper_screen.c
+msgid "A Start    B Back"
+msgstr "A 开始    B 返回"
+
+#: src/features/scraper_screen.c
+msgid "A Select    X All    B Back"
+msgstr "A 选择    X 全部    B 返回"
+
+#: src/features/scraper_screen.c
+msgid "X Stop    B Back"
+msgstr "X 停止    B 返回"
+
+#: src/features/scraper_screen.c
+msgid "Waiting for Wi-Fi"
+msgstr "正在等待Wi-Fi"
+
+#: src/features/scraper_screen.c
+msgid "No connection"
+msgstr "无网络连接"
+
+#: src/features/scraper_screen.c
+msgid "Clock not set"
+msgstr "时钟未设置"
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is busy"
+msgstr "ScreenScraper繁忙"
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is down"
+msgstr "ScreenScraper暂停服务"
+
+#: src/features/scraper_screen.c
+msgid "Daily limit reached"
+msgstr "已达每日上限"
+
+#: src/features/scraper_screen.c
+msgid "Paused (low battery)"
+msgstr "已暂停（电量低）"
+
+#: src/features/scraper_screen.c
+msgid "Card full"
+msgstr "存储卡已满"
+
+#: src/features/scraper_screen.c
+msgid "Scraper unavailable"
+msgstr "刮削不可用"
+
+#: src/features/scraper_screen.c
+msgid "Update PaperPlane"
+msgstr "请更新PaperPlane"
+
+#: src/features/scraper_screen.c
+msgid "Wrong user name or password"
+msgstr "用户名或密码错误"
+
+#: src/features/scraper_screen.c
+msgid "Sign in first"
+msgstr "请先登录"
+
+#: src/features/scraper_screen.c
+msgid "All"
+msgstr "全部"
+
+#: src/features/scraper_screen.c
+msgid "Resume"
+msgstr "继续"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Requests today: %lld / %lld"
+msgstr "今日请求：%lld / %lld"
+
+#: src/features/scraper_screen.c
+msgid "About 3 MB a game"
+msgstr "每个游戏约3 MB"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Found: %d"
+msgstr "找到：%d"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Not found: %d"
+msgstr "未找到：%d"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Failed: %d"
+msgstr "失败：%d"
+
+#: src/features/scraper_screen.c
+msgid "Stop scraping?"
+msgstr "停止刮削？"
+
+#: src/features/scraper_screen.c
+msgid "User name"
+msgstr "用户名"
+
+#: src/features/scraper_screen.c
+msgid "Scraping done"
+msgstr "刮削完成"

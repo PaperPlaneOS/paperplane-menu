@@ -46,6 +46,8 @@
 #include "wifi.h"
 #include "wifi_hook.h"
 #include "xfer_screen.h"
+#include "scraper.h"
+#include "scraper_screen.h"
 #include "update_screen.h"
 #include "version.h"
 #include "wifi_screen.h"
@@ -2465,6 +2467,7 @@ static void run_game(const struct pp_launch_req *req)
 	/* The PCM free before the game opens it: closed by now unless a sound was still playing, then cut (no wait). */
 	pp_uisound_release("game", 0);
 	pp_netapps_hold(); /* Tailscale and Syncthing still for the whole game (netapps.h) */
+	pp_scr_hold(PP_SCR_HOLD_GAME); /* the scraper too (scraper.h) */
 	uint64_t t_launch = pp_now_ms();
 	pid_t pid;
 	g_game_t_launch = t_launch;
@@ -2739,6 +2742,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_covers_pause(0);
 	pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
 	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
+	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
 	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
@@ -2821,6 +2825,7 @@ static void finish(const char *request)
 	/* The file transfer first (its uploads under way removed by the server), then Files: a copy
 	 * stops and its partial file goes, well inside PaperPlane's 2 s. */
 	pp_xsc_stop("exit", XSC_STOP_MS);
+	pp_scr_end(); /* a scraper run ends keeping its job: Resume next time (scraper.h) */
 	pp_usc_stop("exit");
 	pp_fsc_abort(1000);
 	pp_media_shutdown("exit");
@@ -3226,12 +3231,14 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
  * does not (the V4): the alarm's wake powers off, as it always has. */
 static enum sleep_result suspend_cycle(const char *why, uint64_t *took_ms)
 {
+	pp_scr_hold(PP_SCR_HOLD_SLEEP); /* the scraper still across the sleep, before Wi-Fi goes (scraper.h) */
 	enum sleep_result r = suspend_once(why, took_ms);
 	while (pp_cap.sleep_on_charger && r == SLEEP_ALARM && (g_woke.plugged = plug_read(&g_woke.status)) == 1) {
 		woke_log();
 		pp_log_event("power_off_deferred", "reason=charging");
 		r = suspend_once(why, took_ms);
 	}
+	pp_scr_release(PP_SCR_HOLD_SLEEP);
 	return r;
 }
 
@@ -4265,6 +4272,7 @@ static int take_battery(void)
 	}
 	g_bat = b;
 	pp_ui_set_battery(&b);
+	pp_scr_battery(b.valid, b.percent, pp_battery_plugged(&b)); /* a scraper run waits below its level (scraper.h) */
 	return 1;
 }
 
@@ -4340,6 +4348,9 @@ static int next_timeout(uint64_t now)
 	if (bsc >= 0 && now + (uint64_t)bsc < next) next = now + (uint64_t)bsc;
 	int nsc = g_idle.screen_off ? -1 : pp_nsc_timeout(now); /* Tailscale and Syncthing: their files while shown */
 	if (nsc >= 0 && now + (uint64_t)nsc < next) next = now + (uint64_t)nsc;
+	int ssc = g_idle.screen_off ? -1 : pp_ssc_timeout(now); /* the Scraper screen: the run's state while shown */
+	if (ssc >= 0 && now + (uint64_t)ssc < next) next = now + (uint64_t)ssc;
+	if (pp_scr_active() && now + PP_SCR_BACK_MS < next) next = now + PP_SCR_BACK_MS; /* a run's count, its end */
 	if (!g_idle.screen_off && pp_ui_net_rows_shown() && now + NSC_ROW_POLL_MS < next) next = now + NSC_ROW_POLL_MS;
 	if (!g_idle.screen_off && pp_ui_bt_row_shown() && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (bt_icon_watch(now) && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
@@ -4682,6 +4693,8 @@ int main(void)
 		if (!g_idle.screen_off && pp_wsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_bsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;
+		if (!g_idle.screen_off && pp_ssc_poll(pp_now_ms())) dirty = 1;
+		if (pp_ssc_background(pp_now_ms(), g_idle.screen_off) && !g_idle.screen_off) dirty = 1; /* a scraper run (scraper.h) */
 		if (!g_idle.screen_off && pp_ui_net_rows_shown() && pp_nsc_row_poll(pp_now_ms(), 0)) dirty = 1; /* their Settings rows */
 		pp_netapps_reap();
 		if (!g_idle.screen_off && pp_ui_bt_row_shown() && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the Settings row */

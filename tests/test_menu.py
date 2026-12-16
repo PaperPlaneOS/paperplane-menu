@@ -5122,6 +5122,202 @@ class TestNetappScreens(NetappsCase):
                     "press LEFT\n" + self.shows(line="Starting...", rows=1, frows=3, drows=0))
 
 
+FAKE_SCRAPE = r"""#!/bin/sh
+# Stand-in pp-scrape (src/scrape/pp_scrape.c): what the menu asks of it, in $PP_SCRAPE_RUN/calls (never the password:
+# its length); signin as FAKE_SCR_SIGNIN says (ok by default); start writes the state file FAKE_SCR_STATE names and runs
+# until the test makes $PP_SCRAPE_RUN/end (then done), or a SIGTERM (kept) or SIGUSR1 (Stop) ends it.
+run=$PP_SCRAPE_RUN
+mkdir -p "$run"
+case $1 in
+  --has-key) [ -n "$FAKE_SCR_NOKEY" ] && exit 3; exit 0 ;;
+  signin)
+    IFS= read -r user; IFS= read -r pass
+    echo "signin args=$# user=$user pass_len=${#pass}" >>"$run/calls"
+    r=${FAKE_SCR_SIGNIN:-ok}
+    if [ "$r" = ok ]; then
+      mkdir -p "$PAPERPLANE_GAMES/PaperPlane/accounts"
+      printf 'user=%s\npassword=%s\n' "$user" "$pass" >"$PAPERPLANE_GAMES/PaperPlane/accounts/screenscraper.txt"
+    fi
+    printf 'result=%s\ntoday=12\nmax=20000\n' "$r" >"$run/signin"
+    exit 0 ;;
+  start)
+    echo "start $*" >>"$run/calls"
+    trap 'echo term >>"$run/calls"; printf "state=stopped\n" >"$run/state"; exit 0' TERM
+    trap 'echo usr1 >>"$run/calls"; rm -f "$PAPERPLANE_GAMES/PaperPlane/scraper/run/job.txt"; printf "state=stopped\n" >"$run/state"; exit 0' USR1
+    cp "${FAKE_SCR_STATE:-/dev/null}" "$run/state.new" && mv "$run/state.new" "$run/state"
+    echo $$ >"$run/pid"
+    while [ ! -e "$run/end" ]; do sleep 0.02; done
+    printf 'state=done\ndone=2\ntotal=2\nfound=2\ngen=1\nchanged=GBA\n' >"$run/state"
+    echo done >>"$run/calls"
+    exit 0 ;;
+esac
+exit 64
+"""
+
+# A game that writes the state letter (ps: T stopped) of the stand-in scraper's run while it runs (looked at until it
+# shows T, at most 5 s), then quits.
+FAKE_RA_SCR_WATCH = r"""#!/bin/sh
+p=$(cat "$PP_SCRAPE_RUN/pid")
+i=0; while [ "$(ps -o stat= -p "$p" | cut -c1)" != T ] && [ $i -lt 250 ]; do sleep 0.02; i=$((i + 1)); done
+ps -o stat= -p "$p" | cut -c1 >"$PAPERPLANE_RUN/watched"
+exit 0
+"""
+
+SCR_RUNNING = "state=running\nreason=\nsystem=GBA\ndone=14\ntotal=150\nfound=12\nnotfound=1\nfailed=1\ntoday=120\nmax=20000\ngen=3\nchanged=GBA\n"
+# From the systems page: Settings, its last tab (Apps) by L1, File transfer's row absent here: Scraper is the second row.
+SCR_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog scraper_screen open\n"
+
+
+class TestScraper(WifiCase):
+    """The scraper as the menu runs it (src/features/scraper.h, scraper_screen.h) with a stand-in pp-scrape
+    (FAKE_SCRAPE): the row, sign-in on the keyboard (the password only on the program's standard input), a run and its
+    progress, Stop, the background's count and notice, the holds for a game and the battery, the menu's exit."""
+
+    def setUp(self):
+        super().setUp()
+        self.srun = os.path.join(self.tmp, "ppscrape-run")
+        os.makedirs(self.srun)
+        exec_cache.install(os.path.join(self.tmp, "pp-scrape"), FAKE_SCRAPE)
+        self.state_file = os.path.join(self.tmp, "scr-state")
+        with open(self.state_file, "w") as fh:
+            fh.write(SCR_RUNNING)
+        self.env.update(PP_SCRAPE=os.path.join(self.tmp, "pp-scrape"), PP_SCRAPE_RUN=self.srun, FAKE_SCR_STATE=self.state_file)
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        self.settings_txt = os.path.join(self.games, "PaperPlane", "scraper", "settings.txt")
+
+    def account(self):
+        touch(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt"), b"user=tester\npassword=pw\n")
+
+    def scr_calls(self):
+        p = os.path.join(self.srun, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def test_the_row_needs_wifi_and_a_key(self):
+        r = self.go("waitall\npress START\nquit\n")
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("tab-apps"):rows.index("tab-apps") + 3], ["tab-apps", "files", "scraper"])
+        self.assertIn("scraper available=1", r.stdout)
+        r = self.go("waitall\npress START\nquit\n", env={"FAKE_SCR_NOKEY": "1"})
+        self.assertNotIn("scraper", settings_rows(r.stdout))
+        r = self.go("waitall\npress START\nquit\n", env={"PP_PPWIFI_CONF": os.path.join(self.tmp, "none.conf")})
+        self.assertNotIn("scraper", settings_rows(r.stdout))
+        self.assertEqual(self.scr_calls(), [])  # nothing but --has-key ran, once a start
+
+    def test_nothing_before_settings(self):
+        r = self.go("waitall\nsnap home\nquit\n")
+        self.assertNotIn(" scraper ", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "scraper")))
+
+    def test_sign_in_on_the_keyboard(self):
+        r = self.go("waitall\n" + SCR_OPEN + "waitlog signed_in=0\nsnap main\npress A\nsnap user\npress A\npress START\n"
+                    "snap password\npress A\npress A\npress START\nwaitlog page=0 sel=0 signed_in=1\nsnap signed-in\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.scr_calls(), ["signin args=1 user=q pass_len=2"])
+        self.assertIn("scraper sign_in result=ok", r.stdout)
+        self.assertNotIn("qq", r.stdout)
+        with open(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt")) as fh:
+            self.assertEqual(fh.read(), "user=q\npassword=qq\n")
+        self.keep("main", "scraper-signed-out")
+        self.keep("signed-in", "scraper-signed-in")
+
+    def test_wrong_password_says_so(self):
+        r = self.go("waitall\n" + SCR_OPEN + "press A\npress A\npress START\npress A\npress START\n"
+                    "waitlog msg=Wrong user name or password\nsnap wrong\nquit\n", env={"FAKE_SCR_SIGNIN": "wrong"})
+        self.assertIn("signed_in=0", r.stdout.split("msg=Wrong")[0].rsplit("\n", 1)[-1])
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt")))
+
+    def test_sign_out(self):
+        self.account()
+        r = self.go("waitall\n" + SCR_OPEN + "waitlog signed_in=1\npress X\nwaitlog signed_in=0\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt")))
+
+    def test_start_without_an_account_asks_for_one(self):
+        r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog msg=Sign in first\nquit\n")
+        self.assertEqual(self.scr_calls(), [])
+
+    def test_start_without_wifi_opens_the_wifi_screen(self):
+        self.account()
+        self.state(wifi="on", link="SCANNING", connected="0")
+        r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog wifi_screen open\nquit\n")
+        self.assertEqual(self.scr_calls(), [])
+
+    def test_choices_saved_and_a_run_with_its_progress_then_stop(self):
+        self.account()
+        # Screenshot on (row 3), Region to Europe (row 9: two to the right), then Start (the last row, Up from the first)
+        r = self.go("waitall\n" + SCR_OPEN + "press DOWN\npress DOWN\npress DOWN\npress RIGHT\n" + "press DOWN\n" * 6 +
+                    "press RIGHT\npress RIGHT\npress DOWN\npress A\nwaitlog run=2 reason= done=14 total=150\nsnap progress\n"
+                    "press X\nwaitlog ask=1\nsnap ask\npress A\nwaitlog run=5\nsnap stopped\npress B\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.scr_calls()[:2], ["start start --lang en", "usr1"])
+        with open(self.settings_txt) as fh:
+            self.assertEqual(fh.read(), "boxart=on\nscreenshot=on\nlabel=on\nvideo=off\nrating=on\nsynopsis=on\n"
+                                        "overwrite=off\nregion=eu\nsystems=all\n")
+        self.keep("progress", "scraper-progress")
+        self.keep("ask", "scraper-stop")
+
+    def test_background_count_then_the_notice(self):
+        self.account()
+        end = os.path.join(self.srun, "end")
+        r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog run=2\npress B\nwaitlog scraper_screen close\npress B\n"
+                    "wait\nsnap home\nrun touch " + end + "\nwaitlog scraper notice done\nsnap notice\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("done", self.scr_calls())
+        self.keep("home", "scraper-background")
+        self.keep("notice", "scraper-done-notice")
+        # the count left of the clock in the title bar (status colour) on the first, none once the run has ended
+        self.assertNotEqual(self.pixels("home"), self.pixels("notice"))
+
+    @linux(LINUX_PROC)
+    def test_held_for_a_game(self):
+        self.account()
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), FAKE_RA_SCR_WATCH)
+        r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog run=2\npress B\npress B\nwait\npress A\nwait\npress A\n"
+                    "waitlog menu_back\nwaitlog scraper release\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.run_dir, "watched")) as fh:
+            self.assertEqual(fh.read().strip(), "T")
+        out = r.stdout
+        # held from the launch (after its line, as Tailscale and Syncthing) to the menu's return
+        self.assertLess(out.index(" game_launch"), out.index(" scraper hold why=1"))
+        self.assertLess(out.index(" scraper hold why=1"), out.index(" menu_back"))
+        self.assertLess(out.index(" menu_back"), out.index(" scraper release"))
+
+    def test_held_while_the_battery_is_low(self):
+        self.account()
+        battery(self.sysfs, 10, "Discharging")
+        ch = change(os.path.join(self.tmp, "plug.sh"), battery_files(self.sysfs, 10, "Charging", ac=1))
+        r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog scraper hold why=4\nwaitlog reason=battery\n"
+                    "snap low\n" + ch + "waitlog scraper release battery=10 plugged=1\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.keep("low", "scraper-low-battery")
+
+    def test_resume_offered_after_a_cut_run_and_the_exit_keeps_the_job(self):
+        self.account()
+        touch(os.path.join(self.games, "PaperPlane", "scraper", "run", "job.txt"), b"pp-scrape-job 1\n")
+        r = self.go("waitall\n" + SCR_OPEN + "waitlog job=1\npress UP\nsnap resume\npress A\nwaitlog run=2\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("scraper end_run", r.stdout)
+        self.keep("resume", "scraper-resume")
+
+    def test_systems_page(self):
+        self.account()
+        for s in ("NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", s, "G." + SYSTEMS[s]))
+        r = self.go("waitall\n" + SCR_OPEN + "press DOWN\npress A\nwaitlog page=1\nsnap all\npress A\nsnap one-off\npress B\n"
+                    "press B\nwaitlog scraper_screen close\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.settings_txt) as fh:
+            line = [l for l in fh.read().splitlines() if l.startswith("systems=")][0]
+        chosen = line.split("=", 1)[1].split(",")
+        self.assertEqual(len(chosen), 2, line)  # one of the three left out
+        self.assertTrue(set(chosen) <= {"GBA", "NES", "SNES"})
+        self.keep("all", "scraper-systems")
+
+
 class TestSettingsRows(WifiCase):
     """The V4's tabs and order (src/core/ui.c): General with Set time automatically after Time zone and About last,
     Appearance, Network (Wi-Fi, SSH), Apps (Files, File transfer, the RetroArch rows, Input test); each Wi-Fi row only on

@@ -2134,3 +2134,179 @@ msgstr "Conectados: %d"
 #, c-format
 msgid "Received: %u"
 msgstr "Recebidos: %u"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Scraper"
+msgstr "Scraper"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Data: ScreenScraper.fr"
+msgstr "Dados: ScreenScraper.fr"
+
+#: src/features/scraper_screen.c
+msgid "Account"
+msgstr "Conta"
+
+#: src/features/scraper_screen.c
+msgid "Systems"
+msgstr "Sistemas"
+
+#: src/features/scraper_screen.c
+msgid "Box art"
+msgstr "Capa"
+
+#: src/features/scraper_screen.c
+msgid "Label"
+msgstr "Etiqueta"
+
+#: src/features/scraper_screen.c
+msgid "Video"
+msgstr "Vídeo"
+
+#: src/features/scraper_screen.c
+msgid "Rating"
+msgstr "Avaliação"
+
+#: src/features/scraper_screen.c
+msgid "Synopsis"
+msgstr "Sinopse"
+
+#: src/features/scraper_screen.c
+msgid "Overwrite"
+msgstr "Substituir"
+
+#: src/features/scraper_screen.c
+msgid "Region"
+msgstr "Região"
+
+#: src/features/scraper_screen.c
+msgid "Start"
+msgstr "Iniciar"
+
+#: src/features/scraper_screen.c
+msgid "Auto"
+msgstr "Auto"
+
+#: src/features/scraper_screen.c
+msgid "USA"
+msgstr "EUA"
+
+#: src/features/scraper_screen.c
+msgid "Europe"
+msgstr "Europa"
+
+#: src/features/scraper_screen.c
+msgid "Japan"
+msgstr "Japão"
+
+#: src/features/scraper_screen.c
+msgid "World"
+msgstr "Mundial"
+
+#: src/features/scraper_screen.c
+msgid "A Open    X Sign out    B Back"
+msgstr "A Abrir    X Sair    B Voltar"
+
+#: src/features/scraper_screen.c
+msgid "A Start    B Back"
+msgstr "A Iniciar    B Voltar"
+
+#: src/features/scraper_screen.c
+msgid "A Select    X All    B Back"
+msgstr "A Escolher    X Todos    B Voltar"
+
+#: src/features/scraper_screen.c
+msgid "X Stop    B Back"
+msgstr "X Parar    B Voltar"
+
+#: src/features/scraper_screen.c
+msgid "Waiting for Wi-Fi"
+msgstr "Aguardando Wi-Fi"
+
+#: src/features/scraper_screen.c
+msgid "No connection"
+msgstr "Sem conexão"
+
+#: src/features/scraper_screen.c
+msgid "Clock not set"
+msgstr "Relógio não ajustado"
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is busy"
+msgstr "ScreenScraper está ocupado"
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is down"
+msgstr "ScreenScraper está fora do ar"
+
+#: src/features/scraper_screen.c
+msgid "Daily limit reached"
+msgstr "Limite diário atingido"
+
+#: src/features/scraper_screen.c
+msgid "Paused (low battery)"
+msgstr "Pausado (bateria fraca)"
+
+#: src/features/scraper_screen.c
+msgid "Card full"
+msgstr "Cartão cheio"
+
+#: src/features/scraper_screen.c
+msgid "Scraper unavailable"
+msgstr "Scraper indisponível"
+
+#: src/features/scraper_screen.c
+msgid "Update PaperPlane"
+msgstr "Atualize o PaperPlane"
+
+#: src/features/scraper_screen.c
+msgid "Wrong user name or password"
+msgstr "Usuário ou senha incorretos"
+
+#: src/features/scraper_screen.c
+msgid "Sign in first"
+msgstr "Entre primeiro"
+
+#: src/features/scraper_screen.c
+msgid "All"
+msgstr "Todos"
+
+#: src/features/scraper_screen.c
+msgid "Resume"
+msgstr "Retomar"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Requests today: %lld / %lld"
+msgstr "Solicitações hoje: %lld / %lld"
+
+#: src/features/scraper_screen.c
+msgid "About 3 MB a game"
+msgstr "Cerca de 3 MB por jogo"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Found: %d"
+msgstr "Encontrados: %d"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Not found: %d"
+msgstr "Não encontrados: %d"
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Failed: %d"
+msgstr "Falhas: %d"
+
+#: src/features/scraper_screen.c
+msgid "Stop scraping?"
+msgstr "Parar o scraping?"
+
+#: src/features/scraper_screen.c
+msgid "User name"
+msgstr "Usuário"
+
+#: src/features/scraper_screen.c
+msgid "Scraping done"
+msgstr "Scraping concluído"

@@ -69,7 +69,8 @@ msgstr ""
 msgid "Some of PaperPlane/retroarch could not be removed. See the log."
 msgstr ""
 
-#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
+#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/xfer_screen.c
 msgid "Card not ready"
 msgstr ""
 
@@ -212,7 +213,7 @@ msgid "%d m %d s"
 msgstr ""
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr ""
 
@@ -241,7 +242,7 @@ msgid "24-hour"
 msgstr ""
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr ""
 
@@ -633,7 +634,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "A Open    B Back"
 msgstr ""
 
@@ -641,12 +642,12 @@ msgstr ""
 msgid "A Reset    B Back"
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Left/Right Change    B Back"
 msgstr ""
 
-#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/switcher.c
-#: src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
 msgid "B Back"
 msgstr ""
 
@@ -760,7 +761,7 @@ msgid "Saved settings, overrides and remaps go."
 msgstr ""
 
 #: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "A Yes     B No"
 msgstr ""
 
@@ -863,7 +864,7 @@ msgstr ""
 msgid "Syncing..."
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Sign in"
 msgstr ""
 
@@ -912,9 +913,17 @@ msgid_plural "%d games"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Scraper"
+msgstr ""
+
 #: src/core/ui.c
 #, c-format
 msgid "root@%.*s, password paperplane"
+msgstr ""
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "Data: ScreenScraper.fr"
 msgstr ""
 
 #: src/core/ui.c src/features/files_screen.c
@@ -999,7 +1008,7 @@ msgstr ""
 msgid "Name too long"
 msgstr ""
 
-#: src/features/fileops.c src/features/keyboard.c
+#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c
 msgid "Done"
 msgstr ""
 
@@ -1339,7 +1348,7 @@ msgstr ""
 msgid "Link"
 msgstr ""
 
-#: src/features/files_screen.c
+#: src/features/files_screen.c src/features/scraper_screen.c
 #, c-format
 msgid "%d selected"
 msgid_plural "%d selected"
@@ -1556,7 +1565,7 @@ msgstr ""
 msgid "Show FPS"
 msgstr ""
 
-#: src/features/hotkeys.c
+#: src/features/hotkeys.c src/features/scraper_screen.c
 msgid "Screenshot"
 msgstr ""
 
@@ -1689,7 +1698,7 @@ msgstr ""
 msgid "Starting..."
 msgstr ""
 
-#: src/features/netapps_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Not signed in"
 msgstr ""
 
@@ -1769,7 +1778,7 @@ msgstr ""
 msgid "User"
 msgstr ""
 
-#: src/features/netapps_screen.c src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
 msgid "Password"
 msgstr ""
 
@@ -1810,6 +1819,178 @@ msgstr ""
 
 #: src/features/ports.c
 msgid "Install failed"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Account"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Systems"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Box art"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Label"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Video"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Rating"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Synopsis"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Overwrite"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Region"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Start"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Auto"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "USA"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Europe"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Japan"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "World"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "A Open    X Sign out    B Back"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "A Start    B Back"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "A Select    X All    B Back"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "X Stop    B Back"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Waiting for Wi-Fi"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "No connection"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Clock not set"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is busy"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "ScreenScraper is down"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Daily limit reached"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Paused (low battery)"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Card full"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Scraper unavailable"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Update PaperPlane"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Wrong user name or password"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Sign in first"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "All"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Resume"
+msgstr ""
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Requests today: %lld / %lld"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "About 3 MB a game"
+msgstr ""
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Found: %d"
+msgstr ""
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Not found: %d"
+msgstr ""
+
+#: src/features/scraper_screen.c
+#, c-format
+msgid "Failed: %d"
+msgstr ""
+
+#: src/features/scraper_screen.c src/features/update_screen.c
+msgid "Checking..."
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Stop scraping?"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "User name"
+msgstr ""
+
+#: src/features/scraper_screen.c
+msgid "Scraping done"
 msgstr ""
 
 #: src/features/switcher.h
@@ -1878,10 +2059,6 @@ msgstr ""
 
 #: src/features/theme.c
 msgid "Sand"
-msgstr ""
-
-#: src/features/update_screen.c
-msgid "Checking..."
 msgstr ""
 
 #: src/features/update_screen.c

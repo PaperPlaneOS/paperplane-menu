@@ -62,8 +62,9 @@ SRC_XFER = src/features/xfer.c src/features/xfer_screen.c src/features/qrcodegen
 # update: never run before the first frame.
 SRC_UPDATE = src/features/update.c src/features/update_screen.c
 # PaperPlane's network services (src/features/netapps.h): their switches, their freeze around each game, and their
-# screens in Settings (src/features/netapps_screen.h): never run before the first frame.
-SRC_NET = src/features/netapps.c src/features/netapps_screen.c
+# screens in Settings (src/features/netapps_screen.h); the scraper as the menu runs it (src/features/scraper.h) and its
+# screen (src/features/scraper_screen.h): never run before the first frame.
+SRC_NET = src/features/netapps.c src/features/netapps_screen.c src/features/scraper.c src/features/scraper_screen.c
 # The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
 # test boot (src/features/net_mask.h): the worker, after a game. Settings > Diagnostic logs (src/features/diag_logs.h):
@@ -112,7 +113,8 @@ SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/c
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/features/themes_dir.c src/features/themebg.c \
-  src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c
+  src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c \
+  src/features/scraper.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).
 INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \

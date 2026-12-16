@@ -35,6 +35,8 @@
 #include "wifi.h"
 #include "wifi_screen.h"
 #include "xfer_screen.h"
+#include "scraper.h"
+#include "scraper_screen.h"
 #include "update_screen.h"
 #include "bt.h"
 #include "bt_screen.h"
@@ -140,6 +142,9 @@
 #define ROW_SYNCTHING (ROW_HK_RESET + 2)
 /* "Update" (update_screen.h), before "About", on an image with PaperPlane's ppupdate: A opens the Update screen. */
 #define ROW_UPDATE    (ROW_HK_RESET + 3)
+/* "Scraper" (scraper_screen.h), after "File transfer", on an image with the scraper and its key (scraper.h
+ * pp_scr_available, looked at when Settings first opens): A opens the Scraper screen. */
+#define ROW_SCRAPER   (ROW_HK_RESET + 4)
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -480,7 +485,7 @@ static int layout_check_language(const char *lang)
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
-		pp_bsc_layout_check, picker_check, pp_nsc_layout_check,
+		pp_bsc_layout_check, picker_check, pp_nsc_layout_check, pp_ssc_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
 	struct pp_layout keep_layout = pp_layout;
@@ -575,8 +580,8 @@ static struct {
 	int sys_sel, sys_top;
 	enum overlay overlay;
 	struct pp_battery bat;
-	char clock[16 + 8];  /* the clock's text (16), and room for the padding pp_ui_draw adds */
-	char osd[32 + 8];    /* the same for a message */
+	char clock[16 + 8 + 16]; /* the clock's text (16), and room for the padding and the scraper's count pp_ui_draw adds */
+	char osd[32 + 8 + 16];   /* the same for a message */
 	char banner[160];
 	char launching[256];
 	char busy[64]; /* pp_ui_busy: a screen of one line while the menu waits (Install PortMaster) */
@@ -639,7 +644,7 @@ static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
 	  ROW_HK(PP_HK_QUIT), ROW_HK_RESET, ROW_END },
-	{ ROW_FILES, ROW_XFER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
+	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
 };
 _Static_assert(PP_HK_COUNT + 2 <= ROWS_MAX, "the Hotkeys tab's rows and its ROW_END fit");
 _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selected row for each tab");
@@ -662,6 +667,7 @@ static int row_shown(int kind)
 	case ROW_SYNCTHING: return pp_netapp_available(PP_NET_SYNCTHING);
 	case ROW_TIME_AUTO: return pp_time_auto_available();
 	case ROW_XFER: return pp_xfer_available();
+	case ROW_SCRAPER: return pp_scr_available();
 	case ROW_UPDATE: return pp_update_available();
 	case ROW_BT:
 		return pp_bt_available();
@@ -722,7 +728,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_GAME_LIST, "game-list" },
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
-		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" },
+		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { ROW_UPDATE, "update" }, { ROW_ABOUT, "about" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
@@ -795,6 +801,7 @@ static void open_settings(void)
 	if (ui.time_auto < 0 && pp_time_auto_available()) ui.time_auto = pp_time_auto_read();
 	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
 	pp_portmaster_check(); /* one stat on GAMES: the Install PortMaster row */
+	pp_scr_check(); /* once a boot: the Scraper row (its program asked whether it has a key) */
 	pp_tdir_list(); /* the community themes on the card: Theme's values (themes_dir.h) */
 	pp_bt_row_poll(pp_now_ms(), 1); /* the row's value now (tmpfs), then every PP_BT_ROW_POLL_MS while it shows */
 	/* The network services' rows: their switches (two small files on GAMES) and run files, then every
@@ -808,7 +815,7 @@ static void open_settings(void)
 /* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
 static int settings_on_show(void)
 {
-	if (pp_bsc_active() || pp_nsc_active()) return 0;
+	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active()) return 0;
 	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_usc_active() &&
 	       !pp_itest_active();
 }
@@ -1645,6 +1652,10 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (r != NSC_KEEP) pp_nsc_row_poll(pp_now_ms(), 1);
 		return ACT_NONE;
 	}
+	if (pp_ssc_active()) { /* the Scraper screen, the same; Start or Sign in without Wi-Fi hands over to the Wi-Fi screen */
+		if (pp_ssc_key(b, ui.repeating, pp_now_ms()) == SSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
 	if (pp_usc_active()) { /* Update: every key but Power and F+Start; none while it installs */
 		pp_usc_key(b, &ui.bat, pp_now_ms());
 		return ACT_NONE;
@@ -1711,6 +1722,14 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (kind == ROW_INPUT_TEST) {
 		if (b == B_A) pp_itest_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_SCRAPER) {
+		if (b != B_A) return ACT_NONE;
+		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+			pp_ui_banner(T("Card not ready"));
+		else
+			pp_ssc_open(pp_now_ms());
 		return ACT_NONE;
 	}
 	if (kind == ROW_PORTMASTER) {
@@ -2041,6 +2060,41 @@ static void draw_bt_icon(enum pp_bt_icon icon, int x, int y)
 	}
 }
 
+/* The scraper's icon, 13 x 14 (the fan's height), original drawing: an arrow down into a tray, in the status colour
+ * while a run goes on outside its screen (scraper.h pp_scr_status). Left of the other icons. */
+#define SCR_ICON_W 13
+static const char *const g_scr_icon[] = {
+	"     ###     ",
+	"     ###     ",
+	"     ###     ",
+	"     ###     ",
+	"  #########  ",
+	"   #######   ",
+	"    #####    ",
+	"     ###     ",
+	"      #      ",
+	"             ",
+	"##         ##",
+	"##         ##",
+	"#############",
+	"#############",
+};
+
+static void draw_scr_icon(int x, int y)
+{
+	const int s = LAY.status_scale;
+	for (int r = 0; r < (int)(sizeof g_scr_icon / sizeof g_scr_icon[0]); r++)
+		for (int i = 0; g_scr_icon[r][i]; i++)
+			if (g_scr_icon[r][i] == '#') pp_fill(x + i * s, y + r * s, s, s, ROLE.status);
+}
+
+/* The scraper's count for the status area ("14/150"), into out: 1 while a run goes on and its screen is not open. */
+static int scr_shown(char *out, size_t cap)
+{
+	out[0] = 0;
+	return !pp_ssc_active() && pp_scr_status(pp_now_ms(), out, cap);
+}
+
 /* What the status bar shows for Bluetooth: the Settings row's copy, or the Bluetooth screen's newer reading. */
 static enum pp_bt_icon bt_icon(void) { return pp_bt_icon_for(bt_now()); }
 
@@ -2058,6 +2112,11 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 		pp_role.bolt = ink->fg;
 	}
 	g_icons_on_home = 1;
+	char sc[24];
+	if (scr_shown(sc, sizeof sc)) { /* the scraper first, the same gap */
+		draw_scr_icon(x, y);
+		x += (SCR_ICON_W + 6) * s;
+	}
 	if (bt_icon() != BT_ICON_NONE) { /* Bluetooth first, the same gap */
 		draw_bt_icon(bt_icon(), x, y);
 		x += (BT_ICON_W + 6) * s;
@@ -2078,10 +2137,14 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 static struct cr_chrome ab_chrome(char *status, const char *hints)
 {
 	const int s = LAY.status_scale;
-	/* The status bar: a test boot's mark, the battery's percentage, then the icons. */
-	snprintf(status, 24, "%s%s", pp_testlog ? "TEST" : "", pp_testlog && ui.bat.valid ? "  " : "");
+	/* The status bar: a test boot's mark, the scraper's count, the battery's percentage, then the icons. */
+	char sc[24];
+	int scr = scr_shown(sc, sizeof sc);
+	snprintf(status, 24, "%s%s", pp_testlog ? "TEST" : "", pp_testlog && (ui.bat.valid || sc[0]) ? "  " : "");
+	if (sc[0]) snprintf(status + strlen(status), 24 - strlen(status), "%s%s", sc, ui.bat.valid ? "  " : "");
 	if (ui.bat.valid) snprintf(status + strlen(status), 24 - strlen(status), "%d%%", ui.bat.percent);
 	int icons_w = ui.bat.valid ? 29 * s : 0;
+	if (scr) icons_w += (SCR_ICON_W + 6) * s;
 	if (pp_wifi_icon_for(wifi_now()) != ICON_NONE) icons_w += 23 * s;
 	if (bt_icon() != BT_ICON_NONE) icons_w += (BT_ICON_W + 6) * s;
 	struct cr_chrome ch = {
@@ -2222,6 +2285,10 @@ static int g_title_status = 1, g_moved = -1, g_moved_clock_message;
 static int g_title_left = INT_MAX; /* the leftmost item the theme placed in the title bar: the title ends before it */
 static char g_moved_clock[64];
 
+/* The scraper's count in the title bar: shown while the title keeps SCR_TITLE_MIN columns beside it and the status's
+ * other columns (the percentage, the battery and the gaps: SCR_RIGHT_COLS at most). */
+#define SCR_TITLE_MIN 12
+#define SCR_RIGHT_COLS 10
 #define MARK_TEXT "TEST"
 #define MARK_PAD  "      "
 #define MARK_GAP  ((int)(sizeof MARK_PAD - sizeof MARK_TEXT) * BODY_CW - 16)
@@ -3265,6 +3332,12 @@ static void draw_settings(void)
 		draw_footer(pp_nsc_hints());
 		return;
 	}
+	if (pp_ssc_active()) {
+		draw_title(pp_ssc_title());
+		pp_ssc_draw();
+		draw_footer(pp_ssc_hints());
+		return;
+	}
 	if (pp_itest_active()) {
 		draw_title(T("Input test"));
 		pp_itest_draw();
@@ -3313,7 +3386,8 @@ static void draw_settings(void)
 			if (selected) snprintf(text, sizeof text, "< %s >", v);
 			else snprintf(text, sizeof text, "  %s", v);
 		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
-			const char *label = i == ROW_FILES ? T("Files") : i == ROW_XFER ? T("File transfer") : i == ROW_RA_MENU ? T("Open RetroArch")
+			const char *label = i == ROW_FILES ? T("Files") : i == ROW_XFER ? T("File transfer") : i == ROW_SCRAPER ? T("Scraper")
+			                  : i == ROW_RA_MENU ? T("Open RetroArch")
 			                  : i == ROW_RA_RESET ? T("Reset RetroArch") : i == ROW_INPUT_TEST ? T("Input test")
 			                  : i == ROW_PORTMASTER ? T("Install PortMaster") : i == ROW_UPDATE ? T("Update")
 			                  : T("About");
@@ -3383,6 +3457,7 @@ static void draw_settings(void)
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
 	const char *hint = kind == SET_THEME ? theme_hint() : kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
+	                 : kind == ROW_SCRAPER ? T("Data: ScreenScraper.fr")
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : timer ? pp_tr(timer)
 	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi")
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
@@ -3393,7 +3468,7 @@ static void draw_settings(void)
 		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), ROLE.text_dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
-	                        kind == ROW_INPUT_TEST
+	                        kind == ROW_INPUT_TEST || kind == ROW_SCRAPER
 	                        || kind == ROW_BT || kind == ROW_TAILSCALE || kind == ROW_SYNCTHING
 	                        ? T("A Open    B Back") : kind == ROW_RA_RESET ? T("A Reset    B Back")
 	            : kind == ROW_PORTMASTER ? T("A Install    B Back")
@@ -3669,13 +3744,23 @@ static void ui_draw(void)
 	/* The Bluetooth icon the same way: two more spaces, and it goes left of the Wi-Fi fan (centred between the clock
 	 * and the fan: 13 px each side at step 1), or alone in the fan's place (centred in its 17 px). */
 	enum pp_bt_icon bt = g_title_status ? bt_icon() : BT_ICON_NONE;
+	/* A scraper run in the background (scraper.h): its count and its icon before the clock, the icon in two columns
+	 * and a column's gap after it; the icon alone where the count would leave the title fewer than SCR_TITLE_MIN
+	 * columns. */
+	char scount[24] = "", spre[40] = "";
+	int scr = g_title_status && scr_shown(scount, sizeof scount);
+	if (scr) {
+		int room = (LAY.title.w - 2 * TEXT_X) / BODY_CW - (int)pp_text_cols(ui.osd[0] ? osd : clock) - SCR_RIGHT_COLS;
+		if ((int)strlen(scount) + 1 + 3 > room - SCR_TITLE_MIN) scount[0] = 0;
+		snprintf(spre, sizeof spre, "%s%s   ", scount, scount[0] ? " " : "");
+	}
 	if (icon != ICON_NONE || mark
-	    || bt != BT_ICON_NONE
+	    || bt != BT_ICON_NONE || scr
 	) {
 		const char *pre = mark ? MARK_PAD : "", *post = icon != ICON_NONE ? "  " : "";
 		if (bt != BT_ICON_NONE) post = icon != ICON_NONE ? "    " : "  ";
-		if (ui.osd[0]) snprintf(ui.osd, sizeof ui.osd, "%s%.29s%s", pre, osd, post);
-		else snprintf(ui.clock, sizeof ui.clock, "%s%.13s%s", pre, clock_out ? "" : clock, post);
+		if (ui.osd[0]) snprintf(ui.osd, sizeof ui.osd, "%s%s%.29s%s", pre, spre, osd, post);
+		else snprintf(ui.clock, sizeof ui.clock, "%s%s%.13s%s", pre, spre, clock_out ? "" : clock, post);
 	}
 	draw_screen();
 	g_moved = -1;
@@ -3683,7 +3768,7 @@ static void ui_draw(void)
 	g_title_left = INT_MAX;
 	if (ui.overlay != OV_NONE) pp_marquee_hide(); /* a dialog over the list */
 	if (icon != ICON_NONE || mark
-	    || bt != BT_ICON_NONE
+	    || bt != BT_ICON_NONE || scr
 	) {
 		int rx = LAY.title.x + LAY.title.w - TEXT_X; /* as draw_title counts from the right */
 		if (ui.bat.valid) {
@@ -3701,6 +3786,10 @@ static void ui_draw(void)
 			draw_bt_icon(bt, at + (room - BT_ICON_W * s) / 2, LAY.title.y + LAY.status_icon_y);
 		}
 		if (mark) pp_text(&pp_font_body, text_x + MARK_GAP, LAY.title.y + LAY.status_text_y, MARK_TEXT, ROLE.text);
+		if (scr) { /* after the mark's room and the count: centred in its two columns */
+			int at = text_x + ((mark ? (int)strlen(MARK_PAD) : 0) + (scount[0] ? (int)strlen(scount) + 1 : 0)) * BODY_CW;
+			draw_scr_icon(at + (2 * BODY_CW - SCR_ICON_W * LAY.status_scale) / 2, LAY.title.y + LAY.status_icon_y);
+		}
 	}
 	memcpy(ui.clock, clock, sizeof clock);
 	memcpy(ui.osd, osd, sizeof osd);
@@ -3949,6 +4038,7 @@ void pp_ui_themes_stop(void)
 }
 
 int pp_ui_in_settings(void) { return ui.settings_open; }
+int pp_ui_in_list(void) { return ui.depth > 0 && !ui.settings_open; }
 int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
 void pp_ui_set_battery(const struct pp_battery *b) { ui.bat = *b; }
 void pp_ui_set_clock(const char *text) { snprintf(ui.clock, sizeof ui.clock, "%s", text); }
@@ -4035,7 +4125,7 @@ static unsigned long long sig_mix(unsigned long long h, long long v)
 unsigned long long pp_ui_nav_sig(void)
 {
 	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_usc_active() || pp_nsc_active() ||
-	    pp_itest_active() || pp_sw_active())
+	    pp_ssc_active() || pp_itest_active() || pp_sw_active())
 		return 0;
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
@@ -4058,6 +4148,7 @@ unsigned long long pp_ui_move_sig(void)
 	else if (pp_xsc_active()) { v[0] = 5; n = 1 + pp_xsc_nav(v + 1); }
 	else if (pp_nsc_active()) { v[0] = 6; n = 1 + pp_nsc_nav(v + 1); }
 	else if (pp_usc_active()) { v[0] = 7; n = 1 + pp_usc_nav(v + 1); }
+	else if (pp_ssc_active()) { v[0] = 8; n = 1 + pp_ssc_nav(v + 1); }
 	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
 	unsigned long long h = 1469598103934665603ull;
 	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);
