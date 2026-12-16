@@ -87,7 +87,7 @@ SRC_PSP = src/features/psp_sa.c
 # drawn from it, its drawing and its LZ4 decoder; community themes' listing and builds (src/features/themes_dir.h). Only
 # those themes run any of it, never before the first frame.
 SRC_THEME = src/features/carousel.c src/features/themepack.c src/features/gfx.c src/features/gfx_rows.c src/features/lz4_dec.c \
-  src/features/themes_dir.c
+  src/features/themes_dir.c src/features/themebg.c
 # The panel's vertical blank (src/core/vsync.h), after that: its card is opened at the first wait, after the first key.
 SRC_VSYNC = src/core/vsync.c
 # Settings > Input test (src/features/input_test.h), last: only that screen runs it, never before the first frame.
@@ -248,9 +248,10 @@ media-host: $(HOSTOUT)/pp-media-host
 # (third_party/, pinned in third_party/pins.json), nothing else. -ffp-contract=off: the glyphs' floating-point sums
 # give the same coverage on every machine.
 THEMEC_SRC = tools/themec/main.c tools/themec/themec.c tools/themec/img.c tools/themec/font.c tools/themec/vendor.c \
-  third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/core/systems.c
+  third_party/lz4/lz4.c third_party/lz4/lz4hc.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/core/systems.c \
+  src/features/themebg.c
 THEMEC_HDR = $(wildcard tools/themec/*.h third_party/stb/*.h third_party/lz4/*.h) src/features/theme.h \
-  src/features/themev2.h src/features/shelfv.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
+  src/features/themev2.h src/features/shelfv.h src/features/themebg.h src/features/themepack.h src/features/ppc.h src/core/systems.h \
   src/core/pp.h src/core/chip.h src/core/lang.h src/core/listing.h src/core/version.h src/chip/mainline/kernel_mainline.h
 THEMEC_INC = -Itools/themec -Ithird_party/stb -Ithird_party/lz4 -Isrc/core -Isrc/features -Isrc/chip/mainline
 THEMEC_FLAGS = -std=c11 $(WARN) -ffp-contract=off $(VER) $(THEMEC_ID_DEF) $(THEMEC_INC)

@@ -35,6 +35,28 @@
    "720x480.pack": "9f2207e4e61ee62cb6f15d29b71a785c51691658c728115f9a706f795c418c6f"
   }
  },
+ "bg-system": {
+  "exit": 0,
+  "report": [
+   "ppthemec 1: bg-system",
+   "warning: theme.txt:23: background.picture.XYZ: no such system (ignored)",
+   "warning: theme.txt:24: background.picture._settings: no such system (ignored)",
+   "warning: theme.txt:28: home.background.picture._default: no such system (ignored)",
+   "warning: readability: line 53575a on background 101418 is 2.54:1 (3:1 advised for scroll bars)",
+   "warning: no icon for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
+   "warning: theme.txt:22: background.picture.PS: picture art/bg/missing.png missing (not used)",
+   "warning: background.system: no picture for: GBC, SGB, N64, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
+   "warning: home.background.system: no picture for: GBC, GB, SGB, NES, N64, MD, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the game list's background is used)",
+   "size 640x480: built, 36806 bytes, 11 items, pictures 7202 KB decoded",
+   "warning: background.system at 720x480: no picture for: GBC, SGB, SNES, N64, MD, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
+   "size 720x480: built, 35312 bytes, 10 items, pictures 8102 KB decoded",
+   "result: built"
+  ],
+  "packs": {
+   "640x480.pack": "34f83d33933fc9b030a84e6c5f465d920787c97da3e5cb1fce3ce4f34b0db34e",
+   "720x480.pack": "98bfc8a740ac0438564b36f40c85e8b8372c8a304b44c982b0252ec6edbf4a3f"
+  }
+ },
  "every": {
   "exit": 0,
   "report": [

@@ -4,9 +4,10 @@
  * table as the key reference, so the reference and what the converter accepts are the same list.
  *
  * A row is a key, or a pattern with one placeholder: <SYS> (a system's folder name, _default or _settings), <KEY> (a
- * system's folder name, _default or _folder), <role> (a colour role), <trole> (a text role), <face> (a face's name,
- * 1-23 of a-z 0-9 "-", not body or cjk) or <N> (1..999). Rows that also match a pattern, such as home.art.scale beside
- * home.art.<SYS>, are found first. Included by themec.c only. */
+ * system's folder name, _default or _folder), <SYSTEM> (a system's folder name), <ENTRY> (a system's folder name or
+ * _settings), <role> (a colour role), <trole> (a text role), <face> (a face's name, 1-23 of a-z 0-9 "-", not body or
+ * cjk) or <N> (1..999). Rows that also match a pattern, such as home.art.scale beside home.art.<SYS>, are found
+ * first. Included by themec.c only. */
 #ifndef TC_KEYS_H
 #define TC_KEYS_H
 
@@ -14,6 +15,7 @@
 
 #include "shelfv.h"
 #include "theme.h"
+#include "themebg.h"
 #include "themev2.h"
 
 enum tk_kind { TK_THEME = 1, TK_SIZE, TK_BOTH }; /* allowed in [theme] only, in any section, in either */
@@ -153,6 +155,20 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  TK_WORDS(tk_words_scale, 2), .def = 0, .views = TV_ALL, .meaning = "How the picture is scaled: area, or nearest for pixel art.") \
 	K(HOME_BACKGROUND_PICTURE, .key = "home.background.picture", .group = TG_BACKGROUNDS, .kind = TK_SIZE, .type = TT_PATH, .def = -1, \
 	  .views = TV_HOMES, .meaning = "The home view's own background, in place of background.* on the systems page.") \
+	K(BACKGROUND_SYSTEM, .key = "background.system", .group = TG_BACKGROUNDS, .kind = TK_BOTH, .type = TT_PATH, .def = -1, \
+	  .views = TV_ALL, .meaning = "A picture for every system: a path with ${system} (GBA), ${system.theme} (gba, megadrive: " \
+	  "--systems) or ${size} (720x540), the file's name matched in any case. On the system's game lists, and on the home while " \
+	  "it is selected; systems without one use background.picture or .tile. In a size section: made for that size, used as it is.") \
+	K(BACKGROUND_PICTURE_SYSTEM, .key = "background.picture.<SYSTEM>", .group = TG_BACKGROUNDS, .kind = TK_BOTH, .type = TT_PATH, \
+	  .def = -1, .views = TV_ALL, .meaning = "One system's own picture, in place of background.system's.") \
+	K(HOME_BACKGROUND_SYSTEM, .key = "home.background.system", .group = TG_BACKGROUNDS, .kind = TK_SIZE, .type = TT_PATH, .def = -1, \
+	  .views = TV_HOMES, .meaning = "The home view's own picture for every system, as background.system; before the game lists' " \
+	  "pictures there.") \
+	K(HOME_BACKGROUND_PICTURE_ENTRY, .key = "home.background.picture.<ENTRY>", .group = TG_BACKGROUNDS, .kind = TK_SIZE, \
+	  .type = TT_PATH, .def = -1, .views = TV_HOMES, .meaning = "One home entry's own picture, in place of home.background.system's.") \
+	K(BACKGROUND_CHANGE, .key = "background.change", .group = TG_BACKGROUNDS, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(tbg_words_change, TBG_CHANGE_COUNT), TK_BYVIEW(TBG_CHANGE_CUT, TBG_CHANGE_CUT, TBG_CHANGE_CUT, TBG_CHANGE_FADE), \
+	  .views = TV_HOMES, .meaning = "The home's per-system picture changing with a move: fade (a cross-fade with the move) or cut.") \
 	/* ---- moves ---- */ \
 	K(MOVE_KIND, .key = "move.kind", .group = TG_MOVES, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_move, THM_MOVE_COUNT), \
 	  .def = THM_MOVE_SLIDE, .views = TV_HOMES | TV_SHELVES, .meaning = "Home and Shelf moves: slide (with a cross-fade) or cut.") \

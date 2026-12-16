@@ -66,6 +66,12 @@ def pictures(d):
     png(os.path.join(d, "art", "slot.png"), 320, 20, lambda x, y: (30, 30, 30, 255) if not (120 <= x < 200 and y > 10) else (0, 0, 0, 0))
     png(os.path.join(d, "art", "slot-sys.png"), 160, 16, lambda x, y: (60, 30, 30, 255))
     png(os.path.join(d, "art", "slot-720.png"), 720, 30, lambda x, y: (40, 40, 40, 255) if y > 8 else (0, 0, 0, 0))
+    # Per-system backgrounds (dark, so the text roles read on them); SNES's in capitals (found in any case).
+    for name, (r, g, b) in (("gba", (40, 20, 60)), ("SNES.PNG", (20, 40, 30)), ("megadrive", (10, 10, 50)), ("nes-own", (50, 10, 10)),
+                            ("gba-home", (30, 30, 30)), ("settings", (12, 30, 40)), ("720x480/GBA", (60, 30, 10)),
+                            ("home/SNES", (30, 10, 40))):
+        png(os.path.join(d, "art", "bg", name if name.endswith(".PNG") else name + ".png"), 64, 48,
+            lambda x, y, c=(r, g, b): (c[0] + x // 8, c[1] + y // 8, c[2], 255))
 
 
 def source(case, tmp):
@@ -181,6 +187,24 @@ def shelf(item):
         at += 64 + 4 * ne
     assert at == len(item)
     return v, ents
+
+
+def bg_table(item):
+    """A bg/systems item (src/features/themebg.h, PPBGS1, its checksum checked): {npics, change, entries: {key: {games,
+    home}}} in its order."""
+    assert item[:8] == b"PPBGS1\0\0"
+    n, npics, change, check = struct.unpack_from("<IIII", item, 8)
+    assert len(item) == 24 + 20 * n
+    h = 2166136261
+    for c in item[24:]:
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    assert h == check
+    entries = {}
+    for i in range(n):
+        e = item[24 + 20 * i:24 + 20 * (i + 1)]
+        games, home = struct.unpack_from("<HH", e, 16)
+        entries[e[:16].rstrip(b"\0").decode()] = {"games": games, "home": home}
+    return {"npics": npics, "change": change, "entries": entries}
 
 
 def img_size(b):
@@ -333,15 +357,16 @@ class Converter(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, "640x480.pack")))
 
     def test_every_key(self):
-        """Every key of the converter's table (ppthemec --keys json) is in "every" or "every-shelf" and taken there: no
-        warning but the fallbacks listed; the values as given."""
+        """Every key of the converter's table (ppthemec --keys json) is in "every", "every-shelf" or "bg-system" (its own
+        test: test_bg_system) and taken there: no warning but the fallbacks listed; the values as given."""
         r = subprocess.run([TOOL, "--keys", "json"], capture_output=True, text=True, env=ENV, check=True)
         table = json.loads(r.stdout)
         given = set()
-        for case in ("every", "every-shelf"):
+        for case in ("every", "every-shelf", "bg-system"):
             with open(os.path.join(HERE, "sources", case, "theme.txt")) as fh:
                 given |= {ln.split("=")[0].strip() for ln in fh if "=" in ln and not ln.lstrip().startswith("#")}
-        names = {"SYS": r"[A-Z0-9]+|_default|_settings", "KEY": r"[A-Z0-9]+|_default|_folder", "face": r"[a-z0-9-]+",
+        names = {"SYS": r"[A-Z0-9]+|_default|_settings", "KEY": r"[A-Z0-9]+|_default|_folder", "SYSTEM": r"[A-Z0-9]+",
+                 "ENTRY": r"[A-Z0-9]+|_settings", "face": r"[a-z0-9-]+",
                  "N": r"[1-9][0-9]{0,2}", "role": "|".join(table["placeholders"]["role"]),
                  "trole": "|".join(table["placeholders"]["trole"])}
         for row in table["keys"]:
@@ -817,6 +842,80 @@ class Converter(unittest.TestCase):
         self.assertEqual(list(read_pack(os.path.join(self.tmp, "shelf-unused-out", "640x480.pack"))), ["values", "meta"])
         self.assertNotIn("Shelf", report)
         self.assertNotIn("shelf.", report)
+
+    def test_bg_system(self):
+        """Per-system backgrounds: background.system with ${system.theme} (the file found in any case), a system's own
+        picture before it (a missing one: the pattern again), two systems naming one file share a picture, a size
+        section's own pattern with ${system} and ${size}; the home's pattern and own pictures (the Settings entry's too);
+        names that are not entries warned; the systems without a picture listed (the size named when its list is
+        another); the table right after the values, the pictures after the Normal text size's fonts; the stamp lists the
+        files found and the ones missing; the decoded size counts TBG_HELD pictures and the fade's buffer."""
+        code, report, out = self.case("bg-system", "--stamp")
+        self.assertEqual(code, 0, report)
+        for text in ("background.picture.XYZ: no such system (ignored)", "background.picture._settings: no such system (ignored)",
+                     "home.background.picture._default: no such system (ignored)",
+                     "background.picture.PS: picture art/bg/missing.png missing (not used)",
+                     "warning: background.system: no picture for: GBC, SGB, N64, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, "
+                     "WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
+                     "warning: background.system at 720x480: no picture for: GBC, SGB, SNES, N64, MD,",
+                     "warning: home.background.system: no picture for: GBC, GB, SGB, NES, N64, MD,"):
+            self.assertIn(text, report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        names = list(items)
+        self.assertEqual(names[:3], ["values", "meta", "bg/systems"])
+        t = bg_table(items["bg/systems"])
+        pics = {n: names.index("bg/%d" % n) for n in range(1, t["npics"] + 1)}
+        self.assertEqual(t["change"], 1)  # background.change = cut
+        self.assertEqual(t["npics"], 7)  # gba, gba-home, nes-own, SNES.PNG, home/SNES, megadrive, settings
+        e = t["entries"]
+        self.assertEqual(list(e), ["GBA", "GB", "NES", "SNES", "MD", "_settings"])
+        self.assertEqual(e["GBA"]["games"], e["GB"]["games"])  # one file, one picture
+        self.assertNotEqual(e["GBA"]["home"], e["GBA"]["games"])
+        self.assertEqual((e["GB"]["home"], e["NES"]["home"], e["MD"]["home"], e["_settings"]["games"]), (0, 0, 0, 0))
+        self.assertTrue(e["SNES"]["home"] and e["SNES"]["games"] and e["_settings"]["home"])
+        self.assertEqual(sorted(pics.values()), list(range(min(pics.values()), min(pics.values()) + len(pics))))  # together
+        for n in pics:
+            self.assertEqual(img_size(items["bg/%d" % n]), (640, 480))
+        self.assertEqual(pixels(items["bg/%d" % e["NES"]["games"]])[0][0][0], 255)  # opaque
+        self.assertIn("size 640x480: built, %d bytes, %d items, pictures %d KB decoded" % (
+            os.path.getsize(os.path.join(out, "640x480.pack")), len(items), (6 * 640 * 480 + 24 * 24) * 4 // 1024), report)  # and the tile
+        t720 = bg_table(read_pack(os.path.join(out, "720x480.pack"))["bg/systems"])
+        self.assertEqual(list(t720["entries"]), ["GBA", "GB", "NES", "SNES", "_settings"])  # 720x480's own pattern: GBA only
+        self.assertNotEqual(t720["entries"]["GBA"]["games"], t720["entries"]["GB"]["games"])
+        with open(os.path.join(out, "stamp")) as fh:
+            stamp = fh.read().splitlines()
+        for line in ("art/bg/SNES.PNG", "- - art/bg/psx.png", "- - art/bg/missing.png", "- - art/bg/720x480/SNES.png", "art/bg/720x480/GBA.png"):
+            self.assertTrue([s for s in stamp if s.endswith(line) and (line.startswith("- -") or not s.startswith("- -"))], line)
+        self.assertFalse([s for s in stamp if s.endswith("art/bg/snes.png")])
+
+    def test_bg_system_strict_and_readability(self):
+        """--strict refuses systems a pattern found no picture for; a game list's picture is read whole with every text
+        colour (a light picture under light text refuses the theme); the limits name the pack's 96 MB and the pictures
+        held."""
+        errors = os.path.join(self.tmp, "bg-strict-errors.txt")
+        src = os.path.join(self.tmp, "bg-strict")
+        os.makedirs(os.path.join(src, "art"))
+        png(os.path.join(src, "art", "GBA.png"), 32, 24, lambda x, y: (20, 20, 30, 255))
+        png(os.path.join(src, "art", "light.png"), 32, 24, lambda x, y: (235, 235, 235, 255))
+        with open(os.path.join(src, "theme.txt"), "w") as fh:
+            fh.write("format = 2\ntheme.author = PaperPlane tests\ntheme.licence = MIT\ncolour.background = 101418\n"
+                     "colour.text = f0f2f4\nbackground.system = art/${system}.png\n")
+        code, report, _err = convert(src, os.path.join(self.tmp, "bg-strict-out"), "--strict", "--errors", errors)
+        self.assertEqual(code, 1, report)
+        self.assertIn("refused: background.system: no picture for: GBC, GB, SGB,", report)
+        with open(errors) as fh:
+            self.assertEqual(fh.readline(), "reason: other\n")
+        code, report, _err = convert(src, os.path.join(self.tmp, "bg-strict-out"))
+        self.assertEqual(code, 0, report)  # without --strict, a warning
+        with open(os.path.join(src, "theme.txt"), "a") as fh:
+            fh.write("background.picture.NES = art/light.png\n")
+        code, report, _err = convert(src, os.path.join(self.tmp, "bg-light-out"), "--errors", errors)
+        self.assertEqual(code, 1, report)
+        self.assertIn("refused: readability: text f0f2f4 on art/light.png at 640x480:", report)
+        with open(errors) as fh:
+            self.assertEqual(fh.readline(), "reason: contrast\n")
+        limits = json.loads(subprocess.run([TOOL, "--limits", "json"], capture_output=True, text=True, env=ENV, check=True).stdout)
+        self.assertEqual((limits["pack_bytes"], limits["background_pictures_held"], limits["background_pictures"]), (96 << 20, 5, 64))
 
     def test_picture(self):
         """--picture: a PNG fitted into a box as a PPIMGZ1 file (scripts/build_previews.py)."""

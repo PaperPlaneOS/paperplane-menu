@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane theme converter (themec.h): theme.txt, its defaults and checks, and the packs. */
 #define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,6 +19,7 @@
 #include "tc_font.h"
 #include "tc_img.h"
 #include "theme.h"
+#include "themebg.h"
 #include "themec.h"
 #include "themepack.h"
 #include "themev2.h"
@@ -32,7 +35,7 @@
 #define MAX_PICTURE (16u << 20)     /* a picture file */
 #define MAX_FONT (8u << 20)         /* a font file */
 #define MAX_SOURCE (64u << 20)      /* every file read */
-#define MAX_PACK (16u << 20)
+#define MAX_PACK (96u << 20)        /* a pack is read item by item, so its size costs no read time */
 #define MAX_DECODED (48u << 20)     /* the decoded pictures of one size (DESIGN 8.3 says 24 MB; Art Book Next holds 36 MB at 1024x768) */
 #define MAX_FACES 16                /* faces defined (THM_FACES of them used) */
 #define MAX_FILES 256
@@ -200,6 +203,7 @@ struct run {
 	const char *sys[PP_MAX_SYSTEMS + 2];
 	int nsys;
 	struct shelf shelf;
+	struct bgsys *bg; /* the per-system backgrounds of the size being built */
 };
 
 static void warn(struct run *r, int line, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
@@ -651,7 +655,10 @@ static int name_ok(const struct run *r, const char *ph, const char *s, size_t n,
 	memcpy(name, s, n);
 	name[n] = 0;
 	if (!strcmp(ph, "KEY")) return !strcmp(name, SHF_FOLDER_KEY) || (sys_index(r, name) >= 0 && strcmp(name, THM_SETTINGS_KEY));
-	return sys_index(r, name) >= 0; /* SYS */
+	const int i = sys_index(r, name);
+	if (!strcmp(ph, "SYSTEM")) return i >= 0 && i < r->nsys;
+	if (!strcmp(ph, "ENTRY")) return i >= 0 && strcmp(name, THM_DEFAULT_KEY);
+	return i >= 0; /* SYS */
 }
 
 /* Which kind of key (TK_THEME, TK_SIZE, TK_BOTH), or 0 for one not in the table (*why: a reason beyond "unknown").
@@ -2207,6 +2214,207 @@ done:
 	return rc;
 }
 
+/* ---------------------------------------------------------------------------- per-system backgrounds --- */
+
+/* ES-DE's theme name of a system (keys.h TK_SYSTEM_THEMES), or NULL. */
+static const char *system_theme(const char *key)
+{
+	static const struct { const char *key, *theme; } THEMES[] = {
+#define TK_THEME_ROW(k, t) { k, t },
+		TK_SYSTEM_THEMES(TK_THEME_ROW)
+#undef TK_THEME_ROW
+	};
+	for (size_t i = 0; i < sizeof THEMES / sizeof THEMES[0]; i++)
+		if (!strcmp(THEMES[i].key, key)) return THEMES[i].theme;
+	return NULL;
+}
+
+/* A path pattern with ${system}, ${system.theme} and ${size} replaced for system sys at w x h, into out. 0, or -1 (a
+ * ${...} not one of those, or too long). */
+static int expand(const char *pat, const char *sys, int w, int h, char *out, size_t len)
+{
+	size_t o = 0;
+	for (const char *p = pat; *p;) {
+		char val[32];
+		const char *v = NULL;
+		if (p[0] == '$' && p[1] == '{') {
+			const char *e = strchr(p, '}');
+			if (!e) return -1;
+			const size_t n = (size_t)(e - p - 2);
+			if (n == 6 && !strncmp(p + 2, "system", 6)) v = sys;
+			else if (n == 12 && !strncmp(p + 2, "system.theme", 12)) v = system_theme(sys);
+			else if (n == 4 && !strncmp(p + 2, "size", 4)) snprintf(val, sizeof val, "%dx%d", w, h), v = val;
+			if (!v) return -1;
+			p = e + 1;
+		} else {
+			if (o + 1 >= len) return -1;
+			out[o++] = *p++;
+			continue;
+		}
+		const size_t n = strlen(v);
+		if (o + n >= len) return -1;
+		memcpy(out + o, v, n);
+		o += n;
+	}
+	out[o] = 0;
+	return 0;
+}
+
+/* The file rel names in the theme's folder, into out: its folder's entry of that name, else the first in byte order of
+ * that name in another case (a card ignores case, a computer's preview may not; the folder read either way, so every
+ * computer finds the same name). 0, or -1 when there is none: then rel goes into the stamp as missing, so adding it
+ * later makes the build stale. */
+static int find_any_case(struct run *r, const char *rel, char *out, size_t len)
+{
+	char path[1200], best[256] = "";
+	const char *slash = strrchr(rel, '/'), *base = slash ? slash + 1 : rel;
+	snprintf(path, sizeof path, "%s/%.*s", r->src, slash ? (int)(slash - rel) : 0, rel);
+	DIR *d = opendir(path);
+	int exact = 0;
+	for (struct dirent *de; d && !exact && (de = readdir(d)) != NULL;) {
+		if (strcasecmp(de->d_name, base) || strlen(de->d_name) >= sizeof best) continue;
+		exact = !strcmp(de->d_name, base);
+		if (exact || !best[0] || strcmp(de->d_name, best) < 0) snprintf(best, sizeof best, "%s", de->d_name);
+	}
+	if (d) closedir(d);
+	if (!best[0] || (size_t)snprintf(out, len, "%.*s%s", slash ? (int)(slash - rel + 1) : 0, rel, best) >= len) {
+		note_missing(r, rel);
+		return -1;
+	}
+	return 0;
+}
+
+/* Entry sys's picture at w x h: its own key's (own, a pattern row of keys.h with sys for its placeholder), else the
+ * pattern key's (pattern; -1 none) expanded for sys, decoded; NULL for none. *rel: the file found. *missing: the
+ * pattern's file is not there (a missing own picture is the usual warning, and the pattern is tried). */
+static const struct tc_img *sys_picture(struct run *r, int w, int h, int own, int pattern, const char *sys, char *rel, size_t rlen,
+                                        int *missing)
+{
+	char key[64], x[256];
+	*missing = 0;
+	struct ent *e = size_key(r, w, h, tk_key(own, sys, key, sizeof key));
+	if (e && !e->warned) {
+		const struct tc_img *p = picture(r, e->val, e->line, e->key);
+		if (p) {
+			snprintf(rel, rlen, "%s", e->val);
+			return p;
+		}
+	}
+	e = pattern >= 0 ? size_key(r, w, h, tk_rows[pattern].key) : NULL;
+	if (!e || e->warned) return NULL;
+	if (expand(e->val, sys, w, h, x, sizeof x)) {
+		bad_value(r, e, "only ${system}, ${system.theme} and ${size} are replaced");
+		return NULL;
+	}
+	if (path_ok(x)) {
+		bad_value(r, e, "not a path inside the theme's folder");
+		return NULL;
+	}
+	if (find_any_case(r, x, rel, rlen)) {
+		*missing = 1;
+		return NULL;
+	}
+	return picture(r, rel, e->line, e->key);
+}
+
+/* One size's per-system backgrounds, resolved: the table (bg/systems) and its pictures' files and decoded sources. */
+struct bgsys {
+	struct tbg t;
+	char rel[TBG_MAX_PICS][256];
+	const struct tc_img *src[TBG_MAX_PICS];
+	int games[TBG_MAX_PICS], home[TBG_MAX_PICS]; /* picture n - 1 is drawn on a game list, on the home */
+	char last_missing[2][700];                   /* the last coverage warnings' lists (background.system, home.) */
+	int said[2];                                 /* coverage warnings given */
+	int full;                                    /* the table was full: warned */
+};
+
+/* The picture's number for a file (1..), a new one for a new file; 0 when the table is full (a warning, once). */
+static int bgsys_pic(struct run *r, struct bgsys *b, const char *rel, const struct tc_img *src)
+{
+	for (int i = 0; i < b->t.npics; i++)
+		if (!strcmp(b->rel[i], rel)) return i + 1;
+	if (b->t.npics == TBG_MAX_PICS) {
+		if (!b->full++) warn(r, 0, "more than %d per-system background pictures (the rest are not used)", TBG_MAX_PICS);
+		return 0;
+	}
+	snprintf(b->rel[b->t.npics], sizeof b->rel[0], "%s", rel);
+	b->src[b->t.npics] = src;
+	return ++b->t.npics;
+}
+
+/* Every home entry's pictures at w x h (the home's only on the artwork and row views, as home.background.picture),
+ * entries that name the same file sharing one; the systems a pattern found no file for are listed in a warning (once
+ * for each list), or refused with --strict. */
+static void bgsys_resolve(struct run *r, int w, int h, int homes, struct bgsys *b)
+{
+	char missing[2][700] = { "", "" };
+	b->t.n = b->t.npics = 0;
+	b->t.change = word_of(r, TK_BACKGROUND_CHANGE, NULL);
+	for (int k = 0; k <= r->nsys; k++) {
+		const char *sys = k < r->nsys ? r->sys[k] : THM_SETTINGS_KEY;
+		char rel[256];
+		int miss, games = 0, home = 0;
+		const struct tc_img *src;
+		if (k < r->nsys) {
+			src = sys_picture(r, w, h, TK_BACKGROUND_PICTURE_SYSTEM, TK_BACKGROUND_SYSTEM, sys, rel, sizeof rel, &miss);
+			if (src) games = bgsys_pic(r, b, rel, src);
+			else if (miss) snprintf(missing[0] + strlen(missing[0]), sizeof missing[0] - strlen(missing[0]), "%s%s", missing[0][0] ? ", " : "", sys);
+		}
+		if (homes) {
+			src = sys_picture(r, w, h, TK_HOME_BACKGROUND_PICTURE_ENTRY, k < r->nsys ? TK_HOME_BACKGROUND_SYSTEM : -1, sys, rel, sizeof rel, &miss);
+			if (src) home = bgsys_pic(r, b, rel, src);
+			else if (miss) snprintf(missing[1] + strlen(missing[1]), sizeof missing[1] - strlen(missing[1]), "%s%s", missing[1][0] ? ", " : "", sys);
+		}
+		if (games) b->games[games - 1] = 1;
+		if (home) b->home[home - 1] = 1;
+		if (!games && !home) continue;
+		struct tbg_entry *e = &b->t.e[b->t.n++];
+		memset(e, 0, sizeof *e);
+		snprintf(e->key, sizeof e->key, "%s", sys);
+		e->games = (uint16_t)games;
+		e->home = (uint16_t)home;
+	}
+	static const char *const what[2] = { "the theme's background is used", "the game list's background is used" };
+	for (int g = 0; g < 2; g++) { /* the size named when an earlier size's list was another */
+		if (!missing[g][0] || !strcmp(missing[g], b->last_missing[g])) continue;
+		char at[24] = "";
+		if (b->said[g]++) snprintf(at, sizeof at, " at %dx%d", w, h);
+		memcpy(b->last_missing[g], missing[g], sizeof b->last_missing[g]);
+		const char *key = g ? KEY(HOME_BACKGROUND_SYSTEM) : KEY(BACKGROUND_SYSTEM);
+		if (r->o->strict) refuse(r, R_OTHER, "%s%s: no picture for: %s", key, at, missing[g]);
+		else warn(r, 0, "%s%s: no picture for: %s (%s)", key, at, missing[g], what[g]);
+	}
+}
+
+/* The per-system pictures into the pack, each made as the background picture is (the screen's size, opaque, dimmed);
+ * a game list's picture read whole with every text colour (readability). The decoded size counts what the menu holds
+ * at once: TBG_HELD pictures at most, and on the artwork and row views a buffer for an interrupted fade. 0, or -1. */
+static int bgsys_items(struct run *r, struct sized *s, struct bgsys *b, int homes)
+{
+	for (int i = 0; i < b->t.npics && !r->refused; i++) {
+		const struct tc_img *src = b->src[i];
+		struct tc_img img;
+		char name[TP_NAME];
+		const int exact = src->w == s->w && src->h == s->h;
+		if (exact ? tc_img_copy(src, &img) : place(src, s->w, s->h, 1, r->bg_nearest, 255, &img)) return -1;
+		tc_img_flatten(&img, r->roles.background, r->bg_dim);
+		if (b->games[i]) {
+			static const int roles[] = { PR_TEXT, PR_TEXT_DIM, PR_HINT_KEY, PR_WARNING, PR_TITLE_TEXT };
+			char what[300];
+			snprintf(what, sizeof what, "%s at %dx%d", b->rel[i], s->w, s->h);
+			picture_reads(r, &img, 0, 0, img.w, img.h, 0, 0, roles, 5, what);
+		}
+		size_t len;
+		uint8_t *z = tc_img_encode(&img, &len);
+		tc_img_free(&img);
+		snprintf(name, sizeof name, TBG_ITEM_PIC, i + 1);
+		if (add_item(s, name, z, len, 0)) return -1;
+	}
+	const size_t screen = (size_t)s->w * (size_t)s->h * 4;
+	if (b->t.npics) s->decoded += screen * (size_t)(b->t.npics < TBG_HELD ? b->t.npics : TBG_HELD) + (homes ? screen : 0);
+	return 0;
+}
+
 /* One size: the values, pictures and fonts in pack order, then the layout check. 0 built, -1 refused (s->why). */
 static int build_size(struct run *r, struct sized *s)
 {
@@ -2311,6 +2519,20 @@ static int build_size(struct run *r, struct sized *s)
 		snprintf(s->item[s->n].name, TP_NAME, "%s", THM_ITEM_SHELF);
 		s->item[s->n++].b = NULL;
 	}
+	/* The per-system backgrounds' table next, read with the values; their pictures after the Normal text size's fonts. */
+	struct bgsys *bs = r->bg;
+	bgsys_resolve(r, w, h, rowv || art, bs);
+	if (bs->t.n) {
+		uint8_t *tb = malloc(TBG_BYTES(bs->t.n));
+		long tl = tb ? tbg_encode(&bs->t, tb, TBG_BYTES(bs->t.n), why, sizeof why) : -1;
+		if (tl < 0) {
+			free(tb);
+			goto nomem;
+		}
+		snprintf(s->item[s->n].name, TP_NAME, "%s", TBG_ITEM);
+		s->item[s->n].b = tb;
+		s->item[s->n++].len = (size_t)tl;
+	}
 	/* Background: a picture (the size section's, else the theme's) or a tile. */
 	struct ent *bp = size_key(r, w, h, KEY(BACKGROUND_PICTURE)), *bt = theme_key(r, KEY(BACKGROUND_TILE));
 	int done = 0;
@@ -2335,6 +2557,7 @@ static int build_size(struct run *r, struct sized *s)
 	/* Fonts: the title bar's, then the home view's at Normal text size (help, status, info, count, name). */
 	static const int home_order[] = { TR_TITLE_BAR, TR_HOME_HELP, TR_HOME_STATUS, TR_HOME_INFO, TR_HOME_COUNT, TR_HOME_NAME };
 	for (int large = 0; large < 2; large++) {
+		if (large && bgsys_items(r, s, bs, rowv || art)) goto nomem;
 		if (large) { /* the home view's pictures between the two text sizes */
 			const char *extra[2] = { THM_DEFAULT_KEY, THM_SETTINGS_KEY };
 			for (int k = 0; k < r->nsys + 2; k++) {
@@ -2425,6 +2648,11 @@ static int build_size(struct run *r, struct sized *s)
 				}
 			}
 			if (!bad && !large && rowv && t->v[THM_HOME_BG]) home_bg_reads(r, s, hb, &L);
+			for (int k = 0; !bad && !large && rowv && k < bs->t.npics && !r->refused; k++)
+				if (bs->home[k]) { /* a home picture under the row's texts, as home.background.picture */
+					struct ent he = { .key = (char *)KEY(HOME_BACKGROUND_SYSTEM), .val = bs->rel[k], .line = 0 };
+					home_bg_reads(r, s, &he, &L);
+				}
 			for (int k = 0; k < LR_COUNT; k++)
 				if (mine[k]) mine[k]->wide = NULL;
 		}
@@ -2579,6 +2807,7 @@ static void free_run(struct run *r)
 	free(r->cjk);
 	free(r->text);
 	free(r->rep.b);
+	free(r->bg);
 }
 
 static int read_cps(struct run *r, const char *path)
@@ -2739,7 +2968,9 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	struct sized *s = calloc(1, sizeof *s);
 	int built = 0, nrefused = 0;
 	const char *size_reason = NULL; /* the first refused size's */
-	if (!s) {
+	r->bg = calloc(1, sizeof *r->bg);
+	if (!s || !r->bg) {
+		free(s);
 		code = finish(r, TC_USAGE);
 		free_run(r);
 		free(r);
@@ -2781,7 +3012,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 		if (ok && !r->refused && !pack) {
 			ok = 0;
 			s->reason = R_SIZE;
-			snprintf(s->why, sizeof s->why, "the pack would be over 16 MB");
+			snprintf(s->why, sizeof s->why, "the pack would be over %u MB", MAX_PACK >> 20);
 		}
 		if (pack) {
 			if (write_out(out, name, pack, plen)) {
@@ -2975,6 +3206,8 @@ static const char *const KIND_NAMES[] = { "", "theme", "size", "both" };
 static const struct { const char *name, *values; } PLACEHOLDERS[] = {
 	{ "SYS", "a system's key (--systems), _default (a system without its own) or _settings (the Settings entry)" },
 	{ "KEY", "a system's key (--systems), _default (a system without its own) or _folder (folders)" },
+	{ "SYSTEM", "a system's key (--systems)" },
+	{ "ENTRY", "a system's key (--systems) or _settings (the Settings entry)" },
 	{ "role", NULL }, /* the colour roles, listed */
 	{ "trole", NULL }, /* the text roles, listed */
 	{ "face", "a face's name: 1-23 of a-z 0-9 \"-\", not body or cjk" },
@@ -3108,9 +3341,10 @@ static void limits_json(void)
 {
 	printf("{\"format\": %d, \"theme_txt_bytes\": %u, \"line_bytes\": %d, \"sections\": %d, \"source_bytes\": %u, \"files\": %d,\n"
 	       " \"picture_bytes\": %u, \"picture_side\": %d, \"font_bytes\": %u, \"faces\": %d, \"faces_used\": %d,\n"
-	       " \"pack_bytes\": %u, \"pack_items\": %d, \"decoded_bytes\": %u, \"id\": \"1-32 of a-z 0-9 -\", \"name_columns\": 24}\n",
+	       " \"pack_bytes\": %u, \"pack_items\": %d, \"decoded_bytes\": %u, \"background_pictures_held\": %d, \"background_pictures\": %d,\n"
+	       " \"id\": \"1-32 of a-z 0-9 -\", \"name_columns\": 24}\n",
 	       FORMAT, MAX_TEXT, MAX_LINE, MAX_SECTIONS, MAX_SOURCE, MAX_FILES, MAX_PICTURE, TC_IMG_MAX_SIDE, MAX_FONT, MAX_FACES, THM_FACES,
-	       MAX_PACK, TP_MAX_ITEMS, MAX_DECODED);
+	       MAX_PACK, TP_MAX_ITEMS, MAX_DECODED, TBG_HELD, TBG_MAX_PICS);
 }
 
 int tc_reference(const char *what, const char *fmt)

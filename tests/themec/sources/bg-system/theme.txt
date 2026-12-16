@@ -1,0 +1,32 @@
+# Per-system backgrounds on the row home view: the game lists' pattern (ES-DE's names, a file in another case, a size
+# section's own pattern), systems' own pictures (one missing, one sharing a file), the home's pattern and own pictures
+# and the Settings entry's, background.change; names that are not entries are warned.
+format = 2
+theme.name = Backgrounds
+theme.author = PaperPlane tests
+theme.licence = MIT
+view.home = row
+
+colour.background = 101418
+colour.panel = 1c2430
+colour.text = f0f2f4
+colour.text_dim = c8ccd0
+colour.accent = 2b5fb8
+colour.hint_key = dfe8ff
+
+background.tile = art/dark-tile.png
+background.dim = 0.25
+background.system = art/bg/${system.theme}.png
+background.picture.NES = art/bg/nes-own.png
+background.picture.GB = art/bg/gba.png
+background.picture.PS = art/bg/missing.png
+background.picture.XYZ = art/bg/gba.png
+background.picture._settings = art/bg/gba.png
+home.background.system = art/bg/home/${system}.png
+home.background.picture.GBA = art/bg/gba-home.png
+home.background.picture._settings = art/bg/settings.png
+home.background.picture._default = art/bg/settings.png
+background.change = cut
+
+[size 720x480]
+background.system = art/bg/${size}/${system}.png
