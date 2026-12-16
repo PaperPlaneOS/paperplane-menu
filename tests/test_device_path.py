@@ -316,13 +316,15 @@ class Device(unittest.TestCase):
         self.wait_for("folder_read items=2")
         self.wait_for("display_handover to=kms")  # logged once the systems screen is drawn and on the KMS buffer
         before = self.scanout()
+        def bl_power():
+            with open(bl) as fh:
+                return fh.read()
+        # The backlight's file itself: the menu logs screen_off before it writes bl_power.
         self.wait_for("screen_off after_s=5", timeout=9)
-        with open(bl) as fh:
-            self.assertEqual(fh.read(), "4\n")
+        self.wait_for("4\n", source=bl_power)
         self.press(2, BTN_A)  # wakes only
         self.wait_for("screen_on reason=key")
-        with open(bl) as fh:
-            self.assertEqual(fh.read(), "0\n")
+        self.wait_for("0\n", source=bl_power)
         # window: the redraw after the wake (screen_on is logged before it); a waking A that opened something would
         # show in this time.
         time.sleep(0.05)
