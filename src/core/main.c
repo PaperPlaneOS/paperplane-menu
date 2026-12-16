@@ -1114,17 +1114,18 @@ static int sound_route(const char *why)
 	g_snd_card = card;
 	char spec[16];
 	snprintf(spec, sizeof spec, "%d,0", card);
+	/* The TV's line as before; Bluetooth's own (the card only, never a device). Logged before the sound threads are
+	 * told, so it comes before their lines for the new output (their open and close). */
+	if (out == SND_TV || (out == SND_DEVICE && was == SND_TV))
+		pp_log_event("hdmi_sound", "to=%s card=%d why=%s", out == SND_TV ? "tv" : "device", tv, why);
+	else
+		pp_log_event("bt_sound", "to=%s card=%d why=%s", out == SND_BT ? "bluetooth" : "device", card, why);
 	pp_speaker_elsewhere(out != SND_DEVICE, out == SND_BT || (out == SND_DEVICE && was == SND_BT) ? "bluetooth" : "tv");
 	pp_media_pcm(out != SND_DEVICE ? spec : NULL);
 	pp_uisound_pcm(out != SND_DEVICE ? spec : NULL);
 	pp_settings_volume_bt(out == SND_BT); /* Settings > Volume: the level of the output */
 	if (out == SND_BT) bt_volume_write();
 	if (g_settings_loaded) pp_uisound_configure(g_set.button_sounds, volume_now());
-	/* The TV's line as before; Bluetooth's own (the card only, never a device). */
-	if (out == SND_TV || (out == SND_DEVICE && was == SND_TV))
-		pp_log_event("hdmi_sound", "to=%s card=%d why=%s", out == SND_TV ? "tv" : "device", tv, why);
-	else
-		pp_log_event("bt_sound", "to=%s card=%d why=%s", out == SND_BT ? "bluetooth" : "device", card, why);
 	return 1;
 }
 
