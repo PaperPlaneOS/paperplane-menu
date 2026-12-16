@@ -5,7 +5,7 @@
  * behind a fixed prefix, PP_VERSION_PREFIX, so that the host's packaging check (scripts/buildstamp.py) reads it back
  * from the built file and refuses programs built from different trees. The program shows, logs and reports only the
  * part after the prefix (PP_VERSION_TEXT). Included by one file of each program: pp-menu's main.c, pp-media's
- * pp_media.c. */
+ * pp_media.c, ppthemec's main.c, pp-scrape's pp_scrape.c. */
 #ifndef PP_VERSION_H
 #define PP_VERSION_H
 

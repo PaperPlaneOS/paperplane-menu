@@ -27,6 +27,7 @@ PINS = {"sources": {n: {"archive": f"{n}.tar", "sha256": "0" * 64} for n in ("ff
 TREE = {"src/core/main.c": "int main(void) { return 0; }\n", "src/helper/pp_media.c": "/* helper */\n",
         "tools/themec/main.c": "/* converter */\n", "third_party/lz4/lz4.c": "/* lz4 */\n",
         "Makefile": "device:\n", "scripts/build_menu.sh": "# menu\n", "scripts/sdk_env.sh": "# sdk\n",
+        "scripts/ss_key.py": "# key\n",
         "scripts/build_media.sh": "# media\n", "scripts/build_media_inner.sh": "# inner\n",
         "scripts/stage_assets.py": "# assets\n", "scripts/make_ra_defaults.sh": "# ra\n",
         "scripts/make_ra_defaults_inner.sh": "# ra inner\n", "scripts/trixie_env.sh": "# trixie\n",
@@ -58,18 +59,20 @@ class Scratch(unittest.TestCase):
         for rel, text in TREE.items():
             self.put(rel, text)
         self.sdk = "1"
-        self.saved = (bs.ROOT, bs.sdk_tag, os.environ.get("PP_VERSION"))
+        self.saved = (bs.ROOT, bs.sdk_tag, os.environ.get("PP_VERSION"), os.environ.get("PP_SS_ENV"))
+        os.environ["PP_SS_ENV"] = os.path.join(self.root, "key", "screenscraper.env")  # never the real one
         bs.ROOT = self.root
         bs.sdk_tag = lambda sdk, name: f"pp-sdk-{sdk}-{name}:{self.sdk}"
         os.environ["PP_VERSION"] = "788b483"
         self.built = []
 
     def tearDown(self):
-        bs.ROOT, bs.sdk_tag, version = self.saved
-        if version is None:
-            os.environ.pop("PP_VERSION", None)
-        else:
-            os.environ["PP_VERSION"] = version
+        bs.ROOT, bs.sdk_tag, version, key = self.saved
+        for name, value in (("PP_VERSION", version), ("PP_SS_ENV", key)):
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         shutil.rmtree(self.root, ignore_errors=True)
 
     def put(self, rel, data):
@@ -129,6 +132,8 @@ class TestStamps(Scratch):
             ("the toolchain", lambda: setattr(self, "sdk", "2"), "the SDK image changed"),
             ("the version", lambda: os.environ.__setitem__("PP_VERSION", "788b483-dirty"),
              "version 788b483 -> 788b483-dirty"),
+            # the scraper's key: added, or changed (its size or time; its contents are never read for the stamp)
+            ("the key file", lambda: self.put("key/screenscraper.env", "PP_SS_DEVID=a\n"), "the scraper's key file changed"),
         ]
         for what, change, why in changes:
             with self.subTest(what):

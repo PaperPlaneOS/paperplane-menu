@@ -3,7 +3,7 @@
 python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
-the menu, the media helper and the theme converter (bin/ppthemec; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
+the menu, the media helper, the theme converter (bin/ppthemec) and the scraper (bin/pp-scrape; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
 (src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
 emulators (PPSSPP's, under ppsspp/), RetroArch's assets, the built-in themes' files and the converter's strings
 (themes/strings.txt). The overlay: the files rendered from frontend/templates with the chip's values
@@ -90,6 +90,7 @@ CHIPS = {
     "rk3326": {
         "out": "out/frontend-rk3326", "zip": "paperplane-menu-rk3326.zip",
         "binary": "out/device/pp-menu", "media": "out/device/pp-media", "themec": "out/device/ppthemec",
+        "scrape": "out/device/pp-scrape",
         "retroarch": "out/retroarch", "cores": "out/cores",
         "overlay": None,
         "headers": ["src/chip/rk3326/kernel_rk3326_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -103,6 +104,7 @@ CHIPS = {
     "h700": {
         "out": "out/frontend-h700", "zip": "paperplane-menu-h700.zip",
         "binary": "out/device-h700/pp-menu", "media": "out/device-h700/pp-media", "themec": "out/device-h700/ppthemec",
+        "scrape": "out/device-h700/pp-scrape",
         "retroarch": "out/h700-retroarch", "cores": "out/h700-cores",
         "overlay": "frontend/h700/overlay",
         "headers": ["src/chip/h700/kernel_h700_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -135,7 +137,8 @@ CHIPS = {
     },
 }
 # bin/ppthemec: the theme converter (tools/themec), for community themes (/frontend/paperplane/bin/ppthemec).
-EXECUTABLE = ("pp-menu", "pp-media", "retroarch", "bin/ppthemec")
+# bin/pp-scrape: the scraper (src/scrape/pp_scrape.c), Settings > Apps > Scraper (/frontend/paperplane/bin/pp-scrape).
+EXECUTABLE = ("pp-menu", "pp-media", "retroarch", "bin/ppthemec", "bin/pp-scrape")
 
 
 def aarch64_elf_bytes(head):
@@ -286,7 +289,7 @@ def pack(chip, args, cfg=None, pins=None):
         with open(os.path.join(ROOT, h)) as fh:
             if "UNVERIFIED" in fh.read():
                 fail(f"{h} has facts marked UNVERIFIED: not packed until they are read on the device")
-    for key in ("binary", "media", "themec"):
+    for key in ("binary", "media", "themec", "scrape"):
         path = os.path.join(ROOT, c[key])
         if not os.path.isfile(path):
             fail(f"missing {path}: {c['build']['media' if key == 'media' else 'menu']}")
@@ -296,7 +299,8 @@ def pack(chip, args, cfg=None, pins=None):
                                          "no_pixel": getattr(args, "no_pixel", False)})
     if checked:
         bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), without)
-        bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"]), ("bin/ppthemec", c["themec"])])
+        bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"]), ("bin/ppthemec", c["themec"]),
+                                      ("bin/pp-scrape", c["scrape"])])
         if bad:
             fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
                  "first)")
@@ -305,7 +309,8 @@ def pack(chip, args, cfg=None, pins=None):
         cores = [n for n in cores if n not in NONCOMMERCIAL_CORES]
     ra_dir = c["retroarch"]
     files = {"pp-menu": c["binary"], "pp-media": c["media"], "retroarch": os.path.join(ra_dir, "retroarch"),
-             "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg"), "bin/ppthemec": c["themec"]}
+             "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg"), "bin/ppthemec": c["themec"],
+             "bin/pp-scrape": c["scrape"]}
     files.update({"cores/" + n: os.path.join(c["cores"], n) for n in cores})
     if not args.no_assets:
         top = os.path.join(ROOT, "out", "assets")

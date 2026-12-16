@@ -70,9 +70,12 @@ def _outputs():
     out = {
         # pp-menu and the theme converter, ppthemec (tools/themec, with the vendored decoders in third_party/): one
         # build makes both.
-        "menu": {"paths": ["out/device/pp-menu", "out/device-h700/pp-menu", "out/device/ppthemec", "out/device-h700/ppthemec"],
-                 "inputs": SRC + ["tools/themec", "third_party", "scripts/build_menu.sh", "scripts/sdk_env.sh"],
-                 "sdk": ("musl", "menu"), "version": True, "build": "sh scripts/build_menu.sh"},
+        # The scraper, pp-scrape, too: its developer key's file (scripts/ss_key.py state: there or not, its size and
+        # time, never its contents) is part of what it is built from, so a key added or changed is a new build.
+        "menu": {"paths": ["out/device/pp-menu", "out/device-h700/pp-menu", "out/device/ppthemec", "out/device-h700/ppthemec",
+                           "out/device/pp-scrape", "out/device-h700/pp-scrape"],
+                 "inputs": SRC + ["tools/themec", "third_party", "scripts/build_menu.sh", "scripts/sdk_env.sh", "scripts/ss_key.py"],
+                 "sdk": ("musl", "menu"), "version": True, "ss_key": True, "build": "sh scripts/build_menu.sh"},
         "assets": {"paths": ["out/assets"], "inputs": ["scripts/stage_assets.py"], "pins": ["retroarch_assets"],
                    "build": "sh scripts/fetch_sources.sh && python3 -I scripts/stage_assets.py"},
     }
@@ -215,7 +218,16 @@ def key_doc(name, without=()):
         doc["themes_without"] = sorted(set(without))
     if spec.get("version"):
         doc["version"] = version()
+    if spec.get("ss_key"):
+        doc["ss_key"] = ss_key_state()
     return doc
+
+
+def ss_key_state():
+    """scripts/ss_key.py's state of the scraper's key file (whether it is there, its size and time; never its contents)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import ss_key
+    return ss_key.state()
 
 
 def key_of(doc):
@@ -259,7 +271,8 @@ def _changed(old, new):
     if old.get("version") != new.get("version"):
         said.append(f"version {old.get('version')} -> {new.get('version')}")
     words = {"sdk": "the SDK image", "pins": "the pinned archives", "deps": "a library it links",
-             "env": "the build's settings", "themes_without": "the themes left out", "runner": "the stamp's format"}
+             "env": "the build's settings", "themes_without": "the themes left out", "runner": "the stamp's format",
+             "ss_key": "the scraper's key file"}
     said += [f"{w} changed" for k, w in words.items() if old.get(k) != new.get(k)]
     return "; ".join(said) or "its fingerprint changed"
 

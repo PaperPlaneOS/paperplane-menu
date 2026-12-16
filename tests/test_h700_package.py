@@ -93,10 +93,11 @@ class TestFolder(unittest.TestCase):
         s = self.spec
         self.assertEqual(s["name"], "paperplane")
         self.assertEqual(s["logo"], "off")
-        # The theme converter beside the menu (community themes are built on the device).
-        self.assertEqual(s["files"][:5], ["pp-menu", "pp-media", "retroarch", "retroarch-defaults.cfg", "bin/ppthemec"])
-        self.assertEqual(s["files"][5:5 + len(CORES)], ["cores/" + c for c in CORES])
-        rest = s["files"][5 + len(CORES):]
+        # The theme converter beside the menu (community themes are built on the device), and the scraper.
+        self.assertEqual(s["files"][:6], ["pp-menu", "pp-media", "retroarch", "retroarch-defaults.cfg", "bin/ppthemec",
+                                          "bin/pp-scrape"])
+        self.assertEqual(s["files"][6:6 + len(CORES)], ["cores/" + c for c in CORES])
+        rest = s["files"][6 + len(CORES):]
         # RetroArch's assets, then the built-in themes' folders with their packs and licences, the converter's layout strings
         # (themes/strings.txt, for themes built on the device) after the note naming the
         # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
@@ -176,7 +177,7 @@ class TestFolder(unittest.TestCase):
             with open(os.path.join(ROOT, "out", "h700-retroarch", "retroarch"), "rb") as ra:
                 self.assertEqual(z.read("retroarch"), ra.read())
             for name in s["files"]:
-                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "retroarch", "ppsspp/PPSSPPSDL") else 0o644
+                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp/PPSSPPSDL") else 0o644
                 self.assertEqual((z.getinfo(name).external_attr >> 16) & 0o777, mode, name)
 
     def test_its_elfs_link_against_paperplanes_libraries_and_mesa(self):
@@ -187,8 +188,9 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # pp-menu, pp-media and bin/ppthemec static; RetroArch, the 16 cores, standalone PPSSPP's program dynamic.
-        self.assertIn("21 ELF (18 dynamic)", r.stdout)
+        # pp-menu, pp-media, bin/ppthemec and bin/pp-scrape static; RetroArch, the 16 cores, standalone PPSSPP's program
+        # dynamic.
+        self.assertIn("22 ELF (18 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
         """theme-previews/720x480.pack: the five themes' pictures, each a PPIMGZ1 at the picker's size there
@@ -332,7 +334,8 @@ class TestFolder(unittest.TestCase):
             home = os.path.join(stage, spec["root_path"].lstrip("/"))
             elfs = {rel: elf_deps.parse_file(os.path.join(home, rel)) for rel in spec["files"]}
             elfs = {rel: info for rel, info in elfs.items() if info is not None}
-            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "retroarch", "ppsspp/PPSSPPSDL"} | {"cores/" + c for c in CORES})
+            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp/PPSSPPSDL"} |
+                             {"cores/" + c for c in CORES})
             self.assertEqual(os.stat(os.path.join(home, "ppsspp", "PPSSPPSDL")).st_mode & 0o777, 0o755)
             self.assertEqual({info.get("machine") for info in elfs.values()}, {"AArch64"})
             self.assertEqual([rel for rel in spec["files"] if "/lib/" in rel], [])

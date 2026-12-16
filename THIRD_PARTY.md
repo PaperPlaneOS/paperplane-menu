@@ -35,6 +35,15 @@ changed, so it keeps the original's name with "derivative PaperPlane" added (cla
 that licence, with the licence and the copyright notice beside it (clauses 1 and 4). Ubuntu is a trademark of Canonical
 Ltd.; the licence grants no trademark rights. Settings names the font "Ubuntu" to say which font it is.
 
+## ScreenScraper
+
+The scraper (`bin/pp-scrape`, Settings > Apps > Scraper) contains no third-party code; it runs the image's curl. What it
+downloads comes from ScreenScraper (https://www.screenscraper.fr) on each user's own account and stays on that user's
+card: game texts and media under CC BY-NC-SA 4.0 (credits to the ScreenScraper community and its sources), with box
+art and other pictures whose copyright stays with their owners. None of it is part of PaperPlane, its images or its
+repositories. The Scraper screen names the source ("Data: ScreenScraper.fr"). Its API is for free software; a seller of
+preloaded devices needs ScreenScraper's own permission.
+
 ## RetroArch
 
 | Component | Licence | Source |
