@@ -58,6 +58,11 @@ int main(void)
 	test_home_label();
 	test_covers();
 	test_systems();
+	test_scrape_json();
+	test_scrape_game();
+	test_scrape_gamelist();
+	test_scrape_ident();
+	test_scrape_sched();
 	test_themes();
 	test_palettes();
 	test_hint_rule();

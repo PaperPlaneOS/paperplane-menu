@@ -152,7 +152,7 @@
    "argv": [
     "sh",
     "-c",
-    "make host media-host && make unit && make lang"
+    "make host media-host scrape-host out/host/pp-scrape-nokey && make unit && make lang"
    ],
    "tier": "fast",
    "limit": 600
@@ -442,6 +442,21 @@
    "unittest": true,
    "layer": "unit",
    "limit": 180
+  },
+  {
+   "name": "test_scrape",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_scrape.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
   },
   {
    "name": "test_theme_preview",

@@ -33,6 +33,11 @@ struct pp_settings;
 void parse(struct pp_settings *s, const char *text); /* pp_settings_parse of a string */
 
 /* The tests, in main.c's order. */
+void test_scrape_json(void);
+void test_scrape_game(void);
+void test_scrape_gamelist(void);
+void test_scrape_ident(void);
+void test_scrape_sched(void);
 void test_stick(void);
 void test_input_test(void);
 void test_panel_and_wifi_fact(void);
