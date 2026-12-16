@@ -5,7 +5,9 @@
  * codecs of both chips and on the H700's TV card), the kernel filling played regions with silence. Opened non-blocking
  * (a device another program holds answers EBUSY at once). On the device's own codec the stream is stopped (DROP) and
  * prepared again between sounds, so no DMA runs while nothing plays, and the codec's path stays up while the device
- * is open. On the TV's card it runs on between sounds, fed with silence, so the TV keeps its sound on.
+ * is open. On the TV's card (and the Bluetooth loopback card) it runs on between sounds, fed with silence, so the TV
+ * keeps its sound on. The kernel starts the stream by itself once a full buffer is written (its start threshold), as
+ * the kept stream's first fill does: a stream found running then counts as started.
  *
  * A sound is mixed into a timeline of frames counted from the stream's prepare (ring, mono), then written from there.
  * Every sound is followed by TAIL frames of zeros, and the stream is stopped only once those play, so the output
@@ -97,6 +99,7 @@ struct pcm {
 	unsigned long buffer, period;
 #ifdef PP_HOST
 	int state;                 /* 0 setup, 1 prepared, 2 running, 3 underrun */
+	unsigned long start_threshold; /* as the kernel: a write that fills the queue to this starts the stream */
 	unsigned long long appl, hw_base;
 	uint64_t t0_us;
 	int16_t data[PERIOD * PERIODS * 2];
@@ -178,6 +181,7 @@ static int pcm_open(struct pcm *p, char *why, size_t whylen)
 	}
 	p->buffer = PERIOD * PERIODS;
 	p->period = PERIOD;
+	p->start_threshold = p->buffer; /* the device's sw_params below */
 	p->state = 1;
 	p->appl = p->hw_base = 0;
 	p->fd = 1;
@@ -280,6 +284,7 @@ static int pcm_prepare(struct pcm *p)
 {
 #ifdef PP_HOST
 	fake_hw(p);
+	if (p->state == 2) return -EBUSY; /* as the kernel: a running stream is not prepared (pcm_native.c) */
 	p->state = 1;
 	p->appl = p->hw_base = 0;
 	p->dumped = 0;
@@ -308,6 +313,12 @@ static long pcm_write(struct pcm *p, const int16_t *buf, unsigned long frames)
 		p->data[2 * at + 1] = buf[2 * i + 1];
 	}
 	p->appl += frames;
+	if (p->state == 1 && p->appl - hw >= p->start_threshold) { /* the kernel's own start (pcm_lib.c) */
+		p->state = 2;
+		p->t0_us = now_us();
+		p->hw_base = hw;
+		fake_log("op=start queued=%llu", p->appl - hw);
+	}
 	return (long)frames;
 #elif defined(UISOUND_DEVICE)
 	struct snd_xferi x;
@@ -335,6 +346,22 @@ static int pcm_start(struct pcm *p)
 #else
 	(void)p;
 	return -ENODEV;
+#endif
+}
+
+/* 1 while the stream runs (started by pcm_start or by the kernel at its start threshold). */
+static int pcm_running(struct pcm *p)
+{
+#ifdef PP_HOST
+	fake_hw(p);
+	return p->state == 2;
+#elif defined(UISOUND_DEVICE)
+	struct snd_pcm_status st;
+	memset(&st, 0, sizeof st);
+	return ioctl(p->fd, SNDRV_PCM_IOCTL_STATUS, &st) == 0 && st.state == SNDRV_PCM_STATE_RUNNING;
+#else
+	(void)p;
+	return 0;
 #endif
 }
 
@@ -483,13 +510,18 @@ static int dev_open(const char *why)
 	return 0;
 }
 
-/* Back to a prepared, empty stream (after its sounds played out, or after an underrun). */
+/* Back to a prepared, empty stream (after its sounds played out, or after an underrun). A running stream is stopped
+ * first, also one the kernel started (a prepare of a running stream fails). A device that can't be prepared is closed
+ * and opened again no sooner than RETRY_ERR_MS later. */
 static void dev_reset(void)
 {
-	if (E.running) pcm_drop(&E.pcm);
+	if (E.running || pcm_running(&E.pcm)) pcm_drop(&E.pcm);
 	E.running = 0;
 	E.appl = E.end = E.floor = 0;
-	if (pcm_prepare(&E.pcm) < 0) dev_close("prepare_failed");
+	if (pcm_prepare(&E.pcm) < 0) {
+		dev_close("prepare_failed");
+		E.retry_at = pp_now_ms() + RETRY_ERR_MS;
+	}
 }
 
 /* The DMA's position in frames since the prepare, or -1 after an underrun (the stream reset). */
@@ -566,7 +598,7 @@ static void feed(void)
 		E.appl += (unsigned long long)r;
 	}
 	if (E.open && !E.running && E.appl) {
-		if (pcm_start(&E.pcm) == 0) E.running = 1;
+		if (pcm_start(&E.pcm) == 0 || pcm_running(&E.pcm)) E.running = 1;
 		else dev_reset();
 	}
 }
@@ -704,6 +736,10 @@ static void *uisound_main(void *arg)
 			pthread_mutex_unlock(&g_m);
 			E.retry_at = rc == 0 ? 0 : pp_now_ms() + (rc == -EBUSY ? RETRY_BUSY_MS : RETRY_ERR_MS);
 			if (rc == 0 && E.keep) feed();
+			/* Closed again at once (its stream could not be started or prepared): not opened again before
+			 * RETRY_ERR_MS, so a device that fails so never opens and closes in a loop. */
+			if (rc == 0 && !E.open && E.retry_at < pp_now_ms() + RETRY_ERR_MS)
+				E.retry_at = pp_now_ms() + RETRY_ERR_MS;
 		}
 
 		pthread_mutex_lock(&g_m);

@@ -5499,6 +5499,27 @@ class TestHdmi(Sleepy):
         self.assertIn("uisound_close why=output", back)
         self.assertIn("uisound_open pcm=0,0 why=front", back)
 
+    def test_button_sounds_keep_the_headphones_stream_running(self):
+        """Button sounds on with Bluetooth headphones (the loopback card 2, kept as the TV's): the first fill of the kept
+        stream reaches its start threshold, so the kernel starts it (the model does as the kernel); the menu takes it
+        as started: opened once, started once, never stopped, reset or closed, and a key's sound is mixed in."""
+        self.games_in("GBA", "Game.gba")
+        env = self.sound_rig()
+        env.update(bt_stand_in(self.tmp))
+        bt_headphones_playing(self, env)
+        env.update({"PP_UISOUND_FAKE_PCM": "1", "pp_testlog": "1"})
+        out = self.hgo("wait\nwaitall\nwaitlog uisound_open pcm=2,0\nsleep 500\npress DOWN\nsleep 1000\nquit\n", env=env)
+        self.assertIn("bt_sound to=bluetooth card=2 ", out)
+        # Up to the quit's own drop and close.
+        self.assertIn(" uisound_close why=exit ", out)
+        end = out.rindex(" uisound_fake op=drop ", 0, out.index(" uisound_close why=exit "))
+        bt = out[out.index(" uisound_open pcm=2,0 "):end]
+        self.assertEqual(bt.count("uisound_open "), 1, out)
+        self.assertEqual(bt.count("uisound_fake op=start"), 1, out)  # the kernel's start, taken as the stream's
+        self.assertNotIn("uisound_fake op=drop", bt)
+        self.assertNotIn("uisound_close", bt)
+        self.assertIn("op=sound name=move", bt)
+
     def test_without_the_modules_the_sound_stays_on_the_device(self):
         """The default kernel has no audio hub: the picture on the TV, the sound on the device, the volume keys as
         always."""
