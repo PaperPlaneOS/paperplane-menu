@@ -22,8 +22,11 @@ video_autoswitch_refresh_rate = "3"
 video_rotation = "@rotation@"
 video_aspect_ratio_auto = "true"
 video_scale_integer = "false"
+# The game's picture: sharp-bilinear-simple for every system. RetroArch finds the root's preset for the core,
+# <core name>/<core name>.glslp beside this file, which points to shaders/paperplane-default.glslp; a preset saved
+# on GAMES (rgui_config_directory) is found first. At an exact integer scale the picture is the same as without it.
 video_smooth = "false"
-video_shader_enable = "false"
+video_shader_enable = "true"
 # On-screen notifications on, as upstream: save and load state, the state slot, fast forward, the FPS.
 video_font_enable = "true"
 # Without the game's name and icon animated over the start of every game.

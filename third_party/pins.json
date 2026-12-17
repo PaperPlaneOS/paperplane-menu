@@ -1,5 +1,5 @@
 {
-  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the theme converter's stb_image, stb_truetype and LZ4, the Spleen font, the Noto Sans SC fonts, the cell fonts (Rounded M+, Recursive, Ubuntu Mono, Departure Mono), RetroArch's assets). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
+  "comment": "Pinned upstream source of the menu's own parts (the media helper's ffmpeg and tinyalsa, the QR code generator, the theme converter's stb_image, stb_truetype and LZ4, the Spleen font, the Noto Sans SC fonts, the cell fonts (Rounded M+, Recursive, Ubuntu Mono, Departure Mono), RetroArch's assets, the games' shader sharp-bilinear-simple). scripts/fetch_sources.sh puts each archive in out/src from the download cache (PP_DL, shared with PaperPlane's builders; the network only for an archive the cache lacks) and checks the hash. RetroArch's and the cores' sources are PaperPlane's packages' (its packages/retroarch, packages/libretro-*).",
   "sources": {
     "retroarch_assets": {
       "repo": "https://github.com/libretro/retroarch-assets",
@@ -134,6 +134,30 @@
         "third_party/lz4/lz4hc.c": "126cafafdb91767e6e55238298a910903851b35b2cee27ce80ae2280469ee232",
         "third_party/lz4/lz4hc.h": "e43824e8a9ba16f54100c4ccbccfa5782a858ca9ab83c48aac303fea3e76e21e",
         "third_party/lz4/LICENSE": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+      }
+    },
+    "sharp_bilinear_simple_preset": {
+      "repo": "https://github.com/libretro/glsl-shaders",
+      "tag": null,
+      "commit": "69d34290a8bb300764b7fcf4171c820874c6e09a",
+      "archive": "sharp-bilinear-simple-69d34290a8bb300764b7fcf4171c820874c6e09a.glslp",
+      "url": "https://raw.githubusercontent.com/libretro/glsl-shaders/69d34290a8bb300764b7fcf4171c820874c6e09a/interpolation/sharp-bilinear-simple.glslp",
+      "sha256": "6b08c98557454eae4131d8169bba39b714f4a117aaeaf5314a93673d7e44fd30",
+      "licence": "public domain (the shader's header: \"License: Public domain\"); the preset is three settings lines",
+      "vendored": {
+        "frontend/shared/shaders/interpolation/sharp-bilinear-simple.glslp": "6b08c98557454eae4131d8169bba39b714f4a117aaeaf5314a93673d7e44fd30"
+      }
+    },
+    "sharp_bilinear_simple_shader": {
+      "repo": "https://github.com/libretro/glsl-shaders",
+      "tag": null,
+      "commit": "69d34290a8bb300764b7fcf4171c820874c6e09a",
+      "archive": "sharp-bilinear-simple-69d34290a8bb300764b7fcf4171c820874c6e09a.glsl",
+      "url": "https://raw.githubusercontent.com/libretro/glsl-shaders/69d34290a8bb300764b7fcf4171c820874c6e09a/interpolation/shaders/sharp-bilinear-simple.glsl",
+      "sha256": "2ef97991a77492d97b71cc359fcc26c6537c1bbb644fe61b1572d0bfc46038c9",
+      "licence": "public domain (its header: \"Author: rsn8887 (based on TheMaister) License: Public domain\")",
+      "vendored": {
+        "frontend/shared/shaders/interpolation/shaders/sharp-bilinear-simple.glsl": "2ef97991a77492d97b71cc359fcc26c6537c1bbb644fe61b1572d0bfc46038c9"
       }
     }
   }

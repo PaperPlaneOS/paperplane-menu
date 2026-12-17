@@ -863,10 +863,12 @@ class TestPortsRetroArch(unittest.TestCase):
                                "/retroarch-ports-runtime.cfg", "-L", "core.so"])
 
     def test_the_ports_settings_let_a_core_start_without_content(self):
+        """A port's core starts without content, and with RetroArch's plain picture: no shader preset, which games
+        have (retroarch.cfg)."""
         cfg = read(os.path.join(os.path.dirname(HERE), "frontend", "shared", "overlay", "frontend", "paperplane",
                                 "retroarch-ports.cfg"))
         lines = [l for l in cfg.splitlines() if l and not l.startswith("#")]
-        self.assertEqual(lines, ['core_set_supports_no_game_enable = "true"'])
+        self.assertEqual(lines, ['core_set_supports_no_game_enable = "true"', 'video_shader_enable = "false"'])
 
 
 # A stand-in BusyBox for the ports' ln: records each call in $LN_LOG; stat -f gives FAT's type for a folder below

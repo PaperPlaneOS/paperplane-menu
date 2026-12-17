@@ -3,7 +3,8 @@
 # RetroArch with null video and audio, the real retroarch.cfg and retroarch-protected.cfg, and
 # GAMES at /mnt/games as on the device (the container is thrown away). Checks: F+X opens RGUI and
 # F+Start still quits from it; a save of the
-# root's settings goes to GAMES (the patch); protected values win over saved ones and the user's
+# root's settings goes to GAMES (the patch); PaperPlane's own default (the shader on) is not written while unchanged,
+# and the user's other choice is; protected values win over saved ones and the user's
 # append file still wins over both; SIGTERM ends RetroArch normally, auto save state included,
 # also with RGUI open; RetroArch's own menu with no game.
 set -u
@@ -138,6 +139,7 @@ grep -q "PP_CONFIG_TRIM kept=0 " $W/save.log && ok "nothing changed, nothing kep
   || bad "first save with no change: $(grep -o 'PP_CONFIG_TRIM.*' $W/save.log), $(cat $SAVED | tr '\n' ' ')"
 [ "$(wc -l < $SAVED)" -lt 40 ] && ok "saved file is $(wc -l < $SAVED) lines: $(sed 's/ = .*//' $SAVED | tr '\n' ' ')" || bad "saved file has $(wc -l < $SAVED) lines"
 grep -q '^input_menu_toggle_btn' $SAVED && bad "an unchanged setting (the F+X bind) was written" || ok "unchanged settings not written (F+X bind)"
+grep -q '^video_shader_enable' $SAVED && bad "the unchanged shader setting was written" || ok "unchanged shader setting not written"
 grep -q '^config_save_on_exit\|^video_driver\|^audio_driver' $SAVED && bad "a setting from a later file was written" || ok "settings a later file sets not written"
 [ ! -e $SAVED.tmp ] && ok "no temporary file left" || bad "$SAVED.tmp left"
 
@@ -182,6 +184,15 @@ grep -q "PP_CONFIG_TRIM none: no defaults file" $W/nodef.log && [ "$(wc -l < $SA
 rm -f $SAVED
 $RA --verbose --config $BASE --appendconfig "$W/ask-save|$W/append" -L $CORE $ROM > $W/resave.log 2>&1 &
 pid=$!; term $W/resave.log
+
+# 2c. The user's own choice against PaperPlane's default, as RGUI saves it, stays through the trim and a save: the
+#     shader off.
+cp $SAVED $W/saved-first
+printf 'video_shader_enable = "false"\n' >> $SAVED
+$RA --verbose --config $BASE --appendconfig "$SAVED|$PROT|$W/ask-save|$W/append" --menu > $W/user.log 2>&1 &
+pid=$!; term $W/user.log
+grep -qx 'video_shader_enable = "false"' $SAVED && ok "the user's shader off kept" || bad "the user's shader off lost"
+cp $W/saved-first $SAVED
 
 # 3. Protected values win over saved ones; the user's append file wins over both.
 #    The saved file now asks for things that would break games here.

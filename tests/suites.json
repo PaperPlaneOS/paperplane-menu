@@ -638,6 +638,21 @@
    ]
   },
   {
+   "name": "core-names",
+   "argv": [
+    "sh",
+    "tests/run_core_names.sh"
+   ],
+   "tier": "full",
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "rk3326-packages",
+    "h700-packages",
+    "mesa"
+   ]
+  },
+  {
    "name": "smoke-ra-settings",
    "argv": [
     "sh",

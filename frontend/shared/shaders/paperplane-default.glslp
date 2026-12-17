@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane: the shader preset of every game in RetroArch. Each core's preset on the root
+# (/frontend/paperplane/<core name>/<core name>.glslp, scripts/make_frontend.py) points to this file, so the line
+# below chooses the shader for every system. The files under interpolation/ are libretro's glsl-shaders, unchanged.
+#reference "interpolation/sharp-bilinear-simple.glslp"

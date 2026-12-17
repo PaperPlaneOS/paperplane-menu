@@ -38,6 +38,17 @@ CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libret
          ("ppsspp_libretro.so", "libretro-ppsspp")]
 CORE_ORDER = [f for f, _ in CORES]
 CORE_PACKAGE = dict(CORES)
+# The name each core gives RetroArch (retro_get_system_info's library_name): RetroArch looks for the core's own
+# shader preset, overrides and remaps in a folder of that name. tests/run_core_names.sh loads every packed core and
+# checks this table.
+CORE_LIBRARY_NAME = {"gpsp_libretro.so": "gpSP", "gambatte_libretro.so": "Gambatte", "fceumm_libretro.so": "FCEUmm",
+                     "snes9x_libretro.so": "Snes9x", "pcsx_rearmed_libretro.so": "PCSX-ReARMed",
+                     "picodrive_libretro.so": "PicoDrive", "mgba_libretro.so": "mGBA",
+                     "mednafen_pce_fast_libretro.so": "Beetle PCE Fast", "race_libretro.so": "RACE",
+                     "fake08_libretro.so": "fake-08", "pokemini_libretro.so": "PokeMini",
+                     "mednafen_wswan_libretro.so": "Beetle WonderSwan", "potator_libretro.so": "Potator",
+                     "parallel_n64_libretro.so": "ParaLLEl N64", "flycastvl_libretro.so": "Flycast",
+                     "ppsspp_libretro.so": "PPSSPP"}
 # A core's files for RetroArch's system folder, from its package: the archive, staged into the chip's SYSTEM_OUT, whose
 # files the packer puts under system/ (/frontend/paperplane/system on the image; the menu's systems.c pp_system_dir).
 SYSTEM_FILES = {"ppsspp_libretro.so": "ppsspp-system.tar"}

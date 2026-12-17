@@ -6,7 +6,8 @@ The builder takes a release zip and an overlay. The zip, with fixed dates so tha
 the menu, the media helper, the theme converter (bin/ppthemec) and the scraper (bin/pp-scrape; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
 (src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
 emulators (PPSSPP's, under ppsspp-standalone/), RetroArch's assets, the built-in themes' files and the converter's
-strings (themes/strings.txt). The overlay: the files rendered from frontend/templates with the chip's values
+strings (themes/strings.txt), the games' shader files (frontend/shared/shaders, under shaders/) and each packed core's
+shader preset (SHADER_PRESET). The overlay: the files rendered from frontend/templates with the chip's values
 (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay: the H700's controller profiles) and those
 every chip takes from frontend/shared/overlay (SHARED). Beside them games-readme.txt and frontend.json. No libraries,
 Mesa or kernel modules: PaperPlane's builder stages those. RetroArch and the cores are PaperPlane's packages, staged into
@@ -91,6 +92,35 @@ def case_clashes(paths):
             if first != name:
                 clash.add(f"{first} and {name}")
     return sorted(clash)
+
+
+# The games' shader files, every chip's: frontend/shared/shaders, packed under shaders/ (/frontend/paperplane/shaders).
+# Each packed core gets its preset in the folder RetroArch looks in for it, <name>/<name>.glslp beside retroarch.cfg
+# (its library_name: stage_packages.CORE_LIBRARY_NAME), pointing to the one preset that names the shader. A core left
+# out of the folder (--no-noncommercial) has none.
+SHADER_DIR = os.path.join("frontend", "shared", "shaders")
+SHADER_PRESET = b'#reference "../shaders/paperplane-default.glslp"\n'
+
+
+def shader_files():
+    """{zip name: source path} of SHADER_DIR's files, in name order."""
+    files = {}
+    for d, _, names in sorted(os.walk(os.path.join(ROOT, SHADER_DIR))):
+        for n in sorted(names):
+            if n in buildstamp.SKIP:  # the host's own files
+                continue
+            rel = os.path.relpath(os.path.join(d, n), os.path.join(ROOT, SHADER_DIR))
+            files["shaders/" + rel.replace(os.sep, "/")] = os.path.join(SHADER_DIR, rel)
+    return files
+
+
+def core_presets(cores):
+    """{zip name: text} of each core's shader preset (SHADER_PRESET), in the cores' order."""
+    missing = [c for c in cores if c not in stage_packages.CORE_LIBRARY_NAME]
+    if missing:
+        sys.exit(f"make_frontend: {', '.join(missing)}: no name in scripts/stage_packages.py CORE_LIBRARY_NAME")
+    names = [stage_packages.CORE_LIBRARY_NAME[c] for c in cores]
+    return {f"{n}/{n}.glslp": SHADER_PRESET for n in names}
 
 
 # The overlay files every chip's folder has, kept in frontend/shared/overlay (PaperPlane's
@@ -329,6 +359,7 @@ def pack(chip, args, cfg=None, pins=None):
              "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg"), "bin/ppthemec": c["themec"],
              "bin/pp-scrape": c["scrape"]}
     files.update({"cores/" + n: os.path.join(c["cores"], n) for n in cores})
+    files.update(shader_files())
     if not args.no_assets:
         top = os.path.join(ROOT, "out", "assets")
         if not os.path.isdir(top):
@@ -346,7 +377,9 @@ def pack(chip, args, cfg=None, pins=None):
         files.update(theme_files(chip, t))
     nc_parts = [NONCOMMERCIAL_CORES[n] for n in cores if n in NONCOMMERCIAL_CORES] + [NONCOMMERCIAL_THEMES[t] for t in themes
                                                                                         if t in NONCOMMERCIAL_THEMES]
-    made = {NONCOMMERCIAL_NOTE: noncommercial_note(nc_parts).encode()} if nc_parts else {}  # written into the zip here
+    made = core_presets(cores)  # written into the zip here
+    if nc_parts:
+        made[NONCOMMERCIAL_NOTE] = noncommercial_note(nc_parts).encode()
     # The layout check's strings for the converter on the device (ppthemec --strings): every system's name and the
     # systems page's texts in every language, from the catalogues (build_theme.strings_text).
     import build_theme

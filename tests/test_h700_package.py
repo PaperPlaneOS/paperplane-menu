@@ -111,6 +111,8 @@ class TestFolder(unittest.TestCase):
         # (themes/strings.txt, for themes built on the device) after the note naming the
         # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
         # standalone PPSSPP (PaperPlane's ppsspp-standalone.tar, src/features/psp_sa.h).
+        shaders = [f for f in rest if f.startswith("shaders/")]
+        presets = [f for f in rest if f.endswith(".glslp") and not f.startswith("shaders/")]
         assets = [f for f in rest if f.startswith("assets/")]
         themes = [f for f in rest if f.startswith(("themes/cart/", "themes/art-book-next/", "themes/pixel/"))]
         self.assertEqual(themes, [f for t in ("cart", "art-book-next", "pixel") for f in themes if f.startswith(f"themes/{t}/")])
@@ -123,9 +125,12 @@ class TestFolder(unittest.TestCase):
         fonts = ["fonts/cjk-sc.bin", "fonts/OFL-NotoSansSC.txt", "fonts/rounded.bin", "fonts/LICENSE-RoundedMplus.txt",
                  "fonts/recursive.bin", "fonts/OFL-Recursive.txt", "fonts/ubuntu-mono-derivative-paperplane.bin",
                  "fonts/LICENCE-UbuntuFont.txt", "fonts/departure.bin", "fonts/OFL-DepartureMono.txt"]
-        self.assertTrue(assets and themes and system and standalone and
-                        rest == assets + fonts + themes + ["NONCOMMERCIAL.txt", "themes/strings.txt", "theme-previews/720x480.pack",
-                                                           "lang/es.mo", "lang/pt.mo", "lang/zh.mo"] + system + standalone,
+        # The games' shader files after the cores, and each core's shader preset (TestShaderPresets) first of the files
+        # written by the packer.
+        self.assertTrue(shaders and presets and assets and themes and system and standalone and
+                        rest == shaders + assets + fonts + themes + presets +
+                        ["NONCOMMERCIAL.txt", "themes/strings.txt", "theme-previews/720x480.pack", "lang/es.mo",
+                         "lang/pt.mo", "lang/zh.mo"] + system + standalone,
                         rest[:3])
         for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
                   "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
@@ -301,7 +306,8 @@ class TestFolder(unittest.TestCase):
                     spec[name] = json.load(fh)
                 with zipfile.ZipFile(os.path.join(tmp, name, "release", cfg["zip"])) as z:
                     notes[name] = z.read("NONCOMMERCIAL.txt").decode() if "NONCOMMERCIAL.txt" in z.namelist() else None
-            gone = {"cores/" + n for n in mf.NONCOMMERCIAL_CORES} | {"NONCOMMERCIAL.txt"}
+            gone = {"cores/" + n for n in mf.NONCOMMERCIAL_CORES} | {"NONCOMMERCIAL.txt"} | set(
+                mf.core_presets(mf.NONCOMMERCIAL_CORES))
             self.assertTrue(gone <= set(spec["with"]["files"]))
             self.assertEqual(spec["without"]["files"],
                              [f for f in spec["with"]["files"] if f not in gone and
@@ -346,6 +352,9 @@ class TestFolder(unittest.TestCase):
             self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp-standalone/PPSSPPSDL"} |
                              {"cores/" + c for c in CORES})
             self.assertEqual(os.stat(os.path.join(home, "ppsspp-standalone", "PPSSPPSDL")).st_mode & 0o777, 0o755)
+            # RetroArch's preset folder for its PPSSPP core and standalone PPSSPP's: two folders, as named, on any host.
+            self.assertTrue({"PPSSPP", "ppsspp-standalone"} <= set(os.listdir(home)))
+            self.assertEqual(os.listdir(os.path.join(home, "PPSSPP")), ["PPSSPP.glslp"])
             self.assertEqual({info.get("machine") for info in elfs.values()}, {"AArch64"})
             self.assertEqual([rel for rel in spec["files"] if "/lib/" in rel], [])
             # The builder's library set and Mesa, as its --libs stages them, with glvnd's set when PaperPlane has it
@@ -368,6 +377,64 @@ class TestFolder(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
+
+
+@unittest.skipUnless(os.path.isfile(BINARY) and all(os.path.exists(p) for p in INPUTS),
+                     "build the binary, RetroArch, its defaults, the cores and the assets first")
+class TestShaderPresets(unittest.TestCase):
+    """The games' picture: sharp-bilinear-simple through RetroArch's own preset search, for every packed core and only
+    those. RetroArch looks for <folder of retroarch.cfg>/<core name>/<core name>.glslp (after GAMES' config folder) and
+    reads its #reference lines, each relative to the file it is in (RetroArch 1.22.2 gfx/video_shader_parse.c)."""
+
+    @classmethod
+    def setUpClass(cls):
+        pack()
+        with open(os.path.join(FOLDER, "frontend.json")) as fh:
+            spec = json.load(fh)
+        with zipfile.ZipFile(os.path.join(FOLDER, "release", spec["release"]["asset"])) as z:
+            cls.zip = {n: z.read(n) for n in z.namelist() if n.endswith((".glslp", ".glsl"))}
+
+    def resolve(self, name):
+        """The preset a chain of #reference lines from name ends at (one with shader0), and its text."""
+        seen = []
+        while True:
+            self.assertIn(name, self.zip, seen)
+            seen.append(name)
+            self.assertLess(len(seen), 16, seen)  # RetroArch's SHADER_MAX_REFERENCE_DEPTH
+            text = self.zip[name].decode()
+            ref = re.search(r'^#reference "([^"]+)"$', text, re.M)
+            if not ref:
+                return name, text
+            name = os.path.normpath(os.path.join(os.path.dirname(name), ref.group(1))).replace(os.sep, "/")
+
+    def test_every_packed_core_has_its_preset_and_no_other(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import stage_packages
+        names = [stage_packages.CORE_LIBRARY_NAME[c] for c in CORES]
+        presets = sorted(n for n in self.zip if not n.startswith("shaders/") and n.endswith(".glslp"))
+        self.assertEqual(presets, sorted(f"{n}/{n}.glslp" for n in names))
+        for n in presets:
+            # One line, the shared preset: changing the shader is a change to that one file.
+            self.assertEqual(self.zip[n], b'#reference "../shaders/paperplane-default.glslp"\n', n)
+            end, text = self.resolve(n)
+            self.assertEqual(end, "shaders/interpolation/sharp-bilinear-simple.glslp", n)
+            values = dict(re.findall(r'^(\w+) = (\S+)$', text, re.M))
+            self.assertEqual(values, {"shaders": "1", "shader0": "shaders/sharp-bilinear-simple.glsl",
+                                      "filter_linear0": "true"})
+            shader = "shaders/interpolation/shaders/sharp-bilinear-simple.glsl"
+            self.assertIn(shader, self.zip)
+            self.assertIn(b"Author: rsn8887 (based on TheMaister)", self.zip[shader])
+
+    def test_retroarch_settings(self):
+        """Every chip: the shader on (retroarch.cfg), the hardware filter, integer scaling and the core's aspect as
+        before; Ports without it (retroarch-ports.cfg, read after retroarch.cfg by their RetroArch)."""
+        for overlay in (FILES, V4_OVERLAY):
+            c = cfg(os.path.join(overlay, "frontend", "paperplane", "retroarch.cfg"))
+            self.assertEqual((c["video_shader_enable"], c["auto_shaders_enable"], c["video_smooth"],
+                              c["video_scale_integer"], c["video_aspect_ratio_auto"], c["video_driver"]),
+                             ("true", "true", "false", "false", "true", "gl"), overlay)
+        ports = cfg(os.path.join(SHARED_OVERLAY, "frontend", "paperplane", "retroarch-ports.cfg"))
+        self.assertEqual(ports["video_shader_enable"], "false")
 
 
 class TestStart(unittest.TestCase):

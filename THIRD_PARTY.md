@@ -52,6 +52,7 @@ preloaded devices needs ScreenScraper's own permission.
 | Code built into RetroArch: libretro-common, BearSSL, rcheevos, glslang, SPIRV-Cross, stb, dr_libs, ibxm, libFLAC, LZMA SDK, Zstandard, libchdr, zlib | MIT, BSD-3-Clause, Apache-2.0, Zlib, public domain and others listed in each component | https://github.com/libretro/RetroArch |
 | RetroArch assets: icons and fonts | CC-BY-4.0; fonts OFL-1.1, Apache-2.0, Bitstream-Vera and M+ licences | https://github.com/libretro/retroarch-assets |
 | Joypad profiles | MIT | https://github.com/libretro/retroarch-joypad-autoconfig |
+| sharp-bilinear-simple, the games' shader (`shaders/interpolation/` in the frontend folder, from `frontend/shared/shaders/`), glsl-shaders at 69d34290, unchanged | Public domain (the shader's header) | https://github.com/libretro/glsl-shaders |
 
 ## libretro cores
 
