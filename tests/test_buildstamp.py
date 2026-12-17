@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -313,6 +314,23 @@ class TestVersions(unittest.TestCase):
             if version is not None:
                 os.environ["PP_VERSION"] = version
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_every_describe_in_scripts_is_the_commit(self):
+        # every git describe of scripts/ takes the commit as the version does (bs.DESCRIBE): --exclude=* and
+        # --abbrev=12, so no tag reaches a build or the theme kit's name
+        describe = re.compile(r"""describe["',\s]+--always""")
+        found = []
+        scripts = os.path.join(ROOT, "scripts")
+        for name in sorted(os.listdir(scripts)):
+            if name.endswith((".sh", ".py")) and os.path.isfile(os.path.join(scripts, name)):
+                with open(os.path.join(scripts, name), encoding="utf-8") as fh:
+                    found += [(f"scripts/{name}:{n}", line) for n, line in enumerate(fh, 1)
+                              if describe.search(line) and not line.lstrip().startswith("#")]
+        self.assertIn("scripts/make_theme_kit.py", {where.split(":")[0] for where, _ in found})
+        for where, line in found:
+            with self.subTest(where=where):
+                self.assertRegex(line, r"""--exclude=['"]?\*""")
+                self.assertIn("--abbrev=12", line)
 
 
 class TestFrontendFolder(Scratch):

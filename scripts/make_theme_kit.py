@@ -16,8 +16,9 @@ The zip holds one folder, paperplane-theme-kit-<version>/:
                              fonts/cellfonts.json) and their licences
   data/strings.txt           the converter's layout strings in every language (scripts/build_theme.py strings_text)
   paperplane-theme-kit.json  the version and the commit; tools/theme_preview.py takes its presence as the kit
-Files are the git-tracked ones under those paths, as they are in the working tree. Default --version: git describe
---always --dirty; default --out: out/kit/. Prints the zip's path."""
+Files are the git-tracked ones under those paths, as they are in the working tree. Default --version: the commit, as
+every build takes it (git describe --always --dirty --exclude='*' --abbrev=12: a tag never changes it); default --out:
+out/kit/. Prints the zip's path."""
 import argparse
 import hashlib
 import json
@@ -94,10 +95,10 @@ def make(version, out_dir):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--version", help="the kit's version (default: git describe --always --dirty)")
+    ap.add_argument("--version", help="the kit's version (default: the commit, as every build takes it)")
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "kit"), help="the zip's folder (default out/kit/)")
     args = ap.parse_args()
-    version = args.version or git("describe", "--always", "--dirty").strip()
+    version = args.version or git("describe", "--always", "--dirty", "--exclude=*", "--abbrev=12").strip()
     if not version or "/" in version or version.startswith("."):
         ap.error(f"--version: {version!r}")
     t0 = time.monotonic()
