@@ -806,6 +806,22 @@ msgid "Can't open theme (Damaged file)"
 msgstr ""
 
 #: src/core/ui.c
+msgid "This theme works best with labels."
+msgstr ""
+
+#: src/core/ui.c
+msgid "Use the Scraper to download them."
+msgstr ""
+
+#: src/core/ui.c
+msgid "This theme works best with box art."
+msgstr ""
+
+#: src/core/ui.c
+msgid "Use the Scraper to download it."
+msgstr ""
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr ""
 
@@ -853,6 +869,14 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "A Swap    B Cancel"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Preparing theme"
+msgstr ""
+
+#: src/core/ui.c
+msgid "A OK"
 msgstr ""
 
 #: src/core/ui.c

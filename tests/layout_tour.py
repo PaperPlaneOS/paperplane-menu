@@ -369,6 +369,44 @@ def _theme_refused(c):
     return keys + "quit\n"
 
 
+# A stand-in ppthemec for "Preparing theme": says 50 % on its progress descriptor (3, ppthemec --progress-fd), waits
+# for the frame $FAKE_THEMEC_HALF to be snapped (at most 10 s), then runs the converter.
+FAKE_THEMEC_HALF = r"""#!/bin/sh
+echo 50 >&3
+i=0; while [ ! -e "$PP_FRAMES/$FAKE_THEMEC_HALF.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done
+exec "$FAKE_THEMEC_REAL" "$@"
+"""
+
+
+@scene("theme-preparing")
+def _theme_preparing(c):
+    """Settings > Theme, Left from Hangar - List to Mint, a community theme to build: "Preparing theme" over Settings,
+    its bar and percentage at the converter's 50 %, the Theme row's hint "Preparing..." under it."""
+    few_systems(c)
+    shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), os.path.join(c.games, "PaperPlane", "themes", "mint"))
+    script_file(os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC_HALF)
+    c.env.update(PP_THEMEC=os.path.join(c.tmp, "ppthemec"), FAKE_THEMEC_REAL=THEMEC, FAKE_THEMEC_HALF="half",
+                 PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
+    c.settings("theme=hangar-list\n")
+    return OPEN + c.settings_row("theme") + "press LEFT\nwaitlog theme_prep_host pct=50\nsnap half\nquit\n"
+
+
+@scene("theme-uses")
+def _theme_uses(c):
+    """The artwork message of a theme chosen in Settings (theme.uses): Left from Hangar - List to a community theme
+    that declares box art (Mint with theme.uses = boxart), its message once it is built and its values read; then Left
+    on to Cart (labels)."""
+    few_systems(c)
+    dst = os.path.join(c.games, "PaperPlane", "themes", "boxart")
+    shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), dst)
+    with open(os.path.join(dst, "theme.txt"), "a") as fh:
+        fh.write("theme.uses = boxart\n")
+    c.env.update(PP_THEMEC=THEMEC, PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
+    c.settings("theme=hangar-list\n")
+    return (OPEN + c.settings_row("theme") + "press LEFT\nwaittheme\nsnap boxart\npress LEFT\nwaittheme\nsnap labels\n"
+            "quit\n")
+
+
 # ---- the Shelf (src/features/shelf.h) in the test theme tests/themes/shelf-test (assembled into out/ by its
 # assemble.py: drawn carts, slot and frames), with covers from the cover cache (src/features/covers.h) ----
 
@@ -1564,7 +1602,8 @@ def _settings_values(c):
                  "auto_off", "power_button",
                  "resume_game", "game_switcher", "clock", "time_zone"):
         s += one.format(kind)
-    # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Pixel: its look once its values are read.
+    # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Cart: its look once its values are
+    # read, and its artwork message (Right closes it and goes on).
     s += "press R1\n" + one.format("theme").replace("snap theme-left", "waittheme\nsnap theme-left") + "press DOWN\n" + one.format("font")
     s += "press DOWN\n"  # past Text size: Show game video
     for kind in ("game_video", "game_video_audio"):

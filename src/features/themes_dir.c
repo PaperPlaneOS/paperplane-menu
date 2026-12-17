@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -321,6 +322,7 @@ static struct job g_cur;      /* the job under way (g_phase) */
 static int g_phase;           /* 0 none, 1 checking, 2 the converter running */
 static int g_cur_stop;        /* the job under way is to end */
 static pid_t g_pid;           /* the converter, while it runs and is not reaped */
+static int g_progress;        /* its progress while it runs, percent (0 before its first line) */
 static char g_refused[PP_THEME_ID_MAX + 1];
 static int g_refused_reason;  /* enum pp_tdir_reason, of g_refused */
 #define DONE_MAX 8
@@ -403,8 +405,9 @@ static int build_current(const struct job *j)
 }
 
 /* The converter for the job, into its temporary folder: its pid, or -1 (*err the reason). Its signals at their
- * defaults and none blocked; nothing on its standard files. */
-static pid_t spawn_themec(const struct job *j, int *err)
+ * defaults and none blocked; nothing on its standard files; its progress lines into progress (a pipe's end, given it
+ * as file descriptor 3), unless that is -1. */
+static pid_t spawn_themec(const struct job *j, int progress, int *err)
 {
 	const char *bin = pp_env("PP_THEMEC", PP_TDIR_THEMEC);
 	const char *strings = pp_env("PP_THEME_STRINGS", PP_THEMES_DIR "/strings.txt");
@@ -424,6 +427,10 @@ static pid_t spawn_themec(const struct job *j, int *err)
 	}
 	argv[a++] = "--errors";
 	argv[a++] = errors;
+	if (progress >= 0) {
+		argv[a++] = "--progress-fd";
+		argv[a++] = "3";
+	}
 	argv[a++] = (char *)j->src;
 	argv[a++] = (char *)j->tmp;
 	argv[a] = NULL;
@@ -431,6 +438,7 @@ static pid_t spawn_themec(const struct job *j, int *err)
 	posix_spawnattr_t at;
 	posix_spawn_file_actions_init(&fa);
 	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
+	if (progress >= 0) posix_spawn_file_actions_adddup2(&fa, progress, 3);
 	posix_spawnattr_init(&at);
 	sigset_t none, dflt;
 	sigemptyset(&none);
@@ -463,6 +471,48 @@ static int errors_reason(const struct job *j)
 	return n > 0 ? pp_tdir_reason_of(b, (size_t)n) : TDIR_WHY_OTHER;
 }
 
+/* The converter's progress lines ("42\n", tools/themec/main.c --progress-fd) until it ends: each larger percent kept in
+ * g_progress, the UI woken. Its end is the pipe's, or, when the pipe stays quiet, the converter found ended: another
+ * program started meanwhile may hold a copy of the write end. */
+#define PROGRESS_QUIET_MS 500
+static void read_progress(const struct job *j, pid_t pid, int fd)
+{
+	char b[64];
+	size_t have = 0;
+	for (;;) {
+		struct pollfd pf = { .fd = fd, .events = POLLIN };
+		const int r = poll(&pf, 1, PROGRESS_QUIET_MS);
+		if (r < 0 && errno == EINTR) continue;
+		if (r < 0) break;
+		if (r == 0) {
+			siginfo_t si;
+			memset(&si, 0, sizeof si);
+			if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == pid) break;
+			continue;
+		}
+		ssize_t n = read(fd, b + have, sizeof b - 1 - have);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		have += (size_t)n;
+		b[have] = 0;
+		int pct = -1;
+		char *line = b, *nl;
+		while ((nl = strchr(line, '\n'))) {
+			*nl = 0;
+			pct = atoi(line);
+			line = nl + 1;
+		}
+		have = strlen(line) < sizeof b - 1 ? strlen(line) : 0; /* a part line kept; a line too long dropped */
+		memmove(b, line, have);
+		if (pct < 1) continue;
+		pthread_mutex_lock(&g_m);
+		const int more = pct > g_progress;
+		if (more) g_progress = pct > 100 ? 100 : pct;
+		pthread_mutex_unlock(&g_m);
+		if (more && j->wake) j->wake();
+	}
+}
+
 static int cur_stopped(void)
 {
 	pthread_mutex_lock(&g_m);
@@ -486,9 +536,21 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 	make_builds_dir();
 	clear_dir(j->tmp, 0); /* what a build ended part way left */
 	clear_dir(j->old, 1);
-	int err = 0;
-	pid_t pid = spawn_themec(j, &err); /* not under the lock: the UI asks about the job while the program loads */
+	int err = 0, p[2] = { -1, -1 };
+	if (pipe(p) == 0) { /* its write end above 3, so that it is never the descriptor it is given as */
+		fcntl(p[0], F_SETFD, FD_CLOEXEC);
+		const int w = fcntl(p[1], F_DUPFD_CLOEXEC, 10);
+		close(p[1]);
+		p[1] = w;
+		if (w < 0) {
+			close(p[0]);
+			p[0] = -1;
+		}
+	}
+	pid_t pid = spawn_themec(j, p[1], &err); /* not under the lock: the UI asks about the job while the program loads */
+	if (p[1] >= 0) close(p[1]);
 	if (pid < 0) {
+		if (p[0] >= 0) close(p[0]);
 		d->exit = -1000;
 		d->result = TDIR_REFUSED;
 		goto out;
@@ -496,9 +558,14 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 	pthread_mutex_lock(&g_m);
 	g_pid = pid;
 	g_phase = 2;
+	g_progress = 0;
 	if (g_cur_stop) kill(pid, SIGKILL); /* stopped while it started */
 	pthread_mutex_unlock(&g_m);
 	if (j->wake) j->wake(); /* the converter runs: "Preparing..." */
+	if (p[0] >= 0) {
+		read_progress(j, pid, p[0]);
+		close(p[0]);
+	}
 	/* Its end, not reaped yet (so its pid is not given to another process while pp_tdir_stop may signal it). */
 	siginfo_t si;
 	memset(&si, 0, sizeof si);
@@ -636,6 +703,14 @@ int pp_tdir_building(const char *id)
 {
 	pthread_mutex_lock(&g_m);
 	int r = g_phase == 2 && !g_cur_stop && !strcmp(g_cur.id, id);
+	pthread_mutex_unlock(&g_m);
+	return r;
+}
+
+int pp_tdir_progress(const char *id)
+{
+	pthread_mutex_lock(&g_m);
+	int r = g_phase == 2 && !g_cur_stop && !strcmp(g_cur.id, id) ? g_progress : -1;
 	pthread_mutex_unlock(&g_m);
 	return r;
 }

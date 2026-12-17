@@ -18,7 +18,7 @@ It shows the main screens at every screen size and lists anything the converter 
 
 Install it
 Copy the folder to GAMES/PaperPlane/themes/ on the card and choose it in Settings > Appearance > Theme. The menu
-prepares the theme for the screen the first time ("Preparing..."). If the theme cannot be opened, the Theme row
+prepares the theme for the screen the first time ("Preparing theme"). If the theme cannot be opened, the Theme row
 says why and errors.txt in the theme's folder lists each problem.
 
 Licence

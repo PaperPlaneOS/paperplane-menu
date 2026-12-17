@@ -807,6 +807,22 @@ msgid "Can't open theme (Damaged file)"
 msgstr "Falha ao abrir o tema (Arquivo danificado)"
 
 #: src/core/ui.c
+msgid "This theme works best with labels."
+msgstr "Este tema fica melhor com etiquetas."
+
+#: src/core/ui.c
+msgid "Use the Scraper to download them."
+msgstr "Use o Scraper para baixá-las."
+
+#: src/core/ui.c
+msgid "This theme works best with box art."
+msgstr "Este tema fica melhor com capas."
+
+#: src/core/ui.c
+msgid "Use the Scraper to download it."
+msgstr "Use o Scraper para baixá-las."
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "Hora automática"
 
@@ -855,6 +871,14 @@ msgstr "B Cancelar"
 #: src/core/ui.c
 msgid "A Swap    B Cancel"
 msgstr "A Trocar    B Cancelar"
+
+#: src/core/ui.c
+msgid "Preparing theme"
+msgstr "Preparando tema"
+
+#: src/core/ui.c
+msgid "A OK"
+msgstr "A OK"
 
 #: src/core/ui.c
 #, c-format

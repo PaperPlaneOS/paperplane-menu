@@ -13,10 +13,11 @@
  * Builds (pp_tdir_prepare): one thread, started at the first build, at nice 19 in the idle I/O class, takes the latest
  * request: it compares the build's stamp with the source (a stat a line), and where the build is missing or differs
  * runs ppthemec (PP_THEMEC, else /frontend/paperplane/bin/ppthemec) as a separate process, which inherits the thread's
- * priorities, for this screen's size only, into GAMES/PaperPlane/Cache/Themes/.<id>.new; a built theme is renamed into
- * place (the old build removed), a refused one leaves no build, and ppthemec writes errors.txt into the source folder
- * saying why. The UI thread never waits for it: pp_tdir_poll takes each job's end, and the thread wakes the UI through
- * the wake function (worker.h pp_worker_wake_ui) at each change. pp_tdir_stop ends a job (a game's launch, the menu's
+ * priorities, for this screen's size only, into GAMES/PaperPlane/Cache/Themes/.<id>.new, reading its progress lines
+ * from a pipe meanwhile (pp_tdir_progress); a built theme is renamed into place (the old build removed), a refused
+ * one leaves no build, and ppthemec writes errors.txt into the source folder saying why. The UI thread never waits for
+ * it: pp_tdir_poll takes each job's end, and the thread wakes the UI through the wake function (worker.h
+ * pp_worker_wake_ui) at each change and each larger percent. pp_tdir_stop ends a job (a game's launch, the menu's
  * exit): the converter is killed, its folder left for the next build to clear. */
 #ifndef PP_THEMES_DIR_H
 #define PP_THEMES_DIR_H
@@ -106,6 +107,8 @@ void pp_tdir_prepare(const char *id, int w, int h, void (*wake)(void));
 int pp_tdir_preparing(const char *id);
 /* 1 while the converter runs for the theme. */
 int pp_tdir_building(const char *id);
+/* While the converter runs for the theme: its progress, percent (0 before it says any); else -1. */
+int pp_tdir_progress(const char *id);
 /* 1 when the theme's last build this run was refused, until it is prepared again. */
 int pp_tdir_refused(const char *id);
 /* Why it was (enum pp_tdir_reason); TDIR_WHY_OTHER when it was not. */

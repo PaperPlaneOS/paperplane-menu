@@ -170,7 +170,9 @@ static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? STAR
 #define PORTS_LIST_HINTS N_("A Play    L/R Page    L2/R2 Letter")
 
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
-enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET };
+/* OV_THEME_PREP, OV_THEME_USES: the boxes of a theme chosen in Settings (theme_boxes_poll). */
+enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET, OV_THEME_PREP,
+               OV_THEME_USES };
 
 /* A dialog's title (the title font) of cols columns in width px: at steps 2 and 3, where it does not
  * fit, the step below's title font (layout.h pp_layout_line_font, provisional). */
@@ -320,6 +322,13 @@ static const char *const REFUSED_HINTS[TDIR_WHY_COUNT] = {
 	[TDIR_WHY_DAMAGED] = N_("Can't open theme (Damaged file)"),
 };
 
+/* The message of a theme chosen in Settings that declares the scraped artwork it works best with (theme.uses,
+ * themev2.h THM_USES_*): two lines. */
+static const char *const USES_LINES[THM_USES_COUNT][2] = {
+	[THM_USES_LABELS] = { N_("This theme works best with labels."), N_("Use the Scraper to download them.") },
+	[THM_USES_BOXART] = { N_("This theme works best with box art."), N_("Use the Scraper to download it.") },
+};
+
 /* Settings: every label left of the value column; the values that are always the same, whole; the
  * hints whole on their line. */
 static int settings_check(char *why, size_t whylen)
@@ -351,6 +360,15 @@ static int settings_check(char *why, size_t whylen)
 	for (size_t i = 0; i < 3; i++)
 		PP_LAYOUT_RULE(title_fits(hk_titles[i], LAY.dialog.w - 32) && line_fits(hk_lines[i], LAY.dialog.w - 32) &&
 		               pp_layout_cols_fit(hk_hints[i], (LAY.dialog.w - 32) / BODY_CW), "Settings: a Hotkeys dialog's text does not fit");
+	/* A chosen theme's boxes on the question dialog's rows (draw_theme_prep, draw_theme_uses): the title and the
+	 * percentage; each message's lines and its hint. */
+	PP_LAYOUT_RULE(title_fits(T("Preparing theme"), LAY.dialog.w - 32) && pp_layout_cols_fit("100%", (LAY.dialog.w - 32) / BODY_CW) &&
+	               LAY.files.bar_h <= LAY.lh, "Settings: the Preparing theme box's text does not fit");
+	for (int u = THM_USES_NONE + 1; u < THM_USES_COUNT; u++)
+		PP_LAYOUT_RULE(line_fits(pp_tr(USES_LINES[u][0]), LAY.dialog.w - 32) && line_fits(pp_tr(USES_LINES[u][1]), LAY.dialog.w - 32),
+		               "Settings: a theme's message does not fit");
+	PP_LAYOUT_RULE(pp_layout_cols_fit(T("A OK"), (LAY.dialog.w - 32) / BODY_CW) && 2 * LAY.dialog_row_y[1] >= LAY.dialog_row_y[2],
+	               "Settings: a theme's message does not fit");
 	char hotkey_msg[96];
 	snprintf(hotkey_msg, sizeof hotkey_msg, T("%s is the hotkey button"), "Menu");
 	const char *hk_msgs[] = { hotkey_msg, T("Set in retroarch-append.cfg"), T("Card not ready") };
@@ -1321,6 +1339,12 @@ static char g_keep[PP_THEME_ID_MAX + 4];
 /* The chosen community theme's build compared with its source: once, the first time the menu is idle after the start
  * (pp_ui_themes_idle), and again once idle after a job a game's launch ended (pp_ui_themes_stop). */
 static int g_tdir_idle_done;
+/* The boxes of a theme chosen in Settings (theme_chosen, theme_boxes_poll): "Preparing theme" while the converter
+ * builds it, until B (g_prep_want; g_prep_drawn the percent drawn); then, once its values are read, its artwork message
+ * (g_uses_want: its id, "" none; g_uses_kind the THM_USES_* shown). */
+static int g_prep_want, g_prep_drawn;
+static char g_uses_want[PP_THEME_ID_MAX + 1];
+static int g_uses_kind;
 
 /* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown; a
  * community theme refused this run too; the theme kept while a chosen community theme is prepared: g_keep); on the
@@ -1493,6 +1517,7 @@ int pp_ui_theme_settled(void)
 		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
 	if (ui.set && pp_tdir_preparing(ui.set->theme)) return 0; /* a community theme's build checked or made */
+	if (g_uses_want[0]) return 0; /* a theme chosen in Settings: whether it shows its artwork message (theme_boxes_poll) */
 	/* A theme with a pack just chosen in Settings: its pack opens at the next frame (roles_in_force); opened here so
 	 * that its values are waited for, whether or not a frame came between the key and this wait. */
 	if (ui.theme_known && ui.set && !ui.launching[0] && pack_dir() && pack_state() == CR_CLOSED) {
@@ -1637,6 +1662,8 @@ static void theme_chosen(const char *before)
 {
 	const char *id = ui.set->theme;
 	g_keep[0] = 0;
+	g_prep_want = 0;
+	snprintf(g_uses_want, sizeof g_uses_want, "%s", pp_theme_is_hangar(id) || pp_theme_absent(id) || g_on_tv ? "" : id);
 	if (pp_theme_is_builtin(id) || pp_theme_absent(id)) {
 		pp_tdir_stop();
 		return;
@@ -1644,7 +1671,23 @@ static void theme_chosen(const char *before)
 	g_tdir_idle_done = !g_on_tv;
 	if (g_on_tv) return;
 	if (strcmp(before, id)) snprintf(g_keep, sizeof g_keep, "%s", before);
+	g_prep_want = 1;
 	pp_tdir_prepare(id, pp_screen.w, pp_screen.h, pp_worker_wake_ui);
+}
+
+/* A chosen theme's boxes, in Settings: B hides "Preparing theme" (the build goes on, the Theme row's hint says so);
+ * A or B closes the artwork message; Left and Right close either and go on to the Theme row, so its values can be gone
+ * through as before. Other keys do nothing. 1: the key goes on. */
+static int theme_box_key(enum pp_btn b)
+{
+	const int row = (b == B_LEFT || b == B_RIGHT) && ui.settings_open && row_kind(SET_SEL) == SET_THEME;
+	if (ui.overlay == OV_THEME_PREP && b == B_B) g_prep_want = 0;
+	else if (!row && (ui.overlay != OV_THEME_USES || (b != B_A && b != B_B))) return 0;
+	ui.overlay = OV_NONE;
+#ifdef PP_HOST
+	pp_log_event("theme_box_host", "box=none key=%s", b == B_A ? "a" : b == B_B ? "b" : b == B_LEFT ? "left" : "right");
+#endif
+	return row;
 }
 
 static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
@@ -1825,6 +1868,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		hk_dialog_key(b);
 		return ACT_NONE;
 	}
+	if ((ui.overlay == OV_THEME_PREP || ui.overlay == OV_THEME_USES) && !theme_box_key(b)) return ACT_NONE;
 	if (pp_cap.text_menu && f_held && b == B_START) return ACT_TEXT_MENU; /* the device's fact (device_facts.h) */
 	if (b == B_POWER) {
 		if (ui.set->power_button == PWR_OFF_NOW) return ACT_POWEROFF;
@@ -3273,6 +3317,17 @@ static void draw_set_value(int y, const char *text, int selected, pp_px col)
 	}
 	pp_marquee_text(SET_VALUE_X + 2 * BODY_CW, y, cols, text + 2, n - (arrows ? 4 : 2), col, ROLE.selected_row);
 }
+/* "Preparing theme" over Settings, for the theme chosen there until B (theme_boxes_poll, theme_hint). */
+static void theme_prep_show(void)
+{
+	if (!g_prep_want || ui.overlay != OV_NONE || !ui.settings_open) return;
+	ui.overlay = OV_THEME_PREP;
+	g_prep_drawn = INT_MIN;
+#ifdef PP_HOST
+	pp_log_event("theme_box_host", "box=preparing id=%s", ui.set->theme);
+#endif
+}
+
 /* The Theme row's hint for a community theme chosen: "Preparing..." while its build is made, "Can't open theme" with
  * the converter's reason when it was refused (without one when its pack is refused, once its build has been checked
  * this run: a build missing at the start is made when the menu is idle), none otherwise. Host builds log each change
@@ -3285,6 +3340,7 @@ static const char *theme_hint(void)
 		if (pp_tdir_building(id)) {
 			hint = T("Preparing...");
 			word = "preparing";
+			theme_prep_show(); /* with the hint, from the same look at the build */
 		} else if (!pp_tdir_preparing(id) &&
 		           (pp_tdir_refused(id) || (g_tdir_idle_done && pack_state_of(pp_theme_dir(id)) == CR_REFUSED))) {
 			why = pp_tdir_refused_reason(id);
@@ -3830,6 +3886,47 @@ static void draw_question(const char *q, const char *what, const char *hints)
 	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
 }
 
+/* "Preparing theme" (OV_THEME_PREP) in the question dialog: the title, the converter's progress as a bar on the line's
+ * row and its percentage on the hints' row. */
+static void draw_theme_prep(void)
+{
+	const struct pp_rect *d = &LAY.dialog;
+	const int pct = ui.set ? pp_tdir_progress(ui.set->theme) : -1;
+#ifdef PP_HOST
+	if (pct != g_prep_drawn) pp_log_event("theme_prep_host", "pct=%d", pct);
+#endif
+	g_prep_drawn = pct;
+	const char *t = T("Preparing theme");
+	const int tn = (int)pp_text_cols(t), bw = d->w - 32, done = pct > 0 ? bw * pct / 100 : 0;
+	pp_chrome_dialog(d->x, d->y, d->w, d->h);
+	const struct pp_font *tf = title_font(tn, bw);
+	pp_text(tf, d->x + (d->w - tn * tf->w) / 2, d->y + LAY.dialog_row_y[0], t, ROLE.text);
+	const int by = d->y + LAY.dialog_row_y[1] + (LAY.lh - LAY.files.bar_h) / 2;
+	pp_fill(d->x + 16, by, bw, LAY.files.bar_h, ROLE.line);
+	pp_fill(d->x + 16, by, done, LAY.files.bar_h, ROLE.accent);
+	char p[8];
+	snprintf(p, sizeof p, "%d%%", pct > 0 ? pct : 0);
+	const int pn = (int)pp_text_cols(p);
+	pp_text(&pp_font_body, d->x + (d->w - pn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], p, ROLE.text_dim);
+}
+
+/* A chosen theme's artwork message (OV_THEME_USES) in the question dialog: its two lines a row apart, the second on
+ * the line's row, so the three rows stand evenly; its hint on the hints' row. */
+static void draw_theme_uses(void)
+{
+	const struct pp_rect *d = &LAY.dialog;
+	const char *hints = T("A OK");
+	const int pitch = LAY.dialog_row_y[2] - LAY.dialog_row_y[1], hn = (int)pp_text_cols(hints);
+	pp_chrome_dialog(d->x, d->y, d->w, d->h);
+	for (int i = 0; i < 2; i++) {
+		const char *line = pp_tr(USES_LINES[g_uses_kind][i]);
+		const int n = (int)pp_text_cols(line);
+		const struct pp_font *lf = pp_layout_line_font(n, d->w - 32);
+		pp_text(lf, d->x + (d->w - n * lf->w) / 2, d->y + LAY.dialog_row_y[1] - (1 - i) * pitch, line, ROLE.text);
+	}
+	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
+}
+
 /* The clock and the status as the moved ones show them (status: 24 bytes). */
 static struct cr_chrome moved_chrome(char *status)
 {
@@ -3985,6 +4082,8 @@ static void draw_screen(void)
 		draw_question(q, what, T("A Swap    B Cancel"));
 	}
 	if (ui.overlay == OV_HK_RESET) draw_question(T("Reset hotkeys?"), T("All hotkeys go back to their defaults."), T("A Yes     B No"));
+	if (ui.overlay == OV_THEME_PREP) draw_theme_prep();
+	if (ui.overlay == OV_THEME_USES) draw_theme_uses();
 }
 
 void pp_ui_first_frame(void)
@@ -4018,6 +4117,16 @@ void pp_ui_settings_loaded(void)
 	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open();
 	theme_open(1); /* a theme with a pack: its values read now, on the loader thread, while the card's systems are read */
 }
+/* "Preparing theme" closed: its build ended, or the converter stopped. */
+static void theme_box_close(void)
+{
+	ui.overlay = OV_NONE;
+#ifdef PP_HOST
+	pp_log_event("theme_box_host", "box=none key=none");
+#endif
+}
+
+static int theme_boxes_poll(void);
 int pp_ui_themes_poll(void)
 {
 	struct pp_tdir_done d;
@@ -4030,11 +4139,58 @@ int pp_ui_themes_poll(void)
 			pp_log_event("theme_build", "id=%s ms=%d ok=0 exit=%d why=%s", d.id, d.ms, d.exit, pp_tdir_reason_word(d.reason));
 		else if (pp_testlog && d.result == TDIR_CURRENT)
 			pp_log_event("theme_check", "id=%s ms=%d current=1", d.id, d.ms);
+		if (ui.set && !strcmp(d.id, ui.set->theme)) {
+			g_prep_want = 0;
+			if (ui.overlay == OV_THEME_PREP) theme_box_close();
+		}
 		if (!ui.set || strcmp(d.id, ui.set->theme) || d.result == TDIR_STOPPED) continue; /* another theme's, or ended */
 		g_keep[0] = 0; /* the chosen theme from the next frame: its build, or Hangar - List's look when refused */
 		if (d.result != TDIR_CURRENT && !strcmp(cr_dir(), pp_theme_dir(d.id))) cr_close(); /* the old build let go */
 	}
-	return any;
+	return theme_boxes_poll() | any;
+}
+
+/* The boxes of the theme chosen in Settings (theme_chosen): "Preparing theme" once the converter runs for it, redrawn
+ * at each larger percent; its artwork message once its values are read, when it declares one, it is in force (not
+ * refused, not on the TV) and Settings is still open. 1 when the screen changes. */
+static int theme_boxes_poll(void)
+{
+	if (!ui.set) return 0;
+	const char *id = ui.set->theme;
+	if (ui.overlay == OV_THEME_PREP) {
+		if (!pp_tdir_preparing(id)) { /* its job dropped (themes_dir.h pp_tdir_stop) */
+			g_prep_want = 0;
+			theme_box_close();
+			return 1;
+		}
+		return pp_tdir_progress(id) != g_prep_drawn;
+	}
+	if (g_prep_want && ui.overlay == OV_NONE && ui.settings_open && pp_tdir_building(id)) {
+		theme_prep_show();
+		return 1;
+	}
+	if (!g_uses_want[0]) return 0;
+	if (!ui.settings_open || strcmp(g_uses_want, id)) {
+		g_uses_want[0] = 0;
+		return 0;
+	}
+	if (ui.overlay != OV_NONE || pp_tdir_preparing(id)) return 0;
+	if (strcmp(theme_id(), id)) { /* the theme drawn before it, while it is prepared; else refused or absent */
+		if (!g_keep[0]) g_uses_want[0] = 0;
+		return 0;
+	}
+	const int st = pack_state();
+	if (st == CR_REFUSED) g_uses_want[0] = 0;
+	if (st != CR_READY) return 0;
+	g_uses_want[0] = 0;
+	const int u = cr_values()->v[THM_USES];
+	if (u <= THM_USES_NONE || u >= THM_USES_COUNT) return 0;
+	g_uses_kind = u;
+	ui.overlay = OV_THEME_USES;
+#ifdef PP_HOST
+	pp_log_event("theme_box_host", "box=uses id=%s uses=%s", id, thm_words_uses[u]);
+#endif
+	return 1;
 }
 
 int pp_ui_themes_idle_wanted(void)

@@ -807,6 +807,22 @@ msgid "Can't open theme (Damaged file)"
 msgstr "无法打开主题（文件有误）"
 
 #: src/core/ui.c
+msgid "This theme works best with labels."
+msgstr "此主题搭配标签效果最佳。"
+
+#: src/core/ui.c
+msgid "Use the Scraper to download them."
+msgstr "请使用刮削下载。"
+
+#: src/core/ui.c
+msgid "This theme works best with box art."
+msgstr "此主题搭配封面效果最佳。"
+
+#: src/core/ui.c
+msgid "Use the Scraper to download it."
+msgstr "请使用刮削下载。"
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "自动设置时间"
 
@@ -855,6 +871,14 @@ msgstr "B 取消"
 #: src/core/ui.c
 msgid "A Swap    B Cancel"
 msgstr "A 交换    B 取消"
+
+#: src/core/ui.c
+msgid "Preparing theme"
+msgstr "正在准备主题"
+
+#: src/core/ui.c
+msgid "A OK"
+msgstr "A 确定"
 
 #: src/core/ui.c
 #, c-format

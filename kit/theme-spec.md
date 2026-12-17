@@ -844,8 +844,8 @@ What the handheld's Settings > Appearance > Theme row says:
 | (none: the converter crashed) | Can't open theme (Damaged file) | The converter stopped on a file it could not read safely (a damaged picture or font). |
 <!-- end of generated (reasons) -->
 
-While the theme is being built for the screen, the row says "Preparing...". A refused theme leaves the menu's own
-look on screen.
+While the theme is being built for the screen, a box says "Preparing theme" with its progress (B hides it) and the row
+says "Preparing...". A refused theme leaves the menu's own look on screen.
 
 ## 14. Licence and credits
 

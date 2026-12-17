@@ -2304,11 +2304,13 @@ class TestIconsGridAndAccents(Base):
 
     def test_without_the_theme_s_folder_settings_offers_the_two_hangar_values(self):
         """A build without the carousel themes (no folders) leaves them out of Settings > Theme: Left from Hangar - List
-        goes round to Hangar - Grid, not to Cart. With the folders, Cart is the last value."""
-        theme_up = "waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaitlog settings_saved\nquit\n"
-        for folder, want in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n"), (THEMES_DIR, "theme=cart\n")):
+        goes round to Hangar - Grid, not to Cart. With the folders, Cart is the last value (its artwork message closed
+        first)."""
+        theme_up = "waitall\npress START\npress R1\n" + "press LEFT\nwaittheme\n{}press B\nwaitlog settings_saved\nquit\n"
+        for folder, want, closed in ((os.path.join(self.tmp, "none"), "theme=hangar-grid\n", ""),
+                                     (THEMES_DIR, "theme=cart\n", "press A\n")):
             settings_file(self.games, "theme=hangar-list\n")
-            r = self.menu.go(theme_up, env={"PP_THEMES_DIR": folder})
+            r = self.menu.go(theme_up.format(closed), env={"PP_THEMES_DIR": folder})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
                 self.assertIn(want, fh.read(), folder)
@@ -8736,9 +8738,9 @@ class TestTheme(Base):
         self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
         hangar = self.pixels("list")
         settings_file(self.games, "theme=pixel\n")
-        name_face = 37 + 1  # THM_FONT_FACE + TR_HOME_NAME (src/features/themev2.h enum thm_v, enum thm_trole)
+        name_face = 38 + 1  # THM_FONT_FACE + TR_HOME_NAME (src/features/themev2.h enum thm_v, enum thm_trole)
         cases = {"no such face": lambda b: self.with_value(b, name_face, 8),
-                 "a move too long": lambda b: self.with_value(b, 32, 99999)}  # THM_MOVE_MS
+                 "a move too long": lambda b: self.with_value(b, 33, 99999)}  # THM_MOVE_MS
         for name, change in cases.items():
             d = self.bad_theme(change, "pixel")
             r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
@@ -8795,7 +8797,7 @@ class TestTheme(Base):
     def test_pixel_title_font_and_its_fallback(self):
         """Pixel's titles in its title font (font.title_bar); a title with a character the font lacks (Chinese), and a
         pack without the font, in the menu's own title font, as a theme with no title font draws them."""
-        title_face = 37  # THM_FONT_FACE + TR_TITLE_BAR (src/features/themev2.h enum thm_v, enum thm_trole)
+        title_face = 38  # THM_FONT_FACE + TR_TITLE_BAR (src/features/themev2.h enum thm_v, enum thm_trole)
         no_face = self.pack_variant("no-face", lambda b: self.with_value(b, title_face, 0))
         no_font = self.pack_variant("no-font", lambda b: b.replace(b"font/title-37\0", b"font/titlx-37\0", 1))
 
@@ -8810,6 +8812,28 @@ class TestTheme(Base):
         self.assertEqual(own[46 * 720 * 4:], menu_font[46 * 720 * 4:])  # the title alone differs
         self.assertEqual(settings(no_font), menu_font)
         self.assertEqual(settings(THEMES_DIR, "zh"), settings(no_face, "zh"))
+
+    def test_a_theme_chosen_in_settings_says_the_artwork_it_works_best_with(self):
+        """Settings > Theme: a theme that declares the scraped artwork it works best with (theme.uses: Cart, labels) says
+        so in a box over Settings once its values are read, each time it is chosen; A or B closes it, Left or Right
+        closes it and goes on along the Theme row, other keys do nothing. Pixel declares none: no box."""
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go("waitall\nwaitbattery\npress START\npress R1\nsnap row\npress LEFT\nwaittheme\nsnap message\n"
+                    "press DOWN\npress START\nsnap still\npress A\nsnap closed\npress LEFT\nwaittheme\nsnap pixel\n"
+                    "press RIGHT\nwaittheme\nsnap again\npress LEFT\nwaittheme\nsnap pixel2\npress RIGHT\nwaittheme\n"
+                    "press B\nsnap closed-b\npress B\nsnap home\nquit\n")
+        boxes = re.findall(r" theme_box_host (.*)", r.stdout)
+        self.assertEqual(boxes, ["box=uses id=cart uses=labels", "box=none key=a", "box=uses id=cart uses=labels",
+                                 "box=none key=left", "box=uses id=cart uses=labels", "box=none key=b"])
+        self.assertEqual(self.pixels("still"), self.pixels("message"))  # Down and Start do nothing
+        self.assertNotEqual(self.pixels("message"), self.pixels("closed"))
+        self.assertEqual(self.pixels("again"), self.pixels("message"))
+        self.assertEqual(self.pixels("pixel2"), self.pixels("pixel"))
+        self.assertEqual(self.pixels("closed-b"), self.pixels("closed"))
+        self.assertNotEqual(self.pixels("home"), self.pixels("closed"))  # B again leaves Settings
+        self.keep("message", "theme-uses-01-cart")
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ntheme=cart\n", fh.read())
 
     def test_theme_setting_changes_and_is_saved(self):
         settings_file(self.games, "theme=hangar-grid\n")
@@ -8861,7 +8885,8 @@ class TestTheme(Base):
         on the R36S and the RG SP). test_a_fade_ends_on_a_whole_frame_however_late: the same with the menu stalled
         through the fade."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        # Left: Cart, its artwork message up once its values are read (waittheme), A closing it.
+        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\nwaittheme\npress A\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
@@ -8879,7 +8904,8 @@ class TestTheme(Base):
         150 ms fade. The fade still ends on a frame of its own, every picture whole, so it has its run and line (the
         frames before the stop, if any, are its too)."""
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
+        # Left: Cart, its artwork message up once its values are read (waittheme), A closing it.
+        r = self.go("waitall\npress START\npress R1\n" + "press LEFT\nwaittheme\npress A\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
                     "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
@@ -8927,7 +8953,8 @@ class TestTheme(Base):
 THEMEC = os.environ.get("PP_THEMEC_BIN", os.path.join(ROOT, "out", "themec", "ppthemec"))
 THEMEC_SOURCES = os.path.join(HERE, "themec", "sources")  # tests/test_themec.py's theme sources
 # A stand-in ppthemec: records its arguments (one a line, a run after another), waits for the frame $FAKE_THEMEC_HOLD to
-# be snapped (if set; at most 10 s), then runs the real converter with them.
+# be snapped (if set; at most 10 s), with $FAKE_THEMEC_HALF says 50 % on its progress descriptor (3) and waits for that
+# frame the same way, then runs the real converter with them.
 FAKE_THEMEC = r"""#!/bin/sh
 printf '%s\n' "$@" >> "$PAPERPLANE_RUN/themec-args"
 echo "--" >> "$PAPERPLANE_RUN/themec-args"
@@ -8936,6 +8963,10 @@ if [ -n "$FAKE_THEMEC_HOLD" ]; then
 fi
 if [ -n "$FAKE_THEMEC_SIGNAL" ]; then
   for a in "$@"; do case $a in */"$FAKE_THEMEC_SIGNAL") kill -s SEGV $$ ;; esac; done
+fi
+if [ -n "$FAKE_THEMEC_HALF" ]; then
+  echo 50 >&3
+  i=0; while [ ! -e "$PP_FRAMES/$FAKE_THEMEC_HALF.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done
 fi
 exec "$FAKE_THEMEC_REAL" "$@"
 """
@@ -9007,7 +9038,7 @@ class TestCommunityThemes(Base):
         # Built for this screen only, with the stamp and the copies; its temporary folder renamed into place.
         src = os.path.join(self.themes, "mint")
         self.assertEqual(self.themec_runs(), [["--size", "720x540", "--stamp", "--copy-texts", "--errors",
-                                               os.path.join(src, "errors.txt"), src,
+                                               os.path.join(src, "errors.txt"), "--progress-fd", "3", src,
                                                os.path.join(self.builds, ".mint.new")]])
         self.assertEqual(sorted(os.listdir(self.builds)), ["mint"])
         self.assertEqual(sorted(os.listdir(os.path.join(self.builds, "mint"))), ["720x540.pack", "stamp", "theme.txt"])
@@ -9031,6 +9062,54 @@ class TestCommunityThemes(Base):
         events = [ln.split()[1] for ln in r.stdout.splitlines() if len(ln.split()) > 1]
         self.assertGreater(events.index("theme_check"), events.index("first_frame"))
         self.assertGreater(events.index("artbook_pack"), events.index("settings_loaded"))  # its pack, after the settings
+
+    def at(self, name, x, y):
+        p = self.pixels(name)
+        return tuple(p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3])
+
+    def test_preparing_theme_shows_its_progress_then_the_artwork_message(self):
+        """While the converter builds a theme chosen in Settings, "Preparing theme" over Settings: its bar and percentage
+        from the converter's progress lines (50 % here, said by the stand-in). Built, the box closes; the theme declares
+        theme.uses = labels, so its artwork message follows once its values are read; A closes it."""
+        self.add("mint")
+        with open(os.path.join(self.themes, "mint", "theme.txt"), "a") as fh:
+            fh.write("theme.uses = labels\n")
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_box_host box=preparing\nsnap preparing\n"
+                    "waitlog theme_prep_host pct=50\nsnap half\nwaitlog theme_build\nwaittheme\nsnap message\npress A\n"
+                    "snap built\nquit\n", env={"FAKE_THEMEC_HOLD": "preparing", "FAKE_THEMEC_HALF": "half"})
+        self.keep("half", "theme-community-04-preparing-half")
+        self.keep("message", "theme-community-05-uses")
+        self.assertRegex(r.stdout, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        self.assertEqual(re.findall(r" theme_box_host (.*)", r.stdout), ["box=preparing id=mint", "box=none key=none",
+                                                                          "box=uses id=mint uses=labels", "box=none key=a"])
+        self.assertEqual(re.findall(r" theme_prep_host pct=(\d+)", r.stdout)[:2], ["0", "50"])
+        # The bar on the question dialog's middle row (the dialog at 100, 203, 520 x 150 at 720x540; the bar 488 x 16 px
+        # from x 116, y 269): empty, then filled half way.
+        bar_y = 277
+        self.assertEqual(self.at("preparing", 121, bar_y), self.at("preparing", 599, bar_y))
+        self.assertNotEqual(self.at("half", 121, bar_y), self.at("half", 599, bar_y))
+        self.assertEqual(self.at("half", 121, bar_y), self.at("half", 116 + 240, bar_y))
+        self.assertEqual(self.at("half", 599, bar_y), self.at("preparing", 599, bar_y))
+        self.assertNotEqual(self.pixels("message"), self.pixels("built"))
+        self.assertGreater(share(self.pixels("built"), 0x0F1F1A), 0.5)
+
+    def test_b_hides_preparing_theme_and_the_build_goes_on(self):
+        """B on "Preparing theme" hides it: the build goes on, the Theme row's hint still says "Preparing...", and the
+        box does not come back; the theme then draws as usual."""
+        self.add("mint")
+        settings_file(self.games, "theme=hangar-list\n")
+        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_box_host box=preparing\nsnap box\npress B\nsnap hidden\n"
+                    "waitlog theme_build\nwaittheme\nsnap built\npress B\nwaittheme\nsnap home\nquit\n",
+                    env={"FAKE_THEMEC_HOLD": "hidden"})
+        self.assertEqual(re.findall(r" theme_box_host (.*)", r.stdout), ["box=preparing id=mint", "box=none key=b"])
+        hints = re.findall(r" theme_hint_host hint=(\w+)", r.stdout)
+        self.assertEqual((hints[-2:], hints.count("preparing")), (["preparing", "none"], 1))
+        self.assertNotEqual(self.pixels("box"), self.pixels("hidden"))
+        self.assertGreater(share(self.pixels("hidden"), CHARCOAL), 0.5)  # the old theme's look meanwhile
+        self.assertGreater(share(self.pixels("built"), 0x0F1F1A), 0.5)
+        self.assertGreater(share(self.pixels("home"), 0x0F1F1A), 0.5)
+        self.keep("box", "theme-community-01b-preparing-box")
 
     def test_a_refused_theme_says_so_and_draws_hangar_list(self):
         self.add("format3", "newer")  # format 3: "needs a newer PaperPlane"
@@ -9136,7 +9215,8 @@ class TestCommunityThemes(Base):
     def test_a_game_launch_ends_a_build_and_it_runs_again_when_idle(self):
         self.add("mint")
         settings_file(self.games, "theme=hangar-list\n")
-        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_hint_host hint=preparing\npress B\npress A\nwait\npress A\n"
+        # B hides "Preparing theme", B again leaves Settings.
+        r = self.go(self.THEME_ROW + "press LEFT\nwaitlog theme_hint_host hint=preparing\npress B\npress B\npress A\nwait\npress A\n"
                     "waitlog menu_back\nidle 5\nwaitlog theme_build\nwaittheme\nsnap home\nquit\n",
                     env={"FAKE_THEMEC_HOLD": "never", "PP_FAKE_IDLE": "1"})
         out = r.stdout

@@ -285,8 +285,8 @@ What the handheld's Settings > Appearance > Theme row says:
 
 <!-- generate: reasons -->
 
-While the theme is being built for the screen, the row says "Preparing...". A refused theme leaves the menu's own
-look on screen.
+While the theme is being built for the screen, a box says "Preparing theme" with its progress (B hides it) and the row
+says "Preparing...". A refused theme leaves the menu's own look on screen.
 
 ## 14. Licence and credits
 
