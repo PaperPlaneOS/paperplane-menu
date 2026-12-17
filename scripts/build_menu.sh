@@ -6,7 +6,8 @@
 # once into out/device/ and copied to the H700's folder, out/device-h700/ (the names the scripts read; the binaries
 # take any screen size), so both chips' frontend folders carry the same files. PLATFORM changes nothing here (kept for
 # the callers).
-# PP_VERSION: the version the binary reports (default git describe), as scripts/build_media.sh. No network.
+# PP_VERSION: the version the binary reports (default: the commit's hash and -dirty, never a tag name, so a release's
+# tag changes no built byte; as scripts/build_media.sh and the Makefile). No network.
 # Both copies get their stamp (scripts/buildstamp.py): what they were built from, checked before they are packed.
 # PAPERPLANE_BASE: the PaperPlane checkout (its build SDKs; default ../paperplane).
 set -eu
@@ -19,7 +20,7 @@ cd "$(dirname "$0")/.."
 PAPERPLANE_BASE=$BASE python3 -I scripts/gen_device_facts.py --check
 IMG=$(sdk_image musl menu)
 python3 -I scripts/ss_key.py header out/gen/ss_key.h
-ver=${PP_VERSION:-$(git describe --always --dirty 2>/dev/null || echo unknown)}
+ver=${PP_VERSION:-$(git describe --always --dirty --exclude='*' --abbrev=12 2>/dev/null || echo unknown)}
 PAPERPLANE_BASE=$BASE PP_VERSION=$ver python3 -I scripts/buildstamp.py start menu
 docker run --rm --name pp-menu-build-menu --platform linux/arm64 --network none -v "$PWD":/w -w /w "$IMG" \
   make device themec-device scrape-device PP_VERSION="$ver" PLATFORM=rk3326

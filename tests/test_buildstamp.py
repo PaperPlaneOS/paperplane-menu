@@ -275,6 +275,45 @@ class TestVersions(unittest.TestCase):
     def test_a_dirty_build_does_not_pass_as_a_clean_one(self):
         self.assertTrue(bs.skew([("pp-menu", "a", program("788b483-dirty"))], "788b483"))
 
+    def test_the_version_is_the_commit_and_never_a_tag(self):
+        # a scratch repository: the version is the commit's 12-digit hash, the same with tags on it (a release's tag
+        # changes no built byte), and -dirty with a tracked file changed
+        tmp = tempfile.mkdtemp(prefix="pp-buildstamp-git-")
+        saved = (bs.ROOT, bs._version, os.environ.pop("PP_VERSION", None))
+        try:
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t",
+                       GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+            def git(*args):
+                return subprocess.run(["git", "-C", tmp, *args], env=env, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            git("init", "-q")
+            with open(os.path.join(tmp, "a.c"), "w") as fh:
+                fh.write("int a;\n")
+            git("add", "a.c")
+            git("commit", "-q", "-m", "a")
+            head = git("rev-parse", "HEAD")
+            bs.ROOT = tmp
+            seen = []
+            for step in ("none", "annotated", "light"):
+                if step == "annotated":
+                    git("tag", "-a", "v1.0.0", "-m", "1.0.0")
+                elif step == "light":
+                    git("tag", "v1.0.1")
+                bs._version = None
+                seen.append(bs.version())
+            self.assertEqual(seen, [head[:12]] * 3)
+            with open(os.path.join(tmp, "a.c"), "a") as fh:
+                fh.write("int b;\n")
+            bs._version = None
+            self.assertEqual(bs.version(), head[:12] + "-dirty")
+        finally:
+            bs.ROOT, bs._version, version = saved
+            if version is not None:
+                os.environ["PP_VERSION"] = version
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class TestFrontendFolder(Scratch):
     OPTIONS = {"platform": "h700", "device": "rg40xxh", "no_assets": False, "no_art_book_next": False,

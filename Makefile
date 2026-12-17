@@ -121,9 +121,10 @@ INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/c
   -Isrc/chip/h700 -Isrc/scrape
 
 WARN = -Wall -Wextra -Wno-unused-parameter
-# The commit the menu is built from, shown in Settings and logged. scripts/build_menu.sh
-# passes it, since the build container has no git.
-PP_VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+# The commit the menu is built from, shown in Settings and logged: its hash (12 digits) and -dirty, never a tag
+# name, so tagging a release changes no built byte. scripts/build_menu.sh passes it, since the build container has no
+# git.
+PP_VERSION ?= $(shell git describe --always --dirty --exclude='*' --abbrev=12 2>/dev/null || echo unknown)
 VER = -DPP_VERSION='"$(PP_VERSION)"'
 # Every file the theme converter is built from (its rule is below). Defined here, before the first rule that
 # lists them: make expands a rule's prerequisites as it reads the rule, so the host and unit builds see them.

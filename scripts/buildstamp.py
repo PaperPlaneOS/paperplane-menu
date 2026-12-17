@@ -28,7 +28,8 @@ directly and never takes the Docker lock: the caller holds it (lockf around tool
 build), and a second lockf on the same file from a child process would wait forever.
 
 Versions: each program embeds the version it is built from (src/core/version.h: "pp-version=" then PP_VERSION). The
-build's version is PP_VERSION when set, otherwise `git describe --always --dirty` of this tree, as the build scripts
+build's version is PP_VERSION when set, otherwise `git describe --always --dirty --exclude='*' --abbrev=12` of this
+tree (the commit's hash and -dirty, never a tag name, so a release's tag changes no built byte), as the build scripts
 pass it. Packing refuses a program whose embedded version is not the tree's, so every program packed together comes
 from one tree. A tree with uncommitted changes gives "<commit>-dirty", which does not tell two dirty states apart: for
 those the fingerprints decide (each names every input file's content), and the version check only keeps a dirty build
@@ -152,16 +153,19 @@ def tree(rels, root=None):
     return out
 
 
+# The version's command: the commit's hash (12 digits) and -dirty; --exclude='*' matches every tag, so none is named.
+# The build scripts and the Makefile run the same.
+DESCRIBE = ("describe", "--always", "--dirty", "--exclude=*", "--abbrev=12")
 _version = None
 
 
 def version():
-    """The version a build here embeds: PP_VERSION, otherwise `git describe --always --dirty` (the build scripts')."""
+    """The version a build here embeds: PP_VERSION, otherwise the tree's DESCRIBE (the build scripts')."""
     global _version
     if os.environ.get("PP_VERSION"):
         return os.environ["PP_VERSION"]
     if _version is None:
-        r = subprocess.run(["git", "-C", ROOT, "describe", "--always", "--dirty"], capture_output=True, text=True)
+        r = subprocess.run(["git", "-C", ROOT, *DESCRIBE], capture_output=True, text=True)
         _version = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else "unknown"
     return _version
 

@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 PLATFORM=${PLATFORM:-rk3326}
 . scripts/sdk_env.sh
 IMG=$(sdk_image musl media)
-ver=${PP_VERSION:-$(git describe --always --dirty 2>/dev/null || echo unknown)}
+# The version pp-media reports: the commit's hash and -dirty, never a tag name (scripts/build_menu.sh).
+ver=${PP_VERSION:-$(git describe --always --dirty --exclude='*' --abbrev=12 2>/dev/null || echo unknown)}
 ff=$(python3 -I -c 'import json;print(json.load(open("third_party/pins.json"))["sources"]["ffmpeg"]["archive"])')
 ta=$(python3 -I -c 'import json;print(json.load(open("third_party/pins.json"))["sources"]["tinyalsa"]["archive"])')
 PAPERPLANE_BASE=$BASE PP_VERSION=$ver python3 -I scripts/buildstamp.py start "media-$PLATFORM"
