@@ -2,9 +2,15 @@
 
 What changed in the PaperPlane menu, newest first.
 
+The menu is released with PaperPlane and takes its version: a release's heading is `## MAJOR.MINOR.PATCH (YYYY-MM-DD)`
+and its tag `vMAJOR.MINOR.PATCH`, in this repository and PaperPlane's. Changes not yet in a release are under
+Unreleased.
+
 ## Unreleased
 
 ### Changed
+- **Version:** each program reports its commit's 12-digit hash (and -dirty), never a tag name, so tagging a release
+  changes no built byte.
 - **Licence:** the menu and its media helper are now GPL-3.0-or-later (they were GPL-2.0-only).
 
 ### Added
@@ -24,6 +30,9 @@ What changed in the PaperPlane menu, newest first.
   the theme picker, each in its own name; Settings > General > Language changes it at once. English reads nothing
   extra at start; another language reads one small catalogue (`/frontend/paperplane/lang/<code>.mo`) before the first
   screen with text. Game, file, folder and system names and button names stay as they are.
+- **Update channel:** Settings > General > Update channel, Stable (the default) or Beta, on devices with Wi-Fi: which
+  updates the check over the network offers. On Beta the Update screen's title reads "Update · Beta". A device never
+  installs an older version, so back on Stable it keeps its version until Stable has a newer one.
 - **Update:** Settings > Update installs a new PaperPlane from an update file in `GAMES/Update`, with its progress,
   then restarts; the next start says whether it was installed. About shows PaperPlane's version. With Wi-Fi, Check
   for updates (X) looks for a newer PaperPlane online, and Download (A) brings it to `GAMES/Update` with its
