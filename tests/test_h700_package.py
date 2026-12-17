@@ -89,6 +89,15 @@ class TestFolder(unittest.TestCase):
         with open(os.path.join(FOLDER, "frontend.json")) as fh:
             cls.spec = json.load(fh)
 
+    def test_no_two_names_differ_only_in_case(self):
+        """PaperPlane's builder stages the root on the build host, which may take two names that differ only in case as
+        one: the packer refuses them (make_frontend.case_clashes), and the folder has none."""
+        import make_frontend as mf
+        self.assertEqual(mf.case_clashes(["frontend/paperplane/ppsspp/PPSSPPSDL", "frontend/paperplane/PPSSPP/a.glslp",
+                                          "frontend/paperplane/cores/x.so"]),
+                         ["frontend/paperplane/ppsspp and frontend/paperplane/PPSSPP"])
+        self.assertEqual(mf.case_clashes([mf.ROOT_PATH.lstrip("/") + "/" + f for f in self.spec["files"]]), [])
+
     def test_what_it_holds(self):
         s = self.spec
         self.assertEqual(s["name"], "paperplane")
@@ -106,7 +115,7 @@ class TestFolder(unittest.TestCase):
         themes = [f for f in rest if f.startswith(("themes/cart/", "themes/art-book-next/", "themes/pixel/"))]
         self.assertEqual(themes, [f for t in ("cart", "art-book-next", "pixel") for f in themes if f.startswith(f"themes/{t}/")])
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
-        standalone = [f for f in rest if f.startswith("ppsspp/")]
+        standalone = [f for f in rest if f.startswith("ppsspp-standalone/")]
         # The Chinese glyphs and their licence (src/core/cjk.h), then each cell font and its licence (src/core/cellfont.h),
         # after the assets. The theme picker's previews at the RG
         # SP's 720x480 (scripts/build_previews.py SCREENS), after the note, then the menu's catalogues (src/core/lang.h
@@ -120,11 +129,11 @@ class TestFolder(unittest.TestCase):
                         rest[:3])
         for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
                   "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
-            self.assertIn("ppsspp/" + f, standalone)
+            self.assertIn("ppsspp-standalone/" + f, standalone)
         # What the libretro core's system files have is read from there (its patch 0002), never packed twice; no web
         # debugger or upload page, no VR list, no controller database of its own.
         for f in standalone:
-            self.assertFalse(re.match(r"ppsspp/assets/(compat\.ini|knownfuncs\.ini|langregion\.ini|ppge_atlas\.|redump\.csv|"
+            self.assertFalse(re.match(r"ppsspp-standalone/assets/(compat\.ini|knownfuncs\.ini|langregion\.ini|ppge_atlas\.|redump\.csv|"
                                       r"infra-dns\.json|adhoc-servers\.json|lang/|flash0/|debugger/|upload/|compatvr\.ini|"
                                       r"gamecontrollerdb\.txt)", f), f)
         for f in ("compat.ini", "ppge_atlas.zim", "flash0/font/ltn0.pgf", "lang/en_US.ini", "LICENSE.TXT"):
@@ -177,7 +186,7 @@ class TestFolder(unittest.TestCase):
             with open(os.path.join(ROOT, "out", "h700-retroarch", "retroarch"), "rb") as ra:
                 self.assertEqual(z.read("retroarch"), ra.read())
             for name in s["files"]:
-                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp/PPSSPPSDL") else 0o644
+                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp-standalone/PPSSPPSDL") else 0o644
                 self.assertEqual((z.getinfo(name).external_attr >> 16) & 0o777, mode, name)
 
     def test_its_elfs_link_against_paperplanes_libraries_and_mesa(self):
@@ -334,9 +343,9 @@ class TestFolder(unittest.TestCase):
             home = os.path.join(stage, spec["root_path"].lstrip("/"))
             elfs = {rel: elf_deps.parse_file(os.path.join(home, rel)) for rel in spec["files"]}
             elfs = {rel: info for rel, info in elfs.items() if info is not None}
-            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp/PPSSPPSDL"} |
+            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp-standalone/PPSSPPSDL"} |
                              {"cores/" + c for c in CORES})
-            self.assertEqual(os.stat(os.path.join(home, "ppsspp", "PPSSPPSDL")).st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(os.path.join(home, "ppsspp-standalone", "PPSSPPSDL")).st_mode & 0o777, 0o755)
             self.assertEqual({info.get("machine") for info in elfs.values()}, {"AArch64"})
             self.assertEqual([rel for rel in spec["files"] if "/lib/" in rel], [])
             # The builder's library set and Mesa, as its --libs stages them, with glvnd's set when PaperPlane has it

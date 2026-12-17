@@ -33,7 +33,7 @@ REFS = [p for p in (os.environ.get("GAMES_LIBS"), os.environ.get("MESA_INSTALL")
                     os.environ.get("GLVND_DIR") and os.path.join(os.environ["GLVND_DIR"], "root")) if p]
 LIB_DIRS = ("lib/aarch64-linux-gnu", "usr/lib/aarch64-linux-gnu", "lib", "usr/lib")
 INTERP = "/lib/ld-linux-aarch64.so.1"
-EXECUTABLE = ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp/PPSSPPSDL")  # and standalone PPSSPP (make_frontend.py)
+EXECUTABLE = ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp-standalone/PPSSPPSDL")  # and standalone PPSSPP (make_frontend.py)
 
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
 DT_NEEDED, DT_STRTAB, DT_SONAME, DT_RPATH, DT_RUNPATH = 1, 5, 14, 15, 29

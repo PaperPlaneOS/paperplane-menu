@@ -43,9 +43,11 @@ CORE_PACKAGE = dict(CORES)
 SYSTEM_FILES = {"ppsspp_libretro.so": "ppsspp-system.tar"}
 SYSTEM_OUT = {"rk3326": "out/system-files", "h700": "out/h700-system-files"}
 # A system's standalone emulator, by the core of that system: its package and its archive, staged into the chip's
-# STANDALONE_OUT, whose files the packer puts under its folder (ppsspp/: /frontend/paperplane/ppsspp on the image; the
-# menu's src/features/psp_sa.h). The program in it is executable.
-STANDALONE = {"ppsspp_libretro.so": ("ppsspp-standalone", "ppsspp-standalone.tar", "ppsspp/", "ppsspp/PPSSPPSDL")}
+# STANDALONE_OUT, whose files the packer puts under its folder (ppsspp-standalone/: /frontend/paperplane/ppsspp-standalone
+# on the image; the menu's src/features/psp_sa.h). The program in it is executable. Not ppsspp/: RetroArch's PPSSPP core
+# has its preset folder PPSSPP/ beside it (make_frontend.py), the same name to a case-insensitive build host.
+STANDALONE = {"ppsspp_libretro.so": ("ppsspp-standalone", "ppsspp-standalone.tar", "ppsspp-standalone/",
+                                    "ppsspp-standalone/PPSSPPSDL")}
 STANDALONE_OUT = {"rk3326": "out/standalone", "h700": "out/h700-standalone"}
 
 

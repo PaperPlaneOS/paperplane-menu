@@ -5,8 +5,8 @@ python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu, the media helper, the theme converter (bin/ppthemec) and the scraper (bin/pp-scrape; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
 (src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
-emulators (PPSSPP's, under ppsspp/), RetroArch's assets, the built-in themes' files and the converter's strings
-(themes/strings.txt). The overlay: the files rendered from frontend/templates with the chip's values
+emulators (PPSSPP's, under ppsspp-standalone/), RetroArch's assets, the built-in themes' files and the converter's
+strings (themes/strings.txt). The overlay: the files rendered from frontend/templates with the chip's values
 (scripts/render_frontend.py), the chip's own files (frontend/h700/overlay: the H700's controller profiles) and those
 every chip takes from frontend/shared/overlay (SHARED). Beside them games-readme.txt and frontend.json. No libraries,
 Mesa or kernel modules: PaperPlane's builder stages those. RetroArch and the cores are PaperPlane's packages, staged into
@@ -74,6 +74,23 @@ OTHER_DIRS = ["Bios", "Saves", "States", "Screenshots", "PaperPlane", "PaperPlan
 def game_dirs(chip):
     """The GAMES skeleton: Roms and the chip's system folders (the menu makes any that are missing at its start too)."""
     return ["Roms"] + ["Roms/" + d for d in chip_systems(chip)] + OTHER_DIRS
+
+
+ROOT_PATH = "/frontend/paperplane"  # where the zip's files go on the root (frontend.json root_path)
+
+
+def case_clashes(paths):
+    """The files and folders of paths (on the root) whose names differ only in case: PaperPlane's builder stages the
+    root on the build host, where they would be one, before it makes the case-sensitive ext4 image."""
+    seen, clash = {}, set()
+    for path in paths:
+        parts = path.replace(os.sep, "/").split("/")
+        for i in range(1, len(parts) + 1):
+            name = "/".join(parts[:i])
+            first = seen.setdefault(name.lower(), name)
+            if first != name:
+                clash.add(f"{first} and {name}")
+    return sorted(clash)
 
 
 # The overlay files every chip's folder has, kept in frontend/shared/overlay (PaperPlane's
@@ -387,7 +404,8 @@ def pack(chip, args, cfg=None, pins=None):
                     fail(f"{path}: {m.name}: not a plain file in a folder of its own")
                 made["system/" + m.name] = t.extractfile(m).read()
     # A system's standalone emulator (stage_packages.STANDALONE: PPSSPP's), from its archive as its lock says, under its
-    # folder (ppsspp/: /frontend/paperplane/ppsspp, the menu's psp_sa.h). Plain files only; its program executable.
+    # folder (ppsspp-standalone/: /frontend/paperplane/ppsspp-standalone, the menu's psp_sa.h). Plain files only; its
+    # program executable.
     for rel, folder, program in stage_packages.standalone_archives(chip):
         path, key = os.path.join(ROOT, rel), "standalone/" + os.path.basename(rel)
         if not os.path.isfile(path):
@@ -416,6 +434,14 @@ def pack(chip, args, cfg=None, pins=None):
     for rel in SHARED + [r[len("overlay/"):] for r in rendered if r.startswith("overlay/")]:
         if overlay_src and os.path.exists(os.path.join(overlay_src, rel)):
             fail(f"{c['overlay']}/{rel}: a shared or rendered overlay file has a copy of its own")
+    own = []
+    if overlay_src:
+        for d, _, names in os.walk(overlay_src):
+            own += [os.path.relpath(os.path.join(d, n), overlay_src) for n in names if n not in buildstamp.SKIP]
+    clash = case_clashes([ROOT_PATH.lstrip("/") + "/" + n for n in list(files) + list(made)] + SHARED + own +
+                         [r[len("overlay/"):] for r in rendered if r.startswith("overlay/")])
+    if clash:
+        fail(f"names that differ only in case, one name to a case-insensitive build host: {'; '.join(clash)}")
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, "release"))
@@ -466,7 +492,7 @@ def pack(chip, args, cfg=None, pins=None):
         "overlay": "overlay",
         "release": {"asset": c["zip"], "cache_path": "release/" + c["zip"], "sha256": digest},
         "zip_prefix": "",
-        "root_path": "/frontend/paperplane",
+        "root_path": ROOT_PATH,
         "files": list(files) + list(made),
         "game_partition_dirs": game_dirs(chip),
         # Every suspend calls PaperPlane's ppwifi suspend first and resume after (src/core/main.c suspend_cycle), so

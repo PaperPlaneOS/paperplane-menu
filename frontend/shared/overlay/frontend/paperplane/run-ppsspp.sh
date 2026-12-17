@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # PaperPlane (every chip): a PSP game in standalone PPSSPP (PaperPlane's ppsspp-standalone package, packed in
-# /frontend/paperplane/ppsspp), started by the menu with Settings > PSP emulator at Standalone (src/features/psp_sa.h).
+# /frontend/paperplane/ppsspp-standalone), started by the menu with Settings > PSP emulator at Standalone
+# (src/features/psp_sa.h).
 #
 #   run-ppsspp.sh GAME
 #
@@ -29,7 +30,7 @@
 # with no state saved starts again from its start only when it had shown none). The exit code is PPSSPP's, or 124
 # after the watchdog.
 G=${PAPERPLANE_GAMES:-/mnt/games}
-D=${PP_PSP_DIR:-/frontend/paperplane/ppsspp}
+D=${PP_PSP_DIR:-/frontend/paperplane/ppsspp-standalone}
 RUN=${PAPERPLANE_RUN:-/run/paperplane}
 LOGS=$G/PaperPlane/logs
 LOG=$LOGS/ppsspp.txt

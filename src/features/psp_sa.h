@@ -23,7 +23,7 @@
 #include <sys/types.h>
 
 /* The program's folder (PP_PSP_DIR overrides it: host tests) and the launcher (PP_PSP_LAUNCHER). */
-#define PP_PSP_SA_DIR "/frontend/paperplane/ppsspp"
+#define PP_PSP_SA_DIR "/frontend/paperplane/ppsspp-standalone"
 #define PP_PSP_SA_LAUNCHER "/frontend/paperplane/run-ppsspp.sh"
 
 /* 1 when the image has the program (<dir>/PPSSPPSDL, executable): the Settings row shows and the setting acts. Looked
