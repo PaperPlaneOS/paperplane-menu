@@ -4,7 +4,8 @@
 The first frame, every screen and dialog (the screen tour, as PNGs), games with a stand-in RetroArch and stand-in cores
 (the command line, the hand-over, the GPU module's wait with a stand-in modprobe, RetroArch's log lines, Power in a
 game), power-off by PaperPlane's request file, the lid as an input switch, brightness through stand-in backlight files,
-the supplies found by their type, and no mixer writes.
+the supplies found by their type, no mixer writes, and the Update screen's title on the Beta channel where it does
+not fit.
 
   make host PLATFORM=h700
   python3 -I tests/test_h700.py
@@ -5564,6 +5565,59 @@ class TestHdmi(Sleepy):
             self.assertEqual(len(data), TV_W * TV_H * 4, name)
             tv_write_png(os.path.join(TOUR, "hdmi-%s.png" % name), data)
         self.assertNotIn("hdmi_switch to=panel", out)
+
+
+class TestUpdateBetaTitle(WifiBase):
+    """The Update screen's title on the Beta channel as drawn: "Update · Beta" where it fits the title bar beside the
+    room the status bar keeps (Bluetooth's on this chip), else "Update" (src/core/ui.c update_title). The layout
+    check's notes name each size, step and language where it does not fit (ui.c update_check); here Spanish at 640x480
+    in Large is one: its Beta frame is its Stable frame. At 720x480, or in English, the title says Beta."""
+
+    def setUp(self):
+        super().setUp()
+        import test_menu
+        self.fake = os.path.join(self.tmp, "ppupdate")
+        exec_cache.install(self.fake, test_menu.FAKE_PPUPDATE)
+        curl = os.path.join(self.tmp, "curl")
+        exec_cache.install(curl, "#!/bin/sh\nexit 0\n")
+        release = os.path.join(self.tmp, "paperplane-release")
+        write(release, test_menu.RELEASE)
+        self.wenv.update(PP_PPUPDATE=self.fake, PP_PAPERPLANE_RELEASE=release, PP_CURL=curl,
+                         PP_LANG_DIR=test_menu.LANG_DIR, PP_CJK_FONT=test_menu.CJK_FONT, PP_FONT_DIR=test_menu.FONT_DIR)
+        self.open_update = test_menu.UPDATE_OPEN
+        self.state(wifi="on", link="COMPLETED", ssid_hex=b"Home".hex(), ip="192.0.2.20/24", connected="1")
+
+    def update_frame(self, lang, size, text, channel):
+        """The Update screen's raw frame (B, G, R, X) at size, in lang, text size and channel."""
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"),
+              f"language={lang}\ntext_size={text}\nupdate_channel={channel}\n")
+        r = self.wgo(self.open_update + "waitlog update_check result=\nsnap screen\nquit\n", env={"pp_screen": size})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn(f"update_screen open channel={channel}", r.stdout)
+        path = os.path.join(self.frames, "screen.fb")
+        data = read_bytes(path)
+        os.remove(path)
+        w, h = (int(v) for v in size.split("x"))
+        self.assertEqual(len(data), w * h * 4)
+        return data
+
+    def test_beta_where_it_fits_update_where_not(self):
+        for lang, size, text, beta_shown in (("es", "640x480", "large", False), ("es", "720x480", "large", True),
+                                             ("en", "640x480", "large", True), ("es", "640x480", "normal", True)):
+            with self.subTest(lang=lang, size=size, text=text):
+                same = self.update_frame(lang, size, text, "beta") == self.update_frame(lang, size, text, "stable")
+                self.assertEqual(same, not beta_shown)
+
+    def test_where_the_layout_check_leaves_beta_out(self):
+        """Every size, step and language of the layout check where the screen shows "Update" on the Beta channel: on
+        this chip, Spanish at 640x480 and at 960x720, both in Large (steps 2 and 3), and nowhere else."""
+        import test_menu
+        r = subprocess.run([BIN], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PP_LAYOUT_CHECK="1", PP_LANG_DIR=test_menu.LANG_DIR,
+                                    PP_THEMES_DIR=os.path.join(ROOT, "out", "theme")))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        notes = re.findall(r"layout_note (\S+) step (\d): Update title without Beta: \"(.*)\"", r.stdout)
+        self.assertEqual(notes, [("640x480", "2", "Actualización · Beta"), ("960x720", "3", "Actualización · Beta")])
 
 
 def tv_write_png(path, data):

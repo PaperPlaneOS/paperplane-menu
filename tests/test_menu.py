@@ -6402,6 +6402,17 @@ class TestUpdate(Base):
     def found(self):
         return {"FAKE_UPDATE_CHECK": f"found 1.0.2 {self.file}"}
 
+    def test_beta_title_fits_everywhere_on_this_chip(self):
+        """The layout check notes no size, step or language where the Update screen's title on the Beta channel falls
+        back to "Update" (src/core/ui.c update_check): this chip keeps no Bluetooth room in the title bar
+        (tests/test_h700.py TestUpdateBetaTitle has the chip where it does)."""
+        r = subprocess.run([BIN], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PP_LAYOUT_CHECK="1", PP_LANG_DIR=LANG_DIR,
+                                    PP_THEMES_DIR=os.path.join(ROOT, "out", "theme")))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("layout_check es 640x480 step 2 (Large) ok", r.stdout)
+        self.assertNotIn("Update title without Beta", r.stdout)
+
     def test_row_only_with_ppupdate_before_about(self):
         r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

@@ -67,6 +67,8 @@ int pp_usc_timeout(uint64_t now);
 /* "Update", or "Update · Beta" on the Beta channel: the Update title and Update channel's value, translated. ui.c shows
  * "Update" where the longer one does not fit the title bar. */
 const char *pp_usc_title(void);
+/* "Update · Beta", whatever the channel (ui.c: the layout check's note where it does not fit). */
+const char *pp_usc_beta_title(void);
 const char *pp_usc_hints(void);
 void pp_usc_draw(void);
 /* The menu's end: a running check, online check or download stopped and the screen closed. An install is never

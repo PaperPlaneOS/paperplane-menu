@@ -363,8 +363,8 @@ static void start_install(uint64_t now)
 	u.next_poll = now + 20;
 }
 
-/* "ppupdate online GAMES" or "ppupdate download GAMES": phase shows it running; B or a sleep goes back to the phase it
- * started from. */
+/* "ppupdate online --channel stable|beta GAMES" or "ppupdate download --channel stable|beta GAMES" (beta when the
+ * screen opened on the Beta channel): phase shows it running; B or a sleep goes back to the phase it started from. */
 static void start_net(uint64_t now, int job, int phase)
 {
 	char games[600];
@@ -559,13 +559,14 @@ int pp_usc_holds_idle(void) { return u.open && (g_phase[u.phase].busy || g_phase
 
 int pp_update_online_available(void) { return online_possible(); }
 
-const char *pp_usc_title(void)
+const char *pp_usc_beta_title(void)
 {
 	static char title[96];
-	if (!u.beta) return T("Update");
 	snprintf(title, sizeof title, "%s \xc2\xb7 %s", T("Update"), pp_tr(TXT_BETA));
 	return title;
 }
+
+const char *pp_usc_title(void) { return u.beta ? pp_usc_beta_title() : T("Update"); }
 
 /* A text in the language in force, or in English (en: the host tests' log); "" stays "". */
 __attribute__((format_arg(2))) static const char *in(int en, const char *s) { return en || !s[0] ? s : pp_tr(s); }

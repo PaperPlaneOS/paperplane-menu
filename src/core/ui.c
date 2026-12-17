@@ -276,7 +276,7 @@ static int layout_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(line_fits(line, LAY.w - 2 * TEXT_X), "a message does not fit");
 	}
 	/* Every system's name and every screen's title in the title bar (title_room). The Update screen's title on the
-	 * Beta channel is not among them: where it does not fit, the screen shows "Update" (update_title). */
+	 * Beta channel is not among them: where it does not fit, the screen shows "Update" (update_title, update_check). */
 	const int room = title_room();
 	for (int i = 0; i <= pp_system_count; i++) {
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
@@ -479,9 +479,11 @@ static int xfer_check(char *why, size_t whylen)
 {
 	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_xsc_layout_check(why, whylen) ? -1 : 0;
 }
-/* Update: its lines at File transfer's message line (layout.h xfer.msg_y). */
+/* Update: its lines at File transfer's message line (layout.h xfer.msg_y). Its title on the Beta channel is no rule:
+ * where "Update · Beta" does not fit the title bar the screen shows "Update" (update_title), and a note says so. */
 static int update_check(char *why, size_t whylen)
 {
+	if (!title_fits(pp_usc_beta_title(), title_room())) pp_layout_note("Update title without Beta: ", pp_usc_beta_title());
 	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_usc_layout_check(why, whylen) ? -1 : 0;
 }
 
