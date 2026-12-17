@@ -10,6 +10,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "keys.h"
@@ -121,7 +122,9 @@ struct lang {
 	int nclocks, nosd;
 };
 
-struct item { char name[TP_NAME]; uint8_t *b; size_t len; size_t decoded; };
+/* An item of a size's pack. raw_w > 0: b holds a picture's pixels uncompressed (tc_img_raw, raw_w x raw_h), compressed
+ * by pack_items once every item of the size is made, so that the progress counts against a known total. */
+struct item { char name[TP_NAME]; uint8_t *b; size_t len; size_t decoded; int raw_w, raw_h; };
 
 /* One Shelf key (a system, "_default" or "_folder"): what frame.<KEY>.* gives, then the entry resolved from it. */
 struct shelf_key {
@@ -168,6 +171,8 @@ struct run {
 	int refused;      /* the whole theme */
 	const char *reason; /* the first refusal's reason, R_* */
 	char id[64];
+	int said;           /* the progress last written (--progress-fd), percent */
+	uint64_t said_ms;   /* and when */
 	/* theme.txt */
 	char *text;
 	size_t text_len;
@@ -1525,11 +1530,21 @@ static int add_item(struct sized *s, const char *name, uint8_t *b, size_t len, s
 	return 0;
 }
 
+/* A picture item, compressed later (pack_items). decoded: what it counts against the size's decoded pictures. */
+static int add_raw(struct sized *s, const char *name, const struct tc_img *img, size_t decoded)
+{
+	for (int i = 0; i < s->n; i++)
+		if (!strcmp(s->item[i].name, name)) return 0;
+	const int n = s->n;
+	if (add_item(s, name, tc_img_raw(img), (size_t)img->w * img->h * 4, decoded)) return -1;
+	s->item[n].raw_w = img->w;
+	s->item[n].raw_h = img->h;
+	return 0;
+}
+
 static int add_img(struct sized *s, const char *name, const struct tc_img *img)
 {
-	size_t len;
-	uint8_t *b = tc_img_encode(img, &len);
-	return add_item(s, name, b, len, (size_t)img->w * img->h * 4);
+	return add_raw(s, name, img, (size_t)img->w * img->h * 4);
 }
 
 /* A picture scaled for its place: fitted inside mw x mh (fit), or covering w x h (cover: centre crop), its alpha times
@@ -2511,11 +2526,10 @@ static int bgsys_items(struct run *r, struct sized *s, struct bgsys *b, int home
 			picture_reads(r, &img, 0, 0, img.w, img.h, 0, 0, roles, 5, what);
 			items_read_on(r, &img, what);
 		}
-		size_t len;
-		uint8_t *z = tc_img_encode(&img, &len);
-		tc_img_free(&img);
 		snprintf(name, sizeof name, TBG_ITEM_PIC, i + 1);
-		if (add_item(s, name, z, len, 0)) return -1;
+		const int bad = add_raw(s, name, &img, 0);
+		tc_img_free(&img);
+		if (bad) return -1;
 	}
 	const size_t screen = (size_t)s->w * (size_t)s->h * 4;
 	if (b->t.npics) s->decoded += screen * (size_t)(b->t.npics < TBG_HELD ? b->t.npics : TBG_HELD) + (homes ? screen : 0);
@@ -3114,6 +3128,55 @@ nomem_fonts:
 }
 
 /* The pack's bytes (themepack.h): the header, the index, the items back to back. */
+static uint64_t mono_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+/* --progress-fd: the share of the work done, as a percent a line ("42\n"), written when it grows and at most every
+ * PROGRESS_MS. The work counted is the pictures' compression, most of a build's time: of size number si (of the
+ * nsizes asked for), done of total bytes. A write that fails is not retried. */
+#define PROGRESS_MS 200
+static void progress(struct run *r, int si, uint64_t done, uint64_t total)
+{
+	const int fd = r->o->progress_fd;
+	if (fd < 0) return;
+	const int nsizes = r->o->nsizes;
+	const int pct = (int)(((uint64_t)si * 100u + (total ? done * 100u / total : 100u)) / (uint64_t)nsizes);
+	if (pct <= r->said) return;
+	const uint64_t now = mono_ms();
+	if (r->said_ms && now - r->said_ms < PROGRESS_MS) return;
+	char line[16];
+	const int n = snprintf(line, sizeof line, "%d\n", pct);
+	if (write(fd, line, (size_t)n) != n) return;
+	r->said = pct;
+	r->said_ms = now;
+}
+
+/* The size's pictures compressed (add_raw), the progress said after each. 0, or -1 (no memory). */
+static int pack_items(struct run *r, struct sized *s, int si)
+{
+	uint64_t total = 0, done = 0;
+	for (int i = 0; i < s->n; i++)
+		if (s->item[i].raw_w) total += s->item[i].len;
+	for (int i = 0; i < s->n; i++) {
+		struct item *it = &s->item[i];
+		if (!it->raw_w) continue;
+		size_t len;
+		uint8_t *z = tc_img_pack(it->b, it->raw_w, it->raw_h, &len);
+		if (!z) return -1;
+		done += it->len;
+		free(it->b);
+		it->b = z;
+		it->len = len;
+		it->raw_w = it->raw_h = 0;
+		progress(r, si, done, total);
+	}
+	return 0;
+}
+
 static uint8_t *pack_bytes(const struct sized *s, size_t *len)
 {
 	size_t total = TP_HEAD + (size_t)TP_ENTRY * s->n;
@@ -3401,6 +3464,11 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 						tc_img_free(&img);
 					}
 				}
+		}
+		if (ok && !r->refused && pack_items(r, s, i)) {
+			ok = 0;
+			s->reason = R_OTHER;
+			snprintf(s->why, sizeof s->why, "no memory");
 		}
 		size_t plen = 0;
 		uint8_t *pack = ok && !r->refused ? pack_bytes(s, &plen) : NULL;

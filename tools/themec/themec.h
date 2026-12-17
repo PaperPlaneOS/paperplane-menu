@@ -31,6 +31,7 @@ struct tc_opts {
 	int copy_texts;             /* OUT/theme.txt and the licence file */
 	const char *report;         /* the report's file (NULL: standard output) */
 	const char *errors;         /* written only when refused, removed otherwise */
+	int progress_fd;            /* -1, or the file descriptor the progress goes to (ppthemec(1) --progress-fd) */
 };
 
 /* Builds src's packs into out. TC_BUILT (some sizes may be refused: the report says so), TC_REFUSED, or TC_USAGE
