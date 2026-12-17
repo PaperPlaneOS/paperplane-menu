@@ -121,8 +121,8 @@ int pp_shader_cache_ready(void);
 /* RetroArch's log (main.c, $PAPERPLANE_RUN/retroarch.log, kept on GAMES as PaperPlane/logs/retroarch-last.txt): after
  * each game its key lines go into the menu's own log too, as ra_log line='...': the video and context
  * drivers' lines ([KMS], [DRM], [EGL]), the GL renderer and version, ALSA's, every [ERROR] line, the dynamic loader's
- * "error while loading shared libraries" and the resume patch's PP_RESUME lines (and Mesa's own on a chip with
- * PP_RA_LOG_MESA), at most PP_RA_LOG_LINES of them, with pp_testlog only. */
+ * "error while loading shared libraries", the resume patch's PP_RESUME lines and the shader preset RetroArch found
+ * (and Mesa's own on a chip with PP_RA_LOG_MESA), at most PP_RA_LOG_LINES of them, with pp_testlog only. */
 #define PP_RA_LOG_LINES 40
 
 #endif

@@ -938,11 +938,13 @@ static const char *ra_log_path(void)
  * launch from now on reads. */
 #ifdef PP_RA_LOG_LINES
 /* The key lines of RetroArch's log (at most PP_RA_LOG_LINES, kernel_mainline.h): drivers,
- * GL, sound, errors, the loader's; with pp_testlog only. The whole log is kept on GAMES either way. */
+ * GL, sound, errors, the loader's, the shader preset it found; with pp_testlog only. The whole log is kept on GAMES
+ * either way. */
 static int ra_line_wanted(const char *line)
 {
 	static const char *const keys[] = { "[KMS]", "[DRM]", "[EGL]", "[GL] Vendor", "[GL] Version", "[ALSA]", "[ERROR]",
-	                                   "error while loading shared libraries", "PP_EXEC_FAILED", "PP_RESUME" };
+	                                   "error while loading shared libraries", "PP_EXEC_FAILED", "PP_RESUME",
+	                                   "[Shaders] Specific shader preset found" };
 	static const char *const mesa[] = { "MESA", "Mesa", "anfrost", "[GBM]" }; /* Mesa's own lines too (chip.h ra_log_mesa) */
 	for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
 		if (strstr(line, keys[i])) return 1;

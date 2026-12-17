@@ -97,6 +97,7 @@ case "$FAKE_RA_LOG" in
     echo "[INFO] [GL] Version: OpenGL ES 3.1 Mesa 26.2.4."
     echo "[INFO] [ALSA] Using ALSA version 1.2.14."
     echo "[INFO] [Core] Loading dynamic libretro core from: 'x'."
+    echo '[INFO] [Shaders] Specific shader preset found at "/frontend/paperplane/gpSP/gpSP.glslp".'
     echo "[ERROR] [Video] Can't do 'that'."
     ;;
   many) i=0; while [ $i -lt 50 ]; do echo "[INFO] [DRM] Mode $i"; i=$((i+1)); done ;;
@@ -548,6 +549,8 @@ class TestGames(Base):
                                  "line='[INFO] [GL] Vendor: Mesa, Renderer: Mali-G31 (Panfrost).'",
                                  "line='[INFO] [GL] Version: OpenGL ES 3.1 Mesa 26.2.4.'",
                                  "line='[INFO] [ALSA] Using ALSA version 1.2.14.'",
+                                 "line='[INFO] [Shaders] Specific shader preset found at "
+                                 "\"/frontend/paperplane/gpSP/gpSP.glslp\".'",
                                  "line='[ERROR] [Video] Can?t do ?that?.'"])
         self.assertLess(r.stdout.index("game_exit "), r.stdout.index(" ra_log "))
         r = self.go("wait\nwaitall\npress A\nwait\npress A\nquit\n", env={"FAKE_RA_LOG": "many"})
