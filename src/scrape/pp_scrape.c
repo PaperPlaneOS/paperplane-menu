@@ -43,6 +43,7 @@
 #include "listing.h"
 #include "ss_game.h"
 #include "ss_gamelist.h"
+#include "ppinfo.h"
 #include "ss_http.h"
 #include "ss_ident.h"
 #include "ss_json.h"
@@ -765,6 +766,17 @@ static void sys_flush(struct sysdata *sd)
 			test_die("gamelist");
 			snprintf(p, sizeof p, "flush %s\n", sd->folder);
 			journal_line(p);
+			/* The system's info index (ppinfo.h) from the same texts, so that the menu need not make it; the menu's
+			 * lists are read again (changed=). */
+			struct ppi_stamp st;
+			sys_path(sd, "gamelist.xml", p, sizeof p);
+			if (!ppi_stamp_of(p, &st)) {
+				ppi_path(P.games, sd->folder, p, sizeof p);
+				if (ppi_write(&sd->gl, &st, p)) slog("info_index system=%s write=failed", sd->folder);
+			}
+			sd->touched = 1;
+			g.gen++;
+			g.state_dirty = 1;
 		}
 	}
 	sd->gl_pending = 0;

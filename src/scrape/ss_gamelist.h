@@ -44,6 +44,9 @@ int gl_parse(struct gamelist *g, const char *text, size_t len);
 int gl_find(const struct gamelist *g, const char *rel);
 /* 1 when the entry has the element tag with text other than white space. */
 int gl_has(const struct gamelist *g, int idx, const char *tag);
+/* The text of the entry's element tag, its entities decoded and its CDATA sections as they are, into out (cap bytes,
+ * terminated; cut where it does not fit, perhaps inside a character): its length, 0 for none. */
+size_t gl_value(const struct gamelist *g, int idx, const char *tag, char *out, size_t cap);
 /* Sets fields of rel's entry (made when missing, with "./rel" as its path and attrs, e.g. id="3", on its tag): an
  * element that exists is replaced only when overwrite is set or it is empty. 0, or -1 (no memory). */
 int gl_set(struct gamelist *g, const char *rel, const char *attrs, const struct gl_field *f, int nf, int overwrite);

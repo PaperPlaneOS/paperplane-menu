@@ -295,6 +295,13 @@ class TestRun(Base):
         self.assertIn("<releasedate>19910623T000000</releasedate>", xml)
         self.assertIn("<developer>Dev &amp; Co</developer>", xml)
         self.assertIn("<thumbnail>./boxart/Sonic (USA).jpg</thumbnail>", xml)
+        # The menu's info index (src/features/ppinfo.h), written with the gamelist: the game's rating and synopsis.
+        with open(os.path.join(self.games, "PaperPlane", "Cache", "Info", "MD.ppi"), "rb") as fh:
+            ppi = fh.read()
+        self.assertEqual(ppi[:8], b"PPINFO1\0")
+        self.assertEqual(int.from_bytes(ppi[28:32], "little"), 1)
+        self.assertEqual(ppi[40 + 6], 8)  # 0.80: four stars, in half stars
+        self.assertTrue(ppi.endswith(b"Sonic (USA).mdFast <blue> & hedgehog."))
         self.assertEqual(self.journal_files(), [])  # a finished run leaves no job
         self.assertEqual(self.temp_files(), [])
 

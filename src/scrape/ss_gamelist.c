@@ -374,6 +374,34 @@ int gl_has(const struct gamelist *g, int idx, const char *tag)
 	return 0;
 }
 
+size_t gl_value(const struct gamelist *g, int idx, const char *tag, char *out, size_t cap)
+{
+	if (!cap) return 0;
+	out[0] = 0;
+	if (idx < 0 || idx >= g->n) return 0;
+	size_t n, ea, eb, ca, cb, at = 0;
+	int empty;
+	const char *s = block_of(g, idx, &n);
+	if (child(s, n, tag, &ea, &eb, &ca, &cb, &empty) != 1) return 0;
+	/* Its text and CDATA sections, in order; an element inside it adds nothing. */
+	struct xs x = { s, cb, ca };
+	for (;;) {
+		size_t a, b, nlen;
+		const char *name;
+		int k = xnext(&x, &a, &b, &name, &nlen);
+		if (k == X_END || k == X_ERR) break;
+		if (k == X_TEXT) decode(s + a, b - a, out, cap, &at);
+		else if (k == X_CDATA) {
+			size_t len = b - a - 12;
+			if (len > cap - 1 - at) len = cap - 1 - at;
+			memcpy(out + at, s + a + 9, len);
+			at += len;
+			out[at] = 0;
+		}
+	}
+	return at;
+}
+
 void gl_escape(const char *s, char *out, size_t cap)
 {
 	size_t o = 0;

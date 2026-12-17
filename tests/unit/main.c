@@ -65,6 +65,9 @@ int main(void)
 	test_scrape_ident();
 	test_scrape_sched();
 	test_scraper_files();
+	test_ppinfo_values();
+	test_ppinfo_index();
+	test_ppinfo_files();
 	test_themes();
 	test_palettes();
 	test_hint_rule();
