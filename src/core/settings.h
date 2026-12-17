@@ -18,6 +18,9 @@ enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
 /* Settings > PSP emulator: "Standalone" (PPSSPP's own program, src/features/psp_sa.h; the default) or "RetroArch"
  * (PPSSPP's libretro core). An image without the program hides the row and runs PSP games in RetroArch. */
 enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
+/* Settings > Update channel: which signed index Update's check over the network reads (update_screen.h): Stable (the
+ * default) or Beta. Shown only where that check can run. */
+enum pp_update_channel { PP_UPDATE_STABLE = 0, PP_UPDATE_BETA = 1 };
 
 /* Three timers in a chain: screen off after screen_off_s with no key, then suspend to RAM
  * sleep_after_s later (never while on the charger), then power off once asleep for
@@ -70,6 +73,7 @@ struct pp_settings {
 	                          clips (screensaver.h PP_SAVER_VOLUMES) */
 	int game_list;        /* "Game list": PP_GAME_LIST_THEME (the theme's own game-list view, the default) or
 	                         PP_GAME_LIST_FLIP (flip.h; offered only by a theme with Flip) */
+	int update_channel;   /* "Update channel": enum pp_update_channel */
 };
 enum { PP_GAME_LIST_THEME = 0, PP_GAME_LIST_FLIP = 1 };
 
@@ -102,6 +106,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
  * Off. */
 /* Flip adds game_list (theme | flip): a file without it has Theme. */
 /* Bluetooth audio adds bt_volume (0..20): a file without it has 10. */
+/* Update channel adds update_channel (stable | beta): a file without it has Stable. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
  * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
  * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
@@ -115,7 +120,8 @@ enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
 	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
-	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_COUNT
+	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_UPDATE_CHANNEL,
+	SET_COUNT
 };
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
  * offset now (tz.h); the language's is its own name. */

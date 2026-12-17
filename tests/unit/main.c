@@ -20,6 +20,7 @@ int main(void)
 	test_settings_psp_emulator();
 	test_settings_game_list();
 	test_settings_diag_logs();
+	test_settings_update_channel();
 	test_resume();
 	test_resume_screen();
 	test_recent();

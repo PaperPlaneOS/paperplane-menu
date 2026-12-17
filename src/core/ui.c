@@ -213,6 +213,22 @@ static int clock_cols(void)
 	return cols;
 }
 
+/* A title's room in the title bar beside the most the right side shows: "100%", the battery, "12:59 pm" and the
+ * Wi-Fi icon's room, and Bluetooth's on a chip with it (chip.h; draw_title, pp_ui_draw). */
+static int title_room(void)
+{
+	return LAY.w - 2 * TEXT_X - 8 - (4 + clock_cols() + (pp_chip->bluetooth ? 4 : 2)) * BODY_CW
+	       - (BATT_GAP + BATT_W + CLOCK_GAP);
+}
+
+/* The Update screen's title (update_screen.h pp_usc_title): "Update · Beta" on the Beta channel where that fits the
+ * title bar (title_fits), else "Update". */
+static const char *update_title(void)
+{
+	const char *t = pp_usc_title();
+	return title_fits(t, title_room()) ? t : T("Update");
+}
+
 /* About's label column: the style's, or wider where a label of the language needs it (the longest and a column). */
 #define ABOUT_ROWS 6
 static const char *const g_about_labels[ABOUT_ROWS] = { N_("Device"), N_("Version"), N_("Display"), N_("Battery"),
@@ -259,21 +275,20 @@ static int layout_check(char *why, size_t whylen)
 		snprintf(line, sizeof line, pp_tr(msgs[i]), 4294967295u); /* the longest count */
 		PP_LAYOUT_RULE(line_fits(line, LAY.w - 2 * TEXT_X), "a message does not fit");
 	}
-	/* Every system's name and every screen's title in the title bar beside the most the right side
-	 * shows: "100%", the battery, "12:59 pm" and the Wi-Fi icon's room (draw_title, pp_ui_draw). */
-	const int title_room = LAY.w - 2 * TEXT_X - 8 - (4 + clock_cols() + (pp_chip->bluetooth ? 4 : 2)) * BODY_CW
-	                       - (BATT_GAP + BATT_W + CLOCK_GAP); /* and Bluetooth's, on a chip with it (chip.h) */
+	/* Every system's name and every screen's title in the title bar (title_room). The Update screen's title on the
+	 * Beta channel is not among them: where it does not fit, the screen shows "Update" (update_title). */
+	const int room = title_room();
 	for (int i = 0; i <= pp_system_count; i++) {
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
-		PP_LAYOUT_RULE(title_fits(t, title_room), "a title does not fit the title bar");
+		PP_LAYOUT_RULE(title_fits(t, room), "a title does not fit the title bar");
 	}
 	static const char *const titles[] = { N_("Settings"), "Wi-Fi", N_("Files"), N_("File transfer"), N_("Update"), N_("About"),
 	                                      N_("Input test"), SW_TITLE, "Tailscale", "Syncthing", N_("Folders"), N_("Devices"),
 	                                      N_("Device ID"), N_("Web page"), PICK_TITLE, N_("Language") };
 	for (size_t i = 0; i < sizeof titles / sizeof titles[0]; i++)
-		PP_LAYOUT_RULE(title_fits(pp_tr(titles[i]), title_room), "a title does not fit the title bar");
+		PP_LAYOUT_RULE(title_fits(pp_tr(titles[i]), room), "a title does not fit the title bar");
 	if (pp_chip->bluetooth) {
-		PP_LAYOUT_RULE(title_fits("Bluetooth", title_room), "a title does not fit the title bar");
+		PP_LAYOUT_RULE(title_fits("Bluetooth", room), "a title does not fit the title bar");
 		/* A controller's toast in the footer, with the longest name it shows (main.c BT_TOAST_NAME). */
 		char toast[96];
 		snprintf(toast, sizeof toast, T("%s disconnected"), "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW...");
@@ -362,7 +377,7 @@ static int settings_check(char *why, size_t whylen)
 		struct pp_settings t = probe;
 		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
 		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE || id == SET_FONT ||
-		                  id == SET_GAME_LIST;
+		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
 		struct pp_settings first = t;
@@ -630,15 +645,15 @@ static const char *home_hints(const char *hints)
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", then the screensaver's sound and the timers in the order they come, "Game switcher" after "Resume
- * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
+ * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, "Update channel" right above Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
  * right after "Theme", only for a theme with Flip) and its game video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
-#define ROWS_MAX 20 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 21 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
-	  SET_LANGUAGE, SET_DIAG_LOGS, ROW_UPDATE, ROW_ABOUT, ROW_END },
+	  SET_LANGUAGE, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
@@ -669,6 +684,8 @@ static int row_shown(int kind)
 	case ROW_XFER: return pp_xfer_available();
 	case ROW_SCRAPER: return pp_scr_available();
 	case ROW_UPDATE: return pp_update_available();
+	case SET_UPDATE_CHANNEL: /* with Update and its check over the network (Wi-Fi and curl: update_screen.h) */
+		return pp_update_available() && pp_update_online_available();
 	case ROW_BT:
 		return pp_bt_available();
 	case SET_SLEEP_POWEROFF: /* the chip's alarm (chip.h): rtc1's when it has one, rtc0's on the RK3326 */
@@ -730,7 +747,8 @@ static void log_settings_rows(void)
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
 		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
-		{ ROW_INPUT_TEST, "input-test" }, { ROW_UPDATE, "update" }, { ROW_ABOUT, "about" },
+		{ ROW_INPUT_TEST, "input-test" }, { SET_UPDATE_CHANNEL, "update-channel" }, { ROW_UPDATE, "update" },
+		{ ROW_ABOUT, "about" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
 		{ ROW_HK(PP_HK_SAVE), "hk-save" }, { ROW_HK(PP_HK_LOAD), "hk-load" }, { ROW_HK(PP_HK_SLOT_MINUS), "hk-slot-minus" },
 		{ ROW_HK(PP_HK_SLOT_PLUS), "hk-slot-plus" }, { ROW_HK(PP_HK_FPS), "hk-fps" }, { ROW_HK(PP_HK_SCREENSHOT), "hk-screenshot" },
@@ -1741,7 +1759,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		return ACT_PM_INSTALL;
 	}
 	if (kind == ROW_UPDATE) {
-		if (b == B_A) pp_usc_open(pp_now_ms());
+		if (b == B_A) pp_usc_open(pp_now_ms(), ui.set && ui.set->update_channel == PP_UPDATE_BETA);
 		return ACT_NONE;
 	}
 	if (kind == ROW_ABOUT) {
@@ -3321,7 +3339,7 @@ static void draw_settings(void)
 		return;
 	}
 	if (pp_usc_active()) {
-		draw_title(pp_usc_title());
+		draw_title(update_title());
 		pp_usc_draw();
 		draw_footer(pp_usc_hints());
 		return;

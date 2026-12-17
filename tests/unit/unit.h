@@ -48,6 +48,7 @@ void test_settings_screensaver(void);
 void test_settings_video(void);
 void test_settings_button_sounds(void);
 void test_settings_diag_logs(void);
+void test_settings_update_channel(void);
 void test_settings_psp_emulator(void);
 void test_settings_game_list(void);
 void test_resume(void);

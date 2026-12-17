@@ -613,7 +613,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -744,7 +744,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\ngame_list=theme\nbt_volume=10\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -2294,7 +2294,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
         # Hangar's green.
@@ -2331,7 +2331,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2343,7 +2343,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2355,7 +2355,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -6304,7 +6304,8 @@ class TestXfer(WifiCase):
 # $FAKE_UPDATE_CHECK (default none; once a download is done, the file found), exit $FAKE_UPDATE_CHECK_RC. install: a
 # message on stderr with $FAKE_UPDATE_MSG, the progress lines $FAKE_UPDATE_PROGRESS (default 0 30 60), after the frame
 # $FAKE_UPDATE_HOLD is snapped (if set) the line $FAKE_UPDATE_RESULT (default ready; "-": none), exit $FAKE_UPDATE_RC.
-# online: after the frame $FAKE_ONLINE_HOLD, the line $FAKE_ONLINE (default current; "-": none), exit $FAKE_ONLINE_RC. download: a
+# online and download take --channel stable|beta first (anything else: exit 1, as ppupdate's usage). online: after the
+# frame $FAKE_ONLINE_HOLD, the line $FAKE_ONLINE (default current; "-": none), exit $FAKE_ONLINE_RC. download: a
 # partial file in GAMES/Update grown by 4 bytes, the progress lines $FAKE_DL_PROGRESS (default 0 45), after the frame
 # $FAKE_DL_HOLD the result $FAKE_DL_RESULT (default done: the file renamed into place, progress 100, done PATH; "-":
 # none), exit $FAKE_DL_RC (default 2). With $FAKE_ONLINE_TERM (online) or $FAKE_DL_TERM (download) set, it waits after
@@ -6317,11 +6318,16 @@ until_term() {
     trap "echo $1 >>\"\$PAPERPLANE_RUN/update-term\"; trap - TERM; kill -TERM \$\$" TERM
     i=0; while [ $i -lt 1000 ]; do sleep 0.02; i=$((i+1)); done
 }
-name=paperplane-a10-mini-v4-2026.12.3.update
+name=paperplane-a10-mini-v4-1.0.3.update
+case $1 in
+online|download)
+    [ "$2" = --channel ] && { [ "$3" = stable ] || [ "$3" = beta ]; } && [ $# -eq 4 ] || exit 1
+    word=$1; shift 3; set -- "$word" "$@" ;;
+esac
 case $1 in
 check)
     hold "$FAKE_UPDATE_CHECK_HOLD"
-    if [ -e "$2/Update/$name" ]; then echo "found 2026.12.3 $2/Update/$name"; exit 0; fi
+    if [ -e "$2/Update/$name" ]; then echo "found 1.0.3 $2/Update/$name"; exit 0; fi
     echo "${FAKE_UPDATE_CHECK:-none}"
     exit "${FAKE_UPDATE_CHECK_RC:-0}" ;;
 online)
@@ -6352,7 +6358,7 @@ install)
 esac
 exit 1
 """
-RELEASE = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=a10-mini-v4\nCHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\n"
+RELEASE = "VERSION=1.0.1\nSEQUENCE=1000001\nDEVICE=a10-mini-v4\nCHIP=rk3326\nLAYOUT=1\nLOADER=ppslot\n"
 # Settings > Update from the systems page: General opens on its first row, Up goes round to About, Up again to Update.
 UPDATE_OPEN = "waitall\npress START\npress UP\npress UP\npress A\n"
 BOOTCTL_GOOD = "result=ok action=good valid=1 copy=9 good=4 trial=0 tries=0 last=passed seq=5\nexit 0\n"
@@ -6372,7 +6378,7 @@ class TestUpdate(Base):
         with open(self.release, "w") as fh:
             fh.write(RELEASE)
         self.env = {"PP_PPUPDATE": self.fake, "PP_PAPERPLANE_RELEASE": self.release}
-        self.file = os.path.join(self.games, "Update", "paperplane-a10-mini-v4 2026.12.2 (1).update")
+        self.file = os.path.join(self.games, "Update", "paperplane-a10-mini-v4 1.0.2 (1).update")
 
     def go(self, script, env=None, timeout=60):
         e = dict(self.env)
@@ -6394,7 +6400,7 @@ class TestUpdate(Base):
             return None
 
     def found(self):
-        return {"FAKE_UPDATE_CHECK": f"found 2026.12.2 {self.file}"}
+        return {"FAKE_UPDATE_CHECK": f"found 1.0.2 {self.file}"}
 
     def test_row_only_with_ppupdate_before_about(self):
         r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
@@ -6419,7 +6425,7 @@ class TestUpdate(Base):
         self.keep("checking", "96-update-checking")
         self.keep("none", "96-update-none")
         frames = {}
-        for name, line, result in (("found", f"found 2026.12.2 {self.file}", "found version=2026.12.2"),
+        for name, line, result in (("found", f"found 1.0.2 {self.file}", "found version=1.0.2"),
                                    ("invalid", "invalid", "invalid"), ("device", "device", "device"),
                                    ("odd", "something else", "unknown")):
             r = self.go(UPDATE_OPEN + f"waitlog update_check result={result}\nsnap {name}\npress A\nsleep 300\n"
@@ -6461,9 +6467,9 @@ class TestUpdate(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         self.assertEqual(self.calls(), [["check", self.games], ["install", self.file]])
-        self.assertIn("update_install start version=2026.12.2", out)
+        self.assertIn("update_install start version=1.0.2", out)
         self.assertIn("update_msg slot 4: written", out)
-        self.assertRegex(out, r"update_install result=ready version=2026.12.2 ms=\d+")
+        self.assertRegex(out, r"update_install result=ready version=1.0.2 ms=\d+")
         self.assertIn("restart reason=update", out)
         self.assertEqual(self.request(), "reboot")
         for word in ("update_screen close", "sleep_enter", "screen_off reason", "power_off"):
@@ -6525,8 +6531,8 @@ class TestUpdate(Base):
         r = self.go("waitall\nwaitlog update_notice kind=\nsnap notice\npress DOWN\nsnap gone\nquit\n", env={"pp_bc": "trial"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("update_notice wait bc=trial", r.stdout)
-        self.assertIn("update_notice kind=updated version=2026.12.1", r.stdout)
-        self.assertIn("host banner Updated to 2026.12.1", r.stdout)
+        self.assertIn("update_notice kind=updated version=1.0.1", r.stdout)
+        self.assertIn("host banner Updated to 1.0.1", r.stdout)
         self.assertNotEqual(self.pixels("notice"), self.pixels("gone"))
         self.keep("notice", "96-update-notice-updated")
         # The menu started again in the same boot: no second notice.
@@ -6584,8 +6590,8 @@ class TestUpdateOnline(WifiCase):
     ppupdate, ppwifi and curl: the X action only with Wi-Fi and curl, Wi-Fi off or not connected, every answer of
     ppupdate online and download, the progress, B and a sleep stopping either (SIGTERM, the partial kept)."""
 
-    AVAILABLE = "available 2026.12.3 187654321"
-    NAME = "paperplane-a10-mini-v4-2026.12.3.update"
+    AVAILABLE = "available 1.0.3 187654321"
+    NAME = "paperplane-a10-mini-v4-1.0.3.update"
     X_HINTS = "X Check for updates    B Back"
 
     def setUp(self):
@@ -6641,6 +6647,57 @@ class TestUpdateOnline(WifiCase):
             self.assertEqual(self.calls(), [["check", self.games]])
             self.assertNotIn("update_online", r.stdout)
 
+    def test_update_channel_row_only_where_the_check_can_run(self):
+        """Settings > General > Update channel: right above Update, only with ppupdate, Wi-Fi and curl; Stable by
+        default."""
+        r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        rows = settings_rows(r.stdout)
+        self.assertEqual(rows[rows.index("update") - 2:rows.index("update") + 2],
+                         ["diag-logs", "update-channel", "update", "about"])
+        for env in ({"PP_CURL": self.curl + "-none"}, {"PP_PPWIFI_CONF": self.conf + "-none"},
+                    {"PP_PPUPDATE": self.fake + "-none"}):
+            with self.subTest(env=env):
+                r = self.go("waitall\npress START\nwaitlog host settings_rows\nquit\n", env=env)
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                self.assertNotIn("update-channel", settings_rows(r.stdout))
+
+    def test_beta_channel(self):
+        """Update channel at Beta: kept in settings.txt; the Update screen's title says Beta and its check and download
+        read the Beta channel; back at Stable, the Stable channel again."""
+        settings = os.path.join(self.games, "PaperPlane", "settings.txt")
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\nsnap stable\npress RIGHT\nsnap beta\n"
+                    "waitlog settings_saved\npress DOWN\npress A\nwaitlog update_check result=\npress X\n"
+                    "waitlog update_online result=\npress A\nwaitlog update_download result=\nwaitlog update_check result=\n"
+                    "quit\n", env={"FAKE_ONLINE": self.AVAILABLE})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotEqual(self.pixels("stable"), self.pixels("beta"))
+        with open(settings) as fh:
+            self.assertIn("\nupdate_channel=beta\n", fh.read())
+        self.assertIn("update_screen open channel=beta", r.stdout)
+        self.assertIn("update_title_host Update \u00b7 Beta", r.stdout)
+        g = self.games
+        self.assertEqual(self.calls(), [["check", g], ["online", "--channel", "beta", g],
+                                        ["download", "--channel", "beta", g], ["check", g]])
+        os.remove(os.path.join(self.run_dir, "update-calls"))
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress LEFT\nwaitlog settings_saved\npress DOWN\n"
+                    "press A\nwaitlog update_check result=\npress X\nwaitlog update_online result=\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(settings) as fh:
+            self.assertIn("\nupdate_channel=stable\n", fh.read())
+        self.assertIn("update_title_host Update\n", r.stdout)
+        self.assertEqual(self.calls()[1], ["online", "--channel", "stable", g])
+
+    def test_beta_counts_only_where_the_check_can_run(self):
+        """A settings file with Beta on an image without curl: no Update channel row, the title Update."""
+        os.makedirs(os.path.join(self.games, "PaperPlane"), exist_ok=True)
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt"), "w") as fh:
+            fh.write("update_channel=beta\n")
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=\nquit\n", env={"PP_CURL": self.curl + "-none"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("update_screen open channel=stable", r.stdout)
+        self.assertIn("update_title_host Update\n", r.stdout)
+
     def test_wifi_off_and_not_connected(self):
         """X with Wi-Fi off says so and runs nothing; on but not connected: Can't connect."""
         self.state(wifi="off")
@@ -6662,10 +6719,10 @@ class TestUpdateOnline(WifiCase):
                     "snap online\nwaitlog update_online result=\nsleep 150\nsnap available\nquit\n",
                     env={"FAKE_ONLINE": self.AVAILABLE, "FAKE_ONLINE_HOLD": "online"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.calls(), [["check", self.games], ["online", self.games]])
+        self.assertEqual(self.calls(), [["check", self.games], ["online", "--channel", "stable", self.games]])
         self.assertEqual(self.shows(r.stdout)[-2:], [("Checking...", "B Cancel"),
-                                                      ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS)])
-        self.assertRegex(r.stdout, r"update_online result=available version=2026.12.3 rc=0 ms=\d+")
+                                                      ("Update available \u00b7 1.0.3", "A Download    " + self.X_HINTS)])
+        self.assertRegex(r.stdout, r"update_online result=available version=1.0.3 rc=0 ms=\d+")
         self.keep("online", "96-update-online-checking")
         self.keep("available", "96-update-available")
         for line, rc, word, text in (("current", "0", "current", "Up to date"), ("error connect", "2", "connect", "Can't connect"),
@@ -6683,10 +6740,10 @@ class TestUpdateOnline(WifiCase):
 
     def test_online_current_keeps_the_file_found(self):
         """Nothing newer over the network while a newer file is on GAMES: that file stays on offer."""
-        found = f"found 2026.12.2 {self.games}/Update/paperplane-a10-mini-v4-2026.12.2.update"
+        found = f"found 1.0.2 {self.games}/Update/paperplane-a10-mini-v4-1.0.2.update"
         r = self.online("current", env={"FAKE_UPDATE_CHECK": found})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.shows(r.stdout)[-1], ("Update file found \u00b7 2026.12.2", "A Install    " + self.X_HINTS))
+        self.assertEqual(self.shows(r.stdout)[-1], ("Update file found \u00b7 1.0.2", "A Install    " + self.X_HINTS))
 
     def test_download_then_the_file_found(self):
         """A Download: its progress with the bar (B Cancel), then the check again finds the file: Install."""
@@ -6694,12 +6751,13 @@ class TestUpdateOnline(WifiCase):
                         "waitlog update_check result=found\nsleep 150\nsnap found\n", env={"FAKE_DL_HOLD": "downloading"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         g = self.games
-        self.assertEqual(self.calls(), [["check", g], ["online", g], ["download", g], ["check", g]])
-        self.assertIn("update_download start version=2026.12.3", r.stdout)
+        self.assertEqual(self.calls(), [["check", g], ["online", "--channel", "stable", g],
+                                        ["download", "--channel", "stable", g], ["check", g]])
+        self.assertIn("update_download start version=1.0.3", r.stdout)
         self.assertRegex(r.stdout, r"update_download result=done error=- rc=0 progress=100 ms=\d+")
         shows = self.shows(r.stdout)
         self.assertIn(("Downloading... 45%", "B Cancel"), shows)
-        self.assertEqual(shows[-1], ("Update file found \u00b7 2026.12.3", "A Install    " + self.X_HINTS))
+        self.assertEqual(shows[-1], ("Update file found \u00b7 1.0.3", "A Install    " + self.X_HINTS))
         self.assertTrue(os.path.exists(os.path.join(g, "Update", self.NAME)))
         self.keep("downloading", "96-update-downloading")
 
@@ -6742,7 +6800,7 @@ class TestUpdateOnline(WifiCase):
         self.assertEqual([c[0] for c in self.calls()], ["check", "online", "download", "download"])
         with open(partial) as fh:
             self.assertEqual(fh.read(), "partpart")  # kept, and grown by the second
-        self.assertEqual(self.shows(r.stdout)[-1], ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS))
+        self.assertEqual(self.shows(r.stdout)[-1], ("Update available \u00b7 1.0.3", "A Download    " + self.X_HINTS))
         self.assertNotIn("update_screen close why=back", r.stdout)
 
     @linux(LINUX_SPAWN)
@@ -6756,7 +6814,7 @@ class TestUpdateOnline(WifiCase):
         self.assertIn("update_download stopped why=sleep", out)
         self.assertLess(out.index("update_download stopped why=sleep"), out.index("sleep_wake"))
         self.assertEqual(self.terms(), ["download"])
-        self.assertEqual(self.shows(out)[-1], ("Update available \u00b7 2026.12.3", "A Download    " + self.X_HINTS))
+        self.assertEqual(self.shows(out)[-1], ("Update available \u00b7 1.0.3", "A Download    " + self.X_HINTS))
         r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\ndown POWER\nsleep 1300\n"
                         "up POWER\nsleep 300\n", env={"FAKE_DL_TERM": "1", "PP_FAKE_SLEEP": "1"})
         self.assertIn("update_download stopped why=exit", r.stdout)

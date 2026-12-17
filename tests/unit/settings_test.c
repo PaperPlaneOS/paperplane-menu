@@ -34,7 +34,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\n");
+	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -268,7 +268,7 @@ void test_settings_view_accent(void)
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                               "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
-	                               "screensaver_sound=0\ngame_list=theme\nbt_volume=10\n");
+	                               "screensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
 	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)
@@ -625,6 +625,36 @@ void test_settings_diag_logs(void)
 	s.sleep_after_s = 900; s.diag_logs = 1; s.psp_emulator = PSP_RETROARCH;
 	s.time_zone = pp_zone_find("America/Argentina/Buenos_Aires") >= 0 ? pp_zone_find("America/Argentina/Buenos_Aires") : s.time_zone;
 	CHECK(pp_settings_format(&s, buf, 512) > 0);
+}
+
+/* Settings > Update channel (update_screen.h): Stable by default and for a file without the line; the word kept through
+ * a write and a read, a word that is neither leaves it; Left and Right flip it, "Stable" and "Beta" as shown. */
+void test_settings_update_channel(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[32];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.update_channel, PP_UPDATE_STABLE);
+	parse(&s, "volume=3\nbt_volume=10\n"); /* a file without the line: Stable */
+	CHECK_EQ(s.update_channel, PP_UPDATE_STABLE);
+	parse(&s, "update_channel=beta\n");
+	CHECK_EQ(s.update_channel, PP_UPDATE_BETA);
+	parse(&s, "update_channel=nightly\nupdate_channel=Stable\nupdate_channel=\n"); /* not values: left as it was */
+	CHECK_EQ(s.update_channel, PP_UPDATE_BETA);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nbt_volume=10\nupdate_channel=beta\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK_EQ(t.update_channel, PP_UPDATE_BETA);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	parse(&s, "update_channel=stable \r\n");
+	CHECK_EQ(s.update_channel, PP_UPDATE_STABLE);
+	CHECK_STR(pp_setting_label(SET_UPDATE_CHANNEL), "Update channel");
+	pp_setting_value(&s, SET_UPDATE_CHANNEL, v, sizeof v); CHECK_STR(v, "Stable");
+	CHECK(pp_setting_step(&s, SET_UPDATE_CHANNEL, 1)); CHECK_EQ(s.update_channel, PP_UPDATE_BETA);
+	pp_setting_value(&s, SET_UPDATE_CHANNEL, v, sizeof v); CHECK_STR(v, "Beta");
+	CHECK(pp_setting_step(&s, SET_UPDATE_CHANNEL, 1)); CHECK_EQ(s.update_channel, PP_UPDATE_STABLE);
+	CHECK(pp_setting_step(&s, SET_UPDATE_CHANNEL, -1)); CHECK_EQ(s.update_channel, PP_UPDATE_BETA);
 }
 
 /* Settings > PSP emulator (psp_sa.h): Standalone by default and for a file without the line; the word kept through a

@@ -10,8 +10,10 @@
  * an image without ppupdate the row is not there.
  *
  * The check over the network: on an image with Wi-Fi and curl, X ("Check for updates") reads ppwifi's summary and,
- * with Wi-Fi connected, runs "ppupdate online GAMES"; an update offered there is downloaded with A ("Download"):
- * "ppupdate download GAMES", its progress shown, then the check again, which finds the file. Only on a press: never at
+ * with Wi-Fi connected, runs "ppupdate online --channel CHANNEL GAMES"; an update offered there is downloaded with A
+ * ("Download"): "ppupdate download --channel CHANNEL GAMES", its progress shown, then the check again, which finds the
+ * file. CHANNEL is Settings > Update channel's (settings.h update_channel), stable or beta, read when the screen
+ * opens; with Beta the title reads "Update · Beta". Only on a press: never at
  * a start, never in a game. B stops either (SIGTERM; ppupdate keeps the partial file, so the next download resumes)
  * and the screen goes back to what it showed before; a sleep stops them the same way (pp_usc_sleep). While one runs
  * the idle timers are held; Power and the lid work as always.
@@ -38,11 +40,16 @@
 
 /* The image has ppupdate (/usr/sbin/ppupdate). Looked at once. */
 int pp_update_available(void);
+/* The check over the network can run: Wi-Fi and curl on the image. Settings > Update channel shows only then. Looked
+ * at once. */
+int pp_update_online_available(void);
 /* VERSION of /etc/paperplane-release into out: 0, or -1 when there is no such file or line (out then empty). */
 int pp_update_release_version(char *out, size_t cap);
 
 enum { USC_KEEP = 0, USC_CLOSED };
-void pp_usc_open(uint64_t now);
+/* beta: Settings > Update channel is Beta (settings.h PP_UPDATE_BETA); it counts only where the check over the network
+ * can run. */
+void pp_usc_open(uint64_t now, int beta);
 int pp_usc_active(void);
 /* Installing, or restarting after it: the screen stays, keys and Power do nothing, nothing sleeps. */
 int pp_usc_busy(void);
@@ -57,6 +64,8 @@ enum { USC_REDRAW = 1, USC_RESTART = 2 };
 int pp_usc_poll(uint64_t now);
 /* ms until pp_usc_poll wants to run again; -1 when nothing runs. */
 int pp_usc_timeout(uint64_t now);
+/* "Update", or "Update · Beta" on the Beta channel: the Update title and Update channel's value, translated. ui.c shows
+ * "Update" where the longer one does not fit the title bar. */
 const char *pp_usc_title(void);
 const char *pp_usc_hints(void);
 void pp_usc_draw(void);

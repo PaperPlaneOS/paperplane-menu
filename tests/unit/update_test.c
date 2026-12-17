@@ -18,17 +18,17 @@ static void test_check_lines(void)
 	CHECK(pp_upd_parse_check("reflash", &f) == UPD_CHECK_REFLASH);
 	CHECK(pp_upd_parse_check("current now", &f) == UPD_CHECK_UNKNOWN);
 	CHECK(pp_upd_parse_check("reflash\n\n", &f) == UPD_CHECK_REFLASH);
-	CHECK(pp_upd_parse_check("found 2026.12.1 /mnt/games/Update/paperplane-rg35xx-sp-2026.12.1.update\n", &f) == UPD_CHECK_FOUND);
-	CHECK(!strcmp(f.version, "2026.12.1") && !strcmp(f.path, "/mnt/games/Update/paperplane-rg35xx-sp-2026.12.1.update"));
+	CHECK(pp_upd_parse_check("found 1.0.1 /mnt/games/Update/paperplane-rg35xx-sp-1.0.1.update\n", &f) == UPD_CHECK_FOUND);
+	CHECK(!strcmp(f.version, "1.0.1") && !strcmp(f.path, "/mnt/games/Update/paperplane-rg35xx-sp-1.0.1.update"));
 	/* The path is the rest of the line: a browser's "name (1).update", spaces kept. */
-	CHECK(pp_upd_parse_check("found 0000.00.2 /mnt/games/Update/paperplane-v4 0000.00.2 (1).update", &f) == UPD_CHECK_FOUND);
-	CHECK(!strcmp(f.version, "0000.00.2") && !strcmp(f.path, "/mnt/games/Update/paperplane-v4 0000.00.2 (1).update"));
-	CHECK(pp_upd_parse_check("found 2026.12.1 /a  b ", &f) == UPD_CHECK_FOUND && !strcmp(f.path, "/a  b "));
+	CHECK(pp_upd_parse_check("found 0.0.2 /mnt/games/Update/paperplane-v4 0.0.2 (1).update", &f) == UPD_CHECK_FOUND);
+	CHECK(!strcmp(f.version, "0.0.2") && !strcmp(f.path, "/mnt/games/Update/paperplane-v4 0.0.2 (1).update"));
+	CHECK(pp_upd_parse_check("found 1.0.1 /a  b ", &f) == UPD_CHECK_FOUND && !strcmp(f.path, "/a  b "));
 	/* Not the forms ppupdate writes. */
-	CHECK(pp_upd_parse_check("found 2026.12.1", &f) == UPD_CHECK_UNKNOWN && !f.version[0]);
-	CHECK(pp_upd_parse_check("found 2026.12.1 ", &f) == UPD_CHECK_UNKNOWN);
+	CHECK(pp_upd_parse_check("found 1.0.1", &f) == UPD_CHECK_UNKNOWN && !f.version[0]);
+	CHECK(pp_upd_parse_check("found 1.0.1 ", &f) == UPD_CHECK_UNKNOWN);
 	CHECK(pp_upd_parse_check("found  /x", &f) == UPD_CHECK_UNKNOWN);
-	CHECK(pp_upd_parse_check("found 2026.12.\x01 /x", &f) == UPD_CHECK_UNKNOWN);
+	CHECK(pp_upd_parse_check("found 1.0.\x01 /x", &f) == UPD_CHECK_UNKNOWN);
 	CHECK(pp_upd_parse_check("found 0123456789012345678901234567890123 /x", &f) == UPD_CHECK_UNKNOWN);
 	CHECK(pp_upd_parse_check("nonesuch", &f) == UPD_CHECK_UNKNOWN);
 	CHECK(pp_upd_parse_check("ppupdate: GAMES/Update: no such folder", &f) == UPD_CHECK_UNKNOWN);
@@ -59,22 +59,22 @@ static void test_install_lines(void)
 static void test_online_lines(void)
 {
 	char v[PP_UPD_VERSION_MAX];
-	CHECK(pp_upd_parse_online("available 2026.12.2 187654321\n", v) == UPD_ONLINE_AVAILABLE && !strcmp(v, "2026.12.2"));
-	CHECK(pp_upd_parse_online("available 0000.00.3 0", v) == UPD_ONLINE_AVAILABLE && !strcmp(v, "0000.00.3"));
-	CHECK(pp_upd_parse_online("available 2026.12.2 9999999999999999999", v) == UPD_ONLINE_AVAILABLE);
+	CHECK(pp_upd_parse_online("available 1.0.2 187654321\n", v) == UPD_ONLINE_AVAILABLE && !strcmp(v, "1.0.2"));
+	CHECK(pp_upd_parse_online("available 0.0.3 0", v) == UPD_ONLINE_AVAILABLE && !strcmp(v, "0.0.3"));
+	CHECK(pp_upd_parse_online("available 1.0.2 9999999999999999999", v) == UPD_ONLINE_AVAILABLE);
 	CHECK(pp_upd_parse_online("current\n", v) == UPD_ONLINE_CURRENT && !v[0]);
 	CHECK(pp_upd_parse_online("error connect", v) == UPD_ONLINE_CONNECT);
 	CHECK(pp_upd_parse_online("error invalid\r\n", v) == UPD_ONLINE_INVALID);
 	CHECK(pp_upd_parse_online("error reflash", v) == UPD_ONLINE_REFLASH);
 	/* Not the forms ppupdate writes. */
-	CHECK(pp_upd_parse_online("available 2026.12.2", v) == UPD_ONLINE_UNKNOWN && !v[0]);
-	CHECK(pp_upd_parse_online("available 2026.12.2 ", v) == UPD_ONLINE_UNKNOWN);
-	CHECK(pp_upd_parse_online("available 2026.12.2 12x", v) == UPD_ONLINE_UNKNOWN);
-	CHECK(pp_upd_parse_online("available 2026.12.2 -1", v) == UPD_ONLINE_UNKNOWN);
-	CHECK(pp_upd_parse_online("available 2026.12.2 99999999999999999999", v) == UPD_ONLINE_UNKNOWN);
+	CHECK(pp_upd_parse_online("available 1.0.2", v) == UPD_ONLINE_UNKNOWN && !v[0]);
+	CHECK(pp_upd_parse_online("available 1.0.2 ", v) == UPD_ONLINE_UNKNOWN);
+	CHECK(pp_upd_parse_online("available 1.0.2 12x", v) == UPD_ONLINE_UNKNOWN);
+	CHECK(pp_upd_parse_online("available 1.0.2 -1", v) == UPD_ONLINE_UNKNOWN);
+	CHECK(pp_upd_parse_online("available 1.0.2 99999999999999999999", v) == UPD_ONLINE_UNKNOWN);
 	CHECK(pp_upd_parse_online("available  12", v) == UPD_ONLINE_UNKNOWN);
 	CHECK(pp_upd_parse_online("available 0123456789012345678901234567890123 12", v) == UPD_ONLINE_UNKNOWN && !v[0]);
-	CHECK(pp_upd_parse_online("available 2026.12.\x7f 12", v) == UPD_ONLINE_UNKNOWN);
+	CHECK(pp_upd_parse_online("available 1.0.\x7f 12", v) == UPD_ONLINE_UNKNOWN);
 	CHECK(pp_upd_parse_online("error", v) == UPD_ONLINE_UNKNOWN);
 	CHECK(pp_upd_parse_online("error nospace", v) == UPD_ONLINE_UNKNOWN);
 	CHECK(pp_upd_parse_online("ppupdate: https://example.org/paperplane.index: download ended with an error", v) == UPD_ONLINE_UNKNOWN);
@@ -88,7 +88,7 @@ static void test_download_lines(void)
 	CHECK(pp_upd_parse_download_line("progress 45", &v) == UPD_DL_PROGRESS && v == 45);
 	CHECK(pp_upd_parse_download_line("progress 100", &v) == UPD_DL_PROGRESS && v == 100);
 	CHECK(pp_upd_parse_download_line("progress 101", &v) == UPD_DL_OTHER);
-	CHECK(pp_upd_parse_download_line("done /mnt/games/Update/paperplane-rg35xx-sp-2026.12.2.update\n", &v) == UPD_DL_DONE);
+	CHECK(pp_upd_parse_download_line("done /mnt/games/Update/paperplane-rg35xx-sp-1.0.2.update\n", &v) == UPD_DL_DONE);
 	CHECK(pp_upd_parse_download_line("done ", &v) == UPD_DL_OTHER);
 	CHECK(pp_upd_parse_download_line("done", &v) == UPD_DL_OTHER);
 	CHECK(pp_upd_parse_download_line("current", &v) == UPD_DL_CURRENT);
@@ -154,18 +154,18 @@ static void test_messages(void)
 static void test_release(void)
 {
 	char v[PP_UPD_VERSION_MAX];
-	static const char file[] = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n";
-	CHECK(pp_upd_release_version(file, sizeof file - 1, v, sizeof v) == 0 && !strcmp(v, "2026.12.1"));
-	static const char quoted[] = "DEVICE='a10-mini-v4'\r\nVERSION=\"0000.00.1\"\r\n";
-	CHECK(pp_upd_release_version(quoted, sizeof quoted - 1, v, sizeof v) == 0 && !strcmp(v, "0000.00.1"));
+	static const char file[] = "VERSION=1.0.1\nSEQUENCE=1000001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n";
+	CHECK(pp_upd_release_version(file, sizeof file - 1, v, sizeof v) == 0 && !strcmp(v, "1.0.1"));
+	static const char quoted[] = "DEVICE='a10-mini-v4'\r\nVERSION=\"0.0.1\"\r\n";
+	CHECK(pp_upd_release_version(quoted, sizeof quoted - 1, v, sizeof v) == 0 && !strcmp(v, "0.0.1"));
 	static const char none[] = "SEQUENCE=1\nXVERSION=1\n";
 	CHECK(pp_upd_release_version(none, sizeof none - 1, v, sizeof v) == -1 && !v[0]);
 	static const char empty[] = "VERSION=\n";
 	CHECK(pp_upd_release_version(empty, sizeof empty - 1, v, sizeof v) == -1 && !v[0]);
-	static const char spaced[] = "VERSION=2026 12\n";
+	static const char spaced[] = "VERSION=1.0 1\n";
 	CHECK(pp_upd_release_version(spaced, sizeof spaced - 1, v, sizeof v) == -1);
-	static const char last[] = "VERSION=1\nVERSION=2026.12.2";
-	CHECK(pp_upd_release_version(last, sizeof last - 1, v, sizeof v) == 0 && !strcmp(v, "2026.12.2"));
+	static const char last[] = "VERSION=1\nVERSION=1.0.2";
+	CHECK(pp_upd_release_version(last, sizeof last - 1, v, sizeof v) == 0 && !strcmp(v, "1.0.2"));
 	char small[4];
 	CHECK(pp_upd_release_version(file, sizeof file - 1, small, sizeof small) == -1 && !small[0]);
 }

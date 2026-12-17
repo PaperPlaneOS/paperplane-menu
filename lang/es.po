@@ -190,6 +190,10 @@ msgid "Game list"
 msgstr "Lista de juegos"
 
 #: src/core/settings.c
+msgid "Update channel"
+msgstr "Canal de actualizaciones"
+
+#: src/core/settings.c
 msgid "Pixel"
 msgstr "Píxel"
 
@@ -250,6 +254,14 @@ msgstr "Activado"
 #: src/core/settings.c
 msgid "Standalone"
 msgstr "Independiente"
+
+#: src/core/settings.c src/features/update_screen.c
+msgid "Beta"
+msgstr "Beta"
+
+#: src/core/settings.c
+msgid "Stable"
+msgstr "Estable"
 
 #: src/core/settings.c
 msgid "Flip"

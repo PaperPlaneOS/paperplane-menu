@@ -1920,6 +1920,18 @@ def _update_download(c):
                         FAKE_DL_HOLD="downloading", FAKE_DL_RESULT="error nospace")
 
 
+@scene("update-beta")
+def _update_beta(c):
+    """Settings > Update channel at Beta, right above Update, on an image with Wi-Fi and curl; then the Update screen,
+    its title "Update · Beta"."""
+    few_systems(c)
+    c.wifi(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+    c.update(curl=True)
+    c.settings("update_channel=beta\n")
+    return (OPEN + c.handover() + c.settings_row("update_channel") + "snap row\npress DOWN\npress A\n"
+            "waitlog update_check result=\nsnap screen\nquit\n")
+
+
 @scene("update-notice")
 def _update_notice(c):
     """The start after an update (the kernel word pp_bc=trial, boot.sh's result file): Updated to VERSION in the footer

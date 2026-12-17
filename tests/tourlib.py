@@ -73,6 +73,7 @@ exit 0
 # $FAKE_ONLINE_HOLD (if set), then says $FAKE_ONLINE (default current); download gives progress 0 and 45, waits for the
 # frame $FAKE_DL_HOLD (if set), then says $FAKE_DL_RESULT (default error failed).
 FAKE_PPUPDATE = r"""#!/bin/sh
+case $1 in online|download) [ "$2" = --channel ] && { [ "$3" = stable ] || [ "$3" = beta ]; } || exit 1 ;; esac
 hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
 case $1 in
 check) hold "$FAKE_UPDATE_CHECK_HOLD"; echo "${FAKE_UPDATE_CHECK:-none}"; exit 0 ;;
@@ -83,9 +84,9 @@ download) for w in 0 45; do echo "progress $w"; done; hold "$FAKE_DL_HOLD"; echo
 esac
 exit 1
 """
-UPDATE_RELEASE = "VERSION=2026.12.1\nSEQUENCE=202612001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
-UPDATE_FOUND = "found 2026.12.2 /mnt/games/Update/paperplane-rg35xx-sp-2026.12.2.update"
-UPDATE_AVAILABLE = "available 2026.12.3 187654321"
+UPDATE_RELEASE = "VERSION=1.0.1\nSEQUENCE=1000001\nDEVICE=rg35xx-sp\nCHIP=h700\nLAYOUT=1\nLOADER=ppslot\n"
+UPDATE_FOUND = "found 1.0.2 /mnt/games/Update/paperplane-rg35xx-sp-1.0.2.update"
+UPDATE_AVAILABLE = "available 1.0.3 187654321"
 
 # A stand-in ppwifi that changes nothing unless the scene asks: a command asked for stays asked
 # for ("Turning on...", "Forgetting...") until the screen's own 10 s bound. FAKE_SCAN=done: a scan
@@ -306,6 +307,7 @@ class Card:
         if LANG:
             self.env["PP_LANG_DIR"] = LANG_DIR
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
+        self.update_curl = False
         self.scraper_on = False
 
     def ra_cfg(self):
@@ -401,6 +403,7 @@ class Card:
         script_file(os.path.join(self.tmp, "ppupdate"), FAKE_PPUPDATE)
         self.env.update(PP_PPUPDATE=os.path.join(self.tmp, "ppupdate"), FAKE_UPDATE_CHECK=check)
         if curl:
+            self.update_curl = True
             script_file(os.path.join(self.tmp, "curl"), "#!/bin/sh\nexit 0\n")
             self.env["PP_CURL"] = os.path.join(self.tmp, "curl")
         if release:
@@ -520,7 +523,9 @@ class Card:
         general = ["volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
                    "auto_off", "power_button",
                    "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
-                  ["language", "diag_logs"] + (["update"] if self.update_on else []) + ["about"]
+                  ["language", "diag_logs"] + \
+                  (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
+                  (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
@@ -528,6 +533,11 @@ class Card:
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + (["scraper"] if self.scraper_on else []) +
                   ["ra_menu", "ra_reset", "input_test"]))
         return t
+
+    def curl_found(self):
+        """The menu finds curl (update_screen.c online_possible): the scene's stand-in, else the host's own
+        /usr/bin/curl (the host build's default path)."""
+        return self.update_curl or ("PP_CURL" not in self.env and os.access("/usr/bin/curl", os.X_OK))
 
     def rows(self):
         """Every row of every tab, in order."""

@@ -193,6 +193,10 @@ msgid "Game list"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Update channel"
+msgstr ""
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr ""
@@ -248,6 +252,14 @@ msgstr ""
 
 #: src/core/settings.c
 msgid "Standalone"
+msgstr ""
+
+#: src/core/settings.c src/features/update_screen.c
+msgid "Beta"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Stable"
 msgstr ""
 
 #: src/core/settings.c
@@ -610,6 +622,10 @@ msgstr ""
 msgid "Apps"
 msgstr ""
 
+#: src/core/ui.c src/features/update_screen.c
+msgid "Update"
+msgstr ""
+
 #: src/core/ui.c
 msgid "Device"
 msgstr ""
@@ -714,10 +730,6 @@ msgstr ""
 
 #: src/core/ui.c src/features/xfer_screen.c
 msgid "File transfer"
-msgstr ""
-
-#: src/core/ui.c src/features/update_screen.c
-msgid "Update"
 msgstr ""
 
 #: src/core/ui.c

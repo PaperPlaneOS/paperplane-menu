@@ -190,6 +190,10 @@ msgid "Game list"
 msgstr "游戏列表"
 
 #: src/core/settings.c
+msgid "Update channel"
+msgstr "更新渠道"
+
+#: src/core/settings.c
 msgid "Pixel"
 msgstr "像素"
 
@@ -250,6 +254,14 @@ msgstr "开启"
 #: src/core/settings.c
 msgid "Standalone"
 msgstr "独立版"
+
+#: src/core/settings.c src/features/update_screen.c
+msgid "Beta"
+msgstr "测试版"
+
+#: src/core/settings.c
+msgid "Stable"
+msgstr "稳定版"
 
 #: src/core/settings.c
 msgid "Flip"

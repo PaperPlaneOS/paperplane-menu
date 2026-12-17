@@ -28,8 +28,8 @@ extern char **environ;
 #define LAY pp_layout
 #define TEXT_X (LAY.margin)
 
-/* The texts, in English: pp_tr where drawn. The version shown is at most "9999.12.999"
- * (PaperPlane's YYYY.MM.N). */
+/* The texts, in English: pp_tr where drawn. The version shown is at most "999.999.999"
+ * (PaperPlane's MAJOR.MINOR.PATCH). */
 #define TXT_CHECKING N_("Checking...")
 #define TXT_FOUND N_("Update file found \xc2\xb7 %s")
 #define TXT_NONE N_("No update file")
@@ -49,7 +49,9 @@ extern char **environ;
 #define TXT_WIFI_OFF N_("Wi-Fi is off")
 #define TXT_CONNECT N_("Can't connect")
 #define TXT_NOSPACE N_("Not enough space on GAMES")
-#define LONGEST_VERSION "9999.12.999"
+#define LONGEST_VERSION "999.999.999"
+/* The Beta channel's word (Settings > Update channel's value), after the title's " · " (pp_usc_title). */
+#define TXT_BETA N_("Beta")
 #define HINT_CANCEL N_("B Cancel")
 
 /* The screen's phases. A source of updates gives a result (none, found, not valid, not for this device), and found
@@ -128,6 +130,7 @@ static struct {
 	char available[PP_UPD_VERSION_MAX]; /* the version it offers */
 	int dl_line, dl_error; /* the download's result line (update.h enum pp_upd_dl_line) and its error word */
 	int back;             /* the phase a stopped online check or download goes back to */
+	int beta;             /* the Beta channel (pp_usc_open): ppupdate's --channel beta, and the title says so */
 	pid_t stray;          /* a helper stopped: reaped when it ends */
 } u;
 #ifdef PP_HOST
@@ -329,13 +332,15 @@ static void start_check(uint64_t now)
 	u.next_poll = now + 20;
 }
 
-void pp_usc_open(uint64_t now)
+void pp_usc_open(uint64_t now, int beta)
 {
 	u.open = 1;
+	u.beta = beta && online_possible();
 #ifdef PP_HOST
 	g_shown[0] = 0;
+	pp_log_event("update_title_host", "%s", u.beta ? "Update \xc2\xb7 Beta" : "Update");
 #endif
-	pp_log_event("update_screen", "open");
+	pp_log_event("update_screen", "open channel=%s", u.beta ? "beta" : "stable");
 	start_check(now);
 }
 
@@ -364,7 +369,8 @@ static void start_net(uint64_t now, int job, int phase)
 {
 	char games[600];
 	snprintf(games, sizeof games, "%s", pp_games_root());
-	char *argv[] = { (char *)ppupdate_path(), job == JOB_ONLINE ? "online" : "download", games, NULL };
+	char *argv[] = { (char *)ppupdate_path(), job == JOB_ONLINE ? "online" : "download", "--channel",
+	                 u.beta ? "beta" : "stable", games, NULL };
 	u.back = u.phase;
 	u.online = UPD_ONLINE_UNKNOWN;
 	u.dl_line = UPD_DL_OTHER;
@@ -551,7 +557,15 @@ void pp_usc_sleep(void)
 
 int pp_usc_holds_idle(void) { return u.open && (g_phase[u.phase].busy || g_phase[u.phase].net); }
 
-const char *pp_usc_title(void) { return T("Update"); }
+int pp_update_online_available(void) { return online_possible(); }
+
+const char *pp_usc_title(void)
+{
+	static char title[96];
+	if (!u.beta) return T("Update");
+	snprintf(title, sizeof title, "%s \xc2\xb7 %s", T("Update"), pp_tr(TXT_BETA));
+	return title;
+}
 
 /* A text in the language in force, or in English (en: the host tests' log); "" stays "". */
 __attribute__((format_arg(2))) static const char *in(int en, const char *s) { return en || !s[0] ? s : pp_tr(s); }
