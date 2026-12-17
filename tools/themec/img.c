@@ -215,36 +215,25 @@ char *tc_lz4(const void *src, int n, int *zn)
 
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
-uint8_t *tc_img_raw(const struct tc_img *img)
+uint8_t *tc_img_encode(const struct tc_img *img, size_t *len)
 {
-	uint8_t *raw = malloc((size_t)img->w * img->h * 4);
+	const int n = img->w * img->h * 4;
+	uint8_t *raw = malloc((size_t)n);
 	if (!raw) return NULL;
 	for (int i = 0; i < img->w * img->h; i++) put32(raw + 4 * i, img->px[i]);
-	return raw;
-}
-
-uint8_t *tc_img_pack(const uint8_t *raw, int w, int h, size_t *len)
-{
 	int zn;
-	char *z = tc_lz4(raw, w * h * 4, &zn);
+	char *z = tc_lz4(raw, n, &zn);
+	free(raw);
 	if (!z) return NULL;
 	uint8_t *out = malloc(20 + (size_t)zn);
 	if (out) {
 		memcpy(out, "PPIMGZ1\0", 8);
-		put32(out + 8, (uint32_t)w);
-		put32(out + 12, (uint32_t)h);
+		put32(out + 8, (uint32_t)img->w);
+		put32(out + 12, (uint32_t)img->h);
 		put32(out + 16, (uint32_t)zn);
 		memcpy(out + 20, z, (size_t)zn);
 		*len = 20 + (size_t)zn;
 	}
 	free(z);
-	return out;
-}
-
-uint8_t *tc_img_encode(const struct tc_img *img, size_t *len)
-{
-	uint8_t *raw = tc_img_raw(img);
-	uint8_t *out = raw ? tc_img_pack(raw, img->w, img->h, len) : NULL;
-	free(raw);
 	return out;
 }

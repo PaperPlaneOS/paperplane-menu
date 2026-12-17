@@ -38,12 +38,8 @@ void tc_img_flatten(struct tc_img *img, uint32_t bg, int dim);
 /* A copy of src, w x h. */
 int tc_img_copy(const struct tc_img *src, struct tc_img *dst);
 
-/* The PPIMGZ1 bytes (malloc'd, *len of them), or NULL: tc_img_pack of tc_img_raw. */
+/* The PPIMGZ1 bytes (malloc'd, *len of them), or NULL. */
 uint8_t *tc_img_encode(const struct tc_img *img, size_t *len);
-/* The picture's pixels as PPIMGZ1 holds them before compression, little-endian (malloc'd, w x h x 4 bytes), or NULL. */
-uint8_t *tc_img_raw(const struct tc_img *img);
-/* Those pixels of a w x h picture compressed into PPIMGZ1 bytes (malloc'd, *len of them), or NULL. */
-uint8_t *tc_img_pack(const uint8_t *raw, int w, int h, size_t *len);
 
 /* LZ4 HC level 12 of n bytes: a malloc'd block, *zn bytes, or NULL. */
 char *tc_lz4(const void *src, int n, int *zn);

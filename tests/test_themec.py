@@ -461,31 +461,33 @@ class Converter(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(out, "theme.txt")) and os.path.isfile(os.path.join(out, "LICENCE.txt")))
 
     def test_progress(self):
-        """--progress-fd N: the share of the work done on that file descriptor, a percent a line, growing, at most 100;
-        the packs the same as without it. A theme without theme.uses: none (0)."""
-        plain = os.path.join(self.tmp, "progress-plain")
-        src = source("every-shelf", os.path.join(self.tmp, "progress-src"))
-        code, _report, _err = convert(src, plain)
-        self.assertEqual(code, 0)
-        rfd, wfd = os.pipe()
-        out = os.path.join(self.tmp, "progress-out")
-        cmd = [TOOL] + [a for s in SIZES for a in ("--size", s)] + ["--progress-fd", str(wfd), src, out]
-        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=ENV, pass_fds=(wfd,))
-        os.close(wfd)
-        with os.fdopen(rfd) as fh:
-            lines = fh.read().splitlines()
-        p.wait()
-        self.assertEqual(p.returncode, 0, p.stderr.read())
-        p.stderr.close()
-        self.assertTrue(lines)
-        said = [int(ln) for ln in lines]
-        self.assertEqual(said, sorted(set(said)))
-        self.assertTrue(1 <= said[0] and said[-1] <= 100, said)
-        for size in SIZES:
-            with open(os.path.join(plain, size + ".pack"), "rb") as a, open(os.path.join(out, size + ".pack"), "rb") as b:
-                self.assertEqual(a.read(), b.read(), size)
-        v, _faces = values(read_pack(os.path.join(out, SIZES[0] + ".pack"))["values"])
-        self.assertEqual(v["THM_USES"], 0)
+        """--progress-fd N: the share of the work done on that file descriptor, a percent a line, growing; each size's end
+        said (50 after the first of two sizes, 100 last); the packs the same as without it. A theme without theme.uses:
+        none (0)."""
+        for case in ("every-shelf", "every", "bg-system", "row"):
+            plain = os.path.join(self.tmp, "progress-plain-" + case)
+            src = source(case, os.path.join(self.tmp, "progress-src-" + case))
+            code, _report, _err = convert(src, plain)
+            self.assertEqual(code, 0, case)
+            rfd, wfd = os.pipe()
+            out = os.path.join(self.tmp, "progress-out-" + case)
+            cmd = [TOOL] + [a for s in SIZES for a in ("--size", s)] + ["--progress-fd", str(wfd), src, out]
+            p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=ENV, pass_fds=(wfd,))
+            os.close(wfd)
+            with os.fdopen(rfd) as fh:
+                lines = fh.read().splitlines()
+            p.wait()
+            self.assertEqual(p.returncode, 0, p.stderr.read())
+            p.stderr.close()
+            said = [int(ln) for ln in lines]
+            self.assertEqual(said, sorted(set(said)), case)
+            self.assertTrue(said[0] >= 1 and 50 in said and said[-1] == 100, (case, said))
+            for size in SIZES:
+                with open(os.path.join(plain, size + ".pack"), "rb") as a, open(os.path.join(out, size + ".pack"), "rb") as b:
+                    self.assertEqual(a.read(), b.read(), (case, size))
+            if case == "every-shelf":
+                v, _faces = values(read_pack(os.path.join(out, SIZES[0] + ".pack"))["values"])
+                self.assertEqual(v["THM_USES"], 0)
         r = subprocess.run([TOOL, "--size", SIZES[0], "--progress-fd", "x", plain, out], capture_output=True, env=ENV)
         self.assertEqual(r.returncode, 2)
 
