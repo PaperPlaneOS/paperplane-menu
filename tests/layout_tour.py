@@ -1046,10 +1046,14 @@ def kit_card(c, folder, tid):
 @scene("kit-starter")
 def _kit_starter(c):
     """The kit's starter theme: the row home on Game Boy Advance (its own icon and picture, the moved name, count and
-    help), Game Boy Color (the _default icon, the plain picture), Game Boy Advance's game list (List + preview)."""
+    help), Game Boy Color (the _default icon, the plain picture), Game Boy Advance's game list (List + preview, the
+    first game's stars in the accent and its synopsis in the dimmer text)."""
     kit_card(c, "starter", "starter")
+    write(os.path.join(c.games, "Roms", "GBA", "gamelist.xml"),
+          "<gameList><game><path>./Advance Wars.gba</path><rating>0.7</rating><desc>%s</desc></game></gameList>\n"
+          % SHORT_SYNOPSIS)
     return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\n"
-            "snap gba-games\nquit\n")
+            "waitinfo\nsnap gba-games\nquit\n")
 
 
 @scene("kit-full")
@@ -2680,6 +2684,77 @@ def _media_clip(c):
     os.makedirs(os.path.join(gba, "video"))
     shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Metroid.mp4"))
     return OPEN + "press A\nwait\npress DOWN\npress DOWN\npress DOWN\nwaitclip\nsnap clip\nquit\n"
+
+
+# ---- List + preview's rating and synopsis (src/features/preview.h, gameinfo.h) ----
+
+LONG_SYNOPSIS = ("Metroid Fusion follows Samus Aran to a research station orbiting the planet SR388, where a parasite "
+                 "called X has taken over the crew and the creatures kept on board. Infected and saved by a vaccine "
+                 "made from a Metroid, Samus can now absorb the X herself. A copy of her old power suit, the SA-X, "
+                 "hunts her through the station's sectors while the ship's computer gives her orders she is not sure "
+                 "she should follow.\n\nThe game keeps the series' open map, its hidden upgrades and its bosses.")
+SHORT_SYNOPSIS = "Turn-based battles on small maps: move each unit, attack, capture cities and build more units."
+CJK_SYNOPSIS = ("《塞尔达传说：缩小帽》是任天堂与卡普空合作开发的动作冒险游戏。林克在旅途中遇到了会说话的帽子埃泽洛，"
+                "它能让林克缩小到小人族的大小，进入平时去不了的地方。玩家需要在海拉尔王国收集四种元素，"
+                "打败邪恶的巫师瓦提，拯救被变成石像的塞尔达公主。")
+
+
+def preview_card(c):
+    """A system with a gamelist (Roms/GBA/gamelist.xml): a game with box art, five stars' half steps and a long
+    synopsis; one with a short synopsis and half a star; one with nothing at all; one with a synopsis only, in
+    Chinese; a folder."""
+    few_systems(c, gba=False)
+    gba = os.path.join(c.games, "Roms", "GBA")
+    for n in ("Advance Wars", "Kirby", "Metroid Fusion", "No Data", "Zelda - The Minish Cap"):
+        write(os.path.join(gba, n + ".gba"), b"")
+    write(os.path.join(gba, "Hacks", "Fire Red Omega.gba"), b"")
+    write(os.path.join(gba, "boxart", "Metroid Fusion.png"), cover_png(240, 340, 3))
+    write(os.path.join(gba, "boxart", "No Data.png"), cover_png(240, 240, 5))
+    xml = ['<?xml version="1.0"?>', "<gameList>"]
+    for path, rating, desc in (("./Metroid Fusion.gba", "0.9", LONG_SYNOPSIS), ("./Kirby.gba", "0.12", "A pink hero."),
+                               ("./Advance Wars.gba", "0.5", ""), ("./Zelda - The Minish Cap.gba", "", CJK_SYNOPSIS),
+                               ("./Hacks/Fire Red Omega.gba", "1", "A hack.")):
+        xml.append("<game><path>%s</path>%s%s</game>" % (
+            path, "<rating>%s</rating>" % rating if rating else "",
+            "<desc>%s</desc>" % desc.replace("&", "&amp;").replace("<", "&lt;") if desc else ""))
+    xml.append("</gameList>")
+    write(os.path.join(gba, "gamelist.xml"), "\n".join(xml) + "\n")
+    return gba
+
+
+@scene("preview")
+def _preview(c):
+    """List + preview after Art Book Next: the box art in the top half, the rating's stars and the synopsis under it,
+    on the screen's background. The synopsis 3 s into its scroll (after its 2 s wait)."""
+    preview_card(c)
+    c.env["PP_FAKE_SYNOPSIS_MS"] = "5000"
+    # Rows: Hacks/, Advance Wars, Kirby, Metroid Fusion, No Data, Zelda - The Minish Cap.
+    return (OPEN + "press A\nwait\nwaitinfo\nsnap folder\npress DOWN\nwaitinfo\nsnap rating-only\npress DOWN\nwaitinfo\n"
+            "snap half-star\npress DOWN\nwaitart\nwaitinfo\nsnap full\npress DOWN\nwaitart\nwaitinfo\nsnap no-data\n"
+            "press DOWN\nwaitinfo\nsnap cjk\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwait\nwaitinfo\n"
+            "snap in-folder\nquit\n")
+
+
+@scene("preview-rest")
+def _preview_rest(c):
+    """The same at rest: the synopsis before it scrolls, from its first line."""
+    preview_card(c)
+    return (OPEN + "press A\nwait\npress DOWN\npress DOWN\npress DOWN\nwaitart\nwaitinfo\nsnap full\nquit\n")
+
+
+def _preview_themed(theme):
+    def fn(c):
+        """A built-in theme's game list with the preview's parts: the game with everything, at rest; the one with
+        nothing."""
+        preview_card(c)
+        c.settings(f"theme={theme}\n")
+        return (THEME_OPEN + "press A\nwait\nwaittheme\npress DOWN\npress DOWN\npress DOWN\nwaitart\nwaitinfo\nsnap full\n"
+                "press DOWN\nwaitart\nwaitinfo\nsnap no-data\nquit\n")
+    return fn
+
+
+for _theme, _short in (("pixel", "pixel"), ("art-book-next", "artbook")):
+    scene("preview-" + _short)(_preview_themed(_theme))
 
 
 @scene("screensaver")

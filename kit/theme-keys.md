@@ -67,7 +67,7 @@ Placeholders:
 | `chrome.title_line` | theme | word | solid, dotted, none | solid | all | The line along the title bar's bottom, in title_line. |
 | `chrome.title_line.px` | size | whole number | 1..16 | the layout's | all | The title line's height in pixels. |
 | `chrome.row` | theme | word | bar, rounded, notched | bar | all | The selected row's shape in lists and Settings, in selected_row. |
-| `chrome.border` | theme | whole number | 0..4 | 0 | all | A border round the art pane, dialogs and Recent's pictures, in border, in pixels. |
+| `chrome.border` | theme | whole number | 0..4 | 0 | all | A border round List + preview's box art, dialogs and Recent's pictures, in border, in pixels. |
 | `chrome.scroll` | theme | word | bar, none | bar | all | Scroll bars. |
 
 ## Backgrounds
@@ -156,6 +156,21 @@ Placeholders:
 | `<item>.z` | both | other | any (ignored) |  | list@1, grid@1, artwork@1, row@1, list-preview@1, shelf@1, flip | Reserved for a later format (not yet: ignored with a warning). |
 | `<item>.rotation` | both | other | any (ignored) |  | list@1, grid@1, artwork@1, row@1, list-preview@1, shelf@1, flip | Reserved for a later format (not yet: ignored with a warning). |
 | `<item>.text` | both | other | any (ignored) |  | list@1, grid@1, artwork@1, row@1, list-preview@1, shelf@1, flip | Reserved for a later format (not yet: ignored with a warning). |
+
+## List + preview
+
+| Key | Per | Type | Values | Default | Views | Meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `games.art.visible` | size | on/off | on, off | on | list-preview@1 | The box art and the game's clip drawn or not. |
+| `games.art.box` | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview's top half | list-preview@1 | Where the box art and the clip go, as shares of the preview (the room right of the list between the bars, at the Text size in force); centred in it, at most 300 x 416 px. |
+| `games.rating.visible` | size | on/off | on, off | on | list-preview@1 | The rating's five stars drawn or not (a game without a rating has none). |
+| `games.rating.box` | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | a row three quarters of a line high under the art | list-preview@1 | Where the stars go, as games.art.box: five stars as high as the box, less where they would not fit its width. |
+| `games.rating.align` | theme | word | left, centre, right | left | list-preview@1 | The stars in their box. |
+| `games.rating.colour` | theme | other | a colour role or rrggbb | text | list-preview@1 | The filled stars' colour (half a star: its left half). |
+| `games.rating.colour_empty` | theme | other | a colour role or rrggbb | line | list-preview@1 | The empty stars' colour. |
+| `games.synopsis.visible` | size | on/off | on, off | on | list-preview@1 | The synopsis drawn or not (a game without one has none). |
+| `games.synopsis.box` | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview under the stars | list-preview@1 | Where the synopsis goes, as games.art.box: wrapped to its width in the body font; a longer one scrolls by itself. |
+| `games.synopsis.colour` | theme | other | a colour role or rrggbb | text | list-preview@1 | The synopsis's colour. |
 
 ## Shelf
 

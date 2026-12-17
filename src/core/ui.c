@@ -14,6 +14,7 @@
 #include "device_facts.h"
 #include "draw.h"
 #include "files_screen.h"
+#include "gameinfo.h"
 #include "gfx.h"
 #include "grid.h"
 #include "hints.h"
@@ -26,6 +27,7 @@
 #include "media_proto.h"
 #include "nav.h"
 #include "openzoom.h"
+#include "preview.h"
 #include "testlog.h"
 #include "theme.h"
 #include "theme_picker.h"
@@ -54,7 +56,7 @@
 #include "netapps_screen.h"
 
 
-/* The shared parts (title bar, footer, list, art area, messages, dialogs) come from the layout,
+/* The shared parts (title bar, footer, list, preview, messages, dialogs) come from the layout,
  * made once when the display opened (layout.h: 720x540 and 720x480 as before). Short names for
  * what this file reads most. */
 #define LAY      pp_layout
@@ -72,12 +74,8 @@
 #define STACK_MAX 32
 #define LOW_PERCENT 15
 
-/* The art area, right of the list, in a folder that has media folders (layout.h art: the helper's
- * largest picture at most, no taller than the list). Elsewhere the list keeps the full width. */
-#define PANE_W   (LAY.art.w)
-#define PANE_H   (LAY.art.h)
-#define PANE_X   (LAY.art.x)
-#define PANE_Y   (LAY.art.y)
+/* The preview, right of the list, in a folder with media folders or a system with a gamelist (layout.h preview,
+ * preview.h). Elsewhere the list keeps the full width. */
 #define SPLIT_W  (LAY.split_w)  /* the list's width beside it */
 
 /* Settings page: label column, then the value (layout.h pp_layout.set), and a hint line for the
@@ -2519,15 +2517,26 @@ static void draw_footer(const char *hints)
 	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), ROLE.text_dim);
 }
 
-/* Whether this folder gets the art area: it has picture folders, or clip folders with clips
- * switched on. Known from the listing alone, so the layout never changes under the cursor. */
+/* The system's own folder (Roms/<SYS>) has a gamelist.xml, its games' ratings and synopses (gameinfo.h): known from
+ * that folder's listing. */
+static int sys_has_gamelist(const struct pp_dir *d)
+{
+	for (int i = 0; i < pp_startup.n_systems; i++) {
+		const struct pp_dir *s = pp_startup.systems[i];
+		if (s->sys == d->sys) return atomic_load(&s->state) == DIR_READY && s->list.gamelist;
+	}
+	return 0;
+}
+
+/* Whether this folder gets the preview: it has picture folders, clip folders with clips switched on, or its system
+ * a gamelist. Known from the listings alone, so the layout never changes under the cursor. */
 static int split_view(void)
 {
 	if (ui.depth == 0 || ui.settings_open) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	if (atomic_load(&d->state) != DIR_READY || d->list.count == 0) return 0;
 	unsigned m = d->list.media_dirs;
-	return (m & MD_ART_DIRS) || ((m & MD_VIDEO_DIRS) && ui.set && ui.set->game_video);
+	return (m & MD_ART_DIRS) || ((m & MD_VIDEO_DIRS) && ui.set && ui.set->game_video) || sys_has_gamelist(d);
 }
 
 /* ---- the Shelf (shelf.h): a theme's game-list view ---- */
@@ -3109,18 +3118,32 @@ int oz_host_home_label(struct pp_dir *d, const struct pp_img *cover, int fit, in
 	return 1;
 }
 
-void pp_ui_art_rect(int *x, int *y, int *w, int *h)
+/* The preview's boxes for the layout and theme in force (preview.h): a pack theme's values once read, else Hangar's. */
+static void preview_boxes(struct pv_boxes *b)
 {
-	*x = PANE_X; *y = PANE_Y; *w = PANE_W; *h = PANE_H;
+	const struct pp_thm *t = ui.theme_known && pack_dir() && pack_state() == CR_READY ? cr_values() : NULL;
+	pv_boxes(&LAY, t, ROLE.text, ROLE.line, b);
 }
 
-/* The picture, centred, over the area's colour. */
+void pp_ui_art_rect(int *x, int *y, int *w, int *h)
+{
+	struct pv_boxes b;
+	preview_boxes(&b);
+	*x = b.art.x; *y = b.art.y; *w = b.art.w; *h = b.art.h;
+}
+
+/* The picture or the clip's frame, centred in the art area on the screen's background, in the theme's border; the
+ * box's background drawn again first (a clip's frame, or a picture of another size, over the last). */
 void pp_ui_draw_art(void)
 {
-	pp_fill(PANE_X, PANE_Y, PANE_W, PANE_H, ROLE.panel);
+	struct pv_boxes b;
+	preview_boxes(&b);
+	const struct pp_rect *a = &b.art;
+	pp_chrome_restore(a->x, a->y, a->w, a->h);
 	const struct pp_image *img = pp_media_current();
-	if (!img || img->w > PANE_W || img->h > PANE_H) return;
-	int x0 = PANE_X + (PANE_W - img->w) / 2, y0 = PANE_Y + (PANE_H - img->h) / 2;
+	const int bw = pp_chrome_border_px();
+	if (!img || img->w > a->w - 2 * bw || img->h > a->h - 2 * bw) return;
+	int x0 = a->x + (a->w - img->w) / 2, y0 = a->y + (a->h - img->h) / 2;
 	for (int y = 0; y < img->h; y++) {
 		const pp_px *s = img->px + (size_t)y * img->w;
 		pp_px *d = pp_frame + (size_t)(y0 + y) * pp_screen.w + x0;
@@ -3129,14 +3152,24 @@ void pp_ui_draw_art(void)
 			continue;
 		}
 		for (int x = 0; x < img->w; x++) {
-			unsigned a = s[x] >> 24, b = 255 - a;
-			pp_px p = s[x], q = ROLE.panel;
-			unsigned r = (((p >> 16) & 0xFF) * a + ((q >> 16) & 0xFF) * b + 127) / 255;
-			unsigned g = (((p >> 8) & 0xFF) * a + ((q >> 8) & 0xFF) * b + 127) / 255;
-			unsigned bl = ((p & 0xFF) * a + (q & 0xFF) * b + 127) / 255;
+			unsigned a8 = s[x] >> 24, b8 = 255 - a8;
+			pp_px p = s[x], q = d[x];
+			unsigned r = (((p >> 16) & 0xFF) * a8 + ((q >> 16) & 0xFF) * b8 + 127) / 255;
+			unsigned g = (((p >> 8) & 0xFF) * a8 + ((q >> 8) & 0xFF) * b8 + 127) / 255;
+			unsigned bl = ((p & 0xFF) * a8 + (q & 0xFF) * b8 + 127) / 255;
 			d[x] = (r << 16) | (g << 8) | bl;
 		}
 	}
+	pp_chrome_border(x0, y0, img->w, img->h);
+}
+
+int pp_ui_synopsis_in(int *x, int *y, int *w, int *h)
+{
+	int rating, wait;
+	const char *text;
+	size_t len;
+	if (pp_gi_get(&rating, &text, &len, &wait) != PP_GI_OK || wait) return 0;
+	return pv_syn_redraw(text, len, x, y, w, h);
 }
 
 static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len)
@@ -3153,18 +3186,65 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->saver = w->box_w = w->box_h = w->volume = 0;
 	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active()) return 0;
 	if (shelf_on() || !split_view()) return 0; /* the Shelf: no art area and no clips (its covers come from the cover cache) */
+	struct pv_boxes b;
+	preview_boxes(&b);
+	if (!b.art_on) return 0; /* the theme hides the art and the clips */
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	int *sel, *top;
 	view_cursor(&sel, &top);
 	w->active = 1;
 	w->dir = d;
 	w->index = *sel;
+	/* Pictures and clips fit the art area inside the theme's border round them. */
+	w->box_w = b.art.w - 2 * pp_chrome_border_px();
+	w->box_h = b.art.h - 2 * pp_chrome_border_px();
 	if (!atomic_load(&d->media_ready) || *sel < 0 || (size_t)*sel >= d->media.count) return 1;
 	media_path(d, d->media.art[*sel], w->art, sizeof w->art);
 	media_path(d, d->media.video[*sel], w->video, sizeof w->video);
 	if (*sel + 1 < (int)d->media.count) media_path(d, d->media.art[*sel + 1], w->near_art[0], sizeof w->near_art[0]);
 	if (*sel > 0) media_path(d, d->media.art[*sel - 1], w->near_art[1], sizeof w->near_art[1]);
 	return 1;
+}
+
+/* The game the preview shows, for its rating and synopsis (gameinfo.h): item sel of folder d by its path below its
+ * system's folder, as its system's info index knows it; NULL for a folder. Nothing for a system without a gamelist. */
+static void info_want(const struct pp_dir *d, int sel)
+{
+	if (!sys_has_gamelist(d)) {
+		pp_gi_want(NULL, NULL);
+		return;
+	}
+	char rel[PP_MEDIA_PATH];
+	const int game = sel >= 0 && (size_t)sel < d->list.count && !d->list.items[sel].is_dir;
+	if (game) {
+		const char *sub = shelf_sub(d);
+		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", d->list.pool + d->list.items[sel].off);
+	}
+	pp_gi_want(d->sys->folder, game ? rel : NULL);
+}
+
+void pp_ui_info_want(void)
+{
+	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active() || shelf_on() || !split_view()) return;
+	int *sel, *top;
+	view_cursor(&sel, &top);
+	info_want(ui.stack[ui.depth - 1], *sel);
+}
+
+/* The preview (preview.h) of item sel of folder d: its art or clip, its rating's stars and its synopsis, as far as the
+ * theme shows them and the game has them. */
+static void draw_preview(struct pp_dir *d, int sel)
+{
+	struct pv_boxes b;
+	preview_boxes(&b);
+	if (b.art_on) pp_ui_draw_art();
+	info_want(d, sel);
+	int rating, wait;
+	const char *text;
+	size_t len;
+	const int known = pp_gi_get(&rating, &text, &len, &wait) == PP_GI_OK;
+	if (b.rating_on && known && rating >= 0) pv_stars(&b.rating, rating, b.rating_align, b.rating_on_colour, b.rating_off_colour);
+	if (b.synopsis_on) pv_syn_draw(&b.synopsis, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
 }
 
 static void draw_list(void)
@@ -3201,10 +3281,8 @@ static void draw_list(void)
 		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
 		pp_chrome_scroll(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 	}
-	if (split) {
-		pp_chrome_border(PANE_X, PANE_Y, PANE_W, PANE_H);
-		pp_ui_draw_art();
-	}
+	if (split) draw_preview(ui.stack[ui.depth - 1], *sel);
+	else pp_gi_want(NULL, NULL);
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
 	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
 	                                                                  : pp_tr(LIST_HINTS));
@@ -3789,6 +3867,7 @@ static void ui_draw(void)
 		return;
 	}
 	pp_marquee_begin(pp_now_ms()); /* a cut name drawn in this frame scrolls (draw.h) */
+	pv_syn_begin(pp_now_ms());     /* and a synopsis drawn in it (preview.h) */
 	if (ui.launching[0] || art_view() || art_waiting() || start_black()) { /* no title bar: none of its Wi-Fi icon, mark or line */
 		draw_screen();
 		art_hold_check();
@@ -3842,7 +3921,10 @@ static void ui_draw(void)
 	g_moved = -1;
 	g_title_status = 1;
 	g_title_left = INT_MAX;
-	if (ui.overlay != OV_NONE) pp_marquee_hide(); /* a dialog over the list */
+	if (ui.overlay != OV_NONE) { /* a dialog over the list */
+		pp_marquee_hide();
+		pv_syn_hide();
+	}
 	if (icon != ICON_NONE || mark
 	    || bt != BT_ICON_NONE || scr
 	) {
@@ -4462,6 +4544,7 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 		if (atomic_load(&ui.stack[i]->state) == DIR_NEW) pp_worker_request(ui.stack[i]);
 	}
 	pp_media_forget();
+	pp_gi_forget(); /* a gamelist may have changed: its index is looked at again */
 	/* The cover cache's files of what changed (a game, its picture, a folder of games): made again when next shown. */
 	pp_covers_forget(rel_a);
 	if (rel_b && *rel_b) pp_covers_forget(rel_b);

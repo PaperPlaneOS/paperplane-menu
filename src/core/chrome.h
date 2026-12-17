@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: chrome, the parts every screen shares: the background (a theme's picture or tile, or the background
  * role's colour), the title bar and the footer, the title line along the bottom of the title bar, the selected row,
- * the border round the art pane, dialogs and Recent games' pictures, and the scroll bar. Every screen draws them
+ * the border round List + preview's box art, dialogs and Recent games' pictures, and the scroll bar. Every screen draws them
  * through here, so one place reads a theme's chrome values (themev2.h THM_BARS, THM_TITLE_LINE, THM_TITLE_LINE_PX,
  * THM_ROW, THM_BORDER, THM_SCROLL). A theme styles chrome, never moves it: every part keeps the rectangle the screen
  * gives it. Hangar's values draw exactly what the screens drew before (plain fills). Colours are the roles in force
@@ -53,6 +53,8 @@ void pp_chrome_tab_line(int x0, int x1, int y1, int layout_h);
 void pp_chrome_row(int x, int y, int w, int h);
 /* A scroll bar's thumb in the line role, or nothing (chrome.scroll none). */
 void pp_chrome_scroll(int x, int y, int w, int h);
+/* The theme's border's width (chrome.border px, 0-4). */
+int pp_chrome_border_px(void);
 /* The theme's border (chrome.border px, 0-4) outside a rectangle, in the border role; nothing at 0. */
 void pp_chrome_border(int x, int y, int w, int h);
 /* A dialog's box: its border, then its panel fill. */

@@ -137,6 +137,8 @@ void pp_chrome_bar_inside(int x, int y, int w, int h)
 /* The line's height, drawn or not. */
 static int line_h(int layout_h) { return g_c.line_px > 0 ? g_c.line_px : layout_h; }
 
+int pp_chrome_border_px(void) { return g_c.border; }
+
 int pp_chrome_title_line_h(int layout_h) { return g_c.line == THM_LINE_NONE ? 0 : line_h(layout_h); }
 
 int pp_chrome_dot(int i, int h) { return h > 0 && i >= 0 && i % (2 * h) < h; }

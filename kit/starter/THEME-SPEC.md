@@ -27,7 +27,8 @@ broken readability or layout rule refuses the theme.
 
 What a theme can change: colours, the menu's font, fonts of its own for titles and moved text, background pictures
 (one for every screen, and one for each system), the systems page's view and its pictures, the game lists' view
-(names with box art, or the Shelf: a row of covers in frames), where some texts are drawn, and some motion.
+(names with each game's box art, rating and synopsis, or the Shelf: a row of covers in frames), where some texts are
+drawn, and some motion.
 What it cannot change: what is listed, what each button does, the Settings screens' layout, the list rows' layout,
 sounds, and anything on a TV (a connected TV always shows the plain built-in look).
 
@@ -184,7 +185,7 @@ chrome.bars | theme | word | filled, none | filled | all | The title bar and foo
 chrome.title_line | theme | word | solid, dotted, none | solid | all | The line along the title bar's bottom, in title_line.
 chrome.title_line.px | size | whole number | 1..16 | the layout's | all | The title line's height in pixels.
 chrome.row | theme | word | bar, rounded, notched | bar | all | The selected row's shape in lists and Settings, in selected_row.
-chrome.border | theme | whole number | 0..4 | 0 | all | A border round the art pane, dialogs and Recent's pictures, in border, in pixels.
+chrome.border | theme | whole number | 0..4 | 0 | all | A border round List + preview's box art, dialogs and Recent's pictures, in border, in pixels.
 chrome.scroll | theme | word | bar, none | bar | all | Scroll bars.
 ```
 
@@ -270,6 +271,21 @@ home.icon.size_selected | size | length | 52px, or a share of the screen's heigh
 games.status.gap | size | length | 52px, or a share of the screen's width | 0.0125 | list-preview@1, shelf@1, flip | With games.status.pos: between the status's parts.
 games.status.clock | theme | word | apart, joined | apart | list-preview@1, shelf@1, flip | With games.status.pos: the clock apart (games.clock) or drawn in the status, first.
 games.status.icons | theme | word | after, before | before | list-preview@1, shelf@1, flip | With games.status.pos: the icons after or before the status's text.
+```
+
+#### List + preview
+
+```
+games.art.visible | size | on/off | on, off | on | list-preview@1 | The box art and the game's clip drawn or not.
+games.art.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview's top half | list-preview@1 | Where the box art and the clip go, as shares of the preview (the room right of the list between the bars, at the Text size in force); centred in it, at most 300 x 416 px.
+games.rating.visible | size | on/off | on, off | on | list-preview@1 | The rating's five stars drawn or not (a game without a rating has none).
+games.rating.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | a row three quarters of a line high under the art | list-preview@1 | Where the stars go, as games.art.box: five stars as high as the box, less where they would not fit its width.
+games.rating.align | theme | word | left, centre, right | left | list-preview@1 | The stars in their box.
+games.rating.colour | theme | other | a colour role or rrggbb | text | list-preview@1 | The filled stars' colour (half a star: its left half).
+games.rating.colour_empty | theme | other | a colour role or rrggbb | line | list-preview@1 | The empty stars' colour.
+games.synopsis.visible | size | on/off | on, off | on | list-preview@1 | The synopsis drawn or not (a game without one has none).
+games.synopsis.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview under the stars | list-preview@1 | Where the synopsis goes, as games.art.box: wrapped to its width in the body font; a longer one scrolls by itself.
+games.synopsis.colour | theme | other | a colour role or rrggbb | text | list-preview@1 | The synopsis's colour.
 ```
 
 #### Shelf
@@ -414,6 +430,11 @@ Notes on the keys:
   lists fill the screen between the title bar and the footer, so a moved item fits only in the title bar's right end
   (with that screen's clock and status moved or hidden) or not at all. So text in a corner of a game list (such as
   "5/11" bottom right) needs `view.games = shelf@1`.
+- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list, its
+  rating as five stars under it and its synopsis below them, straight on the background. `games.art.*`,
+  `games.rating.*` and `games.synopsis.*` hide a part, colour it, or place it elsewhere in that room: a box `x y w h`
+  in shares of the room (`games.art.box = 0 0 1 0.6`), so it fits at every screen size and text size. A game without
+  box art, a rating or a synopsis shows nothing in that part.
 - `origin` says which point of the item's box `pos` places: `0 0` top left (the default), `1 0` top right, `0 1`
   bottom left, `1 1` bottom right, `0.5 0.5` centre. To put text in a bottom right corner: `pos = 0.97 0.98` with
   `origin = 1 1`.
@@ -571,7 +592,7 @@ theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
 # theme.uses = boxart
 
 # The views: the systems page as a row of icons under the selected system's name, and every game list as names on
-# the left with the game's box art on the right.
+# the left with the game's box art, rating and synopsis on the right.
 view.home = row@1
 view.games = list-preview@1
 # For the Shelf (a row of covers) instead, write shelf@1 above. Give it a frame picture for every system with
@@ -579,7 +600,7 @@ view.games = list-preview@1
 
 # Colours. The ones not given here are worked out from these (the converter's report lists the result).
 colour.background = 141828
-# Bars, the art pane and dialogs.
+# Bars and dialogs.
 colour.panel = 222842
 colour.text = eef0f8
 # The selected row, the line under the title bar, the grid's selection.
@@ -597,6 +618,12 @@ font.body = ubuntu
 # with rounded ends.
 chrome.bars = none
 chrome.row = rounded
+
+# The game list's right side: the box art (or the game's clip) in its top half, then the rating's five stars and the
+# synopsis. Here the filled stars in the accent colour and the synopsis in the dimmer text colour. Each part can be
+# hidden (games.synopsis.visible = off) or placed elsewhere on that side (games.art.box = x y w h, shares of it).
+games.rating.colour = accent
+games.synopsis.colour = text_dim
 
 # Backgrounds. One picture for every screen, and two systems with their own: the Game Boy Advance and the Super
 # Nintendo show their picture on their game lists, and on the systems page while they are selected. Every other

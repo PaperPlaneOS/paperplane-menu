@@ -146,9 +146,14 @@ struct pp_layout {
 	int list_cols;             /* name columns at the full width: 56 at 720 */
 	int scroll_room, scroll_w, scroll_right, scroll_min;  /* 10, 5, 7, 16 */
 
-	/* The art area, right of a game list in a folder with box art or clips, and the list's width
-	 * beside it. The helper scales pictures and clips to fit art.w x art.h (media.c). */
-	struct pp_rect art;        /* 412, 70, 300, 416 at 720x540; 412, 52, 300, 392 at 720x480 */
+	/* List + preview's right side, the preview, right of a game list in a folder with box art, clips or a system
+	 * with a gamelist, and the list's width beside it; in it the view's own boxes: the box art or clip (the top
+	 * half; the helper scales pictures and clips to fit it, media.c), the rating's five stars under it, then the
+	 * synopsis to the preview's bottom (ui.c, where a theme may place them elsewhere in the preview). */
+	struct pp_rect preview;    /* 412, 52, 300, 452 at 720x540; 412, 52, 300, 392 at 720x480 */
+	struct pp_rect art;        /* 412, 52, 300, 226; 412, 52, 300, 196 */
+	struct pp_rect rating;     /* 412, 286, 292, 18; 412, 256, 292, 18 */
+	struct pp_rect synopsis;   /* 412, 312, 292, 192; 412, 282, 292, 162 */
 	int split_w;               /* 404 */
 
 	/* Messages in the middle of the screen (Reading the card..., Starting): up to three lines, their

@@ -445,11 +445,23 @@ class Converter(unittest.TestCase):
                                                 "oy": 0, "w": 576, "align": 1, "colour": 0, "pad_x": 13, "pad_y": 6,
                                                 "bar": 900000})
         self.assertEqual((v["THM_GAMES_STATUS_GAP"], v["THM_GAMES_STATUS_CLOCK"], v["THM_GAMES_STATUS_ICONS"]), (6, 1, 0))
+        # List + preview's parts: placed as shares of the preview (millionths), the stars centred, the colours; the
+        # synopsis hidden at 640x480 only.
+        self.assertEqual([v[k] for k in ("THM_LP_ART_VISIBLE", "THM_LP_ART_PLACED", "THM_LP_ART_X", "THM_LP_ART_Y",
+                                         "THM_LP_ART_W", "THM_LP_ART_H")], [1, 1, 0, 0, 500000, 1000000])
+        self.assertEqual([v[k] for k in ("THM_LP_RATING_VISIBLE", "THM_LP_RATING_PLACED", "THM_LP_RATING_X", "THM_LP_RATING_Y",
+                                         "THM_LP_RATING_W", "THM_LP_RATING_H", "THM_LP_RATING_ALIGN")],
+                         [1, 1, 500000, 0, 500000, 100000, 1])
+        self.assertEqual([v[k] for k in ("THM_LP_SYNOPSIS_VISIBLE", "THM_LP_SYNOPSIS_PLACED", "THM_LP_SYNOPSIS_Y",
+                                         "THM_LP_SYNOPSIS_H")], [0, 1, 120000, 880000])
+        self.assertEqual((v["THM_LP_RATING_COLOUR"], v["THM_LP_RATING_COLOUR_EMPTY"], v["THM_LP_SYNOPSIS_COLOUR"]),
+                         (0x01000000 | ROLES.index("text"), 0x02000000 | 0x404040, 0x01000000 | ROLES.index("text_dim")))
         f = v["THM_FONT_FACE"]
         self.assertEqual(f, 1)  # the title bar: face 1
         self.assertEqual(struct.unpack_from("<II", items["bg"], 8), (640, 480))
         v720, _ = values(read_pack(os.path.join(out, "720x480.pack"))["values"])
         self.assertEqual(v720["THM_HOME_STRIPES_VISIBLE"], 4500000)  # [shape 3:2]
+        self.assertEqual(v720["THM_LP_SYNOPSIS_VISIBLE"], 1)
         with open(os.path.join(out, "stamp")) as fh:
             stamp = fh.read().splitlines()
         # The converter's line first (its values' and Shelf values' counts, its checksum), then the files read.
@@ -490,6 +502,47 @@ class Converter(unittest.TestCase):
                 self.assertEqual(v["THM_USES"], 0)
         r = subprocess.run([TOOL, "--size", SIZES[0], "--progress-fd", "x", plain, out], capture_output=True, env=ENV)
         self.assertEqual(r.returncode, 2)
+
+    def test_preview_keys(self):
+        """List + preview's parts: without keys the view's own boxes, every part shown, the view's colours; a box
+        that is not four shares inside the preview is a warning and the view's own box; a synopsis colour that does not
+        read on the background refuses the theme, as do filled stars under 3:1."""
+        src = os.path.join(HERE, "sources", "every", "theme.txt")
+        with open(src) as fh:
+            base = "".join(ln for ln in fh if not ln.startswith("games.art.") and not ln.startswith("games.rating.")
+                           and not ln.startswith("games.synopsis."))
+
+        def build(extra):
+            shutil.rmtree(os.path.join(self.tmp, "preview-keys"), ignore_errors=True)
+            d = source("every", os.path.join(self.tmp, "preview-keys"))
+            with open(os.path.join(d, "theme.txt"), "w") as fh:
+                fh.write(base.replace("[shape 3:2]", extra + "\n[shape 3:2]", 1))
+            out = os.path.join(self.tmp, "preview-keys-out")
+            shutil.rmtree(out, ignore_errors=True)
+            code, report, _err = convert(d, out, sizes=["640x480"])
+            return code, report, out
+
+        code, report, out = build("")
+        self.assertEqual(code, 0, report)
+        v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
+        self.assertEqual([v[k] for k in ("THM_LP_ART_VISIBLE", "THM_LP_ART_PLACED", "THM_LP_RATING_VISIBLE", "THM_LP_RATING_PLACED",
+                                         "THM_LP_RATING_ALIGN", "THM_LP_RATING_COLOUR", "THM_LP_RATING_COLOUR_EMPTY",
+                                         "THM_LP_SYNOPSIS_VISIBLE", "THM_LP_SYNOPSIS_PLACED", "THM_LP_SYNOPSIS_COLOUR")],
+                         [1, 0, 1, 0, 0, 0, 0, 1, 0, 0])
+        for line in ("games.art.box = 0.5 0 0.6 1", "games.art.box = 0 0 0.5", "games.rating.box = 0 0 0 0.1",
+                     "games.synopsis.box = 0 0.5 1 0.6", "games.synopsis.box = -0.1 0 1 1"):
+            code, report, out = build(line)
+            self.assertEqual(code, 0, report)
+            self.assertIn("warning: theme.txt:", report)
+            self.assertIn(line + ": x y w h, four decimals 0..1 (x + w and y + h at most 1) (the default is used)", report)
+            v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
+            self.assertEqual((v["THM_LP_ART_PLACED"], v["THM_LP_RATING_PLACED"], v["THM_LP_SYNOPSIS_PLACED"]), (0, 0, 0), line)
+        code, report, _out = build("games.synopsis.colour = 202020")
+        self.assertEqual(code, 1, report)
+        self.assertIn("refused: readability: games.synopsis.colour 202020 on background", report)
+        code, report, _out = build("games.rating.colour = 202020")
+        self.assertEqual(code, 1, report)
+        self.assertIn("refused: readability: games.rating.colour 202020 on background", report)
 
     def test_row(self):
         """The row view: the tile, the home view's background per size, like = and pixel faces."""

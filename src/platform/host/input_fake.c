@@ -10,6 +10,7 @@
  *                       in the menu (as waitbattery: a snap after it has the title bar's battery and Wi-Fi icon)
  *   waitart             until the art area shows a picture or a clip frame
  *   waitclip            until a clip frame is on screen
+ *   waitinfo            until the selected game's rating and synopsis are in, or known to be missing (gameinfo.h)
  *   waitfiles           until the Files screen has nothing running
  *   waitshelf           until the theme's values are in and, in the Shelf, its pictures in, the folder's media
  *                       index in, its covers read or made (shelf.h, covers.h) and nothing moving (at once on another
@@ -72,6 +73,7 @@
 
 #include "device_facts.h"
 #include "files_screen.h"
+#include "gameinfo.h"
 #include "hdmi.h"
 #include "input_fake.h"
 #include "media.h"
@@ -359,6 +361,12 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 	}
 	if (!strcmp(a, "waitart") || !strcmp(a, "waitclip")) {
 		if (a[4] == 'a' ? !pp_media_current() : !pp_media_playing()) return 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
+	if (!strcmp(a, "waitinfo")) { /* the selected game's rating and synopsis in, or known to be missing (gameinfo.h) */
+		pp_ui_info_want(); /* the game on show now, before it is next drawn */
+		if (!pp_gi_settled()) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}

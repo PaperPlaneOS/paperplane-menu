@@ -51,7 +51,7 @@ enum tk_type {
 #define TV_SHELVES (TV_SHELF | TV_FLIP)
 
 enum tk_group { TG_INFO, TG_VIEWS, TG_COLOURS, TG_FONTS, TG_CHROME, TG_BACKGROUNDS, TG_MOVES, TG_ICONS, TG_HOME, TG_TEXT,
-                TG_SHELF, TG_FRAMES, TG_FLIP, TG_OLD, TG_COUNT };
+                TG_PREVIEW, TG_SHELF, TG_FRAMES, TG_FLIP, TG_OLD, TG_COUNT };
 
 struct tk_row {
 	const char *key;
@@ -96,6 +96,9 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(OLD_FONT_##ID##_CASE, TK_OLD("font." role ".case", item ".case")) \
 	K(OLD_FONT_##ID##_SIZE, TK_OLD("font." role ".size", item ".font_size")) \
 	K(OLD_FONT_##ID##_SIZE_LARGE, TK_OLD("font." role ".size_large", item ".font_size_large"))
+
+/* List + preview's boxes (games.art.box, games.rating.box, games.synopsis.box): a bad value's wording. */
+#define TK_BOX_WHAT "x y w h, four decimals 0..1 (x + w and y + h at most 1)"
 
 /* The rows, in the reference's order. K(ID, fields): ID names the row (TK_<ID>). */
 #define TK_ROWS(K) \
@@ -161,7 +164,7 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(CHROME_ROW, .key = "chrome.row", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_row, THM_ROW_COUNT), \
 	  .def = THM_ROW_BAR, .views = TV_ALL, .meaning = "The selected row's shape in lists and Settings, in selected_row.") \
 	K(CHROME_BORDER, .key = "chrome.border", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WHOLE, .lo = 0, .hi = 4, .def = 0, \
-	  .views = TV_ALL, .meaning = "A border round the art pane, dialogs and Recent's pictures, in border, in pixels.") \
+	  .views = TV_ALL, .meaning = "A border round List + preview's box art, dialogs and Recent's pictures, in border, in pixels.") \
 	K(CHROME_SCROLL, .key = "chrome.scroll", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WORD, \
 	  TK_WORDS(thm_words_scroll, THM_SCROLL_COUNT), .def = THM_SCROLL_BAR, .views = TV_ALL, .meaning = "Scroll bars.") \
 	/* ---- backgrounds ---- */ \
@@ -293,6 +296,32 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(ITEM_Z, TK_LATER("<item>.z")) \
 	K(ITEM_ROTATION, TK_LATER("<item>.rotation")) \
 	K(ITEM_TEXT, TK_LATER("<item>.text")) \
+	/* ---- List + preview: the art, the rating and the synopsis in the preview, the room right of the list ---- */ \
+	K(GAMES_ART_VISIBLE, .key = "games.art.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
+	  .views = TV_LISTP, .meaning = "The box art and the game's clip drawn or not.") \
+	K(GAMES_ART_BOX, .key = "games.art.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
+	  .dtext = "the preview's top half", .views = TV_LISTP, .what = TK_BOX_WHAT, \
+	  .meaning = "Where the box art and the clip go, as shares of the preview (the room right of the list between the bars, " \
+	  "at the Text size in force); centred in it, at most 300 x 416 px.") \
+	K(GAMES_RATING_VISIBLE, .key = "games.rating.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
+	  .views = TV_LISTP, .meaning = "The rating's five stars drawn or not (a game without a rating has none).") \
+	K(GAMES_RATING_BOX, .key = "games.rating.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
+	  .dtext = "a row three quarters of a line high under the art", .views = TV_LISTP, .what = TK_BOX_WHAT, \
+	  .meaning = "Where the stars go, as games.art.box: five stars as high as the box, less where they would not fit its width.") \
+	K(GAMES_RATING_ALIGN, .key = "games.rating.align", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_align, THM_ALIGN_COUNT), .def = THM_ALIGN_LEFT, .views = TV_LISTP, .meaning = "The stars in their box.") \
+	K(GAMES_RATING_COLOUR, .key = "games.rating.colour", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
+	  .dtext = "text", .views = TV_LISTP, .what = "a colour role or rrggbb", \
+	  .meaning = "The filled stars' colour (half a star: its left half).") \
+	K(GAMES_RATING_COLOUR_EMPTY, .key = "games.rating.colour_empty", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, \
+	  .def = -1, .dtext = "line", .views = TV_LISTP, .what = "a colour role or rrggbb", .meaning = "The empty stars' colour.") \
+	K(GAMES_SYNOPSIS_VISIBLE, .key = "games.synopsis.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
+	  .views = TV_LISTP, .meaning = "The synopsis drawn or not (a game without one has none).") \
+	K(GAMES_SYNOPSIS_BOX, .key = "games.synopsis.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
+	  .dtext = "the preview under the stars", .views = TV_LISTP, .what = TK_BOX_WHAT, \
+	  .meaning = "Where the synopsis goes, as games.art.box: wrapped to its width in the body font; a longer one scrolls by itself.") \
+	K(GAMES_SYNOPSIS_COLOUR, .key = "games.synopsis.colour", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
+	  .dtext = "text", .views = TV_LISTP, .what = "a colour role or rrggbb", .meaning = "The synopsis's colour.") \
 	/* ---- the Shelf ---- */ \
 	K(SHELF_FRAME_W, .key = "shelf.frame.w", .group = TG_SHELF, .kind = TK_SIZE, .type = TT_LENGTH, .lo = 16, .axis = 0, .def = 500000, \
 	  .views = TV_SHELVES, .meaning = "The selected frame's width (its height from the frame's shape).") \
@@ -477,7 +506,7 @@ static const struct tk_row tk_rows[TK_COUNT] = {
 
 static const char *const tk_group_names[TG_COUNT] = {
 	"Theme information", "Views", "Colours", "Fonts", "Chrome", "Backgrounds", "Moves", "Icons", "Home views", "Text items",
-	"Shelf", "Frames", "Flip", "Renamed keys",
+	"List + preview", "Shelf", "Frames", "Flip", "Renamed keys",
 };
 
 /* ES-DE's theme name of each system (its es_systems.xml <theme>), for ${system.theme} in paths: a theme made for ES-DE

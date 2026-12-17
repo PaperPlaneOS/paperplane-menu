@@ -287,6 +287,71 @@ void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const c
 	}
 }
 
+/* A glyph's pixels in rows y0..y1-1 only (both inside the screen), as glyph draws it. */
+static void glyph_rows(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int y0, int y1)
+{
+	if (y >= y0 && y + f->h <= y1) { glyph(f, x, y, cp, c); return; }
+	if (y + f->h <= y0 || y >= y1) return;
+	const int W = pp_screen.w, s = f->scale;
+	const int r0 = y0 > y ? y0 - y : 0, r1 = y1 < y + f->h ? y1 - y : f->h; /* the glyph's rows drawn */
+	if (pp_cp_wide(cp)) {
+		const uint8_t *rec = pp_cjk_glyph(cp);
+		const int cell = f->h / s, rb = cell == 24 ? 3 : 4;
+		if (rec && (cell == 24 || cell == 32) && x >= 0 && x + 2 * f->w <= W) {
+			const uint8_t *g = rec + (cell == 24 ? 0 : 24 * 3);
+			for (int row = r0; row < r1; row++) {
+				const uint8_t *b = g + (row / s) * rb;
+				uint32_t bits = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | (rb == 4 ? b[3] : 0);
+				pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+				for (int col = 0; bits && col < cell; col++, bits <<= 1)
+					if (bits & 0x80000000u)
+						for (int dx = 0; dx < s; dx++) d[col * s + dx] = c;
+			}
+			return;
+		}
+		if (rec) return;
+		cp = wide_stand_in(cp);
+	}
+	cp = simplify(cp);
+	if (cp < 32 || cp > 255) cp = '?';
+	if (x < 0 || x + f->w > W) return;
+	if (f->aa) {
+		const uint8_t *g = f->aa + (size_t)(cp - 32) * (size_t)(f->w * f->h / 2);
+		for (int row = r0; row < r1; row++) {
+			const uint8_t *gr = g + (size_t)row * (size_t)(f->w / 2);
+			pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+			for (int col = 0; col < f->w; col++) {
+				const unsigned a = col & 1 ? gr[col >> 1] & 15u : gr[col >> 1] >> 4;
+				if (a == 15) d[col] = c;
+				else if (a) d[col] = blend(d[col], c, a);
+			}
+		}
+		return;
+	}
+	const int gw = f->w / s;
+	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)(f->h / s) * 2;
+	for (int row = r0; row < r1; row++) {
+		unsigned bits = ((unsigned)g[(row / s) * 2] << 8) | g[(row / s) * 2 + 1];
+		pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+		for (int col = 0; bits && col < gw; col++)
+			if (bits & (0x8000u >> col))
+				for (int dx = 0; dx < s; dx++) d[col * s + dx] = c;
+	}
+}
+
+void pp_text_rows(const struct pp_font *f, int x, int y, int y0, int y1, const char *s, size_t bytes, pp_px c)
+{
+	pp_text_trace(s, bytes);
+	if (y0 < 0) y0 = 0;
+	if (y1 > pp_screen.h) y1 = pp_screen.h;
+	const char *end = s + bytes;
+	for (int gx = x; s < end && *s;) {
+		uint32_t cp = pp_utf8_next(&s, end);
+		glyph_rows(f, gx, y, cp, c, y0, y1);
+		gx += (pp_cp_wide(cp) ? 2 : 1) * f->w;
+	}
+}
+
 size_t pp_utf8_cols(const char *s, size_t bytes)
 {
 	const char *end = s + bytes;

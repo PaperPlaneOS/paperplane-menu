@@ -68,6 +68,11 @@ int main(void)
 	test_ppinfo_values();
 	test_ppinfo_index();
 	test_ppinfo_files();
+	test_preview_wrap();
+	test_preview_scroll();
+	test_preview_star();
+	test_preview_boxes();
+	test_preview_synopsis_timing();
 	test_themes();
 	test_palettes();
 	test_hint_rule();

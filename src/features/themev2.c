@@ -53,6 +53,7 @@ void thm_hangar(struct pp_thm *t, int grid)
 	t->v[THM_FADE_IN_MS] = 150;
 	t->v[THM_HOME_STRIPE_OPACITY] = THM_MILLION;
 	t->v[THM_HOME_ICON_OPACITY_OTHER] = THM_MILLION;
+	t->v[THM_LP_ART_VISIBLE] = t->v[THM_LP_RATING_VISIBLE] = t->v[THM_LP_SYNOPSIS_VISIBLE] = 1;
 	/* Every text item in the view's own place; List + preview shows no name or place. */
 	for (int i = 0; i < TI_COUNT; i++) t->v[THM_IV(i, TIV_VISIBLE)] = i != TI_GAMES_NAME && i != TI_GAMES_PLACE;
 }
@@ -103,6 +104,14 @@ int thm_check(const struct pp_thm *t, char *why, size_t whylen)
 		{ THM_HOME_STATUS_GAP, 0, 8192 }, { THM_GAMES_STATUS_GAP, 0, 8192 },
 		{ THM_GAMES_STATUS_CLOCK, 0, THM_CLOCK_COUNT - 1 }, { THM_GAMES_STATUS_ICONS, 0, THM_ICONS_COUNT - 1 },
 		{ THM_HOME_HELP_MARGIN, 0, 8192 }, { THM_HOME_INFO_MARGIN, 0, 8192 },
+		/* List + preview's right side */
+		{ THM_LP_ART_VISIBLE, 0, 1 }, { THM_LP_ART_PLACED, 0, 1 }, { THM_LP_ART_X, 0, THM_MILLION },
+		{ THM_LP_ART_Y, 0, THM_MILLION }, { THM_LP_ART_W, 0, THM_MILLION }, { THM_LP_ART_H, 0, THM_MILLION },
+		{ THM_LP_RATING_VISIBLE, 0, 1 }, { THM_LP_RATING_PLACED, 0, 1 }, { THM_LP_RATING_X, 0, THM_MILLION },
+		{ THM_LP_RATING_Y, 0, THM_MILLION }, { THM_LP_RATING_W, 0, THM_MILLION }, { THM_LP_RATING_H, 0, THM_MILLION },
+		{ THM_LP_RATING_ALIGN, 0, THM_ALIGN_COUNT - 1 },
+		{ THM_LP_SYNOPSIS_VISIBLE, 0, 1 }, { THM_LP_SYNOPSIS_PLACED, 0, 1 }, { THM_LP_SYNOPSIS_X, 0, THM_MILLION },
+		{ THM_LP_SYNOPSIS_Y, 0, THM_MILLION }, { THM_LP_SYNOPSIS_W, 0, THM_MILLION }, { THM_LP_SYNOPSIS_H, 0, THM_MILLION },
 	};
 	/* Each text item's values. */
 	static const struct { int v, lo, hi; } item_ranges[] = {
@@ -121,6 +130,14 @@ int thm_check(const struct pp_thm *t, char *why, size_t whylen)
 		const int32_t c = t->v[THM_IV(i, TIV_COLOUR)];
 		if (c && !((c & ~0xFFFFFF) == THM_COLOUR_RGB || ((c & ~0xFFFFFF) == THM_COLOUR_ROLE && (c & 0xFFFFFF) < PP_ROLE_COUNT))) {
 			snprintf(why, whylen, "%s: colour out of range", thm_item_names[i]);
+			return -1;
+		}
+	}
+	static const int preview_colours[] = { THM_LP_RATING_COLOUR, THM_LP_RATING_COLOUR_EMPTY, THM_LP_SYNOPSIS_COLOUR };
+	for (unsigned i = 0; i < sizeof preview_colours / sizeof preview_colours[0]; i++) {
+		const int32_t c = t->v[preview_colours[i]];
+		if (c && !((c & ~0xFFFFFF) == THM_COLOUR_RGB || ((c & ~0xFFFFFF) == THM_COLOUR_ROLE && (c & 0xFFFFFF) < PP_ROLE_COUNT))) {
+			snprintf(why, whylen, "value %d: colour out of range", preview_colours[i]);
 			return -1;
 		}
 	}

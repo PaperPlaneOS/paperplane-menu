@@ -295,12 +295,17 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->scroll_min = st->scroll_min;
 	l->list_cols = (w - 2 * st->margin - st->scroll_room) / cw;
 
-	/* The art area: a share of the width, no wider or taller than the helper's slot, no taller
-	 * than the list; at the right, centred on the list. */
-	int art_w = min_i(MEDIA_MAX_W, w * st->art_num / st->art_den);
-	int art_h = min_i(MEDIA_MAX_H, l->list.h);
-	l->art = (struct pp_rect){ w - st->art_gap - art_w, l->list.y + (l->list.h - art_h) / 2, art_w, art_h };
-	l->split_w = l->art.x - st->art_gap;
+	/* The preview: a share of the width, as high as the list, at the right. Its top half the art area, no wider or
+	 * taller than the helper's slot, centred in it; under it, an art gap apart, the stars' row (three quarters of a
+	 * body line), then the synopsis to the preview's bottom; both end at the text margin. */
+	const int pv_w = w * st->art_num / st->art_den, top = l->list.h / 2, text_w = pv_w - (st->margin - st->art_gap);
+	l->preview = (struct pp_rect){ w - st->art_gap - pv_w, l->list.y, pv_w, l->list.h };
+	int art_w = min_i(MEDIA_MAX_W, pv_w), art_h = min_i(MEDIA_MAX_H, top);
+	l->art = (struct pp_rect){ l->preview.x + (pv_w - art_w) / 2, l->preview.y + (top - art_h) / 2, art_w, art_h };
+	l->rating = (struct pp_rect){ l->preview.x, l->preview.y + top + st->art_gap, text_w, lh * 3 / 4 };
+	const int syn_y = l->rating.y + l->rating.h + st->art_gap;
+	l->synopsis = (struct pp_rect){ l->preview.x, syn_y, text_w, l->preview.y + l->preview.h - syn_y };
+	l->split_w = l->preview.x - st->art_gap;
 
 	/* Messages: the three lines' room centred between the bars. */
 	int below_title = l->title.y + l->title.h, between = l->foot.y - below_title;
@@ -588,6 +593,12 @@ static int on_screen(const struct pp_layout *l, const struct pp_rect *r)
 	return r->w > 0 && r->h > 0 && r->x >= 0 && r->y >= 0 && r->x + r->w <= l->w && r->y + r->h <= l->h;
 }
 
+/* r lies inside a. */
+static int inside(const struct pp_rect *a, const struct pp_rect *r)
+{
+	return r->x >= a->x && r->y >= a->y && r->x + r->w <= a->x + a->w && r->y + r->h <= a->y + a->h;
+}
+
 /* r lies between the title bar and the footer. */
 static int between_bars(const struct pp_layout *l, const struct pp_rect *r)
 {
@@ -599,7 +610,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	const int lh = l->lh, th = pp_fonts[l->step][1].h, list_end = l->list.y + l->list.h;
 	const struct pp_layout_style *st = pp_layout_style_for(l->step);
 	const struct { const char *name; const struct pp_rect *r; } regions[] = {
-		{ "title bar", &l->title }, { "footer", &l->foot }, { "list", &l->list }, { "art area", &l->art },
+		{ "title bar", &l->title }, { "footer", &l->foot }, { "list", &l->list }, { "preview", &l->preview },
 		{ "grid", &l->grid }, { "question dialog", &l->dialog }, { "power dialog", &l->power },
 	};
 	for (size_t i = 0; i < sizeof regions / sizeof regions[0]; i++)
@@ -617,11 +628,16 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	RULE(l->row_text_y >= 0 && l->row_text_y + lh <= l->row_h, "layout: a row's text does not fit its row");
 	RULE(l->list_cols >= 20 && (l->w - 2 * l->margin) / pp_fonts[PP_STEP_1][0].w >= 43, "layout: too few columns for names or hints");
 	RULE(l->scroll_right >= l->scroll_w && l->scroll_right <= l->scroll_room, "layout: the scroll bar is not in its room");
-	/* The art area beside the list, inside its height, with room for names left of it. */
-	RULE(l->art.y >= l->list.y && l->art.y + l->art.h <= l->list.y + l->list.h, "layout: the art area is taller than the list");
+	/* The preview beside the list, as high as it, with room for names left of it; its boxes inside it, one under the
+	 * other: the art in the top half, the stars, then the synopsis, at least two lines of twelve columns. */
+	RULE(l->preview.y == l->list.y && l->preview.h == l->list.h && l->preview.x + l->preview.w <= l->w, "layout: the preview is not beside the list");
+	RULE(inside(&l->preview, &l->art) && l->art.y + l->art.h <= l->preview.y + l->preview.h / 2, "layout: the art area is not in the preview's top half");
 	RULE(l->art.w <= MEDIA_MAX_W && l->art.h <= MEDIA_MAX_H, "layout: the art area is larger than the helper's pictures");
-	RULE(l->split_w <= l->art.x && (l->split_w - 2 * l->margin - l->scroll_room) / l->cw >= 16,
-	     "layout: no room for names beside the art area");
+	RULE(inside(&l->preview, &l->rating) && l->rating.y >= l->art.y + l->art.h && l->rating.h >= 8, "layout: the stars are not under the art");
+	RULE(inside(&l->preview, &l->synopsis) && l->synopsis.y >= l->rating.y + l->rating.h, "layout: the synopsis is not under the stars");
+	RULE(l->synopsis.h >= 2 * lh && l->synopsis.w / l->cw >= 12, "layout: the synopsis has room for fewer than two lines of 12 columns");
+	RULE(l->split_w <= l->preview.x && (l->split_w - 2 * l->margin - l->scroll_room) / l->cw >= 16,
+	     "layout: no room for names beside the preview");
 	/* The grid between the bars, its cells holding an icon over two label lines. */
 	RULE(between_bars(l, &l->grid) && l->grid.x + l->grid.w <= l->w - l->scroll_right, "layout: the grid overlaps a bar or its scroll bar");
 	RULE(l->cell_w * l->grid_cols <= l->grid.w && l->cell_h * l->grid_rows <= l->grid.h, "layout: the cells do not fit the grid");

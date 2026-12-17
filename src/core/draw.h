@@ -38,6 +38,8 @@ void pp_text(const struct pp_font *f, int x, int y, const char *s, pp_px c);
 int pp_text_fit(const struct pp_font *f, int x, int y, int max_cols, const char *s, size_t bytes, pp_px c);
 /* Draws the text from x (left of x0 where it starts further left), only its pixels in x0..x1-1. */
 void pp_text_clip(const struct pp_font *f, int x, int y, int x0, int x1, const char *s, size_t bytes, pp_px c);
+/* Draws the text from (x, y) as pp_text does, only its pixels in rows y0..y1-1 (a line scrolled half out of a box). */
+void pp_text_rows(const struct pp_font *f, int x, int y, int y0, int y1, const char *s, size_t bytes, pp_px c);
 /* The columns UTF-8 text takes on screen: what every layout rule and centring counts (never strlen, which counts bytes:
  * an accented letter is two). One column a code point, two for a wide one (cjk.h pp_cp_wide: CJK), drawn or not.
  * pp_text_cols: of a NUL-terminated string. */

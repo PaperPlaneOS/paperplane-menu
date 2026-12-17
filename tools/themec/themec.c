@@ -199,6 +199,10 @@ struct run {
 	/* the text items' per-theme values: colour (0 the view's, THM_COLOUR_*), bar (millionths), align, area, origin
 	 * (millionths), and whether <item>.pos is given in any section */
 	struct titem { int32_t colour, bar; int align, area, ox, oy, has_pos; } item[TI_COUNT];
+	/* List + preview's per-theme values: the stars' alignment, the filled and empty stars' and the synopsis's colours
+	 * (0 the view's, THM_COLOUR_*) */
+	int lp_align;
+	int32_t lp_rating_colour, lp_rating_empty, lp_synopsis_colour;
 	/* strings for the layout check */
 	struct lang lang[MAX_LANGS];
 	int nlangs;
@@ -1024,6 +1028,45 @@ static void item_values(struct run *r)
 	}
 }
 
+/* ---- List + preview's parts (themev2.h THM_LP_*) ---- */
+
+/* A colour key of the table (id): a role or rrggbb as THM_COLOUR_*, 0 when not given or bad (a warning). */
+static int32_t colour_key(struct run *r, int id)
+{
+	struct ent *e = theme_key(r, tk_rows[id].key);
+	if (!e || e->warned) return 0;
+	uint32_t c;
+	const int role = role_index(e->val, strlen(e->val));
+	if (role >= 0) return THM_COLOUR_ROLE | role;
+	if (!colour(e->val, &c)) return (int32_t)(THM_COLOUR_RGB | c);
+	bad_value(r, e, tk_rows[id].what);
+	return 0;
+}
+
+static void preview_values(struct run *r)
+{
+	r->lp_align = word_of(r, TK_GAMES_RATING_ALIGN, NULL);
+	r->lp_rating_colour = colour_key(r, TK_GAMES_RATING_COLOUR);
+	r->lp_rating_empty = colour_key(r, TK_GAMES_RATING_COLOUR_EMPTY);
+	r->lp_synopsis_colour = colour_key(r, TK_GAMES_SYNOPSIS_COLOUR);
+}
+
+/* A List + preview colour value (THM_COLOUR_*) as a colour, named for the report: 1, or 0 for the view's. */
+static int preview_colour(const struct run *r, int32_t v, const char *key, pp_px *c, char *name, size_t len)
+{
+	if ((v & ~0xFFFFFF) == THM_COLOUR_ROLE) {
+		*c = pp_role_get(&r->roles, v & 0xFFFFFF);
+		snprintf(name, len, "%s %s", key, pp_role_names[v & 0xFFFFFF]);
+		return 1;
+	}
+	if ((v & ~0xFFFFFF) == THM_COLOUR_RGB) {
+		*c = (pp_px)(v & 0xFFFFFF);
+		snprintf(name, len, "%s", key);
+		return 1;
+	}
+	return 0;
+}
+
 /* ---- the theme's own values (every size's) ---- */
 
 static void theme_values(struct run *r)
@@ -1087,6 +1130,7 @@ static void theme_values(struct run *r)
 	r->cart_label = word_of(r, TK_HOME_CART_LABEL, NULL);
 	r->uses = word_of(r, TK_THEME_USES, NULL);
 	item_values(r);
+	preview_values(r);
 
 	/* Faces: every face.<name>.* key; a text role's face. */
 	for (int i = 0; i < r->sec[0].n; i++) {
@@ -1312,6 +1356,14 @@ static void check_roles(struct run *r)
 		contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
 		contrast_ok(r, name, c, "panel", t->panel, 4.5, NULL);
 	}
+	{ /* List + preview's own colours, on the screen's background: the synopsis as text, the filled stars as icons */
+		pp_px c;
+		char name[80];
+		if (preview_colour(r, r->lp_synopsis_colour, KEY(GAMES_SYNOPSIS_COLOUR), &c, name, sizeof name))
+			contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
+		if (preview_colour(r, r->lp_rating_colour, KEY(GAMES_RATING_COLOUR), &c, name, sizeof name))
+			contrast_ok(r, name, c, "background", t->background, 3.0, NULL);
+	}
 	for (unsigned i = 0; i < sizeof icon_roles / sizeof icon_roles[0]; i++) {
 		pp_px c = pp_role_get(t, icon_roles[i]);
 		contrast_ok(r, pp_role_names[icon_roles[i]], c, "background", t->background, 3.0, NULL);
@@ -1381,6 +1433,10 @@ static void items_read_on(struct run *r, const struct tc_img *img, const char *w
 		char name[80];
 		if (item_colour(r, i, &c, name, sizeof name)) picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
 	}
+	pp_px c;
+	char name[80];
+	if (!r->refused && preview_colour(r, r->lp_synopsis_colour, KEY(GAMES_SYNOPSIS_COLOUR), &c, name, sizeof name))
+		picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
 }
 
 /* ------------------------------------------------------------------------------------------- layout --- */
@@ -2675,6 +2731,44 @@ static void items_at(struct run *r, struct sized *s)
 	}
 }
 
+/* List + preview's parts at s's size (themev2.h THM_LP_*): each shown or not, and placed (its box, millionths of the
+ * preview) or the view's own; the stars' alignment and the colours. */
+static void preview_at(struct run *r, struct sized *s)
+{
+	static const struct { int visible, box, value; } parts[] = {
+		{ TK_GAMES_ART_VISIBLE, TK_GAMES_ART_BOX, THM_LP_ART_VISIBLE },
+		{ TK_GAMES_RATING_VISIBLE, TK_GAMES_RATING_BOX, THM_LP_RATING_VISIBLE },
+		{ TK_GAMES_SYNOPSIS_VISIBLE, TK_GAMES_SYNOPSIS_BOX, THM_LP_SYNOPSIS_VISIBLE },
+	};
+	int32_t *v = s->t.v;
+	for (unsigned i = 0; i < sizeof parts / sizeof parts[0]; i++) {
+		int32_t *p = &v[parts[i].value]; /* visible, placed, x, y, w, h */
+		p[0] = 1;
+		struct ent *e = size_key(r, s->w, s->h, tk_rows[parts[i].visible].key);
+		if (e && !e->warned) {
+			if (!strcmp(e->val, "on")) p[0] = 1;
+			else if (!strcmp(e->val, "off")) p[0] = 0;
+			else bad_value(r, e, "on or off");
+		}
+		e = size_key(r, s->w, s->h, tk_rows[parts[i].box].key);
+		if (!e || e->warned) continue;
+		char a[4][40];
+		int64_t b[4];
+		int ok = sscanf(e->val, "%39s %39s %39s %39s", a[0], a[1], a[2], a[3]) == 4 && strspn(e->val, " .0123456789") == strlen(e->val);
+		for (int k = 0; k < 4 && ok; k++) ok = !dec(a[k], THM_MILLION, &b[k]);
+		if (!ok || b[2] == 0 || b[3] == 0 || b[0] + b[2] > THM_MILLION || b[1] + b[3] > THM_MILLION) {
+			bad_value(r, e, TK_BOX_WHAT);
+			continue;
+		}
+		p[1] = 1;
+		for (int k = 0; k < 4; k++) p[2 + k] = (int32_t)b[k];
+	}
+	v[THM_LP_RATING_ALIGN] = r->lp_align;
+	v[THM_LP_RATING_COLOUR] = r->lp_rating_colour;
+	v[THM_LP_RATING_COLOUR_EMPTY] = r->lp_rating_empty;
+	v[THM_LP_SYNOPSIS_COLOUR] = r->lp_synopsis_colour;
+}
+
 /* The roles' fonts at a text size into L: each role's atlas at its size (with the Chinese one for its wide characters),
  * the menu's own font as cells cw x lh where it has no face. mine: the atlases given wide ones (role_fonts_done). */
 static void role_fonts(struct run *r, struct sized *s, struct fcache *fc, int *nfc, int large, int cw, int lh, struct lfonts *L,
@@ -2954,6 +3048,7 @@ static int build_size(struct run *r, struct sized *s)
 		t->v[THM_GAMES_STATUS_GAP] = g != NO_VALUE ? g : of(tk_rows[TK_GAMES_STATUS_GAP].def, w);
 	}
 	items_at(r, s);
+	preview_at(r, s);
 	/* Text roles: face, sizes (a face without a size is not used), case. */
 	int nslots = 0;
 	for (int k = 0; k < r->nfaces; k++) r->face[k].slot = 0;

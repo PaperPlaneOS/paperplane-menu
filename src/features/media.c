@@ -317,6 +317,9 @@ static struct art *take_entry(void)
 	return best;
 }
 
+/* The art area the pictures are made for (the want's box_w x box_h): another drops them. */
+static int g_art_w, g_art_h;
+
 static void ask_art(const char *path, int urgent, uint64_t now)
 {
 	if (!path_ok(path)) return;
@@ -329,7 +332,7 @@ static void ask_art(const char *path, int urgent, uint64_t now)
 	snprintf(a->path, sizeof a->path, "%s", path);
 	a->used = now;
 	a->state = ART_PENDING;
-	if (say("A %d %d %d %d\t%s", a->id, pp_layout.art.w, pp_layout.art.h, urgent, path) < 0) a->state = ART_FREE;
+	if (say("A %d %d %d %d\t%s", a->id, g_art_w, g_art_h, urgent, path) < 0) a->state = ART_FREE;
 }
 
 static void stop_clip(void)
@@ -371,6 +374,11 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 	                    !strcmp(w->video, g_cur.video) && w->box_w == g_cur.box_w && w->box_h == g_cur.box_h)))
 		return;
 	stop_clip();
+	if (w->active && !w->saver && (w->box_w != g_art_w || w->box_h != g_art_h)) { /* pictures of another size */
+		pp_media_forget();
+		g_art_w = w->box_w;
+		g_art_h = w->box_h;
+	}
 	g_cur = *w;
 	g_have_cur = 1;
 	if (!w->active) return;
@@ -422,7 +430,7 @@ void pp_media_tick(uint64_t now)
 		/* The speaker path and volume as the games have them, in case something changed them
 		 * since the menu set them: a few ioctls, logged as audio_check. */
 		if (volume) pp_audio_ensure("clip");
-		const int w = g_cur.saver ? g_cur.box_w : pp_layout.art.w, h = g_cur.saver ? g_cur.box_h : pp_layout.art.h;
+		const int w = g_cur.box_w, h = g_cur.box_h;
 		if (say("V %d %d %d %d %d %d\t%s", g_gen, w, h, volume > 0, g_cur.saver, volume, g_cur.video) == 0) {
 			g_vstate = V_ASKED;
 			g_played = 0;

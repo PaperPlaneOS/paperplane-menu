@@ -137,10 +137,22 @@ home.icon.size_selected = 0.3
 games.status.gap = 6px
 games.status.clock = joined
 games.status.icons = after
+# List + preview's right side: the art on the left half, the stars over the synopsis on the right, centred.
+games.art.visible = on
+games.art.box = 0 0 0.5 1
+games.rating.visible = on
+games.rating.box = 0.5 0 0.5 0.1
+games.rating.align = centre
+games.rating.colour = text
+games.rating.colour_empty = 404040
+games.synopsis.visible = on
+games.synopsis.box = 0.5 0.12 0.5 0.88
+games.synopsis.colour = text_dim
 
 [shape 3:2]
 home.stripes.visible = 4.5
 
 [size 640x480]
+games.synopsis.visible = off
 background.picture = art/screen-640x480.png
 home.background.picture = art/screen-640x480.png

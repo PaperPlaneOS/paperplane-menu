@@ -26,6 +26,7 @@ struct pp_listing {
 	size_t count;
 	char *pool;
 	unsigned media_dirs; /* enum pp_media_dir bits */
+	int gamelist;        /* the folder has a gamelist.xml (any case): a system's ratings and synopses (ppinfo.h) */
 };
 
 /* Which media folder a folder name is (any case, as FAT ignores it), or 0. */

@@ -109,7 +109,7 @@ enum thm_v {
 	THM_TITLE_LINE,                            /* THM_LINE_* */
 	THM_TITLE_LINE_PX,                         /* 0: the layout's; else 1..16 */
 	THM_ROW,                                   /* the selected row's shape: THM_ROW_* */
-	THM_BORDER,                                /* 0..4 px round the art pane, dialogs, Recent's pictures */
+	THM_BORDER,                                /* 0..4 px round List + preview's box art, dialogs, Recent's pictures */
 	THM_SCROLL,                                /* THM_SCROLL_* */
 	/* Backgrounds (pictures in the pack: "bg", "home/bg"). */
 	THM_BG,                                    /* THM_BG_*: what "bg" is (a full-screen picture or a tile) */
@@ -134,6 +134,15 @@ enum thm_v {
 	 * lists; the least room between the help's and the info line's bars and the screen's edges (px). */
 	THM_HOME_STATUS_GAP, THM_GAMES_STATUS_GAP, THM_GAMES_STATUS_CLOCK, THM_GAMES_STATUS_ICONS,
 	THM_HOME_HELP_MARGIN, THM_HOME_INFO_MARGIN,
+	/* List + preview's right side (games.art.*, games.rating.*, games.synopsis.*; preview.h): each part drawn (1) or
+	 * not (0); placed (1) or in the view's own box (0: layout.h pp_layout.art, .rating, .synopsis); a placed box's x,
+	 * y, w and h in millionths of the preview's (layout.h pp_layout.preview); the stars' alignment in their box
+	 * (THM_ALIGN_*); the filled and empty stars' and the synopsis's colours as a text item's (0: the view's). */
+	THM_LP_ART_VISIBLE, THM_LP_ART_PLACED, THM_LP_ART_X, THM_LP_ART_Y, THM_LP_ART_W, THM_LP_ART_H,
+	THM_LP_RATING_VISIBLE, THM_LP_RATING_PLACED, THM_LP_RATING_X, THM_LP_RATING_Y, THM_LP_RATING_W, THM_LP_RATING_H,
+	THM_LP_RATING_ALIGN, THM_LP_RATING_COLOUR, THM_LP_RATING_COLOUR_EMPTY,
+	THM_LP_SYNOPSIS_VISIBLE, THM_LP_SYNOPSIS_PLACED, THM_LP_SYNOPSIS_X, THM_LP_SYNOPSIS_Y, THM_LP_SYNOPSIS_W,
+	THM_LP_SYNOPSIS_H, THM_LP_SYNOPSIS_COLOUR,
 	/* The text items: TIV_COUNT values each, THM_IV(item, TIV_*). */
 	THM_ITEM,
 	THM_COUNT = THM_ITEM + THM_ITEM_N

@@ -27,7 +27,8 @@ broken readability or layout rule refuses the theme.
 
 What a theme can change: colours, the menu's font, fonts of its own for titles and moved text, background pictures
 (one for every screen, and one for each system), the systems page's view and its pictures, the game lists' view
-(names with box art, or the Shelf: a row of covers in frames), where some texts are drawn, and some motion.
+(names with each game's box art, rating and synopsis, or the Shelf: a row of covers in frames), where some texts are
+drawn, and some motion.
 What it cannot change: what is listed, what each button does, the Settings screens' layout, the list rows' layout,
 sounds, and anything on a TV (a connected TV always shows the plain built-in look).
 
@@ -130,6 +131,11 @@ Notes on the keys:
   lists fill the screen between the title bar and the footer, so a moved item fits only in the title bar's right end
   (with that screen's clock and status moved or hidden) or not at all. So text in a corner of a game list (such as
   "5/11" bottom right) needs `view.games = shelf@1`.
+- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list, its
+  rating as five stars under it and its synopsis below them, straight on the background. `games.art.*`,
+  `games.rating.*` and `games.synopsis.*` hide a part, colour it, or place it elsewhere in that room: a box `x y w h`
+  in shares of the room (`games.art.box = 0 0 1 0.6`), so it fits at every screen size and text size. A game without
+  box art, a rating or a synopsis shows nothing in that part.
 - `origin` says which point of the item's box `pos` places: `0 0` top left (the default), `1 0` top right, `0 1`
   bottom left, `1 1` bottom right, `0.5 0.5` centre. To put text in a bottom right corner: `pos = 0.97 0.98` with
   `origin = 1 1`.

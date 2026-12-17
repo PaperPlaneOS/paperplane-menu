@@ -34,7 +34,9 @@
 #include "input_test.h"
 #include "lang.h"
 #include "layout.h"
+#include "gameinfo.h"
 #include "media.h"
+#include "preview.h"
 #include "covers.h"
 #include "shelf.h"
 #include "shelfv.h"
@@ -635,6 +637,15 @@ static void present_marquee(uint64_t now)
 	if (g_prev_valid && pp_marquee_step(now, &x, &y, &w, &h)) present_rect(x, y, w, h);
 }
 
+/* A synopsis scrolling (preview.h), or one just read, with nothing else to change: only its box is drawn and copied to
+ * the panel. */
+static void present_synopsis(uint64_t now, int arrived)
+{
+	int x, y, w, h;
+	if (!g_prev_valid) return;
+	if (arrived ? pp_ui_synopsis_in(&x, &y, &w, &h) : pv_syn_step(now, &x, &y, &w, &h)) present_rect(x, y, w, h);
+}
+
 /* What the art area wants, or the screensaver, from memory only. Nothing while the screen is off. */
 static void media_sync(uint64_t now)
 {
@@ -643,6 +654,7 @@ static void media_sync(uint64_t now)
 	else pp_ui_media_want(&w);
 	if (g_idle.screen_off || !g_display) w.active = 0;
 	pp_media_want(&w, now);
+	if (!g_idle.saver) pp_ui_info_want();
 }
 
 static void on_signal(int sig)
@@ -2488,6 +2500,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
 	pp_worker_flush_log();
 	pp_worker_pause(1);
+	pp_gi_pause(1);
 	pp_status_pause(1);
 	pp_performance_on();
 	if (pp_cap.gpu_modules) {
@@ -2823,6 +2836,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_idle_input(&g_idle, idle_now()); /* the game had the buttons: idle starts again now */
 	pp_status_pause(0);
 	pp_worker_pause(0);
+	pp_gi_pause(0);
 	pp_covers_pause(0);
 	pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
 	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
@@ -4467,6 +4481,7 @@ static int next_timeout(uint64_t now)
 		if (at < next) next = at;
 	}
 	if (!g_idle.screen_off && !g_idle.saver && pp_marquee_due() < next) next = pp_marquee_due(); /* a cut name scrolling (draw.h) */
+	if (!g_idle.screen_off && !g_idle.saver && pv_syn_due() < next) next = pv_syn_due(); /* a synopsis scrolling (preview.h) */
 	int media = pp_media_timeout(now);
 	if (media >= 0 && now + (uint64_t)media < next) next = now + (uint64_t)media;
 	int wsc = g_idle.screen_off ? -1 : pp_wsc_timeout(now); /* the Wi-Fi screen reads ppwifi's files while shown */
@@ -4662,7 +4677,7 @@ int main(void)
 	}
 #endif
 
-	struct pollfd pfd[PP_MAX_INPUT_FDS + 5];
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 6];
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[32];
 	int systems_seen = 0;
@@ -4678,6 +4693,8 @@ int main(void)
 		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
 		int bt_i = -1, bt_fd = pp_bt_summary_fd(); /* ppbt's summary, once Bluetooth is used (bt.h) */
 		if (bt_fd >= 0) { bt_i = n; pfd[n].fd = bt_fd; pfd[n++].events = POLLIN; }
+		const int gi_fd = pp_gi_fd(); /* a game's rating and synopsis read (gameinfo.h): its own wake-up */
+		if (gi_fd >= 0) { pfd[n].fd = gi_fd; pfd[n++].events = POLLIN; }
 		if (media_fd >= 0) { pfd[n].fd = media_fd; pfd[n++].events = POLLIN; }
 
 		now = pp_now_ms();
@@ -4873,13 +4890,21 @@ int main(void)
 		media_sync(now);
 		pp_media_tick(now);
 		if (media & PP_MEDIA_REDRAW) dirty = 1;
+		/* The selected game's rating and synopsis (gameinfo.h): a table read draws the screen again, a synopsis only its
+		 * box (below); with the screen off, the next screen is drawn whole anyway. */
+		const int info = pp_gi_take() & (g_idle.screen_off ? 0 : ~0);
+		if (info & PP_GI_TABLE) dirty = 1;
 		if (pp_covers_tick() && !g_idle.screen_off) dirty = 1; /* a cover in, or a job to the helper */
 		if (!g_idle.screen_off && !g_idle.saver && pp_ui_animating() && mono_us() + 500 >= g_next_frame_us) dirty = 1; /* a frame is due */
 		if (!g_idle.screen_off && oz_timeout(pp_now_ms()) == 0) dirty = 1; /* a Shelf's opening zoom held to its end */
 		if (dirty) redraw();
 		else {
 			if (media & PP_MEDIA_FRAME) present_art();
-			if (!g_idle.screen_off && !g_idle.saver) present_marquee(pp_now_ms());
+			if (!g_idle.screen_off && !g_idle.saver) {
+				present_marquee(pp_now_ms());
+				if (info & PP_GI_TEXT) present_synopsis(pp_now_ms(), 1);
+				present_synopsis(pp_now_ms(), 0);
+			}
 		}
 		/* The HDMI watch, once the first systems screen is up (hdmi_start): never before, so the start is as before. */
 		if (pp_hdmi_on() && !g_hdmi_started && systems_seen && g_settings_loaded) hdmi_start(); /* a device with a TV output (hdmi.h) */

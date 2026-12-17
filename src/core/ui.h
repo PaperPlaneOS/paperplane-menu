@@ -146,10 +146,17 @@ unsigned long long pp_ui_move_sig(void);
 /* What the art area should show now, from memory only: active 0 when there is no art area
  * on screen. Returns w->active. */
 int pp_ui_media_want(struct pp_media_want *w);
-/* The art area is the layout's (layout.h pp_layout.art): pictures and clips are asked for at its
- * size (media.c). Draws only the art area into pp_frame, and where it is, for a new clip frame. */
+/* The art area: the view's (layout.h pp_layout.art) or the theme's (preview.h); pictures and clips are asked for at
+ * its size less the theme's border (media.h box_w, box_h). Draws only the art area into pp_frame, and where it is, for
+ * a new clip frame. */
 void pp_ui_draw_art(void);
 void pp_ui_art_rect(int *x, int *y, int *w, int *h);
+/* The selected game the preview shows, named to gameinfo.h (pp_gi_want) at once after a key, before the screen is
+ * drawn, as its media are (pp_ui_media_want): nothing while no preview is on screen. */
+void pp_ui_info_want(void);
+/* The selected game's synopsis has arrived (gameinfo.h PP_GI_TEXT): only its box drawn again, and where (1); 0 when no
+ * synopsis box is on screen (then nothing need be drawn). */
+int pp_ui_synopsis_in(int *x, int *y, int *w, int *h);
 /* Files changed something under Roms: rel_a where the item was, rel_b where it is now (paths
  * relative to GAMES; rel_b may be ""). Every folder of the menu's that it is in or under is
  * listed again, with its box art and clips; systems_mask (bit i: pp_systems[i] has a game to

@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "listing.h"
@@ -104,7 +105,7 @@ static int entry_is_dir(DIR *d, const struct dirent *e)
 int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
                 atomic_uint *progress, void (*pause_check)(void))
 {
-	struct pp_listing l = { NULL, 0, NULL, 0 };
+	struct pp_listing l = { NULL, 0, NULL, 0, 0 };
 	size_t item_cap = 256, pool_cap = 16384, pool_used = 0;
 	DIR *d = opendir(path);
 	if (!d) return -1;
@@ -123,6 +124,7 @@ int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *ou
 			l.media_dirs |= kind;
 			if (ports && pp_name_visible(e->d_name, 1, NULL)) l.media_dirs |= MD_PORT_DIRS; /* a folder other lists show */
 		}
+		if (!is_dir && (e->d_name[0] | 0x20) == 'g' && !strcasecmp(e->d_name, "gamelist.xml")) l.gamelist = 1;
 		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
 		if (l.count >= MAX_ITEMS) break;
 		size_t len = strlen(e->d_name);

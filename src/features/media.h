@@ -28,9 +28,10 @@ struct pp_media_want {
 	char art[PP_MEDIA_PATH];    /* full paths, "" for none */
 	char video[PP_MEDIA_PATH];
 	char near_art[2][PP_MEDIA_PATH]; /* the entries above and below, decoded after it */
-	/* saver 1: the screensaver's clip (screensaver.h), not the art area's: asked for at once (no dwell), played once
-	 * to its end (pp_media_ended), scaled to fit box_w x box_h, whatever "Show game video" and "Game video audio" say,
-	 * its sound at volume percent of the file's (0: none). Unused with saver 0. */
+	/* Pictures and clips are scaled to fit box_w x box_h: the art area's (another size drops the pictures made for the
+	 * last), or the screensaver's. saver 1: the screensaver's clip (screensaver.h), not the art area's: asked for at
+	 * once (no dwell), played once to its end (pp_media_ended), whatever "Show game video" and "Game video audio" say,
+	 * its sound at volume percent of the file's (0: none). volume is unused with saver 0. */
 	int saver, box_w, box_h, volume;
 };
 

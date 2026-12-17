@@ -3136,7 +3136,9 @@ class TestFiles(Base):
 HELPER = os.environ.get("PP_MEDIA_BIN", os.path.join(ROOT, "out", "host-h700", "pp-media-host"))
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
 SLOT_BYTES = 1280 * 768 * 4  # media_proto.h: three slots of MEDIA_FRAME_MAX_W x MEDIA_FRAME_MAX_H
-PANE = (720 - 8 - 300, 48 + 4, 300, 480 - 48 - 32 - 8)  # x, y, w, h: ui.c's art area at 480 lines (one-line footer)
+PANE = (720 - 8 - 300, 48 + 4, 300, (480 - 48 - 32 - 8) // 2)  # x, y, w, h: ui.c's art area at 480 lines, the
+# preview's top half (one-line footer; layout.h)
+BG = (0x19, 0x14, 0x10)  # B, G, R of Hangar's background (101419): the art area has no fill of its own
 TONE_STEP = 600  # the test clips' 440 Hz tone (amplitude about 1/8 of full scale) moves at most ~260 a frame
 
 
@@ -3483,7 +3485,7 @@ exit 0
 
 @unittest.skipUnless(os.path.exists(HELPER), "no h700 media helper built (make media-host PLATFORM=h700)")
 class TestMedia(Base):
-    """Box art and clips on this platform: the V4's previews in an art area of 300 x 366 at 480 lines,
+    """Box art and clips on this platform: the V4's previews in an art area of 300 x 196 at 480 lines,
     the V4's two Settings rows, this platform's helper (fake PCM, a 700 ms speaker), and how a clip
     sits with a launch, a sleep, keys, Files, Wi-Fi, the headphones and the read-ahead."""
 
@@ -3520,26 +3522,26 @@ class TestMedia(Base):
     # The list: Advance Wars, Golden Sun, Metroid, Zelda.
 
     def test_art_area_at_720x480(self):
-        """300 x 392 beside the list (the one-line footer's room), centred; a picture fitted to it; the list keeps
-        404 px; no art: the empty area. PNGs for review."""
+        """300 x 196 beside the list (the preview's top half: the one-line footer's room), centred; a picture fitted to
+        it; the list keeps 404 px; no art: the screen's background. PNGs for review."""
         png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 200, 300, (0xE0, 0x30, 0x20, 0xFF))
         shutil.copy(media_file(self, "art-noisy-500x700.png"), os.path.join(self.gba, "boxart", "Golden Sun.png"))
         r = self.mgo("waitall\npress A\nwait\nwaitart\nsnap aw\npress DOWN\nwaitart\nsnap gs\npress DOWN\nsleep 300\n"
                      "snap none\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         x, y, w, h = PANE
-        self.assertEqual((y, h), (52, 392))
-        # 200 x 300 fits 300 x 392 as 261 x 392: red in the middle and at the top row; the area's
-        # colour beside it and below the title bar.
+        self.assertEqual((y, h), (52, 196))
+        # 200 x 300 fits 300 x 196 as 131 x 196: red in the middle and at the top row; the background beside it and
+        # below the title bar.
         self.assertEqual(self.px("aw", x + w // 2, y + h // 2), (0x20, 0x30, 0xE0))
         self.assertEqual(self.px("aw", x + w // 2, y), (0x20, 0x30, 0xE0))
         self.assertEqual(self.px("aw", x + w // 2, y + h - 1), (0x20, 0x30, 0xE0))
-        self.assertEqual(self.px("aw", x + 2, y + h // 2), BAR)
+        self.assertEqual(self.px("aw", x + 2, y + h // 2), BG)
         self.assertNotEqual(self.px("aw", x + w // 2, y + h), (0x20, 0x30, 0xE0))  # nothing past the area
-        self.assertRegex(r.stdout, r"art_first decode_ms=\d+ size=261x392 ")
-        # 500 x 700 fits as 280 x 392.
+        self.assertRegex(r.stdout, r"art_first decode_ms=\d+ size=131x196 ")
+        # 500 x 700 fits as 140 x 196.
         self.assertIn("media_index art=2 video=0 dirs=0x1 ", r.stdout)
-        self.assertEqual(self.px("none", x + w // 2, y + h // 2), BAR)
+        self.assertEqual(self.px("none", x + w // 2, y + h // 2), BG)
         # The list beside it: the highlight stops 10 px short of the gap before the area (ui.c SPLIT_W).
         self.assertEqual(self.px("aw", x - 8 - 11, 52 + 5), self.px("aw", 20, 52 + 5))
         self.assertNotEqual(self.px("aw", x - 8 - 9, 52 + 5), self.px("aw", 20, 52 + 5))
@@ -3553,11 +3555,11 @@ class TestMedia(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         x, y, w, h = PANE
         self.keep("clip", "media-03-clip-frame")
-        self.assertRegex(r.stdout, r"video_open 1 300 225 3000 h264 aac on")  # 4:3 fits as 300 x 225
-        self.assertNotEqual(self.px("clip", x + w // 2, y + h // 2), BAR)
-        self.assertEqual(self.px("clip", x + w // 2, y + 10), BAR)  # (366 - 225) / 2 above it
+        self.assertRegex(r.stdout, r"video_open 1 261 196 3000 h264 aac on")  # 4:3 fits as 261 x 196
+        self.assertNotEqual(self.px("clip", x + w // 2, y + h // 2), BG)
+        self.assertEqual(self.px("clip", x + 5, y + h // 2), BG)  # (300 - 261) / 2 beside it
         self.assertRegex(r.stdout, r"video_stats gen=1 shown=\d+ dropped=\d+ .*why=stop")
-        self.assertEqual(self.px("after", x + w // 2, y + h // 2), BAR)
+        self.assertEqual(self.px("after", x + w // 2, y + h // 2), BG)
 
     def test_the_two_rows_in_the_v4_places(self):
         r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 5 + "snap rows\npress DOWN\nsnap rows2\n"

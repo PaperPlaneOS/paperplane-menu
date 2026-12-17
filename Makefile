@@ -44,6 +44,9 @@ SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c s
 # The media index, the clips, the button sounds (src/features/uisound.h) and the screensaver, linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
 SRC_MEDIA = src/features/media_index.c src/features/port_art.c src/features/media.c src/features/covers.c src/features/uisound.c src/features/screensaver.c
+# List + preview's right side (src/features/preview.h) and the games' ratings and synopses it shows
+# (src/features/gameinfo.h): their info index (src/features/ppinfo.h) made from gamelist.xml (src/scrape/ss_gamelist.h).
+SRC_PREVIEW = src/features/preview.c src/features/gameinfo.c src/features/ppinfo.c src/scrape/ss_gamelist.c src/scrape/ss_util.c
 # The systems grid, the icons, the colour roles and a theme's values, after that. List view
 # and the first frame never run the grid or the icons.
 SRC_GRID = src/features/grid.c src/features/icons.c src/core/nav.c src/features/theme.c src/features/themev2.c src/features/shelfv.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/openzoom.c src/features/homelabel.c
@@ -95,10 +98,10 @@ SRC_VSYNC = src/core/vsync.c
 SRC_ITEST = src/features/input_test.c
 # The first start's theme picker (src/features/theme_picker.h), after that: only a start without a saved theme runs it.
 SRC_PICKER = src/features/theme_picker.c
-SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
+SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
   $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
-SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
+SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
   $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
@@ -107,14 +110,14 @@ UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c t
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/themes_dir_test.c \
-  tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/ppinfo_test.c
+  tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/ppinfo_test.c tests/unit/preview_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/features/themes_dir.c src/features/themebg.c \
   src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c \
-  src/features/scraper.c src/features/ppinfo.c
+  src/features/scraper.c src/features/ppinfo.c src/features/preview.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).
 INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \

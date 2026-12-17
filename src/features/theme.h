@@ -14,7 +14,7 @@
 
 enum pp_role_id {
 	PR_BACKGROUND,    /* every screen's fill, under any background picture */
-	PR_PANEL,         /* title bar and footer (filled bars), art pane, dialogs, keyboard keys, empty boxes */
+	PR_PANEL,         /* title bar and footer (filled bars), dialogs, keyboard keys, empty boxes */
 	PR_TEXT,          /* names, labels, titles */
 	PR_TEXT_DIM,      /* secondary text: values, hint actions, the clock, counts */
 	PR_LINE,          /* scroll bars, rules, locked values, the Wi-Fi and Bluetooth icons while not connected */

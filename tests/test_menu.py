@@ -1313,12 +1313,133 @@ class TestSystemsSettingsAndPower(Base):
         self.assertNotEqual(self.pixels("c24")[:720 * 48 * 4], self.pixels("coff")[:720 * 48 * 4])
 
 
+
+# ---- List + preview's rating and synopsis (src/features/preview.h, gameinfo.h, ppinfo.h) ----
+
+# The preview's boxes at 720x540 (layout.h): the stars' row under the art, the synopsis under it to the list's bottom.
+RATING = (412, 286, 292, 18)
+SYNOPSIS = (412, 312, 292, 192)
+BG = bytes((0x19, 0x14, 0x10))  # Hangar's background (101419) as B, G, R
+
+
+def gamelist(path, games):
+    """A gamelist.xml of [(path, rating or "", desc or "")]."""
+    xml = ['<?xml version="1.0"?>', "<gameList>"]
+    for p, rating, desc in games:
+        xml.append("<game><path>./%s</path>%s%s</game>" % (p, f"<rating>{rating}</rating>" if rating else "",
+                                                            f"<desc>{desc}</desc>" if desc else ""))
+    touch(path, ("\n".join(xml + ["</gameList>"]) + "\n").encode())
+
+
+class TestPreview(Base):
+    """Each game's rating and synopsis: the system's info index made from its gamelist.xml once and read back, the
+    stars and the synopsis in their boxes, nothing for a game the gamelist does not know or a folder."""
+
+    LONG = " ".join(["A long synopsis that wraps onto many lines in its box."] * 8)
+
+    def setUp(self):
+        super().setUp()
+        self.gba = os.path.join(self.games, "Roms", "GBA")
+        for n in ("Advance Wars.gba", "Golden Sun.gba", "Metroid.gba", "Sub/Zelda.gba"):
+            touch(os.path.join(self.gba, n))
+        self.list = os.path.join(self.gba, "gamelist.xml")
+        gamelist(self.list, [("Advance Wars.gba", "0.9", self.LONG), ("Golden Sun.gba", "0.5", ""),
+                             ("Sub/Zelda.gba", "", "A short one.")])
+
+    def inked(self, name, box):
+        """How many pixels of box (x, y, w, h) are not the background."""
+        p = self.pixels(name)
+        x0, y0, w, h = box
+        return sum(1 for y in range(y0, y0 + h) for x in range(x0, x0 + w) if p[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3] != BG)
+
+    # Rows: Sub/, Advance Wars, Golden Sun, Metroid.
+
+    def test_stars_and_synopsis_from_the_gamelist_alone(self):
+        r = self.menu.go("waitall\npress A\nwait\nwaitinfo\nsnap folder\npress DOWN\nwaitinfo\nsnap full\npress DOWN\n"
+                         "waitinfo\nsnap rated\npress DOWN\nwaitinfo\nsnap none\npress UP\npress UP\npress UP\npress A\nwait\n"
+                         "waitinfo\nsnap sub\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.keep("full", "75-preview-full")
+        # No media folder: the preview all the same (the list stops short of it), and no media helper.
+        self.assertNotIn("media_helper_start", r.stdout)
+        y = 52 + 34 + 5  # the selected row, the second
+        px = self.pixels("full")
+        self.assertNotEqual(px[(y * 720 + 20) * 4:(y * 720 + 20) * 4 + 3], BG)
+        self.assertEqual(px[(y * 720 + 600) * 4:(y * 720 + 600) * 4 + 3], BG)
+        self.assertRegex(r.stdout, r"game_info system=GBA state=built games=3 build_ms=\d+ ms=\d+")
+        self.assertTrue(os.path.isfile(os.path.join(self.games, "PaperPlane", "Cache", "Info", "GBA.ppi")))
+        self.assertGreater(self.inked("full", RATING), 50)
+        self.assertGreater(self.inked("full", SYNOPSIS), 500)
+        self.assertGreater(self.inked("rated", RATING), 50)  # a rating, no synopsis
+        self.assertEqual(self.inked("rated", SYNOPSIS), 0)
+        for name in ("folder", "none"):  # a folder; a game the gamelist does not know: nothing at all
+            self.assertEqual(self.inked(name, RATING), 0, name)
+            self.assertEqual(self.inked(name, SYNOPSIS), 0, name)
+        self.assertEqual(self.inked("sub", RATING), 0)  # in a folder below: found by its path; no rating
+        self.assertGreater(self.inked("sub", SYNOPSIS), 50)
+        # Four and a half stars and two and a half: more of the row filled in the first (text against line).
+        self.assertNotEqual(self.pixels("full")[(RATING[1] + 9) * 720 * 4:(RATING[1] + 10) * 720 * 4],
+                            self.pixels("rated")[(RATING[1] + 9) * 720 * 4:(RATING[1] + 10) * 720 * 4])
+
+    def test_index_read_back_and_made_again_when_the_gamelist_changes(self):
+        script = "waitall\npress A\nwait\nwaitinfo\npress DOWN\nwaitinfo\nsnap full\nquit\n"
+        r = self.menu.go(script)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("game_info system=GBA state=built games=3 ", r.stdout)
+        r = self.menu.go(script)
+        self.assertRegex(r.stdout, r"game_info system=GBA state=read games=3 ms=\d+")
+        self.assertNotIn("state=built", r.stdout)
+        gamelist(self.list, [("Golden Sun.gba", "1", "")])  # another size: its stamp no longer the index's
+        r = self.menu.go(script)
+        self.assertIn("game_info system=GBA state=built games=1 ", r.stdout)
+        self.assertEqual(self.inked("full", RATING), 0)  # Advance Wars: no longer in it
+        self.assertEqual(self.inked("full", SYNOPSIS), 0)
+        os.remove(self.list)  # gone: nothing, and no preview without media folders
+        r = self.menu.go("waitall\npress A\nwait\nsnap list\nquit\n")
+        self.assertNotIn("game_info", r.stdout)
+
+    def test_a_refused_gamelist_is_tried_once(self):
+        touch(self.list, b"<gameList><game><path>./Advance Wars.gba</path>")
+        r = self.menu.go("waitall\npress A\nwait\nwaitinfo\npress DOWN\nwaitinfo\nsnap a\npress B\npress A\nwait\nwaitinfo\n"
+                         "quit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.count("game_info system=GBA state=failed"), 1, r.stdout)
+        self.assertEqual(self.inked("a", RATING) + self.inked("a", SYNOPSIS), 0)
+
+    def test_scroll_waits_then_moves(self):
+        """The long synopsis at rest, then 3 s into its scroll: its first lines have moved up out of the box."""
+        frames = {}
+        for ms in ("0", "1999", "5000"):
+            r = self.menu.go("waitall\npress A\nwait\npress DOWN\nwaitinfo\nsnap s\nquit\n", env={"PP_FAKE_SYNOPSIS_MS": ms})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            p = self.pixels("s")
+            frames[ms] = b"".join(p[(y * 720 + SYNOPSIS[0]) * 4:(y * 720 + SYNOPSIS[0] + SYNOPSIS[2]) * 4]
+                                  for y in range(SYNOPSIS[1], SYNOPSIS[1] + SYNOPSIS[3]))
+        self.assertEqual(frames["0"], frames["1999"])  # still resting
+        self.assertNotEqual(frames["0"], frames["5000"])
+        row = SYNOPSIS[2] * 4
+        # 3 s at two thirds of a 24 px line a second: 48 px up, so the box's row 48 now shows what was its row 96.
+        self.assertEqual(frames["5000"][0:row], frames["0"][48 * row:49 * row])
+
+    def test_nothing_before_a_list_with_a_preview(self):
+        """No index is read at the start, nor for a list without a preview."""
+        os.remove(self.list)
+        touch(os.path.join(self.games, "Roms", "NES", "Gamelist.XML"), b"<gameList></gameList>")  # any case
+        touch(os.path.join(self.games, "Roms", "NES", "Game.nes"))
+        r = self.menu.go("waitall\npress A\nwait\npress B\nquit\n")
+        self.assertNotIn("game_info", r.stdout)
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\nwaitinfo\nquit\n")
+        self.assertIn("game_info system=NES state=built games=0 ", r.stdout)
+        ev = [line.split()[1] for line in r.stdout.splitlines() if len(line.split()) > 1]
+        self.assertGreater(ev.index("game_info"), ev.index("first_key"))
+
 # ---- Box art and clips ----
 
 HELPER = os.environ.get("PP_MEDIA_BIN", os.path.join(ROOT, "out", "host", "pp-media-host"))
 MEDIA = os.environ.get("PP_TEST_MEDIA", os.path.join(ROOT, "out", "testmedia"))  # tests/make_test_media.sh
-PANE = (412, 57, 300, 416)  # x, y, w, h: ui.c's art area
-COL_PANE = (0x2C, 0x23, 0x1C)  # COL_BAR as B, G, R
+PANE = (412, 52, 300, 226)  # x, y, w, h: ui.c's art area, the preview's top half at 720x540 (layout.h)
+ART_MID = (PANE[0] + PANE[2] // 2, PANE[1] + PANE[3] // 2)
+COL_BG = (0x19, 0x14, 0x10)  # the background role (Hangar's 101419) as B, G, R: the art area has no fill of its own
 # A stand-in helper that dies on its first picture, for the crash test.
 CRASHING_HELPER = """#!/bin/sh
 echo "R crashing"
@@ -1406,14 +1527,14 @@ class TestMedia(Base):
         self.keep("aw", "70-art-png")
         self.keep("gs", "71-art-jpg")
         self.keep("none", "72-art-none")
-        # 200 x 300 fits 300 x 416 as 277 x 416, centred: red in the middle, the area's colour at its edge.
-        # The area at y 70 (the one-line footer leaves the list 452 px; the area centred on it).
-        self.assertEqual(self.px("aw", 412 + 150, 70 + 208), (0x20, 0x30, 0xE0))
-        self.assertEqual(self.px("aw", 413, 71), COL_PANE)
-        b, g, rr = self.px("gs", 412 + 150, 70 + 208)  # JPEG: near 0x2040E0
+        # 200 x 300 fits 300 x 226 as 151 x 226, centred: red in the middle, the screen's background at the area's
+        # edge (the one-line footer leaves the list 452 px; the area its top half).
+        self.assertEqual(self.px("aw", *ART_MID), (0x20, 0x30, 0xE0))
+        self.assertEqual(self.px("aw", 413, 53), COL_BG)
+        b, g, rr = self.px("gs", *ART_MID)  # JPEG: near 0x2040E0
         self.assertTrue(b > 0xC0 and rr < 0x40 and abs(g - 0x40) < 0x20, (b, g, rr))
         # No art for Metroid: the empty area.
-        self.assertEqual(self.px("none", 412 + 150, 70 + 208), COL_PANE)
+        self.assertEqual(self.px("none", *ART_MID), COL_BG)
         # The boxart folder is not a game.
         self.assertIn("folder_read items=4 ", r.stdout)
         self.assertRegex(r.stdout, r"media_index art=2 video=0 dirs=0x1 ")
@@ -1425,10 +1546,10 @@ class TestMedia(Base):
         png(os.path.join(self.gba, ".media", "Golden Sun.png"), 100, 100, (0xFF, 0xFF, 0xFF, 0x80))   # half see-through
         r = self.go("waitall\npress A\nwait\nwaitart\nsnap aw\npress DOWN\nwaitart\nsnap gs\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.px("aw", 412 + 150, 57 + 208), (0x20, 0x30, 0xE0))
-        # White at alpha 128 over the area's colour (the scaler may round alpha by one).
-        want = tuple((0xFF * 128 + c * 127 + 127) // 255 for c in COL_PANE)
-        got = self.px("gs", 412 + 150, 57 + 208)
+        self.assertEqual(self.px("aw", *ART_MID), (0x20, 0x30, 0xE0))
+        # White at alpha 128 over the screen's background (the scaler may round alpha by one).
+        want = tuple((0xFF * 128 + c * 127 + 127) // 255 for c in COL_BG)
+        got = self.px("gs", *ART_MID)
         self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, want)), (got, want))
         self.keep("gs", "73-art-hidden-alpha")
 
@@ -1481,11 +1602,11 @@ class TestMedia(Base):
         ask_at = self.times(r.stdout, "video_ask")[0]
         self.assertIn("video_first_frame", r.stdout)
         self.assertRegex(r.stdout, r"video_open \d+ 300 225 3000 h264 aac on")
-        # The clip's picture is in the area: testsrc2 is colourful, not the area's colour.
-        self.assertNotEqual(self.px("clip", 412 + 150, 57 + 208), COL_PANE)
+        # The clip's picture is in the area: testsrc2 is colourful, not the background.
+        self.assertNotEqual(self.px("clip", *ART_MID), COL_BG)
         # Stopped on the key: the helper's stats say why, and the area is empty again.
         self.assertRegex(r.stdout, r"video_stats gen=1 shown=\d+ .*why=stop")
-        self.assertEqual(self.px("after", 412 + 150, 57 + 208), COL_PANE)
+        self.assertEqual(self.px("after", *ART_MID), COL_BG)
         stop_at = [int(line.split()[0]) for line in r.stdout.splitlines() if " video_stats " in line][0]
         self.assertGreaterEqual(stop_at, ask_at)
         # Four games rested on, four dwells started, three cancelled by the next key.
@@ -1585,7 +1706,7 @@ class TestMedia(Base):
             self.assertIn("video_end gen=2 why=no_supported_video", r.stdout)
         self.assertNotIn("media_helper_exit", r.stdout)  # refused, not crashed
         if "device" in HELPER:
-            self.assertEqual(self.px("gs", 412 + 150, 57 + 208), COL_PANE)
+            self.assertEqual(self.px("gs", *ART_MID), COL_BG)
 
     def test_helper_crash_and_missing(self):
         crash = os.path.join(self.run_dir, "crashing-helper")
