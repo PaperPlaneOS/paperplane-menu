@@ -13,6 +13,8 @@ Unreleased.
   pixels stay sharp and even at any scale, the TV's too; at an exact integer scale the picture is as before. RetroArch
   finds it as each core's own shader preset on the root, so a preset saved on GAMES still wins, and Video Shaders off
   in RetroArch's menu, saved, turns it off. Ports and standalone PPSSPP are as before.
+- **RetroArch's menu:** A confirms and B goes back, as in the menu (RetroArch's default was the other way round).
+  Games' buttons and the hotkeys are as before.
 - **Standalone PPSSPP** is packed in `/frontend/paperplane/ppsspp-standalone` (it was `ppsspp/`).
 - **Version:** each program reports its commit's 12-digit hash (and -dirty), never a tag name, so tagging a release
   changes no built byte.

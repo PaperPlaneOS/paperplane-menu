@@ -3,10 +3,10 @@
 # RetroArch with null video and audio, the real retroarch.cfg and retroarch-protected.cfg, and
 # GAMES at /mnt/games as on the device (the container is thrown away). Checks: F+X opens RGUI and
 # F+Start still quits from it; a save of the
-# root's settings goes to GAMES (the patch); PaperPlane's own default (the shader on) is not written while unchanged,
-# and the user's other choice is; protected values win over saved ones and the user's
+# root's settings goes to GAMES (the patch); PaperPlane's own defaults (the shader on, RGUI's A confirms) are not
+# written while unchanged, and the user's other choice is; protected values win over saved ones and the user's
 # append file still wins over both; SIGTERM ends RetroArch normally, auto save state included,
-# also with RGUI open; RetroArch's own menu with no game.
+# also with RGUI open; RetroArch's own menu with no game. In RGUI A confirms and B goes back.
 set -u
 # need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
 need() {
@@ -124,6 +124,20 @@ timeout 15 $RA --verbose --config $BASE --appendconfig "$W/append" -L $CORE $ROM
 rc=$?; unpad
 grep -q "PP_TIMING ra_menu_open" $W/x.log && bad "X alone opened RGUI" || ok "X alone does not open RGUI"
 
+# 1b. In RGUI A confirms (menu_swap_ok_cancel_buttons false; upstream's default has B): F+X opens it on the Quick Menu,
+#     whose first entry is Resume, and A there closes it (ra_menu_gone). B goes back to the Main Menu instead: the menu
+#     stays open until F+Start quits from it.
+pad $W/ok.log "16+ w0.3 2+ 2- 16- w1.0 1+ 1- w1.0 16+ w0.3 13+ 13- 16-"
+timeout 15 $RA --verbose --config $BASE --appendconfig "$W/append" -L $CORE $ROM > $W/ok.log 2>&1
+rc=$?; unpad
+grep -q "PP_TIMING ra_menu_open" $W/ok.log && grep -q "PP_TIMING ra_menu_gone" $W/ok.log && [ $rc = 0 ] \
+  && ok "A on Resume closed RetroArch's menu" || bad "A in RGUI: no ra_menu_gone (rc=$rc)"
+pad $W/back.log "16+ w0.3 2+ 2- 16- w1.0 0+ 0- w1.0 16+ w0.3 13+ 13- 16-"
+timeout 15 $RA --verbose --config $BASE --appendconfig "$W/append" -L $CORE $ROM > $W/back.log 2>&1
+rc=$?; unpad
+grep -q "PP_TIMING ra_menu_open" $W/back.log && ! grep -q "PP_TIMING ra_menu_gone" $W/back.log && [ $rc = 0 ] \
+  && ok "B in RGUI went back, the menu stayed open" || bad "B in RGUI: ra_menu_gone or rc=$rc"
+
 # 2. The first save goes to GAMES, not to the root's file. config_save_on_exit is used to ask for
 #    the save without driving RGUI: it calls the same command_event_save_current_config() as
 #    RGUI's "Save Current Configuration".
@@ -140,6 +154,8 @@ grep -q "PP_CONFIG_TRIM kept=0 " $W/save.log && ok "nothing changed, nothing kep
 [ "$(wc -l < $SAVED)" -lt 40 ] && ok "saved file is $(wc -l < $SAVED) lines: $(sed 's/ = .*//' $SAVED | tr '\n' ' ')" || bad "saved file has $(wc -l < $SAVED) lines"
 grep -q '^input_menu_toggle_btn' $SAVED && bad "an unchanged setting (the F+X bind) was written" || ok "unchanged settings not written (F+X bind)"
 grep -q '^video_shader_enable' $SAVED && bad "the unchanged shader setting was written" || ok "unchanged shader setting not written"
+grep -q '^menu_swap_ok_cancel_buttons' $SAVED && bad "the unchanged RGUI button setting was written" \
+  || ok "unchanged RGUI button setting not written"
 grep -q '^config_save_on_exit\|^video_driver\|^audio_driver' $SAVED && bad "a setting from a later file was written" || ok "settings a later file sets not written"
 [ ! -e $SAVED.tmp ] && ok "no temporary file left" || bad "$SAVED.tmp left"
 
@@ -185,13 +201,14 @@ rm -f $SAVED
 $RA --verbose --config $BASE --appendconfig "$W/ask-save|$W/append" -L $CORE $ROM > $W/resave.log 2>&1 &
 pid=$!; term $W/resave.log
 
-# 2c. The user's own choice against PaperPlane's default, as RGUI saves it, stays through the trim and a save: the
-#     shader off.
+# 2c. The user's own choice against PaperPlane's defaults, as RGUI saves it, stays through the trim and a save: the
+#     shader off, RGUI's B confirming.
 cp $SAVED $W/saved-first
-printf 'video_shader_enable = "false"\n' >> $SAVED
+printf 'video_shader_enable = "false"\nmenu_swap_ok_cancel_buttons = "true"\n' >> $SAVED
 $RA --verbose --config $BASE --appendconfig "$SAVED|$PROT|$W/ask-save|$W/append" --menu > $W/user.log 2>&1 &
 pid=$!; term $W/user.log
 grep -qx 'video_shader_enable = "false"' $SAVED && ok "the user's shader off kept" || bad "the user's shader off lost"
+grep -qx 'menu_swap_ok_cancel_buttons = "true"' $SAVED && ok "the user's RGUI buttons kept" || bad "the user's RGUI buttons lost"
 cp $W/saved-first $SAVED
 
 # 3. Protected values win over saved ones; the user's append file wins over both.

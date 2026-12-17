@@ -65,6 +65,8 @@ input_enable_hotkey_btn = "@hotkey_btn@"
 quit_press_twice = "false"
 input_menu_toggle_gamepad_combo = "0"
 menu_driver = "rgui"
+# RetroArch's menu: A confirms, B goes back, as in PaperPlane's menu. Games' buttons are not changed.
+menu_swap_ok_cancel_buttons = "false"
 # Restart would start RetroArch again without these settings, with no buttons.
 menu_show_restart_retroarch = "false"
 pause_nonactive = "false"
