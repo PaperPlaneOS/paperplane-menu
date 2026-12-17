@@ -24,6 +24,9 @@ theme.author = PaperPlane
 theme.licence = CC0-1.0
 theme.licence_file = LICENSE.txt
 theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
+# The scraped artwork the theme works best with, labels or boxart: choosing the theme in Settings then says so, and
+# that the Scraper downloads it. Without it, nothing is said.
+# theme.uses = boxart
 
 # The views: the systems page as a row of icons under the selected system's name, and every game list as names on
 # the left with the game's box art on the right.

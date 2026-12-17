@@ -31,6 +31,7 @@ Placeholders:
 | `theme.source` | theme | text |  |  | all | Where the theme comes from (a URL). |
 | `theme.credits.<N>` | theme | text |  |  | all | Credit lines, numbered from 1: fonts, art, the theme it is based on. |
 | `theme.description` | theme | text |  |  | all | A description of the theme; not shown on the device. |
+| `theme.uses` | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it. |
 
 ## Views
 

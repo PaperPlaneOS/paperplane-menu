@@ -148,6 +148,7 @@ theme.noncommercial | theme | on/off | on, off | on when theme.licence has -NC |
 theme.source | theme | text | - | - | all | Where the theme comes from (a URL).
 theme.credits.<N> | theme | text | - | - | all | Credit lines, numbered from 1: fonts, art, the theme it is based on.
 theme.description | theme | text | - | - | all | A description of the theme; not shown on the device.
+theme.uses | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it.
 ```
 
 #### Views
@@ -565,6 +566,9 @@ theme.author = PaperPlane
 theme.licence = CC0-1.0
 theme.licence_file = LICENSE.txt
 theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
+# The scraped artwork the theme works best with, labels or boxart: choosing the theme in Settings then says so, and
+# that the Scraper downloads it. Without it, nothing is said.
+# theme.uses = boxart
 
 # The views: the systems page as a row of icons under the selected system's name, and every game list as names on
 # the left with the game's box art on the right.
@@ -659,6 +663,8 @@ theme.licence = CC0-1.0 AND OFL-1.1
 theme.licence_file = README.txt
 theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
 theme.credits.2 = Changa One by Eduardo Tunni (OFL-1.1, OFL-ChangaOne.txt)
+# The Shelf shows the games' box art: choosing the theme in Settings would say it works best with it.
+# theme.uses = boxart
 
 view.home = row@1
 view.games = shelf@1
@@ -852,5 +858,7 @@ look on screen.
 - `theme.noncommercial = on` when the theme may not be used commercially; it is on by itself when the licence has
   `-NC`.
 - `theme.source`: where the theme can be found (a URL).
+- `theme.uses = labels` or `boxart` when the theme looks its best with that scraped artwork (the Shelf showing label
+  scans, say): choosing the theme in Settings then says so, and that the Scraper downloads it. Leave it out otherwise.
 - Use only pictures and fonts the user made or may share. Ask the user about the licence of each picture; do not
   guess. Console and game logos, box art, screenshots and photos of products usually belong to others.

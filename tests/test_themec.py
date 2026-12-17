@@ -438,6 +438,7 @@ class Converter(unittest.TestCase):
         self.assertEqual((v["THM_MOVE_EASE"], v["THM_MOVE_PILE"], v["THM_FADE_IN_MS"], v["THM_ICON_TINT"]), (1, 4, 100, 1))
         self.assertEqual((item(v, "home.help")["bar"], v["THM_HOME_NAME_SHADOW"], v["THM_HOME_STRIPES_VISIBLE"]), (900000, 550000, 4000000))
         self.assertEqual(v["THM_HOME_CART_LABEL"], 1)  # home.cart.label = game
+        self.assertEqual(v["THM_USES"], 2)  # theme.uses = boxart
         self.assertEqual((v["THM_HOME_LOGO_Y"], v["THM_HOME_LOGO_H"], item(v, "home.status")["x"]), (216, 144, 621))
         # The info line: placed at 0.5 0.6875, a box 0.9 wide, its text centred in it.
         self.assertEqual(item(v, "home.info"), {"placed": 1, "visible": 1, "x": 320, "y": 330, "y_large": 330, "ox": 500000,

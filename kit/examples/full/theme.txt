@@ -12,6 +12,8 @@ theme.licence = CC0-1.0 AND OFL-1.1
 theme.licence_file = README.txt
 theme.credits.1 = Pictures drawn by make_art.py (CC0-1.0)
 theme.credits.2 = Changa One by Eduardo Tunni (OFL-1.1, OFL-ChangaOne.txt)
+# The Shelf shows the games' box art: choosing the theme in Settings would say it works best with it.
+# theme.uses = boxart
 
 view.home = row@1
 view.games = shelf@1

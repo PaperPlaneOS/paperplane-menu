@@ -10,6 +10,7 @@ theme.source = https://example.org/every
 theme.credits.1 = Test pictures made by tests/test_themec.py
 theme.credits.2 = VT323 by Peter Hull (OFL-1.1)
 theme.description = A theme for the converter's tests.
+theme.uses = boxart
 
 view.home = artwork@1
 view.games = list-preview@1

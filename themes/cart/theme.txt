@@ -16,6 +16,8 @@ theme.licence = GPL-3.0-or-later AND OFL-1.1
 theme.licence_file = README.txt
 theme.credits.1 = Artwork: PaperPlane's own (README.txt)
 theme.credits.2 = Changa One by Eduardo Tunni (OFL-1.1)
+# Its carts show the games' label scans: choosing it in Settings says so, and that the Scraper downloads them.
+theme.uses = labels
 
 view.home = row@1
 view.games = shelf@1

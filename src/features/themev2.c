@@ -24,6 +24,7 @@ const char *const thm_words_area[THM_AREA_COUNT] = { "screen", "content" };
 const char *const thm_words_clock[THM_CLOCK_COUNT] = { "apart", "joined" };
 const char *const thm_words_icons[THM_ICONS_COUNT] = { "after", "before" };
 const char *const thm_words_cart_label[THM_CART_LABEL_COUNT] = { "none", "game" };
+const char *const thm_words_uses[THM_USES_COUNT] = { "none", "labels", "boxart" };
 const char *const thm_words_fit[THM_FIT_COUNT] = { "height" };
 const char *const thm_body_fonts[THM_BODY_FONTS] = { "classic", "rounded", "recursive", "ubuntu", "departure" };
 
@@ -87,7 +88,7 @@ int thm_check(const struct pp_thm *t, char *why, size_t whylen)
 	static const struct { int k, lo, hi; } ranges[] = {
 		{ THM_FONT_BODY, 0, THM_BODY_FONTS - 1 },
 		{ THM_VIEW_HOME, 0, HV_COUNT - 1 }, { THM_VIEW_GAMES, 0, GV_COUNT - 1 },
-		{ THM_VIEW_HOME_ASKED, 0, 1 }, { THM_VIEW_GAMES_ASKED, 0, 1 },
+		{ THM_VIEW_HOME_ASKED, 0, 1 }, { THM_VIEW_GAMES_ASKED, 0, 1 }, { THM_USES, 0, THM_USES_COUNT - 1 },
 		{ THM_BARS, 0, THM_BARS_COUNT - 1 }, { THM_TITLE_LINE, 0, THM_LINE_COUNT - 1 }, { THM_TITLE_LINE_PX, 0, 16 },
 		{ THM_ROW, 0, THM_ROW_COUNT - 1 }, { THM_BORDER, 0, 4 }, { THM_SCROLL, 0, THM_SCROLL_COUNT - 1 },
 		{ THM_BG, 0, THM_BG_COUNT - 1 }, { THM_HOME_BG, 0, 1 },

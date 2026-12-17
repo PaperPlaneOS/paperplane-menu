@@ -192,7 +192,7 @@ struct run {
 	int move_kind, move_ms, move_ease, move_pile, fade_in;
 	int bg_dim, bg_nearest, icon_nearest, art_nearest;
 	int32_t stripe_op, stripe_op_other, icon_op_other, name_shadow, art_opacity;
-	int status_clock, status_icons, art_fit, cart_label, games_clock, games_icons;
+	int status_clock, status_icons, art_fit, cart_label, games_clock, games_icons, uses;
 	/* the text items' per-theme values: colour (0 the view's, THM_COLOUR_*), bar (millionths), align, area, origin
 	 * (millionths), and whether <item>.pos is given in any section */
 	struct titem { int32_t colour, bar; int align, area, ox, oy, has_pos; } item[TI_COUNT];
@@ -1082,6 +1082,7 @@ static void theme_values(struct run *r)
 	r->games_icons = word_of(r, TK_GAMES_STATUS_ICONS, NULL);
 	r->art_fit = word_of(r, TK_HOME_ART_FIT, NULL);
 	r->cart_label = word_of(r, TK_HOME_CART_LABEL, NULL);
+	r->uses = word_of(r, TK_THEME_USES, NULL);
 	item_values(r);
 
 	/* Faces: every face.<name>.* key; a text role's face. */
@@ -2804,6 +2805,7 @@ static int build_size(struct run *r, struct sized *s)
 	t->v[THM_VIEW_GAMES] = r->view_games;
 	t->v[THM_VIEW_HOME_ASKED] = r->home_asked ? THM_ASKED_OTHER : THM_ASKED_USED;
 	t->v[THM_VIEW_GAMES_ASKED] = r->games_asked ? THM_ASKED_OTHER : THM_ASKED_USED;
+	t->v[THM_USES] = r->uses;
 	t->v[THM_BARS] = r->bars;
 	t->v[THM_TITLE_LINE] = r->title_line;
 	t->v[THM_ROW] = r->row;

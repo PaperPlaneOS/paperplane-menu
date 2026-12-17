@@ -120,6 +120,9 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "Credit lines, numbered from 1: fonts, art, the theme it is based on.") \
 	K(THEME_DESCRIPTION, .key = "theme.description", .group = TG_INFO, .kind = TK_THEME, .type = TT_TEXT, .def = -1, .views = TV_ALL, \
 	  .meaning = "A description of the theme; not shown on the device.") \
+	K(THEME_USES, .key = "theme.uses", .group = TG_INFO, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_uses, THM_USES_COUNT), \
+	  .def = THM_USES_NONE, .views = TV_ALL, .meaning = "The scraped artwork the theme works best with: labels or boxart. " \
+	  "Choosing the theme in Settings says so, and that the Scraper downloads it.") \
 	/* ---- views ---- */ \
 	K(VIEW_HOME, .key = "view.home", .group = TG_VIEWS, .kind = TK_THEME, .type = TT_VIEW, TK_WORDS(thm_home_views, HV_COUNT), \
 	  .def = HV_LIST, .views = TV_ALL, .meaning = "The systems page: list@1, grid@1, artwork@1 or row@1.") \

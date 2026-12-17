@@ -299,5 +299,7 @@ look on screen.
 - `theme.noncommercial = on` when the theme may not be used commercially; it is on by itself when the licence has
   `-NC`.
 - `theme.source`: where the theme can be found (a URL).
+- `theme.uses = labels` or `boxart` when the theme looks its best with that scraped artwork (the Shelf showing label
+  scans, say): choosing the theme in Settings then says so, and that the Scraper downloads it. Leave it out otherwise.
 - Use only pictures and fonts the user made or may share. Ask the user about the licence of each picture; do not
   guess. Console and game logos, box art, screenshots and photos of products usually belong to others.

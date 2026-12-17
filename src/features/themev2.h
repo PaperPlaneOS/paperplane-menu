@@ -64,6 +64,7 @@ enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.cl
 enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.icons, games.status.icons */
 enum { THM_FIT_HEIGHT, THM_FIT_COUNT };                        /* home.art.fit */
 enum { THM_CART_LABEL_NONE, THM_CART_LABEL_GAME, THM_CART_LABEL_COUNT }; /* home.cart.label */
+enum { THM_USES_NONE, THM_USES_LABELS, THM_USES_BOXART, THM_USES_COUNT };   /* theme.uses */
 extern const char *const thm_words_bars[THM_BARS_COUNT];
 extern const char *const thm_words_line[THM_LINE_COUNT];
 extern const char *const thm_words_row[THM_ROW_COUNT];
@@ -78,6 +79,7 @@ extern const char *const thm_words_clock[THM_CLOCK_COUNT];
 extern const char *const thm_words_icons[THM_ICONS_COUNT];
 extern const char *const thm_words_fit[THM_FIT_COUNT];
 extern const char *const thm_words_cart_label[THM_CART_LABEL_COUNT];
+extern const char *const thm_words_uses[THM_USES_COUNT];
 /* font.body's words: the menu's cell fonts, in cellfont.h enum pp_font_id's order. */
 #define THM_BODY_FONTS 5
 extern const char *const thm_body_fonts[THM_BODY_FONTS];
@@ -101,6 +103,7 @@ enum thm_v {
 	THM_FONT_BODY = THM_ROLE + PP_ROLE_COUNT,  /* cellfont.h enum pp_font_id: what Font = Theme uses */
 	THM_VIEW_HOME, THM_VIEW_GAMES,             /* enum thm_home_view, thm_games_view: the views used */
 	THM_VIEW_HOME_ASKED, THM_VIEW_GAMES_ASKED, /* THM_ASKED_* */
+	THM_USES,                                  /* THM_USES_*: the scraped artwork the theme works best with */
 	/* Chrome. */
 	THM_BARS,                                  /* title bar and footer: THM_BARS_* */
 	THM_TITLE_LINE,                            /* THM_LINE_* */
