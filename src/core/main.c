@@ -584,7 +584,39 @@ static void redraw_moving(void)
 	anim_end();
 }
 
+/* Test boots: a held key's repeats (a list scrolled by holding Down) and the frames they drew, drawing and copy each,
+ * logged as key_hold when the key is let go. */
+static struct {
+	enum pp_btn btn;
+	unsigned moves, frames;
+	uint64_t sum_us, max_us, since;
+	int due; /* a repeat's frame not yet drawn */
+} g_hold;
+
+static void hold_end(void)
+{
+	if (pp_testlog && g_hold.moves)
+		pp_log_event("key_hold", "btn=%d moves=%u frames=%u frame_avg_us=%llu frame_max_us=%llu ms=%llu", (int)g_hold.btn,
+		             g_hold.moves, g_hold.frames, (unsigned long long)(g_hold.frames ? g_hold.sum_us / g_hold.frames : 0),
+		             (unsigned long long)g_hold.max_us, (unsigned long long)(pp_now_ms() - g_hold.since));
+	memset(&g_hold, 0, sizeof g_hold);
+}
+
+static void redraw_now(void);
+
 static void redraw(void)
+{
+	const uint64_t t0 = g_hold.due ? mono_us() : 0;
+	redraw_now();
+	if (!t0) return;
+	const uint64_t d = mono_us() - t0;
+	g_hold.due = 0;
+	g_hold.frames++;
+	g_hold.sum_us += d;
+	if (d > g_hold.max_us) g_hold.max_us = d;
+}
+
+static void redraw_now(void)
 {
 	if (g_idle.saver) { /* the screensaver: the whole screen (screensaver.h) */
 		anim_end();
@@ -4324,6 +4356,7 @@ static void handle_key(const struct pp_key_event *e)
 		pp_itest_key(e->btn, 0, pp_now_ms());
 	} else if (e->btn == g_repeat_btn) {
 		g_repeat_btn = BTN_NONE_;
+		hold_end();
 	}
 }
 
@@ -4777,6 +4810,15 @@ int main(void)
 		now = pp_now_ms();
 		if (g_repeat_btn && pp_itest_active()) g_repeat_btn = BTN_NONE_; /* held when Input test opened: it repeats nothing */
 		if (g_repeat_btn && now >= g_repeat_next) {
+			if (pp_testlog) {
+				if (g_hold.btn != g_repeat_btn) {
+					hold_end();
+					g_hold.btn = g_repeat_btn;
+					g_hold.since = g_repeat_since;
+				}
+				g_hold.moves++;
+				g_hold.due = 1;
+			}
 			handle_press(g_repeat_btn, 1);
 			now = pp_now_ms();
 			if (vol_key(g_repeat_btn)) g_repeat_next = now + VOL_REPEAT_MS;

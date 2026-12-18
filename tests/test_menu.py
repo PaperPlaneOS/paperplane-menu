@@ -1431,6 +1431,25 @@ class TestPreview(Base):
         # 3 s at two thirds of a 20 px line (13 px) a second: 39 px up, so the box's row 0 now shows what was its row 39.
         self.assertEqual(frames["5000"][0:row], frames["0"][39 * row:40 * row])
 
+    def test_test_boot_lines(self):
+        """A test boot's measurements of the big list: its opening (key to its first frame with its items), a held
+        Down's moves and their frames, the synopsis's read; none of them on a plain start."""
+        for n in range(30):
+            touch(os.path.join(self.gba, "Game %02d.gba" % n))
+        # window: Down held long enough for its repeats (first after 400 ms, then every 100 ms or faster)
+        script = "waitall\npress A\nwait\nwaitinfo\ndown DOWN\nsleep 1200\nup DOWN\nwaitinfo\nquit\n"
+        r = self.menu.go(script, env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r"list_open items=34 ms=\d+ path=\S*Roms/GBA")
+        m = re.search(r"key_hold btn=\d+ moves=(\d+) frames=(\d+) frame_avg_us=\d+ frame_max_us=\d+ ms=\d+", r.stdout)
+        self.assertTrue(m, r.stdout)
+        self.assertGreater(int(m.group(1)), 0)
+        self.assertGreater(int(m.group(2)), 0)
+        self.assertRegex(r.stdout, r"synopsis_read bytes=\d+ ok=1 ms=\d+")
+        r = self.menu.go(script)
+        for word in ("list_open", "key_hold", "synopsis_read"):
+            self.assertNotIn(word, r.stdout)
+
     def test_nothing_before_a_list_with_a_preview(self):
         """No index is read at the start, nor for a list without a preview."""
         os.remove(self.list)

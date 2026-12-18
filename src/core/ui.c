@@ -1043,9 +1043,16 @@ static void jump_letter(int dir)
 	clamp(sel, top, n);
 }
 
+/* Test boots: a list opened (open_dir) and when, until its first frame with its items is drawn (list_open). */
+static struct { const struct pp_dir *d; uint64_t t0; } g_open;
+
 static void open_dir(struct pp_dir *d)
 {
 	if (!d || ui.depth >= STACK_MAX) return;
+	if (pp_testlog) {
+		g_open.d = d;
+		g_open.t0 = pp_now_ms();
+	}
 	ui.stack[ui.depth++] = d;
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
@@ -3283,6 +3290,10 @@ static void draw_list(void)
 	}
 	if (split) draw_preview(ui.stack[ui.depth - 1], *sel);
 	else pp_gi_want(NULL, NULL);
+	if (g_open.d && ui.depth > 0 && ui.stack[ui.depth - 1] == g_open.d && atomic_load(&g_open.d->state) == DIR_READY) {
+		pp_log_event("list_open", "items=%d ms=%llu path=%s", n, (unsigned long long)(pp_now_ms() - g_open.t0), g_open.d->path);
+		g_open.d = NULL;
+	}
 	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
 	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
 	                                                                  : pp_tr(LIST_HINTS));
