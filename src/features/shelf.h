@@ -59,9 +59,9 @@ int shelf_only_moving(void);
 int shelf_pictures_in(void);
 /* The moves since the last call (a test boot's line for a run of moving frames). */
 int shelf_moves(void);
-/* Flip: the carts drawn as their system's stand-in (their own face not made yet) and those left out, since the last
- * call (a test boot's flip_anim line). */
-void shelf_flip_counts(unsigned *stand_ins, unsigned *left_out);
+/* Flip: the carts drawn as their system's stand-in (their own face not made yet), [0] among the middle three places
+ * and [1] further out, and those left out, since the last call (a test boot's flip_anim line). */
+void shelf_flip_counts(unsigned stand_ins[2], unsigned *left_out);
 /* The view has changed (another folder or theme): moves and motions stop. */
 void shelf_reset(void);
 

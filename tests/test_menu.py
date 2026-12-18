@@ -10715,8 +10715,8 @@ class TestShelf(Base):
         """R1 held in Flip on a slow device (PP_FLIP_SLOW: each face or stack picture as if it took a whole frame, so
         few are made while carts move): every cart a moving frame shows is drawn, those whose face is not made yet as
         their system's stand-in (its cart with a blank label), in the middle and in the stacks; none is left out
-        (flip_anim stand_ins=, left_out=). At rest each cart has its own face again: the frame is the same as without
-        the slow jobs."""
+        (flip_anim stand_ins=, split as stand_ins_mid= among the middle three places and stand_ins_side=; left_out=). At
+        rest each cart has its own face again: the frame is the same as without the slow jobs."""
         self.cart(("GBA",))
         for i in range(200):
             touch(os.path.join(self.games, "Roms", "GBA", "%s Game %03d.gba" % (chr(65 + i * 26 // 200), i)), b"rom")
@@ -10727,6 +10727,9 @@ class TestShelf(Base):
         runs = [ln for ln in self.lines(out, "flip_anim") if self.field(ln, "moves") != "0"]
         self.assertTrue(runs, out)
         self.assertGreater(sum(int(self.field(ln, "stand_ins")) for ln in runs), 0, runs)
+        self.assertGreater(sum(int(self.field(ln, "stand_ins_mid")) for ln in runs), 0, runs)  # among the middle three
+        for ln in runs:  # in all: the middle three's and the rest's
+            self.assertEqual(int(self.field(ln, "stand_ins")), int(self.field(ln, "stand_ins_mid")) + int(self.field(ln, "stand_ins_side")))
         self.assertEqual([self.field(ln, "left_out") for ln in runs], ["0"] * len(runs))
         self.go(open_list + "press LEFT\nwaitshelf\nsnap last\nquit\n")
         self.assertEqual(self.pixels("held"), self.pixels("last"))

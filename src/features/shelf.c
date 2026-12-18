@@ -1050,7 +1050,8 @@ static uint64_t g_fl_tick;
  * not made yet, so a frame never leaves a cart out. One a system and kind (game or folder), made once and kept. */
 #define FLIP_STANDS 4
 static struct fitem g_stand[FLIP_STANDS];
-static unsigned g_stood, g_left_out; /* carts drawn as a stand-in, and left out, since the last shelf_flip_counts */
+static unsigned g_stood[2], g_left_out; /* carts drawn as a stand-in (among the middle three, further out) and left out,
+                                          * since the last shelf_flip_counts */
 static int g_fl_must;        /* a face asked for now is made whatever the frame's time (the frame shows it at rest) */
 /* A stack picture drawn while carts move: at the screen's pixels; at rest it is drawn again 2 x 2 finer, averaged
  * down (smooth edges along the thickness). */
@@ -1436,11 +1437,12 @@ static struct fitem *flip_stand_in(const struct shelf_view *v, int i)
 	return slot;
 }
 
-void shelf_flip_counts(unsigned *stand_ins, unsigned *left_out)
+void shelf_flip_counts(unsigned stand_ins[2], unsigned *left_out)
 {
-	*stand_ins = g_stood;
+	stand_ins[0] = g_stood[0];
+	stand_ins[1] = g_stood[1];
 	*left_out = g_left_out;
-	g_stood = g_left_out = 0;
+	g_stood[0] = g_stood[1] = g_left_out = 0;
 }
 
 /* The cart's picture at rest in a stack (left 1), drawn at least as finely as want when the frame's time allows (else
@@ -1707,7 +1709,7 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 			under = NULL;
 			f = 256;
 			it = flip_stand_in(v, i);
-			if (it) g_stood++;
+			if (it) g_stood[fabsf(d) < 1.5f ? 0 : 1]++;
 			else g_left_out++;
 		}
 		if (!it) continue;
