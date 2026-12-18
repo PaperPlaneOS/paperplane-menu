@@ -33,6 +33,16 @@ void test_ppinfo_values(void)
 	CHECK_EQ(ppi_rating("-0.5"), PPI_NO_RATING);
 	CHECK_EQ(ppi_rating("0.5x"), PPI_NO_RATING);
 	CHECK_EQ(ppi_rating("."), PPI_NO_RATING);
+	CHECK_EQ(ppi_year("19950312T000000"), 1995);
+	CHECK_EQ(ppi_year(" 2004-11-21"), 2004);
+	CHECK_EQ(ppi_year("1989"), 1989);
+	CHECK_EQ(ppi_year("1989 "), 1989);
+	CHECK_EQ(ppi_year("not-a-date-time"), 0);
+	CHECK_EQ(ppi_year("19xx0101T000000"), 0);
+	CHECK_EQ(ppi_year("199"), 0);
+	CHECK_EQ(ppi_year("0995"), 0);
+	CHECK_EQ(ppi_year("1995/03/12"), 0);
+	CHECK_EQ(ppi_year(""), 0);
 
 	char out[64];
 	const char *in = "  First line.\r\nSecond\tline.\n\n\n\nNew  paragraph.  ";
@@ -60,7 +70,9 @@ void test_ppinfo_index(void)
 		"<desc>Link &amp; Zelda.\nA quest.</desc></game>\n"
 		"\t<game><path>./Sub/Kirby.gba</path><desc><![CDATA[Kirby <3]]> &lt;b&gt;</desc></game>\n"
 		"\t<game><path>./NoData.gba</path><name>Nothing</name></game>\n"
-		"\t<game><path>./Rated.gba</path><rating>0.25</rating></game>\n"
+		"\t<game><path>./Rated.gba</path><rating>0.25</rating><releasedate>19910623T000000</releasedate></game>\n"
+		"\t<game><path>./Dated.gba</path><releasedate>2001</releasedate></game>\n"
+		"\t<game><path>./BadDate.gba</path><releasedate>not-a-date-time</releasedate></game>\n"
 		"\t<game><path>./zelda.GBA</path><desc>A later copy</desc></game>\n"
 		"\t<game><path>/userdata/roms/gba/Old.gba</path><desc>\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe</desc></game>\n"
 		"\t<folder><path>./Sub</path><desc>A folder</desc></folder>\n"
@@ -77,7 +89,7 @@ void test_ppinfo_index(void)
 	CHECK_EQ(ppi_table_len(b), len - strlen("Link & Zelda.\nA quest.") - strlen("Kirby <3 <b>") - strlen("\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe"));
 	struct ppi_table t;
 	CHECK(ppi_parse(b, len, len, &t) == 0);
-	CHECK_EQ(t.n, 4); /* NoData left out, zelda.GBA the same game as Zelda.gba */
+	CHECK_EQ(t.n, 5); /* NoData and BadDate left out, zelda.GBA the same game as Zelda.gba */
 	CHECK_EQ(t.stamp.size, 1234);
 	CHECK_EQ(t.stamp.sec, 1794571200);
 	CHECK_EQ(t.stamp.nsec, 5);
@@ -91,7 +103,11 @@ void test_ppinfo_index(void)
 	text_of(b, &t, k, text, sizeof text);
 	CHECK_STR(text, "Kirby <3 <b>");
 	int r = rec_of(&t, "Rated.gba");
-	CHECK(r >= 0 && t.rec[r].rating == 3 && t.rec[r].text_len == 0);
+	CHECK(r >= 0 && t.rec[r].rating == 3 && t.rec[r].text_len == 0 && t.rec[r].year == 1991);
+	int d = rec_of(&t, "Dated.gba");
+	CHECK(d >= 0 && t.rec[d].rating == PPI_NO_RATING && t.rec[d].text_len == 0 && t.rec[d].year == 2001);
+	CHECK(t.rec[z].year == 0);
+	CHECK_EQ(rec_of(&t, "BadDate.gba"), -1);
 	int o = rec_of(&t, "Old.gba");
 	CHECK(o >= 0);
 	text_of(b, &t, o, text, sizeof text);

@@ -55,6 +55,22 @@ int ppi_rating(const char *text)
 	return (int)((milli + 50) / 100); /* tenths of the rating: half stars, rounded half up */
 }
 
+int ppi_year(const char *text)
+{
+	const char *s = text;
+	while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+	int y = 0;
+	for (int i = 0; i < 4; i++) {
+		if (s[i] < '0' || s[i] > '9') return 0;
+		y = y * 10 + (s[i] - '0');
+	}
+	const char next = s[4];
+	if (y < 1000 || !(next == 0 || (next >= '0' && next <= '9') || next == 'T' || next == '-' || next == ' ' ||
+	                  next == '\t' || next == '\n' || next == '\r'))
+		return 0;
+	return y;
+}
+
 /* The bytes of the UTF-8 character starting at s[0] (1 for a byte that does not start one). */
 static size_t char_len(unsigned char c)
 {
@@ -141,6 +157,7 @@ struct mk {
 	size_t key_len;
 	int order;          /* the entry's place in the file */
 	int rating;
+	int year;
 	char *text;
 	size_t text_len;
 };
@@ -166,14 +183,17 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		if (!klen || klen > 0xFFFF) continue;
 		gl_value(g, i, "rating", num, sizeof num);
 		int rating = ppi_rating(num);
+		gl_value(g, i, "releasedate", num, sizeof num);
+		const int year = ppi_year(num);
 		size_t rl = gl_value(g, i, "desc", raw, PPI_TEXT_MAX * 4 + 1);
 		size_t tl = ppi_clean_text(raw, rl, clean, PPI_TEXT_MAX + 1);
-		if (rating == PPI_NO_RATING && !tl) continue;
+		if (rating == PPI_NO_RATING && !tl && !year) continue;
 		struct mk *e = &m[n];
 		e->key = key;
 		e->key_len = klen;
 		e->order = i;
 		e->rating = rating;
+		e->year = year;
 		e->text_len = tl;
 		e->text = tl ? malloc(tl) : NULL;
 		if (tl && !e->text) goto done;
@@ -212,7 +232,8 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		put16(r + 4, (uint32_t)m[i].key_len);
 		r[6] = (uint8_t)m[i].rating;
 		put32(r + 8, m[i].text_len ? (uint32_t)to : 0);
-		put32(r + 12, (uint32_t)m[i].text_len);
+		put16(r + 12, (uint32_t)m[i].text_len);
+		put16(r + 14, (uint32_t)m[i].year);
 		memcpy(out + PPI_HEAD + PPI_REC * n + po, m[i].key, m[i].key_len);
 		po += m[i].key_len;
 		if (m[i].text_len) memcpy(out + to, m[i].text, m[i].text_len);
@@ -313,9 +334,11 @@ int ppi_parse(const uint8_t *b, size_t len, uint64_t file_len, struct ppi_table 
 		e->path_len = (uint16_t)get16(r + 4);
 		e->rating = r[6];
 		e->text_off = get32(r + 8);
-		e->text_len = get32(r + 12);
+		e->text_len = get16(r + 12);
+		e->year = (uint16_t)get16(r + 14);
 		if ((uint64_t)e->path_off + e->path_len > pool || (e->rating > 10 && e->rating != PPI_NO_RATING) ||
-		    e->text_len > PPI_TEXT_MAX || (e->text_len && (e->text_off < need || (uint64_t)e->text_off + e->text_len > file_len)))
+		    e->text_len > PPI_TEXT_MAX || (e->year && (e->year < 1000 || e->year > 9999)) ||
+		    (e->text_len && (e->text_off < need || (uint64_t)e->text_off + e->text_len > file_len)))
 			goto bad;
 		if (i && ppi_cmp(t->pool + t->rec[i - 1].path_off, t->rec[i - 1].path_len, t->pool + e->path_off, e->path_len) >= 0)
 			goto bad; /* not sorted: ppi_find would miss games */

@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu and pp-scrape: a system's info index, GAMES/PaperPlane/Cache/Info/<SYS>.ppi: each game's rating
- * and synopsis from Roms/<SYS>/gamelist.xml (the file pp-scrape, knulli, Batocera, ROCKNIX and Skraper write), in a
- * form the menu reads without parsing XML: a small table of records read whole when a system's list is shown, and
- * each synopsis read alone, when its game is selected.
+/* PaperPlane menu and pp-scrape: a system's info index, GAMES/PaperPlane/Cache/Info/<SYS>.ppi: each game's rating,
+ * synopsis and release year from Roms/<SYS>/gamelist.xml (the file pp-scrape, knulli, Batocera, ROCKNIX and Skraper
+ * write), in a form the menu reads without parsing XML: a small table of records read whole when a system's list is
+ * shown, and each synopsis read alone, when its game is selected.
  *
  * The file, little-endian:
- *   0    8           "PPINFO1\0"
+ *   0    8           "PPINFO2\0"
  *   8    8           the gamelist.xml it was made from: its size in bytes,
  *   16   8           its modification time, seconds,
  *   24   4           and nanoseconds (the stamp: the index is current while these three match the file's)
@@ -14,7 +14,8 @@
  *   36   4           FNV-1a (32 bit) of the records and the pool
  *   40   16 x n      the records, sorted by path (ppi_cmp):
  *                      u32 the path's offset in the pool, u16 its length, u8 the rating in half stars 0..10
- *                      (PPI_NO_RATING: none), u8 0, u32 the synopsis's offset in the file, u32 its length (0: none)
+ *                      (PPI_NO_RATING: none), u8 0, u32 the synopsis's offset in the file, u16 its length (0: none),
+ *                      u16 the release year (0: none)
  *   then the pool    every path, below Roms/<SYS> without "./" (as gamelist.xml names the game), not terminated
  *   then the texts   every synopsis, UTF-8: its line ends \n, at most PPI_TEXT_MAX bytes, cut at a character's end
  * A file another magic, size, count or checksum is refused whole (ppi_parse). Pure but for the file helpers. */
@@ -26,7 +27,7 @@
 
 #include "ss_gamelist.h"
 
-#define PPI_MAGIC "PPINFO1\0"
+#define PPI_MAGIC "PPINFO2\0"
 #define PPI_HEAD 40
 #define PPI_REC 16
 #define PPI_NO_RATING 255
@@ -47,6 +48,7 @@ struct ppi_rec {
 	uint8_t rating;     /* half stars 0..10, PPI_NO_RATING none */
 	uint32_t text_off;  /* in the file */
 	uint32_t text_len;
+	uint16_t year;      /* 0 none */
 };
 
 /* The table part of an index, as the menu keeps it: the records and the pool. */
@@ -62,6 +64,10 @@ struct ppi_table {
 /* The rating of gamelist.xml's <rating> text ("0.85", "1", ".5"): half stars 0..10 (rounded to the nearest half),
  * or PPI_NO_RATING for none or a value that is not a number 0..1. */
 int ppi_rating(const char *text);
+/* The release year of gamelist.xml's <releasedate> text ("19950312T000000", "1995-03-12", "1995"): its first four
+ * characters as digits 1000..9999 followed by nothing, a digit, 'T', '-' or white space; 0 for none or anything else
+ * ("not-a-date-time"). */
+int ppi_year(const char *text);
 /* A synopsis as it is kept: line ends \n (\r\n and \r too), tabs and other control characters spaces, white space
  * at both ends dropped, more than one empty line one, at most PPI_TEXT_MAX bytes cut at a character's end. Into out
  * (cap bytes, terminated); its length. */
@@ -74,7 +80,7 @@ int ppi_cmp(const char *a, size_t alen, const char *b, size_t blen);
 
 /* The whole index for a parsed gamelist g (ss_gamelist.h) of stamp st: a new buffer (*len its bytes), or NULL (no
  * memory, more than PPI_MAX_GAMES games). An entry without a path, or with the path of one before it, is left out;
- * one with neither a rating nor a synopsis too. */
+ * one with neither a rating, a synopsis nor a year too. */
 uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *len);
 /* ppi_make's file written for g to path (its folder made), under a temporary name, synced and renamed. 0, or -1. */
 int ppi_write(const struct gamelist *g, const struct ppi_stamp *st, const char *path);

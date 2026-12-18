@@ -3165,10 +3165,10 @@ void pp_ui_draw_art(void)
 
 int pp_ui_synopsis_in(int *x, int *y, int *w, int *h)
 {
-	int rating, wait;
+	int rating, year, wait;
 	const char *text;
 	size_t len;
-	if (pp_gi_get(&rating, &text, &len, &wait) != PP_GI_OK || wait) return 0;
+	if (pp_gi_get(&rating, &year, &text, &len, &wait) != PP_GI_OK || wait) return 0;
 	return pv_syn_redraw(text, len, x, y, w, h);
 }
 
@@ -3239,10 +3239,10 @@ static void draw_preview(struct pp_dir *d, int sel)
 	preview_boxes(&b);
 	if (b.art_on) pp_ui_draw_art();
 	info_want(d, sel);
-	int rating, wait;
+	int rating, year, wait;
 	const char *text;
 	size_t len;
-	const int known = pp_gi_get(&rating, &text, &len, &wait) == PP_GI_OK;
+	const int known = pp_gi_get(&rating, &year, &text, &len, &wait) == PP_GI_OK;
 	if (b.rating_on && known && rating >= 0) pv_stars(&b.rating, rating, b.rating_align, b.rating_on_colour, b.rating_off_colour);
 	if (b.synopsis_on) pv_syn_draw(&b.synopsis, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
 }

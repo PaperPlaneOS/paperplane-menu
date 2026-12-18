@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the selected game's rating and synopsis (gameinfo.h). */
+/* PaperPlane menu: the selected game's rating, year and synopsis (gameinfo.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -304,10 +304,11 @@ void pp_gi_want(const char *sys, const char *rel)
 	if (sys[0]) start();
 }
 
-int pp_gi_get(int *rating, const char **text, size_t *len, int *text_wait)
+int pp_gi_get(int *rating, int *year, const char **text, size_t *len, int *text_wait)
 {
 	static unsigned ui_gen; /* the text g_ui_text is a copy of */
 	*rating = -1;
+	*year = 0;
 	*text = NULL;
 	*len = 0;
 	*text_wait = 0;
@@ -321,6 +322,7 @@ int pp_gi_get(int *rating, const char **text, size_t *len, int *text_wait)
 		r = PP_GI_OK;
 		const struct ppi_rec *e = &g_tab.rec[g_rec];
 		*rating = e->rating == PPI_NO_RATING ? -1 : e->rating;
+		*year = e->year;
 		*text_wait = g_text_gen != g_want_gen;
 		if (!*text_wait && g_text) {
 			if (!g_ui_text || ui_gen != g_text_gen) {
