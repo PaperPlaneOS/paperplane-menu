@@ -15,12 +15,21 @@
 #include "cellfont.h"
 
 const struct pp_font pp_fonts[PP_STEPS][2] = {
-	{ { 12, 24, pp_font_12x24, 1, NULL }, { 16, 32, pp_font_16x32, 1, NULL } },
-	{ { 16, 32, pp_font_16x32, 1, NULL }, { 24, 48, pp_font_12x24, 2, NULL } },
-	{ { 24, 48, pp_font_12x24, 2, NULL }, { 32, 64, pp_font_16x32, 2, NULL } },
+	{ { 12, 24, pp_font_12x24, 1, NULL, 0, 0 }, { 16, 32, pp_font_16x32, 1, NULL, 0, 0 } },
+	{ { 16, 32, pp_font_16x32, 1, NULL, 0, 0 }, { 24, 48, pp_font_12x24, 2, NULL, 0, 0 } },
+	{ { 24, 48, pp_font_12x24, 2, NULL, 0, 0 }, { 32, 64, pp_font_16x32, 2, NULL, 0, 0 } },
 };
-struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1, NULL };
-struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1, NULL };
+struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1, NULL, 0, 0 };
+struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1, NULL, 0, 0 };
+/* The smaller text beside each step's body font: 10 x 20 (Classic: Spleen's 8 x 16 centred in it), 12 x 24 (the first
+ * step's body font) and 20 x 40 (Spleen's 8 x 16 doubled, centred). */
+static const struct pp_font k_small[PP_STEPS] = {
+	{ 10, 20, pp_font_8x16, 1, NULL, 8, 16 },
+	{ 12, 24, pp_font_12x24, 1, NULL, 0, 0 },
+	{ 20, 40, pp_font_8x16, 2, NULL, 8, 16 },
+};
+static struct pp_font g_small = { 10, 20, pp_font_8x16, 1, NULL, 8, 16 };
+static int g_small_ready; /* g_small.aa looked up for the font and step in force */
 
 /* Settings > Appearance > Font, when its file is mapped; PP_FONT_CLASSIC otherwise. */
 static int g_font;
@@ -32,6 +41,8 @@ void pp_fonts_use(int step)
 	pp_font_title = pp_fonts[step][1];
 	pp_font_body.aa = pp_cellfont_cell(g_font, pp_font_body.w, pp_font_body.h);
 	pp_font_title.aa = pp_cellfont_cell(g_font, pp_font_title.w, pp_font_title.h);
+	g_small = k_small[step];
+	g_small_ready = 0;
 }
 
 int pp_fonts_select(int font)
@@ -39,7 +50,41 @@ int pp_fonts_select(int font)
 	g_font = pp_cellfont_open(font) ? PP_FONT_CLASSIC : font;
 	pp_font_body.aa = pp_cellfont_cell(g_font, pp_font_body.w, pp_font_body.h);
 	pp_font_title.aa = pp_cellfont_cell(g_font, pp_font_title.w, pp_font_title.h);
+	g_small_ready = 0;
 	return g_font;
+}
+
+const struct pp_font *pp_font_small(void)
+{
+	if (!g_small_ready) { /* its cell asked for (and read ahead) only when first drawn */
+		g_small.aa = pp_cellfont_cell(g_font, g_small.w, g_small.h);
+		g_small_ready = 1;
+	}
+	return &g_small;
+}
+
+/* A bitmap font's glyph: gw x gh bits, each drawn s x s, at (ox, oy) in the cell. */
+static void bits_geom(const struct pp_font *f, int *gw, int *gh, int *ox, int *oy)
+{
+	const int s = f->scale;
+	*gw = f->bw ? f->bw : f->w / s;
+	*gh = f->bh ? f->bh : f->h / s;
+	*ox = (f->w - *gw * s) / 2;
+	*oy = (f->h - *gh * s) / 2;
+}
+
+/* A wide character's cell for a font h px high, drawn s x s a pixel: its rows in the glyph record (cjk.h), rb bytes
+ * each, cell x cell bits; NULL when the record has none for that height. */
+static const uint8_t *cjk_cell(const uint8_t *rec, const struct pp_font *f, int *cell, int *rb)
+{
+	*cell = f->h / f->scale;
+	*rb = (*cell + 7) / 8;
+	switch (*cell) {
+	case 24: return rec + PP_CJK_AT_24;
+	case 32: return rec + PP_CJK_AT_32;
+	case 20: return rec + PP_CJK_AT_20;
+	default: return NULL;
+	}
 }
 
 /* c over d with coverage a (1..14 of 15), per channel. */
@@ -123,9 +168,10 @@ static int wide_glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px 
 {
 	const uint8_t *rec = pp_cjk_glyph(cp);
 	if (!rec) return -1;
-	const int s = f->scale, cell = f->h / s, rb = cell == 24 ? 3 : 4, W = pp_screen.w;
-	if (cell != 24 && cell != 32) return -1;
-	const uint8_t *g = rec + (cell == 24 ? 0 : 24 * 3);
+	const int s = f->scale, W = pp_screen.w;
+	int cell, rb;
+	const uint8_t *g = cjk_cell(rec, f, &cell, &rb);
+	if (!g) return -1;
 	if (x0 < 0) x0 = 0;
 	if (x1 > W) x1 = W;
 	if (y < 0 || y + f->h > pp_screen.h) return 0;
@@ -161,10 +207,14 @@ static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
 		aa_glyph(f, x, y, cp, c, x, x + f->w);
 		return;
 	}
+	int gw, gh, ox, oy;
+	bits_geom(f, &gw, &gh, &ox, &oy);
+	x += ox;
+	y += oy;
+	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
 	if (f->scale > 1) {
 		/* A doubled font: each of the glyph's pixels a scale x scale block. */
-		const int s = f->scale, gh = f->h / s, gw = f->w / s;
-		const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
+		const int s = f->scale;
 		for (int row = 0; row < gh; row++) {
 			unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
 			if (!bits) continue;
@@ -177,12 +227,11 @@ static void glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c)
 		}
 		return;
 	}
-	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)f->h * 2;
-	for (int row = 0; row < f->h; row++) {
+	for (int row = 0; row < gh; row++) {
 		unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
 		if (!bits) continue;
 		pp_px *d = pp_frame + (size_t)(y + row) * W + x;
-		for (int col = 0; col < f->w; col++) {
+		for (int col = 0; col < gw; col++) {
 			if (bits & (0x8000u >> col)) d[col] = c;
 		}
 	}
@@ -258,10 +307,14 @@ static void glyph_clip(const struct pp_font *f, int x, int y, uint32_t cp, pp_px
 		aa_glyph(f, x, y, cp, c, x0, x1);
 		return;
 	}
-	const int W = pp_screen.w, s = f->scale, gh = f->h / s, gw = f->w / s;
+	const int W = pp_screen.w, s = f->scale;
+	int gw, gh, ox, oy;
+	bits_geom(f, &gw, &gh, &ox, &oy);
 	if (x0 < 0) x0 = 0;
 	if (x1 > W) x1 = W;
 	if (y < 0 || y + f->h > pp_screen.h) return;
+	x += ox;
+	y += oy;
 	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
 	for (int row = 0; row < gh; row++) {
 		unsigned bits = ((unsigned)g[row * 2] << 8) | g[row * 2 + 1];
@@ -296,9 +349,9 @@ static void glyph_rows(const struct pp_font *f, int x, int y, uint32_t cp, pp_px
 	const int r0 = y0 > y ? y0 - y : 0, r1 = y1 < y + f->h ? y1 - y : f->h; /* the glyph's rows drawn */
 	if (pp_cp_wide(cp)) {
 		const uint8_t *rec = pp_cjk_glyph(cp);
-		const int cell = f->h / s, rb = cell == 24 ? 3 : 4;
-		if (rec && (cell == 24 || cell == 32) && x >= 0 && x + 2 * f->w <= W) {
-			const uint8_t *g = rec + (cell == 24 ? 0 : 24 * 3);
+		int cell, rb;
+		const uint8_t *g = rec ? cjk_cell(rec, f, &cell, &rb) : NULL;
+		if (g && x >= 0 && x + 2 * f->w <= W) {
 			for (int row = r0; row < r1; row++) {
 				const uint8_t *b = g + (row / s) * rb;
 				uint32_t bits = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | (rb == 4 ? b[3] : 0);
@@ -328,11 +381,14 @@ static void glyph_rows(const struct pp_font *f, int x, int y, uint32_t cp, pp_px
 		}
 		return;
 	}
-	const int gw = f->w / s;
-	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)(f->h / s) * 2;
+	int gw, gh, ox, oy;
+	bits_geom(f, &gw, &gh, &ox, &oy);
+	const uint8_t *g = f->bits + (size_t)(cp - 32) * (size_t)gh * 2;
 	for (int row = r0; row < r1; row++) {
-		unsigned bits = ((unsigned)g[(row / s) * 2] << 8) | g[(row / s) * 2 + 1];
-		pp_px *d = pp_frame + (size_t)(y + row) * W + x;
+		if (row < oy || row >= oy + gh * s) continue;
+		const int br = (row - oy) / s;
+		unsigned bits = ((unsigned)g[br * 2] << 8) | g[br * 2 + 1];
+		pp_px *d = pp_frame + (size_t)(y + row) * W + x + ox;
 		for (int col = 0; bits && col < gw; col++)
 			if (bits & (0x8000u >> col))
 				for (int dx = 0; dx < s; dx++) d[col * s + dx] = c;

@@ -3,16 +3,15 @@
  * glyphs of its font, under that font's licence (fonts/, THIRD_PARTY.md), made by scripts/build_fonts.py.
  *
  * Every font is fixed-width with the Classic font's cells: 12 x 24 and 16 x 32, and their doubles 24 x 48 and 32 x 64
- * drawn at that size (not doubled pixels), so every layout rule is the same in every font. Wide characters (cjk.h)
- * keep their own glyphs.
+ * drawn at that size (not doubled pixels), so every layout rule is the same in every font; and the smaller cells 10 x 20
+ * and 20 x 40 of List + preview's synopsis (draw.h pp_font_small). Wide characters (cjk.h) keep their own glyphs.
  *
  * A glyph file, little-endian:
- *   0   8       "PPCELL1\0"
+ *   0   8       "PPCELL2\0"
  *   8   4       the file's size in bytes
- *   12  4       the number of cells, 4
- *   16  4 x 8   per cell: u16 width, u16 height, u32 offset of its glyphs; the cells 12 x 24, 16 x 32, 24 x 48 and
- *               32 x 64, in that order
- *   48  16      zero
+ *   12  4       the number of cells, 6
+ *   16  6 x 8   per cell: u16 width, u16 height, u32 offset of its glyphs; the cells 12 x 24, 16 x 32, 24 x 48,
+ *               32 x 64, 10 x 20 and 20 x 40, in that order
  *   then per cell 224 glyphs, code points 32..255, each width x height pixels row by row, 4 bits a pixel (the
  *   coverage, 0 none to 15 full), the high nibble the left pixel.
  * A font's file is opened and mapped (mmap, read only) once, when the font is chosen: from the settings file at the
@@ -27,6 +26,7 @@
 /* The glyph files' folder on the image (PP_FONT_DIR on the host). */
 #define PP_FONT_DIR "/frontend/paperplane/fonts"
 #define PP_CELLFONT_GLYPHS 224
+#define PP_CELLFONT_CELLS 6
 
 /* Settings > Appearance > Font's values, in its order. */
 enum pp_font_id { PP_FONT_CLASSIC, PP_FONT_ROUNDED, PP_FONT_RECURSIVE, PP_FONT_UBUNTU, PP_FONT_DEPARTURE, PP_FONT_COUNT };

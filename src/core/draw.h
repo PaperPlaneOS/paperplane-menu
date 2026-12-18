@@ -10,6 +10,7 @@ struct pp_font {
 	const uint8_t *bits; /* cp 32..255, 2 bytes per row, MSB is the left pixel; h / scale rows of w / scale */
 	int scale;           /* each pixel of bits drawn scale x scale */
 	const uint8_t *aa;   /* a cell font's glyphs for this w x h cell (cellfont.h), NULL for bits */
+	int bw, bh;          /* bits' glyphs when smaller than the cell (centred in it); 0: w / scale x h / scale */
 };
 /* The text size steps: step 1, body 12 x 24 and title 16 x 32 (Spleen); step 2, body 16 x 32 and title 24 x 48
  * (Spleen's 12 x 24 doubled); step 3, body 24 x 48 (12 x 24 doubled) and title 32 x 64 (16 x 32 doubled). The
@@ -25,6 +26,10 @@ void pp_fonts_use(int step);
  * draws the text from its glyphs, blended by their coverage over what is under it; PP_FONT_CLASSIC from Spleen's.
  * Returns the font in force (PP_FONT_CLASSIC for a missing or refused file). Main thread. */
 int pp_fonts_select(int font);
+/* The smaller text of List + preview's synopsis and year, beside the step's body font: 10 x 20 at step 1, 12 x 24 at
+ * step 2, 20 x 40 at step 3, in the font in force (Classic: Spleen's 8 x 16 glyphs, doubled at step 3, centred in the
+ * cell). Its cell's glyphs are looked up on the first call after a change of step or font, never before. Main thread. */
+const struct pp_font *pp_font_small(void);
 
 /* pp_screen.w x pp_screen.h pixels, row by row (screen.c: allocated when the display opens). */
 extern pp_px *pp_frame;

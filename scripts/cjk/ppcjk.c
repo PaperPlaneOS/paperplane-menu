@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu, build tool only (never shipped): the menu's 1-bit CJK glyph file (src/core/cjk.h, PPCJK1) from an
+/* PaperPlane menu, build tool only (never shipped): the menu's 1-bit CJK glyph file (src/core/cjk.h, PPCJK2) from an
  * OpenType font, with FreeType's monochrome rasteriser.
  *
  *   ppcjk cmap FONT              every code point of the font's Unicode cmap, one decimal a line
  *   ppcjk build FONT CPS OUT     the glyph file for the code points listed in CPS (decimal, one a line), its
  *                                records in that order; a code point the font lacks, or one listed twice, fails
  *
- * Each glyph is drawn twice: 22 px in a 24 x 24 cell and 30 px in a 32 x 32 cell (the cells of two columns of the
- * menu's 12 x 24 and 16 x 32 fonts). The em box is centred in the cell with the baseline at 0.88 em below its top, and
+ * Each glyph is drawn three times: 22 px in a 24 x 24 cell, 30 px in a 32 x 32 cell and 18 px in a 20 x 20 cell (the
+ * cells of two columns of the menu's 12 x 24, 16 x 32 and 10 x 20 fonts). The em box is centred in the cell with the baseline at 0.88 em below its top, and
  * the glyph is centred on its advance. Hinted, FT_LOAD_TARGET_MONO. Needs FreeType (Homebrew on the Mac). */
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -16,10 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REC 200
+#define REC 260
 #define PAGE 4096
 
-static const struct { int cell, px, row_bytes; } g_cells[2] = { { 24, 22, 3 }, { 32, 30, 4 } };
+static const struct { int cell, px, row_bytes, at; } g_cells[3] = { { 24, 22, 3, 0 }, { 32, 30, 4, 72 }, { 20, 18, 3, 200 } };
 
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xFFFF); put16(p + 2, v >> 16); }
@@ -35,7 +35,7 @@ static int render(FT_Face face, int c, unsigned long cp, uint8_t *rec)
 	if (s->bitmap.pixel_mode != FT_PIXEL_MODE_MONO) return -1;
 	const int top = (cell - px) / 2, baseline = top + (px * 88 + 50) / 100;
 	const int x0 = (cell - (int)(s->advance.x >> 6)) / 2 + s->bitmap_left;
-	uint8_t *out = rec + (c ? 24 * 3 : 0);
+	uint8_t *out = rec + g_cells[c].at;
 	for (unsigned r = 0; r < s->bitmap.rows; r++) {
 		const int y = baseline - s->bitmap_top + (int)r;
 		if (y < 0 || y >= cell) continue;
@@ -86,14 +86,14 @@ int main(int argc, char **argv)
 	const size_t index = 32 + n * 4, glyphs = (index + PAGE - 1) / PAGE * PAGE, size = glyphs + n * REC;
 	uint8_t *f = calloc(1, size);
 	if (!f) return 1;
-	memcpy(f, "PPCJK1\0\0", 8);
+	memcpy(f, "PPCJK2\0\0", 8);
 	put32(f + 8, (uint32_t)n);
 	put32(f + 12, (uint32_t)glyphs);
 	put32(f + 16, (uint32_t)size);
 	for (size_t i = 0; i < n; i++) {
 		put16(f + 32 + i * 4, (unsigned)cps[i]);
 		put16(f + 32 + i * 4 + 2, (unsigned)i);
-		for (int c = 0; c < 2; c++) {
+		for (int c = 0; c < 3; c++) {
 			if (render(face, c, cps[i], f + glyphs + i * REC)) {
 				fprintf(stderr, "U+%04lX: no glyph in %s\n", cps[i], argv[2]);
 				return 1;

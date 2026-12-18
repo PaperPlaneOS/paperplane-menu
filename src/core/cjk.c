@@ -28,7 +28,7 @@ static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
 
 int pp_cjk_check(const uint8_t *d, size_t size)
 {
-	if (size < 32 || memcmp(d, "PPCJK1\0\0", 8)) return -1;
+	if (size < 32 || memcmp(d, "PPCJK2\0\0", 8)) return -1;
 	uint32_t n = le32(d + 8), at = le32(d + 12);
 	if (n < 1 || n > 0xFFFF || le32(d + 16) != size || at < 32 + 4 * n || at % 4096 || at > size ||
 	    (size - at) / PP_CJK_REC < n)

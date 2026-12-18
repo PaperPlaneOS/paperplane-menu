@@ -10,7 +10,7 @@
 #include "cellfont.h"
 #include "unit.h"
 
-static const int g_w[4] = { 12, 16, 24, 32 }, g_h[4] = { 24, 32, 48, 64 };
+static const int g_w[PP_CELLFONT_CELLS] = { 12, 16, 24, 32, 10, 20 }, g_h[PP_CELLFONT_CELLS] = { 24, 32, 48, 64, 20, 40 };
 
 /* A glyph file in buf: every glyph empty but 'A' in the 12 x 24 cell, whose top row starts with coverage 15,
  * then 7. Its size. */
@@ -18,9 +18,9 @@ static size_t make_file(uint8_t *buf)
 {
 	size_t at = 64;
 	memset(buf, 0, 64);
-	memcpy(buf, "PPCELL1\0\0", 8);
-	buf[12] = 4;
-	for (int i = 0; i < 4; i++) {
+	memcpy(buf, "PPCELL2\0", 8);
+	buf[12] = PP_CELLFONT_CELLS;
+	for (int i = 0; i < PP_CELLFONT_CELLS; i++) {
 		uint8_t *e = buf + 16 + i * 8;
 		e[0] = (uint8_t)g_w[i];
 		e[2] = (uint8_t)g_h[i];
@@ -39,13 +39,15 @@ static size_t make_file(uint8_t *buf)
 
 void test_cellfont(void)
 {
-	static uint8_t file[64 + 224 * (144 + 256 + 576 + 1024)];
+	static uint8_t file[64 + 224 * (144 + 256 + 576 + 1024 + 100 + 400)];
 	size_t size = make_file(file);
 	CHECK_EQ(size, sizeof file);
 	CHECK_EQ(pp_cellfont_check(file, size), 0);
 	CHECK(pp_cellfont_find(file, 12, 24) == file + 64);
 	CHECK(pp_cellfont_find(file, 16, 32) == file + 64 + 224 * 144);
 	CHECK(pp_cellfont_find(file, 32, 64) == file + 64 + 224 * (144 + 256 + 576));
+	CHECK(pp_cellfont_find(file, 10, 20) == file + 64 + 224 * (144 + 256 + 576 + 1024));
+	CHECK(pp_cellfont_find(file, 20, 40) == file + 64 + 224 * (144 + 256 + 576 + 1024 + 100));
 	CHECK(pp_cellfont_find(file, 12, 32) == NULL);
 	CHECK_EQ(pp_cellfont_check(file, size - 1), -1); /* the size in the header */
 	file[16] = 13;
@@ -95,8 +97,35 @@ void test_cellfont(void)
 	memset(pp_frame, 0, FRAME_BYTES);
 	pp_text(&pp_font_body, 0, 0, "A", 0xFFFFFF);
 	CHECK_EQ(pp_frame[0], 0);
+	/* The smaller text beside each step's body font, from the file's own cells. */
+	static const int sw[PP_STEPS] = { 10, 12, 20 }, sh[PP_STEPS] = { 20, 24, 40 };
+	for (int step = 0; step < PP_STEPS; step++) {
+		pp_fonts_use(step);
+		const struct pp_font *sm = pp_font_small();
+		CHECK(sm->w == sw[step] && sm->h == sh[step] && sm->aa == pp_cellfont_cell(PP_FONT_ROUNDED, sw[step], sh[step]));
+	}
 	pp_fonts_use(PP_STEP_1);
 	CHECK_EQ(pp_fonts_select(PP_FONT_CLASSIC), PP_FONT_CLASSIC);
+	CHECK(pp_font_small()->aa == NULL);
+	/* Classic's: Spleen's 8 x 16 glyph centred in the 10 x 20 cell (doubled in the 20 x 40 one). */
+	for (int step = PP_STEP_1; step <= PP_STEP_3; step += 2) {
+		pp_fonts_use(step);
+		const struct pp_font *sm = pp_font_small();
+		memset(pp_frame, 0, FRAME_BYTES);
+		pp_text(sm, 0, 0, "W", 0xFFFFFF);
+		const int k = step == PP_STEP_1 ? 1 : 2;
+		int x0 = 99, x1 = -1, y0 = 99, y1 = -1;
+		for (int y = 0; y < 48; y++)
+			for (int x = 0; x < 48; x++)
+				if (pp_frame[y * pp_screen.w + x]) {
+					if (x < x0) x0 = x;
+					if (x > x1) x1 = x;
+					if (y < y0) y0 = y;
+					if (y > y1) y1 = y;
+				}
+		CHECK(x0 >= k && x1 < sm->w - k && y0 >= 2 * k && y1 < sm->h - 2 * k);
+	}
+	pp_fonts_use(PP_STEP_1);
 	CHECK(pp_font_body.aa == NULL);
 	memset(pp_frame, 0, FRAME_BYTES);
 	pp_text(&pp_font_body, 0, 0, "A", 0xFFFFFF);

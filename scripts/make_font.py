@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Turns two Spleen BDF files into src/core/font_data.h. Reads them as data.
+"""Turns three Spleen BDF files into src/core/font_data.h (8 x 16 for the smaller text beside the 12 x 24 body font:
+src/core/draw.h pp_font_small). Reads them as data.
 
 Usage: python3 -I scripts/make_font.py <spleen source dir> src/core/font_data.h
 
@@ -63,6 +64,7 @@ def main():
         out.write("*/\n#ifndef PP_FONT_DATA_H\n#define PP_FONT_DATA_H\n#include <stdint.h>\n\n")
         missing = emit(out, "pp_font_12x24", os.path.join(src, "spleen-12x24.bdf"))
         missing += emit(out, "pp_font_16x32", os.path.join(src, "spleen-16x32.bdf"))
+        missing += emit(out, "pp_font_8x16", os.path.join(src, "spleen-8x16.bdf"))
         out.write("#endif\n")
     print("glyphs replaced by '?':", missing)
 

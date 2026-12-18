@@ -1,17 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu, build tool only (never shipped): a cell font file (src/core/cellfont.h, PPCELL1) from a monospaced
+/* PaperPlane menu, build tool only (never shipped): a cell font file (src/core/cellfont.h, PPCELL2) from a monospaced
  * font, with FreeType.
  *
  *   ppcells smooth FONT OUT     anti-aliased (an outline font)
  *   ppcells pixel FONT OUT      crisp, at a whole multiple of the font's pixel grid (a pixel font)
  *
- * Code points 32..255 in four cells, 12 x 24, 16 x 32, 24 x 48 and 32 x 64 (the menu's text steps, src/core/draw.h),
+ * Code points 32..255 in six cells, 12 x 24, 16 x 32, 24 x 48 and 32 x 64 (the menu's text steps, src/core/draw.h),
+ * then 10 x 20 and 20 x 40 (the smaller text beside the first and third steps' body font: List + preview's synopsis),
  * each drawn at its own size (not doubled), 4 bits a pixel. A code point the font lacks, and 127..159, get the glyph of
  * '?'. Every glyph must have the advance of 'M' (the tool fails on any other: not a fixed-width font's glyph).
  *
- * smooth: the font's size chosen so that 'H' is as tall as Spleen's capitals in the cell (15, 20, 30, 40 px), on
- * Spleen's baseline (19, 26, 38, 52 px from the top); each glyph moved right by half the cell's width less the
- * advance (centred, to the 1/64 pixel). Whatever falls outside the cell is cut (the top of a ring above a capital, as
+ * smooth: the font's size chosen so that 'H' is as tall as Spleen's capitals in the cell (15, 20, 30, 40 px; 12 and
+ * 25 px in the smaller cells, in the same proportion), on Spleen's baseline (19, 26, 38, 52 px from the top; 16 and
+ * 32); each glyph moved right by half the cell's width less the advance (centred, to the 1/64 pixel). Whatever falls outside the cell is cut (the top of a ring above a capital, as
  * in Å). Light hinting (FT_LOAD_TARGET_LIGHT); FreeType's coverage rounded to 4 bits.
  *
  * pixel: the font's grid (the greatest common divisor of its outline points, in font units) is one design pixel. The
@@ -33,10 +34,10 @@
 #define FIRST 32
 #define COUNT 224
 #define HEADER 64
-#define NCELLS 4
+#define NCELLS 6
 
 static const struct { int w, h, cap, base; } g_cells[NCELLS] = {
-	{ 12, 24, 15, 19 }, { 16, 32, 20, 26 }, { 24, 48, 30, 38 }, { 32, 64, 40, 52 }
+	{ 12, 24, 15, 19 }, { 16, 32, 20, 26 }, { 24, 48, 30, 38 }, { 32, 64, 40, 52 }, { 10, 20, 12, 16 }, { 20, 40, 25, 32 }
 };
 
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
@@ -168,7 +169,7 @@ int main(int argc, char **argv)
 	}
 	uint8_t *file = calloc(size, 1);
 	if (!file) return 1;
-	memcpy(file, "PPCELL1\0", 8);
+	memcpy(file, "PPCELL2\0", 8);
 	put32(file + 8, (uint32_t)size);
 	put32(file + 12, NCELLS);
 	int missing = 0;

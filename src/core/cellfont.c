@@ -22,15 +22,15 @@ const struct pp_font_info pp_font_infos[PP_FONT_COUNT] = {
 	{ "departure", "Departure", "departure.bin" },
 };
 
-static const struct { int w, h; } g_cells[4] = { { 12, 24 }, { 16, 32 }, { 24, 48 }, { 32, 64 } };
+static const struct { int w, h; } g_cells[PP_CELLFONT_CELLS] = { { 12, 24 }, { 16, 32 }, { 24, 48 }, { 32, 64 }, { 10, 20 }, { 20, 40 } };
 
 static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t le32(const uint8_t *p) { return le16(p) | le16(p + 2) << 16; }
 
 int pp_cellfont_check(const uint8_t *d, size_t size)
 {
-	if (size < 64 || memcmp(d, "PPCELL1\0", 8) || le32(d + 8) != size || le32(d + 12) != 4) return -1;
-	for (int i = 0; i < 4; i++) {
+	if (size < 64 || memcmp(d, "PPCELL2\0", 8) || le32(d + 8) != size || le32(d + 12) != PP_CELLFONT_CELLS) return -1;
+	for (int i = 0; i < PP_CELLFONT_CELLS; i++) {
 		const uint8_t *e = d + 16 + i * 8;
 		const uint32_t w = le16(e), h = le16(e + 2), at = le32(e + 4);
 		if ((int)w != g_cells[i].w || (int)h != g_cells[i].h || at < 64 || at > size ||
@@ -42,7 +42,7 @@ int pp_cellfont_check(const uint8_t *d, size_t size)
 
 const uint8_t *pp_cellfont_find(const uint8_t *d, int w, int h)
 {
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < PP_CELLFONT_CELLS; i++)
 		if (g_cells[i].w == w && g_cells[i].h == h) return d + le32(d + 20 + i * 8);
 	return NULL;
 }
@@ -110,7 +110,7 @@ const uint8_t *pp_cellfont_cell(int font, int w, int h)
 {
 	if (font <= PP_FONT_CLASSIC || font >= PP_FONT_COUNT || __atomic_load_n(&g_files[font].state, __ATOMIC_ACQUIRE) <= 0)
 		return NULL;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < PP_CELLFONT_CELLS; i++) {
 		if (g_cells[i].w != w || g_cells[i].h != h) continue;
 		const uint8_t *g = pp_cellfont_find(g_files[font].data, w, h);
 		if (!(g_files[font].ahead & (1u << i))) {

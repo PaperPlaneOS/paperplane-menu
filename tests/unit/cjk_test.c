@@ -23,7 +23,7 @@ static int same_rows(const pp_px *a, int rows)
 static size_t make_file(uint8_t *buf)
 {
 	memset(buf, 0, 4096 + 2 * PP_CJK_REC);
-	memcpy(buf, "PPCJK1\0\0", 8);
+	memcpy(buf, "PPCJK2\0\0", 8);
 	buf[8] = 2;
 	buf[13] = 4096 >> 8;
 	const uint32_t size = 4096 + 2 * PP_CJK_REC;
@@ -106,6 +106,22 @@ void test_cjk(void)
 	memset(pp_frame, 0, FRAME_BYTES);
 	pp_text(&pp_font_body, 0, 0, "！", 0xFFFFFF);
 	CHECK(same_rows(want, 24));
+
+	/* The smaller text (draw.h pp_font_small): a wide character in its own 20 x 20 cell at step 1, doubled to 40 x 40
+	 * at step 3; nothing outside it. */
+	for (int step = PP_STEP_1; step <= PP_STEP_3; step += 2) {
+		pp_fonts_use(step);
+		const struct pp_font *sm = pp_font_small();
+		const int cell = step == PP_STEP_1 ? 20 : 40;
+		CHECK_EQ(sm->h, cell);
+		memset(pp_frame, 0, FRAME_BYTES);
+		pp_text(sm, 0, 0, "简", 0xFFFFFF);
+		int in = 0, out = 0;
+		for (int y = 0; y < cell + 8; y++)
+			for (int x = 0; x < cell + 8; x++)
+				if (pp_frame[y * pp_screen.w + x]) *(x < cell && y < cell ? &in : &out) += 1;
+		CHECK(in > 20 && out == 0);
+	}
 
 	/* Columns: a wide character that would cross the room is left out; "..." follows what was drawn. */
 	const char *s = "ab中";

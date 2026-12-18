@@ -11,8 +11,8 @@
    },
    "mode": "smooth",
    "file": "rounded.bin",
-   "bytes": 448064,
-   "output": "af1edd7a09fb3957193d605b2f1092c9fd5947734f470ace7848202e0215610e"
+   "bytes": 560064,
+   "output": "9dd3a1c209fda5c3c2b254afe16387a4f7aa0a6266cd3ed40d99139255ac2868"
   },
   "recursive": {
    "inputs": {
@@ -20,8 +20,8 @@
    },
    "mode": "smooth",
    "file": "recursive.bin",
-   "bytes": 448064,
-   "output": "66b6b2b2513c04bd10f98d4ecfa5ff8b20f9b01f8ce32f79459ffea5ebfbfd75"
+   "bytes": 560064,
+   "output": "b75bf46681159b923ef67fdefdd24680eb6b95d0703c64ddd863b14312490c23"
   },
   "ubuntu": {
    "inputs": {
@@ -30,8 +30,8 @@
    },
    "mode": "smooth",
    "file": "ubuntu-mono-derivative-paperplane.bin",
-   "bytes": 448064,
-   "output": "8a92b86c93f6fdccc7d7dcbb65fcf9f1593da44fb211f8c639001a8f912caf0a"
+   "bytes": 560064,
+   "output": "be9c123ef76e995b32551ae38ac969c1391359c4aecd8c080ffa5b2ddfda5d20"
   },
   "departure": {
    "inputs": {
@@ -40,8 +40,8 @@
    },
    "mode": "pixel",
    "file": "departure.bin",
-   "bytes": 448064,
-   "output": "ea6d123d6e95cf3ea2236b4376fc3fd9b4003c5a6b7a97f2d60aaa40ba7e92f3"
+   "bytes": 560064,
+   "output": "5abd57e0e4f73547a2a63088d04afca535ab600eac4ad7bfe080afb13eca6f97"
   }
  }
 }
