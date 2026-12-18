@@ -403,6 +403,22 @@ void pp_cannot_start(const char *reason)
 	close(fd);
 }
 
+int pp_kmsg_open(void)
+{
+	return open("/dev/kmsg", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
+int pp_kmsg_read(int fd, char *buf, int len)
+{
+	for (;;) {
+		ssize_t n = read(fd, buf, (size_t)len);
+		if (n >= 0) return (int)n;
+		if (errno == EINTR) continue;
+		if (errno == EAGAIN) return 0;
+		return errno == EPIPE ? -2 : -1;
+	}
+}
+
 int pp_kernel_log(char *buf, int len)
 {
 	static char all[256 * 1024];

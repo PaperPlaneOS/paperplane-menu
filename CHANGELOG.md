@@ -8,6 +8,14 @@ Unreleased.
 
 ## Unreleased
 
+### Added
+- **Kernel log per boot:** on a test boot or with Diagnostic logs on, `PaperPlane/logs/kernel-<n>.txt` gets the
+  kernel's lines since the last checkpoint, masked: with the log's first flush, after each game, just before a sleep,
+  after the wake and at the menu's exit (it replaces `kernel-after-game.txt`), at most 2 MiB a boot. A port's run is
+  kept as `ports/<name>-<n>-<game>.txt` (the newest 10), the sleep lines carry the battery's charge and voltage, and
+  the test boot's log lines that cost no read of their own (read-ahead pauses, vsync, shader cache, random pool,
+  button sounds' device) are written too. MAC addresses in BlueZ's object paths are masked.
+
 ### Changed
 - **Log number:** the menu's `boot-<n>.txt` and PaperPlane's records of the same boot (`system-<n>.txt`, all in
   GAMES's `PaperPlane/logs`) share one number, kept on tmpfs for the boot: whichever needs it first takes it from

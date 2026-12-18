@@ -38,6 +38,7 @@
 #include "device_facts.h"
 #include "platform.h"
 #include "readahead.h"
+#include "testlog.h"
 #include "kernel_h700_mainline.h" /* this chip's own facts (chip.h: its sources only) */
 
 /* No fixed wait after the first frame, nor after a wake: it starts once the sound set-up and the GPU
@@ -200,7 +201,7 @@ static const char *held(uint64_t now, uint64_t *until)
 /* Waits until it may read. NULL then, or why it was stopped. With log (once started): a pause line
  * when it has to wait, and a resume line after; a restart line instead when a sleep came in the
  * wait (*restarts counts those, for the end line, with or without the lines). The three lines only
- * with pp_testlog (kernel_h700_mainline.h). */
+ * on a test boot or with Diagnostic logs on (testlog.h pp_diag_or_test; kernel_h700_mainline.h). */
 static const char *wait_turn(int log, int *restarts)
 {
 	const char *paused = NULL, *stop;
@@ -215,7 +216,7 @@ static const char *wait_turn(int log, int *restarts)
 			paused = r;
 			t0 = now;
 			pthread_mutex_unlock(&g_lock);
-			if (pp_testlog) pp_log_event("readahead", "pause reason=%s", r);
+			if (pp_diag_or_test()) pp_log_event("readahead", "pause reason=%s", r);
 			pthread_mutex_lock(&g_lock);
 			continue; /* asked again: it may have changed while the line went out */
 		}
@@ -237,10 +238,10 @@ static const char *wait_turn(int log, int *restarts)
 	}
 	if (log && !stop && slept) {
 		(*restarts)++;
-		if (pp_testlog)
+		if (pp_diag_or_test())
 			pp_log_event("readahead", "restart after=sleep sleeps=%d bytes_before=%lld paused_ms=%llu", slept, g_bytes,
 			             (unsigned long long)(paused ? pp_now_ms() - t0 : 0));
-	} else if (paused && !stop && pp_testlog) {
+	} else if (paused && !stop && pp_diag_or_test()) {
 		pp_log_event("readahead", "resume reason=%s paused_ms=%llu", paused, (unsigned long long)(pp_now_ms() - t0));
 	}
 	return stop;

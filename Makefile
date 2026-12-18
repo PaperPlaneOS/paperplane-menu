@@ -72,7 +72,7 @@ SRC_NET = src/features/netapps.c src/features/netapps_screen.c src/features/scra
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
 # test boot (src/features/net_mask.h): the worker, after a game. Settings > Diagnostic logs (src/features/diag_logs.h):
 # the worker, after the first frame, and only with the setting on.
-SRC_LOGS = src/features/log_prune.c src/features/net_mask.c src/features/diag_logs.c
+SRC_LOGS = src/features/log_prune.c src/features/net_mask.c src/features/diag_logs.c src/features/kernel_file.c
 # Files (src/features/files_screen.h, src/features/fileops.h), last: its thread starts the first time the screen
 # opens, never at the menu's start.
 SRC_FILES = src/features/fileops.c src/features/files_screen.c

@@ -530,30 +530,49 @@ class TestLaunch(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("games_sync", r.stdout, "the line is a test boot's only")
 
-    def test_the_kernel_log_after_a_game_only_on_a_test_boot_and_masked(self):
-        """kernel-after-game.txt: the kernel's log after a game holds the access point's, the device's and the pad's
-        addresses. It is kept on a test boot only, masked by PaperPlane's record rules (src/features/net_mask.c; every
-        rule's cases in tests/unit/net_mask_test.c). Stand-in values only."""
-        klog = os.path.join(self.tmp, "klog.txt")
-        with open(klog, "w") as fh:
-            fh.write("<6>[   12.5] wlan0: authenticate with 02:00:00:aa:bb:01\n"
-                     "<6>[    5.0] usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f\n"
-                     "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = 10:22:33:44:55:66\n"
-                     "<6>[    9.0] lease of 192.0.2.20 from fe80::1\n")
-        path = os.path.join(self.games, "PaperPlane", "logs", "kernel-after-game.txt")
-        script = "waitall\npress A\nwait\npress A\nsnap back\nquit\n"
-        r = self.menu.go(script, env={"PP_FAKE_KERNEL_LOG": klog})
+    @linux(LINUX_FS)
+    def test_the_kernel_file_per_boot_only_on_a_test_boot_and_masked(self):
+        """kernel-<n>.txt (src/features/kernel_file.h): the kernel's lines since the boot's start after the lists, then
+        what each game added after it, masked by PaperPlane's record rules (src/features/net_mask.c; every rule's cases
+        in tests/unit/net_mask_test.c); records overwritten before they were read: one line. Kept on a test boot (or
+        with Diagnostic logs on: TestDiagLogs) only; a menu started again in the same boot goes on after the last
+        record written. Stand-in values only."""
+        kmsg = os.path.join(self.tmp, "kmsg.txt")
+        with open(kmsg, "w") as fh:
+            fh.write("6,0,5000000,-;usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f\n"
+                     " SUBSYSTEM=usb\n"
+                     "6,1,7000000,-;nintendo 0005:057E:2009.0001: controller MAC = 10:22:33:44:55:66\n")
+        path = os.path.join(self.games, "PaperPlane", "logs", "kernel-00001.txt")
+        more = ("run printf '6,2,12500000,-;wlan0: authenticate with 02:00:00:aa:bb:01\\nEPIPE\\n"
+                "6,9,19000000,-;lease of 192.0.2.20 from fe80::1\\n' >>" + kmsg + "\n")
+        script = ("waitall\nwaitlog kernel_file why=start\n" + more
+                  + "press A\nwait\npress A\nwaitlog kernel_file why=game\nquit\n")
+        r = self.menu.go(script.replace("waitlog kernel_file why=start\n", "").replace(
+            "waitlog kernel_file why=game\n", "waitlog menu_back\nsleep 300\n"), env={"PP_FAKE_KMSG": kmsg})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("menu_back", self.events(r.stdout))
         self.assertFalse(os.path.exists(path), "a plain boot writes none")
-        r = self.menu.go(script, env={"PP_FAKE_KERNEL_LOG": klog, "pp_testlog": "1"})
+        self.assertNotIn(" kernel_file ", r.stdout)
+        with open(kmsg, "w") as fh:
+            fh.write("6,0,5000000,-;usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f\n"
+                     " SUBSYSTEM=usb\n"
+                     "6,1,7000000,-;nintendo 0005:057E:2009.0001: controller MAC = 10:22:33:44:55:66\n")
+        r = self.menu.go(script, env={"PP_FAKE_KMSG": kmsg, "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("menu_back", self.events(r.stdout))
+        self.assertRegex(r.stdout, r" kernel_file why=start bytes=\d+ lost=0 ms=\d+\n")
+        self.assertRegex(r.stdout, r" kernel_file why=game bytes=\d+ lost=1 ms=\d+\n")
+        lines = ("<6>[    5.000000] usb 1-1: RTL8188FU MAC: <mac>\n"
+                 "<6>[    7.000000] nintendo 0005:057E:2009.0001: controller MAC = <mac>\n"
+                 "<6>[   12.500000] wlan0: authenticate with <mac>\n"
+                 "[kernel: lines lost]\n"
+                 "<6>[   19.000000] lease of <ip> from <ip>\n")
         with open(path) as fh:
-            self.assertEqual(fh.read(), "<6>[   12.5] wlan0: authenticate with <mac>\n"
-                                        "<6>[    5.0] usb 1-1: RTL8188FU MAC: <mac>\n"
-                                        "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = <mac>\n"
-                                        "<6>[    9.0] lease of <ip> from <ip>\n")
+            self.assertEqual(fh.read(), lines)
+        # The menu again in the same boot: what it reads again is not written twice.
+        r = self.menu.go("waitall\nwaitlog kernel_file why=start\nquit\n",
+                         env={"PP_FAKE_KMSG": kmsg, "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(path) as fh:
+            self.assertEqual(fh.read(), lines + "[kernel: lines lost]\n")
 
     @linux(LINUX_PROC)
     def test_ten_launches_in_a_row(self):
@@ -4380,12 +4399,13 @@ class TestDiagLogs(Base):
                            '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/logger-calls"\n')
         self.logs = os.path.join(self.games, "PaperPlane", "logs")
         self.diag = os.path.join(self.run_dir, "diag")
-        self.klog = os.path.join(self.tmp, "klog.txt")
-        with open(self.klog, "w") as fh:
-            fh.write("<6>[   12.5] wlan0: authenticate with 02:00:00:aa:bb:01\n<6>[    9.0] lease of 192.0.2.20\n")
+        self.kmsg = os.path.join(self.tmp, "kmsg.txt")
+        with open(self.kmsg, "w") as fh:
+            fh.write("6,0,9000000,-;lease of 192.0.2.20\n6,1,12500000,-;wlan0: authenticate with 02:00:00:aa:bb:01\n")
+        self.kfile = os.path.join(self.logs, "kernel-00001.txt")
 
     def go(self, script, env=None):
-        e = {"PAPERPLANE_LIB": self.lib, "PP_FAKE_KERNEL_LOG": self.klog}
+        e = {"PAPERPLANE_LIB": self.lib, "PP_FAKE_KMSG": self.kmsg}
         e.update(env or {})
         r = self.menu.go(script, env=e)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -4412,9 +4432,10 @@ class TestDiagLogs(Base):
         self.assertFalse(os.path.exists(self.diag))
         self.assertEqual(self.logger_calls(), [])
         self.assertEqual(self.game_logs(), [])
-        self.assertFalse(os.path.exists(os.path.join(self.logs, "kernel-after-game.txt")))
+        self.assertFalse(os.path.exists(self.kfile))
         self.assertEqual(sorted(os.listdir(self.logs)), ["boot-00001.txt", "boot_count.txt", "retroarch-last.txt"])
         self.assertNotIn(" diag_", r.stdout)
+        self.assertNotIn(" kernel_file ", r.stdout)
 
     @linux(LINUX_FS)
     def test_on_the_run_file_and_each_game_s_logs(self):
@@ -4432,8 +4453,10 @@ class TestDiagLogs(Base):
                 open(os.path.join(self.logs, "retroarch-last.txt")) as last:
             self.assertEqual(fh.read(), last.read())
         self.assertRegex(r.stdout, r"diag_game_log emulator=retroarch game=2 rc=0 removed=0 ms=\d+\n")
-        with open(os.path.join(self.logs, "kernel-after-game.txt")) as fh:
-            self.assertEqual(fh.read(), "<6>[   12.5] wlan0: authenticate with <mac>\n<6>[    9.0] lease of <ip>\n")
+        # The kernel's lines per boot (kernel_file.h), from the start's checkpoint on, masked.
+        with open(self.kfile) as fh:
+            self.assertEqual(fh.read(), "<6>[    9.000000] lease of <ip>\n<6>[   12.500000] wlan0: authenticate with <mac>\n")
+        self.assertEqual(r.stdout.count(" kernel_file why=game "), 2)
         # The menu's start before the run file: it is written after the first frame and the lists.
         ev = [l.split()[1] for l in r.stdout.splitlines() if len(l.split()) > 1]
         self.assertLess(ev.index("first_frame"), ev.index("diag_logs"))
@@ -4465,11 +4488,37 @@ class TestDiagLogs(Base):
         self.settings("diagnostic_logs=on\n")
         general = [k for k in rows_with(V4_SETTINGS)[1:]]
         down = "press DOWN\n" * general[:general.index("tab-appearance")].index("diag-logs")
-        self.go("waitall\nwaitlog diag_logs on=1\npress START\nwaitlog host settings_rows\n" + down + "press RIGHT\n"
-                "waitlog diag_logs on=0\npress B\nsleep 100\npress A\nwait\npress A\nwaitlog menu_back\nsleep 300\nquit\n")
+        r = self.go("waitall\nwaitlog diag_logs on=1\npress START\nwaitlog host settings_rows\n" + down + "press RIGHT\n"
+                    "waitlog diag_logs on=0\npress B\nsleep 100\npress A\nwait\npress A\nwaitlog menu_back\nsleep 300\n"
+                    "quit\n")
         self.assertFalse(os.path.exists(self.diag))
         self.assertEqual(self.game_logs(), [])
-        self.assertFalse(os.path.exists(os.path.join(self.logs, "kernel-after-game.txt")))
+        self.assertNotIn(" kernel_file why=game ", r.stdout)
+
+    @linux(LINUX_FS)
+    def test_on_the_kernel_lines_before_a_sleep_and_after_the_wake_and_the_battery(self):
+        """With the setting on, the kernel's lines go to the card just before the suspend (on the menu's thread,
+        unsynced: the suspend syncs) and after the wake (kernel_file.h); the sleep's two lines carry the battery's
+        charge and voltage (battery=, mv=). Off: neither."""
+        sleep = "waitall\npress POWER\nwaitlog sleep_wake\nwaitlog kernel_file why=wake\nquit\n"
+        for on in (False, True):
+            if on:
+                self.settings("diagnostic_logs=on\n")
+            r = self.go(sleep if on else sleep.replace("waitlog kernel_file why=wake\n", ""),
+                        env={"PP_FAKE_SLEEP": "1"})
+            enter = next(l for l in r.stdout.splitlines() if " sleep_enter " in l)
+            woke = next(l for l in r.stdout.splitlines() if " sleep_woke " in l)
+            if not on:
+                self.assertNotIn(" kernel_file ", r.stdout)
+                self.assertNotIn(" battery=", enter + woke)
+                continue
+            self.assertRegex(enter, r" battery=\d+ mv=-?\d+$")
+            self.assertRegex(woke, r" battery=\d+ mv=-?\d+$")
+            ev = [l.split()[1] + (l.split()[2] if l.split()[1] == "kernel_file" else "") for l in r.stdout.splitlines()
+                  if len(l.split()) > 2]
+            self.assertLess(ev.index("sleep_enter"), ev.index("kernel_filewhy=sleep"))
+            self.assertLess(ev.index("kernel_filewhy=sleep"), ev.index("sleep_woke"))
+            self.assertLess(ev.index("sleep_woke"), ev.index("kernel_filewhy=wake"))
 
     def test_a_test_boot_ignores_it(self):
         self.settings("diagnostic_logs=on\n")

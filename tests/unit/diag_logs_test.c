@@ -59,7 +59,7 @@ void test_diag_logs(void)
 	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00042-1.txt"));
 	CHECK_EQ(pp_diag_prune_games(logs, 10), 0);
 
-	/* A test boot: the setting does nothing (its record is PaperPlane's test record on BOOT). */
+	/* A test boot: the setting does nothing (a test boot keeps its own logs). */
 	pp_testlog = 1;
 	pp_diag_apply(games, 1, 0);
 	CHECK_EQ(pp_diag_on(), 0);
@@ -128,12 +128,39 @@ void test_diag_logs(void)
 	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00040-6.txt"));
 	CHECK_EQ(pp_diag_prune_games("/nonexistent/folder", 10), -1);
 
+	/* A port's log: kept as ports/<name>-<boot>-<game>.txt (a name may hold '-' and digits); the newest 10 copies of
+	 * every port kept by boot then game, the ports' own logs and other names never touched. */
+	puts_("games/PaperPlane/logs/ports/Wesnoth-2.txt", "port ran\n");
+	pp_diag_port_log(games, "Wesnoth-2");
+	read_rel("games/PaperPlane/logs/ports/Wesnoth-2-00042-4.txt", text, sizeof text);
+	CHECK_STR(text, "port ran\n");
+	for (int i = 1; i <= 11; i++) {
+		snprintf(name, sizeof name, "games/PaperPlane/logs/ports/Doom-00040-%d.txt", i);
+		puts_(name, "old\n");
+	}
+	static const char *const port_others[] = { "games/PaperPlane/logs/ports/Doom.txt",
+		"games/PaperPlane/logs/ports/a-1.txt", "games/PaperPlane/logs/ports/-00040-1.txt",
+		"games/PaperPlane/logs/ports/Doom-00040-1.txt.tmp", NULL };
+	for (int i = 0; port_others[i]; i++) puts_(port_others[i], "keep\n");
+	snprintf(path, sizeof path, "%s/ports", logs);
+	CHECK_EQ(pp_diag_prune_ports(path, 10), 2);
+	CHECK(!in_dir("games/PaperPlane/logs/ports/Doom-00040-2.txt"));
+	CHECK(in_dir("games/PaperPlane/logs/ports/Doom-00040-3.txt"));
+	CHECK(in_dir("games/PaperPlane/logs/ports/Doom-00040-11.txt"));
+	CHECK(in_dir("games/PaperPlane/logs/ports/Wesnoth-2-00042-4.txt"));
+	CHECK(in_dir("games/PaperPlane/logs/ports/Wesnoth-2.txt"));
+	for (int i = 0; port_others[i]; i++) CHECK(in_dir(port_others[i]));
+	CHECK_EQ(pp_diag_prune_ports("/nonexistent/folder", 10), -1);
+	snprintf(path, sizeof path, "%s/retroarch.log", run);
+
 	/* Off: the run file goes, and games are no longer kept. */
 	pp_diag_apply(games, 0, 0);
 	CHECK_EQ(pp_diag_on(), 0);
 	CHECK(!in_dir("run/diag"));
 	pp_diag_game_log(games, path, "retroarch");
-	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00042-4.txt"));
+	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00042-5.txt"));
+	pp_diag_port_log(games, "Wesnoth-2");
+	CHECK(!in_dir("games/PaperPlane/logs/ports/Wesnoth-2-00042-5.txt"));
 	unsetenv("PAPERPLANE_RUN");
 	unsetenv("PAPERPLANE_LIB");
 }

@@ -10,7 +10,12 @@
  *     is turned on (pp_diag_apply runs PaperPlane's "logger.sh wake diag");
  *   - each game's emulator log (RetroArch's, standalone PPSSPP's) is kept as PaperPlane/logs/<emulator>-<n>-<game of
  *     the boot>.txt, its last PP_DIAG_GAME_LOG_MAX bytes, the newest PP_DIAG_GAMES_KEEP games kept;
- *   - the kernel's log after each game, masked (net_mask.h), as on a test boot: PaperPlane/logs/kernel-after-game.txt.
+ * and, as on a test boot (testlog.h pp_diag_or_test):
+ *   - each port's run kept as PaperPlane/logs/ports/<name>-<n>-<game>.txt (pp_diag_port_log);
+ *   - the kernel's log per boot, masked: PaperPlane/logs/kernel-<n>.txt (kernel_file.h);
+ *   - the sleep's lines with the battery's charge and voltage, and the test boot's log lines that cost no read or
+ *     write of their own (the read-ahead's pauses, the panel's vsync, the shader cache, the random pool, the button
+ *     sounds' device).
  * The menu's own boot-<n>.txt, retroarch-last.txt and the ports' logs are written on every boot, setting or not.
  * Turned off: the file goes, nothing more is written; what is on GAMES stays for the user to send or delete.
  *
@@ -30,6 +35,13 @@ void pp_diag_apply(const char *games_root, int on, int wake);
 /* After a game: its emulator's log (src, emulator "retroarch" or "ppsspp") kept on GAMES, then the oldest beyond
  * PP_DIAG_GAMES_KEEP removed. Nothing unless pp_diag_on. */
 void pp_diag_game_log(const char *games_root, const char *src, const char *emulator);
+/* After a port, on a test boot or with Diagnostic logs on: its log (PaperPlane/logs/ports/<name>.txt, written anew at
+ * each start) kept as ports/<name>-<boot>-<game>.txt, its last PP_DIAG_GAME_LOG_MAX bytes, the newest
+ * PP_DIAG_GAMES_KEEP of every port's kept (pp_diag_prune_ports). name: the port's (ports.h pp_ports_log_name). */
+void pp_diag_port_log(const char *games_root, const char *name);
+/* The rotation of ports/: <name>-<boot>-<game>.txt (the two numbers last), the newest keep by boot then game; a port's
+ * own log and anything else never touched. Returns how many it removed, -1 if the folder can't be read. */
+int pp_diag_prune_ports(const char *dir, int keep);
 /* The rotation on one folder: <emulator>-<boot>-<game>.txt (retroarch or ppsspp, digits), the newest keep by boot
  * then game; anything else is never touched. Returns how many it removed, -1 if the folder can't be read. */
 int pp_diag_prune_games(const char *dir, int keep);

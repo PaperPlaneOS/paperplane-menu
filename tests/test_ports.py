@@ -288,6 +288,26 @@ class TestPortLogsAndControls(Ports):
         self.assertEqual(read(os.path.join(logs, "Beta Game.txt")), "beta out\n")
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "logs", "port-last.txt")))
 
+    def test_a_port_s_earlier_runs_are_kept_on_a_test_boot_or_with_diagnostic_logs(self):
+        """A port's log is written anew at each start: on a test boot or with Diagnostic logs on (src/features/
+        diag_logs.h pp_diag_port_log) each run's is also kept as ports/<name>-<boot>-<game>.txt, the newest 10."""
+        self.port("Alpha.sh", 'echo "alpha run $(cat "$PAPERPLANE_RUN/n" 2>/dev/null)"; echo x >>"$PAPERPLANE_RUN/n"\n')
+        two = ("wait\nwaitall\npress A\nwait\npress A\nwaitlog diag_port_log game=1\nwait\npress A\n"
+               "waitlog diag_port_log game=2\nquit\n")
+        logs = os.path.join(self.games, "PaperPlane", "logs", "ports")
+        r = self.go(two.replace("diag_port_log game=1", "menu_back").replace("diag_port_log game=2", "menu_back"),
+                    env={"pp_testlog": None})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(sorted(os.listdir(logs)), ["Alpha.txt"], "a plain boot keeps the last run only")
+        os.remove(os.path.join(self.run_dir, "n"))
+        r = self.go(two, env={"pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        # The same boot's log number (the run folder's log_no): the menu started again.
+        self.assertEqual(sorted(os.listdir(logs)), ["Alpha-00001-1.txt", "Alpha-00001-2.txt", "Alpha.txt"])
+        self.assertEqual(read(os.path.join(logs, "Alpha-00001-1.txt")), "alpha run \n")
+        self.assertEqual(read(os.path.join(logs, "Alpha-00001-2.txt")), "alpha run x\n")
+        self.assertRegex(r.stdout, r" diag_port_log game=2 rc=0 removed=0 ms=\d+\n")
+
     def test_portmasters_controller_database_is_this_devices_pad_before_each_port(self):
         """PortMaster's whole database (about 470 KB) would reach SDL_GAMECONTROLLERCONFIG through get_controls
         ("Argument list too long" on the device): before each port it is the pad's one line; a port can read it back."""
@@ -450,7 +470,8 @@ class TestPortLogsAndControls(Ports):
         self.assertEqual([e for e in read(seen).splitlines() if e.startswith(hint)], [hint + "0x1234/0x5678"])
 
     def test_a_port_leaves_its_log_only_on_a_test_boot_too(self):
-        """The port's own log on every boot; no watch file, no core settings, no other file."""
+        """The port's own log on every boot; no watch file, no core settings, no other file; on a test boot also the
+        run's copy (test_a_port_s_earlier_runs_are_kept_on_a_test_boot_or_with_diagnostic_logs)."""
         self.port("Game.sh", "echo hi\n")
         logs = os.path.join(self.games, "PaperPlane", "logs", "ports")
         for word in (None, "1"):
@@ -459,7 +480,7 @@ class TestPortLogsAndControls(Ports):
             self.assertIn("port_exit rc=0", r.stdout)
             self.assertNotIn("ports_cores", r.stdout)
             self.assertNotIn("ports_core ", r.stdout)
-            self.assertEqual(sorted(os.listdir(logs)), ["Game.txt"])
+            self.assertEqual(sorted(os.listdir(logs)), ["Game.txt"] if word is None else ["Game-00001-1.txt", "Game.txt"])
             self.assertEqual(read(os.path.join(logs, "Game.txt")), "hi\n")
 
 

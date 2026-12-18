@@ -10,6 +10,7 @@
 #include "testlog.h"
 
 int pp_testlog;
+atomic_int pp_diag_flag;
 int pp_ignore_power;
 char pp_boot_control[16];
 

@@ -18,6 +18,7 @@ static const char *const CASES[][2] = {
 	  "CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"<ssid>\" auth_failures=1 duration=10 reason=WRONG_KEY" },
 	{ "usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f", "usb 1-1: RTL8188FU MAC: <mac>" },
 	{ "hci0: controller 10-22-33-44-55-66 found", "hci0: controller <mac> found" },
+	{ "bluealsad: /org/bluealsa/hci0/dev_10_22_33_44_55_66/a2dpsrc/sink", "bluealsad: /org/bluealsa/hci0/dev_<mac>/a2dpsrc/sink" },
 	{ "udhcpc: broadcasting select for 192.0.2.20...", "udhcpc: broadcasting select for <ip>..." },
 	{ "udhcpc: lease of 192.0.2.20 obtained from 192.0.2.1, lease time 600",
 	  "udhcpc: lease of <ip> obtained from <ip>, lease time 600" },

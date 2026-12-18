@@ -598,7 +598,7 @@ static int open_log(const char *name)
 }
 
 /* A port's own name: its script's, without the folder and ".sh" ("Battle for Wesnoth"). */
-static void port_name(const char *script, char *out, size_t len)
+void pp_ports_log_name(const char *script, char *out, size_t len)
 {
 	const char *b = strrchr(script, '/');
 	snprintf(out, len, "%s", b ? b + 1 : script);
@@ -612,7 +612,7 @@ static void port_name(const char *script, char *out, size_t len)
 static int open_port_log_read(const char *script)
 {
 	char name[300], path[700];
-	port_name(script, name, sizeof name);
+	pp_ports_log_name(script, name, sizeof name);
 	snprintf(path, sizeof path, "%s/PaperPlane/logs/ports/%s.txt", pp_games_root(), name);
 	return open(path, O_RDONLY | O_CLOEXEC);
 }
@@ -621,7 +621,7 @@ static int open_port_log_read(const char *script)
 static int open_port_log(const char *script, const char *suffix)
 {
 	char name[300], rel[340];
-	port_name(script, name, sizeof name);
+	pp_ports_log_name(script, name, sizeof name);
 	snprintf(rel, sizeof rel, "ports/%s%s", name, suffix);
 	char dir[600];
 	snprintf(dir, sizeof dir, "%s/PaperPlane/logs", pp_games_root());

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: stand-ins for host tests. Records calls in the log. */
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -237,6 +238,26 @@ void pp_request(const char *what)
 	if (p) { FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%s\n", what); fclose(f); } }
 }
 void pp_cannot_start(const char *reason) { pp_log("host cannot_start %s", reason); }
+/* PP_FAKE_KMSG: a file of /dev/kmsg's records, one a line, that a test may add to; a line EPIPE stands for records
+ * overwritten before they were read. Read one line a call; at its end, nothing new. */
+int pp_kmsg_open(void)
+{
+	const char *p = getenv("PP_FAKE_KMSG");
+	return p ? open(p, O_RDONLY | O_CLOEXEC) : -1;
+}
+
+int pp_kmsg_read(int fd, char *buf, int len)
+{
+	int n = 0;
+	char c;
+	while (n < len - 1 && read(fd, &c, 1) == 1) {
+		buf[n++] = c;
+		if (c == '\n') break;
+	}
+	if (n == 6 && !memcmp(buf, "EPIPE\n", 6)) return -2;
+	return n;
+}
+
 /* PP_FAKE_KERNEL_LOG: a file the tests' kernel log is read from (its last LEN bytes, as the device's). */
 int pp_kernel_log(char *buf, int len)
 {

@@ -32,6 +32,7 @@
 #include "hotkeys.h"
 #include "input.h"
 #include "input_test.h"
+#include "kernel_file.h"
 #include "lang.h"
 #include "layout.h"
 #include "gameinfo.h"
@@ -389,7 +390,7 @@ static int vsync_wait_now(uint64_t *vbl_at, int moving)
 	struct pp_vblank got;
 	int rc = pp_vsync_wait(follow ? &g_vbl : NULL, &got);
 	const char *opened = pp_vsync_opened();
-	if (opened && pp_testlog) pp_log_event("vsync_open", "%s", opened);
+	if (opened && pp_diag_or_test()) pp_log_event("vsync_open", "%s", opened);
 	if (rc < 0) {
 		g_vbl_valid = 0;
 		g_vs.nowait++;
@@ -1822,7 +1823,7 @@ static char **game_environment(void)
 	static char cache[640];
 	int with_cache = pp_shader_cache_ready();
 	if (with_cache) snprintf(cache, sizeof cache, "MESA_SHADER_CACHE_DIR=%s/" PP_SHADER_CACHE_DIR, pp_games_root());
-	if (pp_testlog) pp_log_event("shader_cache", "on=%d", with_cache);
+	if (pp_diag_or_test()) pp_log_event("shader_cache", "on=%d", with_cache);
 #endif
 	size_t n = 0;
 	while (environ[n]) n++;
@@ -2879,10 +2880,11 @@ static void run_game(const struct pp_launch_req *req)
 	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
+	else if (port) pp_worker_port_log(req->rom); /* on a test boot or with Diagnostic logs on (diag_logs.h) */
 	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
 	 * its own menu), its values into PPSSPP's file, when it is there. */
 	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());
-	pp_worker_save_kernel_log();
+	pp_worker_kernel_file("game");
 	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
 	pp_worker_flush_log();
 	/* The game's saves and states on the card now rather than at the kernel's write-back; a power-off syncs at its
@@ -3156,12 +3158,22 @@ static int charger_keeps_awake(const char *why)
 /* On the charger now (pp_battery_plugged: a supply online, or the battery charging, full or not charging), read
  * from sysfs at once: the sleep lines' plugged= and a game's gate; with status, the battery's status
  * word as the battery reading has it (charging, discharging, full, not_charging, unknown). */
+static struct pp_battery g_plug_bat; /* plug_read's last reading: the sleep lines' battery= and mv= */
 static int plug_read(const char **status)
 {
 	struct pp_battery b;
 	pp_battery_read(pp_env("PP_SYSFS", "/sys"), &b);
+	g_plug_bat = b;
 	if (status) *status = pp_battery_status_name(b.status);
 	return pp_battery_plugged(&b);
+}
+
+/* The sleep lines' battery= and mv= (plug_read's reading), on a test boot or with Diagnostic logs on: "" else. */
+static const char *bat_words(char *out, size_t len)
+{
+	out[0] = 0;
+	if (pp_diag_or_test()) snprintf(out, len, " battery=%d mv=%d", g_plug_bat.valid ? g_plug_bat.percent : -1, g_plug_bat.mv);
+	return out;
 }
 
 static int plugged_now(void) { return plug_read(NULL); }
@@ -3170,6 +3182,7 @@ static void woke_log(void)
 {
 	if (!g_woke.pending) return;
 	g_woke.pending = 0;
+	pp_worker_kernel_file("wake"); /* the kernel's lines of the sleep and the wake on the card (kernel_file.h) */
 	int armed = g_alarm_rtc1 != 0;
 	if (g_alarm_rtc1) { /* a wake before it: nothing left to fire */
 		pp_rtc1_wakealarm(0);
@@ -3194,7 +3207,9 @@ static void woke_log(void)
 			return;
 		}
 	}
-	pp_log_event("sleep_woke", "by=%s asleep_s=%lld plugged=%d status=%s", g_woke.by, g_woke.asleep_s, plugged, status);
+	char bw[48];
+	pp_log_event("sleep_woke", "by=%s asleep_s=%lld plugged=%d status=%s%s", g_woke.by, g_woke.asleep_s, plugged, status,
+	             bat_words(bw, sizeof bw));
 }
 
 /* Suspend to RAM (pp_sleep) with Power off delay's wake alarm sleep_poweroff_s ahead: a wake at or after that time is
@@ -3266,11 +3281,15 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 		pp_log_event("sleep_enter", "reason=%s poweroff_after_s=%d alarm_rtc=%lld rtc=%lld %s %s cnt=%s alarm_on=%s rtc1=%s alarm_then=%s plugged=%d status=%s",
 		             why, g_set.sleep_poweroff_s, alarm_shown, rtc0, bat, st, pp_cnt_text(cnt, sizeof cnt), alarm_on, r1t,
 		             !g_alarm_rtc1 ? "-" : g_alarm_poweroff ? "poweroff" : "wake", plugged, status);
-	} else
-		pp_log_event("sleep_enter", "reason=%s poweroff_after_s=%d alarm_rtc=%lld rtc=%lld plugged=%d status=%s", why,
-		             g_set.sleep_poweroff_s, alarm_shown, rtc0, plugged, status);
+	} else {
+		char bw[48];
+		pp_log_event("sleep_enter", "reason=%s poweroff_after_s=%d alarm_rtc=%lld rtc=%lld plugged=%d status=%s%s", why,
+		             g_set.sleep_poweroff_s, alarm_shown, rtc0, plugged, status, bat_words(bw, sizeof bw));
+	}
 	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
 	pp_worker_flush_log();
+	/* The kernel's lines so far on the card before the suspend (kernel_file.h), unsynced: pp_sleep syncs. */
+	pp_kfile_checkpoint(pp_games_root(), "sleep", 0, 1);
 	pp_input_flush(); /* what is there now is from before the sleep; a wake would drop it too */
 	pp_media_shutdown("sleep"); /* no clip or PCM across a suspend; the art stays cached */
 	pp_uisound_release("sleep", 0);

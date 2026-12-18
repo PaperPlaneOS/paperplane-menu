@@ -38,6 +38,8 @@
 #include "readahead.h"
 #include "testlog.h"
 #include "diag_logs.h"
+#include "kernel_file.h"
+#include "ports.h"
 
 struct pp_startup pp_startup;
 
@@ -63,8 +65,9 @@ static struct pp_settings g_set;
 static char g_ra_log[256];
 static int g_ra_crashed;
 static int g_copy_wanted;
-static int g_klog_wanted;
+static const char *g_kfile_why; /* a kernel file checkpoint asked for (kernel_file.h): its why */
 static int g_psplog_wanted;
+static char g_port_log[512]; /* a port's script, whose log is kept as that game's (diag_logs.h pp_diag_port_log) */
 static int g_diag_wanted, g_diag_value;
 static int g_sync_wanted;
 static unsigned g_finish_seq, g_finish_done;
@@ -251,12 +254,21 @@ void pp_worker_diag_logs(int on)
 	pthread_mutex_unlock(&g_m);
 }
 
-void pp_worker_save_kernel_log(void)
+void pp_worker_kernel_file(const char *why)
 {
-	/* Test boots and Diagnostic logs only (diag_logs.h): an image's plain boots keep no kernel log on GAMES. */
-	if (!pp_testlog && !pp_diag_on()) return;
+	/* Test boots and Diagnostic logs only (kernel_file.h): an image's plain boots keep no kernel log on GAMES. */
+	if (!pp_diag_or_test()) return;
 	pthread_mutex_lock(&g_m);
-	g_klog_wanted = 1;
+	g_kfile_why = why;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_port_log(const char *script)
+{
+	if (!pp_diag_or_test()) return;
+	pthread_mutex_lock(&g_m);
+	snprintf(g_port_log, sizeof g_port_log, "%s", script);
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
 }
@@ -314,6 +326,7 @@ void pp_worker_finish(int timeout_ms)
 	deadline(&ts, timeout_ms);
 	pthread_mutex_lock(&g_m);
 	g_flush_wanted = 1;
+	if (pp_diag_or_test()) g_kfile_why = "exit";
 	g_paused = 0;
 	unsigned want = ++g_finish_seq;
 	pthread_cond_broadcast(&g_cv);
@@ -425,19 +438,6 @@ static void copy_ra_log(const char *root, const char *src, int crashed)
 		}
 	}
 	pp_diag_game_log(root, src, "retroarch");
-}
-
-/* The kernel's log after a game, on a test boot (pp_worker_save_kernel_log), without network names, MAC or IP
- * addresses (net_mask.h: the boot record's rules). */
-static void save_kernel_log(const char *root)
-{
-	static char buf[64 * 1024], masked[2 * 64 * 1024];
-	char path[512];
-	int n = pp_kernel_log(buf, sizeof buf);
-	if (n <= 0) return;
-	size_t m = pp_net_mask(buf, (size_t)n, masked, sizeof masked);
-	snprintf(path, sizeof path, "%s/PaperPlane/logs/kernel-after-game.txt", root);
-	write_file_atomic(path, masked, m);
 }
 
 /* Everything under path, then path itself. lstat: a link is removed, never followed (FAT has
@@ -755,8 +755,8 @@ static int resume_check(const char *root)
  * menu's finish). */
 static int due_locked(void)
 {
-	if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_klog_wanted || g_hk_wanted || g_sync_wanted ||
-	    g_psplog_wanted || g_diag_wanted)
+	if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_kfile_why || g_hk_wanted || g_sync_wanted ||
+	    g_psplog_wanted || g_diag_wanted || g_port_log[0])
 		return 1;
 	if (g_reset_seq != g_reset_done) return 1;
 	const int held = holding();
@@ -944,7 +944,7 @@ loop:;
 	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not
 	 * while a game starts or runs (paused) and not in the menu's exit (a finish pending): the
 	 * next flush does it, or the next boot. */
-	int pruned = 0;
+	int pruned = 0, kfile_started = 0;
 	for (;;) {
 		int do_flush, do_save, do_copy, crashed, do_reset, quiet;
 		unsigned reset;
@@ -972,8 +972,16 @@ loop:;
 		do_flush = g_flush_wanted; g_flush_wanted = 0;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
 		do_copy = g_copy_wanted; g_copy_wanted = 0;
-		int do_klog = g_klog_wanted; g_klog_wanted = 0;
+		const char *kfile_why = g_kfile_why; g_kfile_why = NULL;
+		/* The kernel's log per boot (kernel_file.h): its first checkpoint, the lines since the boot's start, with the
+		 * log's first flush (about 2 s after the lists). */
+		if (do_flush && !kfile_started && pp_diag_or_test()) {
+			kfile_started = 1;
+			if (!kfile_why) kfile_why = "start";
+		}
 		int do_psplog = g_psplog_wanted; g_psplog_wanted = 0;
+		char port_log[sizeof g_port_log];
+		memcpy(port_log, g_port_log, sizeof port_log); g_port_log[0] = 0;
 		int do_diag = g_diag_wanted, diag_value = g_diag_value;
 		g_diag_wanted = 0;
 		int do_sync = g_sync_wanted; g_sync_wanted = 0;
@@ -996,13 +1004,21 @@ loop:;
 
 		if (do_save) save_settings(root, &set_copy);
 		if (do_copy) copy_ra_log(root, ra, crashed);
-		if (do_diag) pp_diag_apply(root, diag_value, 1);
+		if (do_diag) {
+			pp_diag_apply(root, diag_value, 1);
+			if (diag_value) pp_kfile_checkpoint(root, "on", 1, 0);
+		}
 		if (do_psplog) {
 			char psp[600];
 			snprintf(psp, sizeof psp, "%s/PaperPlane/logs/ppsspp.txt", root);
 			pp_diag_game_log(root, psp, "ppsspp");
 		}
-		if (do_klog) save_kernel_log(root);
+		if (port_log[0]) {
+			char name[300];
+			pp_ports_log_name(port_log, name, sizeof name);
+			pp_diag_port_log(root, name);
+		}
+		if (kfile_why) pp_kfile_checkpoint(root, kfile_why, 1, 0);
 		/* The buttons the device lacks are not asked here (the input list is the menu thread's): NULL, every one. */
 		if (do_hk & 2) pp_hk_sync(1, 0, NULL, hk_right);
 		if (do_hk & 1) pp_hk_sync(0, 0, NULL, hk_right);
@@ -1025,7 +1041,8 @@ loop:;
 
 		pthread_mutex_lock(&g_m);
 		if (!do_flush && !do_save && !do_copy && !d && !count) { /* nothing was due */ }
-		if (finish != g_finish_done && !g_flush_wanted && !g_settings_dirty && !g_copy_wanted && !g_hk_wanted) {
+		if (finish != g_finish_done && !g_flush_wanted && !g_settings_dirty && !g_copy_wanted && !g_hk_wanted &&
+		    !g_kfile_why && !g_port_log[0]) {
 			g_finish_done = finish;
 			pthread_cond_broadcast(&g_done_cv);
 		}

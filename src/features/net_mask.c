@@ -4,8 +4,8 @@
  * The rules of PaperPlane's boot-record.sh mask_net, in the same order: a line's own rules first (the name's line, the
  * RK3326 kernel's pp_sdtune= word, which holds the SD card's CID, the key=value addresses and names, the quoted names,
  * MAC and IPv4 addresses), then IPv6 over that, as its sed does (an IPv4 address inside an IPv6 one is masked first).
- * Its own file, linked with the logs' code (Makefile SRC_LOGS): run by the worker after a game, never before the first
- * frame. */
+ * Its own file, linked with the logs' code (Makefile SRC_LOGS): run at the kernel file's checkpoints (kernel_file.h),
+ * never before the first frame. */
 #include <string.h>
 
 #include "net_mask.h"
@@ -108,12 +108,13 @@ static size_t query_ssid_at(const char *s, size_t len, size_t i)
 	return j;
 }
 
-/* Six hex pairs with ':' or '-' between: its length (17), or 0. */
+/* Six hex pairs with ':', '-' or '_' (BlueZ's object paths, dev_AA_BB_...) between: its length (17), or 0. */
 static size_t mac_at(const char *s, size_t len, size_t i)
 {
 	if (i + 17 > len || !is_hex(s[i]) || !is_hex(s[i + 1])) return 0;
 	for (size_t k = 2; k < 17; k += 3)
-		if ((s[i + k] != ':' && s[i + k] != '-') || !is_hex(s[i + k + 1]) || !is_hex(s[i + k + 2])) return 0;
+		if ((s[i + k] != ':' && s[i + k] != '-' && s[i + k] != '_') || !is_hex(s[i + k + 1]) || !is_hex(s[i + k + 2]))
+			return 0;
 	return 17;
 }
 

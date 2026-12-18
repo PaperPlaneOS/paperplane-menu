@@ -20,10 +20,9 @@
 
 extern char **environ;
 
-static atomic_int g_on;
 static int g_games; /* this menu's games so far: the <game> in a log's name */
 
-int pp_diag_on(void) { return atomic_load(&g_on); }
+int pp_diag_on(void) { return atomic_load(&pp_diag_flag); }
 
 static void run_file(char *out, size_t len)
 {
@@ -54,13 +53,13 @@ void pp_diag_apply(const char *games_root, int on, int wake)
 	on = on && !pp_testlog;
 	run_file(path, sizeof path);
 	if (!on) {
-		if (atomic_exchange(&g_on, 0)) {
+		if (atomic_exchange(&pp_diag_flag, 0)) {
 			unlink(path);
 			pp_log_event("diag_logs", "on=0");
 		}
 		return;
 	}
-	if (atomic_load(&g_on)) return;
+	if (atomic_load(&pp_diag_flag)) return;
 	/* Written whole under another name, then renamed: the logger never reads half a number. */
 	int n = snprintf(line, sizeof line, "%d\n", pp_log_boot_no(games_root));
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -72,7 +71,7 @@ void pp_diag_apply(const char *games_root, int on, int wake)
 		unlink(tmp);
 		return;
 	}
-	atomic_store(&g_on, 1);
+	atomic_store(&pp_diag_flag, 1);
 	if (wake) pp_log_event("diag_logs", "on=1 wake_rc=%d", wake_logger());
 	else pp_log_event("diag_logs", "on=1");
 }
@@ -171,6 +170,80 @@ static int copy_tail(const char *src, const char *dst)
 	close(in);
 	if (!ok || pp_rename_synced(tmp, dst) < 0) { unlink(tmp); return -1; }
 	return 0;
+}
+
+/* ports/<name>-<boot>-<game>.txt: sets *boot and *game, the two numbers before ".txt" (a port's name may hold '-' and
+ * digits), each up to 9 digits, the name at least one character. */
+static int port_log_name(const char *name, unsigned long *boot, unsigned long *game)
+{
+	size_t n = strlen(name);
+	if (n < 9 || strcmp(name + n - 4, ".txt")) return 0;
+	const char *p = name + n - 4;
+	unsigned long v[2];
+	for (int k = 1; k >= 0; k--) {
+		const char *end = p;
+		while (p > name && p[-1] >= '0' && p[-1] <= '9') p--;
+		if (p == end || end - p > 9 || p == name || p[-1] != '-') return 0;
+		v[k] = strtoul(p, NULL, 10);
+		p--;
+	}
+	if (p == name) return 0;
+	*boot = v[0];
+	*game = v[1];
+	return 1;
+}
+
+int pp_diag_prune_ports(const char *dir, int keep)
+{
+	struct { unsigned long boot, game; char name[300]; } *f = NULL;
+	size_t n = 0, cap = 0;
+	DIR *d = opendir(dir);
+	if (!d) return -1;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		unsigned long boot, game;
+		if (strlen(e->d_name) >= sizeof f->name || !port_log_name(e->d_name, &boot, &game)) continue;
+		if (n == cap) {
+			size_t c = cap ? cap * 2 : 32;
+			void *g = realloc(f, c * sizeof *f);
+			if (!g) break;
+			f = g;
+			cap = c;
+		}
+		f[n].boot = boot;
+		f[n].game = game;
+		snprintf(f[n].name, sizeof f[n].name, "%s", e->d_name);
+		n++;
+	}
+	closedir(d);
+	int removed = 0;
+	if (keep < 0) keep = 0;
+	while (n > (size_t)keep) { /* the oldest, by boot then game, one at a time: a few files at most */
+		size_t o = 0;
+		for (size_t i = 1; i < n; i++)
+			if (f[i].boot < f[o].boot || (f[i].boot == f[o].boot && f[i].game < f[o].game)) o = i;
+		char path[600];
+		snprintf(path, sizeof path, "%s/%s", dir, f[o].name);
+		if (unlink(path) == 0) removed++;
+		f[o] = f[--n];
+	}
+	free(f);
+	return removed;
+}
+
+void pp_diag_port_log(const char *games_root, const char *name)
+{
+	if (!pp_diag_or_test()) return;
+	char dir[400], src[720], dst[760];
+	uint64_t t0 = pp_now_ms();
+	snprintf(dir, sizeof dir, "%s/PaperPlane/logs/ports", games_root);
+	snprintf(src, sizeof src, "%s/%s.txt", dir, name);
+	g_games++;
+	snprintf(dst, sizeof dst, "%s/%s-%05d-%d.txt", dir, name, pp_log_boot_no(games_root), g_games);
+	int rc = copy_tail(src, dst);
+	int removed = pp_diag_prune_ports(dir, PP_DIAG_GAMES_KEEP);
+	pp_log_event("diag_port_log", "game=%d rc=%d removed=%d ms=%llu", g_games, rc, removed,
+	             (unsigned long long)(pp_now_ms() - t0));
 }
 
 void pp_diag_game_log(const char *games_root, const char *src, const char *emulator)

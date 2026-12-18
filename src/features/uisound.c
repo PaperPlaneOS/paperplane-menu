@@ -460,7 +460,7 @@ static void dev_close(const char *why)
 	pcm_close(&E.pcm);
 	E.open = E.running = E.closing = 0;
 	E.lead_until = 0;
-	if (pp_testlog) pp_log_event("uisound_close", "why=%s played=%u dropped=%u busy=%u", why, E.played, E.dropped, E.busy);
+	if (pp_diag_or_test()) pp_log_event("uisound_close", "why=%s played=%u dropped=%u busy=%u", why, E.played, E.dropped, E.busy);
 	E.played = E.dropped = E.busy = 0;
 	publish_open(0);
 }
@@ -503,7 +503,7 @@ static int dev_open(const char *why)
 	g_cold = 0;
 	pthread_mutex_unlock(&g_m);
 	publish_open(1); /* before the line: a key after it finds the device open */
-	if (pp_testlog)
+	if (pp_diag_or_test())
 		pp_log_event("uisound_open", "pcm=%u,%u why=%s ms=%llu buffer=%lu period=%lu cold=%d lead_ms=%d", E.pcm.card,
 		             E.pcm.device, why, (unsigned long long)(t1 - t0), E.pcm.buffer, E.pcm.period, cold,
 		             E.lead_until ? pp_chip->sound_lead_ms : 0);
@@ -899,7 +899,7 @@ void pp_uisound_release(const char *why, int grace_ms)
 	}
 	int open = g_is_open, timed_out = !done;
 	pthread_mutex_unlock(&g_m);
-	if (pp_testlog || timed_out)
+	if (pp_diag_or_test() || timed_out)
 		pp_log_event("uisound_release", "why=%s wait_us=%llu%s", why, (unsigned long long)(now_us() - t0),
 		             timed_out ? (open ? " timeout=1 open=1" : " timeout=1") : "");
 }

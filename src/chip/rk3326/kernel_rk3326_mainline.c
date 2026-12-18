@@ -125,7 +125,7 @@ static void random_pool_fill(void)
 		ready = got == 1;
 #endif
 	}
-	if (pp_testlog) pp_log_event("random_pool", "ready=%d ms=%llu", ready, (unsigned long long)(pp_now_ms() - t0));
+	if (pp_diag_or_test()) pp_log_event("random_pool", "ready=%d ms=%llu", ready, (unsigned long long)(pp_now_ms() - t0));
 }
 
 /* ---- test boots: the GPU's state at a launch (kernel_rk3326_mainline.h) ---- */
