@@ -65,6 +65,7 @@ const char *pp_testlog_read(void)
 #ifdef PP_HOST
 	const char *v = getenv("pp_testlog"); /* platform_host.c's pp_cmdline_word: the environment */
 	pp_testlog = v && !strcmp(v, "1");
+	pp_log_test_room(pp_testlog);
 	v = getenv("pp_ignore_power");
 	pp_ignore_power = v && !strcmp(v, "1");
 	v = getenv("pp_bc");
@@ -77,6 +78,7 @@ const char *pp_testlog_read(void)
 	if (fd >= 0) close(fd);
 	line[n > 0 ? n : 0] = 0;
 	pp_testlog = pp_testlog_parse(line);
+	pp_log_test_room(pp_testlog);
 	other_words(line);
 	return line;
 #endif

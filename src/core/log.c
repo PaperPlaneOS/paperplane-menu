@@ -4,7 +4,8 @@
  * Every line goes to stdout at once. PaperPlane sends a frontend's stdout to
  * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into the boot record on
  * BOOT. Lines also collect in memory, and the worker copies them to
- * GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records. */
+ * GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records: up to 256 KiB, and on a test boot
+ * (pp_testlog=1) up to LOG_TEST_MAX, the memory taken as the lines come. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -19,8 +20,12 @@
 #include "pp.h"
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static char g_buf[256 * 1024];
+#define LOG_TEST_MAX (32u * 1024 * 1024)
+static char g_buf0[256 * 1024];
+static char *g_buf = g_buf0;
+static size_t g_cap = sizeof g_buf0;
 static size_t g_used;
+static int g_test_room;  /* a test boot: the buffer grows up to LOG_TEST_MAX */
 static size_t g_written;
 static int g_boot_no = -1;
 
@@ -63,7 +68,17 @@ static void emit(const char *line, size_t n)
 {
 	if (write(1, line, n) < 0) { /* stdout gone: the buffer still has it */ }
 	pthread_mutex_lock(&g_lock);
-	if (g_used + n <= sizeof g_buf) {
+	if (g_used + n > g_cap && g_test_room && g_cap < LOG_TEST_MAX) { /* a test boot: twice the room, up to its most */
+		const size_t cap = g_cap * 2 < LOG_TEST_MAX ? g_cap * 2 : LOG_TEST_MAX;
+		char *buf = malloc(cap);
+		if (buf) {
+			memcpy(buf, g_buf, g_used);
+			if (g_buf != g_buf0) free(g_buf);
+			g_buf = buf;
+			g_cap = cap;
+		}
+	}
+	if (g_used + n <= g_cap) {
 		memcpy(g_buf + g_used, line, n);
 		g_used += n;
 	}
@@ -98,6 +113,13 @@ void pp_log_event(const char *event, const char *fmt, ...)
 	}
 	line[n++] = '\n';
 	emit(line, (size_t)n);
+}
+
+void pp_log_test_room(int on)
+{
+	pthread_mutex_lock(&g_lock);
+	g_test_room = on;
+	pthread_mutex_unlock(&g_lock);
 }
 
 /* The next number from logs/boot_count.txt. Empty or damaged, as after a pulled card,
@@ -137,24 +159,31 @@ int pp_log_flush_to_card(const char *games_root)
 }
 static int flush_to_card(const char *games_root)
 {
-	static char copy[sizeof g_buf];
+	static char copy[sizeof g_buf0];
 	char dir[400], path[512];
-	size_t used;
 
 	snprintf(dir, sizeof dir, "%s/PaperPlane/logs", games_root);
 	if (g_boot_no < 0) g_boot_no = next_boot_no(dir);
 	pthread_mutex_lock(&g_lock);
-	used = g_used;
-	memcpy(copy, g_buf, used);
+	const size_t used = g_used;
 	pthread_mutex_unlock(&g_lock);
 	if (used == g_written) return 0;
 
-	/* Appended, not rewritten: a pulled card keeps what was already flushed. */
+	/* Appended, not rewritten: a pulled card keeps what was already flushed. What is new goes in parts of the copy's
+	 * size, each copied out under the lock. */
 	snprintf(path, sizeof path, "%s/boot-%05d.txt", dir, g_boot_no);
 	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	if (fd < 0) return -1;
-	ssize_t n = write(fd, copy + g_written, used - g_written);
-	if (n > 0) g_written += (size_t)n;
+	ssize_t n = 0;
+	while (g_written < used) {
+		const size_t part = used - g_written < sizeof copy ? used - g_written : sizeof copy;
+		pthread_mutex_lock(&g_lock);
+		memcpy(copy, g_buf + g_written, part);
+		pthread_mutex_unlock(&g_lock);
+		n = write(fd, copy, part);
+		if (n <= 0) break;
+		g_written += (size_t)n;
+	}
 	fsync(fd);
 	close(fd);
 	return n < 0 ? -1 : 0;

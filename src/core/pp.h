@@ -64,6 +64,8 @@ enum pp_btn {
 void pp_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 int pp_log_flush_to_card(const char *games_root); /* worker thread only (PLATFORM=h700: locked, one flush at a time) */
+/* A test boot (testlog.c): the lines kept for the card may take up to 32 MiB of memory instead of 256 KiB. */
+void pp_log_test_room(int on);
 /* The menu log's number for this boot (logs/boot_count.txt's next, taken at the log's first flush, or now if none has
  * run): boot-<number>.txt. Waits for a flush under way: not for the main thread. */
 int pp_log_boot_no(const char *games_root);

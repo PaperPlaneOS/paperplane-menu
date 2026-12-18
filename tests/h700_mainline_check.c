@@ -48,6 +48,7 @@ static int g_fail, g_checks;
 static char g_events[65536];
 static pthread_mutex_t g_ev_lock = PTHREAD_MUTEX_INITIALIZER;
 void pp_log(const char *fmt, ...) { (void)fmt; }
+void pp_log_test_room(int on) { (void)on; }
 /* main.c's: the lid events a flush dropped, in order. */
 static int g_dropped[32], g_ndropped;
 void pp_lid_dropped(int value) { if (g_ndropped < 32) g_dropped[g_ndropped++] = value; }
