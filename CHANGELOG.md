@@ -9,6 +9,9 @@ Unreleased.
 ## Unreleased
 
 ### Changed
+- **Log number:** the menu's `boot-<n>.txt` and PaperPlane's records of the same boot (`system-<n>.txt`, all in
+  GAMES's `PaperPlane/logs`) share one number, kept on tmpfs for the boot: whichever needs it first takes it from
+  `boot_count.txt`, and a menu started again in the same boot goes on with its file.
 - **Games' picture:** every RetroArch system draws through the sharp-bilinear-simple shader (libretro's glsl-shaders):
   pixels stay sharp and even at any scale, the TV's too; at an exact integer scale the picture is as before. RetroArch
   finds it as each core's own shader preset on the root, so a preset saved on GAMES still wins, and Video Shaders off

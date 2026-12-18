@@ -415,21 +415,12 @@ static void copy_ra_log(const char *root, const char *src, int crashed)
 		copy_file(src, dst);
 	}
 	if (pp_chip->ra_log_keep) {
-		/* Test boots: every game's log, by this boot's number (kernel_rk3326_mainline.h). The log's first flush takes the
-		 * number (log.c next_boot_no), so it runs first here: a resume at power-on starts the game before any flush, and
-		 * boot_count.txt would then still hold the previous boot's number (the game's log written over that boot's).
-		 * This is the worker thread, as every flush. */
+		/* Test boots: every game's log, by this boot's log number (kernel_rk3326_mainline.h; log.c pp_log_boot_no, taken
+		 * here if no flush has taken it yet, as on a resume at power-on). This is the worker thread, as every flush. */
 		if (pp_testlog) {
 			static int games;
-			char num[16] = "";
-			pp_log_flush_to_card(root);
-			snprintf(dst, sizeof dst, "%s/PaperPlane/logs/boot_count.txt", root);
-			int fd = open(dst, O_RDONLY | O_CLOEXEC);
-			ssize_t got = fd < 0 ? -1 : read(fd, num, sizeof num - 1);
-			if (fd >= 0) close(fd);
-			num[got > 0 ? got : 0] = 0;
 			if (games < pp_chip->ra_log_keep) games++;
-			snprintf(dst, sizeof dst, "%s/PaperPlane/logs/retroarch-%05ld-%d.txt", root, strtol(num, NULL, 10), games);
+			snprintf(dst, sizeof dst, "%s/PaperPlane/logs/retroarch-%05d-%d.txt", root, pp_log_boot_no(root), games);
 			copy_file(src, dst);
 		}
 	}

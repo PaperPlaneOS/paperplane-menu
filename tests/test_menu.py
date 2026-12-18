@@ -4482,6 +4482,43 @@ class TestDiagLogs(Base):
         self.assertNotIn(" diag_", r.stdout)
 
 
+class TestLogNumber(Base):
+    """The boot's one log number (src/core/log.c next_boot_no), shared with PaperPlane's records of the same boot (its
+    logger.sh log_number, the same steps): the run folder's log_no once taken, else logs/boot_count.txt's next, written
+    back and to log_no, so a menu started again in the same boot goes on with the same file."""
+
+    def setUp(self):
+        super().setUp()
+        touch(os.path.join(self.games, "Roms", "GBA", "Zelda.gba"))
+        self.logs = os.path.join(self.games, "PaperPlane", "logs")
+        touch(os.path.join(self.logs, "boot_count.txt"), b"41\n")
+
+    def read(self, *path):
+        with open(os.path.join(*path)) as fh:
+            return fh.read()
+
+    @linux(LINUX_FS)
+    def test_the_counter_s_next_kept_for_the_boot(self):
+        for run in (1, 2):
+            r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.read(self.run_dir, "log_no"), "42\n", run)
+            self.assertEqual(self.read(self.logs, "boot_count.txt"), "42\n", run)
+            self.assertEqual(sorted(n for n in os.listdir(self.logs) if n.startswith("boot-")), ["boot-00042.txt"], run)
+            self.assertFalse(os.path.exists(os.path.join(self.run_dir, "log_no.lock")), run)
+        self.assertEqual(self.read(self.logs, "boot-00042.txt").count(" first_frame"), 2, "both runs in one file")
+
+    @linux(LINUX_FS)
+    def test_paperplane_s_number_when_it_took_it_first(self):
+        # Taken by PaperPlane's logger (a record before the menu's first flush), its lock still there: not waited for.
+        touch(os.path.join(self.run_dir, "log_no"), b"7\n")
+        os.mkdir(os.path.join(self.run_dir, "log_no.lock"))
+        r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("boot-00007.txt", os.listdir(self.logs))
+        self.assertEqual(self.read(self.logs, "boot_count.txt"), "41\n")
+
+
 class TestLogPrune(Base):
     """The menu's own log rotation: GAMES/PaperPlane/logs keeps the newest 100 boot-NNNNN.txt."""
 

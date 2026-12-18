@@ -66,8 +66,8 @@ void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format
 int pp_log_flush_to_card(const char *games_root); /* worker thread only (PLATFORM=h700: locked, one flush at a time) */
 /* A test boot (testlog.c): the lines kept for the card may take up to 32 MiB of memory instead of 256 KiB. */
 void pp_log_test_room(int on);
-/* The menu log's number for this boot (logs/boot_count.txt's next, taken at the log's first flush, or now if none has
- * run): boot-<number>.txt. Waits for a flush under way: not for the main thread. */
+/* The boot's log number (log.c next_boot_no: shared with PaperPlane's records; taken at the log's first flush, or now
+ * if none has run): boot-<number>.txt. Waits for a flush under way or the number's lock: not for the main thread. */
 int pp_log_boot_no(const char *games_root);
 
 /* Paths and overrides. On the device the environment comes from PaperPlane's frontend

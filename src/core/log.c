@@ -2,10 +2,10 @@
 /* PaperPlane menu: timing and event log.
  *
  * Every line goes to stdout at once. PaperPlane sends a frontend's stdout to
- * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into the boot record on
- * BOOT. Lines also collect in memory, and the worker copies them to
- * GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records: up to 256 KiB, and on a test boot
- * (pp_testlog=1) up to LOG_TEST_MAX, the memory taken as the lines come. */
+ * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into its boot record. Lines also collect in
+ * memory, and the worker copies them to GAMES/PaperPlane/logs/boot-NNNNN.txt: the boot's log number, which
+ * PaperPlane's records of the same boot (system-NNNNN) share (next_boot_no). The memory holds up to 256 KiB, and on a
+ * test boot (pp_testlog=1) up to LOG_TEST_MAX, taken as the lines come. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -122,27 +122,69 @@ void pp_log_test_room(int on)
 	pthread_mutex_unlock(&g_lock);
 }
 
-/* The next number from logs/boot_count.txt. Empty or damaged, as after a pulled card,
- * counts as 0: a number is reused, nothing breaks. */
+/* $PAPERPLANE_RUN/log_no: the boot's log number once taken, 1 to 99999; else -1. */
+static int read_run_no(const char *path)
+{
+	char buf[32];
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return -1;
+	ssize_t n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if (n <= 0) return -1;
+	buf[n] = 0;
+	char *end;
+	long v = strtol(buf, &end, 10);
+	if (end == buf || (*end && *end != '\n') || v < 1 || v > 99999) return -1;
+	return (int)v;
+}
+
+/* The boot's one log number, shared with PaperPlane's logger (its logger.sh log_number, the same steps): the run
+ * folder's log_no once the menu or the logger has taken it (so a restarted menu goes on with the same file), else the
+ * next after logs/boot_count.txt, written back, then to log_no, under the run folder's log_no.lock (a directory:
+ * mkdir is atomic). A lock left by a process that died is passed after LOG_NO_LOCK_TRIES looks 0.1 s apart. An empty
+ * or damaged counter, as after a pulled card, counts as 0: a number is reused, nothing breaks. Never the main
+ * thread: it may wait for the lock. */
+#define LOG_NO_LOCK_TRIES 50
 static int next_boot_no(const char *dir)
 {
-	char path[512], buf[32];
-	int no = 0;
-	snprintf(path, sizeof path, "%s/boot_count.txt", dir);
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd >= 0) {
-		ssize_t n = read(fd, buf, sizeof buf - 1);
-		close(fd);
-		if (n > 0) { buf[n] = 0; no = atoi(buf); }
+	char run[300], lock[320], tmp[320], path[512], buf[32];
+	snprintf(run, sizeof run, "%s/log_no", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	int no = read_run_no(run);
+	if (no > 0) return no;
+	snprintf(lock, sizeof lock, "%s.lock", run);
+	int held = 0;
+	for (int i = 0; i < LOG_NO_LOCK_TRIES; i++) {
+		if (mkdir(lock, 0755) == 0) { held = 1; break; }
+		if (errno != EEXIST) break;
+		usleep(100000);
 	}
-	no = no < 0 || no > 99998 ? 0 : no;
-	no++;
-	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd >= 0) {
+	no = read_run_no(run);
+	if (no < 0) {
+		no = 0;
+		snprintf(path, sizeof path, "%s/boot_count.txt", dir);
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd >= 0) {
+			ssize_t n = read(fd, buf, sizeof buf - 1);
+			close(fd);
+			if (n > 0) { buf[n] = 0; no = atoi(buf); }
+		}
+		no = no < 0 || no > 99998 ? 0 : no;
+		no++;
 		int n = snprintf(buf, sizeof buf, "%d\n", no);
-		if (write(fd, buf, (size_t)n) < 0) { /* next boot reuses a number */ }
-		close(fd);
+		fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			if (write(fd, buf, (size_t)n) < 0) { /* next boot reuses a number */ }
+			close(fd);
+		}
+		snprintf(tmp, sizeof tmp, "%s.tmp", run);
+		fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		if (fd >= 0) {
+			int ok = write(fd, buf, (size_t)n) == n;
+			close(fd);
+			if (!ok || rename(tmp, run) < 0) unlink(tmp);
+		}
 	}
+	if (held) rmdir(lock);
 	return no;
 }
 

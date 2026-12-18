@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > General > Diagnostic logs.
  *
- * Off by default; local only: nothing is sent anywhere. While it is on (and never on a test boot, whose logs are
- * PaperPlane's test record on BOOT, as without the setting):
- *   - the menu keeps $PAPERPLANE_RUN/diag, one line, its own log's number for this boot (log.c, boot-<n>.txt on
- *     GAMES). PaperPlane's logger then writes its full boot record, a test boot's, masked, to GAMES as
- *     PaperPlane/logs/system-<n>.txt and .csv, the newest 20 boots kept (PaperPlane's logger.sh games_record). It
- *     starts with the next record: the settled one about 10 s into a boot, or at once when the row is turned on
- *     (pp_diag_apply runs PaperPlane's "logger.sh wake diag");
+ * Off by default; local only: nothing is sent anywhere. While it is on (and never on a test boot, which keeps its own
+ * logs whatever the setting says):
+ *   - the menu keeps $PAPERPLANE_RUN/diag, one line, the boot's log number (log.c, boot-<n>.txt on GAMES; its presence
+ *     is what PaperPlane's logger reads). The logger then writes its full boot record, a test boot's, masked, to
+ *     GAMES as PaperPlane/logs/system-<n>.txt and .csv, the newest 20 boots kept (PaperPlane's logger.sh
+ *     write_record). It starts with the next record: the settled one about 10 s into a boot, or at once when the row
+ *     is turned on (pp_diag_apply runs PaperPlane's "logger.sh wake diag");
  *   - each game's emulator log (RetroArch's, standalone PPSSPP's) is kept as PaperPlane/logs/<emulator>-<n>-<game of
  *     the boot>.txt, its last PP_DIAG_GAME_LOG_MAX bytes, the newest PP_DIAG_GAMES_KEEP games kept;
  *   - the kernel's log after each game, masked (net_mask.h), as on a test boot: PaperPlane/logs/kernel-after-game.txt.
