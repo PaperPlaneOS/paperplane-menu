@@ -296,7 +296,7 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(ITEM_Z, TK_LATER("<item>.z")) \
 	K(ITEM_ROTATION, TK_LATER("<item>.rotation")) \
 	K(ITEM_TEXT, TK_LATER("<item>.text")) \
-	/* ---- List + preview: the art, the rating and the synopsis in the preview, the room right of the list ---- */ \
+	/* ---- List + preview: the art, the year and rating, and the synopsis in the preview, the room right of the list ---- */ \
 	K(GAMES_ART_VISIBLE, .key = "games.art.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
 	  .views = TV_LISTP, .meaning = "The box art and the game's clip drawn or not.") \
 	K(GAMES_ART_BOX, .key = "games.art.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
@@ -306,22 +306,34 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(GAMES_RATING_VISIBLE, .key = "games.rating.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
 	  .views = TV_LISTP, .meaning = "The rating's five stars drawn or not (a game without a rating has none).") \
 	K(GAMES_RATING_BOX, .key = "games.rating.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
-	  .dtext = "a row three quarters of a line high under the art", .views = TV_LISTP, .what = TK_BOX_WHAT, \
-	  .meaning = "Where the stars go, as games.art.box: five stars as high as the box, less where they would not fit its width.") \
+	  .dtext = "a row one line of the synopsis's text high under the art", .views = TV_LISTP, .what = TK_BOX_WHAT, \
+	  .meaning = "Where the year and the stars go, as games.art.box: the year, a dot, then five stars nine tenths as high as " \
+	  "the box (less where they would not fit its width).") \
 	K(GAMES_RATING_ALIGN, .key = "games.rating.align", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_WORD, \
-	  TK_WORDS(thm_words_align, THM_ALIGN_COUNT), .def = THM_ALIGN_LEFT, .views = TV_LISTP, .meaning = "The stars in their box.") \
+	  TK_WORDS(thm_words_align, THM_ALIGN_COUNT), .def = THM_ALIGN_LEFT, .views = TV_LISTP, \
+	  .meaning = "The year and the stars in their box.") \
 	K(GAMES_RATING_COLOUR, .key = "games.rating.colour", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
-	  .dtext = "text", .views = TV_LISTP, .what = "a colour role or rrggbb", \
-	  .meaning = "The filled stars' colour (half a star: its left half).") \
+	  .dtext = "gold: f5c518 on a dark background, b07800 on a light one (made darker or lighter until 3:1)", .views = TV_LISTP, \
+	  .what = "a colour role or rrggbb", .meaning = "The filled stars' colour (half a star: its left half).") \
 	K(GAMES_RATING_COLOUR_EMPTY, .key = "games.rating.colour_empty", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, \
 	  .def = -1, .dtext = "line", .views = TV_LISTP, .what = "a colour role or rrggbb", .meaning = "The empty stars' colour.") \
 	K(GAMES_SYNOPSIS_VISIBLE, .key = "games.synopsis.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
 	  .views = TV_LISTP, .meaning = "The synopsis drawn or not (a game without one has none).") \
 	K(GAMES_SYNOPSIS_BOX, .key = "games.synopsis.box", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_OTHER, .def = -1, \
 	  .dtext = "the preview under the stars", .views = TV_LISTP, .what = TK_BOX_WHAT, \
-	  .meaning = "Where the synopsis goes, as games.art.box: wrapped to its width in the body font; a longer one scrolls by itself.") \
+	  .meaning = "Where the synopsis goes, as games.art.box: wrapped to its width; a longer one scrolls by itself.") \
 	K(GAMES_SYNOPSIS_COLOUR, .key = "games.synopsis.colour", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
-	  .dtext = "text", .views = TV_LISTP, .what = "a colour role or rrggbb", .meaning = "The synopsis's colour.") \
+	  .dtext = "text, a fifth of the way to background (less where under 4.5:1)", .views = TV_LISTP, .what = "a colour role or rrggbb", \
+	  .meaning = "The synopsis's colour.") \
+	K(GAMES_SYNOPSIS_TEXT_SIZE, .key = "games.synopsis.text_size", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_text_size, THM_TEXT_SIZE_COUNT), .def = THM_TEXT_SIZE_SMALL, .views = TV_LISTP, \
+	  .meaning = "The synopsis's and the year's text: small, a step smaller than the list's (10 x 20 px beside 12 x 24), or " \
+	  "body, the list's; both at the Text size in force, in the menu's font.") \
+	K(GAMES_YEAR_VISIBLE, .key = "games.year.visible", .group = TG_PREVIEW, .kind = TK_SIZE, .type = TT_ONOFF, .def = 1, \
+	  .views = TV_LISTP, .meaning = "The release year before the stars drawn or not (a game without one has none).") \
+	K(GAMES_YEAR_COLOUR, .key = "games.year.colour", .group = TG_PREVIEW, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
+	  .dtext = "the synopsis's", .views = TV_LISTP, .what = "a colour role or rrggbb", \
+	  .meaning = "The year's colour, and the dot between it and the stars.") \
 	/* ---- the Shelf ---- */ \
 	K(SHELF_FRAME_W, .key = "shelf.frame.w", .group = TG_SHELF, .kind = TK_SIZE, .type = TT_LENGTH, .lo = 16, .axis = 0, .def = 500000, \
 	  .views = TV_SHELVES, .meaning = "The selected frame's width (its height from the frame's shape).") \

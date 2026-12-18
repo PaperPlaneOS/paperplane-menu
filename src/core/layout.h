@@ -148,12 +148,13 @@ struct pp_layout {
 
 	/* List + preview's right side, the preview, right of a game list in a folder with box art, clips or a system
 	 * with a gamelist, and the list's width beside it; in it the view's own boxes: the box art or clip (the top
-	 * half; the helper scales pictures and clips to fit it, media.c), the rating's five stars under it, then the
-	 * synopsis to the preview's bottom (ui.c, where a theme may place them elsewhere in the preview). */
+	 * half; the helper scales pictures and clips to fit it, media.c), the row of the release year and the rating's
+	 * five stars under it, then the synopsis to the preview's bottom (ui.c, where a theme may place them elsewhere in
+	 * the preview). */
 	struct pp_rect preview;    /* 412, 52, 300, 452 at 720x540; 412, 52, 300, 392 at 720x480 */
 	struct pp_rect art;        /* 412, 52, 300, 226; 412, 52, 300, 196 */
-	struct pp_rect rating;     /* 412, 286, 292, 18; 412, 256, 292, 18 */
-	struct pp_rect synopsis;   /* 412, 312, 292, 192; 412, 282, 292, 162 */
+	struct pp_rect rating;     /* 412, 286, 292, 20; 412, 256, 292, 20 */
+	struct pp_rect synopsis;   /* 412, 314, 292, 190; 412, 284, 292, 160 */
 	int split_w;               /* 404 */
 
 	/* Messages in the middle of the screen (Reading the card..., Starting): up to three lines, their

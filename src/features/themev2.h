@@ -65,6 +65,7 @@ enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.ic
 enum { THM_FIT_HEIGHT, THM_FIT_COUNT };                        /* home.art.fit */
 enum { THM_CART_LABEL_NONE, THM_CART_LABEL_GAME, THM_CART_LABEL_COUNT }; /* home.cart.label */
 enum { THM_USES_NONE, THM_USES_LABELS, THM_USES_BOXART, THM_USES_COUNT };   /* theme.uses */
+enum { THM_TEXT_SIZE_SMALL, THM_TEXT_SIZE_BODY, THM_TEXT_SIZE_COUNT };   /* games.synopsis.text_size */
 extern const char *const thm_words_bars[THM_BARS_COUNT];
 extern const char *const thm_words_line[THM_LINE_COUNT];
 extern const char *const thm_words_row[THM_ROW_COUNT];
@@ -80,6 +81,7 @@ extern const char *const thm_words_icons[THM_ICONS_COUNT];
 extern const char *const thm_words_fit[THM_FIT_COUNT];
 extern const char *const thm_words_cart_label[THM_CART_LABEL_COUNT];
 extern const char *const thm_words_uses[THM_USES_COUNT];
+extern const char *const thm_words_text_size[THM_TEXT_SIZE_COUNT];
 /* font.body's words: the menu's cell fonts, in cellfont.h enum pp_font_id's order. */
 #define THM_BODY_FONTS 5
 extern const char *const thm_body_fonts[THM_BODY_FONTS];
@@ -134,15 +136,17 @@ enum thm_v {
 	 * lists; the least room between the help's and the info line's bars and the screen's edges (px). */
 	THM_HOME_STATUS_GAP, THM_GAMES_STATUS_GAP, THM_GAMES_STATUS_CLOCK, THM_GAMES_STATUS_ICONS,
 	THM_HOME_HELP_MARGIN, THM_HOME_INFO_MARGIN,
-	/* List + preview's right side (games.art.*, games.rating.*, games.synopsis.*; preview.h): each part drawn (1) or
-	 * not (0); placed (1) or in the view's own box (0: layout.h pp_layout.art, .rating, .synopsis); a placed box's x,
-	 * y, w and h in millionths of the preview's (layout.h pp_layout.preview); the stars' alignment in their box
-	 * (THM_ALIGN_*); the filled and empty stars' and the synopsis's colours as a text item's (0: the view's). */
+	/* List + preview's right side (games.art.*, games.rating.*, games.synopsis.*, games.year.*; preview.h): each part
+	 * drawn (1) or not (0); placed (1) or in the view's own box (0: layout.h pp_layout.art, .rating, .synopsis); a
+	 * placed box's x, y, w and h in millionths of the preview's (layout.h pp_layout.preview); the year's and the
+	 * stars' alignment in their row (THM_ALIGN_*); the filled and empty stars', the synopsis's and the year's colours
+	 * as a text item's (0: the view's); the synopsis's and the year's text size (THM_TEXT_SIZE_*). The year shares
+	 * the stars' row. */
 	THM_LP_ART_VISIBLE, THM_LP_ART_PLACED, THM_LP_ART_X, THM_LP_ART_Y, THM_LP_ART_W, THM_LP_ART_H,
 	THM_LP_RATING_VISIBLE, THM_LP_RATING_PLACED, THM_LP_RATING_X, THM_LP_RATING_Y, THM_LP_RATING_W, THM_LP_RATING_H,
 	THM_LP_RATING_ALIGN, THM_LP_RATING_COLOUR, THM_LP_RATING_COLOUR_EMPTY,
 	THM_LP_SYNOPSIS_VISIBLE, THM_LP_SYNOPSIS_PLACED, THM_LP_SYNOPSIS_X, THM_LP_SYNOPSIS_Y, THM_LP_SYNOPSIS_W,
-	THM_LP_SYNOPSIS_H, THM_LP_SYNOPSIS_COLOUR,
+	THM_LP_SYNOPSIS_H, THM_LP_SYNOPSIS_COLOUR, THM_LP_SYNOPSIS_SIZE, THM_LP_YEAR_VISIBLE, THM_LP_YEAR_COLOUR,
 	/* The text items: TIV_COUNT values each, THM_IV(item, TIV_*). */
 	THM_ITEM,
 	THM_COUNT = THM_ITEM + THM_ITEM_N

@@ -3122,7 +3122,7 @@ int oz_host_home_label(struct pp_dir *d, const struct pp_img *cover, int fit, in
 static void preview_boxes(struct pv_boxes *b)
 {
 	const struct pp_thm *t = ui.theme_known && pack_dir() && pack_state() == CR_READY ? cr_values() : NULL;
-	pv_boxes(&LAY, t, ROLE.text, ROLE.line, b);
+	pv_boxes(&LAY, t, &ROLE, b);
 }
 
 void pp_ui_art_rect(int *x, int *y, int *w, int *h)
@@ -3206,7 +3206,7 @@ int pp_ui_media_want(struct pp_media_want *w)
 	return 1;
 }
 
-/* The game the preview shows, for its rating and synopsis (gameinfo.h): item sel of folder d by its path below its
+/* The game the preview shows, for its rating, year and synopsis (gameinfo.h): item sel of folder d by its path below its
  * system's folder, as its system's info index knows it; NULL for a folder. Nothing for a system without a gamelist. */
 static void info_want(const struct pp_dir *d, int sel)
 {
@@ -3231,8 +3231,8 @@ void pp_ui_info_want(void)
 	info_want(ui.stack[ui.depth - 1], *sel);
 }
 
-/* The preview (preview.h) of item sel of folder d: its art or clip, its rating's stars and its synopsis, as far as the
- * theme shows them and the game has them. */
+/* The preview (preview.h) of item sel of folder d: its art or clip, its year and rating's stars, and its synopsis, as
+ * far as the theme shows them and the game has them. */
 static void draw_preview(struct pp_dir *d, int sel)
 {
 	struct pv_boxes b;
@@ -3243,8 +3243,8 @@ static void draw_preview(struct pp_dir *d, int sel)
 	const char *text;
 	size_t len;
 	const int known = pp_gi_get(&rating, &year, &text, &len, &wait) == PP_GI_OK;
-	if (b.rating_on && known && rating >= 0) pv_stars(&b.rating, rating, b.rating_align, b.rating_on_colour, b.rating_off_colour);
-	if (b.synopsis_on) pv_syn_draw(&b.synopsis, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
+	if (known) pv_rating_row(&b, year, rating);
+	if (b.synopsis_on) pv_syn_draw(&b.synopsis, b.text, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
 }
 
 static void draw_list(void)

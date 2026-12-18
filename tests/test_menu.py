@@ -1316,24 +1316,29 @@ class TestSystemsSettingsAndPower(Base):
 
 # ---- List + preview's rating and synopsis (src/features/preview.h, gameinfo.h, ppinfo.h) ----
 
-# The preview's boxes at 720x540 (layout.h): the stars' row under the art, the synopsis under it to the list's bottom.
-RATING = (412, 286, 292, 18)
-SYNOPSIS = (412, 312, 292, 192)
+# The preview's boxes at 720x540 (layout.h): the year's and the stars' row (a line of the smaller text, 10 x 20) under
+# the art, the synopsis under it to the list's bottom.
+RATING = (412, 286, 292, 20)
+SYNOPSIS = (412, 314, 292, 190)
+AFTER_STARS = (412 + 110, 286, 80, 20)  # right of five 18 px stars alone (106 px): only a row with a year reaches it
+GOLD = bytes((0x18, 0xC5, 0xF5))  # the filled stars on Hangar's dark background (f5c518) as B, G, R
 BG = bytes((0x19, 0x14, 0x10))  # Hangar's background (101419) as B, G, R
 
 
 def gamelist(path, games):
-    """A gamelist.xml of [(path, rating or "", desc or "")]."""
+    """A gamelist.xml of [(path, rating or "", desc or ""[, releasedate])]."""
     xml = ['<?xml version="1.0"?>', "<gameList>"]
-    for p, rating, desc in games:
-        xml.append("<game><path>./%s</path>%s%s</game>" % (p, f"<rating>{rating}</rating>" if rating else "",
-                                                            f"<desc>{desc}</desc>" if desc else ""))
+    for p, rating, desc, *date in games:
+        xml.append("<game><path>./%s</path>%s%s%s</game>" % (p, f"<rating>{rating}</rating>" if rating else "",
+                                                              f"<desc>{desc}</desc>" if desc else "",
+                                                              f"<releasedate>{date[0]}</releasedate>" if date else ""))
     touch(path, ("\n".join(xml + ["</gameList>"]) + "\n").encode())
 
 
 class TestPreview(Base):
-    """Each game's rating and synopsis: the system's info index made from its gamelist.xml once and read back, the
-    stars and the synopsis in their boxes, nothing for a game the gamelist does not know or a folder."""
+    """Each game's rating, year and synopsis: the system's info index made from its gamelist.xml once and read back,
+    the year and stars on their row and the synopsis in its box, nothing for a game the gamelist does not know or a
+    folder."""
 
     LONG = " ".join(["A long synopsis that wraps onto many lines in its box."] * 8)
 
@@ -1343,7 +1348,7 @@ class TestPreview(Base):
         for n in ("Advance Wars.gba", "Golden Sun.gba", "Metroid.gba", "Sub/Zelda.gba"):
             touch(os.path.join(self.gba, n))
         self.list = os.path.join(self.gba, "gamelist.xml")
-        gamelist(self.list, [("Advance Wars.gba", "0.9", self.LONG), ("Golden Sun.gba", "0.5", ""),
+        gamelist(self.list, [("Advance Wars.gba", "0.9", self.LONG, "20010910T000000"), ("Golden Sun.gba", "0.5", ""),
                              ("Sub/Zelda.gba", "", "A short one.")])
 
     def inked(self, name, box):
@@ -1372,6 +1377,11 @@ class TestPreview(Base):
         self.assertGreater(self.inked("full", SYNOPSIS), 500)
         self.assertGreater(self.inked("rated", RATING), 50)  # a rating, no synopsis
         self.assertEqual(self.inked("rated", SYNOPSIS), 0)
+        # The year: its row reaches past where five stars alone end; the filled stars gold.
+        self.assertGreater(self.inked("full", AFTER_STARS), 50)
+        self.assertEqual(self.inked("rated", AFTER_STARS), 0)
+        row = self.pixels("full")[RATING[1] * 720 * 4:(RATING[1] + RATING[3]) * 720 * 4]
+        self.assertTrue(any(row[i:i + 3] == GOLD for i in range(0, len(row), 4)))
         for name in ("folder", "none"):  # a folder; a game the gamelist does not know: nothing at all
             self.assertEqual(self.inked(name, RATING), 0, name)
             self.assertEqual(self.inked(name, SYNOPSIS), 0, name)
@@ -1418,8 +1428,8 @@ class TestPreview(Base):
         self.assertEqual(frames["0"], frames["1999"])  # still resting
         self.assertNotEqual(frames["0"], frames["5000"])
         row = SYNOPSIS[2] * 4
-        # 3 s at two thirds of a 24 px line a second: 48 px up, so the box's row 48 now shows what was its row 96.
-        self.assertEqual(frames["5000"][0:row], frames["0"][48 * row:49 * row])
+        # 3 s at two thirds of a 20 px line (13 px) a second: 39 px up, so the box's row 0 now shows what was its row 39.
+        self.assertEqual(frames["5000"][0:row], frames["0"][39 * row:40 * row])
 
     def test_nothing_before_a_list_with_a_preview(self):
         """No index is read at the start, nor for a list without a preview."""

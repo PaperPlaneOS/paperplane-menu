@@ -34,6 +34,8 @@ struct pp_font_info {
 	const char *word; /* settings.txt font= */
 	const char *name; /* as Settings shows it: a font's own name, not translated (Classic's is, settings.c) */
 	const char *file; /* its glyph file in PP_FONT_DIR; NULL for Classic */
+	int pixel;        /* drawn at whole multiples of its design pixel: no text smaller than the body's (draw.h
+	                     pp_font_small), as its smaller cells would halve it */
 };
 extern const struct pp_font_info pp_font_infos[PP_FONT_COUNT];
 

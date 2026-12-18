@@ -28,8 +28,12 @@ void pp_fonts_use(int step);
 int pp_fonts_select(int font);
 /* The smaller text of List + preview's synopsis and year, beside the step's body font: 10 x 20 at step 1, 12 x 24 at
  * step 2, 20 x 40 at step 3, in the font in force (Classic: Spleen's 8 x 16 glyphs, doubled at step 3, centred in the
- * cell). Its cell's glyphs are looked up on the first call after a change of step or font, never before. Main thread. */
+ * cell); a pixel font's (cellfont.h pixel) is the body font. Its cell's glyphs are looked up on the first call after a
+ * change of step or font, never before. Main thread. */
 const struct pp_font *pp_font_small(void);
+/* The smaller text's cells by step, Classic's glyphs (pp_font_small adds the cell font's): 10 x 20 (Spleen's 8 x 16
+ * centred in it), 12 x 24 (the first step's body font), 20 x 40 (Spleen's 8 x 16 doubled, centred). */
+extern const struct pp_font pp_fonts_small[PP_STEPS];
 
 /* pp_screen.w x pp_screen.h pixels, row by row (screen.c: allocated when the display opens). */
 extern pp_px *pp_frame;

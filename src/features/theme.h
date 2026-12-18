@@ -88,6 +88,14 @@ pp_px pp_mix(pp_px a, pp_px b, int permille);
  * both; full white or black when none does. */
 pp_px pp_hint_key(pp_px accent, pp_px background, pp_px panel);
 
+/* List + preview's own colours where the theme leaves them to the view (preview.h):
+ *   pp_synopsis_colour  the synopsis and the year: text a fifth of the way to background, then 5 % steps back
+ *                       towards text until 4.5:1 on background;
+ *   pp_rating_gold      the filled stars: gold, f5c518 on a dark background and b07800 on a light one, then 5 % steps
+ *                       towards white (dark) or black (light) until 3:1 on background. */
+pp_px pp_synopsis_colour(pp_px text, pp_px background);
+pp_px pp_rating_gold(pp_px background);
+
 /* The roles a theme's source leaves out, derived from those it gives (given: bit (1u << role) for each given role),
  * in this order, each rule from given roles or roles derived before it, Hangar's value where a rule has none of its
  * inputs given:

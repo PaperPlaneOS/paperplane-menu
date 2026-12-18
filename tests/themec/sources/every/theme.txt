@@ -148,11 +148,15 @@ games.rating.colour_empty = 404040
 games.synopsis.visible = on
 games.synopsis.box = 0.5 0.12 0.5 0.88
 games.synopsis.colour = text_dim
+games.synopsis.text_size = body
+games.year.visible = on
+games.year.colour = text
 
 [shape 3:2]
 home.stripes.visible = 4.5
 
 [size 640x480]
 games.synopsis.visible = off
+games.year.visible = off
 background.picture = art/screen-640x480.png
 home.background.picture = art/screen-640x480.png

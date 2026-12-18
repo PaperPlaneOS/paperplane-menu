@@ -104,9 +104,17 @@ void test_cellfont(void)
 		const struct pp_font *sm = pp_font_small();
 		CHECK(sm->w == sw[step] && sm->h == sh[step] && sm->aa == pp_cellfont_cell(PP_FONT_ROUNDED, sw[step], sh[step]));
 	}
+	/* A pixel font (Departure): no smaller text than the body font's. */
+	char dep[300];
+	snprintf(dep, sizeof dep, "%s/%s", dir, pp_font_infos[PP_FONT_DEPARTURE].file);
+	f = fopen(dep, "wb");
+	CHECK(f && fwrite(file, 1, size, f) == size && !fclose(f));
 	pp_fonts_use(PP_STEP_1);
+	CHECK_EQ(pp_fonts_select(PP_FONT_DEPARTURE), PP_FONT_DEPARTURE);
+	CHECK(pp_font_small() == &pp_font_body);
+	unlink(dep);
 	CHECK_EQ(pp_fonts_select(PP_FONT_CLASSIC), PP_FONT_CLASSIC);
-	CHECK(pp_font_small()->aa == NULL);
+	CHECK(pp_font_small()->aa == NULL && pp_font_small()->w == 10);
 	/* Classic's: Spleen's 8 x 16 glyph centred in the 10 x 20 cell (doubled in the 20 x 40 one). */
 	for (int step = PP_STEP_1; step <= PP_STEP_3; step += 2) {
 		pp_fonts_use(step);

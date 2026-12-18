@@ -504,13 +504,14 @@ class Converter(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
 
     def test_preview_keys(self):
-        """List + preview's parts: without keys the view's own boxes, every part shown, the view's colours; a box
-        that is not four shares inside the preview is a warning and the view's own box; a synopsis colour that does not
-        read on the background refuses the theme, as do filled stars under 3:1."""
+        """List + preview's parts: without keys the view's own boxes, every part shown, the view's colours and the
+        smaller text; a box that is not four shares inside the preview is a warning and the view's own box; a synopsis
+        or year colour that does not read on the background refuses the theme, as do filled stars under 3:1; a text size
+        or year visibility not one of its words is a warning and the default."""
         src = os.path.join(HERE, "sources", "every", "theme.txt")
         with open(src) as fh:
-            base = "".join(ln for ln in fh if not ln.startswith("games.art.") and not ln.startswith("games.rating.")
-                           and not ln.startswith("games.synopsis."))
+            base = "".join(ln for ln in fh if not ln.startswith(("games.art.", "games.rating.", "games.synopsis.",
+                                                                    "games.year.")))
 
         def build(extra):
             shutil.rmtree(os.path.join(self.tmp, "preview-keys"), ignore_errors=True)
@@ -527,8 +528,19 @@ class Converter(unittest.TestCase):
         v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
         self.assertEqual([v[k] for k in ("THM_LP_ART_VISIBLE", "THM_LP_ART_PLACED", "THM_LP_RATING_VISIBLE", "THM_LP_RATING_PLACED",
                                          "THM_LP_RATING_ALIGN", "THM_LP_RATING_COLOUR", "THM_LP_RATING_COLOUR_EMPTY",
-                                         "THM_LP_SYNOPSIS_VISIBLE", "THM_LP_SYNOPSIS_PLACED", "THM_LP_SYNOPSIS_COLOUR")],
-                         [1, 0, 1, 0, 0, 0, 0, 1, 0, 0])
+                                         "THM_LP_SYNOPSIS_VISIBLE", "THM_LP_SYNOPSIS_PLACED", "THM_LP_SYNOPSIS_COLOUR",
+                                         "THM_LP_SYNOPSIS_SIZE", "THM_LP_YEAR_VISIBLE", "THM_LP_YEAR_COLOUR")],
+                         [1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0])
+        code, report, out = build("games.synopsis.text_size = body\ngames.year.visible = off\ngames.year.colour = text")
+        self.assertEqual(code, 0, report)
+        v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
+        self.assertEqual((v["THM_LP_SYNOPSIS_SIZE"], v["THM_LP_YEAR_VISIBLE"], v["THM_LP_YEAR_COLOUR"] & 0xFFFFFF), (1, 0, 2))
+        for line in ("games.synopsis.text_size = tiny", "games.year.visible = maybe"):
+            code, report, out = build(line)
+            self.assertEqual(code, 0, report)
+            self.assertIn("warning: theme.txt:", report)
+            v, _ = values(read_pack(os.path.join(out, "640x480.pack"))["values"])
+            self.assertEqual((v["THM_LP_SYNOPSIS_SIZE"], v["THM_LP_YEAR_VISIBLE"]), (0, 1), line)
         for line in ("games.art.box = 0.5 0 0.6 1", "games.art.box = 0 0 0.5", "games.rating.box = 0 0 0 0.1",
                      "games.synopsis.box = 0 0.5 1 0.6", "games.synopsis.box = -0.1 0 1 1"):
             code, report, out = build(line)
@@ -540,6 +552,9 @@ class Converter(unittest.TestCase):
         code, report, _out = build("games.synopsis.colour = 202020")
         self.assertEqual(code, 1, report)
         self.assertIn("refused: readability: games.synopsis.colour 202020 on background", report)
+        code, report, _out = build("games.year.colour = 202020")
+        self.assertEqual(code, 1, report)
+        self.assertIn("refused: readability: games.year.colour 202020 on background", report)
         code, report, _out = build("games.rating.colour = 202020")
         self.assertEqual(code, 1, report)
         self.assertIn("refused: readability: games.rating.colour 202020 on background", report)

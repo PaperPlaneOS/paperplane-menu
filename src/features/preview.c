@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: List + preview's right side (preview.h). */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,21 +36,34 @@ static struct pp_rect placed(const struct pp_rect *a, const int32_t *v)
 	return r;
 }
 
-void pv_boxes(const struct pp_layout *l, const struct pp_thm *t, pp_px text, pp_px line, struct pv_boxes *b)
+void pv_boxes(const struct pp_layout *l, const struct pp_thm *t, const struct pp_roles *r, struct pv_boxes *b)
 {
 	memset(b, 0, sizeof *b);
 	b->area = l->preview;
 	b->art = l->art;
 	b->rating = l->rating;
 	b->synopsis = l->synopsis;
-	b->art_on = b->rating_on = b->synopsis_on = 1;
+	b->art_on = b->rating_on = b->year_on = b->synopsis_on = 1;
 	b->rating_align = THM_ALIGN_LEFT;
-	b->rating_on_colour = b->synopsis_colour = text;
-	b->rating_off_colour = line;
+	const pp_px dim = pp_synopsis_colour(r->text, r->background), gold = pp_rating_gold(r->background);
+	b->rating_on_colour = gold;
+	b->rating_off_colour = r->line;
+	b->synopsis_colour = b->year_colour = dim;
+	b->text = pp_font_small();
+	if (t && t->v[THM_LP_SYNOPSIS_SIZE] == THM_TEXT_SIZE_BODY) b->text = &pp_font_body;
+	if (b->text->h > b->rating.h) {
+		/* A year in the body font (the theme's text size, or a pixel font's): the view's own row a line of it high,
+		 * the synopsis that much lower. */
+		const int grow = b->text->h - b->rating.h;
+		b->rating.h += grow;
+		b->synopsis.y += grow;
+		b->synopsis.h -= grow;
+	}
 	if (!t) return;
 	const int32_t *v = t->v;
 	b->art_on = v[THM_LP_ART_VISIBLE] != 0;
 	b->rating_on = v[THM_LP_RATING_VISIBLE] != 0;
+	b->year_on = v[THM_LP_YEAR_VISIBLE] != 0;
 	b->synopsis_on = v[THM_LP_SYNOPSIS_VISIBLE] != 0;
 	if (v[THM_LP_ART_PLACED]) {
 		b->art = placed(&b->area, &v[THM_LP_ART_X]);
@@ -59,9 +73,10 @@ void pv_boxes(const struct pp_layout *l, const struct pp_thm *t, pp_px text, pp_
 	if (v[THM_LP_RATING_PLACED]) b->rating = placed(&b->area, &v[THM_LP_RATING_X]);
 	if (v[THM_LP_SYNOPSIS_PLACED]) b->synopsis = placed(&b->area, &v[THM_LP_SYNOPSIS_X]);
 	b->rating_align = v[THM_LP_RATING_ALIGN];
-	b->rating_on_colour = colour_of(v[THM_LP_RATING_COLOUR], text);
-	b->rating_off_colour = colour_of(v[THM_LP_RATING_COLOUR_EMPTY], line);
-	b->synopsis_colour = colour_of(v[THM_LP_SYNOPSIS_COLOUR], text);
+	b->rating_on_colour = colour_of(v[THM_LP_RATING_COLOUR], gold);
+	b->rating_off_colour = colour_of(v[THM_LP_RATING_COLOUR_EMPTY], r->line);
+	b->synopsis_colour = colour_of(v[THM_LP_SYNOPSIS_COLOUR], dim);
+	b->year_colour = colour_of(v[THM_LP_YEAR_COLOUR], dim);
 }
 
 /* ---- the stars ---- */
@@ -131,20 +146,14 @@ static pp_px mix(pp_px d, pp_px c, unsigned a)
 	return (rb & 0xFF00FFu) | (g & 0x00FF00u);
 }
 
-void pv_stars(const struct pp_rect *r, int half, int align, pp_px on, pp_px off)
+int pv_stars_w(int size) { return 5 * size + 4 * (size / 4); }
+
+void pv_stars(int x0, int y0, int size, int half, pp_px on, pp_px off)
 {
-	int size = r->h;
-	/* five stars and four gaps of a quarter star: 5.75 stars across */
-	if (size * 23 / 4 > r->w) size = r->w * 4 / 23;
 	if (size < 4 || half < 0) return;
-	if (size > 255) size = 255;
 	const uint8_t *m = star_mask(size);
 	if (!m) return;
-	const int gap = size / 4, total = 5 * size + 4 * gap;
-	int x0 = r->x;
-	if (align == THM_ALIGN_CENTRE) x0 += (r->w - total) / 2;
-	else if (align == THM_ALIGN_RIGHT) x0 += r->w - total;
-	const int y0 = r->y + (r->h - size) / 2;
+	const int gap = size / 4;
 	for (int i = 0; i < 5; i++) {
 		const int sx = x0 + i * (size + gap);
 		const int filled = half >= 2 * (i + 1) ? size : half == 2 * i + 1 ? size / 2 : 0; /* columns in on */
@@ -162,12 +171,71 @@ void pv_stars(const struct pp_rect *r, int half, int align, pp_px on, pp_px off)
 	}
 }
 
+/* A filled dot of diameter d px centred on (cx4, cy4), in quarter pixels, anti-aliased (4 x 4 samples a pixel). A
+ * shape, not a glyph: the same in every font, centred on the row as the stars are. */
+static void dot(int cx4, int cy4, int d, pp_px c)
+{
+	const int r4 = d * 2; /* the radius in quarter pixels */
+	for (int y = (cy4 - r4) / 4 - 1; y <= (cy4 + r4) / 4 + 1; y++) {
+		if (y < 0 || y >= pp_screen.h) continue;
+		for (int x = (cx4 - r4) / 4 - 1; x <= (cx4 + r4) / 4 + 1; x++) {
+			if (x < 0 || x >= pp_screen.w) continue;
+			int hits = 0;
+			for (int sy = 0; sy < 4; sy++)
+				for (int sx = 0; sx < 4; sx++) {
+					const int dx = x * 4 + sx - cx4, dy = y * 4 + sy - cy4; /* each sample at its quarter's middle */
+					if (4 * (dx * dx + dy * dy) + 4 * (dx + dy) + 2 <= 4 * r4 * r4) hits++;
+				}
+			if (hits) {
+				pp_px *d0 = pp_frame + (size_t)y * pp_screen.w + x;
+				*d0 = mix(*d0, c, (unsigned)(hits * 16 > 255 ? 255 : hits * 16));
+			}
+		}
+	}
+}
+
+void pv_rating_row(const struct pv_boxes *b, int year, int half)
+{
+	const struct pp_rect *r = &b->rating;
+	const struct pp_font *f = b->text;
+	const int show_year = b->year_on && year > 0, show_stars = b->rating_on && half >= 0;
+	if ((!show_year && !show_stars) || r->w <= 0 || r->h <= 0) return;
+	char digits[8];
+	snprintf(digits, sizeof digits, "%d", year);
+	const int year_w = show_year ? (int)strlen(digits) * f->w : 0;
+	/* the dot: a fifth of a line across, a column of space each side (the text's own spacing) */
+	const int dot_d = f->h / 5 > 3 ? f->h / 5 : 3, sep_w = show_year && show_stars ? 2 * f->w + dot_d : 0;
+	int size = 0;
+	if (show_stars) {
+		size = r->h * 9 / 10;
+		const int room = r->w - year_w - sep_w;
+		while (size > 0 && pv_stars_w(size) > room) size--;
+		if (size > 255) size = 255;
+		if (size < 4) size = 0;
+	}
+	const int total = year_w + (size ? sep_w + pv_stars_w(size) : 0);
+	int x = r->x;
+	if (b->rating_align == THM_ALIGN_CENTRE) x += (r->w - total) / 2;
+	else if (b->rating_align == THM_ALIGN_RIGHT) x += r->w - total;
+	if (show_year && year_w <= r->w) {
+		pp_text_n(f, x, r->y + (r->h - f->h) / 2, (int)strlen(digits), digits, strlen(digits), b->year_colour);
+		x += year_w;
+	}
+	if (!size) return;
+	if (show_year && year_w <= r->w) {
+		dot((x + f->w) * 4 + dot_d * 2, r->y * 4 + r->h * 2, dot_d, b->year_colour);
+		x += sep_w;
+	}
+	pv_stars(x, r->y + (r->h - size) / 2, size, half, b->rating_on_colour, b->rating_off_colour);
+}
+
 /* ---- the synopsis ---- */
 
 #define SYN_LINES 512
 static struct {
 	int armed;                 /* drawn in the last full frame, nothing over it */
 	struct pp_rect r;
+	const struct pp_font *f;   /* the text's font (preview.h pv_boxes: the smaller text or the body font) */
 	pp_px c;
 	const void *dir;
 	int index;
@@ -276,7 +344,7 @@ static void syn_paint(int off, int restore)
 	for (int i = first; i < sy.n; i++) {
 		const int y = r->y + i * lh - off;
 		if (y >= r->y + r->h) break;
-		pp_text_rows(&pp_font_body, r->x, y, r->y, r->y + r->h, sy.text + sy.starts[i], sy.lens[i], sy.c);
+		pp_text_rows(sy.f, r->x, y, r->y, r->y + r->h, sy.text + sy.starts[i], sy.lens[i], sy.c);
 	}
 	sy.drawn = off;
 }
@@ -284,9 +352,9 @@ static void syn_paint(int off, int restore)
 /* The text's lines for the font and box in force: made again when either, or the text, changed. */
 static void syn_lines(const char *text, size_t len)
 {
-	const int cols = sy.r.w / pp_font_body.w;
-	if (sy.text && len == sy.len && !memcmp(text, sy.text, len) && cols == sy.cols && pp_font_body.w == sy.font_w &&
-	    pp_font_body.h == sy.font_h)
+	const int cols = sy.r.w / sy.f->w;
+	if (sy.text && len == sy.len && !memcmp(text, sy.text, len) && cols == sy.cols && sy.f->w == sy.font_w &&
+	    sy.f->h == sy.font_h)
 		return;
 	if (!sy.text || len != sy.len || memcmp(text, sy.text, len)) {
 		free(sy.text);
@@ -301,8 +369,8 @@ static void syn_lines(const char *text, size_t len)
 		sy.len = len;
 	}
 	sy.cols = cols;
-	sy.font_w = pp_font_body.w;
-	sy.font_h = pp_font_body.h;
+	sy.font_w = sy.f->w;
+	sy.font_h = sy.f->h;
 	sy.n = pv_wrap(sy.text, sy.len, cols, sy.starts, sy.lens, SYN_LINES);
 }
 
@@ -312,7 +380,8 @@ void pv_syn_begin(uint64_t now)
 	sy.now = now;
 }
 
-void pv_syn_draw(const struct pp_rect *r, const void *dir, int index, const char *text, size_t len, pp_px c)
+void pv_syn_draw(const struct pp_rect *r, const struct pp_font *f, const void *dir, int index, const char *text, size_t len,
+                 pp_px c)
 {
 	if (dir != sy.dir || index != sy.index) { /* the selection moved: the wait starts again */
 		sy.dir = dir;
@@ -320,8 +389,9 @@ void pv_syn_draw(const struct pp_rect *r, const void *dir, int index, const char
 		sy.t0 = sy.now;
 	}
 	sy.r = *r;
+	sy.f = f;
 	sy.c = c;
-	if (!text || !len || r->w < pp_font_body.w || r->h <= 0) {
+	if (!text || !len || r->w < f->w || r->h <= 0) {
 		free(sy.text);
 		sy.text = NULL;
 		sy.len = 0;
@@ -362,7 +432,7 @@ int pv_syn_step(uint64_t now, int *x, int *y, int *w, int *h)
 int pv_syn_redraw(const char *text, size_t len, int *x, int *y, int *w, int *h)
 {
 	if (!sy.armed) return 0;
-	if (text && len && sy.r.w >= pp_font_body.w && sy.r.h > 0) {
+	if (text && len && sy.f && sy.r.w >= sy.f->w && sy.r.h > 0) {
 		syn_lines(text, len);
 		syn_paint(syn_at(sy.now), 1);
 	} else {

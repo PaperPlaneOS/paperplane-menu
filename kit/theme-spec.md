@@ -279,13 +279,16 @@ games.status.icons | theme | word | after, before | before | list-preview@1, she
 games.art.visible | size | on/off | on, off | on | list-preview@1 | The box art and the game's clip drawn or not.
 games.art.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview's top half | list-preview@1 | Where the box art and the clip go, as shares of the preview (the room right of the list between the bars, at the Text size in force); centred in it, at most 300 x 416 px.
 games.rating.visible | size | on/off | on, off | on | list-preview@1 | The rating's five stars drawn or not (a game without a rating has none).
-games.rating.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | a row three quarters of a line high under the art | list-preview@1 | Where the stars go, as games.art.box: five stars as high as the box, less where they would not fit its width.
-games.rating.align | theme | word | left, centre, right | left | list-preview@1 | The stars in their box.
-games.rating.colour | theme | other | a colour role or rrggbb | text | list-preview@1 | The filled stars' colour (half a star: its left half).
+games.rating.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | a row one line of the synopsis's text high under the art | list-preview@1 | Where the year and the stars go, as games.art.box: the year, a dot, then five stars nine tenths as high as the box (less where they would not fit its width).
+games.rating.align | theme | word | left, centre, right | left | list-preview@1 | The year and the stars in their box.
+games.rating.colour | theme | other | a colour role or rrggbb | gold: f5c518 on a dark background, b07800 on a light one (made darker or lighter until 3:1) | list-preview@1 | The filled stars' colour (half a star: its left half).
 games.rating.colour_empty | theme | other | a colour role or rrggbb | line | list-preview@1 | The empty stars' colour.
 games.synopsis.visible | size | on/off | on, off | on | list-preview@1 | The synopsis drawn or not (a game without one has none).
-games.synopsis.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview under the stars | list-preview@1 | Where the synopsis goes, as games.art.box: wrapped to its width in the body font; a longer one scrolls by itself.
-games.synopsis.colour | theme | other | a colour role or rrggbb | text | list-preview@1 | The synopsis's colour.
+games.synopsis.box | size | other | x y w h, four decimals 0..1 (x + w and y + h at most 1) | the preview under the stars | list-preview@1 | Where the synopsis goes, as games.art.box: wrapped to its width; a longer one scrolls by itself.
+games.synopsis.colour | theme | other | a colour role or rrggbb | text, a fifth of the way to background (less where under 4.5:1) | list-preview@1 | The synopsis's colour.
+games.synopsis.text_size | theme | word | small, body | small | list-preview@1 | The synopsis's and the year's text: small, a step smaller than the list's (10 x 20 px beside 12 x 24), or body, the list's; both at the Text size in force, in the menu's font.
+games.year.visible | size | on/off | on, off | on | list-preview@1 | The release year before the stars drawn or not (a game without one has none).
+games.year.colour | theme | other | a colour role or rrggbb | the synopsis's | list-preview@1 | The year's colour, and the dot between it and the stars.
 ```
 
 #### Shelf
@@ -430,11 +433,14 @@ Notes on the keys:
   lists fill the screen between the title bar and the footer, so a moved item fits only in the title bar's right end
   (with that screen's clock and status moved or hidden) or not at all. So text in a corner of a game list (such as
   "5/11" bottom right) needs `view.games = shelf@1`.
-- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list, its
-  rating as five stars under it and its synopsis below them, straight on the background. `games.art.*`,
-  `games.rating.*` and `games.synopsis.*` hide a part, colour it, or place it elsewhere in that room: a box `x y w h`
-  in shares of the room (`games.art.box = 0 0 1 0.6`), so it fits at every screen size and text size. A game without
-  box art, a rating or a synopsis shows nothing in that part.
+- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list,
+  under it one row with its release year, a dot and its rating as five stars ("1995 · ★★★★★"), and its synopsis below
+  them, straight on the background. `games.art.*`, `games.rating.*`, `games.year.*` and `games.synopsis.*` hide a
+  part, colour it, or place it elsewhere in that room: a box `x y w h` in shares of the room (`games.art.box = 0 0 1
+  0.6`), so it fits at every screen size and text size; the year goes in the stars' box. Without the theme's own
+  colours the stars are gold and the year and synopsis a little dimmer than `text`, each readable on the background.
+  The year and synopsis are a step smaller than the list's text unless `games.synopsis.text_size = body`. A game
+  without box art, a year, a rating or a synopsis shows nothing in that part.
 - `origin` says which point of the item's box `pos` places: `0 0` top left (the default), `1 0` top right, `0 1`
   bottom left, `1 1` bottom right, `0.5 0.5` centre. To put text in a bottom right corner: `pos = 0.97 0.98` with
   `origin = 1 1`.
@@ -619,11 +625,12 @@ font.body = ubuntu
 chrome.bars = none
 chrome.row = rounded
 
-# The game list's right side: the box art (or the game's clip) in its top half, then the rating's five stars and the
-# synopsis. Here the filled stars in the accent colour and the synopsis in the dimmer text colour. Each part can be
-# hidden (games.synopsis.visible = off) or placed elsewhere on that side (games.art.box = x y w h, shares of it).
-games.rating.colour = accent
-games.synopsis.colour = text_dim
+# The game list's right side: the box art (or the game's clip) in its top half, then the release year and the rating's
+# five stars on one row, then the synopsis. Without colours of the theme's own the stars are gold and the year and
+# synopsis a little dimmer than the text; both in a text a step smaller than the list's (games.synopsis.text_size =
+# body for the list's own). Each part can be hidden (games.year.visible = off) or placed elsewhere on that side
+# (games.art.box = x y w h, shares of it).
+games.synopsis.text_size = small
 
 # Backgrounds. One picture for every screen, and two systems with their own: the Game Boy Advance and the Super
 # Nintendo show their picture on their game lists, and on the systems page while they are selected. Every other

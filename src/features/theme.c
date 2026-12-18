@@ -80,6 +80,26 @@ pp_px pp_hint_key(pp_px accent, pp_px background, pp_px panel)
 	return to;
 }
 
+pp_px pp_synopsis_colour(pp_px text, pp_px background)
+{
+	for (int s = 200; s > 0; s -= 50) {
+		const pp_px c = pp_mix(text, background, s);
+		if (pp_contrast(c, background) >= 4.5) return c;
+	}
+	return text;
+}
+
+pp_px pp_rating_gold(pp_px background)
+{
+	const int dark = pp_dark(background);
+	const pp_px gold = dark ? 0xF5C518u : 0xB07800u, to = dark ? 0xFFFFFFu : 0x000000u;
+	for (int s = 0; s <= 1000; s += 50) {
+		const pp_px c = pp_mix(gold, to, s);
+		if (pp_contrast(c, background) >= 3.0) return c;
+	}
+	return to;
+}
+
 void pp_roles_hangar(struct pp_roles *out)
 {
 	*out = pp_palettes[PP_BG_DEFAULT].r;

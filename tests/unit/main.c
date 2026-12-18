@@ -72,6 +72,7 @@ int main(void)
 	test_preview_scroll();
 	test_preview_star();
 	test_preview_boxes();
+	test_preview_rating_row();
 	test_preview_synopsis_timing();
 	test_themes();
 	test_palettes();

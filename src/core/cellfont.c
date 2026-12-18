@@ -13,13 +13,13 @@
 #include "pp.h"
 
 const struct pp_font_info pp_font_infos[PP_FONT_COUNT] = {
-	{ "classic", "Classic", NULL },
-	{ "rounded", "Rounded", "rounded.bin" },
-	{ "recursive", "Recursive", "recursive.bin" },
+	{ "classic", "Classic", NULL, 0 },
+	{ "rounded", "Rounded", "rounded.bin", 0 },
+	{ "recursive", "Recursive", "recursive.bin", 0 },
 	/* The Ubuntu Font Licence's name for a modified (here: rasterised) version: the original's name with
 	 * "derivative X" added (THIRD_PARTY.md). */
-	{ "ubuntu", "Ubuntu", "ubuntu-mono-derivative-paperplane.bin" },
-	{ "departure", "Departure", "departure.bin" },
+	{ "ubuntu", "Ubuntu", "ubuntu-mono-derivative-paperplane.bin", 0 },
+	{ "departure", "Departure", "departure.bin", 1 },
 };
 
 static const struct { int w, h; } g_cells[PP_CELLFONT_CELLS] = { { 12, 24 }, { 16, 32 }, { 24, 48 }, { 32, 64 }, { 10, 20 }, { 20, 40 } };

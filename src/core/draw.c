@@ -21,9 +21,7 @@ const struct pp_font pp_fonts[PP_STEPS][2] = {
 };
 struct pp_font pp_font_body = { 12, 24, pp_font_12x24, 1, NULL, 0, 0 };
 struct pp_font pp_font_title = { 16, 32, pp_font_16x32, 1, NULL, 0, 0 };
-/* The smaller text beside each step's body font: 10 x 20 (Classic: Spleen's 8 x 16 centred in it), 12 x 24 (the first
- * step's body font) and 20 x 40 (Spleen's 8 x 16 doubled, centred). */
-static const struct pp_font k_small[PP_STEPS] = {
+const struct pp_font pp_fonts_small[PP_STEPS] = {
 	{ 10, 20, pp_font_8x16, 1, NULL, 8, 16 },
 	{ 12, 24, pp_font_12x24, 1, NULL, 0, 0 },
 	{ 20, 40, pp_font_8x16, 2, NULL, 8, 16 },
@@ -41,7 +39,7 @@ void pp_fonts_use(int step)
 	pp_font_title = pp_fonts[step][1];
 	pp_font_body.aa = pp_cellfont_cell(g_font, pp_font_body.w, pp_font_body.h);
 	pp_font_title.aa = pp_cellfont_cell(g_font, pp_font_title.w, pp_font_title.h);
-	g_small = k_small[step];
+	g_small = pp_fonts_small[step];
 	g_small_ready = 0;
 }
 
@@ -60,7 +58,7 @@ const struct pp_font *pp_font_small(void)
 		g_small.aa = pp_cellfont_cell(g_font, g_small.w, g_small.h);
 		g_small_ready = 1;
 	}
-	return &g_small;
+	return pp_font_infos[g_font].pixel ? &pp_font_body : &g_small;
 }
 
 /* A bitmap font's glyph: gw x gh bits, each drawn s x s, at (ox, oy) in the cell. */

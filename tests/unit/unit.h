@@ -46,6 +46,7 @@ void test_preview_wrap(void);
 void test_preview_scroll(void);
 void test_preview_star(void);
 void test_preview_boxes(void);
+void test_preview_rating_row(void);
 void test_preview_synopsis_timing(void);
 void test_stick(void);
 void test_input_test(void);

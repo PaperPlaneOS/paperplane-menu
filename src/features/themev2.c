@@ -25,6 +25,7 @@ const char *const thm_words_clock[THM_CLOCK_COUNT] = { "apart", "joined" };
 const char *const thm_words_icons[THM_ICONS_COUNT] = { "after", "before" };
 const char *const thm_words_cart_label[THM_CART_LABEL_COUNT] = { "none", "game" };
 const char *const thm_words_uses[THM_USES_COUNT] = { "none", "labels", "boxart" };
+const char *const thm_words_text_size[THM_TEXT_SIZE_COUNT] = { "small", "body" };
 const char *const thm_words_fit[THM_FIT_COUNT] = { "height" };
 const char *const thm_body_fonts[THM_BODY_FONTS] = { "classic", "rounded", "recursive", "ubuntu", "departure" };
 

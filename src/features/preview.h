@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: List + preview's right side, the preview (layout.h pp_layout.preview), after Art Book Next: on the
- * screen's background, no pane of its own; the box art or the clip in the art area, the rating as five stars and the
- * synopsis. A theme may hide each part or place it in the preview (themev2.h THM_LP_*); the parts' boxes are worked
- * out here from the layout in force and the theme's values.
+ * screen's background, no pane of its own; the box art or the clip in the art area, then one row with the release year,
+ * a dot and the rating as five stars ("1995 · ★★★★★"), then the synopsis. A theme may hide each part or place it in the
+ * preview (themev2.h THM_LP_*); the parts' boxes are worked out here from the layout in force and the theme's values.
+ * The year and the synopsis are in the smaller text (draw.h pp_font_small) unless the theme asks for the body font.
  *
- * The synopsis is wrapped to its box in the body font (pp_text_break: spaces, and between wide characters). One too
+ * The synopsis is wrapped to its box (pp_text_break: spaces, and between wide characters). One too
  * long for its box scrolls by itself: it rests PV_SYN_WAIT_MS after the selection last moved, scrolls up at
  * two thirds of a line a second until its last line is at the box's bottom, rests PV_SYN_END_MS there, and starts
  * again from the top; a selection that moves starts it again. Between full frames only its box is drawn again
@@ -17,7 +18,9 @@
 
 #include "pp.h"
 
+struct pp_font;
 struct pp_layout;
+struct pp_roles;
 struct pp_thm;
 
 #define PV_SYN_WAIT_MS 2000
@@ -26,27 +29,35 @@ struct pp_thm;
 /* The parts' boxes, and which are shown. */
 struct pv_boxes {
 	struct pp_rect area, art, rating, synopsis;
-	int art_on, rating_on, synopsis_on;
-	int rating_align;            /* THM_ALIGN_* */
-	pp_px rating_on_colour, rating_off_colour, synopsis_colour;
+	int art_on, rating_on, year_on, synopsis_on;
+	int rating_align;            /* THM_ALIGN_*: the year and the stars in their row */
+	pp_px rating_on_colour, rating_off_colour, year_colour, synopsis_colour;
+	const struct pp_font *text;  /* the year's and the synopsis's */
 };
-/* The boxes for layout l and the theme's values t (NULL: the view's own everywhere), with the roles in force for the
- * colours the theme leaves to the view (filled stars and the synopsis in text, empty stars in line). A placed box is
- * clipped to the preview; the art area to the helper's largest picture too. */
-void pv_boxes(const struct pp_layout *l, const struct pp_thm *t, pp_px text, pp_px line, struct pv_boxes *b);
+/* The boxes for layout l and the theme's values t (NULL: the view's own everywhere), with the roles in force r for the
+ * colours the theme leaves to the view: filled stars gold (theme.h pp_rating_gold), empty ones in line, the synopsis
+ * and the year in a dimmer text (pp_synopsis_colour). A placed box is clipped to the preview; the art area to the
+ * helper's largest picture too. */
+void pv_boxes(const struct pp_layout *l, const struct pp_thm *t, const struct pp_roles *r, struct pv_boxes *b);
 
-/* Five stars for half (0..10 half stars) in box r: each as high as the box (less where five and their gaps would not
- * fit its width), a quarter of a star apart, aligned (THM_ALIGN_*); filled ones in on, empty ones in off, a half
- * star's left half filled. Anti-aliased over what is there. */
-void pv_stars(const struct pp_rect *r, int half, int align, pp_px on, pp_px off);
+/* The rating's row in b's rating box: the year (0: none) in b's text, a dot, then five stars for half (0..10 half stars,
+ * -1: none), each nine tenths as high as the box (less where they would not fit its width), a quarter of a star apart;
+ * the whole aligned in the box. The dot only between a year and stars; a part the theme hides is left out. */
+void pv_rating_row(const struct pv_boxes *b, int year, int half);
+/* Five stars for half (0..10 half stars) of size px from (x, y): a quarter of a star apart; filled ones in on, empty
+ * ones in off, a half star's left half filled. Anti-aliased over what is there. */
+void pv_stars(int x, int y, int size, int half, pp_px on, pp_px off);
+/* The width of five stars of size px and their gaps. */
+int pv_stars_w(int size);
 /* The coverage (0..256) of pixel (x, y) of a star size x size px. Pure. */
 int pv_star_cover(int size, int x, int y);
 
 /* A full frame starts at now: no synopsis steps unless one is drawn again in it. */
 void pv_syn_begin(uint64_t now);
-/* The selected game's synopsis (text, len bytes; NULL for none) in box r and colour c, for the selection key (the
- * folder and the entry: a change starts its wait again). Drawn at its place at now. */
-void pv_syn_draw(const struct pp_rect *r, const void *dir, int index, const char *text, size_t len, pp_px c);
+/* The selected game's synopsis (text, len bytes; NULL for none) in box r, font f and colour c, for the selection key
+ * (the folder and the entry: a change starts its wait again). Drawn at its place at now. */
+void pv_syn_draw(const struct pp_rect *r, const struct pp_font *f, const void *dir, int index, const char *text, size_t len,
+                 pp_px c);
 /* Something covers the synopsis in this frame (a dialog): it stays still. */
 void pv_syn_hide(void);
 /* When the synopsis next moves, UINT64_MAX when it does not. */

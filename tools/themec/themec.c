@@ -201,8 +201,8 @@ struct run {
 	struct titem { int32_t colour, bar; int align, area, ox, oy, has_pos; } item[TI_COUNT];
 	/* List + preview's per-theme values: the stars' alignment, the filled and empty stars' and the synopsis's colours
 	 * (0 the view's, THM_COLOUR_*) */
-	int lp_align;
-	int32_t lp_rating_colour, lp_rating_empty, lp_synopsis_colour;
+	int lp_align, lp_text_size;
+	int32_t lp_rating_colour, lp_rating_empty, lp_synopsis_colour, lp_year_colour;
 	/* strings for the layout check */
 	struct lang lang[MAX_LANGS];
 	int nlangs;
@@ -1049,6 +1049,8 @@ static void preview_values(struct run *r)
 	r->lp_rating_colour = colour_key(r, TK_GAMES_RATING_COLOUR);
 	r->lp_rating_empty = colour_key(r, TK_GAMES_RATING_COLOUR_EMPTY);
 	r->lp_synopsis_colour = colour_key(r, TK_GAMES_SYNOPSIS_COLOUR);
+	r->lp_year_colour = colour_key(r, TK_GAMES_YEAR_COLOUR);
+	r->lp_text_size = word_of(r, TK_GAMES_SYNOPSIS_TEXT_SIZE, NULL);
 }
 
 /* A List + preview colour value (THM_COLOUR_*) as a colour, named for the report: 1, or 0 for the view's. */
@@ -1356,10 +1358,13 @@ static void check_roles(struct run *r)
 		contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
 		contrast_ok(r, name, c, "panel", t->panel, 4.5, NULL);
 	}
-	{ /* List + preview's own colours, on the screen's background: the synopsis as text, the filled stars as icons */
+	{ /* List + preview's own colours, on the screen's background: the synopsis and the year as text, the filled stars
+	   * as icons (the view's own are made to read: theme.h pp_synopsis_colour, pp_rating_gold) */
 		pp_px c;
 		char name[80];
 		if (preview_colour(r, r->lp_synopsis_colour, KEY(GAMES_SYNOPSIS_COLOUR), &c, name, sizeof name))
+			contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
+		if (preview_colour(r, r->lp_year_colour, KEY(GAMES_YEAR_COLOUR), &c, name, sizeof name))
 			contrast_ok(r, name, c, "background", t->background, 4.5, NULL);
 		if (preview_colour(r, r->lp_rating_colour, KEY(GAMES_RATING_COLOUR), &c, name, sizeof name))
 			contrast_ok(r, name, c, "background", t->background, 3.0, NULL);
@@ -1433,9 +1438,18 @@ static void items_read_on(struct run *r, const struct tc_img *img, const char *w
 		char name[80];
 		if (item_colour(r, i, &c, name, sizeof name)) picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
 	}
+	/* The synopsis's and the year's colours: the theme's, or with List + preview the view's own (theme.h
+	 * pp_synopsis_colour). */
 	pp_px c;
 	char name[80];
-	if (!r->refused && preview_colour(r, r->lp_synopsis_colour, KEY(GAMES_SYNOPSIS_COLOUR), &c, name, sizeof name))
+	int check = preview_colour(r, r->lp_synopsis_colour, KEY(GAMES_SYNOPSIS_COLOUR), &c, name, sizeof name);
+	if (!check && r->view_games == GV_LIST_PREVIEW) {
+		c = pp_synopsis_colour(r->roles.text, r->roles.background);
+		snprintf(name, sizeof name, "%s (the view's)", KEY(GAMES_SYNOPSIS_COLOUR));
+		check = 1;
+	}
+	if (check && !r->refused) picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
+	if (preview_colour(r, r->lp_year_colour, KEY(GAMES_YEAR_COLOUR), &c, name, sizeof name) && !r->refused)
 		picture_reads_c(r, img, 0, 0, img->w, img->h, 0, 0, c, name, what);
 }
 
@@ -2767,6 +2781,15 @@ static void preview_at(struct run *r, struct sized *s)
 	v[THM_LP_RATING_COLOUR] = r->lp_rating_colour;
 	v[THM_LP_RATING_COLOUR_EMPTY] = r->lp_rating_empty;
 	v[THM_LP_SYNOPSIS_COLOUR] = r->lp_synopsis_colour;
+	v[THM_LP_SYNOPSIS_SIZE] = r->lp_text_size;
+	v[THM_LP_YEAR_COLOUR] = r->lp_year_colour;
+	v[THM_LP_YEAR_VISIBLE] = 1;
+	struct ent *e = size_key(r, s->w, s->h, tk_rows[TK_GAMES_YEAR_VISIBLE].key);
+	if (e && !e->warned) {
+		if (!strcmp(e->val, "on")) v[THM_LP_YEAR_VISIBLE] = 1;
+		else if (!strcmp(e->val, "off")) v[THM_LP_YEAR_VISIBLE] = 0;
+		else bad_value(r, e, "on or off");
+	}
 }
 
 /* The roles' fonts at a text size into L: each role's atlas at its size (with the Chinese one for its wide characters),

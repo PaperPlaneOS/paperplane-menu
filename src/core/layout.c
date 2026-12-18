@@ -296,13 +296,14 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->list_cols = (w - 2 * st->margin - st->scroll_room) / cw;
 
 	/* The preview: a share of the width, as high as the list, at the right. Its top half the art area, no wider or
-	 * taller than the helper's slot, centred in it; under it, an art gap apart, the stars' row (three quarters of a
-	 * body line), then the synopsis to the preview's bottom; both end at the text margin. */
+	 * taller than the helper's slot, centred in it; under it, an art gap apart, the year's and the stars' row (a line
+	 * of the smaller text, draw.h pp_fonts_small), then the synopsis to the preview's bottom; both end at the text
+	 * margin. */
 	const int pv_w = w * st->art_num / st->art_den, top = l->list.h / 2, text_w = pv_w - (st->margin - st->art_gap);
 	l->preview = (struct pp_rect){ w - st->art_gap - pv_w, l->list.y, pv_w, l->list.h };
 	int art_w = min_i(MEDIA_MAX_W, pv_w), art_h = min_i(MEDIA_MAX_H, top);
 	l->art = (struct pp_rect){ l->preview.x + (pv_w - art_w) / 2, l->preview.y + (top - art_h) / 2, art_w, art_h };
-	l->rating = (struct pp_rect){ l->preview.x, l->preview.y + top + st->art_gap, text_w, lh * 3 / 4 };
+	l->rating = (struct pp_rect){ l->preview.x, l->preview.y + top + st->art_gap, text_w, pp_fonts_small[size].h };
 	const int syn_y = l->rating.y + l->rating.h + st->art_gap;
 	l->synopsis = (struct pp_rect){ l->preview.x, syn_y, text_w, l->preview.y + l->preview.h - syn_y };
 	l->split_w = l->preview.x - st->art_gap;

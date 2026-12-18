@@ -131,11 +131,14 @@ Notes on the keys:
   lists fill the screen between the title bar and the footer, so a moved item fits only in the title bar's right end
   (with that screen's clock and status moved or hidden) or not at all. So text in a corner of a game list (such as
   "5/11" bottom right) needs `view.games = shelf@1`.
-- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list, its
-  rating as five stars under it and its synopsis below them, straight on the background. `games.art.*`,
-  `games.rating.*` and `games.synopsis.*` hide a part, colour it, or place it elsewhere in that room: a box `x y w h`
-  in shares of the room (`games.art.box = 0 0 1 0.6`), so it fits at every screen size and text size. A game without
-  box art, a rating or a synopsis shows nothing in that part.
+- `list-preview@1` draws the selected game's box art (or its clip) in the top half of the room right of the list,
+  under it one row with its release year, a dot and its rating as five stars ("1995 · ★★★★★"), and its synopsis below
+  them, straight on the background. `games.art.*`, `games.rating.*`, `games.year.*` and `games.synopsis.*` hide a
+  part, colour it, or place it elsewhere in that room: a box `x y w h` in shares of the room (`games.art.box = 0 0 1
+  0.6`), so it fits at every screen size and text size; the year goes in the stars' box. Without the theme's own
+  colours the stars are gold and the year and synopsis a little dimmer than `text`, each readable on the background.
+  The year and synopsis are a step smaller than the list's text unless `games.synopsis.text_size = body`. A game
+  without box art, a year, a rating or a synopsis shows nothing in that part.
 - `origin` says which point of the item's box `pos` places: `0 0` top left (the default), `1 0` top right, `0 1`
   bottom left, `1 1` bottom right, `0.5 0.5` centre. To put text in a bottom right corner: `pos = 0.97 0.98` with
   `origin = 1 1`.

@@ -37,14 +37,14 @@
    "warning: theme.txt:17: face.gone.file: font fonts/missing.ttf missing (the menu's font is used)",
    "warning: theme.txt:34: games.place.font_size: needs a face (ignored)",
    "warning: theme.txt:45: background.picture: picture art/not-a-picture.png not a PNG or JPEG (not used)",
-   "size 640x480: built, 1581 bytes, 2 items, pictures 0 KB decoded",
+   "size 640x480: built, 1593 bytes, 2 items, pictures 0 KB decoded",
    "warning: theme.txt:23: background.picture: picture ../outside.png not a path inside the theme's folder (not used)",
-   "size 720x480: built, 1581 bytes, 2 items, pictures 0 KB decoded",
+   "size 720x480: built, 1593 bytes, 2 items, pictures 0 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "bf1dc4eb79d65404f5ef54fafde5ad9ace3ac029cff0b500be75b2d30bd2bc98",
-   "720x480.pack": "59e1579a0d75a47cc490afdba255199a22e6681dbd9cb40cd0acf7364c0b23cf"
+   "640x480.pack": "47c1c21c739105465e93b06a9cf83a449d844a8e80404881874e253b43904541",
+   "720x480.pack": "8243d5344f3202bdbac587d024d424984e0eb919043727e922473dc5fdc171ab"
   }
  },
  "bg-system": {
@@ -59,14 +59,14 @@
    "warning: theme.txt:22: background.picture.PS: picture art/bg/missing.png missing (not used)",
    "warning: background.system: no picture for: GBC, SGB, N64, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
    "warning: home.background.system: no picture for: GBC, GB, SGB, NES, N64, MD, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the game list's background is used)",
-   "size 640x480: built, 37422 bytes, 11 items, pictures 7202 KB decoded",
+   "size 640x480: built, 37434 bytes, 11 items, pictures 7202 KB decoded",
    "warning: background.system at 720x480: no picture for: GBC, SGB, SNES, N64, MD, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
-   "size 720x480: built, 35928 bytes, 10 items, pictures 8102 KB decoded",
+   "size 720x480: built, 35940 bytes, 10 items, pictures 8102 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "dabc9db7739cbc1e9098904f41754ad61e0a5673f8d315c812db965973fdb886",
-   "720x480.pack": "07cb77939ed748b95ac0229ea11fa9ab4b011dddc66cdb1f8e489b2946d4d251"
+   "640x480.pack": "ba2f4bd545708a4c47e43cfc61442f9213e67f75b7a8b2b45e38da40859b11fe",
+   "720x480.pack": "af659bab1f77467ea91bf027f955e9001b78169cf665096c5f3e046c3e8babc0"
   }
  },
  "every": {
@@ -74,26 +74,26 @@
   "report": [
    "ppthemec 1: every",
    "warning: no artwork for: _settings (the fallback is drawn)",
-   "size 640x480: built, 290160 bytes, 15 items, pictures 3142 KB decoded",
-   "size 720x480: built, 476106 bytes, 14 items, pictures 2092 KB decoded",
+   "size 640x480: built, 290172 bytes, 15 items, pictures 3142 KB decoded",
+   "size 720x480: built, 476118 bytes, 14 items, pictures 2092 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "4fb0f9a001ba6b8172573d445fd72fce7b41766bb411a68860b0b0cec293f4b5",
-   "720x480.pack": "4d2c51dea2552627f80aca84692f4239c497552baaf0aadb14ee28b75ccda653"
+   "640x480.pack": "e2ea4cf30e66c90ccfc69ebe0646991bacc5bccd4f9229ae8ae942a348f546a0",
+   "720x480.pack": "d16954a7e71fdc43bc2d64f913d29bc04bd606cffba8c9cc46b31c3096d5334d"
   }
  },
  "every-shelf": {
   "exit": 0,
   "report": [
    "ppthemec 1: every-shelf",
-   "size 640x480: built, 14823 bytes, 12 items, pictures 1359 KB decoded",
-   "size 720x480: built, 16120 bytes, 12 items, pictures 1720 KB decoded",
+   "size 640x480: built, 14835 bytes, 12 items, pictures 1359 KB decoded",
+   "size 720x480: built, 16132 bytes, 12 items, pictures 1720 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "9a7c321cfc135c8ee474b943b1df3e91c01bf552225fda9c56b8c7d3480ac099",
-   "720x480.pack": "763b9056392d9215b556fdc2566a9566864b515c71f1c98f7009447eb6fa02fa"
+   "640x480.pack": "c1b4a592036a43c8cc8065bdda0e0afa2f3e7dffa91730bf03d1dd118f01bbb8",
+   "720x480.pack": "da0cf25a266f2ba59ce1edab95805e2cc6d8fd355962147a1003955c10ae65bd"
   }
  },
  "format3": {
@@ -112,12 +112,12 @@
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "warning: no icon for: GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS _settings (the fallback is drawn)",
    "size 640x480: refused: layout at Text size Normal, language en: home.name reaches home.count",
-   "size 720x480: built, 113194 bytes, 4 items, pictures 184 KB decoded",
+   "size 720x480: built, 113206 bytes, 4 items, pictures 184 KB decoded",
    "note: 1 of 2 sizes refused (those show Hangar)",
    "result: built"
   ],
   "packs": {
-   "720x480.pack": "03e8556fbf7e58ba4af41c9f726cd4669ddd46607966886c18b7ea7a4173687e"
+   "720x480.pack": "4a386650970f2ec174430b2954b73e825a11edbc711e7ed8ca5dd6664e340c6b"
   }
  },
  "layout-strict": {
@@ -136,13 +136,13 @@
    "ppthemec 1: mint",
    "warning: no theme.author",
    "warning: readability: line 505e5a on background 0f1f1a is 2.51:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 1574 bytes, 2 items, pictures 0 KB decoded",
-   "size 720x480: built, 1574 bytes, 2 items, pictures 0 KB decoded",
+   "size 640x480: built, 1586 bytes, 2 items, pictures 0 KB decoded",
+   "size 720x480: built, 1586 bytes, 2 items, pictures 0 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "302848f697b9f249f37fa9004d8da1ce44bd91b58c204b49322bd3b34c06f927",
-   "720x480.pack": "7f1deac9040e3078da7d93ba8eeef73a3d17c755186447f7aeb1b4cfdbf3b189"
+   "640x480.pack": "858adf591c10cff7efe7505a773ba8613d10e0fb975bd455d1692bfa4b266583",
+   "720x480.pack": "df4d46027b33251c9046546b7ecb193a59784518399fe8529eda11106bf8433d"
   }
  },
  "mint-strict": {
@@ -162,15 +162,15 @@
    "ppthemec 1: row",
    "warning: readability: line b1a99b on background f1e7d4 is 1.90:1 (3:1 advised for scroll bars)",
    "warning: no icon for: _settings (the fallback is drawn)",
-   "size 640x480: built, 78765 bytes, 11 items, pictures 1570 KB decoded",
-   "size 720x480: built, 79369 bytes, 11 items, pictures 1720 KB decoded",
-   "size 720x720: built, 76401 bytes, 10 items, pictures 829 KB decoded",
+   "size 640x480: built, 78777 bytes, 11 items, pictures 1570 KB decoded",
+   "size 720x480: built, 79381 bytes, 11 items, pictures 1720 KB decoded",
+   "size 720x720: built, 76413 bytes, 10 items, pictures 829 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "8c6ab108b09284b46fde967c3d4339539c3f7ab2b60e73fb128c3cba59cfb464",
-   "720x480.pack": "a85889770786197f718981f948084bbb7a3f6eede73f1d7788c2008c55609e60",
-   "720x720.pack": "a832c52927503e502286868df95c07b837588affdcb09b039100e110c73f8e23"
+   "640x480.pack": "f9b51bbda67b22479be8dc473e2719489af49d502401b75490c3619fd6d525d3",
+   "720x480.pack": "6fa46e520d645896fd7866b2956d343446080670e6ca140b83f015833b71673b",
+   "720x720.pack": "3ca82143b113462bd5c634cee4ee23b44191b1b2ded54de464d72823c1f8e1c1"
   }
  },
  "row-strings": {
@@ -205,13 +205,13 @@
    "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "warning: theme.txt:28: shelf.slot.plugged: picture art/missing-slot.png missing (not used)",
-   "size 640x480: built, 14341 bytes, 12 items, pictures 1015 KB decoded",
-   "size 720x480: built, 15316 bytes, 12 items, pictures 1284 KB decoded",
+   "size 640x480: built, 14353 bytes, 12 items, pictures 1015 KB decoded",
+   "size 720x480: built, 15328 bytes, 12 items, pictures 1284 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "d130ab0e603c96941eff049754d47e36c318e995d127da257e473d7a1fe471aa",
-   "720x480.pack": "fec27420cd12c2f7272cdaa2782764351050e484cc646bb225addbd1f7384479"
+   "640x480.pack": "e81215ac2ac70c8bca9064b8b0669d6c7f466c01b21d8d51cafdba4e09a33567",
+   "720x480.pack": "3833fac90a08a3662134b20df6a2c3abcdef345268002830f62bd256395495ed"
   }
  },
  "shelf-box": {
@@ -220,13 +220,13 @@
    "ppthemec 1: shelf-box",
    "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 10979 bytes, 7 items, pictures 390 KB decoded",
-   "size 720x480: built, 10961 bytes, 7 items, pictures 401 KB decoded",
+   "size 640x480: built, 10991 bytes, 7 items, pictures 390 KB decoded",
+   "size 720x480: built, 10973 bytes, 7 items, pictures 401 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "6a1e70045abffe78416c2301232ea3f4778e60c669c58154d78de7e55c1cc9e5",
-   "720x480.pack": "d2c134d02efc750f09676f83a9a1d153f8ec7dcca2b78751edc5c59861de2bc4"
+   "640x480.pack": "8a21c40b954e977d870a8da52bd1ebf79ab86089c4627cbe0fe6d6474be1e83f",
+   "720x480.pack": "2d37bca9870acf6db25a70a1031bf54e888c57efaeb206d2d9cbccd8f535ce4b"
   }
  },
  "shelf-default": {
@@ -234,13 +234,13 @@
   "report": [
    "ppthemec 1: shelf-default",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 11602 bytes, 7 items, pictures 643 KB decoded",
-   "size 720x480: built, 11912 bytes, 7 items, pictures 814 KB decoded",
+   "size 640x480: built, 11614 bytes, 7 items, pictures 643 KB decoded",
+   "size 720x480: built, 11924 bytes, 7 items, pictures 814 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "a549d04305f8b23eb54fc550911d1debc0ca53584ef303edb38554d1cdb4a978",
-   "720x480.pack": "ccd0e82c8a78a87c752975ee98e01761d36c34118ec111d4556c4dc1ac5522a1"
+   "640x480.pack": "0bb250d1b79c797ecac95f2b53cc014c78ece22e35649a7dcb8836ae432675f7",
+   "720x480.pack": "c6351c856c486984d275b3ec0fb1b6bbf2b927e92872d025b45974e74b83cabe"
   }
  },
  "shelf-default-strict": {
@@ -248,13 +248,13 @@
   "report": [
    "ppthemec 1: shelf-default",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 11602 bytes, 7 items, pictures 643 KB decoded",
-   "size 720x480: built, 11912 bytes, 7 items, pictures 814 KB decoded",
+   "size 640x480: built, 11614 bytes, 7 items, pictures 643 KB decoded",
+   "size 720x480: built, 11924 bytes, 7 items, pictures 814 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "a549d04305f8b23eb54fc550911d1debc0ca53584ef303edb38554d1cdb4a978",
-   "720x480.pack": "ccd0e82c8a78a87c752975ee98e01761d36c34118ec111d4556c4dc1ac5522a1"
+   "640x480.pack": "0bb250d1b79c797ecac95f2b53cc014c78ece22e35649a7dcb8836ae432675f7",
+   "720x480.pack": "c6351c856c486984d275b3ec0fb1b6bbf2b927e92872d025b45974e74b83cabe"
   }
  },
  "shelf-flip": {
@@ -266,13 +266,13 @@
    "warning: theme.txt:18: frame.N64.flip.edge = wobbly: not one of its words (the default is used)",
    "warning: theme.txt:19: frame.N64.flip.recess = 70 4 44 0.3: y0 x1 y1 inside the frame picture, then a share of the thickness 0..1 (the default is used)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9610 bytes, 7 items, pictures 382 KB decoded",
-   "size 720x480: built, 9610 bytes, 7 items, pictures 382 KB decoded",
+   "size 640x480: built, 9622 bytes, 7 items, pictures 382 KB decoded",
+   "size 720x480: built, 9622 bytes, 7 items, pictures 382 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "49f20b43f33955428c5179daf66bc0345a9683c2370546ba33a0ba6665262e68",
-   "720x480.pack": "701ae054e4f52c5112f3aab9b0a2dfce405f4c41692255fc5873cfd4237f426b"
+   "640x480.pack": "2e935f6bbb78aa827d0ef0f65bdd9e31a107a2dff57e2b7e568667243258d72b",
+   "720x480.pack": "41d3ba6e07a4bd3c75990035ecaf8cb42c0bf9f0bf7c20dc8bc7f1e17e9b8e3d"
   }
  },
  "shelf-layout": {
@@ -283,12 +283,12 @@
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "size 640x480: refused: Shelf: the selected cart of GBA leaves no room for a side cart",
    "size 720x480: refused: Shelf at Text size Normal: the name and place reach the footer",
-   "size 720x720: built, 10362 bytes, 4 items, pictures 452 KB decoded",
+   "size 720x720: built, 10374 bytes, 4 items, pictures 452 KB decoded",
    "note: 2 of 3 sizes refused (those show Hangar)",
    "result: built"
   ],
   "packs": {
-   "720x720.pack": "905570c683174d5158500213e325e8aa49e7dccbf5a5eb36123106b62cc20372"
+   "720x720.pack": "f90b2dcef9313c1a832aa3295fdd61d139d649f6aa86aa303df20b65644d1c08"
   }
  },
  "shelf-mask": {
@@ -298,13 +298,13 @@
    "warning: theme.txt:15: frame.SNES.mask without a usable frame.SNES.picture (ignored)",
    "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9703 bytes, 10 items, pictures 146 KB decoded",
-   "size 720x480: built, 9703 bytes, 10 items, pictures 146 KB decoded",
+   "size 640x480: built, 9715 bytes, 10 items, pictures 146 KB decoded",
+   "size 720x480: built, 9715 bytes, 10 items, pictures 146 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "249e90b27b6a41143d0acadaf11bae1a036de087b8ae63cffe6cdb061525006b",
-   "720x480.pack": "457a7f418306827ad8fbf86059722875ba97e89a1850737c79380f6add9d67b4"
+   "640x480.pack": "26a0e0307f7d833c1ae93a49e1e7e46e2a587a7ca9cd330440b85e5e8f5265d8",
+   "720x480.pack": "1e7e33f94e95aceb4a47ea745a2b2a3f2f3eb22c695c8c3eb20e64127dfe3e8a"
   }
  },
  "shelf-mask-no-flip": {
@@ -314,13 +314,13 @@
    "warning: theme.txt:15: frame.SNES.mask without a usable frame.SNES.picture (ignored)",
    "warning: theme.txt:14: frame.N64.mask: 40x40, not the frame picture's 64x64 (ignored)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9703 bytes, 10 items, pictures 146 KB decoded",
-   "size 720x480: built, 9703 bytes, 10 items, pictures 146 KB decoded",
+   "size 640x480: built, 9715 bytes, 10 items, pictures 146 KB decoded",
+   "size 720x480: built, 9715 bytes, 10 items, pictures 146 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "249e90b27b6a41143d0acadaf11bae1a036de087b8ae63cffe6cdb061525006b",
-   "720x480.pack": "457a7f418306827ad8fbf86059722875ba97e89a1850737c79380f6add9d67b4"
+   "640x480.pack": "26a0e0307f7d833c1ae93a49e1e7e46e2a587a7ca9cd330440b85e5e8f5265d8",
+   "720x480.pack": "1e7e33f94e95aceb4a47ea745a2b2a3f2f3eb22c695c8c3eb20e64127dfe3e8a"
   }
  },
  "shelf-plain": {
@@ -329,13 +329,13 @@
    "ppthemec 1: shelf-plain",
    "warning: Shelf: no frame or shape for: GBA GBC GB SGB NES SNES N64 MD SMS GG SG1000 SEGACD 32X DC PS PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 8056 bytes, 3 items, pictures 0 KB decoded",
-   "size 720x480: built, 8056 bytes, 3 items, pictures 0 KB decoded",
+   "size 640x480: built, 8068 bytes, 3 items, pictures 0 KB decoded",
+   "size 720x480: built, 8068 bytes, 3 items, pictures 0 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "12dcf0f1d53f3f473f57f61a0d6eebe34a6e0c799b5953851c564d4e42383f65",
-   "720x480.pack": "486a8b89012dae9b7575bc35359f197147e1e1a003069659a8cb150b26d70547"
+   "640x480.pack": "a4fb1b36bfc741afc955eb591924398aa6a43e390a9973cc3f1bcbedb881f4db",
+   "720x480.pack": "91cddcb1df51c83d5e82c498da87981059e457202c815363083c692b423d0a56"
   }
  },
  "shelf-plain-strict": {
@@ -357,13 +357,13 @@
    "warning: theme.txt:26: frame.DC.label.text = orange: auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) (the default is used)",
    "warning: theme.txt:20: frame.GB.label.radius = 200: more than half the cover rectangle (40 is used)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 14821 bytes, 8 items, pictures 412 KB decoded",
-   "size 720x480: built, 14821 bytes, 8 items, pictures 412 KB decoded",
+   "size 640x480: built, 14833 bytes, 8 items, pictures 412 KB decoded",
+   "size 720x480: built, 14833 bytes, 8 items, pictures 412 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "7491ce4d361f1e9817c268f10fd5ee1a444693eb8d1abfa8fe236a7b371b6d14",
-   "720x480.pack": "3f04a0d4036609e03ab8ffd68f8b11ec8c95ece827ef2fdfbc2142434aec26d6"
+   "640x480.pack": "9b30d6dc02888a346b079a7205ff0e07d9301c9e1262cd084f0a0124b34d23b8",
+   "720x480.pack": "8117af985a27643410abb0e7400ccb1398f08b9530580eda9eee06c181e2a3de"
   }
  },
  "shelf-slot": {
@@ -375,12 +375,12 @@
    "size 640x480: refused: Shelf at Text size Normal: the slot reaches the title bar",
    "size 720x480: refused: Shelf at Text size Normal: the slot reaches the name and place",
    "size 720x540: refused: Shelf at Text size Normal: the slot reaches the footer",
-   "size 720x720: built, 10189 bytes, 6 items, pictures 392 KB decoded",
+   "size 720x720: built, 10201 bytes, 6 items, pictures 392 KB decoded",
    "note: 3 of 4 sizes refused (those show Hangar)",
    "result: built"
   ],
   "packs": {
-   "720x720.pack": "635146b7d8c8d7534e07ddcb0df290aa37cf3ec45bfc225374844154dd05ca0e"
+   "720x720.pack": "b1bae5fb0be5b1c96f1991cc7d4a488b74f73afa3c04464e6e1406d7e5d80fd0"
   }
  },
  "shelf-source": {
@@ -389,13 +389,13 @@
    "ppthemec 1: shelf-source",
    "warning: theme.txt:14: frame.N64.source = cover: label, boxart or both, in order of preference (the default is used)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 9505 bytes, 5 items, pictures 122 KB decoded",
-   "size 720x480: built, 9505 bytes, 5 items, pictures 122 KB decoded",
+   "size 640x480: built, 9517 bytes, 5 items, pictures 122 KB decoded",
+   "size 720x480: built, 9517 bytes, 5 items, pictures 122 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "7aed04242703d49166a61884f60f37a5d150bad4bee595fba67e18dfca724878",
-   "720x480.pack": "22f68f9d931ef26ee08453a34a81e9686b6b0b90fb929b9b4a2098488a5c34a4"
+   "640x480.pack": "8aabe3e59597f9a3ddfa78654694ff7277b11f0a749be00a2ce7d44040e00ddf",
+   "720x480.pack": "dc547e591db5b952a084bfac4eaf4ecb2fa645d3b70f6b31c2fc63d32162e22a"
   }
  },
  "shelf-tint": {
@@ -405,13 +405,13 @@
    "warning: theme.txt:15: frame.GB.tint = gold: a colour rrggbb (the frame is not tinted) (the default is used)",
    "warning: theme.txt:16: frame.SNES.tint without a usable frame.SNES.picture (ignored)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
-   "size 640x480: built, 8880 bytes, 8 items, pictures 108 KB decoded",
-   "size 720x480: built, 8880 bytes, 8 items, pictures 108 KB decoded",
+   "size 640x480: built, 8892 bytes, 8 items, pictures 108 KB decoded",
+   "size 720x480: built, 8892 bytes, 8 items, pictures 108 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "36b207d595bf99ed8054f20ef304130d059bc27fbb270b7ec425a34dccf49d36",
-   "720x480.pack": "0900c4874509f8c05075a39f17223a6328739c9cab9510efd66c7a719526af7b"
+   "640x480.pack": "b39e3415f6bf1afccef11062ce416cf8462d517c5cd68f022fe6c61162656015",
+   "720x480.pack": "059782d8bb9d4b602a9c441bf27021c26de406edc5f58a99627f5091b62f60ad"
   }
  },
  "text-items": {
@@ -420,13 +420,13 @@
    "ppthemec 1: text-items",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "warning: no icon for: _settings (the fallback is drawn)",
-   "size 640x480: built, 254954 bytes, 10 items, pictures 593 KB decoded",
-   "size 720x480: built, 254919 bytes, 10 items, pictures 652 KB decoded",
+   "size 640x480: built, 254966 bytes, 10 items, pictures 593 KB decoded",
+   "size 720x480: built, 254931 bytes, 10 items, pictures 652 KB decoded",
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "9eb462e14ffba022c3fb5f3b8e655821a5730851fe3657dc8cebb0449c5c3a2e",
-   "720x480.pack": "8217c38257a9877c4256249be6c46fd32aab73181de515ebbfa00d5d42a47a00"
+   "640x480.pack": "783b7848fb0588204f55c0a71f9d7536d2a896b2cded04ce96876201769fd4a9",
+   "720x480.pack": "28b475c8c961886d03384174b089d61b8b89bda00dfa48fcf4f3687673f457e7"
   }
  },
  "unreadable": {

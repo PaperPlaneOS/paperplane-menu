@@ -2700,22 +2700,25 @@ CJK_SYNOPSIS = ("《塞尔达传说：缩小帽》是任天堂与卡普空合作
 
 
 def preview_card(c):
-    """A system with a gamelist (Roms/GBA/gamelist.xml): a game with box art, five stars' half steps and a long
-    synopsis; one with a short synopsis and half a star; one with nothing at all; one with a synopsis only, in
-    Chinese; a folder."""
+    """A system with a gamelist (Roms/GBA/gamelist.xml): a game with box art, a year, five stars' half steps and a long
+    synopsis; one with a rating only; one with a year only; one with a short synopsis, a year and half a star; one
+    with nothing at all; one with a year and a synopsis, in Chinese; a folder."""
     few_systems(c, gba=False)
     gba = os.path.join(c.games, "Roms", "GBA")
-    for n in ("Advance Wars", "Kirby", "Metroid Fusion", "No Data", "Zelda - The Minish Cap"):
+    for n in ("Advance Wars", "Golden Sun", "Kirby", "Metroid Fusion", "No Data", "Zelda - The Minish Cap"):
         write(os.path.join(gba, n + ".gba"), b"")
     write(os.path.join(gba, "Hacks", "Fire Red Omega.gba"), b"")
     write(os.path.join(gba, "boxart", "Metroid Fusion.png"), cover_png(240, 340, 3))
     write(os.path.join(gba, "boxart", "No Data.png"), cover_png(240, 240, 5))
     xml = ['<?xml version="1.0"?>', "<gameList>"]
-    for path, rating, desc in (("./Metroid Fusion.gba", "0.9", LONG_SYNOPSIS), ("./Kirby.gba", "0.12", "A pink hero."),
-                               ("./Advance Wars.gba", "0.5", ""), ("./Zelda - The Minish Cap.gba", "", CJK_SYNOPSIS),
-                               ("./Hacks/Fire Red Omega.gba", "1", "A hack.")):
-        xml.append("<game><path>%s</path>%s%s</game>" % (
+    for path, rating, date, desc in (("./Metroid Fusion.gba", "0.9", "20021117T000000", LONG_SYNOPSIS),
+                                     ("./Kirby.gba", "0.12", "20021025T000000", "A pink hero."),
+                                     ("./Advance Wars.gba", "0.5", "", ""), ("./Golden Sun.gba", "", "20010801T000000", ""),
+                                     ("./Zelda - The Minish Cap.gba", "", "20041104T000000", CJK_SYNOPSIS),
+                                     ("./Hacks/Fire Red Omega.gba", "1", "not-a-date-time", "A hack.")):
+        xml.append("<game><path>%s</path>%s%s%s</game>" % (
             path, "<rating>%s</rating>" % rating if rating else "",
+            "<releasedate>%s</releasedate>" % date if date else "",
             "<desc>%s</desc>" % desc.replace("&", "&amp;").replace("<", "&lt;") if desc else ""))
     xml.append("</gameList>")
     write(os.path.join(gba, "gamelist.xml"), "\n".join(xml) + "\n")
@@ -2724,22 +2727,22 @@ def preview_card(c):
 
 @scene("preview")
 def _preview(c):
-    """List + preview after Art Book Next: the box art in the top half, the rating's stars and the synopsis under it,
-    on the screen's background. The synopsis 3 s into its scroll (after its 2 s wait)."""
+    """List + preview after Art Book Next: the box art in the top half, the year and the rating's stars on a row under
+    it, then the synopsis, on the screen's background. The synopsis 3 s into its scroll (after its 2 s wait)."""
     preview_card(c)
     c.env["PP_FAKE_SYNOPSIS_MS"] = "5000"
-    # Rows: Hacks/, Advance Wars, Kirby, Metroid Fusion, No Data, Zelda - The Minish Cap.
+    # Rows: Hacks/, Advance Wars, Golden Sun, Kirby, Metroid Fusion, No Data, Zelda - The Minish Cap.
     return (OPEN + "press A\nwait\nwaitinfo\nsnap folder\npress DOWN\nwaitinfo\nsnap rating-only\npress DOWN\nwaitinfo\n"
-            "snap half-star\npress DOWN\nwaitart\nwaitinfo\nsnap full\npress DOWN\nwaitart\nwaitinfo\nsnap no-data\n"
-            "press DOWN\nwaitinfo\nsnap cjk\npress UP\npress UP\npress UP\npress UP\npress UP\npress A\nwait\nwaitinfo\n"
-            "snap in-folder\nquit\n")
+            "snap year-only\npress DOWN\nwaitinfo\nsnap half-star\npress DOWN\nwaitart\nwaitinfo\nsnap full\npress DOWN\n"
+            "waitart\nwaitinfo\nsnap no-data\npress DOWN\nwaitinfo\nsnap cjk\n" + "press UP\n" * 6 + "press A\nwait\n"
+            "waitinfo\nsnap in-folder\nquit\n")
 
 
 @scene("preview-rest")
 def _preview_rest(c):
     """The same at rest: the synopsis before it scrolls, from its first line."""
     preview_card(c)
-    return (OPEN + "press A\nwait\npress DOWN\npress DOWN\npress DOWN\nwaitart\nwaitinfo\nsnap full\nquit\n")
+    return (OPEN + "press A\nwait\n" + "press DOWN\n" * 4 + "waitart\nwaitinfo\nsnap full\nquit\n")
 
 
 def _preview_themed(theme):
@@ -2748,7 +2751,7 @@ def _preview_themed(theme):
         nothing."""
         preview_card(c)
         c.settings(f"theme={theme}\n")
-        return (THEME_OPEN + "press A\nwait\nwaittheme\npress DOWN\npress DOWN\npress DOWN\nwaitart\nwaitinfo\nsnap full\n"
+        return (THEME_OPEN + "press A\nwait\nwaittheme\n" + "press DOWN\n" * 4 + "waitart\nwaitinfo\nsnap full\n"
                 "press DOWN\nwaitart\nwaitinfo\nsnap no-data\nquit\n")
     return fn
 
