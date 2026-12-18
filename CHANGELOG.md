@@ -17,6 +17,9 @@ Unreleased.
   button sounds' device) are written too. MAC addresses in BlueZ's object paths are masked.
 
 ### Changed
+- **Diagnostic logs:** until the person chooses, the setting follows the update channel: On with Beta, Off with Stable,
+  and a change of channel applies at once. Settings shows what is in force; a choice is saved as `diag_logs=on|off`
+  and wins over the channel. An older `diagnostic_logs` line is not read (every save wrote it, so it was no choice).
 - **Log number:** the menu's `boot-<n>.txt` and PaperPlane's records of the same boot (`system-<n>.txt`, all in
   GAMES's `PaperPlane/logs`) share one number, kept on tmpfs for the boot: whichever needs it first takes it from
   `boot_count.txt`, and a menu started again in the same boot goes on with its file.

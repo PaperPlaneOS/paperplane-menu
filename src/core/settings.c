@@ -52,7 +52,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->game_switcher = 1;
 	s->button_sounds = 1;
 	s->psp_emulator = PSP_STANDALONE;
-	s->diag_logs = 0;
+	s->diag_choice = -1;
 	s->language = PP_LANG_EN;
 	s->screensaver_s = 120;
 	s->screensaver_sound = 0;
@@ -241,9 +241,9 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "button_sounds")) {
 		int b = on_off(v);
 		if (b >= 0) s->button_sounds = b;
-	} else if (!strcmp(k, "diagnostic_logs")) {
+	} else if (!strcmp(k, "diag_logs")) {
 		int b = on_off(v);
-		if (b >= 0) s->diag_logs = b;
+		if (b >= 0) s->diag_choice = b;
 	} else if (!strcmp(k, "psp_emulator")) {
 		if (is_word(v, "retroarch")) s->psp_emulator = PSP_RETROARCH;
 		else if (is_word(v, "standalone")) s->psp_emulator = PSP_STANDALONE;
@@ -297,7 +297,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
-		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\ndiagnostic_logs=%s\nlanguage=%s\nscreensaver_s=%d\n"
+		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%slanguage=%s\nscreensaver_s=%d\n"
 		"screensaver_sound=%d\ngame_list=%s\nbt_volume=%d\nupdate_channel=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
@@ -306,7 +306,9 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		bg >= 0 && bg < PP_BG_COUNT ? pp_palettes[bg].key : "theme", ac >= 0 && ac < PP_ACCENT_COUNT ? pp_accents[ac].key : "theme",
 		font >= 0 && font < PP_FONT_COUNT ? pp_font_infos[font].word : "theme", s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
-		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch", s->diag_logs ? "on" : "off",
+		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch",
+		s->diag_choice >= 0 ? "diag_logs=" : "", s->diag_choice < 0 ? "" : s->diag_choice ? "on" : "off",
+		s->diag_choice >= 0 ? "\n" : "",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
 		s->screensaver_sound, s->game_list == PP_GAME_LIST_FLIP ? "flip" : "theme", s->bt_volume,
 		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable");
@@ -483,7 +485,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 		if (s->screensaver_s) duration(s->screensaver_s, out, len);
 		else snprintf(out, len, "%s", T("Off"));
 		break;
-	case SET_DIAG_LOGS: snprintf(out, len, "%s", s->diag_logs ? T("On") : T("Off")); break;
+	case SET_DIAG_LOGS: snprintf(out, len, "%s", pp_settings_diag_on(s) ? T("On") : T("Off")); break;
 	case SET_UPDATE_CHANNEL: snprintf(out, len, "%s", s->update_channel == PP_UPDATE_BETA ? T("Beta") : T("Stable")); break;
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
@@ -574,7 +576,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_SCREENSAVER_SOUND: return step_range(&s->screensaver_sound, 0, PP_SAVER_SOUND_MAX, 1, dir);
 	case SET_SCREENSAVER: /* Off (0) first, as Power off delay's Never */
 		return step_list(&s->screensaver_s, g_screensaver_steps, NSTEPS(g_screensaver_steps), -1, dir);
-	case SET_DIAG_LOGS: s->diag_logs = !s->diag_logs; return 1;
+	case SET_DIAG_LOGS: s->diag_choice = !pp_settings_diag_on(s); return 1; /* the other of what is shown, chosen */
 	case SET_UPDATE_CHANNEL:
 		s->update_channel = s->update_channel == PP_UPDATE_BETA ? PP_UPDATE_STABLE : PP_UPDATE_BETA;
 		return 1;

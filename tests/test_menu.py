@@ -632,7 +632,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -763,7 +763,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -2169,7 +2169,7 @@ class TestScreensaver(Base):
 
     def test_screen_off_counts_from_its_start(self):
         self.clip("Advance Wars")
-        settings_file(self.games, "screensaver_s=10\nscreen_off_s=15\nsleep_after_s=900\ndiagnostic_logs=on\n")
+        settings_file(self.games, "screensaver_s=10\nscreen_off_s=15\nsleep_after_s=900\ndiag_logs=on\n")
         r = self.go("waitall\npress B\nidle 9\nidle 1\nwaitlog screensaver_start\nwaitclip\nidle 14\nidle 1\n"
                     "waitlog screen_off after_s=15\npress B\nsnap woke\nwaitlog screen_on reason=key\nquit\n", timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2463,7 +2463,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
         # Hangar's green.
@@ -2502,7 +2502,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2514,7 +2514,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2526,7 +2526,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -4439,7 +4439,7 @@ class TestDiagLogs(Base):
 
     @linux(LINUX_FS)
     def test_on_the_run_file_and_each_game_s_logs(self):
-        self.settings("diagnostic_logs=on\n")
+        self.settings("diag_logs=on\n")
         # The worker copies the second game's log after menu_back: waited for, not left to the 300 ms.
         r = self.go(self.GAMES.replace("sleep 300\n", "waitlog diag_game_log emulator=retroarch game=2\nsleep 300\n"))
         with open(self.diag) as fh:
@@ -4478,14 +4478,14 @@ class TestDiagLogs(Base):
         with open(self.diag) as fh:
             self.assertEqual(fh.read(), "1\n")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertIn("\ndiagnostic_logs=on\n", fh.read())
+            self.assertIn("\ndiag_logs=on\n", fh.read())
         self.assertNotEqual(self.pixels("off"), self.pixels("on"))
         self.keep("off", "80-diag-logs-off")
         self.keep("on", "81-diag-logs-on")
 
     @linux(LINUX_FS)
     def test_turned_off_the_run_file_goes_and_games_are_not_kept(self):
-        self.settings("diagnostic_logs=on\n")
+        self.settings("diag_logs=on\n")
         general = [k for k in rows_with(V4_SETTINGS)[1:]]
         down = "press DOWN\n" * general[:general.index("tab-appearance")].index("diag-logs")
         r = self.go("waitall\nwaitlog diag_logs on=1\npress START\nwaitlog host settings_rows\n" + down + "press RIGHT\n"
@@ -4503,7 +4503,7 @@ class TestDiagLogs(Base):
         sleep = "waitall\npress POWER\nwaitlog sleep_wake\nwaitlog kernel_file why=wake\nquit\n"
         for on in (False, True):
             if on:
-                self.settings("diagnostic_logs=on\n")
+                self.settings("diag_logs=on\n")
             r = self.go(sleep if on else sleep.replace("waitlog kernel_file why=wake\n", ""),
                         env={"PP_FAKE_SLEEP": "1"})
             enter = next(l for l in r.stdout.splitlines() if " sleep_enter " in l)
@@ -4520,8 +4520,34 @@ class TestDiagLogs(Base):
             self.assertLess(ev.index("kernel_filewhy=sleep"), ev.index("sleep_woke"))
             self.assertLess(ev.index("sleep_woke"), ev.index("kernel_filewhy=wake"))
 
+    def test_with_no_choice_it_follows_the_update_channel(self):
+        """No choice yet (no diag_logs line; an older file's diagnostic_logs line is not read): On with the Beta update
+        channel, Off with Stable; a choice wins over either. No line is written until the person chooses."""
+        for text, on in (("", False), ("update_channel=beta\n", True), ("update_channel=beta\ndiagnostic_logs=off\n", True),
+                         ("update_channel=stable\ndiag_logs=on\n", True), ("update_channel=beta\ndiag_logs=off\n", False)):
+            self.settings(text)
+            if os.path.exists(self.diag):
+                os.remove(self.diag)
+            r = self.go("waitall\nwaitworker\nquit\n")
+            self.assertEqual(os.path.exists(self.diag), on, text)
+            self.assertEqual(" diag_logs on=1\n" in r.stdout, on, text)
+            self.assertEqual(self.logger_calls(), [], "the start leaves the record to PaperPlane's settled timer")
+
+    def test_the_row_shows_what_is_in_force(self):
+        """The Diagnostic logs row shows On or Off as in force: with no choice and Beta, On; Right then chooses Off."""
+        self.settings("update_channel=beta\n")
+        general = [k for k in rows_with(V4_SETTINGS)[1:]]
+        down = "press DOWN\n" * general[:general.index("tab-appearance")].index("diag-logs")
+        r = self.go("waitall\nwaitlog diag_logs on=1\npress START\nwaitlog host settings_rows\n" + down + "snap beta\n"
+                    "press RIGHT\nwaitlog diag_logs on=0\nwaitlog settings_saved\nsnap off\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(self.pixels("beta"), self.pixels("off"))
+        with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+            self.assertIn("\ndiag_logs=off\n", fh.read())
+        self.assertFalse(os.path.exists(self.diag))
+
     def test_a_test_boot_ignores_it(self):
-        self.settings("diagnostic_logs=on\n")
+        self.settings("diag_logs=on\n")
         r = self.go(self.GAMES, env={"pp_testlog": "1"})
         self.assertFalse(os.path.exists(self.diag))
         self.assertEqual(self.logger_calls(), [])
@@ -6936,6 +6962,41 @@ class TestUpdateOnline(WifiCase):
             self.assertIn("\nupdate_channel=stable\n", fh.read())
         self.assertIn("update_title_host Update\n", r.stdout)
         self.assertEqual(self.calls()[1], ["online", "--channel", "stable", g])
+
+    def test_the_channel_changed_with_no_choice_turns_diagnostic_logs_on_or_off_at_once(self):
+        """Settings > Diagnostic logs with no choice follows the channel (settings.h pp_settings_diag_on): Beta turns it
+        on at once (its run file, PaperPlane's logger woken for the record now), Stable off; nothing of it is saved.
+        With a choice the channel changes nothing."""
+        lib = os.path.join(self.tmp, "lib")
+        os.makedirs(lib)
+        exec_cache.install(os.path.join(lib, "logger.sh"), '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/logger-calls"\n')
+        env = {"PAPERPLANE_LIB": lib}
+        diag, calls = os.path.join(self.run_dir, "diag"), os.path.join(self.run_dir, "logger-calls")
+        settings = os.path.join(self.games, "PaperPlane", "settings.txt")
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress RIGHT\nwaitlog diag_logs on=1\n"
+                    "waitlog settings_saved\nrun test -f " + diag + "\npress UP\nsnap diag-on\npress DOWN\npress LEFT\n"
+                    "waitlog diag_logs on=0\nwaitlog settings_saved\npress UP\nsnap diag-off\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertRegex(r.stdout, r" diag_logs on=1 wake_rc=0\n")
+        with open(calls) as fh:
+            self.assertEqual(fh.read(), "wake diag\n")
+        self.assertFalse(os.path.exists(diag))
+        self.assertNotEqual(self.pixels("diag-on"), self.pixels("diag-off"), "the Diagnostic logs row shows it")
+        with open(settings) as fh:
+            saved = fh.read()
+        self.assertIn("\nupdate_channel=stable\n", saved)
+        self.assertNotIn("diag", saved)
+        # Chosen off: Beta leaves it off.
+        with open(settings, "w") as fh:
+            fh.write("diag_logs=off\n")
+        r = self.go("waitall\npress START\npress UP\npress UP\npress UP\npress RIGHT\nwaitlog settings_saved\nquit\n",
+                    env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn(" diag_logs on=", r.stdout)
+        with open(settings) as fh:
+            saved = fh.read()
+        self.assertIn("\ndiag_logs=off\n", saved)
+        self.assertIn("\nupdate_channel=beta\n", saved)
 
     def test_beta_counts_only_where_the_check_can_run(self):
         """A settings file with Beta on an image without curl: no Update channel row, the title Update."""

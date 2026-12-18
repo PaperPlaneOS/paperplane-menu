@@ -905,7 +905,10 @@ static void apply_setting(enum pp_setting_id id)
 	case SET_FONT: case SET_THEME: /* the next frame, drawn whole, in the font (a new theme: Font is at Theme) */
 		pp_fonts_select(pp_ui_body_font());
 		break;
-	case SET_DIAG_LOGS: pp_worker_diag_logs(g_set.diag_logs); break;
+	case SET_DIAG_LOGS: pp_worker_diag_logs(pp_settings_diag_on(&g_set)); break;
+	case SET_UPDATE_CHANNEL: /* without a choice, Diagnostic logs follows the channel, at once */
+		if (g_set.diag_choice < 0) pp_worker_diag_logs(pp_settings_diag_on(&g_set));
+		break;
 	case SET_LANGUAGE: /* at once: the catalogue, the layout's text rules (Settings a step smaller), the clock's words */
 		pp_lang_use(g_set.language);
 		pp_ui_language_changed();

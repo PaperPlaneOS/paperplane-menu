@@ -34,7 +34,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "diagnostic_logs=off\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n");
+	               "language=en\nscreensaver_s=120\nscreensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -267,7 +267,7 @@ void test_settings_view_accent(void)
 	int n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
-	                               "button_sounds=on\npsp_emulator=standalone\ndiagnostic_logs=off\nlanguage=en\nscreensaver_s=120\n"
+	                               "button_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\n"
 	                               "screensaver_sound=0\ngame_list=theme\nbt_volume=10\nupdate_channel=stable\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
@@ -592,37 +592,56 @@ void test_settings_button_sounds(void)
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, -1)); CHECK_EQ(s.button_sounds, 0);
 }
 
-/* Settings > Diagnostic logs (diag_logs.h): Off by default and for a file without the line; on and off kept through a
- * write and a read, a word that is neither leaves it; Left and Right flip it, "On" and "Off" as shown. */
+/* Settings > Diagnostic logs (diag_logs.h): no choice by default and for a file without the line (an older file's
+ * diagnostic_logs line is not read, and goes at the next save); then it follows the update channel, Off with Stable and
+ * On with Beta, and no line is written. A choice (diag_logs=on|off) wins over the channel and is kept through a write
+ * and a read; a word that is neither leaves it. Left and Right make the other of what is shown the choice. */
 void test_settings_diag_logs(void)
 {
 	struct pp_settings s, t;
 	char buf[512], v[64];
 	pp_settings_defaults(&s);
-	CHECK_EQ(s.diag_logs, 0);
-	parse(&s, "volume=3\nbutton_sounds=off\npsp_emulator=retroarch\n"); /* a file from before: Off */
-	CHECK_EQ(s.diag_logs, 0);
-	parse(&s, "diagnostic_logs=on\n");
-	CHECK_EQ(s.diag_logs, 1);
-	parse(&s, "diagnostic_logs=yes\n"); /* not a value: left as it was */
-	CHECK_EQ(s.diag_logs, 1);
-	parse(&s, "diagnostic_logs=on \r\n");
-	CHECK_EQ(s.diag_logs, 1);
+	CHECK_EQ(s.diag_choice, -1);
+	CHECK_EQ(pp_settings_diag_on(&s), 0); /* Stable */
+	parse(&s, "volume=3\nbutton_sounds=off\npsp_emulator=retroarch\ndiagnostic_logs=on\n"); /* an older file */
+	CHECK_EQ(s.diag_choice, -1);
+	CHECK_EQ(pp_settings_diag_on(&s), 0);
 	int n = pp_settings_format(&s, buf, sizeof buf);
-	CHECK(n > 0 && strstr(buf, "\npsp_emulator=retroarch\ndiagnostic_logs=on\n"));
+	CHECK(n > 0 && !strstr(buf, "diag") && strstr(buf, "\npsp_emulator=retroarch\nlanguage=en\n"));
+	/* No choice: the channel decides, on the row too. */
+	s.update_channel = PP_UPDATE_BETA;
+	CHECK_EQ(pp_settings_diag_on(&s), 1);
+	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "On");
+	s.update_channel = PP_UPDATE_STABLE;
+	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "Off");
+	/* A choice wins over the channel, either way. */
+	parse(&s, "diag_logs=on\n");
+	CHECK_EQ(s.diag_choice, 1);
+	CHECK_EQ(pp_settings_diag_on(&s), 1);
+	parse(&s, "diag_logs=yes\n"); /* not a value: left as it was */
+	CHECK_EQ(s.diag_choice, 1);
+	parse(&s, "diag_logs=off \r\n");
+	CHECK_EQ(s.diag_choice, 0);
+	s.update_channel = PP_UPDATE_BETA;
+	CHECK_EQ(pp_settings_diag_on(&s), 0);
+	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "Off");
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\npsp_emulator=retroarch\ndiag_logs=off\nlanguage=en\n"));
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
-	parse(&s, "diagnostic_logs=off\n");
-	CHECK_EQ(s.diag_logs, 0);
 	CHECK_STR(pp_setting_label(SET_DIAG_LOGS), "Diagnostic logs");
-	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "Off");
-	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, 1)); CHECK_EQ(s.diag_logs, 1);
+	/* Left or Right: the other of what is shown, as a choice; with no choice on Beta (shown On) that is Off. */
+	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, 1)); CHECK_EQ(s.diag_choice, 1);
 	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "On");
-	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, -1)); CHECK_EQ(s.diag_logs, 0);
+	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, -1)); CHECK_EQ(s.diag_choice, 0);
+	s.diag_choice = -1;
+	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, 1)); CHECK_EQ(s.diag_choice, 0);
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\ndiag_logs=off\n"));
 	/* The longest file still fits the worker's buffer (worker.c save_settings: 512 bytes). */
 	pp_settings_defaults(&s);
-	s.sleep_after_s = 900; s.diag_logs = 1; s.psp_emulator = PSP_RETROARCH;
+	s.sleep_after_s = 900; s.diag_choice = 1; s.psp_emulator = PSP_RETROARCH;
 	s.time_zone = pp_zone_find("America/Argentina/Buenos_Aires") >= 0 ? pp_zone_find("America/Argentina/Buenos_Aires") : s.time_zone;
 	CHECK(pp_settings_format(&s, buf, 512) > 0);
 }

@@ -936,9 +936,9 @@ static void *worker_main(void *arg)
 	 * (PP_CAP_READAHEAD): its thread waits for the GPU's module and for the lists below (this
 	 * thread's first wait) before it reads anything. */
 	if (pp_cap.readahead && !resume) pp_readahead_start(); /* after a resumed game its files are read already */
-	/* Diagnostic logs (diag_logs.h): with the setting on, its run file now; PaperPlane's settled timer starts the
-	 * record. Off: nothing at all. */
-	if (set.diag_logs) pp_diag_apply(root, 1, 0);
+	/* Diagnostic logs (diag_logs.h) in force (the choice, else the update channel: settings.h pp_settings_diag_on): its
+	 * run file now; PaperPlane's settled timer starts the record. Off: nothing at all. */
+	if (pp_settings_diag_on(&set)) pp_diag_apply(root, 1, 0);
 
 loop:;
 	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not
