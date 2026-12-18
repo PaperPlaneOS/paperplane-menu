@@ -1046,6 +1046,11 @@ static struct fitem {
 	char sys[16];            /* its list's system folder (the test boot's lines) */
 } g_fl[FLIP_KEPT];
 static uint64_t g_fl_tick;
+/* A system's stand-in: its cart with a blank label (no name, no cover), drawn for any of its carts whose own face is
+ * not made yet, so a frame never leaves a cart out. One a system and kind (game or folder), made once and kept. */
+#define FLIP_STANDS 4
+static struct fitem g_stand[FLIP_STANDS];
+static unsigned g_stood, g_left_out; /* carts drawn as a stand-in, and left out, since the last shelf_flip_counts */
 static int g_fl_must;        /* a face asked for now is made whatever the frame's time (the frame shows it at rest) */
 /* A stack picture drawn while carts move: at the screen's pixels; at rest it is drawn again 2 x 2 finer, averaged
  * down (smooth edges along the thickness). */
@@ -1113,7 +1118,11 @@ static int flip_job_may(int kind, int px, int must)
 {
 	if (must || !g_job.t0) return 1;
 	const uint64_t now = us_now(), spent = now - g_job.t0, drawn = spent > g_job.jobs_us ? spent - g_job.jobs_us : 0;
-	const uint64_t est = (uint64_t)(g_job.per_px[kind] * (float)px), base = drawn > g_job.base_us ? drawn : g_job.base_us;
+	uint64_t est = (uint64_t)(g_job.per_px[kind] * (float)px);
+	const uint64_t base = drawn > g_job.base_us ? drawn : g_job.base_us;
+#ifdef PP_HOST
+	if (getenv("PP_FLIP_SLOW")) est += FLIP_FRAME_US; /* host tests: each job as if it took a frame, as on a slow device */
+#endif
 	if (g_job.jobs_us + est + base <= FLIP_FRAME_US || (g_job.starved >= FLIP_STARVE && !g_job.done)) return 1;
 	g_job.refused = 1;
 	g_fl_more = 1; /* in a frame that follows */
@@ -1139,13 +1148,17 @@ static void flip_wip_drop(void)
 	memset(&g_wip, 0, sizeof g_wip);
 }
 
+static void fitem_free(struct fitem *it)
+{
+	flip_cart_free(&it->cart);
+	for (int s = 0; s < 2; s++) pp_img_free(&it->rest[s]);
+	memset(it, 0, sizeof *it);
+}
+
 static void flip_drop(void)
 {
-	for (int k = 0; k < FLIP_KEPT; k++) {
-		flip_cart_free(&g_fl[k].cart);
-		for (int s = 0; s < 2; s++) pp_img_free(&g_fl[k].rest[s]);
-		memset(&g_fl[k], 0, sizeof g_fl[k]);
-	}
+	for (int k = 0; k < FLIP_KEPT; k++) fitem_free(&g_fl[k]);
+	for (int k = 0; k < FLIP_STANDS; k++) fitem_free(&g_stand[k]);
 	flip_wip_drop();
 }
 
@@ -1388,6 +1401,48 @@ static struct fitem *flip_look(const struct shelf_view *v, int i, struct cart *c
 	return it;
 }
 
+/* Item i's system's stand-in (its kind's: game or folder), made at once the first time whatever the frame's time.
+ * NULL: not now (a pack picture not in yet, or no memory). */
+static struct fitem *flip_stand_in(const struct shelf_view *v, int i)
+{
+	struct cart c;
+	g_bare = 1; /* the system's own shape, whatever the cover */
+	cart_of(v, i, 0, &c);
+	g_bare = 0;
+	if (!c.e) return NULL;
+	c.cover = NULL;
+	c.name = "";
+	c.shown = 0;
+	const uint32_t key = fnv_add(flip_key(v, &c, 0), "stand-in", 8);
+	struct fitem *slot = &g_stand[0];
+	for (int k = 0; k < FLIP_STANDS; k++) {
+		if (g_stand[k].cart.face.px && g_stand[k].sv == v->sv && g_stand[k].key == key) {
+			g_stand[k].used = ++g_fl_tick;
+			return &g_stand[k];
+		}
+		if (g_stand[k].used < slot->used) slot = &g_stand[k];
+	}
+	const int keep_must = g_fl_must, keep_text = g_no_text;
+	g_fl_must = 1;
+	g_no_text = 1; /* a blank label */
+	struct fitem *it = flip_make_flat(v, &c, key) ? NULL : flip_make_face();
+	g_fl_must = keep_must;
+	g_no_text = keep_text;
+	if (!it) return NULL;
+	fitem_free(slot);
+	*slot = *it; /* moved out of the faces kept, so it is never let go for another */
+	memset(it, 0, sizeof *it);
+	slot->used = ++g_fl_tick;
+	return slot;
+}
+
+void shelf_flip_counts(unsigned *stand_ins, unsigned *left_out)
+{
+	*stand_ins = g_stood;
+	*left_out = g_left_out;
+	g_stood = g_left_out = 0;
+}
+
 /* The cart's picture at rest in a stack (left 1), drawn at least as finely as want when the frame's time allows (else
  * as it is). drawn: the frame draws it now; a cart with none then gets one at the screen's pixels whatever the time
  * (it would be drawn turned instead, at the same cost). NULL: none (yet). */
@@ -1616,6 +1671,18 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 	int order[2 * FLIP_REACH + 1];
 	const int n = flip_order(v, &ra, &rb, a, t, order);
 	const int mx = W / 2, my = (int)roundf(cy);
+	if (!at_rest && !g_hide && !g_open.hide) { /* moving: the selected cart's face first, then the middle one's, before
+	                                             * the stacks' take the frame's time */
+		const int first[2] = { v->sel, (int)lroundf(p) };
+		for (int q = 0; q < 2; q++) {
+			const int i = first[q];
+			if ((q && i == v->sel) || i < 0 || i >= v->n || abs(i - a) > FLIP_REACH) continue;
+			struct cart c;
+			struct fitem *under;
+			int f;
+			flip_look(v, i, &c, &under, &f);
+		}
+	}
 	for (int q = 0; q < n; q++) {
 		const int k = order[q], i = a + k;
 		const float d = (float)k - t;
@@ -1636,6 +1703,13 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 		if (i == v->sel) g_drawn.sel_state = c.cover ? c.cover->state : PP_COVER_NONE;
 		pp_covers_shown(c.cover);
 		if (i == v->sel && (g_hide || g_open.hide == SHELF_OPEN_HIDE_SEL)) continue; /* a motion or the zoom draws it */
+		if (!it && c.e) { /* its face not made yet: its system's stand-in meanwhile */
+			under = NULL;
+			f = 256;
+			it = flip_stand_in(v, i);
+			if (it) g_stood++;
+			else g_left_out++;
+		}
 		if (!it) continue;
 		if (i == v->sel && fabsf(d) < 0.0005f && ret_dy) { /* the return motion: the cart shows only on the slot's side */
 			flip_ops_run(); /* the carts behind it first */

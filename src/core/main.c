@@ -528,13 +528,19 @@ static void anim_end(void)
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
 		const int flip = shelf >= 0 && !ex && !sw && !g_anim.open && !g_anim.close && pp_ui_shelf_flip();
 		const int zoom = !ex && !sw && (g_anim.open || g_anim.close);
+		char stand[48] = "";
+		if (flip) { /* carts drawn as their system's stand-in, and left out */
+			unsigned stood, left_out;
+			shelf_flip_counts(&stood, &left_out);
+			snprintf(stand, sizeof stand, " stand_ins=%u left_out=%u", stood, left_out);
+		}
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
 		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : flip ? "flip_anim" : shelf >= 0 ? "shelf_anim"
 		             : moves ? "artbook_anim" : "artbook_fadein",
-		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f%s%s%s", ex ? 1 : sw ? sw : moves,
+		             "moves=%d frames=%u fps=%.1f wall_ms=%.0f draw_avg_ms=%.2f draw_max_ms=%.2f copy_avg_ms=%.2f copy_max_ms=%.2f%s%s%s%s", ex ? 1 : sw ? sw : moves,
 		             g_anim.frames, wall_ms > 0 ? g_anim.frames * 1000.0 / wall_ms : 0, wall_ms, g_anim.draw_sum / 1000.0 / g_anim.frames,
 		             g_anim.draw_max / 1000.0, g_anim.copy_sum / 1000.0 / g_anim.frames, g_anim.copy_max / 1000.0,
-		             g_anim.sys[0] ? " sys=" : "", g_anim.sys, bg);
+		             stand, g_anim.sys[0] ? " sys=" : "", g_anim.sys, bg);
 		if (zoom || flip) { /* each frame's drawing in the order drawn, us */
 			char each[ANIM_EACH * 8] = "";
 			size_t at = 0;
