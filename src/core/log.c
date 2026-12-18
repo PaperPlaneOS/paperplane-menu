@@ -29,6 +29,10 @@ static size_t g_used;
 static int g_test_room;  /* a test boot: the buffer grows up to LOG_TEST_MAX */
 static size_t g_written;
 static size_t g_base; /* bytes written to the card and dropped from the buffer's front (pp_log_flush_to_card) */
+
+/* Diagnostic logs' flag (testlog.h), weak: the checks that link this file without testlog.c read it as off. */
+extern atomic_int pp_diag_flag __attribute__((weak));
+static int diag_on(void) { return &pp_diag_flag != NULL && atomic_load(&pp_diag_flag); }
 static int g_boot_no = -1;
 
 uint64_t pp_now_ms(void)
@@ -233,7 +237,7 @@ static int flush_to_card(const char *games_root)
 	/* With Diagnostic logs on, what is on the card leaves the buffer once it is three quarters full, so a long boot
 	 * keeps its later lines (the menu asks for this flush then: pp_log_nearly_full). A test boot keeps every line: its
 	 * buffer grows instead (pp_log_test_room). */
-	if (n > 0 && atomic_load(&pp_diag_flag)) {
+	if (n > 0 && diag_on()) {
 		size_t dropped = 0, kept = 0;
 		pthread_mutex_lock(&g_lock);
 		if (!g_test_room && used > g_cap / 4 * 3) {
@@ -252,7 +256,7 @@ static int flush_to_card(const char *games_root)
 
 int pp_log_nearly_full(void)
 {
-	if (!atomic_load(&pp_diag_flag)) return 0;
+	if (!diag_on()) return 0;
 	pthread_mutex_lock(&g_lock);
 	int full = !g_test_room && g_used > g_cap / 4 * 3;
 	pthread_mutex_unlock(&g_lock);
