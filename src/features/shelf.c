@@ -744,9 +744,10 @@ static float position(const struct shelf_view *v)
 }
 
 /* A move from from to v->sel goes on from where the row still is (the share of the last move not yet gone), so a key
- * during a move never jumps. At most the theme's pile of steps behind: the Shelf's row jumps the rest; Flip's takes
- * longer instead (move_ms for each pile of steps), so every cart is seen turning. */
-void shelf_move(const struct shelf_view *v, int from, int wrapped)
+ * during a move never jumps. At most the theme's pile of steps behind, and the row jumps the rest. Flip's pressed move
+ * may be up to a page behind and takes longer instead (move_ms for each pile of steps), so every cart is seen turning;
+ * a held key's repeats keep to the pile, so the row comes to rest within move_ms of the key's release. */
+void shelf_move(const struct shelf_view *v, int from, int wrapped, int held)
 {
 	g_stale = 1;
 	if (wrapped || v->move_ms <= 0 || from == v->sel) {
@@ -760,10 +761,11 @@ void shelf_move(const struct shelf_view *v, int from, int wrapped)
 	}
 	float start = (float)(v->sel - from) + left;
 	const float pile = (float)(v->move_pile > 0 ? v->move_pile : 1);
+	const float most = v->flip && !held && (float)v->page > pile ? (float)v->page : pile;
+	if (start > most) start = most;
+	else if (start < -most) start = -most;
 	g_mv.ms = v->move_ms;
-	if (v->flip && fabsf(start) > pile) g_mv.ms = (int)lroundf((float)v->move_ms * fabsf(start) / pile);
-	else if (start > pile) start = pile;
-	else if (start < -pile) start = -pile;
+	if (fabsf(start) > pile) g_mv.ms = (int)lroundf((float)v->move_ms * fabsf(start) / pile);
 	g_mv.start = start;
 	g_mv.t0 = ms_now();
 	g_mv.active = 1;

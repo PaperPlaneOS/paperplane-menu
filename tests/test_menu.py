@@ -10671,6 +10671,46 @@ class TestShelf(Base):
         self.assertEqual(starts("", "0.5"), [("1.000", "220"), ("1.125", "220"), ("1.141", "220"), ("1.143", "220")])
         self.assertEqual(starts("", "0"), [("1.000", "220"), ("2.000", "220"), ("3.000", "220"), ("3.000", "220")])
 
+    def test_flip_comes_to_rest_at_once_after_a_held_key(self):
+        """A held page or letter key in Flip (L1/R1, L2/R2, Up/Down), 200 games: each repeat's move is at most the pile (3
+        steps) behind, as the Shelf's, so the last one, made when the key is let go, turns for move.ms (220 ms) and the
+        carts come to rest at the selected game: the same frame as that game reached by a cut. A press turns through
+        its whole page (a page's steps at move.ms for each 3, at most a page however far it goes); held Left/Right turns
+        each cart (every start a step or more, never past the pile)."""
+        self.cart(("GBA",))
+        for i in range(200):
+            touch(os.path.join(self.games, "Roms", "GBA", "%s Game %03d.gba" % (chr(65 + i * 26 // 200), i)), b"rom")
+        settings_file(self.games, "theme=cart\ngame_list=flip\n")
+        open_list = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+
+        def hold(key, before=""):
+            # window: the key held long enough for its repeats to reach the list's end
+            out = self.go(open_list + before + f"down {key}\nsleep 2500\nup {key}\nwaitshelf\nsnap held\nquit\n")
+            moves = [(float(self.field(ln, "start")), int(self.field(ln, "ms"))) for ln in self.lines(out, "shelf_move")]
+            self.assertGreater(len(moves), 3, out)
+            return moves
+
+        self.go(open_list + "press LEFT\nwaitshelf\nsnap last\npress RIGHT\nwaitshelf\nsnap start\nquit\n")  # the ends, by cuts
+        for key, before, end in (("R1", "", "last"), ("DOWN", "", "last"), ("R2", "", "last"),
+                                 ("L1", "press LEFT\nwaitshelf\n", "start"), ("UP", "press LEFT\nwaitshelf\n", "start"),
+                                 ("L2", "press LEFT\nwaitshelf\n", "start")):
+            with self.subTest(key=key):
+                moves = hold(key, before)
+                self.assertTrue(all(abs(s) <= 3 and ms == 220 for s, ms in moves[1:]), moves)  # after the press
+                self.assertEqual(self.pixels("held"), self.pixels(end))
+        page = self.lines(self.go(open_list + "press R1\nwaitshelf\nquit\n"), "shelf_move")
+        self.assertEqual(len(page), 1)
+        steps = float(self.field(page[0], "start"))
+        self.assertGreater(steps, 3)  # a page: more than the pile, all of it turned
+        self.assertEqual(int(self.field(page[0], "ms")), round(220 * steps / 3))
+        letter = self.lines(self.go(open_list + "press R2\npress R2\npress R2\npress R2\nwaitshelf\nquit\n",
+                                    env={"PP_ABN_FREEZE": "0"}), "shelf_move")
+        letters = [float(self.field(ln, "start")) for ln in letter]
+        self.assertLess(letters[0], steps)  # one letter
+        self.assertEqual(letters[1:], [steps] * 3)  # the letters behind it: at most a page
+        moves = hold("RIGHT")
+        self.assertTrue(all(1 <= s < 3 for s, _ in moves), moves)
+
     def test_flip_s_launch_motion_inserts_the_middle_cart(self):
         """A launch from Flip: the middle cart's face goes into the slot (insert), after the game is spawned."""
         self.flip()

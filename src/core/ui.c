@@ -2594,6 +2594,7 @@ static void shelf_view_of(struct shelf_view *v)
 	v->move_pile = cr_move_pile();
 	v->move_linear = t->v[THM_MOVE_EASE] == THM_EASE_LINEAR;
 	v->flip = ui.set && ui.set->game_list == PP_GAME_LIST_FLIP && flip_offered();
+	v->page = ROWS;
 }
 
 /* The cover cache's plan for the folder on show: made again when the folder, its media index or the theme's window
@@ -2967,7 +2968,7 @@ static int shelf_key(enum pp_btn b)
 	if (b == B_LEFT || b == B_RIGHT) flip_step_ms = pp_now_ms();
 	shelf_view_of(&v); /* the selection moved */
 	const int wrapped = (b == B_LEFT || b == B_RIGHT) && abs(*sel - from) > 1 && n > 2;
-	if (*sel != from) shelf_move(&v, from, wrapped);
+	if (*sel != from) shelf_move(&v, from, wrapped, ui.repeating);
 	pp_covers_select(*sel);
 	return 1;
 }

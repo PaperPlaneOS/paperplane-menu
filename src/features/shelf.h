@@ -38,6 +38,7 @@ struct shelf_view {
 	int fade_in_ms;        /* the theme's fade_in_ms */
 	int move_ms, move_pile, move_linear; /* the theme's move */
 	int flip;              /* Flip (flip.h): the theme offers it and Settings > Game list chose it */
+	int page;              /* the items a page key moves (Flip's pressed move turns through up to this many) */
 };
 
 /* The whole row, the ledge, the marker, the lines and the slot, into pp_frame. */
@@ -46,8 +47,9 @@ void shelf_draw(const struct shelf_view *v);
  * the time the frame leaves, measured from here. */
 void shelf_frame_begin(void);
 void shelf_frame_end(void);
-/* A move: the selection went from `from` to v->sel (wrapped: round an end: a cut, no slide). */
-void shelf_move(const struct shelf_view *v, int from, int wrapped);
+/* A move: the selection went from `from` to v->sel (wrapped: round an end: a cut, no slide; held: a held key's
+ * repeat). */
+void shelf_move(const struct shelf_view *v, int from, int wrapped, int held);
 /* 1 while the row slides, a cover fades in or the return motion plays (the screen wants frames). */
 int shelf_animating(void);
 /* Only a move between games runs (no fade, no other motion; Flip: every face and stack picture made): what host tests
