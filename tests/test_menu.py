@@ -7863,7 +7863,8 @@ class TestSleepLines(Base):
     places: sleep_enter right after the light goes off, sleep_woke once the
     wake's picture is back (in a game: once its sound and light are back), each with its own battery
     read. The RG SP's test-boot record (wakeup sources, suspend counts, the ARM counter, rtc1, woke_ms,
-    redraw_cnt, audio_ms, wifi_icon) is not the RK3326's: with pp_testlog=1 the lines are the same. (RetroArch's ra_log
+    redraw_cnt, audio_ms, wifi_icon) is not the RK3326's: with pp_testlog=1 (or Diagnostic logs on) its lines end with the
+    battery's charge and voltage, battery= and mv=, from the same read. (RetroArch's ra_log
     lines on a test boot are both 7.2 chips': TestSleepLines.test_retroarchs_lines_in_the_menus_log_on_a_test_boot_only.)"""
 
     RECORD = ("wake_src=", "wake_irq=", "suspend_success=", "capacity=", "cnt=", "woke_ms=", "woke_cnt=", "rtc1=",
@@ -7891,8 +7892,10 @@ class TestSleepLines(Base):
             r = self.menu.go("wait\npress POWER\nwaitsleep 1\nwaitlog host wifi resume\nquit\n", env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = r.stdout
-            self.assertRegex(out, r"sleep_enter reason=button poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging\n")
-            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging\n")
+            bat = r" battery=\d+ mv=-?\d+" if word else ""
+            self.assertRegex(out, r"sleep_enter reason=button poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging"
+                             + bat + "\n")
+            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging" + bat + "\n")
             self.assertRegex(out, r"sleep_wake monotonic_ms=\d+ restore_ms=\d+\n")
             self.order(out, "host backlight off", "sleep_enter", "host wifi suspend", "host sleep", "host backlight on",
                        "screen_on reason=wake", "sleep_woke", "sleep_wake", "host wifi resume")
@@ -7921,7 +7924,7 @@ class TestSleepLines(Base):
         r = self.menu.go("wait\nwaitlog sleep_fallback\npress A\nwaitlog screen_on reason=key\nquit\n",
                          env={"PP_IDLE_MS_PER_S": "10", "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertRegex(r.stdout, r"sleep_enter reason=idle .* plugged=0 status=discharging\n")
+        self.assertRegex(r.stdout, r"sleep_enter reason=idle .* plugged=0 status=discharging battery=\d+ mv=-?\d+\n")
         self.assertIn("sleep_failed reason=idle\n", r.stdout)
         self.assertNotIn("sleep_woke", r.stdout)
 
@@ -7936,8 +7939,10 @@ class TestSleepLines(Base):
                              "ingame down POWER\nquit\n", env=env)
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             out = r.stdout
-            self.assertRegex(out, r"sleep_enter reason=game poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging\n")
-            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging\n")
+            bat = r" battery=\d+ mv=-?\d+" if word else ""
+            self.assertRegex(out, r"sleep_enter reason=game poweroff_after_s=0 alarm_rtc=0 rtc=\d+ plugged=0 status=discharging"
+                             + bat + "\n")
+            self.assertRegex(out, r"sleep_woke by=power asleep_s=\d+ plugged=0 status=discharging" + bat + "\n")
             self.assertRegex(out, r"game_wake slept=1 monotonic_ms=\d+\n")
             woke = out[out.index("host sleep"):]
             self.order(woke, "host audio_setup", "host backlight on", "sleep_woke", "game_wake")
