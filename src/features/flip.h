@@ -99,6 +99,9 @@ struct flip_cart {
 int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int edge, const uint32_t body[2], uint32_t *rows[2],
                    int mirror_w, float recess_y0, float recess_x1, float recess_y1, float wall_share);
 void flip_cart_free(struct flip_cart *c);
+/* c's left stack's face (face_left, taken as empty) made from its face: its left mirror_w columns replaced by its right
+ * ones, mirrored, but in the recess. 0, or -1 (no memory). */
+int flip_cart_mirror(struct flip_cart *c);
 /* The body colour just inside an edge of a picture (side -1 left, 1 right): its pixels at full opacity in a band 1 to 4 %
  * in from that edge, over its middle 40 % of rows, averaged; grey without any. The colour of each row from that edge
  * (the first four opaque pixels in, averaged): rows h colours into out, 0 for a row without any. Pure. */

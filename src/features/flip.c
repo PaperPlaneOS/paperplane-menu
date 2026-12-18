@@ -283,19 +283,27 @@ int flip_cart_make(struct flip_cart *c, struct pp_img *face, float thick, int ed
 		c->run_y0 = fminf(c->run_y0, c->runs[0][2 * r]);
 		c->run_y1 = fmaxf(c->run_y1, c->runs[0][2 * r + 1]);
 	}
-	if (mirror_w > 0) { /* the left strip replaced by the right one, mirrored, but in the recess */
+	if (mirror_w > 0) {
 		c->mirror_w = mirror_w > w / 2 ? w / 2 : mirror_w;
-		struct pp_img *m = &c->face_left;
-		m->w = w, m->h = h, m->opaque = c->face.opaque;
-		m->px = malloc((size_t)w * h * sizeof *m->px);
-		if (!m->px) {
+		if (flip_cart_mirror(c)) {
 			flip_cart_free(c);
 			return -1;
 		}
-		memcpy(m->px, c->face.px, (size_t)w * h * sizeof *m->px);
-		for (int x = 0; x < c->mirror_w; x++)
-			for (int y = 0, end = recess_from(c, x); y < end; y++) m->px[(size_t)y * w + x] = c->face.px[(size_t)y * w + (w - 1 - x)];
 	}
+	return 0;
+}
+
+int flip_cart_mirror(struct flip_cart *c)
+{
+	const int w = c->face.w, h = c->face.h;
+	struct pp_img *m = &c->face_left; /* the left strip replaced by the right one, mirrored, but in the recess */
+	memset(m, 0, sizeof *m);
+	m->w = w, m->h = h, m->opaque = c->face.opaque;
+	m->px = malloc((size_t)w * h * sizeof *m->px);
+	if (!m->px) return -1;
+	memcpy(m->px, c->face.px, (size_t)w * h * sizeof *m->px);
+	for (int x = 0; x < c->mirror_w; x++)
+		for (int y = 0, end = recess_from(c, x); y < end; y++) m->px[(size_t)y * w + x] = c->face.px[(size_t)y * w + (w - 1 - x)];
 	return 0;
 }
 

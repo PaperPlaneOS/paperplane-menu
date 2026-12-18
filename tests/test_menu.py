@@ -10731,8 +10731,43 @@ class TestShelf(Base):
         for ln in runs:  # in all: the middle three's and the rest's
             self.assertEqual(int(self.field(ln, "stand_ins")), int(self.field(ln, "stand_ins_mid")) + int(self.field(ln, "stand_ins_side")))
         self.assertEqual([self.field(ln, "left_out") for ln in runs], ["0"] * len(runs))
+        # the middle place: each cart without its face as its quick face (its name on its stand-in), none plain
+        self.assertGreater(sum(int(self.field(ln, "quick")) for ln in runs), 0, runs)
+        self.assertEqual([self.field(ln, "quick_missed") for ln in runs], ["0"] * len(runs))
         self.go(open_list + "press LEFT\nwaitshelf\nsnap last\nquit\n")
         self.assertEqual(self.pixels("held"), self.pixels("last"))
+
+    def test_flip_s_middle_cart_shows_its_label_while_its_face_is_not_made(self):
+        """No cart's own face made (PP_FLIP_NO_FACES): the middle cart is drawn as its quick face, its system's stand-in
+        with its label put on, the same picture as its own face where that is at the Shelf's size (NES at 720x540): its
+        box art, its label scan, its name without either; part way through a move too. The stacks' carts are their
+        system's stand-in."""
+        self.cart(("NES",))
+        names = [f"{chr(68 + i)} Game {i:02d}.nes" for i in range(6)]
+        self.games_in("NES", names, art=(0, 3))
+        for i in (1, 4):
+            self.label("NES", names[i], (300, 200), seed=i)
+        settings_file(self.games, "theme=cart\ngame_list=flip\n")
+        open_list = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
+        steps = "".join(f"snap c{k}\npress RIGHT\nwaitshelf\n" for k in range(7))
+        self.go(open_list + steps + "quit\n")  # the covers made
+        self.go(open_list + steps + "quit\n")
+        own = {k: self.pixels(f"c{k}") for k in range(7)}
+        self.go(open_list + steps + "quit\n", env={"PP_FLIP_NO_FACES": "1"})
+
+        def middle(px):  # the middle cart's columns (the stacks' carts start past them), every row
+            return b"".join(px[(y * 720 + 230) * 4:(y * 720 + 490) * 4] for y in range(540))
+        for k in range(7):  # Apple, Berry, Cherry, D (box art), E (label scan), F (none), G (box art)
+            quick = self.pixels(f"c{k}")
+            self.assertEqual(middle(quick), middle(own[k]), k)
+            self.assertNotEqual(quick, own[k], k)  # the stacks: stand-ins
+        # part way through a move (PP_ABN_FREEZE): the carts turning out of the middle and into it, the same
+        part = []
+        for env in ({}, {"PP_FLIP_NO_FACES": "1"}):
+            self.go(open_list + "press RIGHT\nsnap part\nquit\n", env=dict(env, PP_ABN_FREEZE="0.3"))
+            part.append(self.pixels("part"))
+        self.assertEqual(middle(part[1]), middle(part[0]))
+        self.assertNotEqual(part[1], part[0])
 
     def test_flip_s_launch_motion_inserts_the_middle_cart(self):
         """A launch from Flip: the middle cart's face goes into the slot (insert), after the game is spawned."""

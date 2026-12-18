@@ -316,28 +316,50 @@ static void place_in(const struct pp_img *img, int anchor, int wx, int wy, int w
 	*y = anchor == SHF_ANCHOR_TOP ? wy : wy + (wh - img->h) / 2;
 }
 
+static void label_text(const struct shf_values *sv, const struct shf_entry *e, const char *sys, const char *name, size_t shown,
+                       int is_dir, const struct pp_img *lab, int wx, int wy, int ww, int wh, int op);
+
+/* The default label's picture (the theme's label picture, NULL: none or larger than the window) and its text area in
+ * the window (wx, wy, ww, wh): the picture's area (frame.<SYS>.label.area) on it, else the whole window. */
+static const struct pp_img *label_area(const struct shf_entry *e, int z, int is_dir, int *wx, int *wy, int *ww, int *wh)
+{
+	const struct pp_img *lab = e && !is_dir ? pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL) : NULL;
+	if (lab && (lab->w > *ww || lab->h > *wh)) lab = NULL;
+	if (!lab) return NULL;
+	int lx, ly;
+	place_in(lab, e->e[SHF_E_ANCHOR], *wx, *wy, *ww, *wh, &lx, &ly);
+	*wx = lx, *wy = ly, *ww = lab->w, *wh = lab->h;
+	if (e->e[SHF_E_LABEL_AREA_W + z] > 0) {
+		*wx += e->e[SHF_E_LABEL_AREA_X + z];
+		*wy += e->e[SHF_E_LABEL_AREA_Y + z];
+		*ww = e->e[SHF_E_LABEL_AREA_W + z];
+		*wh = e->e[SHF_E_LABEL_AREA_H + z];
+	}
+	return lab;
+}
+
 /* The default label in the window (wx, wy, ww, wh): the theme's label picture (filling the window, or at its own shape
  * inside it), else the panel colour; on it the game's name (shelf.label.name), and the system's short name above it
  * where there is room (a folder: its name only), in the label's text area, colour and alignment (frame.<SYS>.label.*). */
 static void draw_label(const struct shf_values *sv, const struct shf_entry *e, int z, const char *sys, const char *name,
                        size_t shown, int is_dir, int wx, int wy, int ww, int wh, int op)
 {
-	const struct pp_img *lab = e && !is_dir ? pack_pic(THM_ITEM_LABEL, e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL) : NULL;
-	if (lab && (lab->w > ww || lab->h > wh)) lab = NULL;
+	int ax = wx, ay = wy, aw = ww, ah = wh;
+	const struct pp_img *lab = label_area(e, z, is_dir, &ax, &ay, &aw, &ah);
 	if (lab) { /* the text goes on the picture, in its area */
 		int lx, ly;
 		place_in(lab, e->e[SHF_E_ANCHOR], wx, wy, ww, wh, &lx, &ly);
 		put_img(lab, lx, ly, op);
-		wx = lx, wy = ly, ww = lab->w, wh = lab->h;
-		if (e->e[SHF_E_LABEL_AREA_W + z] > 0) {
-			wx += e->e[SHF_E_LABEL_AREA_X + z];
-			wy += e->e[SHF_E_LABEL_AREA_Y + z];
-			ww = e->e[SHF_E_LABEL_AREA_W + z];
-			wh = e->e[SHF_E_LABEL_AREA_H + z];
-		}
 	} else {
 		window_fill(wx, wy, ww, wh, ROLE.panel, op);
 	}
+	label_text(sv, e, sys, name, shown, is_dir, lab, ax, ay, aw, ah, op);
+}
+
+/* The default label's text in its area (wx, wy, ww, wh), over the label picture lab (NULL: the panel colour). */
+static void label_text(const struct shf_values *sv, const struct shf_entry *e, const char *sys, const char *name, size_t shown,
+                       int is_dir, const struct pp_img *lab, int wx, int wy, int ww, int wh, int op)
+{
 	const struct pp_font *f = &pp_font_body;
 	const int cols = (ww - 2 * LABEL_PAD) / f->w, room = (wh - 2 * LABEL_PAD) / f->h;
 	if (cols < 1 || room < 1 || g_no_text) return;
@@ -1032,8 +1054,9 @@ void shelf_draw(const struct shelf_view *v)
  * (flip_job_may): a face in two steps (flattened, then scaled and modelled), a stack picture at the screen's pixels
  * while carts move and 2 x 2 finer at rest. What a frame must draw is always made: in a frame at rest the faces it
  * shows (a cart is never left out), and a stack picture at the screen's pixels for a cart at rest in a stack (drawn
- * turned instead it would cost as much); a face for a moving frame waits for room (the cart is left out of that frame,
- * or shows its face from before its cover came). Then what the next moves need, made ahead as room allows. */
+ * turned instead it would cost as much); a face for a moving frame waits for room (meanwhile the cart shows its
+ * system's stand-in, in the middle place with its label put on, or its face from before its cover came). Then what
+ * the next moves need, made ahead as room allows. */
 #define FLIP_KEPT 24
 static struct fitem {
 	const struct shf_values *sv;
@@ -1044,15 +1067,29 @@ static struct fitem {
 	int rx[2], ry[2];        /* their top left from the cart's centre */
 	int rq[2];               /* how finely each was drawn: FLIP_REST_FAST, FLIP_REST_FINE (-1: it could not be made) */
 	char sys[16];            /* its list's system folder (the test boot's lines) */
+	int cw, ch;              /* a stand-in's cart at the Shelf's selected size (the carts it stands in for share it) */
+	struct pp_img over;      /* a bare stand-in's overlay at the face's size (frame.<SYS>.overlay; px NULL: none) */
 } g_fl[FLIP_KEPT];
 static uint64_t g_fl_tick;
 /* A system's stand-in: its cart with a blank label (no name, no cover), drawn for any of its carts whose own face is
- * not made yet, so a frame never leaves a cart out. One a system and kind (game or folder), made once and kept. */
-#define FLIP_STANDS 4
+ * not made yet, so a frame never leaves a cart out. One a system and kind (game or folder), made once and kept; for a
+ * framed game cart also its bare stand-in (the frame without a label, flip_quick's ground for a cover). */
+#define FLIP_STANDS 6
 static struct fitem g_stand[FLIP_STANDS];
-static unsigned g_stood[2], g_left_out; /* carts drawn as a stand-in (among the middle three, further out) and left out,
-                                          * since the last shelf_flip_counts */
+/* A quick face (flip_quick): a cart in the middle place whose own face is not made yet, drawn as its system's
+ * stand-in with its cover or its name put on flat; the stand-in's model is shared (base), only the face is its own.
+ * Kept for the last few carts. */
+#define FLIP_QUICK 4
+static struct fquick {
+	struct fitem it;         /* it.cart: the base's model with this cart's face (and the left stack's, from it) */
+	const struct fitem *base;
+} g_quick[FLIP_QUICK];
+static unsigned g_stood[2], g_left_out, g_quicks, g_quick_missed; /* carts drawn as a stand-in (among the middle three,
+                                          * further out), left out, drawn as a quick face, and drawn as a stand-in in
+                                          * the middle place though their label is known, since the last
+                                          * shelf_flip_counts */
 static int g_fl_must;        /* a face asked for now is made whatever the frame's time (the frame shows it at rest) */
+static int g_look_before;    /* flip_look gave the face from before the cover came (the cover's not made yet) */
 /* A stack picture drawn while carts move: at the screen's pixels; at rest it is drawn again 2 x 2 finer, averaged
  * down (smooth edges along the thickness). */
 enum { FLIP_REST_FAST = 1, FLIP_REST_FINE = 2 };
@@ -1153,13 +1190,30 @@ static void fitem_free(struct fitem *it)
 {
 	flip_cart_free(&it->cart);
 	for (int s = 0; s < 2; s++) pp_img_free(&it->rest[s]);
+	pp_img_free(&it->over);
 	memset(it, 0, sizeof *it);
+}
+
+/* A quick face let go: only its own faces (its model is its base's). */
+static void quick_free(struct fquick *q)
+{
+	pp_img_free(&q->it.cart.face);
+	pp_img_free(&q->it.cart.face_left);
+	memset(q, 0, sizeof *q);
+}
+
+/* A stand-in let go, and the quick faces made on it. */
+static void stand_free(struct fitem *it)
+{
+	for (int k = 0; k < FLIP_QUICK; k++)
+		if (g_quick[k].base == it) quick_free(&g_quick[k]);
+	fitem_free(it);
 }
 
 static void flip_drop(void)
 {
 	for (int k = 0; k < FLIP_KEPT; k++) fitem_free(&g_fl[k]);
-	for (int k = 0; k < FLIP_STANDS; k++) fitem_free(&g_stand[k]);
+	for (int k = 0; k < FLIP_STANDS; k++) stand_free(&g_stand[k]);
 	flip_wip_drop();
 }
 
@@ -1369,6 +1423,9 @@ static struct fitem *flip_make_face(void)
  * made. */
 static struct fitem *flip_make(const struct shelf_view *v, const struct cart *c, uint32_t key)
 {
+#ifdef PP_HOST
+	if (getenv("PP_FLIP_NO_FACES")) return NULL; /* host tests: no cart's own face, only stand-ins and quick faces */
+#endif
 	if (!(g_wip.flat.px && g_wip.sv == v->sv && g_wip.key == key)) {
 		if (g_wip.flat.px && g_wip.asked + 1 >= g_job.frame && !g_fl_must) { /* another's, still wanted */
 			g_fl_more = 1;
@@ -1398,13 +1455,16 @@ static struct fitem *flip_look(const struct shelf_view *v, int i, struct cart *c
 		if (fd < 256 && (*under = flip_find(v, flip_key(v, c, 0)))) *f = fd;
 	}
 	if (!it) it = flip_make(v, c, key);
-	if (!it && ready && !*under) it = flip_find(v, flip_key(v, c, 0)); /* its cover's face not made yet: the one before */
+	g_look_before = 0;
+	if (!it && ready && !*under && (it = flip_find(v, flip_key(v, c, 0)))) g_look_before = 1; /* its cover's face not made
+	                                                                                             * yet: the one before */
 	return it;
 }
 
-/* Item i's system's stand-in (its kind's: game or folder), made at once the first time whatever the frame's time.
- * NULL: not now (a pack picture not in yet, or no memory). */
-static struct fitem *flip_stand_in(const struct shelf_view *v, int i)
+/* Item i's system's stand-in (its kind's: game or folder), made at once the first time whatever the frame's time;
+ * bare: its bare stand-in (framed: the frame and its overlay without a label; else as the stand-in), with its overlay
+ * at the face's size. NULL: not now (a pack picture not in yet, or no memory). */
+static struct fitem *flip_stand_in(const struct shelf_view *v, int i, int bare)
 {
 	struct cart c;
 	g_bare = 1; /* the system's own shape, whatever the cover */
@@ -1414,7 +1474,8 @@ static struct fitem *flip_stand_in(const struct shelf_view *v, int i)
 	c.cover = NULL;
 	c.name = "";
 	c.shown = 0;
-	const uint32_t key = fnv_add(flip_key(v, &c, 0), "stand-in", 8);
+	bare = bare && c.framed;
+	const uint32_t key = fnv_add(flip_key(v, &c, 0), bare ? "bare" : "stand-in", bare ? 4 : 8);
 	struct fitem *slot = &g_stand[0];
 	for (int k = 0; k < FLIP_STANDS; k++) {
 		if (g_stand[k].cart.face.px && g_stand[k].sv == v->sv && g_stand[k].key == key) {
@@ -1426,23 +1487,172 @@ static struct fitem *flip_stand_in(const struct shelf_view *v, int i)
 	const int keep_must = g_fl_must, keep_text = g_no_text;
 	g_fl_must = 1;
 	g_no_text = 1; /* a blank label */
+	g_bare = bare;
 	struct fitem *it = flip_make_flat(v, &c, key) ? NULL : flip_make_face();
+	g_bare = 0;
 	g_fl_must = keep_must;
 	g_no_text = keep_text;
 	if (!it) return NULL;
-	fitem_free(slot);
+	stand_free(slot);
 	*slot = *it; /* moved out of the faces kept, so it is never let go for another */
 	memset(it, 0, sizeof *it);
 	slot->used = ++g_fl_tick;
+	slot->cw = c.w;
+	slot->ch = c.h;
+	const struct pp_img *o = bare && (c.e->e[SHF_E_FLAGS] & SHF_OVERLAY) ? pack_pic(THM_ITEM_OVERLAY, c.e->frame_key, SHF_SIZE_SEL, NULL) : NULL;
+	if (o) { /* as the face: the cart's pixels scaled to the face's */
+		const int ow = (int)lroundf((float)o->w * (float)slot->cart.face.w / (float)c.w);
+		const int oh = (int)lroundf((float)o->h * (float)slot->cart.face.h / (float)c.h);
+		if (pp_img_scale(o, ow, oh, 0, &slot->over)) {
+			stand_free(slot);
+			return NULL;
+		}
+	}
 	return slot;
 }
 
-void shelf_flip_counts(unsigned stand_ins[2], unsigned *left_out)
+static int img_copy(const struct pp_img *src, struct pp_img *dst);
+
+/* src (a stand-in's face, premultiplied) with c's label drawn on it at the face's scale k: its cover (cover: scaled to
+ * the face, NULL: none) placed in its window as draw_layers places it, the base's overlay over it, else its name on
+ * the default label (label_text). What is drawn stays only within the cover's place (the window where it fills it or
+ * the panel colour is under it), where src is opaque: src's pixels elsewhere. Into out: 0, or -1 (no memory). */
+static int quick_paint(const struct shelf_view *v, const struct cart *c, const struct fitem *base, const struct pp_img *src,
+                       const struct pp_img *cover, float k, struct pp_img *out)
 {
-	stand_ins[0] = g_stood[0];
-	stand_ins[1] = g_stood[1];
-	*left_out = g_left_out;
-	g_stood[0] = g_stood[1] = g_left_out = 0;
+	if (img_copy(src, out)) return -1;
+	const int w = out->w, h = out->h;
+	int x0 = (int)lroundf((float)c->win_x * k), y0 = (int)lroundf((float)c->win_y * k);
+	int x1 = (int)lroundf((float)(c->win_x + c->win_w) * k), y1 = (int)lroundf((float)(c->win_y + c->win_h) * k);
+	pp_px *const keep = pp_frame;
+	const struct pp_screen keep_size = pp_screen;
+	pp_frame = out->px; /* drawn as onto the screen: opaque pixels, the top byte not kept (put back below) */
+	pp_screen.w = w;
+	pp_screen.h = h;
+	if (cover) {
+		const struct pp_cover *cv = c->cover;
+		if (cv->fit == SHF_FIT_CONTAIN && cover->w <= x1 - x0 && cover->h <= y1 - y0) {
+			int px, py;
+			place_in(cover, cv->anchor, x0, y0, x1 - x0, y1 - y0, &px, &py);
+			x0 = px, y0 = py, x1 = px + cover->w, y1 = py + cover->h;
+		}
+		draw_cover_in(cover, cv->fit, cv->anchor, x0, y0, x1 - x0, y1 - y0, 256);
+		if (base->over.px) pp_img_over(&base->over, 0, 0, 256);
+	} else {
+		int ax = c->win_x, ay = c->win_y, aw = c->win_w, ah = c->win_h; /* the text's area in the Shelf's pixels */
+		const struct pp_img *lab = label_area(c->e, 0, c->is_dir, &ax, &ay, &aw, &ah);
+		const int fx = (int)lroundf((float)ax * k), fy = (int)lroundf((float)ay * k);
+		const int fw = (int)lroundf((float)(ax + aw) * k) - fx, fh = (int)lroundf((float)(ay + ah) * k) - fy;
+		if (fw == aw && fh == ah) {
+			label_text(v->sv, c->e, v->sys, c->name, c->shown, c->is_dir, lab, fx, fy, aw, ah, 256);
+		} else if (fw > 0 && fh > 0 && fx >= 0 && fy >= 0 && fx + fw <= w && fy + fh <= h) {
+			/* the text at the Shelf's size, as the face has it: drawn over the face's pixels there (the nearest),
+			 * then averaged down into the face */
+			struct pp_img big = { .w = aw, .h = ah, .opaque = 1 }, small;
+			big.px = malloc((size_t)aw * ah * sizeof *big.px);
+			if (big.px) {
+				for (int y = 0; y < ah; y++)
+					for (int x = 0; x < aw; x++)
+						big.px[(size_t)y * aw + x] = out->px[(size_t)(fy + y * fh / ah) * w + fx + x * fw / aw];
+				pp_frame = big.px;
+				pp_screen.w = aw;
+				pp_screen.h = ah;
+				label_text(v->sv, c->e, v->sys, c->name, c->shown, c->is_dir, lab, 0, 0, aw, ah, 256);
+				for (size_t n = 0; n < (size_t)aw * ah; n++) big.px[n] |= 0xFF000000u;
+				if (!flip_scale_down(&big, fw, fh, &small)) {
+					for (int y = 0; y < fh; y++) memcpy(out->px + (size_t)(fy + y) * w + fx, small.px + (size_t)y * fw, (size_t)fw * sizeof *small.px);
+					pp_img_free(&small);
+				}
+				pp_img_free(&big);
+			}
+		}
+	}
+	pp_frame = keep;
+	pp_screen = keep_size;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > w) x1 = w;
+	if (y1 > h) y1 = h;
+	/* drawn past the cover's place (the overlay, over the whole face; a cover larger than its window): put back there */
+	const int all = cover && (base->over.px || cover->w > x1 - x0 || cover->h > y1 - y0);
+	for (int y = 0; y < h; y++) {
+		uint32_t *d = out->px + (size_t)y * w;
+		const uint32_t *b = src->px + (size_t)y * w;
+		if (y < y0 || y >= y1 || x0 >= x1) {
+			if (all) memcpy(d, b, (size_t)w * sizeof *d);
+			continue;
+		}
+		if (all) memcpy(d, b, (size_t)x0 * sizeof *d);
+		for (int x = x0; x < x1; x++) d[x] = b[x] >> 24 == 255 ? d[x] | 0xFF000000u : b[x];
+		if (all) memcpy(d + x1, b + x1, (size_t)(w - x1) * sizeof *d);
+	}
+	return 0;
+}
+
+/* Item i's quick face (c: its cart at the selected size), made now when not kept: for a cart whose own face is not made
+ * yet in the middle place, its label at once (a share of a face's making: no flattening, no scaling but the cover's,
+ * no model), until its face is made. Its cover once read (on the bare stand-in: the frame, the cover, the overlay),
+ * else its name (on the stand-in). NULL: none (its cover not read yet, a cart of another size than its stand-in's, or
+ * no memory). */
+static struct fitem *flip_quick(const struct shelf_view *v, int i, const struct cart *c)
+{
+	const struct pp_cover *cv = c->cover;
+	const int ready = cv && cv->state == PP_COVER_READY;
+	if (cv && !ready && cv->state != PP_COVER_NONE) return NULL;
+	const uint32_t key = flip_key(v, c, ready);
+	struct fquick *slot = &g_quick[0];
+	for (int q = 0; q < FLIP_QUICK; q++) {
+		struct fquick *x = &g_quick[q];
+		if (x->it.cart.face.px && x->it.sv == v->sv && x->it.key == key) {
+			x->it.used = ++g_fl_tick;
+			return &x->it;
+		}
+		if (x->it.used < slot->it.used) slot = x;
+	}
+	const struct fitem *base = flip_stand_in(v, i, ready);
+	if (!base || base->cw != c->w || base->ch != c->h) return NULL;
+	const uint64_t t0 = us_now();
+	const float k = (float)base->cart.face.w / (float)c->w;
+	struct pp_img scaled = { 0 };
+	const struct pp_img *cover = NULL;
+	if (ready) {
+		cover = &cv->sel;
+		const int ww = (int)lroundf((float)(c->win_x + c->win_w) * k) - (int)lroundf((float)c->win_x * k);
+		const int wh = (int)lroundf((float)(c->win_y + c->win_h) * k) - (int)lroundf((float)c->win_y * k);
+		const int sw = cv->sel.w == c->win_w ? ww : (int)lroundf((float)cv->sel.w * k);
+		const int sh = cv->sel.h == c->win_h ? wh : (int)lroundf((float)cv->sel.h * k);
+		if (sw != cv->sel.w || sh != cv->sel.h) { /* the nearest pixel: cheap, and the face it stands in for comes soon */
+			if (pp_img_scale(&cv->sel, sw, sh, 1, &scaled)) return NULL;
+			cover = &scaled;
+		}
+	}
+	quick_free(slot);
+	struct fitem *it = &slot->it;
+	it->cart = base->cart; /* the base's model; its faces replaced below */
+	memset(&it->cart.face, 0, sizeof it->cart.face);
+	memset(&it->cart.face_left, 0, sizeof it->cart.face_left);
+	int failed = quick_paint(v, c, base, &base->cart.face, cover, k, &it->cart.face);
+	if (!failed && base->cart.face_left.px) failed = flip_cart_mirror(&it->cart);
+	pp_img_free(&scaled);
+	if (failed) {
+		quick_free(slot);
+		return NULL;
+	}
+	slot->base = base;
+	it->sv = v->sv;
+	it->key = key;
+	it->used = ++g_fl_tick;
+	it->rq[0] = it->rq[1] = -1; /* never at rest in a stack: no stack pictures */
+	memcpy(it->sys, base->sys, sizeof it->sys);
+	g_job.jobs_us += (uint32_t)(us_now() - t0); /* in the frame's time, not a job of the gate's (flip_job_done) */
+	return it;
+}
+
+void shelf_flip_counts(char *buf, size_t n)
+{
+	snprintf(buf, n, " stand_ins=%u stand_ins_mid=%u stand_ins_side=%u left_out=%u quick=%u quick_missed=%u", g_stood[0] + g_stood[1],
+	         g_stood[0], g_stood[1], g_left_out, g_quicks, g_quick_missed);
+	g_stood[0] = g_stood[1] = g_left_out = g_quicks = g_quick_missed = 0;
 }
 
 /* The cart's picture at rest in a stack (left 1), drawn at least as finely as want when the frame's time allows (else
@@ -1705,10 +1915,23 @@ static void flip_row(const struct shelf_view *v, const struct shf_geo *g)
 		if (i == v->sel) g_drawn.sel_state = c.cover ? c.cover->state : PP_COVER_NONE;
 		pp_covers_shown(c.cover);
 		if (i == v->sel && (g_hide || g_open.hide == SHELF_OPEN_HIDE_SEL)) continue; /* a motion or the zoom draws it */
+		if (c.e && fabsf(d) < 0.9995f && (!it || g_look_before)) {
+			/* the middle place (facing front, or turning between it and a stack) without its own face: its label
+			 * put on its stand-in meanwhile */
+			struct fitem *q = flip_quick(v, i, &c);
+			if (q) {
+				it = q;
+				under = NULL;
+				f = 256;
+				g_quicks++;
+			} else if (!it && (!c.cover || c.cover->state != PP_COVER_WAIT)) {
+				g_quick_missed++;
+			}
+		}
 		if (!it && c.e) { /* its face not made yet: its system's stand-in meanwhile */
 			under = NULL;
 			f = 256;
-			it = flip_stand_in(v, i);
+			it = flip_stand_in(v, i, 0);
 			if (it) g_stood[fabsf(d) < 1.5f ? 0 : 1]++;
 			else g_left_out++;
 		}

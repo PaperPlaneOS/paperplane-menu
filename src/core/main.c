@@ -528,13 +528,8 @@ static void anim_end(void)
 		double wall_ms = (double)(g_anim.last - g_anim.first) / 1000.0;
 		const int flip = shelf >= 0 && !ex && !sw && !g_anim.open && !g_anim.close && pp_ui_shelf_flip();
 		const int zoom = !ex && !sw && (g_anim.open || g_anim.close);
-		char stand[96] = "";
-		if (flip) { /* carts drawn as their system's stand-in (in all; among the middle three; further out), and left out */
-			unsigned stood[2], left_out;
-			shelf_flip_counts(stood, &left_out);
-			snprintf(stand, sizeof stand, " stand_ins=%u stand_ins_mid=%u stand_ins_side=%u left_out=%u", stood[0] + stood[1], stood[0],
-			         stood[1], left_out);
-		}
+		char stand[160] = "";
+		if (flip) shelf_flip_counts(stand, sizeof stand); /* its carts drawn as stand-ins, left out, as quick faces */
 		pp_log_event(ex == 1 ? (g_swx.label ? "switcher_box" : "switcher_zoom") : ex == 2 ? (g_launch_fade ? "launch_anim" : "switcher_fade") : sw ? "switcher_anim"
 		             : g_anim.open ? "open_anim" : g_anim.close ? "close_anim" : flip ? "flip_anim" : shelf >= 0 ? "shelf_anim"
 		             : moves ? "artbook_anim" : "artbook_fadein",
