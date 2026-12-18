@@ -5417,12 +5417,20 @@ class TestHdmi(Sleepy):
         self.mp_log = os.path.join(self.tmp, "modprobe.log")
         self.mixer = os.path.join(self.tmp, "mixer")
         mp = os.path.join(self.tmp, "modprobe")
-        write(mp, "#!/bin/sh\necho \"$*\" >> %s\n%s"
-                  "[ \"$2\" = snd_soc_sunxi_machine ] && printf ' 1 [HDMI           ]: HDMI - HDMI\\n                      HDMI\\n' >> %s\n"
-                  "exit 0\n" % (self.mp_log, ("echo \"modprobe: module $2 not found in modules.dep\"; exit 1\n" if fail else "") +
-                                ("sleep %s\n" % slow if slow else ""), cards))
-        os.chmod(mp, 0o755)
-        return {"PP_HDMI_MODPROBE": mp, "PP_PROC": self.proc, "PP_FAKE_MIXER": self.mixer, "PP_FAKE_JACK": "0"}
+        # The same script for every test, its files and choices from the environment: linked from exec_cache, so
+        # macOS's first-exec check (up to a second under load) is not added to the modules' time.
+        exec_cache.install(mp, "#!/bin/sh\necho \"$*\" >> \"$PP_TEST_MP_LOG\"\n"
+                               "[ -n \"$PP_TEST_MP_FAIL\" ] && echo \"modprobe: module $2 not found in modules.dep\" && exit 1\n"
+                               "[ -n \"$PP_TEST_MP_SLOW\" ] && sleep \"$PP_TEST_MP_SLOW\"\n"
+                               "[ \"$2\" = snd_soc_sunxi_machine ] && printf ' 1 [HDMI           ]: HDMI - HDMI\\n                      HDMI\\n' >> \"$PP_TEST_MP_CARDS\"\n"
+                               "exit 0\n")
+        env = {"PP_HDMI_MODPROBE": mp, "PP_PROC": self.proc, "PP_FAKE_MIXER": self.mixer, "PP_FAKE_JACK": "0",
+               "PP_TEST_MP_LOG": self.mp_log, "PP_TEST_MP_CARDS": cards}
+        if fail:
+            env["PP_TEST_MP_FAIL"] = "1"
+        if slow:
+            env["PP_TEST_MP_SLOW"] = str(slow)
+        return env
 
     def volume(self):
         """The saved volume; the settings' first value (14) when nothing changed it (no file written)."""
