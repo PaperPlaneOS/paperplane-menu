@@ -2325,7 +2325,9 @@ class TestTestLog(Sleepy):
                     timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"sleep_enter reason=button poweroff_after_s=300 alarm_rtc=5300 rtc=\d+ plugged=0 status=\w+\n")
-        self.assertRegex(r.stdout, r"sleep_woke by=alarm asleep_s=-?\d+ plugged=0 status=\w+\n\d+ power_off reason=asleep\n")
+        # the worker's once-a-boot log_prune line can fall between the two
+        self.assertRegex(r.stdout, r"sleep_woke by=alarm asleep_s=-?\d+ plugged=0 status=\w+\n(?:\d+ log_prune [^\n]*\n)?"
+                                   r"\d+ power_off reason=asleep\n")
         self.assertEqual(read(self.request), "poweroff\n")
         self.assert_none_gated(r.stdout)
 
