@@ -4500,11 +4500,11 @@ class TestDiagLogs(Base):
 
     @linux(LINUX_FS)
     def test_on_the_kernel_lines_before_a_sleep_and_after_the_wake_and_the_battery(self):
-        sleep = "waitall\npress POWER\nwaitlog sleep_wake\nwaitlog kernel_file why=wake\nquit\n"
+        sleep = "waitall\npress POWER\nwaitlog sleep_wake\nwaitcount 1 kernel_file why=wake\nquit\n"
         for on in (False, True):
             if on:
                 self.settings("diag_logs=on\n")
-            r = self.go(sleep if on else sleep.replace("waitlog kernel_file why=wake\n", ""),
+            r = self.go(sleep if on else sleep.replace("waitcount 1 kernel_file why=wake\n", ""),
                         env={"PP_FAKE_SLEEP": "1"})
             enter = next(l for l in r.stdout.splitlines() if " sleep_enter " in l)
             woke = next(l for l in r.stdout.splitlines() if " sleep_woke " in l)
