@@ -2534,8 +2534,8 @@ static void run_game(const struct pp_launch_req *req)
 		loop_begin(req != NULL); /* the test-only sleep loop: 12 s from here */
 	}
 	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
-	pp_worker_flush_log();
 	pp_worker_pause(1);
+	pp_worker_flush_log();
 	pp_gi_pause(1);
 	pp_status_pause(1);
 	pp_performance_on();
