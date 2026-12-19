@@ -267,6 +267,10 @@ msgid "Flip"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Shelf"
+msgstr ""
+
+#: src/core/settings.c
 msgid "Large"
 msgstr ""
 

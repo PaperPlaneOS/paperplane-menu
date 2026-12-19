@@ -127,7 +127,7 @@ static void area_outside(struct shf_values *s)
 	x[SHF_E_LABEL_AREA_X] = 10, x[SHF_E_LABEL_AREA_Y] = 0, x[SHF_E_LABEL_AREA_W] = 230, x[SHF_E_LABEL_AREA_H] = 40;
 }
 static void area_half(struct shf_values *s) { s->ent[1].e[SHF_E_LABEL_AREA_X] = 3; } /* a place without a size */
-static void flip_word(struct shf_values *s) { s->v[SHF_FLIP] = 2; }
+static void flip_word(struct shf_values *s) { s->v[SHF_FLIP] = SHF_FLIP_COUNT; }
 static void depth_over(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_DEPTH] = 1000001; }
 static void edge_word(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_EDGE] = SHF_EDGE_COUNT; }
 static void sides_word(struct shf_values *s) { s->ent[2].e[SHF_E_FLIP_COLOUR] = -1; }

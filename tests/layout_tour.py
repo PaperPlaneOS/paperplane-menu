@@ -596,11 +596,12 @@ CART_LABELS = [("GBA", 1, 600, 310, False), ("GBA", 3, 600, 310, False), ("NES",
 
 
 def cart_card(c, covers=True):
-    """Cart with every system's game (the home row), the Shelf's systems' games, box art (SHELF_GAMES) and label scans
-    (CART_LABELS), covers made by the media helper unless held, and Game Boy Advance's Hacks folder."""
+    """Cart at Game list Shelf with every system's game (the home row), the Shelf's systems' games, box art
+    (SHELF_GAMES) and label scans (CART_LABELS), covers made by the media helper unless held, and Game Boy Advance's
+    Hacks folder."""
     all_systems(c)
     c.games_in("GBA", "Hacks/Fire Red Omega.gba")
-    c.settings("theme=cart\n")
+    c.settings("theme=cart\ngame_list=shelf\n")
     for system, (games, art) in SHELF_GAMES.items():
         c.games_in(system, *games)
         for i, aw, ah in art:

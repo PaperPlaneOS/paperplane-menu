@@ -56,7 +56,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->language = PP_LANG_EN;
 	s->screensaver_s = 120;
 	s->screensaver_sound = 0;
-	s->game_list = PP_GAME_LIST_THEME;
+	s->game_list = PP_SET_THEME;
 	s->update_channel = PP_UPDATE_STABLE;
 }
 
@@ -262,7 +262,7 @@ static int parse_line(struct pp_settings *s, char *line)
 		if (is_word(v, "normal")) s->text_size = 0;
 		else if (is_word(v, "large")) s->text_size = 1;
 	} else if (!strcmp(k, "game_list")) {
-		if (is_word(v, "theme")) s->game_list = PP_GAME_LIST_THEME;
+		if (is_word(v, "shelf")) s->game_list = PP_GAME_LIST_SHELF;
 		else if (is_word(v, "flip")) s->game_list = PP_GAME_LIST_FLIP;
 	} else if (!strcmp(k, "update_channel")) {
 		if (is_word(v, "stable")) s->update_channel = PP_UPDATE_STABLE;
@@ -298,7 +298,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%slanguage=%s\nscreensaver_s=%d\n"
-		"screensaver_sound=%d\ngame_list=%s\nbt_volume=%d\nupdate_channel=%s\n",
+		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -310,7 +310,8 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		s->diag_choice >= 0 ? "diag_logs=" : "", s->diag_choice < 0 ? "" : s->diag_choice ? "on" : "off",
 		s->diag_choice >= 0 ? "\n" : "",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
-		s->screensaver_sound, s->game_list == PP_GAME_LIST_FLIP ? "flip" : "theme", s->bt_volume,
+		s->screensaver_sound, s->game_list >= 0 ? "game_list=" : "", s->game_list < 0 ? "" : s->game_list == PP_GAME_LIST_FLIP ? "flip" : "shelf",
+		s->game_list >= 0 ? "\n" : "", s->bt_volume,
 		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable");
 	if (n < 0 || (size_t)n >= len) return -1;
 	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
@@ -416,7 +417,8 @@ const char *pp_theme_shown(const struct pp_settings *s) { return pp_theme_absent
 void pp_settings_set_theme(struct pp_settings *s, const char *id)
 {
 	snprintf(s->theme, sizeof s->theme, "%s", pp_theme_id_ok(id) ? id : PP_THEME_HANGAR_LIST);
-	s->background = s->accent = s->font = PP_SET_THEME;
+	s->background = s->accent = s->font = s->game_list = PP_SET_THEME;
+	s->theme_flip = 0;
 	s->theme_roles_ok = 0;
 	memset(&s->theme_roles, 0, sizeof s->theme_roles);
 	s->theme_font = -1;
@@ -490,7 +492,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
 	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
-	case SET_GAME_LIST: snprintf(out, len, "%s", s->game_list == PP_GAME_LIST_FLIP ? T("Flip") : T("Theme")); break;
+	case SET_GAME_LIST: snprintf(out, len, "%s", pp_settings_flip(s, s->theme_flip) ? T("Flip") : T("Shelf")); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_BACKGROUND:
 		snprintf(out, len, "%s", s->background >= 0 && s->background < PP_BG_COUNT ? pp_tr(pp_palettes[s->background].name) : T("Theme"));
@@ -592,7 +594,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 		return 1;
 	}
 	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
-	case SET_GAME_LIST: s->game_list = s->game_list == PP_GAME_LIST_FLIP ? PP_GAME_LIST_THEME : PP_GAME_LIST_FLIP; return 1;
+	case SET_GAME_LIST: s->game_list = pp_settings_flip(s, s->theme_flip) ? PP_GAME_LIST_SHELF : PP_GAME_LIST_FLIP; return 1;
 	case SET_FONT: return step_theme_or(&s->font, PP_FONT_COUNT, dir); /* Theme, then the fonts, round */
 	case SET_LANGUAGE: /* round the languages, both ways */
 		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;

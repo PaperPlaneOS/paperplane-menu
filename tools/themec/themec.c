@@ -156,7 +156,7 @@ struct shelf {
 	int fit, anchor, border, ledge, marker, label_name, nearest;
 	int launch, dir, launch_ms, ease, ret, return_ms, source;
 	int open, open_ms;              /* shelf.open (SHF_OPEN_*), shelf.open.ms */
-	int flip;                       /* shelf.flip: on 1 */
+	int flip;                       /* shelf.flip: SHF_FLIP_* */
 	int32_t max_aspect, side_scale, side_opacity;
 	int nkeys;
 	struct shelf_key key[PP_MAX_SYSTEMS + 2];
@@ -1881,7 +1881,7 @@ static void shelf_theme(struct run *r)
 	sh->source = source_of(r, TK_SHELF_COVER_SOURCE, NULL);
 	sh->open = word_of(r, TK_SHELF_OPEN, NULL);
 	sh->open_ms = ms_within(r, TK_SHELF_OPEN_MS);
-	sh->flip = on_off(r, TK_SHELF_FLIP);
+	sh->flip = word_of(r, TK_SHELF_FLIP, NULL);
 
 	/* What each key gives. */
 	sh->nkeys = r->nsys + 2;

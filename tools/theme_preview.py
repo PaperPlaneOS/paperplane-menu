@@ -184,7 +184,7 @@ def theme_words(src, converter):
         if key in words and section in (None, "[theme]"):
             words[key] = value.split("#")[0].strip()
     return {"home": words["view.home"].split("@")[0], "games": words["view.games"].split("@")[0],
-            "flip": words["shelf.flip"] == "on", "own": own, "pattern": pattern}
+            "flip": words["shelf.flip"] in ("on", "default"), "own": own, "pattern": pattern}
 
 
 def stage(src, out, tid):
@@ -318,7 +318,7 @@ def scenes(theme, systems, helper):
         return tl.THEME_OPEN + f"press {nxt}\nsnap half\nquit\n"
 
     def games_fn(c):
-        card(c)
+        card(c, "game_list=shelf\n")
         return tl.THEME_OPEN + open_list() + first_game() + "snap list\nquit\n"
 
     def flip_fn(c):

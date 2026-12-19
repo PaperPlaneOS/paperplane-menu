@@ -963,10 +963,10 @@ class Converter(unittest.TestCase):
             self.assertEqual((lab[0][0], lab[24][24]), ((0, 0, 0, 0), (255, 128, 128, 128)), name)  # outside the circle, inside
 
     def test_shelf_flip(self):
-        """shelf.flip and frame.<KEY>.flip.*: the theme offers Flip; each entry's thickness (millionths of the width),
-        edge, sides' colour, mirrored strip and face share, its recess scaled with the selected frame (64 px picture,
-        128 px frame: twice); _default's with _default's frame, _folder only its own; bad values warned, the defaults
-        used."""
+        """shelf.flip and frame.<KEY>.flip.*: the theme offers Flip (default: also its own game list); each entry's
+        thickness (millionths of the width), edge, sides' colour, mirrored strip and face share, its recess scaled with
+        the selected frame (64 px picture, 128 px frame: twice); _default's with _default's frame, _folder only its own;
+        bad values warned, the defaults used."""
         code, report, out = self.case("shelf-flip")
         self.assertEqual(code, 0, report)
         self.assertIn("frame.N64.flip.depth = 2: a share of the cart's width 0..1 (the default is used)", report)
@@ -987,6 +987,20 @@ class Converter(unittest.TestCase):
         self.assertEqual(flip("SNES"), (0, 0, 0, 0, 100000, 0, 0, 0, 0))
         self.assertEqual(flip("GB"), (70000, 1, 0, 0, 100000, 0, 0, 0, 0))  # _default's frame: its values
         self.assertEqual(flip("_folder"), (300000, 0, 1, 0, 450000, 0, 0, 0, 0))
+        # default: offered and the theme's own; another word warned, not offered
+        for value, want, warning in (("default", 2, None), ("yes", 0, "shelf.flip = yes: not one of its words")):
+            src = source("shelf-flip", os.path.join(self.tmp, "flip-" + value))
+            path = os.path.join(src, "theme.txt")
+            with open(path) as fh:
+                text = fh.read().replace("shelf.flip = on\n", f"shelf.flip = {value}\n")
+            with open(path, "w") as fh:
+                fh.write(text)
+            code, report, _err = convert(src, os.path.join(self.tmp, "flip-" + value + "-out"), sizes=["640x480"])
+            self.assertEqual(code, 0, report)
+            if warning:
+                self.assertIn(warning, report)
+            _v, _e = shelf(read_pack(os.path.join(self.tmp, "flip-" + value + "-out", "640x480.pack"))["shelf"])
+            self.assertEqual(_v["SHF_FLIP"], want, value)
         # without shelf.flip: not offered
         code, report, out = self.case("shelf-mask", key="shelf-mask-no-flip")
         _v, _e = shelf(read_pack(os.path.join(out, "640x480.pack"))["shelf"])

@@ -19,6 +19,7 @@ const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "lab
 const char *const shf_words_align[SHF_ALIGN_COUNT] = { "centre", "left" };
 const char *const shf_words_edge[SHF_EDGE_COUNT] = { "flat", "round", "band" };
 const char *const shf_words_sides[SHF_SIDES_COUNT] = { "edge", "rows" };
+const char *const shf_words_flip[SHF_FLIP_COUNT] = { "off", "on", "default" };
 const char *const shf_words_text_role[SHF_ROLE_COUNT] = { "text", "text_dim", "background", "panel", "accent", "selected_text" };
 
 int shf_label_fit(int fit) { return fit == SHF_FIT_NATURAL ? SHF_FIT_NATURAL : SHF_FIT_CONTAIN; }
@@ -106,7 +107,7 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		{ SHF_RETURN_MS, SHF_RETURN_MS_MIN, SHF_RETURN_MS_MAX }, { SHF_SLOT_Y, SHF_SLOT_BOTTOM, 8192 },
 		{ SHF_SLOT, 0, SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_SLOT_PLUGGED }, { SHF_SLOT_H, 0, 8192 },
 		{ SHF_SOURCE, 0, SHF_SOURCE_COUNT - 1 }, { SHF_NEAREST, 0, 1 },
-		{ SHF_OPEN, 0, SHF_OPEN_COUNT - 1 }, { SHF_OPEN_MS, SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX }, { SHF_FLIP, 0, 1 },
+		{ SHF_OPEN, 0, SHF_OPEN_COUNT - 1 }, { SHF_OPEN_MS, SHF_OPEN_MS_MIN, SHF_OPEN_MS_MAX }, { SHF_FLIP, 0, SHF_FLIP_COUNT - 1 },
 	};
 	for (unsigned i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
 		int32_t v = s->v[ranges[i].k];

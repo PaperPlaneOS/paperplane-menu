@@ -70,11 +70,17 @@ struct pp_settings {
 	                         clips play full screen (screensaver.h). Screen off delay then counts from its start */
 	int screensaver_sound; /* "Screensaver sound": 0 Off (the default), 1 to 3 louder each, 3 as loud as the game list's
 	                          clips (screensaver.h PP_SAVER_VOLUMES) */
-	int game_list;        /* "Game list": PP_GAME_LIST_THEME (the theme's own game-list view, the default) or
+	int game_list;        /* "Game list": PP_SET_THEME (the theme's own choice, the default), PP_GAME_LIST_SHELF or
 	                         PP_GAME_LIST_FLIP (flip.h; offered only by a theme with Flip) */
+	int theme_flip;       /* the theme's own choice is Flip (shelf.flip = default), from its pack (ui.c); never saved */
 	int update_channel;   /* "Update channel": enum pp_update_channel */
 };
-enum { PP_GAME_LIST_THEME = 0, PP_GAME_LIST_FLIP = 1 };
+enum { PP_GAME_LIST_SHELF = 0, PP_GAME_LIST_FLIP = 1 };
+/* Flip in force where the theme offers it: the person's choice, else the theme's. */
+static inline int pp_settings_flip(const struct pp_settings *s, int theme_flip)
+{
+	return s->game_list == PP_SET_THEME ? theme_flip : s->game_list == PP_GAME_LIST_FLIP;
+}
 
 #define PP_VOLUME_MAX 20
 #define PP_BRIGHTNESS_MAX 10
@@ -109,7 +115,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */
 /* The screensaver adds screensaver_s (seconds, 0 off) and screensaver_sound (0 to 3): a file without them has 2 m and
  * Off. */
-/* Flip adds game_list (theme | flip): a file without it has Theme. */
+/* Flip adds game_list (shelf | flip), written once chosen: a file without it follows the theme. */
 /* Bluetooth audio adds bt_volume (0..20): a file without it has 10. */
 /* Update channel adds update_channel (stable | beta): a file without it has Stable. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=

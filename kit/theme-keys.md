@@ -238,7 +238,7 @@ Placeholders:
 
 | Key | Per | Type | Values | Default | Views | Meaning |
 | --- | --- | --- | --- | --- | --- | --- |
-| `shelf.flip` | theme | on/off | on, off | off | shelf@1 | The theme offers Flip (Settings > Game list). |
+| `shelf.flip` | theme | word | off, on, default | off | shelf@1 | The theme offers Flip (Settings > Game list): on; default also makes Flip the game list until the person chooses. |
 | `frame.<KEY>.flip.depth` | theme | decimal | 0..1 | _default's with _default's frame, else 0 | flip | The cart's thickness as a share of its width. |
 | `frame.<KEY>.flip.edge` | theme | word | flat, round, band | _default's with _default's frame, else flat | flip | The side's shape. |
 | `frame.<KEY>.flip.colour` | theme | word | edge, rows | _default's with _default's frame, else edge | flip | The side's colour: the face's edge, or row by row from it. |

@@ -45,7 +45,7 @@ enum tk_type {
 #define TV_ROW     (1 << 3) /* view.home = row@1 */
 #define TV_LISTP   (1 << 4) /* view.games = list-preview@1 */
 #define TV_SHELF   (1 << 5) /* view.games = shelf@1 */
-#define TV_FLIP    (1 << 6) /* shelf.flip = on (Settings > Game list > Flip) */
+#define TV_FLIP    (1 << 6) /* shelf.flip = on or default (Settings > Game list > Flip) */
 #define TV_ALL     (1 << 7) /* every screen */
 #define TV_HOMES   (TV_ARTWORK | TV_ROW)
 #define TV_SHELVES (TV_SHELF | TV_FLIP)
@@ -451,8 +451,9 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .dtext = "the whole label", .views = TV_SHELVES, .what = "x y w h in the label picture's pixels", \
 	  .meaning = "Where the game's name goes on the default label picture.") \
 	/* ---- Flip ---- */ \
-	K(SHELF_FLIP, .key = "shelf.flip", .group = TG_FLIP, .kind = TK_THEME, .type = TT_ONOFF, .def = 0, .views = TV_SHELF, \
-	  .meaning = "The theme offers Flip (Settings > Game list).") \
+	K(SHELF_FLIP, .key = "shelf.flip", .group = TG_FLIP, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(shf_words_flip, SHF_FLIP_COUNT), \
+	  .def = SHF_FLIP_OFF, .views = TV_SHELF, \
+	  .meaning = "The theme offers Flip (Settings > Game list): on; default also makes Flip the game list until the person chooses.") \
 	K(FRAME_FLIP_DEPTH, .key = "frame.<KEY>.flip.depth", .group = TG_FLIP, .kind = TK_THEME, .type = TT_DECIMAL, .lo = 0, .hi = THM_MILLION, \
 	  TK_FRAME_DEF("0"), .views = TV_FLIP, .what = "a share of the cart's width 0..1", .meaning = "The cart's thickness as a share of its width.") \
 	K(FRAME_FLIP_EDGE, .key = "frame.<KEY>.flip.edge", .group = TG_FLIP, .kind = TK_THEME, .type = TT_WORD, \

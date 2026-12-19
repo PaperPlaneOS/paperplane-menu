@@ -144,7 +144,7 @@ enum shf_v {
 	SHF_NEAREST,          /* frame.scale = nearest: 1, the side pictures are made by the nearest pixel; 0 area average */
 	SHF_OPEN,             /* shelf.open: SHF_OPEN_* */
 	SHF_OPEN_MS,          /* shelf.open.ms: SHF_OPEN_MS_MIN..MAX */
-	SHF_FLIP,             /* shelf.flip: 1 when the theme offers Flip (Settings > Game list), 0 not (flip.h) */
+	SHF_FLIP,             /* shelf.flip: SHF_FLIP_* (flip.h) */
 	SHF_COUNT
 };
 
@@ -191,6 +191,9 @@ enum { SHF_EDGE_FLAT, SHF_EDGE_ROUND, SHF_EDGE_BAND, SHF_EDGE_COUNT };
 enum { SHF_SIDES_EDGE, SHF_SIDES_ROWS, SHF_SIDES_COUNT };
 extern const char *const shf_words_edge[SHF_EDGE_COUNT];
 extern const char *const shf_words_sides[SHF_SIDES_COUNT];
+/* shelf.flip: off, on (offered in Settings > Game list) or default (offered, and the theme's own choice there). */
+enum { SHF_FLIP_OFF, SHF_FLIP_ON, SHF_FLIP_DEFAULT, SHF_FLIP_COUNT };
+extern const char *const shf_words_flip[SHF_FLIP_COUNT];
 /* frame.<KEY>.flip.shown when not given: a tenth of each stacked face. */
 #define SHF_FLIP_SHOWN_DEFAULT 100000
 

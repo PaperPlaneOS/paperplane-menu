@@ -396,6 +396,7 @@ static int settings_check(char *why, size_t whylen)
 		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
+		if (id == SET_GAME_LIST) t.game_list = PP_GAME_LIST_SHELF; /* chosen, so that a round comes back */
 		struct pp_settings first = t;
 		for (int k = 0; k < 64; k++) {
 			/* Whole, or where English's is cut too (Hangar - List at 640 wide, Large), no longer than English's. */
@@ -2593,7 +2594,7 @@ static void shelf_view_of(struct shelf_view *v)
 	v->move_ms = cr_move_ms();
 	v->move_pile = cr_move_pile();
 	v->move_linear = t->v[THM_MOVE_EASE] == THM_EASE_LINEAR;
-	v->flip = ui.set && ui.set->game_list == PP_GAME_LIST_FLIP && flip_offered();
+	v->flip = ui.set && flip_offered() && pp_settings_flip(ui.set, v->sv->v[SHF_FLIP] == SHF_FLIP_DEFAULT);
 	v->page = ROWS;
 }
 
@@ -3724,7 +3725,8 @@ static void draw_screen(void);
  * and Accent colour (theme.h pp_roles_resolve), worked out again only when one of them changes. The theme's roles:
  * its pack's values once read, else those kept in the settings (theme_roles), else Hangar's; a refused pack: Hangar's.
  * Values read that differ from the kept ones go into the settings (theme_roles, theme_font), saved with the next
- * write; Font at Theme takes a new body font at once. Background other than Theme: no background picture. */
+ * write; Font at Theme takes a new body font at once. Background other than Theme: no background picture. The pack's
+ * own game list goes into theme_flip (not saved). */
 static void roles_in_force(void)
 {
 	static struct pp_roles hangar, last_theme;
@@ -3748,6 +3750,10 @@ static void roles_in_force(void)
 				if (own && (!ui.set->theme_roles_ok || memcmp(&ui.set->theme_roles, &theme, sizeof theme))) {
 					ui.set->theme_roles = theme;
 					ui.set->theme_roles_ok = 1;
+				}
+				if (own) {
+					const struct shf_values *sv = cr_shelf(NULL);
+					ui.set->theme_flip = sv && sv->v[SHF_FLIP] == SHF_FLIP_DEFAULT;
 				}
 				if (own && ui.set->theme_font != v->v[THM_FONT_BODY]) {
 					ui.set->theme_font = v->v[THM_FONT_BODY];
