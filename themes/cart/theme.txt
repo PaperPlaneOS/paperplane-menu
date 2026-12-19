@@ -297,9 +297,18 @@ shelf.slot.back = slot/720/slot_back.png
 shelf.slot.front = slot/720/slot_front.png
 shelf.slot.plugged = slot/720/slot_plugged.png
 shelf.slot.y = bottom
+# The game's place ("5/11") at the bottom right beside the slot, in the title's face: the strips are only as wide as
+# the widest cart's slot, which leaves the corner room for the longest place at Large text.
+games.place.pos = 0.985 1
+games.place.origin = 1 1
+games.place.area = content
+games.place.face = title
+games.place.font_size = 22px
+games.place.font_size_large = 24px
+games.place.colour = text_dim
 
-# 3:2 at 480 lines: carts in a 390 x 228 box (the tallest that fits over the slot with the name and place at Large
-# text); the home screen's name and count above the row.
+# 3:2 at 480 lines: carts in a 390 x 228 box (it fits over the slot with the name under it at Large text); the home
+# screen's name and count above the row.
 [size 720x480]
 shelf.frame.w = 390px
 shelf.frame.h = 228px
@@ -322,6 +331,9 @@ shelf.slot.back = slot/640/slot_back.png
 shelf.slot.front = slot/640/slot_front.png
 shelf.slot.plugged = slot/640/slot_plugged.png
 shelf.frame.w = 345px
+games.place.pos = 0.99 1
+games.place.font_size = 19px
+games.place.font_size_large = 21px
 home.name.pos = 55px 88px
 home.name.size = 370px
 home.count.pos = 55px 140px
@@ -369,6 +381,8 @@ home.icon.size_selected = 260px
 
 [size 960x720]
 shelf.frame.w = 510px
+games.place.font_size = 28px
+games.place.font_size_large = 30px
 shelf.frame.h = 380px
 shelf.cover.h = 380px
 font.title_bar.size = 42px
