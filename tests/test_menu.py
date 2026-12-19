@@ -11091,9 +11091,11 @@ class TestShelf(Base):
         out = self.go(script, env={"PP_COVERS_KEEP_MB": "1"}, timeout=120)
         opens = self.opens(out, "none")
         self.assertEqual(len(opens), len(order) + 2, out)
-        self.assertEqual([self.field(ln, "in_memory") for ln in opens[:len(order)]], ["0"] * len(order))
-        self.assertEqual(self.field(opens[-2], "in_memory"), "0")  # the first folder, the oldest: let go
-        self.assertEqual(self.field(opens[-1], "in_memory"), "1")  # one of the last: still in
+        # A cover not made holds no bytes and reads as in (no picture to wait for): the room is only full when all are.
+        self.assertEqual([self.field(ln, "result") for ln in self.lines(out, "cover_cache")], ["ok"] * len(order), out)
+        self.assertEqual([self.field(ln, "in_memory") for ln in opens[:len(order)]], ["0"] * len(order), out)
+        self.assertEqual(self.field(opens[-2], "in_memory"), "0", out)  # the first folder, the oldest: let go
+        self.assertEqual(self.field(opens[-1], "in_memory"), "1", out)  # one of the last: still in
 
     # ---- the opening zoom (shelf.open = zoom: Cart) ----
 
