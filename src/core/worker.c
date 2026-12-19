@@ -389,17 +389,14 @@ static void ensure_append_config(const char *root)
 	write_file_atomic(path, text, sizeof text - 1);
 }
 
+/* RetroArch's log names the pads it opens: a Bluetooth pad's name is the person's to choose. */
 static void copy_file(const char *src, const char *dst)
 {
-	static char buf[65536];
 	int in = open(src, O_RDONLY | O_CLOEXEC);
 	if (in < 0) return;
 	int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (out < 0) { close(in); return; }
-	ssize_t n;
-	while ((n = read(in, buf, sizeof buf)) > 0) {
-		if (write(out, buf, (size_t)n) != n) break;
-	}
+	pp_log_mask_copy(in, out, pp_cap.joypad);
 	fsync(out);
 	close(out);
 	close(in);

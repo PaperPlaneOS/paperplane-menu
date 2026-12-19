@@ -14,7 +14,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "device_facts.h"
 #include "diag_logs.h"
+#include "net_mask.h"
 #include "pp.h"
 #include "testlog.h"
 
@@ -148,10 +150,10 @@ int pp_diag_prune_games(const char *dir, int keep)
 	return removed;
 }
 
-/* The last PP_DIAG_GAME_LOG_MAX bytes of src into dst, under a temporary name, then renamed and synced. 0 or -1. */
+/* The last PP_DIAG_GAME_LOG_MAX bytes of src into dst, masked (pp_log_mask), under a temporary name, then renamed and
+ * synced. 0 or -1. */
 static int copy_tail(const char *src, const char *dst)
 {
-	static char buf[65536];
 	char tmp[600];
 	int in = open(src, O_RDONLY | O_CLOEXEC);
 	if (in < 0) return -1;
@@ -160,11 +162,7 @@ static int copy_tail(const char *src, const char *dst)
 	snprintf(tmp, sizeof tmp, "%s.tmp", dst);
 	int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (out < 0) { close(in); return -1; }
-	ssize_t r;
-	int ok = 1;
-	while ((r = read(in, buf, sizeof buf)) > 0)
-		if (write(out, buf, (size_t)r) != r) { ok = 0; break; }
-	if (r < 0) ok = 0;
+	int ok = pp_log_mask_copy(in, out, pp_cap.joypad) == 0;
 	fsync(out);
 	close(out);
 	close(in);

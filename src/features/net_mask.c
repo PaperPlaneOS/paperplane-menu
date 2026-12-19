@@ -6,6 +6,8 @@
  * MAC and IPv4 addresses), then IPv6 over that, as its sed does (an IPv4 address inside an IPv6 one is masked first).
  * Its own file, linked with the logs' code (Makefile SRC_LOGS); never run before the first frame. */
 #include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include "net_mask.h"
 
@@ -243,6 +245,113 @@ static void stage1(const char *s, size_t len, struct w *w)
 	}
 }
 
+/* The first FIND at or after FROM, or -1. */
+static long find(const char *s, size_t len, size_t from, const char *find)
+{
+	size_t k = strlen(find);
+	for (size_t i = from; i + k <= len; i++)
+		if (!memcmp(s + i, find, k)) return (long)i;
+	return -1;
+}
+
+/* The last FIND in [from, to), or -1. */
+static long rfind(const char *s, size_t from, size_t to, const char *find)
+{
+	size_t k = strlen(find);
+	for (size_t i = to; i >= from + k; i--)
+		if (!memcmp(s + i - k, find, k)) return (long)(i - k);
+	return -1;
+}
+
+/* A device name in s[a, b): the span to mask, or 0 (a < b, so a match is never empty). */
+struct span { size_t a, b; };
+
+/* The kernel names an input device as it registers it. Built-in ones sit under /devices/platform without a bus a
+ * person can plug into, so only Bluetooth, USB and virtual (uinput, as BlueZ's AVRCP) devices are masked. A trailing
+ * "(AVRCP)" or "(IMU)" is the kernel's, not the name's, and stays. */
+static struct span kernel_name(const char *s, size_t len)
+{
+	struct span none = { 0, 0 };
+	long i = find(s, len, 0, "input: "), j;
+	if (i < 0 || (j = find(s, len, (size_t)i + 7, " as /devices/")) < 0) {
+		long h = find(s, len, 0, "HID v"), o, c;
+		if (h < 0 || (o = find(s, len, (size_t)h, " [")) < 0 || (c = find(s, len, (size_t)o + 2, "] on ")) < 0 ||
+		    c == o + 2)
+			return none;
+		return (struct span){ (size_t)o + 2, (size_t)c };
+	}
+	size_t p = (size_t)j + 4;
+	int plugged = starts(s, len, p, "/devices/virtual/") || find(s, len, p, "/bluetooth/") >= 0;
+	for (long u = find(s, len, p, "/usb"); !plugged && u >= 0; u = find(s, len, (size_t)u + 4, "/usb")) {
+		size_t k = (size_t)u + 4;
+		while (k < len && is_digit(s[k])) k++;
+		plugged = k < len && s[k] == '/';
+	}
+	if (!plugged) return none;
+	size_t a = (size_t)i + 7, b = (size_t)j;
+	if (b > a + 2 && s[b - 1] == ')') {
+		long o = rfind(s, a, b, " (");
+		int word = o > (long)a;
+		for (size_t k = (size_t)o + 2; word && k < b - 1; k++) word = is_alnum(s[k]);
+		if (word && (size_t)o + 2 < b - 1) b = (size_t)o;
+	}
+	return a < b ? (struct span){ a, b } : none;
+}
+
+/* RetroArch's joypad drivers and autoconfig name each pad they open. */
+static struct span retroarch_name(const char *s, size_t len)
+{
+	static const char *const QUOTED[] = { "Device name is \"", "Disconnected \"", "Reconnected \"", ", ident \"",
+		"[Autoconf] Device \"", NULL };
+	struct span none = { 0, 0 };
+	long i, j;
+	for (int k = 0; QUOTED[k]; k++) {
+		if ((i = find(s, len, 0, QUOTED[k])) < 0) continue;
+		size_t a = (size_t)i + strlen(QUOTED[k]);
+		j = last_of(s, len, a, '"');
+		return j > (long)a ? (struct span){ a, (size_t)j } : none;
+	}
+	if ((i = find(s, len, 0, "entry name=")) >= 0 && (j = find(s, len, (size_t)i, " devnode=")) > i + 11)
+		return (struct span){ (size_t)i + 11, (size_t)j };
+	if ((i = find(s, len, 0, "udev_joypad_init property ")) >= 0 && (j = find(s, len, (size_t)i, "=")) >= 0 &&
+	    (size_t)j + 1 < len)
+		return (struct span){ (size_t)j + 1, len };
+	if ((i = find(s, len, 0, "[udev] Pad #")) >= 0 && (j = find(s, len, (size_t)i, " (")) >= 0) {
+		long c = rfind(s, (size_t)j + 2, len, ") supports");
+		return c > j + 2 ? (struct span){ (size_t)j + 2, (size_t)c } : none;
+	}
+	if ((i = find(s, len, 0, ", pad name ")) >= 0 && (j = find(s, len, (size_t)i, ", phys ")) >= 0) {
+		long o = rfind(s, (size_t)i + 11, (size_t)j, " (");
+		return o > i + 11 ? (struct span){ (size_t)i + 11, (size_t)o } : none;
+	}
+	if ((i = find(s, len, 0, "[Autoconf] ")) >= 0) {
+		size_t a = (size_t)i + 11;
+		static const char *const ENDS[] = { " configured in port ", " disconnected from port ", NULL };
+		for (int k = 0; ENDS[k]; k++)
+			if ((j = find(s, len, a, ENDS[k])) > (long)a) return (struct span){ a, (size_t)j };
+		if ((j = rfind(s, a, len, ") not configured")) >= 0) {
+			long o = rfind(s, a, (size_t)j, " (");
+			if (o > (long)a) return (struct span){ a, (size_t)o };
+		}
+	}
+	return none;
+}
+
+/* Stage 0: a device's name, which a person can choose (a Bluetooth or USB device's), as <name>. builtin, the device's
+ * own gamepad, is left as it is. */
+static void stage0(const char *s, size_t len, struct w *w, const char *builtin)
+{
+	struct span n = kernel_name(s, len);
+	if (n.a == n.b) n = retroarch_name(s, len);
+	if (n.a == n.b || (builtin && strlen(builtin) == n.b - n.a && !memcmp(s + n.a, builtin, n.b - n.a))) {
+		put(w, s, len);
+		return;
+	}
+	put(w, s, n.a);
+	puts_(w, "<name>");
+	put(w, s + n.b, len - n.b);
+}
+
 /* Stage 2: IPv6 addresses. */
 static void stage2(const char *s, size_t len, struct w *w)
 {
@@ -257,16 +366,20 @@ static void stage2(const char *s, size_t len, struct w *w)
 	}
 }
 
-size_t pp_net_mask(const char *in, size_t n, char *out, size_t cap)
+size_t pp_net_mask(const char *in, size_t n, char *out, size_t cap) { return pp_log_mask(in, n, out, cap, NULL); }
+
+size_t pp_log_mask(const char *in, size_t n, char *out, size_t cap, const char *builtin)
 {
-	static char mid[LINE_MID];
+	static char pre[LINE_IN + 64], mid[LINE_MID];
 	struct w o = { out, 0, cap, 0 };
 	size_t i = 0;
 	while (i < n) {
 		const char *nl = memchr(in + i, '\n', n - i);
 		size_t len = nl ? (size_t)(nl - (in + i)) : n - i;
+		struct w p = { pre, 0, sizeof pre, 0 };
+		stage0(in + i, len > LINE_IN ? LINE_IN : len, &p, builtin);
 		struct w m = { mid, 0, sizeof mid, 0 };
-		stage1(in + i, len > LINE_IN ? LINE_IN : len, &m);
+		stage1(pre, p.n > LINE_IN ? LINE_IN : p.n, &m);
 		size_t at = o.n;
 		stage2(mid, m.n, &o);
 		if (nl) putc_(&o, '\n');
@@ -274,4 +387,48 @@ size_t pp_net_mask(const char *in, size_t n, char *out, size_t cap)
 		i += len + (nl ? 1 : 0);
 	}
 	return o.n;
+}
+
+static int write_all(int fd, const char *p, size_t n)
+{
+	while (n) {
+		ssize_t w = write(fd, p, n);
+		if (w <= 0) return -1;
+		p += w;
+		n -= (size_t)w;
+	}
+	return 0;
+}
+
+int pp_log_mask_copy(int in, int out, const char *builtin)
+{
+	static char buf[65536], masked[2 * LINE_MID + 8];
+	size_t have = 0;
+	int eof = 0;
+	while (!eof || have) {
+		if (!eof) {
+			ssize_t r = read(in, buf + have, sizeof buf - have);
+			if (r < 0) return -1;
+			if (r == 0) eof = 1;
+			have += (size_t)r;
+		}
+		size_t i = 0;
+		for (;;) {
+			const char *nl = memchr(buf + i, '\n', have - i);
+			if (!nl && !eof && have - i < sizeof buf) break;
+			size_t len = nl ? (size_t)(nl - (buf + i)) + 1 : have - i;
+			if (!len) break;
+			/* Longer lines are no device's line; they go as they are rather than cut. */
+			if (len > LINE_IN) {
+				if (write_all(out, buf + i, len) < 0) return -1;
+			} else {
+				size_t m = pp_log_mask(buf + i, len, masked, sizeof masked, builtin);
+				if (write_all(out, masked, m) < 0) return -1;
+			}
+			i += len;
+		}
+		memmove(buf, buf + i, have - i);
+		have -= i;
+	}
+	return 0;
 }

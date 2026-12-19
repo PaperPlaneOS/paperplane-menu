@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Unit tests: net_mask (the kernel log after a game on a test boot). */
+/* Unit tests: net_mask. */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
 #include "net_mask.h"
 #include "unit.h"
 
@@ -56,6 +61,60 @@ static const char *const CASES[][2] = {
 	  "<6>[   12.5] wlan0: authenticate with <mac> (local address=<mac>)" },
 	{ "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = 10:22:33:44:55:66",
 	  "<6>[    7.0] nintendo 0005:057E:2009.0001: controller MAC = <mac>" },
+	/* Input devices a person can name (Bluetooth, USB, uinput), as the RG SP's kernel logs them: invented names. */
+	{ "<6>[   58.131684] input: Fake Buds 2 (AVRCP) as /devices/virtual/input/input5",
+	  "<6>[   58.131684] input: <name> (AVRCP) as /devices/virtual/input/input5" },
+	{ "<6>[   92.863282] nintendo 0005:057E:2009.0001: : BLUETOOTH HID v80.01 Gamepad [Fake Pad (Blue)] on "
+	  "10:22:33:44:55:66",
+	  "<6>[   92.863282] nintendo 0005:057E:2009.0001: : BLUETOOTH HID v80.01 Gamepad [<name>] on <mac>" },
+	{ "<6>[   93.201251] input: Fake Pad (IMU) as /devices/platform/soc/5000400.serial/5000400.serial:0/"
+	  "5000400.serial:0.0/serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input7",
+	  "<6>[   93.201251] input: <name> (IMU) as /devices/platform/soc/5000400.serial/5000400.serial:0/"
+	  "5000400.serial:0.0/serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input7" },
+	{ "<6>[   93.201537] input: Fake Pad as /devices/platform/soc/5000400.serial/5000400.serial:0/5000400.serial:0.0/"
+	  "serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input6",
+	  "<6>[   93.201537] input: <name> as /devices/platform/soc/5000400.serial/5000400.serial:0/5000400.serial:0.0/"
+	  "serial0/serial0-0/bluetooth/hci0/hci0:2/0005:057E:2009.0001/input/input6" },
+	{ "<6>[  140.5] input: Fake USB Stick as /devices/platform/soc/5200000.usb/usb1/1-1/1-1:1.0/0003:1234:5678.0003/"
+	  "input/input9",
+	  "<6>[  140.5] input: <name> as /devices/platform/soc/5200000.usb/usb1/1-1/1-1:1.0/0003:1234:5678.0003/input/input9" },
+	{ "<6>[  140.5] hid-generic 0003:1234:5678.0003: input,hidraw0: USB HID v1.11 Gamepad [Fake USB Stick] on "
+	  "usb-5200000.usb-1/input0",
+	  "<6>[  140.5] hid-generic 0003:1234:5678.0003: input,hidraw0: USB HID v1.11 Gamepad [<name>] on "
+	  "usb-5200000.usb-1/input0" },
+	/* Built-in devices stay. */
+	{ "<6>[    0.541948] input: gpio-keys-gamepad as /devices/platform/gpio-keys-gamepad/input/input2",
+	  "<6>[    0.541948] input: gpio-keys-gamepad as /devices/platform/gpio-keys-gamepad/input/input2" },
+	{ "<6>[    0.156893] input: H616 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input1",
+	  "<6>[    0.156893] input: H616 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input1" },
+};
+
+/* RetroArch's lines naming a pad (its linuxraw and udev joypad drivers, its autoconfig): invented names. The device's
+ * own gamepad (builtin) stays. */
+static const char *const RA_CASES[][2] = {
+	{ "[INFO] [LinuxRaw] Device name is \"Fake Pad\".", "[INFO] [LinuxRaw] Device name is \"<name>\"." },
+	{ "[INFO] [LinuxRaw] Device name is \"gpio-keys-gamepad\".", "[INFO] [LinuxRaw] Device name is \"gpio-keys-gamepad\"." },
+	{ "[INFO] [LinuxRaw] Reconnected \"Fake Pad\".", "[INFO] [LinuxRaw] Reconnected \"<name>\"." },
+	{ "[INFO] [LinuxRaw] Disconnected \"Fake Pad\".", "[INFO] [LinuxRaw] Disconnected \"<name>\"." },
+	{ "[DEBUG] [LinuxRaw] Scanning path \"/dev/input/js1\", ident \"Fake \"Q\" Pad\".",
+	  "[DEBUG] [LinuxRaw] Scanning path \"/dev/input/js1\", ident \"<name>\"." },
+	{ "[DEBUG] [Autoconf] Config files scanned: driver linuxraw, pad name Fake Pad (2) (0000/0000), phys , affinity 22",
+	  "[DEBUG] [Autoconf] Config files scanned: driver linuxraw, pad name <name> (0000/0000), phys , affinity 22" },
+	{ "[DEBUG] [Autoconf] Device \"Fake Pad\" (0:0) is not reserved for any player slot.",
+	  "[DEBUG] [Autoconf] Device \"<name>\" (0:0) is not reserved for any player slot." },
+	{ "[DEBUG] [Autoconf] Device \"\" (0:0) is not reserved for any player slot.",
+	  "[DEBUG] [Autoconf] Device \"\" (0:0) is not reserved for any player slot." },
+	{ "[INFO] [Autoconf] Fake Pad configured in port 2.", "[INFO] [Autoconf] <name> configured in port 2." },
+	{ "[INFO] [Autoconf] Fake Pad disconnected from port 2.", "[INFO] [Autoconf] <name> disconnected from port 2." },
+	{ "[INFO] [Autoconf] Fake Pad (1234/5678) not configured, using fallback.",
+	  "[INFO] [Autoconf] <name> (1234/5678) not configured, using fallback." },
+	{ "[INFO] [Autoconf] First unconfigured / unreserved player is 2.",
+	  "[INFO] [Autoconf] First unconfigured / unreserved player is 2." },
+	{ "[INFO] [udev] Pad #1 (Fake Pad) supports force feedback.", "[INFO] [udev] Pad #1 (<name>) supports force feedback." },
+	{ "[DEBUG] [udev] udev_joypad_init entry name=Fake Pad devnode=/dev/input/event6",
+	  "[DEBUG] [udev] udev_joypad_init entry name=<name> devnode=/dev/input/event6" },
+	{ "[DEBUG] [udev] udev_joypad_init property NAME=\"Fake Pad\"", "[DEBUG] [udev] udev_joypad_init property NAME=<name>" },
+	{ "[INFO] [ALSA] Initialized PLAYBACK device \"pp_bt\".", "[INFO] [ALSA] Initialized PLAYBACK device \"pp_bt\"." },
 };
 
 static void one(const char *in, const char *want)
@@ -90,4 +149,33 @@ void test_net_mask(void)
 	CHECK_EQ(n, (size_t)2048 + 7);
 	CHECK_EQ(lout[2047] == 'x' && lout[2048] == '\n', 1);
 	CHECK_EQ(memcmp(lout + 2049, "b <ip>", 6), 0);
+	for (size_t i = 0; i < sizeof RA_CASES / sizeof RA_CASES[0]; i++) {
+		char o[512];
+		size_t m = pp_log_mask(RA_CASES[i][0], strlen(RA_CASES[i][0]), o, sizeof o - 1, "gpio-keys-gamepad");
+		o[m] = 0;
+		CHECK_STR(o, RA_CASES[i][1]);
+	}
+	/* A copy: every line masked, a line over 2 KiB kept whole, the last line without a newline too. */
+	char src[] = "/tmp/pp-unit-maskcopy-XXXXXX";
+	int fd = mkstemp(src);
+	static char big[100000];
+	memset(big, 'y', 70000);
+	big[70000] = 0;
+	dprintf(fd, "[INFO] [LinuxRaw] Device name is \"Fake Pad\".\n%s\nlast 192.0.2.1", big);
+	lseek(fd, 0, SEEK_SET);
+	char dst[] = "/tmp/pp-unit-maskcopy-out-XXXXXX";
+	int ofd = mkstemp(dst);
+	CHECK_EQ(pp_log_mask_copy(fd, ofd, NULL), 0);
+	close(fd);
+	unlink(src);
+	lseek(ofd, 0, SEEK_SET);
+	static char got[100100];
+	ssize_t r = read(ofd, got, sizeof got - 1);
+	close(ofd);
+	unlink(dst);
+	got[r > 0 ? r : 0] = 0;
+	const char *want_head = "[INFO] [LinuxRaw] Device name is \"<name>\".\n";
+	CHECK_EQ(strncmp(got, want_head, strlen(want_head)), 0);
+	CHECK_EQ((long)r, (long)(strlen(want_head) + 70000 + 1 + strlen("last <ip>")));
+	CHECK_STR(got + r - 9, "last <ip>");
 }
