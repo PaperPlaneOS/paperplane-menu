@@ -9404,9 +9404,9 @@ class TestTheme(Base):
         self.go("waitall\nwaitbattery\nsnap list\nquit\n", env={"pp_testlog": "1"})
         hangar = self.pixels("list")
         settings_file(self.games, "theme=pixel\n")
-        name_face = 38 + 1  # THM_FONT_FACE + TR_HOME_NAME (src/features/themev2.h enum thm_v, enum thm_trole)
+        name_face = 39 + 1  # THM_FONT_FACE + TR_HOME_NAME (src/features/themev2.h enum thm_v, enum thm_trole)
         cases = {"no such face": lambda b: self.with_value(b, name_face, 8),
-                 "a move too long": lambda b: self.with_value(b, 33, 99999)}  # THM_MOVE_MS
+                 "a move too long": lambda b: self.with_value(b, 34, 99999)}  # THM_MOVE_MS
         for name, change in cases.items():
             d = self.bad_theme(change, "pixel")
             r = self.go("waitall\nwaitbattery\nwaittheme\nsnap list\nquit\n", env={"PP_THEMES_DIR": d, "pp_testlog": "1"})
@@ -9463,7 +9463,7 @@ class TestTheme(Base):
     def test_pixel_title_font_and_its_fallback(self):
         """Pixel's titles in its title font (font.title_bar); a title with a character the font lacks (Chinese), and a
         pack without the font, in the menu's own title font, as a theme with no title font draws them."""
-        title_face = 38  # THM_FONT_FACE + TR_TITLE_BAR (src/features/themev2.h enum thm_v, enum thm_trole)
+        title_face = 39  # THM_FONT_FACE + TR_TITLE_BAR (src/features/themev2.h enum thm_v, enum thm_trole)
         no_face = self.pack_variant("no-face", lambda b: self.with_value(b, title_face, 0))
         no_font = self.pack_variant("no-font", lambda b: b.replace(b"font/title-37\0", b"font/titlx-37\0", 1))
 

@@ -389,6 +389,7 @@ class Converter(unittest.TestCase):
         v, faces = values(items["values"])
         self.assertEqual((v["THM_VIEW_HOME"], v["THM_VIEW_GAMES"], v["THM_FONT_BODY"], v["THM_BARS"], v["THM_TITLE_LINE"]),
                          (0, 0, 3, 0, 0))
+        self.assertEqual(v["THM_TITLE_LOGO"], 0)  # on: the default
         self.assertEqual(faces, [""] * 8)
         self.assertIn(b"name=Mint\n", items["meta"])
         self.assertIn("warning: no theme.author", report)
@@ -434,6 +435,7 @@ class Converter(unittest.TestCase):
         v, faces = values(items["values"])
         self.assertEqual(faces[:2], ["title", "text"])
         self.assertEqual((v["THM_VIEW_HOME"], v["THM_FONT_BODY"], v["THM_ROW"], v["THM_BORDER"], v["THM_SCROLL"]), (2, 2, 1, 1, 1))
+        self.assertEqual(v["THM_TITLE_LOGO"], 3)  # title.logo = dark
         self.assertEqual((v["THM_TITLE_LINE_PX"], v["THM_BG"], v["THM_HOME_BG"], v["THM_MOVE_KIND"], v["THM_MOVE_MS"]), (3, 1, 1, 1, 300))
         self.assertEqual((v["THM_MOVE_EASE"], v["THM_MOVE_PILE"], v["THM_FADE_IN_MS"], v["THM_ICON_TINT"]), (1, 4, 100, 1))
         self.assertEqual((item(v, "home.help")["bar"], v["THM_HOME_NAME_SHADOW"], v["THM_HOME_STRIPES_VISIBLE"]), (900000, 550000, 4000000))

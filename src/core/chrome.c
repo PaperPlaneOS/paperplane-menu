@@ -13,8 +13,8 @@
 #define SUB 4
 
 static struct {
-	int bars, line, line_px, row, border, scroll;
-} g_c = { THM_BARS_FILLED, THM_LINE_SOLID, 0, THM_ROW_BAR, 0, THM_SCROLL_BAR };
+	int bars, line, line_px, row, border, scroll, logo;
+} g_c = { THM_BARS_FILLED, THM_LINE_SOLID, 0, THM_ROW_BAR, 0, THM_SCROLL_BAR, THM_LOGO_ON };
 
 static const uint32_t *g_bg;
 static int g_bg_w, g_bg_h, g_bg_tile;
@@ -36,6 +36,7 @@ void pp_chrome_use(const struct pp_thm *t)
 	g_c.row = t->v[THM_ROW];
 	g_c.border = t->v[THM_BORDER];
 	g_c.scroll = t->v[THM_SCROLL];
+	g_c.logo = t->v[THM_TITLE_LOGO];
 }
 
 void pp_chrome_background_use(const uint32_t *px, int w, int h, int tile)
@@ -134,10 +135,29 @@ void pp_chrome_bar_inside(int x, int y, int w, int h)
 	else pp_chrome_restore(x, y, w, h);
 }
 
+pp_px pp_chrome_bar_colour(int x, int y, int w, int h)
+{
+	if (g_c.bars == THM_BARS_FILLED) return ROLE.panel;
+	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w > pp_screen.w ? pp_screen.w : x + w, y1 = y + h > pp_screen.h ? pp_screen.h : y + h;
+	if (x0 >= x1 || y0 >= y1) return ROLE.background;
+	uint64_t sum[3] = { 0, 0, 0 };
+	for (int j = y0; j < y1; j++)
+		for (int i = x0; i < x1; i++) {
+			pp_px c = pp_chrome_under(i, j);
+			sum[0] += c >> 16 & 0xFF;
+			sum[1] += c >> 8 & 0xFF;
+			sum[2] += c & 0xFF;
+		}
+	const uint64_t n = (uint64_t)(x1 - x0) * (uint64_t)(y1 - y0);
+	return (pp_px)(sum[0] / n << 16 | sum[1] / n << 8 | sum[2] / n);
+}
+
 /* The line's height, drawn or not. */
 static int line_h(int layout_h) { return g_c.line_px > 0 ? g_c.line_px : layout_h; }
 
 int pp_chrome_border_px(void) { return g_c.border; }
+
+int pp_chrome_logo(void) { return g_c.logo; }
 
 int pp_chrome_title_line_h(int layout_h) { return g_c.line == THM_LINE_NONE ? 0 : line_h(layout_h); }
 

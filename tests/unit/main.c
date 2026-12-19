@@ -107,6 +107,7 @@ int main(void)
 	test_cjk();
 	test_cellfont();
 	test_chrome();
+	test_logo();
 	test_settings_language();
 	test_log_diag_room(); /* last two: they fill the log's memory */
 	test_log_test_room();

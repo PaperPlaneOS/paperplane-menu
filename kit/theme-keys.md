@@ -66,6 +66,7 @@ Placeholders:
 | `chrome.bars` | theme | word | filled, none | filled | all | The title bar and footer: filled (in panel) or none (on the background). |
 | `chrome.title_line` | theme | word | solid, dotted, none | solid | all | The line along the title bar's bottom, in title_line. |
 | `chrome.title_line.px` | size | whole number | 1..16 | the layout's | all | The title line's height in pixels. |
+| `title.logo` | theme | word | on, off, light, dark | on | all | The logo before the home's PaperPlane title: on (its outline chosen for the bar), off, or light or dark (the logo for a light or a dark bar). |
 | `chrome.row` | theme | word | bar, rounded, notched | bar | all | The selected row's shape in lists and Settings, in selected_row. |
 | `chrome.border` | theme | whole number | 0..4 | 0 | all | A border round List + preview's box art, dialogs and Recent's pictures, in border, in pixels. |
 | `chrome.scroll` | theme | word | bar, none | bar | all | Scroll bars. |

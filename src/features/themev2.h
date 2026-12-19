@@ -58,6 +58,7 @@ enum { THM_MOVE_SLIDE, THM_MOVE_CUT, THM_MOVE_COUNT };
 enum { THM_EASE_CUBIC_OUT, THM_EASE_LINEAR, THM_EASE_COUNT };
 enum { THM_TINT_ROLE, THM_TINT_NONE, THM_TINT_COUNT };
 enum { THM_CASE_AS_IS, THM_CASE_UPPER, THM_CASE_COUNT };
+enum { THM_LOGO_ON, THM_LOGO_OFF, THM_LOGO_LIGHT, THM_LOGO_DARK, THM_LOGO_COUNT }; /* title.logo */
 enum { THM_ALIGN_LEFT, THM_ALIGN_CENTRE, THM_ALIGN_RIGHT, THM_ALIGN_COUNT }; /* <item>.align */
 enum { THM_AREA_SCREEN, THM_AREA_CONTENT, THM_AREA_COUNT };   /* <item>.area */
 enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.clock, games.status.clock */
@@ -74,6 +75,7 @@ extern const char *const thm_words_move[THM_MOVE_COUNT];
 extern const char *const thm_words_ease[THM_EASE_COUNT];
 extern const char *const thm_words_tint[THM_TINT_COUNT];
 extern const char *const thm_words_case[THM_CASE_COUNT];
+extern const char *const thm_words_logo[THM_LOGO_COUNT];
 extern const char *const thm_words_align[THM_ALIGN_COUNT];
 extern const char *const thm_words_area[THM_AREA_COUNT];
 extern const char *const thm_words_clock[THM_CLOCK_COUNT];
@@ -110,6 +112,7 @@ enum thm_v {
 	THM_BARS,                                  /* title bar and footer: THM_BARS_* */
 	THM_TITLE_LINE,                            /* THM_LINE_* */
 	THM_TITLE_LINE_PX,                         /* 0: the layout's; else 1..16 */
+	THM_TITLE_LOGO,                            /* THM_LOGO_*: the logo before the home's title */
 	THM_ROW,                                   /* the selected row's shape: THM_ROW_* */
 	THM_BORDER,                                /* 0..4 px round List + preview's box art, dialogs, Recent's pictures */
 	THM_SCROLL,                                /* THM_SCROLL_* */

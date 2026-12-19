@@ -161,6 +161,9 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "The line along the title bar's bottom, in title_line.") \
 	K(CHROME_TITLE_LINE_PX, .key = "chrome.title_line.px", .group = TG_CHROME, .kind = TK_SIZE, .type = TT_WHOLE, .lo = 1, .hi = 16, \
 	  .def = -1, .dtext = "the layout's", .views = TV_ALL, .meaning = "The title line's height in pixels.") \
+	K(TITLE_LOGO, .key = "title.logo", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WORD, \
+	  TK_WORDS(thm_words_logo, THM_LOGO_COUNT), .def = THM_LOGO_ON, .views = TV_ALL, \
+	  .meaning = "The logo before the home's PaperPlane title: on (its outline chosen for the bar), off, or light or dark (the logo for a light or a dark bar).") \
 	K(CHROME_ROW, .key = "chrome.row", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_row, THM_ROW_COUNT), \
 	  .def = THM_ROW_BAR, .views = TV_ALL, .meaning = "The selected row's shape in lists and Settings, in selected_row.") \
 	K(CHROME_BORDER, .key = "chrome.border", .group = TG_CHROME, .kind = TK_THEME, .type = TT_WHOLE, .lo = 0, .hi = 4, .def = 0, \

@@ -11,6 +11,7 @@
 #include "covers.h"
 #include "cellfont.h"
 #include "chrome.h"
+#include "logo.h"
 #include "device_facts.h"
 #include "draw.h"
 #include "files_screen.h"
@@ -215,6 +216,13 @@ static int clock_cols(void)
 
 /* A title's room in the title bar beside the most the right side shows: "100%", the battery, "12:59 pm" and the
  * Wi-Fi icon's room, and Bluetooth's on a chip with it (chip.h; draw_title, pp_ui_draw). */
+/* The home's logo and its gap before the title, in cells of the logo. */
+#define LOGO_GAP 5
+static int logo_room(void)
+{
+	return (PP_LOGO_W + LOGO_GAP) * pp_logo_scale(pp_font_title.h, LAY.title.h - pp_chrome_title_line_h(LAY.accent_h));
+}
+
 static int title_room(void)
 {
 	return LAY.w - 2 * TEXT_X - 8 - (4 + clock_cols() + (pp_chip->bluetooth ? 4 : 2)) * BODY_CW
@@ -280,7 +288,7 @@ static int layout_check(char *why, size_t whylen)
 	const int room = title_room();
 	for (int i = 0; i <= pp_system_count; i++) {
 		const char *t = i < pp_system_count ? pp_systems[i].title : "PaperPlane";
-		PP_LAYOUT_RULE(title_fits(t, room), "a title does not fit the title bar");
+		PP_LAYOUT_RULE(title_fits(t, i < pp_system_count ? room : room - logo_room()), "a title does not fit the title bar");
 	}
 	static const char *const titles[] = { N_("Settings"), "Wi-Fi", N_("Files"), N_("File transfer"), N_("Update"), N_("About"),
 	                                      N_("Input test"), SW_TITLE, "Tailscale", "Syncthing", N_("Folders"), N_("Devices"),
@@ -2517,7 +2525,7 @@ static char g_moved_clock[64];
 #define MARK_PAD  "      "
 #define MARK_GAP  ((int)(sizeof MARK_PAD - sizeof MARK_TEXT) * BODY_CW - 16)
 
-static void draw_title(const char *text)
+static void draw_title_bar(const char *text, int logo)
 {
 	const struct pp_rect *t = &LAY.title;
 	pp_chrome_bar(t->x, t->y, t->w, t->h);
@@ -2540,30 +2548,47 @@ static void draw_title(const char *text)
 		pp_text(&pp_font_body, rx, ty, right, ui.osd[0] ? ROLE.warning : ROLE.text_dim);
 	}
 	if (rx > g_title_left) rx = g_title_left; /* the converter leaves the title at least layout_check's title_room */
+	const int room = t->h - pp_chrome_title_line_h(LAY.accent_h);
+	const char *shown = text;
+	const struct pp_aafont *af = NULL;
 	if (g_title.font || g_title.upper) { /* a theme's title: in its case, in its font where that has every character */
-		const char *shown = cr_case(TR_TITLE_BAR, text, g_title.cased, sizeof g_title.cased);
-		const struct pp_aafont *af = g_title.font;
-		if (af && pp_aa_covers(af, shown)) { /* centred in the bar above its title line, cut with "..." */
-			const int room = t->h - pp_chrome_title_line_h(LAY.accent_h), hh = af->ascent + af->descent;
-			pp_aa_text_fit(af, t->x + TEXT_X, t->y + (room - hh) / 2, rx - t->x - TEXT_X - 8, shown, ROLE.title_text, 256, 0);
-			return;
-		}
-		text = shown;
+		shown = cr_case(TR_TITLE_BAR, text, g_title.cased, sizeof g_title.cased);
+		if (g_title.font && pp_aa_covers(g_title.font, shown)) af = g_title.font;
 	}
-	int max = (rx - t->x - TEXT_X - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
+	int lx = t->x + TEXT_X;
+	const int lv = pp_chrome_logo();
+	if (logo && lv != THM_LOGO_OFF) {
+		const int s = pp_logo_scale(af ? af->ascent + af->descent : pp_font_title.h, room), ly = t->y + (room - PP_LOGO_H * s) / 2;
+		enum pp_logo_variant v = lv == THM_LOGO_LIGHT ? PP_LOGO_ON_LIGHT : PP_LOGO_ON_DARK;
+		if (lv == THM_LOGO_ON) v = pp_logo_variant_for(pp_chrome_bar_colour(lx, ly, PP_LOGO_W * s, PP_LOGO_H * s));
+		pp_logo_draw(lx, ly, s, v);
+		lx += (PP_LOGO_W + LOGO_GAP) * s;
+	}
+	if (af) { /* centred in the bar above its title line, cut with "..." */
+		const int hh = af->ascent + af->descent;
+		pp_aa_text_fit(af, lx, t->y + (room - hh) / 2, rx - lx - 8, shown, ROLE.title_text, 256, 0);
+		return;
+	}
+	text = shown;
+	int max = (rx - lx - 8) / pp_font_title.w, title_y = t->y + LAY.title_text_y;
 	const struct pp_font *tf = &pp_font_title;
 	if (LAY.step != PP_STEP_1) {
 		/* At steps 2 and 3, a title longer than its room in the step below's title font where it fits
 		 * that, centred in the bar (layout.h pp_layout_line_font: provisional). */
-		int cols = (int)pp_utf8_cols(text, strlen(text)), nmax = (rx - t->x - TEXT_X - 8) / smaller_title()->w;
+		int cols = (int)pp_utf8_cols(text, strlen(text)), nmax = (rx - lx - 8) / smaller_title()->w;
 		if (cols > max && cols <= nmax) {
 			tf = smaller_title();
 			title_y += (pp_font_title.h - tf->h) / 2;
 			max = nmax;
 		}
 	}
-	pp_text_fit(tf, t->x + TEXT_X, title_y, max, text, strlen(text), ROLE.title_text);
+	pp_text_fit(tf, lx, title_y, max, text, strlen(text), ROLE.title_text);
 }
+
+static void draw_title(const char *text) { draw_title_bar(text, 0); }
+
+/* The home's title: PaperPlane after the logo. */
+static void draw_home_title(void) { draw_title_bar("PaperPlane", 1); }
 
 static void draw_center(const char *line1, const char *line2, const char *line3)
 {
@@ -4245,7 +4270,7 @@ static void draw_screen(void)
 	else pp_chrome_background();
 
 	if (ui.overlay == OV_POWERING) {
-		draw_title("PaperPlane");
+		draw_home_title();
 		draw_center(ui.restarting ? T("Restarting...") : T("Powering off..."), NULL, NULL);
 		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
 		return;
@@ -4259,7 +4284,7 @@ static void draw_screen(void)
 		return;
 	}
 	if (ui.busy[0]) {
-		draw_title("PaperPlane");
+		draw_home_title();
 		draw_center(ui.busy, NULL, NULL);
 		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
 		return;
@@ -4293,7 +4318,7 @@ static void draw_screen(void)
 		draw_center(T("Reading..."), NULL, NULL);
 		draw_footer("");
 	} else if (ui.depth == 0) {
-		draw_title("PaperPlane");
+		draw_home_title();
 		if (card == CARD_MOUNT_FAILED) {
 			draw_center(TXT_CANNOT_READ, "Check the card on a computer.", NULL);
 			draw_footer(start_hints());

@@ -191,7 +191,7 @@ struct run {
 	int role_case[TR_COUNT];
 	int view_home, view_games, home_asked, games_asked;
 	char view_home_word[64], view_games_word[64];
-	int body, bars, title_line, row, border, scroll, tint;
+	int body, bars, title_line, title_logo, row, border, scroll, tint;
 	int move_kind, move_ms, move_ease, move_pile, fade_in;
 	int bg_dim, bg_nearest, icon_nearest, art_nearest;
 	int32_t stripe_op, stripe_op_other, icon_op_other, name_shadow, art_opacity;
@@ -1096,6 +1096,7 @@ static void theme_values(struct run *r)
 	r->body = word_of(r, TK_FONT_BODY, NULL);
 	r->bars = word_of(r, TK_CHROME_BARS, NULL);
 	r->title_line = word_of(r, TK_CHROME_TITLE_LINE, NULL);
+	r->title_logo = word_of(r, TK_TITLE_LOGO, NULL);
 	r->row = word_of(r, TK_CHROME_ROW, NULL);
 	r->border = number_of(r, TK_CHROME_BORDER, NULL);
 	r->scroll = word_of(r, TK_CHROME_SCROLL, NULL);
@@ -3047,6 +3048,7 @@ static int build_size(struct run *r, struct sized *s)
 	t->v[THM_USES] = r->uses;
 	t->v[THM_BARS] = r->bars;
 	t->v[THM_TITLE_LINE] = r->title_line;
+	t->v[THM_TITLE_LOGO] = r->title_logo;
 	t->v[THM_ROW] = r->row;
 	t->v[THM_BORDER] = r->border;
 	t->v[THM_SCROLL] = r->scroll;

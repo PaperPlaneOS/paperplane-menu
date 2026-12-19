@@ -19,6 +19,7 @@ const char *const thm_words_move[THM_MOVE_COUNT] = { "slide", "cut" };
 const char *const thm_words_ease[THM_EASE_COUNT] = { "cubic-out", "linear" };
 const char *const thm_words_tint[THM_TINT_COUNT] = { "role", "none" };
 const char *const thm_words_case[THM_CASE_COUNT] = { "as-is", "upper" };
+const char *const thm_words_logo[THM_LOGO_COUNT] = { "on", "off", "light", "dark" };
 const char *const thm_words_align[THM_ALIGN_COUNT] = { "left", "centre", "right" };
 const char *const thm_words_area[THM_AREA_COUNT] = { "screen", "content" };
 const char *const thm_words_clock[THM_CLOCK_COUNT] = { "apart", "joined" };
@@ -92,6 +93,7 @@ int thm_check(const struct pp_thm *t, char *why, size_t whylen)
 		{ THM_VIEW_HOME, 0, HV_COUNT - 1 }, { THM_VIEW_GAMES, 0, GV_COUNT - 1 },
 		{ THM_VIEW_HOME_ASKED, 0, 1 }, { THM_VIEW_GAMES_ASKED, 0, 1 }, { THM_USES, 0, THM_USES_COUNT - 1 },
 		{ THM_BARS, 0, THM_BARS_COUNT - 1 }, { THM_TITLE_LINE, 0, THM_LINE_COUNT - 1 }, { THM_TITLE_LINE_PX, 0, 16 },
+		{ THM_TITLE_LOGO, 0, THM_LOGO_COUNT - 1 },
 		{ THM_ROW, 0, THM_ROW_COUNT - 1 }, { THM_BORDER, 0, 4 }, { THM_SCROLL, 0, THM_SCROLL_COUNT - 1 },
 		{ THM_BG, 0, THM_BG_COUNT - 1 }, { THM_HOME_BG, 0, 1 },
 		{ THM_MOVE_KIND, 0, THM_MOVE_COUNT - 1 }, { THM_MOVE_MS, 0, 600 }, { THM_MOVE_EASE, 0, THM_EASE_COUNT - 1 },

@@ -38,6 +38,8 @@ void pp_chrome_bar(int x, int y, int w, int h);
 /* What a part of an icon on a bar shows as the bar's colour (the battery's inside): the panel role (filled), or the
  * background under it (none). */
 void pp_chrome_bar_inside(int x, int y, int w, int h);
+/* The bar's colour over a rectangle: the panel role (filled), or the background's mean under it (none). */
+pp_px pp_chrome_bar_colour(int x, int y, int w, int h);
 /* The title line's height: the theme's, or layout_h (the layout's accent rule) when the theme leaves it to the layout;
  * 0 when the theme has none. */
 int pp_chrome_title_line_h(int layout_h);
@@ -53,6 +55,8 @@ void pp_chrome_tab_line(int x0, int x1, int y1, int layout_h);
 void pp_chrome_row(int x, int y, int w, int h);
 /* A scroll bar's thumb in the line role, or nothing (chrome.scroll none). */
 void pp_chrome_scroll(int x, int y, int w, int h);
+/* The theme's title.logo: THM_LOGO_*. */
+int pp_chrome_logo(void);
 /* The theme's border's width (chrome.border px, 0-4). */
 int pp_chrome_border_px(void);
 /* The theme's border (chrome.border px, 0-4) outside a rectangle, in the border role; nothing at 0. */

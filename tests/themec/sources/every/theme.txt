@@ -66,6 +66,7 @@ home.status.font_size_large = 0.05
 chrome.bars = filled
 chrome.title_line = solid
 chrome.title_line.px = 3
+title.logo = dark
 chrome.row = rounded
 chrome.border = 1
 chrome.scroll = none
