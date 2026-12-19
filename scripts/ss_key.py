@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The scraper's developer key, for pp-scrape's build (src/scrape/pp_scrape.c includes the header this writes).
 
-  python3 -I scripts/ss_key.py header OUT     OUT: a C header with the key scrambled by a new random pad, or one that says
-                                              there is none (PP_SS_HAS_KEY 0: the menu then shows no Scraper row)
+  python3 -I scripts/ss_key.py header OUT     OUT: a C header with the key scrambled by a pad derived from the key, or one
+                                              that says there is none (PP_SS_HAS_KEY 0: the menu then shows no Scraper
+                                              row). The same key always gives the same header, so builds are repeatable
   python3 -I scripts/ss_key.py state          one line naming whether the key file is there and its size and time, never
                                               its contents (scripts/buildstamp.py: a key added or changed is a new build)
   python3 -I scripts/ss_key.py values         the key's two values, one a line: only for the guard that checks they are in
@@ -14,6 +15,7 @@ lines PP_SS_DEVID=... and PP_SS_DEVPASSWORD=... (quotes allowed, # comments). No
 `values`, and the header holds them only XOR'd with the pad: anyone with the binary can recover them (every scraper's
 key is in its binary in some form); the scrambling keeps them out of `strings`. Standard library only.
 """
+import hashlib
 import os
 import stat
 import sys
@@ -73,7 +75,9 @@ def header(out):
         text = head + "#define PP_SS_HAS_KEY 0\n"
     else:
         devid, devpw = (v.encode() for v in key)
-        pad = os.urandom(max(len(devid), len(devpw) + 7, 32))
+        # Any pad hides the key from `strings` equally well; one derived from the key keeps builds repeatable.
+        size = max(len(devid), len(devpw) + 7, 32)
+        pad = hashlib.shake_256(b"pp-scrape key pad\0" + devid + b"\0" + devpw).digest(size)
         xid = bytes(b ^ pad[i % len(pad)] for i, b in enumerate(devid))
         xpw = bytes(b ^ pad[(i + 7) % len(pad)] for i, b in enumerate(devpw))
         text = head + "#define PP_SS_HAS_KEY 1\n" + c_bytes("ss_key_pad", pad) + c_bytes("ss_key_id", xid) + c_bytes("ss_key_pw", xpw)

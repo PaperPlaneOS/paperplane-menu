@@ -721,6 +721,19 @@ class TestSecrets(Base):
         self.assertIn("#define PP_SS_HAS_KEY 1", h)
         self.assertNotIn("abcdefgh", h)
         self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+        # The same key gives the same header (repeatable builds), another key another pad.
+        subprocess.run([sys.executable, "-I", "scripts/ss_key.py", "header", out], cwd=ROOT, env=env, check=True,
+                       capture_output=True)
+        with open(out) as fh:
+            self.assertEqual(fh.read(), h)
+        with open(tmp, "w") as fh:
+            fh.write("PP_SS_DEVID=abcdefgi\nPP_SS_DEVPASSWORD='pw-123456'\n")
+        subprocess.run([sys.executable, "-I", "scripts/ss_key.py", "header", out], cwd=ROOT, env=env, check=True,
+                       capture_output=True)
+        with open(out) as fh:
+            other = fh.read()
+        pad = lambda text: text.split("ss_key_pad")[1].split("};")[0]  # noqa: E731
+        self.assertNotEqual(pad(other), pad(h))
         state = subprocess.run([sys.executable, "-I", "scripts/ss_key.py", "state"], cwd=ROOT, env=env, capture_output=True,
                                text=True).stdout
         self.assertTrue(state.startswith("present size="), state)
