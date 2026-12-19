@@ -238,8 +238,7 @@ void pp_request(const char *what)
 	if (p) { FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%s\n", what); fclose(f); } }
 }
 void pp_cannot_start(const char *reason) { pp_log("host cannot_start %s", reason); }
-/* PP_FAKE_KMSG: a file of /dev/kmsg's records, one a line, that a test may add to; a line EPIPE stands for records
- * overwritten before they were read. Read one line a call; at its end, nothing new. */
+/* PP_FAKE_KMSG: one /dev/kmsg record per line, which a test may append to; a line "EPIPE" stands for lost records. */
 int pp_kmsg_open(void)
 {
 	const char *p = getenv("PP_FAKE_KMSG");

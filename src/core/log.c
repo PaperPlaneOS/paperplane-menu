@@ -3,9 +3,8 @@
  *
  * Every line goes to stdout at once. PaperPlane sends a frontend's stdout to
  * /run/paperplane/frontend.log, on tmpfs, and copies its last 64 KiB into its boot record. Lines also collect in
- * memory, and the worker copies them to GAMES/PaperPlane/logs/boot-NNNNN.txt: the boot's log number, which
- * PaperPlane's records of the same boot (system-NNNNN) share (next_boot_no). The memory holds up to 256 KiB, and on a
- * test boot (pp_testlog=1) up to LOG_TEST_MAX, taken as the lines come. */
+ * memory, and the worker copies them to GAMES/PaperPlane/logs/boot-NNNNN.txt, numbered like PaperPlane's records: up
+ * to 256 KiB, and on a test boot (pp_testlog=1) up to LOG_TEST_MAX, the memory taken as the lines come. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -28,9 +27,9 @@ static size_t g_cap = sizeof g_buf0;
 static size_t g_used;
 static int g_test_room;  /* a test boot: the buffer grows up to LOG_TEST_MAX */
 static size_t g_written;
-static size_t g_base; /* bytes written to the card and dropped from the buffer's front (pp_log_flush_to_card) */
+static size_t g_base; /* bytes dropped from the front, so host offsets stay valid */
 
-/* Diagnostic logs' flag (testlog.h), weak: the checks that link this file without testlog.c read it as off. */
+/* Weak: some checks link this file without testlog.c. */
 extern atomic_int pp_diag_flag __attribute__((weak));
 static int diag_on(void) { return &pp_diag_flag != NULL && atomic_load(&pp_diag_flag); }
 static int g_boot_no = -1;
@@ -128,7 +127,6 @@ void pp_log_test_room(int on)
 	pthread_mutex_unlock(&g_lock);
 }
 
-/* $PAPERPLANE_RUN/log_no: the boot's log number once taken, 1 to 99999; else -1. */
 static int read_run_no(const char *path)
 {
 	char buf[32];
@@ -144,12 +142,10 @@ static int read_run_no(const char *path)
 	return (int)v;
 }
 
-/* The boot's one log number, shared with PaperPlane's logger (its logger.sh log_number, the same steps): the run
- * folder's log_no once the menu or the logger has taken it (so a restarted menu goes on with the same file), else the
- * next after logs/boot_count.txt, written back, then to log_no, under the run folder's log_no.lock (a directory:
- * mkdir is atomic). A lock left by a process that died is passed after LOG_NO_LOCK_TRIES looks 0.1 s apart. An empty
- * or damaged counter, as after a pulled card, counts as 0: a number is reused, nothing breaks. Never the main
- * thread: it may wait for the lock. */
+/* One number per boot, shared with PaperPlane's logger: logger.sh log_number must take it the same way. It is kept in
+ * the run folder so a restarted menu goes on with the same file. The lock is a directory because mkdir is atomic; a
+ * lock left by a dead process is passed after LOG_NO_LOCK_TRIES. A damaged counter, as after a pulled card, counts as
+ * 0: a number is reused, nothing breaks. May wait, so never on the main thread. */
 #define LOG_NO_LOCK_TRIES 50
 static int next_boot_no(const char *dir)
 {
@@ -194,9 +190,8 @@ static int next_boot_no(const char *dir)
 	return no;
 }
 
-/* With Diagnostic logs on, what is on the card leaves the buffer once it is three quarters full, so a long boot keeps
- * its later lines (the menu asks for a flush then: pp_log_nearly_full). A test boot keeps every line: its buffer grows
- * instead (pp_log_test_room). */
+/* With Diagnostic logs on, written lines leave the buffer once it is three quarters full, so a long boot keeps its
+ * later lines. A test boot's buffer grows instead (pp_log_test_room). */
 static void drop_written(void)
 {
 	if (!diag_on()) return;
@@ -236,7 +231,7 @@ static int flush_to_card(const char *games_root)
 	const size_t used = g_used;
 	pthread_mutex_unlock(&g_lock);
 	if (used == g_written) {
-		drop_written(); /* a full buffer, all of it on the card: no new line could come */
+		drop_written(); /* a full buffer already on the card gets no new line to trigger the drop */
 		return 0;
 	}
 
@@ -295,7 +290,7 @@ int pp_log_host_seen(const char *text, size_t *from)
 	size_t n = strlen(text);
 	int found = 0;
 	pthread_mutex_lock(&g_lock);
-	for (size_t i = *from > g_base ? *from - g_base : 0; n && i + n <= g_used; i++) { /* *from counts dropped bytes */
+	for (size_t i = *from > g_base ? *from - g_base : 0; n && i + n <= g_used; i++) {
 		if (!memcmp(g_buf + i, text, n)) {
 			size_t end = i + n;
 			while (end < g_used && g_buf[end - 1] != '\n') end++;

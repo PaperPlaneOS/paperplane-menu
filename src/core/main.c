@@ -906,7 +906,7 @@ static void apply_setting(enum pp_setting_id id)
 		pp_fonts_select(pp_ui_body_font());
 		break;
 	case SET_DIAG_LOGS: pp_worker_diag_logs(pp_settings_diag_on(&g_set)); break;
-	case SET_UPDATE_CHANNEL: /* without a choice, Diagnostic logs follows the channel, at once */
+	case SET_UPDATE_CHANNEL: /* with no choice made, Diagnostic logs follows the channel */
 		if (g_set.diag_choice < 0) pp_worker_diag_logs(pp_settings_diag_on(&g_set));
 		break;
 	case SET_LANGUAGE: /* at once: the catalogue, the layout's text rules (Settings a step smaller), the clock's words */
@@ -2883,7 +2883,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
-	else if (port) pp_worker_port_log(req->rom); /* on a test boot or with Diagnostic logs on (diag_logs.h) */
+	else if (port) pp_worker_port_log(req->rom);
 	/* The hotkeys in step (hotkeys.h): a standalone game's changes into RetroArch's settings; after RetroArch (a game or
 	 * its own menu), its values into PPSSPP's file, when it is there. */
 	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());
@@ -3161,7 +3161,7 @@ static int charger_keeps_awake(const char *why)
 /* On the charger now (pp_battery_plugged: a supply online, or the battery charging, full or not charging), read
  * from sysfs at once: the sleep lines' plugged= and a game's gate; with status, the battery's status
  * word as the battery reading has it (charging, discharging, full, not_charging, unknown). */
-static struct pp_battery g_plug_bat; /* plug_read's last reading: the sleep lines' battery= and mv= */
+static struct pp_battery g_plug_bat; /* reused by bat_words, so the sleep lines cost no extra read */
 static int plug_read(const char **status)
 {
 	struct pp_battery b;
@@ -3171,7 +3171,6 @@ static int plug_read(const char **status)
 	return pp_battery_plugged(&b);
 }
 
-/* The sleep lines' battery= and mv= (plug_read's reading), on a test boot or with Diagnostic logs on: "" else. */
 static const char *bat_words(char *out, size_t len)
 {
 	out[0] = 0;
@@ -3185,7 +3184,7 @@ static void woke_log(void)
 {
 	if (!g_woke.pending) return;
 	g_woke.pending = 0;
-	pp_worker_kernel_file("wake"); /* the kernel's lines of the sleep and the wake on the card (kernel_file.h) */
+	pp_worker_kernel_file("wake");
 	int armed = g_alarm_rtc1 != 0;
 	if (g_alarm_rtc1) { /* a wake before it: nothing left to fire */
 		pp_rtc1_wakealarm(0);
@@ -3291,7 +3290,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	}
 	if (g_settings_due) { pp_worker_save_settings(&g_set); g_settings_due = 0; }
 	pp_worker_flush_log();
-	/* The kernel's lines so far on the card before the suspend (kernel_file.h), unsynced: pp_sleep syncs. */
+	/* Unsynced: pp_sleep syncs. */
 	pp_kfile_checkpoint(pp_games_root(), "sleep", 0, 1);
 	pp_input_flush(); /* what is there now is from before the sleep; a wake would drop it too */
 	pp_media_shutdown("sleep"); /* no clip or PCM across a suspend; the art stays cached */
@@ -4860,7 +4859,7 @@ int main(void)
 			pp_worker_save_settings(&g_set);
 			g_settings_due = 0;
 		}
-		if (pp_log_nearly_full()) pp_worker_flush_log(); /* Diagnostic logs: the log's buffer to the card (pp.h) */
+		if (pp_log_nearly_full()) pp_worker_flush_log();
 		if (g_osd_until && now >= g_osd_until) {
 			pp_ui_osd_expired();
 			g_osd_until = 0;

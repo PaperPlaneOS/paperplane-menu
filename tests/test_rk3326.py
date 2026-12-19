@@ -93,7 +93,7 @@ class TestTestBootLogs(tm.Base):
         self.assertIn("game_stop_poweroff reason=hold resume=1", r.stdout)
         with open(os.path.join(self.logs, "retroarch-00001-1.txt")) as fh:
             first = fh.read()
-        # The next boot: a new tmpfs, so no log number taken yet (log.c next_boot_no).
+        # The next boot: a new tmpfs, so no log number yet.
         os.remove(os.path.join(self.run_dir, "log_no"))
         r = self.menu.go("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

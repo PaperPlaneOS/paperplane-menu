@@ -56,10 +56,8 @@ void pp_performance_on(void);
 
 /* The kernel's ring buffer, the newest part if it doesn't fit. Bytes, or -1. */
 int pp_kernel_log(char *buf, int len);
-/* The kernel's log as records (/dev/kmsg, opened non-blocking, after the first frame; kernel_file.h): the fd, or -1.
- * pp_kmsg_read: one record ("level,seq,usec,flags;text\n", continuation lines after it) into buf, its bytes; 0 when
- * there is nothing new; -2 when records were overwritten before they were read (the next read gives the oldest one
- * left); -1 on another error. */
+/* /dev/kmsg, non-blocking. pp_kmsg_read returns one record's bytes, 0 when there is nothing new, -2 when records were
+ * overwritten before they were read (the next read gives the oldest left), -1 on other errors. */
 int pp_kmsg_open(void);
 int pp_kmsg_read(int fd, char *buf, int len);
 

@@ -107,7 +107,7 @@ int main(void)
 	test_cellfont();
 	test_chrome();
 	test_settings_language();
-	test_log_diag_room(); /* last two: they take the log's number and fill its memory */
+	test_log_diag_room(); /* last two: they fill the log's memory */
 	test_log_test_room();
 	printf("%d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;

@@ -64,9 +64,7 @@ struct pp_settings {
 	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
 	                         (uisound.h); 0: the menu never opens the sound device for them */
 	int psp_emulator;     /* enum pp_psp_emulator: "PSP emulator", what runs a PSP game (psp_sa.h) */
-	int diag_choice;      /* "Diagnostic logs" as the person chose it: -1 not chosen (the default), 0 off, 1 on. In
-	                         force: pp_settings_diag_on. On: the full boot record and the last games' logs on GAMES,
-	                         local only (diag_logs.h) */
+	int diag_choice;      /* "Diagnostic logs": -1 not chosen (the default), 0 off, 1 on; see pp_settings_diag_on */
 	int language;         /* "Language": enum pp_lang (lang.h), English by default */
 	int screensaver_s;    /* "Screensaver delay": 0 Off; 1 m, 2 m (the default), 5 m or 10 m with no key before the game
 	                         clips play full screen (screensaver.h). Screen off delay then counts from its start */
@@ -83,7 +81,7 @@ enum { PP_GAME_LIST_THEME = 0, PP_GAME_LIST_FLIP = 1 };
 #define PP_SAVER_SOUND_MAX 3
 
 void pp_settings_defaults(struct pp_settings *s);
-/* Diagnostic logs in force: the person's choice, else on with the Beta update channel and off with Stable. */
+/* Until the person chooses, Diagnostic logs is on with the Beta channel and off with Stable. */
 static inline int pp_settings_diag_on(const struct pp_settings *s)
 {
 	return s->diag_choice >= 0 ? s->diag_choice : s->update_channel == PP_UPDATE_BETA;
@@ -104,9 +102,8 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* The game switcher adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
 /* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
-/* Diagnostic logs add diag_logs (on | off), once the person has chosen: a file without it has no choice, and the
- * setting follows the update channel (pp_settings_diag_on). An older file's diagnostic_logs line is not read (every
- * save wrote it, so it says nothing of a choice) and goes at the next save. */
+/* Diagnostic logs add diag_logs (on | off) only once chosen. The older diagnostic_logs line is ignored: every save
+ * wrote it, so it never meant a choice. */
 /* Font adds font (classic | rounded | recursive | ubuntu | departure: cellfont.h pp_font_infos' words): a file without
  * it has Ubuntu. */
 /* Languages add language (en | es | pt: lang.h pp_langs' codes): a file without it has English. */

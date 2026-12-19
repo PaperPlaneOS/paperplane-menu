@@ -576,7 +576,7 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_SCREENSAVER_SOUND: return step_range(&s->screensaver_sound, 0, PP_SAVER_SOUND_MAX, 1, dir);
 	case SET_SCREENSAVER: /* Off (0) first, as Power off delay's Never */
 		return step_list(&s->screensaver_s, g_screensaver_steps, NSTEPS(g_screensaver_steps), -1, dir);
-	case SET_DIAG_LOGS: s->diag_choice = !pp_settings_diag_on(s); return 1; /* the other of what is shown, chosen */
+	case SET_DIAG_LOGS: s->diag_choice = !pp_settings_diag_on(s); return 1; /* the opposite of what is shown */
 	case SET_UPDATE_CHANNEL:
 		s->update_channel = s->update_channel == PP_UPDATE_BETA ? PP_UPDATE_STABLE : PP_UPDATE_BETA;
 		return 1;

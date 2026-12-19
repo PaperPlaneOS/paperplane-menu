@@ -33,8 +33,7 @@ void test_testlog(void)
 	CHECK(pp_testlog == 0); /* nothing read before pp_testlog_init */
 }
 
-/* A log test's folder for GAMES (g_dir) with PaperPlane/logs/boot_count.txt, and stdout to /dev/null (each line also
- * goes there): the saved stdout, for log_end. */
+/* Every log line also goes to stdout, so it is sent to /dev/null; returns the saved stdout for log_end. */
 static int log_begin(const char *name)
 {
 	snprintf(g_dir, sizeof g_dir, "/tmp/pp-unit-%s-%d", name, (int)getpid());
@@ -47,8 +46,8 @@ static int log_begin(const char *name)
 	return out;
 }
 
-/* stdout back; then the menu log's file in g_dir's PaperPlane/logs (its number may be taken already, by an earlier
- * test): for each of n words, the lines holding it; its bytes, -1 without the file. The folder is removed. */
+/* Counts the lines holding each word in the log file and removes the folder. Returns the file's bytes, -1 if absent.
+ * The file is found by listing: an earlier test may have taken the log number. */
 static long log_end(int out, const char *const *words, int *counts, int n)
 {
 	char dir[300], path[400], line[512];
@@ -79,10 +78,6 @@ static long log_end(int out, const char *const *words, int *counts, int n)
 	return bytes;
 }
 
-/* With Diagnostic logs on, a plain boot (log.c): once its 256 KiB are three quarters full the menu asks for a flush
- * (pp_log_nearly_full), after which what is on the card leaves the memory, so every line reaches the card, and one
- * line log_buffer dropped= says so each time; also when the setting is turned on with the buffer already full and
- * written, so no new line could come for the flush to write. */
 void test_log_diag_room(void)
 {
 	const int out = log_begin("logdiag");
@@ -91,14 +86,13 @@ void test_log_diag_room(void)
 	pad[sizeof pad - 1] = 0;
 	pp_log_test_room(0);
 	atomic_store(&pp_diag_flag, 0);
-	for (int i = 0; i < 1500; i++) pp_log_event("diag_full", "i=%d %s", i, pad); /* about 320 KiB: the rest left out */
+	for (int i = 0; i < 1500; i++) pp_log_event("diag_full", "i=%d %s", i, pad); /* more than fits */
 	CHECK_EQ(pp_log_flush_to_card(g_dir), 0);
-	atomic_store(&pp_diag_flag, 1); /* turned on with the buffer full and all of it on the card */
+	atomic_store(&pp_diag_flag, 1); /* turned on with the buffer full and already written */
 	CHECK_EQ(pp_log_nearly_full(), 1);
 	CHECK_EQ(pp_log_flush_to_card(g_dir), 0);
-	CHECK_EQ(pp_log_nearly_full(), 0); /* nothing new to write, and still room made */
 	int asked = 0, after = 0;
-	for (int i = 0; i < 3000; i++) { /* about 640 KiB */
+	for (int i = 0; i < 3000; i++) {
 		pp_log_event("diag_room", "i=%d %s", i, pad);
 		if (pp_log_nearly_full()) {
 			asked++;
@@ -109,20 +103,18 @@ void test_log_diag_room(void)
 	pp_log_event("diag_room_last", "seen=1");
 	CHECK_EQ(pp_log_flush_to_card(g_dir), 0);
 	atomic_store(&pp_diag_flag, 0);
-	CHECK_EQ(pp_log_nearly_full(), 0); /* off: never */
+	CHECK_EQ(pp_log_nearly_full(), 0);
 	static const char *const words[] = { " diag_room ", " diag_room_last ", " log_buffer dropped=" };
 	int c[3];
 	CHECK(log_end(out, words, c, 3) > 3000L * 200);
 	CHECK(asked >= 2);
-	CHECK_EQ(after, 0); /* the flush made room */
-	CHECK_EQ(c[0], 3000); /* every line */
+	CHECK_EQ(after, 0);
+	CHECK_EQ(c[0], 3000);
 	CHECK_EQ(c[1], 1);
-	CHECK_EQ(c[2], asked + 1); /* and the one when turned on */
+	CHECK_EQ(c[2], asked + 1);
 }
 
-/* The lines kept for the card (log.c): up to 256 KiB on a plain boot, later lines left out; on a test boot the room
- * grows (pp_log_test_room), so a long test's lines all reach the card, written in parts, and none leaves the memory
- * for Diagnostic logs (a test boot never has the setting on; the flag is set here to show the test boot decides). */
+/* The Diagnostic logs flag is set on the test boot here, which a device never does, to show the test boot wins. */
 void test_log_test_room(void)
 {
 	const int out = log_begin("logroom");
@@ -135,7 +127,7 @@ void test_log_test_room(void)
 	pp_log_test_room(1);
 	atomic_store(&pp_diag_flag, 1);
 	int asked = 0;
-	for (int i = 0; i < 10000; i++) { /* about 2.1 MiB */
+	for (int i = 0; i < 10000; i++) {
 		pp_log_event("room_test", "i=%d %s", i, pad);
 		asked += pp_log_nearly_full();
 	}

@@ -59,7 +59,7 @@ void test_diag_logs(void)
 	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00042-1.txt"));
 	CHECK_EQ(pp_diag_prune_games(logs, 10), 0);
 
-	/* A test boot: the setting does nothing (a test boot keeps its own logs). */
+	/* A test boot keeps its own logs: the setting does nothing. */
 	pp_testlog = 1;
 	pp_diag_apply(games, 1, 0);
 	CHECK_EQ(pp_diag_on(), 0);
@@ -128,8 +128,7 @@ void test_diag_logs(void)
 	CHECK(!in_dir("games/PaperPlane/logs/retroarch-00040-6.txt"));
 	CHECK_EQ(pp_diag_prune_games("/nonexistent/folder", 10), -1);
 
-	/* A port's log: kept as ports/<name>-<boot>-<game>.txt (a name may hold '-' and digits); the newest 10 copies of
-	 * every port kept by boot then game, the ports' own logs and other names never touched. */
+	/* Port names may hold '-' and digits. */
 	puts_("games/PaperPlane/logs/ports/Wesnoth-2.txt", "port ran\n");
 	pp_diag_port_log(games, "Wesnoth-2");
 	read_rel("games/PaperPlane/logs/ports/Wesnoth-2-00042-4.txt", text, sizeof text);

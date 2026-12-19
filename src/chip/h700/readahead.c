@@ -201,7 +201,7 @@ static const char *held(uint64_t now, uint64_t *until)
 /* Waits until it may read. NULL then, or why it was stopped. With log (once started): a pause line
  * when it has to wait, and a resume line after; a restart line instead when a sleep came in the
  * wait (*restarts counts those, for the end line, with or without the lines). The three lines only
- * on a test boot or with Diagnostic logs on (testlog.h pp_diag_or_test; kernel_h700_mainline.h). */
+ * when pp_diag_or_test. */
 static const char *wait_turn(int log, int *restarts)
 {
 	const char *paused = NULL, *stop;

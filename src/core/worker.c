@@ -65,9 +65,9 @@ static struct pp_settings g_set;
 static char g_ra_log[256];
 static int g_ra_crashed;
 static int g_copy_wanted;
-static const char *g_kfile_why; /* a kernel file checkpoint asked for (kernel_file.h): its why */
+static const char *g_kfile_why;
 static int g_psplog_wanted;
-static char g_port_log[512]; /* a port's script, whose log is kept as that game's (diag_logs.h pp_diag_port_log) */
+static char g_port_log[512];
 static int g_diag_wanted, g_diag_value;
 static int g_sync_wanted;
 static unsigned g_finish_seq, g_finish_done;
@@ -256,7 +256,6 @@ void pp_worker_diag_logs(int on)
 
 void pp_worker_kernel_file(const char *why)
 {
-	/* Test boots and Diagnostic logs only (kernel_file.h): an image's plain boots keep no kernel log on GAMES. */
 	if (!pp_diag_or_test()) return;
 	pthread_mutex_lock(&g_m);
 	g_kfile_why = why;
@@ -428,8 +427,7 @@ static void copy_ra_log(const char *root, const char *src, int crashed)
 		copy_file(src, dst);
 	}
 	if (pp_chip->ra_log_keep) {
-		/* Test boots: every game's log, by this boot's log number (kernel_rk3326_mainline.h; log.c pp_log_boot_no, taken
-		 * here if no flush has taken it yet, as on a resume at power-on). This is the worker thread, as every flush. */
+		/* A game resumed at power-on can end before any flush took the log number; pp_log_boot_no takes it then. */
 		if (pp_testlog) {
 			static int games;
 			if (games < pp_chip->ra_log_keep) games++;
@@ -936,8 +934,6 @@ static void *worker_main(void *arg)
 	 * (PP_CAP_READAHEAD): its thread waits for the GPU's module and for the lists below (this
 	 * thread's first wait) before it reads anything. */
 	if (pp_cap.readahead && !resume) pp_readahead_start(); /* after a resumed game its files are read already */
-	/* Diagnostic logs (diag_logs.h) in force (the choice, else the update channel: settings.h pp_settings_diag_on): its
-	 * run file now; PaperPlane's settled timer starts the record. Off: nothing at all. */
 	if (pp_settings_diag_on(&set)) pp_diag_apply(root, 1, 0);
 
 loop:;
@@ -973,8 +969,7 @@ loop:;
 		do_save = g_settings_dirty; g_settings_dirty = 0;
 		do_copy = g_copy_wanted; g_copy_wanted = 0;
 		const char *kfile_why = g_kfile_why; g_kfile_why = NULL;
-		/* The kernel's log per boot (kernel_file.h): its first checkpoint, the lines since the boot's start, with the
-		 * log's first flush (about 2 s after the lists). */
+		/* The first kernel checkpoint waits for the log's first flush, so it never competes with the lists. */
 		if (do_flush && !kfile_started && pp_diag_or_test()) {
 			kfile_started = 1;
 			if (!kfile_why) kfile_why = "start";

@@ -532,11 +532,6 @@ class TestLaunch(Base):
 
     @linux(LINUX_FS)
     def test_the_kernel_file_per_boot_only_on_a_test_boot_and_masked(self):
-        """kernel-<n>.txt (src/features/kernel_file.h): the kernel's lines since the boot's start after the lists, then
-        what each game added after it, masked by PaperPlane's record rules (src/features/net_mask.c; every rule's cases
-        in tests/unit/net_mask_test.c); records overwritten before they were read: one line. Kept on a test boot (or
-        with Diagnostic logs on: TestDiagLogs) only; a menu started again in the same boot goes on after the last
-        record written. Stand-in values only."""
         kmsg = os.path.join(self.tmp, "kmsg.txt")
         with open(kmsg, "w") as fh:
             fh.write("6,0,5000000,-;usb 1-1: RTL8188FU MAC: 0a:1b:2c:3d:4e:5f\n"
@@ -4453,7 +4448,6 @@ class TestDiagLogs(Base):
                 open(os.path.join(self.logs, "retroarch-last.txt")) as last:
             self.assertEqual(fh.read(), last.read())
         self.assertRegex(r.stdout, r"diag_game_log emulator=retroarch game=2 rc=0 removed=0 ms=\d+\n")
-        # The kernel's lines per boot (kernel_file.h), from the start's checkpoint on, masked.
         with open(self.kfile) as fh:
             self.assertEqual(fh.read(), "<6>[    9.000000] lease of <ip>\n<6>[   12.500000] wlan0: authenticate with <mac>\n")
         self.assertEqual(r.stdout.count(" kernel_file why=game "), 2)
@@ -4497,9 +4491,6 @@ class TestDiagLogs(Base):
 
     @linux(LINUX_FS)
     def test_on_the_kernel_lines_before_a_sleep_and_after_the_wake_and_the_battery(self):
-        """With the setting on, the kernel's lines go to the card just before the suspend (on the menu's thread,
-        unsynced: the suspend syncs) and after the wake (kernel_file.h); the sleep's two lines carry the battery's
-        charge and voltage (battery=, mv=). Off: neither."""
         sleep = "waitall\npress POWER\nwaitlog sleep_wake\nwaitlog kernel_file why=wake\nquit\n"
         for on in (False, True):
             if on:
@@ -4521,8 +4512,6 @@ class TestDiagLogs(Base):
             self.assertLess(ev.index("sleep_woke"), ev.index("kernel_filewhy=wake"))
 
     def test_with_no_choice_it_follows_the_update_channel(self):
-        """No choice yet (no diag_logs line; an older file's diagnostic_logs line is not read): On with the Beta update
-        channel, Off with Stable; a choice wins over either. No line is written until the person chooses."""
         for text, on in (("", False), ("update_channel=beta\n", True), ("update_channel=beta\ndiagnostic_logs=off\n", True),
                          ("update_channel=stable\ndiag_logs=on\n", True), ("update_channel=beta\ndiag_logs=off\n", False)):
             self.settings(text)
@@ -4534,7 +4523,6 @@ class TestDiagLogs(Base):
             self.assertEqual(self.logger_calls(), [], "the start leaves the record to PaperPlane's settled timer")
 
     def test_the_row_shows_what_is_in_force(self):
-        """The Diagnostic logs row shows On or Off as in force: with no choice and Beta, On; Right then chooses Off."""
         self.settings("update_channel=beta\n")
         general = [k for k in rows_with(V4_SETTINGS)[1:]]
         down = "press DOWN\n" * general[:general.index("tab-appearance")].index("diag-logs")
@@ -4548,9 +4536,6 @@ class TestDiagLogs(Base):
 
     @linux(LINUX_FS)
     def test_on_a_long_boot_keeps_its_later_lines(self):
-        """The menu's log buffer is 256 KiB: with the setting on, once it is three quarters full the menu asks for a
-        flush, after which what is on the card leaves it (log.c pp_log_nearly_full), so the boot's later lines still
-        reach boot-<n>.txt; each time one line log_buffer dropped= kept=."""
         self.settings("diag_logs=on\n")
         fill = "logfill 200000\nwaitlog log_buffer dropped=\n"
         self.go("waitall\n" + fill * 3 + "press A\nwait\npress A\nwaitlog menu_back\nquit\n")
@@ -4575,9 +4560,7 @@ class TestDiagLogs(Base):
 
 
 class TestLogNumber(Base):
-    """The boot's one log number (src/core/log.c next_boot_no), shared with PaperPlane's records of the same boot (its
-    logger.sh log_number, the same steps): the run folder's log_no once taken, else logs/boot_count.txt's next, written
-    back and to log_no, so a menu started again in the same boot goes on with the same file."""
+    """The boot's one log number, shared with PaperPlane's records and kept for a restarted menu."""
 
     def setUp(self):
         super().setUp()
@@ -4602,7 +4585,7 @@ class TestLogNumber(Base):
 
     @linux(LINUX_FS)
     def test_paperplane_s_number_when_it_took_it_first(self):
-        # Taken by PaperPlane's logger (a record before the menu's first flush), its lock still there: not waited for.
+        # Taken by the logger first, its lock left behind: the number is read without waiting for the lock.
         touch(os.path.join(self.run_dir, "log_no"), b"7\n")
         os.mkdir(os.path.join(self.run_dir, "log_no.lock"))
         r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
@@ -6981,9 +6964,6 @@ class TestUpdateOnline(WifiCase):
         self.assertEqual(self.calls()[1], ["online", "--channel", "stable", g])
 
     def test_the_channel_changed_with_no_choice_turns_diagnostic_logs_on_or_off_at_once(self):
-        """Settings > Diagnostic logs with no choice follows the channel (settings.h pp_settings_diag_on): Beta turns it
-        on at once (its run file, PaperPlane's logger woken for the record now), Stable off; nothing of it is saved.
-        With a choice the channel changes nothing."""
         lib = os.path.join(self.tmp, "lib")
         os.makedirs(lib)
         exec_cache.install(os.path.join(lib, "logger.sh"), '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/logger-calls"\n')

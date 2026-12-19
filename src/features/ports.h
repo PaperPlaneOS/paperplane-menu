@@ -87,8 +87,7 @@ void pp_ports_sound(const char *pcm);
  * menu's log (port_sdl line='...'), at most 40, so that the boot's record keeps them after the next launch of the same
  * port has written its log anew. */
 void pp_ports_log_sdl_lines(const char *script);
-/* A port's name as its log names it (PaperPlane/logs/ports/<name>.txt): its script's, without the folder and ".sh",
- * '/' and control characters as '_'. */
+/* The name the port's log file uses (ports/<name>.txt). */
 void pp_ports_log_name(const char *script, char *out, size_t len);
 /* PortMaster takes its display size from the first connected /sys/class/drm/card*-* in name order (its device_info.txt,
  * release 2026.11.17), and card0-HDMI-A-1 comes before the panel's card0-Unknown-1. So on the TV the

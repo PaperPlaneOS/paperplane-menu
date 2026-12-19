@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the kernel's log per boot on GAMES (kernel_file.h).
- *
- * Linked with the logs' code (Makefile SRC_LOGS). */
+/* PaperPlane menu: the kernel's log per boot on GAMES (kernel_file.h). */
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -16,14 +14,13 @@
 #include "pp.h"
 #include "testlog.h"
 
-/* Formatted lines are masked and written in pieces of about this size. */
 #define CHUNK (32 * 1024)
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_kmsg = -2;          /* /dev/kmsg: -2 not opened yet, -1 not available */
-static char g_path[512];         /* the file, named at the first checkpoint off the menu's thread */
-static long long g_bytes = -1;   /* the file's size, read at its first open */
-static long long g_seq = -1;     /* the last record written (kernel_seq) */
+static char g_path[512];
+static long long g_bytes = -1;
+static long long g_seq = -1;     /* the last record written, kept in kernel_seq */
 static int g_full;
 
 static void seq_file(char *out, size_t len)
@@ -58,8 +55,7 @@ static void seq_save(void)
 	if (!ok || rename(tmp, path) < 0) unlink(tmp);
 }
 
-/* One record ("level,seq,usec,flags;text", then continuation lines) as "<level>[seconds] text\n" into out: its bytes,
- * 0 for a record already written (its number at or below g_seq) or one that does not read as a record. */
+/* Returns 0 for a record already written or one that does not parse. Continuation lines are dropped. */
 static size_t format_record(char *rec, size_t n, char *out, size_t cap)
 {
 	rec[n] = 0;
@@ -77,7 +73,6 @@ static size_t format_record(char *rec, size_t n, char *out, size_t cap)
 	return m < 0 ? 0 : (size_t)m >= cap ? cap - 1 : (size_t)m;
 }
 
-/* Writes the formatted lines masked; counts the bytes in *total. Stops at PP_KFILE_MAX with its line. */
 static void put_masked(int fd, const char *in, size_t n, size_t *total)
 {
 	static char masked[2 * (CHUNK + 8448) + 256];
@@ -96,7 +91,7 @@ static void put_masked(int fd, const char *in, size_t n, size_t *total)
 	}
 }
 
-/* The boot's log number if it is taken already (the run folder's log_no, as log.c keeps it), else -1: no wait. */
+/* Never waits, unlike pp_log_boot_no: -1 if the number is not taken yet. */
 static int log_no_now(void)
 {
 	char path[320], buf[32];

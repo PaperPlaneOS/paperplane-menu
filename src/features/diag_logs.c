@@ -172,8 +172,7 @@ static int copy_tail(const char *src, const char *dst)
 	return 0;
 }
 
-/* ports/<name>-<boot>-<game>.txt: sets *boot and *game, the two numbers before ".txt" (a port's name may hold '-' and
- * digits), each up to 9 digits, the name at least one character. */
+/* Parsed from the end, because a port's name may hold '-' and digits. */
 static int port_log_name(const char *name, unsigned long *boot, unsigned long *game)
 {
 	size_t n = strlen(name);
@@ -218,7 +217,7 @@ int pp_diag_prune_ports(const char *dir, int keep)
 	closedir(d);
 	int removed = 0;
 	if (keep < 0) keep = 0;
-	while (n > (size_t)keep) { /* the oldest, by boot then game, one at a time: a few files at most */
+	while (n > (size_t)keep) { /* one at a time: there are only a few files */
 		size_t o = 0;
 		for (size_t i = 1; i < n; i++)
 			if (f[i].boot < f[o].boot || (f[i].boot == f[o].boot && f[i].game < f[o].game)) o = i;

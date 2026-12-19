@@ -112,11 +112,8 @@ void pp_worker_copy_ra_log(const char *src, int crashed);
 /* After a standalone PPSSPP game, with Diagnostic logs on: its log (PaperPlane/logs/ppsspp.txt) kept as that game's
  * (diag_logs.h pp_diag_game_log). */
 void pp_worker_ppsspp_log(void);
-/* A checkpoint of the kernel's log per boot (kernel_file.h), why: game, wake; on a test boot or with Diagnostic logs
- * on only. */
+/* Both do nothing unless pp_diag_or_test. */
 void pp_worker_kernel_file(const char *why);
-/* After a port, on a test boot or with Diagnostic logs on: its log kept as that game's (diag_logs.h
- * pp_diag_port_log). */
 void pp_worker_port_log(const char *script);
 /* Settings > Diagnostic logs changed: the worker applies it (diag_logs.h pp_diag_apply, the record now when on). */
 void pp_worker_diag_logs(int on);

@@ -18,10 +18,9 @@
 
 /* 1 on a test boot, from pp_testlog_init (or h700's pp_hwtest_init) on; 0 before. */
 extern int pp_testlog;
-/* 1 while Diagnostic logs is on (diag_logs.h: set by pp_diag_apply, never on a test boot); any thread reads it. */
+/* Set by pp_diag_apply; never on a test boot. */
 extern atomic_int pp_diag_flag;
-/* The log lines a test boot writes that cost no read or write of their own, and the logs Diagnostic logs keeps: on a
- * test boot or with Diagnostic logs on. */
+/* For logging that both test boots and Diagnostic logs want. */
 static inline int pp_diag_or_test(void) { return pp_testlog || atomic_load(&pp_diag_flag); }
 /* The same read gives two more words, set at the same time (on the host from the environment's words of the same
  * names). pp_ignore_power=1, a test image's word for power-cut tests: while an update installs, Power does not even

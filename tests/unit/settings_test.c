@@ -592,10 +592,6 @@ void test_settings_button_sounds(void)
 	CHECK(pp_setting_step(&s, SET_BUTTON_SOUNDS, -1)); CHECK_EQ(s.button_sounds, 0);
 }
 
-/* Settings > Diagnostic logs (diag_logs.h): no choice by default and for a file without the line (an older file's
- * diagnostic_logs line is not read, and goes at the next save); then it follows the update channel, Off with Stable and
- * On with Beta, and no line is written. A choice (diag_logs=on|off) wins over the channel and is kept through a write
- * and a read; a word that is neither leaves it. Left and Right make the other of what is shown the choice. */
 void test_settings_diag_logs(void)
 {
 	struct pp_settings s, t;
@@ -631,7 +627,7 @@ void test_settings_diag_logs(void)
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
 	CHECK_STR(pp_setting_label(SET_DIAG_LOGS), "Diagnostic logs");
-	/* Left or Right: the other of what is shown, as a choice; with no choice on Beta (shown On) that is Off. */
+	/* With no choice on Beta (shown On), either key chooses Off. */
 	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, 1)); CHECK_EQ(s.diag_choice, 1);
 	pp_setting_value(&s, SET_DIAG_LOGS, v, sizeof v); CHECK_STR(v, "On");
 	CHECK(pp_setting_step(&s, SET_DIAG_LOGS, -1)); CHECK_EQ(s.diag_choice, 0);

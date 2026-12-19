@@ -15,12 +15,11 @@
  *     &ssid=: key=set, up to a space or '&';
  *   - SSID 'name' (also SSID='name', SSID = 'name'): SSID '<ssid>', to the line's last ' (a name may hold one);
  *     ssid="name": ssid="<ssid>", to the line's last " (a name may hold an escaped one);
- *   - a MAC address (six hex pairs, ':', '-' or '_' between: BlueZ's object paths name a device dev_AA_BB_...): <mac>;
+ *   - a MAC address (six hex pairs, ':', '-' or '_' between, as in BlueZ object paths): <mac>;
  *   - an IPv4 address (not part of a longer dotted number; a full stop may end it): <ip>;
  *   - an IPv6 address (eight groups, or one "::"; a whole word of hex digits and ':'): <ip>.
  * Everything else is copied as it is. Returns the bytes written; a line that would not fit ends the output there.
- * Used for the kernel's log the menu keeps per boot on a test boot or with Diagnostic logs on (kernel_file.h). Never
- * before the first frame. */
+ * Never before the first frame. */
 size_t pp_net_mask(const char *in, size_t n, char *out, size_t cap);
 
 #endif

@@ -289,8 +289,6 @@ class TestPortLogsAndControls(Ports):
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "logs", "port-last.txt")))
 
     def test_a_port_s_earlier_runs_are_kept_on_a_test_boot_or_with_diagnostic_logs(self):
-        """A port's log is written anew at each start: on a test boot or with Diagnostic logs on (src/features/
-        diag_logs.h pp_diag_port_log) each run's is also kept as ports/<name>-<boot>-<game>.txt, the newest 10."""
         self.port("Alpha.sh", 'echo "alpha run $(cat "$PAPERPLANE_RUN/n" 2>/dev/null)"; echo x >>"$PAPERPLANE_RUN/n"\n')
         two = ("wait\nwaitall\npress A\nwait\npress A\nwaitlog diag_port_log game=1\nwait\npress A\n"
                "waitlog diag_port_log game=2\nquit\n")
@@ -302,7 +300,7 @@ class TestPortLogsAndControls(Ports):
         os.remove(os.path.join(self.run_dir, "n"))
         r = self.go(two, env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        # The same boot's log number (the run folder's log_no): the menu started again.
+        # The menu started again in the same boot keeps its log number.
         self.assertEqual(sorted(os.listdir(logs)), ["Alpha-00001-1.txt", "Alpha-00001-2.txt", "Alpha.txt"])
         self.assertEqual(read(os.path.join(logs, "Alpha-00001-1.txt")), "alpha run \n")
         self.assertEqual(read(os.path.join(logs, "Alpha-00001-2.txt")), "alpha run x\n")
@@ -470,8 +468,6 @@ class TestPortLogsAndControls(Ports):
         self.assertEqual([e for e in read(seen).splitlines() if e.startswith(hint)], [hint + "0x1234/0x5678"])
 
     def test_a_port_leaves_its_log_only_on_a_test_boot_too(self):
-        """The port's own log on every boot; no watch file, no core settings, no other file; on a test boot also the
-        run's copy (test_a_port_s_earlier_runs_are_kept_on_a_test_boot_or_with_diagnostic_logs)."""
         self.port("Game.sh", "echo hi\n")
         logs = os.path.join(self.games, "PaperPlane", "logs", "ports")
         for word in (None, "1"):
