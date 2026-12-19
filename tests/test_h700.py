@@ -2321,7 +2321,8 @@ class TestTestLog(Sleepy):
 
     def test_auto_power_off_runs_the_same(self):
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "sleep_poweroff_s=300\n")
-        r = self.go("wait\npress POWER\nwaitsleep 1\nsleep 300\nquit\n", env={"PP_FAKE_SLEEP": "rtc1"},
+        r = self.go("wait\nwaitlog hardware_setup\npress POWER\nwaitsleep 1\nwaitlog power_off reason=asleep\nquit\n",
+                    env={"PP_FAKE_SLEEP": "rtc1"},
                     timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"sleep_enter reason=button poweroff_after_s=300 alarm_rtc=5300 rtc=\d+ plugged=0 status=\w+\n")
