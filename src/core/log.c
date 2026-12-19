@@ -194,6 +194,26 @@ static int next_boot_no(const char *dir)
 	return no;
 }
 
+/* With Diagnostic logs on, what is on the card leaves the buffer once it is three quarters full, so a long boot keeps
+ * its later lines (the menu asks for a flush then: pp_log_nearly_full). A test boot keeps every line: its buffer grows
+ * instead (pp_log_test_room). */
+static void drop_written(void)
+{
+	if (!diag_on()) return;
+	size_t dropped = 0, kept = 0;
+	pthread_mutex_lock(&g_lock);
+	if (!g_test_room && g_written && g_used > g_cap / 4 * 3) {
+		dropped = g_written;
+		memmove(g_buf, g_buf + g_written, g_used - g_written);
+		g_used -= g_written;
+		g_base += g_written;
+		g_written = 0;
+		kept = g_used;
+	}
+	pthread_mutex_unlock(&g_lock);
+	if (dropped) pp_log_event("log_buffer", "dropped=%zu kept=%zu", dropped, kept);
+}
+
 /* On this platform one flush at a time, and the boot number under the same lock (the test-only markers are
  * flushed from the main thread; the sleep loop's files take the number: pp_log_boot_no). */
 static int flush_to_card(const char *games_root);
@@ -215,7 +235,10 @@ static int flush_to_card(const char *games_root)
 	pthread_mutex_lock(&g_lock);
 	const size_t used = g_used;
 	pthread_mutex_unlock(&g_lock);
-	if (used == g_written) return 0;
+	if (used == g_written) {
+		drop_written(); /* a full buffer, all of it on the card: no new line could come */
+		return 0;
+	}
 
 	/* Appended, not rewritten: a pulled card keeps what was already flushed. What is new goes in parts of the copy's
 	 * size, each copied out under the lock. */
@@ -234,23 +257,7 @@ static int flush_to_card(const char *games_root)
 	}
 	fsync(fd);
 	close(fd);
-	/* With Diagnostic logs on, what is on the card leaves the buffer once it is three quarters full, so a long boot
-	 * keeps its later lines (the menu asks for this flush then: pp_log_nearly_full). A test boot keeps every line: its
-	 * buffer grows instead (pp_log_test_room). */
-	if (n > 0 && diag_on()) {
-		size_t dropped = 0, kept = 0;
-		pthread_mutex_lock(&g_lock);
-		if (!g_test_room && used > g_cap / 4 * 3) {
-			dropped = g_written;
-			memmove(g_buf, g_buf + g_written, g_used - g_written);
-			g_used -= g_written;
-			g_base += g_written;
-			g_written = 0;
-			kept = g_used;
-		}
-		pthread_mutex_unlock(&g_lock);
-		if (dropped) pp_log_event("log_buffer", "dropped=%zu kept=%zu", dropped, kept);
-	}
+	drop_written();
 	return n < 0 ? -1 : 0;
 }
 

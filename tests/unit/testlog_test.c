@@ -81,7 +81,8 @@ static long log_end(int out, const char *const *words, int *counts, int n)
 
 /* With Diagnostic logs on, a plain boot (log.c): once its 256 KiB are three quarters full the menu asks for a flush
  * (pp_log_nearly_full), after which what is on the card leaves the memory, so every line reaches the card, and one
- * line log_buffer dropped= says so each time. */
+ * line log_buffer dropped= says so each time; also when the setting is turned on with the buffer already full and
+ * written, so no new line could come for the flush to write. */
 void test_log_diag_room(void)
 {
 	const int out = log_begin("logdiag");
@@ -89,8 +90,13 @@ void test_log_diag_room(void)
 	memset(pad, 'x', sizeof pad - 1);
 	pad[sizeof pad - 1] = 0;
 	pp_log_test_room(0);
-	atomic_store(&pp_diag_flag, 1);
-	CHECK_EQ(pp_log_flush_to_card(g_dir), 0); /* earlier tests' lines: room for every line below */
+	atomic_store(&pp_diag_flag, 0);
+	for (int i = 0; i < 1500; i++) pp_log_event("diag_full", "i=%d %s", i, pad); /* about 320 KiB: the rest left out */
+	CHECK_EQ(pp_log_flush_to_card(g_dir), 0);
+	atomic_store(&pp_diag_flag, 1); /* turned on with the buffer full and all of it on the card */
+	CHECK_EQ(pp_log_nearly_full(), 1);
+	CHECK_EQ(pp_log_flush_to_card(g_dir), 0);
+	CHECK_EQ(pp_log_nearly_full(), 0); /* nothing new to write, and still room made */
 	int asked = 0, after = 0;
 	for (int i = 0; i < 3000; i++) { /* about 640 KiB */
 		pp_log_event("diag_room", "i=%d %s", i, pad);
@@ -111,7 +117,7 @@ void test_log_diag_room(void)
 	CHECK_EQ(after, 0); /* the flush made room */
 	CHECK_EQ(c[0], 3000); /* every line */
 	CHECK_EQ(c[1], 1);
-	CHECK(c[2] >= asked && c[2] <= asked + 1); /* one more if earlier tests' lines filled three quarters */
+	CHECK_EQ(c[2], asked + 1); /* and the one when turned on */
 }
 
 /* The lines kept for the card (log.c): up to 256 KiB on a plain boot, later lines left out; on a test boot the room
