@@ -111,6 +111,12 @@ frame.PSP.shape = 4:7
 frame.SNES.shape = 7:5
 frame.N64.shape = 7:5
 frame._folder.shape = 4:3
+# The game's place ("5/11") at the bottom right above the button help, in text_dim: the boxes take its line.
+# Per size, shelf.y sets the row a little above the centred square: wide boxes stand on its floor and would sit low.
+games.place.pos = 0.985 1
+games.place.origin = 1 1
+games.place.area = content
+games.place.colour = text_dim
 
 # The move: the row slides a step, the old selected icon shrinks and the new one grows, the name and count cross-fade.
 move.kind = slide
@@ -151,8 +157,9 @@ home.status.pos = 628px 18px
 home.status.gap = 10px
 home.help.pos = 12px 472px
 home.help.margin = 12px
-shelf.cover.h = 240px
+shelf.cover.h = 264px
 shelf.gap = 16px
+shelf.y = 76px
 
 # 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
 [size 720x480]
@@ -180,8 +187,9 @@ home.row.step = 199px
 home.icon.size = 140px
 home.icon.size_selected = 196px
 home.help.pos = 12px 532px
-shelf.cover.h = 288px
+shelf.cover.h = 316px
 shelf.gap = 18px
+shelf.y = 76px
 
 # 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
 [size 720x720]
@@ -195,8 +203,9 @@ home.row.step = 205px
 home.icon.size = 150px
 home.icon.size_selected = 210px
 home.help.pos = 12px 708px
-shelf.cover.h = 336px
+shelf.cover.h = 368px
 shelf.gap = 18px
+shelf.y = 136px
 
 # 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
 # times its grid.
@@ -223,8 +232,9 @@ home.status.pos = 942px 27px
 home.status.gap = 15px
 home.help.pos = 18px 708px
 home.help.margin = 18px
-shelf.cover.h = 360px
+shelf.cover.h = 396px
 shelf.gap = 24px
+shelf.y = 120px
 
 # 1024x768: as 960x720, the bubble as wide as the screen and everything 24 px down.
 [size 1024x768]
@@ -236,4 +246,5 @@ home.count.pos = 78px 351px
 home.row.y = 564px
 home.status.pos = 1006px 27px
 home.help.pos = 18px 756px
-shelf.cover.h = 384px
+shelf.cover.h = 420px
+shelf.y = 131px
