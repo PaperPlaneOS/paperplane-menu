@@ -165,7 +165,11 @@ Which pictures the screens look for, per system:
 - `_folder` is a folder in a game list on the Shelf.
 - `row@1` and `artwork@1` warn for every system without its picture when there is no `_default` one, and for
   `_settings` without its own. The Shelf warns for every system with no frame (its own or `_default`'s), no shape
-  and no `frame.<KEY>.fit = natural`: its covers are drawn bare.
+  and no natural fit: its covers are drawn bare.
+- A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
+  `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
+  stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape
+  in that box.
 - `background.system` names one picture per system with a pattern: `${system}` is the key (`GBA`),
   `${system.theme}` the ES-DE name (`gba`, `megadrive`), `${size}` the size (`720x540`). It needs a file for every
   system, or it warns. To give only some systems their own picture, use `background.picture.<SYSTEM>` lines instead.
@@ -246,7 +250,7 @@ Each with what the converter says (`warning:` lines are ignored keys; `refused:`
 | No author or licence | `no theme.author` | `theme.author`, `theme.licence` |
 | `line` too close to the background | `readability: line 555966 on background 141828 is 2.52:1 (3:1 advised for scroll bars)` | A lighter `colour.line` on a dark background |
 | A system without its picture (`row@1`, `artwork@1`) | `no icon for: GBA GBC ... (the fallback is drawn)` | `icon._default` for the systems without their own, and `icon._settings` |
-| The Shelf without frames | `Shelf: no frame or shape for: ... (bare covers)` | `frame._default.picture` and `.cover` (or `frame.<KEY>.fit = natural` per system) |
+| The Shelf without frames | `Shelf: no frame or shape for: ... (bare covers)` | `frame._default.picture` and `.cover` (or `shelf.cover.fit = natural`, bare on purpose) |
 | A `background.system` pattern with files missing | `background.system: no picture for: SG1000, SUPA (the theme's background is used)` | A file for every system, or `background.picture.<SYSTEM>` lines |
 | Text on a busy picture | `refused: readability: text ... on art/bg/x.png ...: 6.1 % of its pixels under 4.5:1 (2 % allowed)` | Raise `background.dim` (section 9) |
 | Moved text in a full screen | `refused: 720x480 at Text size Large, language en: games.place reaches the footer's hints` | Another place (section 5 notes), or `area = content` with `origin` |

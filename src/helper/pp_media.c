@@ -311,7 +311,7 @@ struct cover_out {
 };
 
 /* Where the picture goes: the source rectangle sx, sy, sw x sh, scaled to ow x oh, at ox, oy of a canvas cw x ch
- * (natural's letterbox, and fit with a mask, leave canvas outside the picture). */
+ * (fit and contain with a mask leave canvas outside the picture). */
 struct cover_geo { int sx, sy, sw, sh, ow, oh, ox, oy, cw, ch; };
 
 /* masked: fit and contain are placed on a w x h canvas (the mask's size): fit centred, contain by the anchor. */
@@ -344,11 +344,10 @@ static void cover_geometry(int pw, int ph, int w, int h, int fitmode, int top, i
 		if (nw <= w) {
 			g->ow = g->cw = (int)nw;
 			g->oh = g->ch = h;
-		} else { /* wider than w at height h: fitted, letterboxed (black, or clear with alpha kept) */
+		} else { /* wider than w at height h: as wide as w, its own height */
 			fit_inside(pw, ph, w, h, &g->ow, &g->oh);
-			g->cw = w;
-			g->ch = h;
-			g->oy = (h - g->oh) / 2;
+			g->cw = g->ow;
+			g->ch = g->oh;
 		}
 	}
 }

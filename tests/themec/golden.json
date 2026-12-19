@@ -201,8 +201,7 @@
    "warning: theme.txt:49: frame.N64.shape = 70:1: w:h, whole numbers 1..64 (the default is used)",
    "warning: theme.txt:38: frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
    "warning: theme.txt:50: frame.N64.launch = spin: not one of its words (the default is used)",
-   "warning: theme.txt:48: frame.MD.fit = natural: only bare covers keep their own shape (fill is used)",
-   "warning: Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS GG SG1000 SEGACD 32X DC PSP PCE NGP NGPC WSC WS SUPA PKM PICO8 PORTS (bare covers)",
+   "warning: Shelf: no frame or shape for: SNES (bare covers)",
    "warning: readability: line 4a5563 on background 101419 is 2.44:1 (3:1 advised for scroll bars)",
    "warning: theme.txt:28: shelf.slot.plugged: picture art/missing-slot.png missing (not used)",
    "size 640x480: built, 14353 bytes, 12 items, pictures 1015 KB decoded",
@@ -210,8 +209,8 @@
    "result: built"
   ],
   "packs": {
-   "640x480.pack": "e81215ac2ac70c8bca9064b8b0669d6c7f466c01b21d8d51cafdba4e09a33567",
-   "720x480.pack": "3833fac90a08a3662134b20df6a2c3abcdef345268002830f62bd256395495ed"
+   "640x480.pack": "e4ff4223d46700bb242d126a3d0f527a8f937d0b8e5d75ae95b17cbe6bd09004",
+   "720x480.pack": "2c606c8fd83ec7c0567eb6bac3d53eec38557b33009a288cfaaff533e1ed0adb"
   }
  },
  "shelf-box": {

@@ -98,7 +98,6 @@ static int refused_with(void (*change)(struct shf_values *))
 static void no_default(struct shf_values *s) { snprintf(s->ent[1].key, SHF_KEY, "GB"); }
 static void twice(struct shf_values *s) { snprintf(s->ent[2].key, SHF_KEY, "GBA"); }
 static void natural_framed(struct shf_values *s) { s->ent[0].e[SHF_E_FIT] = SHF_FIT_NATURAL; }
-static void natural_shaped(struct shf_values *s) { s->ent[2].e[SHF_E_FIT] = SHF_FIT_NATURAL; }
 static void cover_outside(struct shf_values *s) { s->ent[0].e[SHF_E_COVER_X + 1] = 61; }
 static void bare_with_frame_size(struct shf_values *s) { s->ent[1].e[SHF_E_FRAME_W] = 10; }
 static void slot_without_key(struct shf_values *s) { s->ent[2].slot_key[0] = 0; }
@@ -204,11 +203,14 @@ void test_shelfv(void)
 	CHECK_EQ(shf_decode(&back, b, (size_t)n, why, sizeof why), -1);
 	memcpy(b, "PPSHLF2", 7);
 	CHECK_EQ(shf_decode(&back, b, (size_t)n, why, sizeof why), -1);
+	/* A shape with natural covers is their default label's shape: accepted. */
+	s.ent[2].e[SHF_E_FIT] = SHF_FIT_NATURAL;
+	CHECK_EQ(shf_check(&s, why, sizeof why), 0);
+	s.ent[2].e[SHF_E_FIT] = SHF_FIT_FILL;
 	/* What shf_check refuses. */
 	CHECK(refused_with(no_default));
 	CHECK(refused_with(twice));
 	CHECK(refused_with(natural_framed));
-	CHECK(refused_with(natural_shaped));
 	CHECK(refused_with(radius_too_big));
 	CHECK(refused_with(radius_negative));
 	CHECK(refused_with(text_role_unknown));

@@ -298,9 +298,9 @@ shelf.frame.w | size | length | 52px, or a share of the screen's width; at least
 shelf.frame.h | size | length | 52px, or a share of the screen's height; at least 16 px | none | shelf@1, flip | With it, each frame fits the box shelf.frame.w x shelf.frame.h, its shape kept.
 shelf.cover.w | size | length | 52px, or a share of the screen's width; at least 1 px | 0.4 | shelf@1, flip | The selected bare cover's width.
 shelf.cover.h | size | length | 52px, or a share of the screen's height; at least 1 px | 0.42 | shelf@1, flip | The selected bare cover's height.
-shelf.cover.fit | theme | word | fill, fit, natural, contain | fill | shelf@1, flip | A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape).
+shelf.cover.fit | theme | word | fill, fit, natural, contain | fill | shelf@1, flip | A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape, as large as fits the box, standing on the floor).
 shelf.cover.anchor | theme | word | centre, top | centre | shelf@1, flip | Where fill crops and contain places a cover.
-shelf.cover.max_aspect | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the widest a cover may be, as width / height.
+shelf.cover.max_aspect | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width.
 shelf.cover.border | theme | whole number | 0..4 | 0 | shelf@1, flip | A border round bare covers, in border, in pixels.
 shelf.cover.radius | size | length | 52px, or a share of the screen's width | 0 | shelf@1, flip | Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size.
 shelf.cover.source | theme | other | label, boxart or both, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window: the label scan (Roms/<SYS>/labels), the box art, or both in order of preference.
@@ -335,7 +335,7 @@ frame.<KEY>.cover | theme | other | x y w h, whole numbers | - | shelf@1, flip |
 frame.<KEY>.label | theme | path | - | the window in panel | shelf@1, flip | The default label: a picture filling the window.
 frame.<KEY>.fit | theme | word | fill, fit, natural, contain | _default's with _default's frame, else shelf.cover.fit | shelf@1, flip | The key's own shelf.cover.fit.
 frame.<KEY>.anchor | theme | word | centre, top | _default's with _default's frame, else shelf.cover.anchor | shelf@1, flip | The key's own shelf.cover.anchor.
-frame.<KEY>.shape | theme | other | w:h, whole numbers 1..64 | - | shelf@1, flip | A bare window's shape for a key without a frame picture.
+frame.<KEY>.shape | theme | other | w:h, whole numbers 1..64 | - | shelf@1, flip | A bare window's shape for a key without a frame picture; with natural, its default label's shape.
 frame.<KEY>.slot.back | theme | path | - | shelf.slot.back | shelf@1, flip | The key's own slot strip under the cart.
 frame.<KEY>.slot.front | theme | path | - | shelf.slot.front | shelf@1, flip | The key's own slot lip over the cart.
 frame.<KEY>.launch | theme | word | fade, insert, zoom | _default's with _default's frame, else shelf.launch | shelf@1, flip | The key's own launch motion.
@@ -495,7 +495,11 @@ Which pictures the screens look for, per system:
 - `_folder` is a folder in a game list on the Shelf.
 - `row@1` and `artwork@1` warn for every system without its picture when there is no `_default` one, and for
   `_settings` without its own. The Shelf warns for every system with no frame (its own or `_default`'s), no shape
-  and no `frame.<KEY>.fit = natural`: its covers are drawn bare.
+  and no natural fit: its covers are drawn bare.
+- A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
+  `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
+  stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape
+  in that box.
 - `background.system` names one picture per system with a pattern: `${system}` is the key (`GBA`),
   `${system.theme}` the ES-DE name (`gba`, `megadrive`), `${size}` the size (`720x540`). It needs a file for every
   system, or it warns. To give only some systems their own picture, use `background.picture.<SYSTEM>` lines instead.
@@ -820,7 +824,7 @@ Each with what the converter says (`warning:` lines are ignored keys; `refused:`
 | No author or licence | `no theme.author` | `theme.author`, `theme.licence` |
 | `line` too close to the background | `readability: line 555966 on background 141828 is 2.52:1 (3:1 advised for scroll bars)` | A lighter `colour.line` on a dark background |
 | A system without its picture (`row@1`, `artwork@1`) | `no icon for: GBA GBC ... (the fallback is drawn)` | `icon._default` for the systems without their own, and `icon._settings` |
-| The Shelf without frames | `Shelf: no frame or shape for: ... (bare covers)` | `frame._default.picture` and `.cover` (or `frame.<KEY>.fit = natural` per system) |
+| The Shelf without frames | `Shelf: no frame or shape for: ... (bare covers)` | `frame._default.picture` and `.cover` (or `shelf.cover.fit = natural`, bare on purpose) |
 | A `background.system` pattern with files missing | `background.system: no picture for: SG1000, SUPA (the theme's background is used)` | A file for every system, or `background.picture.<SYSTEM>` lines |
 | Text on a busy picture | `refused: readability: text ... on art/bg/x.png ...: 6.1 % of its pixels under 4.5:1 (2 % allowed)` | Raise `background.dim` (section 9) |
 | Moved text in a full screen | `refused: 720x480 at Text size Large, language en: games.place reaches the footer's hints` | Another place (section 5 notes), or `area = content` with `origin` |

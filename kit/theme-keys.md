@@ -183,9 +183,9 @@ Placeholders:
 | `shelf.frame.h` | size | length | 52px, or a share of the screen's height; at least 16 px | none | shelf@1, flip | With it, each frame fits the box shelf.frame.w x shelf.frame.h, its shape kept. |
 | `shelf.cover.w` | size | length | 52px, or a share of the screen's width; at least 1 px | 0.4 | shelf@1, flip | The selected bare cover's width. |
 | `shelf.cover.h` | size | length | 52px, or a share of the screen's height; at least 1 px | 0.42 | shelf@1, flip | The selected bare cover's height. |
-| `shelf.cover.fit` | theme | word | fill, fit, natural, contain | fill | shelf@1, flip | A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape). |
+| `shelf.cover.fit` | theme | word | fill, fit, natural, contain | fill | shelf@1, flip | A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape, as large as fits the box, standing on the floor). |
 | `shelf.cover.anchor` | theme | word | centre, top | centre | shelf@1, flip | Where fill crops and contain places a cover. |
-| `shelf.cover.max_aspect` | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the widest a cover may be, as width / height. |
+| `shelf.cover.max_aspect` | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width. |
 | `shelf.cover.border` | theme | whole number | 0..4 | 0 | shelf@1, flip | A border round bare covers, in border, in pixels. |
 | `shelf.cover.radius` | size | length | 52px, or a share of the screen's width | 0 | shelf@1, flip | Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size. |
 | `shelf.cover.source` | theme | other | label, boxart or both, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window: the label scan (Roms/<SYS>/labels), the box art, or both in order of preference. |
@@ -220,7 +220,7 @@ Placeholders:
 | `frame.<KEY>.label` | theme | path |  | the window in panel | shelf@1, flip | The default label: a picture filling the window. |
 | `frame.<KEY>.fit` | theme | word | fill, fit, natural, contain | _default's with _default's frame, else shelf.cover.fit | shelf@1, flip | The key's own shelf.cover.fit. |
 | `frame.<KEY>.anchor` | theme | word | centre, top | _default's with _default's frame, else shelf.cover.anchor | shelf@1, flip | The key's own shelf.cover.anchor. |
-| `frame.<KEY>.shape` | theme | other | w:h, whole numbers 1..64 |  | shelf@1, flip | A bare window's shape for a key without a frame picture. |
+| `frame.<KEY>.shape` | theme | other | w:h, whole numbers 1..64 |  | shelf@1, flip | A bare window's shape for a key without a frame picture; with natural, its default label's shape. |
 | `frame.<KEY>.slot.back` | theme | path |  | shelf.slot.back | shelf@1, flip | The key's own slot strip under the cart. |
 | `frame.<KEY>.slot.front` | theme | path |  | shelf.slot.front | shelf@1, flip | The key's own slot lip over the cart. |
 | `frame.<KEY>.launch` | theme | word | fade, insert, zoom | _default's with _default's frame, else shelf.launch | shelf@1, flip | The key's own launch motion. |

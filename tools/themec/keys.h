@@ -345,13 +345,13 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .views = TV_SHELVES, .meaning = "The selected bare cover's height.") \
 	K(SHELF_COVER_FIT, .key = "shelf.cover.fit", .group = TG_SHELF, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(shf_words_fit, SHF_FIT_COUNT), \
 	  .def = SHF_FIT_FILL, .views = TV_SHELVES, \
-	  .meaning = "A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape).") \
+	  .meaning = "A cover in its window: fill (cropped), fit (whole, panel round it), contain (whole, as large as fits) or natural (bare covers keep their shape, as large as fits the box, standing on the floor).") \
 	K(SHELF_COVER_ANCHOR, .key = "shelf.cover.anchor", .group = TG_SHELF, .kind = TK_THEME, .type = TT_WORD, \
 	  TK_WORDS(shf_words_anchor, SHF_ANCHOR_COUNT), .def = SHF_ANCHOR_CENTRE, .views = TV_SHELVES, \
 	  .meaning = "Where fill crops and contain places a cover.") \
 	K(SHELF_COVER_MAX_ASPECT, .key = "shelf.cover.max_aspect", .group = TG_SHELF, .kind = TK_THEME, .type = TT_DECIMAL, \
 	  .lo = THM_MILLION / 4, .hi = 8 * THM_MILLION, .def = 1800000, .views = TV_SHELVES, .what = "a width / height 0.25..8", \
-	  .meaning = "natural: the widest a cover may be, as width / height.") \
+	  .meaning = "natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width.") \
 	K(SHELF_COVER_BORDER, .key = "shelf.cover.border", .group = TG_SHELF, .kind = TK_THEME, .type = TT_WHOLE, .lo = 0, .hi = 4, .def = 0, \
 	  .views = TV_SHELVES, .meaning = "A border round bare covers, in border, in pixels.") \
 	K(SHELF_COVER_RADIUS, .key = "shelf.cover.radius", .group = TG_SHELF, .kind = TK_SIZE, .type = TT_LENGTH, .lo = 0, .axis = 0, .def = 0, \
@@ -417,7 +417,7 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  TK_WORDS(shf_words_anchor, SHF_ANCHOR_COUNT), TK_FRAME_DEF("shelf.cover.anchor"), .views = TV_SHELVES, \
 	  .meaning = "The key's own shelf.cover.anchor.") \
 	K(FRAME_SHAPE, .key = "frame.<KEY>.shape", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_OTHER, .def = -1, .views = TV_SHELVES, \
-	  .what = "w:h, whole numbers 1..64", .meaning = "A bare window's shape for a key without a frame picture.") \
+	  .what = "w:h, whole numbers 1..64", .meaning = "A bare window's shape for a key without a frame picture; with natural, its default label's shape.") \
 	K(FRAME_SLOT_BACK, .key = "frame.<KEY>.slot.back", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_PATH, .def = -1, \
 	  .dtext = "shelf.slot.back", .views = TV_SHELVES, .meaning = "The key's own slot strip under the cart.") \
 	K(FRAME_SLOT_FRONT, .key = "frame.<KEY>.slot.front", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_PATH, .def = -1, \

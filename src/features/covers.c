@@ -937,8 +937,10 @@ static int read_cover(const char *key, const char *src, const struct pp_cover_sp
 			int dh = s->side_h, dw = s->side_w;
 			c->fit = fit;
 			c->anchor = anchor;
-			if (fit == SHF_FIT_NATURAL) dw = (int)(((int64_t)c->sel.w * dh * 2 + c->sel.h) / (2 * c->sel.h));
-			else if (fit == SHF_FIT_FIT || fit == SHF_FIT_CONTAIN) { /* the fitted picture at the side scale */
+			if (fit == SHF_FIT_NATURAL) { /* its own shape, scaled as the window's height (a wide one is shorter) */
+				dh = (int)(((int64_t)c->sel.h * s->side_h * 2 + s->win_h) / (2 * s->win_h));
+				dw = (int)(((int64_t)c->sel.w * s->side_h * 2 + s->win_h) / (2 * s->win_h));
+			} else if (fit == SHF_FIT_FIT || fit == SHF_FIT_CONTAIN) { /* the fitted picture at the side scale */
 				dw = (int)(((int64_t)c->sel.w * s->side_w * 2 + s->win_w) / (2 * s->win_w));
 				dh = (int)(((int64_t)c->sel.h * s->side_h * 2 + s->win_h) / (2 * s->win_h));
 			}

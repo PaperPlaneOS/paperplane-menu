@@ -19,7 +19,7 @@ theme.credits.2 = Jersey 10 by Sarah Cadigan-Fried (OFL-1.1)
 theme.credits.3 = VT323 by Peter Hull (OFL-1.1)
 
 view.home = row@1
-view.games = list-preview@1
+view.games = shelf@1
 
 colour.background = f1e7d4
 colour.panel = e5d1ac
@@ -88,6 +88,30 @@ icon.PORTS = art/icons/ports.png
 icon._settings = art/icons/tools.png
 icon._default = art/icons/default.png
 
+# Game lists: the Shelf with each game's box art, no frames. Every box keeps its shape in a square box (tall boxes as
+# tall as it, wide ones as wide), outlined in the border's colour, standing on the shelf. A game without box art: a
+# card in the panel's colour with its name, in its system's usual box shape; a folder a wide card. The side boxes at
+# full strength: faded, the speckles would show through them.
+shelf.cover.fit = natural
+shelf.cover.max_aspect = 1
+shelf.cover.border = 2
+shelf.side.scale = 0.7
+shelf.side.opacity = 1
+shelf.ledge = none
+shelf.marker = bar
+shelf.label.name = on
+frame.NES.shape = 5:7
+frame.MD.shape = 5:7
+frame.SMS.shape = 5:7
+frame.GG.shape = 5:7
+frame.SG1000.shape = 5:7
+frame.32X.shape = 5:7
+frame.SEGACD.shape = 5:7
+frame.PSP.shape = 4:7
+frame.SNES.shape = 7:5
+frame.N64.shape = 7:5
+frame._folder.shape = 4:3
+
 # The move: the row slides a step, the old selected icon shrinks and the new one grows, the name and count cross-fade.
 move.kind = slide
 move.ms = 220
@@ -127,6 +151,8 @@ home.status.pos = 628px 18px
 home.status.gap = 10px
 home.help.pos = 12px 472px
 home.help.margin = 12px
+shelf.cover.h = 240px
+shelf.gap = 16px
 
 # 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
 [size 720x480]
@@ -154,6 +180,8 @@ home.row.step = 199px
 home.icon.size = 140px
 home.icon.size_selected = 196px
 home.help.pos = 12px 532px
+shelf.cover.h = 288px
+shelf.gap = 18px
 
 # 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
 [size 720x720]
@@ -167,6 +195,8 @@ home.row.step = 205px
 home.icon.size = 150px
 home.icon.size_selected = 210px
 home.help.pos = 12px 708px
+shelf.cover.h = 336px
+shelf.gap = 18px
 
 # 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
 # times its grid.
@@ -193,6 +223,8 @@ home.status.pos = 942px 27px
 home.status.gap = 15px
 home.help.pos = 18px 708px
 home.help.margin = 18px
+shelf.cover.h = 360px
+shelf.gap = 24px
 
 # 1024x768: as 960x720, the bubble as wide as the screen and everything 24 px down.
 [size 1024x768]
@@ -204,3 +236,4 @@ home.count.pos = 78px 351px
 home.row.y = 564px
 home.status.pos = 1006px 27px
 home.help.pos = 18px 756px
+shelf.cover.h = 384px

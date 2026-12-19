@@ -2012,7 +2012,7 @@ static void shelf_theme(struct run *r)
 	}
 	/* Each entry resolved: its frame (its own, else _default's unless it has a shape of its own; _folder only its own),
 	 * its label (its own, else _default's with _default's frame), fit, anchor, launch and return motions (its own, else
-	 * _default's with _default's frame, else the theme's; never natural with a frame or a shape). _default first: the
+	 * _default's with _default's frame, else the theme's; never natural with a frame). _default first: the
 	 * systems take its values. */
 	for (int i = 0; i < sh->nkeys; i++) {
 		const int k = i == 0 ? kdef : i <= kdef ? i - 1 : i;
@@ -2037,7 +2037,7 @@ static void shelf_theme(struct run *r)
 		q->fit = word_of(r, TK_FRAME_FIT, name);
 		own_fit = own_fit && q->fit >= 0;
 		if (q->fit < 0) q->fit = via_default ? sh->key[kdef].fit : sh->fit;
-		if (q->fit == SHF_FIT_NATURAL && (q->frame_k >= 0 || q->shape_w)) {
+		if (q->fit == SHF_FIT_NATURAL && q->frame_k >= 0) {
 			if (own_fit) warn(r, fe->line, "frame.%s.fit = natural: only bare covers keep their own shape (fill is used)", name);
 			q->fit = SHF_FIT_FILL;
 		}
@@ -2075,12 +2075,12 @@ static void shelf_theme(struct run *r)
 		if (q->align < 0) q->align = via_default && sh->key[kdef].align >= 0 ? sh->key[kdef].align : SHF_ALIGN_CENTRE;
 		if (!q->text && via_default) q->text = sh->key[kdef].text;
 	}
-	/* Systems with no frame, shape or natural fit of their own and none from _default (its frame is theirs). */
+	/* Systems with no frame, shape or natural fit and none from _default (its frame is theirs). */
 	char bare[600] = "";
 	int nbare = 0;
 	for (int k = 0; k < r->nsys; k++) {
 		const struct shelf_key *q = &sh->key[k];
-		if (q->frame_k >= 0 || q->frame || q->shape_w || q->bare_natural) continue;
+		if (q->frame_k >= 0 || q->frame || q->shape_w || q->fit == SHF_FIT_NATURAL) continue;
 		size_t at = strlen(bare);
 		snprintf(bare + at, sizeof bare - at, "%s%s", nbare++ ? " " : "", r->sys[k]);
 	}
@@ -2283,8 +2283,8 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 			}
 		} else {
 			int64_t ww = v[SHF_COVER_W], wh = v[SHF_COVER_H];
-			if (q->shape_w) ww = sc(wh, q->shape_w, q->shape_h);
-			else if (q->fit == SHF_FIT_NATURAL) ww = of(sh->max_aspect, (int)wh);
+			if (q->fit == SHF_FIT_NATURAL) ww = of(sh->max_aspect, (int)wh);
+			else if (q->shape_w) ww = sc(wh, q->shape_w, q->shape_h);
 			x[SHF_E_WIN_W] = CAP(ww);
 			x[SHF_E_WIN_H] = CAP(wh);
 			x[SHF_E_WIN_W + 1] = CAP(of(sh->side_scale, x[SHF_E_WIN_W]));

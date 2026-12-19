@@ -48,8 +48,8 @@
 
 /* The words of the Shelf's keys, each list in its enum's order (theme.txt values). */
 /* shelf.cover.fit, frame.<SYS>.fit: fill (cropped to the window), fit (whole, the panel colour round it), natural
- * (bare covers: their own shape at the window's height), contain (whole, as large as fits the window, placed by the
- * anchor; the frame or what is under the cart shows round it). */
+ * (bare covers: their own shape, as large as fits the window, standing on the row's floor), contain (whole, as large
+ * as fits the window, placed by the anchor; the frame or what is under the cart shows round it). */
 enum { SHF_FIT_FILL, SHF_FIT_FIT, SHF_FIT_NATURAL, SHF_FIT_CONTAIN, SHF_FIT_COUNT };
 enum { SHF_ANCHOR_CENTRE, SHF_ANCHOR_TOP, SHF_ANCHOR_COUNT };            /* shelf.cover.anchor, frame.<SYS>.anchor */
 enum { SHF_LEDGE_LINE, SHF_LEDGE_NONE, SHF_LEDGE_COUNT };                /* shelf.ledge */
@@ -152,9 +152,10 @@ enum shf_v {
  * scale, each rounded to the pixel). */
 enum shf_e {
 	SHF_E_FLAGS,          /* SHF_SLOT_BACK / SHF_SLOT_FRONT: the entry's slot_key pictures; SHF_OVERLAY */
-	SHF_E_FIT, SHF_E_ANCHOR, /* resolved: frame.<SYS>.fit/.anchor, else shelf.cover.*; a frame or a shape: never natural */
-	SHF_E_SHAPE_W, SHF_E_SHAPE_H, /* frame.<SYS>.shape = w:h, 0:0 none (ignored with a frame) */
-	SHF_E_WIN_W, SHF_E_WIN_H = SHF_E_WIN_W + 2,   /* the cover window [size]: natural, the widest a cover may be */
+	SHF_E_FIT, SHF_E_ANCHOR, /* resolved: frame.<SYS>.fit/.anchor, else shelf.cover.*; a frame: never natural */
+	SHF_E_SHAPE_W, SHF_E_SHAPE_H, /* frame.<SYS>.shape = w:h, 0:0 none (ignored with a frame); natural: the default
+	                                 label's shape in the window */
+	SHF_E_WIN_W, SHF_E_WIN_H = SHF_E_WIN_W + 2,   /* the cover window [size]: natural, the box a cover fits in */
 	SHF_E_FRAME_W = SHF_E_WIN_H + 2, SHF_E_FRAME_H = SHF_E_FRAME_W + 2, /* the frame picture [size]; 0: no frame */
 	SHF_E_COVER_X = SHF_E_FRAME_H + 2, SHF_E_COVER_Y = SHF_E_COVER_X + 2, /* the window's place in the frame [size] */
 	SHF_E_LAUNCH = SHF_E_COVER_Y + 2, /* resolved: frame.<SYS>.launch, else shelf.launch (SHF_LAUNCH_*) */

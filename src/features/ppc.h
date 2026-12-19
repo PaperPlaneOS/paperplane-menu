@@ -12,8 +12,8 @@
  *
  * The picture's size: fill, exactly the request's w x h (cropped at the anchor); fit and contain, the whole picture
  * fitted inside w x h (the menu draws the panel colour round a fit one, nothing round a contain one); natural, exactly
- * h high and as wide as the picture's own shape at that height, at most w (a wider picture is fitted inside w x h and
- * letterboxed to h: black, or clear with alpha kept). With a mask, fit and contain are placed on a clear w x h. */
+ * h high and as wide as the picture's own shape at that height, at most w (a wider picture is w wide and its own
+ * height). With a mask, fit and contain are placed on a clear w x h. */
 #ifndef PP_PPC_H
 #define PP_PPC_H
 

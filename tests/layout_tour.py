@@ -1149,6 +1149,93 @@ def _pixel_test_mark(c):
     return THEME_OPEN + "snap mark\nquit\n"
 
 
+# Pixel's Shelf: box art of every shape in one square box, bare, on the theme's colours. (system: games, box art as
+# (index, w, h)); the games without art show their default label.
+PIXEL_SHELF = {
+    "NES": (["Castlevania.nes", "Duck Tales.nes", "Kirby's Adventure.nes", "Mega Man 2.nes", "Metroid.nes",
+             "The Legend of Zelda.nes"], [(0, 180, 252), (1, 176, 250), (2, 240, 240), (4, 252, 180), (5, 180, 256)]),
+    "SNES": (["Chrono Trigger.sfc", "EarthBound.sfc", "Super Metroid.sfc", "Yoshi's Island.sfc"],
+             [(0, 256, 180), (1, 180, 256), (3, 256, 184)]),
+    "PS": (["Final Fantasy VII.chd", "Vagrant Story.chd", "Xenogears.chd"], [(0, 300, 300), (2, 300, 296)]),
+    "MD": (["Gunstar Heroes.md", "Sonic 2.md", "Streets of Rage 2.md"], []),
+}
+
+
+def pixel_shelf_card(c, covers=True):
+    """Pixel with every system's game, PIXEL_SHELF's games and box art, Game Boy Advance's Hacks folder and an empty
+    folder beside it."""
+    all_systems(c)
+    for system, (games, art) in PIXEL_SHELF.items():
+        c.games_in(system, *games)
+        for i, aw, ah in art:
+            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+                  cover_png(aw, ah, i + len(system)))
+    c.games_in("GBA", "Hacks/Fire Red Omega.gba")
+    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty"), exist_ok=True)
+    if not covers:
+        c.env["PP_COVERS_HOLD"] = "1"
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+    c.settings("theme=pixel\n")
+
+
+def pixel_open(c, system, at=None):
+    """From Pixel's home row (at: the system selected now, default the first) into a system's Shelf."""
+    keys = list(c.systems)
+    return "press RIGHT\nwaittheme\n" * (keys.index(system) - keys.index(at or keys[0])) + "press A\nwait\nwaitshelf\n"
+
+
+@scene("pixel-shelf")
+def _pixel_shelf(c):
+    """Pixel's Shelf of box art: NES (tall, square and wide boxes in one square box, standing on the shelf; Mega Man 2
+    without box art: its default label in NES's 5:7), Right one game; SNES (wide boxes, a tall one); PS (square
+    cases, a game without box art); MD (no box art at all: default labels); GBA (its folders first: Empty and
+    Hacks), the empty folder opened."""
+    pixel_shelf_card(c)
+    keys = list(c.systems)
+    order = sorted(("NES", "SNES", "PS", "MD", "GBA"), key=keys.index)
+    script, at = THEME_OPEN, keys[0]
+    for system in order:
+        script += pixel_open(c, system, at) + "snap " + system.lower() + "\n"
+        if system == "NES":
+            script += "press RIGHT\nwaitshelf\nsnap nes-right\npress RIGHT\nwaitshelf\nsnap nes-no-art\n"
+        if system == "GBA":
+            script += "press A\nwait\nwaittheme\nsnap empty-folder\npress B\nwait\nwaitshelf\n"
+        script += "press B\nwaittheme\n"
+        at = system
+    return script + "quit\n"
+
+
+@scene("pixel-shelf-filling")
+def _pixel_shelf_filling(c):
+    """Pixel's Shelf while the cover cache fills (jobs held): every game its default label, each in its system's
+    shape (NES 5:7, SNES 7:5, PS square)."""
+    pixel_shelf_card(c, covers=False)
+    keys = list(c.systems)
+    order = sorted(("NES", "SNES", "PS"), key=keys.index)
+    script, at = THEME_OPEN, keys[0]
+    for system in order:
+        script += pixel_open(c, system, at) + "snap " + system.lower() + "\npress B\nwaittheme\n"
+        at = system
+    return script + "quit\n"
+
+
+@scene("pixel-shelf-move")
+def _pixel_shelf_move(c):
+    """A move on Pixel's Shelf held half way (eased): the row between a tall box and the next tall one, in the first
+    system (the home row held still: every move is frozen), NES's games and box art."""
+    first = list(c.systems)[0]
+    all_systems(c)
+    games, art = PIXEL_SHELF["NES"]
+    games = [os.path.splitext(g)[0] + "." + c.systems[first] for g in games]
+    c.games_in(first, *games)
+    for i, aw, ah in art:
+        write(os.path.join(c.games, "Roms", first, "boxart", os.path.splitext(games[i])[0] + ".png"), cover_png(aw, ah, i + 3))
+    c.settings("theme=pixel\n")
+    c.env["PP_ABN_FREEZE"] = "0.5"
+    return THEME_OPEN + "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap half-right\nquit\n"
+
+
 @scene("accents")
 def _accents(c):
     """Settings > Accent colour from Green round the values: Amber, Rose, Violet, Theme (the theme's: Hangar's green),
@@ -2789,8 +2876,7 @@ def _preview_themed(theme):
     return fn
 
 
-for _theme, _short in (("pixel", "pixel"), ("art-book-next", "artbook")):
-    scene("preview-" + _short)(_preview_themed(_theme))
+scene("preview-artbook")(_preview_themed("art-book-next"))
 
 
 @scene("screensaver")
@@ -2858,10 +2944,11 @@ def theme_screens_card(c, theme):
 
 def _theme_screens(theme):
     def fn(c):
-        """A system's games (the art pane, the selected row, the scroll bar), the power dialog over them, Recent games
-        from them; Settings' General and Appearance tabs; Files."""
+        """A system's games (List + preview: the art pane, the selected row, the scroll bar; the Shelf: its covers), the
+        power dialog over them, Recent games from them; Settings' General and Appearance tabs; Files."""
         theme_screens_card(c, theme)
-        return (THEME_OPEN + "press A\nwait\nwaitart\nsnap list\n" + HOLD_POWER + "snap power\npress B\n" + SW_OPEN +
+        games = "waitshelf" if theme == "pixel" else "waitart"
+        return (THEME_OPEN + "press A\nwait\n" + games + "\nsnap list\n" + HOLD_POWER + "snap power\npress B\n" + SW_OPEN +
                 "snap recent\npress B\npress B\nwaittheme\npress START\nsnap general\npress R1\nsnap appearance\npress L1\n" +
                 c.to_row("files") + "press A\nwaitfiles\nsnap files\nquit\n")
     return fn

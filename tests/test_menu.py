@@ -10568,24 +10568,60 @@ class TestShelf(Base):
         dims = {os.path.basename(f): self.ppc_size(f) for f in files}
         self.assertEqual(dims["Wide.ppc"], (ww, (ww * 10 + 20) // 40), (folder, dims))  # a quarter, rounded half up
         self.assertEqual(dims["Tall.ppc"], ((wh * 10 + 20) // 40, wh), (folder, dims))
-
-        def box(snap, rgb):
-            """The bounding box (x0, y0, x1, y1) of the pixels of exactly this colour."""
-            px = self.pixels(snap)
-            want = bytes((rgb[2], rgb[1], rgb[0]))
-            W = frames_to_png.W
-            at = [(i // 4 % W, i // 4 // W) for i in range(0, len(px), 4) if px[i:i + 3] == want]
-            self.assertTrue(at, snap)
-            xs, ys = [p[0] for p in at], [p[1] for p in at]
-            return min(xs), min(ys), max(xs) + 1, max(ys) + 1
-        tx0, ty0, tx1, ty1 = box("tall", flat["Tall.gba"][2])  # the window's full height
-        wx0, wy0, wx1, wy1 = box("wide", flat["Wide.gba"][2])  # the window's full width
+        tx0, ty0, tx1, ty1 = self.colour_box("tall", flat["Tall.gba"][2])  # the window's full height
+        wx0, wy0, wx1, wy1 = self.colour_box("wide", flat["Wide.gba"][2])  # the window's full width
         self.assertEqual((tx1 - tx0, ty1 - ty0), dims["Tall.ppc"])
         self.assertEqual((wx1 - wx0, wy1 - wy0), dims["Wide.ppc"])
         # The selected cart stands in the same place in both pictures: each label centred across the other's extent.
         boxes = (tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1)
         self.assertLessEqual(abs((wy0 - ty0) - (ty1 - wy1)), 1, boxes)
         self.assertLessEqual(abs((tx0 - wx0) - (wx1 - tx1)), 1, boxes)
+
+    def colour_box(self, snap, rgb):
+        """The bounding box (x0, y0, x1, y1) of a snap's pixels of exactly this colour."""
+        px = self.pixels(snap)
+        want = bytes((rgb[2], rgb[1], rgb[0]))
+        W = frames_to_png.W
+        at = [(i // 4 % W, i // 4 // W) for i in range(0, len(px), 4) if px[i:i + 3] == want]
+        self.assertTrue(at, snap)
+        xs, ys = [p[0] for p in at], [p[1] for p in at]
+        return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+    def test_natural_covers_fit_one_box_and_stand_on_the_floor(self):
+        """Bare box art (natural) in a square box: a tall box as tall as the box, a wide one as wide, each its own
+        shape, both standing on the same floor, centred; a game without box art: its default label in the system's
+        shape (frame.<KEY>.shape) in the same box."""
+        flat = {"Tall.nes": (50, 70, (10, 240, 250)), "Wide.nes": (70, 50, (250, 10, 240))}
+        self.games_in("NES", ["Card.nes"] + sorted(flat))
+        for game, (w, h, rgb) in flat.items():
+            self.boxart("NES", game, 0, data=flat_png(w, h, rgb))
+        self.theme(lambda t: t.replace("background.picture = art/background.png\n", "")
+                   .replace("shelf.cover.max_aspect = 1.8\n", "shelf.cover.max_aspect = 1\nframe.NES.shape = 5:7\n"),
+                   tid="shelf-box")
+        self.go(self.open_system({"NES"}, "NES") + "snap card\npress RIGHT\nwaitshelf\nsnap tall\npress RIGHT\nwaitshelf\n"
+                "snap wide\nquit\n")
+        files = self.ppc_files()
+        folder = files[0].split("/")[0]
+        self.assertRegex(folder, r"^natural-\d+-1-a$")
+        box = int(folder.split("-")[1])
+        dims = {os.path.basename(f): self.ppc_size(f) for f in files}
+        self.assertEqual(dims["Tall.ppc"], ((box * 50 + 35) // 70, box), (folder, dims))
+        self.assertEqual(dims["Wide.ppc"][0], box, (folder, dims))
+        self.assertLessEqual(abs(dims["Wide.ppc"][1] - box * 50 / 70), 1, (folder, dims))
+        tx0, ty0, tx1, ty1 = self.colour_box("tall", flat["Tall.nes"][2])
+        wx0, wy0, wx1, wy1 = self.colour_box("wide", flat["Wide.nes"][2])
+        self.assertEqual((tx1 - tx0, ty1 - ty0), dims["Tall.ppc"])
+        self.assertEqual((wx1 - wx0, wy1 - wy0), dims["Wide.ppc"])
+        boxes = (tx0, ty0, tx1, ty1, wx0, wy0, wx1, wy1)
+        self.assertEqual(ty1, wy1, boxes)  # one floor
+        self.assertLessEqual(abs((tx0 + tx1) - (wx0 + wx1)), 1, boxes)
+        # The default label: the panel colour (3a2a1d) 5:7 in the box, as tall as the tall box, centred as it is.
+        px = self.pixels("card")
+        W, y = frames_to_png.W, ty0 + 2
+        run = [x for x in range(W) if px[4 * (y * W + x):4 * (y * W + x) + 3] == bytes((0x1d, 0x2a, 0x3a))]
+        self.assertTrue(run, y)
+        self.assertEqual(run[-1] + 1 - run[0], box * 5 // 7, (run[0], run[-1], box))
+        self.assertLessEqual(abs((run[0] + run[-1] + 1) - (tx0 + tx1)), 1, (run[0], run[-1], boxes))
 
     def test_a_translucent_cart_dims_as_one_picture(self):
         """A side cart drawn at the side opacity dims evenly: where its overlay lies over its frame, the screen shows the

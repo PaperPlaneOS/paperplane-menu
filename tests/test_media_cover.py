@@ -237,17 +237,15 @@ class TestCoverFile(Base):
         r = self.cover(src, 400, 200, "natural", "centre", dst)
         self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 150, 200), r)
 
-    def test_natural_wider_than_allowed_letterboxed_in_black(self):
+    def test_natural_wider_than_allowed_fitted_to_the_width(self):
         src = self.columns("wide.png", 800, 200)
         dst = self.path("nat.ppc")
         r = self.cover(src, 180, 100, "natural", "centre", dst)
-        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 180, 100), r)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 180, 45), r)
         c = Cover(dst)
-        # 180 x 45 of picture at rows 27-71, black above and below.
-        self.assertEqual(c.at(90, 0), (0, 0, 0, 255))
-        self.assertEqual(c.at(90, 99), (0, 0, 0, 255))
-        self.assertTrue(near(c.at(90, 50), GREEN), c.at(90, 50))
-        self.assertTrue(near(c.at(5, 50), BLUE) and near(c.at(175, 50), RED))
+        self.assertEqual((c.w, c.h), (180, 45))
+        self.assertTrue(near(c.at(90, 22), GREEN), c.at(90, 22))
+        self.assertTrue(near(c.at(5, 22), BLUE) and near(c.at(175, 22), RED))
 
     def test_opaque_premultiplied_over_black(self):
         src = self.path("alpha.png")
@@ -423,14 +421,14 @@ class TestCoverAlphaAndShape(Base):
         self.assertEqual(self.cover(src, 32, 32, "natural", "centre", dst)["result"], "ok")
         self.assertEqual(Cover(dst).at(0, 0), (0, 0, 0, 255))
 
-    def test_natural_letterbox_clear_with_alpha(self):
+    def test_natural_wider_than_allowed_with_alpha(self):
         src = self.columns("wide.png", 800, 200)
         dst = self.path("nat.ppc")
         r = self.cover(src, 180, 100, "natural", "centre", dst, alpha=True)
-        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 180, 100), r)
+        self.assertEqual((r["result"], r["w"], r["h"]), ("ok", 180, 45), r)
         c = Cover(dst)
-        self.assertEqual((c.at(90, 0), c.at(90, 99)), ((0, 0, 0, 0), (0, 0, 0, 0)))
-        self.assertTrue(near(c.at(90, 50), GREEN))
+        self.assertEqual((c.at(90, 0)[3], c.at(90, 44)[3]), (255, 255))  # no clear rows: the picture alone
+        self.assertTrue(near(c.at(90, 22), GREEN))
 
     def test_rounded_corners(self):
         src = self.path("green.png")

@@ -145,7 +145,7 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		          x[SHF_E_FIT] < 0 || x[SHF_E_FIT] >= SHF_FIT_COUNT || x[SHF_E_ANCHOR] < 0 || x[SHF_E_ANCHOR] >= SHF_ANCHOR_COUNT ||
 		          x[SHF_E_SHAPE_W] < 0 || x[SHF_E_SHAPE_W] > 64 || x[SHF_E_SHAPE_H] < 0 || x[SHF_E_SHAPE_H] > 64 ||
 		          (x[SHF_E_SHAPE_W] == 0) != (x[SHF_E_SHAPE_H] == 0) ||
-		          ((framed || x[SHF_E_SHAPE_W]) && x[SHF_E_FIT] == SHF_FIT_NATURAL) ||
+		          (framed && x[SHF_E_FIT] == SHF_FIT_NATURAL) ||
 		          x[SHF_E_LAUNCH] < 0 || x[SHF_E_LAUNCH] >= SHF_LAUNCH_COUNT || x[SHF_E_RETURN] < 0 || x[SHF_E_RETURN] >= SHF_RETURN_COUNT ||
 		          x[SHF_E_SOURCE] < 0 || x[SHF_E_SOURCE] >= SHF_SOURCE_COUNT || x[SHF_E_LABEL_ALIGN] < 0 ||
 		          x[SHF_E_LABEL_ALIGN] >= SHF_ALIGN_COUNT || !text_ok(x[SHF_E_LABEL_TEXT]) ||

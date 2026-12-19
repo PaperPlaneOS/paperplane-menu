@@ -769,17 +769,19 @@ class Converter(unittest.TestCase):
 
     def test_shelf(self):
         """The Shelf: the "shelf" item after the values and meta, every entry resolved (frames, natural covers, the
-        border, shapes, fit and anchor, labels, slots), the pictures at their sizes; bad values warned."""
+        border, shapes, fit and anchor, labels, slots), the pictures at their sizes; bad values warned; systems of the
+        theme's natural fit are bare on purpose (no warning)."""
         code, report, out = self.case("shelf")
         self.assertEqual(code, 0, report)
         for text in ("shelf.launch.ms = 30: kept within 80..250 ms (80 is used)", "shelf.return.ms = 900: kept within 80..400 ms (400 is used)",
                      "shelf.open.ms = 900: kept within 150..400 ms (400 is used)",
                      "picture art/missing-slot.png missing", "frame.GB.fit = natural: only bare covers keep their own shape (fill is used)",
-                     "frame.MD.fit = natural: only bare covers", "frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40",
+                     "frame.GBC.cover = 30 30 20 20: not a rectangle of at least 16 x 16 inside the 40x40",
                      "frame.N64.shape = 70:1: w:h, whole numbers 1..64", "frame.NES.cover without frame.NES.picture",
                      "frame._settings.picture: no such system", "frame.GB.overlay: 40x40, not the frame picture's 100x150 (ignored)",
-                     "frame.SNES.overlay without a usable frame.SNES.picture (ignored)", "frame.N64.launch = spin: not one of its words", "Shelf: no frame or shape for: GBC SGB NES SNES N64 SMS"):
+                     "frame.SNES.overlay without a usable frame.SNES.picture (ignored)", "frame.N64.launch = spin: not one of its words", "Shelf: no frame or shape for: SNES (bare covers)"):
             self.assertIn(text, report)
+        self.assertNotIn("frame.MD.fit = natural", report)  # a shape with natural: its default label's
         items = read_pack(os.path.join(out, "640x480.pack"))
         # Frames, overlays and labels at the selected size only (the menu makes the side copies).
         self.assertEqual(list(items), ["values", "meta", "shelf", "slot/back", "slot/front", "frame/GBA/sel", "overlay/GBA/sel", "label/GBA/sel",
@@ -816,9 +818,10 @@ class Converter(unittest.TestCase):
         self.assertEqual(e["GBC"], want(fit=2, win=((216, 108), (144, 72))))
         self.assertEqual(e["N64"], e["GBC"])  # its shape refused
         self.assertEqual(e["SNES"], want(fit=0, win=((192, 96), (144, 72))))  # its own fill: the bare window
-        # A shape: never natural; its own launch (zoom) and return (none) over the theme's insert and eject.
-        self.assertEqual(e["PS"], want(fit=0, shape=(1, 1), win=((144, 72), (144, 72)), launch=2, ret=0))
-        self.assertEqual(e["MD"], want(fit=0, shape=(7, 10), win=((101, 51), (144, 72))))
+        # A shape with natural covers: the default label's shape, the window the natural box; PS's own launch (zoom) and
+        # return (none) over the theme's insert and eject.
+        self.assertEqual(e["PS"], want(fit=2, shape=(1, 1), win=((216, 108), (144, 72)), launch=2, ret=0))
+        self.assertEqual(e["MD"], want(fit=2, shape=(7, 10), win=((216, 108), (144, 72))))
         self.assertEqual(e["_folder"], want("_folder", "_folder", win=((128, 64), (144, 72)), fsize=((160, 80), (240, 120)), cover=((16, 8), (48, 24))))
         self.assertEqual(e["_default"], e["GBC"])
         sizes = {n: img_size(b) for n, b in items.items() if b[:8] == b"PPIMGZ1\0"}

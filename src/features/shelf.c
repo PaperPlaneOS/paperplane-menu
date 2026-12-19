@@ -239,7 +239,18 @@ struct cart {
 	int is_dir;
 };
 
-/* Item i's cart at size z: its entry's frame, else its window and border; a natural cover's own width once in. */
+/* A w:h shape as large as fits the box bw x bh. */
+static void shape_in(int sw, int sh, int bw, int bh, int *w, int *h)
+{
+	*w = bw;
+	*h = bh;
+	if ((int64_t)bw * sh > (int64_t)bh * sw) *w = (int)((int64_t)bh * sw / sh);
+	else *h = (int)((int64_t)bw * sh / sw);
+	if (*w < 1) *w = 1;
+	if (*h < 1) *h = 1;
+}
+
+/* Item i's cart at size z: its entry's frame, else its window and border; a natural cover's own size once in. */
 static void cart_of(const struct shelf_view *v, int i, int z, struct cart *c)
 {
 	memset(c, 0, sizeof *c);
@@ -253,14 +264,21 @@ static void cart_of(const struct shelf_view *v, int i, int z, struct cart *c)
 	c->win_h = x[SHF_E_WIN_H + z];
 	c->cover = c->is_dir ? NULL : pp_covers_get(i);
 	if (!c->framed && x[SHF_E_FIT] == SHF_FIT_NATURAL) {
-		/* Its own width once in; until then the system's shape, else square. */
+		/* Its own size once in; until then the default label's shape, else the system's, else square, in the box. */
 		const struct pp_img *lab;
-		if (c->cover && c->cover->state == PP_COVER_READY && !g_bare) c->win_w = z ? c->cover->side.w : c->cover->sel.w;
-		else if (!c->is_dir && (lab = pack_pic(THM_ITEM_LABEL, c->e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL)) &&
-		         lab->h == c->win_h && lab->w <= c->win_w)
-			c->win_w = lab->w; /* the default label's own shape */
-		else if (x[SHF_E_SHAPE_W]) c->win_w = c->win_h * x[SHF_E_SHAPE_W] / x[SHF_E_SHAPE_H];
-		else c->win_w = c->win_h;
+		if (c->cover && c->cover->state == PP_COVER_READY && !g_bare) {
+			const struct pp_img *p = z ? &c->cover->side : &c->cover->sel;
+			c->win_w = p->w;
+			c->win_h = p->h;
+		} else if (!c->is_dir && (lab = pack_pic(THM_ITEM_LABEL, c->e->label_key, z ? SHF_SIZE_SIDE : SHF_SIZE_SEL, NULL)) &&
+		           lab->w <= c->win_w && lab->h <= c->win_h) {
+			c->win_w = lab->w;
+			c->win_h = lab->h;
+		} else if (x[SHF_E_SHAPE_W]) {
+			shape_in(x[SHF_E_SHAPE_W], x[SHF_E_SHAPE_H], c->win_w, c->win_h, &c->win_w, &c->win_h);
+		} else {
+			shape_in(1, 1, c->win_w, c->win_h, &c->win_w, &c->win_h);
+		}
 	}
 	if (c->framed) {
 		c->w = x[SHF_E_FRAME_W + z];
@@ -1217,17 +1235,20 @@ static void flip_drop(void)
 	flip_wip_drop();
 }
 
-/* The width a system's carts are laid out by: its frame's, else its window's (a disc: its default label's shape at
- * the window's height, else square), border included. */
+/* The width a system's carts are laid out by: its frame's, else its window's (natural: its default label's shape,
+ * else the system's, else square, in the box), border included. */
 static int flip_nominal_w(const struct shelf_view *v, const struct shf_entry *e)
 {
 	const int32_t *x = e->e;
 	if (e->frame_key[0]) return x[SHF_E_FRAME_W];
-	int w = x[SHF_E_WIN_W];
-	if (x[SHF_E_SHAPE_W]) w = x[SHF_E_WIN_H] * x[SHF_E_SHAPE_W] / x[SHF_E_SHAPE_H];
-	else if (x[SHF_E_FIT] == SHF_FIT_NATURAL) {
+	int w = x[SHF_E_WIN_W], h;
+	if (x[SHF_E_FIT] == SHF_FIT_NATURAL) {
 		const struct pp_img *lab = pack_pic(THM_ITEM_LABEL, e->label_key, SHF_SIZE_SEL, NULL);
-		w = lab && lab->h == x[SHF_E_WIN_H] && lab->w <= x[SHF_E_WIN_W] ? lab->w : x[SHF_E_WIN_H];
+		if (lab && lab->w <= x[SHF_E_WIN_W] && lab->h <= x[SHF_E_WIN_H]) w = lab->w;
+		else if (x[SHF_E_SHAPE_W]) shape_in(x[SHF_E_SHAPE_W], x[SHF_E_SHAPE_H], x[SHF_E_WIN_W], x[SHF_E_WIN_H], &w, &h);
+		else shape_in(1, 1, x[SHF_E_WIN_W], x[SHF_E_WIN_H], &w, &h);
+	} else if (x[SHF_E_SHAPE_W]) {
+		w = x[SHF_E_WIN_H] * x[SHF_E_SHAPE_W] / x[SHF_E_SHAPE_H];
 	}
 	return w + 2 * v->sv->v[SHF_BORDER];
 }
