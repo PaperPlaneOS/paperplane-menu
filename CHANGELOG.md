@@ -19,6 +19,11 @@ Unreleased.
   and drops what is written (it stopped after 256 KiB before).
 
 ### Changed
+- **Scraper:** while a run goes on the device no longer sleeps on its own, so Wi-Fi stays connected and the run
+  finishes; the screen still goes off, and a Power tap or the lid still sleeps (the run waits, as before). Not while
+  the run waits for the battery or for ScreenScraper's daily limit, nor after 15 minutes of waiting in a row for the
+  network or the site. Once it stops keeping the device awake, the sleep comes Sleep delay later. Each change is a
+  `scraper awake=` line in the menu's log.
 - **Diagnostic logs:** until the person chooses, the setting follows the update channel: On with Beta, Off with Stable,
   and a change of channel applies at once. Settings shows what is in force; a choice is saved as `diag_logs=on|off`
   and wins over the channel. An older `diagnostic_logs` line is not read (every save wrote it, so it was no choice).

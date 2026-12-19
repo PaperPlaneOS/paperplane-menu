@@ -5438,12 +5438,21 @@ exit 0
 SCR_RUNNING = "state=running\nreason=\nsystem=GBA\ndone=14\ntotal=150\nfound=12\nnotfound=1\nfailed=1\ntoday=120\nmax=20000\ngen=3\nchanged=GBA\n"
 # From the systems page: Settings, its last tab (Apps) by L1, File transfer's row absent here: Scraper is the second row.
 SCR_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog scraper_screen open\n"
+# Screen off after 15 s, sleep 60 s after that; the idle clock moves at the script's idle lines only (PP_FAKE_IDLE).
+SCR_IDLE_SETTINGS = "screen_off_s=15\nsleep_after_s=60\n"
+SCR_IDLE_ENV = {"PP_FAKE_IDLE": "1", "PP_FAKE_SLEEP": "1"}
+
+
+def scr_start_back(run=2):
+    """A run started (the screen showing its state: 2 running, 3 waiting), then back to the systems page."""
+    return SCR_OPEN + f"press UP\npress A\nwaitlog run={run}\npress B\nwaitlog scraper_screen close\npress B\nwait\n"
 
 
 class TestScraper(WifiCase):
     """The scraper as the menu runs it (src/features/scraper.h, scraper_screen.h) with a stand-in pp-scrape
     (FAKE_SCRAPE): the row, sign-in on the keyboard (the password only on the program's standard input), a run and its
-    progress, Stop, the background's count and notice, the holds for a game and the battery, the menu's exit."""
+    progress, Stop, the background's count and notice, the holds for a game and the battery, no sleep of its own while
+    a run goes on, the menu's exit."""
 
     def setUp(self):
         super().setUp()
@@ -5563,9 +5572,67 @@ class TestScraper(WifiCase):
         battery(self.sysfs, 10, "Discharging")
         ch = change(os.path.join(self.tmp, "plug.sh"), battery_files(self.sysfs, 10, "Charging", ac=1))
         r = self.go("waitall\n" + SCR_OPEN + "press UP\npress A\nwaitlog scraper hold why=4\nwaitlog reason=battery\n"
-                    "snap low\n" + ch + "waitlog scraper release battery=10 plugged=1\nquit\n")
+                    "snap low\n" + ch + "waitlog scraper release battery=10 plugged=1\nwaitlog scraper awake=1\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("low", "scraper-low-battery")
+        # a run the battery holds does not keep the device awake
+        self.assertLess(r.stdout.index("scraper release battery=10"), r.stdout.index("scraper awake=1"))
+
+    def to_state(self, name, text):
+        """A script line that replaces the run's state file with text, as pp-scrape does."""
+        src = os.path.join(self.tmp, name)
+        with open(src, "w") as fh:
+            fh.write(text)
+        dst = os.path.join(self.srun, "state")
+        sh = os.path.join(self.tmp, name + ".sh")
+        with open(sh, "w") as fh:
+            fh.write(f"cp {shlex.quote(src)} {shlex.quote(dst + '.new')} && mv {shlex.quote(dst + '.new')} {shlex.quote(dst)}\n")
+        return f"run sh {shlex.quote(sh)}\n"
+
+    def test_no_sleep_of_its_own_while_a_run_goes_on(self):
+        """While a run goes on the screen goes off as usual but the device does not sleep on its own, so Wi-Fi stays up;
+        from the run's end Sleep delay counts again: the sleep 60 s after it, not at once."""
+        self.account()
+        settings_file(self.games, SCR_IDLE_SETTINGS)
+        end = os.path.join(self.srun, "end")
+        r = self.go("waitall\n" + scr_start_back() + "waitcount 1 scraper awake=1\nidle 15\nwaitlog screen_off after_s=15\n"
+                    "idle 900\nrun touch " + shlex.quote(end) + "\nwaitlog scraper awake=0 why=ended\nidle 59\nidle 1\n"
+                    "waitlog sleep_enter reason=idle\nquit\n", env=SCR_IDLE_ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("done", self.scr_calls())
+        self.assertLess(out.index("scraper awake=1"), out.index("screen_off after_s=15"))
+        self.assertLess(out.index("scraper awake=0 why=ended"), out.index("sleep_enter"))
+        self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"))
+
+    def test_the_daily_limit_lets_it_sleep(self):
+        """A run that waits for ScreenScraper's daily limit (hours) does not keep the device awake: the sleep comes Sleep
+        delay after that wait began, and the run is held across it as for a Power tap."""
+        self.account()
+        settings_file(self.games, SCR_IDLE_SETTINGS)
+        daily = self.to_state("daily", SCR_RUNNING.replace("state=running\nreason=", "state=waiting\nreason=daily"))
+        r = self.go("waitall\n" + scr_start_back() + "waitcount 1 scraper awake=1\nidle 15\nwaitlog screen_off after_s=15\n"
+                    "idle 900\n" + daily + "waitlog scraper awake=0 why=daily\nidle 59\nidle 1\nwaitlog sleep_enter reason=idle\n"
+                    "waitlog scraper release\nquit\n", env=SCR_IDLE_ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"))
+        self.assertIn(" scraper hold why=2", out[out.index("scraper awake=0 why=daily"):])
+
+    def test_a_long_wait_lets_it_sleep(self):
+        """A run that waits for anything else (here a lost connection) keeps the device awake for 15 minutes of waiting in
+        a row, then the sleep comes Sleep delay later."""
+        self.account()
+        settings_file(self.games, SCR_IDLE_SETTINGS)
+        with open(self.state_file, "w") as fh:
+            fh.write(SCR_RUNNING.replace("state=running\nreason=", "state=waiting\nreason=noconn"))
+        r = self.go("waitall\n" + scr_start_back(3) + "waitcount 1 scraper awake=1\nidle 15\nwaitlog screen_off after_s=15\n"
+                    "idle 884\nidle 1\nwaitlog scraper awake=0 why=waited\nidle 58\nidle 2\nwaitlog sleep_enter reason=idle\n"
+                    "quit\n", env=SCR_IDLE_ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertLess(out.index("note host idle 1\n"), out.index("scraper awake=0 why=waited"))
+        self.assertLess(out.index("note host idle 2\n"), out.index("sleep_enter reason=idle"))
 
     def test_resume_offered_after_a_cut_run_and_the_exit_keeps_the_job(self):
         self.account()
@@ -5588,6 +5655,51 @@ class TestScraper(WifiCase):
         self.assertEqual(len(chosen), 2, line)  # one of the three left out
         self.assertTrue(set(chosen) <= {"GBA", "NES", "SNES"})
         self.keep("all", "scraper-systems")
+
+
+class TestScraperAwake(WifiCase):
+    """A real run (out/host/pp-scrape-host) against the stand-in ScreenScraper (tests/scrape/fake_screenscraper.py),
+    kept under way by the stand-in's hold until the script lets it go: no sleep of its own while it goes on, the screen
+    off as usual, and the sleep Sleep delay after the run's end."""
+
+    @classmethod
+    def setUpClass(cls):
+        from test_scrape import Server
+        cls.server = Server()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.stop()
+
+    def test_awake_until_the_run_ends(self):
+        import test_scrape
+        data = b"a gba game" * 100
+        touch(os.path.join(self.games, "Roms", "GBA", "Real.gba"), data)
+        touch(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt"),
+              f"user={test_scrape.USER}\npassword={test_scrape.PASSWORD}\n".encode())
+        self.server.world(games=[test_scrape.game(7, test_scrape.GBA, data, "Real.gba")], hold="go")
+        settings_file(self.games, SCR_IDLE_SETTINGS)
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        touch(os.path.join(self.wrun, "lease"))
+        net = os.path.join(self.tmp, "ppnet")
+        touch(os.path.join(net, "clock"))
+        srun = os.path.join(self.tmp, "ppscrape-run")
+        env = dict(SCR_IDLE_ENV, PP_SCRAPE=test_scrape.BIN, PP_SCRAPE_RUN=srun, PP_PPNET_RUN=net,
+                   PP_CURL=shutil.which("curl") or "/usr/bin/curl", PP_SS_API=f"https://{self.server.host}/api2/",
+                   PP_SS_CACERT=os.path.join(self.server.dir, "ca.pem"), PP_SS_HOST=self.server.host,
+                   PP_SCRAPE_TEST_PACE_MS="0", PP_SCRAPE_TEST_SCALE="1000",
+                   PP_PAPERPLANE_RELEASE=os.path.join(self.tmp, "release"))
+        go = os.path.join(self.server.dir, "go")
+        r = self.go("waitall\n" + scr_start_back() + "waitcount 1 scraper awake=1\nidle 15\nwaitlog screen_off after_s=15\n"
+                    "idle 900\nrun touch " + shlex.quote(go) + "\nwaitlog scraper awake=0 why=ended\nidle 59\nidle 1\n"
+                    "waitlog sleep_enter reason=idle\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertLess(out.index("scraper awake=1"), out.index("screen_off after_s=15"))
+        self.assertLess(out.index("scraper awake=0 why=ended"), out.index("sleep_enter"))
+        self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"))
+        with open(os.path.join(self.games, "Roms", "GBA", "gamelist.xml"), encoding="utf-8") as fh:
+            self.assertIn("Game 7", fh.read())
 
 
 class TestSettingsRows(WifiCase):

@@ -50,6 +50,11 @@ void pp_idle_touch(struct pp_idle *st, uint64_t now)
 	if (st->screen_off && st->sleep_due_ms != UINT64_MAX) start_sleep_count(st, now);
 }
 
+void pp_idle_sleep_restart(struct pp_idle *st, uint64_t now)
+{
+	if (st->screen_off && st->sleep_due_ms != UINT64_MAX) start_sleep_count(st, now);
+}
+
 void pp_idle_screen_off_now(struct pp_idle *st, uint64_t now)
 {
 	st->screen_off = 1;
@@ -74,7 +79,7 @@ static uint64_t screen_due(const struct pp_idle *st, int saver_ok)
 	return st->screen_off_s ? after(st->last_input_ms, st->screen_off_s) : UINT64_MAX;
 }
 
-enum pp_idle_action pp_idle_tick(struct pp_idle *st, uint64_t now, int charging, int saver_ok)
+enum pp_idle_action pp_idle_tick(struct pp_idle *st, uint64_t now, int held, int saver_ok)
 {
 	if (!st->screen_off) {
 		if (now < screen_due(st, saver_ok)) return IDLE_NOTHING;
@@ -86,16 +91,16 @@ enum pp_idle_action pp_idle_tick(struct pp_idle *st, uint64_t now, int charging,
 		pp_idle_screen_off_now(st, now);
 		return IDLE_SCREEN_OFF;
 	}
-	if (st->sleep_due_ms != UINT64_MAX && !charging && now >= st->sleep_due_ms) {
+	if (st->sleep_due_ms != UINT64_MAX && !held && now >= st->sleep_due_ms) {
 		st->sleep_due_ms = UINT64_MAX; /* once: a wake is a key, which starts again */
 		return IDLE_SLEEP;
 	}
 	return IDLE_NOTHING;
 }
 
-uint64_t pp_idle_next_ms(const struct pp_idle *st, uint64_t now, int charging, int saver_ok)
+uint64_t pp_idle_next_ms(const struct pp_idle *st, uint64_t now, int held, int saver_ok)
 {
 	(void)now;
 	if (!st->screen_off) return screen_due(st, saver_ok);
-	return charging ? UINT64_MAX : st->sleep_due_ms;
+	return held ? UINT64_MAX : st->sleep_due_ms;
 }

@@ -286,6 +286,8 @@ int pp_scr_sign_in_done(char *result, size_t cap, long long *today, long long *m
 
 static pid_t g_run;
 static int g_holds, g_stopped; /* the holds on; whether the run's group has been sent SIGSTOP */
+static struct pp_scr_state g_back; /* the state as the background last read it (back_state) */
+static unsigned long long g_back_next;
 
 static void signal_run(int sig)
 {
@@ -351,6 +353,7 @@ int pp_scr_start(const char *lang)
 	if (pid < 0) return -1;
 	g_run = pid;
 	g_stopped = 0;
+	g_back_next = 0;
 	if (g_holds) apply_holds(); /* the battery's hold: from the start */
 	return 0;
 }
@@ -437,18 +440,56 @@ void pp_scr_read_state(struct pp_scr_state *out)
 	}
 }
 
+static const struct pp_scr_state *back_state(unsigned long long now)
+{
+	if (now >= g_back_next) {
+		pp_scr_read_state(&g_back);
+		if (g_back.run != SCR_RUN_NONE) g_back_next = now + PP_SCR_BACK_MS; /* a just-started run's first state soon */
+	}
+	return &g_back;
+}
+
 int pp_scr_status(unsigned long long now, char *count, size_t cap)
 {
-	static unsigned long long next;
-	static struct pp_scr_state s;
-	if (g_run <= 0) {
-		next = 0;
-		return 0;
-	}
-	if (now >= next) {
-		pp_scr_read_state(&s);
-		next = now + PP_SCR_BACK_MS;
-	}
-	snprintf(count, cap, "%d/%d", s.done, s.total);
+	if (g_run <= 0) return 0;
+	const struct pp_scr_state *s = back_state(now);
+	snprintf(count, cap, "%d/%d", s->done, s->total);
 	return 1;
+}
+
+int pp_scr_keeps_awake(const struct pp_scr_state *s, uint64_t waited_ms, const char **why)
+{
+	switch (s->run) {
+	case SCR_RUN_PREPARING:
+	case SCR_RUN_RUNNING: return 1;
+	case SCR_RUN_WAITING:
+		if (!strcmp(s->reason, "daily")) {
+			*why = "daily";
+			return 0;
+		}
+		if (waited_ms < (uint64_t)PP_SCR_AWAKE_WAIT_S * 1000u) return 1;
+		*why = "waited";
+		return 0;
+	default: *why = "ended"; return 0;
+	}
+}
+
+int pp_scr_awake(uint64_t now)
+{
+	static int was, waiting;
+	static uint64_t wait_since;
+	const char *why = g_run > 0 && g_holds ? "held" : "ended";
+	int on = 0;
+	if (g_run > 0 && !g_holds) {
+		const struct pp_scr_state *s = back_state(pp_now_ms());
+		if (s->run == SCR_RUN_WAITING && !waiting) wait_since = now;
+		waiting = s->run == SCR_RUN_WAITING;
+		on = pp_scr_keeps_awake(s, waiting ? now - wait_since : 0, &why);
+	} else waiting = 0;
+	if (on != was) {
+		if (on) pp_log_event("scraper", "awake=1");
+		else pp_log_event("scraper", "awake=0 why=%s", why);
+		was = on;
+	}
+	return on;
 }

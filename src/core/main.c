@@ -4495,11 +4495,19 @@ int pp_host_battery_taken(void)
 /* The screensaver may start now (idle.h saver_ok): Screensaver delay set, a clip it can play, a screen it may cover. */
 static int saver_ok(void) { return g_set.screensaver_s && pp_ui_calm() && pp_saver_clips() > 0; }
 
+static int g_scr_awake;
+
+/* The idle sleep waits: the charger rule, or a scraper run (scraper.h pp_scr_awake). */
+static int sleep_held(void) { return (pp_battery_plugged(&g_bat) && charger_keeps_awake("idle")) || g_scr_awake; }
+
 static void idle_tick(void)
 {
-	int charging = pp_battery_plugged(&g_bat) && charger_keeps_awake("idle"); /* the charger rule: always waits */
+	const int awake = pp_scr_awake(idle_now());
+	if (g_scr_awake && !awake) pp_idle_sleep_restart(&g_idle, idle_now()); /* Sleep delay from now, not a sleep at once */
+	g_scr_awake = awake;
+	const int held = sleep_held();
 	const int saver = g_idle.saver;
-	enum pp_idle_action a = pp_idle_tick(&g_idle, idle_now(), charging, saver_ok());
+	enum pp_idle_action a = pp_idle_tick(&g_idle, idle_now(), held, saver_ok());
 	if (a == IDLE_SAVER_ON) {
 		if (pp_saver_start() < 0) pp_idle_saver_end(&g_idle);
 		else {
@@ -4513,7 +4521,7 @@ static void idle_tick(void)
 		if (saver) pp_log_event("screensaver_end", "why=screen_off");
 		pp_log_event("screen_off", "after_s=%d", g_set.screen_off_s);
 		pp_backlight_power(0);
-		a = pp_idle_tick(&g_idle, idle_now(), charging, 0); /* "Immediately" sleeps now */
+		a = pp_idle_tick(&g_idle, idle_now(), held, 0); /* "Immediately" sleeps now */
 	}
 	if (a == IDLE_SLEEP) enter_sleep("idle");
 }
@@ -4525,8 +4533,7 @@ static int bt_icon_watch(uint64_t now) { return !pp_bsc_active() && pp_bt_row_wa
 static int next_timeout(uint64_t now)
 {
 	uint64_t next = g_clock_due;
-	uint64_t idle = idle_to_ms(pp_idle_next_ms(&g_idle, idle_now(), pp_battery_plugged(&g_bat) && charger_keeps_awake("idle"),
-	                                           saver_ok()));
+	uint64_t idle = idle_to_ms(pp_idle_next_ms(&g_idle, idle_now(), sleep_held(), saver_ok()));
 	if (!g_settings_loaded) idle = UINT64_MAX;
 	if (idle < next) next = idle;
 	if (g_repeat_btn && g_repeat_next < next) next = g_repeat_next;

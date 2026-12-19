@@ -16,12 +16,13 @@ JSON (world.json in the server's folder, read again at every request, so a test 
               "media": [["box-2D", "us"], ["ss", "wor"], ["support-texture", "us"], ["video-normalized", ""]],
               "media_size": {"video-normalized": 123}}],
    "forced": {"jeuInfos.php": [{"status": 429, "retry_after": 1, "body": "..."}], ...},
-   "slow_ms": 0, "media_status": null}
+   "slow_ms": 0, "media_status": null, "hold": null}
 
 A game is found by systemeid and crc (any case), else by systemeid, romnom and romtaille, else by gameid; jeuRecherche
 lists every game of the system whose name holds the search's first word. "forced" answers are taken first, one per
-request, in order, for their endpoint ("*" for any). Each request is appended to requests.jsonl ({"path", "query"}),
-and the day's request count goes up as ScreenScraper's does.
+request, in order, for their endpoint ("*" for any). "hold" names a file in the server's folder: every answer waits
+until the test makes it, so a run stays under way for as long as the test needs. Each request is appended to
+requests.jsonl ({"path", "query"}), and the day's request count goes up as ScreenScraper's does.
 
   python3 -I fake_screenscraper.py FOLDER     serves until killed; writes FOLDER/port when it listens
 """
@@ -37,6 +38,7 @@ import time
 import urllib.parse
 
 LOCK = threading.Lock()
+HOLD_HANG_GUARD = 60  # s: far past any test's hold
 
 
 def make_ca(folder):
@@ -113,6 +115,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if endpoint not in ("mediaJeu.php", "mediaVideoJeu.php"):
                 w.setdefault("quota", {})["requeststoday"] = int(w["quota"].get("requeststoday", 0)) + 1
                 self.save_world(w)
+        if w.get("hold"):
+            gate = os.path.join(self.server.folder, w["hold"])
+            deadline = time.monotonic() + HOLD_HANG_GUARD
+            while not os.path.exists(gate) and time.monotonic() < deadline:
+                time.sleep(0.02)
         if w.get("slow_ms"):
             time.sleep(w["slow_ms"] / 1000)
         if forced:

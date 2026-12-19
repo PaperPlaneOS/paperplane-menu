@@ -39,6 +39,23 @@ void test_idle(void)
 	CHECK_EQ(pp_idle_next_ms(&st, t + 700000, 0, 0), t + 760000);
 	CHECK_EQ(pp_idle_tick(&st, t + 759999, 0, 0), IDLE_NOTHING);
 	CHECK_EQ(pp_idle_tick(&st, t + 760000, 0, 0), IDLE_SLEEP);
+	/* A hold that ends (a scraper run): the sleep comes Sleep delay after its end, the screen still off. */
+	pp_idle_init(&st, 0, 30, 60, 0);
+	CHECK_EQ(pp_idle_tick(&st, 30000, 1, 0), IDLE_SCREEN_OFF);
+	CHECK_EQ(pp_idle_tick(&st, 500000, 1, 0), IDLE_NOTHING);
+	pp_idle_sleep_restart(&st, 500000);
+	CHECK(st.screen_off);
+	CHECK_EQ(pp_idle_next_ms(&st, 500000, 0, 0), 560000);
+	CHECK_EQ(pp_idle_tick(&st, 559999, 0, 0), IDLE_NOTHING);
+	CHECK_EQ(pp_idle_tick(&st, 560000, 0, 0), IDLE_SLEEP);
+	/* Ended with the screen on: nothing changes; ended after a refused sleep: still no retry until a key. */
+	pp_idle_init(&st, 0, 30, 60, 0);
+	pp_idle_sleep_restart(&st, 10000);
+	CHECK(!st.screen_off);
+	CHECK_EQ(pp_idle_next_ms(&st, 10000, 0, 0), 30000);
+	pp_idle_sleep_failed(&st);
+	pp_idle_sleep_restart(&st, 20000);
+	CHECK_EQ(pp_idle_next_ms(&st, 20000, 0, 0), UINT64_MAX);
 	/* Immediately: the second tick at the same time sleeps. */
 	pp_idle_init(&st, 0, 30, 0, 0);
 	CHECK_EQ(pp_idle_tick(&st, 30000, 0, 0), IDLE_SCREEN_OFF);

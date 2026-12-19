@@ -346,4 +346,29 @@ void test_scraper_files(void)
 	      !strcmp(st.changed, "MD,GBA"));
 	pp_scr_parse_state("state=bogus\ndone=-4\nmax=0\n", &st);
 	CHECK(st.run == SCR_RUN_NONE && st.done == 0 && st.max == -1 && st.today == -1);
+	/* What keeps the device awake: a run at work, or a wait that is short, never the daily limit's. */
+	const char *why = "";
+	const uint64_t cap = (uint64_t)PP_SCR_AWAKE_WAIT_S * 1000u;
+	CHECK(!pp_scr_keeps_awake(&st, 0, &why)); /* no state written yet */
+	pp_scr_parse_state("state=preparing\n", &st);
+	CHECK(pp_scr_keeps_awake(&st, 0, &why));
+	pp_scr_parse_state("state=running\nreason=\n", &st);
+	CHECK(pp_scr_keeps_awake(&st, cap * 10, &why));
+	pp_scr_parse_state("state=waiting\nreason=daily\n", &st);
+	CHECK(!pp_scr_keeps_awake(&st, 0, &why) && !strcmp(why, "daily"));
+	static const char *const waits[] = { "wifi", "noconn", "busy", "down", "clock" };
+	for (int i = 0; i < 5; i++) {
+		char text[64];
+		snprintf(text, sizeof text, "state=waiting\nreason=%s\n", waits[i]);
+		pp_scr_parse_state(text, &st);
+		CHECK(pp_scr_keeps_awake(&st, cap - 1, &why));
+		why = "";
+		CHECK(!pp_scr_keeps_awake(&st, cap, &why) && !strcmp(why, "waited"));
+	}
+	static const char *const ends[] = { "state=done\n", "state=stopped\n", "state=failed\nreason=login\n" };
+	for (int i = 0; i < 3; i++) {
+		pp_scr_parse_state(ends[i], &st);
+		why = "";
+		CHECK(!pp_scr_keeps_awake(&st, 0, &why) && !strcmp(why, "ended"));
+	}
 }
