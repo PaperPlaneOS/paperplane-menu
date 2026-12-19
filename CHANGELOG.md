@@ -14,7 +14,9 @@ Unreleased.
   after the wake and at the menu's exit (it replaces `kernel-after-game.txt`), at most 2 MiB a boot. A port's run is
   kept as `ports/<name>-<n>-<game>.txt` (the newest 10), the sleep lines carry the battery's charge and voltage, and
   the test boot's log lines that cost no read of their own (read-ahead pauses, vsync, shader cache, random pool,
-  button sounds' device) are written too. MAC addresses in BlueZ's object paths are masked.
+  button sounds' device) are written too. MAC addresses in BlueZ's object paths are masked. With Diagnostic logs on, a
+  long boot's log keeps its later lines: once the 256 KiB buffer is three quarters full the menu writes it to the card
+  and drops what is written (it stopped after 256 KiB before).
 
 ### Changed
 - **Diagnostic logs:** until the person chooses, the setting follows the update channel: On with Beta, Off with Stable,

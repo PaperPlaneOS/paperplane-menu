@@ -123,6 +123,7 @@ void test_tz(void);
 void test_fileops(void);
 void test_xfer(void);
 void test_testlog(void);
+void test_log_diag_room(void);
 void test_log_test_room(void);
 void test_update(void);
 void test_ports_exit(void);

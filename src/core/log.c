@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "pp.h"
+#include "testlog.h"
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 #define LOG_TEST_MAX (32u * 1024 * 1024)
@@ -27,6 +28,7 @@ static size_t g_cap = sizeof g_buf0;
 static size_t g_used;
 static int g_test_room;  /* a test boot: the buffer grows up to LOG_TEST_MAX */
 static size_t g_written;
+static size_t g_base; /* bytes written to the card and dropped from the buffer's front (pp_log_flush_to_card) */
 static int g_boot_no = -1;
 
 uint64_t pp_now_ms(void)
@@ -228,7 +230,33 @@ static int flush_to_card(const char *games_root)
 	}
 	fsync(fd);
 	close(fd);
+	/* With Diagnostic logs on, what is on the card leaves the buffer once it is three quarters full, so a long boot
+	 * keeps its later lines (the menu asks for this flush then: pp_log_nearly_full). A test boot keeps every line: its
+	 * buffer grows instead (pp_log_test_room). */
+	if (n > 0 && atomic_load(&pp_diag_flag)) {
+		size_t dropped = 0, kept = 0;
+		pthread_mutex_lock(&g_lock);
+		if (!g_test_room && used > g_cap / 4 * 3) {
+			dropped = g_written;
+			memmove(g_buf, g_buf + g_written, g_used - g_written);
+			g_used -= g_written;
+			g_base += g_written;
+			g_written = 0;
+			kept = g_used;
+		}
+		pthread_mutex_unlock(&g_lock);
+		if (dropped) pp_log_event("log_buffer", "dropped=%zu kept=%zu", dropped, kept);
+	}
 	return n < 0 ? -1 : 0;
+}
+
+int pp_log_nearly_full(void)
+{
+	if (!atomic_load(&pp_diag_flag)) return 0;
+	pthread_mutex_lock(&g_lock);
+	int full = !g_test_room && g_used > g_cap / 4 * 3;
+	pthread_mutex_unlock(&g_lock);
+	return full;
 }
 
 /* The test-only sleep loop's files (sleep_h700.h) and Diagnostic logs' files (diag_logs.h) take the log's number: its
@@ -256,11 +284,11 @@ int pp_log_host_seen(const char *text, size_t *from)
 	size_t n = strlen(text);
 	int found = 0;
 	pthread_mutex_lock(&g_lock);
-	for (size_t i = *from; n && i + n <= g_used; i++) {
+	for (size_t i = *from > g_base ? *from - g_base : 0; n && i + n <= g_used; i++) { /* *from counts dropped bytes */
 		if (!memcmp(g_buf + i, text, n)) {
 			size_t end = i + n;
 			while (end < g_used && g_buf[end - 1] != '\n') end++;
-			*from = end;
+			*from = g_base + end;
 			found = 1;
 			break;
 		}

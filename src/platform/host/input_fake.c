@@ -469,6 +469,11 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		g_have_line = 0;
 		return 0;
 	}
+	if (!strcmp(a, "logfill")) { /* N: about N bytes of the menu's log, filler lines, on this (the menu's) thread */
+		for (int done = 0; done < atoi(b); done += 100) pp_log("host fill %088d", done);
+		g_have_line = 0;
+		return 0;
+	}
 	if (!strcmp(a, "run")) { /* CMD: the rest of the line */
 		const char *cmd = g_line + strlen("run");
 		while (*cmd == ' ') cmd++;

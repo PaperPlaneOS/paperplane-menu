@@ -4546,6 +4546,23 @@ class TestDiagLogs(Base):
             self.assertIn("\ndiag_logs=off\n", fh.read())
         self.assertFalse(os.path.exists(self.diag))
 
+    @linux(LINUX_FS)
+    def test_on_a_long_boot_keeps_its_later_lines(self):
+        """The menu's log buffer is 256 KiB: with the setting on, once it is three quarters full the menu asks for a
+        flush, after which what is on the card leaves it (log.c pp_log_nearly_full), so the boot's later lines still
+        reach boot-<n>.txt; each time one line log_buffer dropped= kept=."""
+        self.settings("diag_logs=on\n")
+        fill = "logfill 200000\nwaitlog log_buffer dropped=\n"
+        self.go("waitall\n" + fill * 3 + "press A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        with open(os.path.join(self.logs, "boot-00001.txt")) as fh:
+            text = fh.read()
+        self.assertGreater(len(text), 600000)
+        self.assertIn(" first_frame ", text)
+        self.assertIn(" menu_back ", text)
+        self.assertEqual(text.count(" log_buffer dropped="), 3)
+        self.assertEqual(text.count(" host fill " + "0" * 88 + "\n"), 3, "each fill's first line once")
+        self.assertEqual(text.count(" host fill " + "0" * 82 + "199900\n"), 3, "each fill's last line once")
+
     def test_a_test_boot_ignores_it(self):
         self.settings("diag_logs=on\n")
         r = self.go(self.GAMES, env={"pp_testlog": "1"})

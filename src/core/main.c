@@ -4860,6 +4860,7 @@ int main(void)
 			pp_worker_save_settings(&g_set);
 			g_settings_due = 0;
 		}
+		if (pp_log_nearly_full()) pp_worker_flush_log(); /* Diagnostic logs: the log's buffer to the card (pp.h) */
 		if (g_osd_until && now >= g_osd_until) {
 			pp_ui_osd_expired();
 			g_osd_until = 0;

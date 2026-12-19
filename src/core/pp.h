@@ -66,6 +66,10 @@ void pp_log_event(const char *event, const char *fmt, ...) __attribute__((format
 int pp_log_flush_to_card(const char *games_root); /* worker thread only (PLATFORM=h700: locked, one flush at a time) */
 /* A test boot (testlog.c): the lines kept for the card may take up to 32 MiB of memory instead of 256 KiB. */
 void pp_log_test_room(int on);
+/* With Diagnostic logs on, not on a test boot: 1 once the log's buffer is three quarters full, so the menu asks for a
+ * flush, after which what is on the card leaves the buffer (otherwise lines past its 256 KiB are dropped). 0 otherwise.
+ * Any thread. */
+int pp_log_nearly_full(void);
 /* The boot's log number (log.c next_boot_no: shared with PaperPlane's records; taken at the log's first flush, or now
  * if none has run): boot-<number>.txt. Waits for a flush under way or the number's lock: not for the main thread. */
 int pp_log_boot_no(const char *games_root);
