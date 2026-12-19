@@ -79,7 +79,9 @@ helper `pp-media` is built once per chip.
 
 By default all parts are packed, with `NONCOMMERCIAL.txt` beside the menu naming the ones with non-commercial terms.
 
-The scraper needs a developer key file when the menu is built. A build without it omits the Scraper.
+The scraper needs a ScreenScraper developer key when the menu is built, in the file named by `PP_SS_ENV` (default
+`~/.config/paperplane/screenscraper.env`); `scripts/ss_key.py` describes its format. A build without it omits the
+Scraper.
 
 Two more commands check results:
 
