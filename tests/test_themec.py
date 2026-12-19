@@ -637,6 +637,17 @@ class Converter(unittest.TestCase):
             code, report, _err = convert(d, os.path.join(self.tmp, "text-items-moved-out"), sizes=["640x480"])
             self.assertEqual(code, 1, (lines, report))
             self.assertRegex(report, r"size 640x480: refused: 640x480 at Text size (Normal|Large), language en: " + re.escape(why), lines)
+        # A slot strip on the footer: the place beside its drawn part builds, over it is refused.
+        for name, left, ok in (("slot-mid.png", 200, True), ("slot-wide.png", 20, False)):
+            shutil.rmtree(os.path.join(self.tmp, "text-items-slot"), ignore_errors=True)
+            d = source("text-items", os.path.join(self.tmp, "text-items-slot"))
+            png(os.path.join(d, "art", name), 640, 40, lambda x, y, a=left: (40, 40, 40, 255) if a <= x < 640 - a else (0, 0, 0, 0))
+            with open(os.path.join(d, "theme.txt"), "w") as fh:
+                fh.write(base + f"shelf.slot.back = art/{name}\nshelf.slot.y = bottom\n")
+            code, report, _err = convert(d, os.path.join(self.tmp, "text-items-slot-out"), sizes=["640x480"])
+            self.assertEqual(code, 0 if ok else 1, (name, report))
+            if not ok:
+                self.assertIn("games.place reaches the slot", report)
         # The clock and status out of the title bar (hidden): the place in its right end, right of the title's room.
         shutil.rmtree(os.path.join(self.tmp, "text-items-moved"), ignore_errors=True)
         d = source("text-items", os.path.join(self.tmp, "text-items-moved"))

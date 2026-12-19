@@ -1574,6 +1574,7 @@ struct sized {
 	int have_art;           /* the darkest and lightest artwork pixel over the background */
 	uint32_t dark, light;
 	struct shf_values shelf; /* view.games = shelf: the "shelf" item */
+	int slot_x0, slot_x1;    /* the slot strips' drawn columns at the screen's width: text beside them is clear */
 	char why[300]; /* refused: why */
 	const char *reason; /* and its reason, R_* */
 	/* The progress (--progress-fd, plan_items): the size's number among those asked for; each picture item it is to
@@ -2132,6 +2133,23 @@ static int shelf_img(struct sized *s, const char *name, const struct tc_img *src
 	return rc;
 }
 
+/* A slot strip's columns with any pixel not clear, scaled to the screen's width w, added to x0..x1. */
+static void slot_columns(const struct tc_img *img, int w, int *x0, int *x1)
+{
+	if (!img) return;
+	int a = img->w, b = -1;
+	for (int y = 0; y < img->h; y++)
+		for (int x = 0; x < img->w; x++)
+			if (img->px[(size_t)y * img->w + x] >> 24) {
+				if (x < a) a = x;
+				if (x > b) b = x;
+			}
+	if (b < 0) return;
+	const int l = (int)((int64_t)a * w / img->w), r = (int)(((int64_t)(b + 1) * w + img->w - 1) / img->w);
+	if (l < *x0) *x0 = l;
+	if (r > *x1) *x1 = r;
+}
+
 /* The Shelf at one size: its values and entries into sv, the layout check at both text sizes, then its pictures into
  * the pack. 0; 1 refused (s->why); -1 no memory. */
 static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
@@ -2190,11 +2208,14 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		v[SHF_SLOT] |= 1 << i;
 		if (slot_h[i] > v[SHF_SLOT_H]) v[SHF_SLOT_H] = slot_h[i];
 	}
-	for (int k = 0; k < sh->nkeys; k++) /* the systems' own strips count for the strip's height too */
+	s->slot_x0 = w, s->slot_x1 = 0;
+	for (int i = 0; i < 3; i++) slot_columns(slot[i], w, &s->slot_x0, &s->slot_x1);
+	for (int k = 0; k < sh->nkeys; k++) /* the systems' own strips count for the strip's height and width too */
 		for (int i = 0; i < 2; i++)
 			if (sh->key[k].slot[i]) {
 				const int kh = (int)sc(sh->key[k].slot[i]->h, w, sh->key[k].slot[i]->w);
 				if (kh > v[SHF_SLOT_H]) v[SHF_SLOT_H] = kh;
+				slot_columns(sh->key[k].slot[i], w, &s->slot_x0, &s->slot_x1);
 			}
 	/* The entries: [0] the selected size, [1] the side size. Sizes are kept below 1 << 20 here; the layout check
 	 * refuses anything larger than the screen before a picture is made. */
@@ -2827,7 +2848,7 @@ static int in_bar(const struct pp_thm *t, int item) { return t->v[THM_IV(item, T
  * from it today, so that every title still fits) and with the clock and status out of it; clear of the footer's hints, and with filled bars, inside a bar or
  * clear of it; clear of the view's own parts (List + preview's rows and art
  * pane and the list and grid homes' entries fill the room between the bars; the Shelf's carts, ledge, lines under
- * them and slot; Flip's carts, as tall as the Shelf's, centred between the title bar and the lines or the slot); clear
+ * them and the slot's drawn part; Flip's carts, as tall as the Shelf's, centred between the title bar and the lines or the slot); clear
  * of each other. A games.name
  * without a size is a band across the screen (a long name may be that wide). 0, or 1 refused (s->why). */
 static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *nfc)
@@ -2850,8 +2871,9 @@ static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *n
 		struct lfonts L;
 		struct tc_font *mine[TR_COUNT];
 		role_fonts(r, s, fc, nfc, large, cw, b->line_h, &L, mine);
-		/* The game lists' parts across the screen (top, bottom): the Shelf's and Flip's carts, the lines, the slot. */
-		int bands[6][2], nb = 0;
+		/* The game lists' parts (top, bottom, left, right): the Shelf's and Flip's carts and the lines across the screen,
+		 * the slot only where it is drawn. */
+		int bands[6][4], nb = 0;
 		const char *band_name[6];
 		if (r->view_games == GV_SHELF) {
 			const struct shf_values *sv = &s->shelf;
@@ -2864,6 +2886,7 @@ static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *n
 			struct shf_geo g;
 			shf_place(sv, w, h, top, bottom, b->line_h, tall, &g);
 			const int ledge = sv->v[SHF_LEDGE] == SHF_LEDGE_LINE || sv->v[SHF_MARKER] == SHF_MARKER_BAR ? SHF_LEDGE_PX : 0;
+			for (int q = 0; q < 6; q++) bands[q][2] = 0, bands[q][3] = w;
 			bands[nb][0] = g.cart_y, bands[nb][1] = g.ledge_y + ledge, band_name[nb++] = "the carts";
 			if (sv->v[SHF_FLIP]) { /* shelf.c flip_cy: centred between the title bar and the lines, the slot or the footer */
 				const int fb = g.name_y >= 0 ? g.name_y : g.place_y >= 0 ? g.place_y : g.slot_y > top ? g.slot_y : bottom;
@@ -2871,7 +2894,10 @@ static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *n
 			}
 			if (g.name_y >= 0) bands[nb][0] = g.name_y, bands[nb][1] = g.name_y + b->line_h, band_name[nb++] = "the name under the carts";
 			if (g.place_y >= 0) bands[nb][0] = g.place_y, bands[nb][1] = g.place_y + b->line_h, band_name[nb++] = "the place under the carts";
-			if (sv->v[SHF_SLOT_H]) bands[nb][0] = g.slot_y, bands[nb][1] = g.slot_y + sv->v[SHF_SLOT_H], band_name[nb++] = "the slot";
+			if (sv->v[SHF_SLOT_H]) {
+				bands[nb][0] = g.slot_y, bands[nb][1] = g.slot_y + sv->v[SHF_SLOT_H];
+				bands[nb][2] = s->slot_x0, bands[nb][3] = s->slot_x1, band_name[nb++] = "the slot";
+			}
 		}
 		for (int li = 0; li < r->nlangs; li++) {
 			const struct lang *lg = &r->lang[li];
@@ -2929,7 +2955,8 @@ static int items_check(struct run *r, struct sized *s, struct fcache *fc, int *n
 						snprintf(text, sizeof text, "%s reaches the %s", name, item[k] >= TI_GAMES_NAME ? "list" : "systems"), why = text;
 				} else {
 					for (int q = 0; q < nb && !why; q++)
-						if (x->y < bands[q][1] && x->y + x->h > bands[q][0]) snprintf(text, sizeof text, "%s reaches %s", name, band_name[q]), why = text;
+						if (x->y < bands[q][1] && x->y + x->h > bands[q][0] && x->x < bands[q][3] && x->x + x->w > bands[q][2])
+							snprintf(text, sizeof text, "%s reaches %s", name, band_name[q]), why = text;
 				}
 				for (int j = 0; j < k && !why; j++)
 					if (x->x < box[j].x + box[j].w && box[j].x < x->x + x->w && x->y < box[j].y + box[j].h && box[j].y < x->y + x->h)
