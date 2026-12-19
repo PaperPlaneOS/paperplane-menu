@@ -1,0 +1,144 @@
+# Architecture
+
+The menu is PaperPlane's frontend. PaperPlane's start-up runs the menu's start script,
+`frontend/shared/overlay/frontend/paperplane/start.sh`, which runs `pp-menu`. Exit status 0 is a normal exit and 78
+means the menu cannot run on this device; PaperPlane handles both. Any other exit is a crash: PaperPlane restarts the
+menu and, after three crashes in a row, shows its text menu. How images, slots and frontends fit together is described
+in PaperPlane's [architecture.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/architecture.md) and
+[frontends.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/frontends.md).
+
+## Source layout
+
+| Folder | Contents |
+| --- | --- |
+| `src/core/` | Start-up, the main loop and game launch (`main.c`), the screens (`ui.c`), drawing, layout, settings, the worker thread, the systems table, languages |
+| `src/features/` | One module per feature: themes and their views, box art and clips, Wi-Fi, Files, File transfer, Update, the Scraper screen, Recent games, Resume game, and others |
+| `src/platform/linux/` | The device side: display through fb0 or KMS, evdev input, hardware control |
+| `src/platform/host/` | The host side: fake display, scripted input, stand-ins for the hardware |
+| `src/chip/` | Each chip's table and driver code (`rk3326/`, `h700/`) and the code both share on PaperPlane's mainline kernel (`mainline/`) |
+| `src/helper/` | `pp-media`, the media helper |
+| `src/scrape/` | `pp-scrape`, the scraper, and the `gamelist.xml` code the menu shares with it |
+| `tools/themec/` | `ppthemec`, the theme converter |
+
+Every folder of `src/` is on the include path, and a file includes another by its name.
+
+## Start-up
+
+`main()` in `src/core/main.c` finds the chip, opens the display and draws the first frame before anything is read from
+the card. Only then does it read the test words and the device's facts file, start the worker thread, open the input
+devices, start the status thread and enter the main loop. Nothing new goes in front of the first frame. The Makefile
+lists the sources in groups so that the code the first frame runs stays at the front of the binary.
+
+## Threads
+
+- The main thread handles input, drawing and the display. Scrolling touches only memory.
+- The worker thread (`src/core/worker.c`) does every read from the card: it mounts GAMES, reads the settings, finds
+  the systems that have games and reads every system's folder into memory, so that opening one is immediate. A folder
+  not yet read shows "Reading..." while the buttons stay live. Results are published through atomic state in
+  `struct pp_startup` and `struct pp_dir` (`src/core/worker.h`).
+- The status thread (`src/core/battery.c`) reads the battery and the Wi-Fi status.
+- Further threads load theme packs, make covers and run file operations, each started the first time it is needed.
+
+## Main loop
+
+The loop in `main()` waits in `poll()` on the worker's wake-up pipe, a signal pipe, the input devices, the media
+helper's pipe and, where present, HDMI events and the Bluetooth service. Its timeout is the next due timer: an
+animation frame, the idle timers or the clock. A button press goes to `pp_ui_key()` in `src/core/ui.c`, which updates
+the screen state and returns an action (`enum pp_action` in `src/core/ui.h`: launch a game, power off, a changed
+setting, and others) for `main.c` to carry out. Screens draw into `pp_frame` (`src/core/draw.h`) with software
+rendering, and the loop copies the changed rows to the display, after the panel's vertical blank where the display
+reports one (`src/core/vsync.h`).
+
+## Screens
+
+`src/core/ui.c` holds the first start (the language list, "Choose a theme" and the Focus mode question), the home
+screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps, and the dialogs. Larger
+screens are modules in `src/features/`: Files (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`),
+File transfer (`xfer_screen.c`), Update (`update_screen.c`), Scraper (`scraper_screen.c`), Tailscale and Syncthing
+(`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`) and the screensaver (`screensaver.c`).
+
+The layout (`src/core/layout.h`) is computed once from the screen size and the text size step when the display opens
+or either changes; screens read its regions and lay out nothing per frame. On the host, `pp_ui_layout_check()` checks
+the layout's rules and every screen at each supported screen size and text size.
+
+## Themes and views
+
+A theme chooses one view for the home screen and one for the game lists and styles them: colours, fonts, pictures,
+positions and motion. It does not change layout rules or behaviour. Colours are roles (`src/features/theme.h`), which
+Background and Accent colour in Settings > Appearance can replace.
+
+| Screen | View | Source |
+| --- | --- | --- |
+| Home | `list` | `src/core/ui.c` |
+| Home | `grid` | `src/features/grid.c` |
+| Home | `artwork`, `row` | `src/features/carousel.c` |
+| Game list | `list-preview` | `src/core/ui.c`, `src/features/preview.c` |
+| Game list | `shelf` | `src/features/shelf.c`, `src/features/flip.c` |
+
+The Shelf has two styles, Shelf and Flip; a theme that offers Flip lets Settings > Appearance > Game list choose
+between them. Hangar - List and Hangar - Grid are built into the code (`thm_hangar()` in `src/features/themev2.c`).
+Every other theme is a pack per screen size, `<W>x<H>.pack` (`src/features/themepack.h`), made by the theme converter
+and read on a thread of its own; its values are described in `src/features/themev2.h` and `src/features/shelfv.h`.
+[themes.md](themes.md) lists the built-in themes and their views.
+
+## Settings
+
+Settings are stored in `GAMES/PaperPlane/settings.txt` as `key=value` lines. The worker reads the file after mounting
+GAMES and parses it with `pp_settings_parse()` (`src/core/settings.c`): a bad or unknown line, or a value out of range,
+leaves that setting as it was, and unknown keys are dropped on the next write. Until the settings arrive the menu
+draws with the defaults. A change in Settings updates `struct pp_settings` (`src/core/settings.h`), `main.c` applies
+it, and the worker writes the whole file to a temporary name, syncs it and renames it over the old one.
+
+Some switches belong to PaperPlane, such as Wi-Fi, SSH and Set time automatically, and PaperPlane saves them.
+RetroArch reads the root's `retroarch.cfg`, then, in order, the settings saved from its own menu, the protected
+settings, the menu's file for the launch and the user's `GAMES/PaperPlane/retroarch-append.cfg`
+(`src/features/ra_config.h`).
+
+## Input
+
+`src/platform/linux/input_evdev.c` opens every input device that has a button the menu knows and maps key codes to
+buttons (`enum pp_btn` in `src/core/pp.h`) through the chip's key table. Device numbers are never assumed. On devices
+with Bluetooth, `/dev/input` is watched so that controllers can come and go. A left stick moves the selection as the
+D-pad does (`src/core/stick.h`). Settings > Apps > Input test shows every button and stick. During a game the menu
+leaves the joypad to the game; Settings > Hotkeys sets RetroArch's hotkeys (`src/features/hotkeys.c`).
+
+## Chips and devices
+
+One `pp-menu` runs on every chip. Before the first frame, `pp_chip_find()` (`src/core/chip.c`) reads the device tree's
+root `compatible` and selects the chip's table (`src/chip/<chip>/chip_<chip>.c`); an unknown chip keeps the RK3326's
+values. Each chip's driver code is linked into every binary and runs only on its chip, reached through
+`src/core/chip_hooks.c`.
+
+What differs between devices of one chip is the device's facts file, `/etc/paperplane-device`, written by PaperPlane's
+image builder from the device's `device.json` and read after the first frame (`src/core/device_facts.h`). Its
+`PP_CAP_*` facts turn on features such as the lid, Wi-Fi, Bluetooth, HDMI output and analog sticks; Settings shows only
+what the device has. Until the file is read, each chip's built-in values apply (`src/core/device_facts_default.h`,
+generated from PaperPlane's device data by `scripts/gen_device_facts.py`). The panel size comes from the kernel command
+line (`pp_screen=WxH`, with `pp_rotate`). Adding a device is described in PaperPlane's
+[porting.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/porting.md).
+
+## Helper processes
+
+| Program | Role |
+| --- | --- |
+| `pp-media` | Decodes box art and preview clips, plays their sound and makes the covers for the cover cache (`src/helper/pp_media.c`). A separate process, so that a damaged file can end only the helper. Started when a picture or clip is first needed, stopped before a game and before sleep. Protocol: `src/features/media_proto.h`; menu side: `src/features/media.c` |
+| `pp-scrape` | The ScreenScraper scraper (`src/scrape/pp_scrape.c`). Started only from the Scraper screen, in its own process group at the lowest priority, and stopped for each game and each sleep (`src/features/scraper.h`). It writes pictures and clips beside the games and merges texts into each system's `gamelist.xml` |
+| `ppthemec` | Converts community themes on the device |
+
+PaperPlane's services for Wi-Fi, updates and Bluetooth are separate programs in PaperPlane; the menu uses them through
+their commands and files (`src/features/wifi.h`, `src/features/update.h`, `src/features/bt.h`).
+
+## Launching a game
+
+A on a game returns `ACT_LAUNCH` with a `struct pp_launch_req` (the file, its system and its title); Y returns
+`ACT_LAUNCH_FRESH`, which starts the game without loading its saved state. `run_game()` in `src/core/main.c` finds the
+system's core (`src/core/systems.h` names it), writes the launch's RetroArch settings (the system folder, the save and
+state folders of the system, rotation, the sound output), stops the media helper, fades out and starts RetroArch with
+the core and the game. PSP games run in standalone PPSSPP when Settings > General > PSP emulator is Standalone
+(`src/features/psp_sa.c`); Ports run their own scripts (`src/features/ports.c`).
+
+The menu keeps running during the game with its lists in memory and gives up only the display. Its loop in
+`run_game()` handles the Power button, the lid, sleep, the volume buttons and HDMI, and pauses the scraper and the
+network services. When the game exits the menu takes the display back and redraws the screen it left. On the way out
+it records the game for Recent games (`src/features/recent.c`, `switcher.c`). Holding Power in a game saves a resume
+state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).

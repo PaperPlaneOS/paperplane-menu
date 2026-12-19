@@ -35,7 +35,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Feature | Where |
 | --- | --- |
 | Systems and games lists, list or grid, accent colours, dark or light backgrounds | Main screen, Settings |
-| Themes: Hangar - List, Hangar - Grid, Art Book Next | The first start, then Settings > Theme |
+| Themes: Hangar - List, Hangar - Grid, Art Book Next, Pixel, Cart | The first start, then Settings > Appearance > Theme |
 | Box art and video previews | Files beside the games on `GAMES` |
 | Screensaver: the games' clips full screen after a delay with no key; A plays the game shown | Settings > General |
 | Resume into game; RetroArch's menu with F+X | In a game |
@@ -87,6 +87,9 @@ of each boot in `GAMES/PaperPlane/logs/` (the newest 100 are kept).
 | `tests/` | Host tests |
 
 ## Build
+
+The developer documentation is in [`docs/`](docs/README.md), and how to contribute in
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 Requirements: as in PaperPlane's `README.md`, with PaperPlane's checkout beside this one (`../paperplane`, or set
 `PAPERPLANE_BASE`). Images are built from PaperPlane: `tools/make_image.sh --device <name> paperplane` runs this
