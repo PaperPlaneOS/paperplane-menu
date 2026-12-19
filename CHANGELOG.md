@@ -11,6 +11,10 @@ Unreleased.
 ### Added
 - **Themes:** `shelf.flip = default` offers Flip and makes it the theme's own game list. The converter accepts placed
   text beside a slot strip narrower than the screen (only the strip's drawn columns count).
+- **Focus mode:** Settings > General > Focus mode, Off or one system: the menu then starts on that system's game list,
+  in the theme's game-list view, with no home screen. B at the list's top does nothing, Start opens Settings, Menu opens
+  Recent games with that system's games only. Only its folder is read at the start. A change applies when Settings
+  closes. The first start asks for it after the theme. Saved as `focus=off|<folder>`.
 - **Kernel log per boot:** on a test boot or with Diagnostic logs on, `PaperPlane/logs/kernel-<n>.txt` gets the
   kernel's lines since the last checkpoint, masked: with the log's first flush, after each game, just before a sleep,
   after the wake and at the menu's exit (it replaces `kernel-after-game.txt`), at most 2 MiB a boot. A port's run is

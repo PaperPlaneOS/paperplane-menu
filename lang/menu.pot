@@ -197,6 +197,10 @@ msgid "Update channel"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Focus mode"
+msgstr ""
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr ""

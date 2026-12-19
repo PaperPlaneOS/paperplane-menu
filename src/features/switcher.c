@@ -52,6 +52,7 @@ struct sw_need { int item, h; };
 struct sw_session {
 	char root[600];
 	void (*wake)(void);
+	unsigned systems;            /* pp_sw_open's */
 	int w, h, box_w, box_h;      /* the screen and the box at the opening */
 	atomic_int listed;           /* -1 while the list is read; then the items' count */
 	struct sw_item *items;       /* PP_RECENT_MAX */
@@ -334,9 +335,10 @@ static void *session_main(void *arg)
 		const struct pp_recent_entry *e = &l->e[i];
 		const struct pp_system *sys = NULL;
 		struct stat st;
-		for (int k = 0; k < pp_system_count; k++)
-			if (!strcmp(pp_systems[k].folder, e->system)) sys = &pp_systems[k];
-		if (!sys || stat(e->rom, &st) != 0) continue; /* gone from the card, or a system this device lacks: not shown */
+		for (int k = 0; k < pp_system_count && k < 32; k++)
+			if (!strcmp(pp_systems[k].folder, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
+		/* gone from the card, a system this device lacks or one not shown: left out here, kept in the file */
+		if (!sys || stat(e->rom, &st) != 0) continue;
 		struct sw_item *it = &s->items[n++];
 		it->e = *e;
 		it->sys = sys;
@@ -393,7 +395,7 @@ static void *session_main(void *arg)
 	return NULL;
 }
 
-void pp_sw_open(const char *root, void (*wake)(void))
+void pp_sw_open(const char *root, void (*wake)(void), unsigned systems)
 {
 	if (g_s) return;
 	struct sw_session *s = calloc(1, sizeof *s);
@@ -403,6 +405,7 @@ void pp_sw_open(const char *root, void (*wake)(void))
 	}
 	snprintf(s->root, sizeof s->root, "%s", root);
 	s->wake = wake;
+	s->systems = systems;
 	s->w = pp_screen.w;
 	s->h = pp_screen.h;
 	pp_sw_box(s->w, s->h, &s->box_w, &s->box_h);

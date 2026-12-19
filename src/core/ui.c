@@ -393,7 +393,7 @@ static int settings_check(char *why, size_t whylen)
 		struct pp_settings t = probe;
 		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
 		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE || id == SET_FONT ||
-		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL;
+		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL || id == SET_FOCUS;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
 		if (id == SET_GAME_LIST) t.game_list = PP_GAME_LIST_SHELF; /* chosen, so that a round comes back */
@@ -649,6 +649,7 @@ static struct {
 	int ssh; /* the same, for "SSH" */
 	int restarting; /* OV_POWERING says "Restarting..." */
 	int toast; /* the banner is a controller's toast (pp_ui_toast) */
+	const struct pp_system *focus; /* Focus mode in force (focus_apply): its game list is the bottom of the stack */
 } ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
 /* hints (English) in the language in force, then Recent games' hint while F/Menu opens it (Settings' "Game switcher"
@@ -664,14 +665,14 @@ static const char *home_hints(const char *hints)
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
  * "Button sounds" after "Brightness", then the screensaver's sound and the timers in the order they come, "Game switcher" after "Resume
- * game", "PSP emulator" after "Game switcher", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, "Update channel" right above Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
+ * game", "Focus mode" after it, "PSP emulator" after "Focus mode", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, "Update channel" right above Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
  * right after "Theme", only for a theme with Flip) and its game video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
  * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
-#define ROWS_MAX 21 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 22 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
-	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
+	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_LANGUAGE, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
@@ -759,7 +760,7 @@ static void log_settings_rows(void)
 		{ SET_BUTTON_SOUNDS, "button-sounds" }, { SET_SCREENSAVER_SOUND, "screensaver-sound" }, { SET_SCREENSAVER, "screensaver" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
-		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_PSP_EMULATOR, "psp-emulator" },
+		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_FOCUS, "focus" }, { SET_PSP_EMULATOR, "psp-emulator" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
 		{ SET_GAME_LIST, "game-list" },
@@ -1058,6 +1059,11 @@ static void open_dir(struct pp_dir *d)
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
 
+/* Focus mode: the focused system's list is the bottom of the stack once pushed (focus_sync). */
+static int focus_floor(void) { return ui.focus ? 1 : 0; }
+static void focus_apply(void);
+static void focus_sync(void);
+
 /* ---- The first start's theme picker (theme_picker.h) ---- */
 
 /* On: the picker is the screen, before the home screen. n themes, id[] in the order shown (Cart, Art Book Next and
@@ -1163,7 +1169,9 @@ static int picker_check(char *why, size_t whylen)
 }
 
 static struct { int on, sel; } g_lpick;
-int pp_ui_picker_on(void) { return g_pick.on || g_lpick.on; }
+static struct { int on, sel, top; } g_fpick; /* the first start's Focus mode question */
+int pp_ui_picker_on(void) { return g_pick.on || g_lpick.on || g_fpick.on; }
+static void focuspick_open(void);
 
 static void picker_open(void)
 {
@@ -1222,7 +1230,8 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 	g_pick.on = 0;
 	tpk_free();
 	pp_log_event("theme_picked", "theme=%s", ui.set->theme);
-	*changed = SET_THEME; /* saved with the other settings (main.c) */
+	focuspick_open();
+	*changed = SET_THEME; /* in force now; saved with Focus mode (main.c) */
 	return ACT_SETTING;
 }
 
@@ -1336,6 +1345,67 @@ static void draw_langpick(void)
 	draw_footer(pp_tr(PICK_HINTS));
 }
 
+/* ---- The first start's Focus mode question ---- */
+
+/* After the theme picker, in the theme just taken: Off, then every system of the chip's list (a new card has no games
+ * yet). Up and Down move (round the ends on a press), Left, Right, L1 and R1 a page; A takes it and saves the settings
+ * with the theme (main.c settings_changed). */
+static void focuspick_open(void)
+{
+	g_fpick.on = 1;
+	g_fpick.sel = g_fpick.top = 0;
+	pp_log_event("focus_question", "systems=%d", pp_system_count);
+}
+
+static void list_scroll_bar(int x, int w, int top, int n);
+
+static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
+{
+	const int n = pp_system_count + 1;
+	int s = g_fpick.sel;
+	switch (b) {
+	case B_UP: case B_DOWN:
+		s += b == B_UP ? -1 : 1;
+		if (s < 0 || s >= n) {
+			if (ui.repeating) return ACT_NONE;
+			s = (s + n) % n;
+		}
+		break;
+	case B_LEFT: case B_L1: s -= ROWS; break;
+	case B_RIGHT: case B_R1: s += ROWS; break;
+	case B_A:
+		pp_settings_set_focus(ui.set, s ? pp_systems[s - 1].folder : "");
+		g_fpick.on = 0;
+		pp_log_event("focus_picked", "system=%s", s ? ui.set->focus : "off");
+		focus_apply();
+		*changed = SET_FOCUS;
+		return ACT_SETTING;
+	default: return ACT_NONE;
+	}
+	g_fpick.sel = s < 0 ? 0 : s >= n ? n - 1 : s;
+	clamp(&g_fpick.sel, &g_fpick.top, n);
+	return ACT_NONE;
+}
+
+static void draw_focuspick(void)
+{
+	const int n = pp_system_count + 1;
+	draw_title(pp_setting_label(SET_FOCUS));
+	clamp(&g_fpick.sel, &g_fpick.top, n);
+	for (int row = 0; row < ROWS && g_fpick.top + row < n; row++) {
+		const int i = g_fpick.top + row, y = LIST_Y + row * ROW_H;
+		pp_px col = ROLE.text;
+		if (i == g_fpick.sel) {
+			pp_chrome_row(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H);
+			col = ROLE.selected_text;
+		}
+		const char *name = i ? pp_systems[i - 1].title : T("Off");
+		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
+	}
+	list_scroll_bar(LAY.list.x, LAY.list.w, g_fpick.top, n);
+	draw_footer(pp_tr(PICK_HINTS));
+}
+
 /* ---- The theme in force, and the systems page drawn from its pack (carousel.h) ---- */
 
 /* A community theme just chosen in Settings (themes_dir.h), while its build is checked and, where missing or older than
@@ -1439,7 +1509,7 @@ static int start_black(void)
  * its background with the clock and status bars, in place of Hangar's "Reading the card...". */
 static int art_waiting(void)
 {
-	if (!ui.theme_known || !pack_dir()) return 0;
+	if (!ui.theme_known || !pack_dir() || ui.focus || pp_ui_picker_on()) return 0;
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED || pp_ui_systems_known()) return 0;
 	return carousel_home();
@@ -1451,7 +1521,7 @@ static int art_waiting(void)
  * any theme. A refused pack: Hangar - List's screen for the rest of the run. */
 static int art_view(void)
 {
-	if (!pack_dir()) return 0;
+	if (!pack_dir() || ui.focus || pp_ui_picker_on()) return 0;
 	if (ui.depth != 0 || ui.settings_open || ui.launching[0] || ui.overlay == OV_POWERING || pp_sw_active()) return 0;
 	if (atomic_load(&pp_startup.card) == CARD_MOUNT_FAILED) return 0;
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return 0;
@@ -1751,7 +1821,10 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	case B_LEFT: dir = -1; break;
 	case B_RIGHT: case B_A: dir = 1; break;
-	case B_B: case B_START: ui.settings_open = 0; break;
+	case B_B: case B_START:
+		ui.settings_open = 0;
+		focus_apply(); /* a change of Focus mode applies on closing */
+		break;
 	default: break;
 	}
 	if (SET_SEL < SET_TOP) SET_TOP = SET_SEL;
@@ -1853,6 +1926,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
 {
 	screen_layout();
+	focus_sync();
 	if (b != B_VOLUP && b != B_VOLDOWN) oz_end("key"); /* a Shelf's opening zoom or its exit: the screen it goes to at once, then the key acts */
 	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
 	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
@@ -1883,6 +1957,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	}
 	if (g_lpick.on) return langpick_key(b, changed);
 	if (g_pick.on) return picker_key(b, changed);
+	if (g_fpick.on) return focuspick_key(b, changed);
 	if (pp_sw_active()) {
 		enum pp_sw_act a = pp_sw_key(b);
 		if (a == SW_CLOSE) {
@@ -1939,6 +2014,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	case B_L2: jump_letter(-1); break;
 	case B_R2: jump_letter(1); break;
 	case B_B:
+		if (ui.depth <= focus_floor()) break; /* the focused system's list: nothing above it */
 		/* A system's Shelf back to the home's row: the exit (the Shelf as it is, first). */
 		if (ui.depth == 1 && shelf_on() && ui.overlay == OV_NONE && !ui.launching[0] && home_view() == HV_ROW) oz_close_begin(ui.stack[0]);
 		if (ui.depth > 0) ui.depth--;
@@ -1983,6 +2059,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 int pp_ui_f_released(void)
 {
 	screen_layout();
+	focus_sync();
 	oz_end("key"); /* a Shelf's opening zoom or its exit: ended first, as by any key */
 	if (pp_sw_active()) {
 		pp_sw_close();
@@ -1991,10 +2068,10 @@ int pp_ui_f_released(void)
 	}
 	/* A home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings in.
 	 * The screen under it stays as it is: closing shows it again, and a game started from it comes back to it. */
-	if (!ui.theme_known || !ui.set || !ui.set->game_switcher || g_pick.on || g_lpick.on) return 0;
+	if (!ui.theme_known || !ui.set || !ui.set->game_switcher || pp_ui_picker_on()) return 0;
 	if (ui.settings_open || ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return 0;
 	ui.banner[0] = 0;
-	pp_sw_open(pp_games_root(), pp_worker_wake_ui);
+	pp_sw_open(pp_games_root(), pp_worker_wake_ui, ui.focus ? 1u << (ui.focus - pp_systems) : PP_SW_ALL);
 	return pp_sw_active();
 }
 
@@ -2563,7 +2640,7 @@ static int g_bg_picture;
  * read, its "shelf" item accepted), nothing over the list but a dialog. */
 static int shelf_on(void)
 {
-	if (ui.depth == 0 || ui.settings_open || pp_sw_active() || g_pick.on || g_lpick.on || ui.launching[0]) return 0;
+	if (ui.depth == 0 || ui.settings_open || pp_sw_active() || pp_ui_picker_on() || ui.launching[0]) return 0;
 	if (!ui.theme_known || !pack_dir() || pack_state() != CR_READY || !cr_shelf(NULL)) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	return atomic_load(&d->state) == DIR_READY && d->list.count > 0;
@@ -3256,6 +3333,24 @@ static void draw_preview(struct pp_dir *d, int sel)
 	if (b.synopsis_on) pv_syn_draw(&b.synopsis, b.text, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
 }
 
+static void list_scroll_bar(int x, int w, int top, int n)
+{
+	if (n <= ROWS) return;
+	int bar_h = LIST_H * ROWS / n;
+	if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
+	int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * top / (n - ROWS));
+	pp_chrome_scroll(x + w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
+}
+
+/* Test boots: the first screen to choose a game from is up, to compare focus mode's start with Off's. */
+static void boot_list_log(const char *view, int items)
+{
+	static int done;
+	if (!pp_testlog || done) return;
+	done = 1;
+	pp_log_event("boot_list", "view=%s items=%d", view, items);
+}
+
 static void draw_list(void)
 {
 	int *sel, *top, n = view_count();
@@ -3284,12 +3379,7 @@ static void draw_list(void)
 			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? ROLE.selected_text : ROLE.text_dim);
 		}
 	}
-	if (n > ROWS) { /* scroll bar */
-		int bar_h = LIST_H * ROWS / n;
-		if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
-		int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * *top / (n - ROWS));
-		pp_chrome_scroll(list_x + list_w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
-	}
+	list_scroll_bar(list_x, list_w, *top, n);
 	if (split) draw_preview(ui.stack[ui.depth - 1], *sel);
 	else pp_gi_want(NULL, NULL);
 	if (g_open.d && ui.depth > 0 && ui.stack[ui.depth - 1] == g_open.d && atomic_load(&g_open.d->state) == DIR_READY) {
@@ -3795,7 +3885,7 @@ static const char *home_entry_key(int i, int n)
 static const uint32_t *screen_system_background(int *waiting)
 {
 	*waiting = 0;
-	const int v = home_view(), own = !ui.settings_open && !pp_sw_active() && !g_pick.on && !g_lpick.on;
+	const int v = home_view(), own = !ui.settings_open && !pp_sw_active() && !pp_ui_picker_on();
 	if (own && ui.depth == 0 && (v == HV_LIST || v == HV_GRID)) {
 		const int n = pp_ui_systems_known() ? pp_startup.n_systems : 0;
 		for (int d = -1; n && d <= 1; d += 2) cr_system_background_ahead(home_entry_key(ui.sys_sel + d, n), 1);
@@ -3828,7 +3918,7 @@ static void chrome_sync(void)
 	const uint32_t *px = screen_system_background(&waiting);
 	if (px) w = pp_screen.w, h = pp_screen.h;
 	else if (ui.depth == 0 && (home_view() == HV_LIST || home_view() == HV_GRID) && !ui.settings_open && !pp_sw_active() &&
-	         !g_pick.on && !g_lpick.on)
+	         !pp_ui_picker_on())
 		px = cr_home_background(&w, &h);
 	if (!px) px = cr_background(&w, &h, &tile);
 	pp_chrome_background_use(px, w, h, tile);
@@ -3842,7 +3932,7 @@ static int moved_title_left(int games);
  * systems page as a list or a grid, 1 a game list (every state of one), -1 any other screen. */
 static int items_screen(void)
 {
-	if (ui.overlay == OV_POWERING || ui.launching[0] || ui.busy[0] || start_black() || g_lpick.on || g_pick.on || pp_sw_active() ||
+	if (ui.overlay == OV_POWERING || ui.launching[0] || ui.busy[0] || start_black() || pp_ui_picker_on() || pp_sw_active() ||
 	    ui.settings_open || art_view() || art_waiting())
 		return -1;
 	return ui.depth > 0;
@@ -3864,6 +3954,7 @@ void pp_ui_draw(void)
 static void ui_draw(void)
 {
 	screen_layout();
+	focus_sync();
 	roles_in_force();
 	chrome_sync();
 	if (!shelf_on() && !ui.launching[0]) shelf_left(); /* the cover cache's queue is the folder on show's */
@@ -4105,6 +4196,8 @@ static void draw_screen(void)
 		draw_langpick();
 	} else if (g_pick.on) {
 		draw_picker();
+	} else if (g_fpick.on) {
+		draw_focuspick();
 	} else if (pp_sw_active()) {
 		draw_title(pp_tr(SW_TITLE));
 		pp_sw_draw();
@@ -4113,8 +4206,13 @@ static void draw_screen(void)
 		draw_settings();
 	} else if (art_view()) {
 		draw_artbook(); /* the whole screen: no title bar, its own clock and status */
+		boot_list_log("home", pp_startup.n_systems);
 	} else if (art_waiting()) {
 		draw_artbook_waiting();
+	} else if (ui.depth == 0 && ui.focus && card != CARD_MOUNT_FAILED) { /* its list not pushed yet (focus_sync) */
+		draw_title(ui.focus->title);
+		draw_center(T("Reading..."), NULL, NULL);
+		draw_footer("");
 	} else if (ui.depth == 0) {
 		draw_title("PaperPlane");
 		if (card == CARD_MOUNT_FAILED) {
@@ -4128,18 +4226,24 @@ static void draw_screen(void)
 			draw_footer(start_hints());
 		} else if (grid_view()) {
 			draw_grid();
+			boot_list_log("home", pp_startup.n_systems);
 		} else {
 			draw_list();
+			boot_list_log("home", pp_startup.n_systems);
 		}
 	} else {
 		struct pp_dir *d = ui.stack[ui.depth - 1];
+		const int floor = ui.depth == focus_floor(); /* the focused system's list: no B */
 		const char *leaf = strrchr(d->path, '/');
 		leaf = leaf ? leaf + 1 : d->path;
 		snprintf(title, sizeof title, "%s", ui.depth == 1 ? d->sys->title : leaf);
 		draw_title(title);
 		switch (atomic_load(&d->state)) {
 		case DIR_READY:
-			if (d->list.count == 0) {
+			if (d->list.count == 0 && floor) { /* as the home screen says with no games */
+				draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));
+				draw_footer(start_hints());
+			} else if (d->list.count == 0) {
 				draw_center(T("This folder is empty."), NULL, NULL);
 				draw_footer(T("B Back"));
 			} else if (shelf_on()) {
@@ -4147,10 +4251,11 @@ static void draw_screen(void)
 			} else {
 				draw_list();
 			}
+			if (floor) boot_list_log("focus", (int)d->list.count);
 			break;
 		case DIR_FAILED:
 			draw_center(T("Can't open folder"), NULL, NULL);
-			draw_footer(T("B Back"));
+			draw_footer(floor ? start_hints() : T("B Back"));
 			break;
 		default: {
 			char msg[64];
@@ -4158,7 +4263,7 @@ static void draw_screen(void)
 			if (got) snprintf(msg, sizeof msg, T("Reading... %u"), got);
 			else snprintf(msg, sizeof msg, "%s", T("Reading..."));
 			draw_center(msg, NULL, NULL);
-			draw_footer(T("B Back"));
+			draw_footer(floor ? "" : T("B Back"));
 		}
 		}
 	}
@@ -4195,15 +4300,15 @@ void pp_ui_first_frame(void)
 
 int pp_ui_is_loading(void)
 {
-	if (ui.settings_open || g_pick.on || g_lpick.on) return 0;
-	if (ui.depth == 0) return !pp_ui_systems_known();
+	if (ui.settings_open || pp_ui_picker_on()) return 0;
+	if (ui.depth == 0) return !pp_ui_systems_known() || (ui.focus && atomic_load(&pp_startup.card) == CARD_READY);
 	int st = atomic_load(&ui.stack[ui.depth - 1]->state);
 	return st == DIR_NEW || st == DIR_QUEUED;
 }
 
 int pp_ui_calm(void)
 {
-	if (!ui.theme_known || !pp_ui_systems_known() || g_pick.on || g_lpick.on) return 0;
+	if (!ui.theme_known || !pp_ui_systems_known() || pp_ui_picker_on()) return 0;
 	if (ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0] || ui.resuming || pp_ui_is_loading() || pp_ui_animating())
 		return 0;
 	return !ui.settings_open || settings_on_show();
@@ -4213,6 +4318,7 @@ void pp_ui_bind_settings(struct pp_settings *s) { ui.set = s; }
 void pp_ui_settings_loaded(void)
 {
 	ui.theme_known = 1;
+	ui.focus = pp_focus_system(ui.set); /* the worker read the same file: its folder alone (focus_sync) */
 	/* The first start: the language list, then the theme picker; a settings file without a theme line: the picker. */
 	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open();
 	theme_open(1); /* a theme with a pack: its values read now, on the loader thread, while the card's systems are read */
@@ -4407,7 +4513,7 @@ unsigned long long pp_ui_nav_sig(void)
 	if (ui.depth > 0) view_cursor(&sel, &top);
 	long long v[] = { ui.overlay, ui.settings_open, ui.about_open, ui.set_tab, SET_SEL, ui.time_auto, ui.ssh,
 	                  ui.depth, ui.sys_sel, *sel, ui.depth > 0 ? (long long)(uintptr_t)ui.stack[ui.depth - 1] : 0,
-	                  g_pick.on, g_pick.sel, g_lpick.on, g_lpick.sel };
+	                  g_pick.on, g_pick.sel, g_lpick.on, g_lpick.sel, g_fpick.on, g_fpick.sel };
 	unsigned long long h = 1469598103934665603ull;
 	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = sig_mix(h, v[i]);
 	return h ? h : 1;
@@ -4495,6 +4601,42 @@ static struct pp_dir *renew(struct pp_dir *d)
 	return n;
 }
 
+/* The systems list from a mask of pp_systems (bit i for system i): the folders already listed kept, the others new
+ * and unread, the rest retired; the systems page's selection stays on its system. */
+static void systems_set(unsigned systems_mask)
+{
+	const int was_n = pp_startup.n_systems;
+	const struct pp_system *was = ui.sys_sel < was_n ? pp_startup.systems[ui.sys_sel]->sys : NULL;
+	struct pp_dir *now[PP_MAX_SYSTEMS];
+	int n = 0;
+	char path[4200];
+	for (int i = 0; i < pp_system_count && i < 32 && n < PP_MAX_SYSTEMS; i++) {
+		if (!(systems_mask & (1u << i))) continue;
+		struct pp_dir *d = NULL;
+		for (int k = 0; k < was_n; k++) {
+			if (pp_startup.systems[k]->sys == &pp_systems[i]) d = pp_startup.systems[k];
+		}
+		if (!d) {
+			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
+			d = pp_dir_new(path, &pp_systems[i]);
+		}
+		if (d) now[n++] = d;
+	}
+	for (int k = 0; k < was_n; k++) {
+		int kept = 0;
+		for (int i = 0; i < n; i++) kept |= now[i] == pp_startup.systems[k];
+		if (!kept) retire(pp_startup.systems[k]);
+	}
+	memcpy(pp_startup.systems, now, (size_t)n * sizeof *now);
+	pp_startup.n_systems = n;
+	int sel = ui.sys_sel >= was_n ? n : ui.sys_sel < n ? ui.sys_sel : n;
+	for (int i = 0; i < n && was; i++) {
+		if (pp_startup.systems[i]->sys == was) sel = i;
+	}
+	ui.sys_sel = sel;
+	if (ui.sys_top > ui.sys_sel) ui.sys_top = ui.sys_sel;
+}
+
 void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask)
 {
 	char a[4200], b[4200];
@@ -4519,40 +4661,11 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 			renewed++;
 		}
 	}
-	/* The systems list: a system with its first game appears, one with none left goes. Only
-	 * once the worker has queued the ones it found at the start. */
+	/* The systems list: a system with its first game appears, one with none left goes; focus mode keeps its one
+	 * system, games or not. Only once the worker has queued the ones it found at the start. */
 	int was_n = pp_startup.n_systems;
-	if (atomic_load(&pp_startup.systems_queued)) {
-		const struct pp_system *was = ui.sys_sel < was_n ? pp_startup.systems[ui.sys_sel]->sys : NULL;
-		struct pp_dir *now[PP_MAX_SYSTEMS];
-		int n = 0;
-		char path[4200];
-		for (int i = 0; i < pp_system_count && i < 32 && n < PP_MAX_SYSTEMS; i++) {
-			if (!(systems_mask & (1u << i))) continue;
-			struct pp_dir *d = NULL;
-			for (int k = 0; k < was_n; k++) {
-				if (pp_startup.systems[k]->sys == &pp_systems[i]) d = pp_startup.systems[k];
-			}
-			if (!d) {
-				snprintf(path, sizeof path, "%s/Roms/%s", root, pp_systems[i].folder);
-				d = pp_dir_new(path, &pp_systems[i]);
-			}
-			if (d) now[n++] = d;
-		}
-		for (int k = 0; k < was_n; k++) {
-			int kept = 0;
-			for (int i = 0; i < n; i++) kept |= now[i] == pp_startup.systems[k];
-			if (!kept) retire(pp_startup.systems[k]);
-		}
-		memcpy(pp_startup.systems, now, (size_t)n * sizeof *now);
-		pp_startup.n_systems = n;
-		int sel = ui.sys_sel >= was_n ? n : ui.sys_sel < n ? ui.sys_sel : n;
-		for (int i = 0; i < n && was; i++) {
-			if (pp_startup.systems[i]->sys == was) sel = i;
-		}
-		ui.sys_sel = sel;
-		if (ui.sys_top > ui.sys_sel) ui.sys_top = ui.sys_sel;
-	}
+	if (ui.focus) systems_mask = 1u << (ui.focus - pp_systems);
+	if (atomic_load(&pp_startup.systems_queued)) systems_set(systems_mask);
 	/* Read again now, in the background, the folders the menu keeps ready: the systems, and
 	 * the folders open behind Settings, the deepest last so that it is read first. */
 	for (int i = 0; i < pp_startup.n_systems; i++) {
@@ -4567,4 +4680,56 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	pp_covers_forget(rel_a);
 	if (rel_b && *rel_b) pp_covers_forget(rel_b);
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
+}
+
+/* ---- Focus mode ---- */
+
+/* Which systems have a game to show: the worker's test at the start, for the home screen after focus mode, which read
+ * only its own folder. */
+static unsigned systems_with_games(void)
+{
+	char path[600];
+	unsigned mask = 0;
+	for (int i = 0; i < pp_system_count && i < 32; i++) {
+		snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
+		if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
+	}
+	return mask;
+}
+
+/* Until the worker has queued its systems they are its own: a change made before then waits for it (focus_sync). */
+static int g_focus_redo;
+
+/* Focus mode as Settings now has it, when that differs from the one in force: a system's game list, or the home
+ * screen with every system that has games. */
+static void focus_apply(void)
+{
+	const struct pp_system *sys = pp_focus_system(ui.set);
+	if (sys == ui.focus && !g_focus_redo) return;
+	ui.focus = sys;
+	if (!atomic_load(&pp_startup.systems_queued)) {
+		g_focus_redo = 1;
+		return;
+	}
+	g_focus_redo = 0;
+	ui.depth = 0;
+	pp_saver_forget(); /* its clips' folders change below */
+	systems_set(sys ? 1u << (sys - pp_systems) : systems_with_games());
+	if (sys) open_dir(pp_startup.systems[0]);
+	else /* read behind the home screen, as at a start with Off */
+		for (int i = 0; i < pp_startup.n_systems; i++)
+			if (atomic_load(&pp_startup.systems[i]->state) == DIR_NEW) pp_worker_request(pp_startup.systems[i]);
+	pp_log_event("focus", "system=%s systems=%d", sys ? sys->folder : "off", pp_startup.n_systems);
+}
+
+/* Before a key or a frame: the focused system's list under everything once the systems are known (the worker found it
+ * alone), or a change that waited for the worker. */
+static void focus_sync(void)
+{
+	if (g_focus_redo) {
+		if (atomic_load(&pp_startup.systems_queued)) focus_apply();
+		return;
+	}
+	if (!ui.focus || ui.depth || !pp_ui_systems_known() || atomic_load(&pp_startup.card) != CARD_READY) return;
+	if (pp_startup.n_systems == 1 && pp_startup.systems[0]->sys == ui.focus) open_dir(pp_startup.systems[0]);
 }

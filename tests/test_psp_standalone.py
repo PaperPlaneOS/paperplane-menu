@@ -184,7 +184,7 @@ class TestPspEmulatorRow(Psp):
         r = self.go("wait\nwaitall\npress START\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         rows = self.rows(r.stdout)
-        self.assertEqual(rows[rows.index("game-switcher") + 1:rows.index("game-switcher") + 3], ["psp-emulator", "clock"])
+        self.assertEqual(rows[rows.index("game-switcher") + 1:rows.index("game-switcher") + 4], ["focus", "psp-emulator", "clock"])
         downs = "press DOWN\n" * rows.index("psp-emulator")
         r = self.go("wait\nwaitall\npress START\n" + downs + "snap psp-row\npress RIGHT\nwaitlog settings_saved\n"
                     "snap psp-row-retroarch\nquit\n")

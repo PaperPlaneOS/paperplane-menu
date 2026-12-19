@@ -65,9 +65,11 @@
 
 enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
 
-/* Opens it: the list read from GAMES (root) on the session's thread; wake is called whenever something new is ready
- * to draw. pp_sw_close: closed, its pictures freed once the thread is done. */
-void pp_sw_open(const char *root, void (*wake)(void));
+/* Opens it: the list read from GAMES (root) on the session's thread, only the games of the systems in systems (bit i
+ * for pp_systems[i]; PP_SW_ALL every one); wake is called whenever something new is ready to draw. pp_sw_close:
+ * closed, its pictures freed once the thread is done. */
+#define PP_SW_ALL (~0u)
+void pp_sw_open(const char *root, void (*wake)(void), unsigned systems);
 void pp_sw_close(void);
 int pp_sw_active(void);
 /* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;

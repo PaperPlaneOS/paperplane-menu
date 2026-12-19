@@ -522,7 +522,7 @@ class Card:
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
         general = ["volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
                    "auto_off", "power_button",
-                   "resume_game", "game_switcher", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
+                   "resume_game", "game_switcher", "focus", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["language", "diag_logs"] + \
                   (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
                   (["update"] if self.update_on else []) + ["about"]

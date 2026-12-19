@@ -60,6 +60,7 @@ void test_settings_diag_logs(void);
 void test_settings_update_channel(void);
 void test_settings_psp_emulator(void);
 void test_settings_game_list(void);
+void test_settings_focus(void);
 void test_resume(void);
 void test_resume_screen(void);
 void test_recent(void);

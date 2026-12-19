@@ -4,6 +4,7 @@
 #include "lang.h"
 #include "cellfont.h"
 #include "settings.h"
+#include "systems.h"
 #include "theme.h"
 #include "tz.h"
 #include "unit.h"
@@ -34,7 +35,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "language=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n");
+	               "language=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -268,7 +269,7 @@ void test_settings_view_accent(void)
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                               "button_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\n"
-	                               "screensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n");
+	                               "screensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
 	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)
@@ -814,6 +815,52 @@ void test_settings_screensaver(void)
 	CHECK(pp_setting_step(&s, SET_SCREENSAVER, 1));
 	CHECK(!pp_setting_locked(&s, SET_SCREENSAVER_SOUND));
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
+}
+
+/* Settings > Focus mode: Off by default; a system's folder from the chip's list (by name, case aside), a folder the chip
+ * lacks counts as Off but is kept; Left and Right round Off and every system. */
+void test_settings_focus(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[64];
+	pp_settings_defaults(&s);
+	CHECK(pp_focus_system(&s) == NULL);
+	parse(&s, "volume=3\n"); /* a file without the line: Off */
+	CHECK(pp_focus_system(&s) == NULL);
+	parse(&s, "focus=GBA\n");
+	CHECK(pp_focus_system(&s) == &pp_systems[0]);
+	parse(&s, "focus=Roms/NES\nfocus=\nfocus=ABCDEFGHIJKLMNOPQ\n"); /* not a folder name: left as it was */
+	CHECK_STR(s.focus, "GBA");
+	parse(&s, "focus=nes \r\n");
+	CHECK_STR(pp_focus_system(&s)->folder, "NES");
+	parse(&s, "focus=XYZ\n"); /* not on this chip: Off, the line kept */
+	CHECK(pp_focus_system(&s) == NULL);
+	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, "Off");
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nupdate_channel=stable\nfocus=XYZ\n"));
+	parse(&s, "focus=off\n");
+	CHECK_STR(s.focus, "");
+	n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nfocus=off\n"));
+	CHECK_STR(pp_setting_label(SET_FOCUS), "Focus mode");
+	/* Round both ways: Off, the systems in the chip's order, Off again. */
+	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].folder);
+	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, pp_systems[0].title);
+	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, "");
+	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, pp_systems[pp_system_count - 1].folder);
+	for (int i = 0; i < pp_system_count; i++) pp_setting_step(&s, SET_FOCUS, 1);
+	CHECK_STR(s.focus, pp_systems[pp_system_count - 2].folder);
+	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK(pp_setting_step(&s, SET_FOCUS, 1));
+	CHECK_STR(s.focus, "");
+	parse(&s, "focus=XYZ\n"); /* from a folder the chip lacks: as from Off */
+	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].folder);
+	/* Round trip, the whole settings. */
+	pp_settings_set_focus(&s, "SEGACD");
+	pp_settings_set_focus(&s, "GB");
+	n = pp_settings_format(&s, buf, sizeof buf);
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
 }
 
 /* Settings > Game list (flip.h): the theme's own choice until one is made (no line saved), then Shelf or Flip from

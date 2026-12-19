@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <sys/stat.h>
 #include <time.h>
@@ -10,6 +11,7 @@
 #include "cellfont.h"
 #include "lang.h"
 #include "settings.h"
+#include "systems.h"
 #include "theme.h"
 #include "themes_dir.h"
 #include "tz.h"
@@ -264,6 +266,17 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "game_list")) {
 		if (is_word(v, "shelf")) s->game_list = PP_GAME_LIST_SHELF;
 		else if (is_word(v, "flip")) s->game_list = PP_GAME_LIST_FLIP;
+	} else if (!strcmp(k, "focus")) {
+		size_t len = 0;
+		while (len <= PP_FOCUS_MAX && ((v[len] >= 'A' && v[len] <= 'Z') || (v[len] >= 'a' && v[len] <= 'z') || (v[len] >= '0' && v[len] <= '9')))
+			len++;
+		char folder[PP_FOCUS_MAX + 1];
+		if (is_word(v, "off")) pp_settings_set_focus(s, "");
+		else if (len && len <= PP_FOCUS_MAX && is_word(v + len, "")) {
+			memcpy(folder, v, len);
+			folder[len] = 0;
+			pp_settings_set_focus(s, folder);
+		}
 	} else if (!strcmp(k, "update_channel")) {
 		if (is_word(v, "stable")) s->update_channel = PP_UPDATE_STABLE;
 		else if (is_word(v, "beta")) s->update_channel = PP_UPDATE_BETA;
@@ -298,7 +311,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%slanguage=%s\nscreensaver_s=%d\n"
-		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\n",
+		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\nfocus=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -312,7 +325,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
 		s->screensaver_sound, s->game_list >= 0 ? "game_list=" : "", s->game_list < 0 ? "" : s->game_list == PP_GAME_LIST_FLIP ? "flip" : "shelf",
 		s->game_list >= 0 ? "\n" : "", s->bt_volume,
-		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable");
+		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable", s->focus[0] ? s->focus : "off");
 	if (n < 0 || (size_t)n >= len) return -1;
 	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
 	if (!pp_theme_is_hangar(s->theme) && s->theme_roles_ok) {
@@ -346,6 +359,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Screensaver sound"), N_("Screensaver delay"),
 		N_("Game list"),
 		N_("Update channel"),
+		N_("Focus mode"),
 	};
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
@@ -424,6 +438,20 @@ void pp_settings_set_theme(struct pp_settings *s, const char *id)
 	s->theme_font = -1;
 }
 
+void pp_settings_set_focus(struct pp_settings *s, const char *folder)
+{
+	memset(s->focus, 0, sizeof s->focus); /* settings compare whole (tests) */
+	snprintf(s->focus, sizeof s->focus, "%s", folder);
+}
+
+const struct pp_system *pp_focus_system(const struct pp_settings *s)
+{
+	if (!s->focus[0]) return NULL;
+	for (int i = 0; i < pp_system_count; i++)
+		if (!strcasecmp(pp_systems[i].folder, s->focus)) return &pp_systems[i];
+	return NULL;
+}
+
 int pp_settings_body_font(const struct pp_settings *s)
 {
 	if (s->font >= 0 && s->font < PP_FONT_COUNT) return s->font;
@@ -494,6 +522,11 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
 	case SET_GAME_LIST: snprintf(out, len, "%s", pp_settings_flip(s, s->theme_flip) ? T("Flip") : T("Shelf")); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
+	case SET_FOCUS: {
+		const struct pp_system *sys = pp_focus_system(s);
+		snprintf(out, len, "%s", sys ? sys->title : T("Off"));
+		break;
+	}
 	case SET_BACKGROUND:
 		snprintf(out, len, "%s", s->background >= 0 && s->background < PP_BG_COUNT ? pp_tr(pp_palettes[s->background].name) : T("Theme"));
 		break;
@@ -602,6 +635,13 @@ int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 	case SET_BACKGROUND: return step_theme_or(&s->background, PP_BG_COUNT, dir); /* Theme, then the palettes, round */
 	case SET_ACCENT: return step_theme_or(&s->accent, PP_ACCENT_COUNT, dir); /* Theme, then the presets, round */
 	case SET_TIME_ZONE: return step_range(&s->time_zone, 0, pp_zone_count - 1, 1, dir); /* west to east */
+	case SET_FOCUS: { /* Off (-1), then the chip's systems, round */
+		const struct pp_system *sys = pp_focus_system(s);
+		int at = sys ? (int)(sys - pp_systems) : -1;
+		at = ((at + 1 + (dir > 0 ? 1 : -1)) % (pp_system_count + 1) + pp_system_count + 1) % (pp_system_count + 1) - 1;
+		pp_settings_set_focus(s, at < 0 ? "" : pp_systems[at].folder);
+		return 1;
+	}
 	default: return 0;
 	}
 }

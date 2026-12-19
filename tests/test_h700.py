@@ -821,7 +821,7 @@ class TestResumeH700(Base):
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"))
 
 
 class TestDeviceFacts(Base):
@@ -4754,6 +4754,23 @@ class TestHdmi(Sleepy):
         self.assertLess(out.index("first_frame"), out.index("hdmi_switch to=tv"))
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
+    def test_focus_mode_on_the_tv(self):
+        """Settings > Focus mode on GBA with a cable in: the GBA list on the TV, B does nothing there; out again, the
+        same list on the panel."""
+        self.cable(True)
+        self.games_in("GBA", "Game.gba")
+        self.games_in("NES", "Game.nes")
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\nfocus=GBA\n")
+        out = self.hgo(self.UP_TV + "snap ontv\npress B\nsnap b\nhdmi 0\nwaitlog hdmi_switch to=panel\nsnap onpanel\nquit\n")
+        self.assertRegex(out, r" systems_ready count=1 ms=\d+ focus=GBA\n")
+        self.assertEqual(len(self.tv_frame("ontv")), TV_W * TV_H * 4)
+        self.assertEqual(self.tv_frame("ontv"), self.tv_frame("b"))
+        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\nfocus=off\n")
+        self.cable(False)
+        self.hgo("wait\nwaitall\npress A\nwait\nsnap panel\nquit\n")
+        self.assertEqual(self.tv_frame("onpanel"), self.tv_frame("panel"))
+        tv_write_png(os.path.join(TOUR, "hdmi-focus-mode-on-tv.png"), self.tv_frame("ontv"))
+
     def switcher_card_on_tv(self):
         """A cable in, and one GBA game in Recent games with a state and a 720x480 frame."""
         self.cable(True)
@@ -5212,8 +5229,8 @@ class TestHdmi(Sleepy):
         takes it and saves it; back on the panel its carousel shows."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")
-        out = self.hgo(self.UP_TV + "snap tv\npress LEFT\npress LEFT\nsnap tv-artbook\npress A\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
-                       "waittheme\nsnap panel\nquit\n", env=self.picker_previews())
+        out = self.hgo(self.UP_TV + "snap tv\npress LEFT\npress LEFT\nsnap tv-artbook\npress A\npress A\nhdmi 0\n"
+                       "waitlog hdmi_switch to=panel\nwaittheme\nsnap panel\nquit\n", env=self.picker_previews())
         self.assertRegex(out, r" theme_picker shown=1 themes=5 pictures=5 selected=hangar-grid ")
         self.assertLess(out.index(" theme_picker "), out.index("hdmi_switch to=tv"))
         self.assertEqual(len(self.tv_frame("tv")), TV_W * TV_H * 4)

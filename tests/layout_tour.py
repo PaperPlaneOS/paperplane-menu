@@ -70,7 +70,7 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "settings-locked", "screensaver", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
-               "artbook-settings", "first-boot", "first-boot-two",
+               "artbook-settings", "first-boot", "first-boot-two", "focus-mode",
                "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
                "pixel-test-mark", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
@@ -204,7 +204,8 @@ def previews(c, carousel=True):
 def _first_boot(c):
     """The first start (a settings file with no language or theme line, Ask first for the power dialog): the language list, English selected, then Down to Español and Up again; A:
     the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Pixel, once more to Art Book
-    Next; the power dialog over it; A: Art Book Next's home screen."""
+    Next; the power dialog over it; A: Focus mode in Art Book Next, Off selected, Down to Game Boy Advance, Up to the
+    last system and Down again to Off; A: Art Book Next's home screen."""
     c.power_ask = True
     all_systems(c)
     previews(c)
@@ -213,16 +214,47 @@ def _first_boot(c):
     return (OPEN + "snap languages\npress DOWN\nsnap languages-es\npress DOWN\nsnap languages-pt\npress UP\npress UP\n"
             "snap languages-again\npress A\nsnap picker\npress RIGHT\nsnap list\npress LEFT\npress LEFT\nwaittheme\nsnap pixel\n"
             "press LEFT\nwaittheme\nsnap artbook\n" + HOLD_POWER +
-            "snap power\npress B\npress A\nwaittheme\nsnap home\nquit\n")
+            "snap power\npress B\npress A\nwaittheme\nsnap focus\npress DOWN\nsnap focus-gba\npress UP\npress UP\nsnap focus-last\n"
+            "press DOWN\npress A\nwaittheme\nsnap home\nquit\n")
+
+
+@scene("focus-mode")
+def _focus_mode(c):
+    """Settings > Focus mode on Game Boy Advance: its list at the start, B there does nothing, its folder and B back;
+    Recent games; the row, Right to Game Boy Color and B: its list."""
+    few_systems(c)
+    c.games_in("GBA", "Hacks/Hack.gba")
+    c.settings("focus=GBA\n")
+    return (OPEN + "snap list\npress B\nsnap b\npress A\nwait\nsnap folder\npress B\npress F\nwaitswitcher\nsnap recent\n"
+            "press B\npress START\n" + c.to_row("focus") + "snap row\npress RIGHT\nsnap row-gbc\npress B\nwait\n"
+            "snap gbc\nquit\n")
+
+
+@scene("focus-mode-themed")
+def _focus_mode_themed(c):
+    """Focus mode on the NES in Cart (its Shelf at the start), then on PS1 with no games: the home screen's lines under
+    its name."""
+    few_systems(c)
+    c.settings("theme=cart\nfocus=NES\n")
+    return (THEME_OPEN + "wait\nwaitshelf\nwaittheme\nsnap cart\npress START\n" + c.to_row("focus") + "press RIGHT\n" * 10 +
+            "snap row-ps\npress B\nwait\nwaittheme\nsnap empty\nquit\n")
+
+
+@scene("focus-mode-pixel")
+def _focus_mode_pixel(c):
+    few_systems(c)
+    c.settings("theme=pixel\nfocus=NES\n")
+    return THEME_OPEN + "wait\nwaitshelf\nwaittheme\nsnap pixel\nquit\n"
 
 
 @scene("first-boot-two")
 def _first_boot_two(c):
-    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid gives its home screen."""
+    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid, then A on Focus mode's Off,
+    gives its home screen."""
     all_systems(c)
     previews(c, carousel=False)
     c.env["PP_THEMES_DIR"] = os.path.join(c.tmp, "no-theme")  # the folders missing (settings.h pp_theme_absent)
-    return OPEN + "snap picker\npress A\nsnap home\nquit\n"
+    return OPEN + "snap picker\npress A\nsnap focus\npress A\nsnap home\nquit\n"
 
 
 @scene("artbook")
@@ -1605,7 +1637,7 @@ def _settings_values(c):
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
     for kind in ("volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
                  "auto_off", "power_button",
-                 "resume_game", "game_switcher", "clock", "time_zone"):
+                 "resume_game", "game_switcher", "focus", "clock", "time_zone"):
         s += one.format(kind)
     # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Cart: its look once its values are
     # read, and its artwork message (Right closes it and goes on).

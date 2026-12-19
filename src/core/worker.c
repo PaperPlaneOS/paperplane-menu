@@ -869,8 +869,9 @@ static void *worker_main(void *arg)
 	}
 
 	/* A theme with a pack: the systems' lists wait for its home view's first pictures (pp_worker_art_in; released at
-	 * once where the home view is not the pack's own). */
-	if (!pp_theme_is_hangar(set.theme)) {
+	 * once where the home view is not the pack's own). Focus mode has no home view. */
+	const struct pp_system *focus = pp_focus_system(&set);
+	if (!pp_theme_is_hangar(set.theme) && !focus) {
 		pthread_mutex_lock(&g_m);
 		g_hold = 1;
 		g_hold_t0 = pp_now_ms();
@@ -882,7 +883,12 @@ static void *worker_main(void *arg)
 	/* Which systems have anything to show. Reads only as far as the first game in each. */
 	t0 = pp_now_ms();
 	int missing[PP_MAX_SYSTEMS], n_missing = 0;
-	for (int i = 0; i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++) {
+	if (focus) { /* its folder alone, games or not: no other system's folder is looked at */
+		snprintf(path, sizeof path, "%s/Roms/%s", root, focus->folder);
+		pp_startup.systems[pp_startup.n_systems++] = pp_dir_new(path, focus);
+		if (access(path, F_OK) != 0 && errno == ENOENT) missing[n_missing++] = (int)(focus - pp_systems);
+	}
+	for (int i = 0; !focus && i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++) {
 		const struct pp_system *s = &pp_systems[i];
 		snprintf(path, sizeof path, "%s/Roms/%s", root, s->folder);
 		struct timespec t_sys, t_end;
@@ -901,7 +907,8 @@ static void *worker_main(void *arg)
 	if (g_hold) g_hold_until = pp_now_ms() + ART_HOLD_MS;
 	pthread_mutex_unlock(&g_m);
 	atomic_store(&pp_startup.systems_ready, 1);
-	pp_log_event("systems_ready", "count=%d ms=%llu", pp_startup.n_systems, (unsigned long long)(pp_now_ms() - t0));
+	pp_log_event("systems_ready", "count=%d ms=%llu%s%s", pp_startup.n_systems, (unsigned long long)(pp_now_ms() - t0),
+	             focus ? " focus=" : "", focus ? focus->folder : "");
 	wake_ui();
 
 	/* A system's folder that is missing (deleted on a computer, say) is made again, so that it is clear where games

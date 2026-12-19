@@ -627,7 +627,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -748,6 +748,7 @@ class TestSystemsSettingsAndPower(Base):
                   "press DOWN\npress A\n"           # power button: ask first
                   "press DOWN\n"                    # resume game: left On
                   "press DOWN\n"                    # game switcher: left On
+                  "press DOWN\n"                    # focus mode: left Off
                   "press DOWN\npress RIGHT\n"       # clock 12-hour
                   "press DOWN\n" + "press RIGHT\n" * 21 +  # time zone: UTC, then 21 east, India
                   "snap s1\npress B\nsnap s2\nwaitlog settings_saved\nquit\n")
@@ -758,7 +759,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\nbt_volume=10\nupdate_channel=stable\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\nbt_volume=10\nupdate_channel=stable\nfocus=off\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -773,7 +774,7 @@ class TestSystemsSettingsAndPower(Base):
         which stay put; not selected, it stays cut with "..."; a value that fits (Clock's) never moves."""
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         settings_file(self.games, "text_size=large\ntime_zone=Asia/Kolkata\n")
-        to_zone = "wait\npress START\n" + "press DOWN\n" * 12
+        to_zone = "wait\npress START\n" + "press DOWN\n" * 13
         for ms in ("0", "3000"):
             r = self.menu.go(to_zone + f"snap zone-{ms}\npress UP\nsnap clock-{ms}\nquit\n", env={"PP_FAKE_MARQUEE_MS": ms})
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -2458,7 +2459,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
         # Hangar's green.
@@ -2497,7 +2498,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2509,7 +2510,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2521,7 +2522,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -4713,9 +4714,9 @@ class TestClock(Base):
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
         # Settings: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep
-        # delay, Power off delay, Power button, Resume game, Game switcher, Clock, Time zone (no Wi-Fi here, so no Wi-Fi
-        # row and no "Set time automatically").
-        script = "waitall\npress START\n" + "press DOWN\n" * 12 + "snap z0\npress LEFT\nsnap z1\n" + \
+        # delay, Power off delay, Power button, Resume game, Game switcher, Focus mode, Clock, Time zone (no Wi-Fi here,
+        # so no Wi-Fi row and no "Set time automatically").
+        script = "waitall\npress START\n" + "press DOWN\n" * 13 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -4749,8 +4750,9 @@ class TestTimeAuto(WifiCase):
             return fh.read().splitlines()
 
     # General: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep delay,
-    # Power off delay, Power button, Resume game, Game switcher, Clock, Time zone, then "Set time automatically" (row 13).
-    TO_ROW = "press DOWN\n" * 13
+    # Power off delay, Power button, Resume game, Game switcher, Focus mode, Clock, Time zone, then "Set time
+    # automatically" (row 14).
+    TO_ROW = "press DOWN\n" * 14
 
     def test_row_after_time_zone_on_by_default_and_toggles(self):
         r = self.go("waitall\npress START\n" + self.TO_ROW + "snap on\npress RIGHT\n" + self.waitcalls(1) +
@@ -4876,7 +4878,7 @@ class TestSsh(WifiCase):
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
 V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screensaver-sound", "screensaver", "screen-off", "sleep-after", "auto-off", "power-button",
-               "resume-game", "game-switcher", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
+               "resume-game", "game-switcher", "focus", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
                "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
@@ -5700,6 +5702,179 @@ class TestScraperAwake(WifiCase):
         self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"))
         with open(os.path.join(self.games, "Roms", "GBA", "gamelist.xml"), encoding="utf-8") as fh:
             self.assertIn("Game 7", fh.read())
+class TestFocusMode(Base):
+    """Settings > General > Focus mode (src/core/settings.h pp_focus_system): Off, or one system the menu opens on, its
+    game list with no home screen. B at its top does nothing, Start opens Settings, Menu opens Recent games with that
+    system's games only; a change applies when Settings closes. The first start's question: TestThemePicker."""
+    TO_ROW = "press START\n" + "press DOWN\n" * 11  # General: Focus mode after Game switcher (test_the_row_...)
+
+    def setUp(self):
+        super().setUp()
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        touch(os.path.join(self.games, "Roms", "GBA", "Hacks", "Hack.gba"))
+        self.settings_path = os.path.join(self.games, "PaperPlane", "settings.txt")
+
+    def go(self, script, settings=None, env=None):
+        if settings is not None:
+            settings_file(self.games, settings)
+        e = {"pp_testlog": "1"}
+        e.update(env or {})
+        r = self.menu.go(script, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        return r.stdout
+
+    def saved(self):
+        with open(self.settings_path) as fh:
+            return fh.read()
+
+    def test_a_start_opens_the_focused_list_and_reads_no_other_folder(self):
+        """focus=NES: only Roms/NES is found and read; its list is the first screen, as Off's NES list draws it; B at
+        its top does nothing."""
+        out = self.go("waitall\nwait\nsnap list\npress B\nsnap b\npress L1\npress B\nsnap b2\nquit\n", "focus=NES\n")
+        self.assertRegex(out, r" systems_ready count=1 ms=\d+ focus=NES\n")
+        self.assertEqual(re.findall(r" folder_read items=\d+ ms=\d+ path=(\S+)", out), [os.path.join(self.games, "Roms", "NES")])
+        self.assertIn(" boot_list view=focus items=1\n", out)
+        self.assertNotIn("artbook", out)
+        self.assertEqual(self.pixels("list"), self.pixels("b"))
+        self.assertEqual(self.pixels("list"), self.pixels("b2"))
+        self.keep("list", "focus-01-nes-list")
+        # snap home: a key in the same pass as the systems' arrival would come before any home frame (boot_list's)
+        off = self.go("waitall\nwait\nsnap home\npress DOWN\npress A\nwait\nsnap off\nquit\n", "focus=off\n")
+        self.assertRegex(off, r" systems_ready count=3 ms=\d+\n")
+        self.assertIn(" boot_list view=home items=3\n", off)
+        self.assertEqual(self.pixels("list"), self.pixels("off"))
+
+    def test_in_a_folder_b_goes_up_and_start_opens_settings(self):
+        """In a folder under the focused list B goes up as usual, then stops; Start opens Settings and B closes it on
+        the list."""
+        out = self.go("waitall\nwait\nsnap top\npress A\nwait\nsnap hacks\npress B\nsnap up\npress B\nsnap still\n"
+                      "press START\nwaitlog host settings_rows\nsnap settings\npress B\nsnap back\nquit\n", "focus=GBA\n")
+        self.assertNotEqual(self.pixels("top"), self.pixels("hacks"))
+        for name in ("up", "still", "back"):
+            self.assertEqual(self.pixels("top"), self.pixels(name), name)
+        self.assertNotEqual(self.pixels("top"), self.pixels("settings"))
+        self.assertNotIn(" focus system=", out)  # closing Settings unchanged applies nothing
+
+    def test_the_row_rounds_off_and_every_system_and_applies_when_settings_closes(self):
+        """The row after Game switcher: Off, then the chip's systems; saved at once, applied when Settings closes: to a
+        system, its list (as a start in it draws it); to Off, the home screen with that system selected."""
+        out = self.go("waitall\nwait\n" + self.TO_ROW + "press RIGHT\nwaitlog settings_saved\nsnap row\npress B\nwait\n"
+                      "snap gba\nquit\n", "focus=off\n")
+        general = settings_rows(out)
+        self.assertEqual(general[general.index("game-switcher") + 1], "focus")
+        self.assertEqual(general.index("focus"), 12)  # TO_ROW: 11 downs from Volume
+        self.assertIn("focus=GBA\n", self.saved())
+        self.assertIn(" focus system=GBA systems=1\n", out)
+        self.keep("row", "focus-02-settings-row")
+        gba = self.pixels("gba")
+        self.go("waitall\nwait\nsnap again\nquit\n")
+        self.assertEqual(self.pixels("again"), gba)
+        # Round: Left from GBA is Off, again the last system; Right twice is GBA again. To NES (the fifth), then Off.
+        out = self.go("waitall\nwait\n" + self.TO_ROW + "press LEFT\npress LEFT\npress RIGHT\npress RIGHT\n" +
+                      "press RIGHT\n" * 4 + "press B\nwait\nsnap nes\n" + self.TO_ROW + "press LEFT\n" * 5 +
+                      "press B\nwait\nsnap home\nquit\n")
+        self.assertIn(" focus system=NES systems=1\n", out)
+        self.assertIn(" focus system=off systems=3\n", out)
+        self.assertIn("focus=off\n", self.saved())
+        self.go("waitall\nwait\npress DOWN\nsnap off-nes\nquit\n")
+        self.assertEqual(self.pixels("home"), self.pixels("off-nes"))
+
+    def recent(self, *systems):
+        """recent.txt with one game of each system, newest first."""
+        text = "version=1\n"
+        for i, folder in enumerate(systems):
+            text += (f"game={os.path.join(self.games, 'Roms', folder, f'Test {folder}.{SYSTEMS[folder]}')}\nsystem={folder}\n"
+                     f"state=none\nframe=none\nplayed_at={1794571200 - i}\n")
+        touch(os.path.join(self.games, "PaperPlane", "recent", "recent.txt"), text.encode())
+        return text
+
+    def test_recent_games_shows_only_the_focused_systems_games(self):
+        """Menu on the focused list: Recent games with that system's games only, the file as it was; Off shows them
+        all again; A starts its game and the menu comes back to the focused list."""
+        text = self.recent("GBA", "NES", "SNES")
+        out = self.go("waitall\nwait\nsnap list\npress F\nwaitswitcher\nsnap recent\npress A\nwaitlog menu_back\n"
+                      "snap after\nquit\n", "focus=NES\n")
+        self.assertIn(" switcher_read games=1 ", out)
+        self.assertRegex(out, r" game_launch system=NES ")
+        self.assertEqual(self.pixels("list"), self.pixels("after"))
+        self.keep("recent", "focus-03-recent")
+        with open(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")) as fh:
+            self.assertEqual(fh.read().count("game="), 3)
+        out = self.go("waitall\nwait\npress F\nwaitswitcher\nquit\n", "focus=off\n")
+        self.assertIn(" switcher_read games=3 ", out)
+        self.recent("GBA")
+        out = self.go("waitall\nwait\npress F\nwaitswitcher\nsnap none\nquit\n", "focus=NES\n")
+        self.assertIn(" switcher_read games=0 ", out)
+        del text
+
+    def test_an_empty_system_says_no_games_yet(self):
+        """A focused system with no folder: the folder made, the home screen's no-games lines under the system's name;
+        B does nothing, Start opens Settings."""
+        out = self.go("waitall\nwait\nsnap empty\npress B\nsnap b\npress START\nwaitlog host settings_rows\nquit\n",
+                      "focus=PS\n")
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Roms", "PS")))
+        self.assertIn(" folders_created count=1\n", out)
+        self.assertIn(" boot_list view=focus items=0\n", out)
+        self.assertEqual(self.pixels("empty"), self.pixels("b"))
+        self.keep("empty", "focus-04-empty")
+        # Below the title bar, as the home screen with no games draws it.
+        shutil.rmtree(os.path.join(self.games, "Roms"))
+        self.go("waitall\nwait\nsnap home\nquit\n", "focus=off\n")
+        rows = slice(60 * 720 * 4, None)
+        self.assertEqual(self.pixels("empty")[rows], self.pixels("home")[rows])
+        self.assertNotEqual(self.pixels("empty"), self.pixels("home"))
+
+    def test_cart_opens_on_the_focused_systems_shelf(self):
+        """Cart (a home row and the Shelf): the focused system's Shelf at the start, nothing of the home row read, as
+        Off's Shelf after A draws it; B there does nothing (no exit motion)."""
+        helper = os.path.join(self.run_dir, "helper")
+        exec_cache.install(helper, WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
+        env = {"PP_THEMES_DIR": THEMES_DIR, "PP_MEDIA_HELPER": helper}
+        out = self.go("waitall\nwait\nwaitshelf\nwaittheme\nwaitbattery\nsnap shelf\npress B\nwaitshelf\nwaittheme\nsnap b\nquit\n",
+                      "theme=cart\nfocus=NES\n", env)
+        self.assertNotIn("shelf_close", out)
+        home = {"GBA", "SNES", "_default", "_settings"}  # the home row's pictures, read by Off's start
+        self.assertFalse(home & set(re.findall(r" artbook_item kind=\w+ name=(\S+)", out)))
+        self.assertIn(" boot_list view=focus items=1\n", out)
+        self.assertEqual(self.pixels("shelf"), self.pixels("b"))
+        self.keep("shelf", "focus-05-cart-shelf")
+        off = self.go("waitall\nwaittheme\npress RIGHT\nwaittheme\npress A\nwait\nwaitshelf\nwaittheme\nwaitbattery\nsnap off\n"
+                      "quit\n", "theme=cart\nfocus=off\n", env)
+        self.assertEqual(home & set(re.findall(r" artbook_item kind=\w+ name=(\S+)", off)), home)
+        self.assertEqual(self.pixels("shelf"), self.pixels("off"))
+
+    def test_a_system_the_chip_lacks_is_off(self):
+        out = self.go("waitall\nwait\nsnap home\nquit\n", "focus=XYZ\n")
+        self.assertRegex(out, r" systems_ready count=3 ms=\d+\n")
+        self.assertIn(" boot_list view=home items=3\n", out)
+
+    def test_a_game_comes_back_to_the_focused_list(self):
+        out = self.go("waitall\nwait\npress DOWN\nsnap before\npress A\nwaitlog menu_back\nsnap after\npress B\n"
+                      "snap b\nquit\n", "focus=GBA\n")
+        self.assertRegex(out, r" game_launch system=GBA core=\S+ rom=\S+Test GBA.gba")
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
+        self.assertEqual(self.pixels("before"), self.pixels("b"))
+
+    def test_resume_at_start_then_the_focused_list(self):
+        """Resume game: a Power hold in a game from the focused list, then the next start resumes it and comes back to
+        that list, its folder alone read after the game."""
+        self.go("waitall\nwait\npress DOWN\npress A\ningame down POWER\nsleep 2000\nquit\n", "focus=GBA\n",
+                env={"FAKE_RA_MODE": "wait"})
+        out = self.go("ingame sleep 300\nwaitall\nwait\nwaitbattery\nsnap after\nquit\n")
+        self.assertIn("resume_found system=GBA", out)
+        ev = [line.split()[1] for line in out.splitlines() if len(line.split()) > 1]
+        self.assertLess(ev.index("game_exit"), ev.index("systems_ready"))
+        self.assertRegex(out, r" systems_ready count=1 ms=\d+ focus=GBA\n")
+        self.go("waitall\nwait\nwaitbattery\nsnap plain\nquit\n")
+        self.assertEqual(self.pixels("after"), self.pixels("plain"))
+
+    def test_a_power_tap_sleeps_and_wakes_on_the_focused_list(self):
+        out = self.go("waitall\nwait\nsnap before\npress POWER\nwaitlog sleep_wake\nsnap after\nquit\n", "focus=SNES\n",
+                      env={"PP_FAKE_SLEEP": "1", "PP_FAKE_RTC": "1794096000"})
+        self.assertIn("sleep_enter reason=button", out)
+        self.assertEqual(self.pixels("before"), self.pixels("after"))
 
 
 class TestSettingsRows(WifiCase):
@@ -5807,6 +5982,23 @@ class TestFiles(Base):
         if os.path.exists(os.path.join(self.games, "PaperPlane", "files-temp.txt")):
             found.append("files-temp.txt")
         return found
+
+    def test_focus_mode_keeps_its_one_system(self):
+        """Settings > Focus mode on GBA: a game moved into another system's folder reads that folder again, and the
+        focused system stays the only one (the home screen's list is not made)."""
+        settings_file(self.games, "focus=GBA\n")
+        for folder in ROMS_ROWS:  # focus mode makes no other system's folder
+            os.makedirs(os.path.join(self.games, "Roms", folder), exist_ok=True)
+        touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
+        script = (FILES_OPEN + TO_INBOX + "press Y\npress DOWN\npress A\n"
+                  "press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\n" + roms_to("NES") +
+                  "press A\nwaitfiles\npress START\nwaitfiles\npress B\nwaitfiles\npress B\nwaitfiles\npress B\npress B\n"
+                  "waitall\nwait\nsnap after\nquit\n")
+        r = self.go(script)
+        self.assertIn("files_move path=Inbox/Mario.nes to=Roms/NES", r.stdout)
+        self.assertIn("files_lists renewed=0 systems=1 was=1", r.stdout)
+        self.go("waitall\nwait\nsnap again\nquit\n")
+        self.assertEqual(self.pixels("after"), self.pixels("again"))
 
     @linux(LINUX_FS)
     def test_row_browse_sizes_free_space_and_back(self):
@@ -8433,12 +8625,15 @@ class TestThemePicker(PickerCase):
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "Cache")))
 
     def test_a_saves_the_theme_and_opens_its_home_screen(self):
-        """A on Hangar - Grid: the grid at once, as a start with that theme saved draws it, and theme=hangar-grid in
-        the settings file; the next start shows no picker."""
+        """A on Hangar - Grid, then A on Focus mode's Off: the grid at once, as a start with that theme saved draws it,
+        and theme=hangar-grid in the settings file; the next start shows no picker."""
         # waitbattery: the title bar's battery reading is in before each snap (under load it can come after).
-        r = self.go("waitall\nwaitbattery\npress A\nsnap picked\nquit\n")
+        r = self.go("waitall\nwaitbattery\npress A\npress A\nsnap picked\nquit\n")
         self.assertIn(" theme_picked theme=hangar-grid\n", r.stdout)
+        self.assertIn(" focus_picked system=off\n", r.stdout)
+        self.assertNotIn(" focus system=", r.stdout)  # Off, as the start had it: nothing changes
         self.assertIn("theme=hangar-grid\n", self.saved())
+        self.assertIn("focus=off\n", self.saved())
         picked = self.pixels("picked")
         r = self.go("waitall\nwaitbattery\nsnap again\nquit\n")
         self.assertNotIn("theme_picker", r.stdout)
@@ -8447,8 +8642,8 @@ class TestThemePicker(PickerCase):
     def test_art_book_next_is_ready_when_taken(self):
         """Left twice to Art Book Next (past Pixel), whose files are read while it is selected; A: its screen, as a start
         with it saved draws it."""
-        r = self.go("waitall\npress LEFT\nwaittheme\npress LEFT\nwaittheme\npress A\nwaittheme\nsnap picked\nquit\n",
-                    env={"pp_testlog": "1"})
+        r = self.go("waitall\npress LEFT\nwaittheme\npress LEFT\nwaittheme\npress A\nwaittheme\npress A\nwaittheme\nsnap picked\n"
+                    "quit\n", env={"pp_testlog": "1"})
         self.assertIn(" theme_picked theme=art-book-next\n", r.stdout)
         self.assertIn("theme=art-book-next\n", self.saved())
         # Each carousel theme's file was read while it was selected, before A (the pre-load): Pixel's, then Art Book
@@ -8461,7 +8656,7 @@ class TestThemePicker(PickerCase):
 
     def test_pixel_is_ready_when_taken(self):
         """Left to Pixel, whose files are read while it is selected; A: its screen, as a start with it saved draws it."""
-        r = self.go("waitall\npress LEFT\nwaittheme\nsnap selected\npress A\nwaittheme\nsnap picked\nquit\n",
+        r = self.go("waitall\npress LEFT\nwaittheme\nsnap selected\npress A\nwaittheme\npress A\nwaittheme\nsnap picked\nquit\n",
                     env={"pp_testlog": "1"})
         self.assertIn(" theme_picked theme=pixel\n", r.stdout)
         self.assertIn("theme=pixel\n", self.saved())
@@ -8474,7 +8669,7 @@ class TestThemePicker(PickerCase):
 
     def test_hangar_list_and_round_the_ends(self):
         """Right from Hangar - Grid: Hangar - List; Left five times goes round to it again; A takes it."""
-        r = self.go("waitall\npress RIGHT\nsnap a\n" + "press LEFT\n" * 5 + "waittheme\nsnap b\npress A\nquit\n")
+        r = self.go("waitall\npress RIGHT\nsnap a\n" + "press LEFT\n" * 5 + "waittheme\nsnap b\npress A\npress A\nquit\n")
         self.assertEqual(self.pixels("a"), self.pixels("b"))
         self.assertIn(" theme_picked theme=hangar-list\n", r.stdout)
         self.assertIn("theme=hangar-list\n", self.saved())
@@ -8511,7 +8706,7 @@ class TestThemePicker(PickerCase):
         """A settings file without a theme line: the picker, once; its other settings kept, but Background, Accent
         colour and Font, which choosing a theme puts at Theme."""
         touch(self.settings_path, b"volume=7\naccent=teal\n")
-        r = self.go("waitall\npress A\nquit\n")
+        r = self.go("waitall\npress A\npress A\nquit\n")
         self.assertIn(" theme_picker shown=1 ", r.stdout)
         text = self.saved()
         self.assertIn("theme=hangar-grid\n", text)
@@ -8525,7 +8720,9 @@ class TestThemePicker(PickerCase):
         self.assertFalse(os.path.exists(self.settings_path))
         r = self.go("waitall\nquit\n")
         self.assertIn(" theme_picker shown=1 ", r.stdout)
-        self.go("waitall\npress VOLDOWN\npress A\nquit\n")
+        self.go("waitall\npress VOLDOWN\npress A\nsleep 1700\nquit\n")
+        self.assertFalse(os.path.exists(self.settings_path))  # the theme taken, Focus mode not yet answered
+        self.go("waitall\npress VOLDOWN\npress A\npress A\nquit\n")
         self.assertIn("theme=hangar-grid\n", self.saved())
         self.assertIn("volume=13\n", self.saved())  # 14, the default, one step down
 
@@ -8556,6 +8753,41 @@ class TestThemePicker(PickerCase):
         names = [re.search(r"name=(\S+)", m.group(1)).group(1)
                  for m in re.finditer(r" uisound_fake op=sound\s*(.*)$", r.stdout, re.M)]
         self.assertEqual(names, ["move", "bump", "confirm"], r.stdout)
+
+    def test_focus_mode_is_asked_after_the_theme(self):
+        """After A on a theme: "Focus mode", Off selected, then every system of the chip's list (games or not); Down
+        and A on Game Boy Advance: its game list at once, as a start with both saved draws it; nothing else read."""
+        r = self.go("waitall\nwaitbattery\npress A\nsnap question\npress DOWN\nsnap gba\npress A\nwait\nsnap list\nquit\n",
+                    env={"pp_testlog": "1"})
+        self.assertIn(f" focus_question systems={len(chip_systems('rk3326'))}\n", r.stdout)
+        self.assertLess(r.stdout.index(" theme_picked "), r.stdout.index(" focus_question "))
+        self.assertIn(" focus_picked system=GBA\n", r.stdout)
+        self.assertIn(" focus system=GBA systems=1\n", r.stdout)
+        self.assertIn("theme=hangar-grid\n", self.saved())
+        self.assertIn("focus=GBA\n", self.saved())
+        self.assertNotEqual(self.pixels("question"), self.pixels("gba"))
+        self.keep("question", "theme-picker-07-focus-mode")
+        self.keep("gba", "theme-picker-08-focus-mode-gba")
+        r = self.go("waitall\nwait\nwaitbattery\nsnap again\nquit\n", env={"pp_testlog": "1"})
+        self.assertNotIn("theme_picker", r.stdout)
+        self.assertNotIn("focus_question", r.stdout)
+        self.assertRegex(r.stdout, r" systems_ready count=1 ms=\d+ focus=GBA\n")
+        self.assertEqual(self.pixels("again"), self.pixels("list"))
+
+    def test_focus_mode_question_moves_round_and_by_pages_in_the_theme_taken(self):
+        """Up from Off goes round to the last system (Ports); R1 and L1 a page; B and Start do nothing; drawn in the
+        theme just taken (Pixel's differs from Hangar's)."""
+        last = chip_systems("rk3326")[-1]
+        r = self.go("waitall\npress A\nsnap hangar\npress B\npress START\nsnap still\npress R1\npress L1\nsnap paged\n"
+                    "press UP\npress A\nquit\n")
+        self.assertEqual(self.pixels("hangar"), self.pixels("still"))
+        self.assertEqual(self.pixels("hangar"), self.pixels("paged"))
+        self.assertIn(f" focus_picked system={last}\n", r.stdout)
+        self.assertIn(f"focus={last}\n", self.saved())
+        os.remove(self.settings_path)
+        self.go("waitall\npress LEFT\nwaittheme\npress A\nwaittheme\nsnap pixel\nquit\n", env={"pp_testlog": "1"})
+        self.assertNotEqual(self.pixels("hangar"), self.pixels("pixel"))
+        self.keep("pixel", "theme-picker-09-focus-mode-pixel")
 
 
 LANG_DIR = os.path.join(ROOT, "out", "lang")  # the catalogues (make lang)
@@ -8776,7 +9008,7 @@ class TestLanguages(PickerCase):
         self.keep("list-es", "language-03-first-start-es")
         self.keep("picker-es", "language-04-theme-picker-es")
         self.assertFalse(os.path.exists(self.settings_path))
-        r = self.golang("waitall\nsnap again\npress DOWN\npress A\npress A\nquit\n")
+        r = self.golang("waitall\nsnap again\npress DOWN\npress A\npress A\npress A\nquit\n")
         self.assertEqual(self.pixels("again"), self.pixels("list"))
         text = self.saved()
         self.assertIn("language=es\n", text)
