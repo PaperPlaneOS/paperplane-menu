@@ -15,7 +15,8 @@ struct pp_key_event { enum pp_btn btn; int pressed; };
 #define B_R3 ((enum pp_btn)(B_COUNT + 1))
 #define PP_BTN_ALL (B_COUNT + 2)
 
-#define PP_MAX_INPUT_FDS 8
+/* Room for the device's own nodes and several Bluetooth ones: controllers, and headphones' media keys. */
+#define PP_MAX_INPUT_FDS 16
 
 /* Controllers that come and go (Bluetooth's): /dev/input watched while the menu runs, a controller's
  * node opened when it appears (the toasts, pp_input_pad_changed), with the standard gamepad codes. On a device with

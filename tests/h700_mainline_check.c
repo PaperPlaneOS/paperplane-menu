@@ -1088,6 +1088,106 @@ static void check_hotplug_ended_in_game(void)
 	node_file(8, 0);
 }
 
+/* Node k on a pipe of its own: this process holds its only write end, so closing it ends the node. */
+static void node_pipe(int k)
+{
+	int p[2];
+	CHECK(pipe(p) == 0);
+	fcntl(p[0], F_SETFL, O_NONBLOCK);
+	g_node[k].rfd = p[0];
+	g_node[k].wfd = p[1];
+}
+
+static void pad_connect(void)
+{
+	node_pipe(5);
+	node_file(5, 1);
+	node_file(6, 1);
+	for (int i = 0; i < 5 && watch_pass() > 0; i++) {}
+}
+
+static void pad_disconnect(void)
+{
+	close(g_node[5].wfd);
+	node_file(6, 0);
+	node_file(5, 0);
+	for (int i = 0; i < 5 && watch_pass() > 0; i++) {}
+}
+
+static void headphones_connect(void)
+{
+	node_pipe(8);
+	node_file(8, 1);
+	for (int i = 0; i < 5 && watch_pass() > 0; i++) {}
+}
+
+static void headphones_disconnect(void)
+{
+	close(g_node[8].wfd);
+	node_file(8, 0);
+	for (int i = 0; i < 5 && watch_pass() > 0; i++) {}
+}
+
+/* The controller's A and the headphones' volume key each reach the menu; the game's set holds the headphones' node and
+ * not the controller's. */
+static int pad_and_headphones_work(void)
+{
+	struct pp_key_event ev[8];
+	int fds[PP_MAX_INPUT_FDS];
+	int a = feed(&g_node[5], EV_KEY, 305, 1, ev, 8) == 1 && ev[0].btn == B_A && ev[0].pressed;
+	feed(&g_node[5], EV_KEY, 305, 0, ev, 8);
+	int vol = feed(&g_node[8], EV_KEY, 115, 1, ev, 8) == 1 && ev[0].btn == B_VOLUP && ev[0].pressed;
+	feed(&g_node[8], EV_KEY, 115, 0, ev, 8);
+	int ok = a && vol && pp_input_pads() == 1 && pp_input_fds(fds, PP_MAX_INPUT_FDS, 0) == 8
+	      && pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 5;
+	if (!ok) fprintf(stderr, "  controller A %d, headphones volume %d, pads %d\n", a, vol, pp_input_pads());
+	return ok;
+}
+
+/* Bluetooth headphones (their AVRCP node) and a controller connected together, in either order: both nodes are kept,
+ * with the device's five. The controller reconnecting, and both going and coming back, change nothing. */
+static void check_hotplug_headphones_then_pad(void)
+{
+	CHECK(pp_input_open() == 5);
+	headphones_connect();
+	CHECK(has("input_node added=event8 controller=0\n"));
+	pad_connect();
+	CHECK(has("input_node added=event5 controller=1\n") && !has("added=event6"));
+	CHECK(pad_and_headphones_work());
+	pad_disconnect();
+	CHECK(pp_input_pads() == 0 && has("input_node removed=event5 controller=1 "));
+	pad_connect();
+	CHECK(count("input_node added=event5 controller=1\n") == 2);
+	CHECK(pad_and_headphones_work());
+	CHECK(!strcmp(g_pad_told, "Pro Controller=1,Pro Controller=0,Pro Controller=1"));
+	pad_disconnect();
+	headphones_disconnect();
+	int fds[PP_MAX_INPUT_FDS];
+	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 0) == 6 && has("input_node removed=event8 controller=0 "));
+	headphones_connect();
+	pad_connect();
+	CHECK(pad_and_headphones_work());
+	pad_disconnect();
+	headphones_disconnect();
+}
+
+static void check_hotplug_pad_then_headphones(void)
+{
+	CHECK(pp_input_open() == 5);
+	pad_connect();
+	CHECK(has("input_node added=event5 controller=1\n"));
+	headphones_connect();
+	CHECK(has("input_node added=event8 controller=0\n"));
+	CHECK(pad_and_headphones_work());
+	pad_disconnect();
+	headphones_disconnect();
+	pad_connect();
+	headphones_connect();
+	CHECK(pad_and_headphones_work());
+	pad_disconnect();
+	headphones_disconnect();
+}
+
 /* The watch's queue after a game (it is not read during one): a controller that went and came back twice meanwhile.
  * Its removals and creations are read long after the fact: the first removal closes the node (its device is gone),
  * the next creation opens the node as it is now, and the later removal and creation change nothing (the node open
@@ -2915,6 +3015,8 @@ int main(void)
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
 	CHECK(child(check_hotplug_ended_in_game)); /* a node that is no controller removed during a game */
+	CHECK(child(check_hotplug_headphones_then_pad)); /* headphones' AVRCP node and a controller together */
+	CHECK(child(check_hotplug_pad_then_headphones));
 	CHECK(child(check_hotplug_stale_events)); /* the watch's queue read after a game */
 	CHECK(child(check_hotplug_decided_once)); /* the watch kept whatever the facts file says later */
 	CHECK(child(check_own_pad_by_fact)); /* the device's own gamepad by its name in the facts */
