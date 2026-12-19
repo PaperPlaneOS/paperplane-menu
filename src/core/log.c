@@ -191,13 +191,14 @@ static int next_boot_no(const char *dir)
 }
 
 /* With Diagnostic logs on, written lines leave the buffer once it is three quarters full, so a long boot keeps its
- * later lines. A test boot's buffer grows instead (pp_log_test_room). */
-static void drop_written(void)
+ * later lines. used is the size the flush saw: lines added while it wrote wait for the next flush instead of setting
+ * off a drop of almost nothing. A test boot's buffer grows instead (pp_log_test_room). */
+static void drop_written(size_t used)
 {
 	if (!diag_on()) return;
 	size_t dropped = 0, kept = 0;
 	pthread_mutex_lock(&g_lock);
-	if (!g_test_room && g_written && g_used > g_cap / 4 * 3) {
+	if (!g_test_room && g_written && used > g_cap / 4 * 3) {
 		dropped = g_written;
 		memmove(g_buf, g_buf + g_written, g_used - g_written);
 		g_used -= g_written;
@@ -231,7 +232,7 @@ static int flush_to_card(const char *games_root)
 	const size_t used = g_used;
 	pthread_mutex_unlock(&g_lock);
 	if (used == g_written) {
-		drop_written(); /* a full buffer already on the card gets no new line to trigger the drop */
+		drop_written(used); /* a full buffer already on the card gets no new line to trigger the drop */
 		return 0;
 	}
 
@@ -252,7 +253,7 @@ static int flush_to_card(const char *games_root)
 	}
 	fsync(fd);
 	close(fd);
-	drop_written();
+	drop_written(used);
 	return n < 0 ? -1 : 0;
 }
 
