@@ -392,6 +392,8 @@ class TestGames(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(read(os.path.join(self.run_dir, "modprobe-args")), "modprobe panfrost\n")
         out = r.stdout
+        lines = "\n".join(l for l in out.splitlines() if " gpu" in l or " game_" in l or " hardware_setup" in l)
+        self.assertIn("gpu_module name=panfrost rc=0 ", out, lines)
         self.assertLess(out.index("hardware_setup "), out.index("gpu_module name=panfrost rc=0 "))
         self.assertLess(out.index("gpu_module name=panfrost rc=0 "), out.index("game_prepare gpu=ready "))
         waited = int(out.split("gpu_wait_ms=")[1].split()[0])
