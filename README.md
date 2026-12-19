@@ -25,8 +25,8 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
     <td><img src=".github/readme/screenshots/art-book-next.png" alt="Art Book Next theme"></td>
   </tr>
   <tr>
-    <td><img src=".github/readme/screenshots/settings.png" alt="Settings"></td>
-    <td><img src=".github/readme/screenshots/game-list.png" alt="Game list with box art"></td>
+    <td><img src=".github/readme/screenshots/cart.png" alt="Cart theme"></td>
+    <td><img src=".github/readme/screenshots/pixel.png" alt="Pixel theme"></td>
   </tr>
 </table>
 
