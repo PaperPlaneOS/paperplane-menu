@@ -16,8 +16,11 @@
 
 extern char **environ;
 static pid_t g_left;
+static pid_t g_suspend;
+static uint64_t g_suspend_t0;
 
-static int run_ppwifi(const char *word, int wait_ms)
+/* Returns the child's pid, 0 when there is no ppwifi to run, -1 when it could not be started. */
+static pid_t spawn_ppwifi(const char *word)
 {
 	if (g_left > 0 && waitpid(g_left, NULL, WNOHANG) != 0) g_left = 0;
 	if (!pp_cap.wifi) return 0; /* main.c never calls it then (device_facts.h PP_CAP_WIFI); kept here as well */
@@ -28,7 +31,6 @@ static int run_ppwifi(const char *word, int wait_ms)
 	posix_spawn_file_actions_init(&fa);
 	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
 	char *argv[] = { path, (char *)word, NULL };
-	uint64_t t0 = pp_now_ms();
 	pid_t pid;
 	int err = posix_spawn(&pid, path, &fa, NULL, argv, environ);
 	posix_spawn_file_actions_destroy(&fa);
@@ -36,6 +38,11 @@ static int run_ppwifi(const char *word, int wait_ms)
 		pp_log_event("wifi_hook", "word=%s spawn=%s", word, strerror(err));
 		return -1;
 	}
+	return pid;
+}
+
+static int wait_ppwifi(const char *word, pid_t pid, uint64_t t0, int wait_ms)
+{
 	int status = 0;
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
@@ -53,5 +60,24 @@ static int run_ppwifi(const char *word, int wait_ms)
 	return rc;
 }
 
-int pp_wifi_suspend(void) { return run_ppwifi("suspend", PP_WIFI_SUSPEND_WAIT_MS); }
-void pp_wifi_resume(void) { run_ppwifi("resume", 3000); }
+pid_t pp_wifi_suspend_start(void)
+{
+	g_suspend_t0 = pp_now_ms();
+	g_suspend = spawn_ppwifi("suspend");
+	return g_suspend > 0 ? g_suspend : 0;
+}
+
+int pp_wifi_suspend_wait(void)
+{
+	pid_t pid = g_suspend;
+	g_suspend = 0;
+	if (pid <= 0) return pid;
+	return wait_ppwifi("suspend", pid, g_suspend_t0, PP_WIFI_SUSPEND_WAIT_MS);
+}
+
+void pp_wifi_resume(void)
+{
+	uint64_t t0 = pp_now_ms();
+	pid_t pid = spawn_ppwifi("resume");
+	if (pid > 0) wait_ppwifi("resume", pid, t0, 3000);
+}

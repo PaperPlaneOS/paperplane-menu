@@ -3133,13 +3133,13 @@ static void wifi_note_before_sleep(void)
  * sleep, in the menu (enter_sleep) and in a game (game_sleep, at the end of its wake), also a refused
  * one; never after the Power off delay alarm (power off instead). In a game the status thread is
  * paused: its watch starts when the game ends, so the icon is right in the menu. Never on a device
- * without Wi-Fi (the fact PP_CAP_WIFI 0, device_facts.h), as pp_wifi_suspend before the sleep. */
+ * without Wi-Fi (the fact PP_CAP_WIFI 0, device_facts.h), as pp_wifi_suspend_start before the sleep. */
 static void wifi_resume_watched(void)
 {
 	if (pp_cap.wifi) pp_wifi_resume();
 	if (g_wifi_was_on) pp_status_wifi_watch();
 	g_wifi_was_on = 0;
-	pp_bt_resume(); /* after every sleep pp_bt_suspend told ppbt of: ppbt resume, not waited for (bt.h) */
+	pp_bt_resume(); /* after every sleep pp_bt_suspend_start told ppbt of: ppbt resume, not waited for (bt.h) */
 }
 
 /* ---- THE CHARGER RULE: the one place that says which sleeps the charger still keeps from happening
@@ -3299,12 +3299,14 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	 * screen closes: after the wake the menu is back in Settings. */
 	pp_xsc_stop("sleep", XSC_STOP_MS);
 	pp_usc_sleep(); /* an update's online check or download ends before Wi-Fi does; the next Download resumes */
-	/* Wi-Fi fully off first (PaperPlane's ppwifi), with the screen already dark. Its status is
-	 * logged; the sleep goes ahead either way, since staying awake with the screen off is worse. Not on a
-	 * device without Wi-Fi (PP_CAP_WIFI 0): ppwifi is never started there. */
-	if (pp_cap.wifi) pp_wifi_suspend();
-	/* While Bluetooth is on: fully off before the write, waited for (bounded, bt.h); its line on the card too. */
-	if (pp_bt_suspend()) pp_worker_flush_log();
+	/* Wi-Fi (PaperPlane's ppwifi) and, while it is on, Bluetooth fully off before the write, side by side, with the
+	 * screen already dark. Each is waited for (bounded) and logged; the sleep goes ahead either way, since staying
+	 * awake with the screen off is worse. Not on a device without Wi-Fi (PP_CAP_WIFI 0): ppwifi is never started there.
+	 * Bluetooth's line goes on the card too. */
+	pid_t wifi_pid = pp_cap.wifi ? pp_wifi_suspend_start() : 0;
+	pp_bt_suspend_start(wifi_pid);
+	if (pp_cap.wifi) pp_wifi_suspend_wait();
+	if (pp_bt_suspend_wait()) pp_worker_flush_log();
 	if (pp_chip->sleep_tests) {
 		/* pp_sleep syncs first: done here, so that the wakeup sources are read right before the write
 		 * of mem (its own sync then has nothing to write). */

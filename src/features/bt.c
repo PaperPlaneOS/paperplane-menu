@@ -279,8 +279,9 @@ void pp_bt_reap(void)
 	}
 }
 
-/* "ppbt WORD [ARG]", not waited for. Returns posix_spawn's error, 0 when it started; *pid its pid. */
-static int spawn_ppbt(const char *word, const char *arg, pid_t *out)
+/* "ppbt WORD [ARG]", not waited for, with EXTRA ("NAME=value") added to its environment when not NULL. Returns
+ * posix_spawn's error, 0 when it started; *pid its pid. */
+static int spawn_ppbt_env(const char *word, const char *arg, const char *extra, pid_t *out)
 {
 	pp_bt_reap();
 	char path[300];
@@ -289,9 +290,21 @@ static int spawn_ppbt(const char *word, const char *arg, pid_t *out)
 	posix_spawn_file_actions_init(&fa);
 	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
 	char *argv[] = { path, (char *)word, (char *)arg, NULL };
+	/* A copy of the environment, not setenv: other threads read it. */
+	char **envp = environ;
+	if (extra) {
+		size_t n = 0;
+		while (environ[n]) n++;
+		envp = malloc((n + 2) * sizeof *envp);
+		if (!envp) return ENOMEM;
+		memcpy(envp, environ, n * sizeof *envp);
+		envp[n] = (char *)extra;
+		envp[n + 1] = NULL;
+	}
 	pid_t pid;
-	int err = posix_spawn(&pid, path, &fa, NULL, argv, environ);
+	int err = posix_spawn(&pid, path, &fa, NULL, argv, envp);
 	posix_spawn_file_actions_destroy(&fa);
+	if (envp != environ) free(envp);
 	if (err) return err;
 	if (out) *out = pid;
 	for (int i = 0; i < MAX_CHILDREN; i++) {
@@ -299,6 +312,8 @@ static int spawn_ppbt(const char *word, const char *arg, pid_t *out)
 	}
 	return 0; /* untracked: reaped by nobody until the menu exits; ppbt returns at once */
 }
+
+static int spawn_ppbt(const char *word, const char *arg, pid_t *out) { return spawn_ppbt_env(word, arg, NULL, out); }
 
 static void row_watch_used(uint64_t now); /* below, with the row's copy */
 
@@ -509,10 +524,16 @@ static uint64_t mono_ms(void)
 	return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-int pp_bt_suspend(void)
+static pid_t g_suspend_pid;
+static int g_suspend_err;
+static uint64_t g_suspend_t0;
+
+int pp_bt_suspend_start(pid_t wifi_pid)
 {
 	/* g_suspended stays set over a run of sleeps (a lid re-sleep calls this again with Bluetooth already off): the
 	 * resume after the last wake is still owed. */
+	g_suspend_pid = 0;
+	g_suspend_err = 0;
 	if (!pp_bt_available()) return 0;
 	struct pp_bt_summary s;
 	memset(&s, 0, sizeof s);
@@ -520,11 +541,25 @@ int pp_bt_suspend(void)
 	/* Off, or never used this boot: nothing in the kernel to stop. Stopping: a person's off under way, which the
 	 * suspend waits for, so that nothing of Bluetooth is left at the write of mem. */
 	if (s.bt != BT_ON && s.bt != BT_STARTING && s.bt != BT_STOPPING) return 0;
-	uint64_t t0 = mono_ms();
+	g_suspend_t0 = mono_ms();
+	/* ppbt releases the Wi-Fi host only after ppwifi's suspend has ended. */
+	char extra[40];
+	if (wifi_pid > 0) snprintf(extra, sizeof extra, "PPBT_WIFI_PID=%d", (int)wifi_pid);
 	pid_t pid = -1;
-	int err = spawn_ppbt("suspend", NULL, &pid), rc = -1, done = 0;
-	if (!err) {
-		while (mono_ms() - t0 < PP_BT_SUSPEND_WAIT_MS) {
+	g_suspend_err = spawn_ppbt_env("suspend", NULL, wifi_pid > 0 ? extra : NULL, &pid);
+	g_suspend_pid = g_suspend_err ? -1 : pid;
+	if (!g_suspend_err) g_suspended = 1;
+	return 1;
+}
+
+int pp_bt_suspend_wait(void)
+{
+	if (!g_suspend_pid) return 0;
+	pid_t pid = g_suspend_pid;
+	g_suspend_pid = 0;
+	int rc = -1, done = 0;
+	if (!g_suspend_err) {
+		while (mono_ms() - g_suspend_t0 < PP_BT_SUSPEND_WAIT_MS) {
 			int st;
 			pid_t r = waitpid(pid, &st, WNOHANG);
 			if (r == pid) { done = 1; rc = WIFEXITED(st) ? WEXITSTATUS(st) : -1; break; }
@@ -535,9 +570,8 @@ int pp_bt_suspend(void)
 			for (int i = 0; i < MAX_CHILDREN; i++)
 				if (g_children[i] == pid) g_children[i] = 0;
 	}
-	if (!err) g_suspended = 1;
-	pp_log_event("bt_hook", "suspend rc=%d waited_ms=%llu%s%s", rc, (unsigned long long)(mono_ms() - t0), done || err ? "" : " gave_up=1",
-	             err ? " spawn=failed" : "");
+	pp_log_event("bt_hook", "suspend rc=%d waited_ms=%llu%s%s", rc, (unsigned long long)(mono_ms() - g_suspend_t0),
+	             done || g_suspend_err ? "" : " gave_up=1", g_suspend_err ? " spawn=failed" : "");
 	return 1;
 }
 

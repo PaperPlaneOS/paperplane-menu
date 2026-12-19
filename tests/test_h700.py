@@ -3906,6 +3906,7 @@ elif word == "scan":
 elif word == "scan_stop":
     change(lambda s: s.update(scan="done") if s["scan"] == "running" else None)
 elif word == "suspend":  # ppbt's: Bluetooth fully off, returning once it is (FAKE_BT_SUSPEND_S)
+    put("suspend_env", "PPBT_WIFI_PID=%s\n" % os.environ.get("PPBT_WIFI_PID", "-"))
     def down(s):
         s["asleep"] = s["bt"] in ("on", "starting")
         s["streams"] = [d for d in s["connected"] if DEVS[d][0] == "audio"]  # back after the wake (the agent's reconnect)
@@ -4173,6 +4174,29 @@ class TestBluetooth(BtBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls(), [])
         self.assertNotIn("bt_hook", r.stdout)
+
+    def test_sleep_stops_wifi_and_bluetooth_side_by_side(self):
+        """ppwifi's and ppbt's suspends run at the same time: the Wi-Fi stand-in's stop ends only once ppbt's suspend
+        has started, and ppbt is given ppwifi's pid (it releases the Wi-Fi host only after that ends). Both are done
+        before the write of mem. Wi-Fi alone (Bluetooth off): no ppbt, and ppwifi's suspend as before."""
+        self.summary(bt="on")
+        calls = os.path.join(self.brun, "calls")
+        r = self.bgo("wait\npress POWER\nwaitsleep 1\nwaitlog bt_hook resume rc=\n" + self.wait_calls(2) + "quit\n",
+                     env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WIFI_PID": "4242", "PP_FAKE_WIFI_SUSPEND_UNTIL": calls})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertIn("host wifi off until=1\n", out)
+        self.assertEqual(read(os.path.join(self.brun, "suspend_env")), "PPBT_WIFI_PID=4242\n")
+        self.assertLess(out.index("host wifi suspend"), out.index("host wifi off"))
+        self.assertLess(out.index("host wifi off"), out.index("host sleep"))
+        self.assertLess(out.index("bt_hook suspend rc=0"), out.index("host sleep"))
+        os.remove(calls)
+        self.summary(bt="off")
+        r = self.bgo("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1", "PP_FAKE_WIFI_PID": "4242"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn("bt_hook", r.stdout)
+        self.assertLess(r.stdout.index("host wifi off"), r.stdout.index("host sleep"))
 
     def test_a_lid_re_sleep_still_owes_the_resume(self):
         """A Power wake with the lid closed sleeps again at once (Bluetooth already off then: no second suspend), and

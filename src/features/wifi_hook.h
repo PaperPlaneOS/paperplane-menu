@@ -7,12 +7,15 @@
 #ifndef PP_WIFI_HOOK_H
 #define PP_WIFI_HOOK_H
 
-/* Before pp_sleep: Wi-Fi fully off (its modules unloaded). ppwifi bounds itself (its 10 s
- * budget, then a 0.5 s try for each step left; under 2 s normally); it is waited for here up to
- * PP_WIFI_SUSPEND_WAIT_MS, then the sleep goes ahead anyway. Returns ppwifi's status: 0 when
- * everything is off. */
+#include <sys/types.h>
+
+/* Before pp_sleep: Wi-Fi fully off (its modules unloaded). _start returns ppwifi's pid (0 when none
+ * was started), so that ppbt's suspend can run beside it; _wait waits for it up to
+ * PP_WIFI_SUSPEND_WAIT_MS from its start, then the sleep goes ahead anyway, and returns ppwifi's
+ * status: 0 when everything is off. */
 #define PP_WIFI_SUSPEND_WAIT_MS 15000
-int pp_wifi_suspend(void);
+pid_t pp_wifi_suspend_start(void);
+int pp_wifi_suspend_wait(void);
 /* After every suspend, also when the kernel refused the sleep, but not after the Power off delay
  * alarm: in the menu once it draws again, in a game once the game's wake is done (the game runs on). ppwifi returns at once and brings Wi-Fi back detached,
  * only if suspend turned it off. */

@@ -13,6 +13,7 @@
 #define PP_BT_H
 
 #include <stddef.h>
+#include <sys/types.h>
 #include <stdint.h>
 
 #define PP_BT_NAME_MAX 96 /* bytes kept of a name: more than any row shows */
@@ -168,14 +169,16 @@ int pp_bt_audio_wait(const struct pp_bt_audio_state *st, uint64_t now);
 
 /* ---- the sleep hook ---- */
 /* Before the write of mem, while Bluetooth is on, starting or stopping: "ppbt suspend", which turns Bluetooth fully
- * off and returns once it is (about 1 s; at most its 5 s budget, then a 0.5 s try for each step left). Waited for
- * until it ends, at most PP_BT_SUSPEND_WAIT_MS; logged (bt_hook suspend rc= waited_ms=, gave_up=1 at the limit).
+ * off and returns once it is (at most its 5 s budget, then a 0.5 s try for each step left). _start starts it beside
+ * ppwifi's suspend (WIFI_PID, 0 for none: ppbt releases the Wi-Fi host after it); _wait waits for it until it ends, at
+ * most PP_BT_SUSPEND_WAIT_MS from its start; logged (bt_hook suspend rc= waited_ms=, gave_up=1 at the limit).
  * Why: a kernel suspend with a controller connected can spend over a minute in hid-nintendo's LED waits.
- * Returns 1 when it ran (the caller flushes the log again), 0 when Bluetooth was off. */
+ * Both return 1 when it ran (the caller flushes the log again after _wait), 0 when Bluetooth was off. */
 #define PP_BT_SUSPEND_WAIT_MS 6000
-int pp_bt_suspend(void);
-/* After every sleep pp_bt_suspend ran before (also a refused one): "ppbt resume", not waited for: Bluetooth on again
- * in the background when the suspend turned it off. */
+int pp_bt_suspend_start(pid_t wifi_pid);
+int pp_bt_suspend_wait(void);
+/* After every sleep pp_bt_suspend_start ran before (also a refused one): "ppbt resume", not waited for: Bluetooth on
+ * again in the background when the suspend turned it off. */
 void pp_bt_resume(void);
 
 /* ---- RetroArch's players ---- */

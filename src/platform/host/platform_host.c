@@ -218,13 +218,24 @@ int pp_sleep(void)
 	return 1;
 }
 #include "wifi_hook.h"
-/* PP_FAKE_WIFI_SUSPEND_MS: as long as ppwifi's stop takes on the device (about 2.2 s connected in
- * runs 2 to 4; about 0.8-1.0 s expected since PaperPlane gives wpa_supplicant 0.3 s, Proposed). */
-int pp_wifi_suspend(void)
+/* PP_FAKE_WIFI_SUSPEND_MS: as long as ppwifi's stop takes on the device. PP_FAKE_WIFI_PID: the pid _start returns.
+ * PP_FAKE_WIFI_SUSPEND_UNTIL: a file the stop also waits for (one ppbt's stand-in makes as it starts). */
+static uint64_t g_wifi_suspend_t0;
+pid_t pp_wifi_suspend_start(void)
 {
 	pp_log("host wifi suspend");
-	const char *ms = getenv("PP_FAKE_WIFI_SUSPEND_MS");
-	if (ms) usleep((useconds_t)atoi(ms) * 1000u);
+	g_wifi_suspend_t0 = pp_now_ms();
+	const char *pid = getenv("PP_FAKE_WIFI_PID");
+	return pid ? (pid_t)atoi(pid) : 0;
+}
+int pp_wifi_suspend_wait(void)
+{
+	const char *ms = getenv("PP_FAKE_WIFI_SUSPEND_MS"), *until = getenv("PP_FAKE_WIFI_SUSPEND_UNTIL");
+	uint64_t end = g_wifi_suspend_t0 + (ms ? (uint64_t)atoi(ms) : 0);
+	while (pp_now_ms() < end) usleep(5000);
+	int seen = 0;
+	for (int i = 0; until && i < 2000 && !(seen = access(until, F_OK) == 0); i++) usleep(5000); /* hang guard: 10 s */
+	pp_log("host wifi off%s", until ? (seen ? " until=1" : " until=0") : "");
 	return 0;
 }
 void pp_wifi_resume(void) { pp_log("host wifi resume"); }
