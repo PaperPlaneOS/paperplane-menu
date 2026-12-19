@@ -169,11 +169,21 @@ static void read_account(void)
 	if (!c.signed_in) c.today = c.max = -1;
 }
 
-/* The systems with games, Ports left out (they are never scraped). */
+/* The systems with games, Ports left out (they are never scraped). Focus mode lists one system: the others are looked
+ * for here. */
 static void read_systems(void)
 {
 	c.nsys = 0;
 	if (!atomic_load(&pp_startup.systems_ready)) return;
+	if (pp_ui_focused()) {
+		char path[600];
+		for (int i = 0; i < pp_system_count && c.nsys < PP_MAX_SYSTEMS; i++) {
+			const struct pp_system *s = &pp_systems[i];
+			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), s->folder);
+			if (!(s->flags & PP_SYS_F_PORTS) && pp_dir_has_visible(path, s->exts) > 0) c.sys[c.nsys++] = s;
+		}
+		return;
+	}
 	for (int i = 0; i < pp_startup.n_systems && c.nsys < PP_MAX_SYSTEMS; i++) {
 		const struct pp_system *s = pp_startup.systems[i]->sys;
 		if (s && !(s->flags & PP_SYS_F_PORTS)) c.sys[c.nsys++] = s;

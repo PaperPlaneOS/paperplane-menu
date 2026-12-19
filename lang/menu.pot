@@ -950,6 +950,14 @@ msgstr ""
 msgid "Unknown"
 msgstr ""
 
+#: src/core/ui.c
+msgid "Start straight in one system's game list."
+msgstr ""
+
+#: src/core/ui.c
+msgid "Change it any time in Settings."
+msgstr ""
+
 #: src/core/ui.c src/features/carousel.c
 #, c-format
 msgid "%d game"

@@ -478,6 +478,7 @@ static int carousel_check(char *why, size_t whylen)
 }
 
 static int picker_check(char *why, size_t whylen); /* the first start's theme picker */
+static int focuspick_check(char *why, size_t whylen); /* and its Focus mode question */
 static unsigned g_check_smaller; /* pp_ui_layout_check: Settings drawn a step smaller, not checked in this layout */
 static int description_check(char *why, size_t whylen) { return pp_layout_check(&pp_layout, g_check_smaller, why, whylen); }
 
@@ -519,7 +520,7 @@ static int layout_check_language(const char *lang)
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
-		pp_bsc_layout_check, picker_check, pp_nsc_layout_check, pp_ssc_layout_check,
+		pp_bsc_layout_check, picker_check, focuspick_check, pp_nsc_layout_check, pp_ssc_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
 	struct pp_layout keep_layout = pp_layout;
@@ -1350,6 +1351,65 @@ static void draw_langpick(void)
 /* After the theme picker, in the theme just taken: Off, then every system of the chip's list (a new card has no games
  * yet). Up and Down move (round the ends on a press), Left, Right, L1 and R1 a page; A takes it and saves the settings
  * with the theme (main.c settings_changed). */
+/* The question's hint, two sentences in one line or two above the footer; where they need more, the first alone. */
+#define FOCUS_HINT_1 N_("Start straight in one system's game list.")
+#define FOCUS_HINT_2 N_("Change it any time in Settings.")
+
+/* s in at most two lines of cols columns (pp_text_break): how many, 0 when it needs more. */
+static int two_lines(const char *s, int cols, const char *line[2], size_t len[2])
+{
+	size_t n = strlen(s), next;
+	line[0] = s;
+	len[0] = n;
+	if (pp_utf8_cols(s, n) <= (size_t)cols) return 1;
+	len[0] = pp_text_break(s, n, (size_t)cols, &next);
+	if (!len[0] || pp_utf8_cols(s + next, n - next) > (size_t)cols) return 0;
+	line[1] = s + next;
+	len[1] = n - next;
+	return 2;
+}
+
+/* The hint's lines at cols; *dropped 1 where the second sentence did not fit. */
+static int focus_hint(int cols, const char *line[2], size_t len[2], int *dropped)
+{
+	static char both[512];
+	const char *a = pp_tr(FOCUS_HINT_1);
+	size_t an = strlen(a), last = an;
+	while (last > 0 && ((unsigned char)a[last - 1] & 0xC0) == 0x80) last--;
+	if (last > 0) last--;
+	/* no space after a sentence ending in a wide mark (Chinese's 。) */
+	const int wide = an && pp_utf8_cols(a + last, an - last) == 2;
+	snprintf(both, sizeof both, "%s%s%s", a, wide ? "" : " ", pp_tr(FOCUS_HINT_2));
+	*dropped = 0;
+	int n = two_lines(both, cols, line, len);
+	if (n) return n;
+	*dropped = 1;
+	return two_lines(a, cols, line, len);
+}
+
+static int focus_hint_cols(void) { return (LAY.list.w - 2 * TEXT_X) / BODY_CW; }
+
+/* The list's rows above the hint: one more row left out as a gap where the list keeps five or more. */
+static int focuspick_rows(void)
+{
+	const char *line[2];
+	size_t len[2];
+	int dropped, n = focus_hint(focus_hint_cols(), line, len, &dropped);
+	return ROWS - n - (ROWS - n - 1 >= 5);
+}
+
+/* Host tests: the hint in two lines at most, and a list of three rows or more above it. */
+static int focuspick_check(char *why, size_t whylen)
+{
+	const char *line[2];
+	size_t len[2];
+	int dropped;
+	PP_LAYOUT_RULE(focus_hint(focus_hint_cols(), line, len, &dropped) > 0, "Focus mode: its hint does not fit two lines");
+	if (dropped) pp_layout_note("Focus mode hint, first sentence only: ", pp_tr(FOCUS_HINT_1));
+	PP_LAYOUT_RULE(focuspick_rows() >= 3, "Focus mode: no room for its list");
+	return 0;
+}
+
 static void focuspick_open(void)
 {
 	g_fpick.on = 1;
@@ -1357,7 +1417,17 @@ static void focuspick_open(void)
 	pp_log_event("focus_question", "systems=%d", pp_system_count);
 }
 
-static void list_scroll_bar(int x, int w, int top, int n);
+static void list_scroll_bar(int x, int w, int top, int n, int rows);
+
+/* The selection in view, in the rows above the hint. */
+static void focuspick_clamp(int n)
+{
+	const int rows = focuspick_rows();
+	if (g_fpick.sel < g_fpick.top) g_fpick.top = g_fpick.sel;
+	if (g_fpick.sel >= g_fpick.top + rows) g_fpick.top = g_fpick.sel - rows + 1;
+	if (g_fpick.top > n - rows) g_fpick.top = n - rows;
+	if (g_fpick.top < 0) g_fpick.top = 0;
+}
 
 static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
 {
@@ -1371,8 +1441,8 @@ static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
 			s = (s + n) % n;
 		}
 		break;
-	case B_LEFT: case B_L1: s -= ROWS; break;
-	case B_RIGHT: case B_R1: s += ROWS; break;
+	case B_LEFT: case B_L1: s -= focuspick_rows(); break;
+	case B_RIGHT: case B_R1: s += focuspick_rows(); break;
 	case B_A:
 		pp_settings_set_focus(ui.set, s ? pp_systems[s - 1].folder : "");
 		g_fpick.on = 0;
@@ -1383,16 +1453,17 @@ static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
 	default: return ACT_NONE;
 	}
 	g_fpick.sel = s < 0 ? 0 : s >= n ? n - 1 : s;
-	clamp(&g_fpick.sel, &g_fpick.top, n);
+	focuspick_clamp(n);
 	return ACT_NONE;
 }
 
 static void draw_focuspick(void)
 {
 	const int n = pp_system_count + 1;
+	const int rows = focuspick_rows();
 	draw_title(pp_setting_label(SET_FOCUS));
-	clamp(&g_fpick.sel, &g_fpick.top, n);
-	for (int row = 0; row < ROWS && g_fpick.top + row < n; row++) {
+	focuspick_clamp(n);
+	for (int row = 0; row < rows && g_fpick.top + row < n; row++) {
 		const int i = g_fpick.top + row, y = LIST_Y + row * ROW_H;
 		pp_px col = ROLE.text;
 		if (i == g_fpick.sel) {
@@ -1402,7 +1473,13 @@ static void draw_focuspick(void)
 		const char *name = i ? pp_systems[i - 1].title : T("Off");
 		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
 	}
-	list_scroll_bar(LAY.list.x, LAY.list.w, g_fpick.top, n);
+	list_scroll_bar(LAY.list.x, LAY.list.w, g_fpick.top, n, rows);
+	const char *line[2];
+	size_t len[2];
+	int dropped, lines = focus_hint(focus_hint_cols(), line, len, &dropped);
+	for (int i = 0; i < lines; i++)
+		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, LIST_Y + (ROWS - lines + i) * ROW_H + LAY.row_text_y,
+		            focus_hint_cols(), line[i], len[i], ROLE.text_dim);
 	draw_footer(pp_tr(PICK_HINTS));
 }
 
@@ -3333,12 +3410,14 @@ static void draw_preview(struct pp_dir *d, int sel)
 	if (b.synopsis_on) pv_syn_draw(&b.synopsis, b.text, d, sel, known ? text : NULL, known ? len : 0, b.synopsis_colour);
 }
 
-static void list_scroll_bar(int x, int w, int top, int n)
+/* The scroll bar beside rows of a list of n from its top, in the height those rows take. */
+static void list_scroll_bar(int x, int w, int top, int n, int rows)
 {
-	if (n <= ROWS) return;
-	int bar_h = LIST_H * ROWS / n;
+	if (n <= rows) return;
+	const int h = rows * LIST_H / ROWS;
+	int bar_h = h * rows / n;
 	if (bar_h < LAY.scroll_min) bar_h = LAY.scroll_min;
-	int bar_y = LIST_Y + (int)((long long)(LIST_H - bar_h) * top / (n - ROWS));
+	int bar_y = LIST_Y + (int)((long long)(h - bar_h) * top / (n - rows));
 	pp_chrome_scroll(x + w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 }
 
@@ -3379,7 +3458,7 @@ static void draw_list(void)
 			pp_text(&pp_font_body, list_x + TEXT_X + (int)w * BODY_CW, ty, "/", i == *sel ? ROLE.selected_text : ROLE.text_dim);
 		}
 	}
-	list_scroll_bar(list_x, list_w, *top, n);
+	list_scroll_bar(list_x, list_w, *top, n, ROWS);
 	if (split) draw_preview(ui.stack[ui.depth - 1], *sel);
 	else pp_gi_want(NULL, NULL);
 	if (g_open.d && ui.depth > 0 && ui.stack[ui.depth - 1] == g_open.d && atomic_load(&g_open.d->state) == DIR_READY) {
@@ -4421,6 +4500,7 @@ void pp_ui_themes_stop(void)
 
 int pp_ui_in_settings(void) { return ui.settings_open; }
 int pp_ui_in_list(void) { return ui.depth > 0 && !ui.settings_open; }
+int pp_ui_focused(void) { return ui.focus != NULL; }
 int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
 void pp_ui_set_battery(const struct pp_battery *b) { ui.bat = *b; }
 void pp_ui_set_clock(const char *text) { snprintf(ui.clock, sizeof ui.clock, "%s", text); }

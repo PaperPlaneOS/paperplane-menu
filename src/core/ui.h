@@ -134,6 +134,7 @@ int pp_ui_in_settings(void);
 /* A game list (or a folder in one) on show, Settings closed: what the scraper waits for before it renews lists
  * (scraper_screen.h). */
 int pp_ui_in_list(void);
+int pp_ui_focused(void); /* Settings > Focus mode on a system, in force */
 int pp_ui_power_asking(void); /* the "Power off?" question is up */
 void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */
 /* For the button sounds (main.c): a value that changes when a key moves a selection, opens or closes a screen or a

@@ -197,6 +197,14 @@ msgstr "更新渠道"
 msgid "Focus mode"
 msgstr "专注模式"
 
+#: src/core/ui.c
+msgid "Start straight in one system's game list."
+msgstr "开机直接进入一个系统的游戏列表。"
+
+#: src/core/ui.c
+msgid "Change it any time in Settings."
+msgstr "可随时在设置中更改。"
+
 #: src/core/settings.c
 msgid "Pixel"
 msgstr "像素"

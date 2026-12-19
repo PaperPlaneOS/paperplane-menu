@@ -5658,6 +5658,21 @@ class TestScraper(WifiCase):
         self.assertTrue(set(chosen) <= {"GBA", "NES", "SNES"})
         self.keep("all", "scraper-systems")
 
+    def test_systems_page_in_focus_mode(self):
+        """Focus mode on the NES: the Scraper's systems page still lists every system with games, as with Off."""
+        self.account()
+        for s in ("NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", s, "G." + SYSTEMS[s]))
+        script = "waitall\n" + SCR_OPEN + "press DOWN\npress A\nwaitlog page=1\nsnap {0}\nquit\n"
+        settings_file(self.games, "focus=NES\n")
+        r = self.go(script.format("focused"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(" systems_ready count=1 ", r.stdout)
+        settings_file(self.games, "focus=off\n")
+        r = self.go(script.format("off"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.pixels("focused"), self.pixels("off"))
+
 
 class TestScraperAwake(WifiCase):
     """A real run (out/host/pp-scrape-host) against the stand-in ScreenScraper (tests/scrape/fake_screenscraper.py),
