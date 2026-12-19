@@ -478,7 +478,7 @@ static int reset_retroarch(void)
 	if (unlink(cfg) == 0) removed++;
 	else if (errno != ENOENT) { pp_log("reset %s: %s", cfg, strerror(errno)); rc = -1; }
 	if (remove_tree(dir, 0, &removed) < 0) { pp_log("reset %s: not all removed", dir); rc = -1; }
-	sync();
+	pp_resume_sync_games(pp_games_root()); /* GAMES only: sync() would also wait for every other disk's writes */
 	pp_log_event("ra_reset", "removed=%d ok=%d ms=%llu", removed, rc == 0, (unsigned long long)(pp_now_ms() - t0));
 	return rc < 0 ? -1 : removed;
 }
