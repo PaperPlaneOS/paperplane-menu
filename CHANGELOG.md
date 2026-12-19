@@ -9,6 +9,8 @@ Unreleased.
 ## Unreleased
 
 ### Added
+- **Themes:** `shelf.flip = default` offers Flip and makes it the theme's own game list. The converter accepts placed
+  text beside a slot strip narrower than the screen (only the strip's drawn columns count).
 - **Kernel log per boot:** on a test boot or with Diagnostic logs on, `PaperPlane/logs/kernel-<n>.txt` gets the
   kernel's lines since the last checkpoint, masked: with the log's first flush, after each game, just before a sleep,
   after the wake and at the menu's exit (it replaces `kernel-after-game.txt`), at most 2 MiB a boot. A port's run is
@@ -19,6 +21,9 @@ Unreleased.
   and drops what is written (it stopped after 256 KiB before).
 
 ### Changed
+- **Cart:** game lists open in Flip until the person chooses. Settings > Game list's values are Shelf and Flip (were
+  Theme and Flip), saved as `game_list=shelf|flip` only once chosen; choosing a theme goes back to the theme's own. A
+  smaller slot strip, as wide as the widest cart, with the game's place ("5/11") at the bottom right beside it.
 - **Scraper:** while a run goes on the device no longer sleeps on its own, so Wi-Fi stays connected and the run
   finishes; the screen still goes off, and a Power tap or the lid still sleeps (the run waits, as before). Not while
   the run waits for the battery or for ScreenScraper's daily limit, nor after 15 minutes of waiting in a row for the
