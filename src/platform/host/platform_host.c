@@ -118,6 +118,8 @@ static void fake_sysfs_sleep(int rtc1)
  * With PP_HDMI, last: ~h0 or ~h1 (the HDMI cable out or in while asleep). */
 static int g_sleeps;
 int pp_fake_sleeps(void) { return g_sleeps; }
+/* Nothing: the host's sync() waits for every disk of the computer, a card in its reader too. */
+void pp_sleep_sync(void) { }
 int pp_sleep(void)
 {
 	const char *list = getenv("PP_FAKE_SLEEP");

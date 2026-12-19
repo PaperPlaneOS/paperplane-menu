@@ -280,6 +280,8 @@ int pp_rk3326_backlight_power(int on)
 	return write_str(SYS_BL "/bl_power", on ? "0\n" : "4\n");
 }
 
+void pp_sleep_sync(void) { sync(); }
+
 int pp_sleep(void)
 {
 	pp_backlight_power(0);

@@ -3310,7 +3310,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	if (pp_chip->sleep_tests) {
 		/* pp_sleep syncs first: done here, so that the wakeup sources are read right before the write
 		 * of mem (its own sync then has nothing to write). */
-		sync();
+		pp_sleep_sync();
 		if (g_loop_sleep && g_alarm_rtc1) { /* never an alarm already past (LOOP_ALARM_MIN_S) */
 			long long x;
 			if (pp_rtc1_now(&x) == 0 && x + LOOP_ALARM_MIN_S > g_alarm_rtc1 && pp_rtc1_wakealarm(x + LOOP_ALARM_S) == 0)

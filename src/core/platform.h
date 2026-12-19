@@ -39,6 +39,8 @@ int pp_backlight_power(int on);
  * the screen off as the fallback. The menu plays no sound itself, so there is no PCM to close.
  * The caller restores the backlight, mixer and display and drops the waking key. */
 int pp_sleep(void);
+/* sync(), for a caller that syncs before pp_sleep. */
+void pp_sleep_sync(void);
 /* The RTC's time, UTC seconds (/sys/class/rtc/rtc0/since_epoch, rk808-rtc). 0 on success. */
 int pp_rtc_now(long long *out);
 /* Wake alarm at RTC time `at` (UTC seconds), or none with 0. Clears any old one first, as
