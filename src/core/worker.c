@@ -822,6 +822,8 @@ static void *worker_main(void *arg)
 	if (pp_settings_body_font(&set) != PP_FONT_CLASSIC) pp_cellfont_open(pp_settings_body_font(&set)); /* missing or refused: Classic, the setting kept */
 	pp_brightness_set(set.brightness);
 	pp_startup.settings = set;
+	/* Before a game resumed at power-on can start, so that a crash in it is logged too. */
+	if (pp_settings_diag_on(&set)) pp_diag_apply(root, 1, 0);
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */
 	int resume = set.resume_game && resume_check(root);
 	if (!resume) pp_resume_screen_drop();
@@ -931,7 +933,6 @@ static void *worker_main(void *arg)
 	 * (PP_CAP_READAHEAD): its thread waits for the GPU's module and for the lists below (this
 	 * thread's first wait) before it reads anything. */
 	if (pp_cap.readahead && !resume) pp_readahead_start(); /* after a resumed game its files are read already */
-	if (pp_settings_diag_on(&set)) pp_diag_apply(root, 1, 0);
 
 loop:;
 	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not

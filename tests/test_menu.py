@@ -3182,6 +3182,14 @@ class TestResume(Base):
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "resume-result")))
 
     @linux(LINUX_SYNC)
+    def test_diagnostic_logs_are_on_before_a_resumed_game_starts(self):
+        # So that a crash in the resumed game is logged too.
+        self.hold(settings="diag_logs=on\n")
+        out = self.boot("ingame sleep 300\n" + self.AFTER + "quit\n")
+        self.assertIn(" resume=1\n", out)
+        self.assertLess(out.index(" diag_logs on=1"), out.index(" game_launch "))
+
+    @linux(LINUX_SYNC)
     def test_next_start_goes_straight_back_into_the_game(self):
         self.hold()
         if os.path.exists(os.path.join(self.frames, "launching.fb")):
