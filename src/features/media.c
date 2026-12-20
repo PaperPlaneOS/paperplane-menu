@@ -403,7 +403,9 @@ void pp_media_want(const struct pp_media_want *w, uint64_t now)
 		g_vstate = V_ARMED;
 		g_dwell_at = now + PP_MEDIA_DWELL_MS;
 #ifdef PP_HOST
-		pp_log_event("video_armed", "index=%d", w->index); /* host tests time the dwell from here */
+		/* The time the dwell counts from, not the line's own stamp: that one comes later on a busy host. */
+		pp_log_event("video_armed", "index=%d at=%llu due=%llu", w->index, (unsigned long long)now,
+		             (unsigned long long)g_dwell_at);
 #endif
 		/* With sound on, on a device whose fact says so (PP_CAP_SPEAKER_WARMUP, device_facts.h): the
 		 * helper opens the sound device now, so that the speaker's power-up falls in the wait

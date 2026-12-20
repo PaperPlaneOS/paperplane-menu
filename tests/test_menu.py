@@ -1662,9 +1662,10 @@ class TestMedia(Base):
         r = self.go("waitall\npress A\nwait\nsleep 200\npress DOWN\nwaitclip\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         ask = self.times(r.stdout, "video_ask")[0]
-        key = self.times(r.stdout, "video_armed")[-1]
-        # The dwell's 800 ms is a lower bound only (load only lengthens it).
-        self.assertGreaterEqual(ask - key, 800)
+        armed = re.findall(r" video_armed index=\d+ at=(\d+) due=(\d+)", r.stdout)
+        at, due = map(int, armed[-1])
+        self.assertEqual(due - at, 800)
+        self.assertGreaterEqual(ask, due)
 
     def test_helper_gone_before_the_game_and_back_after(self):
         png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 20, 20, (1, 2, 3, 255))
