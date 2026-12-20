@@ -48,9 +48,10 @@ SRC_OUT = os.path.join(ROOT, "out", "theme-src")
 TMP = os.path.join(ROOT, "out", "theme-tmp")
 
 # The screen sizes per platform (Makefile PLATFORM): the H700 frontend serves every H700 panel size
-# (src/core/ui.c pp_ui_layout_check's seven); rk3326 the V4 (720x540) and the R36S V30 (640x480).
+# (src/core/ui.c pp_ui_layout_check's seven); rk3326 the V4 (720x540), the R36S (640x480) and the R36H Pro Max
+# (1024x768).
 SIZES = {
-    "rk3326": [(720, 540), (640, 480)],
+    "rk3326": [(720, 540), (640, 480), (1024, 768)],
     "h700": [(720, 540), (720, 480), (640, 480), (720, 720), (854, 480), (960, 720), (1024, 768)],
 }
 # Built and checked (the menu's layout check and the references cover every H700 panel size) but not shipped: no
