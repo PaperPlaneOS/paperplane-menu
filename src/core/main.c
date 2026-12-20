@@ -141,6 +141,7 @@ static int g_settings_loaded;
 static int g_kms_early; /* the early hand-over was tried (PP_KMS_EARLY) */
 static uint64_t g_settings_due, g_osd_until;
 static uint64_t g_flush_due, g_clock_due = UINT64_MAX;
+#define LIVELOG_FLUSH_MS 2000
 
 static struct pp_idle g_idle;
 static uint64_t g_power_down_at;       /* when Power went down in the menu */
@@ -4915,7 +4916,8 @@ int main(void)
 		}
 		if (g_flush_due && now >= g_flush_due) {
 			pp_worker_flush_log();
-			g_flush_due = 0;
+			pp_livelog_start(); /* after the first flush: GAMES is mounted and the log has its number */
+			g_flush_due = pp_livelog ? now + LIVELOG_FLUSH_MS : 0;
 		}
 		/* A Files copy or delete counts as use: no screen-off, sleep or power-off timer runs
 		 * while it does; they count from its end. */

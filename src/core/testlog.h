@@ -28,6 +28,11 @@ static inline int pp_diag_or_test(void) { return pp_testlog || atomic_load(&pp_d
  * power chip; everywhere else Power works as usual. With it, one line ignore_power on=1. pp_bc=, PaperPlane's boot control word on a start after an update (trial or fallback,
  * update_screen.h's notice): its value, "" on a normal start. */
 extern int pp_ignore_power;
+/* pp_livelog=1 on a test boot: the log goes to the card every couple of seconds, so a hang or a forced power-off keeps
+ * it. */
+extern int pp_livelog;
+/* With pp_livelog, once: PaperPlane's livelog.sh, left running beside the menu. */
+void pp_livelog_start(void);
 extern char pp_boot_control[16];
 
 /* 1 if the last word of line that starts with key (key ends in '=') is key1 exactly. */

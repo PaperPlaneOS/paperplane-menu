@@ -4453,6 +4453,29 @@ class TestDiagLogs(Base):
     def game_logs(self):
         return sorted(n for n in os.listdir(self.logs) if re.fullmatch(r"(retroarch|ppsspp)-\d+-\d+\.txt", n))
 
+    def test_livelog_puts_the_log_on_the_card_every_couple_of_seconds(self):
+        """pp_livelog=1 on a test boot: lines logged after the first flush reach the card with no other trigger, so a
+        hang keeps them, and PaperPlane's livelog.sh is started once."""
+        f = os.path.join(self.logs, "boot-00001.txt")
+        started = os.path.join(self.tmp, "livelog-started")
+        exec_cache.install(os.path.join(self.lib, "livelog.sh"), f'#!/bin/sh\necho started >"{started}"\n')
+        r = self.go(f"waitall\nwaitlines 1 {f}\nlogfill 30000\nwaitlines 300 {f}\nwaitlines 1 {started}\nquit\n",
+                    env={"pp_testlog": "1", "pp_livelog": "1"})
+        self.assertIn(" livelog on=1\n", r.stdout)
+        self.assertIn(" livelog start rc=0\n", r.stdout)
+        self.assertNotIn("gave up", r.stderr)
+
+    def test_livelog_needs_the_word_and_a_test_boot(self):
+        """Without both words pp_livelog stays off: no livelog line, and livelog.sh never starts."""
+        started = os.path.join(self.tmp, "livelog-started")
+        exec_cache.install(os.path.join(self.lib, "livelog.sh"), f'#!/bin/sh\necho started >"{started}"\n')
+        for env in ({"pp_livelog": "1"}, {"pp_testlog": "1"}, {}):
+            # The script's sleep ends only once the menu's timers have run past the first flush (first_flush's due),
+            # where it would start livelog.sh and log it.
+            r = self.go("waitall\nwaitlog first_flush\nsleep 2000\nquit\n", env=env)
+            self.assertNotIn(" livelog ", r.stdout, env)
+            self.assertFalse(os.path.exists(started), env)
+
     GAMES = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nwait\npress DOWN\npress A\nwaitlog menu_back\nsleep 300\nquit\n"
 
     def test_off_by_default_nothing_more_is_written(self):

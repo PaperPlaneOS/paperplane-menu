@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a test boot, on every platform (testlog.h). */
 #include <fcntl.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 int pp_testlog;
 atomic_int pp_diag_flag;
 int pp_ignore_power;
+int pp_livelog;
 char pp_boot_control[16];
 
 int pp_cmdline_is_1(const char *line, const char *key)
@@ -57,6 +59,7 @@ int pp_cmdline_value(const char *line, const char *key, char *out, size_t len)
 static void other_words(const char *line)
 {
 	pp_ignore_power = pp_cmdline_is_1(line, "pp_ignore_power=");
+	pp_livelog = pp_testlog && pp_cmdline_is_1(line, "pp_livelog=");
 	pp_cmdline_value(line, "pp_bc=", pp_boot_control, sizeof pp_boot_control);
 }
 #endif
@@ -69,6 +72,8 @@ const char *pp_testlog_read(void)
 	pp_log_test_room(pp_testlog);
 	v = getenv("pp_ignore_power");
 	pp_ignore_power = v && !strcmp(v, "1");
+	v = getenv("pp_livelog");
+	pp_livelog = pp_testlog && v && !strcmp(v, "1");
 	v = getenv("pp_bc");
 	snprintf(pp_boot_control, sizeof pp_boot_control, "%s", v ? v : "");
 	return NULL;
@@ -89,10 +94,30 @@ void pp_testlog_note(void)
 {
 	if (pp_testlog) pp_log_event("testlog", "on=1");
 	if (pp_ignore_power) pp_log_event("ignore_power", "on=1");
+	if (pp_livelog) pp_log_event("livelog", "on=1");
 }
 
 void pp_testlog_init(void)
 {
 	pp_testlog_read();
 	pp_testlog_note();
+}
+
+extern char **environ;
+
+void pp_livelog_start(void)
+{
+	static int started;
+	if (!pp_livelog || started) return;
+	started = 1;
+	char path[300];
+	snprintf(path, sizeof path, "%s/livelog.sh", pp_env("PAPERPLANE_LIB", "/lib/paperplane"));
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
+	char *argv[] = { path, NULL };
+	pid_t pid;
+	int err = posix_spawn(&pid, path, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	pp_log_event("livelog", "start rc=%d", err);
 }
