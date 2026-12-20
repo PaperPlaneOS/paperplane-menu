@@ -1,6 +1,6 @@
 Art Book Next, for PaperPlane's Theme setting
 
-These files are not part of the PaperPlane menu's own source and are not under its licence (see LICENSE).
+These files are not part of the PaperPlane menu's own source and are not under its licence (GPL-3.0-or-later).
 
 Theme: Art Book Next for ES-DE, by Anthony Caccese (anthonycaccese),
 https://github.com/anthonycaccese/art-book-next-es-de
