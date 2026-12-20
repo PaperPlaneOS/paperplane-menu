@@ -4810,7 +4810,7 @@ int main(void)
 			g_flush_due = pp_now_ms() + FIRST_FLUSH_DELAY_MS;
 #ifdef PP_HOST
 			pp_log_event("first_flush", "at=%llu due=%llu", (unsigned long long)(g_flush_due - FIRST_FLUSH_DELAY_MS),
-			             (unsigned long long)g_flush_due); /* host tests time the first flush from here */
+			             (unsigned long long)g_flush_due); /* host tests: the time the first flush counts from */
 #endif
 			pp_bt_boot(); /* Bluetooth left on at the last power-off: on again, in the background (bt.h) */
 			/* PPSSPP's controls with RetroArch's hotkeys (hotkeys.h), in the background: a file from before (an earlier
@@ -4876,7 +4876,7 @@ int main(void)
 			if (vol_key(g_repeat_btn)) g_repeat_next = now + VOL_REPEAT_MS;
 			else g_repeat_next = now + (now - g_repeat_since > REPEAT_FAST_AFTER_MS ? REPEAT_FAST_MS : REPEAT_MS);
 #ifdef PP_HOST
-			/* The pace as set, for host tests: a busy host only makes fewer steps. */
+			/* For host tests: the spacing as set; a busy host only delays the steps, never changes it. */
 			pp_log("host repeat after_ms=%llu next_ms=%llu", (unsigned long long)(now - g_repeat_since),
 			       (unsigned long long)(g_repeat_next - now));
 			now = pp_fake_timers_now(now, 0);

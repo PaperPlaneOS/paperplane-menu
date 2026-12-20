@@ -358,7 +358,7 @@ static int wifi_fast(uint64_t now)
 static void wifi_fast_read(long long since_pending_ms)
 {
 #ifdef PP_HOST
-	/* When the read was decided, from the pending start: the time the fast window bounds, not when the read ran. */
+	/* Since the pending start, at the time the read was decided: what the fast window limits (the read can run later). */
 	pp_log("host wifi_fast_read since_pending_ms=%lld", since_pending_ms);
 #else
 	(void)since_pending_ms;

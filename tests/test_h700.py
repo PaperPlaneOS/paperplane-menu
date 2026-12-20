@@ -2431,7 +2431,7 @@ class WifiBase(Base):
             self.state(**fields)
         finally:
             stage, self.wrun = self.wrun, real
-        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line is short
+        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line holds at most 255 characters
         write(script, f"cp '{stage}'/f_* '{real}'/ && cp '{stage}'/summary '{real}'/summary.new && "
                       f"mv '{real}'/summary.new '{real}'/summary\n")
         return f"run sh {script}\n"
@@ -2536,7 +2536,7 @@ class TestWifiIcon(WifiBase):
     def test_on_and_not_connected_noticed_within_half_a_second(self):
         self.state(wifi="on", link="SCANNING", connected="0")
         later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        # Connected after two fast reads; then until the icon has changed, and a short window for the reads to stop.
+        # The state turns connected after two fast reads; then the icon changes, and the reads get a moment to stop.
         r = self.wgo("wait\nwaitcount 2 host wifi_fast_read\n" + later + "waitlog wifi_icon icon=connected\nsleep 400\n"
                      "quit\n", env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)

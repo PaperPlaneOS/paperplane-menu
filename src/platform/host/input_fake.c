@@ -87,8 +87,8 @@ static FILE *g_f;
 static char g_line[256];
 static int g_have_line, g_quit;
 static uint64_t g_sleep_until;
-static uint64_t g_timers_now; /* the last loop pass's timers ran at this time (pp_fake_timers_ran) */
-static uint64_t g_ingame_until; /* an "ingame sleep" line's end */
+static uint64_t g_timers_now; /* when the loop's timers last ran: a sleep ends only once they have run at its end */
+static uint64_t g_ingame_until; /* the end of an "ingame sleep" line still running */
 static int g_held[PP_BTN_ALL];
 static int g_pending_up;
 static enum pp_btn g_pending_btn;
@@ -591,7 +591,8 @@ void pp_fake_timers_ran(uint64_t now) { g_timers_now = now; }
 int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 {
 	g_game_read = 1;
-	if (g_ingame_until && g_timers_now < g_ingame_until) return 0; /* as pp_fake_next's sleep */
+	/* Not before the game loop's timers have run at the sleep's end. */
+	if (g_ingame_until && g_timers_now < g_ingame_until) return 0;
 	g_ingame_until = 0;
 	if (!fetch()) return 0;
 	char a[64] = "", b[64] = "", c[64] = "";

@@ -649,7 +649,7 @@ int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor
 		return -1;
 	g_cover_id = id;
 #ifdef PP_HOST
-	pp_log("host cover_ask %s", src); /* a job under way, for scripts to wait on */
+	pp_log("host cover_ask %s", src); /* host tests wait for a job under way */
 #endif
 	return 0;
 }

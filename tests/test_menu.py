@@ -1810,7 +1810,7 @@ class TestMedia(Base):
         # The stop's totals: the picture's, then the sound's (it fades out after); a sound that never opened has
         # logged its totals already.
         stats = "waitlog video_stats gen=1\n" + ("waitlog audio_stats gen=1\n" if fake is not None else "")
-        lines = "".join(f"waitcount 1 {w}\n" for w in wait)  # what the key must not stop before it is logged
+        lines = "".join(f"waitcount 1 {w}\n" for w in wait)  # logged by the clip before the key stops it
         r = self.go(f"waitall\npress A\nwait\nwaitclip\n{lines}sleep {play_ms}\npress DOWN\n{stats}quit\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r.stdout
@@ -3882,7 +3882,7 @@ class TestSwitcher(Base):
                       env={"FAKE_RA_SLEEP": "0.8", "PP_FAKE_GAME_SHOWN_MS": "400"})
         shown = re.search(r"switcher_exit kind=zoom frames=[1-9]\d* label=0 why=shown since_key_ms=(\d+) ", out)
         self.assertIsNotNone(shown, out)
-        self.assertGreaterEqual(int(shown[1]), 400, out)  # not before the stand-in's picture is up
+        self.assertGreaterEqual(int(shown[1]), 400, out)  # the game's picture is up 400 ms after the key
         restored = self.fb("restored")
         self.assertNotEqual(restored, self.fb("resuming"))
         self.assertEqual(restored[body], self.fb("back")[body])
@@ -3915,7 +3915,7 @@ class TestSwitcher(Base):
         self.zoom_card()
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6"})
         label = re.search(r"switcher_label since_key_ms=(\d+)", out)
-        if label:  # a busy host kept the stand-in past the second: Starting, but not before it
+        if label:  # the stand-in outlived the 1 s label time on a busy host: Starting then, never sooner
             self.assertGreaterEqual(int(label[1]), 1000, out)
         else:
             self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
@@ -4191,7 +4191,7 @@ class WifiCase(Base):
         finally:
             stage, self.wrun = self.wrun, real
         q = shlex.quote
-        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line is short
+        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line holds at most 255 characters
         with open(script, "w") as fh:
             fh.write(f"cp {q(stage)}/f_* {q(real)}/ && cp {q(stage)}/summary {q(real)}/summary.new && "
                      f"mv {q(real)}/summary.new {q(real)}/summary\n")
@@ -4543,7 +4543,8 @@ class TestDiagLogs(Base):
                   if len(l.split()) > 2]
             self.assertLess(ev.index("sleep_enter"), ev.index("kernel_filewhy=sleep"))
             self.assertLess(ev.index("kernel_filewhy=sleep"), ev.index("sleep_woke"))
-            # The wake's file is the worker's, asked for after the picture is back: any order with sleep_woke.
+            # kernel_file why=wake is the worker's, queued just before sleep_woke is logged: checked against the wake's
+            # screen_on, which comes before the queueing.
             lines = r.stdout.splitlines()
             self.assertLess(lines.index(next(l for l in lines if " screen_on reason=wake" in l)),
                             lines.index(next(l for l in lines if " kernel_file why=wake " in l)))
@@ -4657,7 +4658,7 @@ class TestLogPrune(Base):
         r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"\d+ log_prune removed=31 keep=100 current=131 ms=\d+\n")
-        # FIRST_FLUSH_DELAY_MS (2 s, src/core/main.c) after the menu knows the systems, at the earliest.
+        # The first flush 2 s after the menu knows the systems, and not before its due time.
         at, due = map(int, re.search(r" first_flush at=(\d+) due=(\d+)", r.stdout).groups())
         self.assertEqual(due - at, 2000)
         self.assertGreaterEqual(ms_lines(r.stdout, " log_prune ")[0], due)
@@ -6348,7 +6349,7 @@ class TestFiles(Base):
                 try:
                     if n.startswith(".pp-tmp-") and os.path.getsize(os.path.join(self.gba, n)) > 0:
                         return True
-                except OSError:  # renamed or removed meanwhile
+                except OSError:  # the copy renamed or removed it since the listing
                     pass
             return False
 
@@ -8132,8 +8133,8 @@ class TestWifiFastUpdate(WifiCase):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="on", link="SCANNING", connected="0")
         later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
-        # Connected after two fast reads; until the menu has taken that in (host line wifi_shown_host), then a short
-        # window for the fast reads to stop.
+        # The state turns connected after two fast reads; then the menu takes it in (wifi_shown_host), and the reads
+        # get a moment to stop.
         r = self.go("wait\nwaitcount 2 host wifi_fast_read\n" + later + "waitlog wifi_shown_host wifi=2 connected=1\n"
                     "snap s\nsleep 400\nquit\n", env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -9576,7 +9577,8 @@ class TestTheme(Base):
         self.assertNotEqual(self.pixels("late"), self.pixels("list"))  # "Reading the card...", then the list
         # Art Book Next, the systems slow to come: its background and bars, then the stripes; never Hangar's screens.
         settings_file(self.games, "theme=art-book-next\n")
-        # Waiting: what the theme reads before the systems are known (its four fonts and its default picture) in.
+        # "waiting" once the theme's early reads are in (its four fonts and default picture); the systems stay unknown
+        # until the gate opens.
         r = self.go("waitcount 4 artbook_item kind=font\nwaitcount 1 artbook_item kind=art name=_default\nsnap waiting\n"
                     f"run touch {gate}\nwaitall\nwaittheme\nsnap art\nquit\n",
                     env={"PP_FAKE_SYSTEMS_GATE": gate, "pp_testlog": "1"})
@@ -9610,7 +9612,8 @@ class TestTheme(Base):
         # one that draws every picture whole, however late it comes: a loaded machine), then one run each move.
         self.assertEqual(runs[-2:], ["anim", "anim"], runs)
         self.assertTrue(runs[:-2] and set(runs[:-2]) == {"fadein"}, runs)
-        # The first move's line before the script's mark ahead of the second key (logfill): not held until that move.
+        # The first move's artbook_anim line comes before the logfill mark just ahead of the second key: a line held
+        # until the next move would come after it.
         marks = [("fill" if " host fill " in l else l.split()[1]) for l in r.stdout.splitlines()
                  if " host fill " in l or " artbook_anim " in l]
         self.assertEqual(marks, ["artbook_anim", "fill", "artbook_anim"], r.stdout)
