@@ -810,7 +810,7 @@ void shelf_move(const struct shelf_view *v, int from, int wrapped, int held)
 	g_mv.t0 = ms_now();
 	g_mv.active = 1;
 	g_mv.moves++;
-	if (pp_testlog) pp_log_event("shelf_move", "sys=%s start=%.3f ms=%d", v->sys, start, g_mv.ms);
+	if (pp_testlog) pp_log_event("shelf_move", "sys=%s start=%.3f ms=%d sel=%d of=%d", v->sys, start, g_mv.ms, v->sel, v->n);
 }
 
 int shelf_moves(void)

@@ -878,7 +878,8 @@ static void *worker_main(void *arg)
 		pthread_mutex_unlock(&g_m);
 	}
 #ifdef PP_HOST
-	if (getenv("PP_FAKE_SYSTEMS_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_SYSTEMS_MS")) * 1000); /* host tests: a slow scan */
+	const char *gate = getenv("PP_FAKE_SYSTEMS_GATE"); /* host tests: a slow scan, done once the script makes this file */
+	while (gate && access(gate, F_OK) != 0) usleep(5000);
 #endif
 	/* Which systems have anything to show. Reads only as far as the first game in each. */
 	t0 = pp_now_ms();

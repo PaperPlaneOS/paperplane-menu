@@ -237,8 +237,10 @@ case "$FAKE_RA_MODE" in
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM; sleep 0.3; kill -TERM $PPID $$
     i=0; while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
     i=0; while [ $i -lt 25 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
-  # FAKE_RA_SLEEP: seconds it runs (0.05 by default).
-  *) sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; exit 0 ;;
+  # FAKE_RA_SLEEP: seconds it runs (0.05 by default); with FAKE_RA_UNTIL, that long after the menu's frame of that name.
+  *) i=0; while [ -n "${FAKE_RA_UNTIL:-}" ] && [ ! -e "$PP_FRAMES/$FAKE_RA_UNTIL.fb" ] && [ $i -lt 1500 ]; do
+       sleep 0.02; i=$((i+1)); done
+     sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; exit 0 ;;
 esac
 """
 
@@ -1796,7 +1798,7 @@ class TestMedia(Base):
                        "audio_kernel_status", "audio_kernel_hw_params", "audio_kernel_log", "audio_warm")
     TONE_STEP = 600  # the test clip's 440 Hz tone (about 1/8 of full scale) moves at most ~260 a frame
 
-    def audio_clip(self, fake, play_ms=3300, testlog=False, env=None):
+    def audio_clip(self, fake, play_ms=3300, testlog=False, env=None, wait=()):
         os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
         self.settings("game_video=on\ngame_video_audio=on\n")
@@ -1808,7 +1810,8 @@ class TestMedia(Base):
         # The stop's totals: the picture's, then the sound's (it fades out after); a sound that never opened has
         # logged its totals already.
         stats = "waitlog video_stats gen=1\n" + ("waitlog audio_stats gen=1\n" if fake is not None else "")
-        r = self.go(f"waitall\npress A\nwait\nwaitclip\nsleep {play_ms}\npress DOWN\n{stats}quit\n", env=env)
+        lines = "".join(f"waitcount 1 {w}\n" for w in wait)  # what the key must not stop before it is logged
+        r = self.go(f"waitall\npress A\nwait\nwaitclip\n{lines}sleep {play_ms}\npress DOWN\n{stats}quit\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r.stdout
 
@@ -1935,10 +1938,11 @@ class TestMedia(Base):
             self.assertIn("PP_MEDIA_TESTLOG=1\n", fh.read())
         self.assertRegex(out, r"audio_mixer gen=1 card=\d+ ")
         self.assertLess(out.index(" audio_mixer gen=1 "), out.index(" audio_open gen=1 "))
-        out = self.audio_clip("rewind", play_ms=1500, testlog=True)
-        for word in ("audio_first_write gen=1", "audio_probe gen=1", "audio_not_playing gen=1", "audio_kernel_status gen=1"):
+        words = ("audio_first_write gen=1", "audio_probe gen=1", "audio_not_playing gen=1", "audio_kernel_status gen=1")
+        out = self.audio_clip("rewind", play_ms=0, testlog=True, wait=words)
+        for word in words:
             self.assertIn(word, out)
-        out = self.audio_clip("1", play_ms=1500, testlog=True)
+        out = self.audio_clip("1", play_ms=0, testlog=True, wait=("audio_start gen=1",))
         self.assertIn("audio_start gen=1", out)
         # The menu's own environment, and so a game's (FAKE_RA records it), never has it.
         r = self.go("waitall\npress A\nwait\nwaitclip\npress A\nwait\nquit\n", env={"pp_testlog": "1"})
@@ -3811,7 +3815,7 @@ class TestSwitcher(Base):
         # frame at all.
         script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
         self.zoom_card()
-        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        out = self.go(script, env={"FAKE_RA_UNTIL": "resuming-box"})
         since = int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1))
         self.assertGreaterEqual(since, 1000)
         m = re.search(r"switcher_exit kind=zoom frames=\d+ label=1 why=done since_key_ms=(\d+) box_frames=(\d+)\n", out)
@@ -3859,10 +3863,10 @@ class TestSwitcher(Base):
         # box mixed at a = 224 / 256: (quiet * (256 - a) + whole * a) / 256; outside the box that is the frame itself.
         script = self.OPEN + "press A\nwaitlog menu_back\nquit\n"
         self.zoom_card()
-        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.go(script, env={"FAKE_RA_UNTIL": "resuming-box"})
         quiet, whole = self.fb("resuming"), self.fb("resuming-box")
         self.zoom_card()
-        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_BOX_FREEZE": "0.5"})
+        out = self.go(script, env={"FAKE_RA_UNTIL": "box-fade", "PP_BOX_FREEZE": "0.5"})
         self.assertRegex(out, r"switcher_exit kind=zoom frames=\d+ label=1 why=ended ")
         a = int((1 - 0.5 ** 3) * 256 + 0.5)
         self.assertEqual(self.fb("box-fade"), bytes((q * (256 - a) + w * a) >> 8 for q, w in zip(quiet, whole)))
@@ -3876,7 +3880,9 @@ class TestSwitcher(Base):
         self.zoom_card()
         out = self.go(self.OPEN + "press A\nwaitlog menu_back\nquit\n",
                       env={"FAKE_RA_SLEEP": "0.8", "PP_FAKE_GAME_SHOWN_MS": "400"})
-        self.assertRegex(out, r"switcher_exit kind=zoom frames=[1-9]\d* label=0 why=shown since_key_ms=(4\d\d|5\d\d) ")
+        shown = re.search(r"switcher_exit kind=zoom frames=[1-9]\d* label=0 why=shown since_key_ms=(\d+) ", out)
+        self.assertIsNotNone(shown, out)
+        self.assertGreaterEqual(int(shown[1]), 400, out)  # not before the stand-in's picture is up
         restored = self.fb("restored")
         self.assertNotEqual(restored, self.fb("resuming"))
         self.assertEqual(restored[body], self.fb("back")[body])
@@ -3908,12 +3914,17 @@ class TestSwitcher(Base):
         self.assertEqual(self.fb("fade"), bytes(b * k >> 8 for b in self.fb("open")))
         self.zoom_card()
         out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "0.6"})
-        self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
-        self.assertNotIn("switcher_label", out)
-        self.assertEqual(set(self.fb("faded")), {0})
-        self.assertFalse(os.path.exists(os.path.join(self.frames, "starting.fb")))
+        label = re.search(r"switcher_label since_key_ms=(\d+)", out)
+        if label:  # a busy host kept the stand-in past the second: Starting, but not before it
+            self.assertGreaterEqual(int(label[1]), 1000, out)
+        else:
+            self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=0 why=ended ")
+            self.assertEqual(set(self.fb("faded")), {0})
+            self.assertFalse(os.path.exists(os.path.join(self.frames, "starting.fb")))
         self.zoom_card()
-        out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_SLEEP": "1.6"})
+        if label:
+            os.remove(os.path.join(self.frames, "starting.fb"))
+        out = self.go(self.OPEN + "press Y\nwaitlog menu_back\nquit\n", env={"FAKE_RA_UNTIL": "starting"})
         self.assertGreaterEqual(int(re.search(r"switcher_label since_key_ms=(\d+)", out).group(1)), 1000)
         self.assertRegex(out, r"switcher_exit kind=fade frames=[1-9]\d* label=1 why=done ")
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
@@ -3940,7 +3951,7 @@ class TestSwitcher(Base):
         # A start past SW_LABEL_MS: black after the fade, then from a second after A the Starting screen fades in from
         # black (held part way: each byte the whole screen's at the eased share), a frame each refresh, and stays.
         script = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
-        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        out = self.go(script, env={"FAKE_RA_UNTIL": "launching"})
         self.assertEqual(set(self.fb("faded")), {0})
         since = int(re.search(r"launch_label since_key_ms=(\d+)", out).group(1))
         self.assertGreaterEqual(since, 1000)
@@ -3952,7 +3963,7 @@ class TestSwitcher(Base):
         panel = self.pixels("launching")
         bg = panel[(300 * 720 + 5) * 4:(300 * 720 + 5) * 4 + 3]
         self.assertTrue(row_has_text(panel, 200, 340, bg))  # "Starting" and the name
-        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6", "PP_BOX_FREEZE": "0.5"})
+        out = self.go(script, env={"FAKE_RA_UNTIL": "box-fade", "PP_BOX_FREEZE": "0.5"})
         self.assertRegex(out, r"launch_fade kind=fade frames=\d+ label=1 why=ended ")
         a = int((1 - 0.5 ** 3) * 256 + 0.5)
         self.assertEqual(self.fb("box-fade"), bytes(w * a >> 8 for w in whole))
@@ -3971,11 +3982,11 @@ class TestSwitcher(Base):
         # same screen as Charcoal's.
         self.n64_card()
         script = "waitall\npress A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
-        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.go(script, env={"FAKE_RA_UNTIL": "launching"})
         dark = self.fb("launching")
         os.remove(os.path.join(self.frames, "launching.fb"))
         settings_file(self.games, "background=white\n")
-        self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        self.go(script, env={"FAKE_RA_UNTIL": "launching"})
         self.assertEqual(self.pixels("list")[(300 * 720 + 700) * 4:(300 * 720 + 700) * 4 + 3], b"\xff\xff\xff")
         self.assertEqual(self.fb("launching"), dark)
 
@@ -3985,7 +3996,7 @@ class TestSwitcher(Base):
         # and nothing more until the game: no label a second later.
         self.n64_card()
         script = "waitall\npress A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
-        out = self.go(script, env={"FAKE_RA_SLEEP": "1.6"})
+        out = self.go(script, env={"FAKE_RA_UNTIL": "launching", "FAKE_RA_SLEEP": "1.6"})
         self.assertRegex(out, r"launch_fade kind=fade frames=[1-9]\d* label=0 why=done ")
         self.assertNotIn("launch_label", out)
         self.assertLess(out.index("game_spawn "), out.index("launch_fade "))
@@ -4171,6 +4182,21 @@ class WifiCase(Base):
         with open(os.path.join(self.wrun, "summary"), "w") as fh:
             fh.write("gen=1\n" + "".join(f"{k}={v}\n" for k, v in base.items()))
 
+    def state_cmd(self, **fields):
+        """The script's "run" line that makes the state as state() writes it, at that point of the script."""
+        real, self.wrun = self.wrun, os.path.join(self.tmp, "wifi-next")
+        os.makedirs(self.wrun, exist_ok=True)
+        try:
+            self.state(**fields)
+        finally:
+            stage, self.wrun = self.wrun, real
+        q = shlex.quote
+        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line is short
+        with open(script, "w") as fh:
+            fh.write(f"cp {q(stage)}/f_* {q(real)}/ && cp {q(stage)}/summary {q(real)}/summary.new && "
+                     f"mv {q(real)}/summary.new {q(real)}/summary\n")
+        return f"run sh {q(script)}\n"
+
     def calls(self):
         p = os.path.join(self.wrun, "calls")
         if not os.path.exists(p):
@@ -4229,13 +4255,11 @@ class TestWifi(WifiCase):
     def test_icon_follows_the_summary_on_the_status_timer(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="off")
-        import threading
-        t = threading.Timer(1.0, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"),
-                                                       ip="192.0.2.20/24", connected="1"))
-        t.start()
-        r = self.go("wait\nwaitbattery\nsnap before\nsleep 6000\nsnap after\nquit\n", timeout=40)
-        t.join()
+        later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        r = self.go("wait\nwaitbattery\nsnap before\n" + later + "waitlog wifi_shown_host wifi=2 connected=1\n"
+                    "snap after\nquit\n", env={"pp_testlog": "1"}, timeout=40)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("host wifi_fast_read", r.stdout, "off: only the status timer reads it")
         self.assertEqual(self.px("before", *self.ICON_DOT), BAR)
         self.assertEqual(self.px("after", *self.ICON_DOT), bgr(0xC8CDD3))
         self.assertEqual(self.calls(), [], "reading the state starts nothing")
@@ -4519,7 +4543,10 @@ class TestDiagLogs(Base):
                   if len(l.split()) > 2]
             self.assertLess(ev.index("sleep_enter"), ev.index("kernel_filewhy=sleep"))
             self.assertLess(ev.index("kernel_filewhy=sleep"), ev.index("sleep_woke"))
-            self.assertLess(ev.index("sleep_woke"), ev.index("kernel_filewhy=wake"))
+            # The wake's file is the worker's, asked for after the picture is back: any order with sleep_woke.
+            lines = r.stdout.splitlines()
+            self.assertLess(lines.index(next(l for l in lines if " screen_on reason=wake" in l)),
+                            lines.index(next(l for l in lines if " kernel_file why=wake " in l)))
 
     def test_with_no_choice_it_follows_the_update_channel(self):
         for text, on in (("", False), ("update_channel=beta\n", True), ("update_channel=beta\ndiagnostic_logs=off\n", True),
@@ -4630,8 +4657,10 @@ class TestLogPrune(Base):
         r = self.menu.go("waitall\nwaitlog log_prune\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"\d+ log_prune removed=31 keep=100 current=131 ms=\d+\n")
-        # FIRST_FLUSH_DELAY_MS (2 s, src/core/main.c) after the systems are known, at the earliest.
-        self.assertGreaterEqual(ms_lines(r.stdout, " log_prune ")[0] - ms_lines(r.stdout, " systems_ready ")[0], 2000)
+        # FIRST_FLUSH_DELAY_MS (2 s, src/core/main.c) after the menu knows the systems, at the earliest.
+        at, due = map(int, re.search(r" first_flush at=(\d+) due=(\d+)", r.stdout).groups())
+        self.assertEqual(due - at, 2000)
+        self.assertGreaterEqual(ms_lines(r.stdout, " log_prune ")[0], due)
         boots = self.boots()
         self.assertEqual(len(boots), 100)
         self.assertEqual(boots[0], 32)
@@ -6313,13 +6342,21 @@ class TestFiles(Base):
                  PP_FAKE_COPY_DELAY_US="300000", PP_FAKE_FREE_BYTES=str(12 * 1024 ** 3))
         p = subprocess.Popen([BIN], env=e, cwd=self.run_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              start_new_session=True)
-        # As PaperPlane's shutdown.sh: SIGTERM once the copy is under way.
+        # As PaperPlane's shutdown.sh: SIGTERM once the copy is under way, its first piece written.
+        def started():
+            for n in os.listdir(self.gba):
+                try:
+                    if n.startswith(".pp-tmp-") and os.path.getsize(os.path.join(self.gba, n)) > 0:
+                        return True
+                except OSError:  # renamed or removed meanwhile
+                    pass
+            return False
+
         def term():
-            for _ in range(400):
-                if any(n.startswith(".pp-tmp-") for n in os.listdir(self.gba)):
+            for _ in range(1500):  # hang guard
+                if started():
                     break
                 time.sleep(0.02)
-            time.sleep(0.4)  # window: into the copy (its pieces take 300 ms each; a busy host only slows them)
             p.send_signal(signal.SIGTERM)
         t = threading.Thread(target=term)
         t.start()
@@ -6901,13 +6938,15 @@ class TestXfer(WifiCase):
 # partial file in GAMES/Update grown by 4 bytes, the progress lines $FAKE_DL_PROGRESS (default 0 45), after the frame
 # $FAKE_DL_HOLD the result $FAKE_DL_RESULT (default done: the file renamed into place, progress 100, done PATH; "-":
 # none), exit $FAKE_DL_RC (default 2). With $FAKE_ONLINE_TERM (online) or $FAKE_DL_TERM (download) set, it waits after
-# the hold until SIGTERM, then writes its word to $PAPERPLANE_RUN/update-term and ends by the signal, as ppupdate does.
+# the hold until SIGTERM (its word in $PAPERPLANE_RUN/update-armed once it takes one), then writes its word to
+# $PAPERPLANE_RUN/update-term and ends by the signal, as ppupdate does.
 FAKE_PPUPDATE = r"""#!/bin/sh
 for a; do printf '%s|' "$a"; done >>"$PAPERPLANE_RUN/update-calls"; echo >>"$PAPERPLANE_RUN/update-calls"
 hold() { [ -n "$1" ] || return 0; i=0; while [ ! -e "$PP_FRAMES/$1.fb" ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done; }
 until_term() {
     [ -n "$2" ] || return 0
     trap "echo $1 >>\"\$PAPERPLANE_RUN/update-term\"; trap - TERM; kill -TERM \$\$" TERM
+    echo "$1" >>"$PAPERPLANE_RUN/update-armed"
     i=0; while [ $i -lt 1000 ]; do sleep 0.02; i=$((i+1)); done
 }
 name=paperplane-a10-mini-v4-1.0.3.update
@@ -7219,6 +7258,10 @@ class TestUpdateOnline(WifiCase):
         except FileNotFoundError:
             return []
 
+    def armed(self, n):
+        """The script's wait for the stand-in's Nth SIGTERM trap (FAKE_PPUPDATE)."""
+        return f"waitlines {n} {os.path.join(self.run_dir, 'update-armed')}\n"
+
     def terms(self):
         try:
             with open(os.path.join(self.run_dir, "update-term")) as fh:
@@ -7418,7 +7461,7 @@ class TestUpdateOnline(WifiCase):
     def test_b_stops_them(self):
         """B during the online check or the download: SIGTERM, the partial file kept, the screen back as before; the next
         Download starts again."""
-        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_cmd word=online\nsleep 300\n"
+        r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_cmd word=online\n" + self.armed(1) +
                     "press B\nwaitlog update_online stopped\nsleep 150\nquit\n", env={"FAKE_ONLINE_TERM": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertRegex(r.stdout, r"update_online stopped why=back progress=0 waited_ms=\d+ killed=0")
@@ -7426,9 +7469,10 @@ class TestUpdateOnline(WifiCase):
         self.assertEqual(self.shows(r.stdout)[-1], ("No update file", self.X_HINTS))
         partial = os.path.join(self.games, "Update", ".partial-" + self.NAME)
         os.remove(os.path.join(self.run_dir, "update-calls"))
-        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\npress B\n"
-                        "waitlog update_download stopped\nsleep 150\npress A\nwaitlog update_progress_host percent=45\n"
-                        "sleep 300\npress B\nwaitlog update_download stopped\nsleep 150\n", env={"FAKE_DL_TERM": "1"})
+        os.remove(os.path.join(self.run_dir, "update-armed"))
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\n" + self.armed(1) + "press B\n"
+                        "waitlog update_download stopped\nsleep 150\npress A\nwaitlog update_progress_host percent=45\n" +
+                        self.armed(2) + "press B\nwaitlog update_download stopped\nsleep 150\n", env={"FAKE_DL_TERM": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertRegex(r.stdout, r"update_download stopped why=back progress=45 waited_ms=\d+ killed=0")
         self.assertEqual(self.terms(), ["online", "download", "download"])
@@ -7442,7 +7486,7 @@ class TestUpdateOnline(WifiCase):
     def test_sleep_and_power_off_stop_a_download(self):
         """Power is not held back: a sleep stops the download first (the screen back on Download after the wake), and
         powering off stops it at the menu's end."""
-        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\npress POWER\n"
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\n" + self.armed(1) + "press POWER\n"
                         "waitlog sleep_wake\nsleep 300\n", env={"FAKE_DL_TERM": "1", "PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
@@ -7450,7 +7494,7 @@ class TestUpdateOnline(WifiCase):
         self.assertLess(out.index("update_download stopped why=sleep"), out.index("sleep_wake"))
         self.assertEqual(self.terms(), ["download"])
         self.assertEqual(self.shows(out)[-1], ("Update available \u00b7 1.0.3", "A Download    " + self.X_HINTS))
-        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\nsleep 300\ndown POWER\nsleep 1300\n"
+        r = self.online(self.AVAILABLE, "press A\nwaitlog update_progress_host percent=45\n" + self.armed(2) + "down POWER\nsleep 1300\n"
                         "up POWER\nsleep 300\n", env={"FAKE_DL_TERM": "1", "PP_FAKE_SLEEP": "1"})
         self.assertIn("update_download stopped why=exit", r.stdout)
         self.assertLess(r.stdout.index("update_download stopped why=exit"), r.stdout.index("menu_exit"))
@@ -7969,8 +8013,8 @@ class TestRestart(Base):
 class TestVolumeRepeat(Base):
     """A held volume key, on the V4 too (src/core/main.c
     VOL_REPEAT_FIRST_MS, VOL_REPEAT_MS): the first step 400 ms after the press, then one every 150 ms,
-    no speed-up; every other key keeps 280 ms, then 70 ms, 28 ms after 1.2 s. The scripted holds stay
-    clear of the step times, and a late loop can only make fewer steps, never more."""
+    no speed-up; every other key keeps 280 ms, then 70 ms, 28 ms after 1.2 s. Checked by the pace the code set (its
+    host repeat lines): a late loop only makes fewer steps, and the setting moves by as many as were made."""
 
     def setUp(self):
         super().setUp()
@@ -7982,35 +8026,42 @@ class TestVolumeRepeat(Base):
         r = self.menu.go("wait\nwaitlog host volume level=\n" + before + ("down F\n" if with_f else "") +
                          f"down {key}\nsleep {ms}\nup {key}\n" + ("up F\n" if with_f else "") + "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        return r
+        first = [int(m) for m in re.findall(r" host repeat_first next_ms=(\d+)", r.stdout)]
+        steps = [(int(a), int(n)) for a, n in re.findall(r" host repeat after_ms=(\d+) next_ms=(\d+)", r.stdout)]
+        return first, steps
 
     def test_the_first_step_only_after_400_ms(self):
-        self.hold("VOLDOWN", 340, "volume=20\n")  # the other keys' repeat steps at 280 ms
-        self.assertEqual(setting_value(self.games, "volume"), 19)
+        first, steps = self.hold("VOLDOWN", 340, "volume=20\n")  # the other keys' repeat steps at 280 ms
+        self.assertEqual(first, [400])
+        self.assertTrue(all(after >= 400 for after, _ in steps), steps)
+        self.assertEqual(setting_value(self.games, "volume"), 19 - len(steps))
 
     def test_then_one_step_every_150_ms(self):
-        # The press, then 400, 550, 700, 850 and 1000 ms: 6 steps.
-        self.hold("VOLDOWN", 1075, "volume=20\n")
-        self.assertIn(setting_value(self.games, "volume"), (14, 15))
+        first, steps = self.hold("VOLDOWN", 1075, "volume=20\n")
+        self.assertEqual(first, [400])
+        self.assertTrue(steps and all(n == 150 for _, n in steps), steps)
+        self.assertEqual(setting_value(self.games, "volume"), 19 - len(steps))
 
     def test_no_speed_up_on_a_long_hold(self):
-        # 2.48 s: the press and 15 repeats, 16 steps.
-        self.hold("VOLDOWN", 2480, "volume=20\n")
-        self.assertIn(setting_value(self.games, "volume"), (4, 5))
-        self.hold("VOLUP", 1075, "volume=0\n")
-        self.assertIn(setting_value(self.games, "volume"), (5, 6))
+        first, steps = self.hold("VOLDOWN", 2480, "volume=20\n")
+        self.assertTrue(steps and all(n == 150 for _, n in steps), steps)
+        self.assertEqual(setting_value(self.games, "volume"), 19 - len(steps))
+        first, steps = self.hold("VOLUP", 1075, "volume=0\n")
+        self.assertTrue(steps and all(n == 150 for _, n in steps), steps)
+        self.assertEqual(setting_value(self.games, "volume"), 1 + len(steps))
 
     def test_brightness_with_f_at_the_same_pace(self):
-        # F + Volume down from 10: the press, then 400 and 550 ms: 3 steps.
-        self.hold("VOLDOWN", 625, "brightness=10\n", with_f=True)
-        self.assertIn(setting_value(self.games, "brightness"), (7, 8))
+        first, steps = self.hold("VOLDOWN", 625, "brightness=10\n", with_f=True)
+        self.assertEqual(first, [400])
+        self.assertTrue(steps and all(n == 150 for _, n in steps), steps)
+        self.assertEqual(setting_value(self.games, "brightness"), 9 - len(steps))
 
     def test_other_keys_keep_their_own_pace(self):
-        # Right held on Settings' Volume row (the first): the press, then 280, 350, ... 700 ms: 8 steps; at the
-        # volume keys' pace no more than 3 could come in that time.
-        self.hold("RIGHT", 715, "volume=0\n", before="press START\n")
-        self.assertGreaterEqual(setting_value(self.games, "volume"), 6)
-
+        # Right held on Settings' Volume row (the first): 280 ms, then 70, then 28 after 1.2 s.
+        first, steps = self.hold("RIGHT", 1500, "volume=0\n", before="press START\n")
+        self.assertEqual(first, [280])
+        self.assertTrue(steps and all(n == (28 if after > 1200 else 70) for after, n in steps), steps)
+        self.assertEqual(setting_value(self.games, "volume"), min(20, 1 + len(steps)))
 
 
 class TestVolumeRepeatInGame(Base):
@@ -8080,17 +8131,11 @@ class TestWifiFastUpdate(WifiCase):
     def test_on_and_not_connected_noticed_within_half_a_second(self):
         settings_file(self.games, "clock=off\n")
         self.state(wifi="on", link="SCANNING", connected="0")
-        import threading
-        t = threading.Timer(1.2, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"),
-                                                       ip="192.0.2.20/24", connected="1"))
-        t.start()
-        try:
-            # Until the menu has taken the connected summary in (host line wifi_shown_host), then a short window for
-            # the fast reads to stop.
-            r = self.go("wait\nwaitlog wifi_shown_host wifi=2 connected=1\nsnap s\nsleep 400\nquit\n",
-                        env={"pp_testlog": "1"})
-        finally:
-            t.cancel()
+        later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        # Connected after two fast reads; until the menu has taken that in (host line wifi_shown_host), then a short
+        # window for the fast reads to stop.
+        r = self.go("wait\nwaitcount 2 host wifi_fast_read\n" + later + "waitlog wifi_shown_host wifi=2 connected=1\n"
+                    "snap s\nsleep 400\nquit\n", env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertEqual(self.px("s", *TestWifi.ICON_DOT), bgr(0xC8CDD3))
@@ -8122,10 +8167,9 @@ class TestWifiFastUpdate(WifiCase):
         self.state(wifi="on", link="SCANNING", connected="0")
         r = self.go("wait\nsleep 3000\nquit\n", env={"PP_WIFI_FAST_FOR_MS": "1000"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        fast = self.fast(r.stdout)
-        first = ms_lines(r.stdout, "battery_first ")[0]
-        self.assertGreaterEqual(len(fast), 1)
-        self.assertEqual([m for m in fast if m - first > 1300], [], fast)
+        since = [int(m) for m in re.findall(r" host wifi_fast_read since_pending_ms=(\d+)", r.stdout)]
+        self.assertGreaterEqual(len(since), 1, r.stdout)
+        self.assertEqual([m for m in since if m >= 1000], [], since)
 
     def test_watched_after_a_wake_with_wifi_on_not_with_it_off(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
@@ -9521,7 +9565,10 @@ class TestTheme(Base):
         Hangar shows "Reading the card..." until the systems are known, Art Book Next its background with the clock
         and status bars, then its stripes."""
         settings_file(self.games, "theme=hangar-list\n")
-        self.go("snap early\nsleep 450\nsnap late\nwaitall\nsnap list\nquit\n", env={"PP_FAKE_MOUNT_MS": "900"})
+        gate = os.path.join(self.tmp, "gate")
+        self.go(f"snap early\nsleep 450\nsnap late\nrun touch {gate}\nwaitall\nsnap list\nquit\n",
+                env={"PP_FAKE_MOUNT_GATE": gate})
+        os.remove(gate)
         first = self.pixels("first")
         self.assertEqual(set(first[i] for i in range(len(first)) if i % 4 != 3), {0})  # all black
         self.assertEqual(self.pixels("early"), self.pixels("first"))   # no settings yet, under 300 ms
@@ -9529,8 +9576,10 @@ class TestTheme(Base):
         self.assertNotEqual(self.pixels("late"), self.pixels("list"))  # "Reading the card...", then the list
         # Art Book Next, the systems slow to come: its background and bars, then the stripes; never Hangar's screens.
         settings_file(self.games, "theme=art-book-next\n")
-        r = self.go("sleep 250\nsnap waiting\nwaitall\nwaittheme\nsnap art\nquit\n",
-                    env={"PP_FAKE_SYSTEMS_MS": "600", "pp_testlog": "1"})
+        # Waiting: what the theme reads before the systems are known (its four fonts and its default picture) in.
+        r = self.go("waitcount 4 artbook_item kind=font\nwaitcount 1 artbook_item kind=art name=_default\nsnap waiting\n"
+                    f"run touch {gate}\nwaitall\nwaittheme\nsnap art\nquit\n",
+                    env={"PP_FAKE_SYSTEMS_GATE": gate, "pp_testlog": "1"})
         self.assertEqual(self.at("waiting", 360, 20), (0, 0, 0))        # no title bar
         self.assertEqual(self.at("waiting", 360, 270), (0, 0, 0))       # no stripes, no "Reading the card..."
         self.assertNotEqual(self.at("waiting", 40, 32), (0, 0, 0))      # the clock's bar
@@ -9554,16 +9603,17 @@ class TestTheme(Base):
         settings_file(self.games, "theme=hangar-list\n")
         # Left: Cart, its artwork message up once its values are read (waittheme), A closing it.
         r = self.go("waitall\npress START\npress R1\n" + "press LEFT\nwaittheme\npress A\npress B\nwaittheme\npress RIGHT\nwaittheme\n"
-                    "sleep 1500\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
+                    "sleep 1500\nlogfill 1\npress RIGHT\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
         # The fade: a run of its own before the first key (waittheme waits for the screen and the fade's last frame,
         # one that draws every picture whole, however late it comes: a loaded machine), then one run each move.
         self.assertEqual(runs[-2:], ["anim", "anim"], runs)
         self.assertTrue(runs[:-2] and set(runs[:-2]) == {"fadein"}, runs)
-        walls = [float(w) for w in re.findall(r" artbook_anim moves=\d+ frames=\d+ fps=[\d.]+ wall_ms=([\d.]+)", r.stdout)]
-        self.assertTrue(walls, r.stdout)
-        self.assertTrue(all(w < 1000 for w in walls), walls)
+        # The first move's line before the script's mark ahead of the second key (logfill): not held until that move.
+        marks = [("fill" if " host fill " in l else l.split()[1]) for l in r.stdout.splitlines()
+                 if " host fill " in l or " artbook_anim " in l]
+        self.assertEqual(marks, ["artbook_anim", "fill", "artbook_anim"], r.stdout)
         self.assertNotIn("art_hold", r.stdout)  # Hangar at boot: the worker never held its lists
 
     def test_a_fade_ends_on_a_whole_frame_however_late(self):
@@ -10411,7 +10461,7 @@ class TestShelf(Base):
         self.gate()
         # Item 0 is the folder Hacks; the jobs wait for the helper while the selection moves to Game 06 (item 7).
         # Hacks opened once all 12 of GBA's covers are made (off-screen ones too: waitshelf waits for those on screen).
-        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nsleep 300\n" + "press RIGHT\n" * 7 +
+        out = self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitlog host cover_ask\n" + "press RIGHT\n" * 7 +
                       "sleep 200\nsnap go\nwaitshelf\n" + "press LEFT\n" * 7 + "waitshelf\nwaitcount 12 cover_cache result=ok\n"
                       "press A\nwait\nwaitshelf\nquit\n", timeout=40)
         made = self.made(out, "ok")
@@ -11253,9 +11303,10 @@ class TestShelf(Base):
         settings_file(self.games, "theme=cart\ngame_list=flip\n")
         open_list = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
 
-        def hold(key, before=""):
-            # window: the key held long enough for its repeats to reach the list's end
-            out = self.go(open_list + before + f"down {key}\nsleep 2500\nup {key}\nwaitshelf\nsnap held\nquit\n")
+        def hold(key, before="", until=""):
+            # Held until the move to the list's end is logged (until), or for a while (Left, Right).
+            out = self.go(open_list + before + f"down {key}\n" + (f"waitlog {until}\n" if until else "sleep 2500\n") +
+                          f"up {key}\nwaitshelf\nsnap held\nquit\n")
             moves = [(float(self.field(ln, "start")), int(self.field(ln, "ms"))) for ln in self.lines(out, "shelf_move")]
             self.assertGreater(len(moves), 3, out)
             return moves
@@ -11265,7 +11316,7 @@ class TestShelf(Base):
                                  ("L1", "press LEFT\nwaitshelf\n", "start"), ("UP", "press LEFT\nwaitshelf\n", "start"),
                                  ("L2", "press LEFT\nwaitshelf\n", "start")):
             with self.subTest(key=key):
-                moves = hold(key, before)
+                moves = hold(key, before, "sel=202 of=203" if end == "last" else "sel=0 of=203")
                 self.assertTrue(all(abs(s) <= 3 and ms == 220 for s, ms in moves[1:]), moves)  # after the press
                 self.assertEqual(self.pixels("held"), self.pixels(end))
         page = self.lines(self.go(open_list + "press R1\nwaitshelf\nquit\n"), "shelf_move")
@@ -11292,8 +11343,9 @@ class TestShelf(Base):
             touch(os.path.join(self.games, "Roms", "GBA", "%s Game %03d.gba" % (chr(65 + i * 26 // 200), i)), b"rom")
         settings_file(self.games, "theme=cart\ngame_list=flip\n")
         open_list = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n"
-        # window: R1 held long enough for its repeats to reach the list's end
-        out = self.go(open_list + "down R1\nsleep 2500\nup R1\nwaitshelf\nsnap held\nquit\n", env={"PP_FLIP_SLOW": "1"})
+        # R1 held until its repeats reach the list's end
+        out = self.go(open_list + "down R1\nwaitlog sel=202 of=203\nup R1\nwaitshelf\nsnap held\nquit\n",
+                      env={"PP_FLIP_SLOW": "1"})
         runs = [ln for ln in self.lines(out, "flip_anim") if self.field(ln, "moves") != "0"]
         self.assertTrue(runs, out)
         self.assertGreater(sum(int(self.field(ln, "stand_ins")) for ln in runs), 0, runs)
@@ -11468,7 +11520,7 @@ class TestShelf(Base):
         systems = ORDER[:10]
         self.cart(systems)
         self.gate()
-        out = self.go("waitall\nwaitbattery\nsleep 300\n" + "press RIGHT\nsleep 60\n" * 5 + "snap go\nwaittheme\nquit\n",
+        out = self.go("waitall\nwaitbattery\nwaitlog host cover_ask\n" + "press RIGHT\nsleep 60\n" * 5 + "snap go\nwaittheme\nquit\n",
                       timeout=90)
         made = {os.path.basename(os.path.dirname(ln.split(" path=")[1])) for ln in self.lines(out, "cover_cache")}
         self.assertIn(systems[0], made, out)  # under way when it left

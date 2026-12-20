@@ -355,10 +355,13 @@ static int wifi_fast(uint64_t now)
 	return g_wifi_pending_since && now - g_wifi_pending_since < fast_for_ms();
 }
 
-static void wifi_fast_read(void)
+static void wifi_fast_read(long long since_pending_ms)
 {
 #ifdef PP_HOST
-	pp_log("host wifi_fast_read");
+	/* When the read was decided, from the pending start: the time the fast window bounds, not when the read ran. */
+	pp_log("host wifi_fast_read since_pending_ms=%lld", since_pending_ms);
+#else
+	(void)since_pending_ms;
 #endif
 	if (pp_wifi_status_poll() && g_wake >= 0) {
 		char c = 1;
@@ -381,18 +384,19 @@ static void wifi_wait(void)
 			g_wifi_watch_until = now + STATUS_WIFI_WATCH_MS;
 			g_wifi_pending_since = 0; /* the 30 s start again from what comes now */
 			pthread_mutex_unlock(&g_m);
-			wifi_fast_read();
+			wifi_fast_read(-1);
 			pthread_mutex_lock(&g_m);
 			continue;
 		}
 		uint64_t until = next;
 		if (pp_wifi_available() && wifi_fast(now) && now + STATUS_WIFI_FAST_MS < next) until = now + STATUS_WIFI_FAST_MS;
+		const long long since = g_wifi_pending_since ? (long long)(now - g_wifi_pending_since) : -1;
 		struct timespec ts;
 		pp_cond_deadline(&ts, (int)(until - now));
 		int r = pthread_cond_timedwait(&g_cv, &g_m, &ts);
 		if (r == ETIMEDOUT && until < next && !g_paused && !g_wifi_watch) {
 			pthread_mutex_unlock(&g_m);
-			wifi_fast_read();
+			wifi_fast_read(since);
 			pthread_mutex_lock(&g_m);
 		}
 	}

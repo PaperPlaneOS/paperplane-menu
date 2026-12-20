@@ -4385,6 +4385,9 @@ static void handle_key(const struct pp_key_event *e)
 			g_repeat_btn = e->btn;
 			g_repeat_since = pp_now_ms();
 			g_repeat_next = g_repeat_since + (vol_key(e->btn) ? VOL_REPEAT_FIRST_MS : REPEAT_FIRST_MS);
+#ifdef PP_HOST
+			pp_log("host repeat_first next_ms=%llu", (unsigned long long)(g_repeat_next - g_repeat_since));
+#endif
 		}
 	} else if (itest) {
 		pp_itest_key(e->btn, 0, pp_now_ms());
@@ -4805,6 +4808,10 @@ int main(void)
 			systems_seen = 1;
 			dirty = 1;
 			g_flush_due = pp_now_ms() + FIRST_FLUSH_DELAY_MS;
+#ifdef PP_HOST
+			pp_log_event("first_flush", "at=%llu due=%llu", (unsigned long long)(g_flush_due - FIRST_FLUSH_DELAY_MS),
+			             (unsigned long long)g_flush_due); /* host tests time the first flush from here */
+#endif
 			pp_bt_boot(); /* Bluetooth left on at the last power-off: on again, in the background (bt.h) */
 			/* PPSSPP's controls with RetroArch's hotkeys (hotkeys.h), in the background: a file from before (an earlier
 			 * image's, or one a power cut left behind) never brings stale hotkeys back into RetroArch's. */
@@ -4869,6 +4876,9 @@ int main(void)
 			if (vol_key(g_repeat_btn)) g_repeat_next = now + VOL_REPEAT_MS;
 			else g_repeat_next = now + (now - g_repeat_since > REPEAT_FAST_AFTER_MS ? REPEAT_FAST_MS : REPEAT_MS);
 #ifdef PP_HOST
+			/* The pace as set, for host tests: a busy host only makes fewer steps. */
+			pp_log("host repeat after_ms=%llu next_ms=%llu", (unsigned long long)(now - g_repeat_since),
+			       (unsigned long long)(g_repeat_next - now));
 			now = pp_fake_timers_now(now, 0);
 #endif
 			dirty = 1;

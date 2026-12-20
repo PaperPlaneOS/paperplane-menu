@@ -648,5 +648,8 @@ int pp_media_cover_ask(int id, int w, int h, const char *fit, const char *anchor
 	          : say("C %d %d %d %s %s %d %d\t%s\t%s", id, w, h, fit, anchor, alpha ? 1 : 0, radius, src, dst)) < 0)
 		return -1;
 	g_cover_id = id;
+#ifdef PP_HOST
+	pp_log("host cover_ask %s", src); /* a job under way, for scripts to wait on */
+#endif
 	return 0;
 }

@@ -26,7 +26,8 @@ int pp_cmdline_word(const char *name, char *out, size_t len)
 int pp_mount_games(const char *games_root)
 {
 	pp_log("host mount %s", games_root);
-	if (getenv("PP_FAKE_MOUNT_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_MOUNT_MS")) * 1000); /* a slow card (host tests) */
+	const char *gate = getenv("PP_FAKE_MOUNT_GATE"); /* a slow card: in once the script makes this file */
+	while (gate && access(gate, F_OK) != 0) usleep(5000);
 	return getenv("PP_FAKE_MOUNT_FAIL") ? -1 : 0;
 }
 int pp_rk3326_audio_setup(void)

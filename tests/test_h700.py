@@ -2423,6 +2423,19 @@ class WifiBase(Base):
             write(os.path.join(self.wrun, f"f_{k}"), v)
         write(os.path.join(self.wrun, "summary"), "gen=1\n" + "".join(f"{k}={v}\n" for k, v in base.items()))
 
+    def state_cmd(self, **fields):
+        """The script's "run" line that makes the state as state() writes it, at that point of the script."""
+        real, self.wrun = self.wrun, os.path.join(self.tmp, "wifi-next")
+        os.makedirs(self.wrun, exist_ok=True)
+        try:
+            self.state(**fields)
+        finally:
+            stage, self.wrun = self.wrun, real
+        script = os.path.join(self.tmp, "wifi-next.sh")  # a script line is short
+        write(script, f"cp '{stage}'/f_* '{real}'/ && cp '{stage}'/summary '{real}'/summary.new && "
+                      f"mv '{real}'/summary.new '{real}'/summary\n")
+        return f"run sh {script}\n"
+
     def wgo(self, script, env=None):
         e = dict(self.wenv)
         e.update(env or {})
@@ -2515,20 +2528,17 @@ class TestWifiIcon(WifiBase):
     reads; with pp_testlog=1 a wifi_icon line marks each change of the icon."""
 
     def fast_ms(self, out):
-        return [int(l.split()[0]) for l in out.splitlines() if l.endswith("note host wifi_fast_read")]
+        return [int(l.split()[0]) for l in out.splitlines() if " note host wifi_fast_read " in l]
 
     def ms_of(self, out, text):
         return int([l for l in out.splitlines() if text in l][0].split()[0])
 
     def test_on_and_not_connected_noticed_within_half_a_second(self):
         self.state(wifi="on", link="SCANNING", connected="0")
-        t = threading.Timer(1.2, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24",
-                                                     connected="1"))
-        t.start()
-        try:
-            r = self.wgo("wait\nsleep 3000\nquit\n", env={"pp_testlog": "1"})
-        finally:
-            t.cancel()
+        later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+        # Connected after two fast reads; then until the icon has changed, and a short window for the reads to stop.
+        r = self.wgo("wait\nwaitcount 2 host wifi_fast_read\n" + later + "waitlog wifi_icon icon=connected\nsleep 400\n"
+                     "quit\n", env={"pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertRegex(out, r"wifi_icon icon=connected fast=1 lag_ms=-?\d+\n")
@@ -2558,10 +2568,9 @@ class TestWifiIcon(WifiBase):
         self.state(wifi="on", link="SCANNING", connected="0")
         r = self.wgo("wait\nsleep 3000\nquit\n", env={"PP_WIFI_FAST_FOR_MS": "1000"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        fast = self.fast_ms(r.stdout)
-        first = self.ms_of(r.stdout, "battery_first ")
-        self.assertGreaterEqual(len(fast), 1)
-        self.assertEqual([m for m in fast if m - first > 1300], [], fast)
+        since = [int(m) for m in re.findall(r" host wifi_fast_read since_pending_ms=(\d+)", r.stdout)]
+        self.assertGreaterEqual(len(since), 1, r.stdout)
+        self.assertEqual([m for m in since if m >= 1000], [], since)
 
     def test_watched_after_a_wake_with_wifi_on_not_with_it_off(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
@@ -2605,13 +2614,8 @@ class TestWifiIcon(WifiBase):
         """Without pp_testlog (pp_hwtest or not) the fast reads are the same, and no wifi_icon line."""
         for env in ({"pp_testlog": None}, {"pp_testlog": None, "pp_hwtest": "1"}):
             self.state(wifi="on", link="SCANNING", connected="0")
-            t = threading.Timer(1.2, lambda: self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65",
-                                                         ip="192.0.2.20/24", connected="1"))
-            t.start()
-            try:
-                r = self.wgo("wait\nsleep 3000\nquit\n", env=env)
-            finally:
-                t.cancel()
+            later = self.state_cmd(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
+            r = self.wgo("wait\nwaitcount 2 host wifi_fast_read\n" + later + "sleep 1000\nquit\n", env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn("wifi_icon", r.stdout)
             self.assertGreaterEqual(len(self.fast_ms(r.stdout)), 2, env)
