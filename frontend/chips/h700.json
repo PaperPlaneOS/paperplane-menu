@@ -152,6 +152,21 @@
     ],
     "boxart_size": "300 x 392",
     "hotkey_name": "Menu",
+    "network_files": [
+      "PaperPlane/tailscale/                Tailscale's sign-in (Settings > Network > Tailscale).",
+      "PaperPlane/sync/                     Syncthing's settings, keys and database (Settings > Network > Syncthing)."
+    ],
+    "network_help": [
+      "",
+      "Tailscale and Syncthing: off until switched on in Settings > Network. They run while Wi-Fi is",
+      "connected and are paused during games.",
+      "  Tailscale: sign in with the QR code on Settings > Network > Tailscale, or put an auth key in",
+      "  PaperPlane/tailscale/authkey. Turn off key expiry for the handheld in Tailscale's admin console.",
+      "  SSH works over the tailnet.",
+      "  Syncthing: the web page's address is on Settings > Network > Syncthing > Web page; over",
+      "  Tailscale the tailnet address works too. User paperplane, password paperplane: change it on the",
+      "  web page. Folders a computer shares appear on Folders as New."
+    ],
     "lid_menu": [
       "  Close the lid: sleep. Open it to wake."
     ],
@@ -292,9 +307,12 @@
       }
     },
     "rg28xx": {
-      "comment": "The RG28XX: no lid and no sticks, as the RG34XX. Its panel is mounted turned: the menu and RetroArch draw a 640x480 screen and turn it by the panel's own orientation (nothing here).",
+      "comment": "The RG28XX: no lid and no sticks, as the RG34XX, and no Wi-Fi, so no Tailscale or Syncthing in its GAMES README. Its panel is mounted turned: the menu and RetroArch draw a 640x480 screen and turn it by the panel's own orientation (nothing here).",
       "like": "rg34xx",
-      "values": {}
+      "values": {
+        "network_files": [],
+        "network_help": []
+      }
     }
   }
 }

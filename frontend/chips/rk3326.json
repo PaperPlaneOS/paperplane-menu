@@ -88,6 +88,21 @@
     "asound_bt": [],
     "boxart_size": "300 x 416",
     "hotkey_name": "F",
+    "network_files": [
+      "PaperPlane/tailscale/                Tailscale's sign-in (Settings > Network > Tailscale).",
+      "PaperPlane/sync/                     Syncthing's settings, keys and database (Settings > Network > Syncthing)."
+    ],
+    "network_help": [
+      "",
+      "Tailscale and Syncthing: off until switched on in Settings > Network. They run while Wi-Fi is",
+      "connected and are paused during games.",
+      "  Tailscale: sign in with the QR code on Settings > Network > Tailscale, or put an auth key in",
+      "  PaperPlane/tailscale/authkey. Turn off key expiry for the handheld in Tailscale's admin console.",
+      "  SSH works over the tailnet.",
+      "  Syncthing: the web page's address is on Settings > Network > Syncthing > Web page; over",
+      "  Tailscale the tailnet address works too. User paperplane, password paperplane: change it on the",
+      "  web page. Folders a computer shares appear on Folders as New."
+    ],
     "lid_menu": [],
     "charger_menu": [
       "  On the charger it never sleeps: the screen only goes off. Unplugged after a Power tap,",

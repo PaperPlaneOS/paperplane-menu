@@ -7573,9 +7573,9 @@ class TestSystemLists(unittest.TestCase):
         self.assertNotIn("lid", "\n".join(rg34))
 
     def test_the_other_models_readmes(self):
-        """The RG35XX Plus, the RG40XX V, the RG35XX H, the RG35XX Pro and the RG28XX have no lid: the RG34XX's README. The
-        RG35XX SP and the RG34XX SP have a lid: the RG SP's. The RG CubeXX's is the RG34XX's with the picture size of
-        its 720x720 layout's box."""
+        """The RG35XX Plus, the RG40XX V, the RG35XX H and the RG35XX Pro have no lid: the RG34XX's README. The RG28XX's
+        is the RG34XX's without Tailscale and Syncthing (no Wi-Fi). The RG35XX SP and the RG34XX SP have a lid: the RG
+        SP's. The RG CubeXX's is the RG34XX's with the picture size of its 720x720 layout's box."""
         def text(device=None):
             with open(os.path.join(rendered("h700", device), "games-readme.txt")) as fh:
                 return fh.read()
@@ -7584,7 +7584,9 @@ class TestSystemLists(unittest.TestCase):
         self.assertEqual(text("rg40xxv"), rg34)
         self.assertEqual(text("rg35xx-h"), rg34)
         self.assertEqual(text("rg35xx-pro"), rg34)
-        self.assertEqual(text("rg28xx"), rg34)
+        no_wifi = re.sub(r"PaperPlane/tailscale/.*?(?=\n\nButtons in the menu:)\n", "", rg34, flags=re.S)
+        self.assertNotIn("Tailscale", no_wifi)
+        self.assertEqual(text("rg28xx"), no_wifi)
         self.assertEqual(text("rg35xx-sp"), text())
         self.assertEqual(text("rg34xx-sp"), text())
         self.assertEqual(text("rgcubexx"), rg34.replace("about 300 x 392 is ideal", "about 300 x 416 is ideal"))

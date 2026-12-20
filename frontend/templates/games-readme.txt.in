@@ -77,17 +77,8 @@ PaperPlane/core-options.cfg          Core options, written by RetroArch.
 PaperPlane/core-options-SGB.cfg      Super Game Boy's own options.
 PaperPlane/resume/                   The game to go back to at the next start. Safe to delete.
 PaperPlane/recent/                   Recent games: the list and each game's last frame. Safe to delete.
-PaperPlane/tailscale/                Tailscale's sign-in (Settings > Network > Tailscale).
-PaperPlane/sync/                     Syncthing's settings, keys and database (Settings > Network > Syncthing).
-
-Tailscale and Syncthing: off until switched on in Settings > Network. They run while Wi-Fi is
-connected and are paused during games.
-  Tailscale: sign in with the QR code on Settings > Network > Tailscale, or put an auth key in
-  PaperPlane/tailscale/authkey. Turn off key expiry for the handheld in Tailscale's admin console.
-  SSH works over the tailnet.
-  Syncthing: the web page's address is on Settings > Network > Syncthing > Web page; over
-  Tailscale the tailnet address works too. User paperplane, password paperplane: change it on the
-  web page. Folders a computer shares appear on Folders as New.
+@network_files@
+@network_help@
 
 Buttons in the menu:
   A open or play, B back, L/R a page, L2/R2 next letter. Start: Settings.
