@@ -10880,7 +10880,8 @@ class TestShelf(Base):
         self.cache_folder(folder, "GBA", 1577836800 - y, 0, files=0)  # the open system: never removed, however old
         with open(os.path.join(self.covers, "usage.txt"), "w") as fh:
             fh.write("".join(f"{b} {f}\n" for f, b in self.on_disk().items()))
-        out = self.go(self.open_system({"GBA"}, "GBA") + "sleep 1200\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"})
+        out = self.go(self.open_system({"GBA"}, "GBA") + "waitcount 4 cover_cache_limit\nquit\n",
+                      env={"PP_COVERS_LIMIT_MB": "1"})
         removed = [self.field(ln, "removed") for ln in self.lines(out, "cover_cache_limit")]
         self.assertEqual(removed, ["100x100-fill-centre", "110x110-fill-centre", "120x120-fill-centre",
                                    f"{folder}/SNES"])
@@ -10903,7 +10904,7 @@ class TestShelf(Base):
             fh.write("1048000 100x100-fill-centre\n")
         # GBA's cover made first (still under the limit); over it with NES's: GBA's folder (not in use now) is newer.
         out = self.go(self.open_system({"GBA", "NES"}, "GBA") + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n"
-                      "sleep 300\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"})
+                      "waitlog cover_cache_limit removed=100x100-fill-centre\nquit\n", env={"PP_COVERS_LIMIT_MB": "1"})
         gba = [p.split("/")[0] for p in self.made(out, "ok") if "/GBA/" in p][0]
         self.assertIn("removed=100x100-fill-centre", out)
         self.assertNotIn(f"removed={gba}", out)
