@@ -87,6 +87,8 @@ static FILE *g_f;
 static char g_line[256];
 static int g_have_line, g_quit;
 static uint64_t g_sleep_until;
+static uint64_t g_timers_now; /* the last loop pass's timers ran at this time (pp_fake_timers_ran) */
+static uint64_t g_ingame_until; /* an "ingame sleep" line's end */
 static int g_held[PP_BTN_ALL];
 static int g_pending_up;
 static enum pp_btn g_pending_btn;
@@ -331,7 +333,9 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		return 1;
 	}
 	if (g_sleep_until) {
-		if (pp_now_ms() < g_sleep_until) return 0;
+		/* Not before the timers have run at its end (pp_fake_timers_now): what falls due within the sleep has
+		 * happened, nothing due after it has, however late the loop came round. */
+		if (g_timers_now < g_sleep_until) return 0;
 		g_sleep_until = 0;
 	}
 	if (!fetch()) return 0;
@@ -576,18 +580,25 @@ static int game_up(void)
 	return 1;
 }
 
+uint64_t pp_fake_timers_now(uint64_t now, int ingame)
+{
+	const uint64_t until = ingame ? g_ingame_until : g_sleep_until;
+	return until && now > until ? until : now;
+}
+
+void pp_fake_timers_ran(uint64_t now) { g_timers_now = now; }
+
 int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 {
-	static uint64_t until;
 	g_game_read = 1;
-	if (until && pp_now_ms() < until) return 0;
-	until = 0;
+	if (g_ingame_until && g_timers_now < g_ingame_until) return 0; /* as pp_fake_next's sleep */
+	g_ingame_until = 0;
 	if (!fetch()) return 0;
 	char a[64] = "", b[64] = "", c[64] = "";
 	sscanf(g_line, "%63s %63s %63s", a, b, c);
 	if (strcmp(a, "ingame")) return 0;
 	if (!strcmp(b, "sleep")) {
-		until = pp_now_ms() + (uint64_t)atoi(c);
+		g_ingame_until = pp_now_ms() + (uint64_t)atoi(c);
 		g_have_line = 0;
 		return 0;
 	}

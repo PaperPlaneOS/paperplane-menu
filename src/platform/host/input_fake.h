@@ -11,6 +11,10 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen);
 /* "ingame BTN up|down" lines, consumed while a game runs. */
 int pp_fake_ingame(enum pp_btn *b, int *pressed);
 int pp_fake_quit(void);
+/* The time a loop's timers go by (the menu's, or with ingame the game's): now, or a script's sleep's end if now is
+ * past it. pp_fake_timers_ran: they ran at that time; the sleep ends only after it. */
+uint64_t pp_fake_timers_now(uint64_t now, int ingame);
+void pp_fake_timers_ran(uint64_t now);
 /* A Power press and release in the queue, as the kernel leaves after a Power wake. */
 void pp_fake_queue_power(void);
 /* How many fake sleeps there have been (platform_host.c): the script's "waitsleep N". */

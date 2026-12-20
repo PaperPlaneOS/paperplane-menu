@@ -2744,6 +2744,10 @@ static void run_game(const struct pp_launch_req *req)
 		}
 		game_repeat_tick(); /* after the lid and the keys: a sleep or Power has stopped it */
 		now = pp_now_ms();
+#ifdef PP_HOST
+		now = pp_fake_timers_now(now, 1);
+		const uint64_t timers_at = now;
+#endif
 		if (pm_size_at && now >= pm_size_at) {
 			pp_ports_pm_size_log(pid, "run");
 			pm_size_at = 0;
@@ -2772,6 +2776,9 @@ static void run_game(const struct pp_launch_req *req)
 		}
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid) reaped = 1;
+#ifdef PP_HOST
+		pp_fake_timers_ran(timers_at);
+#endif
 	}
 	if (scr_late) { /* RetroArch ended while the picture was still being read */
 		pp_resume_screen_drop();
@@ -4842,6 +4849,10 @@ int main(void)
 		}
 #endif
 		now = pp_now_ms();
+#ifdef PP_HOST
+		now = pp_fake_timers_now(now, 0);
+		const uint64_t timers_at = now;
+#endif
 		if (g_repeat_btn && pp_itest_active()) g_repeat_btn = BTN_NONE_; /* held when Input test opened: it repeats nothing */
 		if (g_repeat_btn && now >= g_repeat_next) {
 			if (pp_testlog) {
@@ -4857,6 +4868,9 @@ int main(void)
 			now = pp_now_ms();
 			if (vol_key(g_repeat_btn)) g_repeat_next = now + VOL_REPEAT_MS;
 			else g_repeat_next = now + (now - g_repeat_since > REPEAT_FAST_AFTER_MS ? REPEAT_FAST_MS : REPEAT_MS);
+#ifdef PP_HOST
+			now = pp_fake_timers_now(now, 0);
+#endif
 			dirty = 1;
 		}
 		if (g_power_down_at && now >= g_power_down_at + POWER_HOLD_MENU_MS) {
@@ -5003,5 +5017,8 @@ int main(void)
 			g_lat_excluded++;
 		}
 		g_lat_skip = 0;
+#ifdef PP_HOST
+		pp_fake_timers_ran(timers_at);
+#endif
 	}
 }
