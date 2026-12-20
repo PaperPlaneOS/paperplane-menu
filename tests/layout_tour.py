@@ -604,7 +604,7 @@ def _text_items_list(c):
                         "games.place.visible = on\ngames.place.pos = 0.98 4px\ngames.place.origin = 1 0\nhome.clock.visible = off\n")
     keys = [s for s in c.systems if s in SHELF_GAMES]
     return (THEME_OPEN + "snap systems\n" + "press DOWN\n" * keys.index("GBA") + "press A\nwait\nwaittheme\nsnap gba\n"
-            "press DOWN\npress DOWN\nsnap gba-down\nquit\n")
+            "press DOWN\npress DOWN\nwaitart\nsnap gba-down\nquit\n")
 
 
 @scene("shelf-eject")
@@ -1026,7 +1026,7 @@ def _bg_system_art(c):
     Game Boy Advance's game list (List + preview) on its picture, and Game Boy Color's on the theme's own."""
     bgsys_card(c, "bgsys-art")
     return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress A\nwait\nwaittheme\nsnap gbc-games\npress B\n"
-            "waittheme\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\nsnap gba-games\nquit\n")
+            "waittheme\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\nwaitart\nsnap gba-games\nquit\n")
 
 
 @scene("bg-system-art-move")
@@ -1086,7 +1086,7 @@ def _kit_starter(c):
           "<gameList><game><path>./Advance Wars.gba</path><rating>0.7</rating><desc>%s</desc></game></gameList>\n"
           % SHORT_SYNOPSIS)
     return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\n"
-            "waitinfo\nsnap gba-games\nquit\n")
+            "waitinfo\nwaitart\nsnap gba-games\nquit\n")
 
 
 @scene("kit-full")
@@ -1107,7 +1107,7 @@ def _pixel(c):
     keys = list(c.systems)
     return (THEME_OPEN + "snap rest\npress RIGHT\nwaittheme\nsnap right\npress LEFT\npress LEFT\nwaittheme\nsnap settings-entry\n"
             "press RIGHT\n" + "press RIGHT\nwaittheme\n" * keys.index("SG1000") + "snap sg1000\n" +
-            "press A\nwait\nsnap games\npress B\nwaittheme\nsnap back\n" + HOLD_POWER + "snap power\n"
+            "press A\nwait\nwaitshelf\nsnap games\npress B\nwaittheme\nsnap back\n" + HOLD_POWER + "snap power\n"
             "press B\npress VOLUP\nsnap volume-osd\nquit\n")
 
 
