@@ -5,8 +5,8 @@ keep their own licences. `third_party/pins.json` pins the menu's own sources; Pa
 RetroArch and the cores.
 
 The Snes9x, PicoDrive and ParaLLEl N64 cores and the Art Book Next theme are for non-commercial use only. They are
-listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them. The Pixel theme's pictures are stand-ins whose
-licence is unresolved: not for a public release (`PP_PIXEL=0` or `PP_NONCOMMERCIAL=0` builds without it).
+listed in `NONCOMMERCIAL.txt`; `PP_NONCOMMERCIAL=0` builds without them. Pixel theme's console icons: from Pixel
+Perfect, permission requested (`PP_PIXEL=0` or `PP_NONCOMMERCIAL=0` builds without it).
 
 ## Menu and media helper
 
@@ -100,15 +100,15 @@ The first start's theme picker shows the menu's own drawing of this theme's home
 
 ## Pixel theme
 
-STAND-IN ART, LICENCE UNRESOLVED: NOT FOR A PUBLIC RELEASE.
-
 | Component | Licence | Source |
 | --- | --- | --- |
-| Pixel Perfect, an EmulationStation theme by Jessika Rocha: its background (cats, speech bubble) and system icons, adapted (`themes/pixel/stand-in/`) | Unresolved: its `theme.xml` says CC-BY-NC-SA-4.0, its `LICENSE.md` and `README.md` MIT; some icons from Starvingartist's (Stanley Sy) Antiseptic Videogame Icons Pack, "Free for personal desktop use only" | https://github.com/jessikarochas/es-theme-pixel-perfect (commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880) |
+| Pixel Perfect, an EmulationStation theme by Jessika Rocha: its system icons (`themes/pixel/icons-src/`) | Unresolved: its `theme.xml` says CC-BY-NC-SA-4.0, its `LICENSE.md` and `README.md` MIT; some icons from Starvingartist's (Stanley Sy) Antiseptic Videogame Icons Pack, "Free for personal desktop use only" | https://github.com/jessikarochas/es-theme-pixel-perfect (commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880) |
 | Jersey 10 and VT323 fonts; Noto Sans SC Medium (the Chinese characters of the menu's own texts) | OFL-1.1 | https://github.com/google/fonts, https://github.com/notofonts/noto-cjk |
 
-The pictures stand in for PaperPlane's own art of the same kind, which will replace them (`themes/pixel/art.json`
-names each file the theme is made from; `themes/pixel/stand-in/SOURCE.txt`). The SG-1000 icon and the icon of a system
+Pixel theme's console icons: from Pixel Perfect by Jessika Rocha (https://github.com/jessikarochas/es-theme-pixel-perfect);
+some come from the Antiseptic Videogame Icons Pack by Stanley Sy (https://www.deviantart.com/starvingartist). Permission
+requested from both authors. `themes/pixel/art.json` names each file the theme is made from
+(`themes/pixel/icons-src/SOURCE.txt`). The SG-1000 icon and the icon of a system
 without one are the menu's own (GPL-3.0-or-later). Credits are in `themes/pixel/README.txt`. The theme picker's
 preview of it (`theme-previews/`) holds the same pictures and is left out with it.
 

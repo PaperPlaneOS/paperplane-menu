@@ -14,9 +14,10 @@ Two steps per theme:
      files in PP_ABN_SRC, default themes/art-book-next/upstream (vendored unchanged; read only, never run). The artwork
      and fonts copied, the SVG logos turned into PNG with rsvg-convert (large enough for the largest logo box; the
      converter fits them).
-   - pixel: after Pixel Perfect by Jessika Rocha, its pictures stand-ins (themes/pixel/stand-in/SOURCE.txt), made as
-     themes/pixel/art.json says: the banner of each screen size (the speech bubble as wide as the screen), the speckle
-     tile cut from the backdrop, the icons, the menu's own icon where art.json says menu:<KEY>; the fonts copied.
+   - pixel: PaperPlane's own background (themes/pixel/art-src/) and Pixel Perfect's console icons
+     (themes/pixel/icons-src/SOURCE.txt), made as themes/pixel/art.json says: the banner of each screen size (the
+     dinosaurs on the speech bubble, the bubble as wide as the screen, every art pixel a whole number of screen
+     pixels), the speckle tile, the icons, the menu's own icon where art.json says menu:<KEY>; the fonts copied.
    - cart: PaperPlane's own artwork (themes/cart/README.txt), every file theme.txt names copied as it is; the home
      screen's carts made from the frames (tinted as the converter tints them, their overlays drawn on), a bare system's
      default label (frame.<SYS>.label: the discs), else the menu's own icon in the text's colour (PICO-8, Settings).
@@ -309,14 +310,15 @@ class ArtBookNext(Theme):
 
 
 class Pixel(Theme):
-    """Pixel's stand-in pictures composed as themes/pixel/art.json says."""
+    """Pixel's pictures composed as themes/pixel/art.json says."""
     name = "pixel"
     comment = ("Pixel for the menu's Theme setting (scripts/build_theme.py): the files it reads (inputs: themes/pixel/art.json "
-               "and what it names) and every file it makes (outputs), SHA-256. The pictures are stand-ins from Pixel Perfect "
-               "by Jessika Rocha, licence unresolved (themes/pixel/stand-in/SOURCE.txt); its fonts "
-               "are SIL OFL 1.1. make_frontend.py packs only outputs that match.")
-    source = ("Pixel Perfect by Jessika Rocha, https://github.com/jessikarochas/es-theme-pixel-perfect at "
-              "9f61a1482c2d435880e0c487b1dcd4a86fe21880 (stand-ins, vendored: themes/pixel/stand-in); Jersey 10 and VT323 "
+               "and what it names) and every file it makes (outputs), SHA-256. The background is PaperPlane's own art. "
+               "The console icons are from Pixel Perfect by Jessika Rocha, permission requested (see the icons' "
+               "SOURCE.txt). Its fonts are SIL OFL 1.1. make_frontend.py packs only outputs that match.")
+    source = ("PaperPlane (themes/pixel/art-src); Pixel Perfect by Jessika Rocha, "
+              "https://github.com/jessikarochas/es-theme-pixel-perfect at 9f61a1482c2d435880e0c487b1dcd4a86fe21880 "
+              "(console icons, vendored: themes/pixel/icons-src); Jersey 10 and VT323 "
               "from https://github.com/google/fonts (vendored: themes/pixel/fonts)")
     FONTS = ("fonts/Jersey10-Regular.ttf", "fonts/VT323-Regular.ttf")
 
@@ -326,7 +328,9 @@ class Pixel(Theme):
 
     def inputs(self):
         r = self.recipe()
-        need = {f"themes/pixel/{n}": os.path.join(self.texts_dir, n) for n in ["art.json", r["background"]["file"], *self.FONTS]}
+        b = r["background"]
+        need = {f"themes/pixel/{n}": os.path.join(self.texts_dir, n)
+                for n in ["art.json", b["dinos"], b["bubble"], b["tile"], *self.FONTS]}
         for f in r["icons"].values():
             if not f["from"].startswith("menu:"):
                 need[f"themes/pixel/{f['from']}"] = os.path.join(self.texts_dir, f["from"])
@@ -334,63 +338,51 @@ class Pixel(Theme):
         return need
 
     def background(self, r, w, h):
-        """The banner for w x h as RGBA bytes: the backdrop's speckles tiled, then the cats in the middle, the speech
-        bubble as wide as the screen, every source pixel scale[0]/scale[1] screen pixels (nearest), its top at top."""
+        """The banner for w x h as RGBA bytes: the speckle tile across the screen, the speech bubble as wide as the
+        screen with its top bubble_top art rows below top, and the dinosaurs in the middle standing on it. The tile and
+        bubble are drawn at scale, the dinosaurs at dinos_scale (their own art pixel), every art pixel whole."""
         b = r["background"]
-        sw, sh, px = png_read(os.path.join(self.texts_dir, b["file"]))
         size = b["sizes"].get(f"{w}x{h}")
         if not size:
             sys.exit(f"build_theme: pixel: art.json has no background for {w}x{h}")
-        num, den = size["scale"]
-        top = size["top"]
-        colour = bytes.fromhex(b["colour"]) + b"\xff"
-
-        def src_px(x, y):
-            return px[(y * sw + x) * 4:(y * sw + x) * 4 + 4]
-
-        def scaled(n):
-            return n * num // den
-
+        k, kd, top = size["scale"], size["dinos_scale"], size["top"]
+        tw, th, tile = png_read(os.path.join(self.texts_dir, b["tile"]))
         out = bytearray(w * h * 4)
-        b0, b1 = b["backdrop_rows"]
-        tile_h = scaled(b1 - b0)
-        for y in range(h):  # the backdrop, its rows tiled down and its columns across
-            sy = b0 + (y % tile_h) * den // num
+        for y in range(h):
+            row = (y // k % th) * tw
             for x in range(w):
-                o = (y * w + x) * 4
-                out[o:o + 4] = src_px((x * den // num) % sw, sy)
-        backdrop = bytes(out)
-        c0, c1 = b["cats_rows"]
-        cats_w, left = scaled(sw), (w - scaled(sw)) // 2
-        for y in range(scaled(c1 - c0)):  # the cats, whole, in the middle
-            sy = c0 + y * den // num
-            for x in range(max(0, -left), min(cats_w, w - left)):
-                o = ((top + y) * w + left + x) * 4
-                out[o:o + 4] = src_px(x * den // num, sy)
-        u0, u1 = b["bubble_rows"]
-        keep_l, keep_r, mid = b["bubble_left"], b["bubble_right"], b["bubble_column"]
-        right_w = scaled(sw - keep_r)
-        for y in range(scaled(u1 - u0)):  # the bubble: its ends whole, its middle column repeated between them
-            sy = u0 + y * den // num
-            oy = top + scaled(c1 - c0) + y
+                o = (row + x // k % tw) * 4
+                out[(y * w + x) * 4:(y * w + x) * 4 + 4] = tile[o:o + 4]
+
+        def put(px, sw, x, y, sx, sy):
+            o = (sy * sw + sx) * 4
+            if px[o + 3] and 0 <= x < w and 0 <= y < h:
+                out[(y * w + x) * 4:(y * w + x) * 4 + 4] = px[o:o + 4]
+        bw, bh, bp = png_read(os.path.join(self.texts_dir, b["bubble"]))
+        keep_l, keep_r, mid = b["bubble_left"] * k, b["bubble_right"], b["bubble_column"]
+        right_w = (bw - keep_r) * k
+        y0 = top + b["bubble_top"] * k
+        for y in range(bh * k):  # the bubble: its ends whole, its middle column repeated between them
             for x in range(w):
-                if x < scaled(keep_l):
-                    sx = x * den // num
-                elif x >= w - right_w:
-                    sx = keep_r + (x - (w - right_w)) * den // num
-                else:
-                    sx = mid
-                p = src_px(sx, sy)
-                o = (oy * w + x) * 4
-                out[o:o + 4] = backdrop[o:o + 4] if p == colour else p  # the beige round it keeps the speckles
+                sx = x // k if x < keep_l else keep_r + (x - (w - right_w)) // k if x >= w - right_w else mid
+                put(bp, bw, x, y0 + y, sx, y // k)
+        dw, dh, dp = png_read(os.path.join(self.texts_dir, b["dinos"]))
+        left = (w - dw * kd) // 2
+        for y in range(dh * kd):  # the dinosaurs, whole, in the middle, their feet on the bubble's top
+            for x in range(dw * kd):
+                put(dp, dw, left + x, y0 - dh * kd + y, x // kd, y // kd)
         return bytes(out)
 
     def tile(self, r):
-        """The speckle tile: the backdrop's rows (backdrop_rows) whole and unscaled, as (w, h, RGBA bytes)."""
-        b = r["background"]
-        sw, _sh, px = png_read(os.path.join(self.texts_dir, b["file"]))
-        b0, b1 = b["backdrop_rows"]
-        return sw, b1 - b0, px[b0 * sw * 4:b1 * sw * 4]
+        """The speckle tile at tile_scale, as (w, h, RGBA bytes)."""
+        b, k = r["background"], r["background"]["tile_scale"]
+        tw, th, tile = png_read(os.path.join(self.texts_dir, b["tile"]))
+        out = bytearray()
+        for y in range(th * k):
+            for x in range(tw * k):
+                o = ((y // k) * tw + x // k) * 4
+                out += tile[o:o + 4]
+        return tw * k, th * k, bytes(out)
 
     def menu_icon(self, key, size, r):
         """The menu's own icon (art/icons/icons.py) of key, as RGBA bytes size x size: its shapes drawn at fill of the
@@ -420,7 +412,7 @@ class Pixel(Theme):
             w, h = (int(v) for v in size.split("x"))
             png_write(os.path.join(d, "art", f"home-{w}x{h}.png"), w, h, self.background(r, w, h))
         tw, th, tile = self.tile(r)
-        png_write(os.path.join(d, r["background"]["tile"]), tw, th, tile)
+        png_write(os.path.join(d, r["background"]["tile_out"]), tw, th, tile)
         for _key, f in sorted(r["icons"].items()):
             dst = os.path.join(d, f["to"])
             if f["from"].startswith("menu:"):

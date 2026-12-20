@@ -32,7 +32,7 @@
 # rg35xx-sp, rg40xxv, rgcubexx, rg35xx-h, rg35xx-pro and rg34xx-sp, the same way with their values in
 # frontend/chips/h700.json).
 # PP_ART_BOOK_NEXT=0 leaves the Art Book Next theme out (CC BY-NC-SA 2.0, non-commercial). PP_PIXEL=0 leaves the Pixel
-# theme out (stand-in art, licence unresolved: not for a public release). PP_NONCOMMERCIAL=0 leaves every
+# theme out (Pixel theme's console icons: from Pixel Perfect, permission requested). PP_NONCOMMERCIAL=0 leaves every
 # non-commercial part out: both themes and the Snes9x, PicoDrive and ParaLLEl N64 cores. By default all are packed,
 # with NONCOMMERCIAL.txt beside the menu naming them.
 # Docker images are paperplane-menu-*, containers pp-menu-*. Nothing is pruned.

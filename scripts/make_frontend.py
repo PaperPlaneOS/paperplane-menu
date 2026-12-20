@@ -32,8 +32,8 @@ Options for builds other than the shipping one:
   --no-assets        without RetroArch's assets
   --no-art-book-next without the Art Book Next theme (non-commercial): Settings > Theme then skips it, and a saved
                      Art Book Next shows Hangar - List
-  --no-pixel         without the Pixel theme (its art stand-ins, licence unresolved: not for a public release), the
-                     same way
+  --no-pixel         without the Pixel theme (Pixel theme's console icons: from Pixel Perfect, permission requested),
+                     the same way
   --no-noncommercial without any non-commercial part (both themes and NONCOMMERCIAL_CORES) and without
                      NONCOMMERCIAL.txt"""
 import argparse
@@ -275,8 +275,7 @@ NONCOMMERCIAL_CORES = {
 NONCOMMERCIAL_THEMES = {
     "art-book-next": "the Art Book Next theme (themes/art-book-next/, and its preview in theme-previews/): its art is "
                      "CC BY-NC-SA 2.0",
-    "pixel": "the Pixel theme (themes/pixel/, and its preview in theme-previews/): its pictures are stand-ins, their "
-             "licence unresolved (CC BY-NC-SA 4.0 or MIT, some icons personal use only): not for a public release",
+    "pixel": "Pixel theme's console icons: from Pixel Perfect, permission requested.",
 }
 # The note, in the zip beside the menu (/frontend/paperplane/NONCOMMERCIAL.txt on the image) when anything above is packed.
 NONCOMMERCIAL_NOTE = "NONCOMMERCIAL.txt"

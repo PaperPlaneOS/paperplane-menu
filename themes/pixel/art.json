@@ -1,115 +1,92 @@
 {
- "comment": "What the Pixel theme's pictures are made from (scripts/build_theme.py, its prep step), paths relative to themes/pixel; the pictures go into the theme's source folder at the paths themes/pixel/theme.txt names. The pictures under stand-in/ are stand-ins (stand-in/SOURCE.txt): swapping the art is replacing those files, or pointing these entries at others, and updating the pins (python3 -I scripts/build_theme.py --update). The banner (home.background.picture): the cats and speech bubble on the backdrop's speckles, per screen size at a whole or 3/2 scale (nearest pixel), the bubble widened to the screen by repeating its middle column, the cats in the middle. The tile (background.tile): the backdrop's rows, unscaled. Icons: from a picture, or menu:<KEY>, the menu's own icon (art/icons/icons.py) drawn size pixels square in menu_icon's colour; to: its path in the source folder.",
+ "comment": "What the Pixel theme's pictures are made from (scripts/build_theme.py, its prep step), paths relative to themes/pixel; the pictures go into the theme's source folder at the paths themes/pixel/theme.txt names. Swapping a picture is replacing its file, or pointing its entry at another, and updating the pins (python3 -I scripts/build_theme.py --update). The background is PaperPlane's own art (art-src/), each file at its true pixel grid (one file pixel an art pixel). The banner (home.background.picture), per screen size: the tile across the screen and the bubble, each art pixel scale x scale screen pixels, the bubble widened to the screen by repeating its middle column (its ends bubble_left and bubble_right kept whole), its top bubble_top art rows below top; the dinosaurs at dinos_scale, in the middle, their lowest row on the bubble's top. The tile (background.tile): tile at tile_scale, written to tile_out. Icons: from a picture (icons-src/: the console icons from Pixel Perfect, permission requested, icons-src/SOURCE.txt), or menu:<KEY>, the menu's own icon (art/icons/icons.py) drawn size pixels square in menu_icon's colour; to: its path in the source folder.",
  "background": {
-  "file": "stand-in/assets/background/default-light.png",
-  "colour": "f1e7d4",
-  "backdrop_rows": [
-   300,
-   480
-  ],
-  "cats_rows": [
-   0,
-   166
-  ],
-  "bubble_rows": [
-   166,
-   276
-  ],
-  "bubble_left": 120,
-  "bubble_right": 560,
-  "bubble_column": 320,
+  "dinos": "art-src/dinos.png",
+  "bubble": "art-src/bubble.png",
+  "tile": "art-src/speckles.png",
+  "bubble_top": 82,
+  "bubble_left": 60,
+  "bubble_right": 280,
+  "bubble_column": 160,
   "sizes": {
    "640x480": {
     "top": 0,
-    "scale": [
-     1,
-     1
-    ]
+    "scale": 2,
+    "dinos_scale": 3
    },
    "720x480": {
     "top": 0,
-    "scale": [
-     1,
-     1
-    ]
+    "scale": 2,
+    "dinos_scale": 3
    },
    "720x540": {
     "top": 30,
-    "scale": [
-     1,
-     1
-    ]
+    "scale": 2,
+    "dinos_scale": 3
    },
    "720x720": {
     "top": 110,
-    "scale": [
-     1,
-     1
-    ]
+    "scale": 2,
+    "dinos_scale": 3
    },
    "854x480": {
     "top": 0,
-    "scale": [
-     1,
-     1
-    ]
+    "scale": 2,
+    "dinos_scale": 3
    },
    "960x720": {
     "top": 0,
-    "scale": [
-     3,
-     2
-    ]
+    "scale": 3,
+    "dinos_scale": 4
    },
    "1024x768": {
     "top": 24,
-    "scale": [
-     3,
-     2
-    ]
+    "scale": 3,
+    "dinos_scale": 4
    }
   },
-  "tile": "art/speckles.png"
+  "tile_scale": 2,
+  "tile_out": "art/speckles.png"
  },
  "icons": {
   "GBA": {
-   "from": "stand-in/assets/logos/gba.png",
+   "from": "icons-src/gba.png",
    "to": "art/icons/gba.png"
   },
   "GBC": {
-   "from": "stand-in/assets/logos/gbc.png",
+   "from": "icons-src/gbc.png",
    "to": "art/icons/gbc.png"
   },
   "GB": {
-   "from": "stand-in/assets/logos/gb.png",
+   "from": "icons-src/gb.png",
    "to": "art/icons/gb.png"
   },
   "SGB": {
-   "from": "stand-in/assets/logos/gb.png",
+   "from": "icons-src/gb.png",
    "to": "art/icons/gb.png"
   },
   "NES": {
-   "from": "stand-in/assets/logos/nes.png",
+   "from": "icons-src/nes.png",
    "to": "art/icons/nes.png"
   },
   "SNES": {
-   "from": "stand-in/assets/logos/snes.png",
+   "from": "icons-src/snes.png",
    "to": "art/icons/snes.png"
   },
   "N64": {
-   "from": "stand-in/assets/logos/n64.png",
+   "from": "icons-src/n64.png",
    "to": "art/icons/n64.png"
   },
   "MD": {
-   "from": "stand-in/assets/logos/megadrive.png",
+   "from": "icons-src/megadrive.png",
    "to": "art/icons/megadrive.png"
   },
   "SMS": {
-   "from": "stand-in/assets/logos/mastersystem.png",
+   "from": "icons-src/mastersystem.png",
    "to": "art/icons/mastersystem.png"
   },
   "GG": {
-   "from": "stand-in/assets/logos/gamegear.png",
+   "from": "icons-src/gamegear.png",
    "to": "art/icons/gamegear.png"
   },
   "SG1000": {
@@ -117,39 +94,39 @@
    "to": "art/icons/sg1000.png"
   },
   "SEGACD": {
-   "from": "stand-in/assets/logos/segacd.png",
+   "from": "icons-src/segacd.png",
    "to": "art/icons/segacd.png"
   },
   "32X": {
-   "from": "stand-in/assets/logos/sega32x.png",
+   "from": "icons-src/sega32x.png",
    "to": "art/icons/sega32x.png"
   },
   "DC": {
-   "from": "stand-in/assets/logos/dreamcast.png",
+   "from": "icons-src/dreamcast.png",
    "to": "art/icons/dreamcast.png"
   },
   "PS": {
-   "from": "stand-in/assets/logos/psx.png",
+   "from": "icons-src/psx.png",
    "to": "art/icons/psx.png"
   },
   "PSP": {
-   "from": "stand-in/assets/logos/psp.png",
+   "from": "icons-src/psp.png",
    "to": "art/icons/psp.png"
   },
   "PCE": {
-   "from": "stand-in/assets/logos/pcengine.png",
+   "from": "icons-src/pcengine.png",
    "to": "art/icons/pcengine.png"
   },
   "NGP": {
-   "from": "stand-in/assets/logos/ngp.png",
+   "from": "icons-src/ngp.png",
    "to": "art/icons/ngp.png"
   },
   "NGPC": {
-   "from": "stand-in/assets/logos/ngpc.png",
+   "from": "icons-src/ngpc.png",
    "to": "art/icons/ngpc.png"
   },
   "WSC": {
-   "from": "stand-in/assets/logos/wonderswancolor.png",
+   "from": "icons-src/wonderswancolor.png",
    "to": "art/icons/wonderswancolor.png"
   },
   "SUPA": {
@@ -157,19 +134,19 @@
    "to": "art/icons/supervision.png"
   },
   "PKM": {
-   "from": "stand-in/assets/logos/pokemini.png",
+   "from": "icons-src/pokemini.png",
    "to": "art/icons/pokemini.png"
   },
   "PICO8": {
-   "from": "stand-in/assets/logos/pico8.png",
+   "from": "icons-src/pico8.png",
    "to": "art/icons/pico8.png"
   },
   "PORTS": {
-   "from": "stand-in/assets/logos/ports.png",
+   "from": "icons-src/ports.png",
    "to": "art/icons/ports.png"
   },
   "_settings": {
-   "from": "stand-in/assets/logos/tools.png",
+   "from": "icons-src/tools.png",
    "to": "art/icons/tools.png"
   },
   "_default": {

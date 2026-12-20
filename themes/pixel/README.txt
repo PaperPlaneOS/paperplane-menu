@@ -3,16 +3,14 @@ Pixel, for PaperPlane's Theme setting
 These files are not part of the PaperPlane menu's own source and are not under its licence (GPL-3.0-or-later).
 "Pixel" is a working name.
 
-STAND-IN ART, LICENCE UNRESOLVED: NOT FOR A PUBLIC RELEASE.
-The pictures (the background with its cats and speech bubble, the system icons) are adapted from the
-EmulationStation theme Pixel Perfect by Jessika Rocha, https://github.com/jessikarochas/es-theme-pixel-perfect
-(commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880). Its theme.xml says the work is licensed under Creative
-Commons Attribution-NonCommercial-ShareAlike 4.0; its LICENSE.md and README.md say MIT (Copyright (c) 2024
-Jessika Rocha) for the author's own files; its README says some icons are from Starvingartist's (Stanley Sy)
-Antiseptic Videogame Icons Pack, whose page says "Free for personal desktop use only". They stand in for
-PaperPlane's own art of the same kind, which will replace them. Videogame system designs are the property of
-their respective owners.
+Pixel theme's console icons: from Pixel Perfect by Jessika Rocha (https://github.com/jessikarochas/es-theme-pixel-perfect,
+commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880); some come from the Antiseptic Videogame Icons Pack by Stanley Sy
+(https://www.deviantart.com/starvingartist). Permission requested from both authors. Pixel Perfect's theme.xml says the
+work is licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0; its LICENSE.md and README.md say MIT
+(Copyright (c) 2024 Jessika Rocha) for the author's own files; the icon pack's page says "Free for personal desktop use
+only". Videogame system designs are the property of their respective owners.
 
+The background (the dinosaurs, the speech bubble, the speckled page) is PaperPlane's own art (GPL-3.0-or-later).
 The SG-1000 icon and the icon of a system without one are the PaperPlane menu's own (GPL-3.0-or-later).
 
 What is here: the pictures scaled to each screen size and stored in PaperPlane's own formats, one pack per screen

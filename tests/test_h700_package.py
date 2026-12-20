@@ -261,8 +261,8 @@ class TestFolder(unittest.TestCase):
 
     def test_without_art_book_next(self):
         """--no-art-book-next (frontend.sh PP_ART_BOOK_NEXT=0) and --no-pixel (PP_PIXEL=0): the same folder without that
-        theme's files, so the non-commercial or stand-in art is easy to leave out; the default packs them. The note
-        names only the themes packed."""
+        theme's files, so the non-commercial art or Pixel's borrowed icons are easy to leave out; the default packs them.
+        The note names only the themes packed."""
         import make_frontend as mf
         tmp = tempfile.mkdtemp(prefix="pp-h700-noabn-")
         try:
@@ -281,9 +281,8 @@ class TestFolder(unittest.TestCase):
             self.assertIn("themes/pixel/theme.txt", themes)
             for name, word in (("no-abn", "art-book-next"), ("no-pixel", "pixel")):
                 self.assertEqual(listed[name], [f for f in listed["with"] if not f.startswith(f"themes/{word}/")])
-            self.assertIn("the Pixel theme", notes["with"])
-            self.assertIn("not for a public release", notes["with"])
-            self.assertNotIn("the Pixel theme", notes["no-pixel"])
+            self.assertIn("Pixel theme's console icons: from Pixel Perfect, permission requested.", notes["with"])
+            self.assertNotIn("Pixel theme", notes["no-pixel"])
             self.assertNotIn("Art Book Next", notes["no-abn"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

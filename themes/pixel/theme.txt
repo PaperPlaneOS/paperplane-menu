@@ -1,7 +1,7 @@
 # Pixel, for PaperPlane's Theme setting (theme format 2): after the EmulationStation theme Pixel Perfect by Jessika
-# Rocha (its light look). Data only. Its pictures are stand-ins (README.txt): our build's prep step
-# (scripts/build_theme.py, themes/pixel/art.json) makes the banner for each screen size, the speckle tile and the icons
-# named here and puts them, with the fonts, beside a copy of this file.
+# Rocha (its light look), with PaperPlane's own background and Pixel Perfect's console icons (README.txt). Data only.
+# Our build's prep step (scripts/build_theme.py, themes/pixel/art.json) makes the banner for each screen size, the
+# speckle tile and the icons named here and puts them, with the fonts, beside a copy of this file.
 #
 # Format: "key = value" lines; [theme] holds every key, and the per-size keys as every size's default; [size WxH] holds
 # one screen size's keys ("like = WxH" first copies an earlier size's). Pixel art is never scaled by a fraction, so
@@ -56,7 +56,7 @@ chrome.title_line.px = 2
 chrome.row = notched
 chrome.border = 2
 
-# Under every screen but the home view: the backdrop's speckles, a tile cut from the stand-in background.
+# Under every screen but the home view: the page's speckles, as a tile.
 background.tile = art/speckles.png
 
 # The systems' icons; SG-1000 and any other entry: the menu's own icon drawn in the text's colour by the prep step.
@@ -133,7 +133,8 @@ home.status.icons = before
 home.status.origin = 1 0.5
 home.help.origin = 0 1
 
-# The theme's own design: its 640x480 banner at 1:1, the name and count in the speech bubble.
+# The theme's own design: its banner's art pixels 2 screen pixels (the dinosaurs' 3), the name and count in the speech
+# bubble.
 [size 640x480]
 home.background.picture = art/home-640x480.png
 font.title_bar.size = 37px
@@ -161,7 +162,7 @@ shelf.cover.h = 264px
 shelf.gap = 16px
 shelf.y = 76px
 
-# 3:2: the same heights; the bubble as wide as the screen, the cats in the middle.
+# 3:2: the same heights; the bubble as wide as the screen, the dinosaurs in the middle.
 [size 720x480]
 like = 640x480
 home.background.picture = art/home-720x480.png
@@ -175,7 +176,7 @@ home.background.picture = art/home-854x480.png
 home.name.size = 754px
 home.status.pos = 842px 18px
 
-# The A10 Mini V4: the banner at 1:1, 30 px down; the icons a step larger.
+# The A10 Mini V4: the banner as at 640x480, 30 px down; the icons a step larger.
 [size 720x540]
 like = 720x480
 home.background.picture = art/home-720x540.png
@@ -191,7 +192,7 @@ shelf.cover.h = 316px
 shelf.gap = 18px
 shelf.y = 76px
 
-# 1:1 (RG CubeXX): the banner at 1:1, 110 px down; the icons larger, lower.
+# 1:1 (RG CubeXX): the banner as at 640x480, 110 px down; the icons larger, lower.
 [size 720x720]
 like = 720x480
 home.background.picture = art/home-720x720.png
@@ -207,8 +208,8 @@ shelf.cover.h = 368px
 shelf.gap = 18px
 shelf.y = 136px
 
-# 960x720: the 640x480 design at 1.5 times (the banner's pixels 1 or 2 screen pixels wide); the title font at three
-# times its grid.
+# 960x720: the 640x480 design at 1.5 times (the banner's art pixels 3 screen pixels, the dinosaurs' 4); the title font
+# at three times its grid.
 [size 960x720]
 home.background.picture = art/home-960x720.png
 font.title_bar.size = 56px
