@@ -7,7 +7,7 @@
  "inputs": {
   "themes/pixel/OFL-Jersey10.txt": "436d5836064cec796c7ddde6fb4faeabdb6f2f17443a24a30d0c38b75d13f922",
   "themes/pixel/OFL-VT323.txt": "27d9af34210253e7ca1251fbace86c6f65b40031d6ce1a75493a1b2093631298",
-  "themes/pixel/README.txt": "0ee18200567ea78a9b06795e9b34a941b5ccca577077cf6577ecb62504f51797",
+  "themes/pixel/README.txt": "f088c87cc01f1ba3dc90f38584e2df64dae558160c047f660cc524ee76821c20",
   "themes/pixel/art-src/bubble.png": "0fdf60fefd64792095afcce96d380613e3e6e195b6d4bfb8cc02a00f6a66ac4d",
   "themes/pixel/art-src/dinos.png": "f43fe8d4e400134bd3e94df6a0d980cb3a958aa7e367f17778822372e42f7d4c",
   "themes/pixel/art-src/speckles.png": "96e81bab8960189d057e8bb00bf83a0b4abc0c2103250b39fc376eea236b9f5d",
@@ -50,7 +50,7 @@
   "OFL-Jersey10.txt": "436d5836064cec796c7ddde6fb4faeabdb6f2f17443a24a30d0c38b75d13f922",
   "OFL-NotoSansSC.txt": "169e18e91aa954e80fac2377a7752374b5163c983c8bb833dffbe19f450e579b",
   "OFL-VT323.txt": "27d9af34210253e7ca1251fbace86c6f65b40031d6ce1a75493a1b2093631298",
-  "README.txt": "0ee18200567ea78a9b06795e9b34a941b5ccca577077cf6577ecb62504f51797",
+  "README.txt": "f088c87cc01f1ba3dc90f38584e2df64dae558160c047f660cc524ee76821c20",
   "theme.txt": "43743d626932cb94aa3280b5c54ef5e267734d41e982df8334f9766a282ae82b"
  }
 }

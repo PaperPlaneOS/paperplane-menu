@@ -103,6 +103,7 @@ The first start's theme picker shows the menu's own drawing of this theme's home
 | Component | Licence | Source |
 | --- | --- | --- |
 | Pixel Perfect, an EmulationStation theme by Jessika Rocha: its system icons (`themes/pixel/icons-src/`) | Unresolved: its `theme.xml` says CC-BY-NC-SA-4.0, its `LICENSE.md` and `README.md` MIT; some icons from Starvingartist's (Stanley Sy) Antiseptic Videogame Icons Pack, "Free for personal desktop use only" | https://github.com/jessikarochas/es-theme-pixel-perfect (commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880) |
+| The background: the dinosaurs, the speech bubble and the speckled page (`themes/pixel/art-src/`) | GPL-3.0-or-later | PaperPlane |
 | Jersey 10 and VT323 fonts; Noto Sans SC Medium (the Chinese characters of the menu's own texts) | OFL-1.1 | https://github.com/google/fonts, https://github.com/notofonts/noto-cjk |
 
 Pixel theme's console icons: from Pixel Perfect by Jessika Rocha (https://github.com/jessikarochas/es-theme-pixel-perfect);

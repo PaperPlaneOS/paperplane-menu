@@ -1,7 +1,6 @@
 Pixel, for PaperPlane's Theme setting
 
-These files are not part of the PaperPlane menu's own source and are not under its licence (GPL-3.0-or-later).
-"Pixel" is a working name.
+The console icons are not part of the PaperPlane menu's own source and are not under its licence (GPL-3.0-or-later).
 
 Pixel theme's console icons: from Pixel Perfect by Jessika Rocha (https://github.com/jessikarochas/es-theme-pixel-perfect,
 commit 9f61a1482c2d435880e0c487b1dcd4a86fe21880); some come from the Antiseptic Videogame Icons Pack by Stanley Sy
