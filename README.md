@@ -15,7 +15,8 @@
 The game menu of PaperPlane, a fast-booting custom firmware for small Linux handhelds. It is a static C program that
 lists systems and games and launches them in RetroArch, and PSP games in standalone PPSSPP. One `pp-menu` binary runs
 on every PaperPlane device: it detects the chip at start-up, and Settings shows only what the device has. PaperPlane
-(`../paperplane`) builds the images. Changes are listed in `CHANGELOG.md`.
+(`../paperplane`) builds the images. What's new in each release is in
+[PaperPlane's changelog](https://github.com/PaperPlaneOS/paperplane/blob/main/CHANGELOG.md).
 
 ## Screenshots
 
