@@ -11158,7 +11158,7 @@ class TestShelf(Base):
     @linux(LINUX_STACK)
     def test_over_the_room_the_oldest_folder_s_covers_go_first(self):
         """With room for a few covers only, after six folders of one game each: the first folder's cover is gone (read
-        again at its first frame), the last folder's is still in."""
+        from the card again when its folder opens), the last folder's is still in."""
         self.theme()
         systems = ["GBA", "GB", "NES", "SNES", "MD", "PCE"]
         for i, sysname in enumerate(systems):
@@ -11175,7 +11175,11 @@ class TestShelf(Base):
         # A cover not made holds no bytes and reads as in (no picture to wait for): the room is only full when all are.
         self.assertEqual([self.field(ln, "result") for ln in self.lines(out, "cover_cache")], ["ok"] * len(order), out)
         self.assertEqual([self.field(ln, "in_memory") for ln in opens[:len(order)]], ["0"] * len(order), out)
-        self.assertEqual(self.field(opens[-2], "in_memory"), "0", out)  # the first folder, the oldest: let go
+        # The first folder, the oldest: let go, so read again. The read may land before that folder's first frame, so
+        # its in_memory says nothing.
+        reads = [ln for ln in self.lines(out, "cover_read") if self.field(ln, "ok") == "1"]
+        self.assertEqual(len([ln for ln in reads if f"/{order[0]}/" in ln]), 2, out)
+        self.assertEqual(len([ln for ln in reads if f"/{order[-2]}/" in ln]), 1, out)
         self.assertEqual(self.field(opens[-1], "in_memory"), "1", out)  # one of the last: still in
 
     # ---- the opening zoom (shelf.open = zoom: Cart) ----
