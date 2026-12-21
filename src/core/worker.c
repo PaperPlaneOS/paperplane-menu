@@ -612,6 +612,8 @@ static void *screen_main(void *arg)
 #endif
 #ifdef PP_HOST
 	if (getenv("PP_FAKE_SCREEN_MS")) usleep((useconds_t)atoi(getenv("PP_FAKE_SCREEN_MS")) * 1000); /* host tests: a slow read */
+	const char *gate = getenv("PP_FAKE_SCREEN_GATE"); /* host tests: the read ends only once this file is there */
+	for (int i = 0; gate && i < 10000 && access(gate, F_OK) != 0; i++) usleep(1000); /* hang guard: 10 s */
 #endif
 	uint8_t head[PP_RESUME_SCREEN_HEAD];
 	struct pp_resume_screen pic = { 0 };

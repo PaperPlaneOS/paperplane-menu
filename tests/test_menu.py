@@ -3445,9 +3445,11 @@ class TestResume(Base):
         self.assertEqual(self.pixels("resume-late")[(40 * 720 + 60) * 4:(40 * 720 + 60) * 4 + 3], self.tinted(self.PIC[0]))
         self.assertEqual(out.count("resume_screen_late"), 1)
         os.remove(os.path.join(self.frames, "resume-late.fb"))
-        # The game over before the picture is in: never drawn.
+        # The game over before the picture is in (PP_FAKE_SCREEN_GATE: the read ends only after game_exit): never drawn.
         self.hold(env={"FAKE_SCREEN_FILE": self.screen_file()})
-        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env=dict(e, PP_FAKE_SCREEN_MS="1200", FAKE_RA_WAIT="10"))
+        gate = os.path.join(self.tmp, "screen-gate")
+        out = self.boot("ingame sleep 300\nwaitlog game_exit\nrun touch " + shlex.quote(gate) + "\nwaitlog menu_back\nquit\n",
+                        env=dict(e, PP_FAKE_SCREEN_GATE=gate, FAKE_RA_WAIT="10"))
         self.assertIn("resume_screen_late drawn=0 why=game_ended", out)
         self.assertFalse(os.path.exists(os.path.join(self.frames, "resume-late.fb")))
 
