@@ -2339,3 +2339,68 @@ msgstr "用户名"
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "刮削完成"
+
+#: src/features/cheevos_screen.c
+msgid "Username"
+msgstr "用户名"
+
+#: src/features/cheevos_screen.c
+msgid "Login"
+msgstr "登录"
+
+#: src/features/cheevos_screen.c
+msgid "Enable RetroAchievements"
+msgstr "启用RetroAchievements"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements"
+msgstr "启用离线成就"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode"
+msgstr "启用硬核模式"
+
+#: src/features/cheevos_screen.c
+msgid "Logout"
+msgstr "退出登录"
+
+#: src/features/cheevos_screen.c
+msgid "A Login    B Back"
+msgstr "A 登录    B 返回"
+
+#: src/features/cheevos_screen.c
+msgid "A Logout    B Back"
+msgstr "A 退出登录    B 返回"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements?"
+msgstr "启用离线成就？"
+
+#: src/features/cheevos_screen.c
+msgid "Enables achievements without internet, then uploads them whenever internet is enabled.\nRun a game once with internet to download the achievement set.\nOffline Achievements disables Hardcore Mode."
+msgstr "无需联网即可获得成就，联网后自动上传。\n请先联网运行一次游戏以下载成就。\n启用离线成就会关闭硬核模式。"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode?"
+msgstr "启用硬核模式？"
+
+#: src/features/cheevos_screen.c
+msgid "Disables save states, quick resume, and cheats. Can't be used with Offline Achievements."
+msgstr "禁用即时存档、快速继续和金手指。不能与离线成就同时使用。"
+
+#: src/features/cheevos_screen.c
+msgid "Wrong username or password"
+msgstr "用户名或密码错误"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements繁忙"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements暂停服务"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Logged in as %s"
+msgstr "已登录：%s"

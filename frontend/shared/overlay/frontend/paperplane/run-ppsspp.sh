@@ -81,7 +81,12 @@ TextureFiltering = 1
 RenderDuplicateFrames = False
 [Control]
 AllowMappingCombos = True
+[Achievements]
+AchievementsChallengePos = -1
 EOF
+  # Challenge indicators off (-1, None), as in retroarch.cfg; then the menu's RetroAchievements lines for a first
+  # ppsspp.ini (src/features/cheevos.h) without their [Achievements] line, already above.
+  [ -f "$RUN/ppsspp-achievements" ] && sed 1d "$RUN/ppsspp-achievements" >> "$SYS/ppsspp.ini"
   log "wrote ppsspp.ini"
 fi
 rm -f "$BEAT" "$WD"

@@ -74,7 +74,8 @@ def _outputs():
         # The scraper, pp-scrape, too: its developer key's file (scripts/ss_key.py state: there or not, its size and
         # time, never its contents) is part of what it is built from, so a key added or changed is a new build.
         "menu": {"paths": ["out/device/pp-menu", "out/device-h700/pp-menu", "out/device/ppthemec", "out/device-h700/ppthemec",
-                           "out/device/pp-scrape", "out/device-h700/pp-scrape"],
+                           "out/device/pp-scrape", "out/device-h700/pp-scrape",
+                           "out/device/pp-raproxy", "out/device-h700/pp-raproxy"],
                  "inputs": SRC + ["tools/themec", "third_party", "scripts/build_menu.sh", "scripts/sdk_env.sh", "scripts/ss_key.py"],
                  "sdk": ("musl", "menu"), "version": True, "ss_key": True, "build": "sh scripts/build_menu.sh"},
         "assets": {"paths": ["out/assets"], "inputs": ["scripts/stage_assets.py"], "pins": ["retroarch_assets"],

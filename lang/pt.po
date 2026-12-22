@@ -2362,3 +2362,68 @@ msgstr "Usuário"
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "Scraping concluído"
+
+#: src/features/cheevos_screen.c
+msgid "Username"
+msgstr "Usuário"
+
+#: src/features/cheevos_screen.c
+msgid "Login"
+msgstr "Entrar"
+
+#: src/features/cheevos_screen.c
+msgid "Enable RetroAchievements"
+msgstr "RetroAchievements"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements"
+msgstr "Conquistas offline"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode"
+msgstr "Modo Hardcore"
+
+#: src/features/cheevos_screen.c
+msgid "Logout"
+msgstr "Sair"
+
+#: src/features/cheevos_screen.c
+msgid "A Login    B Back"
+msgstr "A Entrar    B Voltar"
+
+#: src/features/cheevos_screen.c
+msgid "A Logout    B Back"
+msgstr "A Sair    B Voltar"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements?"
+msgstr "Ativar conquistas offline?"
+
+#: src/features/cheevos_screen.c
+msgid "Enables achievements without internet, then uploads them whenever internet is enabled.\nRun a game once with internet to download the achievement set.\nOffline Achievements disables Hardcore Mode."
+msgstr "Permite obter conquistas sem internet e as envia assim que houver conexão.\nAbra cada jogo uma vez com internet para baixar as conquistas.\nAs conquistas offline desativam o modo Hardcore."
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode?"
+msgstr "Ativar modo Hardcore?"
+
+#: src/features/cheevos_screen.c
+msgid "Disables save states, quick resume, and cheats. Can't be used with Offline Achievements."
+msgstr "Desativa os estados salvos, a retomada rápida e as trapaças. Não pode ser usado com as conquistas offline."
+
+#: src/features/cheevos_screen.c
+msgid "Wrong username or password"
+msgstr "Usuário ou senha incorretos"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements está ocupado"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements está fora do ar"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Logged in as %s"
+msgstr "Conectado como %s"

@@ -50,6 +50,8 @@
 #include "wifi_hook.h"
 #include "xfer_screen.h"
 #include "scraper.h"
+#include "cheevos.h"
+#include "cheevos_screen.h"
 #include "scraper_screen.h"
 #include "update_screen.h"
 #include "version.h"
@@ -1798,9 +1800,13 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	/* Test boots only: a game on the TV shows RetroArch's own frame rate. */
 	if (g_tv && pp_testlog && sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
+	if (n < (int)sizeof text) { /* RetroAchievements: the account and its mode (cheevos.h), run_game's pp_chv_game_prepare */
+		int k = pp_chv_game_cfg(text + n, sizeof text - (size_t)n);
+		n = k < 0 ? (int)sizeof text : n + k;
+	}
 	if (n >= (int)sizeof text) return NULL;
 	snprintf(path, sizeof path, "%s/retroarch-runtime.cfg", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); /* the account's token is in it */
 	if (fd < 0) return NULL;
 	if (write(fd, text, (size_t)n) != n) { close(fd); return NULL; }
 	close(fd);
@@ -1858,7 +1864,7 @@ static char **game_environment(void)
 	}
 	/* Test boots only: RetroArch's turn timing drains the GPU twice a frame. */
 	if (g_display && pp_display_scanout(g_display)->turn && pp_testlog) env[k++] = (char *)"PP_TURN_LOG=1";
-	if (g_fresh_start) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
+	if (g_fresh_start || pp_chv_game_hardcore()) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
 	if (with_ld) env[k++] = ld;
@@ -2598,6 +2604,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (!g_sw_exit && !fade) vsync_stop();
 	g_vsync_in_game = 1;
 	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
+	if (!port) pp_chv_game_prepare(req ? req->sys : NULL, sa);
 	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
@@ -2623,6 +2630,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (pid < 0) pp_log("fork: %s", strerror(errno));
 	/* The menu's key-to-start time: nothing is drawn between the key and here on KMS. -1: no key asked for it. */
 	pp_log_event("game_spawn", "since_key_ms=%lld", key_ms ? (long long)(pp_now_ms() - key_ms) : -1LL);
+	if (pid > 0) pp_chv_game_started(); /* beside the game, which may already be asking: the socket is open (cheevos.h) */
 	g_up_watch = pid > 0 && pp_display_is_kms(g_display) && !g_resume_launch;
 	g_up_next = 0;
 	memset(&g_swx, 0, sizeof g_swx);
@@ -2813,6 +2821,7 @@ static void run_game(const struct pp_launch_req *req)
 
 	uint64_t t_exit = pp_now_ms();
 	g_last_game_exit = t_exit;
+	pp_chv_game_ended();
 	int rc = pid < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status)
 	                     : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
 	/* How long RetroArch took to close after it was asked: on the device, the time its saves took. */
@@ -2959,12 +2968,14 @@ static void resume_launch(void)
 	req.sys = pp_startup.resume_sys;
 	g_resume_load[0] = 0;
 	if (m->has_state) snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
+	else g_fresh_start = 1; /* hardcore: not standalone PPSSPP's auto load either */
 	/* A state standalone PPSSPP wrote (its program the marker's core): resumed there. */
 	g_load_sa = m->has_state && !strcmp(m->system, "PSP") && pp_psp_sa_is_program(m->core);
 	pp_log_event("resume_launch", "system=%s state=%d", m->system, m->has_state);
 	g_resume_launch = 1;
 	run_game(&req);
 	g_resume_launch = 0;
+	g_fresh_start = 0;
 	g_resume_load[0] = 0;
 	g_load_sa = 0;
 	pp_resume_screen_drop(); /* when run_game gave up before the draw */
@@ -2982,6 +2993,7 @@ static void finish(const char *request)
 	 * stops and its partial file goes, well inside PaperPlane's 2 s. */
 	pp_xsc_stop("exit", XSC_STOP_MS);
 	pp_scr_end(); /* a scraper run ends keeping its job: Resume next time (scraper.h) */
+	pp_chv_end();
 	pp_usc_stop("exit");
 	pp_fsc_abort(1000);
 	pp_media_shutdown("exit");
@@ -4148,7 +4160,7 @@ static int list_exit_state(const struct pp_launch_req *req, char *out, size_t le
 	static struct pp_recent list;
 	const char *root = pp_games_root();
 	*sa = 0;
-	if (REQ_IS_PORT(req)) return 0;
+	if (REQ_IS_PORT(req) || pp_chv_hardcore(req->sys)) return 0;
 	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
 	if (i >= 0) {
 		const struct pp_recent_entry *e = &list.e[i];
@@ -4189,7 +4201,8 @@ static void switcher_launch(struct pp_launch_req *req, int resume)
 	anim_end(); /* a slide's run of frames ends at the key */
 	int have = pp_sw_selected(&e, &sys, title, sizeof title, resume ? &pic : NULL) == 0;
 	const int sa_gone = e.standalone && !pp_psp_sa_available();
-	const char *why = !have ? "" : !resume ? "restart" : !e.state[0] ? "no_state"
+	const int hardcore = have && resume && pp_chv_hardcore(sys); /* no states: from its start (cheevos.h) */
+	const char *why = !have ? "" : !resume ? "restart" : hardcore ? "hardcore" : !e.state[0] ? "no_state"
 	                : access(e.state, F_OK) != 0 ? "state_missing" : sa_gone ? "emulator" : NULL;
 	/* The way out: the zoom into the Resuming screen for a resume, else the fade. */
 	g_sw_exit = pp_ui_switcher_leave(!why, pic.px ? &pic : NULL) == 0 ? (!why ? 1 : 2) : 0;
@@ -4580,6 +4593,10 @@ static int next_timeout(uint64_t now)
 	int ssc = g_idle.screen_off ? -1 : pp_ssc_timeout(now); /* the Scraper screen: the run's state while shown */
 	if (ssc >= 0 && now + (uint64_t)ssc < next) next = now + (uint64_t)ssc;
 	if (pp_scr_active() && now + PP_SCR_BACK_MS < next) next = now + PP_SCR_BACK_MS; /* a run's count, its end */
+	int csc = pp_csc_timeout(now); /* the RetroAchievements screen: a login's end */
+	if (csc >= 0 && now + (uint64_t)csc < next) next = now + (uint64_t)csc;
+	int chv = pp_chv_timeout(now); /* pp-raproxy's end, a later try for the unlocks left (cheevos.h) */
+	if (chv >= 0 && now + (uint64_t)chv < next) next = now + (uint64_t)chv;
 	if (!g_idle.screen_off && pp_ui_net_rows_shown() && now + NSC_ROW_POLL_MS < next) next = now + NSC_ROW_POLL_MS;
 	if (!g_idle.screen_off && pp_ui_bt_row_shown() && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
 	if (bt_icon_watch(now) && now + PP_BT_ROW_POLL_MS < next) next = now + PP_BT_ROW_POLL_MS;
@@ -4958,6 +4975,12 @@ int main(void)
 		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_ssc_poll(pp_now_ms())) dirty = 1;
 		if (pp_ssc_background(pp_now_ms(), g_idle.screen_off) && !g_idle.screen_off) dirty = 1; /* a scraper run (scraper.h) */
+		if (pp_csc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
+		if (g_settings_loaded && atomic_load(&pp_startup.systems_ready) && pp_wifi_available()) {
+			struct pp_wifi_summary w;
+			pp_wifi_status_get(&w);
+			pp_chv_background(pp_now_ms(), w.connected); /* unlocks waiting (cheevos.h) */
+		}
 		if (!g_idle.screen_off && pp_ui_net_rows_shown() && pp_nsc_row_poll(pp_now_ms(), 0)) dirty = 1; /* their Settings rows */
 		pp_netapps_reap();
 		if (!g_idle.screen_off && pp_ui_bt_row_shown() && pp_bt_row_poll(pp_now_ms(), 0)) dirty = 1; /* the Settings row */

@@ -18,6 +18,7 @@ in PaperPlane's [architecture.md](https://github.com/PaperPlaneOS/paperplane/blo
 | `src/chip/` | Each chip's table and driver code (`rk3326/`, `h700/`) and the code both share on PaperPlane's mainline kernel (`mainline/`) |
 | `src/helper/` | `pp-media`, the media helper |
 | `src/scrape/` | `pp-scrape`, the scraper, and the `gamelist.xml` code the menu shares with it |
+| `src/raproxy/` | `pp-raproxy`, RetroAchievements' login, local server and offline unlocks |
 | `tools/themec/` | `ppthemec`, the theme converter |
 
 Every folder of `src/` is on the include path, and a file includes another by its name.
@@ -54,7 +55,7 @@ reports one (`src/core/vsync.h`).
 `src/core/ui.c` holds the first start (the language list, "Choose a theme" and the Focus mode question), the home
 screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps, and the dialogs. Larger
 screens are modules in `src/features/`: Files (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`),
-File transfer (`xfer_screen.c`), Update (`update_screen.c`), Scraper (`scraper_screen.c`), Tailscale and Syncthing
+File transfer (`xfer_screen.c`), Update (`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`), Tailscale and Syncthing
 (`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`) and the screensaver (`screensaver.c`).
 
 The layout (`src/core/layout.h`) is computed once from the screen size and the text size step when the display opens
@@ -123,10 +124,28 @@ line (`pp_screen=WxH`, with `pp_rotate`). Adding a device is described in PaperP
 | --- | --- |
 | `pp-media` | Decodes box art and preview clips, plays their sound and makes the covers for the cover cache (`src/helper/pp_media.c`). A separate process, so that a damaged file can end only the helper. Started when a picture or clip is first needed, stopped before a game and before sleep. Protocol: `src/features/media_proto.h`; menu side: `src/features/media.c` |
 | `pp-scrape` | The ScreenScraper scraper (`src/scrape/pp_scrape.c`). Started only from the Scraper screen, in its own process group at the lowest priority, and stopped for each game and each sleep (`src/features/scraper.h`). It writes pictures and clips beside the games and merges texts into each system's `gamelist.xml` |
+| `pp-raproxy` | RetroAchievements (`src/raproxy/pp_raproxy.c`, a C port of RAOfflineProxy): checks the login, answers the emulators on 127.0.0.1 during a game, keeps unlocks earned offline and sends them later. Never started at boot unless unlocks are waiting, and then only after the first frame, once Wi-Fi is connected (`src/features/cheevos.h`) |
 | `ppthemec` | Converts community themes on the device |
 
 PaperPlane's services for Wi-Fi, updates and Bluetooth are separate programs in PaperPlane; the menu uses them through
 their commands and files (`src/features/wifi.h`, `src/features/update.h`, `src/features/bt.h`).
+
+### RetroAchievements
+
+The account (`PaperPlane/accounts/retroachievements.txt` on GAMES: the user name, RetroAchievements' token and the
+switches; the password is never saved) is read at each launch. With nobody logged in, a launch does nothing more.
+RetroArch gets it in the launch's runtime settings, standalone PPSSPP in its own `ppsspp.ini` and token file.
+Challenge indicators are off by default in both (`retroarch.cfg.in`; the `ppsspp.ini` that `run-ppsspp.sh` writes first).
+
+| Mode | RetroArch | Standalone PPSSPP |
+| --- | --- | --- |
+| Offline Achievements (the default) | through `pp-raproxy` | through `pp-raproxy` |
+| Hardcore Mode | straight to the server | through `pp-raproxy`, which passes everything on unaltered (PPSSPP has no HTTPS) |
+| Neither | straight to the server | as in Hardcore Mode |
+
+The menu opens the listening socket itself and hands it to `pp-raproxy`, so the emulator never waits for the program to
+start. Sets, badges and waiting unlocks are kept in `PaperPlane/achievements/` on GAMES; waiting ones are sent when
+Wi-Fi is back, in a game or in the menu. In Hardcore Mode every game starts fresh: no saved state is loaded.
 
 ## Launching a game
 

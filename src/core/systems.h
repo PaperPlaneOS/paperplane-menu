@@ -20,7 +20,8 @@ struct pp_system {
 	 * (Flycast VL: dc/), and on vfat, whose names have no case, a Bios/dc made with Bios/ as the system folder would
 	 * then be taken for Bios/DC.
 	 * PP_SYS_F_SLOW_START: its games take a second or more to start (Nintendo 64, Dreamcast, PSP): the launch's Starting
-	 * screen fades in with the fade to black, not a second after the key (main.c run_game). A row without any has 0. */
+	 * screen fades in with the fade to black, not a second after the key (main.c run_game). A row without any has 0.
+	 * PP_SYS_F_NO_CHEEVOS: its core has no RetroAchievements (src/features/cheevos.h). */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
@@ -28,6 +29,7 @@ struct pp_system {
 #define PP_SYS_F_GAME_CARDS 4u
 #define PP_SYS_F_BIOS_FOLDER 8u
 #define PP_SYS_F_SLOW_START 16u
+#define PP_SYS_F_NO_CHEEVOS 32u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's

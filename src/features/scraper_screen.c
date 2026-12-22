@@ -306,14 +306,6 @@ static int move(int *sel, int *top, int rows, int page, enum pp_btn b, int repea
 	return 1;
 }
 
-static int wifi_connected(void)
-{
-	struct pp_wifi_summary w;
-	memset(&w, 0, sizeof w);
-	pp_wifi_read_summary(&w);
-	return w.connected;
-}
-
 static void open_keyboard(int password)
 {
 	pp_kb_open(&c.kb, password ? T("Password") : T("User name"), 1, password ? PASS_MAX : USER_MAX, password);
@@ -328,7 +320,7 @@ static int start(void)
 		return SSC_KEEP;
 	}
 	if (!chosen_count()) return SSC_KEEP;
-	if (!wifi_connected()) {
+	if (!pp_wifi_connected()) {
 		pp_ssc_close();
 		return SSC_OPEN_WIFI;
 	}
@@ -379,7 +371,7 @@ static int main_key(enum pp_btn b, int repeating)
 	switch (c.sel) {
 	case R_ACCOUNT:
 		if (b == B_A) {
-			if (!wifi_connected()) {
+			if (!pp_wifi_connected()) {
 				pp_ssc_close();
 				return SSC_OPEN_WIFI;
 			}
@@ -564,28 +556,13 @@ static void main_value(int r, char *out, size_t cap, int sel)
 	snprintf(out, cap, arrows ? "< %s >" : "%s", v);
 }
 
-/* Settings' info icon (ui.c draw_info_icon): a ring of diameter d with a dot and a stem. */
-static void info_icon(int x, int y, int d, pp_px col)
-{
-	const int t = d / 12 > 1 ? d / 12 : 1, r2o = d * d, r2i = (d - 2 * t) * (d - 2 * t);
-	for (int py = 0; py < d; py++) {
-		for (int px = 0; px < d; px++) {
-			int dx = 2 * px + 1 - d, dy = 2 * py + 1 - d, q = dx * dx + dy * dy; /* in half pixels */
-			if (q <= r2o && q >= r2i) pp_fill(x + px, y + py, 1, 1, col);
-		}
-	}
-	const int sx = x + (d - t) / 2;
-	pp_fill(sx, y + d / 4, t, t, col);
-	pp_fill(sx, y + d * 5 / 12, t, d * 3 / 4 - d * 5 / 12, col);
-}
-
 /* The selected row's hint above the footer, as Settings' (the info icon, a column's gap); an error in its place. */
 static void draw_hint(const char *text, int warn)
 {
 	if (!text || !text[0]) return;
 	const int cols = (pp_screen.w - 2 * TEXT_X) / CW - HINT_COLS;
 	pp_px col = warn ? ROLE.warning : ROLE.text_dim;
-	info_icon(TEXT_X, HINT_Y, LAY.lh, col);
+	pp_ui_info_icon(TEXT_X, HINT_Y, LAY.lh, col);
 	pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * CW, HINT_Y, cols, text, strlen(text), col);
 }
 

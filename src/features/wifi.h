@@ -81,6 +81,8 @@ enum pp_wifi_icon pp_wifi_icon_for(const struct pp_wifi_summary *s);
 int pp_wifi_available(void);
 /* Reads run/ppwifi/summary. Returns 1 if it changed since the last read into *s. */
 int pp_wifi_read_summary(struct pp_wifi_summary *s);
+/* Connected at this moment, by the same file. */
+int pp_wifi_connected(void);
 /* Reads run/ppwifi/scan_results and run/ppwifi/saved. Returns the count. */
 int pp_wifi_read_networks(struct pp_wifi_net *out, int max);
 /* Starts "ppwifi WORD [ARG1 [ARG2]]" with posix_spawn and does not wait: ppwifi returns at

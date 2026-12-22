@@ -2362,3 +2362,68 @@ msgstr "Usuario"
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "Scraping terminado"
+
+#: src/features/cheevos_screen.c
+msgid "Username"
+msgstr "Usuario"
+
+#: src/features/cheevos_screen.c
+msgid "Login"
+msgstr "Iniciar sesión"
+
+#: src/features/cheevos_screen.c
+msgid "Enable RetroAchievements"
+msgstr "RetroAchievements"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements"
+msgstr "Logros sin conexión"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode"
+msgstr "Modo Hardcore"
+
+#: src/features/cheevos_screen.c
+msgid "Logout"
+msgstr "Cerrar sesión"
+
+#: src/features/cheevos_screen.c
+msgid "A Login    B Back"
+msgstr "A Iniciar sesión    B Atrás"
+
+#: src/features/cheevos_screen.c
+msgid "A Logout    B Back"
+msgstr "A Cerrar sesión    B Atrás"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline Achievements?"
+msgstr "¿Activar logros sin conexión?"
+
+#: src/features/cheevos_screen.c
+msgid "Enables achievements without internet, then uploads them whenever internet is enabled.\nRun a game once with internet to download the achievement set.\nOffline Achievements disables Hardcore Mode."
+msgstr "Permite obtener logros sin internet y los sube en cuanto haya conexión.\nEjecuta cada juego una vez con internet para descargar sus logros.\nLos logros sin conexión desactivan el modo Hardcore."
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore Mode?"
+msgstr "¿Activar modo Hardcore?"
+
+#: src/features/cheevos_screen.c
+msgid "Disables save states, quick resume, and cheats. Can't be used with Offline Achievements."
+msgstr "Desactiva los estados guardados, la reanudación rápida y los trucos. No se puede usar con los logros sin conexión."
+
+#: src/features/cheevos_screen.c
+msgid "Wrong username or password"
+msgstr "Usuario o contraseña incorrectos"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements está ocupado"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements no responde"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Logged in as %s"
+msgstr "Sesión de %s"

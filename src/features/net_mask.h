@@ -22,7 +22,7 @@
  * Never before the first frame. */
 size_t pp_net_mask(const char *in, size_t n, char *out, size_t cap);
 /* pp_net_mask, and before it the names of input devices a person can rename (Bluetooth, USB and virtual ones) in the
- * kernel's lines and RetroArch's joypad lines, as <name>. builtin (the device's own gamepad, or NULL) is kept. */
+ * kernel's lines and RetroArch's joypad lines, and the RetroAchievements account's in rcheevos' lines, as <name>. builtin (the device's own gamepad, or NULL) is kept. */
 size_t pp_log_mask(const char *in, size_t n, char *out, size_t cap, const char *builtin);
 /* pp_log_mask from one file descriptor to another, line by line. 0, or -1 on a read or write error. */
 int pp_log_mask_copy(int in, int out, const char *builtin);

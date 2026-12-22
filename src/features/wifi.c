@@ -290,6 +290,14 @@ int pp_wifi_read_summary(struct pp_wifi_summary *s)
 	return changed;
 }
 
+int pp_wifi_connected(void)
+{
+	struct pp_wifi_summary s;
+	memset(&s, 0, sizeof s);
+	pp_wifi_read_summary(&s);
+	return s.connected;
+}
+
 int pp_wifi_read_networks(struct pp_wifi_net *out, int max)
 {
 	static char scan[16384];

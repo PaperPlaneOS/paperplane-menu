@@ -36,6 +36,7 @@ sanitizers. It replaces the display with memory written to files on request and 
 | `make host` | `out/host/pp-menu-host`, the menu |
 | `make media-host` | `out/host/pp-media-host`, the media helper, linked against Homebrew's FFmpeg (`FF_HOST`); it has no sound output |
 | `make scrape-host` | `out/host/pp-scrape-host`, the scraper, with a stand-in key for the tests |
+| `make raproxy-host` | `out/host/pp-raproxy-host`, RetroAchievements' helper, for the tests |
 | `make unit` | Builds and runs `out/host/pp-unit`, the C unit tests |
 | `make lang` | `out/lang/<code>.mo`, the catalogues, from `lang/<code>.po` |
 | `make themec` | `out/themec/ppthemec`, the theme converter |
@@ -106,7 +107,7 @@ tag name), shown in Settings > General > About as Menu.
 | Path | Contents |
 | --- | --- |
 | `out/host/`, `out/host-h700/` | Host programs |
-| `out/device/`, `out/device-h700/` | Device programs: `pp-menu`, `pp-media`, `ppthemec`, `pp-scrape` |
+| `out/device/`, `out/device-h700/` | Device programs: `pp-menu`, `pp-media`, `ppthemec`, `pp-scrape`, `pp-raproxy` |
 | `out/frontend-rk3326/`, `out/frontend-h700/`, `out/frontend-h700-<device>/` | Frontend folders for PaperPlane's image builder |
 | `out/retroarch/`, `out/cores/`, `out/h700-retroarch/`, `out/h700-cores/` | RetroArch and the cores, staged from PaperPlane |
 | `out/theme/<id>/` | Built-in themes |

@@ -63,7 +63,7 @@ static const char sgb_options[] =
 #define PP_SYS_WS     { "WS",     "WS",                          "mednafen_wswan_libretro.so",     ex_ws,   NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_SUPA   { "SUPA",   "Watara SV",                   "potator_libretro.so",            ex_supa, NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PKM    { "PKM",    "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL, PP_SYS_F_NO_CHEEVOS }
 /* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a
  * folder (PortMaster's and the ports' own: listing.h PP_EXT_NO_DIRS). */
 #define PP_SYS_PORTS  { "PORTS",  "Ports",                       NULL, \
