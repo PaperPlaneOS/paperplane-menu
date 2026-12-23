@@ -620,7 +620,7 @@ static struct folder_media *folder(const char *dir)
 				snprintf(p, sizeof p, "%s/%s", dir, sub[k][s]);
 				read_stems(p, k == SK_VIDEO ? mp4 : s == 1 ? png : pics, &f->stems[k], &f->n[k]);
 			}
-			qsort(f->stems[k], (size_t)f->n[k], sizeof *f->stems[k], stem_cmp);
+			if (f->n[k]) qsort(f->stems[k], (size_t)f->n[k], sizeof *f->stems[k], stem_cmp);
 		}
 	}
 	f->used = ++g.use_tick;
