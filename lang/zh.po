@@ -917,7 +917,7 @@ msgstr "正在开启..."
 msgid "Syncing..."
 msgstr "正在同步..."
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
 msgid "Sign in"
 msgstr "登录"
 
@@ -2288,7 +2288,7 @@ msgstr "刮削不可用"
 msgid "Update PaperPlane"
 msgstr "请更新PaperPlane"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
 
@@ -2332,10 +2332,59 @@ msgstr "失败：%d"
 msgid "Stop scraping?"
 msgstr "停止刮削？"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "User name"
 msgstr "用户名"
 
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "刮削完成"
+
+#: src/features/cheevos_screen.c
+msgid "Sign out"
+msgstr "退出登录"
+
+#: src/features/cheevos_screen.c
+msgid "Offline achievements"
+msgstr "离线成就"
+
+#: src/features/cheevos_screen.c
+msgid "Hardcore mode"
+msgstr "硬核模式"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign in    B Back"
+msgstr "A 登录    B 返回"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign out    B Back"
+msgstr "A 退出登录    B 返回"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline achievements?"
+msgstr "启用离线成就？"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Hardcore mode. Start each game online once first."
+msgstr "启用后会关闭硬核模式。每个游戏请先联网运行一次。"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore mode?"
+msgstr "启用硬核模式？"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Offline achievements, save states, resume and cheats."
+msgstr "禁用离线成就、即时存档、快速继续与金手指。"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements繁忙"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements暂停服务"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Signed in as %s"
+msgstr "已登录：%s"

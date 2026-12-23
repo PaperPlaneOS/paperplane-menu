@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import signal
 import struct
 import subprocess
@@ -5773,6 +5774,330 @@ class TestScraperAwake(WifiCase):
         self.assertLess(out.index("note host idle 1\n"), out.index("sleep_enter reason=idle"))
         with open(os.path.join(self.games, "Roms", "GBA", "gamelist.xml"), encoding="utf-8") as fh:
             self.assertIn("Game 7", fh.read())
+FAKE_RAPROXY = r"""#!/bin/sh
+# Stand-in pp-raproxy (src/raproxy/pp_raproxy.c): what the menu asks of it, in $PP_RAPROXY_RUN/calls (never the
+# password: its length). login as FAKE_CHV_LOGIN says (ok by default; "wait": until it is killed); serve says it has its
+# socket and runs until SIGTERM; flush ends with FAKE_CHV_FLUSH (0 by default, the queue then gone).
+run=$PP_RAPROXY_RUN
+mkdir -p "$run"
+case $1 in
+  login)
+    IFS= read -r user; IFS= read -r pass
+    echo "login args=$# user=$user pass_len=${#pass}" >>"$run/calls"
+    r=${FAKE_CHV_LOGIN:-ok}
+    [ "$r" = wait ] && { echo $$ >"$run/login-pid"; exec sleep 60; }
+    if [ "$r" = ok ]; then
+      mkdir -p "$PAPERPLANE_GAMES/PaperPlane/accounts"
+      printf 'user=Tester\ntoken=tok\n' >"$PAPERPLANE_GAMES/PaperPlane/accounts/retroachievements.txt"
+    fi
+    printf 'result=%s\n' "$r" >"$run/login"
+    [ "$r" = ok ] ;;
+  serve)
+    trap 'echo term >>"$run/calls"; exit 0' TERM
+    sock=no; [ -S /dev/fd/3 ] && sock=yes
+    echo "serve $2 fd=$3 socket=$sock" >>"$run/calls"
+    i=0; while [ $i -lt 1500 ]; do sleep 0.02; i=$((i + 1)); done ;;
+  flush)
+    echo flush >>"$run/calls"
+    r=${FAKE_CHV_FLUSH:-0}
+    [ "$r" = 0 ] && rm -rf "$PAPERPLANE_GAMES/PaperPlane/achievements/queue"
+    exit "$r" ;;
+esac
+"""
+
+# From the systems page: Settings, its last tab (Apps) by L1, RetroAchievements its second row (no Scraper here).
+CHV_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog cheevos_screen open\n"
+CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # User name "q", Password "qq": on Sign in
+CHV_GAME = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+
+
+class TestCheevos(WifiCase):
+    """RetroAchievements in the menu (src/features/cheevos.h, cheevos_screen.h) with a stand-in pp-raproxy
+    (FAKE_RAPROXY): the row, the login on the keyboard (the password only on the program's standard input), the
+    switches and their questions, Sign out, what each game gets, fresh starts in Hardcore mode, the unlocks waiting."""
+
+    def setUp(self):
+        super().setUp()
+        self.rrun = os.path.join(self.tmp, "ppraproxy-run")
+        os.makedirs(self.rrun)
+        exec_cache.install(os.path.join(self.tmp, "pp-raproxy"), FAKE_RAPROXY)
+        with socket.socket() as s:  # its own port: a game of another test beside it may hold the menu's usual one
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        self.env.update(PP_RAPROXY=os.path.join(self.tmp, "pp-raproxy"), PP_RAPROXY_RUN=self.rrun, PP_RAPROXY_PORT=port)
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        self.file = os.path.join(self.games, "PaperPlane", "accounts", "retroachievements.txt")
+
+    def account(self, enabled="on", mode="offline"):
+        touch(self.file, f"user=Tester\ntoken=tok\nenabled={enabled}\nmode={mode}\n".encode())
+
+    def saved(self):
+        with open(self.file) as fh:
+            return dict(line.split("=", 1) for line in fh.read().splitlines())
+
+    def calls(self):
+        p = os.path.join(self.rrun, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return fh.read().splitlines()
+
+    def called(self, want):
+        """calls() is want, once the last of them has said so: it ends after the menu told it to, not with the menu."""
+        deadline = time.monotonic() + 30
+        while len(self.calls()) < len(want) and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertEqual(self.calls(), want)
+
+    def ok(self, script, env=None):
+        r = self.go(script, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        return r.stdout
+
+    def served_game(self):
+        """CHV_GAME beside the stand-in's serve: the game ends only once that has said so (a SIGTERM before its trap
+        would end it without a word), and the menu quits only once it has said "term"."""
+        calls = os.path.join(self.rrun, "calls")
+        up = f"i=0; until grep -qs ^serve {calls} || [ $i -ge 1500 ]; do sleep 0.02; i=$((i + 1)); done"  # hang guard: 30 s
+        return self.ok("waitall\npress A\nwait\npress A\ningame run " + up + f"\nwaitlog menu_back\nwaitlines 2 {calls}\nquit\n")
+
+    def cfg(self):
+        """The runtime settings' RetroAchievements lines."""
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            return dict(re.findall(r'^(cheevos_\w+) = "(.*)"$', fh.read(), re.M))
+
+    def queued(self):
+        touch(os.path.join(self.games, "PaperPlane", "achievements", "queue", "tester", "0000000001.txt"), b"x")
+
+    def test_the_row_needs_wifi_and_the_program(self):
+        rows = settings_rows(self.ok("waitall\npress START\nquit\n"))
+        self.assertEqual(rows[rows.index("tab-apps"):rows.index("tab-apps") + 3], ["tab-apps", "files", "retroachievements"])
+        for env in ({"PP_RAPROXY": "/nonexistent"}, {"PP_PPWIFI_CONF": os.path.join(self.tmp, "none.conf")}):
+            self.assertNotIn("retroachievements", settings_rows(self.ok("waitall\npress START\nquit\n", env=env)))
+        self.assertEqual(self.calls(), [])
+
+    def test_login_on_the_keyboard(self):
+        out = self.ok("waitall\n" + CHV_OPEN + "waitlog in=0 sel=0\nsnap logged-out\n" + CHV_TYPE + "waitlog in=0 sel=2 user=1 pass=2\n"
+                      "snap typed\npress A\nwaitlog in=1 sel=0\nsnap in\nquit\n")
+        self.assertEqual(self.calls(), ["login args=1 user=q pass_len=2"])
+        self.assertIn("in=1 sel=0 user=0 pass=0 enabled=1 mode=1 ", out)  # RetroAchievements on, Offline achievements on
+        self.assertNotIn("qq", out)
+        self.assertNotIn("Tester", out)
+        self.keep("logged-out", "retroachievements-logged-out")
+        self.keep("typed", "retroachievements-typed")
+        self.keep("in", "retroachievements-logged-in")
+
+    def test_wrong_password_keeps_what_was_typed(self):
+        out = self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n",
+                      env={"FAKE_CHV_LOGIN": "wrong"})
+        self.assertIn("in=0 sel=2 user=1 pass=2 enabled=0 mode=0 ask=0 msg=Wrong user name or password", out)
+        self.assertFalse(os.path.exists(self.file))
+        self.keep("wrong", "retroachievements-wrong")
+
+    def test_no_connection(self):
+        self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=No connection\nquit\n", env={"FAKE_CHV_LOGIN": "noconn"})
+
+    def test_without_wifi_a_field_opens_the_wifi_screen(self):
+        self.state(wifi="on", link="SCANNING", connected="0")
+        self.ok("waitall\n" + CHV_OPEN + "press A\nwaitlog wifi_screen open\nquit\n")
+        self.assertEqual(self.calls(), [])
+
+    def test_login_with_an_empty_field_opens_it(self):
+        self.ok("waitall\n" + CHV_OPEN + "press UP\npress A\nwaitlog page=1 in=0 sel=0\npress A\npress START\nwaitlog page=0 in=0 sel=1 user=1\n"
+                "press DOWN\npress A\nwaitlog page=2 in=0 sel=1\nquit\n")
+        self.assertEqual(self.calls(), [])
+
+    def test_back_at_any_time(self):
+        """B from the first page, a field's keyboard cancelled, and a login under way: back in Settings, nobody logged in."""
+        pid = os.path.join(self.rrun, "login-pid")
+        out = self.ok("waitall\n" + CHV_OPEN + "press B\nwaitlog cheevos_screen close\npress A\nwaitcount 2 cheevos_screen open\n" + CHV_TYPE +
+                      "press A\nwaitlog page=3\nrun sh -c 'while [ ! -s " + pid + " ]; do sleep 0.01; done'\npress B\n"
+                      "waitlog cheevos login cancelled\nsnap settings\npress B\nquit\n", env={"FAKE_CHV_LOGIN": "wait"})
+        self.assertEqual(out.count("cheevos_screen close"), 2)
+        self.assertFalse(os.path.exists(self.file))
+        with open(pid) as fh:
+            self.assertRaises(ProcessLookupError, os.kill, int(fh.read()), 0)
+
+    def test_hardcore_and_offline_ask_and_turn_each_other_off(self):
+        self.account()
+        out = self.ok("waitall\n" + CHV_OPEN + "press DOWN\npress DOWN\npress RIGHT\nwaitlog mode=1 ask=2\nsnap ask-hardcore\npress B\n"
+                      "waitcount 2 sel=2 user=0 pass=0 enabled=1 mode=1 ask=0\npress LEFT\npress A\nwaitlog mode=2 ask=0\nsnap hardcore\n"
+                      "press UP\npress RIGHT\nwaitlog mode=2 ask=1\nsnap ask-offline\npress A\n"
+                      "waitcount 2 sel=1 user=0 pass=0 enabled=1 mode=1 ask=0\nquit\n")
+        self.assertEqual(out.count("cheevos set "), 2)  # B changed nothing
+        self.assertEqual(self.saved(), {"user": "Tester", "token": "tok", "enabled": "on", "mode": "offline"})
+        for n in ("ask-hardcore", "ask-offline", "hardcore"):
+            self.keep(n, "retroachievements-" + n)
+
+    def restart(self):
+        """What a reboot leaves: /run is empty, only the card stays."""
+        shutil.rmtree(self.rrun)
+        os.makedirs(self.rrun)
+        for n in ("retroarch-runtime.cfg", "ppsspp-achievements"):
+            p = os.path.join(self.run_dir, n)
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def test_a_reboot_keeps_the_login_and_its_switches(self):
+        self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog in=1 sel=0\nquit\n")
+        self.restart()
+        self.served_game()
+        self.assertEqual({k: self.cfg()[k] for k in ("cheevos_username", "cheevos_token", "cheevos_hardcore_mode_enable")},
+                         {"cheevos_username": "Tester", "cheevos_token": "tok", "cheevos_hardcore_mode_enable": "false"})
+        self.called(["serve offline fd=3 socket=yes", "term"])  # no second login
+        self.restart()
+        self.ok("waitall\n" + CHV_OPEN + "waitlog in=1 sel=0 user=0 pass=0 enabled=1 mode=1\npress DOWN\npress DOWN\n"
+                "press RIGHT\npress A\nwaitlog mode=2 ask=0\nquit\n")
+        self.restart()
+        self.ok("waitall\n" + CHV_OPEN + "waitlog in=1 sel=0 user=0 pass=0 enabled=1 mode=2\npress LEFT\nwaitlog enabled=0\nquit\n")
+        self.restart()
+        self.ok("waitall\n" + CHV_OPEN + "waitlog in=1 sel=0 user=0 pass=0 enabled=0 mode=2\nquit\n")
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(os.listdir(os.path.dirname(self.file)), ["retroachievements.txt"])
+
+    def test_a_reboot_without_wifi_keeps_the_login(self):
+        self.account()
+        self.state(wifi="off", link="", connected="0")
+        self.ok("waitall\n" + CHV_OPEN + "waitlog in=1 sel=0 user=0 pass=0 enabled=1 mode=1\nquit\n")
+        self.assertEqual(self.saved(), {"user": "Tester", "token": "tok", "enabled": "on", "mode": "offline"})
+
+    def test_turning_off_asks_nothing(self):
+        self.account(mode="hardcore")
+        self.ok("waitall\n" + CHV_OPEN + "press LEFT\nwaitlog enabled=0\npress DOWN\npress DOWN\npress LEFT\nwaitlog mode=0\nquit\n")
+        self.assertEqual(self.saved(), {"user": "Tester", "token": "tok", "enabled": "off", "mode": "plain"})
+
+    def test_logout(self):
+        self.account()
+        self.queued()
+        self.state(wifi="on", link="SCANNING", connected="0")
+        self.ok("waitall\n" + CHV_OPEN + "press UP\npress A\nwaitlog in=0 sel=0\nsnap logged-out\nquit\n")
+        self.assertFalse(os.path.exists(self.file))
+        self.assertTrue(os.path.exists(os.path.join(self.games, "PaperPlane", "achievements", "queue", "tester", "0000000001.txt")))
+
+    def test_nobody_logged_in_a_game_gets_nothing(self):
+        out = self.ok(CHV_GAME)
+        self.assertEqual(self.cfg(), {})
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn(" cheevos ", out)
+
+    def test_offline_achievements_through_the_program(self):
+        self.account()
+        out = self.served_game()
+        cfg = self.cfg()
+        self.assertRegex(cfg.pop("cheevos_custom_host"), r"^http://127\.0\.0\.1:\d+$")
+        self.assertEqual(cfg, {"cheevos_enable": "true", "cheevos_username": "Tester", "cheevos_password": "",
+                               "cheevos_token": "tok", "cheevos_hardcore_mode_enable": "false"})
+        self.called(["serve offline fd=3 socket=yes", "term"])
+        self.assertNotIn("Tester", out)
+        self.assertNotIn("tok", re.sub(r"token|stock", "", out))
+        # started after the game: the launch never waits for it
+        self.assertLess(out.index(" game_launch "), out.index(" cheevos game "))
+
+    def test_hardcore_and_plain_go_to_the_server_itself(self):
+        for mode, hardcore in (("hardcore", "true"), ("plain", "false")):
+            self.account(mode=mode)
+            self.ok(CHV_GAME)
+            self.assertEqual((self.cfg()["cheevos_hardcore_mode_enable"], self.cfg()["cheevos_custom_host"]), (hardcore, ""))
+        self.assertEqual(self.calls(), [])
+
+    def test_off(self):
+        self.account(enabled="off")
+        self.ok(CHV_GAME)
+        self.assertEqual(self.cfg(), {"cheevos_enable": "false"})
+        self.assertEqual(self.calls(), [])
+
+    def test_not_for_pico8(self):
+        self.account()
+        shutil.rmtree(os.path.join(self.games, "Roms", "GBA"))
+        touch(os.path.join(self.games, "Roms", "PICO8", "G." + SYSTEMS["PICO8"]))
+        self.ok(CHV_GAME)
+        self.assertEqual(self.cfg(), {"cheevos_enable": "false"})
+        self.assertEqual(self.calls(), [])
+
+    def test_the_port_taken_another_is_used(self):
+        self.account()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            taken = s.getsockname()[1]
+            self.ok(CHV_GAME, env={"PP_RAPROXY_PORT": str(taken)})
+        self.assertRegex(self.cfg()["cheevos_custom_host"], r"^http://127\.0\.0\.1:(?!%d$)\d+$" % taken)
+
+    def load(self):
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            return [line for line in fh if line.startswith("load ")]
+
+    def test_hardcore_games_start_fresh(self):
+        """A game with an exit save: A on its list and A on Recent games resume it, but not in Hardcore mode."""
+        self.account()
+        self.ok(CHV_GAME)
+        self.ok(CHV_GAME)
+        self.assertEqual(len(self.load()), 1)
+        recent = "waitall\npress F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
+        self.ok(recent)
+        self.assertEqual(len(self.load()), 1)
+        self.account(mode="hardcore")
+        self.ok(CHV_GAME, env={"FAKE_SWITCHER_RESULT": "fresh"})
+        self.assertEqual(self.load(), [])
+        self.account()
+        self.ok("waitall\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")  # an exit save again
+        self.account(mode="hardcore")
+        out = self.ok(recent, env={"FAKE_SWITCHER_RESULT": "fresh"})
+        self.assertIn("resume=0 why=hardcore", out)
+        self.assertEqual(self.load(), [])
+
+    def test_waiting_unlocks_go_at_the_start(self):
+        self.account()
+        self.queued()
+        self.ok("waitall\nwaitlog cheevos flush rc=0\nquit\n")
+        self.assertEqual(self.calls(), ["flush"])
+
+    def test_waiting_unlocks_go_when_wifi_comes_back(self):
+        self.account()
+        self.queued()
+        self.state(wifi="on", link="SCANNING", connected="0")
+        out = self.ok("waitall\nsnap home\n" + self.state_cmd(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1") +
+                      "waitlog cheevos flush rc=0\nquit\n")
+        self.assertLess(re.search(r"wifi_shown_host wifi=\d connected=0", out).start(), out.index("cheevos flush started=1"))
+
+    def test_a_refused_login_is_not_tried_again(self):
+        self.account()
+        self.queued()
+        self.ok("waitall\nwaitlog cheevos flush rc=2\npress A\nwait\npress B\nquit\n", env={"FAKE_CHV_FLUSH": "2"})
+        self.assertEqual(self.calls(), ["flush"])
+
+    def test_nothing_waiting_nothing_runs(self):
+        self.account()
+        out = self.ok("waitall\npress A\nwait\npress B\nquit\n")
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn(" cheevos ", out)
+
+    def test_a_game_with_the_real_program(self):
+        """out/host/pp-raproxy-host against the stand-in RetroAchievements (tests/raproxy/fake_ra.py): a game's request
+        through the port the menu gave it, sent before the program can be up, is answered."""
+        import test_raproxy
+        server = test_raproxy.Server()
+        self.addCleanup(server.stop)
+        server.world()
+        touch(self.file, f"user={test_raproxy.USER}\ntoken={test_raproxy.TOKEN}\n".encode())
+        touch(os.path.join(self.wrun, "lease"))
+        with open(os.path.join(self.run_dir, "fake-ra")) as fh:
+            real = fh.read()
+        os.unlink(os.path.join(self.run_dir, "fake-ra"))  # a hard link to the shared stand-in
+        ask = (r"""h=$(sed -n 's/^cheevos_custom_host = "\(.*\)"/\1/p' "$PAPERPLANE_RUN/retroarch-runtime.cfg")""" + "\n"
+               f"curl -s -m 20 -d 'r=achievementsets&u={test_raproxy.USER}&t={test_raproxy.TOKEN}&m={test_raproxy.HASH}' "
+               '"$h/dorequest.php" >"$PAPERPLANE_RUN/answer"\n')
+        exec_cache.install(os.path.join(self.run_dir, "fake-ra"), real.replace("#!/bin/sh\n", "#!/bin/sh\n" + ask, 1))
+        self.ok(CHV_GAME, env={"PP_RAPROXY": test_raproxy.BIN, "PP_CURL": shutil.which("curl") or "/usr/bin/curl",
+                               "PP_RAP_API": server.url, "PP_RAP_MEDIA": server.url, "PP_RAPROXY_TEST_NOW": str(test_raproxy.T0),
+                               "PP_RAP_CACERT": os.path.join(server.dir, "ca.pem"),
+                               "PP_PAPERPLANE_RELEASE": os.path.join(self.tmp, "release")})
+        with open(os.path.join(self.run_dir, "answer")) as fh:
+            self.assertIn('"GameId": 515', fh.read())
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "PaperPlane", "achievements", "cache")))
+
+
 class TestFocusMode(Base):
     """Settings > General > Focus mode (src/core/settings.h pp_focus_system): Off, or one system the menu opens on, its
     game list with no home screen. B at its top does nothing, Start opens Settings, Menu opens Recent games with that

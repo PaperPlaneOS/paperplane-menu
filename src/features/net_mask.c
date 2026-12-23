@@ -337,12 +337,29 @@ static struct span retroarch_name(const char *s, size_t len)
 	return none;
 }
 
+/* RetroAchievements' account in rcheevos' lines (RetroArch, PPSSPP): "Attempting to log in NAME (with token)" and
+ * "NAME logged in successfully", the name one word after the line's tag. */
+static struct span account_name(const char *s, size_t len)
+{
+	struct span none = { 0, 0 };
+	long i, j;
+	if ((i = find(s, len, 0, "Attempting to log in ")) >= 0 && (j = find(s, len, (size_t)i + 21, " (with ")) > i + 21)
+		return (struct span){ (size_t)i + 21, (size_t)j };
+	if ((j = find(s, len, 0, " logged in successfully")) > 0) {
+		size_t a = (size_t)j;
+		while (a > 0 && !is_space(s[a - 1])) a--;
+		return a < (size_t)j ? (struct span){ a, (size_t)j } : none;
+	}
+	return none;
+}
+
 /* Stage 0: a device's name, which a person can choose (a Bluetooth or USB device's), as <name>. builtin, the device's
  * own gamepad, is left as it is. */
 static void stage0(const char *s, size_t len, struct w *w, const char *builtin)
 {
 	struct span n = kernel_name(s, len);
 	if (n.a == n.b) n = retroarch_name(s, len);
+	if (n.a == n.b) n = account_name(s, len);
 	if (n.a == n.b || (builtin && strlen(builtin) == n.b - n.a && !memcmp(s + n.a, builtin, n.b - n.a))) {
 		put(w, s, len);
 		return;

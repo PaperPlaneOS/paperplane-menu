@@ -3,7 +3,7 @@
 python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
-the menu, the media helper, the theme converter (bin/ppthemec) and the scraper (bin/pp-scrape; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
+the menu, the media helper, the theme converter (bin/ppthemec) , the scraper (bin/pp-scrape) and RetroAchievements' helper (bin/pp-raproxy; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
 (src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
 emulators (PPSSPP's, under ppsspp-standalone/), RetroArch's assets, the built-in themes' files and the converter's
 strings (themes/strings.txt), the games' shader files (frontend/shared/shaders, under shaders/) and each packed core's
@@ -138,6 +138,7 @@ CHIPS = {
         "out": "out/frontend-rk3326", "zip": "paperplane-menu-rk3326.zip",
         "binary": "out/device/pp-menu", "media": "out/device/pp-media", "themec": "out/device/ppthemec",
         "scrape": "out/device/pp-scrape",
+        "raproxy": "out/device/pp-raproxy",
         "retroarch": "out/retroarch", "cores": "out/cores",
         "overlay": None,
         "headers": ["src/chip/rk3326/kernel_rk3326_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -152,6 +153,7 @@ CHIPS = {
         "out": "out/frontend-h700", "zip": "paperplane-menu-h700.zip",
         "binary": "out/device-h700/pp-menu", "media": "out/device-h700/pp-media", "themec": "out/device-h700/ppthemec",
         "scrape": "out/device-h700/pp-scrape",
+        "raproxy": "out/device-h700/pp-raproxy",
         "retroarch": "out/h700-retroarch", "cores": "out/h700-cores",
         "overlay": "frontend/h700/overlay",
         "headers": ["src/chip/h700/kernel_h700_mainline.h", "src/chip/mainline/kernel_mainline.h"],
@@ -187,7 +189,8 @@ CHIPS = {
 }
 # bin/ppthemec: the theme converter (tools/themec), for community themes (/frontend/paperplane/bin/ppthemec).
 # bin/pp-scrape: the scraper (src/scrape/pp_scrape.c), Settings > Apps > Scraper (/frontend/paperplane/bin/pp-scrape).
-EXECUTABLE = ("pp-menu", "pp-media", "retroarch", "bin/ppthemec", "bin/pp-scrape")
+# bin/pp-raproxy: RetroAchievements' helper (src/raproxy/pp_raproxy.c), Settings > Apps > RetroAchievements.
+EXECUTABLE = ("pp-menu", "pp-media", "retroarch", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy")
 
 
 def aarch64_elf_bytes(head):
@@ -348,7 +351,8 @@ def pack(chip, args, cfg=None, pins=None):
     if checked:
         bad = buildstamp.problems(buildstamp.frontend_outputs(chip, args.no_assets), without)
         bad += buildstamp.skew_files([("pp-menu", c["binary"]), ("pp-media", c["media"]), ("bin/ppthemec", c["themec"]),
-                                      ("bin/pp-scrape", c["scrape"])])
+                                      ("bin/pp-scrape", c["scrape"]),
+                                      ("bin/pp-raproxy", c["raproxy"])])
         if bad:
             fail("not packed:\n  " + "\n  ".join(bad) + "\n(scripts/frontend.sh build none builds every stale part "
                  "first)")
@@ -358,7 +362,7 @@ def pack(chip, args, cfg=None, pins=None):
     ra_dir = c["retroarch"]
     files = {"pp-menu": c["binary"], "pp-media": c["media"], "retroarch": os.path.join(ra_dir, "retroarch"),
              "retroarch-defaults.cfg": os.path.join(ra_dir, "retroarch-defaults.cfg"), "bin/ppthemec": c["themec"],
-             "bin/pp-scrape": c["scrape"]}
+             "bin/pp-scrape": c["scrape"], "bin/pp-raproxy": c["raproxy"]}
     files.update({"cores/" + n: os.path.join(c["cores"], n) for n in cores})
     files.update(shader_files())
     if not args.no_assets:

@@ -67,8 +67,10 @@ SRC_XFER = src/features/xfer.c src/features/xfer_screen.c src/features/qrcodegen
 SRC_UPDATE = src/features/update.c src/features/update_screen.c
 # PaperPlane's network services (src/features/netapps.h): their switches, their freeze around each game, and their
 # screens in Settings (src/features/netapps_screen.h); the scraper as the menu runs it (src/features/scraper.h) and its
-# screen (src/features/scraper_screen.h): never run before the first frame.
-SRC_NET = src/features/netapps.c src/features/netapps_screen.c src/features/scraper.c src/features/scraper_screen.c
+# screen (src/features/scraper_screen.h); RetroAchievements (src/features/cheevos.h) and its screen
+# (src/features/cheevos_screen.h): never run before the first frame.
+SRC_NET = src/features/netapps.c src/features/netapps_screen.c src/features/helper.c src/features/scraper.c src/features/scraper_screen.c \
+  src/features/cheevos.c src/features/cheevos_screen.c
 # The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
 # test boot (src/features/net_mask.h): the worker, after a game. Settings > Diagnostic logs (src/features/diag_logs.h):
@@ -111,18 +113,18 @@ UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c t
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/logo_test.c tests/unit/themes_dir_test.c \
-  tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/ppinfo_test.c tests/unit/preview_test.c tests/unit/turn_test.c
+  tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/raproxy_test.c tests/unit/cheevos_test.c tests/unit/ppinfo_test.c tests/unit/preview_test.c tests/unit/turn_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/core/logo.c src/features/themes_dir.c src/features/themebg.c \
-  src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c \
-  src/features/scraper.c src/features/ppinfo.c src/features/preview.c src/core/blit_turn.c
+  src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c src/raproxy/rap_text.c \
+  src/features/helper.c src/features/scraper.c src/features/cheevos.c src/features/ppinfo.c src/features/preview.c src/core/blit_turn.c
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).
 INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \
-  -Isrc/chip/h700 -Isrc/scrape
+  -Isrc/chip/h700 -Isrc/scrape -Isrc/raproxy
 
 WARN = -Wall -Wextra -Wno-unused-parameter
 # The commit the menu is built from, shown in Settings and logged: its hash (12 digits) and -dirty, never a tag
@@ -324,3 +326,25 @@ scrape-device:
 	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-scrape $(SCRAPE_SRC)
 
 .PHONY: scrape-host scrape-device
+
+# RetroAchievements' helper, pp-raproxy (src/raproxy/pp_raproxy.c): the login, the server the emulators talk to and the
+# offline unlocks, for Settings > Apps > RetroAchievements. The scraper's curl, JSON and file helpers. Device: static musl
+# aarch64, beside pp-menu as bin/pp-raproxy (scripts/build_menu.sh). raproxy-host: the tests' build, with the sanitizers
+# and PP_RAPROXY_TEST (its server, CA, curl, clock and waits from the environment: never in a device build).
+RAPROXY_SRC = src/raproxy/pp_raproxy.c src/raproxy/rap_text.c src/raproxy/rap_store.c src/scrape/ss_http.c src/scrape/ss_json.c \
+  src/scrape/ss_util.c
+RAPROXY_HDR = $(wildcard src/raproxy/*.h src/scrape/*.h) src/core/version.h
+RAPROXY_INC = -Isrc/raproxy -Isrc/scrape -Isrc/core
+
+$(HOSTOUT)/pp-raproxy-host: $(RAPROXY_SRC) $(RAPROXY_HDR)
+	mkdir -p $(HOSTOUT)
+	$(CC) -std=gnu11 -O1 -g $(WARN) $(SAN) $(VER) -DPP_RAPROXY_TEST -D_GNU_SOURCE $(RAPROXY_INC) -pthread -o $@ $(RAPROXY_SRC)
+
+raproxy-host: $(HOSTOUT)/pp-raproxy-host
+
+raproxy-device:
+	mkdir -p $(DEVOUT)
+	$(CC) -std=gnu11 -Os $(MCPU) $(WARN) $(VER) -D_GNU_SOURCE $(RAPROXY_INC) -static -no-pie -fno-pie -ffunction-sections -fdata-sections \
+	  -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -s -pthread -o $(DEVOUT)/pp-raproxy $(RAPROXY_SRC)
+
+.PHONY: raproxy-host raproxy-device

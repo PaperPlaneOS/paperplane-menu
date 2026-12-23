@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,12 +12,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "helper.h"
 #include "pp.h"
 #include "scraper.h"
 #include "wifi.h"
 #include "worker.h"
-
-extern char **environ;
 
 /* The program beside the menu (scripts/make_frontend.py bin/pp-scrape); its run folder on tmpfs. */
 #define SCR_BIN "/frontend/paperplane/bin/pp-scrape"
@@ -28,35 +26,6 @@ static const char *run_dir(void) { return pp_env("PP_SCRAPE_RUN", "/run/ppscrape
 static atomic_int g_available = 0;
 static int g_checked;
 
-/* posix_spawn of pp-scrape with args, its standard input from in (or /dev/null), its signals at their defaults and
- * none blocked (the menu ignores some and blocks others on its threads). The pid, or -1. */
-static pid_t spawn(char *const argv[], int in)
-{
-	posix_spawn_file_actions_t fa;
-	posix_spawnattr_t at;
-	posix_spawn_file_actions_init(&fa);
-	if (in >= 0) posix_spawn_file_actions_adddup2(&fa, in, 0);
-	else posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-	posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-	posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-	posix_spawnattr_init(&at);
-	sigset_t none, dflt;
-	sigemptyset(&none);
-	sigemptyset(&dflt);
-	sigaddset(&dflt, SIGPIPE);
-	sigaddset(&dflt, SIGTERM);
-	sigaddset(&dflt, SIGCHLD);
-	sigaddset(&dflt, SIGUSR1);
-	posix_spawnattr_setsigmask(&at, &none);
-	posix_spawnattr_setsigdefault(&at, &dflt);
-	posix_spawnattr_setflags(&at, (short)(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF));
-	pid_t pid;
-	int err = posix_spawn(&pid, bin(), &fa, &at, argv, environ);
-	posix_spawnattr_destroy(&at);
-	posix_spawn_file_actions_destroy(&fa);
-	return err ? -1 : pid;
-}
-
 int pp_scr_available(void) { return atomic_load(&g_available); }
 
 void pp_scr_check(void)
@@ -65,7 +34,7 @@ void pp_scr_check(void)
 	g_checked = 1;
 	if (!pp_wifi_available() || access(bin(), X_OK)) return;
 	char *argv[] = { (char *)bin(), "--has-key", NULL };
-	pid_t pid = spawn(argv, -1);
+	pid_t pid = pp_helper_spawn(argv, -1, -1);
 	int st = 0;
 	if (pid > 0) {
 		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
@@ -242,7 +211,7 @@ int pp_scr_sign_in(const char *user, const char *password)
 	char sres[700];
 	snprintf(sres, sizeof sres, "%s/signin", run_dir());
 	unlink(sres);
-	pid_t pid = spawn(argv, p[0]);
+	pid_t pid = pp_helper_spawn(argv, p[0], -1);
 	close(p[0]);
 	if (pid < 0) {
 		close(p[1]);
@@ -348,7 +317,7 @@ int pp_scr_start(const char *lang)
 	char st[700];
 	snprintf(st, sizeof st, "%s/state", run_dir());
 	unlink(st); /* the last run's: the new one writes its own at once */
-	pid_t pid = spawn(argv, -1);
+	pid_t pid = pp_helper_spawn(argv, -1, -1);
 	pp_log_event("scraper", "start lang=%s ok=%d", lang, pid > 0);
 	if (pid < 0) return -1;
 	g_run = pid;

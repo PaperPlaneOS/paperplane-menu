@@ -81,6 +81,8 @@ void pp_ui_set_version_info(const char *text);
 void pp_ui_set_osd(const char *text, uint64_t until_ms);
 void pp_ui_osd_expired(void);
 void pp_ui_banner(const char *text);
+/* Settings' info icon before a hint: a ring of diameter d with a dot and a stem. */
+void pp_ui_info_icon(int x, int y, int d, pp_px c);
 /* A controller's toast (main.c, input.h pp_input_hotplug): a banner in the text colour; pp_ui_toast_expired takes it away
  * if it is still that one. pp_ui_bt_row_shown (PP_BLUETOOTH): the Settings page shows its rows on an image with
  * Bluetooth, so the Bluetooth row's value is read again (bt.h pp_bt_row_poll). */

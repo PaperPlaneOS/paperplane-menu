@@ -69,8 +69,8 @@ msgstr ""
 msgid "Some of PaperPlane/retroarch could not be removed. See the log."
 msgstr ""
 
-#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
-#: src/features/xfer_screen.c
+#: src/core/main.c src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
+#: src/features/scraper_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
 msgstr ""
 
@@ -221,7 +221,7 @@ msgid "%d m %d s"
 msgstr ""
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr ""
 
@@ -250,7 +250,7 @@ msgid "24-hour"
 msgstr ""
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr ""
 
@@ -658,7 +658,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "A Open    B Back"
 msgstr ""
 
@@ -666,12 +666,12 @@ msgstr ""
 msgid "A Reset    B Back"
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Left/Right Change    B Back"
 msgstr ""
 
-#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
-#: src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/files_screen.c src/features/netapps_screen.c
+#: src/features/scraper_screen.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
 msgid "B Back"
 msgstr ""
 
@@ -780,8 +780,8 @@ msgstr ""
 msgid "Saved settings, overrides and remaps go."
 msgstr ""
 
-#: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
-#: src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt_screen.c src/features/cheevos_screen.c src/features/files_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "A Yes     B No"
 msgstr ""
 
@@ -908,7 +908,7 @@ msgstr ""
 msgid "Syncing..."
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Sign in"
 msgstr ""
 
@@ -1038,6 +1038,79 @@ msgstr ""
 #: src/features/carousel.c
 #, c-format
 msgid "%s · %s"
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "User name"
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+msgid "Password"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Offline achievements"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Hardcore mode"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Sign out"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "A Sign in    B Back"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "A Sign out    B Back"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline achievements?"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Hardcore mode. Start each game online once first."
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore mode?"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Offline achievements, save states, resume and cheats."
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "Wrong user name or password"
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "No connection"
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "Clock not set"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr ""
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr ""
+
+#: src/features/cheevos_screen.c src/features/scraper_screen.c src/features/update_screen.c
+msgid "Checking..."
+msgstr ""
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Signed in as %s"
 msgstr ""
 
 #: src/features/fileops.c
@@ -1830,10 +1903,6 @@ msgstr ""
 msgid "User"
 msgstr ""
 
-#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
-msgid "Password"
-msgstr ""
-
 #: src/features/netapps_screen.c
 #, c-format
 msgid "Sync %s from %s?"
@@ -1954,14 +2023,6 @@ msgid "Waiting for Wi-Fi"
 msgstr ""
 
 #: src/features/scraper_screen.c
-msgid "No connection"
-msgstr ""
-
-#: src/features/scraper_screen.c
-msgid "Clock not set"
-msgstr ""
-
-#: src/features/scraper_screen.c
 msgid "ScreenScraper is busy"
 msgstr ""
 
@@ -1987,10 +2048,6 @@ msgstr ""
 
 #: src/features/scraper_screen.c
 msgid "Update PaperPlane"
-msgstr ""
-
-#: src/features/scraper_screen.c
-msgid "Wrong user name or password"
 msgstr ""
 
 #: src/features/scraper_screen.c
@@ -2029,16 +2086,8 @@ msgstr ""
 msgid "Failed: %d"
 msgstr ""
 
-#: src/features/scraper_screen.c src/features/update_screen.c
-msgid "Checking..."
-msgstr ""
-
 #: src/features/scraper_screen.c
 msgid "Stop scraping?"
-msgstr ""
-
-#: src/features/scraper_screen.c
-msgid "User name"
 msgstr ""
 
 #: src/features/scraper_screen.c

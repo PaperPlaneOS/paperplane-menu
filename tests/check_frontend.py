@@ -11,7 +11,7 @@ data: nothing here runs a target binary.
       default GAMES_LIBS, MESA_INSTALL and GLVND_DIR's root/ (REFS; with none of them and no --ref, it stops).
 
 The ELF rules are those of PaperPlane's builder for a frontend with games: every ELF is 64-bit AArch64; pp-menu,
-pp-media, the theme converter bin/ppthemec and the scraper bin/pp-scrape are static; a dynamic one names /lib/ld-linux-aarch64.so.1 if it names an interpreter, has no RUNPATH or
+pp-media, the theme converter bin/ppthemec, the scraper bin/pp-scrape and bin/pp-raproxy are static; a dynamic one names /lib/ld-linux-aarch64.so.1 if it names an interpreter, has no RUNPATH or
 RPATH (empty entries: a warning), and finds every DT_NEEDED, transitively, on the root's glibc default path, not in the
 frontend's folder; every symbol version it needs is defined by the library that resolves it, and every undefined
 symbol that is not weak is defined in its load scope (a core's includes RetroArch's). The folder holds no libraries,
@@ -33,7 +33,7 @@ REFS = [p for p in (os.environ.get("GAMES_LIBS"), os.environ.get("MESA_INSTALL")
                     os.environ.get("GLVND_DIR") and os.path.join(os.environ["GLVND_DIR"], "root")) if p]
 LIB_DIRS = ("lib/aarch64-linux-gnu", "usr/lib/aarch64-linux-gnu", "lib", "usr/lib")
 INTERP = "/lib/ld-linux-aarch64.so.1"
-EXECUTABLE = ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "retroarch", "ppsspp-standalone/PPSSPPSDL")  # and standalone PPSSPP (make_frontend.py)
+EXECUTABLE = ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy", "retroarch", "ppsspp-standalone/PPSSPPSDL")  # and standalone PPSSPP (make_frontend.py)
 
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
 DT_NEEDED, DT_STRTAB, DT_SONAME, DT_RPATH, DT_RUNPATH = 1, 5, 14, 15, 29
@@ -197,7 +197,7 @@ def check_elfs(blobs, libs, problems, warnings):
             problems.append(f"{name}: not a 64-bit AArch64 ELF")
             continue
         elfs[name] = e
-    for static in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape"):
+    for static in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy"):
         if static in elfs and (elfs[static].interp or elfs[static].needed):
             problems.append(f"{static}: not static")
     scopes = {}

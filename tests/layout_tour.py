@@ -2296,6 +2296,40 @@ def _scraper_background(c):
             "snap home\nrun touch " + os.path.join(c.srun, "end") + "\nwaitlog scraper notice done\nsnap notice\nquit\n")
 
 
+# ---- RetroAchievements (src/features/cheevos_screen.h) ----
+
+@scene("cheevos-login")
+def _cheevos_login(c):
+    """Signed out: the row, the empty fields, the keyboard's two pages, Checking..., the wrong password."""
+    few_systems(c)
+    c.connected()
+    c.cheevos()
+    return (OPEN + c.settings_row("retroachievements") + "snap row\npress A\nwaitlog cheevos_screen open\nsnap empty\n"
+            "press A\nsnap user\npress A\npress START\npress A\npress A\nsnap password\npress START\nsnap filled\n"
+            "press A\nsnap checking\nrun touch " + os.path.join(c.rrun, "go") +
+            "\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n")
+
+
+@scene("cheevos")
+def _cheevos(c):
+    """Signed in: each switch, Hardcore mode's question, Sign out."""
+    few_systems(c)
+    c.connected()
+    c.cheevos("offline")
+    return (OPEN + c.settings_row("retroachievements") + "press A\nwaitlog cheevos_screen open\nsnap on\npress DOWN\n"
+            "press DOWN\npress RIGHT\nsnap ask\npress A\nsnap hardcore\npress DOWN\nsnap logout\nquit\n")
+
+
+@scene("cheevos-offline")
+def _cheevos_offline(c):
+    """Signed in with Hardcore mode: Offline achievements' question."""
+    few_systems(c)
+    c.connected()
+    c.cheevos("hardcore")
+    return (OPEN + c.settings_row("retroachievements") + "press A\nwaitlog cheevos_screen open\npress DOWN\n"
+            "press RIGHT\nsnap ask\nquit\n")
+
+
 # ---- Tailscale and Syncthing ----
 
 NET_LOGIN = "https://login.tailscale.com/a/1a2b3c4d5e6f"

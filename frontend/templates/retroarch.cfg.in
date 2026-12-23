@@ -119,6 +119,9 @@ savestate_thumbnail_enable = "false"
 # In-game saves reach the card each minute too, not only on exit. Nothing is written if the
 # save hasn't changed.
 autosave_interval = "60"
+# RetroAchievements' challenge indicators (a badge, or a trophy, in the picture's corner for as long as a challenge can
+# still be earned) are off; RetroArch's Settings > Achievements > Visibility turns them on. Its own default is on.
+cheevos_challenge_indicators = "false"
 
 # ---- RetroArch's features. Ozone, XMB and the on-screen widgets
 # draw with the assets on the root. What the online updater downloads goes to GAMES, beside the

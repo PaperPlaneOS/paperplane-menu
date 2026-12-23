@@ -12,6 +12,7 @@ output); on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
 """
 import os
 import re
+import socket
 import sys
 import unittest
 
@@ -312,6 +313,101 @@ class TestPspLaunch(Psp):
         self.assertIn("PP_SWITCHER_FRAME", self.penv())
         self.assertIn("switcher ok", read(os.path.join(self.out, "saves")))
         self.assertIn("game=" + self.rom, read(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")))
+
+
+class TestPspAchievements(Psp):
+    """RetroAchievements in standalone PPSSPP (src/features/cheevos.h): its settings and token file from the account at
+    each launch, its traffic always through pp-raproxy (a stand-in here), its fresh starts in Hardcore mode."""
+    ACCOUNT = "user=Tester\ntoken=tok\nenabled=on\nmode=%s\n"
+    PROXY = """#!/bin/sh
+echo "$*" >>"$PP_RAPROXY_RUN/calls"
+trap 'exit 0' TERM
+i=0; while [ $i -lt 1500 ]; do sleep 0.02; i=$((i + 1)); done
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.rrun = os.path.join(self.tmp, "ppraproxy")
+        os.makedirs(self.rrun)
+        exec_cache.install(os.path.join(self.tmp, "pp-raproxy"), self.PROXY)
+        self.file = os.path.join(self.games, "PaperPlane", "accounts", "retroachievements.txt")
+        self.ini = os.path.join(self.system, "ppsspp.ini")
+        self.dat = os.path.join(self.system, "ppsspp_retroachievements.dat")
+        write(os.path.join(self.tmp, "device.conf"), "PPWIFI_IFACE=wlan0\n")
+        with socket.socket() as s:  # its own port: a game of another suite beside it may hold the menu's usual one
+            s.bind(("127.0.0.1", 0))
+            self.port = str(s.getsockname()[1])
+
+    def play(self, script=LAUNCH):
+        r = self.go(script, env={"PP_RAPROXY": os.path.join(self.tmp, "pp-raproxy"), "PP_RAPROXY_RUN": self.rrun,
+                                 "PP_RAPROXY_PORT": self.port, "PP_PPWIFI_CONF": os.path.join(self.tmp, "device.conf")})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        return r.stdout
+
+    def values(self):
+        text = read(self.ini)
+        self.assertEqual(text.count("[Achievements]"), 1)
+        lines = text.split("[Achievements]\n")[1].split("\n[")[0].splitlines()
+        pairs = ((line + " ").split(" = ", 1) for line in lines if " =" in line)
+        return {k.replace("Achievements", ""): v.strip() for k, v in pairs}
+
+    def test_nobody_logged_in_nothing_written(self):
+        self.standalone()
+        self.play()
+        self.assertEqual(self.values(), {"ChallengePos": "-1"})  # the launcher's: challenge indicators off
+        self.assertFalse(os.path.exists(self.dat))
+
+    def test_the_first_game_offline_then_hardcore_then_logged_out(self):
+        self.standalone()
+        write(self.file, self.ACCOUNT % "offline")
+        self.play()
+        v = self.values()
+        host = v.pop("Host")
+        self.assertRegex(host, r"^http://127\.0\.0\.1:\d+$")
+        self.assertEqual(v, {"ChallengePos": "-1", "Enable": "True", "UserName": "Tester", "ChallengeMode": "False",
+                             "SaveStateInHardcoreMode": "False"})
+        self.assertIn("GraphicsBackend = 0 (OPENGL)\n", read(self.ini))  # with the launcher's own settings
+        self.assertEqual(read(self.dat), "tok")
+        self.assertNotIn("PP_FRESH_START", self.penv())
+        # the same again: not a byte written
+        before = os.stat(self.ini).st_mtime_ns, os.stat(self.dat).st_mtime_ns
+        self.play()
+        self.assertEqual((os.stat(self.ini).st_mtime_ns, os.stat(self.dat).st_mtime_ns), before)
+        # Hardcore mode: passed on as it is, and the exit save not resumed
+        write(self.file, self.ACCOUNT % "hardcore")
+        self.play()
+        self.assertEqual(self.values()["ChallengeMode"], "True")
+        self.assertEqual(self.penv().get("PP_FRESH_START"), "1")
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+        self.assertEqual(read(os.path.join(self.rrun, "calls")).splitlines(), ["serve offline 3"] * 2 + ["serve pass 3"])
+        # logged out by hand (the file gone): the next game clears what PPSSPP was given
+        os.unlink(self.file)
+        self.play()
+        self.assertEqual((self.values()["Enable"], self.values()["UserName"]), ("False", ""))
+        self.assertFalse(os.path.exists(self.dat))
+
+    def test_a_login_made_inside_ppsspp_stays(self):
+        """Nobody signed in through the menu, or RetroAchievements off there: PPSSPP's own login is not the menu's."""
+        self.standalone()
+        own = "[Achievements]\nAchievementsEnable = True\nAchievementsUserName = Own\nAchievementsHost = \n[CPU]\nCPUCore = 1\n"
+        write(self.ini, own)
+        write(self.dat, "own")
+        self.play()
+        self.assertEqual((read(self.ini), read(self.dat)), (own, "own"))
+        write(self.file, (self.ACCOUNT % "plain").replace("enabled=on", "enabled=off"))
+        self.play()
+        self.assertEqual((read(self.ini), read(self.dat)), (own, "own"))
+
+    def test_off_clears_it(self):
+        self.standalone()
+        write(self.file, self.ACCOUNT % "plain")
+        self.play()
+        self.assertEqual(self.values()["Enable"], "True")
+        write(self.file, (self.ACCOUNT % "plain").replace("enabled=on", "enabled=off"))
+        self.play()
+        self.assertEqual(self.values()["Enable"], "False")
+        self.assertFalse(os.path.exists(self.dat))
 
 
 class TestPspSaves(Psp):

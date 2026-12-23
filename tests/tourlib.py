@@ -210,6 +210,15 @@ def script_file(path, text):
     os.chmod(path, 0o755)
 
 
+# A stand-in pp-raproxy (src/raproxy/pp_raproxy.c): login says the password is wrong, once $PP_RAPROXY_RUN/go exists.
+FAKE_RAPROXY = r"""#!/bin/sh
+[ "$1" = login ] || exit 0
+IFS= read -r user; IFS= read -r pass
+while [ ! -e "$PP_RAPROXY_RUN/go" ]; do sleep 0.02; done
+printf 'result=wrong\n' >"$PP_RAPROXY_RUN/login"
+exit 1
+"""
+
 # A stand-in pp-scrape (src/scrape/pp_scrape.c): it has a key; signin answers FAKE_SCR_SIGNIN (ok by default), after
 # $PP_SCRAPE_RUN/go exists when FAKE_SCR_HOLD is set (the screen's Checking... meanwhile); start writes the state file
 # FAKE_SCR_STATE names and runs until $PP_SCRAPE_RUN/end exists (then FAKE_SCR_END's state), ends at once with
@@ -309,6 +318,7 @@ class Card:
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
         self.update_curl = False
         self.scraper_on = False
+        self.cheevos_on = False
 
     def ra_cfg(self):
         """The retroarch.cfg the menu reads (Settings > Hotkeys): the platform's root one."""
@@ -478,6 +488,18 @@ class Card:
         self.env.update(PP_SCRAPE=os.path.join(self.tmp, "pp-scrape"), PP_SCRAPE_RUN=self.srun,
                         FAKE_SCR_STATE=os.path.join(self.tmp, "scr-state"), FAKE_SCR_END=os.path.join(self.tmp, "scr-end"))
 
+    def cheevos(self, mode=None):
+        """RetroAchievements on the image (after wifi(): Settings > Apps > RetroAchievements): a stand-in pp-raproxy
+        (FAKE_RAPROXY); mode: logged in as "Tester" with it (offline, hardcore or plain)."""
+        self.cheevos_on = self.wifi_on
+        self.rrun = os.path.join(self.tmp, "ppraproxy-run")
+        os.makedirs(self.rrun, exist_ok=True)
+        script_file(os.path.join(self.tmp, "pp-raproxy"), FAKE_RAPROXY)
+        if mode:
+            write(os.path.join(self.games, "PaperPlane", "accounts", "retroachievements.txt"),
+                  f"user=Tester\ntoken=tok\nenabled=on\nmode={mode}\n")
+        self.env.update(PP_RAPROXY=os.path.join(self.tmp, "pp-raproxy"), PP_RAPROXY_RUN=self.rrun)
+
     def wstate(self, scan_results=None, saved=None, **fields):
         base = {"wifi": "off", "link": "DOWN", "ssid_hex": "", "ip": "", "connected": "0", "scan": "idle",
                 "scan_count": "0", "connect": "idle", "connect_ssid_hex": "", "connect_reason": ""}
@@ -531,6 +553,7 @@ class Card:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + (["scraper"] if self.scraper_on else []) +
+                         (["retroachievements"] if self.cheevos_on else []) +
                   ["ra_menu", "ra_reset", "input_test"]))
         return t
 

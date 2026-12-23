@@ -92,6 +92,10 @@ static const char *const CASES[][2] = {
 /* RetroArch's lines naming a pad (its linuxraw and udev joypad drivers, its autoconfig): invented names. The device's
  * own gamepad (builtin) stays. */
 static const char *const RA_CASES[][2] = {
+	/* RetroAchievements' account in rcheevos' lines. */
+	{ "[INFO] [RCHEEVOS] Attempting to log in FakeUser (with token)", "[INFO] [RCHEEVOS] Attempting to log in <name> (with token)" },
+	{ "[INFO] [RCHEEVOS] FakeUser logged in successfully", "[INFO] [RCHEEVOS] <name> logged in successfully" },
+	{ "[INFO] [RCHEEVOS] Load aborted", "[INFO] [RCHEEVOS] Load aborted" },
 	{ "[INFO] [LinuxRaw] Device name is \"Fake Pad\".", "[INFO] [LinuxRaw] Device name is \"<name>\"." },
 	{ "[INFO] [LinuxRaw] Device name is \"gpio-keys-gamepad\".", "[INFO] [LinuxRaw] Device name is \"gpio-keys-gamepad\"." },
 	{ "[INFO] [LinuxRaw] Reconnected \"Fake Pad\".", "[INFO] [LinuxRaw] Reconnected \"<name>\"." },

@@ -153,7 +153,7 @@
    "argv": [
     "sh",
     "-c",
-    "make host media-host scrape-host out/host/pp-scrape-nokey && make unit && make lang"
+    "make host media-host scrape-host raproxy-host out/host/pp-scrape-nokey && make unit && make lang"
    ],
    "tier": "fast",
    "limit": 600
@@ -443,6 +443,21 @@
    "unittest": true,
    "layer": "unit",
    "limit": 180
+  },
+  {
+   "name": "test_raproxy",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_raproxy.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
   },
   {
    "name": "test_scrape",

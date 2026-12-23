@@ -917,7 +917,7 @@ msgstr "Activando..."
 msgid "Syncing..."
 msgstr "Sincronizando..."
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
@@ -2311,7 +2311,7 @@ msgstr "Scraper no disponible"
 msgid "Update PaperPlane"
 msgstr "Actualiza PaperPlane"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "Wrong user name or password"
 msgstr "Usuario o contraseña incorrectos"
 
@@ -2355,10 +2355,59 @@ msgstr "Fallidos: %d"
 msgid "Stop scraping?"
 msgstr "¿Detener el scraping?"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "User name"
 msgstr "Usuario"
 
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "Scraping terminado"
+
+#: src/features/cheevos_screen.c
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+#: src/features/cheevos_screen.c
+msgid "Offline achievements"
+msgstr "Logros sin conexión"
+
+#: src/features/cheevos_screen.c
+msgid "Hardcore mode"
+msgstr "Modo Hardcore"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign in    B Back"
+msgstr "A Iniciar sesión    B Atrás"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign out    B Back"
+msgstr "A Cerrar sesión    B Atrás"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline achievements?"
+msgstr "¿Activar logros sin conexión?"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Hardcore mode. Start each game online once first."
+msgstr "Desactiva el modo Hardcore. Inicia antes cada juego una vez con internet."
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore mode?"
+msgstr "¿Activar modo Hardcore?"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Offline achievements, save states, resume and cheats."
+msgstr "Desactiva los logros sin conexión, los estados guardados, la reanudación y los trucos."
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements está ocupado"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements no responde"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Signed in as %s"
+msgstr "Sesión de %s"

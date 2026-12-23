@@ -917,7 +917,7 @@ msgstr "Ligando..."
 msgid "Syncing..."
 msgstr "Sincronizando..."
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
 msgid "Sign in"
 msgstr "Entrar"
 
@@ -2311,7 +2311,7 @@ msgstr "Scraper indisponível"
 msgid "Update PaperPlane"
 msgstr "Atualize o PaperPlane"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "Wrong user name or password"
 msgstr "Usuário ou senha incorretos"
 
@@ -2355,10 +2355,59 @@ msgstr "Falhas: %d"
 msgid "Stop scraping?"
 msgstr "Parar o scraping?"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "User name"
 msgstr "Usuário"
 
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "Scraping concluído"
+
+#: src/features/cheevos_screen.c
+msgid "Sign out"
+msgstr "Sair"
+
+#: src/features/cheevos_screen.c
+msgid "Offline achievements"
+msgstr "Conquistas offline"
+
+#: src/features/cheevos_screen.c
+msgid "Hardcore mode"
+msgstr "Modo Hardcore"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign in    B Back"
+msgstr "A Entrar    B Voltar"
+
+#: src/features/cheevos_screen.c
+msgid "A Sign out    B Back"
+msgstr "A Sair    B Voltar"
+
+#: src/features/cheevos_screen.c
+msgid "Enable Offline achievements?"
+msgstr "Ativar conquistas offline?"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Hardcore mode. Start each game online once first."
+msgstr "Desativa o modo Hardcore. Antes, abra cada jogo uma vez com internet."
+
+#: src/features/cheevos_screen.c
+msgid "Enable Hardcore mode?"
+msgstr "Ativar modo Hardcore?"
+
+#: src/features/cheevos_screen.c
+msgid "Turns off Offline achievements, save states, resume and cheats."
+msgstr "Desativa as conquistas offline, os estados salvos, a retomada e as trapaças."
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is busy"
+msgstr "RetroAchievements está ocupado"
+
+#: src/features/cheevos_screen.c
+msgid "RetroAchievements is down"
+msgstr "RetroAchievements está fora do ar"
+
+#: src/features/cheevos_screen.c
+#, c-format
+msgid "Signed in as %s"
+msgstr "Conectado como %s"

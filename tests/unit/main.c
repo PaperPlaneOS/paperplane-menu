@@ -68,6 +68,14 @@ int main(void)
 	test_scrape_ident();
 	test_scrape_sched();
 	test_scraper_files();
+	test_raproxy_form();
+	test_raproxy_hashes();
+	test_raproxy_json();
+	test_raproxy_images();
+	test_cheevos_account();
+	test_cheevos_cfg();
+	test_cheevos_ini();
+	test_cheevos_files();
 	test_ppinfo_values();
 	test_ppinfo_index();
 	test_ppinfo_files();

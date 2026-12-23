@@ -16,6 +16,7 @@ Perfect, permission requested (`PP_PIXEL=0` or `PP_NONCOMMERCIAL=0` builds witho
 | QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
 | stb_image 2.34 and stb_truetype 1.28, in the theme converter `bin/ppthemec` (`third_party/stb/`) | MIT or public domain (`third_party/stb/LICENSE`) | https://github.com/nothings/stb |
 | LZ4 1.10.0 compressor (`lz4.c`, `lz4hc.c`), in the theme converter and the media helper's cover cache (`third_party/lz4/`) | BSD-2-Clause (`third_party/lz4/LICENSE`) | https://github.com/lz4/lz4 |
+| RAOfflineProxy 3.3.0-alpha1 at d37fb03b30e7711f636d6a06a994423884ab8430, ported to C as `bin/pp-raproxy` (`src/raproxy/`) | GPL-3.0 | https://github.com/misantronic/RAOfflineProxy |
 | Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |
 | Noto Sans SC 2.004 Regular, as 1-bit glyphs (`fonts/cjk-sc.bin` beside the menu, a separate file; and the four glyphs of 简体中文 in the menu) | OFL-1.1 (`fonts/OFL-NotoSansSC.txt`) | https://github.com/notofonts/noto-cjk |
 | Rounded M+ 1m Medium (Rounded M+ 20150529, a modification of M+ OUTLINE FONTS), as anti-aliased glyphs (`fonts/rounded.bin` beside the menu, a separate file: Settings > Appearance > Font, Rounded) | M+ FONT LICENSE (`fonts/LICENSE-RoundedMplus.txt`) | http://jikasei.me/font/rounded-mplus/ |
@@ -43,6 +44,21 @@ card: game texts and media under CC BY-NC-SA 4.0 (credits to the ScreenScraper c
 art and other pictures whose copyright stays with their owners. None of it is part of PaperPlane, its images or its
 repositories. The Scraper screen names the source ("Data: ScreenScraper.fr"). Its API is for free software; a seller of
 preloaded devices needs ScreenScraper's own permission.
+
+## RetroAchievements
+
+`bin/pp-raproxy` (Settings > Apps > RetroAchievements) is PaperPlane's port, in C, of RAOfflineProxy by misantronic
+(https://github.com/misantronic/RAOfflineProxy, GPL-3.0), from its Linux version at the commit above. It keeps how a
+game is answered offline, what is stored, and how unlocks earned offline are signed and sent. Changed:
+
+- C instead of Python, with the image's curl, and plain files instead of SQLite.
+- Left out: its menus, the ROM scan, the updater and the usage reports.
+- Badges of a set are fetched over one connection; an unlock the server could not take is queued; an unlock the
+  account already has counts as sent; the token is not kept with the queue.
+- Added: the login, and passing requests on unaltered for standalone PPSSPP, which has no HTTPS.
+
+Achievement sets and badges come from RetroAchievements (https://retroachievements.org) on each user's own account and
+stay on that user's card. None of them is part of PaperPlane, its images or its repositories.
 
 ## RetroArch
 
