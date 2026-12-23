@@ -9242,7 +9242,7 @@ class TestR36S(WifiCase):
             self.assertEqual(self.calls(), [], "ppwifi never started")
             plain, _ = self.frames_of(script, dict(self.R36S, **no_wifi_image))
             self.assertEqual(sorted(hidden), sorted(plain))
-            self.assertEqual(len(hidden), 21, sorted(hidden))  # first, the early hand-over's, systems, 18 Settings frames
+            self.assertEqual(len(hidden), 22, sorted(hidden))  # first, the early hand-over's two, systems, 18 Settings frames
             for name in hidden:
                 self.assertEqual(len(hidden[name]), 640 * 480 * 4, name)
                 if name == "handover.fb":

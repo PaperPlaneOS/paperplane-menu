@@ -387,6 +387,26 @@ class Device(unittest.TestCase):
         self.assertIn("display=kms", self.log())
         self.wait_for("drm setcrtc crtc=31 fb=77 mode=720x540 clock=30000", source=self.calls)
 
+    def test_the_hand_over_leaves_fb0_black(self):
+        """fb0 is on screen again when the menu exits: no old picture."""
+        self.start()
+        self.wait_for("display_handover to=kms")
+        with open(os.path.join(self.shim, "fb0"), "rb") as fh:
+            self.assertEqual(set(fh.read()), {0})
+        self.assertNotEqual(set(self.scanout()), {0})
+
+    def test_the_start_leaves_the_light_to_the_panel_driver(self):
+        """The panel may still be waking when the menu starts: only the level is set, the light stays off."""
+        light = os.path.join(self.shim, "sys/class/backlight/backlight")
+        with open(os.path.join(light, "bl_power"), "w") as fh:
+            fh.write("4\n")
+        self.start()
+        self.wait_for("display_handover to=kms")
+        with open(os.path.join(light, "brightness")) as fh:
+            self.assertEqual(fh.read(), "112\n")
+        with open(os.path.join(light, "bl_power")) as fh:
+            self.assertEqual(fh.read(), "4\n")
+
     def test_handover_failure_keeps_fb0(self):
         self.start(PP_SHIM_NO_DRM="1")
         self.wait_for("systems_ready")
@@ -438,6 +458,17 @@ class Device(unittest.TestCase):
             self.assertIn("no pp_screen word on the kernel command line", fh.read())
         self.assertIn("screen_word pp_screen=none used=0", self.log())
 
+    def upright_640x480(self, scan):
+        self.assertEqual(scan[10 * 2560 + 12:10 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the title bar at the top
+        self.assertEqual(scan[470 * 2560 + 12:470 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the footer at the bottom
+
+    def test_640x480_panel_on_fb0(self):
+        """Without KMS the systems screen stays on fb0, unrotated there too."""
+        self.r36s_panel("pp_rotate=0 pp_screen=640x480")
+        self.start(PP_SHIM_PANEL="640x480", PP_SHIM_NO_DRM="1")
+        self.wait_for("display_handover failed")
+        self.upright_640x480(self.scanout())
+
     def test_640x480_panel_with_the_word(self):
         """pp_screen=640x480 and pp_rotate=0: fb0 taken at 640x480 unrotated, the hand-over finds the
         640x480 mode, and RetroArch gets video_rotation 0 in the runtime file."""
@@ -450,10 +481,7 @@ class Device(unittest.TestCase):
         self.assertIn("screen_word pp_screen=640x480 used=1 panel=640x480", log)
         self.assertLess(log.index("first_frame"), log.index("screen_word"))
         self.wait_for("display_handover to=kms")  # the systems screen drawn on fb0, then on the KMS buffer
-        with open(os.path.join(self.shim, "fb0"), "rb") as fh:
-            scan = fh.read(640 * 480 * 4)
-        self.assertEqual(scan[10 * 2560 + 12:10 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the title bar at the top
-        self.assertEqual(scan[470 * 2560 + 12:470 * 2560 + 15], bytes((0x2C, 0x23, 0x1C)))  # the footer at the bottom
+        self.upright_640x480(self.scanout())
         self.press(2, BTN_A)
         self.wait_for("folder_read")  # the second A plays once the folder is read; before, it finds no game
         self.press(2, BTN_A)

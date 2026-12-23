@@ -292,6 +292,17 @@ class TestEarlyHandover(tm.Base):
         self.assertLess(out.index(" display_handover to=kms "), out.index(" game_launch "))
         self.assertRegex(out, r" menu_back .* display=fake-kms\n")  # the host's KMS
 
+    def test_the_hand_over_leaves_fb0_black(self):
+        """fb0 comes back when the menu exits, and the text console draws on it only at its first text: no old picture."""
+        r = self.menu.go("waitlog display_handover to=kms\nsnap menu\nquit\n", env={"PP_FAKE_KMS_OWN_MEMORY": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        frames = {}
+        for name in ("fb0_left", "menu"):
+            with open(os.path.join(self.frames, name + ".fb"), "rb") as fh:
+                frames[name] = set(fh.read())
+        self.assertEqual(frames["fb0_left"], {0})
+        self.assertNotEqual(frames["menu"], {0})
+
 
 class TestCorePins(unittest.TestCase):
     """The packer checks the RK3326's cores against their pins, as the H700's: a changed core, or one without a pin, is

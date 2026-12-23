@@ -31,6 +31,7 @@ const struct pp_chip pp_chip_rk3326 = {
 	.fb_alpha = 0,
 	.kms_driver = PP_KMS_DRIVER,
 	.kms_early = PP_KMS_EARLY,
+	.fb0_black = 1,
 	.keys = g_keys, .nkeys = (int)(sizeof g_keys / sizeof g_keys[0]),
 	.key_a = 305, /* BTN_EAST, the A button */
 	.f_name = "F", /* the V4's and the R36S's: the button printed F */
