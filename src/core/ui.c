@@ -176,7 +176,7 @@ static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? STAR
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
 /* OV_THEME_PREP, OV_THEME_USES: the boxes of a theme chosen in Settings (theme_boxes_poll). */
 enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET, OV_THEME_PREP,
-               OV_THEME_USES };
+               OV_THEME_USES, OV_SW_LOSE };
 
 /* A dialog's title (the title font) of cols columns in width px: at steps 2 and 3, where it does not
  * fit, the step below's title font (layout.h pp_layout_line_font, provisional). */
@@ -369,6 +369,8 @@ static int settings_check(char *why, size_t whylen)
 	const char *hk_titles[] = { pp_hk_label(PP_HK_FF_TOGGLE), in_use, T("Reset hotkeys?") };
 	const char *hk_lines[] = { T("Press a button"), used_by, T("All hotkeys go back to their defaults.") };
 	const char *hk_hints[] = { T("B Cancel"), T("A Swap    B Cancel"), T("A Yes     B No") };
+	PP_LAYOUT_RULE(title_fits(T("Leave this game?"), LAY.dialog.w - 32) && line_fits(T("Unsaved progress will be lost."), LAY.dialog.w - 32),
+	               "Recent games: its question does not fit");
 	for (size_t i = 0; i < 3; i++)
 		PP_LAYOUT_RULE(title_fits(hk_titles[i], LAY.dialog.w - 32) && line_fits(hk_lines[i], LAY.dialog.w - 32) &&
 		               pp_layout_cols_fit(hk_hints[i], (LAY.dialog.w - 32) / BODY_CW), "Settings: a Hotkeys dialog's text does not fit");
@@ -641,6 +643,8 @@ static struct {
 	int resume_quiet; /* the picture alone (pp_ui_resume_quiet) */
 	int resume_box;   /* and the Resuming box over it (pp_ui_resume_box) */
 	int launch_dark;  /* the Starting screen black or fading in (pp_ui_launch_dark) */
+	int sw_lose;      /* Recent games in a game: leaving it loses progress (pp_ui_switcher_game) */
+	enum pp_action sw_ask; /* and what OV_SW_LOSE asks about */
 	struct pp_dir *known;
 	int repeating;
 	int settings_open;
@@ -2028,11 +2032,44 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	return ACT_NONE;
 }
 
+/* The game selected on Recent games into *out. 0, or -1 when there is none. */
+static int switcher_req(struct pp_launch_req *out)
+{
+	static struct pp_recent_entry e;
+	const struct pp_system *sys;
+	if (pp_sw_selected(&e, &sys, out->title, sizeof out->title, NULL) != 0) return -1;
+	snprintf(out->rom, sizeof out->rom, "%s", e.rom);
+	out->sys = sys;
+	return 0;
+}
+
+/* A key on Recent games over a paused game: nothing of the menu under it is reached, and closing it is main.c's. */
+static enum pp_action game_view_key(enum pp_btn b, struct pp_launch_req *out)
+{
+	if (ui.overlay == OV_SW_LOSE) {
+		if (b != B_A && b != B_B) return ACT_NONE;
+		ui.overlay = OV_NONE;
+		return b == B_A && switcher_req(out) == 0 ? ui.sw_ask : ACT_NONE;
+	}
+	const int on_game = pp_sw_on_game();
+	const enum pp_sw_act a = pp_sw_key(b);
+	if (a == SW_CLOSE || (a == SW_RESUME && on_game)) return ACT_SW_BACK;
+	if (a != SW_RESUME && a != SW_RESTART) return ACT_NONE;
+	const enum pp_action act = a == SW_RESUME ? ACT_SW_RESUME : ACT_SW_RESTART;
+	if (ui.sw_lose) {
+		ui.sw_ask = act;
+		ui.overlay = OV_SW_LOSE;
+		return ACT_NONE;
+	}
+	return switcher_req(out) == 0 ? act : ACT_NONE;
+}
+
 enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
 {
 	screen_layout();
 	focus_sync();
 	if (b != B_VOLUP && b != B_VOLDOWN) oz_end("key"); /* a Shelf's opening zoom or its exit: the screen it goes to at once, then the key acts */
+	if (pp_sw_in_game()) return game_view_key(b, out);
 	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
 	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
 		ui.banner[0] = 0; /* any key clears it, and still acts */
@@ -2069,13 +2106,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 			pp_sw_close();
 			pp_log_event("switcher_close", "why=b");
 		} else if (a == SW_RESUME || a == SW_RESTART) {
-			static struct pp_recent_entry e;
-			const struct pp_system *sys;
-			if (pp_sw_selected(&e, &sys, out->title, sizeof out->title, NULL) == 0) {
-				snprintf(out->rom, sizeof out->rom, "%s", e.rom);
-				out->sys = sys;
-				return a == SW_RESUME ? ACT_SW_RESUME : ACT_SW_RESTART;
-			}
+			if (switcher_req(out) == 0) return a == SW_RESUME ? ACT_SW_RESUME : ACT_SW_RESTART;
 		}
 		return ACT_NONE;
 	}
@@ -2160,6 +2191,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	}
 	return ACT_NONE;
 }
+
+int pp_ui_settings_known(void) { return ui.theme_known; }
 
 int pp_ui_f_released(void)
 {
@@ -4420,6 +4453,7 @@ static void draw_screen(void)
 	if (ui.overlay == OV_HK_RESET) draw_question(T("Reset hotkeys?"), T("All hotkeys go back to their defaults."), T("A Yes     B No"));
 	if (ui.overlay == OV_THEME_PREP) draw_theme_prep();
 	if (ui.overlay == OV_THEME_USES) draw_theme_uses();
+	if (ui.overlay == OV_SW_LOSE) draw_question(T("Leave this game?"), T("Unsaved progress will be lost."), T("A Yes     B No"));
 }
 
 void pp_ui_first_frame(void)
@@ -4595,21 +4629,56 @@ void pp_ui_switcher_close(void)
 	pp_sw_close();
 	pp_log_event("switcher_close", "why=launch");
 }
+/* The screen as it is, drawn into a buffer of its own; NULL when there is no room. */
+static pp_px *drawn_apart(void)
+{
+	pp_px *under = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *under), *keep = pp_frame;
+	if (!under) return NULL;
+	pp_frame = under;
+	pp_ui_draw();
+	pp_frame = keep;
+	return under;
+}
 int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic)
 {
 	int rc = -1;
 	if (pp_sw_active()) {
-		/* The screen as it is, the selected picture left out for a zoom, drawn into a buffer of its own. */
-		pp_sw_exit_hold(zoom, pic);
-		pp_px *under = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *under), *keep = pp_frame;
-		if (under) {
-			pp_frame = under;
-			pp_ui_draw();
-			pp_frame = keep;
-		}
-		rc = pp_sw_exit_take(under);
+		pp_sw_exit_hold(zoom, pic); /* the selected picture left out for a zoom */
+		rc = pp_sw_exit_take(drawn_apart());
 	}
 	pp_ui_switcher_close();
+	return rc;
+}
+int pp_ui_switcher_game(const struct pp_launch_req *req, const struct pp_resume_screen *pic, int lose)
+{
+	static struct pp_recent_entry cur;
+	memset(&cur, 0, sizeof cur);
+	snprintf(cur.rom, sizeof cur.rom, "%s", req->rom);
+	snprintf(cur.system, sizeof cur.system, "%s", req->sys->folder);
+	screen_layout();
+	focus_sync();
+	ui.overlay = OV_NONE;
+	ui.banner[0] = 0;
+	ui.sw_lose = lose;
+	pp_sw_open_game(pp_games_root(), pp_worker_wake_ui, ui.focus ? 1u << (ui.focus - pp_systems) : PP_SW_ALL, &cur, req->sys,
+	                req->title, pic);
+	if (!pp_sw_in_game()) return -1;
+	pp_sw_enter_hold(pic);
+	if (pp_sw_exit_take(drawn_apart()) == 0) return 0;
+	pp_sw_close();
+	return -1;
+}
+void pp_ui_switcher_entering(void)
+{
+	pp_sw_enter_again();
+	pp_sw_enter_under(drawn_apart());
+}
+int pp_ui_switcher_back(const struct pp_resume_screen *pic)
+{
+	ui.overlay = OV_NONE;
+	pp_sw_exit_hold_game(pic);
+	const int rc = pp_sw_exit_take(drawn_apart());
+	pp_sw_close();
 	return rc;
 }
 void pp_ui_launch_done(void)

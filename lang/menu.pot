@@ -49,6 +49,10 @@ msgid "RetroArch settings"
 msgstr ""
 
 #: src/core/main.c
+msgid "The game could not be saved. See PaperPlane/logs."
+msgstr ""
+
+#: src/core/main.c
 #, c-format
 msgid "The game stopped with an error (%d). See PaperPlane/logs."
 msgstr ""
@@ -877,6 +881,14 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "A Swap    B Cancel"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Leave this game?"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Unsaved progress will be lost."
 msgstr ""
 
 #: src/core/ui.c
@@ -2100,6 +2112,10 @@ msgstr ""
 
 #: src/features/switcher.h
 msgid "A Resume    Y Restart    X Remove    B Back"
+msgstr ""
+
+#: src/features/switcher.h
+msgid "A Continue    Y Restart    B Back"
 msgstr ""
 
 #: src/features/switcher.h

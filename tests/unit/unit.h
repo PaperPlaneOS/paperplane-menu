@@ -59,6 +59,8 @@ void test_preview_synopsis_timing(void);
 void test_stick(void);
 void test_turn_for(void);
 void test_turn_copy(void);
+void test_unblit(void);
+void test_picture_bars(void);
 void test_input_test(void);
 void test_panel_and_wifi_fact(void);
 void test_settings(void);

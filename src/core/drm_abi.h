@@ -106,6 +106,38 @@ struct drm_mode_get_property {
 	uint32_t count_values, count_enum_blobs;
 };
 
+/* Planes (Linux 7.2 include/uapi/drm/drm_mode.h; the same in 4.4): the menu's picture over a paused game (display.h
+ * pp_display_cover) and the test boots' probe. */
+#define PP_DRM_MODE_OBJECT_PLANE 0xeeeeeeeeu
+#define PP_DRM_CLIENT_CAP_UNIVERSAL_PLANES 2
+#define PP_DRM_PLANE_OVERLAY 0 /* the "type" property's value */
+struct drm_set_client_cap { uint64_t capability, value; };
+struct drm_mode_get_plane_res { uint64_t plane_id_ptr; uint32_t count_planes; };
+struct drm_mode_get_plane {
+	uint32_t plane_id, crtc_id, fb_id, possible_crtcs, gamma_size, count_format_types;
+	uint64_t format_type_ptr;
+};
+struct drm_mode_set_plane {
+	uint32_t plane_id, crtc_id, fb_id, flags;
+	int32_t crtc_x, crtc_y;
+	uint32_t crtc_w, crtc_h, src_x, src_y, src_h, src_w; /* 16.16; h before w, as the kernel's */
+};
+struct drm_mode_obj_set_property { uint64_t value; uint32_t prop_id, obj_id, obj_type; };
+/* A framebuffer read back (Linux 5.7 on): root gets its buffers' handles. */
+struct drm_mode_fb_cmd2 {
+	uint32_t fb_id, width, height, pixel_format, flags, handles[4], pitches[4], offsets[4];
+	uint64_t modifier[4];
+};
+struct drm_gem_close { uint32_t handle, pad; };
+#define PP_FOURCC(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
+
+#define DRM_IOCTL_GEM_CLOSE         _IOW('d', 0x09, struct drm_gem_close)
+#define DRM_IOCTL_SET_CLIENT_CAP    _IOW('d', 0x0d, struct drm_set_client_cap)
+#define DRM_IOCTL_MODE_GETPLANERESOURCES _IOWR('d', 0xB5, struct drm_mode_get_plane_res)
+#define DRM_IOCTL_MODE_GETPLANE     _IOWR('d', 0xB6, struct drm_mode_get_plane)
+#define DRM_IOCTL_MODE_SETPLANE     _IOWR('d', 0xB7, struct drm_mode_set_plane)
+#define DRM_IOCTL_MODE_OBJ_SETPROPERTY _IOWR('d', 0xBA, struct drm_mode_obj_set_property)
+#define DRM_IOCTL_MODE_GETFB2       _IOWR('d', 0xCE, struct drm_mode_fb_cmd2)
 #define DRM_IOCTL_VERSION           _IOWR('d', 0x00, struct drm_version)
 #define DRM_IOCTL_WAIT_VBLANK       _IOWR('d', 0x3a, union drm_wait_vblank)
 #define DRM_IOCTL_SET_MASTER        _IO('d', 0x1e)

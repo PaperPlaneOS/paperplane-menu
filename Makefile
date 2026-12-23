@@ -87,7 +87,7 @@ SRC_RESUME = src/features/resume.c
 SRC_SAVES = src/features/saves_layout.c
 # The game switcher (src/features/switcher.h, recent.h): Recent games and its list, after a game and on Fn/Menu: never
 # before the first frame.
-SRC_SWITCHER = src/features/recent.c src/features/switcher.c
+SRC_SWITCHER = src/features/recent.c src/features/switcher.c src/core/game_stop.c
 # Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.
 SRC_PSP = src/features/psp_sa.c
 # Themes with a pack (Art Book Next, Pixel, community themes), last of all: the pack's reader and loader, the home views
@@ -213,7 +213,7 @@ h700-mainline-check:
 	  -Wl,--wrap=inotify_add_watch \
 	  -o out/h700-check/h700-mainline-check tests/h700_mainline_check.c src/platform/linux/input_evdev.c src/chip/mainline/kernel_mainline.c src/chip/h700/kernel_h700_mainline.c \
 	  src/platform/linux/display_fb.c src/core/screen.c src/core/layout.c src/core/hints.c src/core/lang.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/blit.c src/core/blit_turn.c src/chip/h700/readahead.c src/core/testlog.c src/core/device_facts.c \
-  src/chip/h700/hdmi_h700.c $(CHIP_TABLES) $(CHIP_HOOKS)
+  src/chip/h700/hdmi_h700.c src/core/game_stop.c $(CHIP_TABLES) $(CHIP_HOOKS)
 	out/h700-check/h700-mainline-check
 
 .PHONY: h700-mainline-check

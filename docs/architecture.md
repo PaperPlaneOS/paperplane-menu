@@ -161,5 +161,13 @@ the core and the game. PSP games run in standalone PPSSPP when Settings > Genera
 The menu keeps running during the game with its lists in memory and gives up only the display. Its loop in
 `run_game()` handles the Power button, the lid, sleep, the volume buttons and HDMI, and pauses the scraper and the
 network services. When the game exits the menu takes the display back and redraws the screen it left. On the way out
-it records the game for Recent games (`src/features/recent.c`, `switcher.c`). Holding Power in a game saves a resume
+it records the game for Recent games (`src/features/recent.c`, `switcher.c`).
+
+Fn/Menu+Select in a game opens Recent games over it (`quick_*` in `src/core/main.c`). The game is stopped (SIGSTOP,
+`src/core/game_stop.c`) and the menu's buffer is put on an overlay plane above the game's (`pp_display_cover()` in
+`src/platform/linux/display_fb.c`), so the game's display is never changed. Back removes the plane and continues the
+game. A on another game lets the paused one save and quit under the menu's picture, then starts the other. A device
+with no free overlay plane does not open it. Ports and RetroArch's own menu are left out.
+
+Holding Power in a game saves a resume
 state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).

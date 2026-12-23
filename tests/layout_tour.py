@@ -77,7 +77,7 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
                "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
                "pixel-test-mark", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "hotkeys"}
+               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "switcher-game", "hotkeys"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_previews  # noqa: E402  the theme picker's previews
@@ -1619,6 +1619,26 @@ def _switcher_fade(c):
     c.env["FAKE_RA_SLEEP"] = "0.3"
     c.auto += ["fade"]
     return OPEN + SW_OPEN + "press Y\nwaitlog menu_back\nquit\n"
+
+
+@scene("switcher-game")
+def _switcher_game(c):
+    """Recent games in a game (Menu+Select, main.c quick_*), over a stand-in frame of the game (display_fake.c): the
+    paused game first (game); another game (game-next); A there, the game's core being one that cannot save a state:
+    the question (game-ask)."""
+    few_systems(c)
+    recent_card(c, SW_GAMES)
+    path = os.path.join(c.games, "PaperPlane", "recent", "recent.txt")
+    with open(path) as fh:
+        text = fh.read()
+    write(path, text.replace("played_at", "states=no\nplayed_at", 1))
+    c.env["PP_FAKE_GAME_SHOWN_MS"] = "50"
+    c.env["FAKE_RA_SLEEP"] = "3"
+    c.auto += ["game", "game-next", "game-ask"]
+    return (OPEN + SW_OPEN + "press Y\ningame sleep 700\ningame down F\ningame down SELECT\ningame up SELECT\ningame up F\n"
+            "ingame waitswitcher\ningame snap game\ningame down RIGHT\ningame up RIGHT\ningame waitswitcher\n"
+            "ingame snap game-next\ningame down A\ningame up A\ningame sleep 100\ningame snap game-ask\ningame down B\ningame up B\n"
+            "ingame down B\ningame up B\ningame waitlog quick_close\nwaitlog menu_back\nquit\n")
 
 
 @scene("launch-fail")

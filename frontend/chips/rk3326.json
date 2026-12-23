@@ -110,6 +110,7 @@
     ],
     "game_buttons": [
       "  F+Start back to the menu. F+L2 save state. F+R2 load state.",
+      "  F+Select pause and switch between recent games (B goes back to the game).",
       "  F+R1 fast forward (hold). F+L1 fast forward on or off. F+Left/Right state slot.",
       "  F+Y FPS on or off. Settings, Hotkeys changes these buttons.",
       "  F+X RetroArch's menu (F+X again, or Resume, to go back to the game). Settings changed",

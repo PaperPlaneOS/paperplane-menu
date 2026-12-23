@@ -3481,14 +3481,9 @@ def ppsc(w, h, colour=0x07E0, shown=(0, 0)):
             struct.pack("<H", colour) * (w * h))
 
 
-class TestSwitcher(Base):
-    """The game switcher (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
-    through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
-    home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
-    slide; Off opens nothing and still saves (the list's A resumes the exit save)."""
+class SwitcherBase(Base):
+    """A card with Recent games: TestSwitcher and TestQuickSwitch."""
     ROM = "Metroid (USA).gba"
-    PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"  # the first game of the first system, ended by itself
-    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
 
     def setUp(self):
         super().setUp()
@@ -3548,6 +3543,26 @@ class TestSwitcher(Base):
                 touch(state, b"a state")
             text += f"game={path}\nsystem=GBA\nstate={state or 'none'}\nframe={name}\nplayed_at={1794571200 - i}\n"
         touch(self.list, text.encode())
+
+    def fb(self, name):
+        """A frame as scanout memory."""
+        return frames_to_png.load(os.path.join(self.frames, name + ".fb"))
+
+    def zoom_card(self):
+        """Two games, the first with a frame shown at 640x480 (written again before each run: a game's exit replaces
+        it)."""
+        self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))),
+                  ("Next.gba", os.path.join(self.games, "States", "GBA", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
+
+
+class TestSwitcher(SwitcherBase):
+    """The game switcher (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
+    through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
+    home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
+    slide; Off opens nothing and still saves (the list's A resumes the exit save)."""
+    ROM = "Metroid (USA).gba"
+    PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"  # the first game of the first system, ended by itself
+    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
 
     @linux(LINUX_PROC)
     def test_every_exit_saves_the_state_and_the_frame(self):
@@ -3761,16 +3776,6 @@ class TestSwitcher(Base):
         self.assertIn("load " + state, self.ra_args())
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
             self.assertEqual(fh.read(), first)
-
-    def fb(self, name):
-        """A frame as scanout memory."""
-        return frames_to_png.load(os.path.join(self.frames, name + ".fb"))
-
-    def zoom_card(self):
-        """Two games, the first with a frame shown at 640x480 (written again before each run: a game's exit replaces
-        it)."""
-        self.card((self.ROM, self.state, ppsc(16, 12, shown=(640, 480))),
-                  ("Next.gba", os.path.join(self.games, "States", "GBA", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
 
     def test_a_zooms_while_retroarch_starts(self):
         # RetroArch starts at A, nothing drawn before it: the zoom held part way (PP_ABN_FREEZE: never over) does not
@@ -4152,6 +4157,237 @@ SCAN = "".join(f"02:00:00:00:00:0{i}\t2412\t{sig}\t{flags}\t{name}\n" for i, (si
 
 def hx(text):
     return text.encode().hex()
+
+
+class TestQuickSwitch(SwitcherBase):
+    """Recent games in a game (Menu+Select, main.c quick_*): the paused game (SIGSTOP) under the menu's picture. The
+    stand-in display (display_fake.c) makes the game's frame: a ramp of colours, 640x480 on black."""
+    START = "waitall\npress A\nwait\npress A\ningame sleep 400\n"  # the first game of the first system, its picture up
+    COMBO = "ingame down F\ningame down SELECT\ningame up SELECT\ningame up F\n"
+    VIEW = START + COMBO + "ingame waitswitcher\n"
+    END = "waitlog menu_back\nsleep 100\nsnap end\nquit\n"
+
+    def setUp(self):
+        super().setUp()
+        self.next_rom = os.path.join(self.games, "Roms", "GBA", "Next.gba")
+        self.next_state = os.path.join(self.games, "States", "GBA", "Next.state.auto")
+
+    def quick(self, script, env=None, timeout=60):
+        e = {"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "60", "PP_FAKE_GAME_SHOWN_MS": "50", "FAKE_SWITCHER_FRAME": self.frame}
+        e.update(env or {})
+        return self.go(script, env=e, timeout=timeout)
+
+    def press(self, *keys):
+        return "".join(f"ingame down {k}\ningame up {k}\n" for k in keys)
+
+    def runs(self, out):
+        return re.findall(r"game_launch system=GBA .*rom=(.*?\.gba)", out)
+
+    def test_back_into_the_same_game(self):
+        """Menu+Select pauses the game and opens Recent games on it; B, Menu alone, Menu+Select again and A on it go back:
+        one RetroArch all along, no save, the first frame and the last the game's own."""
+        self.zoom_card()
+        for how in (self.press("B"), self.press("F"), self.COMBO, self.press("A")):
+            out = self.quick(self.VIEW + "ingame snap view\n" + how + "ingame waitlog quick_close\n" + self.END)
+            self.assertEqual(out.count("game_launch "), 1, out)
+            self.assertRegex(out, r"quick_open ok=1 .*frame=640x480")
+            self.assertIn("switcher_read games=2", out)
+            self.assertRegex(out, r"quick_close ok=1 how=back ")
+            self.assertNotIn("quick_switch", out)
+            self.assertEqual(len(re.findall(r"switcher_save ", out)), 1, out)  # its own end
+            self.assertEqual(self.fb("quick-open"), self.fb("quick-back"))
+            for name in ("quick-open", "view", "quick-back"):
+                self.keep(name, "quick-" + name.replace("quick-", ""))
+            self.assertNotEqual(self.fb("view"), self.fb("quick-open"))
+            self.assertLess(out.index("input_grab on=1"), out.index("input_grab on=0"))
+
+    def test_the_game_is_paused_while_it_is_open(self):
+        self.zoom_card()
+        state = os.path.join(self.tmp, "proc-state")
+        # This test's own RetroArch (its path has the test's folder): others run beside it.
+        ps = f"ingame run ps -o stat=,args= -A | grep -F {os.path.basename(self.tmp)} | grep [f]ake-ra | head -n 1 > {state}"
+        out = self.quick(self.VIEW + ps + ".open\n" + self.press("B") + "ingame waitlog quick_close\n" + ps + ".back\n" + self.END)
+        with open(state + ".open") as fh:
+            self.assertTrue(fh.read().startswith("T"), out)
+        with open(state + ".back") as fh:
+            self.assertRegex(fh.read(), "^[SR]")
+
+    def test_another_game(self):
+        """A on another game: this one saves and quits, then that one starts from its state; no menu in between. The game
+        left is second in the list after it, with its own state."""
+        self.zoom_card()
+        out = self.quick(self.VIEW + self.press("RIGHT") + "ingame waitswitcher\ningame snap next\n" + self.press("A") +
+                         "ingame waitlog game_launch\ningame waitlog game_launch\n" + self.END)
+        self.assertRegex(out, r"quick_switch from=GBA to=GBA resume=1")
+        runs = self.runs(out)
+        self.assertEqual(runs, [self.rom, self.next_rom], out)
+        self.assertEqual(self.ra_env()["PP_RESUME_LOAD"], self.next_state)
+        self.assertEqual(out.count("menu_back "), 2, out)
+        self.assertEqual(self.ra_switcher().count("switcher ok"), 1, self.ra_switcher())  # the second one ends by itself (5)
+        self.assertEqual([e["game"] for e in self.entries()][:2], [self.rom, self.next_rom])
+        self.assertTrue(os.path.exists(self.state))
+        self.assertNotIn("could not be saved", out)
+        self.assertEqual(self.fb("restored")[60 * 720 * 4:], self.fb("end")[60 * 720 * 4:])
+
+    def test_twice_in_a_game(self):
+        """Opened again in the same game: the joypads are the menu's alone each time, and the game's after it."""
+        self.zoom_card()
+        again = self.press("B") + "ingame waitlog quick_close\ningame sleep 100\n"
+        out = self.quick(self.VIEW + again + self.COMBO + "ingame waitswitcher\n" + again + self.END, env={"FAKE_RA_WAIT": "150"})
+        self.assertEqual(re.findall(r"input_grab on=(\d)", out), ["1", "0"] * 2, out)
+        self.assertEqual(out.count("quick_close ok=1 how=back"), 2)
+
+    @linux(LINUX_SYNC)
+    def test_in_the_game_a_start_goes_back_into(self):
+        """A start straight back into a game (Resume game): Menu+Select there before the menu has had its own start; back
+        into the game, and on to another one; the menu's own start after them."""
+        settings_file(self.games, "text_size=large\n")
+        self.zoom_card()
+        hold = "waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n"
+        view = "ingame sleep 400\n" + self.COMBO + "ingame waitswitcher\ningame snap view\n"
+        self.go(hold, env={"FAKE_RA_MODE": "wait"})
+        out = self.quick(view + self.press("B") + "ingame waitlog quick_close\nwaitall\nwait\n" + self.END.replace("waitlog menu_back\n", ""))
+        self.assertIn("resume_found", out)
+        self.assertIn("quick_close ok=1 how=back", out)
+        self.keep("view", "quick-resumed")
+        first = self.fb("view")
+        self.zoom_card()
+        self.go(hold, env={"FAKE_RA_MODE": "wait"})
+        out = self.quick(view + self.press("RIGHT") + "ingame waitswitcher\n" + self.press("A") +
+                         "ingame waitlog quick_switch\nwaitlog menu_back\nwaitall\nwait\nsnap end\nquit\n")
+        self.assertEqual(self.runs(out), [self.rom, self.next_rom], out)
+        self.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        out = self.quick(self.VIEW + "ingame snap view\n" + self.press("B") + "ingame waitlog quick_close\n" + self.END)
+        self.assertEqual(self.fb("view")[:60 * 720 * 4], first[:60 * 720 * 4])  # the same text size
+
+    def test_on_and_on(self):
+        """From game to game and back, four times: each from the state the last visit left."""
+        self.zoom_card()
+        hop = "ingame sleep 400\n" + self.COMBO + "ingame waitswitcher\n" + self.press("RIGHT") + "ingame waitswitcher\n" + self.press("A") + "ingame waitlog quick_switch\n"
+        out = self.quick("waitall\npress A\nwait\npress A\n" + hop * 4 + self.END, env={"FAKE_RA_WAIT": "150"})
+        runs = self.runs(out)
+        self.assertEqual(runs, [self.rom, self.next_rom] * 2 + [self.rom], out)
+        self.assertEqual(self.ra_switcher().count("switcher ok"), 4)
+
+    def test_y_restarts(self):
+        """Y on the paused game: saved, then started again from its start; Y on another: that one from its start."""
+        self.zoom_card()
+        out = self.quick(self.VIEW + self.press("Y") + "ingame waitlog quick_switch\n" + self.END)
+        self.assertRegex(out, r"quick_switch from=GBA to=GBA resume=0")
+        self.assertEqual(self.runs(out), [self.rom] * 2, out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+
+    def test_x_leaves_the_paused_game(self):
+        self.zoom_card()
+        self.quick(self.VIEW + self.press("X", "B") + "ingame waitlog quick_close\n" + self.END)
+        self.assertEqual(self.entries()[0]["game"], self.rom)
+
+    def test_a_game_that_cannot_save_asks_first(self):
+        """The paused game's core cannot save a state, as its last exit found: leaving asks; B stays, A goes. A game with
+        no state for another reason (its last exit in Hardcore Mode) does not ask."""
+        env = {"FAKE_SWITCHER_RESULT": "unsupported"}
+        self.zoom_card()
+        self.go("waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
+        self.assertEqual(self.entries()[0]["states"], "no")
+        out = self.quick(self.VIEW + self.press("RIGHT") + "ingame waitswitcher\ningame snap row\n" + self.press("A") +
+                         "ingame sleep 100\ningame snap ask\n" + self.press("B") + "ingame sleep 100\ningame snap no\n" +
+                         self.press("B") + "ingame waitlog quick_close\n" + self.END, env=env)
+        self.assertNotIn("quick_switch", out)
+        self.assertNotEqual(self.fb("ask"), self.fb("row"))
+        self.keep("ask", "quick-ask")
+        self.assertEqual(self.fb("no"), self.fb("row"))
+        out = self.quick(self.VIEW + self.press("RIGHT") + "ingame waitswitcher\n" + self.press("A", "A") +
+                         "ingame waitlog quick_switch\n" + self.END, env=env)
+        self.assertEqual(out.count("game_launch "), 2, out)
+        self.card((self.ROM, None, ppsc(16, 12)), ("Next.gba", self.next_state, ppsc(16, 12)))
+        out = self.quick(self.VIEW + self.press("RIGHT") + "ingame waitswitcher\n" + self.press("A") +
+                         "ingame waitlog quick_switch\n" + self.END)
+        self.assertEqual(out.count("game_launch "), 2, out)
+        self.assertNotIn("states", self.entries()[0])
+
+    def test_a_save_that_fails_stays_in_the_menu(self):
+        """The game left could not be saved: the other does not start; the menu says so."""
+        self.zoom_card()
+        out = self.quick(self.VIEW + self.press("RIGHT") + "ingame waitswitcher\n" + self.press("A") + self.END,
+                         env={"FAKE_SWITCHER_RESULT": "failed why=write"})
+        self.assertIn("quick_switch dropped=not_saved", out)
+        self.assertEqual(out.count("game_launch "), 1, out)
+        self.assertEqual(out.count("menu_back "), 1, out)
+
+    def test_not_opened(self):
+        """Not with Game switcher off, no overlay plane, or a plane that is refused: the game goes on."""
+        self.zoom_card()
+        out = self.quick(self.START + self.COMBO + self.END, env={"PP_FAKE_COVER_FAIL": "take"})
+        self.assertRegex(out, r"quick_open ok=0 why=take ")
+        self.assertNotIn("switcher_open", out)
+        self.assertEqual(out.count("game_launch "), 1)
+        out = self.quick(self.START + self.COMBO + self.END, env={"PP_FAKE_COVER_FAIL": "cover"})
+        self.assertRegex(out, r"quick_open ok=0 why=cover ")
+        self.assertRegex(out, r"game_exit .*rc=5")  # it ran on to its own end
+        out = self.quick(self.START + self.COMBO + self.END, env={"PP_FAKE_GAME_SHOWN_MS": "60000"})
+        self.assertRegex(out, r"quick_open ok=0 why=starting")
+        settings_file(self.games, "game_switcher=off\n")
+        out = self.quick(self.START + self.COMBO + self.END)
+        self.assertNotIn("quick_open", out)
+
+    def test_a_hotkey_on_select_keeps_the_keys(self):
+        """The hotkeys as saved: with one on Select, Menu+Select is that hotkey's. Without: Menu is the hotkey button, and
+        the launch has RetroArch keep the game's buttons from it at once."""
+        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
+        self.zoom_card()
+        out = self.quick(self.VIEW + self.press("B") + "ingame waitlog quick_close\n" + self.END, env=env)
+        self.assertIn("quick_open ok=1", out)
+        self.assertEqual(read_cfg(runtime)["input_hotkey_block_delay"], "0")
+        touch(os.path.join(self.games, "PaperPlane", "retroarch.cfg"), b'input_save_state_btn = "12"\n')  # Select
+        out = self.quick(self.START + self.COMBO + self.END, env=env)
+        self.assertNotIn("quick_open", out)
+        self.assertNotIn("input_hotkey_block_delay", read_cfg(runtime))
+
+    def test_other_keys_open_nothing(self):
+        self.zoom_card()
+        out = self.quick(self.START + self.press("SELECT", "F", "START") + "ingame down F\n" + self.press("A") + "ingame up F\n" + self.END)
+        self.assertNotIn("quick_open", out)
+        self.assertNotIn("switcher_open", out)
+
+    def test_power_held_and_the_end_of_paperplane(self):
+        """Power held on the view: the game seen again at once, saved, as from the game; and the stand-in's own end."""
+        self.zoom_card()
+        out = self.quick(self.VIEW + "ingame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_WAIT": "400"})
+        self.assertRegex(out, r"quick_close ok=1 how=\w+")
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn("got-term", fh.read())
+
+    def test_a_sleep_over_it(self):
+        """A Power tap on the view sleeps and wakes back on it, the game paused all along; then back into the game."""
+        self.zoom_card()
+        state = os.path.join(self.tmp, "proc-state")
+        out = self.quick(self.VIEW + "ingame snap view\n" + self.press("POWER") + "ingame waitlog game_wake\ningame sleep 900\n"
+                         f"ingame run ps -o stat=,args= -A | grep -F {os.path.basename(self.tmp)} | grep [f]ake-ra | head -n 1 > {state}\ningame snap woke\n" +
+                         self.press("B") + "ingame waitlog quick_close\n" + self.END,
+                         env={"PP_FAKE_SLEEP": "1", "FAKE_RA_WAIT": "150"})
+        self.assertIn("game_wake slept=1", out)
+        with open(state) as fh:
+            self.assertTrue(fh.read().startswith("T"), out)
+        self.assertEqual(self.fb("woke")[60 * 720 * 4:], self.fb("view")[60 * 720 * 4:])
+        self.assertRegex(out, r"quick_close ok=1 how=back ")
+        self.assertRegex(out, r"game_exit rc=5")
+
+    def test_the_volume_shows_on_it(self):
+        """A volume key on the view: the menu's own bar, gone after a while; the view stays."""
+        self.zoom_card()
+        out = self.quick(self.VIEW + "ingame snap view\n" + self.press("VOLUP") + "ingame sleep 50\ningame snap bar\n"
+                         "ingame sleep 3000\ningame snap gone\n" + self.press("B") + "ingame waitlog quick_close\n" + self.END,
+                         env={"FAKE_RA_WAIT": "150"})
+        self.assertIn("quick_close ok=1 how=back", out)
+        self.assertNotEqual(self.fb("bar"), self.fb("view"))
+        self.assertEqual(self.fb("gone")[60 * 720 * 4:], self.fb("view")[60 * 720 * 4:])
+
+    def test_the_game_dies_under_it(self):
+        self.zoom_card()
+        out = self.quick(self.VIEW + "ingame run pkill -KILL -f [f]ake-ra\n" + self.END)
+        self.assertIn("quick_close ok=1 how=game_ended", out)
+        self.assertEqual(out.count("menu_back "), 1)
 
 
 class WifiCase(Base):
@@ -6044,6 +6280,28 @@ class TestCheevos(WifiCase):
         self.ok("waitall\npress A\nwait\npress Y\nwaitlog menu_back\nquit\n")  # an exit save again
         self.account(mode="hardcore")
         out = self.ok(recent, env={"FAKE_SWITCHER_RESULT": "fresh"})
+        self.assertIn("resume=0 why=hardcore", out)
+        self.assertEqual(self.load(), [])
+
+    def test_from_game_to_game(self):
+        """Menu+Select in a game (main.c quick_*), then A on another: each game gets a pp-raproxy of its own. In Hardcore
+        Mode it asks first, as nothing of the game is saved, and the other game starts from its start."""
+        touch(os.path.join(self.games, "Roms", "GBA", "Z.gba"), b"rom")
+        self.account()
+        self.ok("waitall\npress A\nwait\npress DOWN\npress A\nwaitlog menu_back\nquit\n")
+        env = {"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "60", "PP_FAKE_GAME_SHOWN_MS": "50"}
+        combo = "ingame sleep 400\ningame down F\ningame down SELECT\ningame up SELECT\ningame up F\ningame waitswitcher\n"
+        right_a = "ingame down RIGHT\ningame up RIGHT\ningame waitswitcher\ningame down A\ningame up A\n"
+        end = "waitlog menu_back\nquit\n"
+        before = len(self.calls())
+        out = self.ok("waitall\npress A\nwait\npress A\n" + combo + right_a + "ingame waitlog quick_switch\n" + end, env=env)
+        self.assertEqual(out.count("cheevos game enabled=1 mode=1 proxy=1"), 2, out)
+        self.assertEqual(len([c for c in self.calls()[before:] if c.startswith("serve")]), 2, self.calls())
+        self.assertEqual(len(self.load()), 1)
+        self.account(mode="hardcore")
+        env["FAKE_SWITCHER_RESULT"] = "fresh"
+        out = self.ok("waitall\npress A\nwait\npress A\n" + combo + right_a + "ingame sleep 200\ningame down A\ningame up A\n"
+                      "ingame waitlog quick_switch\n" + end, env=env)
         self.assertIn("resume=0 why=hardcore", out)
         self.assertEqual(self.load(), [])
 

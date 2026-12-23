@@ -47,15 +47,19 @@ struct sw_item {
 	atomic_int pic;              /* 0 not read yet, 1 ready, 2 none (no frame, or a bad one) */
 };
 
+/* Recent games' and, in a game, the paused one, which is item 0. */
+#define SW_ITEMS (PP_RECENT_MAX + 1)
+
 struct sw_need { int item, h; };
 
 struct sw_session {
 	char root[600];
 	void (*wake)(void);
 	unsigned systems;            /* pp_sw_open's */
+	int game;                    /* in a game: item 0 is the paused one, whole from the start */
 	int w, h, box_w, box_h;      /* the screen and the box at the opening */
 	atomic_int listed;           /* -1 while the list is read; then the items' count */
-	struct sw_item *items;       /* PP_RECENT_MAX */
+	struct sw_item *items;       /* SW_ITEMS */
 	atomic_int want;             /* the item on show: read first */
 	atomic_int closed;
 	pthread_mutex_t m;
@@ -70,7 +74,7 @@ struct sw_session {
 
 /* The UI thread's side: the session on show, and the items in the order shown (X takes one out). */
 static struct sw_session *g_s;
-static int g_order[PP_RECENT_MAX], g_count, g_sel, g_ordered;
+static int g_order[SW_ITEMS], g_count, g_sel, g_ordered; /* g_ordered: the list's length it was made for, plus 1 */
 
 /* The slide: at t0 the row stood `start` items short of g_sel; it eases to it over SW_SLIDE_MS. */
 static struct { int active; float start; uint64_t t0; int moves; } g_slide;
@@ -78,9 +82,11 @@ static struct { int active; float start; uint64_t t0; int moves; } g_slide;
 struct sw_rect { int x, y, w, h; };
 
 /* Leaving for a game (switcher.h pp_sw_exit_*). held: the row stays at off until the screen under the picture is
- * drawn; hide: that draw leaves the selected picture out. */
+ * drawn; hide: that draw leaves the picture out. */
 static struct {
-	int held, hide, kind; /* kind: 1 zoom, 2 fade (a motion first, when motion_ms) */
+	int held, hide, kind; /* kind: 1 zoom, 2 fade (a motion first, when motion_ms); hide: this place in the row + 1 */
+	int entering;         /* the zoom backwards, into the row (pp_sw_enter_hold) */
+	uint64_t again;       /* its clock while the screen under it is drawn again */
 	int motion_ms, dipped;  /* a launch's motion (pp_sw_exit_motion): its length; its last frame is under */
 	void (*motion)(const pp_px *under, int elapsed_ms);
 	int (*motion_rect)(int *x, int *y, int *w, int *h);
@@ -159,7 +165,7 @@ int pp_sw_anim_moves(void)
 
 static void session_free(struct sw_session *s)
 {
-	for (int i = 0; i < PP_RECENT_MAX; i++) {
+	for (int i = 0; i < SW_ITEMS; i++) {
 		free(s->items[i].raw_px);
 		free(s->items[i].sel.px);
 		for (int k = 0; k < SW_SIDES; k++) free(s->items[i].side[k].px);
@@ -329,7 +335,7 @@ static void *session_main(void *arg)
 	syscall(SYS_ioprio_set, 1, 0, 3 << 13); /* IOPRIO_WHO_PROCESS, this thread, IOPRIO_CLASS_IDLE (readahead.c) */
 #endif
 	struct pp_recent *l = malloc(sizeof *l);
-	int n = 0, frames = 0;
+	int n = s->game, frames = 0;
 	if (l && pp_recent_load(s->root, l) != 0) pp_log_event("switcher_list", "bad=1");
 	for (int i = 0; l && i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
@@ -339,6 +345,7 @@ static void *session_main(void *arg)
 			if (!strcmp(pp_systems[k].folder, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
 		/* gone from the card, a system this device lacks or one not shown: left out here, kept in the file */
 		if (!sys || stat(e->rom, &st) != 0) continue;
+		if (s->game && !strcmp(e->rom, s->items[0].e.rom)) continue; /* the paused game's own older entry */
 		struct sw_item *it = &s->items[n++];
 		it->e = *e;
 		it->sys = sys;
@@ -395,11 +402,38 @@ static void *session_main(void *arg)
 	return NULL;
 }
 
+/* The paused game as item 0, its picture made here: it is on show from the first frame. */
+static int game_item(struct sw_session *s, const struct pp_recent_entry *cur, const struct pp_system *sys,
+                     const char *title, const struct pp_resume_screen *pic)
+{
+	struct sw_item *it = &s->items[0];
+	const size_t n = (size_t)pic->w * (size_t)pic->h * 2;
+	int pw, ph;
+	it->e = *cur;
+	it->sys = sys;
+	snprintf(it->title, sizeof it->title, "%s", title);
+	if (!(it->raw_px = malloc(n))) return -1;
+	memcpy(it->raw_px, pic->px, n);
+	it->raw = *pic;
+	it->raw.px = it->raw_px;
+	pp_sw_fit(&it->raw, s->w, s->h, s->box_w, s->box_h, &pw, &ph);
+	if (scale(&it->raw, pw, ph, &it->sel) != 0) return -1;
+	atomic_store(&it->pic, 1);
+	s->game = 1;
+	return 0;
+}
+
 void pp_sw_open(const char *root, void (*wake)(void), unsigned systems)
+{
+	pp_sw_open_game(root, wake, systems, NULL, NULL, NULL, NULL);
+}
+
+void pp_sw_open_game(const char *root, void (*wake)(void), unsigned systems, const struct pp_recent_entry *cur,
+                     const struct pp_system *sys, const char *title, const struct pp_resume_screen *pic)
 {
 	if (g_s) return;
 	struct sw_session *s = calloc(1, sizeof *s);
-	if (!s || !(s->items = calloc(PP_RECENT_MAX, sizeof *s->items))) {
+	if (!s || !(s->items = calloc(SW_ITEMS, sizeof *s->items))) {
 		free(s);
 		return;
 	}
@@ -409,9 +443,13 @@ void pp_sw_open(const char *root, void (*wake)(void), unsigned systems)
 	s->w = pp_screen.w;
 	s->h = pp_screen.h;
 	pp_sw_box(s->w, s->h, &s->box_w, &s->box_h);
-	atomic_store(&s->listed, -1);
 	pthread_mutex_init(&s->m, NULL);
 	pthread_cond_init(&s->c, NULL);
+	if (cur && game_item(s, cur, sys, title, pic) != 0) {
+		session_free(s);
+		return;
+	}
+	atomic_store(&s->listed, cur ? 1 : -1); /* in a game: that game alone until the list is read */
 	s->t0 = pp_now_ms();
 	pthread_t t;
 	pthread_attr_t a;
@@ -427,7 +465,7 @@ void pp_sw_open(const char *root, void (*wake)(void), unsigned systems)
 	g_s = s;
 	g_count = g_sel = g_ordered = 0;
 	g_slide.active = 0;
-	pp_log_event("switcher_open", "w=%d h=%d box=%dx%d", s->w, s->h, s->box_w, s->box_h);
+	pp_log_event("switcher_open", "w=%d h=%d box=%dx%d%s", s->w, s->h, s->box_w, s->box_h, cur ? " in_game=1" : "");
 }
 
 void pp_sw_close(void)
@@ -442,19 +480,23 @@ void pp_sw_close(void)
 }
 
 int pp_sw_active(void) { return g_s != NULL; }
+int pp_sw_in_game(void) { return g_s && g_s->game; }
 
-/* The items in their order, once the list is read. */
+/* The items in their order, once the list is read; in a game twice: the paused one alone, then with the list (nothing
+ * can have moved or gone between). */
 static int listed(void)
 {
 	int n = g_s ? atomic_load(&g_s->listed) : -1;
-	if (n >= 0 && !g_ordered) {
+	if (n >= 0 && g_ordered != n + 1) {
 		for (int i = 0; i < n; i++) g_order[i] = i;
 		g_count = n;
 		g_sel = 0;
-		g_ordered = 1;
+		g_ordered = n + 1;
 	}
 	return n;
 }
+
+int pp_sw_on_game(void) { return pp_sw_in_game() && listed() > 0 && g_count && g_order[g_sel] == 0; }
 
 enum pp_sw_act pp_sw_key(enum pp_btn b)
 {
@@ -477,7 +519,7 @@ enum pp_sw_act pp_sw_key(enum pp_btn b)
 	case B_A: return g_count ? SW_RESUME : SW_NONE;
 	case B_Y: return g_count ? SW_RESTART : SW_NONE;
 	case B_X:
-		if (!g_count) break;
+		if (!g_count || pp_sw_on_game()) break;
 		pthread_mutex_lock(&g_s->m);
 		if (g_s->n_forget < PP_RECENT_MAX) {
 			memcpy(g_s->forget[g_s->n_forget++], g_s->items[g_order[g_sel]].e.rom, sizeof g_s->forget[0]);
@@ -495,7 +537,11 @@ enum pp_sw_act pp_sw_key(enum pp_btn b)
 	return SW_NONE;
 }
 
-const char *pp_sw_hints(void) { return listed() > 0 && g_count ? pp_tr(SW_HINTS) : T("B Back"); }
+const char *pp_sw_hints(void)
+{
+	if (listed() <= 0 || !g_count) return T("B Back");
+	return pp_tr(pp_sw_on_game() ? SW_GAME_HINTS : SW_HINTS);
+}
 
 /* RGB565 to the frame's colour, times tint / 256, per channel. Slot 0 keeps 256; a slide asks for up to three
  * others a frame. */
@@ -737,7 +783,7 @@ void pp_sw_draw(void)
 	int ny;
 	const int n = row_now(d, &s, &ny);
 	for (int i = 0; i < n; i++)
-		if (!(g_exit.hide && d[i].k == g_sel)) draw_item(d[i].k, d[i].r, d[i].a);
+		if (d[i].k + 1 != g_exit.hide) draw_item(d[i].k, d[i].r, d[i].a);
 	/* The name, cut to the picture's width; the system and the place, whole where the line allows. Both change at
 	 * the slide's midpoint. */
 	const int m = (int)(s + 0.5f);
@@ -817,7 +863,8 @@ void pp_sw_exit_end(void)
 	g_box.t0 = 0;
 }
 
-void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic)
+/* The row held as it is; for a zoom (pic) order[k]'s picture left out of the next draw, and where it is. */
+static void hold(int k, int zoom, const struct pp_resume_screen *pic)
 {
 	pp_sw_exit_end();
 	if (!g_s || listed() <= 0 || !g_count) return;
@@ -826,24 +873,55 @@ void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic)
 	g_exit.kind = zoom ? 1 : 2;
 	if (!zoom || !pic || !pic->px) return;
 	g_exit.pic = pic;
-	g_exit.hide = 1;
-	/* Where the selected picture is drawn now; off the screen during a fast slide: its place at rest. */
+	g_exit.hide = k + 1;
+	/* Where the picture is drawn now. Off the screen: the selected one (during a fast slide) at its place at rest,
+	 * another (the paused game, always the row's first) past the screen's left side, as a slide would bring it in. */
 	struct sw_drawn d[4];
 	float s;
-	int ny, found = 0;
+	int ny;
 	const int n = row_now(d, &s, &ny);
 	for (int i = 0; i < n; i++)
-		if (d[i].k == g_sel) {
+		if (d[i].k == k) {
 			g_exit.from = d[i].r;
 			g_exit.from_tint = SW_SIDE_TINT + (unsigned)((256 - SW_SIDE_TINT) * d[i].a + 0.5f);
-			found = 1;
+			return;
 		}
-	if (!found) {
-		struct sw_rect r[5];
-		row_at(g_sel, r, &ny);
-		g_exit.from = r[2];
-		g_exit.from_tint = 256;
-	}
+	struct sw_rect r[5];
+	row_at(g_sel, r, &ny);
+	g_exit.from = r[k == g_sel ? 2 : 0];
+	g_exit.from_tint = k == g_sel ? 256 : SW_SIDE_TINT;
+}
+
+void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic) { hold(g_sel, zoom, pic); }
+
+void pp_sw_exit_hold_game(const struct pp_resume_screen *pic)
+{
+	if (pp_sw_in_game()) hold(0, 1, pic);
+}
+
+void pp_sw_enter_hold(const struct pp_resume_screen *pic)
+{
+	if (!pp_sw_in_game()) return;
+	hold(0, 1, pic);
+	g_exit.entering = 1;
+}
+
+int pp_sw_exit_entering(void) { return g_exit.entering; }
+
+void pp_sw_enter_again(void)
+{
+	g_exit.again = g_exit.t0;
+	g_exit.t0 = 0; /* not running: the draw is the screen itself */
+	g_exit.held = 1;
+}
+
+void pp_sw_enter_under(pp_px *under)
+{
+	g_exit.t0 = g_exit.again;
+	g_exit.held = 0;
+	if (!under) return;
+	free(g_exit.under);
+	g_exit.under = under;
 }
 
 int pp_sw_exit_take(pp_px *under)
@@ -1012,7 +1090,7 @@ void pp_sw_exit_draw(void)
 		g_exit.dipped = 1;
 	}
 	const int W = g_exit.w, H = g_exit.h, B = SW_BORDER;
-	const float e = ease(exit_t());
+	const float e = g_exit.entering ? 1 - ease(exit_t()) : ease(exit_t());
 	const unsigned k = (unsigned)((1 - e) * 256 + 0.5f);
 	struct sw_rect r = { 0, 0, 0, 0 };
 	if (g_exit.hide) {
@@ -1222,7 +1300,7 @@ int pp_sw_layout_check(char *why, size_t whylen)
 	pp_sw_fit(NULL, pp_screen.w, pp_screen.h, bw, bh, &pw, &ph);
 	PP_LAYOUT_RULE(bh >= 4 * LAY.lh && pw >= 12 * pp_font_body.w, "Recent games: no room for the picture");
 	PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(SW_EMPTY), LAY.foot_cols), "Recent games: its empty line does not fit");
-	PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(SW_HINTS)) && pp_layout_hints_fit(T("B Back")),
+	PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(SW_HINTS)) && pp_layout_hints_fit(pp_tr(SW_GAME_HINTS)) && pp_layout_hints_fit(T("B Back")),
 	               "Recent games: the hints do not fit the footer");
 	const int label_w = (int)pp_text_cols(pp_tr(SW_SAVING)) * pp_font_body.w + 2 * LAY.margin;
 	const int label_h = LAY.lh + 2 * SW_SAVE_PAD_Y;
