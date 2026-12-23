@@ -1080,6 +1080,10 @@ static void hand_over_to_kms(void)
 		pp_display_close(k);
 		return;
 	}
+	if (pp_chip->fb0_black) { /* fb0 is on screen again when the menu exits */
+		pp_display_dark(g_display, 1);
+		pp_display_snapshot(g_display, "fb0_left"); /* host tests only */
+	}
 	pp_display_close(g_display);
 	g_display = k;
 	g_prev_valid = 0;

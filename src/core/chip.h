@@ -26,6 +26,7 @@ struct pp_chip {
 	uint32_t fb_alpha;         /* the alpha byte written in every pixel (blit.c, gfx_rows.c) */
 	const char *kms_driver;    /* the display's DRM driver (kernel_mainline.h pp_drm_open_by_driver) */
 	int kms_early;             /* the menu on its own KMS buffer from the first systems screen (main.c, vsync.h) */
+	int fb0_black;             /* the text console takes fb0 only at its first text, so the hand-over leaves it black */
 	/* Buttons (input_evdev.c, input_test.c). */
 	const struct pp_keymap *keys;
 	int nkeys;

@@ -90,7 +90,7 @@ const char *pp_display_kms_seen(const struct pp_display *d);
  * buffer gone). pp_display_panel_prepare: the panel's buffer the target again (the TV still lit); after the frame,
  * pp_display_panel_show: the HDMI CRTC off, the panel's CRTC lit (a full enable: its clock set again), the TV's
  * buffer freed. pp_display_dark: the picture black and every draw into a buffer off screen (1), or the target the
- * buffer on screen again (0; the caller presents a whole frame). */
+ * buffer on screen again (0; the caller presents a whole frame); 1 on fb0 too, before it is closed. */
 struct drm_mode_modeinfo;
 int pp_display_tv_modes(struct pp_display *d, struct drm_mode_modeinfo *modes, int max, int *n);
 int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *m, char *why, size_t len);

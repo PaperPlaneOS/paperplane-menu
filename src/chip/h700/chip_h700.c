@@ -16,6 +16,7 @@ const struct pp_chip pp_chip_h700 = {
 	.fb_alpha = PP_FB_ALPHA,
 	.kms_driver = PP_KMS_DRIVER,
 	.kms_early = 0,
+	.fb0_black = 1,
 	.keys = g_keys, .nkeys = (int)(sizeof g_keys / sizeof g_keys[0]),
 	.key_a = PP_KEY_A,
 	.f_name = PP_F_NAME,

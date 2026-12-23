@@ -4738,6 +4738,12 @@ class TestHdmi(Sleepy):
         self.assertNotIn("hdmi_switch", out)
         self.assertEqual(self.bl_value("bl_power"), 0)
 
+    def test_the_hand_over_leaves_fb0_black(self):
+        """fb0 comes back when the menu exits, and the text console draws on it only at its first text: no old picture."""
+        self.hgo(self.UP + "snap menu\nquit\n", env={"PP_FAKE_KMS_OWN_MEMORY": "1"})
+        self.assertEqual(set(self.tv_frame("fb0_left")), {0})
+        self.assertNotEqual(set(self.tv_frame("menu")), {0})
+
     def test_boot_with_a_cable(self):
         """A cable in at power-on: the first frame on the panel as always, then the menu on the TV at 1280x720 (step 3),
         the panel's light off; out again: the panel, its light and level back."""
