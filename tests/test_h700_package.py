@@ -204,7 +204,7 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         # pp-menu, pp-media, bin/ppthemec, bin/pp-scrape and bin/pp-raproxy static; RetroArch, the 16 cores, standalone PPSSPP's program
         # dynamic.
-        self.assertIn("22 ELF (18 dynamic)", r.stdout)
+        self.assertIn("23 ELF (18 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
         """theme-previews/720x480.pack: the five themes' pictures, each a PPIMGZ1 at the picker's size there

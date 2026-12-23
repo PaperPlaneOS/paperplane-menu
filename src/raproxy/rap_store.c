@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* pp-raproxy: what it keeps on the card (rap_store.h). */
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #include "rap_store.h"
@@ -17,9 +19,13 @@
 #define AWARD_MAX 8192
 #define AWARD_PATH "/dorequest.php"
 
-static char g_dir[600];
+static char g_dir[600], g_lock[600];
 
-void rap_store_init(const char *games) { snprintf(g_dir, sizeof g_dir, "%s/PaperPlane/achievements", games); }
+void rap_store_init(const char *games, const char *run)
+{
+	snprintf(g_dir, sizeof g_dir, "%s/PaperPlane/achievements", games);
+	snprintf(g_lock, sizeof g_lock, "%s/queue.lock", run);
+}
 
 /* A whole file at path, its folder made first. */
 static int write_at(const char *path, const void *data, size_t len)
@@ -186,6 +192,28 @@ int rap_sign_name(char *out, size_t cap)
 
 /* ---- the queue ---- */
 
+/* Every look into the queue's folder and every change to it goes under one lock: a mutex for this process's threads, a
+ * flock for the other pp-raproxys (one ending while the next game's runs, a flush). Held over the card only, never over
+ * a request. */
+static pthread_mutex_t g_queue_m = PTHREAD_MUTEX_INITIALIZER;
+
+static int queue_lock(void)
+{
+	pthread_mutex_lock(&g_queue_m);
+	const int fd = open(g_lock, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+	while (fd >= 0 && flock(fd, LOCK_EX) && errno == EINTR) {}
+	return fd;
+}
+
+static void queue_unlock(int fd)
+{
+	if (fd >= 0) {
+		flock(fd, LOCK_UN); /* now, not when a curl being started closes its copy */
+		close(fd);
+	}
+	pthread_mutex_unlock(&g_queue_m);
+}
+
 static void queue_dir(const char *user, char *out, size_t cap)
 {
 	char u[200];
@@ -258,9 +286,31 @@ static int is_award(const char *name)
 	return n == 14 && strspn(name, "0123456789") == 10 && !strcmp(name + 10, ".txt");
 }
 
-int rap_queue_load(const char *user, struct rap_award **out)
+/* An entry out of the queue, kept beside its folder as <word>-<number>.txt. The numbers start again with every queue,
+ * so a name already there gets -2, -3 ... : 0, or -1 with the entry where it was. */
+static int set_aside(const char *path, const char *word, const char *file)
 {
-	char dir[900], path[1200], bad[1210];
+	char to[700];
+	for (int i = 1; i < 1000; i++) {
+		if (i == 1) snprintf(to, sizeof to, "%s/%s-%.10s.txt", g_dir, word, file);
+		else snprintf(to, sizeof to, "%s/%s-%.10s-%d.txt", g_dir, word, file, i);
+		if (access(to, F_OK)) return ss_rename_synced(path, to);
+	}
+	return -1;
+}
+
+/* The queue's folders gone when nothing waits in them. */
+static void queue_tidy(char *dir)
+{
+	if (rmdir(dir)) return; /* others wait */
+	*strrchr(dir, '/') = 0;
+	rmdir(dir); /* another account's stay */
+}
+
+/* rap_queue_load, the lock held. */
+static int load(const char *user, struct rap_award **out)
+{
+	char dir[900], path[1200];
 	int n = 0, cap = 0;
 	*out = NULL;
 	queue_dir(user, dir, sizeof dir);
@@ -268,7 +318,7 @@ int rap_queue_load(const char *user, struct rap_award **out)
 	if (!d) return 0;
 	for (struct dirent *e; (e = readdir(d)) != NULL;) {
 		snprintf(path, sizeof path, "%.899s/%.255s", dir, e->d_name);
-		if (!strncmp(e->d_name, ".pp-tmp-", 8)) unlink(path); /* a write a power cut ended */
+		if (!strncmp(e->d_name, ".pp-tmp-", 8)) unlink(path); /* a write a power cut ended: under the lock nobody is writing */
 		if (!is_award(e->d_name)) continue;
 		if (n == cap) {
 			struct rap_award *more = realloc(*out, (size_t)(cap = cap ? cap * 2 : 16) * sizeof *more);
@@ -282,13 +332,18 @@ int rap_queue_load(const char *user, struct rap_award **out)
 		}
 		const int rc = award_read(dir, e->d_name, &(*out)[n]);
 		if (rc == 0) n++;
-		if (rc == 1) {
-			snprintf(bad, sizeof bad, "%s/damaged-%.40s", g_dir, e->d_name);
-			rename(path, bad);
-		}
+		if (rc == 1) set_aside(path, "damaged", e->d_name);
 	}
 	closedir(d);
 	if (n) qsort(*out, (size_t)n, sizeof **out, by_file);
+	return n;
+}
+
+int rap_queue_load(const char *user, struct rap_award **out)
+{
+	const int lock = queue_lock();
+	const int n = load(user, out);
+	queue_unlock(lock);
 	return n;
 }
 
@@ -301,8 +356,12 @@ void rap_queue_free(struct rap_award *a, int n)
 int rap_queue_add(const char *user, long long id, long long game, const char *body, const char *agent, long long now_ms)
 {
 	struct rap_award *all, a;
-	const int n = rap_queue_load(user, &all);
-	if (n < 0) return -1;
+	const int lock = queue_lock(); /* until it is written: nobody else takes its number */
+	const int n = load(user, &all);
+	if (n < 0) {
+		queue_unlock(lock);
+		return -1;
+	}
 	memset(&a, 0, sizeof a);
 	snprintf(a.file, sizeof a.file, "%010lld.txt", n ? atoll(all[n - 1].file) + 1 : 1);
 	snprintf(a.prev, sizeof a.prev, "%s", n ? all[n - 1].hash : RAP_GENESIS);
@@ -313,21 +372,40 @@ int rap_queue_add(const char *user, long long id, long long game, const char *bo
 	snprintf(a.agent, sizeof a.agent, "%.*s", (int)strcspn(agent, "\r\n"), agent);
 	a.body = rap_form_set(body, "t", NULL);
 	const int rc = a.body && !strpbrk(a.body, "\r\n") && !award_hash(&a, a.hash) && !rap_sign(a.hash, a.prev, a.sig) ? award_write(user, &a) : -1;
+	queue_unlock(lock);
 	free(a.body);
 	return rc;
 }
 
-int rap_queue_retried(const char *user, const struct rap_award *a) { return award_write(user, a); }
+int rap_queue_retried(const char *user, const struct rap_award *a)
+{
+	const int lock = queue_lock();
+	const int rc = award_write(user, a);
+	queue_unlock(lock);
+	return rc;
+}
+
+int rap_queue_refused(const char *user, const struct rap_award *a)
+{
+	char dir[900], path[1000];
+	queue_dir(user, dir, sizeof dir);
+	snprintf(path, sizeof path, "%s/%s", dir, a->file);
+	const int lock = queue_lock();
+	const int rc = set_aside(path, "refused", a->file);
+	queue_tidy(dir);
+	queue_unlock(lock);
+	return rc;
+}
 
 void rap_queue_drop(const char *user, const struct rap_award *a)
 {
 	char dir[900], path[1000];
 	queue_dir(user, dir, sizeof dir);
 	snprintf(path, sizeof path, "%s/%s", dir, a->file);
+	const int lock = queue_lock();
 	unlink(path);
-	if (rmdir(dir)) return; /* others wait */
-	*strrchr(dir, '/') = 0;
-	rmdir(dir); /* another account's stay */
+	queue_tidy(dir);
+	queue_unlock(lock);
 }
 
 int rap_queue_any(const char *user)

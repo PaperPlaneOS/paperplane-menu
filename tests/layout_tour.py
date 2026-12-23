@@ -2300,19 +2300,19 @@ def _scraper_background(c):
 
 @scene("cheevos-login")
 def _cheevos_login(c):
-    """Logged out: the row, the empty fields, the keyboard's two pages, Checking..., the wrong password."""
+    """Signed out: the row, the empty fields, the keyboard's two pages, Checking..., the wrong password."""
     few_systems(c)
     c.connected()
     c.cheevos()
     return (OPEN + c.settings_row("retroachievements") + "snap row\npress A\nwaitlog cheevos_screen open\nsnap empty\n"
             "press A\nsnap user\npress A\npress START\npress A\npress A\nsnap password\npress START\nsnap filled\n"
             "press A\nsnap checking\nrun touch " + os.path.join(c.rrun, "go") +
-            "\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n")
+            "\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n")
 
 
 @scene("cheevos")
 def _cheevos(c):
-    """Logged in: each switch, Hardcore Mode's question, Logout."""
+    """Signed in: each switch, Hardcore mode's question, Sign out."""
     few_systems(c)
     c.connected()
     c.cheevos("offline")
@@ -2322,7 +2322,7 @@ def _cheevos(c):
 
 @scene("cheevos-offline")
 def _cheevos_offline(c):
-    """Logged in with Hardcore Mode: Offline Achievements' question."""
+    """Signed in with Hardcore mode: Offline achievements' question."""
     few_systems(c)
     c.connected()
     c.cheevos("hardcore")

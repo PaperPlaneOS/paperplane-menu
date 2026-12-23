@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.parse
@@ -430,16 +431,93 @@ class TestOffline(Base):
         self.assertEqual(self.flush(), 0)
         self.assertEqual(self.queue(), [])
 
-    def test_an_unlock_the_server_always_refuses_goes_after_five_tries(self):
+    def queued(self, *ids):
+        """ids earned offline, then internet back."""
         self.net(False)
         self.serve()
-        self.award(13)
+        for i in ids:
+            self.assertEqual(self.award(i)[1]["Error"], "queued_offline")
         self.stop()
         self.net(True)
+
+    def aside(self):
+        return sorted(n for n in os.listdir(self.achievements) if n.endswith(".txt"))
+
+    def test_an_unlock_the_server_always_refuses_is_set_aside_after_five_tries(self):
         no = {"status": 422, "body": json.dumps({"Success": False, "Error": "Unknown achievement"})}
-        self.server.world(forced={"awardachievement": [no] * 5})
-        self.assertEqual([self.flush() for _ in range(5)], [1, 1, 1, 1, 0])
-        self.assertEqual(self.queue(), [])
+        for i, kept in ((13, ["refused-0000000001.txt"]), (14, ["refused-0000000001-2.txt", "refused-0000000001.txt"])):
+            self.queued(i)
+            self.server.world(forced={"awardachievement": [no] * 5})
+            self.assertEqual([self.flush() for _ in range(5)], [1, 1, 1, 1, 0])
+            self.assertFalse(os.path.exists(os.path.join(self.achievements, "queue")))
+            self.assertEqual(self.aside(), kept)  # the numbers start again: the earlier one is not written over
+        for name, i in (("refused-0000000001.txt", 13), ("refused-0000000001-2.txt", 14)):
+            with open(os.path.join(self.achievements, name)) as fh:
+                self.assertIn(f"\nid={i}\n", "\n" + fh.read())
+
+    def test_a_page_in_place_of_the_servers_json_refuses_nothing(self):
+        """A maintenance page, whatever its status: the queue stays, uncounted, and the rest waits for the next try."""
+        self.queued(13, 14)
+        for status in (200, 401, 403, 404):
+            self.server.world(forced={"awardachievement": [{"status": status, "body": "<html>Back soon"}] * 6})
+            self.assertEqual([self.flush() for _ in range(6)], [1] * 6, status)
+            self.assertEqual(len(self.server.requests("awardachievement")), 6)
+        self.assertEqual(self.queue(), ["0000000001.txt", "0000000002.txt"])
+        self.assertEqual(self.aside(), [])
+        self.server.world()
+        self.assertEqual(self.flush(), 0)
+
+    def test_a_page_in_place_of_the_servers_json_queues_a_games_unlock(self):
+        self.play_online()
+        self.server.world(forced={"awardachievement": [{"status": 200, "body": "<html>Back soon"}]})
+        self.assertEqual(self.award(13)[1]["Error"], "queued_offline")
+
+    def test_a_403_is_about_one_unlock_not_the_login(self):
+        """A blocked emulator version, say: the unlocks behind it still go."""
+        self.queued(13, 14)
+        self.server.world(forced={"awardachievement": [{"status": 403, "body": json.dumps(
+            {"Success": False, "Status": 403, "Code": "unsupported_client", "Error": "This client is not supported."})}]})
+        self.assertEqual(self.flush(), 1)
+        self.assertEqual([q["form"]["a"] for q in self.server.requests("awardachievement")], ["13", "14"])
+        self.assertEqual(self.queue(), ["0000000001.txt"])
+
+    def test_an_expired_token_stops_the_queue_whatever_the_status(self):
+        self.queued(13, 14)
+        self.server.world(forced={"awardachievement": [{"status": 403, "body": json.dumps({"Success": False, "Code": "expired_token"})}]})
+        self.assertEqual(self.flush(), 2)
+        self.assertEqual(self.queue(), ["0000000001.txt", "0000000002.txt"])
+
+    def test_two_programs_and_their_threads_share_the_queue(self):
+        """One game's pp-raproxy still ending beside the next one's, each with several requests at once: every unlock said
+        to be queued is there, under its own number."""
+        self.net(False)
+        self.serve()
+        first, port = self.proc, self.port
+        self.proc = None  # serve() would end it
+        try:
+            self.serve()
+            answers, threads = [], []
+
+            def play(at, ids):
+                for i in ids:
+                    for form in ({"r": "awardachievement", "a": i, "h": 0}, {"r": "startsession", "g": GAME, "h": 0}):
+                        c = http.client.HTTPConnection("127.0.0.1", at, timeout=HANG_GUARD)
+                        c.request("POST", "/dorequest.php", urllib.parse.urlencode({"u": USER, "t": TOKEN, **form}), {"User-Agent": AGENT})
+                        answers.append(c.getresponse().status)
+                        c.close()
+
+            for k, at in enumerate((port, self.port) * 2):
+                threads.append(threading.Thread(target=play, args=(at, range(100 * (k + 1), 100 * (k + 1) + 10))))
+                threads[-1].start()
+            for t in threads:
+                t.join()
+            self.assertEqual(answers, [200] * 80)
+            self.assertEqual(self.queue(), [f"{i:010d}.txt" for i in range(1, 41)])
+            self.assertEqual(self.session(), [100 * k + i for k in (1, 2, 3, 4) for i in range(10)])
+        finally:
+            first.send_signal(signal.SIGTERM)
+            err = first.communicate(timeout=HANG_GUARD)[1]
+        self.assertEqual((first.returncode, err), (0, b""))
 
     def test_another_accounts_unlocks_wait_for_it(self):
         self.net(False)
@@ -519,7 +597,7 @@ class TestOffline(Base):
 
 
 class TestPass(Base):
-    """Standalone PPSSPP without Offline Achievements, hardcore too."""
+    """Standalone PPSSPP without Offline achievements, hardcore too."""
 
     def test_everything_goes_on_and_comes_back_as_it_was(self):
         self.sign_in()

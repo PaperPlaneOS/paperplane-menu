@@ -5,8 +5,8 @@
  * version at d37fb03b30e7711f636d6a06a994423884ab8430 (3.3.0-alpha1): what it answers a game with, what it keeps, how it
  * signs and sends the unlocks earned offline. Left out: its own menus, the ROM scan, the updater, the usage reports and
  * SQLite. Different here, on purpose: one curl fetches a set's badges over one connection; an unlock the server could
- * not take (5xx, 429) is queued rather than left to the emulator; "User already has" counts as sent; no token is kept
- * with the queue.
+ * not take (5xx, 429, a reply that is not JSON) is queued rather than left to the emulator; "User already has" counts
+ * as sent; no token is kept with the queue.
  *
  *   pp-raproxy login                     the user name and password on standard input (two lines): the run folder's
  *                                        login file (result=), and on success the account's file
@@ -56,7 +56,7 @@
 #define GAP_MS 300            /* between two requests to the server */
 #define OFFLINE_MS 30000      /* a server not reached is left alone this long */
 #define PAUSE_MS 600000       /* after 429 Too Many Requests */
-#define REFUSALS_MAX 5        /* an unlock the server refuses this often is dropped */
+#define REFUSALS_MAX 5        /* an unlock the server refuses this often is set aside */
 #define IMAGES_MAX 1024
 #define IMAGES_BATCH 64
 #define IMAGE_WAIT_MS 20000
@@ -120,7 +120,7 @@ static void paths(void)
 	ver[strspn(ver, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_")] = 0;
 	snprintf(P.tag, sizeof P.tag, " RAOfflineProxy/PaperPlane/%.32s", ver);
 	snprintf(P.agent, sizeof P.agent, "PaperPlane/%.30s%s", ver, P.tag);
-	rap_store_init(P.games);
+	rap_store_init(P.games, P.run);
 	umask(077);
 	ss_mkdirs(P.run);
 	umask(022);
@@ -285,11 +285,10 @@ static void agent_for(const char *emulator, char *out, size_t cap)
 	snprintf(out, cap, "%.320s%s", emulator[0] ? emulator : P.agent, emulator[0] ? P.tag : "");
 }
 
-/* A refusal of the account itself, not of what was asked. */
+/* A refusal of the login itself, not of what was asked: 403 is also said of one request (a blocked emulator version). */
 static int auth_refused(const struct reply *u)
 {
-	return u->code == 401 || u->code == 403 || !strcmp(u->r.code, "invalid_credentials") || !strcmp(u->r.code, "expired_token") ||
-	       !strcmp(u->r.code, "access_denied");
+	return u->code == 401 || !strcmp(u->r.code, "invalid_credentials") || !strcmp(u->r.code, "expired_token");
 }
 
 /* ---- unlocks kept for offline games ---- */
@@ -378,13 +377,14 @@ static char *award_body(const struct rap_award *a, const char *token, const char
 	return with(b, "ra_chain_pubkey", name);
 }
 
-/* Sends the account's waiting unlocks, oldest first, until the server is not reached or refuses the account. */
+/* Sends the account's waiting unlocks, oldest first, until the server is not reached, answers with something other than
+ * its JSON (a maintenance page: it refuses nothing) or refuses the login. */
 static int flush_queue(void)
 {
 	static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
 	char user[200], token[200], agent[420], sig[48], lock[560];
 	struct rap_award *q;
-	int sent = 0, dropped = 0, rc = FLUSH_CLEAR;
+	int sent = 0, refused = 0, rc = FLUSH_CLEAR;
 	if (read_account(user, sizeof user, token, sizeof token)) return FLUSH_CLEAR;
 	pthread_mutex_lock(&m);
 	snprintf(lock, sizeof lock, "%s/flush.lock", P.run);
@@ -408,7 +408,7 @@ static int flush_queue(void)
 		const int came = body && send_up("", body, agent, &u);
 		if (!body) memset(&u, 0, sizeof u);
 		free(body);
-		if (!came) {
+		if (!came || !u.r.json) {
 			rc = FLUSH_LEFT;
 		} else if (has_unlock(&u)) {
 			unlocks_note(user, a->game, a->id);
@@ -416,10 +416,9 @@ static int flush_queue(void)
 			sent++;
 		} else if (auth_refused(&u)) {
 			rc = FLUSH_AUTH;
-		} else if (++a->tries >= REFUSALS_MAX) {
-			rlog("unlock dropped: refused %d times, status=%d", a->tries, u.code);
-			rap_queue_drop(user, a);
-			dropped++;
+		} else if (++a->tries >= REFUSALS_MAX && rap_queue_refused(user, a) == 0) {
+			rlog("unlock set aside: refused %d times, status=%d", a->tries, u.code);
+			refused++;
 		} else {
 			rap_queue_retried(user, a);
 		}
@@ -427,7 +426,7 @@ static int flush_queue(void)
 	}
 	if (n > 0) {
 		if (rc == FLUSH_CLEAR && rap_queue_any(user)) rc = FLUSH_LEFT;
-		rlog("flush waiting=%d sent=%d dropped=%d result=%s", n, sent, dropped, rc == FLUSH_CLEAR ? "clear" : rc == FLUSH_AUTH ? "login" : "left");
+		rlog("flush waiting=%d sent=%d refused=%d result=%s", n, sent, refused, rc == FLUSH_CLEAR ? "clear" : rc == FLUSH_AUTH ? "login" : "left");
 	}
 	rap_queue_free(q, n > 0 ? n : 0);
 	memset(token, 0, sizeof token);
@@ -793,8 +792,8 @@ static void on_unlocks(const struct request *q, const char *user, int session)
 	rap_ids_free(&hard);
 }
 
-/* An unlock: sent on, else (no connection, the login refused) signed into the queue. The emulator hears "done" only once
- * it is written. */
+/* An unlock: sent on, else (no connection, no JSON back, the login refused) signed into the queue. The emulator hears
+ * "done" only once it is written. */
 static void on_award(const struct request *q, const char *user)
 {
 	static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
@@ -803,7 +802,7 @@ static void on_award(const struct request *q, const char *user)
 	pthread_mutex_lock(&g.m);
 	const long long game = g.game;
 	pthread_mutex_unlock(&g.m);
-	if (forward(q, &u) && !auth_refused(&u)) {
+	if (forward(q, &u) && u.r.json && !auth_refused(&u)) {
 		if (has_unlock(&u)) unlocks_note(user, game, id);
 		relay(q->fd, &u);
 		reply_free(&u);
@@ -888,7 +887,7 @@ static void serve_offline(const struct request *q)
 	param(q, "u", user, sizeof user);
 	const int award = !strcmp(action, "awardachievement"), hardcore = param_n(q, "h") == 1;
 	if (award && hardcore) {
-		answer_error(q->fd, 403, "hardcore_not_supported", "Offline Achievements does not support hardcore.");
+		answer_error(q->fd, 403, "hardcore_not_supported", "Offline achievements do not support hardcore.");
 		return;
 	}
 	if (award) on_award(q, user);

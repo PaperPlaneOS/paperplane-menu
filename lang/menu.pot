@@ -908,7 +908,7 @@ msgstr ""
 msgid "Syncing..."
 msgstr ""
 
-#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Sign in"
 msgstr ""
 
@@ -1040,8 +1040,8 @@ msgstr ""
 msgid "%s · %s"
 msgstr ""
 
-#: src/features/cheevos_screen.c
-msgid "Username"
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "User name"
 msgstr ""
 
 #: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
@@ -1049,54 +1049,43 @@ msgid "Password"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Login"
+msgid "Offline achievements"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Enable RetroAchievements"
+msgid "Hardcore mode"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Enable Offline Achievements"
+msgid "Sign out"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Enable Hardcore Mode"
+msgid "A Sign in    B Back"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Logout"
+msgid "A Sign out    B Back"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "A Login    B Back"
+msgid "Enable Offline achievements?"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "A Logout    B Back"
+msgid "Turns off Hardcore mode. Start each game online once first."
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid "Enable Offline Achievements?"
+msgid "Enable Hardcore mode?"
 msgstr ""
 
 #: src/features/cheevos_screen.c
-msgid ""
-"Enables achievements without internet, then uploads them whenever internet is enabled.\n"
-"Run a game once with internet to download the achievement set.\n"
-"Offline Achievements disables Hardcore Mode."
+msgid "Turns off Offline achievements, save states, resume and cheats."
 msgstr ""
 
-#: src/features/cheevos_screen.c
-msgid "Enable Hardcore Mode?"
-msgstr ""
-
-#: src/features/cheevos_screen.c
-msgid "Disables save states, quick resume, and cheats. Can't be used with Offline Achievements."
-msgstr ""
-
-#: src/features/cheevos_screen.c
-msgid "Wrong username or password"
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
+msgid "Wrong user name or password"
 msgstr ""
 
 #: src/features/cheevos_screen.c src/features/scraper_screen.c
@@ -1121,7 +1110,7 @@ msgstr ""
 
 #: src/features/cheevos_screen.c
 #, c-format
-msgid "Logged in as %s"
+msgid "Signed in as %s"
 msgstr ""
 
 #: src/features/fileops.c
@@ -2062,10 +2051,6 @@ msgid "Update PaperPlane"
 msgstr ""
 
 #: src/features/scraper_screen.c
-msgid "Wrong user name or password"
-msgstr ""
-
-#: src/features/scraper_screen.c
 msgid "Sign in first"
 msgstr ""
 
@@ -2103,10 +2088,6 @@ msgstr ""
 
 #: src/features/scraper_screen.c
 msgid "Stop scraping?"
-msgstr ""
-
-#: src/features/scraper_screen.c
-msgid "User name"
 msgstr ""
 
 #: src/features/scraper_screen.c

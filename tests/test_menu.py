@@ -5807,21 +5807,24 @@ esac
 
 # From the systems page: Settings, its last tab (Apps) by L1, RetroAchievements its second row (no Scraper here).
 CHV_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog cheevos_screen open\n"
-CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # Username "q", Password "qq": on Login
+CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # User name "q", Password "qq": on Sign in
 CHV_GAME = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
 
 
 class TestCheevos(WifiCase):
     """RetroAchievements in the menu (src/features/cheevos.h, cheevos_screen.h) with a stand-in pp-raproxy
     (FAKE_RAPROXY): the row, the login on the keyboard (the password only on the program's standard input), the
-    switches and their questions, Logout, what each game gets, fresh starts in Hardcore Mode, the unlocks waiting."""
+    switches and their questions, Sign out, what each game gets, fresh starts in Hardcore mode, the unlocks waiting."""
 
     def setUp(self):
         super().setUp()
         self.rrun = os.path.join(self.tmp, "ppraproxy-run")
         os.makedirs(self.rrun)
         exec_cache.install(os.path.join(self.tmp, "pp-raproxy"), FAKE_RAPROXY)
-        self.env.update(PP_RAPROXY=os.path.join(self.tmp, "pp-raproxy"), PP_RAPROXY_RUN=self.rrun)
+        with socket.socket() as s:  # its own port: a game of another test beside it may hold the menu's usual one
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        self.env.update(PP_RAPROXY=os.path.join(self.tmp, "pp-raproxy"), PP_RAPROXY_RUN=self.rrun, PP_RAPROXY_PORT=port)
         self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
         self.file = os.path.join(self.games, "PaperPlane", "accounts", "retroachievements.txt")
 
@@ -5852,6 +5855,13 @@ class TestCheevos(WifiCase):
         self.assertNotIn("runtime error", r.stderr)
         return r.stdout
 
+    def served_game(self):
+        """CHV_GAME beside the stand-in's serve: the game ends only once that has said so (a SIGTERM before its trap
+        would end it without a word), and the menu quits only once it has said "term"."""
+        calls = os.path.join(self.rrun, "calls")
+        up = f"i=0; until grep -qs ^serve {calls} || [ $i -ge 1500 ]; do sleep 0.02; i=$((i + 1)); done"  # hang guard: 30 s
+        return self.ok("waitall\npress A\nwait\npress A\ningame run " + up + f"\nwaitlog menu_back\nwaitlines 2 {calls}\nquit\n")
+
     def cfg(self):
         """The runtime settings' RetroAchievements lines."""
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
@@ -5871,7 +5881,7 @@ class TestCheevos(WifiCase):
         out = self.ok("waitall\n" + CHV_OPEN + "waitlog in=0 sel=0\nsnap logged-out\n" + CHV_TYPE + "waitlog in=0 sel=2 user=1 pass=2\n"
                       "snap typed\npress A\nwaitlog in=1 sel=0\nsnap in\nquit\n")
         self.assertEqual(self.calls(), ["login args=1 user=q pass_len=2"])
-        self.assertIn("in=1 sel=0 user=0 pass=0 enabled=1 mode=1 ", out)  # RetroAchievements on, Offline Achievements on
+        self.assertIn("in=1 sel=0 user=0 pass=0 enabled=1 mode=1 ", out)  # RetroAchievements on, Offline achievements on
         self.assertNotIn("qq", out)
         self.assertNotIn("Tester", out)
         self.keep("logged-out", "retroachievements-logged-out")
@@ -5879,9 +5889,9 @@ class TestCheevos(WifiCase):
         self.keep("in", "retroachievements-logged-in")
 
     def test_wrong_password_keeps_what_was_typed(self):
-        out = self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n",
+        out = self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n",
                       env={"FAKE_CHV_LOGIN": "wrong"})
-        self.assertIn("in=0 sel=2 user=1 pass=2 enabled=0 mode=0 ask=0 msg=Wrong username or password", out)
+        self.assertIn("in=0 sel=2 user=1 pass=2 enabled=0 mode=0 ask=0 msg=Wrong user name or password", out)
         self.assertFalse(os.path.exists(self.file))
         self.keep("wrong", "retroachievements-wrong")
 
@@ -5932,7 +5942,7 @@ class TestCheevos(WifiCase):
     def test_a_reboot_keeps_the_login_and_its_switches(self):
         self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog in=1 sel=0\nquit\n")
         self.restart()
-        self.ok(CHV_GAME)
+        self.served_game()
         self.assertEqual({k: self.cfg()[k] for k in ("cheevos_username", "cheevos_token", "cheevos_hardcore_mode_enable")},
                          {"cheevos_username": "Tester", "cheevos_token": "tok", "cheevos_hardcore_mode_enable": "false"})
         self.called(["serve offline fd=3 socket=yes", "term"])  # no second login
@@ -5973,7 +5983,7 @@ class TestCheevos(WifiCase):
 
     def test_offline_achievements_through_the_program(self):
         self.account()
-        out = self.ok(CHV_GAME)
+        out = self.served_game()
         cfg = self.cfg()
         self.assertRegex(cfg.pop("cheevos_custom_host"), r"^http://127\.0\.0\.1:\d+$")
         self.assertEqual(cfg, {"cheevos_enable": "true", "cheevos_username": "Tester", "cheevos_password": "",
@@ -6019,7 +6029,7 @@ class TestCheevos(WifiCase):
             return [line for line in fh if line.startswith("load ")]
 
     def test_hardcore_games_start_fresh(self):
-        """A game with an exit save: A on its list and A on Recent games resume it, but not in Hardcore Mode."""
+        """A game with an exit save: A on its list and A on Recent games resume it, but not in Hardcore mode."""
         self.account()
         self.ok(CHV_GAME)
         self.ok(CHV_GAME)

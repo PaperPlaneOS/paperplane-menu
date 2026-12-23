@@ -30,6 +30,8 @@
 #define PSP_TOKEN PSP_FOLDER "/ppsspp_retroachievements.dat"
 /* The same port each time, so ppsspp.ini, which names it, is not written again for every game. */
 #define CHV_PORT 47836
+/* The server's address the menu gives the emulators; in ppsspp.ini it marks the login as the menu's. */
+#define CHV_HOST "http://127.0.0.1:"
 
 static const char *bin(void) { return pp_env("PP_RAPROXY", CHV_BIN); }
 static const char *run_dir(void) { return pp_env("PP_RAPROXY_RUN", "/run/ppraproxy"); }
@@ -172,7 +174,7 @@ int pp_chv_cfg(const struct pp_chv_account *a, int port, char *out, size_t cap)
 		n = snprintf(out, cap, "cheevos_enable = \"false\"\n");
 	} else {
 		char host[40] = "";
-		if (a->mode == CHV_OFFLINE && port) snprintf(host, sizeof host, "http://127.0.0.1:%d", port);
+		if (a->mode == CHV_OFFLINE && port) snprintf(host, sizeof host, CHV_HOST "%d", port);
 		n = snprintf(out, cap, "cheevos_enable = \"true\"\ncheevos_username = \"%s\"\ncheevos_password = \"\"\ncheevos_token = \"%s\"\n"
 		             "cheevos_hardcore_mode_enable = \"%s\"\ncheevos_custom_host = \"%s\"\n", a->user, a->token,
 		             a->mode == CHV_HARDCORE ? "true" : "false", host);
@@ -201,7 +203,7 @@ char *pp_chv_ini(const char *text, const struct pp_chv_account *a, int port)
 	size_t o = 0, more;
 	char *out = malloc(strlen(text) + 512);
 	if (!out) return NULL;
-	if (a) snprintf(host, sizeof host, "http://127.0.0.1:%d", port);
+	if (a) snprintf(host, sizeof host, CHV_HOST "%d", port);
 	for (const char *l = text; *l;) {
 		size_t n = strcspn(l, "\n"), len = n + (l[n] == '\n');
 		const char *s = l == text && !strncmp(l, "\xef\xbb\xbf", 3) ? l + 3 : l; /* PPSSPP's byte order mark */
@@ -243,9 +245,24 @@ char *pp_chv_ini(const char *text, const struct pp_chv_account *a, int port)
 	return NULL;
 }
 
-/* PPSSPP's ppsspp.ini and token file brought up to date for a, or cleared (a NULL) when they were ever written: each
- * written only when it changes. No ppsspp.ini yet: its lines in the run folder, which run-ppsspp.sh adds to the one
- * it writes. */
+int pp_chv_ini_ours(const char *text)
+{
+	static const char key[] = "AchievementsHost";
+	int in = 0;
+	for (const char *l = text; *l; l += strcspn(l, "\n"), l += *l == '\n') {
+		const char *s = l == text && !strncmp(l, "\xef\xbb\xbf", 3) ? l + 3 : l;
+		if (*s == '[') in = !strncmp(s, "[Achievements]", 14);
+		if (!in || strncmp(s, key, sizeof key - 1)) continue;
+		s += sizeof key - 1;
+		s += strspn(s, " =");
+		return !strncmp(s, CHV_HOST, sizeof CHV_HOST - 1);
+	}
+	return 0;
+}
+
+/* PPSSPP's ppsspp.ini and token file brought up to date for a, or cleared (a NULL) of what the menu wrote (a login made
+ * inside PPSSPP stays): each written only when it changes. No ppsspp.ini yet: its lines in the run folder, which
+ * run-ppsspp.sh adds to the one it writes. */
 static void ppsspp_files(const struct pp_chv_account *a, int port)
 {
 	enum { INI_MAX = 256 * 1024 };
@@ -258,6 +275,11 @@ static void ppsspp_files(const struct pp_chv_account *a, int port)
 	if (!a && !had) return;
 	size_t n = 0;
 	char *text = ss_read_file(ini, INI_MAX, &n), *now = NULL;
+	if (!a && text && !pp_chv_ini_ours(text)) {
+		free(text);
+		memset(token, 0, sizeof token);
+		return;
+	}
 	if (n > 0 && (now = pp_chv_ini(text, a, port))) {
 		int ok = ss_write_file(ini, now, strlen(now)) == 0;
 		pp_log_event("cheevos", "ppsspp_ini on=%d ok=%d", a != NULL, ok);

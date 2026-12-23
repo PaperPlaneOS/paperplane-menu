@@ -4,13 +4,13 @@
  *
  * One small file holds the account and the switches: GAMES PaperPlane/accounts/retroachievements.txt (user=, token=
  * by pp-raproxy's login; enabled= and mode= by the menu). A login writes it without the switches: RetroAchievements on
- * with Offline Achievements. Hardcore Mode and Offline Achievements are one setting (mode=), so never both on. The
+ * with Offline achievements. Hardcore mode and Offline achievements are one setting (mode=), so never both on. The
  * password goes to pp-raproxy on its standard input and is never kept.
  *
  * Nothing here runs before the first frame or at the boot: the file is read when a game starts and when the screen
- * opens. RetroArch gets its settings in the menu's runtime file (main.c write_runtime_cfg). With Offline Achievements it
+ * opens. RetroArch gets its settings in the menu's runtime file (main.c write_runtime_cfg). With Offline achievements it
  * talks to pp-raproxy on 127.0.0.1, else to the server itself. Standalone PPSSPP's build has no HTTPS: it always talks
- * to pp-raproxy, which without Offline Achievements passes everything on as it is. The menu opens the listening
+ * to pp-raproxy, which without Offline achievements passes everything on as it is. The menu opens the listening
  * socket, so the game never waits for pp-raproxy, started right after it and ended after it. */
 #ifndef PP_CHEEVOS_H
 #define PP_CHEEVOS_H
@@ -52,12 +52,12 @@ void pp_chv_login_cancel(void);
 
 /* Whether sys's games get RetroAchievements at all: not Ports or PICO-8. NULL (RetroArch's own menu): yes. */
 int pp_chv_system(const struct pp_system *sys);
-/* Hardcore Mode is on for sys's games: they always start fresh. Reads the file. */
+/* Hardcore mode is on for sys's games: they always start fresh. Reads the file. */
 int pp_chv_hardcore(const struct pp_system *sys);
 /* Before a game: the file read, a waiting unlock's sending stopped, and the socket opened when the game needs it (sa:
  * standalone PPSSPP, whose settings are brought up to date too). */
 void pp_chv_game_prepare(const struct pp_system *sys, int sa);
-/* The prepared game is in Hardcore Mode: no saved state, PPSSPP's auto load included (main.c game_environment). */
+/* The prepared game is in Hardcore mode: no saved state, PPSSPP's auto load included (main.c game_environment). */
 int pp_chv_game_hardcore(void);
 /* RetroArch's settings for the prepared game into out: the length, 0 for none (nobody logged in: RetroArch's own stand),
  * -1 when they do not fit. */
@@ -70,6 +70,9 @@ int pp_chv_cfg(const struct pp_chv_account *a, int port, char *out, size_t cap);
 /* Pure (unit tests): PPSSPP's settings file text with [Achievements] set for a (NULL: off, with no name) and port, the
  * rest as it was. malloc'd; NULL when text has them already. */
 char *pp_chv_ini(const char *text, const struct pp_chv_account *a, int port);
+/* Pure (unit tests): the login in PPSSPP's settings file text is the menu's (pp_chv_ini's address), not one made inside
+ * PPSSPP. */
+int pp_chv_ini_ours(const char *text);
 
 /* ---- the unlocks waiting ---- */
 

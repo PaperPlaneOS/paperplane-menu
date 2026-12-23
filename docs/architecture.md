@@ -134,18 +134,20 @@ their commands and files (`src/features/wifi.h`, `src/features/update.h`, `src/f
 
 The account (`PaperPlane/accounts/retroachievements.txt` on GAMES: the user name, RetroAchievements' token and the
 switches; the password is never saved) is read at each launch. With nobody logged in, a launch does nothing more.
-RetroArch gets it in the launch's runtime settings, standalone PPSSPP in its own `ppsspp.ini` and token file.
+RetroArch gets it in the launch's runtime settings, standalone PPSSPP in its own `ppsspp.ini` and token file;
+signing out clears both there, but never a login made inside PPSSPP.
 Challenge indicators are off by default in both (`retroarch.cfg.in`; the `ppsspp.ini` that `run-ppsspp.sh` writes first).
 
 | Mode | RetroArch | Standalone PPSSPP |
 | --- | --- | --- |
-| Offline Achievements (the default) | through `pp-raproxy` | through `pp-raproxy` |
-| Hardcore Mode | straight to the server | through `pp-raproxy`, which passes everything on unaltered (PPSSPP has no HTTPS) |
-| Neither | straight to the server | as in Hardcore Mode |
+| Offline achievements (the default) | through `pp-raproxy` | through `pp-raproxy` |
+| Hardcore mode | straight to the server | through `pp-raproxy`, which passes everything on unaltered (PPSSPP has no HTTPS) |
+| Neither | straight to the server | as in Hardcore mode |
 
 The menu opens the listening socket itself and hands it to `pp-raproxy`, so the emulator never waits for the program to
 start. Sets, badges and waiting unlocks are kept in `PaperPlane/achievements/` on GAMES; waiting ones are sent when
-Wi-Fi is back, in a game or in the menu. In Hardcore Mode every game starts fresh: no saved state is loaded.
+Wi-Fi is back, in a game or in the menu. In Hardcore mode every game starts fresh: no saved state is loaded.
+An unlock the server refuses five times is no longer sent and stays there as `refused-<number>.txt`.
 
 ## Launching a game
 

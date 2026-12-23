@@ -89,6 +89,14 @@ void test_cheevos_ini(void)
 	char *out = pp_chv_ini("[Achievements]\n" ON, &a, 5);
 	CHECK(out && strstr(out, "AchievementsChallengeMode = True\n") && strstr(out, "AchievementsHost = http://127.0.0.1:5\n"));
 	free(out);
+	/* whose login it is: the menu's only with pp-raproxy's address */
+	static const struct { const char *text; int ours; } whose[] = {
+		{ "", 0 }, { "[Achievements]\n" ON, 1 }, { "\xef\xbb\xbf[Achievements]\r\nAchievementsHost = http://127.0.0.1:47836\r\n", 1 },
+		{ "[Achievements]\nAchievementsEnable = True\nAchievementsUserName = Own\nAchievementsHost = \n", 0 },
+		{ "[Achievements]\nAchievementsUserName = Own\n[Other]\nAchievementsHost = http://127.0.0.1:5\n", 0 },
+		{ "[Achievements]\nAchievementsHost = http://192.0.2.1:5\n", 0 }, { "[Achievements]\nAchievementsHost", 0 },
+	};
+	for (size_t i = 0; i < sizeof whose / sizeof whose[0]; i++) CHECK_EQ(pp_chv_ini_ours(whose[i].text), whose[i].ours);
 	ini("[Achievements]\n" ON, NULL, "[Achievements]\nAchievementsEnable = False\nAchievementsUserName = \nAchievementsHost = \n"
 	    "AchievementsChallengeMode = False\nAchievementsSaveStateInHardcoreMode = False\n");
 }
@@ -104,5 +112,16 @@ void test_cheevos_files(void)
 	CHECK(pp_chv_read(&b) && !memcmp(&a, &b, sizeof a));
 	pp_chv_logout();
 	CHECK(!pp_chv_read(&b));
+	/* a sign-out takes from PPSSPP what the menu gave it, not a login made inside PPSSPP */
+	const char *dat = "Saves/PSP/SYSTEM/ppsspp_retroachievements.dat";
+	char path[600];
+	snprintf(path, sizeof path, "%s/%s", g_dir, dat);
+	puts_("Saves/PSP/SYSTEM/ppsspp.ini", "[Achievements]\nAchievementsEnable = True\nAchievementsUserName = Own\nAchievementsHost = \n");
+	puts_(dat, "own");
+	pp_chv_logout();
+	CHECK_EQ(access(path, F_OK), 0);
+	puts_("Saves/PSP/SYSTEM/ppsspp.ini", "[Achievements]\n" ON);
+	pp_chv_logout();
+	CHECK(access(path, F_OK) != 0);
 	unsetenv("PAPERPLANE_GAMES");
 }

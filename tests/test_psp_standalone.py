@@ -12,6 +12,7 @@ output); on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
 """
 import os
 import re
+import socket
 import sys
 import unittest
 
@@ -316,7 +317,7 @@ class TestPspLaunch(Psp):
 
 class TestPspAchievements(Psp):
     """RetroAchievements in standalone PPSSPP (src/features/cheevos.h): its settings and token file from the account at
-    each launch, its traffic always through pp-raproxy (a stand-in here), its fresh starts in Hardcore Mode."""
+    each launch, its traffic always through pp-raproxy (a stand-in here), its fresh starts in Hardcore mode."""
     ACCOUNT = "user=Tester\ntoken=tok\nenabled=on\nmode=%s\n"
     PROXY = """#!/bin/sh
 echo "$*" >>"$PP_RAPROXY_RUN/calls"
@@ -333,10 +334,13 @@ i=0; while [ $i -lt 1500 ]; do sleep 0.02; i=$((i + 1)); done
         self.ini = os.path.join(self.system, "ppsspp.ini")
         self.dat = os.path.join(self.system, "ppsspp_retroachievements.dat")
         write(os.path.join(self.tmp, "device.conf"), "PPWIFI_IFACE=wlan0\n")
+        with socket.socket() as s:  # its own port: a game of another suite beside it may hold the menu's usual one
+            s.bind(("127.0.0.1", 0))
+            self.port = str(s.getsockname()[1])
 
     def play(self, script=LAUNCH):
         r = self.go(script, env={"PP_RAPROXY": os.path.join(self.tmp, "pp-raproxy"), "PP_RAPROXY_RUN": self.rrun,
-                                 "PP_PPWIFI_CONF": os.path.join(self.tmp, "device.conf")})
+                                 "PP_RAPROXY_PORT": self.port, "PP_PPWIFI_CONF": os.path.join(self.tmp, "device.conf")})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertNotIn("runtime error", r.stderr)
         return r.stdout
@@ -370,7 +374,7 @@ i=0; while [ $i -lt 1500 ]; do sleep 0.02; i=$((i + 1)); done
         before = os.stat(self.ini).st_mtime_ns, os.stat(self.dat).st_mtime_ns
         self.play()
         self.assertEqual((os.stat(self.ini).st_mtime_ns, os.stat(self.dat).st_mtime_ns), before)
-        # Hardcore Mode: passed on as it is, and the exit save not resumed
+        # Hardcore mode: passed on as it is, and the exit save not resumed
         write(self.file, self.ACCOUNT % "hardcore")
         self.play()
         self.assertEqual(self.values()["ChallengeMode"], "True")
@@ -382,6 +386,18 @@ i=0; while [ $i -lt 1500 ]; do sleep 0.02; i=$((i + 1)); done
         self.play()
         self.assertEqual((self.values()["Enable"], self.values()["UserName"]), ("False", ""))
         self.assertFalse(os.path.exists(self.dat))
+
+    def test_a_login_made_inside_ppsspp_stays(self):
+        """Nobody signed in through the menu, or RetroAchievements off there: PPSSPP's own login is not the menu's."""
+        self.standalone()
+        own = "[Achievements]\nAchievementsEnable = True\nAchievementsUserName = Own\nAchievementsHost = \n[CPU]\nCPUCore = 1\n"
+        write(self.ini, own)
+        write(self.dat, "own")
+        self.play()
+        self.assertEqual((read(self.ini), read(self.dat)), (own, "own"))
+        write(self.file, (self.ACCOUNT % "plain").replace("enabled=on", "enabled=off"))
+        self.play()
+        self.assertEqual((read(self.ini), read(self.dat)), (own, "own"))
 
     def test_off_clears_it(self):
         self.standalone()

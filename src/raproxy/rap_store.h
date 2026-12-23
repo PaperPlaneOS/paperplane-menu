@@ -6,6 +6,8 @@
  *   cache/<user>/<kind>-<id>.json   a reply kept for offline games; what belongs to no user in cache/
  *   images/<Badge|Images|UserPic>/<first 3 characters>/<name>   pictures, not synced: checked when read
  *   queue/<user>/<number>.txt       one unlock waiting to be sent; the folder is there only while one waits
+ *   refused-<number>.txt            an unlock the server refused too often, and one whose file does not check out:
+ *   damaged-<number>.txt            out of the queue, never sent, never deleted
  *   secret                          32 random bytes: the key the queue is signed with
  *
  * <user> is rap_key of the user name, so one card keeps two accounts apart. No file here holds a login token. */
@@ -16,8 +18,8 @@
 
 #define RAP_GENESIS "genesis" /* the first link's previous hash */
 
-/* games: the GAMES mount. Nothing is made or read yet. */
-void rap_store_init(const char *games);
+/* games: the GAMES mount; run: the run folder, for the queue's lock. Nothing is made or read yet. */
+void rap_store_init(const char *games, const char *run);
 
 /* A kept reply (user NULL: no user's), malloc'd, or NULL. put writes nothing when the file already says the same: 0, or
  * -1. */
@@ -41,13 +43,16 @@ struct rap_award {
 	char hash[65], prev[65], sig[48];
 };
 
-/* The user's waiting unlocks, oldest first: their count, -1 out of memory. A damaged file is left out and kept
- * beside the queue's folder as damaged-<file>. */
+/* The queue's functions may run in several threads and several pp-raproxys at once: one lock is around each.
+ *
+ * The user's waiting unlocks, oldest first: their count, -1 out of memory. A damaged file is left out and kept
+ * beside the queue's folder as damaged-<number>.txt. */
 int rap_queue_load(const char *user, struct rap_award **out);
 void rap_queue_free(struct rap_award *a, int n);
 /* Adds one: 0, or -1 when it could not be written. body goes in without its "t". */
 int rap_queue_add(const char *user, long long id, long long game, const char *body, const char *agent, long long now_ms);
 int rap_queue_retried(const char *user, const struct rap_award *a); /* a->tries written */
+int rap_queue_refused(const char *user, const struct rap_award *a); /* out of the queue, kept as refused-<number>.txt */
 void rap_queue_drop(const char *user, const struct rap_award *a);
 int rap_queue_any(const char *user);
 

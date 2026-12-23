@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > RetroAchievements (cheevos_screen.h).
  *
- * Its wording. Logged out: "Username", "Password", "Login"; the keyboard's titles are the first two; then
- * "Checking...". Logged in: "Enable RetroAchievements", "Enable Offline Achievements", "Enable Hardcore Mode" ("On",
- * "Off"), "Logout", and the hint "Logged in as NAME". The errors: "Wrong username or password", "No connection",
- * "Clock not set", "RetroAchievements is busy", "RetroAchievements is down", "Card not ready". The questions:
- * "Enable Offline Achievements?" and "Enable Hardcore Mode?", each with what it means (g_asks). Footers: "A Open    B
- * Back", "A Login    B Back", "Left/Right Change    B Back", "A Logout    B Back"; the questions' "A Yes     B No". */
+ * Its wording. Signed out: "User name", "Password", "Sign in"; the keyboard's titles are the first two; then
+ * "Checking...". Signed in: "RetroAchievements", "Offline achievements", "Hardcore mode" ("On", "Off"), "Sign out", and
+ * the hint "Signed in as NAME". The errors: "Wrong user name or password", "No connection", "Clock not set",
+ * "RetroAchievements is busy", "RetroAchievements is down", "Card not ready". The questions: "Enable Offline
+ * achievements?" and "Enable Hardcore mode?", each with what it means (g_asks). Footers: "A Open    B Back", "A Sign in
+ * B Back", "Left/Right Change    B Back", "A Sign out    B Back"; the questions' "A Yes     B No". */
 #include <stdio.h>
 #include <string.h>
 
@@ -38,23 +38,21 @@
 
 enum { OUT_USER, OUT_PASS, OUT_LOGIN, OUT_COUNT };
 enum { IN_ENABLE, IN_OFFLINE, IN_HARDCORE, IN_LOGOUT, IN_COUNT };
-static const char *const g_out[OUT_COUNT] = { N_("Username"), N_("Password"), N_("Login") };
-static const char *const g_in[IN_COUNT] = { N_("Enable RetroAchievements"), N_("Enable Offline Achievements"),
-                                            N_("Enable Hardcore Mode"), N_("Logout") };
-static const char *const g_footers[] = { N_("A Open    B Back"), N_("A Login    B Back"), N_("Left/Right Change    B Back"),
-                                         N_("A Logout    B Back") };
+static const char *const g_out[OUT_COUNT] = { N_("User name"), N_("Password"), N_("Sign in") };
+static const char *const g_in[IN_COUNT] = { "RetroAchievements" /* a name */, N_("Offline achievements"), N_("Hardcore mode"),
+                                            N_("Sign out") };
+static const char *const g_footers[] = { N_("A Open    B Back"), N_("A Sign in    B Back"), N_("Left/Right Change    B Back"),
+                                         N_("A Sign out    B Back") };
 /* The questions, by the mode they turn on (enum pp_chv_mode). */
 static const struct { const char *title, *text; } g_asks[] = {
-	[CHV_OFFLINE] = { N_("Enable Offline Achievements?"),
-	                  N_("Enables achievements without internet, then uploads them whenever internet is enabled.\n"
-	                     "Run a game once with internet to download the achievement set.\n"
-	                     "Offline Achievements disables Hardcore Mode.") },
-	[CHV_HARDCORE] = { N_("Enable Hardcore Mode?"),
-	                   N_("Disables save states, quick resume, and cheats. Can't be used with Offline Achievements.") },
+	[CHV_OFFLINE] = { N_("Enable Offline achievements?"),
+	                  N_("Turns off Hardcore mode. Start each game online once first.") },
+	[CHV_HARDCORE] = { N_("Enable Hardcore mode?"),
+	                   N_("Turns off Offline achievements, save states, resume and cheats.") },
 };
 /* What a login's result says (cheevos.h pp_chv_login_done), in English. */
 static const struct { const char *word, *text; } g_says[] = {
-	{ "wrong", N_("Wrong username or password") }, { "noconn", N_("No connection") }, { "clock", N_("Clock not set") },
+	{ "wrong", N_("Wrong user name or password") }, { "noconn", N_("No connection") }, { "clock", N_("Clock not set") },
 	{ "busy", N_("RetroAchievements is busy") }, { "down", N_("RetroAchievements is down") }, { "failed", N_("Card not ready") },
 };
 
@@ -209,7 +207,7 @@ int pp_csc_timeout(uint64_t now)
 
 static void open_keyboard(int password)
 {
-	pp_kb_open(&c.kb, password ? T("Password") : T("Username"), 1, password ? PASS_MAX : USER_MAX, password);
+	pp_kb_open(&c.kb, password ? T("Password") : T("User name"), 1, password ? PASS_MAX : USER_MAX, password);
 	pp_kb_set_text(&c.kb, password ? c.pass : c.user);
 	c.page = password ? PG_KB_PASS : PG_KB_USER;
 }
@@ -222,7 +220,7 @@ static void keyboard_key(enum pp_btn b, int repeating)
 	if (k == KB_DONE) {
 		if (password) snprintf(c.pass, sizeof c.pass, "%.*s", PASS_MAX, c.kb.text);
 		else snprintf(c.user, sizeof c.user, "%.*s", USER_MAX, c.kb.text);
-		c.sel++; /* on to the next field, then Login */
+		c.sel++; /* on to the next field, then Sign in */
 	}
 	pp_kb_clear(&c.kb);
 	c.page = PG_MAIN;
@@ -327,8 +325,8 @@ const char *pp_csc_hints(void)
 	if (on_keyboard()) return pp_kb_hints(&c.kb);
 	if (c.ask) return "";
 	if (c.page == PG_CHECKING) return T("B Back");
-	if (!logged_in()) return c.sel == OUT_LOGIN ? T("A Login    B Back") : T("A Open    B Back");
-	return c.sel == IN_LOGOUT ? T("A Logout    B Back") : T("Left/Right Change    B Back");
+	if (!logged_in()) return c.sel == OUT_LOGIN ? T("A Sign in    B Back") : T("A Open    B Back");
+	return c.sel == IN_LOGOUT ? T("A Sign out    B Back") : T("Left/Right Change    B Back");
 }
 
 /* ---- drawing ---- */
@@ -415,7 +413,7 @@ void pp_csc_draw(void)
 	else draw_out();
 	char hint[128] = "";
 	if (c.msg) snprintf(hint, sizeof hint, "%s", pp_tr(c.msg));
-	else if (logged_in()) snprintf(hint, sizeof hint, T("Logged in as %s"), c.acc.user);
+	else if (logged_in()) snprintf(hint, sizeof hint, T("Signed in as %s"), c.acc.user);
 	if (hint[0]) {
 		const pp_px col = c.msg ? ROLE.warning : ROLE.text_dim;
 		pp_ui_info_icon(TEXT_X, HINT_Y, LAY.lh, col);
