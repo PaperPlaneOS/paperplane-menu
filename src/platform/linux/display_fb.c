@@ -7,6 +7,7 @@
  * The KMS backend is the fallback when fb0 is unusable, or the first choice with the kernel word pp_display=kms; it is
  * also the RK3326's display from the first systems screen on (PP_KMS_EARLY) and the TV's (hdmi.h). */
 #include <errno.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,8 +51,10 @@ struct pp_display {
 	int tv, have_other;
 	uint8_t *dark; /* pp_display_dark: the target while dark */
 	/* pp_display_cover: the overlay plane (0: not looked for on this CRTC yet, or none), the copy of the game's DRM
-	 * file (-1: none), and whether the plane is on. */
-	uint32_t plane, plane_crtc;
+	 * file (-1: none), and whether the plane is on. plane_pipe: its CRTC's index; plane_blank_us: how long after the
+	 * blank its last change was made (-1: not waited for). */
+	uint32_t plane, plane_crtc, plane_pipe;
+	long plane_blank_us;
 	int game_fd, covered;
 };
 
@@ -416,6 +419,63 @@ int pp_display_shown(const struct pp_display *d)
 
 /* ---- the menu's picture over a game (display.h pp_display_cover) ---- */
 
+#define PLANE_BLANK_TRIES 8 /* blanks waited for at most (blank_wait) */
+
+/* This thread's scheduling: real-time (on), so that a busy processor cannot come between the blank and the change, and
+ * back as it was. musl's sched_setscheduler() is a stub, hence the system calls. */
+static void rt_switch(int on)
+{
+	static int policy = -1;
+	static struct sched_param was;
+	if (on) {
+		const struct sched_param sp = { .sched_priority = 1 };
+		policy = (int)syscall(SYS_sched_getscheduler, 0);
+		if (policy < 0 || syscall(SYS_sched_getparam, 0, &was) < 0 || syscall(SYS_sched_setscheduler, 0, SCHED_FIFO, &sp) < 0) policy = -1;
+	} else if (policy >= 0) {
+		syscall(SYS_sched_setscheduler, 0, policy, &was);
+		policy = -1;
+	}
+}
+
+/* Microseconds from the vertical sync to the first row in the mode the CRTC is in now, a game's own included (another
+ * refresh rate): what is left of the blank at its interrupt. 0: not known. */
+static long blank_left_us(const struct pp_display *d)
+{
+	struct drm_mode_crtc c;
+	memset(&c, 0, sizeof c);
+	c.crtc_id = d->crtc_id;
+	const struct drm_mode_modeinfo *m = ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &c) == 0 && c.mode_valid ? &c.mode : &d->mode;
+	if (!m->clock || m->vtotal <= m->vsync_start) return 0;
+	return (long)((uint64_t)(m->vtotal - m->vsync_start) * m->htotal * 1000u / m->clock);
+}
+
+/* Waits for a vertical blank of the plane's CRTC with time left in it for a change. A plane goes on and off there alone:
+ * the H700's display engine (DE33: its driver has no latch for the registers) takes a change in the middle of a frame at
+ * once, and shows the rest of that frame torn or black. No refresh rate is assumed: the blank is the kernel's event,
+ * its length the mode's. Microseconds since the blank, or -1 having not waited (the CRTC is off, or the kernel refused):
+ * the change goes at once then. */
+static long blank_wait(struct pp_display *d)
+{
+	const long left = blank_left_us(d);
+	long late = -1;
+	for (int i = 0; i < PLANE_BLANK_TRIES; i++) {
+		union drm_wait_vblank vb;
+		struct timespec ts;
+		memset(&vb, 0, sizeof vb);
+		vb.request.type = PP_DRM_VBLANK_RELATIVE | ((d->plane_pipe << PP_DRM_VBLANK_HIGH_CRTC_SHIFT) & PP_DRM_VBLANK_HIGH_CRTC_MASK);
+		vb.request.sequence = 1;
+		if (ioctl(d->fd, DRM_IOCTL_WAIT_VBLANK, &vb) < 0) {
+			if (errno == EINTR) continue; /* a signal: the next one */
+			return -1;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		late = (long)((int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000 - ((int64_t)vb.reply.tval_sec * 1000000 + vb.reply.tval_usec));
+		if (!left || late * 2 <= left) break; /* else woken too late: the next one */
+	}
+	return late;
+}
+
+/* In the blank; the caller is master already, so that nothing but the change comes after the wait. */
 static int set_plane(struct pp_display *d, int on)
 {
 	struct drm_mode_set_plane sp;
@@ -429,7 +489,12 @@ static int set_plane(struct pp_display *d, int on)
 		sp.src_w = (uint32_t)d->mode.hdisplay << 16;
 		sp.src_h = (uint32_t)d->mode.vdisplay << 16;
 	}
-	return ioctl(d->fd, DRM_IOCTL_MODE_SETPLANE, &sp);
+	rt_switch(1);
+	d->plane_blank_us = blank_wait(d);
+	int rc = ioctl(d->fd, DRM_IOCTL_MODE_SETPLANE, &sp), err = errno;
+	rt_switch(0);
+	errno = err;
+	return rc;
 }
 
 /* A plane's property by name: its value now, and its id. 0, or -1 without one. */
@@ -484,7 +549,10 @@ static uint32_t cover_plane(struct pp_display *d)
 		return 0;
 	uint32_t bit = 0;
 	for (uint32_t k = 0; k < res.count_crtcs && k < 8; k++)
-		if (crtcs[k] == d->crtc_id) bit = 1u << k;
+		if (crtcs[k] == d->crtc_id) {
+			bit = 1u << k;
+			d->plane_pipe = k;
+		}
 	uint64_t best = 0;
 	for (uint32_t i = 0; i < pr.count_planes && i < 32; i++) {
 		uint32_t fmts[128];
@@ -656,7 +724,7 @@ int pp_display_cover(struct pp_display *d, char *report, size_t len)
 	int rc = set_plane(d, 1), err = errno;
 	int back = return_master(d);
 	d->covered = rc == 0;
-	snprintf(report, len, "plane=%u on=%s master_back=%s", d->plane, rc == 0 ? "ok" : strerror(err), back == 0 ? "ok" : strerror(errno));
+	snprintf(report, len, "plane=%u on=%s blank_us=%ld master_back=%s", d->plane, rc == 0 ? "ok" : strerror(err), d->plane_blank_us, back == 0 ? "ok" : strerror(errno));
 	return rc;
 }
 
@@ -667,7 +735,7 @@ int pp_display_uncover(struct pp_display *d, char *report, size_t len)
 	int rc = set_plane(d, 0), err = errno;
 	int back = return_master(d);
 	if (rc == 0) d->covered = 0;
-	snprintf(report, len, "plane=%u off=%s master_back=%s", d->plane, rc == 0 ? "ok" : strerror(err), back == 0 ? "ok" : strerror(errno));
+	snprintf(report, len, "plane=%u off=%s blank_us=%ld master_back=%s", d->plane, rc == 0 ? "ok" : strerror(err), d->plane_blank_us, back == 0 ? "ok" : strerror(errno));
 	if (rc == 0) pp_display_cover_let_go(d);
 	return rc;
 }

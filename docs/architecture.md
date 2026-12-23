@@ -165,7 +165,8 @@ it records the game for Recent games (`src/features/recent.c`, `switcher.c`).
 
 Switch Game (Settings > Hotkeys, Fn/Menu+Select unless changed) in a game opens Recent games over it (`quick_*` in `src/core/main.c`). The game is stopped (SIGSTOP,
 `src/core/game_stop.c`) and the menu's buffer is put on an overlay plane above the game's (`pp_display_cover()` in
-`src/platform/linux/display_fb.c`), so the game's display is never changed. Back removes the plane and continues the
+`src/platform/linux/display_fb.c`), so the game's display is never changed. The plane goes on and off in the vertical blank: the H700's display engine applies a change at
+once, and one in the middle of a frame shows as a flash. Back removes the plane and continues the
 game. A on another game lets the paused one save and quit under the menu's picture, then starts the other. A device
 with no free overlay plane does not open it. Ports and RetroArch's own menu are left out.
 

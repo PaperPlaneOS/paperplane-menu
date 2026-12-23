@@ -45,8 +45,10 @@ int pp_display_shown(const struct pp_display *d);
  * pp_display_game_take: finds the game's DRM master among its processes' files (group 1: every process of the
  * process group pid) and copies the frame it shows into *pic, black bars left out, as a frame of the switcher's
  * (resume.h; px malloc'd, the caller's). 0, or -1 with why in report: no overlay plane, no master, a frame it cannot
- * read. pic->shown_w, shown_h on entry: the size the game is shown at, where known (0: not). pp_display_cover: the menu's buffer on the plane, whatever it holds now. pp_display_uncover: the plane off, the
- * game's frame seen again. Both borrow DRM master from the game and give it back. 0 or -1.
+ * read. pic->shown_w, shown_h on entry: the size the game is shown at, where known (0: not). pp_display_cover: the
+ * menu's buffer on the plane, whatever it holds now. pp_display_uncover: the plane off, the game's frame seen again.
+ * Both borrow DRM master from the game and give it back. 0 or -1. The plane goes on and off in the vertical blank
+ * (up to a refresh's wait): in the middle of a frame the H700 shows the rest of it torn.
  * pp_display_cover_let_go: the copy of the game's file closed, so that the game's end is the kernel's too; for a game
  * about to quit under the cover. The next pp_display_take_back takes the plane off after its SETCRTC: the same buffer
  * on both, so nothing changes on screen.
