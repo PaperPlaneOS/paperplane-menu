@@ -746,7 +746,7 @@ class TestRetroArchSettings(unittest.TestCase):
         self.assertEqual(differ, {"video_refresh_rate", "video_rotation", "input_autodetect_enable", "input_max_users",
                                   "input_enable_hotkey_btn", "input_fps_toggle_btn", "input_state_slot_decrease_btn",
                                   "input_state_slot_increase_btn",
-                                  "input_exit_emulator_btn", "input_menu_toggle_btn", "input_player1_x_btn",
+                                  "input_exit_emulator_btn", "input_menu_toggle_btn", "input_switch_game_btn", "input_player1_x_btn",
                                   "input_player1_y_btn", "input_player1_up_btn", "input_player1_down_btn",
                                   "input_player1_left_btn", "input_player1_right_btn", "input_player1_select_btn",
                                   "input_player1_start_btn"})
@@ -781,7 +781,7 @@ class TestRetroArchSettings(unittest.TestCase):
                 "input_menu_toggle_btn": "B_X", "input_save_state_btn": "B_L2", "input_load_state_btn": "B_R2",
                 "input_hold_fast_forward_btn": "B_R1", "input_toggle_fast_forward_btn": "B_L1",
                 "input_state_slot_decrease_btn": "B_LEFT", "input_state_slot_increase_btn": "B_RIGHT",
-                "input_fps_toggle_btn": "B_Y"}
+                "input_fps_toggle_btn": "B_Y", "input_switch_game_btn": "B_SELECT"}
         for key, btn in want.items():
             self.assertEqual(h7[key], str(number[btn]), key)
         # The printed X sends 308 and Y 307: X is button 3, Y button 2.

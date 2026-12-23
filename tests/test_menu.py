@@ -2749,8 +2749,8 @@ class TestHotkeys(Base):
     the tab is entered, each change written to the saved settings on GAMES as RetroArch's own save would hold it (only
     the changed hotkeys' lines; a value equal to the root's as no line); A, a button: changed; a button another hotkey
     has: asked, A swaps; the hotkey button refused for an action; B cancels; X clears; Reset to defaults; a hotkey
-    retroarch-append.cfg sets is shown and not changed. The V4's root file (CFG_DIR): F the hotkey button, Select 12,
-    Y 3, R1 5, L2 6."""
+    retroarch-append.cfg sets is shown and not changed. The V4's root file (CFG_DIR): F the hotkey button, Up 8,
+    Select 12, Y 3, R1 5, L2 6."""
     # General, Appearance, then Hotkeys (no Wi-Fi here): its rows as hotkeys.h orders them.
     TAB = "waitall\npress START\npress R1\npress R1\n"
     SAVE = TAB + "press DOWN\n" * 3  # Save state
@@ -2777,14 +2777,14 @@ class TestHotkeys(Base):
         self.assertIn("host settings_tab Hotkeys", r.stdout)
         rows = [l for l in r.stdout.splitlines() if " host settings_rows " in l][-1].split(" host settings_rows ", 1)[1]
         self.assertIn(",tab-hotkeys,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
-                      "hk-screenshot,hk-menu,hk-quit,hk-reset,tab-apps,", rows)
+                      "hk-screenshot,hk-menu,hk-quit,hk-switch,hk-reset,tab-apps,", rows)
         self.assertEqual(r.stdout.count(" hotkeys_read saved=0 locked=0"), 2)  # Settings opened, the tab entered
         self.keep("tab", "hotkeys-01-tab")
 
     def test_a_button_writes_only_its_line(self):
         self.put(self.saved(), '# mine\nvideo_smooth = "true"\ninput_save_state_btn = "3"\n')
-        r = self.go(self.SAVE + "snap row\npress A\nsnap capture\npress SELECT\nwaitlog hotkeys_saved\nsnap done\n")
-        self.assertEqual(self.text(), '# mine\nvideo_smooth = "true"\ninput_save_state_btn = "12"\n')
+        r = self.go(self.SAVE + "snap row\npress A\nsnap capture\npress UP\nwaitlog hotkeys_saved\nsnap done\n")
+        self.assertEqual(self.text(), '# mine\nvideo_smooth = "true"\ninput_save_state_btn = "8"\n')
         self.assertIn("hotkeys_saved changed=8 ", r.stdout)
         self.keep("capture", "hotkeys-02-capture")
         # The default again: no line at all.
@@ -2793,9 +2793,9 @@ class TestHotkeys(Base):
 
     def test_a_new_saved_file_is_read_by_the_next_launch(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        self.go(self.SAVE + "press A\npress SELECT\nwaitlog hotkeys_saved\npress B\npress B\npress A\nwait\npress A\n"
+        self.go(self.SAVE + "press A\npress UP\nwaitlog hotkeys_saved\npress B\npress B\npress A\nwait\npress A\n"
                 "waitlog menu_back\n")
-        self.assertEqual(self.text(), 'input_save_state_btn = "12"\n')
+        self.assertEqual(self.text(), 'input_save_state_btn = "8"\n')
         with open(os.path.join(self.run_dir, "ra-args")) as fh:
             a = fh.read().split("\n")
         self.assertEqual(a[a.index("--appendconfig") + 1].split("|")[0], self.saved())
@@ -2837,8 +2837,20 @@ class TestHotkeys(Base):
         self.assertNotIn("hotkeys_saved", r.stdout)
         self.keep("other", "hotkeys-07-other-and-locked")
         # A new button for a stick's bind: the stick's line goes, the button's is written.
-        self.go(self.SAVE + "press DOWN\npress DOWN\npress A\npress SELECT\nwaitlog hotkeys_saved\n")
-        self.assertEqual(self.text(), 'input_fps_toggle_btn = "40"\ninput_state_slot_decrease_btn = "12"\n')
+        self.go(self.SAVE + "press DOWN\npress DOWN\npress A\npress UP\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'input_fps_toggle_btn = "40"\ninput_state_slot_decrease_btn = "8"\n')
+
+    def test_switch_game_is_a_hotkey_like_the_others(self):
+        """Switch Game, the last one: Select, F+Select in the hint; changed, swapped with another's and put back."""
+        row = self.TAB + "press UP\npress UP\n"
+        self.go(row + "snap row\npress A\npress UP\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'input_switch_game_btn = "8"\n')
+        self.keep("row", "hotkeys-08-switch-game")
+        os.remove(self.saved())
+        self.go(self.SAVE + "press A\npress SELECT\nsnap ask\npress A\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'input_save_state_btn = "12"\ninput_switch_game_btn = "6"\n')
+        self.go(self.TAB + "press UP\npress A\npress A\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), "")
 
     def test_without_the_root_file_no_tab(self):
         r = self.go("waitall\npress START\nwaitlog host settings_rows\n", env={"PP_RETROARCH_CFG": "/cfg/retroarch.cfg"})
@@ -2880,12 +2892,12 @@ class TestRetroArchSettings(Base):
         hotkeys = {k: v for k, v in cfg.items() if k.startswith("input_") and k.endswith("_btn")
                    and not k.startswith("input_player") and k != "input_enable_hotkey_btn" and v != "nul"}
         # F held: Start, R1 fast forward (hold), L1 fast forward on or off, L2 save, R2 load, Left/Right the state slot,
-        # Y the FPS, X RetroArch's menu (Settings > Hotkeys' defaults, src/features/hotkeys.h).
+        # Y the FPS, X RetroArch's menu, Select the menu's Switch Game (Settings > Hotkeys' defaults, src/features/hotkeys.h).
         self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_hold_fast_forward_btn": "5",
                                    "input_toggle_fast_forward_btn": "4", "input_save_state_btn": "6",
                                    "input_load_state_btn": "7", "input_state_slot_decrease_btn": "10",
                                    "input_state_slot_increase_btn": "11", "input_fps_toggle_btn": "3",
-                                   "input_menu_toggle_btn": "2"})
+                                   "input_menu_toggle_btn": "2", "input_switch_game_btn": "12"})
         self.assertEqual(cfg["input_screenshot_btn"], "nul")
         self.assertEqual(cfg["video_font_enable"], "true")  # notifications, as upstream: the hotkeys' messages
         self.assertEqual(cfg["menu_show_load_content_animation"], "false")  # but no animation at a game's start
@@ -4343,6 +4355,55 @@ class TestQuickSwitch(SwitcherBase):
         out = self.quick(self.START + self.COMBO + self.END, env=env)
         self.assertNotIn("quick_open", out)
         self.assertNotIn("input_hotkey_block_delay", read_cfg(runtime))
+
+    def keys(self, *buttons):
+        return "".join(f"ingame down {b}\n" for b in buttons) + "".join(f"ingame up {b}\n" for b in reversed(buttons))
+
+    def test_switch_game_on_other_buttons(self):
+        """Settings > Hotkeys' Switch Game and hotkey button as saved: those two open it, and close it again; the old ones
+        do nothing. Cleared: nothing opens it."""
+        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        saved = os.path.join(self.games, "PaperPlane", "retroarch.cfg")
+        runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
+        self.zoom_card()
+        for text, old, new, delay in (
+                ('input_switch_game_btn = "8"\n', ("F", "SELECT"), ("F", "UP"), True),
+                ('input_enable_hotkey_btn = "12"\ninput_switch_game_btn = "9"\n', ("F", "DOWN"), ("SELECT", "DOWN"), False),
+                ('input_enable_hotkey_btn = "12"\ninput_switch_game_btn = "16"\n', ("F", "SELECT"), ("SELECT", "F"), False)):
+            touch(saved, text.encode())
+            out = self.quick(self.START + (self.keys(*old) + "ingame sleep 200\n" if new != old[::-1] else "") + "ingame snap game\n" +
+                             self.keys(*new) + "ingame waitswitcher\n" + self.keys(*new) + "ingame waitlog quick_close\n" +
+                             self.END, env=env)
+            self.assertEqual(out.count("quick_open "), 1, out)
+            self.assertRegex(out, r"quick_close ok=1 how=back ")
+            self.assertNotIn("quick_switch", out)
+            self.assertEqual("input_hotkey_block_delay" in read_cfg(runtime), delay)
+        touch(saved, b'input_switch_game_btn = "nul"\n')
+        out = self.quick(self.START + self.COMBO + self.END, env=env)
+        self.assertNotIn("quick_open", out)
+
+    def test_quit_game_on_the_view(self):
+        """Quit game's hotkey on the view, on any game of it and over its question: the paused game saves and quits, and
+        the menu shows as after a game; the view is not on it. On another button: that one, and Start does nothing."""
+        self.zoom_card()
+        quit_ = "ingame down F\ningame down {0}\ningame up {0}\ningame up F\n"
+        end = "waitlog menu_back\nsleep 300\nsnap end\npress DOWN\npress UP\nsleep 100\nsnap after\nquit\n"
+        for on_the_way in ("", self.press("RIGHT") + "ingame waitswitcher\n"):
+            out = self.quick(self.VIEW + on_the_way + quit_.format("START") + end)
+            self.assertIn("quick_quit system=GBA", out)
+            self.assertEqual(out.count("game_launch "), 1, out)
+            self.assertNotIn("quick_close", out)
+            self.assertEqual(self.entries()[0]["game"], self.rom)
+            self.assertEqual(self.ra_switcher().count("switcher ok"), 1, self.ra_switcher())
+            self.assertEqual(self.fb("end")[60 * 720 * 4:], self.fb("after")[60 * 720 * 4:])  # the list, not the view
+            os.remove(os.path.join(self.run_dir, "ra-switcher"))
+        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        touch(os.path.join(self.games, "PaperPlane", "retroarch.cfg"), b'input_exit_emulator_btn = "8"\n')  # Up
+        out = self.quick(self.VIEW + quit_.format("START") + self.press("B") + "ingame waitlog quick_close\n" + self.END, env=env)
+        self.assertNotIn("quick_quit", out)
+        out = self.quick(self.VIEW + quit_.format("UP") + end, env=env)
+        self.assertIn("quick_quit system=GBA", out)
+        self.assertEqual(out.count("game_launch "), 1, out)
 
     def test_other_keys_open_nothing(self):
         self.zoom_card()

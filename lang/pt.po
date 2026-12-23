@@ -1635,6 +1635,10 @@ msgid "Quit game"
 msgstr "Sair do jogo"
 
 #: src/features/hotkeys.c
+msgid "Switch Game"
+msgstr "Trocar de jogo"
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr "Cima"
 

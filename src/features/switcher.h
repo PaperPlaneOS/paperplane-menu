@@ -26,7 +26,7 @@
  * black over SW_FADE_MS. Both run while RetroArch starts (main.c), each frame scaled from the game's frame in memory.
  * A resume still loading a second after A: the Resuming box fades in over that last frame (pp_sw_box_*).
  *
- * In a game (Menu+Select, main.c quick_*): the same row over the paused game, which comes first, with the frame it
+ * In a game (Settings > Hotkeys, Switch Game: Menu+Select unless changed; main.c quick_*): the same row over the paused game, which comes first, with the frame it
  * was paused on; an older entry of it is left out, and X does nothing on it. Its picture zooms out of the full screen to
  * its place, the row and the bars coming up from black round it: A's zoom played backwards. B, Menu or A on it zooms it
  * back, from wherever it is in the row. A on another game leaves as from the menu.

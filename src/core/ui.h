@@ -70,10 +70,11 @@ void pp_ui_switcher_close(void);
  * (switcher.h pp_sw_enter_hold; pic then the caller's until pp_sw_exit_end). lose: leaving it would lose what is not
  * saved in the game, so A and Y ask first. 0, or -1 when it could not open. pp_ui_switcher_entering: once more the
  * screen under the way in, when something new came for it. pp_ui_switcher_back: closed, the zoom back into the game
- * held, as pp_ui_switcher_leave's. */
+ * held, as pp_ui_switcher_leave's. pp_ui_switcher_quit: closed with nothing after it: the game quits, then the menu. */
 int pp_ui_switcher_game(const struct pp_launch_req *req, const struct pp_resume_screen *pic, int lose);
 void pp_ui_switcher_entering(void);
 int pp_ui_switcher_back(const struct pp_resume_screen *pic);
+void pp_ui_switcher_quit(void);
 /* The saved settings are in the screens (pp_ui_settings_loaded has run). */
 int pp_ui_settings_known(void);
 /* Recent games closed for a game, its way out held for main.c's game loop (switcher.h pp_sw_exit_*): zoom (A, with

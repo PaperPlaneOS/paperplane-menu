@@ -202,7 +202,7 @@ struct sw_launch {
 	int resume;                  /* A; 0 for Y */
 	const char *why;             /* why it starts from its start; NULL: from its exit save */
 };
-/* Recent games in a game (Menu+Select): before run_game. */
+/* Recent games in a game (Settings > Hotkeys, Switch Game): before run_game. */
 static void quick_close_now(pid_t pid, uint64_t *kill_at, const char *how);
 static int quick_paused(void);
 static void quick_slept(void);
@@ -1733,19 +1733,28 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
  * (and the saved and protected settings) and before GAMES/PaperPlane/retroarch-append.cfg.
  * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
 #define RUNTIME_CFG_MAX 4096
-/* Menu+Select in a game (quick_*, below), looked at once a launch, three small files: 1 when the hotkey button is Menu
- * and no hotkey has Select or Menu as its own (hotkeys.h); 0 when the files cannot be read, which leaves the keys
- * free too; -1 when they are taken. */
+/* Switch Game's keys in a game (quick_*, below; hotkeys.h), looked at once a launch, three small files: the hotkey
+ * button held, then Switch Game's button (Menu+Select unless changed, and when the files cannot be read). -1 when there
+ * are none: one of the two has no button the menu knows, or another hotkey has the same button (theirs goes first).
+ * Else 0, or 1 when the hotkey button is Menu, which no game uses. Quit game's button works in the view too
+ * (BTN_NONE_: it has none). */
 static int g_quick_keys;
+static enum pp_btn g_quick_hold = B_F, g_quick_btn = B_SELECT, g_quick_quit = B_START;
 static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
 static int quick_keys_look(void)
 {
 	static struct pp_hk_set s;
 	static struct pp_hk_pad pad;
+	g_quick_hold = B_F;
+	g_quick_btn = B_SELECT;
+	g_quick_quit = B_START;
 	if (pp_hk_load(&s, &pad, hk_has) != 0) return 0;
-	for (int hk = PP_HK_HOTKEY + 1; hk < PP_HK_COUNT; hk++)
-		if (s.value[hk] == B_SELECT || s.value[hk] == B_F) return -1;
-	return s.value[PP_HK_HOTKEY] == B_F;
+	const int hold = s.value[PP_HK_HOTKEY], btn = s.value[PP_HK_SWITCH];
+	if (hold < 0 || btn < 0 || pp_hk_user(&s, hold, PP_HK_HOTKEY) >= 0 || pp_hk_user(&s, btn, PP_HK_SWITCH) >= 0) return -1;
+	g_quick_hold = (enum pp_btn)hold;
+	g_quick_btn = (enum pp_btn)btn;
+	g_quick_quit = s.value[PP_HK_QUIT] >= 0 ? (enum pp_btn)s.value[PP_HK_QUIT] : BTN_NONE_;
+	return hold == B_F;
 }
 
 /* This launch shares player 1 between the device's gamepad and the first Bluetooth controller (write_runtime_cfg, on
@@ -1831,7 +1840,7 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	if (g_tv && pp_testlog && sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
 	/* Menu held keeps the game's buttons from the game at once, not after RetroArch's 5 frames (its default, for a hotkey
-	 * button that is a game's too): Menu+Select is no Select in the game. */
+	 * button that is a game's too): Menu+Select (Switch Game) is no Select in the game. */
 	if (g_quick_keys > 0 && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "input_hotkey_block_delay = \"0\"\n");
 	if (n < (int)sizeof text) { /* RetroAchievements: the account and its mode (cheevos.h), run_game's pp_chv_game_prepare */
 		int k = pp_chv_game_cfg(text + n, sizeof text - (size_t)n);
@@ -2477,19 +2486,20 @@ static pp_px *starting_picture(void)
 
 static int take_battery(void);
 static void take_wifi(void);
-/* ---- Recent games in a game: Menu+Select ("quick switch"). ----
+/* ---- Recent games in a game: Settings > Hotkeys, Switch Game, Menu+Select unless changed ("quick switch"). ----
  *
  * The game is paused whole (SIGSTOP, game_stop.h) and the menu's buffer goes on a hardware plane above it, starting as
  * the very frame the game was on (display.h pp_display_cover), which then zooms out into Recent games with that game
  * first (switcher.h). B, Menu or A on it: the zoom back, the plane off, the game goes on (SIGCONT); its display, its
  * sound and its network sessions were never touched. A or Y on another game: that game's zoom or fade starts at once,
  * while the one under it goes on just to save and quit, unseen, as at any stop of the menu's (SIGTERM: 0008's exit
- * save); then the other one starts as from the menu's Recent games, its zoom going on meanwhile (g_next).
+ * save); then the other one starts as from the menu's Recent games, its zoom going on meanwhile (g_next). Quit game's
+ * hotkey ends the game the same way, and then the menu shows.
  *
- * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for Menu
- * and Select alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
+ * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for the
+ * hotkey button and Switch Game's alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
  * or resumed), with "Game switcher" off, before the game's picture is up, without KMS or a free plane, nor where one of
- * the hotkeys uses Select or Menu itself (Settings > Hotkeys: theirs goes first).
+ * the other hotkeys has one of the two buttons (quick_keys_look).
  *
  * The menu makes no sound here: the game keeps the sound card, and a paused one may hold the mixer's lock. */
 enum quick_view { QV_NONE, QV_OPEN, QV_BACK /* zooming back into the game */, QV_LEAVE /* it saves and quits */ };
@@ -2502,7 +2512,7 @@ static struct {
 	int menu_alone;       /* Menu went down here and nothing since: its release closes */
 	int tries;            /* uncovers that failed */
 	uint64_t osd;         /* g_osd_until as last drawn: a volume or light step shows */
-	uint64_t select_at;   /* Select's last press */
+	uint64_t btn_at;      /* the last press of Switch Game's button */
 	enum pp_btn rep_btn;  /* a held Left or Right */
 	uint64_t rep_since, rep_next;
 	struct pp_resume_screen pic; /* the frame it was paused on */
@@ -2513,16 +2523,18 @@ static struct { int set; struct sw_launch l; } g_next;
 static int g_sw_carried;
 
 #define QUICK_STOP_MS 150     /* the pause: a frame or two where a thread sits in the kernel */
-#define QUICK_CHORD_MS 150    /* Select may come first by this much */
+#define QUICK_CHORD_MS 150    /* Switch Game's button may come before the hotkey button by this much */
 #define QUICK_UNCOVER_TRIES 5
 
 static int quick_paused(void) { return g_quick.view == QV_OPEN || g_quick.view == QV_BACK; }
+
+static void quick_watch(int on) { pp_input_game_watch(on ? g_quick_hold : BTN_NONE_, on ? g_quick_btn : BTN_NONE_); }
 
 static void quick_arm(int on)
 {
 	memset(&g_quick, 0, sizeof g_quick);
 	g_quick.armed = on;
-	pp_input_game_watch(on);
+	quick_watch(on);
 }
 
 /* The game's own entry on Recent games, from before it started; NULL when it has none. */
@@ -2564,7 +2576,7 @@ static void quick_rest(void)
 	g_vsync_in_game = 1;
 	pp_status_pause(1);
 	pp_input_grab(0);
-	pp_input_game_watch(1);
+	quick_watch(1);
 	pp_ui_osd_expired();
 	g_osd_until = 0;
 	free((void *)g_quick.pic.px);
@@ -2580,7 +2592,7 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 	const uint64_t t0 = mono_us();
 	const struct pp_launch_req *req = g_game_req;
 	if (g_quick.view || *kill_at || g_got_term || !req) return;
-	/* Paused before anything else is looked at: a frame it still ran could have Select pressed for the game itself. */
+	/* Paused before anything else is looked at: a frame it still ran could have the button pressed for the game itself. */
 	const char *not = pp_game_stop(pid, g_game_group != 0, QUICK_STOP_MS) < 0 ? "stop" : NULL;
 	if (!not) {
 		not = !pp_display_is_kms(g_display) ? "no_kms"
@@ -2633,7 +2645,7 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 	g_quick.view = QV_OPEN;
 	g_quick.entering = 1;
 	g_quick.menu_alone = 0;
-	pp_input_game_watch(0);
+	quick_watch(0);
 	pp_status_pause(0); /* the battery and Wi-Fi as they are now */
 	pp_log_event("quick_open", "ok=1 stop_us=%llu take_us=%llu draw_us=%llu cover_us=%llu frame=%dx%d %s",
 	             (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t1), (unsigned long long)(t3 - t2),
@@ -2731,6 +2743,23 @@ static void quick_leave(pid_t pid, uint64_t *kill_at, const struct pp_launch_req
 	pp_log_event("quick_switch", "from=%s to=%s resume=%d", g_game_req->sys->folder, l->req.sys->folder, !l->why);
 }
 
+/* Quit game's keys on the view: the paused game saves and quits as from the game itself, under the view, which stays
+ * until the menu's screen takes its place. */
+static void quick_quit(pid_t pid, uint64_t *kill_at)
+{
+	if (!quick_paused() || *kill_at) return;
+	quick_entered();
+	anim_end();
+	pp_sw_exit_end();
+	pp_ui_switcher_quit();
+	g_quick.view = QV_LEAVE;
+	pp_display_cover_let_go(g_display);
+	game_signal(pid, SIGTERM);
+	game_signal(pid, SIGCONT);
+	*kill_at = pp_now_ms() + KILL_AFTER_RESUME_MS;
+	pp_log_event("quick_quit", "system=%s", g_game_req->sys->folder);
+}
+
 /* The next game is off: its way in ends, and the menu's screen is the menu again. */
 static void quick_next_drop(const char *why)
 {
@@ -2774,9 +2803,9 @@ static void quick_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at
 	}
 	if (!g_quick.view) {
 		if (!pressed) return;
-		if (b == B_SELECT) g_quick.select_at = now;
-		if ((b == B_SELECT && pp_input_is_held(B_F)) ||
-		    (b == B_F && pp_input_is_held(B_SELECT) && now - g_quick.select_at <= QUICK_CHORD_MS))
+		if (b == g_quick_btn) g_quick.btn_at = now;
+		if ((b == g_quick_btn && pp_input_is_held(g_quick_hold)) ||
+		    (b == g_quick_hold && pp_input_is_held(g_quick_btn) && now - g_quick.btn_at <= QUICK_CHORD_MS))
 			quick_open(pid, kill_at);
 		return;
 	}
@@ -2787,12 +2816,17 @@ static void quick_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at
 		quick_press(B_B, pid, kill_at); /* Menu alone closes, as in the menu */
 		return;
 	}
-	g_quick.menu_alone = b == B_F;
-	if (b == B_F) return;
-	if (b == B_SELECT) { /* Menu+Select again: the same */
-		if (pp_input_is_held(B_F)) quick_press(B_B, pid, kill_at);
+	if (b == g_quick_quit && pp_input_is_held(g_quick_hold)) {
+		quick_quit(pid, kill_at);
 		return;
 	}
+	if (b == g_quick_btn && pp_input_is_held(g_quick_hold)) { /* the keys that opened it again: the same */
+		g_quick.menu_alone = 0;
+		quick_press(B_B, pid, kill_at);
+		return;
+	}
+	g_quick.menu_alone = b == B_F;
+	if (b == B_F || b == B_SELECT) return;
 	quick_press(b, pid, kill_at);
 	if (b == B_LEFT || b == B_RIGHT) {
 		g_quick.rep_btn = b;

@@ -301,39 +301,57 @@ static int sink_event(const struct dev *dv, const struct input_event *e)
 }
 
 /* Recent games in a game (input.h pp_input_game_watch, pp_input_grab). */
-static int g_game_watch;
+static enum pp_btn g_game_watch[2]; /* the two buttons; BTN_NONE_: no watch */
 static int is_pad(const struct dev *dv) { return dv->is_joypad || dv->std; }
+
+/* The axis of a controller's hat a D-pad button is on, or -1. */
+static int hat_axis(enum pp_btn b)
+{
+	return b == B_LEFT || b == B_RIGHT ? ABS_HAT0X : b == B_UP || b == B_DOWN ? ABS_HAT0Y : -1;
+}
 
 /* The event mask of this open alone (EVIOCSMASK, Linux 4.4 on; refused by an older kernel: every event then comes, and
  * the game loop looks only at the two buttons). Its type 0 is the mask of the types themselves. */
-static void pad_mask(struct dev *dv, int two_only)
+static void pad_mask(struct dev *dv)
 {
 #ifdef EVIOCSMASK
-	unsigned long types[NLONGS(EV_CNT)], keys[NLONGS(KEY_CNT)];
+	const int two_only = g_game_watch[0] != BTN_NONE_;
+	unsigned long types[NLONGS(EV_CNT)], keys[NLONGS(KEY_CNT)], abs[NLONGS(ABS_CNT)];
 	memset(types, two_only ? 0 : 0xff, sizeof types);
 	memset(keys, two_only ? 0 : 0xff, sizeof keys);
+	memset(abs, two_only ? 0 : 0xff, sizeof abs);
 	if (two_only) {
 		int n;
 		const struct keymap *m = dev_map(dv, &n);
 		types[0] = 1ul << EV_SYN | 1ul << EV_KEY;
-		for (int i = 0; i < n; i++)
-			if (m[i].btn == B_F || m[i].btn == B_SELECT) keys[m[i].code / BITS_PER_L] |= 1ul << (m[i].code % BITS_PER_L);
+		for (int w = 0; w < 2; w++) {
+			const int hat = dv->std ? hat_axis(g_game_watch[w]) : -1;
+			for (int i = 0; i < n; i++)
+				if (m[i].btn == (int)g_game_watch[w]) keys[m[i].code / BITS_PER_L] |= 1ul << (m[i].code % BITS_PER_L);
+			if (hat < 0) continue;
+			types[0] |= 1ul << EV_ABS;
+			abs[hat / BITS_PER_L] |= 1ul << (hat % BITS_PER_L);
+		}
 	}
 	struct input_mask t = { .type = 0, .codes_size = sizeof types, .codes_ptr = (uintptr_t)types };
 	struct input_mask k = { .type = EV_KEY, .codes_size = sizeof keys, .codes_ptr = (uintptr_t)keys };
-	if (ioctl(dv->fd, EVIOCSMASK, &t) == 0) ioctl(dv->fd, EVIOCSMASK, &k);
+	struct input_mask a = { .type = EV_ABS, .codes_size = sizeof abs, .codes_ptr = (uintptr_t)abs };
+	if (ioctl(dv->fd, EVIOCSMASK, &t) < 0) return;
+	ioctl(dv->fd, EVIOCSMASK, &k);
+	if (dv->std) ioctl(dv->fd, EVIOCSMASK, &a); /* the device's own D-pad is keys */
 #else
 	(void)dv;
-	(void)two_only;
 #endif
 }
 
-void pp_input_game_watch(int on)
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press)
 {
-	g_game_watch = on;
+	const int on = hold != BTN_NONE_;
+	g_game_watch[0] = hold;
+	g_game_watch[1] = press;
 	for (int i = 0; i < g_ndev; i++) {
 		if (!is_pad(&g_devs[i])) continue;
-		pad_mask(&g_devs[i], on);
+		pad_mask(&g_devs[i]);
 		if (!on) { /* the axes and the hat as they are now: their events were left out until here */
 			stick_reset(&g_devs[i]);
 			g_devs[i].hat[0] = g_devs[i].hat[1] = 0;
@@ -416,7 +434,7 @@ static int open_node(const char *node, int hot)
 		for (char *c = dv->name; *c; c++) if (*c == '\'') *c = '?'; /* the log line still splits */
 	}
 	g_ndev++;
-	if (g_game_watch && is_pad(dv)) pad_mask(dv, 1);
+	if (g_game_watch[0] != BTN_NONE_ && is_pad(dv)) pad_mask(dv);
 	if (hot) pp_log_event("input_node", "added=%s controller=%d", node, dv->std); /* never the name */
 	if (hot && dv->std && dv->is_joypad) pp_input_pad_changed(dv->kname, 1);
 	return 1;
@@ -634,7 +652,11 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 
 int pp_input_is_held(enum pp_btn btn)
 {
+	const int hat = hat_axis(btn);
 	for (int i = 0; i < g_ndev; i++) {
+		struct input_absinfo a;
+		if (hat >= 0 && g_devs[i].std && ioctl(g_devs[i].fd, EVIOCGABS(hat), &a) == 0 &&
+		    (btn == B_LEFT || btn == B_UP ? a.value < 0 : a.value > 0)) return 1;
 		int n;
 		const struct keymap *m = dev_map(&g_devs[i], &n);
 		for (int k = 0; k < n; k++) {
