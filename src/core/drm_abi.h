@@ -122,7 +122,6 @@ struct drm_mode_set_plane {
 	int32_t crtc_x, crtc_y;
 	uint32_t crtc_w, crtc_h, src_x, src_y, src_h, src_w; /* 16.16; h before w, as the kernel's */
 };
-struct drm_mode_obj_set_property { uint64_t value; uint32_t prop_id, obj_id, obj_type; };
 /* A framebuffer read back (Linux 5.7 on): root gets its buffers' handles. */
 struct drm_mode_fb_cmd2 {
 	uint32_t fb_id, width, height, pixel_format, flags, handles[4], pitches[4], offsets[4];
@@ -136,7 +135,6 @@ struct drm_gem_close { uint32_t handle, pad; };
 #define DRM_IOCTL_MODE_GETPLANERESOURCES _IOWR('d', 0xB5, struct drm_mode_get_plane_res)
 #define DRM_IOCTL_MODE_GETPLANE     _IOWR('d', 0xB6, struct drm_mode_get_plane)
 #define DRM_IOCTL_MODE_SETPLANE     _IOWR('d', 0xB7, struct drm_mode_set_plane)
-#define DRM_IOCTL_MODE_OBJ_SETPROPERTY _IOWR('d', 0xBA, struct drm_mode_obj_set_property)
 #define DRM_IOCTL_MODE_GETFB2       _IOWR('d', 0xCE, struct drm_mode_fb_cmd2)
 #define DRM_IOCTL_VERSION           _IOWR('d', 0x00, struct drm_version)
 #define DRM_IOCTL_WAIT_VBLANK       _IOWR('d', 0x3a, union drm_wait_vblank)

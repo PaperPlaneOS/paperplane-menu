@@ -33,8 +33,8 @@ extern int pp_hwtest;
 
 /* Opens every event node that has a button the menu knows. Returns how many. */
 int pp_input_open(void);
-/* The fds to poll. while_game 1 leaves out the joypad, whose queue nobody reads during a game; 2, a game that can be
- * switched from (pp_input_game_watch), has every one, as in the menu. */
+/* The fds to poll. while_game leaves out the joypad, whose queue nobody reads during a game; not for a game that can be
+ * switched from (pp_input_game_watch), which has every one, as the menu. */
 int pp_input_fds(int *out, int max, int while_game);
 /* Recent games in a game (main.c quick_*). pp_input_game_watch: from the joypads (the device's and controllers) only
  * these two buttons (hotkeys.h: the hotkey button and Switch Game's) reach the menu, so that playing never wakes it for

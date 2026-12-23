@@ -60,6 +60,11 @@ void pp_hk_read(struct pp_hk_set *s, const struct pp_hk_pad *pad, const char *ro
 char *pp_hk_merge(const char *saved, const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed);
 /* The hotkey other than self that has button btn, or -1. */
 int pp_hk_user(const struct pp_hk_set *s, int btn, int self);
+/* The menu can go by hotkey hk: it and the hotkey button have a button each, and no other hotkey has either one (theirs
+ * goes first). */
+int pp_hk_usable(const struct pp_hk_set *s, enum pp_hk hk);
+/* The image's usual buttons (scripts/render_frontend.py), for when its files cannot be read. */
+void pp_hk_usual(struct pp_hk_set *s);
 
 /* I/O: the three files (paths: the root's from $PP_RETROARCH_CFG, else /frontend/paperplane/retroarch.cfg; the
  * others on GAMES). pp_hk_load: 0, or -1 when the root's can't be read (the tab then shows nothing to change).

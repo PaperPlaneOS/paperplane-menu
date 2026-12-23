@@ -64,6 +64,9 @@ enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out,
  * "Game switcher" on, Recent games opens over it (switcher.h); on Recent games, it closes. Returns 1 when either
  * happened. */
 int pp_ui_f_released(void);
+/* The screen as it is now, drawn into a buffer of its own (malloc'd), for a zoom or a fade to start or end on; NULL when
+ * there is no room. */
+pp_px *pp_ui_drawn_apart(void);
 /* Recent games closed (a launch from it). */
 void pp_ui_switcher_close(void);
 /* Recent games over the paused game req (main.c quick_*), which it was paused on: pic (copied), and its way in held

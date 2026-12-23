@@ -7,8 +7,10 @@
  *
  * Destination addresses always ascend, which suits write-combined memory. */
 #include <stddef.h>
+#include <string.h>
 
 #include "display.h"
+#include "resume.h"
 #include "turn.h"
 
 /* The top byte of a 32-bit pixel: the chip's (chip.h fb_alpha: 0 on the RK3326), read once a call into a local
@@ -117,10 +119,7 @@ void pp_unblit_565(const struct pp_scanout *s, uint16_t *out, int W, int H)
 			for (int x = 0; x < W; x++, p += step) out[x] = *(const uint16_t *)(const void *)p;
 			continue;
 		}
-		for (int x = 0; x < W; x++, p += step) {
-			const uint32_t v = *(const uint32_t *)(const void *)p;
-			out[x] = (uint16_t)((v >> 8 & 0xF800) | (v >> 5 & 0x07E0) | (v >> 3 & 0x1F));
-		}
+		for (int x = 0; x < W; x++, p += step) out[x] = to565(*(const pp_px *)(const void *)p);
 	}
 }
 
@@ -152,4 +151,12 @@ void pp_picture_bars(const uint16_t *px, int W, int H, int *x, int *y, int *w, i
 	*y = top;
 	*w = W - 2 * left;
 	*h = H - 2 * top;
+}
+
+void pp_picture_crop(uint16_t *px, int W, int H, struct pp_resume_screen *pic)
+{
+	int x, y, w = pic->shown_w, h = pic->shown_h;
+	pp_picture_bars(px, W, H, &x, &y, &w, &h);
+	for (int r = 0; r < h; r++) memmove(px + (size_t)r * (size_t)w, px + (size_t)(y + r) * (size_t)W + x, (size_t)w * 2);
+	*pic = (struct pp_resume_screen){ .w = w, .h = h, .shown_w = w, .shown_h = h, .scr_w = W, .scr_h = H, .px = px };
 }

@@ -4630,8 +4630,7 @@ void pp_ui_switcher_close(void)
 	pp_sw_close();
 	pp_log_event("switcher_close", "why=launch");
 }
-/* The screen as it is, drawn into a buffer of its own; NULL when there is no room. */
-static pp_px *drawn_apart(void)
+pp_px *pp_ui_drawn_apart(void)
 {
 	pp_px *under = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *under), *keep = pp_frame;
 	if (!under) return NULL;
@@ -4645,7 +4644,7 @@ int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic)
 	int rc = -1;
 	if (pp_sw_active()) {
 		pp_sw_exit_hold(zoom, pic); /* the selected picture left out for a zoom */
-		rc = pp_sw_exit_take(drawn_apart());
+		rc = pp_sw_exit_take(pp_ui_drawn_apart());
 	}
 	pp_ui_switcher_close();
 	return rc;
@@ -4665,14 +4664,13 @@ int pp_ui_switcher_game(const struct pp_launch_req *req, const struct pp_resume_
 	                req->title, pic);
 	if (!pp_sw_in_game()) return -1;
 	pp_sw_enter_hold(pic);
-	if (pp_sw_exit_take(drawn_apart()) == 0) return 0;
+	if (pp_sw_exit_take(pp_ui_drawn_apart()) == 0) return 0;
 	pp_sw_close();
 	return -1;
 }
 void pp_ui_switcher_entering(void)
 {
-	pp_sw_enter_again();
-	pp_sw_enter_under(drawn_apart());
+	pp_sw_enter_redraw(pp_ui_drawn_apart);
 }
 void pp_ui_switcher_quit(void)
 {
@@ -4684,7 +4682,7 @@ int pp_ui_switcher_back(const struct pp_resume_screen *pic)
 {
 	ui.overlay = OV_NONE;
 	pp_sw_exit_hold_game(pic);
-	const int rc = pp_sw_exit_take(drawn_apart());
+	const int rc = pp_sw_exit_take(pp_ui_drawn_apart());
 	pp_sw_close();
 	return rc;
 }

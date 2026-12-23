@@ -13,8 +13,8 @@
 #include "game_stop.h"
 #include "pp.h"
 
-/* The state and the process group in a stat file of /proc, after the name's last ")". 0, or -1 when it is gone. */
-static int stat_read(const char *path, char *state, int *group)
+/* The state in a stat file of /proc, after the name's last ")". 0, or -1 when it is gone. */
+static int stat_state(const char *path, char *state)
 {
 	char text[400];
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -23,29 +23,21 @@ static int stat_read(const char *path, char *state, int *group)
 	close(fd);
 	text[n > 0 ? n : 0] = 0;
 	const char *end = strrchr(text, ')');
-	return end && sscanf(end + 1, " %c %*d %d", state, group) == 2 ? 0 : -1;
-}
-
-int pp_proc_group(int pid)
-{
-	char path[64], state;
-	int group;
-	snprintf(path, sizeof path, "/proc/%d/stat", pid);
-	return stat_read(path, &state, &group) == 0 ? group : 0;
+	return end && sscanf(end + 1, " %c", state) == 1 ? 0 : -1;
 }
 
 /* Every thread of the process stopped, or it has ended. */
 static int threads_stopped(int pid)
 {
 	char dir[64], path[340], state;
-	int all = 1, group;
+	int all = 1;
 	snprintf(dir, sizeof dir, "/proc/%d/task", pid);
 	DIR *p = opendir(dir);
 	struct dirent *e;
 	while (p && all && (e = readdir(p))) {
 		if (e->d_name[0] == '.') continue;
 		snprintf(path, sizeof path, "%s/%s/stat", dir, e->d_name);
-		if (stat_read(path, &state, &group) == 0) all = state == 'T' || state == 'Z' || state == 'X';
+		if (stat_state(path, &state) == 0) all = state == 'T' || state == 'Z' || state == 'X';
 	}
 	if (p) closedir(p);
 	return all;
@@ -58,7 +50,7 @@ static int group_stopped(pid_t group)
 	struct dirent *e;
 	while (p && all && (e = readdir(p))) {
 		int q = atoi(e->d_name);
-		if (q > 0 && pp_proc_group(q) == group) all = threads_stopped(q);
+		if (q > 0 && getpgid(q) == group) all = threads_stopped(q);
 	}
 	if (p) closedir(p);
 	return all;

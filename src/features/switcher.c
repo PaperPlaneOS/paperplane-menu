@@ -86,7 +86,6 @@ struct sw_rect { int x, y, w, h; };
 static struct {
 	int held, hide, kind; /* kind: 1 zoom, 2 fade (a motion first, when motion_ms); hide: this place in the row + 1 */
 	int entering;         /* the zoom backwards, into the row (pp_sw_enter_hold) */
-	uint64_t again;       /* its clock while the screen under it is drawn again */
 	int motion_ms, dipped;  /* a launch's motion (pp_sw_exit_motion): its length; its last frame is under */
 	void (*motion)(const pp_px *under, int elapsed_ms);
 	int (*motion_rect)(int *x, int *y, int *w, int *h);
@@ -908,16 +907,13 @@ void pp_sw_enter_hold(const struct pp_resume_screen *pic)
 
 int pp_sw_exit_entering(void) { return g_exit.entering; }
 
-void pp_sw_enter_again(void)
+void pp_sw_enter_redraw(pp_px *(*draw)(void))
 {
-	g_exit.again = g_exit.t0;
+	const uint64_t t0 = g_exit.t0;
 	g_exit.t0 = 0; /* not running: the draw is the screen itself */
 	g_exit.held = 1;
-}
-
-void pp_sw_enter_under(pp_px *under)
-{
-	g_exit.t0 = g_exit.again;
+	pp_px *under = draw();
+	g_exit.t0 = t0;
 	g_exit.held = 0;
 	if (!under) return;
 	free(g_exit.under);

@@ -513,11 +513,11 @@ static int open_hotplug(void)
 int pp_input_fds(int *out, int max, int while_game)
 {
 	int n = 0;
-	/* Not in a game (1): the watch, and every controller (std), not only one with BTN_EAST (is_joypad): a controller's node
+	/* Not in a game: the watch, and every controller (std), not only one with BTN_EAST (is_joypad): a controller's node
 	 * is RetroArch's then. A node in the game's set that ends during the game: pp_input_ended. */
-	if (while_game != 1 && g_watch >= 0 && n < max) out[n++] = g_watch;
+	if (!while_game && g_watch >= 0 && n < max) out[n++] = g_watch;
 	for (int i = 0; i < g_ndev && n < max; i++) {
-		if (while_game == 1 && is_pad(&g_devs[i])) continue;
+		if (while_game && is_pad(&g_devs[i])) continue;
 		out[n++] = g_devs[i].fd;
 	}
 	return n;

@@ -122,13 +122,12 @@ void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic);
 /* In a game: the zoom back into it (pic: its frame), from where it is in the row, or from the row's left end when it is
  * off the screen. pp_sw_enter_hold: the way in, the same zoom backwards, right after pp_sw_open_game; then the draw and
  * pp_sw_exit_take, as for a way out. pp_sw_exit_entering: that one is on. While it is, the screen under the picture can
- * be drawn again, as the row's other pictures come in: pp_sw_enter_again before that draw, pp_sw_enter_under after it
- * (under kept as pp_sw_exit_take's; NULL: the one before stays). */
+ * be drawn again, as the row's other pictures come in: pp_sw_enter_redraw, with what draws it
+ * (its buffer kept as pp_sw_exit_take's; NULL: the one before stays). */
 void pp_sw_exit_hold_game(const struct pp_resume_screen *pic);
 void pp_sw_enter_hold(const struct pp_resume_screen *pic);
 int pp_sw_exit_entering(void);
-void pp_sw_enter_again(void);
-void pp_sw_enter_under(pp_px *under);
+void pp_sw_enter_redraw(pp_px *(*draw)(void));
 int pp_sw_exit_take(pp_px *under);
 void pp_sw_exit_start(void);
 int pp_sw_exit_running(void);

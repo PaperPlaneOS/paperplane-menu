@@ -198,6 +198,24 @@ int pp_hk_user(const struct pp_hk_set *s, int btn, int self)
 	return -1;
 }
 
+int pp_hk_usable(const struct pp_hk_set *s, enum pp_hk hk)
+{
+	const int hold = s->value[PP_HK_HOTKEY], btn = s->value[hk];
+	return hold >= 0 && btn >= 0 && pp_hk_user(s, hold, PP_HK_HOTKEY) < 0 && pp_hk_user(s, btn, hk) < 0;
+}
+
+/* Menu or F with Start quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot, Y the
+ * FPS, Select the switch. */
+void pp_hk_usual(struct pp_hk_set *s)
+{
+	static const int usual[PP_HK_COUNT] = {
+		B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START, B_SELECT,
+	};
+	memset(s, 0, sizeof *s);
+	memcpy(s->value, usual, sizeof usual);
+	memcpy(s->dflt, usual, sizeof usual);
+}
+
 char *pp_hk_merge(const char *saved, const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed)
 {
 	size_t cap = (saved ? strlen(saved) : 0) + 1 + PP_HK_COUNT * 160;
@@ -714,17 +732,11 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 	char *before = from_ppsspp ? g_before : NULL;
 	if (from_ppsspp) g_before = NULL;
 	if (load_files(&s, &pad, has, &saved) < 0) {
-		/* No RetroArch to follow: a missing file is still made, with the image's usual hotkeys (Menu or F with Start
-		 * quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot, Select the switch). */
-		static const int dflt[PP_HK_COUNT] = {
-			B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START, B_SELECT,
-		};
+		/* No RetroArch to follow: a missing file is still made, with the image's usual hotkeys. */
 		controls_path(path, sizeof path);
 		int w = 0;
 		if (create && access(path, F_OK) != 0) {
-			memset(&s, 0, sizeof s);
-			memcpy(s.value, dflt, sizeof dflt);
-			memcpy(s.dflt, dflt, sizeof dflt);
+			pp_hk_usual(&s);
 			w = ppsspp_write(&s, 0, right_stick, 1);
 		}
 		pthread_mutex_unlock(&g_files);

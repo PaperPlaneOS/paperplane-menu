@@ -1734,27 +1734,23 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
  * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
 #define RUNTIME_CFG_MAX 4096
 /* Switch Game's keys in a game (quick_*, below; hotkeys.h), looked at once a launch, three small files: the hotkey
- * button held, then Switch Game's button (Menu+Select unless changed, and when the files cannot be read). -1 when there
- * are none: one of the two has no button the menu knows, or another hotkey has the same button (theirs goes first).
- * Else 0, or 1 when the hotkey button is Menu, which no game uses. Quit game's button works in the view too
- * (BTN_NONE_: it has none). */
+ * button held, then Switch Game's button (Menu+Select unless changed, and when the files cannot be read). -1 when it has
+ * none (pp_hk_usable). Else 0, or 1 when the hotkey button is Menu, which no game uses. Quit game's button works in the
+ * view too (BTN_NONE_: it has none). */
 static int g_quick_keys;
-static enum pp_btn g_quick_hold = B_F, g_quick_btn = B_SELECT, g_quick_quit = B_START;
+static enum pp_btn g_quick_hold, g_quick_btn, g_quick_quit;
 static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
 static int quick_keys_look(void)
 {
 	static struct pp_hk_set s;
 	static struct pp_hk_pad pad;
-	g_quick_hold = B_F;
-	g_quick_btn = B_SELECT;
-	g_quick_quit = B_START;
-	if (pp_hk_load(&s, &pad, hk_has) != 0) return 0;
-	const int hold = s.value[PP_HK_HOTKEY], btn = s.value[PP_HK_SWITCH];
-	if (hold < 0 || btn < 0 || pp_hk_user(&s, hold, PP_HK_HOTKEY) >= 0 || pp_hk_user(&s, btn, PP_HK_SWITCH) >= 0) return -1;
-	g_quick_hold = (enum pp_btn)hold;
-	g_quick_btn = (enum pp_btn)btn;
+	const int read = pp_hk_load(&s, &pad, hk_has) == 0;
+	if (!read) pp_hk_usual(&s);
+	if (!pp_hk_usable(&s, PP_HK_SWITCH)) return -1;
+	g_quick_hold = (enum pp_btn)s.value[PP_HK_HOTKEY];
+	g_quick_btn = (enum pp_btn)s.value[PP_HK_SWITCH];
 	g_quick_quit = s.value[PP_HK_QUIT] >= 0 ? (enum pp_btn)s.value[PP_HK_QUIT] : BTN_NONE_;
-	return hold == B_F;
+	return read && g_quick_hold == B_F;
 }
 
 /* This launch shares player 1 between the device's gamepad and the first Bluetooth controller (write_runtime_cfg, on
@@ -2411,13 +2407,20 @@ static int switcher_exit_done(void)
 	return -1;
 }
 
+/* Milliseconds to the next frame's time; 0: now. */
+static int frame_wait(void)
+{
+	const uint64_t us = mono_us();
+	return us + 500 >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
+}
+
 static int switcher_exit_tick(void)
 {
 	if (!g_sw_exit) return -1;
 	if (g_swx.held) return switcher_exit_done();
 	if (pp_sw_exit_running()) {
-		uint64_t us = mono_us();
-		if (us + 500 < g_next_frame_us) return (int)((g_next_frame_us - us + 999) / 1000);
+		const int wait = frame_wait();
+		if (wait) return wait;
 		if (!pp_display_shown(g_display)) {
 			switcher_exit_end("shown");
 			return -1;
@@ -2425,14 +2428,14 @@ static int switcher_exit_tick(void)
 		g_vsync_pass = 0;
 		redraw();
 		if (!g_swx.frames++) pp_display_snapshot(g_display, g_sw_exit == 1 ? "zoom" : "fade"); /* host tests only */
-		us = mono_us();
+		const uint64_t us = mono_us();
 		return us >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
 	}
 	uint64_t now = pp_now_ms(), label_at = g_sw_key_ms + SW_LABEL_MS;
 	if (g_swx.after && now < label_at) return (int)(label_at - now);
 	if (g_swx.label) { /* the label's next frame, in step with the refresh as the zoom's */
-		uint64_t us = mono_us();
-		if (us + 500 < g_next_frame_us) return (int)((g_next_frame_us - us + 999) / 1000);
+		const int wait = frame_wait();
+		if (wait) return wait;
 	}
 	if (!pp_display_shown(g_display)) {
 		switcher_exit_end("shown");
@@ -2472,18 +2475,6 @@ static int switcher_exit_tick(void)
 	return us >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
 }
 
-/* The Starting screen (ui.c, the launch's title set) drawn into a buffer of the screen's size, for a fade to end on;
- * NULL when there is no room. */
-static pp_px *starting_picture(void)
-{
-	pp_px *buf = malloc((size_t)pp_screen.w * (size_t)pp_screen.h * sizeof *buf), *keep = pp_frame;
-	if (!buf) return NULL;
-	pp_frame = buf;
-	pp_ui_draw();
-	pp_frame = keep;
-	return buf;
-}
-
 static int take_battery(void);
 static void take_wifi(void);
 /* ---- Recent games in a game: Settings > Hotkeys, Switch Game, Menu+Select unless changed ("quick switch"). ----
@@ -2506,7 +2497,6 @@ enum quick_view { QV_NONE, QV_OPEN, QV_BACK /* zooming back into the game */, QV
 static struct {
 	int armed;            /* this game can be switched from */
 	enum quick_view view;
-	int entering;         /* the zoom out is on */
 	int dirty;            /* something to draw */
 	int grabbed;          /* the joypads are the menu's (pp_input_grab) */
 	int menu_alone;       /* Menu went down here and nothing since: its release closes */
@@ -2571,19 +2561,15 @@ static void quick_shown_size(const struct pp_recent_entry *e, struct pp_resume_s
 static void quick_rest(void)
 {
 	pp_sw_exit_end();
-	pp_sw_close();
+	pp_ui_switcher_quit();
 	vsync_stop();
 	g_vsync_in_game = 1;
 	pp_status_pause(1);
 	pp_input_grab(0);
-	quick_watch(1);
 	pp_ui_osd_expired();
 	g_osd_until = 0;
 	free((void *)g_quick.pic.px);
-	memset(&g_quick.pic, 0, sizeof g_quick.pic);
-	g_quick.view = QV_NONE;
-	g_quick.entering = g_quick.tries = g_quick.grabbed = g_quick.menu_alone = 0;
-	g_quick.rep_btn = BTN_NONE_;
+	quick_arm(1);
 }
 
 static void quick_open(pid_t pid, const uint64_t *kill_at)
@@ -2591,7 +2577,7 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 	char why[200] = "";
 	const uint64_t t0 = mono_us();
 	const struct pp_launch_req *req = g_game_req;
-	if (g_quick.view || *kill_at || g_got_term || !req) return;
+	if (*kill_at || g_got_term) return;
 	/* Paused before anything else is looked at: a frame it still ran could have the button pressed for the game itself. */
 	const char *not = pp_game_stop(pid, g_game_group != 0, QUICK_STOP_MS) < 0 ? "stop" : NULL;
 	if (!not) {
@@ -2643,8 +2629,6 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 	pp_sw_exit_start(); /* its clock from here */
 	g_next_frame_us = 0;
 	g_quick.view = QV_OPEN;
-	g_quick.entering = 1;
-	g_quick.menu_alone = 0;
 	quick_watch(0);
 	pp_status_pause(0); /* the battery and Wi-Fi as they are now */
 	pp_log_event("quick_open", "ok=1 stop_us=%llu take_us=%llu draw_us=%llu cover_us=%llu frame=%dx%d %s",
@@ -2656,11 +2640,19 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 /* The zoom out over, or cut short by a key. */
 static void quick_entered(void)
 {
-	if (!g_quick.entering) return;
-	g_quick.entering = 0;
+	if (!pp_sw_exit_entering()) return;
 	g_quick.dirty = 1;
 	anim_end();
 	pp_sw_exit_end();
+}
+
+/* The paused game asked to stop, under the view: it saves and quits as at any stop of the menu's. */
+static void quick_end_game(pid_t pid, uint64_t *kill_at)
+{
+	pp_display_cover_let_go(g_display);
+	game_signal(pid, SIGTERM);
+	game_signal(pid, SIGCONT);
+	*kill_at = pp_now_ms() + KILL_AFTER_RESUME_MS;
 }
 
 /* The game seen again and going on, whatever the view was showing. A plane that does not go: tried again at the next
@@ -2676,12 +2668,8 @@ static void quick_uncover(pid_t pid, uint64_t *kill_at, const char *how)
 	}
 	const int stuck = pp_display_covered(g_display);
 	quick_rest();
-	if (stuck) {
-		pp_display_cover_let_go(g_display);
-		game_signal(pid, SIGTERM);
-		*kill_at = pp_now_ms() + KILL_AFTER_RESUME_MS;
-	}
-	game_signal(pid, SIGCONT);
+	if (stuck) quick_end_game(pid, kill_at);
+	else game_signal(pid, SIGCONT);
 	pp_log_event("quick_close", "ok=%d how=%s uncover_us=%llu %s", !stuck, how, (unsigned long long)(mono_us() - t0), why);
 	/* The menu's buffer, off screen again: what the game's end is to show (game_up_draw). The resume boot's game: black,
 	 * the menu's start draws after it. */
@@ -2720,11 +2708,7 @@ static void quick_leave(pid_t pid, uint64_t *kill_at, const struct pp_launch_req
 	const struct sw_launch *l = &g_next.l;
 	g_next.set = 1;
 	g_quick.view = QV_LEAVE;
-	/* Its own stop first: it saves while the zoom runs. */
-	pp_display_cover_let_go(g_display);
-	game_signal(pid, SIGTERM);
-	game_signal(pid, SIGCONT);
-	*kill_at = pp_now_ms() + KILL_AFTER_RESUME_MS;
+	quick_end_game(pid, kill_at); /* first: it saves while the zoom runs */
 	/* What the zoom or the fade ends on: what run_game shows for that launch. */
 	memset(&g_swx, 0, sizeof g_swx);
 	if (g_sw_exit == 1) {
@@ -2734,7 +2718,7 @@ static void quick_leave(pid_t pid, uint64_t *kill_at, const struct pp_launch_req
 	} else {
 		pp_ui_launching(l->req.title);
 		if (g_sw_exit && (l->req.sys->flags & PP_SYS_F_SLOW_START)) {
-			pp_sw_exit_over(starting_picture());
+			pp_sw_exit_over(pp_ui_drawn_apart());
 			g_launch_slow = 1;
 		}
 	}
@@ -2748,15 +2732,11 @@ static void quick_leave(pid_t pid, uint64_t *kill_at, const struct pp_launch_req
 static void quick_quit(pid_t pid, uint64_t *kill_at)
 {
 	if (!quick_paused() || *kill_at) return;
-	quick_entered();
 	anim_end();
 	pp_sw_exit_end();
 	pp_ui_switcher_quit();
 	g_quick.view = QV_LEAVE;
-	pp_display_cover_let_go(g_display);
-	game_signal(pid, SIGTERM);
-	game_signal(pid, SIGCONT);
-	*kill_at = pp_now_ms() + KILL_AFTER_RESUME_MS;
+	quick_end_game(pid, kill_at);
 	pp_log_event("quick_quit", "system=%s", g_game_req->sys->folder);
 }
 
@@ -2776,7 +2756,7 @@ static void quick_next_drop(const char *why)
 /* The way into the next game goes on through the end of this one and its own start: a frame, when one is due. */
 static void quick_pump(void)
 {
-	if (g_next.set || g_sw_carried) switcher_exit_tick();
+	if (quick_next_waits()) switcher_exit_tick();
 }
 
 /* A press or a release in a game or on the view (never Power or the volume keys: run_game has them). */
@@ -2845,12 +2825,6 @@ static void quick_woke(void)
 	g_quick.dirty = 1;
 }
 
-static int frame_wait(void)
-{
-	const uint64_t us = mono_us();
-	return us + 500 >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
-}
-
 /* The view's part of a pass of run_game's loop. Returns the ms to the next one, or -1. */
 static int quick_tick(pid_t pid, uint64_t *kill_at)
 {
@@ -2873,7 +2847,7 @@ static int quick_tick(pid_t pid, uint64_t *kill_at)
 		return quick_paused() ? 0 : -1;
 	}
 	uint64_t now = pp_now_ms();
-	if (g_quick.entering && !pp_sw_exit_running()) quick_entered();
+	if (!pp_sw_exit_running()) quick_entered();
 	if (g_quick.rep_btn && now >= g_quick.rep_next) {
 		if (!pp_input_is_held(g_quick.rep_btn)) {
 			g_quick.rep_btn = BTN_NONE_; /* its release was not seen */
@@ -2897,7 +2871,7 @@ static int quick_tick(pid_t pid, uint64_t *kill_at)
 	if (pp_ui_animating()) {
 		if (frame_wait() == 0) {
 			/* Something new for the row while the zoom out is on: into the screen under it. */
-			if (g_quick.entering && g_quick.dirty) pp_ui_switcher_entering();
+			if (pp_sw_exit_entering() && g_quick.dirty) pp_ui_switcher_entering();
 			g_quick.dirty = 0;
 			redraw();
 		}
@@ -2911,7 +2885,6 @@ static int quick_tick(pid_t pid, uint64_t *kill_at)
 	if (g_osd_until && g_osd_until < next) next = g_osd_until;
 	if (g_quick.rep_btn && g_quick.rep_next < next) next = g_quick.rep_next;
 	if (!g_quick.grabbed && now + 20 < next) next = now + 20; /* a button of the two still down */
-	if (g_quick.dirty) return 0;
 	if (next == UINT64_MAX) return -1;
 	now = pp_now_ms();
 	return next <= now ? 0 : next - now > 60000 ? 60000 : (int)(next - now);
@@ -3159,7 +3132,7 @@ static void run_game(const struct pp_launch_req *req)
 		int motion_ms = 0;
 		const int motion = req && !own ? pp_ui_shelf_motion(&motion_ms, under) : SHF_LAUNCH_FADE;
 		if (under && motion == SHF_LAUNCH_FADE) memcpy(under, pp_frame, px * sizeof *under);
-		pp_px *over = slow && under ? starting_picture() : NULL;
+		pp_px *over = slow && under ? pp_ui_drawn_apart() : NULL;
 		int held = motion != SHF_LAUNCH_FADE ? pp_sw_exit_motion(under, motion_ms, shelf_motion_draw, shelf_motion_rect, over)
 		                                     : pp_sw_exit_fade_from(under, over);
 		if (held == 0) {
@@ -3179,20 +3152,20 @@ static void run_game(const struct pp_launch_req *req)
 	} else if (fade) {
 		vsync_stop();
 	} else if (g_sw_exit == 2 && slow && pid > 0 && !carried) { /* Y on Recent games: into the Starting screen as well */
-		pp_sw_exit_over(starting_picture());
+		pp_sw_exit_over(pp_ui_drawn_apart());
 		g_launch_slow = 1;
 	}
 	if (!g_sw_exit || pid <= 0) switcher_exit_end("no_game");
 	else if (!carried) pp_sw_exit_start();
 	g_game_group = own && pid > 0 ? pid : 0;
-	const int quick = req && !port && pid > 0 && g_set.game_switcher && g_quick_keys >= 0 && pp_display_is_kms(g_display);
+	const int quick = pid > 0 && g_quick_keys >= 0 && pp_display_is_kms(g_display);
 	quick_arm(quick);
 
 	int status = 0, reaped = pid < 0;
 	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
-	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, quick ? 2 : 1);
+	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !quick);
 	game_repeat_stop();
 	g_game_loop = 1;
 	while (!reaped) {
@@ -3281,7 +3254,7 @@ static void run_game(const struct pp_launch_req *req)
 			}
 			if (pfd[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(pfd[i].fd); ended = 1; }
 		}
-		if (ended || quick) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, quick ? 2 : 1); /* a removed node (input.h pp_input_ended), or a controller's new one */
+		if (ended || quick) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !quick); /* a removed node (input.h pp_input_ended), or a controller's new one */
 		{
 			/* The lid (PP_CAP_LID): its events came with the keys, a close sleeps as a Power tap. */
 			if (pp_cap.lid) game_lid_tick(pid, &power_down_at, &kill_at);

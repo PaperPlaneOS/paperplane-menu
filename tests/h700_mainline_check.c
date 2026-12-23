@@ -1359,8 +1359,6 @@ static void check_quick_switch(void)
 	CHECK(pp_input_open() == 5);
 	int fds[PP_MAX_INPUT_FDS];
 	pad_connect();
-	const int all = pp_input_fds(fds, PP_MAX_INPUT_FDS, 0);
-	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 2) == all); /* with the watch, as in the menu */
 	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 4);
 	pp_input_game_watch(B_F, B_SELECT);
 	CHECK(g_ask[4].types == (1ul << EV_SYN | 1ul << EV_KEY) && g_ask[5].types == g_ask[4].types);

@@ -129,10 +129,7 @@ int pp_display_game_take(struct pp_display *d, int pid, int group, struct pp_res
 		for (int x = 0; x < gw; x++)
 			px[(size_t)(y + (H - gh) / 2) * (size_t)W + (size_t)(x + (W - gw) / 2)] =
 			    (uint16_t)((1 + x * 30 / gw) << 11 | (1 + y * 62 / gh) << 5 | 8);
-	int x, y, w = pic->shown_w, h = pic->shown_h;
-	pp_picture_bars(px, W, H, &x, &y, &w, &h);
-	for (int r = 0; r < h; r++) memmove(px + (size_t)r * (size_t)w, px + (size_t)(y + r) * (size_t)W + x, (size_t)w * 2);
-	*pic = (struct pp_resume_screen){ .w = w, .h = h, .shown_w = w, .shown_h = h, .scr_w = W, .scr_h = H, .px = px };
+	pp_picture_crop(px, W, H, pic);
 	d->taken = 1;
 	return 0;
 }

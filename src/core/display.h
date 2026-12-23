@@ -67,6 +67,8 @@ void pp_unblit_565(const struct pp_scanout *s, uint16_t *out, int W, int H);
  * the same on both sides, in one direction alone, that leave at least half (a dark scene has more black than its
  * bars). Pure. */
 void pp_picture_bars(const uint16_t *px, int W, int H, int *x, int *y, int *w, int *h);
+/* The whole screen px, cut in place to the game's picture (pp_picture_bars, with pic's shown size), into *pic. */
+void pp_picture_crop(uint16_t *px, int W, int H, struct pp_resume_screen *pic);
 
 /* KMS: become master again and put the menu's buffer on the CRTC with SETCRTC, whatever the game
  * left there. Writes what it saw and did into report, for the log. 0 when the CRTC shows the menu's

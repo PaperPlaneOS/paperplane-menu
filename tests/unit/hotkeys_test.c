@@ -71,6 +71,20 @@ void test_hotkeys(void)
 	CHECK_EQ(pp_hk_user(&s, B_Y, PP_HK_SCREENSHOT), -1);
 	CHECK_EQ(pp_hk_user(&s, B_Y, PP_HK_FF_TOGGLE), PP_HK_SCREENSHOT);
 	CHECK_EQ(pp_hk_user(&s, PP_HK_NOT_SET, PP_HK_SAVE), -1);
+	/* Usable: a button of its own and a hotkey button, neither another hotkey's. */
+	struct pp_hk_set u;
+	pp_hk_usual(&u);
+	CHECK(pp_hk_usable(&u, PP_HK_SWITCH) && u.value[PP_HK_SWITCH] == B_SELECT && u.value[PP_HK_HOTKEY] == B_F);
+	u.value[PP_HK_SAVE] = B_SELECT;
+	CHECK(!pp_hk_usable(&u, PP_HK_SWITCH));
+	u.value[PP_HK_SAVE] = B_F;
+	CHECK(!pp_hk_usable(&u, PP_HK_SWITCH));
+	pp_hk_usual(&u);
+	u.value[PP_HK_SWITCH] = PP_HK_NOT_SET;
+	CHECK(!pp_hk_usable(&u, PP_HK_SWITCH));
+	pp_hk_usual(&u);
+	u.value[PP_HK_HOTKEY] = PP_HK_OTHER;
+	CHECK(!pp_hk_usable(&u, PP_HK_SWITCH));
 	pp_hk_read(&s, &pad, ROOT, NULL, NULL, no_r2);
 	CHECK_EQ(s.value[PP_HK_LOAD], PP_HK_OTHER);
 	CHECK_EQ(s.dflt[PP_HK_LOAD], B_R2);
