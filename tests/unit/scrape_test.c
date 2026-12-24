@@ -265,6 +265,8 @@ void test_scrape_ident(void)
 	CHECK_EQ(ss_system_id("NES", "x.FDS"), 106);
 	CHECK_EQ(ss_system_id("PCE", "x.chd"), 114);
 	CHECK_EQ(ss_system_id("PCE", "x.pce"), 31);
+	CHECK_EQ(ss_system_id("ARCADE", "x.zip"), 75);
+	CHECK_EQ(ss_system_id("NEOGEO", "x.7z"), 142);
 	CHECK_EQ(ss_system_id("PORTS", "x.sh"), 0);
 	/* names */
 	char s[128];

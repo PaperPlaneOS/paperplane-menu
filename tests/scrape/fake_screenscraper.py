@@ -18,7 +18,7 @@ JSON (world.json in the server's folder, read again at every request, so a test 
    "forced": {"jeuInfos.php": [{"status": 429, "retry_after": 1, "body": "..."}], ...},
    "slow_ms": 0, "media_status": null, "hold": null}
 
-A game is found by systemeid and crc (any case), else by systemeid, romnom and romtaille, else by gameid; jeuRecherche
+A game is found by systemeid and crc (any case), else by systemeid, romnom and romtaille (when sent), else by gameid; jeuRecherche
 lists every game of the system whose name holds the search's first word. "forced" answers are taken first, one per
 request, in order, for their endpoint ("*" for any). "hold" names a file in the server's folder: every answer waits
 until the test makes it, so a run stays under way for as long as the test needs. Each request is appended to
@@ -171,7 +171,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             g = next((g for g in games if g.get("crc", "").upper() == crc), None)
             if g:
                 return g
-        return next((g for g in games if g.get("romnom") == q.get("romnom") and str(g.get("size")) == q.get("romtaille")), None)
+        size = q.get("romtaille")
+        return next((g for g in games if g.get("romnom") == q.get("romnom") and size in (None, str(g.get("size")))), None)
 
     def jeu(self, g, q, port):
         base = f"https://127.0.0.1:{port}/api2/"

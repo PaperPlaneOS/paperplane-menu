@@ -42,6 +42,8 @@ struct ss_quota {
 /* The game at token jeu of j. 0, or -1 when it has no id. lang: "en", "es", "pt", "zh". */
 int ss_game_read(const struct ssj *j, int jeu, const char *lang, const char *const *regions, int nreg,
                  struct ss_game *g);
+/* An arcade game has no box: its flyer in the box art's place, else its title screen. */
+void ss_game_flyer(const struct ssj *j, int jeu, const char *const *regions, int nreg, struct ss_game *g);
 /* response.ssuser of a reply (its root at token 0). */
 void ss_quota_read(const struct ssj *j, struct ss_quota *q);
 /* jeuRecherche's game whose name matches the search's (ss_name_key), or -1. */

@@ -14,9 +14,10 @@
  * (SIGCONT). SIGTERM ends it keeping the job (Resume later), SIGUSR1 ends it and drops the job (Stop).
  *
  * Per game, in the queue's order: what is ticked and missing (or everything ticked, with Overwrite on); the lookup
- * (jeuInfos by CRC, name and size; a zip's own identity next; then jeuRecherche with an exact name match only); the
- * pictures (box art, screenshot, label, at most 640 px, made by the server) and the clip in the same pass, each
- * written under a temporary name, synced and renamed; the texts merged into the system's gamelist.xml (ss_gamelist.h).
+ * (jeuInfos by CRC, name and size, an arcade set by its name; a zip's own identity next; then jeuRecherche with an
+ * exact name match only); the pictures (box art, screenshot, label, at most 640 px, made by the server) and the clip
+ * in the same pass, each written under a temporary name, synced and renamed; the texts merged into the system's
+ * gamelist.xml (ss_gamelist.h).
  * Requests follow the account's limits (ss_sched.h) and ScreenScraper's refusals (busy, closed, too many threads, the
  * daily limit). No URL, user name or password is ever logged; the log has counts, codes and system names. */
 #include <dirent.h>
@@ -41,6 +42,7 @@
 #endif
 
 #include "listing.h"
+#include "setnames.h"
 #include "ss_game.h"
 #include "ss_gamelist.h"
 #include "ppinfo.h"
@@ -272,6 +274,7 @@ struct centry {
 
 struct sysdata {
 	char folder[16];
+	int sets; /* arcade sets (listing.h PP_EXT_SETS) */
 	int remaining;
 	int gl_state; /* 0 not read, 1 read, -1 refused */
 	struct gamelist gl;
@@ -586,7 +589,7 @@ static void read_stems(const char *dir, const char *const *exts, char ***out, in
 		char **ns = realloc(*out, sizeof **out * (size_t)(*n + 1));
 		if (!ns) break;
 		*out = ns;
-		char *s = strndup(l.pool + l.items[i].off, l.items[i].shown);
+		char *s = strndup(l.pool + l.items[i].off, l.items[i].stem);
 		if (!s) break;
 		lower(s);
 		(*out)[(*n)++] = s;
@@ -979,8 +982,8 @@ static int lookup(struct worker *w, int sysid, const struct ss_ident *id, int us
 {
 	char p[1200], name[SS_NAME_MAX * 3];
 	ss_urlenc(use_zip ? id->zip_name : id->romnom, name, sizeof name);
-	int n = snprintf(p, sizeof p, "systemeid=%d&romtype=rom&romnom=%s&romtaille=%llu", sysid, name,
-	                 (unsigned long long)(use_zip ? id->zip_size : id->size));
+	int n = snprintf(p, sizeof p, "systemeid=%d&romtype=rom&romnom=%s", sysid, name);
+	if (!id->set) n += snprintf(p + n, sizeof p - (size_t)n, "&romtaille=%llu", (unsigned long long)(use_zip ? id->zip_size : id->size));
 	if (use_zip ? id->has_zip_crc : id->has_crc)
 		snprintf(p + n, sizeof p - (size_t)n, "&crc=%08X", (unsigned)(use_zip ? id->zip_crc : id->crc));
 	return api(w, "jeuInfos.php", p, 1);
@@ -1009,6 +1012,10 @@ static char game(struct worker *w, int qi)
 	char sub[1024] = "";
 	if (base) snprintf(sub, sizeof sub, "%.*s/", (int)(base - rel), rel);
 
+	/* the name the lists show: an arcade set's, or the file's */
+	char title[SS_NAME_MAX];
+	snprintf(title, sizeof title, "%s%s", sd->sets ? stem : name, sd->sets ? ".zip" : "");
+
 	int need[T_COUNT] = { 0 }, any = 0;
 	struct centry ce = { 0 };
 	int have_ce = 0;
@@ -1019,6 +1026,12 @@ static char game(struct worker *w, int qi)
 	if (sd->gl_state == 1) {
 		need[T_RATING] = o.tick[T_RATING] && (o.overwrite || !gl_has(&sd->gl, gi, "rating"));
 		need[T_SYNOPSIS] = o.tick[T_SYNOPSIS] && (o.overwrite || !gl_has(&sd->gl, gi, "desc"));
+	}
+	if (sd->sets && pp_set_names()) {
+		size_t n;
+		uint32_t place;
+		const char *t = pp_set_name(stem, strlen(stem), &n, &place);
+		if (t) snprintf(title, sizeof title, "%.*s.zip", (int)n, t);
 	}
 	cache_ready(sd);
 	const struct centry *cp = cache_find(sd, rel);
@@ -1033,7 +1046,8 @@ static char game(struct worker *w, int qi)
 	int sysid = ss_system_id(sd->folder, name);
 	if (!sysid) return 'S';
 	struct ss_ident id;
-	if (ss_ident_file(path, name, &id, stop_read)) return stopping() ? 0 : 'E';
+	if (sd->sets ? ss_ident_set(path, stem, &id) : ss_ident_file(path, name, &id, stop_read)) return stopping() ? 0 : 'E';
+	const int also = sd->sets && sysid != SS_ID_ARCADE ? SS_ID_ARCADE : 0; /* Neo Geo's games may be listed there only */
 	long today = today_ymd();
 	if (!o.overwrite && have_ce && ce.id == 0 && ce.size == (long long)id.size && days_between(ce.date, today) < NOTFOUND_AGAIN_DAYS)
 		return 'N';
@@ -1045,6 +1059,7 @@ static char game(struct worker *w, int qi)
 		r = api(w, "jeuInfos.php", p, 1);
 	}
 	if (r == A_NOTFOUND) r = lookup(w, sysid, &id, 0);
+	if (r == A_NOTFOUND && also) r = lookup(w, also, &id, 0);
 	if (r == A_NOTFOUND && id.zip) {
 		if (ss_zip_self_crc(path, &id, stop_read) && stopping()) return 0;
 		r = lookup(w, sysid, &id, 1);
@@ -1053,22 +1068,24 @@ static char game(struct worker *w, int qi)
 	if (r == A_NOTFOUND) {
 		/* a search by the cleaned name, taken only on an exact match */
 		char sname[SS_NAME_MAX], key[SS_NAME_MAX], enc[SS_NAME_MAX * 3], p[SS_NAME_MAX * 3 + 64];
-		ss_search_name(name, sname, sizeof sname);
+		ss_search_name(title, sname, sizeof sname);
 		ss_name_key(sname, key, sizeof key);
 		if (strlen(key) >= 3) {
 			ss_urlenc(sname, enc, sizeof enc);
-			snprintf(p, sizeof p, "systemeid=%d&recherche=%s", sysid, enc);
-			r = api(w, "jeuRecherche.php", p, 1);
-			if (r == A_OK) {
-				jeu = ss_search_pick(&w->j, key);
-				if (jeu < 0) r = A_NOTFOUND;
+			for (int in = sysid; in && r == A_NOTFOUND; in = in == sysid ? also : 0) {
+				snprintf(p, sizeof p, "systemeid=%d&recherche=%s", in, enc);
+				r = api(w, "jeuRecherche.php", p, 1);
+				if (r == A_OK) {
+					jeu = ss_search_pick(&w->j, key);
+					if (jeu < 0) r = A_NOTFOUND;
+				}
 			}
 		}
 	}
 	if (r == A_END) return 0;
 	if (r == A_BAD) return 'E';
 	const char *regions[SS_REGIONS_MAX];
-	int nreg = ss_region_order(o.region, name, regions);
+	int nreg = ss_region_order(o.region, title, regions);
 	static __thread struct ss_game gm;
 	if (r == A_NOTFOUND || jeu < 0 || ss_game_read(&w->j, jeu, o.lang, regions, nreg, &gm)) {
 		pthread_mutex_lock(&g.m);
@@ -1077,6 +1094,8 @@ static char game(struct worker *w, int qi)
 		not_found_note(sd, rel);
 		return 'N';
 	}
+
+	if (sd->sets) ss_game_flyer(&w->j, jeu, regions, nreg, &gm);
 
 	/* the media, pictures first, then the clip */
 	int failed = 0;
@@ -1094,7 +1113,8 @@ static char game(struct worker *w, int qi)
 	/* the texts */
 	struct gl_field f[12];
 	int nf = 0;
-	f[nf++] = (struct gl_field){ "name", gm.name };
+	if (sd->sets) title[strlen(title) - (sizeof ".zip" - 1)] = 0;
+	f[nf++] = (struct gl_field){ "name", sd->sets ? title : gm.name };
 	if (need[T_SYNOPSIS]) f[nf++] = (struct gl_field){ "desc", gm.desc };
 	if (need[T_RATING]) f[nf++] = (struct gl_field){ "rating", gm.rating };
 	f[nf++] = (struct gl_field){ "releasedate", gm.date };
@@ -1566,6 +1586,7 @@ static int cmd_start(const char *lang)
 	memset(&a, 0, sizeof a);
 	for (int i = 0; i < pp_system_count && g.nsys < PP_MAX_SYSTEMS; i++) {
 		if (!ss_system_id(pp_systems[i].folder, "") || !system_chosen(&g.o, pp_systems[i].folder)) continue;
+		g.sys[g.nsys].sets = pp_exts_sets(pp_systems[i].exts);
 		snprintf(g.sys[g.nsys++].folder, sizeof g.sys[0].folder, "%s", pp_systems[i].folder);
 	}
 	int resumed = job_resume();

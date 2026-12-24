@@ -96,6 +96,12 @@ int ss_game_read(const struct ssj *j, int jeu, const char *lang, const char *con
 	return 0;
 }
 
+void ss_game_flyer(const struct ssj *j, int jeu, const char *const *regions, int nreg, struct ss_game *g)
+{
+	static const char *const flyer[] = { "flyer", "sstitle" };
+	if (!g->media[SK_BOX].found) media_pick(j, ssj_get(j, jeu, "medias"), flyer, 2, regions, nreg, &g->media[SK_BOX]);
+}
+
 void ss_quota_read(const struct ssj *j, struct ss_quota *q)
 {
 	int u = ssj_path(j, 0, "response", "ssuser", NULL);

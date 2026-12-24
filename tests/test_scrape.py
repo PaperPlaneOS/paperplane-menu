@@ -42,7 +42,7 @@ USER, PASSWORD = "tester", "s3cret-pw&x"
 HANG_GUARD = 60  # s: far past any run here (each takes well under a second of work)
 
 # ScreenScraper system IDs (src/scrape/ss_ident.c)
-MD, GBA, GB, GBC, PS = 1, 12, 9, 10, 57
+MD, GBA, GB, GBC, PS, ARCADE, NEOGEO = 1, 12, 9, 10, 57, 75, 142
 
 
 def crc(data):
@@ -431,6 +431,40 @@ class TestRun(Base):
         self.assertEqual((first["crc"], first["romtaille"]), (crc(inner), str(len(inner))))
         self.assertEqual([x["romnom"] for x in q if "Whole" in x["romnom"]], ["Whole.gba", "Whole.zip"])
         self.assertEqual(self.media("GBA", "boxart"), ["Packed.jpg", "Whole.jpg"])
+
+    def test_arcade_sets_by_name(self):
+        """An arcade game is asked for by its set's name alone, once, then searched by the name the lists show, a Neo Geo
+        game among the arcade games too; its flyer or title screen stands in for a box. A set the core doesn't know is
+        left out."""
+        system = os.path.join(self.tmp, "system")
+        os.makedirs(os.path.join(system, "fbneo"))
+        with open(os.path.join(system, "fbneo", "names.txt"), "w") as fh:
+            fh.write("aa\t1\tAlpha Run\nbb\t2\tBeta - Ray\ncc\t3\tCee (Japan 910101)\nngm\t4\tNeo Moon\nngs\t5\tNeo Sun\n")
+        for rel in ("ARCADE/aa.zip", "ARCADE/bb.7z", "ARCADE/cc.zip", "ARCADE/old.zip", "ARCADE/neogeo.zip",
+                    "NEOGEO/ngm.zip", "NEOGEO/ngs.zip"):
+            self.rom(*rel.split("/"), b"PK, not read")
+        flyer, title = [["ss", "wor"], ["sstitle", "wor"], ["flyer", "wor"]], [["sstitle", "wor"]]
+        self.server.world(games=[
+            game(1, ARCADE, None, "aa.zip", noms={"wor": "ALPHA RUN"}, media=flyer),
+            game(2, ARCADE, None, "", noms={"wor": "Beta: Ray"}, media=title),
+            game(3, ARCADE, None, "cc.zip", media=[["flyer", "us"], ["flyer", "jp"], ["box-2D", "eu"]]),
+            game(4, NEOGEO, None, "ngm.zip", media=flyer), game(5, ARCADE, None, "ngs.zip", media=flyer)])
+        self.settings(label="off", screenshot="on")
+        rc, st = self.run_to_end(PP_SYSTEM_FILES=system)
+        self.assertEqual((st["total"], st["found"]), ("5", "5"), st)
+        asked = [(r["query"]["systemeid"], r["query"]["romnom"]) for r in self.calls("jeuInfos.php")]
+        self.assertEqual(sorted(asked), [("142", "ngm.zip"), ("142", "ngs.zip"), ("75", "aa.zip"), ("75", "bb.zip"),
+                                         ("75", "cc.zip"), ("75", "ngs.zip")])
+        for r in self.calls("jeuInfos.php"):
+            self.assertFalse({"crc", "romtaille"} & set(r["query"]))
+        self.assertEqual([r["query"]["recherche"] for r in self.calls("jeuRecherche.php")], ["Beta - Ray"])
+        boxes = {r["query"]["jeuid"]: r["query"]["media"] for r in self.calls("mediaJeu.php") if "maxwidth" in r["query"] and
+                 r["query"].get("outputformat") == "jpg"}
+        self.assertEqual(boxes, {"1": "flyer(wor)", "2": "sstitle(wor)", "3": "box-2D(eu)", "4": "flyer(wor)", "5": "flyer(wor)"})
+        self.assertEqual(self.media("ARCADE", "boxart"), ["aa.jpg", "bb.jpg", "cc.jpg"])
+        self.assertEqual(self.media("ARCADE", "screenshots"), ["aa.png", "bb.png"])
+        for name in ("Alpha Run", "Beta - Ray", "Cee (Japan 910101)"):
+            self.assertIn(f"<name>{name}</name>", self.gamelist("ARCADE"))
 
     def test_disc_by_name_and_size_with_the_largest_track(self):
         d = os.path.join(self.games, "Roms", "PS")

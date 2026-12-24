@@ -5,7 +5,7 @@
  *   (a .gbc in GB, a .fds in NES, a PC Engine CD image in PCE). Ports are never scraped.
  * - The file: its name and size always; the CRC-32 for a cartridge of at most SS_CRC_MAX bytes (a zip's largest member
  *   from its central directory, without unpacking); for a disc image (or anything larger) name and size only, a .cue's
- *   largest track's size and a .m3u's first disc.
+ *   largest track's size and a .m3u's first disc; for an arcade set its name.
  * - The search name: the file name without its tags ("(USA)", "[!]"), and the form two names are compared in.
  * - The region of the media and texts: the file name's region tag or the chosen region first, then USA, Europe, Japan,
  *   World. */
@@ -17,6 +17,7 @@
 
 #define SS_CRC_MAX (64ull << 20) /* larger files are matched by name and size, as discs are */
 #define SS_NAME_MAX 256
+#define SS_ID_ARCADE 75
 
 /* ScreenScraper's system ID for a file of a Roms folder (its extension decides where a folder mixes systems), or 0
  * for a folder that is not scraped. */
@@ -29,6 +30,7 @@ struct ss_ident {
 	uint64_t size;
 	uint32_t crc;
 	int has_crc;
+	int set; /* an arcade set: its name alone is sent */
 	/* A zip: its own name and size (and CRC once ss_zip_self_crc has read it), the second lookup when its member is not
 	 * found. */
 	int zip;
@@ -41,6 +43,9 @@ struct ss_ident {
 /* path: the file; name: its name in its folder. 0, or -1 (unreadable). stop, when set, is polled while reading and a
  * 1 from it ends the read (-1). */
 int ss_ident_file(const char *path, const char *name, struct ss_ident *out, int (*stop)(void));
+
+/* An arcade set: its zip's name alone. What is in the zip differs from one collection to the next. */
+int ss_ident_set(const char *path, const char *set, struct ss_ident *out);
 
 /* A zip's own CRC (id->zip_crc), read only when its member was not found: 0, or -1. */
 int ss_zip_self_crc(const char *path, struct ss_ident *id, int (*stop)(void));

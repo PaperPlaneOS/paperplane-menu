@@ -35,6 +35,8 @@ static const struct { const char *folder; int id; const char *ext[6]; int ext_id
 	{ "PS", 57, { 0 }, { 0 } },
 	{ "PSP", 61, { 0 }, { 0 } },
 	{ "PCE", 31, { "cue", "ccd", "chd", "toc", "m3u" }, { 114, 114, 114, 114, 114 } },
+	{ "ARCADE", SS_ID_ARCADE, { 0 }, { 0 } },
+	{ "NEOGEO", 142, { 0 }, { 0 } },
 	{ "NGP", 25, { 0 }, { 0 } },
 	{ "NGPC", 82, { "ngp" }, { 25 } },
 	{ "WSC", 46, { "ws" }, { 45 } },
@@ -264,6 +266,17 @@ int ss_zip_self_crc(const char *path, struct ss_ident *id, int (*stop)(void))
 	close(fd);
 	id->has_zip_crc = r == 0;
 	return r;
+}
+
+int ss_ident_set(const char *path, const char *set, struct ss_ident *out)
+{
+	struct stat st;
+	memset(out, 0, sizeof *out);
+	if (stat(path, &st) || !S_ISREG(st.st_mode)) return -1;
+	snprintf(out->romnom, sizeof out->romnom, "%s.zip", set);
+	out->set = 1;
+	out->size = (uint64_t)st.st_size;
+	return 0;
 }
 
 int ss_ident_file(const char *path, const char *name, struct ss_ident *out, int (*stop)(void))
