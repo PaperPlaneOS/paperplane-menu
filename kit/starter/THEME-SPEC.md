@@ -548,6 +548,7 @@ Which pictures the screens look for, per system:
 | The built theme for one screen size | 96 MB |
 | Pictures and fonts in the built theme for one size | 512 |
 | A size's pictures, decoded (per-system backgrounds count 6 screens at most) | 48 MB |
+| The same on a screen of more pixels than 720x720 | 64 MB |
 | Different per-system background pictures in one size | 64 |
 | Per-system background pictures the menu holds at once | 5 |
 <!-- end of generated (limits) -->

@@ -59,6 +59,7 @@ LIMITS = {
     "pack_bytes": ("The built theme for one screen size", "{mb}"),
     "pack_items": ("Pictures and fonts in the built theme for one size", "{}"),
     "decoded_bytes": ("A size's pictures, decoded (per-system backgrounds count 6 screens at most)", "{mb}"),
+    "decoded_bytes_large": ("The same on a screen of more pixels than 720x720", "{mb}"),
     "background_pictures": ("Different per-system background pictures in one size", "{}"),
     "background_pictures_held": ("Per-system background pictures the menu holds at once", "{}"),
 }

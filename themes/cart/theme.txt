@@ -416,8 +416,7 @@ home.row.step = 280px
 home.icon.size = 200px
 home.icon.size_selected = 300px
 
-# 1024x768: as 960x720, 24 px lower, but its box stays 480 wide (a larger one would pass the converter's limit on the
-# pictures' memory).
+# 1024x768: as 960x720, 24 px lower, but its box stays 480 wide.
 [size 1024x768]
 like = 960x720
 shelf.frame.w = 480px

@@ -1024,6 +1024,24 @@ class Converter(unittest.TestCase):
         _v, _e = shelf(read_pack(os.path.join(out, "640x480.pack"))["shelf"])
         self.assertEqual(_v["SHF_FLIP"], 0)
 
+    def test_decoded_limit(self):
+        """A size's decoded pictures, the side copies counted: 48 MB up to 720x720, 64 MB on a larger screen; over it that
+        size is refused and says both numbers."""
+        frame = 400 * 400 * 4 * (1 + 0.5 * 0.5)  # a system's frame and its side copy
+        systems = re.findall(r"X\((\w+)\)", self.systems_rk3326())
+        for mb, built in ((44, (1, 1)), (56, (0, 1)), (70, (0, 0))):
+            src = source("mint", os.path.join(self.tmp, f"limit-{mb}"))
+            with open(os.path.join(src, "theme.txt"), "w") as fh:
+                fh.write("format = 2\ntheme.author = PaperPlane tests\ntheme.licence = MIT\nview.games = shelf\nshelf.frame.w = 400px\n"
+                         "shelf.side.scale = 0.5\ngames.name.visible = off\ngames.place.visible = off\nshelf.ledge = none\n")
+                parts = [(s, p) for p in ("picture", "overlay", "mask") for s in systems][:int(mb * (1 << 20) / frame)]
+                for s, p in parts:
+                    fh.write(f"frame.{s}.{p} = art/grey.png\n" + (f"frame.{s}.cover = 8 8 48 48\n" if p == "picture" else ""))
+            _code, report, _err = convert(src, src + "-out", sizes=["720x720", "1024x768"])
+            for size, limit, ok in zip(("720x720", "1024x768"), (48, 64), built):
+                line = next(ln for ln in report.splitlines() if ln.startswith(f"size {size}: "))
+                self.assertRegex(line, r": built, " if ok else rf"refused: its pictures take \d+ MB decoded \({limit} MB allowed\)")
+
     def test_shelf_label_window(self):
         """frame.<KEY>.label.radius in the frame picture's pixels (scaled with the frame, at most half the cover
         rectangle), shelf.cover.radius for the rest (px at the selected size, the side's at the side scale), default

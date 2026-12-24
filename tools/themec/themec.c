@@ -37,7 +37,10 @@
 #define MAX_FONT (8u << 20)         /* a font file */
 #define MAX_SOURCE (64u << 20)      /* every file read */
 #define MAX_PACK (96u << 20)        /* a pack is read item by item, so its size costs no read time */
-#define MAX_DECODED (48u << 20)     /* the decoded pictures of one size (DESIGN 8.3 says 24 MB; Art Book Next holds 36 MB at 1024x768) */
+/* The decoded pictures of one size: the menu keeps each once it has drawn it, while a game runs too, on devices with
+ * 1 GB for everything. Pictures grow with the screen, so a large one may hold more. */
+#define MAX_DECODED (48u << 20)
+#define MAX_DECODED_LARGE (64u << 20) /* a screen of more pixels than 720x720 */
 #define MAX_FACES 16                /* faces defined (THM_FACES of them used) */
 #define MAX_FILES 256
 #define MAX_LANGS 16
@@ -3343,9 +3346,10 @@ static int build_size(struct run *r, struct sized *s)
 	}
 	for (int i = 0; i < nfc; i++) tc_font_free(&fc[i].f);
 	if (bad) return -1;
-	if (s->decoded > MAX_DECODED) {
+	const unsigned most = s->w * s->h > 720 * 720 ? MAX_DECODED_LARGE : MAX_DECODED;
+	if (s->decoded > most) {
 		s->reason = R_SIZE;
-		snprintf(s->why, sizeof s->why, "its pictures take %zu MB decoded (%u MB allowed)", (s->decoded + (1u << 20) - 1) >> 20, MAX_DECODED >> 20);
+		snprintf(s->why, sizeof s->why, "its pictures take %zu MB decoded (%u MB allowed)", (s->decoded + (1u << 20) - 1) >> 20, most >> 20);
 		return -1;
 	}
 	return 0;
@@ -4031,10 +4035,10 @@ static void limits_json(void)
 {
 	printf("{\"format\": %d, \"theme_txt_bytes\": %u, \"line_bytes\": %d, \"sections\": %d, \"source_bytes\": %u, \"files\": %d,\n"
 	       " \"picture_bytes\": %u, \"picture_side\": %d, \"font_bytes\": %u, \"faces\": %d, \"faces_used\": %d,\n"
-	       " \"pack_bytes\": %u, \"pack_items\": %d, \"decoded_bytes\": %u, \"background_pictures_held\": %d, \"background_pictures\": %d,\n"
+	       " \"pack_bytes\": %u, \"pack_items\": %d, \"decoded_bytes\": %u, \"decoded_bytes_large\": %u, \"background_pictures_held\": %d, \"background_pictures\": %d,\n"
 	       " \"id\": \"1-32 of a-z 0-9 -\", \"name_columns\": 24}\n",
 	       FORMAT, MAX_TEXT, MAX_LINE, MAX_SECTIONS, MAX_SOURCE, MAX_FILES, MAX_PICTURE, TC_IMG_MAX_SIDE, MAX_FONT, MAX_FACES, THM_FACES,
-	       MAX_PACK, TP_MAX_ITEMS, MAX_DECODED, TBG_HELD, TBG_MAX_PICS);
+	       MAX_PACK, TP_MAX_ITEMS, MAX_DECODED, MAX_DECODED_LARGE, TBG_HELD, TBG_MAX_PICS);
 }
 
 int tc_reference(const char *what, const char *fmt)
