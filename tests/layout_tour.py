@@ -853,12 +853,17 @@ def _cart_cabinet_shelf(c):
             "press B\nwaittheme\nsnap home-no-picture\nquit\n")
 
 
+# The opening zoom can land with the next move's pictures not made, and that move is then drawn more coarsely: a key that
+# does nothing has the list drawn at rest, which makes them.
+MOVE_READY = "press X\nsleep 1\nwaitshelf\n"
+
+
 def cabinet_turn_scene(freeze):
     def run(c):
         cabinet_card(c, "flip", alone=True)
         c.env["PP_ABN_FREEZE"] = freeze
         return (THEME_OPEN + "press A\nwait\nwaitshelf\n" + "press RIGHT\n" * 2 + "waitshelf\npress B\nwaittheme\n"
-                "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap turn\nquit\n")
+                "press A\nwait\nwaitshelf\n" + MOVE_READY + "press RIGHT\nwaitshelf\nsnap turn\nquit\n")
     run.__doc__ = f"A move between two cabinets in Flip held at {freeze} of its time, Arcade the only system on the card."
     return run
 
