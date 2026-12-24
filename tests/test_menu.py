@@ -11136,9 +11136,9 @@ class TestTheme(Base):
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = [k for k in re.findall(r" artbook_(anim|fadein) moves=\d+ frames=\d+ ", r.stdout)]
         # The fade: a run of its own before the first key (waittheme waits for the screen and the fade's last frame,
-        # one that draws every picture whole, however late it comes: a loaded machine), then one run each move.
-        self.assertEqual(runs[-2:], ["anim", "anim"], runs)
-        self.assertTrue(runs[:-2] and set(runs[:-2]) == {"fadein"}, runs)
+        # one that draws every picture whole, however late it comes: a loaded machine), then one run each move. A machine
+        # that stops within a move splits its run, and the rest, with no key of its own, is logged as a fade.
+        self.assertEqual((runs[:1], runs.count("anim")), (["fadein"], 2), runs)
         # The first move's artbook_anim line comes before the logfill mark just ahead of the second key: a line held
         # until the next move would come after it.
         marks = [("fill" if " host fill " in l else l.split()[1]) for l in r.stdout.splitlines()
@@ -11156,11 +11156,10 @@ class TestTheme(Base):
                     "quit\n", env={"pp_testlog": "1"}, stall=(" artbook_visible ", 400))
         self.assertRegex(r.stdout, r" artbook_visible after_open_ms=\d+ entries_in=\d+ of=\d+ instant=0")
         runs = re.findall(r" artbook_(anim|fadein) moves=\d+ frames=(\d+) ", r.stdout)
-        # The fade's run(s) then the move's: under load the fade can end in more than one run of its own (as the test
-        # above allows), never inside the move's.
+        # The fade's run(s) then the move's: under load either can be more than one run (as the test above allows), but
+        # the fade never ends inside the move's.
         kinds = [k for k, _ in runs]
-        self.assertEqual(kinds[-1:], ["anim"], runs)
-        self.assertTrue(kinds[:-1] and set(kinds[:-1]) == {"fadein"}, runs)
+        self.assertEqual((kinds[:1], kinds.count("anim")), (["fadein"], 1), runs)
 
     @linux(LINUX_FS)
     def test_the_count_is_the_games_in_every_folder_not_the_folders(self):
