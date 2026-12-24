@@ -1002,6 +1002,11 @@ static void log_ra_markers(void)
 			line[300] = 0;
 			pp_log_event("game_audio", "%s", line + 9);
 		}
+		else if (!strncmp(line, "PP_FRAMES ", 10)) { /* its patch 0014, on a test boot */
+			line[strcspn(line, "\r\n")] = 0;
+			line[300] = 0;
+			pp_log_event("game_frames", "%s", line + 10);
+		}
 		else if (pp_ra_saved_line(line, saved)) {
 			atomic_store(&pp_startup.ra_saved, 1);
 			pp_log_event("ra_config_saved", "path=%s", saved);
@@ -1885,7 +1890,7 @@ static char **game_environment(void)
 #endif
 	size_t n = 0;
 	while (environ[n]) n++;
-	char **env = calloc(n + 11 + SC_ENV, sizeof *env);
+	char **env = calloc(n + 12 + SC_ENV, sizeof *env);
 	if (!env) return environ;
 	size_t k = 0;
 	for (size_t i = 0; i < n; i++) {
@@ -1901,11 +1906,12 @@ static char **game_environment(void)
 		if (!strncmp(environ[i], "PP_SWITCHER_", 12)) continue;
 		if (!strncmp(environ[i], "PP_FADE_IN_MS=", 14)) continue;
 		if (!strncmp(environ[i], "PP_FRESH_START=", 15)) continue;
-		if (!strncmp(environ[i], "PP_TURN_LOG=", 12)) continue;
+		if (!strncmp(environ[i], "PP_TURN_LOG=", 12) || !strncmp(environ[i], "PP_FRAME_LOG=", 13)) continue;
 		env[k++] = environ[i];
 	}
 	/* Test boots only: RetroArch's turn timing drains the GPU twice a frame. */
 	if (g_display && pp_display_scanout(g_display)->turn && pp_testlog) env[k++] = (char *)"PP_TURN_LOG=1";
+	if (pp_testlog) env[k++] = (char *)"PP_FRAME_LOG=1"; /* PP_FRAMES lines (log_ra_markers) */
 	if (g_fresh_start || pp_chv_game_hardcore()) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
 	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
