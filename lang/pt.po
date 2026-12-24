@@ -33,7 +33,7 @@ msgstr "%d:%02d PM"
 
 #: src/core/main.c src/features/carousel.c
 #, c-format
-msgid "Light %d"
+msgid "Brightness %d"
 msgstr "Brilho %d"
 
 #: src/core/main.c src/features/carousel.c
@@ -51,8 +51,8 @@ msgid "RetroArch settings"
 msgstr "Ajustes do RetroArch"
 
 #: src/core/main.c
-msgid "The game could not be saved. See PaperPlane/logs."
-msgstr "Não foi possível salvar o jogo. Veja PaperPlane/logs."
+msgid "Failed to save the game. See PaperPlane/logs."
+msgstr "Falha ao salvar o jogo. Veja PaperPlane/logs."
 
 #: src/core/main.c
 #, c-format
@@ -72,8 +72,8 @@ msgid "The card did not answer. Try the reset again."
 msgstr "O cartão não respondeu. Tente redefinir de novo."
 
 #: src/core/main.c
-msgid "Some of PaperPlane/retroarch could not be removed. See the log."
-msgstr "Parte de PaperPlane/retroarch não pôde ser removida. Veja o log."
+msgid "Failed to remove some files. See PaperPlane/logs."
+msgstr "Falha ao remover alguns arquivos. Veja PaperPlane/logs."
 
 #: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
@@ -126,10 +126,6 @@ msgid "Resume game"
 msgstr "Retomar jogo"
 
 #: src/core/settings.c
-msgid "Game switcher"
-msgstr "Alternador de jogos"
-
-#: src/core/settings.c
 msgid "PSP emulator"
 msgstr "Emulador de PSP"
 
@@ -142,12 +138,16 @@ msgid "Time zone"
 msgstr "Fuso horário"
 
 #: src/core/settings.c
-msgid "Show game video"
-msgstr "Mostrar vídeo do jogo"
+msgid "Show preview video"
+msgstr "Mostrar vídeo de prévia"
 
 #: src/core/settings.c
-msgid "Game video audio"
-msgstr "Áudio do vídeo do jogo"
+msgid "Play preview audio"
+msgstr "Tocar áudio da prévia"
+
+#: src/core/settings.c
+msgid "Show menu controls"
+msgstr "Mostrar controles"
 
 #: src/core/settings.c
 msgid "Theme"
@@ -198,12 +198,12 @@ msgid "Update channel"
 msgstr "Canal de atualização"
 
 #: src/core/settings.c
-msgid "Focus mode"
-msgstr "Modo foco"
+msgid "One-console mode"
+msgstr "Modo de um console"
 
 #: src/core/ui.c
-msgid "Start straight in one system's game list."
-msgstr "Comece direto na lista de jogos de um sistema."
+msgid "Start straight in one console's game list."
+msgstr "Comece direto na lista de jogos de um console."
 
 #: src/core/ui.c
 msgid "Change it any time in Settings."
@@ -548,7 +548,7 @@ msgid "Kiritimati"
 msgstr "Kiritimati"
 
 #: src/core/ui.c
-msgid "User root, password paperplane"
+msgid "Username root, password paperplane"
 msgstr "Usuário root, senha paperplane"
 
 #: src/core/ui.c
@@ -576,8 +576,32 @@ msgid "After the screensaver starts"
 msgstr "Após o protetor de tela iniciar"
 
 #: src/core/ui.c
-msgid "Volume of the screensaver's clips"
-msgstr "Volume dos clipes do protetor de tela"
+msgid "Volume of the screensaver's videos"
+msgstr "Volume dos vídeos do protetor de tela"
+
+#: src/core/ui.c
+msgid "Needs Show preview video"
+msgstr "Precisa de Mostrar vídeo de prévia"
+
+#: src/core/ui.c
+msgid "Enables the recent games menu"
+msgstr "Ativa o menu de jogos recentes"
+
+#: src/core/ui.c
+msgid "Only shows this console's games"
+msgstr "Só mostra os jogos deste console"
+
+#: src/core/ui.c
+msgid "Plays preview video when selecting games"
+msgstr "Toca o vídeo ao escolher um jogo"
+
+#: src/core/ui.c src/features/files_screen.c src/features/scraper_screen.c
+msgid "A Select    B Back"
+msgstr "A Escolher    B Voltar"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "A Open    Left/Right Change    B Back"
+msgstr "A Abrir    Esq./Dir. Alterar    B Voltar"
 
 #: src/core/ui.c
 msgid "Needs a Screensaver delay"
@@ -708,13 +732,9 @@ msgstr "Lendo o cartão..."
 msgid "No games yet."
 msgstr "Ainda não há jogos."
 
-#: src/core/ui.c
-msgid "This folder is empty."
-msgstr "Esta pasta está vazia."
-
 #: src/core/ui.c src/features/files_screen.c
-msgid "Can't open folder"
-msgstr "Não é possível abrir a pasta"
+msgid "Failed to open folder"
+msgstr "Falha ao abrir a pasta"
 
 #: src/core/ui.c
 #, c-format
@@ -893,7 +913,7 @@ msgid "A Swap    B Cancel"
 msgstr "A Trocar    B Cancelar"
 
 #: src/core/ui.c
-msgid "Leave this game?"
+msgid "Quit this game?"
 msgstr "Sair deste jogo?"
 
 #: src/core/ui.c
@@ -1015,17 +1035,13 @@ msgstr "Pareando..."
 msgid "Connecting..."
 msgstr "Conectando..."
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Connected."
-msgstr "Conectado."
-
 #: src/features/bt_screen.c
-msgid "Could not pair."
-msgstr "Não foi possível parear."
+msgid "Failed to pair"
+msgstr "Falha ao parear"
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Could not connect."
-msgstr "Não foi possível conectar."
+#: src/features/bt_screen.c src/features/update_screen.c src/features/wifi_screen.c
+msgid "Failed to connect"
+msgstr "Falha ao conectar"
 
 #: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "Connected"
@@ -1202,8 +1218,8 @@ msgid "Deselect all"
 msgstr "Desmarcar"
 
 #: src/features/files_screen.c
-msgid "Can't open Files"
-msgstr "Não é possível abrir Arquivos"
+msgid "Failed to open Files"
+msgstr "Falha ao abrir Arquivos"
 
 #: src/features/files_screen.c
 #, c-format
@@ -1390,16 +1406,8 @@ msgid "A Open    Select Mark    Y Actions    %s"
 msgstr "A Abrir    Select Marcar    Y Ações    %s"
 
 #: src/features/files_screen.c
-msgid "B Close"
-msgstr "B Fechar"
-
-#: src/features/files_screen.c
 msgid "Cancelling..."
 msgstr "Cancelando..."
-
-#: src/features/files_screen.c
-msgid "A Choose    B Close"
-msgstr "A Escolher    B Fechar"
 
 #: src/features/files_screen.c
 msgid "Link"
@@ -1772,8 +1780,8 @@ msgid "Wi-Fi not connected"
 msgstr "Wi-Fi não conectado"
 
 #: src/features/netapps_screen.c
-msgid "Can't start Tailscale"
-msgstr "Não é possível iniciar o Tailscale"
+msgid "Failed to start Tailscale"
+msgstr "Falha ao iniciar o Tailscale"
 
 #: src/features/netapps_screen.c src/features/update_screen.c
 msgid "Up to date"
@@ -1788,8 +1796,8 @@ msgid "Not connected"
 msgstr "Não conectado"
 
 #: src/features/netapps_screen.c
-msgid "Can't start Syncthing"
-msgstr "Não é possível iniciar o Syncthing"
+msgid "Failed to start Syncthing"
+msgstr "Falha ao iniciar o Syncthing"
 
 #: src/features/netapps_screen.c
 msgctxt "folder"
@@ -1834,10 +1842,6 @@ msgstr "Novo"
 #: src/features/netapps_screen.c
 msgid "Sign out of Tailscale?"
 msgstr "Sair do Tailscale?"
-
-#: src/features/netapps_screen.c src/features/xfer_screen.c
-msgid "User"
-msgstr "Usuário"
 
 #: src/features/netapps_screen.c
 #, c-format
@@ -1887,8 +1891,8 @@ msgid "A Resume    Y Restart    X Remove    B Back"
 msgstr "A Retomar    Y Reiniciar    X Remover    B Voltar"
 
 #: src/features/switcher.h
-msgid "A Continue    Y Restart    B Back"
-msgstr "A Continuar    Y Reiniciar    B Voltar"
+msgid "A Resume    Y Restart    B Back"
+msgstr "A Retomar    Y Reiniciar    B Voltar"
 
 #: src/features/switcher.h
 msgid "No recent games"
@@ -1989,10 +1993,6 @@ msgid "Installing... %d%%"
 msgstr "Instalando... %d%%"
 
 #: src/features/update_screen.c
-msgid "Restarting"
-msgstr "Reiniciando"
-
-#: src/features/update_screen.c
 #, c-format
 msgid "Updated to %s"
 msgstr "Atualizado para %s"
@@ -2010,10 +2010,6 @@ msgstr "Baixando... %d%%"
 #: src/features/update_screen.c
 msgid "Wi-Fi is off"
 msgstr "Wi-Fi desligado"
-
-#: src/features/update_screen.c
-msgid "Can't connect"
-msgstr "Não é possível conectar"
 
 #: src/features/update_screen.c
 msgid "Not enough space on GAMES"
@@ -2040,28 +2036,24 @@ msgid "It goes from the saved networks."
 msgstr "Será removida das redes salvas."
 
 #: src/features/wifi_screen.c
-msgid "Wrong password."
-msgstr "Senha incorreta."
+msgid "Wrong password"
+msgstr "Senha incorreta"
 
 #: src/features/wifi_screen.c
-msgid "Network not found."
-msgstr "Rede não encontrada."
+msgid "Network not found"
+msgstr "Rede não encontrada"
 
 #: src/features/wifi_screen.c
-msgid "No address (DHCP)."
-msgstr "Sem endereço (DHCP)."
+msgid "No address (DHCP)"
+msgstr "Sem endereço (DHCP)"
 
 #: src/features/wifi_screen.c
 msgid "The network refused the connection."
 msgstr "A rede recusou a conexão."
 
 #: src/features/wifi_screen.c
-msgid "Could not connect: no answer in time."
-msgstr "Não foi possível conectar: sem resposta a tempo."
-
-#: src/features/wifi_screen.c
-msgid "Wi-Fi is off."
-msgstr "O Wi-Fi está desligado."
+msgid "Failed to connect: no answer in time"
+msgstr "Falha ao conectar: sem resposta a tempo"
 
 #: src/features/wifi_screen.c
 msgid "The password must be 8 to 63 characters."
@@ -2092,8 +2084,8 @@ msgid "This network's security is not supported."
 msgstr "A segurança desta rede não é compatível."
 
 #: src/features/wifi_screen.c
-msgid "Wi-Fi did not turn on. See the boot log."
-msgstr "O Wi-Fi não ligou. Veja o log de inicialização."
+msgid "Wi-Fi did not turn on. See PaperPlane/logs."
+msgstr "O Wi-Fi não ligou. Veja PaperPlane/logs."
 
 #: src/features/wifi_screen.c
 msgid "Wi-Fi did not turn off."
@@ -2132,20 +2124,20 @@ msgid "Looking for networks..."
 msgstr "Procurando redes..."
 
 #: src/features/wifi_screen.c
-msgid "No networks found. X looks again."
+msgid "No networks found. X scans again."
 msgstr "Nenhuma rede encontrada. X busca de novo."
 
 #: src/features/wifi_screen.c
-msgid "Could not start ppwifi. See PaperPlane/logs."
-msgstr "O ppwifi não iniciou. Veja PaperPlane/logs."
+msgid "Failed to start ppwifi. See PaperPlane/logs."
+msgstr "Falha ao iniciar o ppwifi. Veja PaperPlane/logs."
 
 #: src/features/wifi_screen.c
 msgid "Wi-Fi error. Restart to use Wi-Fi"
 msgstr "Erro no Wi-Fi. Reinicie para usar o Wi-Fi"
 
 #: src/features/wifi_screen.c
-msgid "Already connected."
-msgstr "Já conectado."
+msgid "Already connected"
+msgstr "Já conectado"
 
 #: src/features/wifi_screen.c
 msgid "Getting an address..."
@@ -2156,15 +2148,15 @@ msgid "Forgetting..."
 msgstr "Esquecendo..."
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    Y Forget    B Back"
+msgid "A Connect    X Scan    Y Forget    B Back"
 msgstr "A Conectar    X Buscar    Y Esquecer    B Voltar"
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    B Back"
+msgid "A Connect    X Scan    B Back"
 msgstr "A Conectar    X Buscar    B Voltar"
 
 #: src/features/wifi_screen.c
-msgid "A Switch off    X Rescan    B Back"
+msgid "A Switch off    X Scan    B Back"
 msgstr "A Desligar    X Buscar    B Voltar"
 
 #: src/features/wifi_screen.c
@@ -2190,8 +2182,8 @@ msgid "Password"
 msgstr "Senha"
 
 #: src/features/xfer_screen.c
-msgid "Can't start file transfer"
-msgstr "Não é possível iniciar"
+msgid "Failed to start file transfer"
+msgstr "Falha ao iniciar"
 
 #: src/features/xfer_screen.c
 msgid "Receiving "
@@ -2320,10 +2312,6 @@ msgid "Paused (low battery)"
 msgstr "Pausado (bateria fraca)"
 
 #: src/features/scraper_screen.c
-msgid "Card full"
-msgstr "Cartão cheio"
-
-#: src/features/scraper_screen.c
 msgid "Scraper unavailable"
 msgstr "Scraper indisponível"
 
@@ -2332,7 +2320,7 @@ msgid "Update PaperPlane"
 msgstr "Atualize o PaperPlane"
 
 #: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "Wrong user name or password"
+msgid "Wrong username or password"
 msgstr "Usuário ou senha incorretos"
 
 #: src/features/scraper_screen.c
@@ -2375,8 +2363,8 @@ msgstr "Falhas: %d"
 msgid "Stop scraping?"
 msgstr "Parar o scraping?"
 
-#: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "User name"
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+msgid "Username"
 msgstr "Usuário"
 
 #: src/features/scraper_screen.c

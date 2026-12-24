@@ -821,7 +821,7 @@ class TestResumeH700(Base):
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
-        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"))
+        self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n"))
 
 
 class TestDeviceFacts(Base):
@@ -1384,7 +1384,7 @@ class TestAutoPowerOff(Sleepy):
         return read(os.path.join(self.games, "PaperPlane", "settings.txt"))
 
     def test_the_row_after_sleep_after_with_the_v4_values(self):
-        # Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep delay, Power off
+        # Volume, Brightness, Button sounds, Screensaver delay, Screensaver sound, Screen off delay, Sleep delay, Power off
         # delay: down 7.
         self.settings("sleep_poweroff_s=0\n")
         r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "snap row\npress RIGHT\nsnap five\nquit\n")
@@ -3337,7 +3337,7 @@ class TestMediaHelperSound(unittest.TestCase):
             time.sleep(0.01)
 
     def test_screensaver_clip_volume_once_and_full_size(self):
-        """The screensaver's clips (src/features/screensaver.h): volume percent of the file's sound (25: a quarter of
+        """The screensaver's videos (src/features/screensaver.h): volume percent of the file's sound (25: a quarter of
         the peak), played once to its end ("e <gen> ended", no loop), scaled to the whole screen, and the 'v' line's
         count of frames left out."""
         h = self.helper()
@@ -3581,13 +3581,13 @@ class TestMedia(Base):
         self.keep("rows2", "media-06-settings-audio-row")
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             text = fh.read()
-        self.assertIn("game_video_audio=off\n", text)  # the row after "Show game video", Right from On
+        self.assertIn("game_video_audio=off\n", text)  # the row after "Show preview video", Right from On
         self.assertIn("game_video=on\n", text)
 
     def test_row_order(self):
-        """Appearance: Theme, Background, Accent colour, Font, Text size, Show game video, Game video audio: the selection
-        on each row, read from the settings each toggles."""
-        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 5 + "press RIGHT\npress DOWN\npress RIGHT\n"
+        """Appearance: Theme, Background, Accent colour, Font, Text size, Show preview video, Play preview audio: the selection
+        on each row, read from the settings each toggles (the audio first: with the video Off it is dimmed)."""
+        r = self.mgo("waitall\npress START\npress R1\n" + "press DOWN\n" * 6 + "press RIGHT\npress UP\npress RIGHT\n"
                      "quit\n")  # the exit's save writes the file
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
@@ -4103,7 +4103,7 @@ class TestBluetooth(BtBase):
     def test_paired_tag_and_could_not_connect(self):
         """A paired controller that is not connected is tagged "Paired", also with
         only a link up and no input (a pairing's link): "Connected" only with its input. A connect that fails:
-        "Could not connect."."""
+        "Failed to connect"."""
         self.bt_files(paired=["d1"])
         r = self.bgo("waitall\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\nsnap paired\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -4300,7 +4300,7 @@ class TestBluetooth(BtBase):
 
 class TestBluetoothAudio(BtBase):
     """Bluetooth headphones and speakers (the stand-in's d5, kind=audio; FAKE_BT_AUDIO=1): listed after the controllers
-    and before the other devices, paired or not; A pairs or connects one and "Connected." comes with its stream (no
+    and before the other devices, paired or not; A pairs or connects one and "Connected" comes with its stream (no
     node to wait for); the row's value and the green icon count them. While one plays (summary audio>0 with the
     loopback's audio_card) it is the sound output (main.c sound_route): the previews and button sounds on its card,
     the speaker off, the games' PCMs pp_bt (RetroArch, PPSSPP) and pp_bt_mix (ports); its own volume level, handed to
@@ -4348,7 +4348,7 @@ class TestBluetoothAudio(BtBase):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("pair d5", self.calls(2))  # the third device: after the two controllers
         self.assertRegex(r.stdout, r"bt_screen_host .* op=1 op_state=2 .* audio=1 ")
-        self.assertNotIn("controller connected", r.stdout)  # no node, no toast: "Connected." from the stream
+        self.assertNotIn("controller connected", r.stdout)  # no node, no toast: "Connected" from the stream
         for snap, png in (("list", "bt-60-audio-list"), ("pairing", "bt-61-audio-pairing"), ("connected", "bt-62-audio-connected")):
             self.keep(snap, png)
         self.assertNotEqual(self.frame("pairing"), self.frame("connected"))
@@ -4760,7 +4760,7 @@ class TestHdmi(Sleepy):
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
     def test_focus_mode_on_the_tv(self):
-        """Settings > Focus mode on GBA with a cable in: the GBA list on the TV, B does nothing there; out again, the
+        """Settings > One-console mode on GBA with a cable in: the GBA list on the TV, B does nothing there; out again, the
         same list on the panel."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")

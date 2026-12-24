@@ -282,10 +282,11 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->foot = (struct pp_rect){ 0, h - foot_h, w, foot_h };
 	l->foot_text_y = st->foot_pad;
 	l->foot_cols = (w - 2 * st->margin) / cw;
+	l->bottom = st->no_foot ? h : l->foot.y;
 
 	/* The list: between the bars, a gap from each; as many whole rows as fit. */
 	int list_y = l->title.y + l->title.h + st->list_gap;
-	l->list = (struct pp_rect){ 0, list_y, w, l->foot.y - st->list_gap - list_y };
+	l->list = (struct pp_rect){ 0, list_y, w, l->bottom - st->list_gap - list_y };
 	l->row_h = lh + 2 * st->row_pad;
 	l->row_text_y = st->row_pad;
 	l->rows = l->list.h / l->row_h;
@@ -309,7 +310,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->split_w = l->preview.x - st->art_gap;
 
 	/* Messages: the three lines' room centred between the bars. */
-	int below_title = l->title.y + l->title.h, between = l->foot.y - below_title;
+	int below_title = l->title.y + l->title.h, between = l->bottom - below_title;
 	l->msg_line_h = l->row_h;
 	l->msg_y = below_title + (between - 3 * l->msg_line_h) / 2;
 
@@ -326,7 +327,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	 * them, from 8, 2, -2 and 4 px at 12 px spare up to 14, 6, 0 and 12 at 32; past 32 px the whole
 	 * is centred in the cell. */
 	int grid_y = l->title.y + l->title.h + st->grid_gap;
-	const int grid_w = w - st->grid_right, grid_h = l->foot.y - grid_y;
+	const int grid_w = w - st->grid_right, grid_h = l->bottom - grid_y;
 	int min_cell_w = st->grid_label_cols * cw + 2 * st->label_margin;
 	l->grid_cols = max_i(1, grid_w / min_cell_w);
 	/* Fewer than GRID_MIN_COLS columns: the labels' margin down to GRID_NARROW_LABEL_MARGIN where
@@ -375,7 +376,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	int list_end = l->list.y + l->list.h;
 	l->set.row_h = lh + st->set_row_pad;
 	l->set.text_y = (st->set_row_pad + 1) / 2;
-	l->set.hint_y = l->foot.y - st->list_gap - lh;
+	l->set.hint_y = l->bottom - st->list_gap - lh;
 	l->set.tab_y = l->title.y + l->title.h;
 	l->set.tab_text_y = st->set_tab_pad;
 	l->set.tab_h = lh + 2 * st->set_tab_pad + st->accent_h;
@@ -407,7 +408,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	int field_y = below_title + st->kb_field_dy, field_h = lh + 2 * st->kb_field_pad;
 	l->kb.text_y = st->kb_field_pad;
 	l->kb.msg_y = field_y + field_h + st->kb_msg_gap;
-	int msg_end = l->kb.msg_y + lh, keys_y = msg_end + st->kb_keys_gap, kb_room = l->foot.y - keys_y;
+	int msg_end = l->kb.msg_y + lh, keys_y = msg_end + st->kb_keys_gap, kb_room = l->bottom - keys_y;
 	int pitch = st->kb_pitch;
 	if (kb_room - (kb_rows - 1) * pitch - (pitch - kb_gap) >= st->spare_min) {
 		pitch = max_i(st->kb_pitch, min_i(st->kb_pitch_max, kb_room / (kb_rows + 1)));
@@ -429,7 +430,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->kb.pitch = pitch;
 
 	/* File transfer: the QR code at the right, xfer_qr_num / xfer_qr_den of the screen's height
-	 * and at least xfer_qr, smaller where the values would not have xfer_text_cols beside it, or
+	 * (without a footer, of one higher by it) and at least xfer_qr, smaller where the values would not have xfer_text_cols beside it, or
 	 * where it and an upload's three lines under it would not fit between the bars. The rule under
 	 * the taller of the code and the values, higher where an upload's lines would reach the footer.
 	 * Where all of it would leave spare_min or more free above the footer, it is centred between
@@ -438,7 +439,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	const struct pp_font *vf = &pp_fonts[size][st->xfer_value_title ? 1 : 0];
 	const int tw = vf->w, vh = vf->h;
 	const int xfer_upload_h = st->xfer_line_pad + lh + st->xfer_line_pad + lh + st->xfer_bar_gap + st->xfer_bar_h + st->xfer_bar_gap + lh;
-	int qr = min_i(min_i(max_i(st->xfer_qr, h * st->xfer_qr_num / st->xfer_qr_den),
+	int qr = min_i(min_i(max_i(st->xfer_qr, (l->bottom + foot_h) * st->xfer_qr_num / st->xfer_qr_den),
 	                     w - 2 * st->margin - st->xfer_qr_gap - st->xfer_text_cols * tw),
 	               between - st->xfer_qr_dy - st->xfer_rule_min - xfer_upload_h);
 	l->xfer.value_title = st->xfer_value_title;
@@ -460,7 +461,7 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 	l->xfer.qr = (struct pp_rect){ w - st->margin - qr, qr_y, qr, qr };
 	l->xfer.values_y = values_y;
 	l->xfer.text_cols = (l->xfer.qr.x - st->xfer_qr_gap - st->margin) / tw;
-	l->xfer.line_y = min_i(max_i(qr_y + qr, values_y + values_h) + st->xfer_line_gap, l->foot.y - upload_h);
+	l->xfer.line_y = min_i(max_i(qr_y + qr, values_y + values_h) + st->xfer_line_gap, l->bottom - upload_h);
 	l->xfer.msg_y = below_title + (between - th) / 2; /* a message in the title font */
 
 	/* Files: the path line under the title bar, the rows a row's pitch under it (a rule 5 px above
@@ -516,10 +517,12 @@ void pp_layout_set(int w, int h)
 	pp_layout_make(&pp_layout_style_default, w, h, &pp_layout);
 }
 
-void pp_layout_use(int step)
+void pp_layout_use(int step, int foot)
 {
+	struct pp_layout_style st = *pp_layout_style_for(step);
+	st.no_foot = !foot;
 	pp_fonts_use(step);
-	pp_layout_make(pp_layout_style_for(step), pp_layout.w, pp_layout.h, &pp_layout);
+	pp_layout_make(&st, pp_layout.w, pp_layout.h, &pp_layout);
 }
 
 const struct pp_font *pp_layout_smaller(void)
@@ -603,7 +606,7 @@ static int inside(const struct pp_rect *a, const struct pp_rect *r)
 /* r lies between the title bar and the footer. */
 static int between_bars(const struct pp_layout *l, const struct pp_rect *r)
 {
-	return r->y >= l->title.y + l->title.h && r->y + r->h <= l->foot.y;
+	return r->y >= l->title.y + l->title.h && r->y + r->h <= l->bottom;
 }
 
 int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size_t whylen)
@@ -623,7 +626,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	     "layout: the battery reaches the accent rule");
 	RULE(l->foot_text_y >= 0 && l->foot_text_y + lh <= l->foot.h, "layout: a hint line does not fit the footer");
 	/* The bars and the list apart; whole rows; room for names. */
-	RULE(l->title.y + l->title.h <= l->foot.y, "layout: the title bar and the footer overlap");
+	RULE(l->title.y + l->title.h <= l->bottom, "layout: the title bar and the footer overlap");
 	RULE(between_bars(l, &l->list), "layout: the list overlaps a bar");
 	RULE(l->rows >= 1 && l->rows * l->row_h <= l->list.h, "layout: the list's rows do not fit");
 	RULE(l->row_text_y >= 0 && l->row_text_y + lh <= l->row_h, "layout: a row's text does not fit its row");
@@ -649,7 +652,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	     "layout: a label line does not fit its cell");
 	/* The icon: a set; PP_ICON_PX, or the largest set the style allows for which two rows of cells
 	 * fit (big_icon_fits): it fits, and no bigger set does. */
-	const int grid_w = l->w - st->grid_right, grid_h = l->foot.y - l->grid.y;
+	const int grid_w = l->w - st->grid_right, grid_h = l->bottom - l->grid.y;
 	int is_set = 0;
 	for (int i = 0; i < ICON_SETS; i++) {
 		is_set |= l->icon_px == k_icon_sizes[i];
@@ -674,7 +677,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	RULE((l->grid_cols + 1) * cell_min_w > grid_w && (l->grid_rows + 1) * cell_min_h > grid_h, "grid: room for more cells");
 	RULE(grid_w - l->grid.w < l->grid_cols && grid_h - l->grid.h < l->grid_rows, "grid: room left beside or under the cells");
 	/* Messages and dialogs between the bars. */
-	RULE(l->msg_y >= l->title.y + l->title.h && l->msg_y + 2 * l->msg_line_h + lh <= l->foot.y, "layout: three message lines do not fit");
+	RULE(l->msg_y >= l->title.y + l->title.h && l->msg_y + 2 * l->msg_line_h + lh <= l->bottom, "layout: three message lines do not fit");
 	RULE(between_bars(l, &l->dialog) && l->dialog_row_y[2] + lh <= l->dialog.h, "layout: the question dialog does not fit");
 	RULE(l->dialog_row_y[0] + th <= l->dialog_row_y[1] && l->dialog_row_y[1] + lh <= l->dialog_row_y[2], "layout: the question dialog's rows overlap");
 	RULE(between_bars(l, &l->power) && l->power_row_y[0] + th <= l->power_row_y[1] && l->power_row_y[1] + lh <= l->power.h,
@@ -693,7 +696,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	     l->kb.msg_y + lh <= l->kb.keys_y, "keyboard: the field and message overlap the keys");
 	RULE(l->kb.key_text_y >= 0 && l->kb.key_text_y + lh <= l->kb.key_h && l->kb.pitch >= l->kb.key_h,
 	     "keyboard: the keys overlap");
-	RULE(l->kb.keys_y + (l->kb.rows - 1) * l->kb.pitch + l->kb.key_h <= l->foot.y,
+	RULE(l->kb.keys_y + (l->kb.rows - 1) * l->kb.pitch + l->kb.key_h <= l->bottom,
 	     "keyboard: the keys reach the footer");
 	RULE(l->kb.key_w >= l->cw + 4, "keyboard: a key is narrower than a character");
 	/* Keys no smaller than the style's, no larger than its most, the label centred, kb_keys_gap
@@ -701,7 +704,7 @@ int pp_layout_check(const struct pp_layout *l, unsigned smaller, char *why, size
 	 * is centred between the bars, the field, the message line and the keys together. */
 	const int kb_gap = st->kb_pitch - (lh + 2 * st->kb_key_pad);
 	const int kb_end = l->kb.keys_y + (l->kb.rows - 1) * l->kb.pitch + l->kb.key_h;
-	const int kb_above = l->kb.field.y - (l->title.y + l->title.h), kb_below = l->foot.y - kb_end;
+	const int kb_above = l->kb.field.y - (l->title.y + l->title.h), kb_below = l->bottom - kb_end;
 	RULE(l->kb.keys_y == l->kb.msg_y + lh + st->kb_keys_gap, "keyboard: the keys are not under the message line");
 	RULE(l->kb.key_h >= lh + 2 * st->kb_key_pad && l->kb.key_h + kb_gap <= st->kb_pitch_max && l->kb.pitch <= st->kb_pitch_max,
 	     "keyboard: keys smaller than the style's or larger than its most");
@@ -720,7 +723,7 @@ int pp_layout_check_screens(const struct pp_layout *l, unsigned screens, char *w
 	if (screens & PP_SCREEN_SETTINGS) {
 		/* Settings: rows, then the hint line above the footer; text inside a row; a value column. */
 		RULE(l->set.rows >= 5 && l->set.list_y + l->set.rows * l->set.row_h + st->set_hint_gap <= l->set.hint_y &&
-		     l->set.hint_y + lh <= l->foot.y, "Settings: the rows and the hint line do not fit above the footer");
+		     l->set.hint_y + lh <= l->bottom, "Settings: the rows and the hint line do not fit above the footer");
 		RULE(l->set.text_y >= 0 && l->set.text_y + lh <= l->set.row_h, "Settings: a row's text does not fit");
 		RULE(l->set.value_x > l->margin && l->set.value_cols >= st->set_value_min &&
 		     l->set.value_x + l->set.value_cols * l->cw <= l->w - l->margin, "Settings: no room for values");
@@ -736,13 +739,13 @@ int pp_layout_check_screens(const struct pp_layout *l, unsigned screens, char *w
 		     "File transfer: the code or the values reach the rule");
 		RULE(l->xfer.value_dy >= lh && l->xfer.row_pitch >= l->xfer.value_dy + vh && l->xfer.bar_dy >= lh &&
 		     l->xfer.size_dy >= l->xfer.bar_dy + l->xfer.bar_h, "File transfer: lines overlap");
-		RULE(l->xfer.line_y + l->xfer.upload_dy + l->xfer.size_dy + lh <= l->foot.y, "File transfer: the upload's lines reach the footer");
+		RULE(l->xfer.line_y + l->xfer.upload_dy + l->xfer.size_dy + lh <= l->bottom, "File transfer: the upload's lines reach the footer");
 		/* The code at least the style's size where the width and the height allow (its modules no
 		 * smaller than at 720x540), xfer_rule_min or more above the rule; the values level with its top
 		 * or its middle; where it would all leave spare_min or more free above the footer, it is
 		 * centred between the bars. */
 		const int upload_h = l->xfer.upload_dy + l->xfer.size_dy + lh;
-		const int between = l->foot.y - (l->title.y + l->title.h);
+		const int between = l->bottom - (l->title.y + l->title.h);
 		int qr_room = l->w - 2 * l->margin - st->xfer_qr_gap - st->xfer_text_cols * tw;
 		if (between - st->xfer_qr_dy - st->xfer_rule_min - upload_h < qr_room) qr_room = between - st->xfer_qr_dy - st->xfer_rule_min - upload_h;
 		const int values_h = 2 * l->xfer.row_pitch + l->xfer.value_dy + vh;
@@ -752,9 +755,9 @@ int pp_layout_check_screens(const struct pp_layout *l, unsigned screens, char *w
 		RULE(l->xfer.values_y == l->xfer.qr.y || (off_mid >= -2 && off_mid <= 2), "File transfer: the values are not level with the code");
 		const int xf_top = l->xfer.qr.y < l->xfer.values_y ? l->xfer.qr.y : l->xfer.values_y;
 		const int xf_above = xf_top - (l->title.y + l->title.h);
-		const int xf_below = l->foot.y - (l->xfer.line_y + l->xfer.upload_dy + l->xfer.size_dy + lh);
+		const int xf_below = l->bottom - (l->xfer.line_y + l->xfer.upload_dy + l->xfer.size_dy + lh);
 		RULE(xf_below < st->spare_min || (xf_above - xf_below <= 1 && xf_below - xf_above <= 1), "File transfer: room left under it");
-		RULE(l->xfer.msg_y >= l->title.y + l->title.h && l->xfer.msg_y + th <= l->foot.y, "File transfer: the message does not fit");
+		RULE(l->xfer.msg_y >= l->title.y + l->title.h && l->xfer.msg_y + th <= l->bottom, "File transfer: the message does not fit");
 	}
 	if (screens & PP_SCREEN_FILES) {
 		/* Files: the path line above the rule over the rows, which are whole rows above the footer;

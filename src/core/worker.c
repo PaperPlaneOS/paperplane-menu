@@ -871,7 +871,7 @@ static void *worker_main(void *arg)
 	}
 
 	/* A theme with a pack: the systems' lists wait for its home view's first pictures (pp_worker_art_in; released at
-	 * once where the home view is not the pack's own). Focus mode has no home view. */
+	 * once where the home view is not the pack's own). One-console mode has no home view. */
 	const struct pp_system *focus = pp_focus_system(&set);
 	if (!pp_theme_is_hangar(set.theme) && !focus) {
 		pthread_mutex_lock(&g_m);

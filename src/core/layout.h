@@ -31,6 +31,7 @@ struct pp_layout_style {
 	int accent_h;        /* the accent rule along the bottom of the title bar */
 	int status_icon_h;   /* the battery and Wi-Fi icons in the title bar */
 	int foot_pad;        /* above and below the footer's line */
+	int no_foot;         /* the body to the screen's bottom (pp_layout_use) */
 	int list_gap;        /* between a bar (title, footer) and the list */
 	int row_pad;         /* above and below the text of a list row */
 	int scroll_room;     /* right of a list's rows: where its scroll bar goes */
@@ -137,6 +138,8 @@ struct pp_layout {
 	struct pp_rect foot;       /* 0, h - 32, w, 32 */
 	int foot_text_y;           /* 4 */
 	int foot_cols;             /* columns between the margins: 57 at 720 */
+	int bottom;                /* where the body ends: the footer's top; without a footer the screen's bottom (foot is then
+	                              where a message goes, over the body) */
 
 	/* A list (systems, games): rows of body text with a scroll bar on the right. */
 	struct pp_rect list;       /* 0, 52, w, 452 at 540 high, 392 at 480 */
@@ -259,8 +262,9 @@ void pp_layout_make(const struct pp_layout_style *st, int w, int h, struct pp_la
 /* pp_layout from the default style (step 1) at this size. */
 void pp_layout_set(int w, int h);
 /* The fonts in force and pp_layout for this step at the screen's size (after the first frame: the
- * device's base step, Settings > Text size, Settings drawn a step smaller where it does not fit). */
-void pp_layout_use(int step);
+ * device's base step, Settings > Text size, Settings drawn a step smaller where it does not fit). foot 0: without the
+ * footer, the body as on a screen higher by it. */
+void pp_layout_use(int step, int foot);
 /* What a layout must hold at any size: every region on the screen, the bars, the list, the grid
  * and the dialogs apart where they must be, text rows inside their regions. 0, or -1 and why.
  * pp_layout_check_screens: only the regions of these screens (PP_SCREEN_*); pp_layout_check: the

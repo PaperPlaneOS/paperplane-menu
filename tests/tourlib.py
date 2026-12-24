@@ -5,7 +5,7 @@ reference) and tools/theme_preview.py (a theme's screenshots): the card and its 
 the host build and one menu process per scene (run_scene), and the frames as PNGs.
 
 A scene is a function that fills a Card and returns the menu's script (src/platform/host/input_fake.c). The settings
-below the build (FAKE_SIZE, TEXT_SIZE, LANG, FONT, TEXT_TRACE, LANG_DIR) are module state a caller sets before it runs
+below the build (FAKE_SIZE, TEXT_SIZE, LANG, FONT, MENU_CONTROLS, TEXT_TRACE, LANG_DIR) are module state a caller sets before it runs
 scenes: read them as tourlib.NAME, never through a copy made by `from tourlib import`. Run its users with python3 -I."""
 import array
 import fcntl
@@ -542,13 +542,13 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
+        general = ["volume", "brightness", "button_sounds", "screensaver", "screensaver_sound", "screen_off", "sleep_after",
                    "auto_off", "power_button",
                    "resume_game", "game_switcher", "focus", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["language", "diag_logs"] + \
                   (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
                   (["update"] if self.update_on else []) + ["about"]
-        t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio"])]
+        t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio", "menu_controls"])]
         if self.wifi_on:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
@@ -590,6 +590,10 @@ class Card:
                 with open(path) as fh:
                     old = fh.read()
             write(path, old + "power_button=ask\n")
+        if not MENU_CONTROLS:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a") as fh:
+                fh.write("menu_controls=off\n")
         for d, dirs, files in os.walk(self.games):
             for n in dirs + files:
                 p = os.path.join(d, n)
@@ -704,6 +708,7 @@ FAKE_ORIENTATION = None  # --check turned: the fake panel's "panel orientation" 
 TEXT_SIZE = "normal"  # --text: Settings > Text size, Normal (PaperPlane step) or Large (one more)
 LANG = None  # --lang: the menu's language (settings.txt language=; src/core/lang.h), the catalogues from LANG_DIR
 FONT = None  # --font: Settings > Appearance > Font (settings.txt font=; src/core/cellfont.h), its file in FONT_DIR
+MENU_CONTROLS = True  # tests/layout_compare.py --controls: Settings > Appearance > Show menu controls
 TEXT_TRACE = None  # --untranslated: each scene's drawn texts into TEXT_TRACE/<scene>.txt (src/core/draw.h pp_text_trace)
 # A stand-in /proc/meminfo for About's Memory: 212 MB used of 984 MB.
 MEMINFO = "MemTotal:        1007616 kB\nMemFree:          600000 kB\nMemAvailable:     790528 kB\n"
@@ -719,7 +724,8 @@ def base_step():
 def run_menu(argv, timeout, **kw):
     """subprocess.run(argv, capture_output=True, text=True, timeout=timeout) in a session of its own, as
     tests/test_menu.py run_menu: a stand-in RetroArch left by a timed-out scene is killed with the group."""
-    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, **kw)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                         start_new_session=True, **kw)  # replace: a log line may be cut inside a character
 
     def end_group():
         try:

@@ -35,7 +35,7 @@ void test_recent(void)
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
-	CHECK_STR(pp_setting_label(SET_GAME_SWITCHER), "Game switcher");
+	CHECK_STR(pp_setting_label(SET_GAME_SWITCHER), "Recent games");
 	CHECK_EQ(SET_GAME_SWITCHER, SET_RESUME_GAME + 1); /* the row after "Resume game" */
 	pp_setting_value(&s, SET_GAME_SWITCHER, v, sizeof v); CHECK_STR(v, "Off");
 	CHECK(pp_setting_step(&s, SET_GAME_SWITCHER, 1)); CHECK_EQ(s.game_switcher, 1);

@@ -431,7 +431,7 @@ void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 	memset(&s, 0, sizeof s);
 	s.set = set;
 	if (start_thread() < 0) {
-		pp_ui_banner(T("Can't open Files"));
+		pp_ui_banner(T("Failed to open Files"));
 		pp_log("files: cannot start the thread");
 		return;
 	}
@@ -445,6 +445,7 @@ void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 
 int pp_fsc_active(void) { return s.open; }
 int pp_fsc_busy(void) { return s.busy; }
+int pp_fsc_marked(void) { return s.nmarks; }
 
 /* "Skipped: 2 (Name taken)", or "Skipped: 2" when the reasons differ. */
 static void skipped_text(unsigned n, int why, int mixed, char *out, size_t len)
@@ -957,9 +958,10 @@ static void fmt_count(unsigned long long n, char *out, size_t len)
 	out[o] = 0;
 }
 
-/* The list's hints: with marks, something to paste, or neither. back: "B Back" or "B Close", translated. */
-static const char *list_hints(char *text, size_t len, int nmarks, int clip, const char *back)
+/* The list's hints: with marks, something to paste, or neither. */
+static const char *list_hints(char *text, size_t len, int nmarks, int clip)
 {
+	const char *back = T("B Back");
 	if (nmarks && clip)
 		snprintf(text, len, TN("%d selected    Start Paste    Y Actions    %s", "%d selected    Start Paste    Y Actions    %s",
 		                       (unsigned long)nmarks), nmarks, back);
@@ -974,12 +976,12 @@ static const char *list_hints(char *text, size_t len, int nmarks, int clip, cons
 int pp_fsc_hints_check(char *why, size_t whylen)
 {
 	/* Every line of hints on one footer line (hints.h pp_hints_fit; layout.h pp_layout_hints_fit), with 999 marks at most. */
-	static const char *const fixed[] = { N_("B Close"), N_("Cancelling..."), N_("B Cancel"), N_("A Choose    B Close") };
+	static const char *const fixed[] = { N_("B Back"), N_("Cancelling..."), N_("B Cancel"), N_("A Select    B Back") };
 	for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(fixed[i])), "Files: the hints do not fit the footer");
 	char text[160];
-	for (int k = 0; k < 8; k++)
-		PP_LAYOUT_RULE(pp_layout_hints_fit(list_hints(text, sizeof text, k & 1 ? 999 : 0, k & 2, k & 4 ? T("B Close") : T("B Back"))),
+	for (int k = 0; k < 4; k++)
+		PP_LAYOUT_RULE(pp_layout_hints_fit(list_hints(text, sizeof text, k & 1 ? 999 : 0, k & 2)),
 		               "Files: the hints do not fit the footer");
 	return 0;
 }
@@ -988,14 +990,14 @@ const char *pp_fsc_hints(void)
 {
 	static char text[160];
 	if (s.mode == M_KB) return pp_kb_hints(&s.kb);
-	if (s.mode == M_INFO) return T("B Close");
+	if (s.mode == M_INFO) return T("B Back");
 	if (s.busy) {
 		if (s.job != JOB_COPY && s.job != JOB_DELETE && s.job != JOB_BATCH) return "";
 		return s.cancel_asked ? T("Cancelling...") : T("B Cancel");
 	}
 	if (s.mode == M_CONFIRM) return "";
-	if (s.mode == M_ACTIONS) return T("A Choose    B Close");
-	return list_hints(text, sizeof text, s.nmarks, s.clip, *s.cwd ? T("B Back") : T("B Close"));
+	if (s.mode == M_ACTIONS) return T("A Select    B Back");
+	return list_hints(text, sizeof text, s.nmarks, s.clip);
 }
 
 /* A tick for a marked row: two strokes, 3 px thick, 15 wide and 11 high from 1 px below y (TICK_W, TICK_H). */
@@ -1015,6 +1017,7 @@ static void centre(const char *text, int y, pp_px c)
 static void draw_rows(void)
 {
 	char rel[REL], tag[48];
+	clamp(); /* fewer rows since the first mark brought the footer (ui.c footer_on_show) */
 	for (int r = 0; r < ROWS && s.top + r < (int)s.list.count; r++) {
 		int i = s.top + r, y = LIST_Y + r * ROW_H, sel = i == s.sel;
 		const struct pp_fo_entry *e = &s.list.e[i];
@@ -1116,7 +1119,7 @@ int pp_fsc_layout_check(char *why, size_t whylen)
 	/* The path line: the free space and 20 columns of the path beside it. */
 	snprintf(t, sizeof t, T("%s free"), "1023.9 GB");
 	PP_LAYOUT_RULE((int)pp_text_cols(t) + 2 + 20 <= TEXT_COLS, "Files: no room for the path");
-	static const char *const msgs[] = { N_("Reading..."), N_("Can't open folder"), N_("This folder is empty") };
+	static const char *const msgs[] = { N_("Reading..."), N_("Failed to open folder"), N_("This folder is empty") };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(msgs[i]), TEXT_COLS), "Files: a message does not fit");
 	/* The actions: every row in the box, every label in its column, 8 columns or more for what
@@ -1425,7 +1428,7 @@ void pp_fsc_draw(void)
 	pp_fill(TEXT_X, LIST_Y - 5, pp_screen.w - 2 * TEXT_X, 1, ROLE.line); /* the rule, as Wi-Fi's */
 	if (!s.have_list) {
 		if (s.busy && s.job == JOB_LIST) centre(T("Reading..."), LAY.files.msg_y, ROLE.text);
-		else centre(T("Can't open folder"), LAY.files.msg_y, ROLE.text);
+		else centre(T("Failed to open folder"), LAY.files.msg_y, ROLE.text);
 	} else if (!s.list.count) {
 		centre(T("This folder is empty"), LAY.files.msg_y, ROLE.text);
 	} else {

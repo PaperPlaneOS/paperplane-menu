@@ -96,7 +96,7 @@ static void clip_stats(const char *why)
 	memset(&g_clip, 0, sizeof g_clip);
 }
 
-/* The clip's loudness: the screensaver's own, else "Game video audio"'s. */
+/* The clip's loudness: the screensaver's own, else "Play preview audio"'s. */
 static int clip_volume(void) { return g_cur.saver ? g_cur.volume : g_audio_on ? 100 : 0; }
 
 static void forget_pending(void)

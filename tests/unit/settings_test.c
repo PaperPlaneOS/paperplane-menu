@@ -35,7 +35,7 @@ void test_settings(void)
 	CHECK_STR(buf, "volume=0\nbrightness=3\nscreen_off_s=60\nsleep_after_s=900\nsleep_poweroff_s=0\npower_button=off\n"
 	               "clock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\n"
 	               "background=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\n"
-	               "language=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n");
+	               "language=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n");
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
@@ -234,14 +234,23 @@ void test_settings_video(void)
 	parse(&s, "game_video=off \r\ngame_video_audio=on\r\n");
 	CHECK_EQ(s.game_video, 0); CHECK_EQ(s.game_video_audio, 1);
 	/* The page: the labels, On and Off, a press flips it. */
-	CHECK_STR(pp_setting_label(SET_GAME_VIDEO), "Show game video");
-	CHECK_STR(pp_setting_label(SET_GAME_VIDEO_AUDIO), "Game video audio");
+	CHECK_STR(pp_setting_label(SET_GAME_VIDEO), "Show preview video");
+	CHECK_STR(pp_setting_label(SET_GAME_VIDEO_AUDIO), "Play preview audio");
 	pp_settings_defaults(&s);
 	pp_setting_value(&s, SET_GAME_VIDEO, v, sizeof v); CHECK_STR(v, "On");
 	pp_setting_value(&s, SET_GAME_VIDEO_AUDIO, v, sizeof v); CHECK_STR(v, "On");
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, 1)); CHECK_EQ(s.game_video, 0);
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, -1)); CHECK_EQ(s.game_video, 1);
 	CHECK(pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1)); CHECK_EQ(s.game_video_audio, 0);
+	/* Without the video its sound is dimmed: Off, no step; its value kept for when the video is On again. */
+	CHECK(pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1));
+	CHECK(!pp_setting_locked(&s, SET_GAME_VIDEO_AUDIO));
+	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, 1));
+	CHECK(pp_setting_locked(&s, SET_GAME_VIDEO_AUDIO));
+	pp_setting_value(&s, SET_GAME_VIDEO_AUDIO, v, sizeof v); CHECK_STR(v, "Off");
+	CHECK(!pp_setting_step(&s, SET_GAME_VIDEO_AUDIO, 1)); CHECK_EQ(s.game_video_audio, 1);
+	CHECK(pp_setting_step(&s, SET_GAME_VIDEO, 1));
+	pp_setting_value(&s, SET_GAME_VIDEO_AUDIO, v, sizeof v); CHECK_STR(v, "On");
 }
 
 /* Theme, Background, Accent colour and Font: Theme by default and the first value of each; a theme's own roles and
@@ -269,7 +278,7 @@ void test_settings_view_accent(void)
 	CHECK(n > 0 && !strncmp(buf, older, strlen(older)));
 	CHECK_STR(buf + strlen(older), "theme=hangar-list\nbackground=theme\naccent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\n"
 	                               "button_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\n"
-	                               "screensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n");
+	                               "screensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n");
 	/* Theme and every preset and palette round trip, with the theme's own roles where it is not Hangar. */
 	static const char *const ids[] = { "hangar-list", "hangar-grid", "art-book-next", "pixel", "my-theme-2" };
 	for (size_t k = 0; k < sizeof ids / sizeof ids[0]; k++)
@@ -674,7 +683,7 @@ void test_settings_update_channel(void)
 }
 
 /* Settings > PSP emulator (psp_sa.h): Standalone by default and for a file without the line; the word kept through a
- * write and a read; the row after "Game switcher"; Left and Right flip it. */
+ * write and a read; the row after "Recent games"; Left and Right flip it. */
 void test_settings_psp_emulator(void)
 {
 	struct pp_settings s, t;
@@ -817,7 +826,7 @@ void test_settings_screensaver(void)
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
 }
 
-/* Settings > Focus mode: Off by default; a system's folder from the chip's list (by name, case aside), a folder the chip
+/* Settings > One-console mode: Off by default; a system's folder from the chip's list (by name, case aside), a folder the chip
  * lacks counts as Off but is kept; Left and Right round Off and every system. */
 void test_settings_focus(void)
 {
@@ -842,7 +851,7 @@ void test_settings_focus(void)
 	CHECK_STR(s.focus, "");
 	n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0 && strstr(buf, "\nfocus=off\n"));
-	CHECK_STR(pp_setting_label(SET_FOCUS), "Focus mode");
+	CHECK_STR(pp_setting_label(SET_FOCUS), "One-console mode");
 	/* Round both ways: Off, the systems in the chip's order, Off again. */
 	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].folder);
 	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, pp_systems[0].title);
@@ -861,6 +870,77 @@ void test_settings_focus(void)
 	pp_settings_defaults(&t);
 	pp_settings_parse(&t, buf, (size_t)n);
 	CHECK(!memcmp(&s, &t, sizeof s));
+}
+
+/* Show menu controls: On by default and for a file without the line; on | off; the row's text. */
+void test_settings_menu_controls(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[32];
+	pp_settings_defaults(&s);
+	parse(&s, "volume=3\nfocus=off\n");
+	CHECK_EQ(s.menu_controls, 1);
+	parse(&s, "menu_controls=no\nmenu_controls=\n"); /* not values: left as it was */
+	CHECK_EQ(s.menu_controls, 1);
+	parse(&s, "menu_controls=off \r\n");
+	CHECK_EQ(s.menu_controls, 0);
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nfocus=off\nmenu_controls=off\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	CHECK_STR(pp_setting_label(SET_MENU_CONTROLS), "Show menu controls");
+	pp_setting_value(&s, SET_MENU_CONTROLS, v, sizeof v); CHECK_STR(v, "Off");
+	CHECK(pp_setting_step(&s, SET_MENU_CONTROLS, 1)); CHECK_EQ(s.menu_controls, 1);
+	pp_setting_value(&s, SET_MENU_CONTROLS, v, sizeof v); CHECK_STR(v, "On");
+	CHECK(pp_setting_step(&s, SET_MENU_CONTROLS, -1)); CHECK_EQ(s.menu_controls, 0);
+}
+
+/* A setting's choices (the list A opens): from each, Right goes to the next and Left to the one before, by the value
+ * shown; the lists that stop at their ends do. On and Off and the numbers have none. */
+void test_settings_choices(void)
+{
+	static const enum pp_setting_id none[] = { SET_VOLUME, SET_BRIGHTNESS, SET_SCREENSAVER_SOUND, SET_RESUME_GAME, SET_GAME_SWITCHER,
+		SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_MENU_CONTROLS };
+	struct pp_settings s, t;
+	char v[96], w[96];
+	int lists = 0;
+	pp_settings_defaults(&s);
+	for (size_t i = 0; i < sizeof none / sizeof none[0]; i++) CHECK_EQ(pp_setting_choices(&s, none[i]), 0);
+	for (int k = 0; k < SET_COUNT; k++) {
+		const enum pp_setting_id id = (enum pp_setting_id)k;
+		const int n = pp_setting_choices(&s, id);
+		const int ends = id == SET_TIME_ZONE || id == SET_SCREEN_OFF || id == SET_SLEEP_AFTER || id == SET_SLEEP_POWEROFF || id == SET_SCREENSAVER;
+		if (!n) continue;
+		lists++;
+		CHECK(n >= 2);
+		for (int i = 0; i < n; i++) {
+			for (int dir = -1; dir <= 1; dir += 2) {
+				const int next = i + dir;
+				pp_settings_defaults(&s);
+				pp_setting_choose(&s, id, i);
+				CHECK_EQ(pp_setting_choice(&s, id), i);
+				if (ends && (next < 0 || next >= n)) {
+					CHECK(!pp_setting_step(&s, id, dir));
+					CHECK_EQ(pp_setting_choice(&s, id), i);
+					continue;
+				}
+				CHECK(pp_setting_step(&s, id, dir));
+				t = s;
+				pp_setting_choose(&t, id, (next + n) % n);
+				pp_setting_value(&s, id, v, sizeof v);
+				pp_setting_value(&t, id, w, sizeof w);
+				CHECK_STR(v, w);
+				CHECK(!memcmp(&s, &t, sizeof s));
+			}
+		}
+	}
+	CHECK_EQ(lists + (int)(sizeof none / sizeof none[0]), SET_COUNT);
+	/* A hand-edited time that is not a choice: the list opens beside it. */
+	pp_settings_defaults(&s);
+	parse(&s, "screen_off_s=70\n");
+	pp_setting_choose(&s, SET_SCREEN_OFF, pp_setting_choice(&s, SET_SCREEN_OFF));
+	CHECK_EQ(s.screen_off_s, 60);
 }
 
 /* Settings > Game list (flip.h): the theme's own choice until one is made (no line saved), then Shelf or Flip from

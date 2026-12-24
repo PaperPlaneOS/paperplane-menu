@@ -303,7 +303,7 @@ uint64_t pp_h700_first_frame_ms(void);
 
 /* The previews (media.h) as on the V4, with this platform's build of pp-media: it opens hw:0,0 alone and writes no
  * mixer control. Every speaker power-up waits 50 ms in the PCM's prepare (above), so the helper prepares on its own
- * sound thread (the picture never waits) and, with "Game video audio" on, the menu sends "P <gen>" when the 0.8 s wait
+ * sound thread (the picture never waits) and, with "Play preview audio" on, the menu sends "P <gen>" when the 0.8 s wait
  * before a clip starts: the helper prepares the PCM then, and closes it if no clip follows within 2 s. Like a game, the
  * helper is killed and waited for before a launch and a sleep, so the PCM is free for RetroArch's dmix; a kill during a
  * power-up takes effect when the prepare returns (up to about 50 ms, Proposed from the source).

@@ -38,6 +38,7 @@ void test_hints(void)
 	CHECK(pp_hints_word_is_button("Menu", 4, 1)); CHECK(pp_hints_word_is_button("F", 1, 1));
 	CHECK(!pp_hints_word_is_button("Menu", 4, 0)); CHECK(!pp_hints_is_button("Menu", 4));
 	CHECK(pp_hints_word_is_button("Start", 5, 0));
+	CHECK(pp_hints_word_is_button("Select", 6, 1)); CHECK(!pp_hints_word_is_button("Select", 6, 0)); /* "Select Mark", "A Select" */
 	hints_cells("Start Settings    Menu Recent", 57, c);
 	CHECK_EQ(c[18], 1); CHECK_EQ(c[21], 1); CHECK_EQ(c[23], 2);
 	hints_cells("F+Start Menu texto    F Recent", 57, c);
