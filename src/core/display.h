@@ -24,6 +24,8 @@ struct pp_display;
 struct pp_display *pp_display_open(int rot180, const char *which, char *why, size_t whylen);
 const char *pp_display_name(const struct pp_display *d);
 const struct pp_scanout *pp_display_scanout(const struct pp_display *d);
+/* Where a turned panel's angle came from, for the log: "pp_rotate" or "connector". */
+const char *pp_display_turn_from(void);
 /* KMS dumb buffer only, for the hand-over before a game. */
 struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen);
 int pp_display_is_kms(const struct pp_display *d);

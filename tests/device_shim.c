@@ -64,6 +64,16 @@ static void queue_power_wake(void)
 	close(fd);
 }
 
+/* A mode set in progress ($PP_SHIM_DIR/mode_set is there) holds the lock the card's open takes. */
+static void mode_set_wait(void)
+{
+	char path[512];
+	snprintf(path, sizeof path, "%s/mode_set", shim_dir());
+	if (access(path, F_OK) != 0) return;
+	shim_log("drm open waits\n");
+	while (access(path, F_OK) == 0) usleep(2000);
+}
+
 int __wrap_open(const char *path, int flags, ...)
 {
 	char real[512];
@@ -80,6 +90,7 @@ int __wrap_open(const char *path, int flags, ...)
 		k = K_FB;
 	} else if (!strcmp(path, "/dev/dri/card0")) {
 		if (getenv("PP_SHIM_NO_DRM")) { errno = ENOENT; return -1; }
+		mode_set_wait();
 		snprintf(real, sizeof real, "%s/card0", shim_dir());
 		use = real;
 		k = K_DRM;
@@ -384,6 +395,24 @@ static int drm_ioctl(unsigned req, void *arg)
 		return 0;
 	}
 	if (req == DRM_IOCTL_MODE_RMFB || req == DRM_IOCTL_MODE_DESTROY_DUMB) { shim_log("drm free\n"); return 0; }
+	/* PP_SHIM_ORIENTATION: the connector's "panel orientation", its one property. */
+	const char *orientation = getenv("PP_SHIM_ORIENTATION");
+	if (orientation && req == DRM_IOCTL_MODE_OBJ_GETPROPERTIES) {
+		struct drm_mode_obj_get_properties *op = arg;
+		((uint32_t *)(uintptr_t)op->props_ptr)[0] = 5;
+		((uint64_t *)(uintptr_t)op->prop_values_ptr)[0] = 1;
+		op->count_props = 1;
+		return 0;
+	}
+	if (orientation && req == DRM_IOCTL_MODE_GETPROPERTY) {
+		struct drm_mode_get_property *gp = arg;
+		struct drm_mode_property_enum *en = (void *)(uintptr_t)gp->enum_blob_ptr;
+		snprintf(gp->name, sizeof gp->name, "panel orientation");
+		en[0].value = 1;
+		snprintf(en[0].name, sizeof en[0].name, "%s", orientation);
+		gp->count_enum_blobs = 1;
+		return 0;
+	}
 	errno = EINVAL;
 	return -1;
 }

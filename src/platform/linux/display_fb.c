@@ -23,6 +23,7 @@
 #include "display.h"
 #include "drm_abi.h"
 #include "game_stop.h"
+#include "platform.h"
 #include "resume.h"
 #include "turn.h"
 #include <time.h>
@@ -72,6 +73,9 @@ static void fail(char *why, size_t len, const char *what)
 /* Decided once, by the first display opened. Turned, fb0 and the KMS mode keep the portrait memory size
  * g_turn_w x g_turn_h while pp_screen and pp_panel are the landscape screen. */
 static int g_turn = -1, g_turn_w, g_turn_h;
+static int g_turn_word; /* g_turn came from pp_rotate */
+
+const char *pp_display_turn_from(void) { return g_turn_word ? "pp_rotate" : "connector"; }
 
 /* An immutable property, so reading it needs no master. -1 when the connector's properties can't be read. */
 static int panel_orientation(int fd, uint32_t conn, char *name, size_t len)
@@ -110,19 +114,50 @@ static int panel_orientation(int fd, uint32_t conn, char *name, size_t len)
 static int kms_find(int fd, uint32_t *conn_out, uint32_t *crtc_out, struct drm_mode_modeinfo *mode_out,
                     char *why, size_t whylen);
 
-/* fb0's fd is fbdev's and has no DRM objects, so the fb0 path opens the card to read the property. The card stays
- * open for the KMS hand-over to take, because the last close of a DRM fd makes the kernel restore fbdev. */
+/* pp_rotate=90 or 270 on the kernel command line. Any other value is another mounting, or none. */
+static int word_turn(void)
+{
+	char word[8];
+	if (!pp_cmdline_word("pp_rotate", word, sizeof word)) return 0;
+	return !strcmp(word, "270") ? 270 : !strcmp(word, "90") ? 90 : 0;
+}
+
+/* The word against the connector, once the KMS path has the card open. The connector's quarter turn wins; without one
+ * the word stays, as the screen's size is already set. */
+static void check_word_turn(int fd, uint32_t conn)
+{
+	static int checked;
+	char name[PP_DRM_PROP_NAME_LEN];
+	if (checked) return;
+	checked = 1;
+	const int word = g_turn, unread = panel_orientation(fd, conn, name, sizeof name) < 0;
+	const int turn = unread ? 0 : pp_turn_for(g_turn_w, g_turn_h, name);
+	if (turn) g_turn = turn;
+	pp_log_event("panel_turn", "check=%s pp_rotate=%d connector=\"%s\" angle=%d", turn == word ? "ok" : "differs", word,
+	             unread ? strerror(errno) : name, g_turn);
+}
+
+/* Without pp_rotate the fb0 path opens the card to read the property (fb0's fd has no DRM objects), and that open waits
+ * for a mode set in progress, the panel's first one at boot. The card stays open for the KMS hand-over to take, because
+ * the last close of a DRM fd makes the kernel restore fbdev. */
 static int g_turn_fd = -1;
 static char g_turn_seen[96];
 
-/* -1 when the fb0 path can't read the property: fb0 is refused and the KMS path decides, so the menu never draws
- * with an angle it didn't read. On the KMS path an unreadable property means no turn, as in RetroArch. */
+/* The turn of a portrait panel: pp_rotate on the fb0 path, else the connector's property. -1 when the fb0 path has
+ * neither: fb0 is refused and the KMS path decides, so the menu never draws with an angle it doesn't know. On the KMS
+ * path an unreadable property means no turn, as in RetroArch. */
 static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h, char *why, size_t whylen)
 {
-	if (g_turn >= 0) return g_turn;
+	if (g_turn >= 0) {
+		if (g_turn_word && fd >= 0) check_word_turn(fd, conn);
+		return g_turn;
+	}
 	if (mem_h <= mem_w) return g_turn = 0;
 	char name[PP_DRM_PROP_NAME_LEN];
-	if (fd < 0) {
+	int turn = fd < 0 ? word_turn() : 0;
+	if (turn) {
+		g_turn_word = 1;
+	} else if (fd < 0) {
 		uint32_t crtc;
 		struct drm_mode_modeinfo mode;
 		fd = pp_drm_open_by_driver(pp_chip->kms_driver, g_turn_seen, sizeof g_turn_seen);
@@ -141,7 +176,7 @@ static int decide_turn(int fd, uint32_t conn, int mem_w, int mem_h, char *why, s
 		pp_log_event("panel_turn", "unread=\"%s\" path=kms", strerror(errno));
 		name[0] = 0;
 	}
-	g_turn = pp_turn_for(mem_w, mem_h, name);
+	g_turn = turn ? turn : pp_turn_for(mem_w, mem_h, name);
 	if (g_turn) {
 		g_turn_w = mem_w;
 		g_turn_h = mem_h;

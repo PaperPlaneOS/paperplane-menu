@@ -30,6 +30,7 @@ static uint8_t *g_panel_memory; /* survives close, as fb0 does */
 static int g_turn = -1;
 
 const char *pp_display_name(const struct pp_display *d) { return d->kms ? "fake-kms" : "fake"; }
+const char *pp_display_turn_from(void) { return "connector"; }
 const struct pp_scanout *pp_display_scanout(const struct pp_display *d) { return &d->scanout; }
 
 struct pp_display *pp_display_open(int rot180, const char *which, char *why, size_t whylen)

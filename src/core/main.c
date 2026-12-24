@@ -5259,7 +5259,8 @@ int main(void)
 	             (unsigned long long)(t_first - t_start), pp_display_name(g_display), g_rot180);
 	pp_display_snapshot(g_display, "first");
 	if (pp_display_scanout(g_display)->turn)
-		pp_log_event("panel_turn", "angle=%d screen=%dx%d", pp_display_scanout(g_display)->turn, pp_screen.w, pp_screen.h);
+		pp_log_event("panel_turn", "angle=%d screen=%dx%d from=%s", pp_display_scanout(g_display)->turn, pp_screen.w, pp_screen.h,
+		             pp_display_turn_from());
 	if (screen_given)
 		pp_log_event("screen_word", "pp_screen=%s used=%d panel=%dx%d", screen_word, screen_used, pp_panel.w, pp_panel.h);
 	/* A size no device has run (the V4's 720x540 and the RG SP's 720x480 have). */

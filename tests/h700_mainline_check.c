@@ -310,6 +310,19 @@ static struct drm_mode_modeinfo panel_mode(void)
 	snprintf(m.name, sizeof m.name, "720x480");
 	return m;
 }
+/* The panel's first mode set holds the lock that a card's open takes: while it runs, an open waits. */
+static pthread_mutex_t g_mode_set_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_mode_set_cond = PTHREAD_COND_INITIALIZER;
+static int g_mode_set_runs, g_mode_set_waiters;
+static void mode_set_wait(void)
+{
+	pthread_mutex_lock(&g_mode_set_lock);
+	g_mode_set_waiters++;
+	pthread_cond_broadcast(&g_mode_set_cond);
+	while (g_mode_set_runs) pthread_cond_wait(&g_mode_set_cond, &g_mode_set_lock);
+	g_mode_set_waiters--;
+	pthread_mutex_unlock(&g_mode_set_lock);
+}
 static int drm_card_of(int fd)
 {
 	struct stat st;
@@ -363,6 +376,7 @@ int __wrap_open(const char *path, int flags, ...)
 	if (sscanf(path, "/dev/input/event%d", &k) == 1 && k >= 0 && k < N_NODES) return node_open(k);
 	if (sscanf(path, "/dev/dri/card%d", &k) == 1) {
 		if (k < 0 || k >= g_drm_count || k >= DRM_MAX) { errno = ENOENT; return -1; }
+		mode_set_wait();
 		char tmp[] = "/tmp/h700m-drm-XXXXXX";
 		int fd = mkstemp(tmp);
 		unlink(tmp);
@@ -2411,6 +2425,137 @@ static void check_display_turned_handover(void)
 	CHECK(display_card_fds() == 0 && g_drm_bad == 0);
 }
 
+static void turn_word(const char *word)
+{
+	snprintf(g_cmdline, sizeof g_cmdline, "root=/dev/mmcblk0p2 ro frontend=paperplane pp_screen=480x640 pp_rotate=%s\n", word);
+}
+
+static void *open_kms_thread(void *why) { return pp_display_open_kms(0, why, 300); }
+
+/* The first frame, turned, while the panel's first mode set runs; the hand-over waits for it. */
+static void check_display_turned_by_word(void)
+{
+	char why[300] = "", kms_why[300] = "";
+	static pp_px frame[640 * 480];
+	portrait_rig(2);
+	turn_word("270");
+	g_mode_set_runs = 1;
+	alarm(60); /* hang guard: a card opened for the first frame waits for ever */
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "fb0") && pp_display_scanout(d)->turn == 270);
+	if (!d) return;
+	CHECK(pp_screen.w == 640 && pp_screen.h == 480 && pp_panel.w == 640 && pp_panel.h == 480);
+	CHECK(!strcmp(pp_display_turn_from(), "pp_rotate"));
+	for (int y = 0; y < 480; y++)
+		for (int x = 0; x < 640; x++) frame[y * 640 + x] = (uint32_t)(x << 12 | y);
+	pp_blit(pp_display_scanout(d), frame, 0, pp_screen.h);
+	uint32_t px = 0;
+	CHECK(pread(g_fb_fd, &px, 4, 1920 * 456 + 4 * 123) == 4 && px == (0xFF000000u | (uint32_t)((639 - 456) << 12 | 123)));
+	CHECK(g_drm_opens == 0 && g_prop_reads == 0 && display_card_fds() == 0);
+
+	pthread_t t;
+	CHECK(pthread_create(&t, NULL, open_kms_thread, kms_why) == 0);
+	pthread_mutex_lock(&g_mode_set_lock);
+	while (!g_mode_set_waiters) pthread_cond_wait(&g_mode_set_cond, &g_mode_set_lock);
+	g_mode_set_runs = 0;
+	pthread_cond_broadcast(&g_mode_set_cond);
+	pthread_mutex_unlock(&g_mode_set_lock);
+	void *opened = NULL;
+	pthread_join(t, &opened);
+	struct pp_display *k = opened;
+	g_crtc_fb = FBDEV_FB;
+	CHECK(k && pp_display_scanout(k)->turn == 270 && pp_display_scanout(k)->stride == 1920);
+	CHECK(has("panel_turn check=ok pp_rotate=270 connector=\"Left Side Up\" angle=270\n"));
+	if (k) CHECK(pp_display_take_back(k, why, sizeof why) == 0 && strstr(why, "master=ok") && strstr(why, "ok=1"));
+	pp_display_close(d);
+	CHECK(display_card_fds() == 1); /* the KMS display's: fb0's close is not the card's last */
+	pp_display_close(k);
+	CHECK(display_card_fds() == 0 && g_drm_bad == 0);
+}
+
+/* The connector has the other quarter turn: it wins from the hand-over on, and fb0 follows after that. */
+static void check_display_word_differs(void)
+{
+	char why[300] = "";
+	portrait_rig(3);
+	turn_word("270");
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && pp_display_scanout(d)->turn == 270);
+	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
+	CHECK(k && pp_display_scanout(k)->turn == 90 && pp_screen.w == 640 && pp_screen.h == 480);
+	CHECK(has("panel_turn check=differs pp_rotate=270 connector=\"Right Side Up\" angle=90\n"));
+	if (d) pp_display_close(d);
+	if (k) pp_display_close(k);
+	d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && pp_display_scanout(d)->turn == 90 && count("panel_turn check=") == 1);
+	if (d) pp_display_close(d);
+	CHECK(g_drm_bad == 0);
+}
+
+/* The connector has no quarter turn or can't be read: the word stays, as the screen has its size. */
+static void check_display_word_alone(void)
+{
+	char why[300] = "";
+	portrait_rig(0);
+	turn_word("90");
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
+	CHECK(d && k && pp_display_scanout(d)->turn == 90 && pp_display_scanout(k)->turn == 90 && pp_screen.w == 640);
+	CHECK(has("panel_turn check=differs pp_rotate=90 connector=\"Normal\" angle=90\n"));
+	if (d) pp_display_close(d);
+	if (k) pp_display_close(k);
+}
+
+static void check_display_word_unread(void)
+{
+	char why[300] = "";
+	portrait_rig(2);
+	turn_word("270");
+	g_prop_fail = 1;
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	struct pp_display *k = pp_display_open_kms(0, why, sizeof why);
+	CHECK(d && k && !strcmp(pp_display_name(d), "fb0") && pp_display_scanout(k)->turn == 270);
+	CHECK(has("panel_turn check=differs pp_rotate=270 connector=\"") && has("\" angle=270\n"));
+	if (d) pp_display_close(d);
+	if (k) pp_display_close(k);
+}
+
+/* A word that is no quarter turn is no word: the connector is read before the first frame. */
+static const char *g_other_word;
+static void check_display_other_word(void)
+{
+	char why[300] = "";
+	portrait_rig(2);
+	turn_word(g_other_word);
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && pp_display_scanout(d)->turn == 270 && g_prop_reads > 0 && !strcmp(pp_display_turn_from(), "connector"));
+	if (d) pp_display_close(d);
+	CHECK(display_card_fds() == 0 && !has("panel_turn check="));
+}
+
+/* KMS from the start (a menu restarted after the hand-over) has the card open, so the connector decides. */
+static void check_display_word_kms_first(void)
+{
+	char why[300] = "";
+	portrait_rig(2);
+	turn_word("90");
+	struct pp_display *d = pp_display_open(0, "kms", why, sizeof why);
+	CHECK(d && !strcmp(pp_display_name(d), "kms") && pp_display_scanout(d)->turn == 270);
+	CHECK(!strcmp(pp_display_turn_from(), "connector"));
+	if (d) pp_display_close(d);
+}
+
+static void check_display_word_landscape(void)
+{
+	char why[300] = "";
+	set_cards("sun4i-drm", "panfrost");
+	turn_word("270");
+	struct pp_display *d = pp_display_open(0, NULL, why, sizeof why);
+	CHECK(d && pp_display_scanout(d)->turn == 0 && pp_screen.w == 720 && pp_screen.h == 480);
+	CHECK(g_drm_opens == 0 && g_prop_reads == 0);
+	if (d) pp_display_close(d);
+}
+
 static void check_display_turn_unread(void)
 {
 	char why[300] = "";
@@ -3361,6 +3506,17 @@ int main(void)
 	CHECK(child(check_display_size_word)); /* the panel's size from the image, or the display's own */
 	CHECK(child(check_display_turned));
 	CHECK(child(check_display_turned_handover));
+	CHECK(child(check_display_turned_by_word));
+	CHECK(child(check_display_word_differs));
+	CHECK(child(check_display_word_alone));
+	CHECK(child(check_display_word_unread));
+	static const char *const other[] = { "0", "180", "27", "2700", "" };
+	for (size_t i = 0; i < sizeof other / sizeof *other; i++) {
+		g_other_word = other[i];
+		CHECK(child(check_display_other_word));
+	}
+	CHECK(child(check_display_word_kms_first));
+	CHECK(child(check_display_word_landscape));
 	CHECK(child(check_display_turn_unread));
 	CHECK(child(check_display_turn_unread_kms));
 	CHECK(child(check_display_portrait_unturned));

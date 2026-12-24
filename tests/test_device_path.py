@@ -494,6 +494,53 @@ class Device(unittest.TestCase):
         self.assertIn('video_rotation = "0"\n', runtime)
         self.assertTrue(runtime.startswith('video_refresh_rate = "'), runtime)  # the 640x480 mode's rate
 
+    # ---- a panel mounted a quarter turn: 480x640 in memory, 640x480 on screen ----
+
+    TITLE_BAR = bytes((0x2C, 0x23, 0x1C))
+
+    def start_turned(self, words, orientation):
+        with open(os.path.join(self.shim, "fb0"), "wb") as fh:
+            fh.truncate((480 * 640 * 4 + 4095) & ~4095)
+        with open(os.path.join(self.shim, "card0"), "wb") as fh:
+            fh.truncate(480 * 640 * 4)
+        with open(os.path.join(self.shim, "cmdline"), "w") as fh:
+            fh.write(f"root=/dev/mmcblk0p2 frontend=paperplane pp_screen=480x640 {words}\n")
+        self.start(PP_SHIM_PANEL="480x640", PP_SHIM_ORIENTATION=orientation)
+
+    def turned_title_bar(self, turn):
+        """Column 3, row 10 of the screen, in the turned scanout memory."""
+        x, y = (10, 639 - 3) if turn == 270 else (479 - 10, 3)
+        at = y * 1920 + x * 4
+        return self.scanout()[at:at + 3]
+
+    def test_the_list_comes_before_the_panels_first_mode_set_ends(self):
+        busy = os.path.join(self.shim, "mode_set")
+        open(busy, "w").close()
+        self.start_turned("pp_rotate=270", "Left Side Up")
+        self.wait_for("drm open waits", source=self.calls)  # the hand-over's open: the list is on fb0
+        log = self.log()
+        self.assertIn("systems_ready count=1", log)
+        self.assertIn("panel_turn angle=270 screen=640x480 from=pp_rotate", log)
+        self.assertNotIn("display_handover", log)
+        self.assertEqual(self.turned_title_bar(270), self.TITLE_BAR)
+        os.remove(busy)
+        self.wait_for("display_handover to=kms")
+        self.assertIn('panel_turn check=ok pp_rotate=270 connector="Left Side Up" angle=270', self.log())
+        self.assertEqual(self.turned_title_bar(270), self.TITLE_BAR)
+
+    def test_the_connector_corrects_a_wrong_rotate_word(self):
+        self.start_turned("pp_rotate=270", "Right Side Up")
+        self.wait_for("display_handover to=kms")
+        self.assertIn('panel_turn check=differs pp_rotate=270 connector="Right Side Up" angle=90', self.log())
+        self.assertEqual(self.turned_title_bar(90), self.TITLE_BAR)
+
+    def test_a_turned_panel_without_the_rotate_word(self):
+        self.start_turned("", "Left Side Up")
+        self.wait_for("display_handover to=kms")
+        self.assertIn("panel_turn angle=270 screen=640x480 from=connector", self.log())
+        self.assertNotIn("panel_turn check=", self.log())
+        self.assertEqual(self.turned_title_bar(270), self.TITLE_BAR)
+
     def test_screen_word_is_checked_against_the_panel(self):
         """pp_screen=640x480 on a 720x540 panel: neither fb0 nor KMS is taken (the size check stays)."""
         with open(os.path.join(self.shim, "cmdline"), "w") as fh:
