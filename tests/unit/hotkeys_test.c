@@ -127,7 +127,7 @@ void test_hotkeys(void)
 	free(t);
 	CHECK_STR(pp_hk_label(PP_HK_FF_TOGGLE), "Fast forward (toggle)");
 	CHECK_STR(pp_hk_key(PP_HK_SLOT_MINUS), "state_slot_decrease");
-	CHECK_STR(pp_hk_label(PP_HK_SWITCH), "Switch Game");
+	CHECK_STR(pp_hk_label(PP_HK_SWITCH), "Switch game");
 	CHECK_STR(pp_hk_key(PP_HK_SWITCH), "switch_game");
 	test_hotkeys_ppsspp();
 }

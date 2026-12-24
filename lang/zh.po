@@ -1617,7 +1617,7 @@ msgid "Quit game"
 msgstr "退出游戏"
 
 #: src/features/hotkeys.c
-msgid "Switch Game"
+msgid "Switch game"
 msgstr "切换游戏"
 
 #: src/features/hotkeys.c

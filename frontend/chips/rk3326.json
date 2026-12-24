@@ -54,7 +54,7 @@
     "hotkey_why": [
       "# F is the hotkey. With it held: Start back to the menu, R1 fast forward while held, L1 fast",
       "# forward on or off, L2 save state, R2 load state, Left and Right the state slot, Y the FPS, X RetroArch's",
-      "# menu (RGUI), Select the menu's Switch Game (input_switch_game_btn, which RetroArch does nothing with);",
+      "# menu (RGUI), Select the menu's Switch game (input_switch_game_btn, which RetroArch does nothing with);",
       "# Screenshot has no button. The menu's Settings > Hotkeys changes them in the saved settings",
       "# on GAMES. A device without L2 and R2 (scripts/render_frontend.py): save and load state on R1 and L1, no",
       "# fast forward."

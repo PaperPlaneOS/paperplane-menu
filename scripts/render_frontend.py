@@ -58,7 +58,7 @@ def values(chip, device=None):
 def hotkey_lines(v):
     """RetroArch's hotkeys after the hotkey button, as Settings > Hotkeys shows them (the menu's src/features/hotkeys.h):
     the buttons by name (RetroArch's l and r are L1 and R1). A device without L2 and R2: save and load state on R1 and L1
-    and no fast forward; any button a device does not have: "nul". Switch Game is the menu's own: RetroArch does nothing
+    and no fast forward; any button a device does not have: "nul". Switch game is the menu's own: RetroArch does nothing
     with its line."""
     have = {name for name, _ in v.get("buttons", [])}
     shoulders2 = {"l2", "r2"} <= have

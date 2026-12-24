@@ -40,7 +40,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Box art and video previews | Files beside the games on `GAMES` |
 | Screensaver: the games' clips full screen after a delay with no key; A plays the game shown | Settings > General |
 | Resume into game; RetroArch's menu with F+X | In a game |
-| Hotkeys: save and load state, fast forward, state slot, FPS, Switch Game | Settings > Hotkeys |
+| Hotkeys: save and load state, fast forward, state slot, FPS, Switch game | Settings > Hotkeys |
 | Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list; Fn/Menu+Select in a game |
 | PSP games in standalone PPSSPP (the default) or RetroArch | Settings > PSP emulator |
 | File manager, Wi-Fi, SSH, file transfer, time zone, input test | Settings |

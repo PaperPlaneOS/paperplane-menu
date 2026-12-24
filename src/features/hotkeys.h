@@ -14,7 +14,7 @@
  * pure; pp_hk_load and pp_hk_store do the I/O, one at a time (a lock: the worker syncs after a game). Standalone
  * PPSSPP's controls.ini has the same hotkeys (below).
  *
- * Switch Game is the menu's own (main.c quick_*: Recent games over the game), its line input_switch_game_btn in the
+ * Switch game is the menu's own (main.c quick_*: Recent games over the game), its line input_switch_game_btn in the
  * same files, so that no two hotkeys share a button and one reset puts all back. RetroArch has no such setting: it
  * does nothing with the line and keeps it in its saves. */
 #ifndef PP_HOTKEYS_H
@@ -78,7 +78,7 @@ int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned
  * combination of the device's pad, "10-<hotkey's code>:10-<button's code>" (PPSSPP's codes for SDL's buttons, its
  * axis numbers for L2 and R2; with no hotkey button, the button alone, as RetroArch's hotkeys then are). Fast forward
  * (toggle) is PPSSPP's SpeedToggle (its alternative speed, unlimited unless set), RetroArch menu its pause menu; Show
- * FPS and Switch Game have none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
+ * FPS and Switch game have none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
  * menu's to create: the PSP's buttons by their places, the left stick the analog stick, on a device with a right
  * stick that stick PPSSPP's second stick (games patched for one: the camera), then the hotkeys. The menu keeps the two
  * in step: a change on the Hotkeys tab goes to both; RetroArch's values go to PPSSPP's file when the tab is entered

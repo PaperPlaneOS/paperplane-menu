@@ -202,7 +202,7 @@ struct sw_launch {
 	int resume;                  /* A; 0 for Y */
 	const char *why;             /* why it starts from its start; NULL: from its exit save */
 };
-/* Recent games in a game (Settings > Hotkeys, Switch Game): before run_game. */
+/* Recent games in a game (Settings > Hotkeys, Switch game): before run_game. */
 static void quick_close_now(pid_t pid, uint64_t *kill_at, const char *how);
 static int quick_paused(void);
 static void quick_slept(void);
@@ -1733,8 +1733,8 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
  * (and the saved and protected settings) and before GAMES/PaperPlane/retroarch-append.cfg.
  * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
 #define RUNTIME_CFG_MAX 4096
-/* Switch Game's keys in a game (quick_*, below; hotkeys.h), looked at once a launch, three small files: the hotkey
- * button held, then Switch Game's button (Menu+Select unless changed, and when the files cannot be read). -1 when it has
+/* Switch game's keys in a game (quick_*, below; hotkeys.h), looked at once a launch, three small files: the hotkey
+ * button held, then Switch game's button (Menu+Select unless changed, and when the files cannot be read). -1 when it has
  * none (pp_hk_usable). Else 0, or 1 when the hotkey button is Menu, which no game uses. Quit game's button works in the
  * view too (BTN_NONE_: it has none). */
 static int g_quick_keys;
@@ -1836,7 +1836,7 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	if (g_tv && pp_testlog && sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
 	/* Menu held keeps the game's buttons from the game at once, not after RetroArch's 5 frames (its default, for a hotkey
-	 * button that is a game's too): Menu+Select (Switch Game) is no Select in the game. */
+	 * button that is a game's too): Menu+Select (Switch game) is no Select in the game. */
 	if (g_quick_keys > 0 && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "input_hotkey_block_delay = \"0\"\n");
 	if (n < (int)sizeof text) { /* RetroAchievements: the account and its mode (cheevos.h), run_game's pp_chv_game_prepare */
 		int k = pp_chv_game_cfg(text + n, sizeof text - (size_t)n);
@@ -2477,7 +2477,7 @@ static int switcher_exit_tick(void)
 
 static int take_battery(void);
 static void take_wifi(void);
-/* ---- Recent games in a game: Settings > Hotkeys, Switch Game, Menu+Select unless changed ("quick switch"). ----
+/* ---- Recent games in a game: Settings > Hotkeys, Switch game, Menu+Select unless changed ("quick switch"). ----
  *
  * The game is paused whole (SIGSTOP, game_stop.h) and the menu's buffer goes on a hardware plane above it, starting as
  * the very frame the game was on (display.h pp_display_cover), which then zooms out into Recent games with that game
@@ -2488,7 +2488,7 @@ static void take_wifi(void);
  * hotkey ends the game the same way, and then the menu shows.
  *
  * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for the
- * hotkey button and Switch Game's alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
+ * hotkey button and Switch game's alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
  * or resumed), with "Game switcher" off, before the game's picture is up, without KMS or a free plane, nor where one of
  * the other hotkeys has one of the two buttons (quick_keys_look).
  *
@@ -2502,7 +2502,7 @@ static struct {
 	int menu_alone;       /* Menu went down here and nothing since: its release closes */
 	int tries;            /* uncovers that failed */
 	uint64_t osd;         /* g_osd_until as last drawn: a volume or light step shows */
-	uint64_t btn_at;      /* the last press of Switch Game's button */
+	uint64_t btn_at;      /* the last press of Switch game's button */
 	enum pp_btn rep_btn;  /* a held Left or Right */
 	uint64_t rep_since, rep_next;
 	struct pp_resume_screen pic; /* the frame it was paused on */
@@ -2513,7 +2513,7 @@ static struct { int set; struct sw_launch l; } g_next;
 static int g_sw_carried;
 
 #define QUICK_STOP_MS 150     /* the pause: a frame or two where a thread sits in the kernel */
-#define QUICK_CHORD_MS 150    /* Switch Game's button may come before the hotkey button by this much */
+#define QUICK_CHORD_MS 150    /* Switch game's button may come before the hotkey button by this much */
 #define QUICK_UNCOVER_TRIES 5
 
 static int quick_paused(void) { return g_quick.view == QV_OPEN || g_quick.view == QV_BACK; }
@@ -2907,6 +2907,7 @@ static void quick_game_over(void)
 	if (!g_quick.armed) return;
 	if (quick_paused()) {
 		quick_rest();
+		pp_display_cover_let_go(g_display); /* or the game's file, still open here, keeps DRM master */
 		pp_log_event("quick_close", "ok=1 how=game_ended");
 	}
 	free((void *)g_quick.pic.px);

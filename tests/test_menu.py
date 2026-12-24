@@ -2841,7 +2841,7 @@ class TestHotkeys(Base):
         self.assertEqual(self.text(), 'input_fps_toggle_btn = "40"\ninput_state_slot_decrease_btn = "8"\n')
 
     def test_switch_game_is_a_hotkey_like_the_others(self):
-        """Switch Game, the last one: Select, F+Select in the hint; changed, swapped with another's and put back."""
+        """Switch game, the last one: Select, F+Select in the hint; changed, swapped with another's and put back."""
         row = self.TAB + "press UP\npress UP\n"
         self.go(row + "snap row\npress A\npress UP\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), 'input_switch_game_btn = "8"\n')
@@ -2892,7 +2892,7 @@ class TestRetroArchSettings(Base):
         hotkeys = {k: v for k, v in cfg.items() if k.startswith("input_") and k.endswith("_btn")
                    and not k.startswith("input_player") and k != "input_enable_hotkey_btn" and v != "nul"}
         # F held: Start, R1 fast forward (hold), L1 fast forward on or off, L2 save, R2 load, Left/Right the state slot,
-        # Y the FPS, X RetroArch's menu, Select the menu's Switch Game (Settings > Hotkeys' defaults, src/features/hotkeys.h).
+        # Y the FPS, X RetroArch's menu, Select the menu's Switch game (Settings > Hotkeys' defaults, src/features/hotkeys.h).
         self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_hold_fast_forward_btn": "5",
                                    "input_toggle_fast_forward_btn": "4", "input_save_state_btn": "6",
                                    "input_load_state_btn": "7", "input_state_slot_decrease_btn": "10",
@@ -4377,7 +4377,7 @@ class TestQuickSwitch(SwitcherBase):
         self.assertNotIn("input_hotkey_block_delay", read_cfg(runtime))
 
     def test_switch_game_on_other_buttons(self):
-        """Settings > Hotkeys' Switch Game and hotkey button as saved: those two open it, and close it again; the old ones
+        """Settings > Hotkeys' Switch game and hotkey button as saved: those two open it, and close it again; the old ones
         do nothing. Cleared: nothing opens it."""
         env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
         saved = os.path.join(self.games, "PaperPlane", "retroarch.cfg")
@@ -4462,8 +4462,10 @@ class TestQuickSwitch(SwitcherBase):
 
     def test_the_game_dies_under_it(self):
         self.zoom_card()
-        out = self.quick(self.VIEW + "ingame run pkill -KILL -f [f]ake-ra\n" + self.END)
+        kill = f"ingame run pkill -KILL -f {os.path.basename(self.tmp)}.*[f]ake-ra\n"
+        out = self.quick(self.VIEW + kill + self.END)
         self.assertIn("quick_close ok=1 how=game_ended", out)
+        self.assertNotIn("display_check path=kms retry", out)  # DRM master was free: no fall-back to fb0
         self.assertEqual(out.count("menu_back "), 1)
 
 

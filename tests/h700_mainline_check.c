@@ -1351,7 +1351,7 @@ static void check_own_pad_by_fact(void)
 	node_file(5, 0);
 }
 
-/* Recent games in a game: the game's poll set with the joypads in it (2), which wake it for Switch Game's two buttons alone; a
+/* Recent games in a game: the game's poll set with the joypads in it (2), which wake it for Switch game's two buttons alone; a
  * controller is the same by its own codes; the other nodes are never masked or grabbed. The grab waits for a joypad at
  * rest. */
 static void check_quick_switch(void)
@@ -1365,7 +1365,7 @@ static void check_quick_switch(void)
 	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 314) && !ASKED_KEY(4, 305) && !ASKED_KEY(4, 315) && !ASKED_KEY(4, 544));
 	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 314) && !ASKED_KEY(5, 305));
 	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].masks); /* Power, the jack, the volume keys, the lid */
-	/* Switch Game on Up: the device's own D-pad is keys, a controller's a hat too, that axis of it and no other. */
+	/* Switch game on Up: the device's own D-pad is keys, a controller's a hat too, that axis of it and no other. */
 	pp_input_game_watch(B_F, B_UP);
 	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 544) && !ASKED_KEY(4, 314) && !(g_ask[4].types >> EV_ABS & 1));
 	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 544) && (g_ask[5].types >> EV_ABS & 1));

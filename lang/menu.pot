@@ -1715,7 +1715,7 @@ msgid "Quit game"
 msgstr ""
 
 #: src/features/hotkeys.c
-msgid "Switch Game"
+msgid "Switch game"
 msgstr ""
 
 #: src/features/hotkeys.c

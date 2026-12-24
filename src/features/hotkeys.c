@@ -18,7 +18,7 @@
 static const char *const g_labels[PP_HK_COUNT] = {
 	N_("Hotkey button"), N_("Fast forward (hold)"), N_("Fast forward (toggle)"), N_("Save state"), N_("Load state"),
 	N_("State slot -"), N_("State slot +"), N_("Show FPS"), N_("Screenshot"), N_("RetroArch menu"), N_("Quit game"),
-	N_("Switch Game"),
+	N_("Switch game"),
 };
 static const char *const g_keys[PP_HK_COUNT] = {
 	"enable_hotkey", "hold_fast_forward", "toggle_fast_forward", "save_state", "load_state", "state_slot_decrease",
