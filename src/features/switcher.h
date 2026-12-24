@@ -59,7 +59,7 @@
 /* The texts in English (lang.h: pp_tr where drawn). */
 #define SW_TITLE N_("Recent games")
 #define SW_HINTS N_("A Resume    Y Restart    X Remove    B Back")
-#define SW_GAME_HINTS N_("A Continue    Y Restart    B Back") /* on the paused game */
+#define SW_GAME_HINTS N_("A Resume    Y Restart    B Back") /* on the paused game */
 #define SW_EMPTY N_("No recent games")
 /* The Saving label (RetroArch's Saving screen): the body font, the margin either side, SW_SAVE_PAD_Y above and below,
  * centred, SW_SAVE_GAP px above the screen's bottom. */

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "display.h"
+#include "layout.h"
 #include "resume.h"
 #include "turn.h"
 
@@ -306,4 +307,6 @@ void pp_display_snapshot(const struct pp_display *d, const char *name)
 	if (fd < 0) return;
 	if (write(fd, d->mem, (size_t)pp_screen.w * (size_t)pp_screen.h * 4) < 0) { /* test fails on the missing frame */ }
 	close(fd);
+	/* Where the title bar ends and the footer starts (the screen's height without one), for tests/layout_compare.py. */
+	pp_log_event("snap_host", "name=%s title=%d foot=%d", name, pp_layout.title.h, pp_layout.bottom);
 }

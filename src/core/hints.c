@@ -30,6 +30,7 @@ int pp_hints_is_button(const char *s, size_t n)
 
 int pp_hints_word_is_button(const char *s, size_t n, int first)
 {
+	if (!first && n == 6 && !memcmp(s, "Select", 6)) return 0; /* "A Select": what A does */
 	if (pp_hints_is_button(s, n)) return 1;
 	for (size_t i = 0; first && i < sizeof g_first_only / sizeof g_first_only[0]; i++)
 		if (strlen(g_first_only[i]) == n && !memcmp(g_first_only[i], s, n)) return 1;

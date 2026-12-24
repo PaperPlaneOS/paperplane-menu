@@ -1,0 +1,92 @@
+# What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
+# (tests/layout_compare.py --old). The next change starts this list anew.
+
+# New screens and states: a setting's choices, Choose a theme in Settings, Show menu controls
+settings-lists.*  new
+settings-themes.*  new
+settings-themes-names.*  new
+settings-no-controls.*  new
+scraper-region.*  new
+settings-locked.audio-*  new
+settings-locked.video-*  new
+settings-rows.appearance-07  new
+settings-no-wifi*.appearance-07  new
+
+# Settings: a row's name, its place, Show menu controls, the hints under the rows; "A Open" where A opens the choices
+*.settings  body,foot
+*-tabs.general  body
+*-tabs.appearance  body,foot
+*-screens.general  body
+*-screens.appearance  body,foot
+background-*.appearance  body,foot
+settings-rows.*  body,foot
+settings-no-wifi*.*  body,foot
+settings-values.*  body,foot
+settings-extremes.*  body,foot
+settings-locked.*  body,foot
+settings-wifi.*  body,foot
+accents.accent*  body,foot
+artbook-settings.*  body,foot
+pixel-settings.*  body,foot
+clock-12.*-row  body,foot
+theme-*.*  body,foot
+about.about-row  body
+about.back  body
+update.row  body
+update.back  body
+update-beta.row  body,foot
+focus-mode*.row*  body,foot
+scraper.region  foot
+
+# One-console mode's question; the first start's "A Select" with Select as what A does
+first-boot*.focus*  title,body,foot
+first-boot*.languages*  foot
+first-boot*.picker  foot
+first-boot.list  foot
+first-boot.pixel  foot
+first-boot.artbook  foot
+first-boot.power  foot
+scraper-systems.*  foot
+
+# Brightness in the title bar
+systems.light-osd  title
+switcher.f-with-volume  title
+
+# Username
+cheevos-login.*  title,body
+scraper-signin.user  title
+scraper-signin.wrong  body
+xfer-on.screen  body
+xfer-upload*.screen  body
+*-net.xfer  body
+syncthing.web  body
+
+# Files: A Select, B Back; Wi-Fi: X Scan; Recent games over a game: A Resume
+files-*.*  foot
+*-files.*  foot
+*-screens.files  foot
+power-over-screens.files  foot
+power-over-screens.wifi  foot
+*-wifi.wifi  foot
+background-*.wifi  foot
+wifi-*.*  foot
+keyboard.cancelled  foot
+switcher-game.game  foot
+
+# Failed to ..., Not enough space, the statuses without a full stop, "Quit this game?"
+no-card.systems  body
+games.empty  body
+pixel-shelf.empty-folder  body
+games-unreadable.cannot-open  body
+files-unreadable.cannot-open  body
+wifi-*.screen  body
+wifi-connected.already  body
+wifi-none-found.rescanned  body
+wifi-off.x-off  body
+wifi-on-timeout.gave-up  body
+wifi-no-ppwifi.cannot-start  body
+xfer-failed.screen  body
+update-online-connect.screen  body
+update-install.restart  body
+scraper-error.screen  body
+switcher-game.game-ask  body

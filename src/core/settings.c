@@ -53,6 +53,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->resume_game = 1;
 	s->game_switcher = 1;
 	s->button_sounds = 1;
+	s->menu_controls = 1;
 	s->psp_emulator = PSP_STANDALONE;
 	s->diag_choice = -1;
 	s->language = PP_LANG_EN;
@@ -243,6 +244,9 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "button_sounds")) {
 		int b = on_off(v);
 		if (b >= 0) s->button_sounds = b;
+	} else if (!strcmp(k, "menu_controls")) {
+		int b = on_off(v);
+		if (b >= 0) s->menu_controls = b;
 	} else if (!strcmp(k, "diag_logs")) {
 		int b = on_off(v);
 		if (b >= 0) s->diag_choice = b;
@@ -311,7 +315,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
 		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%slanguage=%s\nscreensaver_s=%d\n"
-		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\nfocus=%s\n",
+		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\nfocus=%s\nmenu_controls=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
 		pp_zones[s->time_zone >= 0 && s->time_zone < pp_zone_count ? s->time_zone : pp_zone_utc()].id, s->game_video ? "on" : "off", s->game_video_audio ? "on" : "off",
@@ -325,7 +329,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
 		s->screensaver_sound, s->game_list >= 0 ? "game_list=" : "", s->game_list < 0 ? "" : s->game_list == PP_GAME_LIST_FLIP ? "flip" : "shelf",
 		s->game_list >= 0 ? "\n" : "", s->bt_volume,
-		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable", s->focus[0] ? s->focus : "off");
+		s->update_channel == PP_UPDATE_BETA ? "beta" : "stable", s->focus[0] ? s->focus : "off", s->menu_controls ? "on" : "off");
 	if (n < 0 || (size_t)n >= len) return -1;
 	/* The theme's own roles and body font, once known, for a theme other than Hangar. */
 	if (!pp_theme_is_hangar(s->theme) && s->theme_roles_ok) {
@@ -347,10 +351,10 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Volume"), N_("Brightness"), N_("Screen off delay"), N_("Sleep delay"), N_("Power off delay"),
 		N_("Power button (hold)"),
 		/* Resume into game (resume.h). */
-		N_("Resume game"), N_("Game switcher"),
+		N_("Resume game"), N_("Recent games"),
 		N_("PSP emulator"),
 		N_("Clock"), N_("Time zone"),
-		N_("Show game video"), N_("Game video audio"),
+		N_("Show preview video"), N_("Play preview audio"),
 		N_("Theme"), N_("Background"), N_("Accent colour"), N_("Font"),
 		N_("Text size"),
 		N_("Button sounds"),
@@ -359,7 +363,8 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Screensaver sound"), N_("Screensaver delay"),
 		N_("Game list"),
 		N_("Update channel"),
-		N_("Focus mode"),
+		N_("One-console mode"),
+		N_("Show menu controls"),
 	};
 	return id < SET_COUNT ? pp_tr(labels[id]) : "";
 }
@@ -473,6 +478,7 @@ int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id)
 	switch (id) {
 	case SET_SLEEP_AFTER: return s->screen_off_s == 0;
 	case SET_SCREENSAVER_SOUND: return s->screensaver_s == 0;
+	case SET_GAME_VIDEO_AUDIO: return !s->game_video;
 	default: return 0;
 	}
 }
@@ -483,7 +489,7 @@ void pp_settings_volume_bt(int bt) { g_volume_bt = bt != 0; }
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len)
 {
 	if (pp_setting_locked(s, id)) {
-		snprintf(out, len, "%s", id == SET_SCREENSAVER_SOUND ? T("Off") : T("Never"));
+		snprintf(out, len, "%s", id == SET_SLEEP_AFTER ? T("Never") : T("Off"));
 		return;
 	}
 	switch (id) {
@@ -519,6 +525,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_UPDATE_CHANNEL: snprintf(out, len, "%s", s->update_channel == PP_UPDATE_BETA ? T("Beta") : T("Stable")); break;
 	case SET_GAME_VIDEO: snprintf(out, len, "%s", s->game_video ? T("On") : T("Off")); break;
 	case SET_GAME_VIDEO_AUDIO: snprintf(out, len, "%s", s->game_video_audio ? T("On") : T("Off")); break;
+	case SET_MENU_CONTROLS: snprintf(out, len, "%s", s->menu_controls ? T("On") : T("Off")); break;
 	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
 	case SET_GAME_LIST: snprintf(out, len, "%s", pp_settings_flip(s, s->theme_flip) ? T("Flip") : T("Shelf")); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
@@ -577,71 +584,102 @@ static int step_range(int *v, int lo, int hi, int by, int dir)
 	return 1;
 }
 
-/* Round a list of Theme (PP_SET_THEME) then n values, both ways. */
-static int step_theme_or(int *v, int n, int dir)
+/* The times a delay offers, in Left and Right's order, *n of them, and where its value is; NULL for any other setting. */
+static const int *delay_steps(struct pp_settings *s, enum pp_setting_id id, int **v, int *n)
 {
-	int at = *v >= 0 && *v < n ? *v + 1 : 0; /* Theme first */
-	at = ((at + (dir > 0 ? 1 : -1)) % (n + 1) + n + 1) % (n + 1);
-	*v = at ? at - 1 : PP_SET_THEME;
-	return 1;
+	switch (id) {
+	case SET_SCREEN_OFF: *v = &s->screen_off_s; *n = NSTEPS(g_screen_steps); return g_screen_steps;
+	case SET_SLEEP_AFTER: *v = &s->sleep_after_s; *n = NSTEPS(g_sleep_steps); return g_sleep_steps;
+	case SET_SLEEP_POWEROFF: *v = &s->sleep_poweroff_s; *n = NSTEPS(g_sleep_poweroff_steps); return g_sleep_poweroff_steps;
+	case SET_SCREENSAVER: *v = &s->screensaver_s; *n = NSTEPS(g_screensaver_steps); return g_screensaver_steps;
+	default: return NULL;
+	}
+}
+
+/* Where a setting kept as one of *n numbers in a row is, the first of them *first; NULL for any other. */
+static int *word_of(struct pp_settings *s, enum pp_setting_id id, int *n, int *first)
+{
+	*n = 2;
+	*first = 0;
+	switch (id) {
+	case SET_POWER_BUTTON: return &s->power_button;
+	case SET_PSP_EMULATOR: return &s->psp_emulator;
+	case SET_UPDATE_CHANNEL: return &s->update_channel;
+	case SET_TEXT_SIZE: return &s->text_size;
+	case SET_CLOCK: *n = 3; return &s->clock;
+	case SET_LANGUAGE: *n = PP_LANG_COUNT; return &s->language;
+	case SET_TIME_ZONE: *n = pp_zone_count; return &s->time_zone; /* west to east */
+	default: *first = PP_SET_THEME; /* Theme, then the others */
+	}
+	switch (id) {
+	case SET_BACKGROUND: *n = PP_BG_COUNT + 1; return &s->background;
+	case SET_ACCENT: *n = PP_ACCENT_COUNT + 1; return &s->accent;
+	case SET_FONT: *n = PP_FONT_COUNT + 1; return &s->font;
+	default: return NULL;
+	}
+}
+
+int pp_setting_choices(const struct pp_settings *s, enum pp_setting_id id)
+{
+	int n, first, *v;
+	if (id == SET_THEME) return pp_theme_count();
+	if (id == SET_GAME_LIST) return 2;
+	if (id == SET_FOCUS) return pp_system_count + 1;
+	return delay_steps((struct pp_settings *)s, id, &v, &n) || word_of((struct pp_settings *)s, id, &n, &first) ? n : 0;
+}
+
+int pp_setting_choice(const struct pp_settings *s, enum pp_setting_id id)
+{
+	int n, first, at = 0, *v;
+	const int *steps = delay_steps((struct pp_settings *)s, id, &v, &n);
+	if (steps) {
+		for (int i = 0; i < n; i++)
+			if (steps[i] == *v || (steps[i] && steps[i] < *v)) at = i;
+		return at;
+	}
+	if ((v = word_of((struct pp_settings *)s, id, &n, &first))) return *v >= first && *v < first + n ? *v - first : 0;
+	if (id == SET_GAME_LIST) return pp_settings_flip(s, s->theme_flip) ? PP_GAME_LIST_FLIP : PP_GAME_LIST_SHELF;
+	if (id == SET_FOCUS) {
+		const struct pp_system *sys = pp_focus_system(s);
+		return sys ? (int)(sys - pp_systems) + 1 : 0;
+	}
+	for (int i = 0; id == SET_THEME && i < pp_theme_count(); i++)
+		if (!strcmp(pp_theme_at(i), pp_theme_shown(s))) at = i;
+	return at;
+}
+
+void pp_setting_choose(struct pp_settings *s, enum pp_setting_id id, int i)
+{
+	int n, first, *v;
+	const int *steps = delay_steps(s, id, &v, &n);
+	if (steps) *v = steps[i];
+	else if ((v = word_of(s, id, &n, &first))) *v = first + i;
+	else if (id == SET_GAME_LIST) s->game_list = i;
+	else if (id == SET_FOCUS) pp_settings_set_focus(s, i ? pp_systems[i - 1].folder : "");
+	else if (id == SET_THEME) pp_settings_set_theme(s, pp_theme_at(i));
 }
 
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir)
 {
+	int n, *v;
 	if (pp_setting_locked(s, id)) return 0;
+	const int *steps = delay_steps(s, id, &v, &n);
+	if (steps) return step_list(v, steps, n, id == SET_SCREEN_OFF ? 0 : -1, dir); /* its Never last, the others' 0 first */
 	switch (id) {
 	case SET_VOLUME: return step_range(g_volume_bt ? &s->bt_volume : &s->volume, 0, PP_VOLUME_MAX, 1, dir);
 	case SET_BRIGHTNESS: return step_range(&s->brightness, 1, PP_BRIGHTNESS_MAX, 1, dir);
-	case SET_SCREEN_OFF: return step_list(&s->screen_off_s, g_screen_steps, NSTEPS(g_screen_steps), 0, dir);
-	case SET_SLEEP_AFTER:
-		return step_list(&s->sleep_after_s, g_sleep_steps, NSTEPS(g_sleep_steps), -1, dir);
-	case SET_SLEEP_POWEROFF:
-		/* Never (0) first: no value sorts after the rest. */
-		return step_list(&s->sleep_poweroff_s, g_sleep_poweroff_steps, NSTEPS(g_sleep_poweroff_steps), -1, dir);
-	case SET_POWER_BUTTON: {
-		int n = s->power_button == PWR_ASK ? PWR_OFF_NOW : PWR_ASK;
-		s->power_button = n;
-		return 1;
-	}
-	case SET_CLOCK: s->clock = (s->clock + (dir > 0 ? 1 : 2)) % 3; return 1;
+	case SET_SCREENSAVER_SOUND: return step_range(&s->screensaver_sound, 0, PP_SAVER_SOUND_MAX, 1, dir);
+	case SET_TIME_ZONE: return step_range(&s->time_zone, 0, pp_zone_count - 1, 1, dir); /* stops at the ends */
 	case SET_RESUME_GAME: s->resume_game = !s->resume_game; return 1;
 	case SET_GAME_SWITCHER: s->game_switcher = !s->game_switcher; return 1;
-	case SET_PSP_EMULATOR: s->psp_emulator = s->psp_emulator == PSP_STANDALONE ? PSP_RETROARCH : PSP_STANDALONE; return 1;
 	case SET_BUTTON_SOUNDS: s->button_sounds = !s->button_sounds; return 1;
-	case SET_SCREENSAVER_SOUND: return step_range(&s->screensaver_sound, 0, PP_SAVER_SOUND_MAX, 1, dir);
-	case SET_SCREENSAVER: /* Off (0) first, as Power off delay's Never */
-		return step_list(&s->screensaver_s, g_screensaver_steps, NSTEPS(g_screensaver_steps), -1, dir);
 	case SET_DIAG_LOGS: s->diag_choice = !pp_settings_diag_on(s); return 1; /* the opposite of what is shown */
-	case SET_UPDATE_CHANNEL:
-		s->update_channel = s->update_channel == PP_UPDATE_BETA ? PP_UPDATE_STABLE : PP_UPDATE_BETA;
-		return 1;
 	case SET_GAME_VIDEO: s->game_video = !s->game_video; return 1;
 	case SET_GAME_VIDEO_AUDIO: s->game_video_audio = !s->game_video_audio; return 1;
-	case SET_THEME: { /* round the themes offered, both ways, from the one in force */
-		const int n = pp_theme_count();
-		const char *shown = pp_theme_shown(s);
-		int at = 0;
-		for (int i = 0; i < n; i++)
-			if (!strcmp(pp_theme_at(i), shown)) at = i;
-		pp_settings_set_theme(s, pp_theme_at(((at + (dir > 0 ? 1 : -1)) % n + n) % n));
-		return 1;
-	}
-	case SET_TEXT_SIZE: s->text_size = !s->text_size; return 1;
-	case SET_GAME_LIST: s->game_list = pp_settings_flip(s, s->theme_flip) ? PP_GAME_LIST_SHELF : PP_GAME_LIST_FLIP; return 1;
-	case SET_FONT: return step_theme_or(&s->font, PP_FONT_COUNT, dir); /* Theme, then the fonts, round */
-	case SET_LANGUAGE: /* round the languages, both ways */
-		s->language = ((s->language + (dir > 0 ? 1 : -1)) % PP_LANG_COUNT + PP_LANG_COUNT) % PP_LANG_COUNT;
-		return 1;
-	case SET_BACKGROUND: return step_theme_or(&s->background, PP_BG_COUNT, dir); /* Theme, then the palettes, round */
-	case SET_ACCENT: return step_theme_or(&s->accent, PP_ACCENT_COUNT, dir); /* Theme, then the presets, round */
-	case SET_TIME_ZONE: return step_range(&s->time_zone, 0, pp_zone_count - 1, 1, dir); /* west to east */
-	case SET_FOCUS: { /* Off (-1), then the chip's systems, round */
-		const struct pp_system *sys = pp_focus_system(s);
-		int at = sys ? (int)(sys - pp_systems) : -1;
-		at = ((at + 1 + (dir > 0 ? 1 : -1)) % (pp_system_count + 1) + pp_system_count + 1) % (pp_system_count + 1) - 1;
-		pp_settings_set_focus(s, at < 0 ? "" : pp_systems[at].folder);
-		return 1;
-	}
-	default: return 0;
+	case SET_MENU_CONTROLS: s->menu_controls = !s->menu_controls; return 1;
+	default: /* round the choices, both ways */
+		n = pp_setting_choices(s, id);
+		if (n) pp_setting_choose(s, id, ((pp_setting_choice(s, id) + (dir > 0 ? 1 : -1)) % n + n) % n);
+		return n > 0;
 	}
 }

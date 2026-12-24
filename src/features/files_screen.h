@@ -33,6 +33,8 @@ int pp_fsc_poll(uint64_t now);
 int pp_fsc_timeout(uint64_t now);
 /* An operation is running. */
 int pp_fsc_busy(void);
+/* How many items are marked. */
+int pp_fsc_marked(void);
 /* The menu is ending: cancel what runs, and wait up to timeout_ms for it to stop and remove
  * its partial file. Logged as files_abort. */
 void pp_fsc_abort(int timeout_ms);

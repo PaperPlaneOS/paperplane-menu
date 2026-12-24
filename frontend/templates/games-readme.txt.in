@@ -45,7 +45,7 @@ Box art and preview clips, optional, in the game's own folder:
   Hidden folders also work, used when these have nothing: .media/<game>.png, .videos/<game>.mp4
   Pictures: PNG or JPEG, about @boxart_size@ is ideal, at most 1000 x 1000 or so.
   Clips: MP4, H.264 video, 320 x 240 is ideal (480 x 360 at most), 30 fps or less, AAC sound.
-  Settings: "Show game video" (on), "Game video audio" (on).
+  Settings: "Show preview video" (on), "Play preview audio" (on).
 
 Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like the system's
               (Bios/PS/, Bios/SEGACD/, ...), which is used instead when it exists.
@@ -83,7 +83,7 @@ PaperPlane/recent/                   Recent games: the list and each game's last
 Buttons in the menu:
   A open or play, B back, L/R a page, L2/R2 next letter. Start: Settings.
   Volume keys: volume. @hotkey_name@ with the volume keys: brightness.
-  @hotkey_name@ alone: Recent games (Settings, Game switcher).
+  @hotkey_name@ alone: Recent games (Settings, Recent games).
   Tap Power: sleep. Press Power again to wake.
 @lid_menu@
   Hold Power for a second: power off (Settings can make it ask first).

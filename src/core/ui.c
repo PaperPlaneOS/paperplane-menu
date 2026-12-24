@@ -116,7 +116,7 @@
 #define ROW_BT       (SET_COUNT + 9)
 /* Its hint: the login (PaperPlane's default), with the address once Wi-Fi
  * has one. */
-#define SSH_HINT     N_("User root, password paperplane")
+#define SSH_HINT     N_("Username root, password paperplane")
 /* "Resume game"'s hint: the shorter wording, one text everywhere. The longer one, "On reboot resume directly
  * into the game running on shutdown." (61 columns), fits no hint line the layout rules check below 854 wide;
  * this one fits every size and text size they check (46 columns at most fit at 640x480). */
@@ -128,8 +128,13 @@
 #define HINT_NEEDS_SCREEN_OFF N_("Needs a Screen off delay")
 #define HINT_FROM_SLEEP       N_("After the device goes to sleep")
 #define HINT_FROM_SAVER       N_("After the screensaver starts")
-#define HINT_SAVER_SOUND      N_("Volume of the screensaver's clips")
+#define HINT_SAVER_SOUND      N_("Volume of the screensaver's videos")
 #define HINT_NEEDS_SAVER      N_("Needs a Screensaver delay")
+#define HINT_NEEDS_VIDEO      N_("Needs Show preview video")
+/* What a row does, where its name alone may not say. */
+#define HINT_RECENT           N_("Enables the recent games menu")
+#define HINT_ONE_CONSOLE      N_("Only shows this console's games")
+#define HINT_VIDEO            N_("Plays preview video when selecting games")
 /* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it
  * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
  * (looked at when Settings opens). */
@@ -153,12 +158,15 @@
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
  * text menu (F+Start). */
-#define TXT_CANNOT_READ "Cannot read the GAMES partition."
+#define TXT_CANNOT_READ "Failed to read the GAMES partition."
 #define TXT_NO_GAMES_2 N_("Copy them to the folders in Roms on GAMES.")
 #define TXT_NO_GAMES_3 N_("README.txt on GAMES lists the folders.")
 /* The first start's language list and theme picker: their title and footer. */
 #define PICK_TITLE N_("Choose a theme")
 #define PICK_HINTS N_("A Select")
+/* The same opened from Settings, and a setting's choices; and the footer of a row A opens them from. */
+#define CHOICE_HINTS N_("A Select    B Back")
+#define CHOICE_ROW_HINTS N_("A Open    Left/Right Change    B Back")
 /* The home footers: the systems page's, and with no systems (no games, no card) the one with Start alone, with the
  * text menu's hint only on a device whose F+Start opens it (its fact PP_CAP_TEXT_MENU, device_facts.h; never on the
  * first frame, whose footer is empty). Each ends with Recent games' button (home_hints). */
@@ -266,7 +274,8 @@ static int layout_check(char *why, size_t whylen)
 	 * where not, in the smaller font: layout.h pp_layout_hints_fit). */
 	static const char *const hints[] = { LIST_HINTS, PORTS_LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
 	                                     N_("A Change    X Clear    B Back"), N_("A Change    B Back"),
-	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS };
+	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS, CHOICE_HINTS,
+	                                     CHOICE_ROW_HINTS };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(hints[i])), "the hints do not fit the footer");
 	/* The home footers with Recent games' hint, as home_hints makes them. */
@@ -278,7 +287,7 @@ static int layout_check(char *why, size_t whylen)
 	}
 	/* The messages in the middle of the screen (the card's errors stay English: they show before the settings). */
 	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3,
-	                                    N_("This folder is empty."), N_("Can't open folder"), N_("Reading... %u"),
+	                                    N_("This folder is empty"), N_("Failed to open folder"), N_("Reading... %u"),
 	                                    N_("Restarting..."), N_("Powering off..."), N_("Starting"), N_("Resuming"),
 	                                    N_("Installing PortMaster...") };
 	PP_LAYOUT_RULE(line_fits(TXT_CANNOT_READ, LAY.w - 2 * TEXT_X) && line_fits("Check the card on a computer.", LAY.w - 2 * TEXT_X),
@@ -369,7 +378,7 @@ static int settings_check(char *why, size_t whylen)
 	const char *hk_titles[] = { pp_hk_label(PP_HK_FF_TOGGLE), in_use, T("Reset hotkeys?") };
 	const char *hk_lines[] = { T("Press a button"), used_by, T("All hotkeys go back to their defaults.") };
 	const char *hk_hints[] = { T("B Cancel"), T("A Swap    B Cancel"), T("A Yes     B No") };
-	PP_LAYOUT_RULE(title_fits(T("Leave this game?"), LAY.dialog.w - 32) && line_fits(T("Unsaved progress will be lost."), LAY.dialog.w - 32),
+	PP_LAYOUT_RULE(title_fits(T("Quit this game?"), LAY.dialog.w - 32) && line_fits(T("Unsaved progress will be lost."), LAY.dialog.w - 32),
 	               "Recent games: its question does not fit");
 	for (size_t i = 0; i < 3; i++)
 		PP_LAYOUT_RULE(title_fits(hk_titles[i], LAY.dialog.w - 32) && line_fits(hk_lines[i], LAY.dialog.w - 32) &&
@@ -449,6 +458,10 @@ static int settings_check(char *why, size_t whylen)
 	PP_LAYOUT_RULE(LAY.lh <= (HINT_COLS - 1) * BODY_CW, "Settings: the info icon reaches its hint");
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
+	/* These in the smaller font where they need it (draw_settings), rather than all of Settings a step smaller. */
+	static const char *const what[] = { HINT_RECENT, HINT_ONE_CONSOLE, HINT_VIDEO, HINT_NEEDS_VIDEO };
+	for (size_t i = 0; i < sizeof what / sizeof what[0]; i++)
+		PP_LAYOUT_RULE(line_fits(pp_tr(what[i]), (FOOT_COLS - HINT_COLS) * BODY_CW), "Settings: a hint does not fit its line");
 	/* the address alone where the full hint does not fit (Large text) */
 	PP_LAYOUT_RULE(pp_layout_cols_fit("root@255.255.255.255", FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
 	return 0;
@@ -466,7 +479,7 @@ static int about_check(char *why, size_t whylen)
 	char mem[96];
 	snprintf(mem, sizeof mem, T("%lld MB used of %lld MB"), 99999LL, 99999LL);
 	PP_LAYOUT_RULE(cols >= 20 && pp_layout_cols_fit(mem, cols) && pp_layout_cols_fit(T("Unknown"), cols), "About: no room for the values");
-	PP_LAYOUT_RULE(LAY.list.y + (ABOUT_ROWS + 3) * LAY.lh + (ABOUT_ROWS - 1) * LAY.set.about_gap <= LAY.foot.y,
+	PP_LAYOUT_RULE(LAY.list.y + (ABOUT_ROWS + 3) * LAY.lh + (ABOUT_ROWS - 1) * LAY.set.about_gap <= LAY.bottom,
 	               "About: its rows do not fit above the footer");
 	return pp_layout_hints_fit(T("B Back")) ? 0 : -1;
 }
@@ -494,7 +507,7 @@ static int carousel_check(char *why, size_t whylen)
 }
 
 static int picker_check(char *why, size_t whylen); /* the first start's theme picker */
-static int focuspick_check(char *why, size_t whylen); /* and its Focus mode question */
+static int focuspick_check(char *why, size_t whylen); /* and its One-console mode question */
 static unsigned g_check_smaller; /* pp_ui_layout_check: Settings drawn a step smaller, not checked in this layout */
 static int description_check(char *why, size_t whylen) { return pp_layout_check(&pp_layout, g_check_smaller, why, whylen); }
 
@@ -521,6 +534,26 @@ static int update_check(char *why, size_t whylen)
 	return pp_layout_check_screens(&pp_layout, PP_SCREEN_XFER, why, whylen) || pp_usc_layout_check(why, whylen) ? -1 : 0;
 }
 
+/* A setting's choices, full screen: every one of them whole. */
+static int choices_check(char *why, size_t whylen)
+{
+	struct pp_settings probe;
+	pp_settings_defaults(&probe);
+	for (int id = 0; id < SET_COUNT; id++) {
+		const int n = id == SET_THEME ? 0 : pp_setting_choices(&probe, (enum pp_setting_id)id); /* a community theme's name is its author's */
+		const char *title = pp_setting_label((enum pp_setting_id)id); /* draw_title_bar: in the body font below at the least */
+		PP_LAYOUT_RULE(!n || title_fits(title, title_room()) || (int)pp_text_cols(title) * pp_layout_smaller()->w <= title_room(),
+		               "A setting's choices: the title does not fit");
+		for (int i = 0; i < n; i++) {
+			char v[96];
+			pp_setting_choose(&probe, (enum pp_setting_id)id, i);
+			pp_setting_value(&probe, (enum pp_setting_id)id, v, sizeof v);
+			PP_LAYOUT_RULE(pp_layout_cols_fit(v, LIST_COLS), "A setting's choices: one is wider than the list");
+		}
+	}
+	return 0;
+}
+
 /* Host tests: the layout at the devices' two sizes (the V4's 720x540, the RG SP's 720x480) and at
  * other sizes, whatever the platform, at each step a device of that size would use: its base step
  * (Settings > Text size's Normal: step 1, or step 2 at 960 wide and more, as the host's references
@@ -534,7 +567,7 @@ static int layout_check_language(const char *lang)
 	static const struct pp_screen sizes[] = { { 720, 540 }, { 720, 480 }, { 640, 480 }, { 720, 720 },
 	                                          { 854, 480 }, { 960, 720 }, { 1024, 768 }, { 1280, 720 } };
 	static int (*const checks[])(char *, size_t) = {
-		description_check, layout_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
+		description_check, layout_check, choices_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
 		pp_bsc_layout_check, picker_check, focuspick_check, pp_nsc_layout_check, pp_ssc_layout_check,
 		pp_csc_layout_check,
@@ -546,39 +579,44 @@ static int layout_check_language(const char *lang)
 		for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
 			const int base = pp_ui_host_base_step(sizes[i].w, sizes[i].h);
 			int bad = 0;
-			char why[120] = "";
-			pp_screen = sizes[i];
-			pp_fonts_use(step);
-			pp_layout_make(pp_layout_style_for(step), sizes[i].w, sizes[i].h, &pp_layout);
-			if (step > base + 1) { /* no device of this size uses it: only every system's name whole in the grid */
-				if (pp_grid_layout_check(why, sizeof why)) {
-					printf("layout_check %s%dx%d step %d FAILED %s\n", lang, sizes[i].w, sizes[i].h, step + 1, why);
-					failed = 1;
+			for (int foot = 1; foot >= 0; foot--) { /* with a footer, and without (footer_on_show) */
+				const char *none = foot ? "" : " without a footer";
+				char why[120] = "";
+				pp_screen = sizes[i];
+				pp_layout.w = sizes[i].w;
+				pp_layout.h = sizes[i].h;
+				pp_layout_use(step, foot);
+				if (step > base + 1) { /* no device of this size uses it: only every system's name whole in the grid */
+					if (pp_grid_layout_check(why, sizeof why)) {
+						printf("layout_check %s%dx%d step %d FAILED%s %s\n", lang, sizes[i].w, sizes[i].h, step + 1, none, why);
+						failed = 1;
+					}
+					continue;
 				}
-				continue;
-			}
-			g_check_large = step == base + 1; /* Art Book Next's text size: Normal at PaperPlane step, Large one more */
-			/* Settings a step smaller: only at Large (PaperPlane step and one more). */
-			g_check_smaller = step == base + 1 && settings_fits(why, sizeof why) ? PP_SCREEN_SETTINGS : 0;
-			pp_layout_noting = 1;
-			for (size_t k = 0; k < sizeof checks / sizeof checks[0]; k++) {
-				if (checks[k](why, sizeof why) == 0) continue;
-				printf("layout_check %s%dx%d step %d FAILED %s\n", lang, sizes[i].w, sizes[i].h, step + 1, why);
-				bad = 1;
-			}
-			if (!g_check_smaller && settings_fits(why, sizeof why)) {
-				printf("layout_check %s%dx%d step %d FAILED %s\n", lang, sizes[i].w, sizes[i].h, step + 1, why);
-				bad = 1;
-			}
-			pp_layout_noting = 0;
-			if (g_check_smaller) { /* Settings at the step below */
-				pp_fonts_use(step - 1);
-				pp_layout_make(pp_layout_style_for(step - 1), sizes[i].w, sizes[i].h, &pp_layout);
-				if (settings_fits(why, sizeof why)) {
-					printf("layout_check %s%dx%d step %d FAILED Settings at step %d: %s\n", lang, sizes[i].w, sizes[i].h, step + 1, step, why);
+				g_check_large = step == base + 1; /* Art Book Next's text size: Normal at PaperPlane step, Large one more */
+				/* Settings a step smaller: only at Large (PaperPlane step and one more). */
+				if (foot) g_check_smaller = step == base + 1 && settings_fits(why, sizeof why) ? PP_SCREEN_SETTINGS : 0;
+				pp_layout_noting = foot;
+				for (size_t k = 0; k < sizeof checks / sizeof checks[0]; k++) {
+					if (checks[k](why, sizeof why) == 0) continue;
+					printf("layout_check %s%dx%d step %d FAILED%s %s\n", lang, sizes[i].w, sizes[i].h, step + 1, none, why);
 					bad = 1;
 				}
+				if (!g_check_smaller && settings_fits(why, sizeof why)) {
+					printf("layout_check %s%dx%d step %d FAILED%s %s\n", lang, sizes[i].w, sizes[i].h, step + 1, none, why);
+					bad = 1;
+				}
+				pp_layout_noting = 0;
+				if (g_check_smaller) { /* Settings at the step below */
+					pp_layout_use(step - 1, foot);
+					if (settings_fits(why, sizeof why)) {
+						printf("layout_check %s%dx%d step %d FAILED%s Settings at step %d: %s\n", lang, sizes[i].w, sizes[i].h, step + 1,
+						       none, step, why);
+						bad = 1;
+					}
+				}
 			}
+			if (step > base + 1) continue;
 			if (!bad)
 				printf("layout_check %s%dx%d step %d%s ok%s\n", lang, sizes[i].w, sizes[i].h, step + 1,
 				       step == base ? " (Normal)" : step == base + 1 ? " (Large)" : "",
@@ -597,6 +635,7 @@ static int layout_check_language(const char *lang)
  * its catalogue from PP_LANG_DIR (make lang). English again after. */
 int pp_ui_layout_check(void)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0); /* whole lines: the log goes to the same place */
 	int failed = layout_check_language("") != 0;
 	for (int l = PP_LANG_EN + 1; l < PP_LANG_COUNT; l++) {
 		char prefix[8];
@@ -669,10 +708,10 @@ static struct {
 	int ssh; /* the same, for "SSH" */
 	int restarting; /* OV_POWERING says "Restarting..." */
 	int toast; /* the banner is a controller's toast (pp_ui_toast) */
-	const struct pp_system *focus; /* Focus mode in force (focus_apply): its game list is the bottom of the stack */
+	const struct pp_system *focus; /* One-console mode in force (focus_apply): its game list is the bottom of the stack */
 } ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
-/* hints (English) in the language in force, then Recent games' hint while F/Menu opens it (Settings' "Game switcher"
+/* hints (English) in the language in force, then Recent games' hint while F/Menu opens it (Settings' "Recent games"
  * on, the saved settings in: pp_ui_f_released). */
 static const char *home_hints(const char *hints)
 {
@@ -683,18 +722,20 @@ static const char *home_hints(const char *hints)
 }
 
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
- * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, with
- * "Button sounds" after "Brightness", then the screensaver's sound and the timers in the order they come, "Game switcher" after "Resume
- * game", "Focus mode" after it, "PSP emulator" after "Focus mode", "Set time automatically" after "Time zone", "Diagnostic logs" before Update, "Update channel" right above Update, Update before About, and About last. Appearance: the systems page's look ("Game list"
- * right after "Theme", only for a theme with Flip) and its game video. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys (hotkeys.h). Apps: the rows that open
- * something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or a ROW_* above. */
+ * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, the
+ * timers in the order they come and the screensaver's sound after its delay, "Update channel" right above Update and
+ * About last. Appearance: the systems page's look ("Game list" right after "Theme", only for a theme with Flip), the
+ * preview video and the menu's hints. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's
+ * hotkeys (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i of the tab on show is: a
+ * pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
 #define ROWS_MAX 22 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
-	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
+	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER, SET_SCREENSAVER_SOUND, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
 	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_LANGUAGE, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT, ROW_END },
-	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, ROW_END },
+	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_MENU_CONTROLS,
+	  ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
@@ -708,7 +749,7 @@ _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selecte
 
 /* Whether the device has the row. Wi-Fi, SSH, the time and file transfer: on an image whose base has them (wifi.h,
  * xfer_screen.h). Bluetooth: PaperPlane's (bt.h). Power off delay: with rtc1's wake alarm on the
- * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show game video and its audio: with box art and
+ * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show preview video and its audio: with box art and
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
  * Roms/PORTS/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
@@ -783,7 +824,7 @@ static void log_settings_rows(void)
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_RESUME_GAME, "resume-game" },
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_FOCUS, "focus" }, { SET_PSP_EMULATOR, "psp-emulator" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
-		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_THEME, "theme" },
+		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_MENU_CONTROLS, "menu-controls" }, { SET_THEME, "theme" },
 		{ SET_GAME_LIST, "game-list" },
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
 		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" }, { ROW_CHEEVOS, "retroachievements" },
@@ -872,10 +913,11 @@ static void open_settings(void)
 #endif
 }
 
+static int settings_choosing(void);
 /* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
 static int settings_on_show(void)
 {
-	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_csc_active()) return 0;
+	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_csc_active() || settings_choosing()) return 0;
 	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_usc_active() &&
 	       !pp_itest_active();
 }
@@ -896,12 +938,22 @@ int pp_ui_net_rows_shown(void)
 	       ui.set_tab == TAB_NETWORK;
 }
 
+static const char *pack_dir(void);
+/* Whether the screen on show has a footer. Without the menu controls, Settings, what it opens and Hangar's home and
+ * lists have none; Files keeps it while items are marked (their number), Input test and Recent games keep their hints. */
+static int footer_on_show(void)
+{
+	if (!ui.set || ui.set->menu_controls || pp_sw_active() || pp_itest_active() || ui.launching[0]) return 1;
+	if (ui.settings_open || pp_ui_picker_on()) return pp_fsc_active() && pp_fsc_marked();
+	return pack_dir() != NULL;
+}
+
 /* The layout for the screen on show: the step in force, or the step below for Settings where it does
- * not fit. Before every key and every frame; lays out only when that changes. */
+ * not fit, with a footer or without. Before every key and every frame; lays out only when that changes. */
 static void screen_layout(void)
 {
-	int want = g_settings_smaller && settings_on_show() ? g_step - 1 : g_step;
-	if (pp_layout.step != want) pp_layout_use(want);
+	int want = g_settings_smaller && settings_on_show() ? g_step - 1 : g_step, foot = footer_on_show();
+	if (pp_layout.step != want || (LAY.bottom == LAY.foot.y) != foot) pp_layout_use(want, foot);
 }
 
 int pp_ui_text_step(int step)
@@ -910,7 +962,7 @@ int pp_ui_text_step(int step)
 	if (step == g_step) return 0;
 	g_step = step;
 	g_settings_smaller = 0;
-	pp_layout_use(step);
+	pp_layout_use(step, 1);
 	if (step > PP_STEP_1) {
 		char why[120];
 		g_settings_smaller = settings_fits(why, sizeof why) != 0;
@@ -1081,7 +1133,7 @@ static void open_dir(struct pp_dir *d)
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
 
-/* Focus mode: the focused system's list is the bottom of the stack once pushed (focus_sync). */
+/* One-console mode: the focused system's list is the bottom of the stack once pushed (focus_sync). */
 static int focus_floor(void) { return ui.focus ? 1 : 0; }
 static void focus_apply(void);
 static void focus_sync(void);
@@ -1090,15 +1142,17 @@ static void focus_sync(void);
 
 /* On: the picker is the screen, before the home screen. n themes, id[] in the order shown (Cart, Art Book Next and
  * Pixel when their folders are there, Hangar - Grid, Hangar - List); sel the one selected. aw x ah: the screen the previews
- * were made for (the panel's), their shape on any screen. */
-static struct { int on, sel, n, aw, ah, ready; const char *id[TPK_MAX]; } g_pick; /* ready: a theme's first screen in */
+ * were made for (the panel's), their shape on any screen. settings: opened from Settings' Theme row instead, over
+ * Settings, with the community themes after the built-in ones, TPK_MAX to a page. */
+static struct { int on, settings, sel, n, builtin, aw, ah, ready; const char *id[TPK_MAX]; } g_pick; /* ready: a theme's first screen in */
 
 /* Where the picker's parts go at pp_layout, for previews of shape aw:ah: the themes in a grid between the margins, a
  * margin apart, in the number of columns (2 to TPK_MAX) that gives the largest previews; each cell a box as wide
  * as its column (the selected row's fill when selected) with the preview in its middle and the theme's name under it, its
  * padding half a column. The previews as wide as the columns allow, lower where the room between the bars is not tall
  * enough for the rows. n themes fill the cells in reading order, each row centred across, the rows they fill centred
- * between the bars; the boxes are always the size TPK_MAX gives them. */
+ * between the bars; the boxes are always the size TPK_MAX gives them above a footer, also where there is none: the
+ * pictures are made at it. */
 struct pick_geo { int cols, box_w, box_h, gap, pad, pw, ph, name_h; };
 static struct pick_geo pick_grid(int cols, int aw, int ah)
 {
@@ -1135,7 +1189,7 @@ static void pick_box(const struct pick_geo *g, int n, int i, int *x, int *y)
 {
 	const int rows = (n + g->cols - 1) / g->cols, row = i / g->cols, col = i % g->cols;
 	const int in_row = row < rows - 1 ? g->cols : n - row * g->cols;
-	const int top = TITLE_H, bottom = LAY.foot.y;
+	const int top = TITLE_H, bottom = LAY.bottom;
 	*x = (pp_screen.w - in_row * g->box_w - (in_row - 1) * g->gap) / 2 + col * (g->box_w + g->gap);
 	*y = top + (bottom - top - rows * g->box_h - (rows - 1) * g->gap) / 2 + row * (g->box_h + g->gap);
 }
@@ -1172,7 +1226,7 @@ static int picker_check(char *why, size_t whylen)
 		int x0, y0, x1, y1;
 		pick_box(&g, TPK_MAX, 0, &x0, &y0);
 		pick_box(&g, TPK_MAX, TPK_MAX - 1, &x1, &y1);
-		PP_LAYOUT_RULE(x0 >= 0 && y0 >= TITLE_H && x1 + g.box_w <= pp_screen.w && y1 + g.box_h <= LAY.foot.y,
+		PP_LAYOUT_RULE(x0 >= 0 && y0 >= TITLE_H && x1 + g.box_w <= pp_screen.w && y1 + g.box_h <= LAY.bottom,
 		               "theme picker: boxes outside the room");
 		/* Each preview wider than the screen shared among one more theme than the picker holds. */
 		PP_LAYOUT_RULE(g.pw >= pp_screen.w / (TPK_MAX + 1) && g.ph > 0, "theme picker: previews too small");
@@ -1190,12 +1244,69 @@ static int picker_check(char *why, size_t whylen)
 	return 0;
 }
 
-static struct { int on, sel; } g_lpick;
-static struct { int on, sel, top; } g_fpick; /* the first start's Focus mode question */
-int pp_ui_picker_on(void) { return g_pick.on || g_lpick.on || g_fpick.on; }
+/* A list of names filling the room between the bars: the languages and the consoles of the first start, a setting's
+ * choices. */
+struct name_list { int on, sel, top; };
+static struct name_list g_lpick, g_fpick; /* the first start's language list, its One-console mode question */
+static struct name_list g_choice;         /* Settings: the choices of g_choice_id, opened by A on its row */
+static enum pp_setting_id g_choice_id;
+int pp_ui_picker_on(void) { return (g_pick.on && !g_pick.settings) || g_lpick.on || g_fpick.on; }
 static void focuspick_open(void);
+static void list_scroll_bar(int x, int w, int top, int n, int rows);
+static enum pp_action theme_take(const char *id, enum pp_setting_id *changed);
+/* A list or the themes open over Settings. */
+static int settings_choosing(void) { return g_choice.on || (g_pick.on && g_pick.settings); }
 
-static void picker_open(void)
+/* The selection in view, in rows of the n names. */
+static void name_list_clamp(struct name_list *l, int n, int rows)
+{
+	if (l->sel < l->top) l->top = l->sel;
+	if (l->sel >= l->top + rows) l->top = l->sel - rows + 1;
+	if (l->top > n - rows) l->top = n - rows;
+	if (l->top < 0) l->top = 0;
+}
+
+/* Up and Down move (round the ends on a press), Left, Right, L1 and R1 a page. */
+static void name_list_key(struct name_list *l, enum pp_btn b, int n, int rows)
+{
+	int s = l->sel;
+	switch (b) {
+	case B_UP: case B_DOWN:
+		s += b == B_UP ? -1 : 1;
+		if (s < 0 || s >= n) {
+			if (ui.repeating) return;
+			s = (s + n) % n;
+		}
+		break;
+	case B_LEFT: case B_L1: s -= rows; break;
+	case B_RIGHT: case B_R1: s += rows; break;
+	default: return;
+	}
+	l->sel = s < 0 ? 0 : s >= n ? n - 1 : s;
+	name_list_clamp(l, n, rows);
+}
+
+static void name_list_draw(struct name_list *l, int n, int rows, const char *(*name)(int))
+{
+	name_list_clamp(l, n, rows);
+	for (int row = 0; row < rows && l->top + row < n; row++) {
+		const int i = l->top + row, y = LIST_Y + row * ROW_H;
+		pp_px col = ROLE.text;
+		if (i == l->sel) {
+			pp_chrome_row(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H);
+			col = ROLE.selected_text;
+		}
+		const char *t = name(i);
+		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, t, strlen(t), col);
+	}
+	list_scroll_bar(LAY.list.x, LAY.list.w, l->top, n, rows);
+}
+
+/* The i-th theme shown: the built-in ones, then, in Settings, the community themes (themes_dir.h). */
+static const char *pick_id(int i) { return i < g_pick.builtin ? g_pick.id[i] : pp_tdir_at(i - g_pick.builtin); }
+
+/* settings: opened by A on Settings' Theme row, on the theme in force. 1 when it is up, 0 without its previews. */
+static int picker_open(int settings)
 {
 	char why[120];
 	int n = 0;
@@ -1209,33 +1320,46 @@ static void picker_open(void)
 	uint64_t t0 = pp_now_ms();
 	if (tpk_load(pp_env("PP_THEME_PREVIEWS", PP_PREVIEW_DIR), size.w, size.h, g_pick.id, n, why, sizeof why)) {
 		pp_log_event("theme_picker", "shown=0 why=\"%s\"", why);
-		return;
+		return 0;
 	}
 	g_pick.on = 1;
-	g_pick.n = n;
+	g_pick.settings = settings;
+	g_pick.builtin = n;
+	g_pick.n = n + (settings ? pp_tdir_count() : 0);
 	g_pick.sel = n - 2; /* Hangar - Grid */
+	for (int i = 0; settings && i < g_pick.n; i++)
+		if (!strcmp(pick_id(i), pp_theme_shown(ui.set))) g_pick.sel = i;
 	g_pick.aw = size.w;
 	g_pick.ah = size.h;
 	int pictures = 0;
 	for (int i = 0; i < n; i++) pictures += tpk_picture(i) != NULL;
 	pp_log_event("theme_picker", "shown=1 themes=%d pictures=%d selected=%s load_ms=%llu", n, pictures,
-	             g_pick.id[g_pick.sel], (unsigned long long)(pp_now_ms() - t0));
+	             pick_id(g_pick.sel), (unsigned long long)(pp_now_ms() - t0));
+	return 1;
 }
 
 /* Left and Right move through the themes in reading order, round the ends on a press (a held key stops at them); Up
  * and Down move a row where there are two, stopping at the top and bottom (from a column the row below lacks: to its
- * last theme); A takes the theme. Nothing else does anything here (Power, the volume and Fn/Menu's own keys are taken
- * before). */
+ * last theme); L1 and R1 go a page; A takes the theme; in Settings, B leaves it as it was. Nothing else does anything
+ * here (Power, the volume and Fn/Menu's own keys are taken before). */
 static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 {
+	const int page = g_pick.sel - g_pick.sel % TPK_MAX; /* the first theme of the page */
 	if (b == B_UP || b == B_DOWN) {
 		const int cols = pick_geometry(g_pick.aw, g_pick.ah).cols;
-		int s = g_pick.sel + (b == B_UP ? -cols : cols);
-		if (s < 0 || (s >= g_pick.n && g_pick.sel / cols == (g_pick.n - 1) / cols)) return ACT_NONE;
-		if (s >= g_pick.n) s = g_pick.n - 1;
-		g_pick.sel = s;
+		const int n = g_pick.n - page < TPK_MAX ? g_pick.n - page : TPK_MAX, at = g_pick.sel - page;
+		int s = at + (b == B_UP ? -cols : cols);
+		if (s < 0 || (s >= n && at / cols == (n - 1) / cols)) return ACT_NONE;
+		if (s >= n) s = n - 1;
+		g_pick.sel = page + s;
 		g_pick.ready = 0;
 		return ACT_NONE;
+	}
+	if ((b == B_L1 && page > 0) || (b == B_R1 && page + TPK_MAX < g_pick.n)) g_pick.sel = page + (b == B_L1 ? -TPK_MAX : TPK_MAX);
+	if (g_pick.settings && (b == B_A || b == B_B || b == B_START)) {
+		g_pick.on = 0;
+		tpk_free();
+		return b == B_A ? theme_take(pick_id(g_pick.sel), changed) : ACT_NONE;
 	}
 	if (b == B_LEFT || b == B_RIGHT) {
 		int s = g_pick.sel + (b == B_LEFT ? -1 : 1);
@@ -1253,7 +1377,7 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 	tpk_free();
 	pp_log_event("theme_picked", "theme=%s", ui.set->theme);
 	focuspick_open();
-	*changed = SET_THEME; /* in force now; saved with Focus mode (main.c) */
+	*changed = SET_THEME; /* in force now; saved with One-console mode (main.c) */
 	return ACT_SETTING;
 }
 
@@ -1282,9 +1406,10 @@ static void draw_picker(void)
 {
 	draw_title(pp_tr(PICK_TITLE));
 	struct pick_geo g = pick_geometry(g_pick.aw, g_pick.ah);
-	for (int i = 0; i < g_pick.n; i++) {
+	const int page = g_pick.sel - g_pick.sel % TPK_MAX, shown = g_pick.n - page < TPK_MAX ? g_pick.n - page : TPK_MAX;
+	for (int i = page; i < page + shown; i++) {
 		int x, y;
-		pick_box(&g, g_pick.n, i, &x, &y);
+		pick_box(&g, shown, i - page, &x, &y);
 		const int sel = i == g_pick.sel;
 		if (sel) pp_fill(x, y, g.box_w, g.box_h, ROLE.selected_row);
 		const struct pp_img *p = tpk_fitted(i, g.pw, g.ph);
@@ -1293,14 +1418,16 @@ static void draw_picker(void)
 		if (!sel) pp_fill(px - 1, py - 1, pw + 2, ph + 2, ROLE.line); /* an edge, so that a dark preview stands off */
 		if (p) pp_img_over(p, px, py, 256);
 		else pp_fill(px, py, pw, ph, ROLE.panel);
-		const char *name = pp_theme_name(g_pick.id[i]);
+		const char *name = pp_theme_name(pick_id(i));
 		int cols = (int)pp_text_cols(name), room = g.box_w - 2 * g.pad;
 		const struct pp_font *f = pp_layout_line_font(cols, room);
-		pp_text(f, x + (g.box_w - cols * f->w) / 2, y + 2 * g.pad + g.ph + (g.name_h - f->h) / 2, name,
-		        sel ? ROLE.selected_text : ROLE.text);
+		if (cols > room / f->w) cols = room / f->w; /* a community theme's, as long as its author wrote it */
+		pp_text_fit(f, x + (g.box_w - cols * f->w) / 2, y + 2 * g.pad + g.ph + (g.name_h - f->h) / 2, cols, name, strlen(name),
+		            sel ? ROLE.selected_text : ROLE.text);
 	}
-	draw_footer(pp_tr(PICK_HINTS));
-	picker_preload();
+	list_scroll_bar(0, pp_screen.w, page / TPK_MAX * ROWS, (g_pick.n + TPK_MAX - 1) / TPK_MAX * ROWS, ROWS); /* the pages */
+	draw_footer(g_pick.settings ? pp_tr(CHOICE_HINTS) : pp_tr(PICK_HINTS));
+	if (!g_pick.settings) picker_preload(); /* Settings: the theme in force stays the one read */
 }
 
 /* ---- The first start's language list ---- */
@@ -1346,34 +1473,27 @@ static enum pp_action langpick_key(enum pp_btn b, enum pp_setting_id *changed)
 	ui.set->language = g_lpick_lang[g_lpick.sel];
 	g_lpick.on = 0;
 	pp_log_event("language_picked", "lang=%s", pp_langs[ui.set->language].code);
-	picker_open();
+	picker_open(0);
 	*changed = SET_LANGUAGE; /* in force now; saved with the theme (main.c) */
 	return ACT_SETTING;
 }
 
+static const char *langpick_name(int i) { return pp_langs[g_lpick_lang[i]].name; }
+
 static void draw_langpick(void)
 {
 	draw_title(pp_tr(LANG_TITLE));
-	for (int i = 0; i < g_lpick_n && i < ROWS; i++) {
-		int y = LIST_Y + i * ROW_H;
-		pp_px col = ROLE.text;
-		if (i == g_lpick.sel) {
-			pp_chrome_row(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H);
-			col = ROLE.selected_text;
-		}
-		const char *name = pp_langs[g_lpick_lang[i]].name;
-		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
-	}
+	name_list_draw(&g_lpick, g_lpick_n, ROWS, langpick_name);
 	draw_footer(pp_tr(PICK_HINTS));
 }
 
-/* ---- The first start's Focus mode question ---- */
+/* ---- The first start's One-console mode question ---- */
 
 /* After the theme picker, in the theme just taken: Off, then every system of the chip's list (a new card has no games
  * yet). Up and Down move (round the ends on a press), Left, Right, L1 and R1 a page; A takes it and saves the settings
  * with the theme (main.c settings_changed). */
 /* The question's hint, two sentences in one line or two above the footer; where they need more, the first alone. */
-#define FOCUS_HINT_1 N_("Start straight in one system's game list.")
+#define FOCUS_HINT_1 N_("Start straight in one console's game list.")
 #define FOCUS_HINT_2 N_("Change it any time in Settings.")
 
 /* s in at most two lines of cols columns (pp_text_break): how many, 0 when it needs more. */
@@ -1425,9 +1545,9 @@ static int focuspick_check(char *why, size_t whylen)
 	const char *line[2];
 	size_t len[2];
 	int dropped;
-	PP_LAYOUT_RULE(focus_hint(focus_hint_cols(), line, len, &dropped) > 0, "Focus mode: its hint does not fit two lines");
-	if (dropped) pp_layout_note("Focus mode hint, first sentence only: ", pp_tr(FOCUS_HINT_1));
-	PP_LAYOUT_RULE(focuspick_rows() >= 3, "Focus mode: no room for its list");
+	PP_LAYOUT_RULE(focus_hint(focus_hint_cols(), line, len, &dropped) > 0, "One-console mode: its hint does not fit two lines");
+	if (dropped) pp_layout_note("One-console mode hint, first sentence only: ", pp_tr(FOCUS_HINT_1));
+	PP_LAYOUT_RULE(focuspick_rows() >= 3, "One-console mode: no room for its list");
 	return 0;
 }
 
@@ -1438,63 +1558,26 @@ static void focuspick_open(void)
 	pp_log_event("focus_question", "systems=%d", pp_system_count);
 }
 
-static void list_scroll_bar(int x, int w, int top, int n, int rows);
-
-/* The selection in view, in the rows above the hint. */
-static void focuspick_clamp(int n)
-{
-	const int rows = focuspick_rows();
-	if (g_fpick.sel < g_fpick.top) g_fpick.top = g_fpick.sel;
-	if (g_fpick.sel >= g_fpick.top + rows) g_fpick.top = g_fpick.sel - rows + 1;
-	if (g_fpick.top > n - rows) g_fpick.top = n - rows;
-	if (g_fpick.top < 0) g_fpick.top = 0;
-}
-
 static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
 {
-	const int n = pp_system_count + 1;
-	int s = g_fpick.sel;
-	switch (b) {
-	case B_UP: case B_DOWN:
-		s += b == B_UP ? -1 : 1;
-		if (s < 0 || s >= n) {
-			if (ui.repeating) return ACT_NONE;
-			s = (s + n) % n;
-		}
-		break;
-	case B_LEFT: case B_L1: s -= focuspick_rows(); break;
-	case B_RIGHT: case B_R1: s += focuspick_rows(); break;
-	case B_A:
-		pp_settings_set_focus(ui.set, s ? pp_systems[s - 1].folder : "");
-		g_fpick.on = 0;
-		pp_log_event("focus_picked", "system=%s", s ? ui.set->focus : "off");
-		focus_apply();
-		*changed = SET_FOCUS;
-		return ACT_SETTING;
-	default: return ACT_NONE;
+	if (b != B_A) {
+		name_list_key(&g_fpick, b, pp_system_count + 1, focuspick_rows());
+		return ACT_NONE;
 	}
-	g_fpick.sel = s < 0 ? 0 : s >= n ? n - 1 : s;
-	focuspick_clamp(n);
-	return ACT_NONE;
+	pp_setting_choose(ui.set, SET_FOCUS, g_fpick.sel);
+	g_fpick.on = 0;
+	pp_log_event("focus_picked", "system=%s", g_fpick.sel ? ui.set->focus : "off");
+	focus_apply();
+	*changed = SET_FOCUS;
+	return ACT_SETTING;
 }
+
+static const char *focuspick_name(int i) { return i ? pp_systems[i - 1].title : T("Off"); }
 
 static void draw_focuspick(void)
 {
-	const int n = pp_system_count + 1;
-	const int rows = focuspick_rows();
 	draw_title(pp_setting_label(SET_FOCUS));
-	focuspick_clamp(n);
-	for (int row = 0; row < rows && g_fpick.top + row < n; row++) {
-		const int i = g_fpick.top + row, y = LIST_Y + row * ROW_H;
-		pp_px col = ROLE.text;
-		if (i == g_fpick.sel) {
-			pp_chrome_row(LAY.list.x, y, LAY.list.w - LAY.scroll_room, ROW_H);
-			col = ROLE.selected_text;
-		}
-		const char *name = i ? pp_systems[i - 1].title : T("Off");
-		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, y + LAY.row_text_y, LIST_COLS, name, strlen(name), col);
-	}
-	list_scroll_bar(LAY.list.x, LAY.list.w, g_fpick.top, n, rows);
+	name_list_draw(&g_fpick, pp_system_count + 1, focuspick_rows(), focuspick_name);
 	const char *line[2];
 	size_t len[2];
 	int dropped, lines = focus_hint(focus_hint_cols(), line, len, &dropped);
@@ -1502,6 +1585,60 @@ static void draw_focuspick(void)
 		pp_text_fit(&pp_font_body, LAY.list.x + TEXT_X, LIST_Y + (ROWS - lines + i) * ROW_H + LAY.row_text_y,
 		            focus_hint_cols(), line[i], len[i], ROLE.text_dim);
 	draw_footer(pp_tr(PICK_HINTS));
+}
+
+/* ---- A setting's choices ---- */
+
+/* A on this Settings row opens its choices. */
+static int row_choices(int kind)
+{
+	return kind >= 0 && kind < SET_COUNT && !pp_setting_locked(ui.set, (enum pp_setting_id)kind) &&
+	       pp_setting_choices(ui.set, (enum pp_setting_id)kind) > 0;
+}
+
+/* A on a Settings row with named choices (settings.h pp_setting_choices): all of them, on the one in force. A takes
+ * one, B leaves it as it was. */
+static void choice_open(enum pp_setting_id id)
+{
+	g_choice = (struct name_list){ .on = 1, .sel = pp_setting_choice(ui.set, id) };
+	g_choice_id = id;
+	pp_log_event("setting_choices", "setting=%d choices=%d", id, pp_setting_choices(ui.set, id));
+}
+
+static enum pp_action choice_key(enum pp_btn b, enum pp_setting_id *changed)
+{
+	if (b != B_A && b != B_B && b != B_START) {
+		name_list_key(&g_choice, b, pp_setting_choices(ui.set, g_choice_id), ROWS);
+		return ACT_NONE;
+	}
+	g_choice.on = 0;
+	if (b != B_A) return ACT_NONE;
+	if (g_choice_id == SET_THEME) return theme_take(pp_theme_at(g_choice.sel), changed);
+	char was[96], now[96];
+	struct pp_settings t = *ui.set;
+	pp_setting_value(&t, g_choice_id, was, sizeof was);
+	pp_setting_choose(&t, g_choice_id, g_choice.sel);
+	pp_setting_value(&t, g_choice_id, now, sizeof now);
+	if (!strcmp(was, now)) return ACT_NONE;
+	*ui.set = t;
+	*changed = g_choice_id;
+	return ACT_SETTING;
+}
+
+static const char *choice_name(int i)
+{
+	static char name[96];
+	struct pp_settings t = *ui.set;
+	pp_setting_choose(&t, g_choice_id, i);
+	pp_setting_value(&t, g_choice_id, name, sizeof name);
+	return name;
+}
+
+static void draw_choice(void)
+{
+	draw_title(pp_setting_label(g_choice_id));
+	name_list_draw(&g_choice, pp_setting_choices(ui.set, g_choice_id), ROWS, choice_name);
+	draw_footer(pp_tr(CHOICE_HINTS));
 }
 
 /* ---- The theme in force, and the systems page drawn from its pack (carousel.h) ---- */
@@ -1687,7 +1824,7 @@ static int chrome_items_wanted(void);
 static const uint32_t *screen_system_background(int *waiting);
 int pp_ui_theme_settled(void)
 {
-	if (g_pick.on) /* the picker: a theme's first screen in while it is selected (picker_preload) */
+	if (g_pick.on && !g_pick.settings) /* the first start's picker: a theme's first screen in while it is selected (picker_preload) */
 		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
 	if (ui.set && pp_tdir_preparing(ui.set->theme)) return 0; /* a community theme's build checked or made */
@@ -1864,9 +2001,21 @@ static int theme_box_key(enum pp_btn b)
 	return row;
 }
 
+static enum pp_action theme_take(const char *id, enum pp_setting_id *changed)
+{
+	char before[sizeof g_keep];
+	if (!strcmp(id, pp_theme_shown(ui.set))) return ACT_NONE;
+	snprintf(before, sizeof before, "%s", theme_id());
+	pp_settings_set_theme(ui.set, id);
+	theme_chosen(before);
+	*changed = SET_THEME;
+	return ACT_SETTING;
+}
+
 static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 {
 	int dir = 0, rows = set_rows();
+	if (g_choice.on) return choice_key(b, changed);
 	if (pp_wsc_active()) { /* the Wi-Fi screen has every key but Power and F+Start */
 		pp_wsc_key(b, ui.repeating, pp_now_ms());
 		return ACT_NONE;
@@ -1925,7 +2074,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	case B_RIGHT: case B_A: dir = 1; break;
 	case B_B: case B_START:
 		ui.settings_open = 0;
-		focus_apply(); /* a change of Focus mode applies on closing */
+		focus_apply(); /* a change of One-console mode applies on closing */
 		break;
 	default: break;
 	}
@@ -2018,13 +2167,13 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		ui.overlay = OV_RA_RESET;
 		return ACT_NONE;
 	}
+	if (b == B_A && row_choices(kind)) {
+		if (kind != SET_THEME || !picker_open(1)) choice_open((enum pp_setting_id)kind); /* no previews for this screen: the names alone */
+		return ACT_NONE;
+	}
 	if (dir && kind == SET_THEME) {
-		char before[sizeof g_keep];
-		snprintf(before, sizeof before, "%s", theme_id());
-		if (!pp_setting_step(ui.set, SET_THEME, dir)) return ACT_NONE;
-		theme_chosen(before);
-		*changed = SET_THEME;
-		return ACT_SETTING;
+		const int n = pp_theme_count();
+		return theme_take(pp_theme_at((pp_setting_choice(ui.set, SET_THEME) + dir + n) % n), changed);
 	}
 	if (dir && pp_setting_step(ui.set, (enum pp_setting_id)kind, dir)) {
 		*changed = (enum pp_setting_id)kind;
@@ -2419,6 +2568,22 @@ static void ab_icons(int x, int y, const struct cr_ink *ink)
 	pp_role = keep;
 }
 
+/* What a footer shows: with Show menu controls Off, the line up to its first button ("3 selected", "Cancelling...", or
+ * nothing). Recent games keeps its hints, and Input test its own, the only thing that says how to leave it. */
+static const char *footer_hints(const char *hints)
+{
+	static char shown[96];
+	size_t n = 0;
+	if (!ui.set || ui.set->menu_controls || pp_sw_active() || pp_itest_active()) return hints;
+	for (const char *p = hints; *p && !pp_hints_word_is_button(p, strcspn(p, " "), 1); p += strspn(p, " ")) {
+		const char *gap = strstr(p, "  ");
+		p = gap ? gap : p + strlen(p);
+		n = (size_t)(p - hints);
+	}
+	snprintf(shown, sizeof shown, "%.*s", (int)n, hints);
+	return shown;
+}
+
 /* The clock and status bars (and the help, when hints) as the carousel draws them. status: 24 bytes. */
 static struct cr_chrome ab_chrome(char *status, const char *hints)
 {
@@ -2434,7 +2599,7 @@ static struct cr_chrome ab_chrome(char *status, const char *hints)
 	if (pp_wifi_icon_for(wifi_now()) != ICON_NONE) icons_w += 23 * s;
 	if (bt_icon() != BT_ICON_NONE) icons_w += (BT_ICON_W + 6) * s;
 	struct cr_chrome ch = {
-		.hints = ui.banner[0] ? ui.banner : hints, .message = ui.banner[0] != 0,
+		.hints = ui.banner[0] ? ui.banner : footer_hints(hints), .message = ui.banner[0] != 0,
 		.clock = ui.osd[0] ? ui.osd : ui.clock, .clock_message = ui.osd[0] != 0,
 		.status = status, .icons_w = icons_w, .icons_h = 14 * s, .icons = icons_w ? ab_icons : NULL,
 	};
@@ -2630,10 +2795,10 @@ static void draw_title_bar(const char *text, int logo)
 		/* At steps 2 and 3, a title longer than its room in the step below's title font where it fits
 		 * that, centred in the bar (layout.h pp_layout_line_font: provisional). */
 		int cols = (int)pp_utf8_cols(text, strlen(text)), nmax = (rx - lx - 8) / smaller_title()->w;
-		if (cols > max && cols <= nmax) {
-			tf = smaller_title();
+		if (cols > max && (cols <= nmax || g_choice.on)) {
+			tf = cols <= nmax ? smaller_title() : pp_layout_smaller(); /* a setting's name whole, over its choices */
 			title_y += (pp_font_title.h - tf->h) / 2;
-			max = nmax;
+			max = (rx - lx - 8) / tf->w;
 		}
 	}
 	pp_text_fit(tf, lx, title_y, max, text, strlen(text), ROLE.title_text);
@@ -2730,12 +2895,24 @@ static void draw_starting(void)
 	draw_word_and_name(T("Starting"), ui.launching, NULL);
 }
 
-/* Button hints, or a message (never a name, one line). */
+static void draw_foot_bar(void)
+{
+	if (LAY.bottom == LAY.foot.y) pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
+}
+
+/* Button hints, or a message (never a name, one line): on a screen without a footer the message alone, over the body. */
 static void draw_footer(const char *hints)
 {
+	hints = footer_hints(hints);
 	const struct pp_rect *f = &LAY.foot;
 	int x = f->x + TEXT_X, y = f->y;
-	pp_chrome_bar(f->x, f->y, f->w, f->h);
+	draw_foot_bar();
+	if (LAY.bottom > y) {
+		if (!ui.banner[0] && !hints[0]) return;
+		pp_chrome_bar_inside(f->x, f->y, f->w, f->h);
+		pp_marquee_hide(); /* they may be under it */
+		pv_syn_hide();
+	}
 	/* A line longer than the footer: at steps 2 and 3, in the smaller font where it fits that (layout.h). */
 	const struct pp_font *nf = pp_layout_smaller();
 	const int normal_cols = (f->w - 2 * TEXT_X) / nf->w, normal_y = (f->h - nf->h) / 2;
@@ -3428,6 +3605,7 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->saver = w->box_w = w->box_h = w->volume = 0;
 	if (ui.overlay != OV_NONE || ui.launching[0] || pp_sw_active()) return 0;
 	if (shelf_on() || !split_view()) return 0; /* the Shelf: no art area and no clips (its covers come from the cover cache) */
+	screen_layout(); /* asked before the list's first draw, after a screen with another layout */
 	struct pv_boxes b;
 	preview_boxes(&b);
 	if (!b.art_on) return 0; /* the theme hides the art and the clips */
@@ -3500,7 +3678,7 @@ static void list_scroll_bar(int x, int w, int top, int n, int rows)
 	pp_chrome_scroll(x + w - LAY.scroll_right, bar_y, LAY.scroll_w, bar_h);
 }
 
-/* Test boots: the first screen to choose a game from is up, to compare focus mode's start with Off's. */
+/* Test boots: the first screen to choose a game from is up, to compare One-console mode's start with Off's. */
 static void boot_list_log(const char *view, int items)
 {
 	static int done;
@@ -3711,6 +3889,10 @@ static void draw_settings(void)
 		draw_about();
 		return;
 	}
+	if (g_choice.on) {
+		draw_choice();
+		return;
+	}
 	if (pp_wsc_active()) { /* the Wi-Fi screen, or its keyboard */
 		draw_title(pp_wsc_title());
 		pp_wsc_draw();
@@ -3873,21 +4055,26 @@ static void draw_settings(void)
 		(void)form;
 #endif
 	}
-	const char *timer = kind == SET_SCREEN_OFF ? (ui.set->screensaver_s ? HINT_FROM_SAVER : HINT_FROM_KEY)
+	const char *what = kind == SET_SCREEN_OFF ? (ui.set->screensaver_s ? HINT_FROM_SAVER : HINT_FROM_KEY)
 	                  : kind == SET_SCREENSAVER ? HINT_FROM_KEY : kind == SET_SLEEP_POWEROFF ? HINT_FROM_SLEEP
 	                  : kind == SET_SCREENSAVER_SOUND ? (pp_setting_locked(ui.set, SET_SCREENSAVER_SOUND) ? HINT_NEEDS_SAVER : HINT_SAVER_SOUND)
+	                  : kind == SET_GAME_SWITCHER ? HINT_RECENT : kind == SET_FOCUS ? HINT_ONE_CONSOLE : kind == SET_GAME_VIDEO ? HINT_VIDEO
+	                  : kind == SET_GAME_VIDEO_AUDIO && pp_setting_locked(ui.set, SET_GAME_VIDEO_AUDIO) ? HINT_NEEDS_VIDEO
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
 	const char *hint = kind == SET_THEME ? theme_hint() : kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
 	                 : kind == ROW_SCRAPER ? T("Data: ScreenScraper.fr")
-	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : timer ? pp_tr(timer)
+	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : what ? pp_tr(what)
 	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi")
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
 	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
 	                 : net_hint[0] ? net_hint : NULL;
-	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text */
+	if (hint) { /* the info icon, a gap, the hint: HINT_COLS columns before the text; a long one in the smaller font */
+		const int room = (FOOT_COLS - HINT_COLS) * BODY_CW;
+		const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(hint), room);
 		pp_ui_info_icon(TEXT_X, LAY.set.hint_y, LAY.lh, ROLE.text_dim);
-		pp_text_fit(&pp_font_body, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y, FOOT_COLS - HINT_COLS, hint, strlen(hint), ROLE.text_dim);
+		pp_text_fit(f, TEXT_X + HINT_COLS * BODY_CW, LAY.set.hint_y + (pp_font_body.h - f->h) / 2, room / f->w, hint, strlen(hint),
+		            ROLE.text_dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
 	                        kind == ROW_INPUT_TEST || kind == ROW_SCRAPER || kind == ROW_CHEEVOS
@@ -3897,6 +4084,7 @@ static void draw_settings(void)
 	            : kind == ROW_HK(PP_HK_HOTKEY) ? T("A Change    B Back") : kind == ROW_HK_RESET ? T("A Reset    B Back")
 	            : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET ? T("A Change    X Clear    B Back")
 	            : kind >= 0 && kind < SET_COUNT && pp_setting_locked(ui.set, (enum pp_setting_id)kind) ? T("B Back")
+	            : row_choices(kind) ? pp_tr(CHOICE_ROW_HINTS)
 	            : T("Left/Right Change    B Back"));
 }
 
@@ -4333,7 +4521,7 @@ static void draw_screen(void)
 	if (ui.overlay == OV_POWERING) {
 		draw_home_title();
 		draw_center(ui.restarting ? T("Restarting...") : T("Powering off..."), NULL, NULL);
-		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
+		draw_foot_bar();
 		return;
 	}
 	if (ui.launching[0] && ui.resuming) {
@@ -4347,7 +4535,7 @@ static void draw_screen(void)
 	if (ui.busy[0]) {
 		draw_home_title();
 		draw_center(ui.busy, NULL, NULL);
-		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
+		draw_foot_bar();
 		return;
 	}
 	int card = atomic_load(&pp_startup.card);
@@ -4409,7 +4597,7 @@ static void draw_screen(void)
 				draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));
 				draw_footer(start_hints());
 			} else if (d->list.count == 0) {
-				draw_center(T("This folder is empty."), NULL, NULL);
+				draw_center(T("This folder is empty"), NULL, NULL);
 				draw_footer(T("B Back"));
 			} else if (shelf_on()) {
 				draw_shelf();
@@ -4419,7 +4607,7 @@ static void draw_screen(void)
 			if (floor) boot_list_log("focus", (int)d->list.count);
 			break;
 		case DIR_FAILED:
-			draw_center(T("Can't open folder"), NULL, NULL);
+			draw_center(T("Failed to open folder"), NULL, NULL);
 			draw_footer(floor ? start_hints() : T("B Back"));
 			break;
 		default: {
@@ -4454,7 +4642,7 @@ static void draw_screen(void)
 	if (ui.overlay == OV_HK_RESET) draw_question(T("Reset hotkeys?"), T("All hotkeys go back to their defaults."), T("A Yes     B No"));
 	if (ui.overlay == OV_THEME_PREP) draw_theme_prep();
 	if (ui.overlay == OV_THEME_USES) draw_theme_uses();
-	if (ui.overlay == OV_SW_LOSE) draw_question(T("Leave this game?"), T("Unsaved progress will be lost."), T("A Yes     B No"));
+	if (ui.overlay == OV_SW_LOSE) draw_question(T("Quit this game?"), T("Unsaved progress will be lost."), T("A Yes     B No"));
 }
 
 void pp_ui_first_frame(void)
@@ -4486,7 +4674,7 @@ void pp_ui_settings_loaded(void)
 	ui.theme_known = 1;
 	ui.focus = pp_focus_system(ui.set); /* the worker read the same file: its folder alone (focus_sync) */
 	/* The first start: the language list, then the theme picker; a settings file without a theme line: the picker. */
-	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open();
+	if (!pp_startup.theme_saved && (pp_startup.language_saved || !langpick_open())) picker_open(0);
 	theme_open(1); /* a theme with a pack: its values read now, on the loader thread, while the card's systems are read */
 }
 /* "Preparing theme" closed: its build ended, or the converter stopped. */
@@ -4719,7 +4907,7 @@ unsigned long long pp_ui_nav_sig(void)
 	if (ui.depth > 0) view_cursor(&sel, &top);
 	long long v[] = { ui.overlay, ui.settings_open, ui.about_open, ui.set_tab, SET_SEL, ui.time_auto, ui.ssh,
 	                  ui.depth, ui.sys_sel, *sel, ui.depth > 0 ? (long long)(uintptr_t)ui.stack[ui.depth - 1] : 0,
-	                  g_pick.on, g_pick.sel, g_lpick.on, g_lpick.sel, g_fpick.on, g_fpick.sel };
+	                  g_pick.on, g_pick.sel, g_lpick.on, g_lpick.sel, g_fpick.on, g_fpick.sel, g_choice.on, g_choice.sel };
 	unsigned long long h = 1469598103934665603ull;
 	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) h = sig_mix(h, v[i]);
 	return h ? h : 1;
@@ -4868,7 +5056,7 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 			renewed++;
 		}
 	}
-	/* The systems list: a system with its first game appears, one with none left goes; focus mode keeps its one
+	/* The systems list: a system with its first game appears, one with none left goes; One-console mode keeps its one
 	 * system, games or not. Only once the worker has queued the ones it found at the start. */
 	int was_n = pp_startup.n_systems;
 	if (ui.focus) systems_mask = 1u << (ui.focus - pp_systems);
@@ -4889,9 +5077,9 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
 }
 
-/* ---- Focus mode ---- */
+/* ---- One-console mode ---- */
 
-/* Which systems have a game to show: the worker's test at the start, for the home screen after focus mode, which read
+/* Which systems have a game to show: the worker's test at the start, for the home screen after One-console mode, which read
  * only its own folder. */
 static unsigned systems_with_games(void)
 {
@@ -4907,7 +5095,7 @@ static unsigned systems_with_games(void)
 /* Until the worker has queued its systems they are its own: a change made before then waits for it (focus_sync). */
 static int g_focus_redo;
 
-/* Focus mode as Settings now has it, when that differs from the one in force: a system's game list, or the home
+/* One-console mode as Settings now has it, when that differs from the one in force: a system's game list, or the home
  * screen with every system that has games. */
 static void focus_apply(void)
 {

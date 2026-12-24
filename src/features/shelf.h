@@ -3,7 +3,7 @@
  * at its large size, the others at the side size and opacity, each in its system's frame (or bare, with a border);
  * under the row a ledge, a marker under the selected cart, the game's name and its place ("8/14"). Everything the
  * look chooses is the pack's "shelf" item (shelfv.h); colours are the roles in force (ui_colours.h). A frame's
- * overlay goes over its cover. The Shelf plays no game clips (Show game video is for List + preview).
+ * overlay goes over its cover. The Shelf plays no game clips (Show preview video is for List + preview).
  *
  * Covers come from the cover cache (covers.h); until a cover is in, its frame shows the default label (the theme's
  * label picture, or the panel colour with the system's short name), with the game's name printed on it. Pictures are

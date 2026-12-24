@@ -31,7 +31,7 @@ msgstr ""
 
 #: src/core/main.c src/features/carousel.c
 #, c-format
-msgid "Light %d"
+msgid "Brightness %d"
 msgstr ""
 
 #: src/core/main.c src/features/carousel.c
@@ -49,7 +49,7 @@ msgid "RetroArch settings"
 msgstr ""
 
 #: src/core/main.c
-msgid "The game could not be saved. See PaperPlane/logs."
+msgid "Failed to save the game. See PaperPlane/logs."
 msgstr ""
 
 #: src/core/main.c
@@ -70,7 +70,7 @@ msgid "The card did not answer. Try the reset again."
 msgstr ""
 
 #: src/core/main.c
-msgid "Some of PaperPlane/retroarch could not be removed. See the log."
+msgid "Failed to remove some files. See PaperPlane/logs."
 msgstr ""
 
 #: src/core/main.c src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
@@ -128,8 +128,8 @@ msgstr ""
 msgid "Resume game"
 msgstr ""
 
-#: src/core/settings.c
-msgid "Game switcher"
+#: src/core/settings.c src/features/switcher.h
+msgid "Recent games"
 msgstr ""
 
 #: src/core/settings.c
@@ -145,11 +145,11 @@ msgid "Time zone"
 msgstr ""
 
 #: src/core/settings.c
-msgid "Show game video"
+msgid "Show preview video"
 msgstr ""
 
 #: src/core/settings.c
-msgid "Game video audio"
+msgid "Play preview audio"
 msgstr ""
 
 #: src/core/settings.c
@@ -201,7 +201,11 @@ msgid "Update channel"
 msgstr ""
 
 #: src/core/settings.c
-msgid "Focus mode"
+msgid "One-console mode"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Show menu controls"
 msgstr ""
 
 #: src/core/settings.c
@@ -224,13 +228,13 @@ msgstr ""
 msgid "%d m %d s"
 msgstr ""
 
+#: src/core/settings.c
+msgid "Never"
+msgstr ""
+
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
 #: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
-msgstr ""
-
-#: src/core/settings.c
-msgid "Never"
 msgstr ""
 
 #: src/core/settings.c
@@ -539,7 +543,7 @@ msgid "Kiritimati"
 msgstr ""
 
 #: src/core/ui.c
-msgid "User root, password paperplane"
+msgid "Username root, password paperplane"
 msgstr ""
 
 #: src/core/ui.c
@@ -567,11 +571,27 @@ msgid "After the screensaver starts"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Volume of the screensaver's clips"
+msgid "Volume of the screensaver's videos"
 msgstr ""
 
 #: src/core/ui.c
 msgid "Needs a Screensaver delay"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Needs Show preview video"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Enables the recent games menu"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Only shows this console's games"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Plays preview video when selecting games"
 msgstr ""
 
 #: src/core/ui.c
@@ -588,6 +608,14 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "A Select"
+msgstr ""
+
+#: src/core/ui.c src/features/files_screen.c src/features/scraper_screen.c
+msgid "A Select    B Back"
+msgstr ""
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "A Open    Left/Right Change    B Back"
 msgstr ""
 
 #: src/core/ui.c
@@ -703,12 +731,12 @@ msgstr ""
 msgid "No games yet."
 msgstr ""
 
-#: src/core/ui.c
-msgid "This folder is empty."
+#: src/core/ui.c src/features/files_screen.c
+msgid "This folder is empty"
 msgstr ""
 
 #: src/core/ui.c src/features/files_screen.c
-msgid "Can't open folder"
+msgid "Failed to open folder"
 msgstr ""
 
 #: src/core/ui.c
@@ -716,7 +744,7 @@ msgstr ""
 msgid "Reading... %u"
 msgstr ""
 
-#: src/core/ui.c
+#: src/core/ui.c src/features/update_screen.c
 msgid "Restarting..."
 msgstr ""
 
@@ -884,7 +912,7 @@ msgid "A Swap    B Cancel"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Leave this game?"
+msgid "Quit this game?"
 msgstr ""
 
 #: src/core/ui.c
@@ -963,7 +991,7 @@ msgid "Unknown"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Start straight in one system's game list."
+msgid "Start straight in one console's game list."
 msgstr ""
 
 #: src/core/ui.c
@@ -1022,20 +1050,16 @@ msgstr ""
 msgid "Connecting..."
 msgstr ""
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Connected."
+#: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
+msgid "Connected"
 msgstr ""
 
 #: src/features/bt_screen.c
-msgid "Could not pair."
+msgid "Failed to pair"
 msgstr ""
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Could not connect."
-msgstr ""
-
-#: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
-msgid "Connected"
+#: src/features/bt_screen.c src/features/update_screen.c src/features/wifi_screen.c
+msgid "Failed to connect"
 msgstr ""
 
 #: src/features/bt_screen.c src/features/netapps_screen.c
@@ -1052,8 +1076,8 @@ msgstr ""
 msgid "%s · %s"
 msgstr ""
 
-#: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "User name"
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+msgid "Username"
 msgstr ""
 
 #: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
@@ -1097,7 +1121,7 @@ msgid "Turns off Offline achievements, save states, resume and cheats."
 msgstr ""
 
 #: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "Wrong user name or password"
+msgid "Wrong username or password"
 msgstr ""
 
 #: src/features/cheevos_screen.c src/features/scraper_screen.c
@@ -1173,7 +1197,7 @@ msgstr ""
 msgid "Not a folder"
 msgstr ""
 
-#: src/features/fileops.c
+#: src/features/fileops.c src/features/scraper_screen.c
 msgid "Not enough space"
 msgstr ""
 
@@ -1282,7 +1306,7 @@ msgid "Deselect all"
 msgstr ""
 
 #: src/features/files_screen.c
-msgid "Can't open Files"
+msgid "Failed to open Files"
 msgstr ""
 
 #: src/features/files_screen.c
@@ -1405,10 +1429,6 @@ msgid "Nothing to paste"
 msgstr ""
 
 #: src/features/files_screen.c
-msgid "This folder is empty"
-msgstr ""
-
-#: src/features/files_screen.c
 #, c-format
 msgid "Rename %s"
 msgstr ""
@@ -1470,15 +1490,7 @@ msgid "A Open    Select Mark    Y Actions    %s"
 msgstr ""
 
 #: src/features/files_screen.c
-msgid "B Close"
-msgstr ""
-
-#: src/features/files_screen.c
 msgid "Cancelling..."
-msgstr ""
-
-#: src/features/files_screen.c
-msgid "A Choose    B Close"
 msgstr ""
 
 #: src/features/files_screen.c
@@ -1852,7 +1864,7 @@ msgid "Wi-Fi not connected"
 msgstr ""
 
 #: src/features/netapps_screen.c
-msgid "Can't start Tailscale"
+msgid "Failed to start Tailscale"
 msgstr ""
 
 #: src/features/netapps_screen.c src/features/update_screen.c
@@ -1868,7 +1880,7 @@ msgid "Not connected"
 msgstr ""
 
 #: src/features/netapps_screen.c
-msgid "Can't start Syncthing"
+msgid "Failed to start Syncthing"
 msgstr ""
 
 #: src/features/netapps_screen.c
@@ -1913,10 +1925,6 @@ msgstr ""
 
 #: src/features/netapps_screen.c
 msgid "Sign out of Tailscale?"
-msgstr ""
-
-#: src/features/netapps_screen.c src/features/xfer_screen.c
-msgid "User"
 msgstr ""
 
 #: src/features/netapps_screen.c
@@ -2055,10 +2063,6 @@ msgid "Paused (low battery)"
 msgstr ""
 
 #: src/features/scraper_screen.c
-msgid "Card full"
-msgstr ""
-
-#: src/features/scraper_screen.c
 msgid "Scraper unavailable"
 msgstr ""
 
@@ -2111,15 +2115,11 @@ msgid "Scraping done"
 msgstr ""
 
 #: src/features/switcher.h
-msgid "Recent games"
-msgstr ""
-
-#: src/features/switcher.h
 msgid "A Resume    Y Restart    X Remove    B Back"
 msgstr ""
 
 #: src/features/switcher.h
-msgid "A Continue    Y Restart    B Back"
+msgid "A Resume    Y Restart    B Back"
 msgstr ""
 
 #: src/features/switcher.h
@@ -2217,10 +2217,6 @@ msgid "Installing... %d%%"
 msgstr ""
 
 #: src/features/update_screen.c
-msgid "Restarting"
-msgstr ""
-
-#: src/features/update_screen.c
 #, c-format
 msgid "Updated to %s"
 msgstr ""
@@ -2235,12 +2231,8 @@ msgstr ""
 msgid "Downloading... %d%%"
 msgstr ""
 
-#: src/features/update_screen.c
+#: src/features/update_screen.c src/features/wifi_screen.c
 msgid "Wi-Fi is off"
-msgstr ""
-
-#: src/features/update_screen.c
-msgid "Can't connect"
 msgstr ""
 
 #: src/features/update_screen.c
@@ -2268,15 +2260,15 @@ msgid "It goes from the saved networks."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Wrong password."
+msgid "Wrong password"
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Network not found."
+msgid "Network not found"
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "No address (DHCP)."
+msgid "No address (DHCP)"
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2284,11 +2276,7 @@ msgid "The network refused the connection."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Could not connect: no answer in time."
-msgstr ""
-
-#: src/features/wifi_screen.c
-msgid "Wi-Fi is off."
+msgid "Failed to connect: no answer in time"
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2320,7 +2308,7 @@ msgid "This network's security is not supported."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Wi-Fi did not turn on. See the boot log."
+msgid "Wi-Fi did not turn on. See PaperPlane/logs."
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2360,11 +2348,11 @@ msgid "Looking for networks..."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "No networks found. X looks again."
+msgid "No networks found. X scans again."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Could not start ppwifi. See PaperPlane/logs."
+msgid "Failed to start ppwifi. See PaperPlane/logs."
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2372,7 +2360,7 @@ msgid "Wi-Fi error. Restart to use Wi-Fi"
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "Already connected."
+msgid "Already connected"
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2384,15 +2372,15 @@ msgid "Forgetting..."
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    Y Forget    B Back"
+msgid "A Connect    X Scan    Y Forget    B Back"
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    B Back"
+msgid "A Connect    X Scan    B Back"
 msgstr ""
 
 #: src/features/wifi_screen.c
-msgid "A Switch off    X Rescan    B Back"
+msgid "A Switch off    X Scan    B Back"
 msgstr ""
 
 #: src/features/wifi_screen.c
@@ -2414,7 +2402,7 @@ msgid "Connecting to %s..."
 msgstr ""
 
 #: src/features/xfer_screen.c
-msgid "Can't start file transfer"
+msgid "Failed to start file transfer"
 msgstr ""
 
 #: src/features/xfer_screen.c

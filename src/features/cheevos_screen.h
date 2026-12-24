@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > RetroAchievements (what it changes: cheevos.h).
  *
- * Signed out: User name and Password (A opens the on-screen keyboard) and Sign in, which asks the server. Without Wi-Fi
+ * Signed out: Username and Password (A opens the on-screen keyboard) and Sign in, which asks the server. Without Wi-Fi
  * A opens the Wi-Fi screen, as Scraper's. Signed in: RetroAchievements, Offline achievements and Hardcore mode
  * (Left/Right, saved at once), then Sign out. Turning Hardcore mode or Offline achievements on asks first,
  * and turns the other off. B goes back to Settings. Nothing here runs before the first frame or while a game runs. */

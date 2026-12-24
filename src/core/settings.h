@@ -21,7 +21,7 @@ enum pp_psp_emulator { PSP_RETROARCH = 0, PSP_STANDALONE = 1 };
 /* Settings > Update channel: which signed index Update's check over the network reads (update_screen.h): Stable (the
  * default) or Beta. Shown only where that check can run. */
 enum pp_update_channel { PP_UPDATE_STABLE = 0, PP_UPDATE_BETA = 1 };
-/* Settings > Focus mode: Off, or one system the menu opens on, its game list with no home screen. A string, so that it
+/* Settings > One-console mode: Off, or one system the menu opens on, its game list with no home screen. A string, so that it
  * can grow into a short list of folders. */
 #define PP_FOCUS_MAX 15
 struct pp_system;
@@ -42,8 +42,8 @@ struct pp_settings {
 	int power_button;     /* enum pp_power_button: what holding Power does */
 	int clock;            /* enum pp_clock */
 	int time_zone;        /* an index into pp_zones (tz.h): "Time zone" */
-	int game_video;       /* "Show game video": play a game's clip in the art area. 1 on */
-	int game_video_audio; /* "Game video audio": with its sound. 1 on (the default) */
+	int game_video;       /* "Show preview video": play a game's clip in the art area. 1 on */
+	int game_video_audio; /* "Play preview audio": with its sound. 1 on (the default) */
 	char theme[PP_THEME_ID_MAX + 4]; /* "Theme": the theme's id (hangar-list by default) */
 	int background;       /* "Background": PP_SET_THEME (the theme's base roles and background pictures, the default)
 	                         or an index into pp_palettes (theme.h) */
@@ -62,7 +62,7 @@ struct pp_settings {
 	                         or Large 1 (one step more) */
 	int resume_game;      /* "Resume game": 1 on (the default). Holding Power in a game, and Power off delay's alarm
 	                         from a game's sleep, save where the game is; the next start goes back there */
-	int game_switcher;    /* "Game switcher": 1 on (the default): Fn/Menu on a home screen opens Recent games (recent.h).
+	int game_switcher;    /* "Recent games": 1 on (the default): Fn/Menu on a home screen opens Recent games (recent.h).
 	                         0: Recent games and its hint hidden; every game's exit saves its state and last frame
 	                         either way (main.c switcher_prepare) */
 	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
@@ -78,7 +78,9 @@ struct pp_settings {
 	                         PP_GAME_LIST_FLIP (flip.h; offered only by a theme with Flip) */
 	int theme_flip;       /* the theme's own choice is Flip (shelf.flip = default), from its pack (ui.c); never saved */
 	int update_channel;   /* "Update channel": enum pp_update_channel */
-	char focus[PP_FOCUS_MAX + 1]; /* "Focus mode": "" for Off (the default), else a system's folder (pp_focus_system) */
+	int menu_controls;    /* "Show menu controls": 1 on (the default). 0: no button hints in the footers but Recent games'
+	                         and Input test's (ui.c footer_hints) */
+	char focus[PP_FOCUS_MAX + 1]; /* "One-console mode": "" for Off (the default), else a system's folder (pp_focus_system) */
 };
 enum { PP_GAME_LIST_SHELF = 0, PP_GAME_LIST_FLIP = 1 };
 /* Flip in force where the theme offers it: the person's choice, else the theme's. */
@@ -123,7 +125,8 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Flip adds game_list (shelf | flip), written once chosen: a file without it follows the theme. */
 /* Bluetooth audio adds bt_volume (0..20): a file without it has 10. */
 /* Update channel adds update_channel (stable | beta): a file without it has Stable. */
-/* Focus mode adds focus (off | a system's folder): a file without it has Off. */
+/* One-console mode adds focus (off | a system's folder): a file without it has Off. */
+/* Show menu controls adds menu_controls (on | off): a file without it has On. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
  * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
  * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
@@ -138,7 +141,7 @@ enum pp_setting_id {
 	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_UPDATE_CHANNEL,
-	SET_FOCUS, SET_COUNT
+	SET_FOCUS, SET_MENU_CONTROLS, SET_COUNT
 };
 /* The label and the value as shown, in the language in force (lang.h); for example "1 m". The time zone's shows its
  * offset now (tz.h); the language's is its own name. */
@@ -148,9 +151,9 @@ const char *pp_setting_label(enum pp_setting_id id);
 void pp_settings_volume_bt(int bt);
 void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *out, size_t len);
 /* 1 for a row that cannot act, by another row: Sleep delay while Screen off delay is Never (its count starts at the
- * timer's screen off; a Power tap or the lid sleeps at once anyway), Screensaver sound while Screensaver delay is Off.
- * Power off delay is never dimmed: any sleep starts it. Settings shows the row dimmed, its value as "Never" (the
- * sound's as "Off": pp_setting_value), and it does not step (pp_setting_step); its own value stays as it was and shows
+ * timer's screen off; a Power tap or the lid sleeps at once anyway), Screensaver sound while Screensaver delay is Off,
+ * Play preview audio while Show preview video is Off. Power off delay is never dimmed: any sleep starts it. Settings
+ * shows the row dimmed, its value as "Never" (the sounds' as "Off": pp_setting_value), and it does not step (pp_setting_step); its own value stays as it was and shows
  * again when that row has a time. */
 int pp_setting_locked(const struct pp_settings *s, enum pp_setting_id id);
 /* A theme id as settings.txt holds it: 1..PP_THEME_ID_MAX of a-z 0-9 "-". */
@@ -191,13 +194,19 @@ void pp_settings_set_theme(struct pp_settings *s, const char *id);
 /* The body font in force (enum pp_font_id): Font's, or with Font at Theme the theme's (Hangar's and an unknown one:
  * Ubuntu). */
 int pp_settings_body_font(const struct pp_settings *s);
-/* The system Focus mode is set to, from the chip's list (systems.h pp_systems); NULL for Off and for a folder the chip
+/* The system One-console mode is set to, from the chip's list (systems.h pp_systems); NULL for Off and for a folder the chip
  * does not have. */
 const struct pp_system *pp_focus_system(const struct pp_settings *s);
 /* Sets it: a system's folder, or "" for Off. */
 void pp_settings_set_focus(struct pp_settings *s, const char *folder);
 /* One step up (dir 1) or down (dir -1), stopping at the ends; none on a locked row. Returns 1 if it changed. Theme,
- * Background, Accent colour, Font and Focus mode (Off, then the chip's systems) go round; Theme's step chooses the theme as pp_settings_set_theme does. */
+ * Background, Accent colour, Font and One-console mode (Off, then the chip's systems) go round; Theme's step chooses the theme as pp_settings_set_theme does. */
 int pp_setting_step(struct pp_settings *s, enum pp_setting_id id, int dir);
+/* The choices of a setting that A opens as a list (ui.c), in the order pp_setting_step goes through them: how many (0
+ * for On and Off, a number, and an id with none), the one in force (for a value of a hand-edited file that is not
+ * among them, one beside it), and choosing the i-th. */
+int pp_setting_choices(const struct pp_settings *s, enum pp_setting_id id);
+int pp_setting_choice(const struct pp_settings *s, enum pp_setting_id id);
+void pp_setting_choose(struct pp_settings *s, enum pp_setting_id id, int i);
 
 #endif

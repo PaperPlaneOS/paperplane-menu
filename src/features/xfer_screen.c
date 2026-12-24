@@ -39,11 +39,18 @@ extern char **environ;
 #define VALUES_Y (LAY.xfer.values_y)
 #define LEFT_COLS (LAY.xfer.text_cols)
 #define LINE_Y   (LAY.xfer.line_y)
-#define FOOT_Y   (LAY.foot.y)
+#define FOOT_Y   (LAY.bottom)
 /* The longest address the server gives: an IPv4 address and a port. */
 #define LONGEST_URL "http://255.255.255.255:65535/"
 /* The longest the QR code says: that address and the login token (xfer.h PP_XFER_TOKEN_LEN). */
 #define LONGEST_QR LONGEST_URL "?k=0123456789abcdef"
+
+/* A message's font: the title font, or the step below's where it does not fit that (layout.h pp_layout_line_font). */
+static const struct pp_font *msg_font(const char *s)
+{
+	const int fits = (int)pp_text_cols(s) * pp_font_title.w <= pp_screen.w - 2 * TEXT_X;
+	return fits || LAY.step == PP_STEP_1 ? &pp_font_title : &pp_fonts[LAY.step - 1][1];
+}
 
 int pp_xsc_layout_check(char *why, size_t whylen)
 {
@@ -52,7 +59,7 @@ int pp_xsc_layout_check(char *why, size_t whylen)
 	/* The longest address, whole, beside a QR code of it and the login token with modules 3 px or more; the
 	 * values' labels above them. */
 	PP_LAYOUT_RULE((int)pp_text_cols(LONGEST_URL) - 1 <= LEFT_COLS, "File transfer: no room for the address");
-	static const char *const labels[] = { N_("Address"), N_("User"), N_("Password") };
+	static const char *const labels[] = { N_("Address"), N_("Username"), N_("Password") };
 	for (size_t i = 0; i < sizeof labels / sizeof labels[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(labels[i]), LEFT_COLS), "File transfer: a label does not fit");
 	_Static_assert(sizeof LONGEST_QR == sizeof LONGEST_URL + 3 + PP_XFER_TOKEN_LEN, "LONGEST_QR: the token's length");
@@ -60,10 +67,10 @@ int pp_xsc_layout_check(char *why, size_t whylen)
 	PP_LAYOUT_RULE(qrcodegen_encodeText(LONGEST_QR, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true) &&
 	               QR_BOX / (qrcodegen_getSize(qr) + 8) >= 3, "File transfer: the QR code is too small");
 	/* The messages, in the title font, and the hints. */
-	static const char *const msgs[] = { N_("Can't start file transfer"), N_("Card not ready"), N_("Wi-Fi not connected"),
+	static const char *const msgs[] = { N_("Failed to start file transfer"), N_("Card not ready"), N_("Wi-Fi not connected"),
 	                                    N_("Starting..."), N_("Stopping...") };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
-		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(msgs[i]), (pp_screen.w - 2 * TEXT_X) / pp_font_title.w),
+		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(msgs[i]), (pp_screen.w - 2 * TEXT_X) / msg_font(pp_tr(msgs[i]))->w),
 		               "File transfer: a message does not fit");
 	PP_LAYOUT_RULE(pp_layout_hints_fit(T("A Open Wi-Fi    B Back")) && pp_layout_hints_fit(T("B Back")),
 	               "File transfer: a message does not fit");
@@ -218,7 +225,7 @@ static void start(uint64_t now)
 	reap();
 	g_starter = spawn_ppxfer("start");
 	x.phase = g_starter > 0 ? XS_STARTING : XS_FAILED;
-	if (g_starter <= 0) x.failed = N_("Can't start file transfer");
+	if (g_starter <= 0) x.failed = N_("Failed to start file transfer");
 	x.start_at = now;
 	x.next_poll = now + 150;
 }
@@ -274,7 +281,7 @@ static void set_failed(const char *error)
 		return;
 	}
 	x.phase = XS_FAILED;
-	x.failed = !strcmp(error, "no_games") ? N_("Card not ready") : N_("Can't start file transfer");
+	x.failed = !strcmp(error, "no_games") ? N_("Card not ready") : N_("Failed to start file transfer");
 	pp_log_event("xfer_screen", "failed error=%s", error[0] ? error : "unknown");
 }
 
@@ -446,7 +453,7 @@ void pp_xsc_draw(void)
 		centred(&pp_font_title, LAY.xfer.msg_y, T("Stopping..."), ROLE.text);
 		return;
 	case XS_FAILED:
-		centred(&pp_font_title, LAY.xfer.msg_y, x.failed ? pp_tr(x.failed) : "", ROLE.warning);
+		if (x.failed) centred(msg_font(pp_tr(x.failed)), LAY.xfer.msg_y, pp_tr(x.failed), ROLE.warning);
 		return;
 	default:
 		break;
@@ -455,7 +462,7 @@ void pp_xsc_draw(void)
 	address(text, sizeof text);
 	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), ROLE.text_dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LEFT_COLS, text, strlen(text), ROLE.text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), ROLE.text_dim);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("Username"), ROLE.text_dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.sum.user, strlen(x.sum.user), ROLE.text);
 	pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), ROLE.text_dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch + LAY.xfer.value_dy, LEFT_COLS, x.pass, strlen(x.pass), ROLE.hint_key);

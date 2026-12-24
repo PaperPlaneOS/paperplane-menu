@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > RetroAchievements (cheevos_screen.h).
  *
- * Its wording. Signed out: "User name", "Password", "Sign in"; the keyboard's titles are the first two; then
+ * Its wording. Signed out: "Username", "Password", "Sign in"; the keyboard's titles are the first two; then
  * "Checking...". Signed in: "RetroAchievements", "Offline achievements", "Hardcore mode" ("On", "Off"), "Sign out", and
- * the hint "Signed in as NAME". The errors: "Wrong user name or password", "No connection", "Clock not set",
+ * the hint "Signed in as NAME". The errors: "Wrong username or password", "No connection", "Clock not set",
  * "RetroAchievements is busy", "RetroAchievements is down", "Card not ready". The questions: "Enable Offline
  * achievements?" and "Enable Hardcore mode?", each with what it means (g_asks). Footers: "A Open    B Back", "A Sign in
  * B Back", "Left/Right Change    B Back", "A Sign out    B Back"; the questions' "A Yes     B No". */
@@ -38,7 +38,7 @@
 
 enum { OUT_USER, OUT_PASS, OUT_LOGIN, OUT_COUNT };
 enum { IN_ENABLE, IN_OFFLINE, IN_HARDCORE, IN_LOGOUT, IN_COUNT };
-static const char *const g_out[OUT_COUNT] = { N_("User name"), N_("Password"), N_("Sign in") };
+static const char *const g_out[OUT_COUNT] = { N_("Username"), N_("Password"), N_("Sign in") };
 static const char *const g_in[IN_COUNT] = { "RetroAchievements" /* a name */, N_("Offline achievements"), N_("Hardcore mode"),
                                             N_("Sign out") };
 static const char *const g_footers[] = { N_("A Open    B Back"), N_("A Sign in    B Back"), N_("Left/Right Change    B Back"),
@@ -52,7 +52,7 @@ static const struct { const char *title, *text; } g_asks[] = {
 };
 /* What a login's result says (cheevos.h pp_chv_login_done), in English. */
 static const struct { const char *word, *text; } g_says[] = {
-	{ "wrong", N_("Wrong user name or password") }, { "noconn", N_("No connection") }, { "clock", N_("Clock not set") },
+	{ "wrong", N_("Wrong username or password") }, { "noconn", N_("No connection") }, { "clock", N_("Clock not set") },
 	{ "busy", N_("RetroAchievements is busy") }, { "down", N_("RetroAchievements is down") }, { "failed", N_("Card not ready") },
 };
 
@@ -112,9 +112,9 @@ static void ask_box(int mode, struct ask_box *b)
 		b->n = pv_wrap(text, strlen(text), b->cols, b->starts, b->lens, ASK_LINES);
 		/* the question dialog's gaps, with this many lines in place of its one */
 		h = d->h - b->up + (b->n - 1) * LAY.lh;
-		if (w == most || h <= LAY.foot.y - LIST_Y) break;
+		if (w == most || h <= LAY.bottom - LIST_Y) break;
 	}
-	b->r = (struct pp_rect){ (pp_screen.w - w) / 2, LIST_Y + (LAY.foot.y - LIST_Y - h) / 2, w, h };
+	b->r = (struct pp_rect){ (pp_screen.w - w) / 2, LIST_Y + (LAY.bottom - LIST_Y - h) / 2, w, h };
 }
 
 int pp_csc_layout_check(char *why, size_t whylen)
@@ -207,7 +207,7 @@ int pp_csc_timeout(uint64_t now)
 
 static void open_keyboard(int password)
 {
-	pp_kb_open(&c.kb, password ? T("Password") : T("User name"), 1, password ? PASS_MAX : USER_MAX, password);
+	pp_kb_open(&c.kb, password ? T("Password") : T("Username"), 1, password ? PASS_MAX : USER_MAX, password);
 	pp_kb_set_text(&c.kb, password ? c.pass : c.user);
 	c.page = password ? PG_KB_PASS : PG_KB_USER;
 }

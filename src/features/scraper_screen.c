@@ -4,10 +4,10 @@
  * Its wording. Rows: "Account" ("Not signed in" or the name), "Systems" ("All", "N selected"), "Box art", "Screenshot",
  * "Label", "Video", "Rating", "Synopsis" ("On", "Off"), "Overwrite" ("Off", "On"), "Region" ("Auto", "USA", "Europe",
  * "Japan", "World"), "Start" or "Resume". Hints: "Requests today: N / N", "About 3 MB a game", "Data: ScreenScraper.fr".
- * Sign in: the keyboard's titles "User name" and "Password", then "Checking...". Progress: "N / N", "Found: N",
+ * Sign in: the keyboard's titles "Username" and "Password", then "Checking...". Progress: "N / N", "Found: N",
  * "Not found: N", "Failed: N", "Done", the question "Stop scraping?". The states and errors: "Waiting for Wi-Fi",
- * "Daily limit reached", "ScreenScraper is busy", "ScreenScraper is down", "Paused (low battery)", "Card full",
- * "Sign in first", "Wrong user name or password", "No connection", "Clock not set", "Scraper unavailable",
+ * "Daily limit reached", "ScreenScraper is busy", "ScreenScraper is down", "Paused (low battery)", "Not enough space",
+ * "Sign in first", "Wrong username or password", "No connection", "Clock not set", "Scraper unavailable",
  * "Update PaperPlane", "Card not ready". Footers: "A Open    B Back", "A Open    X Sign out    B Back",
  * "Left/Right Change    B Back", "A Start    B Back", "A Select    X All    B Back", "X Stop    B Back", "B Back";
  * the question's "A Yes     B No". */
@@ -36,7 +36,7 @@
 #define TEXT_X    (LAY.margin)
 #define CW        (LAY.cw)
 #define ROW_H     (LAY.row_h)
-#define FOOT_Y    (LAY.foot.y)
+#define FOOT_Y    (LAY.bottom)
 #define LIST_Y    (LAY.list.y)
 /* The main page's rows: from the list's top to the hint line above the footer. */
 #define HINT_Y    (LAY.set.hint_y)
@@ -56,22 +56,23 @@ static const char *const g_labels[R_COUNT] = { N_("Account"), N_("Systems"), N_(
 static const char *const g_regions[SCR_R_COUNT] = { N_("Auto"), N_("USA"), N_("Europe"), N_("Japan"), N_("World") };
 static const char *const g_footers[] = { N_("A Open    B Back"), N_("A Open    X Sign out    B Back"),
                                          N_("Left/Right Change    B Back"), N_("A Start    B Back"),
-                                         N_("A Select    X All    B Back"), N_("X Stop    B Back"), N_("B Back") };
+                                         N_("A Select    X All    B Back"), N_("X Stop    B Back"), N_("B Back"),
+                                         N_("A Open    Left/Right Change    B Back"), N_("A Select    B Back") };
 /* What a run's state or a sign-in's result says (pp_scr_state reason, sign-in results), in English. */
 static const struct { const char *word, *text; } g_says[] = {
 	{ "wifi", N_("Waiting for Wi-Fi") }, { "noconn", N_("No connection") }, { "clock", N_("Clock not set") },
 	{ "busy", N_("ScreenScraper is busy") }, { "down", N_("ScreenScraper is down") }, { "daily", N_("Daily limit reached") },
-	{ "battery", N_("Paused (low battery)") }, { "full", N_("Card full") }, { "unavailable", N_("Scraper unavailable") },
-	{ "nokey", N_("Scraper unavailable") }, { "update", N_("Update PaperPlane") }, { "login", N_("Wrong user name or password") },
-	{ "wrong", N_("Wrong user name or password") }, { "noaccount", N_("Sign in first") }, { "failed", N_("Card not ready") },
+	{ "battery", N_("Paused (low battery)") }, { "full", N_("Not enough space") }, { "unavailable", N_("Scraper unavailable") },
+	{ "nokey", N_("Scraper unavailable") }, { "update", N_("Update PaperPlane") }, { "login", N_("Wrong username or password") },
+	{ "wrong", N_("Wrong username or password") }, { "noaccount", N_("Sign in first") }, { "failed", N_("Card not ready") },
 };
 
-enum page { PG_MAIN, PG_SYSTEMS, PG_KB_USER, PG_KB_PASS, PG_CHECKING, PG_PROGRESS };
+enum page { PG_MAIN, PG_SYSTEMS, PG_KB_USER, PG_KB_PASS, PG_CHECKING, PG_PROGRESS, PG_REGION };
 
 static struct {
 	int open, page;
 	int sel, top;          /* the main page's row */
-	int ssel, stop_;       /* the systems page's */
+	int ssel, stop_;       /* the systems page's, the regions' */
 	struct pp_scr_settings set;
 	int set_changed;
 	char user[USER_MAX + 2];
@@ -169,7 +170,7 @@ static void read_account(void)
 	if (!c.signed_in) c.today = c.max = -1;
 }
 
-/* The systems with games, Ports left out (they are never scraped). Focus mode lists one system: the others are looked
+/* The systems with games, Ports left out (they are never scraped). One-console mode lists one system: the others are looked
  * for here. */
 static void read_systems(void)
 {
@@ -308,7 +309,7 @@ static int move(int *sel, int *top, int rows, int page, enum pp_btn b, int repea
 
 static void open_keyboard(int password)
 {
-	pp_kb_open(&c.kb, password ? T("Password") : T("User name"), 1, password ? PASS_MAX : USER_MAX, password);
+	pp_kb_open(&c.kb, password ? T("Password") : T("Username"), 1, password ? PASS_MAX : USER_MAX, password);
 	if (!password && c.signed_in) pp_kb_set_text(&c.kb, c.user);
 	c.page = password ? PG_KB_PASS : PG_KB_USER;
 }
@@ -395,7 +396,11 @@ static int main_key(enum pp_btn b, int repeating)
 		}
 		break;
 	case R_REGION:
-		if (dir) {
+		if (b == B_A) { /* every region, on the one in force */
+			c.page = PG_REGION;
+			c.ssel = c.set.region;
+			c.stop_ = c.ssel < LIST_ROWS ? 0 : c.ssel - LIST_ROWS + 1;
+		} else if (dir) {
 			c.set.region = (c.set.region + dir + SCR_R_COUNT) % SCR_R_COUNT;
 			c.set_changed = 1;
 		}
@@ -427,6 +432,14 @@ int pp_ssc_key(enum pp_btn b, int repeating, uint64_t now)
 		if (b == B_A || b == B_LEFT || b == B_RIGHT) toggle_system(c.ssel);
 		else if (b == B_X) toggle_all();
 		else if (b == B_B || b == B_START) c.page = PG_MAIN;
+		break;
+	case PG_REGION:
+		if (move(&c.ssel, &c.stop_, SCR_R_COUNT, LIST_ROWS, b, repeating)) break;
+		if (b == B_A && c.set.region != c.ssel) {
+			c.set.region = c.ssel;
+			c.set_changed = 1;
+		}
+		if (b == B_A || b == B_B || b == B_START) c.page = PG_MAIN;
 		break;
 	case PG_KB_USER:
 	case PG_KB_PASS: {
@@ -471,7 +484,7 @@ int pp_ssc_key(enum pp_btn b, int repeating, uint64_t now)
 int pp_ssc_nav(long long *v)
 {
 	v[0] = c.page;
-	v[1] = c.page == PG_SYSTEMS ? c.ssel : c.sel;
+	v[1] = c.page == PG_SYSTEMS || c.page == PG_REGION ? c.ssel : c.sel;
 	v[2] = c.ask;
 	v[3] = c.page == PG_KB_USER || c.page == PG_KB_PASS ? pp_kb_nav(&c.kb) : 0;
 	return 4;
@@ -481,6 +494,7 @@ const char *pp_ssc_title(void)
 {
 	switch (c.page) {
 	case PG_SYSTEMS: return T("Systems");
+	case PG_REGION: return T("Region");
 	case PG_KB_USER: case PG_KB_PASS: return c.kb.title;
 	case PG_CHECKING: return T("Sign in");
 	default: return T("Scraper");
@@ -494,8 +508,10 @@ const char *pp_ssc_hints(void)
 		if (c.sel == R_ACCOUNT) return c.signed_in ? T("A Open    X Sign out    B Back") : T("A Open    B Back");
 		if (c.sel == R_SYSTEMS) return T("A Open    B Back");
 		if (c.sel == R_START) return T("A Start    B Back");
+		if (c.sel == R_REGION) return T("A Open    Left/Right Change    B Back");
 		return T("Left/Right Change    B Back");
 	case PG_SYSTEMS: return T("A Select    X All    B Back");
+	case PG_REGION: return T("A Select    B Back");
 	case PG_KB_USER: case PG_KB_PASS: return pp_kb_hints(&c.kb);
 	case PG_CHECKING: return "";
 	case PG_PROGRESS: return c.ask ? "" : pp_scr_active() ? T("X Stop    B Back") : T("B Back");
@@ -605,6 +621,13 @@ static void draw_systems(void)
 	draw_scroll(c.nsys, LIST_ROWS, c.stop_, LIST_Y);
 }
 
+static void draw_regions(void)
+{
+	for (int i = 0; i < LIST_ROWS && c.stop_ + i < SCR_R_COUNT; i++)
+		draw_row(LIST_Y + i * ROW_H, pp_tr(g_regions[c.stop_ + i]), "", c.stop_ + i == c.ssel, 0);
+	draw_scroll(SCR_R_COUNT, LIST_ROWS, c.stop_, LIST_Y);
+}
+
 static void centred(int y, const char *s, pp_px col)
 {
 	const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(s), pp_screen.w - 2 * TEXT_X);
@@ -675,6 +698,7 @@ void pp_ssc_draw(void)
 	switch (c.page) {
 	case PG_MAIN: draw_main(); break;
 	case PG_SYSTEMS: draw_systems(); break;
+	case PG_REGION: draw_regions(); break;
 	case PG_KB_USER: case PG_KB_PASS: pp_kb_draw(&c.kb); break;
 	case PG_CHECKING: centred(LAY.msg_y, T("Checking..."), ROLE.text); break;
 	case PG_PROGRESS:

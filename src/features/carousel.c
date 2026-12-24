@@ -1387,7 +1387,7 @@ int cr_layout_check(const char *dir, int w, int h, int large, const char *const 
 		snprintf(clock[0], sizeof clock[0], T("%d:%02d am"), 12, 59);
 		snprintf(clock[1], sizeof clock[1], T("%d:%02d pm"), 12, 59);
 		snprintf(osd[0], sizeof osd[0], T("Vol %d"), 100);
-		snprintf(osd[1], sizeof osd[1], T("Light %d"), 10);
+		snprintf(osd[1], sizeof osd[1], T("Brightness %d"), 10);
 		const char *const clocks[2] = { clock[0], clock[1] }, *const osds[2] = { osd[0], osd[1] };
 		const struct thm_measure m = { f, m_width, m_height, m_covers, m_help_width };
 		const struct thm_texts x = { titles, ntitles, hints, nhints, count, clocks, 2, osds, 2, T("%s \xc2\xb7 %s"), 1 };

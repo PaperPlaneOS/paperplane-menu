@@ -28,7 +28,7 @@
 #define STATUS_Y  (LAY.wifi.status_y)
 #define LIST_Y    (LAY.wifi.list_y)
 #define LIST_ROWS (LAY.wifi.rows)
-#define FOOT_Y    (LAY.foot.y)
+#define FOOT_Y    (LAY.bottom)
 #define BARS_W    18 /* draw_bars */
 #define LOCK_H    10 /* g_lock */
 #define TAG_COLS  13 /* "Not supported" */
@@ -55,16 +55,16 @@ static uint64_t pend_ms(void)
 #endif
 /* ppwifi's failure words and what the status line says for each; the last is any other word's. */
 static const struct { const char *word, *text; } g_reasons[] = {
-	{ "wrong_password", N_("Wrong password.") },
-	{ "not_found", N_("Network not found.") },
-	{ "no_address", N_("No address (DHCP).") },
+	{ "wrong_password", N_("Wrong password") },
+	{ "not_found", N_("Network not found") },
+	{ "no_address", N_("No address (DHCP)") },
 	{ "refused", N_("The network refused the connection.") },
-	{ "timeout", N_("Could not connect: no answer in time.") },
-	{ "wifi_off", N_("Wi-Fi is off.") },
+	{ "timeout", N_("Failed to connect: no answer in time") },
+	{ "wifi_off", N_("Wi-Fi is off") },
 	{ "bad_password", N_("The password must be 8 to 63 characters.") },
 	{ "bad_ssid", N_("This network's name can't be used.") },
 	{ "cancelled", N_("Connecting was interrupted.") },
-	{ "", N_("Could not connect.") },
+	{ "", N_("Failed to connect") },
 };
 #define REASONS (sizeof g_reasons / sizeof g_reasons[0])
 /* A network's security the screen can't use (enum pp_wifi_sec), what A says on it. */
@@ -72,7 +72,7 @@ static const char *const g_unsupported[] = { "", "", N_("WPA3-only networks are 
 	N_("Enterprise (802.1X) networks are not supported."), N_("WEP networks are not supported."),
 	N_("This network's security is not supported.") };
 /* A wait for ppwifi given up (enum pend). */
-static const char *const g_gave_up[] = { "", N_("Wi-Fi did not turn on. See the boot log."), N_("Wi-Fi did not turn off."),
+static const char *const g_gave_up[] = { "", N_("Wi-Fi did not turn on. See PaperPlane/logs."), N_("Wi-Fi did not turn off."),
 	N_("The scan did not start."), N_("ppwifi did not answer."), "" };
 
 /* A text in the language in force; "" stays "". */
@@ -92,9 +92,9 @@ int pp_wsc_layout_check(char *why, size_t whylen)
 	/* The status lines and the empty list's messages, whole (at steps 2 and 3, in the smaller font where not in the
 	 * body font: layout.h pp_layout_line_fits). */
 	static const char *const msgs[] = { N_("Turn Wi-Fi on to see the networks in range."), N_("Looking for networks..."),
-		N_("No networks found. X looks again."), N_("Could not start ppwifi. See PaperPlane/logs."),
-		N_("Wi-Fi error. Restart to use Wi-Fi"), N_("Already connected."), N_("Turning on..."), N_("Turning off..."),
-		N_("Getting an address..."), N_("Forgetting..."), N_("Scanning..."), N_("Connected.") };
+		N_("No networks found. X scans again."), N_("Failed to start ppwifi. See PaperPlane/logs."),
+		N_("Wi-Fi error. Restart to use Wi-Fi"), N_("Already connected"), N_("Turning on..."), N_("Turning off..."),
+		N_("Getting an address..."), N_("Forgetting..."), N_("Scanning..."), N_("Connected") };
 	const int line_w = pp_screen.w - 2 * TEXT_X;
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_line_fits(pp_tr(msgs[i]), (int)pp_text_cols(pp_tr(msgs[i])), line_w), "Wi-Fi: a message does not fit");
@@ -118,8 +118,8 @@ int pp_wsc_layout_check(char *why, size_t whylen)
 	               (int)pp_text_cols(pp_tr(YES_NO)) * CW + 32 <= d->w,
 	               "Wi-Fi: the Forget dialog's text does not fit");
 	/* Every line of hints on one footer line (hints.h pp_hints_fit; layout.h pp_layout_hints_fit). */
-	static const char *const hints[] = { N_("A Connect    X Rescan    Y Forget    B Back"), N_("A Connect    X Rescan    B Back"),
-		N_("A Switch off    X Rescan    B Back"), N_("A Switch off    B Back"), N_("A Switch on    B Back") };
+	static const char *const hints[] = { N_("A Connect    X Scan    Y Forget    B Back"), N_("A Connect    X Scan    B Back"),
+		N_("A Switch off    X Scan    B Back"), N_("A Switch off    B Back"), N_("A Switch on    B Back") };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(hints[i])), "Wi-Fi: the hints do not fit the footer");
 	return 0;
@@ -228,7 +228,7 @@ static void start(const char *word, const char *a1, const char *a2, int pend, ui
 		/* The status bar's icon follows closely while it connects (battery.h). */
 		if (!strcmp(word, "on") || !strcmp(word, "connect_hex")) pp_status_wifi_watch();
 	} else {
-		snprintf(w.note, sizeof w.note, "%s", T("Could not start ppwifi. See PaperPlane/logs."));
+		snprintf(w.note, sizeof w.note, "%s", T("Failed to start ppwifi. See PaperPlane/logs."));
 	}
 }
 
@@ -394,7 +394,7 @@ static void choose(const struct pp_wifi_net *n, uint64_t now)
 		return;
 	}
 	if (w.sum.connected && pp_ssid_eq(&w.sum.ssid, &n->ssid)) {
-		snprintf(w.note, sizeof w.note, "%s", T("Already connected."));
+		snprintf(w.note, sizeof w.note, "%s", T("Already connected"));
 		return;
 	}
 	if (n->sec == SEC_PSK && (!n->saved || pp_ssid_eq(&w.wrong_pw, &n->ssid))) {
@@ -438,7 +438,7 @@ int pp_wsc_key(enum pp_btn b, int repeating, uint64_t now)
 		break;
 	case B_X:
 		if (wifi_on()) scan(now);
-		else snprintf(w.note, sizeof w.note, "%s", T("Wi-Fi is off."));
+		else snprintf(w.note, sizeof w.note, "%s", T("Wi-Fi is off"));
 		break;
 	case B_Y:
 		if (n && n->saved) { w.forget_ask = 1; w.forget = n->ssid; }
@@ -462,8 +462,8 @@ const char *pp_wsc_hints(void)
 	if (w.forget_ask) return "";
 	const struct pp_wifi_net *n = selected();
 	int on = w.pend == PEND_ON || (w.pend != PEND_OFF && w.sum.wifi != WIFI_OFF && w.sum.wifi != WIFI_STUCK);
-	if (!n) return !on ? T("A Switch on    B Back") : wifi_on() ? T("A Switch off    X Rescan    B Back") : T("A Switch off    B Back");
-	return n->saved ? T("A Connect    X Rescan    Y Forget    B Back") : T("A Connect    X Rescan    B Back");
+	if (!n) return !on ? T("A Switch on    B Back") : wifi_on() ? T("A Switch off    X Scan    B Back") : T("A Switch off    B Back");
+	return n->saved ? T("A Connect    X Scan    Y Forget    B Back") : T("A Connect    X Scan    B Back");
 }
 
 /* The line under the connected network: what is happening, or why it failed. *warn 1 for a
@@ -489,7 +489,7 @@ static void status_line(char *out, size_t len, int *warn)
 	if (for_target && s->connect == CONN_FAILED) { snprintf(out, len, "%s", reason_text(s->reason)); *warn = 1; return; }
 	if (w.pend == PEND_FORGET) { snprintf(out, len, "%s", T("Forgetting...")); return; }
 	if (w.pend == PEND_SCAN || s->scan == SCAN_RUNNING) { snprintf(out, len, "%s", T("Scanning...")); return; }
-	if (for_target && s->connect == CONN_OK && s->connected) { snprintf(out, len, "%s", T("Connected.")); return; }
+	if (for_target && s->connect == CONN_OK && s->connected) { snprintf(out, len, "%s", T("Connected")); return; }
 }
 
 static void draw_list(void)
@@ -500,7 +500,7 @@ static void draw_list(void)
 		const char *msg = !wifi_on() ? (w.pend == PEND_ON || s->wifi == WIFI_STARTING ? ""
 		                                                                         : T("Turn Wi-Fi on to see the networks in range."))
 		                  : (w.pend == PEND_SCAN || s->scan == SCAN_RUNNING) ? T("Looking for networks...")
-		                  : T("No networks found. X looks again.");
+		                  : T("No networks found. X scans again.");
 		int cols = (int)pp_text_cols(msg);
 		const struct pp_font *f = pp_layout_line_font(cols, pp_screen.w - 2 * TEXT_X);
 		pp_text(f, (pp_screen.w - cols * f->w) / 2, LAY.wifi.msg_y, msg, ROLE.text_dim);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Standalone PPSSPP (src/features/psp_sa.h) on the host builds: Settings > PSP emulator (shown only with the program,
-after "Game switcher", Standalone by default and for a settings file without the line, kept in settings.txt), a PSP game's launch with each value (RetroArch with
+after "Recent games", Standalone by default and for a settings file without the line, kept in settings.txt), a PSP game's launch with each value (RetroArch with
 PPSSPP's core, or the launcher frontend/shared/overlay/frontend/paperplane/run-ppsspp.sh with a stand-in PPSSPPSDL),
 what the launcher writes once and passes on, the quit, the menu's stops (Power held) and the launcher's watchdog; on the
 TV (its connector and sound for SDL) and a TV plugged in or out (saved, then started again from that state on the new

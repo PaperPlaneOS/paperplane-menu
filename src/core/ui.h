@@ -61,7 +61,7 @@ int pp_ui_systems_known(void);
  * setting in *changed was changed in the bound struct, for the caller to apply and save. */
 enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed);
 /* Fn/Menu let go with no other key pressed while it was held (main.c): on a home screen or a system's game list with
- * "Game switcher" on, Recent games opens over it (switcher.h); on Recent games, it closes. Returns 1 when either
+ * "Recent games" on, Recent games opens over it (switcher.h); on Recent games, it closes. Returns 1 when either
  * happened. */
 int pp_ui_f_released(void);
 /* The screen as it is now, drawn into a buffer of its own (malloc'd), for a zoom or a fade to start or end on; NULL when
@@ -151,7 +151,7 @@ int pp_ui_in_settings(void);
 /* A game list (or a folder in one) on show, Settings closed: what the scraper waits for before it renews lists
  * (scraper_screen.h). */
 int pp_ui_in_list(void);
-int pp_ui_focused(void); /* Settings > Focus mode on a system, in force */
+int pp_ui_focused(void); /* Settings > One-console mode on a system, in force */
 int pp_ui_power_asking(void); /* the "Power off?" question is up */
 void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */
 /* For the button sounds (main.c): a value that changes when a key moves a selection, opens or closes a screen or a

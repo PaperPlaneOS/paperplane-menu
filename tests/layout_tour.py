@@ -71,7 +71,8 @@ CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appea
 # that do not open a Wi-Fi or File transfer screen.
 R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
-               "about", "settings-values", "settings-extremes", "settings-locked", "screensaver", "test-mark-wifi", "files-wifi-row",
+               "about", "settings-values", "settings-extremes", "settings-locked", "settings-lists", "settings-themes",
+               "settings-themes-names", "settings-no-controls", "screensaver", "test-mark-wifi", "files-wifi-row",
                "settings-no-wifi", "settings-no-wifi-large", "artbook", "artbook-n64-dc", "artbook-psp", "artbook-move",
                "artbook-settings", "first-boot", "first-boot-two", "focus-mode",
                "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
@@ -207,7 +208,7 @@ def previews(c, carousel=True):
 def _first_boot(c):
     """The first start (a settings file with no language or theme line, Ask first for the power dialog): the language list, English selected, then Down to Español and Up again; A:
     the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Pixel, once more to Art Book
-    Next; the power dialog over it; A: Focus mode in Art Book Next, Off selected, Down to Game Boy Advance, Up to the
+    Next; the power dialog over it; A: One-console mode in Art Book Next, Off selected, Down to Game Boy Advance, Up to the
     last system and Down again to Off; A: Art Book Next's home screen."""
     c.power_ask = True
     all_systems(c)
@@ -223,7 +224,7 @@ def _first_boot(c):
 
 @scene("focus-mode")
 def _focus_mode(c):
-    """Settings > Focus mode on Game Boy Advance: its list at the start, B there does nothing, its folder and B back;
+    """Settings > One-console mode on Game Boy Advance: its list at the start, B there does nothing, its folder and B back;
     Recent games; the row, Right to Game Boy Color and B: its list."""
     few_systems(c)
     c.games_in("GBA", "Hacks/Hack.gba")
@@ -235,7 +236,7 @@ def _focus_mode(c):
 
 @scene("focus-mode-themed")
 def _focus_mode_themed(c):
-    """Focus mode on the NES in Cart (its Shelf at the start), then on PS1 with no games: the home screen's lines under
+    """One-console mode on the NES in Cart (its Shelf at the start), then on PS1 with no games: the home screen's lines under
     its name."""
     few_systems(c)
     c.settings("theme=cart\nfocus=NES\n")
@@ -252,7 +253,7 @@ def _focus_mode_pixel(c):
 
 @scene("first-boot-two")
 def _first_boot_two(c):
-    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid, then A on Focus mode's Off,
+    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid, then A on One-console mode's Off,
     gives its home screen."""
     all_systems(c)
     previews(c, carousel=False)
@@ -1562,7 +1563,7 @@ def _switcher_box(c):
 
 @scene("switcher-off")
 def _switcher_off(c):
-    """Game switcher Off: Fn/Menu opens nothing."""
+    """Recent games Off: Fn/Menu opens nothing."""
     few_systems(c)
     c.settings("game_switcher=off\n")
     recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0)))])
@@ -1745,14 +1746,14 @@ def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"  # Volume, the first row
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
-    for kind in ("volume", "brightness", "button_sounds", "screensaver_sound", "screensaver", "screen_off", "sleep_after",
+    for kind in ("volume", "brightness", "button_sounds", "screensaver", "screensaver_sound", "screen_off", "sleep_after",
                  "auto_off", "power_button",
                  "resume_game", "game_switcher", "focus", "clock", "time_zone"):
         s += one.format(kind)
     # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Cart: its look once its values are
     # read, and its artwork message (Right closes it and goes on).
     s += "press R1\n" + one.format("theme").replace("snap theme-left", "waittheme\nsnap theme-left") + "press DOWN\n" + one.format("font")
-    s += "press DOWN\n"  # past Text size: Show game video
+    s += "press DOWN\n"  # past Text size: Show preview video
     for kind in ("game_video", "game_video_audio"):
         s += one.format(kind)
     return s + "quit\n"
@@ -1774,13 +1775,70 @@ def _settings_locked(c):
     """Rows that cannot act (src/core/settings.h pp_setting_locked): Screensaver delay at Off dims Screensaver sound (a
     dimmed Off, its hint what it needs), Right on it changes nothing, and a time on the delay brings its value back;
     Screen off delay at Never dims Sleep delay (a dimmed Never, no arrows, its hint what it needs, B Back alone);
-    Power off delay is not dimmed; a time on Screen off delay brings Sleep delay's value back, with its own hint."""
+    Power off delay is not dimmed; a time on Screen off delay brings Sleep delay's value back, with its own hint. Then
+    Show preview video at Off dims Play preview audio (A on it opens and changes nothing), and at On it is back."""
     few_systems(c)
     c.settings("screen_off_s=0\nsleep_after_s=300\nsleep_poweroff_s=3600\nscreensaver_s=0\nscreensaver_sound=2\n")
-    return (OPEN + c.settings_row("screensaver_sound") + "snap sound-locked\npress RIGHT\npress DOWN\npress RIGHT\n"
-            "snap sound-back\npress UP\nsnap sound-2\npress DOWN\npress DOWN\npress DOWN\n"
+    return (OPEN + c.settings_row("screensaver_sound") + "snap sound-locked\npress RIGHT\npress UP\npress RIGHT\n"
+            "snap sound-back\npress DOWN\nsnap sound-2\npress DOWN\npress DOWN\n"
             "snap sleep-locked\npress RIGHT\nsnap sleep-right\npress DOWN\n"
-            "snap poweroff\npress UP\npress UP\npress LEFT\nsnap screen-off-5m\npress DOWN\nsnap sleep-back\nquit\n")
+            "snap poweroff\npress UP\npress UP\npress LEFT\nsnap screen-off-5m\npress DOWN\nsnap sleep-back\n" +
+            "press R1\n" + "press DOWN\n" * c.tabs()[1][1].index("game_video") + "press RIGHT\nsnap video-off\npress DOWN\npress A\n"
+            "snap audio-locked\npress UP\npress RIGHT\nsnap video-on\npress DOWN\nsnap audio-back\nquit\n")
+
+
+# The settings A opens as a list of their choices (src/core/settings.h pp_setting_choices), as tourlib Card.tabs names them.
+LISTS = {"screensaver", "screen_off", "sleep_after", "auto_off", "power_button", "focus", "clock", "time_zone", "language",
+         "background", "accent", "font", "text_size"}
+
+
+@scene("settings-lists")
+def _settings_lists(c):
+    """A on each Settings row with named choices: all of them, on the one in force, and B back on the row; Time zone's a
+    page on and at its last; then an accent colour and the other text size taken, each in force at once."""
+    few_systems(c)
+    s = OPEN + "press START\n"
+    for name, rows in c.tabs()[:2]:
+        for row in rows:
+            if row in LISTS:
+                s += f"press A\nsnap {row}\n"
+                s += "press R1\nsnap time_zone-page\n" + "press R1\n" * 6 + "snap time_zone-last\n" if row == "time_zone" else ""
+                s += "press DOWN\npress A\nsnap accent-taken\n" if row == "accent" else "press B\n"
+            s += "press DOWN\n"  # the last row's: round to the first
+        s += "press R1\n"
+    return s + "press L1\n" + "press DOWN\n" * rows.index("text_size") + "press A\npress DOWN\npress A\nsnap text_size-taken\nquit\n"
+
+
+@scene("settings-themes")
+def _settings_themes(c):
+    """A on Theme: the first start's pictures, on the theme in force; a community theme (Mint) on the next page, a name
+    under an empty box; B back on the row, nothing changed; then Cart taken, its message closed."""
+    few_systems(c)
+    previews(c)
+    shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), os.path.join(c.games, "PaperPlane", "themes", "mint"))
+    c.env.update(PP_THEMEC=THEMEC, PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
+    c.settings("theme=hangar-list\n")
+    return (OPEN + c.settings_row("theme") + "snap row\npress A\nsnap themes\npress LEFT\nsnap grid\npress R1\nsnap community\n"
+            "press L1\nsnap first-page\npress B\nsnap closed\npress A\npress LEFT\npress LEFT\npress LEFT\npress LEFT\nsnap cart\n"
+            "press A\nwaittheme\nsnap taken\npress A\nsnap cart-row\nquit\n")
+
+
+@scene("settings-themes-names")
+def _settings_themes_names(c):
+    """A on Theme on an image without previews for the screen: the themes' names."""
+    few_systems(c)
+    c.env["PP_THEME_PREVIEWS"] = os.path.join(c.tmp, "none")
+    return OPEN + c.settings_row("theme") + "press A\nsnap names\npress B\nsnap closed\nquit\n"
+
+
+@scene("settings-no-controls")
+def _settings_no_controls(c):
+    """Show menu controls turned Off: no footer there, on Hangar's home screen, in its game list and in a list of choices;
+    On again. (tests/layout_compare.py --controls: every other scene with Off.)"""
+    few_systems(c)
+    row = c.settings_row("menu_controls")
+    return (OPEN + row + "snap row\npress RIGHT\nsnap off\npress B\nsnap home\npress A\nwait\nsnap games\npress B\n" +
+            c.settings_row("clock") + "press A\nsnap list\npress B\npress B\n" + row + "press A\nsnap on\nquit\n")
 
 
 @scene("hotkeys")
@@ -2038,7 +2096,7 @@ def _update_battery(c):
 
 @scene("update-install")
 def _update_install(c):
-    """A on the file found: Installing... 60% while ppupdate runs, then Restarting (main.c's last frame, restart)."""
+    """A on the file found: Installing... 60% while ppupdate runs, then Restarting... (main.c's last frame, restart)."""
     c.env["FAKE_UPDATE_HOLD"] = "installing"
     c.auto.append("restart")
     return update_scene(c, UPDATE_FOUND, "press A\nwaitlog update_progress_host percent=60\nsnap installing\n"
@@ -2088,7 +2146,7 @@ def _update_online_current(c):
 
 @scene("update-online-connect")
 def _update_online_connect(c):
-    """ppupdate online could not reach the server: Can't connect."""
+    """ppupdate online could not reach the server: Failed to connect."""
     return online_scene(c, keys="press X\nwaitlog update_online result=\nsnap screen\nquit\n", FAKE_ONLINE="error connect")
 
 
@@ -2249,16 +2307,26 @@ def _scraper_systems(c):
             "snap all\npress DOWN\npress A\nsnap one-off\npress B\nsnap count\nquit\n")
 
 
+@scene("scraper-region")
+def _scraper_region(c):
+    """A on Region: every region, on the one in force; Japan taken."""
+    few_systems(c)
+    c.connected()
+    c.scraper()
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\n" + "press DOWN\n" * 9 + "press A\nsnap regions\n"
+            "press DOWN\npress DOWN\npress DOWN\npress A\nsnap japan\nquit\n")
+
+
 @scene("scraper-signin")
 def _scraper_signin(c):
-    """Sign in: the keyboard's user name, then its password; Checking... while pp-scrape asks; the wrong password."""
+    """Sign in: the keyboard's username, then its password; Checking... while pp-scrape asks; the wrong password."""
     few_systems(c)
     c.connected()
     c.scraper(signed_in=False)
     c.env.update(FAKE_SCR_HOLD="1", FAKE_SCR_SIGNIN="wrong")
     return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress A\nsnap user\npress A\npress START\n"
             "press A\nsnap password\npress START\nwaitlog page=4\nsnap checking\nrun touch " + os.path.join(c.srun, "go") +
-            "\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n")
+            "\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n")
 
 
 @scene("scraper-progress")
@@ -2327,7 +2395,7 @@ def _cheevos_login(c):
     return (OPEN + c.settings_row("retroachievements") + "snap row\npress A\nwaitlog cheevos_screen open\nsnap empty\n"
             "press A\nsnap user\npress A\npress START\npress A\npress A\nsnap password\npress START\nsnap filled\n"
             "press A\nsnap checking\nrun touch " + os.path.join(c.rrun, "go") +
-            "\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n")
+            "\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n")
 
 
 @scene("cheevos")

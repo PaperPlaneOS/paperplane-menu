@@ -4,14 +4,14 @@
  * Its wording. Settings > Network: the rows "Tailscale" and "Syncthing" with "Off", "On", "Sign in", "Syncing...";
  * Tailscale's hint its name and address. Tailscale: the switch row "Tailscale", the status line ("Starting...",
  * "Connecting...", "Connected", "Not signed in", "Waiting for approval", "Wi-Fi not connected", "Card not ready",
- * "Can't start Tailscale"), "Scan to sign in" and the link without "https://", "Name" and "Address", the question
+ * "Failed to start Tailscale"), "Scan to sign in" and the link without "https://", "Name" and "Address", the question
  * "Sign out of Tailscale?". Syncthing: the switch row "Syncthing", the status line ("Starting...", "Up to date",
- * "Syncing...", "No devices", "Not connected", "Wi-Fi not connected", "Card not ready", "Can't start Syncthing"), the
+ * "Syncing...", "No devices", "Not connected", "Wi-Fi not connected", "Card not ready", "Failed to start Syncthing"), the
  * rows "Sync now", "Folders" (the count on, or "N new"), "Devices" ("N connected" or "N new"), "Web page". Folders:
  * each folder with "On" or "Off", an offered one "New", the question "Sync <name> from <device>?". Devices: the tags
  * "Connected", "Paired", "New", the empty list's "No devices", the questions "Pair <name>?" and "Forget <name>?" with
  * "It goes from the paired devices.". Device ID: this device's name, its ID in groups of 7 and its QR code. Web page:
- * "Address" and "User" (and "Password" while it is the default) with the web page's address and its QR code. Footers: "Left/Right Change    B Back",
+ * "Address" and "Username" (and "Password" while it is the default) with the web page's address and its QR code. Footers: "Left/Right Change    B Back",
  * "A Open Wi-Fi    B Back", "X Sign out    B Back", "B Back", "A Sync    B Back", "A Open    B Back",
  * "A Accept    Y Decline    B Back", "A Pair  X Show ID  Y Forget  B Back"; questions "A Yes     B No". Anything
  * else it might say is left unsaid. */
@@ -34,7 +34,7 @@
 #define TEXT_X    (LAY.margin)
 #define CW        (LAY.cw)
 #define ROW_H     (LAY.row_h)
-#define FOOT_Y    (LAY.foot.y)
+#define FOOT_Y    (LAY.bottom)
 /* As the Bluetooth screen (layout.h pp_layout.wifi): the switch in the list's first row, the status line under it,
  * then what the status needs (Tailscale) or the rows that open something (Syncthing). */
 #define SWITCH_Y  (LAY.list.y)
@@ -78,8 +78,8 @@ static const char *const g_footers[] = { N_("Left/Right Change    B Back"), N_("
                                          N_("A Accept    Y Decline    B Back"), N_("A Pair  X Show ID  Y Forget  B Back") };
 static const char *const g_status[] = { N_("Starting..."), N_("Connecting..."), N_("Connected"), N_("Not signed in"),
                                         N_("Waiting for approval"), N_("Wi-Fi not connected"), N_("Card not ready"),
-                                        N_("Can't start Tailscale"), N_("Up to date"), N_("Syncing..."), N_("No devices"),
-                                        N_("Not connected"), N_("Can't start Syncthing") };
+                                        N_("Failed to start Tailscale"), N_("Up to date"), N_("Syncing..."), N_("No devices"),
+                                        N_("Not connected"), N_("Failed to start Syncthing") };
 
 /* The side of Tailscale's QR code: File transfer's, or less where it would reach the footer. */
 static int ts_qr_side(void)
@@ -144,7 +144,7 @@ int pp_nsc_layout_check(char *why, size_t whylen)
 	/* Device ID and Web page: the values beside a readable code. */
 	PP_LAYOUT_RULE((int)strlen(LONGEST_WEB) <= LAY.xfer.text_cols && qr_fits(LONGEST_WEB, QR_BOX) && qr_fits(LONGEST_ID, QR_BOX) &&
 	               (int)strlen("ABCDEFG-HIJKLMN-") * CW <= QR_X - TEXT_X && pp_layout_cols_fit(T("Address"), LAY.xfer.text_cols) &&
-	               pp_layout_cols_fit(T("User"), LAY.xfer.text_cols) && pp_layout_cols_fit(T("Password"), LAY.xfer.text_cols) &&
+	               pp_layout_cols_fit(T("Username"), LAY.xfer.text_cols) && pp_layout_cols_fit(T("Password"), LAY.xfer.text_cols) &&
 	               (int)strlen(WEB_PASSWORD) <= LAY.xfer.text_cols, "Web page: no room for the address");
 	PP_LAYOUT_RULE(VALUES_Y + LAY.lh * 6 <= FOOT_Y, "Device ID: its lines reach the footer");
 	PP_LAYOUT_RULE((int)pp_text_cols(T("Wi-Fi not connected")) * pp_font_title.w <= pp_screen.w - 2 * TEXT_X,
@@ -228,7 +228,7 @@ static const char *sync_line(int *warn)
 	if (!n.wifi.connected) return N_("Wi-Fi not connected");
 	if (n.sy.state == PP_NS_FAILED) {
 		*warn = 1;
-		return strcmp(n.sy.error, "no_games") ? N_("Can't start Syncthing") : N_("Card not ready");
+		return strcmp(n.sy.error, "no_games") ? N_("Failed to start Syncthing") : N_("Card not ready");
 	}
 	if (!sync_ready()) return N_("Starting...");
 	if (n.scan_pid > 0) return N_("Syncing...");
@@ -248,7 +248,7 @@ static const char *ts_line(int *warn)
 	switch (ts_view()) {
 	case TV_WIFI_OFF: return N_("Wi-Fi not connected");
 	case TV_CARD: *warn = 1; return N_("Card not ready");
-	case TV_FAILED: *warn = 1; return N_("Can't start Tailscale");
+	case TV_FAILED: *warn = 1; return N_("Failed to start Tailscale");
 	case TV_STARTING: return N_("Starting...");
 	case TV_CONNECTING: return N_("Connecting...");
 	case TV_SIGN_IN: return N_("Not signed in");
@@ -983,7 +983,7 @@ static void draw_web(void)
 	const char *user = scr()->user[0] ? scr()->user : "paperplane";
 	pp_text(&pp_font_body, TEXT_X, VALUES_Y, T("Address"), ROLE.text_dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.value_dy, LAY.xfer.text_cols, addr, strlen(addr), ROLE.text);
-	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("User"), ROLE.text_dim);
+	pp_text(&pp_font_body, TEXT_X, VALUES_Y + LAY.xfer.row_pitch, T("Username"), ROLE.text_dim);
 	pp_text_fit(VALUE_FONT, TEXT_X, VALUES_Y + LAY.xfer.row_pitch + LAY.xfer.value_dy, LAY.xfer.text_cols, user, strlen(user), ROLE.text);
 	if (scr()->default_password) { /* changed on the web page: not shown */
 		pp_text(&pp_font_body, TEXT_X, VALUES_Y + 2 * LAY.xfer.row_pitch, T("Password"), ROLE.text_dim);

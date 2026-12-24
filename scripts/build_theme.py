@@ -66,7 +66,7 @@ CJK_FONT = os.path.join(ROOT, "out", "src", "NotoSansSC-Medium.otf")
 CJK_LICENCE = os.path.join(ROOT, "fonts", "OFL-NotoSansSC.txt")
 CJK_TEXTS = [  # (msgctxt, msgid): src/core/ui.c's systems page, main.c's clock and volume/light
     (None, "A Open    Start Settings"), (None, "Recent"), (None, "Settings"), (None, "%d game"), (None, "%s · %s"),
-    (None, "%d:%02d am"), (None, "%d:%02d pm"), (None, "Vol %d"), (None, "Light %d")]
+    (None, "%d:%02d am"), (None, "%d:%02d pm"), (None, "Vol %d"), (None, "Brightness %d")]
 # The pack (src/features/themepack.h): its header's magic, one index entry's name bytes, the most items.
 PACK_MAGIC = b"PPPACK2\0"
 PACK_NAME = 56
@@ -141,7 +141,7 @@ def strings_text():
         lines += ["ghint " + tr("A Play    Y Restart    L/R Page    L2/R2 Letter"), "ghint " + tr("A Play    L/R Page    L2/R2 Letter")]
         lines.append("count " + c_format(tr("%d game", 9999), 9999))
         lines += ["clock " + c_format(tr("%d:%02d am"), 12, 59), "clock " + c_format(tr("%d:%02d pm"), 12, 59)]
-        lines += ["osd " + c_format(tr("Vol %d"), 100), "osd " + c_format(tr("Light %d"), 10)]
+        lines += ["osd " + c_format(tr("Vol %d"), 100), "osd " + c_format(tr("Brightness %d"), 10)]
         lines.append("join " + tr("%s · %s"))
     return "\n".join(lines) + "\n"
 

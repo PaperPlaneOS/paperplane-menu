@@ -2,7 +2,7 @@
 /* PaperPlane menu: the Bluetooth screen (bt_screen.h).
  *
  * Its wording: the switch row "Bluetooth" On/Off, the status line ("Turning on...", "Turning off...", "Scanning...",
- * "Pairing...", "Connecting...", "Connected.", "Could not pair.", "Could not connect.", "Restart needed"), the
+ * "Pairing...", "Connecting...", "Connected", "Failed to pair", "Failed to connect", "Restart needed"), the
  * empty list's "Put the device in pairing mode.", the dialog "Forget <name>?" with "It goes from the paired
  * devices.", the footer "A Pair  X Scan  Y Forget  B Back", and the rows' tags "Connected" and "Paired". Anything else
  * it might say is left unsaid. */
@@ -29,7 +29,7 @@
 #define STATUS_Y  (LAY.wifi.info_y)
 #define LIST_Y    (LAY.wifi.list_y)
 #define LIST_ROWS (LAY.wifi.rows)
-#define FOOT_Y    (LAY.foot.y)
+#define FOOT_Y    (LAY.bottom)
 #define TAG_COLS  9 /* "Connected" */
 #define TAG_X     (pp_screen.w - TEXT_X - LAY.scroll_room - TAG_COLS * CW)
 #define NAME_X    (TEXT_X)
@@ -56,8 +56,8 @@ int pp_bsc_layout_check(char *why, size_t whylen)
 	/* The status lines and the empty list's message, whole (at steps 2 and 3, in the smaller font where not in the
 	 * body font: layout.h pp_layout_line_fits). */
 	static const char *const msgs[] = { EMPTY, N_("Restart needed"), N_("Turning on..."), N_("Turning off..."), N_("Scanning..."),
-	                                    N_("Pairing..."), N_("Connecting..."), N_("Connected."), N_("Could not pair."),
-	                                    N_("Could not connect.") };
+	                                    N_("Pairing..."), N_("Connecting..."), N_("Connected"), N_("Failed to pair"),
+	                                    N_("Failed to connect") };
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_line_fits(pp_tr(msgs[i]), (int)pp_text_cols(pp_tr(msgs[i])), pp_screen.w - 2 * TEXT_X),
 		               "Bluetooth: a message does not fit");
@@ -93,7 +93,7 @@ static struct {
 	char pend_gen[24];
 	char target[16]; /* the device asked for last (pair or connect): its result shows */
 	int target_op;   /* BT_OP_PAIR or BT_OP_CONNECT */
-	uint64_t ok_at;  /* when its result came: "Connected." once its node is there, or NODE_WAIT_MS on */
+	uint64_t ok_at;  /* when its result came: "Connected" once its node is there, or NODE_WAIT_MS on */
 	int forget_ask;
 	char forget[16];
 	struct pp_bt_name forget_name;
@@ -237,7 +237,7 @@ int pp_bsc_poll(uint64_t now)
 	static struct pp_bt_dev devs[PP_BT_DEVS];
 	memcpy(devs, s.devs, sizeof devs);
 	read_files(now);
-	/* "Connecting..." turns to "Connected." when the node comes, or after NODE_WAIT_MS: a redraw then too. */
+	/* "Connecting..." turns to "Connected" when the node comes, or after NODE_WAIT_MS: a redraw then too. */
 	int waiting = s.ok_at && now - s.ok_at <= NODE_WAIT_MS + BSC_POLL_MS;
 	return memcmp(&before, &s.sum, sizeof before) || n != s.n || pend != s.pend || sel != s.sel || had != (s.ok_at != 0) ||
 	       waiting || memcmp(devs, s.devs, sizeof devs);
@@ -331,16 +331,16 @@ static const char *status_line(int *warn)
 	int t = target_state();
 	if (s.pend == PEND_PAIR || (s.target_op == BT_OP_PAIR && t == BT_OPS_RUNNING)) return T("Pairing...");
 	if (s.pend == PEND_CONNECT || (s.target_op == BT_OP_CONNECT && t == BT_OPS_RUNNING)) return T("Connecting...");
-	if (s.target_op == BT_OP_PAIR && t == BT_OPS_FAILED) { *warn = 1; return T("Could not pair."); }
-	if (s.target_op == BT_OP_CONNECT && t == BT_OPS_FAILED) { *warn = 1; return T("Could not connect."); }
+	if (s.target_op == BT_OP_PAIR && t == BT_OPS_FAILED) { *warn = 1; return T("Failed to pair"); }
+	if (s.target_op == BT_OP_CONNECT && t == BT_OPS_FAILED) { *warn = 1; return T("Failed to connect"); }
 	if (t == BT_OPS_OK) {
 		const struct pp_bt_dev *d = find(s.target);
-		if (d && d->kind == BT_KIND_AUDIO && d->audio) return T("Connected."); /* its stream is there: no node to wait for */
+		if (d && d->kind == BT_KIND_AUDIO && d->audio) return T("Connected"); /* its stream is there: no node to wait for */
 		if (d && d->input) {
 			/* ppbt's ok comes once the controller's input is in sysfs (input=1); the menu's own open of its node
 			 * follows by inotify: until then, still connecting. */
 			if (!pp_input_pads() && s.ok_at && pp_now_ms() - s.ok_at < NODE_WAIT_MS) return T("Connecting...");
-			return T("Connected.");
+			return T("Connected");
 		}
 	}
 	if (s.pend == PEND_SCAN || s.sum.scan == BT_SCAN_RUNNING) return T("Scanning...");
