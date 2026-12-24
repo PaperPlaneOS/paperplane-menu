@@ -21,6 +21,7 @@
 
 #include "lang.h"
 #include "pp.h"
+#include "gamescard.h"
 #include "port_mounts.h"
 #include "ports.h"
 #include "game_fork.h"
@@ -140,7 +141,7 @@ void pp_ports_prepare(void)
  * that fails with "Argument list too long". ROCKNIX and knulli put only the connected pads' lines there
  * (ROCKNIX 20261111: its mapper writes /tmp/gamecontrollerdb.txt from the pads it sees; knulli: its frontend writes
  * the connected pads' lines before each launch). Here, before every port: PortMaster's own database is moved aside,
- * untouched (PaperPlane/ports/portmaster-gamecontrollerdb.txt on GAMES, again whenever PortMaster puts a new one in
+ * untouched (gamecontrollerdb.portmaster.txt beside it, again whenever PortMaster puts a new one in
  * its folder: a rename, so it is never lost), and PortMaster's file becomes this device's controller's line plus,
  * for every other connected game controller (Bluetooth, USB), the line PortMaster's database has for it (matched
  * by SDL's GUID as SDL matches: exact, then without the name's CRC, then without the version). A pad it has no line
@@ -391,27 +392,27 @@ static int connected_pads(struct port_pad *pads, int max)
 
 static void ports_controls(const struct port_pad *list, int n_pads)
 {
-	char dir[600], path[700], keep_dir[640], keep[700];
+	char dir[600], path[700], keep[700], ours[700], old[700];
 	if (!PORTS_PAD_LINE[0]) return; /* no line for this device (pad_load says so): PortMaster's file stays as it is */
 	snprintf(dir, sizeof dir, "%s/Roms/PORTS/PortMaster", pp_games_root());
 	struct stat st;
 	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return;
 	snprintf(path, sizeof path, "%s/gamecontrollerdb.txt", dir);
-	snprintf(keep_dir, sizeof keep_dir, "%s/PaperPlane/ports", pp_games_root());
-	snprintf(keep, sizeof keep, "%s/portmaster-gamecontrollerdb.txt", keep_dir);
-	ssize_t got;
-	char *have = read_all(path, PORTS_DB_MAX, &got);
+	snprintf(keep, sizeof keep, "%s/gamecontrollerdb.portmaster.txt", dir);
+	snprintf(ours, sizeof ours, "%s/gamecontrollerdb.paperplane.txt", dir);
+	/* An earlier version set it aside on GAMES. */
+	snprintf(old, sizeof old, "%s/PaperPlane/ports/portmaster-gamecontrollerdb.txt", pp_games_root());
+	if (!pp_gc_card() && access(keep, F_OK) != 0 && rename(old, keep) == 0) sync_dir(dir);
+	ssize_t got, n_ours;
+	char *have = read_all(path, PORTS_DB_MAX, &got), *mine = read_all(ours, PORTS_DB_MAX, &n_ours);
 	const size_t pad_len = strlen(PORTS_PAD_LINE) < PORTS_PAD_LINE_MAX ? strlen(PORTS_PAD_LINE) : PORTS_PAD_LINE_MAX - 1;
 	int kept = 0;
-	/* PortMaster's own file (anything but one this wrote, which starts with the pad's line): set aside as it is. */
-	if (got > 0 && !((size_t)got >= pad_len && !memcmp(have, PORTS_PAD_LINE, pad_len))) {
-		snprintf(keep_dir, sizeof keep_dir, "%s/PaperPlane", pp_games_root());
-		mkdir(keep_dir, 0755);
-		snprintf(keep_dir, sizeof keep_dir, "%s/PaperPlane/ports", pp_games_root());
-		mkdir(keep_dir, 0755);
-		kept = pp_rename_synced(path, keep) == 0 ? 1 : -errno;
-		if (kept == 1) sync_dir(dir); /* the entry's removal from PortMaster's folder */
-	}
+	/* PortMaster's own file: set aside as it is. Not one this wrote, on this device (it starts with the pad's line) or, on
+	 * a games card, on another. */
+	const int written_here = got > 0 && (((size_t)got >= pad_len && !memcmp(have, PORTS_PAD_LINE, pad_len)) ||
+	                                     (n_ours == got && !memcmp(have, mine, (size_t)got)));
+	free(mine);
+	if (got > 0 && !written_here) kept = pp_rename_synced(path, keep) == 0 ? 1 : -errno;
 	if (kept < 0) {
 		/* Not set aside (it stays PortMaster's): left alone, so it is never lost. */
 		free(have);
@@ -419,7 +420,7 @@ static void ports_controls(const struct port_pad *list, int n_pads)
 		return;
 	}
 	ssize_t db_len;
-	char *db = read_all(keep, PORTS_DB_MAX, &db_len);
+	char *db = read_all(access(keep, F_OK) == 0 ? keep : old, PORTS_DB_MAX, &db_len);
 	char want[PORTS_PADS_MAX * PORTS_LINE_MAX + PORTS_PAD_LINE_MAX];
 	size_t used = pad_len;
 	memcpy(want, PORTS_PAD_LINE, pad_len);
@@ -437,7 +438,8 @@ static void ports_controls(const struct port_pad *list, int n_pads)
 	free(db);
 	int rc = 0, written = 0;
 	if (kept || got != (ssize_t)used || memcmp(have, want, used)) {
-		rc = write_file_sync(path, want, used);
+		rc = write_file_sync(ours, want, used);
+		if (!rc) rc = write_file_sync(path, want, used);
 		written = !rc;
 	}
 	free(have);

@@ -337,6 +337,29 @@ class TestPortLogsAndControls(Ports):
         self.assertIn("ports_controls written=1 rc=0 was_bytes=", r.stdout)
         self.assertEqual(read(db), self.PAD)
 
+    def test_portmasters_database_stays_beside_it_on_a_card_that_goes_from_device_to_device(self):
+        folder = os.path.join(self.ports, "PortMaster")
+        db, keep = os.path.join(folder, "gamecontrollerdb.txt"), os.path.join(folder, "gamecontrollerdb.portmaster.txt")
+        write(db, "PortMaster's own\n")
+        self.port("Game.sh", "exit 0\n")
+        play = "wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+        self.go(play)
+        self.assertEqual((read(keep), read(db)), ("PortMaster's own\n", self.PAD))
+        other = self.PAD.replace("a:b1,b:b0,", "a:b0,b:b1,")
+        write(self.gamepad_db, other)  # another model, whose line differs
+        self.go(play)
+        self.assertEqual((read(keep), read(db)), ("PortMaster's own\n", other))
+
+    def test_a_database_set_aside_on_games_goes_back_beside_portmaster(self):
+        folder = os.path.join(self.ports, "PortMaster")
+        old = os.path.join(self.games, "PaperPlane", "ports", "portmaster-gamecontrollerdb.txt")
+        write(old, "PortMaster's own\n")
+        write(os.path.join(folder, "gamecontrollerdb.txt"), self.PAD)
+        self.port("Game.sh", "exit 0\n")
+        self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(read(os.path.join(folder, "gamecontrollerdb.portmaster.txt")), "PortMaster's own\n")
+        self.assertFalse(os.path.exists(old))
+
     def test_the_devices_line_is_paperplanes_file(self):
         """The device's line is the first Linux line of PaperPlane's gamecontrollerdb.txt (SDL_GAMECONTROLLERCONFIG_FILE),
         not one built into the menu: another line there is the one PortMaster's database gets; without the file
@@ -420,7 +443,7 @@ class TestPortLogsAndControls(Ports):
         self.fake_pad(sysin, "event4", "Some Pad", 3, 0x2dc8, 0x3106, 0x111, [0x130])          # no line for it
         env = {"PP_PORTS_SYSINPUT": sysin}
         self.port("Game.sh", 'cat PortMaster/gamecontrollerdb.txt > "$PAPERPLANE_RUN/db-seen"\n')
-        keep = os.path.join(self.games, "PaperPlane", "ports", "portmaster-gamecontrollerdb.txt")
+        keep = os.path.join(self.ports, "PortMaster", "gamecontrollerdb.portmaster.txt")
         r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(read(db), self.PAD + xbox)
