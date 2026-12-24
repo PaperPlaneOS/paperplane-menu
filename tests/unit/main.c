@@ -23,6 +23,8 @@ int main(void)
 	test_settings_button_sounds();
 	test_settings_psp_emulator();
 	test_settings_game_list();
+	test_settings_menu_controls();
+	test_settings_choices();
 	test_settings_focus();
 	test_settings_diag_logs();
 	test_settings_update_channel();

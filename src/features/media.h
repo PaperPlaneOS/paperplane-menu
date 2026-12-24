@@ -30,14 +30,14 @@ struct pp_media_want {
 	char near_art[2][PP_MEDIA_PATH]; /* the entries above and below, decoded after it */
 	/* Pictures and clips are scaled to fit box_w x box_h: the art area's (another size drops the pictures made for the
 	 * last), or the screensaver's. saver 1: the screensaver's clip (screensaver.h), not the art area's: asked for at
-	 * once (no dwell), played once to its end (pp_media_ended), whatever "Show game video" and "Game video audio" say,
+	 * once (no dwell), played once to its end (pp_media_ended), whatever "Show preview video" and "Play preview audio" say,
 	 * its sound at volume percent of the file's (0: none). volume is unused with saver 0. */
 	int saver, box_w, box_h, volume;
 };
 
 enum { PP_MEDIA_REDRAW = 1, PP_MEDIA_FRAME = 2 };
 
-/* "Show game video" and "Game video audio". A change stops a clip that is playing. */
+/* "Show preview video" and "Play preview audio". A change stops a clip that is playing. */
 void pp_media_configure(int video_on, int audio_on);
 /* Call after anything that can change the selection. Cheap when nothing changed. A new entry
  * stops the clip at once, shows its art if the cache has it (else asks for it), and starts

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > Scraper (the scraper itself: scraper.h).
  *
- * The screen: Account (the signed-in name, or Not signed in; A signs in with the on-screen keyboard, user name then
+ * The screen: Account (the signed-in name, or Not signed in; A signs in with the on-screen keyboard, username then
  * password, X signs out), Systems (All or N selected; A opens the list of the systems with games, each On or Off, X all
  * or none), Box art, Screenshot, Label, Video, Rating, Synopsis (On or Off each), Overwrite (Off or On), Region (Auto,
  * USA, Europe, Japan, World), then Start, or Resume when a run was cut off. The selected row's hint above the footer:

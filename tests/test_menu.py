@@ -635,7 +635,7 @@ class TestKeys(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=0\nbrightness=3\nscreen_off_s=300\nsleep_after_s=60\nsleep_poweroff_s=900\n"
                                         "power_button=off\nclock=24\ntime_zone=Etc/UTC\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n")
 
     def test_brightness_never_zero(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
@@ -748,15 +748,15 @@ class TestSystemsSettingsAndPower(Base):
                   "press LEFT\n"                    # volume 13
                   "press DOWN\npress RIGHT\n"       # brightness 8
                   "press DOWN\n"                    # button sounds: left On
-                  "press DOWN\npress RIGHT\n"       # screensaver sound 1
                   "press DOWN\npress LEFT\n"        # screensaver delay 1 m
+                  "press DOWN\npress RIGHT\n"       # screensaver sound 1
                   "press DOWN\npress LEFT\n"        # screen off delay 2 m
                   "press DOWN\npress LEFT\n"        # sleep delay: immediately
                   "press DOWN\n" + "press RIGHT\n" * 9 +  # power off delay: 15 m ... 8 h, then it stops
-                  "press DOWN\npress A\n"           # power button: ask first
+                  "press DOWN\npress RIGHT\n"       # power button: ask first
                   "press DOWN\n"                    # resume game: left On
-                  "press DOWN\n"                    # game switcher: left On
-                  "press DOWN\n"                    # focus mode: left Off
+                  "press DOWN\n"                    # recent games: left On
+                  "press DOWN\n"                    # One-console mode: left Off
                   "press DOWN\npress RIGHT\n"       # clock 12-hour
                   "press DOWN\n" + "press RIGHT\n" * 21 +  # time zone: UTC, then 21 east, India
                   "snap s1\npress B\nsnap s2\nwaitlog settings_saved\nquit\n")
@@ -767,7 +767,7 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
             self.assertEqual(fh.read(), "volume=13\nbrightness=8\nscreen_off_s=120\nsleep_after_s=0\n"
                                         "sleep_poweroff_s=28800\npower_button=ask\nclock=12\ntime_zone=Asia/Kolkata\ngame_video=on\ngame_video_audio=on\ntheme=hangar-list\nbackground=theme\naccent=theme\n"
-                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\nbt_volume=10\nupdate_channel=stable\nfocus=off\n")
+                                        "font=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=60\nscreensaver_sound=1\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n")
         self.keep("s0", "53-settings-defaults")
         self.keep("s1", "54-settings-changed")
         self.assertNotEqual(self.pixels("s0"), self.pixels("s1"))
@@ -1648,6 +1648,15 @@ class TestMedia(Base):
         self.assertRegex(r.stdout, r"media_index art=2 video=0 dirs=0x1 ")
         self.assertIn("art_first decode_ms=", r.stdout)
 
+    def test_art_read_once_with_other_layouts_between(self):
+        """Show menu controls Off: Settings has no footer, Pixel's list has one, so another art area. Back in the list, the
+        picture is still the one read."""
+        png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 200, 300, (0xE0, 0x30, 0x20, 0xFF))
+        self.settings("theme=pixel\nmenu_controls=off\n")
+        r = self.go("waitall\npress A\nwait\nwaitart\npress START\nsnap settings\npress START\nsleep 300\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("art_stats decoded=1 ", r.stdout)
+
     def test_fallback_order_and_alpha(self):
         png(os.path.join(self.gba, "boxart", "Advance Wars.png"), 100, 100, (0xE0, 0x30, 0x20, 0xFF))
         png(os.path.join(self.gba, ".media", "Advance Wars.png"), 100, 100, (0x20, 0xE0, 0x30, 0xFF))  # .media wins
@@ -1783,7 +1792,7 @@ class TestMedia(Base):
     def test_settings_page_switches(self):
         os.makedirs(os.path.join(self.gba, "video"))
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
-        # Appearance (R1): Theme, Background, Accent colour, Font, Text size, then "Show game video".
+        # Appearance (R1): Theme, Background, Accent colour, Font, Text size, then "Show preview video".
         r = self.go("waitall\npress A\nwait\nwaitclip\npress START\npress R1\n" + "press DOWN\n" * 5 +
                     "snap page\npress RIGHT\npress B\nsleep 1300\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -2292,7 +2301,7 @@ class TestScreensaver(Base):
 
     @linux(LINUX_HELPER)
     def test_sound_at_its_own_setting(self):
-        """Screensaver sound with "Game video audio" off: its clips with sound, 1, 2 and 3 at 25, 50 and 100 % of the
+        """Screensaver sound with "Play preview audio" off: its clips with sound, 1, 2 and 3 at 25, 50 and 100 % of the
         file's loudness (screensaver.h PP_SAVER_VOLUMES)."""
         self.clip("Advance Wars", "clip-320x240.mp4")
         for sound, volume in ((1, 25), (2, 50), (3, 100)):
@@ -2526,7 +2535,7 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 0), amber)
         self.assertNotEqual(self.pixels("list"), self.pixels("grid"))
         with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"))
+            self.assertTrue(fh.read().endswith("theme=hangar-grid\nbackground=theme\naccent=amber\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n"))
         self.keep("set", "87-settings-view-accent-changed")
         # And back to the list: choosing a theme puts Accent colour back to Theme, so the list as at the start, in
         # Hangar's green.
@@ -2565,7 +2574,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn(" text_size step=2 settings_smaller=0", r.stdout)
         self.assertNotEqual(self.px("list", 360, 56), BAR)  # step 1: the list from 52
         self.assertEqual(self.px("large", 360, 56), BAR)    # step 2: the title bar to 64
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=large\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n"), saved())
         self.keep("set", "88-settings-text-size")
         self.keep("large", "89-list-large")
         # The next start: its first frame step 1's, then Large once the settings are in.
@@ -2577,7 +2586,7 @@ class TestIconsGridAndAccents(Base):
         r = self.menu.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 4 + "press LEFT\npress B\nsnap normal\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.pixels("normal"), self.pixels("list"))
-        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
+        self.assertTrue(saved().endswith("accent=theme\nfont=theme\ntext_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n"), saved())
         # A device whose base step is 2: Normal draws step 2 (settings.txt keeps normal), its first frame step 1's.
         settings_file(self.games, "volume=5\n")
         facts = os.path.join(self.menu.run, "device-facts")
@@ -2589,7 +2598,7 @@ class TestIconsGridAndAccents(Base):
         self.assertIn("text_size=normal", r.stdout)  # settings_loaded
         self.assertIn(" text_size step=2 ", r.stdout)
         self.assertEqual(self.px("dev", 360, 56), BAR)
-        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\n"), saved())
+        self.assertTrue(saved().endswith("text_size=normal\nresume_game=on\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\n"), saved())
 
     def test_about_page(self):
         """Settings > About: the last row; A opens the page (its Memory read then),
@@ -4857,7 +4866,7 @@ class TestQuickSwitch(QuickBase):
         self.assertEqual(self.ra_switcher().count("switcher ok"), 1, self.ra_switcher())  # the second one ends by itself (5)
         self.assertEqual([e["game"] for e in self.entries()][:2], [self.rom, self.next_rom])
         self.assertTrue(os.path.exists(self.state))
-        self.assertNotIn("could not be saved", out)
+        self.assertNotIn("Failed to save", out)
         self.assertEqual(self.fb("restored")[60 * 720 * 4:], self.fb("end")[60 * 720 * 4:])
 
     def test_twice_in_a_game(self):
@@ -4960,7 +4969,7 @@ class TestQuickSwitch(QuickBase):
         self.assertEqual(out.count("menu_back "), 1, out)
 
     def test_not_opened(self):
-        """Not with Game switcher off, no overlay plane, or a plane that is refused: the game goes on."""
+        """Not with Recent games off, no overlay plane, or a plane that is refused: the game goes on."""
         self.zoom_card()
         out = self.quick(self.START + self.COMBO + self.END, env={"PP_FAKE_COVER_FAIL": "take"})
         self.assertRegex(out, r"quick_open ok=0 why=take ")
@@ -5698,8 +5707,8 @@ class TestClock(Base):
 
     def test_time_zone_row_steps_west_to_east(self):
         touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
-        # Settings: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep
-        # delay, Power off delay, Power button, Resume game, Game switcher, Focus mode, Clock, Time zone (no Wi-Fi here,
+        # Settings: Volume, Brightness, Button sounds, Screensaver delay, Screensaver sound, Screen off delay, Sleep
+        # delay, Power off delay, Power button, Resume game, Recent games, One-console mode, Clock, Time zone (no Wi-Fi here,
         # so no Wi-Fi row and no "Set time automatically").
         script = "waitall\npress START\n" + "press DOWN\n" * 13 + "snap z0\npress LEFT\nsnap z1\n" + \
                  "press RIGHT\n" * 2 + "snap z2\npress B\nwaitlog settings_saved\nquit\n"
@@ -5734,8 +5743,8 @@ class TestTimeAuto(WifiCase):
         with open(p) as fh:
             return fh.read().splitlines()
 
-    # General: Volume, Brightness, Button sounds, Screensaver sound, Screensaver delay, Screen off delay, Sleep delay,
-    # Power off delay, Power button, Resume game, Game switcher, Focus mode, Clock, Time zone, then "Set time
+    # General: Volume, Brightness, Button sounds, Screensaver delay, Screensaver sound, Screen off delay, Sleep delay,
+    # Power off delay, Power button, Resume game, Recent games, One-console mode, Clock, Time zone, then "Set time
     # automatically" (row 14).
     TO_ROW = "press DOWN\n" * 14
 
@@ -5767,7 +5776,7 @@ class TestTimeAuto(WifiCase):
 
     def test_no_row_without_the_sntp_client(self):
         os.remove(self.sntp)
-        # General's last row is then About; Appearance's "Show game video" (R1, then down 5): A there changes it, no
+        # General's last row is then About; Appearance's "Show preview video" (R1, then down 5): A there changes it, no
         # pptime call.
         r = self.go("waitall\npress START\npress R1\n" + "press DOWN\n" * 5 + "press A\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -5862,9 +5871,9 @@ class TestSsh(WifiCase):
 # list for every device; the host build logs them when Settings opens, each tab as "tab-<name>" before its rows; the Hotkeys
 # tab has its own tests, TestHotkeys). V4_SETTINGS: this platform's (the A10 Mini V4 and the R36S) with everything of
 # Wi-Fi an image can hold; each row in brackets shows only with its feature.
-V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screensaver-sound", "screensaver", "screen-off", "sleep-after", "auto-off", "power-button",
+V4_SETTINGS = ["tab-general", "volume", "brightness", "button-sounds", "screensaver", "screensaver-sound", "screen-off", "sleep-after", "auto-off", "power-button",
                "resume-game", "game-switcher", "focus", "clock", "time-zone", "[time-auto]", "language", "diag-logs", "about",
-               "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio",
+               "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio", "menu-controls",
                "[tab-network]", "[wifi]", "[ssh]", "[tailscale]", "[syncthing]",
                "tab-apps", "files", "[xfer]", "ra-menu", "ra-reset", "input-test"]
 
@@ -6252,7 +6261,7 @@ class TestNetappScreens(NetappsCase):
         for f in ("pid", "summary"):
             os.remove(os.path.join(self.runs["ppts"], f))
         self.put("state", "failed\n", self.runs["ppts"])
-        for error, line in (("no_games", "Card not ready"), ("exited", "Can't start Tailscale")):
+        for error, line in (("no_games", "Card not ready"), ("exited", "Failed to start Tailscale")):
             self.put("error", error + "\n", self.runs["ppts"])
             self.run_ok(self.TO_TS + "press A\n" + self.shows(page=0, line=line, rows=1, frows=0))
         self.put("state", "pending\n", self.runs["ppts"])  # a game held its start
@@ -6493,7 +6502,7 @@ class TestScraper(WifiCase):
 
     def test_wrong_password_says_so(self):
         r = self.go("waitall\n" + SCR_OPEN + "press A\npress A\npress START\npress A\npress START\n"
-                    "waitlog msg=Wrong user name or password\nsnap wrong\nquit\n", env={"FAKE_SCR_SIGNIN": "wrong"})
+                    "waitlog msg=Wrong username or password\nsnap wrong\nquit\n", env={"FAKE_SCR_SIGNIN": "wrong"})
         self.assertIn("signed_in=0", r.stdout.split("msg=Wrong")[0].rsplit("\n", 1)[-1])
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt")))
 
@@ -6644,7 +6653,7 @@ class TestScraper(WifiCase):
         self.keep("all", "scraper-systems")
 
     def test_systems_page_in_focus_mode(self):
-        """Focus mode on the NES: the Scraper's systems page still lists every system with games, as with Off."""
+        """One-console mode on the NES: the Scraper's systems page still lists every system with games, as with Off."""
         self.account()
         for s in ("NES", "SNES"):
             touch(os.path.join(self.games, "Roms", s, "G." + SYSTEMS[s]))
@@ -6735,7 +6744,7 @@ esac
 
 # From the systems page: Settings, its last tab (Apps) by L1, RetroAchievements its second row (no Scraper here).
 CHV_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog cheevos_screen open\n"
-CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # User name "q", Password "qq": on Sign in
+CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # Username "q", Password "qq": on Sign in
 CHV_GAME = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
 
 
@@ -6817,9 +6826,9 @@ class TestCheevos(WifiCase):
         self.keep("in", "retroachievements-logged-in")
 
     def test_wrong_password_keeps_what_was_typed(self):
-        out = self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=Wrong user name or password\nsnap wrong\nquit\n",
+        out = self.ok("waitall\n" + CHV_OPEN + CHV_TYPE + "press A\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n",
                       env={"FAKE_CHV_LOGIN": "wrong"})
-        self.assertIn("in=0 sel=2 user=1 pass=2 enabled=0 mode=0 ask=0 msg=Wrong user name or password", out)
+        self.assertIn("in=0 sel=2 user=1 pass=2 enabled=0 mode=0 ask=0 msg=Wrong username or password", out)
         self.assertFalse(os.path.exists(self.file))
         self.keep("wrong", "retroachievements-wrong")
 
@@ -7049,10 +7058,10 @@ class TestCheevos(WifiCase):
 
 
 class TestFocusMode(Base):
-    """Settings > General > Focus mode (src/core/settings.h pp_focus_system): Off, or one system the menu opens on, its
+    """Settings > General > One-console mode (src/core/settings.h pp_focus_system): Off, or one system the menu opens on, its
     game list with no home screen. B at its top does nothing, Start opens Settings, Menu opens Recent games with that
     system's games only; a change applies when Settings closes. The first start's question: TestThemePicker."""
-    TO_ROW = "press START\n" + "press DOWN\n" * 11  # General: Focus mode after Game switcher (test_the_row_...)
+    TO_ROW = "press START\n" + "press DOWN\n" * 11  # General: One-console mode after Recent games (test_the_row_...)
 
     def setUp(self):
         super().setUp()
@@ -7104,7 +7113,7 @@ class TestFocusMode(Base):
         self.assertNotIn(" focus system=", out)  # closing Settings unchanged applies nothing
 
     def test_the_row_rounds_off_and_every_system_and_applies_when_settings_closes(self):
-        """The row after Game switcher: Off, then the chip's systems; saved at once, applied when Settings closes: to a
+        """The row after Recent games: Off, then the chip's systems; saved at once, applied when Settings closes: to a
         system, its list (as a start in it draws it); to Off, the home screen with that system selected."""
         out = self.go("waitall\nwait\n" + self.TO_ROW + "press RIGHT\nwaitlog settings_saved\nsnap row\npress B\nwait\n"
                       "snap gba\nquit\n", "focus=off\n")
@@ -7330,10 +7339,10 @@ class TestFiles(Base):
         return found
 
     def test_focus_mode_keeps_its_one_system(self):
-        """Settings > Focus mode on GBA: a game moved into another system's folder reads that folder again, and the
+        """Settings > One-console mode on GBA: a game moved into another system's folder reads that folder again, and the
         focused system stays the only one (the home screen's list is not made)."""
         settings_file(self.games, "focus=GBA\n")
-        for folder in ROMS_ROWS:  # focus mode makes no other system's folder
+        for folder in ROMS_ROWS:  # One-console mode makes no other system's folder
             os.makedirs(os.path.join(self.games, "Roms", folder), exist_ok=True)
         touch(os.path.join(self.inbox, "Mario.nes"), b"n" * 100)
         script = (FILES_OPEN + TO_INBOX + "press Y\npress DOWN\npress A\n"
@@ -7963,7 +7972,7 @@ class TestFiles(Base):
         return seen
 
     def test_recent_games_hint_only_while_it_can_open(self):
-        """The home footer's "F Recent" (Recent games' button, chip.h f_name) only with Game switcher on."""
+        """The home footer's "F Recent" (Recent games' button, chip.h f_name) only with Recent games on."""
         self.go("waitall\nsnap systems\nquit\n")
         self.assertTrue(self.footer_colours("systems", 28, 36))  # "F Recent"
         settings_file(self.games, "game_switcher=off\n")
@@ -8026,7 +8035,7 @@ class TestFiles(Base):
         for name in ("ui.c", "files_screen.c", "wifi_screen.c", "keyboard.c"):
             for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', source(src_file(name))):
                 if re.match(button + r" [A-Za-z]", lit) and ("  " in lit or lit.startswith("B ")):
-                    found.append(lit.replace("%d", "9999").replace("%s", "B Close"))
+                    found.append(lit.replace("%d", "9999").replace("%s", "B Back"))
         self.assertGreater(len(found), 20, found)
         for text in found:
             self.assertLessEqual(len(text), 57, text)
@@ -8516,7 +8525,7 @@ class TestUpdate(Base):
     @linux(LINUX_SPAWN)
     def test_install_progress_then_restart(self):
         """A on the file found: ppupdate install with the path as one argument (spaces kept), its progress shown, keys and
-        Power doing nothing meanwhile, then Restarting and PaperPlane's reboot request."""
+        Power doing nothing meanwhile, then Restarting... and PaperPlane's reboot request."""
         r = self.go(UPDATE_OPEN + "waitlog update_check result=found\npress A\nwaitlog update_progress_host percent=60\n"
                     "press B\npress START\npress POWER\ndown POWER\nsleep 1100\nup POWER\nsleep 200\nsnap installing\n",
                     env=dict(self.found(), FAKE_UPDATE_HOLD="installing", FAKE_UPDATE_MSG="slot 4: written"))
@@ -8791,7 +8800,7 @@ class TestUpdateOnline(WifiCase):
         self.assertIn("update_title_host Update\n", r.stdout)
 
     def test_wifi_off_and_not_connected(self):
-        """X with Wi-Fi off says so and runs nothing; on but not connected: Can't connect."""
+        """X with Wi-Fi off says so and runs nothing; on but not connected: Failed to connect."""
         self.state(wifi="off")
         r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_online refused\nsleep 150\n"
                     "snap off\nquit\n")
@@ -8802,7 +8811,7 @@ class TestUpdateOnline(WifiCase):
         self.state(wifi="on", link="SCANNING", connected="0")
         r = self.go(UPDATE_OPEN + "waitlog update_check result=none\npress X\nwaitlog update_online refused\nsleep 150\nquit\n")
         self.assertIn("update_online refused why=not_connected", r.stdout)
-        self.assertEqual(self.shows(r.stdout)[-1], ("Can't connect", self.X_HINTS))
+        self.assertEqual(self.shows(r.stdout)[-1], ("Failed to connect", self.X_HINTS))
         self.assertEqual([c[0] for c in self.calls()], ["check", "check"])
 
     def test_each_online_answer(self):
@@ -8817,10 +8826,10 @@ class TestUpdateOnline(WifiCase):
         self.assertRegex(r.stdout, r"update_online result=available version=1.0.3 rc=0 ms=\d+")
         self.keep("online", "96-update-online-checking")
         self.keep("available", "96-update-available")
-        for line, rc, word, text in (("current", "0", "current", "Up to date"), ("error connect", "2", "connect", "Can't connect"),
+        for line, rc, word, text in (("current", "0", "current", "Up to date"), ("error connect", "2", "connect", "Failed to connect"),
                                      ("error invalid", "2", "invalid", "Update file not valid"),
                                      ("error reflash", "2", "reflash", "Reflash needed"),
-                                     ("something else", "0", "unknown", "Can't connect"), ("-", "1", "unknown", "Can't connect")):
+                                     ("something else", "0", "unknown", "Failed to connect"), ("-", "1", "unknown", "Failed to connect")):
             r = self.online(line, "snap screen\n", env={"FAKE_ONLINE_RC": rc})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertIn(f"update_online result={word} ", r.stdout)
@@ -8855,7 +8864,7 @@ class TestUpdateOnline(WifiCase):
 
     def test_download_answers(self):
         """Each way a download ends without the file: its message."""
-        for result, rc, text in (("error nospace", "2", "Not enough space on GAMES"), ("error connect", "2", "Can't connect"),
+        for result, rc, text in (("error nospace", "2", "Not enough space on GAMES"), ("error connect", "2", "Failed to connect"),
                                  ("error invalid", "2", "Update file not valid"), ("error reflash", "2", "Reflash needed"),
                                  ("error failed", "3", "Update not installed"), ("-", "3", "Update not installed"),
                                  ("current", "0", "Up to date")):
@@ -10140,6 +10149,185 @@ THEME_DIR = os.path.join(THEMES_DIR, "art-book-next")
 PIXEL_DIR = os.path.join(THEMES_DIR, "pixel")
 
 
+class SettingsCase(Base):
+    """Three systems with a game each, and Settings' rows by name."""
+
+    def setUp(self):
+        super().setUp()
+        for folder in ("GBA", "NES", "SNES"):
+            touch(os.path.join(self.games, "Roms", folder, f"Test {folder}.{SYSTEMS[folder]}"))
+        self.settings_path = os.path.join(self.games, "PaperPlane", "settings.txt")
+
+    def go(self, script, settings=None, env=None):
+        if settings is not None:
+            settings_file(self.games, settings)
+        r = self.menu.go("waitall\nwait\nwaitbattery\n" + script + "quit\n", env=dict(env or {}, pp_testlog="1"))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotIn("runtime error", r.stderr)
+        self.assertNotIn("ERROR: AddressSanitizer", r.stderr)
+        return r.stdout
+
+    @staticmethod
+    def row(name):
+        """From the home screen: Settings on that row of General or Appearance."""
+        rows = rows_with(V4_SETTINGS)[1:]
+        general = rows[:rows.index("tab-appearance")]
+        appearance = rows[len(general) + 1:rows.index("tab-apps")]
+        return "press START\n" + ("press R1\n" if name in appearance else "") + \
+               "press DOWN\n" * (appearance if name in appearance else general).index(name)
+
+    def saved(self):
+        with open(self.settings_path) as fh:
+            return fh.read()
+
+
+class TestSettingsChoices(SettingsCase):
+    """A on a Settings row with named choices (src/core/settings.h pp_setting_choices): all of them, on the one in force;
+    A takes one, B leaves it as it was. Left and Right still change the row in place."""
+
+    LISTS = ("screensaver", "screen-off", "sleep-after", "auto-off", "power-button", "focus", "clock", "time-zone", "language",
+             "background", "accent", "font", "text-size")
+
+    def each_row(self, script):
+        """Settings through every such row, script (its {} the row's name) on each."""
+        s, rows = "press START\n", rows_with(V4_SETTINGS)[1:]
+        for name in rows[:rows.index("tab-apps")]:
+            s += "press DOWN\npress R1\n" if name.startswith("tab-") else ""  # past the tab's last row: its first again
+            s += script.replace("{}", name) if name in self.LISTS else ""
+            s += "press DOWN\n" if not name.startswith("tab-") and name != "about" else ""
+        return s
+
+    def test_a_opens_the_choices_and_b_or_start_leaves_the_setting(self):
+        """Every such row: a list, on the one in force; B and Start go back to the row, nothing saved."""
+        out = self.go(self.each_row("snap {}-row\npress A\nsnap {}-list\npress DOWN\npress B\nsnap {}-b\npress A\nsnap {}-again\n"
+                                    "press DOWN\npress START\nsnap {}-start\n") + "sleep 1700\n", "theme=hangar-list\n")
+        self.assertEqual(len(re.findall(r" setting_choices setting=\d+ choices=\d+\n", out)), 2 * len(self.LISTS), out)
+        self.assertNotIn("settings_saved", out)
+        for name in self.LISTS:
+            row, opened = self.pixels(name + "-row"), self.pixels(name + "-list")
+            self.assertNotEqual(row, opened, name)
+            self.assertEqual(opened, self.pixels(name + "-again"), name)
+            self.assertEqual(row, self.pixels(name + "-b"), name)
+            self.assertEqual(row, self.pixels(name + "-start"), name)
+
+    def test_taking_the_next_choice_is_the_same_as_right(self):
+        """Down and A in the list against Right on the row: the same screen; with Left after each, the file as it was."""
+        self.go(self.each_row("press A\npress DOWN\npress A\nsnap {}-taken\npress LEFT\npress RIGHT\nsnap {}-right\npress LEFT\n"
+                              "snap {}-back\npress A\nsnap {}-list\npress B\n") + "sleep 1700\n", "theme=hangar-list\n")
+        for name in self.LISTS:
+            self.assertEqual(self.pixels(name + "-taken"), self.pixels(name + "-right"), name)
+            self.assertNotEqual(self.pixels(name + "-taken"), self.pixels(name + "-back"), name)
+        self.go("press START\npress A\npress LEFT\nwaitlog settings_saved\n")
+        after = self.saved()
+        self.go("press START\npress A\npress LEFT\nwaitlog settings_saved\n", "theme=hangar-list\n")
+        self.assertEqual(after, self.saved())
+
+    def test_the_one_in_force_changes_nothing(self):
+        out = self.go(self.row("accent") + "snap row\npress A\npress A\nsnap taken\nsleep 1700\n", "theme=hangar-list\naccent=amber\n")
+        self.assertEqual(self.pixels("row"), self.pixels("taken"))
+        self.assertNotIn("settings_saved", out)
+
+    def test_a_time_from_a_hand_edited_file(self):
+        """70 s is not a choice: the list opens on the one below, and A takes that."""
+        self.go(self.row("screen-off") + "press A\npress A\nwaitlog settings_saved\n", "theme=hangar-list\nscreen_off_s=70\n")
+        self.assertIn("\nscreen_off_s=60\n", self.saved())
+
+    def test_up_and_down_go_round_and_the_shoulders_a_page(self):
+        """Accent colour has seven choices: Up from the first is the last, Down the first again; R1 the last, L1 the first."""
+        self.go(self.row("accent") + "press A\nsnap first\npress UP\nsnap last\npress DOWN\nsnap round\npress R1\nsnap r1\npress L1\n"
+                "snap l1\npress RIGHT\nsnap right\npress LEFT\nsnap left\n", "theme=hangar-list\n")
+        for name in ("round", "l1", "left"):
+            self.assertEqual(self.pixels("first"), self.pixels(name), name)
+        for name in ("r1", "right"):
+            self.assertEqual(self.pixels("last"), self.pixels(name), name)
+        self.assertNotEqual(self.pixels("first"), self.pixels("last"))
+
+    def test_numbers_and_on_off_take_a_as_before(self):
+        """A is one step up on Volume and changes Resume game; a dimmed row does nothing. None opens a list."""
+        out = self.go("press START\npress A\nwaitlog settings_saved\n", "volume=3\ntheme=hangar-list\n")
+        self.assertIn("volume=4\n", self.saved())
+        self.assertNotIn("setting_choices", out)
+        out = self.go(self.row("resume-game") + "press A\nwaitlog settings_saved\n")
+        self.assertIn("\nresume_game=off\n", self.saved())
+        self.assertNotIn("setting_choices", out)
+        for name, settings in (("sleep-after", "theme=hangar-list\nscreen_off_s=0\n"),
+                               ("game-video-audio", "theme=hangar-list\ngame_video=off\n")):
+            out = self.go(self.row(name) + "snap row\npress A\nsnap a\npress RIGHT\nsnap right\nsleep 1700\n", settings)
+            self.assertEqual(self.pixels("row"), self.pixels("a"))
+            self.assertEqual(self.pixels("row"), self.pixels("right"))
+            self.assertNotIn("setting_choices", out)
+            self.assertNotIn("settings_saved", out)
+
+
+class TestMenuControls(SettingsCase):
+    """Settings > Appearance > Show menu controls (src/core/ui.c footer_on_show, footer_hints). Every screen with Off is
+    tests/layout_compare.py --controls'; here, the change while the menu runs and what stays."""
+
+    FOOT = 508  # 720x540: the footer's top
+
+    def rows(self, name, first, last=540):
+        return self.pixels(name)[first * 720 * 4:last * 720 * 4]
+
+    def test_off_at_once_as_a_start_with_it(self):
+        script = "snap home\npress A\nwait\nsnap games\npress B\n" + self.row("clock") + "snap row\npress A\nsnap list\n"
+        shots = ("home", "games", "row", "list")
+        self.go(self.row("menu-controls") + "press RIGHT\nwaitlog settings_saved\npress B\n" + script, "theme=hangar-list\n")
+        self.assertIn("\nmenu_controls=off\n", self.saved())
+        live = [self.pixels(n) for n in shots]
+        self.go(script)
+        self.assertEqual(live, [self.pixels(n) for n in shots])
+        self.go(self.row("menu-controls") + "press A\nwaitlog settings_saved\npress B\n" + script)
+        self.assertIn("\nmenu_controls=on\n", self.saved())
+        on = [self.pixels(n) for n in shots]
+        self.go(script, "theme=hangar-list\n")
+        self.assertEqual(on, [self.pixels(n) for n in shots])
+        self.assertTrue(all(a != b for a, b in zip(on, live)))
+
+    def test_recent_games_and_input_test_as_with_on(self):
+        rom = os.path.join(self.games, "Roms", "GBA", "Test GBA.gba")
+        touch(os.path.join(self.games, "PaperPlane", "recent", "recent.txt"),
+              f"version=1\ngame={rom}\nsystem=GBA\nstate=none\nframe=none\nplayed_at=1794571200\n".encode())
+        shots = []
+        for on in ("on", "off"):
+            self.go("press F\nwaitswitcher\nsnap recent\npress B\npress START\npress L1\npress UP\npress A\nsnap itest\n",
+                    f"theme=hangar-list\nmenu_controls={on}\n")
+            shots.append([self.pixels("recent"), self.pixels("itest")])
+        self.assertEqual(shots[0], shots[1])
+
+    def test_a_message_over_the_last_rows(self):
+        """Off: a message is where the footer was, over the rows; the next key takes it away."""
+        shots = []
+        for on in ("on", "off"):
+            settings_file(self.games, f"theme=hangar-list\nmenu_controls={on}\n")
+            r = self.menu.go("wait\nwaitbattery\npress START\npress L1\nsnap before\npress A\nsnap message\npress DOWN\npress UP\n"
+                             "snap after\nquit\n", env={"PP_FAKE_MOUNT_FAIL": "1", "pp_testlog": "1"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            shots.append(self.rows("message", self.FOOT))
+        self.assertEqual(shots[0], shots[1])
+        self.assertEqual(self.rows("message", 0, self.FOOT), self.rows("before", 0, self.FOOT))
+        self.assertNotEqual(shots[1], self.rows("before", self.FOOT))
+        self.assertEqual(self.pixels("after"), self.pixels("before"))
+
+    @linux(LINUX_FS)
+    def test_files_shows_how_many_are_marked(self):
+        """Off: Files has a footer while something is marked, and the selected row, the last, moves up above it."""
+        shown = (540 - 8 - FILES_LIST_Y) // FILES_ROW_H
+        self.go(FILES_OPEN + "press DOWN\npress DOWN\npress A\nwaitfiles\n" + "press DOWN\n" * (shown - 1) + "snap last\n"
+                "press SELECT\nsnap marked\npress SELECT\nsnap unmarked\n", "theme=hangar-list\nmenu_controls=off\n")
+
+        def selected(name):
+            """The selected row's first line and the one after its last: another colour at the left edge."""
+            px, edge = self.pixels(name), lambda y: (y * 720 + 2) * 4
+            lit = [y for y in range(FILES_LIST_Y, 540) if px[edge(y):edge(y) + 3] != px[edge(FILES_LIST_Y - 1):edge(FILES_LIST_Y - 1) + 3]]
+            return lit[0], lit[0] + FILES_ROW_H
+        last = FILES_LIST_Y + (shown - 1) * FILES_ROW_H
+        self.assertEqual(selected("last"), (last, last + FILES_ROW_H))
+        self.assertGreater(last + FILES_ROW_H, self.FOOT)
+        self.assertLessEqual(selected("marked")[1], self.FOOT)
+        self.assertGreater(len(set(self.rows("marked", self.FOOT))), 2)
+        self.assertEqual(selected("unmarked"), selected("marked"))
+
+
 class PickerCase(Base):
     """A card for the first start's screens: three systems, the theme picker's previews (packed with and without the
     carousel themes') and its settings file's path."""
@@ -10187,6 +10375,62 @@ class PickerCase(Base):
             return fh.read()
 
 
+class TestSettingsThemes(PickerCase):
+    """A on Settings > Appearance > Theme: the same themes and pictures as at the first start, on the theme in force, and
+    the community themes after them; B leaves the theme, A takes one. No question after it."""
+
+    THEME = "press START\npress R1\n"  # Appearance's first row
+
+    def start(self, script, settings="theme=hangar-list\n", pack="all", env=None):
+        if settings:
+            settings_file(self.games, settings)
+        return self.go("waitall\nwait\nwaitbattery\n" + self.THEME + script + "quit\n", pack, dict(env or {}, pp_testlog="1"))
+
+    def test_on_the_theme_in_force_and_b_leaves_it(self):
+        r = self.start("snap row\npress A\nsnap themes\npress LEFT\npress LEFT\npress B\nsnap b\nsleep 1700\n")
+        self.assertRegex(r.stdout, r" theme_picker shown=1 themes=5 pictures=5 selected=hangar-list load_ms=\d+\n")
+        self.assertEqual(self.pixels("row"), self.pixels("b"))
+        self.assertNotIn("settings_saved", r.stdout)
+        self.assertNotIn("artbook_file", r.stdout)  # no theme is read while the selection moves
+        self.keep("themes", "theme-picker-07-settings")
+
+    def test_a_takes_it_as_left_and_right_do(self):
+        """Hangar - Grid from the pictures against Right from Hangar - List on the row: the same screens after it."""
+        after = "waitlog settings_saved\nsnap row\npress B\nsnap home\n"
+        r = self.start("press A\npress LEFT\npress A\n" + after)
+        self.assertNotIn("theme_picked", r.stdout)
+        self.assertNotIn("focus_picked", r.stdout)
+        self.assertIn("theme=hangar-grid\n", self.saved())
+        taken = self.pixels("row"), self.pixels("home"), self.saved()
+        self.start("press RIGHT\n" + after)
+        self.assertEqual((self.pixels("row"), self.pixels("home"), self.saved()), taken)
+
+    def test_the_theme_in_force_taken_changes_nothing(self):
+        r = self.start("snap row\npress A\npress A\nsnap taken\nsleep 1700\n", "theme=hangar-list\naccent=amber\n")
+        self.assertEqual(self.pixels("row"), self.pixels("taken"))
+        self.assertNotIn("settings_saved", r.stdout)
+
+    def test_community_themes_on_the_next_page(self):
+        """Six of them: five on the second page, one on the third; R1 goes a page, Right through all, L1 back."""
+        for i in range(6):
+            shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), os.path.join(self.games, "PaperPlane", "themes", f"mint-{i}"))
+        self.start("press A\nsnap p1\npress R1\nsnap p2\npress RIGHT\npress RIGHT\npress RIGHT\npress RIGHT\npress RIGHT\nsnap p3\n"
+                   "press L1\nsnap p2-again\npress L1\nsnap p1-first\npress LEFT\nsnap round\npress B\nsnap b\n")
+        self.assertNotEqual(self.pixels("p1"), self.pixels("p2"))
+        self.assertNotEqual(self.pixels("p2"), self.pixels("p3"))
+        self.assertEqual(self.pixels("p2"), self.pixels("p2-again"))
+        self.assertEqual(self.pixels("p3"), self.pixels("round"))  # Left from the first theme: the last
+        self.keep("p2", "theme-picker-08-settings-community")
+
+    def test_without_previews_the_names(self):
+        """No previews for the screen: the list of names, on the theme in force; Down from Hangar - List and A."""
+        r = self.start("press A\nsnap names\npress DOWN\npress A\nwaitlog settings_saved\n", pack=None)
+        self.assertIn(" theme_picker shown=0 ", r.stdout)
+        self.assertIn(" setting_choices ", r.stdout)
+        self.assertIn("theme=hangar-grid\n", self.saved())
+        self.keep("names", "theme-picker-09-settings-names")
+
+
 class TestThemePicker(PickerCase):
     """The first start's theme picker (src/features/theme_picker.h): on a start whose settings have no theme line, "Choose
     a theme" before the home screen, with the previews scripts/build_previews.py makes (drawn here by this build, at
@@ -10213,7 +10457,7 @@ class TestThemePicker(PickerCase):
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "Cache")))
 
     def test_a_saves_the_theme_and_opens_its_home_screen(self):
-        """A on Hangar - Grid, then A on Focus mode's Off: the grid at once, as a start with that theme saved draws it,
+        """A on Hangar - Grid, then A on One-console mode's Off: the grid at once, as a start with that theme saved draws it,
         and theme=hangar-grid in the settings file; the next start shows no picker."""
         # waitbattery: the title bar's battery reading is in before each snap (under load it can come after).
         r = self.go("waitall\nwaitbattery\npress A\npress A\nsnap picked\nquit\n")
@@ -10309,7 +10553,7 @@ class TestThemePicker(PickerCase):
         r = self.go("waitall\nquit\n")
         self.assertIn(" theme_picker shown=1 ", r.stdout)
         self.go("waitall\npress VOLDOWN\npress A\nsleep 1700\nquit\n")
-        self.assertFalse(os.path.exists(self.settings_path))  # the theme taken, Focus mode not yet answered
+        self.assertFalse(os.path.exists(self.settings_path))  # the theme taken, One-console mode not yet answered
         self.go("waitall\npress VOLDOWN\npress A\npress A\nquit\n")
         self.assertIn("theme=hangar-grid\n", self.saved())
         self.assertIn("volume=13\n", self.saved())  # 14, the default, one step down
@@ -10343,7 +10587,7 @@ class TestThemePicker(PickerCase):
         self.assertEqual(names, ["move", "bump", "confirm"], r.stdout)
 
     def test_focus_mode_is_asked_after_the_theme(self):
-        """After A on a theme: "Focus mode", Off selected, then every system of the chip's list (games or not); Down
+        """After A on a theme: "One-console mode", Off selected, then every system of the chip's list (games or not); Down
         and A on Game Boy Advance: its game list at once, as a start with both saved draws it; nothing else read."""
         r = self.go("waitall\nwaitbattery\npress A\nsnap question\npress DOWN\nsnap gba\npress A\nwait\nsnap list\nquit\n",
                     env={"pp_testlog": "1"})
@@ -11007,7 +11251,7 @@ class TestTheme(Base):
         """The colours (B, G, R) in these panel rows."""
         return {bytes(panel[i:i + 3]) for i in range(y0 * 720 * 4, y1 * 720 * 4, 4)}
 
-    SETTINGS_EMPTY = (300, 440)  # Settings > Appearance's rows end above this band, its hint line below it (720x540)
+    SETTINGS_EMPTY = (345, 440)  # Settings > Appearance's rows end above this band, its hint line below it (720x540)
 
     def test_pixel_background_on_the_other_screens(self):
         """Pixel's background tile and title font (its chrome's items) read after its home screen's pictures, never
@@ -11770,7 +12014,7 @@ class TestButtonSounds(Base):
     @linux(LINUX_HELPER)
     @unittest.skipUnless(os.path.exists(HELPER), "no media helper built (make media-host)")
     def test_a_preview_sound_has_the_device_first(self):
-        """Game video audio On: before the clip with sound is asked for, the keys' device is closed, and no key
+        """Play preview audio On: before the clip with sound is asked for, the keys' device is closed, and no key
         sound opens it while the clip plays; after the clip it is kept open again."""
         os.makedirs(os.path.join(self.gba, "video"), exist_ok=True)
         shutil.copy(self.media("clip-320x240.mp4"), os.path.join(self.gba, "video", "Advance Wars.mp4"))
@@ -12545,7 +12789,7 @@ class TestShelf(Base):
         self.assertEqual(len(self.ppc_files()), 40)
 
     def test_no_clip_in_the_shelf(self):
-        """Show game video on and a clip for the selected game: the Shelf plays none (its covers come from the cover
+        """Show preview video on and a clip for the selected game: the Shelf plays none (its covers come from the cover
         cache, and every cover job runs)."""
         self.theme()
         names = [f"Game {i:02d}.gba" for i in range(10)]

@@ -230,7 +230,7 @@ struct thm_texts {
 	const char *count;         /* the widest count: "9999 games" */
 	const char *const *clocks; /* the widest clocks: "12:59 am", "12:59 pm" */
 	int nclocks;
-	const char *const *osd;    /* the messages in the clock's place: "Vol 100", "Light 10" */
+	const char *const *osd;    /* the messages in the clock's place: "Vol 100", "Brightness 10" */
 	int nosd;
 	const char *join;          /* the info line's form: the name, a dot, the count */
 	int need_cover;

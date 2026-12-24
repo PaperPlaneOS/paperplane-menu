@@ -809,6 +809,23 @@
    ]
   },
   {
+   "name": "layout_controls",
+   "argv": [
+    "sh",
+    "-c",
+    "nice -n 10 python3 -I tests/layout_compare.py --controls all --jobs 6"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "full",
+   "layer": "golden",
+   "limit": 600,
+   "needs": [
+    "testmedia"
+   ]
+  },
+  {
    "name": "layout_untranslated",
    "argv": [
     "sh",

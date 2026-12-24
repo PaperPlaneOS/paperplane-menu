@@ -886,7 +886,7 @@ static void volume_key(enum pp_btn b, int in_game)
 	if (pp_input_is_held(B_F)) {
 		pp_setting_step(&g_set, SET_BRIGHTNESS, dir);
 		pp_brightness_set(g_set.brightness);
-		if (!in_game) show_osd(T("Light %d"), g_set.brightness);
+		if (!in_game) show_osd(T("Brightness %d"), g_set.brightness);
 	} else if (g_snd_out == SND_BT) {
 		bt_volume_read();
 		pp_setting_step(&g_set, SET_VOLUME, dir); /* the Bluetooth level (pp_settings_volume_bt) */
@@ -2291,7 +2291,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 	return ok;
 }
 /* The exit save for this launch (switcher.h): every game (RetroArch's or standalone PPSSPP's; never a port or
- * RetroArch's own menu), with "Game switcher" on or off (off only hides Recent games), gets PP_SWITCHER_FRAME, the
+ * RetroArch's own menu), with "Recent games" on or off (off only hides Recent games), gets PP_SWITCHER_FRAME, the
  * frame file's path under GAMES/PaperPlane/recent, and PP_SWITCHER_LABEL, the Saving label drawn now at this screen's
  * layout (tmpfs), so that the emulator saves its auto state and last frame at its quit (RetroArch's
  * 0008-game-switcher.patch, standalone PPSSPP's patch 0008): what A on Recent games and on a list resumes. An old
@@ -2782,7 +2782,7 @@ static void take_wifi(void);
  *
  * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for its
  * hotkeys alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
- * or resumed), with "Game switcher" off, before the game's picture is up, without KMS or a free plane, nor where one of
+ * or resumed), with "Recent games" off, before the game's picture is up, without KMS or a free plane, nor where one of
  * the other hotkeys has one of the two buttons (game_keys_look).
  *
  * The menu makes no sound here: the game keeps the sound card, and a paused one may hold the mixer's lock. */
@@ -3708,7 +3708,7 @@ static void run_game(const struct pp_launch_req *req)
 		quick_pump();
 		if (switcher_after_game(req, rc, resume_stop) < 0) {
 			quick_next_drop("not_saved");
-			lost = T("The game could not be saved. See PaperPlane/logs.");
+			lost = T("Failed to save the game. See PaperPlane/logs.");
 			next = 0;
 		}
 		sw_save = 0;
@@ -4910,7 +4910,7 @@ static void reset_retroarch(void)
 	if (r >= 0) atomic_store(&pp_startup.ra_saved, 0);
 	pp_ui_banner(r >= 0 ? T("RetroArch settings are back to the defaults.")
 	             : r == -2 ? T("The card did not answer. Try the reset again.")
-	             : T("Some of PaperPlane/retroarch could not be removed. See the log."));
+	             : T("Failed to remove some files. See PaperPlane/logs."));
 }
 
 /* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/PORTS

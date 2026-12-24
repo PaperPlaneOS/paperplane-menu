@@ -22,7 +22,8 @@
  * also as the language in force reads them (one word each: "Izq./Der.", "Mantener"). */
 int pp_hints_is_button(const char *s, size_t n);
 /* The same for a word of a hint line, first when it is its pair's first word: also F or Menu there (the names printed
- * on the button that opens Recent games, chip.h f_name), which are words too elsewhere ("F+Start Menu texto"). */
+ * on the button that opens Recent games, chip.h f_name), which are words too elsewhere ("F+Start Menu texto"), and Select
+ * only there ("A Select" says what A does). */
 int pp_hints_word_is_button(const char *s, size_t n, int first);
 
 /* Hints on one line of max_cols columns: where they are longer, the gaps between pairs narrower,

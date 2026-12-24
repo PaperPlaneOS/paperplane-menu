@@ -75,7 +75,7 @@ job.
 
 ## Screens
 
-`src/core/ui.c` holds the first start (the language list, "Choose a theme" and the Focus mode question), the home
+`src/core/ui.c` holds the first start (the language list, "Choose a theme" and the One-console mode question), the home
 screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps, and the dialogs. Larger
 screens are modules in `src/features/`: Files (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`),
 File transfer (`xfer_screen.c`), Update (`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`), Tailscale and Syncthing
@@ -156,7 +156,7 @@ their commands and files (`src/features/wifi.h`, `src/features/update.h`, `src/f
 
 ### RetroAchievements
 
-The account (`PaperPlane/accounts/retroachievements.txt` on GAMES: the user name, RetroAchievements' token and the
+The account (`PaperPlane/accounts/retroachievements.txt` on GAMES: the username, RetroAchievements' token and the
 switches; the password is never saved) is read at each launch. With nobody logged in, a launch does nothing more.
 RetroArch gets it in the launch's runtime settings, standalone PPSSPP in its own `ppsspp.ini` and token file;
 signing out clears both there, but never a login made inside PPSSPP.

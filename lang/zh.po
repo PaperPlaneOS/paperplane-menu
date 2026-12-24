@@ -33,7 +33,7 @@ msgstr "下午%d:%02d"
 
 #: src/core/main.c src/features/carousel.c
 #, c-format
-msgid "Light %d"
+msgid "Brightness %d"
 msgstr "亮度 %d"
 
 #: src/core/main.c src/features/carousel.c
@@ -67,8 +67,8 @@ msgid "RetroArch settings"
 msgstr "RetroArch设置"
 
 #: src/core/main.c
-msgid "The game could not be saved. See PaperPlane/logs."
-msgstr "无法保存游戏。请查看PaperPlane/logs。"
+msgid "Failed to save the game. See PaperPlane/logs."
+msgstr "保存游戏失败。请查看PaperPlane/logs。"
 
 #: src/core/main.c
 #, c-format
@@ -88,8 +88,8 @@ msgid "The card did not answer. Try the reset again."
 msgstr "存储卡无响应。请再次重置。"
 
 #: src/core/main.c
-msgid "Some of PaperPlane/retroarch could not be removed. See the log."
-msgstr "PaperPlane/retroarch中有部分内容无法删除。请查看日志。"
+msgid "Failed to remove some files. See PaperPlane/logs."
+msgstr "部分文件删除失败。请查看PaperPlane/logs。"
 
 #: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
@@ -142,10 +142,6 @@ msgid "Resume game"
 msgstr "继续游戏"
 
 #: src/core/settings.c
-msgid "Game switcher"
-msgstr "游戏切换"
-
-#: src/core/settings.c
 msgid "PSP emulator"
 msgstr "PSP模拟器"
 
@@ -158,12 +154,16 @@ msgid "Time zone"
 msgstr "时区"
 
 #: src/core/settings.c
-msgid "Show game video"
-msgstr "显示游戏视频"
+msgid "Show preview video"
+msgstr "显示预览视频"
 
 #: src/core/settings.c
-msgid "Game video audio"
-msgstr "游戏视频声音"
+msgid "Play preview audio"
+msgstr "播放预览声音"
+
+#: src/core/settings.c
+msgid "Show menu controls"
+msgstr "显示按键提示"
 
 #: src/core/settings.c
 msgid "Theme"
@@ -214,12 +214,12 @@ msgid "Update channel"
 msgstr "更新渠道"
 
 #: src/core/settings.c
-msgid "Focus mode"
-msgstr "专注模式"
+msgid "One-console mode"
+msgstr "单主机模式"
 
 #: src/core/ui.c
-msgid "Start straight in one system's game list."
-msgstr "开机直接进入一个系统的游戏列表。"
+msgid "Start straight in one console's game list."
+msgstr "开机直接进入一个主机的游戏列表。"
 
 #: src/core/ui.c
 msgid "Change it any time in Settings."
@@ -568,8 +568,8 @@ msgid "Kiritimati"
 msgstr "圣诞岛"
 
 #: src/core/ui.c
-msgid "User root, password paperplane"
-msgstr "用户：root，密码：paperplane"
+msgid "Username root, password paperplane"
+msgstr "用户名：root，密码：paperplane"
 
 #: src/core/ui.c
 msgid "Resume the game running at shutdown"
@@ -596,8 +596,32 @@ msgid "After the screensaver starts"
 msgstr "屏保开始后"
 
 #: src/core/ui.c
-msgid "Volume of the screensaver's clips"
+msgid "Volume of the screensaver's videos"
 msgstr "屏保视频的音量"
+
+#: src/core/ui.c
+msgid "Needs Show preview video"
+msgstr "需先开启显示预览视频"
+
+#: src/core/ui.c
+msgid "Enables the recent games menu"
+msgstr "启用最近游戏菜单"
+
+#: src/core/ui.c
+msgid "Only shows this console's games"
+msgstr "仅显示此主机的游戏"
+
+#: src/core/ui.c
+msgid "Plays preview video when selecting games"
+msgstr "选择游戏时播放预览视频"
+
+#: src/core/ui.c src/features/files_screen.c src/features/scraper_screen.c
+msgid "A Select    B Back"
+msgstr "A 选择    B 返回"
+
+#: src/core/ui.c src/features/scraper_screen.c
+msgid "A Open    Left/Right Change    B Back"
+msgstr "A 打开    左/右 更改    B 返回"
 
 #: src/core/ui.c
 msgid "Needs a Screensaver delay"
@@ -728,13 +752,9 @@ msgstr "正在读取存储卡..."
 msgid "No games yet."
 msgstr "还没有游戏。"
 
-#: src/core/ui.c
-msgid "This folder is empty."
-msgstr "此文件夹为空。"
-
 #: src/core/ui.c src/features/files_screen.c
-msgid "Can't open folder"
-msgstr "无法打开文件夹"
+msgid "Failed to open folder"
+msgstr "打开文件夹失败"
 
 #: src/core/ui.c
 #, c-format
@@ -921,8 +941,8 @@ msgid "A Swap    B Cancel"
 msgstr "A 交换    B 取消"
 
 #: src/core/ui.c
-msgid "Leave this game?"
-msgstr "离开此游戏？"
+msgid "Quit this game?"
+msgstr "退出此游戏？"
 
 #: src/core/ui.c
 msgid "Unsaved progress will be lost."
@@ -1042,17 +1062,13 @@ msgstr "正在配对..."
 msgid "Connecting..."
 msgstr "正在连接..."
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Connected."
-msgstr "已连接。"
-
 #: src/features/bt_screen.c
-msgid "Could not pair."
-msgstr "配对失败。"
+msgid "Failed to pair"
+msgstr "配对失败"
 
-#: src/features/bt_screen.c src/features/wifi_screen.c
-msgid "Could not connect."
-msgstr "连接失败。"
+#: src/features/bt_screen.c src/features/update_screen.c src/features/wifi_screen.c
+msgid "Failed to connect"
+msgstr "连接失败"
 
 #: src/features/bt_screen.c src/features/netapps_screen.c src/features/wifi_screen.c
 msgid "Connected"
@@ -1237,8 +1253,8 @@ msgid "Deselect all"
 msgstr "取消全选"
 
 #: src/features/files_screen.c
-msgid "Can't open Files"
-msgstr "无法打开文件"
+msgid "Failed to open Files"
+msgstr "打开文件管理失败"
 
 #: src/features/files_screen.c
 #, c-format
@@ -1417,16 +1433,8 @@ msgid "A Open    Select Mark    Y Actions    %s"
 msgstr "A 打开    Select 标记    Y 操作    %s"
 
 #: src/features/files_screen.c
-msgid "B Close"
-msgstr "B 关闭"
-
-#: src/features/files_screen.c
 msgid "Cancelling..."
 msgstr "正在取消..."
-
-#: src/features/files_screen.c
-msgid "A Choose    B Close"
-msgstr "A 选择    B 关闭"
 
 #: src/features/files_screen.c
 msgid "Link"
@@ -1791,8 +1799,8 @@ msgid "Wi-Fi not connected"
 msgstr "Wi-Fi未连接"
 
 #: src/features/netapps_screen.c
-msgid "Can't start Tailscale"
-msgstr "无法启动Tailscale"
+msgid "Failed to start Tailscale"
+msgstr "启动Tailscale失败"
 
 #: src/features/netapps_screen.c src/features/update_screen.c
 msgid "Up to date"
@@ -1807,8 +1815,8 @@ msgid "Not connected"
 msgstr "未连接"
 
 #: src/features/netapps_screen.c
-msgid "Can't start Syncthing"
-msgstr "无法启动Syncthing"
+msgid "Failed to start Syncthing"
+msgstr "启动Syncthing失败"
 
 #: src/features/netapps_screen.c
 msgctxt "folder"
@@ -1851,10 +1859,6 @@ msgstr "新"
 #: src/features/netapps_screen.c
 msgid "Sign out of Tailscale?"
 msgstr "退出Tailscale登录？"
-
-#: src/features/netapps_screen.c src/features/xfer_screen.c
-msgid "User"
-msgstr "用户"
 
 #: src/features/netapps_screen.c
 #, c-format
@@ -1904,8 +1908,8 @@ msgid "A Resume    Y Restart    X Remove    B Back"
 msgstr "A 继续    Y 重新开始    X 移除    B 返回"
 
 #: src/features/switcher.h
-msgid "A Continue    Y Restart    B Back"
-msgstr "A 返回游戏    Y 重新开始    B 返回"
+msgid "A Resume    Y Restart    B Back"
+msgstr "A 继续    Y 重新开始    B 返回"
 
 #: src/features/switcher.h
 msgid "No recent games"
@@ -2006,10 +2010,6 @@ msgid "Installing... %d%%"
 msgstr "正在安装... %d%%"
 
 #: src/features/update_screen.c
-msgid "Restarting"
-msgstr "正在重启"
-
-#: src/features/update_screen.c
 #, c-format
 msgid "Updated to %s"
 msgstr "已更新至%s"
@@ -2027,10 +2027,6 @@ msgstr "正在下载... %d%%"
 #: src/features/update_screen.c
 msgid "Wi-Fi is off"
 msgstr "Wi-Fi已关闭"
-
-#: src/features/update_screen.c
-msgid "Can't connect"
-msgstr "无法连接"
 
 #: src/features/update_screen.c
 msgid "Not enough space on GAMES"
@@ -2057,28 +2053,24 @@ msgid "It goes from the saved networks."
 msgstr "将从已保存的网络中移除。"
 
 #: src/features/wifi_screen.c
-msgid "Wrong password."
-msgstr "密码错误。"
+msgid "Wrong password"
+msgstr "密码错误"
 
 #: src/features/wifi_screen.c
-msgid "Network not found."
-msgstr "找不到网络。"
+msgid "Network not found"
+msgstr "找不到网络"
 
 #: src/features/wifi_screen.c
-msgid "No address (DHCP)."
-msgstr "无法获取地址（DHCP）。"
+msgid "No address (DHCP)"
+msgstr "无法获取地址（DHCP）"
 
 #: src/features/wifi_screen.c
 msgid "The network refused the connection."
 msgstr "网络拒绝了连接。"
 
 #: src/features/wifi_screen.c
-msgid "Could not connect: no answer in time."
-msgstr "连接失败：响应超时。"
-
-#: src/features/wifi_screen.c
-msgid "Wi-Fi is off."
-msgstr "Wi-Fi已关闭。"
+msgid "Failed to connect: no answer in time"
+msgstr "连接失败：响应超时"
 
 #: src/features/wifi_screen.c
 msgid "The password must be 8 to 63 characters."
@@ -2109,8 +2101,8 @@ msgid "This network's security is not supported."
 msgstr "不支持此网络的安全类型。"
 
 #: src/features/wifi_screen.c
-msgid "Wi-Fi did not turn on. See the boot log."
-msgstr "Wi-Fi未能开启。请查看启动日志。"
+msgid "Wi-Fi did not turn on. See PaperPlane/logs."
+msgstr "Wi-Fi未能开启。请查看PaperPlane/logs。"
 
 #: src/features/wifi_screen.c
 msgid "Wi-Fi did not turn off."
@@ -2149,20 +2141,20 @@ msgid "Looking for networks..."
 msgstr "正在搜索网络..."
 
 #: src/features/wifi_screen.c
-msgid "No networks found. X looks again."
-msgstr "未找到网络。按X重新搜索。"
+msgid "No networks found. X scans again."
+msgstr "未找到网络。按X重新扫描。"
 
 #: src/features/wifi_screen.c
-msgid "Could not start ppwifi. See PaperPlane/logs."
-msgstr "无法启动ppwifi。请查看PaperPlane/logs。"
+msgid "Failed to start ppwifi. See PaperPlane/logs."
+msgstr "启动ppwifi失败。请查看PaperPlane/logs。"
 
 #: src/features/wifi_screen.c
 msgid "Wi-Fi error. Restart to use Wi-Fi"
 msgstr "Wi-Fi出错。请重启以使用Wi-Fi"
 
 #: src/features/wifi_screen.c
-msgid "Already connected."
-msgstr "已连接。"
+msgid "Already connected"
+msgstr "已连接"
 
 #: src/features/wifi_screen.c
 msgid "Getting an address..."
@@ -2173,16 +2165,16 @@ msgid "Forgetting..."
 msgstr "正在移除..."
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    Y Forget    B Back"
-msgstr "A 连接    X 重新扫描    Y 移除    B 返回"
+msgid "A Connect    X Scan    Y Forget    B Back"
+msgstr "A 连接    X 扫描    Y 移除    B 返回"
 
 #: src/features/wifi_screen.c
-msgid "A Connect    X Rescan    B Back"
-msgstr "A 连接    X 重新扫描    B 返回"
+msgid "A Connect    X Scan    B Back"
+msgstr "A 连接    X 扫描    B 返回"
 
 #: src/features/wifi_screen.c
-msgid "A Switch off    X Rescan    B Back"
-msgstr "A 关闭    X 重新扫描    B 返回"
+msgid "A Switch off    X Scan    B Back"
+msgstr "A 关闭    X 扫描    B 返回"
 
 #: src/features/wifi_screen.c
 msgid "A Switch off    B Back"
@@ -2207,8 +2199,8 @@ msgid "Password"
 msgstr "密码"
 
 #: src/features/xfer_screen.c
-msgid "Can't start file transfer"
-msgstr "无法启动文件传输"
+msgid "Failed to start file transfer"
+msgstr "启动文件传输失败"
 
 #: src/features/xfer_screen.c
 msgid "Receiving "
@@ -2337,10 +2329,6 @@ msgid "Paused (low battery)"
 msgstr "已暂停（电量低）"
 
 #: src/features/scraper_screen.c
-msgid "Card full"
-msgstr "存储卡已满"
-
-#: src/features/scraper_screen.c
 msgid "Scraper unavailable"
 msgstr "刮削不可用"
 
@@ -2349,7 +2337,7 @@ msgid "Update PaperPlane"
 msgstr "请更新PaperPlane"
 
 #: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "Wrong user name or password"
+msgid "Wrong username or password"
 msgstr "用户名或密码错误"
 
 #: src/features/scraper_screen.c
@@ -2392,8 +2380,8 @@ msgstr "失败：%d"
 msgid "Stop scraping?"
 msgstr "停止刮削？"
 
-#: src/features/cheevos_screen.c src/features/scraper_screen.c
-msgid "User name"
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+msgid "Username"
 msgstr "用户名"
 
 #: src/features/scraper_screen.c

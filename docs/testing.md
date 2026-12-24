@@ -94,6 +94,8 @@ text, and `h700-font-<font>.sha256` for the fonts. The full tier checks them.
 | `python3 -I tests/layout_tour.py --check all --ref-rev HEAD` | On a difference, pictures of each changed frame against the committed screens |
 | `python3 -I tests/layout_tour.py --update rk3326` | Writes one platform's reference |
 | `python3 -I tests/layout_tour.py --record` | Writes every reference |
+| `python3 -I tests/layout_compare.py --old DIR all` | Draws this checkout and `DIR`, one of the revision before the change with its own `out/` built, on the same computer: a pixel outside the frames and areas of `tests/layout_ref/changes.txt` fails. `sizes`, `fonts` and `cross` for the rest; `--write` replaces the references of the changed frames only |
+| `python3 -I tests/layout_compare.py --controls all` | Every screen with Show menu controls Off: without its button hints, and where the footer goes too (Settings, Hangar), as on a screen higher by it; Recent games and Input test the same whole. No references |
 
 On a difference `--check` writes `<frame>.new.png`, `.ref.png` and `.diff.png` (changed pixels in magenta) to
 `out/layout/diff/<platform>/`. A change to what a screen draws updates the references in the same change, after the

@@ -42,12 +42,12 @@ extern char **environ;
 #define TXT_FAILED N_("Update not installed")
 #define TXT_BATTERY N_("Battery low: connect the charger")
 #define TXT_INSTALLING N_("Installing... %d%%")
-#define TXT_RESTARTING N_("Restarting")
+#define TXT_RESTARTING N_("Restarting...")
 #define TXT_UPDATED N_("Updated to %s")
 #define TXT_AVAILABLE N_("Update available \xc2\xb7 %s")
 #define TXT_DOWNLOADING N_("Downloading... %d%%")
 #define TXT_WIFI_OFF N_("Wi-Fi is off")
-#define TXT_CONNECT N_("Can't connect")
+#define TXT_CONNECT N_("Failed to connect")
 #define TXT_NOSPACE N_("Not enough space on GAMES")
 #define LONGEST_VERSION "999.999.999"
 /* The Beta channel's word (Settings > Update channel's value), after the title's " · " (pp_usc_title). */
@@ -668,7 +668,7 @@ int pp_usc_layout_check(char *why, size_t whylen)
 	}
 	const char *battery = pp_tr(TXT_BATTERY), *failed = pp_tr(TXT_FAILED);
 	PP_LAYOUT_RULE(pp_layout_line_fits(battery, (int)pp_text_cols(battery), room), "Update: a message does not fit");
-	PP_LAYOUT_RULE(LAY.xfer.msg_y >= LAY.title.y + LAY.title.h && line2_y() + LAY.lh <= LAY.foot.y,
+	PP_LAYOUT_RULE(LAY.xfer.msg_y >= LAY.title.y + LAY.title.h && line2_y() + LAY.lh <= LAY.bottom,
 	               "Update: its two lines do not fit between the bars");
 	/* The notices in the footer. */
 	char updated[96];
