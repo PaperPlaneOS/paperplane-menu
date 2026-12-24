@@ -194,7 +194,7 @@ static void *thread_main(void *arg)
 		/* A failed or cancelled delete may have removed some of it: the lists are read again
 		 * for any job that may have changed something under Roms. Not when the menu is ending. */
 		int quitting = atomic_load(&g_quitting);
-		int touched = job != JOB_LIST && err != FO_PROTECTED && err != FO_BAD_PATH && err != FO_BAD_NAME &&
+		int touched = job != JOB_LIST && err != FO_PROTECTED && err != FO_BAD_PATH && err != FO_OTHER_CARD && err != FO_BAD_NAME &&
 		              (pp_fo_within(a, "Roms") || ((job == JOB_MOVE || job == JOB_COPY) && pp_fo_within(b, "Roms")));
 		if (job == JOB_BATCH)
 			touched = (report.done > 0 || report.stop == FO_CANCELLED || report.stop == FO_IO) &&
@@ -445,6 +445,7 @@ void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 
 int pp_fsc_active(void) { return s.open; }
 int pp_fsc_busy(void) { return s.busy; }
+int pp_fsc_writing(void) { return s.busy && s.job != JOB_LIST && s.job != JOB_INFO; }
 
 /* "Skipped: 2 (Name taken)", or "Skipped: 2" when the reasons differ. */
 static void skipped_text(unsigned n, int why, int mixed, char *out, size_t len)
@@ -629,6 +630,25 @@ void pp_fsc_abort(int timeout_ms)
 	pp_log_event("files_abort", "job=%s stopped=%d result=%s waited_ms=%llu", g_job_name[s.job], stopped,
 	             stopped ? (err == FO_CANCELLED ? "cancelled" : err == FO_OK ? "done" : "failed") : "still_running",
 	             (unsigned long long)(pp_now_ms() - t0));
+}
+
+int pp_fsc_close(int timeout_ms)
+{
+	pp_fsc_abort(timeout_ms);
+	pthread_mutex_lock(&g_m);
+	const int running = J.running;
+	if (!running) J.done = 0;
+	pthread_mutex_unlock(&g_m);
+	if (running) return -1;
+	atomic_store(&g_quitting, 0);
+	s.busy = 0;
+	s.job = JOB_NONE;
+	if (!s.open) return 0;
+	s.open = 0;
+	pp_fo_list_free(&s.list);
+	marks_clear();
+	pp_log_event("files_screen", "close why=card");
+	return 0;
 }
 
 /* ---- keys ---- */

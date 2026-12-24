@@ -31,11 +31,14 @@ int pp_fsc_key(enum pp_btn b, int repeating, uint64_t now);
 int pp_fsc_poll(uint64_t now);
 /* ms until pp_fsc_poll wants to run again; -1 when nothing runs. */
 int pp_fsc_timeout(uint64_t now);
-/* An operation is running. */
+/* An operation is running; one that changes something. */
 int pp_fsc_busy(void);
+int pp_fsc_writing(void);
 /* The menu is ending: cancel what runs, and wait up to timeout_ms for it to stop and remove
  * its partial file. Logged as files_abort. */
 void pp_fsc_abort(int timeout_ms);
+/* The games card is about to change (gamescard.h): the same, and the screen closed. -1: the operation still runs. */
+int pp_fsc_close(int timeout_ms);
 const char *pp_fsc_title(void);
 const char *pp_fsc_hints(void);
 /* Everything between the title bar and the footer, and any dialog over it. */

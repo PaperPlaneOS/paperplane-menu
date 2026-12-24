@@ -9,11 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -45,8 +47,8 @@ static void sh(const char *fmt, ...)
 
 static int there(const char *path) { return access(path, F_OK) == 0; }
 
-/* image as the block device node. */
-static void attach(const char *image, const char *node, int read_only)
+/* image as the block device node; its loop goes when the descriptor returned is closed and nothing has it mounted. */
+static int attach(const char *image, const char *node, int read_only)
 {
 	char loop[40];
 	struct stat st;
@@ -63,12 +65,13 @@ static void attach(const char *image, const char *node, int read_only)
 	close(im);
 	unlink(node);
 	if (mknod(node, S_IFBLK | 0600, st.st_rdev) != 0) exit(1);
-	/* fd stays open for the run: the loop goes at its last close. */
+	return fd;
 }
 
 static void le(unsigned char *b, unsigned long long v, int n) { while (n--) { *b++ = v & 255; v >>= 8; } }
 
 /* A smallest exFAT volume: 8 MiB, 4 KiB clusters, the bitmap and an empty root; the case table is the kernel's own. */
+static unsigned g_serial = 0x1234ABCD;
 static void mkfs_exfat(const char *image)
 {
 	enum { SECTORS = 16384, FAT_AT = 128, FAT_LEN = 32, HEAP = 256, PER_CLUSTER = 8 };
@@ -78,7 +81,7 @@ static void mkfs_exfat(const char *image)
 	le(b + 72, SECTORS, 8);
 	le(b + 80, FAT_AT, 4); le(b + 84, FAT_LEN, 4); le(b + 88, HEAP, 4); le(b + 92, clusters, 4);
 	le(b + 96, 3, 4);
-	le(b + 100, 0x1234ABCD, 4);
+	le(b + 100, g_serial, 4);
 	le(b + 104, 0x0100, 2);
 	b[108] = 9; b[109] = 3; b[110] = 1; b[111] = 0x80;
 	b[510] = 0x55; b[511] = 0xAA;
@@ -136,6 +139,9 @@ static void result_is(const char *want)
 	if (strncmp(line, key, strlen(key))) { printf("FAILED: %s, not %s\n", line, want); g_failed = 1; }
 }
 
+static struct pp_gc_news g_news;
+static int start(void) { return pp_gc_start(GAMES, &g_news); }
+
 static void nothing_mounted(void)
 {
 	CHECK(there(GAMES "/Roms/GBA/system.gba"));
@@ -156,7 +162,7 @@ static void case_exfat(void)
 	attach("/tmp/table.img", SLOT "p2", 0);
 	attach("/tmp/p3.img", SLOT "p3", 0);
 	CHECK(pp_gc_expected(GAMES) == 1);
-	CHECK(pp_gc_start(GAMES) == 1);
+	CHECK(start() == 1);
 	result_is("used");
 	CHECK(statfs(GAMES "/Roms", &s) == 0 && s.f_type == EXFAT_MAGIC);
 	CHECK(there(GAMES "/Roms/GBA/card.gba") && !there(GAMES "/Roms/GBA/system.gba"));
@@ -164,16 +170,17 @@ static void case_exfat(void)
 	CHECK(there(GAMES "/Bios/system.bin"));
 	CHECK(there(CARD "/Saves") && there(CARD "/States") && there(CARD "/Screenshots") && !there(CARD "/Bios"));
 	sh("echo sram >" GAMES "/Saves/a.srm");
-	pp_gc_sync();
+	pp_gc_sync(GAMES);
 	CHECK(there(CARD "/Saves/a.srm"));
 	pp_gc_remember(GAMES);
 	CHECK(there(GAMES "/PaperPlane/games-card.txt") && !there(CARD "/PaperPlane"));
-	CHECK(pp_gc_start(GAMES) == 1); /* the menu started again: everything is in place */
-	result_is("kept");
+	CHECK(start() == 1); /* the menu started again after a crash, everything still mounted */
+	result_is("used");
+	CHECK(there(GAMES "/Saves/a.srm"));
 	struct pp_mnt_result r = pp_games_mounts_exit(GAMES);
-	CHECK(r.unmounted == 4 && r.lazy == 0 && r.failed == 0);
+	CHECK(r.unmounted == 8 && r.lazy == 0 && r.failed == 0); /* the card's four, and what lies under each */
 	CHECK(there(GAMES "/Roms/GBA/system.gba") && !there(GAMES "/Saves/a.srm"));
-	CHECK(pp_gc_start(GAMES) == 1); /* and after an exit */
+	CHECK(start() == 1); /* and after an exit */
 	CHECK(there(GAMES "/Saves/a.srm"));
 	pp_games_mounts_exit(GAMES);
 	CHECK(umount2(CARD, 0) == 0);
@@ -186,7 +193,7 @@ static void case_fat(void)
 {
 	card("/tmp/c.img", "vfat", "roms/gba bios", "roms/gba/card.gba bios/card.bin");
 	attach("/tmp/c.img", SLOT, 0);
-	CHECK(pp_gc_start(GAMES) == 1);
+	CHECK(start() == 1);
 	CHECK(there(GAMES "/Roms/GBA/card.gba") && there(GAMES "/Bios/card.bin") && !there(GAMES "/Bios/system.bin"));
 	CHECK(pp_gc_makes_folders() == 0);
 	pp_games_mounts_exit(GAMES);
@@ -203,7 +210,7 @@ static void case_dirty(void)
 	   "printf \"\\\\000\" | dd of=$2 bs=1 seek=65 conv=notrunc 2>/dev/null\\n' >/tmp/repair && chmod 755 /tmp/repair");
 	setenv("PP_FATREPAIR", "/tmp/repair", 1);
 	attach("/tmp/c.img", SLOT, 0);
-	CHECK(pp_gc_start(GAMES) == 1);
+	CHECK(start() == 1);
 	sh("[ \"$(cat /tmp/repaired)\" = 'SD2 " SLOT "' ]");
 	pp_games_mounts_exit(GAMES);
 	umount2(CARD, 0);
@@ -218,7 +225,7 @@ static void case_not_ours(void)
 		card("/tmp/c.img", cards[i][0], cards[i][1], cards[i][2]);
 		const unsigned long before = digest("/tmp/c.img");
 		attach("/tmp/c.img", SLOT, 0);
-		CHECK(pp_gc_start(GAMES) == 0);
+		CHECK(start() == 0);
 		result_is("no_roms");
 		sync();
 		CHECK(digest("/tmp/c.img") == before);
@@ -231,7 +238,7 @@ static void case_read_only(void)
 	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba");
 	const unsigned long before = digest("/tmp/c.img");
 	attach("/tmp/c.img", SLOT, 1);
-	CHECK(pp_gc_start(GAMES) == 0);
+	CHECK(start() == 0);
 	result_is("read_only");
 	CHECK(digest("/tmp/c.img") == before);
 	nothing_mounted();
@@ -242,7 +249,7 @@ static void case_all_or_none(void)
 {
 	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba States");
 	attach("/tmp/c.img", SLOT, 0);
-	CHECK(pp_gc_start(GAMES) == 0);
+	CHECK(start() == 0);
 	result_is("folders");
 	CHECK(pp_gc_in_use() == 0);
 	nothing_mounted();
@@ -254,14 +261,348 @@ static void case_damaged(void)
 	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba");
 	sh("dd if=/dev/urandom of=/tmp/c.img bs=512 seek=1 count=400 conv=notrunc 2>/dev/null");
 	attach("/tmp/c.img", SLOT, 0);
-	CHECK(pp_gc_start(GAMES) == 0);
+	CHECK(start() == 0);
 	result_is("cannot_mount");
 	nothing_mounted();
 }
 
+/* ---- while the menu runs ---- */
+
+static struct pp_gc_news settle(void)
+{
+	pp_gc_settle(GAMES, &g_news);
+	return g_news;
+}
+
+/* What the menu's loop would do about the slot (main.c gc_tick and gc_in_game), done. */
+static enum pp_gc_do look(int in_game)
+{
+	struct pp_gc_slot s;
+	pp_gc_slot(&s);
+	const enum pp_gc_do d = pp_gc_next(&s, in_game, 0);
+	if (d == GC_DO_SETTLE) settle();
+	else if (d == GC_DO_REJOIN) pp_gc_rejoin(GAMES);
+	return d;
+}
+
+static void pull(void) { sh("rm -f " SLOT "*"); }
+static int writable(const char *path)
+{
+	int fd = open(path, O_WRONLY | O_CREAT, 0644);
+	if (fd >= 0) close(fd);
+	return fd >= 0;
+}
+static int mounts_of(const char *path)
+{
+	char line[1200], at[600];
+	int n = 0;
+	FILE *f = fopen("/proc/mounts", "r");
+	while (fgets(line, sizeof line, f))
+		if (sscanf(line, "%*s %599s", at) == 1 && !strcmp(at, path)) n++;
+	fclose(f);
+	return n;
+}
+
+/* Put in, taken out: GAMES's own folders are back, and nothing is left mounted. */
+static void case_in_and_out(void)
+{
+	card("/tmp/c.img", "exfat", "Roms/GBA Bios", "Roms/GBA/card.gba Bios/card.bin");
+	CHECK(look(0) == GC_DO_NOTHING);
+	attach("/tmp/c.img", SLOT, 0);
+	CHECK(look(0) == GC_DO_SETTLE && g_news.change == GC_C_CARD && g_news.notice == GC_N_NONE);
+	CHECK(there(GAMES "/Roms/GBA/card.gba") && there(GAMES "/Bios/card.bin"));
+	CHECK(pp_gc_card() == PP_GC_KEY(0x1234ABCD));
+	CHECK(look(0) == GC_DO_NOTHING);
+	pull();
+	CHECK(look(0) == GC_DO_SETTLE && g_news.change == GC_C_CARD && g_news.notice == GC_N_REMOVED);
+	CHECK(there(GAMES "/Roms/GBA/system.gba") && there(GAMES "/Bios/system.bin") && pp_gc_card() == 0);
+	CHECK(mounts_of(GAMES "/Saves") == 0 && mounts_of(CARD) == 0);
+	CHECK(look(0) == GC_DO_NOTHING);
+	nothing_mounted();
+}
+
+/* A sleep: the card is free to be changed elsewhere, nothing can be written meanwhile, and what changed is noticed. */
+static void case_sleep(void)
+{
+	static const char *const kinds[] = { "exfat", "vfat" };
+	for (int k = 0; k < 2; k++) {
+		card("/tmp/c.img", kinds[k], "Roms/GBA", "Roms/GBA/card.gba");
+		int fd = attach("/tmp/c.img", SLOT, 0);
+		look(0);
+		sh("echo sram >" GAMES "/Saves/a.srm");
+		int held = open(GAMES "/Saves/a.srm", O_RDONLY); /* something still reads: the card stays, whole */
+		CHECK(pp_gc_park(GAMES) == -1);
+		CHECK(there(GAMES "/Saves/a.srm") && writable(GAMES "/States/s") && mounts_of(CARD) == 1);
+		close(held);
+		CHECK(pp_gc_park(GAMES) == 0);
+		int own = open(SLOT, O_RDWR | O_EXCL); /* no mount has it */
+		CHECK(own >= 0);
+		close(own);
+		CHECK(!there(GAMES "/Saves/a.srm") && !writable(GAMES "/Saves/late") && !writable(GAMES "/Roms/late"));
+		CHECK(writable(GAMES "/PaperPlane/settings.txt"));
+		CHECK(look(0) == GC_DO_SETTLE && g_news.change == GC_C_NONE && g_news.notice == GC_N_NONE);
+		CHECK(there(GAMES "/Saves/a.srm"));
+		CHECK(pp_gc_park(GAMES) == 0);
+		sh("mount -t %s " SLOT " /tmp/m && head -c 100000 /dev/zero >/tmp/m/Roms/GBA/new.gba && umount /tmp/m", kinds[k]);
+		CHECK(look(0) == GC_DO_SETTLE && g_news.change == GC_C_FILES);
+		CHECK(there(GAMES "/Roms/GBA/new.gba"));
+		CHECK(pp_gc_park(GAMES) == 0);
+		pull();
+		CHECK(look(0) == GC_DO_SETTLE && g_news.change == GC_C_CARD && g_news.notice == GC_N_REMOVED);
+		CHECK(!there(GAMES "/Saves/late") && !there(GAMES "/Roms/late"));
+		close(fd);
+	}
+	nothing_mounted();
+}
+
+/* exFAT's mark is off after each sync, so a card pulled then needs no repair; on again at the next write. */
+static void case_mark(void)
+{
+	char byte[2] = "";
+	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba");
+	attach("/tmp/c.img", SLOT, 0);
+	look(0);
+	sh("echo sram | dd of=" GAMES "/Saves/a.srm conv=fsync 2>/dev/null");
+	for (int synced = 0; synced < 2; synced++) {
+		if (synced) CHECK(pp_gc_sync(GAMES) == GC_N_NONE);
+		int fd = open("/tmp/c.img", O_RDONLY);
+		CHECK(pread(fd, byte, 1, 106) == 1 && (byte[0] & 2) == (synced ? 0 : 2));
+		close(fd);
+	}
+	CHECK(writable(GAMES "/Saves/b.srm"));
+	pull();
+	look(0);
+	nothing_mounted();
+}
+
+/* Made read-only by the kernel: said once, never made writable by the sync, repaired at the next mount. */
+static void case_turned_read_only(void)
+{
+	sh("printf '#!/bin/sh\\necho \"$*\" >/tmp/repaired\\n' >/tmp/repair && chmod 755 /tmp/repair && rm -f /tmp/repaired");
+	setenv("PP_FATREPAIR", "/tmp/repair", 1);
+	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba");
+	attach("/tmp/c.img", SLOT, 0);
+	look(0);
+	sh("mount -o remount,ro " CARD);
+	CHECK(pp_gc_sync(GAMES) == GC_N_READ_ONLY);
+	CHECK(pp_gc_sync(GAMES) == GC_N_NONE);
+	CHECK(!writable(GAMES "/Saves/a.srm"));
+	CHECK(pp_gc_park(GAMES) == 0);
+	settle();
+	sh("[ \"$(cat /tmp/repaired)\" = 'SD2 " SLOT " force' ]");
+	CHECK(writable(GAMES "/Saves/a.srm"));
+	pull();
+	look(0);
+	nothing_mounted();
+}
+
+/* While a card's repair runs, after another one was pulled, a late write fails: it reaches neither card nor GAMES. */
+static void case_covered_during_a_repair(void)
+{
+	sh("printf '#!/bin/sh\\nfor d in Saves States Roms Screenshots; do echo late >" GAMES "/$d/late && exit 9; done\\n"
+	   "echo ok >/tmp/repaired\\n' >/tmp/repair && chmod 755 /tmp/repair && rm -f /tmp/repaired");
+	setenv("PP_FATREPAIR", "/tmp/repair", 1);
+	card("/tmp/a.img", "exfat", "Roms/GBA", "Roms/GBA/a.gba");
+	card("/tmp/b.img", "vfat", "Roms/GBA", "Roms/GBA/b.gba");
+	sh("printf '\\001' | dd of=/tmp/b.img bs=1 seek=65 conv=notrunc 2>/dev/null");
+	attach("/tmp/a.img", SLOT, 0);
+	look(0);
+	pull();
+	attach("/tmp/b.img", SLOT, 0);
+	look(0);
+	CHECK(there("/tmp/repaired"));
+	CHECK(there(GAMES "/Roms/GBA/b.gba") && !there(GAMES "/Saves/late"));
+	pull();
+	look(0);
+	CHECK(!there(GAMES "/Saves/late"));
+	nothing_mounted();
+}
+
+/* ---- puts and pulls at random ---- */
+
+/* GAMES and three cards for the slot, two of them alike but for the serial, each with a file that names it in Saves. A game writes saves under the name
+ * of the card it started from, and says nothing when a write fails; the menu's own writer (a copy, a scraper) does the
+ * same and is ended before a change, as main.c gc_quiet does. A pulled card goes on in a copy of its image, so what is
+ * still written through its old mounts is lost, as on the real one. */
+#define STEPS 250
+#define CARDS 4 /* 0: GAMES */
+static const char *const g_names[CARDS] = { "system", "a", "b", "c" };
+static struct { int fd; char image[40]; } g_slot[CARDS];
+static char g_all[STEPS * 2][60];
+static int g_n_all, g_written[CARDS];
+
+static int shown(void)
+{
+	char who[20] = "";
+	FILE *f = fopen(GAMES "/Saves/who", "r");
+	if (!f) return -1;
+	if (fscanf(f, "%19s", who) != 1) who[0] = 0;
+	fclose(f);
+	for (int i = 0; i < CARDS; i++)
+		if (!strcmp(who, g_names[i])) return i;
+	return -1;
+}
+
+static pid_t writer(int card, const char *folder, int step)
+{
+	pid_t p = fork();
+	if (p) return p;
+	char path[200];
+	for (int n = 0;; n++) {
+		snprintf(path, sizeof path, GAMES "/%s/%s-%d-%d", folder, g_names[card], step, n % 4);
+		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (fd >= 0) {
+			if (write(fd, path, strlen(path)) > 0) fsync(fd);
+			usleep(500); /* a save that is still open when the card changes */
+			if (write(fd, path, strlen(path)) > 0) fsync(fd);
+			close(fd);
+		}
+		usleep(500);
+	}
+}
+
+static void stop(pid_t *p)
+{
+	if (*p <= 0) return;
+	kill(*p, SIGKILL);
+	waitpid(*p, NULL, 0);
+	*p = 0;
+}
+
+static void copy_image(const char *from, const char *to)
+{
+	static char b[65536];
+	const int in = open(from, O_RDONLY), out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	const off_t size = lseek(in, 0, SEEK_END);
+	if (out < 0 || size <= 0 || ftruncate(out, size) != 0) exit(1);
+	for (off_t at = 0; (at = lseek(in, at, SEEK_DATA)) >= 0 && at < size;) {
+		const ssize_t n = pread(in, b, sizeof b, at);
+		if (n <= 0 || pwrite(out, b, (size_t)n, at) != n) exit(1);
+		at += n;
+	}
+	close(in);
+	close(out);
+}
+
+static void new_image(int card)
+{
+	char next[40];
+	snprintf(next, sizeof next, "/tmp/r%d.img", g_n_all);
+	copy_image(g_slot[card].image, next);
+	snprintf(g_slot[card].image, sizeof g_slot[card].image, "%s", next);
+	snprintf(g_all[g_n_all++], sizeof g_all[0], "%d %s", card, next);
+}
+
+/* Every file with a card's name is on that card alone. Without case: a pull can tear a long name off its entry. */
+static void own_files_only(const char *dir, int card)
+{
+	char cmd[400], name[300];
+	snprintf(cmd, sizeof cmd, "cd %s && ls Saves Roms 2>/dev/null | grep -- -", dir);
+	FILE *f = popen(cmd, "r");
+	while (fgets(name, sizeof name, f)) {
+		const size_t n = strlen(g_names[card]);
+		if (strncasecmp(name, g_names[card], n) || name[n] != '-') { printf("FAILED: on %s: %s", g_names[card], name); g_failed = 1; }
+		else g_written[card]++;
+	}
+	pclose(f);
+}
+
+static void random_run(unsigned seed)
+{
+	static const char *const kinds[CARDS] = { "", "exfat", "vfat", "exfat" };
+	int in = 0, lost = 0, back = 0, swapped = 0, slept = 0;
+	pid_t game = 0, menu = 0;
+	srand(seed);
+	sh("printf '#!/bin/sh\\nexit 1\\n' >/tmp/repair && chmod 755 /tmp/repair");
+	setenv("PP_FATREPAIR", "/tmp/repair", 1);
+	sh("echo system >" GAMES "/Saves/who");
+	for (int i = 1; i < CARDS; i++) {
+		g_serial = 0x1000u + (unsigned)i;
+		snprintf(g_slot[i].image, sizeof g_slot[i].image, "/tmp/first%d.img", i);
+		card(g_slot[i].image, kinds[i], "Roms/GBA Saves", "Roms/GBA/x.gba");
+		sh("mount -t %s -o loop %s /tmp/m && echo %s >/tmp/m/Saves/who && umount /tmp/m", kinds[i], g_slot[i].image, g_names[i]);
+		new_image(i);
+	}
+	for (int step = 0; step < STEPS && !g_failed; step++) {
+		const int what = rand() % 10;
+		if (what < 3 && in) { /* pulled */
+			pull();
+			new_image(in);
+			close(g_slot[in].fd);
+			lost += game != 0;
+			in = 0;
+		} else if (what < 6 && !in) { /* put in */
+			in = 1 + rand() % (CARDS - 1);
+			g_slot[in].fd = attach(g_slot[in].image, SLOT, 0);
+		} else if (what == 6) {
+			if (game) stop(&game);
+			else {
+				look(0); /* main.c gc_ready */
+				stop(&menu);
+				game = writer(shown(), "Saves", step);
+			}
+		} else if (what == 7 && !game && !menu && shown() >= 0) {
+			menu = writer(shown(), "Roms", step);
+		} else if (what == 8 && !game) { /* a sleep, with the slot changed or not */
+			stop(&menu);
+			slept += pp_gc_park(GAMES) == 0;
+			if (in && rand() % 2) {
+				pull();
+				new_image(in);
+				close(g_slot[in].fd);
+				in = rand() % CARDS;
+				if (in) g_slot[in].fd = attach(g_slot[in].image, SLOT, 0);
+			}
+		}
+		if (rand() % 3 == 0) usleep(3000); /* a while before the kernel's message is read */
+		if (game) {
+			const int before = shown();
+			if (look(1) == GC_DO_REJOIN) {
+				struct pp_gc_slot s;
+				pp_gc_slot(&s);
+				back += !s.refused;
+				swapped += s.refused;
+				CHECK(s.refused || before < 0 || shown() == before);
+			}
+		} else {
+			struct pp_gc_slot s;
+			pp_gc_slot(&s);
+			if (pp_gc_next(&s, 0, 0) == GC_DO_SETTLE) stop(&menu);
+			look(0);
+			CHECK(shown() == in);
+			CHECK(pp_gc_card() == (in == 0 ? 0 : pp_gc_card()) && !!pp_gc_card() == !!in);
+		}
+	}
+	stop(&game);
+	stop(&menu);
+	pull();
+	look(0);
+	CHECK(shown() == 0 && mounts_of(GAMES "/Saves") == 0 && mounts_of(CARD) == 0);
+	own_files_only(GAMES, 0);
+	for (int i = 0; i < g_n_all; i++) {
+		const int c = g_all[i][0] - '0';
+		sh("mount -t %s -o loop,ro %s /tmp/m", kinds[c], g_all[i] + 2);
+		own_files_only("/tmp/m", c);
+		sh("umount /tmp/m");
+	}
+	printf("gamescard random %u: pulled in a game %d, back in it %d, another one %d, sleeps %d; files system=%d a=%d b=%d c=%d\n",
+	       seed, lost, back, swapped, slept, g_written[0], g_written[1], g_written[2], g_written[3]);
+	/* The three seeds below come past everything; another may not. */
+	CHECK(seed > 3 || (lost && back && swapped && slept && g_written[0] && g_written[1] && g_written[2] && g_written[3]));
+	sh("rm -f /tmp/r*.img");
+	umount2(GAMES, 0);
+}
+/* PP_GC_SEED: another run. */
+static void case_random_1(void) { random_run((unsigned)atoi(pp_env("PP_GC_SEED", "1"))); }
+static void case_random_2(void) { random_run(2); }
+static void case_random_3(void) { random_run(3); }
+
 static const struct { const char *name; void (*run)(void); } g_cases[] = {
 	{ "exfat", case_exfat }, { "fat", case_fat }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
 	{ "read_only", case_read_only }, { "all_or_none", case_all_or_none }, { "damaged", case_damaged },
+	{ "in_and_out", case_in_and_out }, { "sleep", case_sleep }, { "mark", case_mark },
+	{ "turned_read_only", case_turned_read_only }, { "covered_during_a_repair", case_covered_during_a_repair },
+	{ "random_1", case_random_1 }, { "random_2", case_random_2 }, { "random_3", case_random_3 },
 };
 
 int main(int argc, char **argv)

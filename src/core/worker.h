@@ -4,6 +4,7 @@
 #define PP_WORKER_H
 
 #include <stdatomic.h>
+#include "gamescard.h"
 #include "listing.h"
 #include "media_index.h"
 #include "resume.h"
@@ -43,7 +44,10 @@ struct pp_startup {
 	atomic_int card;             /* enum pp_card_state */
 	atomic_int games_ready;      /* Roms, Saves, States, Screenshots and Bios are the games card's, or stay GAMES's
 	                                (gamescard.h): before it nothing opens or starts a game. Set with settings_ready
-	                                when there is no games card */
+	                                when there is no games card; 0 again while the card changes (main.c gc_*) */
+	enum pp_gc_notice card_notice; /* what to say about the second slot, and whether the network services are held for
+	                                  it; before games_ready */
+	int card_held;
 	atomic_int systems_ready;    /* then the two below may be read */
 	struct pp_dir *systems[PP_MAX_SYSTEMS];
 	int n_systems;
@@ -134,6 +138,17 @@ void pp_ra_folder_path(char *out, size_t len);
 /* Removes both, on the worker, and waits for it. Returns the number of files and folders
  * removed, -1 if something could not be removed, -2 if the worker did not finish in time. */
 int pp_worker_reset_retroarch(int timeout_ms);
+/* The games card (gamescard.h), one job at a time: pp_gc_settle, pp_gc_rejoin or pp_gc_park on the worker, after what it
+ * was asked to write before. For a settle the caller has stopped everything of the menu's that writes under the
+ * folders; the worker stops Syncthing. pp_worker_card_done: 1 once when it has ended, with the result (systems: bit i
+ * for pp_systems[i] with a game, when the change is not GC_C_NONE); pp_worker_card_wait: at most ms, 1 when none is
+ * under way. A card the kernel made read-only is found after a game's sync: pp_worker_card_notice, once. */
+enum pp_card_job { CARD_JOB_NONE, CARD_JOB_SETTLE, CARD_JOB_REJOIN, CARD_JOB_PARK };
+struct pp_card_done { enum pp_card_job job; int rc; struct pp_gc_news news; unsigned systems; };
+void pp_worker_card(enum pp_card_job job);
+int pp_worker_card_done(struct pp_card_done *out);
+int pp_worker_card_wait(int ms);
+enum pp_gc_notice pp_worker_card_notice(void);
 /* Nothing under way or due on the worker (host scripts' waitworker: the writes after a game done). */
 int pp_worker_idle(void);
 

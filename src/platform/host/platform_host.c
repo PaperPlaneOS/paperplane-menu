@@ -166,6 +166,12 @@ int pp_sleep(void)
 	}
 	pp_log("host sleep");
 	if (!list) return 0;
+	{ /* PP_FAKE_SLEEP_RUN: a command while asleep (a card changed), its argument the sleep's number from 1 */
+		const char *run = getenv("PP_FAKE_SLEEP_RUN");
+		char cmd[700];
+		snprintf(cmd, sizeof cmd, "%s %d", run ? run : "", g_sleeps + 1);
+		if (run && system(cmd) != 0) pp_log("host sleep_run failed");
+	}
 	{
 		const char *p = list;
 		for (int i = 0; i < g_sleeps && strchr(p, ','); i++) p = strchr(p, ',') + 1;

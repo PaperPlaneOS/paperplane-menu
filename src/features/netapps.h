@@ -90,5 +90,10 @@ void pp_netapps_hold(void);
 /* After it, back in the menu: the hold removed, SIGCONT to each one held, then "ppnet release" when a service runs or
  * waits to start. */
 void pp_netapps_release(void);
+/* Around a change of the games card (gamescard.h), inside a hold: Syncthing never sees one card's folders turn into
+ * another's. pp_netapps_card_stop: it is stopped, and gone when this returns (the worker's thread).
+ * pp_netapps_card_follow, after the release: it starts again when it is on and Wi-Fi is there. */
+void pp_netapps_card_stop(void);
+void pp_netapps_card_follow(void);
 
 #endif

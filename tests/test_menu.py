@@ -3650,6 +3650,39 @@ class TestGamesCard(Base):
         self.go()
         self.assertTrue(os.path.samefile(os.path.join(self.games, "Bios"), os.path.join(self.card, "Bios")))
 
+    def test_an_arcade_game_of_the_card(self):
+        """Listed, launched and kept by its name; its saves, scores and state on the card. The core's high score file goes
+        into the Bios folder in use: GAMES's, or the card's when it has one."""
+        system, rom = os.path.join(self.tmp, "system"), os.path.join(self.games, "Roms", "ARCADE", "zz.zip")
+        touch(os.path.join(system, "fbneo", "names.txt"), b"aa\t2\tZebra Run\nzz\t1\tApple (set 2)\n")
+        touch(os.path.join(system, "fbneo", "hiscore.dat"), b"scores")
+        self.insert(games=("ARCADE/aa.zip", "ARCADE/mm.zip", "ARCADE/zz.zip"))
+        kept = "\ntitle=Apple (set 2)\ncard=1234ABCD\n"
+        out = self.go(self.AFTER + "press A\nwait\npress A\nwaitlog menu_back\nwaitworker\nquit\n", PP_SYSTEM_FILES=system)
+        self.assertEqual(self.record()["result"], "used")
+        self.assertRegex(out, r" folder_read items=2 [^\n]*/ARCADE")
+        self.assertIn(f"game_launch system=ARCADE core={os.path.join(self.cores, 'fbneo_libretro.so')} rom={rom}\n", out)
+        self.assertTrue(os.path.exists(os.path.join(self.card, "States", "ARCADE", "zz.state.auto")))
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            self.assertIn(f'savefile_directory = "{self.games}/Saves/ARCADE"\n', fh.read())  # its scores too: fbneo/zz.hi
+        self.assertTrue(os.path.samefile(os.path.join(self.games, "Saves", "ARCADE"), os.path.join(self.card, "Saves", "ARCADE")))
+        with open(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")) as fh:
+            self.assertIn(kept, fh.read())
+        own = os.path.join(self.games, "Bios", "fbneo", "hiscore.dat")
+        with open(own, "rb") as fh:
+            self.assertEqual(fh.read(), b"scores")
+        self.assertFalse(os.path.exists(os.path.join(self.card, "Bios")))
+        os.remove(own)
+        touch(os.path.join(self.card, "Bios", "neogeo.zip"))
+        self.go(TestResume.HOLD, PP_SYSTEM_FILES=system, FAKE_RA_MODE="wait")
+        with open(os.path.join(self.games, "PaperPlane", "resume", "resume.txt")) as fh:
+            self.assertIn(kept, fh.read())
+        with open(os.path.join(self.card, "Bios", "fbneo", "hiscore.dat"), "rb") as fh:
+            self.assertEqual(fh.read(), b"scores")
+        self.assertFalse(os.path.exists(os.path.join(self.games, "Bios.system", "fbneo", "hiscore.dat")))
+        out = self.go("ingame sleep 300\n" + self.AFTER + "quit\n", PP_SYSTEM_FILES=system)
+        self.assertRegex(out, r"game_launch system=ARCADE .*zz\.zip resume=1")
+
     def test_a_card_that_is_not_for_games_is_not_touched(self):
         cases = {"no_roms": dict(roms="DCIM", games=("100/a.jpg",)),
                  "other names": dict(roms="Roms", games=("Game Boy (GB)/a.gb",)),
@@ -3693,10 +3726,12 @@ class TestGamesCard(Base):
         self.assertIn(" systems_ready count=1 ", out)
         self.keep("checking", "games-card-checking")
 
-    def test_an_exfat_card_not_unmounted_is_used_as_it_is(self):
+    def test_an_exfat_card_not_unmounted_is_repaired_too(self):
         self.insert(dirty=True)
+        touch(os.path.join(self.run_dir, "repaired"))
         self.go()
-        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "repairs")))
+        with open(os.path.join(self.run_dir, "repairs")) as fh:
+            self.assertEqual(fh.read(), f"SD2 {self.dev}\n")
         self.assertEqual(self.record()["result"], "used")
 
     def test_the_last_starts_card_is_waited_for_and_no_game_opens_meanwhile(self):
@@ -3746,6 +3781,326 @@ class TestGamesCard(Base):
         self.assertLess(out.index(" games_card result=used"), out.index(" resume_found system=GBA"))
         self.assertRegex(out, r"game_launch system=GBA .*Card Game\.gba resume=1")
         self.assertFalse(os.path.exists(marker))
+
+
+class CardSlot:
+    """The second slot's card put in and pulled at a point of the script, for a test's class. A stand-in card is a folder
+    of its serial's name and its device file; pulled, both are gone, so whatever still uses the card fails as on a dead
+    disk. Both cards and GAMES have the same games: a save on the wrong card shows as a file of the wrong place."""
+    A, B = 0x1234ABCD, 0x00000001
+    GAME = "Same Name.gba"
+    FOLDERS = ("Roms", "Saves", "States", "Screenshots")
+
+    def make_cards(self):
+        self.card = os.path.join(self.tmp, "card")
+        self.dev = os.path.join(self.tmp, "dev", "mmcblk1")
+        self.last = os.path.join(self.games, "PaperPlane", "games-card.txt")
+        self.repair = os.path.join(self.tmp, "fatrepair")
+        exec_cache.install(self.repair, '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/repairs"\n')
+        os.makedirs(os.path.dirname(self.dev))
+        self.scripts = 0
+        touch(os.path.join(self.games, "Roms", "GBA", self.GAME))
+        touch(os.path.join(self.games, "Roms", "SNES", "System Only.sfc"))
+        for serial, extra in ((self.A, "NES/Card A.nes"), (self.B, "MD/Card B.md")):
+            for g in ("GBA/" + self.GAME, extra):
+                touch(os.path.join(self.place(serial) + ".out", "Roms", g))
+
+    def place(self, serial):
+        return f"{self.card}-{serial:08X}"
+
+    def program(self, text):
+        self.scripts += 1
+        path = os.path.join(self.tmp, f"do{self.scripts}")
+        exec_cache.install(path, "#!/bin/sh\nset -e\n" + text)
+        return path
+
+    def pull_text(self, serial):
+        q = shlex.quote
+        return f"rm -f {q(self.dev)}\nmv {q(self.place(serial))} {q(self.place(serial) + '.out')}\n"
+
+    def put_text(self, serial, fs="exfat", dirty=False):
+        q, sector = shlex.quote, os.path.join(self.tmp, f"sector-{serial:08X}")
+        touch(sector, TestGamesCard.sector(self, fs, dirty, serial))
+        return (f"[ ! -d {q(self.place(serial) + '.out')} ] || mv {q(self.place(serial) + '.out')} {q(self.place(serial))}\n"
+                f"cp {q(sector)} {q(self.dev + '.new')}\nmv {q(self.dev + '.new')} {q(self.dev)}\n")
+
+    def pull(self, serial, at=""):
+        return f"{at}run {self.program(self.pull_text(serial))}\n{at}card\n"
+
+    def put(self, serial, at="", **kw):
+        return f"{at}run {self.program(self.put_text(serial, **kw))}\n{at}card\n"
+
+    def put_now(self, serial, **kw):
+        subprocess.run([self.program(self.put_text(serial, **kw))], check=True)
+
+    SETTLED = "waitlog games_card_change\nwaitall\nwait\n"
+    PLAY = "press A\nwait\npress A\nwaitlog menu_back\nwaitworker\n"
+
+    def card_env(self):
+        return {"PP_GAMESCARD_DEV": self.dev, "PP_GAMESCARD_DIR": self.card, "PP_FATREPAIR": self.repair,
+                "PP_GAMESCARD_WAIT_MS": "50", "pp_testlog": "1", "PP_FAKE_GAME_UP": os.path.join(self.run_dir, "ra-up")}
+
+    def states(self):
+        """Where the game's exit state is: the cards' names, "system" for GAMES."""
+        name = os.path.join("States", "GBA", self.GAME.replace(".gba", ".state.auto"))
+        out = []
+        for place, base in [("A", self.place(self.A)), ("B", self.place(self.B)), ("system", self.games)]:
+            aside = name.replace("States", "States.system", 1)
+            if any(os.path.exists(os.path.join(base + s, name)) for s in ("", ".out") if base != self.games) or \
+                    base == self.games and (os.path.exists(os.path.join(base, aside)) or
+                                            not os.path.islink(os.path.join(base, "States")) and os.path.exists(os.path.join(base, name))):
+                out.append(place)
+        return out
+
+    def on_the_system_card(self):
+        return not any(os.path.islink(os.path.join(self.games, d)) for d in self.FOLDERS)
+
+    def text(self, path):
+        with open(path) as fh:
+            return fh.read()
+
+    def changes(self, out):
+        return re.findall(r" games_card_change change=(\d) notice=(\d) ", out)
+
+    def forget_links(self):
+        """As a power-off leaves GAMES: nothing mounted."""
+        for d in self.FOLDERS:
+            at = os.path.join(self.games, d)
+            if os.path.islink(at):
+                os.remove(at)
+            if os.path.isdir(at + ".system"):
+                os.rename(at + ".system", at)
+
+
+@linux(LINUX_FS)
+class TestGamesCardChanges(CardSlot, Base):
+    """A card put in, taken out and swapped in the menu, in a game and while the device sleeps (src/features/gamescard.h,
+    main.c gc_*)."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_cards()
+
+    def go(self, script, serial=None, **env):
+        """The menu from a start with that card in the slot, or none."""
+        if serial is not None:
+            self.put_now(serial)
+        r = self.menu.go("waitall\nwait\nwaitbattery\n" + script + "quit\n", env={**self.card_env(), **env}, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    # ---- in the menu
+
+    def test_put_in_its_games_are_shown(self):
+        out = self.go(self.put(self.A) + self.SETTLED + "snap home\n" + self.PLAY)
+        self.assertEqual(self.changes(out), [("2", "0")])
+        self.assertIn(" files_lists renewed=", out)
+        self.assertEqual(self.states(), ["A"])
+        self.assertEqual(self.text(self.last), "serial=1234ABCD there=1\n")
+        self.assertNotIn("host banner", out)
+
+    def test_pulled_the_system_cards_games_are_back_with_a_word(self):
+        out = self.go("press A\nwait\n" + self.pull(self.A) + self.SETTLED + "snap pulled\n" + self.PLAY, serial=self.A)
+        self.assertEqual(self.changes(out), [("2", "1")])
+        self.assertIn("host banner SD card 2 removed", out)
+        self.assertEqual(self.states(), ["system"])
+        self.assertTrue(self.on_the_system_card())
+        self.assertEqual(self.text(self.last), "serial=1234ABCD there=0\n")
+        self.keep("pulled", "games-card-removed")
+
+    def test_swapped_for_another_card(self):
+        out = self.go(self.pull(self.A) + self.put(self.B) + self.SETTLED + "sleep 200\nwaitall\nwait\n" + self.PLAY, serial=self.A)
+        self.assertEqual(self.states(), ["B"])
+        self.assertIn(" result=used ", out[out.index("games_card_settle"):])
+
+    def test_a_card_that_cannot_be_read_and_one_that_is_not_for_games(self):
+        for kw, said in ((dict(fs="none"), "Can't read SD card 2"), (dict(), None)):
+            with self.subTest(said):
+                if said is None:
+                    shutil.rmtree(os.path.join(self.place(self.A), "Roms"))
+                    os.makedirs(os.path.join(self.place(self.A), "DCIM"))
+                out = self.go(self.put(self.A, **kw) + self.SETTLED + self.PLAY)
+                self.assertEqual([l for l in re.findall(r"host banner (.*)", out)], [said] if said else [])
+                self.assertEqual(self.states(), ["system"])
+                self.assertTrue(self.on_the_system_card())
+                os.remove(self.dev)
+
+    def test_a_card_that_cannot_be_written(self):
+        out = self.go(self.put(self.A) + self.SETTLED + self.PLAY, PP_FAKE_GAMESCARD_RO="1")
+        self.assertIn("host banner SD card 2 is read-only", out)
+        self.assertEqual(self.states(), ["system"])
+
+    def test_the_start_says_so_too(self):
+        self.put_now(self.A, fs="none")
+        out = self.go("waitlog host banner\n")
+        self.assertIn("host banner Can't read SD card 2", out)
+
+    def test_recent_games_closes_with_the_card(self):
+        out = self.go(self.PLAY + "press F\nwaitswitcher\n" + self.pull(self.A) + self.SETTLED, serial=self.A)
+        self.assertIn("switcher_close why=card", out)
+
+    # ---- in a game
+
+    GAME_ON = "press A\nwait\npress A\n"
+
+    def play_with(self, during, serial=None, after="", **env):
+        """A game that runs until the lines of during (ingame ones) are through."""
+        end = os.path.join(self.frames, "end.fb")
+        if os.path.exists(end):
+            os.remove(end)
+        # "ingame run" does not wait for the game: the first line, which does, holds the rest until it is up.
+        script = self.GAME_ON + "ingame snap up\n" + during + f"ingame run touch {end}\nwaitlog menu_back\nwaitworker\n" + after
+        return self.go(script, serial=serial, FAKE_RA_UNTIL="end", **env)
+
+    def test_pulled_in_a_game_nothing_goes_to_the_system_card(self):
+        out = self.play_with(self.pull(self.A, "ingame "), self.A, self.SETTLED)
+        self.assertEqual(self.states(), [])
+        self.assertLess(out.index("game_exit"), out.index("games_card_settle"))
+        self.assertIn("host banner SD card 2 removed", out)
+        self.assertTrue(self.on_the_system_card())
+
+    def test_the_same_card_back_in_the_game_gets_the_save(self):
+        out = self.play_with(self.pull(self.A, "ingame ") + self.put(self.A, "ingame ") + "ingame waitlog games_card_back ok=1\n",
+                             self.A, self.SETTLED)
+        self.assertEqual(self.states(), ["A"])
+        self.assertEqual(self.changes(out), [("1", "0")])  # the same card, its lists read again
+        self.assertNotIn("host banner SD card 2 removed", out)
+
+    def test_another_card_in_the_game_waits_for_its_end(self):
+        out = self.play_with(self.pull(self.A, "ingame ") + self.put(self.B, "ingame ") + "ingame waitlog games_card_back ok=0\n",
+                             self.A, self.SETTLED + self.PLAY)
+        self.assertEqual(out.count("games_card_back"), 1)
+        self.assertEqual(self.changes(out), [("2", "0")])
+        self.assertEqual(self.states(), ["B"])  # of the game played after it
+        self.assertLess(out.index("game_exit"), out.index("games_card_settle"))
+
+    def test_put_in_during_a_game_of_the_system_card(self):
+        out = self.play_with(self.put(self.A, "ingame "), None, self.SETTLED)
+        self.assertEqual(self.states(), ["system"])
+        self.assertLess(out.index("game_exit"), out.index("games_card_settle"))
+        self.assertEqual(self.changes(out), [("2", "0")])
+
+    # ---- asleep
+
+    def sleep(self, text, script, serial, **env):
+        return self.go("press POWER\nwaitlog sleep_wake\n" + script, serial=serial, PP_FAKE_SLEEP="1",
+                       PP_FAKE_SLEEP_RUN=self.program(text or "exit 0\n"), **env)
+
+    def test_asleep_the_card_is_unmounted_and_the_lists_stay(self):
+        seen = os.path.join(self.tmp, "seen")
+        out = self.sleep(f"ls -l {shlex.quote(self.games)} >{shlex.quote(seen)}\n", self.SETTLED + self.PLAY, self.A)
+        with open(seen) as fh:
+            self.assertEqual(fh.read().count(".none/cover"), 4, "neither card's folders are there")
+        self.assertRegex(out, r" games_card_park ok=1 ")
+        self.assertLess(out.index("games_card_park"), out.index("host sleep"))
+        self.assertLess(out.index("sleep_wake "), out.index("games_card_settle"))
+        self.assertEqual(self.changes(out), [("0", "0")])
+        self.assertNotIn("files_lists", out)
+        self.assertEqual(self.states(), ["A"])
+
+    def test_filled_while_asleep_the_lists_are_read_again(self):
+        new = os.path.join(self.place(self.A), "Roms", "SNES", "New.sfc")
+        out = self.sleep(f"mkdir -p {shlex.quote(os.path.dirname(new))}\ntouch {shlex.quote(new)}\n"
+                         f"echo 77 >{shlex.quote(self.dev + '.free')}\n", self.SETTLED, self.A)
+        self.assertEqual(self.changes(out), [("1", "0")])
+        self.assertRegex(out, r" files_lists renewed=\d+ systems=3 was=2")
+
+    def test_taken_out_while_asleep(self):
+        out = self.sleep(self.pull_text(self.A), self.SETTLED + self.PLAY, self.A)
+        self.assertEqual(self.changes(out), [("2", "1")])
+        self.assertEqual(self.states(), ["system"])
+
+    def test_swapped_while_asleep(self):
+        out = self.sleep(self.pull_text(self.A) + self.put_text(self.B), self.SETTLED + self.PLAY, self.A)
+        self.assertEqual(self.changes(out), [("2", "0")])
+        self.assertEqual(self.states(), ["B"])
+
+    def test_a_game_asked_for_at_once_after_the_wake_waits_for_its_card(self):
+        out = self.go("press A\nwait\npress POWER\nwaitlog sleep_wake\npress A\nwaitlog menu_back\nwaitworker\n", serial=self.A,
+                      PP_FAKE_SLEEP="1")
+        self.assertLess(out.index("games_card_change"), out.index(" game_launch "))
+        self.assertEqual(self.states(), ["A"])
+
+    def test_nor_does_it_start_when_the_card_is_another(self):
+        out = self.go("press A\nwait\npress POWER\nwaitlog sleep_wake\npress A\nwaitlog games_card_change\nwait\n", serial=self.A,
+                      PP_FAKE_SLEEP="1", PP_FAKE_SLEEP_RUN=self.program(self.pull_text(self.A) + self.put_text(self.B)))
+        self.assertNotIn(" game_launch ", out)
+
+    def test_a_card_in_use_stays_mounted_through_the_sleep(self):
+        busy = os.path.join(self.tmp, "busy")
+        touch(busy)
+        out = self.sleep("", self.PLAY, self.A, PP_FAKE_GAMESCARD_BUSY=busy)
+        self.assertIn(" games_card_park ok=0 ", out)
+        self.assertNotIn("games_card_change", out)
+        self.assertEqual(self.states(), ["A"])
+
+    def test_a_sleep_in_a_game_leaves_the_card_alone(self):
+        out = self.play_with("ingame down POWER\ningame up POWER\ningame waitlog game_wake\n", self.A, PP_FAKE_SLEEP="1")
+        self.assertIn("sleep_enter reason=game", out)
+        self.assertNotIn("games_card_park", out)
+        self.assertEqual(self.states(), ["A"])
+
+    def test_without_a_card_a_sleep_does_nothing_more(self):
+        out = self.sleep("", "wait\n", None)
+        self.assertNotIn("games_card_", out.replace("games_card_look", ""))
+
+    # ---- what GAMES keeps about games
+
+    def recent(self):
+        with open(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")) as fh:
+            text = fh.read()
+        return re.findall(r"^card=(\w+)$", text, re.M), text.count("\ngame=")
+
+    def test_recent_games_are_the_cards_whose_games_are_shown(self):
+        self.go(self.PLAY, serial=self.A)
+        subprocess.run([self.program(self.pull_text(self.A))], check=True)
+        self.forget_links()
+        out = self.go("press F\nwaitswitcher\nsnap none\npress F\n" + self.PLAY + "press B\npress F\nwaitswitcher\n")
+        self.assertEqual(re.findall(r"switcher_read games=(\d+)", out), ["0", "1"])
+        self.assertEqual(self.recent(), (["1234ABCD"], 2))
+        self.put_now(self.A)
+        out = self.go("press F\nwaitswitcher\npress A\nwaitlog menu_back\n")
+        self.assertIn("switcher_launch system=GBA resume=1", out)
+        self.assertEqual(re.findall(r"switcher_read games=(\d+)", out), ["1"])
+
+    def test_a_place_kept_is_not_another_cards_game_of_that_name(self):
+        """Power held in the game on card A; then a start without it, where GAMES has a game of the same path."""
+        marker = os.path.join(self.games, "PaperPlane", "resume", "resume.txt")
+        self.go(TestResume.HOLD.replace("waitall\n", ""), serial=self.A, FAKE_RA_MODE="wait")
+        self.assertIn("\ncard=1234ABCD\n", self.text(marker))
+        subprocess.run([self.program(self.pull_text(self.A))], check=True)
+        self.forget_links()
+        # The two files alike to the last second.
+        a, s = (os.path.join(d, "Roms", "GBA", self.GAME) for d in (self.place(self.A) + ".out", self.games))
+        os.utime(s, (os.stat(a).st_mtime,) * 2)
+        out = self.go("")
+        self.assertIn("resume_skipped why=games_card", out)
+        self.assertTrue(os.path.exists(marker))
+        # A place kept in a game of the system card's takes its room.
+        self.go(TestResume.HOLD.replace("waitall\n", ""), FAKE_RA_MODE="wait")
+        self.assertNotIn("card=", self.text(marker))
+
+    def test_a_card_the_kernel_made_read_only(self):
+        turned = os.path.join(self.tmp, "turned")
+        out = self.go(f"run touch {turned}\n" + self.PLAY + "waitlog host banner\n" + "wait\npress A\nwaitlog menu_back\nwaitworker\n",
+                      serial=self.A, PP_FAKE_GAMESCARD_TURNED_RO=turned)
+        self.assertEqual(re.findall(r"host banner (.*)", out), ["SD card 2 is read-only"])
+        self.assertEqual(self.text(self.last), "serial=1234ABCD there=1 check=1\n")
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "repairs")))
+        self.forget_links()
+        self.go("")
+        self.assertEqual(self.text(os.path.join(self.run_dir, "repairs")), f"SD2 {self.dev} force\n")
+        self.assertEqual(self.text(self.last), "serial=1234ABCD there=1\n")
+
+    def test_a_card_the_slot_holds_back(self):
+        """RK3326: a card put in while the boot card's signals are at 1.8 V."""
+        waiting = os.path.join(self.sysfs, "devices", "platform", "ff380000.mmc", "card_waiting")
+        touch(waiting, b"0\n")
+        put = change(os.path.join(self.tmp, "held"), [(waiting, "1\n")])
+        out = self.go(put + "card\nwaitlog games_card_waiting\nsnap held\ncard\nsleep 100\npress DOWN\n")
+        self.assertEqual(re.findall(r"host banner (.*)", out), ["Restart to use SD card 2"])
+        self.assertNotIn("games_card_change", out)
+        self.keep("held", "games-card-restart")
 
 
 class SwitcherBase(Base):
@@ -7726,6 +8081,119 @@ def qr_texts(png):
 # for a fixed time: under load the stand-in's start came after a 400 ms wait.
 XFER_OPEN = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npress UP\npress A\nwaitlog xfer_screen open\n"
 XFER_ON = XFER_OPEN + "waitlog xfer_screen on url=\n"
+
+
+class TestGamesCardWriters(CardSlot, NetappsCase):
+    """Whatever else of the menu's writes under the games' folders is stopped before they become another card's: Files,
+    File transfer, the scraper, Syncthing."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_cards()
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+
+    def play(self, script, serial=None, **env):
+        if serial is not None:
+            self.put_now(serial)
+        r = self.go("waitall\nwait\n" + script + "quit\n", env={**self.card_env(), **env})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def copying(self):
+        """The script to a slow copy of Inbox/big.bin into Bios, under way: its temporary file is there."""
+        touch(os.path.join(self.games, "Inbox", "big.bin"), b"x" * 4500000)
+        rows = settings_rows(self.play("press START\npress L1\n"))
+        to = shlex.quote(os.path.join(self.games, "Bios"))
+        seen = self.program(f"i=0\nwhile ! ls -A {to} | grep -q pp-tmp && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done\n")
+        return ("press START\npress L1\n" + "press DOWN\n" * rows[rows.index("tab-apps") + 1:].index("files") +
+                "press A\nwaitfiles\npress DOWN\npress A\nwaitfiles\npress Y\nwait\npress A\nwait\npress B\nwaitfiles\n"
+                f"press UP\npress A\nwaitfiles\npress START\nrun {seen}\n")
+
+    def test_a_copy_is_cancelled_before_a_pulled_card_is_let_go(self):
+        self.put_now(self.A)
+        out = self.play(self.copying() + self.pull(self.A) + self.SETTLED, PP_FAKE_COPY_DELAY_US="200000")
+        self.assertRegex(out, r" files_abort job=copy stopped=1 result=cancelled ")
+        self.assertLess(out.index("files_abort"), out.index("games_card_settle"))
+        self.assertIn("files_screen close why=card", out)
+        self.assertEqual(os.listdir(os.path.join(self.games, "Bios")), [])
+
+    def test_a_card_put_in_waits_for_a_copy(self):
+        out = self.play(self.copying() + self.put(self.A) + self.SETTLED, PP_FAKE_COPY_DELAY_US="100000")
+        self.assertNotIn("files_abort", out)
+        self.assertLess(out.index(" files_copy "), out.index("games_card_settle"))
+        self.assertEqual(os.listdir(os.path.join(self.games, "Bios")), ["big.bin"])
+        self.assertEqual(self.changes(out), [("2", "0")])
+
+    def test_syncthing_is_stopped_for_the_change_and_follows_after_it(self):
+        self.service("ppsync", "syncthing")
+        touch(os.path.join(self.games, "PaperPlane", "sync", "enabled"), b"1\n")
+        calls = os.path.join(self.wrun, "net-calls")
+        # The second start finds the card there: its own stop and follow come first.
+        for change, times in ((self.put(self.A), 1), (self.pull(self.A), 2)):
+            if os.path.exists(calls):
+                os.remove(calls)
+            start = f"waitlines {3 * times - 3} {calls}\n" if times > 1 else ""
+            out = self.play(start + change + self.SETTLED + f"waitlines {3 * times} {calls}\n")  # with ppnet release
+            got = [c for c in self.net_calls() if c.startswith("ppsync")]
+            self.assertEqual(got, ["ppsync stop card", "ppsync follow card"] * times)
+            order = [out.rindex(w) for w in ("netapps_hold held=1", "netapps_card stopped=1", "games_card_settle",
+                                             "games_card_change", "netapps_release")]
+            self.assertEqual(order, sorted(order))
+
+    def test_nor_does_it_go_on_after_a_game_before_the_card_is_settled(self):
+        self.service("ppsync", "syncthing")
+        touch(os.path.join(self.games, "PaperPlane", "sync", "enabled"), b"1\n")
+        end = os.path.join(self.frames, "end.fb")
+        out = self.play("press A\nwait\npress A\ningame snap up\n" + self.pull(self.A, "ingame ") + f"ingame run touch {end}\n" + self.SETTLED,
+                        self.A, FAKE_RA_UNTIL="end")
+        out = out[out.index(" game_exit "):]
+        self.assertLess(out.index("games_card_change"), out.index("netapps_release"))
+        self.assertEqual(out.count("netapps_release"), 1)
+
+    def test_a_power_off_from_that_game_leaves_it_held(self):
+        self.service("ppsync", "syncthing")
+        out = self.play("press A\nwait\npress A\ningame snap up\n" + self.pull(self.A, "ingame ") + "ingame down POWER\nsleep 3000\n",
+                        self.A, FAKE_RA_MODE="wait")
+        self.assertIn("power_off reason=hold", out)
+        self.assertNotIn("netapps_release", out[out.index(" game_exit "):])
+        self.assertNotIn("games_card_settle", out)
+
+    def test_the_file_transfer_ends_before_a_pulled_card_and_a_new_one_waits_for_it(self):
+        xrun = os.path.join(self.tmp, "ppxfer-run")
+        os.makedirs(xrun)
+        exec_cache.install(os.path.join(self.wlib, "ppxfer"), FAKE_PPXFER)
+        xferd = os.path.join(self.tmp, "ppxferd")
+        exec_cache.install(xferd, "#!/bin/sh\n")
+        env = {"PP_PPXFER_RUN": xrun, "PP_XFERD": xferd}
+        rows = settings_rows(self.play("press START\npress L1\n", **env))
+        opened = ("press START\npress L1\n" + "press DOWN\n" * rows[rows.index("tab-apps") + 1:].index("xfer") +
+                  "press A\nwaitlog xfer_screen on url=\n")
+        out = self.play(opened + self.pull(self.A) + self.SETTLED, self.A, **env)
+        self.assertLess(out.index("xfer_screen close why=card"), out.index("games_card_settle"))
+        out = self.play(opened + self.put(self.A) + "sleep 300\npress B\n" + self.SETTLED, **env)
+        self.assertLess(out.index("xfer_screen close why=back"), out.index("games_card_settle"))
+
+    def test_a_scrapers_run_ends_and_its_job_is_that_cards(self):
+        srun = os.path.join(self.tmp, "ppscrape-run")
+        os.makedirs(srun)
+        exec_cache.install(os.path.join(self.tmp, "pp-scrape"), FAKE_SCRAPE)
+        state = os.path.join(self.tmp, "scr-state")
+        touch(state, SCR_RUNNING.encode())
+        job = os.path.join(self.games, "PaperPlane", "scraper", "run", "job.txt")
+        touch(job, b"a job")
+        touch(os.path.join(self.games, "PaperPlane", "accounts", "screenscraper.txt"), b"user=tester\npassword=pw\n")
+        env = {"PP_SCRAPE": os.path.join(self.tmp, "pp-scrape"), "PP_SCRAPE_RUN": srun, "FAKE_SCR_STATE": state}
+        rows = settings_rows(self.play("press START\npress L1\n", **env))
+        opened = ("press START\npress L1\n" + "press DOWN\n" * rows[rows.index("tab-apps") + 1:].index("scraper") +
+                  "press A\nwaitlog scraper_screen open\n")
+        run = opened + "press UP\npress A\nwaitlog run=2\n"
+        out = self.play(run + self.pull(self.A) + self.SETTLED, self.A, **env)
+        with open(os.path.join(srun, "calls")) as fh:
+            self.assertEqual(fh.read().splitlines(), ["start start --lang en", "term"])
+        self.assertLess(out.index("scraper end_run"), out.index("games_card_settle"))
+        card = os.path.join(os.path.dirname(job), "card.txt")
+        self.assertFalse(os.path.exists(job), "GAMES's own job, from before the run on the card")
+        self.assertEqual(self.text(card), "1234ABCD\n")
 
 
 class TestXfer(WifiCase):

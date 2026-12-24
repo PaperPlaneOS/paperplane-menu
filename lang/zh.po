@@ -41,6 +41,22 @@ msgstr "亮度 %d"
 msgid "Vol %d"
 msgstr "音量 %d"
 
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 removed"
+msgstr "SD 卡 2 已移除"
+
+#: src/core/main.c src/core/ui.c
+msgid "Can't read SD card 2"
+msgstr "无法读取 SD 卡 2"
+
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 is read-only"
+msgstr "SD 卡 2 为只读"
+
+#: src/core/main.c src/core/ui.c
+msgid "Restart to use SD card 2"
+msgstr "重启以使用 SD 卡 2"
+
 #: src/core/main.c
 #, c-format
 msgid "No core for this system: %s"
@@ -1121,6 +1137,10 @@ msgid "Already in this folder"
 msgstr "已在此文件夹中"
 
 #: src/features/fileops.c
+msgid "Can't move between cards"
+msgstr "无法在存储卡之间移动"
+
+#: src/features/fileops.c
 msgid "Unsupported file type"
 msgstr "不支持的文件类型"
 
@@ -1167,6 +1187,10 @@ msgstr "目标为自身"
 #: src/features/fileops.c
 msgid "Same folder"
 msgstr "同一文件夹"
+
+#: src/features/fileops.c
+msgid "Other card"
+msgstr "另一张存储卡"
 
 #: src/features/fileops.c
 msgid "Unsupported"

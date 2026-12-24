@@ -56,6 +56,7 @@ struct sw_session {
 	char root[600];
 	void (*wake)(void);
 	unsigned systems;            /* pp_sw_open's */
+	pp_gc_key card;              /* the card whose games are shown (recent.h) */
 	int game;                    /* in a game: item 0 is the paused one, whole from the start */
 	int w, h, box_w, box_h;      /* the screen and the box at the opening */
 	atomic_int listed;           /* -1 while the list is read; then the items' count */
@@ -304,7 +305,7 @@ static void write_forgets(struct sw_session *s)
 		}
 		pthread_mutex_unlock(&s->m);
 		if (!have) return;
-		int rc = pp_recent_forget(s->root, rom);
+		int rc = pp_recent_forget(s->root, rom, s->card);
 		pp_log_event("switcher_remove", "ok=%d", rc == 0);
 	}
 }
@@ -342,6 +343,7 @@ static void *session_main(void *arg)
 		struct stat st;
 		for (int k = 0; k < pp_system_count && k < 32; k++)
 			if (!strcmp(pp_systems[k].folder, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
+		if (e->card != s->card) continue;
 		/* gone from the card, a system this device lacks or one not shown: left out here, kept in the file */
 		if (!sys || stat(e->rom, &st) != 0) continue;
 		if (s->game && !strcmp(e->rom, s->items[0].e.rom)) continue; /* the paused game's own older entry */
@@ -440,6 +442,7 @@ void pp_sw_open_game(const char *root, void (*wake)(void), unsigned systems, con
 	snprintf(s->root, sizeof s->root, "%s", root);
 	s->wake = wake;
 	s->systems = systems;
+	s->card = pp_gc_card();
 	s->w = pp_screen.w;
 	s->h = pp_screen.h;
 	pp_sw_box(s->w, s->h, &s->box_w, &s->box_h);

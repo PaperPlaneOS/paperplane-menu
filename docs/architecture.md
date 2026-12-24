@@ -40,19 +40,38 @@ lists the sources in groups so that the code the first frame runs stays at the f
 - A card with a `Roms` folder in the second slot is the games card (`src/features/gamescard.c`). The worker mounts it
   and binds its `Roms`, `Saves`, `States` and `Screenshots`, and `Bios` when it has one, over GAMES's own, so every
   path stays the same. Its games are then the only ones shown. Without a second card the worker looks once and waits
-  for nothing.
+  for nothing. See "The games card" below.
 - The status thread (`src/core/battery.c`) reads the battery and the Wi-Fi status.
 - Further threads load theme packs, make covers and run file operations, each started the first time it is needed.
 
 ## Main loop
 
 The loop in `main()` waits in `poll()` on the worker's wake-up pipe, a signal pipe, the input devices, the media
-helper's pipe and, where present, HDMI events and the Bluetooth service. Its timeout is the next due timer: an
+helper's pipe, the kernel's messages about the second card slot and, where present, HDMI events and the Bluetooth
+service. Its timeout is the next due timer: an
 animation frame, the idle timers or the clock. A button press goes to `pp_ui_key()` in `src/core/ui.c`, which updates
 the screen state and returns an action (`enum pp_action` in `src/core/ui.h`: launch a game, power off, a changed
 setting, and others) for `main.c` to carry out. Screens draw into `pp_frame` (`src/core/draw.h`) with software
 rendering, and the loop copies the changed rows to the display, after the panel's vertical blank where the display
 reports one (`src/core/vsync.h`).
+
+## The games card
+
+A card can be put in and taken out at any time. A kernel message only makes the main loop look at the slot
+(`gc_tick()` in `src/core/main.c`); `pp_gc_next()` says what to do, and the worker does it. The rule behind all of it:
+a save never goes to another card than its game's.
+
+- For a change in the menu, everything that writes to the games' folders is stopped first: Files, File transfer, the
+  scraper, Syncthing. No game starts until the change is done.
+- Under the card's folders, GAMES's own are covered by an empty read-only one, so a late write fails instead of going
+  to the other card.
+- In a game nothing changes. When the card is pulled the game's writes fail; the same card put back is mounted again
+  over the same folders, any other waits for the game's end.
+- Before a sleep in the menu the card is unmounted, and mounted again after the wake's first picture. Lists are read
+  again only when the card's free space has changed.
+
+What the menu keeps on GAMES about games names their card: Recent games, the place kept by Resume game and a scraper's
+job.
 
 ## Screens
 

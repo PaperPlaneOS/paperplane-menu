@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gamescard.h"
+
 #define PP_RESUME_DIR    "PaperPlane/resume"
 #define PP_RESUME_MARKER "PaperPlane/resume/resume.txt"
 #define PP_RESUME_STATE  "PaperPlane/resume/game.state"
@@ -37,6 +39,7 @@ struct pp_resume {
 	char why[16];         /* what powered off: hold (Power held) or autooff (Power off delay) */
 	long long saved_at;   /* the clock's seconds then (logged only) */
 	char title[256];      /* the name the lists show, where that is not the file's (listing.h PP_EXT_SETS); else "" */
+	pp_gc_key card;       /* the card the game is on (gamescard.h); no card= line: the system card */
 };
 
 /* The whole file. Returns its length, or -1 if it does not fit. */

@@ -230,6 +230,7 @@ static void test_fileops_rules(void)
 		{ FO_EXISTS, "Name already in use" }, { FO_NOT_FOUND, "Item not found" }, { FO_NOT_DIR, "Not a folder" },
 		{ FO_NO_SPACE, "Not enough space" }, { FO_TOO_BIG, "File too large (max 4 GB)" },
 		{ FO_INTO_ITSELF, "Can't move a folder into itself" }, { FO_SAME_PLACE, "Already in this folder" },
+		{ FO_OTHER_CARD, "Can't move between cards" },
 		{ FO_NOT_SUPPORTED, "Unsupported file type" }, { FO_TOO_DEEP, "Path too long" }, { FO_IO, "Card error" },
 	};
 	for (size_t i = 0; i < sizeof said / sizeof said[0]; i++) CHECK_STR(pp_fo_strerror(said[i].err), said[i].text);
@@ -238,6 +239,7 @@ static void test_fileops_rules(void)
 	for (int e = 0; e < FO_ERR_COUNT; e++)
 		if (e != FO_INTO_ITSELF) CHECK_STR(pp_fo_strerror_copy(e), pp_fo_strerror(e));
 	CHECK_STR(pp_fo_errshort(FO_INTO_ITSELF), "Into itself");
+	CHECK_STR(pp_fo_errshort(FO_OTHER_CARD), "Other card");
 }
 
 static void test_fileops_ops(void)

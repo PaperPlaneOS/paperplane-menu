@@ -48,6 +48,9 @@
  *   hdmi 0|1            PLATFORM=h700 (hdmi.h): the HDMI cable out or in (the stand-in status file, and an event)
  *   ingame hdmi 0|1     the same while a game runs
  *   [ingame] hdmi 0|1 quiet  the status file only, no event (as when a game's loop took the event)
+ *   card                the second SD slot's message: a card put in or taken out (gamescard.h); the test has changed the
+ *                       stand-in's files (run) before it
+ *   ingame card         the same while a game runs
  *   edid 0|1            PLATFORM=h700: the connector's edid file empty (the TV not answering yet) or one block
  *   hpd 0|1             PLATFORM=h700: the cable's line only, no event, the status as it was (a missed unplug)
  *   ingame hpd 0|1      the same while a game runs
@@ -77,6 +80,7 @@
 #include "device_facts.h"
 #include "files_screen.h"
 #include "gameinfo.h"
+#include "gamescard.h"
 #include "hdmi.h"
 #include "input_fake.h"
 #include "media.h"
@@ -502,6 +506,11 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
+	if (!strcmp(a, "card")) {
+		pp_gc_fake_event();
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
+	}
 	if (!strcmp(a, "hdmi")) {
 		char q[16] = "";
 		sscanf(g_line, "%*s %*s %15s", q);
@@ -659,6 +668,11 @@ int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 	}
 	if (!strcmp(b, "jack")) { /* the game loop reads the jack's node: its event, as in the menu */
 		fake_jack(atoi(c) != 0);
+		g_have_line = 0;
+		return 0;
+	}
+	if (!strcmp(b, "card")) {
+		pp_gc_fake_event();
 		g_have_line = 0;
 		return 0;
 	}

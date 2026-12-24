@@ -708,6 +708,7 @@ static void present_synopsis(uint64_t now, int arrived)
 static void media_sync(uint64_t now)
 {
 	static struct pp_media_want w;
+	if (!atomic_load(&pp_startup.games_ready)) return; /* what is on show stays: its files are out of reach (gc_*) */
 	if (g_idle.saver) pp_saver_want(&w, g_set.screensaver_sound);
 	else pp_ui_media_want(&w);
 	if (g_idle.screen_off || !g_display) w.active = 0;
@@ -1489,6 +1490,9 @@ static int resume_request(const char *run, int label, int *labelled)
 	char path[640], text[1400], lab[300];
 	int x, y;
 	*labelled = 0;
+	/* One kept for another card's game (worker.c resume_check): its state is written over now. */
+	snprintf(path, sizeof path, "%s/" PP_RESUME_MARKER, pp_games_root());
+	unlink(path);
 	int n = snprintf(text, sizeof text, "%s/" PP_RESUME_STATE "\n", pp_games_root());
 	snprintf(lab, sizeof lab, "%s/saving-label", run);
 	if (label && n > 0 && (size_t)n < sizeof text && pp_sw_saving_label(lab, &x, &y) == 0) {
@@ -2260,6 +2264,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 		snprintf(m.why, sizeof m.why, "%s", !strcmp(g_poweroff_reason, "hold") ? "hold" : "autooff");
 		m.saved_at = (long long)time(NULL);
 		if (pp_exts_sets(req->sys->exts)) snprintf(m.title, sizeof m.title, "%s", req->title);
+		m.card = pp_gc_card();
 		ok = stat(req->rom, &st) == 0 && pp_resume_core_id(core, &m.core_size, m.core_id, sizeof m.core_id) == 0;
 		m.rom_size = ok ? (long long)st.st_size : 0;
 		m.rom_mtime = ok ? (long long)st.st_mtime : 0;
@@ -2303,7 +2308,7 @@ static void switcher_prepare(const struct pp_launch_req *req)
 		pp_log("switcher: %s: %s", dir, strerror(errno));
 		return;
 	}
-	pp_recent_frame_name(req->rom, g_sw_frame, sizeof g_sw_frame);
+	pp_recent_frame_name(req->rom, pp_gc_card(), g_sw_frame, sizeof g_sw_frame);
 	snprintf(g_sw_frame_env, sizeof g_sw_frame_env, "PP_SWITCHER_FRAME=%s/%s", dir, g_sw_frame);
 	snprintf(label, sizeof label, "%s/saving-label", run);
 	g_sw_label_env[0] = 0;
@@ -2355,7 +2360,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 	if (!ok && !fresh && !failed) return -1;
 	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR "/%s", root, g_sw_frame);
 	if (failed) { /* the entry as it was, moved to the front */
-		int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
+		int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
 		if (i < 0) return -1;
 		e = list.e[i];
 	} else {
@@ -2368,6 +2373,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 		e.no_states = !strncmp(text, "unsupported ", 12);
 		if (pp_exts_sets(req->sys->exts)) snprintf(e.title, sizeof e.title, "%s", req->title);
 	}
+	e.card = pp_gc_card();
 	e.played_at = (long long)time(NULL);
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
 	return failed ? -1 : ok;
@@ -2562,6 +2568,206 @@ static int switcher_exit_tick(void)
 	return us >= g_next_frame_us ? 0 : (int)((g_next_frame_us - us + 999) / 1000);
 }
 
+/* ---- The games card while the menu runs (gamescard.h). ----
+ *
+ * The kernel's messages about the second slot only say "look" (g_gc.look): what to do follows from the slot itself
+ * (pp_gc_next), in the menu's loop and at a game's end. For a change everything that writes under the games' folders is
+ * stopped first (gc_quiet) and nothing starts until the worker is done (games_ready): Files, File transfer, the
+ * scraper, Syncthing, the menu's own reads. In a game nothing changes but the return of the card it started from. */
+static struct {
+	int fd, look;
+	int busy;          /* a job on the worker */
+	int quiet;         /* gc_quiet's stops are in force */
+	int waiting;       /* a card the slot holds back until a restart (pp_gc_waiting), as last seen */
+	unsigned changes;
+	int written;       /* something of the menu's wrote to the games' folders: synced when it ends */
+} g_gc = { .fd = -1 };
+#define GC_FILES_MS 1000 /* a Files operation cancelled, its partial file removed */
+#define GC_LAUNCH_WAIT_MS 5000
+#define GC_PARK_MS 3000
+
+static void saver_end(const char *why);
+
+static void gc_open(void)
+{
+	g_gc.fd = pp_gc_watch_open();
+	g_gc.look = 1;
+}
+
+/* 0, or -1 while a Files operation still runs: tried again. sleep: the card may well be the same after it, so a scraper
+ * run is only held. */
+static int gc_quiet(int sleep)
+{
+	if (g_gc.quiet) return 0;
+	if (pp_fsc_close(GC_FILES_MS) != 0) return -1;
+	pp_xsc_stop("card", XSC_STOP_MS);
+	if (sleep) pp_scr_hold(PP_SCR_HOLD_CARD);
+	else pp_scr_end_now();
+	g_gc.quiet = 1;
+	atomic_store(&pp_startup.games_ready, 0);
+	pp_netapps_hold();
+	saver_end("card");
+	pp_media_shutdown("card");
+	pp_covers_pause(1);
+	pp_gi_pause(1);
+	return 0;
+}
+
+static void gc_loud(void)
+{
+	if (g_gc.quiet) {
+		pp_covers_pause(0);
+		pp_gi_pause(0);
+	}
+	g_gc.quiet = 0;
+	atomic_store(&pp_startup.games_ready, 1);
+	pp_scr_release(PP_SCR_HOLD_CARD);
+	pp_netapps_release();
+	pp_netapps_card_follow();
+}
+
+static void gc_notice(enum pp_gc_notice n)
+{
+	if (n == GC_N_REMOVED) pp_ui_toast(T("SD card 2 removed"));
+	else if (n == GC_N_UNREADABLE) pp_ui_banner(T("Can't read SD card 2"));
+	else if (n == GC_N_READ_ONLY) pp_ui_banner(T("SD card 2 is read-only"));
+}
+
+static void gc_job(enum pp_card_job job)
+{
+	g_gc.busy = 1;
+	pp_worker_card(job);
+}
+
+/* The worker's job, when it has ended. */
+static int gc_take(void)
+{
+	struct pp_card_done d;
+	if (!g_gc.busy || !pp_worker_card_done(&d)) return 0;
+	g_gc.busy = 0;
+	g_gc.look = 1; /* what has happened meanwhile */
+	if (d.job == CARD_JOB_PARK && d.rc != 0) gc_loud(); /* in use somewhere: it stays as it is */
+	if (d.job != CARD_JOB_SETTLE) return 0;
+	if (d.news.change == GC_C_CARD) {
+		g_gc.changes++;
+		pp_scr_end_now(); /* one held through a sleep */
+	}
+	if (d.news.change != GC_C_NONE) {
+		pp_ui_card_changed(d.news.change == GC_C_CARD, d.systems);
+		pp_portmaster_check();
+		if (pp_psp_sa_available()) pp_worker_hotkeys(0, pp_psp_sa_right_stick()); /* as at the start: its PPSSPP file */
+	}
+	gc_loud();
+	gc_notice(d.news.notice);
+	return 1;
+}
+
+/* The menu's loop, and before a launch. 1 when the screen may have changed. */
+static int gc_tick(void)
+{
+	int dirty = gc_take();
+	if (g_gc.busy || !g_settings_loaded || !atomic_load(&pp_startup.systems_queued)) return dirty;
+	const enum pp_gc_notice n = pp_worker_card_notice();
+	gc_notice(n);
+	dirty |= n != GC_N_NONE;
+	/* What the menu's own tools wrote goes on the card at their end, as after a game. */
+	const int writing = pp_fsc_writing() || pp_xsc_active() || pp_scr_active();
+	if (g_gc.written && !writing && pp_gc_in_use()) pp_worker_sync_games();
+	g_gc.written = writing;
+	if (!g_gc.look) return dirty;
+	struct pp_gc_slot s;
+	pp_gc_slot(&s);
+	const enum pp_gc_do what = pp_gc_next(&s, 0, pp_fsc_busy() || pp_xsc_active() || pp_usc_busy());
+	if (what == GC_DO_SETTLE) {
+		if (gc_quiet(0) != 0) return dirty;
+		pp_startup.card_held = 0;
+		gc_job(CARD_JOB_SETTLE);
+		return 1;
+	}
+	if (pp_startup.card_held) { /* the start's own look (worker.c card_start), or a game's end before the menu's start */
+		pp_startup.card_held = 0;
+		pp_netapps_release();
+		pp_netapps_card_follow();
+	}
+	if (pp_startup.card_notice != GC_N_NONE) {
+		gc_notice(pp_startup.card_notice);
+		pp_startup.card_notice = GC_N_NONE;
+		dirty = 1;
+	}
+	if (what == GC_DO_LATER) return dirty;
+	g_gc.look = 0;
+	const int waiting = pp_gc_waiting();
+	if (waiting && !g_gc.waiting) {
+		pp_log_event("games_card_waiting", NULL);
+		pp_ui_banner(T("Restart to use SD card 2"));
+		dirty = 1;
+	}
+	g_gc.waiting = waiting;
+	return dirty;
+}
+
+/* A key asks for a game: only once the folders are settled, and not when they have become another card's. */
+static int gc_ready(void)
+{
+	const unsigned before = g_gc.changes;
+	const uint64_t until = pp_now_ms() + GC_LAUNCH_WAIT_MS;
+	gc_tick();
+	while (g_gc.busy && !pp_gc_checking() && pp_now_ms() < until) {
+		pp_worker_card_wait(50);
+		gc_tick();
+	}
+	return !g_gc.busy && !g_gc.quiet && g_gc.changes == before;
+}
+
+/* In a game, after a message. */
+static void gc_in_game(void)
+{
+	struct pp_gc_slot s;
+	g_gc.look = 1;
+	gc_take();
+	if (g_gc.busy) return;
+	pp_gc_slot(&s);
+	if (pp_gc_next(&s, 1, 0) == GC_DO_REJOIN) gc_job(CARD_JOB_REJOIN);
+	else if (s.gone) pp_log_event("games_card_gone", "in_game=1");
+}
+
+/* The game's card is no longer there. */
+static int gc_game_card_gone(void)
+{
+	struct pp_gc_slot s;
+	if (g_gc.busy) pp_worker_card_wait(GC_LAUNCH_WAIT_MS);
+	gc_take();
+	if (g_gc.busy) return 1;
+	pp_gc_slot(&s);
+	return s.gone;
+}
+
+/* A game's end: a card that went or came back in it is settled before Syncthing goes on. 1: it does not go on here. */
+static int gc_after_game(void)
+{
+	struct pp_gc_slot s;
+	if (!g_gc.look && !g_gc.busy) return 0;
+	if (g_gc.busy) pp_worker_card_wait(GC_LAUNCH_WAIT_MS);
+	gc_take();
+	pp_gc_slot(&s);
+	if (!g_gc.busy && pp_gc_next(&s, 0, 0) != GC_DO_SETTLE) return 0;
+	if (g_got_term || g_poweroff_after_game) return 1; /* the power-off ends Syncthing, held as it is, and the mounts */
+	gc_tick();
+	if (!g_gc.quiet) pp_startup.card_held = 1; /* the menu's start is not over: its first look */
+	return 1;
+}
+
+/* A sleep in the menu: the card unmounted for it, so that it can be taken out, filled and put back. The wake's look
+ * mounts it (gc_tick), with nothing of the wake waiting for it. */
+static void gc_park(void)
+{
+	if (g_game_loop || !pp_gc_in_use() || g_gc.quiet || g_gc.busy || gc_quiet(1) != 0) return;
+	gc_job(CARD_JOB_PARK);
+	pp_worker_card_wait(GC_PARK_MS);
+	gc_take();
+	g_gc.look = 1;
+}
+
 static int take_battery(void);
 static void take_wifi(void);
 /* ---- Recent games in a game: Settings > Hotkeys, Switch game, Menu+Select unless changed ("quick switch"). ----
@@ -2636,7 +2842,7 @@ static void dpad_game_over(void)
 static const struct pp_recent_entry *quick_entry(const struct pp_launch_req *req)
 {
 	static struct pp_recent list;
-	const int i = pp_recent_load(pp_games_root(), &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
+	const int i = pp_recent_load(pp_games_root(), &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
 	return i >= 0 ? &list.e[i] : NULL;
 }
 
@@ -3030,7 +3236,7 @@ static int quick_next_waits(void) { return g_next.set || g_sw_carried; }
  * ("RetroArch settings"), run and ended the same way. */
 static void run_game(const struct pp_launch_req *req)
 {
-	struct pollfd pfd[PP_MAX_INPUT_FDS + 3];
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 4];
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[16];
 	char core[700] = "";
@@ -3285,6 +3491,8 @@ static void run_game(const struct pp_launch_req *req)
 		for (int i = 0; i < nfds; i++) { pfd[n].fd = fds[i]; pfd[n++].events = POLLIN; }
 		int n_in = n, hdmi_i = -1; /* the HDMI uevents after the keys (hdmi.h) */
 		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
+		int card_i = -1;
+		if (g_gc.fd >= 0) { card_i = n; pfd[n].fd = g_gc.fd; pfd[n++].events = POLLIN; }
 		int wake_i = -1; /* the menu's own wake pipe, for Recent games over the game */
 		if (quick_paused()) { wake_i = n; pfd[n].fd = g_wake[0]; pfd[n++].events = POLLIN; }
 #define GAME_N_IN n_in
@@ -3344,6 +3552,7 @@ static void run_game(const struct pp_launch_req *req)
 		}
 		if (pfd[0].revents & POLLIN) drain(g_sig[0]);
 		if (wake_i >= 0 && (pfd[wake_i].revents & POLLIN)) quick_woke();
+		if (card_i >= 0 && (pfd[card_i].revents & POLLIN) && pp_gc_watch_read(g_gc.fd)) gc_in_game();
 		if (hdmi_i >= 0 && (pfd[hdmi_i].revents & POLLIN) && pp_hdmi_uevent_read(g_hdmi_fd)) {
 			if (g_hdmi_first_in_game && pp_hdmi_probe_busy()) g_hdmi_recheck_game = 1; /* the status at its end */
 			else game_hdmi_check(pid, &kill_at, "event");
@@ -3419,6 +3628,7 @@ static void run_game(const struct pp_launch_req *req)
 		if (pp_testlog) pp_log_event("resume_screen_late", "drawn=0 why=game_ended");
 	}
 	if (g_next.set && (g_got_term || g_poweroff_after_game)) quick_next_drop("stop");
+	if (g_next.set && gc_game_card_gone()) quick_next_drop("games_card");
 	int next = g_next.set; /* left for another game: its zoom or fade goes on through all that follows */
 	dpad_game_over();
 	quick_game_over();
@@ -3541,7 +3751,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_gi_pause(0);
 	pp_covers_pause(0);
 	if (!next) pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
-	pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
+	if (!gc_after_game()) pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
@@ -3550,7 +3760,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * its own menu), its values into PPSSPP's file, when it is there. */
 	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());
 	pp_worker_kernel_file("game");
-	if (port && !g_got_term && !g_poweroff_after_game) ports_list_changed();
+	if (port && !g_got_term && !g_poweroff_after_game && !g_gc.quiet) ports_list_changed();
 	pp_worker_flush_log();
 	/* The game's saves and states on the card now rather than at the kernel's write-back; a power-off syncs at its
 	 * GAMES unmount. */
@@ -3974,6 +4184,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 	pp_bt_suspend_start(wifi_pid);
 	if (pp_cap.wifi) pp_wifi_suspend_wait();
 	if (pp_bt_suspend_wait()) pp_worker_flush_log();
+	gc_park(); /* after Syncthing's end, with Wi-Fi's */
 	if (pp_chip->sleep_tests) {
 		/* pp_sleep syncs first: done here, so that the wakeup sources are read right before the write
 		 * of mem (its own sync then has nothing to write). */
@@ -4803,7 +5014,7 @@ static int list_exit_state(const struct pp_launch_req *req, char *out, size_t le
 	const char *root = pp_games_root();
 	*sa = 0;
 	if (REQ_IS_PORT(req) || pp_chv_hardcore(req->sys)) return 0;
-	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom) : -1;
+	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
 	if (i >= 0) {
 		const struct pp_recent_entry *e = &list.e[i];
 		if (!e->state[0] || (e->standalone && !pp_psp_sa_available()) || access(e->state, F_OK) != 0) return 0;
@@ -4979,6 +5190,9 @@ static void handle_press(enum pp_btn b, int repeat)
 		return;
 	}
 	button_sound(b, repeat, act, sig, pp_ui_nav_sig(), msig, pp_ui_move_sig());
+	const int on_the_card = act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH || act == ACT_RA_MENU || act == ACT_PM_INSTALL ||
+	                        act == ACT_SW_RESUME || act == ACT_SW_RESTART;
+	if (on_the_card && atomic_load(&pp_startup.systems_queued) && !gc_ready()) return;
 	if (act == ACT_LAUNCH) list_launch(&req);
 	else if (act == ACT_LAUNCH_FRESH) {
 		g_fresh_start = 1;
@@ -5008,6 +5222,7 @@ static void saver_key(enum pp_btn b)
 	int launch = b == B_A && pp_saver_game(&req) == 0;
 	pp_log_event("screensaver_end", "why=key launch=%d", launch);
 	if (!launch) return;
+	if (!gc_ready()) return;
 	pp_ui_switcher_close();
 	button_sound(b, 0, ACT_LAUNCH, 0, 0, 0, 0);
 	list_launch(&req);
@@ -5433,6 +5648,7 @@ int main(void)
 	/* Before the input devices: opening them takes 22-47 ms, and the worker has the card during
 	 * that wait. */
 	pp_worker_start(g_wake[1]);
+	gc_open();
 
 	int ndev = pp_input_open();
 	pp_log_event("input_ready", "devices=%d ms_since_start=%llu", ndev, (unsigned long long)(pp_now_ms() - t_start));
@@ -5457,7 +5673,7 @@ int main(void)
 	}
 #endif
 
-	struct pollfd pfd[PP_MAX_INPUT_FDS + 6];
+	struct pollfd pfd[PP_MAX_INPUT_FDS + 7];
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[32];
 	int systems_seen = 0;
@@ -5471,6 +5687,8 @@ int main(void)
 		int n_keys = n, media_fd = pp_media_fd(); /* the helper's lines, last */
 		int hdmi_i = -1; /* the HDMI uevents, between the keys and the helper */
 		if (g_hdmi_fd >= 0) { hdmi_i = n; pfd[n].fd = g_hdmi_fd; pfd[n++].events = POLLIN; }
+		int card_i = -1;
+		if (g_gc.fd >= 0) { card_i = n; pfd[n].fd = g_gc.fd; pfd[n++].events = POLLIN; }
 		int bt_i = -1, bt_fd = pp_bt_summary_fd(); /* ppbt's summary, once Bluetooth is used (bt.h) */
 		if (bt_fd >= 0) { bt_i = n; pfd[n].fd = bt_fd; pfd[n++].events = POLLIN; }
 		const int gi_fd = pp_gi_fd(); /* a game's rating and synopsis read (gameinfo.h): its own wake-up */
@@ -5542,6 +5760,8 @@ int main(void)
 			hdmi_probe_done(); /* the probe's end comes through the wake pipe */
 			hdmi_sound_done(); /* and the TV's sound card's */
 		}
+		if (card_i >= 0 && (pfd[card_i].revents & POLLIN) && pp_gc_watch_read(g_gc.fd)) g_gc.look = 1;
+		if (gc_tick() && !g_idle.screen_off) dirty = 1;
 		if (g_settings_loaded && pp_cap.lid) lid_tick(); /* its events came with the keys (PP_CAP_LID) */
 		sounds_front();
 #ifdef PP_HOST

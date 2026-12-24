@@ -98,8 +98,8 @@ void pp_ui_osd_expired(void);
 void pp_ui_banner(const char *text);
 /* Settings' info icon before a hint: a ring of diameter d with a dot and a stem. */
 void pp_ui_info_icon(int x, int y, int d, pp_px c);
-/* A controller's toast (main.c, input.h pp_input_hotplug): a banner in the text colour; pp_ui_toast_expired takes it away
- * if it is still that one. pp_ui_bt_row_shown (PP_BLUETOOTH): the Settings page shows its rows on an image with
+/* A toast (a controller's, main.c, input.h pp_input_hotplug): a banner in the text colour; pp_ui_toast_expired takes it
+ * away if it is still that one. pp_ui_bt_row_shown (PP_BLUETOOTH): the Settings page shows its rows on an image with
  * Bluetooth, so the Bluetooth row's value is read again (bt.h pp_bt_row_poll). */
 void pp_ui_toast(const char *text);
 void pp_ui_toast_expired(const char *text);
@@ -180,6 +180,9 @@ int pp_ui_synopsis_in(int *x, int *y, int *w, int *h);
  * listed again, with its box art and clips; systems_mask (bit i: pp_systems[i] has a game to
  * show) gives the systems list. The decoded pictures are dropped (media.h pp_media_forget). */
 void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask);
+/* The games card changed (main.c gc_*): every list read again. home: it is another card's games, so back to the home
+ * screen, Recent games closed. */
+void pp_ui_card_changed(int home, unsigned systems_mask);
 
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture

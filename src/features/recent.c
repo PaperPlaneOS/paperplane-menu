@@ -16,15 +16,16 @@
 int pp_recent_format(const struct pp_recent *l, char *out, size_t len)
 {
 	size_t at = 0;
+	char key[PP_GC_KEY_LEN];
 	int n = snprintf(out, len, "version=1\n");
 	if (n < 0 || (size_t)n >= len) return -1;
 	at = (size_t)n;
 	for (int i = 0; i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
-		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%s%s%s%splayed_at=%lld\n", e->rom, e->system,
+		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%s%s%s%s%s%s%splayed_at=%lld\n", e->rom, e->system,
 		             e->state[0] ? e->state : "none", e->frame[0] ? e->frame : "none",
 		             e->standalone ? "emulator=standalone\n" : "", e->no_states ? "states=no\n" : "", e->title[0] ? "title=" : "", e->title,
-		             e->title[0] ? "\n" : "", e->played_at);
+		             e->title[0] ? "\n" : "", e->card ? "card=" : "", pp_gc_key_text(e->card, key), e->card ? "\n" : "", e->played_at);
 		if (n < 0 || (size_t)n >= len - at) return -1;
 		at += (size_t)n;
 	}
@@ -45,12 +46,12 @@ static int frame_ok(const char *v)
 	return *v && !strchr(v, '/') && strcmp(v, ".") && strcmp(v, "..");
 }
 
-enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16, K_STATES = 32, K_TITLE = 64 /* optional */ };
+enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16, K_STATES = 32, K_TITLE = 64, K_CARD = 128 /* optional */ };
 
 /* The entry read so far into the list, when it is whole and good and its game not there yet. */
 static void commit(struct pp_recent *l, const struct pp_recent_entry *cur, int in, int bad, unsigned seen)
 {
-	if (in && !bad && (seen & K_ALL) == K_ALL && l->n < PP_RECENT_MAX && pp_recent_find(l, cur->rom) < 0)
+	if (in && !bad && (seen & K_ALL) == K_ALL && l->n < PP_RECENT_MAX && pp_recent_find(l, cur->rom, cur->card) < 0)
 		l->e[l->n++] = *cur;
 }
 
@@ -91,7 +92,7 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 		} else if (in) {
 			unsigned key = !strcmp(k, "system") ? K_SYSTEM : !strcmp(k, "state") ? K_STATE : !strcmp(k, "frame") ? K_FRAME
 			             : !strcmp(k, "played_at") ? K_PLAYED : !strcmp(k, "emulator") ? K_EMULATOR
-			             : !strcmp(k, "states") ? K_STATES : !strcmp(k, "title") ? K_TITLE : 0;
+			             : !strcmp(k, "states") ? K_STATES : !strcmp(k, "title") ? K_TITLE : !strcmp(k, "card") ? K_CARD : 0;
 			if (key & seen) bad = 1;
 			seen |= key;
 			if (key == K_SYSTEM) {
@@ -108,6 +109,9 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 				bad |= !cur.no_states;
 			} else if (key == K_TITLE) {
 				bad |= copy(v, cur.title, sizeof cur.title);
+			} else if (key == K_CARD) {
+				cur.card = pp_gc_key_parse(v);
+				bad |= !cur.card;
 			} else if (key == K_PLAYED) {
 				char *e;
 				errno = 0;
@@ -123,10 +127,10 @@ damaged:
 	return -1;
 }
 
-int pp_recent_find(const struct pp_recent *l, const char *rom)
+int pp_recent_find(const struct pp_recent *l, const char *rom, pp_gc_key card)
 {
 	for (int i = 0; i < l->n; i++)
-		if (!strcmp(l->e[i].rom, rom)) return i;
+		if (l->e[i].card == card && !strcmp(l->e[i].rom, rom)) return i;
 	return -1;
 }
 
@@ -141,7 +145,7 @@ int pp_recent_remove(struct pp_recent *l, int i)
 int pp_recent_add(struct pp_recent *l, const struct pp_recent_entry *e, struct pp_recent_entry *out)
 {
 	int pushed = 0;
-	pp_recent_remove(l, pp_recent_find(l, e->rom));
+	pp_recent_remove(l, pp_recent_find(l, e->rom, e->card));
 	if (l->n == PP_RECENT_MAX) {
 		if (out) *out = l->e[PP_RECENT_MAX - 1];
 		l->n--;
@@ -153,9 +157,9 @@ int pp_recent_add(struct pp_recent *l, const struct pp_recent_entry *e, struct p
 	return pushed;
 }
 
-void pp_recent_frame_name(const char *rom, char *out, size_t len)
+void pp_recent_frame_name(const char *rom, pp_gc_key card, char *out, size_t len)
 {
-	uint64_t h = 0xcbf29ce484222325ULL;
+	uint64_t h = 0xcbf29ce484222325ULL ^ card;
 	for (const unsigned char *p = (const unsigned char *)rom; *p; p++) {
 		h ^= *p;
 		h *= 0x100000001b3ULL;
@@ -245,14 +249,14 @@ int pp_recent_played(const char *root, const struct pp_recent_entry *e)
 	return rc;
 }
 
-int pp_recent_forget(const char *root, const char *rom)
+int pp_recent_forget(const char *root, const char *rom, pp_gc_key card)
 {
 	struct pp_recent *l = malloc(sizeof *l);
 	int rc = -1;
 	if (!l) return -1;
 	pthread_mutex_lock(&g_lock);
 	if (load(root, l) == 0) {
-		int i = pp_recent_find(l, rom);
+		int i = pp_recent_find(l, rom, card);
 		char frame[sizeof l->e[0].frame] = "";
 		if (i >= 0) snprintf(frame, sizeof frame, "%s", l->e[i].frame);
 		rc = i < 0 ? 0 : pp_recent_remove(l, i) == 0 ? save(root, l) : -1;

@@ -41,6 +41,22 @@ msgstr "Brilho %d"
 msgid "Vol %d"
 msgstr "Vol %d"
 
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 removed"
+msgstr "Cartão SD 2 removido"
+
+#: src/core/main.c src/core/ui.c
+msgid "Can't read SD card 2"
+msgstr "Não é possível ler o cartão SD 2"
+
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 is read-only"
+msgstr "O cartão SD 2 é somente leitura"
+
+#: src/core/main.c src/core/ui.c
+msgid "Restart to use SD card 2"
+msgstr "Reinicie para usar o cartão SD 2"
+
 #: src/core/main.c
 #, c-format
 msgid "No core for this system: %s"
@@ -1122,6 +1138,10 @@ msgid "Already in this folder"
 msgstr "Já está nesta pasta"
 
 #: src/features/fileops.c
+msgid "Can't move between cards"
+msgstr "Não é possível mover entre cartões"
+
+#: src/features/fileops.c
 msgid "Unsupported file type"
 msgstr "Tipo de arquivo não suportado"
 
@@ -1168,6 +1188,10 @@ msgstr "Nela mesma"
 #: src/features/fileops.c
 msgid "Same folder"
 msgstr "Mesma pasta"
+
+#: src/features/fileops.c
+msgid "Other card"
+msgstr "Outro cartão"
 
 #: src/features/fileops.c
 msgid "Unsupported"

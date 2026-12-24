@@ -8,11 +8,17 @@
  * or none (hardcore, a core without states: the game starts fresh), frame=<the frame file's name in this folder> or
  * none, emulator=standalone for a state standalone PPSSPP wrote (psp_sa.h; no line: RetroArch's), states=no for a game
  * whose core cannot save one, title=<the name the lists show> where that is not the file's (listing.h PP_EXT_SETS),
- * played_at=<the clock's seconds at its exit>. Written whole: a .tmp, synced, renamed. */
+ * card=<the games card's key, gamescard.h> for a game on one (no line: the system card's), played_at=<the clock's
+ * seconds at its exit>. Written whole: a .tmp, synced, renamed.
+ *
+ * A game is its path and its card: the same path on two cards is two games, each shown while its card's folders are the
+ * ones in use. */
 #ifndef PP_RECENT_H
 #define PP_RECENT_H
 
 #include <stddef.h>
+
+#include "gamescard.h"
 
 #define PP_RECENT_DIR  "PaperPlane/recent"
 #define PP_RECENT_LIST "PaperPlane/recent/recent.txt"
@@ -25,6 +31,7 @@ struct pp_recent_entry {
 	char frame[40];   /* "" for none */
 	int standalone;   /* the state is standalone PPSSPP's (psp_sa.h): A resumes it there */
 	char title[256];  /* "" for the file's name */
+	pp_gc_key card;   /* the card it is on */
 	int no_states;    /* its core cannot save states: leaving it always loses what is not saved in the game */
 	long long played_at;
 };
@@ -45,9 +52,9 @@ int pp_recent_add(struct pp_recent *l, const struct pp_recent_entry *e, struct p
 /* Entry i out of the list. 0, or -1 when there is none. */
 int pp_recent_remove(struct pp_recent *l, int i);
 /* The entry of that game, or -1. */
-int pp_recent_find(const struct pp_recent *l, const char *rom);
-/* The frame file's name for a game: its path's FNV-1a hash in hex, ".screen". */
-void pp_recent_frame_name(const char *rom, char *out, size_t len);
+int pp_recent_find(const struct pp_recent *l, const char *rom, pp_gc_key card);
+/* The frame file's name for a game: the FNV-1a hash of its path, on from its games card's key, in hex, ".screen". */
+void pp_recent_frame_name(const char *rom, pp_gc_key card, char *out, size_t len);
 
 /* The file under GAMES (root: its mount point). pp_recent_load: a missing file is an empty list (0); -1 when it cannot
  * be read or is damaged (the list then empty). pp_recent_save: .tmp, fsync'd, renamed, the folder fsync'd; 0 or -1.
@@ -58,6 +65,6 @@ int pp_recent_save(const char *root, const struct pp_recent *l);
  * user's). 0 or -1. */
 int pp_recent_played(const char *root, const struct pp_recent_entry *e);
 /* X on Recent games: the game's entry out of the list on the card, and its frame removed (the state stays). 0 or -1. */
-int pp_recent_forget(const char *root, const char *rom);
+int pp_recent_forget(const char *root, const char *rom, pp_gc_key card);
 
 #endif

@@ -307,6 +307,10 @@ static int layout_check(char *why, size_t whylen)
 		char toast[96];
 		snprintf(toast, sizeof toast, T("%s disconnected"), "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW...");
 		PP_LAYOUT_RULE(line_fits(toast, LAY.foot.w - 2 * TEXT_X), "a controller's toast does not fit the footer");
+		static const char *const card[] = { N_("SD card 2 removed"), N_("Can't read SD card 2"), N_("SD card 2 is read-only"),
+		                                    N_("Restart to use SD card 2") };
+		for (size_t i = 0; i < sizeof card / sizeof card[0]; i++)
+			PP_LAYOUT_RULE(line_fits(pp_tr(card[i]), LAY.foot.w - 2 * TEXT_X), "a word about the second card does not fit the footer");
 		snprintf(toast, sizeof toast, T("%s connected"), "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW...");
 		PP_LAYOUT_RULE(line_fits(toast, LAY.foot.w - 2 * TEXT_X), "a controller's toast does not fit the footer");
 	}
@@ -1752,6 +1756,13 @@ static void hk_store_to(unsigned changed, unsigned ppsspp)
 }
 static void hk_store(unsigned changed) { hk_store_to(changed, changed); }
 
+/* The games' folders can be opened: not while the games card changes. */
+static int games_ready(void)
+{
+	return atomic_load(&pp_startup.systems_ready) && atomic_load(&pp_startup.games_ready) &&
+	       atomic_load(&pp_startup.card) == CARD_READY;
+}
+
 /* Whether hk can be changed here: not when retroarch-append.cfg sets it (it wins), nor without the card. */
 static int hk_changeable(int hk)
 {
@@ -1972,7 +1983,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (kind == ROW_FILES) {
 		if (b != B_A) return ACT_NONE;
-		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+		if (!games_ready())
 			pp_ui_banner(T("Card not ready"));
 		else
 			pp_fsc_open(pp_now_ms(), ui.set);
@@ -1980,7 +1991,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (kind == ROW_XFER) {
 		if (b != B_A) return ACT_NONE;
-		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+		if (!games_ready())
 			pp_ui_banner(T("Card not ready"));
 		else
 			pp_xsc_open(pp_now_ms());
@@ -1992,7 +2003,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 	}
 	if (kind == ROW_SCRAPER) {
 		if (b != B_A) return ACT_NONE;
-		if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY)
+		if (!games_ready())
 			pp_ui_banner(T("Card not ready"));
 		else
 			pp_ssc_open(pp_now_ms());
@@ -2094,6 +2105,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	if (b != B_VOLUP && b != B_VOLDOWN) oz_end("key"); /* a Shelf's opening zoom or its exit: the screen it goes to at once, then the key acts */
 	if (pp_sw_in_game()) return game_view_key(b, out);
 	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
+	if (pp_gc_checking() && pp_ui_systems_known() && b != B_POWER && b != B_VOLUP && b != B_VOLDOWN && ui.overlay != OV_POWER)
+		return ACT_NONE;
 	if (ui.banner[0] && b != B_VOLUP && b != B_VOLDOWN) {
 		ui.banner[0] = 0; /* any key clears it, and still acts */
 	}
@@ -4391,9 +4404,10 @@ static void draw_screen(void)
 		draw_starting();
 		return;
 	}
-	if (ui.busy[0]) {
+	const int checking = pp_gc_checking() && pp_ui_systems_known(); /* while running; the start's screens say it themselves */
+	if (ui.busy[0] || checking) {
 		draw_home_title();
-		draw_center(ui.busy, NULL, NULL);
+		draw_center(checking ? T("Checking card...") : ui.busy, NULL, NULL);
 		pp_chrome_bar(LAY.foot.x, LAY.foot.y, LAY.foot.w, LAY.foot.h);
 		return;
 	}
@@ -4936,6 +4950,19 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
 }
 
+void pp_ui_card_changed(int home, unsigned systems_mask)
+{
+	if (home) {
+		oz_end("card");
+		if (pp_sw_active()) {
+			pp_sw_close();
+			pp_log_event("switcher_close", "why=card");
+		}
+		ui.depth = 0;
+	}
+	pp_ui_folders_changed("Roms", "", systems_mask);
+}
+
 /* ---- Focus mode ---- */
 
 /* Which systems have a game to show: the worker's test at the start, for the home screen after focus mode, which read
@@ -4951,7 +4978,8 @@ static unsigned systems_with_games(void)
 	return mask;
 }
 
-/* Until the worker has queued its systems they are its own: a change made before then waits for it (focus_sync). */
+/* Until the worker has queued its systems they are its own, and while the games card changes there is nothing to read: a
+ * change made then waits (focus_sync). */
 static int g_focus_redo;
 
 /* Focus mode as Settings now has it, when that differs from the one in force: a system's game list, or the home
@@ -4961,7 +4989,7 @@ static void focus_apply(void)
 	const struct pp_system *sys = pp_focus_system(ui.set);
 	if (sys == ui.focus && !g_focus_redo) return;
 	ui.focus = sys;
-	if (!atomic_load(&pp_startup.systems_queued)) {
+	if (!atomic_load(&pp_startup.systems_queued) || !atomic_load(&pp_startup.games_ready)) {
 		g_focus_redo = 1;
 		return;
 	}
@@ -4981,7 +5009,7 @@ static void focus_apply(void)
 static void focus_sync(void)
 {
 	if (g_focus_redo) {
-		if (atomic_load(&pp_startup.systems_queued)) focus_apply();
+		if (atomic_load(&pp_startup.systems_queued) && atomic_load(&pp_startup.games_ready)) focus_apply();
 		return;
 	}
 	if (!ui.focus || ui.depth || !pp_ui_systems_known() || atomic_load(&pp_startup.card) != CARD_READY) return;

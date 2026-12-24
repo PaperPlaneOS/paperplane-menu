@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "gamescard.h"
 #include "helper.h"
 #include "pp.h"
 #include "scraper.h"
@@ -303,11 +304,54 @@ void pp_scr_battery(int valid, int percent, int plugged)
 
 int pp_scr_active(void) { return g_run > 0; }
 
+/* The card of the job in the run folder: its key's text, "" for the system card (or no such file). */
+static void job_card(char out[PP_GC_KEY_LEN + 1])
+{
+	char path[700];
+	games_path("PaperPlane/scraper/run/card.txt", path, sizeof path);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t n = fd >= 0 ? read(fd, out, PP_GC_KEY_LEN) : 0;
+	if (fd >= 0) close(fd);
+	out[n > 0 ? n : 0] = 0;
+	out[strcspn(out, "\r\n")] = 0;
+}
+
+static int job_is_here(void)
+{
+	char of[PP_GC_KEY_LEN + 1], now[PP_GC_KEY_LEN];
+	job_card(of);
+	return !strcmp(of, pp_gc_key_text(pp_gc_card(), now));
+}
+
 int pp_scr_job_left(void)
 {
 	char path[700];
 	games_path("PaperPlane/scraper/run/job.txt", path, sizeof path);
-	return access(path, F_OK) == 0;
+	return access(path, F_OK) == 0 && job_is_here();
+}
+
+/* Before a run: another card's job goes, and the new one is this card's. */
+static void job_begin(void)
+{
+	static const char *const files[] = { "job.txt", "journal.txt" };
+	char rel[80], path[700], key[PP_GC_KEY_LEN];
+	if (job_is_here()) return;
+	for (int i = 0; i < 2; i++) {
+		snprintf(rel, sizeof rel, "PaperPlane/scraper/run/%s", files[i]);
+		games_path(rel, path, sizeof path);
+		unlink(path);
+	}
+	games_path("PaperPlane/scraper", path, sizeof path);
+	mkdir(path, 0755);
+	games_path("PaperPlane/scraper/run", path, sizeof path);
+	mkdir(path, 0755);
+	games_path("PaperPlane/scraper/run/card.txt", path, sizeof path);
+	unlink(path);
+	if (!pp_gc_key_text(pp_gc_card(), key)[0]) return;
+	FILE *f = fopen(path, "we");
+	if (!f) return;
+	fprintf(f, "%s\n", key);
+	fclose(f);
 }
 
 int pp_scr_start(const char *lang)
@@ -317,6 +361,7 @@ int pp_scr_start(const char *lang)
 	char st[700];
 	snprintf(st, sizeof st, "%s/state", run_dir());
 	unlink(st); /* the last run's: the new one writes its own at once */
+	job_begin();
 	pid_t pid = pp_helper_spawn(argv, -1, -1);
 	pp_log_event("scraper", "start lang=%s ok=%d", lang, pid > 0);
 	if (pid < 0) return -1;
@@ -344,6 +389,23 @@ void pp_scr_end(void)
 	pp_log_event("scraper", "end_run");
 	signal_run(SIGTERM);
 	if (g_stopped) signal_run(SIGCONT);
+}
+
+#define END_NOW_TRIES 50
+#define END_NOW_STEP_US 20000
+
+void pp_scr_end_now(void)
+{
+	pp_scr_end();
+	for (int i = 0; g_run > 0 && i < 2 * END_NOW_TRIES; i++) {
+		if (i == END_NOW_TRIES) signal_run(SIGKILL);
+		if (waitpid(g_run, NULL, WNOHANG) == g_run) {
+			g_run = 0;
+			g_stopped = 0;
+		} else {
+			usleep(END_NOW_STEP_US);
+		}
+	}
 }
 
 int pp_scr_reap(void)

@@ -41,6 +41,7 @@
 #include "kernel_file.h"
 #include "ports.h"
 #include "gamescard.h"
+#include "netapps.h"
 
 struct pp_startup pp_startup;
 
@@ -75,6 +76,11 @@ static unsigned g_finish_seq, g_finish_done;
 static int g_wake_fd = -1;
 static int g_crash_no;
 static unsigned g_reset_seq, g_reset_done;
+static enum pp_card_job g_card_job;   /* under g_m, with the next three: asked for or under way */
+static int g_card_ended;
+static struct pp_card_done g_card;
+static enum pp_gc_notice g_card_notice;
+static int g_parked; /* the games card is unmounted for a sleep: no folder is read until it is back */
 static int g_pass; /* a pass of the worker's loop under way (pp_worker_idle) */
 static int g_reset_result;
 
@@ -336,6 +342,45 @@ void pp_worker_finish(int timeout_ms)
 	pthread_mutex_unlock(&g_m);
 }
 
+void pp_worker_card(enum pp_card_job job)
+{
+	pthread_mutex_lock(&g_m);
+	g_card_job = job;
+	g_card_ended = 0;
+	pthread_cond_broadcast(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+int pp_worker_card_done(struct pp_card_done *out)
+{
+	pthread_mutex_lock(&g_m);
+	const int ended = g_card_ended;
+	if (ended) *out = g_card;
+	g_card_ended = 0;
+	pthread_mutex_unlock(&g_m);
+	return ended;
+}
+
+int pp_worker_card_wait(int ms)
+{
+	struct timespec ts;
+	deadline(&ts, ms);
+	pthread_mutex_lock(&g_m);
+	while (g_card_job != CARD_JOB_NONE && pthread_cond_timedwait(&g_done_cv, &g_m, &ts) == 0) { }
+	const int idle = g_card_job == CARD_JOB_NONE;
+	pthread_mutex_unlock(&g_m);
+	return idle;
+}
+
+enum pp_gc_notice pp_worker_card_notice(void)
+{
+	pthread_mutex_lock(&g_m);
+	const enum pp_gc_notice n = g_card_notice;
+	g_card_notice = GC_N_NONE;
+	pthread_mutex_unlock(&g_m);
+	return n;
+}
+
 /* ---- on the card ---- */
 
 static void ensure_dir(const char *root, const char *rel)
@@ -410,7 +455,13 @@ static void sync_games(const char *root)
 {
 	uint64_t t0 = pp_now_ms();
 	pp_resume_sync_games(root);
-	pp_gc_sync();
+	const enum pp_gc_notice notice = pp_gc_sync(root);
+	if (notice != GC_N_NONE) {
+		pthread_mutex_lock(&g_m);
+		g_card_notice = notice;
+		pthread_mutex_unlock(&g_m);
+		wake_ui();
+	}
 	if (pp_testlog) pp_log_event("games_sync", "ms=%llu", (unsigned long long)(pp_now_ms() - t0));
 }
 
@@ -736,8 +787,8 @@ static int resume_check(const char *root)
 			why = "core";
 	}
 	if (!why && r->has_state && (stat(state, &st) != 0 || (long long)st.st_size != r->state_size)) why = "state";
-	/* Its game may be on the games card, which is out: the place in it is kept for the card's return. */
-	if (why && !strcmp(why, "game") && pp_gc_away()) {
+	/* A game of another card: the place in it is kept for that card's return. */
+	if ((!why || !strcmp(why, "game")) && r->card != pp_gc_card()) {
 		pp_resume_screen_drop();
 		pp_log_event("resume_skipped", "why=games_card ms=%llu", (unsigned long long)(pp_now_ms() - t0));
 		return 0;
@@ -763,6 +814,65 @@ static int resume_check(const char *root)
 	return 1;
 }
 
+/* Which systems have a game, a bit each; missing folders for systems made again where they may be (gamescard.h). */
+static unsigned systems_now(const char *root)
+{
+	char path[512];
+	unsigned mask = 0;
+	int made = 0;
+	for (int i = 0; i < pp_system_count && i < 32; i++) {
+		snprintf(path, sizeof path, "%s/Roms/%s", root, pp_systems[i].folder);
+		const int found = pp_dir_has_visible(path, pp_systems[i].exts);
+		if (found > 0) mask |= 1u << i;
+		else if (found < 0 && errno == ENOENT && pp_gc_makes_folders()) made += mkdir(path, 0755) == 0;
+	}
+	if (made) pp_log_event("folders_created", "count=%d", made);
+	return mask;
+}
+
+/* The card job asked for, if any. On the worker, never under g_m. */
+static void card_job(const char *root)
+{
+	struct pp_card_done d;
+	memset(&d, 0, sizeof d);
+	pthread_mutex_lock(&g_m);
+	d.job = g_card_job;
+	pthread_mutex_unlock(&g_m);
+	if (d.job == CARD_JOB_NONE) return;
+	const uint64_t t0 = pp_now_ms();
+	if (d.job == CARD_JOB_REJOIN) d.rc = pp_gc_rejoin(root);
+	else if (d.job == CARD_JOB_PARK) d.rc = pp_gc_park(root);
+	else {
+		pp_netapps_card_stop();
+		pp_gc_settle(root, &d.news);
+		if (d.news.change != GC_C_NONE) {
+			d.systems = systems_now(root);
+			pp_gc_sync(root);
+		}
+		pp_log_event("games_card_change", "change=%d notice=%d systems=%x ms=%llu", d.news.change, d.news.notice, d.systems,
+		             (unsigned long long)(pp_now_ms() - t0));
+	}
+	pthread_mutex_lock(&g_m);
+	if (d.job != CARD_JOB_REJOIN) g_parked = d.job == CARD_JOB_PARK && d.rc == 0;
+	g_card = d;
+	g_card_ended = 1;
+	g_card_job = CARD_JOB_NONE;
+	pthread_cond_broadcast(&g_done_cv);
+	pthread_mutex_unlock(&g_m);
+	wake_ui();
+}
+
+/* The start's: before the UI may open or start anything on the card. The UI ends the hold (main.c gc_tick). */
+static void card_start(const char *root)
+{
+	struct pp_gc_news news;
+	pp_netapps_hold();
+	pp_netapps_card_stop();
+	pp_gc_start(root, &news);
+	pp_startup.card_notice = news.notice;
+	pp_startup.card_held = 1;
+}
+
 /* Under g_m: something for the worker's next pass (a write asked for, a reset, a list or count not held back, the
  * menu's finish). */
 static int due_locked(void)
@@ -770,10 +880,10 @@ static int due_locked(void)
 	if (g_flush_wanted || g_settings_dirty || g_copy_wanted || g_kfile_why || g_hk_wanted || g_sync_wanted ||
 	    g_psplog_wanted || g_diag_wanted || g_port_log[0])
 		return 1;
-	if (g_reset_seq != g_reset_done) return 1;
+	if (g_reset_seq != g_reset_done || g_card_job != CARD_JOB_NONE) return 1;
 	const int held = holding();
-	if (g_qlen && !g_paused && (!held || g_queue[0]->wanted)) return 1;
-	if (g_ncount && !g_paused && !held) return 1;
+	if (g_qlen && !g_paused && !g_parked && (!held || g_queue[0]->wanted)) return 1;
+	if (g_ncount && !g_paused && !g_parked && !held) return 1;
 	return g_finish_seq != g_finish_done;
 }
 
@@ -851,7 +961,7 @@ static void *worker_main(void *arg)
 		pp_log_event("games_card_look", "expected=%d us=%lld", games_card,
 		             (look1.tv_sec - look0.tv_sec) * 1000000LL + (look1.tv_nsec - look0.tv_nsec) / 1000);
 	if (games_card && set.resume_game && resume_marker(root)) {
-		pp_gc_start(root);
+		card_start(root);
 		games_card = 0;
 	}
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */
@@ -885,14 +995,22 @@ static void *worker_main(void *arg)
 	pp_log_event("ra_config", "saved=%d", atomic_load(&pp_startup.ra_saved));
 	wake_ui();
 	if (games_card) {
-		pp_gc_start(root);
+		card_start(root);
 		atomic_store(&pp_startup.games_ready, 1);
 	}
 
 	/* Resume into game: the rest of the start waits for the game's end (pp_worker_resume_over). */
 	if (resume) {
 		pthread_mutex_lock(&g_m);
-		while (!g_resume_over) pthread_cond_wait(&g_cv, &g_m);
+		while (!g_resume_over) {
+			if (g_card_job == CARD_JOB_REJOIN) { /* the resumed game's card is back */
+				pthread_mutex_unlock(&g_m);
+				card_job(root);
+				pthread_mutex_lock(&g_m);
+				continue;
+			}
+			pthread_cond_wait(&g_cv, &g_m);
+		}
 		int scan = g_resume_scan, remove_state = g_resume_remove;
 		pthread_mutex_unlock(&g_m);
 		if (remove_state) {
@@ -959,6 +1077,7 @@ static void *worker_main(void *arg)
 	}
 
 	pp_gc_remember(root);
+	if (pp_gc_in_use()) pp_gc_sync(root); /* the folders made on it: pulled from here on it needs no repair */
 
 	for (int i = 0; i < pp_startup.n_systems; i++) queue_background(pp_startup.systems[i]);
 	atomic_store(&pp_startup.systems_queued, 1);
@@ -1031,10 +1150,11 @@ loop:;
 		reset = g_reset_seq;
 		do_reset = reset != g_reset_done;
 		quiet = !g_paused && finish == g_finish_done;
-		if (g_qlen && !g_paused && !do_flush && !do_save && !do_copy && !do_reset && (!holding() || g_queue[0]->wanted)) {
+		const int may_read = !g_paused && !g_parked && g_card_job == CARD_JOB_NONE;
+		if (g_qlen && may_read && !do_flush && !do_save && !do_copy && !do_reset && (!holding() || g_queue[0]->wanted)) {
 			d = g_queue[0];
 			memmove(g_queue, g_queue + 1, (size_t)(--g_qlen) * sizeof *g_queue);
-		} else if (g_ncount && !g_qlen && !g_paused && !holding() && !do_flush && !do_save && !do_copy && !do_reset) {
+		} else if (g_ncount && !g_qlen && may_read && !holding() && !do_flush && !do_save && !do_copy && !do_reset) {
 			count = g_count[0];
 			memmove(g_count, g_count + 1, (size_t)(--g_ncount) * sizeof *g_count);
 		}
@@ -1066,6 +1186,7 @@ loop:;
 		}
 		/* Last in the pass: what the steps above wrote is on the card with the game's files. */
 		if (do_sync) sync_games(root);
+		card_job(root);
 		if (d) do_scan(d);
 		if (count) do_count(count);
 		if (do_reset) {

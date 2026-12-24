@@ -39,6 +39,22 @@ msgstr ""
 msgid "Vol %d"
 msgstr ""
 
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 removed"
+msgstr ""
+
+#: src/core/main.c src/core/ui.c
+msgid "Can't read SD card 2"
+msgstr ""
+
+#: src/core/main.c src/core/ui.c
+msgid "SD card 2 is read-only"
+msgstr ""
+
+#: src/core/main.c src/core/ui.c
+msgid "Restart to use SD card 2"
+msgstr ""
+
 #: src/core/main.c
 #, c-format
 msgid "No core for this system: %s"
@@ -1200,6 +1216,10 @@ msgid "Already in this folder"
 msgstr ""
 
 #: src/features/fileops.c
+msgid "Can't move between cards"
+msgstr ""
+
+#: src/features/fileops.c
 msgid "Unsupported file type"
 msgstr ""
 
@@ -1245,6 +1265,10 @@ msgstr ""
 
 #: src/features/fileops.c
 msgid "Same folder"
+msgstr ""
+
+#: src/features/fileops.c
+msgid "Other card"
 msgstr ""
 
 #: src/features/fileops.c

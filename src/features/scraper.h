@@ -89,9 +89,12 @@ int pp_scr_start(const char *lang);
 void pp_scr_stop(void);
 /* The menu's exit: the run ends keeping its job. */
 void pp_scr_end(void);
+/* The games card is about to change (gamescard.h): the same, and gone when this returns. Its job is that card's: Resume
+ * is offered only while that card is in use, and a start with another drops it. */
+void pp_scr_end_now(void);
 
 /* The holds (each its own bit): the run stopped while any is on, continued when none is. */
-enum { PP_SCR_HOLD_GAME = 1, PP_SCR_HOLD_SLEEP = 2, PP_SCR_HOLD_BATTERY = 4 };
+enum { PP_SCR_HOLD_GAME = 1, PP_SCR_HOLD_SLEEP = 2, PP_SCR_HOLD_BATTERY = 4, PP_SCR_HOLD_CARD = 8 };
 void pp_scr_hold(int why);
 void pp_scr_release(int why);
 /* The battery as the status bar reads it: holds or releases PP_SCR_HOLD_BATTERY. */

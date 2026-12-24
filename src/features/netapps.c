@@ -174,6 +174,35 @@ void pp_netapps_release(void)
 		             err < 0 ? "none" : err ? strerror(err) : "started");
 }
 
+#define CARD_STOP_MS 6000 /* ppsync waits at most 3 s for another command of its own, then for the process to go */
+
+void pp_netapps_card_stop(void)
+{
+	const char *run = pp_env(g_app[PP_NET_SYNCTHING].run_env, g_app[PP_NET_SYNCTHING].run);
+	char path[300];
+	pid_t pid = -1;
+	int done = 0;
+	if (!pp_netapp_available(PP_NET_SYNCTHING) || access(run, F_OK) != 0) return; /* never started */
+	const uint64_t t0 = pp_now_ms();
+	snprintf(path, sizeof path, "%s/%s", pp_env("PAPERPLANE_LIB", "/lib/paperplane"), g_app[PP_NET_SYNCTHING].script);
+	char *argv[] = { path, (char *)"stop", (char *)"card", NULL };
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	for (int fd = 0; fd < 3; fd++) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", O_RDWR, 0);
+	const int err = posix_spawn(&pid, path, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	while (!err && !(done = waitpid(pid, NULL, WNOHANG) != 0) && pp_now_ms() - t0 < CARD_STOP_MS) usleep(10000);
+	const pid_t left = service_pid(PP_NET_SYNCTHING);
+	if (left > 0) signal_service(left, SIGKILL);
+	pp_log_event("netapps_card", "stopped=%d killed=%d ms=%llu", done, left > 0, (unsigned long long)(pp_now_ms() - t0));
+}
+
+void pp_netapps_card_follow(void)
+{
+	if (pp_netapp_available(PP_NET_SYNCTHING) && pp_netapp_read(PP_NET_SYNCTHING))
+		pp_netapp_command(PP_NET_SYNCTHING, "follow", "card", NULL, NULL);
+}
+
 /* ---- the screens' commands, and what they read ---- */
 
 #define NET_CHILDREN 8

@@ -405,7 +405,7 @@ struct pp_mnt_result pp_port_mounts_after(const char *games, pid_t group)
 	int n = 0;
 	for (int i = 0; c && i < t.n; i++) {
 		const struct pp_mnt *m = &t.m[i];
-		if (table_has(&g_before, m)) continue;
+		if (table_has(&g_before, m) || (have_card && pp_gc_is_mount_point(games, m->point))) continue; /* a pulled games card back in the port */
 		int ours = strcmp(m->point, "/") && strcmp(m->point, games) &&
 		           (pp_mnt_below(m->point, games) || is_loop(m->source) ||
 		            (have_games && m->major == gmaj && m->minor == gmin) ||

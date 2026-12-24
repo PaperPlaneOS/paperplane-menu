@@ -62,7 +62,13 @@ void test_resume(void)
 	CHECK(strstr(buf, "\nsaved_at=1794571300\ntitle=Star = 2\n") != NULL);
 	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
 	CHECK(!memcmp(&r, &q, sizeof r));
+	r.card = PP_GC_KEY(0x1234ABCD); /* a game on a games card; without the line it is the system card's */
+	n = pp_resume_format(&r, buf, sizeof buf);
+	CHECK(strstr(buf, "\ncard=1234ABCD\n") != NULL);
+	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
+	CHECK(!memcmp(&r, &q, sizeof r));
 	r.title[0] = 0;
+	r.card = 0;
 	n = pp_resume_format(&r, buf, sizeof buf);
 	/* Damaged, short or strange: refused. A later version's extra key: ignored. */
 	char bad[6100];

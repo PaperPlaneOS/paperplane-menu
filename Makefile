@@ -196,7 +196,7 @@ gfx-check:
 gamescard-check:
 	mkdir -p out/gamescard-check
 	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -DPP_FO_TEST_HOOKS -o out/gamescard-check/gamescard-check tests/gamescard_check.c \
-	  src/features/gamescard.c src/features/port_mounts.c src/features/resume.c src/core/log.c src/core/systems.c
+	  src/features/gamescard.c src/features/port_mounts.c src/features/resume.c src/core/log.c src/core/systems.c $(CHIP_TABLES)
 	out/gamescard-check/gamescard-check
 
 # The real device sources on any arm64 Linux, through tests/device_shim.c (Linux 7.2's answers; modprobe is /bin/true).
