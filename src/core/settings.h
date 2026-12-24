@@ -112,7 +112,7 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 #define PP_READ_LANGUAGE 2
 /* The clock stores time_zone=<IANA name>, one from tz.c's list. */
 /* Resume into game adds resume_game (on | off): a file without it has On. */
-/* The game switcher adds game_switcher (on | off): a file without it has On. */
+/* Recent games adds game_switcher (on | off): a file without it has On. */
 /* Button sounds add button_sounds (on | off): a file without it has On. */
 /* PSP emulator adds psp_emulator (retroarch | standalone): a file without it has Standalone. */
 /* Diagnostic logs add diag_logs (on | off) only once chosen. The older diagnostic_logs line is ignored: every save

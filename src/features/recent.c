@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the game switcher's list (recent.h). */
+/* PaperPlane menu: Recent games' list (recent.h). */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

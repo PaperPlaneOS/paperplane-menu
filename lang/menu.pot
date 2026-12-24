@@ -44,7 +44,7 @@ msgid "SD card 2 removed"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
-msgid "Can't read SD card 2"
+msgid "Failed to read SD card 2"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c

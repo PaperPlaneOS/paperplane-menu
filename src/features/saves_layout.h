@@ -19,7 +19,7 @@
  * folder (then neither is named, and retroarch.cfg's stand). sys NULL: only Screenshots, and -1. */
 int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, size_t slen, char *states, size_t stlen);
 
-/* The exit save a quit of rom (a game of sys) writes, the game switcher's auto state, named by rom's file name without
+/* The exit save a quit of rom (a game of sys) writes, Recent games' auto state, named by rom's file name without
  * its extension, <name>: RetroArch's GAMES/States/<system>/<name>.state.auto (its savestate name with ".auto",
  * RetroArch's 0008-game-switcher.patch; retroarch.cfg keeps States flat per system), standalone PPSSPP's
  * GAMES/Saves/PSP/PPSSPP_STATE/<name>.auto.ppst (PaperPlane's ppsspp-standalone patch 0008; its memory stick is

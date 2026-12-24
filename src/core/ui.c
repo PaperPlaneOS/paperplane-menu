@@ -316,7 +316,7 @@ static int layout_check(char *why, size_t whylen)
 		char toast[96];
 		snprintf(toast, sizeof toast, T("%s disconnected"), "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW...");
 		PP_LAYOUT_RULE(line_fits(toast, LAY.foot.w - 2 * TEXT_X), "a controller's toast does not fit the footer");
-		static const char *const card[] = { N_("SD card 2 removed"), N_("Can't read SD card 2"), N_("SD card 2 is read-only"),
+		static const char *const card[] = { N_("SD card 2 removed"), N_("Failed to read SD card 2"), N_("SD card 2 is read-only"),
 		                                    N_("Restart to use SD card 2") };
 		for (size_t i = 0; i < sizeof card / sizeof card[0]; i++)
 			PP_LAYOUT_RULE(line_fits(pp_tr(card[i]), LAY.foot.w - 2 * TEXT_X), "a word about the second card does not fit the footer");

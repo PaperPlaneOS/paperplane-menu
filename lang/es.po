@@ -46,8 +46,8 @@ msgid "SD card 2 removed"
 msgstr "Tarjeta SD 2 retirada"
 
 #: src/core/main.c src/core/ui.c
-msgid "Can't read SD card 2"
-msgstr "No se puede leer la tarjeta SD 2"
+msgid "Failed to read SD card 2"
+msgstr "Error al leer la tarjeta SD 2"
 
 #: src/core/main.c src/core/ui.c
 msgid "SD card 2 is read-only"

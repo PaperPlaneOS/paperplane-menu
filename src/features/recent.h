@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the game switcher's list of recently played games, GAMES/PaperPlane/recent/recent.txt, and the
+/* PaperPlane menu: Recent games' list, GAMES/PaperPlane/recent/recent.txt, and the
  * frame each game exited on beside it (RetroArch's 0008-game-switcher.patch writes the frame and the auto state at
  * the game's quit; main.c adds the game here after it).
  *

@@ -87,7 +87,7 @@ SRC_GAMESCARD = src/features/gamescard.c
 # Saves and states by system (src/features/saves_layout.h): each launch's folders and the options line a system keeps:
 # never before the first frame.
 SRC_SAVES = src/features/saves_layout.c
-# The game switcher (src/features/switcher.h, recent.h): Recent games and its list, after a game and on Fn/Menu: never
+# Recent games (src/features/switcher.h, recent.h): the screen and its list, after a game and on Fn/Menu: never
 # before the first frame.
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c src/core/game_stop.c
 # Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.

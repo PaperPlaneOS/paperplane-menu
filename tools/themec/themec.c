@@ -1239,7 +1239,7 @@ static void lang_default(struct run *r)
 	l->clock[1] = xstrdup("12:59 pm");
 	l->nclocks = 2;
 	l->osd[0] = xstrdup("Vol 100");
-	l->osd[1] = xstrdup("Light 10");
+	l->osd[1] = xstrdup("Brightness 10");
 	l->nosd = 2;
 	l->join = xstrdup("%s \xc2\xb7 %s");
 }

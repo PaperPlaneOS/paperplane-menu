@@ -162,7 +162,7 @@ static char g_resume_load[4200]; /* PP_RESUME_LOAD=<state> for that launch (game
  * numbered state (run-ppsspp.sh, PaperPlane's ppsspp-standalone patch 0013). Kept for a relaunch after an output
  * change (switch_relaunch), which runs inside the launch. */
 static int g_fresh_start;
-/* The game switcher (switcher.h, recent.h). g_sw_save: this launch saves at its exit, RetroArch's
+/* Recent games (switcher.h, recent.h). g_sw_save: this launch saves at its exit, RetroArch's
  * 0008-game-switcher.patch, by PP_SWITCHER_FRAME and PP_SWITCHER_LABEL in its environment (switcher_prepare).
  * g_sw_resume: a launch from Recent games with the game's state (PP_RESUME_LOAD), behind the Resuming screen over
  * g_sw_pic. g_last_rc: the last game's exit code. */
@@ -2000,7 +2000,7 @@ static char **game_environment(void)
 		env[k++] = g_resume_load;
 		if (pp_testlog) env[k++] = (char *)"PP_RESUME_TESTLOG=1";
 	}
-	if (g_sw_save) { /* the game switcher's exit save (switcher_prepare) */
+	if (g_sw_save) { /* Recent games' exit save (switcher_prepare) */
 		env[k++] = g_sw_frame_env;
 		if (g_sw_label_env[0]) env[k++] = g_sw_label_env;
 	}
@@ -2629,7 +2629,7 @@ static void gc_loud(void)
 static void gc_notice(enum pp_gc_notice n)
 {
 	if (n == GC_N_REMOVED) pp_ui_toast(T("SD card 2 removed"));
-	else if (n == GC_N_UNREADABLE) pp_ui_banner(T("Can't read SD card 2"));
+	else if (n == GC_N_UNREADABLE) pp_ui_banner(T("Failed to read SD card 2"));
 	else if (n == GC_N_READ_ONLY) pp_ui_banner(T("SD card 2 is read-only"));
 }
 

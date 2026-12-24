@@ -39,7 +39,7 @@ RK3326_BIN = os.environ.get("PP_MENU_BIN_RK3326", os.path.join(ROOT, "out", "hos
 #   crash    a frame, then SIGSEGV
 # It plays PaperPlane's ppsspp-standalone patch 0008: PP_RESUME_LOAD loads (FAKE_PSP_LOAD=fail or no file: exit 75), and a
 # quit (the end of quit, run's SIGTERM) saves for the menu's request (resume-request: the state there, FAKE_PSP_FRAME as
-# "screen" beside it) or for the game switcher (PP_SWITCHER_FRAME: the auto state in the memory stick's PPSSPP_STATE,
+# "screen" beside it) or for Recent games (PP_SWITCHER_FRAME: the auto state in the memory stick's PPSSPP_STATE,
 # FAKE_PSP_FRAME at that path), with the results in the menu's files. At its end PPSSPP writes its controls as its
 # IniFile's Save does (a UTF-8 byte order mark first, unmapped actions left out): FAKE_PSP_CONTROLS, "<name> = <value>",
 # is a line the player changed in PPSSPP's own screen; FAKE_PSP_CONTROLS_FILE a file whose text it writes instead.
@@ -223,7 +223,7 @@ class TestPspLaunch(Psp):
 
     def test_standalone_runs_the_game_at_once_and_comes_back(self):
         """The launcher in its own group with the game: PPSSPP with the game, leaving it ends PPSSPP; the memory stick
-        on GAMES; the game's environment without MALLOC_ARENA_MAX, with the game switcher's save asked for; no
+        on GAMES; the game's environment without MALLOC_ARENA_MAX, with Recent games' save asked for; no
         RetroArch; a quit is no error."""
         self.standalone()
         r = self.go(LAUNCH, env={"MALLOC_ARENA_MAX": "1", "SDL_VIDEO_DISPLAY_PRIORITY": "DSI-1",

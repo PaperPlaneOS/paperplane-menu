@@ -3923,7 +3923,7 @@ class TestGamesCardChanges(CardSlot, Base):
         self.assertIn(" result=used ", out[out.index("games_card_settle"):])
 
     def test_a_card_that_cannot_be_read_and_one_that_is_not_for_games(self):
-        for kw, said in ((dict(fs="none"), "Can't read SD card 2"), (dict(), None)):
+        for kw, said in ((dict(fs="none"), "Failed to read SD card 2"), (dict(), None)):
             with self.subTest(said):
                 if said is None:
                     shutil.rmtree(os.path.join(self.place(self.A), "Roms"))
@@ -3942,7 +3942,7 @@ class TestGamesCardChanges(CardSlot, Base):
     def test_the_start_says_so_too(self):
         self.put_now(self.A, fs="none")
         out = self.go("waitlog host banner\n")
-        self.assertIn("host banner Can't read SD card 2", out)
+        self.assertIn("host banner Failed to read SD card 2", out)
 
     def test_recent_games_closes_with_the_card(self):
         out = self.go(self.PLAY + "press F\nwaitswitcher\n" + self.pull(self.A) + self.SETTLED, serial=self.A)
@@ -4213,7 +4213,7 @@ class SwitcherBase(Base):
 
 
 class TestSwitcher(SwitcherBase):
-    """The game switcher (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
+    """Recent games (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
     through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
     home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
     slide; Off opens nothing and still saves (the list's A resumes the exit save)."""
@@ -9601,7 +9601,7 @@ class TestDpadStick(QuickBase):
         touch(saved, b'input_enable_hotkey_btn = "8"\n')
         self.assertEqual(self.play("N64", self.keys("UP", "A"), env=env), [(0, "launch")])
 
-    def test_with_game_switcher_off(self):
+    def test_with_recent_games_off(self):
         settings_file(self.games, "game_switcher=off\n")
         self.assertEqual(self.play("DC", self.ON), [(0, "launch"), (708, "hotkey"), (0, "game_ended")])
 

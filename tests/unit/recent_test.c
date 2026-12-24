@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Unit tests: the game switcher's list. */
+/* Unit tests: Recent games' list. */
 #include "recent.h"
 #include "settings.h"
 #include "unit.h"

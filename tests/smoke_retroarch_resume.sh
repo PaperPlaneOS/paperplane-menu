@@ -7,7 +7,7 @@
 # and the result; a plain SIGTERM writes nothing; a launch with PP_RESUME_LOAD loads it after the first frame, also
 # with Auto Load State on and an .auto there, and logs the load's parts only with PP_RESUME_TESTLOG=1; a bad or missing
 # file ends RetroArch with 75 before anything is written; RetroArch's own menu gives "none"; a request into a folder
-# that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. The game switcher's exit
+# that is not there gives "failed" and leaves no .tmp; hardcore in the settings skips the load. Recent games' exit
 # save (0008-game-switcher.patch): with PP_SWITCHER_FRAME every quit writes the auto state and the frame, a resume
 # request wins, hardcore writes the frame alone, savestate_auto_save does not write the state twice, the state loads
 # with PP_RESUME_LOAD, the state is RetroArch's RZIP at level 1 with its parts' ms in the line, RetroArch's own auto
@@ -205,7 +205,7 @@ LOAD=$STATE run hard "$W/hardcore|$W/append" $core $rom "PP_RESUME load="
 grep -q "^PP_RESUME load=hardcore" $W/hard.log && ! grep -q "load=ok" $W/hard.log && [ $rc = 0 ] \
   && ok "hardcore in the settings: load=hardcore, no load" || { bad "hardcore rc=$rc"; grep PP_RESUME $W/hard.log; }
 
-# 10. The game switcher's exit save: the auto state where savestate_auto_save puts it, then the frame; the result.
+# 10. Recent games' exit save: the auto state where savestate_auto_save puts it, then the frame; the result.
 SWF=/mnt/games/PaperPlane/recent/game.screen
 AUTO=/mnt/games/States/test.state.auto
 mkdir -p /mnt/games/PaperPlane/recent

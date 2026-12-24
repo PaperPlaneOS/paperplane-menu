@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the game switcher, Recent games. Fn/Menu on a home screen or a system's game list opens it (ui.c):
+/* PaperPlane menu: Recent games. Fn/Menu on a home screen or a system's game list opens it (ui.c):
  * a row of the recently played games (recent.h), newest first, each with the frame it exited on. A resumes the
  * selected game from its auto state, Y starts it fresh, X takes it off the list (its state stays), B or Fn/Menu
  * closes (the screen under it as it was), Left/Right move.
