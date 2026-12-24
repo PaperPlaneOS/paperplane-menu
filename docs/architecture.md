@@ -105,7 +105,8 @@ settings, the menu's file for the launch and the user's `GAMES/PaperPlane/retroa
 buttons (`enum pp_btn` in `src/core/pp.h`) through the chip's key table. Device numbers are never assumed. On devices
 with Bluetooth, `/dev/input` is watched so that controllers can come and go. A left stick moves the selection as the
 D-pad does (`src/core/stick.h`). Settings > Apps > Input test shows every button and stick. During a game the menu
-leaves the joypad to the game; Settings > Hotkeys sets RetroArch's hotkeys and the menu's own, Switch game (`src/features/hotkeys.c`).
+leaves the joypad to the game; Settings > Hotkeys sets RetroArch's hotkeys and the menu's own, Switch game and D-pad as
+stick (`src/features/hotkeys.c`).
 
 ## Chips and devices
 
@@ -198,6 +199,12 @@ Switch game (Settings > Hotkeys, Fn/Menu+Select unless changed) in a game opens 
 once, and one in the middle of a frame shows as a flash. Back removes the plane and continues the
 game. A on another game lets the paused one save and quit under the menu's picture, then starts the other. A device
 with no free overlay plane does not open it. Ports and RetroArch's own menu are left out.
+
+D-pad as stick (F/Menu+A unless changed) makes the D-pad the left stick in Nintendo 64, Dreamcast, PSP, PS1 and
+Ports (`dpad_*` in `src/core/main.c`, `PP_SYS_F_STICK` in `src/core/systems.h`). The kernel does it, so RetroArch,
+PPSSPP and ports all see a stick; the menu writes `/sys/module/pp_dpad/parameters/stick`. While the hotkey button is
+held the D-pad is a D-pad. It is off again when the game ends, and off while Recent games is over the game. Nintendo 64
+starts with it on where the device has no stick.
 
 Holding Power in a game saves a resume
 state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).

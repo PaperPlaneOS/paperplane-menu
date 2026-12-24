@@ -719,7 +719,7 @@ static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
-	  ROW_HK(PP_HK_QUIT), ROW_HK(PP_HK_SWITCH), ROW_HK_RESET, ROW_END },
+	  ROW_HK(PP_HK_QUIT), ROW_HK(PP_HK_SWITCH), ROW_HK(PP_HK_DPAD), ROW_HK_RESET, ROW_END },
 	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_CHEEVOS, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
 };
 _Static_assert(PP_HK_COUNT + 2 <= ROWS_MAX, "the Hotkeys tab's rows and its ROW_END fit");
@@ -815,6 +815,7 @@ static void log_settings_rows(void)
 		{ ROW_HK(PP_HK_SAVE), "hk-save" }, { ROW_HK(PP_HK_LOAD), "hk-load" }, { ROW_HK(PP_HK_SLOT_MINUS), "hk-slot-minus" },
 		{ ROW_HK(PP_HK_SLOT_PLUS), "hk-slot-plus" }, { ROW_HK(PP_HK_FPS), "hk-fps" }, { ROW_HK(PP_HK_SCREENSHOT), "hk-screenshot" },
 		{ ROW_HK(PP_HK_MENU), "hk-menu" }, { ROW_HK(PP_HK_QUIT), "hk-quit" }, { ROW_HK(PP_HK_SWITCH), "hk-switch" },
+		{ ROW_HK(PP_HK_DPAD), "hk-dpad-stick" },
 		{ ROW_HK_RESET, "hk-reset" },
 	};
 	static const char *const tabs[TAB_COUNT] = { "tab-general", "tab-appearance", "tab-network", "tab-hotkeys", "tab-apps" };

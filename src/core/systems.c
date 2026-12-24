@@ -56,7 +56,7 @@ static const char sgb_options[] =
 #define PP_SYS_SG1000 { "SG1000", "SG-1000",                     "picodrive_libretro.so",          ex_sg,   NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_SEGACD { "SEGACD", "Mega-CD / Sega CD",           "picodrive_libretro.so",          ex_scd,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_32X    { "32X",    "32X",                         "picodrive_libretro.so",          ex_32x,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_PS     { "PS",     "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PS     { "PS",     "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL, PP_SYS_F_STICK }
 #define PP_SYS_PCE    { "PCE",    "PC Engine",                   "mednafen_pce_fast_libretro.so",  ex_pce,  NULL PP_SYS_NO_FLAGS }
 /* Arcade and Neo Geo: one core, which takes each game's zip whole. RetroAchievements' Hardcore mode is refused while the
  * core may load patched sets, its default (the option: src/burner/libretro/retro_common.cpp at the pin). */
@@ -77,7 +77,7 @@ static const char sgb_options[] =
 /* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a
  * folder (PortMaster's and the ports' own: listing.h PP_EXT_NO_DIRS). */
 #define PP_SYS_PORTS  { "PORTS",  "Ports",                       NULL, \
-	(const char *const[]){ PP_EXT_NO_DIRS, "sh", NULL }, NULL, PP_SYS_F_PORTS }
+	(const char *const[]){ PP_EXT_NO_DIRS, "sh", NULL }, NULL, PP_SYS_F_PORTS | PP_SYS_F_STICK }
 /* Nintendo 64 and Dreamcast, with settings tested on the H700, written once into the system's own
  * options file, so a change made in RetroArch is kept. Names and values: ParaLLEl N64's
  * libretro/libretro_core_options.h (CORE_NAME "parallel-n64") and Flycast VL's
@@ -89,7 +89,7 @@ static const char sgb_options[] =
 	"parallel-n64-gfxplugin = \"gln64\"\n" \
 	"parallel-n64-screensize = \"" PP_N64_SCREENSIZE "\"\n" \
 	"parallel-n64-gfxplugin-accuracy = \"veryhigh\"\n" \
-	"parallel-n64-pak1 = \"memory\"\n", PP_SYS_F_SLOW_START }
+	"parallel-n64-pak1 = \"memory\"\n", PP_SYS_F_SLOW_START | PP_SYS_F_STICK | PP_SYS_F_STICK_ON }
 /* Dreamcast's language: English, on every chip. With the core's "Default" a fresh flash, or the HLE BIOS's,
  * keeps language 0, Japanese (core/hw/holly/sb_mem.cpp FixUpFlash at the pin writes the option's language only
  * when one is chosen). Written with the other lines the first time the system's options file is made: a card
@@ -110,7 +110,7 @@ static const char sgb_options[] =
 	"reicast_anisotropic_filtering = \"off\"\n" \
 	"reicast_cable_type = \"TV (Composite)\"\n" \
 	PP_DC_LANGUAGE \
-	PP_DC_CARDS, PP_SYS_F_GAME_CARDS | PP_SYS_F_BIOS_FOLDER | PP_SYS_F_SLOW_START }
+	PP_DC_CARDS, PP_SYS_F_GAME_CARDS | PP_SYS_F_BIOS_FOLDER | PP_SYS_F_SLOW_START | PP_SYS_F_STICK }
 
 /* PSP, on every chip: PPSSPP with its emulated resolution (1x), its JIT and fast memory (its defaults, written so the
  * file says them), and speed settings: frames skipped only when the game falls behind (auto frameskip, which a
@@ -136,7 +136,7 @@ static const char sgb_options[] =
 	"ppsspp_texture_deposterize = \"disabled\"\n" \
 	"ppsspp_texture_anisotropic_filtering = \"disabled\"\n" \
 	"ppsspp_texture_filtering = \"Auto\"\n" \
-	"ppsspp_frame_duplication = \"disabled\"\n", PP_SYS_F_GPU_TOP | PP_SYS_F_SLOW_START }
+	"ppsspp_frame_duplication = \"disabled\"\n", PP_SYS_F_GPU_TOP | PP_SYS_F_SLOW_START | PP_SYS_F_STICK }
 
 /* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
 #define PP_SYS_ROW(name) PP_SYS_##name,

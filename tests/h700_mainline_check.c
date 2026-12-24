@@ -1418,13 +1418,13 @@ static void check_quick_switch(void)
 	int fds[PP_MAX_INPUT_FDS];
 	pad_connect();
 	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 4);
-	pp_input_game_watch(B_F, B_SELECT);
+	pp_input_game_watch(B_F, B_SELECT, BTN_NONE_);
 	CHECK(g_ask[4].types == (1ul << EV_SYN | 1ul << EV_KEY) && g_ask[5].types == g_ask[4].types);
 	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 314) && !ASKED_KEY(4, 305) && !ASKED_KEY(4, 315) && !ASKED_KEY(4, 544));
 	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 314) && !ASKED_KEY(5, 305));
 	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].masks); /* Power, the jack, the volume keys, the lid */
 	/* Switch game on Up: the device's own D-pad is keys, a controller's a hat too, that axis of it and no other. */
-	pp_input_game_watch(B_F, B_UP);
+	pp_input_game_watch(B_F, B_UP, BTN_NONE_);
 	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 544) && !ASKED_KEY(4, 314) && !(g_ask[4].types >> EV_ABS & 1));
 	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 544) && (g_ask[5].types >> EV_ABS & 1));
 	CHECK(g_ask[5].abs[0] == 1ul << ABS_HAT0Y);
@@ -1432,7 +1432,7 @@ static void check_quick_switch(void)
 	g_ask[5].hat_y = -1;
 	CHECK(pp_input_is_held(B_UP) && !pp_input_is_held(B_DOWN) && !pp_input_is_held(B_LEFT));
 	g_ask[5].hat_y = 0;
-	pp_input_game_watch(BTN_NONE_, BTN_NONE_);
+	pp_input_game_watch(BTN_NONE_, BTN_NONE_, BTN_NONE_);
 	CHECK((g_ask[5].abs[0] >> ABS_X & 1) && (g_ask[5].abs[0] >> ABS_HAT0X & 1));
 	CHECK(ASKED_KEY(4, 305) && ASKED_KEY(4, 544) && (g_ask[4].types >> EV_ABS & 1) && (g_ask[5].types >> EV_ABS & 1));
 	/* Select still down: the game keeps its joypad until it has seen the release. */
@@ -1443,6 +1443,31 @@ static void check_quick_switch(void)
 	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].grabbed);
 	pp_input_grab(0);
 	CHECK(!g_ask[4].grabbed && !g_ask[5].grabbed);
+	pad_disconnect();
+}
+
+/* D-pad as stick's button, one that games use: it wakes the menu only while the hotkey button is down, on the device's
+ * own gamepad alone, whose axes stay the game's. */
+static void check_dpad_stick_watch(void)
+{
+	struct pp_key_event ev[8];
+	CHECK(pp_input_open() == 5);
+	pad_connect();
+	CHECK(pp_input_code(B_F) == 316 && pp_input_code(BTN_NONE_) == 0);
+	pp_input_game_watch(B_F, BTN_NONE_, B_A);
+	CHECK(ASKED_KEY(4, 316) && !ASKED_KEY(4, 305) && !ASKED_KEY(4, 314) && !(g_ask[4].types >> EV_ABS & 1));
+	CHECK(ASKED_KEY(5, 316) && !ASKED_KEY(5, 305));
+	CHECK(feed(&g_node[4], EV_KEY, 316, 1, ev, 8) == 1 && ev[0].btn == B_F && ev[0].pressed);
+	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 305) && !ASKED_KEY(4, 304) && !(g_ask[4].types >> EV_ABS & 1));
+	CHECK(feed(&g_node[4], EV_KEY, 316, 0, ev, 8) == 1 && !ev[0].pressed && !ASKED_KEY(4, 305));
+	CHECK(feed(&g_node[5], EV_KEY, 316, 1, ev, 8) == 1 && !ASKED_KEY(5, 305) && !ASKED_KEY(4, 305));
+	/* Back from Recent games with the hotkey button still down. */
+	g_ask[4].held = 316;
+	pp_input_game_watch(B_F, B_SELECT, B_A);
+	CHECK(ASKED_KEY(4, 305) && ASKED_KEY(4, 314) && !ASKED_KEY(5, 305));
+	g_ask[4].held = 0;
+	pp_input_game_watch(BTN_NONE_, BTN_NONE_, BTN_NONE_);
+	CHECK(ASKED_KEY(4, 305) && (g_ask[4].types >> EV_ABS & 1));
 	pad_disconnect();
 }
 
@@ -3487,6 +3512,7 @@ int main(void)
 	CHECK(child(jack_and_lid_off_by_facts));
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_quick_switch)); /* Recent games in a game: what the joypads are asked */
+	CHECK(child(check_dpad_stick_watch));
 	CHECK(child(check_held_keeps_queue));
 	CHECK(child(check_dropped_queue));
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */

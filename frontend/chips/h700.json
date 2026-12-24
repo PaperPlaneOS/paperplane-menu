@@ -25,7 +25,7 @@
       "# (Linux 7.2 drivers/input/joydev.c:953-965), from the codes the RG SP sends:",
       "# B 304, A 305, Y 307, X 308, L1 310, R1 311, L2 312, R2 313, Select 314, Start 315,",
       "# Menu 316, Up 544, Down 545, Left 546, Right 547.",
-      "# No sticks, no L3 or R3: not set, as upstream.",
+      "# No L3 or R3: not set, as upstream.",
       "# Bluetooth controllers: RetroArch's autodetect on, as upstream has it, with the profiles in",
       "# /frontend/paperplane/autoconfig/linuxraw/ (upstream's for the common pads, retroarch-joypad-autoconfig",
       "# 0a675f2e, MIT; PaperPlane's for this gamepad, the same numbers as below). The device's gamepad is js0",
@@ -56,12 +56,21 @@
       ["left", "13"],
       ["right", "14"]
     ],
-    "sticks_why": [],
-    "axes": [],
+    "sticks_why": [
+      "# No sticks: joydev axes 0 X and 1 Y are the D-pad while D-pad as stick (Settings > Hotkeys) is on, + right",
+      "# and down."
+    ],
+    "axes": [
+      ["l_x_plus", "+0"],
+      ["l_x_minus", "-0"],
+      ["l_y_plus", "+1"],
+      ["l_y_minus", "-1"]
+    ],
     "hotkey_why": [
       "# Menu is the hotkey, as F on the V4. With it held: Start back to the menu, R1 fast forward while held, L1 fast",
       "# forward on or off, L2 save state, R2 load state, Left and Right the state slot, Y the FPS, X RetroArch's",
-      "# menu (RGUI), Select the menu's Switch game (input_switch_game_btn, which RetroArch does nothing with);",
+      "# menu (RGUI), Select and A the menu's Switch game and D-pad as stick (input_switch_game_btn and",
+      "# input_dpad_stick_btn, which RetroArch does nothing with);",
       "# Screenshot has no button. The menu's Settings > Hotkeys changes them in the saved settings",
       "# on GAMES. A device without L2 and R2 (scripts/render_frontend.py): save and load state on R1 and L1, no",
       "# fast forward."
@@ -178,6 +187,7 @@
       "  Menu+Start back to the menu. Menu+L2 save state. Menu+R2 load state.",
       "  Menu+Select pause and switch between recent games (B goes back to the game).",
       "  Menu+R1 fast forward (hold). Menu+L1 fast forward on or off. Menu+Left/Right state slot.",
+      "  Menu+A D-pad as left stick, on or off (N64, Dreamcast, PSP, PS1, Ports).",
       "  Menu+Y FPS on or off. Settings, Hotkeys changes these buttons.",
       "  Menu+X RetroArch's menu (Menu+X again, or Resume, to go back to the game). Settings changed",
       "  there are kept only after Main Menu > Configuration File > Save Current Configuration."

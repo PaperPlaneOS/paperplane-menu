@@ -1633,6 +1633,10 @@ msgid "Switch game"
 msgstr "切换游戏"
 
 #: src/features/hotkeys.c
+msgid "D-pad as stick"
+msgstr "方向键作摇杆"
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr "上"
 

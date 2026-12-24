@@ -65,6 +65,7 @@ struct dev {
 	char node[16];  /* "eventN": its name in /dev/input, for the watch's removal */
 	char kname[64]; /* the kernel's name: the toast's */
 	int grabbed;    /* pp_input_grab has it */
+	int hold;       /* the hotkey button is down on it (pp_input_game_watch) */
 	int state_fd;   /* keys_now's open of the node, -1 before the first question */
 	unsigned long down[NLONGS(KEY_MAX + 1)]; /* the keys down by the events read, for resync */
 };
@@ -321,8 +322,9 @@ static int sink_event(const struct dev *dv, const struct input_event *e)
 	return 1;
 }
 
-/* Recent games in a game (input.h pp_input_game_watch, pp_input_grab). */
-static enum pp_btn g_game_watch[2]; /* the two buttons; BTN_NONE_: no watch */
+/* The menu's hotkeys in a game (input.h pp_input_game_watch, pp_input_grab). */
+enum { GW_HOLD, GW_PRESS, GW_OWN_PRESS, GW_COUNT };
+static enum pp_btn g_game_watch[GW_COUNT]; /* GW_HOLD BTN_NONE_: no watch */
 static int is_pad(const struct dev *dv) { return dv->is_joypad || dv->std; }
 
 /* The axis of a controller's hat a D-pad button is on, or -1. */
@@ -332,20 +334,21 @@ static int hat_axis(enum pp_btn b)
 }
 
 /* The event mask of this open alone (EVIOCSMASK, Linux 4.4 on; refused by an older kernel: every event then comes, and
- * the game loop looks only at the two buttons). Its type 0 is the mask of the types themselves. */
+ * the game loop looks only at its hotkeys). Its type 0 is the mask of the types themselves. */
 static void pad_mask(struct dev *dv)
 {
 #ifdef EVIOCSMASK
-	const int two_only = g_game_watch[0] != BTN_NONE_;
+	const int few = g_game_watch[GW_HOLD] != BTN_NONE_;
 	unsigned long types[NLONGS(EV_CNT)], keys[NLONGS(KEY_CNT)], abs[NLONGS(ABS_CNT)];
-	memset(types, two_only ? 0 : 0xff, sizeof types);
-	memset(keys, two_only ? 0 : 0xff, sizeof keys);
-	memset(abs, two_only ? 0 : 0xff, sizeof abs);
-	if (two_only) {
+	memset(types, few ? 0 : 0xff, sizeof types);
+	memset(keys, few ? 0 : 0xff, sizeof keys);
+	memset(abs, few ? 0 : 0xff, sizeof abs);
+	if (few) {
 		int n;
 		const struct keymap *m = dev_map(dv, &n);
 		types[0] = 1ul << EV_SYN | 1ul << EV_KEY;
-		for (int w = 0; w < 2; w++) {
+		for (int w = 0; w < GW_COUNT; w++) {
+			if (w == GW_OWN_PRESS && (dv->std || !dv->hold)) continue;
 			const int hat = dv->std ? hat_axis(g_game_watch[w]) : -1;
 			for (int i = 0; i < n; i++)
 				if (m[i].btn == (int)g_game_watch[w]) keys[m[i].code / BITS_PER_L] |= 1ul << (m[i].code % BITS_PER_L);
@@ -365,13 +368,27 @@ static void pad_mask(struct dev *dv)
 #endif
 }
 
-void pp_input_game_watch(enum pp_btn hold, enum pp_btn press)
+/* A button of the node is down now. */
+static int key_down(struct dev *dv, enum pp_btn btn)
+{
+	unsigned long keys[NLONGS(KEY_MAX + 1)];
+	int n;
+	const struct keymap *m = dev_map(dv, &n);
+	if (keys_now(dv, keys, sizeof keys) < 0) return 0;
+	for (int i = 0; i < n; i++)
+		if (m[i].btn == (int)btn && TEST_BIT(keys, m[i].code)) return 1;
+	return 0;
+}
+
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press, enum pp_btn own_press)
 {
 	const int on = hold != BTN_NONE_;
-	g_game_watch[0] = hold;
-	g_game_watch[1] = press;
+	g_game_watch[GW_HOLD] = hold;
+	g_game_watch[GW_PRESS] = press;
+	g_game_watch[GW_OWN_PRESS] = own_press;
 	for (int i = 0; i < g_ndev; i++) {
 		if (!is_pad(&g_devs[i])) continue;
+		g_devs[i].hold = on && key_down(&g_devs[i], hold);
 		pad_mask(&g_devs[i]);
 		if (!on) { /* the axes, the hat and the keys as they are now: their events were left out until here */
 			stick_reset(&g_devs[i]);
@@ -456,7 +473,7 @@ static int open_node(const char *node, int hot)
 		for (char *c = dv->name; *c; c++) if (*c == '\'') *c = '?'; /* the log line still splits */
 	}
 	g_ndev++;
-	if (g_game_watch[0] != BTN_NONE_ && is_pad(dv)) pad_mask(dv);
+	if (g_game_watch[GW_HOLD] != BTN_NONE_ && is_pad(dv)) pad_mask(dv);
 	if (hot) pp_log_event("input_node", "added=%s controller=%d", node, dv->std); /* never the name */
 	if (hot && dv->std && dv->is_joypad) pp_input_pad_changed(dv->kname, 1);
 	return 1;
@@ -717,6 +734,10 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 		enum pp_btn b = from ? dev_code(from, ev[i].code) : BTN_NONE_;
 		if (b == BTN_NONE_) continue;
 		key_seen(from, &ev[i]);
+		if (b == g_game_watch[GW_HOLD]) {
+			from->hold = ev[i].value;
+			if (g_game_watch[GW_OWN_PRESS] != BTN_NONE_) pad_mask(from);
+		}
 		out[count].btn = b;
 		out[count].pressed = ev[i].value != 0;
 		count++;

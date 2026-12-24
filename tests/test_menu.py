@@ -2838,7 +2838,7 @@ class TestHotkeys(Base):
         self.assertIn("host settings_tab Hotkeys", r.stdout)
         rows = [l for l in r.stdout.splitlines() if " host settings_rows " in l][-1].split(" host settings_rows ", 1)[1]
         self.assertIn(",tab-hotkeys,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
-                      "hk-screenshot,hk-menu,hk-quit,hk-switch,hk-reset,tab-apps,", rows)
+                      "hk-screenshot,hk-menu,hk-quit,hk-switch,hk-dpad-stick,hk-reset,tab-apps,", rows)
         self.assertEqual(r.stdout.count(" hotkeys_read saved=0 locked=0"), 2)  # Settings opened, the tab entered
         self.keep("tab", "hotkeys-01-tab")
 
@@ -2902,14 +2902,22 @@ class TestHotkeys(Base):
         self.assertEqual(self.text(), 'input_fps_toggle_btn = "40"\ninput_state_slot_decrease_btn = "8"\n')
 
     def test_switch_game_is_a_hotkey_like_the_others(self):
-        """Switch game, the last one: Select, F+Select in the hint; changed, swapped with another's and put back."""
-        row = self.TAB + "press UP\npress UP\n"
+        """Switch game: Select, F+Select in the hint; changed, swapped with another's and put back."""
+        row = self.TAB + "press UP\npress UP\npress UP\n"
         self.go(row + "snap row\npress A\npress UP\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), 'input_switch_game_btn = "8"\n')
         self.keep("row", "hotkeys-08-switch-game")
         os.remove(self.saved())
         self.go(self.SAVE + "press A\npress SELECT\nsnap ask\npress A\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), 'input_save_state_btn = "12"\ninput_switch_game_btn = "6"\n')
+        self.go(self.TAB + "press UP\npress A\npress A\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), "")
+
+    def test_d_pad_as_stick_is_a_hotkey_like_the_others(self):
+        """The last one: A, F+A in the hint; changed, and put back by the reset."""
+        self.go(self.TAB + "press UP\npress UP\nsnap row\npress A\npress UP\nwaitlog hotkeys_saved\n")
+        self.assertEqual(self.text(), 'input_dpad_stick_btn = "8"\n')
+        self.keep("row", "hotkeys-09-dpad-stick")
         self.go(self.TAB + "press UP\npress A\npress A\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), "")
 
@@ -2953,12 +2961,12 @@ class TestRetroArchSettings(Base):
         hotkeys = {k: v for k, v in cfg.items() if k.startswith("input_") and k.endswith("_btn")
                    and not k.startswith("input_player") and k != "input_enable_hotkey_btn" and v != "nul"}
         # F held: Start, R1 fast forward (hold), L1 fast forward on or off, L2 save, R2 load, Left/Right the state slot,
-        # Y the FPS, X RetroArch's menu, Select the menu's Switch game (Settings > Hotkeys' defaults, src/features/hotkeys.h).
+        # Y the FPS, X RetroArch's menu, Select and A the menu's Switch game and D-pad as stick (Settings > Hotkeys' defaults, src/features/hotkeys.h).
         self.assertEqual(hotkeys, {"input_exit_emulator_btn": "13", "input_hold_fast_forward_btn": "5",
                                    "input_toggle_fast_forward_btn": "4", "input_save_state_btn": "6",
                                    "input_load_state_btn": "7", "input_state_slot_decrease_btn": "10",
                                    "input_state_slot_increase_btn": "11", "input_fps_toggle_btn": "3",
-                                   "input_menu_toggle_btn": "2", "input_switch_game_btn": "12"})
+                                   "input_menu_toggle_btn": "2", "input_switch_game_btn": "12", "input_dpad_stick_btn": "1"})
         self.assertEqual(cfg["input_screenshot_btn"], "nul")
         self.assertEqual(cfg["video_font_enable"], "true")  # notifications, as upstream: the hotkeys' messages
         self.assertEqual(cfg["menu_show_load_content_animation"], "false")  # but no animation at a game's start
@@ -4417,9 +4425,7 @@ def hx(text):
     return text.encode().hex()
 
 
-class TestQuickSwitch(SwitcherBase):
-    """Recent games in a game (Menu+Select, main.c quick_*): the paused game (SIGSTOP) under the menu's picture. The
-    stand-in display (display_fake.c) makes the game's frame: a ramp of colours, 640x480 on black."""
+class QuickBase(SwitcherBase):
     START = "waitall\npress A\nwait\npress A\ningame sleep 400\n"  # the first game of the first system, its picture up
     COMBO = "ingame down F\ningame down SELECT\ningame up SELECT\ningame up F\n"
     VIEW = START + COMBO + "ingame waitswitcher\n"
@@ -4448,6 +4454,11 @@ class TestQuickSwitch(SwitcherBase):
 
     def runs(self, out):
         return re.findall(r"game_launch system=GBA .*rom=(.*?\.gba)", out)
+
+
+class TestQuickSwitch(QuickBase):
+    """Recent games in a game (Menu+Select, main.c quick_*): the paused game (SIGSTOP) under the menu's picture. The
+    stand-in display (display_fake.c) makes the game's frame: a ramp of colours, 640x480 on black."""
 
     def test_back_into_the_same_game(self):
         """Menu+Select pauses the game and opens Recent games on it; B, Menu alone, Menu+Select again and A on it go back:
@@ -9002,6 +9013,103 @@ class TestVolumeRepeat(Base):
         self.assertEqual(first, [280])
         self.assertTrue(steps and all(n == (28 if after > 1200 else 70) for after, n in steps), steps)
         self.assertEqual(setting_value(self.games, "volume"), min(20, 1 + len(steps)))
+
+
+class TestDpadStick(QuickBase):
+    """D-pad as stick (F+A, main.c dpad_*): what the menu writes for the kernel, here a file. 708 is F's code, the
+    button that gives the D-pad back."""
+    ON = "ingame down F\ningame down A\ningame up A\ningame up F\n"
+
+    def setUp(self):
+        super().setUp()
+        self.stick = os.path.join(self.tmp, "stick")
+        touch(self.stick, b"0\n")
+
+    def play(self, system, keys, env=None, sticks=0, end=QuickBase.END):
+        """One game of the system, these keys in it. What was written, as (code, why)."""
+        shutil.rmtree(os.path.join(self.games, "Roms"))
+        touch(os.path.join(self.games, "Roms", system, "Game." + SYSTEMS[system]), b"rom")
+        facts = os.path.join(self.tmp, "facts")
+        touch(facts, f"PP_CAP_STICKS='{sticks}'\n".encode())
+        e = {"PP_DPAD_STICK": self.stick, "PP_DEVICE_FACTS": facts, "pp_testlog": "1"}
+        e.update(env or {})
+        self.out = self.quick(self.START + keys + end, env=e)
+        with open(self.stick) as fh:
+            self.left = fh.read()
+        self.assertNotIn(" ok=0", "".join(re.findall(r"dpad_stick .*", self.out)))
+        return [(int(c), w) for c, w in re.findall(r"dpad_stick on=\d code=(\d+) why=(\S+)", self.out)]
+
+    def test_on_and_off_in_a_system_whose_games_read_a_stick(self):
+        for system in ("DC", "PSP", "PS"):
+            self.assertEqual(self.play(system, self.ON + self.ON + self.ON),
+                             [(0, "launch"), (708, "hotkey"), (0, "hotkey"), (708, "hotkey"), (0, "game_ended")], system)
+            self.assertEqual(self.left, "0\n")
+
+    def test_in_no_other_system(self):
+        for system in ("GBA", "SNES", "MD"):
+            self.assertEqual(self.play(system, self.ON), [(0, "launch")], system)
+
+    def test_nintendo_64_starts_with_it_on_without_a_stick(self):
+        self.assertEqual(self.play("N64", self.ON), [(708, "launch"), (0, "hotkey")])
+        self.assertEqual(self.play("N64", ""), [(708, "launch"), (0, "game_ended")])
+        self.assertEqual(self.play("N64", self.ON, sticks=1), [(0, "launch"), (708, "hotkey"), (0, "game_ended")])
+
+    def test_only_with_the_hotkey_button_held_first(self):
+        self.assertEqual(self.play("DC", self.press("A", "F", "A") + self.keys("A", "F")), [(0, "launch")])
+
+    def test_off_when_the_game_crashes_or_is_killed(self):
+        self.assertEqual(self.play("N64", "", env={"FAKE_RA_MODE": "crash"}, end="waitlog menu_back\nquit\n"),
+                         [(708, "launch"), (0, "game_ended")])
+        self.assertIn("game_exit rc=139", self.out)
+        self.assertEqual(self.left, "0\n")
+
+    def test_off_under_recent_games_and_back_with_the_game(self):
+        view = self.COMBO + "ingame waitswitcher\n"
+        back = self.press("B") + "ingame waitlog quick_close\n"
+        self.assertEqual(self.play("DC", self.ON + view + "ingame down DOWN\ningame up DOWN\n" + back),
+                         [(0, "launch"), (708, "hotkey"), (0, "recent_games"), (708, "back"), (0, "game_ended")])
+        self.assertEqual(self.play("DC", view + back), [(0, "launch")])
+        # The game quit from there: nothing is turned on for it again.
+        self.assertEqual(self.play("DC", self.ON + view + self.keys("F", "START"), end="waitlog menu_back\nquit\n"),
+                         [(0, "launch"), (708, "hotkey"), (0, "recent_games"), (0, "game_ended")])
+
+    def test_kept_over_a_sleep(self):
+        self.assertEqual(self.play("DC", self.ON + self.press("POWER") + "ingame waitlog game_wake\ningame sleep 900\n" + self.ON,
+                                   env={"PP_FAKE_SLEEP": "1", "FAKE_RA_WAIT": "150"}),
+                         [(0, "launch"), (708, "hotkey"), (0, "hotkey")])
+        self.assertIn("game_wake slept=1", self.out)
+
+    def test_another_hotkey_and_none(self):
+        saved = os.path.join(self.games, "PaperPlane", "retroarch.cfg")
+        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
+        touch(saved, b'input_dpad_stick_btn = "0"\n')  # B
+        self.assertEqual(self.play("DC", self.ON + self.keys("F", "B"), env=env),
+                         [(0, "launch"), (708, "hotkey"), (0, "game_ended")])
+        self.assertIn("input_hotkey_block_delay", read_cfg(runtime))
+        touch(saved, b'input_enable_hotkey_btn = "12"\ninput_switch_game_btn = "nul"\n')  # Select
+        self.assertEqual(self.play("DC", self.keys("SELECT", "A"), env=env),
+                         [(0, "launch"), (704, "hotkey"), (0, "game_ended")])
+        # Without its own button, or with a direction as the hotkey button, which the stick would take.
+        touch(saved, b'input_dpad_stick_btn = "nul"\n')
+        self.assertEqual(self.play("N64", self.ON, env=env), [(708, "launch"), (0, "game_ended")])
+        touch(saved, b'input_enable_hotkey_btn = "nul"\n')
+        self.assertEqual(self.play("N64", self.ON, env=env), [(1, "launch"), (0, "game_ended")])
+        touch(saved, b'input_enable_hotkey_btn = "8"\n')
+        self.assertEqual(self.play("N64", self.keys("UP", "A"), env=env), [(0, "launch")])
+
+    def test_with_game_switcher_off(self):
+        settings_file(self.games, "game_switcher=off\n")
+        self.assertEqual(self.play("DC", self.ON), [(0, "launch"), (708, "hotkey"), (0, "game_ended")])
+
+    def test_a_kernel_without_it(self):
+        os.remove(self.stick)
+        r = self.quick(self.START + self.ON + self.END, env={"PP_DPAD_STICK": self.stick + "/none", "pp_testlog": "1"})
+        self.assertEqual(re.findall(r"dpad_stick .*", r), ["dpad_stick on=0 code=0 why=launch ok=0"])
+
+    def test_a_plain_boot_logs_nothing(self):
+        self.assertEqual(self.play("DC", self.ON, env={"pp_testlog": "0"}), [])
+        self.assertEqual(self.left, "0\n")
 
 
 class TestLostRelease(Base):

@@ -14,7 +14,8 @@ static const char ROOT[] =
 	"input_enable_hotkey_btn = \"10\"\ninput_hold_fast_forward_btn = \"5\"\ninput_toggle_fast_forward_btn = \"4\"\n"
 	"input_save_state_btn = \"6\"\ninput_load_state_btn = \"7\"\ninput_state_slot_decrease_btn = \"13\"\n"
 	"input_state_slot_increase_btn = \"14\"\ninput_fps_toggle_btn = \"2\"\ninput_screenshot_btn = \"nul\"\n"
-	"input_menu_toggle_btn = \"3\"\ninput_exit_emulator_btn = \"9\"\ninput_switch_game_btn = \"8\"\n";
+	"input_menu_toggle_btn = \"3\"\ninput_exit_emulator_btn = \"9\"\ninput_switch_game_btn = \"8\"\n"
+	"input_dpad_stick_btn = \"1\"\n";
 
 static int no_r2(int btn) { return btn != B_R2; }
 static void test_hotkeys_ppsspp(void);
@@ -45,6 +46,7 @@ void test_hotkeys(void)
 	CHECK_EQ(s.value[PP_HK_MENU], B_X);
 	CHECK_EQ(s.value[PP_HK_QUIT], B_START);
 	CHECK_EQ(s.value[PP_HK_SWITCH], B_SELECT);
+	CHECK_EQ(s.value[PP_HK_DPAD], B_A);
 	CHECK_EQ(s.locked, 0);
 	CHECK_EQ(memcmp(s.value, s.dflt, sizeof s.value), 0);
 	CHECK_STR(pp_hk_value_name(B_L2), "L2");
@@ -75,6 +77,7 @@ void test_hotkeys(void)
 	struct pp_hk_set u;
 	pp_hk_usual(&u);
 	CHECK(pp_hk_usable(&u, PP_HK_SWITCH) && u.value[PP_HK_SWITCH] == B_SELECT && u.value[PP_HK_HOTKEY] == B_F);
+	CHECK(pp_hk_usable(&u, PP_HK_DPAD) && u.value[PP_HK_DPAD] == B_A);
 	u.value[PP_HK_SAVE] = B_SELECT;
 	CHECK(!pp_hk_usable(&u, PP_HK_SWITCH));
 	u.value[PP_HK_SAVE] = B_F;
@@ -129,6 +132,8 @@ void test_hotkeys(void)
 	CHECK_STR(pp_hk_key(PP_HK_SLOT_MINUS), "state_slot_decrease");
 	CHECK_STR(pp_hk_label(PP_HK_SWITCH), "Switch game");
 	CHECK_STR(pp_hk_key(PP_HK_SWITCH), "switch_game");
+	CHECK_STR(pp_hk_label(PP_HK_DPAD), "D-pad as stick");
+	CHECK_STR(pp_hk_key(PP_HK_DPAD), "dpad_stick");
 	test_hotkeys_ppsspp();
 }
 
@@ -145,6 +150,7 @@ static void test_hotkeys_ppsspp(void)
 	CHECK_STR(pp_hk_ppsspp_action(PP_HK_FF_TOGGLE), "SpeedToggle");
 	CHECK(pp_hk_ppsspp_action(PP_HK_FPS) == NULL);    /* PPSSPP has no FPS toggle */
 	CHECK(pp_hk_ppsspp_action(PP_HK_SWITCH) == NULL); /* the menu's own */
+	CHECK(pp_hk_ppsspp_action(PP_HK_DPAD) == NULL);
 	CHECK(pp_hk_ppsspp_action(PP_HK_HOTKEY) == NULL); /* the combinations have it */
 	CHECK_EQ(pp_hk_ppsspp_code(B_A), 189);
 	CHECK_EQ(pp_hk_ppsspp_code(B_X), 191);

@@ -14,9 +14,9 @@
  * pure; pp_hk_load and pp_hk_store do the I/O, one at a time (a lock: the worker syncs after a game). Standalone
  * PPSSPP's controls.ini has the same hotkeys (below).
  *
- * Switch game is the menu's own (main.c quick_*: Recent games over the game), its line input_switch_game_btn in the
- * same files, so that no two hotkeys share a button and one reset puts all back. RetroArch has no such setting: it
- * does nothing with the line and keeps it in its saves. */
+ * Switch game (main.c quick_*: Recent games over the game) and D-pad as stick (main.c dpad_*) are the menu's own, their
+ * lines input_switch_game_btn and input_dpad_stick_btn in the same files, so that no two hotkeys share a button and one
+ * reset puts all back. RetroArch has no such settings: it does nothing with the lines and keeps them in its saves. */
 #ifndef PP_HOTKEYS_H
 #define PP_HOTKEYS_H
 
@@ -27,7 +27,7 @@
 /* Settings > Hotkeys' rows, in order: the hotkey button, then the actions. */
 enum pp_hk {
 	PP_HK_HOTKEY, PP_HK_FF_HOLD, PP_HK_FF_TOGGLE, PP_HK_SAVE, PP_HK_LOAD, PP_HK_SLOT_MINUS, PP_HK_SLOT_PLUS, PP_HK_FPS,
-	PP_HK_SCREENSHOT, PP_HK_MENU, PP_HK_QUIT, PP_HK_SWITCH,
+	PP_HK_SCREENSHOT, PP_HK_MENU, PP_HK_QUIT, PP_HK_SWITCH, PP_HK_DPAD,
 	PP_HK_COUNT
 };
 /* A value: a button (enum pp_btn, B_L3 and B_R3 included), or one of these. */
@@ -78,7 +78,8 @@ int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned
  * combination of the device's pad, "10-<hotkey's code>:10-<button's code>" (PPSSPP's codes for SDL's buttons, its
  * axis numbers for L2 and R2; with no hotkey button, the button alone, as RetroArch's hotkeys then are). Fast forward
  * (toggle) is PPSSPP's SpeedToggle (its alternative speed, unlimited unless set), RetroArch menu its pause menu; Show
- * FPS and Switch game have none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
+ * FPS, Switch game and D-pad as stick have none (PPSSPP has no such action), nor does the hotkey button (only the
+ * combinations have it). The file is the
  * menu's to create: the PSP's buttons by their places, the left stick the analog stick, on a device with a right
  * stick that stick PPSSPP's second stick (games patched for one: the camera), then the hotkeys. The menu keeps the two
  * in step: a change on the Hotkeys tab goes to both; RetroArch's values go to PPSSPP's file when the tab is entered

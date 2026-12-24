@@ -1767,24 +1767,73 @@ static void hiscore_file(const char *system_dir)
  * (and the saved and protected settings) and before GAMES/PaperPlane/retroarch-append.cfg.
  * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
 #define RUNTIME_CFG_MAX 4096
-/* Switch game's keys in a game (quick_*, below; hotkeys.h), looked at once a launch, three small files: the hotkey
- * button held, then Switch game's button (Menu+Select unless changed, and when the files cannot be read). -1 when it has
- * none (pp_hk_usable). Else 0, or 1 when the hotkey button is Menu, which no game uses. Quit game's button works in the
- * view too (BTN_NONE_: it has none). */
+/* The menu's own hotkeys in a game (hotkeys.h), looked at once a launch, three small files: the hotkey button held, then
+ * the hotkey's button (Menu+Select and Menu+A unless changed, and when the files cannot be read).
+ * g_keys_menu: the hotkey button is Menu, which no game uses. */
+static int g_keys_menu;
+static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
+
+/* Switch game's (quick_*, below). g_quick_keys 0: it has none (pp_hk_usable). Quit game's button works in the view too
+ * (BTN_NONE_: it has none). */
 static int g_quick_keys;
 static enum pp_btn g_quick_hold, g_quick_btn, g_quick_quit;
-static int hk_has(int b) { return pp_input_has((enum pp_btn)b); }
-static int quick_keys_look(void)
+
+/* D-pad as stick: PaperPlane's kernel (packages/linux/patches/0007) turns the device's own D-pad into its left stick for
+ * whatever reads the gamepad; the menu only switches it, and turns it off when the game ends. */
+static struct {
+	int armed;             /* the hotkey works in this game */
+	enum pp_btn hold, btn;
+	int code;              /* written for on: the key code of the button that gives the D-pad back while held */
+	int on;                /* as the player has it; the kernel has it off under Recent games */
+} g_dpad;
+
+#define DPAD_ALWAYS 1 /* for code: KEY_ESC, which no gamepad has */
+
+static int dpad_write(int on, const char *why)
+{
+	char text[16];
+	const int code = on ? g_dpad.code : 0, n = snprintf(text, sizeof text, "%d\n", code);
+	const int fd = open(pp_env("PP_DPAD_STICK", "/sys/module/pp_dpad/parameters/stick"), O_WRONLY | O_TRUNC | O_CLOEXEC);
+	const int ok = fd >= 0 && write(fd, text, (size_t)n) == n;
+	if (fd >= 0) close(fd);
+	if (pp_testlog) pp_log_event("dpad_stick", "on=%d code=%d why=%s ok=%d", on, code, why, ok);
+	return ok ? 0 : -1;
+}
+
+static void dpad_look(const struct pp_hk_set *s, const struct pp_system *sys)
+{
+	const int hold = s->value[PP_HK_HOTKEY];
+	if (hold == B_UP || hold == B_DOWN || hold == B_LEFT || hold == B_RIGHT) return; /* it would go with the D-pad */
+	g_dpad.armed = pp_hk_usable(s, PP_HK_DPAD);
+	g_dpad.hold = (enum pp_btn)hold;
+	g_dpad.btn = (enum pp_btn)s->value[PP_HK_DPAD];
+	g_dpad.code = hold >= 0 ? pp_input_code((enum pp_btn)hold) : 0;
+	if (!g_dpad.code) g_dpad.code = DPAD_ALWAYS;
+	g_dpad.on = (sys->flags & PP_SYS_F_STICK_ON) && pp_cap.sticks == 0;
+}
+
+static void game_keys_look(const struct pp_system *sys)
 {
 	static struct pp_hk_set s;
 	static struct pp_hk_pad pad;
-	const int read = pp_hk_load(&s, &pad, hk_has) == 0;
-	if (!read) pp_hk_usual(&s);
-	if (!pp_hk_usable(&s, PP_HK_SWITCH)) return -1;
-	g_quick_hold = (enum pp_btn)s.value[PP_HK_HOTKEY];
-	g_quick_btn = (enum pp_btn)s.value[PP_HK_SWITCH];
-	g_quick_quit = s.value[PP_HK_QUIT] >= 0 ? (enum pp_btn)s.value[PP_HK_QUIT] : BTN_NONE_;
-	return read && g_quick_hold == B_F;
+	const int quick = sys && !(sys->flags & PP_SYS_F_PORTS) && g_set.game_switcher;
+	const int stick = sys && (sys->flags & PP_SYS_F_STICK);
+	g_keys_menu = g_quick_keys = 0;
+	memset(&g_dpad, 0, sizeof g_dpad);
+	if (quick || stick) {
+		const int read = pp_hk_load(&s, &pad, hk_has) == 0;
+		if (!read) pp_hk_usual(&s);
+		g_keys_menu = read && s.value[PP_HK_HOTKEY] == B_F;
+	}
+	if (quick && pp_hk_usable(&s, PP_HK_SWITCH)) {
+		g_quick_keys = 1;
+		g_quick_hold = (enum pp_btn)s.value[PP_HK_HOTKEY];
+		g_quick_btn = (enum pp_btn)s.value[PP_HK_SWITCH];
+		g_quick_quit = s.value[PP_HK_QUIT] >= 0 ? (enum pp_btn)s.value[PP_HK_QUIT] : BTN_NONE_;
+	}
+	if (stick) dpad_look(&s, sys);
+	/* Written for every game: a menu that died in one has left it as it was. */
+	if (dpad_write(g_dpad.on, "launch") < 0) g_dpad.armed = g_dpad.on = 0;
 }
 
 /* This launch shares player 1 between the device's gamepad and the first Bluetooth controller (write_runtime_cfg, on
@@ -1871,8 +1920,8 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	if (g_tv && pp_testlog && sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "fps_show = \"true\"\nvideo_font_enable = \"true\"\n");
 	/* Menu held keeps the game's buttons from the game at once, not after RetroArch's 5 frames (its default, for a hotkey
-	 * button that is a game's too): Menu+Select (Switch game) is no Select in the game. */
-	if (g_quick_keys > 0 && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "input_hotkey_block_delay = \"0\"\n");
+	 * button that is a game's too): the menu's own hotkeys, Menu+Select and Menu+A, are no Select or A in the game. */
+	if (g_keys_menu && (g_quick_keys || g_dpad.armed) && n < (int)sizeof text) n += snprintf(text + n, sizeof text - (size_t)n, "input_hotkey_block_delay = \"0\"\n");
 	if (n < (int)sizeof text) { /* RetroAchievements: the account and its mode (cheevos.h), run_game's pp_chv_game_prepare */
 		int k = pp_chv_game_cfg(text + n, sizeof text - (size_t)n);
 		n = k < 0 ? (int)sizeof text : n + k;
@@ -2525,10 +2574,10 @@ static void take_wifi(void);
  * save); then the other one starts as from the menu's Recent games, its zoom going on meanwhile (g_next). Quit game's
  * hotkey ends the game the same way, and then the menu shows.
  *
- * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for the
- * hotkey button and Switch game's alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
+ * Nothing of it runs until the keys come: while a game plays the menu sleeps in poll, and the joypads wake it for its
+ * hotkeys alone (input.h pp_input_game_watch). Not for a port or RetroArch's own menu (nothing of them can be saved
  * or resumed), with "Game switcher" off, before the game's picture is up, without KMS or a free plane, nor where one of
- * the other hotkeys has one of the two buttons (quick_keys_look).
+ * the other hotkeys has one of the two buttons (game_keys_look).
  *
  * The menu makes no sound here: the game keeps the sound card, and a paused one may hold the mixer's lock. */
 enum quick_view { QV_NONE, QV_OPEN, QV_BACK /* zooming back into the game */, QV_LEAVE /* it saves and quits */ };
@@ -2556,13 +2605,31 @@ static int g_sw_carried;
 
 static int quick_paused(void) { return g_quick.view == QV_OPEN || g_quick.view == QV_BACK; }
 
-static void quick_watch(int on) { pp_input_game_watch(on ? g_quick_hold : BTN_NONE_, on ? g_quick_btn : BTN_NONE_); }
+/* The joypads' buttons that reach the menu while the game has them (input.h): its hotkeys' alone. */
+static void game_watch(int on)
+{
+	const int q = on && g_quick.armed, d = on && g_dpad.armed;
+	pp_input_game_watch(q ? g_quick_hold : d ? g_dpad.hold : BTN_NONE_, q ? g_quick_btn : BTN_NONE_, d ? g_dpad.btn : BTN_NONE_);
+}
 
 static void quick_arm(int on)
 {
 	memset(&g_quick, 0, sizeof g_quick);
 	g_quick.armed = on;
-	quick_watch(on);
+}
+
+static void dpad_event(enum pp_btn b, int pressed)
+{
+	if (!g_dpad.armed || g_quick.view || !pressed || b != g_dpad.btn || !pp_input_is_held(g_dpad.hold)) return;
+	g_dpad.on = !g_dpad.on;
+	dpad_write(g_dpad.on, "hotkey");
+}
+
+/* The game has ended, however it did. */
+static void dpad_game_over(void)
+{
+	if (g_dpad.on) dpad_write(0, "game_ended");
+	g_dpad.on = 0;
 }
 
 /* The game's own entry on Recent games, from before it started; NULL when it has none. */
@@ -2608,6 +2675,8 @@ static void quick_rest(void)
 	g_osd_until = 0;
 	free((void *)g_quick.pic.px);
 	quick_arm(1);
+	game_watch(1);
+	if (g_dpad.on) dpad_write(1, "back"); /* after the grab's end: the game sees the change */
 }
 
 static void quick_open(pid_t pid, const uint64_t *kill_at)
@@ -2667,7 +2736,8 @@ static void quick_open(pid_t pid, const uint64_t *kill_at)
 	pp_sw_exit_start(); /* its clock from here */
 	g_next_frame_us = 0;
 	g_quick.view = QV_OPEN;
-	quick_watch(0);
+	game_watch(0);
+	if (g_dpad.on) dpad_write(0, "recent_games");
 	pp_status_pause(0); /* the battery and Wi-Fi as they are now */
 	pp_log_event("quick_open", "ok=1 stop_us=%llu take_us=%llu draw_us=%llu cover_us=%llu frame=%dx%d %s",
 	             (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t1), (unsigned long long)(t3 - t2),
@@ -3129,7 +3199,7 @@ static void run_game(const struct pp_launch_req *req)
 	g_vsync_in_game = 1;
 	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
 	if (!port) pp_chv_game_prepare(req ? req->sys : NULL, sa);
-	g_quick_keys = req && !port && g_set.game_switcher ? quick_keys_look() : -1;
+	game_keys_look(req ? req->sys : NULL);
 	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
@@ -3197,14 +3267,15 @@ static void run_game(const struct pp_launch_req *req)
 	if (!g_sw_exit || pid <= 0) switcher_exit_end("no_game");
 	else if (!carried) pp_sw_exit_start();
 	g_game_group = own && pid > 0 ? pid : 0;
-	const int quick = pid > 0 && g_quick_keys >= 0 && pp_display_is_kms(g_display);
-	quick_arm(quick);
+	quick_arm(pid > 0 && g_quick_keys && pp_display_is_kms(g_display));
+	const int hotkeys = g_quick.armed || g_dpad.armed;
+	if (hotkeys) game_watch(1);
 
 	int status = 0, reaped = pid < 0;
 	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
-	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !quick);
+	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
 	game_repeat_stop();
 	g_game_loop = 1;
 	while (!reaped) {
@@ -3246,6 +3317,7 @@ static void run_game(const struct pp_launch_req *req)
 			while (pp_fake_ingame(&fb, &fp)) {
 				if (vol_key(fb)) game_volume_key(fb, fp);
 				if (fb == B_POWER) game_power(fp, pid, &power_down_at, &kill_at);
+				dpad_event(fb, fp);
 				quick_event(fb, fp, pid, &kill_at);
 			}
 			const char *snap = pp_fake_ingame_snap();
@@ -3289,11 +3361,12 @@ static void run_game(const struct pp_launch_req *req)
 			for (int k = 0; k < got; k++) {
 				if (vol_key(ev[k].btn)) game_volume_key(ev[k].btn, ev[k].pressed);
 				if (ev[k].btn == B_POWER) game_power(ev[k].pressed, pid, &power_down_at, &kill_at);
+				dpad_event(ev[k].btn, ev[k].pressed);
 				quick_event(ev[k].btn, ev[k].pressed, pid, &kill_at);
 			}
 			if (pfd[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(pfd[i].fd); ended = 1; }
 		}
-		if (ended || quick) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !quick); /* a removed node (input.h pp_input_ended), or a controller's new one */
+		if (ended || hotkeys) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys); /* a removed node (input.h pp_input_ended), or a controller's new one */
 		{
 			/* The lid (PP_CAP_LID): its events came with the keys, a close sleeps as a Power tap. */
 			if (pp_cap.lid) game_lid_tick(pid, &power_down_at, &kill_at);
@@ -3347,7 +3420,9 @@ static void run_game(const struct pp_launch_req *req)
 	}
 	if (g_next.set && (g_got_term || g_poweroff_after_game)) quick_next_drop("stop");
 	int next = g_next.set; /* left for another game: its zoom or fade goes on through all that follows */
+	dpad_game_over();
 	quick_game_over();
+	if (hotkeys) game_watch(0);
 	if (!next) switcher_exit_end("ended");
 	g_up_watch = 0;
 	g_vsync_in_game = 0;

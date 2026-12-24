@@ -606,7 +606,7 @@ class TestAutoconfig(unittest.TestCase):
         # whose hotkeys are retroarch.cfg's (a bind there wins over a profile's), also with a controller sharing
         # player 1 (bt.h PP_BT_PORT_MAP).
         self.assertEqual(ours, {k.replace("input_player1_", "input_"): v for k, v in h7.items()
-                                if k.startswith("input_player1_") and k.endswith("_btn")})
+                                if k.startswith("input_player1_") and k.endswith(("_btn", "_axis"))})
 
     def test_the_rg40xxh_profile_is_its_retroarch_cfgs_player_1(self):
         """The RG40XXH's gamepad ("H700 Gamepad", ROCKNIX's joypad driver): its profile has player 1's buttons and the
@@ -637,9 +637,9 @@ class TestAutoconfig(unittest.TestCase):
         self.assertEqual({k: v for k, v in h7.items() if k.endswith("_axis")},
                          {f"input_player1_{s}_{d}_axis": f"{'+' if d == 'plus' else '-'}{i}"
                           for i, s in enumerate(("l_x", "l_y", "r_x", "r_y")) for d in ("plus", "minus")})
-        # Everything else as the RG SP's: only the D-pad's numbers differ, L3, R3 and the axes are added.
+        # Everything else as the RG SP's: only the D-pad's numbers differ, L3, R3 and the right stick are added.
         sp = cfg(RA_CFG)
-        axes = {k for k in h7 if k.endswith("_axis")}
+        axes = {k for k in h7 if k.startswith("input_player1_r_") and k.endswith("_axis")}
         self.assertEqual({k for k in set(h7) | set(sp) if h7.get(k) != sp.get(k)},
                          {f"input_player1_{d}_btn" for d in ("up", "down", "left", "right", "l3", "r3")} | axes |
                          {"input_state_slot_decrease_btn", "input_state_slot_increase_btn"})  # Menu+Left/Right: its D-pad
@@ -737,9 +737,9 @@ class TestRetroArchSettings(unittest.TestCase):
     def test_the_same_keys_as_the_v4_and_these_values_differ(self):
         v4 = cfg(os.path.join(V4_OVERLAY, "frontend", "paperplane", "retroarch.cfg"))
         h7 = cfg(RA_CFG)
-        # No L3, R3 and no stick axes here: the RG SP and RG34XX have no sticks (the rk3326 file binds
-        # the R36S's axes since menu 998c6e7).
-        axes = {"input_player1_%s_%s_axis" % (s, d) for s in ("l_x", "l_y", "r_x", "r_y") for d in ("plus", "minus")}
+        # No L3, R3 and no right stick here: the RG SP and RG34XX have no sticks, only their D-pad as the left one (the
+        # rk3326 file binds the R36S's two).
+        axes = {"input_player1_%s_%s_axis" % (s, d) for s in ("r_x", "r_y") for d in ("plus", "minus")}
         self.assertEqual(set(v4) - set(h7), {"input_player1_l3_btn", "input_player1_r3_btn"} | axes)
         # The Bluetooth controllers' profiles (TestAutoconfig).
         self.assertEqual(set(h7) - set(v4), {"joypad_autoconfig_dir", "notification_show_autoconfig"})
@@ -782,7 +782,7 @@ class TestRetroArchSettings(unittest.TestCase):
                 "input_menu_toggle_btn": "B_X", "input_save_state_btn": "B_L2", "input_load_state_btn": "B_R2",
                 "input_hold_fast_forward_btn": "B_R1", "input_toggle_fast_forward_btn": "B_L1",
                 "input_state_slot_decrease_btn": "B_LEFT", "input_state_slot_increase_btn": "B_RIGHT",
-                "input_fps_toggle_btn": "B_Y", "input_switch_game_btn": "B_SELECT"}
+                "input_fps_toggle_btn": "B_Y", "input_switch_game_btn": "B_SELECT", "input_dpad_stick_btn": "B_A"}
         for key, btn in want.items():
             self.assertEqual(h7[key], str(number[btn]), key)
         # The printed X sends 308 and Y 307: X is button 3, Y button 2.

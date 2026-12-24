@@ -1729,6 +1729,10 @@ msgid "Switch game"
 msgstr ""
 
 #: src/features/hotkeys.c
+msgid "D-pad as stick"
+msgstr ""
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr ""
 

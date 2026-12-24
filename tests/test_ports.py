@@ -197,6 +197,20 @@ class TestPortLaunch(Ports):
         self.assertEqual([e for e in env if e.startswith("LD_LIBRARY_PATH=")],
                          ["LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/ports:/opt/x:/opt/y"])
 
+    def test_the_d_pad_as_a_stick_in_a_port(self):
+        """Menu+A (main.c dpad_*), which a port has though Switch game's keys do nothing in one; off when the port ends."""
+        self.port("Game.sh", "[ -z \"$PP_FAKE_GAME_UP\" ] || echo up > \"$PP_FAKE_GAME_UP\"\nsleep 1\n")
+        stick = os.path.join(self.tmp, "stick")
+        write(stick, "0\n")
+        keys = "".join(f"ingame down F\ningame down {b}\ningame up {b}\ningame up F\n" for b in ("A", "SELECT"))
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\n" + keys + "waitlog menu_back\nquit\n",
+                    env={"PP_DPAD_STICK": stick, "pp_testlog": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(re.findall(r"dpad_stick (.*)", r.stdout),
+                         ["on=0 code=0 why=launch ok=1", "on=1 code=316 why=hotkey ok=1", "on=0 code=0 why=game_ended ok=1"])
+        self.assertEqual(read(stick), "0\n")
+        self.assertNotIn("quick_open", r.stdout)
+
     def test_the_links_and_modules_once_a_boot(self):
         self.port("Game.sh", "exit 0\n")
         r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nwait\npress A\nwaitlog menu_back\nquit\n")

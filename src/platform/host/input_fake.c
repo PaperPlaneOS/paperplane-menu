@@ -705,7 +705,7 @@ int pp_input_open(void)
 int pp_input_fds(int *out, int max, int while_game) { (void)out; (void)max; (void)while_game; return 0; }
 int pp_input_read(int fd, struct pp_key_event *out, int max) { (void)fd; (void)out; (void)max; return 0; }
 void pp_input_ended(int fd) { (void)fd; }
-void pp_input_game_watch(enum pp_btn hold, enum pp_btn press) { (void)hold; (void)press; }
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press, enum pp_btn own_press) { (void)hold; (void)press; (void)own_press; }
 int pp_input_grab(int on)
 {
 	static int held;

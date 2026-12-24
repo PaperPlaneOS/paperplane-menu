@@ -21,7 +21,10 @@ struct pp_system {
 	 * then be taken for Bios/DC.
 	 * PP_SYS_F_SLOW_START: its games take a second or more to start (Nintendo 64, Dreamcast, PSP, Arcade, Neo Geo): the launch's Starting
 	 * screen fades in with the fade to black, not a second after the key (main.c run_game). A row without any has 0.
-	 * PP_SYS_F_NO_CHEEVOS: its core has no RetroAchievements (src/features/cheevos.h). */
+	 * PP_SYS_F_NO_CHEEVOS: its core has no RetroAchievements (src/features/cheevos.h).
+	 * PP_SYS_F_STICK: its games may read a left stick, so the D-pad can be one (main.c dpad_*); in any other system the
+	 * hotkey does nothing, or a slip would leave a game without its D-pad.
+	 * PP_SYS_F_STICK_ON: they need it: on from the start where the device has no stick. */
 	unsigned flags;
 };
 #define PP_SYS_F_PORTS 1u
@@ -30,6 +33,8 @@ struct pp_system {
 #define PP_SYS_F_BIOS_FOLDER 8u
 #define PP_SYS_F_SLOW_START 16u
 #define PP_SYS_F_NO_CHEEVOS 32u
+#define PP_SYS_F_STICK 64u
+#define PP_SYS_F_STICK_ON 128u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<folder>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's

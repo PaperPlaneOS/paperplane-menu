@@ -18,12 +18,12 @@
 static const char *const g_labels[PP_HK_COUNT] = {
 	N_("Hotkey button"), N_("Fast forward (hold)"), N_("Fast forward (toggle)"), N_("Save state"), N_("Load state"),
 	N_("State slot -"), N_("State slot +"), N_("Show FPS"), N_("Screenshot"), N_("RetroArch menu"), N_("Quit game"),
-	N_("Switch game"),
+	N_("Switch game"), N_("D-pad as stick"),
 };
 static const char *const g_keys[PP_HK_COUNT] = {
 	"enable_hotkey", "hold_fast_forward", "toggle_fast_forward", "save_state", "load_state", "state_slot_decrease",
 	"state_slot_increase", "fps_toggle", "screenshot", "menu_toggle", "exit_emulator",
-	"switch_game",
+	"switch_game", "dpad_stick",
 };
 
 const char *pp_hk_label(enum pp_hk hk) { return hk < PP_HK_COUNT ? pp_tr(g_labels[hk]) : ""; }
@@ -205,11 +205,11 @@ int pp_hk_usable(const struct pp_hk_set *s, enum pp_hk hk)
 }
 
 /* Menu or F with Start quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot, Y the
- * FPS, Select the switch. */
+ * FPS, Select the switch, A the D-pad as stick. */
 void pp_hk_usual(struct pp_hk_set *s)
 {
 	static const int usual[PP_HK_COUNT] = {
-		B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START, B_SELECT,
+		B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START, B_SELECT, B_A,
 	};
 	memset(s, 0, sizeof *s);
 	memcpy(s->value, usual, sizeof usual);
@@ -375,7 +375,7 @@ static const struct { int btn, code; } g_pp_codes[] = {
 #define N_PP_CODES (sizeof g_pp_codes / sizeof g_pp_codes[0])
 static const char *const g_pp_actions[PP_HK_COUNT] = {
 	NULL, "Fast-forward", "SpeedToggle", "Save State", "Load State", "Previous Slot", "Next Slot", NULL, "Screenshot",
-	"Pause", "Exit App", NULL,
+	"Pause", "Exit App", NULL, NULL,
 };
 /* The PSP's buttons in their places (the device's A is the PSP's Circle), the left stick the analog stick. */
 static const char PP_BASE[] =

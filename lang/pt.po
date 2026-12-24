@@ -1651,6 +1651,10 @@ msgid "Switch game"
 msgstr "Trocar de jogo"
 
 #: src/features/hotkeys.c
+msgid "D-pad as stick"
+msgstr "D-pad como analógico"
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr "Cima"
 

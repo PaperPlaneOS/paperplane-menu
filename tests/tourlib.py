@@ -628,7 +628,7 @@ def all_systems(c):
 HOLD_POWER = "down POWER\nsleep 1100\nup POWER\n"
 # Settings > Hotkeys' rows (src/features/hotkeys.h), then Reset to defaults.
 HOTKEY_ROWS = ["hk_hotkey", "hk_ff_hold", "hk_ff_toggle", "hk_save", "hk_load", "hk_slot_minus", "hk_slot_plus", "hk_fps",
-               "hk_screenshot", "hk_menu", "hk_quit", "hk_switch", "hk_reset"]
+               "hk_screenshot", "hk_menu", "hk_quit", "hk_switch", "hk_dpad_stick", "hk_reset"]
 # The systems read, and the status thread's first readings in (waitbattery: the title bar's battery and Wi-Fi icon,
 # the Wi-Fi row, and About's refresh rate, which otherwise come and go with the host's timing).
 OPEN = "waitall\nwaitbattery\n"

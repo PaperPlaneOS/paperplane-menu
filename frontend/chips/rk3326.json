@@ -40,7 +40,7 @@
       ["l3", "14"],
       ["r3", "15"]
     ],
-    "sticks_why": ["# Sticks: joydev axes in ABS_ code order, 0 X and 1 Y left, 2 RX and 3 RY right, + right and", "# down (the R36S's odroidgo3-joypad). The V4's joypad has no axes: these read nothing there."],
+    "sticks_why": ["# Sticks: joydev axes in ABS_ code order, 0 X and 1 Y left, 2 RX and 3 RY right, + right and", "# down (the R36S's odroidgo3-joypad). The V4 has no sticks: 0 and 1 are its D-pad while D-pad as stick", "# (Settings > Hotkeys) is on, 2 and 3 read nothing."],
     "axes": [
       ["l_x_plus", "+0"],
       ["l_x_minus", "-0"],
@@ -54,7 +54,8 @@
     "hotkey_why": [
       "# F is the hotkey. With it held: Start back to the menu, R1 fast forward while held, L1 fast",
       "# forward on or off, L2 save state, R2 load state, Left and Right the state slot, Y the FPS, X RetroArch's",
-      "# menu (RGUI), Select the menu's Switch game (input_switch_game_btn, which RetroArch does nothing with);",
+      "# menu (RGUI), Select and A the menu's Switch game and D-pad as stick (input_switch_game_btn and",
+      "# input_dpad_stick_btn, which RetroArch does nothing with);",
       "# Screenshot has no button. The menu's Settings > Hotkeys changes them in the saved settings",
       "# on GAMES. A device without L2 and R2 (scripts/render_frontend.py): save and load state on R1 and L1, no",
       "# fast forward."
@@ -113,6 +114,7 @@
       "  F+Start back to the menu. F+L2 save state. F+R2 load state.",
       "  F+Select pause and switch between recent games (B goes back to the game).",
       "  F+R1 fast forward (hold). F+L1 fast forward on or off. F+Left/Right state slot.",
+      "  F+A D-pad as left stick, on or off (N64, Dreamcast, PSP, PS1, Ports).",
       "  F+Y FPS on or off. Settings, Hotkeys changes these buttons.",
       "  F+X RetroArch's menu (F+X again, or Resume, to go back to the game). Settings changed",
       "  there are kept only after Main Menu > Configuration File > Save Current Configuration."

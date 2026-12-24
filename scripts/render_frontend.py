@@ -58,15 +58,15 @@ def values(chip, device=None):
 def hotkey_lines(v):
     """RetroArch's hotkeys after the hotkey button, as Settings > Hotkeys shows them (the menu's src/features/hotkeys.h):
     the buttons by name (RetroArch's l and r are L1 and R1). A device without L2 and R2: save and load state on R1 and L1
-    and no fast forward; any button a device does not have: "nul". Switch game is the menu's own: RetroArch does nothing
-    with its line."""
+    and no fast forward; any button a device does not have: "nul". Switch game and D-pad as stick are the menu's own:
+    RetroArch does nothing with their lines."""
     have = {name for name, _ in v.get("buttons", [])}
     shoulders2 = {"l2", "r2"} <= have
     want = [("exit_emulator", "start"), ("hold_fast_forward", "r" if shoulders2 else None),
             ("toggle_fast_forward", "l" if shoulders2 else None), ("save_state", "l2" if shoulders2 else "r"),
             ("load_state", "r2" if shoulders2 else "l"), ("state_slot_decrease", "left"), ("state_slot_increase", "right"),
             ("fps_toggle", "y"), ("screenshot", None), ("menu_toggle", "x"),
-            ("switch_game", "select")]
+            ("switch_game", "select"), ("dpad_stick", "a")]
     return [f'input_{key}_btn = "{v[name + "_btn"] if name in have else "nul"}"' for key, name in want]
 
 

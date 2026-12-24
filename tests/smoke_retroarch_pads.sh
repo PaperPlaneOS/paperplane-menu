@@ -12,8 +12,8 @@
 # the device; Home+Start on the controller); a second controller player 2; the user's remap file still wins; without
 # the variable RetroArch is upstream's (the controller player 2, its Home+Start nothing). Then the RG40XXH's
 # retroarch.cfg with its gamepad, H700 Gamepad: the D-pad after L3 and R3, the hotkeys, and both sticks as the
-# core's analog input. The hotkeys: Settings > Hotkeys' defaults (Menu+L2 save, Menu+R2 load, Menu+Right the slot), and
-# the saved settings the tab writes. Not a timing test.
+# core's analog input; and the D-pad as the left stick on the gamepad without sticks. The hotkeys: Settings > Hotkeys'
+# defaults (Menu+L2 save, Menu+R2 load, Menu+Right the slot), and the saved settings the tab writes. Not a timing test.
 set -u
 CHIP=${CHIP:-h700}
 # need FILE...: the built files this test runs; a missing one stops it at once (tests/suites.json "inputs").
@@ -287,6 +287,31 @@ i=0; while ! ls /mnt/games/States | grep -qx 'test\.state1' && [ $i -lt 200 ]; d
 ls /mnt/games/States | grep -qx 'test\.state1' && ok "RG40XXH: Menu+Right, Menu+L2: slot 1" || bad "RG40XXH: no slot 1 state ($(ls /mnt/games/States))"
 hot 0 10 1; hot 0 9 1
 ended && ok "RG40XXH: Menu+Start ends RetroArch" || { bad "RG40XXH: Menu+Start did nothing"; stop; }
+
+# 10. The D-pad as the left stick on a gamepad without sticks: axes 0 and 1 (the kernel's), at the ends as it sends them,
+#     are the core's left stick; also with settings saved before the pad had axes. Menu+A, which switches it, is no A
+#     in the game (the menu's runtime file: input_hotkey_block_delay).
+printf 'input_player1_l_x_plus_axis = "nul"\ninput_player1_l_x_minus_axis = "nul"\ninput_player1_l_y_plus_axis = "nul"\ninput_player1_l_y_minus_axis = "nul"\n' \
+  > /mnt/games/PaperPlane/retroarch.cfg
+cp $W/runtime $W/runtime.keep
+printf 'input_hotkey_block_delay = "0"\n' >> $W/runtime
+for saved in "" /mnt/games/PaperPlane/retroarch.cfg; do
+  what="D-pad as stick${saved:+, saved settings}"
+  reset_pads; pad 0 gpio-keys-gamepad
+  SAVED=$saved start "dpad-stick${saved:+-saved}"
+  event 0 0 -32767 2
+  waitlog '^STICKS lx=-3[0-9]{4} ly=0 rx=0 ry=0$' 10 && ok "$what: left" || bad "$what: left: $(grep '^STICKS ' $LOG | tail -1)"
+  event 0 0 0 2; event 0 1 32767 2
+  waitlog '^STICKS lx=0 ly=3[0-9]{4} rx=0 ry=0$' 10 && ok "$what: down" || bad "$what: down: $(grep '^STICKS ' $LOG | tail -1)"
+  event 0 1 0 2
+  n=$(grep -c '^PADS ' $LOG); hot 0 10 1; tap 0 1; hot 0 10 0
+  [ "$(grep -c '^PADS ' $LOG)" = "$n" ] && ok "$what: Menu+A is no A in the game" || bad "$what: Menu+A reached the game: $(last)"
+  btn 0 1 1; r=$(last); btn 0 1 0
+  [ "$r" = "p1=$A p2=0" ] && ok "$what: then A alone is ($r)" || bad "$what: A alone: $r"
+  stop
+done
+mv $W/runtime.keep $W/runtime
+rm -f /mnt/games/PaperPlane/retroarch.cfg
 
 [ $fail = 0 ] && echo "ALL OK ($CHIP)" || echo "FAILED ($CHIP)"
 exit $fail
