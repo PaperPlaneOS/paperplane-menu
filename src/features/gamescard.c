@@ -12,7 +12,6 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 /* The host's programs, and any but Linux: the card's folder stands for the mounted card, a link for a bind mount. */
@@ -107,6 +106,7 @@ void pp_gc_volume_read(const unsigned char s[512], struct pp_gc_volume *v)
 	if (!memcmp(s + 3, "EXFAT   ", 8)) {
 		v->fs = GC_FS_EXFAT;
 		v->serial = le32(s + 100);
+		v->bytes = (le32(s + 72) | (unsigned long long)le32(s + 76) << 32) << (s[108] & 15);
 		v->dirty = (le16(s + 106) & 2) != 0;
 		return;
 	}
@@ -118,6 +118,7 @@ void pp_gc_volume_read(const unsigned char s[512], struct pp_gc_volume *v)
 	const int fat32 = !le16(s + 22) && le32(s + 36);
 	v->fs = GC_FS_FAT;
 	v->serial = le32(s + (fat32 ? 67 : 39));
+	v->bytes = (unsigned long long)(le16(s + 19) ? le16(s + 19) : le32(s + 32)) * sector;
 	v->dirty = s[fat32 ? 65 : 37] & 1;
 }
 
@@ -313,7 +314,6 @@ static int bind_folders(const char *root)
 static const char *use(const char *root, const char *dev)
 {
 	const char *why = NULL;
-	struct statvfs sv;
 	if (do_mount(dev, &g.vol, 1) != 0) return errno == ENODEV ? "no_module" : "cannot_mount";
 	if (!has_games_folder(pp_gc_dir())) why = "no_roms";
 	if (!why && g.vol.fs == GC_FS_FAT && g.vol.dirty) {
@@ -323,25 +323,20 @@ static const char *use(const char *root, const char *dev)
 	} else if (!why && do_writable(&g.vol) != 0) {
 		why = errno == EROFS || errno == EACCES ? "read_only" : "cannot_mount";
 	}
-	if (!why && statvfs(pp_gc_dir(), &sv) == 0 && (sv.f_flag & ST_RDONLY)) why = "read_only";
+	if (!why && access(pp_gc_dir(), W_OK) != 0) why = "read_only";
 	if (!why && bind_folders(root) != 0) why = "folders";
 	if (why) do_unmount();
 	return why;
 }
 
+/* No statvfs: the first one on a FAT volume reads its whole FAT. */
 static void report(const char *result, const char *dev, unsigned waited, unsigned long long t0)
 {
 	char line[400], path[300];
-	struct statvfs v;
-	unsigned long long mb = 0, free_mb = 0;
-	if (g.in_use && statvfs(pp_gc_dir(), &v) == 0) {
-		mb = (unsigned long long)v.f_blocks * v.f_frsize >> 20;
-		free_mb = (unsigned long long)v.f_bavail * v.f_frsize >> 20;
-	}
 	const char *base = strrchr(dev, '/');
-	snprintf(line, sizeof line, "result=%s part=%s fs=%s dirty=%d size_mb=%llu free_mb=%llu waited_ms=%u ms=%llu", result,
+	snprintf(line, sizeof line, "result=%s part=%s fs=%s dirty=%d size_mb=%llu waited_ms=%u ms=%llu", result,
 	         base ? base + 1 : dev, g.vol.fs == GC_FS_EXFAT ? "exfat" : g.vol.fs == GC_FS_FAT ? "fat" : "none",
-	         g.vol.dirty, mb, free_mb, waited, (unsigned long long)pp_now_ms() - t0);
+	         g.vol.dirty, g.vol.bytes >> 20, waited, (unsigned long long)pp_now_ms() - t0);
 	pp_log_event("games_card", "%s", line);
 	snprintf(path, sizeof path, "%s/games_card", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 	FILE *f = fopen(path, "we");

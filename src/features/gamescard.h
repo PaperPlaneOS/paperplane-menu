@@ -40,6 +40,7 @@ struct pp_gc_volume {
 	enum pp_gc_fs fs;
 	unsigned serial;
 	int dirty; /* not unmounted cleanly */
+	unsigned long long bytes;
 };
 void pp_gc_volume_read(const unsigned char sector[512], struct pp_gc_volume *v);
 

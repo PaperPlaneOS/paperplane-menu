@@ -20,8 +20,11 @@ void test_gamescard_volume(void)
 	memcpy(s + 3, "EXFAT   ", 8);
 	put16(s + 100, 0x5678);
 	put16(s + 102, 0x1234);
+	put16(s + 74, 0x0040); /* 2^22 sectors of 2^9 bytes */
+	s[108] = 9;
 	pp_gc_volume_read(s, &v);
 	CHECK_EQ(v.fs, GC_FS_EXFAT); CHECK_EQ(v.serial, 0x12345678); CHECK_EQ(v.dirty, 0);
+	CHECK_EQ(v.bytes >> 20, 2048);
 	put16(s + 106, 2);
 	pp_gc_volume_read(s, &v);
 	CHECK_EQ(v.dirty, 1);
@@ -34,9 +37,11 @@ void test_gamescard_volume(void)
 	put16(s + 11, 512); s[13] = 64; put16(s + 14, 32); s[16] = 2;
 	put16(s + 36, 1000); /* FAT32's length: no 16-bit one */
 	put16(s + 67, 0xBEEF);
+	put16(s + 34, 0x0020); /* 2^21 sectors */
 	s[37] = 1;
 	pp_gc_volume_read(s, &v);
 	CHECK_EQ(v.fs, GC_FS_FAT); CHECK_EQ(v.serial, 0xBEEF); CHECK_EQ(v.dirty, 0);
+	CHECK_EQ(v.bytes >> 20, 1024);
 	s[65] = 1;
 	pp_gc_volume_read(s, &v);
 	CHECK_EQ(v.dirty, 1);
