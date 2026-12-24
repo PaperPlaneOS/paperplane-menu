@@ -46,7 +46,8 @@ void pp_input_game_watch(enum pp_btn hold, enum pp_btn press);
 int pp_input_grab(int on);
 /* Reads what is pending on fd. Returns the number of events put in out. */
 int pp_input_read(int fd, struct pp_key_event *out, int max);
-/* Is it held right now? Asks the kernel, so it works without reading the queue. */
+/* Is it held right now, on a key, a controller's hat or the left stick as a D-pad? Asks the kernel: the queue is not
+ * read, and nothing in it is lost. */
 int pp_input_is_held(enum pp_btn btn);
 /* Empties the queues after a game, so its button presses do nothing in the menu. */
 void pp_input_flush(void);

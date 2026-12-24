@@ -334,7 +334,23 @@ int __wrap_inotify_add_watch(int fd, const char *path, uint32_t mask)
 	return __real_inotify_add_watch(fd, !strcmp(path, "/dev/input") ? g_input_dir : path, mask);
 }
 
+/* evdev gives every open a queue of its own. A node's first open has the pipe; a later one gets no event here. */
 int __real_open(const char *path, int flags, ...);
+static int g_queue_fd[N_NODES], g_later_fd[N_NODES];
+static int queue_open(int k)
+{
+	struct stat a, b;
+	const int fd = g_queue_fd[k];
+	if (!fd || fd == g_node[k].rfd || fd == g_node[k].wfd) return 0; /* closed, its number a new pipe's */
+	return fstat(fd, &a) == 0 && fstat(g_node[k].rfd, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev;
+}
+
+static int node_open(int k)
+{
+	if (queue_open(k)) return g_later_fd[k] = __real_open("/dev/null", O_RDONLY);
+	return g_queue_fd[k] = dup(g_node[k].rfd);
+}
+
 int __wrap_open(const char *path, int flags, ...)
 {
 	va_list ap;
@@ -344,7 +360,7 @@ int __wrap_open(const char *path, int flags, ...)
 	int k;
 	if (g_open_prefix[0] && !strncmp(path, g_open_prefix, strlen(g_open_prefix))) g_prefix_opens++;
 	if (!strncmp(path, "/sys/dev/block/", 15)) g_sysblock_opens++;
-	if (sscanf(path, "/dev/input/event%d", &k) == 1 && k >= 0 && k < N_NODES) return dup(g_node[k].rfd);
+	if (sscanf(path, "/dev/input/event%d", &k) == 1 && k >= 0 && k < N_NODES) return node_open(k);
 	if (sscanf(path, "/dev/dri/card%d", &k) == 1) {
 		if (k < 0 || k >= g_drm_count || k >= DRM_MAX) { errno = ENOENT; return -1; }
 		char tmp[] = "/tmp/h700m-drm-XXXXXX";
@@ -403,8 +419,19 @@ int __wrap_open(const char *path, int flags, ...)
 
 /* What Recent games in a game asks of each node (input.h pp_input_game_watch, pp_input_grab): the event mask of the
  * types (EVIOCSMASK type 0) and of the keys, the grab, and the keys held (EVIOCGKEY). */
-static struct { unsigned long types, keys[KEY_CNT / (8 * sizeof(long)) + 1], abs[ABS_CNT / (8 * sizeof(long)) + 1]; int masks, grabbed, held, hat_y; } g_ask[N_NODES];
+static struct { unsigned long types, keys[KEY_CNT / (8 * sizeof(long)) + 1], abs[ABS_CNT / (8 * sizeof(long)) + 1]; int masks, grabbed, held, hat_y, stick_y; } g_ask[N_NODES];
 #define ASKED_KEY(k, c) (g_ask[k].keys[(c) / (8 * sizeof(long))] >> ((c) % (8 * sizeof(long))) & 1)
+
+/* As Linux 7.2's evdev_handle_get_val: the answer takes the queue's waiting key events with it. */
+static void drop_queued_keys(struct node *n)
+{
+	struct input_event e[32], keep[32];
+	int kept = 0;
+	ssize_t got = read(n->rfd, e, sizeof e);
+	for (ssize_t i = 0; i < got / (ssize_t)sizeof e[0]; i++)
+		if (e[i].type != EV_KEY) keep[kept++] = e[i];
+	if (kept && write(n->wfd, keep, (size_t)kept * sizeof keep[0]) < 0) CHECK(0);
+}
 
 int __real_ioctl(int fd, unsigned long req, ...);
 int __wrap_ioctl(int fd, unsigned long req, ...)
@@ -416,7 +443,10 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 	/* An input node: dup'd fds share the pipe, so compare by the pipe's inode. */
 	struct stat st, nst;
 	struct node *n = NULL;
+	int later = 0;
 	if (fstat(fd, &st) == 0) {
+		for (int i = 0; i < N_NODES; i++)
+			if (g_later_fd[i] == fd && fd && S_ISCHR(st.st_mode)) { n = &g_node[i]; later = 1; }
 		for (int i = 0; i < N_NODES; i++)
 			if (fstat(g_node[i].rfd, &nst) == 0 && nst.st_ino == st.st_ino && nst.st_dev == st.st_dev) n = &g_node[i];
 	}
@@ -446,6 +476,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x18) { /* EVIOCGKEY */
 			memset(arg, 0, size);
 			if (g_ask[k].held) BIT((unsigned long *)arg, g_ask[k].held);
+			if (!later) drop_queued_keys(n);
 			return 0;
 		}
 		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x90) { /* EVIOCGRAB: its argument is the value */
@@ -454,6 +485,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		}
 		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x93) { /* EVIOCSMASK */
 			const struct input_mask *m = arg;
+			if (later) return 0;
 			const void *codes = (const void *)(uintptr_t)m->codes_ptr;
 			g_ask[k].masks++;
 			if (m->type == 0) memcpy(&g_ask[k].types, codes, sizeof g_ask[k].types);
@@ -476,6 +508,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			ai->maximum = hat ? 1 : 32767;
 			ai->flat = hat ? 0 : 500;
 			if (a == ABS_HAT0Y) ai->value = g_ask[k].hat_y;
+			if (a == ABS_Y) ai->value = g_ask[k].stick_y;
 			return 0;
 		}
 		errno = EINVAL;
@@ -914,7 +947,8 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 	return __real_ioctl(fd, req, arg);
 }
 
-static int feed(struct node *n, int type, int code, int value, struct pp_key_event *out, int max)
+/* One event and its report, left in the node's queue. */
+static void queue(struct node *n, int type, int code, int value)
 {
 	struct input_event e[2];
 	memset(e, 0, sizeof e);
@@ -922,13 +956,23 @@ static int feed(struct node *n, int type, int code, int value, struct pp_key_eve
 	e[0].code = (unsigned short)code;
 	e[0].value = value;
 	e[1].type = EV_SYN;
-	if (write(n->wfd, e, sizeof e) != (ssize_t)sizeof e) return -1;
+	CHECK(write(n->wfd, e, sizeof e) == (ssize_t)sizeof e);
+}
+
+static int take(struct node *n, struct pp_key_event *out, int max)
+{
 	int fds[PP_MAX_INPUT_FDS], nf = pp_input_fds(fds, PP_MAX_INPUT_FDS, 0), got = 0;
 	struct stat a, b;
 	fstat(n->rfd, &a);
 	for (int i = 0; i < nf; i++)
 		if (fstat(fds[i], &b) == 0 && a.st_ino == b.st_ino) got += pp_input_read(fds[i], out + got, max - got);
 	return got;
+}
+
+static int feed(struct node *n, int type, int code, int value, struct pp_key_event *out, int max)
+{
+	queue(n, type, code, value);
+	return take(n, out, max);
 }
 
 /* ---- keys and the lid ---- */
@@ -1385,6 +1429,66 @@ static void check_quick_switch(void)
 	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].grabbed);
 	pp_input_grab(0);
 	CHECK(!g_ask[4].grabbed && !g_ask[5].grabbed);
+	pad_disconnect();
+}
+
+/* Asking whether a button is held loses no event that waits: a release lost there would leave a direction repeating. */
+static void check_held_keeps_queue(void)
+{
+	CHECK(pp_input_open() == 5);
+	struct pp_key_event ev[8];
+	struct node *pad = &g_node[4];
+	CHECK(feed(pad, EV_KEY, 545, 1, ev, 8) == 1 && ev[0].btn == B_DOWN && ev[0].pressed);
+	queue(pad, EV_KEY, 545, 0);
+	queue(pad, EV_KEY, 305, 1);
+	g_ask[4].held = 305;
+	CHECK(!pp_input_is_held(B_F) && !pp_input_is_held(B_DOWN) && pp_input_is_held(B_A));
+	int n = take(pad, ev, 8);
+	CHECK(n == 2 && ev[0].btn == B_DOWN && !ev[0].pressed && ev[1].btn == B_A && ev[1].pressed);
+	/* Nor does the grab, asked again until the joypad is at rest. */
+	queue(pad, EV_KEY, 305, 0);
+	CHECK(pp_input_grab(1) == 0);
+	CHECK(take(pad, ev, 8) == 1 && ev[0].btn == B_A && !ev[0].pressed);
+	g_ask[4].held = 0;
+}
+
+/* A queue the kernel emptied (SYN_DROPPED): what changed meanwhile comes from the state now, each change once. */
+static void check_dropped_queue(void)
+{
+	CHECK(pp_input_open() == 5);
+	struct pp_key_event ev[8];
+	struct node *pad = &g_node[4], *lid = &g_node[3], *pro = &g_node[5];
+	CHECK(feed(pad, EV_KEY, 545, 1, ev, 8) == 1);
+	queue(pad, EV_SYN, SYN_DROPPED, 0);
+	queue(pad, EV_KEY, 305, 1);
+	g_ask[4].held = 305;
+	int n = take(pad, ev, 8);
+	CHECK(n == 2 && ev[0].btn == B_DOWN && !ev[0].pressed && ev[1].btn == B_A && ev[1].pressed);
+	CHECK(feed(pad, EV_SYN, SYN_DROPPED, 0, ev, 8) == 0);
+	g_ask[4].held = 0;
+	CHECK(feed(pad, EV_KEY, 305, 0, ev, 8) == 1 && ev[0].btn == B_A && !ev[0].pressed);
+	/* A key held since before a flush was let go of in the menu's eyes: no press for it. */
+	g_ask[4].held = 315;
+	queue(pad, EV_KEY, 315, 1);
+	pp_input_flush();
+	CHECK(feed(pad, EV_SYN, SYN_DROPPED, 0, ev, 8) == 0);
+	g_ask[4].held = 0;
+	pp_input_lid_event();
+	g_lid_state = !pp_input_lid_closed();
+	CHECK(feed(lid, EV_SYN, SYN_DROPPED, 0, ev, 8) == 0 && pp_input_lid_event() == g_lid_state);
+	/* A controller's hat and left stick. */
+	pad_connect();
+	CHECK(feed(pro, EV_ABS, ABS_HAT0Y, -1, ev, 8) == 1 && ev[0].btn == B_UP && ev[0].pressed);
+	n = feed(pro, EV_SYN, SYN_DROPPED, 0, ev, 8);
+	CHECK(n == 1 && ev[0].btn == B_UP && !ev[0].pressed);
+	g_ask[5].stick_y = 32767;
+	n = feed(pro, EV_SYN, SYN_DROPPED, 0, ev, 8);
+	CHECK(n == 1 && ev[0].btn == B_DOWN && ev[0].pressed);
+	CHECK(pp_input_is_held(B_DOWN) && !pp_input_is_held(B_UP));
+	g_ask[5].stick_y = 0;
+	CHECK(!pp_input_is_held(B_DOWN));
+	n = feed(pro, EV_SYN, SYN_DROPPED, 0, ev, 8);
+	CHECK(n == 1 && ev[0].btn == B_DOWN && !ev[0].pressed);
 	pad_disconnect();
 }
 
@@ -3238,6 +3342,8 @@ int main(void)
 	CHECK(child(jack_and_lid_off_by_facts));
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_quick_switch)); /* Recent games in a game: what the joypads are asked */
+	CHECK(child(check_held_keeps_queue));
+	CHECK(child(check_dropped_queue));
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
 	CHECK(child(check_hotplug_ended_in_game)); /* a node that is no controller removed during a game */
 	CHECK(child(check_hotplug_headphones_then_pad)); /* headphones' AVRCP node and a controller together */

@@ -5453,6 +5453,10 @@ int main(void)
 		const uint64_t timers_at = now;
 #endif
 		if (g_repeat_btn && pp_itest_active()) g_repeat_btn = BTN_NONE_; /* held when Input test opened: it repeats nothing */
+		if (g_repeat_btn && now >= g_repeat_next && !pp_input_is_held(g_repeat_btn)) { /* its release was not seen */
+			g_repeat_btn = BTN_NONE_;
+			hold_end();
+		}
 		if (g_repeat_btn && now >= g_repeat_next) {
 			if (pp_testlog) {
 				if (g_hold.btn != g_repeat_btn) {

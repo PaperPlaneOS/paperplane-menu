@@ -8755,6 +8755,18 @@ class TestVolumeRepeat(Base):
         self.assertEqual(setting_value(self.games, "volume"), min(20, 1 + len(steps)))
 
 
+class TestLostRelease(Base):
+    def test_a_direction_whose_release_never_came_stops(self):
+        for i in range(60):
+            touch(os.path.join(self.games, "Roms", "GBA", f"G{i:02d}.gba"))
+        r = self.menu.go("waitall\npress A\ndown DOWN\nwaitcount 2 host repeat after_ms=\nlost DOWN\n"
+                         "run echo LET_GO\nsleep 700\nquit\n")  # window: room for ten repeats
+        self.assertEqual(r.returncode, 0, r.stderr)
+        before, after = r.stdout.split("LET_GO", 1)
+        self.assertGreaterEqual(before.count(" host repeat after_ms="), 2)
+        self.assertNotIn(" host repeat after_ms=", after)
+
+
 class TestVolumeRepeatInGame(Base):
     """A held volume key in a game repeats as in the menu (src/core/main.c
     game_volume_key): the press, then 400 ms, then every 150 ms, with nothing on screen. Its release, a

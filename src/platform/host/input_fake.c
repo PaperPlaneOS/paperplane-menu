@@ -4,6 +4,7 @@
  * PP_SCRIPT names a file, one command a line:
  *   press NAME          press and release
  *   down NAME / up NAME
+ *   lost NAME           let go, and the release never reaches the menu
  *   wait                until the screen isn't loading and the status thread's first readings are in the menu (as
  *                       waitbattery)
  *   waitall             until every system's folder has been read and the status thread's first readings are
@@ -553,6 +554,11 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		e->pressed = 1;
 		g_have_line = 0;
 		return 1;
+	}
+	if (!strcmp(a, "lost")) {
+		g_held[lookup(b)] = 0;
+		g_have_line = 0;
+		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "down") || !strcmp(a, "up")) {
 		e->btn = lookup(b);

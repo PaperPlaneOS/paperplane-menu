@@ -65,9 +65,30 @@ struct dev {
 	char node[16];  /* "eventN": its name in /dev/input, for the watch's removal */
 	char kname[64]; /* the kernel's name: the toast's */
 	int grabbed;    /* pp_input_grab has it */
+	int state_fd;   /* keys_now's open of the node, -1 before the first question */
+	unsigned long down[NLONGS(KEY_MAX + 1)]; /* the keys down by the events read, for resync */
 };
 static struct dev g_devs[PP_MAX_INPUT_FDS];
 static int g_ndev;
+
+/* The keys down now. EVIOCGKEY drops the key events still waiting on the fd it is asked on, a release among them, so
+ * it has an open of its own, masked so that nothing queues there. */
+static int keys_now(struct dev *dv, unsigned long *keys, size_t size)
+{
+	memset(keys, 0, size);
+	if (dv->state_fd < 0) {
+		char path[32];
+		snprintf(path, sizeof path, "/dev/input/%s", dv->node);
+		dv->state_fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (dv->state_fd < 0) return -1;
+#ifdef EVIOCSMASK
+		unsigned long none[NLONGS(EV_CNT)] = { 0 };
+		struct input_mask m = { .type = 0, .codes_size = sizeof none, .codes_ptr = (uintptr_t)none };
+		ioctl(dv->state_fd, EVIOCSMASK, &m);
+#endif
+	}
+	return ioctl(dv->state_fd, EVIOCGKEY(size), keys) < 0 ? -1 : 0;
+}
 
 /* The lid's switch (input.h), only with the device's fact PP_CAP_LID: its node, and 1 closed, 0 open,
  * as last read. */
@@ -352,21 +373,21 @@ void pp_input_game_watch(enum pp_btn hold, enum pp_btn press)
 	for (int i = 0; i < g_ndev; i++) {
 		if (!is_pad(&g_devs[i])) continue;
 		pad_mask(&g_devs[i]);
-		if (!on) { /* the axes and the hat as they are now: their events were left out until here */
+		if (!on) { /* the axes, the hat and the keys as they are now: their events were left out until here */
 			stick_reset(&g_devs[i]);
 			g_devs[i].hat[0] = g_devs[i].hat[1] = 0;
+			keys_now(&g_devs[i], g_devs[i].down, sizeof g_devs[i].down);
 		}
 	}
 }
 
 /* Nothing on the pad is held: no key, no hat, no stick past a quarter of its range from the middle. */
-static int pad_at_rest(const struct dev *dv)
+static int pad_at_rest(struct dev *dv)
 {
 	static const int axes[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y };
 	unsigned long keys[NLONGS(KEY_MAX + 1)], abs[NLONGS(ABS_MAX + 1)];
-	memset(keys, 0, sizeof keys);
 	memset(abs, 0, sizeof abs);
-	if (ioctl(dv->fd, EVIOCGKEY(sizeof keys), keys) >= 0)
+	if (keys_now(dv, keys, sizeof keys) == 0)
 		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
 			if (keys[i]) return 0;
 	if (ioctl(dv->fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) return 1;
@@ -414,6 +435,7 @@ static int open_node(const char *node, int hot)
 	if (fd < 0) return 0; /* not ready yet: its IN_ATTRIB comes next */
 	struct dev *dv = &g_devs[g_ndev];
 	memset(dv, 0, sizeof *dv);
+	dv->state_fd = -1;
 	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof dv->keys), dv->keys) < 0) { close(fd); return 0; }
 	if (ioctl(fd, EVIOCGNAME(sizeof dv->kname - 1), dv->kname) < 0) dv->kname[0] = 0;
 	dv->kname[sizeof dv->kname - 1] = 0;
@@ -449,6 +471,7 @@ static void drop_dev(struct dev *dv, const char *why)
 	snprintf(kname, sizeof kname, "%s", dv->kname);
 	pp_log_event("input_node", "removed=%s controller=%d why=%s", dv->node, dv->std, why);
 	close(dv->fd);
+	if (dv->state_fd >= 0) close(dv->state_fd);
 	memmove(&g_devs[i], &g_devs[i + 1], (size_t)(g_ndev - i - 1) * sizeof g_devs[0]);
 	g_ndev--;
 	if (pad) pp_input_pad_changed(kname, 0);
@@ -565,12 +588,14 @@ static int open_fixed(void)
 	struct dirent *e;
 	while ((e = readdir(d)) && g_ndev < PP_MAX_INPUT_FDS) {
 		char path[300];
-		if (strncmp(e->d_name, "event", 5)) continue;
+		if (strncmp(e->d_name, "event", 5) || strlen(e->d_name) >= sizeof g_devs[0].node) continue;
 		snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
 		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd < 0) continue;
 		struct dev *dv = &g_devs[g_ndev];
-		memset(dv->keys, 0, sizeof dv->keys);
+		memset(dv, 0, sizeof *dv);
+		dv->state_fd = -1;
+		memcpy(dv->node, e->d_name, strlen(e->d_name) + 1); /* its length checked above */
 		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof dv->keys), dv->keys) < 0) { close(fd); continue; }
 		int known = 0;
 		for (int i = 0; i < MAP_N; i++) known += (int)TEST_BIT(dv->keys, g_map[i].code);
@@ -579,10 +604,7 @@ static int open_fixed(void)
 		if (!known) { close(fd); continue; }
 		dv->fd = fd;
 		dv->is_joypad = (int)TEST_BIT(dv->keys, PP_KEY_A);
-		dv->grabbed = 0;
-		dv->stick.valid = 0;
 		if (dv->is_joypad) stick_open(dv);
-		dv->name[0] = 0;
 		if (pp_hwtest && ioctl(fd, EVIOCGNAME(sizeof dv->name - 1), dv->name) < 0) dv->name[0] = 0;
 		dv->name[sizeof dv->name - 1] = 0;
 		for (char *c = dv->name; *c; c++) if (*c == '\'') *c = '?'; /* the log line still splits */
@@ -600,7 +622,57 @@ int pp_input_open(void)
 	return g_watching ? open_hotplug() : open_fixed();
 }
 
+static void key_seen(struct dev *dv, const struct input_event *e)
+{
+	const unsigned long bit = 1ul << (e->code % BITS_PER_L);
+	if (e->value) dv->down[e->code / BITS_PER_L] |= bit;
+	else dv->down[e->code / BITS_PER_L] &= ~bit;
+}
 
+/* The kernel dropped events (SYN_DROPPED): what is left in the queue goes too, and the changes since the last event read
+ * come from the state now, releases first. EVIOCGKEY on the queue's own fd here: what it drops is in its answer. */
+static int resync(struct dev *dv, struct pp_key_event *out, int room)
+{
+	struct input_event ev[32];
+	unsigned long keys[NLONGS(KEY_MAX + 1)];
+	struct input_absinfo a;
+	int count = 0, n;
+	while (read(dv->fd, ev, sizeof ev) > 0) {}
+	if (pp_testlog) pp_log_event("input_dropped", "node=%s", dv->node);
+	if (dv->fd == g_lid_fd) {
+		const int was = g_lid;
+		if (pp_lid_read() != was) lid_push(g_lid);
+	}
+	if (dv->fd == g_jack_fd) jack_ask();
+	memset(keys, 0, sizeof keys);
+	if (ioctl(dv->fd, EVIOCGKEY(sizeof keys), keys) >= 0) {
+		const struct keymap *m = dev_map(dv, &n);
+		for (int press = 0; press < 2; press++)
+			for (int i = 0; i < n && count < room; i++) {
+				if ((int)TEST_BIT(keys, m[i].code) != press || (int)TEST_BIT(dv->down, m[i].code) == press) continue;
+				out[count].btn = m[i].btn;
+				out[count++].pressed = press;
+			}
+		memcpy(dv->down, keys, sizeof dv->down);
+	}
+	if (dv->std)
+		for (int code = ABS_HAT0X; code <= ABS_HAT0Y; code++)
+			if (ioctl(dv->fd, EVIOCGABS(code), &a) == 0)
+				count += std_hat(dv, &(struct input_event){ .type = EV_ABS, .code = (unsigned short)code, .value = a.value },
+				                 out + count, room - count);
+	if (g_sink && dv->raw) {
+		static const int axes[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
+		for (int i = 0; i < 4; i++)
+			if (ioctl(dv->fd, EVIOCGABS(axes[i]), &a) == 0)
+				sink_event(dv, &(struct input_event){ .type = EV_ABS, .code = (unsigned short)axes[i], .value = a.value });
+		sink_event(dv, &(struct input_event){ .type = EV_SYN, .code = SYN_REPORT });
+	} else if (dv->stick.valid && !g_sink) {
+		if (ioctl(dv->fd, EVIOCGABS(ABS_X), &a) == 0) dv->stick.ax[0].value = a.value;
+		if (ioctl(dv->fd, EVIOCGABS(ABS_Y), &a) == 0)
+			count += pp_stick_event(&dv->stick, 1, a.value, out + count, room - count);
+	}
+	return count;
+}
 
 int pp_input_read(int fd, struct pp_key_event *out, int max)
 {
@@ -625,6 +697,7 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 	}
 	for (size_t i = 0; i < (size_t)got / sizeof ev[0] && count < max; i++) {
 		if (pp_chip->hwtest) log_raw(fd, &ev[i]);
+		if (from && ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) return count + resync(from, out + count, max - count);
 		if (pp_cap.jack_speaker && ev[i].type == EV_SW && ev[i].code == SW_HEADPHONE_INSERT) { jack_set(ev[i].value != 0); continue; }
 		if (sink_event(from, &ev[i])) continue;
 		if (st && ev[i].type == EV_ABS && (ev[i].code == ABS_X || ev[i].code == ABS_Y)) {
@@ -643,6 +716,7 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 		if (ev[i].type != EV_KEY || ev[i].value == 2) continue; /* the menu's own repeat, in main.c */
 		enum pp_btn b = from ? dev_code(from, ev[i].code) : BTN_NONE_;
 		if (b == BTN_NONE_) continue;
+		key_seen(from, &ev[i]);
 		out[count].btn = b;
 		out[count].pressed = ev[i].value != 0;
 		count++;
@@ -650,11 +724,25 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 	return count;
 }
 
+/* The direction the left stick gives is still held: by the axes now, with the stick's own release threshold. */
+static int stick_held(const struct dev *dv, enum pp_btn btn)
+{
+	struct pp_stick s = dv->stick;
+	struct pp_key_event ev[2];
+	struct input_absinfo x, y;
+	if (!s.valid || g_sink || s.held != btn) return 0;
+	if (ioctl(dv->fd, EVIOCGABS(ABS_X), &x) < 0 || ioctl(dv->fd, EVIOCGABS(ABS_Y), &y) < 0) return 0;
+	s.ax[0].value = x.value;
+	pp_stick_event(&s, 1, y.value, ev, 2);
+	return s.held == btn;
+}
+
 int pp_input_is_held(enum pp_btn btn)
 {
 	const int hat = hat_axis(btn);
 	for (int i = 0; i < g_ndev; i++) {
 		struct input_absinfo a;
+		if (hat >= 0 && stick_held(&g_devs[i], btn)) return 1;
 		if (hat >= 0 && g_devs[i].std && ioctl(g_devs[i].fd, EVIOCGABS(hat), &a) == 0 &&
 		    (btn == B_LEFT || btn == B_UP ? a.value < 0 : a.value > 0)) return 1;
 		int n;
@@ -662,8 +750,7 @@ int pp_input_is_held(enum pp_btn btn)
 		for (int k = 0; k < n; k++) {
 			unsigned long state[NLONGS(KEY_MAX + 1)];
 			if (m[k].btn != (int)btn || !TEST_BIT(g_devs[i].keys, m[k].code)) continue;
-			memset(state, 0, sizeof state);
-			if (ioctl(g_devs[i].fd, EVIOCGKEY(sizeof state), state) < 0) continue;
+			if (keys_now(&g_devs[i], state, sizeof state) < 0) continue;
 			if (TEST_BIT(state, m[k].code)) return 1;
 		}
 	}
@@ -687,7 +774,10 @@ int pp_input_flush_saw(enum pp_btn btn)
 		}
 	}
 	for (int i = 0; i < g_ndev; i++) stick_reset(&g_devs[i]);
-	for (int i = 0; i < g_ndev; i++) g_devs[i].hat[0] = g_devs[i].hat[1] = 0; /* their releases went with the queue */
+	for (int i = 0; i < g_ndev; i++) {
+		g_devs[i].hat[0] = g_devs[i].hat[1] = 0; /* their releases went with the queue */
+		keys_now(&g_devs[i], g_devs[i].down, sizeof g_devs[i].down);
+	}
 	g_flushes++;
 	if (pp_cap.lid) pp_lid_read(); /* its events went with the queue too */
 	if (pp_cap.jack_speaker) jack_ask(); /* and the jack's: a change while the queue was not read is logged here */
