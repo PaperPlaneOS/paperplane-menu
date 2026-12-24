@@ -47,12 +47,13 @@ class Server:
             time.sleep(0.02)
         with open(port) as fh:
             self.url = f"https://127.0.0.1:{int(fh.read())}"
+        self.test = 0  # in the address the program is given, so that no request reaches another test's world
 
     def world(self, **w):
         sets = {"Success": True, "GameId": GAME, "Title": "Game", "ConsoleId": 5, "ImageIconUrl": "@/Images/01.png",
                 "Sets": [{"AchievementSetId": 1, "GameId": GAME, "Type": "core", "ImageIconUrl": "@/Images/01.png",
                           "Achievements": [ach(11), ach(12, flags=5), ach(13), ach(101000001)], "Leaderboards": []}]}
-        base = {"users": {USER: {"password": PASSWORD, "token": TOKEN}}, "sets": {HASH: sets}, "unlocks": {str(GAME): [11]},
+        base = {"test": self.test, "users": {USER: {"password": PASSWORD, "token": TOKEN}}, "sets": {HASH: sets}, "unlocks": {str(GAME): [11]},
                 "hardcore": {str(GAME): []}, "media": self.url}
         base.update(w)
         # as PHP writes it: every '/' escaped
@@ -95,6 +96,7 @@ class Base(unittest.TestCase):
         self.achievements = os.path.join(self.games, "PaperPlane", "achievements")
         self.account = os.path.join(self.games, "PaperPlane", "accounts", "retroachievements.txt")
         self.server = SERVER
+        self.server.test += 1
         self.server.world()
         self.net(True)
         self.proc = None
@@ -114,7 +116,7 @@ class Base(unittest.TestCase):
 
     def env(self, now=T0, **extra):
         e = {"PATH": "/usr/bin:/bin", "PAPERPLANE_GAMES": self.games, "PP_RAPROXY_RUN": self.run_dir, "PP_PPWIFI_RUN": self.wifi,
-             "PP_CURL": shutil.which("curl") or "/usr/bin/curl", "PP_RAP_API": self.server.url, "PP_RAP_MEDIA": self.server.url,
+             "PP_CURL": shutil.which("curl") or "/usr/bin/curl", "PP_RAP_API": f"{self.server.url}/test{self.server.test}", "PP_RAP_MEDIA": self.server.url,
              "PP_RAP_CACERT": os.path.join(self.server.dir, "ca.pem"), "PP_RAPROXY_TEST_SCALE": "1000",
              "PP_RAPROXY_TEST_NOW": str(now), "PP_PAPERPLANE_RELEASE": os.path.join(self.tmp, "release"),
              "ASAN_OPTIONS": "detect_leaks=0"}

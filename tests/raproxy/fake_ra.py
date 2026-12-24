@@ -21,6 +21,7 @@ import http.server
 import itertools
 import json
 import os
+import re
 import socketserver
 import ssl
 import sys
@@ -65,11 +66,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def answer(self, body):
         folder = self.server.folder
         url = urllib.parse.urlsplit(self.path)
+        test, path = re.fullmatch(r"(?:/test(\d+))?(/.*)", url.path).groups()
+        url = url._replace(path=path)
         form = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query + "&" + body, keep_blank_values=True).items()}
         action = form.get("r", "")
         with LOCK:
             with open(os.path.join(folder, "world.json")) as fh:
                 w = json.load(fh)
+            if test and int(test) != w["test"]:  # a request of the test before, still on its way when it ended
+                return self.reply(503, "")
             with open(os.path.join(folder, "requests.jsonl"), "a") as fh:
                 fh.write(json.dumps({"method": self.command, "path": url.path, "form": form, "conn": self.conn,
                                      "agent": self.headers.get("User-Agent", "")}) + "\n")
