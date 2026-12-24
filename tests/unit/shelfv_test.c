@@ -71,6 +71,14 @@ static void sample(struct shf_values *s)
 	e->e[SHF_E_FLIP_SHOWN] = SHF_FLIP_SHOWN_DEFAULT;
 	e->e[SHF_E_FLIP_RECESS_Y0] = 150, e->e[SHF_E_FLIP_RECESS_X1] = 14, e->e[SHF_E_FLIP_RECESS_Y1] = 157;
 	e->e[SHF_E_FLIP_RECESS_DEPTH] = 300000;
+	/* sides in two colours, an upright picture, a profile of three points */
+	e->e[SHF_E_FLAGS] |= SHF_UPRIGHT;
+	e->e[SHF_E_COLOURS] = 2, e->e[SHF_E_COLOUR] = 0x74201b, e->e[SHF_E_COLOUR + 1] = 0x1e3c6e;
+	e->e[SHF_E_UPRIGHT_X] = 60, e->e[SHF_E_UPRIGHT_Y] = 100, e->e[SHF_E_UPRIGHT_W] = 20, e->e[SHF_E_UPRIGHT_H] = 30;
+	e->e[SHF_E_UPRIGHT_X + 1] = 42, e->e[SHF_E_UPRIGHT_Y + 1] = 70, e->e[SHF_E_UPRIGHT_W + 1] = 14, e->e[SHF_E_UPRIGHT_H + 1] = 21;
+	const int32_t profile[6] = { 0, 131034, 400000, 0, 1000000, 100000 };
+	e->e[SHF_E_PROFILE] = 3;
+	memcpy(&e->e[SHF_E_PROFILE_AT], profile, sizeof profile);
 	e = &s->ent[1];
 	snprintf(e->key, SHF_KEY, SHF_DEFAULT_KEY);
 	e->e[SHF_E_FIT] = SHF_FIT_NATURAL;
@@ -134,6 +142,15 @@ static void mirror_over(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_MIRROR] =
 static void recess_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLIP_RECESS_DEPTH] = 300000, s->ent[1].e[SHF_E_FLIP_RECESS_X1] = 5; }
 static void recess_below(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_Y1] = 188; } /* the frame is 188 high */
 static void recess_wide(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_X1] = 161; } /* more than half of 320 */
+static void colours_over(struct shf_values *s) { s->ent[0].e[SHF_E_COLOURS] = SHF_COLOURS_MAX + 1; }
+static void colours_bare(struct shf_values *s) { s->ent[1].e[SHF_E_COLOURS] = 1; }
+static void upright_bare(struct shf_values *s) { s->ent[1].e[SHF_E_FLAGS] = SHF_UPRIGHT; }
+static void upright_outside(struct shf_values *s) { s->ent[0].e[SHF_E_UPRIGHT_Y + 1] = 112; } /* the side frame is 132 high */
+static void profile_bare(struct shf_values *s) { s->ent[1].e[SHF_E_PROFILE] = 2, s->ent[1].e[SHF_E_PROFILE_AT + 2] = 1000000; }
+static void profile_one_point(struct shf_values *s) { s->ent[0].e[SHF_E_PROFILE] = 1; }
+static void profile_short(struct shf_values *s) { s->ent[0].e[SHF_E_PROFILE_AT + 4] = 900000; }
+static void profile_back_up(struct shf_values *s) { s->ent[0].e[SHF_E_PROFILE_AT + 2] = -1; }
+static void profile_too_deep(struct shf_values *s) { s->ent[0].e[SHF_E_PROFILE_AT + 1] = 131035; }
 static void recess_without_depth(struct shf_values *s) { s->ent[0].e[SHF_E_FLIP_RECESS_DEPTH] = 0; }
 
 void test_shelfv(void)
@@ -155,7 +172,26 @@ void test_shelfv(void)
 	CHECK_STR(shf_entry(&back, SHF_FOLDER_KEY)->slot_key, SHF_FOLDER_KEY);
 	CHECK_EQ(shf_entry(&back, "N64")->e[SHF_E_LAUNCH], SHF_LAUNCH_ZOOM); /* _default's own motions */
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_RETURN], SHF_RETURN_EJECT);
-	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_FLAGS], SHF_OVERLAY);
+	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_FLAGS], SHF_OVERLAY | SHF_UPRIGHT);
+	/* A game's colour: by its name alone, the same everywhere; an entry without colours has the plain frame. */
+	{
+		const struct shf_entry *g = shf_entry(&back, "GBA"), *d = shf_entry(&back, SHF_DEFAULT_KEY);
+		struct shf_entry five = *g;
+		char name[64];
+		five.e[SHF_E_COLOURS] = 5;
+		CHECK_EQ(shf_colour_of(&five, "Metal Slug", 10), 4);
+		CHECK_EQ(shf_colour_of(&five, "Metal Slug 2", 12), 2);
+		CHECK_EQ(shf_colour_of(&five, "Metal Slug 2", 10), 4); /* its shown bytes only */
+		CHECK_EQ(shf_colour_of(&five, "Pac-Man", 7), 3);
+		CHECK_EQ(shf_colour_of(d, "Pac-Man", 7), 0);
+		int seen[5] = { 0 };
+		for (int i = 0; i < 500; i++) seen[shf_colour_of(&five, name, (size_t)snprintf(name, sizeof name, "Game %d", i))]++;
+		for (int i = 0; i < 5; i++) CHECK(seen[i] >= 60 && seen[i] <= 140);
+		shf_frame_item(g, 0, SHF_SIZE_SEL, name, sizeof name);
+		CHECK_STR(name, "frame/GBA/sel");
+		shf_frame_item(g, 1, SHF_SIZE_SIDE, name, sizeof name);
+		CHECK_STR(name, "frame/GBA.1/side");
+	}
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_RADIUS + 1], 7);
 	CHECK_EQ(shf_entry(&back, "GBA")->e[SHF_E_LABEL_TEXT], SHF_TEXT_RGB | 0x1e140c);
 	/* Side copies made on the device: a frame's (its entry's side frame), a label's (the side window; natural: its shape
@@ -163,6 +199,9 @@ void test_shelfv(void)
 	{
 		int w = 0, h = 0;
 		CHECK_EQ(shf_side_size(&back, "frame/GBA/side", 320, 188, &w, &h), 0);
+		CHECK(w == 224 && h == 132);
+		w = h = 0;
+		CHECK_EQ(shf_side_size(&back, "frame/GBA.1/side", 320, 188, &w, &h), 0); /* in its second colour */
 		CHECK(w == 224 && h == 132);
 		CHECK_EQ(shf_side_size(&back, "overlay/GBA/side", 320, 188, &w, &h), 0);
 		CHECK(w == 224 && h == 132);
@@ -244,6 +283,15 @@ void test_shelfv(void)
 	CHECK(refused_with(recess_below));
 	CHECK(refused_with(recess_wide));
 	CHECK(refused_with(recess_without_depth));
+	CHECK(refused_with(colours_over));
+	CHECK(refused_with(colours_bare));
+	CHECK(refused_with(upright_bare));
+	CHECK(refused_with(upright_outside));
+	CHECK(refused_with(profile_bare));
+	CHECK(refused_with(profile_one_point));
+	CHECK(refused_with(profile_short));
+	CHECK(refused_with(profile_back_up));
+	CHECK(refused_with(profile_too_deep));
 	/* A framed entry with a mask and its hash: kept. */
 	sample(&s);
 	s.ent[0].e[SHF_E_FLAGS] |= SHF_MASK;

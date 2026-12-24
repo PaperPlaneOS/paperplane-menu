@@ -3,7 +3,8 @@
  * outer edges of the first three right-hand carts, how many each stack shows), a cart's poses through a move, its
  * drawing (facing front: its face as made; turned: its thickness on the side it turns away from, in its sides'
  * colour), the left stack's mirrored strip, the recess cut from the layers in front of its wall, the downscale, the
- * drawing in parts and at the moving quality. */
+ * drawing in parts and at the moving quality; a cart with a profile: its bands at their depths, its side panel, its
+ * upright picture, its size for its stacks. */
 #include <math.h>
 
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #include "flip.h"
 #include "pp.h"
 #include "shelfv.h"
+#include "themev2.h"
 #include "unit.h"
 
 /* A demo system at a screen: the middle cart's width (the demo's: its box fit, at most 0.38 of the width, times 0.85), its
@@ -20,6 +22,7 @@
 static void dims(float pic_w, float pic_h, float box_w, float box_h, int screen_w, float depth, float share, struct flip_dim *d)
 {
 	float s = fminf(fminf(box_w / pic_w, box_h / pic_h), (float)screen_w * 0.38f / pic_w) * 0.85f;
+	memset(d, 0, (2 * FLIP_REACH + 1) * sizeof *d);
 	for (int k = 0; k < 2 * FLIP_REACH + 1; k++) {
 		d[k].w = pic_w * s;
 		d[k].thick = pic_w * s * depth;
@@ -40,7 +43,7 @@ static void layout_like_demo(float pic_w, float pic_h, int screen_w, float box_w
 	const int want[3] = { e1, e2, e3 };
 	for (int j = 1; j <= 3; j++) {
 		const float x = (float)screen_w / 2 + r.x[FLIP_REACH + j];
-		const float edge = flip_outer_x(x, d[0].w, d[0].thick, 1);
+		const float edge = flip_outer_x(x, d[0].w, d[0].thick, 0, 1);
 		CHECK(fabsf(edge - (float)want[j - 1]) <= 1.0f);
 		/* the left stack mirrors it */
 		CHECK(fabsf(r.x[FLIP_REACH - j] + r.x[FLIP_REACH + j]) < 0.01f);
@@ -48,7 +51,7 @@ static void layout_like_demo(float pic_w, float pic_h, int screen_w, float box_w
 	/* the last shown cart's outer edge FLIP_MARGIN from the screen's edge when the whole stack fits */
 	if (shown == FLIP_COUNT) {
 		const float x = (float)screen_w / 2 + r.x[FLIP_REACH + FLIP_COUNT];
-		CHECK(fabsf(flip_outer_x(x, d[0].w, d[0].thick, 1) - ((float)screen_w - FLIP_MARGIN)) < 0.05f);
+		CHECK(fabsf(flip_outer_x(x, d[0].w, d[0].thick, 0, 1) - ((float)screen_w - FLIP_MARGIN)) < 0.05f);
 	}
 }
 
@@ -148,7 +151,7 @@ void test_flip_draw(void)
 		if (fb[60 * W + x] == 0x406080) right = x; /* the last body-coloured pixel on the middle row */
 		if (!left && fb[60 * W + x] != 0x101010) left = x;
 	}
-	const float face_right = 100 + flip_outer_x(0, 60, 0, 1); /* the face's own corner */
+	const float face_right = 100 + flip_outer_x(0, 60, 0, 0, 1); /* the face's own corner */
 	CHECK(right > face_right + 1);
 	CHECK(left > 100 - 60 * FLIP_SIDE / 2 - 1);
 	/* the stack picture is that drawing: its pixels where the turned cart covers the screen whole */
@@ -295,4 +298,132 @@ void test_flip_parts(void)
 	flip_cart_free(&c);
 	free(a);
 	free(b);
+}
+
+/* A cabinet: marquee, its underside, the screen leaning back, the panel coming forward, its front, the body under it. */
+static const int32_t CABINET[] = { 0, 190000, 226300, 190000, 274400, 280000, 742800, 250000, 900900, 0, 963400, 0, 963400, 100000, 1000000, 100000 };
+#define CABINET_POINTS 8
+#define CABINET_SIDE 0x606000u
+
+/* A cart 160 x 200 with that profile, 0.6 deep: a grey face, a red mark across the marquee and a green one across the
+ * panel's front, each 8 px wide with its middle at column 40; a blue 16 x 16 square as its upright picture, its foot on
+ * the panel's top. */
+static void cabinet(struct flip_cart *c, struct flip_solid *s)
+{
+	struct pp_img face = face_of(160, 200, 0x808080, 0x808080), up = face_of(16, 16, 0x0000FF, 0x0000FF);
+	for (int y = 0; y < 200; y++)
+		for (int x = 36; x < 44; x++)
+			if (y >= 10 && y < 40) face.px[y * 160 + x] = 0xFFFF0000u;
+			else if (y >= 182 && y < 191) face.px[y * 160 + x] = 0xFF00FF00u;
+	const uint32_t body[2] = { 0, 0 };
+	CHECK_EQ(flip_cart_make(c, &face, 0, SHF_EDGE_FLAT, body, NULL, 0, 0, 0, 0, 0), 0);
+	CHECK_EQ(flip_solid_make(s, 160, 200, CABINET, CABINET_POINTS, 0.6f, CABINET_SIDE, &up, 100, 150), 0);
+	c->solid = s;
+}
+
+/* Where a point of the cabinet's face (from its middle, px) at a depth lands across the screen. */
+static float lands(float u, float depth, const struct flip_pose *p)
+{
+	const float eye = 4 * 160, x = u * (1 + depth / eye) * p->scale, z = -depth * p->scale;
+	return p->x + (x * cosf(p->turn) + z * sinf(p->turn)) * eye / (eye - (z * cosf(p->turn) - x * sinf(p->turn)));
+}
+
+/* The middle and the width of the pixels nearer to colour rgb than half way, on the rows it is found on. */
+static float mark(const pp_px *fb, int w, int h, uint32_t rgb, float *wide, int *tall)
+{
+	int x0 = w, x1 = 0, y0 = h, y1 = 0;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			int far = 0;
+			for (int b = 0; b < 24; b += 8) far = (int)fmaxf((float)far, (float)abs((int)(fb[y * w + x] >> b & 255) - (int)(rgb >> b & 255)));
+			if (far > 80) continue;
+			x0 = x < x0 ? x : x0, x1 = x + 1 > x1 ? x + 1 : x1, y0 = y < y0 ? y : y0, y1 = y + 1 > y1 ? y + 1 : y1;
+		}
+	*wide = (float)(x1 - x0), *tall = y1 - y0;
+	return (float)(x0 + x1) / 2;
+}
+
+void test_flip_profile(void)
+{
+	enum { W = 320, H = 260 };
+	pp_px *fb = malloc(W * H * sizeof *fb), *parts = malloc(W * H * sizeof *parts);
+	struct flip_cart c;
+	struct flip_solid s;
+	struct flip_target t = { fb, W, H, W, 0, 0, W, H, 0 };
+	cabinet(&c, &s);
+	/* Facing front it is its face, with the upright picture where it was given. */
+	struct pp_img front;
+	CHECK_EQ(flip_front(&c, &front), 0);
+	CHECK_EQ(front.px[158 * 160 + 108], 0xFF0000FFu);
+	CHECK_EQ(c.face.px[158 * 160 + 108], 0xFF808080u);
+	for (int i = 0; i < W * H; i++) fb[i] = 0x101010;
+	struct flip_pose p = { 160, 130, 0, 1, 0, 1 };
+	flip_draw(&c, &p, &t, 0, 2);
+	int off = 0;
+	for (int y = 0; y < 200; y++)
+		for (int x = 0; x < 160; x++)
+			for (int b = 0; b < 24; b += 8)
+				off += abs((int)(fb[(y + 30) * W + x + 80] >> b & 255) - (int)(front.px[y * 160 + x] >> b & 255)) > 2;
+	CHECK_EQ(off, 0);
+	pp_img_free(&front);
+	/* Turned: the marquee's mark and the panel's, one above the other on the face, part as far as their depths say; the side
+	 * panel shows on the side turned to the viewer; the upright picture keeps its shape. */
+	for (int k = 0; k < 4; k++) {
+		const float turn = (k < 2 ? 1.0f : -1.0f) * (k & 1 ? 30 : 60) * 3.14159265f / 180;
+		for (int i = 0; i < W * H; i++) fb[i] = 0x101010;
+		struct flip_pose q = { 160, 130, turn, 0.65f, 0, 1 };
+		flip_draw(&c, &q, &t, 0, 2);
+		float wide;
+		int tall;
+		CHECK(fabsf(mark(fb, W, H, 0xFF0000, &wide, &tall) - lands(-40, 0.19f * 160, &q)) <= 1.0f);
+		CHECK(fabsf(mark(fb, W, H, 0x00FF00, &wide, &tall) - lands(-40, 0, &q)) <= 1.0f);
+		mark(fb, W, H, 0x0000FF, &wide, &tall);
+		CHECK(fabsf(wide - (float)tall) <= 1 && tall >= 9);
+		const float near = turn > 0 ? -80 : 80, x = (lands(near, 0, &q) + lands(near / (1 + 0.6f / 4), 0.6f * 160, &q)) / 2;
+		const uint32_t side = fb[130 * W + (int)x], other = fb[130 * W + (int)lands(-near, 0.28f * 160, &q) + (turn > 0 ? 3 : -4)];
+		CHECK((side >> 16) > 0x48 && (side >> 8 & 255) > 0x48 && (side & 255) < 0x10);
+		CHECK_EQ(other, 0x101010);
+		/* in shares of the columns: the same bytes */
+		for (int i = 0; i < W * H; i++) parts[i] = 0x101010;
+		for (int x0 = 0; x0 < W; x0 += 23) {
+			struct flip_target part = { parts, W, H, W, x0, 0, x0 + 23 < W ? x0 + 23 : W, H, 0 };
+			flip_draw(&c, &q, &part, 0, 2);
+		}
+		CHECK(!memcmp(fb, parts, W * H * sizeof *fb));
+		/* all of it is within the box flip_bounds gives */
+		int bx, by, bw, bh, outside = 0;
+		flip_bounds(&c, turn, 0.65f, &bx, &by, &bw, &bh);
+		for (int y = 0; y < H; y++)
+			for (int x1 = 0; x1 < W; x1++)
+				outside += fb[y * W + x1] != 0x101010 && (x1 < 160 + bx || x1 >= 160 + bx + bw || y < 130 + by || y >= 130 + by + bh);
+		CHECK_EQ(outside, 0);
+	}
+	flip_cart_free(&c);
+	flip_solid_free(&s);
+	free(fb);
+	free(parts);
+}
+
+/* A cart with a profile is as wide as asked where its stacks show as many then as they would a little smaller, else the
+ * widest that shows one more; never under FLIP_FIT_MIN of what was asked. */
+void test_flip_fit(void)
+{
+	CHECK_EQ(flip_fit_w(640, 175, 0.6f, 0.45f), 175);
+	CHECK_EQ(flip_fit_w(720, 175, 0.6f, 0.45f), 175);
+	CHECK_EQ(flip_fit_w(1024, 300, 0.6f, 0.45f), 300);
+	const int asked[2] = { 221, 307 }, shows[2] = { 2, 1 };
+	for (int i = 0; i < 2; i++) {
+		const int w = flip_fit_w(720, asked[i], 0.6f, 0.45f);
+		CHECK(w < asked[i] && (float)w >= (float)asked[i] * FLIP_FIT_MIN);
+		for (int more = 0; more < 2; more++) { /* it shows that many; a pixel wider, one fewer (the solver keeps at least one) */
+			struct flip_dim d[2 * FLIP_REACH + 1];
+			struct flip_row r;
+			const float f = (float)(w + more);
+			for (int k = 0; k <= 2 * FLIP_REACH; k++) d[k] = (struct flip_dim){ f, f * 0.6f, 0.45f, f * FLIP_EYE };
+			flip_row_solve(&r, 720, d);
+			const float edge = flip_outer_x(360 + r.x[FLIP_REACH + shows[i]], f, f * 0.6f, f * FLIP_EYE, 1);
+			CHECK_EQ(edge <= 720 - FLIP_MARGIN, !more);
+			if (!more) CHECK_EQ(r.shown[1], shows[i]);
+		}
+	}
 }

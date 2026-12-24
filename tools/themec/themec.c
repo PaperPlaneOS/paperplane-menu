@@ -152,6 +152,13 @@ struct shelf_key {
 	 * millionths. */
 	int32_t flip_depth, flip_mirror, flip_shown, recess[4];
 	int flip_edge, flip_colour;
+	const struct tc_img *sides;   /* frame.<KEY>.sides: grey, over the frame in each of the colours; the frame picture's size */
+	int ncolours;                 /* frame.<KEY>.sides.colours, 0 without sides */
+	uint32_t colours[SHF_COLOURS_MAX];
+	const struct tc_img *upright; /* frame.<KEY>.upright, its top left at ux, uy in the frame picture */
+	int ux, uy;
+	int nprofile;                 /* frame.<KEY>.flip.profile: the points, row and depth in millionths; 0 none */
+	int32_t profile[2 * SHF_PROFILE_MAX];
 };
 
 /* The Shelf's per-theme values (view.games = shelf). Keys: the systems (run.sys), then _default, then _folder. */
@@ -1862,6 +1869,118 @@ static int parse_rect(const char *s, int out[4])
 	return *p ? -1 : 0;
 }
 
+/* frame.<KEY>.sides and its colours: both, with the key's own frame, the picture exactly the frame picture's size. */
+static void frame_sides(struct run *r, struct shelf_key *q, const char *name)
+{
+	char pk[64], ck[64];
+	tk_key(TK_FRAME_SIDES, name, pk, sizeof pk);
+	tk_key(TK_FRAME_SIDES_COLOURS, name, ck, sizeof ck);
+	struct ent *pe = theme_key(r, pk), *ce = theme_key(r, ck);
+	const struct tc_img *pic = key_picture(r, pk);
+	uint32_t c[SHF_COLOURS_MAX];
+	int n = 0;
+	if (ce && !ce->warned) {
+		for (const char *p = ce->val; n >= 0;) {
+			char one[8];
+			const size_t len = strcspn(p += strspn(p, " "), ", ");
+			snprintf(one, sizeof one, "%.*s", (int)(len < 7 ? len : 7), p);
+			if (n == SHF_COLOURS_MAX || colour(one, &c[n])) {
+				n = -1;
+				break;
+			}
+			n++;
+			p += len;
+			p += strspn(p, " ");
+			if (!*p) break;
+			if (*p++ != ',') n = -1;
+		}
+		if (n < 0) bad_value(r, ce, tk_rows[TK_FRAME_SIDES_COLOURS].what);
+	}
+	if (!pic && !ce) return;
+	if (!q->frame) warn(r, (pe ? pe : ce)->line, "%s without a usable frame.%s.picture (ignored)", pe ? pk : ck, name);
+	else if (!pic) {
+		if (!pe && n > 0) warn(r, ce->line, "%s without frame.%s.sides (ignored)", ck, name);
+	} else if (n <= 0) {
+		if (!ce) warn(r, pe->line, "%s without frame.%s.sides.colours (ignored)", pk, name);
+	} else if (pic->w != q->frame->w || pic->h != q->frame->h) {
+		warn(r, pe->line, "%s: %dx%d, not the frame picture's %dx%d (ignored)", pk, pic->w, pic->h, q->frame->w, q->frame->h);
+	} else {
+		q->sides = pic;
+		q->ncolours = n;
+		memcpy(q->colours, c, (size_t)n * sizeof *c);
+	}
+}
+
+/* frame.<KEY>.upright and its place: both, with the key's own frame, inside the frame picture. */
+static void frame_upright(struct run *r, struct shelf_key *q, const char *name)
+{
+	char pk[64], ak[64];
+	tk_key(TK_FRAME_UPRIGHT, name, pk, sizeof pk);
+	tk_key(TK_FRAME_UPRIGHT_POS, name, ak, sizeof ak);
+	struct ent *pe = theme_key(r, pk), *ae = theme_key(r, ak);
+	const struct tc_img *pic = key_picture(r, pk);
+	int x, y, n = 0;
+	if (ae && !ae->warned && (sscanf(ae->val, "%4d %4d%n", &x, &y, &n) != 2 || ae->val[n] || x < 0 || y < 0)) {
+		bad_value(r, ae, tk_rows[TK_FRAME_UPRIGHT_POS].what);
+		return;
+	}
+	if (!pe && ae && !ae->warned) warn(r, ae->line, "%s without frame.%s.upright (ignored)", ak, name);
+	if (!pic) return;
+	if (!q->frame) warn(r, pe->line, "%s without a usable frame.%s.picture (ignored)", pk, name);
+	else if (!ae) warn(r, pe->line, "%s without frame.%s.upright.pos (ignored)", pk, name);
+	else if (!ae->warned && (x + pic->w > q->frame->w || y + pic->h > q->frame->h))
+		warn(r, ae->line, "%s = %s: the %dx%d picture there is not inside the frame picture's %dx%d (ignored)", ak, ae->val, pic->w,
+		     pic->h, q->frame->w, q->frame->h);
+	else if (!ae->warned) q->upright = pic, q->ux = x, q->uy = y;
+}
+
+/* frame.<KEY>.flip.profile, after the key's other Flip values: its depths within flip.depth; the keys that shape a
+ * straight side do nothing beside it. */
+static void flip_profile(struct run *r, struct shelf_key *q, const char *name)
+{
+	char key[64];
+	tk_key(TK_FRAME_FLIP_PROFILE, name, key, sizeof key);
+	struct ent *e = theme_key(r, key);
+	if (!e || e->warned) return;
+	int32_t v[2 * SHF_PROFILE_MAX];
+	int n = 0, ok = 1;
+	for (const char *p = e->val; ok; p++) {
+		char row[16], depth[16];
+		int len = 0;
+		int64_t a, b;
+		ok = n < SHF_PROFILE_MAX && sscanf(p, " %15[0-9.] %15[0-9.] %n", row, depth, &len) == 2 && !dec(row, THM_MILLION, &a) &&
+		     !dec(depth, THM_MILLION, &b) && a >= (n ? v[2 * n - 2] : 0);
+		if (!ok) break;
+		v[2 * n] = (int32_t)a;
+		v[2 * n + 1] = (int32_t)b;
+		n++;
+		p += len;
+		if (!*p) break;
+		ok = *p == ',';
+	}
+	if (!ok || n < 2 || v[0] != 0 || v[2 * n - 2] != THM_MILLION) {
+		bad_value(r, e, tk_rows[TK_FRAME_FLIP_PROFILE].what);
+		return;
+	}
+	if (!q->frame) {
+		warn(r, e->line, "%s without a usable frame.%s.picture (ignored)", key, name);
+		return;
+	}
+	for (int i = 0; i < n; i++)
+		if (v[2 * i + 1] > q->flip_depth) {
+			warn(r, e->line, "%s: a depth of %g is more than frame.%s.flip.depth (ignored)", key, v[2 * i + 1] / (double)THM_MILLION, name);
+			return;
+		}
+	static const int unused[] = { TK_FRAME_FLIP_EDGE, TK_FRAME_FLIP_COLOUR, TK_FRAME_FLIP_MIRROR, TK_FRAME_FLIP_RECESS };
+	for (size_t i = 0; i < sizeof unused / sizeof *unused; i++) {
+		char other[64];
+		const struct ent *o = theme_key(r, tk_key(unused[i], name, other, sizeof other));
+		if (o && !o->warned) warn(r, o->line, "%s does nothing with frame.%s.flip.profile", other, name);
+	}
+	q->nprofile = n;
+	memcpy(q->profile, v, sizeof q->profile);
+}
+
 /* The Shelf's per-theme values and every key's frame, label, shape, fit and slot, resolved once (warnings once);
  * then which systems fall back to _default's frame or to bare covers (refused with --strict). */
 static void shelf_theme(struct run *r)
@@ -1945,6 +2064,8 @@ static void shelf_theme(struct run *r)
 				*op = NULL;
 			}
 		}
+		frame_sides(r, q, name);
+		frame_upright(r, q, name);
 		tk_key(TK_FRAME_LABEL, name, key, sizeof key);
 		q->label = key_picture(r, key);
 		tk_key(TK_FRAME_SLOT_BACK, name, key, sizeof key);
@@ -2013,6 +2134,7 @@ static void shelf_theme(struct run *r)
 				q->recess[3] = (int32_t)d;
 			}
 		}
+		flip_profile(r, q, name);
 	}
 	/* Each entry resolved: its frame (its own, else _default's unless it has a shape of its own; _folder only its own),
 	 * its label (its own, else _default's with _default's frame), fit, anchor, launch and return motions (its own, else
@@ -2064,6 +2186,12 @@ static void shelf_theme(struct run *r)
 		if (q->flip_mirror < 0) q->flip_mirror = dk && dk->flip_mirror >= 0 ? dk->flip_mirror : 0;
 		if (q->flip_shown < 0) q->flip_shown = dk && dk->flip_shown >= 0 ? dk->flip_shown : SHF_FLIP_SHOWN_DEFAULT;
 		if (q->recess[0] < 0 && dk && dk->recess[0] >= 0) memcpy(q->recess, dk->recess, sizeof q->recess);
+		if (dk && dk->nprofile) {
+			q->nprofile = dk->nprofile;
+			memcpy(q->profile, dk->profile, sizeof q->profile);
+		}
+		for (int i = 0; i < q->nprofile; i++) /* a key of _default's frame with a thickness of its own */
+			if (q->flip_depth < q->profile[2 * i + 1]) q->flip_depth = q->profile[2 * i + 1];
 		if (q->radius < 0 && via_default) q->radius = sh->key[kdef].radius;
 		if (q->radius >= 0 && q->frame_k >= 0) { /* in the frame picture's pixels: at most half the cover rectangle */
 			const struct shelf_key *f = &sh->key[q->frame_k];
@@ -2136,6 +2264,54 @@ static int shelf_img(struct sized *s, const char *name, const struct tc_img *src
 	if (tc_img_scale(src, 0, 0, src->w, src->h, dw, dh, nearest, &img)) return -1;
 	int rc = add_img(s, name, &img);
 	tc_img_free(&img);
+	return rc;
+}
+
+/* q's frame with its sides in colour i over it. 0, or -1 (no memory). */
+static int coloured_frame(const struct shelf_key *q, int i, struct tc_img *out)
+{
+	struct tc_img side;
+	if (tc_img_copy(q->sides, &side)) return -1;
+	if (tc_img_copy(q->frame, out)) {
+		tc_img_free(&side);
+		return -1;
+	}
+	tint_overlay(&side, q->colours[i]);
+	for (size_t p = 0; p < (size_t)out->w * out->h; p++) {
+		const uint32_t s = side.px[p], d = out->px[p], through = 255 - (s >> 24);
+		uint32_t o = 0;
+		for (int sh = 0; sh < 32; sh += 8) o |= ((s >> sh & 255) + ((d >> sh & 255) * through + 127) / 255) << sh;
+		out->px[p] = o;
+	}
+	tc_img_free(&side);
+	return 0;
+}
+
+/* q's upright picture as it stands in its frame scaled to fw x fh, cut to the pixels drawn: its place *x, *y. 0 (out
+ * empty: nothing of it is left), or -1 (no memory). */
+static int upright_at(const struct shelf_key *q, int fw, int fh, int nearest, struct tc_img *out, int *x, int *y)
+{
+	struct tc_img whole, scaled;
+	memset(out, 0, sizeof *out);
+	if (tc_img_alloc(&whole, q->frame->w, q->frame->h)) return -1;
+	memset(whole.px, 0, (size_t)whole.w * whole.h * 4);
+	for (int r = 0; r < q->upright->h; r++)
+		memcpy(whole.px + (size_t)(q->uy + r) * whole.w + q->ux, q->upright->px + (size_t)r * q->upright->w, (size_t)q->upright->w * 4);
+	int rc = tc_img_scale(&whole, 0, 0, whole.w, whole.h, fw, fh, nearest, &scaled);
+	tc_img_free(&whole);
+	if (rc) return -1;
+	int x0 = fw, y0 = fh, x1 = 0, y1 = 0;
+	for (int r = 0; r < fh; r++)
+		for (int c = 0; c < fw; c++)
+			if (scaled.px[(size_t)r * fw + c] >> 24) {
+				if (c < x0) x0 = c;
+				if (c >= x1) x1 = c + 1;
+				if (r < y0) y0 = r;
+				y1 = r + 1;
+			}
+	*x = x0, *y = y0;
+	if (x1 > x0) rc = tc_img_scale(&scaled, x0, y0, x1 - x0, y1 - y0, x1 - x0, y1 - y0, 1, out);
+	tc_img_free(&scaled);
 	return rc;
 }
 
@@ -2254,6 +2430,13 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		x[SHF_E_FLIP_COLOUR] = q->flip_colour;
 		x[SHF_E_FLIP_MIRROR] = q->flip_mirror;
 		x[SHF_E_FLIP_SHOWN] = q->flip_shown;
+		if (q->frame_k >= 0) {
+			const struct shelf_key *f = &sh->key[q->frame_k];
+			x[SHF_E_COLOURS] = f->ncolours;
+			for (int i = 0; i < f->ncolours; i++) x[SHF_E_COLOUR + i] = (int32_t)f->colours[i];
+			x[SHF_E_PROFILE] = q->nprofile;
+			memcpy(&x[SHF_E_PROFILE_AT], q->profile, (size_t)q->nprofile * 2 * sizeof *q->profile);
+		}
 		if (q->frame_k >= 0) {
 			/* The frame at frame.w, or within the box frame.w x frame.h (the side: that width x side.scale), its
 			 * height from its shape; the cover rectangle scaled with it, its edges rounded so that neighbouring parts
@@ -2399,10 +2582,40 @@ static int shelf_size(struct run *r, struct sized *s, struct shf_values *sv)
 		const struct shelf_key *q = &sh->key[k];
 		const int32_t *x = sv->ent[k].e;
 		const size_t side_frame = (size_t)x[SHF_E_FRAME_W + 1] * (size_t)x[SHF_E_FRAME_H + 1] * 4;
-		for (int z = 0; z < 1 && q->frame; z++) {
+		for (int z = 0; z < 1 && q->frame && !q->ncolours; z++) {
 			snprintf(name, sizeof name, THM_ITEM_FRAME, sv->ent[k].key, zname[z]);
 			if (shelf_img(s, name, q->frame, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest)) goto done;
 			s->decoded += side_frame;
+		}
+		for (int i = 0; i < q->ncolours; i++) { /* a whole frame a colour, the first in the plain one's place */
+			struct tc_img img;
+			shf_frame_item(&sv->ent[k], i, SHF_SIZE_SEL, name, sizeof name);
+			if (coloured_frame(q, i, &img)) goto done;
+			const int bad = shelf_img(s, name, &img, x[SHF_E_FRAME_W], x[SHF_E_FRAME_H], sh->nearest);
+			tc_img_free(&img);
+			if (bad) goto done;
+			s->decoded += side_frame;
+		}
+		for (int z = 0; z < 2 && q->upright; z++) {
+			struct tc_img img;
+			int ux, uy;
+			if (upright_at(q, x[SHF_E_FRAME_W + z], x[SHF_E_FRAME_H + z], sh->nearest, &img, &ux, &uy)) goto done;
+			if (!img.px) { /* too small to be seen at a size: none at either */
+				for (int j = 0; j < sh->nkeys; j++)
+					if (sh->key[j].frame_k == k) sv->ent[j].e[SHF_E_FLAGS] &= ~SHF_UPRIGHT;
+				break;
+			}
+			for (int j = 0; j < sh->nkeys; j++) {
+				if (sh->key[j].frame_k != k) continue;
+				int32_t *e = sv->ent[j].e;
+				e[SHF_E_FLAGS] |= SHF_UPRIGHT;
+				e[SHF_E_UPRIGHT_X + z] = ux, e[SHF_E_UPRIGHT_Y + z] = uy;
+				e[SHF_E_UPRIGHT_W + z] = img.w, e[SHF_E_UPRIGHT_H + z] = img.h;
+			}
+			snprintf(name, sizeof name, THM_ITEM_UPRIGHT, sv->ent[k].key, zname[z]);
+			const int bad = add_img(s, name, &img);
+			tc_img_free(&img);
+			if (bad) goto done;
 		}
 		for (int z = 0; z < 1 && q->overlay; z++) { /* scaled exactly as its frame */
 			snprintf(name, sizeof name, THM_ITEM_OVERLAY, sv->ent[k].key, zname[z]);
@@ -3029,7 +3242,7 @@ static void plan_items(struct run *r, struct sized *s, const struct bgsys *bs, i
 		const struct shelf_key *q = &sh->key[k];
 		const struct tc_img *pics[5] = { q->frame, q->overlay, q->mask, q->label_k == k ? q->label : NULL, NULL };
 		for (int i = 0; i < 4; i++)
-			if (pics[i]) share += (uint64_t)pics[i]->w * pics[i]->h;
+			if (pics[i]) share += (uint64_t)pics[i]->w * pics[i]->h * (!i && q->ncolours ? (uint64_t)q->ncolours : 1);
 		for (int i = 0; i < 2; i++)
 			if (q->slot[i]) share += (uint64_t)w * (uint64_t)(h / 8);
 	}

@@ -35,10 +35,9 @@
 
 #define MAX_KEYS  40
 #define MAX_FONTS 24
-/* The Shelf's pictures by item name: every one a pack can name, at both sizes (frame, overlay, mask and label of each
- * entry, its own two slot strips, and the theme's three). Each is kept until the pack closes: the converter's
- * MAX_DECODED, which counts the side copies, bounds them all. */
-#define MAX_NAMED (10 * SHF_MAX_ENTRIES + 3)
+/* The Shelf's pictures by item name: every one a pack can hold, and its side copy. Each is kept until the pack closes:
+ * the converter's limit on a size's decoded pictures, which counts the side copies, bounds them all. */
+#define MAX_NAMED (2 * TP_MAX_ITEMS)
 
 static uint64_t now_us(void)
 {

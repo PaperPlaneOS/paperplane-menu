@@ -62,6 +62,8 @@ int main(void)
 	test_flip_mirror_recess();
 	test_flip_scale();
 	test_flip_parts();
+	test_flip_profile();
+	test_flip_fit();
 	test_home_label();
 	test_covers();
 	test_systems();

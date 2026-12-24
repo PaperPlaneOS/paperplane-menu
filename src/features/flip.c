@@ -8,6 +8,7 @@
 #include "flip.h"
 #include "gfx_rows.h"
 #include "shelfv.h"
+#include "themev2.h"
 
 #define PI_F 3.14159265f
 /* The per-pixel helpers inlined at the device build's -Os too: a call a pixel costs more than the work. */
@@ -17,9 +18,10 @@
 
 static float side_angle(void) { return FLIP_ANGLE_DEG * PI_F / 180.0f; }
 
-float flip_outer_x(float x, float w, float thick, int side)
+float flip_outer_x(float x, float w, float thick, float eye, int side)
 {
-	const float sgn = side < 0 ? -1.0f : 1.0f, turn = -sgn * side_angle(), c = cosf(turn), s = sinf(turn), P = FLIP_PERSPECTIVE;
+	const float sgn = side < 0 ? -1.0f : 1.0f, turn = -sgn * side_angle(), c = cosf(turn), s = sinf(turn);
+	const float P = eye > 0 ? eye : FLIP_PERSPECTIVE;
 	const float hw = w * FLIP_SIDE / 2;
 	float best = sgn > 0 ? -1e9f : 1e9f;
 	for (int k = 0; k < 2; k++) { /* the face's outer corner, the back of the thickness */
@@ -44,6 +46,31 @@ static void stack_x(const struct flip_dim *dim, int sgn, float spread, float *x)
 	}
 }
 
+/* How far from the screen's middle the outer edge of a stack's cart at place j lands. */
+static float reach_at(int screen_w, const struct flip_dim *dim, int sgn, const float *x, int j)
+{
+	const struct flip_dim *d = &dim[FLIP_REACH + sgn * j];
+	const float half = (float)screen_w / 2;
+	return (float)sgn * (flip_outer_x(half + (float)sgn * x[j], d->w, d->thick, d->eye, sgn) - half);
+}
+
+int flip_fit_w(int screen_w, int w, float depth, float share)
+{
+	const int least = (int)ceilf((float)w * FLIP_FIT_MIN);
+	int most = 0;
+	for (int at = least, pass = 0;; at = pass++ ? at - 1 : w) { /* the least width first, for how many it shows */
+		struct flip_dim dim[2 * FLIP_REACH + 1];
+		float x[FLIP_REACH + 1];
+		int shown = 0;
+		for (int k = 0; k <= 2 * FLIP_REACH; k++)
+			dim[k] = (struct flip_dim){ (float)at, (float)at * depth, share, (float)at * FLIP_EYE };
+		stack_x(dim, 1, 0, x);
+		while (shown < FLIP_COUNT && reach_at(screen_w, dim, 1, x, shown + 1) <= (float)screen_w / 2 - FLIP_MARGIN) shown++;
+		if (!pass) most = shown;
+		else if (shown >= most || at <= least) return at;
+	}
+}
+
 void flip_row_solve(struct flip_row *r, int screen_w, const struct flip_dim *dim)
 {
 	memset(r, 0, sizeof *r);
@@ -51,25 +78,22 @@ void flip_row_solve(struct flip_row *r, int screen_w, const struct flip_dim *dim
 	for (int side = 0; side < 2; side++) {
 		const int sgn = side ? 1 : -1;
 		float x[FLIP_REACH + 1];
-		/* how far out the outer edge of place j reaches, at a spread */
-#define REACH_AT(j) (sgn * (flip_outer_x(half + sgn * x[j], dim[FLIP_REACH + sgn * (j)].w, dim[FLIP_REACH + sgn * (j)].thick, sgn) - half))
 		int shown = FLIP_COUNT;
 		float spread = 0;
 		stack_x(dim, sgn, 0, x);
-		if (REACH_AT(FLIP_COUNT) >= goal) { /* no room at the least spacing: fewer carts, not packed closer */
-			while (shown > 1 && REACH_AT(shown) > goal) shown--;
+		if (reach_at(screen_w, dim, sgn, x, FLIP_COUNT) >= goal) { /* no room at the least spacing: fewer carts, not packed closer */
+			while (shown > 1 && reach_at(screen_w, dim, sgn, x, shown) > goal) shown--;
 		} else {
 			float lo = 0, hi = 400;
 			for (int it = 0; it < 40; it++) {
 				spread = (lo + hi) / 2;
 				stack_x(dim, sgn, spread, x);
-				if (REACH_AT(FLIP_COUNT) > goal) hi = spread;
+				if (reach_at(screen_w, dim, sgn, x, FLIP_COUNT) > goal) hi = spread;
 				else lo = spread;
 			}
 			spread = lo;
 			stack_x(dim, sgn, spread, x);
 		}
-#undef REACH_AT
 		r->shown[side] = shown;
 		r->spread[side] = spread;
 		for (int j = 1; j <= FLIP_REACH; j++) {
@@ -416,11 +440,13 @@ HOT uint32_t scale_px(uint32_t p, uint32_t m)
 
 /* The face's columns [ua, ub) (face px, may reach past its edges: transparent there) averaged into col[1..h]
  * (premultiplied, packed; col[0] and col[h + 1] stay clear): an area average where the span is a column or more, else
- * a blend of the two nearest (quality 1: the nearest). */
-static void face_column(const struct pp_img *f, float ua, float ub, int quality, uint32_t *col, uint32_t *acc)
+ * a blend of the two nearest (quality 1: the nearest). Rows [top, h) only. */
+static void face_column(const struct pp_img *f, float ua, float ub, int quality, uint32_t *col, uint32_t *acc, int top, int h)
 {
-	const int w = f->w, h = f->h;
-	uint32_t *out = col + 1;
+	const int w = f->w;
+	const uint32_t *const px = f->px + (size_t)top * w;
+	uint32_t *out = col + 1 + top;
+	h -= top;
 	if (ub - ua < (quality == FLIP_Q_MOVING ? 2 : 1)) {
 		const float m = (ua + ub) / 2 - 0.5f;
 		int x0 = (int)floorf(m);
@@ -430,7 +456,7 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 			wt = 0;
 		}
 		const int in0 = x0 >= 0 && x0 < w, in1 = wt && x0 + 1 >= 0 && x0 + 1 < w;
-		const uint32_t *p0 = f->px + (in0 ? x0 : 0), *p1 = f->px + (in1 ? x0 + 1 : 0);
+		const uint32_t *p0 = px + (in0 ? x0 : 0), *p1 = px + (in1 ? x0 + 1 : 0);
 		for (int y = 0; y < h; y++, p0 += w, p1 += w) out[y] = lerp_px(in0 ? *p0 : 0, in1 ? *p1 : 0, wt);
 		return;
 	}
@@ -445,7 +471,7 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 		const uint32_t wt = (uint32_t)((hi - lo) / span * 240 + 0.5f); /* the sum stays below 256: 16 bits a channel */
 		total += wt;
 		if (!wt || x < 0 || x >= w) continue;
-		const uint32_t *p = f->px + x;
+		const uint32_t *p = px + x;
 		uint32_t *o = acc;
 		if (first)
 			for (int y = 0; y < h; y++, p += w, o += 2) {
@@ -479,9 +505,66 @@ static void face_column(const struct pp_img *f, float ua, float ub, int quality,
 #undef DIV
 }
 
+/* A picture's pixel onto the frame: its colour darker by dmul, all of it at omul (0..256). */
+HOT void put_px(pp_px *d, uint32_t px, uint32_t dmul, uint32_t omul, int premul)
+{
+	if (!(px >> 24)) return;
+	/* premultiplied: the colour darker by dim, all at op, over the frame */
+	if (dmul < 256) px = (px & 0xFF000000u) | (scale_px(px, dmul) & 0xFFFFFFu);
+	if (omul < 256) px = scale_px(px, omul);
+	const uint32_t ia = 255 - (px >> 24);
+	if (!ia) {
+		*d = premul ? px : px & 0xFFFFFFu;
+		return;
+	}
+	if (premul) { /* the alpha too: src + dst * (1 - src alpha) on every channel */
+		const uint32_t dp = *d;
+		uint32_t rb = (dp & 0xFF00FFu) * ia + 0x800080u, ag = ((dp >> 8) & 0xFF00FFu) * ia + 0x800080u;
+		rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+		ag = ((ag + ((ag >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+		*d = px + (rb | ag << 8);
+		return;
+	}
+	/* d * ia / 255, both channel pairs at once (rounded as (t + 128 + ((t + 128) >> 8)) >> 8) */
+	const uint32_t dp = *d;
+	uint32_t rb = (dp & 0xFF00FFu) * ia + 0x800080u;
+	rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+	uint32_t g = (dp & 0xFF00u) * ia + 0x8000u;
+	g = ((g + ((g >> 8) & 0xFF00u)) >> 8) & 0xFF00u;
+	*d = (px & 0xFFFFFFu) + (rb | g); /* premultiplied colour + the rest never passes 255 a channel */
+}
+
+/* Columns of pixels for the thread drawing (draw_at runs on several at once, flip.h): two of h + 2 rows, the first and
+ * last clear, and acc. 0, or -1 (no memory). */
+struct columns { uint32_t *a, *b, *acc; };
+static int columns_of(int h, struct columns *o)
+{
+	static _Thread_local struct columns kept;
+	static _Thread_local int cap;
+	if (h + 2 > cap) {
+		free(kept.a);
+		free(kept.b);
+		free(kept.acc);
+		kept.a = calloc((size_t)(h + 2), sizeof *kept.a);
+		kept.b = calloc((size_t)(h + 2), sizeof *kept.b);
+		kept.acc = malloc((size_t)h * 4 * sizeof *kept.acc);
+		cap = kept.a && kept.b && kept.acc ? h + 2 : 0;
+		if (!cap) return -1;
+	}
+	kept.a[0] = kept.b[0] = kept.a[h + 1] = kept.b[h + 1] = 0;
+	*o = kept;
+	return 0;
+}
+
+static void draw_solid(const struct flip_cart *c, const struct cam *k, float dim, float vis, const struct flip_target *t, int quality);
+
 static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, float vis, const struct flip_target *t, int left_mix,
                     int quality)
 {
+	if (c->solid) {
+		draw_solid(c, k, dim, vis, t, quality);
+		return;
+	}
 	const int w = c->face.w, h = c->face.h, side = k->s > 0 ? 0 : 1; /* turned right edge away: the left stack */
 	const int dimmul = (int)((1 - dim) * 65536 + 0.5f), op = (int)(vis * 256 + 0.5f);
 	if (op <= 0 || !c->face.px) return;
@@ -508,19 +591,9 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 	}
 	int x0 = bx < t->x0 ? t->x0 : bx, x1 = bx + bw > t->x1 ? t->x1 : bx + bw;
 	if (x1 <= x0 || bh <= 0) return;
-	static _Thread_local uint32_t *colbuf, *colbuf2, *acc; /* draw_at runs on several threads at once (flip.h) */
-	static _Thread_local int colcap;
-	if (h + 2 > colcap) {
-		free(colbuf);
-		free(colbuf2);
-		free(acc);
-		colbuf = calloc((size_t)(h + 2), sizeof *colbuf);
-		colbuf2 = calloc((size_t)(h + 2), sizeof *colbuf2);
-		acc = malloc((size_t)h * 4 * sizeof *acc);
-		colcap = colbuf && colbuf2 && acc ? h + 2 : 0;
-		if (!colcap) return;
-	}
-	colbuf[0] = colbuf2[0] = colbuf[h + 1] = colbuf2[h + 1] = 0;
+	struct columns cols;
+	if (columns_of(h, &cols)) return;
+	uint32_t *const colbuf = cols.a, *const colbuf2 = cols.b, *const acc = cols.acc;
 	const int n = c->layers;
 	const float *lights = c->light, *sxs = c->sx;
 	/* Moving: a layer for each FLIP_LAYER_PX of the thickness as the screen shows it (less for a cart nearly facing
@@ -550,9 +623,9 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 		int32_t fy0 = 0, step = 0;
 		struct cover fo = { 0 }; /* the rows the face covers whole: no layer shows there */
 		if (face) {
-			face_column(&c->face, ua, ub, quality, colbuf, acc);
+			face_column(&c->face, ua, ub, quality, colbuf, acc, 0, h);
 			mix = strip && ua < (float)c->mirror_w ? left_mix : 0;
-			if (mix) face_column(&c->face_left, ua, ub, quality, colbuf2, acc);
+			if (mix) face_column(&c->face_left, ua, ub, quality, colbuf2, acc, 0, h);
 			const float top = k->cy - (float)h / 2 * vs, bot = k->cy + (float)h / 2 * vs;
 			ya = (int)floorf(top - 0.5f), yb = (int)ceilf(bot + 0.5f);
 			if (ya < t->y0) ya = t->y0;
@@ -644,31 +717,457 @@ static void draw_at(const struct flip_cart *c, const struct cam *k, float dim, f
 			const uint32_t wy = (uint32_t)(fy >> 8) & 255;
 			uint32_t px = lerp_px(colbuf[r], colbuf[r + 1], wy);
 			if (mix) px = lerp_px(px, lerp_px(colbuf2[r], colbuf2[r + 1], wy), (uint32_t)mix);
-			if (!(px >> 24)) continue;
-			/* premultiplied: the colour darker by dim, all at op, over the frame */
-			if (dmul < 256) px = (px & 0xFF000000u) | (scale_px(px, dmul) & 0xFFFFFFu);
-			if (omul < 256) px = scale_px(px, omul);
-			const uint32_t ia = 255 - (px >> 24);
-			if (!ia) {
-				*d = t->premul ? px : px & 0xFFFFFFu;
-				continue;
+			put_px(d, px, dmul, omul, t->premul);
+		}
+	}
+}
+
+/* ---- a cart with a profile ---- */
+
+/* The profile's depth at a row of the face (the nearer one where it steps). */
+static float depth_at(const struct flip_solid *s, float row)
+{
+	float z = s->z[s->n - 1];
+	for (int i = 0; i + 1 < s->n; i++) {
+		const float a = s->row[i], b = s->row[i + 1];
+		if (row < a || row > b) continue;
+		const float at = b > a ? s->z[i] + (s->z[i + 1] - s->z[i]) * (row - a) / (b - a) : fminf(s->z[i], s->z[i + 1]);
+		z = row == a && i ? fminf(z, at) : at;
+	}
+	return z;
+}
+
+/* The face is projected onto the profile from the eye in front of it, so a point of it at depth z is this much further
+ * from the middle; facing front the drawing is then the face itself. */
+HOT float spread_at(const struct flip_solid *s, float z) { return 1 + z / s->eye; }
+
+HOT uint32_t lit(uint32_t rgb, float k)
+{
+	uint32_t out = 0;
+	for (int b = 0; b < 24; b += 8) out |= (uint32_t)fminf(255.0f, (float)(rgb >> b & 255) * k) << b;
+	return out;
+}
+
+/* The panel's paint: lighter at the top, a thin bright line along its outline and a darker one inside that. */
+static float panel_light(const struct flip_solid *s, float w, float y, float in)
+{
+	const float k = 1.08f - 0.26f * (y - s->side_y) / (float)s->side.h;
+	return in < 0.008f * w ? k * 1.35f : in < 0.014f * w ? k * 0.8f : k;
+}
+
+/* A side panel's picture: the profile's outline closed at the back, its edges smooth. */
+static int make_panel(struct flip_solid *s, int w, int h, uint32_t colour)
+{
+	enum { EDGES = SHF_PROFILE_MAX + 2 };
+	const int n = s->n + 2;
+	float py[EDGES], pz[EDGES], top = 1e9f, bottom = -1e9f;
+	for (int i = 0; i < s->n; i++) {
+		pz[i] = s->z[i], py[i] = (s->row[i] - (float)h / 2) * spread_at(s, s->z[i]);
+		top = fminf(top, py[i]), bottom = fmaxf(bottom, py[i]);
+	}
+	pz[s->n] = pz[s->n + 1] = s->depth, py[s->n] = py[s->n - 1], py[s->n + 1] = py[0];
+	struct pp_img *p = &s->side;
+	s->side_y = floorf(top);
+	p->w = (int)ceilf(s->depth), p->h = (int)ceilf(bottom) - (int)s->side_y;
+	p->px = malloc((size_t)p->w * p->h * sizeof *p->px);
+	/* How far each pixel is from the outline, squared: past reach the outline neither lights nor cuts it. */
+	const float reach = 0.014f * (float)w + 1;
+	float *d2 = malloc((size_t)p->w * p->h * sizeof *d2);
+	if (!p->px || !d2) {
+		free(d2);
+		return -1;
+	}
+	for (int i = 0; i < p->w * p->h; i++) d2[i] = reach * reach;
+	for (int i = 0, j = n - 1; i < n; j = i++) {
+		const float ey = py[i] - py[j], ez = pz[i] - pz[j], len = ey * ey + ez * ez;
+		const int y0 = (int)fmaxf(0, fminf(py[i], py[j]) - reach - s->side_y), y1 = (int)fminf((float)p->h, fmaxf(py[i], py[j]) + reach + 1 - s->side_y);
+		const int x0 = (int)fmaxf(0, fminf(pz[i], pz[j]) - reach), x1 = (int)fminf((float)p->w, fmaxf(pz[i], pz[j]) + reach + 1);
+		if (len <= 0) continue;
+		for (int y = y0; y < y1; y++)
+			for (int x = x0; x < x1; x++) {
+				const float dy = s->side_y + (float)y + 0.5f - py[j], dz = (float)x + 0.5f - pz[j];
+				float t = (dy * ey + dz * ez) / len;
+				t = t < 0 ? 0 : t > 1 ? 1 : t;
+				const float qy = dy - t * ey, qz = dz - t * ez, q = qy * qy + qz * qz;
+				if (q < d2[y * p->w + x]) d2[y * p->w + x] = q;
 			}
-			if (t->premul) { /* the alpha too: src + dst * (1 - src alpha) on every channel */
-				const uint32_t dp = *d;
-				uint32_t rb = (dp & 0xFF00FFu) * ia + 0x800080u, ag = ((dp >> 8) & 0xFF00FFu) * ia + 0x800080u;
-				rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
-				ag = ((ag + ((ag >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
-				*d = px + (rb | ag << 8);
-				continue;
+	}
+	for (int x = 0; x < p->w; x++) {
+		/* Down the column it is in the panel past an odd number of the outline's crossings. */
+		float cross[EDGES];
+		int nc = 0, at = 0;
+		for (int i = 0, j = n - 1; i < n; j = i++) {
+			const float Z = (float)x + 0.5f;
+			if ((pz[i] > Z) == (pz[j] > Z)) continue;
+			int k = nc++;
+			const float y = (py[i] - py[j]) * (Z - pz[j]) / (pz[i] - pz[j]) + py[j];
+			for (; k > 0 && cross[k - 1] > y; k--) cross[k] = cross[k - 1];
+			cross[k] = y;
+		}
+		for (int y = 0; y < p->h; y++) {
+			const float Y = s->side_y + (float)y + 0.5f, q = d2[y * p->w + x], d = q < reach * reach ? sqrtf(q) : reach;
+			while (at < nc && cross[at] < Y) at++;
+			const int in = at & 1;
+			const uint32_t a = (uint32_t)(fminf(1.0f, fmaxf(0.0f, in ? 0.5f + d : 0.5f - d)) * 255 + 0.5f);
+			uint32_t px = 0;
+			if (a) {
+				const uint32_t rgb = lit(colour, panel_light(s, (float)w, Y, in ? d : 0));
+				px = a == 255 ? 0xFF000000u | rgb : a << 24 | (scale_px(rgb, a + (a >> 7)) & 0xFFFFFFu);
 			}
-			/* d * ia / 255, both channel pairs at once (rounded as (t + 128 + ((t + 128) >> 8)) >> 8) */
-			const uint32_t dp = *d;
-			uint32_t rb = (dp & 0xFF00FFu) * ia + 0x800080u;
-			rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
-			uint32_t g = (dp & 0xFF00u) * ia + 0x8000u;
-			g = ((g + ((g >> 8) & 0xFF00u)) >> 8) & 0xFF00u;
-			uint32_t o = (px & 0xFFFFFFu) + (rb | g);
-			*d = o; /* premultiplied colour + the rest never passes 255 a channel */
+			p->px[(size_t)y * p->w + x] = px;
+		}
+	}
+	free(d2);
+	return 0;
+}
+
+int flip_solid_make(struct flip_solid *s, int w, int h, const int32_t *profile, int n, float depth, uint32_t colour,
+                    struct pp_img *up, int up_x, int up_y)
+{
+	memset(s, 0, sizeof *s);
+	if (up) {
+		s->up = *up;
+		memset(up, 0, sizeof *up);
+	}
+	s->n = n;
+	s->depth = fmaxf(1.0f, depth * (float)w);
+	s->eye = FLIP_EYE * (float)w;
+	for (int i = 0; i < n; i++) {
+		s->row[i] = (float)profile[2 * i] / THM_MILLION * (float)h;
+		s->z[i] = (float)profile[2 * i + 1] / THM_MILLION * (float)w;
+	}
+	s->rim = malloc((size_t)h * sizeof *s->rim);
+	if (!s->rim || make_panel(s, w, h, colour)) {
+		flip_solid_free(s);
+		return -1;
+	}
+	for (int r = 0; r < h; r++) {
+		const float row = (float)r + 0.5f, y = (row - (float)h / 2) * spread_at(s, depth_at(s, row));
+		s->rim[r] = 0xFF000000u | lit(colour, panel_light(s, (float)w, y, 0));
+	}
+	s->up_x = up_x, s->up_y = up_y;
+	s->foot_x = (float)s->up.w / 2, s->foot_y = (float)s->up.h;
+	for (int y = s->up.h - 1, sum = 0; y >= 0 && !sum; y--) { /* it stands on the middle of its lowest row mostly there */
+		float at = 0;
+		for (int x = 0; x < s->up.w; x++) {
+			const int a = (int)(s->up.px[(size_t)y * s->up.w + x] >> 24);
+			if (a >= 128) sum += a, at += (float)a * ((float)x + 0.5f);
+		}
+		if (sum) s->foot_x = at / (float)sum, s->foot_y = (float)y + 1;
+	}
+	return 0;
+}
+
+void flip_solid_free(struct flip_solid *s)
+{
+	pp_img_free(&s->side);
+	pp_img_free(&s->up);
+	free(s->rim);
+	memset(s, 0, sizeof *s);
+}
+
+int flip_front(const struct flip_cart *c, struct pp_img *out)
+{
+	const struct pp_img *f = &c->face, *up = c->solid ? &c->solid->up : NULL;
+	memset(out, 0, sizeof *out);
+	out->px = malloc((size_t)f->w * f->h * sizeof *out->px);
+	out->span = f->span ? malloc((size_t)f->h * 2 * sizeof *out->span) : NULL;
+	if (!out->px || (f->span && !out->span)) {
+		pp_img_free(out);
+		return -1;
+	}
+	memcpy(out->px, f->px, (size_t)f->w * f->h * sizeof *out->px);
+	if (f->span) memcpy(out->span, f->span, (size_t)f->h * 2 * sizeof *out->span);
+	out->w = f->w, out->h = f->h, out->opaque = f->opaque;
+	for (int y = 0; up && up->px && y < up->h; y++) {
+		const int Y = c->solid->up_y + y;
+		if (Y < 0 || Y >= f->h) continue;
+		for (int x = 0; x < up->w; x++) {
+			const int X = c->solid->up_x + x;
+			if (X < 0 || X >= f->w) continue;
+			put_px(&out->px[(size_t)Y * f->w + X], up->px[(size_t)y * up->w + x], 256, 256, 1);
+			if (!out->span || !out->px[(size_t)Y * f->w + X]) continue;
+			if (out->span[2 * Y] >= out->span[2 * Y + 1]) out->span[2 * Y] = (int16_t)X, out->span[2 * Y + 1] = (int16_t)(X + 1);
+			if (X < out->span[2 * Y]) out->span[2 * Y] = (int16_t)X;
+			if (X >= out->span[2 * Y + 1]) out->span[2 * Y + 1] = (int16_t)(X + 1);
+		}
+	}
+	return 0;
+}
+
+/* Where the upright picture stands on the screen: its foot, and its pixels' size. */
+struct standing { float x, y, m; };
+static struct standing stand_at(const struct flip_cart *c, const struct cam *k)
+{
+	const struct flip_solid *s = c->solid;
+	const float row = (float)s->up_y + s->foot_y, z = depth_at(s, row), g = spread_at(s, z);
+	const float U = ((float)s->up_x + s->foot_x - (float)c->face.w / 2) * g * k->sc, wd = -z * k->sc;
+	const float kk = k->P / (k->P - (-U * k->s + wd * k->c));
+	return (struct standing){ k->cx + (U * k->c + wd * k->s) * kk, k->cy + (row - (float)c->face.h / 2) * g * k->sc * kk, g * k->sc * kk };
+}
+
+/* The box a pose of a cart with a profile covers on the screen. */
+static void solid_box(const struct flip_cart *c, const struct cam *k, float *x0, float *y0, float *x1, float *y1)
+{
+	const struct flip_solid *s = c->solid;
+	*x0 = *y0 = 1e9f, *x1 = *y1 = -1e9f;
+	for (int i = 0; i <= s->n; i++) {
+		const float z = i < s->n ? s->z[i] : s->depth, g = i < s->n ? spread_at(s, z) : 1, wd = -z * k->sc;
+		const float yt = i < s->n ? (s->row[i] - (float)c->face.h / 2) * g : s->side_y;
+		const float yb = i < s->n ? yt : s->side_y + (float)s->side.h;
+		for (int e = -1; e <= 1; e += 2) {
+			const float U = (float)(e * c->face.w) / 2 * g * k->sc, kk = k->P / (k->P - (-U * k->s + wd * k->c));
+			const float X = k->cx + (U * k->c + wd * k->s) * kk;
+			*x0 = fminf(*x0, X), *x1 = fmaxf(*x1, X);
+			*y0 = fminf(*y0, k->cy + yt * k->sc * kk), *y1 = fmaxf(*y1, k->cy + yb * k->sc * kk);
+		}
+	}
+	if (s->up.px) {
+		const struct standing a = stand_at(c, k);
+		*x0 = fminf(*x0, a.x - s->foot_x * a.m), *x1 = fmaxf(*x1, a.x + ((float)s->up.w - s->foot_x) * a.m);
+		*y0 = fminf(*y0, a.y - s->foot_y * a.m), *y1 = fmaxf(*y1, a.y + ((float)s->up.h - s->foot_y) * a.m);
+	}
+}
+
+/* One screen column of the frame: rows [y0, y1), and how its pixels go in. */
+struct strip { pp_px *px; int stride, y0, y1, premul; uint32_t dmul, omul; };
+
+/* col's rows [0, h) (col[1..h], clear above and below) down the screen from top, vs px a row, within [ya, yb). */
+HOT void put_column(const struct strip *st, const uint32_t *col, int h, float top, float vs, int ya, int yb)
+{
+	if (ya < st->y0) ya = st->y0;
+	if (yb > st->y1) yb = st->y1;
+	const float inv = 1 / vs;
+	int32_t fy = (int32_t)((((float)ya + 0.5f - top) * inv + 0.5f) * 65536);
+	const int32_t step = (int32_t)(inv * 65536);
+	pp_px *d = st->px + (size_t)ya * st->stride;
+	for (int y = ya; y < yb; y++, fy += step, d += st->stride) {
+		const int32_t r = fy >> 16;
+		if (r < 0 || r > h) continue;
+		put_px(d, lerp_px(col[r], col[r + 1], (uint32_t)(fy >> 8) & 255), st->dmul, st->omul, st->premul);
+	}
+}
+
+/* The face around (u, r) (16.16 px): the span sp from u0 on averaged (q: 2^32 / sp, at most 2^16), the two nearest rows
+ * blended. */
+HOT uint32_t face_box(const struct pp_img *f, int32_t u0, int32_t sp, uint32_t q, int32_t r)
+{
+	const int32_t rf = r - 32768, u1 = u0 + sp;
+	const int y0 = rf >> 16, last = f->h - 1;
+	const uint32_t *a = f->px + (size_t)(y0 < 0 ? 0 : y0 > last ? last : y0) * f->w;
+	const uint32_t *b = f->px + (size_t)(y0 < 0 ? 0 : y0 >= last ? last : y0 + 1) * f->w;
+	uint32_t arb = 0, aag = 0, brb = 0, bag = 0, left = 256;
+	for (int32_t x = u0 >> 16, at = u0; at < u1; x++) {
+		const int32_t next = (x + 1) * 65536;
+		uint32_t w = next < u1 ? (uint32_t)(((uint64_t)(uint32_t)(next - at) * q) >> 24) : left; /* the shares are 256 in all */
+		at = next;
+		left -= w;
+		if (x < 0 || x >= f->w) continue;
+		arb += (a[x] & 0xFF00FFu) * w, aag += (a[x] >> 8 & 0xFF00FFu) * w;
+		brb += (b[x] & 0xFF00FFu) * w, bag += (b[x] >> 8 & 0xFF00FFu) * w;
+	}
+	return lerp_px((arb >> 8 & 0xFF00FFu) | (aag & 0xFF00FF00u), (brb >> 8 & 0xFF00FFu) | (bag & 0xFF00FF00u), (uint32_t)(rf >> 8) & 255);
+}
+
+/* A pixel of the face at the edge that meets the side panel: past is the share of it beyond that edge, below 1 (the
+ * panel's paint), and where the picture is not whole there the paint shows too. */
+HOT uint32_t with_rim(uint32_t px, uint32_t rim, float past)
+{
+	if (past > 0) px = lerp_px(px, rim, (uint32_t)(past * 256));
+	const uint32_t ia = 255 - (px >> 24);
+	return ia ? px + scale_px(rim, ia + (ia >> 7)) : px;
+}
+
+/* A cart with a profile being drawn: what is the same in every column. */
+struct solid_draw {
+	const struct pp_img *face;
+	const struct flip_solid *s;
+	const struct cam *k;
+	float hw, hh;     /* half the face */
+	float near;       /* the side turned to the viewer: -1 left, 1 right */
+	int panel;        /* its panel shows */
+	int quality;
+	float g[SHF_PROFILE_MAX];   /* spread_at each point */
+	float inv[SHF_PROFILE_MAX]; /* the face's px a screen px at each point's depth, straight on */
+	float lim[SHF_PROFILE_MAX]; /* the face's column at the panel's edge */
+	struct strip st;
+	struct columns cols;
+	/* The column at hand, at each point of the profile: the face's column on the screen column's right edge (from the
+	 * face's middle) and in its middle, how much of the face it spans, its scale, and where the point lands. */
+	float right[SHF_PROFILE_MAX], u[SHF_PROFILE_MAX], span[SHF_PROFILE_MAX], sc[SHF_PROFILE_MAX], py[SHF_PROFILE_MAX];
+};
+
+/* The next column's points (on: the last one was the column before it). 0 when nothing of the face can be in it. */
+static int next_column(struct solid_draw *o, int X, int *on)
+{
+	const struct flip_solid *s = o->s;
+	const struct cam *k = o->k;
+	int any = 0;
+	for (int i = 0; i < s->n; i++) {
+		if (i && s->z[i] == s->z[i - 1]) {
+			o->right[i] = o->right[i - 1], o->u[i] = o->u[i - 1], o->span[i] = o->span[i - 1], o->sc[i] = o->sc[i - 1];
+		} else {
+			const float wd = -s->z[i] * k->sc, left = o->right[i];
+			float ua = 0, ub, um, vs;
+			if ((!*on && !column_at(k, (float)X - k->cx, wd, &ua, &vs)) || !column_at(k, (float)(X + 1) - k->cx, wd, &ub, &vs) ||
+			    !column_at(k, (float)X + 0.5f - k->cx, wd, &um, &vs))
+				return *on = 0;
+			const float a = *on ? left : ua * o->inv[i], b = ub * o->inv[i];
+			o->right[i] = b;
+			o->u[i] = (a + b) / 2 + o->hw, o->span[i] = fmaxf(1.0f, fabsf(b - a));
+			o->sc[i] = vs * o->g[i];
+		}
+		o->py[i] = k->cy + (s->row[i] - o->hh) * o->sc[i];
+		any |= o->u[i] + o->span[i] > 0 && o->u[i] - o->span[i] < (float)o->face->w;
+	}
+	*on = 1;
+	return any;
+}
+
+/* How far column u of the face at a point is past the panel's edge, and whether the band from i on meets that edge. */
+HOT float past_edge(const struct solid_draw *o, int i) { return o->near * (o->u[i] - o->lim[i]); }
+#define RIM_W 0.04f /* the picture's rounded edge is within this share of the width */
+static int at_edge(const struct solid_draw *o, int i)
+{
+	const float in = -RIM_W * (float)o->face->w;
+	return past_edge(o, i) + o->span[i] > in || past_edge(o, i + 1) + o->span[i + 1] > in;
+}
+
+/* The band from point i to the next, both at one depth, rows [a, b) of the column (first, last: the face's own top or
+ * bottom, which blends out). Rows past the band's own (a step's) repeat its end. */
+static void flat_band(struct solid_draw *o, int i, int half, int a, int b, int first, int last)
+{
+	const struct strip *st = &o->st;
+	const int h = o->face->h;
+	const float r0 = o->s->row[i], r1 = o->s->row[i + 1];
+	const float ua = o->u[i] - o->span[i] / 2, ub = o->u[i] + o->span[i] / 2, past = (past_edge(o, i) + o->span[i] / 2) / o->span[i];
+	if (ub <= -1 || ua >= (float)o->face->w + 1 || past >= 1) return;
+	const int top = (int)fmaxf(0, floorf(half ? fmaxf(r0, o->hh) : r0) - 1);
+	const int end = (int)fminf((float)h, ceilf(half ? r1 : fminf(r1, o->hh)) + 1);
+	uint32_t *const col = o->cols.a;
+	col[h + 1] = 0;
+	face_column(o->face, ua, ub, o->quality, col, o->cols.acc, top, end);
+	if (o->panel && at_edge(o, i))
+		for (int r = top; r < end; r++) col[r + 1] = with_rim(col[r + 1], o->s->rim[r], past);
+	const uint32_t up_to = col[top + 1], down_to = col[end];
+	const int ra = first ? a : (int)fmaxf((float)a, ceilf(o->py[i] - 0.5f));
+	const int rb = last ? b : (int)fminf((float)b, ceilf(o->py[i + 1] - 0.5f));
+	for (int y = a < st->y0 ? st->y0 : a; y < ra && y < st->y1; y++) put_px(st->px + (size_t)y * st->stride, up_to, st->dmul, st->omul, st->premul);
+	put_column(st, col, h, o->k->cy - o->hh * o->sc[i], o->sc[i], ra, rb);
+	for (int y = rb < st->y0 ? st->y0 : rb; y < b && y < st->y1; y++) put_px(st->px + (size_t)y * st->stride, down_to, st->dmul, st->omul, st->premul);
+}
+
+/* A sloping band: along the column the face's place is a ratio of two straight lines, taken every SLOPE_STEP rows and
+ * evenly between. */
+#define SLOPE_STEP 8
+static void sloping_band(struct solid_draw *o, int i, int a, int b)
+{
+	const struct strip *st = &o->st;
+	const float r0 = o->s->row[i], r1 = o->s->row[i + 1], u0 = o->u[i], u1 = o->u[i + 1], sp = (o->span[i] + o->span[i + 1]) / 2;
+	const int w = o->face->w, h = o->face->h, edge = at_edge(o, i);
+	if (fmaxf(u0 + o->span[i], u1 + o->span[i + 1]) <= 0 || fminf(u0 - o->span[i], u1 - o->span[i + 1]) >= (float)w) return;
+	const float qa = 1 / o->sc[i], qb = 1 / o->sc[i + 1];
+	const int32_t isp = (int32_t)(sp * 65536), w16 = w * 65536;
+	const uint32_t q = (uint32_t)(4294967296.0f / (sp * 65536));
+	const int ye = b > st->y1 ? st->y1 : b;
+	for (int y = a < st->y0 ? st->y0 : a; y < ye;) {
+		const int yn = y + SLOPE_STEP < ye ? y + SLOPE_STEP : ye;
+		float at[2];
+		for (int e = 0; e < 2; e++) {
+			const float m = (float)(e ? yn : y) + 0.5f - o->k->cy, den = (r1 - r0) - m * (qb - qa);
+			at[e] = den != 0 ? fminf(1.0f, fmaxf(0.0f, (m * qa - (r0 - o->hh)) / den)) : 0;
+		}
+		const float each = 65536 / (float)(yn - y);
+		int32_t uu = (int32_t)((u0 + (u1 - u0) * at[0] - sp / 2) * 65536), rr = (int32_t)((r0 + (r1 - r0) * at[0]) * 65536);
+		const int32_t du = (int32_t)((u1 - u0) * (at[1] - at[0]) * each), dr = (int32_t)((r1 - r0) * (at[1] - at[0]) * each);
+		for (pp_px *d = st->px + (size_t)y * st->stride; y < yn; y++, d += st->stride, uu += du, rr += dr) {
+			uint32_t px = uu + isp <= 0 || uu >= w16 ? 0 : face_box(o->face, uu, isp, q, rr);
+			if (edge) {
+				const float r = (float)rr / 65536, l = o->lim[i] + (o->lim[i + 1] - o->lim[i]) * (r - r0) / (r1 - r0);
+				const float in = o->near * ((float)uu / 65536 + sp / 2 - l);
+				if (in >= sp / 2) continue;
+				if (o->panel && in + sp > -RIM_W * (float)w) px = with_rim(px, o->s->rim[(int)r < h ? (int)r : h - 1], (in + sp / 2) / sp);
+			}
+			put_px(d, px, st->dmul, st->omul, st->premul);
+		}
+	}
+}
+
+/* The bands from the eye's height outwards, up and down: a nearer band's end hides what starts behind it, and a step
+ * towards the viewer shows its edge's row drawn on. */
+static void bands_column(struct solid_draw *o)
+{
+	const struct flip_solid *s = o->s;
+	for (int half = 0; half < 2; half++) {
+		float from = o->k->cy;
+		for (int j = 0; j < s->n - 1; j++) {
+			const int i = half ? j : s->n - 2 - j;
+			const float r0 = s->row[i], r1 = s->row[i + 1];
+			if (r1 <= r0 || (half ? r1 <= o->hh : r0 >= o->hh)) continue;
+			const float ya = half ? from : fminf(o->py[i], from), yb = half ? fmaxf(o->py[i + 1], from) : from;
+			if (yb <= ya) continue;
+			from = half ? yb : ya;
+			const int flat = s->z[i] == s->z[i + 1], first = flat && i == 0 && !half, last = flat && i == s->n - 2 && half;
+			const int a = first ? (int)floorf(ya - 0.5f) : (int)ceilf(ya - 0.5f), b = last ? (int)ceilf(yb + 0.5f) : (int)ceilf(yb - 0.5f);
+			if (flat) flat_band(o, i, half, a, b, first, last);
+			else sloping_band(o, i, a, b);
+		}
+	}
+}
+
+/* A flat picture's columns [ua, ub) down the screen column from top, vs px a row. */
+static void picture_column(struct solid_draw *o, const struct pp_img *p, float ua, float ub, float top, float vs)
+{
+	if (ub <= -1 || ua >= (float)p->w + 1) return;
+	face_column(p, ua, ub, o->quality, o->cols.a, o->cols.acc, 0, p->h);
+	o->cols.a[p->h + 1] = 0;
+	put_column(&o->st, o->cols.a, p->h, top, vs, (int)floorf(top - 0.5f), (int)ceilf(top + (float)p->h * vs + 0.5f));
+}
+
+/* The side panel: its plane crosses a column at one depth. */
+static void panel_column(struct solid_draw *o, int X)
+{
+	const struct cam *k = o->k;
+	const float U = o->near * o->hw * k->sc;
+	float d[2], um, vs;
+	for (int e = 0; e < 2; e++) {
+		const float dx = (float)(X + e) - k->cx;
+		d[e] = -(U * (dx * k->s - k->P * k->c) + dx * k->P) / ((k->s * k->P + dx * k->c) * k->sc);
+	}
+	const float d0 = fminf(d[0], d[1]), d1 = fmaxf(d[0], d[1]), mid = fminf(o->s->depth, fmaxf(0.0f, (d0 + d1) / 2));
+	if (d1 <= 0 || d0 >= o->s->depth || !column_at(k, (float)X + 0.5f - k->cx, -mid * k->sc, &um, &vs)) return;
+	picture_column(o, &o->s->side, d0, d1, k->cy + o->s->side_y * vs, vs);
+}
+
+static void draw_solid(const struct flip_cart *c, const struct cam *k, float dim, float vis, const struct flip_target *t, int quality)
+{
+	const struct flip_solid *s = c->solid;
+	const int h = c->face.h, op = (int)(vis * 256 + 0.5f);
+	if (op <= 0 || !c->face.px) return;
+	float bx0, by0, bx1, by1;
+	solid_box(c, k, &bx0, &by0, &bx1, &by1);
+	const int x0 = (int)fmaxf((float)t->x0, floorf(bx0) - 1), x1 = (int)fminf((float)t->x1, ceilf(bx1) + 1);
+	struct solid_draw o = { .face = &c->face, .s = s, .k = k, .hw = (float)c->face.w / 2, .hh = (float)h / 2, .quality = quality };
+	if (x1 <= x0 || t->y1 <= t->y0 || columns_of(h > s->side.h ? h : s->side.h, &o.cols)) return;
+	o.st = (struct strip){ NULL, t->stride, t->y0, t->y1, t->premul, (uint32_t)((int)((1 - dim) * 65536 + 0.5f) >> 8), (uint32_t)op };
+	/* The panel shows once the eye is past its plane (inward 1); before that the face's front edge hides what is behind
+	 * it by as much as the eye has moved over. */
+	const float inward = fminf(1.0f, k->P / k->sc * fabsf(k->s) / o.hw);
+	o.near = k->s > 0 ? -1.0f : 1.0f;
+	o.panel = inward >= 1;
+	for (int i = 0; i < s->n; i++) {
+		o.g[i] = spread_at(s, s->z[i]);
+		o.inv[i] = 1 / (k->sc * o.g[i]);
+		o.lim[i] = o.hw + o.near * o.hw * (1 + (1 - inward) * s->z[i] / s->eye) / o.g[i];
+	}
+	const struct standing up = s->up.px ? stand_at(c, k) : (struct standing){ 0, 0, 0 };
+	for (int X = x0, on = 0; X < x1; X++) {
+		o.st.px = t->px + X;
+		if (next_column(&o, X, &on)) bands_column(&o);
+		if (o.panel) panel_column(&o, X);
+		if (up.m > 0) {
+			const float ua = ((float)X - up.x) / up.m + s->foot_x;
+			picture_column(&o, &s->up, ua, ua + 1 / up.m, up.y - s->foot_y * up.m, up.m);
 		}
 	}
 }
@@ -683,15 +1182,27 @@ static void cam_of(const struct flip_pose *p, float P, float ss, struct cam *k)
 	k->P = P * ss;
 }
 
+static float eye_of(const struct flip_cart *c) { return c->solid ? c->solid->eye : FLIP_PERSPECTIVE; }
+
 void flip_draw(const struct flip_cart *c, const struct flip_pose *p, const struct flip_target *t, int left_mix, int quality)
 {
 	struct cam k;
-	cam_of(p, FLIP_PERSPECTIVE, 1, &k);
+	cam_of(p, eye_of(c), 1, &k);
 	draw_at(c, &k, p->dim, p->vis, t, left_mix, quality);
 }
 
 void flip_bounds(const struct flip_cart *c, float turn, float scale, int *x, int *y, int *w, int *h)
 {
+	if (c->solid) {
+		const struct flip_pose p = { 0, 0, turn, scale, 0, 1 };
+		struct cam k;
+		float x0, y0, x1, y1;
+		cam_of(&p, c->solid->eye, 1, &k);
+		solid_box(c, &k, &x0, &y0, &x1, &y1);
+		*x = (int)floorf(x0) - 1, *w = (int)ceilf(x1) + 1 - *x;
+		*y = (int)floorf(y0) - 1, *h = (int)ceilf(y1) + 1 - *y;
+		return;
+	}
 	const float cs = cosf(turn), sn = sinf(turn), P = FLIP_PERSPECTIVE;
 	float minx = 1e9f, maxx = -1e9f, maxk = 0;
 	const int n = c->layers;
@@ -787,7 +1298,7 @@ int flip_render_rest(const struct flip_cart *c, int left, int ss, struct pp_img 
 	}
 	struct flip_pose p = { (float)(-bx * ss), (float)(-by * ss), turn, FLIP_SIDE, 0, 1 };
 	struct cam k;
-	cam_of(&p, FLIP_PERSPECTIVE, (float)ss, &k);
+	cam_of(&p, eye_of(c), (float)ss, &k);
 	struct flip_target tg = { big ? big : out->px, W, H, W, 0, 0, W, H, 1 };
 	struct rest_job job = { c, &k, &tg, left, ss, W, bw, bh, big, out };
 	bands_run(rest_draw_part, &job, REST_PARTS);

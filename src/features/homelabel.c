@@ -92,7 +92,8 @@ int hl_compose(const struct hl_parts *p, const struct pp_img *cover, int fit, in
 {
 	memset(small, 0, sizeof *small);
 	memset(big, 0, sizeof *big);
-	if (!cover || !cover->px) return -1;
+	const int bare = !cover && p->frame && p->frame->px;
+	if (!bare && (!cover || !cover->px)) return -1;
 	struct pp_img cv;
 	memset(&cv, 0, sizeof cv);
 	if (p->frame && p->frame->px) cv.w = p->frame->w, cv.h = p->frame->h;
@@ -106,7 +107,9 @@ int hl_compose(const struct hl_parts *p, const struct pp_img *cover, int fit, in
 	 * fit centred over the panel colour, fill and natural exactly. */
 	const int wx = p->frame ? p->win_x : 0, wy = p->frame ? p->win_y : 0;
 	const int ww = p->natural && !p->frame ? cover->w : p->win_w, wh = p->natural && !p->frame ? cover->h : p->win_h;
-	if (fit == SHF_FIT_CONTAIN && cover->w <= ww && cover->h <= wh) {
+	if (bare) {
+		/* the frame's own label area */
+	} else if (fit == SHF_FIT_CONTAIN && cover->w <= ww && cover->h <= wh) {
 		put(&cv, cover, wx + (ww - cover->w) / 2, anchor == SHF_ANCHOR_TOP ? wy : wy + (wh - cover->h) / 2);
 	} else if (fit == SHF_FIT_FIT || cover->w != ww || cover->h != wh) {
 		const uint32_t panel = 0xFF000000u | (p->panel & 0xFFFFFFu);
@@ -117,6 +120,7 @@ int hl_compose(const struct hl_parts *p, const struct pp_img *cover, int fit, in
 		put(&cv, cover, wx, wy);
 	}
 	if (p->overlay && p->overlay->px) put(&cv, p->overlay, 0, 0);
+	if (p->upright && p->upright->px) put(&cv, p->upright, p->up_x, p->up_y);
 	int rc = fit_into(&cv, p->w, p->h, small) || fit_into(&cv, p->sel_w, p->sel_h, big) ? -1 : 0;
 	free(cv.px);
 	if (rc) {

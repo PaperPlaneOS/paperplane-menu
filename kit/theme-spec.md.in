@@ -169,6 +169,21 @@ Which pictures the screens look for, per system:
 - A cover is the first picture of `shelf.cover.source` (or `frame.<KEY>.source`) the game has. An arcade game has no
   box: its box art is a flyer. A cabinet drawn as Arcade's frame shows the game on its screen with
   `frame.ARCADE.source = screenshot, boxart` and `frame.ARCADE.fit = contain` (upright games stand on black).
+- Parts in a colour of each game's own (a cabinet's side panels): `frame.<KEY>.sides` is a grey picture of the
+  frame's size, clear where the frame stays as it is, and `frame.<KEY>.sides.colours` lists one to eight colours. A
+  game's name picks its colour, the same in every view; mid grey takes the colour, as with `frame.<KEY>.tint`. A
+  system's icon on the systems page is best drawn in the first of them. Each colour holds a frame picture of its own
+  in memory (section 8, the decoded limit).
+- `frame.<KEY>.upright` is a small picture of something that stands on the frame (a joystick), drawn over everything,
+  its top left at `frame.<KEY>.upright.pos` in the frame picture. Leave it out of the frame picture itself.
+- In Flip a cart is its picture with straight sides as deep as `frame.<KEY>.flip.depth`. For another shape give
+  `frame.<KEY>.flip.profile`, the front seen from the side as points `row depth`, top to bottom: the row a share of the
+  picture's height, the depth a share of its width measured back from the foremost part. The picture is bent along
+  these points, so facing front it looks as drawn; `flip.depth` is where the back is. Two points at one row are a
+  step. A cabinet: `0 0.19, 0.23 0.19, 0.27 0.28, 0.74 0.25, 0.9 0, 1 0` with a depth of 0.6 (the marquee, its
+  underside, the screen leaning back, the control panel coming forward, its front). The side panels are plain, in the
+  game's colour (else the picture's edge colour), and the upright picture turns to face the viewer. Such a cart may be
+  drawn up to 6 % smaller in Flip where one more then fits beside it.
 - A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
   `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
   stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape

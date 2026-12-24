@@ -440,6 +440,15 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "Tints the frame picture (mid grey takes the colour; highlights and shadows stay).") \
 	K(FRAME_MASK, .key = "frame.<KEY>.mask", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_PATH, .def = -1, .views = TV_SHELVES, \
 	  .meaning = "A picture of the frame's size whose alpha is where the cover shows.") \
+	K(FRAME_SIDES, .key = "frame.<KEY>.sides", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_PATH, .def = -1, .views = TV_SHELVES, \
+	  .meaning = "A grey picture of the frame's size drawn over it in the game's colour, with frame.<KEY>.sides.colours.") \
+	K(FRAME_SIDES_COLOURS, .key = "frame.<KEY>.sides.colours", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
+	  .views = TV_SHELVES, .what = "1 to 8 colours rrggbb with commas between", \
+	  .meaning = "The colours of frame.<KEY>.sides: each game's name picks one, always the same.") \
+	K(FRAME_UPRIGHT, .key = "frame.<KEY>.upright", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_PATH, .def = -1, .views = TV_SHELVES, \
+	  .meaning = "A small picture drawn last, such as a joystick, with frame.<KEY>.upright.pos; in Flip it stands on the profile and faces the viewer.") \
+	K(FRAME_UPRIGHT_POS, .key = "frame.<KEY>.upright.pos", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_OTHER, .def = -1, \
+	  .views = TV_SHELVES, .what = "x y, whole numbers", .meaning = "The upright picture's top left in the frame picture's pixels.") \
 	K(FRAME_SOURCE, .key = "frame.<KEY>.source", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_OTHER, \
 	  TK_WORDS(shf_words_source, SHF_SOURCE_COUNT), TK_FRAME_DEF("shelf.cover.source"), .views = TV_SHELVES, \
 	  .what = "label, boxart and screenshot: one or more, in order of preference", .meaning = "The key's own shelf.cover.source.") \
@@ -475,6 +484,10 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(FRAME_FLIP_RECESS, .key = "frame.<KEY>.flip.recess", .group = TG_FLIP, .kind = TK_THEME, .type = TT_OTHER, TK_FRAME_DEF("none"), \
 	  .views = TV_FLIP, .what = "y0 x1 y1 inside the frame picture, then a share of the thickness 0..1", \
 	  .meaning = "A slot at each lower corner of the side, in the frame picture's pixels, its depth a share of the thickness.") \
+	K(FRAME_FLIP_PROFILE, .key = "frame.<KEY>.flip.profile", .group = TG_FLIP, .kind = TK_THEME, .type = TT_OTHER, TK_FRAME_DEF("none"), \
+	  .views = TV_FLIP, \
+	  .what = "2 to 12 points \"row depth\" with commas between: rows from 0 down to 1, depths 0..1", \
+	  .meaning = "The front's shape seen from the side, top to bottom: rows as shares of the frame's height, depths as shares of its width.") \
 	/* ---- keys taken no longer ---- */ \
 	K(OLD_HOME_CLOCK_X, TK_OLD("home.clock.x", "home.clock.pos")) \
 	K(OLD_HOME_CLOCK_Y, TK_OLD("home.clock.y", "home.clock.pos")) \

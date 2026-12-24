@@ -344,6 +344,10 @@ frame.<KEY>.return | theme | word | none, eject | _default's with _default's fra
 frame.<KEY>.overlay | theme | path | - | - | shelf@1, flip | A picture of the frame's size drawn over the cover, untinted.
 frame.<KEY>.tint | theme | colour | rrggbb | - | shelf@1, flip | Tints the frame picture (mid grey takes the colour; highlights and shadows stay).
 frame.<KEY>.mask | theme | path | - | - | shelf@1, flip | A picture of the frame's size whose alpha is where the cover shows.
+frame.<KEY>.sides | theme | path | - | - | shelf@1, flip | A grey picture of the frame's size drawn over it in the game's colour, with frame.<KEY>.sides.colours.
+frame.<KEY>.sides.colours | theme | other | 1 to 8 colours rrggbb with commas between | - | shelf@1, flip | The colours of frame.<KEY>.sides: each game's name picks one, always the same.
+frame.<KEY>.upright | theme | path | - | - | shelf@1, flip | A small picture drawn last, such as a joystick, with frame.<KEY>.upright.pos; in Flip it stands on the profile and faces the viewer.
+frame.<KEY>.upright.pos | theme | other | x y, whole numbers | - | shelf@1, flip | The upright picture's top left in the frame picture's pixels.
 frame.<KEY>.source | theme | other | label, boxart and screenshot: one or more, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source.
 frame.<KEY>.label.radius | theme | whole number | 0..255 | _default's with _default's frame, else shelf.cover.radius | shelf@1, flip | The label window's corner radius in the frame picture's pixels; at most half the cover window.
 frame.<KEY>.label.text | theme | other | auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) | auto | shelf@1, flip | The default label's text colour: auto (text or background, whichever reads better), rrggbb or a role.
@@ -361,6 +365,7 @@ frame.<KEY>.flip.colour | theme | word | edge, rows | _default's with _default's
 frame.<KEY>.flip.mirror | theme | decimal | 0..0.5 | _default's with _default's frame, else 0 | flip | In the left stack the face's left strip shows its right strip mirrored, this share of the width.
 frame.<KEY>.flip.shown | theme | decimal | 0..1 | _default's with _default's frame, else 0.1 | flip | The share of a stacked cart's face shown past the cart in front.
 frame.<KEY>.flip.recess | theme | other | y0 x1 y1 inside the frame picture, then a share of the thickness 0..1 | _default's with _default's frame, else none | flip | A slot at each lower corner of the side, in the frame picture's pixels, its depth a share of the thickness.
+frame.<KEY>.flip.profile | theme | other | 2 to 12 points "row depth" with commas between: rows from 0 down to 1, depths 0..1 | _default's with _default's frame, else none | flip | The front's shape seen from the side, top to bottom: rows as shares of the frame's height, depths as shares of its width.
 ```
 
 #### Reserved (do not use: warned about and ignored)
@@ -504,6 +509,21 @@ Which pictures the screens look for, per system:
 - A cover is the first picture of `shelf.cover.source` (or `frame.<KEY>.source`) the game has. An arcade game has no
   box: its box art is a flyer. A cabinet drawn as Arcade's frame shows the game on its screen with
   `frame.ARCADE.source = screenshot, boxart` and `frame.ARCADE.fit = contain` (upright games stand on black).
+- Parts in a colour of each game's own (a cabinet's side panels): `frame.<KEY>.sides` is a grey picture of the
+  frame's size, clear where the frame stays as it is, and `frame.<KEY>.sides.colours` lists one to eight colours. A
+  game's name picks its colour, the same in every view; mid grey takes the colour, as with `frame.<KEY>.tint`. A
+  system's icon on the systems page is best drawn in the first of them. Each colour holds a frame picture of its own
+  in memory (section 8, the decoded limit).
+- `frame.<KEY>.upright` is a small picture of something that stands on the frame (a joystick), drawn over everything,
+  its top left at `frame.<KEY>.upright.pos` in the frame picture. Leave it out of the frame picture itself.
+- In Flip a cart is its picture with straight sides as deep as `frame.<KEY>.flip.depth`. For another shape give
+  `frame.<KEY>.flip.profile`, the front seen from the side as points `row depth`, top to bottom: the row a share of the
+  picture's height, the depth a share of its width measured back from the foremost part. The picture is bent along
+  these points, so facing front it looks as drawn; `flip.depth` is where the back is. Two points at one row are a
+  step. A cabinet: `0 0.19, 0.23 0.19, 0.27 0.28, 0.74 0.25, 0.9 0, 1 0` with a depth of 0.6 (the marquee, its
+  underside, the screen leaning back, the control panel coming forward, its front). The side panels are plain, in the
+  game's colour (else the picture's edge colour), and the upright picture turns to face the viewer. Such a cart may be
+  drawn up to 6 % smaller in Flip where one more then fits beside it.
 - A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
   `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
   stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape

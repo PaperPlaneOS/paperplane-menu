@@ -113,8 +113,8 @@ void pp_covers_forget(const char *rel);
 struct pp_covers_home {
 	uint32_t tag;
 	char sys[32];             /* the system's folder name */
-	char key[PP_MEDIA_PATH];  /* the .ppc's full path */
-	char src[PP_MEDIA_PATH];  /* its picture's path (the stamp's source) */
+	char key[PP_MEDIA_PATH];  /* the .ppc's full path (no src: a name of the caller's) */
+	char src[PP_MEDIA_PATH];  /* its picture's path (the stamp's source); "": the cart is made without a cover */
 	struct pp_cover_spec spec;
 	int lab, fit, anchor;     /* a label scan; the cover's fit and anchor (shelfv.h shf_label_fit for a scan) */
 	struct hl_parts parts;    /* its pictures are held by the caller until taken or cancelled */

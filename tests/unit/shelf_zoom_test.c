@@ -142,6 +142,14 @@ void test_home_label(void)
 	CHECK_EQ(big.h, 10);
 	CHECK_EQ(big.px[5 * 20 + 10], 0xFF0000FFu);             /* half size: the window's middle still the cover */
 	pp_img_free(&small), pp_img_free(&big);
+	/* No cover: the frame's own window; the upright picture over everything. */
+	struct pp_img up = solid(4, 4, 0x00FF00);
+	p.upright = &up, p.up_x = 2, p.up_y = 3;
+	CHECK_EQ(hl_compose(&p, NULL, SHF_FIT_FILL, SHF_ANCHOR_TOP, &small, &big), 0);
+	CHECK_EQ(small.px[(5 + 7) * 40 + 20], 0xFF404040u);
+	CHECK_EQ(small.px[(5 + 3) * 40 + 2], 0xFF00FF00u);
+	CHECK_EQ(small.px[(5 + 7) * 40 + 2], 0xFF404040u);
+	pp_img_free(&small), pp_img_free(&big), pp_img_free(&up);
 	/* A bare disc (natural): the cover at its own shape, fitted. */
 	memset(&p, 0, sizeof p);
 	p.natural = 1;

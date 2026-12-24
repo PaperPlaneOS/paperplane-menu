@@ -1301,12 +1301,13 @@ static void do_home(const struct pp_covers_home *h, struct home_done *out, int *
 	uint64_t t0 = now_ms();
 	*size = -1;
 	home_done_init(out, h->tag, h->key, PP_HOME_PLAIN);
-	const int state = read_cover(h->key, h->src, &h->spec, h->lab, h->fit, h->anchor, &out->c, size);
+	const int state = h->src[0] ? read_cover(h->key, h->src, &h->spec, h->lab, h->fit, h->anchor, &out->c, size) : R_NONE;
 	*missing = state == R_MISSING;
-	if (state == R_READY && hl_compose(&h->parts, &out->c.sel, out->c.fit, out->c.anchor, &out->d.small, &out->d.big) == 0)
+	if ((state == R_READY || !h->src[0]) &&
+	    hl_compose(&h->parts, h->src[0] ? &out->c.sel : NULL, out->c.fit, out->c.anchor, &out->d.small, &out->d.big) == 0)
 		out->d.result = PP_HOME_LABEL;
 	out->d.read_ms = now_ms() - t0;
-	if (pp_testlog)
+	if (pp_testlog && h->src[0])
 		pp_log_event("cover_read", "ok=%d state=%s bytes=%ld ms=%llu home=1 path=%s", state == R_READY,
 		             state == R_READY ? "ready" : state == R_NONE ? "none" : "missing", *size, (unsigned long long)out->d.read_ms, h->key);
 }

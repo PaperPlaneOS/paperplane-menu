@@ -9,6 +9,7 @@ The test pictures are drawn here (PNG) into a temporary copy of each source, bes
 Pixel's VT323 (themes/pixel/fonts). Host only: the host converter (make themec)."""
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -165,15 +166,18 @@ def roles_of(item):
 
 
 def c_enum(header, name):
-    """An enum's names and values from a header of src/features/ (each NAME, NAME = n or NAME = OTHER + n)."""
+    """An enum's names and values from a header of src/features/ (each NAME, or NAME = a sum of products of numbers, its
+    own names and the header's #defines)."""
     with open(os.path.join(ROOT, "src", "features", header)) as fh:
         text = fh.read()
+    defines = {n: int(v) for n, v in re.findall(r"^#define (\w+) (\d+)$", text, re.M)}
     body = re.sub(r"/\*.*?\*/", "", re.search(r"enum " + name + r" \{(.*?)\};", text, re.S).group(1), flags=re.S)
     known, v = {}, -1
     for item in [i.strip() for i in body.split(",") if i.strip()]:
         if "=" in item:
             n, expr = (t.strip() for t in item.split("="))
-            v = sum(known[t] if t in known else int(t) for t in (t.strip() for t in expr.split("+")))
+            value = {**defines, **known}
+            v = sum(math.prod(value[t] if t in value else int(t) for t in re.split(r"\s*\*\s*", term.strip())) for term in expr.split("+"))
         else:
             n, v = item, v + 1
         known[n] = v
@@ -195,12 +199,15 @@ def shelf(item):
     v = {k: vals[i] for k, i in V.items() if i < count}
     ne, at, ents = E["SHF_E_COUNT"], 20 + 4 * count, {}
     pairs = ("SHF_E_WIN_W", "SHF_E_WIN_H", "SHF_E_FRAME_W", "SHF_E_FRAME_H", "SHF_E_COVER_X", "SHF_E_COVER_Y", "SHF_E_RADIUS",
-             "SHF_E_LABEL_AREA_X", "SHF_E_LABEL_AREA_Y", "SHF_E_LABEL_AREA_W", "SHF_E_LABEL_AREA_H")
+             "SHF_E_LABEL_AREA_X", "SHF_E_LABEL_AREA_Y", "SHF_E_LABEL_AREA_W", "SHF_E_LABEL_AREA_H",
+             "SHF_E_UPRIGHT_X", "SHF_E_UPRIGHT_Y", "SHF_E_UPRIGHT_W", "SHF_E_UPRIGHT_H")
     for _ in range(n):
         keys = [item[at + 16 * j:at + 16 * (j + 1)].rstrip(b"\0").decode() for j in range(4)]
         e = struct.unpack_from(f"<{ne}i", item, at + 64)
         ent = {"frame": keys[1], "label": keys[2], "slot": keys[3]}
-        ent.update({k[6:]: (e[i], e[i + 1]) if k in pairs else e[i] for k, i in E.items() if i < ne and k != "SHF_E_COUNT"})
+        ent.update({k[6:]: (e[i], e[i + 1]) if k in pairs else e[i] for k, i in E.items() if i < ne and k not in ("SHF_E_COUNT", "SHF_E_COLOUR", "SHF_E_PROFILE_AT")})
+        ent["COLOURS"] = e[E["SHF_E_COLOUR"]:][:e[E["SHF_E_COLOURS"]]]
+        ent["PROFILE"] = e[E["SHF_E_PROFILE_AT"]:][:2 * e[E["SHF_E_PROFILE"]]]
         ents[keys[0]] = ent
         at += 64 + 4 * ne
     assert at == len(item)
@@ -810,7 +817,8 @@ class Converter(unittest.TestCase):
                     "COVER_Y": cover[1], "LAUNCH": launch, "RETURN": ret, "SOURCE": 0, "MASK_HASH": 0, "RADIUS": (0, 0), "LABEL_TEXT": 0,
                     "LABEL_ALIGN": 0, "LABEL_AREA_X": (0, 0), "LABEL_AREA_Y": (0, 0), "LABEL_AREA_W": (0, 0), "LABEL_AREA_H": (0, 0),
                     "FLIP_DEPTH": 0, "FLIP_EDGE": 0, "FLIP_COLOUR": 0, "FLIP_MIRROR": 0, "FLIP_SHOWN": 100000, "FLIP_RECESS_Y0": 0,
-                    "FLIP_RECESS_X1": 0, "FLIP_RECESS_Y1": 0, "FLIP_RECESS_DEPTH": 0}
+                    "FLIP_RECESS_X1": 0, "FLIP_RECESS_Y1": 0, "FLIP_RECESS_DEPTH": 0, "COLOURS": (), "PROFILE": (),
+                    "UPRIGHT_X": (0, 0), "UPRIGHT_Y": (0, 0), "UPRIGHT_W": (0, 0), "UPRIGHT_H": (0, 0)}
         # GBA: a 200x120 frame at 160 (side 80), its cover rectangle 20 20 160 80 scaled; its own fit and anchor, label, slot,
         # overlay (flags: slot back 1, overlay 8).
         self.assertEqual(e["GBA"], want("GBA", "GBA", "GBA", 9, 1, 0, win=((128, 64), (64, 32)), fsize=((160, 80), (96, 48)), cover=((16, 8), (16, 8))))
@@ -1023,6 +1031,47 @@ class Converter(unittest.TestCase):
         code, report, out = self.case("shelf-mask", key="shelf-mask-no-flip")
         _v, _e = shelf(read_pack(os.path.join(out, "640x480.pack"))["shelf"])
         self.assertEqual(_v["SHF_FLIP"], 0)
+
+    def test_shelf_cabinet(self):
+        """frame.<KEY>.sides in each of its colours over the frame (a frame picture a colour, the first in the plain one's
+        place), the upright picture cut to its own pixels at both sizes and its place, the profile; _default's with
+        _default's frame; what is bad or alone warned by name and left out."""
+        code, report, out = self.case("shelf-cabinet")
+        self.assertEqual(code, 0, report)
+        self.assertEqual([ln.split(": ", 2)[2] for ln in report.splitlines() if ln.startswith("warning: theme.txt")], [
+            "frame.SNES.sides.colours without frame.SNES.sides (ignored)",
+            "frame.SNES.upright without frame.SNES.upright.pos (ignored)",
+            "frame.N64.sides: 40x40, not the frame picture's 64x64 (ignored)",
+            "frame.N64.upright.pos = 30 20: the 40x40 picture there is not inside the frame picture's 64x64 (ignored)",
+            "frame.MD.sides.colours = d4a017, gold: 1 to 8 colours rrggbb with commas between (the default is used)",
+            "frame.SMS.sides without a usable frame.SMS.picture (ignored)",
+            "frame.SMS.upright without a usable frame.SMS.picture (ignored)",
+            "frame.SNES.flip.edge does nothing with frame.SNES.flip.profile",
+            "frame.N64.flip.profile: a depth of 0.3 is more than frame.N64.flip.depth (ignored)",
+            'frame.MD.flip.profile = 0 0.1, 0.6 0, 0.5 0, 1 0: 2 to 12 points "row depth" with commas between: rows from 0 '
+            "down to 1, depths 0..1 (the default is used)",
+            "frame.SMS.flip.profile without a usable frame.SMS.picture (ignored)"])
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        self.assertEqual([n for n in items if n.startswith(("frame/", "upright/"))],
+                         ["frame/" + n + "/sel" for n in ("GBA", "GBA.1", "GBA.2")] + ["upright/GBA/sel", "upright/GBA/side"] +
+                         ["frame/" + n + "/sel" for n in ("SNES", "N64", "MD", "_default")])
+        # Mid grey takes each colour, highlights and shadows stay.
+        self.assertEqual([pixels(items[f"frame/{n}/sel"])[64][64] for n in ("GBA", "GBA.1", "GBA.2", "SNES", "_default")],
+                         [(255, 213, 161, 24), (255, 129, 1, 129), (255, 31, 61, 111), (255, 128, 128, 128), (255, 129, 1, 129)])
+        self.assertEqual(pixels(items["frame/GBA.1/sel"])[2][64], (255, 255, 255, 255))
+        _v, e = shelf(items["shelf"])
+        g = e["GBA"]
+        self.assertEqual((g["FLAGS"], g["COLOURS"]), (32, (0xd4a017, 0x800080, 0x1e3c6e)))
+        self.assertEqual(g["PROFILE"], (0, 190000, 250000, 190000, 300000, 280000, 900000, 0, 900000, 100000, 1000000, 100000))
+        for z, size in enumerate(("sel", "side")):  # the 64 px picture at each frame size, its soft edge round it
+            k = g["FRAME_W"][z] / 64
+            self.assertEqual(img_size(items[f"upright/GBA/{size}"]), (g["UPRIGHT_W"][z], g["UPRIGHT_H"][z]))
+            for at, n, x0, x1 in (("UPRIGHT_X", "UPRIGHT_W", 10, 50), ("UPRIGHT_Y", "UPRIGHT_H", 20, 60)):
+                self.assertTrue(x0 * k - 2 < g[at][z] <= x0 * k and x1 * k <= g[at][z] + g[n][z] < x1 * k + 2, (size, at))
+        for key, colours, profile, depth in (("GB", (0x800080,), (0, 0, 1000000, 400000), 400000),
+                                             ("_default", (0x800080,), (0, 0, 1000000, 400000), 500000),
+                                             ("N64", (), (), 200000), ("SNES", (), (0, 100000, 1000000, 0), 200000), ("MD", (), (), 200000)):
+            self.assertEqual((e[key]["COLOURS"], e[key]["PROFILE"], e[key]["FLIP_DEPTH"], e[key]["FLAGS"]), (colours, profile, depth, 0), key)
 
     def test_decoded_limit(self):
         """A size's decoded pictures, the side copies counted: 48 MB up to 720x720, 64 MB on a larger screen; over it that

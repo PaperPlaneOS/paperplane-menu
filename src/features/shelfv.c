@@ -79,6 +79,30 @@ const struct shf_entry *shf_entry(const struct shf_values *s, const char *key)
 	return def;
 }
 
+int shf_colour_of(const struct shf_entry *e, const char *name, size_t n)
+{
+	const int of = e->e[SHF_E_COLOURS];
+	return of < 2 ? 0 : (int)(shf_fnv1a((const uint8_t *)name, n) % (uint32_t)of);
+}
+
+void shf_frame_item(const struct shf_entry *e, int colour, const char *size, char *out, size_t len)
+{
+	if (colour > 0) snprintf(out, len, THM_ITEM_FRAME_COLOUR, e->frame_key, colour, size);
+	else snprintf(out, len, THM_ITEM_FRAME, e->frame_key, size);
+}
+
+/* Flip's profile (SHF_E_PROFILE): rows from the top (0) to the bottom (1) and never back, depths within the thickness. */
+static int profile_ok(const int32_t *x)
+{
+	const int n = x[SHF_E_PROFILE];
+	const int32_t *p = x + SHF_E_PROFILE_AT;
+	if (!n) return 1;
+	if (n < 2 || n > SHF_PROFILE_MAX || p[0] != 0 || p[2 * (n - 1)] != THM_MILLION) return 0;
+	for (int i = 0; i < n; i++)
+		if (p[2 * i + 1] < 0 || p[2 * i + 1] > x[SHF_E_FLIP_DEPTH] || (i && p[2 * i] < p[2 * i - 2])) return 0;
+	return 1;
+}
+
 /* A label text value (SHF_E_LABEL_TEXT): 0, a colour or a role. */
 static int text_ok(int32_t t)
 {
@@ -150,9 +174,9 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 			}
 		if (!strcmp(e->key, SHF_DEFAULT_KEY)) has_default = 1;
 		const int framed = e->frame_key[0] != 0;
-		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_OVERLAY | SHF_MASK) ||
+		int bad = x[SHF_E_FLAGS] < 0 || x[SHF_E_FLAGS] > (SHF_SLOT_BACK | SHF_SLOT_FRONT | SHF_OVERLAY | SHF_MASK | SHF_UPRIGHT) ||
 		          ((x[SHF_E_FLAGS] & (SHF_SLOT_BACK | SHF_SLOT_FRONT)) && !e->slot_key[0]) ||
-		          ((x[SHF_E_FLAGS] & (SHF_OVERLAY | SHF_MASK)) && !framed) || (!(x[SHF_E_FLAGS] & SHF_MASK) && x[SHF_E_MASK_HASH]) ||
+		          ((x[SHF_E_FLAGS] & (SHF_OVERLAY | SHF_MASK | SHF_UPRIGHT)) && !framed) || (!(x[SHF_E_FLAGS] & SHF_MASK) && x[SHF_E_MASK_HASH]) ||
 		          x[SHF_E_FIT] < 0 || x[SHF_E_FIT] >= SHF_FIT_COUNT || x[SHF_E_ANCHOR] < 0 || x[SHF_E_ANCHOR] >= SHF_ANCHOR_COUNT ||
 		          x[SHF_E_SHAPE_W] < 0 || x[SHF_E_SHAPE_W] > 64 || x[SHF_E_SHAPE_H] < 0 || x[SHF_E_SHAPE_H] > 64 ||
 		          (x[SHF_E_SHAPE_W] == 0) != (x[SHF_E_SHAPE_H] == 0) ||
@@ -163,7 +187,9 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 		          x[SHF_E_FLIP_DEPTH] < 0 || x[SHF_E_FLIP_DEPTH] > THM_MILLION || x[SHF_E_FLIP_EDGE] < 0 ||
 		          x[SHF_E_FLIP_EDGE] >= SHF_EDGE_COUNT || x[SHF_E_FLIP_COLOUR] < 0 || x[SHF_E_FLIP_COLOUR] >= SHF_SIDES_COUNT ||
 		          x[SHF_E_FLIP_MIRROR] < 0 || x[SHF_E_FLIP_MIRROR] > THM_MILLION / 2 || x[SHF_E_FLIP_SHOWN] < 0 ||
-		          x[SHF_E_FLIP_SHOWN] > THM_MILLION || x[SHF_E_FLIP_RECESS_DEPTH] < 0 || x[SHF_E_FLIP_RECESS_DEPTH] > THM_MILLION;
+		          x[SHF_E_FLIP_SHOWN] > THM_MILLION || x[SHF_E_FLIP_RECESS_DEPTH] < 0 || x[SHF_E_FLIP_RECESS_DEPTH] > THM_MILLION ||
+		          x[SHF_E_COLOURS] < 0 || x[SHF_E_COLOURS] > SHF_COLOURS_MAX ||
+		          ((x[SHF_E_COLOURS] || x[SHF_E_PROFILE]) && !framed) || !profile_ok(x);
 		/* A recess: inside the selected frame, its slanted top from the side's (x 0, y0) to (x1, y1). */
 		if (!bad && x[SHF_E_FLIP_RECESS_DEPTH])
 			bad = !framed || x[SHF_E_FLIP_RECESS_X1] < 1 || 2 * x[SHF_E_FLIP_RECESS_X1] > x[SHF_E_FRAME_W] ||
@@ -179,6 +205,10 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 			bad = ww < 1 || wh < 1 || ww > 8192 || wh > 8192 || r < 0 || r > SHF_RADIUS_MAX || 2 * r > (ww < wh ? ww : wh);
 			/* The text area: none (all 0), or inside the window (natural: the widest window) */
 			bad = bad || (aw || ah || ax || ay ? aw < 1 || ah < 1 || ax < 0 || ay < 0 || ax + aw > ww || ay + ah > wh : 0);
+			if (x[SHF_E_FLAGS] & SHF_UPRIGHT) {
+				const int ux = x[SHF_E_UPRIGHT_X + z], uy = x[SHF_E_UPRIGHT_Y + z], uw = x[SHF_E_UPRIGHT_W + z], uh = x[SHF_E_UPRIGHT_H + z];
+				bad = bad || ux < 0 || uy < 0 || uw < 1 || uh < 1 || ux + uw > fw || uy + uh > fh;
+			}
 			if (framed) bad = bad || fw < 1 || fh < 1 || fw > 8192 || fh > 8192 || cx < 0 || cy < 0 || cx + ww > fw || cy + wh > fh;
 			else bad = bad || fw || fh || cx || cy;
 		}
@@ -196,25 +226,29 @@ int shf_check(const struct shf_values *s, char *why, size_t whylen)
 
 int shf_side_size(const struct shf_values *s, const char *name, int sel_w, int sel_h, int *w, int *h)
 {
-	static const char *const kinds[] = { "frame/", "overlay/", "mask/", "label/" };
+	enum { FRAME, OVERLAY, MASK, LABEL, KINDS };
+	static const char *const kinds[KINDS] = { "frame/", "overlay/", "mask/", "label/" };
 	int kind = -1;
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < KINDS; i++)
 		if (!strncmp(name, kinds[i], strlen(kinds[i]))) kind = i;
 	if (kind < 0 || sel_w < 1 || sel_h < 1) return -1;
 	const char *key = name + strlen(kinds[kind]), *end = strrchr(key, '/');
-	if (!end || strcmp(end, "/" SHF_SIZE_SIDE) || end == key || (size_t)(end - key) >= SHF_KEY) return -1;
+	if (!end || strcmp(end, "/" SHF_SIZE_SIDE)) return -1;
+	const char *dot = kind == FRAME ? memchr(key, '.', (size_t)(end - key)) : NULL; /* THM_ITEM_FRAME_COLOUR */
+	if (dot) end = dot;
+	if (end == key || (size_t)(end - key) >= SHF_KEY) return -1;
 	char k[SHF_KEY];
 	memcpy(k, key, (size_t)(end - key));
 	k[end - key] = 0;
 	for (int i = 0; i < s->n; i++) {
 		const struct shf_entry *e = &s->ent[i];
 		const int32_t *x = e->e;
-		if (kind < 3 && !strcmp(e->frame_key, k)) {
+		if (kind < LABEL && !strcmp(e->frame_key, k)) {
 			*w = x[SHF_E_FRAME_W + 1];
 			*h = x[SHF_E_FRAME_H + 1];
 			return 0;
 		}
-		if (kind == 3 && !strcmp(e->label_key, k)) {
+		if (kind == LABEL && !strcmp(e->label_key, k)) {
 			*w = x[SHF_E_WIN_W + 1];
 			*h = x[SHF_E_WIN_H + 1];
 			if (x[SHF_E_FIT] == SHF_FIT_NATURAL) { /* its own shape, scaled as the window's height */

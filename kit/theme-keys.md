@@ -229,6 +229,10 @@ Placeholders:
 | `frame.<KEY>.overlay` | theme | path |  |  | shelf@1, flip | A picture of the frame's size drawn over the cover, untinted. |
 | `frame.<KEY>.tint` | theme | colour | rrggbb |  | shelf@1, flip | Tints the frame picture (mid grey takes the colour; highlights and shadows stay). |
 | `frame.<KEY>.mask` | theme | path |  |  | shelf@1, flip | A picture of the frame's size whose alpha is where the cover shows. |
+| `frame.<KEY>.sides` | theme | path |  |  | shelf@1, flip | A grey picture of the frame's size drawn over it in the game's colour, with frame.<KEY>.sides.colours. |
+| `frame.<KEY>.sides.colours` | theme | other | 1 to 8 colours rrggbb with commas between |  | shelf@1, flip | The colours of frame.<KEY>.sides: each game's name picks one, always the same. |
+| `frame.<KEY>.upright` | theme | path |  |  | shelf@1, flip | A small picture drawn last, such as a joystick, with frame.<KEY>.upright.pos; in Flip it stands on the profile and faces the viewer. |
+| `frame.<KEY>.upright.pos` | theme | other | x y, whole numbers |  | shelf@1, flip | The upright picture's top left in the frame picture's pixels. |
 | `frame.<KEY>.source` | theme | other | label, boxart and screenshot: one or more, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source. |
 | `frame.<KEY>.label.radius` | theme | whole number | 0..255 | _default's with _default's frame, else shelf.cover.radius | shelf@1, flip | The label window's corner radius in the frame picture's pixels; at most half the cover window. |
 | `frame.<KEY>.label.text` | theme | other | auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) | auto | shelf@1, flip | The default label's text colour: auto (text or background, whichever reads better), rrggbb or a role. |
@@ -246,6 +250,7 @@ Placeholders:
 | `frame.<KEY>.flip.mirror` | theme | decimal | 0..0.5 | _default's with _default's frame, else 0 | flip | In the left stack the face's left strip shows its right strip mirrored, this share of the width. |
 | `frame.<KEY>.flip.shown` | theme | decimal | 0..1 | _default's with _default's frame, else 0.1 | flip | The share of a stacked cart's face shown past the cart in front. |
 | `frame.<KEY>.flip.recess` | theme | other | y0 x1 y1 inside the frame picture, then a share of the thickness 0..1 | _default's with _default's frame, else none | flip | A slot at each lower corner of the side, in the frame picture's pixels, its depth a share of the thickness. |
+| `frame.<KEY>.flip.profile` | theme | other | 2 to 12 points "row depth" with commas between: rows from 0 down to 1, depths 0..1 | _default's with _default's frame, else none | flip | The front's shape seen from the side, top to bottom: rows as shares of the frame's height, depths as shares of its width. |
 
 ## Renamed keys
 

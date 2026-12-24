@@ -2904,6 +2904,7 @@ static struct {
 	char key[PP_MEDIA_PATH]; /* the .ppc asked for or shown ("" none) */
 	int state;               /* HL_* */
 	int shown_any;           /* a label has been shown: the next is a cut */
+	int bare;                /* its cover cannot be made: its cart is asked for without one */
 	uint64_t sig;            /* what the key was found from: the list's place and count, its media index */
 } g_hl[PP_MAX_SYSTEMS];
 static char g_hl_theme[600]; /* the pack the labels are of */
@@ -2932,7 +2933,8 @@ static uint8_t *shelf_mask_alpha(const struct shf_entry *e, const struct pp_cove
 	return alpha;
 }
 
-/* System i's landing game's .ppc and the ask to make its cart (1); 0 none (the plain icon); -1 not known yet. */
+/* System i's landing game's .ppc and the ask to make its cart (1); 0 none (the plain icon); -1 not known yet. A game
+ * without a cover (or bare) whose frame has a colour the icon does not show: the cart without one, in that colour. */
 static int home_label_ask_of(int i, struct pp_covers_home *h)
 {
 	struct pp_dir *d = pp_startup.systems[i];
@@ -2949,12 +2951,18 @@ static int home_label_ask_of(int i, struct pp_covers_home *h)
 	h->tag = (uint32_t)i;
 	snprintf(h->sys, sizeof h->sys, "%s", d->sys->folder);
 	h->spec = shelf_spec(sv, e);
-	shelf_item_pic(d, h->spec.source, sel, media, h->src, sizeof h->src, &h->lab);
-	if (!h->src[0]) return 0;
-	char rel[PP_MEDIA_PATH];
-	const char *sub = shelf_sub(d);
-	snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", d->list.pool + d->list.items[sel].off);
-	if (pp_covers_key(d->sys->folder, &h->spec, rel, h->key, sizeof h->key)) return 0;
+	const int colour = shf_colour_of(e, d->list.pool + d->list.items[sel].name, d->list.items[sel].shown);
+	if (!g_hl[i].bare) shelf_item_pic(d, h->spec.source, sel, media, h->src, sizeof h->src, &h->lab);
+	if (h->src[0]) {
+		char rel[PP_MEDIA_PATH];
+		const char *sub = shelf_sub(d);
+		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", d->list.pool + d->list.items[sel].off);
+		if (pp_covers_key(d->sys->folder, &h->spec, rel, h->key, sizeof h->key)) return 0;
+	} else if (colour) {
+		snprintf(h->key, sizeof h->key, "%s colour %d", d->sys->folder, colour);
+	} else {
+		return 0;
+	}
 	h->fit = h->lab ? shf_label_fit(h->spec.fit) : h->spec.fit;
 	h->anchor = h->lab ? shf_label_anchor(h->spec.fit, h->spec.anchor) : h->spec.anchor;
 	/* The cart's pictures (the Shelf's own, at the selected size, kept with the pack): asked for, not in yet: later. */
@@ -2963,7 +2971,7 @@ static int home_label_ask_of(int i, struct pp_covers_home *h)
 	char name[64];
 	int in;
 	if (framed) {
-		snprintf(name, sizeof name, THM_ITEM_FRAME, e->frame_key, SHF_SIZE_SEL);
+		shf_frame_item(e, colour, SHF_SIZE_SEL, name, sizeof name);
 		pt->frame = cr_picture(name, &in, NULL);
 		if (!in) return -1;
 		if (!pt->frame) return 0;
@@ -2971,6 +2979,13 @@ static int home_label_ask_of(int i, struct pp_covers_home *h)
 			snprintf(name, sizeof name, THM_ITEM_OVERLAY, e->frame_key, SHF_SIZE_SEL);
 			pt->overlay = cr_picture(name, &in, NULL);
 			if (!in) return -1;
+		}
+		if (e->e[SHF_E_FLAGS] & SHF_UPRIGHT) {
+			snprintf(name, sizeof name, THM_ITEM_UPRIGHT, e->frame_key, SHF_SIZE_SEL);
+			pt->upright = cr_picture(name, &in, NULL);
+			if (!in) return -1;
+			pt->up_x = e->e[SHF_E_UPRIGHT_X];
+			pt->up_y = e->e[SHF_E_UPRIGHT_Y];
 		}
 		pt->win_x = e->e[SHF_E_COVER_X];
 		pt->win_y = e->e[SHF_E_COVER_Y];
@@ -3040,6 +3055,12 @@ static void home_labels(int n_items, int sel)
 		}
 		const int label = done.result == PP_HOME_LABEL;
 		const char *key = pp_startup.systems[i]->sys->folder;
+		const struct shf_entry *e = cr_shelf(NULL) ? shf_entry(cr_shelf(NULL), key) : NULL;
+		if (!label && !g_hl[i].bare && e && e->e[SHF_E_COLOURS] > 1) { /* asked again without its cover */
+			g_hl[i].bare = 1;
+			g_hl[i].state = HL_NONE;
+			continue;
+		}
 		g_hl[i].state = label ? HL_SHOWN : HL_PLAIN;
 		if (label || g_hl[i].shown_any) pp_covers_home_bytes(cr_label(key, &done.small, &done.big, label && !g_hl[i].shown_any));
 		if (label) g_hl[i].shown_any = 1;
@@ -3076,6 +3097,7 @@ static void home_labels(int n_items, int sel)
 		const int i = (int)on[k];
 		struct pp_dir *d = pp_startup.systems[i];
 		const uint64_t sig = home_label_sig(d);
+		if (g_hl[i].sig != sig) g_hl[i].bare = 0;
 		if (g_hl[i].state == HL_SHOWN && !cr_has_label(d->sys->folder)) g_hl[i].state = HL_NONE; /* the pack was opened again */
 		if (g_hl[i].state != HL_NONE && g_hl[i].sig == sig) continue;
 		struct pp_covers_home h;
@@ -3083,7 +3105,7 @@ static void home_labels(int n_items, int sel)
 		if (r < 0) continue;
 		g_hl[i].sig = sig;
 		if (r == 0) {
-			if (g_hl[i].state == HL_SHOWN) pp_covers_home_bytes(cr_label(d->sys->folder, NULL, NULL, 0));
+			if (cr_has_label(d->sys->folder)) pp_covers_home_bytes(cr_label(d->sys->folder, NULL, NULL, 0));
 			g_hl[i].key[0] = 0;
 			g_hl[i].state = HL_PLAIN;
 			continue;
@@ -3099,8 +3121,11 @@ static void home_labels(int n_items, int sel)
  * a label only if its landing game changed (home_labels: the list's place). */
 static void home_label_again(const struct pp_dir *d)
 {
-	for (int i = 0; i < pp_startup.n_systems; i++)
-		if (pp_startup.systems[i] == d && g_hl[i].state == HL_PLAIN) g_hl[i].state = HL_NONE;
+	for (int i = 0; i < pp_startup.n_systems; i++) {
+		if (pp_startup.systems[i] != d || (g_hl[i].state != HL_PLAIN && !g_hl[i].bare)) continue;
+		g_hl[i].state = HL_NONE;
+		g_hl[i].bare = 0;
+	}
 }
 
 /* Host tests: every cart on screen whose list and media index are in has been looked at since they changed, and

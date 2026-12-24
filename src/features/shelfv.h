@@ -35,8 +35,11 @@
  * selected cart) or "side" (the others, shf side scale). */
 #define THM_ITEM_SHELF "shelf"
 /* Frames, overlays, masks and labels are in the pack at the selected size only: the menu makes each side copy from it
- * when first asked for (shf_side_size, on the theme loader's thread). */
+ * when first asked for (shf_side_size, on the theme loader's thread). An upright picture is there at both, cut to its
+ * own pixels at each. */
 #define THM_ITEM_FRAME "frame/%s/%s"     /* PPIMGZ1 with alpha: the frame at the selected or the side size */
+#define THM_ITEM_FRAME_COLOUR "frame/%s.%d/%s" /* the frame with its sides in their colour 1, 2, ... (shf_frame_item) */
+#define THM_ITEM_UPRIGHT "upright/%s/%s" /* PPIMGZ1 with alpha: the frame's upright picture, over everything else */
 #define THM_ITEM_LABEL "label/%s/%s"     /* PPIMGZ1: the default label, filling the cover window at that size */
 #define THM_ITEM_OVERLAY "overlay/%s/%s" /* PPIMGZ1 with alpha: drawn over the cover (and a clip), the frame's size */
 #define THM_ITEM_MASK "mask/%s/%s"       /* PPIMGZ1, the frame's size: its alpha is where the cover shows (the window's
@@ -116,6 +119,12 @@ extern const char *const shf_words_text_role[SHF_ROLE_COUNT];
 /* SHF_E_FLAGS: the entry's frame has a mask (frame.<SYS>.mask: items THM_ITEM_MASK under its frame_key); its label
  * items are cut by it already, its covers are cut by the media helper (SHF_E_MASK_HASH names the cache folder). */
 #define SHF_MASK 16
+/* SHF_E_FLAGS: the entry's frame has an upright picture (frame.<SYS>.upright: items THM_ITEM_UPRIGHT under its frame_key,
+ * at SHF_E_UPRIGHT_*). */
+#define SHF_UPRIGHT 32
+/* frame.<KEY>.sides.colours: at most this many. frame.<KEY>.flip.profile: 2 to SHF_PROFILE_MAX points. */
+#define SHF_COLOURS_MAX 8
+#define SHF_PROFILE_MAX 12
 /* SHF_Y, SHF_LAUNCH_DISTANCE, SHF_SLOT_Y not given: the menu places them (shf_place). */
 #define SHF_AUTO (-1)
 /* SHF_SLOT_Y: shelf.slot.y = bottom, the slot strip right above the footer at each text size (shf_place). */
@@ -184,7 +193,14 @@ enum shf_e {
 	SHF_E_FLIP_RECESS_Y0, SHF_E_FLIP_RECESS_X1, SHF_E_FLIP_RECESS_Y1, /* frame.<KEY>.flip.recess, in the selected frame's
 	                         pixels (0 0 0 with depth 0: none) */
 	SHF_E_FLIP_RECESS_DEPTH, /* millionths of the thickness the recess goes back */
-	SHF_E_COUNT
+	SHF_E_COLOURS,        /* frame.<KEY>.sides.colours: how many (0 none), then each, 0x00RRGGBB */
+	SHF_E_COLOUR,
+	SHF_E_UPRIGHT_X = SHF_E_COLOUR + SHF_COLOURS_MAX, /* [size] the upright picture's place in the frame (SHF_UPRIGHT) */
+	SHF_E_UPRIGHT_Y = SHF_E_UPRIGHT_X + 2, SHF_E_UPRIGHT_W = SHF_E_UPRIGHT_Y + 2, SHF_E_UPRIGHT_H = SHF_E_UPRIGHT_W + 2,
+	SHF_E_PROFILE = SHF_E_UPRIGHT_H + 2, /* frame.<KEY>.flip.profile: how many points (0 none), then each point's row
+	                         (millionths of the face's height) and depth (millionths of its width) */
+	SHF_E_PROFILE_AT,
+	SHF_E_COUNT = SHF_E_PROFILE_AT + 2 * SHF_PROFILE_MAX
 };
 /* frame.<KEY>.flip.edge: how the cart's sides meet its face. flat: straight back, one colour; round: the side curves
  * in over the back 70% (a quarter round), lit just past the face; band: flat, a bright band just behind the face, a fine
@@ -221,6 +237,11 @@ struct shf_values {
 
 /* The entry of key, else SHF_DEFAULT_KEY's, else NULL (a pack without entries is refused by shf_check). */
 const struct shf_entry *shf_entry(const struct shf_values *s, const char *key);
+/* The colour of e's sides for a game: its place in the entry's list by the name's n bytes, the same for the same name
+ * wherever it is drawn; 0 where the entry has fewer than two. Pure. */
+int shf_colour_of(const struct shf_entry *e, const char *name, size_t n);
+/* The name of e's frame picture in a colour (shf_colour_of) at a size (SHF_SIZE_*), into out. Pure. */
+void shf_frame_item(const struct shf_entry *e, int colour, const char *size, char *out, size_t len);
 /* 0 when every value and entry is in range, else -1 with why set. Pure. */
 int shf_check(const struct shf_values *s, char *why, size_t whylen);
 /* The item's bytes into out (SHF_BYTES(s->n), len at least that): its length, or -1 when short or refused. */

@@ -12,7 +12,11 @@
  * A turned cart is drawn column by column: a turn about the vertical axis keeps every column of the face upright, so
  * each screen column takes one column of the face scaled down its height (perspective), and the thickness is the
  * cart's outline repeated behind the face every FLIP_LAYER_PX of depth, nearest layer first, each filling only what
- * no nearer layer covers. */
+ * no nearer layer covers.
+ *
+ * A cart with a profile (shelfv.h SHF_E_PROFILE: an arcade cabinet) has a solid instead: its face is cut into bands,
+ * each on its own plane between two points of the profile, and its two sides are flat panels with that outline. A band
+ * at one depth is drawn as a face's column is; a sloping one is looked up pixel by pixel. */
 #ifndef PP_FLIP_H
 #define PP_FLIP_H
 
@@ -20,6 +24,7 @@
 
 #include "gfx.h"
 #include "pp.h"
+#include "shelfv.h"
 
 /* The look: side carts turned 60 degrees, at 0.65 of the middle cart's size, the first
  * 6 px from the middle cart; the stacks reach the screen's edges (6 px margin), their carts at least 10 px apart and
@@ -38,6 +43,10 @@
 #define FLIP_DIM_STEP 0.07f
 #define FLIP_DIM_MAX 0.7f
 #define FLIP_PERSPECTIVE 700.0f
+/* A cart with a profile: seen from FLIP_EYE of its face's widths, so its shape is the same at every size; smaller by up
+ * to FLIP_FIT_MIN where its stacks then show one more (flip_fit_w). */
+#define FLIP_EYE 4.0f
+#define FLIP_FIT_MIN 0.94f
 /* The thickness: a layer every FLIP_LAYER_PX of depth, at most FLIP_LAYERS_MAX. */
 #define FLIP_LAYER_PX 0.8f
 #define FLIP_LAYERS_MAX 48
@@ -48,7 +57,7 @@
  * cart's size: its face's width at the middle size, its thickness (px) and the share of its face that shows past the
  * cart in front (shelfv.h SHF_E_FLIP_SHOWN); an offset past the list's ends takes the system's own. */
 #define FLIP_REACH (FLIP_COUNT + 2)
-struct flip_dim { float w, thick, share; };
+struct flip_dim { float w, thick, share, eye; }; /* eye: its perspective, px (0: FLIP_PERSPECTIVE) */
 /* x: each cart's centre from the screen's middle (0 the middle cart); vis 1 for the carts each stack shows, 0 past
  * them; shown: how many each stack shows (left, right); spread: what each stack's spacing has over the least. */
 struct flip_row {
@@ -68,14 +77,40 @@ void flip_row_solve(struct flip_row *r, int screen_w, const struct flip_dim *dim
  * Pure. */
 struct flip_pose { float x, y, turn, scale, dim, vis; };
 void flip_pose_at(const struct flip_row *a, const struct flip_row *b, float t, int k, int screen_w, float cy, struct flip_pose *p);
-/* Where the outer edge of a cart (its face's width w, its thickness) at rest in a stack (side -1 left, 1 right) with
- * its centre at x lands on the screen: its face's outer corner or the back of its thickness. Pure. */
-float flip_outer_x(float x, float w, float thick, int side);
+/* Where the outer edge of a cart (its face's width w, its thickness, its eye as flip_dim's) at rest in a stack (side -1
+ * left, 1 right) with its centre at x lands on the screen: its face's outer corner or the back of its thickness. Pure. */
+float flip_outer_x(float x, float w, float thick, float eye, int side);
+/* The width a cart with a profile gets (its face w px wide at most; depth and share as shares of its width): the widest
+ * whole pixel, FLIP_FIT_MIN of w at least, at which each stack of such carts shows as many as at that least one. Pure. */
+int flip_fit_w(int screen_w, int w, float depth, float share);
+
+/* The shape of a cart with a profile, shared by every cart of that frame, colour and size: lengths in px of the face's
+ * size, rows and depths from its top and its front. */
+struct flip_solid {
+	int n;                     /* the profile's points */
+	float row[SHF_PROFILE_MAX], z[SHF_PROFILE_MAX];
+	float depth, eye;
+	struct pp_img side;        /* a side panel, lit: across from the front to the back, down from side_y (px from the
+	                              face's middle) */
+	float side_y;
+	uint32_t *rim;             /* the panel's paint along the profile, one a row of the face */
+	struct pp_img up;          /* the upright picture (px NULL: none), its place in the face, its foot in it */
+	int up_x, up_y;
+	float foot_x, foot_y;
+};
+/* The solid of a face w x h: profile n points, row (millionths of h) and depth (millionths of w) in turn; the thickness
+ * depth (a share of w); the panels' colour (0x00RRGGBB); up (taken over: *up is emptied; NULL: none) at (up_x, up_y).
+ * 0, or -1 (no memory: s empty). */
+int flip_solid_make(struct flip_solid *s, int w, int h, const int32_t *profile, int n, float depth, uint32_t colour,
+                    struct pp_img *up, int up_x, int up_y);
+void flip_solid_free(struct flip_solid *s);
 
 /* One cart, ready to turn: its face at the middle size (premultiplied), the outline it is extruded from (the face's
  * pixels at half opacity or more, as runs down each column: whole, and with the recess cut out), the thickness and
  * its layers, the sides' colours (one a side, or one a row a side). */
 struct flip_cart {
+	const struct flip_solid *solid; /* its shape (the caller's); NULL: the face pushed straight back, as below. With one the
+	                              face is without the upright picture */
 	struct pp_img face;
 	struct pp_img face_left;   /* the face as the left stack shows it (shelfv.h SHF_E_FLIP_MIRROR), px NULL: none */
 	int mirror_w;              /* its strip's width, px */
@@ -116,6 +151,8 @@ void flip_row_colours(const struct pp_img *p, int side, uint32_t *out, int h);
 struct flip_target { pp_px *px; int w, h, stride, x0, y0, x1, y1, premul; }; /* premul: a picture with alpha, kept
                                                                                   premultiplied (else the frame) */
 void flip_draw(const struct flip_cart *c, const struct flip_pose *p, const struct flip_target *t, int left_mix, int quality);
+/* c's face with its upright picture on it, as it faces front: a copy. 0, or -1 (no memory: out empty). */
+int flip_front(const struct flip_cart *c, struct pp_img *out);
 /* flip_draw's quality for a frame that moves: a layer for each FLIP_LAYER_PX of the thickness as the screen shows it,
  * and two face columns blended where up to two fall in a screen column (an area average past that). */
 #define FLIP_Q_MOVING 3

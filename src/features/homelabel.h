@@ -14,14 +14,16 @@
 struct hl_parts {
 	const struct pp_img *frame;   /* the frame; NULL: a bare cart (its window is the cart) */
 	const struct pp_img *overlay; /* drawn over the cover, the frame's size; NULL: none */
+	const struct pp_img *upright; /* drawn last, its top left at (up_x, up_y) in the frame; NULL: none */
+	int up_x, up_y;
 	int win_x, win_y, win_w, win_h; /* the cover window in the frame (bare: at 0, 0) */
 	int natural;                  /* a bare cart of fit natural: the cover at its own width */
 	uint32_t panel;               /* 0x00RRGGBB under a fitted cover (fit "fit") */
 	int w, h, sel_w, sel_h;       /* the home icon's two sizes: the cart is fitted into each, centred */
 };
 
-/* The cart with cover (fit and anchor: shelfv.h SHF_FIT_*, SHF_ANCHOR_*, as covers.h pp_cover keeps them) at the two
- * icon sizes, each with its rows' spans and whole runs (gfx.h pp_img_core). 0, or -1 (no memory: both empty). */
+/* The cart with cover (fit and anchor: shelfv.h SHF_FIT_*, SHF_ANCHOR_*, as covers.h pp_cover keeps them; NULL: a framed
+ * cart as it is) at the two icon sizes, each with its rows' spans and whole runs (gfx.h pp_img_core). 0, or -1 (no memory: both empty). */
 int hl_compose(const struct hl_parts *p, const struct pp_img *cover, int fit, int anchor, struct pp_img *small,
                struct pp_img *big);
 
