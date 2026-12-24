@@ -33,8 +33,17 @@ extern int pp_hwtest;
 
 /* Opens every event node that has a button the menu knows. Returns how many. */
 int pp_input_open(void);
-/* The fds to poll. while_game leaves out the joypad, whose queue nobody reads during a game. */
+/* The fds to poll. while_game leaves out the joypad, whose queue nobody reads during a game; not for a game that can be
+ * switched from (pp_input_game_watch), which has every one, as the menu. */
 int pp_input_fds(int *out, int max, int while_game);
+/* Recent games in a game (main.c quick_*). pp_input_game_watch: from the joypads (the device's and controllers) only
+ * these two buttons (hotkeys.h: the hotkey button and Switch game's) reach the menu, so that playing never wakes it for
+ * another; BTN_NONE_ twice: everything again. The game reads them as always.
+ * pp_input_grab(1): the joypads for the menu alone (EVIOCGRAB), the paused game's own queues left as they are: each one
+ * once nothing on it is held, so that the game has seen every release first. 1 when it has them all, else call it
+ * again. pp_input_grab(0): the game has them back. */
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press);
+int pp_input_grab(int on);
 /* Reads what is pending on fd. Returns the number of events put in out. */
 int pp_input_read(int fd, struct pp_key_event *out, int max);
 /* Is it held right now? Asks the kernel, so it works without reading the queue. */

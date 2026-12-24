@@ -51,6 +51,10 @@ msgid "RetroArch settings"
 msgstr "RetroArch设置"
 
 #: src/core/main.c
+msgid "The game could not be saved. See PaperPlane/logs."
+msgstr "无法保存游戏。请查看PaperPlane/logs。"
+
+#: src/core/main.c
 #, c-format
 msgid "The game stopped with an error (%d). See PaperPlane/logs."
 msgstr "游戏因错误（%d）停止。请查看PaperPlane/logs。"
@@ -889,6 +893,14 @@ msgid "A Swap    B Cancel"
 msgstr "A 交换    B 取消"
 
 #: src/core/ui.c
+msgid "Leave this game?"
+msgstr "离开此游戏？"
+
+#: src/core/ui.c
+msgid "Unsaved progress will be lost."
+msgstr "未保存的进度将会丢失。"
+
+#: src/core/ui.c
 msgid "Preparing theme"
 msgstr "正在准备主题"
 
@@ -1605,6 +1617,10 @@ msgid "Quit game"
 msgstr "退出游戏"
 
 #: src/features/hotkeys.c
+msgid "Switch game"
+msgstr "切换游戏"
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr "上"
 
@@ -1846,6 +1862,10 @@ msgstr "最近游戏"
 #: src/features/switcher.h
 msgid "A Resume    Y Restart    X Remove    B Back"
 msgstr "A 继续    Y 重新开始    X 移除    B 返回"
+
+#: src/features/switcher.h
+msgid "A Continue    Y Restart    B Back"
+msgstr "A 返回游戏    Y 重新开始    B 返回"
 
 #: src/features/switcher.h
 msgid "No recent games"

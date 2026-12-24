@@ -12,7 +12,11 @@
  * A button is RetroArch's joypad number on the device's gamepad: the root's input_player1_<name>_btn lines give each
  * button's, and its input_enable_hotkey_btn F's (Menu on the H700 handhelds). The parsing and the new file's text are
  * pure; pp_hk_load and pp_hk_store do the I/O, one at a time (a lock: the worker syncs after a game). Standalone
- * PPSSPP's controls.ini has the same hotkeys (below). */
+ * PPSSPP's controls.ini has the same hotkeys (below).
+ *
+ * Switch game is the menu's own (main.c quick_*: Recent games over the game), its line input_switch_game_btn in the
+ * same files, so that no two hotkeys share a button and one reset puts all back. RetroArch has no such setting: it
+ * does nothing with the line and keeps it in its saves. */
 #ifndef PP_HOTKEYS_H
 #define PP_HOTKEYS_H
 
@@ -23,7 +27,7 @@
 /* Settings > Hotkeys' rows, in order: the hotkey button, then the actions. */
 enum pp_hk {
 	PP_HK_HOTKEY, PP_HK_FF_HOLD, PP_HK_FF_TOGGLE, PP_HK_SAVE, PP_HK_LOAD, PP_HK_SLOT_MINUS, PP_HK_SLOT_PLUS, PP_HK_FPS,
-	PP_HK_SCREENSHOT, PP_HK_MENU, PP_HK_QUIT,
+	PP_HK_SCREENSHOT, PP_HK_MENU, PP_HK_QUIT, PP_HK_SWITCH,
 	PP_HK_COUNT
 };
 /* A value: a button (enum pp_btn, B_L3 and B_R3 included), or one of these. */
@@ -56,6 +60,11 @@ void pp_hk_read(struct pp_hk_set *s, const struct pp_hk_pad *pad, const char *ro
 char *pp_hk_merge(const char *saved, const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed);
 /* The hotkey other than self that has button btn, or -1. */
 int pp_hk_user(const struct pp_hk_set *s, int btn, int self);
+/* The menu can go by hotkey hk: it and the hotkey button have a button each, and no other hotkey has either one (theirs
+ * goes first). */
+int pp_hk_usable(const struct pp_hk_set *s, enum pp_hk hk);
+/* The image's usual buttons (scripts/render_frontend.py), for when its files cannot be read. */
+void pp_hk_usual(struct pp_hk_set *s);
 
 /* I/O: the three files (paths: the root's from $PP_RETROARCH_CFG, else /frontend/paperplane/retroarch.cfg; the
  * others on GAMES). pp_hk_load: 0, or -1 when the root's can't be read (the tab then shows nothing to change).
@@ -69,7 +78,7 @@ int pp_hk_store(const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned
  * combination of the device's pad, "10-<hotkey's code>:10-<button's code>" (PPSSPP's codes for SDL's buttons, its
  * axis numbers for L2 and R2; with no hotkey button, the button alone, as RetroArch's hotkeys then are). Fast forward
  * (toggle) is PPSSPP's SpeedToggle (its alternative speed, unlimited unless set), RetroArch menu its pause menu; Show
- * FPS has none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
+ * FPS and Switch game have none (PPSSPP has no such action), nor does the hotkey button (only the combinations have it). The file is the
  * menu's to create: the PSP's buttons by their places, the left stick the analog stick, on a device with a right
  * stick that stick PPSSPP's second stick (games patched for one: the camera), then the hotkeys. The menu keeps the two
  * in step: a change on the Hotkeys tab goes to both; RetroArch's values go to PPSSPP's file when the tab is entered

@@ -181,7 +181,7 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		if (add_cand(&lists[seen[i].kind], c) < 0) { free(seen); goto oom; }
 	}
 	free(seen);
-	for (int k = 0; k < KINDS; k++) qsort(lists[k].c, lists[k].n, sizeof *lists[k].c, cand_cmp);
+	for (int k = 0; k < KINDS; k++) if (lists[k].n) qsort(lists[k].c, lists[k].n, sizeof *lists[k].c, cand_cmp);
 
 	for (size_t i = 0; i < l->count; i++) {
 		const struct pp_item *it = &l->items[i];

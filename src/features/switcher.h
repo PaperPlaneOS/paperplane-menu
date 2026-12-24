@@ -26,6 +26,11 @@
  * black over SW_FADE_MS. Both run while RetroArch starts (main.c), each frame scaled from the game's frame in memory.
  * A resume still loading a second after A: the Resuming box fades in over that last frame (pp_sw_box_*).
  *
+ * In a game (Settings > Hotkeys, Switch game: Menu+Select unless changed; main.c quick_*): the same row over the paused game, which comes first, with the frame it
+ * was paused on; an older entry of it is left out, and X does nothing on it. Its picture zooms out of the full screen to
+ * its place, the row and the bars coming up from black round it: A's zoom played backwards. B, Menu or A on it zooms it
+ * back, from wherever it is in the row. A on another game leaves as from the menu.
+ *
  * Reading: the list and the frames are read and scaled on a thread of its own (nice 19, idle I/O class), the
  * selected game's first, then outwards, and the neighbours' pictures at the heights the screen asks for; the screen
  * draws what is ready (a game whose frame is not: a box of the bar's colour). The thread also writes X's removals.
@@ -54,6 +59,7 @@
 /* The texts in English (lang.h: pp_tr where drawn). */
 #define SW_TITLE N_("Recent games")
 #define SW_HINTS N_("A Resume    Y Restart    X Remove    B Back")
+#define SW_GAME_HINTS N_("A Continue    Y Restart    B Back") /* on the paused game */
 #define SW_EMPTY N_("No recent games")
 /* The Saving label (RetroArch's Saving screen): the body font, the margin either side, SW_SAVE_PAD_Y above and below,
  * centred, SW_SAVE_GAP px above the screen's bottom. */
@@ -72,6 +78,12 @@ enum pp_sw_act { SW_NONE, SW_CLOSE, SW_RESUME, SW_RESTART };
 void pp_sw_open(const char *root, void (*wake)(void), unsigned systems);
 void pp_sw_close(void);
 int pp_sw_active(void);
+/* The same over a paused game: cur its entry (rom, system), its system, its name as shown and the frame it was paused
+ * on (copied). pp_sw_in_game: open that way; pp_sw_on_game: and the paused game is the one selected. */
+void pp_sw_open_game(const char *root, void (*wake)(void), unsigned systems, const struct pp_recent_entry *cur,
+                     const struct pp_system *sys, const char *title, const struct pp_resume_screen *pic);
+int pp_sw_in_game(void);
+int pp_sw_on_game(void);
 /* What its keys can move (the button sounds' test of a move, ui.h pp_ui_move_sig): at most PP_NAV_MAX values into v;
  * their count. */
 int pp_sw_nav(long long *v);
@@ -107,6 +119,15 @@ int pp_sw_settled(void);
  * pp_sw_exit_draw: the frame now into pp_frame. pp_sw_exit_kind: 1 zoom, 2 fade, 0 none (or the screen's size has
  * changed since the hold). */
 void pp_sw_exit_hold(int zoom, const struct pp_resume_screen *pic);
+/* In a game: the zoom back into it (pic: its frame), from where it is in the row, or from the row's left end when it is
+ * off the screen. pp_sw_enter_hold: the way in, the same zoom backwards, right after pp_sw_open_game; then the draw and
+ * pp_sw_exit_take, as for a way out. pp_sw_exit_entering: that one is on. While it is, the screen under the picture can
+ * be drawn again, as the row's other pictures come in: pp_sw_enter_redraw, with what draws it
+ * (its buffer kept as pp_sw_exit_take's; NULL: the one before stays). */
+void pp_sw_exit_hold_game(const struct pp_resume_screen *pic);
+void pp_sw_enter_hold(const struct pp_resume_screen *pic);
+int pp_sw_exit_entering(void);
+void pp_sw_enter_redraw(pp_px *(*draw)(void));
 int pp_sw_exit_take(pp_px *under);
 void pp_sw_exit_start(void);
 int pp_sw_exit_running(void);

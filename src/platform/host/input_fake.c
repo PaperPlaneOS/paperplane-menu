@@ -33,6 +33,8 @@
  *   snap NAME           draw, write PP_FRAMES/NAME.fb
  *   ingame down|up NAME while a game runs
  *   ingame sleep MS     while a game runs, wait before the next ingame line
+ *   ingame snap NAME    while a game runs, PP_FRAMES/NAME.fb with what the menu's buffer holds then
+ *   ingame waitswitcher while a game runs, waitswitcher as in the menu, and the zoom into the view over
  *   ingame waitlog TEXT while a game runs, waitlog as in the menu (the game loop goes on meanwhile)
  *   ingame run CMD      while a game runs, run as in the menu (the game need not be up)
  *   waitsleep N         until N fake sleeps have been made (platform_host.c); at most 10 s
@@ -588,9 +590,20 @@ uint64_t pp_fake_timers_now(uint64_t now, int ingame)
 
 void pp_fake_timers_ran(uint64_t now) { g_timers_now = now; }
 
+static char g_ingame_snap[64];
+const char *pp_fake_ingame_snap(void)
+{
+	static char name[64];
+	if (!g_ingame_snap[0]) return NULL;
+	snprintf(name, sizeof name, "%s", g_ingame_snap);
+	g_ingame_snap[0] = 0;
+	return name;
+}
+
 int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 {
 	g_game_read = 1;
+	if (g_ingame_snap[0]) return 0; /* not taken yet */
 	/* Not before the game loop's timers have run at the sleep's end. */
 	if (g_ingame_until && g_timers_now < g_ingame_until) return 0;
 	g_ingame_until = 0;
@@ -628,6 +641,16 @@ int pp_fake_ingame(enum pp_btn *btn, int *pressed)
 		return pp_fake_ingame(btn, pressed);
 	}
 	if (!game_up()) return 0; /* the line stays for the next turn */
+	if (!strcmp(b, "snap")) {
+		snprintf(g_ingame_snap, sizeof g_ingame_snap, "%s", c);
+		g_have_line = 0;
+		return 0;
+	}
+	if (!strcmp(b, "waitswitcher")) {
+		if (!pp_sw_settled() || pp_sw_exit_running()) return 0;
+		g_have_line = 0;
+		return 0;
+	}
 	if (!strcmp(b, "jack")) { /* the game loop reads the jack's node: its event, as in the menu */
 		fake_jack(atoi(c) != 0);
 		g_have_line = 0;
@@ -676,6 +699,14 @@ int pp_input_open(void)
 int pp_input_fds(int *out, int max, int while_game) { (void)out; (void)max; (void)while_game; return 0; }
 int pp_input_read(int fd, struct pp_key_event *out, int max) { (void)fd; (void)out; (void)max; return 0; }
 void pp_input_ended(int fd) { (void)fd; }
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press) { (void)hold; (void)press; }
+int pp_input_grab(int on)
+{
+	static int held;
+	if (on != held) pp_log("host input_grab on=%d", on);
+	held = on;
+	return 1;
+}
 int pp_input_is_held(enum pp_btn b) { return g_held[b]; }
 /* What a fake wake left in the queue: platform_host.c's pp_sleep. */
 void pp_fake_queue_power(void) { g_queued_power = 1; }

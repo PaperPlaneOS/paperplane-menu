@@ -7,6 +7,7 @@
  * The KMS backend is the fallback when fb0 is unusable, or the first choice with the kernel word pp_display=kms; it is
  * also the RK3326's display from the first systems screen on (PP_KMS_EARLY) and the TV's (hdmi.h). */
 #include <errno.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,9 +16,14 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <linux/fb.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 
 #include "display.h"
 #include "drm_abi.h"
+#include "game_stop.h"
+#include "resume.h"
 #include "turn.h"
 #include <time.h>
 
@@ -44,6 +50,12 @@ struct pp_display {
 	} other;
 	int tv, have_other;
 	uint8_t *dark; /* pp_display_dark: the target while dark */
+	/* pp_display_cover: the overlay plane (0: not looked for on this CRTC yet, or none), the copy of the game's DRM
+	 * file (-1: none), and whether the plane is on. plane_pipe: its CRTC's index; plane_blank_us: how long after the
+	 * blank its last change was made (-1: not waited for). */
+	uint32_t plane, plane_crtc, plane_pipe;
+	long plane_blank_us;
+	int game_fd, covered;
 };
 
 const char *pp_display_kms_seen(const struct pp_display *d) { return d ? d->seen : ""; }
@@ -193,6 +205,7 @@ static struct pp_display *open_fb(int rot180, char *why, size_t whylen)
 	if (map == MAP_FAILED) { fail(why, whylen, "mmap fb0"); goto out; }
 
 	struct pp_display *d = calloc(1, sizeof *d);
+	if (d) d->game_fd = -1;
 	if (!d || pp_screen_set(turn ? (int)var.yres : (int)var.xres, turn ? (int)var.xres : (int)var.yres) < 0) {
 		free(d);
 		munmap(map, len);
@@ -318,6 +331,7 @@ struct pp_display *pp_display_open_kms(int rot180, char *why, size_t whylen)
 #endif
 	struct pp_display *d = calloc(1, sizeof *d);
 	if (!d) { snprintf(why, whylen, "out of memory"); return NULL; }
+	d->game_fd = -1;
 	/* The display's card by its driver's name (pp.h): the GPU's card may come first. */
 	if (g_turn_fd >= 0) {
 		d->fd = g_turn_fd;
@@ -396,12 +410,334 @@ int pp_display_release_for_game(struct pp_display *d)
 int pp_display_shown(const struct pp_display *d)
 {
 	struct drm_mode_crtc c;
-	if (!pp_display_is_kms(d)) return 1;
+	if (!pp_display_is_kms(d) || d->covered) return 1;
 	memset(&c, 0, sizeof c);
 	c.crtc_id = d->crtc_id;
 	if (ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &c) < 0) return 1;
 	return c.fb_id == d->fb_id;
 }
+
+/* ---- the menu's picture over a game (display.h pp_display_cover) ---- */
+
+#define PLANE_BLANK_TRIES 8 /* blanks waited for at most (blank_wait) */
+
+/* This thread's scheduling: real-time (on), so that a busy processor cannot come between the blank and the change, and
+ * back as it was. musl's sched_setscheduler() is a stub, hence the system calls. */
+static void rt_switch(int on)
+{
+	static int policy = -1;
+	static struct sched_param was;
+	if (on) {
+		const struct sched_param sp = { .sched_priority = 1 };
+		policy = (int)syscall(SYS_sched_getscheduler, 0);
+		if (policy < 0 || syscall(SYS_sched_getparam, 0, &was) < 0 || syscall(SYS_sched_setscheduler, 0, SCHED_FIFO, &sp) < 0) policy = -1;
+	} else if (policy >= 0) {
+		syscall(SYS_sched_setscheduler, 0, policy, &was);
+		policy = -1;
+	}
+}
+
+/* Microseconds from the vertical sync to the first row in the mode the CRTC is in now, a game's own included (another
+ * refresh rate): what is left of the blank at its interrupt. 0: not known. */
+static long blank_left_us(const struct pp_display *d)
+{
+	struct drm_mode_crtc c;
+	memset(&c, 0, sizeof c);
+	c.crtc_id = d->crtc_id;
+	const struct drm_mode_modeinfo *m = ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &c) == 0 && c.mode_valid ? &c.mode : &d->mode;
+	if (!m->clock || m->vtotal <= m->vsync_start) return 0;
+	return (long)((uint64_t)(m->vtotal - m->vsync_start) * m->htotal * 1000u / m->clock);
+}
+
+/* Waits for a vertical blank of the plane's CRTC with time left in it for a change. A plane goes on and off there alone:
+ * the H700's display engine (DE33: its driver has no latch for the registers) takes a change in the middle of a frame at
+ * once, and shows the rest of that frame torn or black. No refresh rate is assumed: the blank is the kernel's event,
+ * its length the mode's. Microseconds since the blank, or -1 having not waited (the CRTC is off, or the kernel refused):
+ * the change goes at once then. */
+static long blank_wait(struct pp_display *d)
+{
+	const long left = blank_left_us(d);
+	long late = -1;
+	for (int i = 0; i < PLANE_BLANK_TRIES; i++) {
+		union drm_wait_vblank vb;
+		struct timespec ts;
+		memset(&vb, 0, sizeof vb);
+		vb.request.type = PP_DRM_VBLANK_RELATIVE | ((d->plane_pipe << PP_DRM_VBLANK_HIGH_CRTC_SHIFT) & PP_DRM_VBLANK_HIGH_CRTC_MASK);
+		vb.request.sequence = 1;
+		if (ioctl(d->fd, DRM_IOCTL_WAIT_VBLANK, &vb) < 0) {
+			if (errno == EINTR) continue; /* a signal: the next one */
+			return -1;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		late = (long)((int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000 - ((int64_t)vb.reply.tval_sec * 1000000 + vb.reply.tval_usec));
+		if (!left || late * 2 <= left) break; /* else woken too late: the next one */
+	}
+	return late;
+}
+
+/* fb of src_w x src_h shown as w x h on a plane; fb 0: the plane off. 0 or -errno. */
+static int plane_set(int fd, uint32_t plane, uint32_t crtc, uint32_t fb, uint32_t w, uint32_t h, uint32_t src_w, uint32_t src_h)
+{
+	struct drm_mode_set_plane sp;
+	memset(&sp, 0, sizeof sp);
+	sp.plane_id = plane;
+	sp.crtc_id = fb ? crtc : 0;
+	sp.fb_id = fb;
+	sp.crtc_w = w;
+	sp.crtc_h = h;
+	sp.src_w = src_w << 16;
+	sp.src_h = src_h << 16;
+	return ioctl(fd, DRM_IOCTL_MODE_SETPLANE, &sp) < 0 ? -errno : 0;
+}
+
+/* The cover's plane on or off, in the blank; the caller is master already, so that nothing but the change comes after the
+ * wait. 0 or -errno. */
+static int cover_plane_set(struct pp_display *d, int on)
+{
+	const uint32_t w = d->mode.hdisplay, h = d->mode.vdisplay;
+	rt_switch(1);
+	d->plane_blank_us = blank_wait(d);
+	int rc = on ? plane_set(d->fd, d->plane, d->crtc_id, d->fb_id, w, h, w, h) : plane_set(d->fd, d->plane, 0, 0, 0, 0, 0, 0);
+	rt_switch(0);
+	return rc;
+}
+
+/* A plane's property by name, its value now. 0, or -1 without one. */
+static int plane_prop(int fd, uint32_t plane, const char *name, uint64_t *value)
+{
+	uint32_t ids[48];
+	uint64_t values[48];
+	struct drm_mode_obj_get_properties op;
+	memset(&op, 0, sizeof op);
+	op.props_ptr = (uintptr_t)ids;
+	op.prop_values_ptr = (uintptr_t)values;
+	op.count_props = 48;
+	op.obj_id = plane;
+	op.obj_type = PP_DRM_MODE_OBJECT_PLANE;
+	if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &op) < 0) return -1;
+	for (uint32_t i = 0; i < op.count_props && i < 48; i++) {
+		struct drm_mode_get_property gp;
+		memset(&gp, 0, sizeof gp);
+		gp.prop_id = ids[i];
+		if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &gp) < 0) continue;
+		gp.name[PP_DRM_PROP_NAME_LEN - 1] = 0;
+		if (strcmp(gp.name, name)) continue;
+		*value = values[i];
+		return 0;
+	}
+	return -1;
+}
+
+/* An overlay plane for the CRTC in use, free, that takes the menu's buffer (XR24): the highest one. The answer is kept
+ * for the CRTC it was found for. */
+static uint32_t cover_plane(struct pp_display *d)
+{
+	uint32_t planes[32], crtcs[8];
+	struct drm_mode_card_res res;
+	struct drm_mode_get_plane_res pr;
+	struct drm_set_client_cap cap = { PP_DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1 };
+	if (d->plane && d->plane_crtc == d->crtc_id) return d->plane;
+	d->plane = 0;
+	memset(&res, 0, sizeof res);
+	res.crtc_id_ptr = (uintptr_t)crtcs;
+	res.count_crtcs = 8;
+	memset(&pr, 0, sizeof pr);
+	pr.plane_id_ptr = (uintptr_t)planes;
+	pr.count_planes = 32;
+	if (ioctl(d->fd, DRM_IOCTL_SET_CLIENT_CAP, &cap) < 0 || ioctl(d->fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0 ||
+	    ioctl(d->fd, DRM_IOCTL_MODE_GETPLANERESOURCES, &pr) < 0)
+		return 0;
+	uint32_t bit = 0;
+	for (uint32_t k = 0; k < res.count_crtcs && k < 8; k++)
+		if (crtcs[k] == d->crtc_id) {
+			bit = 1u << k;
+			d->plane_pipe = k;
+		}
+	uint64_t best = 0;
+	for (uint32_t i = 0; i < pr.count_planes && i < 32; i++) {
+		uint32_t fmts[128];
+		struct drm_mode_get_plane gp;
+		uint64_t type, zpos = 0;
+		memset(&gp, 0, sizeof gp);
+		gp.plane_id = planes[i];
+		gp.format_type_ptr = (uintptr_t)fmts;
+		gp.count_format_types = 128;
+		if (ioctl(d->fd, DRM_IOCTL_MODE_GETPLANE, &gp) < 0 || !(gp.possible_crtcs & bit) || gp.fb_id) continue;
+		int takes = 0;
+		for (uint32_t k = 0; k < gp.count_format_types && k < 128; k++) takes |= fmts[k] == PP_FOURCC('X', 'R', '2', '4');
+		if (!takes || plane_prop(d->fd, planes[i], "type", &type) < 0 || type != PP_DRM_PLANE_OVERLAY) continue;
+		plane_prop(d->fd, planes[i], "zpos", &zpos);
+		if (d->plane && zpos < best) continue;
+		best = zpos;
+		d->plane = planes[i];
+	}
+	d->plane_crtc = d->crtc_id;
+	return d->plane;
+}
+
+/* Process pid's copy of the display's card that holds DRM master, opened here too; -1 when it has none. Only the file
+ * that is master lets go of it (DROP_MASTER fails on any other), and it gets it back at once. */
+static int master_file(int pid, dev_t card)
+{
+	char dir[64], path[340];
+	int found = -1, pidfd = (int)syscall(SYS_pidfd_open, pid, 0);
+	snprintf(dir, sizeof dir, "/proc/%d/fd", pid);
+	DIR *p = pidfd < 0 ? NULL : opendir(dir);
+	struct dirent *e;
+	while (p && found < 0 && (e = readdir(p))) {
+		struct stat st;
+		if (e->d_name[0] == '.') continue;
+		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+		if (stat(path, &st) < 0 || !S_ISCHR(st.st_mode) || st.st_rdev != card) continue;
+		int fd = (int)syscall(SYS_pidfd_getfd, pidfd, atoi(e->d_name), 0);
+		if (fd < 0) continue;
+		if (ioctl(fd, DRM_IOCTL_DROP_MASTER, 0) == 0) {
+			ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
+			found = fd;
+		} else {
+			close(fd);
+		}
+	}
+	if (p) closedir(p);
+	if (pidfd >= 0) close(pidfd);
+	return found;
+}
+
+static int game_file(int pid, int group, dev_t card)
+{
+	if (!group) return master_file(pid, card);
+	int found = -1;
+	DIR *p = opendir("/proc");
+	struct dirent *e;
+	while (p && found < 0 && (e = readdir(p))) {
+		int q = atoi(e->d_name);
+		if (q > 0 && getpgid(q) == pid) found = master_file(q, card);
+	}
+	if (p) closedir(p);
+	return found;
+}
+
+/* The frame on the CRTC, copied: a linear buffer of the mode's size, 32 bits or RGB565. */
+static int frame_copy(struct pp_display *d, struct pp_resume_screen *pic, char *report, size_t len)
+{
+	struct drm_mode_crtc c;
+	struct drm_mode_fb_cmd2 fb;
+	memset(&c, 0, sizeof c);
+	c.crtc_id = d->crtc_id;
+	memset(&fb, 0, sizeof fb);
+	if (ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &c) < 0 || !c.fb_id) { snprintf(report, len, "no frame on the CRTC"); return -1; }
+	fb.fb_id = c.fb_id;
+	if (ioctl(d->fd, DRM_IOCTL_MODE_GETFB2, &fb) < 0 || !fb.handles[0]) { fail(report, len, "GETFB2"); return -1; }
+	const uint32_t f = fb.pixel_format;
+	const int wide = f == PP_FOURCC('X', 'R', '2', '4') || f == PP_FOURCC('A', 'R', '2', '4');
+	const size_t row = (size_t)fb.width * (wide ? 4 : 2), bytes = (size_t)fb.pitches[0] * fb.height;
+	const int W = pp_screen.w, H = pp_screen.h;
+	int rc = -1;
+	void *map = MAP_FAILED;
+	uint8_t *mem = NULL;
+	uint16_t *full = NULL;
+	struct drm_mode_map_dumb md;
+	memset(&md, 0, sizeof md);
+	md.handle = fb.handles[0];
+	if ((!wide && f != PP_FOURCC('R', 'G', '1', '6')) || fb.modifier[0] || fb.width != d->mode.hdisplay ||
+	    fb.height != d->mode.vdisplay || c.x || c.y) {
+		snprintf(report, len, "frame %ux%u %.4s modifier=%llx", fb.width, fb.height, (const char *)&f,
+		         (unsigned long long)fb.modifier[0]);
+		goto out;
+	}
+	if (ioctl(d->fd, DRM_IOCTL_MODE_MAP_DUMB, &md) == 0) map = mmap(NULL, bytes + fb.offsets[0], PROT_READ, MAP_SHARED, d->fd, (off_t)md.offset);
+	if (map == MAP_FAILED) { fail(report, len, "map the frame"); goto out; }
+	mem = malloc(row * fb.height);
+	full = malloc((size_t)W * (size_t)H * 2);
+	if (!mem || !full) { snprintf(report, len, "out of memory"); goto out; }
+	/* Whole rows into ordinary memory first: single reads of this memory are slow (uncached). */
+	for (uint32_t y = 0; y < fb.height; y++)
+		memcpy(mem + y * row, (const uint8_t *)map + fb.offsets[0] + (size_t)y * fb.pitches[0], row);
+	struct pp_scanout s = { mem, row, wide ? PP_FMT_XRGB8888 : PP_FMT_RGB565, d->scanout.rot180, d->scanout.turn };
+	pp_unblit_565(&s, full, W, H);
+	pp_picture_crop(full, W, H, pic);
+	full = NULL;
+	rc = 0;
+out:
+	free(full);
+	free(mem);
+	if (map != MAP_FAILED) munmap(map, bytes + fb.offsets[0]);
+	/* The handles GETFB2 made are this file's: closed, or the game's buffer would stay after it. */
+	for (int i = 0; i < 4; i++) {
+		int seen = 0;
+		for (int k = 0; k < i; k++) seen |= fb.handles[k] == fb.handles[i];
+		struct drm_gem_close gc = { fb.handles[i], 0 };
+		if (fb.handles[i] && !seen) ioctl(d->fd, DRM_IOCTL_GEM_CLOSE, &gc);
+	}
+	return rc;
+}
+
+int pp_display_game_take(struct pp_display *d, int pid, int group, struct pp_resume_screen *pic, char *report, size_t len)
+{
+	struct stat st;
+	pic->px = NULL;
+	if (!pp_display_is_kms(d) || d->covered) { snprintf(report, len, "not on KMS"); return -1; }
+	if (!cover_plane(d)) { snprintf(report, len, "no overlay plane"); return -1; }
+	pp_display_cover_let_go(d);
+	if (fstat(d->fd, &st) < 0 || (d->game_fd = game_file(pid, group, st.st_rdev)) < 0) {
+		snprintf(report, len, "the game's DRM master was not found");
+		return -1;
+	}
+	if (frame_copy(d, pic, report, len) == 0) return 0;
+	pp_display_cover_let_go(d);
+	return -1;
+}
+
+/* DRM master from the game's file to the menu's for one change, and back. */
+static int borrow_master(struct pp_display *d)
+{
+	if (d->game_fd >= 0 && ioctl(d->game_fd, DRM_IOCTL_DROP_MASTER, 0) < 0) return -1;
+	if (ioctl(d->fd, DRM_IOCTL_SET_MASTER, 0) == 0) return 0;
+	int err = errno;
+	if (d->game_fd >= 0) ioctl(d->game_fd, DRM_IOCTL_SET_MASTER, 0);
+	errno = err;
+	return -1;
+}
+
+static int return_master(struct pp_display *d)
+{
+	ioctl(d->fd, DRM_IOCTL_DROP_MASTER, 0);
+	return d->game_fd >= 0 ? ioctl(d->game_fd, DRM_IOCTL_SET_MASTER, 0) : 0;
+}
+
+/* The cover's plane on or off, over a game that has DRM master. 0 or -1. */
+static int cover_set(struct pp_display *d, int on, char *report, size_t len)
+{
+	if (borrow_master(d) < 0) { fail(report, len, "master"); return -1; }
+	int rc = cover_plane_set(d, on), back = return_master(d);
+	if (rc == 0) d->covered = on;
+	snprintf(report, len, "plane=%u %s=%s blank_us=%ld master_back=%s", d->plane, on ? "on" : "off", rc == 0 ? "ok" : strerror(-rc),
+	         d->plane_blank_us, back == 0 ? "ok" : strerror(errno));
+	return rc == 0 ? 0 : -1;
+}
+
+int pp_display_cover(struct pp_display *d, char *report, size_t len)
+{
+	if (!pp_display_is_kms(d) || d->covered || !d->plane || d->game_fd < 0) { snprintf(report, len, "no game taken"); return -1; }
+	return cover_set(d, 1, report, len);
+}
+
+int pp_display_uncover(struct pp_display *d, char *report, size_t len)
+{
+	if (!d || !d->covered) { snprintf(report, len, "not covered"); return -1; }
+	int rc = cover_set(d, 0, report, len);
+	if (rc == 0) pp_display_cover_let_go(d);
+	return rc;
+}
+
+void pp_display_cover_let_go(struct pp_display *d)
+{
+	if (!d || d->game_fd < 0) return;
+	close(d->game_fd);
+	d->game_fd = -1;
+}
+
+int pp_display_covered(const struct pp_display *d) { return d && d->covered; }
 
 int pp_display_take_back(struct pp_display *d, char *report, size_t len)
 {
@@ -415,6 +751,13 @@ int pp_display_take_back(struct pp_display *d, char *report, size_t len)
 	 * which a client may have left off. Same mode, so no modeset when it is already on. */
 	int set = kms_set(d);
 	int set_err = set < 0 ? errno : 0;
+	/* A game that quit under the menu's picture (pp_display_cover): the plane off now that the CRTC shows the same
+	 * buffer. If SETCRTC failed the plane stays, and with it the picture: the retry has another go. */
+	if (d->covered && set == 0) {
+		cover_plane_set(d, 0);
+		d->covered = 0;
+		pp_display_cover_let_go(d);
+	}
 	memset(&after, 0, sizeof after);
 	after.crtc_id = d->crtc_id;
 	ioctl(d->fd, DRM_IOCTL_MODE_GETCRTC, &after);
@@ -658,36 +1001,10 @@ int pp_display_panel_show(struct pp_display *d, char *report, size_t len)
 	return on == 0 ? 0 : -1;
 }
 
-/* The plane ioctls (include/uapi/drm/drm.h, drm_mode.h; Linux 7.2), here only for the test boots' probe. */
-struct pp_plane_res { uint64_t plane_id_ptr; uint32_t count_planes; };
-struct pp_get_plane { uint32_t plane_id, crtc_id, fb_id, possible_crtcs, gamma_size, count_format_types; uint64_t format_type_ptr; };
-struct pp_set_plane {
-	uint32_t plane_id, crtc_id, fb_id, flags;
-	int32_t crtc_x, crtc_y;
-	uint32_t crtc_w, crtc_h, src_x, src_y, src_h, src_w; /* 16.16; h before w, as the kernel's */
-};
-#define PP_IOCTL_GETPLANERESOURCES _IOWR('d', 0xB5, struct pp_plane_res)
-#define PP_IOCTL_GETPLANE          _IOWR('d', 0xB6, struct pp_get_plane)
-#define PP_IOCTL_SETPLANE          _IOWR('d', 0xB7, struct pp_set_plane)
-
-static int plane_set(int fd, uint32_t plane, uint32_t crtc, uint32_t fb, uint32_t w, uint32_t h)
-{
-	struct pp_set_plane sp;
-	memset(&sp, 0, sizeof sp);
-	sp.plane_id = plane;
-	sp.crtc_id = fb ? crtc : 0;
-	sp.fb_id = fb;
-	sp.crtc_w = w;
-	sp.crtc_h = h;
-	sp.src_w = 720u << 16;
-	sp.src_h = 480u << 16;
-	return ioctl(fd, PP_IOCTL_SETPLANE, &sp) < 0 ? -errno : 0;
-}
-
 void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
 {
 	uint32_t planes[16], crtcs[8];
-	struct pp_plane_res pr;
+	struct drm_mode_get_plane_res pr;
 	memset(&pr, 0, sizeof pr);
 	pr.plane_id_ptr = (uintptr_t)planes;
 	pr.count_planes = 16;
@@ -696,7 +1013,7 @@ void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
 	res.crtc_id_ptr = (uintptr_t)crtcs;
 	res.count_crtcs = 8;
 	if (!d || !d->tv || d->mode.hdisplay < 1080 || d->mode.vdisplay < 720) { snprintf(report, len, "skipped"); return; }
-	if (ioctl(d->fd, PP_IOCTL_GETPLANERESOURCES, &pr) < 0 || ioctl(d->fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) {
+	if (ioctl(d->fd, DRM_IOCTL_MODE_GETPLANERESOURCES, &pr) < 0 || ioctl(d->fd, DRM_IOCTL_MODE_GETRESOURCES, &res) < 0) {
 		snprintf(report, len, "error=%s", strerror(errno));
 		return;
 	}
@@ -705,14 +1022,14 @@ void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
 		if (crtcs[k] == d->crtc_id) idx = (int)k;
 	size_t used = (size_t)snprintf(report, len, "planes=%u", pr.count_planes);
 	for (uint32_t i = 0; i < pr.count_planes && i < 16 && idx >= 0 && used < len; i++) {
-		struct pp_get_plane gp;
+		struct drm_mode_get_plane gp;
 		memset(&gp, 0, sizeof gp);
 		gp.plane_id = planes[i];
-		if (ioctl(d->fd, PP_IOCTL_GETPLANE, &gp) < 0 || !(gp.possible_crtcs & (1u << idx)) || gp.fb_id) continue;
-		int plain = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 720, 480);
-		if (plain == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0);
-		int scaled = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 1080, 720);
-		if (scaled == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0);
+		if (ioctl(d->fd, DRM_IOCTL_MODE_GETPLANE, &gp) < 0 || !(gp.possible_crtcs & (1u << idx)) || gp.fb_id) continue;
+		int plain = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 720, 480, 720, 480);
+		if (plain == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0, 0, 0);
+		int scaled = plane_set(d->fd, gp.plane_id, d->crtc_id, d->fb_id, 1080, 720, 720, 480);
+		if (scaled == 0) plane_set(d->fd, gp.plane_id, 0, 0, 0, 0, 0, 0);
 		used += (size_t)snprintf(report + used, len - used, " p%u=%d/%d", gp.plane_id, plain, scaled);
 	}
 }
@@ -738,6 +1055,7 @@ void pp_display_close(struct pp_display *d)
 {
 	if (!d) return;
 	int fb0 = d->name && !strcmp(d->name, "fb0");
+	pp_display_cover_let_go(d);
 	if (d->have_other) out_free(d->fd, &d->other);
 	free(d->dark);
 	if (d->map) munmap(d->map, d->maplen);

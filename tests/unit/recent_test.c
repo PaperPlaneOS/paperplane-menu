@@ -70,6 +70,17 @@ void test_recent(void)
 		CHECK_STR(g_m.e[i].state, g_l.e[i].state); CHECK_STR(g_m.e[i].frame, g_l.e[i].frame);
 		CHECK_EQ(g_m.e[i].played_at, g_l.e[i].played_at);
 	}
+	/* A core without states: its line, read back; any other value: the entry left out. */
+	g_l.e[1].no_states = 1;
+	CHECK(pp_recent_format(&g_l, buf, sizeof buf) > 0);
+	CHECK(strstr(buf, "state=none\nframe=none\nstates=no\nplayed_at=1794571202\n") != NULL);
+	CHECK_EQ(pp_recent_parse(&g_m, buf, strlen(buf)), 0);
+	CHECK_EQ(g_m.e[0].no_states, 0);
+	CHECK_EQ(g_m.e[1].no_states, 1);
+	g_l.e[1].no_states = 0;
+	snprintf(buf, sizeof buf, "version=1\ngame=/r/a\nsystem=GBA\nstate=none\nframe=none\nstates=yes\nplayed_at=1\n");
+	CHECK_EQ(pp_recent_parse(&g_m, buf, strlen(buf)), 0);
+	CHECK_EQ(g_m.n, 0);
 	/* A state standalone PPSSPP wrote: its line after the frame's, read back; any other value: the entry left out. */
 	g_l.e[1].standalone = 1;
 	n = pp_recent_format(&g_l, buf, sizeof buf);

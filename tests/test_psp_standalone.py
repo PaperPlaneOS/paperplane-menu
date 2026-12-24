@@ -723,7 +723,7 @@ class TestPspHotkeys(Psp):
                     "waitlog settings_tab Hotkeys\npress UP\npress A\npress A\nwaitlog hotkeys_ppsspp\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("hotkeys_saved changed=%d " % (1 << 3), r.stdout)
-        self.assertIn("hotkeys_ppsspp changed=2046 wrote=1\n", r.stdout)  # every action into PPSSPP's file
+        self.assertIn("hotkeys_ppsspp changed=4094 wrote=1\n", r.stdout)  # every action into PPSSPP's file
         self.assertEqual(read(self.saved()), "")
         c = self.controls()
         self.assertEqual(c.count("[ControlMapping]"), 1)

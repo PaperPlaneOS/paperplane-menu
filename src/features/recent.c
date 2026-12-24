@@ -21,9 +21,9 @@ int pp_recent_format(const struct pp_recent *l, char *out, size_t len)
 	at = (size_t)n;
 	for (int i = 0; i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
-		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%splayed_at=%lld\n", e->rom, e->system,
+		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%splayed_at=%lld\n", e->rom, e->system,
 		             e->state[0] ? e->state : "none", e->frame[0] ? e->frame : "none",
-		             e->standalone ? "emulator=standalone\n" : "", e->played_at);
+		             e->standalone ? "emulator=standalone\n" : "", e->no_states ? "states=no\n" : "", e->played_at);
 		if (n < 0 || (size_t)n >= len - at) return -1;
 		at += (size_t)n;
 	}
@@ -44,7 +44,7 @@ static int frame_ok(const char *v)
 	return *v && !strchr(v, '/') && strcmp(v, ".") && strcmp(v, "..");
 }
 
-enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16 /* optional */ };
+enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16, K_STATES = 32 /* optional */ };
 
 /* The entry read so far into the list, when it is whole and good and its game not there yet. */
 static void commit(struct pp_recent *l, const struct pp_recent_entry *cur, int in, int bad, unsigned seen)
@@ -89,7 +89,8 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 			bad = copy(v, cur.rom, sizeof cur.rom) || v[0] != '/';
 		} else if (in) {
 			unsigned key = !strcmp(k, "system") ? K_SYSTEM : !strcmp(k, "state") ? K_STATE : !strcmp(k, "frame") ? K_FRAME
-			             : !strcmp(k, "played_at") ? K_PLAYED : !strcmp(k, "emulator") ? K_EMULATOR : 0;
+			             : !strcmp(k, "played_at") ? K_PLAYED : !strcmp(k, "emulator") ? K_EMULATOR
+			             : !strcmp(k, "states") ? K_STATES : 0;
 			if (key & seen) bad = 1;
 			seen |= key;
 			if (key == K_SYSTEM) {
@@ -101,6 +102,9 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 			} else if (key == K_EMULATOR) {
 				cur.standalone = !strcmp(v, "standalone");
 				bad |= !cur.standalone;
+			} else if (key == K_STATES) {
+				cur.no_states = !strcmp(v, "no");
+				bad |= !cur.no_states;
 			} else if (key == K_PLAYED) {
 				char *e;
 				errno = 0;

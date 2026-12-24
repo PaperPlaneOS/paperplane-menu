@@ -4943,6 +4943,21 @@ class TestHdmi(Sleepy):
         self.assertIn('video_monitor_index = "2"\n', runtime)
         self.assertEqual(self.writes(), ["on", "detect", "detect"])
 
+    def test_plug_on_recent_games_in_a_game(self):
+        """Menu+Select in a game (main.c quick_*), then the TV plugged in: the game goes on at once, only to save and quit,
+        and resumes on the TV as from the game itself."""
+        self.games_in("GBA", "Game.gba")
+        view = ("ingame sleep 400\ningame down F\ningame down SELECT\ningame up SELECT\ningame up F\n"
+                "ingame waitswitcher\n")
+        out = self.hgo(self.UP + "press A\nwait\npress A\n" + view + "ingame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1", "FAKE_RA_WAIT": "2000", "FAKE_RA_RESUMED_WAIT": "10",
+                            "FAKE_RA_END_RC": "0", "PP_FAKE_GAME_SHOWN_MS": "50"})
+        self.assertIn("quick_open ok=1", out)
+        self.assertIn("quick_close ok=1 how=output", out)
+        self.assertIn("game_stop_switch to=tv resume=1", out)
+        self.assertIn(" switch=1 output=tv\n", out)
+        self.assertNotIn("quick_switch", out)
+
     def test_without_a_state_the_menu_comes_up_on_the_new_output(self):
         """A core without states (the stand-in writes none): the game stopped, the menu on the TV, no relaunch."""
         self.games_in("GBA", "Game.gba")

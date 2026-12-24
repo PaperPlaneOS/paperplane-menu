@@ -401,6 +401,11 @@ int __wrap_open(const char *path, int flags, ...)
 	return __real_open(path, flags, mode);
 }
 
+/* What Recent games in a game asks of each node (input.h pp_input_game_watch, pp_input_grab): the event mask of the
+ * types (EVIOCSMASK type 0) and of the keys, the grab, and the keys held (EVIOCGKEY). */
+static struct { unsigned long types, keys[KEY_CNT / (8 * sizeof(long)) + 1], abs[ABS_CNT / (8 * sizeof(long)) + 1]; int masks, grabbed, held, hat_y; } g_ask[N_NODES];
+#define ASKED_KEY(k, c) (g_ask[k].keys[(c) / (8 * sizeof(long))] >> ((c) % (8 * sizeof(long))) & 1)
+
 int __real_ioctl(int fd, unsigned long req, ...);
 int __wrap_ioctl(int fd, unsigned long req, ...)
 {
@@ -437,7 +442,25 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			snprintf(arg, size, "%s", n->name);
 			return (int)strlen(n->name) + 1;
 		}
-		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x18) { memset(arg, 0, size); return 0; } /* EVIOCGKEY */
+		const int k = (int)(n - g_node);
+		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x18) { /* EVIOCGKEY */
+			memset(arg, 0, size);
+			if (g_ask[k].held) BIT((unsigned long *)arg, g_ask[k].held);
+			return 0;
+		}
+		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x90) { /* EVIOCGRAB: its argument is the value */
+			g_ask[k].grabbed = arg != NULL;
+			return 0;
+		}
+		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x93) { /* EVIOCSMASK */
+			const struct input_mask *m = arg;
+			const void *codes = (const void *)(uintptr_t)m->codes_ptr;
+			g_ask[k].masks++;
+			if (m->type == 0) memcpy(&g_ask[k].types, codes, sizeof g_ask[k].types);
+			else if (m->type == EV_KEY) memcpy(g_ask[k].keys, codes, m->codes_size < sizeof g_ask[k].keys ? m->codes_size : sizeof g_ask[k].keys);
+			else if (m->type == EV_ABS) memcpy(g_ask[k].abs, codes, m->codes_size < sizeof g_ask[k].abs ? m->codes_size : sizeof g_ask[k].abs);
+			return 0;
+		}
 		if (_IOC_TYPE(req) == 'E' && _IOC_NR(req) == 0x20 + EV_ABS) { /* EVIOCGBIT(EV_ABS) */
 			memset(arg, 0, size);
 			static const int axes[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y };
@@ -452,6 +475,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			ai->minimum = hat ? -1 : -32767;
 			ai->maximum = hat ? 1 : 32767;
 			ai->flat = hat ? 0 : 500;
+			if (a == ABS_HAT0Y) ai->value = g_ask[k].hat_y;
 			return 0;
 		}
 		errno = EINVAL;
@@ -1325,6 +1349,43 @@ static void check_own_pad_by_fact(void)
 	feed(own, EV_ABS, ABS_Y, 0, ev, 8);
 	CHECK(pp_input_has(B_L3) && pp_input_has(B_R3));
 	node_file(5, 0);
+}
+
+/* Recent games in a game: the game's poll set with the joypads in it (2), which wake it for Switch game's two buttons alone; a
+ * controller is the same by its own codes; the other nodes are never masked or grabbed. The grab waits for a joypad at
+ * rest. */
+static void check_quick_switch(void)
+{
+	CHECK(pp_input_open() == 5);
+	int fds[PP_MAX_INPUT_FDS];
+	pad_connect();
+	CHECK(pp_input_fds(fds, PP_MAX_INPUT_FDS, 1) == 4);
+	pp_input_game_watch(B_F, B_SELECT);
+	CHECK(g_ask[4].types == (1ul << EV_SYN | 1ul << EV_KEY) && g_ask[5].types == g_ask[4].types);
+	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 314) && !ASKED_KEY(4, 305) && !ASKED_KEY(4, 315) && !ASKED_KEY(4, 544));
+	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 314) && !ASKED_KEY(5, 305));
+	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].masks); /* Power, the jack, the volume keys, the lid */
+	/* Switch game on Up: the device's own D-pad is keys, a controller's a hat too, that axis of it and no other. */
+	pp_input_game_watch(B_F, B_UP);
+	CHECK(ASKED_KEY(4, 316) && ASKED_KEY(4, 544) && !ASKED_KEY(4, 314) && !(g_ask[4].types >> EV_ABS & 1));
+	CHECK(ASKED_KEY(5, 316) && ASKED_KEY(5, 544) && (g_ask[5].types >> EV_ABS & 1));
+	CHECK(g_ask[5].abs[0] == 1ul << ABS_HAT0Y);
+	CHECK(!pp_input_is_held(B_UP));
+	g_ask[5].hat_y = -1;
+	CHECK(pp_input_is_held(B_UP) && !pp_input_is_held(B_DOWN) && !pp_input_is_held(B_LEFT));
+	g_ask[5].hat_y = 0;
+	pp_input_game_watch(BTN_NONE_, BTN_NONE_);
+	CHECK((g_ask[5].abs[0] >> ABS_X & 1) && (g_ask[5].abs[0] >> ABS_HAT0X & 1));
+	CHECK(ASKED_KEY(4, 305) && ASKED_KEY(4, 544) && (g_ask[4].types >> EV_ABS & 1) && (g_ask[5].types >> EV_ABS & 1));
+	/* Select still down: the game keeps its joypad until it has seen the release. */
+	g_ask[4].held = 314;
+	CHECK(pp_input_grab(1) == 0 && !g_ask[4].grabbed && g_ask[5].grabbed);
+	g_ask[4].held = 0;
+	CHECK(pp_input_grab(1) == 1 && g_ask[4].grabbed);
+	for (int k = 0; k < 4; k++) CHECK(!g_ask[k].grabbed);
+	pp_input_grab(0);
+	CHECK(!g_ask[4].grabbed && !g_ask[5].grabbed);
+	pad_disconnect();
 }
 
 static void check_input(void)
@@ -3176,6 +3237,7 @@ int main(void)
 	CHECK(child(speaker_jack_late));
 	CHECK(child(jack_and_lid_off_by_facts));
 	CHECK(child(check_hotplug)); /* controllers that come and go */
+	CHECK(child(check_quick_switch)); /* Recent games in a game: what the joypads are asked */
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */
 	CHECK(child(check_hotplug_ended_in_game)); /* a node that is no controller removed during a game */
 	CHECK(child(check_hotplug_headphones_then_pad)); /* headphones' AVRCP node and a controller together */

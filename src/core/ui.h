@@ -17,6 +17,7 @@
 enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_LAUNCH_FRESH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
                  ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
                  ACT_SW_RESUME, ACT_SW_RESTART, /* A and Y on Recent games (switcher.h): the game in *out */
+                 ACT_SW_BACK, /* Recent games in a game: back into it (B, or A on it) */
 };
 
 struct pp_launch_req {
@@ -63,8 +64,22 @@ enum pp_action pp_ui_key(enum pp_btn btn, int f_held, struct pp_launch_req *out,
  * "Game switcher" on, Recent games opens over it (switcher.h); on Recent games, it closes. Returns 1 when either
  * happened. */
 int pp_ui_f_released(void);
+/* The screen as it is now, drawn into a buffer of its own (malloc'd), for a zoom or a fade to start or end on; NULL when
+ * there is no room. */
+pp_px *pp_ui_drawn_apart(void);
 /* Recent games closed (a launch from it). */
 void pp_ui_switcher_close(void);
+/* Recent games over the paused game req (main.c quick_*), which it was paused on: pic (copied), and its way in held
+ * (switcher.h pp_sw_enter_hold; pic then the caller's until pp_sw_exit_end). lose: leaving it would lose what is not
+ * saved in the game, so A and Y ask first. 0, or -1 when it could not open. pp_ui_switcher_entering: once more the
+ * screen under the way in, when something new came for it. pp_ui_switcher_back: closed, the zoom back into the game
+ * held, as pp_ui_switcher_leave's. pp_ui_switcher_quit: closed with nothing after it: the game quits, then the menu. */
+int pp_ui_switcher_game(const struct pp_launch_req *req, const struct pp_resume_screen *pic, int lose);
+void pp_ui_switcher_entering(void);
+int pp_ui_switcher_back(const struct pp_resume_screen *pic);
+void pp_ui_switcher_quit(void);
+/* The saved settings are in the screens (pp_ui_settings_loaded has run). */
+int pp_ui_settings_known(void);
 /* Recent games closed for a game, its way out held for main.c's game loop (switcher.h pp_sw_exit_*): zoom (A, with
  * pic: the game's frame, the caller's until pp_sw_exit_end) or the fade (Y). 0, or -1 when there is none to show. */
 int pp_ui_switcher_leave(int zoom, const struct pp_resume_screen *pic);

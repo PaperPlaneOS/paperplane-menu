@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "display.h"
+#include "resume.h"
 #include "turn.h"
 
 struct pp_display {
@@ -22,6 +23,7 @@ struct pp_display {
 	unsigned tv_mhz;
 	uint8_t *panel_mem, *tv_mem, *dark;
 	struct pp_scanout panel;
+	int taken, covered; /* the cover (display.h pp_display_cover) */
 };
 
 static uint8_t *g_panel_memory; /* survives close, as fb0 does */
@@ -95,9 +97,62 @@ int pp_display_release_for_game(struct pp_display *d) { (void)d; g_released_at =
 int pp_display_shown(const struct pp_display *d)
 {
 	const char *ms = getenv("PP_FAKE_GAME_SHOWN_MS");
-	if (!pp_display_is_kms(d) || !ms || !g_released_at) return 1;
+	if (!pp_display_is_kms(d) || d->covered || !ms || !g_released_at) return 1;
 	return pp_now_ms() < g_released_at + (uint64_t)atoll(ms);
 }
+/* The menu's picture over a game (display.h pp_display_cover). The game's frame: a ramp of colours PP_FAKE_GAME_FRAME
+ * ("WxH", by default 640x480, at most the screen) in size, centred on black. PP_FAKE_COVER_FAIL=take or cover: that
+ * step fails (no overlay plane; the plane refused). */
+static int cover_fails(const char *step)
+{
+	const char *f = getenv("PP_FAKE_COVER_FAIL");
+	return f && !strcmp(f, step);
+}
+
+int pp_display_game_take(struct pp_display *d, int pid, int group, struct pp_resume_screen *pic, char *report, size_t len)
+{
+	(void)group;
+	pic->px = NULL;
+	if (!pp_display_is_kms(d) || d->covered || cover_fails("take") || pid <= 0) {
+		snprintf(report, len, "fake: no overlay plane");
+		return -1;
+	}
+	const int W = pp_screen.w, H = pp_screen.h;
+	int gw = 640, gh = 480;
+	const char *size = getenv("PP_FAKE_GAME_FRAME");
+	if (size && sscanf(size, "%dx%d", &gw, &gh) != 2) gw = gh = 0;
+	if (gw > W || gw < 2) gw = W;
+	if (gh > H || gh < 2) gh = H;
+	uint16_t *px = calloc((size_t)W * (size_t)H, 2);
+	if (!px) { snprintf(report, len, "out of memory"); return -1; }
+	for (int y = 0; y < gh; y++)
+		for (int x = 0; x < gw; x++)
+			px[(size_t)(y + (H - gh) / 2) * (size_t)W + (size_t)(x + (W - gw) / 2)] =
+			    (uint16_t)((1 + x * 30 / gw) << 11 | (1 + y * 62 / gh) << 5 | 8);
+	pp_picture_crop(px, W, H, pic);
+	d->taken = 1;
+	return 0;
+}
+
+int pp_display_cover(struct pp_display *d, char *report, size_t len)
+{
+	if (!d || !d->taken || cover_fails("cover")) { snprintf(report, len, "fake on=refused"); return -1; }
+	d->covered = 1;
+	snprintf(report, len, "fake on=ok");
+	return 0;
+}
+
+int pp_display_uncover(struct pp_display *d, char *report, size_t len)
+{
+	if (!d || !d->covered) { snprintf(report, len, "not covered"); return -1; }
+	d->covered = d->taken = 0;
+	snprintf(report, len, "fake off=ok");
+	return 0;
+}
+
+void pp_display_cover_let_go(struct pp_display *d) { if (d) d->taken = 0; }
+int pp_display_covered(const struct pp_display *d) { return d && d->covered; }
+
 /* PP_FAKE_TAKE_BACK_FAIL: the calls (counted from 1, the hand-over's included) that fail, as a comma list ("2,3": a
  * game's exit and its retry, as when a port still holds the card). */
 int pp_display_take_back(struct pp_display *d, char *report, size_t len)
@@ -112,8 +167,13 @@ int pp_display_take_back(struct pp_display *d, char *report, size_t len)
 			snprintf(report, len, "fake master=Resource busy ok=0");
 			return -1;
 		}
+	if (d && d->taken) { /* the copy of the game's file still open: it has DRM master */
+		snprintf(report, len, "fake master=Resource busy ok=0");
+		return -1;
+	}
 	/* After a game: the buffer as RetroArch's CRTC restore puts it back on screen, before the menu draws ("restored"). */
 	if (g_released_at) pp_display_snapshot(d, "restored");
+	if (d) d->covered = d->taken = 0; /* as display_fb.c's: the plane off, the same buffer on the CRTC */
 	snprintf(report, len, "fake ok=1");
 	return 0;
 }

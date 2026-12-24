@@ -35,6 +35,41 @@ int pp_display_release_for_game(struct pp_display *d);
 /* KMS, while a game runs: 1 while the CRTC still shows the menu's buffer (the game has put up no picture of its own
  * yet), 0 once it shows another. 1 on fb0 or when the CRTC cannot be read. */
 int pp_display_shown(const struct pp_display *d);
+/* The menu's picture over a game that is still running (Recent games in a game, main.c quick_*). The game's CRTC and
+ * its own frame are never touched: the menu's buffer goes on an overlay plane of the hardware above it, so the game
+ * can stay paused, or save and quit, unseen underneath. KMS only.
+ *
+ * Only while every process of the game is stopped (SIGSTOP): a RetroArch whose page flip fails, as it does without
+ * DRM master, leaks a buffer each time and crashes.
+ *
+ * pp_display_game_take: finds the game's DRM master among its processes' files (group 1: every process of the
+ * process group pid) and copies the frame it shows into *pic, black bars left out, as a frame of the switcher's
+ * (resume.h; px malloc'd, the caller's). 0, or -1 with why in report: no overlay plane, no master, a frame it cannot
+ * read. pic->shown_w, shown_h on entry: the size the game is shown at, where known (0: not). pp_display_cover: the
+ * menu's buffer on the plane, whatever it holds now. pp_display_uncover: the plane off, the game's frame seen again.
+ * Both borrow DRM master from the game and give it back. 0 or -1. The plane goes on and off in the vertical blank
+ * (up to a refresh's wait): in the middle of a frame the H700 shows the rest of it torn.
+ * pp_display_cover_let_go: the copy of the game's file closed, so that the game's end is the kernel's too; for a game
+ * about to quit under the cover. The next pp_display_take_back takes the plane off after its SETCRTC: the same buffer
+ * on both, so nothing changes on screen.
+ * pp_display_covered: 1 from a cover to its end; pp_display_shown is then 1. */
+struct pp_resume_screen;
+int pp_display_game_take(struct pp_display *d, int pid, int group, struct pp_resume_screen *pic, char *report, size_t len);
+int pp_display_cover(struct pp_display *d, char *report, size_t len);
+int pp_display_uncover(struct pp_display *d, char *report, size_t len);
+void pp_display_cover_let_go(struct pp_display *d);
+int pp_display_covered(const struct pp_display *d);
+/* A screen's memory (s, 32 bits a pixel, in the XRGB order, or RGB565) copied as RGB565 the way it is seen: pp_blit's
+ * inverse, the panel's mounting undone. Pure. */
+void pp_unblit_565(const struct pp_scanout *s, uint16_t *out, int W, int H);
+/* The part of a W x H RGB565 picture inside its black bars, centred as an emulator centres its picture. *w, *h: the
+ * game's picture's size where it is known (0: not), taken when all round it is black; else the largest bars that are
+ * the same on both sides, in one direction alone, that leave at least half (a dark scene has more black than its
+ * bars). Pure. */
+void pp_picture_bars(const uint16_t *px, int W, int H, int *x, int *y, int *w, int *h);
+/* The whole screen px, cut in place to the game's picture (pp_picture_bars, with pic's shown size), into *pic. */
+void pp_picture_crop(uint16_t *px, int W, int H, struct pp_resume_screen *pic);
+
 /* KMS: become master again and put the menu's buffer on the CRTC with SETCRTC, whatever the game
  * left there. Writes what it saw and did into report, for the log. 0 when the CRTC shows the menu's
  * buffer afterwards. */

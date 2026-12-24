@@ -100,3 +100,64 @@ void test_turn_copy(void)
 	for (int i = 0; i < 16; i++) same &= mem[i] == 0x5A5A5A5Au;
 	CHECK(same);
 }
+
+/* pp_unblit_565 gives back what pp_blit wrote, on every mounting and both depths. */
+void test_unblit(void)
+{
+	enum { W = 37, H = 23 };
+	static const struct { int rot180, turn; } mounts[] = { { 0, 0 }, { 1, 0 }, { 0, 270 }, { 0, 90 } };
+	static pp_px frame[W * H];
+	static uint16_t out[W * H];
+	static uint8_t mem[W * (W * 4 + 12)];
+	for (int i = 0; i < W * H; i++) frame[i] = (uint32_t)(i * 2654435761u) & 0x00FFFFFFu;
+	for (int m = 0; m < 4; m++)
+		for (int f = 0; f < 2; f++) {
+			const enum pp_fmt fmt = f ? PP_FMT_RGB565 : PP_FMT_XRGB8888;
+			const size_t stride = (size_t)(mounts[m].turn ? H : W) * (f ? 2 : 4) + 12;
+			struct pp_scanout s = { mem, stride, fmt, mounts[m].rot180, mounts[m].turn };
+			memset(mem, 0, sizeof mem);
+			if (s.turn) pp_turn_copy(&s, frame, W, H, 0, 0, W, H, 0, 0);
+			else for (int y = 0; y < H; y++)
+				for (int x = 0; x < W; x++) {
+					const int xm = s.rot180 ? W - 1 - x : x, ym = s.rot180 ? H - 1 - y : y;
+					const pp_px p = frame[y * W + x];
+					uint8_t *at = mem + (size_t)ym * stride + (size_t)xm * (f ? 2 : 4);
+					if (f) *(uint16_t *)(void *)at = (uint16_t)(((p >> 8) & 0xF800) | ((p >> 5) & 0x07E0) | ((p >> 3) & 0x1F));
+					else *(uint32_t *)(void *)at = p;
+				}
+			memset(out, 0xA5, sizeof out);
+			pp_unblit_565(&s, out, W, H);
+			int same = 1;
+			for (int i = 0; i < W * H; i++)
+				same &= out[i] == (uint16_t)(((frame[i] >> 8) & 0xF800) | ((frame[i] >> 5) & 0x07E0) | ((frame[i] >> 3) & 0x1F));
+			CHECK(same);
+		}
+}
+
+/* A 40x30 screen, white from (x0, y0) to (x1, y1), with the game's size known (kw, kh; 0: not). */
+static void bars(int x0, int y0, int x1, int y1, int kw, int kh, int wx, int wy, int ww, int wh)
+{
+	static uint16_t px[40 * 30];
+	int x, y, w = kw, h = kh;
+	for (int r = 0; r < 30; r++)
+		for (int c = 0; c < 40; c++) px[r * 40 + c] = c >= x0 && c < x1 && r >= y0 && r < y1 ? 0xFFFF : 0;
+	pp_picture_bars(px, 40, 30, &x, &y, &w, &h);
+	CHECK_EQ(x, wx);
+	CHECK_EQ(y, wy);
+	CHECK_EQ(w, ww);
+	CHECK_EQ(h, wh);
+}
+
+void test_picture_bars(void)
+{
+	bars(0, 0, 40, 30, 0, 0, 0, 0, 40, 30);
+	bars(4, 0, 36, 30, 0, 0, 4, 0, 32, 30);   /* at the sides */
+	bars(0, 5, 40, 25, 0, 0, 0, 5, 40, 20);   /* above and below */
+	bars(4, 0, 30, 30, 0, 0, 4, 0, 32, 30);   /* the same on both sides: the smaller */
+	bars(10, 10, 30, 20, 0, 0, 0, 0, 40, 30); /* a dark scene, its size not known: whole */
+	bars(10, 10, 30, 20, 32, 30, 4, 0, 32, 30); /* and known */
+	bars(2, 0, 38, 30, 32, 30, 2, 0, 36, 30); /* a known size with the picture past it: not that size any more */
+	bars(15, 0, 25, 30, 0, 0, 0, 0, 40, 30);  /* less than half left: whole */
+	bars(0, 0, 0, 0, 0, 0, 0, 0, 40, 30);     /* all black */
+	bars(0, 0, 0, 0, 32, 30, 4, 0, 32, 30);
+}

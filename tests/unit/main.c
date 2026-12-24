@@ -10,6 +10,8 @@ int main(void)
 	test_stick();
 	test_turn_for();
 	test_turn_copy();
+	test_unblit();
+	test_picture_bars();
 	test_input_test();
 	test_panel_and_wifi_fact(); /* before the screen is set: pp_panel as built in */
 	CHECK(pp_screen_set(pp_chip_rk3326.panel_w, pp_chip_rk3326.panel_h) == 0); /* the RK3326 (chip.c's default): 720x540 */

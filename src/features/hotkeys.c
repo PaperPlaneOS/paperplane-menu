@@ -18,10 +18,12 @@
 static const char *const g_labels[PP_HK_COUNT] = {
 	N_("Hotkey button"), N_("Fast forward (hold)"), N_("Fast forward (toggle)"), N_("Save state"), N_("Load state"),
 	N_("State slot -"), N_("State slot +"), N_("Show FPS"), N_("Screenshot"), N_("RetroArch menu"), N_("Quit game"),
+	N_("Switch game"),
 };
 static const char *const g_keys[PP_HK_COUNT] = {
 	"enable_hotkey", "hold_fast_forward", "toggle_fast_forward", "save_state", "load_state", "state_slot_decrease",
 	"state_slot_increase", "fps_toggle", "screenshot", "menu_toggle", "exit_emulator",
+	"switch_game",
 };
 
 const char *pp_hk_label(enum pp_hk hk) { return hk < PP_HK_COUNT ? pp_tr(g_labels[hk]) : ""; }
@@ -196,6 +198,24 @@ int pp_hk_user(const struct pp_hk_set *s, int btn, int self)
 	return -1;
 }
 
+int pp_hk_usable(const struct pp_hk_set *s, enum pp_hk hk)
+{
+	const int hold = s->value[PP_HK_HOTKEY], btn = s->value[hk];
+	return hold >= 0 && btn >= 0 && pp_hk_user(s, hold, PP_HK_HOTKEY) < 0 && pp_hk_user(s, btn, hk) < 0;
+}
+
+/* Menu or F with Start quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot, Y the
+ * FPS, Select the switch. */
+void pp_hk_usual(struct pp_hk_set *s)
+{
+	static const int usual[PP_HK_COUNT] = {
+		B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START, B_SELECT,
+	};
+	memset(s, 0, sizeof *s);
+	memcpy(s->value, usual, sizeof usual);
+	memcpy(s->dflt, usual, sizeof usual);
+}
+
 char *pp_hk_merge(const char *saved, const struct pp_hk_set *s, const struct pp_hk_pad *pad, unsigned changed)
 {
 	size_t cap = (saved ? strlen(saved) : 0) + 1 + PP_HK_COUNT * 160;
@@ -355,7 +375,7 @@ static const struct { int btn, code; } g_pp_codes[] = {
 #define N_PP_CODES (sizeof g_pp_codes / sizeof g_pp_codes[0])
 static const char *const g_pp_actions[PP_HK_COUNT] = {
 	NULL, "Fast-forward", "SpeedToggle", "Save State", "Load State", "Previous Slot", "Next Slot", NULL, "Screenshot",
-	"Pause", "Exit App",
+	"Pause", "Exit App", NULL,
 };
 /* The PSP's buttons in their places (the device's A is the PSP's Circle), the left stick the analog stick. */
 static const char PP_BASE[] =
@@ -712,17 +732,11 @@ int pp_hk_sync(int from_ppsspp, int create, int (*has)(int btn), int right_stick
 	char *before = from_ppsspp ? g_before : NULL;
 	if (from_ppsspp) g_before = NULL;
 	if (load_files(&s, &pad, has, &saved) < 0) {
-		/* No RetroArch to follow: a missing file is still made, with the image's usual hotkeys (Menu or F with Start
-		 * quits, X the menu, L2 and R2 save and load, R1 and L1 fast-forward, Left and Right the slot). */
-		static const int dflt[PP_HK_COUNT] = {
-			B_F, B_R1, B_L1, B_L2, B_R2, B_LEFT, B_RIGHT, B_Y, PP_HK_NOT_SET, B_X, B_START,
-		};
+		/* No RetroArch to follow: a missing file is still made, with the image's usual hotkeys. */
 		controls_path(path, sizeof path);
 		int w = 0;
 		if (create && access(path, F_OK) != 0) {
-			memset(&s, 0, sizeof s);
-			memcpy(s.value, dflt, sizeof dflt);
-			memcpy(s.dflt, dflt, sizeof dflt);
+			pp_hk_usual(&s);
 			w = ppsspp_write(&s, 0, right_stick, 1);
 		}
 		pthread_mutex_unlock(&g_files);

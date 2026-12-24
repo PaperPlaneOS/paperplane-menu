@@ -318,6 +318,7 @@ static struct pp_chv_account g_acc; /* the prepared game's, enabled 0 when it ge
 static int g_sock = -1, g_port;
 static pid_t g_serve, g_flush;
 static pid_t g_old[4]; /* pp-raproxys told to end: each may take 2 s over an unlock it was sending */
+static int reap_old(void);
 
 int pp_chv_system(const struct pp_system *sys)
 {
@@ -380,6 +381,7 @@ void pp_chv_game_prepare(const struct pp_system *sys, int sa)
 	memset(&g_acc, 0, sizeof g_acc);
 	g_port = 0;
 	if (!pp_chv_available()) return;
+	reap_old(); /* from game to game (main.c quick_*) the main loop, which does it, does not run */
 	const int in = pp_chv_read(&g_acc);
 	if (!pp_chv_system(sys)) g_acc.enabled = 0;
 	const int on = in && g_acc.enabled;

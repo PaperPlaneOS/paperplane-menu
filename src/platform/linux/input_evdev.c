@@ -64,6 +64,7 @@ struct dev {
 	int hat[2];     /* its hat's ABS_HAT0X and ABS_HAT0Y as last read: -1, 0 or 1 */
 	char node[16];  /* "eventN": its name in /dev/input, for the watch's removal */
 	char kname[64]; /* the kernel's name: the toast's */
+	int grabbed;    /* pp_input_grab has it */
 };
 static struct dev g_devs[PP_MAX_INPUT_FDS];
 static int g_ndev;
@@ -299,6 +300,98 @@ static int sink_event(const struct dev *dv, const struct input_event *e)
 	return 1;
 }
 
+/* Recent games in a game (input.h pp_input_game_watch, pp_input_grab). */
+static enum pp_btn g_game_watch[2]; /* the two buttons; BTN_NONE_: no watch */
+static int is_pad(const struct dev *dv) { return dv->is_joypad || dv->std; }
+
+/* The axis of a controller's hat a D-pad button is on, or -1. */
+static int hat_axis(enum pp_btn b)
+{
+	return b == B_LEFT || b == B_RIGHT ? ABS_HAT0X : b == B_UP || b == B_DOWN ? ABS_HAT0Y : -1;
+}
+
+/* The event mask of this open alone (EVIOCSMASK, Linux 4.4 on; refused by an older kernel: every event then comes, and
+ * the game loop looks only at the two buttons). Its type 0 is the mask of the types themselves. */
+static void pad_mask(struct dev *dv)
+{
+#ifdef EVIOCSMASK
+	const int two_only = g_game_watch[0] != BTN_NONE_;
+	unsigned long types[NLONGS(EV_CNT)], keys[NLONGS(KEY_CNT)], abs[NLONGS(ABS_CNT)];
+	memset(types, two_only ? 0 : 0xff, sizeof types);
+	memset(keys, two_only ? 0 : 0xff, sizeof keys);
+	memset(abs, two_only ? 0 : 0xff, sizeof abs);
+	if (two_only) {
+		int n;
+		const struct keymap *m = dev_map(dv, &n);
+		types[0] = 1ul << EV_SYN | 1ul << EV_KEY;
+		for (int w = 0; w < 2; w++) {
+			const int hat = dv->std ? hat_axis(g_game_watch[w]) : -1;
+			for (int i = 0; i < n; i++)
+				if (m[i].btn == (int)g_game_watch[w]) keys[m[i].code / BITS_PER_L] |= 1ul << (m[i].code % BITS_PER_L);
+			if (hat < 0) continue;
+			types[0] |= 1ul << EV_ABS;
+			abs[hat / BITS_PER_L] |= 1ul << (hat % BITS_PER_L);
+		}
+	}
+	struct input_mask t = { .type = 0, .codes_size = sizeof types, .codes_ptr = (uintptr_t)types };
+	struct input_mask k = { .type = EV_KEY, .codes_size = sizeof keys, .codes_ptr = (uintptr_t)keys };
+	struct input_mask a = { .type = EV_ABS, .codes_size = sizeof abs, .codes_ptr = (uintptr_t)abs };
+	if (ioctl(dv->fd, EVIOCSMASK, &t) < 0) return;
+	ioctl(dv->fd, EVIOCSMASK, &k);
+	if (dv->std) ioctl(dv->fd, EVIOCSMASK, &a); /* the device's own D-pad is keys */
+#else
+	(void)dv;
+#endif
+}
+
+void pp_input_game_watch(enum pp_btn hold, enum pp_btn press)
+{
+	const int on = hold != BTN_NONE_;
+	g_game_watch[0] = hold;
+	g_game_watch[1] = press;
+	for (int i = 0; i < g_ndev; i++) {
+		if (!is_pad(&g_devs[i])) continue;
+		pad_mask(&g_devs[i]);
+		if (!on) { /* the axes and the hat as they are now: their events were left out until here */
+			stick_reset(&g_devs[i]);
+			g_devs[i].hat[0] = g_devs[i].hat[1] = 0;
+		}
+	}
+}
+
+/* Nothing on the pad is held: no key, no hat, no stick past a quarter of its range from the middle. */
+static int pad_at_rest(const struct dev *dv)
+{
+	static const int axes[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y };
+	unsigned long keys[NLONGS(KEY_MAX + 1)], abs[NLONGS(ABS_MAX + 1)];
+	memset(keys, 0, sizeof keys);
+	memset(abs, 0, sizeof abs);
+	if (ioctl(dv->fd, EVIOCGKEY(sizeof keys), keys) >= 0)
+		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+			if (keys[i]) return 0;
+	if (ioctl(dv->fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) return 1;
+	for (size_t i = 0; i < sizeof axes / sizeof axes[0]; i++) {
+		struct input_absinfo a;
+		if (!TEST_BIT(abs, axes[i]) || ioctl(dv->fd, EVIOCGABS(axes[i]), &a) < 0 || a.maximum <= a.minimum) continue;
+		const long long off = 2LL * a.value - a.minimum - a.maximum, range = (long long)a.maximum - a.minimum;
+		if ((off < 0 ? -off : off) * 2 > range) return 0;
+	}
+	return 1;
+}
+
+int pp_input_grab(int on)
+{
+	int all = 1;
+	for (int i = 0; i < g_ndev; i++) {
+		struct dev *dv = &g_devs[i];
+		if (!is_pad(dv) || dv->grabbed == on) continue;
+		if (on && !pad_at_rest(dv)) { all = 0; continue; }
+		if (ioctl(dv->fd, EVIOCGRAB, on ? 1 : 0) < 0 && on) pp_log_event("input_grab", "failed=%s", strerror(errno));
+		dv->grabbed = on; /* one that cannot be taken is not asked again */
+	}
+	return all;
+}
+
 /* The watch on /dev/input (inotify): a node made or removed while the menu runs. -1 without one (and always without
  * controllers that come and go: input.h pp_input_hotplug). */
 static int g_watch = -1;
@@ -341,6 +434,7 @@ static int open_node(const char *node, int hot)
 		for (char *c = dv->name; *c; c++) if (*c == '\'') *c = '?'; /* the log line still splits */
 	}
 	g_ndev++;
+	if (g_game_watch[0] != BTN_NONE_ && is_pad(dv)) pad_mask(dv);
 	if (hot) pp_log_event("input_node", "added=%s controller=%d", node, dv->std); /* never the name */
 	if (hot && dv->std && dv->is_joypad) pp_input_pad_changed(dv->kname, 1);
 	return 1;
@@ -423,7 +517,7 @@ int pp_input_fds(int *out, int max, int while_game)
 	 * is RetroArch's then. A node in the game's set that ends during the game: pp_input_ended. */
 	if (!while_game && g_watch >= 0 && n < max) out[n++] = g_watch;
 	for (int i = 0; i < g_ndev && n < max; i++) {
-		if (while_game && (g_devs[i].is_joypad || g_devs[i].std)) continue;
+		if (while_game && is_pad(&g_devs[i])) continue;
 		out[n++] = g_devs[i].fd;
 	}
 	return n;
@@ -485,6 +579,7 @@ static int open_fixed(void)
 		if (!known) { close(fd); continue; }
 		dv->fd = fd;
 		dv->is_joypad = (int)TEST_BIT(dv->keys, PP_KEY_A);
+		dv->grabbed = 0;
 		dv->stick.valid = 0;
 		if (dv->is_joypad) stick_open(dv);
 		dv->name[0] = 0;
@@ -557,7 +652,11 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 
 int pp_input_is_held(enum pp_btn btn)
 {
+	const int hat = hat_axis(btn);
 	for (int i = 0; i < g_ndev; i++) {
+		struct input_absinfo a;
+		if (hat >= 0 && g_devs[i].std && ioctl(g_devs[i].fd, EVIOCGABS(hat), &a) == 0 &&
+		    (btn == B_LEFT || btn == B_UP ? a.value < 0 : a.value > 0)) return 1;
 		int n;
 		const struct keymap *m = dev_map(&g_devs[i], &n);
 		for (int k = 0; k < n; k++) {

@@ -101,7 +101,7 @@ settings, the menu's file for the launch and the user's `GAMES/PaperPlane/retroa
 buttons (`enum pp_btn` in `src/core/pp.h`) through the chip's key table. Device numbers are never assumed. On devices
 with Bluetooth, `/dev/input` is watched so that controllers can come and go. A left stick moves the selection as the
 D-pad does (`src/core/stick.h`). Settings > Apps > Input test shows every button and stick. During a game the menu
-leaves the joypad to the game; Settings > Hotkeys sets RetroArch's hotkeys (`src/features/hotkeys.c`).
+leaves the joypad to the game; Settings > Hotkeys sets RetroArch's hotkeys and the menu's own, Switch game (`src/features/hotkeys.c`).
 
 ## Chips and devices
 
@@ -161,5 +161,14 @@ the core and the game. PSP games run in standalone PPSSPP when Settings > Genera
 The menu keeps running during the game with its lists in memory and gives up only the display. Its loop in
 `run_game()` handles the Power button, the lid, sleep, the volume buttons and HDMI, and pauses the scraper and the
 network services. When the game exits the menu takes the display back and redraws the screen it left. On the way out
-it records the game for Recent games (`src/features/recent.c`, `switcher.c`). Holding Power in a game saves a resume
+it records the game for Recent games (`src/features/recent.c`, `switcher.c`).
+
+Switch game (Settings > Hotkeys, Fn/Menu+Select unless changed) in a game opens Recent games over it (`quick_*` in `src/core/main.c`). The game is stopped (SIGSTOP,
+`src/core/game_stop.c`) and the menu's buffer is put on an overlay plane above the game's (`pp_display_cover()` in
+`src/platform/linux/display_fb.c`), so the game's display is never changed. The plane goes on and off in the vertical blank: the H700's display engine applies a change at
+once, and one in the middle of a frame shows as a flash. Back removes the plane and continues the
+game. A on another game lets the paused one save and quit under the menu's picture, then starts the other. A device
+with no free overlay plane does not open it. Ports and RetroArch's own menu are left out.
+
+Holding Power in a game saves a resume
 state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).

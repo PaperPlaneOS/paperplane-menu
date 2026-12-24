@@ -6,7 +6,11 @@
  * runs with fbcon=rotate:2. So logical (x, y) is memory (W-1-x, H-1-y).
  *
  * Destination addresses always ascend, which suits write-combined memory. */
+#include <stddef.h>
+#include <string.h>
+
 #include "display.h"
+#include "resume.h"
 #include "turn.h"
 
 /* The top byte of a 32-bit pixel: the chip's (chip.h fb_alpha: 0 on the RK3326), read once a call into a local
@@ -99,4 +103,60 @@ void pp_blit_rect(const struct pp_scanout *s, const pp_px *frame, int x0, int y0
 			else ((uint16_t *)dst)[c] = to565(p);
 		}
 	}
+}
+
+void pp_unblit_565(const struct pp_scanout *s, uint16_t *out, int W, int H)
+{
+	const ptrdiff_t px = s->fmt == PP_FMT_RGB565 ? 2 : 4, line = (ptrdiff_t)s->stride;
+	for (int y = 0; y < H; y++, out += W) {
+		/* turn.h: the memory pixel that shows frame pixel (0, y), and the step to the next one along the row. */
+		const uint8_t *p = s->base + y * line;
+		ptrdiff_t step = px;
+		if (s->turn == 270) { p = s->base + (W - 1) * line + y * px; step = -line; }
+		else if (s->turn == 90) { p = s->base + (H - 1 - y) * px; step = line; }
+		else if (s->rot180) { p = s->base + (H - 1 - y) * line + (W - 1) * px; step = -px; }
+		if (px == 2) {
+			for (int x = 0; x < W; x++, p += step) out[x] = *(const uint16_t *)(const void *)p;
+			continue;
+		}
+		for (int x = 0; x < W; x++, p += step) out[x] = to565(*(const pp_px *)(const void *)p);
+	}
+}
+
+void pp_picture_bars(const uint16_t *px, int W, int H, int *x, int *y, int *w, int *h)
+{
+	int top = 0, left = 0;
+#define DARK(c, r) (!px[(size_t)(r) * (size_t)W + (size_t)(c)])
+	for (; top < H / 2; top++) {
+		int c = 0;
+		while (c < W && DARK(c, top) && DARK(c, H - 1 - top)) c++;
+		if (c < W) break;
+	}
+	for (; left < W / 2; left++) {
+		int r = 0;
+		while (r < H && DARK(left, r) && DARK(W - 1 - left, r)) r++;
+		if (r < H) break;
+	}
+#undef DARK
+	const int kx = (W - *w) / 2, ky = (H - *h) / 2;
+	if (*w > 0 && *h > 0 && kx >= 0 && ky >= 0 && kx <= left && ky <= top) {
+		left = kx;
+		top = ky;
+	} else if (top && left) { /* a scaled picture reaches two of the screen's sides: this one is a dark scene */
+		left = top = 0;
+	}
+	if (top > H / 4) top = 0;
+	if (left > W / 4) left = 0;
+	*x = left;
+	*y = top;
+	*w = W - 2 * left;
+	*h = H - 2 * top;
+}
+
+void pp_picture_crop(uint16_t *px, int W, int H, struct pp_resume_screen *pic)
+{
+	int x, y, w = pic->shown_w, h = pic->shown_h;
+	pp_picture_bars(px, W, H, &x, &y, &w, &h);
+	for (int r = 0; r < h; r++) memmove(px + (size_t)r * (size_t)w, px + (size_t)(y + r) * (size_t)W + x, (size_t)w * 2);
+	*pic = (struct pp_resume_screen){ .w = w, .h = h, .shown_w = w, .shown_h = h, .scr_w = W, .scr_h = H, .px = px };
 }

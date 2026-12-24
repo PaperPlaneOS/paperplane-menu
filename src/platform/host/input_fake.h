@@ -10,6 +10,7 @@ int pp_fake_active(void);
 int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen);
 /* "ingame BTN up|down" lines, consumed while a game runs. */
 int pp_fake_ingame(enum pp_btn *b, int *pressed);
+const char *pp_fake_ingame_snap(void); /* "ingame snap NAME": the name, once; else NULL */
 int pp_fake_quit(void);
 /* A loop's timers (the menu's, or with ingame the game's) never run past a script sleep's end: pp_fake_timers_now
  * gives the time they go by, and pp_fake_timers_ran says they ran at it; the line after the sleep comes only then.

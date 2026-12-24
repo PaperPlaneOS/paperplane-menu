@@ -51,6 +51,10 @@ msgid "RetroArch settings"
 msgstr "Ajustes de RetroArch"
 
 #: src/core/main.c
+msgid "The game could not be saved. See PaperPlane/logs."
+msgstr "No se pudo guardar el juego. Revisa PaperPlane/logs."
+
+#: src/core/main.c
 #, c-format
 msgid "The game stopped with an error (%d). See PaperPlane/logs."
 msgstr "El juego se cerró con un error (%d). Revisa PaperPlane/logs."
@@ -889,6 +893,14 @@ msgid "A Swap    B Cancel"
 msgstr "A Intercambiar    B Cancelar"
 
 #: src/core/ui.c
+msgid "Leave this game?"
+msgstr "¿Salir de este juego?"
+
+#: src/core/ui.c
+msgid "Unsaved progress will be lost."
+msgstr "Se perderá el progreso no guardado."
+
+#: src/core/ui.c
 msgid "Preparing theme"
 msgstr "Preparando tema"
 
@@ -1623,6 +1635,10 @@ msgid "Quit game"
 msgstr "Salir del juego"
 
 #: src/features/hotkeys.c
+msgid "Switch game"
+msgstr "Cambiar de juego"
+
+#: src/features/hotkeys.c
 msgid "Up"
 msgstr "Arriba"
 
@@ -1869,6 +1885,10 @@ msgstr "Juegos recientes"
 #: src/features/switcher.h
 msgid "A Resume    Y Restart    X Remove    B Back"
 msgstr "A Reanudar    Y Reiniciar    X Quitar    B Atrás"
+
+#: src/features/switcher.h
+msgid "A Continue    Y Restart    B Back"
+msgstr "A Continuar    Y Reiniciar    B Atrás"
 
 #: src/features/switcher.h
 msgid "No recent games"
