@@ -9,6 +9,7 @@
 #                                            the times in PP_SUITE_TIMES, a times.json of the runner's, if set)
 #   sh tests/run_tests_linux.sh device       tests/test_device_path.py, the real device sources through the shim
 #   sh tests/run_tests_linux.sh checks       h700-mainline-check and gfx-check
+#   sh tests/run_tests_linux.sh gamescard    gamescard-check: the games card on loop devices, so a privileged container
 # The parts after build read what it built; tests/run_suites.sh runs them in parallel (tests/suites.json).
 set -eu
 cd "$(dirname "$0")/.."
@@ -65,11 +66,17 @@ checks() {
 	  make CC=cc gfx-check
 }
 
+gamescard() {
+	docker run --rm --privileged --network none --name "pp-menu-gamescard-check-$id" --platform linux/arm64 \
+	  -v "$PWD":/w -w /w "$MENU_IMG" make CC=cc gamescard-check
+}
+
 case ${1:-all} in
-all) trixie_ready >/dev/null; sdk_image musl menu >/dev/null; build; menu; device; checks ;;
+all) trixie_ready >/dev/null; sdk_image musl menu >/dev/null; build; menu; device; checks; gamescard ;;
 build) trixie_ready >/dev/null; sdk_image musl menu >/dev/null; build ;;
 menu) shift; menu "$@" ;;
 device) device ;;
 checks) checks ;;
-*) sed -n '2,10p' "$0"; exit 2 ;;
+gamescard) gamescard ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac

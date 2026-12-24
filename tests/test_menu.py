@@ -3554,6 +3554,192 @@ def ppsc(w, h, colour=0x07E0, shown=(0, 0)):
             struct.pack("<H", colour) * (w * h))
 
 
+@linux(LINUX_FS)
+class TestGamesCard(Base):
+    """A card with games in the second slot (gamescard.h), found at the start. The stand-in card is a folder, its
+    device a file with the volume's first sector, and a link stands for each bind mount; the real mounts are
+    tests/gamescard_check.c's."""
+    SERIAL = 0x1234ABCD
+    AFTER = "waitall\nwait\nwaitbattery\n"
+
+    def setUp(self):
+        super().setUp()
+        self.card = os.path.join(self.tmp, "card")
+        self.dev = os.path.join(self.tmp, "dev", "mmcblk1")
+        self.last = os.path.join(self.games, "PaperPlane", "games-card.txt")
+        self.repair = os.path.join(self.tmp, "fatrepair")
+        exec_cache.install(self.repair, '#!/bin/sh\necho "$*" >>"$PAPERPLANE_RUN/repairs"\n'
+                                        'while [ ! -e "$PAPERPLANE_RUN/repaired" ]; do sleep 0.05; done\n')
+        touch(os.path.join(self.games, "Roms", "GBA", "System Card.gba"))
+        touch(os.path.join(self.games, "Roms", "SNES", "Other.sfc"))
+
+    def sector(self, fs="exfat", dirty=False, serial=SERIAL):
+        s = bytearray(512)
+        s[510:] = b"\x55\xaa"
+        if fs == "exfat":
+            s[3:11] = b"EXFAT   "
+            s[100:104] = struct.pack("<I", serial)
+            s[106] = 2 if dirty else 0
+        elif fs == "fat32":
+            s[11:17] = struct.pack("<HBHB", 512, 64, 32, 2)
+            s[36:40] = struct.pack("<I", 1000)
+            s[65] = dirty
+            s[67:71] = struct.pack("<I", serial)
+        return bytes(s)
+
+    def insert(self, fs="exfat", dirty=False, serial=SERIAL, roms="Roms", games=("GBA/Card Game.gba",)):
+        os.makedirs(os.path.join(self.card, roms), exist_ok=True)
+        for g in games:
+            touch(os.path.join(self.card, roms, g))
+        touch(self.dev, self.sector(fs, dirty, serial))
+
+    def go(self, script=AFTER + "snap home\npress A\nwait\nsnap list\nquit\n", **env):
+        e = {"PP_GAMESCARD_DEV": self.dev, "PP_GAMESCARD_DIR": self.card, "PP_FATREPAIR": self.repair,
+             "PP_GAMESCARD_WAIT_MS": "50", "pp_testlog": "1"}
+        e.update(env)
+        r = self.menu.go(script, env=e)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def record(self):
+        with open(os.path.join(self.run_dir, "games_card")) as fh:
+            return dict(w.split("=", 1) for w in fh.read().split())
+
+    def last_card(self):
+        with open(self.last) as fh:
+            return fh.read()
+
+    def card_tree(self):
+        return sorted(os.path.relpath(os.path.join(d, n), self.card) for d, ds, fs in os.walk(self.card) for n in ds + fs)
+
+    def test_without_a_card_nothing_waits_and_nothing_is_written(self):
+        out = self.go()
+        self.assertRegex(out, r" games_card_look expected=0 us=\d+\n")
+        self.assertNotIn(" games_card result=", out)
+        self.assertFalse(os.path.exists(self.last))
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "games_card")))
+        self.assertIn(" systems_ready count=2 ", out)
+
+    def test_its_games_are_the_ones_shown_and_saves_go_with_them(self):
+        self.insert(games=("GBA/Card Game.gba", "PS/Disc.chd"))
+        touch(os.path.join(self.card, "Saves", "GBA", "Card Game.srm"), b"sram")
+        out = self.go(self.AFTER + "press A\nwait\npress A\ningame sleep 100\nwait\nquit\n")
+        self.assertIn(" systems_ready count=2 ", out)
+        self.assertRegex(out, r"game_launch system=GBA core=\S+ rom=\S*/Roms/GBA/Card Game\.gba")
+        with open(os.path.join(self.games, "Saves", "GBA", "Card Game.srm")) as fh:
+            self.assertEqual(fh.read(), "sram")
+        for d in ("Roms", "Saves", "States", "Screenshots"):
+            self.assertTrue(os.path.samefile(os.path.join(self.games, d), os.path.join(self.card, d)), d)
+        for d in ("Bios", "PaperPlane"):
+            self.assertFalse(os.path.exists(os.path.join(self.card, d)), "the system card's own stays in use")
+        self.assertEqual((self.record()["result"], self.record()["fs"]), ("used", "exfat"))
+        self.assertEqual(self.last_card(), "serial=1234ABCD there=1\n")
+        self.assertTrue(os.path.isdir(os.path.join(self.card, "Roms", "N64")), "a folder for every system")
+
+    def test_a_card_with_bios_files_has_its_own(self):
+        self.insert()
+        touch(os.path.join(self.card, "Bios", "gba_bios.bin"))
+        self.go()
+        self.assertTrue(os.path.samefile(os.path.join(self.games, "Bios"), os.path.join(self.card, "Bios")))
+
+    def test_a_card_that_is_not_for_games_is_not_touched(self):
+        cases = {"no_roms": dict(roms="DCIM", games=("100/a.jpg",)),
+                 "other names": dict(roms="Roms", games=("Game Boy (GB)/a.gb",)),
+                 "file_system": dict(fs="none")}
+        for name, kw in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.card, ignore_errors=True)
+                self.insert(**kw)
+                before = self.card_tree()
+                out = self.go()
+                self.assertEqual(self.record()["result"], "file_system" if name == "file_system" else "no_roms")
+                self.assertIn(" systems_ready count=2 ", out)
+                self.assertFalse(os.path.islink(os.path.join(self.games, "Roms")))
+                self.assertEqual(self.card_tree(), before)
+                self.assertFalse(os.path.exists(self.last))
+
+    def test_another_firmwares_roms_folder_is_used_and_nothing_added_to_it(self):
+        if os.path.exists(self.tmp.upper()) is False:
+            self.skipTest("names here have case")
+        self.insert(roms="roms", games=("gba/Card Game.gba",))
+        out = self.go()
+        self.assertEqual(self.record()["result"], "used")
+        self.assertIn(" systems_ready count=1 ", out)
+        self.assertEqual(os.listdir(os.path.join(self.card, "roms")), ["gba"])
+
+    def test_a_card_that_cannot_be_written_is_not_used(self):
+        self.insert()
+        out = self.go(PP_FAKE_GAMESCARD_RO="1")
+        self.assertEqual(self.record()["result"], "read_only")
+        self.assertIn(" systems_ready count=2 ", out)
+        self.assertFalse(os.path.exists(os.path.join(self.card, "Saves")))
+
+    def test_a_fat_card_not_unmounted_is_repaired_first(self):
+        self.insert(fs="fat32", dirty=True)
+        out = self.go("waitlog settings_loaded\nwaitlines " + os.path.join(self.run_dir, "repairs") + " 1\nsleep 400\n"
+                      "snap checking\n" + change(os.path.join(self.tmp, "repaired"), [(os.path.join(self.run_dir, "repaired"), "")])
+                      + self.AFTER + "snap home\nquit\n")
+        with open(os.path.join(self.run_dir, "repairs")) as fh:
+            self.assertEqual(fh.read(), f"SD2 {self.dev}\n")
+        self.assertEqual((self.record()["result"], self.record()["dirty"]), ("used", "1"))
+        self.assertIn(" systems_ready count=1 ", out)
+        self.keep("checking", "games-card-checking")
+
+    def test_an_exfat_card_not_unmounted_is_used_as_it_is(self):
+        self.insert(dirty=True)
+        self.go()
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "repairs")))
+        self.assertEqual(self.record()["result"], "used")
+
+    def test_the_last_starts_card_is_waited_for_and_no_game_opens_meanwhile(self):
+        self.insert()
+        self.go()
+        os.remove(self.dev)
+        for d in ("Roms", "Saves", "States", "Screenshots"):
+            os.remove(os.path.join(self.games, d))
+            if os.path.exists(os.path.join(self.games, d + ".system")):
+                os.rename(os.path.join(self.games, d + ".system"), os.path.join(self.games, d))
+        touch(self.dev + ".in", self.sector())
+        comes = os.path.join(self.tmp, "comes")
+        exec_cache.install(comes, f"#!/bin/sh\nmv {shlex.quote(self.dev + '.in')} {shlex.quote(self.dev)}\n")
+        out = self.go("waitlog settings_loaded\nsleep 300\npress F\nsleep 100\n" + f"run {comes}\n" + self.AFTER + "quit\n",
+                      PP_GAMESCARD_WAIT_MS="60000")
+        self.assertNotIn("switcher_open", out)
+        self.assertLess(out.index("settings_loaded"), out.index(" games_card result=used"))
+        self.assertLess(out.index(" games_card result=used"), out.index(" systems_ready count=1 "))
+
+    def test_a_card_taken_out_costs_one_wait(self):
+        touch(self.last, b"serial=1234ABCD there=1\n")
+        out = self.go()
+        self.assertRegex(out, r" games_card result=absent .* waited_ms=\d\d+ ")
+        self.assertIn(" systems_ready count=2 ", out)
+        self.assertEqual(self.last_card(), "serial=1234ABCD there=0\n")
+        out = self.go()
+        self.assertIn(" games_card_look expected=0 ", out)
+        self.assertNotIn(" games_card result=", out)
+
+    def test_the_place_in_a_game_waits_for_its_card(self):
+        self.insert()
+        marker = os.path.join(self.games, "PaperPlane", "resume", "resume.txt")
+        self.go(TestResume.HOLD, FAKE_RA_MODE="wait")
+        self.assertTrue(os.path.exists(marker))
+        os.rename(self.dev, self.dev + ".out")
+        folders = ("Roms", "Saves", "States", "Screenshots")
+        for d in folders:
+            os.rename(os.path.join(self.games, d), os.path.join(self.games, d + ".card"))
+            if os.path.exists(os.path.join(self.games, d + ".system")):
+                os.rename(os.path.join(self.games, d + ".system"), os.path.join(self.games, d))
+        for _ in range(2):
+            out = self.go()
+            self.assertIn(" resume_skipped why=games_card ", out)
+            self.assertTrue(os.path.exists(marker))
+        os.rename(self.dev + ".out", self.dev)
+        out = self.go("ingame sleep 300\n" + self.AFTER + "quit\n")
+        self.assertLess(out.index(" games_card result=used"), out.index(" resume_found system=GBA"))
+        self.assertRegex(out, r"game_launch system=GBA .*Card Game\.gba resume=1")
+        self.assertFalse(os.path.exists(marker))
+
+
 class SwitcherBase(Base):
     """A card with Recent games: TestSwitcher and TestQuickSwitch."""
     ROM = "Metroid (USA).gba"

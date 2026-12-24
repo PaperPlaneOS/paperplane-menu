@@ -82,6 +82,8 @@ SRC_FILES = src/features/fileops.c src/features/files_screen.c
 # Resume into game (src/features/resume.h): the marker and the core's identity, read by the worker after the
 # settings and written after a game that powers off: never before the first frame.
 SRC_RESUME = src/features/resume.c
+# A card with games in the second slot (src/features/gamescard.h): the worker looks for one after the settings are read.
+SRC_GAMESCARD = src/features/gamescard.c
 # Saves and states by system (src/features/saves_layout.h): each launch's folders and the options line a system keeps:
 # never before the first frame.
 SRC_SAVES = src/features/saves_layout.c
@@ -102,22 +104,22 @@ SRC_ITEST = src/features/input_test.c
 # The first start's theme picker (src/features/theme_picker.h), after that: only a start without a saved theme runs it.
 SRC_PICKER = src/features/theme_picker.c
 SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
+  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
+  $(SRC_WIFI) $(SRC_LOGS) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
   $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
-  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
+  tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/gamescard_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
   tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/setnames_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/logo_test.c tests/unit/themes_dir_test.c \
   tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/raproxy_test.c tests/unit/cheevos_test.c tests/unit/ppinfo_test.c tests/unit/preview_test.c tests/unit/turn_test.c
 SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/core/setnames.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
-  src/features/port_mounts.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
+  src/features/port_mounts.c src/features/gamescard.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/core/logo.c src/features/themes_dir.c src/features/themebg.c \
   src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c src/raproxy/rap_text.c \
   src/features/helper.c src/features/scraper.c src/features/cheevos.c src/features/ppinfo.c src/features/preview.c src/core/blit_turn.c
@@ -189,6 +191,13 @@ gfx-check:
 	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -o out/gfx-check/gfx-check bench/gfx_check.c src/features/gfx_rows.c src/core/blit.c src/core/blit_turn.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/hints.c src/core/lang.c src/core/log.c \
 	  $(CHIP_TABLES)
 	out/gfx-check/gfx-check
+
+# The games card on real file systems (tests/gamescard_check.c): Linux only, in a privileged container.
+gamescard-check:
+	mkdir -p out/gamescard-check
+	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -DPP_FO_TEST_HOOKS -o out/gamescard-check/gamescard-check tests/gamescard_check.c \
+	  src/features/gamescard.c src/features/port_mounts.c src/features/resume.c src/core/log.c src/core/systems.c
+	out/gamescard-check/gamescard-check
 
 # The real device sources on any arm64 Linux, through tests/device_shim.c (Linux 7.2's answers; modprobe is /bin/true).
 # Test only.

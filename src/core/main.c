@@ -4609,7 +4609,8 @@ static void ra_alsa_line(void)
 /* "RetroArch settings": only once the card is in, since that is where anything saved goes. */
 static void open_retroarch_menu(void)
 {
-	if (!atomic_load(&pp_startup.settings_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
+	if (!atomic_load(&pp_startup.settings_ready) || !atomic_load(&pp_startup.games_ready) ||
+	    atomic_load(&pp_startup.card) != CARD_READY) {
 		pp_ui_banner(T("The card is not ready: RetroArch's menu needs GAMES."));
 		return;
 	}

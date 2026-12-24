@@ -642,6 +642,21 @@
    ]
   },
   {
+   "name": "linux-gamescard",
+   "argv": [
+    "sh",
+    "tests/run_tests_linux.sh",
+    "gamescard"
+   ],
+   "tier": "fast",
+   "layer": "behaviour",
+   "limit": 180,
+   "uses": [
+    "rk3326-media",
+    "testmedia"
+   ]
+  },
+  {
    "name": "smoke-cores",
    "argv": [
     "sh",

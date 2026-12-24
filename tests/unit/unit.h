@@ -146,6 +146,7 @@ void test_update(void);
 void test_ports_exit(void);
 void test_ports_env_size(void);
 void test_port_mounts(void);
+void test_gamescard_volume(void);
 void test_device_facts(void);
 void test_chip_tables(void);
 void test_net_mask(void);

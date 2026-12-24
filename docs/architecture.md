@@ -37,6 +37,10 @@ lists the sources in groups so that the code the first frame runs stays at the f
   the systems that have games and reads every system's folder into memory, so that opening one is immediate. A folder
   not yet read shows "Reading..." while the buttons stay live. Results are published through atomic state in
   `struct pp_startup` and `struct pp_dir` (`src/core/worker.h`).
+- A card with a `Roms` folder in the second slot is the games card (`src/features/gamescard.c`). The worker mounts it
+  and binds its `Roms`, `Saves`, `States` and `Screenshots`, and `Bios` when it has one, over GAMES's own, so every
+  path stays the same. Its games are then the only ones shown. Without a second card the worker looks once and waits
+  for nothing.
 - The status thread (`src/core/battery.c`) reads the battery and the Wi-Fi status.
 - Further threads load theme packs, make covers and run file operations, each started the first time it is needed.
 

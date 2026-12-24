@@ -57,6 +57,7 @@
 #include "hotkeys.h"
 #include "netapps.h"
 #include "netapps_screen.h"
+#include "gamescard.h"
 
 
 /* The shared parts (title bar, footer, list, preview, messages, dialogs) come from the layout,
@@ -2228,6 +2229,7 @@ int pp_ui_f_released(void)
 	/* A home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings in.
 	 * The screen under it stays as it is: closing shows it again, and a game started from it comes back to it. */
 	if (!ui.theme_known || !ui.set || !ui.set->game_switcher || pp_ui_picker_on()) return 0;
+	if (!atomic_load(&pp_startup.games_ready)) return 0;
 	if (ui.settings_open || ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return 0;
 	ui.banner[0] = 0;
 	pp_sw_open(pp_games_root(), pp_worker_wake_ui, ui.focus ? 1u << (ui.focus - pp_systems) : PP_SW_ALL);
@@ -2461,6 +2463,8 @@ static struct cr_chrome ab_chrome(char *status, const char *hints)
 	return ch;
 }
 
+static void draw_center(const char *line1, const char *line2, const char *line3);
+
 /* Art Book Next while the systems are read: the theme's background, the clock and the status (art_waiting). */
 static void draw_artbook_waiting(void)
 {
@@ -2468,6 +2472,7 @@ static void draw_artbook_waiting(void)
 	struct cr_chrome ch = ab_chrome(status, "");
 	cr_text_size(ui.set && ui.set->text_size == 1);
 	cr_draw(NULL, 0, 0, NULL, &ch);
+	if (pp_gc_checking()) draw_center(T("Checking card..."), NULL, NULL);
 }
 
 /* Art Book Next at boot (worker.h pp_worker_art_in): the worker's background lists wait until the first screen
@@ -4417,7 +4422,7 @@ static void draw_screen(void)
 		draw_artbook_waiting();
 	} else if (ui.depth == 0 && ui.focus && card != CARD_MOUNT_FAILED) { /* its list not pushed yet (focus_sync) */
 		draw_title(ui.focus->title);
-		draw_center(T("Reading..."), NULL, NULL);
+		draw_center(pp_gc_checking() ? T("Checking card...") : T("Reading..."), NULL, NULL);
 		draw_footer("");
 	} else if (ui.depth == 0) {
 		draw_home_title();
@@ -4425,7 +4430,7 @@ static void draw_screen(void)
 			draw_center(TXT_CANNOT_READ, "Check the card on a computer.", NULL);
 			draw_footer(start_hints());
 		} else if (!ready) {
-			draw_center(T("Reading the card..."), NULL, NULL);
+			draw_center(pp_gc_checking() ? T("Checking card...") : T("Reading the card..."), NULL, NULL);
 			draw_footer("");
 		} else if (pp_startup.n_systems == 0) {
 			draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));

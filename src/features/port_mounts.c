@@ -11,6 +11,7 @@
 
 #include "pp.h"
 #include "port_mounts.h"
+#include "gamescard.h"
 
 /* The device: the kernel's tables and the real calls. The host build (tests) and any other OS: stand-ins on files the
  * tests name (PP_PORTS_MOUNTINFO, PP_PORTS_SYSBLOCK, PP_PORTS_FAKE_BUSY, PP_PORTS_FAKE_OPS); without
@@ -397,8 +398,9 @@ struct pp_mnt_result pp_port_mounts_after(const char *games, pid_t group)
 		return r;
 	}
 	r.read_ok = 1;
-	unsigned gmaj = 0, gmin = 0;
+	unsigned gmaj = 0, gmin = 0, cmaj = 0, cmin = 0;
 	int have_games = games_dev(&g_before, games, &gmaj, &gmin) == 0;
+	int have_card = games_dev(&g_before, pp_gc_dir(), &cmaj, &cmin) == 0;
 	struct pp_mnt *c = calloc((size_t)(t.n ? t.n : 1), sizeof *c);
 	int n = 0;
 	for (int i = 0; c && i < t.n; i++) {
@@ -406,7 +408,8 @@ struct pp_mnt_result pp_port_mounts_after(const char *games, pid_t group)
 		if (table_has(&g_before, m)) continue;
 		int ours = strcmp(m->point, "/") && strcmp(m->point, games) &&
 		           (pp_mnt_below(m->point, games) || is_loop(m->source) ||
-		            (have_games && m->major == gmaj && m->minor == gmin));
+		            (have_games && m->major == gmaj && m->minor == gmin) ||
+		            (have_card && m->major == cmaj && m->minor == cmin));
 		if (ours) c[n++] = *m;
 		else r.kept++;
 	}

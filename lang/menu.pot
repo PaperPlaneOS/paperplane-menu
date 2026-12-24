@@ -976,6 +976,10 @@ msgstr ""
 msgid "Change it any time in Settings."
 msgstr ""
 
+#: src/core/ui.c
+msgid "Checking card..."
+msgstr ""
+
 #: src/core/ui.c src/features/carousel.c
 #, c-format
 msgid "%d game"

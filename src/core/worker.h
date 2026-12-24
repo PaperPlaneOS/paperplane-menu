@@ -41,6 +41,9 @@ enum pp_card_state { CARD_UNKNOWN, CARD_MOUNT_FAILED, CARD_READY };
 
 struct pp_startup {
 	atomic_int card;             /* enum pp_card_state */
+	atomic_int games_ready;      /* Roms, Saves, States, Screenshots and Bios are the games card's, or stay GAMES's
+	                                (gamescard.h): before it nothing opens or starts a game. Set with settings_ready
+	                                when there is no games card */
 	atomic_int systems_ready;    /* then the two below may be read */
 	struct pp_dir *systems[PP_MAX_SYSTEMS];
 	int n_systems;

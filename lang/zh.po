@@ -209,6 +209,10 @@ msgstr "开机直接进入一个系统的游戏列表。"
 msgid "Change it any time in Settings."
 msgstr "可随时在设置中更改。"
 
+#: src/core/ui.c
+msgid "Checking card..."
+msgstr "正在检查存储卡..."
+
 #: src/core/settings.c
 msgid "Pixel"
 msgstr "像素"

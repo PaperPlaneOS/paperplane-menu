@@ -114,6 +114,7 @@ int main(void)
 	test_ports_exit();
 	test_ports_env_size();
 	test_port_mounts();
+	test_gamescard_volume();
 	test_device_facts();
 	test_chip_tables();
 	test_net_mask();

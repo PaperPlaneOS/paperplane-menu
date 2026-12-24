@@ -40,6 +40,7 @@
 #include "diag_logs.h"
 #include "kernel_file.h"
 #include "ports.h"
+#include "gamescard.h"
 
 struct pp_startup pp_startup;
 
@@ -409,6 +410,7 @@ static void sync_games(const char *root)
 {
 	uint64_t t0 = pp_now_ms();
 	pp_resume_sync_games(root);
+	pp_gc_sync();
 	if (pp_testlog) pp_log_event("games_sync", "ms=%llu", (unsigned long long)(pp_now_ms() - t0));
 }
 
@@ -690,6 +692,13 @@ static void resume_core_path(const char *root, const struct pp_system *sys, char
 	snprintf(out, len, "%s/%s", pp_env("PP_CORES", "/frontend/paperplane/cores"), sys->core);
 }
 
+static int resume_marker(const char *root)
+{
+	char marker[600];
+	snprintf(marker, sizeof marker, "%s/" PP_RESUME_MARKER, root);
+	return access(marker, F_OK) == 0;
+}
+
 static int resume_check(const char *root)
 {
 	uint64_t t0 = pp_now_ms();
@@ -727,6 +736,12 @@ static int resume_check(const char *root)
 			why = "core";
 	}
 	if (!why && r->has_state && (stat(state, &st) != 0 || (long long)st.st_size != r->state_size)) why = "state";
+	/* Its game may be on the games card, which is out: the place in it is kept for the card's return. */
+	if (why && !strcmp(why, "game") && pp_gc_away()) {
+		pp_resume_screen_drop();
+		pp_log_event("resume_skipped", "why=games_card ms=%llu", (unsigned long long)(pp_now_ms() - t0));
+		return 0;
+	}
 	/* One-shot: gone before the game starts, whatever it said; the state too when it is not used; the screen
 	 * picture always (its thread reads it from its own descriptor). The picture is dropped with a bad marker, and
 	 * with no state (hardcore at the power-off: the game starts again from its start, so no picture of where it
@@ -826,6 +841,19 @@ static void *worker_main(void *arg)
 	pp_startup.settings = set;
 	/* Before a game resumed at power-on can start, so that a crash in it is logged too. */
 	if (pp_settings_diag_on(&set)) pp_diag_apply(root, 1, 0);
+	/* A games card's folders are over GAMES's before anything reads or launches a game. A resume has to see them; without
+	 * one the settings go first, and the UI starts nothing on the card until games_ready. */
+	struct timespec look0, look1;
+	clock_gettime(CLOCK_MONOTONIC, &look0);
+	int games_card = pp_gc_expected(root);
+	clock_gettime(CLOCK_MONOTONIC, &look1);
+	if (pp_testlog)
+		pp_log_event("games_card_look", "expected=%d us=%lld", games_card,
+		             (look1.tv_sec - look0.tv_sec) * 1000000LL + (look1.tv_nsec - look0.tv_nsec) / 1000);
+	if (games_card && set.resume_game && resume_marker(root)) {
+		pp_gc_start(root);
+		games_card = 0;
+	}
 	/* Resume into game: the game's sound and governors before the UI thread sees the settings and launches it. */
 	int resume = set.resume_game && resume_check(root);
 	if (!resume) pp_resume_screen_drop();
@@ -834,6 +862,7 @@ static void *worker_main(void *arg)
 		pp_volume_set(set.volume);
 		if (pp_cap.gpu_modules) pp_gpu_module_start();
 	}
+	atomic_store(&pp_startup.games_ready, !games_card);
 	atomic_store(&pp_startup.settings_ready, 1);
 	/* The media helper: GAMES/PaperPlane/dev/pp-media with pp_dev=1 if it is there, else the
 	 * root's. One stat, only with pp_dev. */
@@ -855,6 +884,10 @@ static void *worker_main(void *arg)
 	             set.game_switcher, set.font >= 0 ? pp_font_infos[set.font].word : "theme");
 	pp_log_event("ra_config", "saved=%d", atomic_load(&pp_startup.ra_saved));
 	wake_ui();
+	if (games_card) {
+		pp_gc_start(root);
+		atomic_store(&pp_startup.games_ready, 1);
+	}
 
 	/* Resume into game: the rest of the start waits for the game's end (pp_worker_resume_over). */
 	if (resume) {
@@ -916,7 +949,7 @@ static void *worker_main(void *arg)
 
 	/* A system's folder that is missing (deleted on a computer, say) is made again, so that it is clear where games
 	 * go. Only the missing ones: on later boots this writes nothing. */
-	if (n_missing) {
+	if (n_missing && pp_gc_makes_folders()) {
 		ensure_dir(root, "Roms");
 		for (int i = 0; i < n_missing; i++) {
 			snprintf(path, sizeof path, "Roms/%s", pp_systems[missing[i]].folder);
@@ -924,6 +957,8 @@ static void *worker_main(void *arg)
 		}
 		pp_log_event("folders_created", "count=%d", n_missing);
 	}
+
+	pp_gc_remember(root);
 
 	for (int i = 0; i < pp_startup.n_systems; i++) queue_background(pp_startup.systems[i]);
 	atomic_store(&pp_startup.systems_queued, 1);
