@@ -1709,9 +1709,9 @@ int pp_ui_theme_settled(void)
 		if (waiting || !cr_bg_settled(art_view())) return 0;
 	}
 	if (!art_view()) return 1;
-	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count asked for is known (host tests' snaps) */
+	for (int i = 0; i < pp_startup.n_systems; i++) { /* every count is known: a draw asks for it once the folder is read */
 		struct pp_dir *d = pp_startup.systems[i];
-		if (d->games_asked && atomic_load(&d->games) == GAMES_UNKNOWN) return 0;
+		if (atomic_load(&d->state) == DIR_READY && atomic_load(&d->games) == GAMES_UNKNOWN) return 0;
 	}
 	return g_ab_logged_all && cr_shown() && !pp_ui_animating() && home_labels_settled(); /* up, so a fade-in has begun */
 }
