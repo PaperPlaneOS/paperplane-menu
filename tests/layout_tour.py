@@ -3568,7 +3568,7 @@ def cmd_turned(args):
     if args.only:
         want = {n: h for n, h in want.items() if n.split(".", 1)[0] in set(args.only)}
     rc = 0
-    for name, turn in TURNS:
+    for name, turn in part_of(TURNS, args.part):
         tl.FAKE_SIZE, tl.FAKE_ORIENTATION = "480x640", name
         out = os.path.join(ROOT, "out", "layout", "turned", str(turn))
         shutil.rmtree(out, ignore_errors=True)
@@ -3598,7 +3598,7 @@ def cmd_turned(args):
         finally:
             shutil.rmtree(out, ignore_errors=True)
             tl.FAKE_SIZE, tl.FAKE_ORIENTATION = None, None
-    say(f"turned: {time.monotonic() - t0:.1f} s")
+    say(f"turned{part_note(args)}: {time.monotonic() - t0:.1f} s")
     return rc
 
 
@@ -3848,8 +3848,8 @@ def main():
     ap.add_argument("--manifest", help="--check, --update: this file instead of tests/layout_ref/<platform>.sha256 "
                                        "(one platform)")
     ap.add_argument("--only", type=lambda s: s.split(","), help="scenes, comma-separated")
-    ap.add_argument("--part", metavar="K/N", help="--check sizes, fonts or cross: the Kth of N shares of the "
-                    "combinations (size, text size; font): N runs, K = 1 to N, check each once")
+    ap.add_argument("--part", metavar="K/N", help="--check sizes, fonts, cross or turned: the Kth of N shares of the "
+                    "combinations (size, text size; font; turn): N runs, K = 1 to N, check each once")
     ap.add_argument("--jobs", type=int, default=max(4, min(16, os.cpu_count() or 4)))
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--times", action="store_true", help="each scene's run time")
@@ -3886,8 +3886,8 @@ def main():
         m = re.fullmatch(r"([0-9]+)/([0-9]+)", args.part)
         if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
             ap.error("--part: K/N, 1 <= K <= N")
-        if args.check not in ("sizes", "fonts", "cross"):
-            ap.error("--part: with --check sizes, fonts or cross")
+        if args.check not in ("sizes", "fonts", "cross", "turned"):
+            ap.error("--part: with --check sizes, fonts, cross or turned")
         args.part = (int(m.group(1)), int(m.group(2)))
     if plat_arg == "turned":
         if not args.check:

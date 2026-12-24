@@ -144,16 +144,16 @@ class SuiteInputs(unittest.TestCase):
 
     def test_the_layout_shares_cover_every_combination_once(self):
         """--check cross (the full tier's part of the fonts and sizes matrix) runs whole in one job, or in shares
-        (tests/layout_tour.py --part K/N) whose jobs hold every K from 1 to N of one N; so do --check sizes and --check
-        fonts where a job runs them."""
+        (tests/layout_tour.py --part K/N) whose jobs hold every K from 1 to N of one N; so does --check turned, and
+        --check sizes and --check fonts where a job runs them."""
         argvs = [" ".join(j["argv"]) for j in load()["jobs"]]
-        for what in ("cross", "sizes", "fonts"):
+        for what in ("cross", "sizes", "fonts", "turned"):
             parts = sorted((int(k), int(n)) for a in argvs for k, n in re.findall(rf"--check {what} --part (\d+)/(\d+)", a))
             whole = sum(len(re.findall(rf"--check {what}\b(?! --part)", a)) for a in argvs)
             if parts:
                 n = parts[0][1]
                 self.assertEqual((parts, whole), ([(k, n) for k in range(1, n + 1)], 0), what)
-            elif what == "cross" or whole:
+            elif what in ("cross", "turned") or whole:
                 self.assertEqual(whole, 1, what)
 
     def test_the_scan_finds_the_ways_scripts_name_out_paths(self):
