@@ -2872,7 +2872,7 @@ static int quick_tick(pid_t pid, uint64_t *kill_at)
 		if (frame_wait() == 0) {
 			/* Something new for the row while the zoom out is on: into the screen under it. */
 			if (pp_sw_exit_entering() && g_quick.dirty) pp_ui_switcher_entering();
-			g_quick.dirty = 0;
+			g_quick.dirty = !pp_sw_exit_entering(); /* a slide's end is drawn too, at rest */
 			redraw();
 		}
 		return frame_wait();
