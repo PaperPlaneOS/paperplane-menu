@@ -23,11 +23,14 @@ static const char *const ex_scd[]  = { "cue", "chd", "iso", "m3u", NULL };
 static const char *const ex_32x[]  = { "32x", "zip", NULL };
 static const char *const ex_ps[]   = { "cue", "chd", "pbp", "m3u", "img", "mdf", "toc", "cbn", "iso", "exe", NULL };
 static const char *const ex_pce[]  = { "pce", "cue", "ccd", "chd", "toc", "m3u", "zip", NULL };
+static const char *const ex_arcade[] = { "zip", "7z", NULL };
 static const char *const ex_ngp[]  = { "ngp", "zip", NULL };
 static const char *const ex_ngpc[] = { "ngc", "ngpc", "npc", "ngp", "zip", NULL };
 static const char *const ex_wsc[]  = { "wsc", "ws", "pc2", "zip", NULL };
 static const char *const ex_ws[]   = { "ws", "zip", NULL };
 static const char *const ex_supa[] = { "sv", "bin", "zip", NULL };
+static const char *const ex_a2600[] = { "a26", "bin", "zip", NULL };
+static const char *const ex_lynx[] = { "lnx", "zip", NULL };
 static const char *const ex_pkm[]  = { "min", "zip", NULL };
 static const char *const ex_p8[]   = { "p8", "png", NULL };
 
@@ -55,6 +58,11 @@ static const char sgb_options[] =
 #define PP_SYS_32X    { "32X",    "32X",                         "picodrive_libretro.so",          ex_32x,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PS     { "PS",     "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PCE    { "PCE",    "PC Engine",                   "mednafen_pce_fast_libretro.so",  ex_pce,  NULL PP_SYS_NO_FLAGS }
+/* Arcade and Neo Geo: one core, which takes each game's zip whole. RetroAchievements' Hardcore mode is refused while the
+ * core may load patched sets, its default (the option: src/burner/libretro/retro_common.cpp at the pin). */
+#define PP_FBNEO_OPTIONS "fbneo-allow-patched-romsets = \"disabled\"\n"
+#define PP_SYS_ARCADE { "ARCADE", "Arcade",                      "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
+#define PP_SYS_NEOGEO { "NEOGEO", "Neo Geo",                     "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
 #define PP_SYS_NGP    { "NGP",    "Neo Geo Pocket",              "race_libretro.so",               ex_ngp,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_NGPC   { "NGPC",   "Neo Geo Color",               "race_libretro.so",               ex_ngpc, NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_WSC    { "WSC",    "WSC",                         "mednafen_wswan_libretro.so",     ex_wsc,  NULL PP_SYS_NO_FLAGS }
@@ -62,6 +70,8 @@ static const char sgb_options[] =
  * (grid.c pp_grid_layout_check: 9 columns at the larger steps; "WonderSwan" and "Supervision" are 10 and 11). */
 #define PP_SYS_WS     { "WS",     "WS",                          "mednafen_wswan_libretro.so",     ex_ws,   NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_SUPA   { "SUPA",   "Watara SV",                   "potator_libretro.so",            ex_supa, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_A2600  { "A2600",  "Atari 2600",                  "stella_libretro.so",             ex_a2600, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_LYNX   { "LYNX",   "Atari Lynx",                  "handy_libretro.so",              ex_lynx, NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PKM    { "PKM",    "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
 #define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL, PP_SYS_F_NO_CHEEVOS }
 /* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a

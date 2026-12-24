@@ -116,6 +116,19 @@ for v in (0x7FFA, 0x7FFC, 0x7FFE):
     sv[v:v + 2] = struct.pack("<H", 0xC000)
 write("test.sv", sv)
 
+# Atari 2600: 4 KiB at F000; jmp $F000, every vector pointing at it.
+vcs = bytearray(4096)
+vcs[0:3] = bytes((0x4C, 0x00, 0xF0))
+for v in (0xFFA, 0xFFC, 0xFFE):
+    vcs[v:v + 2] = struct.pack("<H", 0xF000)
+write("test.a26", vcs)
+
+# Atari Lynx: a header (pages of 512 bytes, 256 of them) and a cartridge of zeros.
+write("test.lnx", struct.pack("<4sHHH32s16sB5x", b"LYNX", 512, 0, 1, b"PP TEST ROM", b"PAPERPLANE", 0) + bytes(131072))
+
+# Arcade: an empty zip with a name that is no set of FinalBurn Neo's, for its own error screen.
+write("pptest.zip", b"PK\x05\x06" + bytes(18))
+
 # Pokemon Mini: 64 KiB of zeros. The core's own free BIOS starts it.
 write("test.min", bytearray(65536))
 

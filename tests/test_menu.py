@@ -148,6 +148,8 @@ env > "$PAPERPLANE_RUN/ra-env"
 echo "PP_TIMING ra_main 1000"
 # 0009-alsa-stream-figures.patch's line, with FAKE_RA_AUDIO set.
 [ -z "${FAKE_RA_AUDIO:-}" ] || echo "PP_AUDIO $FAKE_RA_AUDIO"
+# 0014-frame-log-on-test-boots.patch's lines.
+[ -z "${PP_FRAME_LOG:-}" ] || printf 'PP_TIMING ra_core_open 1100\\nPP_FRAMES part=all runs=3\\nPP_FRAMES peak_mb=90\\n'
 # 0003-resume-into-game.patch's part (saved as 0008-game-switcher.patch saves). At a quit with the menu's request (its
 # first line the state's path; its second line, the Saving label's, or none, appended to ra-requests): the state (FAKE_RESUME_RESULT=ok, the default),
 # with FAKE_SCREEN_FILE the screen file beside it, or that result as it is (fresh, unsupported, none, failed why=x), in
@@ -253,7 +255,8 @@ CORES = chip_cores("rk3326")  # stand-in core files, one per core of the chip's 
 # One folder per system of the chip's list, in its order, with an extension each accepts (src/core/systems.c).
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
        "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
-       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv", "PKM": "min", "PICO8": "p8"}
+       "PCE": "pce", "ARCADE": "zip", "NEOGEO": "zip", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv",
+       "A2600": "a26", "LYNX": "lnx", "PKM": "min", "PICO8": "p8"}
 # The game systems of the chip's list. Ports (last on it since Linux 7.2) shows only with a script in Roms/PORTS, which
 # these cards do not have: tests/test_rk3326_ports.py and test_ports.py have Ports.
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326") if s != "PORTS"}
@@ -1210,6 +1213,24 @@ class TestSystemsSettingsAndPower(Base):
             self.assertIn(os.path.join(self.games, "Roms", system), args)
             self.assertEqual(cfg.count('audio_driver = "alsathread"\n'), 1 if system == "DC" else 0)
             self.assertNotIn("audio_latency", cfg)  # PSP's only
+
+    def test_arcade_and_neo_geo(self):
+        """Arcade and Neo Geo: FinalBurn Neo with the game's own zip, which it unpacks itself, and each its own options
+        file, whose one line RetroAchievements' Hardcore mode needs. On a test boot RetroArch is asked for its frame
+        lines, which come into the menu's log; on any other it is not."""
+        for system in ("ARCADE", "NEOGEO"):
+            touch(os.path.join(self.games, "Roms", system, "pptest.zip"))
+        for system, keys, test in (("ARCADE", "", "1"), ("NEOGEO", "press DOWN\n", "")):
+            r = self.menu.go("waitall\n" + keys + "press A\nwait\npress A\nquit\n", env={"pp_testlog": test})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(os.path.join(self.run_dir, "ra-args")) as fh:
+                args = fh.read()
+            self.assertIn(os.path.join(self.cores, "fbneo_libretro.so"), args)
+            self.assertIn(os.path.join(self.games, "Roms", system, "pptest.zip"), args)
+            with open(os.path.join(self.games, "PaperPlane", f"core-options-{system}.cfg")) as fh:
+                self.assertEqual(fh.read(), 'fbneo-allow-patched-romsets = "disabled"\n')
+            for line in (" game_frames part=all runs=3\n", " game_frames peak_mb=90\n", " ra_core_open ms=1100 "):
+                (self.assertIn if test else self.assertNotIn)(line, r.stdout)
 
     def test_psp_with_its_settings_and_its_files(self):
         """PSP (PPSSPP), on the rk3326's list as on the H700's: .cso .chd .iso .pbp listed, not .elf, .prx or .zip; its
@@ -2336,12 +2357,12 @@ class TestIconsGridAndAccents(Base):
         cases = [
             ("press RIGHT\n", "GBC"),
             ("press LEFT\npress LEFT\n", "PICO8"),          # round from the first to Settings, then back one
-            # 24 systems and Settings (rk3326): rows 0-3, ..., 20-23, 24.
-            ("press UP\npress UP\n", "WS"),                 # round to the last row (24), then up a row (20)
+            # 28 systems and Settings: rows 0-3, ..., 24-27, 28.
+            ("press UP\npress UP\n", "A2600"),              # round to the last row (28), then up a row (24)
             ("press DOWN\npress DOWN\npress RIGHT\n", "GG"),
-            ("press DOWN\n" * 7 + "press RIGHT\n", "GBC"),  # 4 8 12 16 20 24, round to 0, then 1
-            ("press DOWN\n" * 6 + "press RIGHT\n", "GBA"),  # Right from the last item (24): round to 0
-            ("press R1\npress R1\npress L1\npress RIGHT\n", "DC"),  # 12, 24 (the last), 12, 13
+            ("press DOWN\n" * 8 + "press RIGHT\n", "GBC"),  # 4 8 12 16 20 24 28, round to 0, then 1
+            ("press DOWN\n" * 7 + "press RIGHT\n", "GBA"),  # Right from the last item (28): round to 0
+            ("press R1\npress R1\npress L1\npress RIGHT\n", "DC"),  # 12, 24, 12, 13
             ("press R2\n", "SGB"),                           # next letter: Super Game Boy
             # Held: the press moves, the repeats stop at the start instead of going round (as the list).
             ("press RIGHT\npress RIGHT\ndown LEFT\nsleep 700\nup LEFT\n", "GBA"),
@@ -2353,12 +2374,12 @@ class TestIconsGridAndAccents(Base):
 
     def test_grid_page_shows_the_selection(self):
         settings_file(self.games, "theme=hangar-grid\naccent=green\n")
-        r = self.menu.go("waitall\npress R1\nsnap p1\npress R1\nsnap p2\npress DOWN\nsnap wrap\nquit\n")
+        r = self.menu.go("waitall\npress R1\nsnap p1\npress R1\npress DOWN\nsnap p2\npress DOWN\nsnap wrap\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         green = bgr(ACCENTS["green"])
         # 12 is on screen as the first cell of the third row shown (rows 1-3, from item 4).
         self.assertEqual(self.cell_px("p1", 8), green)
-        # 24 (Settings, after 24 systems): rows 4-6, from item 16, so it is the ninth cell.
+        # 28 (Settings, after 28 systems): rows 5-7, from item 20, so it is the ninth cell.
         self.assertEqual(self.cell_px("p2", 8), green)
         self.assertEqual(self.cell_px("wrap", 0), green)  # Down from it: round to the top row, its column
         self.keep("p2", "83-grid-last-page")
@@ -8289,12 +8310,14 @@ class TestSystemLists(unittest.TestCase):
     def test_the_lists(self):
         """Nintendo 64 after Super Nintendo and Dreamcast after 32X, with their two cores, on both chips (the V4, the
         R36S and the H700 devices): both chips list the same systems, WonderSwan (WSC's core) and Supervision (Potator)
-        after WonderSwan Color, Ports (no core) last."""
+        after WonderSwan Color, Arcade and Neo Geo with one core, Ports (no core) last."""
         rk = self.sl.chip_systems("rk3326")
         self.assertEqual(rk, ["GBA", "GBC", "GB", "SGB", "NES", "SNES", "N64", "MD", "SMS", "GG", "SG1000", "SEGACD",
-                              "32X", "DC", "PS", "PSP", "PCE", "NGP", "NGPC", "WSC", "WS", "SUPA", "PKM", "PICO8", "PORTS"])
+                              "32X", "DC", "PS", "PSP", "PCE", "ARCADE", "NEOGEO", "NGP", "NGPC", "WSC", "WS", "SUPA", "A2600", "LYNX",
+                              "PKM", "PICO8", "PORTS"])
         cores = dict(self.sl.system_cores())
         self.assertEqual((cores["WS"], cores["SUPA"]), (cores["WSC"], "potator_libretro.so"))
+        self.assertEqual((cores["ARCADE"], cores["NEOGEO"]), ("fbneo_libretro.so",) * 2)
         self.assertEqual(self.sl.chip_systems("h700"), rk)
         self.assertEqual(self.sl.core_less(), ["PORTS"])
         self.assertEqual(self.sl.chip_cores("h700"), self.sl.chip_cores("rk3326"))

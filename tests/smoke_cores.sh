@@ -113,6 +113,9 @@ run_one race_libretro.so test.ngc
 run_one mednafen_wswan_libretro.so test.wsc
 run_one mednafen_wswan_libretro.so test.ws
 run_one potator_libretro.so test.sv
+run_one stella_libretro.so test.a26
+run_one handy_libretro.so test.lnx
+run_one fbneo_libretro.so pptest.zip
 run_one pokemini_libretro.so test.min
 run_one fake08_libretro.so test.p8
 # PPSSPP, with its files in the system folder as the image has them for PSP (PaperPlane's ppsspp-system.tar: the menu's

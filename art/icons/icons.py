@@ -281,6 +281,40 @@ def pce():
             + [cut(rrect(18.5 + 6 * i, 45, 21.5 + 6 * i, 54, 0.5)) for i in range(5)])
 
 
+def arcade():
+    # An upright cabinet from the front: a sign, a screen, a stick and two buttons on a wider panel, a coin door.
+    return [add(rrect(14, 4, 50, 60, 3)), cut(rrect(18, 8, 46, 13, 1)),
+            cut(rrect(18, 17, 46, 35, 1.5)),
+            cut(rrect(9, 37, 55, 48, 0)), add(rrect(10, 39, 54, 46, 2)),
+            cut(circle(22, 42.5, 2.2)), cut(circle(37, 42.5, 1.9)), cut(circle(44, 42.5, 1.9)),
+            cut(rrect(27, 51, 37, 57, 1))]
+
+
+def neogeo():
+    # A wide joystick panel: a ball-top stick on the left, four buttons in an arc.
+    return ([add(rrect(3, 24, 61, 54, 5)), cut(circle(17, 40, 7.5)), add(circle(17, 40, 4.5)),
+             cut(rrect(12.8, 15, 21.2, 38, 0)), add(rrect(15.4, 15, 18.6, 40, 0)), add(circle(17, 13, 6.5))]
+            + buttons([(32, 42), (39, 36), (47, 34.5), (55, 36.5)], 2.9)
+            + [cut(rrect(34, 48, 50, 50, 1))])
+
+
+def a2600():
+    # The wooden-front console: ribs across its top, six switches, a cartridge slot between them.
+    return ([add(poly([(9, 16), (55, 16), (61, 44), (3, 44)])), add(rrect(3, 46, 61, 53, 2))]
+            + [cut(rrect(12, y, 52, y + 2, 1)) for y in (20, 24.5)]
+            + [cut(rrect(24, 31, 40, 39, 1.5))]
+            + [cut(capsule(x, 33, x, 37, 1.6)) for x in (10.5, 15.5, 20.5, 43.5, 48.5, 53.5)])
+
+
+def lynx():
+    # A very wide handheld with a screen in the middle: a cross left, two pairs of buttons right.
+    return ([add(rrect(1.5, 17, 62.5, 47, 10)), cut(rrect(18, 21, 44, 40, 2))]
+            + dpad(10, 32, 10, 3.4)
+            + buttons([(50, 25), (55.5, 28.5), (50, 39), (55.5, 35.5)], 2.1)
+            + [cut(capsule(27, 43.5, 35, 43.5, 1.0))]
+            + colour_dots(31, 30.5))
+
+
 def ngp_body():
     """Small handheld held sideways, very round, with a clicking stick."""
     return ([add(rrect(3, 17, 61, 51, 16)),
@@ -388,8 +422,9 @@ def shift(shape, dx, dy):
 ICONS = [
     ("GBA", gba), ("GBC", gbc), ("GB", gb), ("SGB", sgb), ("NES", nes), ("SNES", snes), ("N64", n64),
     ("MD", md), ("SMS", sms), ("GG", gg), ("SG1000", sg1000), ("SEGACD", segacd),
-    ("32X", x32), ("DC", dc), ("PS", ps), ("PSP", psp), ("PCE", pce), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("WS", ws), ("SUPA", supa),
-    ("PKM", pkm),
+    ("32X", x32), ("DC", dc), ("PS", ps), ("PSP", psp), ("PCE", pce),
+    ("ARCADE", arcade), ("NEOGEO", neogeo), ("NGP", ngp), ("NGPC", ngpc), ("WSC", wsc), ("WS", ws), ("SUPA", supa),
+    ("A2600", a2600), ("LYNX", lynx), ("PKM", pkm),
     ("PICO8", pico8), ("PORTS", ports_icon), ("_settings", settings_icon), ("_fallback", fallback),
 ]
 

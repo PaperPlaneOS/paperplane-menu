@@ -11,7 +11,7 @@
   "themes/pixel/art-src/bubble.png": "0fdf60fefd64792095afcce96d380613e3e6e195b6d4bfb8cc02a00f6a66ac4d",
   "themes/pixel/art-src/dinos.png": "f43fe8d4e400134bd3e94df6a0d980cb3a958aa7e367f17778822372e42f7d4c",
   "themes/pixel/art-src/speckles.png": "96e81bab8960189d057e8bb00bf83a0b4abc0c2103250b39fc376eea236b9f5d",
-  "themes/pixel/art.json": "a2cf3675f2e8a4ab56ee4bf2af4db462daef4d2ce05c6096877997cad1fe5947",
+  "themes/pixel/art.json": "74d346aeb45d8de72c59d276a98ca8eec0aa3e6f7218350377524cf6e8a0fe08",
   "themes/pixel/fonts/Jersey10-Regular.ttf": "db9cbd091617048a145d249daa2b815fe7083be6ab66ac26626e21a4e01c3e82",
   "themes/pixel/fonts/VT323-Regular.ttf": "cf4de751ada78ceac033dbe16a687742939995b77bc2a052ae17a4957958594d",
   "themes/pixel/icons-src/dreamcast.png": "958ebe6203b354deb0e96d634996d56e07530f9c23a2dc78bf9f7bb171fbf701",
@@ -36,21 +36,21 @@
   "themes/pixel/icons-src/snes.png": "0baec76b9d18e7b07d6d8033a6614b046a5eb7e3e757662e8865a96e297a902b",
   "themes/pixel/icons-src/tools.png": "71a2c0a5c6d9f337d37a6cff16dfc380766e9047150258003ee51779875f3e7e",
   "themes/pixel/icons-src/wonderswancolor.png": "f82e85bc64d840ae722650d84b52b8374113dc8f1fdff00941187b6076787a96",
-  "themes/pixel/theme.txt": "43743d626932cb94aa3280b5c54ef5e267734d41e982df8334f9766a282ae82b",
+  "themes/pixel/theme.txt": "7bb6b5ec51bdc5eb4fc7b002ee196d6265f6ac5a7c82e5264349150cc2a9772c",
   "NotoSansSC-Medium.otf": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda"
  },
  "outputs": {
-  "1024x768.pack": "05380a3cd571f030e3debf547c7d495330c38912295f0c46c63fc757f4bb8de3",
-  "640x480.pack": "822efd2d4259c875b43f3156b36725aef68b50463580624bba5d80ce379814bb",
-  "720x480.pack": "0147ee0d522c8b06771dfa9659dfa8fbd6b005f806590d2dfcad9cf8fa6f0bee",
-  "720x540.pack": "04dfeb3f7b9f25b7bd179d1a75cd27c03d5822eb24a6e9ff7da425badf5ee14f",
-  "720x720.pack": "ff3659e9f8c6e06d35c2f9e4d0682c0b74d93a51b1e0f28b8689fcf591e0cb86",
-  "854x480.pack": "db29fd76e1ffb9899a4b6db4f523ad6c41cc5bdf2f3138220d613c91507a9d64",
-  "960x720.pack": "d6eb48c49dfa33d64e33408c07885422d384a574d31123a37a35196ab4005e8b",
+  "1024x768.pack": "6eb2a23f1009b5a46dee9f53785025b843ece036f84275c8002f149def32b423",
+  "640x480.pack": "142153b544a0c96f013c895431c8b04827fff026fccbdead50c6ea96131aa2a0",
+  "720x480.pack": "d9127e5bc2b0897bf73dac64c0971f80475b373d8428a7ae4eeacd822f6a1c12",
+  "720x540.pack": "5a20cec807d70c46b490cc16658accddd26019390cb1093254949dded003676d",
+  "720x720.pack": "401ddd2e71a3126ea2c4ec8c493ada07f6611191ca9d2f8b0dbc5c65bcad1fc4",
+  "854x480.pack": "2cbb3acbc914eb8b98d2feb36b3201b891e80ba6fe48af5df16515b95609c5c0",
+  "960x720.pack": "da5e432047f05b7f00eb86108a2b9a7de09487b1bed6c32fab7f72e782b72d51",
   "OFL-Jersey10.txt": "436d5836064cec796c7ddde6fb4faeabdb6f2f17443a24a30d0c38b75d13f922",
   "OFL-NotoSansSC.txt": "169e18e91aa954e80fac2377a7752374b5163c983c8bb833dffbe19f450e579b",
   "OFL-VT323.txt": "27d9af34210253e7ca1251fbace86c6f65b40031d6ce1a75493a1b2093631298",
   "README.txt": "f088c87cc01f1ba3dc90f38584e2df64dae558160c047f660cc524ee76821c20",
-  "theme.txt": "43743d626932cb94aa3280b5c54ef5e267734d41e982df8334f9766a282ae82b"
+  "theme.txt": "7bb6b5ec51bdc5eb4fc7b002ee196d6265f6ac5a7c82e5264349150cc2a9772c"
  }
 }

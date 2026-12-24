@@ -274,6 +274,8 @@ def theme_files(platform, name):
 NONCOMMERCIAL_CORES = {
     "snes9x_libretro.so": "the Snes9x core: its licence allows non-commercial use only",
     "picodrive_libretro.so": "the PicoDrive core: its licence forbids sale and commercial use",
+    "fbneo_libretro.so": "the FinalBurn Neo core: its licence allows non-commercial use only, and no asking for "
+                         "donations for a project that uses it",
     "parallel_n64_libretro.so": "the ParaLLEl N64 core: its Angrylion RDP has no licence, so it is treated as "
                                 "non-commercial",
 }

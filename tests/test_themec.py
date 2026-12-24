@@ -1108,8 +1108,8 @@ class Converter(unittest.TestCase):
         for text in ("background.picture.XYZ: no such system (ignored)", "background.picture._settings: no such system (ignored)",
                      "home.background.picture._default: no such system (ignored)",
                      "background.picture.PS: picture art/bg/missing.png missing (not used)",
-                     "warning: background.system: no picture for: GBC, SGB, N64, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, NGP, NGPC, "
-                     "WSC, WS, SUPA, PKM, PICO8, PORTS (the theme's background is used)",
+                     "warning: background.system: no picture for: GBC, SGB, N64, SMS, GG, SG1000, SEGACD, 32X, DC, PS, PSP, PCE, ARCADE, "
+                     "NEOGEO, NGP, NGPC, WSC, WS, SUPA, A2600, LYNX, PKM, PICO8, PORTS (the theme's background is used)",
                      "warning: background.system at 720x480: no picture for: GBC, SGB, SNES, N64, MD,",
                      "warning: home.background.system: no picture for: GBC, GB, SGB, NES, N64, MD,"):
             self.assertIn(text, report)

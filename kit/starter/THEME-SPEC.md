@@ -470,11 +470,15 @@ Notes on the keys:
 | `PS` | PS1 | `psx` |
 | `PSP` | PSP | `psp` |
 | `PCE` | PC Engine | `pcengine` |
+| `ARCADE` | Arcade | `arcade` |
+| `NEOGEO` | Neo Geo | `neogeo` |
 | `NGP` | Neo Geo Pocket | `ngp` |
 | `NGPC` | Neo Geo Color | `ngpc` |
 | `WSC` | WSC | `wonderswancolor` |
 | `WS` | WS | `wonderswan` |
 | `SUPA` | Watara SV | `supervision` |
+| `A2600` | Atari 2600 | `atari2600` |
+| `LYNX` | Atari Lynx | `atarilynx` |
 | `PKM` | Pokémon Mini | `pokemini` |
 | `PICO8` | PICO-8 (fake-08) | `pico8` |
 | `PORTS` | Ports | `ports` |
@@ -756,11 +760,15 @@ icon.DC = art/icons/dc.png
 icon.PS = art/icons/ps.png
 icon.PSP = art/icons/psp.png
 icon.PCE = art/icons/pce.png
+icon.ARCADE = art/icons/arcade.png
+icon.NEOGEO = art/icons/neogeo.png
 icon.NGP = art/icons/ngp.png
 icon.NGPC = art/icons/ngpc.png
 icon.WSC = art/icons/wsc.png
 icon.WS = art/icons/ws.png
 icon.SUPA = art/icons/supa.png
+icon.A2600 = art/icons/a2600.png
+icon.LYNX = art/icons/lynx.png
 icon.PKM = art/icons/pkm.png
 icon.PICO8 = art/icons/pico8.png
 icon.PORTS = art/icons/ports.png

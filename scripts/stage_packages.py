@@ -33,7 +33,8 @@ CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libret
          ("mgba_libretro.so", "libretro-mgba"), ("mednafen_pce_fast_libretro.so", "libretro-beetle-pce-fast"),
          ("race_libretro.so", "libretro-race"), ("fake08_libretro.so", "libretro-fake08"),
          ("pokemini_libretro.so", "libretro-pokemini"), ("mednafen_wswan_libretro.so", "libretro-beetle-wswan"),
-         ("potator_libretro.so", "libretro-potator"),
+         ("potator_libretro.so", "libretro-potator"), ("fbneo_libretro.so", "libretro-fbneo"),
+         ("stella_libretro.so", "libretro-stella"), ("handy_libretro.so", "libretro-handy"),
          ("parallel_n64_libretro.so", "libretro-parallel-n64"), ("flycastvl_libretro.so", "libretro-flycastvl"),
          ("ppsspp_libretro.so", "libretro-ppsspp")]
 CORE_ORDER = [f for f, _ in CORES]
@@ -47,6 +48,7 @@ CORE_LIBRARY_NAME = {"gpsp_libretro.so": "gpSP", "gambatte_libretro.so": "Gambat
                      "mednafen_pce_fast_libretro.so": "Beetle PCE Fast", "race_libretro.so": "RACE",
                      "fake08_libretro.so": "fake-08", "pokemini_libretro.so": "PokeMini",
                      "mednafen_wswan_libretro.so": "Beetle WonderSwan", "potator_libretro.so": "Potator",
+                     "fbneo_libretro.so": "FinalBurn Neo", "stella_libretro.so": "Stella", "handy_libretro.so": "Handy",
                      "parallel_n64_libretro.so": "ParaLLEl N64", "flycastvl_libretro.so": "Flycast",
                      "ppsspp_libretro.so": "PPSSPP"}
 # A core's files for RetroArch's system folder, from its package: the archive, staged into the chip's SYSTEM_OUT, whose

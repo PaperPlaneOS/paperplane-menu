@@ -22,16 +22,21 @@ Roms/DC/      Dreamcast (Flycast VL)             .chd .cdi .gdi .cue .m3u
 Roms/PS/      PlayStation (PCSX ReARMed)         .cue .chd .pbp .m3u .img .iso .exe
 Roms/PSP/     PlayStation Portable (PPSSPP)      .iso .cso .chd .pbp
 Roms/PCE/     PC Engine / TurboGrafx-16          .pce .cue .ccd .chd .toc .m3u .zip
+Roms/ARCADE/  Arcade (FinalBurn Neo)             .zip .7z
+Roms/NEOGEO/  Neo Geo (FinalBurn Neo)            .zip .7z     needs a BIOS
 Roms/NGP/     Neo Geo Pocket (RACE)              .ngp .zip
 Roms/NGPC/    Neo Geo Pocket Color (RACE)        .ngc .ngpc .npc .ngp .zip
 Roms/WSC/     WonderSwan and Color (Beetle)      .wsc .ws .pc2 .zip
 Roms/WS/      WonderSwan (Beetle)                .ws .zip
 Roms/SUPA/    Watara Supervision (Potator)       .sv .bin .zip
+Roms/A2600/   Atari 2600 (Stella)                .a26 .bin .zip
+Roms/LYNX/    Atari Lynx (Handy)                 .lnx .zip
 Roms/PKM/     Pokemon Mini (PokeMini)            .min .zip
 Roms/PICO8/   PICO-8 carts (fake-08)             .p8 .png
 Roms/PORTS/   Ports (PortMaster)                 .sh
 
 CD games: keep a .cue and its .bin files together. Only the .cue (or .chd, .m3u) is listed.
+Arcade and Neo Geo: a FinalBurn Neo 1.0.0.03 ROM set. Keep each game zipped.
 Dreamcast .gdi games: keep the .gdi and its track files together.
 Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip
 and PortMaster/PortMaster.sh into Roms/PORTS. Ports keep their settings in Saves/PORTS.
@@ -52,7 +57,9 @@ Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like 
               Mega-CD: bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin (needed).
               PlayStation: scph1001.bin, scph5501.bin, scph7001.bin and others (optional).
               PC Engine CD: syscard3.pce (needed for CD games only).
+              Neo Geo: neogeo.zip (needed).
               Dreamcast: dc_boot.bin and dc_flash.bin in Bios/DC/dc/ (optional).
+              Atari Lynx: lynxboot.img (optional).
               GBA, Super Game Boy, Pokemon Mini: optional; each core has its own.
 Saves/        In-game saves, a folder per system (Saves/GBA/, ...).
 States/       Save states, a folder per system.

@@ -87,6 +87,9 @@ stay on that user's card. None of them is part of PaperPlane, its images or its 
 | PokeMini | GPL-3.0-or-later | https://github.com/libretro/PokeMini |
 | Beetle WonderSwan | GPL-2.0-or-later | https://github.com/libretro/beetle-wswan-libretro |
 | Potator | Unlicense | https://github.com/libretro/potator |
+| FinalBurn Neo | FinalBurn Neo licence, non-commercial, no donations asked for a project that uses it; parts under the MAME licence | https://github.com/libretro/FBNeo |
+| Stella | GPL-2.0-or-later | https://github.com/stella-emu/stella |
+| Handy | Zlib; its Blip_Buffer LGPL-2.1-or-later | https://github.com/libretro/libretro-handy |
 | ParaLLEl N64 | GPL-2.0; Angrylion RDP: No licence stated | https://github.com/libretro/parallel-n64 |
 | Flycast VL | GPL-2.0 | https://github.com/libretro/flycast |
 | PPSSPP (master at ad7d2994573f) | GPL-2.0-or-later; with its libkirk (GPL-3.0-or-later), xBRZ (GPL) and aemu_postoffice (GPL-3.0-or-later) the core as built is GPL-3.0-or-later; PSPSDK parts BSD-3-Clause | https://github.com/hrydgard/ppsspp |

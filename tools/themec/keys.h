@@ -530,7 +530,8 @@ static const char *const tk_group_names[TG_COUNT] = {
 #define TK_SYSTEM_THEMES(X) X("GBA", "gba") X("GBC", "gbc") X("GB", "gb") X("SGB", "sgb") X("NES", "nes") X("SNES", "snes") \
 	X("N64", "n64") X("MD", "megadrive") X("SMS", "mastersystem") X("GG", "gamegear") X("SG1000", "sg-1000") \
 	X("SEGACD", "segacd") X("32X", "sega32x") X("DC", "dreamcast") X("PS", "psx") X("PSP", "psp") X("PCE", "pcengine") \
-	X("NGP", "ngp") X("NGPC", "ngpc") X("WSC", "wonderswancolor") X("WS", "wonderswan") X("SUPA", "supervision") \
+	X("ARCADE", "arcade") X("NEOGEO", "neogeo") X("NGP", "ngp") X("NGPC", "ngpc") X("WSC", "wonderswancolor") X("WS", "wonderswan") X("SUPA", "supervision") \
+	X("A2600", "atari2600") X("LYNX", "atarilynx") \
 	X("PKM", "pokemini") X("PICO8", "pico8") X("PORTS", "ports")
 
 #endif

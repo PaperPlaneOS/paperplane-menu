@@ -53,7 +53,8 @@ CORES_H700 = chip_cores("h700")
 # A file extension each system accepts, for its stand-in games; the systems are the chip's list, in its order.
 EXT = {"GBA": "gba", "GBC": "gbc", "GB": "gb", "SGB": "gb", "NES": "nes", "SNES": "sfc", "N64": "z64", "MD": "md",
        "SMS": "sms", "GG": "gg", "SG1000": "sg", "SEGACD": "cue", "32X": "32x", "DC": "chd", "PS": "chd", "PSP": "iso",
-       "PCE": "pce", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
+       "PCE": "pce", "ARCADE": "zip", "NEOGEO": "zip", "NGP": "ngp", "NGPC": "ngc", "WSC": "wsc", "WS": "ws", "SUPA": "sv",
+       "A2600": "a26", "LYNX": "lnx", "PKM": "min", "PICO8": "p8", "PORTS": "sh"}
 SYSTEMS = {s: EXT[s] for s in chip_systems("rk3326")}
 SYSTEMS_H700 = {s: EXT[s] for s in chip_systems("h700")}
 

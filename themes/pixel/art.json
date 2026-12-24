@@ -117,6 +117,14 @@
    "from": "icons-src/pcengine.png",
    "to": "art/icons/pcengine.png"
   },
+  "ARCADE": {
+   "from": "menu:ARCADE",
+   "to": "art/icons/arcade.png"
+  },
+  "NEOGEO": {
+   "from": "menu:NEOGEO",
+   "to": "art/icons/neogeo.png"
+  },
   "NGP": {
    "from": "icons-src/ngp.png",
    "to": "art/icons/ngp.png"
@@ -132,6 +140,14 @@
   "SUPA": {
    "from": "menu:SUPA",
    "to": "art/icons/supervision.png"
+  },
+  "A2600": {
+   "from": "menu:A2600",
+   "to": "art/icons/atari2600.png"
+  },
+  "LYNX": {
+   "from": "menu:LYNX",
+   "to": "art/icons/atarilynx.png"
   },
   "PKM": {
    "from": "icons-src/pokemini.png",

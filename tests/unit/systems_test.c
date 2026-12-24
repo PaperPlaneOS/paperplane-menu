@@ -30,4 +30,19 @@ void test_systems(void)
 	CHECK_EQ(ws->flags | supa->flags, 0u);
 	/* Right after WonderSwan Color, in that order. */
 	CHECK(ws == wsc + 1 && supa == ws + 1);
+
+	const struct pp_system *arcade = find("ARCADE"), *neogeo = find("NEOGEO"), *a2600 = find("A2600"), *lynx = find("LYNX");
+	CHECK(arcade && neogeo && a2600 && lynx);
+	if (!arcade || !neogeo || !a2600 || !lynx) return;
+	/* Arcade and Neo Geo: one core and its options, whole zips only. */
+	CHECK_STR(neogeo->core, arcade->core);
+	CHECK_STR(neogeo->core_options, arcade->core_options);
+	CHECK_EQ(arcade->flags, PP_SYS_F_SLOW_START);
+	CHECK_EQ(neogeo->flags, PP_SYS_F_SLOW_START);
+	CHECK(pp_name_visible("pptest.zip", 0, arcade->exts) && pp_name_visible("pptest.7z", 0, neogeo->exts));
+	CHECK(!pp_name_visible("pptest.chd", 0, arcade->exts) && !pp_name_visible("pptest.neo", 0, neogeo->exts));
+	CHECK(pp_name_visible("Test.a26", 0, a2600->exts) && pp_name_visible("Test.bin", 0, a2600->exts) &&
+	      pp_name_visible("Test.zip", 0, a2600->exts));
+	CHECK(pp_name_visible("Test.lnx", 0, lynx->exts) && pp_name_visible("Test.zip", 0, lynx->exts));
+	CHECK_EQ(a2600->flags | lynx->flags, 0u);
 }

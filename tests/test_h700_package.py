@@ -202,9 +202,9 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # pp-menu, pp-media, bin/ppthemec, bin/pp-scrape and bin/pp-raproxy static; RetroArch, the 16 cores, standalone PPSSPP's program
+        # pp-menu, pp-media, bin/ppthemec, bin/pp-scrape and bin/pp-raproxy static; RetroArch, the cores, standalone PPSSPP's program
         # dynamic.
-        self.assertIn("23 ELF (18 dynamic)", r.stdout)
+        self.assertIn("26 ELF (21 dynamic)", r.stdout)
 
     def test_the_theme_pickers_previews(self):
         """theme-previews/720x480.pack: the five themes' pictures, each a PPIMGZ1 at the picker's size there
@@ -289,7 +289,7 @@ class TestFolder(unittest.TestCase):
 
     def test_without_the_noncommercial_parts(self):
         """The default packs the non-commercial parts with NONCOMMERCIAL.txt naming each;
-        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out Art Book Next and Pixel, the three cores and the
+        --no-noncommercial (frontend.sh PP_NONCOMMERCIAL=0) leaves out Art Book Next and Pixel, those cores and the
         note, and nothing else: Cart (PaperPlane's own art) stays."""
         import make_frontend as mf
         tmp = tempfile.mkdtemp(prefix="pp-h700-nonc-")

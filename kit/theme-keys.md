@@ -321,11 +321,15 @@ The system keys `<SYS>`, `<KEY>`, `<SYSTEM>` and `<ENTRY>` take, each system's n
 | `PS` | PS1 | `psx` |
 | `PSP` | PSP | `psp` |
 | `PCE` | PC Engine | `pcengine` |
+| `ARCADE` | Arcade | `arcade` |
+| `NEOGEO` | Neo Geo | `neogeo` |
 | `NGP` | Neo Geo Pocket | `ngp` |
 | `NGPC` | Neo Geo Color | `ngpc` |
 | `WSC` | WSC | `wonderswancolor` |
 | `WS` | WS | `wonderswan` |
 | `SUPA` | Watara SV | `supervision` |
+| `A2600` | Atari 2600 | `atari2600` |
+| `LYNX` | Atari Lynx | `atarilynx` |
 | `PKM` | Pokémon Mini | `pokemini` |
 | `PICO8` | PICO-8 (fake-08) | `pico8` |
 | `PORTS` | Ports | `ports` |
