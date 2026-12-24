@@ -1190,8 +1190,8 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 	}
 }
 
-/* Files' change below Roms: rel is "<SYS>/<path>". The game's .ppc (a picture in boxart/, .media/ or labels/: its
- * game's), or a folder's, in every size folder. */
+/* Files' change below Roms: rel is "<SYS>/<path>". The game's .ppc (for a picture in boxart/, .media/, labels/ or
+ * screenshots/, its game's), or a folder's, in every size folder. */
 static void forget_now(const char *rel)
 {
 	char game[PP_MEDIA_PATH], root[PP_MEDIA_PATH], path[PP_MEDIA_PATH * 2];
@@ -1199,6 +1199,7 @@ static void forget_now(const char *rel)
 	char *media = strstr(game, "/boxart/");
 	if (!media) media = strstr(game, "/.media/");
 	if (!media) media = strstr(game, "/labels/");
+	if (!media) media = strstr(game, "/screenshots/");
 	if (media) memmove(media, strchr(media + 1, '/'), strlen(strchr(media + 1, '/')) + 1);
 	cache_root(root, sizeof root);
 	DIR *d = opendir(root);

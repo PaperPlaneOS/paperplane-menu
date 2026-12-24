@@ -843,6 +843,14 @@ msgid "Use the Scraper to download it."
 msgstr "Use o Scraper para baixá-las."
 
 #: src/core/ui.c
+msgid ""
+"This theme works best with labels,\n"
+"and screenshots for Arcade."
+msgstr ""
+"Este tema fica melhor com etiquetas,\n"
+"e com capturas de tela para Arcade."
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "Hora automática"
 

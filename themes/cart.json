@@ -44,7 +44,7 @@
   "themes/cart/slot/720/slot_back.png": "201bf434e2d699ec8089aafcd62bf8ee177bb9262a040a65c8ae85d4e69ed8f0",
   "themes/cart/slot/720/slot_front.png": "c498222258d62ea4fbd26106b78dfb386d36cb3d75c5752692ee08f3a2a8af72",
   "themes/cart/slot/720/slot_plugged.png": "116777150a33472e528e89526bd915eba247d7f7ccc5bc6afe51bdd66f2e1e8b",
-  "themes/cart/theme.txt": "e6a4d4f395179a3b36d0a3dea8dad19adde535c1029fd170439e7d9982ae3100",
+  "themes/cart/theme.txt": "7325e998ebd4105d62ad2f38a58686579c44ddc126303b17ccb5e8225f5ff71b",
   "NotoSansSC-Medium.otf": "7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda"
  },
  "outputs": {
@@ -58,6 +58,6 @@
   "OFL-ChangaOne.txt": "67261c7ceb3e627da5c94d6617dac6da29bf36b910bee304a7680ad62e2c8b46",
   "OFL-NotoSansSC.txt": "169e18e91aa954e80fac2377a7752374b5163c983c8bb833dffbe19f450e579b",
   "README.txt": "4f579a8af075a6cd766c8bd04cce00a003761fbdbe0ad7e0c0c81aa4ae11a0cf",
-  "theme.txt": "e6a4d4f395179a3b36d0a3dea8dad19adde535c1029fd170439e7d9982ae3100"
+  "theme.txt": "7325e998ebd4105d62ad2f38a58686579c44ddc126303b17ccb5e8225f5ff71b"
  }
 }

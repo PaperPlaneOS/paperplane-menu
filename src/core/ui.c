@@ -334,11 +334,28 @@ static const char *const REFUSED_HINTS[TDIR_WHY_COUNT] = {
 };
 
 /* The message of a theme chosen in Settings that declares the scraped artwork it works best with (theme.uses,
- * themev2.h THM_USES_*): two lines. */
+ * themev2.h THM_USES_*): two texts, the first on two lines where it has a line break. */
 static const char *const USES_LINES[THM_USES_COUNT][2] = {
 	[THM_USES_LABELS] = { N_("This theme works best with labels."), N_("Use the Scraper to download them.") },
 	[THM_USES_BOXART] = { N_("This theme works best with box art."), N_("Use the Scraper to download it.") },
+	[THM_USES_LABELS_ARCADE] = { N_("This theme works best with labels,\nand screenshots for Arcade."), N_("Use the Scraper to download them.") },
 };
+#define USES_LINES_MAX 3
+static int uses_lines(int kind, char line[USES_LINES_MAX][128])
+{
+	int n = 0;
+	for (int i = 0; i < 2; i++) {
+		const char *p = pp_tr(USES_LINES[kind][i]);
+		for (size_t len; n < USES_LINES_MAX; p += len + 1) {
+			len = strcspn(p, "\n");
+			snprintf(line[n++], sizeof line[0], "%.*s", (int)len, p);
+			if (!p[len]) break;
+		}
+	}
+	return n;
+}
+/* The lines and the hint a row apart, the hint on the dialog's hints row. */
+static int uses_pitch(int n) { return n < 3 ? LAY.dialog_row_y[2] - LAY.dialog_row_y[1] : (LAY.dialog_row_y[2] - LAY.dialog_row_y[0]) / n; }
 
 /* Settings: every label left of the value column; the values that are always the same, whole; the
  * hints whole on their line. */
@@ -378,9 +395,12 @@ static int settings_check(char *why, size_t whylen)
 	 * percentage; each message's lines and its hint. */
 	PP_LAYOUT_RULE(title_fits(T("Preparing theme"), LAY.dialog.w - 32) && pp_layout_cols_fit("100%", (LAY.dialog.w - 32) / BODY_CW) &&
 	               LAY.files.bar_h <= LAY.lh, "Settings: the Preparing theme box's text does not fit");
-	for (int u = THM_USES_NONE + 1; u < THM_USES_COUNT; u++)
-		PP_LAYOUT_RULE(line_fits(pp_tr(USES_LINES[u][0]), LAY.dialog.w - 32) && line_fits(pp_tr(USES_LINES[u][1]), LAY.dialog.w - 32),
-		               "Settings: a theme's message does not fit");
+	for (int u = THM_USES_NONE + 1; u < THM_USES_COUNT; u++) {
+		char lines[USES_LINES_MAX][128];
+		const int n = uses_lines(u, lines);
+		PP_LAYOUT_RULE(uses_pitch(n) >= LAY.lh, "Settings: a theme's message does not fit");
+		for (int i = 0; i < n; i++) PP_LAYOUT_RULE(line_fits(lines[i], LAY.dialog.w - 32), "Settings: a theme's message does not fit");
+	}
 	PP_LAYOUT_RULE(pp_layout_cols_fit(T("A OK"), (LAY.dialog.w - 32) / BODY_CW) && 2 * LAY.dialog_row_y[1] >= LAY.dialog_row_y[2],
 	               "Settings: a theme's message does not fit");
 	char hotkey_msg[96];
@@ -2862,15 +2882,11 @@ static void shelf_item_pic(const struct pp_dir *d, int source, int i, int media,
 	pic[0] = 0;
 	*is_label = 0;
 	if (!media || (size_t)i >= d->media.count || d->list.items[i].is_dir) return;
-	const uint32_t art = d->media.art[i], label = d->media.label[i];
-	uint32_t rel = art;
-	switch (source) {
-	case SHF_SOURCE_LABEL: rel = label; break;
-	case SHF_SOURCE_LABEL_BOXART: rel = label ? label : art; break;
-	case SHF_SOURCE_BOXART_LABEL: rel = art ? art : label; break;
-	default: break;
+	uint32_t rel = 0;
+	for (int k = 0, kind; !rel && (kind = shf_source_pic(source, k)); k++) {
+		rel = kind == SHF_PIC_LABEL ? d->media.label[i] : kind == SHF_PIC_SHOT ? d->media.shot[i] : d->media.art[i];
+		*is_label = rel && kind == SHF_PIC_LABEL;
 	}
-	*is_label = rel && rel == label;
 	if (rel) media_path(d, rel, pic, len);
 }
 
@@ -4266,19 +4282,19 @@ static void draw_theme_prep(void)
 	pp_text(&pp_font_body, d->x + (d->w - pn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], p, ROLE.text_dim);
 }
 
-/* A chosen theme's artwork message (OV_THEME_USES) in the question dialog: its two lines a row apart, the second on
- * the line's row, so the three rows stand evenly; its hint on the hints' row. */
+/* A chosen theme's artwork message (OV_THEME_USES) in the question dialog. */
 static void draw_theme_uses(void)
 {
 	const struct pp_rect *d = &LAY.dialog;
 	const char *hints = T("A OK");
-	const int pitch = LAY.dialog_row_y[2] - LAY.dialog_row_y[1], hn = (int)pp_text_cols(hints);
+	char lines[USES_LINES_MAX][128];
+	const int count = uses_lines(g_uses_kind, lines), pitch = uses_pitch(count), hn = (int)pp_text_cols(hints);
 	pp_chrome_dialog(d->x, d->y, d->w, d->h);
-	for (int i = 0; i < 2; i++) {
-		const char *line = pp_tr(USES_LINES[g_uses_kind][i]);
+	for (int i = 0; i < count; i++) {
+		const char *line = lines[i];
 		const int n = (int)pp_text_cols(line);
 		const struct pp_font *lf = pp_layout_line_font(n, d->w - 32);
-		pp_text(lf, d->x + (d->w - n * lf->w) / 2, d->y + LAY.dialog_row_y[1] - (1 - i) * pitch, line, ROLE.text);
+		pp_text(lf, d->x + (d->w - n * lf->w) / 2, d->y + LAY.dialog_row_y[2] - (count - i) * pitch, line, ROLE.text);
 	}
 	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
 }

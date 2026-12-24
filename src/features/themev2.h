@@ -65,7 +65,8 @@ enum { THM_CLOCK_APART, THM_CLOCK_JOINED, THM_CLOCK_COUNT };   /* home.status.cl
 enum { THM_ICONS_AFTER, THM_ICONS_BEFORE, THM_ICONS_COUNT };   /* home.status.icons, games.status.icons */
 enum { THM_FIT_HEIGHT, THM_FIT_COUNT };                        /* home.art.fit */
 enum { THM_CART_LABEL_NONE, THM_CART_LABEL_GAME, THM_CART_LABEL_COUNT }; /* home.cart.label */
-enum { THM_USES_NONE, THM_USES_LABELS, THM_USES_BOXART, THM_USES_COUNT };   /* theme.uses */
+/* theme.uses: its words, then labels in a theme whose Arcade cabinet shows screenshots first (themec.c). */
+enum { THM_USES_NONE, THM_USES_LABELS, THM_USES_BOXART, THM_USES_WORDS, THM_USES_LABELS_ARCADE = THM_USES_WORDS, THM_USES_COUNT };
 enum { THM_TEXT_SIZE_SMALL, THM_TEXT_SIZE_BODY, THM_TEXT_SIZE_COUNT };   /* games.synopsis.text_size */
 extern const char *const thm_words_bars[THM_BARS_COUNT];
 extern const char *const thm_words_line[THM_LINE_COUNT];

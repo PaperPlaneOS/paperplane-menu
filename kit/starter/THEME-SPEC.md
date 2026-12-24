@@ -149,7 +149,7 @@ theme.noncommercial | theme | on/off | on, off | on when theme.licence has -NC |
 theme.source | theme | text | - | - | all | Where the theme comes from (a URL).
 theme.credits.<N> | theme | text | - | - | all | Credit lines, numbered from 1: fonts, art, the theme it is based on.
 theme.description | theme | text | - | - | all | A description of the theme; not shown on the device.
-theme.uses | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it.
+theme.uses | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it; for labels it names the screenshots for Arcade too when frame.ARCADE.source starts with screenshot.
 ```
 
 #### Views
@@ -304,7 +304,7 @@ shelf.cover.anchor | theme | word | centre, top | centre | shelf@1, flip | Where
 shelf.cover.max_aspect | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width.
 shelf.cover.border | theme | whole number | 0..4 | 0 | shelf@1, flip | A border round bare covers, in border, in pixels.
 shelf.cover.radius | size | length | 52px, or a share of the screen's width | 0 | shelf@1, flip | Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size.
-shelf.cover.source | theme | other | label, boxart or both, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window: the label scan (Roms/<SYS>/labels), the box art, or both in order of preference.
+shelf.cover.source | theme | other | label, boxart and screenshot: one or more, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window, the first of these a game has: the label scan (Roms/<SYS>/labels), the box art, the screenshot (Roms/<SYS>/screenshots).
 shelf.side.scale | theme | decimal | 0.1..1 | 0.7 | shelf@1 | The side carts' size against the selected one.
 shelf.side.opacity | theme | opacity | 0..1 | 0.6 | shelf@1 | The side carts' opacity.
 shelf.gap | size | length | 52px, or a share of the screen's width | 0.025 | shelf@1 | Between carts.
@@ -344,7 +344,7 @@ frame.<KEY>.return | theme | word | none, eject | _default's with _default's fra
 frame.<KEY>.overlay | theme | path | - | - | shelf@1, flip | A picture of the frame's size drawn over the cover, untinted.
 frame.<KEY>.tint | theme | colour | rrggbb | - | shelf@1, flip | Tints the frame picture (mid grey takes the colour; highlights and shadows stay).
 frame.<KEY>.mask | theme | path | - | - | shelf@1, flip | A picture of the frame's size whose alpha is where the cover shows.
-frame.<KEY>.source | theme | other | label, boxart or both, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source.
+frame.<KEY>.source | theme | other | label, boxart and screenshot: one or more, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source.
 frame.<KEY>.label.radius | theme | whole number | 0..255 | _default's with _default's frame, else shelf.cover.radius | shelf@1, flip | The label window's corner radius in the frame picture's pixels; at most half the cover window.
 frame.<KEY>.label.text | theme | other | auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) | auto | shelf@1, flip | The default label's text colour: auto (text or background, whichever reads better), rrggbb or a role.
 frame.<KEY>.label.align | theme | word | centre, left | _default's with _default's frame, else centre | shelf@1, flip | The default label's text alignment.
@@ -501,6 +501,9 @@ Which pictures the screens look for, per system:
 - `row@1` and `artwork@1` warn for every system without its picture when there is no `_default` one, and for
   `_settings` without its own. The Shelf warns for every system with no frame (its own or `_default`'s), no shape
   and no natural fit: its covers are drawn bare.
+- A cover is the first picture of `shelf.cover.source` (or `frame.<KEY>.source`) the game has. An arcade game has no
+  box: its box art is a flyer. A cabinet drawn as Arcade's frame shows the game on its screen with
+  `frame.ARCADE.source = screenshot, boxart` and `frame.ARCADE.fit = contain` (upright games stand on black).
 - A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
   `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
   stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape
@@ -907,5 +910,6 @@ says "Preparing...". A refused theme leaves the menu's own look on screen.
 - `theme.source`: where the theme can be found (a URL).
 - `theme.uses = labels` or `boxart` when the theme looks its best with that scraped artwork (the Shelf showing label
   scans, say): choosing the theme in Settings then says so, and that the Scraper downloads it. Leave it out otherwise.
+  With `labels` and a `frame.ARCADE.source` that starts with `screenshot`, it names the screenshots for Arcade too.
 - Use only pictures and fonts the user made or may share. Ask the user about the licence of each picture; do not
   guess. Console and game logos, box art, screenshots and photos of products usually belong to others.

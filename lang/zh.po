@@ -843,6 +843,14 @@ msgid "Use the Scraper to download it."
 msgstr "请使用刮削下载。"
 
 #: src/core/ui.c
+msgid ""
+"This theme works best with labels,\n"
+"and screenshots for Arcade."
+msgstr ""
+"此主题搭配标签效果最佳，\n"
+"Arcade 搭配截图效果最佳。"
+
+#: src/core/ui.c
 msgid "Set time automatically"
 msgstr "自动设置时间"
 

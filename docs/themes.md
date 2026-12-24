@@ -91,6 +91,13 @@ to a theme or to the converter, `--update` writes the new values.
 change that needs a new key or view is a change to the converter (`tools/themec/`) and to the menu's theme code
 (`src/features/themev2.h`, `src/features/shelfv.h`) together.
 
+## Pictures for the Shelf
+
+`shelf.cover.source` and `frame.<KEY>.source` say which of a game's pictures its cover is made from, the first it has:
+`label` (`labels/`), `boxart` (`boxart/`), `screenshot` (`screenshots/`). For Arcade the Scraper saves a flyer, or the
+title screen, as box art. `theme.uses` names the pictures a theme needs; choosing it in Settings then says so. Cart's
+`theme.txt` has a cabinet for Arcade ready, commented out until its pictures are in `frames/`.
+
 ## Installing a theme
 
 Community themes go in `GAMES/PaperPlane/themes/<id>/` on the card. The folder's name is the theme's id: a-z, 0-9 and

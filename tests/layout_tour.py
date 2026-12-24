@@ -430,15 +430,18 @@ def _theme_preparing(c):
 def _theme_uses(c):
     """The artwork message of a theme chosen in Settings (theme.uses): Left from Hangar - List to a community theme
     that declares box art (Mint with theme.uses = boxart), its message once it is built and its values read; then Left
-    on to Cart (labels)."""
+    to one that declares labels and shows Arcade's screenshots, and on to Cart (labels)."""
     few_systems(c)
-    dst = os.path.join(c.games, "PaperPlane", "themes", "boxart")
-    shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), dst)
-    with open(os.path.join(dst, "theme.txt"), "a") as fh:
-        fh.write("theme.uses = boxart\n")
+    for tid, lines in (("boxart", "theme.uses = boxart\n"),
+                       ("arcade", "theme.uses = labels\nview.games = shelf\nframe.ARCADE.source = screenshot\n")):
+        dst = os.path.join(c.games, "PaperPlane", "themes", tid)
+        shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), dst)
+        with open(os.path.join(dst, "theme.txt"), "a") as fh:
+            fh.write(lines)
     c.env.update(PP_THEMEC=THEMEC, PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
     c.settings("theme=hangar-list\n")
-    return (OPEN + c.settings_row("theme") + "press LEFT\nwaittheme\nsnap boxart\npress LEFT\nwaittheme\nsnap labels\n"
+    return (OPEN + c.settings_row("theme") + "press LEFT\nwaittheme\nsnap boxart\npress LEFT\nwaittheme\nsnap arcade\n"
+            "press LEFT\nwaittheme\nsnap labels\n"
             "quit\n")
 
 

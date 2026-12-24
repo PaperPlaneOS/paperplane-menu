@@ -15,7 +15,10 @@ const char *const shf_words_dir[SHF_DIR_COUNT] = { "down", "up" };
 const char *const shf_words_ease[SHF_EASE_COUNT] = { "linear", "in", "out", "in-out" };
 const char *const shf_words_return[SHF_RETURN_COUNT] = { "none", "eject" };
 const char *const shf_words_open[SHF_OPEN_COUNT] = { "none", "zoom" };
-const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "label, boxart", "boxart, label" };
+const char *const shf_words_source[SHF_SOURCE_COUNT] = { "boxart", "label", "label, boxart", "boxart, label", "screenshot",
+	"screenshot, boxart", "screenshot, label", "boxart, screenshot", "label, screenshot", "screenshot, boxart, label",
+	"screenshot, label, boxart", "boxart, screenshot, label", "label, screenshot, boxart", "boxart, label, screenshot",
+	"label, boxart, screenshot" };
 const char *const shf_words_align[SHF_ALIGN_COUNT] = { "centre", "left" };
 const char *const shf_words_edge[SHF_EDGE_COUNT] = { "flat", "round", "band" };
 const char *const shf_words_sides[SHF_SIDES_COUNT] = { "edge", "rows" };
@@ -31,27 +34,35 @@ int shf_cover_alpha(const struct shf_entry *e)
 	return !e->frame_key[0] || (e->e[SHF_E_FLAGS] & SHF_MASK) || e->e[SHF_E_FIT] == SHF_FIT_CONTAIN || e->e[SHF_E_RADIUS] > 0;
 }
 
+/* value is the list words, but for its spaces round the commas and the ends. */
+static int same_list(const char *value, const char *words)
+{
+	for (;;) {
+		const size_t n = strcspn(words, ",");
+		value += strspn(value, " ");
+		if (strncmp(value, words, n)) return 0;
+		value += n;
+		value += strspn(value, " ");
+		words += n;
+		if (*value != *words) return 0;
+		if (!*words) return 1;
+		value++;
+		words += 2;
+	}
+}
+
 int shf_source_of(const char *value)
 {
-	/* Up to two words, each label or boxart, once. */
-	int w[2], n = 0;
-	const char *p = value;
-	for (;;) {
-		while (*p == ' ') p++;
-		size_t len = 0;
-		while (p[len] && p[len] != ',' && p[len] != ' ') len++;
-		if (n == 2 || !len) return -1;
-		if (len == 6 && !strncmp(p, "boxart", 6)) w[n++] = 0;
-		else if (len == 5 && !strncmp(p, "label", 5)) w[n++] = 1;
-		else return -1;
-		p += len;
-		while (*p == ' ') p++;
-		if (!*p) break;
-		if (*p++ != ',') return -1;
-	}
-	if (n == 1) return w[0] ? SHF_SOURCE_LABEL : SHF_SOURCE_BOXART;
-	if (w[0] == w[1]) return -1;
-	return w[0] ? SHF_SOURCE_LABEL_BOXART : SHF_SOURCE_BOXART_LABEL;
+	for (int i = 0; i < SHF_SOURCE_COUNT; i++)
+		if (same_list(value, shf_words_source[i])) return i;
+	return -1;
+}
+
+int shf_source_pic(int source, int k)
+{
+	const char *p = source >= 0 && source < SHF_SOURCE_COUNT ? shf_words_source[source] : NULL;
+	while (p && k-- > 0) p = (p = strchr(p, ',')) ? p + 2 : NULL;
+	return !p ? SHF_PIC_NONE : *p == 'b' ? SHF_PIC_BOXART : *p == 'l' ? SHF_PIC_LABEL : SHF_PIC_SHOT;
 }
 
 /* layout.c pp_layout_make at each step: the title bar (title font + 2 x 8), the footer (body line + 2 x 4), the body
@@ -343,12 +354,10 @@ int shf_cache_folder(int fit, int anchor, int win_w, int win_h, int32_t max_aspe
 		snprintf(label, sizeof label, "label-%s-%s", shf_words_fit[lf], shf_words_anchor[shf_label_anchor(fit, anchor)]);
 	else
 		snprintf(label, sizeof label, "label");
-	char tail[64];
-	switch (source) {
-	case SHF_SOURCE_LABEL: snprintf(tail, sizeof tail, "-%s", label); break;
-	case SHF_SOURCE_LABEL_BOXART: snprintf(tail, sizeof tail, "-%s-boxart", label); break;
-	case SHF_SOURCE_BOXART_LABEL: snprintf(tail, sizeof tail, "-boxart-%s", label); break;
-	default: tail[0] = 0; break;
+	char tail[80] = "";
+	for (int i = 0, pic; source != SHF_SOURCE_BOXART && (pic = shf_source_pic(source, i)); i++) {
+		const size_t at = strlen(tail);
+		snprintf(tail + at, sizeof tail - at, "-%s", pic == SHF_PIC_BOXART ? "boxart" : pic == SHF_PIC_LABEL ? label : "screenshot");
 	}
 	char rad[16] = "";
 	if (radius) snprintf(rad, sizeof rad, "-r%d", radius);

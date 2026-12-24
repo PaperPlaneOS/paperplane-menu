@@ -11367,6 +11367,21 @@ class TestShelf(Base):
         self.assertEqual(self.stamp_of(f"{folder}/GBA/Beta.ppc"), b_label)
 
     @linux(LINUX_HELPER)
+    def test_arcade_covers_from_screenshots(self):
+        """frame.ARCADE.source = screenshot, boxart: a game's screenshot makes its cover, else its box art, else none."""
+        self.games_in("ARCADE", ["alpha.zip", "beta.zip", "gamma.zip"], art=(0, 1))
+        shot = os.path.join(self.games, "Roms", "ARCADE", "screenshots", "alpha.png")
+        touch(shot, cover_png(320, 240, 7))
+        beta = os.path.getsize(os.path.join(self.games, "Roms", "ARCADE", "boxart", "beta.png"))
+        self.theme(lambda t: t.replace("view.games = shelf\n", "view.games = shelf\nframe.ARCADE.source = screenshot, boxart\n"),
+                   tid="shelf-shots")
+        self.go(self.open_system({"ARCADE"}, "ARCADE") + "quit\n")
+        files = self.ppc_files()
+        self.assertTrue(all("-screenshot-boxart/" in f for f in files), files)
+        self.assertEqual({os.path.basename(f): self.stamp_of(f) for f in files},
+                         {"alpha.ppc": os.path.getsize(shot), "beta.ppc": beta})
+
+    @linux(LINUX_HELPER)
     def test_label_scans_as_large_as_the_window_allows_and_centred(self):
         """A label scan smaller than its window is scaled up to the largest size that fits it, its shape kept, and is
         drawn centred in the window, also where the entry's anchor (top) crops its box art from the top."""

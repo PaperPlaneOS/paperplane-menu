@@ -62,9 +62,12 @@ enum { SHF_RETURN_NONE, SHF_RETURN_EJECT, SHF_RETURN_COUNT };            /* shel
  * Shelf's selected cart while the rest of the screen cross-fades; ui.c). */
 enum { SHF_OPEN_NONE, SHF_OPEN_ZOOM, SHF_OPEN_COUNT };
 /* shelf.cover.source, frame.<SYS>.source: the pictures a cover is made from, in order of preference (the label scan
- * in labels/, the box art), as one of these lists. A cover made from a label scan is never cropped: it is made with
- * shf_label_fit of the entry's fit. */
-enum { SHF_SOURCE_BOXART, SHF_SOURCE_LABEL, SHF_SOURCE_LABEL_BOXART, SHF_SOURCE_BOXART_LABEL, SHF_SOURCE_COUNT };
+ * in labels/, the box art, the screenshot in screenshots/): one of shf_words_source's lists. A cover made from a label
+ * scan is never cropped: it is made with shf_label_fit of the entry's fit. */
+enum { SHF_SOURCE_BOXART, SHF_SOURCE_LABEL, SHF_SOURCE_LABEL_BOXART, SHF_SOURCE_BOXART_LABEL, SHF_SOURCE_SHOT, SHF_SOURCE_COUNT = 15 };
+enum { SHF_PIC_NONE, SHF_PIC_BOXART, SHF_PIC_LABEL, SHF_PIC_SHOT };
+/* The k-th picture (from 0) of a source's list, SHF_PIC_NONE after the last. Pure. */
+int shf_source_pic(int source, int k);
 extern const char *const shf_words_fit[SHF_FIT_COUNT];
 extern const char *const shf_words_anchor[SHF_ANCHOR_COUNT];
 extern const char *const shf_words_ledge[SHF_LEDGE_COUNT];
@@ -74,7 +77,7 @@ extern const char *const shf_words_dir[SHF_DIR_COUNT];
 extern const char *const shf_words_ease[SHF_EASE_COUNT];
 extern const char *const shf_words_return[SHF_RETURN_COUNT];
 extern const char *const shf_words_open[SHF_OPEN_COUNT];
-extern const char *const shf_words_source[SHF_SOURCE_COUNT]; /* "boxart", "label", "label, boxart", "boxart, label" */
+extern const char *const shf_words_source[SHF_SOURCE_COUNT];
 /* A shelf.cover.source value ("label, boxart": the words with commas, spaces round them ignored): its SHF_SOURCE_*,
  * or -1. Pure. */
 int shf_source_of(const char *value);

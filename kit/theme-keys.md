@@ -31,7 +31,7 @@ Placeholders:
 | `theme.source` | theme | text |  |  | all | Where the theme comes from (a URL). |
 | `theme.credits.<N>` | theme | text |  |  | all | Credit lines, numbered from 1: fonts, art, the theme it is based on. |
 | `theme.description` | theme | text |  |  | all | A description of the theme; not shown on the device. |
-| `theme.uses` | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it. |
+| `theme.uses` | theme | word | none, labels, boxart | none | all | The scraped artwork the theme works best with: labels or boxart. Choosing the theme in Settings says so, and that the Scraper downloads it; for labels it names the screenshots for Arcade too when frame.ARCADE.source starts with screenshot. |
 
 ## Views
 
@@ -189,7 +189,7 @@ Placeholders:
 | `shelf.cover.max_aspect` | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width. |
 | `shelf.cover.border` | theme | whole number | 0..4 | 0 | shelf@1, flip | A border round bare covers, in border, in pixels. |
 | `shelf.cover.radius` | size | length | 52px, or a share of the screen's width | 0 | shelf@1, flip | Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size. |
-| `shelf.cover.source` | theme | other | label, boxart or both, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window: the label scan (Roms/<SYS>/labels), the box art, or both in order of preference. |
+| `shelf.cover.source` | theme | other | label, boxart and screenshot: one or more, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window, the first of these a game has: the label scan (Roms/<SYS>/labels), the box art, the screenshot (Roms/<SYS>/screenshots). |
 | `shelf.side.scale` | theme | decimal | 0.1..1 | 0.7 | shelf@1 | The side carts' size against the selected one. |
 | `shelf.side.opacity` | theme | opacity | 0..1 | 0.6 | shelf@1 | The side carts' opacity. |
 | `shelf.gap` | size | length | 52px, or a share of the screen's width | 0.025 | shelf@1 | Between carts. |
@@ -229,7 +229,7 @@ Placeholders:
 | `frame.<KEY>.overlay` | theme | path |  |  | shelf@1, flip | A picture of the frame's size drawn over the cover, untinted. |
 | `frame.<KEY>.tint` | theme | colour | rrggbb |  | shelf@1, flip | Tints the frame picture (mid grey takes the colour; highlights and shadows stay). |
 | `frame.<KEY>.mask` | theme | path |  |  | shelf@1, flip | A picture of the frame's size whose alpha is where the cover shows. |
-| `frame.<KEY>.source` | theme | other | label, boxart or both, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source. |
+| `frame.<KEY>.source` | theme | other | label, boxart and screenshot: one or more, in order of preference | _default's with _default's frame, else shelf.cover.source | shelf@1, flip | The key's own shelf.cover.source. |
 | `frame.<KEY>.label.radius` | theme | whole number | 0..255 | _default's with _default's frame, else shelf.cover.radius | shelf@1, flip | The label window's corner radius in the frame picture's pixels; at most half the cover window. |
 | `frame.<KEY>.label.text` | theme | other | auto, a colour rrggbb or a colour role (text, text_dim, background, panel, accent, selected_text) | auto | shelf@1, flip | The default label's text colour: auto (text or background, whichever reads better), rrggbb or a role. |
 | `frame.<KEY>.label.align` | theme | word | centre, left | _default's with _default's frame, else centre | shelf@1, flip | The default label's text alignment. |

@@ -166,6 +166,9 @@ Which pictures the screens look for, per system:
 - `row@1` and `artwork@1` warn for every system without its picture when there is no `_default` one, and for
   `_settings` without its own. The Shelf warns for every system with no frame (its own or `_default`'s), no shape
   and no natural fit: its covers are drawn bare.
+- A cover is the first picture of `shelf.cover.source` (or `frame.<KEY>.source`) the game has. An arcade game has no
+  box: its box art is a flyer. A cabinet drawn as Arcade's frame shows the game on its screen with
+  `frame.ARCADE.source = screenshot, boxart` and `frame.ARCADE.fit = contain` (upright games stand on black).
 - A Shelf of box art without frames: `shelf.cover.fit = natural`. Every cover keeps its shape inside the box
   `shelf.cover.max_aspect` x `shelf.cover.h` by `shelf.cover.h` (tall boxes as tall as it, wide ones as wide) and
   stands on the row's floor; `frame.<KEY>.shape` gives a system's default label (a game without a cover) its shape
@@ -314,5 +317,6 @@ says "Preparing...". A refused theme leaves the menu's own look on screen.
 - `theme.source`: where the theme can be found (a URL).
 - `theme.uses = labels` or `boxart` when the theme looks its best with that scraped artwork (the Shelf showing label
   scans, say): choosing the theme in Settings then says so, and that the Scraper downloads it. Leave it out otherwise.
+  With `labels` and a `frame.ARCADE.source` that starts with `screenshot`, it names the screenshots for Arcade too.
 - Use only pictures and fonts the user made or may share. Ask the user about the licence of each picture; do not
   guess. Console and game logos, box art, screenshots and photos of products usually belong to others.

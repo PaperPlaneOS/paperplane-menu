@@ -335,6 +335,27 @@ void test_shelfv_place(void)
 	CHECK_EQ(shf_source_of("cover"), -1);
 	CHECK_EQ(shf_source_of(""), -1);
 	CHECK_EQ(shf_source_of("label, boxart, label"), -1);
+	CHECK_EQ(shf_source_of("la bel"), -1);
+	CHECK_EQ(shf_source_of("labels"), -1);
+	CHECK_EQ(shf_source_of("screenshot"), SHF_SOURCE_SHOT);
+	const int shot = shf_source_of("screenshot,label , boxart");
+	CHECK(shot > SHF_SOURCE_SHOT);
+	CHECK_EQ(shf_source_pic(shot, 0), SHF_PIC_SHOT);
+	CHECK_EQ(shf_source_pic(shot, 1), SHF_PIC_LABEL);
+	CHECK_EQ(shf_source_pic(shot, 2), SHF_PIC_BOXART);
+	CHECK_EQ(shf_source_pic(shot, 3), SHF_PIC_NONE);
+	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_TOP, 262, 128, 1800000, 0, 0, 0, shot, f, sizeof f), 0);
+	CHECK_STR(f, "262x128-fill-top-screenshot-label-contain-centre-boxart");
+	/* Every list reads back as itself, and has a folder of its own. */
+	for (int i = 0; i < SHF_SOURCE_COUNT; i++) {
+		CHECK_EQ(shf_source_of(shf_words_source[i]), i);
+		CHECK_EQ(shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 9999, 9999, 1800000, 0xffffffffu, SHF_RADIUS_MAX, 1, i, f, sizeof f), 0);
+		for (int k = 0; k < i; k++) {
+			char g[128];
+			shf_cache_folder(SHF_FIT_FIT, SHF_ANCHOR_TOP, 9999, 9999, 1800000, 0xffffffffu, SHF_RADIUS_MAX, 1, k, g, sizeof g);
+			CHECK(strcmp(f, g) != 0);
+		}
+	}
 	CHECK_EQ(shf_fnv1a((const uint8_t *)"a", 1), 0xe40c292cu); /* FNV-1a's published value for "a" */
 	CHECK_EQ(shf_cache_folder(SHF_FIT_FILL, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, 10), -1);
 	CHECK_EQ(shf_cache_folder(7, SHF_ANCHOR_CENTRE, 259, 146, 1800000, 0, 0, 0, SHF_SOURCE_BOXART, f, sizeof f), -1);

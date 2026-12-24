@@ -2050,6 +2050,8 @@ static void shelf_theme(struct run *r)
 		if (q->ret < 0) q->ret = via_default ? sh->key[kdef].ret : sh->ret;
 		q->source = source_of(r, TK_FRAME_SOURCE, name);
 		if (q->source < 0) q->source = via_default ? sh->key[kdef].source : sh->source;
+		if (r->uses == THM_USES_LABELS && !strcmp(name, "ARCADE") && shf_source_pic(q->source, 0) == SHF_PIC_SHOT)
+			r->uses = THM_USES_LABELS_ARCADE;
 		/* Flip's: its own, else _default's with _default's frame, else the defaults (no thickness, a flat edge in the
 		 * edge's colour, no mirror, a tenth of the face shown, no recess). */
 		const struct shelf_key *dk = via_default ? &sh->key[kdef] : NULL;

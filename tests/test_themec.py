@@ -921,11 +921,13 @@ class Converter(unittest.TestCase):
         its frame (a bad value warned and that fallback used), the theme's for shaped systems and folders."""
         code, report, out = self.case("shelf-source")
         self.assertEqual(code, 0, report)
-        self.assertIn("frame.N64.source = cover: label, boxart or both, in order of preference", report)
-        v, e = shelf(read_pack(os.path.join(out, "640x480.pack"))["shelf"])
+        self.assertIn("frame.N64.source = cover: label, boxart and screenshot: one or more, in order of preference", report)
+        items = read_pack(os.path.join(out, "640x480.pack"))
+        v, e = shelf(items["shelf"])
         self.assertEqual(v["SHF_SOURCE"], 2)  # label, boxart
-        self.assertEqual({k: e[k]["SOURCE"] for k in ("GBA", "GB", "N64", "PS", "_default", "_folder")},
-                         {"GBA": 0, "GB": 1, "N64": 1, "PS": 2, "_default": 1, "_folder": 2})
+        self.assertEqual({k: e[k]["SOURCE"] for k in ("GBA", "GB", "N64", "PS", "ARCADE", "_default", "_folder")},
+                         {"GBA": 0, "GB": 1, "N64": 1, "PS": 2, "ARCADE": 5, "_default": 1, "_folder": 2})
+        self.assertEqual(values(items["values"])[0]["THM_USES"], 3)  # labels, and Arcade's source starts with screenshot
 
     def test_shelf_tint(self):
         """frame.<KEY>.tint: the overlay blend over the frame picture (mid grey takes the tint, white and black stay);
@@ -1082,6 +1084,30 @@ class Converter(unittest.TestCase):
                     self.assertEqual((e[k]["frame"], e[k]["FIT"]), (k, 0), k)
                     self.assertIn(f"frame/{k}/sel", items)
             self.assertEqual((e["PSP"]["frame"], e["PSP"]["FLAGS"] & 16), ("PSP", 16))  # the UMD keeps its shell and mask
+
+    def test_cart_arcade_block(self):
+        """Cart's commented arcade block, put in with other carts' pictures under its file names: Arcade's covers come from
+        screenshots, whole, it grows at a launch, and the theme's message names the screenshots."""
+        cart, d, out = (os.path.join(ROOT, "themes", "cart"), os.path.join(self.tmp, "cart-arcade"),
+                        os.path.join(self.tmp, "cart-arcade-out"))
+        shutil.copytree(cart, d)
+        for src, dst in (("psp", "arcade"), ("psp_overlay", "arcade_overlay"), ("md", "neogeo")):
+            shutil.copyfile(os.path.join(cart, "frames", src + ".png"), os.path.join(d, "frames", dst + ".png"))
+        with open(os.path.join(d, "theme.txt")) as fh:
+            text = fh.read()
+        block = re.search(r"^# -- arcade\n(.*?)^# -- end of arcade$", text, re.S | re.M)
+        self.assertIsNotNone(block)
+        lines = re.sub(r"^# ", "", block.group(1), flags=re.M).replace("X Y W H", "21 21 160 120").replace("RRGGBB", "2a2a2c")
+        with open(os.path.join(d, "theme.txt"), "w") as fh:
+            fh.write(text.replace(block.group(1), lines))
+        code, report, _err = convert(d, out, sizes=["720x480"])
+        self.assertEqual(code, 0, report)
+        self.assertNotRegex(report, r"warning: .*(ARCADE|NEOGEO)\.(?!png)")
+        items = read_pack(os.path.join(out, "720x480.pack"))
+        _v, e = shelf(items["shelf"])
+        self.assertEqual({k: (e[k]["frame"], e[k]["SOURCE"], e[k]["FIT"]) for k in ("ARCADE", "NEOGEO")},
+                         {"ARCADE": ("ARCADE", 5, 3), "NEOGEO": ("NEOGEO", 2, 0)})
+        self.assertEqual(values(items["values"])[0]["THM_USES"], 3)
 
     def test_no_shelf_item_without_the_shelf(self):
         """Shelf keys in a list-preview theme: taken without a warning, but no "shelf" item and no Shelf pictures."""

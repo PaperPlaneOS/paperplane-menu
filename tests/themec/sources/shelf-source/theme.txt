@@ -2,6 +2,7 @@
 format = 2
 theme.author = PaperPlane tests
 theme.licence = MIT
+theme.uses = labels
 view.games = shelf
 shelf.cover.source = label, boxart
 frame.GBA.picture = art/cart.png
@@ -12,4 +13,5 @@ frame._default.cover = 10 30 80 90
 frame._default.source = label
 frame.PS.shape = 1:1
 frame.N64.source = cover
+frame.ARCADE.source = screenshot,boxart
 shelf.frame.w = 100px

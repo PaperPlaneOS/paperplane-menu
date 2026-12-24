@@ -123,9 +123,10 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "Credit lines, numbered from 1: fonts, art, the theme it is based on.") \
 	K(THEME_DESCRIPTION, .key = "theme.description", .group = TG_INFO, .kind = TK_THEME, .type = TT_TEXT, .def = -1, .views = TV_ALL, \
 	  .meaning = "A description of the theme; not shown on the device.") \
-	K(THEME_USES, .key = "theme.uses", .group = TG_INFO, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_uses, THM_USES_COUNT), \
+	K(THEME_USES, .key = "theme.uses", .group = TG_INFO, .kind = TK_THEME, .type = TT_WORD, TK_WORDS(thm_words_uses, THM_USES_WORDS), \
 	  .def = THM_USES_NONE, .views = TV_ALL, .meaning = "The scraped artwork the theme works best with: labels or boxart. " \
-	  "Choosing the theme in Settings says so, and that the Scraper downloads it.") \
+	  "Choosing the theme in Settings says so, and that the Scraper downloads it; for labels it names the screenshots for Arcade " \
+	  "too when frame.ARCADE.source starts with screenshot.") \
 	/* ---- views ---- */ \
 	K(VIEW_HOME, .key = "view.home", .group = TG_VIEWS, .kind = TK_THEME, .type = TT_VIEW, TK_WORDS(thm_home_views, HV_COUNT), \
 	  .def = HV_LIST, .views = TV_ALL, .meaning = "The systems page: list@1, grid@1, artwork@1 or row@1.") \
@@ -361,8 +362,9 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .views = TV_SHELVES, .meaning = "Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size.") \
 	K(SHELF_COVER_SOURCE, .key = "shelf.cover.source", .group = TG_SHELF, .kind = TK_THEME, .type = TT_OTHER, \
 	  TK_WORDS(shf_words_source, SHF_SOURCE_COUNT), .def = SHF_SOURCE_BOXART, .views = TV_SHELVES, \
-	  .what = "label, boxart or both, in order of preference", \
-	  .meaning = "Which picture goes in the cover window: the label scan (Roms/<SYS>/labels), the box art, or both in order of preference.") \
+	  .what = "label, boxart and screenshot: one or more, in order of preference", \
+	  .meaning = "Which picture goes in the cover window, the first of these a game has: the label scan (Roms/<SYS>/labels), the box " \
+	  "art, the screenshot (Roms/<SYS>/screenshots).") \
 	K(SHELF_SIDE_SCALE, .key = "shelf.side.scale", .group = TG_SHELF, .kind = TK_THEME, .type = TT_DECIMAL, .lo = THM_MILLION / 10, \
 	  .hi = THM_MILLION, .def = 700000, .views = TV_SHELF, .what = "a scale 0.1..1", .meaning = "The side carts' size against the selected one.") \
 	K(SHELF_SIDE_OPACITY, .key = "shelf.side.opacity", .group = TG_SHELF, .kind = TK_THEME, .type = TT_OPACITY, .def = 600000, \
@@ -440,7 +442,7 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	  .meaning = "A picture of the frame's size whose alpha is where the cover shows.") \
 	K(FRAME_SOURCE, .key = "frame.<KEY>.source", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_OTHER, \
 	  TK_WORDS(shf_words_source, SHF_SOURCE_COUNT), TK_FRAME_DEF("shelf.cover.source"), .views = TV_SHELVES, \
-	  .what = "label, boxart or both, in order of preference", .meaning = "The key's own shelf.cover.source.") \
+	  .what = "label, boxart and screenshot: one or more, in order of preference", .meaning = "The key's own shelf.cover.source.") \
 	K(FRAME_LABEL_RADIUS, .key = "frame.<KEY>.label.radius", .group = TG_FRAMES, .kind = TK_THEME, .type = TT_WHOLE, .lo = 0, \
 	  .hi = SHF_RADIUS_MAX, TK_FRAME_DEF("shelf.cover.radius"), .views = TV_SHELVES, \
 	  .meaning = "The label window's corner radius in the frame picture's pixels; at most half the cover window.") \

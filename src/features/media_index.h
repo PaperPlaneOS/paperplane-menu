@@ -10,7 +10,7 @@
  *   label:   labels/<game>.png, labels/<game>.jpg, labels/<game>.jpeg (the cartridge's or disc's label scan, a
  *            theme's Shelf's other cover picture: shelfv.h SHF_SOURCE_*)
  *   shot:    screenshots/<game>.png, screenshots/<game>.jpg, screenshots/<game>.jpeg (the scraper's, scraper.h;
- *            indexed for the views that will show it, not drawn yet)
+ *            a Shelf's cover picture too)
  * (common conventions, all in the game's own folder). In the Ports folder (MD_PORT_DIRS), a script none of
  * these has a picture for gets its port's own (port_art.h). */
 #ifndef PP_MEDIA_INDEX_H

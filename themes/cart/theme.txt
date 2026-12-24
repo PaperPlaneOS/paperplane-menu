@@ -201,6 +201,24 @@ frame._default.tint = 8a8a8e
 frame._folder.picture = frames/folder.png
 frame._folder.cover = 43 105 293 166
 frame._folder.tint = a0825a
+# Arcade as a cabinet with the game's screenshot on its screen, and Neo Geo's own cartridge: once their pictures are in
+# frames/, take out the "# " below and fill in each cover rectangle (the screen, the label recess) and the tint.
+# Choosing the theme then names Arcade's screenshots too.
+# -- arcade
+# icon.ARCADE = art/icons/ARCADE.png
+# icon.NEOGEO = art/icons/NEOGEO.png
+# frame.ARCADE.picture = frames/arcade.png
+# frame.ARCADE.cover = X Y W H
+# frame.ARCADE.overlay = frames/arcade_overlay.png
+# frame.ARCADE.source = screenshot, boxart
+# frame.ARCADE.fit = contain
+# frame.ARCADE.flip.depth = 0.5
+# frame.ARCADE.launch = zoom
+# frame.ARCADE.return = none
+# frame.NEOGEO.picture = frames/neogeo.png
+# frame.NEOGEO.cover = X Y W H
+# frame.NEOGEO.tint = RRGGBB
+# -- end of arcade
 # PICO-8 has no cart of its own: its games' cart pictures (160x205) are drawn as they are.
 frame.PICO8.shape = 32:41
 
