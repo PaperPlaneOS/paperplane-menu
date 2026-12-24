@@ -280,9 +280,10 @@ class TestOffline(Base):
 
     def test_a_game_opened_once_plays_offline(self):
         self.play_online()
+        n = 3 + 5  # its calls, and the set's pictures, which come by themselves
+        self.wait(lambda: len(self.server.requests()) == n)
         self.net(False)
         self.serve()
-        n = len(self.server.requests())
         status, r = self.ask(r="login2")
         self.assertEqual((status, r["Success"], r["User"], r["Token"], r["Score"]), (200, True, USER, TOKEN, 120))
         status, r = self.ask(r="achievementsets", m=HASH)
