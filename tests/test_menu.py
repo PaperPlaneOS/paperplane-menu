@@ -3726,7 +3726,7 @@ class TestGamesCard(Base):
 
     def test_a_fat_card_not_unmounted_is_repaired_first(self):
         self.insert(fs="fat32", dirty=True)
-        out = self.go("waitlog settings_loaded\nwaitlines " + os.path.join(self.run_dir, "repairs") + " 1\nsleep 400\n"
+        out = self.go(f"waitlog settings_loaded\nwaitlines 1 {self.run_dir}/repairs\nsleep 400\n"
                       "snap checking\n" + change(os.path.join(self.tmp, "repaired"), [(os.path.join(self.run_dir, "repaired"), "")])
                       + self.AFTER + "snap home\nquit\n")
         with open(os.path.join(self.run_dir, "repairs")) as fh:
@@ -3947,6 +3947,32 @@ class TestGamesCardChanges(CardSlot, Base):
     def test_recent_games_closes_with_the_card(self):
         out = self.go(self.PLAY + "press F\nwaitswitcher\n" + self.pull(self.A) + self.SETTLED, serial=self.A)
         self.assertIn("switcher_close why=card", out)
+
+    def test_without_menu_controls(self):
+        """Show menu controls Off, a list of choices open: Checking card... with no footer, then the list as it was; the
+        card's news over the last rows as in the footer, until a key."""
+        foot = 508 * 720 * 4  # 720x540
+        go_on = os.path.join(self.tmp, "go-on")
+        began = os.path.join(self.tmp, "began")
+        exec_cache.install(self.repair, f"#!/bin/sh\necho >{shlex.quote(began)}\n"
+                                        f"while [ ! -e {shlex.quote(go_on)} ]; do sleep 0.05; done\n")
+        news = {}
+        for on in ("on", "off"):
+            settings_file(self.games, f"theme=hangar-list\nmenu_controls={on}\n")
+            self.go("press START\npress R1\npress DOWN\npress A\nsnap list\n" + self.put(self.A, dirty=True) + f"waitlines 1 {began}\n"
+                    f"sleep 400\nsnap checking\nrun touch {go_on}\n" + self.SETTLED + "snap list-after\npress B\nsnap row\n" + self.pull(self.A) +
+                    self.SETTLED + "snap news\npress DOWN\npress UP\nsnap row-after\n")
+            news[on] = self.pixels("news")[foot:]
+            self.assertEqual(self.pixels("list"), self.pixels("list-after"))
+            self.assertEqual(self.pixels("row"), self.pixels("row-after"))
+            os.remove(go_on)
+            os.remove(began)
+        self.assertEqual(news["on"], news["off"])
+        self.assertEqual(self.pixels("news")[:foot], self.pixels("row")[:foot])
+        px = self.pixels("checking")
+        self.assertEqual(len({px[i:i + 4] for i in range(foot, len(px), 4)}), 1, "no footer bar")
+        self.keep("checking", "games-card-checking-no-controls")
+        self.keep("news", "games-card-removed-no-controls")
 
     # ---- in a game
 
