@@ -8,7 +8,7 @@ output is copied into out/ (an APFS clone), built first when the cache lacks it,
 in PaperPlane's locks/ says:
   --platform rk3326  out/retroarch/retroarch and out/cores/*.so (the A10 Mini V4 and the R36S; the default)
   --platform h700    out/h700-retroarch/retroarch and out/h700-cores/*.so (every H700 handheld)
-with a core's files for RetroArch's system folder (SYSTEM_FILES: PPSSPP's) in out/system-files or out/h700-system-files,
+with a core's files for the image's system folder (SYSTEM_FILES) in out/system-files or out/h700-system-files,
 and a system's standalone emulator (STANDALONE: PPSSPP's, PaperPlane's ppsspp-standalone) in out/standalone or
 out/h700-standalone.
 The cores are those of the chip's systems (src/core/systems.h). Environment: PAPERPLANE_BASE (default ../paperplane),
@@ -51,9 +51,11 @@ CORE_LIBRARY_NAME = {"gpsp_libretro.so": "gpSP", "gambatte_libretro.so": "Gambat
                      "fbneo_libretro.so": "FinalBurn Neo", "stella_libretro.so": "Stella", "handy_libretro.so": "Handy",
                      "parallel_n64_libretro.so": "ParaLLEl N64", "flycastvl_libretro.so": "Flycast",
                      "ppsspp_libretro.so": "PPSSPP"}
-# A core's files for RetroArch's system folder, from its package: the archive, staged into the chip's SYSTEM_OUT, whose
-# files the packer puts under system/ (/frontend/paperplane/system on the image; the menu's systems.c pp_system_dir).
-SYSTEM_FILES = {"ppsspp_libretro.so": "ppsspp-system.tar"}
+# A core's files for the image's system folder, from its package: the archive, staged into the chip's SYSTEM_OUT, whose
+# files the packer puts under system/ (/frontend/paperplane/system on the image). FinalBurn Neo's: its sets' names and
+# high score file (the menu's setnames.c, main.c hiscore_file); PPSSPP's: RetroArch's system folder for PSP (systems.c
+# pp_system_dir).
+SYSTEM_FILES = {"fbneo_libretro.so": "fbneo-system.tar", "ppsspp_libretro.so": "ppsspp-system.tar"}
 SYSTEM_OUT = {"rk3326": "out/system-files", "h700": "out/h700-system-files"}
 # A system's standalone emulator, by the core of that system: its package and its archive, staged into the chip's
 # STANDALONE_OUT, whose files the packer puts under its folder (ppsspp-standalone/: /frontend/paperplane/ppsspp-standalone

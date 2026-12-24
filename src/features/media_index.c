@@ -187,10 +187,10 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		const struct pp_item *it = &l->items[i];
 		if (it->is_dir) continue;
 		const char *name = l->pool + it->off;
-		const struct cand *a = find(&lists[0], name, it->shown);
-		const struct cand *v = find(&lists[1], name, it->shown);
-		const struct cand *b = find(&lists[2], name, it->shown);
-		const struct cand *sh = find(&lists[3], name, it->shown);
+		const struct cand *a = find(&lists[0], name, it->stem);
+		const struct cand *v = find(&lists[1], name, it->stem);
+		const struct cand *b = find(&lists[2], name, it->stem);
+		const struct cand *sh = find(&lists[3], name, it->stem);
 		if (a) { out->art[i] = a->rel + 1; out->n_art++; }
 		if (v) { out->video[i] = v->rel + 1; out->n_video++; }
 		if (b) { out->label[i] = b->rel + 1; out->n_label++; }

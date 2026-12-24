@@ -149,6 +149,31 @@ start. Sets, badges and waiting unlocks are kept in `PaperPlane/achievements/` o
 Wi-Fi is back, in a game or in the menu. In Hardcore mode every game starts fresh: no saved state is loaded.
 An unlock the server refuses five times is no longer sent and stays there as `refused-<number>.txt`.
 
+## Systems
+
+`src/core/systems.h` lists the systems in their order on screen, and `src/core/systems.c` has a row for each: its
+folder under `Roms/`, title, core, file extensions, the core options it needs and its flags. The home screen, the
+folders on GAMES, the cores in an image and the tests follow that list. At most 32 systems (`PP_MAX_SYSTEMS`).
+
+To add a system:
+
+1. Its core: a package in PaperPlane (`packages/libretro-*`), with its lock and licence texts, and its line in
+   `scripts/stage_packages.py` (`CORES`, `CORE_LIBRARY_NAME`). A core for non-commercial use only is also named in
+   `NONCOMMERCIAL_CORES` (`scripts/make_frontend.py`).
+2. Its place in the list and its row.
+3. Its icon: a shape in `art/icons/icons.py`, which writes `src/features/icons_data.h`.
+4. Its ScreenScraper number in `src/scrape/ss_ident.c`; without one the Scraper leaves the system out.
+5. Its ES-DE name in `tools/themec/keys.h`, then `python3 -I scripts/gen_theme_docs.py`. The built-in themes and
+   `kit/examples/full` get its pictures or fall back to their `_default` ones.
+6. Its lines in `frontend/templates/games-readme.txt.in`, and `THIRD_PARTY.md`.
+7. The tests that name every system: `tests/tourlib.py`, `tests/test_menu.py`, `tests/make_test_roms.py`,
+   `tests/smoke_cores.sh`; then the layout references ([testing.md](testing.md#layout-references)).
+
+An arcade game's file is named after its set (`sf2.zip`), and its core finds it by that name only. Arcade and Neo Geo
+show the game's name instead, from the list that comes with the core (`src/core/setnames.h`, `PP_EXT_SETS` in their
+extensions): the lists are sorted by it, a zip whose name the core does not know is left out, and pictures, saves and
+states keep the file's name. The core's `hiscore.dat` is copied into `Bios/fbneo/` at the first launch.
+
 ## Launching a game
 
 A on a game returns `ACT_LAUNCH` with a `struct pp_launch_req` (the file, its system and its title); Y returns

@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "listing.h"
+#include "setnames.h"
 
 #define MAX_ITEMS 200000u
 
@@ -83,6 +84,13 @@ int pp_name_cmp(const char *a, const char *b)
 	}
 }
 
+int pp_exts_sets(const char *const *exts)
+{
+	for (; exts && *exts; exts++)
+		if (!strcmp(*exts, PP_EXT_SETS)) return 1;
+	return 0;
+}
+
 /* qsort takes no context argument, and qsort_r is not in every libc the menu is built with. Only the worker sorts. */
 static _Thread_local const char *t_pool;
 
@@ -90,6 +98,7 @@ static int item_cmp(const void *pa, const void *pb)
 {
 	const struct pp_item *a = pa, *b = pb;
 	if (a->is_dir != b->is_dir) return a->is_dir ? -1 : 1;
+	if (a->place != b->place) return a->place < b->place ? -1 : 1;
 	return pp_name_cmp(t_pool + a->off, t_pool + b->off);
 }
 
@@ -116,6 +125,7 @@ int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *ou
 	struct dirent *e;
 	unsigned seen = 0;
 	int ports = exts && exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS);
+	int sets = pp_exts_sets(exts) && pp_set_names();
 	while ((e = readdir(d))) {
 		if ((++seen & 0xFF) == 0 && pause_check) pause_check();
 		int is_dir = entry_is_dir(d, e);
@@ -127,25 +137,36 @@ int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *ou
 		if (!is_dir && (e->d_name[0] | 0x20) == 'g' && !strcasecmp(e->d_name, "gamelist.xml")) l.gamelist = 1;
 		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
 		if (l.count >= MAX_ITEMS) break;
-		size_t len = strlen(e->d_name);
+		size_t len = strlen(e->d_name), stem = is_dir ? len : pp_name_shown(e->d_name), named = 0;
+		uint32_t place = 0;
+		const char *name = sets && !is_dir ? pp_set_name(e->d_name, stem, &named, &place) : NULL;
+		if (sets && !is_dir && !name) continue;
 		if (l.count == item_cap) {
 			item_cap *= 2;
 			void *n = realloc(l.items, item_cap * sizeof *l.items);
 			if (!n) goto oom;
 			l.items = n;
 		}
-		if (pool_used + len + 1 > pool_cap) {
-			while (pool_used + len + 1 > pool_cap) pool_cap *= 2;
+		const size_t need = len + 1 + (name ? named + 1 : 0);
+		if (pool_used + need > pool_cap) {
+			while (pool_used + need > pool_cap) pool_cap *= 2;
 			void *n = realloc(l.pool, pool_cap);
 			if (!n) goto oom;
 			l.pool = n;
 		}
 		memcpy(l.pool + pool_used, e->d_name, len + 1);
 		struct pp_item *it = &l.items[l.count++];
-		it->off = (uint32_t)pool_used;
+		it->off = it->name = (uint32_t)pool_used;
 		it->is_dir = (uint32_t)is_dir;
-		it->shown = (uint32_t)(is_dir ? len : pp_name_shown(l.pool + pool_used));
-		pool_used += len + 1;
+		it->stem = it->shown = (uint32_t)stem;
+		it->place = place;
+		if (name) {
+			it->name = (uint32_t)(pool_used + len + 1);
+			it->shown = (uint32_t)named;
+			memcpy(l.pool + it->name, name, named);
+			l.pool[it->name + named] = 0;
+		}
+		pool_used += need;
 		if (progress && (l.count & 0xFF) == 0) atomic_store(progress, (unsigned)l.count);
 	}
 	closedir(d);
@@ -168,7 +189,9 @@ int pp_dir_has_visible(const char *path, const char *const *exts)
 	if (!d) return -1;
 	struct dirent *e;
 	int found = 0;
+	const int sets = pp_exts_sets(exts);
 	while (!found && (e = readdir(d))) {
+		if (sets && !strncmp(e->d_name, "neogeo.", 7)) continue; /* the BIOS beside no game */
 		found = pp_name_visible(e->d_name, entry_is_dir(d, e), exts);
 	}
 	closedir(d);
@@ -185,13 +208,19 @@ static int count_in(char *path, size_t len, size_t cap, const char *const *exts,
 	if (!d) return -1;
 	(*folders)++;
 	struct dirent *e;
+	const int sets = pp_exts_sets(exts) && pp_set_names();
 	unsigned seen = 0;
 	int rc = 0;
 	while ((e = readdir(d))) {
 		if ((++seen & 0x3F) == 0 && stop && stop()) { rc = 1; break; }
 		int is_dir = entry_is_dir(d, e);
 		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
-		if (!is_dir) { (*games)++; continue; }
+		if (!is_dir) {
+			size_t shown;
+			uint32_t place;
+			if (!sets || pp_set_name(e->d_name, pp_name_shown(e->d_name), &shown, &place)) (*games)++;
+			continue;
+		}
 		size_t n = strlen(e->d_name);
 		if (len + 1 + n + 1 > cap) continue; /* a path longer than any list opens */
 		path[len] = '/';

@@ -109,7 +109,7 @@ class TestFolder(unittest.TestCase):
         rest = s["files"][7 + len(CORES):]
         # RetroArch's assets, then the built-in themes' folders with their packs and licences, the converter's layout strings
         # (themes/strings.txt, for themes built on the device) after the note naming the
-        # non-commercial parts, then PPSSPP's files for RetroArch's system folder (PaperPlane's ppsspp-system.tar), then
+        # non-commercial parts, then FinalBurn Neo's and PPSSPP's files for the system folder (PaperPlane's packages), then
         # standalone PPSSPP (PaperPlane's ppsspp-standalone.tar, src/features/psp_sa.h).
         shaders = [f for f in rest if f.startswith("shaders/")]
         presets = [f for f in rest if f.endswith(".glslp") and not f.startswith("shaders/")]
@@ -117,6 +117,7 @@ class TestFolder(unittest.TestCase):
         themes = [f for f in rest if f.startswith(("themes/cart/", "themes/art-book-next/", "themes/pixel/"))]
         self.assertEqual(themes, [f for t in ("cart", "art-book-next", "pixel") for f in themes if f.startswith(f"themes/{t}/")])
         system = [f for f in rest if f.startswith("system/PPSSPP/")]
+        arcade = ["system/fbneo/hiscore.dat", "system/fbneo/names.txt"]
         standalone = [f for f in rest if f.startswith("ppsspp-standalone/")]
         # The Chinese glyphs and their licence (src/core/cjk.h), then each cell font and its licence (src/core/cellfont.h),
         # after the assets. The theme picker's previews at the RG
@@ -130,7 +131,7 @@ class TestFolder(unittest.TestCase):
         self.assertTrue(shaders and presets and assets and themes and system and standalone and
                         rest == shaders + assets + fonts + themes + presets +
                         ["NONCOMMERCIAL.txt", "themes/strings.txt", "theme-previews/720x480.pack", "lang/es.mo",
-                         "lang/pt.mo", "lang/zh.mo"] + system + standalone,
+                         "lang/pt.mo", "lang/zh.mo"] + arcade + system + standalone,
                         rest[:3])
         for f in ("PPSSPPSDL", "LICENSE.TXT", "LICENSE-SDL3.txt", "LICENSE-nanosvg.txt", "assets/font_atlas.zim",
                   "assets/ui_images/images.svg", "assets/shaders/fxaa.fsh"):
@@ -306,7 +307,7 @@ class TestFolder(unittest.TestCase):
                 with zipfile.ZipFile(os.path.join(tmp, name, "release", cfg["zip"])) as z:
                     notes[name] = z.read("NONCOMMERCIAL.txt").decode() if "NONCOMMERCIAL.txt" in z.namelist() else None
             gone = {"cores/" + n for n in mf.NONCOMMERCIAL_CORES} | {"NONCOMMERCIAL.txt"} | set(
-                mf.core_presets(mf.NONCOMMERCIAL_CORES))
+                mf.core_presets(mf.NONCOMMERCIAL_CORES)) | {"system/fbneo/hiscore.dat", "system/fbneo/names.txt"}
             self.assertTrue(gone <= set(spec["with"]["files"]))
             self.assertEqual(spec["without"]["files"],
                              [f for f in spec["with"]["files"] if f not in gone and
@@ -958,23 +959,24 @@ class TestRetroArchFromPaperPlane(unittest.TestCase):
             self.skipTest("set PAPERPLANE_BASE to a PaperPlane checkout")
         for chip in ("rk3326", "h700"):
             want = sp.wanted(chip)
-            # RetroArch, the cores, then the files for RetroArch's system folder (PPSSPP's) from the same packages, then
-            # standalone PPSSPP (its own package).
-            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip) + ["ppsspp-system.tar",
-                                                                                       "ppsspp-standalone.tar"])
+            # RetroArch, the cores, then the files for the system folder from the same packages, then standalone PPSSPP
+            # (its own package).
+            self.assertEqual([w[2] for w in want], ["retroarch"] + sp.cores_of(chip) +
+                             ["fbneo-system.tar", "ppsspp-system.tar", "ppsspp-standalone.tar"])
+            self.assertEqual(want[-3][1], f"libretro-fbneo:{chip}")
             self.assertEqual(want[-2][1], f"libretro-ppsspp:{chip}")
             self.assertEqual(want[-1][1], f"ppsspp-standalone:{chip}")
             for _rel, target, output in want:
                 name = target.split(":")[0]
                 with open(os.path.join(BASE, "packages", name, "package.json")) as fh:
                     recipe = json.load(fh)
-                self.assertEqual(recipe["build"]["outputs"],
-                                 ["ppsspp_libretro.so", "ppsspp-system.tar"] if name == "libretro-ppsspp" else [output],
-                                 target)
+                both = {"libretro-ppsspp": ["ppsspp_libretro.so", "ppsspp-system.tar"],
+                        "libretro-fbneo": ["fbneo_libretro.so", "fbneo-system.tar"]}
+                self.assertEqual(recipe["build"]["outputs"], both.get(name, [output]), target)
                 self.assertEqual(sorted(recipe["build"]["chips"]), ["h700", "rk3326"], target)
             pins = sp.pins(chip)
             self.assertEqual(sorted(pins), sorted(["retroarch"] + ["cores/" + c for c in sp.cores_of(chip)]
-                                                  + ["system-files/ppsspp-system.tar",
+                                                  + ["system-files/fbneo-system.tar", "system-files/ppsspp-system.tar",
                                                      "standalone/ppsspp-standalone.tar"]))
             self.assertTrue(set(sp.sources(chip)) >= {"retroarch", "gpsp", "picodrive_libchdr", "sdl3", "ppsspp_nanosvg"})
 

@@ -7,7 +7,8 @@
  * line: game=<the game's path, as launched>, system=<its system's folder under Roms/>, state=<the auto state's path>
  * or none (hardcore, a core without states: the game starts fresh), frame=<the frame file's name in this folder> or
  * none, emulator=standalone for a state standalone PPSSPP wrote (psp_sa.h; no line: RetroArch's), states=no for a game
- * whose core cannot save one, played_at=<the clock's seconds at its exit>. Written whole: a .tmp, synced, renamed. */
+ * whose core cannot save one, title=<the name the lists show> where that is not the file's (listing.h PP_EXT_SETS),
+ * played_at=<the clock's seconds at its exit>. Written whole: a .tmp, synced, renamed. */
 #ifndef PP_RECENT_H
 #define PP_RECENT_H
 
@@ -23,6 +24,7 @@ struct pp_recent_entry {
 	char state[4096]; /* "" for none */
 	char frame[40];   /* "" for none */
 	int standalone;   /* the state is standalone PPSSPP's (psp_sa.h): A resumes it there */
+	char title[256];  /* "" for the file's name */
 	int no_states;    /* its core cannot save states: leaving it always loses what is not saved in the game */
 	long long played_at;
 };

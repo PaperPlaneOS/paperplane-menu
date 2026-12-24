@@ -114,7 +114,7 @@ int pp_saver_game(struct pp_launch_req *out)
 	int n = snprintf(out->rom, sizeof out->rom, "%s/%s", g_dir->path, name);
 	if (n <= 0 || (size_t)n >= sizeof out->rom) return -1;
 	out->sys = g_dir->sys;
-	snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, name);
+	snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, g_dir->list.pool + it->name);
 	return 0;
 }
 
@@ -147,7 +147,7 @@ static void draw_band(void)
 	}
 	if (!g_dir || !ready(g_dir) || g_index < 0 || (size_t)g_index >= g_dir->list.count) return;
 	const struct pp_item *it = &g_dir->list.items[g_index];
-	const char *name = g_dir->list.pool + it->off, *sys = g_dir->sys->title;
+	const char *name = g_dir->list.pool + it->name, *sys = g_dir->sys->title;
 	const int ty = y0 + pp_layout.foot_text_y, cols = pp_layout.foot_cols;
 	int sys_cols = (int)pp_text_cols(sys);
 	if (sys_cols > cols / 2) sys_cols = cols / 2;

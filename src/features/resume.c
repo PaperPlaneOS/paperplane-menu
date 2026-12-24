@@ -16,9 +16,10 @@ int pp_resume_format(const struct pp_resume *r, char *out, size_t len)
 {
 	int n = snprintf(out, len,
 		"version=1\nsystem=%s\nrom=%s\nrom_size=%lld\nrom_mtime=%lld\ncore=%s\ncore_size=%lld\ncore_id=%s\n"
-		"state=%s\nstate_size=%lld\nwhy=%s\nsaved_at=%lld\n",
+		"state=%s\nstate_size=%lld\nwhy=%s\nsaved_at=%lld\n%s%s%s",
 		r->system, r->rom, r->rom_size, r->rom_mtime, r->core, r->core_size, r->core_id,
-		r->has_state ? "game.state" : "none", r->has_state ? r->state_size : 0LL, r->why, r->saved_at);
+		r->has_state ? "game.state" : "none", r->has_state ? r->state_size : 0LL, r->why, r->saved_at,
+		r->title[0] ? "title=" : "", r->title, r->title[0] ? "\n" : "");
 	return n < 0 || (size_t)n >= len ? -1 : n;
 }
 
@@ -41,14 +42,14 @@ static int text(const char *v, char *out, size_t len)
 	return 0;
 }
 
-/* Every key, once each: a bit per key. */
+/* Every key, once each but for the title: a bit per key. */
 enum { K_VERSION, K_SYSTEM, K_ROM, K_ROM_SIZE, K_ROM_MTIME, K_CORE, K_CORE_SIZE, K_CORE_ID, K_STATE, K_STATE_SIZE,
-       K_WHY, K_SAVED_AT, K_ALL };
+       K_WHY, K_SAVED_AT, K_NEEDED, K_TITLE = K_NEEDED, K_ALL };
 
 int pp_resume_parse(struct pp_resume *r, const char *t, size_t len)
 {
 	static const char *const keys[K_ALL] = { "version", "system", "rom", "rom_size", "rom_mtime", "core", "core_size",
-	                                         "core_id", "state", "state_size", "why", "saved_at" };
+	                                         "core_id", "state", "state_size", "why", "saved_at", "title" };
 	char line[4200];
 	unsigned seen = 0;
 	long long v;
@@ -93,10 +94,11 @@ int pp_resume_parse(struct pp_resume *r, const char *t, size_t len)
 		case K_STATE_SIZE: bad = num(val, &r->state_size) || r->state_size < 0; break;
 		case K_WHY: bad = text(val, r->why, sizeof r->why); break;
 		case K_SAVED_AT: bad = num(val, &r->saved_at); break;
+		case K_TITLE: bad = text(val, r->title, sizeof r->title); break;
 		}
 		if (bad) return -1;
 	}
-	if (seen != (1u << K_ALL) - 1) return -1;
+	if ((seen & ((1u << K_NEEDED) - 1)) != (1u << K_NEEDED) - 1) return -1;
 	if (r->has_state && r->state_size <= 0) return -1;
 	return 0;
 }

@@ -57,6 +57,13 @@ void test_resume(void)
 	CHECK(strstr(buf, "\nstate=none\nstate_size=0\nwhy=autooff\n") != NULL);
 	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
 	CHECK(!memcmp(&r, &q, sizeof r));
+	snprintf(r.title, sizeof r.title, "Star = 2"); /* the lists' name, where it is not the file's */
+	n = pp_resume_format(&r, buf, sizeof buf);
+	CHECK(strstr(buf, "\nsaved_at=1794571300\ntitle=Star = 2\n") != NULL);
+	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
+	CHECK(!memcmp(&r, &q, sizeof r));
+	r.title[0] = 0;
+	n = pp_resume_format(&r, buf, sizeof buf);
 	/* Damaged, short or strange: refused. A later version's extra key: ignored. */
 	char bad[6100];
 	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n - 15), -1); /* cut in saved_at's line: no saved_at */

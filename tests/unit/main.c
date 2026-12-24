@@ -29,6 +29,7 @@ int main(void)
 	test_resume();
 	test_resume_screen();
 	test_recent();
+	test_setnames();
 	test_saves_dirs();
 	test_options_keep();
 	test_idle();

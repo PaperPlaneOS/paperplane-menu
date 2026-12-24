@@ -7,9 +7,12 @@
 #include "pp.h"
 
 struct pp_item {
-	uint32_t off;      /* name, in pool */
+	uint32_t off;      /* the file's name, in pool */
 	uint32_t is_dir:1;
-	uint32_t shown:31; /* bytes of the name to show: the file extension is left out */
+	uint32_t stem:31;  /* its bytes without the extension: what its pictures and saves are named after */
+	uint32_t name;     /* the name to show, in pool, and its bytes: the stem, or an arcade set's (PP_EXT_SETS) */
+	uint32_t shown;
+	uint32_t place;    /* an arcade set's place among all sets by name, from 1; else 0 */
 };
 
 /* Media folders seen while listing a folder. They are never listed. boxart and video first, then .media and
@@ -37,13 +40,17 @@ unsigned pp_media_dir_kind(const char *name);
  * whose first item is PP_EXT_NO_DIRS shows no folder at all (Ports: the scripts only); no
  * extension has a '/'. */
 #define PP_EXT_NO_DIRS "/"
+/* In a list of extensions, after the others: the files are arcade sets (setnames.h), listed and sorted by their games'
+ * names, without those the core doesn't know. */
+#define PP_EXT_SETS "/sets"
+int pp_exts_sets(const char *const *exts);
 int pp_name_visible(const char *name, int is_dir, const char *const *exts);
 /* Reads path. progress may be NULL. pause_check, if set, runs between entries and may block.
  * Returns 0, or -1 with errno set and nothing kept. */
 int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
                 atomic_uint *progress, void (*pause_check)(void));
-/* Stops at the first thing worth showing. 1 if there is one, 0 if not, -1 with errno set if
- * the folder cannot be opened. */
+/* Stops at the first thing worth showing (any arcade set: the start doesn't read setnames.h's file). 1 if there is one,
+ * 0 if not, -1 with errno set if the folder cannot be opened. */
 int pp_dir_has_visible(const char *path, const char *const *exts);
 /* The Art Book Next carousel's game count: the files the game list would show in path
  * and, folder by folder, in every visible folder under it (pp_list_dir's rules; folders themselves
@@ -58,7 +65,7 @@ int pp_count_games(const char *path, const char *const *exts, int depth, int (*s
 void pp_listing_free(struct pp_listing *l);
 /* Case-insensitive, numbers in order: "Game 2" before "Game 10". */
 int pp_name_cmp(const char *a, const char *b);
-/* Bytes of a file's name the game list shows: the extension is left out. */
+/* Bytes of a file's name without its extension. */
 size_t pp_name_shown(const char *name);
 
 #endif

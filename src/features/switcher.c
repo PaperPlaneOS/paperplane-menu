@@ -350,7 +350,8 @@ static void *session_main(void *arg)
 		it->sys = sys;
 		const char *base = strrchr(e->rom, '/');
 		base = base ? base + 1 : e->rom;
-		snprintf(it->title, sizeof it->title, "%.*s", (int)pp_name_shown(base), base);
+		if (e->title[0]) snprintf(it->title, sizeof it->title, "%s", e->title);
+		else snprintf(it->title, sizeof it->title, "%.*s", (int)pp_name_shown(base), base);
 	}
 	free(l);
 	atomic_store(&s->listed, n);

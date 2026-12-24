@@ -36,11 +36,12 @@ struct pp_resume {
 	long long state_size; /* the state file's size, when has_state */
 	char why[16];         /* what powered off: hold (Power held) or autooff (Power off delay) */
 	long long saved_at;   /* the clock's seconds then (logged only) */
+	char title[256];      /* the name the lists show, where that is not the file's (listing.h PP_EXT_SETS); else "" */
 };
 
 /* The whole file. Returns its length, or -1 if it does not fit. */
 int pp_resume_format(const struct pp_resume *r, char *out, size_t len);
-/* 0, or -1 when a key is missing, a value is bad or the version is not 1. Unknown keys are ignored. */
+/* 0, or -1 when a key (but title) is missing, a value is bad or the version is not 1. Unknown keys are ignored. */
 int pp_resume_parse(struct pp_resume *r, const char *text, size_t len);
 /* The core's identity for the marker: its size, and its GNU build id read from the ELF file's notes (a few small
  * reads at the file's start), else its modification time. 0, or -1 when it cannot be read. */

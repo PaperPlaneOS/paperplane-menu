@@ -76,6 +76,7 @@ void test_settings_focus(void);
 void test_resume(void);
 void test_resume_screen(void);
 void test_recent(void);
+void test_setnames(void);
 void test_saves_dirs(void);
 void test_options_keep(void);
 void test_idle(void);

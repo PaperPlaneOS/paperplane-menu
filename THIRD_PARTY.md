@@ -88,6 +88,7 @@ stay on that user's card. None of them is part of PaperPlane, its images or its 
 | Beetle WonderSwan | GPL-2.0-or-later | https://github.com/libretro/beetle-wswan-libretro |
 | Potator | Unlicense | https://github.com/libretro/potator |
 | FinalBurn Neo | FinalBurn Neo licence, non-commercial, no donations asked for a project that uses it; parts under the MAME licence | https://github.com/libretro/FBNeo |
+| FinalBurn Neo's files (`system/fbneo`): its sets' names, made from its own list, and `hiscore.dat`, which goes to GAMES | As FinalBurn Neo, whose source has both | https://github.com/libretro/FBNeo |
 | Stella | GPL-2.0-or-later | https://github.com/stella-emu/stella |
 | Handy | Zlib; its Blip_Buffer LGPL-2.1-or-later | https://github.com/libretro/libretro-handy |
 | ParaLLEl N64 | GPL-2.0; Angrylion RDP: No licence stated | https://github.com/libretro/parallel-n64 |

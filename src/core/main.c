@@ -1738,6 +1738,31 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
 	close(fd);
 }
 
+/* The arcade core keeps high scores only with its hiscore.dat in the system folder's fbneo/: the image's copy (it comes
+ * with the core), unless one is there. */
+static void hiscore_file(const char *system_dir)
+{
+	char src[700], dst[700], buf[16384];
+	struct stat st;
+	ssize_t n;
+	snprintf(dst, sizeof dst, "%s/fbneo/hiscore.dat", system_dir);
+	if (stat(dst, &st) == 0 && st.st_size > 0) return;
+	snprintf(src, sizeof src, "%s/fbneo/hiscore.dat", pp_env("PP_SYSTEM_FILES", "/frontend/paperplane/system"));
+	const int in = open(src, O_RDONLY | O_CLOEXEC);
+	if (in < 0) return;
+	*strrchr(dst, '/') = 0;
+	mkdir(system_dir, 0755);
+	mkdir(dst, 0755);
+	snprintf(dst, sizeof dst, "%s/fbneo/hiscore.dat", system_dir);
+	const int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int ok = out >= 0;
+	while (ok && (n = read(in, buf, sizeof buf)) > 0) ok = write(out, buf, (size_t)n) == n;
+	if (!ok) pp_log("%s: %s", dst, strerror(errno));
+	if (out >= 0) close(out);
+	if (out >= 0 && !ok) unlink(dst);
+	close(in);
+}
+
 /* Settings that depend on this boot and this system, read by RetroArch after retroarch.cfg
  * (and the saved and protected settings) and before GAMES/PaperPlane/retroarch-append.cfg.
  * sys is NULL for RetroArch's own menu with no game: then Bios/ and the root's core options. */
@@ -1794,6 +1819,7 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 		snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
 	}
 	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
+	if (sys && pp_exts_sets(sys->exts)) hiscore_file(dir);
 	/* Saves and states: the system's own folders (saves_layout.h), made now if missing; RetroArch's own menu with no
 	 * game keeps retroarch.cfg's. The screenshots' folder is made for either. */
 	{
@@ -2184,6 +2210,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 		snprintf(m.core, sizeof m.core, "%s", core);
 		snprintf(m.why, sizeof m.why, "%s", !strcmp(g_poweroff_reason, "hold") ? "hold" : "autooff");
 		m.saved_at = (long long)time(NULL);
+		if (pp_exts_sets(req->sys->exts)) snprintf(m.title, sizeof m.title, "%s", req->title);
 		ok = stat(req->rom, &st) == 0 && pp_resume_core_id(core, &m.core_size, m.core_id, sizeof m.core_id) == 0;
 		m.rom_size = ok ? (long long)st.st_size : 0;
 		m.rom_mtime = ok ? (long long)st.st_mtime : 0;
@@ -2290,6 +2317,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 		snprintf(e.system, sizeof e.system, "%s", req->sys->folder);
 		e.standalone = ok && g_game_sa; /* its state is standalone PPSSPP's: A resumes it there */
 		e.no_states = !strncmp(text, "unsupported ", 12);
+		if (pp_exts_sets(req->sys->exts)) snprintf(e.title, sizeof e.title, "%s", req->title);
 	}
 	e.played_at = (long long)time(NULL);
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
@@ -3498,7 +3526,8 @@ static void resume_launch(void)
 	const char *base = strrchr(m->rom, '/');
 	base = base ? base + 1 : m->rom;
 	snprintf(req.rom, sizeof req.rom, "%s", m->rom);
-	snprintf(req.title, sizeof req.title, "%.*s", (int)pp_name_shown(base), base); /* as the list shows it */
+	if (m->title[0]) snprintf(req.title, sizeof req.title, "%s", m->title);
+	else snprintf(req.title, sizeof req.title, "%.*s", (int)pp_name_shown(base), base); /* as the list shows it */
 	req.sys = pp_startup.resume_sys;
 	g_resume_load[0] = 0;
 	if (m->has_state) snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());

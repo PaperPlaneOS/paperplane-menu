@@ -1012,7 +1012,7 @@ static const char *view_name(int i, size_t *shown, int *is_dir)
 	const struct pp_item *it = &d->list.items[i];
 	*shown = it->shown;
 	*is_dir = (int)it->is_dir;
-	return d->list.pool + it->off;
+	return d->list.pool + it->name;
 }
 
 static int home_view(void);
@@ -2182,7 +2182,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		} else {
 			memcpy(out->rom, path, (size_t)n + 1);
 			out->sys = d->sys;
-			snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, name);
+			snprintf(out->title, sizeof out->title, "%.*s", (int)it->shown, d->list.pool + it->name);
 			return b == B_A ? ACT_LAUNCH : ACT_LAUNCH_FRESH;
 		}
 		break;

@@ -36,7 +36,8 @@ Roms/PICO8/   PICO-8 carts (fake-08)             .p8 .png
 Roms/PORTS/   Ports (PortMaster)                 .sh
 
 CD games: keep a .cue and its .bin files together. Only the .cue (or .chd, .m3u) is listed.
-Arcade and Neo Geo: a FinalBurn Neo 1.0.0.03 ROM set. Keep each game zipped.
+Arcade and Neo Geo: a FinalBurn Neo 1.0.0.03 ROM set. Keep each game zipped and don't rename it:
+the menu shows its name, and leaves out zips FinalBurn Neo doesn't know.
 Dreamcast .gdi games: keep the .gdi and its track files together.
 Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip
 and PortMaster/PortMaster.sh into Roms/PORTS. Ports keep their settings in Saves/PORTS.

@@ -19,7 +19,7 @@ static void entry(struct pp_recent_entry *e, int i, int with_state)
 /* The setting, the file's format, add, remove and the limit (src/features/recent.h). */
 void test_recent(void)
 {
-	static char buf[PP_RECENT_MAX * 8400 + 64];
+	static char buf[PP_RECENT_MAX * 8700 + 64];
 	struct pp_settings s, t;
 	char v[64];
 	pp_settings_defaults(&s);
@@ -97,6 +97,15 @@ void test_recent(void)
 	CHECK_EQ(g_m.n, 1);
 	CHECK_STR(g_m.e[0].rom, "/r/c");
 	CHECK_EQ(g_m.e[0].standalone, 1);
+	/* The name the lists show, where it is not the file's: its line, read back. */
+	snprintf(g_l.e[1].title, sizeof g_l.e[1].title, "Star = 2");
+	n = pp_recent_format(&g_l, buf, sizeof buf);
+	CHECK(strstr(buf, "state=none\nframe=none\ntitle=Star = 2\nplayed_at=1794571202\n") != NULL);
+	CHECK_EQ(pp_recent_parse(&g_m, buf, (size_t)n), 0);
+	CHECK_EQ(g_m.n, 2);
+	CHECK_STR(g_m.e[0].title, "");
+	CHECK_STR(g_m.e[1].title, "Star = 2");
+	g_l.e[1].title[0] = 0;
 	/* CRLF lines, an unknown key, keys in another order, blank lines: the same. */
 	snprintf(want, sizeof want, "version=1\r\n\r\ngame=/r/a.gba\r\nlater=1\r\nplayed_at=5\r\nframe=none\r\nsystem=GBA\r\nstate=none\r\n");
 	CHECK_EQ(pp_recent_parse(&g_m, want, strlen(want)), 0);

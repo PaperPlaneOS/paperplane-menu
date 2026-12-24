@@ -17,6 +17,7 @@
     "out/retroarch/retroarch",
     "out/cores/gpsp_libretro.so",
     "out/cores/ppsspp_libretro.so",
+    "out/system-files/fbneo-system.tar",
     "out/system-files/ppsspp-system.tar",
     "out/standalone/ppsspp-standalone.tar"
    ],
@@ -33,6 +34,7 @@
     "out/h700-retroarch/retroarch",
     "out/h700-cores/gpsp_libretro.so",
     "out/h700-cores/ppsspp_libretro.so",
+    "out/h700-system-files/fbneo-system.tar",
     "out/h700-system-files/ppsspp-system.tar",
     "out/h700-standalone/ppsspp-standalone.tar"
    ],

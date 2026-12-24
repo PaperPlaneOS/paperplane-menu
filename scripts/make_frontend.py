@@ -4,7 +4,7 @@ python3 -I scripts/make_frontend.py [--platform rk3326|h700] [--device NAME]
 
 The builder takes a release zip and an overlay. The zip, with fixed dates so that the same binaries give the same zip:
 the menu, the media helper, the theme converter (bin/ppthemec) , the scraper (bin/pp-scrape) and RetroAchievements' helper (bin/pp-raproxy; all static), RetroArch and its retroarch-defaults.cfg, the cores of the chip's systems
-(src/core/systems.h) and their files for RetroArch's system folder (PPSSPP's, under system/), the systems' standalone
+(src/core/systems.h) and their files for the image's system folder (under system/), the systems' standalone
 emulators (PPSSPP's, under ppsspp-standalone/), RetroArch's assets, the built-in themes' files and the converter's
 strings (themes/strings.txt), the games' shader files (frontend/shared/shaders, under shaders/) and each packed core's
 shader preset (SHADER_PRESET). The overlay: the files rendered from frontend/templates with the chip's values
@@ -423,8 +423,8 @@ def pack(chip, args, cfg=None, pins=None):
             fail(f"{path} is not as its lock says (PaperPlane's locks/packages/"
                  f"{'retroarch' if arc == 'retroarch' else 'libretro'}/pins.json): stage it again "
                  f"({c['build']['packages']})")
-    # A core's files for RetroArch's system folder (stage_packages.SYSTEM_FILES: PPSSPP's), from its archive as its lock
-    # says, under system/ (/frontend/paperplane/system: the menu's systems.c pp_system_dir). Plain files only.
+    # A core's files for the image's system folder (stage_packages.SYSTEM_FILES), from its archive as its lock says,
+    # under system/ (/frontend/paperplane/system). Plain files only.
     for rel, core in stage_packages.system_archives(chip):
         if core not in cores:
             continue

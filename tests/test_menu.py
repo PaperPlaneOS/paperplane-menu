@@ -1232,6 +1232,44 @@ class TestSystemsSettingsAndPower(Base):
             for line in (" game_frames part=all runs=3\n", " game_frames peak_mb=90\n", " ra_core_open ms=1100 "):
                 (self.assertIn if test else self.assertNotIn)(line, r.stdout)
 
+    @linux(LINUX_SYNC)
+    def test_arcade_games_by_their_names(self):
+        """Arcade: a game is listed, launched and kept in Recent games and the resume marker by its name in the core's
+        list, a zip the core doesn't know is left out, and the core's high score file is put in the system folder once."""
+        system = os.path.join(self.tmp, "system")
+        env = {"PP_SYSTEM_FILES": system, "FAKE_RA_MODE": "wait"}
+        touch(os.path.join(system, "fbneo", "names.txt"), b"aa\t2\tZebra Run\nzz\t1\tApple (set 2)\n")
+        touch(os.path.join(system, "fbneo", "hiscore.dat"), b"scores")
+        for name in ("aa.zip", "zz.zip", "neogeo.zip", "mm.zip"):
+            touch(os.path.join(self.games, "Roms", "ARCADE", name))
+        # The same names as files of another system: the two lists look the same.
+        for name in ("Zebra Run.gba", "Apple (set 2).gba"):
+            touch(os.path.join(self.games, "Roms", "GBA", name))
+        r = self.menu.go("waitall\npress A\nwait\nsnap gba\npress B\npress DOWN\npress A\nwait\nsnap arcade\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        body = slice(60 * 720 * 4, 490 * 720 * 4)  # between the title bar and the footer
+        self.assertEqual(self.pixels("arcade")[body], self.pixels("gba")[body])
+        hiscore = os.path.join(self.games, "Bios", "fbneo", "hiscore.dat")
+        self.assertFalse(os.path.exists(hiscore))
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            self.assertIn(os.path.join(self.games, "Roms", "ARCADE", "zz.zip"), fh.read())
+        with open(os.path.join(self.games, "PaperPlane", "resume", "resume.txt")) as fh:
+            self.assertIn("\ntitle=Apple (set 2)\n", fh.read())
+        with open(hiscore, "rb") as fh:
+            self.assertEqual(fh.read(), b"scores")
+        # The user's own stays. The game is in Recent games by the same name.
+        touch(hiscore, b"mine")
+        shutil.rmtree(os.path.join(self.games, "PaperPlane", "resume"))
+        env["FAKE_RA_MODE"] = ""
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nwaitlog menu_back\nquit\n", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        with open(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")) as fh:
+            self.assertIn("\ntitle=Apple (set 2)\n", fh.read())
+        with open(hiscore, "rb") as fh:
+            self.assertEqual(fh.read(), b"mine")
+
     def test_psp_with_its_settings_and_its_files(self):
         """PSP (PPSSPP), on the rk3326's list as on the H700's: .cso .chd .iso .pbp listed, not .elf, .prx or .zip; its
         own options file written once with PaperPlane's settings, kept after a change; RetroArch's system folder is the

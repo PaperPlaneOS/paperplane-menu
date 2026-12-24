@@ -21,9 +21,10 @@ int pp_recent_format(const struct pp_recent *l, char *out, size_t len)
 	at = (size_t)n;
 	for (int i = 0; i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
-		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%splayed_at=%lld\n", e->rom, e->system,
+		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%s%s%s%splayed_at=%lld\n", e->rom, e->system,
 		             e->state[0] ? e->state : "none", e->frame[0] ? e->frame : "none",
-		             e->standalone ? "emulator=standalone\n" : "", e->no_states ? "states=no\n" : "", e->played_at);
+		             e->standalone ? "emulator=standalone\n" : "", e->no_states ? "states=no\n" : "", e->title[0] ? "title=" : "", e->title,
+		             e->title[0] ? "\n" : "", e->played_at);
 		if (n < 0 || (size_t)n >= len - at) return -1;
 		at += (size_t)n;
 	}
@@ -44,7 +45,7 @@ static int frame_ok(const char *v)
 	return *v && !strchr(v, '/') && strcmp(v, ".") && strcmp(v, "..");
 }
 
-enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16, K_STATES = 32 /* optional */ };
+enum { K_SYSTEM = 1, K_STATE = 2, K_FRAME = 4, K_PLAYED = 8, K_ALL = 15, K_EMULATOR = 16, K_STATES = 32, K_TITLE = 64 /* optional */ };
 
 /* The entry read so far into the list, when it is whole and good and its game not there yet. */
 static void commit(struct pp_recent *l, const struct pp_recent_entry *cur, int in, int bad, unsigned seen)
@@ -90,7 +91,7 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 		} else if (in) {
 			unsigned key = !strcmp(k, "system") ? K_SYSTEM : !strcmp(k, "state") ? K_STATE : !strcmp(k, "frame") ? K_FRAME
 			             : !strcmp(k, "played_at") ? K_PLAYED : !strcmp(k, "emulator") ? K_EMULATOR
-			             : !strcmp(k, "states") ? K_STATES : 0;
+			             : !strcmp(k, "states") ? K_STATES : !strcmp(k, "title") ? K_TITLE : 0;
 			if (key & seen) bad = 1;
 			seen |= key;
 			if (key == K_SYSTEM) {
@@ -105,6 +106,8 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 			} else if (key == K_STATES) {
 				cur.no_states = !strcmp(v, "no");
 				bad |= !cur.no_states;
+			} else if (key == K_TITLE) {
+				bad |= copy(v, cur.title, sizeof cur.title);
 			} else if (key == K_PLAYED) {
 				char *e;
 				errno = 0;
@@ -161,7 +164,7 @@ void pp_recent_frame_name(const char *rom, char *out, size_t len)
 }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-#define LIST_TEXT_MAX (PP_RECENT_MAX * 8400 + 64)
+#define LIST_TEXT_MAX (PP_RECENT_MAX * 8700 + 64)
 
 static int load(const char *root, struct pp_recent *l)
 {
