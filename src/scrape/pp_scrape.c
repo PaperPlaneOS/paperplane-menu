@@ -858,7 +858,9 @@ static void not_found_note(const struct sysdata *sd, const char *rel)
 static int card_has_room(long long more)
 {
 	struct statvfs v;
-	if (statvfs(P.games, &v)) return 1;
+	char roms[600];
+	snprintf(roms, sizeof roms, "%s/Roms", P.games); /* a games card's own */
+	if (statvfs(roms, &v)) return 1;
 	unsigned long long free_b = (unsigned long long)v.f_bavail * v.f_frsize;
 #ifdef PP_SCRAPE_TEST
 	const char *f = getenv("PP_SCRAPE_TEST_FREE");

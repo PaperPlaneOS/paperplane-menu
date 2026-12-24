@@ -260,7 +260,7 @@ static void test_fileops_ops(void)
 
 	/* The free space: a number. */
 	uint64_t avail = 0, total = 0;
-	CHECK_EQ(pp_fo_space(g_fo_root, &avail, &total), 0);
+	CHECK_EQ(pp_fo_space(g_fo_root, "Roms/GBA", &avail, &total), 0);
 	CHECK(total > 0);
 
 	/* A listing: folders first, then by name; sizes. */

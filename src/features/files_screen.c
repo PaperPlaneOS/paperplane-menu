@@ -204,7 +204,7 @@ static void *thread_main(void *arg)
 		struct pp_fo_list l = { NULL, 0, NULL };
 		int lerr = quitting ? FO_CANCELLED : pp_fo_list(&plain, dir, &l);
 		uint64_t avail = 0, total = 0;
-		int hs = !quitting && pp_fo_space(root, &avail, &total) == 0;
+		int hs = !quitting && pp_fo_space(root, dir, &avail, &total) == 0;
 
 		pthread_mutex_lock(&g_m);
 		pp_fo_list_free(&J.list);
