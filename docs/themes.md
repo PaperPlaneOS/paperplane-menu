@@ -96,7 +96,8 @@ change that needs a new key or view is a change to the converter (`tools/themec/
 `shelf.cover.source` and `frame.<KEY>.source` say which of a game's pictures its cover is made from, the first it has:
 `label` (`labels/`), `boxart` (`boxart/`), `screenshot` (`screenshots/`). For Arcade the Scraper saves a flyer, or the
 title screen, as box art. `theme.uses` names the pictures a theme needs; choosing it in Settings then says so. Cart's
-`theme.txt` has a cabinet for Arcade ready, commented out until its pictures are in `frames/`.
+arcade cabinet shows screenshots, and is the example of a cart with sides in several colours, an upright picture and a
+profile in Flip (`frame.ARCADE.*` in its `theme.txt`).
 
 ## Installing a theme
 

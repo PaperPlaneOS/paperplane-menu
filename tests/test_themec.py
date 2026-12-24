@@ -1152,28 +1152,23 @@ class Converter(unittest.TestCase):
                     self.assertIn(f"frame/{k}/sel", items)
             self.assertEqual((e["PSP"]["frame"], e["PSP"]["FLAGS"] & 16), ("PSP", 16))  # the UMD keeps its shell and mask
 
-    def test_cart_arcade_block(self):
-        """Cart's commented arcade block, put in with other carts' pictures under its file names: Arcade's covers come from
-        screenshots, whole, it grows at a launch, and the theme's message names the screenshots."""
-        cart, d, out = (os.path.join(ROOT, "themes", "cart"), os.path.join(self.tmp, "cart-arcade"),
-                        os.path.join(self.tmp, "cart-arcade-out"))
-        shutil.copytree(cart, d)
-        for src, dst in (("psp", "arcade"), ("psp_overlay", "arcade_overlay"), ("md", "neogeo")):
-            shutil.copyfile(os.path.join(cart, "frames", src + ".png"), os.path.join(d, "frames", dst + ".png"))
-        with open(os.path.join(d, "theme.txt")) as fh:
-            text = fh.read()
-        block = re.search(r"^# -- arcade\n(.*?)^# -- end of arcade$", text, re.S | re.M)
-        self.assertIsNotNone(block)
-        lines = re.sub(r"^# ", "", block.group(1), flags=re.M).replace("X Y W H", "21 21 160 120").replace("RRGGBB", "2a2a2c")
-        with open(os.path.join(d, "theme.txt"), "w") as fh:
-            fh.write(text.replace(block.group(1), lines))
-        code, report, _err = convert(d, out, sizes=["720x480"])
+    def test_cart_arcade(self):
+        """Cart's arcade cabinet: its covers come from screenshots, whole, it grows at a launch and comes back at rest, its
+        sides have five colours, it has a shape of its own and its joystick apart; the theme's message names the
+        screenshots."""
+        out = os.path.join(self.tmp, "cart-arcade-out")
+        code, report, _err = convert(os.path.join(ROOT, "themes", "cart"), out, sizes=["720x480"])
         self.assertEqual(code, 0, report)
-        self.assertNotRegex(report, r"warning: .*(ARCADE|NEOGEO)\.(?!png)")
+        self.assertNotRegex(report, r"warning: .*(ARCADE|NEOGEO|A2600|LYNX)\.(?!png)")
         items = read_pack(os.path.join(out, "720x480.pack"))
         _v, e = shelf(items["shelf"])
-        self.assertEqual({k: (e[k]["frame"], e[k]["SOURCE"], e[k]["FIT"]) for k in ("ARCADE", "NEOGEO")},
-                         {"ARCADE": ("ARCADE", 5, 3), "NEOGEO": ("NEOGEO", 2, 0)})
+        self.assertEqual({k: (e[k]["frame"], e[k]["SOURCE"], e[k]["FIT"]) for k in ("ARCADE", "NEOGEO", "A2600", "LYNX")},
+                         {"ARCADE": ("ARCADE", 5, 3), "NEOGEO": ("NEOGEO", 2, 0), "A2600": ("A2600", 2, 0), "LYNX": ("LYNX", 2, 0)})
+        a = e["ARCADE"]
+        self.assertEqual((len(set(a["COLOURS"])), len(a["PROFILE"]), a["LAUNCH"], a["RETURN"], a["FLAGS"] & 32), (5, 16, 2, 0, 32))
+        self.assertEqual([n for n in items if n.startswith(("frame/ARCADE", "upright/"))],
+                         ["frame/ARCADE/sel"] + [f"frame/ARCADE.{i}/sel" for i in range(1, 5)] + ["upright/ARCADE/sel", "upright/ARCADE/side"])
+        self.assertEqual([k for k in e if e[k]["COLOURS"] or e[k]["PROFILE"]], ["ARCADE"])
         self.assertEqual(values(items["values"])[0]["THM_USES"], 3)
 
     def test_no_shelf_item_without_the_shelf(self):

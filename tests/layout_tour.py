@@ -429,19 +429,18 @@ def _theme_preparing(c):
 @scene("theme-uses")
 def _theme_uses(c):
     """The artwork message of a theme chosen in Settings (theme.uses): Left from Hangar - List to a community theme
-    that declares box art (Mint with theme.uses = boxart), its message once it is built and its values read; then Left
-    to one that declares labels and shows Arcade's screenshots, and on to Cart (labels)."""
+    that declares labels (Mint with theme.uses = labels), its message once it is built and its values read; then Left to
+    one that declares box art, and on to Cart (labels, and Arcade's screenshots)."""
     few_systems(c)
-    for tid, lines in (("boxart", "theme.uses = boxart\n"),
-                       ("arcade", "theme.uses = labels\nview.games = shelf\nframe.ARCADE.source = screenshot\n")):
+    for tid in ("boxart", "labels"):
         dst = os.path.join(c.games, "PaperPlane", "themes", tid)
         shutil.copytree(os.path.join(THEMEC_SOURCES, "mint"), dst)
         with open(os.path.join(dst, "theme.txt"), "a") as fh:
-            fh.write(lines)
+            fh.write(f"theme.uses = {tid}\n")
     c.env.update(PP_THEMEC=THEMEC, PP_THEME_STRINGS=os.path.join(c.tmp, "no-strings.txt"))
     c.settings("theme=hangar-list\n")
-    return (OPEN + c.settings_row("theme") + "press LEFT\nwaittheme\nsnap boxart\npress LEFT\nwaittheme\nsnap arcade\n"
-            "press LEFT\nwaittheme\nsnap labels\n"
+    return (OPEN + c.settings_row("theme") + "press LEFT\nwaittheme\nsnap labels\npress LEFT\nwaittheme\nsnap boxart\n"
+            "press LEFT\nwaittheme\nsnap arcade\n"
             "quit\n")
 
 
@@ -818,6 +817,65 @@ def flip_turn_scene(system, freeze):
 
 for _s in ("GBA", "N64", "GG", "NES"):
     scene(f"cart-flip-turn-{_s.lower()}", on_request=True)(flip_turn_scene(_s, "0.12"))
+
+
+def cabinet_card(c, game_list, alone=False):
+    """Cart with arcade games (alone: no other system): screenshots (4:3, one upright), one game with box art alone and
+    one without a picture."""
+    if not alone:
+        all_systems(c)
+    games = FLIP_SHEET_GAMES[1:9]
+    c.games_in("ARCADE", *[f"{g}.zip" for g in games])
+    for i, g in enumerate(games):
+        w, h = (240, 320) if i == 4 else (320, 240)
+        if i != 3:
+            write(os.path.join(c.games, "Roms", "ARCADE", "boxart" if i == 2 else "screenshots", g + ".png"), cover_png(w, h, i))
+    c.settings(f"theme=cart\ngame_list={game_list}\n")
+    if os.environ.get("PP_TOUR_LOGS"):
+        c.env["pp_testlog"] = "1"
+
+
+@scene("cart-cabinet")
+def _cart_cabinet(c):
+    """The arcade cabinet, its sides in the colour each game's name picks: on the home screen, then in Flip on three
+    games."""
+    cabinet_card(c, "flip")
+    at = "press RIGHT\nwaittheme\n" * list(c.systems).index("ARCADE")
+    return (THEME_OPEN + at + "snap home\npress A\nwait\nwaitshelf\n" + "press RIGHT\n" * 2 + "waitshelf\nsnap flip-boxart\n"
+            "press RIGHT\nwaitshelf\nsnap flip-no-picture\npress RIGHT\nwaitshelf\nsnap flip\nquit\n")
+
+
+@scene("cart-cabinet-shelf")
+def _cart_cabinet_shelf(c):
+    """The cabinet in the Shelf, and the home screen's one after its list opened on a game without a picture."""
+    cabinet_card(c, "shelf")
+    return (THEME_OPEN + cart_open(c, "ARCADE") + "press RIGHT\n" * 2 + "waitshelf\nsnap shelf\npress RIGHT\nwaitshelf\nsnap no-picture\n"
+            "press B\nwaittheme\nsnap home-no-picture\nquit\n")
+
+
+def cabinet_turn_scene(freeze):
+    def run(c):
+        cabinet_card(c, "flip", alone=True)
+        c.env["PP_ABN_FREEZE"] = freeze
+        return (THEME_OPEN + "press A\nwait\nwaitshelf\n" + "press RIGHT\n" * 2 + "waitshelf\npress B\nwaittheme\n"
+                "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap turn\nquit\n")
+    run.__doc__ = f"A move between two cabinets in Flip held at {freeze} of its time, Arcade the only system on the card."
+    return run
+
+
+for _f in ("0.05", "0.2"):
+    scene(f"cart-cabinet-turn-{_f[2:]}")(cabinet_turn_scene(_f))
+
+
+@scene("cart-new-carts")
+def _cart_new_carts(c):
+    """Neo Geo, Atari 2600 and Atari Lynx in Flip: their covers, their sides."""
+    flip_sheet_card(c)
+    script, at = THEME_OPEN, None
+    for system in ("NEOGEO", "A2600", "LYNX"):
+        script += cart_open(c, system, at) + "press RIGHT\n" * 4 + "waitshelf\nsnap " + system.lower() + "\npress B\nwaittheme\n"
+        at = system
+    return script + "quit\n"
 
 
 @scene("cart-filling")

@@ -524,15 +524,27 @@ class Cart(Theme):
                 continue
             sysk = key[5:]
             frame = v.get(f"frame.{sysk}.picture")
-            if frame:  # the system's cart as the Shelf draws it: tinted, its overlay over it, its label area as it is
+            if frame:  # the system's cart as the Shelf draws it: tinted, its sides in their first colour, its overlay and its
+                # upright picture over it, its label area as it is
                 w, h, px = png_read(os.path.join(self.texts_dir, frame))
                 if f"frame.{sysk}.tint" in v:
                     px = self.tint(px, bytes.fromhex(v[f"frame.{sysk}.tint"]))
+                if f"frame.{sysk}.sides" in v:
+                    _w, _h, spx = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.sides"]))
+                    px = self.over(px, self.tint(spx, bytes.fromhex(v[f"frame.{sysk}.sides.colours"].split(",")[0])))
                 if f"frame.{sysk}.overlay" in v:
                     ow, oh, opx = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.overlay"]))
                     if (ow, oh) != (w, h):
                         sys.exit(f"build_theme: cart: {v[f'frame.{sysk}.overlay']} is not {frame}'s size")
                     px = self.over(px, opx)
+                if f"frame.{sysk}.upright" in v:
+                    uw, uh, upx = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.upright"]))
+                    ux, uy = (int(n) for n in v[f"frame.{sysk}.upright.pos"].split())
+                    whole = bytearray(w * h * 4)
+                    for y in range(uh):
+                        at = ((uy + y) * w + ux) * 4
+                        whole[at:at + uw * 4] = upx[y * uw * 4:(y + 1) * uw * 4]
+                    px = self.over(px, bytes(whole))
             elif v.get(f"frame.{sysk}.label"):  # bare (discs): its default label as the Shelf draws it, at its shape
                 w, h, px = png_read(os.path.join(self.texts_dir, v[f"frame.{sysk}.label"]))
             else:  # no cart or label of its own (PICO-8, Settings): the menu's icon in the text's colour

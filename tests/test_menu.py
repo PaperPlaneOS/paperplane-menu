@@ -4,6 +4,8 @@
 Runs out/host/pp-menu-host with a fake display, scripted buttons and a stand-in RetroArch.
 Frames go to out/test-frames as PNG, seen as the panel would show them.
 Run with: python3 -I tests/test_menu.py"""
+import collections
+import colorsys
 import concurrent.futures
 import hashlib
 import json
@@ -10289,7 +10291,7 @@ class TestTheme(Base):
         self.assertEqual(settings(THEMES_DIR, "zh"), settings(no_face, "zh"))
 
     def test_a_theme_chosen_in_settings_says_the_artwork_it_works_best_with(self):
-        """Settings > Theme: a theme that declares the scraped artwork it works best with (theme.uses: Cart, labels) says
+        """Settings > Theme: a theme that declares the scraped artwork it works best with (theme.uses: Cart, labels and Arcade's screenshots) says
         so in a box over Settings once its values are read, each time it is chosen; A or B closes it, Left or Right
         closes it and goes on along the Theme row, other keys do nothing. Pixel declares none: no box."""
         settings_file(self.games, "theme=hangar-list\n")
@@ -10298,8 +10300,8 @@ class TestTheme(Base):
                     "press RIGHT\nwaittheme\nsnap again\npress LEFT\nwaittheme\nsnap pixel2\npress RIGHT\nwaittheme\n"
                     "press B\nsnap closed-b\npress B\nsnap home\nquit\n")
         boxes = re.findall(r" theme_box_host (.*)", r.stdout)
-        self.assertEqual(boxes, ["box=uses id=cart uses=labels", "box=none key=a", "box=uses id=cart uses=labels",
-                                 "box=none key=left", "box=uses id=cart uses=labels", "box=none key=b"])
+        self.assertEqual(boxes, ["box=uses id=cart uses=labels, arcade screenshots", "box=none key=a", "box=uses id=cart uses=labels, arcade screenshots",
+                                 "box=none key=left", "box=uses id=cart uses=labels, arcade screenshots", "box=none key=b"])
         self.assertEqual(self.pixels("still"), self.pixels("message"))  # Down and Start do nothing
         self.assertNotEqual(self.pixels("message"), self.pixels("closed"))
         self.assertEqual(self.pixels("again"), self.pixels("message"))
@@ -12117,6 +12119,57 @@ class TestShelf(Base):
         self.assertEqual(letters[1:], [steps] * 3)  # the letters behind it: at most a page
         moves = hold("RIGHT")
         self.assertTrue(all(1 <= s < 3 for s, _ in moves), moves)
+
+    # Five arcade games whose names pick the five colours of Cart's cabinet, in its theme.txt's order.
+    CABINETS = [("Castle Run", "74201b"), ("Astro Drift", "1e3c6e"), ("Echo Valley", "1f5136"), ("Dune Racer", "4a2a63"),
+                ("Brick Garden", "94491a")]
+
+    def side_colour(self, name, x0, x1, y0, y1):
+        """The one of the cabinet's colours most of the coloured pixels in a box of the panel are nearest to, by hue."""
+        px, near = self.pixels(name), collections.Counter()
+        hue = {c: colorsys.rgb_to_hsv(*bytes.fromhex(c))[0] for _g, c in self.CABINETS}
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                b, g, r = px[(y * 720 + x) * 4:(y * 720 + x) * 4 + 3]
+                h, sat, _v = colorsys.rgb_to_hsv(r, g, b)
+                if sat > 0.4:
+                    near[min(hue, key=lambda c: min(abs(hue[c] - h), 1 - abs(hue[c] - h)))] += 1
+        self.assertTrue(near, name)
+        return near.most_common(1)[0][0]
+
+    def test_a_cabinet_keeps_its_games_colour(self):
+        """An arcade game's cabinet has the side colour its name picks, the same in Flip, in the Shelf and on the home
+        screen (the game its list opens on), with a screenshot and without a picture."""
+        self.cart(())
+        self.games_in("ARCADE", [g + ".zip" for g, _c in self.CABINETS])
+        for g, _c in self.CABINETS[::2]:
+            touch(os.path.join(self.games, "Roms", "ARCADE", "screenshots", g + ".png"), cover_png(320, 240, 1))
+        order = sorted(self.CABINETS)
+        for game_list in ("flip", "shelf"):
+            settings_file(self.games, f"theme=cart\ngame_list={game_list}\n")
+            script = "waitall\nwaitbattery\nwaittheme\n"
+            for i in range(len(order)):
+                script += ("press A\nwait\nwaitshelf\n" + ("press RIGHT\nwaitshelf\n" if i else "") +
+                           f"snap list{i}\npress B\nwaittheme\nsnap home{i}\n")
+            self.go(script + "quit\n")
+            for i, (game, want) in enumerate(order):
+                half = 104 if game_list == "flip" else 110  # the selected cabinet's half width, its panel's front edge
+                self.assertEqual(self.side_colour(f"list{i}", 360 - half, 360 - half + 6, 200, 345), want, (game_list, game))
+                self.assertEqual(self.side_colour(f"home{i}", 270, 300, 230, 430), want, (game_list, game, "home"))
+
+    def test_flip_draws_every_cabinet_while_faces_are_not_made(self):
+        """R1 held in Flip on a slow device through arcade games: every cabinet is drawn, as a stand-in where its own face
+        is not made yet; at rest the frame is the same as without the slow jobs."""
+        self.cart(())
+        self.games_in("ARCADE", ["%s Game %02d.zip" % (chr(65 + i * 26 // 60), i) for i in range(60)])
+        settings_file(self.games, "theme=cart\ngame_list=flip\n")
+        go = "waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\n" + "press R1\n" * 3
+        out = self.go(go + "waitshelf\nsnap slow\nquit\n", env={"PP_FLIP_SLOW": "1"})
+        runs = [ln for ln in self.lines(out, "flip_anim") if self.field(ln, "moves") != "0"]
+        self.assertGreater(sum(int(self.field(ln, "stand_ins")) for ln in runs), 0, out)
+        self.assertEqual([self.field(ln, "left_out") for ln in runs], ["0"] * len(runs))
+        self.go(go + "waitshelf\nsnap fast\nquit\n")
+        self.assertEqual(self.pixels("slow"), self.pixels("fast"))
 
     def test_flip_draws_stand_ins_while_faces_are_not_made(self):
         """R1 held in Flip on a slow device (PP_FLIP_SLOW: each face or stack picture as if it took a whole frame, so

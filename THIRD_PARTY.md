@@ -141,7 +141,8 @@ preview of it (`theme-previews/`) holds the same pictures and is left out with i
 
 The theme's artwork (`themes/cart/frames/`, `slot/`, `art/`) is PaperPlane's own, under the menu's licence
 (GPL-3.0-or-later): generated with an AI image model (OpenAI's, through the Codex CLI) from prompts and photos of real
-cartridges and cases used for their shapes only, then finished by script; it holds no logos, trademarks or label art.
+cartridges, cases and cabinets used for their shapes only, then finished by script; it holds no logos, trademarks or
+label art.
 Credits are in `themes/cart/README.txt`; `themes/cart/fonts/SOURCE.txt` names the font file.
 
 ## Build tools

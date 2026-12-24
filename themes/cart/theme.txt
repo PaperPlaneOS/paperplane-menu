@@ -79,6 +79,10 @@ icon.SUPA = art/icons/SUPA.png
 icon.PKM = art/icons/PKM.png
 icon.PICO8 = art/icons/PICO8.png
 icon.PORTS = art/icons/PORTS.png
+icon.ARCADE = art/icons/ARCADE.png
+icon.NEOGEO = art/icons/NEOGEO.png
+icon.A2600 = art/icons/A2600.png
+icon.LYNX = art/icons/LYNX.png
 icon._settings = art/icons/_settings.png
 icon._default = art/icons/_default.png
 
@@ -201,24 +205,33 @@ frame._default.tint = 8a8a8e
 frame._folder.picture = frames/folder.png
 frame._folder.cover = 43 105 293 166
 frame._folder.tint = a0825a
-# Arcade as a cabinet with the game's screenshot on its screen, and Neo Geo's own cartridge: once their pictures are in
-# frames/, take out the "# " below and fill in each cover rectangle (the screen, the label recess) and the tint.
-# Choosing the theme then names Arcade's screenshots too.
-# -- arcade
-# icon.ARCADE = art/icons/ARCADE.png
-# icon.NEOGEO = art/icons/NEOGEO.png
-# frame.ARCADE.picture = frames/arcade.png
-# frame.ARCADE.cover = X Y W H
-# frame.ARCADE.overlay = frames/arcade_overlay.png
-# frame.ARCADE.source = screenshot, boxart
-# frame.ARCADE.fit = contain
-# frame.ARCADE.flip.depth = 0.5
-# frame.ARCADE.launch = zoom
-# frame.ARCADE.return = none
-# frame.NEOGEO.picture = frames/neogeo.png
-# frame.NEOGEO.cover = X Y W H
-# frame.NEOGEO.tint = RRGGBB
-# -- end of arcade
+frame.NEOGEO.picture = frames/neogeo.png
+frame.NEOGEO.cover = 109 0 201 146
+frame.NEOGEO.label.radius = 2
+frame.NEOGEO.tint = 2a2a2c
+frame.NEOGEO.overlay = frames/neogeo_overlay.png
+frame.A2600.picture = frames/a2600.png
+frame.A2600.cover = 17 21 266 325
+frame.A2600.label.radius = 6
+frame.A2600.tint = 2a2a2c
+frame.LYNX.picture = frames/lynx.png
+frame.LYNX.cover = 9 90 312 187
+frame.LYNX.label.radius = 3
+frame.LYNX.tint = 36434f
+frame.LYNX.overlay = frames/lynx_overlay.png
+# An arcade cabinet with the game's screenshot (else its box art) whole on its screen, its own colours but for the side
+# panels: each game's cabinet has one of five. The joystick is a picture of its own, so that it stands up in Flip.
+frame.ARCADE.picture = frames/arcade.png
+frame.ARCADE.cover = 47 131 247 183
+frame.ARCADE.label.radius = 4
+frame.ARCADE.sides = frames/arcade_sides.png
+frame.ARCADE.sides.colours = 74201b, 1e3c6e, 1f5136, 4a2a63, 94491a
+frame.ARCADE.overlay = frames/arcade_overlay.png
+frame.ARCADE.upright = frames/arcade_stick.png
+frame.ARCADE.upright.pos = 66 330
+frame.ARCADE.source = screenshot, boxart
+frame.ARCADE.fit = contain
+frame.ARCADE.anchor = centre
 # PICO-8 has no cart of its own: its games' cart pictures (160x205) are drawn as they are.
 frame.PICO8.shape = 32:41
 
@@ -285,13 +298,23 @@ frame.DC.flip.depth = 0.006667
 frame.SEGACD.flip.depth = 0.006667
 frame.PICO8.flip.depth = 0.02
 frame.PORTS.flip.depth = 0.024
+frame.NEOGEO.flip.depth = 0.15
+frame.NEOGEO.flip.colour = rows
+frame.A2600.flip.depth = 0.21
+frame.LYNX.flip.depth = 0.055
+frame.LYNX.flip.colour = rows
 frame._default.flip.depth = 0.07
 frame._folder.flip.depth = 0.3
 frame._folder.flip.colour = rows
 frame._folder.flip.shown = 0.45
+# The cabinet's shape from the side: marquee, its underside, the screen leaning back, the panel coming forward, its
+# front, and the body set back under it. Its depth is about half a real one's, so that the screens beside it show.
+frame.ARCADE.flip.depth = 0.6
+frame.ARCADE.flip.profile = 0 0.19, 0.2263 0.19, 0.2744 0.28, 0.7428 0.25, 0.9009 0, 0.9634 0, 0.9634 0.1, 1 0.1
+frame.ARCADE.flip.shown = 0.45
 
-# Starting a game: the cart goes down into the slot and is seated; coming back, it rises out. Discs and the UMD do not
-# go into a cartridge slot: they grow instead, and they come back at rest.
+# Starting a game: the cart goes down into the slot and is seated; coming back, it rises out. Discs, the UMD and the
+# arcade cabinet do not go into a cartridge slot: they grow instead, and they come back at rest.
 shelf.launch = insert
 shelf.launch.dir = down
 shelf.launch.ms = 200
@@ -308,6 +331,8 @@ frame.DC.launch = zoom
 frame.DC.return = none
 frame.PSP.launch = zoom
 frame.PSP.return = none
+frame.ARCADE.launch = zoom
+frame.ARCADE.return = none
 
 # The slot on the footer at every size and text size: the strips made for 720 wide (and 640 below), the converter
 # scales them to other widths.
