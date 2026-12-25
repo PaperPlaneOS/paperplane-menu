@@ -43,16 +43,30 @@ extern char **environ;
 #define BUSY_TRIES 25
 #define BUSY_STEP_US 20000
 #define MAX_PARTS 8
+#define CHOICES 32       /* cards with a line in LAST_FILE */
+#define TOP_SYSTEMS 3    /* so many systems' folders at the top make it a card of games */
+#define BIOS_FOLDERS 40  /* looked into for a BIOS file, at most */
+#define BIOS_DEPTH 3
 
 static const char *const g_folders[] = { "Roms", "Saves", "States", "Screenshots", "Bios" };
 #define N_FOLDERS 5
-#define BIOS 4 /* only when the card has it */
+#define ROMS 0
+#define BIOS 4 /* only when the card's has a BIOS file */
 
 /* A device node as it was: one made for a card put in later differs, whatever its number. */
 struct node { dev_t rdev; ino_t ino; struct timespec made; };
 
+/* What the user chose for a card, by its volume's serial and size. */
+struct choice {
+	unsigned serial;
+	unsigned long long bytes;
+	int use;     /* 1, 0, or -1: not chosen */
+	int folders; /* its folders are being made: whatever is missing is made at the next mount */
+};
+
 static struct {
-	int in_use, own_names;
+	int in_use;
+	char roms[256], bios[270]; /* what lies over GAMES's Roms ("": the card itself) and Bios, below the card */
 	int folders;        /* the g_folders mounted, a bit each */
 	int layers;         /* times the card is mounted over them (pp_gc_rejoin) */
 	int parked, again, read_only;
@@ -65,14 +79,18 @@ static struct {
 	unsigned unrepaired; /* a repair of this card has failed already */
 	int have_last, last_there, last_check;
 	unsigned last_serial;
+	struct choice choice[CHOICES]; /* the newest first */
+	int n_choices;
+	struct pp_gc_volume offered;   /* the volume g_offer and g_asks are about */
 } g;
-static atomic_int g_checking, g_in_use, g_makes_folders = 1;
+static atomic_int g_checking, g_in_use, g_offer, g_asks;
 static atomic_ullong g_key;
 
 static const char *slot_dev(void) { return pp_env("PP_GAMESCARD_DEV", "/dev/mmcblk1"); }
 const char *pp_gc_dir(void) { return pp_env("PP_GAMESCARD_DIR", "/run/paperplane-gamescard"); }
 int pp_gc_in_use(void) { return atomic_load(&g_in_use); }
-int pp_gc_makes_folders(void) { return atomic_load(&g_makes_folders); }
+int pp_gc_offered(void) { return atomic_load(&g_offer); }
+int pp_gc_asks(void) { return atomic_load(&g_asks); }
 int pp_gc_checking(void) { return atomic_load(&g_checking); }
 pp_gc_key pp_gc_card(void) { return atomic_load(&g_key); }
 
@@ -105,7 +123,7 @@ static void tell(int in_use)
 	char path[300];
 	snprintf(path, sizeof path, "%s/" KEY_FILE, pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 	g.in_use = in_use;
-	atomic_store(&g_makes_folders, !in_use || g.own_names);
+	atomic_store(&pp_roms_is_top, in_use && !g.roms[0]);
 	atomic_store(&g_key, in_use ? PP_GC_KEY(g.vol.serial) : 0);
 	atomic_store(&g_in_use, in_use);
 	FILE *f = in_use ? fopen(path, "we") : NULL;
@@ -117,11 +135,11 @@ static void tell(int in_use)
 	}
 }
 
-/* ---- the card the last start used ---- */
+/* ---- LAST_FILE: the card the last start used, and what was chosen for which card ---- */
 
 static void last_read(const char *root)
 {
-	char path[600], buf[64];
+	char path[600], buf[CHOICES * 64 + 64];
 	snprintf(path, sizeof path, "%s/" LAST_FILE, root);
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return;
@@ -129,30 +147,80 @@ static void last_read(const char *root)
 	close(fd);
 	if (n <= 0) return;
 	buf[n] = 0;
-	g.last_check = 0;
+	g.last_check = g.n_choices = 0;
 	g.have_last = sscanf(buf, "serial=%8X there=%d check=%d", &g.last_serial, &g.last_there, &g.last_check) >= 2;
+	for (char *line = buf; line && g.n_choices < CHOICES; line = strchr(line, '\n')) {
+		struct choice c = { .use = -1 };
+		char use = '-';
+		line += *line == '\n';
+		if (sscanf(line, "card=%8X size=%llu use=%c folders=%d", &c.serial, &c.bytes, &use, &c.folders) < 3) continue;
+		if (use != '-') c.use = use == '1';
+		g.choice[g.n_choices++] = c;
+	}
+}
+
+static int last_store(const char *root)
+{
+	char path[600], tmp[620], text[CHOICES * 64 + 64];
+	int n = 0;
+	text[0] = 0;
+	if (g.have_last)
+		n = snprintf(text, sizeof text, "serial=%08X there=%d%s\n", g.last_serial, g.last_there, g.last_check ? " check=1" : "");
+	for (int i = 0; i < g.n_choices; i++) {
+		const struct choice *c = &g.choice[i];
+		n += snprintf(text + n, sizeof text - (size_t)n, "card=%08X size=%llu use=%c%s\n", c->serial, c->bytes,
+		              c->use < 0 ? '-' : '0' + c->use, c->folders ? " folders=1" : "");
+	}
+	snprintf(path, sizeof path, "%s/" LAST_FILE, root);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int ok = fd >= 0 && write(fd, text, (size_t)n) == n && fsync(fd) == 0;
+	if (fd >= 0) close(fd);
+	if (ok && pp_rename_synced(tmp, path) == 0) return 0;
+	pp_log("games card: %s: %s", LAST_FILE, strerror(errno));
+	return -1;
 }
 
 /* check: the kernel found damage on it, so its next mount repairs it first, whatever its mark says. */
 static void last_write(const char *root, unsigned serial, int there, int check)
 {
-	char path[600], tmp[620], line[64];
 	if (g.have_last && serial == g.last_serial && there == g.last_there && check == g.last_check) return;
-	snprintf(path, sizeof path, "%s/" LAST_FILE, root);
-	snprintf(tmp, sizeof tmp, "%s.tmp", path);
-	int n = snprintf(line, sizeof line, "serial=%08X there=%d%s\n", serial, there, check ? " check=1" : "");
-	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0) return;
-	int ok = write(fd, line, (size_t)n) == n && fsync(fd) == 0;
-	close(fd);
-	if (!ok || pp_rename_synced(tmp, path) != 0) {
-		pp_log("games card: %s: %s", LAST_FILE, strerror(errno));
-		return;
-	}
+	const int had = g.have_last, was_there = g.last_there, was_check = g.last_check;
+	const unsigned was = g.last_serial;
 	g.have_last = 1;
 	g.last_serial = serial;
 	g.last_there = there;
 	g.last_check = check;
+	if (last_store(root) == 0) return;
+	g.have_last = had; /* tried again by the next one */
+	g.last_serial = was;
+	g.last_there = was_there;
+	g.last_check = was_check;
+}
+
+static struct choice choice_of(const struct pp_gc_volume *v)
+{
+	for (int i = 0; i < g.n_choices; i++)
+		if (g.choice[i].serial == v->serial && g.choice[i].bytes == v->bytes) return g.choice[i];
+	return (struct choice){ v->serial, v->bytes, -1, 0 };
+}
+
+static void choose(const char *root, struct choice c)
+{
+	const struct pp_gc_volume v = { .serial = c.serial, .bytes = c.bytes };
+	const struct choice was = choice_of(&v);
+	int k = 0;
+	if (was.use == c.use && was.folders == c.folders) return;
+	for (int i = 0; i < g.n_choices; i++)
+		if (g.choice[i].serial != c.serial || g.choice[i].bytes != c.bytes) g.choice[k++] = g.choice[i];
+	g.n_choices = k;
+	if (c.use >= 0 || c.folders) {
+		if (g.n_choices == CHOICES) g.n_choices--;
+		memmove(g.choice + 1, g.choice, (size_t)g.n_choices * sizeof c);
+		g.choice[0] = c;
+		g.n_choices++;
+	}
+	last_store(root);
 }
 
 void pp_gc_remember(const char *root)
@@ -202,6 +270,10 @@ void pp_gc_slot(struct pp_gc_slot *s)
 	s->gone = g.in_use && !g.parked && !same_node(&now, &g.node);
 	s->fresh = now.ino && !same_node(&now, &g.looked);
 	s->refused = now.ino && same_node(&now, &g.refused);
+	if (!same_node(&now, &g.looked)) {
+		atomic_store(&g_asks, 0);
+		if (atomic_exchange(&g_offer, 0) && !g.in_use) pp_log_event("games_card_out", NULL);
+	}
 }
 
 enum pp_gc_do pp_gc_next(const struct pp_gc_slot *s, int in_game, int busy)
@@ -318,22 +390,23 @@ void pp_gc_volume_read(const unsigned char s[512], struct pp_gc_volume *v)
 	v->info = fat32 ? le16(s + 48) * sector : 0;
 }
 
-static int read_at(const char *dev, unsigned at, unsigned char s[512])
+/* 0, or -errno. size: the device's, or NULL. */
+static int read_at(const char *dev, unsigned at, unsigned char s[512], unsigned long long *size)
 {
 	int fd = open(dev, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return -errno;
 	ssize_t n = pread(fd, s, 512, (off_t)at);
 	int e = n == 512 ? 0 : n < 0 ? -errno : -EIO;
+	if (size) *size = (unsigned long long)lseek(fd, 0, SEEK_END);
 	close(fd);
 	return e;
 }
 
-/* 0, or -errno. */
-static int volume_of(const char *dev, struct pp_gc_volume *v)
+static int volume_of(const char *dev, struct pp_gc_volume *v, unsigned long long *size)
 {
 	unsigned char s[512];
 	memset(v, 0, sizeof *v);
-	int e = read_at(dev, 0, s);
+	int e = read_at(dev, 0, s, size);
 	if (!e) pp_gc_volume_read(s, v);
 	return e;
 }
@@ -466,7 +539,7 @@ static unsigned long long card_space(const char *dev)
 	unsigned char s[512];
 	struct statfs f;
 	if (g.vol.fs == GC_FS_EXFAT) return statfs(pp_gc_dir(), &f) == 0 ? (unsigned long long)f.f_bfree : 0;
-	return g.vol.info && read_at(dev, g.vol.info, s) == 0 ? le32(s + 488) | (unsigned long long)le32(s + 492) << 32 : 0;
+	return g.vol.info && read_at(dev, g.vol.info, s, NULL) == 0 ? le32(s + 488) | (unsigned long long)le32(s + 492) << 32 : 0;
 }
 #endif
 
@@ -503,40 +576,172 @@ static void repair(const char *dev, int force)
 	}
 }
 
-/* ---- is it for us ---- */
+/* ---- what the card holds ---- */
 
-/* The card's Roms folder, in any case, empty or with at least one system's folder. */
-static int has_games_folder(const char *dir)
+enum kind {
+	K_GAMES,      /* Roms with a folder we know */
+	K_TOP,        /* no Roms, the systems' folders at the top */
+	K_ROMS_EMPTY, /* an empty Roms, and nothing that is not ours */
+	K_EMPTY,
+	K_OTHER,
+	K_BOOT        /* a system's boot files: never offered, never written to */
+};
+struct content {
+	enum kind kind;
+	char roms[256], bios[256]; /* the folders' names as the card has them, or "" */
+	unsigned there;            /* the systems with a folder in Roms, a bit each (for K_GAMES only with whole) */
+};
+
+/* What a computer, a phone or a file system check leaves on a card. */
+static int litter(const char *name)
 {
-	char path[1200], name[300] = "";
+	static const char *const names[] = { "System Volume Information", "$RECYCLE.BIN", "RECYCLER", "LOST.DIR", "FOUND.000", "desktop.ini",
+	                                     "Thumbs.db" };
+	if (name[0] == '.') return 1;
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (!strcasecmp(name, names[i])) return 1;
+	return 0;
+}
+
+static int boot_name(const char *name)
+{
+	static const char *const names[] = { "extlinux", "EFI", "boot.ini", "boot.scr", "uEnv.txt", "Image", "uImage", "zImage", "KERNEL", "uInitrd" };
+	const size_t n = strlen(name);
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (!strcasecmp(name, names[i])) return 1;
+	return n > 4 && !strcasecmp(name + n - 4, ".dtb");
+}
+
+static int is_dir(DIR *d, const struct dirent *e)
+{
+	struct stat st;
+	if (e->d_type != DT_UNKNOWN && e->d_type != DT_LNK) return e->d_type == DT_DIR;
+	return fstatat(dirfd(d), e->d_name, &st, 0) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* From the top folder's names and Roms's alone: a folder on exFAT is slow to open. whole: every name in Roms. */
+static int content_of(const char *dir, int whole, struct content *c)
+{
+	char path[1200];
 	struct dirent *e;
+	unsigned systems = 0;
+	int others = 0, ours = 0, boot = 0, any = 0;
+	memset(c, 0, sizeof *c);
 	DIR *d = opendir(dir);
-	if (!d) return 0;
-	while (!name[0] && (e = readdir(d)))
-		if (!strcasecmp(e->d_name, g_folders[0])) snprintf(name, sizeof name, "%s", e->d_name);
-	closedir(d);
-	if (!name[0]) return 0;
-	g.own_names = !strcmp(name, g_folders[0]);
-	snprintf(path, sizeof path, "%s/%s", dir, name);
-	if (!(d = opendir(path))) return 0;
-	int any = 0, known = 0;
+	if (!d) return -1;
 	while ((e = readdir(d))) {
-		if (e->d_name[0] == '.') continue;
-		any = 1;
-		const size_t n = strlen(e->d_name);
-		const struct pp_system *sys = pp_folder_system(e->d_name, n);
-		known |= sys != NULL;
-		if (sys && !pp_folder_ours(sys, e->d_name, n)) g.own_names = 0; /* another system's card: nothing added to its Roms */
+		if (litter(e->d_name)) continue;
+		int own = 0;
+		if (is_dir(d, e)) {
+			const struct pp_system *sys = pp_folder_system(e->d_name, strlen(e->d_name));
+			if (sys && !(sys->flags & PP_SYS_F_PORTS)) systems |= 1u << (sys - pp_systems);
+			for (int i = 0; i < N_FOLDERS; i++) own |= !strcasecmp(e->d_name, g_folders[i]);
+			if (!strcasecmp(e->d_name, g_folders[ROMS])) snprintf(c->roms, sizeof c->roms, "%s", e->d_name);
+			if (!strcasecmp(e->d_name, g_folders[BIOS])) snprintf(c->bios, sizeof c->bios, "%s", e->d_name);
+		}
+		boot |= boot_name(e->d_name);
+		ours |= own;
+		others |= !own;
 	}
 	closedir(d);
-	return known || !any;
+	if (!c->roms[0] && __builtin_popcount(systems) >= TOP_SYSTEMS) {
+		c->kind = K_TOP;
+		return 0;
+	}
+	if (c->roms[0]) {
+		snprintf(path, sizeof path, "%s/%s", dir, c->roms);
+		if (!(d = opendir(path))) return -1;
+		while ((whole || !c->there) && (e = readdir(d))) {
+			if (litter(e->d_name)) continue;
+			any = 1;
+			const struct pp_system *sys = pp_folder_system(e->d_name, strlen(e->d_name));
+			if (sys && is_dir(d, e)) c->there |= 1u << (sys - pp_systems);
+		}
+		closedir(d);
+	}
+	c->kind = c->there ? K_GAMES : boot ? K_BOOT : others || any || (ours && !c->roms[0]) ? K_OTHER : ours ? K_ROMS_EMPTY : K_EMPTY;
+	return 0;
+}
+
+/* A file in dir, or in a folder in it, that is not a text and not what the menu writes there itself (main.c
+ * hiscore_file). left: the folders that may still be opened. */
+static int has_bios(const char *dir, int depth, int *left)
+{
+	static const char *const texts[] = { "txt", "md", "nfo", "html", "htm" };
+	char path[1200];
+	struct dirent *e;
+	int found = 0;
+	if (depth > BIOS_DEPTH || (*left)-- <= 0) return 0;
+	DIR *d = opendir(dir);
+	if (!d) return 0;
+	while (!found && (e = readdir(d))) {
+		const char *dot = strrchr(e->d_name, '.');
+		int text = !strcasecmp(e->d_name, "README");
+		for (size_t i = 0; dot && i < sizeof texts / sizeof texts[0]; i++) text |= !strcasecmp(dot + 1, texts[i]);
+		found = !text && !litter(e->d_name) && strncasecmp(e->d_name, "hiscore.dat", 11) && !is_dir(d, e);
+	}
+	if (!found) rewinddir(d);
+	while (!found && (e = readdir(d))) {
+		if (litter(e->d_name) || !is_dir(d, e)) continue;
+		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+		found = has_bios(path, depth + 1, left);
+	}
+	closedir(d);
+	return found;
+}
+
+static int has_bios_file(const char *below)
+{
+	char path[1000];
+	int left = BIOS_FOLDERS;
+	snprintf(path, sizeof path, "%s/%s", card_dir(), below);
+	return has_bios(path, 1, &left);
+}
+
+/* Which folders of the card's lie over GAMES's Roms and Bios. ROCKNIX keeps its BIOS files in roms/bios. */
+static void places(const struct content *c)
+{
+	snprintf(g.roms, sizeof g.roms, "%s", c->kind == K_TOP ? "" : c->roms[0] ? c->roms : g_folders[ROMS]);
+	snprintf(g.bios, sizeof g.bios, "%s", c->bios);
+	if (g.bios[0] && has_bios_file(g.bios)) return;
+	if (g.roms[0]) snprintf(g.bios, sizeof g.bios, "%s/bios", g.roms);
+	if (!g.roms[0] || !has_bios_file(g.bios)) g.bios[0] = 0;
+}
+
+static int make_folder(const char *below)
+{
+	char path[1000];
+	snprintf(path, sizeof path, "%s/%s", card_dir(), below);
+#ifdef PP_GC_FAKE
+	static int made;
+	const char *cut = getenv("PP_FAKE_GAMESCARD_CUT"), *full = getenv("PP_FAKE_GAMESCARD_FULL"); /* before this folder */
+	if (cut && made == atoi(cut)) _exit(77); /* the power goes */
+	if (full && made == atoi(full)) { errno = ENOSPC; return -1; }
+	made++;
+#endif
+	return mkdir(path, 0755) == 0 || errno == EEXIST ? 0 : -1;
+}
+
+/* Every system's folder the card has not, Roms and Bios. */
+static int make_folders(const struct content *c)
+{
+	char below[300];
+	const char *roms = c->roms[0] ? c->roms : g_folders[ROMS];
+	if ((!c->roms[0] && make_folder(roms) != 0) || (!c->bios[0] && make_folder(g_folders[BIOS]) != 0)) return -1;
+	for (int i = 0; i < pp_system_count; i++) {
+		snprintf(below, sizeof below, "%s/%s", roms, pp_systems[i].folder);
+		if (!(c->there & 1u << i) && make_folder(below) != 0) return -1;
+	}
+	pp_resume_sync_games(card_dir());
+	return 0;
 }
 
 /* ---- the folders ---- */
 
 static void folder_paths(const char *root, int i, char from[700], char to[700])
 {
-	snprintf(from, 700, "%s/%s", card_dir(), g_folders[i]);
+	const char *below = i == ROMS ? g.roms : i == BIOS ? g.bios : g_folders[i];
+	snprintf(from, 700, "%s%s%s", card_dir(), below[0] ? "/" : "", below);
 	snprintf(to, 700, "%s/%s", root, g_folders[i]);
 }
 
@@ -557,9 +762,8 @@ static int bind_folders(const char *root)
 	char from[700], to[700];
 	int i, want = 0, bound = 0;
 	for (i = 0; i < N_FOLDERS; i++) {
-		struct stat st;
 		folder_paths(root, i, from, to);
-		if (i == BIOS && (stat(from, &st) != 0 || !S_ISDIR(st.st_mode))) continue;
+		if (i == BIOS && !g.bios[0]) continue;
 		if ((mkdir(from, 0755) != 0 && errno != EEXIST) || (mkdir(to, 0755) != 0 && errno != EEXIST)) goto fail;
 		if (!(g.folders & 1 << i) && cover(to) != 0) goto fail;
 		g.folders |= 1 << i;
@@ -626,26 +830,54 @@ static int let_go(const char *root, int lazy)
 	return -1;
 }
 
-/* dev (g.vol) mounted and its folders over GAMES's, or neither: NULL, or why not. */
-static const char *use(const char *root, const char *dev)
+static const char NO_ROMS[] = "no_roms";
+static const char *errno_word(const char *other) { return errno == EROFS || errno == EACCES ? "read_only" : other; }
+
+/* Whether a card with this on it is used, by itself or because it was chosen. */
+static int for_games(const struct content *c, int empty_roms_too)
+{
+	if (c->kind == K_GAMES || c->kind == K_TOP) return 1;
+	return c->kind != K_BOOT && (choice_of(&g.vol).use == 1 || (empty_roms_too && c->kind == K_ROMS_EMPTY));
+}
+
+/* dev (g.vol) mounted and its folders over GAMES's, or neither: NULL, or why not. c: what is on it, when *looked. */
+static const char *use(const char *root, const char *dev, int empty_roms_too, struct content *c, int *looked)
 {
 	const char *why = NULL;
-	const int known = g.have_last && g.last_serial == g.vol.serial, check = known && g.last_check;
-	int looked = card_mount(dev, &g.vol, 1) == 0;
-	if (!looked && !(known && g.vol.dirty)) return errno == ENODEV ? "no_module" : "cannot_mount";
-	if (looked && !has_games_folder(card_dir())) why = "no_roms";
+	const int known = g.have_last && g.last_serial == g.vol.serial, check = known && g.last_check, whole = choice_of(&g.vol).folders;
+	int mounted = card_mount(dev, &g.vol, 1) == 0;
+	*looked = mounted && content_of(card_dir(), whole, c) == 0;
+	if (!mounted && !(known && g.vol.dirty)) return errno == ENODEV ? "no_module" : "cannot_mount";
+	if (mounted && !*looked) why = "cannot_read";
+	else if (mounted && !for_games(c, empty_roms_too)) why = NO_ROMS;
 	if (!why && (g.vol.dirty || check) && !(g.have_unrepaired && g.unrepaired == g.vol.serial)) {
-		if (looked) card_unmount(0);
+		if (mounted) card_unmount(0);
 		if (card_free(dev)) repair(dev, check);
 		if (known) last_write(root, g.vol.serial, g.last_there, 0);
-		looked = card_mount(dev, &g.vol, 0) == 0;
-		if (!looked) return errno == EROFS || errno == EACCES ? "read_only" : "cannot_mount";
-		if (!has_games_folder(card_dir())) why = "no_roms";
+		if (card_mount(dev, &g.vol, 0) != 0) return errno_word("cannot_mount");
+		*looked = content_of(card_dir(), whole, c) == 0;
+		if (!*looked) why = "cannot_read";
+		else if (!for_games(c, empty_roms_too)) why = NO_ROMS;
 	} else if (!why && card_writable(&g.vol) != 0) {
-		why = errno == EROFS || errno == EACCES ? "read_only" : "cannot_mount";
+		why = errno_word("cannot_mount");
 	}
 	if (!why && access(card_dir(), W_OK) != 0) why = "read_only";
-	if (!why && bind_folders(root) != 0) why = "folders";
+	struct choice ch = choice_of(&g.vol);
+	if (!why && c->kind != K_TOP && (c->kind != K_GAMES || ch.folders)) {
+		/* Noted before the first one, so that a card with half of them gets the rest. */
+		ch.folders = 1;
+		choose(root, ch);
+		if (make_folders(c) != 0) why = errno_word("folders");
+		const struct node now = node_of(slot_dev());
+		if (!why && same_node(&now, &g.looked) && !card_is_read_only()) {
+			ch.folders = 0;
+			choose(root, ch);
+		}
+	}
+	if (!why) {
+		places(c);
+		if (bind_folders(root) != 0) why = "folders";
+	}
 	if (why && card_unmount(0) != 0) card_unmount(1);
 	return why;
 }
@@ -666,69 +898,109 @@ static void report(const char *event, const char *result, const char *dev, unsig
 	fclose(f);
 }
 
-/* The slot's partitions (or the card without any) in turn: at(dev) until it takes one. */
-static int each_volume(int (*at)(const char *dev, const struct pp_gc_volume *v, void *arg), void *arg, int *err)
+struct part {
+	char dev[320];
+	struct pp_gc_volume vol;
+	unsigned long long size;
+};
+
+/* The slot's FAT and exFAT partitions, or the card without any: how many, or -errno. largest: of all its partitions. */
+static int volumes(struct part p[MAX_PARTS], unsigned long long *largest)
 {
 	const char *slot = slot_dev();
-	struct pp_gc_volume seen, v;
-	char part[320];
-	int parts = 0;
+	unsigned long long size;
+	struct pp_gc_volume whole;
+	int n = 0, parts = 0;
+	*largest = 0;
+	if (access(slot, F_OK) != 0) return -ENOENT;
 	/* Opening the whole card also has the kernel read its partition table, if it has not yet. */
-	*err = access(slot, F_OK) == 0 ? volume_of(slot, &seen) : -ENOENT;
-	for (int i = 1; !*err && i <= MAX_PARTS; i++) {
-		snprintf(part, sizeof part, "%sp%d", slot, i);
-		if (access(part, F_OK) != 0) continue;
+	const int e = volume_of(slot, &whole, &size);
+	if (e) return e;
+	for (int i = 1; i <= MAX_PARTS; i++) {
+		snprintf(p[n].dev, sizeof p[n].dev, "%sp%d", slot, i);
+		if (access(p[n].dev, F_OK) != 0) continue;
 		parts++;
-		if (volume_of(part, &v) == 0 && v.fs != GC_FS_OTHER && at(part, &v, arg)) return 1;
+		if (volume_of(p[n].dev, &p[n].vol, &p[n].size) != 0) continue;
+		if (p[n].size > *largest) *largest = p[n].size;
+		n += p[n].vol.fs != GC_FS_OTHER;
 	}
-	return !*err && !parts && seen.fs != GC_FS_OTHER && at(slot, &seen, arg);
+	if (parts || whole.fs == GC_FS_OTHER) return n;
+	snprintf(p[0].dev, sizeof p[0].dev, "%s", slot);
+	p[0].vol = whole;
+	p[0].size = *largest = size;
+	return 1;
 }
 
-struct finding { const char *root, *why; char dev[320]; };
-
-static int try_use(const char *dev, const struct pp_gc_volume *v, void *arg)
-{
-	struct finding *f = arg;
-	snprintf(f->dev, sizeof f->dev, "%s", dev);
-	g.vol = *v;
-	f->why = use(f->root, dev);
-	return !f->why;
-}
-
-/* The slot's card in use, when it has one for us; "used", or why not. */
-static const char *look(const char *root, const char *event, unsigned limit, int readable, struct finding *f)
+/* The slot's card in use, when it has one for us; "used", or why not. dev: the volume it is about. */
+static const char *look(const char *root, const char *event, unsigned limit, int readable, char dev[320])
 {
 	const unsigned long long t0 = pp_now_ms();
+	const char *why = NULL, *offer_why = NULL;
+	struct part part[MAX_PARTS + 1], *offer = NULL;
 	struct pp_gc_volume v;
+	struct content c;
+	unsigned long long largest;
 	unsigned waited = 0;
-	int e;
-	memset(f, 0, sizeof *f);
-	f->root = root;
-	snprintf(f->dev, sizeof f->dev, "%s", slot_dev());
+	int looked, used = 0, off = 0, asks = 0, again = 0;
+	snprintf(dev, 320, "%s", slot_dev());
 	/* After a sleep the node of a card that has gone is still there for a moment: it cannot be read. */
-	while ((readable ? volume_of(f->dev, &v) != 0 : access(f->dev, F_OK) != 0) &&
-	       (waited = (unsigned)(pp_now_ms() - t0)) < limit)
+	while ((readable ? volume_of(dev, &v, NULL) != 0 : access(dev, F_OK) != 0) && (waited = (unsigned)(pp_now_ms() - t0)) < limit)
 		usleep(WAIT_STEP_US);
 	memset(&g.vol, 0, sizeof g.vol);
-	g.looked = node_of(f->dev);
-	const int used = each_volume(try_use, f, &e);
+	g.looked = node_of(dev);
+	const int n = volumes(part, &largest);
+	for (int i = 0; i < n && !off; i++) {
+		const int chosen = choice_of(&part[i].vol).use;
+		if (chosen < 0) continue;
+		const struct part first = part[i];
+		memmove(part + 1, part, (size_t)i * sizeof *part);
+		part[0] = first;
+		off = !chosen;
+	}
+	if (off) { /* not even mounted */
+		offer = &part[0];
+		why = "off";
+	}
+	for (int i = 0; i < n && !off && !used; i++) {
+		g.vol = part[i].vol;
+		why = use(root, part[i].dev, n == 1 && part[i].size == largest, &c, &looked);
+		snprintf(dev, 320, "%s", part[i].dev);
+		used = !why;
+		/* Of several volumes only the largest can be meant for games it has not got. */
+		if (used || (looked && c.kind != K_BOOT && (c.kind == K_GAMES || c.kind == K_TOP || part[i].size == largest))) {
+			offer = &part[i];
+			asks = why == NO_ROMS && c.kind == K_EMPTY;
+			again = why == NO_ROMS && c.kind == K_ROMS_EMPTY;
+			offer_why = why;
+		}
+	}
+	if (!used && offer) {
+		g.vol = offer->vol;
+		snprintf(dev, 320, "%s", offer->dev);
+		if (again) used = !(why = use(root, dev, 1, &c, &looked));
+		else if (!off) why = asks ? "empty" : offer_why;
+	}
 	if (used) {
 		g.node = g.looked;
 		g.layers = 1;
 		tell(1);
 	} else if (!node_of(slot_dev()).ino) {
-		f->why = "absent";
-	} else if (!f->why) {
-		f->why = e ? "cannot_read" : "file_system";
+		why = "absent";
+		offer = NULL;
+	} else if (!why) {
+		why = n < 0 ? "cannot_read" : "file_system";
 	}
-	report(event, used ? "used" : f->why, f->dev, waited, t0);
-	return used ? "used" : f->why;
+	g.offered = offer ? offer->vol : (struct pp_gc_volume){ 0 };
+	atomic_store(&g_offer, offer != NULL);
+	atomic_store(&g_asks, offer && !used && asks);
+	report(event, used ? "used" : why, dev, waited, t0);
+	return used ? "used" : why;
 }
 
 static enum pp_gc_notice notice_of(const char *result, int had)
 {
 	if (!strcmp(result, "used")) return GC_N_NONE;
-	if (!strcmp(result, "absent") || !strcmp(result, "no_roms")) return had ? GC_N_REMOVED : GC_N_NONE;
+	if (!strcmp(result, "absent") || !strcmp(result, "off") || !strcmp(result, "empty") || result == NO_ROMS) return had ? GC_N_REMOVED : GC_N_NONE;
 	return !strcmp(result, "read_only") ? GC_N_READ_ONLY : GC_N_UNREADABLE;
 }
 
@@ -736,12 +1008,12 @@ static unsigned wait_limit(void) { return (unsigned)atoi(pp_env("PP_GAMESCARD_WA
 
 int pp_gc_start(const char *root, struct pp_gc_news *news)
 {
-	struct finding f;
+	char dev[320];
 #ifndef PP_GC_FAKE
 	open_folders(root); /* what a menu that crashed left */
 	while (card_unmount(1) == 0) { }
 #endif
-	const char *result = look(root, "games_card", wait_limit(), 0, &f);
+	const char *result = look(root, "games_card", wait_limit(), 0, dev);
 	if (!g.in_use) open_folders(root);
 	news->change = g.in_use ? GC_C_CARD : GC_C_NONE;
 	news->notice = notice_of(result, 0);
@@ -754,39 +1026,86 @@ void pp_gc_settle(const char *root, struct pp_gc_news *news)
 	const struct pp_gc_volume was = g.vol;
 	const unsigned long long was_free = g.free;
 	const struct node now = node_of(slot_dev());
-	struct finding f;
+	char dev[320];
 	memset(news, 0, sizeof *news);
 	const int gone = had && !parked && !same_node(&now, &g.node);
 	if (had && !gone && !parked && !again) return;
 	if (had && !parked) let_go(root, 1);
 	if (had) tell(0);
 	g.parked = g.again = g.read_only = 0;
-	const char *result = look(root, "games_card_settle", parked ? wait_limit() : 0, parked, &f);
+	const char *result = look(root, "games_card_settle", parked ? wait_limit() : 0, parked, dev);
 	const int same = had && g.in_use && same_volume(&was, &g.vol);
 	if (!g.in_use) open_folders(root);
 	news->change = !had && !g.in_use ? GC_C_NONE : !same ? GC_C_CARD
-	             : again || card_space(f.dev) != was_free ? GC_C_FILES : GC_C_NONE;
+	             : again || card_space(dev) != was_free ? GC_C_FILES : GC_C_NONE;
 	news->notice = notice_of(result, had);
 	pp_gc_remember(root);
 }
 
-static int is_the_one(const char *dev, const struct pp_gc_volume *v, void *arg)
+void pp_gc_use(const char *root, int on, struct pp_gc_news *news)
 {
-	if (!same_volume(v, &g.vol)) return 0;
-	snprintf(arg, 320, "%s", dev);
-	return 1;
+	const struct node now = node_of(slot_dev());
+	const struct pp_gc_volume v = g.offered;
+	const struct choice was = choice_of(&v);
+	struct choice c = was;
+	char dev[320];
+	memset(news, 0, sizeof *news);
+	if (!pp_gc_offered()) return;
+	atomic_store(&g_asks, 0);
+	c.use = on;
+	choose(root, c);
+	if (on == g.in_use || !same_node(&now, &g.looked)) return; /* one that has gone is settled as any other */
+	if (on) {
+		const char *result = look(root, "games_card_on", 0, 0, dev);
+		if (!g.in_use) {
+			open_folders(root);
+			c = choice_of(&v);
+			c.use = c.folders ? 0 : was.use; /* some of them made: by itself it would be on at the next start */
+			choose(root, c);
+			if (same_node(&now, &g.looked) && result != NO_ROMS) { /* still there to be tried again */
+				g.offered = v;
+				atomic_store(&g_offer, 1);
+			}
+			atomic_store(&g_asks, 0);
+		}
+		news->notice = notice_of(result, 0);
+	} else {
+		pp_gc_sync(root);
+		if (let_go(root, 0) != 0) {
+			pp_log("games card: still in use: %s", strerror(errno));
+			let_go(root, 1);
+		}
+		tell(0);
+		g.read_only = g.again = 0;
+		open_folders(root);
+		pp_log_event("games_card_off", NULL);
+	}
+	if (g.in_use || !on) news->change = GC_C_CARD;
+	pp_gc_remember(root);
+}
+
+/* The slot's volume that is g.vol, into dev. */
+static int find_volume(char dev[320])
+{
+	struct part part[MAX_PARTS + 1];
+	unsigned long long largest;
+	const int n = volumes(part, &largest);
+	dev[0] = 0;
+	for (int i = 0; i < n && !dev[0]; i++)
+		if (same_volume(&part[i].vol, &g.vol)) snprintf(dev, 320, "%s", part[i].dev);
+	return dev[0] != 0;
 }
 
 int pp_gc_rejoin(const char *root)
 {
 	const struct node now = node_of(slot_dev());
-	char dev[320] = "", from[700], to[700];
-	int e, i, ok = 0;
-	if (each_volume(is_the_one, dev, &e) && card_mount(dev, &g.vol, 0) == 0) {
+	char dev[320], from[700], to[700];
+	int i, ok = 0;
+	if (find_volume(dev) && card_mount(dev, &g.vol, 0) == 0) {
 		for (i = 0; i < N_FOLDERS; i++) {
 			if (!(g.folders & 1 << i)) continue;
 			folder_paths(root, i, from, to);
-			if (i == BIOS && access(from, F_OK) != 0) continue; /* an empty one would hide GAMES's from then on */
+			if (i == BIOS && !has_bios_file(g.bios)) continue; /* it would hide GAMES's from then on */
 			if ((mkdir(from, 0755) != 0 && errno != EEXIST) || bind_over(from, to) != 0) break;
 		}
 		ok = i == N_FOLDERS;
@@ -804,6 +1123,7 @@ int pp_gc_rejoin(const char *root)
 		return -1;
 	}
 	g.node = g.looked = now;
+	atomic_store(&g_offer, 1);
 	g.layers++;
 	g.again = 1;
 	return 0;
@@ -814,10 +1134,9 @@ int pp_gc_park(const char *root)
 	const unsigned long long t0 = pp_now_ms();
 	const struct node now = node_of(slot_dev());
 	if (!g.in_use || g.parked || g.again || !same_node(&now, &g.node)) return -1;
-	char dev[320] = "";
-	int e;
+	char dev[320];
 	pp_gc_sync(root);
-	each_volume(is_the_one, dev, &e);
+	find_volume(dev);
 	if (g.vol.fs == GC_FS_EXFAT) g.free = card_space(dev);
 	const int r = let_go(root, 0);
 	if (r == 0) {

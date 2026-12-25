@@ -198,7 +198,7 @@ static void case_fat(void)
 	attach("/tmp/c.img", SLOT, 0);
 	CHECK(start() == 1);
 	CHECK(there(GAMES "/Roms/GBA/card.gba") && there(GAMES "/Bios/card.bin") && !there(GAMES "/Bios/system.bin"));
-	CHECK(pp_gc_makes_folders() == 0);
+	CHECK(!there(CARD "/Roms/snes"));
 	pp_games_mounts_exit(GAMES);
 	umount2(CARD, 0);
 	nothing_mounted();
@@ -304,6 +304,82 @@ static int mounts_of(const char *path)
 		if (sscanf(line, "%*s %599s", at) == 1 && !strcmp(at, path)) n++;
 	fclose(f);
 	return n;
+}
+
+/* The systems' folders at the top, saves beside the games: the whole card lies over Roms, on both file systems. */
+static void case_top(void)
+{
+	static const char *const kinds[] = { "exfat", "vfat" };
+	for (int k = 0; k < 2; k++) {
+		card("/tmp/c.img", kinds[k], "snes gba psx bios ports themes", "snes/a.sfc snes/a.srm bios/card.bin ports/x.sh");
+		int fd = attach("/tmp/c.img", SLOT, 0);
+		CHECK(look(0) == GC_DO_SETTLE && pp_gc_in_use());
+		CHECK(there(GAMES "/Roms/snes/a.sfc") && there(GAMES "/Bios/card.bin") && !there(GAMES "/Roms/nes"));
+		CHECK(writable(GAMES "/Saves/a.srm") && there(CARD "/Saves/a.srm") && there(GAMES "/Roms/Saves/a.srm"));
+		CHECK(pp_gc_park(GAMES) == 0 && !there(GAMES "/Roms/snes"));
+		settle();
+		CHECK(there(GAMES "/Roms/snes/a.sfc") && there(GAMES "/Saves/a.srm"));
+		struct pp_mnt_result r = pp_games_mounts_exit(GAMES);
+		CHECK(r.unmounted == 10 && r.lazy == 0 && r.failed == 0);
+		CHECK(umount2(CARD, 0) == 0);
+		pull();
+		look(0);
+		close(fd);
+	}
+	nothing_mounted();
+}
+
+static int marked(const char *image, off_t at, int bit)
+{
+	unsigned char b = 0;
+	int fd = open(image, O_RDONLY);
+	CHECK(pread(fd, &b, 1, at) == 1);
+	close(fd);
+	return (b & bit) != 0;
+}
+
+/* An empty card: not written to before the answer; then its folders; and off again: unmounted, marked clean, free. */
+static void case_empty(void)
+{
+	static const struct { const char *fs; off_t mark; int bit; } kinds[] = { { "exfat", 106, 2 }, { "vfat", 65, 1 } };
+	struct pp_gc_news n;
+	for (int k = 0; k < 2; k++) {
+		card("/tmp/c.img", kinds[k].fs, "'System Volume Information'", ".DS_Store");
+		const unsigned long before = digest("/tmp/c.img");
+		int fd = attach("/tmp/c.img", SLOT, 0);
+		look(0);
+		CHECK(pp_gc_asks() && pp_gc_offered() && !pp_gc_in_use() && mounts_of(CARD) == 0);
+		sync();
+		CHECK(digest("/tmp/c.img") == before);
+		pp_gc_use(GAMES, 1, &n);
+		CHECK(pp_gc_in_use() && !pp_gc_asks() && n.change == GC_C_CARD);
+		CHECK(there(GAMES "/Roms/n64") && there(CARD "/Bios") && there(GAMES "/Bios/system.bin"));
+		CHECK(writable(GAMES "/Saves/a.srm"));
+		pp_gc_use(GAMES, 0, &n);
+		CHECK(!pp_gc_in_use() && pp_gc_offered() && n.change == GC_C_CARD && n.notice == GC_N_NONE);
+		CHECK(mounts_of(CARD) == 0 && mounts_of(GAMES "/Saves") == 0 && !there(GAMES "/Saves/a.srm"));
+		CHECK(!marked("/tmp/c.img", kinds[k].mark, kinds[k].bit));
+		int own = open(SLOT, O_RDWR | O_EXCL);
+		CHECK(own >= 0);
+		close(own);
+		look(0);
+		CHECK(!pp_gc_in_use());
+		pp_gc_use(GAMES, 1, &n);
+		CHECK(there(GAMES "/Saves/a.srm"));
+		int held = open(GAMES "/Saves/a.srm", O_WRONLY); /* something of the user's still has it open */
+		pp_gc_use(GAMES, 0, &n);
+		CHECK(!pp_gc_in_use() && mounts_of(CARD) == 0 && !there(GAMES "/Saves/a.srm"));
+		CHECK(write(held, "late", 4) == 4);
+		close(held);
+		CHECK(!there(GAMES "/Saves/a.srm"));
+		pull();
+		look(0);
+		CHECK(!pp_gc_offered());
+		close(fd);
+		sh("rm -f " GAMES "/PaperPlane/games-card.txt");
+		pp_gc_expected(GAMES);
+	}
+	nothing_mounted();
 }
 
 /* Put in, taken out: GAMES's own folders are back, and nothing is left mounted. */
@@ -513,7 +589,8 @@ static void own_files_only(const char *dir, int card)
 static void random_run(unsigned seed)
 {
 	static const char *const kinds[CARDS] = { "", "exfat", "vfat", "exfat" };
-	int in = 0, lost = 0, back = 0, swapped = 0, slept = 0;
+	int in = 0, lost = 0, back = 0, swapped = 0, slept = 0, switched = 0, off[CARDS] = { 0 };
+	struct pp_gc_news n;
 	pid_t game = 0, menu = 0;
 	srand(seed);
 	sh("printf '#!/bin/sh\\nexit 1\\n' >/tmp/repair && chmod 755 /tmp/repair");
@@ -557,6 +634,13 @@ static void random_run(unsigned seed)
 				if (in) g_slot[in].fd = attach(g_slot[in].image, SLOT, 0);
 			}
 		}
+		else if (what == 9 && !game && in) { /* Settings: on or off */
+			stop(&menu);
+			look(0);
+			pp_gc_use(GAMES, off[in], &n);
+			off[in] = !off[in];
+			switched++;
+		}
 		if (rand() % 3 == 0) usleep(3000); /* a while before the kernel's message is read */
 		if (game) {
 			const int before = shown();
@@ -572,8 +656,9 @@ static void random_run(unsigned seed)
 			pp_gc_slot(&s);
 			if (pp_gc_next(&s, 0, 0) == GC_DO_SETTLE) stop(&menu);
 			look(0);
-			CHECK(shown() == in);
-			CHECK(pp_gc_card() == (in == 0 ? 0 : pp_gc_card()) && !!pp_gc_card() == !!in);
+			const int want = off[in] ? 0 : in;
+			CHECK(shown() == want);
+			CHECK(!!pp_gc_card() == !!want);
 		}
 	}
 	stop(&game);
@@ -588,10 +673,10 @@ static void random_run(unsigned seed)
 		own_files_only("/tmp/m", c);
 		sh("umount /tmp/m");
 	}
-	printf("gamescard random %u: pulled in a game %d, back in it %d, another one %d, sleeps %d; files system=%d a=%d b=%d c=%d\n",
-	       seed, lost, back, swapped, slept, g_written[0], g_written[1], g_written[2], g_written[3]);
+	printf("gamescard random %u: pulled in a game %d, back in it %d, another one %d, sleeps %d, switched %d; files system=%d a=%d b=%d c=%d\n",
+	       seed, lost, back, swapped, slept, switched, g_written[0], g_written[1], g_written[2], g_written[3]);
 	/* The three seeds below come past everything; another may not. */
-	CHECK(seed > 3 || (lost && back && swapped && slept && g_written[0] && g_written[1] && g_written[2] && g_written[3]));
+	CHECK(seed > 3 || (lost && back && swapped && slept && switched && g_written[0] && g_written[1] && g_written[2] && g_written[3]));
 	sh("rm -f /tmp/r*.img");
 	umount2(GAMES, 0);
 }
@@ -601,7 +686,7 @@ static void case_random_2(void) { random_run(2); }
 static void case_random_3(void) { random_run(3); }
 
 static const struct { const char *name; void (*run)(void); } g_cases[] = {
-	{ "exfat", case_exfat }, { "fat", case_fat }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
+	{ "exfat", case_exfat }, { "fat", case_fat }, { "top", case_top }, { "empty", case_empty }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
 	{ "read_only", case_read_only }, { "all_or_none", case_all_or_none }, { "damaged", case_damaged },
 	{ "in_and_out", case_in_and_out }, { "sleep", case_sleep }, { "mark", case_mark },
 	{ "turned_read_only", case_turned_read_only }, { "covered_during_a_repair", case_covered_during_a_repair },

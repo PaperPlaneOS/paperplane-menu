@@ -1,9 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: a card with games in the second SD slot.
  *
- * A card with a Roms folder there is the games card. It is mounted at PP_GC_DIR and its Roms, Saves, States and
- * Screenshots (and Bios, when it has one) are bind-mounted over GAMES's own, so every path stays /mnt/games/... and a
- * save is always on its game's card. GAMES keeps everything of the device: settings, logs, accounts, updates.
+ * The games card is mounted at PP_GC_DIR and its Roms, Saves, States and Screenshots (and Bios, when it has a BIOS file)
+ * are bind-mounted over GAMES's own, so every path stays /mnt/games/... and a save is always on its game's card. GAMES
+ * keeps everything of the device: settings, logs, accounts, updates.
+ *
+ * What is on a card decides whether it is used (gamescard.c content_of):
+ * - a system's folder in Roms, whatever its name (folders.h), or an empty Roms and nothing that is not ours: used;
+ * - no Roms, but three systems' folders at the top, as ArkOS has them: used, the top folder itself over Roms;
+ * - empty: the user is asked (pp_gc_asks);
+ * - anything else, or a volume another system starts from: not used and never written to.
+ * A choice of the user's (pp_gc_use) comes before that. It is kept on GAMES by the volume's serial and size. A card with
+ * no system's folder gets one for each when it is first used; any other card's are left as they are.
  *
  * Nothing may ever write a game's save to the other card:
  * - all of those folders are the games card's or none;
@@ -55,7 +63,7 @@ int pp_gc_uevent(const char *msg, size_t len);
 /* Host tests: such a message. */
 void pp_gc_fake_event(void);
 
-/* The slot now against the card in use, from its device node alone. For the thread that asks for the changes, while
+/* The slot now against the card in use, from its device node alone; a card that has gone is no longer offered. For the thread that asks for the changes, while
  * none is under way. */
 struct pp_gc_slot {
 	int gone;     /* the card in use is no longer there */
@@ -78,6 +86,9 @@ enum pp_gc_do {
 };
 enum pp_gc_do pp_gc_next(const struct pp_gc_slot *s, int in_game, int busy);
 
+/* The card in the slot used from now on, or not, as the user says, with everything that writes stopped; kept for its next
+ * time. The card has to be the one pp_gc_offered is about. When it cannot be used the choice stays what it was. */
+void pp_gc_use(const char *root, int on, struct pp_gc_news *news);
 /* Makes the folders what the slot says: a card that has gone let go, one that is there checked and mounted, else
  * GAMES's own. After pp_gc_park it waits a moment for the card. */
 void pp_gc_settle(const char *root, struct pp_gc_news *news);
@@ -103,9 +114,9 @@ const char *pp_gc_key_text(pp_gc_key key, char out[PP_GC_KEY_LEN]);
 pp_gc_key pp_gc_key_parse(const char *text);
 
 int pp_gc_in_use(void);
-/* Missing system folders may be made: on GAMES, or on a card whose Roms, by its own name and those in it, is not another
- * firmware's. */
-int pp_gc_makes_folders(void);
+/* There is a card in the slot that is the games card or could be (pp_gc_use); and it is empty and wants the question. */
+int pp_gc_offered(void);
+int pp_gc_asks(void);
 /* A repair of the card's file system is under way. */
 int pp_gc_checking(void);
 /* Where the card itself is mounted; and whether point is that, or one of the folders of games that it may be over. */

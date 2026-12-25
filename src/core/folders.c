@@ -53,6 +53,8 @@ static const struct { const char *tag, *key; } g_tags[] = {
 	{ "FC", "NES" }, { "FDS", "NES" }, { "SFC", "SNES" }, { "SUPA", "SNES" }, { "MGBA", "GBA" }, { "FBN", "ARCADE" }, { "P8", "PICO8" },
 };
 
+atomic_int pp_roms_is_top;
+
 static const struct pp_system *by_key(const char *key)
 {
 	for (int i = 0; i < pp_system_count; i++)
@@ -183,6 +185,7 @@ again:
 				snprintf(unknown + at, sizeof unknown - at, "%s%s", at ? ", " : "", name);
 			continue;
 		}
+		if (sys->flags & PP_SYS_F_PORTS && atomic_load(&pp_roms_is_top)) continue;
 		const int i = (int)(sys - pp_systems);
 		out->there |= 1u << i;
 		if (pp_folder_ours(sys, name, strlen(name)) == 2) out->renames |= 1u << i;

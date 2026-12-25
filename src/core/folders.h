@@ -8,6 +8,7 @@
 #ifndef PP_FOLDERS_H
 #define PP_FOLDERS_H
 
+#include <stdatomic.h>
 #include <stddef.h>
 
 #include "listing.h"
@@ -27,6 +28,9 @@ int pp_folder_moved(const struct pp_system *sys);
 /* What PaperPlane keeps about a folder's games (info index, covers, lookups) is under this name: the system's key for
  * our own folders, so that a rename changes nothing, else the folder's. */
 const char *pp_folder_id(const struct pp_system *sys, const char *folder);
+
+/* Roms is the top folder of another system's card (gamescard.h): its ports, made for that system, are left out. */
+extern atomic_int pp_roms_is_top;
 
 /* The systems' own names, NULL at the end: the folders Files and the file transfer keep (fileops.h). */
 const char *const *pp_system_folders(void);

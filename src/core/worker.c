@@ -894,13 +894,13 @@ static int resume_check(const char *root)
 	return 1;
 }
 
-/* A system with no folder at all (deleted on a computer, say) gets its own again, where they may be made (gamescard.h),
- * so that it is clear where games go. */
+/* A system with no folder at all on GAMES (deleted on a computer, say) gets its own again, so that it is clear where games
+ * go. A games card's are gamescard.h's. */
 static void folders_make(const char *root, const struct pp_roms *roms, const struct pp_system *only)
 {
 	char path[512];
 	int made = 0;
-	if (!pp_gc_makes_folders()) return;
+	if (pp_gc_in_use()) return;
 	for (int i = 0; i < pp_system_count; i++) {
 		if (roms->there & 1u << i || (only && only != &pp_systems[i])) continue;
 		if (!made) ensure_dir(root, "Roms");
@@ -939,8 +939,10 @@ static void card_job(const char *root)
 		pp_gc_sync(root);
 	}
 	else {
-		pp_netapps_card_stop();
-		pp_gc_settle(root, &d.news);
+		const int on = d.job == CARD_JOB_ON;
+		if (d.job == CARD_JOB_SETTLE || on != pp_gc_in_use()) pp_netapps_card_stop();
+		if (d.job == CARD_JOB_SETTLE) pp_gc_settle(root, &d.news);
+		else pp_gc_use(root, on, &d.news);
 		if (d.news.change != GC_C_NONE) {
 			roms_now(root, &d.roms);
 			pp_gc_sync(root);

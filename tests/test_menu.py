@@ -3821,7 +3821,7 @@ class TestGamesCard(Base):
             self.assertFalse(os.path.exists(os.path.join(self.card, d)), "the system card's own stays in use")
         self.assertEqual((self.record()["result"], self.record()["fs"]), ("used", "exfat"))
         self.assertEqual(self.last_card(), "serial=1234ABCD there=1\n")
-        self.assertTrue(os.path.isdir(os.path.join(self.card, "Roms", "n64")), "a folder for every system")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.card, "Roms"))), ["gba", "psx"], "nothing is added")
 
     def test_a_card_with_bios_files_has_its_own(self):
         self.insert()

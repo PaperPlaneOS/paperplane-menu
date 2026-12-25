@@ -21,6 +21,7 @@
 
 #include "lang.h"
 #include "pp.h"
+#include "folders.h"
 #include "gamescard.h"
 #include "port_mounts.h"
 #include "ports.h"
@@ -885,7 +886,7 @@ void pp_portmaster_check(void)
 {
 	if (atomic_load(&pp_startup.card) != CARD_READY) return;
 	/* An image whose base has the Ports userland (Python) and this frontend's installer; else no row. */
-	if (access(python(), X_OK) != 0 || access(installer(), R_OK) != 0) {
+	if (atomic_load(&pp_roms_is_top) || access(python(), X_OK) != 0 || access(installer(), R_OK) != 0) {
 		g_pm_missing = 0;
 		return;
 	}

@@ -153,11 +153,12 @@ void pp_ra_folder_path(char *out, size_t len);
  * removed, -1 if something could not be removed, -2 if the worker did not finish in time. */
 int pp_worker_reset_retroarch(int timeout_ms);
 /* The games card (gamescard.h), one job at a time: pp_gc_settle, pp_gc_rejoin or pp_gc_park on the worker, after what it
- * was asked to write before; or the folders' rename (names_rename.h), whose result says GC_C_FILES. For a settle the caller has stopped everything of the menu's that writes under the
- * folders; the worker stops Syncthing. pp_worker_card_done: 1 once when it has ended, with the result (roms:
+ * was asked to write before; or pp_gc_use (ON, OFF); or the folders' rename (names_rename.h), whose result says GC_C_FILES.
+ * Where the folders change the caller has stopped everything of the menu's that writes under them; the worker stops
+ * Syncthing. pp_worker_card_done: 1 once when it has ended, with the result (roms:
  * the folders now, when the change is not GC_C_NONE); pp_worker_card_wait: at most ms, 1 when none is
  * under way. A card the kernel made read-only is found after a game's sync: pp_worker_card_notice, once. */
-enum pp_card_job { CARD_JOB_NONE, CARD_JOB_SETTLE, CARD_JOB_REJOIN, CARD_JOB_PARK, CARD_JOB_RENAME };
+enum pp_card_job { CARD_JOB_NONE, CARD_JOB_SETTLE, CARD_JOB_REJOIN, CARD_JOB_PARK, CARD_JOB_RENAME, CARD_JOB_ON, CARD_JOB_OFF };
 struct pp_card_done { enum pp_card_job job; int rc; struct pp_gc_news news; struct pp_roms roms; };
 void pp_worker_card(enum pp_card_job job);
 int pp_worker_card_done(struct pp_card_done *out);
