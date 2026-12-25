@@ -29,6 +29,7 @@
 #include "hotkeys.h"
 #include "platform.h"
 #include "psp_sa.h"
+#include "recent.h"
 #include "theme.h"
 #include "themes_dir.h"
 #include "tz.h"
@@ -72,6 +73,7 @@ static int g_psplog_wanted;
 static char g_port_log[512];
 static int g_diag_wanted, g_diag_value;
 static int g_sync_wanted;
+static int g_note_wanted;
 static unsigned g_finish_seq, g_finish_done;
 static int g_wake_fd = -1;
 static int g_crash_no;
@@ -283,6 +285,14 @@ void pp_worker_sync_games(void)
 {
 	pthread_mutex_lock(&g_m);
 	g_sync_wanted = 1;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_m);
+}
+
+void pp_worker_note_saves(void)
+{
+	pthread_mutex_lock(&g_m);
+	g_note_wanted = 1;
 	pthread_cond_signal(&g_cv);
 	pthread_mutex_unlock(&g_m);
 }
@@ -578,6 +588,16 @@ static int count_stop(void)
 	return stop;
 }
 
+/* While saves are read for a note: a game or the menu's exit goes first, and the rest is read after it. */
+static int note_stop(void)
+{
+	pthread_mutex_lock(&g_m);
+	const int stop = g_paused || g_parked || g_finish_seq != g_finish_done;
+	if (stop) g_note_wanted = 1;
+	pthread_mutex_unlock(&g_m);
+	return stop;
+}
+
 /* d's games: its list's files, then every folder in it read for its games (listing.h pp_count_games). */
 static void do_count(struct pp_dir *d)
 {
@@ -750,10 +770,12 @@ static int resume_marker(const char *root)
 	return access(marker, F_OK) == 0;
 }
 
+#define RESUME_TEXT_MAX 12000
+
 static int resume_check(const char *root)
 {
 	uint64_t t0 = pp_now_ms();
-	char marker[600], state[600], screen[600], text[6000], core[700], id[80];
+	char marker[600], state[600], screen[600], text[RESUME_TEXT_MAX], core[700], id[80];
 	struct pp_resume *r = &pp_startup.resume_game;
 	const struct pp_system *sys = NULL;
 	const char *why = NULL;
@@ -800,6 +822,12 @@ static int resume_check(const char *root)
 	unlink(marker);
 	unlink(screen);
 	if (why) unlink(state);
+	const char *newer = !why && r->has_state ? pp_sn_newer(&r->note, root, sys, r->rom, state) : NULL;
+	if (newer) {
+		r->has_state = 0;
+		pp_startup.resume_state_kept = 1;
+		pp_log_event("resume_state_skipped", "why=%s", newer);
+	}
 	pp_resume_sync_games(root);
 	if (why || !r->has_state) pp_resume_screen_drop();
 	if (why) {
@@ -881,6 +909,7 @@ static int due_locked(void)
 	    g_psplog_wanted || g_diag_wanted || g_port_log[0])
 		return 1;
 	if (g_reset_seq != g_reset_done || g_card_job != CARD_JOB_NONE) return 1;
+	if (g_note_wanted && !g_paused && !g_parked) return 1;
 	const int held = holding();
 	if (g_qlen && !g_paused && !g_parked && (!held || g_queue[0]->wanted)) return 1;
 	if (g_ncount && !g_paused && !g_parked && !held) return 1;
@@ -1013,7 +1042,7 @@ static void *worker_main(void *arg)
 		}
 		int scan = g_resume_scan, remove_state = g_resume_remove;
 		pthread_mutex_unlock(&g_m);
-		if (remove_state) {
+		if (remove_state && !pp_startup.resume_state_kept) {
 			char state[600];
 			snprintf(state, sizeof state, "%s/" PP_RESUME_STATE, root);
 			if (unlink(state) == 0) pp_log_event("resume_state_removed", NULL);
@@ -1151,6 +1180,8 @@ loop:;
 		do_reset = reset != g_reset_done;
 		quiet = !g_paused && finish == g_finish_done;
 		const int may_read = !g_paused && !g_parked && g_card_job == CARD_JOB_NONE;
+		const int do_note = g_note_wanted && may_read;
+		if (do_note) g_note_wanted = 0;
 		if (g_qlen && may_read && !do_flush && !do_save && !do_copy && !do_reset && (!holding() || g_queue[0]->wanted)) {
 			d = g_queue[0];
 			memmove(g_queue, g_queue + 1, (size_t)(--g_qlen) * sizeof *g_queue);
@@ -1184,6 +1215,7 @@ loop:;
 			pp_log_prune(root);
 			pruned = 1;
 		}
+		if (do_note) pp_recent_fill_notes(root, pp_gc_card(), note_stop);
 		/* Last in the pass: what the steps above wrote is on the card with the game's files. */
 		if (do_sync) sync_games(root);
 		card_job(root);

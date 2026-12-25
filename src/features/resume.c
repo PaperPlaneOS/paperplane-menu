@@ -22,7 +22,9 @@ int pp_resume_format(const struct pp_resume *r, char *out, size_t len)
 		r->has_state ? "game.state" : "none", r->has_state ? r->state_size : 0LL, r->why, r->saved_at,
 		r->title[0] ? "title=" : "", r->title, r->title[0] ? "\n" : "",
 		r->card ? "card=" : "", pp_gc_key_text(r->card, key), r->card ? "\n" : "");
-	return n < 0 || (size_t)n >= len ? -1 : n;
+	if (n < 0 || (size_t)n >= len) return -1;
+	const int k = pp_sn_format(&r->note, out + n, len - (size_t)n);
+	return k < 0 ? -1 : n + k;
 }
 
 static int num(const char *v, long long *out)
@@ -72,6 +74,7 @@ int pp_resume_parse(struct pp_resume *r, const char *t, size_t len)
 		}
 		*eq = 0;
 		const char *k = line, *val = eq + 1;
+		if (pp_sn_parse(&r->note, k, val)) continue;
 		int key = -1;
 		for (int i = 0; i < K_ALL; i++)
 			if (!strcmp(k, keys[i])) key = i;

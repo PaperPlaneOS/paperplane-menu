@@ -13,19 +13,22 @@
 #include "pp.h"
 #include "recent.h"
 
+#define NOTE_TEXT_MAX (PP_SN_MAX * 80 + 80)
+
 int pp_recent_format(const struct pp_recent *l, char *out, size_t len)
 {
 	size_t at = 0;
-	char key[PP_GC_KEY_LEN];
+	char key[PP_GC_KEY_LEN], note[NOTE_TEXT_MAX];
 	int n = snprintf(out, len, "version=1\n");
 	if (n < 0 || (size_t)n >= len) return -1;
 	at = (size_t)n;
 	for (int i = 0; i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
-		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%s%s%s%s%s%s%splayed_at=%lld\n", e->rom, e->system,
+		if (pp_sn_format(&e->note, note, sizeof note) < 0) return -1;
+		n = snprintf(out + at, len - at, "game=%s\nsystem=%s\nstate=%s\nframe=%s\n%s%s%s%s%s%s%s%s%splayed_at=%lld\n", e->rom, e->system,
 		             e->state[0] ? e->state : "none", e->frame[0] ? e->frame : "none",
 		             e->standalone ? "emulator=standalone\n" : "", e->no_states ? "states=no\n" : "", e->title[0] ? "title=" : "", e->title,
-		             e->title[0] ? "\n" : "", e->card ? "card=" : "", pp_gc_key_text(e->card, key), e->card ? "\n" : "", e->played_at);
+		             e->title[0] ? "\n" : "", e->card ? "card=" : "", pp_gc_key_text(e->card, key), e->card ? "\n" : "", note, e->played_at);
 		if (n < 0 || (size_t)n >= len - at) return -1;
 		at += (size_t)n;
 	}
@@ -89,7 +92,7 @@ int pp_recent_parse(struct pp_recent *l, const char *t, size_t len)
 			in = 1;
 			seen = 0;
 			bad = copy(v, cur.rom, sizeof cur.rom) || v[0] != '/';
-		} else if (in) {
+		} else if (in && !pp_sn_parse(&cur.note, k, v)) {
 			unsigned key = !strcmp(k, "system") ? K_SYSTEM : !strcmp(k, "state") ? K_STATE : !strcmp(k, "frame") ? K_FRAME
 			             : !strcmp(k, "played_at") ? K_PLAYED : !strcmp(k, "emulator") ? K_EMULATOR
 			             : !strcmp(k, "states") ? K_STATES : !strcmp(k, "title") ? K_TITLE : !strcmp(k, "card") ? K_CARD : 0;
@@ -168,7 +171,7 @@ void pp_recent_frame_name(const char *rom, pp_gc_key card, char *out, size_t len
 }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-#define LIST_TEXT_MAX (PP_RECENT_MAX * 8700 + 64)
+#define LIST_TEXT_MAX (PP_RECENT_MAX * (8700 + NOTE_TEXT_MAX) + 64)
 
 static int load(const char *root, struct pp_recent *l)
 {
@@ -269,4 +272,29 @@ int pp_recent_forget(const char *root, const char *rom, pp_gc_key card)
 	pthread_mutex_unlock(&g_lock);
 	free(l);
 	return rc;
+}
+
+void pp_recent_fill_notes(const char *root, pp_gc_key card, int (*stop)(void))
+{
+	struct pp_recent *l = malloc(sizeof *l), *now = malloc(sizeof *now);
+	int changed[PP_RECENT_MAX] = { 0 }, any = 0;
+	if (l && now && pp_recent_load(root, l) == 0) {
+		for (int i = 0; i < l->n; i++) {
+			const struct pp_system *sys = NULL;
+			for (int k = 0; k < pp_system_count && !sys; k++)
+				if (!strcmp(pp_systems[k].folder, l->e[i].system)) sys = &pp_systems[k];
+			if (sys && l->e[i].card == card) any |= changed[i] = pp_sn_fill(&l->e[i].note, root, sys, l->e[i].rom, stop);
+		}
+		pthread_mutex_lock(&g_lock);
+		if (any && load(root, now) == 0) {
+			for (int i = 0; i < l->n; i++) {
+				const int k = changed[i] ? pp_recent_find(now, l->e[i].rom, l->e[i].card) : -1;
+				if (k >= 0 && now->e[k].played_at == l->e[i].played_at) now->e[k].note = l->e[i].note;
+			}
+			save(root, now);
+		}
+		pthread_mutex_unlock(&g_lock);
+	}
+	free(l);
+	free(now);
 }

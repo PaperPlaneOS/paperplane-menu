@@ -24,6 +24,21 @@ static void make_dir(const char *path)
 	if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", path, strerror(errno));
 }
 
+void pp_saves_path(const char *root, const struct pp_system *sys, char *out, size_t len)
+{
+	if (pp_system_saves_at_root(sys)) snprintf(out, len, "%s/Saves", root);
+	else snprintf(out, len, "%s/Saves/%s", root, sys->folder);
+}
+
+int pp_rom_stem(const char *rom, const char **file)
+{
+	const char *name = strrchr(rom, '/');
+	name = name ? name + 1 : rom;
+	const char *dot = strrchr(name, '.');
+	*file = name;
+	return dot && dot > name ? (int)(dot - name) : (int)strlen(name);
+}
+
 int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, size_t slen, char *states, size_t stlen)
 {
 	char p[PATH_CAP];
@@ -34,8 +49,7 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, si
 	make_dir(p);
 	snprintf(p, sizeof p, "%s/States", root);
 	make_dir(p);
-	if (pp_system_saves_at_root(sys)) snprintf(saves, slen, "%s/Saves", root);
-	else snprintf(saves, slen, "%s/Saves/%s", root, sys->folder);
+	pp_saves_path(root, sys, saves, slen);
 	snprintf(states, stlen, "%s/States/%s", root, sys->folder);
 	make_dir(saves);
 	make_dir(states);
@@ -45,10 +59,8 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, si
 int pp_exit_state_path(const char *root, const struct pp_system *sys, const char *rom, int standalone, char *out,
                        size_t len)
 {
-	const char *name = strrchr(rom, '/');
-	name = name ? name + 1 : rom;
-	const char *dot = strrchr(name, '.');
-	const int stem = dot && dot > name ? (int)(dot - name) : (int)strlen(name);
+	const char *name;
+	const int stem = pp_rom_stem(rom, &name);
 	const int n = standalone ? snprintf(out, len, "%s/Saves/PSP/PPSSPP_STATE/%.*s.auto.ppst", root, stem, name)
 	                         : snprintf(out, len, "%s/States/%s/%.*s.state.auto", root, sys->folder, stem, name);
 	return n > 0 && (size_t)n < len ? 0 : -1;

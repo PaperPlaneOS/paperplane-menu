@@ -227,3 +227,9 @@ starts with it on where the device has no stick.
 
 Holding Power in a game saves a resume
 state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).
+
+A state holds the game's save memory too, so resuming it after a newer in-game save has come from another device or a
+computer would end with the older save written over the newer one. Each exit therefore notes the game's saves (size,
+time and a hash of the content) with the state, in Recent games' list and in the resume marker
+(`src/features/save_note.h`). A launch from a state checks them first: when a save has changed since, the game starts
+from its start with the newer save. The unused state stays on the card until the game's next exit writes a new one.

@@ -31,6 +31,8 @@ int main(void)
 	test_resume();
 	test_resume_screen();
 	test_recent();
+	test_save_note();
+	test_psp_disc();
 	test_setnames();
 	test_saves_dirs();
 	test_options_keep();

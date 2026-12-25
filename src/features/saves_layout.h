@@ -19,6 +19,12 @@
  * folder (then neither is named, and retroarch.cfg's stand). sys NULL: only Screenshots, and -1. */
 int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, size_t slen, char *states, size_t stlen);
 
+/* The save folder alone, nothing made: what RetroArch has as savefile_directory. */
+void pp_saves_path(const char *root, const struct pp_system *sys, char *out, size_t len);
+/* The file's name in rom's path into *file, and the length of it without its extension: the name of its saves and
+ * states. */
+int pp_rom_stem(const char *rom, const char **file);
+
 /* The exit save a quit of rom (a game of sys) writes, Recent games' auto state, named by rom's file name without
  * its extension, <name>: RetroArch's GAMES/States/<system>/<name>.state.auto (its savestate name with ".auto",
  * RetroArch's 0008-game-switcher.patch; retroarch.cfg keeps States flat per system), standalone PPSSPP's

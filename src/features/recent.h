@@ -9,7 +9,8 @@
  * none, emulator=standalone for a state standalone PPSSPP wrote (psp_sa.h; no line: RetroArch's), states=no for a game
  * whose core cannot save one, title=<the name the lists show> where that is not the file's (listing.h PP_EXT_SETS),
  * card=<the games card's key, gamescard.h> for a game on one (no line: the system card's), played_at=<the clock's
- * seconds at its exit>. Written whole: a .tmp, synced, renamed.
+ * seconds at its exit>, and the note of the game's saves that goes with a state (save_note.h: state_file=, disc=,
+ * save=). Written whole: a .tmp, synced, renamed.
  *
  * A game is its path and its card: the same path on two cards is two games, each shown while its card's folders are the
  * ones in use. */
@@ -19,6 +20,7 @@
 #include <stddef.h>
 
 #include "gamescard.h"
+#include "save_note.h"
 
 #define PP_RECENT_DIR  "PaperPlane/recent"
 #define PP_RECENT_LIST "PaperPlane/recent/recent.txt"
@@ -34,6 +36,7 @@ struct pp_recent_entry {
 	pp_gc_key card;   /* the card it is on */
 	int no_states;    /* its core cannot save states: leaving it always loses what is not saved in the game */
 	long long played_at;
+	struct pp_save_note note; /* the game's saves at that exit; none without a state */
 };
 
 struct pp_recent {
@@ -64,6 +67,9 @@ int pp_recent_save(const char *root, const struct pp_recent *l);
 /* A game's exit: added at the front and saved; the frame of an entry pushed out is removed (the state stays: the
  * user's). 0 or -1. */
 int pp_recent_played(const char *root, const struct pp_recent_entry *e);
+/* The notes' missing hashes (save_note.h pp_sn_fill) of the games on this card. The saves are read outside the lock; an
+ * entry that has changed meanwhile keeps its own note. */
+void pp_recent_fill_notes(const char *root, pp_gc_key card, int (*stop)(void));
 /* X on Recent games: the game's entry out of the list on the card, and its frame removed (the state stays). 0 or -1. */
 int pp_recent_forget(const char *root, const char *rom, pp_gc_key card);
 

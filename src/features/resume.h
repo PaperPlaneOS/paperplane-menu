@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "gamescard.h"
+#include "save_note.h"
 
 #define PP_RESUME_DIR    "PaperPlane/resume"
 #define PP_RESUME_MARKER "PaperPlane/resume/resume.txt"
@@ -40,6 +41,7 @@ struct pp_resume {
 	long long saved_at;   /* the clock's seconds then (logged only) */
 	char title[256];      /* the name the lists show, where that is not the file's (listing.h PP_EXT_SETS); else "" */
 	pp_gc_key card;       /* the card the game is on (gamescard.h); no card= line: the system card */
+	struct pp_save_note note; /* the game's saves then, with a state */
 };
 
 /* The whole file. Returns its length, or -1 if it does not fit. */

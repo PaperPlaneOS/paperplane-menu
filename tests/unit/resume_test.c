@@ -67,6 +67,15 @@ void test_resume(void)
 	CHECK(strstr(buf, "\ncard=1234ABCD\n") != NULL);
 	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
 	CHECK(!memcmp(&r, &q, sizeof r));
+	r.note.known = 1; /* the note of the game's saves (save_note.h) */
+	r.note.state_size = 1758;
+	r.note.n = 1;
+	r.note.it[0] = (struct pp_sn_item){ .name = 0xab, .size = 8, .mtime = 1794571201, .hash = 0xcd };
+	n = pp_resume_format(&r, buf, sizeof buf);
+	CHECK(strstr(buf, "\ncard=1234ABCD\nstate_file=1758 0\nsave=00000000000000ab 8 1794571201 00000000000000cd\n") != NULL);
+	CHECK_EQ(pp_resume_parse(&q, buf, (size_t)n), 0);
+	CHECK(!memcmp(&r, &q, sizeof r));
+	memset(&r.note, 0, sizeof r.note);
 	r.title[0] = 0;
 	r.card = 0;
 	n = pp_resume_format(&r, buf, sizeof buf);

@@ -205,7 +205,9 @@ switcher_quit() {
   echo "switcher $r" >> "$PAPERPLANE_RUN/ra-switcher"
   echo "$r" > "$PAPERPLANE_RUN/switcher-result"; echo "PP_SWITCHER save=$r"
 }
-quit_saves() { if [ -f "$PAPERPLANE_RUN/resume-request" ]; then resume_quit; else switcher_quit; fi; }
+quit_saves() { if [ -f "$PAPERPLANE_RUN/resume-request" ]; then resume_quit; else switcher_quit; fi; in_game_save; }
+# RetroArch's write of the in-game save at its exit, after the state: FAKE_RA_SAVE's text into the file FAKE_RA_SAVE_TO.
+in_game_save() { [ -z "$FAKE_RA_SAVE_TO" ] || printf '%s' "$FAKE_RA_SAVE" > "$FAKE_RA_SAVE_TO"; }
 # Up: the game's first "ingame" line waits for this file (PP_FAKE_GAME_UP, src/platform/host/input_fake.c), the mode's TERM
 # trap set first (the same trap as its case below). A new script's first run on macOS can take from 15 ms to over 1.5 s: a
 # stop asked for before this found no trap. quit (slowterm, baseterm) is set before the trap: a stop that comes before
@@ -245,7 +247,7 @@ case "$FAKE_RA_MODE" in
   # FAKE_RA_SLEEP: seconds it runs (0.05 by default); with FAKE_RA_UNTIL, that long after the menu's frame of that name.
   *) i=0; while [ -n "${FAKE_RA_UNTIL:-}" ] && [ ! -e "$PP_FRAMES/$FAKE_RA_UNTIL.fb" ] && [ $i -lt 1500 ]; do
        sleep 0.02; i=$((i+1)); done
-     sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; exit 0 ;;
+     sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; in_game_save; exit 0 ;;
 esac
 """
 
@@ -3323,6 +3325,35 @@ class TestResume(Base):
         with open(os.path.join(self.frames, "after.fb"), "rb") as fh:
             self.assertEqual(resumed, fh.read())
 
+    @linux(LINUX_SYNC)
+    def test_a_newer_in_game_save_starts_the_game_from_its_start(self):
+        """The in-game save changed while the device was off (save_note.h): the game again, from its start, behind the
+        Starting screen; the state's file stays."""
+        save = os.path.join(self.games, "Saves", "GBA", "Metroid (USA).srm")
+        os.makedirs(os.path.dirname(save))
+        env = {"FAKE_RA_SAVE_TO": save, "FAKE_RA_SAVE": "save one", "FAKE_SCREEN_FILE": self.screen_file()}
+        self.hold(env=env)
+        self.assertRegex(self.keys()["save"], r"^[0-9a-f]{16} 8 \d+ [0-9a-f]{16}$")
+        set_save(save, b"save one", later=5 * 3600)  # the same save, another time
+        out = self.boot(env={"PP_FAKE_SCREEN_WAIT": "1"})
+        self.assertNotIn("resume_state_skipped", out)
+        self.assertIn("PP_RESUME_LOAD=" + self.state, self.ra_env())
+        resuming = self.pixels("launching")
+        self.hold(env=env)
+        set_save(save, b"save two", later=3600)
+        out = self.boot(env={"PP_FAKE_SCREEN_WAIT": "1"})
+        self.assertIn("resume_state_skipped why=save_changed", out)
+        self.assertRegex(out, r"resume_found system=GBA state=none ")
+        self.assertRegex(out, r"game_launch system=GBA core=\S+ rom=.+ resume=1\n")
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertIn("PP_FRESH_START=1", self.ra_env())
+        starting = self.pixels("launching")
+        self.assertNotEqual(starting, resuming)
+        self.assertFalse(row_has_text(starting, 0, 200, b"\0\0\0"))  # black around the words: no last frame
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertNotIn("resume_state_removed", out)
+        self.assertTrue(os.path.exists(self.state))
+
     def test_a_hold_in_the_resumed_game_saves_again(self):
         self.hold()
         out = self.boot("ingame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
@@ -4212,6 +4243,123 @@ class SwitcherBase(Base):
                   ("Next.gba", os.path.join(self.games, "States", "GBA", "Next.state.auto"), ppsc(16, 12, colour=0xF800)))
 
 
+def set_save(path, data, later=0):
+    """An in-game save as another device or a computer leaves it: the file's time moved from the one it had, or now."""
+    was = os.stat(path).st_mtime if os.path.exists(path) else time.time()
+    touch(path, data)
+    os.utime(path, (was + later, was + later))
+
+
+class TestNewerSave(SwitcherBase):
+    """An in-game save that came after a game's exit (src/features/save_note.h): every way into the exit save starts the
+    game from its start instead, so that the older save in the state is never written over the newer one; the state's
+    file stays until the game's next exit."""
+    PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"
+    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+
+    def setUp(self):
+        super().setUp()
+        self.save = os.path.join(self.games, "Saves", "GBA", "Metroid (USA).srm")
+        os.makedirs(os.path.dirname(self.save))
+
+    def play(self, script=PLAY, env=None):
+        e = {"FAKE_SWITCHER_FRAME": self.frame, "FAKE_RA_SAVE_TO": self.save, "FAKE_RA_SAVE": "save one"}
+        e.update(env or {})
+        return self.go(script + "quit\n", env=e)
+
+    def assert_from_the_start(self, out, why):
+        self.assertIn(f"exit_state_skipped system=GBA why={why}\n", out)
+        self.assertNotIn("list_resume", out)
+        self.assertNotIn(" switcher=1", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertEqual(self.ra_env().get("PP_FRESH_START"), "1")
+
+    def assert_resumed(self, out):
+        self.assertNotIn("exit_state_skipped", out)
+        self.assertEqual(self.ra_env().get("PP_RESUME_LOAD"), self.state)
+
+    def test_a_changed_save_from_the_list_and_from_recent_games(self):
+        for script in (self.PLAY, self.OPEN + "press A\nwaitlog menu_back\n"):
+            self.play()
+            self.assert_resumed(self.play(script))
+            set_save(self.save, b"save two", later=3600)
+            self.assert_from_the_start(self.play(script, env={"FAKE_RA_MODE": "crash"}), "save_changed")
+            with open(self.state, "rb") as fh:
+                self.assertEqual(fh.read(), b"a switcher state")
+            with open(self.save, "rb") as fh:
+                self.assertEqual(fh.read(), b"save two")
+
+    def test_the_note_decides_whatever_the_times_say(self):
+        self.play()
+        [e] = self.entries()
+        self.assertRegex(e["state_file"], r"^16 \d+$")
+        self.assertRegex(e["save"], r"^[0-9a-f]{16} 8 \d+ [0-9a-f]{16}$")
+        # The same content at another time.
+        for later in (2, 5 * 3600, -5 * 3600):
+            set_save(self.save, b"save one", later)
+            self.assert_resumed(self.play())
+        # Another content, also with an older time.
+        for later in (3600, -3600, 0):
+            set_save(self.save, b"save two!", later)
+            self.assert_from_the_start(self.play(), "save_changed")
+            self.assert_resumed(self.play())  # that run's own state and save
+        # A save that has gone: the state has the only one left.
+        os.remove(self.save)
+        self.assert_resumed(self.play())
+
+    def test_a_first_save_from_elsewhere(self):
+        self.play(env={"FAKE_RA_SAVE_TO": ""})
+        set_save(self.save, b"save two", later=-3600)
+        self.assert_from_the_start(self.play(), "save_new")
+
+    def test_state_and_save_from_another_device_resume(self):
+        self.play()
+        for path, data in ((self.state, b"their state"), (self.save, b"their save")):
+            set_save(path, data, later=86400)
+        self.assert_resumed(self.play())
+
+    def test_no_note(self):
+        """An entry taken off Recent games, or one from a version without notes: the files' times."""
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        for forget in (False, True):
+            if forget:
+                os.remove(self.list)
+            touch(self.save, b"save")
+            now = os.stat(self.state).st_mtime
+            os.utime(self.save, (now + 20, now + 20))
+            self.assert_resumed(self.play(env={"FAKE_RA_MODE": "crash"}))
+            os.utime(self.save, (now + 3600, now + 3600))
+            self.assert_from_the_start(self.play(env={"FAKE_RA_MODE": "crash"}), "save_newer")
+
+    def test_a_game_that_ended_without_a_state_keeps_the_older_note(self):
+        self.play()
+        out = self.play(env={"FAKE_SWITCHER_RESULT": "failed why=write", "FAKE_RA_SAVE": "save two"})
+        self.assertIn("switcher_save result='failed why=write'", out)
+        set_save(self.save, b"save two", later=60)
+        self.assert_from_the_start(self.play(), "save_changed")
+
+    def test_recent_games_shows_starting(self):
+        """No Resuming screen and no last frame on the way in: the same screens as Y's."""
+        self.play()
+        set_save(self.save, b"save two", later=3600)
+        env = {"FAKE_RA_MODE": "crash"}
+        out = self.play(self.OPEN + "press A\nwaitlog menu_back\n", env=env)
+        self.assert_from_the_start(out, "save_changed")
+        self.assertIn("switcher_launch system=GBA resume=0 why=save_changed", out)
+        fresh = [w for w in re.findall(r"switcher_exit kind=\S+", out)]
+        out = self.play(self.OPEN + "press Y\nwaitlog menu_back\n", env=env)
+        self.assertEqual(re.findall(r"switcher_exit kind=\S+", out), fresh)
+
+    def test_a_large_save_is_read_after_the_game(self):
+        """More than is read at the exit itself: its hash is in the list once the worker has read it."""
+        with open(self.save, "wb") as fh:
+            fh.write(b"a" * 700000 + b"b")
+        self.play(self.PLAY + "waitworker\n", env={"FAKE_RA_SAVE_TO": ""})
+        self.assertNotRegex(self.entries()[0]["save"], " 0{16}$")
+        os.utime(self.save, (1794571200, 1794571200))
+        self.assert_resumed(self.play(env={"FAKE_RA_SAVE_TO": ""}))
+
+
 class TestSwitcher(SwitcherBase):
     """Recent games (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
     through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
@@ -4894,6 +5042,22 @@ class TestQuickSwitch(QuickBase):
         self.assertTrue(os.path.exists(self.state))
         self.assertNotIn("Failed to save", out)
         self.assertEqual(self.fb("restored")[60 * 720 * 4:], self.fb("end")[60 * 720 * 4:])
+
+    def test_another_game_with_a_newer_in_game_save(self):
+        """The next game's in-game save changed since its exit (save_note.h): it starts from its start, with the fade and
+        not the zoom into its last frame."""
+        self.zoom_card()
+        save = os.path.join(self.games, "Saves", "GBA", "Next.srm")
+        touch(save, b"a newer save")
+        os.utime(save, (time.time() + 3600,) * 2)
+        out = self.quick(self.VIEW + self.NEXT + self.press("A") + "ingame waitlog game_launch\ningame waitlog game_launch\n" +
+                         self.END)
+        self.assertIn("exit_state_skipped system=GBA why=save_newer", out)
+        self.assertRegex(out, r"quick_switch from=GBA to=GBA resume=0")
+        self.assertEqual(self.runs(out), [self.rom, self.next_rom], out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+        self.assertEqual(self.ra_env()["PP_FRESH_START"], "1")
+        self.assertTrue(os.path.exists(self.next_state))
 
     def test_twice_in_a_game(self):
         """Opened again in the same game: the joypads are the menu's alone each time, and the game's after it."""

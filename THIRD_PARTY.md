@@ -14,7 +14,7 @@ Perfect, permission requested (`PP_PIXEL=0` or `PP_NONCOMMERCIAL=0` builds witho
 | --- | --- | --- |
 | musl | MIT | https://musl.libc.org |
 | QR Code generator | MIT | https://github.com/nayuki/QR-Code-generator |
-| stb_image 2.34 and stb_truetype 1.28, in the theme converter `bin/ppthemec` (`third_party/stb/`) | MIT or public domain (`third_party/stb/LICENSE`) | https://github.com/nothings/stb |
+| stb_image 2.34 and stb_truetype 1.28, in the theme converter `bin/ppthemec`; stb_image's inflate in the menu, `bin/pp-menu` (`third_party/stb/`) | MIT or public domain (`third_party/stb/LICENSE`) | https://github.com/nothings/stb |
 | LZ4 1.10.0 compressor (`lz4.c`, `lz4hc.c`), in the theme converter and the media helper's cover cache (`third_party/lz4/`) | BSD-2-Clause (`third_party/lz4/LICENSE`) | https://github.com/lz4/lz4 |
 | RAOfflineProxy 3.3.0-alpha1 at d37fb03b30e7711f636d6a06a994423884ab8430, ported to C as `bin/pp-raproxy` (`src/raproxy/`) | GPL-3.0 | https://github.com/misantronic/RAOfflineProxy |
 | Spleen font | BSD-2-Clause | https://github.com/fcambus/spleen |

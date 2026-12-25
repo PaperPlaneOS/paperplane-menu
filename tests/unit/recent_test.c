@@ -114,6 +114,25 @@ void test_recent(void)
 	CHECK(g_m.e[1].card == PP_GC_KEY(0x1234ABCD));
 	g_l.e[1].card = 0;
 	g_l.e[1].title[0] = 0;
+	/* The note of the game's saves with its state (save_note.h): its lines, read back; a damaged one leaves the entry. */
+	g_l.e[0].note.known = 1;
+	g_l.e[0].note.state_size = 16;
+	g_l.e[0].note.state_mtime = 1794571200;
+	g_l.e[0].note.n = 2;
+	g_l.e[0].note.it[0] = (struct pp_sn_item){ .name = 0xab, .size = 8, .mtime = 1794571201, .hash = 0xcd };
+	g_l.e[0].note.it[1] = (struct pp_sn_item){ .name = 0xac, .size = 9, .mtime = 1794571202 };
+	n = pp_recent_format(&g_l, buf, sizeof buf);
+	CHECK(strstr(buf, "\nstate_file=16 1794571200\nsave=00000000000000ab 8 1794571201 00000000000000cd\n"
+	                  "save=00000000000000ac 9 1794571202 0000000000000000\nplayed_at=1794571201\n") != NULL);
+	CHECK_EQ(pp_recent_parse(&g_m, buf, (size_t)n), 0);
+	CHECK_EQ(g_m.n, 2);
+	CHECK_EQ(memcmp(&g_m.e[0].note, &g_l.e[0].note, sizeof g_l.e[0].note), 0);
+	CHECK_EQ(g_m.e[1].note.known, 0);
+	snprintf(want, sizeof want, "version=1\ngame=/r/a\nsystem=GBA\nstate=/s/a\nframe=none\nstate_file=x\nplayed_at=1\n");
+	CHECK_EQ(pp_recent_parse(&g_m, want, strlen(want)), 0);
+	CHECK_EQ(g_m.n, 1);
+	CHECK(g_m.e[0].note.known != 1);
+	memset(&g_l.e[0].note, 0, sizeof g_l.e[0].note);
 	/* CRLF lines, an unknown key, keys in another order, blank lines: the same. */
 	snprintf(want, sizeof want, "version=1\r\n\r\ngame=/r/a.gba\r\nlater=1\r\nplayed_at=5\r\nframe=none\r\nsystem=GBA\r\nstate=none\r\n");
 	CHECK_EQ(pp_recent_parse(&g_m, want, strlen(want)), 0);

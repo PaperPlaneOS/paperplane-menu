@@ -13,6 +13,7 @@ output); on the RK3326's build the panel's turn for SDL unless pp_rotate=0.
 import os
 import re
 import socket
+import struct
 import sys
 import unittest
 
@@ -120,6 +121,18 @@ def write_bytes(path, data):
         fh.write(data)
 
 
+def iso(disc_id):
+    """A PSP disc image: the folders down to PSP_GAME/PARAM.SFO and that file alone."""
+    def entry(name, lba, size):
+        e = struct.pack("<BBI4xI4x14xB", 33 + len(name) + 1 - len(name) % 2, 0, lba, size, len(name)) + name
+        return e + b"\0" * (len(e) % 2)
+    sfo = struct.pack("<4sIIII", b"\0PSF", 0x101, 36, 44, 1) + struct.pack("<HHIII", 0, 0x204, 10, 16, 0)
+    sfo += b"DISC_ID\0" + disc_id.encode().ljust(16, b"\0")
+    sectors = {16: (b"\1CD001\1".ljust(156, b"\0") + entry(b"\0", 18, 2048)), 18: entry(b"PSP_GAME", 19, 2048),
+               19: entry(b"PARAM.SFO", 20, len(sfo)), 20: sfo}
+    return b"".join(sectors.get(i, b"").ljust(2048, b"\0") for i in range(21))
+
+
 class Psp(Base):
     """The H700's host build with a PSP game, the stand-in program in its folder and the real launcher."""
 
@@ -158,6 +171,9 @@ class Psp(Base):
 
     def penv(self):
         return dict(line.split("=", 1) for line in read(os.path.join(self.out, "env")).splitlines() if "=" in line)
+
+    def ra_env(self):
+        return dict(line.split("=", 1) for line in read(os.path.join(self.run_dir, "ra-env")).splitlines() if "=" in line)
 
     def rows(self, stdout):
         m = re.search(r"host settings_rows (\S+)", stdout)
@@ -481,6 +497,38 @@ class TestPspSaves(Psp):
         self.assertEqual(self.penv()["PP_RESUME_LOAD"], self.state)
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
         self.assertIn("resume_state_removed", r.stdout)
+
+    def test_a_newer_save_starts_the_game_from_its_start(self):
+        """A save folder of the disc's id that changed after the exit (save_note.h), in both emulators: no state, and
+        standalone PPSSPP does not load its newest numbered state either. Another game's saves change nothing."""
+        write_bytes(self.rom, iso("ULUS10041"))
+        saves = os.path.join(self.games, "Saves", "PSP", "SAVEDATA")
+        mine, other = os.path.join(saves, "ULUS10041S0", "DATA.BIN"), os.path.join(saves, "ULES00001S0", "DATA.BIN")
+        write(mine, "save one")
+        write(other, "another game's")
+        self.standalone()
+        self.go(LAUNCH)
+        self.assertEqual(self.entries()[0]["disc"], "ULUS10041")
+        write(other, "another game's newer save")
+        r = self.go(LAUNCH)
+        self.assertIn("list_resume system=PSP emulator=standalone", r.stdout)
+        self.assertEqual(self.penv()["PP_RESUME_LOAD"], self.auto)
+        write(mine, "the newer save")
+        r = self.go(LAUNCH)
+        self.assertIn("exit_state_skipped system=PSP why=save_changed", r.stdout)
+        self.assertNotIn("PP_RESUME_LOAD", self.penv())
+        self.assertEqual(self.penv()["PP_FRESH_START"], "1")
+        # RetroArch's state, and no note: the files' times.
+        st = self.card(standalone=False)
+        self.retroarch()
+        now = os.stat(st).st_mtime
+        os.utime(other, (now + 3600, now + 3600))
+        self.go(LAUNCH)
+        self.assertEqual(self.ra_env()["PP_RESUME_LOAD"], st)
+        os.utime(mine, (now + 3600, now + 3600))
+        r = self.go(LAUNCH)
+        self.assertIn("exit_state_skipped system=PSP why=save_newer", r.stdout)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
 
     def test_without_the_program_a_standalone_resume_state_is_not_used(self):
         self.standalone()

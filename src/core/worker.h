@@ -77,6 +77,8 @@ struct pp_startup {
 	int resume;                         /* 1: launch resume_game now */
 	struct pp_resume resume_game;
 	const struct pp_system *resume_sys;
+	int resume_state_kept;              /* a newer in-game save: the game starts fresh (has_state 0) and its state's
+	                                       file stays */
 };
 extern struct pp_startup pp_startup;
 
@@ -127,6 +129,8 @@ void pp_worker_diag_logs(int on);
 /* After a game, with standalone PPSSPP on the image: the hotkeys in step (hotkeys.h pp_hk_sync; from_ppsspp after a
  * standalone game), right_stick as the menu's thread found it. */
 void pp_worker_hotkeys(int from_ppsspp, int right_stick);
+/* After a game whose saves were not all read at its end: the rest, once no game runs (recent.h pp_recent_fill_notes). */
+void pp_worker_note_saves(void);
 /* After a game, a port or standalone PPSSPP has ended and the menu is drawn again: GAMES synced to the card (syncfs),
  * after the worker's other steps already asked for. The log line games_sync ms= on a test boot only. */
 void pp_worker_sync_games(void);
