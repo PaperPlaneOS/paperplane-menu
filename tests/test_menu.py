@@ -8442,9 +8442,9 @@ class TestGamesCardWriters(CardSlot, NetappsCase):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r.stdout
 
-    def copying(self):
+    def copying(self, size=4500000):
         """The script to a slow copy of Inbox/big.bin into Bios, under way: its temporary file is there."""
-        touch(os.path.join(self.games, "Inbox", "big.bin"), b"x" * 4500000)
+        touch(os.path.join(self.games, "Inbox", "big.bin"), b"x" * size)
         rows = settings_rows(self.play("press START\npress L1\n"))
         to = shlex.quote(os.path.join(self.games, "Bios"))
         seen = self.program(f"i=0\nwhile ! ls -A {to} | grep -q pp-tmp && [ $i -lt 500 ]; do sleep 0.02; i=$((i+1)); done\n")
@@ -8454,7 +8454,8 @@ class TestGamesCardWriters(CardSlot, NetappsCase):
 
     def test_a_copy_is_cancelled_before_a_pulled_card_is_let_go(self):
         self.put_now(self.A)
-        out = self.play(self.copying() + self.pull(self.A) + self.SETTLED, PP_FAKE_COPY_DELAY_US="200000")
+        # Far longer than a loaded machine takes to pull the card; it ends at the cancel.
+        out = self.play(self.copying(90000000) + self.pull(self.A) + self.SETTLED, PP_FAKE_COPY_DELAY_US="200000")
         self.assertRegex(out, r" files_abort job=copy stopped=1 result=cancelled ")
         self.assertLess(out.index("files_abort"), out.index("games_card_settle"))
         self.assertIn("files_screen close why=card", out)
