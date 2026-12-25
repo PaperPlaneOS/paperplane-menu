@@ -363,8 +363,8 @@ static const char *const tk_words_scale[] = { "area", "nearest" };
 	K(SHELF_COVER_SOURCE, .key = "shelf.cover.source", .group = TG_SHELF, .kind = TK_THEME, .type = TT_OTHER, \
 	  TK_WORDS(shf_words_source, SHF_SOURCE_COUNT), .def = SHF_SOURCE_BOXART, .views = TV_SHELVES, \
 	  .what = "label, boxart and screenshot: one or more, in order of preference", \
-	  .meaning = "Which picture goes in the cover window, the first of these a game has: the label scan (Roms/<SYS>/labels), the box " \
-	  "art, the screenshot (Roms/<SYS>/screenshots).") \
+	  .meaning = "Which picture goes in the cover window, the first of these a game has: the label scan (labels/ in the system's " \
+	  "folder), the box art, the screenshot (screenshots/ there).") \
 	K(SHELF_SIDE_SCALE, .key = "shelf.side.scale", .group = TG_SHELF, .kind = TK_THEME, .type = TT_DECIMAL, .lo = THM_MILLION / 10, \
 	  .hi = THM_MILLION, .def = 700000, .views = TV_SHELF, .what = "a scale 0.1..1", .meaning = "The side carts' size against the selected one.") \
 	K(SHELF_SIDE_OPACITY, .key = "shelf.side.opacity", .group = TG_SHELF, .kind = TK_THEME, .type = TT_OPACITY, .def = 600000, \

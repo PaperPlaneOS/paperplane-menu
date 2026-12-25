@@ -189,7 +189,7 @@ Placeholders:
 | `shelf.cover.max_aspect` | theme | decimal | 0.25..8 | 1.8 | shelf@1, flip | natural: the box's width / height (its height is shelf.cover.h); a wider cover is fitted to its width. |
 | `shelf.cover.border` | theme | whole number | 0..4 | 0 | shelf@1, flip | A border round bare covers, in border, in pixels. |
 | `shelf.cover.radius` | size | length | 52px, or a share of the screen's width | 0 | shelf@1, flip | Rounded corners of covers and default labels without frame.<KEY>.label.radius, in pixels at the selected size. |
-| `shelf.cover.source` | theme | other | label, boxart and screenshot: one or more, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window, the first of these a game has: the label scan (Roms/<SYS>/labels), the box art, the screenshot (Roms/<SYS>/screenshots). |
+| `shelf.cover.source` | theme | other | label, boxart and screenshot: one or more, in order of preference | boxart | shelf@1, flip | Which picture goes in the cover window, the first of these a game has: the label scan (labels/ in the system's folder), the box art, the screenshot (screenshots/ there). |
 | `shelf.side.scale` | theme | decimal | 0.1..1 | 0.7 | shelf@1 | The side carts' size against the selected one. |
 | `shelf.side.opacity` | theme | opacity | 0..1 | 0.6 | shelf@1 | The side carts' opacity. |
 | `shelf.gap` | size | length | 52px, or a share of the screen's width | 0.025 | shelf@1 | Between carts. |
