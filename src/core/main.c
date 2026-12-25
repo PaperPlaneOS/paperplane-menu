@@ -1743,28 +1743,47 @@ static void core_options_file(const struct pp_system *sys, char *out, size_t len
 	close(fd);
 }
 
+/* fd has nothing but the beginning of in: a copy that was cut off. */
+static int is_beginning(int fd, int in)
+{
+	char a[4096], b[4096];
+	ssize_t n;
+	while ((n = read(fd, a, sizeof a)) > 0)
+		if (read(in, b, (size_t)n) != n || memcmp(a, b, (size_t)n)) return 0;
+	return n == 0;
+}
+
 /* The arcade core keeps high scores only with its hiscore.dat in the system folder's fbneo/: the image's copy (it comes
- * with the core), unless one is there. */
+ * with the core), unless a whole one is there. */
 static void hiscore_file(const char *system_dir)
 {
-	char src[700], dst[700], buf[16384];
-	struct stat st;
+	char src[700], dst[700], tmp[720], buf[16384];
+	struct stat want, st;
 	ssize_t n;
-	snprintf(dst, sizeof dst, "%s/fbneo/hiscore.dat", system_dir);
-	if (stat(dst, &st) == 0 && st.st_size > 0) return;
 	snprintf(src, sizeof src, "%s/fbneo/hiscore.dat", pp_env("PP_SYSTEM_FILES", "/frontend/paperplane/system"));
+	snprintf(dst, sizeof dst, "%s/fbneo", system_dir);
 	const int in = open(src, O_RDONLY | O_CLOEXEC);
 	if (in < 0) return;
-	*strrchr(dst, '/') = 0;
 	mkdir(system_dir, 0755);
 	mkdir(dst, 0755);
 	snprintf(dst, sizeof dst, "%s/fbneo/hiscore.dat", system_dir);
-	const int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+	const int old = open(dst, O_RDONLY | O_CLOEXEC);
+	const int keep = old >= 0 && fstat(old, &st) == 0 && fstat(in, &want) == 0 && (st.st_size >= want.st_size || !is_beginning(old, in));
+	if (old >= 0) close(old);
+	if (keep || lseek(in, 0, SEEK_SET) != 0) {
+		close(in);
+		return;
+	}
+	const int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int ok = out >= 0;
-	while (ok && (n = read(in, buf, sizeof buf)) > 0) ok = write(out, buf, (size_t)n) == n;
-	if (!ok) pp_log("%s: %s", dst, strerror(errno));
+	while (ok && (n = read(in, buf, sizeof buf)) != 0) ok = n > 0 && write(out, buf, (size_t)n) == n;
+	ok = ok && fsync(out) == 0;
 	if (out >= 0) close(out);
-	if (out >= 0 && !ok) unlink(dst);
+	if (!ok || pp_rename_synced(tmp, dst) != 0) {
+		pp_log("%s: %s", dst, strerror(errno));
+		unlink(tmp);
+	}
 	close(in);
 }
 
