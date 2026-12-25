@@ -1877,21 +1877,10 @@ static const char *write_runtime_cfg(const struct pp_launch_req *req)
 		n += snprintf(text + n, sizeof text - (size_t)n, "video_refresh_rate = \"%u.%03u\"\n", mhz / 1000, mhz % 1000);
 	else
 		n += snprintf(text + n, sizeof text - (size_t)n, "# refresh rate unknown on fb0: retroarch.cfg's value stands\n");
-	/* BIOS files: Bios/<key>/ if that folder exists, otherwise Bios/; a system with files of its own on the
-	 * image (systems.c pp_system_dir: PSP's PPSSPP files) gets that folder; a system whose core keeps its files in a
-	 * folder of its own under the system folder (PP_SYS_F_BIOS_FOLDER: Dreamcast's dc/) always Bios/<key>/,
-	 * made when missing. */
+	/* A system with files of its own on the image gets that folder (PSP's PPSSPP files). */
 	const char *own = sys ? pp_system_dir(sys) : NULL;
 	if (own) snprintf(dir, sizeof dir, "%s", own);
-	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->key);
-	if (!own && sys && (sys->flags & PP_SYS_F_BIOS_FOLDER)) {
-		char bios[600];
-		snprintf(bios, sizeof bios, "%s/Bios", pp_games_root());
-		if (mkdir(bios, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", bios, strerror(errno));
-		if (mkdir(dir, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", dir, strerror(errno));
-	} else if (!own && (!sys || !is_dir(dir))) {
-		snprintf(dir, sizeof dir, "%s/Bios", pp_games_root());
-	}
+	else pp_bios_dir(pp_games_root(), sys, dir, sizeof dir);
 	n += snprintf(text + n, sizeof text - (size_t)n, "system_directory = \"%s\"\n", dir);
 	if (sys && pp_exts_sets(sys->exts)) hiscore_file(dir);
 	/* Saves and states: the system's own folders (saves_layout.h), made now if missing; RetroArch's own menu with no

@@ -18,10 +18,6 @@ struct pp_system {
 	 * PP_SYS_F_GPU_TOP: the GPU at its top clock while one of its games runs (kernel_mainline.h pp_gpu_game_top).
 	 * PP_SYS_F_GAME_CARDS: Dreamcast's memory cards, one set per game in the save folder (systems.c PP_DC_CARDS, the
 	 * line its options file keeps: pp_system_kept_option).
-	 * PP_SYS_F_BIOS_FOLDER: RetroArch's system folder is always Bios/<key>, made when missing (main.c
-	 * write_runtime_cfg), never Bios/: its core keeps its files in a folder of its own under the system folder
-	 * (Flycast VL: dc/), and on vfat, whose names have no case, a Bios/dc made with Bios/ as the system folder would
-	 * then be taken for Bios/DC.
 	 * PP_SYS_F_SLOW_START: its games take a second or more to start (Nintendo 64, Dreamcast, PSP, Arcade, Neo Geo): the launch's Starting
 	 * screen fades in with the fade to black, not a second after the key (main.c run_game). A row without any has 0.
 	 * PP_SYS_F_NO_CHEEVOS: its core has no RetroAchievements (src/features/cheevos.h).
@@ -33,11 +29,10 @@ struct pp_system {
 #define PP_SYS_F_PORTS 1u
 #define PP_SYS_F_GPU_TOP 2u
 #define PP_SYS_F_GAME_CARDS 4u
-#define PP_SYS_F_BIOS_FOLDER 8u
-#define PP_SYS_F_SLOW_START 16u
-#define PP_SYS_F_NO_CHEEVOS 32u
-#define PP_SYS_F_STICK 64u
-#define PP_SYS_F_STICK_ON 128u
+#define PP_SYS_F_SLOW_START 8u
+#define PP_SYS_F_NO_CHEEVOS 16u
+#define PP_SYS_F_STICK 32u
+#define PP_SYS_F_STICK_ON 64u
 
 /* The systems each chip ships, in their order on screen, each name a row of the table in systems.c (PP_SYS_<key>;
  * its icon in art/icons/icons.py). Everything that depends on the set of systems follows the chip's list: the menu's
@@ -67,8 +62,7 @@ extern const int pp_system_count;
  * systems.c. */
 const char *pp_system_ra_settings(const struct pp_system *sys);
 
-/* RetroArch's system folder for this system's games, or NULL: then Bios/<key>/ if that folder exists, else Bios/
- * (main.c write_runtime_cfg). systems.c. */
+/* RetroArch's system folder for this system's games, or NULL: the BIOS folder (saves_layout.h pp_bios_dir). systems.c. */
 const char *pp_system_dir(const struct pp_system *sys);
 
 /* 1 when RetroArch's save folder for this system's games is GAMES/Saves itself rather than Saves/<folder>/

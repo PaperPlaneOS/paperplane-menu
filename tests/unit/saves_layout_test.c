@@ -132,9 +132,6 @@ void test_options_keep(void)
 	CHECK_STR(line, "reicast_per_content_vmus = \"All VMUs\"\n");
 	CHECK(strstr(sys_named("DC")->core_options, line) != NULL); /* a new file has it */
 	CHECK(pp_system_kept_option(sys_named("GBA")) == NULL && pp_system_kept_option(sys_named("PSP")) == NULL);
-	/* Dreamcast alone has its system folder always Bios/DC (systems.h PP_SYS_F_BIOS_FOLDER). */
-	for (int i = 0; i < pp_system_count; i++)
-		CHECK_EQ((pp_systems[i].flags & PP_SYS_F_BIOS_FOLDER) != 0, !strcmp(pp_systems[i].key, "DC"));
 	snprintf(path, sizeof path, "%s/core-options-DC.cfg", g_dir);
 	puts_("core-options-DC.cfg", "reicast_language = \"English\"\nreicast_enable_dsp = \"disabled\"");
 	CHECK_EQ(pp_options_keep(path, line), 1);

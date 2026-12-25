@@ -1149,8 +1149,10 @@ class TestSystemsSettingsAndPower(Base):
     def test_runtime_settings_for_each_system(self):
         touch(os.path.join(self.games, "Roms", "sgb", "Pocket.gb"))
         touch(os.path.join(self.games, "Roms", "gba", "Adv.gba"))
-        os.makedirs(os.path.join(self.games, "Bios", "SGB"))
-        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n")
+        touch(os.path.join(self.games, "Bios", "SGB", "sgb_bios.bin"))  # where 0.1.0 had it, in an update's first start
+        words = os.path.join(self.tmp, "cmdline")
+        touch(words, b"pp_bc=trial\n")
+        r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\nquit\n", env={"PP_CMDLINE": words})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
             cfg = fh.read()
@@ -1243,7 +1245,8 @@ class TestSystemsSettingsAndPower(Base):
         system = os.path.join(self.tmp, "system")
         env = {"PP_SYSTEM_FILES": system, "FAKE_RA_MODE": "wait"}
         touch(os.path.join(system, "fbneo", "names.txt"), b"aa\t2\tZebra Run\nzz\t1\tApple (set 2)\n")
-        touch(os.path.join(system, "fbneo", "hiscore.dat"), b"scores")
+        whole = b"x" * 5000 + b"scores"
+        touch(os.path.join(system, "fbneo", "hiscore.dat"), whole)
         for name in ("aa.zip", "zz.zip", "neogeo.zip", "mm.zip"):
             touch(os.path.join(self.games, "Roms", "arcade", name))
         # The same names as files of another system: the two lists look the same.
@@ -1262,7 +1265,16 @@ class TestSystemsSettingsAndPower(Base):
         with open(os.path.join(self.games, "PaperPlane", "resume", "resume.txt")) as fh:
             self.assertIn("\ntitle=Apple (set 2)\n", fh.read())
         with open(hiscore, "rb") as fh:
-            self.assertEqual(fh.read(), b"scores")
+            self.assertEqual(fh.read(), whole)
+        # One that was cut off is written again.
+        for left in (whole[:4500], b""):
+            touch(hiscore, left)
+            shutil.rmtree(os.path.join(self.games, "PaperPlane", "resume"))
+            r = self.menu.go("waitall\npress DOWN\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(hiscore, "rb") as fh:
+                self.assertEqual(fh.read(), whole)
+            self.assertEqual(os.listdir(os.path.dirname(hiscore)), ["hiscore.dat"])
         # The user's own stays. The game is in Recent games by the same name.
         touch(hiscore, b"mine")
         shutil.rmtree(os.path.join(self.games, "PaperPlane", "resume"))
@@ -3617,6 +3629,10 @@ class TestFolderNames(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r.stdout
 
+    def system_folder(self):
+        with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
+            return re.search(r'system_directory = "(.*)"', fh.read()).group(1)
+
     def systems(self, keys, *files):
         """A games card with these files: each of the systems is listed with its one game, no other, and nothing on the card
         is made, moved or renamed in Roms."""
@@ -3679,16 +3695,26 @@ class TestFolderNames(Base):
         self.assertIn(" names_rename moved=2 ", self.go("waitlog names_rename\nwaitworker\nquit\n"))
         self.assertEqual(sorted(os.listdir(os.path.join(self.games, "Roms"))), sorted(map(folder_of, chip_systems("rk3326"))))
 
+    def test_not_while_syncthing_is_on(self):
+        self.tree("PS/Game.cue")
+        touch(os.path.join(self.games, "PaperPlane", "sync", "enabled"), b"1\n")
+        out = self.go(self.HOME + "press A\nwait\npress A\nwaitlog menu_back\nwaitworker\nquit\n")
+        self.assertRegex(out, r"game_launch system=PS \S+ rom=\S+/Roms/PS/Game\.cue")
+        self.assertNotIn("names_rename", out)
+        self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "names-done")))
+
     def test_the_card_of_the_version_before(self):
         """An update's first start uses its folders as they are; the next one renames them, and Recent games, a save and a
         state follow."""
         self.tree("PS/Game.cue", "GBA/Other.gba")
+        touch(os.path.join(self.games, "Bios", "PS", "scph5501.bin"))
         words = os.path.join(self.tmp, "cmdline")
         touch(words, b"root=/dev/mmcblk0p4 pp_bc=trial panic=5\n")
         play = self.HOME + "press DOWN\npress A\nwait\npress A\nwaitlog menu_back\nwaitworker\n"
         out = self.go(play + "quit\n", PP_CMDLINE=words)
         self.assertNotIn("names_rename", out)
         self.assertEqual(sorted(d for d in os.listdir(os.path.join(self.games, "Roms")) if d in ("PS", "psx")), ["PS"])
+        self.assertEqual(self.system_folder(), os.path.join(self.games, "Bios", "PS"))
         self.assertTrue(os.path.exists(os.path.join(self.games, "States", "psx", "Game.state.auto")), "none before: our own name")
         os.rename(os.path.join(self.games, "States", "psx"), os.path.join(self.games, "States", "PS"))
         text = os.path.join(self.games, "PaperPlane", "recent", "recent.txt")
@@ -3705,6 +3731,8 @@ class TestFolderNames(Base):
         self.assertIn("gba", os.listdir(os.path.join(self.games, "Roms")))
         self.assertIn(" list_resume system=PS ", out)
         self.assertRegex(out, r"game_launch system=PS \S+ rom=\S+/Roms/psx/Game\.cue")
+        self.assertEqual(self.system_folder(), os.path.join(self.games, "Bios"))
+        self.assertEqual(os.listdir(os.path.join(self.games, "Bios")), ["scph5501.bin"])
         with open(text) as fh:
             text = fh.read()
         self.assertEqual(text.count("game="), 1, "one game, not two")
@@ -4673,22 +4701,19 @@ class TestSwitcher(SwitcherBase):
 
     @linux(LINUX_FS)
     def test_dreamcast_exit_state_in_its_folder_and_a_resumes_it(self):
-        """A Dreamcast game (an .m3u) on a card with no Bios/DC: the launch makes Bios/DC and names it as the system
-        folder (systems.h PP_SYS_F_BIOS_FOLDER), its saves in Saves/dreamcast and states in States/dreamcast; nothing is copied
+        """A Dreamcast game (an .m3u): its system folder is Bios, as every system's, its saves in Saves/dreamcast and states in States/dreamcast; nothing is copied
         into Saves/dreamcast (each game's card is the core's own, new). Its exit state is named in Recent games, A resumes
         from it, and that launch has the same system folder."""
         m3u = os.path.join(self.games, "Roms", "dreamcast", "Shenmue", "Shenmue.m3u")
         touch(m3u, b"Shenmue (Disc 1).chd\n")
-        self.assertFalse(os.path.exists(os.path.join(self.games, "Bios", "DC")))
         dc = "waitall\npress DOWN\npress A\nwait\npress A\nwait\npress A\nwaitlog menu_back\n"  # DC, Shenmue/, the .m3u
         self.go(dc + "quit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
         self.assertIn(m3u, self.ra_args())
         with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as fh:
             first = fh.read()
-        self.assertIn(f'system_directory = "{self.games}/Bios/DC"\n', first)
+        self.assertIn(f'system_directory = "{self.games}/Bios"\n', first)
         self.assertIn(f'savefile_directory = "{self.games}/Saves/dreamcast"\nsavestate_directory = "{self.games}/States/dreamcast"\n',
                       first)
-        self.assertTrue(os.path.isdir(os.path.join(self.games, "Bios", "DC")))
         self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "dreamcast")), [])
         state = os.path.join(self.games, "States", "dreamcast", "Shenmue.state.auto")
         self.assertTrue(os.path.exists(state))

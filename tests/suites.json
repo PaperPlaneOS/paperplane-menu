@@ -15,6 +15,7 @@
   "rk3326-packages": {
    "paths": [
     "out/retroarch/retroarch",
+    "out/cores/flycastvl_libretro.so",
     "out/cores/gpsp_libretro.so",
     "out/cores/ppsspp_libretro.so",
     "out/system-files/fbneo-system.tar",
@@ -32,6 +33,7 @@
   "h700-packages": {
    "paths": [
     "out/h700-retroarch/retroarch",
+    "out/h700-cores/flycastvl_libretro.so",
     "out/h700-cores/gpsp_libretro.so",
     "out/h700-cores/ppsspp_libretro.so",
     "out/h700-system-files/fbneo-system.tar",
@@ -687,6 +689,21 @@
    "argv": [
     "sh",
     "tests/run_core_names.sh"
+   ],
+   "tier": "full",
+   "layer": "behaviour",
+   "limit": 120,
+   "needs": [
+    "rk3326-packages",
+    "h700-packages",
+    "mesa"
+   ]
+  },
+  {
+   "name": "core-bios",
+   "argv": [
+    "sh",
+    "tests/run_core_bios.sh"
    ],
    "tier": "full",
    "layer": "behaviour",

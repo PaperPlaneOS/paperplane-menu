@@ -60,10 +60,10 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 
 Files go beside the games on `GAMES`, named after the game's file without its extension:
 
-| What | Where | Example for `Roms/GBA/Advance Wars (USA).gba` |
+| What | Where | Example for `Roms/gba/Advance Wars (USA).gba` |
 | --- | --- | --- |
-| Box art | `boxart/<game>.png` or `.jpg` | `Roms/GBA/boxart/Advance Wars (USA).png` |
-| Preview clip | `video/<game>.mp4` | `Roms/GBA/video/Advance Wars (USA).mp4` |
+| Box art | `boxart/<game>.png` or `.jpg` | `Roms/gba/boxart/Advance Wars (USA).png` |
+| Preview clip | `video/<game>.mp4` | `Roms/gba/video/Advance Wars (USA).mp4` |
 
 `.media/` and `.videos/` are used when `boxart/` and `video/` have no file. Pictures: PNG or JPEG, best under about
 1000 pixels a side. Clips: MP4 with H.264 video (Main or Baseline profile) and AAC audio; 320 x 240 at up to 30 fps

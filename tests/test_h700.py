@@ -580,8 +580,8 @@ class TestGames(Base):
             self.games_in(system, name)
         self.games_in("DC", "Game (Track 1).bin", "Game (Track 2).raw")  # a .gdi's tracks: not listed
 
-    def launched(self, script):
-        r = self.go(script)
+    def launched(self, script, env=None):
+        r = self.go(script, env)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return r, read(os.path.join(self.run_dir, "ra-args")).split("\n"), \
             read(os.path.join(self.run_dir, "retroarch-runtime.cfg"))
@@ -601,19 +601,16 @@ class TestGames(Base):
 
     def test_dreamcast_after_32x_and_a_changed_setting_is_kept(self):
         """Dreamcast below 32X, Flycast VL; the .gdi listed, not its tracks; an options file that is there
-        (the user's change, saved by RetroArch) is left as it is; Bios/DC/ when it exists, where
-        Flycast looks for dc/."""
+        (the user's change, saved by RetroArch) is left as it is."""
         self.n64_and_dc_card()
         opts = os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")
         mine = self.DC_OPTIONS.replace('reicast_enable_dsp = "disabled"', 'reicast_enable_dsp = "enabled"')
         write(opts, mine)
-        os.makedirs(os.path.join(self.games, "Bios", "DC", "dc"))
         r, args, runtime = self.launched("wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\n"
                                          "press A\nquit\n")  # the first entry: the .gdi (its tracks would sort first)
         self.assertEqual(args[5:8], ["-L", os.path.join(self.cores, "flycastvl_libretro.so"),
                                      os.path.join(self.games, "Roms", "dreamcast", "Game.gdi")])
         self.assertIn('core_options_path = "%s"\n' % opts, runtime)
-        self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, runtime)
         self.assertEqual(read(opts), mine)
         self.assertIn("game_launch system=DC core=", r.stdout)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
@@ -622,7 +619,7 @@ class TestGames(Base):
         """Dreamcast's memory cards per game in Saves/dreamcast (src/core/systems.c PP_DC_CARDS): an options file from before
         gets the line, the user's other lines kept, and a value changed in RetroArch is put back at the next launch.
         Nothing is copied into Saves/dreamcast (each game's cards are the core's own, new); the shared cards stay. The system
-        folder is Bios/DC, where the BIOS is (Bios/DC/dc/dc_boot.bin), at the first launch and the next."""
+        folder is Bios/DC as long as the BIOS is in its dc/, where 0.1.0 had it."""
         self.n64_and_dc_card()
         opts = os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")
         before = self.DC_OPTIONS.replace('reicast_per_content_vmus = "All VMUs"\n', "").replace(
@@ -632,7 +629,9 @@ class TestGames(Base):
         write(os.path.join(shared, "dc_boot.bin"), "bios")
         write(os.path.join(shared, "vmu_save_A1.bin"), "card A1")
         script = "wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\npress A\nquit\n"
-        r, args, first = self.launched(script)
+        words = os.path.join(self.tmp, "cmdline")
+        write(words, "pp_bc=trial\n")  # an update's first start: nothing is moved yet
+        r, args, first = self.launched(script, {"PP_CMDLINE": words})
         self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
         saves = os.path.join(self.games, "Saves", "dreamcast")
         self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, first)
@@ -641,7 +640,7 @@ class TestGames(Base):
         self.assertEqual(os.listdir(saves), [])
         self.assertEqual(sorted(os.listdir(shared)), ["dc_boot.bin", "vmu_save_A1.bin"])
         write(opts, read(opts).replace('"All VMUs"', '"disabled"'))
-        r, args, runtime = self.launched(script)
+        r, args, runtime = self.launched(script, {"PP_CMDLINE": words})
         self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
         self.assertEqual(runtime, first)
 
@@ -659,10 +658,7 @@ class TestGames(Base):
         self.assertIn('audio_driver = "alsathread"\n', runtime)
         self.assertNotIn("audio_latency", runtime)
         self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "dreamcast")), [])
-        # No Bios/DC on the card: made, and the system folder all the same (never Bios/, whose dc/ would be Bios/DC's
-        # on vfat).
-        self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, runtime)
-        self.assertTrue(os.path.isdir(os.path.join(self.games, "Bios", "DC")))
+        self.assertIn('system_directory = "%s/Bios"\n' % self.games, runtime)
 
     def test_no_core_for_a_system(self):
         self.games_in("GBA", "Game.gba")

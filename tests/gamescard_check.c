@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "gamescard.h"
+#include "netapps.h"
 #include "port_mounts.h"
 #include "pp.h"
 #include "worker.h"
@@ -33,6 +34,8 @@ static int g_failed;
 #define CHECK(c) do { if (!(c)) { printf("FAILED %s:%d: %s (errno %s)\n", __FILE__, __LINE__, #c, strerror(errno)); g_failed = 1; } } while (0)
 
 /* What the card's code takes from the rest of the menu. */
+int pp_netapp_read(enum pp_netapp app) { return app < 0; }
+void pp_netapps_card_stop(void) {}
 void pp_worker_wake_ui(void) {}
 
 static void sh(const char *fmt, ...)

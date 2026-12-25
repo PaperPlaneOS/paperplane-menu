@@ -99,6 +99,27 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, const char *rom
 	return 0;
 }
 
+int pp_bios_own(const char *root, const struct pp_system *sys, char *out, size_t len)
+{
+	char dir[PATH_CAP];
+	struct dirent *e;
+	int files = 0;
+	snprintf(out, len, "%s/Bios/%s", root, sys->key);
+	/* The Dreamcast core's own Bios/dc is the same folder as Bios/DC on FAT and exFAT. */
+	snprintf(dir, sizeof dir, "%s%s", out, strcmp(sys->key, "DC") ? "" : "/dc");
+	DIR *d = opendir(dir);
+	if (!d) return 0;
+	while (!files && (e = readdir(d))) files = e->d_name[0] != '.';
+	closedir(d);
+	return files;
+}
+
+void pp_bios_dir(const char *root, const struct pp_system *sys, char *out, size_t len)
+{
+	if (sys) pp_rename_bios_finish(root, sys);
+	if (!sys || !pp_bios_own(root, sys, out, len)) snprintf(out, len, "%s/Bios", root);
+}
+
 int pp_exit_state_path(const char *root, const struct pp_system *sys, const char *rom, int standalone, char *out,
                        size_t len)
 {

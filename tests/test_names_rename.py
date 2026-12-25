@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The one-time rename of 0.1.0's folders (src/features/names_rename.h), through tests/names_rename_check.c: on this
+"""The one-time rename of 0.1.0's folders and its BIOS files (src/features/names_rename.h), through tests/names_rename_check.c: on this
 computer's file system, and on macOS on FAT32 and exFAT disk images, whose names have no case.
 
   python3 -I tests/test_names_rename.py"""
@@ -96,7 +96,7 @@ class Card(unittest.TestCase):
         for d, _, files in os.walk(self.g):
             for f in files:
                 rel = os.path.relpath(os.path.join(d, f), self.g)
-                if not f.startswith("._") and rel.split(os.sep)[0] in ("Roms", "Saves", "States"):
+                if not f.startswith("._") and rel.split(os.sep)[0] in ("Roms", "Saves", "States", "Bios"):
                     out[rel] = read(os.path.join(d, f))
         return out
 
@@ -263,31 +263,129 @@ class TestRename(Card):
         self.assertEqual(self.names("PaperPlane/retroarch/config/PCSX-ReARMed"), ["Game.cfg", "psx.opt"])
         self.assertEqual(self.names("PaperPlane/retroarch/remaps/PCSX-ReARMed"), ["psx.rmp"])
 
-    # ---- Syncthing's folders ----
+    # ---- Bios ----
 
-    def sync(self, *paths):
-        folders = "".join('    <folder id="f%d" label="" path="%s" type="sendreceive">\n    </folder>\n' % (i, p) for i, p in enumerate(paths))
-        self.put("PaperPlane/sync/config.xml", '<configuration version="52">\n%s    <defaults>\n        <folder id="" label="" path="%s">\n'
-                 "        </folder>\n    </defaults>\n</configuration>\n" % (folders, self.g))
+    BIOS = {"SEGACD": {"bios_CD_U.bin": "u", "bios_CD_J.bin": "j", "fbneo/hiscore.dat": "scores"}, "PS": {"scph5501.bin": "ps"},
+            "NEOGEO": {"neogeo.zip": "neo", "fbneo/hiscore.dat": "scores", "fbneo/samples/x.zip": "x"},
+            "DC": {"dc/dc_boot.bin": "boot", "dc/dc_nvmem.bin": "flash", "dc/data/x": "x", "dc_boot.bin": "never read by 0.1.0"}}
 
-    def test_a_folder_syncthing_has_stays(self):
-        for paths, still in (((self.path("Saves"),), ("Saves",)), ((self.path("Saves") + "/", self.path("States")), ("Saves", "States")),
-                             ((self.g,), ("Roms", "Saves", "States")), (("Saves",), ("Roms", "Saves", "States")), ((), ())):
-            with self.subTest(paths=paths):
-                self.fresh()
-                self.old_card(["PS", "GBA"])
-                self.sync(*paths)
-                self.go("run")
-                for top in ("Roms", "Saves", "States"):
-                    self.assertEqual("PS" in self.names(top), top in still, top)
-                    self.assertEqual("GBA" in self.names(top), top in still, top)
-                self.assert_played(["PS", "GBA"])
-        self.fresh()
-        self.old_card(["PS", "DC"])
-        self.sync(self.path("Saves", "PS"))
+    def old_bios(self):
+        for k, files in self.BIOS.items():
+            for rel, text in files.items():
+                self.put("Bios/%s/%s" % (k, rel), text)
+        self.put("Bios/fbneo/hiscore.dat", "scores")
+        self.put("Bios/syscard3.pce", "pce")
+        os.makedirs(self.path("Bios", "GB"))  # empty
+
+    def assert_bios(self, why=""):
+        """Every system's files are in the one folder its core gets, Dreamcast's in the dc/ of it."""
+        got = dict(line.split("\t") for line in self.go("bios").stdout.splitlines() if line.count("\t") == 1)
+        for k, files in self.BIOS.items():
+            for rel, text in files.items():
+                if text != "never read by 0.1.0":
+                    self.assertEqual(read(os.path.join(got[k], *rel.split("/"))), text, (why, k, rel, got[k]))
+        self.assertTrue(os.path.isfile(os.path.join(got["PCE"], "syscard3.pce")), why)
+        self.assertEqual(got["GB"], self.path("Bios"), why)
+        return got
+
+    def test_bios_files_go_to_bios_itself(self):
+        self.old_bios()
+        os.mkdir(self.path("PaperPlane"))
+        got = self.assert_bios("before")
+        self.assertEqual({k for k, d in got.items() if d != self.path("Bios") and k != "PSP"}, set(self.BIOS))
+        self.assertEqual(self.go("due").stdout, "1\n")
         self.go("run")
-        self.assertEqual(self.names("Saves"), ["PS", "PSP", "dreamcast"])
-        self.assert_played(["PS", "DC"])
+        got = self.assert_bios("after")
+        self.assertEqual({d for k, d in got.items() if k != "PSP"}, {self.path("Bios")})
+        self.assertEqual(self.names("Bios"), ["GB", "bios_CD_J.bin", "bios_CD_U.bin", "dc", "dc_boot.bin", "fbneo", "neogeo.zip",
+                                              "scph5501.bin", "syscard3.pce"])
+        self.assertEqual(self.go("due").stdout, "0\n")
+
+    def test_the_power_goes_while_bios_files_move(self):
+        cut, after = 0, None
+        while after != 0:
+            self.fresh()
+            self.old_bios()
+            os.mkdir(self.path("PaperPlane"))
+            after = self.go("run", cut=cut).returncode
+            if cut % 2:
+                self.go("run")
+                self.assertEqual(self.go("due").stdout, "0\n", cut)
+            self.assert_bios("cut at %d" % cut)
+            self.go("run")
+            self.assertFalse([n for n in self.names("Bios") if "pp-rename" in n or n in self.BIOS], cut)
+            cut += 1
+        self.assertGreater(cut, 12)
+
+    def test_another_file_of_that_name_in_bios(self):
+        """The folder stays whole and in use, with what is only in it; a computer's hidden files don't count."""
+        self.put("Bios/SEGACD/bios_CD_U.bin", "u")
+        self.put("Bios/SEGACD/bios_CD_J.bin", "j")
+        self.put("Bios/bios_CD_U.bin", "U")
+        self.put("Bios/DC/dc/dc_boot.bin", "boot")
+        self.put("Bios/PS/scph5501.bin", "ps")
+        self.put("Bios/PS/.DS_Store", "ps")
+        self.put("Bios/.DS_Store", "bios")
+        r = self.go("run")
+        self.assertIn("Bios/SEGACD: ", r.stdout)
+        got = dict(line.split("\t") for line in self.go("bios").stdout.splitlines() if line.count("\t") == 1)
+        self.assertEqual((got["SEGACD"], got["DC"], got["PS"]), (self.path("Bios", "SEGACD"), self.path("Bios"), self.path("Bios")))
+        self.assertEqual(self.names("Bios/SEGACD"), ["bios_CD_J.bin", "bios_CD_U.bin"])
+        self.assertEqual(read(self.path("Bios", "bios_CD_U.bin")), "U")
+        self.assertEqual(read(self.path("Bios", ".DS_Store")), "bios")
+        self.assertNotIn("PS", self.names("Bios"))
+        self.assertEqual(self.go("due").stdout.splitlines()[-1], "0")
+
+    def test_a_file_put_in_bios_after_the_power_went(self):
+        self.put("Bios/SEGACD.pp-rename/bios_CD_U.bin", "u")
+        self.put("Bios/SEGACD.pp-rename/bios_CD_J.bin", "j")
+        self.put("Bios/bios_CD_U.bin", "U")
+        for _ in range(2):
+            got = dict(line.split("\t") for line in self.go("bios").stdout.splitlines() if line.count("\t") == 1)
+            self.assertEqual(got["SEGACD"], self.path("Bios"))
+            self.assertEqual(self.names("Bios"), ["SEGACD.pp-rename", "bios_CD_J.bin", "bios_CD_U.bin"])
+            self.assertEqual(read(self.path("Bios", "bios_CD_U.bin")), "U")
+            self.assertEqual(self.go("due").stdout, "0\n")
+
+    # ---- Syncthing ----
+
+    def test_nothing_moves_while_syncthing_is_on(self):
+        self.old_card()
+        self.old_bios()
+        self.put("PaperPlane/sync/enabled", "1\n")
+        before = self.tree()
+        self.assertEqual(self.go("due").stdout, "0\n")
+        self.go("run")
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(os.path.exists(self.path("PaperPlane", "names-done")))
+        self.assert_played()
+        self.assert_bios()
+        self.put("PaperPlane/sync/enabled", "0\n")
+        self.go("run", PP_TEST_SWITCH_ON="1")
+        self.assertEqual(self.tree(), before, "turned on at the last moment")
+        self.assertFalse(os.path.exists(self.path("PaperPlane", "names-done")))
+        self.put("PaperPlane/sync/enabled", "0\n")
+        self.go("run")
+        self.assert_done()
+        self.assert_played()
+
+    def test_a_shared_folder_that_is_merged_stops(self):
+        """Its marker keeps its name with a folder that is renamed whole; with files going one by one it goes first."""
+        for cut in (*range(5), None):
+            self.fresh()
+            self.put("Saves/PS/.stfolder/x")
+            self.put("Saves/PS/Both.srm", "old")
+            self.put("Saves/PS/Alone.srm")
+            self.put("Saves/psx/Both.srm", "new")
+            self.put("Saves/DC/.stfolder/x")
+            self.put("Saves/DC/Game.A1.bin")
+            self.go("run", cut=cut)
+            if not os.path.exists(self.path("Saves", "PS", "Alone.srm")):
+                self.assertFalse(os.path.exists(self.path("Saves", "PS", ".stfolder")), cut)
+            if cut is None:
+                self.assertEqual(self.names("Saves/PS"), ["Both.srm"])
+                self.assertEqual(self.names("Saves/dreamcast"), [".stfolder", "Game.A1.bin"])
+                self.assertFalse(os.path.exists(self.path("Saves", "psx", ".stfolder")))
 
     # ---- a games card in the second slot ----
 
@@ -315,8 +413,10 @@ class TestRename(Card):
         for k in ("PS", "GBA"):
             write(os.path.join(card, "Roms", k, "Game." + EXT[k]))
             write(os.path.join(card, "Saves", k, "Game.srm"), "save " + k)
+        write(os.path.join(card, "Bios", "PS", "scph5501.bin"))
         write(os.path.join(card, "PaperPlane", "retroarch-append.cfg"))
         self.go("run", **self.env)
+        self.assertEqual(os.listdir(os.path.join(card, "Bios")), ["scph5501.bin"])
         for top in ("Roms", "Saves"):
             self.assertEqual(sorted(os.listdir(os.path.join(card, top))), ["GBA", "psx"], "a name found in either case stays")
         self.assertFalse(os.path.exists(os.path.join(card, "PaperPlane", "names-done")))
@@ -327,7 +427,7 @@ class TestRename(Card):
         """Ours without the menu's own files; MinUI's and NextUI's, whose folders may be only the tag, with Saves/<tag>;
         muOS's with saves of our own beside it."""
         for tops in (("Roms/PS/Game.cue", "Saves/PS/Game.cue.sav", "Roms/GBA/Game.gba", "Saves/GBA/Game.gba.sav", "Saves/MD/x.sav", "Roms/MD/x.md"),
-                     ("Roms/PS/Game.cue", "Saves/PS/Game.srm", "States/PS/Game.state"),
+                     ("Roms/PS/Game.cue", "Saves/PS/Game.srm", "States/PS/Game.state", "Bios/PS/scph5501.bin"),
                      ("Roms/GBA/Game.gba", "Saves/gba/Game.srm", "States/gba/Game.state", "MUOS/save/file/gpSP/Game.srm", "Roms/PS1/Game.cue")):
             with self.subTest(tops=tops):
                 card = self.games_card()

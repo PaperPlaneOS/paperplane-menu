@@ -4,6 +4,7 @@ Flashing the card erases this partition. Copy your games back afterwards.
 
 Games go in these folders, one per system. The menu makes any that are missing.
 Subfolders are fine. A system with no games does not appear in the menu.
+Folders with the names ES-DE, knulli, muOS, NextUI and MinUI use are read too, where they are.
 
 Roms/gba/              Game Boy Advance (gpSP)            .gba .bin .agb .zip
 Roms/gbc/              Game Boy Color (Gambatte)          .gbc .gb .dmg .zip
@@ -53,17 +54,20 @@ Box art and preview clips, optional, in the game's own folder:
   Clips: MP4, H.264 video, 320 x 240 is ideal (480 x 360 at most), 30 fps or less, AAC sound.
   Settings: "Show preview video" (on), "Play preview audio" (on).
 
-Bios/         Your own BIOS files. Put them in Bios/, or in a folder named like the system's
-              (Bios/PS/, Bios/SEGACD/, ...), which is used instead when it exists.
+Bios/         Your own BIOS files, for every system in Bios/ itself.
               Mega-CD: bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin (needed).
               PlayStation: scph1001.bin, scph5501.bin, scph7001.bin and others (optional).
               PC Engine CD: syscard3.pce (needed for CD games only).
               Neo Geo: neogeo.zip (needed).
-              Dreamcast: dc_boot.bin and dc_flash.bin in Bios/DC/dc/ (optional).
+              Famicom Disk System (.fds): disksys.rom (needed).
+              Dreamcast: dc_boot.bin and dc_flash.bin, in Bios/ or Bios/dc/ (optional).
               Atari Lynx: lynxboot.img (optional).
-              GBA, Super Game Boy, Pokemon Mini: optional; each core has its own.
+              GBA: gba_bios.bin. Super Game Boy: sgb_bios.bin. Pokemon Mini: bios.min (all optional).
 Saves/        In-game saves, a folder per system (Saves/gba/, ...).
 States/       Save states, a folder per system.
+              Folders from PaperPlane 0.1.0 (Roms/PS, Saves/PS, Bios/PS, ...) are renamed or moved
+              to these places once, after the update. With Syncthing: switch it off on every device,
+              restart each one, then switch it on again. Until then the old folders stay in use.
 Screenshots/  Screenshots.
 
 PaperPlane/logs/                     Timing and crash logs. boot-NNNNN.txt, one for each boot.

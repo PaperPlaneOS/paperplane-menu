@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: saves and states by system.
+/* PaperPlane menu: saves and states by system, and the BIOS files' folder.
  *
  * RetroArch keeps a game's in-game saves in GAMES/Saves/<system>/ and its states in GAMES/States/<system>/, <system>
  * being the system's own folder name (systems.h), whatever folder under Roms the game is in. While a folder with the
@@ -24,6 +24,13 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, const char *rom
 
 /* The save folder alone, nothing made: what RetroArch has as savefile_directory. */
 void pp_saves_path(const char *root, const struct pp_system *sys, const char *rom, char *out, size_t len);
+
+/* RetroArch's system folder for sys's games: Bios, with every system's files; or Bios/<key> while it has files, where
+ * 0.1.0 and MinUI look for them (names_rename.h moves 0.1.0's). sys NULL: Bios. */
+void pp_bios_dir(const char *root, const struct pp_system *sys, char *out, size_t len);
+/* root/Bios/<key> in out. 1 when it has files for sys's games. */
+int pp_bios_own(const char *root, const struct pp_system *sys, char *out, size_t len);
+
 /* The file's name in rom's path into *file, and the length of it without its extension: the name of its saves and
  * states. */
 int pp_rom_stem(const char *rom, const char **file);

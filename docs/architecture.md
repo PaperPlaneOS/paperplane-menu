@@ -175,21 +175,31 @@ An unlock the server refuses five times is no longer sent and stays there as `re
 
 ## Systems
 
-`src/core/systems.h` lists the systems in their order on screen, and `src/core/systems.c` has a row for each: its
-folder under `Roms/`, title, core, file extensions, the core options it needs and its flags. The home screen, the
-folders on GAMES, the cores in an image and the tests follow that list. At most 32 systems (`PP_MAX_SYSTEMS`).
+`src/core/systems.h` lists the systems in their order on screen, and `src/core/systems.c` has a row for each: its key,
+its folder, title, core, file extensions, the core options it needs and its flags. The home screen, the folders on
+GAMES, the cores in an image and the tests follow that list. At most 32 systems (`PP_MAX_SYSTEMS`).
+
+The key (`PS`) is the system's name in themes, settings and logs. The folder (`psx`) has ES-DE's name and is the same
+in `Roms/`, `Saves/` and `States/`. Under `Roms/` the names of ES-DE's regional systems, knulli, muOS, NextUI and MinUI
+are read as well (`src/core/folders.c`); all of a system's folders are one list.
+
+The cores read their BIOS files from `Bios/` itself; Flycast VL also from `Bios/dc/`, where it keeps its own files.
+
+PaperPlane 0.1.0 named the folders after the keys and read `Bios/<key>/` too. Those folders are renamed, and the BIOS
+files moved to `Bios/`, once after the update and only while Syncthing is off (`src/features/names_rename.h`); any left
+are used where they are.
 
 To add a system:
 
 1. Its core: a package in PaperPlane (`packages/libretro-*`), with its lock and licence texts, and its line in
    `scripts/stage_packages.py` (`CORES`, `CORE_LIBRARY_NAME`). A core for non-commercial use only is also named in
    `NONCOMMERCIAL_CORES` (`scripts/make_frontend.py`).
-2. Its place in the list and its row.
+2. Its place in the list and its row, and the other names its folder may have (`src/core/folders.c`).
 3. Its icon: a shape in `art/icons/icons.py`, which writes `src/features/icons_data.h`.
 4. Its ScreenScraper number in `src/scrape/ss_ident.c`; without one the Scraper leaves the system out.
 5. Its ES-DE name in `tools/themec/keys.h`, then `python3 -I scripts/gen_theme_docs.py`. The built-in themes and
    `kit/examples/full` get its pictures or fall back to their `_default` ones.
-6. Its lines in `frontend/templates/games-readme.txt.in`, and `THIRD_PARTY.md`.
+6. Its lines and its BIOS files in `frontend/templates/games-readme.txt.in`, and `THIRD_PARTY.md`.
 7. The tests that name every system: `tests/tourlib.py`, `tests/test_menu.py`, `tests/make_test_roms.py`,
    `tests/smoke_cores.sh`; then the layout references ([testing.md](testing.md#layout-references)).
 

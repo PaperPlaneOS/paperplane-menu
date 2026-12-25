@@ -13,8 +13,10 @@
 #include "gamescard.h"
 #include "listing.h"
 #include "names_rename.h"
+#include "netapps.h"
 #include "pp.h"
 #include "resume.h"
+#include "saves_layout.h"
 
 #define PATH_CAP 1400
 #define DEPTH_MAX 4
@@ -33,13 +35,18 @@ static int is_dir(const char *path)
 	return lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-static int move(const char *from, const char *to)
+static void step(void)
 {
 #ifdef PP_HOST
 	static int steps;
-	const char *cut = getenv("PP_RENAME_STOP"); /* tests: the power goes before this move */
+	const char *cut = getenv("PP_RENAME_STOP"); /* tests: the power goes before this one */
 	if (cut && steps++ == atoi(cut)) _exit(77);
 #endif
+}
+
+static int move(const char *from, const char *to)
+{
+	step();
 	if (rename(from, to) == 0) return 0;
 	pp_log("rename %s: %s", from, strerror(errno));
 	g.failed++;
@@ -146,67 +153,6 @@ static int merge(const char *from, const char *to, struct names *stay, int depth
 	return n;
 }
 
-/* ---- Syncthing's folders ---- */
-
-static struct names g_sync;
-
-static void sync_path(const char *root, char *p)
-{
-	char *w = p, path[PATH_CAP];
-	static const struct { const char *esc; char c; } ent[] = { { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&#34;", '"' }, { "&#39;", '\'' } };
-	for (const char *r = p; *r;) {
-		size_t k = 0;
-		while (k < sizeof ent / sizeof ent[0] && strncmp(r, ent[k].esc, strlen(ent[k].esc))) k++;
-		if (k < sizeof ent / sizeof ent[0]) {
-			*w++ = ent[k].c;
-			r += strlen(ent[k].esc);
-		} else if (*r == '/' && (r[1] == '/' || !r[1]) && w > p) {
-			r++;
-		} else {
-			*w++ = *r++;
-		}
-	}
-	*w = 0;
-	const char *card = pp_gc_dir();
-	/* One that cannot be told may be anywhere. */
-	if (p[0] != '/' || strstr(p, "/../") || strstr(p, "/./")) snprintf(path, sizeof path, "%s", root);
-	else if (!strncasecmp(p, card, strlen(card))) snprintf(path, sizeof path, "%s%s", root, p + strlen(card));
-	else snprintf(path, sizeof path, "%s", p);
-	names_add(&g_sync, path, strlen(path));
-}
-
-/* The paths in Syncthing's configuration, whether it runs or not. */
-static void sync_read(const char *root)
-{
-	char path[PATH_CAP], *line = NULL;
-	size_t cap = 0;
-	names_free(&g_sync);
-	snprintf(path, sizeof path, "%s/PaperPlane/sync/config.xml", root);
-	FILE *f = fopen(path, "re");
-	if (!f) return;
-	while (getline(&line, &cap, f) > 0) {
-		char *id = strstr(line, "<folder id=\""), *p = id ? strstr(id, " path=\"") : NULL, *end = p ? strchr(p + 7, '"') : NULL;
-		if (!end || id[12] == '"') continue; /* no id: what a new one starts with */
-		*end = 0;
-		sync_path(root, p + 7);
-	}
-	free(line);
-	fclose(f);
-}
-
-static int in(const char *path, const char *top)
-{
-	const size_t n = strlen(top);
-	return !strncasecmp(path, top, n) && (!path[n] || path[n] == '/');
-}
-
-static int synced(const char *path)
-{
-	for (size_t i = 0; i < g_sync.n; i++)
-		if (in(path, g_sync.v[i]) || in(g_sync.v[i], path)) return 1;
-	return 0;
-}
-
 /* ---- the folders ---- */
 
 /* RetroArch's settings for one folder of games are files with the folder's name. */
@@ -231,13 +177,9 @@ static void retroarch_files(const char *root, const struct pp_system *sys)
 /* One folder of parent, by the name it has now, to its own. Returns what there was to do. */
 static int one(const char *root, const char *parent, const char *name, const struct pp_system *sys, int act)
 {
-	char from[PATH_CAP], cut[PATH_CAP], to[PATH_CAP];
+	char from[PATH_CAP], cut[PATH_CAP + 20], to[PATH_CAP], to_marker[PATH_CAP + 40];
 	snprintf(from, sizeof from, "%s/%s", parent, name);
 	snprintf(to, sizeof to, "%s/%s", parent, sys->folder);
-	if (synced(from) || synced(to)) {
-		g.left += act;
-		return 0;
-	}
 	const int roms = !strcasecmp(strrchr(parent, '/'), "/Roms");
 	if (!strcasecmp(name, sys->folder)) {
 		if (!act) return 1;
@@ -257,8 +199,15 @@ static int one(const char *root, const char *parent, const char *name, const str
 	names_free(&stay);
 	if (!act) return n;
 	if (n && roms) retroarch_files(root, sys);
-	if (both && rmdir(to) != 0) merge(from, to, &stay, 0, 1);
-	else move(from, to);
+	if (both && rmdir(to) != 0) {
+		/* A folder Syncthing shares by itself: without its marker it stops, else what leaves it counts as deleted. */
+		snprintf(cut, sizeof cut, "%s/.stfolder", from);
+		snprintf(to_marker, sizeof to_marker, "%s/.stfolder" PP_RENAME_CUT, from);
+		if (there(cut)) move(cut, to_marker);
+		merge(from, to, &stay, 0, 1);
+	} else {
+		move(from, to);
+	}
 	names_free(&stay);
 	if (!there(from)) {
 		g.moved++;
@@ -266,6 +215,111 @@ static int one(const char *root, const char *parent, const char *name, const str
 		g.left++;
 		pp_log("%s: some of it is in %s too and stays", from, sys->folder);
 	}
+	return n;
+}
+
+/* ---- Bios ---- */
+
+static int equal(const char *a, const char *b)
+{
+	char x[4096], y[4096];
+	size_t n = 1;
+	FILE *f = fopen(a, "re"), *h = fopen(b, "re");
+	int same = f && h;
+	while (same && n) {
+		n = fread(x, 1, sizeof x, f);
+		same = fread(y, 1, sizeof y, h) == n && !memcmp(x, y, n) && !ferror(f) && !ferror(h);
+	}
+	if (f) fclose(f);
+	if (h) fclose(h);
+	return same;
+}
+
+/* 1 when something in from is in to as well, and not the same. drop: what is the same goes. */
+static int differs(const char *from, const char *to, int depth, int drop)
+{
+	char a[PATH_CAP], b[PATH_CAP];
+	struct stat self, sa, sb;
+	struct names l;
+	int d = 0;
+	if (lstat(from, &self) != 0) return 0;
+	names_read(from, &l);
+	for (size_t i = 0; i < l.n && (drop || !d); i++) {
+		if (snprintf(a, sizeof a, "%s/%s", from, l.v[i]) >= (int)sizeof a || snprintf(b, sizeof b, "%s/%s", to, l.v[i]) >= (int)sizeof b) {
+			d = 1;
+			continue;
+		}
+		if (lstat(a, &sa) != 0 || lstat(b, &sb) != 0) continue;
+		if (S_ISDIR(sa.st_mode) && S_ISDIR(sb.st_mode)) {
+			/* Bios/DC/dc's place, Bios/dc, is Bios/DC on FAT and exFAT. */
+			if (sb.st_ino != self.st_ino || sb.st_dev != self.st_dev) d |= depth == DEPTH_MAX || differs(a, b, depth + 1, drop);
+		} else if (l.v[i][0] != '.' /* a computer's .DS_Store */ &&
+		           (!S_ISREG(sa.st_mode) || !S_ISREG(sb.st_mode) || sa.st_size != sb.st_size || !equal(a, b))) {
+			d = 1;
+		} else if (drop) {
+			step();
+			unlink(a);
+		}
+	}
+	names_free(&l);
+	return d;
+}
+
+static void bios_cut(const char *root, const struct pp_system *sys, char *cut, size_t len)
+{
+	snprintf(cut, len, "%s/Bios/%s" PP_RENAME_CUT, root, sys->key);
+}
+
+static void bios_up(const char *root, const char *cut)
+{
+	char top[PATH_CAP];
+	struct names stay = { 0 };
+	snprintf(top, sizeof top, "%s/Bios", root);
+	differs(cut, top, 0, 1);
+	merge(cut, top, &stay, 0, 1);
+	names_free(&stay);
+}
+
+void pp_rename_bios_finish(const char *root, const struct pp_system *sys)
+{
+	char cut[PATH_CAP];
+	bios_cut(root, sys, cut, sizeof cut);
+	if (there(cut)) bios_up(root, cut);
+}
+
+static int bios(const char *root, int act)
+{
+	char top[PATH_CAP], from[PATH_CAP], cut[PATH_CAP];
+	struct names l, stay = { 0 };
+	int n = 0;
+	snprintf(top, sizeof top, "%s/Bios", root);
+	names_read(top, &l);
+	for (size_t i = 0; i < l.n && !(n && !act); i++) {
+		const int was_cut = is_cut(l.v[i]);
+		const struct pp_system *sys = pp_systems;
+		while (sys < pp_systems + pp_system_count && strcasecmp(l.v[i], sys->key)) sys++;
+		if (sys == pp_systems + pp_system_count || !sys->core || pp_system_dir(sys)) continue;
+		bios_cut(root, sys, cut, sizeof cut);
+		if (was_cut) {
+			/* A file put in Bios since keeps its namesake here, for good. */
+			if (!act) n += merge(cut, top, &stay, 0, 0) || !differs(cut, top, 0, 0);
+			else bios_up(root, cut);
+			names_free(&stay);
+			continue;
+		}
+		if (!pp_bios_own(root, sys, from, sizeof from)) continue;
+		if (differs(from, top, 0, 0)) {
+			g.left += act;
+			pp_log("%s: a file differs from the one in Bios: the folder stays in use", from);
+			continue;
+		}
+		n++;
+		if (!act || move(from, cut) != 0) continue;
+		pp_resume_sync_games(top); /* before a file leaves it */
+		bios_up(root, cut);
+		g.moved++;
+	}
+	names_free(&l);
 	return n;
 }
 
@@ -298,8 +352,8 @@ static int go(const char *root, int act)
 	char parent[PATH_CAP];
 	struct names l;
 	int n = 0;
-	sync_read(root);
 	for (size_t t = 0; t < 3 && !(n && !act); t++) {
+		if (t == 2 && (n += bios(root, act)) && !act) break;
 		snprintf(parent, sizeof parent, "%s/%s", root, tops[t]);
 		names_read(parent, &l);
 		for (size_t i = 0; i < l.n && !(n && !act); i++) {
@@ -317,7 +371,6 @@ static int go(const char *root, int act)
 		names_free(&l);
 		if (act) pp_resume_sync_games(parent);
 	}
-	names_free(&g_sync);
 	return n;
 }
 
@@ -353,7 +406,7 @@ int pp_rename_due(const char *root, const struct pp_roms *roms)
 		if (!pp_folder_moved(&pp_systems[i])) old &= ~(1u << i);
 	snprintf(path, sizeof path, "%s/" PP_RENAME_DONE, root);
 	if (!old && (card || access(path, F_OK) == 0)) return 0;
-	if (trial_start() || !pp_rename_our_card()) return 0;
+	if (trial_start() || pp_netapp_read(PP_NET_SYNCTHING) || !pp_rename_our_card()) return 0;
 	if (go(root, 0)) return 1;
 	if (!card && access(path, F_OK) != 0) note_done(root);
 	return 0;
@@ -362,6 +415,9 @@ int pp_rename_due(const char *root, const struct pp_roms *roms)
 void pp_rename_run(const char *root)
 {
 	const uint64_t t0 = pp_now_ms();
+	/* A start of it from here on waits for the hold's end (netapps.h). */
+	pp_netapps_card_stop();
+	if (pp_netapp_read(PP_NET_SYNCTHING)) return;
 	memset(&g, 0, sizeof g);
 	go(root, 1);
 	if (!g.failed && !pp_gc_in_use()) note_done(root);
