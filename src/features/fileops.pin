@@ -1,4 +1,4 @@
 # src/features/fileops.c and src/features/fileops.h are PaperPlane's (tools/xfer/), copied unchanged by
 # scripts/sync_fileops.sh. Change them in PaperPlane, never here.
-fileops.c=ee326df071a149789d2d1aad99761187058a40970a1fba3fc9c999ce9145d50a
-fileops.h=11b9388c79cbbb622625492c9f30ac0570d46798d3cf44bc6acd3268b5ecd4ba
+fileops.c=2c67a47184d7b950bbba8a5a99c3bb8554b3fd4672cc4a60ad4467075752c06a
+fileops.h=8592f2777ec816d910e537641a82bb6d980e6fb29cdaa25b8dda1ebb6c96ebc7
