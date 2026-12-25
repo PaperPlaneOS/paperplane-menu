@@ -2668,10 +2668,12 @@ static int gc_take(void)
 	return 1;
 }
 
+#define RENAME_QUIET_MS 2000
 /* The one-time rename (names_rename.h), as a card's change: with nothing else using the folders, and no list on show that
  * would be read again. */
 static int rename_tick(void)
 {
+	if (g_press_ms && pp_now_ms() - g_press_ms < RENAME_QUIET_MS) return 0; /* a key meanwhile is lost */
 	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active() ||
 	    gc_quiet(0) != 0)
 		return 0;

@@ -1300,7 +1300,7 @@ def _pixel_shelf_move(c):
     games = [os.path.splitext(g)[0] + "." + c.systems[first] for g in games]
     c.games_in(first, *games)
     for i, aw, ah in art:
-        write(os.path.join(c.games, "Roms", first, "boxart", os.path.splitext(games[i])[0] + ".png"), cover_png(aw, ah, i + 3))
+        write(os.path.join(c.games, "Roms", folder_of(first), "boxart", os.path.splitext(games[i])[0] + ".png"), cover_png(aw, ah, i + 3))
     c.settings("theme=pixel\n")
     c.env["PP_ABN_FREEZE"] = "0.5"
     return THEME_OPEN + "press A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\nsnap half-right\nquit\n"
@@ -1530,7 +1530,7 @@ def recent_card(c, games):
         c.games_in(system, rom)
         path = os.path.join(c.games, "Roms", folder_of(system), rom)
         stem = os.path.splitext(rom)[0]
-        state = os.path.join(c.games, "States", system, stem + ".state.auto")
+        state = os.path.join(c.games, "States", folder_of(system), stem + ".state.auto")
         write(state, "a state")
         name = "none"
         if frame:
