@@ -112,7 +112,7 @@ int pp_ui_net_rows_shown(void);
 void pp_ui_card_ask(int on);
 int pp_ui_card_asking(void);
 int pp_ui_can_ask(void);
-/* What "Use SD card 2 for games" goes to while the card is being switched: 1 On, 0 Off, -1 done. */
+/* What "SD card 2 for games" goes to while the card is being switched: 1 On, 0 Off, -1 done. */
 void pp_ui_card_switch(int to);
 void pp_ui_launching(const char *title);
 /* The Starting screen of a launch faded from a list (main.c): 1 all black (the fade's end), 2 fading in from black on the

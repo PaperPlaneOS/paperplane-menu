@@ -67,7 +67,7 @@ What is on a card decides whether it is used (`content_of()`), from the names in
 | Nothing | the user is asked | `Roms` | made after Yes |
 | Anything else | no | `Roms` | made when it is turned on |
 
-Settings > General > Use SD card 2 for games turns a card on and off (`pp_gc_use()`). That choice and the question's
+Settings > General > SD card 2 for games turns a card on and off (`pp_gc_use()`). That choice and the question's
 answer are kept in `PaperPlane/games-card.txt` on GAMES, by the volume's serial number and size. Before the first
 folder is made on a card a mark goes into the same line, and it stays until all of them are there: the next start makes
 the rest. A volume with boot files is never offered, and of several partitions only the largest is.

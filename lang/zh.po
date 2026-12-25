@@ -628,8 +628,8 @@ msgid "Needs a Screensaver delay"
 msgstr "需先设置屏保延时"
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games"
-msgstr "将 SD 卡 2 用于游戏"
+msgid "SD card 2 for games"
+msgstr "SD 卡 2 用于游戏"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

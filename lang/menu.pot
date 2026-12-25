@@ -611,7 +611,7 @@ msgid "Plays preview video when selecting games"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games"
+msgid "SD card 2 for games"
 msgstr ""
 
 #: src/core/ui.c

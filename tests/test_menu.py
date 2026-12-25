@@ -4318,7 +4318,7 @@ class TestGamesCardChanges(CardSlot, Base):
 
 @linux(LINUX_FS)
 class TestCardQuestion(CardSlot, Base):
-    """An empty card in the second slot, "Use SD card 2 for games?", and Settings > General > Use SD card 2 for games
+    """An empty card in the second slot, "Use SD card 2 for games?", and Settings > General > SD card 2 for games
     (src/features/gamescard.h pp_gc_use, main.c gc_ask and gc_switch)."""
     ASKED = "waitlog games_card_ask\n"
     HIDDEN = (".Spotlight-V100", ".fseventsd", "System Volume Information")

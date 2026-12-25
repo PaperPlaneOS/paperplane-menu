@@ -628,8 +628,8 @@ msgid "Needs a Screensaver delay"
 msgstr "Precisa do protetor de tela ativado"
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games"
-msgstr "Usar SD 2 para jogos"
+msgid "SD card 2 for games"
+msgstr "SD 2 para jogos"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."

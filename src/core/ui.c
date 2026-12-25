@@ -155,10 +155,10 @@
 /* "RetroAchievements" (cheevos_screen.h), after "Scraper", on an image with pp-raproxy and Wi-Fi (cheevos.h
  * pp_chv_available): A opens the RetroAchievements screen. */
 #define ROW_CHEEVOS   (ROW_HK_RESET + 5)
-/* "Use SD card 2 for games" (gamescard.h pp_gc_use), after the settings of games, while a card is in the second slot that
- * can hold them: kept for each card, not in settings.txt. */
+/* "SD card 2 for games" (gamescard.h pp_gc_use), after the settings of games, while a card is in the second slot that can
+ * hold them: kept for each card, not in settings.txt. */
 #define ROW_CARD      (ROW_HK_RESET + 6)
-#define TXT_CARD      N_("Use SD card 2 for games")
+#define TXT_CARD      N_("SD card 2 for games")
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -385,7 +385,7 @@ static int settings_check(char *why, size_t whylen)
 	static const char *const rows[] = { "Wi-Fi", "SSH", N_("Set time automatically"), N_("Files"), N_("File transfer"),
 	                                    N_("Open RetroArch"), N_("Reset RetroArch"), N_("Input test"), N_("About"),
 	                                    N_("Install PortMaster"), N_("Reset to defaults"), "Tailscale", "Syncthing", N_("Update"),
-	                                    "RetroAchievements" };
+	                                    "RetroAchievements", TXT_CARD };
 	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
 	for (int i = 0; i < SET_COUNT; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_setting_label((enum pp_setting_id)i), label_cols), "Settings: a label reaches the values");
@@ -393,7 +393,6 @@ static int settings_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(rows[i]), label_cols), "Settings: a label reaches the values");
 	for (int i = 0; i < PP_HK_COUNT; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_hk_label((enum pp_hk)i), label_cols), "Settings: a label reaches the values");
-	PP_LAYOUT_RULE(line_fits(pp_tr(TXT_CARD), SET_VALUE_X - TEXT_X), "Settings: a label reaches the values");
 	/* Hotkeys' values (the longest names), the hint line's combination, the dialogs and the footer's messages. */
 	static const char *const hk_values[] = { "Not set", "Select", "Other" };
 	for (size_t i = 0; i < sizeof hk_values / sizeof hk_values[0]; i++) {
@@ -4086,13 +4085,10 @@ static void draw_settings(void)
 			snprintf(text, sizeof text, "  %s", value);
 		} else if (i == ROW_TIME_AUTO || i == ROW_SSH || i == ROW_CARD) {
 			const int on = i == ROW_SSH ? ui.ssh == 1 : i == ROW_TIME_AUTO ? ui.time_auto : ui.card_to >= 0 ? ui.card_to : pp_gc_in_use();
-			const char *label = i == ROW_SSH ? "SSH" : i == ROW_CARD ? pp_tr(TXT_CARD) : T("Set time automatically");
-			const int cols = (int)pp_text_cols(label), room = SET_VALUE_X - TEXT_X;
-			const struct pp_font *lf = pp_layout_line_font(cols, room); /* the smaller one for the card's at Large text */
-			pp_text(lf, TEXT_X, y + LAY.set.text_y + (pp_font_body.h - lf->h) / 2, label, col);
+			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y,
+			        i == ROW_SSH ? "SSH" : i == ROW_CARD ? pp_tr(TXT_CARD) : T("Set time automatically"), col);
 			const char *v = on ? T("On") : T("Off");
-			const int full = i == ROW_CARD && cols * lf->w > room - BODY_CW; /* the label would touch the arrow */
-			if (selected) snprintf(text, sizeof text, full ? " <%s>" : "< %s >", v);
+			if (selected) snprintf(text, sizeof text, "< %s >", v);
 			else snprintf(text, sizeof text, "  %s", v);
 		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
 			const char *label = i == ROW_FILES ? T("Files") : i == ROW_XFER ? T("File transfer") : i == ROW_SCRAPER ? T("Scraper")
