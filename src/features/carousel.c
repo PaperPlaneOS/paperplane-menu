@@ -645,6 +645,15 @@ static void reach(int step, float start, int *left, int *right)
 	*left = *right = (pp_screen.w / 2 + step - 1) / step + extra + 1;
 }
 
+/* Too few entries to fill the screen: each is drawn once, without going round the ends. From the reach at rest: with a
+ * move's, an entry at an edge would come and go with the move's speed. */
+static int each_once(int step, int n)
+{
+	int left, right;
+	reach(step, 0, &left, &right);
+	return n < left + right + 1;
+}
+
 /* What to load, in order: the fonts, the background, the selected entry, the fallback, the ones on screen, the rest. */
 static void request(const struct cr_item *it, int n, int sel)
 {
@@ -858,10 +867,11 @@ static int panel_op(int cx, int step)
 static void carousel(const struct cr_item *it, int n, int sel, int off, float start)
 {
 	const int step = step_px();
+	const int once = each_once(step, n);
 	int left, right;
 	reach(step, start, &left, &right);
 	for (int k = -left; k <= right; k++) {
-		if (n < left + right + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
+		if (once && (sel + k < 0 || sel + k >= n)) continue;
 		int cx = pp_screen.w / 2 + k * step + off;
 		panel(&it[wrap(sel + k, n)], cx, panel_op(cx, step));
 	}
@@ -911,11 +921,12 @@ static int g_hide_sel; /* cr_hide_selected */
 static void row(const struct cr_item *it, int n, int sel, int off, float start)
 {
 	const int step = step_px(), at = X(THM_HOME_ROW_X), cy = Y(THM_HOME_ROW_Y);
+	const int once = each_once(step, n);
 	int left, right;
 	reach(step, start, &left, &right);
 	for (int pass = 0; pass < 2; pass++)
 		for (int k = -left; k <= right; k++) {
-			if (n < left + right + 1 && (sel + k < 0 || sel + k >= n)) continue; /* few entries: each once */
+			if (once && (sel + k < 0 || sel + k >= n)) continue;
 			if (k == 0 && g_hide_sel) continue;
 			int cx = at + k * step + off, d = abs(cx - at);
 			int big = d >= step ? 0 : 256 - d * 256 / step; /* how much of the selected size */

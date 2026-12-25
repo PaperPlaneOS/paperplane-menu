@@ -11194,6 +11194,33 @@ class TestTheme(Base):
             shutil.rmtree(d)
 
     @linux(LINUX_STACK)
+    def test_a_fast_move_leaves_no_gap_at_an_edge(self):
+        """Eight systems and Settings fill the screen at rest, so the row goes round its ends in every frame of a move
+        too, however far the pile of steps has it from rest."""
+        def strip(name, x, w, y):
+            px = self.pixels(name)
+            return [px[i:i + 3] for r in range(y - 20, y + 20, 5) for i in range((r * 720 + x) * 4, (r * 720 + x + w) * 4, 12)]
+
+        # A step's width of the row at each edge: always some of an entry. Pixel's left one is the selected entry's.
+        for theme, step, y, edges in (("art-book-next", 173, 200, "LR"), ("cart", 210, 328, "LR"), ("pixel", 199, 404, "R")):
+            shutil.rmtree(os.path.join(self.games, "Roms"))
+            touch(os.path.join(self.games, "Roms", "GBA", "Test.gba"))
+            settings_file(self.games, f"theme={theme}\n")
+            # One system and Settings, each once: nothing left of the first, nothing right of the second.
+            self.go("waitall\nwaittheme\nsnap first\npress RIGHT\nwaittheme\nsnap last\nquit\n")
+            bare = {"L": strip("first", 0, step, y), "R": strip("last", 720 - step, step, y)}
+            for folder in ("GBC", "NES", "SNES", "N64", "MD", "PS", "PCE"):
+                touch(os.path.join(self.games, "Roms", folder, f"Test.{SYSTEMS[folder]}"))
+            for key in ("RIGHT", "LEFT"):
+                self.go("waitall\nwaittheme\n" + "".join(f"press {key}\nsnap m{i}\n" for i in range(12)) + "quit\n",
+                        env={"PP_ABN_FREEZE": "0.1"})
+                for i in range(12):
+                    for e in edges:
+                        now = strip(f"m{i}", 0 if e == "L" else 720 - step, step, y)
+                        differ = sum(a != b for a, b in zip(now, bare[e]))
+                        self.assertGreater(differ, len(now) // 10, f"{theme}: {key} {i + 1} times, edge {e}")
+
+    @linux(LINUX_STACK)
     def test_pixel_draws_from_its_folder(self):
         """Pixel (the row view): its pack and values after the settings, never before the first frame; one pack for the
         screen's size with the background, every entry's icons and the fonts in it; nothing missing."""
