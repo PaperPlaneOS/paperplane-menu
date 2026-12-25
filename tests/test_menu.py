@@ -11778,10 +11778,10 @@ class TestTheme(Base):
         media folders, hidden names and other files are not counted. A system without folders is counted from its
         list (no line); one with folders by the worker (a line on a test boot), never on the keys' path."""
         roms = os.path.join(self.games, "Roms")
-        for rel in ("GBA/Hacks/A.gba", "GBA/Hacks/B.zip", "GBA/Hacks/notes.txt", "GBA/Hacks/boxart/A.png",
-                    "GBA/Hacks/.hidden.gba", "GBA/Hacks/Deeper/C.gba", "NES/Disks/readme.txt"):
+        for rel in ("gba/Hacks/A.gba", "gba/Hacks/B.zip", "gba/Hacks/notes.txt", "gba/Hacks/boxart/A.png",
+                    "gba/Hacks/.hidden.gba", "gba/Hacks/Deeper/C.gba", "nes/Disks/readme.txt"):
             touch(os.path.join(roms, rel))
-        os.makedirs(os.path.join(roms, "GBA", "Empty"))
+        os.makedirs(os.path.join(roms, "gba", "Empty"))
         settings_file(self.games, "theme=art-book-next\n")
         # The worker's counts can land after the screen is in: the snap waits for both, then for the screen again.
         r = self.go("waitall\nwaittheme\nwaitlog games_counted games=5\nwaitlog games_counted games=1\nwaittheme\n"
@@ -11790,17 +11790,17 @@ class TestTheme(Base):
                    re.findall(r" games_counted games=(\d+) folders=(\d+) ms=\d+ path=(\S+)", r.stdout)}
         self.assertEqual(counted, {"gba": (5, 3), "nes": (1, 1)}, r.stdout)  # 2 + A, B, C; Hacks, Deeper, Empty
         # The count is the frame's only change: GBA's count with its folders, as with the same games and none.
-        shutil.rmtree(os.path.join(roms, "NES", "Disks"))
-        shutil.rmtree(os.path.join(roms, "GBA", "Empty"))
-        hacks = os.path.join(roms, "GBA", "Hacks")
+        shutil.rmtree(os.path.join(roms, "nes", "Disks"))
+        shutil.rmtree(os.path.join(roms, "gba", "Empty"))
+        hacks = os.path.join(roms, "gba", "Hacks")
         for name in ("A.gba", "B.zip", "Deeper/C.gba"):
-            os.rename(os.path.join(hacks, name), os.path.join(roms, "GBA", os.path.basename(name)))
+            os.rename(os.path.join(hacks, name), os.path.join(roms, "gba", os.path.basename(name)))
         shutil.rmtree(hacks)
         r = self.go("waitall\nwaittheme\nsnap flat\nquit\n", env={"pp_testlog": "1"})
         self.assertNotIn("games_counted", r.stdout)
         self.assertEqual(self.pixels("flat"), self.pixels("counted"))
         # Hangar: nothing counted.
-        os.makedirs(os.path.join(roms, "GBA", "Empty"))
+        os.makedirs(os.path.join(roms, "gba", "Empty"))
         settings_file(self.games, "theme=hangar-list\n")
         r = self.go("waitall\nwaittheme\nquit\n", env={"pp_testlog": "1"})
         self.assertNotIn("games_counted", r.stdout)
