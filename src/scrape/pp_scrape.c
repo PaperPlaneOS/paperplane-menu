@@ -905,6 +905,8 @@ static const char *magic_ext(const char *path, int kind)
 
 enum { M_OK, M_NONE, M_FAILED, M_END };
 
+#define FILE_TRIES 3 /* network errors in a row before one file is doubted, not the connection */
+
 /* One media file of a game into dir/<kind folder>/<stem>.<ext>; *ext_out the extension written. */
 static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const char *stem, int kind, const struct ss_media *m,
                  const char **ext_out)
@@ -929,7 +931,7 @@ static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const ch
 	char sub[1200], tmp[1300];
 	snprintf(sub, sizeof sub, "%s/%s", dir, g_kind_dir[kind]);
 	if (ss_mkdirs(sub)) return M_FAILED;
-	int result = M_END;
+	int result = M_END, tries = 0;
 	while (gate(w, 0) == 0) {
 		struct ss_http h;
 		ss_tmp_name(sub, tmp, sizeof tmp);
@@ -992,12 +994,15 @@ static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const ch
 			result = c == C_NOTFOUND || c == C_TOOBIG ? M_NONE : M_FAILED;
 			break;
 		}
-		if (c == C_URL) {
+		tries = c == C_NET ? tries + 1 : 0;
+		if (c == C_URL || tries > FILE_TRIES) {
 			slog("media system=%s kind=%s failed code=%d curl=%d", sd->folder, g_kind_dir[kind], h.code, h.curl_rc);
 			result = M_FAILED;
 			break;
 		}
 		if (!refused(c, &h)) break;
+		/* returns only once the connection is good again: the file then has one more try */
+		if (tries == FILE_TRIES && api(w, "ssuserInfos.php", "", 0) == A_END) break;
 	}
 	return result;
 }

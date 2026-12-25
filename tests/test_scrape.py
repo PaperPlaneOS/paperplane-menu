@@ -674,6 +674,22 @@ class TestMediaAddress(Base):
         self.assertEqual((st["found"], st["skipped"], st["failed"]), ("1", "2", "0"), st)
         self.assertEqual(self.boxes(), [1, 2, 3])
 
+    def test_a_file_that_never_comes_is_left_out_while_others_do(self):
+        self.world(3, media_forced={"2": {"drop": True}})
+        rc, st = self.run_to_end()
+        self.check_one_failed(st, 2, 3)
+        self.assertEqual(len(self.asked(2)), 4)
+
+    def test_a_lost_connection_is_waited_for_however_long(self):
+        """Nothing is reached from the first picture on: no file is given up, and the run goes on when it is back."""
+        drop = {"drop": True}
+        self.world(3, forced={"mediaJeu.php": [drop] * 3, "ssuserInfos.php": [None] + [drop] * 6})
+        rc, st = self.run_to_end()
+        self.assertEqual((st["state"], st["found"], st["failed"]), ("done", "3", "0"), st)
+        self.assertEqual(self.boxes(), [1, 2, 3])
+        self.assertEqual(len(self.calls("ssuserInfos.php")), 1 + 6 + 1)
+        self.assertEqual(len(self.asked(1)), 4)
+
 
 class TestResume(Base):
     """A run cut off anywhere (a power cut, a kill) goes on where it was, without partial or duplicate files."""
