@@ -3989,7 +3989,7 @@ class CardSlot:
         touch(os.path.join(self.games, "Roms", "gba", self.GAME))
         touch(os.path.join(self.games, "Roms", "snes", "System Only.sfc"))
         for serial, extra in ((self.A, "nes/Card A.nes"), (self.B, "megadrive/Card B.md")):
-            for g in ("GBA/" + self.GAME, extra):
+            for g in ("gba/" + self.GAME, extra):
                 touch(os.path.join(self.place(serial) + ".out", "Roms", g))
 
     def place(self, serial):
