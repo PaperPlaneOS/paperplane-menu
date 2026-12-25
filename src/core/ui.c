@@ -155,6 +155,10 @@
 /* "RetroAchievements" (cheevos_screen.h), after "Scraper", on an image with pp-raproxy and Wi-Fi (cheevos.h
  * pp_chv_available): A opens the RetroAchievements screen. */
 #define ROW_CHEEVOS   (ROW_HK_RESET + 5)
+/* "Use SD card 2 for games" (gamescard.h pp_gc_use), after the settings of games, while a card is in the second slot that
+ * can hold them: kept for each card, not in settings.txt. */
+#define ROW_CARD      (ROW_HK_RESET + 6)
+#define TXT_CARD      N_("Use SD card 2 for games")
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -163,6 +167,7 @@
 #define TXT_NO_GAMES_2 N_("Copy them to the folders in Roms on GAMES.")
 #define TXT_NO_GAMES_3 N_("README.txt on GAMES lists the folders.")
 #define TXT_NO_GAMES_CARD N_("Copy them to the folders in Roms on SD card 2.")
+#define TXT_CARD_ASK N_("Use SD card 2 for games?")
 /* The first start's language list and theme picker: their title and footer. */
 #define PICK_TITLE N_("Choose a theme")
 #define PICK_HINTS N_("A Select")
@@ -186,7 +191,7 @@ static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? STAR
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
 /* OV_THEME_PREP, OV_THEME_USES: the boxes of a theme chosen in Settings (theme_boxes_poll). */
 enum overlay { OV_NONE, OV_POWER, OV_POWERING, OV_RA_RESET, OV_HK_CAPTURE, OV_HK_CONFLICT, OV_HK_RESET, OV_THEME_PREP,
-               OV_THEME_USES, OV_SW_LOSE };
+               OV_THEME_USES, OV_SW_LOSE, OV_CARD };
 
 /* A dialog's title (the title font) of cols columns in width px: at steps 2 and 3, where it does not
  * fit, the step below's title font (layout.h pp_layout_line_font, provisional). */
@@ -332,6 +337,7 @@ static int layout_check(char *why, size_t whylen)
 	               line_fits(T("Saved settings, overrides and remaps go."), LAY.dialog.w - 32) &&
 	               pp_layout_cols_fit(T("A Yes     B No"), (LAY.dialog.w - 32) / BODY_CW),
 	               "the question dialog's text does not fit");
+	PP_LAYOUT_RULE(title_fits(pp_tr(TXT_CARD_ASK), LAY.dialog.w - 32), "the question dialog's text does not fit");
 	return 0;
 }
 
@@ -387,6 +393,7 @@ static int settings_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(rows[i]), label_cols), "Settings: a label reaches the values");
 	for (int i = 0; i < PP_HK_COUNT; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_hk_label((enum pp_hk)i), label_cols), "Settings: a label reaches the values");
+	PP_LAYOUT_RULE(line_fits(pp_tr(TXT_CARD), SET_VALUE_X - TEXT_X), "Settings: a label reaches the values");
 	/* Hotkeys' values (the longest names), the hint line's combination, the dialogs and the footer's messages. */
 	static const char *const hk_values[] = { "Not set", "Select", "Other" };
 	for (size_t i = 0; i < sizeof hk_values / sizeof hk_values[0]; i++) {
@@ -714,6 +721,7 @@ static struct {
 	int repeating;
 	int settings_open;
 	int set_tab;                 /* the tab on show (enum set_tab) */
+	int card_row, card_to;       /* ROW_CARD is there; and pp_ui_card_switch */
 	int tab_sel[5], tab_top[5];  /* each tab's selected row and first row shown, while Settings stays open */
 	/* Settings > Hotkeys: the files' values (hotkeys.h), read when Settings opens and each time the tab is entered;
 	 * hk_ok 0 when the root's retroarch.cfg could not be read (no Hotkeys tab). hk_row: the hotkey being changed,
@@ -735,7 +743,7 @@ static struct {
 	int restarting; /* OV_POWERING says "Restarting..." */
 	int toast; /* the banner is a controller's toast (pp_ui_toast) */
 	const struct pp_system *focus; /* One-console mode in force (focus_apply): its game list is the bottom of the stack */
-} ui = { .time_auto = -1, .ssh = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
+} ui = { .time_auto = -1, .ssh = -1, .card_to = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
 /* hints (English) in the language in force, then Recent games' hint while F/Menu opens it (Settings' "Recent games"
  * on, the saved settings in: pp_ui_f_released). */
@@ -755,10 +763,10 @@ static const char *home_hints(const char *hints)
  * hotkeys (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i of the tab on show is: a
  * pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
-#define ROWS_MAX 22 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 23 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER, SET_SCREENSAVER_SOUND, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
-	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
+	  SET_POWER_BUTTON, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, ROW_CARD, SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO,
 	  SET_LANGUAGE, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_MENU_CONTROLS,
 	  ROW_END },
@@ -809,6 +817,8 @@ static int row_shown(int kind)
 		return flip_offered();
 	case ROW_FILES:
 		return 1;
+	case ROW_CARD:
+		return ui.card_row;
 	case ROW_PORTMASTER:
 		return pp_wifi_available() && pp_portmaster_missing() == 1;
 	default:
@@ -826,6 +836,24 @@ static int tab_rows(int tab, int *out)
 	return n;
 }
 static int settings_rows(int *out) { return tab_rows(ui.set_tab, out); }
+
+/* A card put in or taken out while Settings is open: its row comes or goes, the selected one stays selected. */
+static void card_row_sync(void)
+{
+	const int shown = pp_gc_offered();
+	int r[ROWS_MAX], n;
+	if (shown == ui.card_row) return;
+	n = tab_rows(TAB_GENERAL, r);
+	const int was = ui.tab_sel[TAB_GENERAL] < n ? r[ui.tab_sel[TAB_GENERAL]] : ROW_END;
+	ui.card_row = shown;
+	n = tab_rows(TAB_GENERAL, r);
+	for (int i = 0; i < n; i++)
+		if (r[i] == was) {
+			ui.tab_top[TAB_GENERAL] += i - ui.tab_sel[TAB_GENERAL];
+			ui.tab_sel[TAB_GENERAL] = i;
+		}
+	if (ui.tab_top[TAB_GENERAL] < 0) ui.tab_top[TAB_GENERAL] = 0;
+}
 static int set_rows(void)
 {
 	int r[ROWS_MAX];
@@ -856,7 +884,7 @@ static void log_settings_rows(void)
 		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" }, { ROW_CHEEVOS, "retroachievements" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { SET_UPDATE_CHANNEL, "update-channel" }, { ROW_UPDATE, "update" },
-		{ ROW_ABOUT, "about" },
+		{ ROW_ABOUT, "about" }, { ROW_CARD, "sd-card-2" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
 		{ ROW_HK(PP_HK_SAVE), "hk-save" }, { ROW_HK(PP_HK_LOAD), "hk-load" }, { ROW_HK(PP_HK_SLOT_MINUS), "hk-slot-minus" },
 		{ ROW_HK(PP_HK_SLOT_PLUS), "hk-slot-plus" }, { ROW_HK(PP_HK_FPS), "hk-fps" }, { ROW_HK(PP_HK_SCREENSHOT), "hk-screenshot" },
@@ -919,6 +947,7 @@ static void read_memory(char *out, size_t len);
 
 static void open_settings(void)
 {
+	card_row_sync();
 	ui.settings_open = 1;
 	ui.about_open = 0;
 	ui.set_tab = TAB_GENERAL; /* opens on General's first row; each tab's row kept while Settings stays open */
@@ -2195,6 +2224,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (dir && ui.ssh >= 0 && pp_ssh_set(!ui.ssh) == 0) ui.ssh = !ui.ssh;
 		return ACT_NONE;
 	}
+	if (kind == ROW_CARD) return !dir || ui.repeating || ui.card_to >= 0 ? ACT_NONE : pp_gc_in_use() ? ACT_CARD_OFF : ACT_CARD_ON;
 	if (kind >= SET_COUNT) { /* the RetroArch rows: A only */
 		if (b != B_A) return ACT_NONE;
 		if (kind == ROW_RA_MENU) return ACT_RA_MENU;
@@ -2252,6 +2282,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 {
 	screen_layout();
 	focus_sync();
+	card_row_sync();
 	if (b != B_VOLUP && b != B_VOLDOWN) oz_end("key"); /* a Shelf's opening zoom or its exit: the screen it goes to at once, then the key acts */
 	if (pp_sw_in_game()) return game_view_key(b, out);
 	if (ui.overlay == OV_POWERING || pp_usc_busy()) return ACT_NONE; /* an update installing: nothing but its screen */
@@ -2270,6 +2301,11 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		if (b == B_A) { ui.overlay = OV_NONE; return ACT_RA_RESET; }
 		if (b == B_B) ui.overlay = OV_NONE;
 		return ACT_NONE;
+	}
+	if (ui.overlay == OV_CARD && b != B_POWER) {
+		if (b != B_A && b != B_B) return ACT_NONE;
+		ui.overlay = OV_NONE;
+		return b == B_A ? ACT_CARD_ON : ACT_CARD_OFF;
 	}
 	if (ui.overlay == OV_HK_CAPTURE && hk_capture_key(b)) return ACT_NONE;
 	if (ui.overlay == OV_HK_CONFLICT || ui.overlay == OV_HK_RESET) {
@@ -4048,10 +4084,15 @@ static void draw_settings(void)
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_TAILSCALE ? "Tailscale" : "Syncthing", col);
 			pp_nsc_row_value(i == ROW_TAILSCALE ? PP_NET_TAILSCALE : PP_NET_SYNCTHING, value, sizeof value);
 			snprintf(text, sizeof text, "  %s", value);
-		} else if (i == ROW_TIME_AUTO || i == ROW_SSH) {
-			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, i == ROW_SSH ? "SSH" : T("Set time automatically"), col);
-			const char *v = (i == ROW_SSH ? ui.ssh == 1 : ui.time_auto) ? T("On") : T("Off");
-			if (selected) snprintf(text, sizeof text, "< %s >", v);
+		} else if (i == ROW_TIME_AUTO || i == ROW_SSH || i == ROW_CARD) {
+			const int on = i == ROW_SSH ? ui.ssh == 1 : i == ROW_TIME_AUTO ? ui.time_auto : ui.card_to >= 0 ? ui.card_to : pp_gc_in_use();
+			const char *label = i == ROW_SSH ? "SSH" : i == ROW_CARD ? pp_tr(TXT_CARD) : T("Set time automatically");
+			const int cols = (int)pp_text_cols(label), room = SET_VALUE_X - TEXT_X;
+			const struct pp_font *lf = pp_layout_line_font(cols, room); /* the smaller one for the card's at Large text */
+			pp_text(lf, TEXT_X, y + LAY.set.text_y + (pp_font_body.h - lf->h) / 2, label, col);
+			const char *v = on ? T("On") : T("Off");
+			const int full = i == ROW_CARD && cols * lf->w > room - BODY_CW; /* the label would touch the arrow */
+			if (selected) snprintf(text, sizeof text, full ? " <%s>" : "< %s >", v);
 			else snprintf(text, sizeof text, "  %s", v);
 		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
 			const char *label = i == ROW_FILES ? T("Files") : i == ROW_XFER ? T("File transfer") : i == ROW_SCRAPER ? T("Scraper")
@@ -4373,6 +4414,7 @@ static void ui_draw(void)
 {
 	screen_layout();
 	focus_sync();
+	card_row_sync();
 	roles_in_force();
 	chrome_sync();
 	if (!shelf_on() && !ui.launching[0]) shelf_left(); /* the cover cache's queue is the folder on show's */
@@ -4483,14 +4525,15 @@ static void ui_draw(void)
 
 void pp_ui_set_wifi(const struct pp_wifi_summary *s) { ui.wifi = *s; }
 
-/* The question dialog (layout.h pp_layout.dialog): a question in the title font, a line, the hints, centred. */
+/* The question dialog (layout.h pp_layout.dialog): a question in the title font, a line ("": none), the hints, centred. */
 static void draw_question(const char *q, const char *what, const char *hints)
 {
 	const struct pp_rect *d = &LAY.dialog;
 	const int qn = (int)pp_text_cols(q), wn = (int)pp_text_cols(what), hn = (int)pp_text_cols(hints);
 	pp_chrome_dialog(d->x, d->y, d->w, d->h);
 	const struct pp_font *tf = title_font(qn, d->w - 32), *lf = pp_layout_line_font(wn, d->w - 32);
-	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + LAY.dialog_row_y[0], q, ROLE.text);
+	const int qy = what[0] ? LAY.dialog_row_y[0] : (LAY.dialog_row_y[0] + LAY.dialog_row_y[1]) / 2;
+	pp_text(tf, d->x + (d->w - qn * tf->w) / 2, d->y + qy, q, ROLE.text);
 	pp_text(lf, d->x + (d->w - wn * lf->w) / 2, d->y + LAY.dialog_row_y[1], what, ROLE.text_dim);
 	pp_hints_draw(&pp_font_body, d->x + (d->w - hn * BODY_CW) / 2, d->y + LAY.dialog_row_y[2], hn, hints, hint_button(), ROLE.text_dim);
 }
@@ -4708,6 +4751,7 @@ static void draw_screen(void)
 	if (ui.overlay == OV_HK_RESET) draw_question(T("Reset hotkeys?"), T("All hotkeys go back to their defaults."), T("A Yes     B No"));
 	if (ui.overlay == OV_THEME_PREP) draw_theme_prep();
 	if (ui.overlay == OV_THEME_USES) draw_theme_uses();
+	if (ui.overlay == OV_CARD) draw_question(pp_tr(TXT_CARD_ASK), "", T("A Yes     B No"));
 	if (ui.overlay == OV_SW_LOSE) draw_question(T("Quit this game?"), T("Unsaved progress will be lost."), T("A Yes     B No"));
 }
 
@@ -4843,6 +4887,14 @@ int pp_ui_in_settings(void) { return ui.settings_open; }
 int pp_ui_in_list(void) { return ui.depth > 0 && !ui.settings_open; }
 int pp_ui_focused(void) { return ui.focus != NULL; }
 int pp_ui_power_asking(void) { return ui.overlay == OV_POWER; }
+void pp_ui_card_ask(int on)
+{
+	if (on) ui.overlay = OV_CARD;
+	else if (ui.overlay == OV_CARD) ui.overlay = OV_NONE;
+}
+int pp_ui_card_asking(void) { return ui.overlay == OV_CARD; }
+int pp_ui_can_ask(void) { return pp_ui_calm() && !pp_sw_active(); }
+void pp_ui_card_switch(int to) { ui.card_to = to; }
 void pp_ui_set_battery(const struct pp_battery *b) { ui.bat = *b; }
 void pp_ui_set_clock(const char *text) { snprintf(ui.clock, sizeof ui.clock, "%s", text); }
 void pp_ui_set_display_info(const char *text) { snprintf(ui.display_info, sizeof ui.display_info, "%s", text); }

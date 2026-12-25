@@ -47,7 +47,7 @@ SAME_WHOLE = ("switcher*", "*.recent", "input-test.*", "screensaver.clip", "-*cl
 ONE_LINE = ("accents.*", "*.about*", "*.appearance*", "cart-flip.settings", "settings-lists.*-taken", "settings-locked.audio-*",
             "settings-locked.video-*", "settings-themes*", "settings-values.*", "settings-wifi.*", "theme-*", "*-settings.*",
             "files-browse.paperplane", "files-info.paperplane-file", "artbook*", "bg-system-art*", "kit-starter.*", "first-boot.home",
-            "switcher-themes.artbook-back")
+            "switcher-themes.artbook-back", "games-card-question-artbook.*")
 # Screens a theme draws, whose hint line may start above the menu's footer: the rows just above it may differ too.
 THEME_HINTS = ("bg-system-*", "cart*", "pixel*", "kit-*")
 # Not judged: the scene that changes the setting itself, whose references say what each screen is.

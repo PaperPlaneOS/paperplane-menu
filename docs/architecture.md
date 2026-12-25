@@ -37,8 +37,8 @@ lists the sources in groups so that the code the first frame runs stays at the f
   the systems that have games and reads every system's folder into memory, so that opening one is immediate. A folder
   not yet read shows "Reading..." while the buttons stay live. Results are published through atomic state in
   `struct pp_startup` and `struct pp_dir` (`src/core/worker.h`).
-- A card with a `Roms` folder in the second slot is the games card (`src/features/gamescard.c`). The worker mounts it
-  and binds its `Roms`, `Saves`, `States` and `Screenshots`, and `Bios` when it has one, over GAMES's own, so every
+- A card with games in the second slot is the games card (`src/features/gamescard.c`). The worker mounts it and binds
+  its `Roms`, `Saves`, `States` and `Screenshots`, and `Bios` when that holds a BIOS file, over GAMES's own, so every
   path stays the same. Its games are then the only ones shown. Without a second card the worker looks once and waits
   for nothing. See "The games card" below.
 - The status thread (`src/core/battery.c`) reads the battery and the Wi-Fi status.
@@ -56,6 +56,21 @@ rendering, and the loop copies the changed rows to the display, after the panel'
 reports one (`src/core/vsync.h`).
 
 ## The games card
+
+What is on a card decides whether it is used (`content_of()`), from the names in its top folder and in `Roms`:
+
+| On the card | Used | Its games | System folders |
+| --- | --- | --- | --- |
+| `Roms` with a system's folder, by any name `src/core/folders.c` knows | yes | `Roms` | left as they are |
+| No `Roms`, but three systems' folders or more at the top, as ArkOS has them | yes | the top folder, without its ports | left as they are |
+| An empty `Roms` and nothing that is not ours | yes | `Roms` | made |
+| Nothing | the user is asked | `Roms` | made after Yes |
+| Anything else | no | `Roms` | made when it is turned on |
+
+Settings > General > Use SD card 2 for games turns a card on and off (`pp_gc_use()`). That choice and the question's
+answer are kept in `PaperPlane/games-card.txt` on GAMES, by the volume's serial number and size. Before the first
+folder is made on a card a mark goes into the same line, and it stays until all of them are there: the next start makes
+the rest. A volume with boot files is never offered, and of several partitions only the largest is.
 
 A card can be put in and taken out at any time. A kernel message only makes the main loop look at the slot
 (`gc_tick()` in `src/core/main.c`); `pp_gc_next()` says what to do, and the worker does it. The rule behind all of it:

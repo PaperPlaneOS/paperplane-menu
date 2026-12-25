@@ -4316,6 +4316,225 @@ class TestGamesCardChanges(CardSlot, Base):
         self.keep("held", "games-card-restart")
 
 
+@linux(LINUX_FS)
+class TestCardQuestion(CardSlot, Base):
+    """An empty card in the second slot, "Use SD card 2 for games?", and Settings > General > Use SD card 2 for games
+    (src/features/gamescard.h pp_gc_use, main.c gc_ask and gc_switch)."""
+    ASKED = "waitlog games_card_ask\n"
+    HIDDEN = (".Spotlight-V100", ".fseventsd", "System Volume Information")
+
+    def setUp(self):
+        super().setUp()
+        self.make_cards()
+        self.empty(self.A)
+
+    def empty(self, serial, *files):
+        for place in (self.place(serial), self.place(serial) + ".out"):
+            shutil.rmtree(place, ignore_errors=True)
+        for d in self.HIDDEN:
+            os.makedirs(os.path.join(self.place(serial) + ".out", d))
+        for f in files:
+            touch(os.path.join(self.place(serial) + ".out", f))
+
+    def go(self, script, serial=None, first="waitall\nwait\nwaitbattery\n", **env):
+        self.forget_links()
+        if serial is not None:
+            self.put_now(serial)
+        r = self.menu.go(first + script + "quit\n", env={**self.card_env(), **env}, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def on_it(self):
+        return sorted(os.listdir(self.place(self.A)))
+
+    def asked(self, out):
+        return out.count(" games_card_ask\n")
+
+    def chosen(self):
+        return re.findall(r"^card=(\w+) size=\d+ use=(.)$", self.text(self.last), re.M) if os.path.exists(self.last) else []
+
+    # ---- the question
+
+    def test_yes_makes_the_folders_and_shows_its_games(self):
+        out = self.go(self.ASKED + "snap ask\npress A\n" + self.SETTLED + "snap home\n", self.A)
+        self.assertLess(out.index(" systems_ready "), out.index(" games_card_ask"))
+        self.assertEqual(self.changes(out), [("2", "0")])
+        self.assertEqual(self.on_it(), sorted(self.HIDDEN + self.FOLDERS + ("Bios",)))
+        self.assertTrue(os.path.isdir(os.path.join(self.place(self.A), "Roms", "n64")))
+        self.assertEqual(self.chosen(), [("1234ABCD", "1")])
+        self.keep("ask", "games-card-question")
+        out = self.go("", self.A)
+        self.assertEqual((self.asked(out), " games_card result=used " in out), (0, True))
+
+    def test_no_is_kept_and_nothing_is_written_to_it(self):
+        self.go("snap home\n")
+        home = self.pixels("home")
+        out = self.go(self.ASKED + "press B\nwaitlog games_card_change\nsnap after\n", self.A)
+        self.assertEqual(self.changes(out), [("0", "0")])
+        self.assertEqual(home, self.pixels("after"))
+        self.assertEqual(self.on_it(), sorted(self.HIDDEN))
+        self.assertEqual(self.chosen(), [("1234ABCD", "0")])
+        self.assertTrue(self.on_the_system_card())
+        out = self.go("sleep 700\n", self.A)  # window: past the wait after a key
+        self.assertEqual((self.asked(out), " games_card result=off " in out), (0, True))
+
+    def test_without_an_answer_it_comes_again(self):
+        for _ in range(2):
+            out = self.go(self.ASKED, self.A)
+            self.assertEqual(self.asked(out), 1)
+            self.assertFalse(os.path.exists(self.last))
+        self.assertEqual(self.on_it(), sorted(self.HIDDEN))
+
+    def test_only_its_own_keys_answer_and_no_game_starts(self):
+        keys = "".join(f"press {k}\n" for k in ("START", "Y", "X", "F", "DOWN", "SELECT", "L1", "R2"))
+        out = self.go(self.ASKED + "snap ask\n" + keys + "snap still\n", self.A)
+        self.assertEqual(self.pixels("ask"), self.pixels("still"))
+        self.assertNotIn(" game_launch ", out)
+
+    POWER = "down POWER\nsleep 1500\nup POWER\n"
+
+    def test_the_power_dialog_over_it(self):
+        settings_file(self.games, "power_button=ask\n")
+        out = self.go(self.ASKED + "snap ask\n" + self.POWER + "snap power\npress B\n" + self.ASKED + "snap again\n", self.A)
+        self.assertEqual(self.asked(out), 2)
+        self.assertNotEqual(self.pixels("ask"), self.pixels("power"))
+        self.assertEqual(self.pixels("ask"), self.pixels("again"))
+
+    def test_pulled_it_goes_away(self):
+        self.go("snap home\n")
+        home = self.pixels("home")
+        out = self.go(self.ASKED + self.pull(self.A) + "waitlog games_card_out\nsnap gone\n" + self.put(self.A) + self.ASKED, self.A)
+        self.assertEqual(home, self.pixels("gone"))
+        self.assertEqual(self.asked(out), 2)
+        self.assertNotIn("host banner", out)
+
+    def test_put_in_while_the_menu_runs(self):
+        out = self.go("press A\nwait\n" + self.put(self.A) + self.ASKED + "press A\n" + self.SETTLED)
+        self.assertEqual(self.chosen(), [("1234ABCD", "1")])
+        self.assertIn(" result=empty ", out)
+
+    def test_it_waits_for_another_dialog_and_a_screen_of_its_own(self):
+        """Over the power dialog, a list of choices and Recent games it does not come; it does once they are closed."""
+        settings_file(self.games, "power_button=ask\n")
+        opened = {"power": (self.POWER, "press B\n"),
+                  "choices": ("press START\npress R1\npress DOWN\npress A\n", "press B\n"),
+                  "recent": ("press F\nwaitswitcher\n", "press F\n")}
+        for name, (open_it, close) in opened.items():
+            with self.subTest(name):
+                out = self.go(open_it + "snap before\n" + self.put(self.A) + "waitlog games_card_change\n"
+                              "sleep 700\nsnap under\n" + close + self.ASKED)  # window: past the wait after a key
+                self.assertEqual(self.pixels("before"), self.pixels("under"))
+                self.assertEqual(self.asked(out), 1)
+                subprocess.run([self.program(self.pull_text(self.A))], check=True)
+
+    def test_put_in_with_the_screen_off(self):
+        out = self.go("idle 400\nwaitlog screen_off\n" + self.put(self.A) + "waitlog games_card_change\nsleep 700\n"  # window
+                      "press B\nwaitlog screen_on\n" + self.ASKED, PP_FAKE_IDLE="1")
+        self.assertLess(out.index(" screen_on"), out.index(" games_card_ask"))
+
+    def test_put_in_while_asleep(self):
+        out = self.go("press POWER\nwaitlog sleep_wake\ncard\n" + self.ASKED, PP_FAKE_SLEEP="1",
+                      PP_FAKE_SLEEP_RUN=self.program(self.put_text(self.A)))
+        self.assertLess(out.index("sleep_wake "), out.index(" games_card_ask"))
+
+    def test_put_in_during_a_game(self):
+        end = os.path.join(self.frames, "end.fb")
+        out = self.go("press A\nwait\npress A\ningame snap up\n" + self.put(self.A, "ingame ") + f"ingame run touch {end}\nwaitlog menu_back\n" +
+                      self.ASKED, FAKE_RA_UNTIL="end")
+        self.assertLess(out.index("game_exit"), out.index(" games_card_ask"))
+        self.assertEqual(self.states(), ["system"])
+
+    def test_in_a_game_resumed_at_the_start(self):
+        self.go(TestResume.HOLD.replace("waitall\n", ""), FAKE_RA_MODE="wait")
+        out = self.go(self.ASKED, self.A, first="ingame sleep 300\nwaitall\nwait\nwaitbattery\n")
+        self.assertIn(" game_launch system=GBA ", out)
+        self.assertLess(out.index("game_exit"), out.index(" games_card_ask"))
+
+    # ---- the row
+
+    def row(self, serial, **env):
+        """The script to the row, from the home screen."""
+        rows = settings_rows(self.go("press START\n", serial, **env))
+        return "press START\n" + "press DOWN\n" * (rows.index("sd-card-2") - 1)
+
+    def test_the_row_is_there_with_a_card_that_can_be_used(self):
+        self.assertNotIn("sd-card-2", settings_rows(self.go("press START\n")))
+        self.empty(self.A, "holiday.jpg")
+        self.assertIn("sd-card-2", settings_rows(self.go("press START\n", self.A)))
+        subprocess.run([self.program(self.pull_text(self.A))], check=True)
+        self.assertIn("sd-card-2", settings_rows(self.go("press START\n", self.B)))
+        self.put_now(self.B, fs="none")
+        self.assertNotIn("sd-card-2", settings_rows(self.go("press START\n")))
+
+    def test_off_and_on_with_a_game_played_between(self):
+        to = self.row(self.B)
+        out = self.go(to + "snap on\npress LEFT\n" + self.SETTLED + "snap off\npress B\n" + self.PLAY + "press B\n" + to + "press RIGHT\n" + self.SETTLED
+                      + "press B\n", self.B)
+        self.assertEqual(self.changes(out), [("2", "0"), ("2", "0")])
+        self.assertIn(" games_card_off", out)
+        self.assertEqual(self.states(), ["system"])
+        self.assertNotIn("host banner", out)
+        self.assertNotEqual(self.pixels("on"), self.pixels("off"))
+        self.assertEqual(self.chosen(), [("00000001", "1")])
+        self.keep("off", "games-card-row")
+
+    def test_off_stays_off(self):
+        self.go(self.row(self.B) + "press LEFT\n" + self.SETTLED, self.B)
+        out = self.go(self.PLAY, self.B)
+        self.assertIn(" games_card result=off ", out)
+        self.assertEqual(self.states(), ["system"])
+
+    def test_no_then_on_in_settings(self):
+        out = self.go(self.ASKED + "press B\nwaitworker\n", self.A)
+        out = self.go(self.row(self.A) + "press RIGHT\n" + self.SETTLED, self.A)
+        self.assertEqual(self.chosen(), [("1234ABCD", "1")])
+        self.assertIn("Roms", self.on_it())
+
+    def test_a_card_that_cannot_be_written_stays_off(self):
+        self.empty(self.A, "holiday.jpg")
+        to = self.row(self.A)
+        out = self.go(to + "snap off\npress RIGHT\n" + self.SETTLED + "press DOWN\npress UP\nsnap still\n", self.A, PP_FAKE_GAMESCARD_RO="1")
+        self.assertIn("host banner SD card 2 is read-only", out)
+        self.assertEqual(self.pixels("off"), self.pixels("still"))
+        self.assertTrue(self.on_the_system_card())
+
+    def test_one_switch_at_a_time(self):
+        """The card's repair holds the switch up: a second key does nothing."""
+        go_on = os.path.join(self.tmp, "go-on")
+        exec_cache.install(self.repair, f"#!/bin/sh\necho >>\"$PAPERPLANE_RUN/repairs\"\nwhile [ ! -e {shlex.quote(go_on)} ]; do sleep 0.05; done\n")
+        self.empty(self.A, "holiday.jpg")
+        to = self.row(self.A)
+        self.put_now(self.A, dirty=True)
+        out = self.go(to + f"press RIGHT\nwaitlines 1 {self.run_dir}/repairs\npress LEFT\npress LEFT\nrun touch {go_on}\n" + self.SETTLED)
+        self.assertEqual(self.changes(out), [("2", "0")])
+        self.assertEqual(self.chosen(), [("1234ABCD", "1")])
+
+    def test_the_row_follows_the_card_with_settings_open(self):
+        """The row under the selected one's place: the selection stays on its own row as the card comes and goes."""
+        self.empty(self.A, "holiday.jpg")
+        rows = settings_rows(self.go("press START\n"))
+        below = "press START\n" + "press DOWN\n" * (rows.index("clock") - 1)
+        self.go(below + "snap none\n" + self.put(self.A) + "waitlog games_card_change\nwait\nsnap with\npress UP\nsnap row\npress DOWN\n" + self.pull(self.A) +
+                "waitlog games_card_out\nwait\nsnap gone\n")
+        self.assertNotEqual(self.pixels("none"), self.pixels("with"))
+        self.assertEqual(self.pixels("none"), self.pixels("gone"))
+
+    def test_pulled_at_the_row(self):
+        out = self.go(self.row(self.B) + self.pull(self.B) + self.SETTLED + "press RIGHT\nwaitworker\n", self.B)
+        self.assertIn("host banner SD card 2 removed", out)
+        self.assertEqual(len(self.changes(out)), 1)
+        self.assertEqual(self.chosen(), [])
+
+    def test_pulled_in_the_middle_of_a_switch(self):
+        """Its device goes before the menu hears of it: the switch comes first and does nothing, then the pull."""
+        pull = self.program(self.pull_text(self.B))
+        out = self.go(self.row(self.B) + f"run {pull}\npress LEFT\nwaitlog games_card_change\ncard\nwaitlog games_card_change\nwaitall\nwait\n" +
+                      "press B\n" + self.PLAY, self.B)
+        self.assertEqual(self.states(), ["system"])
+        self.assertTrue(self.on_the_system_card())
+        self.assertIn("host banner SD card 2 removed", out)
+
+
 class SwitcherBase(Base):
     """A card with Recent games: TestSwitcher and TestQuickSwitch."""
     ROM = "Metroid (USA).gba"
@@ -11165,6 +11384,16 @@ class TestLanguages(PickerCase):
         self.assertIn(" language lang=pt failed=unreadable\n", r.stdout)
         self.assertEqual(self.pixels("en"), self.pixels("pt"))
         self.assertIn("language=pt\n", self.saved())
+
+    def test_an_empty_card_is_asked_about_after_the_first_starts_choices(self):
+        dev, card = os.path.join(self.tmp, "mmcblk1"), os.path.join(self.tmp, "card")
+        os.makedirs(card)
+        touch(dev, TestGamesCard.sector(self))
+        r = self.golang("waitall\nwaitlog language_list\nsleep 700\npress A\nwaitlog theme_picker shown=1\nsleep 700\npress A\n"  # window
+                        "waitlog focus_question\nsleep 700\npress A\nwaitlog games_card_ask\nquit\n",
+                        env={"PP_GAMESCARD_DEV": dev, "PP_GAMESCARD_DIR": card, "PP_GAMESCARD_WAIT_MS": "0"})
+        self.assertLess(r.stdout.index(" focus_question "), r.stdout.index(" games_card_ask"))
+        self.assertEqual(os.listdir(card), [])
 
     def test_first_start_lists_the_languages_then_the_themes(self):
         """No settings file: the language list (English selected) before the theme picker; Down shows the list in

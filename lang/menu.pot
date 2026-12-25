@@ -611,6 +611,10 @@ msgid "Plays preview video when selecting games"
 msgstr ""
 
 #: src/core/ui.c
+msgid "Use SD card 2 for games"
+msgstr ""
+
+#: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."
 msgstr ""
 
@@ -620,6 +624,10 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on SD card 2."
+msgstr ""
+
+#: src/core/ui.c
+msgid "Use SD card 2 for games?"
 msgstr ""
 
 #: src/core/ui.c

@@ -1,8 +1,5 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# New screens: no game on the card in the second slot
-games-card-no-games.*  new
-
-# Files shows the folders' names: ES-DE's, and PaperPlane/names-done
-files-*.*  body
+# New screens: the question about an empty card in the second slot, and its row in Settings
+games-card-question*.*  new

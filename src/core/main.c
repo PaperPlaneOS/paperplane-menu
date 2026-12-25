@@ -630,11 +630,13 @@ static void hold_end(void)
 }
 
 static void redraw_now(void);
+static int g_home_drawn; /* a frame with the systems known */
 
 static void redraw(void)
 {
 	const uint64_t t0 = g_hold.due ? mono_us() : 0;
 	redraw_now();
+	if (!g_home_drawn) g_home_drawn = pp_ui_systems_known();
 	if (!t0) return;
 	const uint64_t d = mono_us() - t0;
 	g_hold.due = 0;
@@ -2595,7 +2597,8 @@ static struct {
 	int waiting;       /* a card the slot holds back until a restart (pp_gc_waiting), as last seen */
 	unsigned changes;
 	int written;       /* something of the menu's wrote to the games' folders: synced when it ends */
-} g_gc = { .fd = -1 };
+	int want;          /* the card on (1) or off (0) as the user has just said, not done yet; else -1 */
+} g_gc = { .fd = -1, .want = -1 };
 #define GC_FILES_MS 1000 /* a Files operation cancelled, its partial file removed */
 #define GC_LAUNCH_WAIT_MS 5000
 #define GC_PARK_MS 3000
@@ -2661,7 +2664,9 @@ static int gc_take(void)
 	g_gc.busy = 0;
 	g_gc.look = 1; /* what has happened meanwhile */
 	if (d.job == CARD_JOB_PARK && d.rc != 0) gc_loud(); /* in use somewhere: it stays as it is */
-	if (d.job != CARD_JOB_SETTLE && d.job != CARD_JOB_RENAME) return 0;
+	if (d.job == CARD_JOB_REJOIN || d.job == CARD_JOB_PARK) return 0;
+	pp_ui_card_switch(-1);
+	if (!g_gc.quiet) return 1; /* no folder changed */
 	if (d.news.change == GC_C_CARD) {
 		g_gc.changes++;
 		pp_scr_end_now(); /* one held through a sleep */
@@ -2698,6 +2703,52 @@ static int rename_tick(void)
 	return 1;
 }
 
+/* The card on or off (Settings, or the question's answer), as a card's change, once nothing uses the folders. */
+static int gc_switch(void)
+{
+	const int on = g_gc.want;
+	if (!pp_gc_offered()) { /* pulled meanwhile */
+		g_gc.want = -1;
+		pp_ui_card_switch(-1);
+		return 1;
+	}
+	if (on != pp_gc_in_use()) {
+		if (pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || gc_quiet(0) != 0) return 0;
+		pp_startup.card_held = 0;
+	}
+	g_gc.want = -1;
+	gc_job(on ? CARD_JOB_ON : CARD_JOB_OFF);
+	return 1;
+}
+
+#define ASK_QUIET_MS 500   /* a key meant for the screen under it is no answer */
+#define ASK_POLL_MS 100
+#define ASK_WAIT_MS 15000  /* at most, for the home screen's pictures */
+/* The question about an empty card (pp_gc_asks): over a screen with nothing loading, moving or on it. */
+static int gc_ask(void)
+{
+	static uint64_t home_ms;
+	const uint64_t now = pp_now_ms();
+	const int ask = pp_gc_asks() && !g_gc.busy && !g_gc.look && g_gc.want < 0;
+	if (pp_ui_card_asking()) {
+		if (ask) return 0;
+		pp_ui_card_ask(0);
+		return 1;
+	}
+	if (!ask || !g_home_drawn || !pp_ui_can_ask() || g_idle.saver || g_idle.screen_off || pp_fsc_busy() || pp_xsc_active() ||
+	    pp_usc_busy()) {
+		home_ms = 0;
+		return 0;
+	}
+	if (!home_ms) home_ms = now;
+	if (g_repeat_btn || (g_press_ms && now - g_press_ms < ASK_QUIET_MS)) return 0;
+	if (now - home_ms < ASK_WAIT_MS && pp_ui_at_home() && !pp_ui_home_settled()) return 0;
+	home_ms = 0;
+	pp_ui_card_ask(1);
+	pp_log_event("games_card_ask", NULL);
+	return 1;
+}
+
 /* The menu's loop, and before a launch. 1 when the screen may have changed. */
 static int gc_tick(void)
 {
@@ -2710,12 +2761,13 @@ static int gc_tick(void)
 	const int writing = pp_fsc_writing() || pp_xsc_active() || pp_scr_active();
 	if (g_gc.written && !writing && pp_gc_in_use()) pp_worker_sync_games();
 	g_gc.written = writing;
-	if (!g_gc.look) return rename_tick() || dirty;
+	if (!g_gc.look) return (g_gc.want >= 0 ? gc_switch() : rename_tick()) || dirty;
 	struct pp_gc_slot s;
 	pp_gc_slot(&s);
 	const enum pp_gc_do what = pp_gc_next(&s, 0, pp_fsc_busy() || pp_xsc_active() || pp_usc_busy());
 	if (what == GC_DO_SETTLE) {
 		if (gc_quiet(0) != 0) return dirty;
+		g_gc.want = -1; /* it was about the card before */
 		pp_startup.card_held = 0;
 		gc_job(CARD_JOB_SETTLE);
 		return 1;
@@ -5247,7 +5299,12 @@ static void handle_press(enum pp_btn b, int repeat)
 	if (on_the_card && atomic_load(&pp_startup.systems_queued) && !gc_ready()) return;
 	if (act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH) pp_path_follow(pp_games_root(), req.rom, sizeof req.rom); /* renamed while the key waited */
 	if (act == ACT_LAUNCH) list_launch(&req);
-	else if (act == ACT_LAUNCH_FRESH) {
+	else if (act == ACT_CARD_ON || act == ACT_CARD_OFF) {
+		if (g_gc.busy || g_gc.want >= 0) return;
+		g_gc.want = act == ACT_CARD_ON;
+		pp_ui_card_switch(g_gc.want);
+		gc_tick();
+	} else if (act == ACT_LAUNCH_FRESH) {
 		g_fresh_start = 1;
 		run_game(&req);
 		g_fresh_start = 0;
@@ -5562,6 +5619,8 @@ static int next_timeout(uint64_t now)
 		if (due < next) next = due;
 	}
 	if (atomic_load(&pp_startup.rename_due) && !g_idle.screen_off && pp_ui_at_home() && now + RENAME_POLL_MS < next) next = now + RENAME_POLL_MS;
+	if (pp_gc_asks() && !pp_ui_card_asking() && !g_idle.screen_off && !g_idle.saver && pp_ui_can_ask() && now + ASK_POLL_MS < next)
+		next = now + ASK_POLL_MS;
 	if (next == UINT64_MAX) return -1;
 	return next <= now ? 0 : next - now > 60000 ? 60000 : (int)(next - now);
 }
@@ -5816,7 +5875,7 @@ int main(void)
 			hdmi_sound_done(); /* and the TV's sound card's */
 		}
 		if (card_i >= 0 && (pfd[card_i].revents & POLLIN) && pp_gc_watch_read(g_gc.fd)) g_gc.look = 1;
-		if (gc_tick() && !g_idle.screen_off) dirty = 1;
+		if ((gc_tick() | gc_ask()) && !g_idle.screen_off) dirty = 1;
 		if (g_settings_loaded && pp_cap.lid) lid_tick(); /* its events came with the keys (PP_CAP_LID) */
 		sounds_front();
 #ifdef PP_HOST

@@ -17,6 +17,7 @@
 enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_LAUNCH_FRESH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
                  ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
                  ACT_SW_RESUME, ACT_SW_RESTART, /* A and Y on Recent games (switcher.h): the game in *out */
+                 ACT_CARD_ON, ACT_CARD_OFF, /* the card in the second slot used for games or not (gamescard.h pp_gc_use) */
                  ACT_SW_BACK, /* Recent games in a game: back into it (B, or A on it) */
 };
 
@@ -106,6 +107,13 @@ void pp_ui_toast_expired(const char *text);
 int pp_ui_bt_row_shown(void);
 /* Settings > Network shows the Tailscale and Syncthing rows (netapps_screen.h pp_nsc_row_poll while it does). */
 int pp_ui_net_rows_shown(void);
+/* The question about an empty card in the second slot: over the screen on show, or gone (0) with its card. It answers with
+ * ACT_CARD_ON or ACT_CARD_OFF. pp_ui_can_ask: a home screen, a list or Settings itself, with nothing over it. */
+void pp_ui_card_ask(int on);
+int pp_ui_card_asking(void);
+int pp_ui_can_ask(void);
+/* What "Use SD card 2 for games" goes to while the card is being switched: 1 On, 0 Off, -1 done. */
+void pp_ui_card_switch(int to);
 void pp_ui_launching(const char *title);
 /* The Starting screen of a launch faded from a list (main.c): 1 all black (the fade's end), 2 fading in from black on the
  * Resuming box's clock (switcher.h pp_sw_box_*), 0 drawn whole. Ended by pp_ui_launch_done. */

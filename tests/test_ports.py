@@ -644,6 +644,21 @@ class TestSettingsRows(Ports, WifiBase):
         self.games_in("GBA", "Game.gba")
         self.assertEqual(self.rows(rtc1=False), [k for k in self.expected() if k != "auto-off"])
 
+    def test_no_ports_of_a_card_with_its_systems_at_the_top(self):
+        """Its ports are scripts for the system it comes from: not listed, and PortMaster is not installed beside them."""
+        card, dev = os.path.join(self.tmp, "card"), os.path.join(self.tmp, "mmcblk1")
+        for f in ("gba/Game.gba", "snes/Game.sfc", "nes/Game.nes", "ports/Quake.sh"):
+            write(os.path.join(card, f), "x")
+        first = bytearray(512)
+        first[3:11], first[100:104], first[510:] = b"EXFAT   ", b"\x01\x02\x03\x04", b"\x55\xaa"
+        with open(dev, "wb") as fh:
+            fh.write(first)
+        want = self.expected(portmaster=False)
+        want.insert(want.index("clock"), "sd-card-2")
+        rows = self.rows({"PP_GAMESCARD_DEV": dev, "PP_GAMESCARD_DIR": card, "PP_GAMESCARD_WAIT_MS": "0"})
+        self.assertEqual(rows, want)
+        self.assertEqual(os.listdir(os.path.join(card, "ports")), ["Quake.sh"])
+
     def test_no_install_row_without_wifi(self):
         self.games_in("GBA", "Game.gba")
         rows = self.rows({"PP_PPWIFI_CONF": os.path.join(self.tmp, "no-such.conf")})

@@ -628,6 +628,10 @@ msgid "Needs a Screensaver delay"
 msgstr "Requiere activar el salvapantallas"
 
 #: src/core/ui.c
+msgid "Use SD card 2 for games"
+msgstr "Usar SD 2 para juegos"
+
+#: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."
 msgstr "Cópialos a las carpetas de Roms en GAMES."
 
@@ -638,6 +642,10 @@ msgstr "README.txt en GAMES enumera las carpetas."
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on SD card 2."
 msgstr "Cópialos a las carpetas Roms de la tarjeta SD 2."
+
+#: src/core/ui.c
+msgid "Use SD card 2 for games?"
+msgstr "¿Usar SD 2 para juegos?"
 
 #: src/core/ui.c
 msgid "Choose a theme"

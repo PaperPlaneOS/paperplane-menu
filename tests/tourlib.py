@@ -321,6 +321,7 @@ class Card:
         self.update_curl = False
         self.scraper_on = False
         self.cheevos_on = False
+        self.card_on = False  # a card in the second slot that can hold games
 
     def ra_cfg(self):
         """The retroarch.cfg the menu reads (Settings > Hotkeys): the platform's root one."""
@@ -546,7 +547,7 @@ class Card:
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
         general = ["volume", "brightness", "button_sounds", "screensaver", "screensaver_sound", "screen_off", "sleep_after",
                    "auto_off", "power_button",
-                   "resume_game", "game_switcher", "focus", "clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
+                   "resume_game", "game_switcher", "focus"] + (["card"] if self.card_on else []) + ["clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
                   ["language", "diag_logs"] + \
                   (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
                   (["update"] if self.update_on else []) + ["about"]

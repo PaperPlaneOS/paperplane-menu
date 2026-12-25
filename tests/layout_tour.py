@@ -69,7 +69,7 @@ CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appea
 
 # The scenes the r36s tour runs: its own two (Settings on an image with Wi-Fi, the fact 0), and the shared ones
 # that do not open a Wi-Fi or File transfer screen.
-R36S_SCENES = {"boot", "no-card", "games-card-no-games", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
+R36S_SCENES = {"boot", "no-card", "games-card-no-games", "games-card-question", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "settings-locked", "settings-lists", "settings-themes",
                "settings-themes-names", "settings-no-controls", "screensaver", "test-mark-wifi", "files-wifi-row",
@@ -107,16 +107,56 @@ def _no_card(c):
             "press A\nsnap files-not-ready\nquit\n")
 
 
-@scene("games-card-no-games")
-def _games_card_no_games(c):
-    """A card without a game in the second slot; then one system's list on it, the only one shown."""
+def second_card(c, *folders):
+    """A card with these folders in the second slot."""
     first = bytearray(512)
     first[3:11], first[100:104], first[510:] = b"EXFAT   ", b"\x01\x02\x03\x04", b"\x55\xaa"
     dev, card = os.path.join(c.tmp, "mmcblk1"), os.path.join(c.tmp, "card")
     with open(dev, "wb") as fh:
         fh.write(bytes(first))
-    os.makedirs(os.path.join(card, "Roms", "gba"))
+    for f in ("",) + folders:
+        os.makedirs(os.path.join(card, f), exist_ok=True)
     c.env.update(PP_GAMESCARD_DEV=dev, PP_GAMESCARD_DIR=card, PP_GAMESCARD_WAIT_MS="0")
+    c.card_on = True
+
+
+@scene("games-card-question")
+def _games_card_question(c):
+    """An empty card in the second slot: the question over the home screen, No; then its row in Settings, Off and On."""
+    few_systems(c)
+    second_card(c)
+    return (OPEN + "waitlog games_card_ask\nsnap ask\npress B\nwaitlog games_card_change\n" + c.settings_row("card") +
+            "snap row-off\npress RIGHT\nwaitlog games_card_change\nwaitall\nwait\nsnap row-on\nquit\n")
+
+
+def card_question(c, theme):
+    if theme == "cart":
+        cart_card(c)
+    else:
+        artbook_card(c, theme)
+    second_card(c)
+    return THEME_OPEN + "waitlog games_card_ask\nwaittheme\nsnap ask\nquit\n"
+
+
+@scene("games-card-question-artbook")
+def _games_card_question_artbook(c):
+    return card_question(c, "art-book-next")
+
+
+@scene("games-card-question-pixel")
+def _games_card_question_pixel(c):
+    return card_question(c, "pixel")
+
+
+@scene("games-card-question-cart")
+def _games_card_question_cart(c):
+    return card_question(c, "cart")
+
+
+@scene("games-card-no-games")
+def _games_card_no_games(c):
+    """A card without a game in the second slot; then one system's list on it, the only one shown."""
+    second_card(c, "Roms/gba")
     return (OPEN + "snap home\npress START\n" + c.to_row("focus") + "press RIGHT\npress B\nwait\nsnap one-system\nquit\n")
 
 
