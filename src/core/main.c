@@ -2677,14 +2677,22 @@ static int gc_take(void)
 }
 
 #define RENAME_QUIET_MS 2000
+#define RENAME_WAIT_MS 15000 /* at most, for the home screen's pictures */
+#define RENAME_POLL_MS 250
 /* The one-time rename (names_rename.h), as a card's change: with nothing else using the folders, and no list on show that
  * would be read again. */
 static int rename_tick(void)
 {
-	if (g_press_ms && pp_now_ms() - g_press_ms < RENAME_QUIET_MS) return 0; /* a key meanwhile is lost */
-	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active() ||
-	    gc_quiet(0) != 0)
+	static uint64_t home_ms;
+	const uint64_t now = pp_now_ms();
+	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active()) {
+		home_ms = 0;
 		return 0;
+	}
+	if (!home_ms) home_ms = now;
+	if (g_press_ms && now - g_press_ms < RENAME_QUIET_MS) return 0; /* a key meanwhile is lost */
+	if (now - home_ms < RENAME_WAIT_MS && !pp_ui_home_settled()) return 0; /* its carts' pictures are asked for by their folders' names */
+	if (gc_quiet(0) != 0) return 0;
 	pp_startup.card_held = 0;
 	gc_job(CARD_JOB_RENAME);
 	return 1;
@@ -5553,6 +5561,7 @@ static int next_timeout(uint64_t now)
 		uint64_t u = mono_us(), due = g_next_frame_us > u ? now + (g_next_frame_us - u) / 1000 : now;
 		if (due < next) next = due;
 	}
+	if (atomic_load(&pp_startup.rename_due) && !g_idle.screen_off && pp_ui_at_home() && now + RENAME_POLL_MS < next) next = now + RENAME_POLL_MS;
 	if (next == UINT64_MAX) return -1;
 	return next <= now ? 0 : next - now > 60000 ? 60000 : (int)(next - now);
 }

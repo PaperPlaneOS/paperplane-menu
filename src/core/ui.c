@@ -3334,8 +3334,8 @@ static void home_label_again(const struct pp_dir *d)
 	}
 }
 
-/* Host tests: every cart on screen whose list and media index are in has been looked at since they changed, and
- * nothing is asked, made or under way. */
+/* Every cart on screen whose list and media index are in has been looked at since they changed, and nothing is asked, made
+ * or under way. */
 static int home_labels_settled(void)
 {
 	if (!home_labels_on()) return 1;
@@ -5155,6 +5155,14 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp
 	pp_covers_forget(rel_a);
 	if (rel_b && *rel_b) pp_covers_forget(rel_b);
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
+}
+
+int pp_ui_home_settled(void)
+{
+	if (!pack_dir() || ui.focus || pp_startup.n_systems <= 0) return 1;
+	const int state = pack_state();
+	if (state == CR_REFUSED || (state == CR_READY && !carousel_home())) return 1;
+	return state == CR_READY && cr_shown() && home_labels_settled();
 }
 
 int pp_ui_at_home(void)

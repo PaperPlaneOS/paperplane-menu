@@ -13751,6 +13751,24 @@ class TestShelf(Base):
         self.assertEqual(self.field(first[0], "draws_after_shown"), "0", out)
         self.assertEqual(self.field(self.lines(out, "home_label")[0], "result"), "label", out)
 
+    def test_the_folders_rename_waits_for_the_home_carts_labels(self):
+        """0.1.0's Roms/PS and NES at an update: their carts' labels are asked for by those names, so the rename comes after."""
+        self.cart(("PS", "NES"))
+        self.go("waitall\nwaitbattery\nwaittheme\npress A\nwait\nwaitshelf\npress B\nwait\npress DOWN\npress A\nwait\nwaitshelf\nquit\n")
+        roms = os.path.join(self.games, "Roms")
+        for key in ("PS", "NES"):
+            os.rename(os.path.join(roms, folder_of(key)), os.path.join(roms, "was"))
+            os.rename(os.path.join(roms, "was"), os.path.join(roms, key))
+        done = os.path.join(self.games, "PaperPlane", "names-done")
+        if os.path.exists(done):
+            os.remove(done)
+        out = self.go("waitlog names_rename\nwaitall\nwaittheme\nquit\n", env={"PP_FAKE_COVER_READ_MS": "400"})
+        labels = {self.field(ln, "sys"): self.field(ln, "result") for ln in self.lines(out, "home_label")}
+        self.assertEqual(labels, {"PS": "label", "NES": "label"}, out)
+        self.assertRegex(out, r" names_rename moved=2 left=0 failed=0 ")
+        self.assertLess(out.rindex(" home_label sys="), out.index(" names_rename "), out)
+        self.assertEqual(self.lines(out, "cover_fail"), [], out)
+
     def test_with_the_home_cart_labelled_the_zoom_changes_nothing_on_it(self):
         """The home's cart already shows the landing game's label (read at the home): the zoom's cart is labelled from its
         first frame (no cross-fade: made with its cover in, done at once) and lands on time."""

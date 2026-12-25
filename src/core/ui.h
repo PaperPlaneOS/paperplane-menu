@@ -185,6 +185,8 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp
 void pp_ui_card_changed(int home, const struct pp_roms *roms);
 /* The home screen, or the only list of One-console mode, with nothing over it. */
 int pp_ui_at_home(void);
+/* At home: its first screen is up, and its carts have their labels (or none is to come). */
+int pp_ui_home_settled(void);
 
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture
