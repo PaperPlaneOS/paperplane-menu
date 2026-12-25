@@ -1,32 +1,8 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# New screens and states: the arcade cabinet, the carts of the other new systems, a theme's longer message, D-pad as stick
-cart-cabinet*.*  new
-cart-new-carts.*  new
-theme-uses.arcade  new
-settings-rows.hotkeys-13  new
-settings-no-wifi*.hotkeys-13  new
+# New screens: no game on the card in the second slot
+games-card-no-games.*  new
 
-# Settings > Hotkeys: D-pad as stick, Reset to defaults a row lower
-*-tabs.hotkeys  body
-hotkeys*.*  body
-settings-rows.hotkeys-*  body,foot
-settings-no-wifi*.hotkeys-*  body,foot
-
-# Arcade, Neo Geo, Atari 2600 and Atari Lynx among the systems, and in the pictures made of them
-systems-all.*  body
-grid.*  body
-grid-no-icon.*  body
-*-grid.grid  body
-artbook*.*  title,body,foot
-bg-system-*.*  title,body,foot
-cart.pico8  body
-first-boot*.*  body
-settings-themes.*  body
-settings-lists.focus  body
+# Files shows the folders' names: ES-DE's, and PaperPlane/names-done
 files-*.*  body
-
-# The message of a theme that wants labels, and screenshots for Arcade
-settings-values.theme-left  body
-theme-uses.labels  title,body,foot

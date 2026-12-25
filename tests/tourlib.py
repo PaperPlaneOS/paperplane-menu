@@ -281,6 +281,7 @@ class Card:
             os.makedirs(os.path.join(self.games, d), exist_ok=True)
         for s in self.systems:
             os.makedirs(os.path.join(self.games, "Roms", folder_of(s)), exist_ok=True)
+        write(os.path.join(self.games, "PaperPlane", "names-done"), "")
         for c in CORES_H700 if self.h700 else CORES:
             write(os.path.join(self.cores, c), "")
         script_file(os.path.join(self.run, "fake-ra"), FAKE_RA)

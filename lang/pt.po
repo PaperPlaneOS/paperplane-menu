@@ -636,6 +636,10 @@ msgid "README.txt on GAMES lists the folders."
 msgstr "O README.txt no GAMES lista as pastas."
 
 #: src/core/ui.c
+msgid "Copy them to the folders in Roms on SD card 2."
+msgstr "Copie-os para as pastas em Roms no cartão SD 2."
+
+#: src/core/ui.c
 msgid "Choose a theme"
 msgstr "Escolha um tema"
 

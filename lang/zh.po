@@ -636,6 +636,10 @@ msgid "README.txt on GAMES lists the folders."
 msgstr "GAMES中的README.txt列出了这些文件夹。"
 
 #: src/core/ui.c
+msgid "Copy them to the folders in Roms on SD card 2."
+msgstr "请将游戏复制到 SD 卡 2 中 Roms 下的文件夹。"
+
+#: src/core/ui.c
 msgid "Choose a theme"
 msgstr "选择主题"
 

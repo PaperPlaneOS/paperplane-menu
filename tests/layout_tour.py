@@ -69,7 +69,7 @@ CELL_FONTS = ["rounded", "recursive", "ubuntu", "departure"]  # Settings > Appea
 
 # The scenes the r36s tour runs: its own two (Settings on an image with Wi-Fi, the fact 0), and the shared ones
 # that do not open a Wi-Fi or File transfer screen.
-R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
+R36S_SCENES = {"boot", "no-card", "games-card-no-games", "systems", "systems-all", "grid", "games", "launch", "resume", "resume-picture",
                "power-off", "settings-rows",
                "about", "settings-values", "settings-extremes", "settings-locked", "settings-lists", "settings-themes",
                "settings-themes-names", "settings-no-controls", "screensaver", "test-mark-wifi", "files-wifi-row",
@@ -105,6 +105,19 @@ def _no_card(c):
     c.env["PP_FAKE_MOUNT_FAIL"] = "1"  # platform_host.c: GAMES cannot be mounted
     return ("wait\nwaitbattery\nsnap systems\npress START\nsnap settings\n" + c.to_row("files") +
             "press A\nsnap files-not-ready\nquit\n")
+
+
+@scene("games-card-no-games")
+def _games_card_no_games(c):
+    """A card without a game in the second slot; then one system's list on it, the only one shown."""
+    first = bytearray(512)
+    first[3:11], first[100:104], first[510:] = b"EXFAT   ", b"\x01\x02\x03\x04", b"\x55\xaa"
+    dev, card = os.path.join(c.tmp, "mmcblk1"), os.path.join(c.tmp, "card")
+    with open(dev, "wb") as fh:
+        fh.write(bytes(first))
+    os.makedirs(os.path.join(card, "Roms", "gba"))
+    c.env.update(PP_GAMESCARD_DEV=dev, PP_GAMESCARD_DIR=card, PP_GAMESCARD_WAIT_MS="0")
+    return (OPEN + "snap home\npress START\n" + c.to_row("focus") + "press RIGHT\npress B\nwait\nsnap one-system\nquit\n")
 
 
 @scene("systems")
@@ -2923,10 +2936,10 @@ def _files_info(c):
     inbox(c, "Small.txt", b"s" * 10)
     write(os.path.join(c.games, "PaperPlane", "readme.txt"), "PaperPlane\n")
     info = "press Y\n" + "press DOWN\n" * 4 + "press A\nwaitfiles\n"
-    # Inbox: Big/, Notes (read-only).txt, Small.txt, Zelda. PaperPlane: logs/, readme.txt, settings.txt.
+    # Inbox: Big/, Notes (read-only).txt, Small.txt, Zelda. PaperPlane: logs/, names-done, readme.txt, settings.txt.
     return (files_open(c) + TO_INBOX + info + "snap folder\npress B\npress DOWN\n" + info + "snap read-only-file\n"
             "press B\npress DOWN\n" + info + "snap small\npress B\npress DOWN\n" + info + "snap file\npress B\n"
-            "press B\nwaitfiles\npress DOWN\npress A\nwaitfiles\npress DOWN\n" + info + "snap paperplane-file\n"
+            "press B\nwaitfiles\npress DOWN\npress A\nwaitfiles\npress DOWN\npress DOWN\n" + info + "snap paperplane-file\n"
             "press B\npress B\nwaitfiles\npress DOWN\n" + info + "snap protected\nquit\n")
 
 

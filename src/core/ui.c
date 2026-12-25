@@ -162,6 +162,7 @@
 #define TXT_CANNOT_READ "Failed to read the GAMES partition."
 #define TXT_NO_GAMES_2 N_("Copy them to the folders in Roms on GAMES.")
 #define TXT_NO_GAMES_3 N_("README.txt on GAMES lists the folders.")
+#define TXT_NO_GAMES_CARD N_("Copy them to the folders in Roms on SD card 2.")
 /* The first start's language list and theme picker: their title and footer. */
 #define PICK_TITLE N_("Choose a theme")
 #define PICK_HINTS N_("A Select")
@@ -287,7 +288,7 @@ static int layout_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
 	}
 	/* The messages in the middle of the screen (the card's errors stay English: they show before the settings). */
-	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3,
+	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3, TXT_NO_GAMES_CARD,
 	                                    N_("This folder is empty"), N_("Failed to open folder"), N_("Reading... %u"),
 	                                    N_("Restarting..."), N_("Powering off..."), N_("Starting"), N_("Resuming"),
 	                                    N_("Installing PortMaster...") };
@@ -2870,6 +2871,12 @@ static void draw_center(const char *line1, const char *line2, const char *line3)
 	}
 }
 
+static void draw_no_games(void)
+{
+	if (pp_gc_in_use()) draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_CARD), NULL);
+	else draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));
+}
+
 /* The resume boot's screen: all black, no title bar; centred on the screen, "Resuming"
  * (body font, grey), the game's name (title font, white; too long: the step below's title font where that fits, as
  * the title bar does, else cut with "..."), the system's full name (body font, grey). Under them the game's last
@@ -4634,7 +4641,7 @@ static void draw_screen(void)
 			draw_center(pp_gc_checking() ? T("Checking card...") : T("Reading the card..."), NULL, NULL);
 			draw_footer("");
 		} else if (pp_startup.n_systems == 0) {
-			draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));
+			draw_no_games();
 			draw_footer(start_hints());
 		} else if (grid_view()) {
 			draw_grid();
@@ -4653,7 +4660,7 @@ static void draw_screen(void)
 		switch (atomic_load(&d->state)) {
 		case DIR_READY:
 			if (d->list.count == 0 && floor) { /* as the home screen says with no games */
-				draw_center(T("No games yet."), pp_tr(TXT_NO_GAMES_2), pp_tr(TXT_NO_GAMES_3));
+				draw_no_games();
 				draw_footer(start_hints());
 			} else if (d->list.count == 0) {
 				draw_center(T("This folder is empty"), NULL, NULL);
