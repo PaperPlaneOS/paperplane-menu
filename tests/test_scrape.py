@@ -23,6 +23,7 @@ BIN = os.path.join(ROOT, "out", "host", "pp-scrape-host")
 NOKEY_BIN = os.path.join(ROOT, "out", "host", "pp-scrape-nokey")
 FAKE = os.path.join(HERE, "scrape", "fake_screenscraper.py")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from systems_list import folder_of  # noqa: E402
 sys.dont_write_bytecode = True
 import ss_key  # noqa: E402
 import ss_key_guard  # noqa: E402
@@ -129,7 +130,7 @@ class Base(unittest.TestCase):
         return e
 
     def rom(self, system, name, data):
-        p = os.path.join(self.games, "Roms", system, name)
+        p = os.path.join(self.games, "Roms", folder_of(system), name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as fh:
             fh.write(data)
@@ -189,11 +190,11 @@ class Base(unittest.TestCase):
             time.sleep(0.02)
 
     def gamelist(self, system):
-        with open(os.path.join(self.games, "Roms", system, "gamelist.xml"), encoding="utf-8") as fh:
+        with open(os.path.join(self.games, "Roms", folder_of(system), "gamelist.xml"), encoding="utf-8") as fh:
             return fh.read()
 
     def media(self, system, sub):
-        d = os.path.join(self.games, "Roms", system, sub)
+        d = os.path.join(self.games, "Roms", folder_of(system), sub)
         return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
     def calls(self, endpoint):
@@ -311,7 +312,7 @@ class TestRun(Base):
         self.rom("GBA", "Game.gba", data)
         for sub, name in (("boxart", "Game.png"), ("labels", "Game.jpg")):
             self.rom("GBA", f"{sub}/{name}", b"old")
-        with open(os.path.join(self.games, "Roms", "GBA", "gamelist.xml"), "w") as fh:
+        with open(os.path.join(self.games, "Roms", "gba", "gamelist.xml"), "w") as fh:
             fh.write('<?xml version="1.0"?>\n<gameList>\n\t<game>\n\t\t<path>./Game.gba</path>\n\t\t<desc>Mine</desc>\n'
                      "\t\t<rating>0.5</rating>\n\t</game>\n</gameList>\n")
         self.server.world(games=[game(5, GBA, data, "Game.gba")])
@@ -324,7 +325,7 @@ class TestRun(Base):
         data = b"y" * 77
         self.rom("GBA", "Game.gba", data)
         self.rom("GBA", "boxart/Game.png", b"old")  # the index takes .png first: replaced by the new .jpg
-        with open(os.path.join(self.games, "Roms", "GBA", "gamelist.xml"), "w") as fh:
+        with open(os.path.join(self.games, "Roms", "gba", "gamelist.xml"), "w") as fh:
             fh.write('<?xml version="1.0"?>\n<gameList>\n\t<game>\n\t\t<path>./Game.gba</path>\n\t\t<desc>Old</desc>\n'
                      "\t\t<favorite>true</favorite>\n\t</game>\n</gameList>\n")
         self.server.world(games=[game(5, GBA, data, "Game.gba", synopsis={"en": "English.", "es": "Español."})])
@@ -359,7 +360,7 @@ class TestRun(Base):
         self.run_to_end()
         boxes = sorted(r["query"]["media"] + "/" + r["query"]["jeuid"] for r in self.calls("mediaJeu.php"))
         self.assertEqual(boxes, ["box-2D(eu)/7", "box-2D(us)/8"])  # Auto: the tag, else USA first
-        shutil.rmtree(os.path.join(self.games, "Roms", "MD", "boxart"))
+        shutil.rmtree(os.path.join(self.games, "Roms", "megadrive", "boxart"))
         self.server.world(games=[game(7, MD, data, "Game (Europe).md", media=media),
                                  game(8, MD, data + b"2", "Other.md", media=media)])
         self.settings(label="off", rating="off", synopsis="off", region="jp")
@@ -404,7 +405,7 @@ class TestRun(Base):
         self.assertEqual(sorted(searches), ["Streets", "Streets of Rage"])
         self.assertEqual(self.media("MD", "boxart"), ["Streets of Rage (USA) [!].jpg"])
         with open(os.path.join(self.games, "PaperPlane", "scraper", "not-found.txt")) as fh:
-            self.assertEqual(fh.read(), "MD/Streets (Japan).md\n")
+            self.assertEqual(fh.read(), "megadrive/Streets (Japan).md\n")
         # Overwrite off: the not-found game is not asked again; the found one is complete
         self.server.world(games=[sor, sor2])
         rc, st = self.run_to_end()
@@ -413,7 +414,7 @@ class TestRun(Base):
 
     def test_zip_member_crc_then_the_zip_itself(self):
         inner = b"gba-rom" * 50
-        p = os.path.join(self.games, "Roms", "GBA")
+        p = os.path.join(self.games, "Roms", "gba")
         os.makedirs(p)
         with zipfile.ZipFile(os.path.join(p, "Packed.zip"), "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("readme.txt", "x")
@@ -467,7 +468,7 @@ class TestRun(Base):
             self.assertIn(f"<name>{name}</name>", self.gamelist("ARCADE"))
 
     def test_disc_by_name_and_size_with_the_largest_track(self):
-        d = os.path.join(self.games, "Roms", "PS")
+        d = os.path.join(self.games, "Roms", "psx")
         os.makedirs(d)
         with open(os.path.join(d, "Disc (USA).cue"), "w") as fh:
             fh.write('FILE "Disc (USA) (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\nFILE "Disc (USA) (Track 2).bin" BINARY\n')
@@ -635,9 +636,9 @@ class TestResume(Base):
         for step in ("tmp:1", "tmp:3", "media:2", "journal:1", "journal:3", "gamelist:1"):
             with self.subTest(step=step):
                 for sub in ("boxart", "labels"):
-                    shutil.rmtree(os.path.join(self.games, "Roms", "GBA", sub), ignore_errors=True)
+                    shutil.rmtree(os.path.join(self.games, "Roms", "gba", sub), ignore_errors=True)
                 for f in ("gamelist.xml",):
-                    p = os.path.join(self.games, "Roms", "GBA", f)
+                    p = os.path.join(self.games, "Roms", "gba", f)
                     if os.path.exists(p):
                         os.remove(p)
                 shutil.rmtree(os.path.join(self.games, "PaperPlane", "scraper", "cache"), ignore_errors=True)

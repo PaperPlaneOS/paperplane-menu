@@ -42,6 +42,7 @@
 #include "kernel_file.h"
 #include "ports.h"
 #include "gamescard.h"
+#include "names_rename.h"
 #include "netapps.h"
 
 struct pp_startup pp_startup;
@@ -108,6 +109,46 @@ struct pp_dir *pp_dir_new(const char *path, const struct pp_system *sys)
 	atomic_store(&d->state, DIR_NEW);
 	atomic_store(&d->games, GAMES_UNKNOWN);
 	return d;
+}
+
+struct pp_dir *pp_dir_new_system(const struct pp_roms *roms, const struct pp_system *sys)
+{
+	static _Thread_local char path[PP_SOURCES_MAX][PP_FOLDER_PATH];
+	const char *root = pp_games_root();
+	const int n = pp_roms_paths(roms, root, sys, path, PP_SOURCES_MAX);
+	if (!n) snprintf(path[0], sizeof path[0], "%s/Roms/%s", root, sys->folder);
+	struct pp_dir *d = pp_dir_new(path[0], sys);
+	if (!d) return NULL;
+	d->whole = 1;
+	d->more = n > 1 ? calloc((size_t)n - 1, sizeof *d->more) : NULL;
+	for (int i = 1; d->more && i < n; i++)
+		if ((d->more[d->n_more] = strdup(path[i]))) d->n_more++;
+	return d;
+}
+
+void pp_dir_free(struct pp_dir *d)
+{
+	pp_listing_free(&d->list);
+	pp_media_index_free(&d->media);
+	for (int i = 0; i < d->n_more; i++) free(d->more[i]);
+	free(d->more);
+	free(d->path);
+	free(d);
+}
+
+const char *pp_dir_of(const struct pp_dir *d, size_t item)
+{
+	const unsigned src = item < d->list.count ? d->list.items[item].src : 0;
+	return src && (int)src <= d->n_more ? d->more[src - 1] : d->path;
+}
+
+/* All the folders of its list. */
+static int dir_paths(const struct pp_dir *d, const char *paths[PP_SOURCES_MAX])
+{
+	int n = 0;
+	paths[n++] = d->path;
+	for (int i = 0; i < d->n_more && n < PP_SOURCES_MAX; i++) paths[n++] = d->more[i];
+	return n;
 }
 
 /* Front of the queue. Lower priority entries can fall off the end: they are read on demand. */
@@ -546,7 +587,8 @@ static int reset_retroarch(void)
 static void index_media(struct pp_dir *d)
 {
 	uint64_t t0 = pp_now_ms();
-	if (pp_media_index_build(d->path, &d->list, &d->media) < 0) {
+	const char *paths[PP_SOURCES_MAX];
+	if (pp_media_index_build(paths, dir_paths(d, paths), &d->list, &d->media) < 0) {
 		pp_log("media index %s: no memory", d->path);
 		return;
 	}
@@ -560,14 +602,15 @@ static void do_scan(struct pp_dir *d)
 {
 	uint64_t t0 = pp_now_ms();
 	struct pp_listing l;
-	int rc = pp_list_dir(d->path, d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
+	const char *paths[PP_SOURCES_MAX];
+	int rc = pp_list_dirs(paths, dir_paths(d, paths), d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
 	if (rc == 0) {
 		d->list = l;
 		/* The carousel's count, when no folder is in it: its files (folders come first in the list). */
 		if (!l.count || !l.items[0].is_dir) atomic_store(&d->games, (int)(l.count > INT32_MAX ? INT32_MAX : l.count));
 		atomic_store(&d->state, DIR_READY);
 		uint64_t dt = pp_now_ms() - t0;
-		pp_log_event("folder_read", "items=%zu ms=%llu path=%s", l.count, (unsigned long long)dt, d->path);
+		pp_log_event("folder_read", "items=%zu ms=%llu%s path=%s", l.count, (unsigned long long)dt, d->n_more ? " more=1" : "", d->path);
 		if (l.media_dirs) {
 			wake_ui();
 			index_media(d);
@@ -586,6 +629,14 @@ static int count_stop(void)
 	int stop = g_qlen > 0 || g_paused;
 	pthread_mutex_unlock(&g_m);
 	return stop;
+}
+
+static int lists_read(void)
+{
+	pthread_mutex_lock(&g_m);
+	const int read = !g_qlen && !g_ncount && !g_paused;
+	pthread_mutex_unlock(&g_m);
+	return read;
 }
 
 /* While saves are read for a note: a game or the menu's exit goes first, and the rest is read after it. */
@@ -608,7 +659,7 @@ static void do_count(struct pp_dir *d)
 	for (size_t i = 0; i < d->list.count && rc <= 0; i++) {
 		const struct pp_item *it = &d->list.items[i];
 		if (!it->is_dir) { games++; continue; }
-		if (snprintf(path, sizeof path, "%s/%s", d->path, d->list.pool + it->off) >= (int)sizeof path) continue;
+		if (snprintf(path, sizeof path, "%s/%s", pp_dir_of(d, i), d->list.pool + it->off) >= (int)sizeof path) continue;
 		if (count_stop()) { rc = 1; break; }
 		int r = pp_count_games(path, d->sys ? d->sys->exts : NULL, 1, count_stop, &games, &folders);
 		if (r > 0) rc = 1;
@@ -794,16 +845,17 @@ static int resume_check(const char *root)
 	if (n <= 0 || n == (ssize_t)sizeof text || pp_resume_parse(r, text, (size_t)n) != 0) why = "marker";
 	if (!why) {
 		for (int i = 0; i < pp_system_count && !sys; i++)
-			if (!strcmp(pp_systems[i].folder, r->system)) sys = &pp_systems[i];
+			if (!strcmp(pp_systems[i].key, r->system)) sys = &pp_systems[i];
 		if (!sys) why = "system";
 	}
+	if (!why && r->card == pp_gc_card()) pp_path_follow(root, r->rom, sizeof r->rom);
 	if (!why && (stat(r->rom, &st) != 0 || !S_ISREG(st.st_mode) || (long long)st.st_size != r->rom_size ||
 	             (long long)st.st_mtime != r->rom_mtime))
 		why = "game";
 	if (!why) {
 		resume_core_path(root, sys, core, sizeof core);
 		/* A state standalone PPSSPP wrote: its program is the core (psp_sa.h; resumed there, whatever the setting). */
-		if (!strcmp(sys->folder, "PSP") && pp_psp_sa_is_program(r->core)) pp_psp_sa_program(core, sizeof core);
+		if (!strcmp(sys->key, "PSP") && pp_psp_sa_is_program(r->core)) pp_psp_sa_program(core, sizeof core);
 		if (strcmp(core, r->core) || pp_resume_core_id(core, &size, id, sizeof id) != 0 || size != r->core_size ||
 		    strcmp(id, r->core_id))
 			why = "core";
@@ -842,20 +894,29 @@ static int resume_check(const char *root)
 	return 1;
 }
 
-/* Which systems have a game, a bit each; missing folders for systems made again where they may be (gamescard.h). */
-static unsigned systems_now(const char *root)
+/* A system with no folder at all (deleted on a computer, say) gets its own again, where they may be made (gamescard.h),
+ * so that it is clear where games go. */
+static void folders_make(const char *root, const struct pp_roms *roms, const struct pp_system *only)
 {
 	char path[512];
-	unsigned mask = 0;
 	int made = 0;
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
+	if (!pp_gc_makes_folders()) return;
+	for (int i = 0; i < pp_system_count; i++) {
+		if (roms->there & 1u << i || (only && only != &pp_systems[i])) continue;
+		if (!made) ensure_dir(root, "Roms");
 		snprintf(path, sizeof path, "%s/Roms/%s", root, pp_systems[i].folder);
-		const int found = pp_dir_has_visible(path, pp_systems[i].exts);
-		if (found > 0) mask |= 1u << i;
-		else if (found < 0 && errno == ENOENT && pp_gc_makes_folders()) made += mkdir(path, 0755) == 0;
+		made += mkdir(path, 0755) == 0;
 	}
 	if (made) pp_log_event("folders_created", "count=%d", made);
-	return mask;
+}
+
+/* The folders after a card's change, or after the rename. */
+static void roms_now(const char *root, struct pp_roms *roms)
+{
+	if (pp_roms_read(root, NULL, roms) != 0) pp_log("cannot read Roms: %s", strerror(errno));
+	if (roms->renames) pp_rename_cuts(root);
+	folders_make(root, roms, NULL);
+	atomic_store(&pp_startup.rename_due, pp_rename_due(root, roms));
 }
 
 /* The card job asked for, if any. On the worker, never under g_m. */
@@ -870,18 +931,25 @@ static void card_job(const char *root)
 	const uint64_t t0 = pp_now_ms();
 	if (d.job == CARD_JOB_REJOIN) d.rc = pp_gc_rejoin(root);
 	else if (d.job == CARD_JOB_PARK) d.rc = pp_gc_park(root);
+	else if (d.job == CARD_JOB_RENAME) {
+		pp_rename_run(root);
+		d.news.change = GC_C_FILES;
+		roms_now(root, &d.roms);
+		atomic_store(&pp_startup.rename_due, 0);
+		pp_gc_sync(root);
+	}
 	else {
 		pp_netapps_card_stop();
 		pp_gc_settle(root, &d.news);
 		if (d.news.change != GC_C_NONE) {
-			d.systems = systems_now(root);
+			roms_now(root, &d.roms);
 			pp_gc_sync(root);
 		}
-		pp_log_event("games_card_change", "change=%d notice=%d systems=%x ms=%llu", d.news.change, d.news.notice, d.systems,
+		pp_log_event("games_card_change", "change=%d notice=%d systems=%x ms=%llu", d.news.change, d.news.notice, d.roms.systems,
 		             (unsigned long long)(pp_now_ms() - t0));
 	}
 	pthread_mutex_lock(&g_m);
-	if (d.job != CARD_JOB_REJOIN) g_parked = d.job == CARD_JOB_PARK && d.rc == 0;
+	if (d.job == CARD_JOB_PARK || d.job == CARD_JOB_SETTLE) g_parked = d.job == CARD_JOB_PARK && d.rc == 0;
 	g_card = d;
 	g_card_ended = 1;
 	g_card_job = CARD_JOB_NONE;
@@ -926,9 +994,9 @@ int pp_worker_idle(void)
 
 static void *worker_main(void *arg)
 {
+	static struct pp_roms found; /* pp_startup's changes on the menu's thread */
 	(void)arg;
 	const char *root = pp_games_root();
-	char path[512];
 	struct pp_settings set;
 	pp_settings_defaults(&set);
 	pp_log_event("worker_start", NULL);
@@ -956,8 +1024,6 @@ static void *worker_main(void *arg)
 
 	ensure_dir(root, "PaperPlane");
 	ensure_dir(root, "PaperPlane/logs");
-	ensure_dir(root, "Saves");
-	ensure_dir(root, "States");
 	ensure_dir(root, "Bios");
 	ensure_append_config(root);
 	/* RetroArch's settings saved on GAMES: known now, so that a launch reads nothing for it. */
@@ -1065,45 +1131,29 @@ static void *worker_main(void *arg)
 #endif
 	/* Which systems have anything to show. Reads only as far as the first game in each. */
 	t0 = pp_now_ms();
-	int missing[PP_MAX_SYSTEMS], n_missing = 0;
-	if (focus) { /* its folder alone, games or not: no other system's folder is looked at */
-		snprintf(path, sizeof path, "%s/Roms/%s", root, focus->folder);
-		pp_startup.systems[pp_startup.n_systems++] = pp_dir_new(path, focus);
-		if (access(path, F_OK) != 0 && errno == ENOENT) missing[n_missing++] = (int)(focus - pp_systems);
-	}
-	for (int i = 0; !focus && i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++) {
-		const struct pp_system *s = &pp_systems[i];
-		snprintf(path, sizeof path, "%s/Roms/%s", root, s->folder);
-		struct timespec t_sys, t_end;
-		clock_gettime(CLOCK_MONOTONIC, &t_sys);
-		int found = pp_dir_has_visible(path, s->exts);
-		/* Ports' folder (ports.h) is new on the way to the list of systems: its cost, on a test boot only. */
-		if ((s->flags & PP_SYS_F_PORTS) && pp_testlog) {
-			clock_gettime(CLOCK_MONOTONIC, &t_end);
-			long long us = (t_end.tv_sec - t_sys.tv_sec) * 1000000LL + (t_end.tv_nsec - t_sys.tv_nsec) / 1000;
-			pp_log_event("ports_scan", "found=%d us=%lld", found, us);
-		}
-		if (found > 0) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new(path, s);
-		else if (found < 0 && errno == ENOENT) missing[n_missing++] = i;
-	}
+	struct pp_roms *roms = &pp_startup.roms;
+	clock_gettime(CLOCK_MONOTONIC, &look0);
+	if (pp_roms_read(root, focus, roms) != 0 && errno != ENOENT) pp_log("cannot read Roms: %s", strerror(errno));
+	clock_gettime(CLOCK_MONOTONIC, &look1);
+	if (pp_testlog)
+		pp_log_event("roms_read", "folders=%d systems=%x there=%x renames=%x us=%lld", roms->n, roms->systems, roms->there, roms->renames,
+		             (look1.tv_sec - look0.tv_sec) * 1000000LL + (look1.tv_nsec - look0.tv_nsec) / 1000);
+	if (roms->renames) pp_rename_cuts(root);
+	found = *roms;
+	if (focus) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new_system(roms, focus); /* games or not */
+	for (int i = 0; !focus && i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++)
+		if (roms->systems & 1u << i) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new_system(roms, &pp_systems[i]);
 	pthread_mutex_lock(&g_m);
 	if (g_hold) g_hold_until = pp_now_ms() + ART_HOLD_MS;
 	pthread_mutex_unlock(&g_m);
 	atomic_store(&pp_startup.systems_ready, 1);
 	pp_log_event("systems_ready", "count=%d ms=%llu%s%s", pp_startup.n_systems, (unsigned long long)(pp_now_ms() - t0),
-	             focus ? " focus=" : "", focus ? focus->folder : "");
+	             focus ? " focus=" : "", focus ? focus->key : "");
 	wake_ui();
 
-	/* A system's folder that is missing (deleted on a computer, say) is made again, so that it is clear where games
-	 * go. Only the missing ones: on later boots this writes nothing. */
-	if (n_missing && pp_gc_makes_folders()) {
-		ensure_dir(root, "Roms");
-		for (int i = 0; i < n_missing; i++) {
-			snprintf(path, sizeof path, "Roms/%s", pp_systems[missing[i]].folder);
-			ensure_dir(root, path);
-		}
-		pp_log_event("folders_created", "count=%d", n_missing);
-	}
+	folders_make(root, roms, focus);
+	ensure_dir(root, "Saves");
+	ensure_dir(root, "States");
 
 	pp_gc_remember(root);
 	if (pp_gc_in_use()) pp_gc_sync(root); /* the folders made on it: pulled from here on it needs no repair */
@@ -1131,7 +1181,7 @@ loop:;
 	/* Log rotation (pp_log_prune), once per boot, after a flush has written this boot's file. Not
 	 * while a game starts or runs (paused) and not in the menu's exit (a finish pending): the
 	 * next flush does it, or the next boot. */
-	int pruned = 0, kfile_started = 0;
+	int pruned = 0, kfile_started = 0, rename_asked = 0;
 	for (;;) {
 		int do_flush, do_save, do_copy, crashed, do_reset, quiet;
 		unsigned reset;
@@ -1221,6 +1271,11 @@ loop:;
 		card_job(root);
 		if (d) do_scan(d);
 		if (count) do_count(count);
+		if (!rename_asked && quiet && lists_read()) {
+			rename_asked = 1;
+			atomic_store(&pp_startup.rename_due, pp_rename_due(root, &found));
+			if (atomic_load(&pp_startup.rename_due)) wake_ui();
+		}
 		if (do_reset) {
 			int r = reset_retroarch();
 			pthread_mutex_lock(&g_m);

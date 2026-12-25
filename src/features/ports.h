@@ -2,11 +2,11 @@
 /* PaperPlane menu: Ports, PortMaster's games (every platform).
  *
  * PaperPlane's builder stages what PortMaster needs (bash, Python, SDL2, loop and squashfs) when frontend.json says
- * "ports": true; PortMaster itself is on GAMES in Roms/PORTS/PortMaster, from its official release (copied there, or
+ * "ports": true; PortMaster itself is on GAMES in Roms/ports/PortMaster, from its official release (copied there, or
  * installed by Settings > Install PortMaster: pm-install.py). The system "Ports" lists the .sh files at the top of
- * Roms/PORTS; a port runs as a game does (main.c run_game), with:
+ * Roms/ports; a port runs as a game does (main.c run_game), with:
  *   - bash running the script in its own process group, so a Power hold stops the port and everything it started;
- *   - its working folder Roms/PORTS, HOME on GAMES (Saves/PORTS), PATH with the ports' own programs and /usr/bin
+ *   - its working folder Roms/ports, HOME on GAMES (Saves/ports), PATH with the ports' own programs and /usr/bin
  *     (ports.c PORTS_PATH: an ln that binds what FAT cannot link), and the game's environment otherwise, without
  *     gpSP's MALLOC_ARENA_MAX;
  *   - its output in PaperPlane/logs/ports/<its name>.txt, new each launch;
@@ -65,7 +65,7 @@ static inline int pp_ports_env_size(const char *env, size_t len, int *w, int *h)
 }
 
 /* Once per boot, before the first port (the main thread, before its fork): the links and modules
- * above, and GAMES/Saves/PORTS. Logs what it did (ports_prepare). */
+ * above, and GAMES/Saves/ports. Logs what it did (ports_prepare). */
 void pp_ports_prepare(void);
 /* base (the game's environment, NULL-terminated) with HOME and PATH for a port, the Ports-only library folder first on
  * LD_LIBRARY_PATH (ports.c PORTS_LIB_DIR) and without MALLOC_ARENA_MAX; a new array (free it), or base when out of
@@ -122,13 +122,13 @@ void pp_ports_mounts_before(void);
 void pp_ports_mounts_after(pid_t group);
 void pp_ports_mounts_exit(void);
 
-/* Roms/PORTS/PortMaster.sh: 1 missing, 0 there (or no Python or installer on this image), -1 not
+/* Roms/ports/PortMaster.sh: 1 missing, 0 there (or no Python or installer on this image), -1 not
  * looked at yet (the card not ready). The Settings row "Install PortMaster" shows while it is 1, on an
  * image with Wi-Fi. pp_portmaster_check looks (one stat on GAMES: when Settings opens, after an install
  * and after a port). */
 int pp_portmaster_missing(void);
 void pp_portmaster_check(void);
-/* python3 running pm-install.py for Roms/PORTS, in its own process group, its output in
+/* python3 running pm-install.py for Roms/ports, in its own process group, its output in
  * PaperPlane/logs/portmaster-install.txt. The pid, or -1. */
 pid_t pp_portmaster_install_start(void);
 /* The banner for the installer's exit (pm-install.py's codes; -1: it could not start), in the language in force. */

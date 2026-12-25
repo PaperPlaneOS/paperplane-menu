@@ -29,10 +29,11 @@ struct pp_media_index {
 	unsigned n_art, n_video, n_label, n_shot;
 };
 
-/* dir is the folder that was listed; l its listing. 0, or -1 with nothing kept (no memory). */
-int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out);
+/* dirs are the folders that were listed; l their listing. A game's pictures are those beside it. 0, or -1 with nothing
+ * kept (no memory). */
+int pp_media_index_build(const char *const *dirs, int n, const struct pp_listing *l, struct pp_media_index *out);
 void pp_media_index_free(struct pp_media_index *ix);
-/* The full path of an item's picture, clip, label or screenshot in the folder dir, rel an art[], video[], label[] or
+/* The full path of an item's picture, clip, label or screenshot, dir the folder it is in, rel an art[], video[], label[] or
  * shot[] value of its
  * index ix, into out
  * (len bytes): "" for none, or when it does not fit. */

@@ -128,7 +128,7 @@ void pp_ports_prepare(void)
 	char path[600];
 	snprintf(path, sizeof path, "%s/Saves", pp_games_root());
 	mkdir(path, 0755);
-	snprintf(path, sizeof path, "%s/Saves/PORTS", pp_games_root());
+	snprintf(path, sizeof path, "%s/Saves/ports", pp_games_root());
 	int home = mkdir(path, 0755) == 0 || errno == EEXIST ? 0 : -errno;
 	pp_log_event("ports_prepare", "links=%d loop_rc=%d squashfs_rc=%d home=%d ms=%llu", links, rc_loop, rc_sq, home,
 	             (unsigned long long)(pp_now_ms() - t0));
@@ -394,7 +394,7 @@ static void ports_controls(const struct port_pad *list, int n_pads)
 {
 	char dir[600], path[700], keep[700], ours[700], old[700];
 	if (!PORTS_PAD_LINE[0]) return; /* no line for this device (pad_load says so): PortMaster's file stays as it is */
-	snprintf(dir, sizeof dir, "%s/Roms/PORTS/PortMaster", pp_games_root());
+	snprintf(dir, sizeof dir, "%s/Roms/ports/PortMaster", pp_games_root());
 	struct stat st;
 	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return;
 	snprintf(path, sizeof path, "%s/gamecontrollerdb.txt", dir);
@@ -476,7 +476,7 @@ static const char ports_libgl[] =
 static void ports_libgl_file(void)
 {
 	char dir[600], path[700];
-	snprintf(dir, sizeof dir, "%s/Roms/PORTS/PortMaster", pp_games_root());
+	snprintf(dir, sizeof dir, "%s/Roms/ports/PortMaster", pp_games_root());
 	struct stat st;
 	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return;
 	snprintf(path, sizeof path, "%s/libgl_PaperPlane.txt", dir);
@@ -554,7 +554,7 @@ void pp_ports_log_sdl_lines(const char *script)
 char **pp_ports_environment(char **base)
 {
 	static char home[640], ld[1200];
-	snprintf(home, sizeof home, "HOME=%s/Saves/PORTS", pp_games_root());
+	snprintf(home, sizeof home, "HOME=%s/Saves/ports", pp_games_root());
 	size_t n = 0;
 	while (base[n]) n++;
 	char **env = calloc(n + 8, sizeof *env); /* and LD_LIBRARY_PATH, the turn's or the output's four (ports.h pp_ports_output) */
@@ -890,14 +890,14 @@ void pp_portmaster_check(void)
 		return;
 	}
 	char path[600];
-	snprintf(path, sizeof path, "%s/Roms/PORTS/PortMaster.sh", pp_games_root());
+	snprintf(path, sizeof path, "%s/Roms/ports/PortMaster.sh", pp_games_root());
 	g_pm_missing = access(path, F_OK) != 0;
 }
 
 pid_t pp_portmaster_install_start(void)
 {
 	char ports[600];
-	snprintf(ports, sizeof ports, "%s/Roms/PORTS", pp_games_root());
+	snprintf(ports, sizeof ports, "%s/Roms/ports", pp_games_root());
 	int log_fd = open_log("portmaster-install.txt");
 	posix_spawn_file_actions_t fa;
 	posix_spawn_file_actions_init(&fa);

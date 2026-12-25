@@ -83,7 +83,7 @@ static struct {
 	char made[NAMEBUF];
 	struct pp_fo_list list;
 	uint64_t avail;
-	unsigned systems;
+	struct pp_roms roms; /* after a change under Roms */
 	int op;                  /* a batch: enum pp_fo_op, its names (the thread frees them) */
 	char *names;
 	size_t count;
@@ -91,18 +91,6 @@ static struct {
 	int info_ready, info_err; /* Info: the item itself, before its folder is counted */
 	struct pp_fo_info info;
 } J;
-
-/* Which systems have a game to show now: the worker's start-up test, after a change under Roms. */
-static unsigned systems_now(const char *root)
-{
-	char path[600];
-	unsigned mask = 0;
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
-		snprintf(path, sizeof path, "%s/Roms/%s", root, pp_systems[i].folder);
-		if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
-	}
-	return mask;
-}
 
 /* A batch's items in dir: any of them under Roms. */
 static int names_in_roms(const char *dir, const char *names, size_t count)
@@ -200,7 +188,8 @@ static void *thread_main(void *arg)
 			touched = (report.done > 0 || report.stop == FO_CANCELLED || report.stop == FO_IO) &&
 			          (names_in_roms(a, names ? names : "", names ? count : 0) || (op != FO_OP_DELETE && pp_fo_within(b, "Roms")));
 		free(names);
-		unsigned systems = touched && !quitting ? systems_now(root) : 0;
+		static struct pp_roms roms;
+		if (touched && !quitting) pp_roms_read(root, NULL, &roms);
 		struct pp_fo_list l = { NULL, 0, NULL };
 		int lerr = quitting ? FO_CANCELLED : pp_fo_list(&plain, dir, &l);
 		uint64_t avail = 0, total = 0;
@@ -215,7 +204,7 @@ static void *thread_main(void *arg)
 		J.avail = avail;
 		J.have_space = hs;
 		J.touched = touched && !quitting;
-		J.systems = systems;
+		if (touched && !quitting) J.roms = roms;
 		J.report = report;
 		J.done = 1;
 		J.running = 0;
@@ -421,7 +410,7 @@ static void go(const char *dir, const char *select)
 void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 {
 	(void)now;
-	pp_fo_system_folders = pp_system_folders; /* the file rules keep this chip's system folders */
+	pp_fo_system_folders = pp_system_folders(); /* the file rules keep this chip's system folders */
 	pp_fo_list_free(&s.list);
 	pp_kb_clear(&s.kb);
 	marks_clear();
@@ -527,7 +516,7 @@ int pp_fsc_poll(uint64_t now)
 {
 	if (!s.busy) return 0;
 	int took = 0, err = FO_OK, touched = 0, info_now = 0;
-	unsigned systems = 0;
+	static struct pp_roms roms;
 	char made[NAMEBUF] = "";
 	struct pp_fo_report report;
 	memset(&report, 0, sizeof report);
@@ -552,7 +541,7 @@ int pp_fsc_poll(uint64_t now)
 			s.have_space = J.have_space;
 			if (J.have_space) s.avail = J.avail;
 			touched = J.touched;
-			systems = J.systems;
+			roms = J.roms;
 			report = J.report;
 		}
 	}
@@ -600,10 +589,10 @@ int pp_fsc_poll(uint64_t now)
 		else if (job == JOB_MKDIR) join(s.job_a, s.job_name, where, sizeof where);
 		if (job == JOB_BATCH) {
 			/* The folder the items were in (Roms, for items at the top), and where they went. */
-			pp_ui_folders_changed(*s.job_a ? s.job_a : "Roms", s.op != FO_OP_DELETE ? s.job_b : "", systems);
+			pp_ui_folders_changed(*s.job_a ? s.job_a : "Roms", s.op != FO_OP_DELETE ? s.job_b : "", &roms);
 			return 1;
 		}
-		pp_ui_folders_changed(s.job_a, where, systems);
+		pp_ui_folders_changed(s.job_a, where, &roms);
 	}
 	return 1;
 }
@@ -1318,12 +1307,7 @@ static void draw_progress(void)
 static const struct pp_system *system_of(const char *rel)
 {
 	if (!pp_fo_within(rel, "Roms") || rel[4] != '/') return NULL;
-	const char *f = rel + 5;
-	size_t n = strcspn(f, "/");
-	for (int i = 0; i < pp_system_count; i++) {
-		if (strlen(pp_systems[i].folder) == n && !strncasecmp(f, pp_systems[i].folder, n)) return &pp_systems[i];
-	}
-	return NULL;
+	return pp_folder_system(rel + 5, strcspn(rel + 5, "/"));
 }
 
 /* A date in the menu's time zone, as the clock shows it: 24 or 12 hours. */

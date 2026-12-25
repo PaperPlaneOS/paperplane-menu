@@ -23,7 +23,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from systems_list import chip_systems, chip_cores, system_ext  # noqa: E402
+from systems_list import chip_systems, chip_cores, system_ext, system_folders  # noqa: E402
 import buildstamp  # noqa: E402  the platform's folder's stamp
 
 OUT = os.path.join(ROOT, "out", "previews")
@@ -104,11 +104,11 @@ def render(menu, platform, size, theme):
         games, run, frames, cores, sysfs = (os.path.join(tmp, d) for d in ("games", "run", "frames", "cores", "sys"))
         for d in (run, frames, cores):
             os.makedirs(d)
-        ext = system_ext()
+        ext, folders = system_ext(), system_folders()
         for s in chip_systems(platform):
-            write(os.path.join(games, "Roms", s, "Game." + ext[s]), b"")
+            write(os.path.join(games, "Roms", folders[s], "Game." + ext[s]), b"")
         for i in range(2, 25):
-            write(os.path.join(games, "Roms", "GBA", "Game%02d.%s" % (i, ext["GBA"])), b"")
+            write(os.path.join(games, "Roms", folders["GBA"], "Game%02d.%s" % (i, ext["GBA"])), b"")
         write(os.path.join(games, "PaperPlane", "settings.txt"), f"theme={theme}\n")
         for c in chip_cores(platform):
             write(os.path.join(cores, c), b"")

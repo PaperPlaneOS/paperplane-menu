@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # PaperPlane (every chip): ln for PortMaster's ports, first on every port's PATH (src/features/ports.c PORTS_PATH).
 #
-# A port's HOME is GAMES/Saves/PORTS, and GAMES (FAT or exFAT) holds no symbolic links. Older PortMaster scripts link
+# A port's HOME is GAMES/Saves/ports, and GAMES (FAT or exFAT) holds no symbolic links. Older PortMaster scripts link
 # their settings into HOME (`ln -s "$GAMEDIR/conf/.smw" ~/`); there that fails and the game starts without them
 # (Super Mario War: without its controls file no button confirms in its menus). For a symbolic link on such a
 # filesystem this does what PortMaster's bind_directories does on one: the folder or file is bind-mounted at the

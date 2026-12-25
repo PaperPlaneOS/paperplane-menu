@@ -137,7 +137,7 @@
 #define HINT_ONE_CONSOLE      N_("Only shows this console's games")
 #define HINT_VIDEO            N_("Plays preview video when selecting games")
 /* "Install PortMaster" (ports.h), after File transfer, on an image with Ports and Wi-Fi (it
- * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/PORTS/PortMaster.sh is missing
+ * downloads; without Wi-Fi PortMaster is copied from a computer) while Roms/ports/PortMaster.sh is missing
  * (looked at when Settings opens). */
 #define ROW_PORTMASTER (SET_COUNT + 10)
 /* Settings > Hotkeys' rows (hotkeys.h): one a hotkey, PP_HK_* in order, then "Reset to defaults". */
@@ -777,7 +777,7 @@ _Static_assert(sizeof ui.tab_sel / sizeof ui.tab_sel[0] == TAB_COUNT, "a selecte
  * H700 (PP_WAKE_ALARM_RTC1, sleep_h700.h), always on the RK3326 (rtc0's). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show preview video and its audio: with box art and
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
- * Roms/PORTS/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
+ * Roms/ports/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
 static int flip_offered(void);
 static int row_shown(int kind)
 {
@@ -2359,7 +2359,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		const struct pp_item *it = &d->list.items[*sel];
 		const char *name = d->list.pool + it->off;
 		char path[4096];
-		int n = snprintf(path, sizeof path, "%s/%s", d->path, name);
+		int n = snprintf(path, sizeof path, "%s/%s", pp_dir_of(d, (size_t)*sel), name);
 		if (n <= 0 || (size_t)n >= sizeof path) break;
 		if (it->is_dir) {
 			if (b == B_A) open_dir(find_or_new(path, d->sys));
@@ -2674,7 +2674,7 @@ static int artbook_items(struct cr_item *it, char counts[][24])
 	for (int i = 0; i < pp_startup.n_systems && n < PP_MAX_SYSTEMS; i++, n++) {
 		struct pp_dir *d = pp_startup.systems[i];
 		it[n].title = d->sys->title;
-		it[n].key = d->sys->folder;
+		it[n].key = d->sys->key;
 		it[n].count = NULL;
 		/* "1 game", "42 games": the games the list shows here and in the folders under it, not the
 		 * folders. A folder in it: counted by the worker, shown when known. */
@@ -2974,8 +2974,8 @@ static void draw_footer(const char *hints)
 	pp_hints_draw(&pp_font_body, x, y + LAY.foot_text_y, FOOT_COLS, line, hint_button(), ROLE.text_dim);
 }
 
-/* The system's own folder (Roms/<SYS>) has a gamelist.xml, its games' ratings and synopses (gameinfo.h): known from
- * that folder's listing. */
+/* One of the system's folders has a gamelist.xml, its games' ratings and synopses (gameinfo.h): known from
+ * their listing. */
 static int sys_has_gamelist(const struct pp_dir *d)
 {
 	for (int i = 0; i < pp_startup.n_systems; i++) {
@@ -3004,7 +3004,7 @@ static const char *shelf_name(void *u, int i, size_t *shown, int *is_dir)
 	return view_name(i, shown, is_dir);
 }
 
-static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len);
+static void media_path(const struct pp_dir *d, size_t item, uint32_t rel, char *out, size_t len);
 /* The chrome's background is a picture (chrome_sync): the name's marquee would repaint it, so it is cut instead. */
 static int g_bg_picture;
 
@@ -3032,7 +3032,7 @@ static void shelf_view_of(struct shelf_view *v)
 	const struct pp_thm *t = cr_values();
 	memset(v, 0, sizeof *v);
 	v->sv = cr_shelf(NULL);
-	v->sys = d->sys->folder;
+	v->sys = d->sys->key;
 	v->n = (int)d->list.count;
 	v->sel = d->sel < 0 ? 0 : d->sel >= v->n ? v->n - 1 : d->sel;
 	v->name = shelf_name;
@@ -3062,13 +3062,17 @@ static struct pp_cover_spec shelf_spec(const struct shf_values *sv, const struct
 	return spec;
 }
 
-/* A folder's path below Roms/<SYS>: "" for the system's own folder. */
-static const char *shelf_sub(const struct pp_dir *d)
+/* Item i's path below its system's folder, with that folder's name into folder where asked. In a folder that is not
+ * ours the cover cache has it under the folder's name (covers 1), apart from a game of the same name in another. */
+static void item_rel(const struct pp_dir *d, int i, int covers, char *rel, size_t len, char *folder)
 {
-	char base[PP_MEDIA_PATH];
-	snprintf(base, sizeof base, "%s/Roms/%s", pp_games_root(), d->sys->folder);
-	const char *sub = !strncmp(d->path, base, strlen(base)) ? d->path + strlen(base) : "";
-	return *sub == '/' ? sub + 1 : sub;
+	const char *below = "", *name = pp_roms_split(pp_games_root(), pp_dir_of(d, (size_t)i), &(size_t){ 0 }, &below);
+	char own[PP_FOLDER_NAME] = "";
+	if (name) snprintf(own, sizeof own, "%.*s", (int)strcspn(name, "/"), name);
+	if (folder) memcpy(folder, own, sizeof own);
+	const char *id = covers && own[0] ? pp_folder_id(d->sys, own) : d->sys->key;
+	const int other = strcmp(id, d->sys->key) != 0;
+	snprintf(rel, len, "%s%s%s%s%s", other ? id : "", other ? "/" : "", below, *below ? "/" : "", d->list.pool + d->list.items[i].off);
 }
 
 /* Item i's cover picture by the source (the first of the source's pictures the game has; "" none) and whether it is
@@ -3083,7 +3087,7 @@ static void shelf_item_pic(const struct pp_dir *d, int source, int i, int media,
 		rel = kind == SHF_PIC_LABEL ? d->media.label[i] : kind == SHF_PIC_SHOT ? d->media.shot[i] : d->media.art[i];
 		*is_label = rel && kind == SHF_PIC_LABEL;
 	}
-	if (rel) media_path(d, rel, pic, len);
+	if (rel) media_path(d, (size_t)i, rel, pic, len);
 }
 
 /* ---- The home row's carts with their games' labels (themev2.h home.cart.label = game; covers.h pp_covers_home_ask) ----
@@ -3141,21 +3145,20 @@ static int home_label_ask_of(int i, struct pp_covers_home *h)
 	if (d->list.media_dirs && !media) return -1;
 	const int sel = d->sel < 0 ? 0 : d->sel >= (int)d->list.count ? (int)d->list.count - 1 : d->sel;
 	if (d->list.items[sel].is_dir) return 0;
-	const struct shf_entry *e = shf_entry(sv, d->sys->folder);
+	const struct shf_entry *e = shf_entry(sv, d->sys->key);
 	if (!e) return 0;
 	memset(h, 0, sizeof *h);
 	h->tag = (uint32_t)i;
-	snprintf(h->sys, sizeof h->sys, "%s", d->sys->folder);
+	snprintf(h->sys, sizeof h->sys, "%s", d->sys->key);
 	h->spec = shelf_spec(sv, e);
 	const int colour = shf_colour_of(e, d->list.pool + d->list.items[sel].name, d->list.items[sel].shown);
 	if (!g_hl[i].bare) shelf_item_pic(d, h->spec.source, sel, media, h->src, sizeof h->src, &h->lab);
 	if (h->src[0]) {
 		char rel[PP_MEDIA_PATH];
-		const char *sub = shelf_sub(d);
-		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", d->list.pool + d->list.items[sel].off);
-		if (pp_covers_key(d->sys->folder, &h->spec, rel, h->key, sizeof h->key)) return 0;
+		item_rel(d, sel, 1, rel, sizeof rel, NULL);
+		if (pp_covers_key(d->sys->key, &h->spec, rel, h->key, sizeof h->key)) return 0;
 	} else if (colour) {
-		snprintf(h->key, sizeof h->key, "%s colour %d", d->sys->folder, colour);
+		snprintf(h->key, sizeof h->key, "%s colour %d", d->sys->key, colour);
 	} else {
 		return 0;
 	}
@@ -3200,7 +3203,7 @@ static int home_label_ask_of(int i, struct pp_covers_home *h)
 	pt->win_h = e->e[SHF_E_WIN_H];
 	pt->natural = !framed && e->e[SHF_E_FIT] == SHF_FIT_NATURAL;
 	pt->panel = ROLE.panel;
-	if (!cr_icon_sizes(d->sys->folder, &pt->w, &pt->h, &pt->sel_w, &pt->sel_h)) return -1;
+	if (!cr_icon_sizes(d->sys->key, &pt->w, &pt->h, &pt->sel_w, &pt->sel_h)) return -1;
 	return 1;
 }
 
@@ -3250,7 +3253,7 @@ static void home_labels(int n_items, int sel)
 			continue;
 		}
 		const int label = done.result == PP_HOME_LABEL;
-		const char *key = pp_startup.systems[i]->sys->folder;
+		const char *key = pp_startup.systems[i]->sys->key;
 		const struct shf_entry *e = cr_shelf(NULL) ? shf_entry(cr_shelf(NULL), key) : NULL;
 		if (!label && !g_hl[i].bare && e && e->e[SHF_E_COLOURS] > 1) { /* asked again without its cover */
 			g_hl[i].bare = 1;
@@ -3294,14 +3297,14 @@ static void home_labels(int n_items, int sel)
 		struct pp_dir *d = pp_startup.systems[i];
 		const uint64_t sig = home_label_sig(d);
 		if (g_hl[i].sig != sig) g_hl[i].bare = 0;
-		if (g_hl[i].state == HL_SHOWN && !cr_has_label(d->sys->folder)) g_hl[i].state = HL_NONE; /* the pack was opened again */
+		if (g_hl[i].state == HL_SHOWN && !cr_has_label(d->sys->key)) g_hl[i].state = HL_NONE; /* the pack was opened again */
 		if (g_hl[i].state != HL_NONE && g_hl[i].sig == sig) continue;
 		struct pp_covers_home h;
 		const int r = home_label_ask_of(i, &h);
 		if (r < 0) continue;
 		g_hl[i].sig = sig;
 		if (r == 0) {
-			if (cr_has_label(d->sys->folder)) pp_covers_home_bytes(cr_label(d->sys->folder, NULL, NULL, 0));
+			if (cr_has_label(d->sys->key)) pp_covers_home_bytes(cr_label(d->sys->key, NULL, NULL, 0));
 			g_hl[i].key[0] = 0;
 			g_hl[i].state = HL_PLAIN;
 			continue;
@@ -3367,16 +3370,14 @@ static void shelf_plan(const struct shelf_view *v)
 	g_plan.media = media;
 	g_plan.n = v->n;
 	g_plan.spec = spec;
-	const char *sub = shelf_sub(d);
-	pp_covers_plan_begin(d->sys->folder, &spec, v->n);
+	pp_covers_plan_begin(d->sys->key, &spec, v->n);
 	for (int i = 0; i < v->n; i++) {
 		size_t shown;
 		int is_dir;
-		const char *name = d->list.pool + d->list.items[i].off;
 		(void)view_name(i, &shown, &is_dir);
 		char rel[PP_MEDIA_PATH], pic[PP_MEDIA_PATH] = "";
 		int is_label = 0;
-		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", name);
+		item_rel(d, i, 1, rel, sizeof rel, NULL);
 		if (!is_dir) shelf_item_pic(d, spec.source, i, media, pic, sizeof pic, &is_label);
 		pp_covers_plan_item(i, rel, is_dir ? "" : pic, is_label);
 	}
@@ -3537,7 +3538,7 @@ void pp_ui_settle_state(char *buf, size_t len)
 		const int non = home_label_carts(ui.sys_sel, pp_startup.n_systems + 1, on);
 		for (int k = 0; k < non && at < sizeof hl; k++) {
 			struct pp_dir *s = pp_startup.systems[on[k]];
-			at += (size_t)snprintf(hl + at, sizeof hl - at, " %s:%d/%d/%d", s->sys->folder, g_hl[on[k]].state,
+			at += (size_t)snprintf(hl + at, sizeof hl - at, " %s:%d/%d/%d", s->sys->key, g_hl[on[k]].state,
 			                       g_hl[on[k]].sig == home_label_sig(s), atomic_load(&s->state));
 		}
 		pp_covers_home_state(q, sizeof q);
@@ -3585,11 +3586,11 @@ int oz_host_home_label(struct pp_dir *d, const struct pp_img *cover, int fit, in
 	if (i < 0 || !cover->px || !home_labels_on()) return 0;
 	struct pp_covers_home h;
 	if (home_label_ask_of(i, &h) != 1) return 0;
-	if (g_hl[i].state == HL_SHOWN && !strcmp(g_hl[i].key, h.key) && cr_has_label(d->sys->folder)) return 0; /* shown */
+	if (g_hl[i].state == HL_SHOWN && !strcmp(g_hl[i].key, h.key) && cr_has_label(d->sys->key)) return 0; /* shown */
 	if (!make) return 1;
 	struct pp_img small, big;
 	if (hl_compose(&h.parts, cover, fit, anchor, &small, &big)) return 0;
-	pp_covers_home_bytes(cr_label(d->sys->folder, &small, &big, 0));
+	pp_covers_home_bytes(cr_label(d->sys->key, &small, &big, 0));
 	snprintf(g_hl[i].key, sizeof g_hl[i].key, "%s", h.key);
 	g_hl[i].state = HL_SHOWN;
 	g_hl[i].shown_any = 1;
@@ -3651,9 +3652,9 @@ int pp_ui_synopsis_in(int *x, int *y, int *w, int *h)
 	return pv_syn_redraw(text, len, x, y, w, h);
 }
 
-static void media_path(const struct pp_dir *d, uint32_t rel, char *out, size_t len)
+static void media_path(const struct pp_dir *d, size_t item, uint32_t rel, char *out, size_t len)
 {
-	pp_media_index_path(&d->media, d->path, rel, out, len);
+	pp_media_index_path(&d->media, pp_dir_of(d, item), rel, out, len);
 }
 
 int pp_ui_media_want(struct pp_media_want *w)
@@ -3679,10 +3680,10 @@ int pp_ui_media_want(struct pp_media_want *w)
 	w->box_w = b.art.w - 2 * pp_chrome_border_px();
 	w->box_h = b.art.h - 2 * pp_chrome_border_px();
 	if (!atomic_load(&d->media_ready) || *sel < 0 || (size_t)*sel >= d->media.count) return 1;
-	media_path(d, d->media.art[*sel], w->art, sizeof w->art);
-	media_path(d, d->media.video[*sel], w->video, sizeof w->video);
-	if (*sel + 1 < (int)d->media.count) media_path(d, d->media.art[*sel + 1], w->near_art[0], sizeof w->near_art[0]);
-	if (*sel > 0) media_path(d, d->media.art[*sel - 1], w->near_art[1], sizeof w->near_art[1]);
+	media_path(d, (size_t)*sel, d->media.art[*sel], w->art, sizeof w->art);
+	media_path(d, (size_t)*sel, d->media.video[*sel], w->video, sizeof w->video);
+	if (*sel + 1 < (int)d->media.count) media_path(d, (size_t)*sel + 1, d->media.art[*sel + 1], w->near_art[0], sizeof w->near_art[0]);
+	if (*sel > 0) media_path(d, (size_t)*sel - 1, d->media.art[*sel - 1], w->near_art[1], sizeof w->near_art[1]);
 	return 1;
 }
 
@@ -3691,16 +3692,13 @@ int pp_ui_media_want(struct pp_media_want *w)
 static void info_want(const struct pp_dir *d, int sel)
 {
 	if (!sys_has_gamelist(d)) {
-		pp_gi_want(NULL, NULL);
+		pp_gi_want(NULL, "", NULL);
 		return;
 	}
-	char rel[PP_MEDIA_PATH];
+	char rel[PP_MEDIA_PATH], folder[PP_FOLDER_NAME] = "";
 	const int game = sel >= 0 && (size_t)sel < d->list.count && !d->list.items[sel].is_dir;
-	if (game) {
-		const char *sub = shelf_sub(d);
-		snprintf(rel, sizeof rel, "%s%s%s", sub, *sub ? "/" : "", d->list.pool + d->list.items[sel].off);
-	}
-	pp_gi_want(d->sys->folder, game ? rel : NULL);
+	if (sel >= 0 && (size_t)sel < d->list.count) item_rel(d, sel, 0, rel, sizeof rel, folder);
+	pp_gi_want(d->sys, folder, game ? rel : NULL);
 }
 
 void pp_ui_info_want(void)
@@ -3777,7 +3775,7 @@ static void draw_list(void)
 	}
 	list_scroll_bar(list_x, list_w, *top, n, ROWS);
 	if (split) draw_preview(ui.stack[ui.depth - 1], *sel);
-	else pp_gi_want(NULL, NULL);
+	else pp_gi_want(NULL, "", NULL);
 	if (g_open.d && ui.depth > 0 && ui.stack[ui.depth - 1] == g_open.d && atomic_load(&g_open.d->state) == DIR_READY) {
 		pp_log_event("list_open", "items=%d ms=%llu path=%s", n, (unsigned long long)(pp_now_ms() - g_open.t0), g_open.d->path);
 		g_open.d = NULL;
@@ -4289,7 +4287,7 @@ static int chrome_items_wanted(void)
 static const char *home_entry_key(int i, int n)
 {
 	i = ((i % (n + 1)) + n + 1) % (n + 1);
-	return i < n ? pp_startup.systems[i]->sys->folder : NULL;
+	return i < n ? pp_startup.systems[i]->sys->key : NULL;
 }
 
 /* The per-system picture of the screen on show (carousel.h cr_system_background): on a list or grid home view's
@@ -4304,7 +4302,7 @@ static const uint32_t *screen_system_background(int *waiting)
 		for (int d = -1; n && d <= 1; d += 2) cr_system_background_ahead(home_entry_key(ui.sys_sel + d, n), 1);
 		return n ? cr_system_background(home_entry_key(ui.sys_sel, n), 1, waiting) : NULL;
 	}
-	return own && ui.depth > 0 ? cr_system_background(ui.stack[0]->sys->folder, 0, waiting) : NULL;
+	return own && ui.depth > 0 ? cr_system_background(ui.stack[0]->sys->key, 0, waiting) : NULL;
 }
 
 /* The chrome in force (chrome.h), after roles_in_force: Hangar's (with the background role's colour) for a Hangar
@@ -4903,7 +4901,7 @@ int pp_ui_switcher_game(const struct pp_launch_req *req, const struct pp_resume_
 	static struct pp_recent_entry cur;
 	memset(&cur, 0, sizeof cur);
 	snprintf(cur.rom, sizeof cur.rom, "%s", req->rom);
-	snprintf(cur.system, sizeof cur.system, "%s", req->sys->folder);
+	snprintf(cur.system, sizeof cur.system, "%s", req->sys->key);
 	screen_layout();
 	focus_sync();
 	ui.overlay = OV_NONE;
@@ -5022,10 +5020,7 @@ static void free_old(void)
 	for (int i = 0; i < g_n_old; i++) {
 		struct pp_dir *d = g_old[i];
 		if (!worker_done(d)) { g_old[k++] = d; continue; }
-		pp_listing_free(&d->list);
-		pp_media_index_free(&d->media);
-		free(d->path);
-		free(d);
+		pp_dir_free(d);
 	}
 	g_n_old = k;
 }
@@ -5038,11 +5033,28 @@ static void retire(struct pp_dir *d)
 	if (g_n_old < OLD_MAX) g_old[g_n_old++] = d; /* else left, as before Files: small */
 }
 
+/* The change from a to b is in, over or under one of d's folders. */
+static int touched(const struct pp_dir *d, const char *a, const char *b)
+{
+	for (int i = -1; i < d->n_more; i++) {
+		const char *p = i < 0 ? d->path : d->more[i];
+		if (under(a, p) || under(p, a) || under(b, p) || under(p, b)) return 1;
+	}
+	return 0;
+}
+
+static int same_folders(const struct pp_dir *a, const struct pp_dir *b)
+{
+	int same = !strcmp(a->path, b->path) && a->n_more == b->n_more;
+	for (int i = 0; same && i < a->n_more; i++) same = !strcmp(a->more[i], b->more[i]);
+	return same;
+}
+
 /* A new, unread copy of d in its place: in the known list (by the caller), the stack and the
  * systems. Its selection stays. */
-static struct pp_dir *renew(struct pp_dir *d)
+static struct pp_dir *renew(struct pp_dir *d, const struct pp_roms *roms)
 {
-	struct pp_dir *n = pp_dir_new(d->path, d->sys);
+	struct pp_dir *n = d->whole ? pp_dir_new_system(roms, d->sys) : pp_dir_new(d->path, d->sys);
 	if (!n) return d;
 	n->sel = d->sel;
 	n->top = d->top;
@@ -5057,25 +5069,21 @@ static struct pp_dir *renew(struct pp_dir *d)
 	return n;
 }
 
-/* The systems list from a mask of pp_systems (bit i for system i): the folders already listed kept, the others new
+/* The systems list from a mask of pp_systems (bit i for system i): the lists already there kept, the others new
  * and unread, the rest retired; the systems page's selection stays on its system. */
-static void systems_set(unsigned systems_mask)
+static void systems_set(const struct pp_roms *roms, unsigned systems_mask)
 {
 	const int was_n = pp_startup.n_systems;
 	const struct pp_system *was = ui.sys_sel < was_n ? pp_startup.systems[ui.sys_sel]->sys : NULL;
 	struct pp_dir *now[PP_MAX_SYSTEMS];
 	int n = 0;
-	char path[4200];
 	for (int i = 0; i < pp_system_count && i < 32 && n < PP_MAX_SYSTEMS; i++) {
 		if (!(systems_mask & (1u << i))) continue;
 		struct pp_dir *d = NULL;
 		for (int k = 0; k < was_n; k++) {
 			if (pp_startup.systems[k]->sys == &pp_systems[i]) d = pp_startup.systems[k];
 		}
-		if (!d) {
-			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
-			d = pp_dir_new(path, &pp_systems[i]);
-		}
+		if (!d) d = pp_dir_new_system(roms, &pp_systems[i]);
 		if (d) now[n++] = d;
 	}
 	for (int k = 0; k < was_n; k++) {
@@ -5093,7 +5101,7 @@ static void systems_set(unsigned systems_mask)
 	if (ui.sys_top > ui.sys_sel) ui.sys_top = ui.sys_sel;
 }
 
-void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask)
+void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp_roms *roms)
 {
 	char a[4200], b[4200];
 	const char *root = pp_games_root();
@@ -5105,23 +5113,27 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	/* Every folder the change is in or under: listed again when next shown. */
 	for (struct pp_dir **p = &ui.known; *p; p = &(*p)->next_known) {
 		struct pp_dir *d = *p;
-		if (under(a, d->path) || under(d->path, a) || under(b, d->path) || under(d->path, b)) {
-			*p = renew(d);
+		if (touched(d, a, b)) {
+			*p = renew(d, roms);
 			renewed++;
 		}
 	}
 	for (int i = 0; i < pp_startup.n_systems; i++) {
-		struct pp_dir *d = pp_startup.systems[i];
-		if (under(a, d->path) || under(d->path, a) || under(b, d->path) || under(d->path, b)) {
-			pp_startup.systems[i] = renew(d);
+		struct pp_dir *d = pp_startup.systems[i], *now = pp_dir_new_system(roms, d->sys);
+		const int other = now && !same_folders(d, now); /* a folder of its got or lost its name */
+		if (now) pp_dir_free(now);
+		if (other || touched(d, a, b)) {
+			pp_startup.systems[i] = renew(d, roms);
 			renewed++;
 		}
 	}
 	/* The systems list: a system with its first game appears, one with none left goes; One-console mode keeps its one
 	 * system, games or not. Only once the worker has queued the ones it found at the start. */
 	int was_n = pp_startup.n_systems;
-	if (ui.focus) systems_mask = 1u << (ui.focus - pp_systems);
-	if (atomic_load(&pp_startup.systems_queued)) systems_set(systems_mask);
+	if (atomic_load(&pp_startup.systems_queued)) {
+		if (roms != &pp_startup.roms) pp_startup.roms = *roms;
+		systems_set(roms, ui.focus ? 1u << (ui.focus - pp_systems) : roms->systems);
+	}
 	/* Read again now, in the background, the folders the menu keeps ready: the systems, and
 	 * the folders open behind Settings, the deepest last so that it is read first. */
 	for (int i = 0; i < pp_startup.n_systems; i++) {
@@ -5138,7 +5150,12 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned system
 	pp_log_event("files_lists", "renewed=%d systems=%d was=%d", renewed, pp_startup.n_systems, was_n);
 }
 
-void pp_ui_card_changed(int home, unsigned systems_mask)
+int pp_ui_at_home(void)
+{
+	return ui.depth == focus_floor() && ui.overlay == OV_NONE && !ui.settings_open && !ui.launching[0] && !pp_sw_active();
+}
+
+void pp_ui_card_changed(int home, const struct pp_roms *roms)
 {
 	if (home) {
 		oz_end("card");
@@ -5148,23 +5165,10 @@ void pp_ui_card_changed(int home, unsigned systems_mask)
 		}
 		ui.depth = 0;
 	}
-	pp_ui_folders_changed("Roms", "", systems_mask);
+	pp_ui_folders_changed("Roms", "", roms);
 }
 
 /* ---- One-console mode ---- */
-
-/* Which systems have a game to show: the worker's test at the start, for the home screen after One-console mode, which read
- * only its own folder. */
-static unsigned systems_with_games(void)
-{
-	char path[600];
-	unsigned mask = 0;
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
-		snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
-		if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
-	}
-	return mask;
-}
 
 /* Until the worker has queued its systems they are its own, and while the games card changes there is nothing to read: a
  * change made then waits (focus_sync). */
@@ -5184,12 +5188,13 @@ static void focus_apply(void)
 	g_focus_redo = 0;
 	ui.depth = 0;
 	pp_saver_forget(); /* its clips' folders change below */
-	systems_set(sys ? 1u << (sys - pp_systems) : systems_with_games());
+	if (!sys) pp_roms_read(pp_games_root(), NULL, &pp_startup.roms); /* One-console mode read its own folders only */
+	systems_set(&pp_startup.roms, sys ? 1u << (sys - pp_systems) : pp_startup.roms.systems);
 	if (sys) open_dir(pp_startup.systems[0]);
 	else /* read behind the home screen, as at a start with Off */
 		for (int i = 0; i < pp_startup.n_systems; i++)
 			if (atomic_load(&pp_startup.systems[i]->state) == DIR_NEW) pp_worker_request(pp_startup.systems[i]);
-	pp_log_event("focus", "system=%s systems=%d", sys ? sys->folder : "off", pp_startup.n_systems);
+	pp_log_event("focus", "system=%s systems=%d", sys ? sys->key : "off", pp_startup.n_systems);
 }
 
 /* Before a key or a frame: the focused system's list under everything once the systems are known (the worker found it

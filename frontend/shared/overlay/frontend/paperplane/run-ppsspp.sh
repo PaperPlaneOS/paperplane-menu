@@ -59,7 +59,7 @@ CheckForNewVersion = False
 DiscordRichPresence = False
 AskForExitConfirmationAfterSeconds = 0
 PauseWhenMinimized = False
-CurrentDirectory = $G/Roms/PSP/
+CurrentDirectory = $G/Roms/psp/
 AutoLoadSaveState = 2
 UIScaleFactor = -3
 [CPU]

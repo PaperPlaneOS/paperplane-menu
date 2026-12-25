@@ -86,7 +86,7 @@ void test_media_index(void)
 	CHECK_EQ(item_named(&l, "boxart"), -1);
 	CHECK_EQ(item_named(&l, "video"), -1);
 	CHECK(item_named(&l, "Hacks") >= 0);
-	CHECK_EQ(pp_media_index_build(dir, &l, &ix), 0);
+	CHECK_EQ(pp_media_index_build((const char *const[]){ dir }, 1, &l, &ix), 0);
 	CHECK_EQ(ix.count, l.count);
 	CHECK_STR(ix_rel(&ix, ix.art[item_named(&l, "Advance Wars.gba")]), "boxart/Advance Wars.png");
 	CHECK_STR(ix_rel(&ix, ix.art[item_named(&l, "Golden Sun.gba")]), "boxart/golden sun.jpg");
@@ -125,7 +125,7 @@ void test_media_index(void)
 	snprintf(dir, sizeof dir, "%s/Roms/NES", g_dir);
 	CHECK_EQ(pp_list_dir(dir, nes, &l, NULL, NULL), 0);
 	CHECK_EQ(l.media_dirs, MD_MEDIA);
-	CHECK_EQ(pp_media_index_build(dir, &l, &ix), 0);
+	CHECK_EQ(pp_media_index_build((const char *const[]){ dir }, 1, &l, &ix), 0);
 	CHECK_STR(ix_rel(&ix, ix.art[0]), ".media/Mario.png");
 	pp_media_index_free(&ix);
 	pp_listing_free(&l);

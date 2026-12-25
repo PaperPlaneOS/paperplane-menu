@@ -131,7 +131,7 @@ void test_themepack(void)
 			}
 			for (int s = 0; s < pp_system_count; s++)
 				for (int k = 0; k < 2; k++) {
-					snprintf(name, sizeof name, pics[k], pp_systems[s].folder);
+					snprintf(name, sizeof name, pics[k], pp_systems[s].key);
 					CHECK(tp_find(&p, name) != NULL);
 				}
 			tp_close(&p);

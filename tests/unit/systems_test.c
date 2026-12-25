@@ -4,10 +4,10 @@
 #include "systems.h"
 #include "unit.h"
 
-static const struct pp_system *find(const char *folder)
+static const struct pp_system *find(const char *key)
 {
 	for (int i = 0; i < pp_system_count; i++)
-		if (!strcmp(pp_systems[i].folder, folder)) return &pp_systems[i];
+		if (!strcmp(pp_systems[i].key, key)) return &pp_systems[i];
 	return NULL;
 }
 

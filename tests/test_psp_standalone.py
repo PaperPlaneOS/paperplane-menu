@@ -142,7 +142,7 @@ class Psp(Base):
         os.makedirs(self.psp)
         exec_cache.install(os.path.join(self.psp, "PPSSPPSDL"), FAKE_PPSSPP)
         self.games_in("PSP", "Game.iso")
-        self.rom = os.path.join(self.games, "Roms", "PSP", "Game.iso")
+        self.rom = os.path.join(self.games, "Roms", "psp", "Game.iso")
         self.out = os.path.join(self.run_dir, "ppsspp")
         self.system = os.path.join(self.games, "Saves", "PSP", "SYSTEM")
 
@@ -453,7 +453,7 @@ class TestPspSaves(Psp):
 
     def card(self, standalone, state=True):
         """recent.txt with the game, its state by the emulator named, and a frame."""
-        st = self.auto if standalone else os.path.join(self.games, "States", "PSP", "Game.state.auto")
+        st = self.auto if standalone else os.path.join(self.games, "States", "psp", "Game.state.auto")
         if state:
             write(st, "a state")
         write_bytes(os.path.join(self.games, "PaperPlane", "recent", "f.screen"), ppsc(16, 12))
@@ -872,7 +872,7 @@ class TestPspTv(test_h700.TestHdmi):
         os.makedirs(self.psp)
         exec_cache.install(os.path.join(self.psp, "PPSSPPSDL"), FAKE_PPSSPP)
         self.games_in("PSP", "Game.iso")
-        self.rom = os.path.join(self.games, "Roms", "PSP", "Game.iso")
+        self.rom = os.path.join(self.games, "Roms", "psp", "Game.iso")
         self.settings("psp_emulator=standalone\n")
 
     def settings(self, text):

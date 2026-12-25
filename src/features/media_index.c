@@ -16,6 +16,7 @@ struct cand {
 	size_t base_len;
 	uint32_t rel;     /* offset in pool of "boxart/x.png" */
 	int rank;         /* lower wins */
+	unsigned src;     /* the folder it is in */
 };
 
 struct where {
@@ -94,6 +95,7 @@ static int cand_cmp(const void *pa, const void *pb)
 {
 	const struct cand *a = pa, *b = pb;
 	int r = key_cmp(a->base, a->base_len, b->base, b->base_len);
+	if (!r) r = (int)a->src - (int)b->src;
 	return r ? r : a->rank - b->rank;
 }
 
@@ -115,20 +117,26 @@ static int add_cand(struct list *l, struct cand c)
 	return 0;
 }
 
-/* The lowest-ranked candidate whose name is key, or NULL. */
-static const struct cand *find(const struct list *l, const char *key, size_t len)
+static int find_cmp(const struct cand *c, const char *key, size_t len, unsigned src)
+{
+	const int r = key_cmp(c->base, c->base_len, key, len);
+	return r ? r : (int)c->src - (int)src;
+}
+
+/* The lowest-ranked candidate of that folder whose name is key, or NULL. */
+static const struct cand *find(const struct list *l, const char *key, size_t len, unsigned src)
 {
 	size_t lo = 0, hi = l->n;
 	while (lo < hi) {
 		size_t mid = (lo + hi) / 2;
-		if (key_cmp(l->c[mid].base, l->c[mid].base_len, key, len) < 0) lo = mid + 1;
+		if (find_cmp(&l->c[mid], key, len, src) < 0) lo = mid + 1;
 		else hi = mid;
 	}
-	if (lo < l->n && !key_cmp(l->c[lo].base, l->c[lo].base_len, key, len)) return &l->c[lo];
+	if (lo < l->n && !find_cmp(&l->c[lo], key, len, src)) return &l->c[lo];
 	return NULL;
 }
 
-int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_media_index *out)
+int pp_media_index_build(const char *const *dirs, int n, const struct pp_listing *l, struct pp_media_index *out)
 {
 	struct buf pool = { NULL, 0, 0 };
 	struct list lists[KINDS] = { { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 }, { NULL, 0, 0 } };
@@ -141,12 +149,14 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 	if (!out->art || !out->video || !out->label || !out->shot) goto oom;
 
 	/* Names first, so that the pool does not move once the candidates point into it. */
-	struct { long rel; int kind, rank; } *seen = NULL;
+	struct { long rel; int kind, rank; unsigned src; } *seen = NULL;
 	size_t n_seen = 0, cap_seen = 0;
-	for (size_t w = 0; w < sizeof g_where / sizeof g_where[0]; w++) {
-		if (!(l->media_dirs & g_where[w].dir)) continue;
+	const size_t wheres = sizeof g_where / sizeof g_where[0];
+	for (size_t k = 0; k < wheres * (size_t)n; k++) {
+		const size_t w = k % wheres, src = k / wheres;
+		if (!(l->src_media[src] & g_where[w].dir)) continue;
 		char path[4096];
-		if (snprintf(path, sizeof path, "%s/%s", dir, g_where[w].folder) >= (int)sizeof path) continue;
+		if (snprintf(path, sizeof path, "%s/%s", dirs[src], g_where[w].folder) >= (int)sizeof path) continue;
 		DIR *d = opendir(path);
 		if (!d) continue;
 		struct dirent *e;
@@ -155,20 +165,21 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 			const char *dot = strrchr(e->d_name, '.');
 			if (!dot || dot == e->d_name) continue;
 			int ext_rank = -1;
-			for (int k = 0; g_where[w].exts[k]; k++)
-				if (!strcasecmp(dot + 1, g_where[w].exts[k])) ext_rank = k;
+			for (int x = 0; g_where[w].exts[x]; x++)
+				if (!strcasecmp(dot + 1, g_where[w].exts[x])) ext_rank = x;
 			if (ext_rank < 0) continue;
 			long at = buf_add(&pool, g_where[w].folder, e->d_name);
 			if (at < 0) { closedir(d); free(seen); goto oom; }
 			if (n_seen == cap_seen) {
 				cap_seen = cap_seen ? cap_seen * 2 : 256;
-				void *n = realloc(seen, cap_seen * sizeof *seen);
-				if (!n) { closedir(d); free(seen); goto oom; }
-				seen = n;
+				void *more = realloc(seen, cap_seen * sizeof *seen);
+				if (!more) { closedir(d); free(seen); goto oom; }
+				seen = more;
 			}
 			seen[n_seen].rel = at;
 			seen[n_seen].kind = g_where[w].kind;
 			seen[n_seen].rank = (int)w * 4 + ext_rank;
+			seen[n_seen].src = (unsigned)src;
 			n_seen++;
 		}
 		closedir(d);
@@ -177,7 +188,7 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		const char *rel = pool.p + seen[i].rel;
 		const char *name = strchr(rel, '/') + 1;
 		const char *dot = strrchr(name, '.');
-		struct cand c = { name, (size_t)(dot - name), (uint32_t)seen[i].rel, seen[i].rank };
+		struct cand c = { name, (size_t)(dot - name), (uint32_t)seen[i].rel, seen[i].rank, seen[i].src };
 		if (add_cand(&lists[seen[i].kind], c) < 0) { free(seen); goto oom; }
 	}
 	free(seen);
@@ -187,10 +198,10 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 		const struct pp_item *it = &l->items[i];
 		if (it->is_dir) continue;
 		const char *name = l->pool + it->off;
-		const struct cand *a = find(&lists[0], name, it->stem);
-		const struct cand *v = find(&lists[1], name, it->stem);
-		const struct cand *b = find(&lists[2], name, it->stem);
-		const struct cand *sh = find(&lists[3], name, it->stem);
+		const struct cand *a = find(&lists[0], name, it->stem, it->src);
+		const struct cand *v = find(&lists[1], name, it->stem, it->src);
+		const struct cand *b = find(&lists[2], name, it->stem, it->src);
+		const struct cand *sh = find(&lists[3], name, it->stem, it->src);
 		if (a) { out->art[i] = a->rel + 1; out->n_art++; }
 		if (v) { out->video[i] = v->rel + 1; out->n_video++; }
 		if (b) { out->label[i] = b->rel + 1; out->n_label++; }
@@ -204,7 +215,7 @@ int pp_media_index_build(const char *dir, const struct pp_listing *l, struct pp_
 	 * point into the pool, so this comes after them: the pool may move now. */
 	if (l->media_dirs & MD_PORT_DIRS) {
 		struct port_found pf = { &pool, out };
-		if (pp_port_art_find(dir, l, out->art, port_found, &pf) < 0) goto oom;
+		if (pp_port_art_find(dirs[0], l, out->art, port_found, &pf) < 0) goto oom;
 	}
 	out->pool = pool.p;
 	return 0;

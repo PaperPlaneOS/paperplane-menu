@@ -196,18 +196,6 @@ static void reap(void)
 	if (g_starter > 0 && waitpid(g_starter, NULL, WNOHANG) != 0) g_starter = 0;
 }
 
-/* Which systems have a game to show now, after the server may have changed Roms. */
-static unsigned systems_now(void)
-{
-	char path[600];
-	unsigned mask = 0;
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
-		snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
-		if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
-	}
-	return mask;
-}
-
 static void closed(const char *why)
 {
 	pp_log_event("xfer_screen", "close why=%s uploads=%u clients_max=%u", why, x.sum.uploads, x.max_clients);
@@ -215,7 +203,9 @@ static void closed(const char *why)
 	x.stopper = 0;
 	forget_secrets();
 	/* Anything on GAMES may have changed: every list under Roms is read again when next shown. */
-	pp_ui_folders_changed("Roms", "", systems_now());
+	static struct pp_roms roms;
+	pp_roms_read(pp_games_root(), NULL, &roms);
+	pp_ui_folders_changed("Roms", "", &roms);
 }
 
 /* ---- the screen ---- */

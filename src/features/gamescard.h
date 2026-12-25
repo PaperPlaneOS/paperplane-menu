@@ -103,13 +103,15 @@ const char *pp_gc_key_text(pp_gc_key key, char out[PP_GC_KEY_LEN]);
 pp_gc_key pp_gc_key_parse(const char *text);
 
 int pp_gc_in_use(void);
-/* Missing system folders may be made: on GAMES, or on a card whose folder is named Roms as ours is ("roms" is another
- * firmware's). */
+/* Missing system folders may be made: on GAMES, or on a card whose Roms, by its own name and those in it, is not another
+ * firmware's. */
 int pp_gc_makes_folders(void);
 /* A repair of the card's file system is under way. */
 int pp_gc_checking(void);
 /* Where the card itself is mounted; and whether point is that, or one of the folders of games that it may be over. */
 const char *pp_gc_dir(void);
+/* The card in use, whole, or NULL. */
+const char *pp_gc_root(void);
 int pp_gc_is_mount_point(const char *games, const char *point);
 
 /* What a partition's first sector says. */

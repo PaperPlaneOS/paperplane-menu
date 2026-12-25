@@ -4,6 +4,7 @@
 #define PP_WORKER_H
 
 #include <stdatomic.h>
+#include "folders.h"
 #include "gamescard.h"
 #include "listing.h"
 #include "media_index.h"
@@ -16,7 +17,9 @@ enum pp_dir_state { DIR_NEW, DIR_QUEUED, DIR_READY, DIR_FAILED };
 /* One folder. The worker writes list and then state. The UI thread reads list only after
  * it sees DIR_READY, and it alone uses sel and top. */
 struct pp_dir {
-	char *path;
+	char *path;              /* a system's list: the first of its folders */
+	char **more;             /* ... and the others (folders.h) */
+	int n_more, whole;       /* whole: a system's list, not a folder in it */
 	const struct pp_system *sys;
 	atomic_int state;
 	atomic_uint progress;
@@ -51,6 +54,8 @@ struct pp_startup {
 	atomic_int systems_ready;    /* then the two below may be read */
 	struct pp_dir *systems[PP_MAX_SYSTEMS];
 	int n_systems;
+	struct pp_roms roms;         /* what they were made from */
+	atomic_int rename_due;       /* names_rename.h: asked for once the lists are read */
 	atomic_int settings_ready;   /* then settings and theme_saved may be read */
 	struct pp_settings settings;
 	int theme_saved;             /* the file had a theme line (settings.h PP_READ_THEME); 0: the theme picker shows */
@@ -87,6 +92,11 @@ void pp_worker_start(int wake_fd);
 /* A byte on that fd, from any thread: the Files screen's thread when an operation ends. */
 void pp_worker_wake_ui(void);
 struct pp_dir *pp_dir_new(const char *path, const struct pp_system *sys);
+/* A system's list: all of its folders in roms, or its own when it has none there. */
+struct pp_dir *pp_dir_new_system(const struct pp_roms *roms, const struct pp_system *sys);
+void pp_dir_free(struct pp_dir *d);
+/* The folder an item is in, for its path and its pictures'. */
+const char *pp_dir_of(const struct pp_dir *d, size_t item);
 /* Front of the queue: the user is waiting for it. */
 void pp_worker_request(struct pp_dir *d);
 /* The UI thread: count d's games (d->games), after every folder read and only while no game runs; a
@@ -143,12 +153,12 @@ void pp_ra_folder_path(char *out, size_t len);
  * removed, -1 if something could not be removed, -2 if the worker did not finish in time. */
 int pp_worker_reset_retroarch(int timeout_ms);
 /* The games card (gamescard.h), one job at a time: pp_gc_settle, pp_gc_rejoin or pp_gc_park on the worker, after what it
- * was asked to write before. For a settle the caller has stopped everything of the menu's that writes under the
- * folders; the worker stops Syncthing. pp_worker_card_done: 1 once when it has ended, with the result (systems: bit i
- * for pp_systems[i] with a game, when the change is not GC_C_NONE); pp_worker_card_wait: at most ms, 1 when none is
+ * was asked to write before; or the folders' rename (names_rename.h), whose result says GC_C_FILES. For a settle the caller has stopped everything of the menu's that writes under the
+ * folders; the worker stops Syncthing. pp_worker_card_done: 1 once when it has ended, with the result (roms:
+ * the folders now, when the change is not GC_C_NONE); pp_worker_card_wait: at most ms, 1 when none is
  * under way. A card the kernel made read-only is found after a game's sync: pp_worker_card_notice, once. */
-enum pp_card_job { CARD_JOB_NONE, CARD_JOB_SETTLE, CARD_JOB_REJOIN, CARD_JOB_PARK };
-struct pp_card_done { enum pp_card_job job; int rc; struct pp_gc_news news; unsigned systems; };
+enum pp_card_job { CARD_JOB_NONE, CARD_JOB_SETTLE, CARD_JOB_REJOIN, CARD_JOB_PARK, CARD_JOB_RENAME };
+struct pp_card_done { enum pp_card_job job; int rc; struct pp_gc_news news; struct pp_roms roms; };
 void pp_worker_card(enum pp_card_job job);
 int pp_worker_card_done(struct pp_card_done *out);
 int pp_worker_card_wait(int ms);

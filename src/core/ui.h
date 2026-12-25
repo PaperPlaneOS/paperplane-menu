@@ -177,12 +177,14 @@ void pp_ui_info_want(void);
 int pp_ui_synopsis_in(int *x, int *y, int *w, int *h);
 /* Files changed something under Roms: rel_a where the item was, rel_b where it is now (paths
  * relative to GAMES; rel_b may be ""). Every folder of the menu's that it is in or under is
- * listed again, with its box art and clips; systems_mask (bit i: pp_systems[i] has a game to
- * show) gives the systems list. The decoded pictures are dropped (media.h pp_media_forget). */
-void pp_ui_folders_changed(const char *rel_a, const char *rel_b, unsigned systems_mask);
+ * listed again, with its box art and clips; roms (Roms as it is now) gives the systems list and
+ * each one's folders. The decoded pictures are dropped (media.h pp_media_forget). */
+void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp_roms *roms);
 /* The games card changed (main.c gc_*): every list read again. home: it is another card's games, so back to the home
  * screen, Recent games closed. */
-void pp_ui_card_changed(int home, unsigned systems_mask);
+void pp_ui_card_changed(int home, const struct pp_roms *roms);
+/* The home screen, or the only list of One-console mode, with nothing over it. */
+int pp_ui_at_home(void);
 
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture

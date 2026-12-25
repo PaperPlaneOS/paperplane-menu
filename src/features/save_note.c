@@ -151,15 +151,15 @@ static const struct own_saves {
 	{ "flycastvl_libretro.so", "", { ".A1.bin", ".A2.bin", ".B1.bin", ".B2.bin", ".C1.bin", ".C2.bin", ".D1.bin", ".D2.bin" }, 0 },
 };
 
-/* fn for each of the game's saves there is. disc: PSP's id, or "". */
-static void each_save(const char *root, const struct pp_system *sys, const char *rom, const char *disc, save_fn fn, void *ctx)
+/* fn for each of the game's saves there is in base, its system's save folder. disc: PSP's id, or "". */
+static void each_in(const char *base, const struct pp_system *sys, const char *rom, const char *disc, save_fn fn, void *ctx)
 {
 	static const char *const srm[] = { ".srm", NULL };
 	struct save s;
 	char dir[600], name[300];
 	const char *file;
 	const int stem = pp_rom_stem(rom, &file);
-	pp_saves_path(root, sys, dir, sizeof dir);
+	snprintf(dir, sizeof dir, "%s", base);
 	s.folder = pp_system_saves_at_root(sys);
 	if (s.folder) {
 		if (!disc[0]) return;
@@ -179,6 +179,26 @@ static void each_save(const char *root, const struct pp_system *sys, const char 
 	}
 	if (own && own->in_zip && !strcasecmp(file + stem, ".zip") && snprintf(name, sizeof name, "%s#", file) < (int)sizeof name)
 		matching(&s, dir, name, own->ends[0], fn, ctx);
+}
+
+static void each_save(const char *root, const struct pp_system *sys, const char *rom, const char *disc, save_fn fn, void *ctx)
+{
+	char dir[600];
+	pp_saves_path(root, sys, rom, dir, sizeof dir);
+	each_in(dir, sys, rom, disc, fn, ctx);
+}
+
+static void newest_one(void *ctx, const struct save *s)
+{
+	long long *best = ctx;
+	if (s->it.mtime > *best) *best = s->it.mtime;
+}
+
+long long pp_sn_newest(const char *dir, const struct pp_system *sys, const char *rom)
+{
+	long long best = -1;
+	each_in(dir, sys, rom, "", newest_one, &best);
+	return best;
 }
 
 static int content(const struct save *s, uint64_t *hash, int *blank)

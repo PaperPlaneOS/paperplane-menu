@@ -39,7 +39,7 @@ class TestTestBootLogs(tm.Base):
 
     def setUp(self):
         super().setUp()
-        tm.touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        tm.touch(os.path.join(self.games, "Roms", "gba", "G.gba"))
         self.logs = os.path.join(self.games, "PaperPlane", "logs")
 
     def test_not_on_a_normal_boot(self):
@@ -86,7 +86,7 @@ class TestTestBootLogs(tm.Base):
         boot's number (the menu log's), not the previous boot's over that boot's log (otherwise boot 4's resume
         would be written as retroarch-00003-1.txt)."""
         rom = "Metroid (USA).gba"
-        tm.touch(os.path.join(self.games, "Roms", "GBA", rom), b"rom bytes")
+        tm.touch(os.path.join(self.games, "Roms", "gba", rom), b"rom bytes")
         hold = "waitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n"
         r = self.menu.go(hold, env={"FAKE_RA_MODE": "wait", "pp_testlog": "1"})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -175,7 +175,7 @@ class TestModules(tm.Base):
 
     def setUp(self):
         super().setUp()
-        tm.touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        tm.touch(os.path.join(self.games, "Roms", "gba", "G.gba"))
         self.prog = os.path.join(self.tmp, "fake-modprobe")
         self.args = os.path.join(self.tmp, "modprobe-args")
 
@@ -231,7 +231,7 @@ class TestShaderCache(tm.Base):
 
     def setUp(self):
         super().setUp()
-        tm.touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        tm.touch(os.path.join(self.games, "Roms", "gba", "G.gba"))
 
     def env(self):
         with open(os.path.join(self.run_dir, "ra-env")) as fh:
@@ -281,7 +281,7 @@ class TestEarlyHandover(tm.Base):
     and a game later finds the hand-over done (one line a boot)."""
 
     def test_on_kms_before_any_game(self):
-        tm.touch(os.path.join(self.games, "Roms", "GBA", "G.gba"))
+        tm.touch(os.path.join(self.games, "Roms", "gba", "G.gba"))
         r = self.menu.go("waitall\nwaitlog display_handover to=kms\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout

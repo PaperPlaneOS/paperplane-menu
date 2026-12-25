@@ -1730,7 +1730,7 @@ static int find_core(const struct pp_system *sys, char *out, size_t len)
 static void core_options_file(const struct pp_system *sys, char *out, size_t len)
 {
 	struct stat st;
-	snprintf(out, len, "%s/PaperPlane/core-options-%s.cfg", pp_games_root(), sys->folder);
+	snprintf(out, len, "%s/PaperPlane/core-options-%s.cfg", pp_games_root(), sys->key);
 	if (stat(out, &st) == 0 && st.st_size > 0) {
 		const char *kept = pp_system_kept_option(sys);
 		if (kept && pp_options_keep(out, kept) < 0) pp_log("core options %s: %s", out, strerror(errno));
@@ -1846,8 +1846,9 @@ static void game_keys_look(const struct pp_system *sys)
  * 0006-pad-port-map.patch and 0007-pad-hotkey.patch. Set before each launch. */
 static int g_pad_shared;
 
-static const char *write_runtime_cfg(const struct pp_system *sys)
+static const char *write_runtime_cfg(const struct pp_launch_req *req)
 {
+	const struct pp_system *sys = req ? req->sys : NULL;
 	static char path[300];
 	char text[RUNTIME_CFG_MAX], dir[600];
 	int n = 0;
@@ -1857,13 +1858,13 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 		n += snprintf(text + n, sizeof text - (size_t)n, "video_refresh_rate = \"%u.%03u\"\n", mhz / 1000, mhz % 1000);
 	else
 		n += snprintf(text + n, sizeof text - (size_t)n, "# refresh rate unknown on fb0: retroarch.cfg's value stands\n");
-	/* BIOS files: Bios/<system folder>/ if that folder exists, otherwise Bios/; a system with files of its own on the
+	/* BIOS files: Bios/<key>/ if that folder exists, otherwise Bios/; a system with files of its own on the
 	 * image (systems.c pp_system_dir: PSP's PPSSPP files) gets that folder; a system whose core keeps its files in a
-	 * folder of its own under the system folder (PP_SYS_F_BIOS_FOLDER: Dreamcast's dc/) always Bios/<system folder>/,
+	 * folder of its own under the system folder (PP_SYS_F_BIOS_FOLDER: Dreamcast's dc/) always Bios/<key>/,
 	 * made when missing. */
 	const char *own = sys ? pp_system_dir(sys) : NULL;
 	if (own) snprintf(dir, sizeof dir, "%s", own);
-	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->folder);
+	else if (sys) snprintf(dir, sizeof dir, "%s/Bios/%s", pp_games_root(), sys->key);
 	if (!own && sys && (sys->flags & PP_SYS_F_BIOS_FOLDER)) {
 		char bios[600];
 		snprintf(bios, sizeof bios, "%s/Bios", pp_games_root());
@@ -1878,7 +1879,7 @@ static const char *write_runtime_cfg(const struct pp_system *sys)
 	 * game keeps retroarch.cfg's. The screenshots' folder is made for either. */
 	{
 		char saves[600], states[600];
-		if (pp_saves_dirs(pp_games_root(), sys, saves, sizeof saves, states, sizeof states) == 0)
+		if (pp_saves_dirs(pp_games_root(), sys, req ? req->rom : NULL, saves, sizeof saves, states, sizeof states) == 0)
 			n += snprintf(text + n, sizeof text - (size_t)n, "savefile_directory = \"%s\"\nsavestate_directory = \"%s\"\n",
 			              saves, states);
 	}
@@ -2125,7 +2126,7 @@ static pid_t spawn_port(const struct pp_launch_req *req)
  * On the panel and on the TV alike. */
 static int psp_sa_wanted(const struct pp_launch_req *req)
 {
-	if (!req || strcmp(req->sys->folder, "PSP")) return 0;
+	if (!req || strcmp(req->sys->key, "PSP")) return 0;
 	int want = g_resume_load[0] || g_switch_launch ? g_load_sa : g_set.psp_emulator == PSP_STANDALONE;
 	return want && pp_psp_sa_available();
 }
@@ -2157,22 +2158,15 @@ static pid_t spawn_sa(const struct pp_launch_req *req)
 	return pid;
 }
 
-/* The Ports list after a port or an install (PortMaster adds and removes scripts): Roms/PORTS read
+/* The Ports list after a port or an install (PortMaster adds and removes scripts): Roms/ports read
  * again, and Ports shown or not by whether it has a script now. The other systems as they are. */
 static void ports_list_changed(void)
 {
-	char path[700];
-	unsigned mask = 0;
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
-		if (pp_systems[i].flags & PP_SYS_F_PORTS) {
-			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
-			if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
-			continue;
-		}
-		for (int k = 0; k < pp_startup.n_systems; k++)
-			if (pp_startup.systems[k]->sys == &pp_systems[i]) mask |= 1u << i;
-	}
-	pp_ui_folders_changed("Roms/PORTS", "", mask);
+	static struct pp_roms roms;
+	roms = pp_startup.roms;
+	for (int i = 0; i < pp_system_count; i++)
+		if (pp_systems[i].flags & PP_SYS_F_PORTS) pp_roms_again(pp_games_root(), &pp_systems[i], &roms);
+	pp_ui_folders_changed("Roms/ports", "", &roms);
 	pp_portmaster_check();
 }
 
@@ -2260,7 +2254,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 		ok = 1;
 	}
 	if (ok) {
-		snprintf(m.system, sizeof m.system, "%s", req->sys->folder);
+		snprintf(m.system, sizeof m.system, "%s", req->sys->key);
 		snprintf(m.rom, sizeof m.rom, "%s", req->rom);
 		snprintf(m.core, sizeof m.core, "%s", core);
 		snprintf(m.why, sizeof m.why, "%s", !strcmp(g_poweroff_reason, "hold") ? "hold" : "autooff");
@@ -2380,7 +2374,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 		if (screen > 0) snprintf(e.frame, sizeof e.frame, "%s", g_sw_frame);
 		else unlink(path);
 		snprintf(e.rom, sizeof e.rom, "%s", req->rom);
-		snprintf(e.system, sizeof e.system, "%s", req->sys->folder);
+		snprintf(e.system, sizeof e.system, "%s", req->sys->key);
 		e.standalone = ok && g_game_sa; /* its state is standalone PPSSPP's: A resumes it there */
 		e.no_states = !strncmp(text, "unsupported ", 12);
 		if (pp_exts_sets(req->sys->exts)) snprintf(e.title, sizeof e.title, "%s", req->title);
@@ -2659,18 +2653,30 @@ static int gc_take(void)
 	g_gc.busy = 0;
 	g_gc.look = 1; /* what has happened meanwhile */
 	if (d.job == CARD_JOB_PARK && d.rc != 0) gc_loud(); /* in use somewhere: it stays as it is */
-	if (d.job != CARD_JOB_SETTLE) return 0;
+	if (d.job != CARD_JOB_SETTLE && d.job != CARD_JOB_RENAME) return 0;
 	if (d.news.change == GC_C_CARD) {
 		g_gc.changes++;
 		pp_scr_end_now(); /* one held through a sleep */
 	}
 	if (d.news.change != GC_C_NONE) {
-		pp_ui_card_changed(d.news.change == GC_C_CARD, d.systems);
+		pp_ui_card_changed(d.news.change == GC_C_CARD, &d.roms);
 		pp_portmaster_check();
 		if (pp_psp_sa_available()) pp_worker_hotkeys(0, pp_psp_sa_right_stick()); /* as at the start: its PPSSPP file */
 	}
 	gc_loud();
 	gc_notice(d.news.notice);
+	return 1;
+}
+
+/* The one-time rename (names_rename.h), as a card's change: with nothing else using the folders, and no list on show that
+ * would be read again. */
+static int rename_tick(void)
+{
+	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active() ||
+	    gc_quiet(0) != 0)
+		return 0;
+	pp_startup.card_held = 0;
+	gc_job(CARD_JOB_RENAME);
 	return 1;
 }
 
@@ -2686,7 +2692,7 @@ static int gc_tick(void)
 	const int writing = pp_fsc_writing() || pp_xsc_active() || pp_scr_active();
 	if (g_gc.written && !writing && pp_gc_in_use()) pp_worker_sync_games();
 	g_gc.written = writing;
-	if (!g_gc.look) return dirty;
+	if (!g_gc.look) return rename_tick() || dirty;
 	struct pp_gc_slot s;
 	pp_gc_slot(&s);
 	const enum pp_gc_do what = pp_gc_next(&s, 0, pp_fsc_busy() || pp_xsc_active() || pp_usc_busy());
@@ -3050,7 +3056,7 @@ static void quick_leave(pid_t pid, uint64_t *kill_at, const struct pp_launch_req
 	}
 	if (g_sw_exit) pp_sw_exit_start();
 	else redraw(); /* no room for it: the Starting screen at once */
-	pp_log_event("quick_switch", "from=%s to=%s resume=%d", g_game_req->sys->folder, l->req.sys->folder, !l->why);
+	pp_log_event("quick_switch", "from=%s to=%s resume=%d", g_game_req->sys->key, l->req.sys->key, !l->why);
 }
 
 /* Quit game's keys on the view: the paused game saves and quits as from the game itself, under the view, which stays
@@ -3063,7 +3069,7 @@ static void quick_quit(pid_t pid, uint64_t *kill_at)
 	pp_ui_switcher_quit();
 	g_quick.view = QV_LEAVE;
 	quick_end_game(pid, kill_at);
-	pp_log_event("quick_quit", "system=%s", g_game_req->sys->folder);
+	pp_log_event("quick_quit", "system=%s", g_game_req->sys->key);
 }
 
 /* The next game is off: its way in ends, and the menu's screen is the menu again. */
@@ -3263,7 +3269,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
 	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
 		char text[160];
-		pp_log_event("game_no_core", "system=%s core=%s", req->sys->folder, req->sys->core);
+		pp_log_event("game_no_core", "system=%s core=%s", req->sys->key, req->sys->core);
 		snprintf(text, sizeof text, T("No core for this system: %s"), req->sys->core);
 		if (!g_resume_launch) pp_ui_banner(text);
 		return;
@@ -3358,8 +3364,8 @@ static void run_game(const struct pp_launch_req *req)
 		else if (g_sw_resume)
 			snprintf(extra, sizeof extra, " switcher=1");
 		if (port) pp_log_event("port_launch", "script=%s", req->rom);
-		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s%s", req->sys->folder, req->rom, extra);
-		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->folder, core, req->rom, extra);
+		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s%s", req->sys->key, req->rom, extra);
+		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->key, core, req->rom, extra);
 	}
 	else pp_log_event("ra_menu_launch", "saved=%d", atomic_load(&pp_startup.ra_saved));
 	if (pp_chip->sleep_tests) {
@@ -3419,7 +3425,7 @@ static void run_game(const struct pp_launch_req *req)
 	g_pad_shared = 0; /* write_runtime_cfg says (a port or a standalone game: never) */
 	if (!port) pp_chv_game_prepare(req ? req->sys : NULL, sa);
 	game_keys_look(req ? req->sys : NULL);
-	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req ? req->sys : NULL);
+	const char *runtime_cfg = own ? NULL : write_runtime_cfg(req);
 	if (pp_display_is_kms(g_display)) {
 		if (pp_display_release_for_game(g_display) < 0) pp_log("drop master: %s", strerror(errno));
 	} else {
@@ -3795,7 +3801,7 @@ static void switch_relaunch(const struct pp_launch_req *req, int fresh)
 	g_load_sa = g_game_sa; /* in the emulator it ran in: standalone PPSSPP's state resumes there (psp_sa_wanted) */
 	if (fresh) g_resume_load[0] = 0;
 	else snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
-	pp_log_event("game_relaunch", "system=%s to=%s%s", again.sys->folder, g_tv ? "tv" : "panel", fresh ? " fresh=1" : "");
+	pp_log_event("game_relaunch", "system=%s to=%s%s", again.sys->key, g_tv ? "tv" : "panel", fresh ? " fresh=1" : "");
 	g_switch_launch = fresh ? 2 : 1;
 	int resumed = g_resume_launch; /* a resume boot's game moved to the TV: this launch is a switch's, not that boot's */
 	g_resume_launch = 0;
@@ -4927,7 +4933,7 @@ static void reset_retroarch(void)
 	             : T("Failed to remove some files. See PaperPlane/logs."));
 }
 
-/* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/PORTS
+/* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/ports
  * while the menu shows that it is installing. Keys do nothing meanwhile but a Power hold, which stops
  * it (SIGTERM to its group, SIGKILL after KILL_AFTER_MS), as in a game; PaperPlane's own stop does
  * the same. Then the result in the banner, and Ports in the list once it has its first script. */
@@ -5010,7 +5016,7 @@ static void launch_from_state(const struct pp_launch_req *req, const char *state
 	g_sw_resume = 0;
 	g_sw_pic = NULL;
 	if (failed && !g_got_term && !g_poweroff_after_game) {
-		pp_log_event(failed_event, "system=%s", req->sys->folder);
+		pp_log_event(failed_event, "system=%s", req->sys->key);
 		g_fresh_start = 1;
 		run_game(req);
 		g_fresh_start = 0;
@@ -5021,7 +5027,7 @@ static void launch_from_state(const struct pp_launch_req *req, const char *state
 static const char *newer_save(const struct pp_launch_req *req, const char *state, const struct pp_save_note *note)
 {
 	const char *why = pp_sn_newer(note, pp_games_root(), req->sys, req->rom, state);
-	if (why) pp_log_event("exit_state_skipped", "system=%s why=%s", req->sys->folder, why);
+	if (why) pp_log_event("exit_state_skipped", "system=%s why=%s", req->sys->key, why);
 	return why;
 }
 
@@ -5063,7 +5069,7 @@ static void list_launch(const struct pp_launch_req *req)
 		g_fresh_start = 0;
 		return;
 	}
-	pp_log_event("list_resume", "system=%s emulator=%s", req->sys->folder, sa ? "standalone" : "retroarch");
+	pp_log_event("list_resume", "system=%s emulator=%s", req->sys->key, sa ? "standalone" : "retroarch");
 	launch_from_state(req, state, sa, "list_resume_failed");
 }
 
@@ -5097,7 +5103,7 @@ static int switcher_pick(struct sw_launch *l, const struct pp_launch_req *req, i
 
 static void switcher_start(struct sw_launch *l)
 {
-	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", l->req.sys->folder, !l->why, l->why ? " why=" : "", l->why ? l->why : "");
+	pp_log_event("switcher_launch", "system=%s resume=%d%s%s", l->req.sys->key, !l->why, l->why ? " why=" : "", l->why ? l->why : "");
 	if (!l->why) {
 		g_sw_resume = 1;
 		g_sw_pic = l->pic.px ? &l->pic : NULL;
@@ -5221,6 +5227,7 @@ static void handle_press(enum pp_btn b, int repeat)
 	const int on_the_card = act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH || act == ACT_RA_MENU || act == ACT_PM_INSTALL ||
 	                        act == ACT_SW_RESUME || act == ACT_SW_RESTART;
 	if (on_the_card && atomic_load(&pp_startup.systems_queued) && !gc_ready()) return;
+	if (act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH) pp_path_follow(pp_games_root(), req.rom, sizeof req.rom); /* renamed while the key waited */
 	if (act == ACT_LAUNCH) list_launch(&req);
 	else if (act == ACT_LAUNCH_FRESH) {
 		g_fresh_start = 1;
@@ -5251,6 +5258,7 @@ static void saver_key(enum pp_btn b)
 	pp_log_event("screensaver_end", "why=key launch=%d", launch);
 	if (!launch) return;
 	if (!gc_ready()) return;
+	pp_path_follow(pp_games_root(), req.rom, sizeof req.rom);
 	pp_ui_switcher_close();
 	button_sound(b, 0, ACT_LAUNCH, 0, 0, 0, 0);
 	list_launch(&req);

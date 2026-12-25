@@ -99,7 +99,8 @@ static int item_cmp(const void *pa, const void *pb)
 	const struct pp_item *a = pa, *b = pb;
 	if (a->is_dir != b->is_dir) return a->is_dir ? -1 : 1;
 	if (a->place != b->place) return a->place < b->place ? -1 : 1;
-	return pp_name_cmp(t_pool + a->off, t_pool + b->off);
+	const int c = pp_name_cmp(t_pool + a->off, t_pool + b->off);
+	return c ? c : (int)a->src - (int)b->src;
 }
 
 static int entry_is_dir(DIR *d, const struct dirent *e)
@@ -111,76 +112,110 @@ static int entry_is_dir(DIR *d, const struct dirent *e)
 	return S_ISDIR(st.st_mode);
 }
 
-int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
-                atomic_uint *progress, void (*pause_check)(void))
+/* A list as it grows. */
+struct growing {
+	struct pp_listing l;
+	size_t item_cap, pool_cap, pool_used;
+	unsigned seen;
+};
+
+/* One folder more. 0, or -1 with errno set: ENOMEM, or why it cannot be read. */
+static int add_dir(struct growing *g, const char *path, int src, const char *const *exts, atomic_uint *progress,
+                   void (*pause_check)(void))
 {
-	struct pp_listing l = { NULL, 0, NULL, 0, 0 };
-	size_t item_cap = 256, pool_cap = 16384, pool_used = 0;
+	struct pp_listing *l = &g->l;
 	DIR *d = opendir(path);
 	if (!d) return -1;
-	l.items = malloc(item_cap * sizeof *l.items);
-	l.pool = malloc(pool_cap);
-	if (!l.items || !l.pool) goto oom;
-
 	struct dirent *e;
-	unsigned seen = 0;
 	int ports = exts && exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS);
 	int sets = pp_exts_sets(exts) && pp_set_names();
 	while ((e = readdir(d))) {
-		if ((++seen & 0xFF) == 0 && pause_check) pause_check();
+		if ((++g->seen & 0xFF) == 0 && pause_check) pause_check();
 		int is_dir = entry_is_dir(d, e);
 		if (is_dir) { /* no extra read: it is in this stream */
-			unsigned kind = pp_media_dir_kind(e->d_name);
-			l.media_dirs |= kind;
-			if (ports && pp_name_visible(e->d_name, 1, NULL)) l.media_dirs |= MD_PORT_DIRS; /* a folder other lists show */
+			l->src_media[src] |= (unsigned char)pp_media_dir_kind(e->d_name);
+			if (ports && pp_name_visible(e->d_name, 1, NULL)) l->src_media[src] |= MD_PORT_DIRS; /* a folder other lists show */
 		}
-		if (!is_dir && (e->d_name[0] | 0x20) == 'g' && !strcasecmp(e->d_name, "gamelist.xml")) l.gamelist = 1;
+		if (!is_dir && (e->d_name[0] | 0x20) == 'g' && !strcasecmp(e->d_name, "gamelist.xml")) l->gamelist |= 1u << src;
 		if (!pp_name_visible(e->d_name, is_dir, exts)) continue;
-		if (l.count >= MAX_ITEMS) break;
+		if (l->count >= MAX_ITEMS) break;
 		size_t len = strlen(e->d_name), stem = is_dir ? len : pp_name_shown(e->d_name), named = 0;
 		uint32_t place = 0;
 		const char *name = sets && !is_dir ? pp_set_name(e->d_name, stem, &named, &place) : NULL;
 		if (sets && !is_dir && !name) continue;
-		if (l.count == item_cap) {
-			item_cap *= 2;
-			void *n = realloc(l.items, item_cap * sizeof *l.items);
+		if (l->count == g->item_cap) {
+			g->item_cap = g->item_cap ? g->item_cap * 2 : 256;
+			void *n = realloc(l->items, g->item_cap * sizeof *l->items);
 			if (!n) goto oom;
-			l.items = n;
+			l->items = n;
 		}
 		const size_t need = len + 1 + (name ? named + 1 : 0);
-		if (pool_used + need > pool_cap) {
-			while (pool_used + need > pool_cap) pool_cap *= 2;
-			void *n = realloc(l.pool, pool_cap);
+		if (g->pool_used + need > g->pool_cap) {
+			if (!g->pool_cap) g->pool_cap = 16384;
+			while (g->pool_used + need > g->pool_cap) g->pool_cap *= 2;
+			void *n = realloc(l->pool, g->pool_cap);
 			if (!n) goto oom;
-			l.pool = n;
+			l->pool = n;
 		}
-		memcpy(l.pool + pool_used, e->d_name, len + 1);
-		struct pp_item *it = &l.items[l.count++];
-		it->off = it->name = (uint32_t)pool_used;
+		memcpy(l->pool + g->pool_used, e->d_name, len + 1);
+		struct pp_item *it = &l->items[l->count++];
+		it->off = it->name = (uint32_t)g->pool_used;
 		it->is_dir = (uint32_t)is_dir;
-		it->stem = it->shown = (uint32_t)stem;
+		it->src = (uint32_t)src & 15u;
+		it->stem = (uint32_t)stem & 0x7FFFFFFu;
+		it->shown = (uint32_t)stem;
 		it->place = place;
 		if (name) {
-			it->name = (uint32_t)(pool_used + len + 1);
+			it->name = (uint32_t)(g->pool_used + len + 1);
 			it->shown = (uint32_t)named;
-			memcpy(l.pool + it->name, name, named);
-			l.pool[it->name + named] = 0;
+			memcpy(l->pool + it->name, name, named);
+			l->pool[it->name + named] = 0;
 		}
-		pool_used += need;
-		if (progress && (l.count & 0xFF) == 0) atomic_store(progress, (unsigned)l.count);
+		g->pool_used += need;
+		if (progress && (l->count & 0xFF) == 0) atomic_store(progress, (unsigned)l->count);
 	}
 	closedir(d);
-	t_pool = l.pool;
-	qsort(l.items, l.count, sizeof *l.items, item_cmp);
-	if (progress) atomic_store(progress, (unsigned)l.count);
-	*out = l;
+	l->media_dirs |= l->src_media[src];
 	return 0;
 oom:
 	closedir(d);
-	free(l.items);
-	free(l.pool);
 	errno = ENOMEM;
 	return -1;
+}
+
+int pp_list_dirs(const char *const *paths, int n, const char *const *exts, struct pp_listing *out,
+                 atomic_uint *progress, void (*pause_check)(void))
+{
+	struct growing g;
+	int read = 0, err = ENOENT;
+	memset(&g, 0, sizeof g);
+	for (int i = 0; i < n && i < PP_LIST_DIRS; i++) {
+		if (add_dir(&g, paths[i], i, exts, progress, pause_check) == 0) {
+			read++;
+			continue;
+		}
+		if (!read || errno == ENOMEM) err = errno;
+		if (errno == ENOMEM) {
+			read = 0;
+			break;
+		}
+	}
+	if (!read) {
+		pp_listing_free(&g.l);
+		errno = err;
+		return -1;
+	}
+	t_pool = g.l.pool;
+	if (g.l.count) qsort(g.l.items, g.l.count, sizeof *g.l.items, item_cmp);
+	if (progress) atomic_store(progress, (unsigned)g.l.count);
+	*out = g.l;
+	return 0;
+}
+
+int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
+                atomic_uint *progress, void (*pause_check)(void))
+{
+	return pp_list_dirs(&path, 1, exts, out, progress, pause_check);
 }
 
 int pp_dir_has_visible(const char *path, const char *const *exts)

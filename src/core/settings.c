@@ -453,7 +453,7 @@ const struct pp_system *pp_focus_system(const struct pp_settings *s)
 {
 	if (!s->focus[0]) return NULL;
 	for (int i = 0; i < pp_system_count; i++)
-		if (!strcasecmp(pp_systems[i].folder, s->focus)) return &pp_systems[i];
+		if (!strcasecmp(pp_systems[i].key, s->focus)) return &pp_systems[i];
 	return NULL;
 }
 
@@ -655,7 +655,7 @@ void pp_setting_choose(struct pp_settings *s, enum pp_setting_id id, int i)
 	if (steps) *v = steps[i];
 	else if ((v = word_of(s, id, &n, &first))) *v = first + i;
 	else if (id == SET_GAME_LIST) s->game_list = i;
-	else if (id == SET_FOCUS) pp_settings_set_focus(s, i ? pp_systems[i - 1].folder : "");
+	else if (id == SET_FOCUS) pp_settings_set_focus(s, i ? pp_systems[i - 1].key : "");
 	else if (id == SET_THEME) pp_settings_set_theme(s, pp_theme_at(i));
 }
 

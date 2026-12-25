@@ -53,6 +53,9 @@ int pp_sn_fill(struct pp_save_note *n, const char *root, const struct pp_system 
 const char *pp_sn_newer(const struct pp_save_note *n, const char *root, const struct pp_system *sys, const char *rom,
                         const char *state);
 
+/* The time of rom's newest save in dir, one of its system's save folders, or -1: none there. */
+long long pp_sn_newest(const char *dir, const struct pp_system *sys, const char *rom);
+
 /* The note's key=value lines ("" for none): the length, or -1 when they do not fit. */
 int pp_sn_format(const struct pp_save_note *n, char *out, size_t len);
 /* One line into the note: 1 when the key is a note's. A bad value leaves no note. */

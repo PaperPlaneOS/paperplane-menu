@@ -382,6 +382,18 @@
    ]
   },
   {
+   "name": "test_names_rename",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_names_rename.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 180
+  },
+  {
    "name": "test_ports",
    "argv": [
     "python3",

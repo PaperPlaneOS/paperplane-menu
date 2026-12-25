@@ -29,7 +29,7 @@
 /* One marker: key=value lines. */
 struct pp_resume {
 	int version;          /* 1 */
-	char system[32];      /* the system's folder under Roms/ (systems.h) */
+	char system[32];      /* the system's key (systems.h) */
 	char rom[4096];       /* the game's path, as launched (pp_launch_req) */
 	long long rom_size, rom_mtime;
 	char core[700];       /* the core's path, as find_core gave it */

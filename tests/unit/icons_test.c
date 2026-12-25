@@ -9,9 +9,9 @@
 void test_icons(void)
 {
 	for (int i = 0; i < pp_system_count; i++) {
-		const uint8_t *a = pp_icon_get(pp_systems[i].folder);
+		const uint8_t *a = pp_icon_get(pp_systems[i].key);
 		CHECK(a != NULL);
-		if (!a) { fprintf(stderr, "no icon for %s\n", pp_systems[i].folder); continue; }
+		if (!a) { fprintf(stderr, "no icon for %s\n", pp_systems[i].key); continue; }
 		/* A real drawing: some full coverage, mostly empty, some edge pixels. */
 		int full = 0, none = 0, edge = 0;
 		for (int k = 0; k < PP_ICON_PX * PP_ICON_PX; k++) {
@@ -31,7 +31,7 @@ void test_icons(void)
 	/* Different systems, different pictures (no copy-paste slips). */
 	for (int i = 0; i < pp_system_count; i++)
 		for (int j = 0; j < i; j++)
-			CHECK(memcmp(pp_icon_get(pp_systems[i].folder), pp_icon_get(pp_systems[j].folder), PP_ICON_PX * PP_ICON_PX) != 0);
+			CHECK(memcmp(pp_icon_get(pp_systems[i].key), pp_icon_get(pp_systems[j].key), PP_ICON_PX * PP_ICON_PX) != 0);
 	CHECK(pp_icon_get("_settings") != NULL);
 	CHECK(pp_icon_get("NOSUCH") == NULL);
 	CHECK(pp_icon_get("") == NULL);
@@ -61,12 +61,12 @@ void test_icons(void)
 		CHECK(B > sizes[s - 1]);
 		unsigned before_set = pp_icon_decoded(&us);
 		for (int i = 0; i < pp_system_count; i++) {
-			const uint8_t *b = pp_icon_get_px(pp_systems[i].folder, B);
-			CHECK(b != NULL && b != pp_icon_get(pp_systems[i].folder));
+			const uint8_t *b = pp_icon_get_px(pp_systems[i].key, B);
+			CHECK(b != NULL && b != pp_icon_get(pp_systems[i].key));
 			if (!b) continue;
 			for (int k = 0; k < B; k++) CHECK_EQ(b[k] | b[(B - 1) * B + k] | b[k * B] | b[k * B + B - 1], 0);
 			long ink = 0, ink64 = 0;
-			const uint8_t *a64 = pp_icon_get(pp_systems[i].folder);
+			const uint8_t *a64 = pp_icon_get(pp_systems[i].key);
 			for (int k = 0; k < B * B; k++) ink += b[k];
 			for (int k = 0; k < PP_ICON_PX * PP_ICON_PX; k++) ink64 += a64[k];
 			/* ink / B^2 against ink64 / 64^2, within 5 %. */

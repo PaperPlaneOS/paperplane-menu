@@ -39,7 +39,7 @@ $(error PLATFORM must be rk3326 (the A10 Mini V4 and the R36S) or h700)
 endif
 # testlog.c: the test boot's word, pp_testlog=1 (src/core/testlog.h), every platform; read after the first frame.
 # device_facts.c: the device's facts file (src/core/device_facts.h), every platform; read after the first frame.
-SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/blit.c src/core/blit_turn.c src/core/listing.c src/core/setnames.c src/core/worker.c src/core/systems.c src/core/log.c \
+SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/blit.c src/core/blit_turn.c src/core/listing.c src/core/folders.c src/core/setnames.c src/core/worker.c src/core/systems.c src/core/log.c \
   src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c src/core/lang.c
 # The media index, the clips, the button sounds (src/features/uisound.h) and the screensaver, linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
@@ -83,7 +83,7 @@ SRC_FILES = src/features/fileops.c src/features/files_screen.c
 # settings and written after a game that powers off: never before the first frame.
 SRC_RESUME = src/features/resume.c
 # A card with games in the second slot (src/features/gamescard.h): the worker looks for one after the settings are read.
-SRC_GAMESCARD = src/features/gamescard.c
+SRC_GAMESCARD = src/features/gamescard.c src/features/names_rename.c
 # Saves and states by system (src/features/saves_layout.h): each launch's folders and the options line a system keeps:
 # never before the first frame. The saves a state goes with (src/features/save_note.h), a PSP game's among them by its
 # disc's id (src/features/psp_disc.h).
@@ -114,13 +114,13 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/gamescard_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
-  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/save_note_test.c tests/unit/netapps_test.c \
+  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/folders_test.c tests/unit/save_note_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/setnames_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/logo_test.c tests/unit/themes_dir_test.c \
   tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/raproxy_test.c tests/unit/cheevos_test.c tests/unit/ppinfo_test.c tests/unit/preview_test.c tests/unit/turn_test.c
-SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/core/setnames.c src/features/media_index.c src/features/port_art.c \
+SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/core/folders.c src/core/setnames.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
-  src/features/port_mounts.c src/features/gamescard.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/features/netapps.c \
+  src/features/port_mounts.c src/features/gamescard.c src/features/names_rename.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/features/netapps.c \
   src/features/update.c src/core/chrome.c src/core/logo.c src/features/themes_dir.c src/features/themebg.c \
   src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c src/scrape/ss_sched.c src/scrape/ss_util.c src/raproxy/rap_text.c \
   src/features/helper.c src/features/scraper.c src/features/cheevos.c src/features/ppinfo.c src/features/preview.c src/core/blit_turn.c
@@ -197,7 +197,7 @@ gfx-check:
 gamescard-check:
 	mkdir -p out/gamescard-check
 	$(CC) -std=gnu11 -O1 $(WARN) $(INC) -DPP_FO_TEST_HOOKS -o out/gamescard-check/gamescard-check tests/gamescard_check.c \
-	  src/features/gamescard.c src/features/port_mounts.c src/features/resume.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/core/log.c src/core/systems.c $(CHIP_TABLES)
+	  src/features/gamescard.c src/features/port_mounts.c src/features/resume.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/core/log.c src/core/listing.c src/core/folders.c src/core/setnames.c src/features/names_rename.c src/core/systems.c $(CHIP_TABLES)
 	out/gamescard-check/gamescard-check
 
 # The real device sources on any arm64 Linux, through tests/device_shim.c (Linux 7.2's answers; modprobe is /bin/true).
@@ -304,8 +304,8 @@ themec-device:
 # build, with the sanitizers, a fixed stand-in key (tests/scrape/fake-key.env) and PP_SCRAPE_TEST (its server, CA,
 # curl and waits from the environment: never in a device build).
 SCRAPE_SRC = src/scrape/pp_scrape.c src/scrape/ss_json.c src/scrape/ss_ident.c src/scrape/ss_gamelist.c src/scrape/ss_game.c \
-  src/scrape/ss_http.c src/scrape/ss_sched.c src/scrape/ss_util.c src/core/listing.c src/core/setnames.c src/core/systems.c src/features/ppinfo.c
-SCRAPE_HDR = $(wildcard src/scrape/*.h) src/core/listing.h src/core/setnames.h src/core/systems.h src/core/pp.h src/core/version.h src/features/ppinfo.h
+  src/scrape/ss_http.c src/scrape/ss_sched.c src/scrape/ss_util.c src/core/listing.c src/core/folders.c src/core/setnames.c src/core/systems.c src/features/ppinfo.c
+SCRAPE_HDR = $(wildcard src/scrape/*.h) src/core/listing.h src/core/folders.h src/features/names_rename.h src/core/setnames.h src/core/systems.h src/core/pp.h src/core/version.h src/features/ppinfo.h
 SCRAPE_INC = -Isrc/scrape -Isrc/core -Isrc/chip/mainline -Isrc/features
 
 out/gen-test/ss_key.h: tests/scrape/fake-key.env scripts/ss_key.py

@@ -82,7 +82,7 @@ R36S_SCENES = {"boot", "no-card", "systems", "systems-all", "grid", "games", "la
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_previews  # noqa: E402  the theme picker's previews
-from systems_list import system_cores  # noqa: E402  the cores of the systems (src/core/systems.c)
+from systems_list import system_cores, folder_of  # noqa: E402  the cores of the systems (src/core/systems.c)
 sys.path.insert(0, HERE)
 import tourlib as tl  # noqa: E402  the card, the scenes' running and the frames (tests/tourlib.py)
 from tourlib import (FAKE_TIME, FILE_TIME, HOLD_POWER, HOTKEY_ROWS, LONG_SSID, ON_REQUEST, OPEN, PLATFORMS, SCAN,
@@ -166,7 +166,7 @@ def artbook_card(c, theme="art-book-next"):
     an empty one: the count is the games, not the folders."""
     all_systems(c)
     c.games_in("GBA", "Game2.gba", "Hacks/Game3.gba")
-    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty"), exist_ok=True)
+    os.makedirs(os.path.join(c.games, "Roms", "gba", "Empty"), exist_ok=True)
     c.settings(f"theme={theme}\n")
 
 
@@ -512,7 +512,7 @@ def shelf_card(c, theme="shelf-test", covers=True, extra=""):
     for system, (games, art) in SHELF_GAMES.items():
         c.games_in(system, *games)
         for i, aw, ah in art:
-            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+            write(os.path.join(c.games, "Roms", folder_of(system), "boxart", os.path.splitext(games[i])[0] + ".png"),
                   cover_png(aw, ah, i + len(system)))
     c.games_in("GBA", "Hacks/Fire Red Omega.gba")
     if not covers:
@@ -643,13 +643,13 @@ def cart_card(c, covers=True):
     for system, (games, art) in SHELF_GAMES.items():
         c.games_in(system, *games)
         for i, aw, ah in art:
-            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+            write(os.path.join(c.games, "Roms", folder_of(system), "boxart", os.path.splitext(games[i])[0] + ".png"),
                   cover_png(aw, ah, i + len(system)))
     for system, i, lw, lh, ring in CART_LABELS:
         game = SHELF_GAMES[system][0][i]
-        write(os.path.join(c.games, "Roms", system, "labels", os.path.splitext(game)[0] + ".png"), label_png(lw, lh, i + 3, ring))
+        write(os.path.join(c.games, "Roms", folder_of(system), "labels", os.path.splitext(game)[0] + ".png"), label_png(lw, lh, i + 3, ring))
     # N64's one game: a label scan of the usual N64 shape (165x190), cut to the label's arched shape by the frame's mask.
-    write(os.path.join(c.games, "Roms", "N64", "labels", "Game.png"), label_png(165, 190, 5))
+    write(os.path.join(c.games, "Roms", "n64", "labels", "Game.png"), label_png(165, 190, 5))
     if not covers:
         c.env["PP_COVERS_HOLD"] = "1"
     if os.environ.get("PP_TOUR_LOGS"):
@@ -778,7 +778,7 @@ def flip_sheet_card(c):
         for i, g in enumerate(FLIP_SHEET_GAMES):
             c.games_in(system, f"{g}.{c.systems[system]}")
             if i % 2:
-                write(os.path.join(c.games, "Roms", system, "boxart", g + ".png"), cover_png(240, 240, i + k))
+                write(os.path.join(c.games, "Roms", folder_of(system), "boxart", g + ".png"), cover_png(240, 240, i + k))
     for g in FLIP_SHEET_GAMES[:7]:
         c.games_in("SNES", f"Folders/{g}/Game.sfc")
 
@@ -807,7 +807,7 @@ def flip_turn_scene(system, freeze):
         for i, g in enumerate(FLIP_SHEET_GAMES):
             c.games_in(system, f"{g}.{c.systems[system]}")
             if i % 2:
-                write(os.path.join(c.games, "Roms", system, "boxart", g + ".png"), cover_png(240, 240, i))
+                write(os.path.join(c.games, "Roms", folder_of(system), "boxart", g + ".png"), cover_png(240, 240, i))
         c.env["PP_ABN_FREEZE"] = freeze
         # Four games on, back to the home and in again (the list opens there at rest), then one move.
         return (THEME_OPEN + "press A\nwait\nwaitshelf\n" + "press RIGHT\n" * 4 + "waitshelf\npress B\nwaittheme\n"
@@ -830,7 +830,7 @@ def cabinet_card(c, game_list, alone=False):
     for i, g in enumerate(games):
         w, h = (240, 320) if i == 4 else (320, 240)
         if i != 3:
-            write(os.path.join(c.games, "Roms", "ARCADE", "boxart" if i == 2 else "screenshots", g + ".png"), cover_png(w, h, i))
+            write(os.path.join(c.games, "Roms", "arcade", "boxart" if i == 2 else "screenshots", g + ".png"), cover_png(w, h, i))
     c.settings(f"theme=cart\ngame_list={game_list}\n")
     if os.environ.get("PP_TOUR_LOGS"):
         c.env["pp_testlog"] = "1"
@@ -1032,7 +1032,7 @@ def bgsys_card(c, theme="bgsys-row", tid=None, home=None, more=""):
     for system, (games, art) in SHELF_GAMES.items():
         c.games_in(system, *games)
         for i, aw, ah in art:
-            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+            write(os.path.join(c.games, "Roms", folder_of(system), "boxart", os.path.splitext(games[i])[0] + ".png"),
                   cover_png(aw, ah, i + len(system)))
     if os.environ.get("PP_TOUR_LOGS"):
         c.env["pp_testlog"] = "1"
@@ -1139,7 +1139,7 @@ def kit_card(c, folder, tid):
     for system, (games, art) in SHELF_GAMES.items():
         c.games_in(system, *games)
         for i, aw, ah in art:
-            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+            write(os.path.join(c.games, "Roms", folder_of(system), "boxart", os.path.splitext(games[i])[0] + ".png"),
                   cover_png(aw, ah, i + len(system)))
     if os.environ.get("PP_TOUR_LOGS"):
         c.env["pp_testlog"] = "1"
@@ -1152,7 +1152,7 @@ def _kit_starter(c):
     help), Game Boy Color (the _default icon, the plain picture), Game Boy Advance's game list (List + preview, the
     first game's stars in the accent and its synopsis in the dimmer text)."""
     kit_card(c, "starter", "starter")
-    write(os.path.join(c.games, "Roms", "GBA", "gamelist.xml"),
+    write(os.path.join(c.games, "Roms", "gba", "gamelist.xml"),
           "<gameList><game><path>./Advance Wars.gba</path><rating>0.7</rating><desc>%s</desc></game></gameList>\n"
           % SHORT_SYNOPSIS)
     return (THEME_OPEN + "snap gba\npress RIGHT\nwaittheme\nsnap gbc\npress LEFT\nwaittheme\npress A\nwait\nwaittheme\n"
@@ -1238,10 +1238,10 @@ def pixel_shelf_card(c, covers=True):
     for system, (games, art) in PIXEL_SHELF.items():
         c.games_in(system, *games)
         for i, aw, ah in art:
-            write(os.path.join(c.games, "Roms", system, "boxart", os.path.splitext(games[i])[0] + ".png"),
+            write(os.path.join(c.games, "Roms", folder_of(system), "boxart", os.path.splitext(games[i])[0] + ".png"),
                   cover_png(aw, ah, i + len(system)))
     c.games_in("GBA", "Hacks/Fire Red Omega.gba")
-    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty"), exist_ok=True)
+    os.makedirs(os.path.join(c.games, "Roms", "gba", "Empty"), exist_ok=True)
     if not covers:
         c.env["PP_COVERS_HOLD"] = "1"
     if os.environ.get("PP_TOUR_LOGS"):
@@ -1410,7 +1410,7 @@ def _games(c):
     c.games_in("GBA", "Hacks/Pokemon Gaia (Hack).gba", "Hacks/Fire Red Omega.gba",
                "Hacks/Deep/A Folder Name Far Too Long For The Title Bar To Hold (Translations, 2026)/"
                "A Rather Long File Name For A Nested Game Title (Rev 2).gba")
-    os.makedirs(os.path.join(c.games, "Roms", "GBA", "Empty Folder"))
+    os.makedirs(os.path.join(c.games, "Roms", "gba", "Empty Folder"))
     # Rows: Empty Folder/, Hacks/, Advance Wars, Cafe, Final Fantasy, Game, Golden Sun, Legend of Zelda,
     # Mario & Luigi, Metroid 1-6, pokemon emerald, Zone of the Enders: 17, more than a page on both.
     c.games_in("GBA", *[f"Metroid {i}.gba" for i in range(1, 7)])
@@ -1439,7 +1439,7 @@ def _games_many(c):
 def _games_unreadable(c):
     few_systems(c)
     c.games_in("GBA", "Locked/Game.gba")
-    c.unreadable = os.path.join(c.games, "Roms", "GBA", "Locked")
+    c.unreadable = os.path.join(c.games, "Roms", "gba", "Locked")
     return OPEN + "press A\nwait\npress A\nwait\nsnap cannot-open\nquit\n"
 
 
@@ -1459,7 +1459,7 @@ def resume_card(c, system, rom, picture=None):
     folder = os.path.join(c.games, "PaperPlane", "resume")
     write(os.path.join(folder, "game.state"), "a resume state")
     core = os.path.join(c.cores, system_cores()[system])
-    marker = {"version": 1, "system": system, "rom": os.path.join(c.games, "Roms", system, rom), "rom_size": 0,
+    marker = {"version": 1, "system": system, "rom": os.path.join(c.games, "Roms", folder_of(system), rom), "rom_size": 0,
               "rom_mtime": FILE_TIME, "core": core, "core_size": 0, "core_id": f"mtime:{int(os.stat(core).st_mtime)}",
               "state": "game.state", "state_size": 14, "why": "hold", "saved_at": FILE_TIME}
     write(os.path.join(folder, "resume.txt"), "".join(f"{k}={v}\n" for k, v in marker.items()))
@@ -1528,7 +1528,7 @@ def recent_card(c, games):
     text = "version=1\n"
     for i, (system, rom, frame) in enumerate(games):
         c.games_in(system, rom)
-        path = os.path.join(c.games, "Roms", system, rom)
+        path = os.path.join(c.games, "Roms", folder_of(system), rom)
         stem = os.path.splitext(rom)[0]
         state = os.path.join(c.games, "States", system, stem + ".state.auto")
         write(state, "a state")
@@ -2964,7 +2964,7 @@ def _files_empty_dir(c):
 
 def media_card(c):
     few_systems(c, gba=False)
-    gba = os.path.join(c.games, "Roms", "GBA")
+    gba = os.path.join(c.games, "Roms", "gba")
     names = ["Advance Wars", "Golden Sun", "Kirby", "Metroid", "Pokemon Emerald", "Wario Land",
              "Zelda - The Minish Cap (USA, Europe) (Virtual Console) (Rev 1)"]
     for n in names:
@@ -3011,11 +3011,11 @@ CJK_SYNOPSIS = ("《塞尔达传说：缩小帽》是任天堂与卡普空合作
 
 
 def preview_card(c):
-    """A system with a gamelist (Roms/GBA/gamelist.xml): a game with box art, a year, five stars' half steps and a long
+    """A system with a gamelist (Roms/gba/gamelist.xml): a game with box art, a year, five stars' half steps and a long
     synopsis; one with a rating only; one with a year only; one with a short synopsis, a year and half a star; one
     with nothing at all; one with a year and a synopsis, in Chinese; a folder."""
     few_systems(c, gba=False)
-    gba = os.path.join(c.games, "Roms", "GBA")
+    gba = os.path.join(c.games, "Roms", "gba")
     for n in ("Advance Wars", "Golden Sun", "Kirby", "Metroid Fusion", "No Data", "Zelda - The Minish Cap"):
         write(os.path.join(gba, n + ".gba"), b"")
     write(os.path.join(gba, "Hacks", "Fire Red Omega.gba"), b"")
@@ -3076,7 +3076,7 @@ def _screensaver(c):
     the bottom, after Screensaver delay (5 s, at 100 ms a second); a key other than A closes it, back on the screen
     it covered as it was."""
     few_systems(c, gba=False)
-    gba = os.path.join(c.games, "Roms", "GBA")
+    gba = os.path.join(c.games, "Roms", "gba")
     write(os.path.join(gba, "Golden Sun.gba"), b"")
     os.makedirs(os.path.join(gba, "video"))
     shutil.copy(c.media("clip-green.mp4"), os.path.join(gba, "video", "Golden Sun.mp4"))
@@ -3089,7 +3089,7 @@ def _screensaver(c):
 @scene("media-video-only")
 def _media_video_only(c):
     few_systems(c, gba=False)
-    gba = os.path.join(c.games, "Roms", "GBA")
+    gba = os.path.join(c.games, "Roms", "gba")
     for n in ("Advance Wars", "Golden Sun"):
         write(os.path.join(gba, n + ".gba"), b"")
     os.makedirs(os.path.join(gba, "video"))
@@ -3101,7 +3101,7 @@ def _media_video_only(c):
 @scene("media-ports")
 def _media_ports(c):
     """Ports: each script's picture from its port's folder (src/features/port_art.h), the user's box art first."""
-    ports = os.path.join(c.games, "Roms", "PORTS")
+    ports = os.path.join(c.games, "Roms", "ports")
     for n in ("Cover Port", "Mine", "No Picture", "Shot Port"):
         write(os.path.join(ports, n + ".sh"), "#!/bin/bash\n")
 

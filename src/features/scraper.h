@@ -36,8 +36,8 @@ struct pp_scr_settings {
 	int tick[SCR_T_COUNT]; /* default: box art, label, rating and synopsis on; screenshot and video off */
 	int overwrite;         /* default off */
 	int region;            /* enum pp_scr_region, default Auto */
-	int all;               /* every system with games (the default), else the folders in systems */
-	char systems[PP_SCR_SYSTEMS_MAX]; /* comma-separated Roms folders */
+	int all;               /* every system with games (the default), else those in systems */
+	char systems[PP_SCR_SYSTEMS_MAX]; /* comma-separated systems' keys */
 };
 void pp_scr_settings_default(struct pp_scr_settings *s);
 /* Pure (unit tests): the file's text into s (defaults for what it lacks), and s as the file's text. */
@@ -45,7 +45,7 @@ void pp_scr_settings_parse(const char *text, struct pp_scr_settings *s);
 int pp_scr_settings_format(const struct pp_scr_settings *s, char *out, size_t cap);
 void pp_scr_settings_read(struct pp_scr_settings *s);
 int pp_scr_settings_write(const struct pp_scr_settings *s);
-/* Whether a folder is among the chosen (all: always). */
+/* Whether a system (its key) is among the chosen (all: always). */
 int pp_scr_system_chosen(const struct pp_scr_settings *s, const char *folder);
 void pp_scr_system_set(struct pp_scr_settings *s, const char *folder, int on);
 
@@ -69,11 +69,11 @@ struct pp_scr_state {
 	int run;            /* enum pp_scr_run; NONE without a state file */
 	char reason[16];    /* why it waits or stopped: wifi, noconn, clock, busy, down, daily, unavailable, update, login,
 	                       full, noaccount, nokey; "battery" while the menu holds it for the battery */
-	char system[16];    /* the Roms folder of the game under way */
+	char system[16];    /* the key of the system under way */
 	int done, total, found, notfound, failed, skipped;
 	long long today, max; /* the account's requests today and its daily limit, -1 when not known */
 	int gen;            /* goes up with every picture or clip written */
-	char changed[200];  /* the folders with new pictures or clips, comma-separated */
+	char changed[200];  /* the keys of the systems with new pictures or clips, comma-separated */
 };
 /* Pure (unit tests): the state file's text. */
 void pp_scr_parse_state(const char *text, struct pp_scr_state *out);

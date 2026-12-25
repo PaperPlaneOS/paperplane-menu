@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "covers.h"
+#include "folders.h"
 #include "media.h"
 #include "ppc.h"
 #include "shelfv.h"
@@ -1190,12 +1191,15 @@ static void enforce_limit(const char *in_use, const char *open_sys)
 	}
 }
 
-/* Files' change below Roms: rel is "<SYS>/<path>". The game's .ppc (for a picture in boxart/, .media/, labels/ or
+/* Files' change below Roms: rel is "<folder>/<path>". The game's .ppc (for a picture in boxart/, .media/, labels/ or
  * screenshots/, its game's), or a folder's, in every size folder. */
 static void forget_now(const char *rel)
 {
 	char game[PP_MEDIA_PATH], root[PP_MEDIA_PATH], path[PP_MEDIA_PATH * 2];
-	snprintf(game, sizeof game, "%s", rel);
+	const size_t n = strcspn(rel, "/");
+	const struct pp_system *of = pp_folder_system(rel, n);
+	if (!of) return;
+	snprintf(game, sizeof game, "%s/%s", of->key, pp_folder_ours(of, rel, n) ? rel + n + (rel[n] == '/') : rel);
 	char *media = strstr(game, "/boxart/");
 	if (!media) media = strstr(game, "/.media/");
 	if (!media) media = strstr(game, "/labels/");

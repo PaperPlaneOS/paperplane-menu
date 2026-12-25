@@ -163,9 +163,9 @@ class TestFolder(unittest.TestCase):
         self.assertEqual({k: s["source"][k]["commit"][:7] for k in ("parallel_n64", "flycastvl", "ppsspp")},
                          {"parallel_n64": "7c5fcd0", "flycastvl": "4a913e0", "ppsspp": "ad7d299"})
         dirs = s["game_partition_dirs"]
-        self.assertEqual(dirs[dirs.index("Roms/SNES") + 1], "Roms/N64")
-        self.assertEqual(dirs[dirs.index("Roms/32X") + 1], "Roms/DC")
-        self.assertEqual(dirs[dirs.index("Roms/PS") + 1], "Roms/PSP")
+        self.assertEqual(dirs[dirs.index("Roms/snes") + 1], "Roms/n64")
+        self.assertEqual(dirs[dirs.index("Roms/sega32x") + 1], "Roms/dreamcast")
+        self.assertEqual(dirs[dirs.index("Roms/psx") + 1], "Roms/psp")
         self.assertIn("pp-media", s["licence"])
         self.assertEqual(sorted(tree_hashes(os.path.join(FOLDER, "overlay"))),
                          ["etc/asound.conf"] + sorted("frontend/paperplane/autoconfig/" + p for p in AUTOCONFIG) +
@@ -179,7 +179,7 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(overlay["frontend/paperplane/ports-bin/ln"][1], 0o755)  # first on a port's PATH (ports.c)
         # Ports (src/features/ports.h): PaperPlane stages PortMaster's userland; the Ports folder is on GAMES, last of Roms.
         self.assertIs(s["ports"], True)
-        self.assertEqual(dirs[dirs.index("Roms/PICO8") + 1], "Roms/PORTS")
+        self.assertEqual(dirs[dirs.index("Roms/pico8") + 1], "Roms/ports")
         self.assertEqual(sorted(os.listdir(FOLDER)), ["frontend.json", "games-readme.txt", "overlay", "release"])
         zpath = os.path.join(FOLDER, s["release"]["cache_path"])
         with open(zpath, "rb") as fh:
@@ -939,7 +939,7 @@ class TestTemplates(unittest.TestCase):
     def test_the_rk3326_readme_has_the_ports_lines(self):
         """The RK3326's README has the H700's Ports lines (Ports on every device)."""
         text = render_frontend.render("rk3326")["games-readme.txt"]
-        self.assertIn("Roms/PORTS/   Ports (PortMaster)                 .sh\n", text)
+        self.assertIn("Roms/ports/            Ports (PortMaster)                 .sh\n", text)
         self.assertIn("Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip\n", text)
 
 

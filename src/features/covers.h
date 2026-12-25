@@ -5,7 +5,8 @@
  *   PaperPlane/Cache/Covers/usage.txt                 bytes per size folder ("<bytes> <folder>" lines)
  *   PaperPlane/Cache/Covers/<size folder>/<SYS>/opened   its time: when that system's folder was last shown (or a
  *                                                        home cart's cover made)
- *   PaperPlane/Cache/Covers/<size folder>/<SYS>/<path below Roms/<SYS>, extension .ppc>
+ *   PaperPlane/Cache/Covers/<size folder>/<SYS>/<path below the system's folder, extension .ppc>
+ *                                                        (below <SYS>/<folder> for a folder with another system's name)
  * (size folder: shelfv.h shf_cache_folder; the file: ppc.h). The media helper makes them (media.h
  * pp_media_cover_ask), one at a time, for the folder the Shelf shows: the selected game, then outwards both ways,
  * then the rest of the folder; leaving the folder drops its queue. After those, the covers of the home's carts on

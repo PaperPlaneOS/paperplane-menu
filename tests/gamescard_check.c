@@ -220,7 +220,7 @@ static void case_dirty(void)
 /* Cards that are not for games are left exactly as they were. */
 static void case_not_ours(void)
 {
-	static const char *const cards[][3] = { { "exfat", "DCIM/100", "DCIM/a.jpg" }, { "vfat", "'Roms/Game Boy (GB)'", "Roms/a.txt" } };
+	static const char *const cards[][3] = { { "exfat", "DCIM/100", "DCIM/a.jpg" }, { "vfat", "Roms/Saturn", "Roms/a.txt" } };
 	for (int i = 0; i < 2; i++) {
 		card("/tmp/c.img", cards[i][0], cards[i][1], cards[i][2]);
 		const unsigned long before = digest("/tmp/c.img");

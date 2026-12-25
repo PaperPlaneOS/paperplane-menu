@@ -46,7 +46,7 @@ PLATFORMS = {
 R36S_FACTS = "PP_DEVICE='r36s'\nPP_CAP_WIFI='0'\nPP_DEVICE_NAME='R36S'\n"
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from systems_list import chip_cores, chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
+from systems_list import chip_cores, chip_systems, folder_of  # noqa: E402  the chips' lists (src/core/systems.h)
 # Stand-in core files: the cores of the chip's systems.
 CORES = chip_cores("rk3326")
 CORES_H700 = chip_cores("h700")
@@ -280,7 +280,7 @@ class Card:
         for d in ("Bios", "PaperPlane", "Roms", "Saves", "Screenshots", "States"):
             os.makedirs(os.path.join(self.games, d), exist_ok=True)
         for s in self.systems:
-            os.makedirs(os.path.join(self.games, "Roms", s), exist_ok=True)
+            os.makedirs(os.path.join(self.games, "Roms", folder_of(s)), exist_ok=True)
         for c in CORES_H700 if self.h700 else CORES:
             write(os.path.join(self.cores, c), "")
         script_file(os.path.join(self.run, "fake-ra"), FAKE_RA)
@@ -345,7 +345,7 @@ class Card:
 
     def games_in(self, system, *names, data=b""):
         for n in names:
-            write(os.path.join(self.games, "Roms", system, n), data)
+            write(os.path.join(self.games, "Roms", folder_of(system), n), data)
 
     def settings(self, text):
         """settings.txt; in the Large text size with text_size=large (Settings > Text size)."""

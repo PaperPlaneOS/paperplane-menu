@@ -15,13 +15,14 @@
 #include <sys/syscall.h>
 #endif
 
+#include "folders.h"
 #include "gameinfo.h"
 #include "pp.h"
 #include "ppinfo.h"
 #include "testlog.h"
 #include "worker.h"
 
-#define GI_SYS 64
+#define GI_SYS PP_FOLDER_NAME /* a folder under Roms */
 #define GI_REL 1024
 
 enum { T_NONE, T_LOADING, T_OK, T_MISSING };
@@ -121,14 +122,16 @@ static int same_stamp(const struct ppi_stamp *a, const struct ppi_stamp *b)
 	return a->size == b->size && a->sec == b->sec && a->nsec == b->nsec;
 }
 
-/* sys's table, made again first when it is not current: T_OK with *t and *fd, or T_MISSING. Without g_m. */
-static int load(const char *sys, struct ppi_table *t, int *fd)
+/* The folder's table, made again first when it is not current: T_OK with *t and *fd, or T_MISSING. Without g_m. */
+static int load(const char *folder, struct ppi_table *t, int *fd)
 {
 	static char failed_sys[GI_SYS]; /* a gamelist the index could not be made from, by its stamp: not tried again */
 	static struct ppi_stamp failed;
 	const uint64_t t0 = pp_now_ms();
 	char src[700], dst[700];
-	snprintf(src, sizeof src, "%s/Roms/%s/gamelist.xml", pp_games_root(), sys);
+	snprintf(src, sizeof src, "%s/Roms/%s/gamelist.xml", pp_games_root(), folder);
+	const struct pp_system *of = pp_folder_system(folder, strlen(folder));
+	const char *sys = of ? pp_folder_id(of, folder) : folder;
 	ppi_path(pp_games_root(), sys, dst, sizeof dst);
 	struct ppi_stamp st;
 	if (ppi_stamp_of(src, &st)) {
@@ -282,9 +285,9 @@ static void start(void)
 	pthread_attr_destroy(&a);
 }
 
-void pp_gi_want(const char *sys, const char *rel)
+void pp_gi_want(const struct pp_system *system, const char *folder, const char *rel)
 {
-	if (!sys) sys = "";
+	const char *sys = system ? folder : "";
 	const int has_rel = rel != NULL;
 	if (!rel) rel = "";
 	if (!sys[0] && !g_started) return; /* nothing until the first list with an art area */

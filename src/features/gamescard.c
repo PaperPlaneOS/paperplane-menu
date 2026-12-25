@@ -26,6 +26,7 @@
 #include <sys/utsname.h>
 #endif
 
+#include "folders.h"
 #include "gamescard.h"
 #include "pp.h"
 #include "resume.h"
@@ -469,6 +470,8 @@ static unsigned long long card_space(const char *dev)
 }
 #endif
 
+const char *pp_gc_root(void) { return pp_gc_in_use() ? card_dir() : NULL; }
+
 /* PaperPlane's repair (its fatrepair.sh), which has its own time limit. */
 static void repair(const char *dev, int force)
 {
@@ -516,14 +519,17 @@ static int has_games_folder(const char *dir)
 	g.own_names = !strcmp(name, g_folders[0]);
 	snprintf(path, sizeof path, "%s/%s", dir, name);
 	if (!(d = opendir(path))) return 0;
-	int any = 0, ours = 0;
-	while (!ours && (e = readdir(d))) {
+	int any = 0, known = 0;
+	while ((e = readdir(d))) {
 		if (e->d_name[0] == '.') continue;
 		any = 1;
-		for (int i = 0; i < pp_system_count && !ours; i++) ours = !strcasecmp(e->d_name, pp_systems[i].folder);
+		const size_t n = strlen(e->d_name);
+		const struct pp_system *sys = pp_folder_system(e->d_name, n);
+		known |= sys != NULL;
+		if (sys && !pp_folder_ours(sys, e->d_name, n)) g.own_names = 0; /* another system's card: nothing added to its Roms */
 	}
 	closedir(d);
-	return ours || !any;
+	return known || !any;
 }
 
 /* ---- the folders ---- */

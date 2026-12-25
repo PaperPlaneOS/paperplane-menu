@@ -841,7 +841,7 @@ void test_settings_focus(void)
 	parse(&s, "focus=Roms/NES\nfocus=\nfocus=ABCDEFGHIJKLMNOPQ\n"); /* not a folder name: left as it was */
 	CHECK_STR(s.focus, "GBA");
 	parse(&s, "focus=nes \r\n");
-	CHECK_STR(pp_focus_system(&s)->folder, "NES");
+	CHECK_STR(pp_focus_system(&s)->key, "NES");
 	parse(&s, "focus=XYZ\n"); /* not on this chip: Off, the line kept */
 	CHECK(pp_focus_system(&s) == NULL);
 	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, "Off");
@@ -853,16 +853,16 @@ void test_settings_focus(void)
 	CHECK(n > 0 && strstr(buf, "\nfocus=off\n"));
 	CHECK_STR(pp_setting_label(SET_FOCUS), "One-console mode");
 	/* Round both ways: Off, the systems in the chip's order, Off again. */
-	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].folder);
+	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].key);
 	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, pp_systems[0].title);
 	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, "");
-	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, pp_systems[pp_system_count - 1].folder);
+	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, pp_systems[pp_system_count - 1].key);
 	for (int i = 0; i < pp_system_count; i++) pp_setting_step(&s, SET_FOCUS, 1);
-	CHECK_STR(s.focus, pp_systems[pp_system_count - 2].folder);
+	CHECK_STR(s.focus, pp_systems[pp_system_count - 2].key);
 	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK(pp_setting_step(&s, SET_FOCUS, 1));
 	CHECK_STR(s.focus, "");
 	parse(&s, "focus=XYZ\n"); /* from a folder the chip lacks: as from Off */
-	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].folder);
+	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].key);
 	/* Round trip, the whole settings. */
 	pp_settings_set_focus(&s, "SEGACD");
 	pp_settings_set_focus(&s, "GB");

@@ -3751,7 +3751,7 @@ int tc_build(const char *src, const char *out, const struct tc_opts *o)
 	r->src = src;
 	r->out = out;
 	r->o = o;
-	for (int i = 0; i < pp_system_count && r->nsys < PP_MAX_SYSTEMS; i++) r->sys[r->nsys++] = pp_systems[i].folder;
+	for (int i = 0; i < pp_system_count && r->nsys < PP_MAX_SYSTEMS; i++) r->sys[r->nsys++] = pp_systems[i].key;
 	r->sys[r->nsys] = THM_DEFAULT_KEY;
 	r->sys[r->nsys + 1] = THM_SETTINGS_KEY;
 	{ /* the theme's id: its folder's name */
@@ -4231,9 +4231,9 @@ static void systems_json(void)
 	for (int i = 0; i < pp_system_count; i++) {
 		const char *theme = NULL;
 		for (size_t k = 0; k < sizeof THEMES / sizeof THEMES[0]; k++)
-			if (!strcmp(THEMES[k].key, pp_systems[i].folder)) theme = THEMES[k].theme;
+			if (!strcmp(THEMES[k].key, pp_systems[i].key)) theme = THEMES[k].theme;
 		printf("%s\n {\"key\": ", i ? "," : "");
-		json_str(pp_systems[i].folder);
+		json_str(pp_systems[i].key);
 		printf(", \"name\": ");
 		json_str(pp_systems[i].title);
 		printf(", \"theme\": ");

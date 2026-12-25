@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -342,11 +343,11 @@ static void *session_main(void *arg)
 		const struct pp_system *sys = NULL;
 		struct stat st;
 		for (int k = 0; k < pp_system_count && k < 32; k++)
-			if (!strcmp(pp_systems[k].folder, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
+			if (!strcmp(pp_systems[k].key, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
 		if (e->card != s->card) continue;
 		/* gone from the card, a system this device lacks or one not shown: left out here, kept in the file */
 		if (!sys || stat(e->rom, &st) != 0) continue;
-		if (s->game && !strcmp(e->rom, s->items[0].e.rom)) continue; /* the paused game's own older entry */
+		if (s->game && !strcasecmp(e->rom, s->items[0].e.rom)) continue; /* the paused game's own older entry */
 		struct sw_item *it = &s->items[n++];
 		it->e = *e;
 		it->sys = sys;

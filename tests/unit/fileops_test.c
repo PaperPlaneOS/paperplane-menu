@@ -8,6 +8,7 @@
 #include <sys/time.h>
 
 #include "fileops.h"
+#include "folders.h"
 #include "listing.h"
 #include "systems.h"
 #include "unit.h"
@@ -758,7 +759,7 @@ static void test_fileops_batch(void)
 }
 
 /* fileops.c is PaperPlane's (src/features/fileops.pin). Its list of system folders is set by the program; the
- * menu's (main.c) is pp_system_folders, which must be the chip's table, in the same order. Until set,
+ * menu's (main.c) is pp_system_folders(), which must be the chip's table, in the same order. Until set,
  * no Roms/<folder> is kept. And its listing order is the game lists' (pp_name_cmp). */
 static void test_fileops_shared(void)
 {
@@ -766,12 +767,12 @@ static void test_fileops_shared(void)
 	pp_fo_system_folders = NULL;
 	CHECK_EQ(pp_fo_protection("Roms/GBA"), FO_FREE);
 	CHECK_EQ(pp_fo_protection("Roms"), FO_KEEP);
-	pp_fo_system_folders = pp_system_folders;
-	while (pp_system_folders[n]) n++;
+	pp_fo_system_folders = pp_system_folders();
+	while (pp_system_folders()[n]) n++;
 	CHECK(n == pp_system_count);
 	for (int i = 0; i < n && i < pp_system_count; i++) {
-		if (strcmp(pp_system_folders[i], pp_systems[i].folder)) {
-			fprintf(stderr, "system folder %d: %s, systems.c %s\n", i, pp_system_folders[i], pp_systems[i].folder);
+		if (strcmp(pp_system_folders()[i], pp_systems[i].folder)) {
+			fprintf(stderr, "system folder %d: %s, systems.c %s\n", i, pp_system_folders()[i], pp_systems[i].folder);
 			CHECK(0);
 		}
 		CHECK_EQ(pp_fo_protection(pp_systems[i].folder), FO_FREE); /* only under Roms/ */

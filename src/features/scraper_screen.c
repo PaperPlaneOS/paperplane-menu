@@ -177,12 +177,10 @@ static void read_systems(void)
 	c.nsys = 0;
 	if (!atomic_load(&pp_startup.systems_ready)) return;
 	if (pp_ui_focused()) {
-		char path[600];
-		for (int i = 0; i < pp_system_count && c.nsys < PP_MAX_SYSTEMS; i++) {
-			const struct pp_system *s = &pp_systems[i];
-			snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), s->folder);
-			if (!(s->flags & PP_SYS_F_PORTS) && pp_dir_has_visible(path, s->exts) > 0) c.sys[c.nsys++] = s;
-		}
+		static struct pp_roms roms;
+		pp_roms_read(pp_games_root(), NULL, &roms);
+		for (int i = 0; i < pp_system_count && c.nsys < PP_MAX_SYSTEMS; i++)
+			if (roms.systems & 1u << i && !(pp_systems[i].flags & PP_SYS_F_PORTS)) c.sys[c.nsys++] = &pp_systems[i];
 		return;
 	}
 	for (int i = 0; i < pp_startup.n_systems && c.nsys < PP_MAX_SYSTEMS; i++) {
@@ -191,7 +189,7 @@ static void read_systems(void)
 	}
 }
 
-static int chosen(int i) { return pp_scr_system_chosen(&c.set, c.sys[i]->folder); }
+static int chosen(int i) { return pp_scr_system_chosen(&c.set, c.sys[i]->key); }
 
 static int chosen_count(void)
 {
@@ -351,9 +349,9 @@ static void toggle_system(int i)
 	if (c.set.all) { /* every system with games, written out, then this one changed */
 		c.set.all = 0;
 		c.set.systems[0] = 0;
-		for (int k = 0; k < c.nsys; k++) pp_scr_system_set(&c.set, c.sys[k]->folder, 1);
+		for (int k = 0; k < c.nsys; k++) pp_scr_system_set(&c.set, c.sys[k]->key, 1);
 	}
-	pp_scr_system_set(&c.set, c.sys[i]->folder, !chosen(i));
+	pp_scr_system_set(&c.set, c.sys[i]->key, !chosen(i));
 	if (chosen_count() == c.nsys) {
 		c.set.all = 1;
 		c.set.systems[0] = 0;
@@ -637,7 +635,7 @@ static void centred(int y, const char *s, pp_px col)
 static const char *system_title(const char *folder)
 {
 	for (int i = 0; i < pp_system_count; i++)
-		if (!strcasecmp(pp_systems[i].folder, folder)) return pp_systems[i].title;
+		if (!strcasecmp(pp_systems[i].key, folder)) return pp_systems[i].title;
 	return "";
 }
 
@@ -714,18 +712,14 @@ void pp_ssc_draw(void)
 /* The systems the run changed (its state's changed=), read again when next shown. */
 static void renew(const char *changed)
 {
-	unsigned mask = 0;
-	char path[700];
-	for (int i = 0; i < pp_system_count && i < 32; i++) {
-		snprintf(path, sizeof path, "%s/Roms/%s", pp_games_root(), pp_systems[i].folder);
-		if (pp_dir_has_visible(path, pp_systems[i].exts) > 0) mask |= 1u << i;
-	}
 	for (const char *p = changed; *p;) {
 		size_t k = strcspn(p, ",");
-		char rel[64];
-		if (k && k < 40) {
-			snprintf(rel, sizeof rel, "Roms/%.*s", (int)k, p);
-			pp_ui_folders_changed(rel, "", mask);
+		for (int i = 0; i < pp_startup.roms.n; i++) {
+			const char *name = pp_startup.roms.dir[i].name, *key = pp_systems[pp_startup.roms.dir[i].sys].key;
+			char rel[PP_FOLDER_NAME + 8];
+			if (strlen(key) != k || strncmp(p, key, k)) continue;
+			snprintf(rel, sizeof rel, "Roms/%s", name);
+			pp_ui_folders_changed(rel, "", &pp_startup.roms);
 		}
 		p += k + (p[k] == ',');
 	}

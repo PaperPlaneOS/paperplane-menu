@@ -41,42 +41,42 @@ static const char sgb_options[] =
 
 /* Every row ends with its flags (systems.h; 0 but for Ports). */
 #define PP_SYS_NO_FLAGS , 0
-/* The one table of every system: a row each, PP_SYS_<folder>. A chip's list (systems.h) picks its rows, in
+/* The one table of every system: a row each, PP_SYS_<key>. A chip's list (systems.h) picks its rows, in
  * its order on screen. A row that is not in every chip's list keeps its extensions and options in the
  * row itself, so a chip without it has nothing of it. */
-#define PP_SYS_GBA    { "GBA",    "Game Boy Advance",            "gpsp_libretro.so",               ex_gba,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_GBC    { "GBC",    "Game Boy Color",              "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_GB     { "GB",     "Game Boy",                    "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SGB    { "SGB",    "Super Game Boy",              "mgba_libretro.so",               ex_sgb,  sgb_options PP_SYS_NO_FLAGS }
-#define PP_SYS_NES    { "NES",    "Nintendo (NES)",              "fceumm_libretro.so",             ex_nes,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SNES   { "SNES",   "Super Nintendo",              "snes9x_libretro.so",             ex_snes, NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_MD     { "MD",     "Mega Drive",                  "picodrive_libretro.so",          ex_md,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SMS    { "SMS",    "Master System",               "picodrive_libretro.so",          ex_sms,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_GG     { "GG",     "Game Gear",                   "picodrive_libretro.so",          ex_gg,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SG1000 { "SG1000", "SG-1000",                     "picodrive_libretro.so",          ex_sg,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SEGACD { "SEGACD", "Mega-CD / Sega CD",           "picodrive_libretro.so",          ex_scd,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_32X    { "32X",    "32X",                         "picodrive_libretro.so",          ex_32x,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_PS     { "PS",     "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL, PP_SYS_F_STICK }
-#define PP_SYS_PCE    { "PCE",    "PC Engine",                   "mednafen_pce_fast_libretro.so",  ex_pce,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GBA    { "GBA",    "gba",             "Game Boy Advance",            "gpsp_libretro.so",               ex_gba,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GBC    { "GBC",    "gbc",             "Game Boy Color",              "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GB     { "GB",     "gb",              "Game Boy",                    "gambatte_libretro.so",           ex_gb,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SGB    { "SGB",    "sgb",             "Super Game Boy",              "mgba_libretro.so",               ex_sgb,  sgb_options PP_SYS_NO_FLAGS }
+#define PP_SYS_NES    { "NES",    "nes",             "Nintendo (NES)",              "fceumm_libretro.so",             ex_nes,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SNES   { "SNES",   "snes",            "Super Nintendo",              "snes9x_libretro.so",             ex_snes, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_MD     { "MD",     "megadrive",       "Mega Drive",                  "picodrive_libretro.so",          ex_md,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SMS    { "SMS",    "mastersystem",    "Master System",               "picodrive_libretro.so",          ex_sms,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_GG     { "GG",     "gamegear",        "Game Gear",                   "picodrive_libretro.so",          ex_gg,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SG1000 { "SG1000", "sg-1000",         "SG-1000",                     "picodrive_libretro.so",          ex_sg,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SEGACD { "SEGACD", "segacd",          "Mega-CD / Sega CD",           "picodrive_libretro.so",          ex_scd,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_32X    { "32X",    "sega32x",         "32X",                         "picodrive_libretro.so",          ex_32x,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PS     { "PS",     "psx",             "PS1",                         "pcsx_rearmed_libretro.so",       ex_ps,   NULL, PP_SYS_F_STICK }
+#define PP_SYS_PCE    { "PCE",    "pcengine",        "PC Engine",                   "mednafen_pce_fast_libretro.so",  ex_pce,  NULL PP_SYS_NO_FLAGS }
 /* Arcade and Neo Geo: one core, which takes each game's zip whole. RetroAchievements' Hardcore mode is refused while the
  * core may load patched sets, its default (the option: src/burner/libretro/retro_common.cpp at the pin). */
 #define PP_FBNEO_OPTIONS "fbneo-allow-patched-romsets = \"disabled\"\n"
-#define PP_SYS_ARCADE { "ARCADE", "Arcade",                      "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
-#define PP_SYS_NEOGEO { "NEOGEO", "Neo Geo",                     "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
-#define PP_SYS_NGP    { "NGP",    "Neo Geo Pocket",              "race_libretro.so",               ex_ngp,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_NGPC   { "NGPC",   "Neo Geo Color",               "race_libretro.so",               ex_ngpc, NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_WSC    { "WSC",    "WSC",                         "mednafen_wswan_libretro.so",     ex_wsc,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_ARCADE { "ARCADE", "arcade",          "Arcade",                      "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
+#define PP_SYS_NEOGEO { "NEOGEO", "neogeo",          "Neo Geo",                     "fbneo_libretro.so",              ex_arcade, PP_FBNEO_OPTIONS, PP_SYS_F_SLOW_START }
+#define PP_SYS_NGP    { "NGP",    "ngp",             "Neo Geo Pocket",              "race_libretro.so",               ex_ngp,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_NGPC   { "NGPC",   "ngpc",            "Neo Geo Color",               "race_libretro.so",               ex_ngpc, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_WSC    { "WSC",    "wonderswancolor", "WSC",                         "mednafen_wswan_libretro.so",     ex_wsc,  NULL PP_SYS_NO_FLAGS }
 /* WonderSwan and Watara Supervision: short names, as WSC's, so that each fits a grid label whole at every text size
  * (grid.c pp_grid_layout_check: 9 columns at the larger steps; "WonderSwan" and "Supervision" are 10 and 11). */
-#define PP_SYS_WS     { "WS",     "WS",                          "mednafen_wswan_libretro.so",     ex_ws,   NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_SUPA   { "SUPA",   "Watara SV",                   "potator_libretro.so",            ex_supa, NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_A2600  { "A2600",  "Atari 2600",                  "stella_libretro.so",             ex_a2600, NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_LYNX   { "LYNX",   "Atari Lynx",                  "handy_libretro.so",              ex_lynx, NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_PKM    { "PKM",    "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
-#define PP_SYS_PICO8  { "PICO8",  "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL, PP_SYS_F_NO_CHEEVOS }
-/* Ports (ports.h): no core; each entry is a script at the top of Roms/PORTS, run by bash (main.c run_game), never a
+#define PP_SYS_WS     { "WS",     "wonderswan",      "WS",                          "mednafen_wswan_libretro.so",     ex_ws,   NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_SUPA   { "SUPA",   "supervision",     "Watara SV",                   "potator_libretro.so",            ex_supa, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_A2600  { "A2600",  "atari2600",       "Atari 2600",                  "stella_libretro.so",             ex_a2600, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_LYNX   { "LYNX",   "atarilynx",       "Atari Lynx",                  "handy_libretro.so",              ex_lynx, NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PKM    { "PKM",    "pokemini",        "Pok\xc3\xa9mon Mini",         "pokemini_libretro.so",           ex_pkm,  NULL PP_SYS_NO_FLAGS }
+#define PP_SYS_PICO8  { "PICO8",  "pico8",           "PICO-8 (fake-08)",            "fake08_libretro.so",             ex_p8,   NULL, PP_SYS_F_NO_CHEEVOS }
+/* Ports (ports.h): no core; each entry is a script at the top of Roms/ports, run by bash (main.c run_game), never a
  * folder (PortMaster's and the ports' own: listing.h PP_EXT_NO_DIRS). */
-#define PP_SYS_PORTS  { "PORTS",  "Ports",                       NULL, \
+#define PP_SYS_PORTS  { "PORTS",  "ports",           "Ports",                       NULL, \
 	(const char *const[]){ PP_EXT_NO_DIRS, "sh", NULL }, NULL, PP_SYS_F_PORTS | PP_SYS_F_STICK }
 /* Nintendo 64 and Dreamcast, with settings tested on the H700, written once into the system's own
  * options file, so a change made in RetroArch is kept. Names and values: ParaLLEl N64's
@@ -84,7 +84,7 @@ static const char sgb_options[] =
  * core/libretro/libretro_core_options.h (CORE_OPTION_NAME "reicast"), at their pins. N64's screen size
  * is 640x480 on both chips (tested on the H700 and on the R36S). */
 #define PP_N64_SCREENSIZE "640x480"
-#define PP_SYS_N64    { "N64",    "Nintendo 64",                 "parallel_n64_libretro.so", \
+#define PP_SYS_N64    { "N64",    "n64",             "Nintendo 64",                 "parallel_n64_libretro.so", \
 	(const char *const[]){ "z64", "n64", "v64", "zip", NULL }, \
 	"parallel-n64-gfxplugin = \"gln64\"\n" \
 	"parallel-n64-screensize = \"" PP_N64_SCREENSIZE "\"\n" \
@@ -95,7 +95,7 @@ static const char sgb_options[] =
  * when one is chosen). Written with the other lines the first time the system's options file is made: a card
  * that already has one keeps what it says. */
 #define PP_DC_LANGUAGE "reicast_language = \"English\"\n"
-/* Dreamcast's memory cards: one set per game, <game>.A1.bin ... D1.bin in the save folder (Saves/DC), the content's
+/* Dreamcast's memory cards: one set per game, <game>.A1.bin ... D1.bin in its save folder, the content's
  * name being the launched file's without its extension (an .m3u's for a playlist), in place of the shared
  * <system folder>/dc/vmu_save_A1.bin ... (Flycast VL's reicast_per_content_vmus, core/stdclass.cpp
  * get_writable_vmu_path at the pin). A new card starts formatted and empty (the core's own). A line every options
@@ -103,7 +103,7 @@ static const char sgb_options[] =
  * next launch. The system folder is always Bios/DC (PP_SYS_F_BIOS_FOLDER), so the BIOS, flash and shared files are
  * in Bios/DC/dc/, as the games README says. */
 #define PP_DC_CARDS "reicast_per_content_vmus = \"All VMUs\"\n"
-#define PP_SYS_DC     { "DC",     "Dreamcast",                   "flycastvl_libretro.so", \
+#define PP_SYS_DC     { "DC",     "dreamcast",       "Dreamcast",                   "flycastvl_libretro.so", \
 	(const char *const[]){ "chd", "cdi", "gdi", "cue", "m3u", NULL }, \
 	"reicast_synchronous_rendering = \"disabled\"\n" \
 	"reicast_enable_dsp = \"disabled\"\n" \
@@ -121,7 +121,7 @@ static const char sgb_options[] =
  * Names and values: PPSSPP's libretro/libretro_core_options.h at the pin. Written once, as for Nintendo 64: a file
  * from an older core keeps its lines, and the core ignores the options it no longer has. The GPU at its top clock
  * while a game runs (PP_SYS_F_GPU_TOP). */
-#define PP_SYS_PSP    { "PSP",    "PSP",                         "ppsspp_libretro.so", \
+#define PP_SYS_PSP    { "PSP",    "psp",             "PSP",                         "ppsspp_libretro.so", \
 	(const char *const[]){ "iso", "cso", "chd", "pbp", NULL }, \
 	"ppsspp_internal_resolution = \"480x272\"\n" \
 	"ppsspp_cpu_core = \"JIT\"\n" \
@@ -144,8 +144,6 @@ const struct pp_system pp_systems[] = {
 	PP_CHIP_SYSTEMS(PP_SYS_ROW)
 };
 const int pp_system_count = (int)(sizeof pp_systems / sizeof pp_systems[0]);
-#define PP_SYS_FOLDER(name) #name,
-const char *const pp_system_folders[] = { PP_CHIP_SYSTEMS(PP_SYS_FOLDER) NULL };
 
 #include <string.h>
 /* RetroArch settings of one system's games (systems.h). Dreamcast, on every chip: the threaded ALSA driver, as
@@ -159,8 +157,8 @@ const char *const pp_system_folders[] = { PP_CHIP_SYSTEMS(PP_SYS_FOLDER) NULL };
  * of 46 ms dry (choppy sound in heavy 3D games). The sound lags the picture by up to 128 ms. */
 const char *pp_system_ra_settings(const struct pp_system *sys)
 {
-	if (!strcmp(sys->folder, "DC")) return "audio_driver = \"alsathread\"\n";
-	if (!strcmp(sys->folder, "PSP")) return "audio_latency = \"128\"\n";
+	if (!strcmp(sys->key, "DC")) return "audio_driver = \"alsathread\"\n";
+	if (!strcmp(sys->key, "PSP")) return "audio_latency = \"128\"\n";
 	return NULL;
 }
 
@@ -170,7 +168,7 @@ const char *pp_system_ra_settings(const struct pp_system *sys)
  * it needs no BIOS and writes nothing there. */
 const char *pp_system_dir(const struct pp_system *sys)
 {
-	if (!strcmp(sys->folder, "PSP")) return pp_env("PP_SYSTEM_FILES", "/frontend/paperplane/system");
+	if (!strcmp(sys->key, "PSP")) return pp_env("PP_SYSTEM_FILES", "/frontend/paperplane/system");
 	return NULL;
 }
 
@@ -179,7 +177,7 @@ const char *pp_system_dir(const struct pp_system *sys)
  * PSP/PPSSPP_STATE and PSP/SYSTEM in GAMES/Saves/PSP. A save folder of Saves/PSP would make that Saves/PSP/PSP. */
 int pp_system_saves_at_root(const struct pp_system *sys)
 {
-	return !strcmp(sys->folder, "PSP");
+	return !strcmp(sys->key, "PSP");
 }
 
 /* A line this system's options file keeps (systems.h): Dreamcast's cards per game. */

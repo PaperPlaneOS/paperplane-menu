@@ -82,7 +82,7 @@ static void entry(int i, const char **label, const char **icon, int *dim)
 {
 	if (i < pp_startup.n_systems) {
 		*label = pp_startup.systems[i]->sys->title;
-		*icon = pp_startup.systems[i]->sys->folder;
+		*icon = pp_startup.systems[i]->sys->key;
 		*dim = 0;
 	} else {
 		*label = T("Settings");

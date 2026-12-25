@@ -7,9 +7,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "folders.h"
 #include "pp.h"
 #include "recent.h"
 
@@ -133,7 +135,7 @@ damaged:
 int pp_recent_find(const struct pp_recent *l, const char *rom, pp_gc_key card)
 {
 	for (int i = 0; i < l->n; i++)
-		if (l->e[i].card == card && !strcmp(l->e[i].rom, rom)) return i;
+		if (l->e[i].card == card && !strcasecmp(l->e[i].rom, rom)) return i; /* one file, as on FAT */
 	return -1;
 }
 
@@ -190,6 +192,11 @@ static int load(const char *root, struct pp_recent *l)
 	close(fd);
 	int rc = got == st.st_size ? pp_recent_parse(l, text, (size_t)got) : -1;
 	free(text);
+	for (int i = 0; rc == 0 && i < l->n; i++) {
+		if (l->e[i].card != pp_gc_card()) continue;
+		pp_path_follow(root, l->e[i].rom, sizeof l->e[i].rom);
+		pp_path_follow(root, l->e[i].state, sizeof l->e[i].state);
+	}
 	return rc;
 }
 
@@ -238,9 +245,11 @@ int pp_recent_played(const char *root, const struct pp_recent_entry *e)
 	if (l && out) {
 		pthread_mutex_lock(&g_lock);
 		load(root, l); /* a damaged list starts again empty */
-		int pushed = pp_recent_add(l, e, out);
+		const int before = pp_recent_find(l, e->rom, e->card);
+		if (before >= 0) *out = l->e[before];
+		int pushed = pp_recent_add(l, e, before >= 0 ? NULL : out) || before >= 0;
 		rc = save(root, l);
-		if (rc == 0 && pushed && out->frame[0]) {
+		if (rc == 0 && pushed && out->frame[0] && strcmp(out->frame, e->frame)) { /* its path had another folder's name */
 			char path[700];
 			snprintf(path, sizeof path, "%s/" PP_RECENT_DIR "/%s", root, out->frame);
 			unlink(path);
@@ -282,7 +291,7 @@ void pp_recent_fill_notes(const char *root, pp_gc_key card, int (*stop)(void))
 		for (int i = 0; i < l->n; i++) {
 			const struct pp_system *sys = NULL;
 			for (int k = 0; k < pp_system_count && !sys; k++)
-				if (!strcmp(pp_systems[k].folder, l->e[i].system)) sys = &pp_systems[k];
+				if (!strcmp(pp_systems[k].key, l->e[i].system)) sys = &pp_systems[k];
 			if (sys && l->e[i].card == card) any |= changed[i] = pp_sn_fill(&l->e[i].note, root, sys, l->e[i].rom, stop);
 		}
 		pthread_mutex_lock(&g_lock);

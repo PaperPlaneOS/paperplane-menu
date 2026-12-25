@@ -44,6 +44,7 @@
 #include "listing.h"
 #include "setnames.h"
 #include "ss_game.h"
+#include "folders.h"
 #include "ss_gamelist.h"
 #include "ppinfo.h"
 #include "ss_http.h"
@@ -176,6 +177,18 @@ static void test_die(const char *step)
 static pthread_mutex_t g_log_m = PTHREAD_MUTEX_INITIALIZER;
 
 static void slog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* The shared sources' (folders.c). */
+void pp_log(const char *fmt, ...)
+{
+	char line[400];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof line, fmt, ap);
+	va_end(ap);
+	slog("%s", line);
+}
+
 static void slog(const char *fmt, ...)
 {
 	char line[512];
@@ -273,7 +286,8 @@ struct centry {
 };
 
 struct sysdata {
-	char folder[16];
+	char folder[PP_FOLDER_NAME]; /* a system with several folders has one of these for each */
+	const struct pp_system *ps;
 	int sets; /* arcade sets (listing.h PP_EXT_SETS) */
 	int remaining;
 	int gl_state; /* 0 not read, 1 read, -1 refused */
@@ -304,7 +318,7 @@ static struct {
 	size_t npool, cappool;
 	unsigned char *done;
 	int next;
-	struct sysdata sys[PP_MAX_SYSTEMS];
+	struct sysdata sys[PP_FOLDERS_MAX];
 	int nsys;
 	/* the counts */
 	int ndone, found, notfound, failed, skipped;
@@ -673,7 +687,7 @@ static void gl_ready(struct sysdata *sd)
 
 static void cache_path(const struct sysdata *sd, char *out, size_t cap)
 {
-	snprintf(out, cap, "%s/cache/%s.txt", P.scraper, sd->folder);
+	snprintf(out, cap, "%s/cache/%s.txt", P.scraper, pp_folder_id(sd->ps, sd->folder));
 }
 
 static struct centry *cache_find(struct sysdata *sd, const char *rel)
@@ -774,7 +788,7 @@ static void sys_flush(struct sysdata *sd)
 			struct ppi_stamp st;
 			sys_path(sd, "gamelist.xml", p, sizeof p);
 			if (!ppi_stamp_of(p, &st)) {
-				ppi_path(P.games, sd->folder, p, sizeof p);
+				ppi_path(P.games, pp_folder_id(sd->ps, sd->folder), p, sizeof p);
 				if (ppi_write(&sd->gl, &st, p)) slog("info_index system=%s write=failed", sd->folder);
 			}
 			sd->touched = 1;
@@ -1045,7 +1059,7 @@ static char game(struct worker *w, int qi)
 	for (int t = 0; t < T_COUNT; t++) any |= need[t];
 	if (!any) return 'S';
 
-	int sysid = ss_system_id(sd->folder, name);
+	int sysid = ss_system_id(sd->ps->key, name);
 	if (!sysid) return 'S';
 	struct ss_ident id;
 	if (sd->sets ? ss_ident_set(path, stem, &id) : ss_ident_file(path, name, &id, stop_read)) return stopping() ? 0 : 'E';
@@ -1273,6 +1287,17 @@ static void sweep(const char *dir, int depth)
 	closedir(d);
 }
 
+/* A job's folder: one of ours may have been renamed since. */
+static int folder_named(const char *name)
+{
+	for (int s = 0; s < g.nsys; s++)
+		if (!strcmp(g.sys[s].folder, name)) return s;
+	for (int s = 0; s < g.nsys; s++)
+		if (pp_folder_ours(g.sys[s].ps, name, strlen(name)) && pp_folder_ours(g.sys[s].ps, g.sys[s].folder, strlen(g.sys[s].folder)))
+			return s;
+	return -1;
+}
+
 /* The job of the same systems left from before (Resume): its queue, and the games its journal has. 1 when taken. */
 static int job_resume(void)
 {
@@ -1291,8 +1316,8 @@ static int job_resume(void)
 				char *t = strchr(l + 2, '\t');
 				if (t) {
 					*t = 0;
-					for (int s = 0; s < g.nsys; s++)
-						if (!strcmp(g.sys[s].folder, l + 2)) queue_add(s, t + 1);
+					const int s = folder_named(l + 2);
+					if (s >= 0) queue_add(s, t + 1);
 				}
 			}
 			l = e ? e + 1 : NULL;
@@ -1308,7 +1333,7 @@ static int job_resume(void)
 		/* Each game's result, and the line of its system's last gamelist flush: a game found after it is done again
 		 * (its texts were never written). A line cut off by a power cut has no newline: left out. */
 		char *res = calloc((size_t)g.nq + 1, 1);
-		int *at = calloc((size_t)g.nq + 1, sizeof *at), flushed[PP_MAX_SYSTEMS] = { 0 }, line = 0;
+		int *at = calloc((size_t)g.nq + 1, sizeof *at), flushed[PP_FOLDERS_MAX] = { 0 }, line = 0;
 		for (char *l = j; res && at && l && *l;) {
 			char *e = strchr(l, '\n');
 			if (!e) break;
@@ -1317,8 +1342,8 @@ static int job_resume(void)
 			int qi;
 			char r;
 			if (!strncmp(l, "flush ", 6)) {
-				for (int s = 0; s < g.nsys; s++)
-					if (!strcmp(g.sys[s].folder, l + 6)) flushed[s] = line;
+				const int s = folder_named(l + 6);
+				if (s >= 0) flushed[s] = line;
 			} else if (sscanf(l, "%d %c", &qi, &r) == 2 && qi >= 0 && qi < g.nq && !res[qi]) {
 				res[qi] = r;
 				at[qi] = line;
@@ -1345,18 +1370,14 @@ static int job_resume(void)
 static int job_new(void)
 {
 	for (int s = 0; s < g.nsys; s++) {
-		const struct pp_system *ps = NULL;
-		for (int i = 0; i < pp_system_count; i++)
-			if (!strcmp(pp_systems[i].folder, g.sys[s].folder)) ps = &pp_systems[i];
-		if (!ps) continue;
 		char d[700];
-		snprintf(d, sizeof d, "%s/Roms/%s", P.games, ps->folder);
-		queue_dir(s, ps->exts, d, "", 0);
+		snprintf(d, sizeof d, "%s/Roms/%s", P.games, g.sys[s].folder);
+		queue_dir(s, g.sys[s].ps->exts, d, "", 0);
 	}
 	if (stopping()) return -1;
 	g.done = calloc((size_t)g.nq + 1, 1);
 	if (!g.done) return -1;
-	size_t cap = g.npool + (size_t)g.nq * 24 + 1024;
+	size_t cap = g.npool + (size_t)g.nq * (PP_FOLDER_NAME + 8) + 1024;
 	char *b = malloc(cap);
 	if (!b) return -1;
 	size_t o = (size_t)snprintf(b, cap, "pp-scrape-job 1\nsystems=%s\ncount=%d\n", g.o.systems, g.nq);
@@ -1390,16 +1411,16 @@ static void write_state(const char *state)
 	char b[1024], changed[200] = "";
 	pthread_mutex_lock(&g.m);
 	for (int s = 0; s < g.nsys; s++) {
-		if (!g.sys[s].touched) continue;
+		if (!g.sys[s].touched || (s && g.sys[s - 1].touched && g.sys[s - 1].ps == g.sys[s].ps)) continue;
 		size_t n = strlen(changed);
-		snprintf(changed + n, sizeof changed - n, "%s%s", n ? "," : "", g.sys[s].folder);
+		snprintf(changed + n, sizeof changed - n, "%s%s", n ? "," : "", g.sys[s].ps->key);
 	}
 	const char *reason = g.fatal[0] ? g.fatal : g.reason;
 	if (!state) state = g.fatal[0] ? "failed" : reason[0] ? "waiting" : "running";
 	int n = snprintf(b, sizeof b,
 	                 "pid=%ld\nstate=%s\nreason=%s\nsystem=%s\ndone=%d\ntotal=%d\nfound=%d\nnotfound=%d\nfailed=%d\nskipped=%d\n"
 	                 "today=%lld\nmax=%lld\ngen=%d\nchanged=%s\n",
-	                 (long)getpid(), state, reason, g.cur_sys >= 0 ? g.sys[g.cur_sys].folder : "", g.ndone, g.nq, g.found,
+	                 (long)getpid(), state, reason, g.cur_sys >= 0 ? g.sys[g.cur_sys].ps->key : "", g.ndone, g.nq, g.found,
 	                 g.notfound, g.failed, g.skipped, g.quota.today, g.quota.per_day, g.gen, changed);
 	g.state_dirty = 0;
 	pthread_mutex_unlock(&g.m);
@@ -1586,10 +1607,18 @@ static int cmd_start(const char *lang)
 		return EXIT_FAILED;
 	}
 	memset(&a, 0, sizeof a);
-	for (int i = 0; i < pp_system_count && g.nsys < PP_MAX_SYSTEMS; i++) {
-		if (!ss_system_id(pp_systems[i].folder, "") || !system_chosen(&g.o, pp_systems[i].folder)) continue;
-		g.sys[g.nsys].sets = pp_exts_sets(pp_systems[i].exts);
-		snprintf(g.sys[g.nsys++].folder, sizeof g.sys[0].folder, "%s", pp_systems[i].folder);
+	static struct pp_roms roms;
+	static char path[PP_SOURCES_MAX][PP_FOLDER_PATH];
+	pp_roms_read(P.games, NULL, &roms);
+	for (int i = 0; i < pp_system_count; i++) {
+		const struct pp_system *ps = &pp_systems[i];
+		if (!ss_system_id(ps->key, "") || !system_chosen(&g.o, ps->key)) continue;
+		const int n = pp_roms_paths(&roms, P.games, ps, path, PP_SOURCES_MAX);
+		for (int k = 0; k < n && g.nsys < PP_FOLDERS_MAX; k++) {
+			g.sys[g.nsys].ps = ps;
+			g.sys[g.nsys].sets = pp_exts_sets(ps->exts);
+			snprintf(g.sys[g.nsys++].folder, sizeof g.sys[0].folder, "%s", strrchr(path[k], '/') + 1);
+		}
 	}
 	int resumed = job_resume();
 	if (resumed) {

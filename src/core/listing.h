@@ -6,10 +6,12 @@
 #include <stdatomic.h>
 #include "pp.h"
 
+#define PP_LIST_DIRS 16 /* folders in one list at most */
 struct pp_item {
 	uint32_t off;      /* the file's name, in pool */
 	uint32_t is_dir:1;
-	uint32_t stem:31;  /* its bytes without the extension: what its pictures and saves are named after */
+	uint32_t src:4;    /* which of the folders listed together it is in (pp_list_dirs) */
+	uint32_t stem:27;  /* its bytes without the extension: what its pictures and saves are named after */
 	uint32_t name;     /* the name to show, in pool, and its bytes: the stem, or an arcade set's (PP_EXT_SETS) */
 	uint32_t shown;
 	uint32_t place;    /* an arcade set's place among all sets by name, from 1; else 0 */
@@ -28,8 +30,9 @@ struct pp_listing {
 	struct pp_item *items;
 	size_t count;
 	char *pool;
-	unsigned media_dirs; /* enum pp_media_dir bits */
-	int gamelist;        /* the folder has a gamelist.xml (any case): a system's ratings and synopses (ppinfo.h) */
+	unsigned media_dirs; /* enum pp_media_dir bits, of all the folders */
+	unsigned char src_media[PP_LIST_DIRS]; /* ... of each */
+	unsigned gamelist;   /* a bit for each folder with a gamelist.xml (any case): ratings and synopses (ppinfo.h) */
 };
 
 /* Which media folder a folder name is (any case, as FAT ignores it), or 0. */
@@ -49,6 +52,9 @@ int pp_name_visible(const char *name, int is_dir, const char *const *exts);
  * Returns 0, or -1 with errno set and nothing kept. */
 int pp_list_dir(const char *path, const char *const *exts, struct pp_listing *out,
                 atomic_uint *progress, void (*pause_check)(void));
+/* Several folders as one list. -1 when none of them can be read. */
+int pp_list_dirs(const char *const *paths, int n, const char *const *exts, struct pp_listing *out,
+                 atomic_uint *progress, void (*pause_check)(void));
 /* Stops at the first thing worth showing (any arcade set: the start doesn't read setnames.h's file). 1 if there is one,
  * 0 if not, -1 with errno set if the folder cannot be opened. */
 int pp_dir_has_visible(const char *path, const char *const *exts);

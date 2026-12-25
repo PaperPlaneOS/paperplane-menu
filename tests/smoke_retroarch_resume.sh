@@ -432,30 +432,30 @@ rm -f $GAME $OPTS
 
 # 13. The menu's folders per system (main.c write_runtime_cfg, src/features/saves_layout.h): savefile_directory and
 #     savestate_directory in a file read after the protected settings, as the runtime file is. gpSP: the in-game save
-#     in Saves/GBA, the switcher's auto state in States/GBA and named in the result, nothing at the top; retroarch.cfg's
+#     in Saves/gba, the switcher's auto state in States/gba and named in the result, nothing at the top; retroarch.cfg's
 #     screenshot folder taken (no warning). PSP: its saves at Saves (the memory stick's PSP/ under it, never
-#     Saves/PSP/PSP), its state in States/PSP.
-mkdir -p /mnt/games/Saves/GBA /mnt/games/States/GBA /mnt/games/States/PSP /mnt/games/Screenshots
-printf 'savefile_directory = "/mnt/games/Saves/GBA"\nsavestate_directory = "/mnt/games/States/GBA"\n' > $W/sys-gba
-SYSAUTO=/mnt/games/States/GBA/test.state.auto
+#     Saves/PSP/PSP), its state in States/psp.
+mkdir -p /mnt/games/Saves/gba /mnt/games/States/gba /mnt/games/States/psp /mnt/games/Screenshots
+printf 'savefile_directory = "/mnt/games/Saves/gba"\nsavestate_directory = "/mnt/games/States/gba"\n' > $W/sys-gba
+SYSAUTO=/mnt/games/States/gba/test.state.auto
 rm -f $AUTO $SWF /mnt/games/Saves/test.srm
 SW=$SWF run sys-gba "$W/sys-gba|$W/append" $CORES/gpsp_libretro.so $W/roms/test.gba "PP_TIMING ra_first_frame"
 case "$(swresult)" in "ok "*" state=$SYSAUTO")
-  [ $rc = 0 ] && [ -s $SYSAUTO ] && [ ! -e $AUTO ] && ok "per system: the auto state in States/GBA, named in the result" \
-    || bad "per system: rc=$rc, state $(ls /mnt/games/States /mnt/games/States/GBA)";;
+  [ $rc = 0 ] && [ -s $SYSAUTO ] && [ ! -e $AUTO ] && ok "per system: the auto state in States/gba, named in the result" \
+    || bad "per system: rc=$rc, state $(ls /mnt/games/States /mnt/games/States/gba)";;
   *) bad "per system: '$(swresult)'";; esac
-[ -s /mnt/games/Saves/GBA/test.srm ] && [ ! -e /mnt/games/Saves/test.srm ] && ok "per system: gpSP's save in Saves/GBA" \
-  || bad "per system: no save in Saves/GBA ($(ls /mnt/games/Saves /mnt/games/Saves/GBA))"
+[ -s /mnt/games/Saves/gba/test.srm ] && [ ! -e /mnt/games/Saves/test.srm ] && ok "per system: gpSP's save in Saves/gba" \
+  || bad "per system: no save in Saves/gba ($(ls /mnt/games/Saves /mnt/games/Saves/gba))"
 ! grep -qi 'directory.*is not\|not an existing directory' $W/sys-gba.log && ok "per system: every folder taken" \
   || { bad "per system: a folder ignored"; grep -i 'is not' $W/sys-gba.log; }
 LOAD=$SYSAUTO run sys-gba-load "$W/sys-gba|$W/append" $CORES/gpsp_libretro.so $W/roms/test.gba "PP_RESUME load="
 grep -q "^PP_RESUME load=ok" $W/sys-gba-load.log && ok "per system: the auto state loads" || bad "per system: load"
-printf 'system_directory = "/frontend/paperplane/system"\nsavefile_directory = "/mnt/games/Saves"\nsavestate_directory = "/mnt/games/States/PSP"\n' > $W/sys-psp
-PSPAUTO=/mnt/games/States/PSP/test.state.auto
+printf 'system_directory = "/frontend/paperplane/system"\nsavefile_directory = "/mnt/games/Saves"\nsavestate_directory = "/mnt/games/States/psp"\n' > $W/sys-psp
+PSPAUTO=/mnt/games/States/psp/test.state.auto
 rm -f $AUTO $SWF
 AFTER=0.5 SW=$SWF run sys-psp "$W/sys-psp|$W/append" $CORES/ppsspp_libretro.so $W/roms/test.elf "Starting modules"
 case "$(swresult)" in "ok "*" state=$PSPAUTO") [ $rc = 0 ] && [ -s $PSPAUTO ] && [ -d /mnt/games/Saves/PSP ] \
-  && [ ! -e /mnt/games/Saves/PSP/PSP ] && ok "per system: PSP's state in States/PSP, its memory stick at Saves/PSP" \
+  && [ ! -e /mnt/games/Saves/PSP/PSP ] && ok "per system: PSP's state in States/psp, its memory stick at Saves/PSP" \
   || bad "per system: PSP rc=$rc";; *) bad "per system: PSP '$(swresult)'";; esac
 
 [ $fail = 0 ] && echo "RA-RESUME-SMOKE-OK $CHIP" || echo "RA-RESUME-SMOKE-FAILED $CHIP"

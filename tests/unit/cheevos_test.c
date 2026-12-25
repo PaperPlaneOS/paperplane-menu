@@ -56,7 +56,7 @@ void test_cheevos_cfg(void)
 	CHECK_EQ(pp_chv_cfg(&a, 5, t, 10), -1);
 	CHECK(pp_chv_system(NULL));
 	for (int i = 0; i < pp_system_count; i++) {
-		const char *f = pp_systems[i].folder;
+		const char *f = pp_systems[i].key;
 		CHECK_EQ(pp_chv_system(&pp_systems[i]), strcmp(f, "PORTS") && strcmp(f, "PICO8"));
 	}
 }

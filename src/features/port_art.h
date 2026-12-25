@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: the pictures PortMaster's ports bring, for the Ports list.
  *
- * Roms/PORTS holds the scripts the list shows and one folder per port. A port's folder has port.json (PortMaster's
+ * Roms/ports holds the scripts the list shows and one folder per port. A port's folder has port.json (PortMaster's
  * format 4: "items" names the port's scripts and its folder, "attr"."image" its pictures) and gameinfo.xml
  * (EmulationStation's gamelist: <path>./<script></path>, <image>./<folder>/<picture></image>). For each script still
  * without a picture (media_index.h: the user's own box art comes first), in order, the first file that exists:
@@ -14,7 +14,7 @@
  *      outside "items").
  * The files are data from the internet: each is read at most once, up to PP_PORT_FILE_MAX bytes (a larger one is
  * left out), parsed with bounded depth and lengths, and a file that does not parse is treated as missing. A picture
- * is a relative path inside Roms/PORTS (pp_port_rel_ok); it is used only if lstat finds a regular file there.
+ * is a relative path inside Roms/ports (pp_port_rel_ok); it is used only if lstat finds a regular file there.
  * Matching ignores case, as FAT does. */
 #ifndef PP_PORT_ART_H
 #define PP_PORT_ART_H

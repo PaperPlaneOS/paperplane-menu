@@ -15,7 +15,7 @@ static char g_rom[600], g_state[600];
 static const struct pp_system *sys_named(const char *folder)
 {
 	for (int i = 0; i < pp_system_count; i++)
-		if (!strcmp(pp_systems[i].folder, folder)) return &pp_systems[i];
+		if (!strcmp(pp_systems[i].key, folder)) return &pp_systems[i];
 	return NULL;
 }
 
@@ -68,7 +68,7 @@ static const char *newer(const struct pp_save_note *n)
 /* The state as noted: the save decides, by its content where its time or size is another. */
 static void noted_state(void)
 {
-	const char *const srm = "Saves/GBA/Game (USA).srm";
+	const char *const srm = "Saves/gba/Game (USA).srm";
 	game("GBA", "Sub/Game (USA).gba");
 	file(srm, "save one", T0 + 3);
 	CHECK_EQ(take(), 0);
@@ -104,14 +104,14 @@ static void new_save(void)
 	CHECK_EQ(g_n.known, 1);
 	CHECK_EQ(g_n.n, 0);
 	CHECK_STR(newer(&g_n), "resume");
-	file("Saves/GBA/Game.srm", "save", T0 - 100);
+	file("Saves/gba/Game.srm", "save", T0 - 100);
 	CHECK_STR(newer(&g_n), "save_new");
 }
 
 /* Another state than the noted one, or no note: the times, with room for the .srm RetroArch writes after the state. */
 static void by_time(void)
 {
-	const char *const srm = "Saves/GBA/Game.srm";
+	const char *const srm = "Saves/gba/Game.srm";
 	game("GBA", "Game.gba");
 	file(srm, "save one", T0 + 3);
 	take();
@@ -137,19 +137,19 @@ static void by_time(void)
 static void which_files(void)
 {
 	static const struct { const char *folder, *rom, *counts; } own[] = {
-		{ "NGP", "Game.ngp", "Saves/NGP/Game.ngf" }, { "NGPC", "Game.zip", "Saves/NGPC/Game.ngf" },
-		{ "PKM", "Game.min", "Saves/PKM/Game.eep" }, { "PKM", "Game.zip", "Saves/PKM/Game.zip#Inner (Japan).eep" },
-		{ "LYNX", "Game.lnx", "Saves/LYNX/Game.eeprom" }, { "NEOGEO", "mslug.zip", "Saves/NEOGEO/fbneo/mslug.memcard" },
-		{ "DC", "Disc/Game.m3u", "Saves/DC/Game.A1.bin" }, { "DC", "Disc/Game.m3u", "Saves/DC/Game.D2.bin" },
-		{ "N64", "Game.z64", "Saves/N64/Game.srm" }, { "PS", "Game.chd", "Saves/PS/Game.srm" },
+		{ "NGP", "Game.ngp", "Saves/ngp/Game.ngf" }, { "NGPC", "Game.zip", "Saves/ngpc/Game.ngf" },
+		{ "PKM", "Game.min", "Saves/pokemini/Game.eep" }, { "PKM", "Game.zip", "Saves/pokemini/Game.zip#Inner (Japan).eep" },
+		{ "LYNX", "Game.lnx", "Saves/atarilynx/Game.eeprom" }, { "NEOGEO", "mslug.zip", "Saves/neogeo/fbneo/mslug.memcard" },
+		{ "DC", "Disc/Game.m3u", "Saves/dreamcast/Game.A1.bin" }, { "DC", "Disc/Game.m3u", "Saves/dreamcast/Game.D2.bin" },
+		{ "N64", "Game.z64", "Saves/n64/Game.srm" }, { "PS", "Game.chd", "Saves/psx/Game.srm" },
 	};
 	static const struct { const char *folder, *rom, *file; } never[] = {
-		{ "GBC", "Game.gbc", "Saves/GBC/Game.rtc" }, { "GBC", "Game.gbc", "Saves/GBC/Game 2.srm" },
-		{ "GBC", "Game.gbc", "Saves/GBC/Game.sync-conflict-20261225-120000-ABCDEFG.srm" },
-		{ "ARCADE", "dkong.zip", "Saves/ARCADE/fbneo/dkong.nv" }, { "ARCADE", "dkong.zip", "Saves/ARCADE/fbneo/dkong.hi" },
-		{ "NEOGEO", "mslug.zip", "Saves/NEOGEO/fbneo/shared.memcard" }, { "PS", "Game.chd", "Saves/PS/pcsx-card2.mcd" },
-		{ "PICO8", "Game.p8", "Saves/PICO8/cdata/game.p8d.txt" }, { "PKM", "Game.zip", "Saves/PKM/Game 2.zip#Inner.eep" },
-		{ "DC", "Game.chd", "Saves/DC/Other.A1.bin" },
+		{ "GBC", "Game.gbc", "Saves/gbc/Game.rtc" }, { "GBC", "Game.gbc", "Saves/gbc/Game 2.srm" },
+		{ "GBC", "Game.gbc", "Saves/gbc/Game.sync-conflict-20261225-120000-ABCDEFG.srm" },
+		{ "ARCADE", "dkong.zip", "Saves/arcade/fbneo/dkong.nv" }, { "ARCADE", "dkong.zip", "Saves/arcade/fbneo/dkong.hi" },
+		{ "NEOGEO", "mslug.zip", "Saves/neogeo/fbneo/shared.memcard" }, { "PS", "Game.chd", "Saves/psx/pcsx-card2.mcd" },
+		{ "PICO8", "Game.p8", "Saves/pico8/cdata/game.p8d.txt" }, { "PKM", "Game.zip", "Saves/pokemini/Game 2.zip#Inner.eep" },
+		{ "DC", "Game.chd", "Saves/dreamcast/Other.A1.bin" },
 	};
 	for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) {
 		game(own[i].folder, own[i].rom);
@@ -167,13 +167,13 @@ static void which_files(void)
 	}
 	/* One card of a Dreamcast game changed, another gone. */
 	game("DC", "Game.chd");
-	file("Saves/DC/Game.A1.bin", "card a1", T0 - 50);
-	file("Saves/DC/Game.B1.bin", "card b1", T0 - 50);
+	file("Saves/dreamcast/Game.A1.bin", "card a1", T0 - 50);
+	file("Saves/dreamcast/Game.B1.bin", "card b1", T0 - 50);
 	take();
 	CHECK_EQ(g_n.n, 2);
-	gone("Saves/DC/Game.B1.bin");
+	gone("Saves/dreamcast/Game.B1.bin");
 	CHECK_STR(newer(&g_n), "resume");
-	file("Saves/DC/Game.A1.bin", "card A1", T0 - 40);
+	file("Saves/dreamcast/Game.A1.bin", "card A1", T0 - 40);
 	CHECK_STR(newer(&g_n), "save_changed");
 }
 
@@ -182,14 +182,14 @@ static void renamed_folder(void)
 {
 	char from[400], to[400];
 	game("GBA", "Game.gba");
-	file("Saves/GBA/Game.srm", "save one", T0);
+	file("Saves/gba/Game.srm", "save one", T0);
 	take();
-	snprintf(from, sizeof from, "%s/Saves/GBA", g_dir);
-	snprintf(to, sizeof to, "%s/Saves/GBC", g_dir);
+	snprintf(from, sizeof from, "%s/Saves/gba", g_dir);
+	snprintf(to, sizeof to, "%s/Saves/gbc", g_dir);
 	CHECK_EQ(rename(from, to), 0);
 	g_sys = sys_named("GBC");
 	CHECK_STR(newer(&g_n), "resume");
-	file("Saves/GBC/Game.srm", "save two", T0 + 5);
+	file("Saves/gbc/Game.srm", "save two", T0 + 5);
 	CHECK_STR(newer(&g_n), "save_changed");
 }
 
@@ -203,9 +203,9 @@ static void large_saves(void)
 	char *big = calloc(1, len);
 	game("DC", "Game.chd");
 	big[len - 1] = 1;
-	put("Saves/DC/Game.A1.bin", big, len);
-	at("Saves/DC/Game.A1.bin", T0);
-	file("Saves/DC/Game.B1.bin", "small", T0);
+	put("Saves/dreamcast/Game.A1.bin", big, len);
+	at("Saves/dreamcast/Game.A1.bin", T0);
+	file("Saves/dreamcast/Game.B1.bin", "small", T0);
 	CHECK_EQ(take(), 1);
 	CHECK_EQ(g_n.n, 2);
 	CHECK(g_n.it[0].hash == 0 && g_n.it[1].hash != 0);
@@ -213,20 +213,20 @@ static void large_saves(void)
 	CHECK_EQ(pp_sn_fill(&g_m, g_dir, g_sys, g_rom, stop_now), 0);
 	CHECK_EQ(g_asked, 1);
 	/* No hash: a time alone cannot be told from a change. */
-	at("Saves/DC/Game.A1.bin", T0 + 60);
+	at("Saves/dreamcast/Game.A1.bin", T0 + 60);
 	CHECK_STR(newer(&g_n), "save_changed");
 	CHECK_EQ(pp_sn_fill(&g_m, g_dir, g_sys, g_rom, NULL), 0); /* not as noted any more */
-	at("Saves/DC/Game.A1.bin", T0);
+	at("Saves/dreamcast/Game.A1.bin", T0);
 	CHECK_EQ(pp_sn_fill(&g_m, g_dir, g_sys, g_rom, NULL), 1);
 	CHECK(g_m.it[0].hash != 0);
-	at("Saves/DC/Game.A1.bin", T0 + 60);
+	at("Saves/dreamcast/Game.A1.bin", T0 + 60);
 	CHECK_STR(newer(&g_m), "resume");
-	at("Saves/DC/Game.A1.bin", T0);
+	at("Saves/dreamcast/Game.A1.bin", T0);
 	CHECK_EQ(pp_sn_take(&g_n, g_dir, g_sys, g_rom, g_state, &g_m), 0);
 	CHECK(g_n.it[0].hash == g_m.it[0].hash);
 	/* The last byte counts, and the length of a run of the same bytes. */
 	big[len - 1] = 2;
-	put("Saves/DC/Game.A1.bin", big, len);
+	put("Saves/dreamcast/Game.A1.bin", big, len);
 	CHECK_STR(newer(&g_n), "save_changed");
 	free(big);
 }
@@ -389,8 +389,8 @@ static void lines(void)
 {
 	char text[PP_SN_MAX * 80 + 80];
 	game("DC", "Game.chd");
-	file("Saves/DC/Game.A1.bin", "one", T0);
-	file("Saves/DC/Game.B1.bin", "two", T0);
+	file("Saves/dreamcast/Game.A1.bin", "one", T0);
+	file("Saves/dreamcast/Game.B1.bin", "two", T0);
 	take();
 	memcpy(g_n.disc, "ULUS10041", PP_PSP_DISC_LEN);
 	CHECK(pp_sn_format(&g_n, text, sizeof text) > 0);
@@ -411,7 +411,7 @@ static void lines(void)
 		CHECK_EQ(pp_sn_parse(&n, bad[i][0], bad[i][1]), 1);
 		CHECK_EQ(pp_sn_format(&n, text, sizeof text), 0);
 		CHECK_STR(text, "");
-		file("Saves/DC/Game.A1.bin", "ONE", T0 + 5); /* by the times */
+		file("Saves/dreamcast/Game.A1.bin", "ONE", T0 + 5); /* by the times */
 		CHECK_STR(newer(&n), "resume");
 	}
 }

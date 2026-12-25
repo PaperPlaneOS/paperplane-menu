@@ -1,14 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: saves and states by system (saves_layout.h). */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "folders.h"
+#include "names_rename.h"
 #include "pp.h"
+#include "save_note.h"
 #include "saves_layout.h"
 
 #define PATH_CAP 4096
@@ -24,12 +29,6 @@ static void make_dir(const char *path)
 	if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", path, strerror(errno));
 }
 
-void pp_saves_path(const char *root, const struct pp_system *sys, char *out, size_t len)
-{
-	if (pp_system_saves_at_root(sys)) snprintf(out, len, "%s/Saves", root);
-	else snprintf(out, len, "%s/Saves/%s", root, sys->folder);
-}
-
 int pp_rom_stem(const char *rom, const char **file)
 {
 	const char *name = strrchr(rom, '/');
@@ -39,30 +38,76 @@ int pp_rom_stem(const char *rom, const char **file)
 	return dot && dot > name ? (int)(dot - name) : (int)strlen(name);
 }
 
-int pp_saves_dirs(const char *root, const struct pp_system *sys, char *saves, size_t slen, char *states, size_t stlen)
+/* The time of the game's newest state in dir, or -1: none. */
+static long long newest_state(const char *dir, const char *rom)
+{
+	const char *file;
+	const size_t stem = (size_t)pp_rom_stem(rom, &file);
+	long long best = -1;
+	struct dirent *e;
+	struct stat st;
+	DIR *d = opendir(dir);
+	if (!d) return -1;
+	while ((e = readdir(d)))
+		if (!strncasecmp(e->d_name, file, stem) && !strncmp(e->d_name + stem, ".state", 6) &&
+		    fstatat(dirfd(d), e->d_name, &st, 0) == 0 && (long long)st.st_mtime > best)
+			best = (long long)st.st_mtime;
+	closedir(d);
+	return best;
+}
+
+/* sys's folder in Saves or States for one of its games: its own; while the one from before is there
+ * too, the one with the newer files of this game, so a save on both sides is never lost to the older. */
+static void folder_for(const char *root, int states, const struct pp_system *sys, const char *rom, char *out, size_t len)
+{
+	char parent[PATH_CAP / 2], old[PATH_CAP];
+	snprintf(parent, sizeof parent, "%s/%s", root, states ? "States" : "Saves");
+	snprintf(out, len, "%s/%s", parent, sys->folder);
+	if (!pp_folder_moved(sys)) return;
+	snprintf(old, sizeof old, "%s/%s", parent, sys->key);
+	if (access(old, F_OK) != 0 || !pp_rename_our_card()) return;
+	const long long a = !rom ? -1 : states ? newest_state(old, rom) : pp_sn_newest(old, sys, rom);
+	const long long b = !rom ? -1 : states ? newest_state(out, rom) : pp_sn_newest(out, sys, rom);
+	/* A game with nothing on either side: where the rest is, so that a return to the version before finds it too. */
+	if (a > b || (a < 0 && b < 0 && access(out, F_OK) != 0)) snprintf(out, len, "%s", old);
+}
+
+void pp_saves_path(const char *root, const struct pp_system *sys, const char *rom, char *out, size_t len)
+{
+	if (pp_system_saves_at_root(sys)) snprintf(out, len, "%s/Saves", root);
+	else folder_for(root, 0, sys, rom, out, len);
+}
+
+int pp_saves_dirs(const char *root, const struct pp_system *sys, const char *rom, char *saves, size_t slen, char *states,
+                  size_t stlen)
 {
 	char p[PATH_CAP];
 	snprintf(p, sizeof p, "%s/Screenshots", root);
 	make_dir(p);
 	if (!sys) return -1;
-	snprintf(p, sizeof p, "%s/Saves", root);
-	make_dir(p);
-	snprintf(p, sizeof p, "%s/States", root);
-	make_dir(p);
-	pp_saves_path(root, sys, saves, slen);
-	snprintf(states, stlen, "%s/States/%s", root, sys->folder);
-	make_dir(saves);
-	make_dir(states);
-	return is_dir(saves) && is_dir(states) ? 0 : -1;
+	pp_saves_path(root, sys, rom, saves, slen);
+	folder_for(root, 1, sys, rom, states, stlen);
+	for (int i = 0; i < 2; i++) {
+		const char *dir = i ? states : saves;
+		if (is_dir(dir)) continue;
+		snprintf(p, sizeof p, "%s/%s", root, i ? "States" : "Saves");
+		make_dir(p);
+		if (!pp_system_saves_at_root(sys) || i) pp_rename_finish(p, sys->folder);
+		make_dir(dir);
+		if (!is_dir(dir)) return -1;
+	}
+	return 0;
 }
 
 int pp_exit_state_path(const char *root, const struct pp_system *sys, const char *rom, int standalone, char *out,
                        size_t len)
 {
 	const char *name;
+	char dir[PATH_CAP];
 	const int stem = pp_rom_stem(rom, &name);
+	if (!standalone) folder_for(root, 1, sys, rom, dir, sizeof dir);
 	const int n = standalone ? snprintf(out, len, "%s/Saves/PSP/PPSSPP_STATE/%.*s.auto.ppst", root, stem, name)
-	                         : snprintf(out, len, "%s/States/%s/%.*s.state.auto", root, sys->folder, stem, name);
+	                         : snprintf(out, len, "%s/%.*s.state.auto", dir, stem, name);
 	return n > 0 && (size_t)n < len ? 0 : -1;
 }
 

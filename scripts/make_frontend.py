@@ -47,7 +47,7 @@ import tarfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from systems_list import chip_systems  # noqa: E402  the chips' lists (src/core/systems.h)
+from systems_list import chip_systems, system_folders  # noqa: E402  the chips' lists (src/core/systems.h)
 import render_frontend  # noqa: E402  the chip's files from frontend/templates
 import buildstamp  # noqa: E402  the stamps of what is packed
 import stage_packages  # noqa: E402  RetroArch and the cores: PaperPlane's packages
@@ -74,7 +74,8 @@ OTHER_DIRS = ["Bios", "Saves", "States", "Screenshots", "PaperPlane", "PaperPlan
 
 def game_dirs(chip):
     """The GAMES skeleton: Roms and the chip's system folders (the menu makes any that are missing at its start too)."""
-    return ["Roms"] + ["Roms/" + d for d in chip_systems(chip)] + OTHER_DIRS
+    folders = system_folders()
+    return ["Roms"] + ["Roms/" + folders[s] for s in chip_systems(chip)] + OTHER_DIRS
 
 
 ROOT_PATH = "/frontend/paperplane"  # where the zip's files go on the root (frontend.json root_path)

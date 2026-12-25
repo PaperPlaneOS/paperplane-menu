@@ -42,7 +42,7 @@ void test_setnames(void)
 	CHECK_STR(l.pool + l.items[1].off, "zz.7z");
 	CHECK_STR(l.pool + l.items[2].off, "zz.zip");
 	/* The pictures are named after the file. */
-	CHECK_EQ(pp_media_index_build(dir, &l, &ix), 0);
+	CHECK_EQ(pp_media_index_build((const char *const[]){ dir }, 1, &l, &ix), 0);
 	CHECK(ix.art[3] && !ix.art[4] && ix.shot[1] && ix.shot[2] && ix.n_art == 1 && ix.n_shot == 2);
 	pp_media_index_free(&ix);
 	pp_listing_free(&l);

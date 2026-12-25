@@ -34,7 +34,7 @@ import exec_cache  # noqa: E402  stand-ins written once and linked (macOS's firs
 import frames_to_png  # noqa: E402
 from test_menu import end_group, run_menu  # noqa: E402  the menu run in a session of its own
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from systems_list import chip_cores, chip_systems  # noqa: E402  the H700's list of systems (src/core/systems.h)
+from systems_list import chip_cores, chip_systems, folder_of  # noqa: E402  the H700's list of systems (src/core/systems.h)
 
 W, H = frames_to_png.W, frames_to_png.H
 BIN = os.environ.get("PP_MENU_BIN", os.path.join(ROOT, "out", "host-h700", "pp-menu-host"))
@@ -246,7 +246,7 @@ class Base(unittest.TestCase):
 
     def games_in(self, system, *names):
         for n in names:
-            write(os.path.join(self.games, "Roms", system, n), "")
+            write(os.path.join(self.games, "Roms", folder_of(system), n), "")
 
     def bl_value(self, name):
         return int(read(os.path.join(self.bl, name)).split()[0])
@@ -286,7 +286,7 @@ class TestScreens(Base):
             self.games_in(s, "Game.%s" % {"GB": "gb", "GBC": "gbc", "NES": "nes", "SNES": "sfc", "MD": "md",
                                           "SMS": "sms", "GG": "gg", "PCE": "pce", "PS": "chd", "NGP": "ngp",
                                           "WSC": "wsc", "PKM": "min", "PICO8": "p8"}[s])
-        os.makedirs(os.path.join(self.games, "Roms", "GBA", "Empty"))
+        os.makedirs(os.path.join(self.games, "Roms", "gba", "Empty"))
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "power_button=ask\n")  # the dialog's frame
         r = self.go("wait\nwaitall\nsnap systems\n"
                     "press A\nwait\nsnap games\npress DOWN\npress DOWN\npress DOWN\nsnap longname\n"
@@ -306,7 +306,7 @@ class TestScreens(Base):
             self.keep(name, png)
         # Menu + volume up (after 8 in Settings): brightness 9, as F on the V4, in the class's own range.
         self.assertEqual(self.bl_value("brightness"), BL_MAX * 9 // 10)
-        self.assertIn("game_launch system=GBA core=%s/gpsp_libretro.so rom=%s/Roms/GBA/Advance Wars (USA).gba"
+        self.assertIn("game_launch system=GBA core=%s/gpsp_libretro.so rom=%s/Roms/gba/Advance Wars (USA).gba"
                       % (self.cores, self.games), r.stdout)
 
     def test_grid(self):
@@ -359,7 +359,7 @@ class TestGames(Base):
         self.assertEqual(args[3], "--appendconfig")
         self.assertEqual(args[4], "%s/retroarch-runtime.cfg|%s/PaperPlane/retroarch-append.cfg" % (self.run_dir, self.games))
         self.assertEqual(args[5:8], ["-L", os.path.join(self.cores, "gpsp_libretro.so"),
-                                     os.path.join(self.games, "Roms", "GBA", "Other.gba")])
+                                     os.path.join(self.games, "Roms", "gba", "Other.gba")])
         env = read(os.path.join(self.run_dir, "ra-env"))
         self.assertIn("TZ=UTC0\n", env)
         self.assertIn("PP_RA_CONFIG_SAVE=%s/PaperPlane/retroarch.cfg\n" % self.games, env)
@@ -592,7 +592,7 @@ class TestGames(Base):
         self.n64_and_dc_card()
         r, args, runtime = self.launched("wait\nwaitall\npress DOWN\npress A\nwait\npress A\nquit\n")
         self.assertEqual(args[5:8], ["-L", os.path.join(self.cores, "parallel_n64_libretro.so"),
-                                     os.path.join(self.games, "Roms", "N64", "Game.z64")])
+                                     os.path.join(self.games, "Roms", "n64", "Game.z64")])
         opts = os.path.join(self.games, "PaperPlane", "core-options-N64.cfg")
         self.assertIn('core_options_path = "%s"\n' % opts, runtime)
         self.assertIn('system_directory = "%s/Bios"\n' % self.games, runtime)
@@ -611,7 +611,7 @@ class TestGames(Base):
         r, args, runtime = self.launched("wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\n"
                                          "press A\nquit\n")  # the first entry: the .gdi (its tracks would sort first)
         self.assertEqual(args[5:8], ["-L", os.path.join(self.cores, "flycastvl_libretro.so"),
-                                     os.path.join(self.games, "Roms", "DC", "Game.gdi")])
+                                     os.path.join(self.games, "Roms", "dreamcast", "Game.gdi")])
         self.assertIn('core_options_path = "%s"\n' % opts, runtime)
         self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, runtime)
         self.assertEqual(read(opts), mine)
@@ -619,9 +619,9 @@ class TestGames(Base):
         self.assertIn('audio_driver = "alsathread"\n', runtime)
 
     def test_dreamcast_cards_per_game_and_its_system_folder(self):
-        """Dreamcast's memory cards per game in Saves/DC (src/core/systems.c PP_DC_CARDS): an options file from before
+        """Dreamcast's memory cards per game in Saves/dreamcast (src/core/systems.c PP_DC_CARDS): an options file from before
         gets the line, the user's other lines kept, and a value changed in RetroArch is put back at the next launch.
-        Nothing is copied into Saves/DC (each game's cards are the core's own, new); the shared cards stay. The system
+        Nothing is copied into Saves/dreamcast (each game's cards are the core's own, new); the shared cards stay. The system
         folder is Bios/DC, where the BIOS is (Bios/DC/dc/dc_boot.bin), at the first launch and the next."""
         self.n64_and_dc_card()
         opts = os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")
@@ -634,10 +634,10 @@ class TestGames(Base):
         script = "wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\npress A\nquit\n"
         r, args, first = self.launched(script)
         self.assertEqual(read(opts), before + 'reicast_per_content_vmus = "All VMUs"\n')
-        saves = os.path.join(self.games, "Saves", "DC")
+        saves = os.path.join(self.games, "Saves", "dreamcast")
         self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, first)
         self.assertIn('savefile_directory = "%s"\n' % saves, first)
-        self.assertIn('savestate_directory = "%s/States/DC"\n' % self.games, first)
+        self.assertIn('savestate_directory = "%s/States/dreamcast"\n' % self.games, first)
         self.assertEqual(os.listdir(saves), [])
         self.assertEqual(sorted(os.listdir(shared)), ["dc_boot.bin", "vmu_save_A1.bin"])
         write(opts, read(opts).replace('"All VMUs"', '"disabled"'))
@@ -653,12 +653,12 @@ class TestGames(Base):
         r, args, runtime = self.launched("wait\nwaitall\npress DOWN\npress DOWN\npress DOWN\npress A\nwait\n"
                                          "press A\nquit\n")
         self.assertEqual(args[6:8], [os.path.join(self.cores, "flycastvl_libretro.so"),
-                                     os.path.join(self.games, "Roms", "DC", "Game.gdi")])
+                                     os.path.join(self.games, "Roms", "dreamcast", "Game.gdi")])
         self.assertEqual(read(os.path.join(self.games, "PaperPlane", "core-options-DC.cfg")), self.DC_OPTIONS)
         self.assertEqual(runtime.count("audio_driver"), 1)
         self.assertIn('audio_driver = "alsathread"\n', runtime)
         self.assertNotIn("audio_latency", runtime)
-        self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "DC")), [])
+        self.assertEqual(os.listdir(os.path.join(self.games, "Saves", "dreamcast")), [])
         # No Bios/DC on the card: made, and the system folder all the same (never Bios/, whose dc/ would be Bios/DC's
         # on vfat).
         self.assertIn('system_directory = "%s/Bios/DC"\n' % self.games, runtime)
@@ -2631,12 +2631,12 @@ FILES_OPEN = "waitall\npress START\npress L1\npress UP\npress UP\npress UP\npres
 TO_INBOX = "press DOWN\npress A\nwaitfiles\n"                      # from the top, Bios selected
 # Roms/ in Files: the chip's system folders (the menu makes them all), by name (fileops' order, as in Python
 # for these names: 32X, DC, GB, GBA, ...).
-ROMS_ROWS = sorted(chip_systems("h700"), key=str.lower)
+ROMS_ROWS = sorted(map(folder_of, chip_systems("h700")), key=str.lower)
 
 
 def roms_to(folder):
     """From Roms/'s first row to a system folder's row."""
-    return "press DOWN\n" * ROMS_ROWS.index(folder)
+    return "press DOWN\n" * ROMS_ROWS.index(folder_of(folder))
 
 
 INBOX_TO_GBA = ("press B\nwaitfiles\npress DOWN\npress DOWN\npress A\nwaitfiles\n" +   # the top, Inbox; Roms
@@ -2734,10 +2734,10 @@ class TestFiles(Base):
 
     def setUp(self):
         super().setUp()
-        touch(os.path.join(self.games, "Roms", "GBA", "Zelda.gba"), b"z" * 3000)
+        touch(os.path.join(self.games, "Roms", "gba", "Zelda.gba"), b"z" * 3000)
         self.inbox = os.path.join(self.games, "Inbox")
         os.makedirs(self.inbox)
-        self.gba = os.path.join(self.games, "Roms", "GBA")
+        self.gba = os.path.join(self.games, "Roms", "gba")
         self.fenv = {"PP_FAKE_FREE_BYTES": str(12 * 1024 ** 3)}
 
     def fgo(self, script, env=None, timeout=60):
@@ -2853,7 +2853,7 @@ class TestFiles(Base):
             self.assertEqual(fh.read(), data)
         self.assertFalse(os.path.exists(os.path.join(self.gba, "Metroid (2).gba")))
         self.assertEqual(self.leftovers(), [])
-        self.assertRegex(out, r"files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d files=1 ms=\d+ "
+        self.assertRegex(out, r"files_copy path=Inbox/Metroid.gba to=Roms/gba name=Metroid.gba bytes=%d files=1 ms=\d+ "
                               r"result=ok" % len(data))
         self.assertIn("files_cancel job=copy", out)
         self.assertEqual(self.px("copying", 110, 200), BAR, "the progress panel")
@@ -2874,13 +2874,13 @@ class TestFiles(Base):
                   "press A\nwaitfiles\npress START\nwaitfiles\npress B\nwaitfiles\npress B\nwaitfiles\npress B\npress B\n"
                   "waitall\nsnap systems\nquit\n")
         r = self.fgo(script)
-        self.assertIn("files_move path=Inbox/Mario.nes to=Roms/NES", r.stdout)
+        self.assertIn("files_move path=Inbox/Mario.nes to=Roms/nes", r.stdout)
         self.assertIn("files_lists renewed=0 systems=2 was=1", r.stdout)
         self.keep("systems", "files-31-systems-after-move")
         script = (FILES_OPEN + "press DOWN\npress DOWN\npress DOWN\npress A\nwaitfiles\n" + roms_to("GBA") + "press A\n"
                   "waitfiles\npress Y\npress DOWN\npress DOWN\npress DOWN\npress A\npress A\nwaitfiles\nquit\n")
         r = self.fgo(script)
-        self.assertIn("files_delete path=Roms/GBA/Zelda.gba items=1", r.stdout)
+        self.assertIn("files_delete path=Roms/gba/Zelda.gba items=1", r.stdout)
         self.assertIn("files_lists renewed=1 systems=1 was=2", r.stdout)
 
     def test_move_and_delete_with_confirmation(self):
@@ -2895,8 +2895,8 @@ class TestFiles(Base):
                   "press Y\npress DOWN\npress DOWN\npress DOWN\npress A\nsnap ask-dir\npress A\nwaitfiles\nsnap dir-gone\nquit\n")
         r = self.fgo(script)
         out = r.stdout
-        self.assertIn("files_move path=Inbox/Old.gba to=Roms/GBA", out)
-        self.assertIn("files_delete path=Roms/GBA/Old.gba items=1", out)
+        self.assertIn("files_move path=Inbox/Old.gba to=Roms/gba", out)
+        self.assertIn("files_delete path=Roms/gba/Old.gba items=1", out)
         self.assertRegex(out, r"files_delete path=Inbox/Dir items=4 ms=\d+ result=ok")
         self.assertEqual(out.count("files_delete"), 2, "B said no the first time")
         self.assertEqual(self.banners(out), ["Move Old.gba", "Moved", "Deleted", "Deleted"])
@@ -2913,7 +2913,7 @@ class TestFiles(Base):
         script = (FILES_OPEN + "press DOWN\npress DOWN\npress DOWN\npress Y\nsnap roms-actions\n"   # Roms
                   "press DOWN\npress DOWN\npress DOWN\npress A\nsnap roms-refused\n"                # Delete
                   "press DOWN\npress Y\npress DOWN\npress DOWN\npress A\nsnap saves-refused\n"      # Saves: Rename
-                  "press UP\npress A\nwaitfiles\npress DOWN\npress DOWN\npress Y\npress DOWN\npress A\n"  # Roms/GBA: Move
+                  "press UP\npress A\nwaitfiles\npress DOWN\npress DOWN\npress Y\npress DOWN\npress A\n"  # Roms/gba: Move
                   "press B\nwaitfiles\npress UP\npress A\nwaitfiles\nsnap paperplane\n"            # PaperPlane
                   "press Y\n" + "press DOWN\n" * 5 + "press A\nsnap pp-refused\n"            # New folder
                   "press B\nwaitfiles\npress UP\npress A\nwaitfiles\npress Y\npress A\npress B\nwaitfiles\n"  # copy x.gba
@@ -2922,7 +2922,7 @@ class TestFiles(Base):
         out = r.stdout
         for word in ("files_mkdir", "files_move", "files_delete", "files_rename", "files_copy"):
             self.assertNotIn(word, out)
-        for d in ("Roms", "Saves", "Roms/GBA", "PaperPlane"):
+        for d in ("Roms", "Saves", "Roms/gba", "PaperPlane"):
             self.assertTrue(os.path.isdir(os.path.join(self.games, d)), d)
         self.assertEqual(os.listdir(self.inbox), ["x.gba"])
         self.assertEqual(self.banners(out), ["Protected item", "Protected item", "Protected item", "Read-only folder",
@@ -2974,7 +2974,7 @@ class TestFiles(Base):
                      env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_SLEEP": "1"})
         out = r.stdout
         self.assertIn("sleep_deferred reason=button until=files_done", out)
-        copied = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d" % BIG)
+        copied = out.index("files_copy path=Inbox/Metroid.gba to=Roms/gba name=Metroid.gba bytes=%d" % BIG)
         self.assertLess(out.index("sleep_deferred"), copied)
         self.assertNotIn("host sleep", out[:copied], "no sleep while it copies")
         self.assertLess(copied, out.index("sleep_enter reason=button_after_files"))
@@ -2990,7 +2990,7 @@ class TestFiles(Base):
                      env={"PP_FAKE_COPY_DELAY_US": "300000", "PP_FAKE_SLEEP": "1"})
         out = r.stdout
         self.assertIn("sleep_deferred reason=button until=files_done", out)
-        copied = out.index("files_copy path=Inbox/Metroid.gba to=Roms/GBA name=Metroid.gba bytes=%d" % BIG)
+        copied = out.index("files_copy path=Inbox/Metroid.gba to=Roms/gba name=Metroid.gba bytes=%d" % BIG)
         self.assertLess(copied, out.index("sleep_enter reason=button_after_files"))
         self.assertRegex(out, r"sleep_enter reason=button_after_files .* plugged=1 status=\w+\n")
         self.assertNotIn("screen_off reason=button no_sleep=charging", out)
@@ -3503,7 +3503,7 @@ class TestMedia(Base):
 
     def setUp(self):
         super().setUp()
-        self.gba = os.path.join(self.games, "Roms", "GBA")
+        self.gba = os.path.join(self.games, "Roms", "gba")
         self.games_in("GBA", "Advance Wars.gba", "Golden Sun.gba", "Metroid.gba", "Zelda.gba")
         wrap = os.path.join(self.run_dir, "helper")
         write(wrap, WRAP_HELPER.format(helper=os.path.abspath(HELPER)))
@@ -3793,7 +3793,7 @@ class TestMediaWifi(WifiBase):
     def test_wifi_starting_during_a_clip(self):
         """A Wi-Fi image with Wi-Fi coming up (the stand-ins: scanning, then connected 1.2 s in) while
         a clip with sound plays: neither waits for the other; the icon follows as always."""
-        gba = os.path.join(self.games, "Roms", "GBA")
+        gba = os.path.join(self.games, "Roms", "gba")
         os.makedirs(os.path.join(gba, "video"), exist_ok=True)
         shutil.copy(media_file(self, "clip-320x240.mp4"), os.path.join(gba, "video", "G.mp4"))
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "game_video=on\ngame_video_audio=on\n")
@@ -4785,8 +4785,8 @@ class TestHdmi(Sleepy):
     def switcher_card_on_tv(self):
         """A cable in, and one GBA game in Recent games with a state and a 720x480 frame."""
         self.cable(True)
-        rom = os.path.join(self.games, "Roms", "GBA", "Game.gba")
-        state = os.path.join(self.games, "States", "GBA", "Game.state.auto")
+        rom = os.path.join(self.games, "Roms", "gba", "Game.gba")
+        state = os.path.join(self.games, "States", "gba", "Game.state.auto")
         folder = os.path.join(self.games, "PaperPlane", "recent")
         write(rom, "")
         write(state, "a state")
@@ -4820,7 +4820,7 @@ class TestHdmi(Sleepy):
         shows the plain Starting screen at the TV's size (black, no title bar), and RetroArch is asked to fade the game
         in. Once the game's picture is up, the menu after the game is in the TV's buffer."""
         self.cable(True)
-        write(os.path.join(self.games, "Roms", "GBA", "Game.gba"), "")
+        write(os.path.join(self.games, "Roms", "gba", "Game.gba"), "")
         script = self.UP_TV + "press A\nwait\nsnap list\npress A\nwaitlog menu_back\nquit\n"
         self.hgo(script, env={"PP_ABN_FREEZE": "0.5"})
         k = int((1 - (1 - 0.5 ** 3)) * 256 + 0.5)

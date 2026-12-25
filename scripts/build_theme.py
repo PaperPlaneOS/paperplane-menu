@@ -101,7 +101,7 @@ def converter():
 def system_titles():
     """Every system's name (src/core/systems.c's rows, C escapes decoded), in the chips' order."""
     with open(os.path.join(ROOT, "src", "core", "systems.c")) as fh:
-        rows = dict(re.findall(r'^#define PP_SYS_(\w+)\s+\{ "\w+",\s+"((?:[^"\\]|\\.)*)"', fh.read(), re.M))
+        rows = dict(re.findall(r'^#define PP_SYS_(\w+)\s+\{ "\w+",\s+"[^"]*",\s+"((?:[^"\\]|\\.)*)"', fh.read(), re.M))
     return [rows[s].encode("latin-1").decode("unicode_escape").encode("latin-1").decode("utf-8") for s in chip_systems("rk3326")]
 
 

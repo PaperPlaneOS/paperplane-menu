@@ -71,6 +71,8 @@ int main(void)
 	test_home_label();
 	test_covers();
 	test_systems();
+	test_folder_names();
+	test_folders_read();
 	test_scrape_json();
 	test_scrape_game();
 	test_scrape_gamelist();

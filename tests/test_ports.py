@@ -73,7 +73,7 @@ class Ports(Base):
         exec_cache.install(self.bash, FAKE_BASH)
         self.busybox = os.path.join(self.tmp, "fake-busybox")
         exec_cache.install(self.busybox, FAKE_BUSYBOX)
-        self.ports = os.path.join(self.games, "Roms", "PORTS")
+        self.ports = os.path.join(self.games, "Roms", "ports")
 
     def env(self, extra=None):
         e = {"PP_PORTS_DEV": self.dev, "PP_PORTS_BASH": self.bash, "PP_PORTS_BUSYBOX": self.busybox,
@@ -100,7 +100,7 @@ class TestPortsOnBluetooth(Ports):
 
 class TestPortsList(Ports):
     def test_only_the_scripts_at_the_top_show_and_ports_is_last(self):
-        """Ports lists the .sh files of Roms/PORTS, never its folders (PortMaster's, the ports' own) or
+        """Ports lists the .sh files of Roms/ports, never its folders (PortMaster's, the ports' own) or
         other files; it is the last system; the first entry by name runs."""
         self.games_in("GBA", "Game.gba")
         self.port("Zeta.sh", "echo zeta > \"$PAPERPLANE_RUN/ran\"\n")
@@ -114,7 +114,7 @@ class TestPortsList(Ports):
         self.assertEqual(read(os.path.join(self.run_dir, "ran")), "alpha\n")
         self.assertIn("port_launch script=%s/Alpha Game.sh" % self.ports, r.stdout)
         self.assertNotIn("game_launch", r.stdout)
-        self.assertRegex(r.stdout, r"ports_scan found=1 us=\d+")
+        self.assertRegex(r.stdout, r"roms_read folders=\d+ systems=1[0-9a-f]{7} there=")
 
     def test_y_on_a_port_does_nothing(self):
         """A port has no state to start without: Y in the Ports list starts nothing (its footer has no Y)."""
@@ -129,7 +129,7 @@ class TestPortsList(Ports):
         r = self.go("wait\nwaitall\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("systems_ready count=0", r.stdout)
-        self.assertRegex(r.stdout, r"ports_scan found=0 us=\d+")
+        self.assertRegex(r.stdout, r"roms_read folders=\d+ systems=[0-9a-f]{1,7} there=1[0-9a-f]{7} ")
 
 
 class TestPortsArtBook(Ports):
@@ -163,7 +163,7 @@ class TestPortLaunch(Ports):
         self.assertEqual(read(os.path.join(out, "args")), script + "\n")
         self.assertEqual(os.path.realpath(read(os.path.join(out, "cwd")).strip()), os.path.realpath(self.ports))
         env = read(os.path.join(out, "env")).splitlines()
-        self.assertIn("HOME=%s/Saves/PORTS" % self.games, env)
+        self.assertIn("HOME=%s/Saves/ports" % self.games, env)
         self.assertIn("PATH=/frontend/paperplane/ports-bin:/usr/bin:/bin:/usr/sbin:/sbin", env)
         # PaperPlane's Ports-only libraries (libudev-zero) first; the menu's own environment has no library path.
         self.assertEqual([e for e in env if e.startswith("LD_LIBRARY_PATH=")],
@@ -174,7 +174,7 @@ class TestPortLaunch(Ports):
         self.assertIn("TZ=UTC0", env)
         self.assertFalse([e for e in env if e.startswith("PP_RA_PORT_MAP=")])  # RetroArch's shared player 1: games only
         self.assertEqual(read(os.path.join(out, "pgid")).strip(), read(os.path.join(out, "pid")).strip())
-        self.assertTrue(os.path.isdir(os.path.join(self.games, "Saves", "PORTS")))
+        self.assertTrue(os.path.isdir(os.path.join(self.games, "Saves", "ports")))
         self.assertEqual(os.readlink(os.path.join(self.dev, "fd")), "/proc/self/fd")
         self.assertEqual(os.readlink(os.path.join(self.dev, "stderr")), "/proc/self/fd/2")
         self.assertEqual(read(os.path.join(self.run_dir, "busybox-args")), "modprobe loop\nmodprobe squashfs\n")
@@ -268,10 +268,10 @@ class TestPortMounts(Ports):
                 "26 25 179:3 /keep %s/keep rw - vfat /dev/mmcblk0p3 rw\n" % (g, g))
         write(mi, base)
         self.port("Game.sh",
-                  "printf '40 25 7:0 / %s/Saves/PORTS/godot ro - squashfs /dev/loop0 ro\\n' >> \"$PP_PORTS_MOUNTINFO\"\n"
-                  "printf '41 25 179:3 /Roms/PORTS/x %s/Saves/PORTS/.local/share/X rw - vfat /dev/mmcblk0p3 rw\\n' "
+                  "printf '40 25 7:0 / %s/Saves/ports/godot ro - squashfs /dev/loop0 ro\\n' >> \"$PP_PORTS_MOUNTINFO\"\n"
+                  "printf '41 25 179:3 /Roms/ports/x %s/Saves/ports/.local/share/X rw - vfat /dev/mmcblk0p3 rw\\n' "
                   ">> \"$PP_PORTS_MOUNTINFO\"\n"
-                  "echo %s/Roms/PORTS/PortMaster/libs/frt_3.5.2.squashfs > \"%s\"\n" % (g, g, g, backing))
+                  "echo %s/Roms/ports/PortMaster/libs/frt_3.5.2.squashfs > \"%s\"\n" % (g, g, g, backing))
         ops = os.path.join(self.tmp, "ops")
         r = self.go("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n",
                     env={"PP_PORTS_MOUNTINFO": mi, "PP_PORTS_SYSBLOCK": sb, "PP_PORTS_FAKE_OPS": ops})
@@ -284,8 +284,8 @@ class TestPortMounts(Ports):
         self.assertNotIn("/keep", after)
         self.assertIn(" %s rw" % g, after)  # GAMES itself: PaperPlane's to unmount
         lines = read(ops).splitlines()
-        self.assertEqual(lines, ["umount %s/Saves/PORTS/.local/share/X lazy=0" % g,
-                                 "umount %s/Saves/PORTS/godot lazy=0" % g, "loop_clear loop0",
+        self.assertEqual(lines, ["umount %s/Saves/ports/.local/share/X lazy=0" % g,
+                                 "umount %s/Saves/ports/godot lazy=0" % g, "loop_clear loop0",
                                  "umount %s/keep lazy=0" % g])
 
 
@@ -958,8 +958,8 @@ class TestPortsLn(unittest.TestCase):
         import tempfile
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pp-ports-ln-"))
         self.games = os.path.join(self.tmp, "games")  # FAT
-        self.home = os.path.join(self.games, "Saves", "PORTS")
-        self.conf = os.path.join(self.games, "Roms", "PORTS", "smw", "conf", ".smw")
+        self.home = os.path.join(self.games, "Saves", "ports")
+        self.conf = os.path.join(self.games, "Roms", "ports", "smw", "conf", ".smw")
         os.makedirs(self.home)
         os.makedirs(self.conf)
         self.other = os.path.join(self.tmp, "ext4")
@@ -1060,7 +1060,7 @@ class TestInstaller(unittest.TestCase):
         self.pm = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.pm)
         self.tmp = tempfile.mkdtemp(prefix="pp-pminstall-")
-        self.ports = os.path.join(self.tmp, "Roms", "PORTS")
+        self.ports = os.path.join(self.tmp, "Roms", "ports")
 
     def tearDown(self):
         import shutil

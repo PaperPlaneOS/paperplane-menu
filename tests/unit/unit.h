@@ -118,6 +118,8 @@ void test_flip_fit(void);
 void test_home_label(void);
 void test_covers(void);
 void test_systems(void);
+void test_folder_names(void);
+void test_folders_read(void);
 void test_themes(void);
 void test_palettes(void);
 void test_hint_rule(void);

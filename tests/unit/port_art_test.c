@@ -247,7 +247,7 @@ void test_port_art(void)
 	CHECK_EQ(pp_list_dir(dir, g_ports_exts, &l, NULL, NULL), 0);
 	CHECK_EQ(l.count, sizeof scripts / sizeof scripts[0]);
 	CHECK_EQ(l.media_dirs, MD_BOXART | MD_PORT_DIRS);
-	CHECK_EQ(pp_media_index_build(dir, &l, &ix), 0);
+	CHECK_EQ(pp_media_index_build((const char *const[]){ dir }, 1, &l, &ix), 0);
 	CHECK_STR(art_of(&ix, &l, "Celeste.sh"), "celeste/cover.png");
 	CHECK_STR(art_of(&ix, &l, "Half-Life.sh"), "Half-Life/cover.png");
 	CHECK_STR(art_of(&ix, &l, "Blue Shift.sh"), "Half-Life/cover.blueshift.png");
