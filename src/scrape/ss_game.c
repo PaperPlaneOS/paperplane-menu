@@ -56,7 +56,9 @@ static void media_pick(const struct ssj *j, int medias, const char *const *types
 				char region[8] = "";
 				ssj_str(j, ssj_get(j, it, "region"), region, sizeof region);
 				if (r < nreg && strcmp(region, regions[r])) continue;
-				if (ssj_str(j, ssj_get(j, it, "url"), m->url, sizeof m->url) <= 0) continue;
+				int len = ssj_str(j, ssj_get(j, it, "url"), m->url, sizeof m->url);
+				if (len <= 0) continue;
+				if ((size_t)len > sizeof m->url - 5) m->url[0] = 0; /* ssj_str may have cut it */
 				snprintf(m->type, sizeof m->type, "%s", types[t]);
 				snprintf(m->region, sizeof m->region, "%s", region);
 				ssj_str(j, ssj_get(j, it, "format"), m->format, sizeof m->format);
@@ -141,8 +143,9 @@ int ss_url_ok(const char *url, const char *host)
 	if (strncmp(url, "https://", 8)) return 0;
 	const char *h = url + 8;
 	size_t n = strcspn(h, "/?#");
-	if (memchr(h, '@', n)) return 0;
 	if (host) return strlen(host) == n && !strncasecmp(h, host, n);
+	/* nothing curl would decode or read as a user, a port or another host */
+	if (strspn(h, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") < n) return 0;
 	static const char dom[] = "screenscraper.fr";
 	size_t d = sizeof dom - 1;
 	if (n == d) return !strncasecmp(h, dom, d);

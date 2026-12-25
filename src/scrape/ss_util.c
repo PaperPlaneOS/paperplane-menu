@@ -184,3 +184,27 @@ void ss_urlenc(const char *s, char *out, size_t cap)
 	}
 	out[o] = 0;
 }
+
+static int is_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+int ss_url_clean(const char *url, char *out, size_t cap)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	size_t o = 0;
+	for (const char *s = url; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+		if (o + 4 > cap) {
+			out[0] = 0;
+			return -1;
+		}
+		if (c <= ' ' || c >= 0x7f || strchr("\"<>[\\]^`{|}", c) || (c == '%' && !(is_hex(s[1]) && is_hex(s[2])))) {
+			out[o++] = '%';
+			out[o++] = hex[c >> 4];
+			out[o++] = hex[c & 15];
+		} else {
+			out[o++] = (char)c;
+		}
+	}
+	out[o] = 0;
+	return 0;
+}

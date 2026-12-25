@@ -26,5 +26,8 @@ int ss_mkdirs(const char *path);
 int ss_kv(const char *text, const char *key, char *out, size_t cap);
 /* s percent-encoded for a URL's query (unreserved characters kept) into out. */
 void ss_urlenc(const char *s, char *out, size_t cap);
+/* A whole address with what may not stand in one percent-encoded, and what is already encoded left as it is, into out:
+ * 0, or -1 when out may be too small (then empty). */
+int ss_url_clean(const char *url, char *out, size_t cap);
 
 #endif

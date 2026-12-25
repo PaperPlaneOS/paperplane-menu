@@ -138,7 +138,7 @@ static size_t common(const struct ss_http_cfg *c, char *cfg, size_t cap)
 {
 	size_t n = quoted(cfg, cap, "cacert", c->cacert);
 	n += quoted(cfg + n, cap - n, "user-agent", c->agent);
-	n += (size_t)snprintf(cfg + n, cap - n, "silent\nproto = \"=https\"\nproto-redir = \"=https\"\nconnect-timeout = %d\n",
+	n += (size_t)snprintf(cfg + n, cap - n, "silent\ngloboff\nproto = \"=https\"\nproto-redir = \"=https\"\nconnect-timeout = %d\n",
 	                      c->connect_s > 0 ? c->connect_s : 15);
 	return n;
 }

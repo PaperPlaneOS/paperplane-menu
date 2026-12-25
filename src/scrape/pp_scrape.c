@@ -436,11 +436,12 @@ static int gate(struct worker *w, int lookup)
 
 /* ---- replies ---- */
 
-enum cls { C_OK, C_NOTFOUND, C_BAD, C_NET, C_CLOCK, C_BUSY, C_DOWN, C_THREADS, C_DAILY, C_DEVKEY, C_LOGIN, C_UPDATE, C_TOOBIG };
+enum cls { C_OK, C_NOTFOUND, C_BAD, C_NET, C_CLOCK, C_BUSY, C_DOWN, C_THREADS, C_DAILY, C_DEVKEY, C_LOGIN, C_UPDATE, C_TOOBIG, C_URL };
 
 static int classify(const struct ss_http *h, const char *body, size_t n)
 {
 	if (h->curl_rc == 63) return C_TOOBIG;
+	if (h->curl_rc == 1 || h->curl_rc == 3) return C_URL; /* curl never sends this address, or the one it redirects to */
 	if (h->curl_rc != 0) {
 		/* TLS failures with the clock before the floor: the certificate cannot be checked */
 		int tls = h->curl_rc == 35 || h->curl_rc == 51 || h->curl_rc == 58 || h->curl_rc == 60 || h->curl_rc == 77 ||
@@ -574,6 +575,11 @@ static int api(struct worker *w, const char *endpoint, const char *params, int l
 		if (c == C_NOTFOUND || c == C_BAD || c == C_TOOBIG) {
 			accepted();
 			result = c == C_NOTFOUND ? A_NOTFOUND : A_BAD;
+			break;
+		}
+		if (c == C_URL) {
+			slog("request failed code=%d curl=%d", h.code, h.curl_rc);
+			result = A_BAD;
 			break;
 		}
 		if (!refused(c, &h)) break;
@@ -903,7 +909,16 @@ enum { M_OK, M_NONE, M_FAILED, M_END };
 static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const char *stem, int kind, const struct ss_media *m,
                  const char **ext_out)
 {
-	if (!ss_url_ok(m->url, P.host[0] ? P.host : NULL)) return M_FAILED;
+	const char *more = kind == SK_BOX ? "&maxwidth=640&maxheight=640&outputformat=jpg"
+	                   : kind == SK_LABEL ? "&maxwidth=640&maxheight=640&outputformat=png"
+	                   : kind == SK_SHOT ? "&maxwidth=640&maxheight=640" : "";
+	char url[sizeof m->url * 3 + 96];
+	if (ss_url_clean(m->url, url, sizeof url - 96) || !ss_url_ok(url, P.host[0] ? P.host : NULL)) {
+		slog("media system=%s kind=%s failed address=refused", sd->folder, g_kind_dir[kind]);
+		return M_FAILED;
+	}
+	size_t len = strlen(url);
+	snprintf(url + len, sizeof url - len, "%s%s", strchr(url, '?') ? "" : "?", more);
 	if (kind == SK_VIDEO && m->size > VIDEO_MAX) return M_NONE;
 	if (!card_has_room(kind == SK_VIDEO ? (m->size ? m->size : VIDEO_MAX) : IMAGE_MAX)) {
 		pthread_mutex_lock(&g.m);
@@ -914,13 +929,6 @@ static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const ch
 	char sub[1200], tmp[1300];
 	snprintf(sub, sizeof sub, "%s/%s", dir, g_kind_dir[kind]);
 	if (ss_mkdirs(sub)) return M_FAILED;
-	size_t cap = strlen(m->url) + 96;
-	char *url = malloc(cap);
-	if (!url) return M_FAILED;
-	const char *more = kind == SK_BOX ? "&maxwidth=640&maxheight=640&outputformat=jpg"
-	                   : kind == SK_LABEL ? "&maxwidth=640&maxheight=640&outputformat=png"
-	                   : kind == SK_SHOT ? "&maxwidth=640&maxheight=640" : "";
-	snprintf(url, cap, "%s%s%s", m->url, strchr(m->url, '?') ? "" : "?", more);
 	int result = M_END;
 	while (gate(w, 0) == 0) {
 		struct ss_http h;
@@ -984,9 +992,13 @@ static int fetch(struct worker *w, struct sysdata *sd, const char *dir, const ch
 			result = c == C_NOTFOUND || c == C_TOOBIG ? M_NONE : M_FAILED;
 			break;
 		}
+		if (c == C_URL) {
+			slog("media system=%s kind=%s failed code=%d curl=%d", sd->folder, g_kind_dir[kind], h.code, h.curl_rc);
+			result = M_FAILED;
+			break;
+		}
 		if (!refused(c, &h)) break;
 	}
-	free(url);
 	return result;
 }
 

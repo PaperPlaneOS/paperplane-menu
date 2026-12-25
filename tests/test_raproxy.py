@@ -306,6 +306,11 @@ class TestOffline(Base):
         status, r = self.ask(r="achievementsets", m=NEW)
         self.assertEqual((status, r["Code"]), (404, "not_found"))
 
+    def test_brackets_in_a_query_reach_the_server_as_they_came(self):
+        self.serve()
+        self.http("GET", "/dorequest.php?r=gameslist&q={a,b}[1]")
+        self.assertEqual([q["form"] for q in self.server.requests()], [{"r": "gameslist", "q": "{a,b}[1]"}])
+
     def test_another_disc_finds_the_games_set(self):
         self.play_online()
         with open(os.path.join(self.server.dir, "world.json")) as fh:

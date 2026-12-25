@@ -92,6 +92,20 @@ void test_scrape_game(void)
 	CHECK(!ss_url_ok("https://screenscraper.fr.evil.com/x", NULL));
 	CHECK(!ss_url_ok("https://user@screenscraper.fr/x", NULL));
 	CHECK(ss_url_ok("https://127.0.0.1:8443/x", "127.0.0.1:8443"));
+	CHECK(!ss_url_ok("https://evil.com\\.screenscraper.fr/x", NULL));
+	CHECK(!ss_url_ok("https://evil.com%2F.screenscraper.fr/x", NULL));
+	CHECK(!ss_url_ok("https://evil.com:80.screenscraper.fr/x", NULL));
+	char u[64];
+	CHECK(ss_url_clean("https://h/a?m=ss(wor)&n=1,2'%20%5b~#f", u, sizeof u) == 0);
+	CHECK_STR(u, "https://h/a?m=ss(wor)&n=1,2'%20%5b~#f");
+	CHECK(ss_url_clean("a b[1]{2}|\"\\\xc3\xa9\x01\t\x7f", u, sizeof u) == 0);
+	CHECK_STR(u, "a%20b%5B1%5D%7B2%7D%7C%22%5C%C3%A9%01%09%7F");
+	CHECK(ss_url_clean("<>^`%2%zz%", u, sizeof u) == 0);
+	CHECK_STR(u, "%3C%3E%5E%60%252%25zz%25");
+	CHECK(ss_url_clean("abcd", u, 7) == 0);
+	CHECK_STR(u, "abcd");
+	CHECK(ss_url_clean("abcde", u, 7) == -1);
+	CHECK_STR(u, "");
 }
 
 static char *gl_out(const struct gamelist *g)

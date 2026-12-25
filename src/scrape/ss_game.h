@@ -18,7 +18,7 @@ struct ss_media {
 	int found;
 	char type[24], region[8], format[8];
 	long long size; /* as listed, 0 when not */
-	char url[1024];
+	char url[2048]; /* empty when it was longer */
 };
 
 struct ss_game {

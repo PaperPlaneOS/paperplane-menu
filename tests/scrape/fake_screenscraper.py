@@ -14,15 +14,18 @@ JSON (world.json in the server's folder, read again at every request, so a test 
               "dates": {"us": "1991-06-23"}, "developer": "Sonic Team", "publisher": "Sega", "players": "1",
               "genre": {"en": "Platform"},
               "media": [["box-2D", "us"], ["ss", "wor"], ["support-texture", "us"], ["video-normalized", ""]],
-              "media_size": {"video-normalized": 123}}],
+              "media_size": {"video-normalized": 123}, "media_tail": {"box-2D": " as it is"}}],
    "forced": {"jeuInfos.php": [{"status": 429, "retry_after": 1, "body": "..."}], ...},
+   "media_forced": {"3": {"drop": true}},
    "slow_ms": 0, "media_status": null, "hold": null}
 
 A game is found by systemeid and crc (any case), else by systemeid, romnom and romtaille (when sent), else by gameid; jeuRecherche
 lists every game of the system whose name holds the search's first word. "forced" answers are taken first, one per
-request, in order, for their endpoint ("*" for any). "hold" names a file in the server's folder: every answer waits
+request, in order, for their endpoint ("*" for any); null answers as usual, {"drop": true} closes the connection
+without a word and "location" redirects. "media_forced" has the answer to every media request of a game. "media_tail" is
+put at the end of a media's address without encoding it. "hold" names a file in the server's folder: every answer waits
 until the test makes it, so a run stays under way for as long as the test needs. Each request is appended to
-requests.jsonl ({"path", "query"}), and the day's request count goes up as ScreenScraper's does.
+requests.jsonl ({"path", "query", "raw": the query as it came}), and the day's request count goes up as ScreenScraper's does.
 
   python3 -I fake_screenscraper.py FOLDER     serves until killed; writes FOLDER/port when it listens
 """
@@ -104,7 +107,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with LOCK:
             w = self.world()
             with open(os.path.join(self.server.folder, "requests.jsonl"), "a") as fh:
-                fh.write(json.dumps({"path": u.path, "query": q, "t": time.time()}) + "\n")
+                fh.write(json.dumps({"path": u.path, "query": q, "raw": u.query, "t": time.time()}) + "\n")
             forced = None
             for key in (endpoint, "*"):
                 lst = w.get("forced", {}).get(key) or []
@@ -112,6 +115,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     forced = lst.pop(0)
                     self.save_world(w)
                     break
+            if endpoint in ("mediaJeu.php", "mediaVideoJeu.php"):
+                forced = forced or w.get("media_forced", {}).get(q.get("jeuid"))
             if endpoint not in ("mediaJeu.php", "mediaVideoJeu.php"):
                 w.setdefault("quota", {})["requeststoday"] = int(w["quota"].get("requeststoday", 0)) + 1
                 self.save_world(w)
@@ -122,8 +127,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.02)
         if w.get("slow_ms"):
             time.sleep(w["slow_ms"] / 1000)
+        if forced and forced.get("drop"):
+            self.close_connection = True
+            return None
         if forced:
             headers = [("Retry-After", str(forced["retry_after"]))] if forced.get("retry_after") else []
+            headers += [("Location", forced["location"])] if forced.get("location") else []
             return self.send(forced["status"], forced.get("body", "error"), "text/html", headers)
         if [q.get("devid"), q.get("devpassword")] != w["dev"]:
             return self.send(403, "Erreur de login : Vérifier vos identifiants développeur !", "text/html")
@@ -182,6 +191,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             page = "mediaVideoJeu.php" if kind.startswith("video") else "mediaJeu.php"
             media = f"{kind}({region})" if region else kind
             url = f"{base}{page}?{creds}&systemeid={g['system']}&jeuid={g['id']}&media={urllib.parse.quote(media)}"
+            url += g.get("media_tail", {}).get(kind, "")
             item = {"type": kind, "parent": "jeu", "url": url, "format": "mp4" if kind.startswith("video") else "png",
                     "size": str(g.get("media_size", {}).get(kind, 1000))}
             if region:

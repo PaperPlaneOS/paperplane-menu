@@ -609,6 +609,72 @@ class TestRefusals(Base):
         self.assertEqual(self.journal_files(), ["job.txt", "journal.txt"])
 
 
+class TestMediaAddress(Base):
+    """Media addresses go to curl as ScreenScraper's reply has them: one that is not well formed, or a file that never
+    comes, must not hold the games after it."""
+
+    def setUp(self):
+        super().setUp()
+        self.account()
+        self.settings(label="off")
+
+    def world(self, n, games=None, **kw):
+        """n games, 1 to n; games: what differs in some of them."""
+        listed = []
+        for i in range(1, n + 1):
+            data = bytes([64 + i]) * (40 + i)
+            self.rom("GBA", f"G{i:02}.gba", data)
+            listed.append(game(i, GBA, data, f"G{i:02}.gba", **(games or {}).get(i, {})))
+        self.server.world(games=listed, **kw)
+
+    def log(self):
+        with open(os.path.join(self.games, "PaperPlane", "logs", "scraper.txt")) as fh:
+            return fh.read()
+
+    def boxes(self):
+        return [int(n[1:3]) for n in self.media("GBA", "boxart")]
+
+    def asked(self, i):
+        return [r for r in self.calls("mediaJeu.php") if r["query"]["jeuid"] == str(i)]
+
+    def check_one_failed(self, st, i, n):
+        self.assertEqual((st["state"], st["done"], st["found"], st["failed"]), ("done", str(n), str(n - 1), "1"), st)
+        self.assertEqual(self.boxes(), [k for k in range(1, n + 1) if k != i])
+        self.assertIn(f"<desc>About game {i}.</desc>", self.gamelist("GBA"))  # its texts are kept
+        lines = [line for line in self.log().splitlines() if " failed " in line]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn(" media system=gba kind=boxart failed ", lines[0])
+        self.assertNotIn("http", self.log())
+        self.assertEqual(self.temp_files(), [])
+
+    def test_what_may_not_stand_in_an_address_is_encoded(self):
+        tails = {" a b": "%20a%20b", "[1]": "%5B1%5D", "[a": "%5Ba", "{a,b}": "%7Ba,b%7D", "{": "%7B", "|": "%7C", '"': "%22",
+                 "\\": "%5C", "é": "%C3%A9", "%20": "%20", "%5b": "%5b", "%": "%25", "\x01": "%01", "\t": "%09", "\x7f": "%7F"}
+        self.world(len(tails), {i: {"media_tail": {"box-2D": t}} for i, t in enumerate(tails, 1)})
+        rc, st = self.run_to_end()
+        self.assertEqual((st["state"], st["found"], st["failed"]), ("done", str(len(tails)), "0"), st)
+        self.assertEqual(self.boxes(), list(range(1, len(tails) + 1)))
+        for i, sent in enumerate(tails.values(), 1):
+            (r,) = self.asked(i)
+            self.assertIn(f"&media=box-2D%28us%29{sent}&maxwidth=640&", r["raw"])
+
+    def test_an_address_too_long_is_left_out(self):
+        self.world(3, {2: {"media_tail": {"box-2D": "x" * 4000}}})
+        rc, st = self.run_to_end()
+        self.check_one_failed(st, 2, 3)
+        self.assertEqual(self.asked(2), [])
+
+    def test_an_address_curl_never_takes_is_left_out_and_tried_again_by_the_next_run(self):
+        self.world(3, media_forced={"2": {"status": 302, "location": "https://not a host/"}})
+        rc, st = self.run_to_end()
+        self.check_one_failed(st, 2, 3)
+        self.assertEqual(len(self.asked(2)), 1)
+        self.world(3)
+        rc, st = self.run_to_end()
+        self.assertEqual((st["found"], st["skipped"], st["failed"]), ("1", "2", "0"), st)
+        self.assertEqual(self.boxes(), [1, 2, 3])
+
+
 class TestResume(Base):
     """A run cut off anywhere (a power cut, a kill) goes on where it was, without partial or duplicate files."""
 
