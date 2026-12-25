@@ -63,8 +63,8 @@ int pp_gc_uevent(const char *msg, size_t len);
 /* Host tests: such a message. */
 void pp_gc_fake_event(void);
 
-/* The slot now against the card in use, from its device node alone; a card that has gone is no longer offered. For the thread that asks for the changes, while
- * none is under way. */
+/* The slot now against the card in use, from its device node alone; a card that has gone is no longer offered. For the
+ * thread that asks for the changes, while none is under way. */
 struct pp_gc_slot {
 	int gone;     /* the card in use is no longer there */
 	int fresh;    /* a card is there that has not been looked at since it was put in */
