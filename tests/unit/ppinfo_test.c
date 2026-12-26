@@ -17,8 +17,34 @@ static void text_of(const uint8_t *b, const struct ppi_table *t, int i, char *ou
 	out[n] = 0;
 }
 
+/* A synopsis is cleaned the same wherever in it something other than plain words one space apart is. */
+static void clean_text_anywhere(void)
+{
+	static const char *const odd[][2] = { { "  ", " " }, { "\t", " " }, { "\x7f", " " }, { "\r\n", "\n" }, { "\xc3\xa9", "\xc3\xa9" },
+	                                      { " \n\n\n ", "\n\n" }, { "~", "~" }, { " ", " " } };
+	const char *plain = "abcd efg h ijklmnopq rs tuvwxyz";
+	const int n = (int)strlen(plain);
+	char in[80], want[80], out[80];
+	for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
+		for (int at = 0; at <= n; at++) {
+			if (at == 0 || at == n || plain[at] == ' ' || plain[at - 1] == ' ') continue; /* it would join the space there */
+			snprintf(in, sizeof in, "%.*s%s%s", at, plain, odd[k][0], plain + at);
+			snprintf(want, sizeof want, "%.*s%s%s", at, plain, odd[k][1], plain + at);
+			CHECK_EQ(ppi_clean_text(in, strlen(in), out, sizeof out), strlen(want));
+			CHECK_STR(out, want);
+		}
+	}
+	for (int cap = 1; cap <= n + 1; cap++) { /* cut: never at a space */
+		int len = cap - 1;
+		while (len > 0 && plain[len - 1] == ' ') len--;
+		CHECK_EQ(ppi_clean_text(plain, (size_t)n, out, (size_t)cap), len);
+		CHECK(!strncmp(out, plain, (size_t)len) && !out[len]);
+	}
+}
+
 void test_ppinfo_values(void)
 {
+	clean_text_anywhere();
 	CHECK_EQ(ppi_rating("0.85"), 9);
 	CHECK_EQ(ppi_rating("0.84"), 8);
 	CHECK_EQ(ppi_rating(" 1 "), 10);

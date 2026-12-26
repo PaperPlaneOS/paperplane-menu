@@ -79,6 +79,18 @@ static size_t char_len(unsigned char c)
 	return c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
 }
 
+/* How many of the 8 bytes at s are kept as they are after a character that is no space: all of them, 7 when the last is
+ * a space (what follows it decides), 0 when one is not plain ASCII or two spaces meet. */
+static size_t plain_run(const char *s)
+{
+	const uint64_t ones = 0x0101010101010101u, high = ones * 0x80;
+	uint64_t w;
+	memcpy(&w, s, 8);
+	if (((w - ones * 0x20) | w | (w + ones)) & high) return 0; /* a byte below ' ', or above '~' */
+	const uint64_t spaces = ~((w ^ ones * 0x20) + ones * 0x7F) & high;
+	return spaces & spaces >> 8 ? 0 : s[7] == ' ' ? 7 : 8;
+}
+
 size_t ppi_clean_text(const char *in, size_t len, char *out, size_t cap)
 {
 	size_t o = 0, max = cap ? cap - 1 : 0;
@@ -109,7 +121,12 @@ size_t ppi_clean_text(const char *in, size_t len, char *out, size_t cap)
 		memcpy(out + o, in + i, k);
 		o += k;
 		i += k;
-		while (i < len && o < max && in[i] > ' ' && in[i] < 0x7F) out[o++] = in[i++]; /* the rest of a plain word */
+		/* The rest of a plain word, and plain words one space apart: eight bytes at a time, then one. */
+		for (size_t n; len - i >= 8 && max - o >= 8 && (n = plain_run(in + i)); i += n, o += n) memcpy(out + o, in + i, 8);
+		for (; i < len && o < max; out[o++] = in[i++]) {
+			if (in[i] > ' ' && in[i] < 0x7F) continue;
+			if (in[i] != ' ' || o + 1 >= max || i + 1 >= len || in[i + 1] <= ' ' || in[i + 1] >= 0x7F) break;
+		}
 		newlines = space = 0;
 	}
 	if (cap) out[o] = 0;
@@ -231,7 +248,8 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 {
 	if (g->n > PPI_MAX_GAMES) return NULL;
 	struct mk *m = calloc((size_t)g->n + 1, sizeof *m);
-	char *raw = malloc(PPI_TEXT_MAX * 4 + 1), *clean = malloc(PPI_TEXT_MAX + 1), num[64], name[PPI_NAME_MAX + 1];
+	char *raw = malloc(PPI_TEXT_MAX * 4 + 1), *clean = malloc(PPI_TEXT_MAX + 1);
+	char title[PPI_TEXT_MAX], stars[64], date[64], name[PPI_NAME_MAX + 1];
 	uint8_t *out = NULL;
 	size_t n = 0, pool = 0, texts = 0;
 	if (!m || !raw || !clean) goto done;
@@ -239,13 +257,14 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		size_t klen;
 		const char *key = ppi_key(g->games[i].path, &klen);
 		if (!klen || klen > 0xFFFF) continue;
-		gl_value(g, i, "rating", num, sizeof num);
-		int rating = ppi_rating(num);
-		gl_value(g, i, "releasedate", num, sizeof num);
-		const int year = ppi_year(num);
-		size_t rl = gl_value(g, i, "desc", raw, PPI_TEXT_MAX * 4 + 1);
-		size_t tl = ppi_clean_text(raw, rl, clean, PPI_TEXT_MAX + 1);
-		size_t nl = ppi_clean_name(raw, gl_value(g, i, "name", raw, PPI_TEXT_MAX), name, sizeof name);
+		struct gl_out v[] = { { .tag = "name", .out = title, .cap = sizeof title },
+		                      { .tag = "desc", .out = raw, .cap = PPI_TEXT_MAX * 4 + 1 },
+		                      { .tag = "rating", .out = stars, .cap = sizeof stars },
+		                      { .tag = "releasedate", .out = date, .cap = sizeof date } };
+		gl_values(g, i, v, 4);
+		const int rating = ppi_rating(stars), year = ppi_year(date);
+		size_t tl = ppi_clean_text(raw, v[1].len, clean, PPI_TEXT_MAX + 1);
+		size_t nl = ppi_clean_name(title, v[0].len, name, sizeof name);
 		if (rating == PPI_NO_RATING && !tl && !year && !nl) continue;
 		struct mk *e = &m[n];
 		e->key = key;
