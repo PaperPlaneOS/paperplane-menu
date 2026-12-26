@@ -287,8 +287,8 @@ static int log_seen(const char *text)
 	return 1;
 }
 
-/* For waittheme and waitshelf: 1 once ok, or once 20 s have gone, with a line on stderr naming what the screen was
- * still waiting for (ui.h pp_ui_settle_state), so a wait that never ends fails with its cause. */
+/* For the waits for what the screen shows: 1 once ok, or once 20 s have gone, with a line on stderr naming what the
+ * screen was still waiting for (ui.h pp_ui_settle_state), so a wait that never ends fails with its cause. */
 static int settled(const char *what, int ok)
 {
 	uint64_t now = pp_now_ms();
@@ -371,13 +371,13 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "waitart") || !strcmp(a, "waitclip")) {
-		if (a[4] == 'a' ? !pp_media_current() : !pp_media_playing()) return 0;
+		if (!settled(a, a[4] == 'a' ? pp_media_current() != NULL : pp_media_playing())) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "waitinfo")) { /* the selected game's rating and synopsis in, or known to be missing (gameinfo.h) */
 		pp_ui_info_want(); /* the game on show now, before it is next drawn */
-		if (!pp_gi_settled()) return 0;
+		if (!settled(a, pp_gi_settled())) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}
@@ -403,7 +403,7 @@ int pp_fake_next(struct pp_key_event *e, int *snap, char *name, size_t namelen)
 		return pp_fake_next(e, snap, name, namelen);
 	}
 	if (!strcmp(a, "waitswitcher")) { /* Recent games: its list, frames and pictures in (switcher.h) */
-		if (!pp_sw_settled()) return 0;
+		if (!settled(a, pp_sw_settled())) return 0;
 		g_have_line = 0;
 		return pp_fake_next(e, snap, name, namelen);
 	}

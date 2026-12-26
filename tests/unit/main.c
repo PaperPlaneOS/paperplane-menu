@@ -90,6 +90,9 @@ int main(void)
 	test_ppinfo_values();
 	test_ppinfo_index();
 	test_ppinfo_files();
+	test_names_clean();
+	test_names_folders();
+	test_names();
 	test_preview_wrap();
 	test_preview_scroll();
 	test_preview_star();

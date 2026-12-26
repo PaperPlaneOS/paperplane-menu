@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu and pp-scrape: a system's info index (ppinfo.h). */
 #include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,6 +79,18 @@ static size_t char_len(unsigned char c)
 	return c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
 }
 
+/* How many of the 8 bytes at s are kept as they are after a character that is no space: all of them, 7 when the last is
+ * a space (what follows it decides), 0 when one is not plain ASCII or two spaces meet. */
+static size_t plain_run(const char *s)
+{
+	const uint64_t ones = 0x0101010101010101u, high = ones * 0x80;
+	uint64_t w;
+	memcpy(&w, s, 8);
+	if (((w - ones * 0x20) | w | (w + ones)) & high) return 0; /* a byte below ' ', or above '~' */
+	const uint64_t spaces = ~((w ^ ones * 0x20) + ones * 0x7F) & high;
+	return spaces & spaces >> 8 ? 0 : s[7] == ' ' ? 7 : 8;
+}
+
 size_t ppi_clean_text(const char *in, size_t len, char *out, size_t cap)
 {
 	size_t o = 0, max = cap ? cap - 1 : 0;
@@ -107,6 +121,12 @@ size_t ppi_clean_text(const char *in, size_t len, char *out, size_t cap)
 		memcpy(out + o, in + i, k);
 		o += k;
 		i += k;
+		/* The rest of a plain word, and plain words one space apart: eight bytes at a time, then one. */
+		for (size_t n; len - i >= 8 && max - o >= 8 && (n = plain_run(in + i)); i += n, o += n) memcpy(out + o, in + i, 8);
+		for (; i < len && o < max; out[o++] = in[i++]) {
+			if (in[i] > ' ' && in[i] < 0x7F) continue;
+			if (in[i] != ' ' || o + 1 >= max || i + 1 >= len || in[i + 1] <= ' ' || in[i + 1] >= 0x7F) break;
+		}
 		newlines = space = 0;
 	}
 	if (cap) out[o] = 0;
@@ -152,14 +172,69 @@ int ppi_cmp(const char *a, size_t alen, const char *b, size_t blen)
 
 /* ---- making ---- */
 
+/* What a name's character at in (k bytes, k 2 or 3) is kept as when the menu's Latin fonts lack it: plain letters and
+ * punctuation, "" for one without a width; NULL for any other, kept as it is. */
+static const char *plain(const unsigned char *in, size_t k)
+{
+	/* U+0100..U+017F, each its base letter */
+	static const char ext[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTt"
+	                          "UuUuUuUuUuUuWwYyYZzZzZzs";
+	static const char *const roman[] = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII" };
+	static char one[2];
+	_Static_assert(sizeof ext == 129, "a letter for each");
+	const uint32_t cp = k == 2 ? (uint32_t)(in[0] & 0x1F) << 6 | (in[1] & 0x3F)
+	                           : (uint32_t)(in[0] & 0x0F) << 12 | (uint32_t)(in[1] & 0x3F) << 6 | (in[2] & 0x3F);
+	if (cp == 0x152 || cp == 0x153) return cp == 0x152 ? "OE" : "oe";
+	if (cp >= 0x100 && cp <= 0x17F) {
+		one[0] = ext[cp - 0x100];
+		return one;
+	}
+	if (cp >= 0x2160 && cp <= 0x216B) return roman[cp - 0x2160];
+	if (cp == 0xA0 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F) return " ";
+	if (cp == 0xAD || (cp >= 0x200B && cp <= 0x200F) || cp == 0xFEFF || cp == 0x2122) return "";
+	if (cp == 0x2018 || cp == 0x2019) return "'";
+	if (cp == 0x201C || cp == 0x201D) return "\"";
+	if (cp >= 0x2010 && cp <= 0x2015) return "-";
+	return cp == 0x2026 ? "..." : NULL;
+}
+
+size_t ppi_clean_name(const char *in, size_t len, char *out, size_t cap)
+{
+	size_t max = cap ? cap - 1 : 0, o = 0;
+	if (max > PPI_NAME_MAX) max = PPI_NAME_MAX;
+	int space = 0;
+	for (size_t i = 0; i < len;) {
+		const unsigned char c = (unsigned char)in[i];
+		const size_t k = char_len(c);
+		if (i + k > len) break; /* cut inside it */
+		const char *as = c <= 0x20 || c == 0x7F ? " " : k == 2 || k == 3 ? plain((const unsigned char *)in + i, k) : NULL;
+		if (as && *as == ' ') {
+			i += k;
+			space = o > 0;
+			continue;
+		}
+		const size_t n = as ? strlen(as) : k;
+		if (o + (size_t)space + n > max) break;
+		if (space && n) {
+			out[o++] = ' ';
+			space = 0;
+		}
+		memmove(out + o, as ? as : in + i, n);
+		o += n;
+		i += k;
+	}
+	if (cap) out[o] = 0;
+	return o;
+}
+
 struct mk {
 	const char *key;
 	size_t key_len;
 	int order;          /* the entry's place in the file */
 	int rating;
 	int year;
-	char *text;
-	size_t text_len;
+	char *text;         /* the synopsis, then the name */
+	size_t text_len, name_len;
 };
 
 static int mk_cmp(const void *x, const void *y)
@@ -173,7 +248,8 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 {
 	if (g->n > PPI_MAX_GAMES) return NULL;
 	struct mk *m = calloc((size_t)g->n + 1, sizeof *m);
-	char *raw = malloc(PPI_TEXT_MAX * 4 + 1), *clean = malloc(PPI_TEXT_MAX + 1), num[64];
+	char *raw = malloc(PPI_TEXT_MAX * 4 + 1), *clean = malloc(PPI_TEXT_MAX + 1);
+	char title[PPI_TEXT_MAX], stars[64], date[64], name[PPI_NAME_MAX + 1];
 	uint8_t *out = NULL;
 	size_t n = 0, pool = 0, texts = 0;
 	if (!m || !raw || !clean) goto done;
@@ -181,13 +257,15 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		size_t klen;
 		const char *key = ppi_key(g->games[i].path, &klen);
 		if (!klen || klen > 0xFFFF) continue;
-		gl_value(g, i, "rating", num, sizeof num);
-		int rating = ppi_rating(num);
-		gl_value(g, i, "releasedate", num, sizeof num);
-		const int year = ppi_year(num);
-		size_t rl = gl_value(g, i, "desc", raw, PPI_TEXT_MAX * 4 + 1);
-		size_t tl = ppi_clean_text(raw, rl, clean, PPI_TEXT_MAX + 1);
-		if (rating == PPI_NO_RATING && !tl && !year) continue;
+		struct gl_out v[] = { { .tag = "name", .out = title, .cap = sizeof title },
+		                      { .tag = "desc", .out = raw, .cap = PPI_TEXT_MAX * 4 + 1 },
+		                      { .tag = "rating", .out = stars, .cap = sizeof stars },
+		                      { .tag = "releasedate", .out = date, .cap = sizeof date } };
+		gl_values(g, i, v, 4);
+		const int rating = ppi_rating(stars), year = ppi_year(date);
+		size_t tl = ppi_clean_text(raw, v[1].len, clean, PPI_TEXT_MAX + 1);
+		size_t nl = ppi_clean_name(title, v[0].len, name, sizeof name);
+		if (rating == PPI_NO_RATING && !tl && !year && !nl) continue;
 		struct mk *e = &m[n];
 		e->key = key;
 		e->key_len = klen;
@@ -195,9 +273,11 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		e->rating = rating;
 		e->year = year;
 		e->text_len = tl;
-		e->text = tl ? malloc(tl) : NULL;
-		if (tl && !e->text) goto done;
-		if (tl) memcpy(e->text, clean, tl);
+		e->name_len = nl;
+		e->text = malloc(tl + nl + 1);
+		if (!e->text) goto done;
+		memcpy(e->text, clean, tl);
+		memcpy(e->text + tl, name, nl);
 		n++;
 	}
 	qsort(m, n, sizeof *m, mk_cmp);
@@ -212,7 +292,7 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 	}
 	n = k;
 	for (size_t i = 0; i < n; i++) {
-		pool += m[i].key_len;
+		pool += m[i].key_len + m[i].name_len;
 		texts += m[i].text_len;
 	}
 	const size_t table = PPI_HEAD + PPI_REC * n + pool, total = table + texts;
@@ -231,11 +311,14 @@ uint8_t *ppi_make(const struct gamelist *g, const struct ppi_stamp *st, size_t *
 		put32(r, (uint32_t)po);
 		put16(r + 4, (uint32_t)m[i].key_len);
 		r[6] = (uint8_t)m[i].rating;
+		r[7] = (uint8_t)m[i].name_len;
 		put32(r + 8, m[i].text_len ? (uint32_t)to : 0);
 		put16(r + 12, (uint32_t)m[i].text_len);
 		put16(r + 14, (uint32_t)m[i].year);
 		memcpy(out + PPI_HEAD + PPI_REC * n + po, m[i].key, m[i].key_len);
 		po += m[i].key_len;
+		memcpy(out + PPI_HEAD + PPI_REC * n + po, m[i].text + m[i].text_len, m[i].name_len);
+		po += m[i].name_len;
 		if (m[i].text_len) memcpy(out + to, m[i].text, m[i].text_len);
 		to += m[i].text_len;
 	}
@@ -250,16 +333,21 @@ done:
 	return out;
 }
 
+int ppi_save(const char *path, const uint8_t *b, size_t len)
+{
+	char dir[1200];
+	snprintf(dir, sizeof dir, "%s", path);
+	char *s = strrchr(dir, '/');
+	if (s) *s = 0;
+	return (s && ss_mkdirs(dir)) ? -1 : ss_write_file(path, b, len);
+}
+
 int ppi_write(const struct gamelist *g, const struct ppi_stamp *st, const char *path)
 {
 	size_t len;
 	uint8_t *b = ppi_make(g, st, &len);
 	if (!b) return -1;
-	char dir[1200];
-	snprintf(dir, sizeof dir, "%s", path);
-	char *s = strrchr(dir, '/');
-	if (s) *s = 0;
-	int r = (s && ss_mkdirs(dir)) ? -1 : ss_write_file(path, b, len);
+	int r = ppi_save(path, b, len);
 	free(b);
 	return r;
 }
@@ -333,10 +421,11 @@ int ppi_parse(const uint8_t *b, size_t len, uint64_t file_len, struct ppi_table 
 		e->path_off = get32(r);
 		e->path_len = (uint16_t)get16(r + 4);
 		e->rating = r[6];
+		e->name_len = r[7];
 		e->text_off = get32(r + 8);
 		e->text_len = get16(r + 12);
 		e->year = (uint16_t)get16(r + 14);
-		if ((uint64_t)e->path_off + e->path_len > pool || (e->rating > 10 && e->rating != PPI_NO_RATING) ||
+		if ((uint64_t)e->path_off + e->path_len + e->name_len > pool || (e->rating > 10 && e->rating != PPI_NO_RATING) ||
 		    e->text_len > PPI_TEXT_MAX || (e->year && (e->year < 1000 || e->year > 9999)) ||
 		    (e->text_len && (e->text_off < need || (uint64_t)e->text_off + e->text_len > file_len)))
 			goto bad;
@@ -348,6 +437,44 @@ bad:
 	ppi_table_free(t);
 	return -1;
 }
+
+int ppi_read(const char *path, struct ppi_table *t, int *fd)
+{
+	*fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (*fd < 0) return -1;
+	struct stat st;
+	uint8_t head[PPI_HEAD];
+	size_t need;
+	uint8_t *b = NULL;
+	int ok = fstat(*fd, &st) == 0 && pread(*fd, head, sizeof head, 0) == (ssize_t)sizeof head && (need = ppi_table_len(head)) &&
+	         (uint64_t)st.st_size >= need && (b = malloc(need)) != NULL && pread(*fd, b, need, 0) == (ssize_t)need &&
+	         ppi_parse(b, need, (uint64_t)st.st_size, t) == 0;
+	free(b);
+	if (ok) return 0;
+	close(*fd);
+	*fd = -1;
+	return -1;
+}
+
+int ppi_same_stamp(const struct ppi_stamp *a, const struct ppi_stamp *b)
+{
+	return a->size == b->size && a->sec == b->sec && a->nsec == b->nsec;
+}
+
+int ppi_read_current(const char *path, const struct ppi_stamp *st, struct ppi_table *t, int *fd)
+{
+	*fd = -1;
+	if (ppi_read(path, t, fd)) return 0;
+	if (ppi_same_stamp(&t->stamp, st)) return 1;
+	ppi_table_free(t);
+	close(*fd);
+	*fd = -1;
+	return 0;
+}
+
+static pthread_mutex_t g_making = PTHREAD_MUTEX_INITIALIZER;
+void ppi_lock(void) { pthread_mutex_lock(&g_making); }
+void ppi_unlock(void) { pthread_mutex_unlock(&g_making); }
 
 void ppi_table_free(struct ppi_table *t)
 {

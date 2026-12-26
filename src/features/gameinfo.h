@@ -5,8 +5,9 @@
  * head, records and paths: a few KB a hundred games) is read whole on a thread of this module's own when a system's
  * list is first shown, and kept for one folder at a time; the game is then found in memory on the UI thread, so its
  * rating is known with the key. Its synopsis alone is read on the thread (one pread), the latest game's only. The
- * index is made again from the folder's gamelist.xml first when it is missing or its stamp is not the gamelist's, on a
- * second thread at nice 19 and the idle I/O class. Nothing is read on the UI thread, nothing before the first game list
+ * index is as a rule current: the worker made it again, where it had to, for the list's names (names.h). Else (the
+ * gamelist changed since) it is made here from the folder's gamelist.xml first, on a second thread at nice 19 and the
+ * idle I/O class. Nothing is read on the UI thread, nothing before the first game list
  * with an art area, nothing while a game runs. */
 #ifndef PP_GAMEINFO_H
 #define PP_GAMEINFO_H

@@ -1,5 +1,11 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# New screens: the question about an empty card in the second slot, and its row in Settings
-games-card-question*.*  new
+# Left and Right in a game list: the other systems' lists. Where the first start has no theme picker (no previews made for the
+# screen's size), its presses are in a list
+first-boot.artbook  title
+first-boot.focus*  title
+first-boot.home  title
+first-boot.list  title
+first-boot.pixel  title,foot
+first-boot.power  title

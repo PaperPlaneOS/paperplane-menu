@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -96,37 +95,35 @@ static void *build_main(void *arg)
 	return NULL;
 }
 
-/* The index of path read: its table into t (0), or -1 (missing, refused). The fd stays open in *fd for the texts. */
-static int read_table(const char *path, struct ppi_table *t, int *fd)
-{
-	*fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (*fd < 0) return -1;
-	struct stat st;
-	uint8_t head[PPI_HEAD];
-	size_t need;
-	uint8_t *b = NULL;
-	int ok = fstat(*fd, &st) == 0 && pread(*fd, head, sizeof head, 0) == (ssize_t)sizeof head && (need = ppi_table_len(head)) &&
-	         (uint64_t)st.st_size >= need && (b = malloc(need)) != NULL && pread(*fd, b, need, 0) == (ssize_t)need &&
-	         ppi_parse(b, need, (uint64_t)st.st_size, t) == 0;
-	free(b);
-	if (!ok) {
-		close(*fd);
-		*fd = -1;
-		return -1;
-	}
-	return 0;
-}
+static char failed_sys[GI_SYS]; /* a gamelist the index could not be made from, by its stamp: not tried again */
+static struct ppi_stamp failed;
 
-static int same_stamp(const struct ppi_stamp *a, const struct ppi_stamp *b)
+/* sys's index dst made again from src, as load, which has ppi_lock: it is let go here. */
+static int build(const char *sys, const char *src, const char *dst, const struct ppi_stamp *st, uint64_t t0,
+                 struct ppi_table *t, int *fd)
 {
-	return a->size == b->size && a->sec == b->sec && a->nsec == b->nsec;
+	struct build b;
+	snprintf(b.src, sizeof b.src, "%s", src);
+	snprintf(b.dst, sizeof b.dst, "%s", dst);
+	b.rc = -1;
+	pthread_t th;
+	if (pthread_create(&th, NULL, build_main, &b) == 0) pthread_join(th, NULL);
+	ppi_unlock();
+	const uint64_t built = pp_now_ms();
+	if (b.rc == 0 && ppi_read(dst, t, fd) == 0) {
+		pp_log_event("game_info", "system=%s state=built games=%u build_ms=%llu ms=%llu", sys, t->n,
+		             (unsigned long long)(built - t0), (unsigned long long)(pp_now_ms() - t0));
+		return T_OK;
+	}
+	snprintf(failed_sys, sizeof failed_sys, "%s", sys);
+	failed = *st;
+	pp_log_event("game_info", "system=%s state=failed rc=%d", sys, b.rc);
+	return T_MISSING;
 }
 
 /* The folder's table, made again first when it is not current: T_OK with *t and *fd, or T_MISSING. Without g_m. */
 static int load(const char *folder, struct ppi_table *t, int *fd)
 {
-	static char failed_sys[GI_SYS]; /* a gamelist the index could not be made from, by its stamp: not tried again */
-	static struct ppi_stamp failed;
 	const uint64_t t0 = pp_now_ms();
 	char src[700], dst[700];
 	snprintf(src, sizeof src, "%s/Roms/%s/gamelist.xml", pp_games_root(), folder);
@@ -138,35 +135,17 @@ static int load(const char *folder, struct ppi_table *t, int *fd)
 		pp_log_event("game_info", "system=%s state=none", sys);
 		return T_MISSING;
 	}
-	if (read_table(dst, t, fd) == 0) {
-		if (same_stamp(&t->stamp, &st)) {
-			pp_log_event("game_info", "system=%s state=read games=%u ms=%llu", sys, t->n, (unsigned long long)(pp_now_ms() - t0));
-			return T_OK;
-		}
-		ppi_table_free(t);
-		close(*fd);
-		*fd = -1;
+	if (!ppi_read_current(dst, &st, t, fd)) {
+		if (!strcmp(failed_sys, sys) && ppi_same_stamp(&failed, &st)) return T_MISSING;
+		pthread_mutex_lock(&g_m);
+		wait_unpaused();
+		pthread_mutex_unlock(&g_m);
+		ppi_lock(); /* the worker may be writing it (names.h): looked at again */
+		if (!ppi_read_current(dst, &st, t, fd)) return build(sys, src, dst, &st, t0, t, fd);
+		ppi_unlock();
 	}
-	if (!strcmp(failed_sys, sys) && same_stamp(&failed, &st)) return T_MISSING;
-	pthread_mutex_lock(&g_m);
-	wait_unpaused();
-	pthread_mutex_unlock(&g_m);
-	struct build b;
-	snprintf(b.src, sizeof b.src, "%s", src);
-	snprintf(b.dst, sizeof b.dst, "%s", dst);
-	b.rc = -1;
-	pthread_t th;
-	if (pthread_create(&th, NULL, build_main, &b) == 0) pthread_join(th, NULL);
-	const uint64_t built = pp_now_ms();
-	if (b.rc == 0 && read_table(dst, t, fd) == 0) {
-		pp_log_event("game_info", "system=%s state=built games=%u build_ms=%llu ms=%llu", sys, t->n,
-		             (unsigned long long)(built - t0), (unsigned long long)(pp_now_ms() - t0));
-		return T_OK;
-	}
-	snprintf(failed_sys, sizeof failed_sys, "%s", sys);
-	failed = st;
-	pp_log_event("game_info", "system=%s state=failed rc=%d", sys, b.rc);
-	return T_MISSING;
+	pp_log_event("game_info", "system=%s state=read games=%u ms=%llu", sys, t->n, (unsigned long long)(pp_now_ms() - t0));
+	return T_OK;
 }
 
 /* Under g_m: the wanted game's record in the table, its rating known; its text asked for when it has one. */

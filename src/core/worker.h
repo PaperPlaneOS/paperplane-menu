@@ -36,6 +36,8 @@ struct pp_dir {
 	int games_asked;
 	int wanted; /* under the worker's lock: asked for by the UI (pp_worker_request), read even while the art waits */
 	int sel, top;
+	unsigned keep_src;
+	char *keep; /* UI thread: the file sel was on in the listing this one replaces, until it is found (ui.c keep_sel) */
 	struct pp_dir *next_known; /* UI thread: every folder seen so far */
 };
 #define GAMES_UNKNOWN (-1)

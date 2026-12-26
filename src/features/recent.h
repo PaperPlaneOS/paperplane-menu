@@ -7,7 +7,7 @@
  * line: game=<the game's path, as launched>, system=<its system's key, systems.h>, state=<the auto state's path>
  * or none (hardcore, a core without states: the game starts fresh), frame=<the frame file's name in this folder> or
  * none, emulator=standalone for a state standalone PPSSPP wrote (psp_sa.h; no line: RetroArch's), states=no for a game
- * whose core cannot save one, title=<the name the lists show> where that is not the file's (listing.h PP_EXT_SETS),
+ * whose core cannot save one, title=<the name the lists show> where that is not the file's (names.h, listing.h PP_EXT_SETS),
  * card=<the games card's key, gamescard.h> for a game on one (no line: the system card's), played_at=<the clock's
  * seconds at its exit>, and the note of the game's saves that goes with a state (save_note.h: state_file=, disc=,
  * save=). Written whole: a .tmp, synced, renamed.

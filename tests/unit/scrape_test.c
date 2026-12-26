@@ -134,6 +134,17 @@ void test_scrape_gamelist(void)
 	int a = gl_find(&g, "A & B.md"), c = gl_find(&g, "./Sub/C.md");
 	CHECK(a == 0 && c == 1);
 	CHECK(gl_has(&g, a, "desc") && gl_has(&g, a, "favorite") && !gl_has(&g, a, "rating") && !gl_has(&g, a, "genre"));
+	/* several elements in one walk: an empty one, one that is not there, one cut */
+	char name[8], desc[32], rating[8] = "x", genre[8] = "x", fav[3];
+	struct gl_out v[] = { { .tag = "genre", .out = genre, .cap = sizeof genre }, { .tag = "rating", .out = rating, .cap = sizeof rating },
+	                      { .tag = "desc", .out = desc, .cap = sizeof desc }, { .tag = "name", .out = name, .cap = sizeof name } };
+	gl_values(&g, a, v, 4);
+	CHECK_STR(name, "A");
+	CHECK_STR(desc, "Old <desc>");
+	CHECK(v[2].len == 10 && !v[0].len && !v[1].len && !rating[0] && !genre[0]);
+	CHECK(gl_value(&g, a, "favorite", fav, sizeof fav) == strlen(fav) && !strncmp(fav, "true", strlen(fav)));
+	gl_values(&g, 99, v, 4);
+	CHECK(!v[3].len && !name[0]);
 	/* fill in: the empty rating replaced, desc kept, genre added before </game> at the entry's indent */
 	struct gl_field f[] = { { "desc", "New" }, { "rating", "0.80" }, { "genre", "A<B" }, { "players", "" } };
 	CHECK(gl_set(&g, "A & B.md", "id=\"1\"", f, 4, 0) == 0);

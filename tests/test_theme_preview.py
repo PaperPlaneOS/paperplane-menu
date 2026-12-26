@@ -17,7 +17,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "theme_preview.py")
-HANG_GUARD_S = 120  # a run with the build, far past what one takes (about 5 s), and inside the job's limit
+HANG_GUARD_S = 120  # a run, far past what one takes (about 5 s), and inside the job's limit
 
 # A row home whose system name has no room at 640x480 (its size section), so that size is refused for its layout;
 # home.foo is an unknown key (a warning).
@@ -53,6 +53,14 @@ def snapshot(d):
 
 
 class Preview(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The tool's own build first, outside the runs' guard: one compiler run of nearly a minute with GCC, more on a
+        # busy computer.
+        r = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {os.path.dirname(TOOL)!r}); "
+                            "import theme_preview; theme_preview.build()"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="pp-preview-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)

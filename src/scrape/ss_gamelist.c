@@ -32,13 +32,12 @@ static int name_char(unsigned char c, int first)
 /* Entities in text or an attribute's value: the five named ones and numeric references only. */
 static int entities_ok(const char *s, size_t n)
 {
-	for (size_t i = 0; i < n; i++) {
-		if (s[i] == '<') return 0;
-		if (s[i] != '&') continue;
-		const char *e = memchr(s + i, ';', n - i);
+	if (memchr(s, '<', n)) return 0;
+	const char *end = s + n;
+	for (const char *t = s; (t = memchr(t, '&', (size_t)(end - t)));) {
+		const char *e = memchr(t, ';', (size_t)(end - t));
 		if (!e) return 0;
-		size_t k = (size_t)(e - (s + i)) + 1;
-		const char *t = s + i;
+		size_t k = (size_t)(e - t) + 1;
 		int ok = (k == 5 && !memcmp(t, "&amp;", 5)) || (k == 4 && (!memcmp(t, "&lt;", 4) || !memcmp(t, "&gt;", 4))) ||
 		         (k == 6 && (!memcmp(t, "&quot;", 6) || !memcmp(t, "&apos;", 6)));
 		if (!ok && k >= 4 && t[1] == '#') {
@@ -52,7 +51,7 @@ static int entities_ok(const char *s, size_t n)
 			}
 		}
 		if (!ok) return 0;
-		i += k - 1;
+		t = e + 1;
 	}
 	return 1;
 }
@@ -136,8 +135,13 @@ static void decode(const char *s, size_t n, char *out, size_t cap, size_t *at)
 {
 	size_t o = *at;
 	for (size_t i = 0; i < n && o + 4 < cap; i++) {
-		if (s[i] != '&') {
-			out[o++] = s[i];
+		if (s[i] != '&') { /* up to the next one, or as much as fits */
+			size_t run = n - i < cap - 4 - o ? n - i : cap - 4 - o;
+			const char *amp = memchr(s + i, '&', run);
+			if (amp) run = (size_t)(amp - (s + i));
+			memcpy(out + o, s + i, run);
+			o += run;
+			i += run - 1;
 			continue;
 		}
 		const char *e = memchr(s + i, ';', n - i);
@@ -193,13 +197,11 @@ static int add_game(struct gamelist *g, const char *path, size_t start, size_t e
 	return 0;
 }
 
-int gl_parse(struct gamelist *g, const char *text, size_t len)
+/* gl_parse of text, which is g's from here on: len bytes, with room for one more. */
+static int parse_own(struct gamelist *g, char *text, size_t len)
 {
 	memset(g, 0, sizeof *g);
-	if (len > GL_MAX) return -1;
-	g->text = malloc(len + 1);
-	if (!g->text) return -1;
-	memcpy(g->text, text, len);
+	g->text = text;
 	g->text[len] = 0;
 	g->len = len;
 	if (memchr(text, 0, len)) goto bad;
@@ -276,6 +278,15 @@ bad:
 	return -1;
 }
 
+int gl_parse(struct gamelist *g, const char *text, size_t len)
+{
+	memset(g, 0, sizeof *g);
+	char *own = len > GL_MAX ? NULL : malloc(len + 1);
+	if (!own) return -1;
+	memcpy(own, text, len);
+	return parse_own(g, own, len);
+}
+
 int gl_load(struct gamelist *g, const char *path)
 {
 	memset(g, 0, sizeof *g);
@@ -300,9 +311,9 @@ int gl_load(struct gamelist *g, const char *path)
 		got += (size_t)r;
 	}
 	close(fd);
-	int r = got == n ? gl_parse(g, b, n) : -1;
+	if (got == n) return parse_own(g, b, n);
 	free(b);
-	return r;
+	return -1;
 }
 
 int gl_find(const struct gamelist *g, const char *rel)
@@ -329,34 +340,34 @@ static const char *block_of(const struct gamelist *g, int idx, size_t *len)
 static int child(const char *s, size_t n, const char *tag, size_t *ea, size_t *eb, size_t *ca, size_t *cb, int *empty)
 {
 	struct xs x = { s, n, 0 };
-	int depth = 0, found = 0;
+	int depth = 0, open = 0; /* open: found, its end tag to come */
 	for (;;) {
 		size_t a, b, nlen = 0;
 		const char *name = NULL;
 		int k = xnext(&x, &a, &b, &name, &nlen);
-		if (k == X_END) return found;
+		if (k == X_END) return 0;
 		if (k == X_ERR) return -1;
 		if (k == X_OPEN) {
-			if (depth == 1 && !found && is(name, nlen, tag)) {
+			if (depth == 1 && !open && is(name, nlen, tag)) {
 				*ea = a;
 				*ca = b;
-				found = 2; /* open: its end tag to come */
+				open = 1;
 			}
 			depth++;
 		} else if (k == X_EMPTY) {
-			if (depth == 1 && !found && is(name, nlen, tag)) {
+			if (depth == 1 && !open && is(name, nlen, tag)) {
 				*ea = a;
 				*eb = *ca = *cb = b;
 				*empty = 1;
-				found = 1;
+				return 1; /* the rest was read when the file was */
 			}
 		} else if (k == X_CLOSE) {
 			depth--;
-			if (depth == 1 && found == 2 && is(name, nlen, tag)) {
+			if (depth == 1 && open && is(name, nlen, tag)) {
 				*cb = a;
 				*eb = b;
 				*empty = 0;
-				found = 1;
+				return 1;
 			}
 		}
 	}
@@ -374,32 +385,52 @@ int gl_has(const struct gamelist *g, int idx, const char *tag)
 	return 0;
 }
 
-size_t gl_value(const struct gamelist *g, int idx, const char *tag, char *out, size_t cap)
+void gl_values(const struct gamelist *g, int idx, struct gl_out *v, int n)
 {
-	if (!cap) return 0;
-	out[0] = 0;
-	if (idx < 0 || idx >= g->n) return 0;
-	size_t n, ea, eb, ca, cb, at = 0;
-	int empty;
-	const char *s = block_of(g, idx, &n);
-	if (child(s, n, tag, &ea, &eb, &ca, &cb, &empty) != 1) return 0;
-	/* Its text and CDATA sections, in order; an element inside it adds nothing. */
-	struct xs x = { s, cb, ca };
-	for (;;) {
-		size_t a, b, nlen;
-		const char *name;
-		int k = xnext(&x, &a, &b, &name, &nlen);
-		if (k == X_END || k == X_ERR) break;
-		if (k == X_TEXT) decode(s + a, b - a, out, cap, &at);
-		else if (k == X_CDATA) {
+	int left = 0, depth = 0;
+	for (int i = 0; i < n; i++) {
+		v[i].len = 0;
+		v[i].found = !v[i].cap;
+		if (v[i].cap) v[i].out[0] = 0;
+		left += !v[i].found;
+	}
+	if (idx < 0 || idx >= g->n) return;
+	struct xs x = { NULL, 0, 0 };
+	x.s = block_of(g, idx, &x.len);
+	struct gl_out *in = NULL; /* the element the walk is in: its text and CDATA sections, those of elements inside it too */
+	while (left || in) {
+		size_t a, b, nlen = 0;
+		const char *name = NULL;
+		const int k = xnext(&x, &a, &b, &name, &nlen);
+		if (k == X_END || k == X_ERR) return;
+		if (k == X_TEXT && in) {
+			decode(x.s + a, b - a, in->out, in->cap, &in->len);
+		} else if (k == X_CDATA && in) {
 			size_t len = b - a - 12;
-			if (len > cap - 1 - at) len = cap - 1 - at;
-			memcpy(out + at, s + a + 9, len);
-			at += len;
-			out[at] = 0;
+			if (len > in->cap - 1 - in->len) len = in->cap - 1 - in->len;
+			memcpy(in->out + in->len, x.s + a + 9, len);
+			in->len += len;
+			in->out[in->len] = 0;
+		} else if (k == X_OPEN || k == X_EMPTY) {
+			for (int i = 0; depth == 1 && i < n; i++) {
+				if (v[i].found || !is(name, nlen, v[i].tag)) continue;
+				v[i].found = 1;
+				left--;
+				if (k == X_OPEN) in = &v[i];
+				break;
+			}
+			depth += k == X_OPEN;
+		} else if (k == X_CLOSE && --depth == 1) {
+			in = NULL;
 		}
 	}
-	return at;
+}
+
+size_t gl_value(const struct gamelist *g, int idx, const char *tag, char *out, size_t cap)
+{
+	struct gl_out v = { .tag = tag, .out = out, .cap = cap };
+	gl_values(g, idx, &v, 1);
+	return v.len;
 }
 
 void gl_escape(const char *s, char *out, size_t cap)

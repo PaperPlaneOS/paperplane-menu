@@ -2224,6 +2224,16 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 	if (!strcmp(reason, "hold")) pp_volume_set(0); /* not saved: the next start sets the saved volume */
 }
 
+/* The name req's game is shown by, when that is not its file's: kept with the game where no list is at hand (names.h). */
+static void keep_title(const struct pp_launch_req *req, char *out, size_t len)
+{
+	const char *base = strrchr(req->rom, '/');
+	base = base ? base + 1 : req->rom;
+	const size_t n = pp_name_shown(base);
+	const int file = strlen(req->title) == n && !strncmp(req->title, base, n);
+	snprintf(out, len, "%s", file ? "" : req->title);
+}
+
 /* After that stop: RetroArch's result, and the marker the next start reads. A state ("ok", RetroArch ended with
  * 0, the file's size as it said) or hardcore ("fresh": the game starts again from its start) gives a marker,
  * written whole (a .tmp, synced, renamed, GAMES synced); anything else (no game, a core without states, a failed
@@ -2269,7 +2279,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 		snprintf(m.core, sizeof m.core, "%s", core);
 		snprintf(m.why, sizeof m.why, "%s", !strcmp(g_poweroff_reason, "hold") ? "hold" : "autooff");
 		m.saved_at = (long long)time(NULL);
-		if (pp_exts_sets(req->sys->exts)) snprintf(m.title, sizeof m.title, "%s", req->title);
+		keep_title(req, m.title, sizeof m.title);
 		m.card = pp_gc_card();
 		ok = stat(req->rom, &st) == 0 && pp_resume_core_id(core, &m.core_size, m.core_id, sizeof m.core_id) == 0;
 		m.rom_size = ok ? (long long)st.st_size : 0;
@@ -2387,8 +2397,8 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 		snprintf(e.system, sizeof e.system, "%s", req->sys->key);
 		e.standalone = ok && g_game_sa; /* its state is standalone PPSSPP's: A resumes it there */
 		e.no_states = !strncmp(text, "unsupported ", 12);
-		if (pp_exts_sets(req->sys->exts)) snprintf(e.title, sizeof e.title, "%s", req->title);
 	}
+	keep_title(req, e.title, sizeof e.title);
 	e.card = pp_gc_card();
 	e.played_at = (long long)time(NULL);
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");

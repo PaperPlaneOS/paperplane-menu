@@ -17,8 +17,34 @@ static void text_of(const uint8_t *b, const struct ppi_table *t, int i, char *ou
 	out[n] = 0;
 }
 
+/* A synopsis is cleaned the same wherever in it something other than plain words one space apart is. */
+static void clean_text_anywhere(void)
+{
+	static const char *const odd[][2] = { { "  ", " " }, { "\t", " " }, { "\x7f", " " }, { "\r\n", "\n" }, { "\xc3\xa9", "\xc3\xa9" },
+	                                      { " \n\n\n ", "\n\n" }, { "~", "~" }, { " ", " " } };
+	const char *plain = "abcd efg h ijklmnopq rs tuvwxyz";
+	const int n = (int)strlen(plain);
+	char in[80], want[80], out[80];
+	for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
+		for (int at = 0; at <= n; at++) {
+			if (at == 0 || at == n || plain[at] == ' ' || plain[at - 1] == ' ') continue; /* it would join the space there */
+			snprintf(in, sizeof in, "%.*s%s%s", at, plain, odd[k][0], plain + at);
+			snprintf(want, sizeof want, "%.*s%s%s", at, plain, odd[k][1], plain + at);
+			CHECK_EQ(ppi_clean_text(in, strlen(in), out, sizeof out), strlen(want));
+			CHECK_STR(out, want);
+		}
+	}
+	for (int cap = 1; cap <= n + 1; cap++) { /* cut: never at a space */
+		int len = cap - 1;
+		while (len > 0 && plain[len - 1] == ' ') len--;
+		CHECK_EQ(ppi_clean_text(plain, (size_t)n, out, (size_t)cap), len);
+		CHECK(!strncmp(out, plain, (size_t)len) && !out[len]);
+	}
+}
+
 void test_ppinfo_values(void)
 {
+	clean_text_anywhere();
 	CHECK_EQ(ppi_rating("0.85"), 9);
 	CHECK_EQ(ppi_rating("0.84"), 8);
 	CHECK_EQ(ppi_rating(" 1 "), 10);
@@ -89,7 +115,7 @@ void test_ppinfo_index(void)
 	CHECK_EQ(ppi_table_len(b), len - strlen("Link & Zelda.\nA quest.") - strlen("Kirby <3 <b>") - strlen("\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe"));
 	struct ppi_table t;
 	CHECK(ppi_parse(b, len, len, &t) == 0);
-	CHECK_EQ(t.n, 5); /* NoData and BadDate left out, zelda.GBA the same game as Zelda.gba */
+	CHECK_EQ(t.n, 6); /* BadDate left out, zelda.GBA the same game as Zelda.gba */
 	CHECK_EQ(t.stamp.size, 1234);
 	CHECK_EQ(t.stamp.sec, 1794571200);
 	CHECK_EQ(t.stamp.nsec, 5);
@@ -112,7 +138,10 @@ void test_ppinfo_index(void)
 	CHECK(o >= 0);
 	text_of(b, &t, o, text, sizeof text);
 	CHECK_STR(text, "\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe");
-	CHECK_EQ(rec_of(&t, "NoData.gba"), -1);
+	int nd = rec_of(&t, "NoData.gba"); /* a name alone */
+	CHECK(nd >= 0 && t.rec[nd].rating == PPI_NO_RATING && t.rec[nd].text_len == 0 && t.rec[nd].name_len == 7);
+	CHECK(nd >= 0 && !memcmp(t.pool + t.rec[nd].path_off + t.rec[nd].path_len, "Nothing", 7));
+	CHECK(t.rec[z].name_len == 5 && t.rec[k].name_len == 0);
 	CHECK_EQ(rec_of(&t, "Kirby.gba"), -1);
 	CHECK_EQ(rec_of(&t, "Sub"), -1);
 	ppi_table_free(&t);

@@ -35,6 +35,7 @@
 #include "tz.h"
 #include "lang.h"
 #include "cellfont.h"
+#include "names.h"
 #include "worker.h"
 #include "readahead.h"
 #include "testlog.h"
@@ -133,6 +134,7 @@ void pp_dir_free(struct pp_dir *d)
 	for (int i = 0; i < d->n_more; i++) free(d->more[i]);
 	free(d->more);
 	free(d->path);
+	free(d->keep);
 	free(d);
 }
 
@@ -603,8 +605,11 @@ static void do_scan(struct pp_dir *d)
 	uint64_t t0 = pp_now_ms();
 	struct pp_listing l;
 	const char *paths[PP_SOURCES_MAX];
-	int rc = pp_list_dirs(paths, dir_paths(d, paths), d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
+	const int n = dir_paths(d, paths);
+	int rc = pp_list_dirs(paths, n, d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
 	if (rc == 0) {
+		pause_check();
+		struct pp_names_save *names = d->sys ? pp_names_list(pp_games_root(), d->sys, paths, n, &l) : NULL; /* before the UI sees it */
 		d->list = l;
 		/* The carousel's count, when no folder is in it: its files (folders come first in the list). */
 		if (!l.count || !l.items[0].is_dir) atomic_store(&d->games, (int)(l.count > INT32_MAX ? INT32_MAX : l.count));
@@ -614,6 +619,10 @@ static void do_scan(struct pp_dir *d)
 		if (l.media_dirs) {
 			wake_ui();
 			index_media(d);
+		}
+		if (names) {
+			wake_ui();
+			pp_names_save(names);
 		}
 	} else {
 		pp_log("cannot read %s: %s", d->path, strerror(errno));
