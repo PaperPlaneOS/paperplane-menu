@@ -37,6 +37,10 @@ lists the sources in groups so that the code the first frame runs stays at the f
   the systems that have games and reads every system's folder into memory, so that opening one is immediate. A folder
   not yet read shows "Reading..." while the buttons stay live. Results are published through atomic state in
   `struct pp_startup` and `struct pp_dir` (`src/core/worker.h`).
+  A game is shown, and sorted, by its name in its folder's `gamelist.xml`, or without one by its file's name, or an
+  arcade set's (`src/features/names.h`). The names come from the folder's info index (`GAMES/PaperPlane/Cache/Info`),
+  which the worker makes again when the `gamelist.xml` has changed. Pictures, clips, saves and Files go by the file's
+  name.
 - A card with games in the second slot is the games card (`src/features/gamescard.c`). The worker mounts it and binds
   its `Roms`, `Saves`, `States` and `Screenshots`, and `Bios` when that holds a BIOS file, over GAMES's own, so every
   path stays the same. Its games are then the only ones shown. Without a second card the worker looks once and waits
@@ -220,8 +224,8 @@ To add a system:
 
 An arcade game's file is named after its set (`sf2.zip`), and its core finds it by that name only. Arcade and Neo Geo
 show the game's name instead, from the list that comes with the core (`src/core/setnames.h`, `PP_EXT_SETS` in their
-extensions): the lists are sorted by it, a zip whose name the core does not know is left out, and pictures, saves and
-states keep the file's name. The core's `hiscore.dat` is copied into `Bios/fbneo/` at the first launch.
+extensions), unless it has a scraped one: the lists are sorted by it, a zip whose name the core does not know is left
+out, and pictures, saves and states keep the file's name. The core's `hiscore.dat` is copied into `Bios/fbneo/` at the first launch.
 
 ## Launching a game
 

@@ -11,10 +11,12 @@ struct pp_item {
 	uint32_t off;      /* the file's name, in pool */
 	uint32_t is_dir:1;
 	uint32_t src:4;    /* which of the folders listed together it is in (pp_list_dirs) */
-	uint32_t stem:27;  /* its bytes without the extension: what its pictures and saves are named after */
-	uint32_t name;     /* the name to show, in pool, and its bytes: the stem, or an arcade set's (PP_EXT_SETS) */
+	uint32_t set:1;    /* an arcade set (PP_EXT_SETS): its game's name is behind the file's in pool */
+	uint32_t stem:26;  /* its bytes without the extension: what its pictures and saves are named after */
+	uint32_t name;     /* the name to show, in pool, and its bytes: the scraped one (names.h), else the stem, or an arcade set's
+	                      (PP_EXT_SETS) */
 	uint32_t shown;
-	uint32_t place;    /* an arcade set's place among all sets by name, from 1; else 0 */
+	uint32_t place;    /* an arcade set's place among all sets by name, from 1; else 0, and in a list with scraped names */
 };
 
 /* Media folders seen while listing a folder. They are never listed. boxart and video first, then .media and
@@ -69,6 +71,11 @@ int pp_dir_has_visible(const char *path, const char *const *exts);
 int pp_count_games(const char *path, const char *const *exts, int depth, int (*stop)(void),
                    unsigned *games, unsigned *folders);
 void pp_listing_free(struct pp_listing *l);
+/* Folders first, then by the name shown, then by the file's. Any thread. */
+void pp_listing_sort(struct pp_listing *l);
+/* An item's name without a scraped one, *len bytes in pool from the offset returned: its file's without the extension, or
+ * its arcade set's. */
+uint32_t pp_item_own_name(const char *pool, const struct pp_item *it, uint32_t *len);
 /* Case-insensitive, numbers in order: "Game 2" before "Game 10". */
 int pp_name_cmp(const char *a, const char *b);
 /* Bytes of a file's name without its extension. */

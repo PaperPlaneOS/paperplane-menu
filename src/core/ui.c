@@ -1188,6 +1188,28 @@ static void open_dir(struct pp_dir *d)
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
 
+static int lists_are_shelf(void);
+/* Left (dir -1) or Right (1) in a game list: the list of the system before or after it on the home screen, round at the
+ * ends but not while the button is held. 0 when the key keeps its other use: in a theme whose lists are the Shelf, where
+ * it goes along the games, in One-console mode, and with one system. */
+static int other_system(int dir)
+{
+	const int n = pp_startup.n_systems;
+	int i = 0;
+	if (ui.depth == 0 || ui.focus || n < 2 || lists_are_shelf()) return 0;
+	while (i < n && pp_startup.systems[i]->sys != ui.stack[0]->sys) i++;
+	if (i == n) return 0;
+	i += dir;
+	if (i < 0 || i >= n) {
+		if (ui.repeating) return 1;
+		i = i < 0 ? n - 1 : 0;
+	}
+	ui.sys_sel = i; /* B goes back to it */
+	ui.depth = 0;
+	open_dir(pp_startup.systems[i]);
+	return 1;
+}
+
 /* One-console mode: the focused system's list is the bottom of the stack once pushed (focus_sync). */
 static int focus_floor(void) { return ui.focus ? 1 : 0; }
 static void focus_apply(void);
@@ -2366,8 +2388,10 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	switch (b) {
 	case B_UP: move_sel(-1, !ui.repeating); break;
 	case B_DOWN: move_sel(1, !ui.repeating); break;
-	case B_LEFT: case B_L1: move_sel(-ROWS, 0); break;
-	case B_RIGHT: case B_R1: move_sel(ROWS, 0); break;
+	case B_LEFT: if (!other_system(-1)) move_sel(-ROWS, 0); break;
+	case B_RIGHT: if (!other_system(1)) move_sel(ROWS, 0); break;
+	case B_L1: move_sel(-ROWS, 0); break;
+	case B_R1: move_sel(ROWS, 0); break;
 	case B_L2: jump_letter(-1); break;
 	case B_R2: jump_letter(1); break;
 	case B_B:
@@ -3058,6 +3082,13 @@ static int shelf_on(void)
 	if (!ui.theme_known || !pack_dir() || pack_state() != CR_READY || !cr_shelf(NULL)) return 0;
 	struct pp_dir *d = ui.stack[ui.depth - 1];
 	return atomic_load(&d->state) == DIR_READY && d->list.count > 0;
+}
+
+/* The theme's game lists are the Shelf, or may be (its values not read yet). */
+static int lists_are_shelf(void)
+{
+	if (!pack_dir() || pack_state() == CR_REFUSED) return 0;
+	return pack_state() != CR_READY || cr_shelf(NULL);
 }
 
 /* The active theme offers Flip (its Shelf values say so; never on a TV, where the menu is Hangar): Settings shows
@@ -5080,6 +5111,63 @@ static void free_old(void)
 	g_n_old = k;
 }
 
+/* The list read again has its selection on the same game wherever the names sorted it now; a game gone leaves it at its
+ * place. The top of a list stays the top. */
+static void keep_sel(struct pp_dir *d)
+{
+	if (!d->keep || atomic_load(&d->state) != DIR_READY) return;
+	int at = -1;
+	for (size_t i = 0; i < d->list.count; i++) {
+		if (strcasecmp(d->list.pool + d->list.items[i].off, d->keep)) continue;
+		if (at < 0 || d->list.items[i].src == d->keep_src) at = (int)i; /* of two folders' files of one name its folder's */
+	}
+	if (at >= 0) {
+		d->top += at - d->sel; /* the same row (clamp) */
+		d->sel = at;
+	}
+	free(d->keep);
+	d->keep = NULL;
+}
+
+static void keep_sync(void)
+{
+	if (!atomic_load(&pp_startup.systems_queued)) return; /* the systems are still being filled in */
+	for (struct pp_dir *d = ui.known; d; d = d->next_known) keep_sel(d);
+	for (int i = 0; i < pp_startup.n_systems; i++) keep_sel(pp_startup.systems[i]);
+}
+
+/* rom's name in d's list, when it is one of d's folders' games. */
+static int title_in(const struct pp_dir *d, const char *rom, size_t n, char *out, size_t len)
+{
+	int src = -1; /* the items' */
+	for (int i = -1; src < 0 && i < d->n_more; i++) {
+		const char *p = i < 0 ? d->path : d->more[i];
+		if (strlen(p) == n && !strncmp(p, rom, n)) src = i + 1;
+	}
+	if (src < 0 || atomic_load(&d->state) != DIR_READY) return 0;
+	const char *file = rom + n + 1;
+	const size_t stem = pp_name_shown(file);
+	for (size_t i = 0; i < d->list.count; i++) {
+		const struct pp_item *it = &d->list.items[i];
+		if (it->is_dir || (int)it->src != src || it->stem != stem || strcmp(d->list.pool + it->off, file)) continue;
+		snprintf(out, len, "%.*s", (int)it->shown, d->list.pool + it->name);
+		return 1;
+	}
+	return 0;
+}
+
+int pp_ui_game_title(const char *rom, char *out, size_t len)
+{
+	const char *name = strrchr(rom, '/');
+	if (!name || !atomic_load(&pp_startup.systems_queued)) return 0;
+	const size_t n = (size_t)(name - rom);
+	for (int i = 0; i < pp_startup.n_systems; i++)
+		if (title_in(pp_startup.systems[i], rom, n, out, len)) return 1;
+	for (const struct pp_dir *k = ui.known; k; k = k->next_known)
+		if (title_in(k, rom, n, out, len)) return 1;
+	return 0;
+}
+
 static void retire(struct pp_dir *d)
 {
 	for (int i = 0; i < ui.depth; i++) {
@@ -5113,6 +5201,14 @@ static struct pp_dir *renew(struct pp_dir *d, const struct pp_roms *roms)
 	if (!n) return d;
 	n->sel = d->sel;
 	n->top = d->top;
+	if (d->keep) {
+		n->keep = d->keep;
+		n->keep_src = d->keep_src;
+		d->keep = NULL;
+	} else if (atomic_load(&d->state) == DIR_READY && d->sel > 0 && (size_t)d->sel < d->list.count) {
+		n->keep = strdup(d->list.pool + d->list.items[d->sel].off);
+		n->keep_src = d->list.items[d->sel].src;
+	}
 	n->next_known = d->next_known;
 	for (int i = 0; i < ui.depth; i++) {
 		if (ui.stack[i] == d) ui.stack[i] = n;
@@ -5264,6 +5360,7 @@ static void focus_apply(void)
  * alone), or a change that waited for the worker. */
 static void focus_sync(void)
 {
+	keep_sync();
 	if (g_focus_redo) {
 		if (atomic_load(&pp_startup.systems_queued) && atomic_load(&pp_startup.games_ready)) focus_apply();
 		return;

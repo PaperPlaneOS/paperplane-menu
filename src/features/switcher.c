@@ -23,6 +23,7 @@
 #include "layout.h"
 #include "listing.h"
 #include "switcher.h"
+#include "ui.h"
 #include "ui_colours.h"
 
 #define LAY pp_layout
@@ -492,7 +493,10 @@ static int listed(void)
 {
 	int n = g_s ? atomic_load(&g_s->listed) : -1;
 	if (n >= 0 && g_ordered != n + 1) {
-		for (int i = 0; i < n; i++) g_order[i] = i;
+		for (int i = 0; i < n; i++) {
+			g_order[i] = i;
+			pp_ui_game_title(g_s->items[i].e.rom, g_s->items[i].title, sizeof g_s->items[i].title); /* as its list has it now */
+		}
 		g_count = n;
 		g_sel = 0;
 		g_ordered = n + 1;

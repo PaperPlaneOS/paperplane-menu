@@ -8,6 +8,7 @@ import collections
 import colorsys
 import concurrent.futures
 import hashlib
+import html
 import json
 import os
 import re
@@ -1464,7 +1465,8 @@ class TestPreview(Base):
         px = self.pixels("full")
         self.assertNotEqual(px[(y * 720 + 20) * 4:(y * 720 + 20) * 4 + 3], BG)
         self.assertEqual(px[(y * 720 + 600) * 4:(y * 720 + 600) * 4 + 3], BG)
-        self.assertRegex(r.stdout, r"game_info system=GBA state=built games=3 build_ms=\d+ ms=\d+")
+        self.assertRegex(r.stdout, r"names system=GBA state=made names=0 ms=\d+")
+        self.assertRegex(r.stdout, r"game_info system=GBA state=read games=3 ms=\d+")
         self.assertTrue(os.path.isfile(os.path.join(self.games, "PaperPlane", "Cache", "Info", "GBA.ppi")))
         self.assertGreater(self.inked("full", RATING), 50)
         self.assertGreater(self.inked("full", SYNOPSIS), 500)
@@ -1488,13 +1490,15 @@ class TestPreview(Base):
         script = "waitall\npress A\nwait\nwaitinfo\npress DOWN\nwaitinfo\nsnap full\nquit\n"
         r = self.menu.go(script)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertIn("game_info system=GBA state=built games=3 ", r.stdout)
+        self.assertIn("names system=GBA state=made ", r.stdout)
+        self.assertRegex(r.stdout, r"game_info system=GBA state=read games=3 ms=\d+")
         r = self.menu.go(script)
         self.assertRegex(r.stdout, r"game_info system=GBA state=read games=3 ms=\d+")
-        self.assertNotIn("state=built", r.stdout)
+        self.assertNotRegex(r.stdout, "state=(made|built)")
         gamelist(self.list, [("Golden Sun.gba", "1", "")])  # another size: its stamp no longer the index's
         r = self.menu.go(script)
-        self.assertIn("game_info system=GBA state=built games=1 ", r.stdout)
+        self.assertIn("names system=GBA state=made ", r.stdout)
+        self.assertIn("game_info system=GBA state=read games=1 ", r.stdout)
         self.assertEqual(self.inked("full", RATING), 0)  # Advance Wars: no longer in it
         self.assertEqual(self.inked("full", SYNOPSIS), 0)
         os.remove(self.list)  # gone: nothing, and no preview without media folders
@@ -1507,6 +1511,7 @@ class TestPreview(Base):
                          "quit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(r.stdout.count("game_info system=GBA state=failed"), 1, r.stdout)
+        self.assertEqual(r.stdout.count("names system=GBA state=failed"), 1, r.stdout)
         self.assertEqual(self.inked("a", RATING) + self.inked("a", SYNOPSIS), 0)
 
     def test_scroll_waits_then_moves(self):
@@ -1544,16 +1549,220 @@ class TestPreview(Base):
             self.assertNotIn(word, r.stdout)
 
     def test_nothing_before_a_list_with_a_preview(self):
-        """No index is read at the start, nor for a list without a preview."""
+        """Nothing for the preview is read at the start, nor for a list without one."""
         os.remove(self.list)
         touch(os.path.join(self.games, "Roms", "nes", "Gamelist.XML"), b"<gameList></gameList>")  # any case
         touch(os.path.join(self.games, "Roms", "nes", "Game.nes"))
         r = self.menu.go("waitall\npress A\nwait\npress B\nquit\n")
         self.assertNotIn("game_info", r.stdout)
         r = self.menu.go("waitall\npress DOWN\npress A\nwait\nwaitinfo\nquit\n")
-        self.assertIn("game_info system=NES state=built games=0 ", r.stdout)
+        self.assertIn("game_info system=NES state=read games=0 ", r.stdout)
         ev = [line.split()[1] for line in r.stdout.splitlines() if len(line.split()) > 1]
         self.assertGreater(ev.index("game_info"), ev.index("first_key"))
+
+
+# Files' names against the names scraped for them, in the names' order. "nn" has none; the two discs share one.
+NAMED = [("zz9 (USA).gba", "Aria of Sorrow"), ("disc (Disc 1).gba", "Big Quest"), ("disc (Disc 2).gba", "Big Quest"),
+         ("nn.gba", None), ("aa1.gba", "Pok\u00e9mon Emerald"), ("mm.gba", "Zelda & Link")]
+SHOWN = ["Aria of Sorrow", "Big Quest (Disc 1)", "Big Quest (Disc 2)", "nn", "Pok\u00e9mon Emerald", "Zelda & Link"]
+
+
+def names_xml(pairs):
+    return ("<gameList>" + "".join(f"<game><path>./{f}</path><name>{html.escape(n)}</name></game>" for f, n in pairs if n) +
+            "</gameList>").encode()
+
+
+class TestOtherSystem(Base):
+    """Left and Right in a game list: the list of the system before or after it (src/core/ui.c other_system)."""
+
+    def setUp(self):
+        super().setUp()
+        self.gba, self.nes, self.snes = (os.path.join(self.games, "Roms", d) for d in ("gba", "nes", "snes"))
+        for d, ext in ((self.gba, "gba"), (self.nes, "nes"), (self.snes, "sfc")):
+            for i in range(30):
+                touch(os.path.join(d, f"Game {i:02}.{ext}"), b"rom")
+            touch(os.path.join(d, "Sub", f"Inside.{ext}"), b"rom")
+
+    def play(self, script, settings=None):
+        if settings:
+            settings_file(self.games, settings)
+        r = self.menu.go("waitall\nwait\n" + script + "quit\n", env={"PP_THEMES_DIR": THEMES_DIR})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def same(self, a, b):
+        self.assertTrue(self.pixels(a) == self.pixels(b), (a, b))
+
+    def test_the_next_and_the_previous_list(self):
+        """Each as opened from the home screen, round at the ends; B goes to the home screen on the system shown."""
+        self.play("press A\nwait\nsnap gba\npress B\npress DOWN\nsnap home-nes\npress A\nwait\nsnap nes\npress B\n"
+                    "press DOWN\npress A\nwait\nsnap snes\n")
+        self.play("press A\nwait\npress RIGHT\nwait\nsnap r1\npress RIGHT\nwait\nsnap r2\npress RIGHT\nwait\nsnap r3\n"
+                    "press LEFT\nwait\nsnap l1\npress LEFT\nwait\nsnap l2\npress B\nsnap home\n")
+        for a, b in (("r1", "nes"), ("r2", "snes"), ("r3", "gba"), ("l1", "snes"), ("l2", "nes"), ("home", "home-nes")):
+            self.same(a, b)
+        self.assertEqual(len({self.pixels(n) for n in ("gba", "nes", "snes")}), 3)
+
+    def test_each_list_keeps_its_game_and_starts_it(self):
+        out = self.play("press A\nwait\npress DOWN\npress DOWN\nsnap was\npress RIGHT\nwait\npress DOWN\npress A\n"
+                          "waitlog menu_back\npress LEFT\nwait\nsnap back\n")
+        self.assertIn("rom=" + os.path.join(self.nes, "Game 00.nes"), out)
+        self.same("was", "back")
+
+    def test_from_a_folder_in_a_list(self):
+        """To the other system's own list, and back to the top of this one's."""
+        self.play("press A\nwait\nsnap top\npress A\nwait\npress RIGHT\nwait\nsnap next\npress LEFT\nwait\nsnap back\n"
+                    "press B\npress DOWN\npress A\nwait\nsnap nes\n")
+        self.same("next", "nes")
+        self.same("back", "top")
+
+    def test_l1_and_r1_still_page(self):
+        self.play("press A\nwait\nsnap top\npress R1\nsnap page\npress L1\nsnap up\n")
+        self.same("top", "up")
+        self.assertFalse(self.pixels("top") == self.pixels("page"))
+
+    def test_nothing_to_go_to_pages_as_l1_and_r1(self):
+        """One-console mode, and a card with one system."""
+        script = "snap top\npress RIGHT\nsnap right\npress LEFT\nsnap left\npress R1\nsnap r1\n"
+        self.play(script, settings="focus=NES\n")
+        self.same("right", "r1")
+        self.same("left", "top")
+        settings_file(self.games, "focus=off\n")
+        shutil.rmtree(self.nes)
+        shutil.rmtree(self.snes)
+        self.play("press A\nwait\n" + script)
+        self.same("right", "r1")
+        self.same("left", "top")
+
+    def test_a_theme_with_its_games_side_by_side_moves_along_them(self):
+        """Cart's Shelf: Left and Right are its own; so are they in an empty folder, where no cart is drawn."""
+        os.makedirs(os.path.join(self.gba, "Empty"))
+        out = self.play("waittheme\npress A\nwait\nwaitshelf\npress RIGHT\nwaitshelf\npress RIGHT\nwaitshelf\npress A\n"
+                          "waitlog menu_back\n", settings="theme=cart\ngame_list=shelf\n")
+        self.assertIn("rom=" + os.path.join(self.gba, "Game 00.gba"), out)
+        self.play("waittheme\npress A\nwait\nwaitshelf\npress A\nwait\nwaittheme\nsnap empty\npress RIGHT\nwait\n"
+                    "waittheme\nsnap right\n")
+        self.same("empty", "right")
+
+    def test_a_theme_with_a_list(self):
+        """Art Book Next: its background and chrome are the other system's too."""
+        go = "press A\nwait\nwaittheme\n"
+        self.play("waittheme\n" + go + "press B\nwaittheme\npress RIGHT\nwaittheme\n" + go + "snap nes\npress B\nwaittheme\n"
+                    "snap home-nes\n", settings="theme=art-book-next\n")
+        self.play("waittheme\n" + go + "press RIGHT\nwait\nwaittheme\nsnap right\npress B\nwaittheme\nsnap home\n")
+        self.same("right", "nes")
+        self.same("home", "home-nes")
+
+
+class TestNames(Base):
+    """The scraped names (src/features/names.h): every screen that names a game draws the very pixels it draws for files
+    of those names, the games in the names' order; what starts is the game's own file."""
+
+    def setUp(self):
+        super().setUp()
+        self.gba = os.path.join(self.games, "Roms", "gba")
+        self.list = os.path.join(self.gba, "gamelist.xml")
+
+    def card(self, named):
+        """The games by their own names with their scraped ones, or as files of the names shown."""
+        shutil.rmtree(self.games)
+        for f in ([f for f, _ in NAMED] if named else [n + ".gba" for n in SHOWN]):
+            touch(os.path.join(self.gba, f), b"rom")
+            touch(os.path.join(self.gba, "Sub", f), b"rom")
+        touch(self.list, names_xml(NAMED + [("Sub/" + f, n) for f, n in NAMED]) if named else b"<gameList></gameList>")
+
+    def go(self, script, env=None, timeout=60):
+        r = self.menu.go(script, env=env, timeout=timeout)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def both(self, script, snaps, env=None):
+        """script on both cards: each of snaps the same picture. The named card's log."""
+        got = []
+        for named in (False, True):
+            self.card(named)
+            out = self.go(script, env=env)
+            got.append({n: self.pixels(n) for n in snaps})
+        for n in snaps:
+            self.assertTrue(got[0][n] == got[1][n], n)
+        self.assertGreater(len({got[1][n] for n in snaps}), 1 if len(snaps) > 1 else 0)
+        return out
+
+    def test_the_list_and_a_folder_in_it(self):
+        out = self.both("waitall\npress A\nwait\nsnap top\npress DOWN\npress DOWN\nsnap disc\npress R2\nsnap letter\n"
+                        "press UP\npress UP\npress UP\npress UP\npress A\nwait\nsnap sub\nquit\n", ("top", "disc", "letter", "sub"))
+        self.keep("disc", "76-names-list")
+        self.assertRegex(out, r"names system=GBA state=made names=5 ms=\d+")
+        self.assertRegex(out, r"names system=GBA state=read names=5 ms=\d+")  # Sub, from the index just written
+        out = self.go("waitall\nquit\n")  # the next start: read back, nothing made
+        self.assertNotIn("state=made", out)
+
+    def test_the_game_started_is_its_own_file(self):
+        self.card(True)
+        for downs, (f, _) in enumerate(NAMED, 1):
+            out = self.go("waitall\npress A\nwait\n" + "press DOWN\n" * downs + "press A\nwaitlog menu_back\nquit\n")
+            self.assertIn("rom=" + os.path.join(self.gba, f), out)
+
+    def test_pictures_stay_the_files(self):
+        """A game's box art is found by its file's name, whatever it is shown as."""
+        self.card(True)
+        touch(os.path.join(self.gba, "boxart", "aa1.png"), b"x")
+        out = self.go("waitall\nquit\n")
+        self.assertRegex(out, r"media_index art=1 video=0 ")
+
+    def test_recent_games(self):
+        """The name at the game's exit is kept in its entry; a list read since has the last word, and an entry without a
+        name takes it from there."""
+        self.card(True)
+        touch(os.path.join(self.tmp, "frame.screen"), ppsc(16, 12))
+        env = {"FAKE_SWITCHER_FRAME": os.path.join(self.tmp, "frame.screen")}
+        self.go("waitall\npress A\nwait\npress DOWN\npress A\nwaitlog menu_back\nquit\n", env=env)
+        path = os.path.join(self.games, "PaperPlane", "recent", "recent.txt")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("\ntitle=Aria of Sorrow\n", text)
+        view = "waitall\nwait\npress F\nwaitswitcher\nsnap %s\nquit\n"
+        self.go(view % "kept")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("title=Aria of Sorrow\n", ""))
+        self.go(view % "from-list")
+        self.assertTrue(self.pixels("kept") == self.pixels("from-list"))
+        self.keep("kept", "77-names-recent")
+        os.remove(self.list)  # no names any more: the file's, whatever the entry says
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.go(view % "file")
+        self.assertFalse(self.pixels("kept") == self.pixels("file"))
+
+    def test_another_systems_folder_has_its_own_names(self):
+        """A system's folders are one list, each game named by its own folder's gamelist.xml; Recent games too."""
+        self.card(True)
+        other = os.path.join(self.games, "Roms", "Game Boy Advance (GBA)")
+        touch(os.path.join(other, "zz9 (USA).gba"), b"rom")
+        touch(os.path.join(other, "gamelist.xml"), names_xml([("zz9 (USA).gba", "AAA First")]))
+        touch(os.path.join(self.tmp, "frame.screen"), ppsc(16, 12))
+        env = {"FAKE_SWITCHER_FRAME": os.path.join(self.tmp, "frame.screen")}
+        out = self.go("waitall\npress A\nwait\npress DOWN\npress A\nwaitlog menu_back\nquit\n", env=env)
+        self.assertIn("rom=" + os.path.join(other, "zz9 (USA).gba"), out)
+        self.assertIn("names system=GBA state=made names=6 ", out)
+        path = os.path.join(self.games, "PaperPlane", "recent", "recent.txt")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("\ntitle=AAA First\n", text)
+        view = "waitall\nwait\npress F\nwaitswitcher\nsnap %s\nquit\n"
+        self.go(view % "kept")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("title=AAA First\n", ""))
+        self.go(view % "from-list")
+        self.assertTrue(self.pixels("kept") == self.pixels("from-list"))
+
+    def test_the_resume_marker_keeps_the_name(self):
+        self.card(True)
+        self.go("waitall\npress A\nwait\npress DOWN\npress A\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait"})
+        with open(os.path.join(self.games, "PaperPlane", "resume", "resume.txt"), encoding="utf-8") as fh:
+            self.assertIn("\ntitle=Aria of Sorrow\n", fh.read())
+        self.assertIn("resume_launch system=GBA", self.go("waitall\nwait\nquit\n"))
+
 
 # ---- Box art and clips ----
 
@@ -7040,6 +7249,23 @@ class TestScraper(WifiCase):
         r = self.go("waitall\nsnap home\nquit\n")
         self.assertNotIn(" scraper ", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "scraper")))
+
+    def test_new_names_keep_the_selected_game(self):
+        """A scrape's names sort the list anew: the cursor is on the game it was on."""
+        self.account()
+        gba = os.path.join(self.games, "Roms", "gba")
+        for f, _ in NAMED:
+            touch(os.path.join(gba, f), b"rom")
+        new = os.path.join(self.tmp, "new.xml")
+        touch(new, names_xml(NAMED))
+        r = self.go("waitall\n" + scr_start_back() + "press A\nwait\npress DOWN\npress DOWN\nsnap before\npress B\n"  # disc (Disc 2)
+                    f"run cp {shlex.quote(new)} {shlex.quote(os.path.join(gba, 'gamelist.xml'))}\n"
+                    f"run touch {shlex.quote(os.path.join(self.srun, 'end'))}\nwaitlog files_lists renewed=\nwaitall\n"
+                    "press A\nwait\nsnap after\npress A\nwaitlog menu_back\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("names system=GBA state=made names=5", r.stdout)
+        self.assertIn("rom=" + os.path.join(gba, "disc (Disc 2).gba"), r.stdout)
+        self.keep("after", "78-names-after-a-scrape")
 
     def test_sign_in_on_the_keyboard(self):
         r = self.go("waitall\n" + SCR_OPEN + "waitlog signed_in=0\nsnap main\npress A\nsnap user\npress A\npress START\n"

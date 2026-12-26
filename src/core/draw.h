@@ -85,6 +85,9 @@ void pp_marquee_hide(void);
 void pp_marquee_restart(void);
 uint64_t pp_marquee_due(void);
 int pp_marquee_step(uint64_t now, int *x, int *y, int *w, int *h);
+/* Whether the menu's fonts have every character of s (n bytes): a wide one is looked up in the glyph file (cjk.h). Any
+ * thread. */
+int pp_text_drawable(const char *s, size_t n);
 /* Next code point. Bad bytes come back as '?', one byte at a time. */
 uint32_t pp_utf8_next(const char **p, const char *end);
 

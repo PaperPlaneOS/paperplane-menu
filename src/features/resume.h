@@ -39,7 +39,7 @@ struct pp_resume {
 	long long state_size; /* the state file's size, when has_state */
 	char why[16];         /* what powered off: hold (Power held) or autooff (Power off delay) */
 	long long saved_at;   /* the clock's seconds then (logged only) */
-	char title[256];      /* the name the lists show, where that is not the file's (listing.h PP_EXT_SETS); else "" */
+	char title[256];      /* the name the lists show, where that is not the file's (names.h, listing.h PP_EXT_SETS); else "" */
 	pp_gc_key card;       /* the card the game is on (gamescard.h); no card= line: the system card */
 	struct pp_save_note note; /* the game's saves then, with a state */
 };

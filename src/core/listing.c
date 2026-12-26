@@ -91,7 +91,7 @@ int pp_exts_sets(const char *const *exts)
 	return 0;
 }
 
-/* qsort takes no context argument, and qsort_r is not in every libc the menu is built with. Only the worker sorts. */
+/* qsort takes no context argument, and qsort_r is not in every libc the menu is built with. */
 static _Thread_local const char *t_pool;
 
 static int item_cmp(const void *pa, const void *pb)
@@ -99,8 +99,24 @@ static int item_cmp(const void *pa, const void *pb)
 	const struct pp_item *a = pa, *b = pb;
 	if (a->is_dir != b->is_dir) return a->is_dir ? -1 : 1;
 	if (a->place != b->place) return a->place < b->place ? -1 : 1;
-	const int c = pp_name_cmp(t_pool + a->off, t_pool + b->off);
+	int c = a->name == a->off && b->name == b->off ? 0 : pp_name_cmp(t_pool + a->name, t_pool + b->name);
+	if (!c) c = pp_name_cmp(t_pool + a->off, t_pool + b->off);
 	return c ? c : (int)a->src - (int)b->src;
+}
+
+void pp_listing_sort(struct pp_listing *l)
+{
+	t_pool = l->pool;
+	if (l->count) qsort(l->items, l->count, sizeof *l->items, item_cmp);
+}
+
+uint32_t pp_item_own_name(const char *pool, const struct pp_item *it, uint32_t *len)
+{
+	*len = it->stem;
+	if (!it->set) return it->off;
+	const uint32_t at = it->off + (uint32_t)strlen(pool + it->off) + 1; /* add_dir */
+	*len = (uint32_t)strlen(pool + at);
+	return at;
 }
 
 static int entry_is_dir(DIR *d, const struct dirent *e)
@@ -162,9 +178,10 @@ static int add_dir(struct growing *g, const char *path, int src, const char *con
 		it->off = it->name = (uint32_t)g->pool_used;
 		it->is_dir = (uint32_t)is_dir;
 		it->src = (uint32_t)src & 15u;
-		it->stem = (uint32_t)stem & 0x7FFFFFFu;
+		it->stem = (uint32_t)stem & 0x3FFFFFFu;
 		it->shown = (uint32_t)stem;
 		it->place = place;
+		it->set = name != NULL;
 		if (name) {
 			it->name = (uint32_t)(g->pool_used + len + 1);
 			it->shown = (uint32_t)named;
@@ -205,8 +222,7 @@ int pp_list_dirs(const char *const *paths, int n, const char *const *exts, struc
 		errno = err;
 		return -1;
 	}
-	t_pool = g.l.pool;
-	if (g.l.count) qsort(g.l.items, g.l.count, sizeof *g.l.items, item_cmp);
+	pp_listing_sort(&g.l);
 	if (progress) atomic_store(progress, (unsigned)g.l.count);
 	*out = g.l;
 	return 0;

@@ -271,10 +271,10 @@ def fill_card(c, theme, helper):
         c.games_in(system, *[n + "." + ext for n in names])
         for k, n in enumerate(names[:-1]):
             w, h = COVER_SHAPES[(i + k) % len(COVER_SHAPES)]
-            tl.write(os.path.join(c.games, "Roms", system, "boxart", n + ".png"), tl.cover_png(w, h, i * 7 + k))
+            c.games_in(system, f"boxart/{n}.png", data=tl.cover_png(w, h, i * 7 + k))
         if i == 0:
             for k in (0, 1):
-                tl.write(os.path.join(c.games, "Roms", system, "labels", names[k] + ".png"), tl.label_png(600, 310, k + 3))
+                c.games_in(system, f"labels/{names[k]}.png", data=tl.label_png(600, 310, k + 3))
             c.games_in(system, *[f"{FOLDER}/{GAMES[-1 - k]}.{ext}" for k in (0, 1)])
     shutil.copytree(theme["source"], os.path.join(c.games, "PaperPlane", "themes", theme["id"]))
     if theme.get("build"):

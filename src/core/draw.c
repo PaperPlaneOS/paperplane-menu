@@ -160,6 +160,19 @@ uint32_t pp_utf8_next(const char **pp, const char *end)
 	return c;
 }
 
+int pp_text_drawable(const char *s, size_t n)
+{
+	for (const char *p = s, *end = s + n; p < end;) {
+		if ((unsigned char)*p < 0x80) {
+			p++;
+			continue;
+		}
+		const uint32_t cp = pp_utf8_next(&p, end);
+		if (cp == '?' || (pp_cp_wide(cp) ? !pp_cjk_glyph(cp) : simplify(cp) > 255)) return 0;
+	}
+	return 1;
+}
+
 /* A wide character's glyph for f (its 24 or 32 cell, doubled as f is), its pixels in x0..x1-1 only. 0, or -1 when it
  * has none: then the caller draws a narrow stand-in in its first column. */
 static int wide_glyph(const struct pp_font *f, int x, int y, uint32_t cp, pp_px c, int x0, int x1)

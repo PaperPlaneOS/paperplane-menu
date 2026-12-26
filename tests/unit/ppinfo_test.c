@@ -89,7 +89,7 @@ void test_ppinfo_index(void)
 	CHECK_EQ(ppi_table_len(b), len - strlen("Link & Zelda.\nA quest.") - strlen("Kirby <3 <b>") - strlen("\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe"));
 	struct ppi_table t;
 	CHECK(ppi_parse(b, len, len, &t) == 0);
-	CHECK_EQ(t.n, 5); /* NoData and BadDate left out, zelda.GBA the same game as Zelda.gba */
+	CHECK_EQ(t.n, 6); /* BadDate left out, zelda.GBA the same game as Zelda.gba */
 	CHECK_EQ(t.stamp.size, 1234);
 	CHECK_EQ(t.stamp.sec, 1794571200);
 	CHECK_EQ(t.stamp.nsec, 5);
@@ -112,7 +112,10 @@ void test_ppinfo_index(void)
 	CHECK(o >= 0);
 	text_of(b, &t, o, text, sizeof text);
 	CHECK_STR(text, "\xe5\xa1\x9e\xe5\xb0\x94\xe8\xbe\xbe");
-	CHECK_EQ(rec_of(&t, "NoData.gba"), -1);
+	int nd = rec_of(&t, "NoData.gba"); /* a name alone */
+	CHECK(nd >= 0 && t.rec[nd].rating == PPI_NO_RATING && t.rec[nd].text_len == 0 && t.rec[nd].name_len == 7);
+	CHECK(nd >= 0 && !memcmp(t.pool + t.rec[nd].path_off + t.rec[nd].path_len, "Nothing", 7));
+	CHECK(t.rec[z].name_len == 5 && t.rec[k].name_len == 0);
 	CHECK_EQ(rec_of(&t, "Kirby.gba"), -1);
 	CHECK_EQ(rec_of(&t, "Sub"), -1);
 	ppi_table_free(&t);

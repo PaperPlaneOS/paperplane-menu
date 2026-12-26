@@ -329,34 +329,34 @@ static const char *block_of(const struct gamelist *g, int idx, size_t *len)
 static int child(const char *s, size_t n, const char *tag, size_t *ea, size_t *eb, size_t *ca, size_t *cb, int *empty)
 {
 	struct xs x = { s, n, 0 };
-	int depth = 0, found = 0;
+	int depth = 0, open = 0; /* open: found, its end tag to come */
 	for (;;) {
 		size_t a, b, nlen = 0;
 		const char *name = NULL;
 		int k = xnext(&x, &a, &b, &name, &nlen);
-		if (k == X_END) return found;
+		if (k == X_END) return 0;
 		if (k == X_ERR) return -1;
 		if (k == X_OPEN) {
-			if (depth == 1 && !found && is(name, nlen, tag)) {
+			if (depth == 1 && !open && is(name, nlen, tag)) {
 				*ea = a;
 				*ca = b;
-				found = 2; /* open: its end tag to come */
+				open = 1;
 			}
 			depth++;
 		} else if (k == X_EMPTY) {
-			if (depth == 1 && !found && is(name, nlen, tag)) {
+			if (depth == 1 && !open && is(name, nlen, tag)) {
 				*ea = a;
 				*eb = *ca = *cb = b;
 				*empty = 1;
-				found = 1;
+				return 1; /* the rest was read when the file was */
 			}
 		} else if (k == X_CLOSE) {
 			depth--;
-			if (depth == 1 && found == 2 && is(name, nlen, tag)) {
+			if (depth == 1 && open && is(name, nlen, tag)) {
 				*cb = a;
 				*eb = b;
 				*empty = 0;
-				found = 1;
+				return 1;
 			}
 		}
 	}

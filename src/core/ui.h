@@ -195,6 +195,9 @@ void pp_ui_card_changed(int home, const struct pp_roms *roms);
 int pp_ui_at_home(void);
 /* At home: its first screen is up, and its carts have their labels (or none is to come). */
 int pp_ui_home_settled(void);
+/* The name the game lists show for the game at rom, from the lists in memory (nothing is read): 1 with it in out, 0 when
+ * its folder has not been read. */
+int pp_ui_game_title(const char *rom, char *out, size_t len);
 
 /* Art Book Next (carousel.h): a move or a fade-in is on screen, or Recent games slides (switcher.h), so frames are
  * due every 16.7 ms (main.c); Art Book Next's moves since the last call (the test log's line); the screen has every picture
