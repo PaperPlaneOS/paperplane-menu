@@ -7251,20 +7251,20 @@ class TestScraper(WifiCase):
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "scraper")))
 
     def test_new_names_keep_the_selected_game(self):
-        """A scrape's names sort the list anew: the cursor is on the game it was on."""
+        """A scrape's names sort the list anew: the cursor is on the game it was on, one that moves to the end."""
         self.account()
         gba = os.path.join(self.games, "Roms", "gba")
         for f, _ in NAMED:
             touch(os.path.join(gba, f), b"rom")
         new = os.path.join(self.tmp, "new.xml")
         touch(new, names_xml(NAMED))
-        r = self.go("waitall\n" + scr_start_back() + "press A\nwait\npress DOWN\npress DOWN\nsnap before\npress B\n"  # disc (Disc 2)
+        r = self.go("waitall\n" + scr_start_back() + "press A\nwait\n" + "press DOWN\n" * 4 + "snap before\npress B\n"  # mm.gba
                     f"run cp {shlex.quote(new)} {shlex.quote(os.path.join(gba, 'gamelist.xml'))}\n"
                     f"run touch {shlex.quote(os.path.join(self.srun, 'end'))}\nwaitlog files_lists renewed=\nwaitall\n"
                     "press A\nwait\nsnap after\npress A\nwaitlog menu_back\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertIn("names system=GBA state=made names=5", r.stdout)
-        self.assertIn("rom=" + os.path.join(gba, "disc (Disc 2).gba"), r.stdout)
+        self.assertIn("rom=" + os.path.join(gba, "mm.gba"), r.stdout)
         self.keep("after", "78-names-after-a-scrape")
 
     def test_sign_in_on_the_keyboard(self):
