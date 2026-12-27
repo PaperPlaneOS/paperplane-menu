@@ -25,7 +25,8 @@ request, in order, for their endpoint ("*" for any); null answers as usual, {"dr
 without a word, {"hang": true} never answers, "sleep" waits so many seconds first, "unlink" removes a
 file first and "location" redirects. "then" is the answer to every request once the "*" list of "forced" is used up. "media_forced" has the answer to every media request of a game ("3") or to one
 kind's ("3/box-2D"), "lookup_forced" to every jeuInfos.php request with a romnom. "media_tail" is put at the end of a
-media's address without encoding it; a media's third item, when there, has more fields of its entry. "hold" names a file in the server's folder: every answer waits
+media's address without encoding it; a media's third item, when there, has more fields of its entry. A game's "roms" is
+how many ROMs its reply lists, about 400 bytes and 39 tokens each, "hacks" how many hacks, and "rom" the file's own entry. "hold" names a file in the server's folder: every answer waits
 until the test makes it, so a run stays under way for as long as the test needs. Each request is appended to
 requests.jsonl ({"path", "query", "raw": the query as it came}), and the day's request count goes up as ScreenScraper's does.
 
@@ -73,6 +74,14 @@ def tiny(kind, fmt):
     if fmt == "jpg":
         return b"\xff\xd8\xff\xe0" + b"JFIF" + b"\x00" * 200
     return b"\x89PNG\r\n\x1a\n" + b"\x00" * 200
+
+
+def known_rom(i):
+    """One entry of a game's "roms", with the real reply's fields."""
+    rom = {"id": str(i), "romnumsupport": "1", "romtotalsupport": "1", "romfilename": f"Game {i:06} (USA) (Hack).sfc",
+           "romsize": "524288", "romcrc": f"{i:08X}", "rommd5": f"{i:032X}", "romsha1": f"{i:040X}", "romcloneof": "0"}
+    rom.update({k: "0" for k in ("beta", "demo", "proto", "trad", "hack", "unl", "alt", "best", "netplay", "nbscrap")})
+    return rom
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -213,6 +222,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         jeu = {"id": str(g["id"]), "noms": [{"region": r, "text": t} for r, t in g.get("noms", {}).items()],
                "synopsis": [{"langue": k, "text": t} for k, t in g.get("synopsis", {}).items()],
                "dates": [{"region": r, "text": t} for r, t in g.get("dates", {}).items()], "medias": medias}
+        for key in ("roms", "hacks"):  # the CRCs count up from 0: none is a test file's
+            if key in g:
+                jeu[key] = [known_rom(i) for i in range(g[key])]
+        if "rom" in g:
+            jeu["rom"] = g["rom"]
         if "note" in g:
             jeu["note"] = {"text": str(g["note"])}
         for key, src in (("developpeur", "developer"), ("editeur", "publisher"), ("joueurs", "players")):

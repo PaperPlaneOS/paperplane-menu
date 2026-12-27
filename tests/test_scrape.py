@@ -307,6 +307,39 @@ class TestRun(Base):
         self.assertEqual(self.journal_files(), [])  # a finished run leaves no job
         self.assertEqual(self.temp_files(), [])
 
+    def test_a_game_with_thousands_of_known_roms(self):
+        # over the 32,768 tokens and the 4 MB a reply could once have: only the file's own entries are kept
+        data = b"mario" * 100
+        self.rom("GBA", "Big.gba", data)
+        self.server.world(games=[game(4, GBA, data, "Big.gba", roms=12000, hacks=6000)])
+        self.settings()
+        rc, st = self.run_to_end()
+        self.assertEqual((rc, st["state"], st["found"], st["failed"]), (0, "done", "1", "0"), st)
+        self.assertEqual(self.media("GBA", "boxart"), ["Big.jpg"])
+        self.assertIn("<name>Game 4</name>", self.gamelist("GBA"))
+
+    def test_a_hack_has_its_own_name(self):
+        data = b"hacked" * 100
+        self.rom("GBA", "my hack.gba", data)
+        self.server.world(games=[game(4, GBA, data, "my hack.gba", roms=300,
+                                      rom={"romfilename": "Strange World (Game4 Hack).gba", "romcrc": crc(data), "hack": "0"})])
+        self.settings()
+        rc, st = self.run_to_end()
+        self.assertEqual((rc, st["state"], st["found"], st["failed"]), (0, "done", "1", "0"), st)
+        xml = self.gamelist("GBA")
+        self.assertIn("<path>./my hack.gba</path>", xml)
+        self.assertIn("<name>Strange World</name>", xml)
+
+    def test_a_reply_over_12_mb_is_refused_and_the_next_game_goes_on(self):
+        data = b"huge" * 100
+        self.rom("GBA", "A.gba", data)
+        self.rom("GBA", "B.gba", data + b"1")
+        self.server.world(games=[game(4, GBA, data, "A.gba", roms=40000), game(5, GBA, data + b"1", "B.gba")])
+        self.settings()
+        rc, st = self.run_to_end()
+        self.assertEqual((rc, st["state"], st["found"], st["failed"]), (0, "done", "1", "1"), st)
+        self.assertEqual(self.media("GBA", "boxart"), ["B.jpg"])
+
     def test_nothing_missing_makes_no_request(self):
         data = b"x" * 64
         self.rom("GBA", "Game.gba", data)

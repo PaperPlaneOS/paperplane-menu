@@ -75,6 +75,8 @@ int main(void)
 	test_folder_names();
 	test_folders_read();
 	test_scrape_json();
+	test_scrape_pick();
+	test_scrape_own();
 	test_scrape_game();
 	test_scrape_gamelist();
 	test_scrape_ident();

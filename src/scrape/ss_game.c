@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* pp-scrape: what is taken from a ScreenScraper game and its user block (ss_game.h). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -96,6 +97,125 @@ int ss_game_read(const struct ssj *j, int jeu, const char *lang, const char *con
 	media_pick(j, medias, label, 1, regions, nreg, &g->media[SK_LABEL]);
 	media_pick(j, medias, video, 2, regions, nreg, &g->media[SK_VIDEO]);
 	return 0;
+}
+
+/* ---- the file's own entries ---- */
+
+enum { L_ROMS, L_HACKS };
+const char *const SS_OWN_LISTS[] = { "roms", "hacks", NULL };
+
+void ss_own_set(struct ss_own *own, const struct ss_ident *id)
+{
+	memset(own, 0, sizeof *own);
+	if (id->has_crc) own->crc[own->ncrc++] = id->crc;
+	if (id->has_zip_crc) own->crc[own->ncrc++] = id->zip_crc;
+	snprintf(own->file, sizeof own->file, "%s", id->romnom);
+}
+
+/* The entry's CRC, in its member key, is one of the file's. */
+static int own_crc(const struct ss_own *own, const struct ssj *j, int entry, const char *key)
+{
+	char s[16], *e;
+	if (ssj_str(j, ssj_get(j, entry, key), s, sizeof s) != 8) return 0;
+	unsigned long crc = strtoul(s, &e, 16);
+	for (int i = 0; !*e && i < own->ncrc; i++)
+		if (crc == own->crc[i]) return 1;
+	return 0;
+}
+
+static int own_rom(const struct ss_own *own, const struct ssj *j, int rom)
+{
+	return own->ncrc ? own_crc(own, j, rom, "romcrc") : own->file[0] && ssj_eq(j, ssj_get(j, rom, "romfilename"), own->file);
+}
+
+int ss_own_pick(void *own, const struct ssj *j, int list, int item)
+{
+	return list == L_ROMS ? own_rom(own, j, item) : own_crc(own, j, item, "crc");
+}
+
+/* The hacks' texts have HTML's character references ("Luigi&#039;s"): decoded in place, carriage returns left out. */
+static void html_text(char *s)
+{
+	static const struct { const char *ref; char c; } named[] = {
+		{ "&amp;", '&' }, { "&quot;", '"' }, { "&apos;", '\'' }, { "&lt;", '<' }, { "&gt;", '>' },
+	};
+	char *o = s;
+	while (*s) {
+		if (*s == '\r') {
+			s++;
+			continue;
+		}
+		if (*s == '&') {
+			size_t i = 0, n = sizeof named / sizeof named[0];
+			while (i < n && strncmp(s, named[i].ref, strlen(named[i].ref))) i++;
+			if (i < n) {
+				*o++ = named[i].c;
+				s += strlen(named[i].ref);
+				continue;
+			}
+			char *e = s;
+			long c = s[1] == '#' && s[2] >= '0' && s[2] <= '9' ? strtol(s + 2, &e, 10) : 0;
+			if (*e == ';' && c >= 32 && c < 127) {
+				*o++ = (char)c;
+				s = e + 1;
+				continue;
+			}
+		}
+		*o++ = *s++;
+	}
+	*o = 0;
+}
+
+/* 1 when key is one of the game's names, in any region. */
+static int game_named(const struct ssj *j, int jeu, const char *key)
+{
+	int noms = ssj_get(j, jeu, "noms");
+	int n = noms >= 0 && j->tok[noms].type == SSJ_ARRAY ? j->tok[noms].count : 0;
+	for (int i = 0; i < n; i++) {
+		char name[256], k[256];
+		if (ssj_str(j, ssj_get(j, ssj_item(j, noms, i), "text"), name, sizeof name) <= 0) continue;
+		ss_name_key(name, k, sizeof k);
+		if (!strcmp(k, key)) return 1;
+	}
+	return 0;
+}
+
+/* 1 when a tag of the file name says so: "(SMW1 Hack)", "[HACK]", "(Super Mario World modification)". ScreenScraper's own
+ * mark is missing for many. */
+static int hack_tag(const char *file)
+{
+	int depth = 0;
+	for (const char *s = file; *s; s++) {
+		if (*s == '(' || *s == '[') depth++;
+		else if ((*s == ')' || *s == ']') && depth) depth--;
+		else if (depth && (!strncasecmp(s, "hack", 4) || !strncasecmp(s, "modification", 12))) return 1;
+	}
+	return 0;
+}
+
+void ss_own_read(const struct ssj *j, int jeu, const struct ss_own *own, const char *lang, struct ss_game *g)
+{
+	int hack = ssj_item(j, ssj_get(j, jeu, "hacks"), 0);
+	char name[sizeof g->name], d[32];
+	if (ssj_str(j, ssj_get(j, hack, "name"), name, sizeof name) > 0) {
+		const char *langs[2] = { lang, "en" };
+		html_text(name);
+		memcpy(g->name, name, sizeof name);
+		if (pick_text(j, ssj_get(j, hack, "synopsis"), "langue", langs, 2, 1, g->desc, sizeof g->desc, g->desc_lang,
+		              sizeof g->desc_lang))
+			html_text(g->desc);
+		if (ssj_str(j, ssj_get(j, hack, "developpeur"), g->developer, sizeof g->developer) > 0) html_text(g->developer);
+		if (ssj_str(j, ssj_get(j, hack, "datecreation"), d, sizeof d) > 0) date_of(d, g->date, sizeof g->date);
+		return;
+	}
+	int rom = ssj_get(j, jeu, "rom");
+	if (!own_rom(own, j, rom)) rom = ssj_item(j, ssj_get(j, jeu, "roms"), 0);
+	char file[SS_NAME_MAX], title[SS_NAME_MAX], key[SS_NAME_MAX];
+	if (ssj_str(j, ssj_get(j, rom, "romfilename"), file, sizeof file) <= 0) return;
+	if (!ssj_eq(j, ssj_get(j, rom, "hack"), "1") && !hack_tag(file)) return;
+	ss_search_name(file, title, sizeof title);
+	ss_name_key(title, key, sizeof key);
+	if (key[0] && !game_named(j, jeu, key)) snprintf(g->name, sizeof g->name, "%s", title);
 }
 
 void ss_game_flyer(const struct ssj *j, int jeu, const char *const *regions, int nreg, struct ss_game *g)

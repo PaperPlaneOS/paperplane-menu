@@ -30,6 +30,15 @@ struct ssj {
 /* Tokenises text (len bytes) into tok (cap entries). 0, or -1 when the text is not one JSON value (trailing white
  * space allowed) or needs more than cap tokens. */
 int ssj_parse(struct ssj *j, const char *text, size_t len, struct ssj_tok *tok, int cap);
+/* The same with long lists thinned as they are read. For each item of an array that is the value of a key in lists (NULL
+ * at the end), keep is asked once the item is read whole: list is the key's place in lists, item its token in j. On 0
+ * the item is dropped: it is not counted and its tokens are free again, so a list may be of any length. */
+struct ssj_pick {
+	const char *const *lists;
+	int (*keep)(void *arg, const struct ssj *j, int list, int item);
+	void *arg;
+};
+int ssj_parse_pick(struct ssj *j, const char *text, size_t len, struct ssj_tok *tok, int cap, const struct ssj_pick *pick);
 /* The value of key in the object at obj, or -1 (obj not an object, no such key). */
 int ssj_get(const struct ssj *j, int obj, const char *key);
 /* A path of keys from obj, NULL at the end: ssj_path(j, 0, "response", "jeu", NULL). -1 when any step is missing. */

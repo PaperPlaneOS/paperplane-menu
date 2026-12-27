@@ -63,7 +63,7 @@
 #define FREE_MIN (256ull << 20)       /* the card keeps at least this free */
 #define VIDEO_MAX (64ll << 20)
 #define IMAGE_MAX (16ll << 20)
-#define JSON_MAX (4u << 20)
+#define JSON_MAX (12u << 20)
 #define TOKENS 32768
 #define WORKERS_MAX 4
 #define FLUSH_GAMES 25
@@ -431,6 +431,7 @@ struct worker {
 	size_t blen;
 	struct ssj j;
 	struct ssj_tok *tok;
+	struct ss_own own; /* the file looked up: which of a reply's ROMs and hacks are read */
 };
 
 /* Waits until a request may go: no refusal's wait, the network up, the clock set, the pace kept. 0, or -1 when the
@@ -619,7 +620,8 @@ static int api(struct worker *w, const char *endpoint, const char *params, int l
 		unlink(w->json);
 		int c = classify(&h, w->body, w->body ? w->blen : 0);
 		if (c == C_OK) {
-			if (!w->body || ssj_parse(&w->j, w->body, w->blen, w->tok, TOKENS)) {
+			const struct ssj_pick pick = { SS_OWN_LISTS, ss_own_pick, &w->own };
+			if (!w->body || ssj_parse_pick(&w->j, w->body, w->blen, w->tok, TOKENS, &pick)) {
 				slog("reply code=200 json=bad");
 				result = A_BAD;
 				break;
@@ -1165,6 +1167,7 @@ static char game(struct worker *w, int qi)
 	if (!o.overwrite && have_ce && ce.id == 0 && ce.size == (long long)id.size && days_between(ce.date, today) < NOTFOUND_AGAIN_DAYS)
 		return 'N';
 
+	ss_own_set(&w->own, &id);
 	int r = A_NOTFOUND, jeu = -1;
 	if (have_ce && ce.id > 0 && ce.size == (long long)id.size) {
 		char p[96];
@@ -1175,6 +1178,7 @@ static char game(struct worker *w, int qi)
 	if (r == A_NOTFOUND && also) r = lookup(w, also, &id, 0);
 	if (r == A_NOTFOUND && id.zip) {
 		if (ss_zip_self_crc(path, &id, stop_read) && stopping()) return 0;
+		ss_own_set(&w->own, &id);
 		r = lookup(w, sysid, &id, 1);
 	}
 	if (r == A_OK) jeu = ssj_path(&w->j, 0, "response", "jeu", NULL);
@@ -1209,6 +1213,7 @@ static char game(struct worker *w, int qi)
 	}
 
 	if (sd->sets) ss_game_flyer(&w->j, jeu, regions, nreg, &gm);
+	else ss_own_read(&w->j, jeu, &w->own, o.lang, &gm);
 
 	/* the media, pictures first, then the clip */
 	int failed = 0;

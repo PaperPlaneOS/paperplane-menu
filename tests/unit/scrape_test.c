@@ -43,6 +43,92 @@ void test_scrape_json(void)
 	CHECK(ssj_parse(&j, "\xef\xbb\xbf [1] ", 8, g_tok, 4) == 0);
 }
 
+static int keep_even(void *arg, const struct ssj *j, int list, int item)
+{
+	long long v;
+	++*(int *)arg;
+	return list == 1 && !ssj_long(j, ssj_get(j, item, "n"), &v) && v % 2 == 0;
+}
+
+/* Long lists thinned while they are read. */
+void test_scrape_pick(void)
+{
+	static const char *const lists[] = { "x", "l", NULL };
+	int asked = 0;
+	const struct ssj_pick pick = { lists, keep_even, &asked };
+	struct ssj j;
+	long long v;
+	const char *t = "{\"l\":[{\"n\":1},{\"n\":2},{\"n\":3},{\"n\":4},{\"n\":5}],\"x\":[{\"n\":2},[7]],\"o\":[{\"n\":1}],\"z\":9}";
+	CHECK(ssj_parse_pick(&j, t, strlen(t), g_tok, 512, &pick) == 0);
+	CHECK_EQ(asked, 7);
+	CHECK_EQ(j.tok[0].count, 4);
+	CHECK_EQ(j.tok[0].next, j.ntok);
+	int l = ssj_get(&j, 0, "l");
+	CHECK_EQ(j.tok[l].count, 2);
+	CHECK(ssj_long(&j, ssj_get(&j, ssj_item(&j, l, 1), "n"), &v) == 0 && v == 4);
+	CHECK_EQ(j.tok[ssj_get(&j, 0, "x")].count, 0);
+	CHECK_EQ(j.tok[ssj_get(&j, 0, "o")].count, 1);
+	CHECK(ssj_long(&j, ssj_get(&j, 0, "z"), &v) == 0 && v == 9);
+	/* what is dropped is still checked, and a list of any length needs one item's tokens */
+	CHECK(ssj_parse_pick(&j, "{\"x\":[1,]}", 10, g_tok, 512, &pick) < 0);
+	CHECK(ssj_parse_pick(&j, "{\"x\":[1,2", 9, g_tok, 512, &pick) < 0);
+	CHECK(ssj_parse_pick(&j, "{\"x\":[1,2,3,4,5,6]}", 19, g_tok, 4, &pick) == 0);
+	CHECK(ssj_parse(&j, "{\"x\":[1,2,3,4,5,6]}", 19, g_tok, 4) < 0);
+}
+
+/* What a reply says about the file itself, a hack or not. */
+static void own(const char *file, uint32_t crc, const char *rest, struct ss_game *gm)
+{
+	static char t[2048];
+	struct ss_ident id = { .crc = crc, .has_crc = crc != 0 };
+	struct ss_own o;
+	struct ssj j;
+	const struct ssj_pick pick = { SS_OWN_LISTS, ss_own_pick, &o };
+	snprintf(id.romnom, sizeof id.romnom, "%s", file);
+	snprintf(t, sizeof t, "{\"id\":\"1\",\"noms\":[{\"region\":\"us\",\"text\":\"Mario\"},{\"region\":\"jp\",\"text\":\"Mario Jp\"}],"
+	         "\"developpeur\":{\"text\":\"N\"},\"synopsis\":[{\"langue\":\"en\",\"text\":\"Game\"}],%s}", rest);
+	ss_own_set(&o, &id);
+	CHECK(ssj_parse_pick(&j, t, strlen(t), g_tok, 512, &pick) == 0);
+	const char *reg[] = { "us" };
+	CHECK(ss_game_read(&j, 0, "en", reg, 1, gm) == 0);
+	ss_own_read(&j, 0, &o, "en", gm);
+}
+
+void test_scrape_own(void)
+{
+	static struct ss_game gm;
+#define ROM(name, crc, hack) "{\"romfilename\":\"" name "\",\"romcrc\":\"" crc "\",\"hack\":\"" hack "\"}"
+#define ROMS "\"roms\":[" ROM("Mario (USA).sfc", "0000000A", "0") "," ROM("Odd One (SMW1 Hack).smc", "0000000b", "0") "," \
+	ROM("Mario (U) [h1].smc", "0000000C", "1") "," ROM("Other.smc", "0000000D", "1") "," ROM("Plain.smc", "0000000E", "0") "]"
+#define HACKS "\"hacks\":[{\"name\":\"Odd One\",\"crc\":\"000000AA\"},{\"name\":\"Luigi&#039;s &amp; Co\",\"crc\":\"000000bb\"," \
+	"\"developpeur\":\"Me\",\"datecreation\":\"2005-12-23\",\"synopsis\":[{\"langue\":\"en\",\"text\":\"A\\r\\nB\"}]}]"
+	own("Mario (USA).sfc", 0xA, ROMS "," HACKS, &gm); /* the game itself */
+	CHECK_STR(gm.name, "Mario");
+	own("renamed.smc", 0xB, ROMS "," HACKS, &gm); /* a hack by its tag: its listed name, whatever the file is called here */
+	CHECK_STR(gm.name, "Odd One");
+	CHECK_STR(gm.desc, "Game"); /* the record of that name has another CRC: not taken */
+	own("Mario (U) [h1].smc", 0xC, ROMS, &gm); /* marked, but with the game's name */
+	CHECK_STR(gm.name, "Mario");
+	own("x.smc", 0xD, ROMS, &gm); /* by ScreenScraper's mark */
+	CHECK_STR(gm.name, "Other");
+	own("x.smc", 0xE, ROMS, &gm); /* no hack: the game's name */
+	CHECK_STR(gm.name, "Mario");
+	own("Other.smc", 0xF, ROMS, &gm); /* another file with a listed name */
+	CHECK_STR(gm.name, "Mario");
+	own("Other.smc", 0, ROMS, &gm); /* a disc has no CRC: by its name */
+	CHECK_STR(gm.name, "Other");
+	own("x.smc", 0xF, "\"rom\":" ROM("Else (Hack).smc", "0000000F", "0"), &gm);
+	CHECK_STR(gm.name, "Else");
+	own("x.zip", 0xBB, ROMS "," HACKS, &gm); /* its own record */
+	CHECK_STR(gm.name, "Luigi's & Co");
+	CHECK_STR(gm.desc, "A\nB");
+	CHECK_STR(gm.developer, "Me");
+	CHECK_STR(gm.date, "20051223T000000");
+#undef ROM
+#undef ROMS
+#undef HACKS
+}
+
 void test_scrape_game(void)
 {
 	static const char reply[] =

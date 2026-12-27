@@ -11,6 +11,7 @@ struct p {
 	int len, pos;
 	struct ssj_tok *tok;
 	int cap, n;
+	const struct ssj_pick *pick; /* or NULL */
 };
 
 static void ws(struct p *p)
@@ -102,7 +103,17 @@ static int prim(struct p *p)
 	return t;
 }
 
-static int value(struct p *p, int depth)
+/* The place in the thinned lists of the key at token t, or -1. */
+static int list_of(const struct p *p, int t)
+{
+	size_t n = (size_t)(p->tok[t].end - p->tok[t].start);
+	for (int i = 0; p->pick && p->pick->lists[i]; i++)
+		if (strlen(p->pick->lists[i]) == n && !memcmp(p->s + p->tok[t].start, p->pick->lists[i], n)) return i;
+	return -1;
+}
+
+/* list: when the value is an array, the list it is (list_of), or -1. */
+static int value(struct p *p, int depth, int list)
 {
 	ws(p);
 	if (p->pos >= p->len || depth > SSJ_DEPTH) return -1;
@@ -118,14 +129,18 @@ static int value(struct p *p, int depth)
 		p->pos++;
 	} else {
 		for (;;) {
+			int key = -1;
 			if (obj) {
 				ws(p);
-				if (p->pos >= p->len || p->s[p->pos] != '"' || string(p) < 0) return -1;
+				if (p->pos >= p->len || p->s[p->pos] != '"' || (key = string(p)) < 0) return -1;
 				ws(p);
 				if (p->pos >= p->len || p->s[p->pos++] != ':') return -1;
 			}
-			if (value(p, depth + 1) < 0) return -1;
-			p->tok[t].count++;
+			int v = value(p, depth + 1, obj ? list_of(p, key) : -1);
+			if (v < 0) return -1;
+			const struct ssj sofar = { p->s, p->tok, p->n };
+			if (!obj && list >= 0 && !p->pick->keep(p->pick->arg, &sofar, list, v)) p->n = v;
+			else p->tok[t].count++;
 			ws(p);
 			if (p->pos >= p->len) return -1;
 			char d = p->s[p->pos++];
@@ -141,13 +156,18 @@ static int value(struct p *p, int depth)
 
 int ssj_parse(struct ssj *j, const char *text, size_t len, struct ssj_tok *tok, int cap)
 {
-	struct p p = { text, (int)len, 0, tok, cap, 0 };
+	return ssj_parse_pick(j, text, len, tok, cap, NULL);
+}
+
+int ssj_parse_pick(struct ssj *j, const char *text, size_t len, struct ssj_tok *tok, int cap, const struct ssj_pick *pick)
+{
+	struct p p = { text, (int)len, 0, tok, cap, 0, pick };
 	j->text = text;
 	j->tok = tok;
 	j->ntok = 0;
 	if (len > (size_t)INT32_MAX / 2) return -1;
 	if (len >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) p.pos = 3; /* a UTF-8 byte order mark */
-	if (value(&p, 0) != 0) return -1;
+	if (value(&p, 0, -1) != 0) return -1;
 	ws(&p);
 	if (p.pos != p.len) return -1;
 	j->ntok = p.n;

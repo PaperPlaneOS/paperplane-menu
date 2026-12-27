@@ -34,6 +34,8 @@ void parse(struct pp_settings *s, const char *text); /* pp_settings_parse of a s
 
 /* The tests, in main.c's order. */
 void test_scrape_json(void);
+void test_scrape_pick(void);
+void test_scrape_own(void);
 void test_scrape_game(void);
 void test_scrape_gamelist(void);
 void test_scrape_ident(void);
