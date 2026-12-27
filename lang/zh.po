@@ -154,6 +154,10 @@ msgid "PSP emulator"
 msgstr "PSP模拟器"
 
 #: src/core/settings.c
+msgid "SNES core"
+msgstr "SNES核心"
+
+#: src/core/settings.c
 msgid "Clock"
 msgstr "时钟"
 
