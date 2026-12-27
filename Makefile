@@ -98,6 +98,8 @@ SRC_SAVES = src/features/saves_layout.c src/features/save_note.c src/features/ps
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c src/core/game_stop.c
 # Standalone PPSSPP (src/features/psp_sa.h): Settings > PSP emulator and a PSP game's launch: never before the first frame.
 SRC_PSP = src/features/psp_sa.c
+# PICO-8's own program (src/features/pico8.h) and Settings > Install PICO-8: likewise.
+SRC_PICO8 = src/features/pico8.c src/features/pico8_screen.c
 # Themes with a pack (Art Book Next, Pixel, community themes), last of all: the pack's reader and loader, the home views
 # drawn from it, its drawing and its LZ4 decoder; community themes' listing and builds (src/features/themes_dir.h). Only
 # those themes run any of it, never before the first frame.
@@ -110,10 +112,10 @@ SRC_ITEST = src/features/input_test.c
 # The first start's theme picker (src/features/theme_picker.h), after that: only a start without a saved theme runs it.
 SRC_PICKER = src/features/theme_picker.c
 SRC_DEVICE = $(SRC_COMMON) src/platform/linux/display_fb.c src/platform/linux/input_evdev.c src/platform/linux/platform_linux.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_POWER_HOLD) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
+  $(SRC_WIFI) src/features/wifi_hook.c $(SRC_LOGS) $(SRC_POWER_HOLD) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_DEVICE) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) $(SRC_PICO8) \
   $(SRC_ITEST) $(SRC_PICKER)
 SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/input_fake.c src/platform/host/platform_host.c $(SRC_MEDIA) $(SRC_PREVIEW) $(SRC_GRID) $(SRC_HINTS) $(SRC_RA) \
-  $(SRC_WIFI) $(SRC_LOGS) $(SRC_POWER_HOLD) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) \
+  $(SRC_WIFI) $(SRC_LOGS) $(SRC_POWER_HOLD) $(SRC_FILES) $(SRC_XFER) $(SRC_UPDATE) $(SRC_NET) $(PLAT_SRC_HOST) $(SRC_THEME) $(SRC_VSYNC) $(SRC_RESUME) $(SRC_GAMESCARD) $(SRC_SAVES) $(SRC_SWITCHER) $(SRC_PSP) $(SRC_PICO8) \
   $(SRC_ITEST) $(SRC_PICKER)
 # tests/unit/: one file a module (unit.h).
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \

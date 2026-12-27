@@ -538,7 +538,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
 	case SET_FOCUS: {
 		const struct pp_system *sys = pp_focus_system(s);
-		snprintf(out, len, "%s", sys ? sys->title : T("Off"));
+		snprintf(out, len, "%s", sys ? pp_system_title(sys) : T("Off"));
 		break;
 	}
 	case SET_BACKGROUND:

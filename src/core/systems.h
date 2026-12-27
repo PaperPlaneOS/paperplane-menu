@@ -3,6 +3,8 @@
 #ifndef PP_SYSTEMS_H
 #define PP_SYSTEMS_H
 
+#include <stdatomic.h>
+
 struct pp_system {
 	/* Its name in themes, settings, logs and what PaperPlane keeps about its games. The folders had this name too
 	 * before they got ES-DE's (folders.h). */
@@ -56,6 +58,10 @@ struct pp_system {
 
 extern const struct pp_system pp_systems[];
 extern const int pp_system_count;
+/* sys's name on the screens: its title, but "PICO-8" alone while PICO-8's own program plays its games in place of fake-08
+ * (pp_pico8_installed: as pico8.h pp_pico8_check last looked). Any thread. */
+const char *pp_system_title(const struct pp_system *sys);
+extern atomic_int pp_pico8_installed;
 /* RetroArch settings this system's games get (lines of a .cfg file), or NULL: written into the launch's runtime
  * file (main.c write_runtime_cfg), read after retroarch.cfg and the protected settings and before
  * retroarch-append.cfg; a save from RetroArch's menu never keeps them (the trim drops what a later file sets).

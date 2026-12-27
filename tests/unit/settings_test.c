@@ -857,6 +857,15 @@ void test_settings_focus(void)
 	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, pp_systems[0].title);
 	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, "");
 	CHECK(pp_setting_step(&s, SET_FOCUS, -1)); CHECK_STR(s.focus, pp_systems[pp_system_count - 1].key);
+	/* PICO-8's name, by what plays its games (systems.h pp_system_title), and no other's. */
+	for (int on = 0; on < 2; on++) {
+		atomic_store(&pp_pico8_installed, on);
+		for (int i = 0; i < pp_system_count; i++) {
+			const int p8 = !strcmp(pp_systems[i].key, "PICO8");
+			CHECK_STR(pp_system_title(&pp_systems[i]), !p8 ? pp_systems[i].title : on ? "PICO-8" : "PICO-8 (fake-08)");
+		}
+	}
+	atomic_store(&pp_pico8_installed, 0);
 	for (int i = 0; i < pp_system_count; i++) pp_setting_step(&s, SET_FOCUS, 1);
 	CHECK_STR(s.focus, pp_systems[pp_system_count - 2].key);
 	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK(pp_setting_step(&s, SET_FOCUS, 1));

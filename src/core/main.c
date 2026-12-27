@@ -74,6 +74,8 @@
 #include "vsync.h"
 #include "worker.h"
 #include "readahead.h"
+#include "pico8.h"
+#include "pico8_screen.h"
 #include "ports.h"
 #include "psp_sa.h"
 #include "drm_abi.h"
@@ -125,6 +127,9 @@ static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
  * card is not killed half written (a Dreamcast state is about 27 MB before compression). The game
  * switcher's exit save (g_sw_save) gets the same. */
 #define KILL_AFTER_RESUME_MS 20000
+
+/* PICO-8's own program (pico8.h) is gone about 0.2 s after Quit game's hotkey asks it to close: killed after this. */
+#define KILL_P8_MS 1000
 
 #define EXIT_CANNOT_START 78 /* FRONTEND_CANNOT_START in PaperPlane's common.sh */
 
@@ -221,6 +226,10 @@ static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group 
  * resume_launch and launch_from_state), or it is a standalone game started again after a switch of output
  * (switch_relaunch). */
 static int g_game_sa, g_load_sa;
+/* A PICO-8 game or Splore in PICO-8's own program (pico8.h), set by run_game for the launch: its own process group as a
+ * port, and as a port no state: a Power hold leaves it for the menu, a plug or unplug only stops it. */
+static int g_game_p8;
+#define REQ_NO_STATE(r) (REQ_IS_PORT(r) || ((r) && g_game_p8))
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
 static int g_sleeploop_n, g_sleeploop_gap;
@@ -1528,7 +1537,7 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 	g_switch.asked = 1;
 	g_switch.to_tv = to_tv;
 	g_switch.resume = 0;
-	if (g_game_req && !REQ_IS_PORT(g_game_req)) {
+	if (g_game_req && !REQ_NO_STATE(g_game_req)) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
 		if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("resume: %s: %s", path, strerror(errno));
 		snprintf(path, sizeof path, "%s/resume-result", run);
@@ -1667,7 +1676,7 @@ static int switch_after_game(const struct pp_launch_req *req, int rc)
 	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 500);
 	hdmi_probe_done();
 	hdmi_sync("game");
-	if (!req || REQ_IS_PORT(req) || g_got_term || g_poweroff_after_game) return 0;
+	if (!req || REQ_NO_STATE(req) || g_got_term || g_poweroff_after_game) return 0;
 	return ok ? 1 : !started ? 2 : 0;
 }
 
@@ -1700,7 +1709,7 @@ static int hdmi_after_game(const struct pp_launch_req *req, int rc, int deferred
 	hdmi_check_output("game_exit", 1);
 	if (!deferred) return 0;
 	snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
-	int again = g_tv != was_tv && req && !REQ_IS_PORT(req) && g_switch_launch == 1 && rc != 0 &&
+	int again = g_tv != was_tv && req && !REQ_NO_STATE(req) && g_switch_launch == 1 && rc != 0 &&
 	            rc != PP_RESUME_LOAD_FAILED && access(path, F_OK) == 0;
 	pp_log_event("game_switch_deferred", "ended=1 rc=%d to=%s relaunch=%d", rc, g_tv ? "tv" : "panel", again);
 	return again;
@@ -1840,14 +1849,30 @@ static void dpad_look(const struct pp_hk_set *s, const struct pp_system *sys)
 	g_dpad.on = (sys->flags & PP_SYS_F_STICK_ON) && pp_cap.sticks == 0;
 }
 
+/* Quit game in PICO-8's own program (pico8.h), which has no hotkeys: the menu's, read as RetroArch reads it, the button
+ * alone where no hotkey button is set. hold and quit: buttons, hold PP_HK_NOT_SET for none. */
+static struct { int armed, hold, quit; uint64_t quit_at; } g_p8q;
+
+static void p8_quit_look(void)
+{
+	static struct pp_hk_set s;
+	static struct pp_hk_pad pad;
+	if (pp_hk_load(&s, &pad, hk_has) != 0) pp_hk_usual(&s);
+	g_p8q.hold = s.value[PP_HK_HOTKEY];
+	g_p8q.quit = s.value[PP_HK_QUIT];
+	g_p8q.armed = g_p8q.quit >= 0 && g_p8q.hold != PP_HK_OTHER && g_p8q.hold != g_p8q.quit;
+}
+
 static void game_keys_look(const struct pp_system *sys)
 {
 	static struct pp_hk_set s;
 	static struct pp_hk_pad pad;
-	const int quick = sys && !(sys->flags & PP_SYS_F_PORTS) && g_set.game_switcher;
+	const int quick = sys && !(sys->flags & PP_SYS_F_PORTS) && !g_game_p8 && g_set.game_switcher;
 	const int stick = sys && (sys->flags & PP_SYS_F_STICK);
 	g_keys_menu = g_quick_keys = 0;
 	memset(&g_dpad, 0, sizeof g_dpad);
+	memset(&g_p8q, 0, sizeof g_p8q);
+	if (g_game_p8) p8_quit_look();
 	if (quick || stick) {
 		const int read = pp_hk_load(&s, &pad, hk_has) == 0;
 		if (!read) pp_hk_usual(&s);
@@ -2170,6 +2195,28 @@ static pid_t spawn_sa(const struct pp_launch_req *req)
 	return pid;
 }
 
+/* PICO-8's own program with the game, or Splore (pico8.h): the ports' environment, output and sound (spawn_port). */
+static pid_t spawn_p8(const struct pp_launch_req *req)
+{
+	if (pp_hdmi_on()) pp_ports_output(g_tv, g_tv ? g_panel_w : pp_screen.w, g_tv ? g_panel_h : pp_screen.h);
+	pp_ports_sound(g_snd_out == SND_TV ? "pp_hdmi_mix" : g_snd_out == SND_BT ? "pp_bt_mix" : NULL);
+	char **base = game_environment();
+	char **env = pp_ports_environment(base);
+	pid_t pid = pp_pico8_spawn(req->rom, env);
+	if (env != base) free(env);
+	if (base != environ) free(base);
+	return pid;
+}
+
+/* This launch of a PICO-8 game runs in PICO-8 itself: it is installed (looked at now), and no state of fake-08's is
+ * loaded (a resume boot from before the install). */
+static int p8_wanted(const struct pp_launch_req *req)
+{
+	if (!req || strcmp(req->sys->key, "PICO8") || g_resume_load[0]) return 0;
+	pp_pico8_check();
+	return pp_pico8_native(req->sys);
+}
+
 /* The Ports list after a port or an install (PortMaster adds and removes scripts): Roms/ports read
  * again, and Ports shown or not by whether it has a script now. The other systems as they are. */
 static void ports_list_changed(void)
@@ -2202,7 +2249,7 @@ static void stop_to_power_off(pid_t pid, uint64_t *kill_at, const char *reason)
 	g_poweroff_after_game = 1;
 	g_poweroff_reason = reason;
 	g_resume_asked = 0;
-	if (REQ_IS_PORT(g_game_req)) {
+	if (REQ_NO_STATE(g_game_req)) {
 		/* a port: no resume state, no marker (the power-off alarm's wake in a port) */
 	} else if (g_game_req && g_set.resume_game) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_DIR, pp_games_root());
@@ -2325,7 +2372,7 @@ static void switcher_prepare(const struct pp_launch_req *req)
 	const char *run = pp_env("PAPERPLANE_RUN", "/run/paperplane");
 	int x, y;
 	g_sw_save = 0;
-	if (!req || REQ_IS_PORT(req)) return;
+	if (!req || REQ_NO_STATE(req)) return;
 	snprintf(dir, sizeof dir, "%s/" PP_RECENT_DIR, pp_games_root());
 	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
 		pp_log("switcher: %s: %s", dir, strerror(errno));
@@ -2911,9 +2958,32 @@ static int g_sw_carried;
 
 static int quick_paused(void) { return g_quick.view == QV_OPEN || g_quick.view == QV_BACK; }
 
+/* Quit game's hotkey in PICO-8's own program (g_p8q): it closes at once, whatever it shows. The two buttons in either
+ * order, as Switch game's. */
+static void p8_quit_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at)
+{
+	const uint64_t now = pp_now_ms();
+	if (!g_p8q.armed || !pressed || *kill_at) return;
+	if (b == (enum pp_btn)g_p8q.quit) {
+		g_p8q.quit_at = now;
+		if (g_p8q.hold >= 0 && !pp_input_is_held((enum pp_btn)g_p8q.hold)) return;
+	} else if (g_p8q.hold < 0 || b != (enum pp_btn)g_p8q.hold || now - g_p8q.quit_at > QUICK_CHORD_MS ||
+	           !pp_input_is_held((enum pp_btn)g_p8q.quit)) {
+		return;
+	}
+	pp_log_event("pico8_quit", "why=hotkey");
+	game_signal(pid, SIGTERM);
+	*kill_at = now + KILL_P8_MS;
+}
+
 /* The joypads' buttons that reach the menu while the game has them (input.h): its hotkeys' alone. */
 static void game_watch(int on)
 {
+	if (on && g_p8q.armed) { /* with no hotkey button, every button: Quit game's may be any */
+		const int hold = g_p8q.hold >= 0;
+		pp_input_game_watch(hold ? (enum pp_btn)g_p8q.hold : BTN_NONE_, hold ? (enum pp_btn)g_p8q.quit : BTN_NONE_, BTN_NONE_);
+		return;
+	}
 	const int q = on && g_quick.armed, d = on && g_dpad.armed;
 	pp_input_game_watch(q ? g_quick_hold : d ? g_dpad.hold : BTN_NONE_, q ? g_quick_btn : BTN_NONE_, d ? g_dpad.btn : BTN_NONE_);
 }
@@ -3362,10 +3432,11 @@ static void run_game(const struct pp_launch_req *req)
 	g_save_looked = 0; /* another game can be picked while this one runs */
 	port = req && (req->sys->flags & PP_SYS_F_PORTS);
 	const int sa = g_game_sa = psp_sa_wanted(req);
-	const int own = port || sa;
+	const int p8 = g_game_p8 = p8_wanted(req); /* PICO-8 itself (pico8.h): likewise */
+	const int own = port || sa || p8;
 	if (sa) pp_psp_sa_program(core, sizeof core); /* the resume marker's core: the program (psp_sa.h) */
 
-	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
+	if (pp_cap.readahead && !port && !p8) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
 	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
 		char text[160];
 		pp_log_event("game_no_core", "system=%s core=%s", req->sys->key, req->sys->core);
@@ -3428,7 +3499,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * after an output change: their Resuming screen at once. */
 	int fade = !g_sw_exit && !g_resume_launch && !g_switch_launch && !g_sw_resume;
 	/* N64, Dreamcast, PSP: the Starting screen fades in with the fade to black (g_launch_slow). */
-	const int slow = req && (req->sys->flags & PP_SYS_F_SLOW_START);
+	const int slow = req && (p8 || (req->sys->flags & PP_SYS_F_SLOW_START)); /* PICO-8's own start: about 4 s */
 	/* A RetroArch game after a start that ends in black fades in (PP_GAME_FADE_IN_MS); not after the Resuming screen, and
 	 * not from a state (PP_RESUME_LOAD: RetroArch holds the picture until the restored game, which has no blank first
 	 * frames to hide, and the fade's clock would run out during the hold). */
@@ -3465,6 +3536,7 @@ static void run_game(const struct pp_launch_req *req)
 			snprintf(extra, sizeof extra, " switcher=1");
 		if (port) pp_log_event("port_launch", "script=%s", req->rom);
 		else if (sa) pp_log_event("game_launch", "system=%s emulator=standalone rom=%s%s", req->sys->key, req->rom, extra);
+		else if (p8) pp_log_event("game_launch", "system=%s emulator=pico8 splore=%d rom=%s%s", req->sys->key, pp_pico8_is_splore(req->rom), req->rom, extra);
 		else pp_log_event("game_launch", "system=%s core=%s rom=%s%s", req->sys->key, core, req->rom, extra);
 	}
 	else pp_log_event("ra_menu_launch", "saved=%d", atomic_load(&pp_startup.ra_saved));
@@ -3535,7 +3607,7 @@ static void run_game(const struct pp_launch_req *req)
 	drain(g_sig[0]);
 	quick_pump();
 
-	if (pp_cap.readahead && !port) pp_readahead_stop("launch"); /* the hand-over: the game reads what is left itself (readahead.h) */
+	if (pp_cap.readahead && !port && !p8) pp_readahead_stop("launch"); /* the hand-over: the game reads what is left itself (readahead.h) */
 	/* The PCM free before the game opens it: closed by now unless a sound was still playing, then cut (no wait). */
 	pp_uisound_release("game", 0);
 	pp_netapps_hold(); /* Tailscale and Syncthing still for the whole game (netapps.h) */
@@ -3546,6 +3618,7 @@ static void run_game(const struct pp_launch_req *req)
 	g_switch_deferred = 0;
 	if (port) pid = spawn_port(req);
 	else if (sa) pid = spawn_sa(req);
+	else if (p8) pid = spawn_p8(req);
 	else pid = spawn_game(req, core, runtime_cfg);
 	g_fade_in = 0;
 	if (pid < 0) pp_log("fork: %s", strerror(errno));
@@ -3593,7 +3666,7 @@ static void run_game(const struct pp_launch_req *req)
 	else if (!carried) pp_sw_exit_start();
 	g_game_group = own && pid > 0 ? pid : 0;
 	quick_arm(pid > 0 && g_quick_keys && pp_display_is_kms(g_display));
-	const int hotkeys = g_quick.armed || g_dpad.armed;
+	const int hotkeys = g_quick.armed || g_dpad.armed || g_p8q.armed;
 	if (hotkeys) game_watch(1);
 
 	int status = 0, reaped = pid < 0;
@@ -3646,6 +3719,7 @@ static void run_game(const struct pp_launch_req *req)
 				if (fb == B_POWER) game_power(fp, pid, &power_down_at, &kill_at);
 				dpad_event(fb, fp);
 				quick_event(fb, fp, pid, &kill_at);
+				p8_quit_event(fb, fp, pid, &kill_at);
 			}
 			const char *snap = pp_fake_ingame_snap();
 			if (snap) pp_display_snapshot(g_display, snap);
@@ -3691,6 +3765,7 @@ static void run_game(const struct pp_launch_req *req)
 				if (ev[k].btn == B_POWER) game_power(ev[k].pressed, pid, &power_down_at, &kill_at);
 				dpad_event(ev[k].btn, ev[k].pressed);
 				quick_event(ev[k].btn, ev[k].pressed, pid, &kill_at);
+				p8_quit_event(ev[k].btn, ev[k].pressed, pid, &kill_at);
 			}
 			if (pfd[i].revents & (POLLHUP | POLLERR | POLLNVAL)) { pp_input_ended(pfd[i].fd); ended = 1; }
 		}
@@ -3714,7 +3789,7 @@ static void run_game(const struct pp_launch_req *req)
 		}
 		if (power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) {
 			power_down_at = 0;
-			if (!kill_at && req && !port) { /* a game: power off (resume into game) */
+			if (!kill_at && req && !port && !p8) { /* a game: power off (resume into game) */
 				stop_to_power_off(pid, &kill_at, "hold");
 			} else if (!kill_at) { /* RetroArch's own menu, or a port: back to the menu. Already stopping: a second SIGTERM would lose the save */
 				pp_log("asking the game to stop: Power held");
@@ -3839,7 +3914,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * asked for are errors there; a quit (SIGTERM, SIGKILL, SIGINT: gptokeyb's hotkey+Start) is not (ports.h). */
 	/* A standalone game: the launcher's exit code is PPSSPP's (124 after its watchdog); a stop the menu asked for is no
 	 * error there either. */
-	int failed = port ? pp_ports_exit_failed(status, stop_asked != 0) : sa ? rc != 0 && !stop_asked : rc != 0;
+	int failed = port ? pp_ports_exit_failed(status, stop_asked != 0) : sa || p8 ? rc != 0 && !stop_asked : rc != 0;
 #define GAME_FAILED failed
 	if (lost) pp_ui_banner(lost);
 	if (!g_got_term && !lost && !next && GAME_FAILED && !SWITCH_ASKED && !RELAUNCH &&
@@ -5033,29 +5108,27 @@ static void reset_retroarch(void)
 	             : T("Failed to remove some files. See PaperPlane/logs."));
 }
 
-/* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/ports
- * while the menu shows that it is installing. Keys do nothing meanwhile but a Power hold, which stops
- * it (SIGTERM to its group, SIGKILL after KILL_AFTER_MS), as in a game; PaperPlane's own stop does
- * the same. Then the result in the banner, and Ports in the list once it has its first script. */
-static void install_portmaster(void)
+static int card_ready_or_say(void)
 {
-	if (!atomic_load(&pp_startup.systems_ready) || atomic_load(&pp_startup.card) != CARD_READY) {
-		pp_ui_banner(T("Card not ready"));
-		return;
-	}
-	pid_t pid = pp_portmaster_install_start();
-	if (pid < 0) {
-		pp_ui_banner(pp_portmaster_install_text(-1));
-		return;
-	}
-	pp_ui_busy(T("Installing PortMaster..."));
+	if (atomic_load(&pp_startup.systems_ready) && atomic_load(&pp_startup.card) == CARD_READY) return 1;
+	pp_ui_banner(T("Card not ready"));
+	return 0;
+}
+
+/* An installer (its process group pid) to its end, while the menu shows that it is installing (busy); name for the log.
+ * Keys do nothing meanwhile but a Power hold, which stops it (SIGTERM to its group, SIGKILL after KILL_AFTER_MS), as in
+ * a game; PaperPlane's own stop does the same (g_got_term). Its exit code, or INSTALL_STOPPED. */
+#define INSTALL_STOPPED (-2)
+static int installer_wait(pid_t pid, const char *name, const char *busy)
+{
+	pp_ui_busy(busy);
 	redraw();
 	uint64_t t0 = pp_now_ms(), power_down_at = 0, kill_at = 0;
 	struct pollfd pfd[PP_MAX_INPUT_FDS + 1];
 	int fds[PP_MAX_INPUT_FDS];
 	struct pp_key_event ev[16];
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1), status = 0;
-	pp_log_event("portmaster_install", "start");
+	pp_log_event(name, "start");
 	while (waitpid(pid, &status, WNOHANG) != pid) {
 		int n = 0;
 		pfd[n].fd = g_sig[0]; pfd[n++].events = POLLIN;
@@ -5076,7 +5149,7 @@ static void install_portmaster(void)
 		if (ended) nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, 1); /* a removed node (input.h pp_input_ended) */
 		uint64_t now = pp_now_ms();
 		if (!kill_at && ((power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) || g_got_term)) {
-			pp_log("portmaster install: stopping it");
+			pp_log("%s: stopping it", name);
 			kill(-pid, SIGTERM);
 			kill_at = now + KILL_AFTER_MS;
 		}
@@ -5087,12 +5160,54 @@ static void install_portmaster(void)
 	}
 	kill(-pid, SIGKILL); /* anything it left */
 	int rc = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
-	pp_log_event("portmaster_install", "rc=%d ms=%llu stopped=%d", rc, (unsigned long long)(pp_now_ms() - t0), kill_at != 0);
+	pp_log_event(name, "rc=%d ms=%llu stopped=%d", rc, (unsigned long long)(pp_now_ms() - t0), kill_at != 0);
 	pp_input_flush();
 	pp_ui_busy(NULL);
+	return kill_at ? INSTALL_STOPPED : rc;
+}
+
+/* Settings > Install PortMaster (ports.h): pm-install.py downloads PortMaster's release into Roms/ports. Then the result
+ * in the banner, and Ports in the list once it has its first script. */
+static void install_portmaster(void)
+{
+	if (!card_ready_or_say()) return;
+	pid_t pid = pp_portmaster_install_start();
+	if (pid < 0) {
+		pp_ui_banner(pp_portmaster_install_text(-1));
+		return;
+	}
+	const int rc = installer_wait(pid, "portmaster_install", T("Installing PortMaster..."));
 	if (g_got_term) return;
-	pp_ui_banner(kill_at ? T("Install stopped") : pp_portmaster_install_text(rc));
+	pp_ui_banner(rc == INSTALL_STOPPED ? T("Install stopped") : pp_portmaster_install_text(rc));
 	ports_list_changed();
+	redraw();
+}
+
+/* A on Settings > Install PICO-8's screen (pico8_screen.h). Installed: back to Settings, its row gone, and the PICO-8
+ * list read again (Splore). Not: the screen stays, with what went wrong. */
+static void install_pico8(void)
+{
+	static struct pp_roms roms;
+	if (!card_ready_or_say()) return;
+	if (!pp_pico8_zips()) {
+		pp_ui_banner(pp_pico8_install_text(PP_PICO8_NO_ZIP));
+		return;
+	}
+	pid_t pid = pp_pico8_install_start();
+	if (pid < 0) {
+		pp_ui_banner(pp_pico8_install_text(-1));
+		return;
+	}
+	const int rc = installer_wait(pid, "pico8_install", T("Installing PICO-8..."));
+	if (g_got_term) return;
+	pp_ui_banner(rc == INSTALL_STOPPED ? T("Install stopped") : pp_pico8_install_text(rc));
+	if (rc == 0) {
+		pp_p8s_close();
+		roms = pp_startup.roms;
+		for (int i = 0; i < pp_system_count; i++)
+			if (!strcmp(pp_systems[i].key, "PICO8")) pp_roms_again(pp_games_root(), &pp_systems[i], &roms);
+		pp_ui_folders_changed("Roms/pico8", "", &roms);
+	}
 	redraw();
 }
 
@@ -5141,7 +5256,7 @@ static int list_exit_state(const struct pp_launch_req *req, char *out, size_t le
 	static struct pp_recent list;
 	const char *root = pp_games_root();
 	*sa = 0;
-	if (REQ_IS_PORT(req) || pp_chv_hardcore(req->sys)) return 0;
+	if (REQ_IS_PORT(req) || p8_wanted(req) || pp_chv_hardcore(req->sys)) return 0;
 	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
 	if (i >= 0) {
 		const struct pp_recent_entry *e = &list.e[i];
@@ -5330,7 +5445,7 @@ static void handle_press(enum pp_btn b, int repeat)
 		return;
 	}
 	button_sound(b, repeat, act, sig, pp_ui_nav_sig(), msig, pp_ui_move_sig());
-	const int on_the_card = act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH || act == ACT_RA_MENU || act == ACT_PM_INSTALL ||
+	const int on_the_card = act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH || act == ACT_RA_MENU || act == ACT_PM_INSTALL || act == ACT_P8_INSTALL ||
 	                        act == ACT_SW_RESUME || act == ACT_SW_RESTART;
 	if (on_the_card && atomic_load(&pp_startup.systems_queued) && !gc_ready()) return;
 	if (act == ACT_LAUNCH || act == ACT_LAUNCH_FRESH) pp_path_follow(pp_games_root(), req.rom, sizeof req.rom); /* renamed while the key waited */
@@ -5351,6 +5466,7 @@ static void handle_press(enum pp_btn b, int repeat)
 	else if (act == ACT_RA_MENU) open_retroarch_menu();
 	else if (act == ACT_RA_RESET) reset_retroarch();
 	else if (act == ACT_PM_INSTALL) install_portmaster();
+	else if (act == ACT_P8_INSTALL) install_pico8();
 	else if (act == ACT_SW_RESUME || act == ACT_SW_RESTART) switcher_launch(&req, act == ACT_SW_RESUME);
 	quick_next_run();
 }

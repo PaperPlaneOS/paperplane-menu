@@ -1356,6 +1356,7 @@ static void queue_dir(int sys, const char *const *exts, const char *dir, const c
 	for (size_t i = 0; i < l.count && !stopping(); i++) {
 		const char *nm = l.pool + l.items[i].off;
 		char r[1024], d[1600];
+		if (l.items[i].first) continue; /* Splore: no game (listing.h PP_EXT_SPLORE) */
 		snprintf(r, sizeof r, "%s%s%s", rel, rel[0] ? "/" : "", nm);
 		if (l.items[i].is_dir) {
 			snprintf(d, sizeof d, "%s/%s", dir, nm);

@@ -14,6 +14,7 @@
 #include "lang.h"
 #include "layout.h"
 #include "nav.h"
+#include "systems.h"
 #include "ui_colours.h"
 #include "worker.h"
 
@@ -81,7 +82,7 @@ static uint64_t now_us(void)
 static void entry(int i, const char **label, const char **icon, int *dim)
 {
 	if (i < pp_startup.n_systems) {
-		*label = pp_startup.systems[i]->sys->title;
+		*label = pp_system_title(pp_startup.systems[i]->sys);
 		*icon = pp_startup.systems[i]->sys->key;
 		*dim = 0;
 	} else {

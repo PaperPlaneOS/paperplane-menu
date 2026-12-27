@@ -442,6 +442,24 @@
    ]
   },
   {
+   "name": "test_pico8",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_pico8.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 120,
+   "uses": [
+    "testmedia"
+   ]
+  },
+  {
    "name": "test_psp_standalone",
    "argv": [
     "python3",

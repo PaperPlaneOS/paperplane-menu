@@ -32,7 +32,7 @@ static const char *const ex_supa[] = { "sv", "bin", "zip", NULL };
 static const char *const ex_a2600[] = { "a26", "bin", "zip", NULL };
 static const char *const ex_lynx[] = { "lnx", "zip", NULL };
 static const char *const ex_pkm[]  = { "min", "zip", NULL };
-static const char *const ex_p8[]   = { "p8", "png", NULL };
+static const char *const ex_p8[]   = { "p8", "png", PP_EXT_SPLORE, NULL };
 
 /* mGBA's option names and values: its src/platform/libretro/libretro_core_options.h. */
 static const char sgb_options[] =
@@ -145,6 +145,12 @@ const struct pp_system pp_systems[] = {
 const int pp_system_count = (int)(sizeof pp_systems / sizeof pp_systems[0]);
 
 #include <string.h>
+atomic_int pp_pico8_installed;
+const char *pp_system_title(const struct pp_system *sys)
+{
+	return atomic_load(&pp_pico8_installed) && !strcmp(sys->key, "PICO8") ? "PICO-8" : sys->title;
+}
+
 /* RetroArch settings of one system's games (systems.h). Dreamcast, on every chip: the threaded ALSA driver, as
  * knulli has it (Flycast VL's emulation thread hands its sound to RetroArch, and with "alsa" it waits in the
  * blocking ALSA write; alsathread's own thread writes instead), with 0004-alsathread-recover.patch in every chip's

@@ -169,7 +169,7 @@ class TestFolder(unittest.TestCase):
         self.assertIn("pp-media", s["licence"])
         self.assertEqual(sorted(tree_hashes(os.path.join(FOLDER, "overlay"))),
                          ["etc/asound.conf"] + sorted("frontend/paperplane/autoconfig/" + p for p in AUTOCONFIG) +
-                         ["frontend/paperplane/pm-install.py", "frontend/paperplane/ports-bin/ln",
+                         ["frontend/paperplane/pico8-install.py", "frontend/paperplane/pm-install.py", "frontend/paperplane/ports-bin/ln",
                           "frontend/paperplane/retroarch-ports.cfg",
                           "frontend/paperplane/retroarch-protected.cfg",
                           "frontend/paperplane/retroarch.cfg", "frontend/paperplane/run-ppsspp.sh",

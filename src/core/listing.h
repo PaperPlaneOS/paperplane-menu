@@ -12,7 +12,8 @@ struct pp_item {
 	uint32_t is_dir:1;
 	uint32_t src:4;    /* which of the folders listed together it is in (pp_list_dirs) */
 	uint32_t set:1;    /* an arcade set (PP_EXT_SETS): its game's name is behind the file's in pool */
-	uint32_t stem:26;  /* its bytes without the extension: what its pictures and saves are named after */
+	uint32_t first:1;  /* before every other entry, folders too (PP_EXT_SPLORE) */
+	uint32_t stem:25;  /* its bytes without the extension: what its pictures and saves are named after */
 	uint32_t name;     /* the name to show, in pool, and its bytes: the scraped one (names.h), else the stem, or an arcade set's
 	                      (PP_EXT_SETS) */
 	uint32_t shown;
@@ -49,6 +50,9 @@ unsigned pp_media_dir_kind(const char *name);
  * names, without those the core doesn't know. */
 #define PP_EXT_SETS "/sets"
 int pp_exts_sets(const char *const *exts);
+/* Likewise (PICO-8's): the file PP_SPLORE_FILE, which opens Splore (pico8.h), is the list's first entry. */
+#define PP_EXT_SPLORE "/splore"
+#define PP_SPLORE_FILE "Splore.p8"
 int pp_name_visible(const char *name, int is_dir, const char *const *exts);
 /* A libretro core's own name, any case: RetroArch can keep saves in a folder of that name beside the games. Such a
  * folder is in no list while it holds no game. */

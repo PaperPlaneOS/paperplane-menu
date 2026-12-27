@@ -22,6 +22,7 @@
 #include "draw.h"
 #include "layout.h"
 #include "listing.h"
+#include "pico8.h"
 #include "switcher.h"
 #include "ui.h"
 #include "ui_colours.h"
@@ -337,7 +338,7 @@ static void *session_main(void *arg)
 	syscall(SYS_ioprio_set, 1, 0, 3 << 13); /* IOPRIO_WHO_PROCESS, this thread, IOPRIO_CLASS_IDLE (readahead.c) */
 #endif
 	struct pp_recent *l = malloc(sizeof *l);
-	int n = s->game, frames = 0;
+	int n = s->game, frames = 0, p8 = -1; /* PICO-8's games run in PICO-8 itself (pico8.h); -1: not looked */
 	if (l && pp_recent_load(s->root, l) != 0) pp_log_event("switcher_list", "bad=1");
 	for (int i = 0; l && i < l->n; i++) {
 		const struct pp_recent_entry *e = &l->e[i];
@@ -346,6 +347,10 @@ static void *session_main(void *arg)
 		for (int k = 0; k < pp_system_count && k < 32; k++)
 			if (!strcmp(pp_systems[k].key, e->system) && (s->systems & (1u << k))) sys = &pp_systems[k];
 		if (e->card != s->card) continue;
+		if (sys && !strcmp(sys->key, "PICO8")) { /* played in fake-08 before PICO-8 was installed: no state of its own there */
+			if (p8 < 0) p8 = pp_pico8_native_now(sys);
+			if (p8) continue;
+		}
 		/* gone from the card, a system this device lacks or one not shown: left out here, kept in the file */
 		if (!sys || stat(e->rom, &st) != 0) continue;
 		if (s->game && !strcasecmp(e->rom, s->items[0].e.rom)) continue; /* the paused game's own older entry */

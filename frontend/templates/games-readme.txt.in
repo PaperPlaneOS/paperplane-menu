@@ -33,7 +33,7 @@ Roms/supervision/      Watara Supervision (Potator)       .sv .bin .zip
 Roms/atari2600/        Atari 2600 (Stella)                .a26 .bin .zip
 Roms/atarilynx/        Atari Lynx (Handy)                 .lnx .zip
 Roms/pokemini/         Pokemon Mini (PokeMini)            .min .zip
-Roms/pico8/            PICO-8 carts (fake-08)             .p8 .png
+Roms/pico8/            PICO-8 carts (fake-08, or PICO-8)  .p8 .png
 Roms/ports/            Ports (PortMaster)                 .sh
 
 CD games: keep a .cue and its .bin files together. Only the .cue (or .chd, .m3u) is listed.
@@ -42,6 +42,9 @@ the menu shows its name, and leaves out zips FinalBurn Neo doesn't know.
 Dreamcast .gdi games: keep the .gdi and its track files together.
 Ports: Settings > Install PortMaster, or copy the PortMaster folder from PortMaster.zip
 and PortMaster/PortMaster.sh into Roms/ports. Ports keep their settings in Saves/ports.
+PICO-8: carts play in fake-08. With your own copy of PICO-8, copy its Raspberry Pi zip into Roms/pico8,
+then Settings > Install PICO-8: every cart plays in PICO-8 itself, and Splore is first in the list. The
+Quit game hotkey closes it. Its saves and downloads: Saves/pico8/pico-8. No Recent games or states.
 PSP: standalone PPSSPP (Settings, PSP emulator). @hotkey_name@+X: its menu. Its settings: Saves/PSP/SYSTEM.
 
 Box art and preview clips, optional, in the game's own folder:

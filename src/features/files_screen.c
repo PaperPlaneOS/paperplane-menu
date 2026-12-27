@@ -1344,7 +1344,7 @@ static void draw_info(void)
 	if (s.info_err != FO_OK) { info_row(y, "", pp_tr(pp_fo_strerror(s.info_err)), ROLE.warning); return; }
 	const struct pp_system *sys = system_of(s.target);
 	const char *kind = s.info.kind == FO_KIND_DIR ? T("Folder") : s.info.kind == FO_KIND_FILE ? T("File") : T("Other");
-	if (sys) snprintf(v, sizeof v, "%s (%s)", kind, sys->title);
+	if (sys) snprintf(v, sizeof v, "%s (%s)", kind, pp_system_title(sys));
 	else snprintf(v, sizeof v, "%s", kind);
 	info_row(y, pp_tr(g_info_label[IL_TYPE]), v, ROLE.text);
 	y += LAY.files.info_pitch;

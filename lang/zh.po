@@ -113,6 +113,10 @@ msgid "Install stopped"
 msgstr "安装已停止"
 
 #: src/core/main.c src/core/ui.c
+msgid "Installing PICO-8..."
+msgstr "正在安装PICO-8..."
+
+#: src/core/main.c src/core/ui.c
 #, c-format
 msgid "%s connected"
 msgstr "%s已连接"
@@ -636,6 +640,10 @@ msgstr "选择游戏时播放预览视频"
 msgid "Turns on with a short press"
 msgstr "短按即可开机"
 
+#: src/core/ui.c
+msgid "Needs your own copy of PICO-8"
+msgstr "需要正版PICO-8"
+
 #: src/core/ui.c src/features/files_screen.c src/features/scraper_screen.c
 msgid "A Select    B Back"
 msgstr "A 选择    B 返回"
@@ -946,6 +954,10 @@ msgstr "重置RetroArch"
 #: src/core/ui.c
 msgid "Install PortMaster"
 msgstr "安装PortMaster"
+
+#: src/core/ui.c src/features/pico8_screen.c
+msgid "Install PICO-8"
+msgstr "安装PICO-8"
 
 #: src/core/ui.c
 msgid "Reset to defaults"
@@ -1920,6 +1932,18 @@ msgstr "移除%s？"
 msgid "Sync now"
 msgstr "立即同步"
 
+#: src/features/pico8.c
+msgid "PICO-8 installed"
+msgstr "PICO-8已安装"
+
+#: src/features/pico8.c
+msgid "Install failed (No zip file)"
+msgstr "安装失败（没有zip文件）"
+
+#: src/features/pico8.c
+msgid "Install failed (Wrong zip file)"
+msgstr "安装失败（zip文件不正确）"
+
 #: src/features/ports.c
 msgid "PortMaster installed"
 msgstr "PortMaster已安装"
@@ -1939,6 +1963,22 @@ msgstr "安装失败（空间不足）"
 #: src/features/ports.c
 msgid "Install failed"
 msgstr "安装失败"
+
+#: src/features/pico8_screen.c
+msgid "Download the Raspberry Pi version of PICO-8"
+msgstr "下载Raspberry Pi版PICO-8"
+
+#: src/features/pico8_screen.c
+msgid "Copy the zip file to Roms/pico8"
+msgstr "将zip文件复制到Roms/pico8"
+
+#: src/features/pico8_screen.c
+msgid "Press A to install"
+msgstr "按A安装"
+
+#: src/features/pico8_screen.c
+msgid "Zip file not found"
+msgstr "未找到zip文件"
 
 #: src/core/settings.c src/features/switcher.h
 msgid "Recent games"

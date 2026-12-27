@@ -16,6 +16,7 @@
 /* ACT_LAUNCH: A on a game in a list; ACT_LAUNCH_FRESH: Y there, the game from its start (no auto state loaded). */
 enum pp_action { ACT_NONE, ACT_LAUNCH, ACT_LAUNCH_FRESH, ACT_POWEROFF, ACT_TEXT_MENU, ACT_SETTING, ACT_RA_MENU, ACT_RA_RESET, ACT_REBOOT,
                  ACT_PM_INSTALL, /* Settings > Install PortMaster (ports.h) */
+                 ACT_P8_INSTALL, /* A on Settings > Install PICO-8's screen (pico8_screen.h) */
                  ACT_SW_RESUME, ACT_SW_RESTART, /* A and Y on Recent games (switcher.h): the game in *out */
                  ACT_CARD_ON, ACT_CARD_OFF, /* the card in the second slot used for games or not (gamescard.h pp_gc_use) */
                  ACT_SW_BACK, /* Recent games in a game: back into it (B, or A on it) */
@@ -118,7 +119,7 @@ void pp_ui_launching(const char *title);
 /* The Starting screen of a launch faded from a list (main.c): 1 all black (the fade's end), 2 fading in from black on the
  * Resuming box's clock (switcher.h pp_sw_box_*), 0 drawn whole. Ended by pp_ui_launch_done. */
 void pp_ui_launch_dark(int dark);
-/* A screen of one line while something runs that the menu waits for (Install PortMaster); NULL ends it. */
+/* A screen of one line while something runs that the menu waits for (Install PortMaster, Install PICO-8); NULL ends it. */
 void pp_ui_busy(const char *text);
 /* The resume boot's launch: its own screen, all black, no title bar: "Resuming", the game's name (title font), the
  * system's full name, centred, over the game's last frame (pp_ui_resume_picture, NULL for none) darkened. */

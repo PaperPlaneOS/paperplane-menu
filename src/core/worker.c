@@ -42,6 +42,7 @@
 #include "diag_logs.h"
 #include "power_hold.h"
 #include "kernel_file.h"
+#include "pico8.h"
 #include "ports.h"
 #include "gamescard.h"
 #include "names_rename.h"
@@ -1173,6 +1174,8 @@ static void *worker_main(void *arg)
 	if (focus) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new_system(roms, focus); /* games or not */
 	for (int i = 0; !focus && i < pp_system_count && pp_startup.n_systems < PP_MAX_SYSTEMS; i++)
 		if (roms->systems & 1u << i) pp_startup.systems[pp_startup.n_systems++] = pp_dir_new_system(roms, &pp_systems[i]);
+	for (int i = 0; i < pp_startup.n_systems; i++)
+		if (!strcmp(pp_startup.systems[i]->sys->key, "PICO8")) pp_pico8_check(); /* its name on the home screen */
 	pthread_mutex_lock(&g_m);
 	if (g_hold) g_hold_until = pp_now_ms() + ART_HOLD_MS;
 	pthread_mutex_unlock(&g_m);

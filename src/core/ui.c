@@ -45,6 +45,8 @@
 #include "update_screen.h"
 #include "bt.h"
 #include "bt_screen.h"
+#include "pico8.h"
+#include "pico8_screen.h"
 #include "ports.h"
 #include "power_hold.h"
 #include "psp_sa.h"
@@ -162,8 +164,12 @@
  * hold them: kept for each card, not in settings.txt. */
 #define ROW_CARD      (ROW_HK_RESET + 6)
 #define TXT_CARD      N_("2nd SD card")
+/* "Install PICO-8" (pico8_screen.h), after "Install PortMaster", on an image with Python and the installer while PICO-8
+ * is not in Roms/pico8 (pico8.h pp_pico8_offered, looked at when Settings opens). */
+#define ROW_PICO8     (ROW_HK_RESET + 7)
+#define HINT_PICO8    N_("Needs your own copy of PICO-8")
 /* "Power management" and "Time & language": A opens the submenu, a page of rows of its own (enum set_tab PAGE_*). */
-#define ROW_PAGE(page) (ROW_HK_RESET + 7 + (page) - TAB_COUNT)
+#define ROW_PAGE(page) (ROW_HK_RESET + 8 + (page) - TAB_COUNT)
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -187,9 +193,10 @@
 #define START_TEXT_MENU_HINTS N_("Start Settings    F+Start Text menu")
 /* Recent games' hint: the name printed on its button (chip.h f_name: "Menu", "F") and RECENT_HINT. */
 #define RECENT_HINT N_("Recent")
+static int no_states(const struct pp_system *sys) { return (sys->flags & PP_SYS_F_PORTS) || pp_pico8_native(sys); }
 static const char *home_hints(const char *hints);
 static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? START_TEXT_MENU_HINTS : START_HINTS); }
-/* The game list's footer; the Ports list's, without Y (a port has no state to start without). */
+/* The game list's footer; without Y (no_states), Ports' and native PICO-8's (pico8.h): no state to start without. */
 #define LIST_HINTS N_("A Play    Y Restart    L/R Page    L2/R2 Letter")
 #define PORTS_LIST_HINTS N_("A Play    L/R Page    L2/R2 Letter")
 
@@ -304,7 +311,7 @@ static int layout_check(char *why, size_t whylen)
 	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3, TXT_NO_GAMES_CARD,
 	                                    N_("This folder is empty"), N_("Failed to open folder"), N_("Reading... %u"),
 	                                    N_("Restarting..."), N_("Powering off..."), N_("Starting"), N_("Resuming"),
-	                                    N_("Installing PortMaster...") };
+	                                    N_("Installing PortMaster..."), N_("Installing PICO-8...") };
 	PP_LAYOUT_RULE(line_fits(TXT_CANNOT_READ, LAY.w - 2 * TEXT_X) && line_fits("Check the card on a computer.", LAY.w - 2 * TEXT_X),
 	               "a message does not fit");
 	for (size_t i = 0; i < sizeof msgs / sizeof msgs[0]; i++) {
@@ -393,7 +400,7 @@ static int settings_check(char *why, size_t whylen)
 {
 	static const char *const rows[] = { "Wi-Fi", "SSH", N_("Set time automatically"), N_("Files"), N_("File transfer"),
 	                                    N_("Open RetroArch"), N_("Reset RetroArch"), N_("Input test"), N_("About"),
-	                                    N_("Install PortMaster"), N_("Reset to defaults"), "Tailscale", "Syncthing", N_("Update"),
+	                                    N_("Install PortMaster"), N_("Install PICO-8"), N_("Reset to defaults"), "Tailscale", "Syncthing", N_("Update"),
 	                                    "RetroAchievements", TXT_CARD };
 	int label_cols = (SET_VALUE_X - TEXT_X) / BODY_CW;
 	for (int i = 0; i < SET_COUNT; i++)
@@ -502,7 +509,8 @@ static int settings_check(char *why, size_t whylen)
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
 	/* These in the smaller font where they need it (draw_settings), rather than all of Settings a step smaller. */
-	static const char *const what[] = { HINT_RECENT, HINT_ONE_SYSTEM, HINT_VIDEO, HINT_NEEDS_VIDEO, HINT_CARD, HINT_TAP_TO_POWER };
+	static const char *const what[] = { HINT_RECENT, HINT_ONE_SYSTEM, HINT_VIDEO, HINT_NEEDS_VIDEO, HINT_CARD, HINT_TAP_TO_POWER,
+	                                    HINT_PICO8 };
 	for (size_t i = 0; i < sizeof what / sizeof what[0]; i++)
 		PP_LAYOUT_RULE(line_fits(pp_tr(what[i]), (FOOT_COLS - HINT_COLS) * BODY_CW), "Settings: a hint does not fit its line");
 	/* the address alone where the full hint does not fit (Large text) */
@@ -613,7 +621,7 @@ static int layout_check_language(const char *lang)
 		description_check, layout_check, choices_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check,
 		pp_bsc_layout_check, picker_check, focuspick_check, pp_nsc_layout_check, pp_ssc_layout_check,
-		pp_csc_layout_check,
+		pp_csc_layout_check, pp_p8s_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
 	struct pp_layout keep_layout = pp_layout;
@@ -785,7 +793,7 @@ static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
 	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
 	  ROW_HK(PP_HK_QUIT), ROW_HK(PP_HK_SWITCH), ROW_HK(PP_HK_DPAD), ROW_HK_RESET, ROW_END },
-	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_CHEEVOS, ROW_PORTMASTER, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
+	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_CHEEVOS, ROW_PORTMASTER, ROW_PICO8, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
 	{ SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_TAP_TO_POWER, ROW_END },
 	{ SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_LANGUAGE, ROW_END },
 };
@@ -799,7 +807,8 @@ _Static_assert(PP_HK_COUNT + 2 <= ROWS_MAX, "the Hotkeys tab's rows and its ROW_
  * has the setting (power_hold.h). Resume game and the RetroArch rows: with games; PSP emulator: with standalone PPSSPP (psp_sa.h); Show preview video and its audio: with box art and
  * clips; Files: where the file rules hold. Install PortMaster: with
  * Ports (ports.h) and Wi-Fi (it downloads; without Wi-Fi PortMaster is copied from a computer) while
- * Roms/ports/PortMaster.sh is missing (looked at when Settings opens). The rest: everywhere. */
+ * Roms/ports/PortMaster.sh is missing (looked at when Settings opens). Install PICO-8: likewise, without Wi-Fi (pico8.h).
+ * The rest: everywhere. */
 static int flip_offered(void);
 static int row_shown(int kind)
 {
@@ -836,6 +845,8 @@ static int row_shown(int kind)
 		return ui.card_row;
 	case ROW_PORTMASTER:
 		return pp_wifi_available() && pp_portmaster_missing() == 1;
+	case ROW_PICO8:
+		return pp_pico8_offered();
 	default:
 		if (kind >= ROW_HK(0) && kind <= ROW_HK_RESET) return ui.hk_ok; /* RetroArch's root settings read */
 		return 1;
@@ -901,7 +912,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_LIST, "game-list" },
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
 		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" }, { ROW_CHEEVOS, "retroachievements" },
-		{ ROW_PORTMASTER, "portmaster" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
+		{ ROW_PORTMASTER, "portmaster" }, { ROW_PICO8, "pico8" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { SET_UPDATE_CHANNEL, "update-channel" }, { ROW_UPDATE, "update" },
 		{ ROW_ABOUT, "about" }, { ROW_CARD, "sd-card-2" }, { ROW_PAGE(PAGE_POWER), "power" }, { ROW_PAGE(PAGE_TIME), "time" },
 		{ ROW_HK(PP_HK_HOTKEY), "hk-hotkey" }, { ROW_HK(PP_HK_FF_HOLD), "hk-ff-hold" }, { ROW_HK(PP_HK_FF_TOGGLE), "hk-ff-toggle" },
@@ -978,6 +989,7 @@ static void open_settings(void)
 	if (ui.time_auto < 0 && pp_time_auto_available()) ui.time_auto = pp_time_auto_read();
 	if (ui.ssh < 0 && pp_ssh_available()) ui.ssh = pp_ssh_read();
 	pp_portmaster_check(); /* one stat on GAMES: the Install PortMaster row */
+	pp_pico8_check();      /* two more: the Install PICO-8 row */
 	pp_scr_check(); /* once a boot: the Scraper row (its program asked whether it has a key) */
 	pp_tdir_list(); /* the community themes on the card: Theme's values (themes_dir.h) */
 	pp_bt_row_poll(pp_now_ms(), 1); /* the row's value now (tmpfs), then every PP_BT_ROW_POLL_MS while it shows */
@@ -993,7 +1005,7 @@ static int settings_choosing(void);
 /* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
 static int settings_on_show(void)
 {
-	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_csc_active() || settings_choosing()) return 0;
+	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_csc_active() || pp_p8s_active() || settings_choosing()) return 0;
 	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_usc_active() &&
 	       !pp_itest_active();
 }
@@ -1134,7 +1146,7 @@ static void view_cursor(int **sel, int **top)
 static const char *view_name(int i, size_t *shown, int *is_dir)
 {
 	if (ui.depth == 0) {
-		const char *t = i < pp_startup.n_systems ? pp_startup.systems[i]->sys->title : T("Settings");
+		const char *t = i < pp_startup.n_systems ? pp_system_title(pp_startup.systems[i]->sys) : T("Settings");
 		*shown = strlen(t);
 		*is_dir = 0;
 		return t;
@@ -1209,6 +1221,7 @@ static void open_dir(struct pp_dir *d)
 		g_open.t0 = pp_now_ms();
 	}
 	ui.stack[ui.depth++] = d;
+	if (!strcmp(d->sys->key, "PICO8")) pp_pico8_check(); /* two access on the card: whether its games run in PICO-8 */
 	if (atomic_load(&d->state) != DIR_READY) pp_worker_request(d);
 }
 
@@ -1673,7 +1686,7 @@ static enum pp_action focuspick_key(enum pp_btn b, enum pp_setting_id *changed)
 	return ACT_SETTING;
 }
 
-static const char *focuspick_name(int i) { return i ? pp_systems[i - 1].title : T("Off"); }
+static const char *focuspick_name(int i) { return i ? pp_system_title(&pp_systems[i - 1]) : T("Off"); }
 
 static void draw_focuspick(void)
 {
@@ -2154,6 +2167,7 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (pp_csc_key(b, ui.repeating, pp_now_ms()) == CSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
 		return ACT_NONE;
 	}
+	if (pp_p8s_active()) return pp_p8s_key(b, ui.repeating) == P8S_INSTALL ? ACT_P8_INSTALL : ACT_NONE;
 	if (pp_usc_active()) { /* Update: every key but Power and F+Start; none while it installs */
 		pp_usc_key(b, &ui.bat, pp_now_ms());
 		return ACT_NONE;
@@ -2260,6 +2274,14 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 			return ACT_NONE;
 		}
 		return ACT_PM_INSTALL;
+	}
+	if (kind == ROW_PICO8) {
+		if (b != B_A) return ACT_NONE;
+		if (!games_ready())
+			pp_ui_banner(T("Card not ready"));
+		else
+			pp_p8s_open();
+		return ACT_NONE;
 	}
 	if (kind == ROW_UPDATE) {
 		if (b == B_A) pp_usc_open(pp_now_ms(), ui.set && ui.set->update_channel == PP_UPDATE_BETA);
@@ -2439,8 +2461,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		break;
 	case B_A:
 	case B_Y: {
-		/* Y: only on a game in a list (a folder, the systems page, the Ports list: nothing). */
-		if (view_count() <= 0 || (b == B_Y && (ui.depth == 0 || (ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS))))
+		/* Y: only on a game in a list (a folder, the systems page, the Ports and native PICO-8 lists: nothing). */
+		if (view_count() <= 0 || (b == B_Y && (ui.depth == 0 || no_states(ui.stack[ui.depth - 1]->sys))))
 			break;
 		int *sel, *top;
 		view_cursor(&sel, &top);
@@ -2770,7 +2792,7 @@ static int artbook_items(struct cr_item *it, char counts[][24])
 	int n = 0;
 	for (int i = 0; i < pp_startup.n_systems && n < PP_MAX_SYSTEMS; i++, n++) {
 		struct pp_dir *d = pp_startup.systems[i];
-		it[n].title = d->sys->title;
+		it[n].title = pp_system_title(d->sys);
 		it[n].key = d->sys->key;
 		it[n].count = NULL;
 		/* "1 game", "42 games": the games the list shows here and in the folders under it, not the
@@ -3521,7 +3543,7 @@ static void draw_shelf(void)
 	oz_shelf_before(&v, d, g_plan.d == d);
 	shelf_draw(&v);
 	oz_shelf_after(&v, d, shelf_plan_ok(d)); /* its covers read first, its test-boot lines */
-	draw_footer(ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS) : pp_tr(LIST_HINTS));
+	draw_footer(no_states(ui.stack[ui.depth - 1]->sys) ? pp_tr(PORTS_LIST_HINTS) : pp_tr(LIST_HINTS));
 }
 
 /* Keys in the Shelf: the list's on the other axis (Left/Right one game, round the ends on a press; Up/Down and
@@ -3890,9 +3912,9 @@ static void draw_list(void)
 		pp_log_event("list_open", "items=%d ms=%llu path=%s", n, (unsigned long long)(pp_now_ms() - g_open.t0), g_open.d->path);
 		g_open.d = NULL;
 	}
-	draw_footer(ui.depth == 0                                              ? home_hints(HOME_HINTS)
-	            : ui.stack[ui.depth - 1]->sys->flags & PP_SYS_F_PORTS ? pp_tr(PORTS_LIST_HINTS)
-	                                                                  : pp_tr(LIST_HINTS));
+	draw_footer(ui.depth == 0                                 ? home_hints(HOME_HINTS)
+	            : no_states(ui.stack[ui.depth - 1]->sys) ? pp_tr(PORTS_LIST_HINTS)
+	                                                     : pp_tr(LIST_HINTS));
 	if (ui.depth > 0 && n > 0) { /* the selected game's name and place, where the theme placed them */
 		size_t shown;
 		int is_dir;
@@ -4109,6 +4131,12 @@ static void draw_settings(void)
 		draw_footer(pp_csc_hints());
 		return;
 	}
+	if (pp_p8s_active()) {
+		draw_title(pp_p8s_title());
+		pp_p8s_draw();
+		draw_footer(pp_p8s_hints());
+		return;
+	}
 	if (pp_itest_active()) {
 		draw_title(T("Input test"));
 		pp_itest_draw();
@@ -4120,7 +4148,7 @@ static void draw_settings(void)
 		draw_tab_bar();
 	} else draw_title(pp_tr(g_tab_names[ui.set_tab]));
 	/* The selected row shown, also after the text size changed how many rows show. */
-	if (SET_SEL >= nrows) SET_SEL = nrows > 0 ? nrows - 1 : 0; /* a row gone since (Install PortMaster) */
+	if (SET_SEL >= nrows) SET_SEL = nrows > 0 ? nrows - 1 : 0; /* a row gone since (Install PortMaster, Install PICO-8) */
 	if (SET_SEL >= SET_TOP + SET_VISIBLE) SET_TOP = SET_SEL - SET_VISIBLE + 1;
 	if (SET_TOP > nrows - SET_VISIBLE) SET_TOP = nrows - SET_VISIBLE > 0 ? nrows - SET_VISIBLE : 0;
 	if (SET_TOP > SET_SEL) SET_TOP = SET_SEL;
@@ -4166,7 +4194,7 @@ static void draw_settings(void)
 			                  : i == ROW_CHEEVOS ? "RetroAchievements"
 			                  : i == ROW_RA_MENU ? T("Open RetroArch")
 			                  : i == ROW_RA_RESET ? T("Reset RetroArch") : i == ROW_INPUT_TEST ? T("Input test")
-			                  : i == ROW_PORTMASTER ? T("Install PortMaster") : i == ROW_UPDATE ? T("Update")
+			                  : i == ROW_PORTMASTER ? T("Install PortMaster") : i == ROW_PICO8 ? T("Install PICO-8") : i == ROW_UPDATE ? T("Update")
 			                  : T("About");
 			pp_text(&pp_font_body, TEXT_X, y + LAY.set.text_y, label, col);
 			continue;
@@ -4239,7 +4267,7 @@ static void draw_settings(void)
 	const char *hint = kind == SET_THEME ? theme_hint() : kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
 	                 : kind == ROW_SCRAPER ? T("Data: ScreenScraper.fr") : kind == ROW_CARD ? pp_tr(HINT_CARD)
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : what ? pp_tr(what)
-	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi")
+	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi") : kind == ROW_PICO8 ? pp_tr(HINT_PICO8)
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
 	                 : kind > ROW_HK(PP_HK_HOTKEY) && kind < ROW_HK_RESET && hk_hint[0] ? hk_hint
 	                 : net_hint[0] ? net_hint : NULL;
@@ -4258,7 +4286,7 @@ static void draw_settings(void)
 		            ROLE.text_dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
-	                        row_page(kind) || kind == ROW_INPUT_TEST || kind == ROW_SCRAPER || kind == ROW_CHEEVOS
+	                        row_page(kind) || kind == ROW_INPUT_TEST || kind == ROW_SCRAPER || kind == ROW_CHEEVOS || kind == ROW_PICO8
 	                        || kind == ROW_BT || kind == ROW_TAILSCALE || kind == ROW_SYNCTHING
 	                        ? T("A Open    B Back") : kind == ROW_RA_RESET ? T("A Reset    B Back")
 	            : kind == ROW_PORTMASTER ? T("A Install    B Back")
@@ -4773,7 +4801,7 @@ static void draw_screen(void)
 		const int floor = ui.depth == focus_floor(); /* the focused system's list: no B */
 		const char *leaf = strrchr(d->path, '/');
 		leaf = leaf ? leaf + 1 : d->path;
-		snprintf(title, sizeof title, "%s", ui.depth == 1 ? d->sys->title : leaf);
+		snprintf(title, sizeof title, "%s", ui.depth == 1 ? pp_system_title(d->sys) : leaf);
 		draw_title(title);
 		switch (atomic_load(&d->state)) {
 		case DIR_READY:
@@ -5094,7 +5122,7 @@ static unsigned long long sig_mix(unsigned long long h, long long v)
 unsigned long long pp_ui_nav_sig(void)
 {
 	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_usc_active() || pp_nsc_active() ||
-	    pp_ssc_active() || pp_csc_active() || pp_itest_active() || pp_sw_active())
+	    pp_ssc_active() || pp_csc_active() || pp_p8s_active() || pp_itest_active() || pp_sw_active())
 		return 0;
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
@@ -5119,6 +5147,7 @@ unsigned long long pp_ui_move_sig(void)
 	else if (pp_usc_active()) { v[0] = 7; n = 1 + pp_usc_nav(v + 1); }
 	else if (pp_ssc_active()) { v[0] = 8; n = 1 + pp_ssc_nav(v + 1); }
 	else if (pp_csc_active()) { v[0] = 9; n = 1 + pp_csc_nav(v + 1); }
+	else if (pp_p8s_active()) { v[0] = 10; n = 1; }
 	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
 	unsigned long long h = 1469598103934665603ull;
 	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);
@@ -5308,6 +5337,7 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp
 	snprintf(a, sizeof a, "%s/%s", root, rel_a);
 	snprintf(b, sizeof b, "%s/%s", root, rel_b && *rel_b ? rel_b : rel_a);
 	free_old();
+	pp_pico8_check(); /* installed or removed: its name on the screens */
 	pp_saver_forget(); /* its clips' folders are renewed below */
 	/* Every folder the change is in or under: listed again when next shown. */
 	for (struct pp_dir **p = &ui.known; *p; p = &(*p)->next_known) {

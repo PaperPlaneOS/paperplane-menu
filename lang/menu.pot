@@ -111,6 +111,10 @@ msgid "Install stopped"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
+msgid "Installing PICO-8..."
+msgstr ""
+
+#: src/core/main.c src/core/ui.c
 #, c-format
 msgid "%s connected"
 msgstr ""
@@ -635,6 +639,10 @@ msgid "2nd SD card"
 msgstr ""
 
 #: src/core/ui.c
+msgid "Needs your own copy of PICO-8"
+msgstr ""
+
+#: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."
 msgstr ""
 
@@ -775,7 +783,7 @@ msgstr ""
 msgid "Hold B  Back"
 msgstr ""
 
-#: src/core/ui.c src/features/update_screen.c
+#: src/core/ui.c src/features/pico8_screen.c src/features/update_screen.c
 msgid "A Install    B Back"
 msgstr ""
 
@@ -937,6 +945,10 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "Install PortMaster"
+msgstr ""
+
+#: src/core/ui.c src/features/pico8_screen.c
+msgid "Install PICO-8"
 msgstr ""
 
 #: src/core/ui.c
@@ -2016,6 +2028,42 @@ msgstr ""
 msgid "Sync now"
 msgstr ""
 
+#: src/features/pico8.c
+msgid "PICO-8 installed"
+msgstr ""
+
+#: src/features/pico8.c
+msgid "Install failed (No zip file)"
+msgstr ""
+
+#: src/features/pico8.c
+msgid "Install failed (Wrong zip file)"
+msgstr ""
+
+#: src/features/pico8.c src/features/ports.c
+msgid "Install failed (No space)"
+msgstr ""
+
+#: src/features/pico8.c src/features/ports.c
+msgid "Install failed"
+msgstr ""
+
+#: src/features/pico8_screen.c
+msgid "Download the Raspberry Pi version of PICO-8"
+msgstr ""
+
+#: src/features/pico8_screen.c
+msgid "Copy the zip file to Roms/pico8"
+msgstr ""
+
+#: src/features/pico8_screen.c
+msgid "Press A to install"
+msgstr ""
+
+#: src/features/pico8_screen.c
+msgid "Zip file not found"
+msgstr ""
+
 #: src/features/ports.c
 msgid "PortMaster installed"
 msgstr ""
@@ -2026,14 +2074,6 @@ msgstr ""
 
 #: src/features/ports.c
 msgid "Install failed (Download)"
-msgstr ""
-
-#: src/features/ports.c
-msgid "Install failed (No space)"
-msgstr ""
-
-#: src/features/ports.c
-msgid "Install failed"
 msgstr ""
 
 #: src/features/scraper_screen.c

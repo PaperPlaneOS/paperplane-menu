@@ -128,11 +128,12 @@ def core_presets(cores):
 # tools/build_busybox_h700.sh reads that folder whole for its start-up test): start.sh (one for every chip:
 # PaperPlane's frontend slot, no library path; the RK3326's /bin/busybox-boot is the builder's link to the full
 # BusyBox), the Ports' RetroArch wrapper at /usr/bin/retroarch and its settings, the PortMaster installer, the ports'
-# ln (first on a port's PATH: src/features/ports.c PORTS_PATH) and the launcher of standalone PPSSPP
-# (src/features/psp_sa.h).
+# ln (first on a port's PATH: src/features/ports.c PORTS_PATH), the launcher of standalone PPSSPP
+# (src/features/psp_sa.h) and the PICO-8 installer (src/features/pico8.h).
 SHARED_DIR = os.path.join("frontend", "shared", "overlay")
 SHARED = ["frontend/paperplane/start.sh", "frontend/paperplane/pm-install.py", "frontend/paperplane/retroarch-ports.cfg",
-          "usr/bin/retroarch", "frontend/paperplane/ports-bin/ln", "frontend/paperplane/run-ppsspp.sh"]
+          "usr/bin/retroarch", "frontend/paperplane/ports-bin/ln", "frontend/paperplane/run-ppsspp.sh",
+          "frontend/paperplane/pico8-install.py"]
 
 CHIPS = {
     "rk3326": {

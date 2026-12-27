@@ -48,6 +48,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Clock, time zone, language | Settings > General > Time & language |
 | Bluetooth controllers and HDMI output | Allwinner H700 devices |
 | Ports (PortMaster) | Every device |
+| PICO-8 (Native version instead of Fake-08) | Settings > Apps > Install PICO-8 |
 
 ## Technical overview
 

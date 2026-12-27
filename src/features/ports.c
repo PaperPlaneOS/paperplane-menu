@@ -60,7 +60,7 @@ static const char *pad_file(void)
 static const char *dev_dir(void) { return pp_env("PP_PORTS_DEV", "/dev"); }
 static const char *busybox(void) { return pp_env("PP_PORTS_BUSYBOX", "/bin/busybox"); }
 static const char *bash(void) { return pp_env("PP_PORTS_BASH", "/bin/bash"); }
-static const char *python(void) { return pp_env("PP_PORTS_PYTHON", "/usr/bin/python3"); }
+const char *pp_ports_python(void) { return pp_env("PP_PORTS_PYTHON", "/usr/bin/python3"); }
 static const char *installer(void) { return pp_env("PP_PORTS_INSTALLER", "/frontend/paperplane/pm-install.py"); }
 
 static int g_prepared;
@@ -795,19 +795,12 @@ void pp_ports_pm_size_log(pid_t group, const char *why)
 	else pp_log_event("port_pm_size", "size=- procs=%d why=%s%s", procs, why, d ? "" : " proc=none");
 }
 
-pid_t pp_ports_spawn(const char *script, char **env)
+/* prog with argv in dir (a relative prog is found there), in its own process group, with env and the hint that hides
+ * the device's buttons while one of the n_pads controllers is connected; stdin /dev/null, stdout and stderr into
+ * log_fd, which it closes. */
+static pid_t spawn(const char *dir, const char *prog, char *const argv[], char **env, const struct port_pad *pads, int n_pads,
+                   int log_fd)
 {
-	char dir[4096];
-	snprintf(dir, sizeof dir, "%s", script);
-	char *slash = strrchr(dir, '/');
-	if (slash && slash != dir) *slash = 0;
-	const char *sh = bash();
-	struct port_pad pads[PORTS_PADS_MAX];
-	pad_load();
-	int n_pads = connected_pads(pads, PORTS_PADS_MAX);
-	ports_controls(pads, n_pads);
-	ports_libgl_file();
-	tv_hide_prepare(); /* on the TV: the port sees only the panel in /sys (ports.h) */
 	int hide_pipe[2] = { -1, -1 };
 	if (g_hide.on && pipe(hide_pipe) == 0) {
 		fcntl(hide_pipe[0], F_SETFD, FD_CLOEXEC);
@@ -837,7 +830,6 @@ pid_t pp_ports_spawn(const char *script, char **env)
 		}
 		pp_log_event("port_players", "pads=%d builtin_hidden=%d same_ids=%d", n_pads, own_env != NULL, same);
 	}
-	int log_fd = open_port_log(script, ".txt");
 	sigset_t old_mask;
 	pid_t pid = pp_fork_game(&old_mask);
 	if (pid == 0) {
@@ -860,9 +852,8 @@ pid_t pp_ports_spawn(const char *script, char **env)
 			}
 		}
 		if (chdir(dir) < 0) _exit(126);
-		char *argv[] = { (char *)"bash", (char *)script, NULL };
 		pp_child_signals(&old_mask);
-		execve(sh, argv, env);
+		execve(prog, argv, env);
 		_exit(127);
 	}
 	if (pid > 0) setpgid(pid, pid); /* either side may run first */
@@ -876,6 +867,31 @@ pid_t pp_ports_spawn(const char *script, char **env)
 	return pid;
 }
 
+pid_t pp_ports_spawn(const char *script, char **env)
+{
+	char dir[4096];
+	snprintf(dir, sizeof dir, "%s", script);
+	char *slash = strrchr(dir, '/');
+	if (slash && slash != dir) *slash = 0;
+	struct port_pad pads[PORTS_PADS_MAX];
+	pad_load();
+	int n_pads = connected_pads(pads, PORTS_PADS_MAX);
+	ports_controls(pads, n_pads);
+	ports_libgl_file();
+	tv_hide_prepare(); /* on the TV: the port sees only the panel in /sys (ports.h) */
+	char *argv[] = { (char *)"bash", (char *)script, NULL };
+	return spawn(dir, bash(), argv, env, pads, n_pads, open_port_log(script, ".txt"));
+}
+
+pid_t pp_ports_spawn_program(const char *dir, char *const argv[], char **env, const char *log)
+{
+	struct port_pad pads[PORTS_PADS_MAX];
+	pad_load();
+	int n_pads = connected_pads(pads, PORTS_PADS_MAX);
+	g_hide.on = 0; /* only PortMaster reads the display's size in /sys */
+	return spawn(dir, argv[0], argv, env, pads, n_pads, open_log(log));
+}
+
 void pp_ports_mounts_before(void) { pp_port_mounts_before(pp_games_root()); }
 void pp_ports_mounts_after(pid_t group) { pp_port_mounts_after(pp_games_root(), group); }
 void pp_ports_mounts_exit(void) { pp_games_mounts_exit(pp_games_root()); }
@@ -886,7 +902,7 @@ void pp_portmaster_check(void)
 {
 	if (atomic_load(&pp_startup.card) != CARD_READY) return;
 	/* An image whose base has the Ports userland (Python) and this frontend's installer; else no row. */
-	if (atomic_load(&pp_roms_is_top) || access(python(), X_OK) != 0 || access(installer(), R_OK) != 0) {
+	if (atomic_load(&pp_roms_is_top) || access(pp_ports_python(), X_OK) != 0 || access(installer(), R_OK) != 0) {
 		g_pm_missing = 0;
 		return;
 	}
@@ -895,11 +911,9 @@ void pp_portmaster_check(void)
 	g_pm_missing = access(path, F_OK) != 0;
 }
 
-pid_t pp_portmaster_install_start(void)
+pid_t pp_ports_installer_start(const char *script, const char *arg, const char *log)
 {
-	char ports[600];
-	snprintf(ports, sizeof ports, "%s/Roms/ports", pp_games_root());
-	int log_fd = open_log("portmaster-install.txt");
+	int log_fd = open_log(log);
 	posix_spawn_file_actions_t fa;
 	posix_spawn_file_actions_init(&fa);
 	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
@@ -915,17 +929,24 @@ pid_t pp_portmaster_install_start(void)
 	posix_spawnattr_setsigdefault(&at, &def);
 	posix_spawnattr_setpgroup(&at, 0);
 	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
-	char *argv[] = { (char *)python(), (char *)"-I", (char *)installer(), ports, NULL };
+	char *argv[] = { (char *)pp_ports_python(), (char *)"-I", (char *)script, (char *)arg, NULL };
 	pid_t pid;
 	int err = posix_spawn(&pid, argv[0], &fa, &at, argv, environ);
 	posix_spawnattr_destroy(&at);
 	posix_spawn_file_actions_destroy(&fa);
 	if (log_fd >= 0) close(log_fd);
 	if (err) {
-		pp_log_event("portmaster_install", "spawn=%s", strerror(err));
+		pp_log_event("installer", "log=%s spawn=%s", log, strerror(err));
 		return -1;
 	}
 	return pid;
+}
+
+pid_t pp_portmaster_install_start(void)
+{
+	char ports[600];
+	snprintf(ports, sizeof ports, "%s/Roms/ports", pp_games_root());
+	return pp_ports_installer_start(installer(), ports, "portmaster-install.txt");
 }
 
 const char *pp_portmaster_install_text(int rc)

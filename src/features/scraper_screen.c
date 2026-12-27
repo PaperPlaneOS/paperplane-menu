@@ -644,7 +644,7 @@ static void draw_regions(void)
 static const char *system_title(const char *folder)
 {
 	for (int i = 0; i < pp_system_count; i++)
-		if (!strcasecmp(pp_systems[i].key, folder)) return pp_systems[i].title;
+		if (!strcasecmp(pp_systems[i].key, folder)) return pp_system_title(&pp_systems[i]);
 	return "";
 }
 

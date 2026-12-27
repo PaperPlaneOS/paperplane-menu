@@ -99,12 +99,14 @@ int pp_name_cmp(const char *a, const char *b)
 	}
 }
 
-int pp_exts_sets(const char *const *exts)
+static int exts_have(const char *const *exts, const char *what)
 {
 	for (; exts && *exts; exts++)
-		if (!strcmp(*exts, PP_EXT_SETS)) return 1;
+		if (!strcmp(*exts, what)) return 1;
 	return 0;
 }
+
+int pp_exts_sets(const char *const *exts) { return exts_have(exts, PP_EXT_SETS); }
 
 /* qsort takes no context argument, and qsort_r is not in every libc the menu is built with. */
 static _Thread_local const char *t_pool;
@@ -112,6 +114,7 @@ static _Thread_local const char *t_pool;
 static int item_cmp(const void *pa, const void *pb)
 {
 	const struct pp_item *a = pa, *b = pb;
+	if (a->first != b->first) return a->first ? -1 : 1;
 	if (a->is_dir != b->is_dir) return a->is_dir ? -1 : 1;
 	if (a->place != b->place) return a->place < b->place ? -1 : 1;
 	int c = a->name == a->off && b->name == b->off ? 0 : pp_name_cmp(t_pool + a->name, t_pool + b->name);
@@ -179,7 +182,7 @@ static int add_dir(struct growing *g, const char *path, int src, const char *con
 	if (!d) return -1;
 	struct dirent *e;
 	int ports = exts && exts[0] && !strcmp(exts[0], PP_EXT_NO_DIRS);
-	int sets = pp_exts_sets(exts) && pp_set_names();
+	int sets = pp_exts_sets(exts) && pp_set_names(), splore = exts_have(exts, PP_EXT_SPLORE);
 	while ((e = readdir(d))) {
 		if ((++g->seen & 0xFF) == 0 && pause_check) pause_check();
 		int is_dir = entry_is_dir(d, e);
@@ -213,7 +216,8 @@ static int add_dir(struct growing *g, const char *path, int src, const char *con
 		it->off = it->name = (uint32_t)g->pool_used;
 		it->is_dir = (uint32_t)is_dir;
 		it->src = (uint32_t)src & 15u;
-		it->stem = (uint32_t)stem & 0x3FFFFFFu;
+		it->first = splore && !is_dir && !strcasecmp(e->d_name, PP_SPLORE_FILE);
+		it->stem = (uint32_t)stem & 0x1FFFFFFu;
 		it->shown = (uint32_t)stem;
 		it->place = place;
 		it->set = name != NULL;

@@ -113,6 +113,10 @@ msgid "Install stopped"
 msgstr "Instalação interrompida"
 
 #: src/core/main.c src/core/ui.c
+msgid "Installing PICO-8..."
+msgstr "Instalando PICO-8..."
+
+#: src/core/main.c src/core/ui.c
 #, c-format
 msgid "%s connected"
 msgstr "%s conectado"
@@ -636,6 +640,10 @@ msgstr "Toca o vídeo ao escolher um jogo"
 msgid "Turns on with a short press"
 msgstr "Liga com um toque curto"
 
+#: src/core/ui.c
+msgid "Needs your own copy of PICO-8"
+msgstr "Requer sua própria cópia do PICO-8"
+
 #: src/core/ui.c src/features/files_screen.c src/features/scraper_screen.c
 msgid "A Select    B Back"
 msgstr "A Escolher    B Voltar"
@@ -946,6 +954,10 @@ msgstr "Redefinir RetroArch"
 #: src/core/ui.c
 msgid "Install PortMaster"
 msgstr "Instalar PortMaster"
+
+#: src/core/ui.c src/features/pico8_screen.c
+msgid "Install PICO-8"
+msgstr "Instalar PICO-8"
 
 #: src/core/ui.c
 msgid "Reset to defaults"
@@ -1943,6 +1955,18 @@ msgstr "Esquecer %s?"
 msgid "Sync now"
 msgstr "Sincronizar agora"
 
+#: src/features/pico8.c
+msgid "PICO-8 installed"
+msgstr "PICO-8 instalado"
+
+#: src/features/pico8.c
+msgid "Install failed (No zip file)"
+msgstr "Falha ao instalar (Sem arquivo zip)"
+
+#: src/features/pico8.c
+msgid "Install failed (Wrong zip file)"
+msgstr "Falha ao instalar (Zip incorreto)"
+
 #: src/features/ports.c
 msgid "PortMaster installed"
 msgstr "PortMaster instalado"
@@ -1962,6 +1986,22 @@ msgstr "Falha ao instalar (Sem espaço)"
 #: src/features/ports.c
 msgid "Install failed"
 msgstr "Falha ao instalar"
+
+#: src/features/pico8_screen.c
+msgid "Download the Raspberry Pi version of PICO-8"
+msgstr "Baixe a versão do PICO-8 para Raspberry Pi"
+
+#: src/features/pico8_screen.c
+msgid "Copy the zip file to Roms/pico8"
+msgstr "Copie o arquivo zip para Roms/pico8"
+
+#: src/features/pico8_screen.c
+msgid "Press A to install"
+msgstr "Pressione A para instalar"
+
+#: src/features/pico8_screen.c
+msgid "Zip file not found"
+msgstr "Arquivo zip não encontrado"
 
 #: src/core/settings.c src/features/switcher.h
 msgid "Recent games"

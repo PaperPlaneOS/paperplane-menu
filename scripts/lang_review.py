@@ -28,7 +28,8 @@ WHERE = {
     "src/features/xfer_screen.c": "File transfer", "src/features/keyboard.c": "Keyboard", "src/features/wifi_screen.c": "Wi-Fi",
     "src/features/bt.c": "Settings > Network (Bluetooth row)", "src/features/bt_screen.c": "Bluetooth", "src/features/netapps_screen.c": "Tailscale / Syncthing",
     "src/features/update_screen.c": "Update", "src/features/hotkeys.c": "Settings > Hotkeys",
-    "src/features/ports.c": "Settings > Install PortMaster", "src/features/input_test.c": "Input test",
+    "src/features/ports.c": "Settings > Install PortMaster", "src/features/pico8.c": "Settings > Install PICO-8",
+    "src/features/pico8_screen.c": "Settings > Install PICO-8", "src/features/input_test.c": "Input test",
     "src/features/switcher.c": "Recent games", "src/features/switcher.h": "Recent games", "src/features/grid.c": "Home (grid)",
     "src/features/carousel.c": "Home (Art Book Next)", "src/features/theme.c": "Settings > Accent colour, Background",
 }
