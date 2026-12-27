@@ -5,17 +5,21 @@
 #include "unit.h"
 
 static void put16(unsigned char *b, unsigned v) { b[0] = v & 255; b[1] = v >> 8 & 255; }
+static void put32(unsigned char *b, unsigned v) { put16(b, v & 0xFFFF); put16(b + 2, v >> 16); }
 
 /* What a partition's first sector says: exFAT and FAT with their serial and "not unmounted cleanly"; a partition
- * table, ext4 and an empty sector are none of ours. */
+ * table and an empty sector are none of ours. The ext4 superblock has its own reader. */
 void test_gamescard_volume(void)
 {
 	unsigned char s[512] = { 0 };
+	unsigned char sb[1024] = { 0 };
 	struct pp_gc_volume v;
 	pp_gc_volume_read(s, &v);
 	CHECK_EQ(v.fs, GC_FS_OTHER);
 	put16(s + 510, 0xAA55);
 	pp_gc_volume_read(s, &v); /* a partition table: no volume fields */
+	CHECK_EQ(v.fs, GC_FS_OTHER);
+	pp_gc_ext4_read(sb, &v);
 	CHECK_EQ(v.fs, GC_FS_OTHER);
 
 	memcpy(s + 3, "EXFAT   ", 8);
@@ -53,6 +57,34 @@ void test_gamescard_volume(void)
 	CHECK_EQ(v.serial, 0xCAFE); CHECK_EQ(v.dirty, 0);
 	s[13] = 3; /* no cluster size */
 	pp_gc_volume_read(s, &v);
+	CHECK_EQ(v.fs, GC_FS_OTHER);
+
+	/* ext4: magic 0xEF53, 4 KiB blocks, 64-bit block count, UUID's first word as serial, state and recover bit. */
+	put16(sb + 56, 0xEF53);
+	put32(sb + 24, 2);
+	put32(sb + 4, 0x40000); /* 262144 blocks = 1 GiB */
+	put32(sb + 104, 0x89ABCDEF);
+	put16(sb + 58, 1); /* EXT4_VALID_FS */
+	pp_gc_ext4_read(sb, &v);
+	CHECK_EQ(v.fs, GC_FS_EXT4); CHECK_EQ(v.serial, 0x89ABCDEF); CHECK_EQ(v.dirty, 0);
+	CHECK_EQ(v.bytes >> 20, 1024);
+	put16(sb + 58, 0);
+	pp_gc_ext4_read(sb, &v);
+	CHECK_EQ(v.dirty, 1);
+	put16(sb + 58, 3); /* valid, but errors detected */
+	pp_gc_ext4_read(sb, &v);
+	CHECK_EQ(v.dirty, 1);
+	put16(sb + 58, 1);
+	put32(sb + 96, 0x80 | 4); /* 64-bit and the journal needs recovery */
+	put32(sb + 336, 1);
+	pp_gc_ext4_read(sb, &v);
+	CHECK_EQ(v.dirty, 1);
+	CHECK_EQ(v.bytes, ((1ULL << 32) | 0x40000) * 4096);
+	put32(sb + 96, 0x80);
+	pp_gc_ext4_read(sb, &v);
+	CHECK_EQ(v.dirty, 0);
+	put32(sb + 24, 7); /* not an ext4 block size */
+	pp_gc_ext4_read(sb, &v);
 	CHECK_EQ(v.fs, GC_FS_OTHER);
 }
 

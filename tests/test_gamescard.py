@@ -58,6 +58,20 @@ def sector(serial=SERIAL, size=32 * GB, fs="exfat", dirty=False):
     return bytes(s)
 
 
+def ext4_super(serial=SERIAL, size=32 * GB, dirty=False):
+    """A 1024-byte ext4 superblock, 4 KiB blocks, 64-bit block count and this serial as the UUID's first word."""
+    sb = bytearray(1024)
+    blocks = size // 4096
+    struct.pack_into("<H", sb, 56, 0xEF53)
+    struct.pack_into("<I", sb, 24, 2)
+    struct.pack_into("<I", sb, 4, blocks & 0xFFFFFFFF)
+    struct.pack_into("<I", sb, 96, 0x80)
+    struct.pack_into("<I", sb, 104, serial)
+    struct.pack_into("<I", sb, 336, blocks >> 32)
+    struct.pack_into("<H", sb, 58, 0 if dirty else 1)
+    return bytes(sb)
+
+
 class Slot(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="pp-gc-")
@@ -79,12 +93,16 @@ class Slot(unittest.TestCase):
     def place(self, serial=SERIAL):
         return f"{self.card}-{serial:08X}"
 
-    def insert(self, *files, serial=SERIAL, size=32 * GB, part="", device=None, **kw):
+    def insert(self, *files, serial=SERIAL, size=32 * GB, part="", device=None, fs="exfat", **kw):
         """A card (or its partition) with these files; its folder stands for the mounted one."""
         os.makedirs(self.place(serial), exist_ok=True)
         self.put(self.place(serial), *files)
         with open(self.dev + part, "wb") as fh:
-            fh.write(sector(serial, size, **kw))
+            if fs == "ext4":
+                fh.write(bytes(1024))
+                fh.write(ext4_super(serial, size, **kw))
+            else:
+                fh.write(sector(serial, size, fs=fs, **kw))
             fh.truncate(device or size)
 
     def tree(self, serial=SERIAL, top=None):
@@ -221,6 +239,44 @@ class TestKinds(Slot):
         self.assertEqual((self.over("Roms"), self.over("Bios")), ("roms", "roms/bios"))
         self.assertEqual(self.games_listed(), ["PORTS A.sh", "SNES Game.sfc"])
         self.assertEqual(self.tree(), sorted(before + ["Saves", "States", "Screenshots"]))
+
+
+class TestExt4(Slot):
+    def test_a_clean_ext4_card_with_games_is_used(self):
+        self.insert("Roms/gba/a.gba", fs="ext4")
+        self.assertEqual(self.state("list"), self.USED)
+        self.assertEqual(self.games_listed(), ["GBA a.gba"])
+        self.assertEqual(self.over("Roms"), "Roms")
+        with open(os.path.join(self.games, "PaperPlane", "games-card.txt")) as fh:
+            self.assertIn(f"serial={SERIAL:08X} there=1", fh.read())
+
+    def test_a_dirty_ext4_card_is_repaired_only_after_yes(self):
+        log = os.path.join(self.tmp, "repairs")
+        repair = os.path.join(self.tmp, "repair")
+        with open(repair, "w") as fh:
+            fh.write(f"#!/bin/sh\nls {shlex.quote(self.place())} | wc -l >>{shlex.quote(log)}\n"
+                     f"printf '\\001' | dd of=$2 bs=1 seek=1082 conv=notrunc 2>/dev/null\n")
+        os.chmod(repair, 0o755)
+        self.env = {"PP_FATREPAIR": repair}
+        self.insert(dirty=True, fs="ext4")
+        self.assertEqual(self.state(), self.ASKS)
+        self.assertFalse(os.path.exists(log))
+        self.assertEqual(self.state("on"), self.USED)
+        with open(log) as fh:
+            self.assertEqual(fh.read().split(), ["0"], "before anything is written")
+
+    def test_a_dirty_ext4_card_that_is_not_ours_is_left_alone(self):
+        log = os.path.join(self.tmp, "repairs")
+        repair = os.path.join(self.tmp, "repair")
+        with open(repair, "w") as fh:
+            fh.write(f"#!/bin/sh\necho ran >>{shlex.quote(log)}\n")
+        os.chmod(repair, 0o755)
+        self.env = {"PP_FATREPAIR": repair}
+        self.insert("DCIM/a.jpg", fs="ext4", dirty=True)
+        before = self.tree()
+        self.assertEqual(self.state(), self.OFF)
+        self.assertFalse(os.path.exists(log))
+        self.assertEqual(self.tree(), before)
 
 
 class TestPartitions(Slot):

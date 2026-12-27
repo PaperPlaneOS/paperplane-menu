@@ -390,13 +390,32 @@ void pp_gc_volume_read(const unsigned char s[512], struct pp_gc_volume *v)
 	v->info = fat32 ? le16(s + 48) * sector : 0;
 }
 
+void pp_gc_ext4_read(const unsigned char s[1024], struct pp_gc_volume *v)
+{
+	memset(v, 0, sizeof *v);
+	if (le16(s + 56) != 0xEF53) return;
+	const unsigned log = le32(s + 24);
+	if (log > 6) return; /* 1024 << 0..6: the ext4 block sizes */
+	const unsigned long long bs = 1024ULL << log;
+	const unsigned inc = le32(s + 96);
+	unsigned long long blocks = le32(s + 4);
+	if (inc & 0x80) blocks |= (unsigned long long)le32(s + 336) << 32; /* 64bit */
+	if (!blocks || blocks > ~0ULL / bs) return;
+	const unsigned state = le16(s + 58);
+	v->fs = GC_FS_EXT4;
+	v->serial = le32(s + 104);
+	v->bytes = blocks * bs;
+	v->dirty = !(state & 1) || (state & 6) || (inc & 4);
+	v->info = 0;
+}
+
 /* 0, or -errno. size: the device's, or NULL. */
-static int read_at(const char *dev, unsigned at, unsigned char s[512], unsigned long long *size)
+static int read_at(const char *dev, unsigned at, unsigned char *s, size_t n, unsigned long long *size)
 {
 	int fd = open(dev, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return -errno;
-	ssize_t n = pread(fd, s, 512, (off_t)at);
-	int e = n == 512 ? 0 : n < 0 ? -errno : -EIO;
+	ssize_t got = pread(fd, s, n, (off_t)at);
+	int e = got == (ssize_t)n ? 0 : got < 0 ? -errno : -EIO;
 	if (size) *size = (unsigned long long)lseek(fd, 0, SEEK_END);
 	close(fd);
 	return e;
@@ -404,10 +423,14 @@ static int read_at(const char *dev, unsigned at, unsigned char s[512], unsigned 
 
 static int volume_of(const char *dev, struct pp_gc_volume *v, unsigned long long *size)
 {
-	unsigned char s[512];
+	unsigned char s[512], sb[1024];
 	memset(v, 0, sizeof *v);
-	int e = read_at(dev, 0, s, size);
-	if (!e) pp_gc_volume_read(s, v);
+	int e = read_at(dev, 0, s, sizeof s, size);
+	if (!e) {
+		pp_gc_volume_read(s, v);
+		if (v->fs == GC_FS_OTHER && read_at(dev, 1024, sb, sizeof sb, NULL) == 0)
+			pp_gc_ext4_read(sb, v);
+	}
 	return e;
 }
 
@@ -432,7 +455,7 @@ static int card_mount(const char *dev, const struct pp_gc_volume *v, int ro)
 	if (!ro && getenv("PP_FAKE_GAMESCARD_RO")) { errno = EROFS; return -1; }
 	return access(g_fake_dir, F_OK);
 }
-static int card_writable(const struct pp_gc_volume *v) { return card_mount(NULL, v, 0); }
+static int card_writable(const char *dev, const struct pp_gc_volume *v) { (void)dev; return card_mount(NULL, v, 0); }
 static int card_unmount(int lazy)
 {
 	const char *busy = getenv("PP_FAKE_GAMESCARD_BUSY"); /* a file that is there while something has the card open */
@@ -483,8 +506,15 @@ static unsigned long long card_space(const char *dev)
 
 static const char *card_dir(void) { return pp_gc_dir(); }
 
-/* As GAMES's options (platform_linux.c pp_mount_games); exFAT folds case by the card's own table. */
-static const char *mount_options(enum pp_gc_fs fs) { return fs == GC_FS_EXFAT ? "iocharset=utf8" : "utf8,iocharset=ascii"; }
+/* As GAMES's options (platform_linux.c pp_mount_games); exFAT folds case by the card's own table. ext4 is
+ * case-sensitive and has no FAT charset options; a read-only probe uses norecovery, or Linux replays the journal
+ * and writes to the card before it has been decided that the card is ours. */
+static const char *mount_options(enum pp_gc_fs fs, int ro)
+{
+	if (fs == GC_FS_EXFAT) return "iocharset=utf8";
+	if (fs == GC_FS_EXT4) return ro ? "norecovery" : "errors=remount-ro";
+	return "utf8,iocharset=ascii";
+}
 
 static void load_exfat(void)
 {
@@ -500,21 +530,26 @@ static void load_exfat(void)
 
 static int card_mount(const char *dev, const struct pp_gc_volume *v, int ro)
 {
-	const char *type = v->fs == GC_FS_EXFAT ? "exfat" : "vfat";
+	const char *type = v->fs == GC_FS_EXFAT ? "exfat" : v->fs == GC_FS_EXT4 ? "ext4" : "vfat";
 	const unsigned long flags = MOUNT_FLAGS | (ro ? MS_RDONLY : 0);
 	if (mkdir(pp_gc_dir(), 0755) != 0 && errno != EEXIST) return -1;
-	int r = mount(dev, pp_gc_dir(), type, flags, mount_options(v->fs));
+	int r = mount(dev, pp_gc_dir(), type, flags, mount_options(v->fs, ro));
 	if (r != 0 && errno == ENODEV && v->fs == GC_FS_EXFAT) {
 		load_exfat();
-		r = mount(dev, pp_gc_dir(), type, flags, mount_options(v->fs));
+		r = mount(dev, pp_gc_dir(), type, flags, mount_options(v->fs, ro));
 	}
 	return r;
 }
-static int card_writable(const struct pp_gc_volume *v)
-{
-	return mount(NULL, pp_gc_dir(), NULL, MS_REMOUNT | MOUNT_FLAGS, mount_options(v->fs));
-}
 static int card_unmount(int lazy) { return umount2(pp_gc_dir(), lazy ? MNT_DETACH : 0); }
+static int card_writable(const char *dev, const struct pp_gc_volume *v)
+{
+	/* An ext4 probe was mounted norecovery; only a fresh mount loads (and replays) its journal. */
+	if (v->fs == GC_FS_EXT4) {
+		if (card_unmount(0) != 0) return -1;
+		return card_mount(dev, v, 0);
+	}
+	return mount(NULL, pp_gc_dir(), NULL, MS_REMOUNT | MOUNT_FLAGS, mount_options(v->fs, 0));
+}
 /* No mount holds it, not even one unmounted lazily: a repair may write to it. */
 static int card_free(const char *dev)
 {
@@ -532,14 +567,15 @@ static int bind_over(const char *from, const char *to) { return mount(from, to, 
 static int unbind(const char *to, int lazy) { return umount2(to, lazy ? MNT_DETACH : 0); }
 static void uncover(const char *to) { while (umount2(to, MNT_DETACH) == 0) { } }
 
-/* The free space as a value to compare. exFAT's is counted at each mount. FAT32's is what its FSInfo sector says, read
- * from the device: statfs would read the whole FAT. */
+/* The free space as a value to compare. exFAT's and ext4's are counted at each mount. FAT32's is what its FSInfo
+ * sector says, read from the device: statfs would read the whole FAT. */
 static unsigned long long card_space(const char *dev)
 {
 	unsigned char s[512];
 	struct statfs f;
-	if (g.vol.fs == GC_FS_EXFAT) return statfs(pp_gc_dir(), &f) == 0 ? (unsigned long long)f.f_bfree : 0;
-	return g.vol.info && read_at(dev, g.vol.info, s, NULL) == 0 ? le32(s + 488) | (unsigned long long)le32(s + 492) << 32 : 0;
+	if (g.vol.fs != GC_FS_FAT) return statfs(pp_gc_dir(), &f) == 0 ? (unsigned long long)f.f_bfree : 0;
+	return g.vol.info && read_at(dev, g.vol.info, s, sizeof s, NULL) == 0
+		? le32(s + 488) | (unsigned long long)le32(s + 492) << 32 : 0;
 }
 #endif
 
@@ -595,8 +631,8 @@ struct content {
 /* What a computer, a phone or a file system check leaves on a card. */
 static int litter(const char *name)
 {
-	static const char *const names[] = { "System Volume Information", "$RECYCLE.BIN", "RECYCLER", "LOST.DIR", "FOUND.000", "desktop.ini",
-	                                     "Thumbs.db" };
+	static const char *const names[] = { "System Volume Information", "$RECYCLE.BIN", "RECYCLER", "LOST.DIR", "FOUND.000",
+	                                     "lost+found", "desktop.ini", "Thumbs.db" };
 	if (name[0] == '.') return 1;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
 		if (!strcasecmp(name, names[i])) return 1;
@@ -863,7 +899,7 @@ static const char *use(const char *root, const char *dev, int empty_roms_too, st
 		*looked = content_of(card_dir(), whole, c) == 0;
 		if (!*looked) why = "cannot_read";
 		else if (!for_games(c, empty_roms_too)) why = NO_ROMS;
-	} else if (!why && card_writable(&g.vol) != 0) {
+	} else if (!why && card_writable(dev, &g.vol) != 0) {
 		why = errno_word("cannot_mount");
 	}
 	if (!why && access(card_dir(), W_OK) != 0) why = "read_only";
@@ -893,7 +929,8 @@ static void report(const char *event, const char *result, const char *dev, unsig
 	char line[400], path[300];
 	const char *base = strrchr(dev, '/');
 	snprintf(line, sizeof line, "result=%s part=%s fs=%s dirty=%d size_mb=%llu waited_ms=%u ms=%llu", result,
-	         base ? base + 1 : dev, g.vol.fs == GC_FS_EXFAT ? "exfat" : g.vol.fs == GC_FS_FAT ? "fat" : "none",
+	         base ? base + 1 : dev,
+	         g.vol.fs == GC_FS_EXFAT ? "exfat" : g.vol.fs == GC_FS_FAT ? "fat" : g.vol.fs == GC_FS_EXT4 ? "ext4" : "none",
 	         g.vol.dirty, g.vol.bytes >> 20, waited, (unsigned long long)pp_now_ms() - t0);
 	pp_log_event(event, "%s", line);
 	snprintf(path, sizeof path, "%s/games_card", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
@@ -909,7 +946,8 @@ struct part {
 	unsigned long long size;
 };
 
-/* The slot's FAT and exFAT partitions, or the card without any: how many, or -errno. largest: of all its partitions. */
+/* The slot's FAT, exFAT and ext4 partitions, or the card without any: how many, or -errno. largest: of all its
+ * partitions. */
 static int volumes(struct part p[MAX_PARTS], unsigned long long *largest)
 {
 	const char *slot = slot_dev();
@@ -1142,11 +1180,11 @@ int pp_gc_park(const char *root)
 	char dev[320];
 	pp_gc_sync(root);
 	find_volume(dev);
-	if (g.vol.fs == GC_FS_EXFAT) g.free = card_space(dev);
+	if (g.vol.fs != GC_FS_FAT) g.free = card_space(dev);
 	const int r = let_go(root, 0);
 	if (r == 0) {
 		g.parked = 1;
-		if (g.vol.fs != GC_FS_EXFAT) g.free = card_space(dev);
+		if (g.vol.fs == GC_FS_FAT) g.free = card_space(dev);
 	}
 	pp_log_event("games_card_park", "ok=%d ms=%llu%s%s", r == 0, (unsigned long long)pp_now_ms() - t0,
 	             r ? " errno=" : "", r ? strerror(errno) : "");
@@ -1166,6 +1204,6 @@ enum pp_gc_notice pp_gc_sync(const char *root)
 		return GC_N_READ_ONLY;
 	}
 	/* A remount takes exFAT's mark off, and would make a volume the kernel made read-only writable again. */
-	if (g.vol.fs == GC_FS_EXFAT && card_writable(&g.vol) != 0) pp_log("games card: remount: %s", strerror(errno));
+	if (g.vol.fs == GC_FS_EXFAT && card_writable(NULL, &g.vol) != 0) pp_log("games card: remount: %s", strerror(errno));
 	return GC_N_NONE;
 }

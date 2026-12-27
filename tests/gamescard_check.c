@@ -29,6 +29,7 @@
 #define CARD "/run/paperplane-gamescard"
 #define SLOT "/dev/mmcblk1"
 #define EXFAT_MAGIC 0x2011BAB0
+#define EXT4_MAGIC 0xEF53
 
 static int g_failed;
 #define CHECK(c) do { if (!(c)) { printf("FAILED %s:%d: %s (errno %s)\n", __FILE__, __LINE__, #c, strerror(errno)); g_failed = 1; } } while (0)
@@ -109,6 +110,7 @@ static void mkfs_exfat(const char *image)
 static void card(const char *image, const char *fs, const char *dirs, const char *files)
 {
 	if (!strcmp(fs, "exfat")) mkfs_exfat(image);
+	else if (!strcmp(fs, "ext4")) sh("truncate -s 40M %s && mkfs.ext4 -q -F %s", image, image);
 	else sh("truncate -s 40M %s && mkfs.vfat -F 32 %s >/dev/null", image, image);
 	sh("mkdir -p /tmp/m && mount -t %s -o loop %s /tmp/m && cd /tmp/m && mkdir -p %s && touch %s && cd / && umount /tmp/m",
 	   fs, image, dirs, files);
@@ -223,8 +225,9 @@ static void case_dirty(void)
 /* Cards that are not for games are left exactly as they were. */
 static void case_not_ours(void)
 {
-	static const char *const cards[][3] = { { "exfat", "DCIM/100", "DCIM/a.jpg" }, { "vfat", "Roms/Saturn", "Roms/a.txt" } };
-	for (int i = 0; i < 2; i++) {
+	static const char *const cards[][3] = { { "exfat", "DCIM/100", "DCIM/a.jpg" }, { "vfat", "Roms/Saturn", "Roms/a.txt" },
+	                                        { "ext4", "DCIM/100", "DCIM/a.jpg" } };
+	for (int i = 0; i < (int)(sizeof cards / sizeof cards[0]); i++) {
 		card("/tmp/c.img", cards[i][0], cards[i][1], cards[i][2]);
 		const unsigned long before = digest("/tmp/c.img");
 		attach("/tmp/c.img", SLOT, 0);
@@ -306,11 +309,11 @@ static int mounts_of(const char *path)
 	return n;
 }
 
-/* The systems' folders at the top, saves beside the games: the whole card lies over Roms, on both file systems. */
+/* The systems' folders at the top, saves beside the games: the whole card lies over Roms, on every file system. */
 static void case_top(void)
 {
-	static const char *const kinds[] = { "exfat", "vfat" };
-	for (int k = 0; k < 2; k++) {
+	static const char *const kinds[] = { "exfat", "vfat", "ext4" };
+	for (int k = 0; k < (int)(sizeof kinds / sizeof kinds[0]); k++) {
 		card("/tmp/c.img", kinds[k], "snes gba psx bios ports themes", "snes/a.sfc snes/a.srm bios/card.bin ports/x.sh");
 		int fd = attach("/tmp/c.img", SLOT, 0);
 		CHECK(look(0) == GC_DO_SETTLE && pp_gc_in_use());
@@ -341,9 +344,10 @@ static int marked(const char *image, off_t at, int bit)
 /* An empty card: not written to before the answer; then its folders; and off again: unmounted, marked clean, free. */
 static void case_empty(void)
 {
-	static const struct { const char *fs; off_t mark; int bit; } kinds[] = { { "exfat", 106, 2 }, { "vfat", 65, 1 } };
+	static const struct { const char *fs; off_t mark; int bit; int set; } kinds[] = {
+		{ "exfat", 106, 2, 0 }, { "vfat", 65, 1, 0 }, { "ext4", 1082, 1, 1 } };
 	struct pp_gc_news n;
-	for (int k = 0; k < 2; k++) {
+	for (int k = 0; k < (int)(sizeof kinds / sizeof kinds[0]); k++) {
 		card("/tmp/c.img", kinds[k].fs, "'System Volume Information'", ".DS_Store");
 		const unsigned long before = digest("/tmp/c.img");
 		int fd = attach("/tmp/c.img", SLOT, 0);
@@ -358,7 +362,7 @@ static void case_empty(void)
 		pp_gc_use(GAMES, 0, &n);
 		CHECK(!pp_gc_in_use() && pp_gc_offered() && n.change == GC_C_CARD && n.notice == GC_N_NONE);
 		CHECK(mounts_of(CARD) == 0 && mounts_of(GAMES "/Saves") == 0 && !there(GAMES "/Saves/a.srm"));
-		CHECK(!marked("/tmp/c.img", kinds[k].mark, kinds[k].bit));
+		CHECK(marked("/tmp/c.img", kinds[k].mark, kinds[k].bit) == kinds[k].set);
 		int own = open(SLOT, O_RDWR | O_EXCL);
 		CHECK(own >= 0);
 		close(own);
@@ -379,6 +383,62 @@ static void case_empty(void)
 		sh("rm -f " GAMES "/PaperPlane/games-card.txt");
 		pp_gc_expected(GAMES);
 	}
+	nothing_mounted();
+}
+
+/* ext4: mounted and used; a copy made while mounted has a journal needing recovery, repaired before the rw mount;
+ * a dirty card that is not ours is never written to by the read-only probe (norecovery). */
+static void case_ext4(void)
+{
+	struct statfs s;
+	card("/tmp/c.img", "ext4", "Roms/GBA Saves", "Roms/GBA/card.gba");
+	int fd = attach("/tmp/c.img", SLOT, 0);
+	CHECK(start() == 1);
+	result_is("used");
+	CHECK(statfs(GAMES "/Roms", &s) == 0 && s.f_type == EXT4_MAGIC);
+	CHECK(there(GAMES "/Roms/GBA/card.gba"));
+	sh("echo sram >" GAMES "/Saves/a.srm");
+	pp_gc_sync(GAMES);
+	CHECK(there(CARD "/Saves/a.srm"));
+	CHECK(pp_gc_park(GAMES) == 0 && !there(GAMES "/Saves/a.srm"));
+	settle();
+	CHECK(pp_gc_in_use() && there(GAMES "/Saves/a.srm"));
+	pp_games_mounts_exit(GAMES);
+	CHECK(umount2(CARD, 0) == 0);
+	pull();
+	look(0);
+	close(fd);
+
+	sh("rm -f /tmp/d.img /tmp/dirty.img /tmp/repaired");
+	card("/tmp/d.img", "ext4", "Roms/GBA", "Roms/GBA/card.gba");
+	sh("mkdir -p /tmp/m && mount -t ext4 -o loop,rw /tmp/d.img /tmp/m && echo new >/tmp/m/Roms/GBA/new.gba && "
+	   "sync && cp /tmp/d.img /tmp/dirty.img && umount /tmp/m");
+	sh("printf '#!/bin/sh\\ngrep -q paperplane-gamescard /proc/mounts && exit 1\\necho \"$*\" >/tmp/repaired\\n' "
+	   ">/tmp/repair && chmod 755 /tmp/repair");
+	setenv("PP_FATREPAIR", "/tmp/repair", 1);
+	attach("/tmp/dirty.img", SLOT, 0);
+	CHECK(start() == 1);
+	result_is("used");
+	sh("[ \"$(cat /tmp/repaired)\" = 'SD2 " SLOT "' ]");
+	CHECK(there(GAMES "/Roms/GBA/new.gba"));
+	pp_games_mounts_exit(GAMES);
+	CHECK(umount2(CARD, 0) == 0);
+	pull();
+	look(0);
+
+	sh("rm -f /tmp/o.img /tmp/odirty.img /tmp/repaired");
+	card("/tmp/o.img", "ext4", "DCIM/100", "DCIM/a.jpg");
+	sh("mkdir -p /tmp/m && mount -t ext4 -o loop,rw /tmp/o.img /tmp/m && echo x >/tmp/m/DCIM/a.jpg && "
+	   "sync && cp /tmp/o.img /tmp/odirty.img && umount /tmp/m");
+	const unsigned long before = digest("/tmp/odirty.img");
+	attach("/tmp/odirty.img", SLOT, 0);
+	CHECK(start() == 0);
+	result_is("no_roms");
+	CHECK(!there("/tmp/repaired"));
+	sync();
+	CHECK(digest("/tmp/odirty.img") == before);
+	pull();
+	look(0);
 	nothing_mounted();
 }
 
@@ -403,8 +463,8 @@ static void case_in_and_out(void)
 /* A sleep: the card is free to be changed elsewhere, nothing can be written meanwhile, and what changed is noticed. */
 static void case_sleep(void)
 {
-	static const char *const kinds[] = { "exfat", "vfat" };
-	for (int k = 0; k < 2; k++) {
+	static const char *const kinds[] = { "exfat", "vfat", "ext4" };
+	for (int k = 0; k < (int)(sizeof kinds / sizeof kinds[0]); k++) {
 		card("/tmp/c.img", kinds[k], "Roms/GBA", "Roms/GBA/card.gba");
 		int fd = attach("/tmp/c.img", SLOT, 0);
 		look(0);
@@ -462,7 +522,7 @@ static void case_turned_read_only(void)
 	card("/tmp/c.img", "exfat", "Roms/GBA", "Roms/GBA/card.gba");
 	attach("/tmp/c.img", SLOT, 0);
 	look(0);
-	sh("mount -o remount,ro " CARD);
+	sh("mount -o remount,ro " SLOT " " CARD);
 	CHECK(pp_gc_sync(GAMES) == GC_N_READ_ONLY);
 	CHECK(pp_gc_sync(GAMES) == GC_N_NONE);
 	CHECK(!writable(GAMES "/Saves/a.srm"));
@@ -686,7 +746,7 @@ static void case_random_2(void) { random_run(2); }
 static void case_random_3(void) { random_run(3); }
 
 static const struct { const char *name; void (*run)(void); } g_cases[] = {
-	{ "exfat", case_exfat }, { "fat", case_fat }, { "top", case_top }, { "empty", case_empty }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
+	{ "exfat", case_exfat }, { "fat", case_fat }, { "ext4", case_ext4 }, { "top", case_top }, { "empty", case_empty }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
 	{ "read_only", case_read_only }, { "all_or_none", case_all_or_none }, { "damaged", case_damaged },
 	{ "in_and_out", case_in_and_out }, { "sleep", case_sleep }, { "mark", case_mark },
 	{ "turned_read_only", case_turned_read_only }, { "covered_during_a_repair", case_covered_during_a_repair },

@@ -125,15 +125,16 @@ const char *pp_gc_dir(void);
 const char *pp_gc_root(void);
 int pp_gc_is_mount_point(const char *games, const char *point);
 
-/* What a partition's first sector says. */
-enum pp_gc_fs { GC_FS_OTHER = 0, GC_FS_FAT, GC_FS_EXFAT };
+/* What a partition's first sector (FAT, exFAT) or ext4 superblock says. */
+enum pp_gc_fs { GC_FS_OTHER = 0, GC_FS_FAT, GC_FS_EXFAT, GC_FS_EXT4 };
 struct pp_gc_volume {
 	enum pp_gc_fs fs;
-	unsigned serial;
+	unsigned serial; /* ext4: the first 32 bits of its UUID */
 	int dirty; /* not unmounted cleanly */
 	unsigned long long bytes;
 	unsigned info; /* FAT32: the sector that holds its free space, else 0 */
 };
 void pp_gc_volume_read(const unsigned char sector[512], struct pp_gc_volume *v);
+void pp_gc_ext4_read(const unsigned char super[1024], struct pp_gc_volume *v);
 
 #endif

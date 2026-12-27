@@ -61,6 +61,8 @@ reports one (`src/core/vsync.h`).
 
 ## The games card
 
+A games card may be FAT32, exFAT or ext4; its format is read from the boot sector or ext4 superblock. A card is
+first mounted read-only (ext4 with `norecovery`, so the journal is not replayed before it is known to be ours).
 What is on a card decides whether it is used (`content_of()`), from the names in its top folder and in `Roms`:
 
 | On the card | Used | Its games | System folders |
@@ -75,7 +77,8 @@ The card's `Bios` is used when it holds a BIOS file, else its `Roms/bios` (ROCKN
 them GAMES's own stays.
 
 Settings > General > SD card 2 for games turns a card on and off (`pp_gc_use()`). That choice and the question's
-answer are kept in `PaperPlane/games-card.txt` on GAMES, by the volume's serial number and size. Before the first
+answer are kept in `PaperPlane/games-card.txt` on GAMES, by the volume's serial number and size (ext4: the first 32
+bits of its UUID). Before the first
 folder is made on a card a mark goes into the same line, and it stays until all of them are there: the next start makes
 the rest. A volume with boot files is never offered, and of several partitions only the largest is.
 
