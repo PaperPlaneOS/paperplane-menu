@@ -221,6 +221,7 @@ static void game_signal(pid_t pid, int sig) { kill(g_game_group ? -g_game_group 
  * resume_launch and launch_from_state), or it is a standalone game started again after a switch of output
  * (switch_relaunch). */
 static int g_game_sa, g_load_sa;
+static const struct pp_system *g_running; /* keep the core across output switches */
 /* The test-only sleep loop's words (sleep_h700.h; nothing of it without them): the loop's rounds
  * (pp_sleeploop, 0 off) and the gap between rounds (pp_sleeploop_gap, ms; 0: the cycle g_loop_gaps). */
 static int g_sleeploop_n, g_sleeploop_gap;
@@ -1716,15 +1717,32 @@ static int is_dir(const char *path)
 }
 
 /* The core: GAMES/PaperPlane/dev/cores first with pp_dev=1, then the root's. */
-static int find_core(const struct pp_system *sys, char *out, size_t len)
+static int find_core(const char *name, char *out, size_t len)
 {
 	struct stat st;
 	if (g_dev) {
-		snprintf(out, len, "%s/PaperPlane/dev/cores/%s", pp_games_root(), sys->core);
+		snprintf(out, len, "%s/PaperPlane/dev/cores/%s", pp_games_root(), name);
 		if (stat(out, &st) == 0) return 0;
 	}
-	snprintf(out, len, "%s/%s", pp_env("PP_CORES", "/frontend/paperplane/cores"), sys->core);
+	snprintf(out, len, "%s/%s", pp_env("PP_CORES", "/frontend/paperplane/cores"), name);
 	return stat(out, &st) == 0 ? 0 : -1;
+}
+
+int pp_snes_choices(void)
+{
+	char path[700];
+	return !find_core(PP_SUPAFAUST, path, sizeof path) && !find_core("snes9x_libretro.so", path, sizeof path);
+}
+
+static const struct pp_system *launch_system(const struct pp_launch_req *req)
+{
+	if (!req) return NULL;
+	if (g_set.snes_supafaust && !strcmp(req->sys->key, "SNES")) {
+		const char *ext = strrchr(req->rom, '.');
+		/* BS-X and Sufami Turbo still need Snes9x. */
+		if (ext && strcasecmp(ext, ".bs") && strcasecmp(ext, ".st") && pp_snes_choices()) return &pp_supafaust;
+	}
+	return req->sys;
 }
 
 /* A system's own core options, written once with what it needs. Later changes, made in RetroArch
@@ -1891,7 +1909,7 @@ static const char *write_runtime_cfg(const struct pp_launch_req *req)
 	 * game keeps retroarch.cfg's. The screenshots' folder is made for either. */
 	{
 		char saves[600], states[600];
-		if (pp_saves_dirs(pp_games_root(), sys, req ? req->rom : NULL, saves, sizeof saves, states, sizeof states) == 0)
+		if (pp_saves_dirs(pp_games_root(), g_running, req ? req->rom : NULL, saves, sizeof saves, states, sizeof states) == 0)
 			n += snprintf(text + n, sizeof text - (size_t)n, "savefile_directory = \"%s\"\nsavestate_directory = \"%s\"\n",
 			              saves, states);
 	}
@@ -2290,7 +2308,7 @@ static int resume_marker(const struct pp_launch_req *req, const char *core, int 
 	if (ok && m.has_state) {
 		const int i = pp_recent_load(pp_games_root(), &list) == 0 ? pp_recent_find(&list, req->rom, m.card) : -1;
 		snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
-		pp_sn_take(&m.note, pp_games_root(), req->sys, req->rom, path, i >= 0 ? &list.e[i].note : NULL);
+		pp_sn_take(&m.note, pp_games_root(), g_running, req->rom, path, i >= 0 ? &list.e[i].note : NULL);
 	}
 	int n = ok ? pp_resume_format(&m, buf, sizeof buf) : -1;
 	if (n > 0) {
@@ -2391,7 +2409,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 		else {
 			/* Before Syncthing goes on: a save it brings now is not this game's. */
 			const int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
-			if (pp_sn_take(&e.note, root, req->sys, req->rom, e.state, i >= 0 ? &list.e[i].note : NULL)) pp_worker_note_saves();
+			if (pp_sn_take(&e.note, root, g_running, req->rom, e.state, i >= 0 ? &list.e[i].note : NULL)) pp_worker_note_saves();
 		}
 		if (screen > 0) snprintf(e.frame, sizeof e.frame, "%s", g_sw_frame);
 		else unlink(path);
@@ -3335,10 +3353,10 @@ static int g_save_looked; /* switcher_pick has done it for the launch that comes
 
 /* Before a game that starts from its start: another system's save, when it has none here (save_fetch.h). -1: it could
  * not be written. The game must not start then: the empty save it would make would keep the real one out. */
-static int save_ready(const struct pp_launch_req *req)
+static int save_ready(const struct pp_launch_req *req, const struct pp_system *sys)
 {
 	struct pp_gc_slot s;
-	const enum pp_fetch r = pp_save_fetch(pp_games_root(), req->sys, req->rom);
+	const enum pp_fetch r = pp_save_fetch(pp_games_root(), sys, req->rom);
 	if (r == PP_FETCH_OK) return 0;
 	pp_gc_slot(&s);
 	if (s.gone) return 0; /* the start says what it always says without its card */
@@ -3366,14 +3384,15 @@ static void run_game(const struct pp_launch_req *req)
 	if (sa) pp_psp_sa_program(core, sizeof core); /* the resume marker's core: the program (psp_sa.h) */
 
 	if (pp_cap.readahead && !port) pp_readahead_launch_begins(); /* it reads on through the waits below, to the hand-over (readahead.h) */
-	if (req && !own && find_core(req->sys, core, sizeof core) < 0) {
+	if (!g_switch_launch && !g_resume_launch) g_running = launch_system(req);
+	if (req && !own && find_core(g_running->core, core, sizeof core) < 0) {
 		char text[160];
-		pp_log_event("game_no_core", "system=%s core=%s", req->sys->key, req->sys->core);
-		snprintf(text, sizeof text, T("No core for this system: %s"), req->sys->core);
+		pp_log_event("game_no_core", "system=%s core=%s", req->sys->key, g_running->core);
+		snprintf(text, sizeof text, T("No core for this system: %s"), g_running->core);
 		if (!g_resume_launch) pp_ui_banner(text);
 		return;
 	}
-	if (req && !own && !looked && !g_resume_load[0] && save_ready(req) < 0) return;
+	if (req && !own && !looked && !g_resume_load[0] && save_ready(req, g_running) < 0) return;
 	hdmi_check_output("game_launch", 0); /* never a launch onto an absent TV (hdmi_check_output) */
 	g_game_req = req;
 	g_poweroff_after_game = 0;
@@ -3940,6 +3959,8 @@ static void resume_launch(void)
 	/* A state standalone PPSSPP wrote (its program the marker's core): resumed there. */
 	g_load_sa = m->has_state && !strcmp(m->system, "PSP") && pp_psp_sa_is_program(m->core);
 	pp_log_event("resume_launch", "system=%s state=%d", m->system, m->has_state);
+	const char *filename = strrchr(m->core, '/');
+	g_running = !strcmp(m->system, "SNES") && filename && !strcmp(filename + 1, PP_SUPAFAUST) ? &pp_supafaust : req.sys;
 	g_resume_launch = 1;
 	run_game(&req);
 	g_resume_launch = 0;
@@ -5123,10 +5144,17 @@ static void launch_from_state(const struct pp_launch_req *req, const char *state
 	}
 }
 
+/* Recent games keeps one entry per ROM. Never restore a state from the other SNES core. */
+static int wrong_snes_core(const struct pp_launch_req *req, const char *state)
+{
+	if (strcmp(req->sys->key, "SNES")) return 0;
+	return (launch_system(req) == &pp_supafaust) != (strstr(state, "/States/" PP_SUPA_DIR "/") != NULL);
+}
+
 /* Why the game's in-game saves count more than its exit save (save_note.h), or NULL. */
 static const char *newer_save(const struct pp_launch_req *req, const char *state, const struct pp_save_note *note)
 {
-	const char *why = pp_sn_newer(note, pp_games_root(), req->sys, req->rom, state);
+	const char *why = pp_sn_newer(note, pp_games_root(), launch_system(req), req->rom, state);
 	if (why) pp_log_event("exit_state_skipped", "system=%s why=%s", req->sys->key, why);
 	return why;
 }
@@ -5145,13 +5173,14 @@ static int list_exit_state(const struct pp_launch_req *req, char *out, size_t le
 	int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
 	if (i >= 0) {
 		const struct pp_recent_entry *e = &list.e[i];
+		if (wrong_snes_core(req, e->state)) return 0;
 		if (!e->state[0] || (e->standalone && !pp_psp_sa_available()) || access(e->state, F_OK) != 0) return 0;
 		snprintf(out, len, "%s", e->state);
 		*sa = e->standalone;
 		return newer_save(req, out, &e->note) ? -1 : 1;
 	}
 	*sa = psp_sa_wanted(req);
-	if (pp_exit_state_path(root, req->sys, req->rom, *sa, out, len) != 0 || access(out, F_OK) != 0) return 0;
+	if (pp_exit_state_path(root, launch_system(req), req->rom, *sa, out, len) != 0 || access(out, F_OK) != 0) return 0;
 	return newer_save(req, out, NULL) ? -1 : 1;
 }
 
@@ -5191,9 +5220,9 @@ static int switcher_pick(struct sw_launch *l, const struct pp_launch_req *req, i
 	const int sa_gone = l->e.standalone && !pp_psp_sa_available();
 	const int hardcore = have && resume && pp_chv_hardcore(sys); /* no states: from its start (cheevos.h) */
 	l->why = !have ? "" : !resume ? "restart" : hardcore ? "hardcore" : !l->e.state[0] ? "no_state"
-	       : access(l->e.state, F_OK) != 0 ? "state_missing" : sa_gone ? "emulator" : newer_save(req, l->e.state, &l->e.note);
+	       : access(l->e.state, F_OK) != 0 ? "state_missing" : (sa_gone || wrong_snes_core(req, l->e.state)) ? "emulator" : newer_save(req, l->e.state, &l->e.note);
 	l->from_start = !resume || (l->why && !strncmp(l->why, "save_", 5));
-	if (have && l->why && save_ready(&l->req) < 0) { /* Recent games stays */
+	if (have && l->why && save_ready(&l->req, launch_system(req)) < 0) { /* Recent games stays */
 		free((void *)l->pic.px);
 		l->pic.px = NULL;
 		return -1;

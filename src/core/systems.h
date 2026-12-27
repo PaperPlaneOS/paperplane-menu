@@ -54,6 +54,9 @@ struct pp_system {
 #define PP_CHIP_SYSTEMS PP_SYSTEMS_RK3326
 #define PP_CHIP_RK3326 1
 
+#define PP_SUPAFAUST "mednafen_supafaust_libretro.so"
+#define PP_SUPA_DIR "snes-supafaust"
+extern const struct pp_system pp_supafaust;
 extern const struct pp_system pp_systems[];
 extern const int pp_system_count;
 /* RetroArch settings this system's games get (lines of a .cfg file), or NULL: written into the launch's runtime

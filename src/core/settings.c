@@ -254,6 +254,9 @@ static int parse_line(struct pp_settings *s, char *line)
 	} else if (!strcmp(k, "diag_logs")) {
 		int b = on_off(v);
 		if (b >= 0) s->diag_choice = b;
+	} else if (!strcmp(k, "snes_core")) {
+		if (is_word(v, "supafaust")) s->snes_supafaust = 1;
+		else if (is_word(v, "snes9x")) s->snes_supafaust = 0;
 	} else if (!strcmp(k, "psp_emulator")) {
 		if (is_word(v, "retroarch")) s->psp_emulator = PSP_RETROARCH;
 		else if (is_word(v, "standalone")) s->psp_emulator = PSP_STANDALONE;
@@ -318,7 +321,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	int n = snprintf(out, len,
 		"volume=%d\nbrightness=%d\nscreen_off_s=%d\nsleep_after_s=%d\nsleep_poweroff_s=%d\npower_button=%s\n"
 		"clock=%s\ntime_zone=%s\ngame_video=%s\ngame_video_audio=%s\ntheme=%s\nbackground=%s\naccent=%s\nfont=%s\ntext_size=%s\nresume_game=%s\n"
-		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%slanguage=%s\nscreensaver_s=%d\n"
+		"game_switcher=%s\nbutton_sounds=%s\npsp_emulator=%s\n%s%s%s%slanguage=%s\nscreensaver_s=%d\n"
 		"screensaver_sound=%d\n%s%s%sbt_volume=%d\nupdate_channel=%s\nfocus=%s\nmenu_controls=%s\ntap_to_power=%s\n",
 		s->volume, s->brightness, s->screen_off_s, s->sleep_after_s, s->sleep_poweroff_s,
 		s->power_button == PWR_OFF_NOW ? "off" : "ask", clock[s->clock >= 0 && s->clock <= 2 ? s->clock : 0],
@@ -328,6 +331,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 		font >= 0 && font < PP_FONT_COUNT ? pp_font_infos[font].word : "theme", s->text_size == 1 ? "large" : "normal", s->resume_game ? "on" : "off",
 		s->game_switcher ? "on" : "off", s->button_sounds ? "on" : "off",
 		s->psp_emulator == PSP_STANDALONE ? "standalone" : "retroarch",
+		s->snes_supafaust ? "snes_core=supafaust\n" : "",
 		s->diag_choice >= 0 ? "diag_logs=" : "", s->diag_choice < 0 ? "" : s->diag_choice ? "on" : "off",
 		s->diag_choice >= 0 ? "\n" : "",
 		pp_langs[s->language >= 0 && s->language < PP_LANG_COUNT ? s->language : PP_LANG_EN].code, s->screensaver_s,
@@ -358,6 +362,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		/* Resume into game (resume.h). */
 		N_("Resume game"), N_("Recent games"),
 		N_("PSP emulator"),
+		N_("SNES core"),
 		N_("Clock"), N_("Time zone"),
 		N_("Show preview video"), N_("Play preview audio"),
 		N_("Theme"), N_("Background"), N_("Accent colour"), N_("Font"),
@@ -517,6 +522,7 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	case SET_CLOCK: snprintf(out, len, "%s", s->clock == CLOCK_12 ? T("12-hour") : s->clock == CLOCK_OFF ? T("Off") : T("24-hour")); break;
 	case SET_RESUME_GAME: snprintf(out, len, "%s", s->resume_game ? T("On") : T("Off")); break;
 	case SET_GAME_SWITCHER: snprintf(out, len, "%s", s->game_switcher ? T("On") : T("Off")); break;
+	case SET_SNES_CORE: snprintf(out, len, "%s", s->snes_supafaust ? "Supafaust" : "Snes9x"); break;
 	case SET_PSP_EMULATOR: snprintf(out, len, "%s", s->psp_emulator == PSP_STANDALONE ? T("Standalone") : "RetroArch"); break;
 	case SET_BUTTON_SOUNDS: snprintf(out, len, "%s", s->button_sounds ? T("On") : T("Off")); break;
 	case SET_SCREENSAVER_SOUND:
@@ -610,6 +616,7 @@ static int *word_of(struct pp_settings *s, enum pp_setting_id id, int *n, int *f
 	*first = 0;
 	switch (id) {
 	case SET_POWER_BUTTON: return &s->power_button;
+	case SET_SNES_CORE: return &s->snes_supafaust;
 	case SET_PSP_EMULATOR: return &s->psp_emulator;
 	case SET_UPDATE_CHANNEL: return &s->update_channel;
 	case SET_TEXT_SIZE: return &s->text_size;

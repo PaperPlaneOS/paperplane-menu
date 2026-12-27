@@ -953,6 +953,22 @@ class TestRetroArchFromPaperPlane(unittest.TestCase):
         with open(os.path.join(ROOT, "third_party", "pins.json")) as fh:
             self.assertNotIn("retroarch", json.load(fh)["sources"])
 
+    def test_optional_supafaust(self):
+        import stage_packages as sp
+        from unittest.mock import patch
+        core = "mednafen_supafaust_libretro.so"
+        for chip in ("rk3326", "h700"):
+            with patch.dict(os.environ, PP_SUPAFAUST="0"):
+                default = sp.cores_of(chip)
+                self.assertNotIn(core, default)
+            with patch.dict(os.environ, PP_SUPAFAUST="1"):
+                selected = sp.cores_of(chip)
+                self.assertIn("snes9x_libretro.so", selected)
+                self.assertEqual([c for c in selected if c != core], default)
+                self.assertEqual([(t, o) for _, t, o in sp.wanted(chip) if o == core],
+                                 [(f"libretro-supafaust:{chip}", core)])
+                self.assertEqual(sp.CORE_LIBRARY_NAME[core], "Beetle Supafaust")
+
     def test_every_core_of_every_chip_is_a_package_with_a_lock(self):
         import stage_packages as sp
         if not BASE:

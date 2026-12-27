@@ -72,6 +72,7 @@ helper `pp-media` is built once per chip.
 
 | Setting | Values |
 | --- | --- |
+| `PP_SUPAFAUST` | Set to `1` to pack Beetle Supafaust alongside Snes9x. Requires the matching PaperPlane package and output lock. Keep this set for verification. |
 | `PLATFORM` | `rk3326` (the default): the A10 Mini V4 and the R36S, into `out/frontend-rk3326/`. `h700`: the Anbernic H700 handhelds, into `out/frontend-h700/` |
 | `DEVICE` | With `PLATFORM=h700` only: one model's folder, `out/frontend-h700-<device>/`, with that model's GAMES README and RetroArch button values. The models are listed in `frontend/chips/h700.json` |
 | `PP_NONCOMMERCIAL=0` | Leaves out the Art Book Next and Pixel themes and the Snes9x, PicoDrive, FinalBurn Neo and ParaLLEl N64 cores |

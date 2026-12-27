@@ -29,6 +29,7 @@ OUT = {"rk3326": ("out/retroarch", "out/cores"), "h700": ("out/h700-retroarch", 
 # Each core file and PaperPlane's package that builds it, in the order the packer puts them in a zip.
 CORES = [("gpsp_libretro.so", "libretro-gpsp"), ("gambatte_libretro.so", "libretro-gambatte"),
          ("fceumm_libretro.so", "libretro-fceumm"), ("snes9x_libretro.so", "libretro-snes9x"),
+         ("mednafen_supafaust_libretro.so", "libretro-supafaust"),
          ("pcsx_rearmed_libretro.so", "libretro-pcsx-rearmed"), ("picodrive_libretro.so", "libretro-picodrive"),
          ("mgba_libretro.so", "libretro-mgba"), ("mednafen_pce_fast_libretro.so", "libretro-beetle-pce-fast"),
          ("race_libretro.so", "libretro-race"), ("fake08_libretro.so", "libretro-fake08"),
@@ -43,6 +44,7 @@ CORE_PACKAGE = dict(CORES)
 # shader preset, overrides and remaps in a folder of that name. tests/run_core_names.sh loads every packed core and
 # checks this table.
 CORE_LIBRARY_NAME = {"gpsp_libretro.so": "gpSP", "gambatte_libretro.so": "Gambatte", "fceumm_libretro.so": "FCEUmm",
+                     "mednafen_supafaust_libretro.so": "Beetle Supafaust",
                      "snes9x_libretro.so": "Snes9x", "pcsx_rearmed_libretro.so": "PCSX-ReARMed",
                      "picodrive_libretro.so": "PicoDrive", "mgba_libretro.so": "mGBA",
                      "mednafen_pce_fast_libretro.so": "Beetle PCE Fast", "race_libretro.so": "RACE",
@@ -85,6 +87,8 @@ def pkg():
 def cores_of(chip):
     """The core files of the chip's systems, in CORE_ORDER."""
     need = chip_cores(chip)
+    if os.environ.get("PP_SUPAFAUST") == "1" and "snes9x_libretro.so" in need:
+        need.append("mednafen_supafaust_libretro.so")
     unknown = [c for c in need if c not in CORE_PACKAGE]
     if unknown:
         raise StageError(f"{unknown}: no PaperPlane package for these cores (stage_packages.py CORES)")

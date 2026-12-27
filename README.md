@@ -31,6 +31,12 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
   </tr>
 </table>
 
+### SNES core
+
+With both cores installed, choose **Settings > General > SNES core**. Snes9x is the default.
+Supafaust uses the same games in `Roms/snes/` and keeps its own files in `Saves/snes-supafaust/`
+and `States/snes-supafaust/`. BS-X and Sufami Turbo files (`.bs` and `.st`) still use Snes9x.
+
 ## Features
 
 | Feature | Where |

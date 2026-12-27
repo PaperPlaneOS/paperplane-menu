@@ -451,7 +451,7 @@ static int settings_check(char *why, size_t whylen)
 		if (id == SET_TIME_ZONE) continue; /* below: its labels */
 		struct pp_settings t = probe;
 		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
-		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_TEXT_SIZE || id == SET_FONT ||
+		                  id == SET_POWER_BUTTON || id == SET_PSP_EMULATOR || id == SET_SNES_CORE || id == SET_TEXT_SIZE || id == SET_FONT ||
 		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL || id == SET_FOCUS;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
@@ -764,10 +764,10 @@ static const char *home_hints(const char *hints)
  * hotkeys (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i of the tab on show is: a
  * pp_setting_id or a ROW_* above. */
 #define ROW_END (-1)
-#define ROWS_MAX 24 /* the longest tab's rows and its ROW_END: General */
+#define ROWS_MAX 25 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[TAB_COUNT][ROWS_MAX] = {
 	{ SET_VOLUME, SET_BRIGHTNESS, SET_BUTTON_SOUNDS, SET_SCREENSAVER, SET_SCREENSAVER_SOUND, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF,
-	  SET_POWER_BUTTON, SET_TAP_TO_POWER, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, ROW_CARD, SET_CLOCK, SET_TIME_ZONE,
+	  SET_POWER_BUTTON, SET_TAP_TO_POWER, SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, SET_PSP_EMULATOR, SET_SNES_CORE, ROW_CARD, SET_CLOCK, SET_TIME_ZONE,
 	  ROW_TIME_AUTO, SET_LANGUAGE, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT, ROW_END },
 	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_MENU_CONTROLS,
 	  ROW_END },
@@ -811,6 +811,8 @@ static int row_shown(int kind)
 		return !pp_on_h700();
 	case SET_RESUME_GAME: case SET_GAME_SWITCHER: case ROW_RA_MENU: case ROW_RA_RESET:
 		return 1;
+	case SET_SNES_CORE:
+		return pp_snes_choices();
 	case SET_PSP_EMULATOR: /* an image with standalone PPSSPP (psp_sa.h) */
 		return pp_psp_sa_available();
 	case SET_TAP_TO_POWER:
@@ -881,7 +883,7 @@ static void log_settings_rows(void)
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_TAP_TO_POWER, "tap-to-power" },
 		{ SET_RESUME_GAME, "resume-game" },
-		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_FOCUS, "focus" }, { SET_PSP_EMULATOR, "psp-emulator" },
+		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_FOCUS, "focus" }, { SET_PSP_EMULATOR, "psp-emulator" }, { SET_SNES_CORE, "snes-core" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_MENU_CONTROLS, "menu-controls" }, { SET_THEME, "theme" },
 		{ SET_GAME_LIST, "game-list" },

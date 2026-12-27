@@ -74,6 +74,7 @@ int pp_log_boot_no(const char *games_root);
 
 /* Paths and overrides. On the device the environment comes from PaperPlane's frontend
  * slot. PP_* exist for host tests. */
+int pp_snes_choices(void);
 const char *pp_env(const char *name, const char *fallback);
 
 /* rename(from, to) for a file or folder that must survive a power cut, then to itself and the folder that holds it

@@ -880,8 +880,11 @@ static int resume_check(const char *root)
 	if (!why && (stat(r->rom, &st) != 0 || !S_ISREG(st.st_mode) || (long long)st.st_size != r->rom_size ||
 	             (long long)st.st_mtime != r->rom_mtime))
 		why = "game";
+	const struct pp_system *running = sys;
 	if (!why) {
-		resume_core_path(root, sys, core, sizeof core);
+		const char *base = strrchr(r->core, '/');
+		if (!strcmp(sys->key, "SNES") && base && !strcmp(base + 1, PP_SUPAFAUST)) running = &pp_supafaust;
+		resume_core_path(root, running, core, sizeof core);
 		/* A state standalone PPSSPP wrote: its program is the core (psp_sa.h; resumed there, whatever the setting). */
 		if (!strcmp(sys->key, "PSP") && pp_psp_sa_is_program(r->core)) pp_psp_sa_program(core, sizeof core);
 		if (strcmp(core, r->core) || pp_resume_core_id(core, &size, id, sizeof id) != 0 || size != r->core_size ||
@@ -902,7 +905,7 @@ static int resume_check(const char *root)
 	unlink(marker);
 	unlink(screen);
 	if (why) unlink(state);
-	const char *newer = !why && r->has_state ? pp_sn_newer(&r->note, root, sys, r->rom, state) : NULL;
+	const char *newer = !why && r->has_state ? pp_sn_newer(&r->note, root, running, r->rom, state) : NULL;
 	if (newer) {
 		r->has_state = 0;
 		pp_startup.resume_state_kept = 1;

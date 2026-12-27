@@ -139,6 +139,8 @@ static const char sgb_options[] =
 
 /* This chip's systems, in its order on screen. A folder with nothing to show is left off the list. */
 #define PP_SYS_ROW(name) PP_SYS_##name,
+/* Same ROM list and system key. Only the running core and its saves differ. */
+const struct pp_system pp_supafaust = { "SNES", "snes", "Super Nintendo", PP_SUPAFAUST, ex_snes, NULL PP_SYS_NO_FLAGS };
 const struct pp_system pp_systems[] = {
 	PP_CHIP_SYSTEMS(PP_SYS_ROW)
 };

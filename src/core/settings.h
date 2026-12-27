@@ -69,6 +69,7 @@ struct pp_settings {
 	                         either way (main.c switcher_prepare) */
 	int button_sounds;    /* "Button sounds": 1 on (the default). A sound for a move, A, B and a list's end
 	                         (uisound.h); 0: the menu never opens the sound device for them */
+	int snes_supafaust; /* 0 Snes9x, 1 Beetle Supafaust */
 	int psp_emulator;     /* enum pp_psp_emulator: "PSP emulator", what runs a PSP game (psp_sa.h) */
 	int diag_choice;      /* "Diagnostic logs": -1 not chosen (the default), 0 off, 1 on; see pp_settings_diag_on */
 	int language;         /* "Language": enum pp_lang (lang.h), English by default */
@@ -141,7 +142,7 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len);
 /* The rows of the Settings page that can change. */
 enum pp_setting_id {
 	SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_RESUME_GAME,
-	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
+	SET_GAME_SWITCHER, SET_PSP_EMULATOR, SET_SNES_CORE, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_UPDATE_CHANNEL,
 	SET_FOCUS, SET_MENU_CONTROLS, SET_TAP_TO_POWER, SET_COUNT

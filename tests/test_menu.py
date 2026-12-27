@@ -475,6 +475,49 @@ class TestListing(Base):
         self.keep("held", "13-held-down-stops-at-end")
 
 
+class TestSnesCore(Base):
+    def test_snes_selection(self):
+        rom = os.path.join(self.games, "Roms", "snes", "Game.sfc")
+        touch(rom)
+        core = os.path.join(self.cores, "mednafen_supafaust_libretro.so")
+        settings = os.path.join(self.games, "PaperPlane", "settings.txt")
+
+        def go(script):
+            r = self.menu.go("wait\nwaitall\n" + script + "quit\n")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            return r.stdout
+
+        def launch(name, folder):
+            log = go("press A\nwait\npress A\n")
+            self.assertIn("game_launch system=SNES core=" + os.path.join(self.cores, name), log)
+            with open(os.path.join(self.run_dir, "ra-args")) as f:
+                self.assertIn(os.path.join(self.cores, name), f.read().splitlines())
+            with open(os.path.join(self.run_dir, "retroarch-runtime.cfg")) as f:
+                cfg = f.read()
+            for key, parent in (("savefile", "Saves"), ("savestate", "States")):
+                path = os.path.join(self.games, parent, folder)
+                self.assertIn(f'{key}_directory = "{path}"', cfg)
+                self.assertTrue(os.path.isdir(path))
+
+        self.assertNotIn("snes-core", go("press START\n"))
+        touch(core)
+        launch("snes9x_libretro.so", "snes")
+        rows = re.search(r"host settings_rows (\S+)", go("press START\n")).group(1).split(",")[1:]
+        toggle = "press START\n" + "press DOWN\n" * rows.index("snes-core") + "press RIGHT\nwaitlog settings_saved\n"
+        go(toggle)
+        with open(settings) as f:
+            self.assertIn("snes_core=supafaust\n", f.read())
+        touch(os.path.join(self.games, "States", "snes", "Game.state.auto"), b"old")
+        launch("mednafen_supafaust_libretro.so", "snes-supafaust")
+        with open(os.path.join(self.run_dir, "ra-args")) as f:
+            self.assertNotIn("load ", f.read())
+        os.remove(core)
+        launch("snes9x_libretro.so", "snes")
+        touch(core)
+        go(toggle)
+        launch("snes9x_libretro.so", "snes")
+
+
 class TestLaunch(Base):
     def setUp(self):
         super().setUp()

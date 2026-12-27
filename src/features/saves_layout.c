@@ -60,6 +60,10 @@ static long long newest_state(const char *dir, const char *rom)
 static int both_folders(const char *root, int states, const struct pp_system *sys, char *own, size_t len, char old[PATH_CAP])
 {
 	const char *parent = states ? "States" : "Saves";
+	if (sys == &pp_supafaust) {
+		snprintf(own, len, "%s/%s/" PP_SUPA_DIR, root, parent);
+		return 0; /* Never migrate an old Snes9x folder into Supafaust. */
+	}
 	snprintf(own, len, "%s/%s/%s", root, parent, sys->folder);
 	if (!pp_folder_moved(sys)) return 0;
 	snprintf(old, PATH_CAP, "%s/%s/%s", root, parent, sys->key);
@@ -112,7 +116,7 @@ int pp_saves_dirs(const char *root, const struct pp_system *sys, const char *rom
 		if (is_dir(dir)) continue;
 		snprintf(p, sizeof p, "%s/%s", root, i ? "States" : "Saves");
 		make_dir(p);
-		if (!pp_system_saves_at_root(sys) || i) pp_rename_finish(p, sys->folder);
+		if (sys != &pp_supafaust && (!pp_system_saves_at_root(sys) || i)) pp_rename_finish(p, sys->folder);
 		make_dir(dir);
 		if (!is_dir(dir)) return -1;
 	}
