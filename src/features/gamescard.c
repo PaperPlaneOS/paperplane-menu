@@ -51,6 +51,9 @@ extern char **environ;
 static const char *const g_folders[] = { "Roms", "Saves", "States", "Screenshots", "Bios" };
 #define N_FOLDERS 5
 #define ROMS 0
+#define SAVES 1
+#define STATES 2
+#define SCREENSHOTS 3
 #define BIOS 4 /* only when the card's has a BIOS file */
 
 /* A device node as it was: one made for a card put in later differs, whatever its number. */
@@ -66,7 +69,7 @@ struct choice {
 
 static struct {
 	int in_use;
-	char roms[256], bios[270]; /* what lies over GAMES's Roms ("": the card itself) and Bios, below the card */
+	char below[N_FOLDERS][270]; /* each GAMES folder's name (or path for Bios) on the card; Roms "": the card itself */
 	int folders;        /* the g_folders mounted, a bit each */
 	int layers;         /* times the card is mounted over them (pp_gc_rejoin) */
 	int parked, again, read_only;
@@ -123,7 +126,7 @@ static void tell(int in_use)
 	char path[300];
 	snprintf(path, sizeof path, "%s/" KEY_FILE, pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 	g.in_use = in_use;
-	atomic_store(&pp_roms_is_top, in_use && !g.roms[0]);
+	atomic_store(&pp_roms_is_top, in_use && !g.below[ROMS][0]);
 	atomic_store(&g_key, in_use ? PP_GC_KEY(g.vol.serial) : 0);
 	atomic_store(&g_in_use, in_use);
 	FILE *f = in_use ? fopen(path, "we") : NULL;
@@ -624,7 +627,7 @@ enum kind {
 };
 struct content {
 	enum kind kind;
-	char roms[256], bios[256]; /* the folders' names as the card has them, or "" */
+	char below[N_FOLDERS][256]; /* the folders' names as the card has them, or "" */
 	unsigned there;            /* the systems with a folder in Roms, a bit each (for K_GAMES only with whole) */
 };
 
@@ -671,21 +674,24 @@ static int content_of(const char *dir, int whole, struct content *c)
 		if (is_dir(d, e)) {
 			const struct pp_system *sys = pp_folder_system(e->d_name, strlen(e->d_name));
 			if (sys && !(sys->flags & PP_SYS_F_PORTS)) systems |= 1u << (sys - pp_systems);
-			for (int i = 0; i < N_FOLDERS; i++) own |= !strcasecmp(e->d_name, g_folders[i]);
-			if (!strcasecmp(e->d_name, g_folders[ROMS])) snprintf(c->roms, sizeof c->roms, "%s", e->d_name);
-			if (!strcasecmp(e->d_name, g_folders[BIOS])) snprintf(c->bios, sizeof c->bios, "%s", e->d_name);
+			for (int i = 0; i < N_FOLDERS; i++) {
+				if (!strcasecmp(e->d_name, g_folders[i])) {
+					own = 1;
+					snprintf(c->below[i], sizeof c->below[i], "%s", e->d_name);
+				}
+			}
 		}
 		boot |= boot_name(e->d_name);
 		ours |= own;
 		others |= !own;
 	}
 	closedir(d);
-	if (!c->roms[0] && __builtin_popcount(systems) >= TOP_SYSTEMS) {
+	if (!c->below[ROMS][0] && __builtin_popcount(systems) >= TOP_SYSTEMS) {
 		c->kind = K_TOP;
 		return 0;
 	}
-	if (c->roms[0]) {
-		snprintf(path, sizeof path, "%s/%s", dir, c->roms);
+	if (c->below[ROMS][0]) {
+		snprintf(path, sizeof path, "%s/%s", dir, c->below[ROMS]);
 		if (!(d = opendir(path))) return -1;
 		while ((whole || !c->there) && (e = readdir(d))) {
 			if (litter(e->d_name)) continue;
@@ -695,7 +701,7 @@ static int content_of(const char *dir, int whole, struct content *c)
 		}
 		closedir(d);
 	}
-	c->kind = c->there ? K_GAMES : boot ? K_BOOT : others || any || (ours && !c->roms[0]) ? K_OTHER : ours ? K_ROMS_EMPTY : K_EMPTY;
+	c->kind = c->there ? K_GAMES : boot ? K_BOOT : others || any || (ours && !c->below[ROMS][0]) ? K_OTHER : ours ? K_ROMS_EMPTY : K_EMPTY;
 	return 0;
 }
 
@@ -734,19 +740,22 @@ static int has_bios_file(const char *below)
 	return has_bios(path, 1, &left);
 }
 
-/* Which folders of the card's lie over GAMES's Roms and Bios. ROCKNIX keeps its BIOS files in roms/bios, muOS in
- * MUOS/bios. */
+/* Which folders of the card's lie over GAMES's folders, with the card's own names. ROCKNIX keeps its BIOS files in
+ * roms/bios, muOS in MUOS/bios. */
 static void places(const struct content *c)
 {
-	snprintf(g.roms, sizeof g.roms, "%s", c->kind == K_TOP ? "" : c->roms[0] ? c->roms : g_folders[ROMS]);
-	snprintf(g.bios, sizeof g.bios, "%s", c->bios);
-	if (g.bios[0] && has_bios_file(g.bios)) return;
-	if (g.roms[0]) {
-		snprintf(g.bios, sizeof g.bios, "%s/bios", g.roms);
-		if (has_bios_file(g.bios)) return;
+	for (int i = 0; i < N_FOLDERS; i++)
+		snprintf(g.below[i], sizeof g.below[i], "%s", c->below[i][0] ? c->below[i] : g_folders[i]);
+	snprintf(g.below[ROMS], sizeof g.below[ROMS], "%s",
+	         c->kind == K_TOP ? "" : c->below[ROMS][0] ? c->below[ROMS] : g_folders[ROMS]);
+	snprintf(g.below[BIOS], sizeof g.below[BIOS], "%s", c->below[BIOS]);
+	if (g.below[BIOS][0] && has_bios_file(g.below[BIOS])) return;
+	if (g.below[ROMS][0]) {
+		snprintf(g.below[BIOS], sizeof g.below[BIOS], "%s/bios", g.below[ROMS]);
+		if (has_bios_file(g.below[BIOS])) return;
 	}
-	snprintf(g.bios, sizeof g.bios, "MUOS/bios");
-	if (!has_bios_file(g.bios)) g.bios[0] = 0;
+	snprintf(g.below[BIOS], sizeof g.below[BIOS], "MUOS/bios");
+	if (!has_bios_file(g.below[BIOS])) g.below[BIOS][0] = 0;
 }
 
 static int make_folder(const char *below)
@@ -767,8 +776,9 @@ static int make_folder(const char *below)
 static int make_folders(const struct content *c)
 {
 	char below[300];
-	const char *roms = c->roms[0] ? c->roms : g_folders[ROMS];
-	if ((!c->roms[0] && make_folder(roms) != 0) || (!c->bios[0] && make_folder(g_folders[BIOS]) != 0)) return -1;
+	const char *roms = c->below[ROMS][0] ? c->below[ROMS] : g_folders[ROMS];
+	if ((!c->below[ROMS][0] && make_folder(roms) != 0) ||
+	    (!c->below[BIOS][0] && make_folder(g_folders[BIOS]) != 0)) return -1;
 	for (int i = 0; i < pp_system_count; i++) {
 		snprintf(below, sizeof below, "%s/%s", roms, pp_systems[i].folder);
 		if (!(c->there & 1u << i) && make_folder(below) != 0) return -1;
@@ -781,7 +791,7 @@ static int make_folders(const struct content *c)
 
 static void folder_paths(const char *root, int i, char from[700], char to[700])
 {
-	const char *below = i == ROMS ? g.roms : i == BIOS ? g.bios : g_folders[i];
+	const char *below = g.below[i];
 	snprintf(from, 700, "%s%s%s", card_dir(), below[0] ? "/" : "", below);
 	snprintf(to, 700, "%s/%s", root, g_folders[i]);
 }
@@ -804,7 +814,7 @@ static int bind_folders(const char *root)
 	int i, want = 0, bound = 0;
 	for (i = 0; i < N_FOLDERS; i++) {
 		folder_paths(root, i, from, to);
-		if (i == BIOS && !g.bios[0]) continue;
+		if (i == BIOS && !g.below[BIOS][0]) continue;
 		if ((mkdir(from, 0755) != 0 && errno != EEXIST) || (mkdir(to, 0755) != 0 && errno != EEXIST)) goto fail;
 		if (!(g.folders & 1 << i) && cover(to) != 0) goto fail;
 		g.folders |= 1 << i;
@@ -1148,7 +1158,7 @@ int pp_gc_rejoin(const char *root)
 		for (i = 0; i < N_FOLDERS; i++) {
 			if (!(g.folders & 1 << i)) continue;
 			folder_paths(root, i, from, to);
-			if (i == BIOS && !has_bios_file(g.bios)) continue; /* it would hide GAMES's from then on */
+			if (i == BIOS && !has_bios_file(g.below[BIOS])) continue; /* it would hide GAMES's from then on */
 			if ((mkdir(from, 0755) != 0 && errno != EEXIST) || bind_over(from, to) != 0) break;
 		}
 		ok = i == N_FOLDERS;

@@ -391,15 +391,18 @@ static void case_empty(void)
 static void case_ext4(void)
 {
 	struct statfs s;
-	card("/tmp/c.img", "ext4", "Roms/GBA Saves", "Roms/GBA/card.gba");
+	card("/tmp/c.img", "ext4", "Roms/GBA saves states screenshots",
+	     "Roms/GBA/card.gba saves/old.srm states/old.state screenshots/shot.png");
 	int fd = attach("/tmp/c.img", SLOT, 0);
 	CHECK(start() == 1);
 	result_is("used");
 	CHECK(statfs(GAMES "/Roms", &s) == 0 && s.f_type == EXT4_MAGIC);
 	CHECK(there(GAMES "/Roms/GBA/card.gba"));
+	CHECK(there(GAMES "/Saves/old.srm") && there(GAMES "/States/old.state") && there(GAMES "/Screenshots/shot.png"));
+	CHECK(!there(CARD "/Saves") && !there(CARD "/States") && !there(CARD "/Screenshots"));
 	sh("echo sram >" GAMES "/Saves/a.srm");
 	pp_gc_sync(GAMES);
-	CHECK(there(CARD "/Saves/a.srm"));
+	CHECK(there(CARD "/saves/a.srm"));
 	CHECK(pp_gc_park(GAMES) == 0 && !there(GAMES "/Saves/a.srm"));
 	settle();
 	CHECK(pp_gc_in_use() && there(GAMES "/Saves/a.srm"));

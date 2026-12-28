@@ -170,6 +170,13 @@ class TestKinds(Slot):
                 self.assertFalse(os.path.exists(os.path.join(self.place(), "Bios")))
                 shutil.rmtree(self.place())
 
+    def test_lower_case_saves_states_and_screenshots_keep_the_card_folders(self):
+        self.insert("Roms/gba/a.gba", "saves/gba.srm", "states/gba.state", "screenshots/gba.png")
+        self.assertEqual(self.state(), self.USED)
+        self.assertEqual((self.over("Saves"), self.over("States"), self.over("Screenshots")),
+                         ("saves", "states", "screenshots"))
+        self.assertEqual(sorted(os.listdir(self.place())), ["Roms", "saves", "screenshots", "states"])
+
     def test_a_card_without_one_has_a_file_of_that_name(self):
         self.left_alone(self.OFF, "Roms/gba")
 
