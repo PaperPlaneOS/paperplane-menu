@@ -272,7 +272,7 @@ class TestRun(Base):
     def test_found_by_crc_writes_ticked_media_and_texts(self):
         data = b"sonic" * 100
         self.rom("MD", "Sonic (USA).md", data)
-        self.server.world(games=[game(3, MD, data, "Sonic (USA).md", synopsis={"en": "Fast <blue> & hedgehog."})])
+        self.server.world(games=[game(3, MD, data, "Sonic (USA).md", synopsis={"en": "Fast &lt;blue&gt; &amp; &quot;hedgehog&quot;."})])
         self.settings()
         rc, st = self.run_to_end()
         self.assertEqual(rc, 0, st)
@@ -291,7 +291,7 @@ class TestRun(Base):
         self.assertIn('<game id="3" source="ScreenScraper.fr">', xml)
         self.assertIn("<path>./Sonic (USA).md</path>", xml)
         self.assertIn("<name>Game 3</name>", xml)
-        self.assertIn("<desc>Fast &lt;blue&gt; &amp; hedgehog.</desc>", xml)
+        self.assertIn("<desc>Fast &lt;blue&gt; &amp; &quot;hedgehog&quot;.</desc>", xml)
         self.assertIn("<rating>0.80</rating>", xml)
         self.assertIn("<releasedate>19910623T000000</releasedate>", xml)
         self.assertIn("<developer>Dev &amp; Co</developer>", xml)
@@ -303,7 +303,7 @@ class TestRun(Base):
         self.assertEqual(int.from_bytes(ppi[28:32], "little"), 1)
         self.assertEqual(ppi[40 + 6], 8)  # 0.80: four stars, in half stars
         self.assertEqual(int.from_bytes(ppi[40 + 14:40 + 16], "little"), 1991)  # <releasedate>19910623T000000
-        self.assertTrue(ppi.endswith(b"Sonic (USA).mdGame 3Fast <blue> & hedgehog."))
+        self.assertTrue(ppi.endswith(b"Sonic (USA).mdGame 3Fast <blue> & \"hedgehog\"."))
         self.assertEqual(self.journal_files(), [])  # a finished run leaves no job
         self.assertEqual(self.temp_files(), [])
 

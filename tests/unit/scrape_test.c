@@ -135,9 +135,9 @@ void test_scrape_game(void)
 		"{\"response\":{\"ssuser\":{\"id\":\"u\",\"maxthreads\":\"2\",\"maxrequestsperdmin\":\"30\",\"maxrequestsperday\":\"20000\","
 		"\"requeststoday\":\"7\",\"maxdownloadspeed\":\"128\"},\"jeu\":{\"id\":\"42\","
 		"\"noms\":[{\"region\":\"jp\",\"text\":\"J\"},{\"region\":\"eu\",\"text\":\"E\"},{\"region\":\"ss\",\"text\":\"S\"}],"
-		"\"synopsis\":[{\"langue\":\"fr\",\"text\":\"F\"},{\"langue\":\"en\",\"text\":\"Eng\"},{\"langue\":\"es\",\"text\":\"Esp\"}],"
+		"\"synopsis\":[{\"langue\":\"fr\",\"text\":\"F\"},{\"langue\":\"en\",\"text\":\"Eng &quot;A&quot; &amp; B\"},{\"langue\":\"es\",\"text\":\"Esp\"}],"
 		"\"note\":{\"text\":\"13\"},\"dates\":[{\"region\":\"jp\",\"text\":\"1990\"},{\"region\":\"eu\",\"text\":\"1991-03\"}],"
-		"\"editeur\":{\"text\":\"P\"},\"developpeur\":{\"text\":\"D\"},\"joueurs\":{\"text\":\"1-4\"},"
+		"\"editeur\":{\"text\":\"&copy; P&#039;s\"},\"developpeur\":{\"text\":\"D &amp; &unknown; &\"},\"joueurs\":{\"text\":\"1-4\"},"
 		"\"genres\":[{\"noms\":[{\"langue\":\"en\",\"text\":\"Action\"},{\"langue\":\"es\",\"text\":\"Acci\\u00f3n\"}]}],"
 		"\"medias\":[{\"type\":\"box-2D\",\"region\":\"jp\",\"url\":\"https://x.screenscraper.fr/a?1\"},"
 		"{\"type\":\"box-2D\",\"region\":\"eu\",\"url\":\"https://x.screenscraper.fr/a?2\"},"
@@ -159,6 +159,8 @@ void test_scrape_game(void)
 	CHECK_STR(gm.date, "19910301T000000");
 	CHECK_STR(gm.genre, "Acci\xc3\xb3n");
 	CHECK_STR(gm.players, "1-4");
+	CHECK_STR(gm.publisher, "\xc2\xa9 P's"); /* HTML's character references decoded, others as they are */
+	CHECK_STR(gm.developer, "D & &unknown; &");
 	CHECK_STR(gm.media[SK_BOX].region, "eu");
 	CHECK_STR(gm.media[SK_BOX].url, "https://x.screenscraper.fr/a?2");
 	CHECK_STR(gm.media[SK_SHOT].type, "sstitle"); /* no ss: the title screen */
@@ -166,7 +168,7 @@ void test_scrape_game(void)
 	CHECK_STR(gm.media[SK_VIDEO].type, "video-normalized");
 	/* zh: English, never French */
 	CHECK(ss_game_read(&j, ssj_path(&j, 0, "response", "jeu", NULL), "zh", reg, n, &gm) == 0);
-	CHECK_STR(gm.desc, "Eng");
+	CHECK_STR(gm.desc, "Eng \"A\" & B");
 	CHECK_STR(gm.genre, "Action");
 	struct ss_quota q = { 0 };
 	ss_quota_read(&j, &q);

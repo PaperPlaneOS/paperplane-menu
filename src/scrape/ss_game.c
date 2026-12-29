@@ -7,6 +7,40 @@
 
 #include "ss_game.h"
 
+/* ScreenScraper's texts have HTML's character references ("the &quot;Coalition&quot; force", "Luigi&#039;s"): decoded in
+ * place, carriage returns left out. */
+static void html_text(char *s)
+{
+	static const struct { const char *ref, *as; } named[] = { /* none is longer than its reference */
+		{ "&amp;", "&" }, { "&quot;", "\"" }, { "&apos;", "'" }, { "&lt;", "<" }, { "&gt;", ">" }, { "&copy;", "\xc2\xa9" },
+	};
+	char *o = s;
+	while (*s) {
+		if (*s == '\r') {
+			s++;
+			continue;
+		}
+		if (*s == '&') {
+			size_t i = 0, n = sizeof named / sizeof named[0];
+			while (i < n && strncmp(s, named[i].ref, strlen(named[i].ref))) i++;
+			if (i < n) {
+				for (const char *c = named[i].as; *c; c++) *o++ = *c;
+				s += strlen(named[i].ref);
+				continue;
+			}
+			char *e = s;
+			long c = s[1] == '#' && s[2] >= '0' && s[2] <= '9' ? strtol(s + 2, &e, 10) : 0;
+			if (*e == ';' && c >= 32 && c < 127) {
+				*o++ = (char)c;
+				s = e + 1;
+				continue;
+			}
+		}
+		*o++ = *s++;
+	}
+	*o = 0;
+}
+
 /* The text of the first item of arr whose field key is one of want (in want's order), or with any=1 the first item:
  * into out. 1 when one was taken. */
 static int pick_text(const struct ssj *j, int arr, const char *key, const char *const *want, int nwant, int any, char *out,
@@ -89,6 +123,8 @@ int ss_game_read(const struct ssj *j, int jeu, const char *lang, const char *con
 	text_of(j, ssj_get(j, jeu, "joueurs"), g->players, sizeof g->players);
 	int genre = ssj_item(j, ssj_get(j, jeu, "genres"), 0);
 	if (genre >= 0) pick_text(j, ssj_get(j, genre, "noms"), "langue", langs, nl, 0, g->genre, sizeof g->genre, NULL, 0);
+	char *const texts[] = { g->name, g->desc, g->developer, g->publisher, g->genre };
+	for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) html_text(texts[i]);
 	int medias = ssj_get(j, jeu, "medias");
 	static const char *const box[] = { "box-2D" }, *const shot[] = { "ss", "sstitle" }, *const label[] = { "support-texture" },
 	                         *const video[] = { "video-normalized", "video" };
@@ -131,39 +167,6 @@ static int own_rom(const struct ss_own *own, const struct ssj *j, int rom)
 int ss_own_pick(void *own, const struct ssj *j, int list, int item)
 {
 	return list == L_ROMS ? own_rom(own, j, item) : own_crc(own, j, item, "crc");
-}
-
-/* The hacks' texts have HTML's character references ("Luigi&#039;s"): decoded in place, carriage returns left out. */
-static void html_text(char *s)
-{
-	static const struct { const char *ref; char c; } named[] = {
-		{ "&amp;", '&' }, { "&quot;", '"' }, { "&apos;", '\'' }, { "&lt;", '<' }, { "&gt;", '>' },
-	};
-	char *o = s;
-	while (*s) {
-		if (*s == '\r') {
-			s++;
-			continue;
-		}
-		if (*s == '&') {
-			size_t i = 0, n = sizeof named / sizeof named[0];
-			while (i < n && strncmp(s, named[i].ref, strlen(named[i].ref))) i++;
-			if (i < n) {
-				*o++ = named[i].c;
-				s += strlen(named[i].ref);
-				continue;
-			}
-			char *e = s;
-			long c = s[1] == '#' && s[2] >= '0' && s[2] <= '9' ? strtol(s + 2, &e, 10) : 0;
-			if (*e == ';' && c >= 32 && c < 127) {
-				*o++ = (char)c;
-				s = e + 1;
-				continue;
-			}
-		}
-		*o++ = *s++;
-	}
-	*o = 0;
 }
 
 /* 1 when key is one of the game's names, in any region. */
