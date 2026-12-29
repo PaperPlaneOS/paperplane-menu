@@ -348,6 +348,7 @@ class Device(unittest.TestCase):
         self.start(PP_SHIM_WAKE_POWER="1")
         self.wait_for("folder_read items=2")
         self.wait_for("kdsetmode 1", source=self.calls)  # KD_GRAPHICS on tty1
+        time.sleep(2.1)  # window: a tap right after the start does not sleep (NO_TAP_SLEEP_AFTER_START_MS)
         self.press(0, KEY_POWER)  # a tap
         self.wait_for("sleep_wake")
         with open(state) as fh:

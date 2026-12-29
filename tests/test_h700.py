@@ -1041,6 +1041,38 @@ class TestPower(Base):
         self.assertIn("volume=16", read(os.path.join(self.games, "PaperPlane", "settings.txt")))
 
 
+class TestPowerAtStartup(Base):
+    # A second tap on the way up must not suspend a device that is still starting.
+    STARTING = {"PP_FAKE_SLEEP": "1", "PP_FAKE_START_MS": "600000"}
+
+    def test_a_tap_does_not_sleep(self):
+        r = self.go("wait\npress POWER\nwaitlog power_tap_ignored\nquit\n", env=self.STARTING)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("power_tap_ignored reason=startup", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+
+    def test_a_tap_in_a_game_does_not_sleep(self):
+        self.games_in("GBA", "Metroid.gba")
+        r = self.go("wait\nwaitall\npress A\nwait\npress A\ningame down POWER\ningame up POWER\n"
+                    "ingame down POWER\nquit\n", env=dict(self.STARTING, FAKE_RA_MODE="wait"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("power_tap_ignored reason=startup", r.stdout)
+        self.assertNotIn("sleep_enter", r.stdout)
+        self.assertIn("game_exit", r.stdout)  # the hold still stops the game
+
+    def test_a_hold_still_powers_off(self):
+        r = self.go("wait\ndown POWER\nsleep 1100\nup POWER\nquit\n", env=self.STARTING)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("power_off reason=button", r.stdout)
+
+    def test_a_tap_sleeps_once_started(self):
+        r = self.go("wait\nsleep 50\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n",
+                    env={"PP_FAKE_SLEEP": "1", "PP_FAKE_START_MS": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sleep_enter reason=button", r.stdout)
+        self.assertNotIn("power_tap_ignored", r.stdout)
+
+
 class TestLight(Base):
     def test_levels_follow_max_brightness(self):
         write(os.path.join(self.games, "PaperPlane", "settings.txt"), "brightness=1\n")

@@ -117,6 +117,9 @@ static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
 #define POWER_HOLD_IN_GAME_MS 1000
 #define POWER_HOLD_MENU_MS 1000      /* a tap sleeps, a hold is the power action */
 #define IGNORE_POWER_AFTER_WAKE_MS 700
+/* A second Power tap while the screen is still black would suspend in the middle of the start (drivers still
+ * loading). From the input devices' opening; a hold still powers off. */
+#define NO_TAP_SLEEP_AFTER_START_MS 2000
 /* Asked to stop (SIGTERM: Power held, the power-off alarm, or PaperPlane powering off),
  * RetroArch closes as after F+Start: auto save state if turned on, the game's save, then exit
  * (drm_ctx check_window, RUNLOOP_TIME_TO_EXIT, retroarch_main_quit). A second
@@ -156,6 +159,7 @@ static uint64_t g_flush_due, g_clock_due = UINT64_MAX;
 static struct pp_idle g_idle;
 static uint64_t g_power_down_at;       /* when Power went down in the menu */
 static uint64_t g_ignore_power_until;  /* the press that woke the device */
+static uint64_t g_tap_sleep_from;      /* no Power tap sleeps before this (NO_TAP_SLEEP_AFTER_START_MS) */
 static int g_poweroff_after_game;      /* the game is being stopped to power off: a Power hold, or the power-off alarm */
 static const char *g_poweroff_reason = "asleep"; /* power_off's reason then: hold, or asleep (the alarm) */
 /* Resume into game (resume.h). */
@@ -4756,6 +4760,14 @@ static void game_sleep(pid_t pid, uint64_t *kill_at)
 	if (!*kill_at) hdmi_recheck("wake", 1); /* and one the kernel did not report */
 }
 
+/* A Power tap too soon after the start to sleep. */
+static int tap_at_startup(void)
+{
+	if (pp_now_ms() >= g_tap_sleep_from) return 0;
+	pp_log_event("power_tap_ignored", "reason=startup");
+	return 1;
+}
+
 /* Power in a game: a tap sleeps, a hold of POWER_HOLD_IN_GAME_MS stops the game (the loop). */
 static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t *kill_at)
 {
@@ -4764,7 +4776,7 @@ static void game_power(int pressed, pid_t pid, uint64_t *power_down_at, uint64_t
 	if (pressed) { *power_down_at = pp_now_ms(); return; }
 	int tap = *power_down_at && !*kill_at;
 	*power_down_at = 0;
-	if (tap) game_sleep(pid, kill_at);
+	if (tap && !tap_at_startup()) game_sleep(pid, kill_at);
 }
 
 /* The lid during a game, on a device whose fact says it has one
@@ -5520,7 +5532,7 @@ static void handle_key(const struct pp_key_event *e)
 			g_power_down_at = pp_now_ms();
 		} else if (g_power_down_at) {
 			g_power_down_at = 0;
-			sleep_or_screen_off("button");
+			if (!tap_at_startup()) sleep_or_screen_off("button");
 		}
 		return;
 	}
@@ -5918,6 +5930,11 @@ int main(void)
 
 	int ndev = pp_input_open();
 	pp_log_event("input_ready", "devices=%d ms_since_start=%llu", ndev, (unsigned long long)(pp_now_ms() - t_start));
+#ifdef PP_HOST
+	g_tap_sleep_from = pp_now_ms() + strtoull(pp_env("PP_FAKE_START_MS", "0"), NULL, 10); /* host tests: no wait unless asked */
+#else
+	g_tap_sleep_from = pp_now_ms() + NO_TAP_SLEEP_AFTER_START_MS;
+#endif
 	log_base_markers();
 
 	pp_status_start(g_wake[1]);
