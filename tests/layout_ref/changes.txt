@@ -1,5 +1,92 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# New screens: a game that doesn't start because its save from another system could not be copied
-save-copy-*.*  new
+# Settings > General: "Power management" and "Time & language" in place of the rows they took, and "Single system mode"
+about.about-row  body
+about.back  body
+accent-rose-grid.settings  body
+artbook-screens.general  body
+artbook-settings.settings  body
+artbook-tabs.general  body
+background-slate.settings  body
+background-white-grid.settings  body
+background-white.settings  body
+battery-charging-low.settings  body
+battery-charging.settings  body
+battery-empty.settings  body
+battery-full.settings  body
+battery-low.settings  body
+battery-none.settings  body
+battery-plugged.settings  body
+boot.settings  body
+cart-tabs.general  body
+focus-mode-themed.row-ps  body
+focus-mode.row  body
+focus-mode.row-gbc  body
+games-card-question.row-off  body
+games-card-question.row-on  body
+hangar-grid-screens.general  body
+hangar-grid-tabs.general  body
+hangar-list-screens.general  body
+hangar-list-tabs.general  body
+media-art.settings  body
+no-card.settings  body
+pixel-screens.general  body
+pixel-tabs.general  body
+power-over-screens.settings  body
+test-mark.settings  body
+update-beta.row  body
+update.back  body
+update.row  body
+version-line.settings  body
+wifi-connected-long.settings  body
+wifi-connected.settings  body
+wifi-off.settings  body
+wifi-scanning.settings  body
+wifi-starting.settings  body
+wifi-stopping.settings  body
+wifi-stuck.settings  body
+settings-extremes.top  body
+settings-extremes.lower  body
+settings-locked.sound-*  body
+settings-rows.general-*  body,foot,gone
+settings-no-wifi.general-*  body,foot,gone
+settings-no-wifi-large.general-*  body,foot,gone
+settings-values.*  body
+
+# The settings now in a submenu: its title, and its rows without the tab bar
+clock-12.clock-row  title,body
+clock-12.zone-row  title,body
+settings-locked.poweroff  title,body
+settings-locked.screen-off-5m  title,body
+settings-locked.sleep-*  title,body
+settings-wifi.time-auto*  title,body
+settings-values.auto_off-*  title,body
+settings-values.clock-*  title,body
+settings-values.power_button-*  title,body
+settings-values.screen_off-*  title,body
+settings-values.sleep_after-*  title,body
+settings-values.tap_to_power-*  title,body
+settings-values.time_zone-*  title,body
+settings-extremes.power  new
+settings-extremes.time  new
+settings-submenus.*  new
+
+# The name "Single system mode": its list's title, and the first start's question
+settings-lists.focus  title
+first-boot.focus*  title,body
+first-boot-two.focus  title,body
+
+# ScreenScraper: RetroAchievements' sign-in form, all there is when signed out; signing out goes back to Settings
+scraper-signin.empty  new
+scraper-signin.filled  new
+scraper-signin.checking  title
+scraper-signin.wrong  title,body,foot
+scraper-signed-out.account  gone
+scraper-signed-out.first  gone
+scraper-signed-out.out  new
+scraper-signed-out.form  new
+
+# "2nd SD card" in the second card's messages
+games-card-question*.ask  body
+games-card-no-games.*  body

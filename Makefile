@@ -69,9 +69,10 @@ SRC_UPDATE = src/features/update.c src/features/update_screen.c
 # PaperPlane's network services (src/features/netapps.h): their switches, their freeze around each game, and their
 # screens in Settings (src/features/netapps_screen.h); the scraper as the menu runs it (src/features/scraper.h) and its
 # screen (src/features/scraper_screen.h); RetroAchievements (src/features/cheevos.h) and its screen
-# (src/features/cheevos_screen.h): never run before the first frame.
+# (src/features/cheevos_screen.h); the two screens' sign-in form (src/features/signin_form.h): never run before the
+# first frame.
 SRC_NET = src/features/netapps.c src/features/netapps_screen.c src/features/helper.c src/features/scraper.c src/features/scraper_screen.c \
-  src/features/cheevos.c src/features/cheevos_screen.c
+  src/features/cheevos.c src/features/cheevos_screen.c src/features/signin_form.c
 # The rotation of the menu's own logs on GAMES (src/features/log_prune.h), after that: the worker runs it
 # once a boot, well after the first frame. The mask of network details in the kernel log it keeps after a game on a
 # test boot (src/features/net_mask.h): the worker, after a game. Settings > Diagnostic logs (src/features/diag_logs.h):

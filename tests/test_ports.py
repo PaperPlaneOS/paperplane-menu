@@ -593,11 +593,13 @@ class TestSettingsRows(Ports, WifiBase):
     """The Settings page's tabs and order on this platform (src/core/ui.c g_tab_rows, row_shown), on an image with Wi-Fi,
     the time, file transfer and the PortMaster installer: "Install PortMaster" after File transfer while PortMaster.sh is
     missing."""
-    WITH_PM = ["tab-general", "volume", "brightness", "button-sounds", "screensaver", "screensaver-sound", "screen-off", "sleep-after", "auto-off", "power-button",
-               "resume-game", "game-switcher", "focus", "clock", "time-zone", "time-auto", "language", "diag-logs", "about",
+    WITH_PM = ["tab-general", "volume", "brightness", "time", "power", "button-sounds", "screensaver", "screensaver-sound",
+               "resume-game", "game-switcher", "focus", "diag-logs", "about",
                "tab-appearance", "theme", "background", "accent", "font", "text-size", "game-video", "game-video-audio", "menu-controls",
                "tab-network", "wifi",
-               "tab-apps", "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test"]
+               "tab-apps", "files", "xfer", "portmaster", "ra-menu", "ra-reset", "input-test",
+               "page-power", "screen-off", "sleep-after", "auto-off", "power-button",
+               "page-time", "clock", "time-zone", "time-auto", "language"]
 
     def rows(self, extra=None, rtc1=True):
         if rtc1:  # Power off delay's wake alarm (sleep_h700.c pp_autopoweroff_available)
@@ -654,7 +656,7 @@ class TestSettingsRows(Ports, WifiBase):
         with open(dev, "wb") as fh:
             fh.write(first)
         want = self.expected(portmaster=False)
-        want.insert(want.index("clock"), "sd-card-2")
+        want.insert(want.index("diag-logs"), "sd-card-2")
         rows = self.rows({"PP_GAMESCARD_DEV": dev, "PP_GAMESCARD_DIR": card, "PP_GAMESCARD_WAIT_MS": "0"})
         self.assertEqual(rows, want)
         self.assertEqual(os.listdir(os.path.join(card, "ports")), ["Quake.sh"])

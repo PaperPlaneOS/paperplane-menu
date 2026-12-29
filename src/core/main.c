@@ -2657,9 +2657,9 @@ static void gc_loud(void)
 
 static void gc_notice(enum pp_gc_notice n)
 {
-	if (n == GC_N_REMOVED) pp_ui_toast(T("SD card 2 removed"));
-	else if (n == GC_N_UNREADABLE) pp_ui_banner(T("Failed to read SD card 2"));
-	else if (n == GC_N_READ_ONLY) pp_ui_banner(T("SD card 2 is read-only"));
+	if (n == GC_N_REMOVED) pp_ui_toast(T("2nd SD card removed"));
+	else if (n == GC_N_UNREADABLE) pp_ui_banner(T("Failed to read 2nd SD card"));
+	else if (n == GC_N_READ_ONLY) pp_ui_banner(T("2nd SD card is read-only"));
 }
 
 static void gc_job(enum pp_card_job job)
@@ -2799,7 +2799,7 @@ static int gc_tick(void)
 	const int waiting = pp_gc_waiting();
 	if (waiting && !g_gc.waiting) {
 		pp_log_event("games_card_waiting", NULL);
-		pp_ui_banner(T("Restart to use SD card 2"));
+		pp_ui_banner(T("Restart to use 2nd SD card"));
 		dirty = 1;
 	}
 	g_gc.waiting = waiting;

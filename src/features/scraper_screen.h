@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > Scraper (the scraper itself: scraper.h).
  *
- * The screen: Account (the signed-in name, or Not signed in; A signs in with the on-screen keyboard, username then
- * password, X signs out), Systems (All or N selected; A opens the list of the systems with games, each On or Off, X all
- * or none), Box art, Screenshot, Label, Video, Rating, Synopsis (On or Off each), Overwrite (Off or On), Region (Auto,
- * USA, Europe, Japan, World), then Start, or Resume when a run was cut off or has stopped. The selected row's hint above
- * the footer: the account's requests today, the size of a clip, or where the data comes from; why the last run stopped
- * until the first key. Start without Wi-Fi opens the Wi-Fi screen, as File transfer does.
+ * Signed out, the screen is the sign-in form (signin_form.h), as RetroAchievements'; B goes back to Settings. Signed
+ * in: Account (the name; A opens the form with the name in it, X signs out and goes back to Settings), Systems (All or
+ * N selected; A opens the list of the systems with games, each On or Off, X all or none), Box art, Screenshot, Label,
+ * Video, Rating, Synopsis (On or Off each), Overwrite (Off or On), Region (Auto, USA, Europe, Japan, World), then
+ * Start, or Resume when a run was cut off or has stopped. The selected row's hint above the footer: the account's
+ * requests today, the size of a clip, or where the data comes from; why the last run stopped until the first key. Start
+ * without Wi-Fi opens the Wi-Fi screen, as File transfer does.
  *
  * While a run goes on the screen shows its progress: the system, the count and a bar, the game under way, the games
  * found, not found and failed, and why it waits when it does; X stops it (asked first), B leaves it running in the

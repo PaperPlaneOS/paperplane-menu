@@ -15,7 +15,7 @@ English.
 
 The image carries each catalogue as a GNU MO file, made by `scripts/make_frontend.py`; `make lang` writes the same
 files to `out/lang/` for the host tests. The menu reads a catalogue when its language is first chosen, in Settings >
-General > Language or the language list of the first start (`src/core/lang.h`).
+General > Time & language > Language or the language list of the first start (`src/core/lang.h`).
 
 ## Marking a text
 

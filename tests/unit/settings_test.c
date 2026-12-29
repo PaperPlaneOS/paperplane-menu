@@ -826,7 +826,7 @@ void test_settings_screensaver(void)
 	pp_setting_value(&s, SET_SCREENSAVER_SOUND, v, sizeof v); CHECK_STR(v, "3");
 }
 
-/* Settings > One-console mode: Off by default; a system's folder from the chip's list (by name, case aside), a folder the chip
+/* Settings > Single system mode: Off by default; a system's folder from the chip's list (by name, case aside), a folder the chip
  * lacks counts as Off but is kept; Left and Right round Off and every system. */
 void test_settings_focus(void)
 {
@@ -851,7 +851,7 @@ void test_settings_focus(void)
 	CHECK_STR(s.focus, "");
 	n = pp_settings_format(&s, buf, sizeof buf);
 	CHECK(n > 0 && strstr(buf, "\nfocus=off\n"));
-	CHECK_STR(pp_setting_label(SET_FOCUS), "One-console mode");
+	CHECK_STR(pp_setting_label(SET_FOCUS), "Single system mode");
 	/* Round both ways: Off, the systems in the chip's order, Off again. */
 	CHECK(pp_setting_step(&s, SET_FOCUS, 1)); CHECK_STR(s.focus, pp_systems[0].key);
 	pp_setting_value(&s, SET_FOCUS, v, sizeof v); CHECK_STR(v, pp_systems[0].title);

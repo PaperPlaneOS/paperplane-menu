@@ -813,8 +813,8 @@ class TestResumeH700(Base):
         self.assertEqual(frames_to_png.load(os.path.join(self.frames, "launching.fb"))[(10 * 720 + 10) * 4:(10 * 720 + 10) * 4 + 3],
                          bytes((0, 0, 255 * 77 // 256)))  # the top left pixel, red, darkened: BGRX
 
-    def test_the_row_after_power_button(self):
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 8 + "press RIGHT\nwaitlog settings_saved\nquit\n")
+    def test_the_row_after_the_screensavers(self):
+        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\nwaitlog settings_saved\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertGreaterEqual(at_ms(r.stdout, "settings_saved") - at_ms(r.stdout, "host settings_rows"), 1500)  # the debounce
         self.assertTrue(read(os.path.join(self.games, "PaperPlane", "settings.txt")).endswith("resume_game=off\ngame_switcher=on\nbutton_sounds=on\npsp_emulator=standalone\nlanguage=en\nscreensaver_s=120\nscreensaver_sound=0\nbt_volume=10\nupdate_channel=stable\nfocus=off\nmenu_controls=on\ntap_to_power=on\n"))
@@ -828,7 +828,7 @@ exit ${FAKE_PPHOLD_RC:-0}
 
 
 class TestTapToPower(Base):
-    """Settings > General > Tap to power (src/features/power_hold.h): right under "Power button (hold)" on an image with
+    """Settings > General > Power management > Tap to power (src/features/power_hold.h): right under "Power button (hold)" on an image with
     PaperPlane's pphold and a device whose facts give the power chip's factory hold; On by default and for a settings
     file from before it; a change runs pphold at once with 128 ms (On) or the factory hold (Off), on the worker."""
 
@@ -848,7 +848,8 @@ class TestTapToPower(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         rows = self.rows(r.stdout)
         self.assertIn("tap-to-power", rows)
-        return "waitall\npress START\nwaitlog host settings_rows\n" + "press DOWN\n" * (rows.index("tap-to-power") - 1), rows
+        import test_menu
+        return "waitall\npress START\nwaitlog host settings_rows\n" + test_menu.to_setting(rows, "tap-to-power"), rows
 
     def written(self):
         return read(self.calls).splitlines() if os.path.exists(self.calls) else []
@@ -1471,11 +1472,12 @@ class TestAutoPowerOff(Sleepy):
     def saved(self):
         return read(os.path.join(self.games, "PaperPlane", "settings.txt"))
 
+    # Volume, Brightness, Time & language, Power management: Screen off delay, Sleep delay, Power off delay.
+    TO_ROW = "press DOWN\n" * 3 + "press A\n" + "press DOWN\n" * 2
+
     def test_the_row_after_sleep_after_with_the_v4_values(self):
-        # Volume, Brightness, Button sounds, Screensaver delay, Screensaver sound, Screen off delay, Sleep delay, Power off
-        # delay: down 7.
         self.settings("sleep_poweroff_s=0\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "snap row\npress RIGHT\nsnap five\nquit\n")
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "snap row\npress RIGHT\nsnap five\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.keep("row", "43-settings-auto-power-off")
         self.keep("five", "44-settings-auto-power-off-5m")
@@ -1486,7 +1488,7 @@ class TestAutoPowerOff(Sleepy):
         got = []
         self.settings("sleep_poweroff_s=0\n")
         for n in range(1, 10):
-            r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\n" * n + "quit\n")
+            r = self.go("waitall\npress START\n" + self.TO_ROW + "press RIGHT\n" * n + "quit\n")
             got.append(int(self.saved().split("sleep_poweroff_s=")[1].split()[0]))
             self.settings("sleep_poweroff_s=0\n")
         self.assertEqual(got, [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 28800])
@@ -1494,9 +1496,9 @@ class TestAutoPowerOff(Sleepy):
     def test_rtc1_missing_the_row_is_hidden_and_nothing_armed(self):
         shutil.rmtree(self.rtc1)
         self.settings("sleep_poweroff_s=300\n")
-        r = self.go("waitall\npress START\n" + "press DOWN\n" * 7 + "press RIGHT\nquit\n")
+        r = self.go("waitall\npress START\n" + self.TO_ROW + "press RIGHT\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("power_button=ask\n", self.saved())  # down 7 is then Power button (hold), Right from Power off
+        self.assertIn("power_button=ask\n", self.saved())  # its place is then Power button (hold)'s, Right from Power off
         self.assertIn("sleep_poweroff_s=300\n", self.saved())
         self.assertEqual(r.stdout.count("autopoweroff available=0 reason=no_rtc1 rc="), 1)
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nquit\n", env={"PP_FAKE_SLEEP": "1"})
@@ -1511,7 +1513,7 @@ class TestAutoPowerOff(Sleepy):
         os.makedirs(os.path.join(self.rtc1, "wakealarm"))  # there, but no write goes in
         self.settings("sleep_poweroff_s=300\n")
         r = self.go("wait\npress POWER\nwaitsleep 1\nwaitlog sleep_wake\nsleep 800\npress POWER\nwaitsleep 2\nwaitlog sleep_wake\n"
-                    "press START\n" + "press DOWN\n" * 7 + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
+                    "press START\n" + self.TO_ROW + "press RIGHT\nquit\n", env={"PP_FAKE_SLEEP": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         out = r.stdout
         self.assertEqual(out.count("autopoweroff available=0 reason=refused rc="), 1)
@@ -2536,15 +2538,16 @@ class TestWifi(WifiBase):
 
     def test_rows_in_the_v4_places(self):
         self.state(wifi="on", link="COMPLETED", ssid_hex="486f6d65", ip="192.0.2.20/24", connected="1")
-        # Network (R1 twice): Wi-Fi; back to General (L1 twice): Time zone, then Apps (L1 from General goes round).
-        r = self.wgo("waitall\npress START\npress R1\npress R1\nsnap top\npress L1\npress L1\n" + "press DOWN\n" * 8 +
-                     "snap time\npress L1\nsnap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
+        # Network (R1 twice): Wi-Fi; back to General (L1 twice): Time & language's
+        # Set time automatically, then Apps (L1 from General goes round).
+        r = self.wgo("waitall\npress START\npress R1\npress R1\nsnap top\npress L1\npress L1\n" + "press DOWN\n" * 2 + "press A\n" +
+                     "press DOWN\n" * 2 + "snap time\npress B\npress L1\nsnap files\npress DOWN\nsnap xfer\npress DOWN\nsnap ra\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         for snap, png in (("top", "30-settings-wifi-row"), ("time", "31-settings-time-auto-row"),
                           ("xfer", "32-settings-xfer-row"), ("ra", "33-settings-ra-row-after-xfer"),
                           ("files", "files-00-settings-row-with-wifi")):
             self.keep(snap, png)
-        # Row by row: Wi-Fi on Network; General's settings to Time zone, then Set time automatically; Apps' Files, File
+        # Row by row: Wi-Fi on Network; General's Time & language, Set time automatically; Apps' Files, File
         # transfer, the RetroArch rows: the selection's place tells.
         with open(BIN, "rb") as fh:
             data = fh.read()
@@ -4854,7 +4857,7 @@ class TestHdmi(Sleepy):
         tv_write_png(os.path.join(TOUR, "hdmi-01-menu-on-tv.png"), self.tv_frame("ontv"))
 
     def test_focus_mode_on_the_tv(self):
-        """Settings > One-console mode on GBA with a cable in: the GBA list on the TV, B does nothing there; out again, the
+        """Settings > Single system mode on GBA with a cable in: the GBA list on the TV, B does nothing there; out again, the
         same list on the panel."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")

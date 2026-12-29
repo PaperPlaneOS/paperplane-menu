@@ -40,19 +40,19 @@ msgid "Vol %d"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 removed"
+msgid "2nd SD card removed"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
-msgid "Failed to read SD card 2"
+msgid "Failed to read 2nd SD card"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 is read-only"
+msgid "2nd SD card is read-only"
 msgstr ""
 
 #: src/core/main.c src/core/ui.c
-msgid "Restart to use SD card 2"
+msgid "Restart to use 2nd SD card"
 msgstr ""
 
 #: src/core/main.c
@@ -225,7 +225,7 @@ msgid "Update channel"
 msgstr ""
 
 #: src/core/settings.c
-msgid "One-console mode"
+msgid "Single system mode"
 msgstr ""
 
 #: src/core/settings.c
@@ -615,7 +615,7 @@ msgid "Enables the recent games menu"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Only shows this console's games"
+msgid "Only shows this system's games"
 msgstr ""
 
 #: src/core/ui.c
@@ -623,11 +623,15 @@ msgid "Plays preview video when selecting games"
 msgstr ""
 
 #: src/core/ui.c
+msgid "Enables 2nd SD slot for games"
+msgstr ""
+
+#: src/core/ui.c
 msgid "Turns on with a short press"
 msgstr ""
 
 #: src/core/ui.c
-msgid "SD card 2 for games"
+msgid "2nd SD card"
 msgstr ""
 
 #: src/core/ui.c
@@ -639,11 +643,11 @@ msgid "README.txt on GAMES lists the folders."
 msgstr ""
 
 #: src/core/ui.c
-msgid "Copy them to the folders in Roms on SD card 2."
+msgid "Copy them to Roms folders on the 2nd SD card."
 msgstr ""
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games?"
+msgid "Use 2nd SD card for games?"
 msgstr ""
 
 #: src/core/ui.c
@@ -706,6 +710,14 @@ msgstr ""
 msgid "Apps"
 msgstr ""
 
+#: src/core/ui.c
+msgid "Power management"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Time & language"
+msgstr ""
+
 #: src/core/ui.c src/features/update_screen.c
 msgid "Update"
 msgstr ""
@@ -734,7 +746,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/signin_form.c
 msgid "A Open    B Back"
 msgstr ""
 
@@ -746,8 +758,8 @@ msgstr ""
 msgid "Left/Right Change    B Back"
 msgstr ""
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/files_screen.c src/features/netapps_screen.c
-#: src/features/scraper_screen.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/signin_form.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
 msgid "B Back"
 msgstr ""
 
@@ -998,7 +1010,7 @@ msgstr ""
 msgid "Syncing..."
 msgstr ""
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/signin_form.c
 msgid "Sign in"
 msgstr ""
 
@@ -1041,7 +1053,7 @@ msgid "Unknown"
 msgstr ""
 
 #: src/core/ui.c
-msgid "Start straight in one console's game list."
+msgid "Start straight in one system's game list."
 msgstr ""
 
 #: src/core/ui.c
@@ -1130,14 +1142,6 @@ msgstr ""
 msgid "%s · %s"
 msgstr ""
 
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
-msgid "Username"
-msgstr ""
-
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
-msgid "Password"
-msgstr ""
-
 #: src/features/cheevos_screen.c
 msgid "Offline achievements"
 msgstr ""
@@ -1148,10 +1152,6 @@ msgstr ""
 
 #: src/features/cheevos_screen.c
 msgid "Sign out"
-msgstr ""
-
-#: src/features/cheevos_screen.c
-msgid "A Sign in    B Back"
 msgstr ""
 
 #: src/features/cheevos_screen.c
@@ -1192,10 +1192,6 @@ msgstr ""
 
 #: src/features/cheevos_screen.c
 msgid "RetroAchievements is down"
-msgstr ""
-
-#: src/features/cheevos_screen.c src/features/scraper_screen.c src/features/update_screen.c
-msgid "Checking..."
 msgstr ""
 
 #: src/features/cheevos_screen.c
@@ -1917,7 +1913,7 @@ msgstr ""
 msgid "Starting..."
 msgstr ""
 
-#: src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/netapps_screen.c
 msgid "Not signed in"
 msgstr ""
 
@@ -1991,6 +1987,14 @@ msgstr ""
 
 #: src/features/netapps_screen.c
 msgid "Sign out of Tailscale?"
+msgstr ""
+
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
+msgid "Username"
+msgstr ""
+
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
+msgid "Password"
 msgstr ""
 
 #: src/features/netapps_screen.c
@@ -2178,6 +2182,14 @@ msgstr ""
 
 #: src/features/scraper_screen.c
 msgid "Scraping done"
+msgstr ""
+
+#: src/features/signin_form.c
+msgid "A Sign in    B Back"
+msgstr ""
+
+#: src/features/signin_form.c src/features/update_screen.c
+msgid "Checking..."
 msgstr ""
 
 #: src/features/switcher.h

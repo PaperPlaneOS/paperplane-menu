@@ -435,7 +435,6 @@ void pp_fsc_open(uint64_t now, const struct pp_settings *set)
 int pp_fsc_active(void) { return s.open; }
 int pp_fsc_busy(void) { return s.busy; }
 int pp_fsc_writing(void) { return s.busy && s.job != JOB_LIST && s.job != JOB_INFO; }
-int pp_fsc_marked(void) { return s.nmarks; }
 
 /* "Skipped: 2 (Name taken)", or "Skipped: 2" when the reasons differ. */
 static void skipped_text(unsigned n, int why, int mixed, char *out, size_t len)
@@ -1026,7 +1025,7 @@ static void centre(const char *text, int y, pp_px c)
 static void draw_rows(void)
 {
 	char rel[REL], tag[48];
-	clamp(); /* fewer rows since the first mark brought the footer (ui.c footer_on_show) */
+	clamp(); /* fewer rows than when it opened, where Settings has no footer (ui.c footer_on_show) */
 	for (int r = 0; r < ROWS && s.top + r < (int)s.list.count; r++) {
 		int i = s.top + r, y = LIST_Y + r * ROW_H, sel = i == s.sel;
 		const struct pp_fo_entry *e = &s.list.e[i];

@@ -112,7 +112,7 @@ int pp_ui_net_rows_shown(void);
 void pp_ui_card_ask(int on);
 int pp_ui_card_asking(void);
 int pp_ui_can_ask(void);
-/* What "SD card 2 for games" goes to while the card is being switched: 1 On, 0 Off, -1 done. */
+/* What "2nd SD card" goes to while the card is being switched: 1 On, 0 Off, -1 done. */
 void pp_ui_card_switch(int to);
 void pp_ui_launching(const char *title);
 /* The Starting screen of a launch faded from a list (main.c): 1 all black (the fade's end), 2 fading in from black on the
@@ -159,7 +159,7 @@ int pp_ui_in_settings(void);
 /* A game list (or a folder in one) on show, Settings closed: what the scraper waits for before it renews lists
  * (scraper_screen.h). */
 int pp_ui_in_list(void);
-int pp_ui_focused(void); /* Settings > One-console mode on a system, in force */
+int pp_ui_focused(void); /* Settings > Single system mode on a system, in force */
 int pp_ui_power_asking(void); /* the "Power off?" question is up */
 void pp_ui_repeating(int repeating); /* a held key does not wrap round the list */
 /* For the button sounds (main.c): a value that changes when a key moves a selection, opens or closes a screen or a
@@ -191,7 +191,7 @@ void pp_ui_folders_changed(const char *rel_a, const char *rel_b, const struct pp
 /* The games card changed (main.c gc_*): every list read again. home: it is another card's games, so back to the home
  * screen, Recent games closed. */
 void pp_ui_card_changed(int home, const struct pp_roms *roms);
-/* The home screen, or the only list of One-console mode, with nothing over it. */
+/* The home screen, or the only list of Single system mode, with nothing over it. */
 int pp_ui_at_home(void);
 /* At home: its first screen is up, and its carts have their labels (or none is to come). */
 int pp_ui_home_settled(void);

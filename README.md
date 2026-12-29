@@ -43,7 +43,9 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Hotkeys: save and load state, fast forward, state slot, FPS, Switch game, D-pad as stick | Settings > Hotkeys |
 | Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list; Fn/Menu+Select in a game |
 | PSP games in standalone PPSSPP (the default) or RetroArch | Settings > PSP emulator |
-| File manager, Wi-Fi, SSH, file transfer, time zone, input test | Settings |
+| File manager, Wi-Fi, SSH, file transfer, input test | Settings |
+| Screen off, sleep and power off delays, the Power button | Settings > General > Power management |
+| Clock, time zone, language | Settings > General > Time & language |
 | Bluetooth controllers and HDMI output | Allwinner H700 devices |
 | Ports (PortMaster) | Every device |
 

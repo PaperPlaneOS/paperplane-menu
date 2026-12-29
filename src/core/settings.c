@@ -368,7 +368,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Screensaver sound"), N_("Screensaver delay"),
 		N_("Game list"),
 		N_("Update channel"),
-		N_("One-console mode"),
+		N_("Single system mode"),
 		N_("Show menu controls"),
 		N_("Tap to power"),
 	};

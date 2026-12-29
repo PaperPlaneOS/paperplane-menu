@@ -551,10 +551,8 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["volume", "brightness", "button_sounds", "screensaver", "screensaver_sound", "screen_off", "sleep_after",
-                   "auto_off", "power_button"] + (["tap_to_power"] if self.h700 else []) + [
-                   "resume_game", "game_switcher", "focus"] + (["card"] if self.card_on else []) + ["clock", "time_zone"] + (["time_auto"] if self.time_on else []) + \
-                  ["language", "diag_logs"] + \
+        general = ["volume", "brightness", "time", "power", "button_sounds", "screensaver", "screensaver_sound", "resume_game",
+                   "game_switcher", "focus"] + (["card"] if self.card_on else []) + ["diag_logs"] + \
                   (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
                   (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_video", "game_video_audio", "menu_controls"])]
@@ -566,17 +564,26 @@ class Card:
                   ["ra_menu", "ra_reset", "input_test"]))
         return t
 
+    def pages(self):
+        """General's submenus and their rows, in order: {the row that opens it: its rows}."""
+        return {"power": ["screen_off", "sleep_after", "auto_off", "power_button"] + (["tap_to_power"] if self.h700 else []),
+                "time": ["clock", "time_zone"] + (["time_auto"] if self.time_on else []) + ["language"]}
+
     def curl_found(self):
         """The menu finds curl (update_screen.c online_possible): the scene's stand-in, else the host's own
         /usr/bin/curl (the host build's default path)."""
         return self.update_curl or ("PP_CURL" not in self.env and os.access("/usr/bin/curl", os.X_OK))
 
     def rows(self):
-        """Every row of every tab, in order."""
-        return [r for _, rows in self.tabs() for r in rows]
+        """Every row of every tab, in order, a submenu's after the row that opens it."""
+        return [r for _, rows in self.tabs() for row in rows for r in [row] + self.pages().get(row, [])]
 
     def to_row(self, kind, tab="general"):
-        """From the first row of a tab (General: Settings just opened) to that row: R1 to its tab, then down."""
+        """From the first row of a tab (General: Settings just opened) to that row: R1 to its tab, then down; for a
+        submenu's row, A on the row that opens it, then down."""
+        for page, rows in self.pages().items():
+            if kind in rows:
+                return self.to_row(page, tab) + "press A\n" + "press DOWN\n" * rows.index(kind)
         names = [n for n, _ in self.tabs()]
         for i, (name, rows) in enumerate(self.tabs()):
             if kind in rows:

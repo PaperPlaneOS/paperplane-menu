@@ -261,7 +261,7 @@ def previews(c, carousel=True):
 def _first_boot(c):
     """The first start (a settings file with no language or theme line, Ask first for the power dialog): the language list, English selected, then Down to Español and Up again; A:
     the theme picker with Hangar - Grid selected; Right to Hangar - List, Left twice to Pixel, once more to Art Book
-    Next; the power dialog over it; A: One-console mode in Art Book Next, Off selected, Down to Game Boy Advance, Up to the
+    Next; the power dialog over it; A: Single system mode in Art Book Next, Off selected, Down to Game Boy Advance, Up to the
     last system and Down again to Off; A: Art Book Next's home screen."""
     c.power_ask = True
     all_systems(c)
@@ -277,7 +277,7 @@ def _first_boot(c):
 
 @scene("focus-mode")
 def _focus_mode(c):
-    """Settings > One-console mode on Game Boy Advance: its list at the start, B there does nothing, its folder and B back;
+    """Settings > Single system mode on Game Boy Advance: its list at the start, B there does nothing, its folder and B back;
     Recent games; the row, Right to Game Boy Color and B: its list."""
     few_systems(c)
     c.games_in("GBA", "Hacks/Hack.gba")
@@ -289,7 +289,7 @@ def _focus_mode(c):
 
 @scene("focus-mode-themed")
 def _focus_mode_themed(c):
-    """One-console mode on the NES in Cart (its Shelf at the start), then on PS1 with no games: the home screen's lines under
+    """Single system mode on the NES in Cart (its Shelf at the start), then on PS1 with no games: the home screen's lines under
     its name."""
     few_systems(c)
     c.settings("theme=cart\nfocus=NES\n")
@@ -306,7 +306,7 @@ def _focus_mode_pixel(c):
 
 @scene("first-boot-two")
 def _first_boot_two(c):
-    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid, then A on One-console mode's Off,
+    """An image without the carousel themes: the two Hangar themes; A on Hangar - Grid, then A on Single system mode's Off,
     gives its home screen."""
     all_systems(c)
     previews(c, carousel=False)
@@ -1885,6 +1885,21 @@ def _settings_rows(c):
     return OPEN + "press START\n" + tab_snaps(c) + "snap general-again\npress L1\nsnap apps-by-l1\npress B\nsnap closed\nquit\n"
 
 
+@scene("settings-submenus")
+def _settings_submenus(c):
+    """General's submenus: the row, every row of the page, its last down to its first, L1 and R1 doing nothing there; B,
+    then Start, back on the row in General."""
+    few_systems(c)
+    c.connected()
+    s = OPEN + "press START\n"
+    for page, rows in c.pages().items():
+        s += c.to_row(page) + f"snap {page}-row\npress A\nsnap {page}-00\n"
+        s += "".join(f"press DOWN\nsnap {page}-{i:02d}\n" for i in range(1, len(rows)))
+        s += (f"press DOWN\npress L1\npress R1\nsnap {page}-wrapped\npress B\nsnap {page}-b\npress A\npress START\nsnap {page}-start\n"
+              "press B\npress START\n")
+    return s + "quit\n"
+
+
 @scene("about")
 def _about(c):
     few_systems(c)
@@ -1919,8 +1934,12 @@ def _settings_values(c):
     few_systems(c)
     s = OPEN + "press START\n"  # Volume, the first row
     one = "press RIGHT\nsnap {0}-right\npress LEFT\npress LEFT\nsnap {0}-left\npress RIGHT\npress DOWN\n"
-    for kind in c.tabs()[0][1][:c.tabs()[0][1].index("time_zone") + 1]:  # Volume to Time zone
-        s += one.format(kind)
+    general, pages = c.tabs()[0][1], c.pages()
+    for row in general[:general.index("focus") + 1]:  # Volume to Single system mode, the submenus' rows with choices in place
+        if row in pages:
+            s += "press A\n" + "".join(one.format(kind) for kind in pages[row] if kind not in ("time_auto", "language")) + "press B\npress DOWN\n"
+        else:
+            s += one.format(row)
     # Appearance: Theme, Background, Accent colour, Font. Left twice on Theme reaches Cart: its look once its values are
     # read, and its artwork message (Right closes it and goes on).
     s += "press R1\n" + one.format("theme").replace("snap theme-left", "waittheme\nsnap theme-left") + "press DOWN\n" + one.format("font")
@@ -1938,7 +1957,8 @@ def _settings_extremes(c):
                "accent=amber\nresume_game=off\nbutton_sounds=off\n")
     general = c.tabs()[0][1]
     return (OPEN + "press START\nsnap top\n" + "press DOWN\n" * (len(general) - 1) + "snap lower\n" + "press R1\nsnap appearance\n"
-            "quit\n")
+            "press L1\npress DOWN\n" + c.to_row("time") + "press A\nsnap time\npress B\n" +
+            "press DOWN\n" * (general.index("power") - general.index("time")) + "press A\nsnap power\nquit\n")
 
 
 @scene("settings-locked")
@@ -1950,11 +1970,13 @@ def _settings_locked(c):
     Show preview video at Off dims Play preview audio (A on it opens and changes nothing), and at On it is back."""
     few_systems(c)
     c.settings("screen_off_s=0\nsleep_after_s=300\nsleep_poweroff_s=3600\nscreensaver_s=0\nscreensaver_sound=2\n")
+    general = c.tabs()[0][1]
     return (OPEN + c.settings_row("screensaver_sound") + "snap sound-locked\npress RIGHT\npress UP\npress RIGHT\n"
-            "snap sound-back\npress DOWN\nsnap sound-2\npress DOWN\npress DOWN\n"
+            "snap sound-back\npress DOWN\nsnap sound-2\n" +
+            "press UP\n" * (general.index("screensaver_sound") - general.index("power")) + "press A\npress DOWN\n"
             "snap sleep-locked\npress RIGHT\nsnap sleep-right\npress DOWN\n"
             "snap poweroff\npress UP\npress UP\npress LEFT\nsnap screen-off-5m\npress DOWN\nsnap sleep-back\n" +
-            "press R1\n" + "press DOWN\n" * c.tabs()[1][1].index("game_video") + "press RIGHT\nsnap video-off\npress DOWN\npress A\n"
+            "press B\npress R1\n" + "press DOWN\n" * c.tabs()[1][1].index("game_video") + "press RIGHT\nsnap video-off\npress DOWN\npress A\n"
             "snap audio-locked\npress UP\npress RIGHT\nsnap video-on\npress DOWN\nsnap audio-back\nquit\n")
 
 
@@ -1969,14 +1991,20 @@ def _settings_lists(c):
     page on and at its last; then an accent colour and the other text size taken, each in force at once."""
     few_systems(c)
     s = OPEN + "press START\n"
-    for name, rows in c.tabs()[:2]:
+
+    def lists(rows):
+        out = ""
         for row in rows:
             if row in LISTS:
-                s += f"press A\nsnap {row}\n"
-                s += "press R1\nsnap time_zone-page\n" + "press R1\n" * 6 + "snap time_zone-last\n" if row == "time_zone" else ""
-                s += "press DOWN\npress A\nsnap accent-taken\n" if row == "accent" else "press B\n"
-            s += "press DOWN\n"  # the last row's: round to the first
-        s += "press R1\n"
+                out += f"press A\nsnap {row}\n"
+                out += "press R1\nsnap time_zone-page\n" + "press R1\n" * 6 + "snap time_zone-last\n" if row == "time_zone" else ""
+                out += "press DOWN\npress A\nsnap accent-taken\n" if row == "accent" else "press B\n"
+            elif row in c.pages():
+                out += "press A\n" + lists(c.pages()[row]) + "press B\n"
+            out += "press DOWN\n"  # the last row's: round to the first
+        return out
+    for _, rows in c.tabs()[:2]:
+        s += lists(rows) + "press R1\n"
     return s + "press L1\n" + "press DOWN\n" * rows.index("text_size") + "press A\npress DOWN\npress A\nsnap text_size-taken\nquit\n"
 
 
@@ -2009,7 +2037,7 @@ def _settings_no_controls(c):
     few_systems(c)
     row = c.settings_row("menu_controls")
     return (OPEN + row + "snap row\npress RIGHT\nsnap off\npress B\nsnap home\npress A\nwait\nsnap games\npress B\n" +
-            c.settings_row("clock") + "press A\nsnap list\npress B\npress B\n" + row + "press A\nsnap on\nquit\n")
+            c.settings_row("clock") + "press A\nsnap list\npress B\npress B\npress B\n" + row + "press A\nsnap on\nquit\n")
 
 
 @scene("hotkeys")
@@ -2039,7 +2067,7 @@ def _settings_wifi(c):
     few_systems(c)
     c.connected()
     return (OPEN + "snap list\npress START\n" + c.to_row("wifi") + "snap wifi-row\npress L1\npress L1\n" + c.to_row("time_auto") +
-            "snap time-auto\npress RIGHT\nsnap time-auto-off\npress L1\n" + c.to_row("files", "network") + "snap files-row\n"
+            "snap time-auto\npress RIGHT\nsnap time-auto-off\npress B\npress L1\n" + c.to_row("files", "network") + "snap files-row\n"
             "press DOWN\nsnap xfer-row\npress DOWN\nsnap ra-row\npress DOWN\nsnap reset-row\nquit\n")
 
 
@@ -2460,12 +2488,12 @@ def _scraper(c):
 
 @scene("scraper-signed-out")
 def _scraper_signed_out(c):
-    """Not signed in: Start says to sign in first."""
+    """X on Account signs out, back on Settings' row; then the Scraper is its sign-in form."""
     few_systems(c)
     c.connected()
-    c.scraper(signed_in=False)
-    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\nsnap account\npress UP\npress A\n"
-            "waitlog msg=Sign in first\nsnap first\nquit\n")
+    c.scraper()
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress X\nwaitlog scraper_screen close\nsnap out\n"
+            "press A\nwaitlog page=2 sel=0 form=0 signed_in=0\nsnap form\nquit\n")
 
 
 @scene("scraper-systems")
@@ -2490,13 +2518,14 @@ def _scraper_region(c):
 
 @scene("scraper-signin")
 def _scraper_signin(c):
-    """Sign in: the keyboard's username, then its password; Checking... while pp-scrape asks; the wrong password."""
+    """Sign in: the empty fields, the keyboard's two pages, Checking... while pp-scrape asks, the wrong password with what
+    was typed kept."""
     few_systems(c)
     c.connected()
     c.scraper(signed_in=False)
     c.env.update(FAKE_SCR_HOLD="1", FAKE_SCR_SIGNIN="wrong")
-    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\npress A\nsnap user\npress A\npress START\n"
-            "press A\nsnap password\npress START\nwaitlog page=4\nsnap checking\nrun touch " + os.path.join(c.srun, "go") +
+    return (OPEN + c.settings_row("scraper") + "press A\nwaitlog scraper_screen open\nsnap empty\npress A\nsnap user\n"
+            "press A\npress START\npress A\npress A\nsnap password\npress START\nsnap filled\npress A\nwaitlog form=3\nsnap checking\nrun touch " + os.path.join(c.srun, "go") +
             "\nwaitlog msg=Wrong username or password\nsnap wrong\nquit\n")
 
 

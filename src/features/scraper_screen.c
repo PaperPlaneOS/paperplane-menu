@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PaperPlane menu: Settings > Apps > Scraper (scraper_screen.h).
  *
- * Its wording. Rows: "Account" ("Not signed in" or the name), "Systems" ("All", "N selected"), "Box art", "Screenshot",
+ * Its wording. Rows: "Account" (the name), "Systems" ("All", "N selected"), "Box art", "Screenshot",
  * "Label", "Video", "Rating", "Synopsis" ("On", "Off"), "Overwrite" ("Off", "On"), "Region" ("Auto", "USA", "Europe",
  * "Japan", "World"), "Start" or "Resume". Hints: "Requests today: N / N", "About 3 MB a game", "Data: ScreenScraper.fr".
- * Sign in: the keyboard's titles "Username" and "Password", then "Checking...". Progress: "N / N", "Found: N",
+ * Signed out, and from Account: the sign-in form (signin_form.h) under the title "ScreenScraper". Progress: "N / N", "Found: N",
  * "Not found: N", "Failed: N", "Done", the question "Stop scraping?". The states and errors: "Waiting for Wi-Fi",
  * "Daily limit reached", "ScreenScraper is busy", "ScreenScraper is down", "Paused (low battery)", "Not enough space",
  * "Sign in first", "Wrong username or password", "No connection", "Clock not set", "Scraper unavailable",
@@ -19,12 +19,12 @@
 #include "chrome.h"
 #include "draw.h"
 #include "hints.h"
-#include "keyboard.h"
 #include "listing.h"
 #include "lang.h"
 #include "layout.h"
 #include "scraper.h"
 #include "scraper_screen.h"
+#include "signin_form.h"
 #include "systems.h"
 #include "theme.h"
 #include "ui.h"
@@ -48,6 +48,7 @@
 #define PROGRESS_LINES 7 /* the system and the count, the bar, the game, found, not found, failed, the state */
 #define USER_MAX  64
 #define PASS_MAX  64
+#define NAME_COLS 13 /* the account's name beside Account: room for this much of it */
 
 enum row { R_ACCOUNT, R_SYSTEMS, R_BOX, R_SHOT, R_LABEL, R_VIDEO, R_RATING, R_SYNOPSIS, R_OVERWRITE, R_REGION, R_START, R_COUNT };
 static const char *const g_labels[R_COUNT] = { N_("Account"), N_("Systems"), N_("Box art"), N_("Screenshot"), N_("Label"),
@@ -67,7 +68,7 @@ static const struct { const char *word, *text; } g_says[] = {
 	{ "wrong", N_("Wrong username or password") }, { "noaccount", N_("Sign in first") }, { "failed", N_("Card not ready") },
 };
 
-enum page { PG_MAIN, PG_SYSTEMS, PG_KB_USER, PG_KB_PASS, PG_CHECKING, PG_PROGRESS, PG_REGION };
+enum page { PG_MAIN, PG_SYSTEMS, PG_SIGN_IN, PG_PROGRESS, PG_REGION };
 
 static struct {
 	int open, page;
@@ -78,8 +79,7 @@ static struct {
 	char user[USER_MAX + 2];
 	int signed_in;
 	long long today, max;  /* the account's requests today and its limit: -1 when not known */
-	struct pp_kb kb;
-	char kb_user[USER_MAX + 2];
+	struct pp_signin_form form; /* PG_SIGN_IN */
 	const char *msg;       /* for the main page (English), in the hint line until the next key: an error, or why the last run
 	                          stopped */
 	struct pp_scr_state st;
@@ -100,13 +100,13 @@ static const char *say(const char *word)
 static int run_live(void) { return c.st.run == SCR_RUN_PREPARING || c.st.run == SCR_RUN_RUNNING || c.st.run == SCR_RUN_WAITING; }
 
 /* The widest value a main row shows, in columns, its arrows included where Left/Right change it (a name is cut to fit:
- * Not signed in stands for it). */
+ * NAME_COLS of it at least). */
 static int value_cols(int r)
 {
 	char n[64];
 	int w = 0;
 	switch (r) {
-	case R_ACCOUNT: return (int)pp_text_cols(T("Not signed in"));
+	case R_ACCOUNT: return NAME_COLS;
 	case R_SYSTEMS:
 		snprintf(n, sizeof n, TN("%d selected", "%d selected", 99), 99);
 		w = (int)pp_text_cols(n);
@@ -152,15 +152,14 @@ int pp_ssc_layout_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE((int)pp_text_cols(line) <= cols, "Scraper: a count does not fit");
 	}
 	PP_LAYOUT_RULE((int)strlen("Watara SV") + 2 + (int)strlen("99999 / 99999") <= cols, "Scraper: the count line does not fit");
-	PP_LAYOUT_RULE(pp_layout_line_fits(T("Checking..."), (int)pp_text_cols(T("Checking...")), pp_screen.w - 2 * TEXT_X) &&
-	               pp_layout_line_fits(T("Done"), (int)pp_text_cols(T("Done")), pp_screen.w - 2 * TEXT_X),
+	PP_LAYOUT_RULE(pp_layout_line_fits(T("Done"), (int)pp_text_cols(T("Done")), pp_screen.w - 2 * TEXT_X),
 	               "Scraper: a line does not fit");
 	const struct pp_rect *d = &LAY.dialog;
 	PP_LAYOUT_RULE(pp_layout_cols_fit(T("Stop scraping?"), ASK_COLS) && (int)pp_text_cols(pp_tr(YES_NO)) * CW + 32 <= d->w,
 	               "Scraper: the question does not fit");
 	for (size_t i = 0; i < sizeof g_footers / sizeof g_footers[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(g_footers[i])), "Scraper: the hints do not fit the footer");
-	return 0;
+	return pp_sif_layout_check(why, whylen);
 }
 
 /* ---- state ---- */
@@ -171,7 +170,7 @@ static void read_account(void)
 	if (!c.signed_in) c.today = c.max = -1;
 }
 
-/* The systems with games, Ports left out (they are never scraped). One-console mode lists one system: the others are looked
+/* The systems with games, Ports left out (they are never scraped). Single system mode lists one system: the others are looked
  * for here. */
 static void read_systems(void)
 {
@@ -214,11 +213,18 @@ static void log_shown(void)
 	/* host tests only (script waitlog): what the screen shows, once per change (never a name) */
 	static char last[200];
 	char cur[200];
-	snprintf(cur, sizeof cur, "page=%d sel=%d signed_in=%d job=%d run=%d reason=%s done=%d total=%d ask=%d msg=%s", c.page,
-	         c.sel, c.signed_in, c.job_left, c.st.run, c.st.reason, c.st.done, c.st.total, c.ask, c.msg ? c.msg : "");
+	snprintf(cur, sizeof cur, "page=%d sel=%d form=%d signed_in=%d job=%d run=%d reason=%s done=%d total=%d ask=%d msg=%s",
+	         c.page, c.page == PG_SIGN_IN ? c.form.sel : c.sel, c.form.page, c.signed_in, c.job_left, c.st.run, c.st.reason, c.st.done,
+	         c.st.total, c.ask, c.msg ? c.msg : c.form.msg ? c.form.msg : "");
 	if (strcmp(cur, last)) pp_log_event("scraper_screen_host", "%s", cur);
 	snprintf(last, sizeof last, "%s", cur);
 #endif
+}
+
+static void open_form(void)
+{
+	pp_sif_open(&c.form, USER_MAX, PASS_MAX, c.signed_in ? c.user : "");
+	c.page = PG_SIGN_IN;
 }
 
 void pp_ssc_open(uint64_t now)
@@ -232,7 +238,8 @@ void pp_ssc_open(uint64_t now)
 	read_state();
 	c.job_left = pp_scr_job_left();
 	c.page = pp_scr_active() ? PG_PROGRESS : PG_MAIN;
-	if (c.st.run == SCR_RUN_FAILED && c.job_left) c.msg = say(c.st.reason);
+	if (c.page == PG_MAIN && !c.signed_in) open_form(); /* nothing else until signed in */
+	else if (c.st.run == SCR_RUN_FAILED && c.job_left) c.msg = say(c.st.reason);
 	c.next_poll = now + PP_SCR_POLL_MS;
 	pp_log_event("scraper_screen", "open");
 	log_shown();
@@ -250,8 +257,7 @@ void pp_ssc_close(void)
 {
 	if (!c.open) return;
 	save();
-	pp_kb_clear(&c.kb);
-	memset(c.kb_user, 0, sizeof c.kb_user);
+	pp_sif_close(&c.form);
 	c.open = 0;
 	pp_log_event("scraper_screen", "close");
 }
@@ -261,27 +267,32 @@ int pp_ssc_poll(uint64_t now)
 	if (!c.open || now < c.next_poll) return 0;
 	c.next_poll = now + PP_SCR_POLL_MS;
 	struct pp_scr_state was = c.st;
-	int page = c.page, ask = c.ask;
+	int page = c.page, form = c.form.page, ask = c.ask;
 	const char *msg = c.msg;
-	if (c.page == PG_CHECKING) {
+	if (c.page == PG_SIGN_IN && c.form.page == SIF_CHECKING) {
 		char result[24];
 		long long today, max;
 		int r = pp_scr_sign_in_done(result, sizeof result, &today, &max);
 		if (r != 0) {
 			read_account();
-			if (r > 0 && (!strcmp(result, "ok") || !strcmp(result, "daily"))) {
+			if (r > 0 && (!strcmp(result, "ok") || !strcmp(result, "daily"))) { /* signed in: back to Account */
 				c.today = today;
 				c.max = max;
+				c.msg = !strcmp(result, "ok") ? NULL : say(result);
+				pp_sif_close(&c.form);
+				c.page = PG_MAIN;
+			} else {
+				c.form.msg = say(r < 0 ? "failed" : result);
+				if (!c.form.msg) c.form.msg = say("failed");
+				c.form.page = SIF_FORM;
 			}
-			c.msg = r < 0 ? say("failed") : !strcmp(result, "ok") ? NULL : say(result);
-			c.page = PG_MAIN;
 		}
 	}
 	read_state();
 	if (c.page == PG_PROGRESS && !pp_scr_active() && !run_live()) c.ask = 0;
 	c.job_left = !pp_scr_active() && pp_scr_job_left();
 	log_shown();
-	return memcmp(&was, &c.st, sizeof was) || page != c.page || ask != c.ask || msg != c.msg;
+	return memcmp(&was, &c.st, sizeof was) || page != c.page || form != c.form.page || ask != c.ask || msg != c.msg;
 }
 
 int pp_ssc_timeout(uint64_t now)
@@ -307,11 +318,32 @@ static int move(int *sel, int *top, int rows, int page, enum pp_btn b, int repea
 	return 1;
 }
 
-static void open_keyboard(int password)
+static int form_key(enum pp_btn b, int repeating)
 {
-	pp_kb_open(&c.kb, password ? T("Password") : T("Username"), 1, password ? PASS_MAX : USER_MAX, password);
-	if (!password && c.signed_in) pp_kb_set_text(&c.kb, c.user);
-	c.page = password ? PG_KB_PASS : PG_KB_USER;
+	switch (pp_sif_key(&c.form, b, repeating)) {
+	case SIF_BACK:
+		if (c.form.page == SIF_CHECKING) break; /* the answer comes within the request's time limit */
+		if (!c.signed_in) {
+			pp_ssc_close();
+			return SSC_CLOSED;
+		}
+		pp_sif_close(&c.form);
+		c.page = PG_MAIN;
+		break;
+	case SIF_OPEN_WIFI:
+		pp_ssc_close();
+		return SSC_OPEN_WIFI;
+	case SIF_SIGN_IN:
+		if (pp_scr_sign_in(c.form.user, c.form.pass)) {
+			c.form.msg = say("failed");
+			break;
+		}
+		c.form.page = SIF_CHECKING;
+		c.next_poll = 0;
+		break;
+	default: break;
+	}
+	return SSC_KEEP;
 }
 
 static int start(void)
@@ -376,10 +408,13 @@ static int main_key(enum pp_btn b, int repeating)
 				pp_ssc_close();
 				return SSC_OPEN_WIFI;
 			}
-			open_keyboard(0);
-		} else if (b == B_X && c.signed_in) {
+			open_form();
+		} else if (b == B_X) { /* back to Settings; still signed in where the card refused */
 			pp_scr_sign_out();
 			read_account();
+			if (c.signed_in) break;
+			pp_ssc_close();
+			return SSC_CLOSED;
 		}
 		break;
 	case R_SYSTEMS:
@@ -424,7 +459,7 @@ int pp_ssc_key(enum pp_btn b, int repeating, uint64_t now)
 	(void)now;
 	if (!c.open) return SSC_KEEP;
 	int r = SSC_KEEP;
-	if (c.page != PG_CHECKING) c.msg = NULL;
+	c.msg = NULL;
 	switch (c.page) {
 	case PG_MAIN: r = main_key(b, repeating); break;
 	case PG_SYSTEMS:
@@ -441,28 +476,7 @@ int pp_ssc_key(enum pp_btn b, int repeating, uint64_t now)
 		}
 		if (b == B_A || b == B_B || b == B_START) c.page = PG_MAIN;
 		break;
-	case PG_KB_USER:
-	case PG_KB_PASS: {
-		enum pp_kb_result k = pp_kb_key(&c.kb, b, repeating);
-		if (k == KB_CANCEL) {
-			pp_kb_clear(&c.kb);
-			memset(c.kb_user, 0, sizeof c.kb_user);
-			c.page = PG_MAIN;
-		} else if (k == KB_DONE && c.page == PG_KB_USER) {
-			snprintf(c.kb_user, sizeof c.kb_user, "%s", c.kb.text);
-			pp_kb_clear(&c.kb);
-			open_keyboard(1);
-		} else if (k == KB_DONE) {
-			int ok = pp_scr_sign_in(c.kb_user, c.kb.text) == 0;
-			pp_kb_clear(&c.kb);
-			memset(c.kb_user, 0, sizeof c.kb_user);
-			c.page = ok ? PG_CHECKING : PG_MAIN;
-			if (!ok) c.msg = say("failed");
-			c.next_poll = 0;
-		}
-		break;
-	}
-	case PG_CHECKING: break; /* the answer comes within the request's time limit */
+	case PG_SIGN_IN: r = form_key(b, repeating); break;
 	case PG_PROGRESS:
 		if (c.ask) {
 			if (b == B_A) pp_scr_stop();
@@ -484,10 +498,11 @@ int pp_ssc_key(enum pp_btn b, int repeating, uint64_t now)
 int pp_ssc_nav(long long *v)
 {
 	v[0] = c.page;
-	v[1] = c.page == PG_SYSTEMS || c.page == PG_REGION ? c.ssel : c.sel;
+	v[1] = c.page == PG_SYSTEMS || c.page == PG_REGION ? c.ssel : c.page == PG_SIGN_IN ? c.form.sel : c.sel;
 	v[2] = c.ask;
-	v[3] = c.page == PG_KB_USER || c.page == PG_KB_PASS ? pp_kb_nav(&c.kb) : 0;
-	return 4;
+	v[3] = pp_sif_on_keyboard(&c.form) ? pp_kb_nav(&c.form.kb) : 0;
+	v[4] = c.form.page;
+	return 5;
 }
 
 const char *pp_ssc_title(void)
@@ -495,8 +510,7 @@ const char *pp_ssc_title(void)
 	switch (c.page) {
 	case PG_SYSTEMS: return T("Systems");
 	case PG_REGION: return T("Region");
-	case PG_KB_USER: case PG_KB_PASS: return c.kb.title;
-	case PG_CHECKING: return T("Sign in");
+	case PG_SIGN_IN: return pp_sif_on_keyboard(&c.form) ? c.form.kb.title : "ScreenScraper"; /* a name */
 	default: return T("Scraper");
 	}
 }
@@ -505,15 +519,14 @@ const char *pp_ssc_hints(void)
 {
 	switch (c.page) {
 	case PG_MAIN:
-		if (c.sel == R_ACCOUNT) return c.signed_in ? T("A Open    X Sign out    B Back") : T("A Open    B Back");
+		if (c.sel == R_ACCOUNT) return T("A Open    X Sign out    B Back");
 		if (c.sel == R_SYSTEMS) return T("A Open    B Back");
 		if (c.sel == R_START) return T("A Start    B Back");
 		if (c.sel == R_REGION) return T("A Open    Left/Right Change    B Back");
 		return T("Left/Right Change    B Back");
 	case PG_SYSTEMS: return T("A Select    X All    B Back");
 	case PG_REGION: return T("A Select    B Back");
-	case PG_KB_USER: case PG_KB_PASS: return pp_kb_hints(&c.kb);
-	case PG_CHECKING: return "";
+	case PG_SIGN_IN: return c.form.page == SIF_CHECKING ? "" : pp_sif_hints(&c.form);
 	case PG_PROGRESS: return c.ask ? "" : pp_scr_active() ? T("X Stop    B Back") : T("B Back");
 	default: return T("B Back");
 	}
@@ -554,7 +567,7 @@ static void main_value(int r, char *out, size_t cap, int sel)
 	char n[64];
 	out[0] = 0;
 	switch (r) {
-	case R_ACCOUNT: v = c.signed_in ? c.user : T("Not signed in"); break;
+	case R_ACCOUNT: v = c.user; break;
 	case R_SYSTEMS:
 		if (c.set.all || chosen_count() == c.nsys) v = T("All");
 		else {
@@ -600,7 +613,7 @@ static void draw_main(void)
 		return;
 	}
 	char hint[96];
-	if (c.sel == R_ACCOUNT && c.signed_in && c.max > 0 && c.today >= 0)
+	if (c.sel == R_ACCOUNT && c.max > 0 && c.today >= 0)
 		snprintf(hint, sizeof hint, T("Requests today: %lld / %lld"), c.today, c.max);
 	else if (c.sel == R_VIDEO)
 		snprintf(hint, sizeof hint, "%s", T("About 3 MB a game"));
@@ -626,12 +639,6 @@ static void draw_regions(void)
 	for (int i = 0; i < LIST_ROWS && c.stop_ + i < SCR_R_COUNT; i++)
 		draw_row(LIST_Y + i * ROW_H, pp_tr(g_regions[c.stop_ + i]), "", c.stop_ + i == c.ssel, 0);
 	draw_scroll(SCR_R_COUNT, LIST_ROWS, c.stop_, LIST_Y);
-}
-
-static void centred(int y, const char *s, pp_px col)
-{
-	const struct pp_font *f = pp_layout_line_font((int)pp_text_cols(s), pp_screen.w - 2 * TEXT_X);
-	pp_text(f, (pp_screen.w - (int)pp_text_cols(s) * f->w) / 2, y, s, col);
 }
 
 static const char *system_title(const char *folder)
@@ -701,8 +708,7 @@ void pp_ssc_draw(void)
 	case PG_MAIN: draw_main(); break;
 	case PG_SYSTEMS: draw_systems(); break;
 	case PG_REGION: draw_regions(); break;
-	case PG_KB_USER: case PG_KB_PASS: pp_kb_draw(&c.kb); break;
-	case PG_CHECKING: centred(LAY.msg_y, T("Checking..."), ROLE.text); break;
+	case PG_SIGN_IN: pp_sif_draw(&c.form); break;
 	case PG_PROGRESS:
 		draw_progress();
 		if (c.ask) draw_ask();

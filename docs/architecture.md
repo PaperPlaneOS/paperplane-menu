@@ -76,7 +76,7 @@ What is on a card decides whether it is used (`content_of()`), from the names in
 The card's `Bios` is used when it holds a BIOS file, else its `Roms/bios` (ROCKNIX) or `MUOS/bios` (muOS); with none of
 them GAMES's own stays.
 
-Settings > General > SD card 2 for games turns a card on and off (`pp_gc_use()`). That choice and the question's
+Settings > General > 2nd SD card turns a card on and off (`pp_gc_use()`). That choice and the question's
 answer are kept in `PaperPlane/games-card.txt` on GAMES, by the volume's serial number and size (ext4: the first 32
 bits of its UUID). Before the first
 folder is made on a card a mark goes into the same line, and it stays until all of them are there: the next start makes
@@ -100,11 +100,13 @@ job.
 
 ## Screens
 
-`src/core/ui.c` holds the first start (the language list, "Choose a theme" and the One-console mode question), the home
-screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps, and the dialogs. Larger
-screens are modules in `src/features/`: Files (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`),
-File transfer (`xfer_screen.c`), Update (`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`), Tailscale and Syncthing
-(`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`) and the screensaver (`screensaver.c`).
+`src/core/ui.c` holds the first start (the language list, "Choose a theme" and the Single system mode question), the
+home screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps and General's
+submenus (Power management, Time & language), and the dialogs. Larger screens are modules in `src/features/`: Files
+(`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`), File transfer (`xfer_screen.c`), Update
+(`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`; both sign in with
+`signin_form.c`), Tailscale and Syncthing (`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`)
+and the screensaver (`screensaver.c`).
 
 The layout (`src/core/layout.h`) is computed once from the screen size and the text size step when the display opens
 or either changes; screens read its regions and lay out nothing per frame. On the host, `pp_ui_layout_check()` checks

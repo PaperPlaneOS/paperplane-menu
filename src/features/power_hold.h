@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: Settings > General > Tap to power, how long Power must be held to start the device from off. The
- * power chip keeps it while it has a battery: PaperPlane's pphold writes it, at each boot (boot.sh, from the saved
- * setting) and here when the setting changes. */
+/* PaperPlane menu: Settings > General > Power management > Tap to power, how long Power must be held to start
+ * the device from off. The power chip keeps it while it has a battery: PaperPlane's pphold writes it, at each boot
+ * (boot.sh, from the saved setting) and here when the setting changes. */
 #ifndef PP_POWER_HOLD_H
 #define PP_POWER_HOLD_H
 

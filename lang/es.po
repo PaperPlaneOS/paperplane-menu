@@ -42,20 +42,20 @@ msgid "Vol %d"
 msgstr "Vol %d"
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 removed"
-msgstr "Tarjeta SD 2 retirada"
+msgid "2nd SD card removed"
+msgstr "Segunda tarjeta SD retirada"
 
 #: src/core/main.c src/core/ui.c
-msgid "Failed to read SD card 2"
-msgstr "Error al leer la tarjeta SD 2"
+msgid "Failed to read 2nd SD card"
+msgstr "Error al leer la segunda tarjeta SD"
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 is read-only"
-msgstr "La tarjeta SD 2 es de solo lectura"
+msgid "2nd SD card is read-only"
+msgstr "La segunda tarjeta SD es de solo lectura"
 
 #: src/core/main.c src/core/ui.c
-msgid "Restart to use SD card 2"
-msgstr "Reinicia para usar la tarjeta SD 2"
+msgid "Restart to use 2nd SD card"
+msgstr "Reinicia para usar la segunda tarjeta SD"
 
 #: src/core/main.c
 msgid "Failed to copy save (Not enough space)"
@@ -99,7 +99,8 @@ msgstr "La tarjeta no respondió. Intenta restablecer de nuevo."
 msgid "Failed to remove some files. See PaperPlane/logs."
 msgstr "Error al borrar algunos archivos. Revisa PaperPlane/logs."
 
-#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
+#: src/core/main.c src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
+#: src/features/scraper_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
 msgstr "Tarjeta no lista"
 
@@ -226,12 +227,12 @@ msgid "Update channel"
 msgstr "Canal de actualización"
 
 #: src/core/settings.c
-msgid "One-console mode"
-msgstr "Modo de una consola"
+msgid "Single system mode"
+msgstr "Modo de un sistema"
 
 #: src/core/ui.c
-msgid "Start straight in one console's game list."
-msgstr "Empieza directamente en la lista de juegos de una consola."
+msgid "Start straight in one system's game list."
+msgstr "Empieza directamente en la lista de juegos de un sistema."
 
 #: src/core/ui.c
 msgid "Change it any time in Settings."
@@ -286,7 +287,7 @@ msgid "12-hour"
 msgstr "12 horas"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr "Desactivado"
 
@@ -295,7 +296,7 @@ msgid "24-hour"
 msgstr "24 horas"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr "Activado"
 
@@ -620,8 +621,12 @@ msgid "Enables the recent games menu"
 msgstr "Activa el menú de juegos recientes"
 
 #: src/core/ui.c
-msgid "Only shows this console's games"
-msgstr "Solo muestra los juegos de esta consola"
+msgid "Only shows this system's games"
+msgstr "Solo muestra los juegos de este sistema"
+
+#: src/core/ui.c
+msgid "Enables 2nd SD slot for games"
+msgstr "Activa la segunda ranura SD para juegos"
 
 #: src/core/ui.c
 msgid "Plays preview video when selecting games"
@@ -644,8 +649,8 @@ msgid "Needs a Screensaver delay"
 msgstr "Requiere activar el salvapantallas"
 
 #: src/core/ui.c
-msgid "SD card 2 for games"
-msgstr "SD 2 para juegos"
+msgid "2nd SD card"
+msgstr "Segunda tarjeta SD"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."
@@ -656,12 +661,12 @@ msgid "README.txt on GAMES lists the folders."
 msgstr "README.txt en GAMES enumera las carpetas."
 
 #: src/core/ui.c
-msgid "Copy them to the folders in Roms on SD card 2."
-msgstr "Cópialos a las carpetas Roms de la tarjeta SD 2."
+msgid "Copy them to Roms folders on the 2nd SD card."
+msgstr "Cópialos a las carpetas Roms de la segunda SD."
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games?"
-msgstr "¿Usar SD 2 para juegos?"
+msgid "Use 2nd SD card for games?"
+msgstr "¿Usar segunda SD para juegos?"
 
 #: src/core/ui.c
 msgid "Choose a theme"
@@ -716,6 +721,14 @@ msgid "Apps"
 msgstr "Apps"
 
 #: src/core/ui.c
+msgid "Power management"
+msgstr "Energía"
+
+#: src/core/ui.c
+msgid "Time & language"
+msgstr "Hora e idioma"
+
+#: src/core/ui.c
 msgid "Device"
 msgstr "Equipo"
 
@@ -739,7 +752,7 @@ msgstr "Memoria"
 msgid "Menu"
 msgstr "Menú"
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/signin_form.c
 msgid "A Open    B Back"
 msgstr "A Abrir    B Atrás"
 
@@ -747,12 +760,12 @@ msgstr "A Abrir    B Atrás"
 msgid "A Reset    B Back"
 msgstr "A Restablecer    B Atrás"
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Left/Right Change    B Back"
 msgstr "Izq./Der. Cambiar    B Atrás"
 
-#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/switcher.c
-#: src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/signin_form.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
 msgid "B Back"
 msgstr "B Atrás"
 
@@ -789,7 +802,7 @@ msgstr "Error al abrir la carpeta"
 msgid "Reading... %u"
 msgstr "Leyendo... %u"
 
-#: src/core/ui.c
+#: src/core/ui.c src/features/update_screen.c
 msgid "Restarting..."
 msgstr "Reiniciando..."
 
@@ -861,8 +874,8 @@ msgstr "¿Restablecer RetroArch?"
 msgid "Saved settings, overrides and remaps go."
 msgstr "Se borran ajustes, overrides y remaps."
 
-#: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt_screen.c src/features/cheevos_screen.c src/features/files_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "A Yes     B No"
 msgstr "A Sí     B No"
 
@@ -1005,7 +1018,7 @@ msgstr "Activando..."
 msgid "Syncing..."
 msgstr "Sincronizando..."
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/signin_form.c
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
@@ -1137,7 +1150,7 @@ msgstr "No puede terminar en punto o espacio"
 msgid "Name too long"
 msgstr "Nombre demasiado largo"
 
-#: src/features/fileops.c src/features/keyboard.c
+#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c
 msgid "Done"
 msgstr "OK"
 
@@ -1165,7 +1178,7 @@ msgstr "Elemento no encontrado"
 msgid "Not a folder"
 msgstr "No es una carpeta"
 
-#: src/features/fileops.c
+#: src/features/fileops.c src/features/scraper_screen.c
 msgid "Not enough space"
 msgstr "Espacio insuficiente"
 
@@ -1404,7 +1417,7 @@ msgstr "Nada marcado"
 msgid "Nothing to paste"
 msgstr "Nada que pegar"
 
-#: src/features/files_screen.c
+#: src/core/ui.c src/features/files_screen.c
 msgid "This folder is empty"
 msgstr "Esta carpeta está vacía"
 
@@ -1477,7 +1490,7 @@ msgstr "Cancelando..."
 msgid "Link"
 msgstr "Enlace"
 
-#: src/features/files_screen.c
+#: src/features/files_screen.c src/features/scraper_screen.c
 #, c-format
 msgid "%d selected"
 msgid_plural "%d selected"
@@ -1694,7 +1707,7 @@ msgstr "Ranura de estado +"
 msgid "Show FPS"
 msgstr "Mostrar FPS"
 
-#: src/features/hotkeys.c
+#: src/features/hotkeys.c src/features/scraper_screen.c
 msgid "Screenshot"
 msgstr "Captura de pantalla"
 
@@ -1950,7 +1963,7 @@ msgstr "Error al instalar (Sin espacio)"
 msgid "Install failed"
 msgstr "Error al instalar"
 
-#: src/features/switcher.h
+#: src/core/settings.c src/features/switcher.h
 msgid "Recent games"
 msgstr "Juegos recientes"
 
@@ -2022,7 +2035,7 @@ msgstr "Beis"
 msgid "Sand"
 msgstr "Arena"
 
-#: src/features/update_screen.c
+#: src/features/signin_form.c src/features/update_screen.c
 msgid "Checking..."
 msgstr "Verificando..."
 
@@ -2075,7 +2088,7 @@ msgstr "Actualización disponible · %s"
 msgid "Downloading... %d%%"
 msgstr "Descargando... %d%%"
 
-#: src/features/update_screen.c
+#: src/features/update_screen.c src/features/wifi_screen.c
 msgid "Wi-Fi is off"
 msgstr "Wi-Fi desactivado"
 
@@ -2245,7 +2258,7 @@ msgstr "Contraseña de %s"
 msgid "Connecting to %s..."
 msgstr "Conectando a %s..."
 
-#: src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
 msgid "Password"
 msgstr "Contraseña"
 
@@ -2355,11 +2368,11 @@ msgstr "X Detener    B Atrás"
 msgid "Waiting for Wi-Fi"
 msgstr "Esperando Wi-Fi"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "No connection"
 msgstr "Sin conexión"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "Clock not set"
 msgstr "Reloj sin ajustar"
 
@@ -2431,7 +2444,7 @@ msgstr "Fallidos: %d"
 msgid "Stop scraping?"
 msgstr "¿Detener el scraping?"
 
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
 msgid "Username"
 msgstr "Usuario"
 
@@ -2451,7 +2464,7 @@ msgstr "Logros sin conexión"
 msgid "Hardcore mode"
 msgstr "Modo Hardcore"
 
-#: src/features/cheevos_screen.c
+#: src/features/signin_form.c
 msgid "A Sign in    B Back"
 msgstr "A Iniciar sesión    B Atrás"
 

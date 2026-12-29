@@ -42,19 +42,19 @@ msgid "Vol %d"
 msgstr "音量 %d"
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 removed"
+msgid "2nd SD card removed"
 msgstr "SD 卡 2 已移除"
 
 #: src/core/main.c src/core/ui.c
-msgid "Failed to read SD card 2"
+msgid "Failed to read 2nd SD card"
 msgstr "读取 SD 卡 2 失败"
 
 #: src/core/main.c src/core/ui.c
-msgid "SD card 2 is read-only"
+msgid "2nd SD card is read-only"
 msgstr "SD 卡 2 为只读"
 
 #: src/core/main.c src/core/ui.c
-msgid "Restart to use SD card 2"
+msgid "Restart to use 2nd SD card"
 msgstr "重启以使用 SD 卡 2"
 
 #: src/core/main.c
@@ -99,7 +99,8 @@ msgstr "存储卡无响应。请再次重置。"
 msgid "Failed to remove some files. See PaperPlane/logs."
 msgstr "部分文件删除失败。请查看PaperPlane/logs。"
 
-#: src/core/main.c src/core/ui.c src/features/netapps_screen.c src/features/xfer_screen.c
+#: src/core/main.c src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
+#: src/features/scraper_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
 msgstr "存储卡未就绪"
 
@@ -226,12 +227,12 @@ msgid "Update channel"
 msgstr "更新渠道"
 
 #: src/core/settings.c
-msgid "One-console mode"
-msgstr "单主机模式"
+msgid "Single system mode"
+msgstr "单系统模式"
 
 #: src/core/ui.c
-msgid "Start straight in one console's game list."
-msgstr "开机直接进入一个主机的游戏列表。"
+msgid "Start straight in one system's game list."
+msgstr "开机直接进入一个系统的游戏列表。"
 
 #: src/core/ui.c
 msgid "Change it any time in Settings."
@@ -286,7 +287,7 @@ msgid "12-hour"
 msgstr "12小时"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
 msgstr "关闭"
 
@@ -295,7 +296,7 @@ msgid "24-hour"
 msgstr "24小时"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/netapps_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "On"
 msgstr "开启"
 
@@ -620,8 +621,12 @@ msgid "Enables the recent games menu"
 msgstr "启用最近游戏菜单"
 
 #: src/core/ui.c
-msgid "Only shows this console's games"
-msgstr "仅显示此主机的游戏"
+msgid "Only shows this system's games"
+msgstr "仅显示此系统的游戏"
+
+#: src/core/ui.c
+msgid "Enables 2nd SD slot for games"
+msgstr "使用 SD 卡 2 中的游戏"
 
 #: src/core/ui.c
 msgid "Plays preview video when selecting games"
@@ -644,8 +649,8 @@ msgid "Needs a Screensaver delay"
 msgstr "需先设置屏保延时"
 
 #: src/core/ui.c
-msgid "SD card 2 for games"
-msgstr "SD 卡 2 用于游戏"
+msgid "2nd SD card"
+msgstr "SD 卡 2"
 
 #: src/core/ui.c
 msgid "Copy them to the folders in Roms on GAMES."
@@ -656,11 +661,11 @@ msgid "README.txt on GAMES lists the folders."
 msgstr "GAMES中的README.txt列出了这些文件夹。"
 
 #: src/core/ui.c
-msgid "Copy them to the folders in Roms on SD card 2."
+msgid "Copy them to Roms folders on the 2nd SD card."
 msgstr "请将游戏复制到 SD 卡 2 中 Roms 下的文件夹。"
 
 #: src/core/ui.c
-msgid "Use SD card 2 for games?"
+msgid "Use 2nd SD card for games?"
 msgstr "将 SD 卡 2 用于游戏？"
 
 #: src/core/ui.c
@@ -716,6 +721,14 @@ msgid "Apps"
 msgstr "应用"
 
 #: src/core/ui.c
+msgid "Power management"
+msgstr "电源管理"
+
+#: src/core/ui.c
+msgid "Time & language"
+msgstr "时间和语言"
+
+#: src/core/ui.c
 msgid "Device"
 msgstr "设备"
 
@@ -739,7 +752,7 @@ msgstr "内存"
 msgid "Menu"
 msgstr "菜单"
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/signin_form.c
 msgid "A Open    B Back"
 msgstr "A 打开    B 返回"
 
@@ -747,12 +760,12 @@ msgstr "A 打开    B 返回"
 msgid "A Reset    B Back"
 msgstr "A 重置    B 返回"
 
-#: src/core/ui.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
 msgid "Left/Right Change    B Back"
 msgstr "左/右 更改    B 返回"
 
-#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/switcher.c
-#: src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/features/signin_form.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
 msgid "B Back"
 msgstr "B 返回"
 
@@ -789,7 +802,7 @@ msgstr "打开文件夹失败"
 msgid "Reading... %u"
 msgstr "正在读取... %u"
 
-#: src/core/ui.c
+#: src/core/ui.c src/features/update_screen.c
 msgid "Restarting..."
 msgstr "正在重启..."
 
@@ -861,8 +874,8 @@ msgstr "重置RetroArch设置？"
 msgid "Saved settings, overrides and remaps go."
 msgstr "将删除已保存的设置、覆盖和按键映射。"
 
-#: src/core/ui.c src/features/bt_screen.c src/features/files_screen.c src/features/netapps_screen.c
-#: src/features/wifi_screen.c
+#: src/core/ui.c src/features/bt_screen.c src/features/cheevos_screen.c src/features/files_screen.c
+#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "A Yes     B No"
 msgstr "A 是     B 否"
 
@@ -1005,7 +1018,7 @@ msgstr "正在开启..."
 msgid "Syncing..."
 msgstr "正在同步..."
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/signin_form.c
 msgid "Sign in"
 msgstr "登录"
 
@@ -1136,7 +1149,7 @@ msgstr "不能以句点或空格结尾"
 msgid "Name too long"
 msgstr "名称过长"
 
-#: src/features/fileops.c src/features/keyboard.c
+#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c
 msgid "Done"
 msgstr "完成"
 
@@ -1164,7 +1177,7 @@ msgstr "找不到项目"
 msgid "Not a folder"
 msgstr "不是文件夹"
 
-#: src/features/fileops.c
+#: src/features/fileops.c src/features/scraper_screen.c
 msgid "Not enough space"
 msgstr "空间不足"
 
@@ -1399,7 +1412,7 @@ msgstr "未选择任何项目"
 msgid "Nothing to paste"
 msgstr "没有可粘贴的内容"
 
-#: src/features/files_screen.c
+#: src/core/ui.c src/features/files_screen.c
 msgid "This folder is empty"
 msgstr "此文件夹为空"
 
@@ -1468,7 +1481,7 @@ msgstr "正在取消..."
 msgid "Link"
 msgstr "链接"
 
-#: src/features/files_screen.c
+#: src/features/files_screen.c src/features/scraper_screen.c
 #, c-format
 msgid "%d selected"
 msgid_plural "%d selected"
@@ -1676,7 +1689,7 @@ msgstr "存档位 +"
 msgid "Show FPS"
 msgstr "显示FPS"
 
-#: src/features/hotkeys.c
+#: src/features/hotkeys.c src/features/scraper_screen.c
 msgid "Screenshot"
 msgstr "截图"
 
@@ -1927,7 +1940,7 @@ msgstr "安装失败（空间不足）"
 msgid "Install failed"
 msgstr "安装失败"
 
-#: src/features/switcher.h
+#: src/core/settings.c src/features/switcher.h
 msgid "Recent games"
 msgstr "最近游戏"
 
@@ -1999,7 +2012,7 @@ msgstr "米色"
 msgid "Sand"
 msgstr "沙色"
 
-#: src/features/update_screen.c
+#: src/features/signin_form.c src/features/update_screen.c
 msgid "Checking..."
 msgstr "正在检查..."
 
@@ -2052,7 +2065,7 @@ msgstr "有可用更新 · %s"
 msgid "Downloading... %d%%"
 msgstr "正在下载... %d%%"
 
-#: src/features/update_screen.c
+#: src/features/update_screen.c src/features/wifi_screen.c
 msgid "Wi-Fi is off"
 msgstr "Wi-Fi已关闭"
 
@@ -2222,7 +2235,7 @@ msgstr "%s的密码"
 msgid "Connecting to %s..."
 msgstr "正在连接%s..."
 
-#: src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
 msgid "Password"
 msgstr "密码"
 
@@ -2332,11 +2345,11 @@ msgstr "X 停止    B 返回"
 msgid "Waiting for Wi-Fi"
 msgstr "正在等待Wi-Fi"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "No connection"
 msgstr "无网络连接"
 
-#: src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/scraper_screen.c
 msgid "Clock not set"
 msgstr "时钟未设置"
 
@@ -2408,7 +2421,7 @@ msgstr "失败：%d"
 msgid "Stop scraping?"
 msgstr "停止刮削？"
 
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/signin_form.c src/features/xfer_screen.c
 msgid "Username"
 msgstr "用户名"
 
@@ -2428,7 +2441,7 @@ msgstr "离线成就"
 msgid "Hardcore mode"
 msgstr "硬核模式"
 
-#: src/features/cheevos_screen.c
+#: src/features/signin_form.c
 msgid "A Sign in    B Back"
 msgstr "A 登录    B 返回"
 
