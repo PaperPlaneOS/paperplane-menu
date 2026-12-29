@@ -1,32 +1,25 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# Settings > General has a row more, Emulators: wherever its list is on screen
-*.settings  body
-*.general  body
-about.about-row  body
-about.back  body
-focus-mode.row*  body
-focus-mode-themed.row-*  body
-games-card-question.row-*  body
-settings-extremes.lower  body
-settings-extremes.top  body
-settings-locked.sound-*  body
-settings-rows.general-*  body,foot,new
-settings-no-wifi*.general-*  body,foot,new
-settings-submenus.power-row  body
-settings-submenus.power-b  body
-settings-submenus.power-start  body
-settings-submenus.time-row  body
-settings-submenus.time-b  body
-settings-submenus.time-start  body
-settings-values.*  body
-update.back  body
-update*.row  body
-
-# The row's page, with each system's emulator, and a system's list
-emulators.*  new
-settings-submenus.emulators-*  new
-
-# The message names mGBA's file, GBA's default core
-launch-no-core.*  foot
+# The game search's button in the footers of the systems page and of the game lists
+*.*  foot
+# and in the hint line a theme draws over its home screen (above the menu's footer at some sizes), also in the theme
+# pickers' previews
+artbook*.*  body,foot
+bg-system-*.*  body,foot
+cart*.*  body,foot
+pixel*.*  body,foot
+kit-*.*  body,foot
+focus-mode-themed.*  body,foot
+text-items-*.*  body,foot
+games-card-question-*.*  body,foot
+switcher-themes.*  body,foot
+first-boot*.*  body,foot
+settings-themes*.*  body,foot
+# Settings > Hotkeys: Search games, the first row
+hotkeys*.*  body,foot
+*.hotkeys  body,foot
+*.hotkeys-*  body,foot
+*.hotkeys-14  new
+# New screens: the game search
+search*.*  new

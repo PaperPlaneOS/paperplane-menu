@@ -3138,6 +3138,99 @@ PROTECTED = ["video_driver", "video_context_driver", "video_fullscreen", "video_
              "menu_driver", "menu_show_restart_retroarch", "load_dummy_on_core_shutdown", "log_to_file"]
 
 
+class TestSearch(Base):
+    """The game search (src/features/search_screen.h): its button, what it finds, and a game started from it."""
+    KEYS = ("1234567890", "qwertyuiop", "asdfghjkl<", "zxcvbnm >")  # < Delete, > Done; two half keys each, Space and Done three
+
+    def setUp(self):
+        super().setUp()
+        for system, name in (("gba", "Mario Kart - Super Circuit (USA).gba"), ("gba", "Metroid Fusion.gba"),
+                             ("gba", os.path.join("Hacks", "Mario Deluxe.gba")), ("nes", "Super Mario Bros. 3.nes"),
+                             ("gb", "Pokémon Red.gb")):
+            touch(os.path.join(self.games, "Roms", system, name))
+
+    @classmethod
+    def middle(cls, row, col):
+        def width(k):
+            return 3 if k in " >" else 2
+        return 2 * sum(width(k) for k in cls.KEYS[row][:col]) + width(cls.KEYS[row][col])
+
+    def typed(self, text, at=(1, 0)):
+        """The presses that type text from key at, and the key it ends on."""
+        out, (row, col) = [], at
+        for ch in text:
+            want = next(r for r, keys in enumerate(self.KEYS) if ch in keys)
+            while row != want:
+                to = row + (1 if want > row else -1)
+                mid = self.middle(row, col)
+                col = min(range(len(self.KEYS[to])), key=lambda c: (abs(self.middle(to, c) - mid), c))
+                out.append("press DOWN" if to > row else "press UP")
+                row = to
+            while col != self.KEYS[row].index(ch):
+                step = 1 if self.KEYS[row].index(ch) > col else -1
+                out.append("press RIGHT" if step > 0 else "press LEFT")
+                col += step
+            out.append("press A")
+        return "\n".join(out) + "\n", (row, col)
+
+    def go(self, script, settings=""):
+        settings_file(self.games, settings)
+        r = self.menu.go(script, env={"PP_RETROARCH_PROTECTED": os.path.join(self.run_dir, "protected.cfg")})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return r.stdout
+
+    def rom(self):
+        with open(os.path.join(self.run_dir, "ra-args")) as fh:
+            return [a for a in fh.read().split("\n") if a.startswith(os.path.join(self.games, "Roms"))]
+
+    def test_a_game_of_another_system_and_back_to_the_games_found(self):
+        """X in the GBA list, "mario b": the NES game, with A; then B and Select: the keyboard, then the list as it was."""
+        keys, _ = self.typed("mario b")
+        out = self.go("waitall\npress A\nwait\nsnap list\npress X\nwait\nsleep 300\n" + keys + "snap typed\npress START\nsnap found\n"
+                      "press A\nwaitlog menu_back\nwait\nsnap back\npress B\nsnap keys\npress SELECT\nsnap closed\nquit\n")
+        self.assertIn("search_open from=GBA", out)
+        self.assertIn("game_launch system=NES", out)
+        self.assertEqual(self.rom(), [os.path.join(self.games, "Roms", "nes", "Super Mario Bros. 3.nes")])
+        self.assertEqual(self.pixels("found"), self.pixels("back"))
+        self.assertEqual(self.pixels("typed"), self.pixels("keys"))
+        self.assertEqual(self.pixels("list"), self.pixels("closed"))
+
+    def test_a_game_in_a_folder_and_y(self):
+        """The folders in a system's folder are read for the search; Y starts the game afresh."""
+        keys, _ = self.typed("mario deluxe")
+        out = self.go("waitall\npress X\nwait\nsleep 300\n" + keys + "press START\npress Y\nwaitlog menu_back\nquit\n")
+        self.assertIn("search_open from=home", out)
+        self.assertEqual(self.rom(), [os.path.join(self.games, "Roms", "gba", "Hacks", "Mario Deluxe.gba")])
+        with open(os.path.join(self.run_dir, "ra-env")) as fh:
+            self.assertIn("PP_FRESH_START=1\n", fh.read())
+
+    def test_accents_delete_and_nothing_found(self):
+        """An accent needs no key; B deletes, and with no text left closes; with nothing found Start stays."""
+        keys, at = self.typed("pokemon")
+        out = self.go("waitall\nsnap home\npress X\nwait\n" + keys + "press START\npress A\nwaitlog menu_back\npress B\n"
+                      + self.typed("q", at)[0] + "press START\nsnap none\n" + "press B\n" * 8 + "snap cleared\npress B\nsnap closed\nquit\n")
+        self.assertEqual(self.rom(), [os.path.join(self.games, "Roms", "gb", "Pokémon Red.gb")])
+        self.assertEqual(out.count("game_launch"), 1, out)
+        self.assertNotEqual(self.pixels("none"), self.pixels("cleared"))
+        self.assertEqual(self.pixels("home"), self.pixels("closed"))
+
+    def test_its_button(self):
+        """Settings > Hotkeys > Search games: Select or Off instead of X."""
+        out = self.go("waitall\npress X\npress SELECT\nwait\nquit\n", "search_button=select\n")
+        self.assertEqual(out.count("search_open"), 1, out)
+        out = self.go("waitall\npress X\npress SELECT\nwait\nquit\n", "search_button=off\n")
+        self.assertNotIn("search_open", out)
+
+    def test_its_row_and_the_reset(self):
+        """The first row of Settings > Hotkeys; Reset to defaults puts it back with the others."""
+        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
+        for keys, want in (("press RIGHT\n", ["search_button=select"]), ("press UP\npress A\npress A\n", [])):
+            r = self.menu.go("waitall\npress START\npress R1\npress R1\n" + keys + "quit\n", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
+                self.assertEqual([l for l in fh.read().splitlines() if l.startswith("search_button")], want)  # X: no line
+
+
 class TestHotkeys(Base):
     """Settings > Hotkeys (src/features/hotkeys.h): RetroArch's hotkeys read from its files when Settings opens and when
     the tab is entered, each change written to the saved settings on GAMES as RetroArch's own save would hold it (only
@@ -3147,7 +3240,8 @@ class TestHotkeys(Base):
     Select 12, Y 3, R1 5, L2 6."""
     # General, Appearance, then Hotkeys (no Wi-Fi here): its rows as hotkeys.h orders them.
     TAB = "waitall\npress START\npress R1\npress R1\n"
-    SAVE = TAB + "press DOWN\n" * 3  # Save state
+    HOTKEY = TAB + "press DOWN\n"  # the hotkey button, under Search games (TestSearch)
+    SAVE = HOTKEY + "press DOWN\n" * 3  # Save state
 
     def saved(self):
         return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
@@ -3170,7 +3264,7 @@ class TestHotkeys(Base):
         r = self.go(self.TAB + "snap tab\n")
         self.assertIn("host settings_tab Hotkeys", r.stdout)
         rows = [l for l in r.stdout.splitlines() if " host settings_rows " in l][-1].split(" host settings_rows ", 1)[1]
-        self.assertIn(",tab-hotkeys,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
+        self.assertIn(",tab-hotkeys,search-button,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
                       "hk-screenshot,hk-menu,hk-quit,hk-switch,hk-dpad-stick,hk-reset,tab-apps,", rows)
         self.assertEqual(r.stdout.count(" hotkeys_read saved=0 locked=0"), 2)  # Settings opened, the tab entered
         self.keep("tab", "hotkeys-01-tab")
@@ -3201,7 +3295,7 @@ class TestHotkeys(Base):
         self.assertEqual(r.stdout.count(" hotkeys_saved "), 1)  # B left both as they were
         self.keep("ask", "hotkeys-03-in-use")
         # The hotkey button: Start (Quit game's) asks too; swapped, Quit game is F+... F.
-        self.go(self.TAB + "press A\npress START\npress A\nwaitlog hotkeys_saved\n")
+        self.go(self.HOTKEY + "press A\npress START\npress A\nwaitlog hotkeys_saved\n")
         self.assertIn('input_enable_hotkey_btn = "13"\ninput_exit_emulator_btn = "16"\n', self.text())
 
     def test_b_cancels_and_the_hotkey_button_is_refused(self):
@@ -3216,7 +3310,7 @@ class TestHotkeys(Base):
         self.assertEqual(self.text(), 'audio_latency = "64"\ninput_save_state_btn = "nul"\n')
         self.keep("cleared", "hotkeys-05-cleared")
         # X on the hotkey button does nothing (it can't be cleared).
-        r = self.go(self.TAB + "press X\nsleep 200\n")
+        r = self.go(self.HOTKEY + "press X\nsleep 200\n")
         self.assertNotIn("hotkeys_saved", r.stdout)
         r = self.go(self.TAB + "press UP\nsnap reset-row\npress A\nsnap ask\npress B\npress A\npress A\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), 'audio_latency = "64"\n')
@@ -9407,10 +9501,10 @@ class TestFiles(Base):
     def test_recent_games_hint_only_while_it_can_open(self):
         """The home footer's "F Recent" (Recent games' button, chip.h f_name) only with Recent games on."""
         self.go("waitall\nsnap systems\nquit\n")
-        self.assertTrue(self.footer_colours("systems", 28, 36))  # "F Recent"
+        self.assertTrue(self.footer_colours("systems", 40, 48))  # "F Recent"
         settings_file(self.games, "game_switcher=off\n")
         self.go("waitall\nsnap systems\nquit\n")
-        self.assertEqual(self.footer_colours("systems", 26, 40), set())  # "A Open    Start Settings" alone
+        self.assertEqual(self.footer_colours("systems", 38, 52), set())  # "A Open    X Search    Start Settings" alone
 
     def test_footer_button_names_in_the_accent(self):
         """Button names in a lighter tint of the accent (theme.c: 4.5:1 or more on the footer bar),
@@ -9419,15 +9513,17 @@ class TestFiles(Base):
         settings_file(self.games, "accent=blue\n")
         self.go("waitall\nsnap systems\nquit\n")
         blue = bgr(HINTS["blue"])
-        # "A Open    Start Settings    F Recent": F, Recent games' button, as the V4 names it (chip.h f_name)
-        for c0, c1, want in ((0, 1, blue), (2, 6, dim), (10, 15, blue), (16, 24, dim), (28, 29, blue), (30, 36, dim)):
+        # "A Open    X Search    Start Settings    F Recent": F, Recent games' button, as the V4 names it (chip.h f_name)
+        for c0, c1, want in ((0, 1, blue), (2, 6, dim), (10, 11, blue), (12, 18, dim), (22, 27, blue), (28, 36, dim),
+                             (40, 41, blue), (42, 48, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         self.assertEqual(self.px("systems", 600, 52 + 5), bgr(ACCENTS["blue"]), "the highlight: the accent")
         self.keep("systems", "footer-00-blue-systems")
         settings_file(self.games, "accent=rose\n")
         self.go("waitall\nsnap systems\npress START\nsnap settings\nquit\n")
         rose = bgr(HINTS["rose"])
-        for c0, c1, want in ((0, 1, rose), (2, 6, dim), (10, 15, rose), (16, 24, dim), (28, 29, rose), (30, 36, dim)):
+        for c0, c1, want in ((0, 1, rose), (2, 6, dim), (10, 11, rose), (12, 18, dim), (22, 27, rose), (28, 36, dim),
+                             (40, 41, rose), (42, 48, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         # Settings: "Left/Right Change    B Back"
         for c0, c1, want in ((0, 10, rose), (11, 17, dim), (21, 22, rose), (23, 27, dim)):
@@ -14334,7 +14430,7 @@ class TestShelf(Base):
         return {"GBA", "PS"}
 
     def launch_runs(self, systems, n):
-        play = "press A\nwaitlog menu_back\npress X\nwaitshelf\n"
+        play = "press A\nwaitlog menu_back\npress SELECT\nwaitshelf\n"
         out = self.go(self.open_system(systems, "GBA") + play * n + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n" +
                       play + "quit\n", env={"FAKE_RA_SLEEP": "0.4"}, timeout=90)
         spawn = [int(self.field(ln, "since_key_ms")) for ln in self.lines(out, "game_spawn")]
@@ -14372,7 +14468,7 @@ class TestShelf(Base):
         (held part way here), then any key puts the row at rest; PS (return none) comes back at rest."""
         self.theme()
         systems = self.motion_card()
-        out = self.go(self.open_system(systems, "GBA") + "snap rest\npress A\nwaitlog menu_back\nsnap eject\npress X\n"
+        out = self.go(self.open_system(systems, "GBA") + "snap rest\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\n"
                       "waitshelf\nsnap after\nquit\n", env={"FAKE_RA_SLEEP": "0.3", "PP_EJECT_FREEZE": "0.4"})
         self.assertNotEqual(self.pixels("eject"), self.pixels("rest"))
         self.assertEqual(self.pixels("after"), self.pixels("rest"))

@@ -105,8 +105,10 @@ home screen, the game lists, Settings with its tabs General, Appearance, Network
 submenus (Power management, Time & language), and the dialogs. Larger screens are modules in `src/features/`: Files
 (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`), File transfer (`xfer_screen.c`), Update
 (`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`; both sign in with
-`signin_form.c`), Tailscale and Syncthing (`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`)
-and the screensaver (`screensaver.c`).
+`signin_form.c`), Tailscale and Syncthing (`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`),
+the game search (`search_screen.c`) and the screensaver (`screensaver.c`). The search finds in the lists the worker keeps
+in memory (`find_sync()` in `ui.c`) and reads nothing from the card but the folders in a system's folder, which it has
+the worker list as if they were opened.
 
 The layout (`src/core/layout.h`) is computed once from the screen size and the text size step when the display opens
 or either changes; screens read its regions and lay out nothing per frame. On the host, `pp_ui_layout_check()` checks

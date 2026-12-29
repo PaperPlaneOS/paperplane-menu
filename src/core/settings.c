@@ -61,6 +61,7 @@ void pp_settings_defaults(struct pp_settings *s)
 	s->button_sounds = 1;
 	s->menu_controls = 1;
 	s->tap_to_power = 1;
+	s->search_button = SEARCH_X;
 	s->diag_choice = -1;
 	s->language = PP_LANG_EN;
 	s->screensaver_s = 120;
@@ -285,6 +286,10 @@ static int parse_line(struct pp_settings *s, char *line)
 		int b = on_off(v);
 		if (b >= 0) s->diag_choice = b;
 	} else if (emulator_line(s, k, v)) {
+	} else if (!strcmp(k, "search_button")) {
+		if (is_word(v, "x")) s->search_button = SEARCH_X;
+		else if (is_word(v, "select")) s->search_button = SEARCH_SELECT;
+		else if (is_word(v, "off")) s->search_button = SEARCH_OFF;
 	} else if (!strcmp(k, "language")) {
 		for (int i = 0; i < PP_LANG_COUNT; i++) {
 			if (is_word(v, pp_langs[i].code)) {
@@ -366,6 +371,8 @@ int pp_settings_format(const struct pp_settings *s, char *out, size_t len)
 	if (s->video_delay_ms != PP_VIDEO_DELAY_DEFAULT) n += snprintf(out + n, len - (size_t)n, "video_delay_ms=%d\n", s->video_delay_ms);
 	if (s->game_picture > GP_BOXART && s->game_picture < GP_COUNT && (size_t)n < len)
 		n += snprintf(out + n, len - (size_t)n, "game_picture=%s\n", gp_words[s->game_picture]);
+	if (s->search_button != SEARCH_X && (size_t)n < len)
+		n += snprintf(out + n, len - (size_t)n, "search_button=%s\n", s->search_button == SEARCH_SELECT ? "select" : "off");
 	for (int k = 0; k < PP_EMU_SYSTEMS && (size_t)n < len; k++) {
 		char system[16];
 		size_t i = 0;
@@ -409,6 +416,7 @@ const char *pp_setting_label(enum pp_setting_id id)
 		N_("Show menu controls"),
 		N_("Tap to power"),
 		N_("Preview video delay"), N_("Game picture"),
+		N_("Search games"),
 	};
 	if (id < SET_EMULATOR) return pp_tr(labels[id]);
 	for (int i = 0; id < SET_COUNT && i < pp_system_count; i++)
@@ -585,6 +593,9 @@ void pp_setting_value(const struct pp_settings *s, enum pp_setting_id id, char *
 	}
 	case SET_MENU_CONTROLS: snprintf(out, len, "%s", s->menu_controls ? T("On") : T("Off")); break;
 	case SET_TAP_TO_POWER: snprintf(out, len, "%s", s->tap_to_power ? T("On") : T("Off")); break;
+	case SET_SEARCH_BUTTON: /* the buttons' own names, not translated */
+		snprintf(out, len, "%s", s->search_button == SEARCH_OFF ? T("Off") : s->search_button == SEARCH_SELECT ? "Select" : "X");
+		break;
 	case SET_THEME: snprintf(out, len, "%s", pp_theme_name(pp_theme_shown(s))); break;
 	case SET_GAME_LIST: snprintf(out, len, "%s", pp_settings_flip(s, s->theme_flip) ? T("Flip") : T("Shelf")); break;
 	case SET_TEXT_SIZE: snprintf(out, len, "%s", s->text_size == 1 ? T("Large") : T("Normal")); break;
@@ -666,6 +677,7 @@ static int *word_of(struct pp_settings *s, enum pp_setting_id id, int *n, int *f
 	*first = 0;
 	switch (id) {
 	case SET_POWER_BUTTON: return &s->power_button;
+	case SET_SEARCH_BUTTON: *n = 3; return &s->search_button;
 	case SET_UPDATE_CHANNEL: return &s->update_channel;
 	case SET_TEXT_SIZE: return &s->text_size;
 	case SET_CLOCK: *n = 3; return &s->clock;

@@ -244,6 +244,10 @@ msgstr ""
 msgid "Game picture"
 msgstr ""
 
+#: src/core/settings.c src/features/search_screen.c
+msgid "Search games"
+msgstr ""
+
 #: src/core/settings.c
 #, c-format
 msgid "%d s"
@@ -716,6 +720,11 @@ msgid "A Open    Start Settings"
 msgstr ""
 
 #: src/core/ui.c
+#, c-format
+msgid "A Open    %s Search    Start Settings"
+msgstr ""
+
+#: src/core/ui.c
 msgid "Start Settings"
 msgstr ""
 
@@ -733,6 +742,20 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "A Play    L/R Page    L2/R2 Letter"
+msgstr ""
+
+#: src/core/ui.c
+#, c-format
+msgid "A Play    Y Restart    %s Search    L2/R2 Letter"
+msgstr ""
+
+#: src/core/ui.c
+#, c-format
+msgid "A Play    %s Search    L/R Page    L2/R2 Letter"
+msgstr ""
+
+#: src/core/ui.c
+msgid "In the main menu and in game lists"
 msgstr ""
 
 #: src/core/ui.c
@@ -899,6 +922,10 @@ msgstr ""
 
 #: src/core/ui.c src/features/netapps_screen.c
 msgid "Web page"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Search"
 msgstr ""
 
 #: src/core/ui.c
@@ -1117,7 +1144,7 @@ msgstr ""
 msgid "Checking card..."
 msgstr ""
 
-#: src/core/ui.c src/features/carousel.c
+#: src/core/ui.c src/features/carousel.c src/features/search_screen.c
 #, c-format
 msgid "%d game"
 msgid_plural "%d games"
@@ -1137,7 +1164,7 @@ msgstr ""
 msgid "Data: ScreenScraper.fr"
 msgstr ""
 
-#: src/core/ui.c src/features/files_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/search_screen.c
 msgid "Reading..."
 msgstr ""
 
@@ -1272,7 +1299,7 @@ msgstr ""
 msgid "Name too long"
 msgstr ""
 
-#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c
+#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c src/features/search_screen.c
 msgid "Done"
 msgstr ""
 
@@ -1907,7 +1934,7 @@ msgstr ""
 msgid "Shift"
 msgstr ""
 
-#: src/features/keyboard.c
+#: src/features/keyboard.c src/features/search_screen.c
 msgid "Space"
 msgstr ""
 
@@ -2255,6 +2282,30 @@ msgstr ""
 
 #: src/features/scraper_screen.c
 msgid "Scraping done"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "A Type  B Del  X Space  Start Done  Select Cancel"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "A Type    B Back"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "A Play    Y Restart    X Search    B Back"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "A Play    X Search    B Back"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "Type part of a name"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "No games found"
 msgstr ""
 
 #: src/features/signin_form.c

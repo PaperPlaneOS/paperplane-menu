@@ -18,8 +18,8 @@ A pixel anywhere else fails, with pictures of both in out/layout/compare/picture
 references of the frames that changed, and only theirs: a frame drawn the same keeps its line.
 --controls: with Off, a screen with a footer (a theme's home and lists) is the same but for the footer's hints. One
 without (Settings, Hangar) is the same screen as with On on a panel higher by the footer, which is drawn too, its footer
-left out; a message lies over its last rows as in the footer. Recent games, Input test, Update and Files are the same
-whole. Nothing stored: it holds at every size, text size and font.
+left out; a message lies over its last rows as in the footer. Recent games, the game search, Input test, Update and Files
+are the same whole. Nothing stored: it holds at every size, text size and font.
 
 Rows are compared by checksum and no frame is kept. Run with python3 -I."""
 import argparse
@@ -38,13 +38,14 @@ ROOT = os.path.dirname(HERE)
 CHANGES = os.path.join(HERE, "layout_ref", "changes.txt")
 PICTURES = os.path.join(ROOT, "out", "layout", "compare", "pictures")
 AREAS = ("title", "body", "foot")
-# --controls: the frames of Recent games (a "-" first: not these, the screens around it), of Input test, whose hint is its
-# only way out, of Update and Files (but the frames that list settings.txt, a line longer), and of the screensaver: the
-# same whole with Off.
+# --controls: the frames of Recent games (a "-" first: not these, the screens around it), of the game search, of Input
+# test, whose hint is its only way out, of Update and Files (but the frames that list settings.txt, a line longer), and of
+# the screensaver: the same whole with Off.
 SAME_WHOLE = ("switcher*", "*.recent", "input-test.*", "screensaver.clip", "-*closed", "-switcher.f-with-volume", "-switcher-off.*",
               "-switcher-game-list.list", "-switcher-game-list.back", "-switcher-themes.*-back", "-input-test.row", "-input-test.b-held", "-input-test.after",
               "files-*", "*-files.*", "*-screens.files", "update*", "*-net.update", "-files-*.row", "-files-*.settings", "-files-*.systems",
-              "-files-browse.paperplane", "-files-info.paperplane-file", "-update*.row", "-update.back", "-update-notice*")
+              "-files-browse.paperplane", "-files-info.paperplane-file", "-update*.row", "-update.back", "-update-notice*",
+              "search*", "-search-button.*")
 # One line of the body may differ: the setting's own row, settings.txt's size in Files, a theme's hints over its picture,
 # the screen's size in About.
 ONE_LINE = ("accents.*", "*.about*", "*.appearance*", "cart-flip.settings", "settings-lists.*-taken", "settings-locked.audio-*",

@@ -424,6 +424,17 @@ class TestPlaying(Pico8):
         self.assertNotIn("game_launch", out)
         self.keep("list", "pico8-05-list")
 
+    def test_from_the_search(self):
+        """The game search (search_screen.h; its keyboard opens on q) finds a cart in a folder, though Splore is the list's
+        first entry; Y does nothing there either."""
+        self.program()
+        cart = os.path.join(self.p8, "Folder", "Quack.p8")
+        write(cart, "")
+        out = self.ok("wait\nwaitall\npress X\nwait\nsleep 300\npress A\npress START\npress Y\nsleep 300\nsnap found\npress A\n" + self.QUIT)
+        self.assertEqual([l.split(" game_launch ", 1)[1] for l in out.splitlines() if " game_launch " in l],
+                         ["system=PICO8 emulator=pico8 splore=0 rom=" + cart])
+        self.keep("found", "pico8-06-search")
+
     def test_an_error_is_shown(self):
         self.program()
         out = self.ok(self.SECOND + "waitlog menu_back\nquit\n", env={"FAKE_P8": "fail"})

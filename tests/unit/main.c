@@ -26,6 +26,7 @@ int main(void)
 	test_settings_game_list();
 	test_settings_menu_controls();
 	test_settings_tap_to_power();
+	test_settings_search_button();
 	test_settings_choices();
 	test_settings_picture();
 	test_settings_focus();
@@ -121,6 +122,9 @@ int main(void)
 	test_netapps();
 	test_bt_parse();
 	test_keyboard();
+	test_search_fold();
+	test_search_query();
+	test_search_rank();
 	test_log_prune();
 	test_rename_synced();
 	test_tz();

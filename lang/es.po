@@ -215,6 +215,10 @@ msgstr "Mostrar controles"
 msgid "Tap to power"
 msgstr "Encender con un toque"
 
+#: src/core/settings.c src/features/search_screen.c
+msgid "Search games"
+msgstr "Buscar juegos"
+
 #: src/core/settings.c
 msgid "Theme"
 msgstr "Tema"
@@ -722,6 +726,11 @@ msgid "A Open    Start Settings"
 msgstr "A Abrir    Start Ajustes"
 
 #: src/core/ui.c
+#, c-format
+msgid "A Open    %s Search    Start Settings"
+msgstr "A Abrir    %s Buscar    Start Ajustes"
+
+#: src/core/ui.c
 msgid "Start Settings"
 msgstr "Start Ajustes"
 
@@ -740,6 +749,20 @@ msgstr "A Jugar    Y Reiniciar    L/R Página    L2/R2 Letra"
 #: src/core/ui.c
 msgid "A Play    L/R Page    L2/R2 Letter"
 msgstr "A Jugar    L/R Página    L2/R2 Letra"
+
+#: src/core/ui.c
+#, c-format
+msgid "A Play    Y Restart    %s Search    L2/R2 Letter"
+msgstr "A Jugar    Y Reiniciar    %s Buscar    L2/R2 Letra"
+
+#: src/core/ui.c
+#, c-format
+msgid "A Play    %s Search    L/R Page    L2/R2 Letter"
+msgstr "A Jugar    %s Buscar    L/R Página    L2/R2 Letra"
+
+#: src/core/ui.c
+msgid "In the main menu and in game lists"
+msgstr "En el menú y en las listas de juegos"
 
 #: src/core/ui.c
 msgid "General"
@@ -898,6 +921,10 @@ msgstr "ID de dispositivo"
 #: src/core/ui.c src/features/netapps_screen.c
 msgid "Web page"
 msgstr "Página web"
+
+#: src/core/ui.c
+msgid "Search"
+msgstr "Buscar"
 
 #: src/core/ui.c
 msgid "Power off?"
@@ -2524,6 +2551,30 @@ msgstr "Usuario"
 #: src/features/scraper_screen.c
 msgid "Scraping done"
 msgstr "Scraping terminado"
+
+#: src/features/search_screen.c
+msgid "A Type  B Del  X Space  Start Done  Select Cancel"
+msgstr "A Tecla  B Borrar  X Esp.  Start OK  Select Salir"
+
+#: src/features/search_screen.c
+msgid "A Type    B Back"
+msgstr "A Tecla    B Atrás"
+
+#: src/features/search_screen.c
+msgid "A Play    Y Restart    X Search    B Back"
+msgstr "A Jugar    Y Reiniciar    X Buscar    B Atrás"
+
+#: src/features/search_screen.c
+msgid "A Play    X Search    B Back"
+msgstr "A Jugar    X Buscar    B Atrás"
+
+#: src/features/search_screen.c
+msgid "Type part of a name"
+msgstr "Escribe parte de un nombre"
+
+#: src/features/search_screen.c
+msgid "No games found"
+msgstr "No se encontraron juegos"
 
 #: src/features/cheevos_screen.c
 msgid "Sign out"

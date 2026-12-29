@@ -962,6 +962,32 @@ void test_settings_tap_to_power(void)
 	CHECK(!pp_setting_locked(&s, SET_TAP_TO_POWER));
 }
 
+/* Settings > Hotkeys > Search games: X, Select, Off, round; a line in the file only once it is not X. */
+void test_settings_search_button(void)
+{
+	struct pp_settings s, t;
+	char buf[1024], v[32];
+	pp_settings_defaults(&s);
+	CHECK_EQ(s.search_button, SEARCH_X);
+	CHECK_STR(pp_setting_label(SET_SEARCH_BUTTON), "Search games");
+	pp_setting_value(&s, SET_SEARCH_BUTTON, v, sizeof v); CHECK_STR(v, "X");
+	CHECK(pp_settings_format(&s, buf, sizeof buf) > 0 && !strstr(buf, "search_button"));
+	CHECK(pp_setting_step(&s, SET_SEARCH_BUTTON, 1)); CHECK_EQ(s.search_button, SEARCH_SELECT);
+	pp_setting_value(&s, SET_SEARCH_BUTTON, v, sizeof v); CHECK_STR(v, "Select");
+	CHECK(pp_settings_format(&s, buf, sizeof buf) > 0 && strstr(buf, "\nsearch_button=select\n"));
+	CHECK(pp_setting_step(&s, SET_SEARCH_BUTTON, 1)); CHECK_EQ(s.search_button, SEARCH_OFF);
+	pp_setting_value(&s, SET_SEARCH_BUTTON, v, sizeof v); CHECK_STR(v, "Off");
+	int n = pp_settings_format(&s, buf, sizeof buf);
+	CHECK(n > 0 && strstr(buf, "\nsearch_button=off\n"));
+	pp_settings_defaults(&t);
+	pp_settings_parse(&t, buf, (size_t)n);
+	CHECK(!memcmp(&s, &t, sizeof s));
+	parse(&s, "search_button=l3\n"); CHECK_EQ(s.search_button, SEARCH_OFF); /* not a value: left as it was */
+	parse(&s, "search_button=x\n"); CHECK_EQ(s.search_button, SEARCH_X);
+	CHECK(pp_setting_step(&s, SET_SEARCH_BUTTON, -1)); CHECK_EQ(s.search_button, SEARCH_OFF);
+	CHECK(pp_setting_step(&s, SET_SEARCH_BUTTON, 1)); CHECK_EQ(s.search_button, SEARCH_X);
+}
+
 /* A setting's choices (the list A opens): from each, Right goes to the next and Left to the one before, by the value
  * shown; the lists that stop at their ends do. On and Off and the numbers have none. */
 void test_settings_choices(void)

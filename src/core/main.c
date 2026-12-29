@@ -969,6 +969,8 @@ static int repeats(enum pp_btn b)
 	case B_L1: case B_R1: case B_L2: case B_R2:
 	case B_VOLUP: case B_VOLDOWN:
 		return 1;
+	case B_B: /* the search's keyboard deletes with it */
+		return pp_ui_search_typing();
 	default:
 		return 0;
 	}
