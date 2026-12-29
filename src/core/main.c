@@ -5203,9 +5203,7 @@ static void install_pico8(void)
 	pp_ui_banner(rc == INSTALL_STOPPED ? T("Install stopped") : pp_pico8_install_text(rc));
 	if (rc == 0) {
 		pp_p8s_close();
-		roms = pp_startup.roms;
-		for (int i = 0; i < pp_system_count; i++)
-			if (!strcmp(pp_systems[i].key, "PICO8")) pp_roms_again(pp_games_root(), &pp_systems[i], &roms);
+		pp_roms_read(pp_games_root(), NULL, &roms); /* all of it: PICO-8's games may be in other folders too */
 		pp_ui_folders_changed("Roms/pico8", "", &roms);
 	}
 	redraw();

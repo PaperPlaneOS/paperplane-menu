@@ -211,6 +211,15 @@ class TestInstall(Pico8):
         for name, png in (("row", "pico8-01-row"), ("screen", "pico8-02-screen"), ("done", "pico8-03-installed")):
             self.keep(name, png)
 
+    def test_carts_in_another_folder_stay_in_the_list(self):
+        """A cart in Roms/PICO-8, one of the other names the system's games are read under, right after an install."""
+        cart = os.path.join(self.games, "Roms", "PICO-8", "Other.p8")
+        write(cart, "")
+        pico8_zip(os.path.join(self.p8, ZIP))
+        out = self.ok("wait\nwaitall\n" + self.TO_ROW + "press A\npress A\nwaitlog files_lists renewed=\npress B\nwait\nwaitall\n"
+                      "press A\nwait\npress DOWN\npress A\nwaitlog menu_back\nquit\n")
+        self.assertIn("game_launch system=PICO8 emulator=pico8 splore=0 rom=" + cart, out)
+
     def rows(self):
         out = self.ok("wait\nwaitall\npress START\nwaitlog host settings_rows\nquit\n")
         return tp.settings_rows(out)
