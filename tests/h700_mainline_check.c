@@ -3512,6 +3512,10 @@ int pp_rk3326_gpu_load(void) { return -1; }
 void pp_rk3326_gpu_after(void) { }
 void pp_rk3326_gpu_game_log(const char *at) { (void)at; }
 
+/* What only the A133P has (chip.h): never called here either. */
+void pp_side_switch_event(int on) { (void)on; }
+void pp_a133p_night_set(int warmth) { (void)warmth; }
+
 int main(void)
 {
 	/* The chip, as pp_chip_find finds it on the device (chip.h), and its built-in facts (main.c does the same). */

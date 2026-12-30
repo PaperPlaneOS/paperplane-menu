@@ -67,6 +67,7 @@
 #include "switcher.h"
 #include "listing.h"
 #include "settings.h"
+#include "side_switch.h"
 #include "testlog.h"
 #include "tz.h"
 #include "ui.h"
@@ -900,8 +901,9 @@ static void volume_key(enum pp_btn b, int in_game)
 	if (g_snd_out == SND_TV && !pp_input_is_held(B_F)) return; /* the TV's sound: its own volume is Proposed; none here */
 	if (pp_input_is_held(B_F)) {
 		pp_setting_step(&g_set, SET_BRIGHTNESS, dir);
-		pp_brightness_set(g_set.brightness);
-		if (!in_game) show_osd(T("Brightness %d"), g_set.brightness);
+		pp_brightness_set(pp_settings_light(&g_set));
+		pp_side_switch_settings(&g_set);
+		if (!in_game) show_osd(T("Brightness %d"), pp_settings_light(&g_set));
 	} else if (g_snd_out == SND_BT) {
 		bt_volume_read();
 		pp_setting_step(&g_set, SET_VOLUME, dir); /* the Bluetooth level (pp_settings_volume_bt) */
@@ -934,7 +936,11 @@ static void apply_setting(enum pp_setting_id id)
 		if (g_snd_out == SND_BT) bt_volume_write(); /* the row stepped the Bluetooth level (pp_settings_volume_bt) */
 		else pp_volume_set(g_set.volume);
 		break;
-	case SET_BRIGHTNESS: pp_brightness_set(g_set.brightness); break;
+	case SET_BRIGHTNESS:
+		pp_brightness_set(pp_settings_light(&g_set));
+		pp_side_switch_settings(&g_set);
+		break;
+	case SET_SIDE_SWITCH: case SET_NIGHT_WARMTH: pp_side_switch_settings(&g_set); break;
 	case SET_SCREEN_OFF: case SET_SLEEP_AFTER: case SET_SCREENSAVER:
 		pp_idle_configure(&g_idle, g_set.screen_off_s, g_set.sleep_after_s, g_set.screensaver_s);
 		break;
@@ -1326,7 +1332,7 @@ static void hdmi_to_panel(const char *why)
 	pp_vsync_tv = 0;
 	if (!g_idle.screen_off) {
 		pp_backlight_power(1);
-		pp_brightness_set(g_set.brightness);
+		pp_brightness_set(pp_settings_light(&g_set));
 	}
 	hdmi_lid_reset();
 	output_file();
@@ -3925,7 +3931,7 @@ static void run_game(const struct pp_launch_req *req)
 		}
 		sw_save = 0;
 	}
-	pp_brightness_set(g_set.brightness); /* in case anything turned the light down */
+	pp_brightness_set(pp_settings_light(&g_set)); /* in case anything turned the light down */
 	/* A power-off asked for by PaperPlane: no redraw. The resume boot's game: the menu's start draws next (main); a
 	 * state RetroArch could not load is not an error to show. */
 	/* A port's script often ends with its last command's status: only bash's own failures (126, 127) and a signal not
@@ -4119,7 +4125,7 @@ static void screen_on(const char *why)
 {
 	g_sleep_at_unplug = 0;
 	pp_backlight_power(1);
-	pp_brightness_set(g_set.brightness);
+	pp_brightness_set(pp_settings_light(&g_set));
 	pp_log_event("screen_on", "reason=%s", why);
 }
 
@@ -4678,7 +4684,7 @@ static void game_wake_light(void)
 {
 	if (g_game_dark) return;
 	pp_backlight_power(1);
-	pp_brightness_set(g_set.brightness);
+	pp_brightness_set(pp_settings_light(&g_set));
 }
 
 /* A Power tap during a game: the same suspend. RetroArch is frozen with everything else and
@@ -6183,6 +6189,7 @@ int main(void)
 		if (g_settings_loaded && pp_ui_themes_idle_wanted() && idle_now() - g_idle.last_input_ms >= PP_TDIR_IDLE_MS)
 			pp_ui_themes_idle();
 		if (pp_ui_themes_poll()) dirty = 1;
+		if (pp_side_switch_changed() && !g_idle.screen_off && pp_ui_in_settings()) dirty = 1;
 		if (!g_idle.screen_off && pp_wsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_bsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;

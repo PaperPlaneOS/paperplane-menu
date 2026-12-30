@@ -148,6 +148,7 @@ int main(void)
 	test_gamescard_key();
 	test_device_facts();
 	test_chip_tables();
+	test_side_switch();
 	test_net_mask();
 	test_diag_logs();
 	test_lang();

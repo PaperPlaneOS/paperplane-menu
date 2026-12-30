@@ -1990,6 +1990,15 @@ def _settings_values(c):
     return s + "quit\n"
 
 
+@scene("side-switch")
+def _side_switch(c):
+    """A device with a slide switch on its side: what it does, and night mode's warmth, which needs it."""
+    few_systems(c)
+    c.env["PP_SIDE_SWITCH"] = "1"
+    return (OPEN + c.settings_row("side_switch") + "snap mute\npress DOWN\nsnap warmth-locked\npress UP\npress RIGHT\nsnap night\n"
+            "press DOWN\npress RIGHT\nsnap warmth\npress UP\npress RIGHT\nsnap both\nquit\n")
+
+
 @scene("settings-extremes")
 def _settings_extremes(c):
     few_systems(c)

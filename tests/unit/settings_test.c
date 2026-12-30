@@ -757,7 +757,7 @@ void test_settings_locked_timers(void)
 	struct pp_settings s;
 	char v[64];
 	pp_settings_defaults(&s);
-	for (int i = 0; i < SET_COUNT; i++) CHECK(!pp_setting_locked(&s, (enum pp_setting_id)i)); /* the defaults: none */
+	for (int i = 0; i < SET_COUNT; i++) CHECK_EQ(pp_setting_locked(&s, (enum pp_setting_id)i), i == SET_NIGHT_WARMTH); /* the defaults: only night mode's */
 	s.sleep_after_s = 300;
 	s.sleep_poweroff_s = 3600;
 	s.screen_off_s = 0;
@@ -993,7 +993,7 @@ void test_settings_search_button(void)
  * shown; the lists that stop at their ends do. On and Off and the numbers have none. */
 void test_settings_choices(void)
 {
-	static const enum pp_setting_id none[] = { SET_VOLUME, SET_BRIGHTNESS, SET_SCREENSAVER_SOUND, SET_RESUME_GAME, SET_GAME_SWITCHER,
+	static const enum pp_setting_id none[] = { SET_VOLUME, SET_BRIGHTNESS, SET_NIGHT_WARMTH, SET_SCREENSAVER_SOUND, SET_RESUME_GAME, SET_GAME_SWITCHER,
 		SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_MENU_CONTROLS, SET_TAP_TO_POWER };
 	struct pp_settings s, t;
 	char v[96], w[96];

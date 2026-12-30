@@ -18,6 +18,7 @@ int pp_rtc_wakealarm(long long at) { return pp_on_h700() ? pp_h700_rtc_wakealarm
 void pp_performance_on(void) { if (H700) pp_h700_performance_on(); else pp_rk3326_performance_on(); }
 void pp_jack_changed(int headphones) { if (H700) pp_h700_jack_changed(headphones); }
 void pp_mute_switch(int on) { if (H700) pp_h700_mute_switch(on); }
+void pp_night_set(int warmth) { if (pp_on_a133p()) pp_a133p_night_set(warmth); }
 int pp_chip_gpu_load(void) { return H700 ? pp_h700_gpu_load() : pp_rk3326_gpu_load(); }
 void pp_chip_gpu_after(void) { if (H700) pp_h700_gpu_after(); else pp_rk3326_gpu_after(); }
 void pp_gpu_game_log(const char *at) { if (H700) pp_h700_gpu_game_log(at); else pp_rk3326_gpu_game_log(at); }

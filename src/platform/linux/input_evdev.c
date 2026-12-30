@@ -17,6 +17,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include "side_switch.h"
 #include "device_facts.h"
 #include "input.h"
 #include "platform.h"
@@ -196,15 +197,15 @@ static int jack_open(int fd)
 	return 1;
 }
 
-/* The mute switch (platform.h pp_mute_switch): its node, and its state as last read. */
+/* The side's slide switch (side_switch.h): its node, and its state as last read. */
 static int g_mute_fd = -1, g_mute = -1;
 
 static void mute_set(int on)
 {
 	if (on < 0 || on == g_mute) return;
 	g_mute = on;
-	pp_log_event("mute_switch", "on=%d", on);
-	pp_mute_switch(on);
+	pp_log_event("side_switch", "on=%d", on);
+	pp_side_switch_event(on);
 }
 
 static void mute_ask(void)

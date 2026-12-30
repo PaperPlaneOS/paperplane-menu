@@ -74,9 +74,11 @@ int pp_kmsg_read(int fd, char *buf, int len);
  * -errno if it could not be started) or "timeout"; *waited_ms the wait. A launch waits at most
  * PP_GPU_WAIT_MS. */
 void pp_jack_changed(int headphones);
-/* A slide switch that mutes (EV_SW, SW_MUTE_DEVICE: the TrimUI Brick's), 1 on: silence, whatever the volume, until it is
- * off again. Found by the switch itself; no fact. */
+/* Mute by the side's slide switch (side_switch.h), 1 on: silence, whatever the volume, until it is off again. */
 void pp_mute_switch(int on);
+/* Night mode's warmth, 0 none to 10 (settings.h PP_NIGHT_WARMTH_MAX): on the whole screen, in games too, where the chip's
+ * panel output can (the A133P's: kernel_a133p_mainline.h); elsewhere nothing. */
+void pp_night_set(int warmth);
 void pp_gpu_module_start(void);
 const char *pp_gpu_module_wait(int timeout_ms, int *rc, uint64_t *waited_ms);
 #define PP_GPU_WAIT_MS 3000

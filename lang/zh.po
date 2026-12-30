@@ -2597,3 +2597,35 @@ msgstr "RetroAchievements暂停服务"
 #, c-format
 msgid "Signed in as %s"
 msgstr "已登录：%s"
+
+#: src/core/settings.c
+msgid "Side switch"
+msgstr "侧边开关"
+
+#: src/core/settings.c
+msgid "Night warmth"
+msgstr "夜间色温"
+
+#: src/core/settings.c
+msgid "Night mode"
+msgstr "夜间模式"
+
+#: src/core/settings.c
+msgid "Both"
+msgstr "两者"
+
+#: src/core/settings.c
+msgid "Mute"
+msgstr "静音"
+
+#: src/core/ui.c
+msgid "What the switch on the side does"
+msgstr "侧边开关的功能"
+
+#: src/core/ui.c
+msgid "Night mode keeps its own Brightness"
+msgstr "夜间模式有自己的亮度"
+
+#: src/core/ui.c
+msgid "Needs Night mode on Side switch"
+msgstr "需要侧边开关设为夜间模式"

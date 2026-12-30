@@ -101,6 +101,7 @@ void pp_h700_gpu_game_log(const char *at);
 void pp_h700_gpu_game_top(int on);
 void pp_h700_jack_changed(int headphones);
 void pp_h700_mute_switch(int on);
+void pp_a133p_night_set(int warmth);
 /* The H700's own, called by the shared code on that chip only (kernel_h700_mainline.h): the test words' read after the
  * first frame (pp_hwtest, pp_testlog), and bl_power as the class reads it (the RG SP's test-only sleep record). */
 void pp_hwtest_init(uint64_t first_frame_ms);

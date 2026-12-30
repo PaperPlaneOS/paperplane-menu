@@ -13,7 +13,7 @@
 #            and tests read; the binaries take any size).
 PLATFORM ?= rk3326
 CHIP_SRC = src/core/chip.c src/chip/mainline/kernel_mainline.c src/chip/rk3326/chip_rk3326.c src/chip/rk3326/kernel_rk3326_mainline.c \
-  src/chip/a133p/chip_a133p.c src/chip/h700/chip_h700.c src/chip/h700/kernel_h700_mainline.c src/chip/h700/readahead.c src/chip/h700/sleep_h700.c \
+  src/chip/a133p/chip_a133p.c src/chip/a133p/kernel_a133p_mainline.c src/chip/h700/chip_h700.c src/chip/h700/kernel_h700_mainline.c src/chip/h700/readahead.c src/chip/h700/sleep_h700.c \
   src/features/bt.c src/features/bt_screen.c src/chip/h700/hdmi_h700.c src/features/ports.c src/features/port_mounts.c
 CHIP_HOOKS = src/core/chip_hooks.c
 PLAT_SRC_DEVICE = $(CHIP_SRC) $(CHIP_HOOKS)
@@ -40,7 +40,7 @@ endif
 # testlog.c: the test boot's word, pp_testlog=1 (src/core/testlog.h), every platform; read after the first frame.
 # device_facts.c: the device's facts file (src/core/device_facts.h), every platform; read after the first frame.
 SRC_COMMON = src/core/main.c src/core/ui.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/blit.c src/core/blit_turn.c src/core/listing.c src/core/folders.c src/core/setnames.c src/core/worker.c src/core/systems.c src/core/emulators.c src/core/log.c \
-  src/core/settings.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c src/core/lang.c
+  src/core/settings.c src/core/side_switch.c src/core/idle.c src/core/battery.c src/core/tz.c src/core/testlog.c src/core/device_facts.c src/core/lang.c
 # The media index, the clips, the button sounds (src/features/uisound.h) and the screensaver, linked last: the code the first frame
 # runs keeps its place at the front of the binary, and none of this is read from the card before it is first used.
 SRC_MEDIA = src/features/media_index.c src/features/gamepic.c src/features/port_art.c src/features/media.c src/features/covers.c src/features/uisound.c src/features/screensaver.c
@@ -122,10 +122,10 @@ SRC_HOST = $(SRC_COMMON) src/platform/host/display_fake.c src/platform/host/inpu
 UNIT_TESTS = tests/unit/main.c tests/unit/helpers.c tests/unit/settings_test.c tests/unit/emulators_test.c tests/unit/resume_test.c tests/unit/idle_test.c tests/unit/battery_test.c tests/unit/media_index_test.c tests/unit/port_art_test.c tests/unit/theme_test.c tests/unit/hints_test.c \
   tests/unit/nav_test.c tests/unit/icons_test.c tests/unit/ra_config_test.c tests/unit/hotkeys_test.c tests/unit/bt_test.c tests/unit/wifi_test.c tests/unit/keyboard_test.c tests/unit/log_prune_test.c tests/unit/tz_test.c tests/unit/fileops_test.c \
   tests/unit/xfer_test.c tests/unit/testlog_test.c tests/unit/ports_test.c tests/unit/port_mounts_test.c tests/unit/gamescard_test.c tests/unit/device_facts_test.c tests/unit/input_test_test.c tests/unit/stick_test.c tests/unit/themev2_test.c tests/unit/shelfv_test.c tests/unit/shelf_zoom_test.c tests/unit/flip_test.c tests/unit/covers_test.c tests/unit/systems_test.c tests/unit/themepack_test.c \
-  tests/unit/chip_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/folders_test.c tests/unit/listing_test.c tests/unit/save_note_test.c tests/unit/netapps_test.c \
+  tests/unit/chip_test.c tests/unit/side_switch_test.c tests/unit/net_mask_test.c tests/unit/diag_logs_test.c tests/unit/recent_test.c tests/unit/saves_layout_test.c tests/unit/folders_test.c tests/unit/listing_test.c tests/unit/save_note_test.c tests/unit/netapps_test.c \
   tests/unit/update_test.c tests/unit/setnames_test.c tests/unit/lang_test.c tests/unit/cjk_test.c tests/unit/cellfont_test.c tests/unit/chrome_test.c tests/unit/logo_test.c tests/unit/themes_dir_test.c \
   tests/unit/themebg_test.c tests/unit/scrape_test.c tests/unit/raproxy_test.c tests/unit/cheevos_test.c tests/unit/ppinfo_test.c tests/unit/names_test.c tests/unit/preview_test.c tests/unit/turn_test.c tests/unit/search_test.c
-SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/features/gamepic.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/core/folders.c src/core/setnames.c src/features/media_index.c src/features/port_art.c \
+SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/core/side_switch.c src/chip/a133p/kernel_a133p_mainline.c src/features/gamepic.c src/core/lang.c src/core/tz.c src/core/idle.c src/core/battery.c src/core/log.c src/features/log_prune.c src/core/listing.c src/core/folders.c src/core/setnames.c src/features/media_index.c src/features/port_art.c \
   src/core/nav.c src/features/theme.c src/features/icons.c src/core/screen.c src/core/layout.c src/core/draw.c src/core/cjk.c src/core/cellfont.c src/core/systems.c src/core/emulators.c src/features/ra_config.c src/features/hotkeys.c src/features/wifi.c src/features/keyboard.c src/features/fileops.c src/core/hints.c \
   src/features/xfer.c src/features/qrcodegen.c src/core/testlog.c src/core/device_facts.c src/features/themev2.c src/features/shelfv.c src/features/covers.c src/features/shelf.c src/features/flip.c src/features/bands.c src/features/shelf_zoom.c src/features/homelabel.c src/features/gfx.c src/features/gfx_rows.c src/core/blit.c src/features/lz4_dec.c src/features/themepack.c src/features/resume.c src/features/bt.c \
   src/features/port_mounts.c src/features/gamescard.c src/features/names_rename.c src/features/net_mask.c src/features/diag_logs.c src/features/recent.c src/features/emu_pick.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/features/save_fetch.c src/features/netapps.c \

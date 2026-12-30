@@ -25,6 +25,14 @@
 #define PP_A133P_GPU_DEVICE "1800000.gpu"
 #define PP_A133P_GPU_MODULE "powervr"
 
+/* ---- night mode ---- */
+
+/* The panel output's gain of red, green and blue, each 0 to 256 (PaperPlane's kernel patch 3100: the TCON's gamma
+ * table, after the display engine, so games have it too). It holds until it is written again. */
+#define PP_A133P_GAMMA_GAIN "/sys/bus/platform/devices/6511000.lcd-controller/gamma_gain"
+/* The gains for warmth 0 to 10 (clamped): less green and much less blue, to 55% and 12% of their light at 10. */
+void pp_a133p_night_gains(int warmth, int gain[3]);
+
 /* ---- sound ---- */
 
 /* The A100 codec: speaker and headphones both hang off its headphone output, Line Out is not wired. The level is the

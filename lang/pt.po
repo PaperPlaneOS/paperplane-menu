@@ -2620,3 +2620,35 @@ msgstr "RetroAchievements está fora do ar"
 #, c-format
 msgid "Signed in as %s"
 msgstr "Conectado como %s"
+
+#: src/core/settings.c
+msgid "Side switch"
+msgstr "Chave lateral"
+
+#: src/core/settings.c
+msgid "Night warmth"
+msgstr "Calor noturno"
+
+#: src/core/settings.c
+msgid "Night mode"
+msgstr "Modo noturno"
+
+#: src/core/settings.c
+msgid "Both"
+msgstr "Ambos"
+
+#: src/core/settings.c
+msgid "Mute"
+msgstr "Mudo"
+
+#: src/core/ui.c
+msgid "What the switch on the side does"
+msgstr "O que a chave lateral faz"
+
+#: src/core/ui.c
+msgid "Night mode keeps its own Brightness"
+msgstr "O modo noturno tem brilho próprio"
+
+#: src/core/ui.c
+msgid "Needs Night mode on Side switch"
+msgstr "Requer Modo noturno na Chave lateral"
