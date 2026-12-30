@@ -3579,7 +3579,7 @@ class TestSearch(Base):
         gate = os.path.join(self.games, "gate")
         keys, _ = self.typed("mario bros")
         settings_file(self.games, "")
-        r = self.menu.go("waitcount 1 folder_read\npress X\nsleep 300\n" f"run touch {gate}\nsleep 1500\n" + keys
+        r = self.menu.go("waitcount 1 folder_read\npress X\nsleep 300\n" f"run touch {gate}\nwaitall\n" + keys
                          + "press START\npress A\nwaitlog menu_back\nquit\n",
                          env={"PP_FAKE_LISTS_GATE": gate, "PP_RETROARCH_PROTECTED": os.path.join(self.run_dir, "protected.cfg")})
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
