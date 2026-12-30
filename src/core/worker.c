@@ -711,6 +711,11 @@ static void do_scan(struct pp_dir *d)
 	struct pp_listing l;
 	const char *paths[PP_SOURCES_MAX];
 	const int n = dir_paths(d, paths);
+#ifdef PP_HOST
+	static int lists; /* host tests: a slow card, its first list read and the others once the script makes this file */
+	const char *gate = lists++ ? getenv("PP_FAKE_LISTS_GATE") : NULL;
+	while (gate && access(gate, F_OK) != 0) usleep(5000);
+#endif
 	int rc = pp_list_dirs(paths, n, d->sys ? d->sys->exts : NULL, &l, &d->progress, pause_check);
 	if (rc == 0) {
 		struct pp_media_tree tree;

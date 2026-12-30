@@ -2434,6 +2434,10 @@ static void find_sync(void)
 		for (int i = 0; i < systems; i++)
 			if (dirs[i]->sys == d->sys) { dirs[n++] = d; break; }
 	if (!pp_fnd_sync(dirs, n)) return;
+	/* A list that was dropped, or pushed out of the worker's queue by the folders, is asked for again; the systems last, so
+	 * that they are read first. */
+	for (int k = n; k-- > 0;)
+		if (atomic_load(&dirs[k]->state) == DIR_NEW) pp_worker_request(dirs[k]);
 	for (int k = 0, room = systems + FIND_FOLDERS - n; k < n && room > 0; k++) {
 		const struct pp_dir *d = dirs[k];
 		if (atomic_load(&d->state) != DIR_READY) continue;

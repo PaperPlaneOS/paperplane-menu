@@ -5601,8 +5601,9 @@ static void handle_key(const struct pp_key_event *e)
 			return;
 		}
 		if (e->btn == B_F) g_f_alone = 1;
+		const int again = repeats(e->btn); /* on the screen it was pressed on too: B out of the games found deletes no text */
 		handle_press(e->btn, 0);
-		if (repeats(e->btn)) {
+		if (again && repeats(e->btn)) {
 			g_repeat_btn = e->btn;
 			g_repeat_since = pp_now_ms();
 			g_repeat_next = g_repeat_since + (vol_key(e->btn) ? VOL_REPEAT_FIRST_MS : REPEAT_FIRST_MS);

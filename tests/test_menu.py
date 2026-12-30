@@ -3563,6 +3563,30 @@ class TestSearch(Base):
         self.assertIn("gba/Hacks", read)
         self.assertEqual([p for p in read if p.startswith("pico8")], ["pico8"])
 
+    def test_b_held_ends_with_the_screen_it_was_pressed_on(self):
+        """B held on the games found goes back to the text, which stays; on an empty search it closes it, and the list stays."""
+        keys, _ = self.typed("mario")
+        self.go("waitall\npress A\nwait\nsnap list\npress X\nwait\nsleep 300\ndown B\nsleep 1100\nup B\nsnap closed\npress X\nwait\n" + keys
+                + "snap typed\npress START\ndown B\nsleep 1100\nup B\nsnap kept\nquit\n")
+        self.assertEqual(self.pixels("list"), self.pixels("closed"))
+        self.assertEqual(self.pixels("typed"), self.pixels("kept"))
+
+    def test_more_folders_than_the_queue_has_room_for(self):
+        """Opened while the systems are still read, with a system of many folders: the folders push the other systems' lists
+        out of the worker's queue, and they are asked for again."""
+        for i in range(300):
+            touch(os.path.join(self.games, "Roms", "gba", "%03d" % i, "Game %03d.gba" % i))
+        gate = os.path.join(self.games, "gate")
+        keys, _ = self.typed("mario bros")
+        settings_file(self.games, "")
+        r = self.menu.go("waitcount 1 folder_read\npress X\nsleep 300\n" f"run touch {gate}\nsleep 1500\n" + keys
+                         + "press START\npress A\nwaitlog menu_back\nquit\n",
+                         env={"PP_FAKE_LISTS_GATE": gate, "PP_RETROARCH_PROTECTED": os.path.join(self.run_dir, "protected.cfg")})
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        first = next(ln for ln in r.stdout.splitlines() if " folder_read " in ln)
+        self.assertTrue(first.endswith("/Roms/gba"), first)
+        self.assertEqual(self.rom(), [os.path.join(self.games, "Roms", "nes", "Super Mario Bros. 3.nes")])
+
     def test_accents_delete_and_nothing_found(self):
         """An accent needs no key; B deletes, and with no text left closes; with nothing found Start stays."""
         keys, at = self.typed("pokemon")
