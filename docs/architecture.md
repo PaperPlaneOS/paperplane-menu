@@ -15,7 +15,7 @@ in PaperPlane's [architecture.md](https://github.com/PaperPlaneOS/paperplane/blo
 | `src/features/` | One module per feature: themes and their views, box art and clips, Wi-Fi, Files, File transfer, Update, the Scraper screen, Recent games, Resume game, and others |
 | `src/platform/linux/` | The device side: display through fb0 or KMS, evdev input, hardware control |
 | `src/platform/host/` | The host side: fake display, scripted input, stand-ins for the hardware |
-| `src/chip/` | Each chip's table and driver code (`rk3326/`, `h700/`) and the code both share on PaperPlane's mainline kernel (`mainline/`) |
+| `src/chip/` | Each chip's table and driver code (`rk3326/`, `h700/`, `a133p/`; the A133P uses much of the H700's) and the code they share on PaperPlane's mainline kernel (`mainline/`) |
 | `src/helper/` | `pp-media`, the media helper |
 | `src/scrape/` | `pp-scrape`, the scraper, and the `gamelist.xml` code the menu shares with it |
 | `src/raproxy/` | `pp-raproxy`, RetroAchievements' login, local server and offline unlocks |

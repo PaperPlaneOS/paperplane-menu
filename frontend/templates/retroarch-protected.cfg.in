@@ -1,8 +1,8 @@
 @protected_header@
 
-# ---- Display: KMS, GLES on Mesa's Panfrost, the panel's own mode, @display_heading@
-video_driver = "gl"
-video_context_driver = "kms"
+# ---- Display: @video_why@, the panel's own mode, @display_heading@
+video_driver = "@video_driver@"
+video_context_driver = "@video_context@"
 video_fullscreen = "true"
 video_windowed_fullscreen = "false"
 video_fullscreen_x = "0"

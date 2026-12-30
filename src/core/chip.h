@@ -11,14 +11,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum pp_chip_id { PP_CHIP_ID_RK3326, PP_CHIP_ID_H700 };
+enum pp_chip_id { PP_CHIP_ID_RK3326, PP_CHIP_ID_H700, PP_CHIP_ID_A133P };
 
 /* A key code and the button it is (enum pp_btn, pp.h; input.h's L3 and R3). */
 struct pp_keymap { int code; int btn; };
 
 struct pp_chip {
 	enum pp_chip_id id;
-	const char *name;          /* "rk3326", "h700": the chip line after the first frame */
+	const char *name;          /* "rk3326", "h700", "a133p": the chip line after the first frame */
 	const char *compatible;    /* the device tree's root compatible this chip's devices end with */
 	/* Before the first frame. */
 	int panel_w, panel_h;      /* the host build's stand-in panel without pp_screen= (pp.h pp_panel); never a device's */
@@ -36,6 +36,7 @@ struct pp_chip {
 	int hwtest;                /* the test mode pp_hwtest=1 (kernel_h700_mainline.h) */
 	/* Games and sleep. */
 	const char *gpu_device;    /* the GPU's platform device (kernel_mainline.h) */
+	const char *gpu_module;    /* its kernel module; NULL: panfrost */
 	int ra_log_keep;           /* test boots: every game's RetroArch log kept, at most this many a boot; 0 none */
 	int ra_log_mesa;           /* test boots: the ra_log lines carry Mesa's too */
 	int game_wake_light_first; /* after a wake in a game the light first, then the sound */
@@ -56,16 +57,19 @@ struct pp_chip {
 /* The chip this runs on: pp_chip_find's answer, the RK3326's until then. Written once, before the first frame and any
  * thread; read-only after that. */
 extern const struct pp_chip *pp_chip;
-extern const struct pp_chip pp_chip_rk3326, pp_chip_h700;
+extern const struct pp_chip pp_chip_rk3326, pp_chip_h700, pp_chip_a133p;
 
 /* Before the first frame (main.c): the device tree's root compatible (/proc/device-tree/compatible, in memory) names
- * the chip; one read. On the host: $PP_CHIP ("rk3326" or "h700"), else the build's (Makefile PLATFORM). An unknown
+ * the chip; one read. On the host: $PP_CHIP ("rk3326", "h700" or "a133p"), else the build's (Makefile PLATFORM). An unknown
  * answer keeps the RK3326's (pp_chip_seen says what was read, for the log after the first frame: main.c's chip line,
  * on a test boot or when unknown). */
 int pp_chip_find(void); /* 1: known; 0: the RK3326's kept */
 const char *pp_chip_seen(void);
 
 static inline int pp_on_h700(void) { return pp_chip->id == PP_CHIP_ID_H700; }
+static inline int pp_on_a133p(void) { return pp_chip->id == PP_CHIP_ID_A133P; }
+/* Allwinner's: the light, the sound and the display's code of kernel_h700_mainline.c. */
+static inline int pp_on_allwinner(void) { return pp_on_h700() || pp_on_a133p(); }
 
 /* Each chip's side of platform.h's hooks (the light, the sound, rtc0's alarm, the CPU) and of kernel_mainline.h's GPU
  * hooks: chip.c's pp_audio_setup and the rest call the chip's. The RK3326's are platform_linux.c's (on the host
@@ -96,6 +100,7 @@ void pp_h700_gpu_after(void);
 void pp_h700_gpu_game_log(const char *at);
 void pp_h700_gpu_game_top(int on);
 void pp_h700_jack_changed(int headphones);
+void pp_h700_mute_switch(int on);
 /* The H700's own, called by the shared code on that chip only (kernel_h700_mainline.h): the test words' read after the
  * first frame (pp_hwtest, pp_testlog), and bl_power as the class reads it (the RG SP's test-only sleep record). */
 void pp_hwtest_init(uint64_t first_frame_ms);

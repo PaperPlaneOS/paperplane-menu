@@ -406,8 +406,8 @@ static void *status_main(void *arg)
 {
 	(void)arg;
 	const char *root = pp_env("PP_SYSFS", "/sys");
-	/* The V4's panel node; nothing to read on the H700. */
-	unsigned mhz = pp_on_h700() ? 0 : pp_dt_refresh_mhz(pp_env("PP_DEVICE_TREE", "/proc/device-tree"));
+	/* The V4's panel node; nothing to read on the H700 and the A133P. */
+	unsigned mhz = pp_on_allwinner() ? 0 : pp_dt_refresh_mhz(pp_env("PP_DEVICE_TREE", "/proc/device-tree"));
 	pp_log_event("panel_dt_refresh", "mhz=%u", mhz);
 	pthread_mutex_lock(&g_m);
 	g_dt_mhz = mhz;

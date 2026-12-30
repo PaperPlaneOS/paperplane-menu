@@ -493,6 +493,18 @@
    "limit": 120
   },
   {
+   "name": "test_a133p",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_a133p.py"
+   ],
+   "tier": "fast",
+   "unittest": true,
+   "layer": "unit",
+   "limit": 60
+  },
+  {
    "name": "test_themec",
    "argv": [
     "python3",

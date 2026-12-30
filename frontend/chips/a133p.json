@@ -1,0 +1,209 @@
+{
+  "comment": "The A133P's values for the frontend's templates (frontend/templates/*.in, scripts/render_frontend.py): the TrimUI Brick. Text lines are lists; buttons are [name, joydev number] in the order of their retroarch.cfg lines.",
+  "values": {
+    "video_why": "Vulkan on Mesa's PowerVR driver, straight to the panel (VK_KHR_display)",
+    "video_driver": "vulkan",
+    "video_context": "khr_display",
+    "shader_dir": "/frontend/paperplane/shaders",
+    "shader_why": [
+      "# The game's picture: sharp-bilinear-simple for every system. RetroArch finds the root's preset for the core,",
+      "# <core name>/<core name>.slangp beside this file, which points to shaders/paperplane-default.slangp; a preset saved",
+      "# on GAMES (rgui_config_directory) is found first. At an exact integer scale the picture is the same as without it."
+    ],
+    "header": [
+      "# PaperPlane: RetroArch settings for the TrimUI Brick (chip a133p). On the read-only root. The H700's file with this",
+      "# device's values for the display and the buttons; RetroArch reads the same files after it in the same order."
+    ],
+    "refresh_why": [
+      "# Fallback only (RetroArch's own default). The menu writes the refresh rate of the mode on",
+      "# screen into /run/paperplane/retroarch-runtime.cfg, read after this file."
+    ],
+    "refresh_rate": "60",
+    "autoswitch_why": [
+      "# launch on the V4, once at start and once at exit."
+    ],
+    "rotation_why": [
+      "# The panel scans the way the menu draws."
+    ],
+    "rotation": "0",
+    "rate_skew_why": [
+      "# A 59.73 Hz game runs about 0.5% fast on the 60 Hz panel, resampled to stay in sync: within the",
+      "# 5% skew below."
+    ],
+    "buttons_why": [
+      "# ---- Buttons: /dev/input/js0 (TrimUI Brick Gamepad). No udev on this system, so the udev joypad driver sees nothing.",
+      "# Numbers are joydev's order of the gamepad's key codes, ascending, from the codes its device tree gives: B 304, A 305,",
+      "# X 307, Y 308 (the other way round than the H700 models), L1 310, R1 311, L2 312, R2 313, Select 314, Start 315,",
+      "# Menu 316, Up 544, Down 545, Left 546, Right 547.",
+      "# Bluetooth controllers: RetroArch's autodetect on, with the profiles in /frontend/paperplane/autoconfig/linuxraw/",
+      "# (as on the H700 models): the Brick's own gamepad is js0, a controller the next jsN."
+    ],
+    "autodetect": "true",
+    "max_users": "4",
+    "autoconfig_cfg": [
+      "joypad_autoconfig_dir = \"/frontend/paperplane/autoconfig\"",
+      "notification_show_autoconfig = \"false\""
+    ],
+    "buttons": [
+      [
+        "b",
+        "0"
+      ],
+      [
+        "a",
+        "1"
+      ],
+      [
+        "x",
+        "2"
+      ],
+      [
+        "y",
+        "3"
+      ],
+      [
+        "l",
+        "4"
+      ],
+      [
+        "r",
+        "5"
+      ],
+      [
+        "l2",
+        "6"
+      ],
+      [
+        "r2",
+        "7"
+      ],
+      [
+        "select",
+        "8"
+      ],
+      [
+        "start",
+        "9"
+      ],
+      [
+        "up",
+        "11"
+      ],
+      [
+        "down",
+        "12"
+      ],
+      [
+        "left",
+        "13"
+      ],
+      [
+        "right",
+        "14"
+      ]
+    ],
+    "sticks_why": [
+      "# No sticks: joydev axes 0 X and 1 Y are the D-pad while D-pad as stick (Settings > Hotkeys) is on, + right",
+      "# and down."
+    ],
+    "axes": [
+      ["l_x_plus", "+0"],
+      ["l_x_minus", "-0"],
+      ["l_y_plus", "+1"],
+      ["l_y_minus", "-1"]
+    ],
+    "hotkey_why": [
+      "# Menu is the hotkey, as on the H700 models, with the same buttons."
+    ],
+    "hotkey_btn": "10",
+    "protected_header": [
+      "# PaperPlane: settings that games need on the TrimUI Brick, applied again at every launch after the settings saved from",
+      "# RetroArch's menu (GAMES/PaperPlane/retroarch.cfg), so that no choice made there can stop games from starting, showing,",
+      "# sounding or taking the buttons. Each value is the same as in retroarch.cfg beside this file."
+    ],
+    "display_heading": "no rotation",
+    "buttons_heading": "",
+    "autoconfig_protected": [
+      "joypad_autoconfig_dir = \"/frontend/paperplane/autoconfig\""
+    ],
+    "asound_header": [
+      "# PaperPlane on the TrimUI Brick (chip a133p). PaperPlane supplies no ALSA configuration;",
+      "# alsa-lib's own files are PaperPlane's (/usr/share/alsa)."
+    ],
+    "asound_default_why": [
+      "# default: software mixing on card 0, the A133P's codec (sun4i-codec), at the H700's settings: rate 44100 and 16 periods",
+      "# of 512 frames. The menu sets the codec's mixer before any game; nothing here touches it.",
+      "# direct: no mixing, for a test of lower latency. To try it, add"
+    ],
+    "asound_env_why": [
+      "# pp_rate plays to pp_mix, or to the PCM the environment's PP_ALSA_PCM names: the menu gives a port",
+      "# PP_ALSA_PCM=pp_bt_mix while a Bluetooth audio device plays the sound (src/features/ports.h pp_ports_sound).",
+      "# alsa-lib's getenv function: unset -> pp_mix, set -> that PCM."
+    ],
+    "asound_default_slave": [
+      "\tslave.pcm {",
+      "\t\t@func getenv",
+      "\t\tvars [ PP_ALSA_PCM ]",
+      "\t\tdefault \"pp_mix\"",
+      "\t}"
+    ],
+    "asound_tv": [],
+    "asound_bt": [
+      "# pp_bt: a Bluetooth audio device's sound (headphones, a speaker), the loopback card (snd-aloop, id Loopback)",
+      "# whose capture side PaperPlane's relay (ppbt-audio) sends to the device, by name so that its number does not",
+      "# matter. Software mixing as default's at its rate and period, its own ipc_key. The menu names it in a game's",
+      "# runtime file (audio_device) while a Bluetooth audio device plays; it exists only once PaperPlane has loaded",
+      "# the loopback's module for one (never at boot).",
+      "pcm.pp_bt {",
+      "\ttype plug",
+      "\tslave.pcm \"pp_bt_mix\"",
+      "}",
+      "pcm.pp_bt_mix {",
+      "\ttype dmix",
+      "\tipc_key 7283",
+      "\tslave {",
+      "\t\tpcm \"hw:CARD=Loopback,DEV=0\"",
+      "\t\tformat S16_LE",
+      "\t\trate 44100",
+      "\t\tperiod_size 512",
+      "\t\tbuffer_size 8192",
+      "\t}",
+      "}"
+    ],
+    "boxart_size": "300 x 392",
+    "hotkey_name": "Menu",
+    "network_files": [
+      "PaperPlane/tailscale/                Tailscale's sign-in (Settings > Network > Tailscale).",
+      "PaperPlane/sync/                     Syncthing's settings, keys and database (Settings > Network > Syncthing)."
+    ],
+    "network_help": [
+      "",
+      "Tailscale and Syncthing: off until switched on in Settings > Network. They run while Wi-Fi is",
+      "connected and are paused during games.",
+      "  Tailscale: sign in with the QR code on Settings > Network > Tailscale, or put an auth key in",
+      "  PaperPlane/tailscale/authkey. Turn off key expiry for the handheld in Tailscale's admin console.",
+      "  SSH works over the tailnet.",
+      "  Syncthing: the web page's address is on Settings > Network > Syncthing > Web page; over",
+      "  Tailscale the tailnet address works too. User paperplane, password paperplane: change it on the",
+      "  web page. Folders a computer shares appear on Folders as New."
+    ],
+    "lid_menu": [
+      "  The slide switch on the side: down is mute, in the menu and in games."
+    ],
+    "charger_menu": [
+      "  On the charger the timers only turn the screen off."
+    ],
+    "game_buttons": [
+      "  Menu+Start back to the menu. Menu+L2 save state. Menu+R2 load state.",
+      "  Menu+Select pause and switch between recent games (B goes back to the game).",
+      "  Menu+R1 fast forward (hold). Menu+L1 fast forward on or off. Menu+Left/Right state slot.",
+      "  Menu+A D-pad as left stick, on or off (N64, Dreamcast, PSP, PS1, Ports).",
+      "  Menu+Y FPS on or off. Settings, Hotkeys changes these buttons.",
+      "  Menu+X RetroArch's menu (Menu+X again, or Resume, to go back to the game). Settings changed",
+      "  there are kept only after Main Menu > Configuration File > Save Current Configuration."
+    ],
+    "game_sleep": [
+      "  Tap Power: sleep, and the game carries on when you wake it."
+    ]
+  }
+}

@@ -836,7 +836,7 @@ static void update_display_info(void)
 	/* The size, and the refresh rate rounded to a whole Hz where it is known. */
 	unsigned mhz = pp_display_refresh_mhz(g_display);
 	if (!mhz) mhz = g_kms_mhz;
-	if (!(pp_on_h700())) {
+	if (!pp_on_allwinner()) {
 		if (!mhz) mhz = pp_status_dt_refresh_mhz();
 	}
 	if (mhz)

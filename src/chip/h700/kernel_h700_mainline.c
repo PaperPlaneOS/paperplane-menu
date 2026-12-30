@@ -24,6 +24,8 @@
 #include "condclock.h"
 #include "hdmi.h"
 #include "platform.h"
+#include "chip.h"
+#include "../a133p/kernel_a133p_mainline.h" /* the A133P's sound, which this code runs too */
 #include "kernel_h700_mainline.h" /* this chip's own facts (chip.h: its sources only) */
 
 /* ---- test mode ---- */
@@ -123,6 +125,7 @@ long pp_backlight_power_read(void) { return bl_read("bl_power"); }
 /* ---- sound: five controls, and the test tone ---- */
 
 static int g_volume_level = -1;
+static int g_muted; /* the mute switch is on (platform.h pp_mute_switch) */
 
 /* 1.5 dB steps at the top, larger ones below 11 so that level 1 is quiet enough: -54 dB. */
 int pp_h700_lineout_raw(int level)
@@ -131,23 +134,40 @@ int pp_h700_lineout_raw(int level)
 	return raw[level < 0 ? 0 : level > 20 ? 20 : level];
 }
 
-/* Line Out goes no lower than -43.5 dB: the DAC does the rest of levels 1 and 2. */
+/* The H700's Line Out goes no lower than -43.5 dB: the DAC does the rest of levels 1 and 2. */
 int pp_h700_dac_raw(int level)
 {
 	return level == 1 ? 54 : level == 2 ? 59 : 63;
+}
+
+/* 1.5 dB a level down from 0 dB, in the DAC's steps of 1.16 dB. */
+int pp_a133p_dac_raw(int level)
+{
+	if (level <= 0) return 0;
+	if (level > 20) level = 20;
+	return 63 - ((20 - level) * 150 + 58) / 116;
 }
 
 #ifndef PP_HOST
 /* The only controls the menu ever writes, by exact name, and how the kernel must describe each
  * for a write (kernel_h700_mainline.h): type, the top of the range. */
 enum { C_LINE_SW, C_DAC_VOL, C_LINE_VOL, C_DAC_SW, C_SPK_SW, C_N };
-static const struct { const char *name; int type; long max; } g_want[C_N] = {
+static const struct want { const char *name; int type; long max; } g_want_h700[C_N] = {
 	[C_LINE_SW] = { "Line Out Playback Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 },
 	[C_DAC_VOL] = { "DAC Playback Volume", SNDRV_CTL_ELEM_TYPE_INTEGER, 63 },
 	[C_LINE_VOL] = { "Line Out Playback Volume", SNDRV_CTL_ELEM_TYPE_INTEGER, 31 },
 	[C_DAC_SW] = { "DAC Playback Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 },
 	[C_SPK_SW] = { "Speaker Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 }, /* the headphone jack's (.h) */
 };
+/* The A133P's (kernel_a133p_mainline.h): the headphone stage in Line Out's place, the level on the DAC. */
+static const struct want g_want_a133p[C_N] = {
+	[C_LINE_SW] = { "Line Out Playback Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 },
+	[C_DAC_VOL] = { "DAC Playback Volume", SNDRV_CTL_ELEM_TYPE_INTEGER, 63 },
+	[C_LINE_VOL] = { "Headphone Playback Volume", SNDRV_CTL_ELEM_TYPE_INTEGER, 7 },
+	[C_DAC_SW] = { "Headphone Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 },
+	[C_SPK_SW] = { "Speaker Switch", SNDRV_CTL_ELEM_TYPE_BOOLEAN, 1 },
+};
+#define g_want (pp_on_a133p() ? g_want_a133p : g_want_h700)
 static struct { unsigned numid, count; int type; long min, max; } g_ctl[C_N]; /* numid 0: not found */
 static pthread_mutex_t g_snd_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_snd_ready;          /* pp_audio_setup has run: volume writes may go out */
@@ -632,9 +652,15 @@ static int spk_write(int fd, int on)
 	fclose(f);
 	return 0;
 #else
-	if (fd != -1) return ctl_write(fd, C_SPK_SW, on);
+	const int gain = on ? PP_A133P_GAIN_SPEAKER : PP_A133P_GAIN_HEADPHONES;
+	if (fd != -1) {
+		if (pp_on_a133p()) ctl_write(fd, C_LINE_VOL, gain);
+		return ctl_write(fd, C_SPK_SW, on);
+	}
 	int own = open(PP_SND_CTL, O_RDWR | O_CLOEXEC);
+	if (own >= 0 && pp_on_a133p() && !on) ctl_write(own, C_LINE_VOL, gain); /* quieter before the ears have it */
 	int rc = own < 0 ? -errno : ctl_write(own, C_SPK_SW, on);
+	if (own >= 0 && pp_on_a133p() && on) ctl_write(own, C_LINE_VOL, gain);
 	if (own >= 0) close(own);
 	return rc;
 #endif
@@ -763,8 +789,9 @@ int pp_h700_audio_setup(void)
 		else if (pp_testlog) log_controls(fd, NULL);
 		else find_controls(fd);
 	}
-	int sw = ctl_write(fd, C_LINE_SW, 1);
-	int dac = ctl_write(fd, C_DAC_VOL, pp_h700_dac_raw(__atomic_load_n(&g_volume_level, __ATOMIC_RELAXED)));
+	const int a133p = pp_on_a133p();
+	int sw = ctl_write(fd, C_LINE_SW, !a133p);
+	int dac = a133p ? 0 /* its level, below */ : ctl_write(fd, C_DAC_VOL, pp_h700_dac_raw(__atomic_load_n(&g_volume_level, __ATOMIC_RELAXED)));
 	int route = ctl_write(fd, C_DAC_SW, 1);
 	if (pp_testlog || sw || dac || route) /* a failure always */
 		pp_log_event("audio_setup", "line_out_switch_rc=%d dac_volume_rc=%d dac_switch_rc=%d", sw, dac, route);
@@ -793,9 +820,10 @@ int pp_h700_volume_set(int level)
 #ifndef PP_HOST
 	pthread_mutex_lock(&g_snd_lock);
 	if (g_snd_ready) {
-		int raw = pp_h700_lineout_raw(level), dac = pp_h700_dac_raw(level);
+		const int a133p = pp_on_a133p(), heard = __atomic_load_n(&g_muted, __ATOMIC_RELAXED) ? 0 : level;
+		int raw = a133p ? pp_a133p_dac_raw(heard) : pp_h700_lineout_raw(heard), dac = a133p ? raw : pp_h700_dac_raw(heard);
 		int fd = open(PP_SND_CTL, O_RDWR | O_CLOEXEC);
-		int rc = fd < 0 ? -errno : ctl_write(fd, C_LINE_VOL, raw);
+		int rc = fd < 0 ? -errno : a133p ? 0 : ctl_write(fd, C_LINE_VOL, raw);
 		int dac_rc = fd < 0 ? rc : ctl_write(fd, C_DAC_VOL, dac);
 		if (fd >= 0) close(fd);
 		if (pp_hwtest || rc || dac_rc)
@@ -807,6 +835,13 @@ int pp_h700_volume_set(int level)
 	pthread_mutex_unlock(&g_snd_lock);
 #endif
 	return 0;
+}
+
+void pp_h700_mute_switch(int on)
+{
+	__atomic_store_n(&g_muted, on != 0, __ATOMIC_RELAXED);
+	const int level = __atomic_load_n(&g_volume_level, __ATOMIC_RELAXED);
+	if (level >= 0) pp_h700_volume_set(level); /* before the first: the worker's own write has it */
 }
 
 void pp_h700_audio_ensure(const char *why)
@@ -821,9 +856,10 @@ int pp_h700_gpu_load(void)
 	if (pp_hwtest) pp_h700_js0_log();
 	char out[200] = "";
 	uint64_t t0 = pp_now_ms();
-	int rc = pp_module_load("panfrost", out, sizeof out);
+	const char *module = pp_chip->gpu_module ? pp_chip->gpu_module : "panfrost";
+	int rc = pp_module_load(module, out, sizeof out);
 	if (pp_testlog || rc) /* a test boot's line, or a failure's (as the RK3326's module_set) */
-		pp_log_event("gpu_module", "name=panfrost rc=%d ms=%llu%s%s%s", rc, (unsigned long long)(pp_now_ms() - t0),
+		pp_log_event("gpu_module", "name=%s rc=%d ms=%llu%s%s%s", module, rc, (unsigned long long)(pp_now_ms() - t0),
 		             out[0] ? " out='" : "", out, out[0] ? "'" : "");
 	return rc;
 }

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane: paperplane-default.glslp's counterpart for RetroArch's Vulkan driver (the A133P), which takes slang only.
+shaders = 1
+shader0 = slang/sharp-bilinear.slang
+filter_linear0 = true

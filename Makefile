@@ -13,13 +13,13 @@
 #            and tests read; the binaries take any size).
 PLATFORM ?= rk3326
 CHIP_SRC = src/core/chip.c src/chip/mainline/kernel_mainline.c src/chip/rk3326/chip_rk3326.c src/chip/rk3326/kernel_rk3326_mainline.c \
-  src/chip/h700/chip_h700.c src/chip/h700/kernel_h700_mainline.c src/chip/h700/readahead.c src/chip/h700/sleep_h700.c \
+  src/chip/a133p/chip_a133p.c src/chip/h700/chip_h700.c src/chip/h700/kernel_h700_mainline.c src/chip/h700/readahead.c src/chip/h700/sleep_h700.c \
   src/features/bt.c src/features/bt_screen.c src/chip/h700/hdmi_h700.c src/features/ports.c src/features/port_mounts.c
 CHIP_HOOKS = src/core/chip_hooks.c
 PLAT_SRC_DEVICE = $(CHIP_SRC) $(CHIP_HOOKS)
 PLAT_SRC_HOST = $(CHIP_SRC) $(CHIP_HOOKS)
 # The chip tables, for the unit tests and the checks that link only some of the code.
-CHIP_TABLES = src/core/chip.c src/chip/rk3326/chip_rk3326.c src/chip/h700/chip_h700.c
+CHIP_TABLES = src/core/chip.c src/chip/rk3326/chip_rk3326.c src/chip/h700/chip_h700.c src/chip/a133p/chip_a133p.c
 # One CPU flag for the menu on both chips: the H700's Cortex-A53 (CPU part 0xd03 in /proc/cpuinfo);
 # the RK3326's Cortex-A35 runs the same ARMv8.0-A code (with CRC, as both flags set). The media helper (below) stays
 # one build per chip, with the chip's own flag (MEDIA_MCPU).
@@ -135,7 +135,7 @@ SRC_UNIT = $(UNIT_TESTS) src/core/settings.c src/features/gamepic.c src/core/lan
 HDR = $(wildcard src/*/*.h src/*/*/*.h src/*/*.inc src/*/*.pin)
 # src/'s folders on the include path (above).
 INC = -Isrc/core -Isrc/features -Isrc/platform/linux -Isrc/platform/host -Isrc/chip/mainline -Isrc/chip/rk3326 \
-  -Isrc/chip/h700 -Isrc/scrape -Isrc/raproxy
+  -Isrc/chip/h700 -Isrc/chip/a133p -Isrc/scrape -Isrc/raproxy
 
 WARN = -Wall -Wextra -Wno-unused-parameter
 # The commit the menu is built from, shown in Settings and logged: its hash (12 digits) and -dirty, never a tag

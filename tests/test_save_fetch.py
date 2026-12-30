@@ -20,7 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = ["tests/save_fetch_check.c"] + ["src/features/%s.c" % n for n in (
     "save_fetch", "names_rename", "gamescard", "port_mounts", "resume", "saves_layout", "save_note", "psp_disc")] + [
     "src/core/%s.c" % n for n in ("folders", "listing", "setnames", "systems", "emulators", "log", "chip")] + [
-    "src/scrape/ss_ident.c", "src/chip/rk3326/chip_rk3326.c", "src/chip/h700/chip_h700.c"]
+    "src/scrape/ss_ident.c", "src/chip/rk3326/chip_rk3326.c", "src/chip/h700/chip_h700.c",
+    "src/chip/a133p/chip_a133p.c"]
 INC = ["-Isrc/core", "-Isrc/features", "-Isrc/chip/mainline", "-Isrc/chip/rk3326", "-Isrc/chip/h700", "-Isrc/scrape"]
 CUT = 77  # the program's exit code when PP_FETCH_STOP ended it
 OLD, NEW = 1_600_000_000, 1_700_000_000  # dates, even as FAT keeps them

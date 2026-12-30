@@ -13,6 +13,8 @@
 # "the shader cache"). export is a builtin, so nothing new runs before the first frame.
 export MALLOC_ARENA_MAX=1
 export MESA_SHADER_CACHE_DISABLE=true MESA_DISK_CACHE_MULTI_FILE=false
+# Mesa's PowerVR driver (the A133P) starts only when asked to; no other chip's driver reads this.
+export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1
 
 menu=$PAPERPLANE_FRONTEND_FOLDER/pp-menu
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A chip's frontend files from the templates: frontend/templates/*.in with the chip's values
 (frontend/chips/<chip>.json, a device's own values over them under "devices"). Run with:
-python3 -I scripts/render_frontend.py [--platform rk3326|h700] [--device NAME] [--out DIR]
+python3 -I scripts/render_frontend.py [--platform rk3326|h700|a133p] [--device NAME] [--out DIR]
 
 Files (TEMPLATES): retroarch.cfg, retroarch-protected.cfg, etc/asound.conf and GAMES's README.txt (games-readme.txt).
 The packer (scripts/make_frontend.py) renders them into the chip's folder; make_ra_defaults.sh and the tests take them
@@ -22,7 +22,7 @@ TEMPLATES = {"retroarch.cfg.in": "overlay/frontend/paperplane/retroarch.cfg",
              "retroarch-protected.cfg.in": "overlay/frontend/paperplane/retroarch-protected.cfg",
              "asound.conf.in": "overlay/etc/asound.conf",
              "games-readme.txt.in": "games-readme.txt"}
-CHIPS = ("rk3326", "h700")
+CHIPS = ("rk3326", "h700", "a133p")
 NAME = re.compile(r"@([a-z0-9_]+)@")
 
 

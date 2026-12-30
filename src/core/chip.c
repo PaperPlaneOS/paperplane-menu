@@ -32,6 +32,7 @@ int pp_chip_find(void)
 	const char *word = getenv("PP_CHIP");
 	if (!word || !*word) pp_chip = &PP_HOST_CHIP;
 	else if (!strcmp(word, "h700")) pp_chip = &pp_chip_h700;
+	else if (!strcmp(word, "a133p")) pp_chip = &pp_chip_a133p;
 	else pp_chip = &pp_chip_rk3326;
 	strncpy(g_seen, pp_chip->compatible, sizeof g_seen - 1);
 	return 1;
@@ -50,6 +51,7 @@ int pp_chip_find(void)
 	buf[n] = 0;
 	int known = 1;
 	if (has(buf, (size_t)n, pp_chip_h700.compatible)) pp_chip = &pp_chip_h700;
+	else if (has(buf, (size_t)n, pp_chip_a133p.compatible)) pp_chip = &pp_chip_a133p;
 	else if (has(buf, (size_t)n, pp_chip_rk3326.compatible)) pp_chip = &pp_chip_rk3326;
 	else known = 0;
 	for (ssize_t i = 0; i < n; i++) /* for the log: the strings joined by commas */

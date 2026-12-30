@@ -196,6 +196,34 @@ static int jack_open(int fd)
 	return 1;
 }
 
+/* The mute switch (platform.h pp_mute_switch): its node, and its state as last read. */
+static int g_mute_fd = -1, g_mute = -1;
+
+static void mute_set(int on)
+{
+	if (on < 0 || on == g_mute) return;
+	g_mute = on;
+	pp_log_event("mute_switch", "on=%d", on);
+	pp_mute_switch(on);
+}
+
+static void mute_ask(void)
+{
+	unsigned long sw[NLONGS(SW_MAX + 1)];
+	memset(sw, 0, sizeof sw);
+	if (g_mute_fd >= 0 && ioctl(g_mute_fd, EVIOCGSW(sizeof sw), sw) >= 0) mute_set((int)TEST_BIT(sw, SW_MUTE_DEVICE));
+}
+
+static int mute_open(int fd)
+{
+	unsigned long sw[NLONGS(SW_MAX + 1)];
+	memset(sw, 0, sizeof sw);
+	if (g_mute_fd >= 0 || ioctl(fd, EVIOCGBIT(EV_SW, sizeof sw), sw) < 0 || !TEST_BIT(sw, SW_MUTE_DEVICE)) return 0;
+	g_mute_fd = fd;
+	mute_ask();
+	return 1;
+}
+
 /* Test mode (chip.h hwtest): one line per key or switch event, as the kernel gave it. */
 static void log_raw(int fd, const struct input_event *e)
 {
@@ -463,6 +491,7 @@ static int open_node(const char *node, int hot)
 	for (int i = 0; i < n; i++) known += (int)TEST_BIT(dv->keys, m[i].code);
 	if (!known && !hot && pp_cap.lid && lid_open(fd)) known = 1; /* polled with the keys; it has none */
 	if (!known && !hot && pp_cap.jack_speaker && jack_open(fd)) known = 1; /* the same */
+	if (!known && !hot && mute_open(fd)) known = 1; /* the same */
 	if (!known) { close(fd); return 0; }
 	dv->fd = fd;
 	memcpy(dv->node, node, strlen(node) + 1); /* its length checked above */
@@ -618,6 +647,7 @@ static int open_fixed(void)
 		for (int i = 0; i < MAP_N; i++) known += (int)TEST_BIT(dv->keys, g_map[i].code);
 		if (!known && pp_cap.lid && lid_open(fd)) known = 1; /* polled with the keys; it has none */
 		if (!known && pp_cap.jack_speaker && jack_open(fd)) known = 1; /* the same */
+		if (!known && mute_open(fd)) known = 1; /* the same */
 		if (!known) { close(fd); continue; }
 		dv->fd = fd;
 		dv->is_joypad = (int)TEST_BIT(dv->keys, PP_KEY_A);
@@ -661,6 +691,7 @@ static int resync(struct dev *dv, struct pp_key_event *out, int room)
 		if (pp_lid_read() != was) lid_push(g_lid);
 	}
 	if (dv->fd == g_jack_fd) jack_ask();
+	if (dv->fd == g_mute_fd) mute_ask();
 	memset(keys, 0, sizeof keys);
 	if (ioctl(dv->fd, EVIOCGKEY(sizeof keys), keys) >= 0) {
 		const struct keymap *m = dev_map(dv, &n);
@@ -716,6 +747,7 @@ int pp_input_read(int fd, struct pp_key_event *out, int max)
 		if (pp_chip->hwtest) log_raw(fd, &ev[i]);
 		if (from && ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) return count + resync(from, out + count, max - count);
 		if (pp_cap.jack_speaker && ev[i].type == EV_SW && ev[i].code == SW_HEADPHONE_INSERT) { jack_set(ev[i].value != 0); continue; }
+		if (fd == g_mute_fd && ev[i].type == EV_SW && ev[i].code == SW_MUTE_DEVICE) { mute_set(ev[i].value != 0); continue; }
 		if (sink_event(from, &ev[i])) continue;
 		if (st && ev[i].type == EV_ABS && (ev[i].code == ABS_X || ev[i].code == ABS_Y)) {
 			count += pp_stick_event(st, ev[i].code == ABS_Y, ev[i].value, out + count, max - count);
