@@ -2,8 +2,21 @@
 
 ## Requirements
 
-- A Mac with Apple silicon. Other hosts are not supported yet; the theme preview also runs on Linux
-  ([themes.md](themes.md)).
+On Linux, Windows and macOS, PaperPlane's `tools/dev` runs everything in a container, and the computer needs only git
+and Docker (Windows: WSL2). PaperPlane's
+[development.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/development.md) goes from
+nothing to an image, the emulator and the tests. In PaperPlane's checkout, with this one beside it:
+
+```sh
+tools/dev build rg35xx-sp                    # an image with this checkout's menu
+tools/dev test fast --repo menu              # this repository's tests
+tools/dev push pp-menu --to 127.0.0.1:2222   # the menu alone, onto the running emulator or a device
+tools/dev run sh -c 'cd ../paperplane-menu && make host'   # any command here
+```
+
+Without `tools/dev`, the commands in these documents run directly on a Mac, which then needs:
+
+- Apple silicon. The theme preview also runs directly on Linux ([themes.md](themes.md)).
 - Docker.
 - Python 3.12 or later.
 - git.
@@ -27,9 +40,10 @@ repository's `scripts/frontend.sh` and sets everything it needs. See PaperPlane'
 
 ## Host build
 
-The host build compiles the menu for macOS with the system compiler and the address and undefined-behaviour
-sanitizers. It replaces the display with memory written to files on request and the buttons with a script
-(`src/platform/host/`). The tests and the tools in [Running the menu on a Mac](#running-the-menu-on-a-mac) use it.
+The host build compiles the menu for the computer it runs on, with the system compiler and the address and
+undefined-behaviour sanitizers. It replaces the display with memory written to files on request and the buttons with
+a script (`src/platform/host/`). The tests and the tools in
+[Running the menu on the computer](#running-the-menu-on-the-computer) use it.
 
 | Command | Result |
 | --- | --- |
@@ -142,7 +156,7 @@ export MESA_TARBALL=$pp/work/mesa-build/h700/mesa-install.tar.gz MESA_INSTALL=$p
 export GL_BUILD_DIR=$pp/work/gl-build-debs GLVND_DIR=$pp/work/h700-glvnd GAMES_LIBS=$pp/work/h700-libs/root
 ```
 
-## Running the menu on a Mac
+## Running the menu on the computer
 
 The host build has no window. It draws into memory and follows a script of button presses and waits
 (`src/platform/host/input_fake.c` lists the commands). Two tools drive it through prepared scenes on a stand-in card

@@ -18,6 +18,11 @@ parallel, longest first. Both tiers need Docker. `--tier full` refuses to start 
 ([Preparing the full tier](#preparing-the-full-tier)). Run the full tier by itself, not beside a build or another test
 run.
 
+On Linux and Windows, and on a Mac if you like, PaperPlane's `tools/dev test fast` and `tools/dev test full` run both
+repositories' tiers in a container, build what they read and make the settings
+([development.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/development.md#testing)); `--repo menu`
+runs only this one's.
+
 ## Runner options
 
 | Option | Effect |
@@ -86,6 +91,10 @@ tests (`tests/run_smoke_*.sh`, `tests/run_core_names.sh`) run the real RetroArch
 `tests/layout_ref/` holds the SHA-256 of every frame the layout tour draws: `rk3326.sha256`, `h700.sha256` and
 `r36s.sha256` for the three platforms, `h700-<W>x<H>-<text>.sha256` for the other screen sizes in Normal and Large
 text, and `h700-font-<font>.sha256` for the fonts. The full tier checks them.
+
+They are recorded on a Mac. Scenes with a photo, a label or a clip come out differently with another FFmpeg or
+processor, so on another computer do not use `--update` or `--record`: `tests/layout_compare.py --write` replaces only
+the frames that the change itself altered.
 
 | Command | Effect |
 | --- | --- |
