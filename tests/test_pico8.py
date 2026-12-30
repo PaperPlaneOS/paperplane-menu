@@ -391,7 +391,7 @@ class TestPlaying(Pico8):
             with self.subTest(installed=installed):
                 if installed:
                     self.program()
-                out = self.ok("wait\nwaitall\npress F\nwaitlog switcher_read\nquit\n")
+                out = self.ok("wait\nwaitall\npress SELECT\nwaitlog switcher_read\nquit\n")
                 self.assertRegex(out, r"switcher_read games=%d " % games)
                 self.assertEqual(read(path), text)  # kept in the file
 

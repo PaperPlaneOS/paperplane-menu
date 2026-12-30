@@ -9,10 +9,6 @@ static const char *const g_buttons[] = { "A", "B", "X", "Y", "Select", "Start", 
                                          "L2/R2", "Left/Right", "Up/Down", "F+Start",
                                          "Hold" /* before a button: "Hold B" (Settings > Input test) */ };
 
-/* The names printed on the button that opens Recent games (chip.h f_name): words too ("F+Start Menu texto"), so a
- * button only as a pair's first word. */
-static const char *const g_first_only[] = { "F", "Menu" };
-
 /* The words of a button that a language translates: as they read in the language in force (lang.h). */
 static const char *const g_button_words[] = { N_("Left/Right"), N_("Up/Down"), N_("Hold") };
 
@@ -31,10 +27,7 @@ int pp_hints_is_button(const char *s, size_t n)
 int pp_hints_word_is_button(const char *s, size_t n, int first)
 {
 	if (!first && n == 6 && !memcmp(s, "Select", 6)) return 0; /* "A Select": what A does */
-	if (pp_hints_is_button(s, n)) return 1;
-	for (size_t i = 0; first && i < sizeof g_first_only / sizeof g_first_only[0]; i++)
-		if (strlen(g_first_only[i]) == n && !memcmp(g_first_only[i], s, n)) return 1;
-	return 0;
+	return pp_hints_is_button(s, n);
 }
 
 int pp_hints_fit(const char *hints, int max_cols, char *out, size_t outlen)

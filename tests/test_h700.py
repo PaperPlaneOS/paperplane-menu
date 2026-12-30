@@ -4895,7 +4895,7 @@ class TestHdmi(Sleepy):
         screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 shown
         scaled to the TV's height."""
         self.switcher_card_on_tv()
-        script = self.UP_TV + "press F\nwaitswitcher\nsnap open\npress A\nwaitlog menu_back\nquit\n"
+        script = self.UP_TV + "press SELECT\nwaitswitcher\nsnap open\npress A\nwaitlog menu_back\nquit\n"
         self.hgo(script, env={"PP_ABN_FREEZE": "0"})
         self.assertEqual(len(self.tv_frame("zoom")), TV_W * TV_H * 4)
         self.assertEqual(self.tv_frame("zoom"), self.tv_frame("open"))
@@ -4938,7 +4938,7 @@ class TestHdmi(Sleepy):
         buffer, so RetroArch's restore at its exit shows that ("restored"), never the zoom's picture (the frame's green
         at the TV's centre)."""
         self.switcher_card_on_tv()
-        script = self.UP_TV + "press F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
+        script = self.UP_TV + "press SELECT\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
         self.hgo(script, env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "40", "FAKE_RA_END_RC": "0", "PP_FAKE_GAME_SHOWN_MS": "400"})
         restored = self.tv_frame("restored")
         self.assertEqual(len(restored), TV_W * TV_H * 4)

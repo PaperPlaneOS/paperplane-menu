@@ -283,7 +283,7 @@ def _focus_mode(c):
     few_systems(c)
     c.games_in("GBA", "Hacks/Hack.gba")
     c.settings("focus=GBA\n")
-    return (OPEN + "snap list\npress B\nsnap b\npress A\nwait\nsnap folder\npress B\npress F\nwaitswitcher\nsnap recent\n"
+    return (OPEN + "snap list\npress B\nsnap b\npress A\nwait\nsnap folder\npress B\npress SELECT\nwaitswitcher\nsnap recent\n"
             "press B\npress START\n" + c.to_row("focus") + "snap row\npress RIGHT\nsnap row-gbc\npress B\nwait\n"
             "snap gbc\nquit\n")
 
@@ -1602,13 +1602,13 @@ def fnv1a(text):
     return h
 
 
-SW_OPEN = "press F\nwaitswitcher\n"  # Fn/Menu let go: Recent games, every picture in
+SW_OPEN = "press SELECT\nwaitswitcher\n"  # Select: Recent games, every picture in
 
 
 @scene("switcher")
 def _switcher(c):
-    """Recent games (src/features/switcher.h): Fn/Menu alone opens it on the newest game; Right and Left move (a
-    neighbour each side in the middle); X takes a game off; B closes; Fn/Menu again closes. F held with a volume key
+    """Recent games (src/features/switcher.h): Select opens it on the newest game; Right and Left move (a
+    neighbour each side in the middle); X takes a game off; B closes; Select again closes. F held with a volume key
     (the light) opens nothing."""
     few_systems(c)
     art = pixel_art(240, 160)
@@ -1619,7 +1619,7 @@ def _switcher(c):
     return (OPEN + "down F\npress VOLUP\nup F\nsnap f-with-volume\nsleep 1700\n" + SW_OPEN + "snap first\npress RIGHT\n"
             "waitswitcher\nsnap second\npress RIGHT\nwaitswitcher\nsnap third\npress RIGHT\npress RIGHT\nwaitswitcher\nsnap last\n"
             "press LEFT\npress X\nwaitlog switcher_remove\nwaitswitcher\nsnap removed\npress B\nsnap closed\n" + SW_OPEN +
-            "snap again\npress F\nsnap f-closed\nquit\n")
+            "snap again\npress SELECT\nsnap select-closed\nquit\n")
 
 
 # The search's keyboard opens on q: "m" is two rows down and six keys right.
@@ -1722,11 +1722,11 @@ def _switcher_box(c):
 
 @scene("switcher-off")
 def _switcher_off(c):
-    """Recent games Off: Fn/Menu opens nothing."""
+    """Recent games Off: Select opens nothing."""
     few_systems(c)
     c.settings("game_switcher=off\n")
     recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0)))])
-    return OPEN + "press F\nsleep 200\nsnap off\nquit\n"
+    return OPEN + "press SELECT\nsleep 200\nsnap off\nquit\n"
 
 
 SW_GAMES = [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0))),

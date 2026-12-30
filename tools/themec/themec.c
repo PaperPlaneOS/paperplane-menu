@@ -1235,9 +1235,7 @@ static void lang_default(struct run *r)
 	for (int i = 0; i < 3; i++) {
 		char recent[80];
 		l->hint[l->nhints++] = xstrdup(hint[i]);
-		snprintf(recent, sizeof recent, "%s    F Recent", hint[i]);
-		l->rhint[l->nrhints++] = xstrdup(recent);
-		snprintf(recent, sizeof recent, "%s    Menu Recent", hint[i]);
+		snprintf(recent, sizeof recent, "%s    Select Recent", hint[i]);
 		l->rhint[l->nrhints++] = xstrdup(recent);
 	}
 	static const char *const ghint[] = { "A Play    Y Restart    X Search    L2/R2 Letter", "A Play    Y Restart    Select Search    L2/R2 Letter",

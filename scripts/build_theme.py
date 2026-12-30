@@ -120,7 +120,7 @@ def catalogue(code):
 
 def strings_text():
     """The converter's --strings file: per language the systems' names and "Settings" (titles), the page's hint lines
-    (hint: the search on X, on Select, off; rhint: the same with F and with Menu as Recent games' button), the game lists'
+    (hint: the search on X, on Select, off; rhint: the same with Recent games' hint), the game lists'
     footers (a system's, Ports', with the search and without), "9999 games", the clock at 12:59 am and pm, the volume and
     light messages, and the name-and-count line's form."""
     plural = {"en": lambda n: 0 if n == 1 else 1, "es": lambda n: int(n != 1), "pt": lambda n: int(n > 1), "zh": lambda n: 0}
@@ -141,7 +141,7 @@ def strings_text():
         def found(with_search, without):
             return [c_format(tr(with_search), b) for b in ("X", "Select")] + [tr(without)]
         home = found("%s Search    Start Settings", "Start Settings")
-        lines += [f"hint {h}" for h in home] + [f"rhint {h}    {b} {tr('Recent')}" for h in home for b in ("F", "Menu")]
+        lines += [f"hint {h}" for h in home] + [f"rhint {h}    Select {tr('Recent')}" for h in home]
         lines += [f"ghint {h}" for h in found("A Play    Y Restart    %s Search    L2/R2 Letter", "A Play    Y Restart    L/R Page    L2/R2 Letter") +
                   found("A Play    %s Search    L/R Page    L2/R2 Letter", "A Play    L/R Page    L2/R2 Letter")]
         lines.append("count " + c_format(tr("%d game", 9999), 9999))

@@ -41,7 +41,7 @@ on every PaperPlane device: it detects the chip at start-up, and Settings shows 
 | Screensaver: the games' clips full screen after a delay with no key; A plays the game shown | Settings > General |
 | Resume into game; RetroArch's menu with F+X | In a game |
 | Hotkeys: the game search's button; save and load state, fast forward, state slot, FPS, Switch game, D-pad as stick | Settings > Hotkeys |
-| Recent games: the last 20 games, resumed where they were left | Fn/Menu on the main screen or a game list; Fn/Menu+Select in a game |
+| Recent games: the last 20 games, resumed where they were left | Select on the main screen or a game list; Fn/Menu+Select in a game |
 | Game search: finds games in every system as you type | X on the main screen or a game list; its button in Settings > Hotkeys |
 | A choice of emulators for Game Boy Advance, Super Nintendo, Nintendo 64, PSP, Amiga and Nintendo DS | Settings > General > Emulators |
 | File manager, Wi-Fi, SSH, file transfer, input test | Settings |

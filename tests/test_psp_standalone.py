@@ -436,7 +436,7 @@ class TestPspSaves(Psp):
     ppsspp-standalone patch 0008), a Power hold saves the resume state, and a state resumes in the emulator that wrote
     it, whatever the setting; one that does not load starts the game fresh."""
     HOLD = "wait\nwaitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n"
-    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+    OPEN = "waitall\nwait\npress SELECT\nwaitswitcher\n"
 
     def setUp(self):
         super().setUp()
@@ -940,7 +940,7 @@ class TestPspTv(test_h700.TestHdmi):
         st = self.recent_standalone()
         self.settings("psp_emulator=retroarch\n")
         self.cable(True)
-        out = self.hgo(self.UP_TV + "press F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n")
+        out = self.hgo(self.UP_TV + "press SELECT\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n")
         self.assertIn("switcher_launch system=PSP resume=1", out)
         self.assertRegex(out, r"game_launch system=PSP emulator=standalone rom=\S+ switcher=1\n")
         self.assertEqual(self.penv()["PP_RESUME_LOAD"], st)
@@ -988,7 +988,7 @@ class TestPspTv(test_h700.TestHdmi):
         standalone PPSSPP, here a Recent games entry's state resumed there with the setting at RetroArch."""
         self.recent_standalone()
         self.settings("psp_emulator=retroarch\n")
-        out = self.hgo(self.UP + "press F\nwaitswitcher\npress A\ningame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
+        out = self.hgo(self.UP + "press SELECT\nwaitswitcher\npress A\ningame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
                        env={"FAKE_PSP_MODE": "blank,quit"})
         self.assertIn("game_stop_switch to=tv resume=1", out)
         self.assertIn("switch_save result='missing' rc=0 state=0 started=0\n", out)

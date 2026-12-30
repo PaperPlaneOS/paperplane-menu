@@ -1772,7 +1772,7 @@ class TestNames(Base):
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn("\ntitle=Aria of Sorrow\n", text)
-        view = "waitall\nwait\npress F\nwaitswitcher\nsnap %s\nquit\n"
+        view = "waitall\nwait\npress SELECT\nwaitswitcher\nsnap %s\nquit\n"
         self.go(view % "kept")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text.replace("title=Aria of Sorrow\n", ""))
@@ -1800,7 +1800,7 @@ class TestNames(Base):
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn("\ntitle=AAA First\n", text)
-        view = "waitall\nwait\npress F\nwaitswitcher\nsnap %s\nquit\n"
+        view = "waitall\nwait\npress SELECT\nwaitswitcher\nsnap %s\nquit\n"
         self.go(view % "kept")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text.replace("title=AAA First\n", ""))
@@ -2855,7 +2855,7 @@ class TestScreensaver(Base):
         touch(os.path.join(recent, "recent.txt"), (f"version=1\ngame={rom}\nsystem=GBA\nstate=none\nframe=none\n"
                                                    "played_at=1794571200\n").encode())
         settings_file(self.games, "screensaver_s=5\nscreen_off_s=0\n")
-        r = self.go("waitall\nwait\nsnap home\npress F\nwaitswitcher\nidle 5\nwaitlog screensaver_start\nwaitclip\npress A\n"
+        r = self.go("waitall\nwait\nsnap home\npress SELECT\nwaitswitcher\nidle 5\nwaitlog screensaver_start\nwaitclip\npress A\n"
                     "waitlog game_exit\nwait\nsnap back\nquit\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
@@ -4789,7 +4789,7 @@ class TestGamesCard(Base):
         touch(self.dev + ".in", self.sector())
         comes = os.path.join(self.tmp, "comes")
         exec_cache.install(comes, f"#!/bin/sh\nmv {shlex.quote(self.dev + '.in')} {shlex.quote(self.dev)}\n")
-        out = self.go("waitlog settings_loaded\nsleep 300\npress F\nsleep 100\n" + f"run {comes}\n" + self.AFTER + "quit\n",
+        out = self.go("waitlog settings_loaded\nsleep 300\npress SELECT\nsleep 100\n" + f"run {comes}\n" + self.AFTER + "quit\n",
                       PP_GAMESCARD_WAIT_MS="60000")
         self.assertNotIn("switcher_open", out)
         self.assertLess(out.index("settings_loaded"), out.index(" games_card result=used"))
@@ -5022,7 +5022,7 @@ class TestGamesCardChanges(CardSlot, Base):
         self.assertNotIn("Failed to copy save", out)
 
     def test_recent_games_closes_with_the_card(self):
-        out = self.go(self.PLAY + "press F\nwaitswitcher\n" + self.pull(self.A) + self.SETTLED, serial=self.A)
+        out = self.go(self.PLAY + "press SELECT\nwaitswitcher\n" + self.pull(self.A) + self.SETTLED, serial=self.A)
         self.assertIn("switcher_close why=card", out)
 
     def test_without_menu_controls(self):
@@ -5180,11 +5180,11 @@ class TestGamesCardChanges(CardSlot, Base):
         self.go(self.PLAY, serial=self.A)
         subprocess.run([self.program(self.pull_text(self.A))], check=True)
         self.forget_links()
-        out = self.go("press F\nwaitswitcher\nsnap none\npress F\n" + self.PLAY + "press B\npress F\nwaitswitcher\n")
+        out = self.go("press SELECT\nwaitswitcher\nsnap none\npress SELECT\n" + self.PLAY + "press B\npress SELECT\nwaitswitcher\n")
         self.assertEqual(re.findall(r"switcher_read games=(\d+)", out), ["0", "1"])
         self.assertEqual(self.recent(), (["1234ABCD"], 2))
         self.put_now(self.A)
-        out = self.go("press F\nwaitswitcher\npress A\nwaitlog menu_back\n")
+        out = self.go("press SELECT\nwaitswitcher\npress A\nwaitlog menu_back\n")
         self.assertIn("switcher_launch system=GBA resume=1", out)
         self.assertEqual(re.findall(r"switcher_read games=(\d+)", out), ["1"])
 
@@ -5330,7 +5330,7 @@ class TestCardQuestion(CardSlot, Base):
         settings_file(self.games, "power_button=ask\n")
         opened = {"power": (self.POWER, "press B\n"),
                   "choices": ("press START\npress R1\npress DOWN\npress A\n", "press B\n"),
-                  "recent": ("press F\nwaitswitcher\n", "press F\n")}
+                  "recent": ("press SELECT\nwaitswitcher\n", "press SELECT\n")}
         for name, (open_it, close) in opened.items():
             with self.subTest(name):
                 out = self.go(open_it + "snap before\n" + self.put(self.A) + "waitlog games_card_change\n"
@@ -5535,7 +5535,7 @@ class TestNewerSave(SwitcherBase):
     game from its start instead, so that the older save in the state is never written over the newer one; the state's
     file stays until the game's next exit."""
     PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"
-    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+    OPEN = "waitall\nwait\npress SELECT\nwaitswitcher\n"
 
     def setUp(self):
         super().setUp()
@@ -5645,7 +5645,7 @@ class TestEmulators(SwitcherBase):
     other core loads it or writes over it, whatever the setting."""
     PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"
     FRESH = "waitall\npress A\nwait\npress Y\nwaitlog menu_back\n"
-    RECENT = "waitall\nwait\npress F\nwaitswitcher\n"
+    RECENT = "waitall\nwait\npress SELECT\nwaitswitcher\n"
     HOLD = "waitall\npress A\nwait\npress Y\ningame down POWER\nsleep 2000\n"
     CORE = {"gpsp": "gpsp_libretro.so", "mgba": "mgba_libretro.so", "arqgba": "arq_gba_libretro.so"}
     FOLDER = {"gpsp": "gpSP", "mgba": "mGBA", "arqgba": "arqGBA"}
@@ -5914,7 +5914,7 @@ class TestEmulators(SwitcherBase):
         start too, where the states stay loose. Y, and a game without one, start in mGBA, with the same in-game save."""
         save = os.path.join(self.games, "Saves", "gba", "Metroid (USA).srm")
         words = os.path.join(self.tmp, "cmdline")
-        a_list, a_recent = "press A\nwait\npress A\nwaitlog menu_back\n", "press F\nwaitswitcher\npress A\nwaitlog menu_back\n"
+        a_list, a_recent = "press A\nwait\npress A\nwaitlog menu_back\n", "press SELECT\nwaitswitcher\npress A\nwaitlog menu_back\n"
         for trial, resume, listed in ((t, r, n) for t in (True, False) for r, n in ((a_list, True), (a_recent, True), (a_list, False))):
             with self.subTest(trial=trial, resume=resume, listed=listed):
                 shutil.rmtree(os.path.join(self.games, "States"), True)
@@ -5955,7 +5955,7 @@ class TestEmulators(SwitcherBase):
         self.assert_ran("gpsp", loose)
         self.assertEqual(self.entries()[0]["state"], loose, "its folder stays the game's until the move")
         touch(os.path.join(self.games, "PaperPlane", "sync", "enabled"), b"0\n")
-        self.play("waitlog names_rename\nwaitall\nwait\npress F\nwaitswitcher\npress A\nwaitlog menu_back\n")
+        self.play("waitlog names_rename\nwaitall\nwait\npress SELECT\nwaitswitcher\npress A\nwaitlog menu_back\n")
         self.assert_ran("gpsp", self.state)
         [e] = self.entries()
         self.assertEqual((e["state"], "emulator" in e), (self.state, False))
@@ -6027,11 +6027,11 @@ class TestEmulators(SwitcherBase):
 
 class TestSwitcher(SwitcherBase):
     """Recent games (src/features/switcher.h, recent.h): every game's exit saves its auto state and last frame
-    through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Fn/Menu let go alone on a
+    through RetroArch (the stand-in plays 0008-game-switcher.patch's part) into Recent games; Select on a
     home screen or a system's game list opens it; A resumes from the state, Y restarts, X takes a game off; Left/Right
     slide; Off opens nothing and still saves (the list's A resumes the exit save)."""
     PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"  # the first game of the first system, ended by itself
-    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+    OPEN = "waitall\nwait\npress SELECT\nwaitswitcher\n"
 
     @linux(LINUX_PROC)
     def test_every_exit_saves_the_state_and_the_frame(self):
@@ -6073,18 +6073,18 @@ class TestSwitcher(SwitcherBase):
         self.assertNotIn("switcher_save", out)
         self.assertFalse(os.path.exists(self.list))
 
-    def test_fn_alone_opens_and_closes_it(self):
+    def test_select_opens_and_closes_it(self):
         self.card((self.ROM, self.state, ppsc(16, 12)))
-        # F with a volume key (the light), F with Start: a modifier, nothing opens. F alone opens; F again closes.
-        out = self.go("waitall\nwait\ndown F\npress VOLUP\nup F\ndown F\npress UP\nup F\nsleep 200\nsnap no\npress F\n"
-                      "waitswitcher\nsnap open\npress F\nsleep 100\nsnap closed\nquit\n")
+        # F alone, or with a volume key (the light) or Up: a modifier, nothing opens. Select opens; Select again closes.
+        out = self.go("waitall\nwait\ndown F\npress VOLUP\nup F\ndown F\npress UP\nup F\npress F\nsleep 200\nsnap no\n"
+                      "press SELECT\nwaitswitcher\nsnap open\npress SELECT\nsleep 100\nsnap closed\nquit\n")
         self.assertEqual(out.count("switcher_open"), 1, out)
-        self.assertIn("switcher_close why=f", out)
+        self.assertIn("switcher_close why=select", out)
         self.assertIn("switcher_read games=1 frames=1", out)
         self.assertNotEqual(self.pixels("no"), self.pixels("open"))
         self.assertEqual(self.pixels("no")[60 * 720 * 4:400 * 720 * 4], self.pixels("closed")[60 * 720 * 4:400 * 720 * 4])
         # Not in Settings; B closes it.
-        out = self.go("waitall\nwait\npress START\npress F\nsleep 100\npress B\npress F\nwaitswitcher\npress B\nsleep 100\nquit\n")
+        out = self.go("waitall\nwait\npress START\npress SELECT\nsleep 100\npress B\npress SELECT\nwaitswitcher\npress B\nsleep 100\nquit\n")
         self.assertEqual(out.count("switcher_open"), 1, out)
         self.assertIn("switcher_close why=b", out)
 
@@ -6094,22 +6094,22 @@ class TestSwitcher(SwitcherBase):
             touch(os.path.join(self.games, "Roms", "gba", f"Game {i:02}.gba"), b"rom")
 
     def test_a_game_list_opens_it_and_gets_it_back(self):
-        # Fn/Menu alone in a system's game list, scrolled with the cursor part way down: Recent games over it. B, or
-        # Fn/Menu again, closes it on the same list, cursor and scroll; a game started from it comes back to that list.
+        # Select in a system's game list, scrolled with the cursor part way down: Recent games over it. B, or
+        # Select again, closes it on the same list, cursor and scroll; a game started from it comes back to that list.
         self.game_list()
         self.card((self.ROM, self.state, ppsc(16, 12)))
         body = slice(60 * 720 * 4, 540 * 720 * 4)  # under the title bar (its clock)
-        out = self.go("waitall\nwait\npress A\nwait\n" + "press DOWN\n" * 16 + "press UP\nsleep 100\nsnap list\npress F\n"
-                      "waitswitcher\nsnap open\npress B\nsleep 100\nsnap b\npress F\nwaitswitcher\npress F\nsleep 100\nsnap f\n"
-                      "press F\nwaitswitcher\npress A\nwaitlog menu_back\nsleep 100\nsnap back\nquit\n")
+        out = self.go("waitall\nwait\npress A\nwait\n" + "press DOWN\n" * 16 + "press UP\nsleep 100\nsnap list\npress SELECT\n"
+                      "waitswitcher\nsnap open\npress B\nsleep 100\nsnap b\npress SELECT\nwaitswitcher\npress SELECT\nsleep 100\nsnap select\n"
+                      "press SELECT\nwaitswitcher\npress A\nwaitlog menu_back\nsleep 100\nsnap back\nquit\n")
         self.assertEqual(out.count("switcher_open"), 3, out)
         self.assertIn("switcher_close why=b", out)
-        self.assertIn("switcher_close why=f", out)
+        self.assertIn("switcher_close why=select", out)
         self.assertIn("switcher_launch system=GBA resume=1", out)
         self.assertRegex(out, r"game_launch system=GBA .*rom=" + re.escape(self.rom) + r" switcher=1\n")
         listed = self.pixels("list")[body]
         self.assertNotEqual(self.pixels("open")[body], listed)
-        for name in ("b", "f", "back"):
+        for name in ("b", "select", "back"):
             self.assertEqual(self.pixels(name)[body], listed, name)
 
     def test_fn_combos_in_a_game_list_stay_as_they_were(self):
@@ -6147,10 +6147,10 @@ class TestSwitcher(SwitcherBase):
         self.assertNotEqual(self.pixels("held")[body], self.pixels("first")[body])
 
     def test_off_still_saves_and_opens_nothing(self):
-        """Off hides Recent games: Fn/Menu opens nothing, and every exit still saves the state and frame for the list's
+        """Off hides Recent games: Select opens nothing, and every exit still saves the state and frame for the list's
         A (main.c switcher_prepare)."""
         settings_file(self.games, "game_switcher=off\n")
-        out = self.go(self.PLAY + "press F\nsleep 200\nquit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
+        out = self.go(self.PLAY + "press SELECT\nsleep 200\nquit\n", env={"FAKE_SWITCHER_FRAME": self.frame})
         self.assertIn("game_switcher=0", out)
         self.assertIn("PP_SWITCHER_FRAME", self.ra_env())
         self.assertIn("switcher ok", self.ra_switcher())
@@ -6661,7 +6661,7 @@ class TestSaveFetch(QuickBase):
     every way into a game: copied before the game starts, and before anything of the start shows. When it can't be written the
     game doesn't start, the screen stays and says so, and the next try copies it."""
     PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\n"
-    OPEN = "waitall\nwait\npress F\nwaitswitcher\n"
+    OPEN = "waitall\nwait\npress SELECT\nwaitswitcher\n"
     FAILED = "Failed to copy save"
 
     def setUp(self):
@@ -6775,7 +6775,7 @@ class TestSaveFetch(QuickBase):
         if not self.writable(False):
             self.skipTest("no permissions here")
         ok = f"run chmod 755 '{os.path.dirname(self.ours)}'\n"
-        lists = "waitall\npress A\nwait\nsnap before\npress A\nwaitlog save_look\nsnap failed\npress F\nwaitswitcher\npress F\nsnap after\n"
+        lists = "waitall\npress A\nwait\nsnap before\npress A\nwaitlog save_look\nsnap failed\npress SELECT\nwaitswitcher\npress SELECT\nsnap after\n"
         out = self.go(lists + ok + "press A\nwaitlog menu_back\nquit\n")
         first, rest = out.split("host banner " + self.FAILED + "\n")
         self.assertIn("result=failed", first)
@@ -9035,7 +9035,7 @@ class TestCheevos(WifiCase):
         self.ok(CHV_GAME)
         self.ok(CHV_GAME)
         self.assertEqual(len(self.load()), 1)
-        recent = "waitall\npress F\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
+        recent = "waitall\npress SELECT\nwaitswitcher\npress A\nwaitlog menu_back\nquit\n"
         self.ok(recent)
         self.assertEqual(len(self.load()), 1)
         self.account(mode="hardcore")
@@ -9239,7 +9239,7 @@ class TestFocusMode(Base):
         """Menu on the focused list: Recent games with that system's games only, the file as it was; Off shows them
         all again; A starts its game and the menu comes back to the focused list."""
         text = self.recent("GBA", "NES", "SNES")
-        out = self.go("waitall\nwait\nsnap list\npress F\nwaitswitcher\nsnap recent\npress A\nwaitlog menu_back\n"
+        out = self.go("waitall\nwait\nsnap list\npress SELECT\nwaitswitcher\nsnap recent\npress A\nwaitlog menu_back\n"
                       "snap after\nquit\n", "focus=NES\n")
         self.assertIn(" switcher_read games=1 ", out)
         self.assertRegex(out, r" game_launch system=NES ")
@@ -9247,10 +9247,10 @@ class TestFocusMode(Base):
         self.keep("recent", "focus-03-recent")
         with open(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")) as fh:
             self.assertEqual(fh.read().count("game="), 3)
-        out = self.go("waitall\nwait\npress F\nwaitswitcher\nquit\n", "focus=off\n")
+        out = self.go("waitall\nwait\npress SELECT\nwaitswitcher\nquit\n", "focus=off\n")
         self.assertIn(" switcher_read games=3 ", out)
         self.recent("GBA")
-        out = self.go("waitall\nwait\npress F\nwaitswitcher\nsnap none\nquit\n", "focus=NES\n")
+        out = self.go("waitall\nwait\npress SELECT\nwaitswitcher\nsnap none\nquit\n", "focus=NES\n")
         self.assertIn(" switcher_read games=0 ", out)
         del text
 
@@ -10069,19 +10069,19 @@ class TestFiles(Base):
         return seen
 
     def test_recent_games_hint_only_while_it_can_open(self):
-        """The home footer's "F Recent" (Recent games' button, chip.h f_name) only with Recent games on."""
+        """The home footer's "Select Recent" only with Recent games on."""
         self.go("waitall\nsnap systems\nquit\n")
-        self.assertTrue(self.footer_colours("systems", 30, 38))  # "F Recent"
+        self.assertTrue(self.footer_colours("systems", 30, 43))  # "Select Recent"
         settings_file(self.games, "game_switcher=off\n")
         self.go("waitall\nsnap systems\nquit\n")
         self.assertEqual(self.footer_colours("systems", 26, 52), set())  # "X Search    Start Settings" alone
 
     def test_home_hints_with_the_searchs_button(self):
         """The home footer's hints with the search on X, on Select and Off: each button's columns in the accent, the
-        actions grey, nothing after "F Recent"."""
+        actions grey, nothing after "Select Recent"."""
         dim, blue = bgr(0x8A94A0), bgr(HINTS["blue"])
-        for button, line in (("x", "X Search    Start Settings    F Recent"), ("select", "Select Search    Start Settings    F Recent"),
-                             ("off", "Start Settings    F Recent")):
+        for button, line in (("x", "X Search    Start Settings    Select Recent"), ("select", "Select Search    Start Settings    Select Recent"),
+                             ("off", "Start Settings    Select Recent")):
             settings_file(self.games, f"accent=blue\nsearch_button={button}\n")
             self.go("waitall\nsnap systems\nquit\n")
             for m in re.finditer(r"(\S+) (\S+)", line):
@@ -10096,15 +10096,15 @@ class TestFiles(Base):
         settings_file(self.games, "accent=blue\n")
         self.go("waitall\nsnap systems\nquit\n")
         blue = bgr(HINTS["blue"])
-        # "X Search    Start Settings    F Recent": F, Recent games' button, as the V4 names it (chip.h f_name)
-        for c0, c1, want in ((0, 1, blue), (2, 8, dim), (12, 17, blue), (18, 26, dim), (30, 31, blue), (32, 38, dim)):
+        # "X Search    Start Settings    Select Recent"
+        for c0, c1, want in ((0, 1, blue), (2, 8, dim), (12, 17, blue), (18, 26, dim), (30, 36, blue), (37, 43, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         self.assertEqual(self.px("systems", 600, 52 + 5), bgr(ACCENTS["blue"]), "the highlight: the accent")
         self.keep("systems", "footer-00-blue-systems")
         settings_file(self.games, "accent=rose\n")
         self.go("waitall\nsnap systems\npress START\nsnap settings\nquit\n")
         rose = bgr(HINTS["rose"])
-        for c0, c1, want in ((0, 1, rose), (2, 8, dim), (12, 17, rose), (18, 26, dim), (30, 31, rose), (32, 38, dim)):
+        for c0, c1, want in ((0, 1, rose), (2, 8, dim), (12, 17, rose), (18, 26, dim), (30, 36, rose), (37, 43, dim)):
             self.assertEqual(self.footer_colours("systems", c0, c1), {want}, (c0, c1))
         # Settings: "Left/Right Change    B Back"
         for c0, c1, want in ((0, 10, rose), (11, 17, dim), (21, 22, rose), (23, 27, dim)):
@@ -12453,7 +12453,7 @@ class TestMenuControls(SettingsCase):
               f"version=1\ngame={rom}\nsystem=GBA\nstate=none\nframe=none\nplayed_at=1794571200\n".encode())
         shots = []
         for on in ("on", "off"):
-            self.go("press F\nwaitswitcher\nsnap recent\npress B\npress START\npress L1\npress UP\npress A\nsnap itest\n",
+            self.go("press SELECT\nwaitswitcher\nsnap recent\npress B\npress START\npress L1\npress UP\npress A\nsnap itest\n",
                     f"theme=hangar-list\nmenu_controls={on}\n")
             shots.append([self.pixels("recent"), self.pixels("itest")])
         self.assertEqual(shots[0], shots[1])
