@@ -917,13 +917,16 @@ static void volume_key(enum pp_btn b, int in_game)
 	settings_changed();
 }
 
+/* The TV's picture is large enough for the largest fonts; one of 640x480 is laid out as the panel is. */
+static int tv_large(void) { return g_tv && pp_screen.h >= 720; }
+
 /* The text size step: the device's base step (device_facts.h), one more for Settings > Text size's
  * Large (step 3 at most). Laid out again, and the art area's pictures (made for its old size)
  * dropped; the next frame draws it all. */
 static void text_size(int large)
 {
 	int step = pp_cap.text_step + (large ? 1 : 0);
-	if (g_tv) step = PP_STEP_3; /* the TV: the largest fonts, Normal or Large */
+	if (tv_large()) step = PP_STEP_3; /* the TV: the largest fonts, Normal or Large */
 	if (pp_ui_text_step(step < PP_STEPS ? step : PP_STEPS - 1)) pp_media_forget();
 }
 
@@ -1193,7 +1196,7 @@ static int resize_to(int w, int h)
 /* The text step for this output (text_size's rule) laid out at the new size; the art made for the old one dropped. */
 static void relayout(void)
 {
-	int step = g_tv ? PP_STEP_3 : pp_cap.text_step + (g_set.text_size ? 1 : 0);
+	int step = tv_large() ? PP_STEP_3 : pp_cap.text_step + (g_set.text_size ? 1 : 0);
 	pp_ui_resized(step < PP_STEPS ? step : PP_STEPS - 1, g_tv);
 	if (g_settings_loaded) pp_fonts_select(pp_ui_body_font()); /* Font at Theme: Hangar's on the TV, the theme's on the panel */
 	pp_media_forget();
@@ -1374,8 +1377,8 @@ static void hdmi_sync(const char *why) { hdmi_sync_status(pp_hdmi_status(), why)
 static int hdmi_probe_take(struct pp_hdmi_probe *p)
 {
 	if (!pp_hdmi_probe_take(p)) return 0;
-	pp_log_event("hdmi_probe", "first=%d rc_on=%d rc_detect=%d status=%d tries=%d edid=%d ms=%u", p->first, p->rc_on,
-	             p->rc_detect, p->status, p->tries, p->edid, p->ms);
+	pp_log_event("hdmi_probe", "first=%d rc_on=%d rc_detect=%d status=%d tries=%d edid=%d ms=%u%s", p->first, p->rc_on,
+	             p->rc_detect, p->status, p->tries, p->edid, p->ms, p->plain ? " plain=1" : "");
 	g_tv_modes_fresh = p->status == 1;
 	if (p->status == 1) pp_hdmi_sound_start(g_wake[1]); /* the TV's sound card: loaded the first time a cable is in */
 	return 1;
@@ -1679,7 +1682,7 @@ static int switch_after_game(const struct pp_launch_req *req, int rc)
 			unlink(path);
 		}
 	}
-	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 500);
+	if (pp_hdmi_probe_busy()) pp_hdmi_probe_wait(PP_HDMI_EDID_WAIT_MS + 1500); /* a TV whose data line hangs: 0.5 s a look */
 	hdmi_probe_done();
 	hdmi_sync("game");
 	if (!req || REQ_NO_STATE(req) || g_got_term || g_poweroff_after_game) return 0;
@@ -3693,6 +3696,7 @@ static void run_game(const struct pp_launch_req *req)
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
 	game_repeat_stop();
 	g_game_loop = 1;
+	if (g_hdmi_started > 0 && pp_hdmi_probe_busy()) g_hdmi_recheck_game = 1; /* a cable just plugged in: this loop takes the probe's end */
 	while (!reaped) {
 		if (scr_late) scr_late = resume_late_picture(req, t_launch);
 		int n = 0;

@@ -349,6 +349,7 @@ int __wrap_inotify_add_watch(int fd, const char *path, uint32_t mask)
 
 /* evdev gives every open a queue of its own. A node's first open has the pipe; a later one gets no event here. */
 int __real_open(const char *path, int flags, ...);
+static const char *g_status_kept; /* the connector's status file: what is written to it goes nowhere, as in the kernel's */
 static int g_queue_fd[N_NODES], g_later_fd[N_NODES];
 static int queue_open(int k)
 {
@@ -373,6 +374,7 @@ int __wrap_open(const char *path, int flags, ...)
 	int k;
 	if (g_open_prefix[0] && !strncmp(path, g_open_prefix, strlen(g_open_prefix))) g_prefix_opens++;
 	if (!strncmp(path, "/sys/dev/block/", 15)) g_sysblock_opens++;
+	if (g_status_kept && (flags & O_ACCMODE) != O_RDONLY && !strcmp(path, g_status_kept)) path = "/dev/null";
 	if (sscanf(path, "/dev/input/event%d", &k) == 1 && k >= 0 && k < N_NODES) return node_open(k);
 	if (sscanf(path, "/dev/dri/card%d", &k) == 1) {
 		if (k < 0 || k >= g_drm_count || k >= DRM_MAX) { errno = ENOENT; return -1; }
@@ -3425,6 +3427,43 @@ static void check_hdmi(void)
 	f = fopen(path, "w");
 	if (f) { fputs("connected\n", f); fclose(f); }
 	CHECK(pp_hdmi_status() == 1);
+
+	/* A TV that never answers: after the wait a plain 1280x720 one in its place; asked itself again at the next plug, not
+	 * while it is on. */
+	char dbg[200], over[260], edid[200];
+	unsigned char b[300];
+	snprintf(dbg, sizeof dbg, "%s/debug", g_sys);
+	snprintf(over, sizeof over, "mkdir -p %s/dri/0/HDMI-A-1", dbg);
+	CHECK(system(over) == 0);
+	snprintf(over, sizeof over, "%s/dri/0/HDMI-A-1/edid_override", dbg);
+	f = fopen(over, "w"); if (f) fclose(f);
+	snprintf(edid, sizeof edid, "%s/edid", dir);
+	f = fopen(edid, "w"); if (f) fclose(f);
+	setenv("PP_DEBUGFS", dbg, 1);
+	/* "detect" is written over the stand-in's status, so that it must read as connected: the file cannot be written. */
+	CHECK(unlink(path) == 0 && mkdir(path, 0755) == 0 && rmdir(path) == 0);
+	f = fopen(path, "w"); if (f) { fputs("connected\n", f); fclose(f); }
+	g_status_kept = path;
+	pp_hdmi_probe_start(0, -1);
+	CHECK(pp_hdmi_probe_wait(4000) == 1 && pp_hdmi_probe_take(&pr) == 1 && pr.status == 1 && pr.edid == 0 && pr.plain == 1 && pr.tries > 5);
+	f = fopen(over, "r"); size_t bn = 0;
+	if (f) { bn = fread(b, 1, sizeof b, f); fclose(f); }
+	unsigned s0 = 0, s1 = 0;
+	for (int i = 0; i < 128; i++) { s0 += b[i]; s1 += b[128 + i]; }
+	CHECK(bn == 256 && s0 % 256 == 0 && s1 % 256 == 0 && b[0] == 0 && b[1] == 255 && b[126] == 1 && b[128] == 2);
+	f = fopen(edid, "w"); if (f) { fwrite(b, 1, 256, f); fclose(f); }
+	pp_hdmi_tv_set(1, tv_hook);
+	pp_hdmi_probe_start(0, -1); /* a look while it is on: left as it is */
+	CHECK(pp_hdmi_probe_wait(4000) == 1 && pp_hdmi_probe_take(&pr) == 1 && pr.plain == 1 && pr.edid == 256 && pr.tries == 1);
+	pp_hdmi_tv_set(0, NULL);
+	f = fopen(over, "w"); if (f) fclose(f);
+	pp_hdmi_probe_start(0, -1);
+	CHECK(pp_hdmi_probe_wait(4000) == 1 && pp_hdmi_probe_take(&pr) == 1 && pr.plain == 0 && pr.tries == 1);
+	f = fopen(over, "r"); bn = 0;
+	if (f) { bn = fread(b, 1, sizeof b, f); fclose(f); }
+	CHECK(bn == 5 && !memcmp(b, "reset", 5));
+	g_status_kept = NULL;
+	unsetenv("PP_DEBUGFS");
 
 	/* The TV's card in /proc/asound/cards by its id, not by its number. */
 	char proc[200], cards[240];

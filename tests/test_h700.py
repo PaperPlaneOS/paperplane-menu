@@ -5409,6 +5409,7 @@ class TestHdmi(Sleepy):
         self.assertGreaterEqual(int(m.group(2)), 1500)
         self.assertGreaterEqual(int(m.group(1)), 8)
         self.assertRegex(out, r"hdmi_switch to=tv mode=640x480@59\.940 pick=4/5 why=probe ")
+        self.assertRegex(out, r"text_size step=1 ")  # as on the panel: the TV's largest fonts are for 1280x720
 
     def test_a_switch_waits_for_the_resume_load(self):
         """A plug in the game started again from its state, before RetroArch has loaded it: the stop waits for the

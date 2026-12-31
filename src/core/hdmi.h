@@ -49,13 +49,14 @@ int pp_hdmi_uevent_is_hotplug(const char *msg, size_t len, int card);
 /* The probe (above), started unless one runs: first = 1 writes "on" then "detect", 0 "detect" only. "detect" again
  * every PP_HDMI_EDID_RETRY_MS while the cable is in and the connector's edid file is empty (the TV not answering yet:
  * the kernel then lists only its 5 modes without EDID, drm_probe_helper.c:651-653, and 640x480
- * is picked), at most PP_HDMI_EDID_WAIT_MS from the probe's start; then the list as
+ * is picked), at most PP_HDMI_EDID_WAIT_MS from the probe's start; then the kernel is told
+ * of a plain 1280x720 TV with sound (plain 1) until the cable is plugged in again, or, where that fails, the list as
  * it is. tries: the "detect" writes; edid: the EDID's bytes at the end (-1 no edid file: the host tests). */
 #define PP_HDMI_EDID_WAIT_MS 1500
 #define PP_HDMI_EDID_RETRY_MS 150
 void pp_hdmi_probe_start(int first, int wake_fd);
 int pp_hdmi_probe_busy(void);
-struct pp_hdmi_probe { int first, rc_on, rc_detect, status, tries, edid; unsigned ms; };
+struct pp_hdmi_probe { int first, rc_on, rc_detect, status, tries, edid; unsigned ms; int plain, forget, on_tv; };
 /* The probe that ended since the last call: 1 and *out, once; else 0. */
 int pp_hdmi_probe_take(struct pp_hdmi_probe *out);
 /* Waits for a running probe, at most ms. 1 when none runs at the end. */
