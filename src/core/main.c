@@ -244,6 +244,7 @@ static struct pp_battery g_bat;
 static unsigned g_kms_mhz;
 static uint64_t g_last_game_exit; /* 0: no game yet this boot (the GPU module's line, PP_GPU_MODULES) */
 static int g_tv; /* the menu's output is the TV (hdmi.h; the HDMI block below) */
+static int g_tv_w, g_tv_h; /* its mode's size: the menu's own picture can be narrower (hdmi.h pp_hdmi_menu_w) */
 /* Where the sound goes (sound_route): the previews, the button sounds, and the games launched now. SND_DEVICE: the
  * device's own (the speaker, or the headphone jack by its own rule); SND_TV: the TV's card; SND_BT: a Bluetooth audio
  * device, through the loopback card PaperPlane's relay reads (bt.h pp_bt_sound_card). g_snd_card: the card, -1 on the
@@ -840,9 +841,9 @@ static void update_display_info(void)
 		if (!mhz) mhz = pp_status_dt_refresh_mhz();
 	}
 	if (mhz)
-		snprintf(text, sizeof text, "%dx%d, %u Hz", pp_screen.w, pp_screen.h, (mhz + 500) / 1000);
+		snprintf(text, sizeof text, "%dx%d, %u Hz", g_tv ? g_tv_w : pp_screen.w, g_tv ? g_tv_h : pp_screen.h, (mhz + 500) / 1000);
 	else
-		snprintf(text, sizeof text, "%dx%d", pp_screen.w, pp_screen.h);
+		snprintf(text, sizeof text, "%dx%d", g_tv ? g_tv_w : pp_screen.w, g_tv ? g_tv_h : pp_screen.h);
 	pp_ui_set_display_info(text);
 }
 
@@ -1171,7 +1172,7 @@ static void output_file(void)
 {
 	char path[256], text[48];
 	snprintf(path, sizeof path, "%s/output", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
-	int n = snprintf(text, sizeof text, "%s %dx%d\n", g_tv ? "tv" : "panel", pp_screen.w, pp_screen.h);
+	int n = snprintf(text, sizeof text, "%s %dx%d\n", g_tv ? "tv" : "panel", g_tv ? g_tv_w : pp_screen.w, g_tv ? g_tv_h : pp_screen.h);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0) return;
 	if (write(fd, text, (size_t)n) != n) { /* the logger reads what is there */ }
@@ -1265,7 +1266,9 @@ static void hdmi_to_tv(const char *why)
 		pp_log_event("hdmi_switch", "to=tv failed=\"%s\"", text);
 		return;
 	}
-	if (resize_to(m.hdisplay, m.vdisplay) < 0) {
+	g_tv_w = m.hdisplay;
+	g_tv_h = m.vdisplay;
+	if (resize_to(pp_hdmi_menu_w(m.hdisplay, m.vdisplay), m.vdisplay) < 0) {
 		pp_display_panel_prepare(g_display);
 		pp_display_panel_show(g_display, text, sizeof text);
 		g_tv_refused = 1;
@@ -1754,7 +1757,7 @@ static int core_options_file(const struct pp_system *sys, const struct pp_emulat
 		if (write(fd, options, n) != (ssize_t)n) pp_log("core options %s: short write", out);
 		close(fd);
 	}
-	const char *kept = pp_system_kept_option(sys, emu ? emu->core : sys->core, pp_screen.w, pp_screen.h);
+	const char *kept = pp_system_kept_option(sys, emu ? emu->core : sys->core, g_tv ? g_tv_w : pp_screen.w, g_tv ? g_tv_h : pp_screen.h);
 	if (kept && pp_options_keep(out, kept) < 0) pp_log("core options %s: %s", out, strerror(errno));
 	return 0;
 }

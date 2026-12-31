@@ -198,7 +198,7 @@ void test_resume_screen(void)
 	pp_resume_screen_fit(&gba, 720, 480, &ow, &oh); CHECK(ow == 720 && oh == 480); /* 3x */
 	struct pp_resume_screen n64 = { 320, 240, 640, 480, 720, 480, NULL }; /* the GPU read-back at half size */
 	pp_resume_screen_fit(&n64, 720, 480, &ow, &oh); CHECK(ow == 640 && oh == 480); /* 2x */
-	pp_resume_screen_fit(&n64, 640, 480, &ow, &oh); CHECK(ow == 568 && oh == 426); /* 720x480's 640x480 on 640x480 */
+	pp_resume_screen_fit(&n64, 640, 480, &ow, &oh); CHECK(ow == 640 && oh == 480); /* 720x480 at 640x480: the same height */
 	pp_resume_screen_fit(&n64, 1440, 960, &ow, &oh); CHECK(ow == 1280 && oh == 960);
 	struct pp_resume_screen none = { 256, 240, 0, 0, 0, 0, NULL };
 	pp_resume_screen_fit(&none, 720, 480, &ow, &oh); CHECK(ow == 512 && oh == 480);

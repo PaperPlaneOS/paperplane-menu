@@ -203,11 +203,7 @@ void pp_resume_screen_fit(const struct pp_resume_screen *s, int W, int H, int *o
 		w = s->shown_w;
 		h = s->shown_h;
 		if (s->scr_w > 0 && s->scr_h > 0 && (s->scr_w != W || s->scr_h != H)) { /* RetroArch's screen to this one */
-			long long num = W, den = s->scr_w;
-			if ((long long)W * s->scr_h > (long long)H * s->scr_w) {
-				num = H;
-				den = s->scr_h;
-			}
+			long long num = H, den = s->scr_h; /* by the height: a 4:3 picture has all of it on a wide TV too (below: too wide) */
 			w = w * num / den;
 			h = h * num / den;
 		}

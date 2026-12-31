@@ -562,7 +562,7 @@ static int about_check(char *why, size_t whylen)
 static int g_check_large;
 static int carousel_check(char *why, size_t whylen)
 {
-	/* The TV's size (hdmi.h): themes have no pack of it, and the TV shows Hangar (pp_ui_resized). */
+	/* The TV's whole size, which the menu does not use there (hdmi.h pp_hdmi_menu_w): no theme has a pack of it. */
 	if (pp_screen.w == 1280 && pp_screen.h == 720) return 0;
 	const char *titles[PP_MAX_SYSTEMS + 1];
 	int n = 0;
@@ -1152,8 +1152,15 @@ void pp_ui_language_changed(void)
 }
 
 static int g_on_tv; /* pp_ui_resized: the TV is the output */
+/* A theme's own texts at its Large: chosen, or on the TV, whose other texts are the largest (main.c text_size). */
+static int theme_large(void) { return g_on_tv || (ui.set && ui.set->text_size == 1); }
+static int g_tdir_idle_done;
+static char g_hl_theme[600];
 void pp_ui_resized(int step, int tv)
 {
+	if (ui.theme_known) cr_close(); /* its pack was the other screen's */
+	g_hl_theme[0] = 0;    /* the labels asked for went with it */
+	g_tdir_idle_done = 0; /* a community theme: its build for this size, once the menu is idle */
 	if (pp_sw_active()) { /* its pictures were scaled for the other screen */
 		pp_sw_close();
 		pp_log_event("switcher_close", "why=resized");
@@ -1579,18 +1586,17 @@ static enum pp_action picker_key(enum pp_btn b, enum pp_setting_id *changed)
 static int artbook_items(struct cr_item *it, char counts[][24]);
 
 /* While a theme with a pack is selected: its values, fonts and the first screen's pictures read now, so that its
- * screen is up at once after A (another theme's are let go: carousel.h cr_open). Not on the TV, where it has no pack
- * (pp_ui_resized). */
+ * screen is up at once after A (another theme's are let go: carousel.h cr_open). */
 static void picker_preload(void)
 {
 	g_pick.ready = 0;
-	if (g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel])) return;
+	if (pp_theme_is_hangar(g_pick.id[g_pick.sel])) return;
 	cr_open(pp_theme_dir(g_pick.id[g_pick.sel]), pp_worker_wake_ui, 1);
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0) return;
 	struct cr_item it[PP_MAX_SYSTEMS + 1];
 	char counts[PP_MAX_SYSTEMS][24];
 	int n = artbook_items(it, counts), all;
-	cr_text_size(ui.set && ui.set->text_size == 1);
+	cr_text_size(theme_large());
 	g_pick.ready = cr_ready(it, n, 0, &all);
 }
 
@@ -1853,9 +1859,8 @@ static char g_uses_want[PP_THEME_ID_MAX + 1];
 static int g_uses_kind;
 
 /* The theme the screens are drawn in: the saved one (Hangar - List when it is absent, settings.h pp_theme_shown; a
- * community theme refused this run too; the theme kept while a chosen community theme is prepared: g_keep); on the
- * TV Hangar's, List where chosen, else Grid: themes have no pack at the TV's size (pp_ui_resized), so every screen
- * there is Hangar's, with Background, Accent colour and Font where they are not Theme (pp_ui_body_font). */
+ * community theme refused this run too; the theme kept while a chosen community theme is prepared: g_keep).
+ * The TV as well: the menu there has a size that every theme has a pack of (hdmi.h pp_hdmi_menu_w). */
 static const char *theme_id(void)
 {
 	if (!ui.set) return PP_THEME_HANGAR_LIST;
@@ -1864,7 +1869,6 @@ static const char *theme_id(void)
 		if (g_keep[0]) id = pp_theme_absent(g_keep) ? PP_THEME_HANGAR_LIST : g_keep;
 		else if (pp_tdir_refused(id)) id = PP_THEME_HANGAR_LIST;
 	}
-	if (g_on_tv) return strcmp(id, PP_THEME_HANGAR_LIST) ? PP_THEME_HANGAR_GRID : PP_THEME_HANGAR_LIST;
 	return id;
 }
 
@@ -1890,7 +1894,6 @@ static int pack_state(void) { return pack_state_of(pack_dir()); }
 int pp_ui_body_font(void)
 {
 	if (!ui.set) return PP_FONT_UBUNTU;
-	if (g_on_tv && ui.set->font == PP_SET_THEME) return PP_FONT_UBUNTU; /* Hangar's own font */
 	if (g_keep[0] && ui.set->font == PP_SET_THEME) /* the theme kept meanwhile: its body font */
 		return pack_dir() && pack_state() == CR_READY ? cr_values()->v[THM_FONT_BODY] : PP_FONT_UBUNTU;
 	return pp_settings_body_font(ui.set);
@@ -2020,7 +2023,7 @@ static const uint32_t *screen_system_background(int *waiting);
 int pp_ui_theme_settled(void)
 {
 	if (g_pick.on && !g_pick.settings) /* the first start's picker: a theme's first screen in while it is selected (picker_preload) */
-		return g_on_tv || pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
+		return pp_theme_is_hangar(g_pick.id[g_pick.sel]) ||
 		       pack_state_of(pp_theme_dir(g_pick.id[g_pick.sel])) == CR_REFUSED || g_pick.ready;
 	if (ui.set && pp_tdir_preparing(ui.set->theme)) return 0; /* a community theme's build checked or made */
 	if (g_uses_want[0]) return 0; /* a theme chosen in Settings: whether it shows its artwork message (theme_boxes_poll) */
@@ -2171,21 +2174,19 @@ static int hk_dialog_key(enum pp_btn b)
 }
 
 /* A theme chosen in Settings (the theme drawn before it: before). A community theme's build is checked and, where
- * needed, made for this screen (themes_dir.h), the theme drawn before it kept meanwhile (g_keep); on the TV, which
- * draws Hangar, that waits for the panel and the menu's next idle time. Any other theme: a community theme's job under
+ * needed, made for this screen (themes_dir.h), the theme drawn before it kept meanwhile (g_keep). Any other theme: a community theme's job under
  * way is not wanted any more. */
 static void theme_chosen(const char *before)
 {
 	const char *id = ui.set->theme;
 	g_keep[0] = 0;
 	g_prep_want = 0;
-	snprintf(g_uses_want, sizeof g_uses_want, "%s", pp_theme_is_hangar(id) || pp_theme_absent(id) || g_on_tv ? "" : id);
+	snprintf(g_uses_want, sizeof g_uses_want, "%s", pp_theme_is_hangar(id) || pp_theme_absent(id) ? "" : id);
 	if (pp_theme_is_builtin(id) || pp_theme_absent(id)) {
 		pp_tdir_stop();
 		return;
 	}
-	g_tdir_idle_done = !g_on_tv;
-	if (g_on_tv) return;
+	g_tdir_idle_done = 1;
 	if (strcmp(before, id)) snprintf(g_keep, sizeof g_keep, "%s", before);
 	g_prep_want = 1;
 	pp_tdir_prepare(id, pp_screen.w, pp_screen.h, pp_worker_wake_ui);
@@ -2911,7 +2912,7 @@ static void draw_artbook_waiting(void)
 {
 	char status[24];
 	struct cr_chrome ch = ab_chrome(status, "");
-	cr_text_size(ui.set && ui.set->text_size == 1);
+	cr_text_size(theme_large());
 	cr_draw(NULL, 0, 0, NULL, &ch);
 	if (pp_gc_checking()) draw_center(T("Checking card..."), NULL, NULL);
 }
@@ -2961,7 +2962,7 @@ static void home_label_again(const struct pp_dir *d);
 static void draw_artbook(void)
 {
 	if (!g_ab_shown_ms) g_ab_shown_ms = pp_now_ms();
-	cr_text_size(ui.set && ui.set->text_size == 1);
+	cr_text_size(theme_large());
 	struct cr_item it[PP_MAX_SYSTEMS + 1];
 	char counts[PP_MAX_SYSTEMS][24];
 	int n = artbook_items(it, counts);
@@ -3294,11 +3295,10 @@ static int lists_are_shelf(void)
 	return pack_state() != CR_READY || cr_shelf(NULL);
 }
 
-/* The active theme's Shelf values, its pack read; NULL for a theme with another view (never on a TV, where the menu is
- * Hangar). */
+/* The active theme's Shelf values, its pack read; NULL for a theme with another view. */
 static const struct shf_values *theme_shelf(void)
 {
-	return !g_on_tv && ui.theme_known && pack_dir() && pack_state() == CR_READY ? cr_shelf(NULL) : NULL;
+	return ui.theme_known && pack_dir() && pack_state() == CR_READY ? cr_shelf(NULL) : NULL;
 }
 
 /* The active theme offers Flip (its Shelf values say so): Settings shows "Game list". */
@@ -4235,7 +4235,7 @@ static const char *theme_hint(void)
 {
 	const char *id = ui.set->theme, *hint = NULL, *word = "none";
 	int why = TDIR_WHY_OTHER;
-	if (!pp_theme_is_builtin(id) && !pp_theme_absent(id) && !g_on_tv) {
+	if (!pp_theme_is_builtin(id) && !pp_theme_absent(id) ) {
 		if (pp_tdir_building(id)) {
 			hint = T("Preparing...");
 			word = "preparing";
@@ -4649,7 +4649,7 @@ static const uint32_t *screen_system_background(int *waiting)
 }
 
 /* The chrome in force (chrome.h), after roles_in_force: Hangar's (with the background role's colour) for a Hangar
- * theme, on the TV, while launching and until a theme's pack values are read; then the theme's values, its background
+ * theme, while launching and until a theme's pack values are read; then the theme's values, its background
  * picture or tile once in (Background at Theme; on a list or grid home view's systems page the selected entry's own
  * picture, else its home picture, where it has them; on a game list its system's own picture), and its title font
  * once in. A per-system picture not in yet: the theme's own until it is (a cut). No pack code runs for a Hangar
@@ -4666,7 +4666,7 @@ static void chrome_sync(void)
 		return;
 	}
 	pp_chrome_use(cr_values());
-	cr_text_size(ui.set->text_size == 1);
+	cr_text_size(theme_large());
 	if (chrome_items_wanted()) cr_chrome_request();
 	int w = 0, h = 0, tile = 0, waiting;
 	const uint32_t *px = screen_system_background(&waiting);
@@ -5120,7 +5120,7 @@ int pp_ui_themes_poll(void)
 
 /* The boxes of the theme chosen in Settings (theme_chosen): "Preparing theme" once the converter runs for it, redrawn
  * at each larger percent; its artwork message once its values are read, when it declares one, it is in force (not
- * refused, not on the TV) and Settings is still open. 1 when the screen changes. */
+ * refused) and Settings is still open. 1 when the screen changes. */
 static int theme_boxes_poll(void)
 {
 	if (!ui.set) return 0;
@@ -5163,7 +5163,7 @@ static int theme_boxes_poll(void)
 
 int pp_ui_themes_idle_wanted(void)
 {
-	if (g_tdir_idle_done || !ui.theme_known || !ui.set || g_on_tv) return 0;
+	if (g_tdir_idle_done || !ui.theme_known || !ui.set) return 0;
 	const char *id = ui.set->theme;
 	return !pp_theme_is_builtin(id) && !pp_theme_absent(id) && !pp_tdir_preparing(id);
 }

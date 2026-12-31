@@ -33,6 +33,11 @@ static inline int pp_hdmi_on(void) { return pp_chip->hdmi && pp_cap.hdmi; }
 /* The connector's name, as Linux names it (its sysfs folder card<N>-HDMI-A-1; SDL's SDL_KMSDRM_CONNECTOR, ports.c). */
 #define PP_HDMI_CONNECTOR "HDMI-A-1"
 
+/* The menu on a 1280x720 TV is 960x720 in its middle, 4:3 as the panel and a size every theme has a pack of: it looks as it
+ * does on the device, its artwork too. Any other mode: the whole width. (Games have the whole TV.) */
+#define PP_TV_MENU_W 960
+static inline int pp_hdmi_menu_w(int w, int h) { return w == 1280 && h == 720 ? PP_TV_MENU_W : w; }
+
 /* The status file's folder exists: 1 (its path kept), else 0. Read once (a few stat calls). */
 int pp_hdmi_find(void);
 /* The connector's sysfs folder once found (status, modes, edid in it), else NULL. */

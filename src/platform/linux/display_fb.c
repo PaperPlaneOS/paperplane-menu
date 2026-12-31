@@ -21,6 +21,7 @@
 #include <sys/syscall.h>
 
 #include "display.h"
+#include "hdmi.h"
 #include "drm_abi.h"
 #include "game_stop.h"
 #include "platform.h"
@@ -652,6 +653,9 @@ static int game_file(int pid, int group, dev_t card)
 	return found;
 }
 
+/* The bytes left of the menu's picture in a row of the TV's buffer (hdmi.h pp_hdmi_menu_w); they stay black. */
+static size_t tv_pad(const struct drm_mode_modeinfo *m) { return (size_t)(m->hdisplay - pp_hdmi_menu_w(m->hdisplay, m->vdisplay)) / 2 * 4; }
+
 /* The frame on the CRTC, copied: a linear buffer of the mode's size, 32 bits or RGB565. */
 static int frame_copy(struct pp_display *d, struct pp_resume_screen *pic, char *report, size_t len)
 {
@@ -688,7 +692,8 @@ static int frame_copy(struct pp_display *d, struct pp_resume_screen *pic, char *
 	/* Whole rows into ordinary memory first: single reads of this memory are slow (uncached). */
 	for (uint32_t y = 0; y < fb.height; y++)
 		memcpy(mem + y * row, (const uint8_t *)map + fb.offsets[0] + (size_t)y * fb.pitches[0], row);
-	struct pp_scanout s = { mem, row, wide ? PP_FMT_XRGB8888 : PP_FMT_RGB565, d->scanout.rot180, d->scanout.turn };
+	const size_t left = d->tv ? tv_pad(&d->mode) / 4 * (wide ? 4 : 2) : 0; /* on the TV the menu's part of it, the middle */
+	struct pp_scanout s = { mem + left, row, wide ? PP_FMT_XRGB8888 : PP_FMT_RGB565, d->scanout.rot180, d->scanout.turn };
 	pp_unblit_565(&s, full, W, H);
 	pp_picture_crop(full, W, H, pic);
 	full = NULL;
@@ -977,7 +982,7 @@ int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *
 	tv.crtc_id = crtc;
 	tv.conn_id = c.connector_id;
 	tv.mode = *m;
-	tv.scanout.base = map;
+	tv.scanout.base = (uint8_t *)map + tv_pad(m);
 	tv.scanout.stride = cd.pitch;
 	tv.scanout.fmt = PP_FMT_XRGB8888;
 	tv.scanout.rot180 = 0; /* a TV is never mounted upside down */
@@ -1080,7 +1085,7 @@ void pp_display_dark(struct pp_display *d, int dark)
 		d->dark = b;
 		d->scanout.base = b;
 	} else if (!dark && d->dark) {
-		d->scanout.base = d->map;
+		d->scanout.base = (uint8_t *)d->map + (d->tv ? tv_pad(&d->mode) : 0);
 		free(d->dark);
 		d->dark = NULL;
 	}

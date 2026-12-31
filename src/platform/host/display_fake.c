@@ -24,6 +24,7 @@ struct pp_display {
 	unsigned tv_mhz;
 	uint8_t *panel_mem, *tv_mem, *dark;
 	struct pp_scanout panel;
+	size_t pad; /* the bytes left of the menu in a TV's row */
 	int taken, covered; /* the cover (display.h pp_display_cover) */
 };
 
@@ -232,7 +233,8 @@ int pp_display_tv_prepare(struct pp_display *d, const struct drm_mode_modeinfo *
 	d->panel_mem = d->mem;
 	d->panel = d->scanout;
 	d->tv_mem = d->mem = mem;
-	d->scanout.base = mem;
+	d->pad = (size_t)(m->hdisplay - pp_hdmi_menu_w(m->hdisplay, m->vdisplay)) / 2 * 4; /* as display_fb.c's */
+	d->scanout.base = mem + d->pad;
 	d->scanout.stride = (size_t)m->hdisplay * 4;
 	d->scanout.rot180 = 0;
 	d->scanout.turn = 0; /* a TV is never turned */
@@ -283,7 +285,7 @@ void pp_display_tv_scale_probe(struct pp_display *d, char *report, size_t len)
 void pp_display_dark(struct pp_display *d, int dark)
 {
 	if (!d) return;
-	size_t n = (size_t)pp_screen.w * (size_t)pp_screen.h * 4;
+	size_t n = d->scanout.stride * (size_t)pp_screen.h;
 	if (dark && !d->dark) {
 		uint8_t *b = calloc(1, n);
 		if (!b) return;
@@ -291,7 +293,7 @@ void pp_display_dark(struct pp_display *d, int dark)
 		d->dark = b;
 		d->scanout.base = b;
 	} else if (!dark && d->dark) {
-		d->scanout.base = d->mem;
+		d->scanout.base = d->mem + (d->tv ? d->pad : 0);
 		free(d->dark);
 		d->dark = NULL;
 	}
@@ -306,7 +308,7 @@ void pp_display_snapshot(const struct pp_display *d, const char *name)
 	snprintf(path, sizeof path, "%s/%s.fb", dir, name);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0) return;
-	if (write(fd, d->mem, (size_t)pp_screen.w * (size_t)pp_screen.h * 4) < 0) { /* test fails on the missing frame */ }
+	if (write(fd, d->mem, d->tv ? d->scanout.stride * (size_t)pp_screen.h : (size_t)pp_screen.w * (size_t)pp_screen.h * 4) < 0) { /* test fails on the missing frame */ }
 	close(fd);
 	/* Where the title bar ends and the footer starts (the screen's height without one), for tests/layout_compare.py. */
 	pp_log_event("snap_host", "name=%s title=%d foot=%d", name, pp_layout.title.h, pp_layout.bottom);

@@ -381,11 +381,32 @@ static void make_builds_dir(void)
 }
 
 /* The build is there and as its source: its pack for the size and a stamp whose every file is unchanged. */
+static int stamp_current(const struct job *j);
 static int build_current(const struct job *j)
 {
 	char pack[48];
 	snprintf(pack, sizeof pack, "%dx%d.pack", j->w, j->h);
-	if (!is_file(j->out, pack)) return 0;
+	return is_file(j->out, pack) && stamp_current(j);
+}
+
+/* The build there is of the source as it is now: its packs of other sizes (the panel's, the TV's) go into the new one. */
+static void keep_sizes(const struct job *j)
+{
+	DIR *d = stamp_current(j) ? opendir(j->out) : NULL;
+	struct dirent *e;
+	char from[800], to[800];
+	while (d && (e = readdir(d))) {
+		const char *dot = strrchr(e->d_name, '.');
+		if (!dot || strcmp(dot, ".pack") || is_file(j->tmp, e->d_name)) continue;
+		snprintf(from, sizeof from, "%s/%s", j->out, e->d_name);
+		snprintf(to, sizeof to, "%s/%s", j->tmp, e->d_name);
+		if (rename(from, to) != 0) pp_log("themes: %s: %s", from, strerror(errno));
+	}
+	if (d) closedir(d);
+}
+
+static int stamp_current(const struct job *j)
+{
 	char path[600];
 	snprintf(path, sizeof path, "%s/stamp", j->out);
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -586,6 +607,7 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 	if (d->exit == 0 && is_file(j->tmp, pack) && is_file(j->tmp, "stamp")) {
 		/* The new build into place: the old one aside, the new one renamed, the old one removed. A reader of the
 		 * old pack keeps its open file. */
+		keep_sizes(j);
 		rename(j->out, j->old);
 		if (rename(j->tmp, j->out) == 0) {
 			clear_dir(j->old, 1);
