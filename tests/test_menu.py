@@ -4111,10 +4111,10 @@ class TestResume(Base):
         panel = self.pixels("launching")
         self.assertFalse(row_has_text(panel, 0, 60, b"\0\0\0"))  # black where the title bar would be
         self.assertTrue(row_has_text(panel, 200, 340, b"\0\0\0"))  # the three lines in the middle
-        # One-shot: the marker went before the game, the state after it; the menu as on any start.
+        # One-shot: the marker went before the game, the state once the game had it (its exit save then); the menu as on any start.
         self.assertLess(out.index("resume_found"), out.index("game_launch"))
         self.assertFalse(os.path.exists(self.marker))
-        self.assertIn("resume_state_removed", out)
+        self.assertIn("exit_state_resumed ok=1 system=GBA", out)
         self.assertFalse(os.path.exists(self.state))
         self.assertNotIn("power_off", out)
         self.assertNotIn("host banner", out)
@@ -4291,6 +4291,53 @@ class TestResume(Base):
         self.assertIn("host banner The game stopped with an error (139)", out)
         out = self.boot()
         self.assertEqual(self.resume_events(out), [])
+
+    PLAY = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+
+    def exit_state(self, text=None):
+        """The game's exit save: its text, or with text one from an hour ago."""
+        path = os.path.join(self.menu.games, *GBA_STATES, "Metroid (USA).state.auto")
+        if text is not None:
+            touch(path, text)
+            os.utime(path, (time.time() - 3600,) * 2)
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    @linux(LINUX_PROC)
+    def test_the_place_is_the_exit_save_once_the_resumed_game_has_it(self):
+        """Whatever ends the game after that: A goes on from the hold, not from an older exit save or the start."""
+        for older in (None, b"an hour ago"):
+            if older:
+                self.exit_state(older)
+            self.hold()
+            out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n",  # ends by itself with no save of its own
+                            env={"FAKE_RA_MODE": "wait", "FAKE_RA_WAIT": "60"})
+            self.assertLess(out.index("exit_state_resumed ok=1 system=GBA"), out.index("game_exit rc=5"))
+            self.assertEqual(self.exit_state(), b"a resume state")
+            self.assertFalse(os.path.exists(self.state))
+            out = self.menu.go(self.PLAY).stdout
+            self.assertIn("list_resume system=GBA", out)
+            self.assertRegex(self.ra_env(), r"(?m)^PP_RESUME_LOAD=.*/Metroid \(USA\)[.]state[.]auto$")
+
+    @linux(LINUX_PROC)
+    def test_a_crash_right_after_the_resume_keeps_the_place(self):
+        self.exit_state(b"an hour ago")
+        self.hold()
+        self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "crash"})
+        self.assertEqual(self.exit_state(), b"a resume state")
+        # An in-game save that comes after the hold still counts more.
+        touch(os.path.join(self.games, "Saves", "gba", "Metroid (USA).srm"), b"a newer save")
+        out = self.menu.go(self.PLAY).stdout
+        self.assertIn("exit_state_skipped system=GBA", out)
+        self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+
+    @linux(LINUX_PROC)
+    def test_power_held_again_before_the_game_can_save(self):
+        self.exit_state(b"an hour ago")
+        self.hold()
+        out = self.boot("ingame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait", "FAKE_RESUME_RESULT": "failed why=loading"})
+        self.assertIn("marker=0", out)
+        self.assertEqual(self.exit_state(), b"a resume state")
 
     @linux(LINUX_PROC)
     def test_a_retroarch_that_never_stops_is_killed_after_20_s_with_no_marker(self):

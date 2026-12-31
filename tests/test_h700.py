@@ -786,8 +786,9 @@ class TestResumeH700(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         ev = [line.split()[1] for line in r.stdout.splitlines() if len(line.split()) > 1]
         order = ["first_frame", "resume_found", "resume_launch", "game_launch", "game_prepare", "game_exit",
-                 "resume_state_removed", "systems_ready"]
+                 "systems_ready"]
         self.assertEqual([n for n in ev if n in order], order, r.stdout)
+        self.assertIn("exit_state_resumed ok=1 system=GBA", r.stdout)
         self.assertRegex(r.stdout, r"game_prepare gpu=ready gpu_rc=0 ")  # started by the worker before the launch, waited for
         self.assertIn("load %s/PaperPlane/resume/game.state" % self.games, read(os.path.join(self.run_dir, "ra-args")))
         self.assertNotIn("readahead", r.stdout)  # not started on a resume boot: the game has read its files
