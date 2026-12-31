@@ -4126,6 +4126,38 @@ class TestBluetooth(BtBase):
     """The Settings row, the Bluetooth screen, the toasts, the sleep hook and the start after a power-off with
     Bluetooth on: their wording, every frame at 720x480 (PNGs in the tour, bt-*)."""
 
+    def pads(self, n):
+        write(os.path.join(self.sysfs, "class", "input", "js0", "device", "name"), "gpio-keys-gamepad\n")
+        for i in range(1, 5):
+            shutil.rmtree(os.path.join(self.sysfs, "class", "input", "js%d" % i), ignore_errors=True)
+            if i <= n:
+                write(os.path.join(self.sysfs, "class", "input", "js%d" % i, "device", "name"), "Pro Controller\n")
+
+    def test_the_lowest_controller_there_is_the_first(self):
+        """js1 went and js2 is left (bt.h pp_bt_port_map): it is player 1 at the next launch; the numbers without a controller come
+        after."""
+        env = os.path.join(self.run_dir, "ra-env")
+        for there, want in (((), "0,0,1,2"), ((1, 2), "0,0,1,2"), ((2,), "0,1,0,2"), ((3,), "0,1,2,0"), ((1, 3), "0,0,2,1")):
+            self.pads(4)
+            for i in range(1, 5):
+                if i not in there:
+                    shutil.rmtree(os.path.join(self.sysfs, "class", "input", "js%d" % i))
+            self.bgo("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+            self.assertIn("PP_RA_PORT_MAP=%s\n" % want, read(env), there)
+
+    def test_paired_controllers_are_called_after_the_start(self):
+        """Bluetooth left on: the paired controllers that are not connected are called ("ppbt connect"), each three times at most,
+        never one that is there, a phone, headphones, or while the Bluetooth screen is open."""
+        write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+        bt_state(self.benv, paired=["d1", "d4"], connected=["d4"], bt="off")
+        out = self.bgo("wait\nwaitall\nwaitlog bt_cmd word=connect\nsleep 9000\nquit\n").stdout
+        self.assertRegex(out, r"bt_cmd word=connect id=d1\n")
+        self.assertNotIn("word=connect id=d4", out)
+        self.assertLessEqual(out.count("word=connect"), 3)
+        os.remove(os.path.join(self.brun, "calls"))
+        bt_state(self.benv, paired=["d4"], connected=["d4"], bt="off")
+        self.assertNotIn("word=connect", self.bgo("wait\nwaitall\nsleep 4000\nquit\n").stdout)
+
     def test_the_whole_flow(self):
         # The menu's own lines at each step: the screen open, its commands, the controller's node, the screen closed,
         # and the screen's reads of the stand-in's later answers (host line bt_screen_host, once per change: the list

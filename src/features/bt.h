@@ -191,6 +191,9 @@ void pp_bt_resume(void);
  * mapped ports only from remap files; a person's own remap files still win), and 0007-pad-hotkey.patch takes the
  * hotkeys from whichever of player 1's devices holds its hotkey button (Menu on the device, Home on a controller). */
 #define PP_BT_PORT_MAP "0,0,1,2"
+/* The same for the controllers there now: the lowest jsN is the first controller, whatever its number (one that is left when
+ * js1 went is player 1), the numbers without a controller come after, for those that connect in the game. */
+void pp_bt_port_map(const char *builtin, char *out, size_t len);
 /* The lowest /dev/input/jsN whose device is not the built-in gamepad (sysfs class/input/jsN/device/name), or -1: a
  * controller connected at a launch (the menu's log line; a test boot's RetroArch debug lines). */
 int pp_bt_pad_js(const char *builtin);
@@ -200,5 +203,16 @@ int pp_bt_pad_js(const char *builtin);
  * After the menu's start (the systems shown, main.c), once a boot: when that says 1, "ppbt boot" starts Bluetooth
  * in the background (nice 10, as ppbt runs every on). Reads one small file on GAMES; starts nothing when it is not 1. */
 void pp_bt_boot(void);
+
+/* ---- the paired controllers called ---- */
+/* A controller switched on before Bluetooth was up (about 6 s after a start) has called in vain and waits: for a minute after
+ * a start, or a wake that brings Bluetooth back, the menu calls the paired ones that are not connected ("ppbt connect"), one
+ * after the other, each at most PP_BT_CALLS times. Not while the Bluetooth screen is open or ppbt does something else. */
+#define PP_BT_CALL_MS 60000
+#define PP_BT_CALLS 3
+void pp_bt_call_start(uint64_t now);
+void pp_bt_call_tick(uint64_t now, int screen_open);
+/* ms until the next look, -1 when there is none. */
+int pp_bt_call_wait(uint64_t now);
 
 #endif

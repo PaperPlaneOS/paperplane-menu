@@ -581,15 +581,18 @@ void pp_bt_resume(void)
 	g_suspended = 0;
 	int rc = pp_bt_command("resume", NULL);
 	pp_log_event("bt_hook", "resume rc=%d", rc);
+	if (rc == 0) pp_bt_call_start(mono_ms());
 }
 
 /* ---- RetroArch's players ---- */
 
-int pp_bt_pad_js(const char *builtin)
+static int pads(const char *builtin, int *count, unsigned *which)
 {
 	char dir[300];
 	snprintf(dir, sizeof dir, "%s/class/input", pp_env("PP_SYSFS", "/sys"));
 	DIR *d = opendir(dir);
+	*count = 0;
+	if (which) *which = 0;
 	if (!d) return -1;
 	int best = -1;
 	struct dirent *e;
@@ -609,9 +612,28 @@ int pp_bt_pad_js(const char *builtin)
 		name[strcspn(name, "\n")] = 0;
 		if (!strcmp(name, builtin)) continue;
 		if (best < 0 || n < best) best = (int)n;
+		++*count;
+		if (which) *which |= 1u << n;
 	}
 	closedir(d);
 	return best;
+}
+
+int pp_bt_pad_js(const char *builtin)
+{
+	int n;
+	return pads(builtin, &n, NULL);
+}
+
+void pp_bt_port_map(const char *builtin, char *out, size_t len)
+{
+	unsigned have;
+	int n, next = 0, p[4] = { 0 };
+	pads(builtin, &n, &have);
+	for (int there = 1; there >= 0; there--)
+		for (int js = 1; js < 4; js++)
+			if ((int)(have >> js & 1) == there) p[js] = next++;
+	snprintf(out, len, "%d,%d,%d,%d", p[0], p[1], p[2], p[3]);
 }
 
 /* ---- Bluetooth left on ---- */
@@ -631,4 +653,55 @@ void pp_bt_boot(void)
 	if (c != '1') return;
 	int rc = pp_bt_command("boot", NULL);
 	pp_log_event("bt_boot", "rc=%d", rc);
+	if (rc == 0) pp_bt_call_start(mono_ms());
+}
+
+/* ---- the paired controllers called ---- */
+
+static struct { uint64_t until, next; char id[PP_BT_DEVS][16]; int calls[PP_BT_DEVS], n, last; } g_call;
+
+void pp_bt_call_start(uint64_t now)
+{
+	memset(&g_call, 0, sizeof g_call);
+	g_call.until = now + PP_BT_CALL_MS;
+	g_call.next = now + 1000;
+	g_call.last = -1;
+}
+
+int pp_bt_call_wait(uint64_t now)
+{
+	if (!g_call.until) return -1;
+	return g_call.next > now ? (int)(g_call.next - now) : 0;
+}
+
+void pp_bt_call_tick(uint64_t now, int screen_open)
+{
+	static struct pp_bt_dev devs[PP_BT_DEVS];
+	struct pp_bt_summary s;
+	if (!g_call.until || now < g_call.next) return;
+	if (now >= g_call.until) { g_call.until = 0; return; }
+	g_call.next = now + 500;
+	if (screen_open) { g_call.until = 0; return; } /* the person does it */
+	if (!pp_bt_read_summary(&s) || s.bt != BT_ON || s.op_state == BT_OPS_RUNNING || s.scan == BT_SCAN_RUNNING) return;
+	const int n = pp_bt_read_devices(devs, PP_BT_DEVS);
+	int left = 0;
+	for (int k = 0; k < n; k++) {
+		const int i = (g_call.last + 1 + k) % n; /* the next one in turn */
+		const struct pp_bt_dev *d = &devs[i];
+		int c = 0;
+		if (!d->paired || d->connected || d->le || d->kind != BT_KIND_PAD) continue; /* an LE one is waited for by the kernel */
+		while (c < g_call.n && strcmp(g_call.id[c], d->id)) c++;
+		if (c == g_call.n) {
+			if (g_call.n == PP_BT_DEVS) continue;
+			snprintf(g_call.id[g_call.n++], sizeof g_call.id[0], "%s", d->id);
+		}
+		if (g_call.calls[c] >= PP_BT_CALLS) continue;
+		left = 1;
+		g_call.calls[c]++;
+		g_call.last = i;
+		pp_bt_command("connect", d->id);
+		g_call.next = now + 1500; /* ppbt's word that it runs */
+		break;
+	}
+	if (!left && n > 0) g_call.until = 0;
 }

@@ -2033,7 +2033,11 @@ static char **game_environment(void)
 	if (pp_testlog) env[k++] = (char *)"PP_FRAME_LOG=1"; /* PP_FRAMES lines (log_ra_markers) */
 	if (g_fresh_start || pp_chv_game_hardcore()) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
-	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
+	if (g_pad_shared) { /* the first controller plays with the device's gamepad (bt.h) */
+		static char map[40] = "PP_RA_PORT_MAP=";
+		pp_bt_port_map(pp_cap.joypad, map + 15, sizeof map - 15);
+		env[k++] = map;
+	}
 	if (with_ld) env[k++] = ld;
 	env[k++] = tz;
 	if (g_resume_load[0]) { /* the resume boot's launch: RetroArch's resume patch loads it; a test boot logs its parts */
@@ -5802,6 +5806,8 @@ static int next_timeout(uint64_t now)
 	if (g_toast_until && g_toast_until < next) next = g_toast_until;
 	int bta = pp_bt_audio_wait(&g_bt_audio, now); /* an audio device's disconnect, held (bt.h) */
 	if (bta >= 0 && now + (uint64_t)bta < next) next = now + (uint64_t)bta;
+	int btc = pp_bt_call_wait(now); /* the paired controllers called (bt.h) */
+	if (btc >= 0 && now + (uint64_t)btc < next) next = now + (uint64_t)btc;
 	int fsc = pp_fsc_timeout(now); /* Files: the progress, and the end of what it runs */
 	if (fsc >= 0 && now + (uint64_t)fsc < next) next = now + (uint64_t)fsc;
 	int xsc = pp_xsc_timeout(now); /* File transfer: the server's files, while it is open */
@@ -6213,6 +6219,7 @@ int main(void)
 			struct pp_bt_audio_toast t[PP_BT_AUDIO_MAX]; /* a held disconnect run out */
 			if (g_bt_audio.n && bt_audio_show(t, pp_bt_audio_due(&g_bt_audio, pp_now_ms(), t, PP_BT_AUDIO_MAX))) dirty = 1;
 		}
+		pp_bt_call_tick(pp_now_ms(), pp_bsc_active());
 		pp_bt_reap();
 		if (g_toast_until && pp_now_ms() >= g_toast_until) {
 			g_toast_until = 0;
