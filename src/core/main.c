@@ -2409,7 +2409,9 @@ static void load_failed_log(const char *event, const char *why, const struct pp_
  * fresh from the list; "failed": the game's entry as it was, at the front; no result (a resume request's stop, logged
  * as "resume_request": the game goes on from that state, a switch's relaunch or the resume boot, and its own exit
  * updates the list; a killed or crashed RetroArch) or "none" (no game): nothing changes. A frame RetroArch did not write goes.
- * Returns 1 when the game's state is saved, 0 when it has none to save (fresh, unsupported), -1 when it should have. */
+ * Returns 1 when the game's state is saved, 0 when it has none to save (fresh, unsupported), below 0 when it should have:
+ * SW_NOT_WRITTEN when RetroArch said that it could not write it (a full card). */
+#define SW_NOT_WRITTEN (-2)
 static int switcher_after_game(const struct pp_launch_req *req, int rc, int resume_stop)
 {
 	static char text[4400];
@@ -2446,7 +2448,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR "/%s", root, g_sw_frame);
 	if (failed) { /* the entry as it was, moved to the front */
 		int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
-		if (i < 0) return -1;
+		if (i < 0) return SW_NOT_WRITTEN;
 		e = list.e[i];
 	} else {
 		if (!ok) e.state[0] = 0;
@@ -2467,7 +2469,7 @@ static int switcher_after_game(const struct pp_launch_req *req, int rc, int resu
 	e.card = pp_gc_card();
 	e.played_at = (long long)time(NULL);
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
-	return failed ? -1 : ok;
+	return failed ? SW_NOT_WRITTEN : ok;
 }
 
 static void game_lid_tick(pid_t pid, uint64_t *power_down_at, uint64_t *kill_at);
@@ -3951,7 +3953,10 @@ static void run_game(const struct pp_launch_req *req)
 	             (unsigned long long)(pp_now_ms() - t_exit), (unsigned long long)(t_drawn - t_back),
 	             (unsigned long long)(pp_now_ms() - t_drawn), pp_display_name(g_display));
 	pp_display_snapshot(g_display, "back");
-	if (sw_save) switcher_after_game(req, rc, resume_stop);
+	if (sw_save && switcher_after_game(req, rc, resume_stop) == SW_NOT_WRITTEN && !g_got_term && !g_poweroff_after_game) {
+		pp_ui_banner(T("Failed to save the game. See PaperPlane/logs."));
+		if (!g_resume_launch) redraw();
+	}
 
 	pp_input_flush();
 	if (pp_cap.lid) game_lid_back(); /* after the flush: a lid closed now is the menu's to act on (lid_tick) */
