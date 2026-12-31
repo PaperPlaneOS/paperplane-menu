@@ -1471,6 +1471,41 @@ static void check_dpad_stick_watch(void)
 	pad_disconnect();
 }
 
+/* Settings > Input test: the sticks shown are the device's own, then those of the pad whose stick was last moved well away
+ * from its middle; a controller that goes gives them back. */
+static int g_sink_pads, g_sink_axis, g_sink_value;
+static void sticks_sink(int axis, int value)
+{
+	struct pp_input_stick st[2];
+	if (axis == PP_AXIS_SYNC) return;
+	if (axis == PP_AXIS_PAD) { g_sink_pads++; pp_input_sticks(st); return; }
+	g_sink_axis = axis;
+	g_sink_value = value;
+}
+static void check_sticks_follow_pad(void)
+{
+	struct pp_key_event ev[8];
+	struct node *own = &g_node[4], *pad = &g_node[5];
+	own->abs = 1;
+	CHECK(pp_input_open() == 5);
+	pad_connect();
+	pp_input_axis_sink(sticks_sink);
+	CHECK(feed(own, EV_ABS, ABS_X, 12000, ev, 8) == 0 && g_sink_axis == PP_AXIS_LX && g_sink_value == 12000);
+	CHECK(feed(pad, EV_ABS, ABS_X, 3000, ev, 8) == 0 && g_sink_value == 12000 && !g_sink_pads); /* a stick that drifts */
+	CHECK(feed(pad, EV_ABS, ABS_RX, 20000, ev, 8) == 0 && g_sink_pads == 1);
+	CHECK(feed(pad, EV_ABS, ABS_RY, -4000, ev, 8) == 0 && g_sink_axis == PP_AXIS_RY && g_sink_value == -4000);
+	CHECK(feed(own, EV_ABS, ABS_X, 2000, ev, 8) == 0 && g_sink_value == -4000);
+	CHECK(feed(pad, EV_KEY, 305, 1, ev, 8) == 1 && ev[0].btn == B_A && feed(own, EV_KEY, 304, 1, ev, 8) == 1); /* the buttons of all */
+	CHECK(feed(own, EV_ABS, ABS_Y, -30000, ev, 8) == 0 && g_sink_pads == 2);
+	CHECK(feed(own, EV_ABS, ABS_X, 7, ev, 8) == 0 && g_sink_axis == PP_AXIS_LX && g_sink_value == 7);
+	feed(pad, EV_ABS, ABS_X, -32767, ev, 8);
+	CHECK(g_sink_pads == 3);
+	pad_disconnect();
+	CHECK(g_sink_pads == 4 && feed(own, EV_ABS, ABS_X, 9, ev, 8) == 0 && g_sink_value == 9);
+	pp_input_axis_sink(NULL);
+	CHECK(feed(own, EV_ABS, ABS_Y, 32767, ev, 8) == 1 && ev[0].btn == B_DOWN);
+}
+
 /* Asking whether a button is held loses no event that waits: a release lost there would leave a direction repeating. */
 static void check_held_keeps_queue(void)
 {
@@ -3531,6 +3566,7 @@ int main(void)
 	CHECK(child(check_hotplug)); /* controllers that come and go */
 	CHECK(child(check_quick_switch)); /* Recent games in a game: what the joypads are asked */
 	CHECK(child(check_dpad_stick_watch));
+	CHECK(child(check_sticks_follow_pad)); /* Input test with a controller */
 	CHECK(child(check_held_keeps_queue));
 	CHECK(child(check_dropped_queue));
 	CHECK(child(check_hotplug_in_game)); /* and one without BTN_EAST removed during a game */

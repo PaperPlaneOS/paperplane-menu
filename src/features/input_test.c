@@ -90,10 +90,22 @@ static void stick_report(void)
 	}
 }
 
+/* Another pad's sticks from now on (a controller's, the device's own again). */
+static void take_pad(void)
+{
+	pp_input_sticks(g.st);
+	g.tn[0] = g.tn[1] = 0;
+	g.win[0].n = g.win[1].n = 0;
+	stick_report();
+	g.moved = g.used = 1;
+	if (pp_testlog) pp_log_event("input_test_pad", "left=%d..%d right=%d..%d", g.st[0].min[0], g.st[0].max[0], g.st[1].min[0], g.st[1].max[0]);
+}
+
 static void axis_sink(int axis, int value)
 {
 	if (!g.open) return;
 	if (axis == PP_AXIS_SYNC) { stick_report(); return; }
+	if (axis == PP_AXIS_PAD) { take_pad(); return; }
 	int k = axis / 2, a = axis % 2;
 	if (axis < 0 || axis > PP_AXIS_RY || !g.st[k].present) return;
 	if (pp_testlog) {
