@@ -138,8 +138,15 @@ static size_t common(const struct ss_http_cfg *c, char *cfg, size_t cap)
 {
 	size_t n = quoted(cfg, cap, "cacert", c->cacert);
 	n += quoted(cfg + n, cap - n, "user-agent", c->agent);
-	n += (size_t)snprintf(cfg + n, cap - n, "silent\ngloboff\nproto = \"=https\"\nproto-redir = \"=https\"\nconnect-timeout = %d\n",
-	                      c->connect_s > 0 ? c->connect_s : 15);
+	n += (size_t)snprintf(cfg + n, cap - n, "silent\ngloboff\nproto = \"=%s\"\nproto-redir = \"=%s\"\nconnect-timeout = %d\n",
+	                      c->lan_http ? "http,https" : "https", c->lan_http ? "http,https" : "https", c->connect_s > 0 ? c->connect_s : 15);
+	if (c->resolve) n += quoted(cfg + n, cap - n, "resolve", c->resolve);
+	if (c->auth) {
+		char h[600];
+		snprintf(h, sizeof h, "Authorization: %s", c->auth);
+		n += quoted(cfg + n, cap - n, "header", h);
+		memset(h, 0, sizeof h);
+	}
 	return n;
 }
 
@@ -148,13 +155,19 @@ int ss_http_send(const struct ss_http_cfg *c, const char *url, const char *post,
 {
 	memset(h, 0, sizeof *h);
 	h->curl_rc = -1;
-	size_t cap = strlen(url) * 2 + strlen(out) * 2 + (post ? strlen(post) * 2 : 0) + 2048;
+	size_t cap = strlen(url) * 2 + strlen(out) * 2 + (post ? strlen(post) * 2 : 0) + 4096;
 	char *cfg = malloc(cap), line[256];
 	if (!cfg) return -1;
 	size_t n = common(c, cfg, cap);
 	n += quoted(cfg + n, cap - n, "url", url);
 	n += quoted(cfg + n, cap - n, "output", out);
 	if (post) n += quoted(cfg + n, cap - n, "data-raw", post); /* and no redirect followed with it */
+	if (post && c->post_type) {
+		char t[100];
+		snprintf(t, sizeof t, "Content-Type: %s", c->post_type);
+		n += quoted(cfg + n, cap - n, "header", t);
+	}
+	if (c->resume) n += (size_t)snprintf(cfg + n, cap - n, "fail\ncontinue-at = \"-\"\n");
 	n += (size_t)snprintf(cfg + n, cap - n, "%smax-time = %ld\nspeed-limit = 256\nspeed-time = 60\n%s",
 	                      post ? "" : "location\nmax-redirs = 3\n", max_time, json ? "compressed\n" : "");
 	if (max_size > 0) n += (size_t)snprintf(cfg + n, cap - n, "max-filesize = %lld\n", max_size);

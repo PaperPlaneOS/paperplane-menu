@@ -2524,6 +2524,40 @@ for _name, _err in (("xfer-card-not-ready", "error:no_games"), ("xfer-failed", "
     scene(_name)(_make(_err))
 
 
+# ---- RomM's downloads (src/features/romm_screen.h) ----
+
+@scene("romm")
+def _romm(c):
+    """Settings > Apps > RomM signed in: its row, the server, the systems, a system's games in every state a row has."""
+    few_systems(c)
+    c.connected()
+    c.romm()
+    return (OPEN + c.settings_row("romm") + "snap row\npress A\nwaitlog romm_screen open\nsnap main\npress DOWN\nsnap games-row\n"
+            "press A\nwaitlog list=ok rows=2\nsnap systems\npress A\nwaitlog list=ok rows=5\nsnap games\n" +
+            "press DOWN\n" * 4 + "snap long-name\npress X\nwaitlog page=4\nsnap search\nquit\n")
+
+
+@scene("romm-signin")
+def _romm_signin(c):
+    """Signed out: the form with the server's address and the pairing code."""
+    few_systems(c)
+    c.connected()
+    c.romm(signed_in=False)
+    return (OPEN + c.settings_row("romm") + "press A\nwaitlog romm_screen open\nsnap form\npress A\nsnap keys\nquit\n")
+
+
+@scene("romm-downloads")
+def _romm_downloads(c):
+    """The BIOS files, one queued and the run it starts, then Downloads: the count, the bar, the failed one; the Stop
+    question."""
+    few_systems(c)
+    c.connected()
+    c.romm()
+    return (OPEN + c.settings_row("romm") + "press A\nwaitlog romm_screen open\npress DOWN\npress DOWN\npress A\n"
+            f"waitlog list=ok rows=2\nsnap bios\npress DOWN\npress A\nwaitlines 1 {c.mrun}/done\nwaitlog run=1 reason= done=3\nsnap queued\n"
+            "press B\npress DOWN\nsnap row\npress A\nwaitlog page=6\nsnap progress\npress X\nwaitlog ask=1\nsnap ask\nquit\n")
+
+
 # ---- the scraper (src/features/scraper_screen.h) ----
 
 SCR_LAST = {"state": "done", "done": "5678", "total": "5678", "found": "5500", "today": "1500", "max": "20000"}
@@ -3482,7 +3516,7 @@ def tour(plat, outdir, bindir, jobs, only=None):
 
 # Words drawn as they are in every language (DESIGN.md: names stay untranslated): product and service names, the
 # systems' and the stand-ins' names (games, files, networks, devices), button names.
-KEEP_ENGLISH = {"PaperPlane", "Wi-Fi", "Bluetooth", "Tailscale", "Syncthing", "SSH", "RetroArch", "PortMaster", "PPSSPP",
+KEEP_ENGLISH = {"PaperPlane", "RomM", "Wi-Fi", "Bluetooth", "Tailscale", "Syncthing", "SSH", "RetroArch", "PortMaster", "PPSSPP",
                 "Start", "Select", "Menu", "Power", "Home", "Volume"}
 
 

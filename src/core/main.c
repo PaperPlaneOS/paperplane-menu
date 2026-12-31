@@ -54,6 +54,8 @@
 #include "cheevos.h"
 #include "cheevos_screen.h"
 #include "scraper_screen.h"
+#include "romm.h"
+#include "romm_screen.h"
 #include "update_screen.h"
 #include "version.h"
 #include "wifi_screen.h"
@@ -2693,8 +2695,13 @@ static int gc_quiet(int sleep)
 	if (g_gc.quiet) return 0;
 	if (pp_fsc_close(GC_FILES_MS) != 0) return -1;
 	pp_xsc_stop("card", XSC_STOP_MS);
-	if (sleep) pp_scr_hold(PP_SCR_HOLD_CARD);
-	else pp_scr_end_now();
+	if (sleep) {
+		pp_scr_hold(PP_SCR_HOLD_CARD);
+		pp_romm_hold(PP_SCR_HOLD_CARD);
+	} else {
+		pp_scr_end_now();
+		pp_romm_end_now();
+	}
 	g_gc.quiet = 1;
 	atomic_store(&pp_startup.games_ready, 0);
 	pp_netapps_hold();
@@ -2714,6 +2721,7 @@ static void gc_loud(void)
 	g_gc.quiet = 0;
 	atomic_store(&pp_startup.games_ready, 1);
 	pp_scr_release(PP_SCR_HOLD_CARD);
+	pp_romm_release(PP_SCR_HOLD_CARD);
 	pp_netapps_release();
 	pp_netapps_card_follow();
 }
@@ -2745,6 +2753,7 @@ static int gc_take(void)
 	if (d.news.change == GC_C_CARD) {
 		g_gc.changes++;
 		pp_scr_end_now(); /* one held through a sleep */
+		pp_romm_end_now();
 	}
 	if (d.news.change != GC_C_NONE) {
 		pp_ui_card_changed(d.news.change == GC_C_CARD, &d.roms);
@@ -2765,7 +2774,7 @@ static int rename_tick(void)
 {
 	static uint64_t home_ms;
 	const uint64_t now = pp_now_ms();
-	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active()) {
+	if (!atomic_load(&pp_startup.rename_due) || !pp_ui_at_home() || g_idle.saver || pp_fsc_busy() || pp_xsc_active() || pp_usc_busy() || pp_scr_active() || pp_romm_active()) {
 		home_ms = 0;
 		return 0;
 	}
@@ -2833,7 +2842,7 @@ static int gc_tick(void)
 	gc_notice(n);
 	dirty |= n != GC_N_NONE;
 	/* What the menu's own tools wrote goes on the card at their end, as after a game. */
-	const int writing = pp_fsc_writing() || pp_xsc_active() || pp_scr_active();
+	const int writing = pp_fsc_writing() || pp_xsc_active() || pp_scr_active() || pp_romm_active();
 	if (g_gc.written && !writing && pp_gc_in_use()) pp_worker_sync_games();
 	g_gc.written = writing;
 	if (!g_gc.look) return (g_gc.want >= 0 ? gc_switch() : rename_tick()) || dirty;
@@ -3629,6 +3638,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_uisound_release("game", 0);
 	pp_netapps_hold(); /* Tailscale and Syncthing still for the whole game (netapps.h) */
 	pp_scr_hold(PP_SCR_HOLD_GAME); /* the scraper too (scraper.h) */
+	pp_romm_hold(PP_SCR_HOLD_GAME); /* and RomM's downloads (romm.h) */
 	uint64_t t_launch = pp_now_ms();
 	pid_t pid;
 	g_game_t_launch = t_launch;
@@ -3965,6 +3975,7 @@ static void run_game(const struct pp_launch_req *req)
 	if (!next) pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
 	if (!gc_after_game()) pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	pp_scr_release(PP_SCR_HOLD_GAME);
+	pp_romm_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
 	else if (port) pp_worker_port_log(req->rom);
@@ -4054,6 +4065,7 @@ static void finish(const char *request)
 	 * stops and its partial file goes, well inside PaperPlane's 2 s. */
 	pp_xsc_stop("exit", XSC_STOP_MS);
 	pp_scr_end(); /* a scraper run ends keeping its job: Resume next time (scraper.h) */
+	pp_romm_end();
 	pp_chv_end();
 	pp_usc_stop("exit");
 	pp_fsc_abort(1000);
@@ -4480,6 +4492,7 @@ static enum sleep_result suspend_once(const char *why, uint64_t *took_ms)
 static enum sleep_result suspend_cycle(const char *why, uint64_t *took_ms)
 {
 	pp_scr_hold(PP_SCR_HOLD_SLEEP); /* the scraper still across the sleep, before Wi-Fi goes (scraper.h) */
+	pp_romm_hold(PP_SCR_HOLD_SLEEP);
 	enum sleep_result r = suspend_once(why, took_ms);
 	while (pp_cap.sleep_on_charger && r == SLEEP_ALARM && (g_woke.plugged = plug_read(&g_woke.status)) == 1) {
 		woke_log();
@@ -4487,6 +4500,7 @@ static enum sleep_result suspend_cycle(const char *why, uint64_t *took_ms)
 		r = suspend_once(why, took_ms);
 	}
 	pp_scr_release(PP_SCR_HOLD_SLEEP);
+	pp_romm_release(PP_SCR_HOLD_SLEEP);
 	return r;
 }
 
@@ -5706,6 +5720,7 @@ static int take_battery(void)
 	g_bat = b;
 	pp_ui_set_battery(&b);
 	pp_scr_battery(b.valid, b.percent, pp_battery_plugged(&b)); /* a scraper run waits below its level (scraper.h) */
+	pp_romm_battery(b.valid, b.percent, pp_battery_plugged(&b));
 	return 1;
 }
 
@@ -5729,12 +5744,12 @@ static int saver_ok(void) { return g_set.screensaver_s && pp_ui_calm() && pp_sav
 
 static int g_scr_awake;
 
-/* The idle sleep waits: the charger rule, or a scraper run (scraper.h pp_scr_awake). */
+/* The idle sleep waits: the charger rule, or a scraper run (scraper.h pp_scr_awake) or downloads. */
 static int sleep_held(void) { return (pp_battery_plugged(&g_bat) && charger_keeps_awake("idle")) || g_scr_awake; }
 
 static void idle_tick(void)
 {
-	const int awake = pp_scr_awake();
+	const int scraping = pp_scr_awake(), awake = scraping || pp_romm_awake();
 	if (g_scr_awake && !awake) pp_idle_sleep_restart(&g_idle, idle_now()); /* Sleep delay from now, not a sleep at once */
 	g_scr_awake = awake;
 	const int held = sleep_held();
@@ -5791,7 +5806,9 @@ static int next_timeout(uint64_t now)
 	if (nsc >= 0 && now + (uint64_t)nsc < next) next = now + (uint64_t)nsc;
 	int ssc = g_idle.screen_off ? -1 : pp_ssc_timeout(now); /* the Scraper screen: the run's state while shown */
 	if (ssc >= 0 && now + (uint64_t)ssc < next) next = now + (uint64_t)ssc;
-	if (pp_scr_active() && now + PP_SCR_BACK_MS < next) next = now + PP_SCR_BACK_MS; /* a run's count, its end */
+	int rsc = g_idle.screen_off ? -1 : pp_rsc_timeout(now); /* the RomM screen, the same */
+	if (rsc >= 0 && now + (uint64_t)rsc < next) next = now + (uint64_t)rsc;
+	if ((pp_scr_active() || pp_romm_active()) && now + PP_SCR_BACK_MS < next) next = now + PP_SCR_BACK_MS; /* a run's count, its end */
 	int csc = pp_csc_timeout(now); /* the RetroAchievements screen: a login's end */
 	if (csc >= 0 && now + (uint64_t)csc < next) next = now + (uint64_t)csc;
 	int chv = pp_chv_timeout(now); /* pp-raproxy's end, a later try for the unlocks left (cheevos.h) */
@@ -6188,6 +6205,8 @@ int main(void)
 		if (!g_idle.screen_off && pp_nsc_poll(pp_now_ms())) dirty = 1;
 		if (!g_idle.screen_off && pp_ssc_poll(pp_now_ms())) dirty = 1;
 		if (pp_ssc_background(pp_now_ms(), g_idle.screen_off) && !g_idle.screen_off) dirty = 1; /* a scraper run (scraper.h) */
+		if (!g_idle.screen_off && pp_rsc_poll(pp_now_ms())) dirty = 1;
+		if (pp_rsc_background(pp_now_ms(), g_idle.screen_off) && !g_idle.screen_off) dirty = 1; /* downloads (romm.h) */
 		if (pp_csc_poll(pp_now_ms()) && !g_idle.screen_off) dirty = 1;
 		if (g_settings_loaded && atomic_load(&pp_startup.systems_ready) && pp_wifi_available()) {
 			struct pp_wifi_summary w;

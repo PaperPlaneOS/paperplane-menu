@@ -104,7 +104,7 @@ class TestFolder(unittest.TestCase):
         self.assertEqual(s["logo"], "off")
         # The theme converter beside the menu (community themes are built on the device), the scraper and RetroAchievements' helper.
         self.assertEqual(s["files"][:7], ["pp-menu", "pp-media", "retroarch", "retroarch-defaults.cfg", "bin/ppthemec",
-                                          "bin/pp-scrape", "bin/pp-raproxy"])
+                                          "bin/pp-scrape", "bin/pp-raproxy", "bin/pp-romm"])
         self.assertEqual(s["files"][7:7 + len(CORES)], ["cores/" + c for c in CORES])
         rest = s["files"][7 + len(CORES):]
         # RetroArch's assets, then the built-in themes' folders with their packs and licences, the converter's layout strings
@@ -192,7 +192,7 @@ class TestFolder(unittest.TestCase):
             with open(os.path.join(ROOT, "out", "h700-retroarch", "retroarch"), "rb") as ra:
                 self.assertEqual(z.read("retroarch"), ra.read())
             for name in s["files"]:
-                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy", "retroarch", "ppsspp-standalone/PPSSPPSDL") else 0o644
+                mode = 0o755 if name in ("pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy", "bin/pp-romm", "retroarch", "ppsspp-standalone/PPSSPPSDL") else 0o644
                 self.assertEqual((z.getinfo(name).external_attr >> 16) & 0o777, mode, name)
 
     def test_its_elfs_link_against_paperplanes_libraries_and_mesa(self):
@@ -203,7 +203,7 @@ class TestFolder(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tests", "check_frontend.py"), "--package", FOLDER],
                            capture_output=True, text=True, env=dict(os.environ, PAPERPLANE_BASE=BASE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        # pp-menu, pp-media, bin/ppthemec, bin/pp-scrape and bin/pp-raproxy static; RetroArch, the cores, standalone PPSSPP's program
+        # pp-menu, pp-media, bin/ppthemec, bin/pp-scrape, bin/pp-raproxy and bin/pp-romm static; RetroArch, the cores, standalone PPSSPP's program
         # dynamic.
         self.assertIn("34 ELF (29 dynamic)", r.stdout)
 
@@ -349,7 +349,7 @@ class TestFolder(unittest.TestCase):
             home = os.path.join(stage, spec["root_path"].lstrip("/"))
             elfs = {rel: elf_deps.parse_file(os.path.join(home, rel)) for rel in spec["files"]}
             elfs = {rel: info for rel, info in elfs.items() if info is not None}
-            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy", "retroarch", "ppsspp-standalone/PPSSPPSDL"} |
+            self.assertEqual(set(elfs), {"pp-menu", "pp-media", "bin/ppthemec", "bin/pp-scrape", "bin/pp-raproxy", "bin/pp-romm", "retroarch", "ppsspp-standalone/PPSSPPSDL"} |
                              {"cores/" + c for c in CORES})
             self.assertEqual(os.stat(os.path.join(home, "ppsspp-standalone", "PPSSPPSDL")).st_mode & 0o777, 0o755)
             # RetroArch's preset folder for its PPSSPP core and standalone PPSSPP's: two folders, as named, on any host.

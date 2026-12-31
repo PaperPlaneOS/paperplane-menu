@@ -952,7 +952,7 @@ int pp_fsc_key(enum pp_btn b, int repeating, uint64_t now)
 /* ---- drawing ---- */
 
 /* 512 B, 1.5 KB, 12.3 MB, 123 MB, 1.2 GB: units of 1024. */
-static void fmt_size(uint64_t n, char *out, size_t len)
+void pp_fsc_size(uint64_t n, char *out, size_t len)
 {
 	static const char *const unit[] = { "KB", "MB", "GB", "TB" };
 	if (n < 1024) { snprintf(out, len, "%u B", (unsigned)n); return; }
@@ -1055,7 +1055,7 @@ static void draw_rows(void)
 		tag[0] = 0;
 		if (join(s.cwd, name, rel, sizeof rel) == 0 && pp_fo_protection(rel) != FO_FREE && !pp_fo_within(s.cwd, "PaperPlane"))
 			snprintf(tag, sizeof tag, "%s", T("Protected"));
-		else if (e->kind == FO_KIND_FILE) fmt_size(e->size, tag, sizeof tag);
+		else if (e->kind == FO_KIND_FILE) pp_fsc_size(e->size, tag, sizeof tag);
 		else if (e->kind == FO_KIND_OTHER) snprintf(tag, sizeof tag, "%s", T("Link"));
 		pp_text(&pp_font_body, pp_screen.w - TEXT_X - LAY.scroll_room - (int)pp_text_cols(tag) * CW, ty, tag, dim);
 	}
@@ -1293,8 +1293,8 @@ static void draw_progress(void)
 	if (copy) {
 		done = atomic_load(&g_prog.bytes_done);
 		total = atomic_load(&g_prog.bytes_total);
-		fmt_size(done, a, sizeof a);
-		fmt_size(total, b, sizeof b);
+		pp_fsc_size(done, a, sizeof a);
+		pp_fsc_size(total, b, sizeof b);
 		if (total) snprintf(line, sizeof line, T("%s of %s"), a, b);
 		else snprintf(line, sizeof line, "%s", T("Checking free space..."));
 	} else {
@@ -1365,7 +1365,7 @@ static void draw_info(void)
 	if (s.info.kind == FO_KIND_DIR) {
 		unsigned long long bytes = atomic_load(&g_tally.bytes);
 		unsigned files = atomic_load(&g_tally.files), dirs = atomic_load(&g_tally.dirs), other = atomic_load(&g_tally.other);
-		fmt_size(bytes, a, sizeof a);
+		pp_fsc_size(bytes, a, sizeof a);
 		fmt_count(bytes, b, sizeof b);
 		int counting = !s.info_done;
 		if (s.info_done && s.info_count_err != FO_OK) {
@@ -1394,7 +1394,7 @@ static void draw_info(void)
 		}
 		info_row(y, pp_tr(g_info_label[IL_CONTAINS]), v, ROLE.text);
 	} else {
-		fmt_size(s.info.size, a, sizeof a);
+		pp_fsc_size(s.info.size, a, sizeof a);
 		fmt_count(s.info.size, b, sizeof b);
 		if (s.info.size < 1024) snprintf(v, sizeof v, "%s", a);
 		else snprintf(v, sizeof v, T("%s (%s bytes)"), a, b);
@@ -1426,7 +1426,7 @@ void pp_fsc_draw(void)
 	/* Where: GAMES and the folder, and the free space on the right. */
 	free_text[0] = 0;
 	if (s.have_space) {
-		fmt_size(s.avail, size, sizeof size);
+		pp_fsc_size(s.avail, size, sizeof size);
 		snprintf(free_text, sizeof free_text, T("%s free"), size);
 	}
 	int free_cols = (int)pp_text_cols(free_text);

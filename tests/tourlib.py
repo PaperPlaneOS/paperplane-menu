@@ -254,6 +254,26 @@ exit 64
 """
 
 
+# pp-romm (src/romm/pp_romm.c) as the RomM screen sees it: "list WHAT" from the files the scene wrote, "start" with a state.
+FAKE_ROMM = r"""#!/bin/sh
+R=$PP_ROMM_RUN
+mkdir -p "$R"
+case "$1" in
+  list)
+    cp "$FAKE_ROMM_DIR/$2" "$R/list.tsv"
+    n=$(wc -l <"$R/list.tsv")
+    printf 'rows=%d\ntotal=%d\nresult=ok\n' "$n" "$n" >"$R/list.t" && mv "$R/list.t" "$R/list"
+    exit 0 ;;
+  start)
+    trap 'printf "state=stopped\n" >"$R/state"; exit 0' TERM USR1
+    cp "$FAKE_ROMM_DIR/state" "$R/state.t" && mv "$R/state.t" "$R/state"
+    echo started >>"$R/done"
+    while :; do sleep 0.02; done ;;
+esac
+exit 64
+"""
+
+
 def png_bytes(w, h, rgba):
     """A one-colour RGBA PNG."""
     raw = b"".join(b"\0" + bytes(rgba) * w for _ in range(h))
@@ -325,6 +345,7 @@ class Card:
         self.wifi_on = self.time_on = self.xfer_on = self.net_on = self.ssh_on = self.update_on = self.bt_on = False
         self.update_curl = False
         self.scraper_on = False
+        self.romm_on = False
         self.cheevos_on = False
         self.card_on = False  # a card in the second slot that can hold games
 
@@ -497,6 +518,29 @@ class Card:
         self.env.update(PP_SCRAPE=os.path.join(self.tmp, "pp-scrape"), PP_SCRAPE_RUN=self.srun,
                         FAKE_SCR_STATE=os.path.join(self.tmp, "scr-state"), FAKE_SCR_END=os.path.join(self.tmp, "scr-end"))
 
+    def romm(self, signed_in=True):
+        """RomM's downloads on the image (after wifi(): Settings > Apps > RomM): a stand-in pp-romm (FAKE_ROMM) with two
+        systems, a system's games in every state a row has, two BIOS files and a run under way."""
+        self.romm_on = self.wifi_on
+        self.mrun = os.path.join(self.tmp, "ppromm-run")
+        d = os.path.join(self.tmp, "romm-lists")
+        os.makedirs(self.mrun, exist_ok=True)
+        script_file(os.path.join(self.tmp, "pp-romm"), FAKE_ROMM)
+        # id, have (romm.h enum pp_romm_have), size, system, file, check, title
+        lists = {"systems": [(1, 0, 5, "GBA", "", "", "Game Boy Advance"), (2, 0, 1, "PS", "", "", "PlayStation")],
+                 "games": [(1, 1, 8 << 20, "GBA", "Golden Sun (USA).gba", "", "Golden Sun"),
+                           (2, 0, 8 << 20, "GBA", "Metroid Fusion (USA).gba", "", "Metroid Fusion"),
+                           (3, 2, 4 << 20, "GBA", "Odd.7z", "", "Odd"), (4, 4, 4 << 20, "GBA", "Same Name.gba", "", "Same Name"),
+                           (5, 0, 16 << 20, "GBA", "Long.gba", "", "The Quite Long Name of a Game, " * 4)],
+                 "bios": [(5, 1, 16384, "GBA", "gba_bios.bin", "", "gba_bios.bin"), (6, 0, 256, "GB", "gb_bios.bin", "", "gb_bios.bin")]}
+        for name, rows in lists.items():
+            write(os.path.join(d, name), "".join("\t".join(map(str, r)) + "\n" for r in rows))
+        write(os.path.join(d, "state"), "state=running\nsystem=GBA\nname=Metroid Fusion (USA).gba\ndone=3\ntotal=12\nfailed=1\n"
+              "size=8388608\nbytes=3145728\n")
+        if signed_in:
+            write(os.path.join(self.games, "PaperPlane", "accounts", "romm.txt"), "url=http://romm.local:8080\ntoken=t\n")
+        self.env.update(PP_ROMM=os.path.join(self.tmp, "pp-romm"), PP_ROMM_RUN=self.mrun, FAKE_ROMM_DIR=d)
+
     def cheevos(self, mode=None):
         """RetroAchievements on the image (after wifi(): Settings > Apps > RetroAchievements): a stand-in pp-raproxy
         (FAKE_RAPROXY); mode: logged in as "Tester" with it (offline, hardcore or plain)."""
@@ -560,6 +604,7 @@ class Card:
             t.append(("network", ["wifi"] + (["bt"] if self.bt_on else []) + (["ssh"] if self.ssh_on else []) + (["tailscale", "syncthing"] if self.net_on else [])))
         t.append(("hotkeys", HOTKEY_ROWS))
         t.append(("apps", ["files"] + (["xfer"] if self.xfer_on else []) + (["scraper"] if self.scraper_on else []) +
+                          (["romm"] if self.romm_on else []) +
                          (["retroachievements"] if self.cheevos_on else []) +
                   ["ra_menu", "ra_reset", "input_test"]))
         return t

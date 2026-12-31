@@ -157,7 +157,7 @@
    "argv": [
     "sh",
     "-c",
-    "make host media-host scrape-host raproxy-host out/host/pp-scrape-nokey && make unit && make lang"
+    "make host media-host scrape-host raproxy-host romm-host out/host/pp-scrape-nokey && make unit && make lang"
    ],
    "tier": "fast",
    "limit": 600
@@ -510,6 +510,21 @@
     "python3",
     "-I",
     "tests/test_raproxy.py"
+   ],
+   "env": {
+    "PAPERPLANE_BASE": "{base}"
+   },
+   "tier": "fast",
+   "unittest": true,
+   "layer": "behaviour",
+   "limit": 300
+  },
+  {
+   "name": "test_romm",
+   "argv": [
+    "python3",
+    "-I",
+    "tests/test_romm.py"
    ],
    "env": {
     "PAPERPLANE_BASE": "{base}"

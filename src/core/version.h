@@ -6,7 +6,7 @@
  * from the built file and refuses programs built from different trees. The program shows, logs and reports only the
  * part after the prefix (PP_VERSION_TEXT). Included by one file of each program: pp-menu's main.c, pp-media's
  * pp_media.c, ppthemec's main.c, pp-scrape's pp_scrape.c,
- * pp-raproxy's pp_raproxy.c. */
+ * pp-raproxy's pp_raproxy.c, pp-romm's pp_romm.c. */
 #ifndef PP_VERSION_H
 #define PP_VERSION_H
 
