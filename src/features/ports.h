@@ -109,8 +109,13 @@ void pp_ports_pm_size_log(pid_t group, const char *why);
 pid_t pp_ports_spawn(const char *script, char **env);
 /* A program that is no port but runs as one (PICO-8: pico8.h): argv in dir, argv[0] its path or one relative to dir, with
  * env (pp_ports_environment's) and that hint, its own process group (the pid), stdin /dev/null, its output in
- * PaperPlane/logs/<log>. None of PortMaster's files, and the TV not hidden from /sys. */
-pid_t pp_ports_spawn_program(const char *dir, char *const argv[], char **env, const char *log);
+ * PaperPlane/logs/<log>. None of PortMaster's files, and the TV not hidden from /sys.
+ * sh: the program that is /bin/sh for it and what it starts, for a program whose system() must find the PATH's commands
+ * before BusyBox's own (BusyBox's sh runs its own whatever the PATH says). Bound over /bin/sh in a mount namespace of
+ * its own, as the TV is hidden from a port, so nothing else sees it. A step that fails: it starts with the device's
+ * /bin/sh, and the log says which (program_sh ok=0 step= err=). NULL: the device's.
+ * PP_FAKE_OWN_SH (host tests, which bind nothing): the step that fails, none when empty. */
+pid_t pp_ports_spawn_program(const char *dir, char *const argv[], char **env, const char *log, const char *sh);
 
 /* After the port's bash has ended (main.c, before the menu takes the display back): the port's whole group gone
  * first, on every device with Ports (a game can still hold the DRM card just after its script's SIGTERM end;
@@ -135,9 +140,10 @@ void pp_portmaster_check(void);
 /* python3 running pm-install.py for Roms/ports, in its own process group, its output in
  * PaperPlane/logs/portmaster-install.txt. The pid, or -1. */
 pid_t pp_portmaster_install_start(void);
-/* What it runs on, for another installer (pico8.h): the image's Python, and script run by it with arg in
+/* What it runs on, for PICO-8 too (pico8.h): the image's Python, its bash, and script run by that Python with arg in
  * its own process group, its output in PaperPlane/logs/<log>. The pid, or -1. */
 const char *pp_ports_python(void);
+const char *pp_ports_bash(void);
 pid_t pp_ports_installer_start(const char *script, const char *arg, const char *log);
 /* The banner for the installer's exit (pm-install.py's codes; -1: it could not start), in the language in force. */
 const char *pp_portmaster_install_text(int rc);

@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -22,6 +23,11 @@
 static atomic_int g_offered; /* as last looked (pp_pico8_check), as pp_pico8_installed (systems.h) */
 
 static const char *installer(void) { return pp_env("PP_PICO8_INSTALLER", "/frontend/paperplane/pico8-install.py"); }
+/* PICO-8's wget (frontend/shared/overlay/frontend/paperplane/pico8-bin) and the curl it runs; its folder is first on
+ * PICO-8's PATH alone: the ports' scripts keep an image without wget. */
+#define PICO8_BIN "/frontend/paperplane/pico8-bin"
+static const char *wget(void) { return pp_env("PP_PICO8_WGET", PICO8_BIN "/wget"); }
+static const char *curl(void) { return pp_env("PP_PICO8_CURL", "/usr/bin/curl"); }
 static void folder(char *out, size_t len) { snprintf(out, len, "%s/Roms/pico8", pp_games_root()); }
 
 static int installed(void)
@@ -103,5 +109,18 @@ pid_t pp_pico8_spawn(const char *rom, char **env)
 	const int splore = pp_pico8_is_splore(rom);
 	char *argv[] = { (char *)"./" PROGRAM, (char *)"-home", home, (char *)"-root_path", dir, (char *)"-desktop", shots,
 	                 (char *)(splore ? "-splore" : "-run"), splore ? NULL : (char *)rom, NULL };
-	return pp_ports_spawn_program(dir, argv, env, "pico8.txt");
+	/* its downloads by curl (pico8.h): both parts or neither, as bash without that wget on its PATH finds none */
+	size_t n = 0;
+	while (env[n]) n++;
+	char **own = calloc(n + 1, sizeof *own);
+	const char *sh = own && access(wget(), X_OK) == 0 && access(curl(), X_OK) == 0 && access(pp_ports_bash(), X_OK) == 0
+	                 ? pp_ports_bash() : NULL;
+	if (sh) {
+		for (size_t i = 0; i < n; i++)
+			own[i] = strncmp(env[i], "PATH=", 5) ? env[i] : (char *)"PATH=" PICO8_BIN ":/usr/bin:/bin:/usr/sbin:/sbin";
+		env = own;
+	} else pp_log_event("pico8_wget", "own=0");
+	pid_t pid = pp_ports_spawn_program(dir, argv, env, "pico8.txt", sh);
+	free(own);
+	return pid;
 }

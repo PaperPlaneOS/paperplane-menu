@@ -7,13 +7,17 @@ what it has none of (Recent games, Switch game, states).
   PP_MENU_BIN=out/host-h700/pp-menu-host python3 -I tests/test_pico8.py
 """
 import contextlib
+import http.server
 import importlib.util
 import io
 import os
 import re
 import shutil
+import ssl
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from unittest import mock
@@ -28,6 +32,8 @@ import test_ports as tp  # noqa: E402
 
 THEMES = os.environ.get("PP_THEMES_DIR", os.path.join(ROOT, "out", "theme"))  # scripts/build_theme.py
 INSTALLER = os.path.join(ROOT, "frontend", "shared", "overlay", "frontend", "paperplane", "pico8-install.py")
+WGET = os.path.join(os.path.dirname(INSTALLER), "pico8-bin", "wget")
+BASH, CURL = shutil.which("bash"), "/usr/bin/curl"
 ZIP = "pico-8_0.2.7_raspi.zip"
 ARM64 = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00\xb7\x00" + bytes(44)
 ARM32 = b"\x7fELF\x01\x01\x01" + bytes(9) + b"\x03\x00\x28\x00" + bytes(44)
@@ -158,6 +164,130 @@ class TestInstaller(unittest.TestCase):
         self.assertEqual(read(os.path.join(self.dir, "Splore.p8")), "mine")
 
 
+class Site(http.server.BaseHTTPRequestHandler):
+    """A stand-in for the BBS. /cart: a cart; /moved: a redirect to it, or for a POST to /post; /none: 404 with a page."""
+    CART = b"\x89PNG cart" * 500
+
+    def answer(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.server.seen.append((self.command, self.path, body, self.headers.get("User-Agent")))
+        if self.path == "/moved":
+            self.send_response(301)
+            self.send_header("Location", "/cart" if self.command == "GET" else "/post")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = b"not here" if self.path == "/none" else self.CART
+        self.send_response(404 if self.path == "/none" else 200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = answer
+
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(BASH and os.access(CURL, os.X_OK), "bash and /usr/bin/curl")
+class TestWget(unittest.TestCase):
+    """pico8-bin/wget, as PICO-8 runs it: its own two commands by bash's -c, as system() does with bash as /bin/sh."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="pp-p8wget-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.out = os.path.join(self.tmp, "a cart.p8.png")
+
+    def site(self, cert=None):
+        """A server on this computer, with cert (its certificate and key in one file) over https. Its address."""
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        server.seen = []
+        server.handle_error = lambda *a: None  # a client that turns the certificate down
+        if cert:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert)
+            server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.seen = server.seen
+        return "%s://127.0.0.1:%d" % ("https" if cert else "http", server.server_address[1])
+
+    def sh(self, command, **env):
+        e = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+        e.update(env, PATH=os.path.dirname(WGET) + ":/usr/bin:/bin", HOME=self.tmp)
+        return subprocess.run([BASH, "-c", command], capture_output=True, text=True, env=e,
+                              timeout=60)  # hang guard: a download that never ends
+
+    def get(self, url, post=None, **env):
+        return self.sh(f'wget "{url}" -q -O "{self.out}"' + (f" --post-file={post}" if post else ""), **env)
+
+    def saved(self):
+        with open(self.out, "rb") as fh:
+            return fh.read()
+
+    def test_it_can_be_run(self):
+        self.assertTrue(os.access(WGET, os.X_OK))
+
+    def test_a_download(self):
+        url = self.site() + "/cart?nfo=1&lid=a[1]{b,c}"  # brackets as they are, never curl's lists
+        r = self.get(url)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.saved(), Site.CART)
+        self.assertEqual(self.seen, [("GET", "/cart?nfo=1&lid=a[1]{b,c}", b"", "Wget")])
+
+    def test_a_redirect(self):
+        self.assertEqual(self.get(self.site() + "/moved").returncode, 0)
+        self.assertEqual(self.saved(), Site.CART)
+
+    def test_a_post_stays_one_after_a_redirect(self):
+        body = os.path.join(self.tmp, "body")
+        write(body, "a=1\nb=2\n")
+        self.assertEqual(self.get(self.site() + "/moved", post=body).returncode, 0)
+        self.assertEqual([s[:3] for s in self.seen], [("POST", "/moved", b"a=1\nb=2\n"), ("POST", "/post", b"a=1\nb=2\n")])
+
+    def test_a_failure_is_one_and_leaves_no_file(self):
+        """An error page is never taken for a cart; nothing listening; a .curlrc in HOME is not read."""
+        write(os.path.join(self.tmp, ".curlrc"), "no-fail\n")
+        site = self.site()
+        for url in (site + "/none", "http://127.0.0.1:1/cart", "file://" + WGET):
+            with self.subTest(url=url):
+                r = self.get(url)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("curl: ", r.stderr)  # PaperPlane/logs/pico8.txt says why
+                self.assertFalse(os.path.exists(self.out))
+
+    def test_what_it_does_not_know_is_an_error(self):
+        url = self.site() + "/cart"
+        for args in (f"-c '{url}' -O '{self.out}'", f"'{url}' '{url}' -O '{self.out}'", f"'{url}'", f"'{url}' -O", "-q"):
+            with self.subTest(args=args):
+                self.assertEqual(self.sh("wget " + args).returncode, 1)
+        self.assertEqual(self.seen, [])
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl")
+    def test_the_bbss_certificate(self):
+        """https with a P-384 key, which BusyBox's wget cannot read ("could not connect to bbs"), and P-256; one that
+        nobody vouches for is turned down."""
+        for curve in ("secp384r1", "prime256v1"):
+            with self.subTest(curve=curve):
+                key, crt, both = (os.path.join(self.tmp, curve + e) for e in (".key", ".crt", ".pem"))
+                conf = os.path.join(self.tmp, "openssl.cnf")
+                write(conf, "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=127.0.0.1\n"
+                            "[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n")
+                for argv in (["ecparam", "-name", curve, "-genkey", "-noout", "-out", key],
+                             ["req", "-x509", "-new", "-key", key, "-sha256", "-days", "2", "-config", conf, "-out", crt]):
+                    subprocess.run(["openssl"] + argv, check=True, capture_output=True)
+                write(both, read(crt) + read(key))
+                url = self.site(both) + "/cart"
+                r = self.get(url)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertFalse(os.path.exists(self.out))
+                r = self.get(url, CURL_CA_BUNDLE=crt)
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+                self.assertEqual(self.saved(), Site.CART)
+                os.remove(self.out)
+
+
 class Pico8(tp.Ports):
     def setUp(self):
         super().setUp()
@@ -166,7 +296,8 @@ class Pico8(tp.Ports):
 
     def env(self, extra=None):
         e = {"PP_PORTS_PYTHON": sys.executable, "PP_PICO8_INSTALLER": INSTALLER,
-             "PP_FAKE_GAME_UP": os.path.join(self.run_dir, "ra-up")}
+             "PP_FAKE_GAME_UP": os.path.join(self.run_dir, "ra-up"),
+             "PP_PICO8_WGET": WGET, "PP_PICO8_CURL": "/bin/sh", "PP_PORTS_BASH": "/bin/sh"}  # looked for, never run
         e.update(extra or {})
         return super().env(e)
 
@@ -315,6 +446,37 @@ class TestPlaying(Pico8):
         self.assertTrue([e for e in env if e.startswith("LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/ports")])
         self.assertTrue(read(os.path.join(self.games, "PaperPlane", "logs", "pico8.txt")).startswith("playing\n"))
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
+
+    def test_its_downloads_are_curls(self):
+        """bash as its /bin/sh and pico8-bin first on its PATH (pico8.h), for a cart and Splore; the rest of the ports'
+        environment stays, and a test boot's log says so."""
+        self.program()
+        for entry in (self.SECOND, self.FIRST):
+            with self.subTest(splore=entry == self.FIRST):
+                out = self.ok(entry + self.QUIT, env={"pp_testlog": "1"})
+                self.assertIn("program_sh ok=1 sh=/bin/sh\n", out)
+                env = self.got("env").splitlines()
+                self.assertIn("PATH=/frontend/paperplane/pico8-bin:/usr/bin:/bin:/usr/sbin:/sbin", env)
+                self.assertIn("HOME=" + os.path.join(self.games, "Saves", "ports"), env)
+
+    def test_an_image_without_its_wget_curl_or_bash(self):
+        """PICO-8 as before, with the device's /bin/sh and the ports' PATH: never bash with no wget to find."""
+        self.program()
+        for name in ("PP_PICO8_WGET", "PP_PICO8_CURL", "PP_PORTS_BASH"):
+            with self.subTest(missing=name):
+                out = self.ok(self.SECOND + self.QUIT, env={name: "/no/such", "pp_testlog": "1"})
+                self.assertIn("pico8_wget own=0\n", out)
+                self.assertNotIn("program_sh", out)
+                self.assertIn("PATH=/frontend/paperplane/ports-bin:/usr/bin:/bin:/usr/sbin:/sbin", self.got("env").splitlines())
+
+    def test_a_shell_that_cannot_be_put_in_place(self):
+        """The log names the step, and the game starts all the same."""
+        self.program()
+        for step in ("unshare", "private", "sh"):
+            with self.subTest(step=step):
+                out = self.ok(self.SECOND + self.QUIT, env={"PP_FAKE_OWN_SH": step})
+                self.assertRegex(out, r"program_sh ok=0 step=%s err=\d+\n" % step)
+                self.assertIn("game_exit rc=0", out)
 
     def test_splore_is_first_and_opens_splore(self):
         self.program()

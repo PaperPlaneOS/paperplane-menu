@@ -169,7 +169,8 @@ class TestFolder(unittest.TestCase):
         self.assertIn("pp-media", s["licence"])
         self.assertEqual(sorted(tree_hashes(os.path.join(FOLDER, "overlay"))),
                          ["etc/asound.conf"] + sorted("frontend/paperplane/autoconfig/" + p for p in AUTOCONFIG) +
-                         ["frontend/paperplane/pico8-install.py", "frontend/paperplane/pm-install.py", "frontend/paperplane/ports-bin/ln",
+                         ["frontend/paperplane/pico8-bin/wget", "frontend/paperplane/pico8-install.py",
+                          "frontend/paperplane/pm-install.py", "frontend/paperplane/ports-bin/ln",
                           "frontend/paperplane/retroarch-ports.cfg",
                           "frontend/paperplane/retroarch-protected.cfg",
                           "frontend/paperplane/retroarch.cfg", "frontend/paperplane/run-ppsspp.sh",
@@ -177,6 +178,7 @@ class TestFolder(unittest.TestCase):
         overlay = tree_hashes(os.path.join(FOLDER, "overlay"))
         self.assertEqual(overlay["frontend/paperplane/run-ppsspp.sh"][1], 0o755)  # the launcher (psp_sa.h)
         self.assertEqual(overlay["frontend/paperplane/ports-bin/ln"][1], 0o755)  # first on a port's PATH (ports.c)
+        self.assertEqual(overlay["frontend/paperplane/pico8-bin/wget"][1], 0o755)  # first on PICO-8's PATH (pico8.c)
         # Ports (src/features/ports.h): PaperPlane stages PortMaster's userland; the Ports folder is on GAMES, last of Roms.
         self.assertIs(s["ports"], True)
         self.assertEqual(dirs[dirs.index("Roms/pico8") + 1], "Roms/ports")

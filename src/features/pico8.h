@@ -8,8 +8,12 @@
  * Splore, PICO-8's browser of carts.
  *
  * It runs as a port does (ports.h pp_ports_spawn_program: its own process group, SDL's output, sound and controllers),
- * with its settings, saves and downloads in Saves/pico8/pico-8 and its output in PaperPlane/logs/pico8.txt. Splore
- * downloads with wget: /bin/sh is BusyBox, whose own wget needs no file on the PATH.
+ * with its settings, saves and downloads in Saves/pico8/pico-8 and its output in PaperPlane/logs/pico8.txt.
+ *
+ * Splore downloads with system("wget ..."). /bin/sh is BusyBox, which runs its own wget, and that one cannot read the
+ * certificate the BBS has (a P-384 key): "could not connect to bbs" at every cart. So PICO-8 has bash as its /bin/sh
+ * (ports.h pp_ports_spawn_program) and a PATH that starts with pico8-bin, whose wget is the image's curl. An image
+ * without bash, curl or that wget: BusyBox's, as before.
  *
  * It has no states: no resume, no Recent games, no Switch game. Quit game's hotkey is the menu's (main.c p8_quit_event):
  * SIGTERM, which SDL gives PICO-8 as a closed window, then SIGKILL. */

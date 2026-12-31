@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PaperPlane (every chip): wget for PICO-8, first on its PATH alone (src/features/pico8.c), by the image's curl.
+#
+# PICO-8 downloads with system(): wget "URL" -q -O "FILE", and --post-file=FILE where it sends one. BusyBox's own wget
+# cannot read a certificate with a P-384 key ("not RSA or ECDSA cert"), as the BBS has since 2026-12-31: Splore's lists,
+# over http, came and every cart, over https, was "could not connect to bbs". curl reads them, and checks them too.
+#
+# Only what PICO-8 passes is known here; any other option is an error, never a download done some other way. The file
+# is curl's to write: none is made for an answer that is an error (404), as with BusyBox's.
+url= out= post=
+while [ $# -gt 0 ]; do
+    case $1 in
+    -q) ;;
+    -O)
+        [ $# -gt 1 ] || { echo "wget: -O needs a file" >&2; exit 1; }
+        out=$2
+        shift
+        ;;
+    --post-file=*) post=${1#*=} ;;
+    -*) echo "wget: unknown option $1" >&2; exit 1 ;;
+    *)
+        [ -z "$url" ] || { echo "wget: more than one address" >&2; exit 1; }
+        url=$1
+        ;;
+    esac
+    shift
+done
+[ -n "$url" ] && [ -n "$out" ] || { echo "wget: no address or no file" >&2; exit 1; }
+
+# -q first: no .curlrc. -g: [ and { in an address are themselves. A POST stays one after a redirect (http to https).
+# Given up after 15 s without a connection, or 30 s without a byte.
+set -- -q -g -fsSL --post301 --post302 --proto =http,https --connect-timeout 15 --speed-limit 1 --speed-time 30 \
+    -A Wget -o "$out" ${post:+--data-binary "@$post"} -- "$url"
+exec /usr/bin/curl "$@"

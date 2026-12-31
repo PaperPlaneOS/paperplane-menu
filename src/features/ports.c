@@ -59,7 +59,7 @@ static const char *pad_file(void)
 /* The paths, each replaceable on the host (tests) by its variable. */
 static const char *dev_dir(void) { return pp_env("PP_PORTS_DEV", "/dev"); }
 static const char *busybox(void) { return pp_env("PP_PORTS_BUSYBOX", "/bin/busybox"); }
-static const char *bash(void) { return pp_env("PP_PORTS_BASH", "/bin/bash"); }
+const char *pp_ports_bash(void) { return pp_env("PP_PORTS_BASH", "/bin/bash"); }
 const char *pp_ports_python(void) { return pp_env("PP_PORTS_PYTHON", "/usr/bin/python3"); }
 static const char *installer(void) { return pp_env("PP_PORTS_INSTALLER", "/frontend/paperplane/pm-install.py"); }
 
@@ -703,7 +703,10 @@ static struct {
 	char host_fail[16];                             /* PP_FAKE_TV_HIDE: the step that fails (host tests) */
 #endif
 } g_hide;
-struct tv_hide_report { char step[12]; int err; }; /* the child's word when a step failed: nothing when all went well */
+#ifdef PP_HOST
+static char g_sh_host_fail[16];                         /* PP_FAKE_OWN_SH: likewise for own_sh_child */
+#endif
+struct child_report { char step[12]; int err; }; /* the child's word when a step failed: nothing when all went well */
 
 /* Before the fork (the main thread): on the TV, the connector's paths and the stand-in files (written once a boot). */
 static void tv_hide_prepare(void)
@@ -731,14 +734,24 @@ static void tv_hide_prepare(void)
 	g_hide.on = 1;
 }
 
-/* In the port's child, before execve (the child of a process with threads: system calls only): a mount namespace of
- * its own, nothing in it shared back, and the stand-ins bound over the connector's status and modes. NULL, or the
- * step that failed (*err its errno): the port then starts as it is. */
+/* In a child, before execve (the child of a process with threads: system calls only): a mount namespace of its own,
+ * nothing in it shared back. NULL, or the step that failed (*err its errno). */
+#ifndef PP_HOST
+static const char *own_mounts_child(int *err)
+{
+	if (unshare(CLONE_NEWNS) != 0) return *err = errno, "unshare";
+	if (mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return *err = errno, "private";
+	return NULL;
+}
+#endif
+
+/* In the port's child: own_mounts_child, and the stand-ins bound over the connector's status and modes. A step that
+ * fails: the port then starts as it is. */
 static const char *tv_hide_child(int *err)
 {
 #ifndef PP_HOST
-	if (unshare(CLONE_NEWNS) != 0) return *err = errno, "unshare";
-	if (mount("none", "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return *err = errno, "private";
+	const char *step = own_mounts_child(err);
+	if (step) return step;
 	if (mount(g_hide.fake_status, g_hide.status, NULL, MS_BIND, NULL) != 0) return *err = errno, "status";
 	if (g_hide.modes[0] && mount(g_hide.fake_modes, g_hide.modes, NULL, MS_BIND, NULL) != 0) return *err = errno, "modes";
 	return NULL;
@@ -748,11 +761,27 @@ static const char *tv_hide_child(int *err)
 #endif
 }
 
-/* After the fork: the child's word (at most 1 s: it comes before its execve, whose close of the pipe ends the
- * read). A failure on every boot, the success on test boots. */
-static void tv_hide_result(int fd, uint64_t t0)
+/* Likewise for a program with a /bin/sh of its own (ports.h pp_ports_spawn_program): sh bound over the device's, which is
+ * a link to BusyBox, so BusyBox's other commands are sh there too: only for a program that needs none of them. */
+static const char *own_sh_child(const char *sh, int *err)
 {
-	struct tv_hide_report r;
+#ifndef PP_HOST
+	const char *step = own_mounts_child(err);
+	if (step) return step;
+	if (mount(sh, "/bin/sh", NULL, MS_BIND, NULL) != 0) return *err = errno, "sh";
+	return NULL;
+#else
+	(void)sh;
+	*err = EPERM;
+	return g_sh_host_fail[0] ? g_sh_host_fail : NULL;
+#endif
+}
+
+/* After the fork: the child's word (at most 1 s: it comes before its execve, whose close of the pipe ends the
+ * read). 1 when every step went well; a failure is logged as event, on every boot. */
+static int child_result(int fd, const char *event)
+{
+	struct child_report r;
 	memset(&r, 0, sizeof r);
 	struct pollfd p = { .fd = fd, .events = POLLIN };
 	ssize_t n = -1;
@@ -760,10 +789,10 @@ static void tv_hide_result(int fd, uint64_t t0)
 	if (pr > 0 && (n = read(fd, &r, sizeof r)) < 0) err = errno;
 	close(fd);
 	r.step[sizeof r.step - 1] = 0;
-	if (n == (ssize_t)sizeof r) pp_log_event("port_tv_hidden", "ok=0 step=%s err=%d", r.step, r.err);
-	else if (n < 0) pp_log_event("port_tv_hidden", "ok=0 step=wait err=%d", err); /* not known: the port runs */
-	else if (pp_testlog) pp_log_event("port_tv_hidden", "ok=1 modes=%d ms=%llu", g_hide.modes[0] != 0,
-	                                  (unsigned long long)(pp_now_ms() - t0));
+	if (n == (ssize_t)sizeof r) pp_log_event(event, "ok=0 step=%s err=%d", r.step, r.err);
+	else if (n < 0) pp_log_event(event, "ok=0 step=wait err=%d", err); /* not known: the program runs */
+	else return 1;
+	return 0;
 }
 
 /* ---- PortMaster's display size as a port has it (ports.h pp_ports_pm_size_log; test boots) ---- */
@@ -797,16 +826,16 @@ void pp_ports_pm_size_log(pid_t group, const char *why)
 
 /* prog with argv in dir (a relative prog is found there), in its own process group, with env and the hint that hides
  * the device's buttons while one of the n_pads controllers is connected; stdin /dev/null, stdout and stderr into
- * log_fd, which it closes. */
+ * log_fd, which it closes. sh: its own /bin/sh (own_sh_child), or NULL; never with the TV hidden (g_hide.on). */
 static pid_t spawn(const char *dir, const char *prog, char *const argv[], char **env, const struct port_pad *pads, int n_pads,
-                   int log_fd)
+                   int log_fd, const char *sh)
 {
-	int hide_pipe[2] = { -1, -1 };
-	if (g_hide.on && pipe(hide_pipe) == 0) {
-		fcntl(hide_pipe[0], F_SETFD, FD_CLOEXEC);
-		fcntl(hide_pipe[1], F_SETFD, FD_CLOEXEC);
+	int step_pipe[2] = { -1, -1 };
+	if ((g_hide.on || sh) && pipe(step_pipe) == 0) {
+		fcntl(step_pipe[0], F_SETFD, FD_CLOEXEC);
+		fcntl(step_pipe[1], F_SETFD, FD_CLOEXEC);
 	}
-	uint64_t t_hide = pp_now_ms();
+	uint64_t t_child = pp_now_ms();
 	/* An external controller connected: the device's buttons hidden from the port (ports.h), unless a controller has
 	 * their vendor and product too (the hint would hide it as well: then nothing changes). Games in RetroArch share
 	 * player 1 between both instead (bt.h PP_BT_PORT_MAP); Ports keep this. */
@@ -842,13 +871,13 @@ static pid_t spawn(const char *dir, const char *prog, char *const argv[], char *
 		int null_fd = open("/dev/null", O_RDONLY);
 		if (null_fd >= 0) dup2(null_fd, 0);
 		if (log_fd >= 0) { dup2(log_fd, 1); dup2(log_fd, 2); }
-		if (g_hide.on) {
-			struct tv_hide_report r;
+		if (g_hide.on || sh) {
+			struct child_report r;
 			memset(&r, 0, sizeof r);
-			const char *step = tv_hide_child(&r.err);
-			if (step && hide_pipe[1] >= 0) {
+			const char *step = sh ? own_sh_child(sh, &r.err) : tv_hide_child(&r.err);
+			if (step && step_pipe[1] >= 0) {
 				for (size_t i = 0; step[i] && i + 1 < sizeof r.step; i++) r.step[i] = step[i];
-				if (write(hide_pipe[1], &r, sizeof r) < 0) { /* the menu logs a wait instead */ }
+				if (write(step_pipe[1], &r, sizeof r) < 0) { /* the menu logs a wait instead */ }
 			}
 		}
 		if (chdir(dir) < 0) _exit(126);
@@ -858,10 +887,14 @@ static pid_t spawn(const char *dir, const char *prog, char *const argv[], char *
 	}
 	if (pid > 0) setpgid(pid, pid); /* either side may run first */
 	if (log_fd >= 0) close(log_fd);
-	if (hide_pipe[1] >= 0) close(hide_pipe[1]);
-	if (hide_pipe[0] >= 0) {
-		if (pid > 0) tv_hide_result(hide_pipe[0], t_hide);
-		else close(hide_pipe[0]);
+	if (step_pipe[1] >= 0) close(step_pipe[1]);
+	if (step_pipe[0] >= 0) {
+		if (pid <= 0) close(step_pipe[0]);
+		else if (sh) {
+			if (child_result(step_pipe[0], "program_sh") && pp_testlog) pp_log_event("program_sh", "ok=1 sh=%s", sh);
+		} else if (child_result(step_pipe[0], "port_tv_hidden") && pp_testlog)
+			pp_log_event("port_tv_hidden", "ok=1 modes=%d ms=%llu", g_hide.modes[0] != 0,
+			             (unsigned long long)(pp_now_ms() - t_child));
 	}
 	free(own_env);
 	return pid;
@@ -880,16 +913,19 @@ pid_t pp_ports_spawn(const char *script, char **env)
 	ports_libgl_file();
 	tv_hide_prepare(); /* on the TV: the port sees only the panel in /sys (ports.h) */
 	char *argv[] = { (char *)"bash", (char *)script, NULL };
-	return spawn(dir, bash(), argv, env, pads, n_pads, open_port_log(script, ".txt"));
+	return spawn(dir, pp_ports_bash(), argv, env, pads, n_pads, open_port_log(script, ".txt"), NULL);
 }
 
-pid_t pp_ports_spawn_program(const char *dir, char *const argv[], char **env, const char *log)
+pid_t pp_ports_spawn_program(const char *dir, char *const argv[], char **env, const char *log, const char *sh)
 {
 	struct port_pad pads[PORTS_PADS_MAX];
 	pad_load();
 	int n_pads = connected_pads(pads, PORTS_PADS_MAX);
 	g_hide.on = 0; /* only PortMaster reads the display's size in /sys */
-	return spawn(dir, argv[0], argv, env, pads, n_pads, open_log(log));
+#ifdef PP_HOST
+	snprintf(g_sh_host_fail, sizeof g_sh_host_fail, "%s", pp_env("PP_FAKE_OWN_SH", ""));
+#endif
+	return spawn(dir, argv[0], argv, env, pads, n_pads, open_log(log), sh);
 }
 
 void pp_ports_mounts_before(void) { pp_port_mounts_before(pp_games_root()); }
