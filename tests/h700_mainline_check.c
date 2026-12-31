@@ -2161,7 +2161,11 @@ static void speaker_jack_late(void)
 	CHECK(pp_audio_setup() == 0 && !has("speaker_switch"));
 	g_jack_state = 1;
 	CHECK(pp_input_open() == 5);
-	CHECK(wait_for("jack headphones=1\nspeaker_switch on=0 why=start rc=0 ms="));
+	CHECK(wait_for("speaker_switch on=0 why=start rc=0 ms="));
+	pthread_mutex_lock(&g_ev_lock);
+	const char *jack = strstr(g_events, "jack headphones=1\n");
+	CHECK(jack && strstr(jack, "speaker_switch on=0 why=start rc=0 ms="));
+	pthread_mutex_unlock(&g_ev_lock);
 	CHECK(g_ctls[CTL_SPK].value[0] == 0 && g_ctls[CTL_SPK].writes == 1);
 	struct pp_key_event ev[4];
 	g_jack_state = 0;
