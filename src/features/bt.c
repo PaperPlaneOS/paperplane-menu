@@ -658,7 +658,7 @@ void pp_bt_boot(void)
 
 /* ---- the paired controllers called ---- */
 
-static struct { uint64_t until, next; char id[PP_BT_DEVS][16]; int calls[PP_BT_DEVS], n, last; } g_call;
+static struct { uint64_t until, next; char id[PP_BT_DEVS][16]; int calls[PP_BT_DEVS], n, last, called; } g_call;
 
 void pp_bt_call_start(uint64_t now)
 {
@@ -683,6 +683,11 @@ void pp_bt_call_tick(uint64_t now, int screen_open)
 	g_call.next = now + 500;
 	if (screen_open) { g_call.until = 0; return; } /* the person does it */
 	if (!pp_bt_read_summary(&s) || s.bt != BT_ON || s.op_state == BT_OPS_RUNNING || s.scan == BT_SCAN_RUNNING) return;
+	if (g_call.called) { /* a call has ended: the controllers' own turn */
+		g_call.called = 0;
+		g_call.next = now + PP_BT_CALL_GAP_MS;
+		return;
+	}
 	const int n = pp_bt_read_devices(devs, PP_BT_DEVS);
 	int left = 0;
 	for (int k = 0; k < n; k++) {
@@ -698,6 +703,7 @@ void pp_bt_call_tick(uint64_t now, int screen_open)
 		if (g_call.calls[c] >= PP_BT_CALLS) continue;
 		left = 1;
 		g_call.calls[c]++;
+		g_call.called = 1;
 		g_call.last = i;
 		pp_bt_command("connect", d->id);
 		g_call.next = now + 1500; /* ppbt's word that it runs */

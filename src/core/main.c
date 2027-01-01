@@ -119,6 +119,8 @@ static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
 #define POWER_HOLD_IN_GAME_MS 1000
 #define POWER_HOLD_MENU_MS 1000      /* a tap sleeps, a hold is the power action */
 #define IGNORE_POWER_AFTER_WAKE_MS 700
+/* A start straight into a game (resume_launch): Bluetooth's start this long after the game's, which goes first. */
+#define RESUME_BT_BOOT_MS 4000
 /* Asked to stop (SIGTERM: Power held, the power-off alarm, or PaperPlane powering off),
  * RetroArch closes as after F+Start: auto save state if turned on, the game's save, then exit
  * (drm_ctx check_window, RUNLOOP_TIME_TO_EXIT, retroarch_main_quit). A second
@@ -3694,6 +3696,9 @@ static void run_game(const struct pp_launch_req *req)
 	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
+	/* A start straight into the game: Bluetooth left on comes on beside it, or no controller could join before its end. Any
+	 * game's start asks, as the resumed one may have been started again on the TV; after the menu's start it is done. */
+	uint64_t bt_boot_at = pid > 0 ? t_launch + RESUME_BT_BOOT_MS : 0;
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
 	game_repeat_stop();
 	g_game_loop = 1;
@@ -3719,6 +3724,10 @@ static void run_game(const struct pp_launch_req *req)
 		if (scr_late && (timeout < 0 || timeout > RESUME_LATE_POLL_MS)) timeout = RESUME_LATE_POLL_MS;
 		if (pm_size_at) {
 			int t = now >= pm_size_at ? 0 : (int)(pm_size_at - now);
+			if (timeout < 0 || t < timeout) timeout = t;
+		}
+		if (bt_boot_at) {
+			int t = now >= bt_boot_at ? 0 : (int)(bt_boot_at - now);
 			if (timeout < 0 || t < timeout) timeout = t;
 		}
 		if (pp_chip->sleep_tests) {
@@ -3807,6 +3816,10 @@ static void run_game(const struct pp_launch_req *req)
 		if (pm_size_at && now >= pm_size_at) {
 			pp_ports_pm_size_log(pid, "run");
 			pm_size_at = 0;
+		}
+		if (bt_boot_at && now >= bt_boot_at) {
+			bt_boot_at = 0;
+			if (!kill_at) pp_bt_boot(); /* ending: the menu's start does it */
 		}
 		if (power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) {
 			power_down_at = 0;

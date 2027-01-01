@@ -4023,7 +4023,10 @@ elif word == "resume":  # on again in the background if the suspend turned it of
         if s["connected"]: s["card"] = CARD
     later(f("FAKE_BT_ON_S", "0.6"), up)
 elif word in ("pair", "connect", "forget"):
-    change(lambda s: s.update(op=word, op_id=arg, op_state="running", op_reason=""))
+    def begin(s):
+        if s["op_state"] == "running": sys.exit(0)  # one at a time: the agent refuses a second (ppbt-agent.c op_start)
+        s.update(op=word, op_id=arg, op_state="running", op_reason="")
+    change(begin)
     def done(s):
         if word == "pair" and arg == "d4":
             s.update(op_state="failed", op_reason="no_answer"); return
@@ -4146,17 +4149,55 @@ class TestBluetooth(BtBase):
             self.assertIn("PP_RA_PORT_MAP=%s\n" % want, read(env), there)
 
     def test_paired_controllers_are_called_after_the_start(self):
-        """Bluetooth left on: the paired controllers that are not connected are called ("ppbt connect"), each three times at most,
+        """Bluetooth left on: the paired controllers that are not connected are called ("ppbt connect"), each once,
         never one that is there, a phone, headphones, or while the Bluetooth screen is open."""
         write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
         bt_state(self.benv, paired=["d1", "d4"], connected=["d4"], bt="off")
         out = self.bgo("wait\nwaitall\nwaitlog bt_cmd word=connect\nsleep 9000\nquit\n").stdout
         self.assertRegex(out, r"bt_cmd word=connect id=d1\n")
         self.assertNotIn("word=connect id=d4", out)
-        self.assertLessEqual(out.count("word=connect"), 3)
+        self.assertEqual(out.count("word=connect"), 1)
         os.remove(os.path.join(self.brun, "calls"))
         bt_state(self.benv, paired=["d4"], connected=["d4"], bt="off")
         self.assertNotIn("word=connect", self.bgo("wait\nwaitall\nsleep 4000\nquit\n").stdout)
+
+    def test_between_two_calls_the_controllers_have_their_own_turn(self):
+        """A call to a controller that is off holds the radio; one that calls by itself (its Home) may be refused meanwhile."""
+        write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+        bt_state(self.benv, paired=["d1", "d4"], bt="off")
+        out = self.bgo("wait\nwaitall\nwaitlog bt_cmd word=connect\nsleep 9500\nquit\n",
+                       env={"FAKE_BT_CONNECT_FAIL": "1", "FAKE_BT_OP_S": "1.0"}).stdout
+        first, second = at_ms(out, "bt_cmd word=connect"), at_ms(out, "bt_cmd word=connect", last=True)
+        self.assertEqual(out.count("word=connect"), 2, out)
+        self.assertGreaterEqual(second - first, 7000)  # the call and 6 s
+
+    def test_the_person_s_choice_waits_for_the_menu_s_call(self):
+        """The menu calls d1 as the Bluetooth screen opens: A on d4 goes out when that call has ended, not into its refusal."""
+        write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+        bt_state(self.benv, paired=["d1", "d4"], bt="off")
+        out = self.bgo("wait\nwaitall\nwaitlog bt_cmd word=connect\npress START\npress R1\npress R1\npress A\nwaitlog bt_screen open\n"
+                       "waitlog bt_screen_host bt=2 scan=1 n=3 op=2 op_state=1 \npress DOWN\npress DOWN\npress A\nsnap waiting\n"
+                       "waitlog bt_cmd word=connect id=d4\nwaitlog op=2 op_state=1 \nwaitlog op=2 op_state=3 \nquit\n",
+                       env={"FAKE_BT_CONNECT_FAIL": "1", "FAKE_BT_OP_S": "3.0", "FAKE_BT_SCAN_S": "20"}).stdout
+        called = [l.split("id=")[1] for l in out.splitlines() if "bt_cmd word=connect" in l]
+        self.assertEqual(called, ["d1", "d4"], out)
+        self.assertGreaterEqual(at_ms(out, "id=d4") - at_ms(out, "id=d1"), 2900)
+
+    def test_bluetooth_comes_on_beside_a_resumed_game(self):
+        """A start straight into the game: Bluetooth left on starts 4 s after it, once, not at the game's end."""
+        write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+        bt_state(self.benv, paired=["d1"], bt="off")
+        r = self.bgo("wait\nwaitall\npress A\nwait\npress A\ningame down POWER\nsleep 2000\nquit\n",
+                     env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1"})
+        self.assertIn("marker=1 ", r.stdout)
+        bt_state(self.benv, paired=["d1"], bt="off")
+        out = self.bgo("ingame sleep 5000\ningame down POWER\nsleep 2000\nquit\n", env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1"}).stdout
+        self.assertEqual(out.count("bt_boot rc=0"), 1, out)
+        self.assertGreaterEqual(at_ms(out, "bt_boot") - at_ms(out, "resume_launch"), 4000)
+        self.assertLess(out.index("bt_boot"), out.index(" game_exit "), out)
+        bt_state(self.benv, paired=["d1"], bt="off")  # a short one: at its end, with the menu's start
+        out = self.bgo("ingame sleep 300\nwaitlog systems_ready\nsleep 300\nquit\n", env={"FAKE_RA_MODE": ""}).stdout
+        self.assertLess(out.index(" game_exit "), out.index("bt_boot"))
 
     def test_the_whole_flow(self):
         # The menu's own lines at each step: the screen open, its commands, the controller's node, the screen closed,
