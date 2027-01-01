@@ -617,10 +617,11 @@ static void run_job(const struct job *j, struct pp_tdir_done *d)
 		rename(j->old, j->out);
 		d->exit = -1001;
 	}
-	/* Refused (or no pack for this size): no build is left, so a later start shows Hangar - List as now. Why: the
-	 * reason line of the converter's errors.txt, or a signal. */
+	/* Refused (or no pack for this size): no build is left, so a later start shows Hangar - List as now; but one of the same
+	 * source for the other screen (the panel's, the TV's) stays. Why: the reason line of the converter's errors.txt, or a
+	 * signal. */
 	clear_dir(j->tmp, 1);
-	clear_dir(j->out, 1);
+	if (!stamp_current(j)) clear_dir(j->out, 1);
 	d->result = TDIR_REFUSED;
 	if (d->exit == TC_EXIT_REFUSED) d->reason = errors_reason(j);
 	else if (d->exit < 0 && d->exit > -1000) d->reason = TDIR_WHY_DAMAGED;

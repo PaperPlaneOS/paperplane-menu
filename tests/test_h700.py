@@ -4821,6 +4821,26 @@ class TestHdmi(Sleepy):
         self.assertNotIn("hdmi_", out)
         self.assertNotIn("display_handover", out)
 
+    def test_a_community_theme_refused_for_the_tv_keeps_the_panels_build(self):
+        """A theme too large for the TV's size (here the converter refuses it): Hangar - List there, the panel's build stays."""
+        tc = os.path.join(ROOT, "out", "themec", "ppthemec")
+        if not os.access(tc, os.X_OK):
+            self.skipTest("run make themec")
+        shutil.copytree(os.path.join(HERE, "themec", "sources", "mint"), os.path.join(self.games, "PaperPlane", "themes", "mint"))
+        fake = os.path.join(self.tmp, "fake-themec")
+        exec_cache.install(fake, '#!/bin/sh\ncase "$*" in *960x720*) exit 1 ;; esac\nexec "%s" "$@"\n' % tc)
+        settings = os.path.join(self.games, "PaperPlane", "settings.txt")
+        write(settings, (read(settings) if os.path.exists(settings) else "") + "theme=mint\n")
+        env = {"PP_THEMES_DIR": os.path.join(ROOT, "out", "theme"), "PP_THEMEC": fake, "PP_FAKE_IDLE": "1"}
+        pack = os.path.join(self.games, "PaperPlane", "Cache", "Themes", "mint", "%dx%d.pack" % (W, H))
+        out = self.hgo(self.UP + "idle 5\nwaitlog theme_build\nquit\n", env=env)
+        self.assertRegex(out, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        self.assertTrue(os.path.exists(pack))
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "idle 5\nwaitlog theme_build\nhdmi 0\nwaitlog hdmi_switch to=panel\nsleep 200\nquit\n", env=env)
+        self.assertRegex(out, r" theme_build id=mint ms=\d+ ok=0 exit=1")
+        self.assertTrue(os.path.exists(pack))
+
     def test_boot_without_a_cable(self):
         """After the first systems screen: the hand-over, the watch, then "on" and "detect" on the probe's thread; the
         panel stays (its light as at the start)."""
