@@ -3432,6 +3432,63 @@ static int save_ready(const struct pp_launch_req *req)
 	return -1;
 }
 
+/* The game that was started from a Power hold's state has it: 1; -1 it will not, 0 not yet. */
+static int resume_loaded(void)
+{
+	char path[640], line[300];
+	int r = 0;
+	/* RetroArch's log; standalone PPSSPP's word (resume_load_pending) */
+	snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
+	const int sa = pp_emu_standalone(g_game_emu);
+	FILE *f = fopen(sa ? path : ra_log_path(), "r");
+	if (!f) return 0;
+	while (!r && fgets(line, sizeof line, f)) {
+		const char *load = sa || !strncmp(line, "PP_RESUME ", 10) ? strstr(line, "load=") : NULL;
+		if (load) r = !strncmp(load, "load=ok", 7) ? 1 : -1;
+	}
+	fclose(f);
+	return r;
+}
+
+/* The state a Power hold saved becomes the game's exit save, in Recent games too, once the resumed game has it. Its marker
+ * is gone since the start (worker.c resume_check): after a crash or an empty battery nothing else named the place, and
+ * the older exit save was all that A had. An exit save that is newer is the resumed game's own, and stays. */
+#define RESUME_PLACE_POLL_MS 500
+static void resume_place_kept(const struct pp_launch_req *req)
+{
+	static char held[4096], state[4096], dir[4096];
+	static struct pp_recent list;
+	static struct pp_recent_entry e;
+	const char *root = pp_games_root();
+	struct stat a, b;
+	snprintf(held, sizeof held, "%s/" PP_RESUME_STATE, root);
+	if (stat(held, &a) != 0 || a.st_size == 0 || pp_exit_state_path(root, req->sys, g_game_emu, req->rom, state, sizeof state) != 0) return;
+	if (stat(state, &b) == 0 && b.st_size > 0 && b.st_mtime >= a.st_mtime) return;
+	snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(state, '/') - state), state);
+	mkdir(dir, 0755); /* there already but for a system never played */
+	const int rc = rename(held, state);
+	if (rc == 0) pp_resume_sync_games(root); /* or a power cut in the next half minute may leave neither of the two */
+	pp_log_event("exit_state_resumed", "ok=%d system=%s", rc == 0, req->sys->key);
+	if (rc != 0) {
+		pp_log("resume: %s: %s", state, strerror(errno));
+		return;
+	}
+	const int i = pp_recent_load(root, &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
+	memset(&e, 0, sizeof e);
+	if (i >= 0) e = list.e[i];
+	snprintf(e.rom, sizeof e.rom, "%s", req->rom);
+	snprintf(e.system, sizeof e.system, "%s", req->sys->key);
+	snprintf(e.state, sizeof e.state, "%s", state);
+	e.emu = g_game_emu;
+	core_id(req->sys, g_game_emu, e.core_id, sizeof e.core_id);
+	e.no_states = 0;
+	keep_title(req, e.title, sizeof e.title);
+	e.card = pp_gc_card();
+	e.played_at = (long long)time(NULL);
+	e.note = pp_startup.resume_game.note; /* the saves as they were at the hold */
+	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
+}
+
 /* Back in the menu at the same place: the menu keeps running through the game, with its
  * lists in memory. It only gives up the display. req NULL: RetroArch's own menu, with no game
  * ("RetroArch settings"), run and ended the same way. */
@@ -3691,6 +3748,7 @@ static void run_game(const struct pp_launch_req *req)
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
+	int place = g_resume_launch && g_resume_load[0]; /* a Power hold's, until the game has it (resume_place_kept) */
 	game_repeat_stop();
 	g_game_loop = 1;
 	while (!reaped) {
@@ -3713,6 +3771,12 @@ static void run_game(const struct pp_launch_req *req)
 		if (g_hdmi_recheck_game && (timeout < 0 || timeout > 50)) timeout = 50; /* its end (game_recheck_tick) */
 		if (g_hdmi_first_due && (timeout < 0 || timeout > HDMI_FIRST_POLL_MS)) timeout = HDMI_FIRST_POLL_MS;
 		if (scr_late && (timeout < 0 || timeout > RESUME_LATE_POLL_MS)) timeout = RESUME_LATE_POLL_MS;
+		const int loaded = place && !kill_at ? resume_loaded() : 0; /* however long the load takes; being stopped, it may save anew */
+		if (loaded) {
+			if (loaded > 0) resume_place_kept(req);
+			place = 0;
+		}
+		if (place && (timeout < 0 || timeout > RESUME_PLACE_POLL_MS)) timeout = RESUME_PLACE_POLL_MS;
 		if (pm_size_at) {
 			int t = now >= pm_size_at ? 0 : (int)(pm_size_at - now);
 			if (timeout < 0 || t < timeout) timeout = t;
@@ -3885,6 +3949,9 @@ static void run_game(const struct pp_launch_req *req)
 	 * switcher's (switcher_after_game). */
 	int resume_stop = g_resume_asked || (g_switch.asked && g_switch.resume);
 	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
+	/* The game ended before the loop above saw its place loaded; a new state (a marker, a switch of output) stays. */
+	if (g_resume_launch && g_resume_load[0] && !marker && !(g_switch.asked && g_switch.resume) && rc != PP_RESUME_LOAD_FAILED)
+		resume_place_kept(req);
 	g_resume_asked = 0;
 	g_last_rc = rc;
 	int sw_save = g_sw_save; /* the list after the redraw: switcher_after_game */
