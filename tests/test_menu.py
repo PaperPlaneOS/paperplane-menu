@@ -3058,6 +3058,14 @@ class TestIconsGridAndAccents(Base):
         self.assertEqual(self.cell_px("grid", 1), (0x19, 0x14, 0x10))  # the background
         self.keep("grid", "82-grid-top")
 
+    def test_grid_stays_in_place_behind_a_system(self):
+        """From the end a row up, still on the last page (drawn there first: the snap)."""
+        settings_file(self.games, "theme=hangar-grid\n")
+        r = self.menu.go("waitall\nwaitbattery\npress UP\nwait\nsnap end\npress UP\nwait\nsnap before\n"
+                         "press A\nwait\npress B\nwait\nsnap after\nquit\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.pixels("after"), self.pixels("before"))
+
     def test_grid_moves_wrap_and_pages(self):
         cases = [
             ("press RIGHT\n", "GBC"),
@@ -4974,6 +4982,17 @@ class TestGamesCardChanges(CardSlot, Base):
                 out = self.go("press A\nwait\npress UP\npress B\nwait\n" + self.pull(self.A) + self.SETTLED + f"press A\npress {key}\n" +
                               "waitlog menu_back\n" * starts, serial=self.A)
                 self.assertEqual(f"rom={self.games}/Roms/gba/{self.GAME}" in out, starts, out)
+
+    def test_a_step_from_the_last_game_of_a_shorter_list(self):
+        """Cart shows the shorter list on its last game: one step back is the game before it."""
+        settings_file(self.games, "theme=cart\n")
+        for g in ("X1.gba", "X2.gba", "X3.gba"):
+            touch(os.path.join(self.place(self.A) + ".out", "Roms", "gba", g))
+        touch(os.path.join(self.games, "Roms", "gba", "Apple.gba"))
+        out = self.go("waittheme\npress A\nwait\nwaitshelf\npress LEFT\nwaitshelf\npress B\nwait\n" + self.pull(self.A) + self.SETTLED +
+                      "waittheme\npress A\nwait\nwaitshelf\npress LEFT\nwaitshelf\npress A\nwaitlog menu_back\n",
+                      serial=self.A, PP_THEMES_DIR=THEMES_DIR)
+        self.assertIn(f"rom={self.games}/Roms/gba/Apple.gba", out)
 
     def test_each_cards_media_are_its_own(self):
         """The tree is looked for again with each card: the system card's, the games card's, and the first again."""

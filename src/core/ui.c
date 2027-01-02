@@ -1228,7 +1228,7 @@ static void jump_letter(int dir)
 	int is_dir;
 	if (n <= 0) return;
 	view_cursor(&sel, &top);
-	clamp(sel, top, n); /* as at A */
+	clamp(sel, top, n); /* may have just been read again, shorter */
 	unsigned char cur = upper((unsigned char)view_name(*sel, &shown, &is_dir)[0]);
 	int i = *sel;
 	for (i += dir; i >= 0 && i < n; i += dir) {
@@ -2581,7 +2581,6 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 			break;
 		int *sel, *top;
 		view_cursor(&sel, &top);
-		clamp(sel, top, view_count()); /* a list read again with fewer games (another card), and not drawn since */
 		if (ui.depth == 0) {
 			if (*sel >= pp_startup.n_systems) open_settings();
 			else {
@@ -2590,6 +2589,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 			}
 			break;
 		}
+		clamp(sel, top, view_count()); /* may have just been read again, shorter */
 		struct pp_dir *d = ui.stack[ui.depth - 1];
 		if (item_req(d, *sel, out)) break;
 		if (!d->list.items[*sel].is_dir) return b == B_A ? ACT_LAUNCH : ACT_LAUNCH_FRESH;
@@ -5330,7 +5330,7 @@ static void free_old(void)
 }
 
 /* The list read again has its selection on the same game wherever the names sorted it now; a game gone leaves it at its
- * place. The top of a list stays the top. */
+ * place, or on the last one. The top of a list stays the top. */
 static void keep_sel(struct pp_dir *d)
 {
 	if (!d->keep || atomic_load(&d->state) != DIR_READY) return;
@@ -5342,6 +5342,8 @@ static void keep_sel(struct pp_dir *d)
 	if (at >= 0) {
 		d->top += at - d->sel; /* the same row (clamp) */
 		d->sel = at;
+	} else {
+		clamp(&d->sel, &d->top, (int)d->list.count);
 	}
 	free(d->keep);
 	d->keep = NULL;
