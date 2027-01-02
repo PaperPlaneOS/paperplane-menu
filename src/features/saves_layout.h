@@ -62,6 +62,10 @@ int pp_state_follow(const char *root, const struct pp_system *sys, const struct 
  * "Game.state", "Game.state1.png", "Game.state.auto"; 0 for any other. */
 size_t pp_state_stem(const char *name);
 
+/* A state to another place: renamed, or, as from PP_RESUME_STATE to the States of a games card, which is another disk, copied with its
+ * time, synced and then removed. 0, or -1 with errno and the state where it was. */
+int pp_state_move(const char *from, const char *to);
+
 /* A state that did not load, set aside from the game's next exit save: as <exit_state>.bak, no name of a slot's, the
  * newest one a game. 0, 1 when a newer one is there already, or -1 on an error; the state is then where it was. */
 #define PP_STATE_KEPT ".bak"

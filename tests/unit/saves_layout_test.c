@@ -241,6 +241,13 @@ void test_state_keep(void)
 		CHECK_EQ(pp_state_keep(other, state), 0);
 		CHECK_STR(text_of("Game.state.auto.bak"), "three");
 		CHECK(stat(other, &st) != 0);
+		f = fopen(other, "wb"); /* and a place that becomes the game's exit save, over the old one */
+		CHECK(f && fputs("four", f) >= 0 && fclose(f) == 0);
+		CHECK_EQ(pp_state_move(other, state), 0);
+		CHECK_STR(text_of("Game.state.auto"), "four");
+		CHECK(stat(other, &st) != 0);
+		CHECK_EQ(pp_state_move(other, state), -1); /* none: the one there stays */
+		CHECK_STR(text_of("Game.state.auto"), "four");
 	}
 	rm_tree();
 }

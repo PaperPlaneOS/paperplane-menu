@@ -3466,7 +3466,7 @@ static void resume_place_kept(const struct pp_launch_req *req)
 	if (stat(state, &b) == 0 && b.st_size > 0 && b.st_mtime >= a.st_mtime) return;
 	snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(state, '/') - state), state);
 	mkdir(dir, 0755); /* there already but for a system never played */
-	const int rc = rename(held, state);
+	const int rc = pp_state_move(held, state);
 	if (rc == 0) pp_resume_sync_games(root); /* or a power cut in the next half minute may leave neither of the two */
 	pp_log_event("exit_state_resumed", "ok=%d system=%s", rc == 0, req->sys->key);
 	if (rc != 0) {

@@ -4334,6 +4334,23 @@ class TestResume(Base):
         self.assertIn("exit_state_skipped system=GBA", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
 
+    @linux(LINUX_FS)
+    def test_the_place_on_a_games_card(self):
+        """States on another disk than PaperPlane's folder, as with a card in the second slot: the same."""
+        if not os.path.isdir("/dev/shm") or os.stat("/dev/shm").st_dev == os.stat(self.games).st_dev:
+            self.skipTest("no second disk")
+        other = tempfile.mkdtemp(prefix="pp-menu-test-", dir="/dev/shm")
+        self.addCleanup(shutil.rmtree, other)
+        os.symlink(other, os.path.join(self.games, "States"))
+        self.exit_state(b"an hour ago")
+        self.hold()
+        held = int(os.stat(self.state).st_mtime)
+        out = self.boot("ingame sleep 300\nwaitlog menu_back\nquit\n", env={"FAKE_RA_MODE": "crash"})
+        self.assertIn(" exit_state_resumed ok=1 ", out)
+        self.assertEqual(self.exit_state(), b"a resume state")
+        self.assertEqual(int(os.stat(os.path.join(self.games, *GBA_STATES, "Metroid (USA).state.auto")).st_mtime), held)
+        self.assertEqual(os.listdir(os.path.dirname(self.state)), [])
+
     @linux(LINUX_PROC)
     def test_the_resumed_game_s_own_exit_save_stays(self):
         """Left at once, before the menu has seen that the state is loaded (it looks twice a second): the newer save is the game's."""
