@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifndef PP_HOST
 #include <sys/socket.h>
@@ -248,10 +250,72 @@ static int edid_bytes(void)
 	return total;
 }
 
+/* A TV that never tells what it can (its EDID never comes: a cable or an adapter without those wires, a TV that does not
+ * answer) gets 640x480 and no sound from the kernel. It is taken for this one instead: 1280x720 at 60 Hz and 640x480,
+ * two-channel sound, which every HDMI TV has (CTA-861). */
+static const unsigned char k_plain_tv[256] = {
+	0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x42, 0x0c, 0x01, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x01, 0x24, 0x01, 0x03, 0x80, 0x00, 0x00, 0x78,
+	0x06, 0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54, 0x20,
+	0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+	0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x1d, 0x00, 0x72, 0x51, 0xd0,
+	0x1e, 0x20, 0x6e, 0x28, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1e,
+	0x00, 0x00, 0x00, 0xfd, 0x00, 0x3b, 0x3d, 0x0f, 0x2e, 0x08, 0x00, 0x0a,
+	0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x00, 0x00, 0x00, 0xfc, 0x00, 0x54,
+	0x56, 0x20, 0x37, 0x32, 0x30, 0x70, 0x0a, 0x20, 0x20, 0x20, 0x20, 0x20,
+	0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x26, 0x02, 0x03, 0x15, 0x41,
+	0x42, 0x84, 0x01, 0x23, 0x09, 0x07, 0x07, 0x83, 0x01, 0x00, 0x00, 0x65,
+	0x03, 0x0c, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x9c
+};
+static int g_plain; /* the kernel has it in the TV's place */
+static int g_tv;    /* below */
+
+/* Into the connector's edid_override in debugfs (Linux 7.2 drm_debugfs.c edid_write: an EDID, or "reset"), which is mounted
+ * for this alone. 0, or -errno. $PP_DEBUGFS: a folder in its place (tests/h700_mainline_check.c). */
+static int edid_override(const void *data, size_t len)
+{
+#ifdef PP_HOST
+	(void)data; (void)len;
+	return -ENOSYS;
+#else
+	char dir[160], path[220];
+	const char *given = pp_env("PP_DEBUGFS", "");
+	snprintf(dir, sizeof dir, "%s", given[0] ? given : "/run/paperplane/debugfs");
+	if (!given[0]) {
+		mkdir(dir, 0700);
+		if (mount("none", dir, "debugfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL) != 0) return -errno;
+	}
+	snprintf(path, sizeof path, "%s/dri/%d/" PP_HDMI_CONNECTOR "/edid_override", dir, g_card);
+	int fd = open(path, O_WRONLY | O_CLOEXEC), rc = 0;
+	if (fd < 0) rc = -errno;
+	else {
+		ssize_t n = write(fd, data, len);
+		if (n != (ssize_t)len) rc = n < 0 ? -errno : -EIO;
+		close(fd);
+	}
+	if (!given[0]) {
+		umount2(dir, MNT_DETACH);
+		rmdir(dir);
+	}
+	return rc;
+#endif
+}
+
 static void *probe_main(void *arg)
 {
 	(void)arg;
 	uint64_t t0 = mono_ms();
+	if (g_res.forget && edid_override("reset", 5) == 0) g_plain = 0; /* plugged in again: maybe another TV, asked itself */
 	g_res.rc_on = g_res.first ? status_write("on") : 0;
 	/* "detect" until the TV's EDID is in (a plug probed while the TV did not answer yet gave the kernel's 5 modes
 	 * without EDID, drm_probe_helper.c:651-653, and 640x480 is chosen); at most
@@ -264,6 +328,17 @@ static void *probe_main(void *arg)
 		if (g_res.status != 1 || g_res.edid != 0 || mono_ms() - t0 >= PP_HDMI_EDID_WAIT_MS) break;
 		usleep(PP_HDMI_EDID_RETRY_MS * 1000);
 	}
+	if (g_res.status == 1 && g_res.edid == 0 && !g_res.on_tv && edid_override(k_plain_tv, sizeof k_plain_tv) == 0) {
+		g_plain = 1;
+		/* "on" for a moment: a connector that is not forced asks the wires first and leaves an override unread when nothing
+		 * answers (Linux 7.2 drm_edid.c drm_edid_read_ddc), so that dw-hdmi stayed in DVI mode, which has no sound. */
+		status_write("on");
+		g_res.rc_detect = status_write("detect");
+		g_res.tries++;
+		g_res.status = pp_hdmi_status();
+		g_res.edid = edid_bytes();
+	}
+	g_res.plain = g_plain;
 	g_res.ms = (unsigned)(mono_ms() - t0);
 	atomic_store(&g_done, 1);
 	atomic_store(&g_busy, 0);
@@ -278,6 +353,8 @@ void pp_hdmi_probe_start(int first, int wake_fd)
 	atomic_store(&g_done, 0);
 	memset(&g_res, 0, sizeof g_res);
 	g_res.first = first;
+	g_res.on_tv = g_tv;
+	g_res.forget = (g_plain || first) && !g_tv; /* first: a menu started again does not know what the one before told the kernel */
 	g_wake_fd = wake_fd;
 	pthread_t t;
 	pthread_attr_t at;
@@ -362,8 +439,11 @@ static void *sound_main(void *arg)
 
 void pp_hdmi_sound_start(int wake_fd)
 {
-	int idle = 0;
-	if (!atomic_compare_exchange_strong(&g_snd_state, &idle, 1)) return;
+	int idle = 0, done = 2;
+	/* Once a boot; again at the next cable while the card did not come. */
+	if (!atomic_compare_exchange_strong(&g_snd_state, &idle, 1) &&
+	    !(atomic_load(&g_snd_card) < 0 && atomic_compare_exchange_strong(&g_snd_state, &done, 1))) return;
+	atomic_store(&g_snd_taken, 0);
 	memset(&g_snd, 0, sizeof g_snd);
 	g_snd.card = -1;
 	g_snd_wake = wake_fd;
@@ -430,7 +510,6 @@ int pp_hdmi_pick(const struct drm_mode_modeinfo *modes, int n)
 
 /* ---- on the TV ---- */
 
-static int g_tv;
 static void (*g_dark)(int);
 
 void pp_hdmi_tv_set(int on, void (*dark)(int))
