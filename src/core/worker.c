@@ -49,6 +49,7 @@
 #include "names_rename.h"
 #include "saves_layout.h"
 #include "netapps.h"
+#include "synced.h"
 
 struct pp_startup pp_startup;
 
@@ -489,7 +490,7 @@ static void ensure_dir(const char *root, const char *rel)
 {
 	char p[512];
 	snprintf(p, sizeof p, "%s/%s", root, rel);
-	if (mkdir(p, 0755) < 0 && errno != EEXIST) pp_log("mkdir %s: %s", p, strerror(errno));
+	if (pp_mkdir_synced(p) < 0 && errno != EEXIST) pp_log("mkdir %s: %s", p, strerror(errno));
 }
 
 static int write_file_atomic(const char *path, const char *data, size_t len)

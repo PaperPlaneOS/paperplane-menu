@@ -16,6 +16,7 @@
 #include "pp.h"
 #include "save_note.h"
 #include "saves_layout.h"
+#include "synced.h"
 
 #define PATH_CAP 4096
 
@@ -27,7 +28,7 @@ static int is_dir(const char *path)
 
 static void make_dir(const char *path)
 {
-	if (mkdir(path, 0755) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", path, strerror(errno));
+	if (pp_mkdir_synced(path) != 0 && errno != EEXIST) pp_log("mkdir %s: %s", path, strerror(errno));
 }
 
 int pp_rom_stem(const char *rom, const char **file)

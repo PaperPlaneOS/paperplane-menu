@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "pp.h"
+#include "synced.h"
 #include "testlog.h"
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -67,6 +68,16 @@ int pp_rename_synced(const char *from, const char *to)
 	else if ((size_t)(slash - to) >= sizeof dir) { errno = ENAMETOOLONG; return -1; }
 	else snprintf(dir, sizeof dir, "%.*s", slash == to ? 1 : (int)(slash - to), to);
 	return sync_path(to) < 0 || sync_path(dir) < 0 ? -1 : 0;
+}
+
+int pp_mkdir_synced(const char *path)
+{
+	char parent[4200];
+	const char *slash = strrchr(path, '/');
+	if (mkdir(path, 0755) < 0) return -1;
+	snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 1, slash ? path : ".");
+	sync_path(parent);
+	return 0;
 }
 
 static void emit(const char *line, size_t n)
