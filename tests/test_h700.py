@@ -4159,7 +4159,15 @@ class TestBluetooth(BtBase):
         self.assertEqual(out.count("word=connect"), 1)
         os.remove(os.path.join(self.brun, "calls"))
         bt_state(self.benv, paired=["d4"], connected=["d4"], bt="off")
-        self.assertNotIn("word=connect", self.bgo("wait\nwaitall\nsleep 4000\nquit\n").stdout)
+        self.assertNotIn("word=connect", self.bgo("wait\nwaitall\nsleep 9000\nquit\n").stdout)  # window: Bluetooth's start and 6 s
+
+    def test_a_controller_that_connects_by_itself_is_not_called(self):
+        """Its own call comes as Bluetooth is on: 6 s are free for it before the first call too."""
+        write(os.path.join(self.games, "PaperPlane", "bluetooth", "enabled"), "1\n")
+        bt_state(self.benv, paired=["d1"], bt="off")
+        out = self.bgo("wait\nwaitall\nsleep 9000\nquit\n", env={"FAKE_BT_PAD_AT_S": "3"}).stdout  # window: as above
+        self.assertIn(" bt_boot rc=0", out)
+        self.assertNotIn("word=connect", out)
 
     def test_between_two_calls_the_controllers_have_their_own_turn(self):
         """A call to a controller that is off holds the radio; one that calls by itself (its Home) may be refused meanwhile."""
@@ -4169,6 +4177,7 @@ class TestBluetooth(BtBase):
                        env={"FAKE_BT_CONNECT_FAIL": "1", "FAKE_BT_OP_S": "1.0"}).stdout
         first, second = at_ms(out, "bt_cmd word=connect"), at_ms(out, "bt_cmd word=connect", last=True)
         self.assertEqual(out.count("word=connect"), 2, out)
+        self.assertGreaterEqual(first - at_ms(out, "bt_boot rc=0"), 6000)
         self.assertGreaterEqual(second - first, 7000)  # the call and 6 s
 
     def test_the_person_s_choice_waits_for_the_menu_s_call(self):

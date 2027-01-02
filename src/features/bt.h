@@ -207,8 +207,8 @@ void pp_bt_boot(void);
 /* ---- the paired controllers called ---- */
 /* A controller switched on before Bluetooth was up (about 6 s after a start) has called in vain and waits: for a minute after
  * a start, or a wake that brings Bluetooth back, the menu calls the paired ones that are not connected ("ppbt connect"), one
- * after the other, each at most PP_BT_CALLS times, with PP_BT_CALL_GAP_MS free after each call: a call to one that is off
- * takes about 11 s, and a controller's own call (its Home) may be refused meanwhile. Not while the Bluetooth screen is open or
+ * after the other, each at most PP_BT_CALLS times, with PP_BT_CALL_GAP_MS free before the first call and after each: a call to
+ * one that is off takes about 11 s, and a controller's own call (its Home), or headphones', may be refused meanwhile. Not while the Bluetooth screen is open or
  * ppbt does something else. */
 #define PP_BT_CALL_MS 60000
 #define PP_BT_CALLS 1

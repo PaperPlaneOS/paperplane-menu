@@ -663,9 +663,10 @@ static struct { uint64_t until, next; char id[PP_BT_DEVS][16]; int calls[PP_BT_D
 void pp_bt_call_start(uint64_t now)
 {
 	memset(&g_call, 0, sizeof g_call);
-	g_call.until = now + PP_BT_CALL_MS;
+	g_call.until = now + PP_BT_CALL_GAP_MS + PP_BT_CALL_MS;
 	g_call.next = now + 1000;
 	g_call.last = -1;
+	g_call.called = 1; /* the controllers' own turn first, from when Bluetooth is on */
 }
 
 int pp_bt_call_wait(uint64_t now)
@@ -677,7 +678,7 @@ int pp_bt_call_wait(uint64_t now)
 void pp_bt_call_tick(uint64_t now, int screen_open)
 {
 	static struct pp_bt_dev devs[PP_BT_DEVS];
-	struct pp_bt_summary s;
+	struct pp_bt_summary s = { 0 }; /* or one like the last call's reads as not changed */
 	if (!g_call.until || now < g_call.next) return;
 	if (now >= g_call.until) { g_call.until = 0; return; }
 	g_call.next = now + 500;
