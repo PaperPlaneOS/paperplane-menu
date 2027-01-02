@@ -118,10 +118,12 @@ no_tv() {
   echo "no-tv" >> "$PAPERPLANE_RUN/ra-args"; echo "[ERROR] [KMS] Couldn't find a suitable DRM device."; exit 139
 }
 no_tv
-# FAKE_RA_LOAD_DELAY: seconds before the state is in (a slow core: the load line comes late; TestHdmi).
+# FAKE_RA_LOAD_DELAY: seconds before the state is in (a slow core: the load line comes late; TestHdmi). FAKE_RESUME_LOAD=fail: it
+# does not load, and RetroArch ends with 75.
 if [ -n "$PP_RESUME_LOAD" ]; then
   echo "load $PP_RESUME_LOAD" >> "$PAPERPLANE_RUN/ra-args"; [ -z "$FAKE_RA_LOAD_DELAY" ] || sleep "$FAKE_RA_LOAD_DELAY"
   no_tv
+  if [ "$FAKE_RESUME_LOAD" = fail ]; then echo "PP_RESUME load=failed why=read"; exit 75; fi
   echo "PP_RESUME load=ok bytes=14 frames=1 ms=1"
 fi
 echo "PP_TIMING ra_first_frame 1234"
@@ -786,8 +788,9 @@ class TestResumeH700(Base):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         ev = [line.split()[1] for line in r.stdout.splitlines() if len(line.split()) > 1]
         order = ["first_frame", "resume_found", "resume_launch", "game_launch", "game_prepare", "game_exit",
-                 "resume_state_removed", "systems_ready"]
+                 "systems_ready"]
         self.assertEqual([n for n in ev if n in order], order, r.stdout)
+        self.assertIn("exit_state_resumed ok=1 system=GBA", r.stdout)
         self.assertRegex(r.stdout, r"game_prepare gpu=ready gpu_rc=0 ")  # started by the worker before the launch, waited for
         self.assertIn("load %s/PaperPlane/resume/game.state" % self.games, read(os.path.join(self.run_dir, "ra-args")))
         self.assertNotIn("readahead", r.stdout)  # not started on a resume boot: the game has read its files
@@ -5057,7 +5060,7 @@ class TestHdmi(Sleepy):
         """The menu, and the place in the game set aside beside its exit saves."""
         self.games_in("GBA", "Game.gba")
         out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\nquit\n",
-                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1", "FAKE_RA_WAIT": "2000", "FAKE_RA_RESUMED_WAIT": "10", "FAKE_RA_END_RC": "75"})
+                       env={"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1", "FAKE_RA_WAIT": "2000", "FAKE_RESUME_LOAD": "fail"})
         self.assertIn("state_kept system=GBA result=kept\n", out)
         self.assertEqual(os.listdir(os.path.join(self.games, "States", "gba", "mGBA")), ["Game.state.auto.bak"])
         self.assertFalse(os.path.exists(os.path.join(self.games, "PaperPlane", "resume", "game.state")))
@@ -5409,6 +5412,26 @@ class TestHdmi(Sleepy):
         self.assertGreaterEqual(int(m.group(2)), 1500)
         self.assertGreaterEqual(int(m.group(1)), 8)
         self.assertRegex(out, r"hdmi_switch to=tv mode=640x480@59\.940 pick=4/5 why=probe ")
+
+    def test_the_place_of_a_change_of_output_outlives_a_crash(self):
+        """The state that took the game over becomes its exit save once the game has it, or as it crashes before: A goes on from there,
+        not from the exit before it."""
+        own = os.path.join(self.games, "States", "gba", "mGBA", "Game.state.auto")
+        end = os.path.join(self.tmp, "end")
+        env = {"FAKE_RA_MODE": "wait", "FAKE_RESUME": "1", "FAKE_RA_WAIT": "2000", "FAKE_RA_END_RC": "139"}
+        for name, more, script in (("loaded", {"FAKE_RA_END_FILE": end}, f"ingame waitlog exit_state_resumed\ningame run touch {end}\n"),
+                                   ("loading", {"FAKE_RA_LOAD_DELAY": "1"},
+                                    f"ingame sleep 300\ningame run pkill -KILL -f {os.path.basename(self.tmp)}.*[f]ake-ra\n")):
+            with self.subTest(name):
+                self.games_in("GBA", "Game.gba")
+                write(own, "the exit before it")
+                os.utime(own, (1700000000,) * 2)
+                out = self.hgo(self.UP + "press A\nwait\npress A\ningame hdmi 1\ningame waitlog game_relaunch\n" + script +
+                               "waitcount 2 menu_back\nhdmi 0\nwaitlog hdmi_switch to=panel\nquit\n", env=dict(env, **more))
+                self.assertEqual(out.count(" game_launch "), 2, out)
+                self.assertEqual(read(own), "a resume state", out)
+                self.assertIn(own, read(os.path.join(self.games, "PaperPlane", "recent", "recent.txt")))
+                self.assertFalse(os.path.exists(self.state()))
 
     def test_a_switch_waits_for_the_resume_load(self):
         """A plug in the game started again from its state, before RetroArch has loaded it: the stop waits for the

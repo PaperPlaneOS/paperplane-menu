@@ -296,6 +296,8 @@ starts with it on where the device has no stick.
 
 Holding Power in a game saves a resume
 state and powers off; with Resume game on, the next start goes straight back into the game (`src/features/resume.h`).
+Once the resumed game has the state, it is that game's exit save, so a crash or an empty battery after that does not lose
+the place. The state that takes a game to the TV or back to the panel becomes the exit save in the same way.
 
 A state holds the game's save memory too, so resuming it after a newer in-game save has come from another device or a
 computer would end with the older save written over the newer one. Each exit therefore notes the game's saves (size,

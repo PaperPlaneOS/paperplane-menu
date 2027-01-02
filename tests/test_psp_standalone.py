@@ -501,7 +501,8 @@ class TestPspSaves(Psp):
         self.assertIn("load " + self.state, self.args())
         self.assertEqual(self.penv()["PP_RESUME_LOAD"], self.state)
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "ra-args")))
-        self.assertIn("resume_state_removed", r.stdout)
+        self.assertIn("exit_state_resumed ok=1 system=PSP", r.stdout)
+        self.assertFalse(os.path.exists(self.state))
 
     def test_a_newer_save_starts_the_game_from_its_start(self):
         """A save folder of the disc's id that changed after the exit (save_note.h), in both emulators: no state, and
