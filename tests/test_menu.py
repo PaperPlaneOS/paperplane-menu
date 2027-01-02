@@ -34,6 +34,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import exec_cache  # noqa: E402  stand-ins written once and linked (macOS's first-exec check)
 import frames_to_png  # noqa: E402
+import test_romm  # noqa: E402  the stand-in RomM server
 
 # The tests run here, on the Mac, and again on arm64 Linux with musl (tests/run_tests_linux.sh menu: the static musl
 # build, the device's media helper and converter) only where the behaviour can differ there. The host build's display
@@ -8810,6 +8811,134 @@ esac
 CHV_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog cheevos_screen open\n"
 CHV_TYPE = "press A\npress A\npress START\npress A\npress A\npress A\npress START\n"  # Username "q", Password "qq": on Sign in
 CHV_GAME = "waitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n"
+
+
+ROMM_BIN = os.path.join(ROOT, "out", "host", "pp-romm-host")
+# From the systems page: Settings, Apps, the row after Files (no File transfer, scraper key or RetroAchievements here).
+ROMM_OPEN = "press START\npress L1\npress DOWN\npress A\nwaitlog romm_screen open\n"
+
+
+class TestRomM(WifiCase):
+    """RomM's downloads in the menu (src/features/romm.h, romm_screen.h) with the real pp-romm (make romm-host) and a
+    stand-in server (tests/romm/fake_romm.py): sign-in, the lists, a search, downloads into the lists, BIOS files, the
+    holds, Stop and what is left after a restart."""
+
+    def setUp(self):
+        super().setUp()
+        if not os.path.exists(ROMM_BIN):
+            self.skipTest("make romm-host")
+        self.server = test_romm.Server()
+        self.addCleanup(self.server.stop)
+        self.rrun = os.path.join(self.tmp, "ppromm-run")
+        self.env.update(PP_ROMM=ROMM_BIN, PP_ROMM_RUN=self.rrun, PP_CURL=shutil.which("curl"), PP_ROMM_TEST_MDNS=self.server.mdns,
+                        PP_ROMM_TEST_SCALE="50")
+        self.state(wifi="on", link="COMPLETED", ssid_hex=hx("Home"), ip="192.0.2.20/24", connected="1")
+        touch(os.path.join(self.wrun, "lease"))
+        cover = test_romm.png(120, 160).hex()
+        self.big = [{"id": 90, "name": "Big.iso", "size": 2000000}]
+        self.world = dict(
+            platforms=[test_romm.platform(1, "gba", name="Game Boy Advance", roms=3, bios=2),
+                       test_romm.platform(2, "psp", name="PlayStation Portable", roms=1)],
+            roms=[test_romm.rom(1, 1, "G.gba", "Golden Sun"), test_romm.rom(2, 1, "Metroid Fusion (USA).gba", "Metroid Fusion", cover="m.png"),
+                  test_romm.rom(3, 1, "Odd.7z", "Odd"), test_romm.rom(9, 2, "Big.iso", "Big Game", self.big)],
+            firmware=[dict(id=5, platform=1, name="GBA_BIOS.BIN", size=16384), dict(id=6, platform=1, name="gb_bios.bin", size=256)],
+            covers={"m.png": cover}, slow={"f90": {"bytes": 4000, "s": 0.05}})
+        self.server.world(**self.world)
+
+    def account(self):
+        touch(os.path.join(self.games, "PaperPlane", "accounts", "romm.txt"), f"url={self.server.url}\ntoken={test_romm.TOKEN}\n".encode())
+
+    def queue(self):
+        d = os.path.join(self.games, "PaperPlane", "romm", "queue")
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+    def ok(self, script, **kw):
+        r = self.go("waitall\n" + script + "quit\n", **kw)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertNotRegex(r.stderr, "gave up|not there after|Sanitizer")
+        return r.stdout
+
+    def test_the_row_needs_the_program_and_wifi(self):
+        self.assertIn("romm", settings_rows(self.ok("press START\n")))
+        self.assertNotIn("romm", settings_rows(self.ok("press START\n", env={"PP_ROMM": "/none"})))
+        self.assertNotIn("romm", settings_rows(self.ok("press START\n", env={"PP_PPWIFI_CONF": "/none"})))
+        self.assertFalse(os.path.exists(self.rrun))  # nothing ran
+
+    def test_sign_in_form(self):
+        out = self.ok(ROMM_OPEN + "waitlog page=1 sel=0 form=0 signed_in=0\nsnap form\n" + CHV_TYPE +
+                      "snap typed\npress A\nwaitlog msg=No connection\nsnap refused\npress B\nwaitlog romm_screen close\n")
+        self.keep("form", "romm-sign-in")
+        self.keep("typed", "romm-sign-in-typed")
+        self.assertIn("romm sign_in result=noconn", out)
+
+    def test_a_game_into_its_list(self):
+        self.account()
+        out = self.ok(ROMM_OPEN + "waitlog page=0 sel=0 form=0 signed_in=1\nsnap main\npress DOWN\npress A\nwaitlog page=2 sel=0 form=0 signed_in=1 list=ok rows=2\n"
+                      "snap systems\npress A\nwaitlog page=3 sel=0 form=0 signed_in=1 list=ok rows=3\nsnap games\npress A\n"  # on the card: nothing
+                      "press DOWN\npress A\nwaitlog files_lists renewed=1\nwaitlog left=0 run=3 reason= done=1\nsnap after\npress B\npress B\npress B\n"
+                      "waitlog romm_screen close\npress B\nwaitall\npress A\nwait\nsnap list\n")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.games, "Roms", "gba"))), ["G.gba", "Metroid Fusion (USA).gba", "boxart"])
+        self.assertNotIn("Metroid", "".join(ln for ln in out.splitlines(True) if "romm" in ln))
+        for n in ("main", "systems", "games", "after", "list"):
+            self.keep(n, "romm-" + n)
+
+    def test_search(self):
+        self.account()
+        self.ok(ROMM_OPEN + "press DOWN\npress A\nwaitlog list=ok rows=2\npress A\nwaitlog page=3 sel=0 form=0 signed_in=1 list=ok rows=3\n"
+                "press X\nwaitlog page=4\nsnap keys\npress START\nwaitlog page=3\npress X\npress A\npress START\nwaitlog page=3 sel=0 form=0 signed_in=1 list=ok rows=0\n"
+                "snap none\npress B\nwaitlog list=ok rows=3\npress B\nwaitcount 2 page=2 sel=0\n")
+        self.keep("none", "romm-search-none")
+
+    def test_bios_files(self):
+        self.account()
+        self.ok(ROMM_OPEN + "press DOWN\npress DOWN\npress A\nwaitlog page=5 sel=0 form=0 signed_in=1 list=ok rows=2\nsnap bios\npress X\n"
+                "waitlog left=0 run=3 reason= done=2\nsnap done\n")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.games, "Bios"))), ["amiga", "gb_bios.bin", "gba_bios.bin"])
+        self.keep("bios", "romm-bios")
+        self.keep("done", "romm-bios-done")
+
+    BIG = ROMM_OPEN + "press DOWN\npress A\nwaitlog list=ok rows=2\npress DOWN\npress A\nwaitlog list=ok rows=1\npress A\nwaitlog run=1\n"
+
+    def test_in_the_background_then_stopped(self):
+        self.account()
+        self.ok(self.BIG + "press B\npress B\npress DOWN\npress DOWN\npress A\nwaitlog page=6\nsleep 1200\nsnap progress\npress B\npress B\n"
+                "waitlog romm_screen close\npress B\nsnap home\n"
+                "press START\npress L1\npress DOWN\npress A\nwaitcount 2 romm_screen open\npress UP\npress UP\npress A\nwaitcount 2 page=6\npress X\nsnap ask\npress A\n"
+                "waitlog romm end run=4\nwaitlog left=0 run=4\nsnap stopped\n")
+        self.assertEqual(self.queue(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.games, "Roms", "psp", "Big.iso")))
+        for n in ("progress", "home", "ask"):
+            self.keep(n, "romm-" + n)
+
+    def test_cancelled_from_its_row(self):
+        self.account()
+        self.ok(self.BIG + "press A\nwaitlog romm end run=3\nwaitlog left=0 run=3 reason= done=0\n")
+        self.assertEqual(self.queue(), [])
+
+    def test_what_is_left_goes_on_after_a_restart(self):
+        self.account()
+        self.ok(self.BIG)  # the menu's exit
+        self.assertEqual(self.queue(), ["g9"])
+        self.server.world(**dict(self.world, slow={}))
+        self.ok(ROMM_OPEN + "waitlog left=1\npress DOWN\npress DOWN\npress DOWN\npress A\nwaitlog page=6\nsnap left\npress A\nwaitlog left=0 run=3\nsnap done\n")
+        self.assertEqual(os.path.getsize(os.path.join(self.games, "Roms", "psp", "Big.iso")), 2000000)
+        self.keep("done", "romm-downloads-done")
+
+    def test_held_for_a_game(self):
+        self.account()
+        out = self.ok(self.BIG + "press B\npress B\npress B\npress B\nwait\npress A\nwait\npress A\nwaitlog menu_back\nwaitlog romm release\n")
+        self.assertLess(out.index(" game_launch"), out.index(" romm hold why=1"))
+        self.assertLess(out.index(" romm hold why=1"), out.index(" menu_back"))
+
+    def test_without_wifi(self):
+        self.account()
+        self.state(wifi="on", link="SCANNING")
+        self.ok(ROMM_OPEN + "press DOWN\npress A\nwaitlog wifi_screen\n")
+
+    def test_a_server_that_is_gone(self):
+        touch(os.path.join(self.games, "PaperPlane", "accounts", "romm.txt"), b"url=http://127.0.0.1:1\ntoken=x\n")
+        self.ok(ROMM_OPEN + "press DOWN\npress A\nwaitlog list=noconn\nsnap gone\n")
+        self.keep("gone", "romm-no-connection")
 
 
 class TestCheevos(WifiCase):

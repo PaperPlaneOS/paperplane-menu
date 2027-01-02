@@ -40,6 +40,8 @@ int pp_fsc_writing(void);
 void pp_fsc_abort(int timeout_ms);
 /* The games card is about to change (gamescard.h): the same, and the screen closed. -1: the operation still runs. */
 int pp_fsc_close(int timeout_ms);
+/* A size as text: "512 B", "12.3 MB". */
+void pp_fsc_size(uint64_t n, char *out, size_t len);
 const char *pp_fsc_title(void);
 const char *pp_fsc_hints(void);
 /* Everything between the title bar and the footer, and any dialog over it. */

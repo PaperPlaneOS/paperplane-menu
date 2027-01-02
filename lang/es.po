@@ -100,7 +100,7 @@ msgid "Failed to remove some files. See PaperPlane/logs."
 msgstr "Error al borrar algunos archivos. Revisa PaperPlane/logs."
 
 #: src/core/main.c src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c
-#: src/features/scraper_screen.c src/features/xfer_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c src/features/xfer_screen.c
 msgid "Card not ready"
 msgstr "Tarjeta no lista"
 
@@ -183,15 +183,15 @@ msgstr "Imagen del juego"
 msgid "%d.%d s"
 msgstr "%d.%d s"
 
-#: src/core/settings.c
+#: src/core/settings.c src/features/scraper_screen.c
 msgid "3D box"
 msgstr "Caja 3D"
 
-#: src/core/settings.c
+#: src/core/settings.c src/features/scraper_screen.c
 msgid "Title screen"
 msgstr "Pantalla de título"
 
-#: src/core/settings.c
+#: src/core/settings.c src/features/scraper_screen.c
 msgid "Logo"
 msgstr "Logo"
 
@@ -328,7 +328,8 @@ msgid "12-hour"
 msgstr "12 horas"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/romm_screen.c src/features/scraper_screen.c
+#: src/features/wifi_screen.c
 msgid "Off"
 msgstr "Desactivado"
 
@@ -337,7 +338,8 @@ msgid "24-hour"
 msgstr "24 horas"
 
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
-#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/romm_screen.c src/features/scraper_screen.c
+#: src/features/wifi_screen.c
 msgid "On"
 msgstr "Activado"
 
@@ -812,7 +814,8 @@ msgstr "Memoria"
 msgid "Menu"
 msgstr "Menú"
 
-#: src/core/ui.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/signin_form.c
+#: src/core/ui.c src/features/netapps_screen.c src/features/romm_screen.c src/features/scraper_screen.c
+#: src/features/signin_form.c
 msgid "A Open    B Back"
 msgstr "A Abrir    B Atrás"
 
@@ -820,12 +823,14 @@ msgstr "A Abrir    B Atrás"
 msgid "A Reset    B Back"
 msgstr "A Restablecer    B Atrás"
 
-#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
+#: src/core/ui.c src/features/cheevos_screen.c src/features/netapps_screen.c src/features/romm_screen.c
+#: src/features/scraper_screen.c
 msgid "Left/Right Change    B Back"
 msgstr "Izq./Der. Cambiar    B Atrás"
 
-#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/scraper_screen.c
-#: src/features/signin_form.c src/features/switcher.c src/features/update_screen.c src/features/xfer_screen.c
+#: src/core/ui.c src/features/files_screen.c src/features/netapps_screen.c src/features/romm_screen.c
+#: src/features/scraper_screen.c src/features/signin_form.c src/features/switcher.c src/features/update_screen.c
+#: src/features/xfer_screen.c
 msgid "B Back"
 msgstr "B Atrás"
 
@@ -841,7 +846,7 @@ msgstr "A Cambiar    B Atrás"
 msgid "Hold B  Back"
 msgstr "Mantener B  Atrás"
 
-#: src/core/ui.c src/features/update_screen.c
+#: src/core/ui.c src/features/pico8_screen.c src/features/update_screen.c
 msgid "A Install    B Back"
 msgstr "A Instalar    B Atrás"
 
@@ -939,7 +944,7 @@ msgid "Saved settings, overrides and remaps go."
 msgstr "Se borran ajustes, overrides y remaps."
 
 #: src/core/ui.c src/features/bt_screen.c src/features/cheevos_screen.c src/features/files_screen.c
-#: src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
+#: src/features/netapps_screen.c src/features/romm_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "A Yes     B No"
 msgstr "A Sí     B No"
 
@@ -1218,7 +1223,7 @@ msgstr "No puede terminar en punto o espacio"
 msgid "Name too long"
 msgstr "Nombre demasiado largo"
 
-#: src/features/fileops.c src/features/keyboard.c src/features/scraper_screen.c
+#: src/features/fileops.c src/features/keyboard.c src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Done"
 msgstr "OK"
 
@@ -1246,7 +1251,7 @@ msgstr "Elemento no encontrado"
 msgid "Not a folder"
 msgstr "No es una carpeta"
 
-#: src/features/fileops.c src/features/scraper_screen.c
+#: src/features/fileops.c src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Not enough space"
 msgstr "Espacio insuficiente"
 
@@ -1775,7 +1780,7 @@ msgstr "Ranura de estado +"
 msgid "Show FPS"
 msgstr "Mostrar FPS"
 
-#: src/features/hotkeys.c src/features/scraper_screen.c
+#: src/core/settings.c src/features/hotkeys.c src/features/scraper_screen.c
 msgid "Screenshot"
 msgstr "Captura de pantalla"
 
@@ -1966,7 +1971,7 @@ msgstr "Escanea para iniciar sesión"
 msgid "Name"
 msgstr "Nombre"
 
-#: src/features/netapps_screen.c src/features/xfer_screen.c
+#: src/features/netapps_screen.c src/features/romm_screen.c src/features/xfer_screen.c
 msgid "Address"
 msgstr "Dirección"
 
@@ -2035,11 +2040,11 @@ msgstr "Error al instalar (Sin Wi-Fi)"
 msgid "Install failed (Download)"
 msgstr "Error al instalar (Descarga)"
 
-#: src/features/ports.c
+#: src/features/pico8.c src/features/ports.c
 msgid "Install failed (No space)"
 msgstr "Error al instalar (Sin espacio)"
 
-#: src/features/ports.c
+#: src/features/pico8.c src/features/ports.c
 msgid "Install failed"
 msgstr "Error al instalar"
 
@@ -2280,7 +2285,7 @@ msgstr "ppwifi no respondió."
 msgid "No address"
 msgstr "Sin dirección"
 
-#: src/features/wifi_screen.c
+#: src/features/romm_screen.c src/features/wifi_screen.c
 msgid "Not supported"
 msgstr "No compatible"
 
@@ -2392,7 +2397,7 @@ msgstr "Cuenta"
 msgid "Systems"
 msgstr "Sistemas"
 
-#: src/features/scraper_screen.c
+#: src/core/settings.c src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Box art"
 msgstr "Carátula"
 
@@ -2444,7 +2449,7 @@ msgstr "Japón"
 msgid "World"
 msgstr "Mundial"
 
-#: src/features/scraper_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c
 msgid "A Open    X Sign out    B Back"
 msgstr "A Abrir    X Cerrar sesión    B Atrás"
 
@@ -2456,19 +2461,19 @@ msgstr "A Iniciar    B Atrás"
 msgid "A Select    X All    B Back"
 msgstr "A Elegir    X Todos    B Atrás"
 
-#: src/features/scraper_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c
 msgid "X Stop    B Back"
 msgstr "X Detener    B Atrás"
 
-#: src/features/scraper_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Waiting for Wi-Fi"
 msgstr "Esperando Wi-Fi"
 
-#: src/features/cheevos_screen.c src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/romm_screen.c src/features/scraper_screen.c
 msgid "No connection"
 msgstr "Sin conexión"
 
-#: src/features/cheevos_screen.c src/features/scraper_screen.c
+#: src/features/cheevos_screen.c src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Clock not set"
 msgstr "Reloj sin ajustar"
 
@@ -2484,7 +2489,7 @@ msgstr "ScreenScraper no está disponible"
 msgid "Daily limit reached"
 msgstr "Límite diario alcanzado"
 
-#: src/features/scraper_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c
 msgid "Paused (low battery)"
 msgstr "En pausa (batería baja)"
 
@@ -2531,7 +2536,7 @@ msgstr "Encontrados: %d"
 msgid "Not found: %d"
 msgstr "No encontrados: %d"
 
-#: src/features/scraper_screen.c
+#: src/features/romm_screen.c src/features/scraper_screen.c
 #, c-format
 msgid "Failed: %d"
 msgstr "Fallidos: %d"
@@ -2620,3 +2625,119 @@ msgstr "RetroAchievements no responde"
 #, c-format
 msgid "Signed in as %s"
 msgstr "Sesión de %s"
+
+#: src/core/ui.c
+msgid "Games from your server"
+msgstr "Juegos de tu servidor"
+
+#: src/features/romm_screen.c
+msgid "Server"
+msgstr "Servidor"
+
+#: src/features/romm_screen.c
+msgid "Games"
+msgstr "Juegos"
+
+#: src/features/romm_screen.c
+msgid "BIOS files"
+msgstr "Archivos BIOS"
+
+#: src/features/romm_screen.c
+msgid "Downloads"
+msgstr "Descargas"
+
+#: src/features/romm_screen.c
+msgid "Pairing code"
+msgstr "Código"
+
+#: src/features/romm_screen.c
+msgid "On card"
+msgstr "En la tarjeta"
+
+#: src/features/romm_screen.c
+msgid "Queued"
+msgstr "En cola"
+
+#: src/features/romm_screen.c
+msgid "Different"
+msgstr "Diferente"
+
+#: src/features/romm_screen.c
+msgid "A Download    X Search    B Back"
+msgstr "A Descargar    X Buscar    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "A Cancel    X Search    B Back"
+msgstr "A Cancelar    X Buscar    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "X Search    B Back"
+msgstr "X Buscar    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "A Download    X All    B Back"
+msgstr "A Descargar    X Todos    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "A Cancel    X All    B Back"
+msgstr "A Cancelar    X Todos    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "X All    B Back"
+msgstr "X Todos    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "A Resume    X Stop    B Back"
+msgstr "A Reanudar    X Detener    B Atrás"
+
+#: src/features/romm_screen.c
+msgid "Certificate not trusted"
+msgstr "Certificado no válido"
+
+#: src/features/romm_screen.c
+msgid "Sign in again"
+msgstr "Vuelve a iniciar sesión"
+
+#: src/features/romm_screen.c
+msgid "No access in RomM"
+msgstr "Sin permiso en RomM"
+
+#: src/features/romm_screen.c
+msgid "RomM is not responding"
+msgstr "RomM no responde"
+
+#: src/features/romm_screen.c
+msgid "No RomM server found"
+msgstr "No se encontró RomM"
+
+#: src/features/romm_screen.c
+msgid "Address not valid"
+msgstr "Dirección no válida"
+
+#: src/features/romm_screen.c
+msgid "Only https:// outside your network"
+msgstr "Fuera de tu red, solo https://"
+
+#: src/features/romm_screen.c
+msgid "Wrong or expired code"
+msgstr "Código incorrecto o vencido"
+
+#: src/features/romm_screen.c
+msgid "Loading..."
+msgstr "Cargando..."
+
+#: src/features/romm_screen.c
+msgid "Nothing found"
+msgstr "Sin resultados"
+
+#: src/features/romm_screen.c
+msgid "No downloads"
+msgstr "Sin descargas"
+
+#: src/features/romm_screen.c
+msgid "Stop downloads?"
+msgstr "¿Detener las descargas?"
+
+#: src/features/romm_screen.c
+msgid "Downloads done"
+msgstr "Descargas terminadas"

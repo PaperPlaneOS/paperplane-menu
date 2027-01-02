@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* pp-scrape and pp-raproxy: HTTPS requests by the image's curl (/usr/bin/curl, OpenSSL, the system's CA bundle).
+/* pp-scrape, pp-raproxy and pp-romm: HTTPS requests by the image's curl (/usr/bin/curl, OpenSSL, the system's CA bundle).
  *
  * curl runs as a child in its program's process group (the menu's SIGSTOP and SIGCONT reach it too) with a fixed
  * environment and no curlrc; the whole request, URL and output file included, goes to it as a config on its standard
  * input, so no password is ever in a command line (/proc/<pid>/cmdline). Only HTTPS, redirects included, with the
- * certificate checked. Its result comes back on its standard output (-w): the status, the bytes and the type. */
+ * certificate checked; pp-romm alone may also use plain HTTP, for a server on the home network (lan_http). Its result
+ * comes back on its standard output (-w): the status, the bytes and the type. */
 #ifndef PP_SS_HTTP_H
 #define PP_SS_HTTP_H
 
@@ -17,6 +18,12 @@ struct ss_http_cfg {
 	long long speed_kb;   /* the account's download speed, KB/s (0: none) */
 	int connect_s;        /* the longest a connection may take to open, seconds (0: 15) */
 	int idle;             /* 1: at the lowest priority, processor and card, behind a game that is starting */
+	/* pp-romm's; 0 and NULL for the others */
+	const char *auth;     /* the Authorization header's value */
+	const char *resolve;  /* host:port:address, for a name the system can't look up */
+	const char *post_type; /* a POST body's Content-Type (NULL: a form) */
+	int lan_http;         /* 1: plain HTTP too */
+	int resume;           /* 1: carry on at the end of the output file; an error's body is never written to it */
 };
 
 struct ss_http {

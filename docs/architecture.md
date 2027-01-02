@@ -19,6 +19,7 @@ in PaperPlane's [architecture.md](https://github.com/PaperPlaneOS/paperplane/blo
 | `src/helper/` | `pp-media`, the media helper |
 | `src/scrape/` | `pp-scrape`, the scraper, and the `gamelist.xml` code the menu shares with it |
 | `src/raproxy/` | `pp-raproxy`, RetroAchievements' login, local server and offline unlocks |
+| `src/romm/` | `pp-romm`, the RomM downloader |
 | `tools/themec/` | `ppthemec`, the theme converter |
 
 Every folder of `src/` is on the include path, and a file includes another by its name.
@@ -109,11 +110,11 @@ job.
 home screen, the game lists, Settings with its tabs General, Appearance, Network, Hotkeys and Apps and General's
 submenus (Power management, Time & language), and the dialogs. Larger screens are modules in `src/features/`: Files
 (`files_screen.c`), Wi-Fi (`wifi_screen.c`), Bluetooth (`bt_screen.c`), File transfer (`xfer_screen.c`), Update
-(`update_screen.c`), Scraper (`scraper_screen.c`), RetroAchievements (`cheevos_screen.c`; both sign in with
-`signin_form.c`), Tailscale and Syncthing (`netapps_screen.c`), Input test (`input_test.c`), Recent games (`switcher.c`),
-the game search (`search_screen.c`) and the screensaver (`screensaver.c`). The search finds in the lists the worker keeps
-in memory (`find_sync()` in `ui.c`) and reads nothing from the card but the folders in a system's folder, which it has
-the worker list as if they were opened.
+(`update_screen.c`), Scraper (`scraper_screen.c`), RomM (`romm_screen.c`), RetroAchievements (`cheevos_screen.c`; all
+three sign in with `signin_form.c`), Tailscale and Syncthing (`netapps_screen.c`), Input test (`input_test.c`), Recent
+games (`switcher.c`), the game search (`search_screen.c`) and the screensaver (`screensaver.c`). The search finds in the
+lists the worker keeps in memory (`find_sync()` in `ui.c`) and reads nothing from the card but the folders in a system's
+folder, which it has the worker list as if they were opened.
 
 The layout (`src/core/layout.h`) is computed once from the screen size and the text size step when the display opens
 or either changes; screens read its regions and lay out nothing per frame. On the host, `pp_ui_layout_check()` checks
@@ -184,6 +185,7 @@ line (`pp_screen=WxH`, with `pp_rotate`). Adding a device is described in PaperP
 | `pp-media` | Decodes a game's pictures and preview clips, puts together the mixes of Game picture, plays the clips' sound and makes the covers for the cover cache (`src/helper/pp_media.c`). A separate process, so that a damaged file can end only the helper. Started when a picture or clip is first needed, stopped before a game and before sleep. Protocol: `src/features/media_proto.h`; menu side: `src/features/media.c` |
 | `pp-scrape` | The ScreenScraper scraper (`src/scrape/pp_scrape.c`). Started only from the Scraper screen, in its own process group at the lowest priority, and stopped for each game and each sleep (`src/features/scraper.h`). It writes pictures and clips beside the games and merges texts into each system's `gamelist.xml` |
 | `pp-raproxy` | RetroAchievements (`src/raproxy/pp_raproxy.c`, a C port of RAOfflineProxy): checks the login, answers the emulators on 127.0.0.1 during a game, keeps unlocks earned offline and sends them later. Never started at boot unless unlocks are waiting, and then only after the first frame, once Wi-Fi is connected (`src/features/cheevos.h`) |
+| `pp-romm` | Games, box art and BIOS files from the user's RomM server (`src/romm/pp_romm.c`). Started only from the RomM screen and held like the scraper (`src/features/romm.h`). The queue is a folder, `PaperPlane/romm/queue`, a file a download; a cut transfer goes on where it was. Plain HTTP is used only on the home network, where it also looks up `.local` names |
 | `ppthemec` | Converts community themes on the device |
 
 PaperPlane's services for Wi-Fi, updates and Bluetooth are separate programs in PaperPlane; the menu uses them through

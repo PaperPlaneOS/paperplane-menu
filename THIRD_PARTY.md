@@ -36,6 +36,12 @@ changed, so it keeps the original's name with "derivative PaperPlane" added (cla
 that licence, with the licence and the copyright notice beside it (clauses 1 and 4). Ubuntu is a trademark of Canonical
 Ltd.; the licence grants no trademark rights. Settings names the font "Ubuntu" to say which font it is.
 
+## RomM
+
+The RomM downloader (`bin/pp-romm`, Settings > Apps > RomM) contains no third-party code; it runs the image's curl and talks
+to the user's own RomM server (https://github.com/rommapp/romm). How it uses RomM's API and RomM's platform names follow
+Grout's (MIT, Copyright (c) 2025 Brandon T. Kowalski and the Grout contributors, https://github.com/rommapp/grout).
+
 ## ScreenScraper
 
 The scraper (`bin/pp-scrape`, Settings > Apps > Scraper) contains no third-party code; it runs the image's curl. What it

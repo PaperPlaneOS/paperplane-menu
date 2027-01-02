@@ -40,6 +40,8 @@
 #include "xfer_screen.h"
 #include "scraper.h"
 #include "scraper_screen.h"
+#include "romm.h"
+#include "romm_screen.h"
 #include "cheevos.h"
 #include "cheevos_screen.h"
 #include "update_screen.h"
@@ -162,6 +164,8 @@
 /* "RetroAchievements" (cheevos_screen.h), after "Scraper", on an image with pp-raproxy and Wi-Fi (cheevos.h
  * pp_chv_available): A opens the RetroAchievements screen. */
 #define ROW_CHEEVOS   (ROW_HK_RESET + 5)
+/* "RomM" (romm_screen.h), after "Scraper", on an image with pp-romm and Wi-Fi: A opens the RomM screen. */
+#define ROW_ROMM      (ROW_HK_RESET + 8)
 /* "2nd SD card" (gamescard.h pp_gc_use), after the settings of games, while a card is in the second slot that can
  * hold them: kept for each card, not in settings.txt. */
 #define ROW_CARD      (ROW_HK_RESET + 6)
@@ -172,7 +176,7 @@
 #define HINT_PICO8    N_("Needs your own copy of PICO-8")
 /* "Power management", "Time & language" and "Emulators": A opens the submenu, a page of rows of its own (enum set_tab
  * PAGE_*). */
-#define ROW_PAGE(page) (ROW_HK_RESET + 8 + (page) - TAB_COUNT)
+#define ROW_PAGE(page) (ROW_HK_RESET + 9 + (page) - TAB_COUNT)
 #define SET_VISIBLE  (LAY.set.rows) /* 13 at 540 high, 11 at 480: under the tab bar, the hint line above the footer */
 
 /* What the menu says on the systems page with no card or no games, and the hint for PaperPlane's
@@ -649,7 +653,7 @@ static int layout_check_language(const char *lang)
 	static int (*const checks[])(char *, size_t) = {
 		description_check, layout_check, choices_check, pp_grid_layout_check, pp_kb_layout_check, pp_wsc_layout_check, files_check, xfer_check,
 		update_check, about_check, carousel_check, pp_itest_layout_check, pp_sw_layout_check, pp_fnd_layout_check,
-		pp_bsc_layout_check, picker_check, focuspick_check, pp_nsc_layout_check, pp_ssc_layout_check,
+		pp_bsc_layout_check, picker_check, focuspick_check, pp_nsc_layout_check, pp_ssc_layout_check, pp_rsc_layout_check,
 		pp_csc_layout_check, pp_p8s_layout_check,
 	};
 	struct pp_screen keep = pp_screen;
@@ -852,7 +856,7 @@ static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
 	{ SET_SEARCH_BUTTON, ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
 	  ROW_HK(PP_HK_QUIT), ROW_HK(PP_HK_SWITCH), ROW_HK(PP_HK_DPAD), ROW_HK_RESET, ROW_END },
-	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_CHEEVOS, ROW_PORTMASTER, ROW_PICO8, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
+	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_ROMM, ROW_CHEEVOS, ROW_PORTMASTER, ROW_PICO8, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
 	{ SET_SCREEN_OFF, SET_SLEEP_AFTER, SET_SLEEP_POWEROFF, SET_POWER_BUTTON, SET_TAP_TO_POWER, ROW_END },
 	{ SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_LANGUAGE, ROW_END },
 	{ SET_EMULATOR, SET_EMULATOR + 1, SET_EMULATOR + 2, SET_EMULATOR + 3, SET_EMULATOR + 4, SET_EMULATOR + 5, ROW_END },
@@ -883,6 +887,7 @@ static int row_shown(int kind)
 	case ROW_TIME_AUTO: return pp_time_auto_available();
 	case ROW_XFER: return pp_xfer_available();
 	case ROW_SCRAPER: return pp_scr_available();
+	case ROW_ROMM: return pp_romm_available();
 	case ROW_CHEEVOS: return pp_chv_available();
 	case ROW_UPDATE: return pp_update_available();
 	case SET_UPDATE_CHANNEL: /* with Update and its check over the network (Wi-Fi and curl: update_screen.h) */
@@ -982,7 +987,7 @@ static void log_settings_rows(void)
 		{ SET_GAME_PICTURE, "game-picture" }, { SET_MENU_CONTROLS, "menu-controls" }, { SET_THEME, "theme" },
 		{ SET_GAME_LIST, "game-list" },
 		{ SET_BACKGROUND, "background" }, { SET_ACCENT, "accent" }, { SET_FONT, "font" }, { SET_TEXT_SIZE, "text-size" },
-		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" }, { ROW_CHEEVOS, "retroachievements" },
+		{ ROW_FILES, "files" }, { ROW_XFER, "xfer" }, { ROW_SCRAPER, "scraper" }, { ROW_ROMM, "romm" }, { ROW_CHEEVOS, "retroachievements" },
 		{ ROW_PORTMASTER, "portmaster" }, { ROW_PICO8, "pico8" }, { ROW_RA_MENU, "ra-menu" }, { ROW_RA_RESET, "ra-reset" },
 		{ ROW_INPUT_TEST, "input-test" }, { SET_UPDATE_CHANNEL, "update-channel" }, { ROW_UPDATE, "update" },
 		{ ROW_ABOUT, "about" }, { ROW_CARD, "sd-card-2" }, { ROW_PAGE(PAGE_POWER), "power" }, { ROW_PAGE(PAGE_TIME), "time" },
@@ -1083,7 +1088,7 @@ static int settings_choosing(void);
 /* Settings itself on show (not a screen it opened): the one screen that may be drawn a step smaller. */
 static int settings_on_show(void)
 {
-	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_csc_active() || pp_p8s_active() || settings_choosing()) return 0;
+	if (pp_bsc_active() || pp_nsc_active() || pp_ssc_active() || pp_rsc_active() || pp_csc_active() || pp_p8s_active() || settings_choosing()) return 0;
 	return ui.settings_open && !ui.about_open && !pp_wsc_active() && !pp_fsc_active() && !pp_xsc_active() && !pp_usc_active() &&
 	       !pp_itest_active();
 }
@@ -2247,6 +2252,10 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 		if (pp_ssc_key(b, ui.repeating, pp_now_ms()) == SSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
 		return ACT_NONE;
 	}
+	if (pp_rsc_active()) { /* the RomM screen, the same */
+		if (pp_rsc_key(b, ui.repeating, pp_now_ms()) == RSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
+		return ACT_NONE;
+	}
 	if (pp_csc_active()) { /* the RetroAchievements screen, the same; its fields without Wi-Fi hand over to the Wi-Fi screen */
 		if (pp_csc_key(b, ui.repeating, pp_now_ms()) == CSC_OPEN_WIFI) pp_wsc_open(pp_now_ms());
 		return ACT_NONE;
@@ -2341,6 +2350,14 @@ static enum pp_action settings_key(enum pp_btn b, enum pp_setting_id *changed)
 			pp_ui_banner(T("Card not ready"));
 		else
 			pp_ssc_open(pp_now_ms());
+		return ACT_NONE;
+	}
+	if (kind == ROW_ROMM) {
+		if (b != B_A) return ACT_NONE;
+		if (!games_ready())
+			pp_ui_banner(T("Card not ready"));
+		else
+			pp_rsc_open(pp_now_ms());
 		return ACT_NONE;
 	}
 	if (kind == ROW_CHEEVOS) {
@@ -2821,11 +2838,13 @@ static void draw_scr_icon(int x, int y)
 			if (g_scr_icon[r][i] == '#') pp_fill(x + i * s, y + r * s, s, s, ROLE.status);
 }
 
-/* The scraper's count for the status area ("14/150"), into out: 1 while a run goes on and its screen is not open. */
+/* The scraper's count for the status area ("14/150"), or RomM's downloads', into out: 1 while a run goes on and its
+ * screen is not open. */
 static int scr_shown(char *out, size_t cap)
 {
 	out[0] = 0;
-	return !pp_ssc_active() && pp_scr_status(pp_now_ms(), out, cap);
+	if (!pp_ssc_active() && pp_scr_status(pp_now_ms(), out, cap)) return 1;
+	return !pp_rsc_active() && pp_romm_status(pp_now_ms(), out, cap);
 }
 
 /* What the status bar shows for Bluetooth: the Settings row's copy, or the Bluetooth screen's newer reading. */
@@ -4317,6 +4336,12 @@ static void draw_settings(void)
 		draw_footer(pp_ssc_hints());
 		return;
 	}
+	if (pp_rsc_active()) {
+		draw_title(pp_rsc_title());
+		pp_rsc_draw();
+		draw_footer(pp_rsc_hints());
+		return;
+	}
 	if (pp_csc_active()) {
 		draw_title(pp_csc_title());
 		pp_csc_draw();
@@ -4383,7 +4408,7 @@ static void draw_settings(void)
 		} else if (i >= SET_COUNT) { /* the rows that open something, and Reset: no value */
 			const char *label = row_page(i) ? pp_tr(g_tab_names[row_page(i)])
 			                  : i == ROW_FILES ? T("Files") : i == ROW_XFER ? T("File transfer") : i == ROW_SCRAPER ? T("Scraper")
-			                  : i == ROW_CHEEVOS ? "RetroAchievements"
+			                  : i == ROW_ROMM ? "RomM" : i == ROW_CHEEVOS ? "RetroAchievements"
 			                  : i == ROW_RA_MENU ? T("Open RetroArch")
 			                  : i == ROW_RA_RESET ? T("Reset RetroArch") : i == ROW_INPUT_TEST ? T("Input test")
 			                  : i == ROW_PORTMASTER ? T("Install PortMaster") : i == ROW_PICO8 ? T("Install PICO-8") : i == ROW_UPDATE ? T("Update")
@@ -4457,7 +4482,7 @@ static void draw_settings(void)
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
 	const char *hint = kind == SET_THEME ? theme_hint() : kind == ROW_FILES ? T("Manage files on the card") : kind == ROW_XFER ? T("Copy files over Wi-Fi")
-	                 : kind == ROW_SCRAPER ? T("Data: ScreenScraper.fr") : kind == ROW_CARD ? pp_tr(HINT_CARD)
+	                 : kind == ROW_SCRAPER ? T("Data: ScreenScraper.fr") : kind == ROW_ROMM ? T("Games from your server") : kind == ROW_CARD ? pp_tr(HINT_CARD)
 	                 : kind == ROW_SSH ? ssh_hint : kind == SET_RESUME_GAME ? pp_tr(RESUME_HINT) : what ? pp_tr(what)
 	                 : kind == ROW_PORTMASTER ? T("Download over Wi-Fi") : kind == ROW_PICO8 ? pp_tr(HINT_PICO8)
 	                 : kind == ROW_RA_RESET ? (atomic_load(&pp_startup.ra_saved) ? T("Saved settings in use") : T("Defaults in use"))
@@ -4478,7 +4503,7 @@ static void draw_settings(void)
 		            ROLE.text_dim);
 	}
 	draw_footer(kind == ROW_RA_MENU || kind == ROW_WIFI || kind == ROW_FILES || kind == ROW_XFER || kind == ROW_UPDATE || kind == ROW_ABOUT ||
-	                        row_page(kind) || kind == ROW_INPUT_TEST || kind == ROW_SCRAPER || kind == ROW_CHEEVOS || kind == ROW_PICO8
+	                        row_page(kind) || kind == ROW_INPUT_TEST || kind == ROW_SCRAPER || kind == ROW_ROMM || kind == ROW_CHEEVOS || kind == ROW_PICO8
 	                        || kind == ROW_BT || kind == ROW_TAILSCALE || kind == ROW_SYNCTHING
 	                        ? T("A Open    B Back") : kind == ROW_RA_RESET ? T("A Reset    B Back")
 	            : kind == ROW_PORTMASTER ? T("A Install    B Back")
@@ -5318,7 +5343,7 @@ static unsigned long long sig_mix(unsigned long long h, long long v)
 unsigned long long pp_ui_nav_sig(void)
 {
 	if (pp_wsc_active() || pp_bsc_active() || pp_fsc_active() || pp_xsc_active() || pp_usc_active() || pp_nsc_active() ||
-	    pp_ssc_active() || pp_csc_active() || pp_p8s_active() || pp_itest_active() || pp_sw_active())
+	    pp_ssc_active() || pp_rsc_active() || pp_csc_active() || pp_p8s_active() || pp_itest_active() || pp_sw_active())
 		return 0;
 	int *sel = &ui.sys_sel, *top = &ui.sys_top;
 	if (ui.depth > 0) view_cursor(&sel, &top);
@@ -5346,6 +5371,7 @@ unsigned long long pp_ui_move_sig(void)
 	else if (pp_ssc_active()) { v[0] = 8; n = 1 + pp_ssc_nav(v + 1); }
 	else if (pp_csc_active()) { v[0] = 9; n = 1 + pp_csc_nav(v + 1); }
 	else if (pp_p8s_active()) { v[0] = 10; n = 1; }
+	else if (pp_rsc_active()) { v[0] = 11; n = 1 + pp_rsc_nav(v + 1); }
 	else return pp_ui_nav_sig(); /* Input test: 0, its keys never reach the sounds (main.c) */
 	unsigned long long h = 1469598103934665603ull;
 	for (int i = 0; i < n; i++) h = sig_mix(h, v[i]);

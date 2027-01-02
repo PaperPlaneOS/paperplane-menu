@@ -96,6 +96,10 @@ int main(void)
 	test_raproxy_hashes();
 	test_raproxy_json();
 	test_raproxy_images();
+	test_romm_address();
+	test_romm_names();
+	test_romm_mdns();
+	test_romm_menu();
 	test_cheevos_account();
 	test_cheevos_cfg();
 	test_cheevos_ini();

@@ -79,6 +79,10 @@ about 1000 pixels a side. Clips: MP4 with H.264 video (Main or Baseline profile)
 is recommended. With Wi-Fi, Settings > Apps > Scraper downloads all of these; there, 3D box, Screenshot, Title screen,
 Logo and Video are Off until turned on.
 
+With Wi-Fi, Settings > Apps > RomM downloads games with their box art, and BIOS files, from your own
+[RomM](https://romm.app) server (4.8 or later). Sign in with the server's address and a pairing code from RomM's page.
+On the home network an address without `https://` works, as does a `.local` name.
+
 Settings > Appearance has four settings for a game list with a preview:
 
 | Setting | Choices | Default |

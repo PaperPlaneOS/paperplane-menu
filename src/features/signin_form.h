@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the sign-in form of Settings > Apps (Scraper's ScreenScraper account, RetroAchievements).
+/* PaperPlane menu: the sign-in form of Settings > Apps (Scraper's ScreenScraper account, RetroAchievements,
+ * RomM's server).
  *
  * Username and Password in boxes (A opens the on-screen keyboard, whose Done goes on to the next row), then Sign in,
  * which goes to the first empty field while there is one. A failed sign-in keeps what was typed. The screen that opened
@@ -25,6 +26,7 @@ struct pp_signin_form {
 	struct pp_kb kb;
 	char user[PP_SIF_USER_MAX + 1], pass[PP_SIF_PASS_MAX + 1];
 	const char *msg;         /* an error (English), in the hint line until the next key */
+	const char *labels[2];   /* other names for the two fields (N_()), the second then shown as typed: set after pp_sif_open */
 };
 
 /* On Username, user in it ("" for none). */
@@ -40,5 +42,7 @@ void pp_sif_draw(const struct pp_signin_form *f);
 
 /* Host tests: the form's layout rules at the screen's size. */
 int pp_sif_layout_check(char *why, size_t whylen);
+/* The same with other names for the fields. */
+int pp_sif_labels_check(const char *first, const char *second, char *why, size_t whylen);
 
 #endif
