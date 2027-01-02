@@ -249,6 +249,14 @@ msgid "Search games"
 msgstr ""
 
 #: src/core/settings.c
+msgid "Side switch"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Night warmth"
+msgstr ""
+
+#: src/core/settings.c
 #, c-format
 msgid "%d s"
 msgstr ""
@@ -275,6 +283,18 @@ msgstr ""
 #: src/core/settings.c src/core/ui.c src/features/bt.c src/features/bt_screen.c
 #: src/features/cheevos_screen.c src/features/netapps_screen.c src/features/scraper_screen.c src/features/wifi_screen.c
 msgid "Off"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Night mode"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Both"
+msgstr ""
+
+#: src/core/settings.c
+msgid "Mute"
 msgstr ""
 
 #: src/core/settings.c
@@ -657,6 +677,18 @@ msgstr ""
 
 #: src/core/ui.c
 msgid "Enables the recent games menu"
+msgstr ""
+
+#: src/core/ui.c
+msgid "What the switch on the side does"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Night mode keeps its own Brightness"
+msgstr ""
+
+#: src/core/ui.c
+msgid "Needs Night mode on Side switch"
 msgstr ""
 
 #: src/core/ui.c

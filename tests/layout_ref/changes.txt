@@ -1,41 +1,5 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# The home screen's hint line, without A: the footer's
-about.closed  foot
-accent*  foot
-background-*  foot
-battery-*  foot
-clock-*  foot
-files-*.systems  foot
-games.systems-after  foot
-games-card-question.ask  foot
-grid*  foot
-scraper-background.home  foot
-screensaver.*  foot
-search.closed  foot
-search-button.systems-*  foot
-settings-no-wifi*.list  foot
-settings-rows.closed  foot
-settings-wifi.list  foot
-switcher.*  foot
-switcher-off.off  foot
-systems*  foot
-test-mark*  foot
-text-items-list.systems  foot
-update-notice.gone  foot
-wifi-*.list  foot
-
-# A theme's
-artbook*  body,foot
-bg-system-*  body,foot
-cart*  body,foot
-first-boot*.home  body,foot
-games-card-question-*.ask  body,foot
-kit-*  body,foot
-pixel*  body,foot
-switcher-themes.artbook-back  body,foot
-
-# The theme picker's pictures of the home screens
-first-boot*  body,foot
-settings-themes.*  body
+# New rows, on a device with a slide switch only: Side switch and Night warmth
+side-switch.*  new

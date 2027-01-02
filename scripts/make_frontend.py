@@ -103,6 +103,10 @@ SHADER_DIR = os.path.join("frontend", "shared", "shaders")
 SHADER_PRESET = b'#reference "../shaders/paperplane-default.glslp"\n'
 
 
+# The same for RetroArch's Vulkan driver (the A133P), which takes slang shaders only: <name>/<name>.slangp.
+SLANG_PRESET = b'#reference "../shaders/paperplane-default.slangp"\n'
+
+
 def shader_files():
     """{zip name: source path} of SHADER_DIR's files, in name order."""
     files = {}

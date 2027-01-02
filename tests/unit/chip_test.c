@@ -12,7 +12,7 @@
  * share one file); each table maps A at its key_a; the chip found by its compatible, the RK3326's kept otherwise. */
 void test_chip_tables(void)
 {
-	const struct pp_chip *chips[] = { &pp_chip_rk3326, &pp_chip_h700 };
+	const struct pp_chip *chips[] = { &pp_chip_rk3326, &pp_chip_h700, &pp_chip_a133p };
 	for (size_t i = 0; i < sizeof chips / sizeof chips[0]; i++) {
 		const struct pp_chip *c = chips[i];
 		CHECK(!c->sleep_tests || (c->wake_alarm_rtc1 && c->game_wake_light_first));
@@ -27,6 +27,8 @@ void test_chip_tables(void)
 	CHECK(strcmp(pp_chip_rk3326.compatible, pp_chip_h700.compatible) != 0);
 	CHECK_EQ(pp_chip_rk3326.id, PP_CHIP_ID_RK3326);
 	CHECK_EQ(pp_chip_h700.id, PP_CHIP_ID_H700);
+	CHECK_EQ(pp_chip_a133p.id, PP_CHIP_ID_A133P);
+	CHECK(strcmp(pp_chip_a133p.compatible, pp_chip_h700.compatible) != 0);
 	/* The RK3326's as the start's (chip.c), and each chip's built-in facts: the TV and Bluetooth only on the H700. */
 	CHECK(pp_chip == &pp_chip_rk3326);
 	struct pp_facts f;

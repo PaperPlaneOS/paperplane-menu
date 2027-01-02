@@ -1,8 +1,8 @@
 @header@
 
-# ---- Display: KMS, GLES on Mesa's Panfrost
-video_driver = "gl"
-video_context_driver = "kms"
+# ---- Display: @video_why@
+video_driver = "@video_driver@"
+video_context_driver = "@video_context@"
 video_fullscreen = "true"
 video_windowed_fullscreen = "false"
 # The mode on screen, whatever it is: KMS keeps the menu's mode.
@@ -22,9 +22,7 @@ video_autoswitch_refresh_rate = "3"
 video_rotation = "@rotation@"
 video_aspect_ratio_auto = "true"
 video_scale_integer = "false"
-# The game's picture: sharp-bilinear-simple for every system. RetroArch finds the root's preset for the core,
-# <core name>/<core name>.glslp beside this file, which points to shaders/paperplane-default.glslp; a preset saved
-# on GAMES (rgui_config_directory) is found first. At an exact integer scale the picture is the same as without it.
+@shader_why@
 video_smooth = "false"
 video_shader_enable = "true"
 # On-screen notifications on, as upstream: save and load state, the state slot, fast forward, the FPS.
@@ -127,7 +125,7 @@ cheevos_challenge_indicators = "false"
 # draw with the assets on the root. What the online updater downloads goes to GAMES, beside the
 # saved settings, and "Reset RetroArch settings" leaves it there.
 assets_directory = "/frontend/paperplane/assets"
-video_shader_dir = "/mnt/games/PaperPlane/retroarch-files/shaders"
+video_shader_dir = "@shader_dir@"
 thumbnails_directory = "/mnt/games/PaperPlane/retroarch-files/thumbnails"
 cheat_database_path = "/mnt/games/PaperPlane/retroarch-files/cheats"
 content_database_path = "/mnt/games/PaperPlane/retroarch-files/database/rdb"

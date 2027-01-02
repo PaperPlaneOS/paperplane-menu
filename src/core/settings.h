@@ -10,6 +10,7 @@
 #include "theme.h"
 
 enum pp_power_button { PWR_ASK = 0, PWR_OFF_NOW = 1 };
+enum pp_side_switch { PP_SWITCH_MUTE = 0, PP_SWITCH_NIGHT = 1, PP_SWITCH_BOTH = 2, PP_SWITCH_COUNT };
 enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
 /* Settings > Theme holds a theme's id: its folder's name, 1..PP_THEME_ID_MAX of a-z 0-9 "-" (pp_theme_id_ok).
  * Hangar - List and Hangar - Grid are built in (no folder); Art Book Next and Pixel are built-in themes with a folder
@@ -35,6 +36,9 @@ struct pp_settings {
 	int bt_volume;        /* 0..20: the volume while a Bluetooth audio device is the sound output (main.c); 10 by
 	                         default, so that headphones never start at the speaker's level */
 	int brightness;       /* 1..10 */
+	int side_switch;      /* "Side switch": enum pp_side_switch, on a device with one (side_switch.h): mute by default */
+	int night_warmth;     /* "Night warmth": 1..PP_NIGHT_WARMTH_MAX, how warm night mode's picture is */
+	int night_brightness; /* 1..10: the brightness while night mode is on, 2 by default */
 	int screen_off_s;     /* 0 is never; 5 m by default */
 	int sleep_after_s;    /* after the screen went off by screen_off_s: 0 at once, 1 m (the default), 5 m or 15 m. A
 	                         Power tap or the lid sleeps at once */
@@ -101,9 +105,14 @@ static inline int pp_settings_flip(const struct pp_settings *s, int theme_flip)
 
 #define PP_VOLUME_MAX 20
 #define PP_BRIGHTNESS_MAX 10
+#define PP_NIGHT_WARMTH_MAX 10
 #define PP_SAVER_SOUND_MAX 3
 
 void pp_settings_defaults(struct pp_settings *s);
+/* Night mode is on (side_switch.h): Brightness is then night_brightness, shown, stepped and lit. */
+void pp_settings_night(int on);
+/* The brightness to light now. */
+int pp_settings_light(const struct pp_settings *s);
 /* Until the person chooses, Diagnostic logs is on with the Beta channel and off with Stable. */
 static inline int pp_settings_diag_on(const struct pp_settings *s)
 {
@@ -138,6 +147,8 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Single system mode adds focus (off | a system's folder): a file without it has Off. */
 /* Show menu controls adds menu_controls (on | off): a file without it has On. */
 /* Tap to power adds tap_to_power (on | off): a file without it has On. */
+/* Night mode adds side_switch (mute | night | both), night_warmth (1 to 10) and night_brightness (1 to 10), each written
+ * once it is not the default. */
 /* Preview video delay adds video_delay_ms (500 to 10000) and Game picture adds game_picture (gamepic.h gp_words), each
  * written once it is not the default. */
 /* Search games adds search_button (x | select | off), written once it is not X. */
@@ -156,6 +167,7 @@ enum pp_setting_id {
 	SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_UPDATE_CHANNEL,
 	SET_FOCUS, SET_MENU_CONTROLS, SET_TAP_TO_POWER, SET_VIDEO_DELAY, SET_GAME_PICTURE, SET_SEARCH_BUTTON,
+	SET_SIDE_SWITCH, SET_NIGHT_WARMTH,
 	SET_EMULATOR, /* on the Emulators page, one a system: SET_EMULATOR + k is pp_emu_system(k)'s */
 	SET_COUNT = SET_EMULATOR + PP_EMU_SYSTEMS
 };

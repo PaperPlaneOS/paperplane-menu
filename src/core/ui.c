@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "side_switch.h"
 #include "carousel.h"
 #include "covers.h"
 #include "cellfont.h"
@@ -139,6 +140,9 @@
 #define HINT_NEEDS_VIDEO      N_("Needs Show preview video")
 /* What a row does, where its name alone may not say. */
 #define HINT_RECENT           N_("Enables the recent games menu")
+#define HINT_SIDE_SWITCH      N_("What the switch on the side does")
+#define HINT_NIGHT_WARMTH     N_("Night mode keeps its own Brightness")
+#define HINT_NEEDS_NIGHT      N_("Needs Night mode on Side switch")
 #define HINT_ONE_SYSTEM       N_("Only shows this system's games")
 #define HINT_VIDEO            N_("Plays preview video when selecting games")
 #define HINT_CARD             N_("Enables 2nd SD slot for games")
@@ -530,7 +534,7 @@ static int settings_check(char *why, size_t whylen)
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
 	/* These in the smaller font where they need it (draw_settings), rather than all of Settings a step smaller. */
-	static const char *const what[] = { HINT_RECENT, HINT_ONE_SYSTEM, HINT_VIDEO, HINT_NEEDS_VIDEO, HINT_CARD, HINT_TAP_TO_POWER,
+	static const char *const what[] = { HINT_SIDE_SWITCH, HINT_NIGHT_WARMTH, HINT_NEEDS_NIGHT, HINT_RECENT, HINT_ONE_SYSTEM, HINT_VIDEO, HINT_NEEDS_VIDEO, HINT_CARD, HINT_TAP_TO_POWER,
 	                                    HINT_PICO8, HINT_SEARCH };
 	for (size_t i = 0; i < sizeof what / sizeof what[0]; i++)
 		PP_LAYOUT_RULE(line_fits(pp_tr(what[i]), (FOOT_COLS - HINT_COLS) * BODY_CW), "Settings: a hint does not fit its line");
@@ -842,7 +846,7 @@ static const char *list_hints(const struct pp_system *sys)
 #define ROW_END (-1)
 #define ROWS_MAX 24 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
-	{ SET_VOLUME, SET_BRIGHTNESS, ROW_PAGE(PAGE_TIME), ROW_PAGE(PAGE_POWER), SET_BUTTON_SOUNDS, SET_SCREENSAVER, SET_SCREENSAVER_SOUND,
+	{ SET_VOLUME, SET_BRIGHTNESS, SET_SIDE_SWITCH, SET_NIGHT_WARMTH, ROW_PAGE(PAGE_TIME), ROW_PAGE(PAGE_POWER), SET_BUTTON_SOUNDS, SET_SCREENSAVER, SET_SCREENSAVER_SOUND,
 	  SET_RESUME_GAME, SET_GAME_SWITCHER, SET_FOCUS, ROW_PAGE(PAGE_EMULATORS), ROW_CARD, SET_DIAG_LOGS, SET_UPDATE_CHANNEL, ROW_UPDATE, ROW_ABOUT,
 	  ROW_END },
 	{ SET_THEME, SET_GAME_LIST, SET_BACKGROUND, SET_ACCENT, SET_FONT, SET_TEXT_SIZE, SET_GAME_PICTURE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO,
@@ -897,6 +901,8 @@ static int row_shown(int kind)
 	case ROW_PAGE(PAGE_EMULATORS): return tab_shown(PAGE_EMULATORS);
 	case SET_TAP_TO_POWER:
 		return pp_power_hold_available();
+	case SET_SIDE_SWITCH: case SET_NIGHT_WARMTH: /* a device with the switch (side_switch.h) */
+		return pp_side_switch_present();
 	case SET_GAME_VIDEO: case SET_GAME_VIDEO_AUDIO:
 		return 1;
 	case SET_GAME_PICTURE: case SET_VIDEO_DELAY: /* the preview's: not with a theme whose game lists are the Shelf */
@@ -969,6 +975,7 @@ static void log_settings_rows(void)
 	static const struct { int kind; const char *name; } names[] = {
 		{ ROW_WIFI, "wifi" }, { ROW_SSH, "ssh" }, { ROW_BT, "bt" }, { ROW_TAILSCALE, "tailscale" }, { ROW_SYNCTHING, "syncthing" },
 		{ SET_LANGUAGE, "language" }, { SET_VOLUME, "volume" },
+		{ SET_SIDE_SWITCH, "side-switch" }, { SET_NIGHT_WARMTH, "night-warmth" },
 		{ SET_BUTTON_SOUNDS, "button-sounds" }, { SET_SCREENSAVER_SOUND, "screensaver-sound" }, { SET_SCREENSAVER, "screensaver" },
 		{ SET_BRIGHTNESS, "brightness" }, { SET_SCREEN_OFF, "screen-off" }, { SET_SLEEP_AFTER, "sleep-after" },
 		{ SET_SLEEP_POWEROFF, "auto-off" }, { SET_POWER_BUTTON, "power-button" }, { SET_TAP_TO_POWER, "tap-to-power" },
@@ -4453,6 +4460,8 @@ static void draw_settings(void)
 	                  : kind == SET_SCREENSAVER_SOUND ? (pp_setting_locked(ui.set, SET_SCREENSAVER_SOUND) ? HINT_NEEDS_SAVER : HINT_SAVER_SOUND)
 	                  : kind == SET_GAME_SWITCHER ? HINT_RECENT : kind == SET_FOCUS ? HINT_ONE_SYSTEM : kind == SET_GAME_VIDEO ? HINT_VIDEO
 	                  : kind == SET_TAP_TO_POWER ? HINT_TAP_TO_POWER : kind == SET_SEARCH_BUTTON ? HINT_SEARCH
+	                  : kind == SET_SIDE_SWITCH ? HINT_SIDE_SWITCH
+	                  : kind == SET_NIGHT_WARMTH ? (pp_setting_locked(ui.set, SET_NIGHT_WARMTH) ? HINT_NEEDS_NIGHT : HINT_NIGHT_WARMTH)
 	                  : (kind == SET_GAME_VIDEO_AUDIO || kind == SET_VIDEO_DELAY) && pp_setting_locked(ui.set, (enum pp_setting_id)kind) ? HINT_NEEDS_VIDEO
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;

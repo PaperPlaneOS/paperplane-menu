@@ -16,7 +16,7 @@ static const struct pp_facts g_builtin_rk3326 = PP_FACTS_DEFAULT_RK3326, g_built
 
 struct pp_facts pp_cap = PP_FACTS_DEFAULT_RK3326;
 
-void pp_facts_default(struct pp_facts *f) { *f = pp_on_h700() ? g_builtin_h700 : g_builtin_rk3326; }
+void pp_facts_default(struct pp_facts *f) { *f = pp_on_allwinner() ? g_builtin_h700 : g_builtin_rk3326; }
 
 /* The file is a few kilobytes (a fixed list of keys); one this size or larger is not used at all. */
 #define FACTS_MAX 16384

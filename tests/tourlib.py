@@ -551,8 +551,8 @@ class Card:
 
     def tabs(self):
         """Settings' tabs shown and their rows, in order (src/core/ui.c g_tab_rows, row_shown)."""
-        general = ["volume", "brightness", "time", "power", "button_sounds", "screensaver", "screensaver_sound", "resume_game",
-                   "game_switcher", "focus", "emulators"] + (["card"] if self.card_on else []) + ["diag_logs"] + \
+        general = ["volume", "brightness"] + (["side_switch", "night_warmth"] if "PP_SIDE_SWITCH" in self.env else []) + [
+                   "time", "power", "button_sounds", "screensaver", "screensaver_sound", "resume_game", "game_switcher", "focus", "emulators"] + (["card"] if self.card_on else []) + ["diag_logs"] + \
                   (["update_channel"] if self.update_on and self.wifi_on and self.curl_found() else []) + \
                   (["update"] if self.update_on else []) + ["about"]
         t = [("general", general), ("appearance", ["theme", "background", "accent", "font", "text_size", "game_picture", "game_video", "game_video_audio", "video_delay", "menu_controls"])]

@@ -2620,3 +2620,35 @@ msgstr "RetroAchievements no responde"
 #, c-format
 msgid "Signed in as %s"
 msgstr "Sesión de %s"
+
+#: src/core/settings.c
+msgid "Side switch"
+msgstr "Interruptor lateral"
+
+#: src/core/settings.c
+msgid "Night warmth"
+msgstr "Calidez nocturna"
+
+#: src/core/settings.c
+msgid "Night mode"
+msgstr "Modo noche"
+
+#: src/core/settings.c
+msgid "Both"
+msgstr "Ambos"
+
+#: src/core/settings.c
+msgid "Mute"
+msgstr "Silencio"
+
+#: src/core/ui.c
+msgid "What the switch on the side does"
+msgstr "Qué hace el interruptor lateral"
+
+#: src/core/ui.c
+msgid "Night mode keeps its own Brightness"
+msgstr "El modo noche tiene su propio brillo"
+
+#: src/core/ui.c
+msgid "Needs Night mode on Side switch"
+msgstr "Requiere Modo noche en Interruptor lateral"
