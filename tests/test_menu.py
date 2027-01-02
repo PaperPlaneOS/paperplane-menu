@@ -6695,6 +6695,22 @@ class QuickBase(SwitcherBase):
         return re.findall(r"game_launch system=GBA .*rom=(.*?\.gba)", out)
 
 
+class TestQuickSwitchAndACard(CardSlot, QuickBase):
+    """Recent games over a game of the system card, with a card put into the second slot meanwhile."""
+
+    @linux(LINUX_FS)
+    def test_the_next_game_is_the_one_on_the_list(self):
+        """The game chosen starts and ends in the folders that the list was of; the card put in is used after it, not under it."""
+        self.zoom_card()
+        self.make_cards()
+        out = self.quick(self.START + self.put(self.A, "ingame ") + self.COMBO + "ingame waitswitcher\n" + self.NEXT + self.press("A") +
+                         "ingame waitlog quick_switch\nwaitcount 2 menu_back\nwaitcount 1 games_card_change\nwaitall\nwaitworker\nquit\n", env=self.card_env())
+        self.assertEqual(self.runs(out), [self.rom, self.next_rom], out)
+        self.assertLess(out.rindex(" game_exit "), out.index(" games_card_settle "))
+        for place, there in ((os.path.join(self.games, "States.system"), True), (os.path.join(self.place(self.A), "States"), False)):
+            self.assertEqual(os.path.exists(os.path.join(place, *GBA_STATES[1:], "Metroid (USA).state.auto")), there, place)
+
+
 class TestSaveFetch(QuickBase):
     """Another system's save for a game that has none here (src/features/save_fetch.h; its rules: tests/test_save_fetch.py), by
     every way into a game: copied before the game starts, and before anything of the start shows. When it can't be written the

@@ -3914,6 +3914,10 @@ static void run_game(const struct pp_launch_req *req)
 	int switch_asked = g_switch.asked, deferred = g_switch_deferred;
 	g_switch_deferred = 0;
 	int relaunch = switch_asked ? switch_after_game(req, rc) : hdmi_after_game(req, rc, deferred);
+	if (relaunch && gc_game_card_gone()) { /* it went with its card: the one of that name on the system card is another game */
+		pp_log_event("game_relaunch", "off=games_card");
+		relaunch = 0;
+	}
 #define RELAUNCH relaunch
 #define SWITCH_ASKED switch_asked
 	/* On to another game only once this one is safely saved: if it should have been and was not, the menu, saying so. */
@@ -3968,7 +3972,9 @@ static void run_game(const struct pp_launch_req *req)
 	pp_gi_pause(0);
 	pp_covers_pause(0);
 	if (!next) pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
-	if (!gc_after_game()) pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
+	/* The game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h). A card put in meanwhile waits
+	 * while a game follows at once: that one is of the folders as they are. */
+	if (next || relaunch || !gc_after_game()) pp_netapps_release();
 	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
