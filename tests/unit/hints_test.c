@@ -34,21 +34,19 @@ void test_hints(void)
 	CHECK_EQ(c[14], 2); CHECK_EQ(c[16], 2);           /* "3 selected" */
 	CHECK_EQ(c[26], 2); CHECK_EQ(c[32], 2);           /* "Power Off": no hint names Power any more */
 	CHECK_EQ(c[37], 1); CHECK_EQ(c[43], 2); CHECK_EQ(c[49], 2); /* "Start Paste here": "here" too */
-	/* Recent games' button, F or Menu: a button as a pair's first word only. */
-	CHECK(pp_hints_word_is_button("Menu", 4, 1)); CHECK(pp_hints_word_is_button("F", 1, 1));
-	CHECK(!pp_hints_word_is_button("Menu", 4, 0)); CHECK(!pp_hints_is_button("Menu", 4));
+	/* Select: a button as a pair's first word only. */
 	CHECK(pp_hints_word_is_button("Start", 5, 0));
 	CHECK(pp_hints_word_is_button("Select", 6, 1)); CHECK(!pp_hints_word_is_button("Select", 6, 0)); /* "Select Mark", "A Select" */
-	hints_cells("Start Settings    Menu Recent", 57, c);
-	CHECK_EQ(c[18], 1); CHECK_EQ(c[21], 1); CHECK_EQ(c[23], 2);
-	hints_cells("F+Start Menu texto    F Recent", 57, c);
-	CHECK_EQ(c[0], 1); CHECK_EQ(c[8], 2); CHECK_EQ(c[13], 2); CHECK_EQ(c[22], 1); CHECK_EQ(c[24], 2);
+	hints_cells("Start Settings    Select Recent", 57, c);
+	CHECK_EQ(c[18], 1); CHECK_EQ(c[23], 1); CHECK_EQ(c[25], 2);
+	hints_cells("F+Start Menu texto    Select Recent", 57, c);
+	CHECK_EQ(c[0], 1); CHECK_EQ(c[8], 2); CHECK_EQ(c[13], 2); CHECK_EQ(c[22], 1); CHECK_EQ(c[29], 2);
 	/* Input test's footer: "Hold B" in the accent, "Back" in the text colour. */
 	CHECK(pp_hints_is_button("Hold", 4));
 	hints_cells("Hold B  Back", 57, c);
 	CHECK_EQ(c[0], 1); CHECK_EQ(c[3], 1); CHECK_EQ(c[4], 0); CHECK_EQ(c[5], 1); CHECK_EQ(c[8], 2); CHECK_EQ(c[11], 2);
 	/* Exactly the pixels pp_text_fit draws, cut or not: only the colours differ. */
-	static const char *const lines[] = { "A Open    Start Settings    Menu Recent", "A Yes     B No",
+	static const char *const lines[] = { "A Open    Start Settings    Select Recent", "A Yes     B No",
 	                                     "A Type  B Del  Start Done  Select Cancel  X Shift  Y Show",
 	                                     "Left/Right Change    B Back", "Cancelling...", "" };
 	static pp_px want[720 * 24]; /* the V4's width: main sets the screen */

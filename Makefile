@@ -94,7 +94,7 @@ SRC_GAMESCARD = src/features/gamescard.c src/features/names_rename.c
 # disc's id (src/features/psp_disc.h). Another system's save for a game without one (src/features/save_fetch.h), a zipped
 # game's by the name in the zip (src/scrape/ss_ident.h).
 SRC_SAVES = src/features/emu_pick.c src/features/saves_layout.c src/features/save_note.c src/features/psp_disc.c src/features/save_fetch.c src/scrape/ss_ident.c
-# Recent games (src/features/switcher.h, recent.h): the screen and its list, after a game and on Fn/Menu: never
+# Recent games (src/features/switcher.h, recent.h): the screen and its list, after a game and on Select: never
 # before the first frame.
 SRC_SWITCHER = src/features/recent.c src/features/switcher.c src/core/game_stop.c src/features/search.c src/features/search_screen.c
 # Standalone PPSSPP (src/features/psp_sa.h): a PSP game's launch: never before the first frame.

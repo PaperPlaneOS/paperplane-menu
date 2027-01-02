@@ -45,7 +45,7 @@ SAME_WHOLE = ("switcher*", "*.recent", "input-test.*", "screensaver.clip", "-*cl
               "-switcher-game-list.list", "-switcher-game-list.back", "-switcher-themes.*-back", "-input-test.row", "-input-test.b-held", "-input-test.after",
               "files-*", "*-files.*", "*-screens.files", "update*", "*-net.update", "-files-*.row", "-files-*.settings", "-files-*.systems",
               "-files-browse.paperplane", "-files-info.paperplane-file", "-update*.row", "-update.back", "-update-notice*",
-              "search*", "-search-button.*")
+              "search*")
 # One line of the body may differ: the setting's own row, settings.txt's size in Files, a theme's hints over its picture,
 # the screen's size in About.
 ONE_LINE = ("accents.*", "*.about*", "*.appearance*", "cart-flip.settings", "settings-lists.*-taken", "settings-locked.audio-*",

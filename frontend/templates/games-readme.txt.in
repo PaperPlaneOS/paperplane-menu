@@ -115,7 +115,7 @@ PaperPlane/recent/                   Recent games: the list and each game's last
 Buttons in the menu:
   A open or play, B back, L/R a page, L2/R2 next letter. Start: Settings.
   Volume keys: volume. @hotkey_name@ with the volume keys: brightness.
-  @hotkey_name@ alone: Recent games (Settings, Recent games).
+  Select: Recent games (Settings, Recent games).
   Tap Power: sleep. Press Power again to wake.
 @lid_menu@
   Hold Power for a second: power off (Settings can make it ask first).

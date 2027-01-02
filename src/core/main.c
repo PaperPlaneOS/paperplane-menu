@@ -3296,7 +3296,7 @@ static void quick_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at
 		if (b == g_quick.rep_btn) g_quick.rep_btn = BTN_NONE_;
 		if (b != B_F || !g_quick.menu_alone) return;
 		g_quick.menu_alone = 0;
-		quick_press(B_B, pid, kill_at); /* Menu alone closes, as in the menu */
+		quick_press(B_B, pid, kill_at); /* Menu alone closes */
 		return;
 	}
 	if (b == g_quick_quit && pp_input_is_held(g_quick_hold)) {
@@ -3309,7 +3309,8 @@ static void quick_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at
 		return;
 	}
 	g_quick.menu_alone = b == B_F;
-	if (b == B_F || b == B_SELECT) return;
+	if (b == B_F || (b == B_SELECT && g_quick_hold == B_SELECT)) return;
+	if (b == B_SELECT) b = B_B; /* closes, as in the menu */
 	quick_press(b, pid, kill_at);
 	if (b == B_LEFT || b == B_RIGHT) {
 		g_quick.rep_btn = b;
@@ -5543,14 +5544,9 @@ static void saver_key(enum pp_btn b)
 	quick_next_run();
 }
 
-/* Fn/Menu (B_F) is also a modifier (F+Vol, F+Start): it acts alone only when let go with no other key pressed since
- * it went down (pp_ui_f_released). */
-static int g_f_alone;
-
 static void handle_key(const struct pp_key_event *e)
 {
 	pp_marquee_restart(); /* any key: a scrolling name back to its start (draw.h) */
-	if (e->pressed && e->btn != B_F) g_f_alone = 0;
 	if (e->btn == B_POWER && pp_now_ms() < g_ignore_power_until) {
 		g_lat_skip = 1; /* the press that woke the device */
 		return;
@@ -5578,11 +5574,6 @@ static void handle_key(const struct pp_key_event *e)
 	/* Settings > Input test (input_test.h): every key but Power, pressed or let go, only lights there (no volume,
 	 * no light, no repeat); the power dialog over it has its keys as anywhere. */
 	int itest = pp_itest_active() && pp_itest_takes(e->btn) && !pp_ui_power_asking();
-	if (!e->pressed && e->btn == B_F && g_f_alone) {
-		g_f_alone = 0;
-		pp_ui_f_released();
-		return;
-	}
 	if (e->pressed) {
 		/* A key while the screen is off only turns it on; one while the screensaver shows is its (saver_key). */
 		enum pp_idle_action ia = pp_idle_input(&g_idle, idle_now());
@@ -5604,7 +5595,6 @@ static void handle_key(const struct pp_key_event *e)
 			pp_itest_key(e->btn, 1, pp_now_ms());
 			return;
 		}
-		if (e->btn == B_F) g_f_alone = 1;
 		const int again = repeats(e->btn); /* on the screen it was pressed on too: B out of the games found deletes no text */
 		handle_press(e->btn, 0);
 		if (again && repeats(e->btn)) {

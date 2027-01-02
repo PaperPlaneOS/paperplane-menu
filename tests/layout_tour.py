@@ -78,7 +78,7 @@ R36S_SCENES = {"boot", "no-card", "games-card-no-games", "games-card-question", 
                "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
                "pixel-test-mark", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "switcher-game", "search", "search-button", "hotkeys", "save-copy-full"}
+               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "switcher-game", "search", "hotkeys", "save-copy-full"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from stage_packages import CORE_LIBRARY_NAME  # noqa: E402
@@ -283,7 +283,7 @@ def _focus_mode(c):
     few_systems(c)
     c.games_in("GBA", "Hacks/Hack.gba")
     c.settings("focus=GBA\n")
-    return (OPEN + "snap list\npress B\nsnap b\npress A\nwait\nsnap folder\npress B\npress F\nwaitswitcher\nsnap recent\n"
+    return (OPEN + "snap list\npress B\nsnap b\npress A\nwait\nsnap folder\npress B\npress SELECT\nwaitswitcher\nsnap recent\n"
             "press B\npress START\n" + c.to_row("focus") + "snap row\npress RIGHT\nsnap row-gbc\npress B\nwait\n"
             "snap gbc\nquit\n")
 
@@ -674,7 +674,7 @@ def _shelf_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -782,7 +782,7 @@ def _cart_flip_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -910,7 +910,7 @@ def _cart_cabinet_shelf(c):
 
 # The opening zoom can land with the next move's pictures not made, and that move is then drawn more coarsely: a key that
 # does nothing has the list drawn at rest, which makes them.
-MOVE_READY = "press SELECT\nsleep 1\nwaitshelf\n"
+MOVE_READY = "press F\nsleep 1\nwaitshelf\n"
 
 
 def cabinet_turn_scene(freeze):
@@ -1026,7 +1026,7 @@ def _cart_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -1602,13 +1602,13 @@ def fnv1a(text):
     return h
 
 
-SW_OPEN = "press F\nwaitswitcher\n"  # Fn/Menu let go: Recent games, every picture in
+SW_OPEN = "press SELECT\nwaitswitcher\n"  # Select: Recent games, every picture in
 
 
 @scene("switcher")
 def _switcher(c):
-    """Recent games (src/features/switcher.h): Fn/Menu alone opens it on the newest game; Right and Left move (a
-    neighbour each side in the middle); X takes a game off; B closes; Fn/Menu again closes. F held with a volume key
+    """Recent games (src/features/switcher.h): Select opens it on the newest game; Right and Left move (a
+    neighbour each side in the middle); X takes a game off; B closes; Select again closes. F held with a volume key
     (the light) opens nothing."""
     few_systems(c)
     art = pixel_art(240, 160)
@@ -1619,7 +1619,7 @@ def _switcher(c):
     return (OPEN + "down F\npress VOLUP\nup F\nsnap f-with-volume\nsleep 1700\n" + SW_OPEN + "snap first\npress RIGHT\n"
             "waitswitcher\nsnap second\npress RIGHT\nwaitswitcher\nsnap third\npress RIGHT\npress RIGHT\nwaitswitcher\nsnap last\n"
             "press LEFT\npress X\nwaitlog switcher_remove\nwaitswitcher\nsnap removed\npress B\nsnap closed\n" + SW_OPEN +
-            "snap again\npress F\nsnap f-closed\nquit\n")
+            "snap again\npress SELECT\nsnap select-closed\nquit\n")
 
 
 # The search's keyboard opens on q: "m" is two rows down and six keys right.
@@ -1636,15 +1636,6 @@ def _search(c):
     c.games_in("NES", "Galaga.nes", "Super Mario Bros. 3.nes", "Metal Gear.nes")
     return (OPEN + "press X\nwait\nsleep 300\nsnap empty\n" + SEARCH_M + "snap one-letter\npress START\nwaitinfo\nsnap games\n"
             "press DOWN\nwaitart\nwaitinfo\nsnap games-next\npress X\npress A\nsnap none\npress SELECT\nsnap closed\nquit\n")
-
-
-@scene("search-button")
-def _search_button(c):
-    """Settings > Hotkeys > Search games at Select: its name in the footers; at Off: the footers without the search."""
-    few_systems(c)
-    row = c.settings_row("search_button")
-    return (OPEN + row + "press RIGHT\nsnap select\npress B\nsnap systems-select\npress A\nwait\nsnap list-select\npress B\n" + row +
-            "press RIGHT\nsnap off\npress B\nsnap systems-off\nquit\n")
 
 
 def _search_themed(theme):
@@ -1722,11 +1713,11 @@ def _switcher_box(c):
 
 @scene("switcher-off")
 def _switcher_off(c):
-    """Recent games Off: Fn/Menu opens nothing."""
+    """Recent games Off: Select opens nothing."""
     few_systems(c)
     c.settings("game_switcher=off\n")
     recent_card(c, [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0)))])
-    return OPEN + "press F\nsleep 200\nsnap off\nquit\n"
+    return OPEN + "press SELECT\nsleep 200\nsnap off\nquit\n"
 
 
 SW_GAMES = [("GBA", "Golden Sun.gba", (240, 160, pixel_art(240, 160), (0, 0))),

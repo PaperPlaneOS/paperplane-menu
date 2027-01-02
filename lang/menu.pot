@@ -244,10 +244,6 @@ msgstr ""
 msgid "Game picture"
 msgstr ""
 
-#: src/core/settings.c src/features/search_screen.c
-msgid "Search games"
-msgstr ""
-
 #: src/core/settings.c
 #, c-format
 msgid "%d s"
@@ -716,8 +712,7 @@ msgid "A Open    Left/Right Change    B Back"
 msgstr ""
 
 #: src/core/ui.c
-#, c-format
-msgid "%s Search    Start Settings"
+msgid "X Search    Start Settings"
 msgstr ""
 
 #: src/core/ui.c
@@ -733,25 +728,11 @@ msgid "Recent"
 msgstr ""
 
 #: src/core/ui.c
-msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
+msgid "A Play    Y Restart    X Search    L2/R2 Letter"
 msgstr ""
 
 #: src/core/ui.c
-msgid "A Play    L/R Page    L2/R2 Letter"
-msgstr ""
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    Y Restart    %s Search    L2/R2 Letter"
-msgstr ""
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    %s Search    L/R Page    L2/R2 Letter"
-msgstr ""
-
-#: src/core/ui.c
-msgid "In the main menu and in game lists"
+msgid "A Play    X Search    L/R Page    L2/R2 Letter"
 msgstr ""
 
 #: src/core/ui.c
@@ -2302,6 +2283,10 @@ msgstr ""
 
 #: src/features/search_screen.c
 msgid "No games found"
+msgstr ""
+
+#: src/features/search_screen.c
+msgid "Search games"
 msgstr ""
 
 #: src/features/signin_form.c

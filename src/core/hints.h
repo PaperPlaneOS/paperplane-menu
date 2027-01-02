@@ -5,9 +5,8 @@
  * spaces or more. Each button's name is drawn in the button colour, its action in the line's own
  * colour. Callers pass the hint_key role (theme.h pp_hint_key: the accent, lighter on a dark background and darker
  * on a light one, so that it reads on the footer bar). A pair's button is its leading words
- * that name a button ("L1 R1 Cursor": L1 and R1), and F or Menu (the button that opens Recent games, chip.h f_name) as its first
- * word only; a pair with none, "3 selected" or "Cancelling...", is all in the
- * line's colour. Layout, the cut and the "..." are pp_text_fit's: only the colours differ.
+ * that name a button ("L1 R1 Cursor": L1 and R1), Select as its first word only; a pair with none, "3 selected" or
+ * "Cancelling...", is all in the line's colour. Layout, the cut and the "..." are pp_text_fit's: only the colours differ.
  *
  * Not on the first frame's path: that footer is an empty bar (pp_ui_first_frame). */
 #ifndef PP_HINTS_H
@@ -21,9 +20,8 @@
  * L2, R2, L/R, L2/R2, Left/Right, Up/Down, F+Start, and Hold, for a held button ("Hold B"); the last three
  * also as the language in force reads them (one word each: "Izq./Der.", "Mantener"). */
 int pp_hints_is_button(const char *s, size_t n);
-/* The same for a word of a hint line, first when it is its pair's first word: also F or Menu there (the names printed
- * on the button that opens Recent games, chip.h f_name), which are words too elsewhere ("F+Start Menu texto"), and Select
- * only there ("A Select" says what A does). */
+/* The same for a word of a hint line, first when it is its pair's first word: Select only there ("A Select"
+ * says what A does). */
 int pp_hints_word_is_button(const char *s, size_t n, int first);
 
 /* Hints on one line of max_cols columns: where they are longer, the gaps between pairs narrower,

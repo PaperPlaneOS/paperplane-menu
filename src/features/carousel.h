@@ -28,7 +28,7 @@ struct cr_ink { pp_px fg, dim, paper; };
 
 /* What sits round the carousel. */
 struct cr_chrome {
-	const char *hints;   /* the footer's hints ("X Search    Start Settings    Menu Recent"), or a message */
+	const char *hints;   /* the footer's hints ("X Search    Start Settings    Select Recent"), or a message */
 	const char *short_hints; /* drawn instead where hints do not fit the theme's place for them; NULL: none */
 	int message;         /* hints is a message: one colour */
 	const char *clock;   /* the clock, or a message in its place, or "" */

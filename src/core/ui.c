@@ -188,25 +188,21 @@
 /* The same opened from Settings, and a setting's choices; and the footer of a row A opens them from. */
 #define CHOICE_HINTS N_("A Select    B Back")
 #define CHOICE_ROW_HINTS N_("A Open    Left/Right Change    B Back")
-/* The home footers: the systems page's, with the search's button (find_hints) or without; and with no systems (no
- * games, no card) the text menu's hint too on a device whose F+Start opens it (its fact PP_CAP_TEXT_MENU,
- * device_facts.h; never on the first frame, whose footer is empty). Each ends with Recent games' button (home_hints). */
-#define HOME_FIND_HINTS N_("%s Search    Start Settings")
+/* The home footers: the systems page's; and with no systems (no games, no card) the text menu's hint too on a device
+ * whose F+Start opens it (its fact PP_CAP_TEXT_MENU, device_facts.h; never on the first frame, whose footer is empty).
+ * Each ends with Recent games' hint (home_hints). */
+#define HOME_HINTS N_("X Search    Start Settings")
 #define START_HINTS N_("Start Settings")
 #define START_TEXT_MENU_HINTS N_("Start Settings    F+Start Text menu")
-/* Recent games' hint: the name printed on its button (chip.h f_name: "Menu", "F") and RECENT_HINT. */
+/* Recent games' hint: its button and RECENT_HINT. */
+#define RECENT_BUTTON "Select"
 #define RECENT_HINT N_("Recent")
 static int no_states(const struct pp_system *sys) { return (sys->flags & PP_SYS_F_PORTS) || pp_pico8_native(sys); }
 static const char *home_hints(const char *hints);
-static const char *find_hints(const char *with, const char *without);
 static const char *start_hints(void) { return home_hints(pp_cap.text_menu ? START_TEXT_MENU_HINTS : START_HINTS); }
 /* The game list's footer; without Y (no_states), Ports' and native PICO-8's (pico8.h): no state to start without. */
-#define LIST_HINTS N_("A Play    Y Restart    L/R Page    L2/R2 Letter")
-#define PORTS_LIST_HINTS N_("A Play    L/R Page    L2/R2 Letter")
-/* The same with the search's button, which takes the page's place in a game list's. */
-#define LIST_FIND_HINTS N_("A Play    Y Restart    %s Search    L2/R2 Letter")
-#define PORTS_LIST_FIND_HINTS N_("A Play    %s Search    L/R Page    L2/R2 Letter")
-#define HINT_SEARCH N_("In the main menu and in game lists")
+#define LIST_HINTS N_("A Play    Y Restart    X Search    L2/R2 Letter")
+#define PORTS_LIST_HINTS N_("A Play    X Search    L/R Page    L2/R2 Letter")
 
 /* OV_HK_*: Settings > Hotkeys' capture ("Press a button"), its "<button> in use" and "Reset hotkeys?". */
 /* OV_THEME_PREP, OV_THEME_USES: the boxes of a theme chosen in Settings (theme_boxes_poll). */
@@ -305,26 +301,12 @@ static int layout_check(char *why, size_t whylen)
 	static const char *const hints[] = { LIST_HINTS, PORTS_LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
 	                                     N_("A Change    X Clear    B Back"), N_("A Change    B Back"),
 	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS, CHOICE_HINTS,
-	                                     CHOICE_ROW_HINTS };
+	                                     CHOICE_ROW_HINTS, START_HINTS, START_TEXT_MENU_HINTS };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(hints[i])), "the hints do not fit the footer");
-	/* The home footers with Recent games' hint, as home_hints makes them. */
-	static const char *const home[] = { START_HINTS, START_TEXT_MENU_HINTS };
-	for (size_t i = 0; i < sizeof home / sizeof home[0]; i++) {
-		char line[160];
-		snprintf(line, sizeof line, "%s    %s %s", pp_tr(home[i]), pp_chip->f_name, pp_tr(RECENT_HINT));
-		PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
-	}
-	/* The same lines with the search's button (find_hints): its longer name; and X, as it is unless changed, with Recent
-	 * games' hint (home_hints leaves that out where the longer one does not fit with it). */
-	static const char *const find[] = { LIST_FIND_HINTS, PORTS_LIST_FIND_HINTS, HOME_FIND_HINTS };
+	/* The home's with Recent games' hint too; the text menu's has that only where it fits (home_hints). */
 	char line[160];
-	for (size_t i = 0; i < sizeof find / sizeof find[0]; i++) {
-		snprintf(line, sizeof line, pp_tr(find[i]), "Select");
-		PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
-	}
-	const size_t n = (size_t)snprintf(line, sizeof line, pp_tr(HOME_FIND_HINTS), "X");
-	if (n < sizeof line) snprintf(line + n, sizeof line - n, "    %s %s", pp_chip->f_name, pp_tr(RECENT_HINT));
+	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), RECENT_BUTTON, pp_tr(RECENT_HINT));
 	PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
 	/* The messages in the middle of the screen (the card's errors stay English: they show before the settings). */
 	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3, TXT_NO_GAMES_CARD,
@@ -488,8 +470,7 @@ static int settings_check(char *why, size_t whylen)
 		struct pp_settings t = probe;
 		const int round = id == SET_THEME || id == SET_BACKGROUND || id == SET_ACCENT || id == SET_CLOCK || id == SET_LANGUAGE ||
 		                  id == SET_POWER_BUTTON || id == SET_TEXT_SIZE || id == SET_FONT ||
-		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL || id == SET_FOCUS || id == SET_SEARCH_BUTTON ||
-		                  id >= SET_EMULATOR;
+		                  id == SET_GAME_LIST || id == SET_UPDATE_CHANNEL || id == SET_FOCUS || id >= SET_EMULATOR;
 		if (!round)
 			for (int k = 0; k < 64 && pp_setting_step(&t, (enum pp_setting_id)id, -1); k++) {} /* from the lowest */
 		if (id == SET_GAME_LIST) t.game_list = PP_GAME_LIST_SHELF; /* chosen, so that a round comes back */
@@ -531,7 +512,7 @@ static int settings_check(char *why, size_t whylen)
 		PP_LAYOUT_RULE(pp_layout_cols_fit(pp_tr(hints[i]), FOOT_COLS - HINT_COLS), "Settings: a hint does not fit its line");
 	/* These in the smaller font where they need it (draw_settings), rather than all of Settings a step smaller. */
 	static const char *const what[] = { HINT_RECENT, HINT_ONE_SYSTEM, HINT_VIDEO, HINT_NEEDS_VIDEO, HINT_CARD, HINT_TAP_TO_POWER,
-	                                    HINT_PICO8, HINT_SEARCH };
+	                                    HINT_PICO8 };
 	for (size_t i = 0; i < sizeof what / sizeof what[0]; i++)
 		PP_LAYOUT_RULE(line_fits(pp_tr(what[i]), (FOOT_COLS - HINT_COLS) * BODY_CW), "Settings: a hint does not fit its line");
 	/* the address alone where the full hint does not fit (Large text) */
@@ -568,20 +549,14 @@ static int carousel_check(char *why, size_t whylen)
 	int n = 0;
 	for (int i = 0; i < pp_system_count && n < PP_MAX_SYSTEMS; i++) titles[n++] = pp_systems[i].title;
 	titles[n++] = T("Settings");
-	/* The home's hint lines, and the same with Recent games' hint (cr_chrome.short_hints). */
-	enum { LINES = 3 };
-	char with_x[80], with_select[80], recent[LINES][160];
-	snprintf(with_x, sizeof with_x, pp_tr(HOME_FIND_HINTS), "X");
-	snprintf(with_select, sizeof with_select, pp_tr(HOME_FIND_HINTS), "Select");
-	const char *const hints[LINES] = { with_x, with_select, pp_tr(START_HINTS) }, *rhints[LINES];
-	for (int i = 0; i < LINES; i++) {
-		snprintf(recent[i], sizeof recent[i], "%s    %s %s", hints[i], pp_chip->f_name, pp_tr(RECENT_HINT));
-		rhints[i] = recent[i];
-	}
+	/* The home's hint line, and the same with Recent games' hint (cr_chrome.short_hints). */
+	char line[160];
+	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), RECENT_BUTTON, pp_tr(RECENT_HINT));
+	const char *const hints[] = { pp_tr(HOME_HINTS) }, *const rhints[] = { line };
 	for (int i = 0; i < pp_theme_count(); i++)
 		if (!pp_theme_is_hangar(pp_theme_at(i)) &&
-		    cr_layout_check(pp_theme_dir(pp_theme_at(i)), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, LINES,
-		                    rhints, LINES, why, whylen))
+		    cr_layout_check(pp_theme_dir(pp_theme_at(i)), pp_screen.w, pp_screen.h, g_check_large, titles, n, hints, 1, rhints, 1,
+		                    why, whylen))
 			return -1;
 	return 0;
 }
@@ -792,13 +767,13 @@ static struct {
 	const struct pp_system *focus; /* Single system mode in force (focus_apply): its game list is the bottom of the stack */
 } ui = { .time_auto = -1, .ssh = -1, .card_to = -1, .display_info = "", .version_info = "" }; /* display_info: the size, at the first frame */
 
-/* hints with Recent games' hint after them while F/Menu opens it (Settings' "Recent games" on, the saved settings in:
- * pp_ui_f_released); else hints. */
+/* hints with Recent games' hint after them while Select opens it (Settings' "Recent games" on, the saved settings in:
+ * switcher_open); else hints. */
 static const char *recent_hints(const char *hints)
 {
 	static char line[160];
 	if (!ui.theme_known || !ui.set || !ui.set->game_switcher) return hints;
-	snprintf(line, sizeof line, "%s    %s %s", hints, pp_chip->f_name, pp_tr(RECENT_HINT));
+	snprintf(line, sizeof line, "%s    %s %s", hints, RECENT_BUTTON, pp_tr(RECENT_HINT));
 	return line;
 }
 
@@ -809,36 +784,16 @@ static const char *home_hints(const char *hints)
 	return pp_layout_hints_fit(line) ? line : pp_tr(hints);
 }
 
-/* The search's button (Settings > Hotkeys > Search games) as its name in hints; NULL when it is off, or the saved
- * settings are not in yet. */
-static const char *find_button(void)
-{
-	if (!ui.theme_known || !ui.set || ui.set->search_button == SEARCH_OFF) return NULL;
-	return ui.set->search_button == SEARCH_SELECT ? "Select" : "X";
-}
-
-/* A footer's hints in the language in force: with the search's button in them, or without while it has none. */
-static const char *find_hints(const char *with, const char *without)
-{
-	static char line[160];
-	const char *b = find_button();
-	if (!b) return pp_tr(without);
-	snprintf(line, sizeof line, pp_tr(with), b);
-	return line;
-}
-static const char *list_hints(const struct pp_system *sys)
-{
-	return no_states(sys) ? find_hints(PORTS_LIST_FIND_HINTS, PORTS_LIST_HINTS) : find_hints(LIST_FIND_HINTS, LIST_HINTS);
-}
+static const char *list_hints(const struct pp_system *sys) { return pp_tr(no_states(sys) ? PORTS_LIST_HINTS : LIST_HINTS); }
 
 /* The Settings page's tabs and their rows, in the order shown, each row only on a device that has it (row_shown); a
  * tab with none is not shown. L1 and R1 go from tab to tab. General: the settings of the device and of games, the
  * submenus "Time & language" and "Power management" (the timers in the order they come, then the Power button's
  * settings) after Brightness, the screensaver's sound after its delay, "Update channel" right above Update and About
  * last. Appearance: the systems page's look ("Game list" right after "Theme", only for a theme with Flip), the preview
- * video and the menu's hints. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: the search's button
- * (search_screen.h), then RetroArch's hotkeys (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i
- * of the tab on show is: a pp_setting_id or a ROW_* above. */
+ * video and the menu's hints. Network: Wi-Fi, Bluetooth, SSH, Tailscale, Syncthing. Hotkeys: RetroArch's hotkeys
+ * (hotkeys.h). Apps: the rows that open something. row_kind(i) is what row i of the tab on show is: a pp_setting_id or
+ * a ROW_* above. */
 #define ROW_END (-1)
 #define ROWS_MAX 24 /* the longest tab's rows and its ROW_END: General */
 static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
@@ -849,7 +804,7 @@ static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
 	  SET_VIDEO_DELAY, SET_MENU_CONTROLS,
 	  ROW_END },
 	{ ROW_WIFI, ROW_BT, ROW_SSH, ROW_TAILSCALE, ROW_SYNCTHING, ROW_END },
-	{ SET_SEARCH_BUTTON, ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
+	{ ROW_HK(PP_HK_HOTKEY), ROW_HK(PP_HK_FF_HOLD), ROW_HK(PP_HK_FF_TOGGLE), ROW_HK(PP_HK_SAVE), ROW_HK(PP_HK_LOAD),
 	  ROW_HK(PP_HK_SLOT_MINUS), ROW_HK(PP_HK_SLOT_PLUS), ROW_HK(PP_HK_FPS), ROW_HK(PP_HK_SCREENSHOT), ROW_HK(PP_HK_MENU),
 	  ROW_HK(PP_HK_QUIT), ROW_HK(PP_HK_SWITCH), ROW_HK(PP_HK_DPAD), ROW_HK_RESET, ROW_END },
 	{ ROW_FILES, ROW_XFER, ROW_SCRAPER, ROW_CHEEVOS, ROW_PORTMASTER, ROW_PICO8, ROW_RA_MENU, ROW_RA_RESET, ROW_INPUT_TEST, ROW_END },
@@ -857,7 +812,7 @@ static const int g_tab_rows[PAGE_COUNT][ROWS_MAX] = {
 	{ SET_CLOCK, SET_TIME_ZONE, ROW_TIME_AUTO, SET_LANGUAGE, ROW_END },
 	{ SET_EMULATOR, SET_EMULATOR + 1, SET_EMULATOR + 2, SET_EMULATOR + 3, SET_EMULATOR + 4, SET_EMULATOR + 5, ROW_END },
 };
-_Static_assert(PP_HK_COUNT + 3 <= ROWS_MAX, "the Hotkeys tab's rows and its ROW_END fit");
+_Static_assert(PP_HK_COUNT + 2 <= ROWS_MAX, "the Hotkeys tab's rows and its ROW_END fit");
 _Static_assert(PP_EMU_SYSTEMS == 6, "a row for each system on the Emulators page");
 #define SET_SEL (ui.tab_sel[ui.set_tab])
 #define SET_TOP (ui.tab_top[ui.set_tab])
@@ -901,8 +856,6 @@ static int row_shown(int kind)
 		return 1;
 	case SET_GAME_PICTURE: case SET_VIDEO_DELAY: /* the preview's: not with a theme whose game lists are the Shelf */
 		return !theme_shelf();
-	case SET_SEARCH_BUTTON: /* on the Hotkeys tab, which only shows with RetroArch's */
-		return ui.hk_ok;
 	case SET_GAME_LIST: /* a theme with Flip, its pack read (flip.h) */
 		return flip_offered();
 	case ROW_FILES:
@@ -976,7 +929,6 @@ static void log_settings_rows(void)
 		{ SET_GAME_SWITCHER, "game-switcher" }, { SET_FOCUS, "focus" }, { ROW_PAGE(PAGE_EMULATORS), "emulators" },
 		{ SET_EMULATOR, "emulator-gba" }, { SET_EMULATOR + 1, "emulator-snes" }, { SET_EMULATOR + 2, "emulator-n64" },
 		{ SET_EMULATOR + 3, "emulator-psp" }, { SET_EMULATOR + 4, "emulator-amiga" }, { SET_EMULATOR + 5, "emulator-nds" },
-		{ SET_SEARCH_BUTTON, "search-button" },
 		{ SET_CLOCK, "clock" }, { SET_TIME_ZONE, "time-zone" }, { ROW_TIME_AUTO, "time-auto" }, { SET_DIAG_LOGS, "diag-logs" },
 		{ SET_GAME_VIDEO, "game-video" }, { SET_GAME_VIDEO_AUDIO, "game-video-audio" }, { SET_VIDEO_DELAY, "video-delay" },
 		{ SET_GAME_PICTURE, "game-picture" }, { SET_MENU_CONTROLS, "menu-controls" }, { SET_THEME, "theme" },
@@ -2137,12 +2089,12 @@ static int hk_capture_key(enum pp_btn b)
 }
 
 /* OV_HK_CONFLICT: A swaps (the other hotkey takes this one's old button, or none), B leaves both. OV_HK_RESET: A puts
- * every hotkey that can change back to the root's, and the search's button to its default. 1 when that one changed. */
-static int hk_dialog_key(enum pp_btn b)
+ * every hotkey that can change back to the root's. */
+static void hk_dialog_key(enum pp_btn b)
 {
 	if (b != B_A) {
 		if (b == B_B) ui.overlay = OV_NONE;
-		return 0;
+		return;
 	}
 	if (ui.overlay == OV_HK_CONFLICT) {
 		int old = ui.hk.value[ui.hk_row];
@@ -2150,7 +2102,7 @@ static int hk_dialog_key(enum pp_btn b)
 		ui.hk.value[ui.hk_row] = ui.hk_btn;
 		ui.overlay = OV_NONE;
 		hk_store(1u << ui.hk_row | 1u << ui.hk_other);
-		return 0;
+		return;
 	}
 	/* PPSSPP's file gets every action that can change, whatever it held. */
 	unsigned changed = 0, all = 0;
@@ -2165,9 +2117,6 @@ static int hk_dialog_key(enum pp_btn b)
 	ui.overlay = OV_NONE;
 	if (atomic_load(&pp_startup.card) != CARD_READY) pp_ui_banner(T("Card not ready"));
 	else hk_store_to(changed, all & ~(1u << PP_HK_HOTKEY));
-	const int search = ui.set->search_button != SEARCH_X;
-	ui.set->search_button = SEARCH_X;
-	return search;
 }
 
 /* A theme chosen in Settings (the theme drawn before it: before). A community theme's build is checked and, where
@@ -2453,10 +2402,9 @@ static void find_sync(void)
 	}
 }
 
-/* The search's button on a home screen or a game list with games to find: 1 with the search open. */
-static int find_open(enum pp_btn b)
+/* X on a home screen or a game list with games to find: 1 with the search open. */
+static int find_open(void)
 {
-	if (!find_button() || b != (ui.set->search_button == SEARCH_SELECT ? B_SELECT : B_X)) return 0;
 	if (!pp_ui_systems_known() || pp_startup.n_systems <= 0 || !games_ready()) return 0;
 	pp_fnd_open(ui.depth ? ui.stack[0]->sys : NULL);
 	find_sync();
@@ -2507,6 +2455,16 @@ static enum pp_action game_view_key(enum pp_btn b, struct pp_launch_req *out)
 	return switcher_req(out) == 0 ? act : ACT_NONE;
 }
 
+/* Select on a home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings
+ * in and "Recent games" on: Recent games opens over it. The screen under it stays as it is: closing shows it again, and
+ * a game started from it comes back to it. */
+static void switcher_open(void)
+{
+	if (!ui.theme_known || !ui.set->game_switcher || !atomic_load(&pp_startup.games_ready)) return;
+	if (ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return;
+	pp_sw_open(pp_games_root(), pp_worker_wake_ui, ui.focus ? 1u << (ui.focus - pp_systems) : PP_SW_ALL);
+}
+
 enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, enum pp_setting_id *changed)
 {
 	screen_layout();
@@ -2539,9 +2497,8 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	}
 	if (ui.overlay == OV_HK_CAPTURE && hk_capture_key(b)) return ACT_NONE;
 	if (ui.overlay == OV_HK_CONFLICT || ui.overlay == OV_HK_RESET) {
-		if (!hk_dialog_key(b)) return ACT_NONE;
-		*changed = SET_SEARCH_BUTTON;
-		return ACT_SETTING;
+		hk_dialog_key(b);
+		return ACT_NONE;
 	}
 	if ((ui.overlay == OV_THEME_PREP || ui.overlay == OV_THEME_USES) && !theme_box_key(b)) return ACT_NONE;
 	if (pp_cap.text_menu && f_held && b == B_START) return ACT_TEXT_MENU; /* the device's fact (device_facts.h) */
@@ -2554,10 +2511,10 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 	if (g_pick.on) return picker_key(b, changed);
 	if (g_fpick.on) return focuspick_key(b, changed);
 	if (pp_sw_active()) {
-		enum pp_sw_act a = pp_sw_key(b);
+		enum pp_sw_act a = b == B_SELECT ? SW_CLOSE : pp_sw_key(b); /* Select, which opened it, closes it too */
 		if (a == SW_CLOSE) {
 			pp_sw_close();
-			pp_log_event("switcher_close", "why=b");
+			pp_log_event("switcher_close", "why=%s", b == B_SELECT ? "select" : "b");
 		} else if (a == SW_RESUME || a == SW_RESTART) {
 			if (switcher_req(out) == 0) return a == SW_RESUME ? ACT_SW_RESUME : ACT_SW_RESTART;
 		}
@@ -2569,7 +2526,11 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 		open_settings();
 		return ACT_NONE;
 	}
-	if (find_open(b)) return ACT_NONE;
+	if (b == B_X && find_open()) return ACT_NONE;
+	if (b == B_SELECT) {
+		switcher_open();
+		return ACT_NONE;
+	}
 	if (art_view()) { /* Art Book Next: a row of systems */
 		int dir = b == B_LEFT || b == B_L1 ? -1 : b == B_RIGHT || b == B_R1 ? 1 : 0;
 		if (dir) {
@@ -2640,26 +2601,6 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 }
 
 int pp_ui_settings_known(void) { return ui.theme_known; }
-
-int pp_ui_f_released(void)
-{
-	screen_layout();
-	focus_sync();
-	oz_end("key"); /* a Shelf's opening zoom or its exit: ended first, as by any key */
-	if (pp_sw_active()) {
-		pp_sw_close();
-		pp_log_event("switcher_close", "why=f");
-		return 1;
-	}
-	/* A home screen (the systems page in any theme) or a system's game list, nothing over it, the saved settings in.
-	 * The screen under it stays as it is: closing shows it again, and a game started from it comes back to it. */
-	if (!ui.theme_known || !ui.set || !ui.set->game_switcher || pp_ui_picker_on()) return 0;
-	if (!atomic_load(&pp_startup.games_ready)) return 0;
-	if (ui.settings_open || ui.overlay != OV_NONE || ui.launching[0] || ui.busy[0]) return 0;
-	ui.banner[0] = 0;
-	pp_sw_open(pp_games_root(), pp_worker_wake_ui, ui.focus ? 1u << (ui.focus - pp_systems) : PP_SW_ALL);
-	return pp_sw_active();
-}
 
 /* ---- drawing ---- */
 
@@ -2975,7 +2916,7 @@ static void draw_artbook(void)
 		if (st == DIR_NEW || st == DIR_QUEUED) pp_worker_request(d);
 	}
 	char status[24];
-	const char *hints = find_hints(HOME_FIND_HINTS, START_HINTS);
+	const char *hints = pp_tr(HOME_HINTS);
 	struct cr_chrome ch = ab_chrome(status, recent_hints(hints));
 	ch.short_hints = hints;
 	if (g_abm.active && ab_t() >= 1
@@ -4092,7 +4033,7 @@ static void draw_list(void)
 		pp_log_event("list_open", "items=%d ms=%llu path=%s", n, (unsigned long long)(pp_now_ms() - g_open.t0), g_open.d->path);
 		g_open.d = NULL;
 	}
-	draw_footer(ui.depth == 0 ? home_hints(find_hints(HOME_FIND_HINTS, START_HINTS)) : list_hints(ui.stack[ui.depth - 1]->sys));
+	draw_footer(ui.depth == 0 ? home_hints(HOME_HINTS) : list_hints(ui.stack[ui.depth - 1]->sys));
 	if (ui.depth > 0 && n > 0) { /* the selected game's name and place, where the theme placed them */
 		size_t shown;
 		int is_dir;
@@ -4123,7 +4064,7 @@ static void draw_find(void)
 static void draw_grid(void)
 {
 	pp_grid_draw(view_count(), ui.sys_sel, &ui.sys_top);
-	draw_footer(home_hints(find_hints(HOME_FIND_HINTS, START_HINTS)));
+	draw_footer(home_hints(HOME_HINTS));
 }
 
 static void draw_about(void);
@@ -4452,7 +4393,7 @@ static void draw_settings(void)
 	                  : kind == SET_SCREENSAVER ? HINT_FROM_KEY : kind == SET_SLEEP_POWEROFF ? HINT_FROM_SLEEP
 	                  : kind == SET_SCREENSAVER_SOUND ? (pp_setting_locked(ui.set, SET_SCREENSAVER_SOUND) ? HINT_NEEDS_SAVER : HINT_SAVER_SOUND)
 	                  : kind == SET_GAME_SWITCHER ? HINT_RECENT : kind == SET_FOCUS ? HINT_ONE_SYSTEM : kind == SET_GAME_VIDEO ? HINT_VIDEO
-	                  : kind == SET_TAP_TO_POWER ? HINT_TAP_TO_POWER : kind == SET_SEARCH_BUTTON ? HINT_SEARCH
+	                  : kind == SET_TAP_TO_POWER ? HINT_TAP_TO_POWER
 	                  : (kind == SET_GAME_VIDEO_AUDIO || kind == SET_VIDEO_DELAY) && pp_setting_locked(ui.set, (enum pp_setting_id)kind) ? HINT_NEEDS_VIDEO
 	                  : kind == SET_SLEEP_AFTER ? (pp_setting_locked(ui.set, SET_SLEEP_AFTER) ? HINT_NEEDS_SCREEN_OFF : HINT_FROM_SCREEN_OFF)
 	                  : NULL;
