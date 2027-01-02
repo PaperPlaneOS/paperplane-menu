@@ -17,6 +17,10 @@ sh tests/run_suites.sh --tier fast                # after each change
 sh tests/run_suites.sh --tier full                # before a pull request, by itself, with the five settings
 ```
 
+Those run directly on a Mac. On Linux, Windows or a Mac, `tools/dev test fast` and `tools/dev test full` in PaperPlane's
+checkout do the same in a container
+([development.md](https://github.com/PaperPlaneOS/paperplane/blob/main/docs/development.md)).
+
 ## Changes
 
 PaperPlane's rules for a good change apply: one subject, tests for what it changes, no regression in start-up time
