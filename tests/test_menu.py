@@ -4963,6 +4963,18 @@ class TestGamesCardChanges(CardSlot, Base):
         self.assertEqual(self.text(self.last), "serial=1234ABCD there=0\n")
         self.keep("pulled", "games-card-removed")
 
+    def test_a_key_before_a_shorter_list_is_drawn(self):
+        """The system card's list is shorter than the pulled card's, where the last game was selected: a key that comes with
+        the one that opens it, before it was ever drawn, takes its last game, nothing past its end."""
+        for g in ("X1.gba", "X2.gba", "X3.gba"):
+            touch(os.path.join(self.place(self.A) + ".out", "Roms", "gba", g))
+        for key in ("A", "Y", "L2", "R2"):
+            starts = key in "AY"
+            with self.subTest(key=key):
+                out = self.go("press A\nwait\npress UP\npress B\nwait\n" + self.pull(self.A) + self.SETTLED + f"press A\npress {key}\n" +
+                              "waitlog menu_back\n" * starts, serial=self.A)
+                self.assertEqual(f"rom={self.games}/Roms/gba/{self.GAME}" in out, starts, out)
+
     def test_each_cards_media_are_its_own(self):
         """The tree is looked for again with each card: the system card's, the games card's, and the first again."""
         name = self.GAME.replace(".gba", ".png")
