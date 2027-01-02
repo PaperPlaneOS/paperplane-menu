@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests: bt. */
 #include "bt.h"
+#include "chip.h"
+#include "device_facts.h"
 #include "unit.h"
 
 /* ppbt's frontend files under /run/ppbt, as ppbt writes them. */
@@ -194,4 +196,38 @@ void test_bt_parse(void)
 	/* Player 1 shared by the device's gamepad (js0, user 1) and the first controller (js1, user 2), a second controller
 	 * (js2, user 3) player 2: RetroArch's users' core ports, from user 1 on. */
 	CHECK(!strcmp(PP_BT_PORT_MAP, "0,0,1,2"));
+}
+
+/* Two paired controllers that are off, ppbt's files the same all the time: 6 s are free before each call, and the second one gets its
+ * call too. Without a ppbt the commands fail, which changes nothing here. */
+void test_bt_calls(void)
+{
+	static const int want[] = { PP_BT_CALL_GAP_MS, 1500, PP_BT_CALL_GAP_MS, 1500, PP_BT_CALL_GAP_MS, -1 };
+	const struct pp_chip *const chip = pp_chip;
+	const struct pp_facts facts = pp_cap;
+	char path[300];
+	uint64_t now = 1000;
+	puts_("ppbt/summary", "gen=1\nbt=on\nscan=idle\nop=connect\nop_state=failed\n");
+	puts_("ppbt/devices", "id=d1 kind=pad paired=1 connected=0 bearer=classic\nid=d2 kind=pad paired=1 connected=0 bearer=classic\n"
+	                      "id=d3 kind=audio paired=1 connected=0 bearer=classic\n");
+	snprintf(path, sizeof path, "%s/ppbt", g_dir);
+	setenv("PP_PPBT_RUN", path, 1);
+	setenv("PAPERPLANE_LIB", path, 1);
+	snprintf(path, sizeof path, "%s/ppbt/summary", g_dir);
+	setenv("PP_PPBT_CONF", path, 1);
+	pp_chip = &pp_chip_h700;
+	pp_cap.bluetooth = 1;
+	CHECK(pp_bt_available());
+	pp_bt_call_start(0);
+	for (int i = 0; i < 6; i++) {
+		CHECK_EQ(pp_bt_call_wait(now), 0);
+		pp_bt_call_tick(now, 0);
+		CHECK_EQ(pp_bt_call_wait(now), want[i]);
+		now += (uint64_t)(want[i] > 0 ? want[i] : 0);
+	}
+	pp_chip = chip;
+	pp_cap = facts;
+	unsetenv("PP_PPBT_RUN");
+	unsetenv("PAPERPLANE_LIB");
+	unsetenv("PP_PPBT_CONF");
 }

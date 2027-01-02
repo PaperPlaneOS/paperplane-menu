@@ -43,6 +43,8 @@
 /* What was asked shows for this long at most, if ppbt's files never catch up (turning on takes a few
  * seconds). */
 #define PEND_MS   10000
+/* A command that waits for another one's end (start) is given up after this long. */
+#define LATER_MS  40000
 /* After a pairing or a connection: "Connecting..." until the controller's input node is there, at most this long
  * (the node comes a few hundred ms after BlueZ's connection). */
 #define NODE_WAIT_MS 5000
@@ -93,6 +95,7 @@ static struct {
 	char pend_gen[24];
 	char target[16]; /* the device asked for last (pair or connect): its result shows */
 	int target_op;   /* BT_OP_PAIR or BT_OP_CONNECT */
+	char later[8], later_id[16]; /* a command that waits for the end of another one (start) */
 	uint64_t ok_at;  /* when its result came: "Connected" once its node is there, or NODE_WAIT_MS on */
 	int forget_ask;
 	char forget[16];
@@ -111,6 +114,19 @@ static void set_pend(int p, uint64_t now)
 
 static int start(const char *word, const char *arg, int pend, uint64_t now)
 {
+	s.later[0] = 0;
+	/* ppbt does one thing at a time and refuses a second, and the menu may be calling a paired controller just now (bt.h
+	 * pp_bt_call_tick, about 11 s for one that is off): what the person asked for goes out when that has ended (read_files).
+	 * What already runs for the same device is not asked for again. */
+	if (arg && s.sum.op_state == BT_OPS_RUNNING) {
+		const int same = !strcmp(s.sum.op_id, arg) && s.sum.op == (pend == PEND_PAIR ? BT_OP_PAIR : pend == PEND_CONNECT ? BT_OP_CONNECT : -1);
+		if (!same) {
+			snprintf(s.later, sizeof s.later, "%s", word);
+			snprintf(s.later_id, sizeof s.later_id, "%s", arg);
+			set_pend(pend, now);
+		}
+		return 0;
+	}
 	if (pp_bt_command(word, arg) != 0) return -1;
 	set_pend(pend, now);
 	return 0;
@@ -165,8 +181,15 @@ static void read_files(uint64_t now)
 			if (!strcmp(s.devs[i].id, s.sel_id)) { s.sel = i + 1; break; }
 	}
 	clamp_sel();
+	if (s.later[0] && (!bt_on() || now - s.pend_at > LATER_MS)) { s.later[0] = 0; s.pend = PEND_NONE; }
+	if (s.later[0] && s.sum.op_state != BT_OPS_RUNNING) {
+		char word[sizeof s.later], id[sizeof s.later_id];
+		memcpy(word, s.later, sizeof word);
+		memcpy(id, s.later_id, sizeof id);
+		if (start(word, id, s.pend, now) != 0) s.pend = PEND_NONE;
+	}
 	int gen_moved = strcmp(s.sum.gen, s.pend_gen) != 0;
-	switch (s.pend) {
+	switch (s.later[0] ? PEND_NONE : s.pend) {
 	case PEND_ON: if (s.sum.bt == BT_STARTING || s.sum.bt == BT_ON || s.sum.bt == BT_STUCK) s.pend = PEND_NONE; break;
 	case PEND_OFF: if (s.sum.bt == BT_STOPPING || s.sum.bt == BT_OFF || s.sum.bt == BT_STUCK) s.pend = PEND_NONE; break;
 	case PEND_SCAN: if (gen_moved && s.sum.scan != BT_SCAN_IDLE) s.pend = PEND_NONE; break;
@@ -180,7 +203,7 @@ static void read_files(uint64_t now)
 	}
 	default: break;
 	}
-	if (s.pend != PEND_NONE && now - s.pend_at > PEND_MS) s.pend = PEND_NONE; /* nothing came: the files say what is */
+	if (s.pend != PEND_NONE && !s.later[0] && now - s.pend_at > PEND_MS) s.pend = PEND_NONE; /* nothing came: the files say what is */
 	if (target_state() == BT_OPS_OK && !s.ok_at) s.ok_at = now ? now : 1;
 	/* Just on (here, at boot or after a wake): a fresh list. */
 	if (bt_on() && !s.was_on) scan(now);
@@ -259,6 +282,7 @@ static void toggle(uint64_t now)
 	if (s.sum.bt == BT_STUCK) return; /* the status line says it: "Restart needed" */
 	int on = shown_on();
 	s.target[0] = 0;
+	s.later[0] = 0;
 	s.ok_at = 0;
 	start(on ? "off" : "on", NULL, on ? PEND_OFF : PEND_ON, now);
 }

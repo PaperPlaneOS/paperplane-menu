@@ -119,6 +119,8 @@ static int vol_key(enum pp_btn b) { return b == B_VOLUP || b == B_VOLDOWN; }
 #define POWER_HOLD_IN_GAME_MS 1000
 #define POWER_HOLD_MENU_MS 1000      /* a tap sleeps, a hold is the power action */
 #define IGNORE_POWER_AFTER_WAKE_MS 700
+/* A start straight into a game (resume_launch): Bluetooth's start this long after the game's, which goes first. */
+#define RESUME_BT_BOOT_MS 4000
 /* Asked to stop (SIGTERM: Power held, the power-off alarm, or PaperPlane powering off),
  * RetroArch closes as after F+Start: auto save state if turned on, the game's save, then exit
  * (drm_ctx check_window, RUNLOOP_TIME_TO_EXIT, retroarch_main_quit). A second
@@ -2033,7 +2035,11 @@ static char **game_environment(void)
 	if (pp_testlog) env[k++] = (char *)"PP_FRAME_LOG=1"; /* PP_FRAMES lines (log_ra_markers) */
 	if (g_fresh_start || pp_chv_game_hardcore()) env[k++] = (char *)"PP_FRESH_START=1"; /* standalone PPSSPP's (g_fresh_start) */
 	if (g_fade_in) env[k++] = (char *)"PP_FADE_IN_MS=" PP_GAME_FADE_IN_MS;
-	if (g_pad_shared) env[k++] = (char *)"PP_RA_PORT_MAP=" PP_BT_PORT_MAP; /* player 1 shared (bt.h) */
+	if (g_pad_shared) { /* the first controller plays with the device's gamepad (bt.h) */
+		static char map[40] = "PP_RA_PORT_MAP=";
+		pp_bt_port_map(pp_cap.joypad, map + 15, sizeof map - 15);
+		env[k++] = map;
+	}
 	if (with_ld) env[k++] = ld;
 	env[k++] = tz;
 	if (g_resume_load[0]) { /* the resume boot's launch: RetroArch's resume patch loads it; a test boot logs its parts */
@@ -3690,6 +3696,9 @@ static void run_game(const struct pp_launch_req *req)
 	uint64_t power_down_at = 0, kill_at = 0, stop_asked = 0, first_probe_at = 0;
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
+	/* A start straight into the game: Bluetooth left on comes on beside it, or no controller could join before its end. Any
+	 * game's start asks, as the resumed one may have been started again on the TV; after the menu's start it is done. */
+	uint64_t bt_boot_at = pid > 0 ? t_launch + RESUME_BT_BOOT_MS : 0;
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
 	game_repeat_stop();
 	g_game_loop = 1;
@@ -3715,6 +3724,10 @@ static void run_game(const struct pp_launch_req *req)
 		if (scr_late && (timeout < 0 || timeout > RESUME_LATE_POLL_MS)) timeout = RESUME_LATE_POLL_MS;
 		if (pm_size_at) {
 			int t = now >= pm_size_at ? 0 : (int)(pm_size_at - now);
+			if (timeout < 0 || t < timeout) timeout = t;
+		}
+		if (bt_boot_at) {
+			int t = now >= bt_boot_at ? 0 : (int)(bt_boot_at - now);
 			if (timeout < 0 || t < timeout) timeout = t;
 		}
 		if (pp_chip->sleep_tests) {
@@ -3803,6 +3816,10 @@ static void run_game(const struct pp_launch_req *req)
 		if (pm_size_at && now >= pm_size_at) {
 			pp_ports_pm_size_log(pid, "run");
 			pm_size_at = 0;
+		}
+		if (bt_boot_at && now >= bt_boot_at) {
+			bt_boot_at = 0;
+			if (!kill_at) pp_bt_boot(); /* ending: the menu's start does it */
 		}
 		if (power_down_at && now >= power_down_at + POWER_HOLD_IN_GAME_MS) {
 			power_down_at = 0;
@@ -5802,6 +5819,8 @@ static int next_timeout(uint64_t now)
 	if (g_toast_until && g_toast_until < next) next = g_toast_until;
 	int bta = pp_bt_audio_wait(&g_bt_audio, now); /* an audio device's disconnect, held (bt.h) */
 	if (bta >= 0 && now + (uint64_t)bta < next) next = now + (uint64_t)bta;
+	int btc = pp_bt_call_wait(now); /* the paired controllers called (bt.h) */
+	if (btc >= 0 && now + (uint64_t)btc < next) next = now + (uint64_t)btc;
 	int fsc = pp_fsc_timeout(now); /* Files: the progress, and the end of what it runs */
 	if (fsc >= 0 && now + (uint64_t)fsc < next) next = now + (uint64_t)fsc;
 	int xsc = pp_xsc_timeout(now); /* File transfer: the server's files, while it is open */
@@ -6213,6 +6232,7 @@ int main(void)
 			struct pp_bt_audio_toast t[PP_BT_AUDIO_MAX]; /* a held disconnect run out */
 			if (g_bt_audio.n && bt_audio_show(t, pp_bt_audio_due(&g_bt_audio, pp_now_ms(), t, PP_BT_AUDIO_MAX))) dirty = 1;
 		}
+		pp_bt_call_tick(pp_now_ms(), pp_bsc_active());
 		pp_bt_reap();
 		if (g_toast_until && pp_now_ms() >= g_toast_until) {
 			g_toast_until = 0;

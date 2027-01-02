@@ -128,6 +128,7 @@ int main(void)
 	test_wifi_parse();
 	test_netapps();
 	test_bt_parse();
+	test_bt_calls();
 	test_keyboard();
 	test_search_fold();
 	test_search_query();
