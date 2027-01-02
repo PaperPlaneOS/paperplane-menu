@@ -4148,6 +4148,18 @@ class TestBluetooth(BtBase):
             self.bgo("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
             self.assertIn("PP_RA_PORT_MAP=%s\n" % want, read(env), there)
 
+    def test_a_dualsense_s_motion_sensors_are_no_controller(self):
+        """They have a jsN of their own (bt.c is_motion), js2 here: the next controller, js3, is player 2, there at the launch or not."""
+        env, js = os.path.join(self.run_dir, "ra-env"), os.path.join(self.sysfs, "class", "input")
+        for n in (2, 3):
+            self.pads(n)
+            write(os.path.join(js, "js1", "device", "name"), "DualSense Wireless Controller\n")
+            write(os.path.join(js, "js1", "device", "properties"), "0\n")
+            write(os.path.join(js, "js2", "device", "name"), "DualSense Wireless Controller Motion Sensors\n")
+            write(os.path.join(js, "js2", "device", "properties"), "40\n")
+            self.bgo("wait\nwaitall\npress A\nwait\npress A\nwaitlog menu_back\nquit\n")
+            self.assertIn("PP_RA_PORT_MAP=0,0,2,1\n", read(env), n)
+
     def test_paired_controllers_are_called_after_the_start(self):
         """Bluetooth left on: the paired controllers that are not connected are called ("ppbt connect"), each once,
         never one that is there, a phone, headphones, or while the Bluetooth screen is open."""

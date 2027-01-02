@@ -586,13 +586,29 @@ void pp_bt_resume(void)
 
 /* ---- RetroArch's players ---- */
 
-static int pads(const char *builtin, int *count, unsigned *which)
+/* The motion sensors of a DualSense have a jsN of their own (the kernel's joydev leaves out only a DualShock 4's and the Pro
+ * Controller's): no controller, or the next one would be one player further. */
+static int is_motion(const char *dir, const char *js)
+{
+	char path[600], text[64];
+	snprintf(path, sizeof path, "%s/%s/device/properties", dir, js);
+	const int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	const ssize_t r = read(fd, text, sizeof text - 1);
+	close(fd);
+	text[r > 0 ? r : 0] = 0;
+	const char *low = strrchr(text, ' '); /* words of 64 bits in hex, the lowest last */
+	return (int)(strtoull(low ? low : text, NULL, 16) >> 6 & 1); /* INPUT_PROP_ACCELEROMETER */
+}
+
+/* The lowest jsN of a controller, how many there are, and which (a bit each); motion: the jsN that are motion sensors. */
+static int pads(const char *builtin, int *count, unsigned *which, unsigned *motion)
 {
 	char dir[300];
 	snprintf(dir, sizeof dir, "%s/class/input", pp_env("PP_SYSFS", "/sys"));
 	DIR *d = opendir(dir);
 	*count = 0;
-	if (which) *which = 0;
+	if (which) *which = *motion = 0;
 	if (!d) return -1;
 	int best = -1;
 	struct dirent *e;
@@ -611,6 +627,10 @@ static int pads(const char *builtin, int *count, unsigned *which)
 		name[r] = 0;
 		name[strcspn(name, "\n")] = 0;
 		if (!strcmp(name, builtin)) continue;
+		if (is_motion(dir, e->d_name)) {
+			if (which) *motion |= 1u << n;
+			continue;
+		}
 		if (best < 0 || n < best) best = (int)n;
 		++*count;
 		if (which) *which |= 1u << n;
@@ -622,17 +642,18 @@ static int pads(const char *builtin, int *count, unsigned *which)
 int pp_bt_pad_js(const char *builtin)
 {
 	int n;
-	return pads(builtin, &n, NULL);
+	return pads(builtin, &n, NULL, NULL);
 }
 
 void pp_bt_port_map(const char *builtin, char *out, size_t len)
 {
-	unsigned have;
+	unsigned have, motion;
 	int n, next = 0, p[4] = { 0 };
-	pads(builtin, &n, &have);
-	for (int there = 1; there >= 0; there--)
+	pads(builtin, &n, &have, &motion);
+	/* The controllers there are, then the free numbers, last what no controller gets. */
+	for (int turn = 0; turn < 3; turn++)
 		for (int js = 1; js < 4; js++)
-			if ((int)(have >> js & 1) == there) p[js] = next++;
+			if ((have >> js & 1 ? 0 : motion >> js & 1 ? 2 : 1) == turn) p[js] = next++;
 	snprintf(out, len, "%d,%d,%d,%d", p[0], p[1], p[2], p[3]);
 }
 

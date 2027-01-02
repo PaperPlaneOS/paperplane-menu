@@ -192,7 +192,8 @@ void pp_bt_resume(void);
  * hotkeys from whichever of player 1's devices holds its hotkey button (Menu on the device, Home on a controller). */
 #define PP_BT_PORT_MAP "0,0,1,2"
 /* The same for the controllers there now: the lowest jsN is the first controller, whatever its number (one that is left when
- * js1 went is player 1), the numbers without a controller come after, for those that connect in the game. */
+ * js1 went is player 1), the numbers without a controller come after, for those that connect in the game; last the ones that are
+ * a controller's motion sensors (a DualSense's: bt.c is_motion). */
 void pp_bt_port_map(const char *builtin, char *out, size_t len);
 /* The lowest /dev/input/jsN whose device is not the built-in gamepad (sysfs class/input/jsN/device/name), or -1: a
  * controller connected at a launch (the menu's log line; a test boot's RetroArch debug lines). */
