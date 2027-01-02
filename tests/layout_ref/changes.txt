@@ -1,25 +1,27 @@
 # What the last change of the screens altered, against the revision before it: "<frame pattern>  <areas>" a line
 # (tests/layout_compare.py --old). The next change starts this list anew.
 
-# The home screen's hint line, without A: the footer's
+# The home screen's hint line, Select for Recent games: the footer's
 about.closed  foot
 accent*  foot
 background-*  foot
 battery-*  foot
+boot.no-games  foot
 clock-*  foot
 files-*.systems  foot
+focus-mode.gbc  foot
+focus-mode-themed.empty  foot
 games.systems-after  foot
 games-card-question.ask  foot
+games-card-no-games.*  foot
 grid*  foot
 scraper-background.home  foot
 screensaver.*  foot
 search.closed  foot
-search-button.systems-*  foot
 settings-no-wifi*.list  foot
 settings-rows.closed  foot
 settings-wifi.list  foot
 switcher.*  foot
-switcher-off.off  foot
 systems*  foot
 test-mark*  foot
 text-items-list.systems  foot
@@ -39,3 +41,14 @@ switcher-themes.artbook-back  body,foot
 # The theme picker's pictures of the home screens
 first-boot*  body,foot
 settings-themes.*  body
+
+# Recent games closed with Select
+switcher.f-closed  gone
+switcher.select-closed  new
+
+# Settings > Hotkeys without Search games
+hotkeys*  body
+hangar-*-tabs.hotkeys  body,foot
+settings-*.hotkeys-*  body,foot
+settings-*.hotkeys-14  gone
+search-button.*  gone
