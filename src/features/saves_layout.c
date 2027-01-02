@@ -261,14 +261,20 @@ static int copy_state(const char *from, const char *to, const struct stat *st)
 	return -1;
 }
 
+int pp_state_move(const char *from, const char *to)
+{
+	struct stat st;
+	if (rename(from, to) == 0) return 0;
+	return errno == EXDEV && stat(from, &st) == 0 ? copy_state(from, to, &st) : -1;
+}
+
 int pp_state_keep(const char *state, const char *exit_state)
 {
 	char to[PATH_CAP];
 	struct stat st, kept;
 	if (snprintf(to, sizeof to, "%s" PP_STATE_KEPT, exit_state) >= (int)sizeof to || stat(state, &st) != 0) return -1;
 	if (stat(to, &kept) == 0 && kept.st_mtime > st.st_mtime) return 1;
-	if (rename(state, to) == 0) return 0;
-	if (errno == EXDEV && copy_state(state, to, &st) == 0) return 0;
+	if (pp_state_move(state, to) == 0) return 0;
 	pp_log("keep %s: %s", to, strerror(errno));
 	return -1;
 }
