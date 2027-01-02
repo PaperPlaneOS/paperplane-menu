@@ -6545,11 +6545,18 @@ class TestSwitcher(SwitcherBase):
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "none"})  # Metroid is the first game listed
         self.assertIn("switcher_save result='none' rc=0", out)
         self.assertEqual(self.entries(), before)
+        self.assertNotIn("host banner", out)
         out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "failed why=nospace saving=1"})
+        self.assertIn("host banner Failed to save the game. See PaperPlane/logs.", out)
         after = self.entries()
         self.assertEqual(after[0]["game"], self.rom)  # the old entry, moved to the front
         self.assertEqual((after[0]["state"], after[0]["frame"]), (self.state, "frame1.screen"))
         self.assertEqual(after[1]["game"], before[0]["game"])
+
+    def test_a_first_save_that_fails_is_said_too(self):
+        out = self.go(self.PLAY + "quit\n", env={"FAKE_SWITCHER_RESULT": "failed why=write"})  # no entry from before
+        self.assertIn("host banner Failed to save the game. See PaperPlane/logs.", out)
+        self.assertFalse(os.path.exists(self.list))
 
     @linux(LINUX_PROC)
     def test_a_power_hold_without_resume_saves_with_the_longer_stop(self):
