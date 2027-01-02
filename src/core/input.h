@@ -89,10 +89,12 @@ int pp_lid_state(void);
  * and value now. Returns how many are present.
  * pp_input_axis_sink: while set, every axis event of a stick that is present goes to it as the kernel
  * gave it (PP_AXIS_LX..PP_AXIS_RY, the value), and so does the end of each report of that node
- * (PP_AXIS_SYNC); the left stick then moves nothing (stick.h). Set to NULL again: the left stick is the
+ * (PP_AXIS_SYNC); a stick of another pad moved well away from its middle gives the sink that pad's sticks
+ * instead (PP_AXIS_PAD, also when a pad that had them goes: ask pp_input_sticks again); the left stick then
+ * moves nothing (stick.h). Set to NULL again: the left stick is the
  * d-pad again from where it is, nothing held.
  * pp_input_flushes: how many flushes so far (a sleep, a game): what was held was let go in the queue. */
-enum { PP_AXIS_SYNC = -1, PP_AXIS_LX, PP_AXIS_LY, PP_AXIS_RX, PP_AXIS_RY };
+enum { PP_AXIS_PAD = -2, PP_AXIS_SYNC = -1, PP_AXIS_LX, PP_AXIS_LY, PP_AXIS_RX, PP_AXIS_RY };
 struct pp_input_stick { int present; int min[2], max[2], value[2]; /* [0] X, [1] Y */ };
 typedef void (*pp_axis_sink)(int axis, int value);
 int pp_input_has(enum pp_btn btn);

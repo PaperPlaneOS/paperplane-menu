@@ -234,6 +234,7 @@ static void stick_reset(struct dev *dv)
 /* Settings > Input test's (input.h): the sink, and the flushes so far. */
 static pp_axis_sink g_sink;
 static unsigned g_flushes;
+static int g_stick_fd = -1; /* while the sink is set: the node whose sticks go to it, the last one with a stick moved; -1 the first */
 
 /* One stick of a node: present when both axes are reported with a usable range (stick.h). */
 static int stick_ask(int fd, const unsigned long *abs, int cx, int cy, struct pp_input_stick *out)
@@ -248,15 +249,22 @@ static int stick_ask(int fd, const unsigned long *abs, int cx, int cy, struct pp
 
 int pp_input_sticks(struct pp_input_stick out[2])
 {
+	int only = 0;
 	memset(out, 0, 2 * sizeof *out);
+	for (int i = 0; i < g_ndev; i++) only |= g_stick_fd >= 0 && g_devs[i].fd == g_stick_fd;
 	for (int i = 0; i < g_ndev; i++) {
 		struct dev *dv = &g_devs[i];
 		unsigned long abs[NLONGS(ABS_MAX + 1)];
 		dv->raw = 0;
 		memset(abs, 0, sizeof abs);
+		if (only && dv->fd != g_stick_fd) continue;
 		if (!dv->is_joypad || ioctl(dv->fd, EVIOCGBIT(EV_ABS, sizeof abs), abs) < 0) continue;
 		if (!out[0].present && pp_input_stick_allowed(0) && stick_ask(dv->fd, abs, ABS_X, ABS_Y, &out[0])) dv->raw |= 1;
-		if (!out[1].present && pp_input_stick_allowed(1) && stick_ask(dv->fd, abs, ABS_RX, ABS_RY, &out[1])) dv->raw |= 2;
+		if (!out[1].present && pp_input_stick_allowed(1)) {
+			/* A controller with triggers as buttons and no ABS_RX (Android's layout): its right stick is ABS_Z, ABS_RZ. */
+			const int z = dv->std && !TEST_BIT(abs, ABS_RX) && TEST_BIT(dv->keys, BTN_TL2);
+			if (stick_ask(dv->fd, abs, z ? ABS_Z : ABS_RX, z ? ABS_RZ : ABS_RY, &out[1])) dv->raw |= z ? 6 : 2;
+		}
 	}
 	return out[0].present + out[1].present;
 }
@@ -298,6 +306,7 @@ void pp_input_axis_sink(pp_axis_sink fn)
 	}
 	g_sink = fn;
 	if (fn) return;
+	g_stick_fd = -1;
 	for (int i = 0; i < g_ndev; i++) {
 		g_devs[i].raw = 0;
 		stick_reset(&g_devs[i]); /* the d-pad again from where the stick is, nothing held */
@@ -309,14 +318,25 @@ unsigned pp_input_flushes(void) { return g_flushes; }
 /* An event for the sink: a present stick's axis, or the end of a report of a node that has one. */
 static int sink_event(const struct dev *dv, const struct input_event *e)
 {
-	if (!g_sink || !dv || !dv->raw) return 0;
+	if (!g_sink || !dv) return 0;
+	if (!dv->raw) { /* another pad's stick past a quarter of its range from the middle: the sink has that pad's from now on */
+		struct input_absinfo a;
+		if (!dv->is_joypad || e->type != EV_ABS || (e->code != ABS_X && e->code != ABS_Y && e->code != ABS_RX && e->code != ABS_RY)) return 0; /* a trigger's ABS_Z does not take it */
+		if (ioctl(dv->fd, EVIOCGABS(e->code), &a) < 0 || !pp_stick_axis_ok(a.minimum, a.maximum)) return 1;
+		const long long off = 2LL * e->value - a.minimum - a.maximum;
+		if ((off < 0 ? -off : off) * 2 < (long long)a.maximum - a.minimum) return 1;
+		g_stick_fd = dv->fd;
+		g_sink(PP_AXIS_PAD, 0);
+		return 1;
+	}
 	if (e->type == EV_SYN && e->code == SYN_REPORT) {
 		g_sink(PP_AXIS_SYNC, 0);
 		return 1;
 	}
 	if (e->type != EV_ABS) return 0;
-	int axis = e->code == ABS_X ? PP_AXIS_LX : e->code == ABS_Y ? PP_AXIS_LY : e->code == ABS_RX ? PP_AXIS_RX
-	         : e->code == ABS_RY ? PP_AXIS_RY : -2;
+	const int z = dv->raw & 4; /* its right stick on ABS_Z, ABS_RZ (pp_input_sticks) */
+	int axis = e->code == ABS_X ? PP_AXIS_LX : e->code == ABS_Y ? PP_AXIS_LY : e->code == (z ? ABS_Z : ABS_RX) ? PP_AXIS_RX
+	         : e->code == (z ? ABS_RZ : ABS_RY) ? PP_AXIS_RY : -2;
 	if (axis < 0 || !(dv->raw & (axis < PP_AXIS_RX ? 1u : 2u))) return 0;
 	g_sink(axis, e->value);
 	return 1;
@@ -484,13 +504,17 @@ static void drop_dev(struct dev *dv, const char *why)
 {
 	int i = (int)(dv - g_devs);
 	char kname[sizeof dv->kname];
-	int pad = dv->std && dv->is_joypad;
+	int pad = dv->std && dv->is_joypad, sticks = g_stick_fd >= 0 && dv->fd == g_stick_fd;
 	snprintf(kname, sizeof kname, "%s", dv->kname);
 	pp_log_event("input_node", "removed=%s controller=%d why=%s", dv->node, dv->std, why);
 	close(dv->fd);
 	if (dv->state_fd >= 0) close(dv->state_fd);
 	memmove(&g_devs[i], &g_devs[i + 1], (size_t)(g_ndev - i - 1) * sizeof g_devs[0]);
 	g_ndev--;
+	if (sticks) {
+		g_stick_fd = -1;
+		if (g_sink) g_sink(PP_AXIS_PAD, 0);
+	}
 	if (pad) pp_input_pad_changed(kname, 0);
 }
 
