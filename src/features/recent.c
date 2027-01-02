@@ -14,6 +14,7 @@
 #include "folders.h"
 #include "pp.h"
 #include "recent.h"
+#include "synced.h"
 
 #define NOTE_TEXT_MAX (PP_SN_MAX * 80 + 80)
 
@@ -220,7 +221,7 @@ static int save(const char *root, const struct pp_recent *l)
 	char *text = malloc(LIST_TEXT_MAX);
 	int n = text ? pp_recent_format(l, text, LIST_TEXT_MAX) : -1;
 	snprintf(path, sizeof path, "%s/" PP_RECENT_DIR, root);
-	if (n < 0 || (mkdir(path, 0755) != 0 && errno != EEXIST)) {
+	if (n < 0 || (pp_mkdir_synced(path) != 0 && errno != EEXIST)) {
 		free(text);
 		return -1;
 	}

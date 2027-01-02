@@ -65,6 +65,7 @@
 #include "save_note.h"
 #include "screensaver.h"
 #include "switcher.h"
+#include "synced.h"
 #include "listing.h"
 #include "settings.h"
 #include "testlog.h"
@@ -2373,7 +2374,7 @@ static void switcher_prepare(const struct pp_launch_req *req)
 	g_sw_save = 0;
 	if (!req || REQ_NO_STATE(req)) return;
 	snprintf(dir, sizeof dir, "%s/" PP_RECENT_DIR, pp_games_root());
-	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+	if (pp_mkdir_synced(dir) != 0 && errno != EEXIST) {
 		pp_log("switcher: %s: %s", dir, strerror(errno));
 		return;
 	}

@@ -19,6 +19,7 @@
 #include "save_note.h"
 #include "saves_layout.h"
 #include "ss_ident.h"
+#include "synced.h"
 
 #define PATH_CAP 1400
 #define NAME_CAP 300
@@ -636,7 +637,7 @@ enum pp_fetch pp_save_fetch(const char *root, const struct pp_system *sys, const
 		result = f.changed ? "changed" : "copied";
 		errno = 0;
 		if (pp_saves_dirs(root, sys, NULL, rom, saves, sizeof saves, NULL, 0) != 0) {
-			if (mkdir(saves, 0755) != 0 && errno != EEXIST) r = errno == ENOSPC ? PP_FETCH_FULL : PP_FETCH_FAILED;
+			if (pp_mkdir_synced(saves) != 0 && errno != EEXIST) r = errno == ENOSPC ? PP_FETCH_FULL : PP_FETCH_FAILED;
 		}
 		if (r == PP_FETCH_OK) {
 			clock = put_clock(&l, c, saves);

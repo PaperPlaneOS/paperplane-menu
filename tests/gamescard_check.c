@@ -868,10 +868,52 @@ static void case_random_1(void) { random_run((unsigned)atoi(pp_env("PP_GC_SEED",
 static void case_random_2(void) { random_run(2); }
 static void case_random_3(void) { random_run(3); }
 
+/* A file as RetroArch writes a save (its patch 0015): beside it, synced, renamed and synced there. */
+static void save_whole(const char *path, const char *text)
+{
+	char tmp[700];
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	CHECK(fd >= 0 && write(fd, text, strlen(text)) == (ssize_t)strlen(text) && fsync(fd) == 0 && close(fd) == 0);
+	CHECK(pp_rename_synced(tmp, path) == 0);
+}
+
+/* The first games of every system: their folders are new, the games save, and the power goes right after. What the card has then is
+ * what a copy of its image has. */
+static void case_first_saves(void)
+{
+	static const char *const names[] = { "G", "Golden Sun (USA)", "Legend of Zelda, The - The Minish Cap (USA, Europe)",
+	                                     "Pokemon - Mystery Dungeon - Red Rescue Team (USA, Australia) (Rev 1)" };
+	static char files[1000][400];
+	char dir[2][600];
+	int n = 0, lost = 0;
+	for (int i = 0; i < pp_system_count; i++) {
+		CHECK(pp_saves_dirs(GAMES, &pp_systems[i], NULL, "G.rom", dir[0], sizeof dir[0], dir[1], sizeof dir[1]) == 0);
+		for (int k = 0; k < 24; k++) {
+			if (k / 2 > i % 12 || n == 1000) break;
+			snprintf(files[n], sizeof files[n], "%.300s/%s %d-%d", dir[k & 1], names[i & 3], i, k);
+			save_whole(files[n], files[n]);
+			n++;
+		}
+	}
+	sh("cp /tmp/games.img /tmp/cut.img && mkdir -p /tmp/m && mount -t vfat -o loop,ro,utf8 /tmp/cut.img /tmp/m");
+	for (int i = 0; i < n; i++) {
+		char at[500], got[400] = "";
+		snprintf(at, sizeof at, "/tmp/m%s", files[i] + strlen(GAMES));
+		FILE *f = fopen(at, "r");
+		if (f) { if (!fgets(got, sizeof got, f)) got[0] = 0; fclose(f); }
+		lost += strcmp(got, files[i]) != 0;
+	}
+	sh("umount /tmp/m && rm /tmp/cut.img");
+	printf("gamescard first_saves: %d of %d not on the card\n", lost, n);
+	CHECK(n > 100 && lost == 0);
+	umount2(GAMES, 0);
+}
+
 static const struct { const char *name; void (*run)(void); } g_cases[] = {
 	{ "exfat", case_exfat }, { "fat", case_fat }, { "ext4", case_ext4 }, { "ext4_states", case_ext4_states }, { "top", case_top }, { "empty", case_empty }, { "dirty", case_dirty }, { "not_ours", case_not_ours },
 	{ "read_only", case_read_only }, { "all_or_none", case_all_or_none }, { "damaged", case_damaged },
-	{ "in_and_out", case_in_and_out }, { "sleep", case_sleep }, { "mark", case_mark },
+	{ "in_and_out", case_in_and_out }, { "sleep", case_sleep }, { "mark", case_mark }, { "first_saves", case_first_saves },
 	{ "turned_read_only", case_turned_read_only }, { "covered_during_a_repair", case_covered_during_a_repair },
 	{ "random_1", case_random_1 }, { "random_2", case_random_2 }, { "random_3", case_random_3 },
 };
