@@ -96,7 +96,8 @@ a save never goes to another card than its game's.
 - Under the card's folders, GAMES's own are covered by an empty read-only one, so a late write fails instead of going
   to the other card.
 - In a game nothing changes. When the card is pulled the game's writes fail; the same card put back is mounted again
-  over the same folders, any other waits for the game's end.
+  over the same folders, any other waits for the game's end, and for that of a game that follows it at once (one chosen on
+  Recent games over it, the same one again on the TV or the panel).
 - Before a sleep in the menu the card is unmounted, and mounted again after the wake's first picture. Lists are read
   again only when the card's free space has changed.
 

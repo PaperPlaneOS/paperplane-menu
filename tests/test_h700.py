@@ -5410,6 +5410,37 @@ class TestHdmi(Sleepy):
         self.assertGreaterEqual(int(m.group(1)), 8)
         self.assertRegex(out, r"hdmi_switch to=tv mode=640x480@59\.940 pick=4/5 why=probe ")
 
+    def games_card(self, text):
+        """The second slot (gamescard.h; tests/test_menu.py TestGamesCard): a card with its own Game.gba; its environment, and the words that
+        put it in and pull it during a game."""
+        card, dev, sector = (os.path.join(self.tmp, n) for n in ("card", "mmcblk1", "sector"))
+        write(os.path.join(card, "Roms", "gba", "Game.gba"), text)
+        with open(sector, "wb") as fh:
+            fh.write(b"\0" * 3 + b"EXFAT   " + b"\0" * 89 + b"\x01\x02\x03\x04" + b"\0" * 406 + b"\x55\xaa")
+        return ({"PP_GAMESCARD_DEV": dev, "PP_GAMESCARD_DIR": card, "PP_GAMESCARD_WAIT_MS": "50"},
+                f"ingame run cp {sector} {dev}.new\ningame run mv {dev}.new {dev}\ningame card\n", f"ingame run rm -rf {dev} {card}\ningame card\n")
+
+    def test_a_card_put_in_waits_for_a_game_that_moves_to_the_tv(self):
+        """The game goes on from its place on the other output in its own folders: those of the card put in meanwhile, with a game of the same
+        name, are in force after it."""
+        self.games_in("GBA", "Game.gba")
+        slot, put, _ = self.games_card("the card's")
+        env = dict(slot, FAKE_RA_MODE="wait", FAKE_RESUME="1", FAKE_RA_WAIT="2000", FAKE_RA_RESUMED_WAIT="60", FAKE_RA_END_RC="0")
+        out = self.hgo(self.UP + "press A\nwait\npress A\n" + put + "ingame hdmi 1\nwaitlog game_relaunch\nwaitlog menu_back\n"
+                       "waitcount 1 games_card_change\nwaitall\nwaitworker\nquit\n", env=env)
+        self.assertEqual(out.count(" game_launch "), 2, out)
+        self.assertLess(out.rindex(" game_exit "), out.index(" games_card_settle "))
+
+    def test_a_card_pulled_from_a_game_that_moves_to_the_tv(self):
+        """The game is gone with it: no start of the system card's game of that name."""
+        self.games_in("GBA", "Game.gba")
+        slot, put, pull = self.games_card("the card's")
+        subprocess.run(["cp", os.path.join(self.tmp, "sector"), slot["PP_GAMESCARD_DEV"]], check=True)
+        env = dict(slot, FAKE_RA_MODE="wait", FAKE_RESUME="1", FAKE_RA_WAIT="2000", FAKE_RA_RESUMED_WAIT="60", FAKE_RA_END_RC="0")
+        out = self.hgo(self.UP + "press A\nwait\npress A\n" + pull + "ingame hdmi 1\nwaitlog menu_back\n"
+                       "waitcount 1 games_card_change\nwaitall\nwaitworker\nquit\n", env=env)
+        self.assertEqual(out.count(" game_launch "), 1, out)
+
     def test_a_switch_waits_for_the_resume_load(self):
         """A plug in the game started again from its state, before RetroArch has loaded it: the stop waits for the
         load's line (a stop before it would save the fresh start over the state), then the game again on the TV."""
