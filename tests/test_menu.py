@@ -6087,6 +6087,15 @@ class TestSwitcher(SwitcherBase):
         self.assertEqual(out.count("switcher_open"), 1, out)
         self.assertIn("switcher_close why=b", out)
 
+    def test_select_over_the_search_and_with_fn_held(self):
+        """Select on the game search closes it, and the next one opens Recent games; with Fn/Menu held too, as in a game."""
+        self.card((self.ROM, self.state, ppsc(16, 12)))
+        out = self.go("waitall\nwait\nsnap home\npress X\nwaitlog search_open\npress SELECT\nsleep 200\nsnap closed\n"
+                      "press SELECT\nwaitlog switcher_open\nwaitswitcher\npress B\n"
+                      "down F\npress SELECT\nup F\nwaitlog switcher_open\nwaitswitcher\nquit\n")
+        self.assertEqual(self.pixels("home")[60 * 720 * 4:], self.pixels("closed")[60 * 720 * 4:])
+        self.assertEqual(out.count("switcher_open"), 2, out)
+
     def game_list(self, n=20):
         """GBA with n more games than the switcher's: more than a screen of them."""
         for i in range(n):
@@ -9150,7 +9159,7 @@ class TestCheevos(WifiCase):
 
 class TestFocusMode(Base):
     """Settings > General > Single system mode (src/core/settings.h pp_focus_system): Off, or one system the menu opens on, its
-    game list with no home screen. B at its top does nothing, Start opens Settings, Menu opens Recent games with that
+    game list with no home screen. B at its top does nothing, Start opens Settings, Select opens Recent games with that
     system's games only; a change applies when Settings closes. The first start's question: TestThemePicker."""
     TO_ROW = "press START\n" + "press DOWN\n" * 9  # General: Single system mode after Recent games (test_the_row_...)
 
@@ -9237,7 +9246,7 @@ class TestFocusMode(Base):
         return text
 
     def test_recent_games_shows_only_the_focused_systems_games(self):
-        """Menu on the focused list: Recent games with that system's games only, the file as it was; Off shows them
+        """Select on the focused list: Recent games with that system's games only, the file as it was; Off shows them
         all again; A starts its game and the menu comes back to the focused list."""
         text = self.recent("GBA", "NES", "SNES")
         out = self.go("waitall\nwait\nsnap list\npress SELECT\nwaitswitcher\nsnap recent\npress A\nwaitlog menu_back\n"
@@ -15072,7 +15081,7 @@ class TestShelf(Base):
         return {"GBA", "PS"}
 
     def launch_runs(self, systems, n):
-        play = "press A\nwaitlog menu_back\npress SELECT\nwaitshelf\n"
+        play = "press A\nwaitlog menu_back\npress F\nwaitshelf\n"
         out = self.go(self.open_system(systems, "GBA") + play * n + "press B\nwait\npress DOWN\npress A\nwait\nwaitshelf\n" +
                       play + "quit\n", env={"FAKE_RA_SLEEP": "0.4"}, timeout=90)
         spawn = [int(self.field(ln, "since_key_ms")) for ln in self.lines(out, "game_spawn")]
@@ -15110,7 +15119,7 @@ class TestShelf(Base):
         (held part way here), then any key puts the row at rest; PS (return none) comes back at rest."""
         self.theme()
         systems = self.motion_card()
-        out = self.go(self.open_system(systems, "GBA") + "snap rest\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\n"
+        out = self.go(self.open_system(systems, "GBA") + "snap rest\npress A\nwaitlog menu_back\nsnap eject\npress F\n"
                       "waitshelf\nsnap after\nquit\n", env={"FAKE_RA_SLEEP": "0.3", "PP_EJECT_FREEZE": "0.4"})
         self.assertNotEqual(self.pixels("eject"), self.pixels("rest"))
         self.assertEqual(self.pixels("after"), self.pixels("rest"))

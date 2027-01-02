@@ -674,7 +674,7 @@ def _shelf_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (shelf_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -782,7 +782,7 @@ def _cart_flip_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 
@@ -910,7 +910,7 @@ def _cart_cabinet_shelf(c):
 
 # The opening zoom can land with the next move's pictures not made, and that move is then drawn more coarsely: a key that
 # does nothing has the list drawn at rest, which makes them.
-MOVE_READY = "press SELECT\nsleep 1\nwaitshelf\n"
+MOVE_READY = "press F\nsleep 1\nwaitshelf\n"
 
 
 def cabinet_turn_scene(freeze):
@@ -1026,7 +1026,7 @@ def _cart_eject(c):
     c.env["PP_EJECT_FREEZE"] = "0.4"
     c.env["FAKE_RA_SLEEP"] = "0.2"
     c.auto += ["back"]
-    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress SELECT\nwaitshelf\n"
+    return (THEME_OPEN + cart_open(c, "GBA") + "press RIGHT\nwaitshelf\npress A\nwaitlog menu_back\nsnap eject\npress F\nwaitshelf\n"
             "snap rest-after-key\nquit\n")
 
 

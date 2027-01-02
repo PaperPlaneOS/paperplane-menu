@@ -227,7 +227,7 @@ void test_themev2_home_check(void)
 	CHECK_STR(why, "a name does not fit home.name's size");
 	/* The help wider than its room: a line without Recent games' hint only (55 columns, 660 px). */
 	row_view(&t);
-	static const char *const wide[] = { "Select Search    Start Settings               Menu Recent" };
+	static const char *const wide[] = { "X Search    Start Settings                  Select Recent" };
 	x.rhints = wide, x.nrhints = 1;
 	CHECK_EQ(thm_home_check(&t, 640, 480, 0, &m, &x, why, sizeof why), 0);
 	x.hints = wide;
@@ -235,7 +235,7 @@ void test_themev2_home_check(void)
 	CHECK_STR(why, "the help does not fit the screen");
 	x.hints = hints;
 	/* One with it that fits is clear of the other items too. */
-	static const char *const recent[] = { "X Search    Start Settings    F Recent" };
+	static const char *const recent[] = { "X Search    Start Settings    Select Recent" };
 	x.rhints = recent;
 	t.v[THM_IV(TI_HOME_COUNT, TIV_X)] = 400;
 	t.v[THM_IV(TI_HOME_COUNT, TIV_Y)] = 448;

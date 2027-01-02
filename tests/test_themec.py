@@ -765,10 +765,10 @@ class Converter(unittest.TestCase):
             with open(strings, "w") as fh:
                 fh.write(f"lang xx\ntitle GB\nhint {hint}\nrhint {rhint}\nghint A Play\ncount 9 games\nclock 12:59 am\nosd Vol 100\njoin %s · %s\n")
             return convert(source("row", os.path.join(self.tmp, name)), os.path.join(self.tmp, name + "-out"), "--strings", strings)[:2]
-        line = "Select Search    Start " + "W" * 60
+        line = "X Search    Start " + "W" * 60
         code, report = built("row-hint", "X Search    Start Settings", line)
         self.assertEqual(code, 0, report)
-        code, report = built("row-hint-long", line, "Menu Recent")
+        code, report = built("row-hint-long", line, "Select Recent")
         self.assertEqual(code, 1)
         self.assertIn("language xx: the help does not fit the screen", report)
 
