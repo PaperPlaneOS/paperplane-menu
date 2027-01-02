@@ -2850,7 +2850,7 @@ static int gc_tick(void)
 		gc_job(CARD_JOB_SETTLE);
 		return 1;
 	}
-	if (pp_startup.card_held) { /* the start's own look (worker.c card_start), or a game's end before the menu's start */
+	if (pp_startup.card_held) { /* the start's own look (worker.c card_start), or a game's end (gc_after_game) */
 		pp_startup.card_held = 0;
 		pp_netapps_release();
 		pp_netapps_card_follow();
@@ -2908,7 +2908,8 @@ static int gc_game_card_gone(void)
 	return s.gone;
 }
 
-/* A game's end: a card that went or came back in it is settled before Syncthing goes on. 1: it does not go on here. */
+/* A game's end: a card that went or came back in it is settled before Syncthing goes on. 1: it does not go on here. The
+ * settling is left to the menu's loop (gc_tick): another game may follow at once, in the folders as they are. */
 static int gc_after_game(void)
 {
 	struct pp_gc_slot s;
@@ -2918,8 +2919,7 @@ static int gc_after_game(void)
 	pp_gc_slot(&s);
 	if (!g_gc.busy && pp_gc_next(&s, 0, 0) != GC_DO_SETTLE) return 0;
 	if (g_got_term || g_poweroff_after_game) return 1; /* the power-off ends Syncthing, held as it is, and the mounts */
-	gc_tick();
-	if (!g_gc.quiet) pp_startup.card_held = 1; /* the menu's start is not over: its first look */
+	pp_startup.card_held = 1;
 	return 1;
 }
 
@@ -3972,9 +3972,7 @@ static void run_game(const struct pp_launch_req *req)
 	pp_gi_pause(0);
 	pp_covers_pause(0);
 	if (!next) pp_ui_shelf_return_start(); /* the menu's first frame is up: a return motion plays from here (shelf.h) */
-	/* The game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h). A card put in meanwhile waits
-	 * while a game follows at once: that one is of the folders as they are. */
-	if (next || relaunch || !gc_after_game()) pp_netapps_release();
+	if (!gc_after_game()) pp_netapps_release(); /* the game's saves are written: Tailscale and Syncthing go on, Syncthing rescans (netapps.h) */
 	pp_scr_release(PP_SCR_HOLD_GAME);
 	if (!own) pp_worker_copy_ra_log(ra_log_path(), rc != 0); /* a port's and PPSSPP's output is on GAMES already */
 	else if (sa) pp_worker_ppsspp_log(); /* with Diagnostic logs on, kept as this game's (diag_logs.h) */
@@ -3983,7 +3981,7 @@ static void run_game(const struct pp_launch_req *req)
 	 * its own menu), its values into PPSSPP's file, when it is there. */
 	if (!port && pp_psp_sa_available()) pp_worker_hotkeys(sa, pp_psp_sa_right_stick());
 	pp_worker_kernel_file("game");
-	if (port && !g_got_term && !g_poweroff_after_game && !g_gc.quiet) ports_list_changed();
+	if (port && !g_got_term && !g_poweroff_after_game && !pp_startup.card_held) ports_list_changed();
 	pp_worker_flush_log();
 	/* The game's saves and states on the card now rather than at the kernel's write-back; a power-off syncs at its
 	 * GAMES unmount. */
@@ -5242,7 +5240,7 @@ static void install_pico8(void)
  * holds its picture until the game is restored. A state that does not load (exit code PP_RESUME_LOAD_FAILED: the core
  * changed, a damaged file) is set aside (saves_layout.h pp_state_keep), and the game starts again at once from its
  * start, logged as failed_event with wrote, the core's build at the state's exit or "", with no error shown and no menu
- * between (run_game). Recent games' way into the game, if any, is over after the first start. */
+ * between (run_game), unless its card is gone. Recent games' way into the game, if any, is over after the first start. */
 static void launch_from_state(const struct pp_launch_req *req, const char *state, const struct pp_emulator *emu, const char *wrote,
                               const char *failed_event)
 {
@@ -5258,7 +5256,7 @@ static void launch_from_state(const struct pp_launch_req *req, const char *state
 	}
 	g_sw_resume = 0;
 	g_sw_pic = NULL;
-	if (failed && !g_got_term && !g_poweroff_after_game) {
+	if (failed && !g_got_term && !g_poweroff_after_game && !gc_game_card_gone()) {
 		load_failed_log(failed_event, "", req, emu, wrote);
 		pp_state_keep(state, state);
 		g_fresh_start = 1;

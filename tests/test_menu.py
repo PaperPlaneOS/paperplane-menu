@@ -227,10 +227,17 @@ case "$FAKE_RA_MODE" in
   slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; quit=1' TERM ;;
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM ;;
 esac
+# With FAKE_RA_UNTIL, until the menu's frame of that name.
+until_frame() {
+  i=0; while [ -n "${FAKE_RA_UNTIL:-}" ] && [ ! -e "$PP_FRAMES/$FAKE_RA_UNTIL.fb" ] && [ $i -lt 1500 ]; do sleep 0.02; i=$((i+1)); done
+}
 # At the start, with PP_RESUME_LOAD: the state loads, or (FAKE_RESUME_LOAD=fail, or no file) RetroArch ends with 75.
 if [ -n "$PP_RESUME_LOAD" ]; then
   echo "load $PP_RESUME_LOAD" >> "$PAPERPLANE_RUN/ra-args"
-  if [ "${FAKE_RESUME_LOAD:-ok}" = fail ] || [ ! -f "$PP_RESUME_LOAD" ]; then echo "PP_RESUME load=failed why=read"; exit 75; fi
+  if [ "${FAKE_RESUME_LOAD:-ok}" = fail ] || [ ! -f "$PP_RESUME_LOAD" ]; then
+    [ -z "${FAKE_RA_UNTIL:-}" ] || { echo up > "$PP_FAKE_GAME_UP"; until_frame; }
+    echo "PP_RESUME load=failed why=read"; exit 75
+  fi
   echo "PP_RESUME load=ok bytes=14 frames=1 ms=1"
 fi
 [ -z "$PP_FAKE_GAME_UP" ] || echo up > "$PP_FAKE_GAME_UP"
@@ -253,9 +260,7 @@ case "$FAKE_RA_MODE" in
     i=0; while [ $quit = 0 ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i+1)); done
     i=0; while [ $i -lt 25 ]; do sleep 0.02; i=$((i+1)); done; exit 0 ;;
   # FAKE_RA_SLEEP: seconds it runs (0.05 by default); with FAKE_RA_UNTIL, that long after the menu's frame of that name.
-  *) i=0; while [ -n "${FAKE_RA_UNTIL:-}" ] && [ ! -e "$PP_FRAMES/$FAKE_RA_UNTIL.fb" ] && [ $i -lt 1500 ]; do
-       sleep 0.02; i=$((i+1)); done
-     sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; in_game_save; exit 0 ;;
+  *) until_frame; sleep "${FAKE_RA_SLEEP:-0.05}"; switcher_quit; in_game_save; exit 0 ;;
 esac
 """
 
@@ -5121,6 +5126,26 @@ class TestGamesCardChanges(CardSlot, Base):
         self.assertEqual(self.states(), ["system"])
         self.assertLess(out.index("game_exit"), out.index("games_card_settle"))
         self.assertEqual(self.changes(out), [("2", "0")])
+
+    def test_put_in_during_a_start_whose_state_does_not_load(self):
+        """The game starts again at once, in the same folders: the card is used after it."""
+        touch(os.path.join(self.games, *GBA_STATES, self.GAME.replace(".gba", ".state.auto")))
+        out = self.play_with(self.put(self.A, "ingame "), None, "waitcount 2 menu_back\n" + self.SETTLED, FAKE_RESUME_LOAD="fail")
+        self.assertEqual(out.count(" game_launch "), 2, out)
+        self.assertLess(out.rindex(" game_exit "), out.index(" games_card_settle "))
+        self.assertEqual(self.states(), ["system"])
+        self.assertEqual(self.changes(out), [("2", "0")])
+
+    def test_pulled_during_a_start_whose_state_does_not_load(self):
+        """The system card has a game of that name with a state of its own: neither is touched."""
+        name = self.GAME.replace(".gba", ".state.auto")
+        touch(os.path.join(self.place(self.A) + ".out", *GBA_STATES, name))
+        mine = os.path.join(self.games, *GBA_STATES, name)
+        touch(mine, b"the system card's")
+        out = self.play_with(self.pull(self.A, "ingame ") + "ingame waitlog games_card_gone\n", self.A, self.SETTLED, FAKE_RESUME_LOAD="fail")
+        self.assertEqual(out.count(" game_launch "), 1, out)
+        self.assertIn("host banner 2nd SD card removed", out)
+        self.assertEqual(self.text(mine), "the system card's")
 
     # ---- asleep
 
