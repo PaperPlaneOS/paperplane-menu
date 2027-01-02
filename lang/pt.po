@@ -731,7 +731,7 @@ msgstr "Start Ajustes    F+Start Menu texto"
 
 #: src/core/ui.c
 msgid "Recent"
-msgstr "Últimos"
+msgstr "Recentes"
 
 #: src/core/ui.c
 msgid "A Play    Y Restart    X Search    L2/R2 Letter"

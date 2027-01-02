@@ -301,16 +301,13 @@ static int layout_check(char *why, size_t whylen)
 	static const char *const hints[] = { LIST_HINTS, PORTS_LIST_HINTS, N_("A Open    B Back"), N_("A Reset    B Back"), N_("Left/Right Change    B Back"), N_("B Back"),
 	                                     N_("A Change    X Clear    B Back"), N_("A Change    B Back"),
 	                                     N_("Hold B  Back"), N_("A Install    B Back"), PICK_HINTS, CHOICE_HINTS,
-	                                     CHOICE_ROW_HINTS };
+	                                     CHOICE_ROW_HINTS, START_HINTS, START_TEXT_MENU_HINTS };
 	for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
 		PP_LAYOUT_RULE(pp_layout_hints_fit(pp_tr(hints[i])), "the hints do not fit the footer");
-	/* The home footers with Recent games' hint, as home_hints makes them. */
-	static const char *const home[] = { HOME_HINTS, START_HINTS, START_TEXT_MENU_HINTS };
-	for (size_t i = 0; i < sizeof home / sizeof home[0]; i++) {
-		char line[160];
-		snprintf(line, sizeof line, "%s    %s %s", pp_tr(home[i]), RECENT_BUTTON, pp_tr(RECENT_HINT));
-		PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
-	}
+	/* The home's with Recent games' hint too; the text menu's has that only where it fits (home_hints). */
+	char line[160];
+	snprintf(line, sizeof line, "%s    %s %s", pp_tr(HOME_HINTS), RECENT_BUTTON, pp_tr(RECENT_HINT));
+	PP_LAYOUT_RULE(pp_layout_hints_fit(line), "the hints do not fit the footer");
 	/* The messages in the middle of the screen (the card's errors stay English: they show before the settings). */
 	static const char *const msgs[] = { N_("Reading the card..."), N_("No games yet."), TXT_NO_GAMES_2, TXT_NO_GAMES_3, TXT_NO_GAMES_CARD,
 	                                    N_("This folder is empty"), N_("Failed to open folder"), N_("Reading... %u"),
