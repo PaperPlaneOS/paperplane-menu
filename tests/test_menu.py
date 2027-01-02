@@ -3597,21 +3597,21 @@ class TestSearch(Base):
         self.assertNotEqual(self.pixels("none"), self.pixels("cleared"))
         self.assertEqual(self.pixels("home"), self.pixels("closed"))
 
-    def test_its_button(self):
-        """Settings > Hotkeys > Search games: Select or Off instead of X."""
-        out = self.go("waitall\npress X\npress SELECT\nwait\nquit\n", "search_button=select\n")
-        self.assertEqual(out.count("search_open"), 1, out)
-        out = self.go("waitall\npress X\npress SELECT\nwait\nquit\n", "search_button=off\n")
-        self.assertNotIn("search_open", out)
-
-    def test_its_row_and_the_reset(self):
-        """The first row of Settings > Hotkeys; Reset to defaults puts it back with the others."""
-        env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
-        for keys, want in (("press RIGHT\n", ["search_button=select"]), ("press UP\npress A\npress A\n", [])):
-            r = self.menu.go("waitall\npress START\npress R1\npress R1\n" + keys + "quit\n", env=env)
-            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-            with open(os.path.join(self.games, "PaperPlane", "settings.txt")) as fh:
-                self.assertEqual([l for l in fh.read().splitlines() if l.startswith("search_button")], want)  # X: no line
+    def test_a_button_saved_by_an_earlier_version(self):
+        """search_button=select or off in settings.txt: X opens the search, Select does not, the settings round the line
+        are read, and the next save is without it."""
+        path = os.path.join(self.games, "PaperPlane", "settings.txt")
+        for was in ("select", "off"):
+            with self.subTest(was):
+                out = self.go("waitall\npress X\nwaitlog search_open\npress SELECT\npress SELECT\nwaitlog switcher_open\n"
+                              "press SELECT\npress VOLUP\nwaitlog settings_saved\nquit\n",
+                              f"volume=5\ngame_picture=logo\nsearch_button={was}\nvideo_delay_ms=3000\n")
+                self.assertEqual(out.count("search_open"), 1, out)
+                with open(path) as fh:
+                    lines = fh.read().splitlines()
+                self.assertEqual([ln for ln in lines if ln.startswith("search_button")], [])
+                for line in ("volume=6", "game_picture=logo", "video_delay_ms=3000"):
+                    self.assertIn(line, lines)
 
 
 class TestHotkeys(Base):
@@ -3623,8 +3623,7 @@ class TestHotkeys(Base):
     Select 12, Y 3, R1 5, L2 6."""
     # General, Appearance, then Hotkeys (no Wi-Fi here): its rows as hotkeys.h orders them.
     TAB = "waitall\npress START\npress R1\npress R1\n"
-    HOTKEY = TAB + "press DOWN\n"  # the hotkey button, under Search games (TestSearch)
-    SAVE = HOTKEY + "press DOWN\n" * 3  # Save state
+    SAVE = TAB + "press DOWN\n" * 3  # Save state
 
     def saved(self):
         return os.path.join(self.games, "PaperPlane", "retroarch.cfg")
@@ -3647,7 +3646,7 @@ class TestHotkeys(Base):
         r = self.go(self.TAB + "snap tab\n")
         self.assertIn("host settings_tab Hotkeys", r.stdout)
         rows = [l for l in r.stdout.splitlines() if " host settings_rows " in l][-1].split(" host settings_rows ", 1)[1]
-        self.assertIn(",tab-hotkeys,search-button,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
+        self.assertIn(",tab-hotkeys,hk-hotkey,hk-ff-hold,hk-ff-toggle,hk-save,hk-load,hk-slot-minus,hk-slot-plus,hk-fps,"
                       "hk-screenshot,hk-menu,hk-quit,hk-switch,hk-dpad-stick,hk-reset,tab-apps,", rows)
         self.assertEqual(r.stdout.count(" hotkeys_read saved=0 locked=0"), 2)  # Settings opened, the tab entered
         self.keep("tab", "hotkeys-01-tab")
@@ -3678,7 +3677,7 @@ class TestHotkeys(Base):
         self.assertEqual(r.stdout.count(" hotkeys_saved "), 1)  # B left both as they were
         self.keep("ask", "hotkeys-03-in-use")
         # The hotkey button: Start (Quit game's) asks too; swapped, Quit game is F+... F.
-        self.go(self.HOTKEY + "press A\npress START\npress A\nwaitlog hotkeys_saved\n")
+        self.go(self.TAB + "press A\npress START\npress A\nwaitlog hotkeys_saved\n")
         self.assertIn('input_enable_hotkey_btn = "13"\ninput_exit_emulator_btn = "16"\n', self.text())
 
     def test_b_cancels_and_the_hotkey_button_is_refused(self):
@@ -3693,7 +3692,7 @@ class TestHotkeys(Base):
         self.assertEqual(self.text(), 'audio_latency = "64"\ninput_save_state_btn = "nul"\n')
         self.keep("cleared", "hotkeys-05-cleared")
         # X on the hotkey button does nothing (it can't be cleared).
-        r = self.go(self.HOTKEY + "press X\nsleep 200\n")
+        r = self.go(self.TAB + "press X\nsleep 200\n")
         self.assertNotIn("hotkeys_saved", r.stdout)
         r = self.go(self.TAB + "press UP\nsnap reset-row\npress A\nsnap ask\npress B\npress A\npress A\nwaitlog hotkeys_saved\n")
         self.assertEqual(self.text(), 'audio_latency = "64"\n')
@@ -10076,19 +10075,6 @@ class TestFiles(Base):
         self.go("waitall\nsnap systems\nquit\n")
         self.assertEqual(self.footer_colours("systems", 26, 52), set())  # "X Search    Start Settings" alone
 
-    def test_home_hints_with_the_searchs_button(self):
-        """The home footer's hints with the search on X, on Select and Off: each button's columns in the accent, the
-        actions grey, nothing after "Select Recent"."""
-        dim, blue = bgr(0x8A94A0), bgr(HINTS["blue"])
-        for button, line in (("x", "X Search    Start Settings    Select Recent"), ("select", "Select Search    Start Settings    Select Recent"),
-                             ("off", "Start Settings    Select Recent")):
-            settings_file(self.games, f"accent=blue\nsearch_button={button}\n")
-            self.go("waitall\nsnap systems\nquit\n")
-            for m in re.finditer(r"(\S+) (\S+)", line):
-                self.assertEqual(self.footer_colours("systems", *m.span(1)), {blue}, (button, m.group()))
-                self.assertEqual(self.footer_colours("systems", *m.span(2)), {dim}, (button, m.group()))
-            self.assertEqual(self.footer_colours("systems", len(line), 57), set(), button)
-
     def test_footer_button_names_in_the_accent(self):
         """Button names in a lighter tint of the accent (theme.c: 4.5:1 or more on the footer bar),
         the actions grey; the highlight keeps the accent itself."""
@@ -13293,27 +13279,25 @@ class TestTheme(Base):
             return fh.read()
 
     def test_a_themes_hint_line_leaves_recent_out_where_it_does_not_fit(self):
-        """At 720x720 Large, Art Book Next has no room for "Recientes" beside "Select Buscar" in Spanish: the line is the
-        one with Recent games off. In Normal, and in English, it has."""
-        def recent_shown(settings):
-            env = {"PP_FAKE_SIZE": "720x720", "PP_LANG_DIR": LANG_DIR}
-            return self.home_screen(settings, env) != self.home_screen(settings + "game_switcher=off\n", env)
-        line = "theme=art-book-next\nsearch_button=select\n"
-        self.assertFalse(recent_shown(line + "language=es\ntext_size=large\n"))
-        self.assertTrue(recent_shown(line + "language=es\n"))
-        self.assertTrue(recent_shown(line + "text_size=large\n"))
+        """At 640x480 Large, Cart has no room for "Select Recent" beside "X Search    Start Settings"; in Normal it has."""
+        trace = os.path.join(self.tmp, "texts")
+
+        def shown(size):
+            touch(trace)
+            self.home_screen(f"theme=cart\ntext_size={size}\n", {"PP_FAKE_SIZE": "640x480", "PP_TEXT_TRACE": trace})
+            with open(trace, encoding="utf-8") as fh:
+                return [line for line in fh.read().splitlines() if line.startswith("X Search")]
+        self.assertEqual(shown("large"), ["X Search    Start Settings"])
+        self.assertEqual(shown("normal"), ["X Search    Start Settings    Select Recent"])
 
     def test_the_chinese_hint_line_is_in_the_themes_font(self):
-        """Art Book Next's hint line in Chinese, with the search on X, on Select and Off: not the menu's own font, which a
-        pack without the Chinese glyphs gives."""
+        """Art Book Next's hint line in Chinese: not the menu's own font, which a pack without the Chinese glyphs gives."""
         size = 20  # home.help.font_size at 720x540
         name = b"font/cjk-%d\0" % size
         no_font = self.bad_theme(lambda b: b.replace(name, name.replace(b"cjk", b"cjx"), 1))
-        for button in ("x", "select", "off"):
-            settings = f"theme=art-book-next\nlanguage=zh\nsearch_button={button}\n"
-            shown = [self.home_screen(settings, {"PP_THEMES_DIR": d, "PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT})
-                     for d in (THEMES_DIR, no_font)]
-            self.assertNotEqual(*shown, button)
+        shown = [self.home_screen("theme=art-book-next\nlanguage=zh\n", {"PP_THEMES_DIR": d, "PP_LANG_DIR": LANG_DIR, "PP_CJK_FONT": CJK_FONT})
+                 for d in (THEMES_DIR, no_font)]
+        self.assertNotEqual(*shown)
 
     @linux(LINUX_STACK)
     def test_a_bad_theme_file_gives_the_list(self):

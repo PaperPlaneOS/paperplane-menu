@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* PaperPlane menu: the game search. Its button (Settings > Hotkeys > Search games: X unless changed) opens it over a home
- * screen or a game list (ui.c): a text field, the games found and a keyboard of letters and digits under them.
+/* PaperPlane menu: the game search. X opens it over a home screen or a game list (ui.c): a text field, the
+ * games found and a keyboard of letters and digits under them.
  *
  * Every letter typed finds at once, in every system's games (search.h: the matching and the order), from the lists the
  * worker keeps in memory: nothing is read from the card. The folders in a system's folder are asked for as the search

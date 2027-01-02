@@ -78,7 +78,7 @@ R36S_SCENES = {"boot", "no-card", "games-card-no-games", "games-card-question", 
                "artbook-few", "artbook-test-mark", "artbook-refused", "pixel", "pixel-move", "pixel-settings", "pixel-few",
                "pixel-test-mark", "input-test", "switcher", "switcher-4x3", "switcher-long",
                "switcher-empty", "switcher-themes", "switcher-resume", "switcher-off", "switcher-game-list",
-               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "switcher-game", "search", "search-button", "hotkeys", "save-copy-full"}
+               "switcher-slide", "switcher-zoom", "switcher-fade", "switcher-box", "switcher-game", "search", "hotkeys", "save-copy-full"}
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from stage_packages import CORE_LIBRARY_NAME  # noqa: E402
@@ -1636,15 +1636,6 @@ def _search(c):
     c.games_in("NES", "Galaga.nes", "Super Mario Bros. 3.nes", "Metal Gear.nes")
     return (OPEN + "press X\nwait\nsleep 300\nsnap empty\n" + SEARCH_M + "snap one-letter\npress START\nwaitinfo\nsnap games\n"
             "press DOWN\nwaitart\nwaitinfo\nsnap games-next\npress X\npress A\nsnap none\npress SELECT\nsnap closed\nquit\n")
-
-
-@scene("search-button")
-def _search_button(c):
-    """Settings > Hotkeys > Search games at Select: its name in the footers; at Off: the footers without the search."""
-    few_systems(c)
-    row = c.settings_row("search_button")
-    return (OPEN + row + "press RIGHT\nsnap select\npress B\nsnap systems-select\npress A\nwait\nsnap list-select\npress B\n" + row +
-            "press RIGHT\nsnap off\npress B\nsnap systems-off\nquit\n")
 
 
 def _search_themed(theme):

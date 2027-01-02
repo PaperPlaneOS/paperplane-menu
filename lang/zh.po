@@ -215,10 +215,6 @@ msgstr "显示按键提示"
 msgid "Tap to power"
 msgstr "轻触开机"
 
-#: src/core/settings.c src/features/search_screen.c
-msgid "Search games"
-msgstr "搜索游戏"
-
 #: src/core/settings.c
 msgid "Theme"
 msgstr "主题"
@@ -722,9 +718,8 @@ msgid "A Select"
 msgstr "A 选择"
 
 #: src/core/ui.c
-#, c-format
-msgid "%s Search    Start Settings"
-msgstr "%s 搜索    Start 设置"
+msgid "X Search    Start Settings"
+msgstr "X 搜索    Start 设置"
 
 #: src/core/ui.c
 msgid "Start Settings"
@@ -739,26 +734,12 @@ msgid "Recent"
 msgstr "最近"
 
 #: src/core/ui.c
-msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
-msgstr "A 开始    Y 重新开始    L/R 翻页    L2/R2 字母"
+msgid "A Play    Y Restart    X Search    L2/R2 Letter"
+msgstr "A 开始    Y 重新开始    X 搜索    L2/R2 字母"
 
 #: src/core/ui.c
-msgid "A Play    L/R Page    L2/R2 Letter"
-msgstr "A 开始    L/R 翻页    L2/R2 字母"
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    Y Restart    %s Search    L2/R2 Letter"
-msgstr "A 开始    Y 重新开始    %s 搜索    L2/R2 字母"
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    %s Search    L/R Page    L2/R2 Letter"
-msgstr "A 开始    %s 搜索    L/R 翻页    L2/R2 字母"
-
-#: src/core/ui.c
-msgid "In the main menu and in game lists"
-msgstr "在主菜单和游戏列表中"
+msgid "A Play    X Search    L/R Page    L2/R2 Letter"
+msgstr "A 开始    X 搜索    L/R 翻页    L2/R2 字母"
 
 #: src/core/ui.c
 msgid "General"
@@ -2548,6 +2529,10 @@ msgstr "输入名称的一部分"
 #: src/features/search_screen.c
 msgid "No games found"
 msgstr "未找到游戏"
+
+#: src/features/search_screen.c
+msgid "Search games"
+msgstr "搜索游戏"
 
 #: src/features/cheevos_screen.c
 msgid "Sign out"

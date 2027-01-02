@@ -215,10 +215,6 @@ msgstr "Mostrar controles"
 msgid "Tap to power"
 msgstr "Ligar com um toque"
 
-#: src/core/settings.c src/features/search_screen.c
-msgid "Search games"
-msgstr "Buscar jogos"
-
 #: src/core/settings.c
 msgid "Theme"
 msgstr "Tema"
@@ -722,9 +718,8 @@ msgid "A Select"
 msgstr "A Escolher"
 
 #: src/core/ui.c
-#, c-format
-msgid "%s Search    Start Settings"
-msgstr "%s Buscar    Start Ajustes"
+msgid "X Search    Start Settings"
+msgstr "X Buscar    Start Ajustes"
 
 #: src/core/ui.c
 msgid "Start Settings"
@@ -739,26 +734,12 @@ msgid "Recent"
 msgstr "Últimos"
 
 #: src/core/ui.c
-msgid "A Play    Y Restart    L/R Page    L2/R2 Letter"
-msgstr "A Jogar    Y Reiniciar    L/R Página    L2/R2 Letra"
+msgid "A Play    Y Restart    X Search    L2/R2 Letter"
+msgstr "A Jogar    Y Reiniciar    X Buscar    L2/R2 Letra"
 
 #: src/core/ui.c
-msgid "A Play    L/R Page    L2/R2 Letter"
-msgstr "A Jogar    L/R Página    L2/R2 Letra"
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    Y Restart    %s Search    L2/R2 Letter"
-msgstr "A Jogar    Y Reiniciar    %s Buscar    L2/R2 Letra"
-
-#: src/core/ui.c
-#, c-format
-msgid "A Play    %s Search    L/R Page    L2/R2 Letter"
-msgstr "A Jogar    %s Buscar    L/R Página    L2/R2 Letra"
-
-#: src/core/ui.c
-msgid "In the main menu and in game lists"
-msgstr "No menu e nas listas de jogos"
+msgid "A Play    X Search    L/R Page    L2/R2 Letter"
+msgstr "A Jogar    X Buscar    L/R Página    L2/R2 Letra"
 
 #: src/core/ui.c
 msgid "General"
@@ -2571,6 +2552,10 @@ msgstr "Digite parte de um nome"
 #: src/features/search_screen.c
 msgid "No games found"
 msgstr "Nenhum jogo encontrado"
+
+#: src/features/search_screen.c
+msgid "Search games"
+msgstr "Buscar jogos"
 
 #: src/features/cheevos_screen.c
 msgid "Sign out"

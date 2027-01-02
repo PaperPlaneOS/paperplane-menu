@@ -65,7 +65,7 @@ NOT_SHIPPED = {(854, 480)}
 CJK_FONT = os.path.join(ROOT, "out", "src", "NotoSansSC-Medium.otf")
 CJK_LICENCE = os.path.join(ROOT, "fonts", "OFL-NotoSansSC.txt")
 CJK_TEXTS = [  # (msgctxt, msgid): src/core/ui.c's systems page, main.c's clock and volume/light
-    (None, "%s Search    Start Settings"), (None, "Start Settings"), (None, "Recent"), (None, "Settings"), (None, "%d game"),
+    (None, "X Search    Start Settings"), (None, "Recent"), (None, "Settings"), (None, "%d game"),
     (None, "%s · %s"), (None, "%d:%02d am"), (None, "%d:%02d pm"), (None, "Vol %d"), (None, "Brightness %d")]
 # The pack (src/features/themepack.h): its header's magic, one index entry's name bytes, the most items.
 PACK_MAGIC = b"PPPACK2\0"
@@ -119,9 +119,8 @@ def catalogue(code):
 
 
 def strings_text():
-    """The converter's --strings file: per language the systems' names and "Settings" (titles), the page's hint lines
-    (hint: the search on X, on Select, off; rhint: the same with Recent games' hint), the game lists'
-    footers (a system's, Ports', with the search and without), "9999 games", the clock at 12:59 am and pm, the volume and
+    """The converter's --strings file: per language the systems' names and "Settings" (titles), the page's hint line
+    (hint, and rhint with Recent games' hint), the game lists' footers (a system's, Ports'), "9999 games", the clock at 12:59 am and pm, the volume and
     light messages, and the name-and-count line's form."""
     plural = {"en": lambda n: 0 if n == 1 else 1, "es": lambda n: int(n != 1), "pt": lambda n: int(n > 1), "zh": lambda n: 0}
     lines = ["# ppthemec strings (scripts/build_theme.py strings_text): the layout check's texts in every language"]
@@ -137,13 +136,9 @@ def strings_text():
             return forms[plural[code](n)] if n is not None else forms[0]
         lines.append(f"lang {code}")
         lines += [f"title {t}" for t in system_titles() + [tr("Settings")]]
-
-        def found(with_search, without):
-            return [c_format(tr(with_search), b) for b in ("X", "Select")] + [tr(without)]
-        home = found("%s Search    Start Settings", "Start Settings")
-        lines += [f"hint {h}" for h in home] + [f"rhint {h}    Select {tr('Recent')}" for h in home]
-        lines += [f"ghint {h}" for h in found("A Play    Y Restart    %s Search    L2/R2 Letter", "A Play    Y Restart    L/R Page    L2/R2 Letter") +
-                  found("A Play    %s Search    L/R Page    L2/R2 Letter", "A Play    L/R Page    L2/R2 Letter")]
+        home = tr("X Search    Start Settings")
+        lines += [f"hint {home}", f"rhint {home}    Select {tr('Recent')}"]
+        lines += ["ghint " + tr("A Play    Y Restart    X Search    L2/R2 Letter"), "ghint " + tr("A Play    X Search    L/R Page    L2/R2 Letter")]
         lines.append("count " + c_format(tr("%d game", 9999), 9999))
         lines += ["clock " + c_format(tr("%d:%02d am"), 12, 59), "clock " + c_format(tr("%d:%02d pm"), 12, 59)]
         lines += ["osd " + c_format(tr("Vol %d"), 100), "osd " + c_format(tr("Brightness %d"), 10)]

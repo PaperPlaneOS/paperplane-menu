@@ -17,9 +17,6 @@ enum pp_clock { CLOCK_24 = 0, CLOCK_12 = 1, CLOCK_OFF = 2 };
 #define PP_THEME_ID_MAX 32
 #define PP_THEME_HANGAR_LIST "hangar-list"
 #define PP_THEME_HANGAR_GRID "hangar-grid"
-/* Settings > Hotkeys > Search games: the button that opens the game search on a home screen or a game list
- * (search_screen.h), one that does nothing else there. */
-enum pp_search_button { SEARCH_X = 0, SEARCH_SELECT = 1, SEARCH_OFF = 2 };
 /* Settings > Update channel: which signed index Update's check over the network reads (update_screen.h): Stable (the
  * default) or Beta. Shown only where that check can run. */
 enum pp_update_channel { PP_UPDATE_STABLE = 0, PP_UPDATE_BETA = 1 };
@@ -77,7 +74,6 @@ struct pp_settings {
 	 * the menu does not know is kept as it is. */
 #define PP_EMU_WORD_MAX 15
 	char emulator[PP_EMU_SYSTEMS][PP_EMU_WORD_MAX + 1];
-	int search_button;    /* enum pp_search_button: "Search games", X by default */
 	int diag_choice;      /* "Diagnostic logs": -1 not chosen (the default), 0 off, 1 on; see pp_settings_diag_on */
 	int language;         /* "Language": enum pp_lang (lang.h), English by default */
 	int screensaver_s;    /* "Screensaver delay": 0 Off; 1 m, 2 m (the default), 5 m or 10 m with no key before the game
@@ -140,7 +136,6 @@ int pp_settings_parse(struct pp_settings *s, const char *text, size_t len);
 /* Tap to power adds tap_to_power (on | off): a file without it has On. */
 /* Preview video delay adds video_delay_ms (500 to 10000) and Game picture adds game_picture (gamepic.h gp_words), each
  * written once it is not the default. */
-/* Search games adds search_button (x | select | off), written once it is not X. */
 /* Themes: theme=<id>; background, accent and font are "theme" or a palette's, preset's or font's word; theme_roles=
  * <role>:<rrggbb>,... (every role of theme.h, once each; else the line is ignored) and theme_font=<font word>, written
  * after the other lines for a theme other than Hangar once known. A file without them has hangar-list and Theme. */
@@ -155,7 +150,7 @@ enum pp_setting_id {
 	SET_GAME_SWITCHER, SET_CLOCK, SET_TIME_ZONE, SET_GAME_VIDEO, SET_GAME_VIDEO_AUDIO, SET_THEME, SET_BACKGROUND, SET_ACCENT, SET_FONT,
 	SET_TEXT_SIZE,
 	SET_BUTTON_SOUNDS, SET_DIAG_LOGS, SET_LANGUAGE, SET_SCREENSAVER_SOUND, SET_SCREENSAVER, SET_GAME_LIST, SET_UPDATE_CHANNEL,
-	SET_FOCUS, SET_MENU_CONTROLS, SET_TAP_TO_POWER, SET_VIDEO_DELAY, SET_GAME_PICTURE, SET_SEARCH_BUTTON,
+	SET_FOCUS, SET_MENU_CONTROLS, SET_TAP_TO_POWER, SET_VIDEO_DELAY, SET_GAME_PICTURE,
 	SET_EMULATOR, /* on the Emulators page, one a system: SET_EMULATOR + k is pp_emu_system(k)'s */
 	SET_COUNT = SET_EMULATOR + PP_EMU_SYSTEMS
 };

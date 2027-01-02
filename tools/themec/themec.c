@@ -1231,17 +1231,10 @@ static void lang_default(struct run *r)
 	snprintf(l->code, sizeof l->code, "en");
 	for (int i = 0; i < pp_system_count && l->ntitles < PP_MAX_SYSTEMS; i++) l->title[l->ntitles++] = xstrdup(pp_systems[i].title);
 	l->title[l->ntitles++] = xstrdup("Settings");
-	static const char *const hint[] = { "X Search    Start Settings", "Select Search    Start Settings", "Start Settings" };
-	for (int i = 0; i < 3; i++) {
-		char recent[80];
-		l->hint[l->nhints++] = xstrdup(hint[i]);
-		snprintf(recent, sizeof recent, "%s    Select Recent", hint[i]);
-		l->rhint[l->nrhints++] = xstrdup(recent);
-	}
-	static const char *const ghint[] = { "A Play    Y Restart    X Search    L2/R2 Letter", "A Play    Y Restart    Select Search    L2/R2 Letter",
-	                                     "A Play    Y Restart    L/R Page    L2/R2 Letter", "A Play    X Search    L/R Page    L2/R2 Letter",
-	                                     "A Play    Select Search    L/R Page    L2/R2 Letter", "A Play    L/R Page    L2/R2 Letter" };
-	for (int i = 0; i < 6; i++) l->ghint[l->nghints++] = xstrdup(ghint[i]);
+	l->hint[l->nhints++] = xstrdup("X Search    Start Settings");
+	l->rhint[l->nrhints++] = xstrdup("X Search    Start Settings    Select Recent");
+	l->ghint[l->nghints++] = xstrdup("A Play    Y Restart    X Search    L2/R2 Letter");
+	l->ghint[l->nghints++] = xstrdup("A Play    X Search    L/R Page    L2/R2 Letter");
 	l->count = xstrdup("9999 games");
 	l->clock[0] = xstrdup("12:59 am");
 	l->clock[1] = xstrdup("12:59 pm");
