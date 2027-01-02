@@ -1566,6 +1566,8 @@ static void stop_to_switch(pid_t pid, uint64_t *kill_at, int to_tv)
 #define SWITCH_DEFER_MS 15000
 static uint64_t g_game_t_launch;
 static int g_switch_deferred;
+/* The in-game saves as they were when that state was made: a Power hold's (resume_launch), a change of output's. */
+static struct pp_save_note g_place_note;
 static int resume_load_pending(void)
 {
 	if (!g_resume_load[0] || pp_now_ms() - g_game_t_launch >= SWITCH_DEFER_MS) return 0;
@@ -1650,6 +1652,7 @@ static int hdmi_first_due_now(uint64_t now, uint64_t *next)
  * its first frame and left no state: it starts again from its start (nothing of it is lost). */
 static int switch_after_game(const struct pp_launch_req *req, int rc)
 {
+	static struct pp_recent list;
 	char path[640], text[240] = "";
 	struct stat st;
 	long long bytes = -1;
@@ -1673,6 +1676,10 @@ static int switch_after_game(const struct pp_launch_req *req, int rc)
 		/* No file: RetroArch wrote no result (a RetroArch without 0003-resume-into-game.patch), not its "none". */
 		pp_log_event("switch_save", "result='%s' rc=%d state=%d started=%d", text[0] ? text : had ? "empty" : "missing", rc,
 		             ok, started);
+		if (ok && req) { /* as at a Power hold (resume_marker) */
+			const int i = pp_recent_load(pp_games_root(), &list) == 0 ? pp_recent_find(&list, req->rom, pp_gc_card()) : -1;
+			pp_sn_take(&g_place_note, pp_games_root(), req->sys, req->rom, path, i >= 0 ? &list.e[i].note : NULL);
+		}
 		if (!ok) {
 			unlink(path);
 			snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
@@ -3432,7 +3439,7 @@ static int save_ready(const struct pp_launch_req *req)
 	return -1;
 }
 
-/* The game that was started from a Power hold's state has it: 1; -1 it will not, 0 not yet. */
+/* The game that was started from a Power hold's state, or a change of output's, has it: 1; -1 it will not, 0 not yet. */
 static int resume_loaded(void)
 {
 	char path[640], line[300];
@@ -3450,8 +3457,8 @@ static int resume_loaded(void)
 	return r;
 }
 
-/* The state a Power hold saved becomes the game's exit save, in Recent games too, once the resumed game has it. Its marker
- * is gone since the start (worker.c resume_check): after a crash or an empty battery nothing else named the place, and
+/* The state a Power hold or a change of output saved becomes the game's exit save, in Recent games too, once the game has it.
+ * Nothing else names it (a hold's marker is gone since the start, worker.c resume_check): after a crash or an empty battery
  * the older exit save was all that A had. An exit save that is newer is the resumed game's own, and stays. */
 #define RESUME_PLACE_POLL_MS 500
 static void resume_place_kept(const struct pp_launch_req *req)
@@ -3485,7 +3492,7 @@ static void resume_place_kept(const struct pp_launch_req *req)
 	keep_title(req, e.title, sizeof e.title);
 	e.card = pp_gc_card();
 	e.played_at = (long long)time(NULL);
-	e.note = pp_startup.resume_game.note; /* the saves as they were at the hold */
+	e.note = g_place_note;
 	if (pp_recent_played(root, &e) != 0) pp_log("switcher: the list could not be written");
 }
 
@@ -3748,7 +3755,7 @@ static void run_game(const struct pp_launch_req *req)
 	/* Test boots on the H700 only (ports.h). */
 	uint64_t pm_size_at = pp_on_h700() && port && pp_testlog && pid > 0 ? t_launch + PP_PORTS_PM_SIZE_AT_MS : 0;
 	int nfds = pp_input_fds(fds, PP_MAX_INPUT_FDS, !hotkeys);
-	int place = g_resume_launch && g_resume_load[0]; /* a Power hold's, until the game has it (resume_place_kept) */
+	int place = (g_resume_launch || g_switch_launch) && g_resume_load[0]; /* until the game has it (resume_place_kept) */
 	game_repeat_stop();
 	g_game_loop = 1;
 	while (!reaped) {
@@ -3949,8 +3956,10 @@ static void run_game(const struct pp_launch_req *req)
 	 * switcher's (switcher_after_game). */
 	int resume_stop = g_resume_asked || (g_switch.asked && g_switch.resume);
 	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
-	/* The game ended before the loop above saw its place loaded; a new state (a marker, a switch of output) stays. */
-	if (g_resume_launch && g_resume_load[0] && !marker && !(g_switch.asked && g_switch.resume) && rc != PP_RESUME_LOAD_FAILED)
+	/* The game ended before the loop above saw its place loaded; a new state (a marker, a switch of output) stays, and one that
+	 * the game may start from again (hdmi_after_game). */
+	if ((g_resume_launch || g_switch_launch) && g_resume_load[0] && !marker && !(g_switch.asked && g_switch.resume) && !g_switch_deferred &&
+	    rc != PP_RESUME_LOAD_FAILED)
 		resume_place_kept(req);
 	g_resume_asked = 0;
 	g_last_rc = rc;
@@ -4049,9 +4058,9 @@ static void run_game(const struct pp_launch_req *req)
 	if (relaunch) switch_relaunch(req, relaunch == 2);
 }
 
-/* The game again on the new output, from the state it saved, behind the Resuming screen; the state (and RetroArch's
- * screen file) removed after it unless a power-off's marker now names it. fresh: no state (stopped before its first
- * frame): from its start, behind the Starting screen. */
+/* The game again on the new output, from the state it saved, behind the Resuming screen; the state is its exit save by the end
+ * (resume_place_kept), or removed, and RetroArch's screen file with it, unless a power-off's marker now names it. fresh: no
+ * state (stopped before its first frame): from its start, behind the Starting screen. */
 static void switch_relaunch(const struct pp_launch_req *req, int fresh)
 {
 	static struct pp_launch_req again;
@@ -4074,7 +4083,10 @@ static void switch_relaunch(const struct pp_launch_req *req, int fresh)
 	if (access(path, F_OK) != 0) {
 		snprintf(path, sizeof path, "%s/" PP_RESUME_STATE, pp_games_root());
 		if (!fresh && g_last_rc == PP_RESUME_LOAD_FAILED) pp_worker_keep_resume_state(pp_games_root(), again.sys, emu, again.rom);
-		else unlink(path);
+		else {
+			if (!fresh) resume_place_kept(&again);
+			unlink(path);
+		}
 		snprintf(path, sizeof path, "%s/" PP_RESUME_SCREEN, pp_games_root());
 		unlink(path);
 	}
@@ -4099,6 +4111,7 @@ static void resume_launch(void)
 	if (m->has_state) snprintf(g_resume_load, sizeof g_resume_load, "PP_RESUME_LOAD=%s/" PP_RESUME_STATE, pp_games_root());
 	else g_fresh_start = 1; /* hardcore, or a newer in-game save: not standalone PPSSPP's auto load either */
 	g_load_emu = m->has_state ? pp_startup.resume_emu : NULL;
+	g_place_note = m->note;
 	pp_log_event("resume_launch", "system=%s state=%d", m->system, m->has_state);
 	g_resume_launch = 1;
 	run_game(&req);
