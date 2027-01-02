@@ -4789,6 +4789,8 @@ class TestHdmi(Sleepy):
         self.cable(False)
 
     def cable(self, connected):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(self.conn, "hpd"))  # the line as an earlier run's "hdmi" left it
         write(os.path.join(self.conn, "status"), "connected\n" if connected else "disconnected\n")
 
     def writes(self):
@@ -4818,6 +4820,26 @@ class TestHdmi(Sleepy):
         out = self.hgo("wait\nwaitall\nsleep 300\nquit\n")
         self.assertNotIn("hdmi_", out)
         self.assertNotIn("display_handover", out)
+
+    def test_a_community_theme_refused_for_the_tv_keeps_the_panels_build(self):
+        """A theme too large for the TV's size (here the converter refuses it): Hangar - List there, the panel's build stays."""
+        tc = os.path.join(ROOT, "out", "themec", "ppthemec")
+        if not os.access(tc, os.X_OK):
+            self.skipTest("run make themec")
+        shutil.copytree(os.path.join(HERE, "themec", "sources", "mint"), os.path.join(self.games, "PaperPlane", "themes", "mint"))
+        fake = os.path.join(self.tmp, "fake-themec")
+        exec_cache.install(fake, '#!/bin/sh\ncase "$*" in *960x720*) exit 1 ;; esac\nexec "%s" "$@"\n' % tc)
+        settings = os.path.join(self.games, "PaperPlane", "settings.txt")
+        write(settings, (read(settings) if os.path.exists(settings) else "") + "theme=mint\n")
+        env = {"PP_THEMES_DIR": os.path.join(ROOT, "out", "theme"), "PP_THEMEC": fake, "PP_FAKE_IDLE": "1"}
+        pack = os.path.join(self.games, "PaperPlane", "Cache", "Themes", "mint", "%dx%d.pack" % (W, H))
+        out = self.hgo(self.UP + "idle 5\nwaitlog theme_build\nquit\n", env=env)
+        self.assertRegex(out, r" theme_build id=mint ms=\d+ ok=1 exit=0\n")
+        self.assertTrue(os.path.exists(pack))
+        self.cable(True)
+        out = self.hgo(self.UP_TV + "idle 5\nwaitlog theme_build\nhdmi 0\nwaitlog hdmi_switch to=panel\nsleep 200\nquit\n", env=env)
+        self.assertRegex(out, r" theme_build id=mint ms=\d+ ok=0 exit=1")
+        self.assertTrue(os.path.exists(pack))
 
     def test_boot_without_a_cable(self):
         """After the first systems screen: the hand-over, the watch, then "on" and "detect" on the probe's thread; the
@@ -4892,8 +4914,8 @@ class TestHdmi(Sleepy):
 
     def test_the_switcher_zoom_on_the_tv(self):
         """A in Recent games on the TV: the zoom starts on Recent games as it was (held at 0) and ends on the Resuming
-        screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 shown
-        scaled to the TV's height."""
+        screen's frame at the TV's size (held at 1: the frame drawn once the zoom is over), the game's 720x480 as wide
+        as the menu there (960, in the middle: hdmi.h pp_hdmi_menu_w)."""
         self.switcher_card_on_tv()
         script = self.UP_TV + "press F\nwaitswitcher\nsnap open\npress A\nwaitlog menu_back\nquit\n"
         self.hgo(script, env={"PP_ABN_FREEZE": "0"})
@@ -4906,7 +4928,7 @@ class TestHdmi(Sleepy):
         self.assertEqual(last, self.tv_frame("resuming"))
         row = last[360 * TV_W * 4:361 * TV_W * 4]
         px = lambda x: row[x * 4:x * 4 + 3]
-        self.assertEqual((px(99), px(100), px(1179), px(1180)), (bytes(3), b"\0\xff\0", b"\0\xff\0", bytes(3)))
+        self.assertEqual((px(159), px(160), px(1119), px(1120)), (bytes(3), b"\0\xff\0", b"\0\xff\0", bytes(3)))
 
     def test_a_launch_from_a_list_on_the_tv(self):
         """On the TV as on the panel: the list fades to black at the TV's size (held half way), a start past a second
@@ -5186,7 +5208,7 @@ class TestHdmi(Sleepy):
         self.assertIn("game_stop_poweroff reason=hold resume=1 label=1\n", out)
         self.assertRegex(read(os.path.join(self.run_dir, "ra-requests")), r"^request label=\d+,\d+,\S+/saving-label\n$")
         with open(os.path.join(self.run_dir, "saving-label"), "rb") as fh:
-            self.assertEqual(struct.unpack("<HH", fh.read(24)[20:24]), (TV_W, TV_H))  # drawn at the TV's layout
+            self.assertEqual(struct.unpack("<HH", fh.read(24)[20:24]), (960, TV_H))  # the menu's size there (hdmi.h pp_hdmi_menu_w); RetroArch puts it in the middle
         os.remove(os.path.join(self.run_dir, "ra-requests"))
         self.cable(False)
         os.remove(os.path.join(self.games, "PaperPlane", "resume", "resume.txt"))  # no resume boot next
@@ -5302,52 +5324,32 @@ class TestHdmi(Sleepy):
         self.assertIn("game_stop_switch to=tv resume=1", out)
         self.assertIn(" switch=1 output=tv\n", out)
 
-    def test_art_book_next_is_hangar_grid_on_the_tv(self):
-        """Art Book Next has no pack at 1280x720: the TV shows Hangar - Grid; back on the panel, the carousel."""
-        self.cable(True)
-        self.games_in("GBA", "Game.gba")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\n")
-        themes = os.path.join(ROOT, "out", "theme")
-        self.hgo(self.UP_TV + "waitbattery\nsnap tv\nquit\n", env={"PP_THEMES_DIR": themes})
-        grid = self.tv_frame("tv")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=art-book-next\n")
-        out = self.hgo(self.UP_TV + "waitbattery\nwaittheme\nsnap tv\npress RIGHT\npress LEFT\nhdmi 0\nwaitlog hdmi_switch to=panel\n"
-                       "waittheme\nsnap panel\nquit\n", env={"PP_THEMES_DIR": themes})
-        self.assertIn("hdmi_switch to=tv", out)
-        self.assertIn("hdmi_switch to=panel", out)
-        self.assertEqual(self.tv_frame("tv"), grid)
-        self.assertEqual(len(self.tv_frame("panel")), W * H * 4)
-        tv_write_png(os.path.join(TOUR, "hdmi-art-book-next-on-tv.png"), self.tv_frame("tv"))
-
-    def test_on_the_tv_every_theme_is_hangar(self):
-        """No theme has a pack at the TV's size: on the TV the whole menu is Hangar's, Hangar - List where chosen, else
-        Hangar - Grid, in Hangar's colours and font (Pixel's Departure and its chrome not), with Background, Accent
-        colour and Font where they are not Theme; on the panel again, the theme's own."""
-        self.cable(True)
+    def test_every_theme_is_its_own_on_the_tv(self):
+        """The menu on a 1280x720 TV is 960x720 in its middle (hdmi.h pp_hdmi_menu_w), a size every theme has a pack of: its own
+        home, lists and Settings, black left and right; on the panel again, that size's."""
         self.games_in("GBA", "Game.gba")
         themes = os.path.join(ROOT, "out", "theme")
-
-        def tv(settings):
-            write(os.path.join(self.games, "PaperPlane", "settings.txt"), settings)
-            self.hgo(self.UP_TV + "waitbattery\nwaittheme\nsnap home\npress START\nsnap settings\nquit\n",
-                     env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
-            return self.tv_frame("home"), self.tv_frame("settings")
-        grid, listed = tv("theme=hangar-grid\n"), tv("theme=hangar-list\n")
-        self.assertNotEqual(grid[0], listed[0])
-        self.assertEqual(tv("theme=pixel\n"), grid)
-        self.assertEqual(tv("theme=art-book-next\n"), grid)
-        user = "background=white\naccent=rose\nfont=rounded\n"
-        self.assertEqual(tv("theme=pixel\n" + user), tv("theme=hangar-grid\n" + user))
-        self.assertEqual(tv("theme=hangar-list\nbackground=white\n")[1], tv("theme=pixel\nbackground=white\n")[1])
-        # The panel: Pixel's own Settings (its font, no title bar), not Hangar's.
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=pixel\n")
-        self.hgo(self.UP_TV + "waitbattery\nwaittheme\nhdmi 0\nwaitlog hdmi_switch to=panel\nwaittheme\npress START\nwaittheme\n"
-                 "snap panel\nquit\n", env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
-        pixel = self.frame("panel")
-        write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=hangar-grid\n")  # the cable out since
-        self.hgo(self.UP + "waitbattery\npress START\nsnap panel\nquit\n",
-                 env={"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts")})
-        self.assertNotEqual(self.frame("panel"), pixel)
+        if not os.path.exists(os.path.join(themes, "pixel", "960x720.pack")):
+            self.skipTest("no theme packs of 960x720")
+        env = {"PP_THEMES_DIR": themes, "PP_FONT_DIR": os.path.join(ROOT, "out", "fonts"), "PP_FAKE_SIZE": "640x480"}
+        seen = {}
+        for theme in ("hangar-grid", "hangar-list", "art-book-next", "pixel", "cart"):
+            with self.subTest(theme):
+                self.cable(True)
+                write(os.path.join(self.games, "PaperPlane", "settings.txt"), "theme=%s\n" % theme)
+                out = self.hgo(self.UP_TV + "waitbattery\nwaittheme\nsnap home\npress START\nwaittheme\nsnap settings\npress B\nwait\nhdmi 0\n"
+                               "waitlog hdmi_switch to=panel\nwaittheme\nsnap panel\nquit\n", env=env)
+                self.assertNotIn("theme_pack ok=0", out)
+                for name in ("home", "settings"):
+                    f = self.tv_frame(name)
+                    self.assertEqual(len(f), TV_W * TV_H * 4)
+                    side = {f[y * TV_W * 4 + x * 4:y * TV_W * 4 + x * 4 + 3] for y in range(0, TV_H, 40) for x in (0, 159, 1120, 1279)}
+                    self.assertEqual(side, {bytes(3)}, name)
+                seen[theme] = self.tv_frame("home"), self.tv_frame("settings")
+                self.assertEqual(len(self.tv_frame("panel")), 640 * 480 * 4)
+                tv_write_png(os.path.join(TOUR, "hdmi-%s-on-tv.png" % theme), self.tv_frame("home"))
+        self.assertEqual(len({v[0] for v in seen.values()}), 5)
+        self.assertEqual(len({v[1] for k, v in seen.items() if k != "hangar-list"}), 4)
 
     def picker_previews(self):
         """The theme picker's previews for the RG SP's 720x480 as the build makes them (python3 -I
@@ -5364,7 +5366,7 @@ class TestHdmi(Sleepy):
 
     def test_the_theme_picker_on_the_tv(self):
         """A first start with a cable in: the picker on the panel, then on the TV with the panel's previews larger;
-        Left twice to Art Book Next (past Pixel) reads nothing there (no carousel theme has a pack at the TV's size); A
+        Left twice to Art Book Next (past Pixel); A
         takes it and saves it; back on the panel its carousel shows."""
         self.cable(True)
         self.games_in("GBA", "Game.gba")

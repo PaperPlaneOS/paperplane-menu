@@ -11,6 +11,9 @@
  * rest. The pack stays open for the run (close-on-exec) or until another theme is opened. A picture fades in once it
  * is in. The UI thread never waits: what is not in yet is not drawn (the screen is black until the values are read). */
 #include <limits.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -436,6 +439,9 @@ void cr_close(void)
 	atomic_store(&g_load_us, 0);
 	atomic_store(&g_held, 0);
 	atomic_store_explicit(&g_state, CR_CLOSED, memory_order_release);
+#ifdef __GLIBC__
+	malloc_trim(0); /* the pictures' memory is given back, not kept for later */
+#endif
 }
 
 void cr_open(const char *dir, void (*wake)(void), int instant)
