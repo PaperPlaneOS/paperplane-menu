@@ -3309,7 +3309,8 @@ static void quick_event(enum pp_btn b, int pressed, pid_t pid, uint64_t *kill_at
 		return;
 	}
 	g_quick.menu_alone = b == B_F;
-	if (b == B_F || b == B_SELECT) return;
+	if (b == B_F || (b == B_SELECT && g_quick_hold == B_SELECT)) return;
+	if (b == B_SELECT) b = B_B; /* closes, as in the menu */
 	quick_press(b, pid, kill_at);
 	if (b == B_LEFT || b == B_RIGHT) {
 		g_quick.rep_btn = b;

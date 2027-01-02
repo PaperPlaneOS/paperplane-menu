@@ -6818,10 +6818,10 @@ class TestQuickSwitch(QuickBase):
     stand-in display (display_fake.c) makes the game's frame: a ramp of colours, 640x480 on black."""
 
     def test_back_into_the_same_game(self):
-        """Menu+Select pauses the game and opens Recent games on it; B, Menu alone, Menu+Select again and A on it go back:
-        one RetroArch all along, no save, the first frame and the last the game's own."""
+        """Menu+Select pauses the game and opens Recent games on it; B, Select, Menu alone, Menu+Select again and A on it go
+        back: one RetroArch all along, no save, the first frame and the last the game's own."""
         self.zoom_card()
-        for how in (self.press("B"), self.press("F"), self.COMBO, self.press("A")):
+        for how in (self.press("B"), self.press("SELECT"), self.press("F"), self.COMBO, self.press("A")):
             out = self.quick(self.VIEW + "ingame snap view\n" + how + "ingame waitlog quick_close\n" + self.END)
             self.assertEqual(out.count("game_launch "), 1, out)
             self.assertRegex(out, r"quick_open ok=1 .*frame=640x480")
@@ -7009,7 +7009,7 @@ class TestQuickSwitch(QuickBase):
 
     def test_switch_game_on_other_buttons(self):
         """Settings > Hotkeys' Switch game and hotkey button as saved: those two open it, and close it again; the old ones
-        do nothing. Cleared: nothing opens it."""
+        do nothing, nor does Select alone as the hotkey button. Cleared: nothing opens it."""
         env = {"PP_RETROARCH_CFG": os.path.join(CFG_DIR, "retroarch.cfg")}
         saved = os.path.join(self.games, "PaperPlane", "retroarch.cfg")
         runtime = os.path.join(self.run_dir, "retroarch-runtime.cfg")
@@ -7020,7 +7020,9 @@ class TestQuickSwitch(QuickBase):
                 ('input_enable_hotkey_btn = "12"\ninput_switch_game_btn = "16"\n', ("F", "SELECT"), ("SELECT", "F"), False)):
             touch(saved, text.encode())
             out = self.quick(self.START + (self.keys(*old) + "ingame sleep 200\n" if new != old[::-1] else "") + "ingame snap game\n" +
-                             self.keys(*new) + "ingame waitswitcher\n" + self.keys(*new) + "ingame waitlog quick_close\n" +
+                             self.keys(*new) + "ingame waitswitcher\n" +
+                             (self.press("SELECT") + "ingame sleep 1000\n" if new[0] == "SELECT" else "") +  # window: it stays open
+                             self.keys(*new) + "ingame waitlog quick_close\n" +
                              self.END, env=env)
             self.assertEqual(out.count("quick_open "), 1, out)
             self.assertRegex(out, r"quick_close ok=1 how=back ")
