@@ -1276,6 +1276,7 @@ static void jump_letter(int dir)
 	int is_dir;
 	if (n <= 0) return;
 	view_cursor(&sel, &top);
+	clamp(sel, top, n); /* as at A */
 	unsigned char cur = upper((unsigned char)view_name(*sel, &shown, &is_dir)[0]);
 	int i = *sel;
 	for (i += dir; i >= 0 && i < n; i += dir) {
@@ -2619,6 +2620,7 @@ enum pp_action pp_ui_key(enum pp_btn b, int f_held, struct pp_launch_req *out, e
 			break;
 		int *sel, *top;
 		view_cursor(&sel, &top);
+		clamp(sel, top, view_count()); /* a list read again with fewer games (another card), and not drawn since */
 		if (ui.depth == 0) {
 			if (*sel >= pp_startup.n_systems) open_settings();
 			else {
