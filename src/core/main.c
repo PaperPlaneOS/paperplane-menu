@@ -3432,27 +3432,29 @@ static int save_ready(const struct pp_launch_req *req)
 	return -1;
 }
 
-/* The game that was started from a Power hold's state has it. */
+/* The game that was started from a Power hold's state has it: 1; -1 it will not, 0 not yet. */
 static int resume_loaded(void)
 {
 	char path[640], line[300];
-	int ok = 0;
+	int r = 0;
 	/* RetroArch's log; standalone PPSSPP's word (resume_load_pending) */
 	snprintf(path, sizeof path, "%s/ppsspp-resume", pp_env("PAPERPLANE_RUN", "/run/paperplane"));
 	const int sa = pp_emu_standalone(g_game_emu);
 	FILE *f = fopen(sa ? path : ra_log_path(), "r");
 	if (!f) return 0;
-	while (!ok && fgets(line, sizeof line, f)) ok = strstr(line, "load=ok") && (sa || !strncmp(line, "PP_RESUME ", 10));
+	while (!r && fgets(line, sizeof line, f)) {
+		const char *load = sa || !strncmp(line, "PP_RESUME ", 10) ? strstr(line, "load=") : NULL;
+		if (load) r = !strncmp(load, "load=ok", 7) ? 1 : -1;
+	}
 	fclose(f);
-	return ok;
+	return r;
 }
 
 /* The state a Power hold saved becomes the game's exit save, in Recent games too, once the resumed game has it. Its marker
  * is gone since the start (worker.c resume_check): after a crash or an empty battery nothing else named the place, and
- * the older exit save was all that A had. loaded 0: the game ended before it had it (Power held while it loads), and an
- * exit save that is newer stays. */
+ * the older exit save was all that A had. An exit save that is newer is the resumed game's own, and stays. */
 #define RESUME_PLACE_POLL_MS 500
-static void resume_place_kept(const struct pp_launch_req *req, int loaded)
+static void resume_place_kept(const struct pp_launch_req *req)
 {
 	static char held[4096], state[4096], dir[4096];
 	static struct pp_recent list;
@@ -3461,10 +3463,11 @@ static void resume_place_kept(const struct pp_launch_req *req, int loaded)
 	struct stat a, b;
 	snprintf(held, sizeof held, "%s/" PP_RESUME_STATE, root);
 	if (stat(held, &a) != 0 || a.st_size == 0 || pp_exit_state_path(root, req->sys, g_game_emu, req->rom, state, sizeof state) != 0) return;
-	if (!loaded && stat(state, &b) == 0 && b.st_size > 0 && b.st_mtime > a.st_mtime) return;
+	if (stat(state, &b) == 0 && b.st_size > 0 && b.st_mtime >= a.st_mtime) return;
 	snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(state, '/') - state), state);
 	mkdir(dir, 0755); /* there already but for a system never played */
 	const int rc = rename(held, state);
+	if (rc == 0) pp_resume_sync_games(root); /* or a power cut in the next half minute may leave neither of the two */
 	pp_log_event("exit_state_resumed", "ok=%d system=%s", rc == 0, req->sys->key);
 	if (rc != 0) {
 		pp_log("resume: %s: %s", state, strerror(errno));
@@ -3768,8 +3771,9 @@ static void run_game(const struct pp_launch_req *req)
 		if (g_hdmi_recheck_game && (timeout < 0 || timeout > 50)) timeout = 50; /* its end (game_recheck_tick) */
 		if (g_hdmi_first_due && (timeout < 0 || timeout > HDMI_FIRST_POLL_MS)) timeout = HDMI_FIRST_POLL_MS;
 		if (scr_late && (timeout < 0 || timeout > RESUME_LATE_POLL_MS)) timeout = RESUME_LATE_POLL_MS;
-		if (place && !resume_load_pending()) {
-			if (resume_loaded()) resume_place_kept(req, 1);
+		const int loaded = place && !kill_at ? resume_loaded() : 0; /* however long the load takes; being stopped, it may save anew */
+		if (loaded) {
+			if (loaded > 0) resume_place_kept(req);
 			place = 0;
 		}
 		if (place && (timeout < 0 || timeout > RESUME_PLACE_POLL_MS)) timeout = RESUME_PLACE_POLL_MS;
@@ -3947,7 +3951,7 @@ static void run_game(const struct pp_launch_req *req)
 	int marker = g_resume_asked && resume_marker(req, core, rc, stop_asked ? t_exit - stop_asked : 0);
 	/* The game ended before the loop above saw its place loaded; a new state (a marker, a switch of output) stays. */
 	if (g_resume_launch && g_resume_load[0] && !marker && !(g_switch.asked && g_switch.resume) && rc != PP_RESUME_LOAD_FAILED)
-		resume_place_kept(req, resume_loaded());
+		resume_place_kept(req);
 	g_resume_asked = 0;
 	g_last_rc = rc;
 	int sw_save = g_sw_save; /* the list after the redraw: switcher_after_game */

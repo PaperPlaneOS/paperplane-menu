@@ -227,9 +227,12 @@ case "$FAKE_RA_MODE" in
   slowterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit_saves; quit=1' TERM ;;
   baseterm) trap 'echo got-term >> "$PAPERPLANE_RUN/ra-args"; quit=1' TERM ;;
 esac
-# At the start, with PP_RESUME_LOAD: the state loads, or (FAKE_RESUME_LOAD=fail, or no file) RetroArch ends with 75.
+# At the start, with PP_RESUME_LOAD: the state loads (after FAKE_RA_LOAD_DELAY seconds, a slow core), or (FAKE_RESUME_LOAD=fail, or
+# no file) RetroArch ends with 75. FAKE_RA_UNSEEN=1: the menu stands still for a second from here on, so that a game that is left at once
+# has ended before it looks.
 if [ -n "$PP_RESUME_LOAD" ]; then
-  echo "load $PP_RESUME_LOAD" >> "$PAPERPLANE_RUN/ra-args"
+  [ -z "$FAKE_RA_UNSEEN" ] || { kill -STOP $PPID; (sleep 1; kill -CONT $PPID) & }
+  echo "load $PP_RESUME_LOAD" >> "$PAPERPLANE_RUN/ra-args"; [ -z "$FAKE_RA_LOAD_DELAY" ] || sleep "$FAKE_RA_LOAD_DELAY"
   if [ "${FAKE_RESUME_LOAD:-ok}" = fail ] || [ ! -f "$PP_RESUME_LOAD" ]; then echo "PP_RESUME load=failed why=read"; exit 75; fi
   echo "PP_RESUME load=ok bytes=14 frames=1 ms=1"
 fi
@@ -4111,10 +4114,10 @@ class TestResume(Base):
         panel = self.pixels("launching")
         self.assertFalse(row_has_text(panel, 0, 60, b"\0\0\0"))  # black where the title bar would be
         self.assertTrue(row_has_text(panel, 200, 340, b"\0\0\0"))  # the three lines in the middle
-        # One-shot: the marker went before the game, the state once the game had it (its exit save then); the menu as on any start.
+        # One-shot: the marker went before the game, the state once the game had it, or with its end at once; the menu as on any start.
         self.assertLess(out.index("resume_found"), out.index("game_launch"))
         self.assertFalse(os.path.exists(self.marker))
-        self.assertIn("exit_state_resumed ok=1 system=GBA", out)
+        self.assertRegex(out, r"exit_state_resumed ok=1 system=GBA|resume_state_removed")
         self.assertFalse(os.path.exists(self.state))
         self.assertNotIn("power_off", out)
         self.assertNotIn("host banner", out)
@@ -4330,6 +4333,27 @@ class TestResume(Base):
         out = self.menu.go(self.PLAY).stdout
         self.assertIn("exit_state_skipped system=GBA", out)
         self.assertNotIn("PP_RESUME_LOAD", self.ra_env())
+
+    @linux(LINUX_PROC)
+    def test_the_resumed_game_s_own_exit_save_stays(self):
+        """Left at once, before the menu has seen that the state is loaded (it looks twice a second): the newer save is the game's."""
+        self.exit_state(b"an hour ago")
+        self.hold()
+        os.utime(self.state, (time.time() - 60,) * 2)
+        self.boot(env={"FAKE_RA_UNSEEN": "1"})
+        self.assertEqual(self.exit_state(), b"a switcher state")
+        self.assertFalse(os.path.exists(self.state))
+
+    @linux(LINUX_PROC)
+    def test_a_game_that_loads_for_longer_than_15_s(self):
+        """The place is the exit save once the game has it, and the game's own exit save replaces it, never the other way round."""
+        self.exit_state(b"an hour ago")
+        self.hold()
+        os.utime(self.state, (time.time() - 60,) * 2)
+        out = self.boot(env={"FAKE_RA_LOAD_DELAY": "16", "FAKE_RA_SLEEP": "2"})
+        self.assertIn(" exit_state_resumed ok=1 ", out)
+        self.assertLess(out.index(" exit_state_resumed ok=1 "), out.index(" game_exit rc=0 "))
+        self.assertEqual(self.exit_state(), b"a switcher state")
 
     @linux(LINUX_PROC)
     def test_power_held_again_before_the_game_can_save(self):
